@@ -318,10 +318,11 @@ function codeText(source, path) {
 }
 
 // In code text, a lowercase `ci` is the docs/stack.md key or part of a file name, never the service: a backticked `ci`,
-// a hyphenated name (`ci-mode.ts`, `preflight-ci.mjs`) or a quoted value of the key (`ci = "…"`, `ci = "actions-later"`).
-// Any other lowercase `ci` ("// wait for ci", "// wait for ci = done") is read. `ci = "actions"` and `ci = "local"`
-// stay, since they say which mode a line runs on (#451).
-const CI_KEY = /(?:(?<=[`-])ci\b|\bci(?=-)|\bci(?= = "))(?! = "(?:actions|local)")/g;
+// a hyphenated name (`ci-mode.ts`, `preflight-ci.mjs`) or the key's two quoted forms that name no mode (`ci = "…"`,
+// `ci = "actions-later"`). Any other lowercase `ci` ("// wait for ci", "// wait for ci = done", "// wait for ci =
+// "done"") is read. `ci = "actions"` and `ci = "local"` stay, since they say which mode a line runs on. LOCAL matches
+// without regard to case, so a `ci = "Local"` that isn't the mode's exact spelling is swapped as before (#451, #614).
+const CI_KEY = /(?:(?<=[`-])ci\b|\bci(?=-)|\bci(?= = "(?:…|actions-later|[Ll][Oo][Cc][Aa][Ll])"))(?! = "(?:actions|local)")/g;
 // A message's plural mark, as in `file(s)`, opens no clause.
 const PLURAL = /\(s\)/g;
 
