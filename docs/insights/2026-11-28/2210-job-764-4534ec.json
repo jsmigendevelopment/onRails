@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-11-28T22:10:17.436Z",
+  "issue": null,
+  "pr": 764,
+  "sha": "73fd288d0e8e3ac7d1699777c194334cf524d569",
+  "job": "review-code",
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "unknown",
+  "outcome": "fail",
+  "model_from": "system prompt names the model; effort not shown",
+  "usage_before": "unknown",
+  "usage_after": "unknown",
+  "usage_from": "not shown by this tool",
+  "started": "2026-11-28T22:01:00Z"
+}

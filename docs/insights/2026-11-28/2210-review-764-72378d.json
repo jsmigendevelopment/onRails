@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-11-28T22:10:17.471Z",
+  "issue": null,
+  "pr": 764,
+  "sha": "73fd288d0e8e3ac7d1699777c194334cf524d569",
+  "job": null,
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "changes",
+  "must": 4,
+  "nice": 7,
+  "categories": [
+    "bugs",
+    "instructions"
+  ],
+  "model_from": "system prompt names the model; effort not shown"
+}
