@@ -1,0 +1,51 @@
+{
+  "v": 1,
+  "kind": "check",
+  "at": "2026-11-28T22:05:19.094Z",
+  "issue": 603,
+  "pr": 763,
+  "sha": "a86ec36e0411374a3c80092265b724ab584b5dd5",
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "state": "success",
+  "fence": "none",
+  "commands": [
+    {
+      "name": "sync-skills --check",
+      "result": "pass",
+      "seconds": 0.1
+    },
+    {
+      "name": "npm-readme --check",
+      "result": "pass",
+      "seconds": 0.1
+    },
+    {
+      "name": "cli npm run bundle",
+      "result": "pass",
+      "seconds": 0.4
+    },
+    {
+      "name": "cli npm test",
+      "result": "pass",
+      "seconds": 158.1
+    },
+    {
+      "name": "npm run test:evals",
+      "result": "pass",
+      "seconds": 89.6
+    },
+    {
+      "name": "evals/run.mjs --dry-run",
+      "result": "pass",
+      "seconds": 0.1
+    },
+    {
+      "name": "pr-size --base origin/main",
+      "result": "pass",
+      "seconds": 0.1
+    }
+  ]
+}

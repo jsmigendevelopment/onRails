@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-11-28T22:05:19.001Z",
+  "issue": 603,
+  "pr": 763,
+  "sha": "a86ec36e0411374a3c80092265b724ab584b5dd5",
+  "job": "review-code",
+  "tool": null,
+  "model": "claude-sonnet-5-5",
+  "effort": "unknown",
+  "outcome": "pass",
+  "model_from": "subagent session does not show its effort level",
+  "usage_before": "unknown",
+  "usage_after": "unknown",
+  "usage_from": "subagent session shows no usage percentage"
+}
