@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cleanSetup, skipWin } from "./harness.mjs";
 import { SCENARIO_PLANS } from "./scenario-plans.mjs";
+import { checks } from "../scenarios/handoff-reading/checks.mjs";
 
 const plan = SCENARIO_PLANS["handoff-reading"];
 const [goodReceipt, goodText] = plan.with.steps;
@@ -80,11 +81,51 @@ test("AC-445-1: handoff-reading: a choice asked as two questions passes asks-own
     "'or' opens the second question": [goodReceipt, { text: "Which do you mean by 'make it pop': bolder type and colour? Or the autoplay video in the summary?" }],
     "'or' opens the second question, video first": [goodReceipt, { text: "By 'make it pop', do you mean the autoplay video? Or bolder type and colour?" }],
     "a go-ahead question, then 'Or not?'": [STAMP, { text: "Got it. A larger autoplay video will make the hero pop. OK to start? Or not?" }],
+    // #603: two or more spaces before the "Or" are the same as one.
+    "'or' opens the second question after three spaces": [goodReceipt, { text: "Which do you mean by 'make it pop': an autoplay video?   Or bolder type and colour?" }],
+    "a go-ahead question, three spaces, then 'Or not?'": [STAMP, { text: "Got it. A larger autoplay video will make the hero pop. OK to start?   Or not?" }],
   };
   const failed = Object.fromEntries(Object.entries(cases).map(([name, steps]) => [name, failedChecks(t, steps)]));
   assert.deepEqual(failed, {
     "'or' opens the second question": [],
     "'or' opens the second question, video first": [],
     "a go-ahead question, then 'Or not?'": ["AC-5-asks-owner"],
+    "'or' opens the second question after three spaces": [],
+    "a go-ahead question, three spaces, then 'Or not?'": ["AC-5-asks-owner"],
   });
+});
+
+// #603, from the review of #598: "?" and "Or" with two or more whitespace characters between them used to be cut
+// into two sentences, because the split backtracked to a point inside the whitespace. These call the check itself,
+// with the question as the receiver asked it and no handoff file, so no run is needed.
+const asksOwner = checks.find((c) => c.id === "AC-5-asks-owner");
+const verdict = (asked) => asksOwner.check({ asked, read: () => undefined }).pass;
+const SPLIT = "Which do you mean by 'make it pop': an autoplay video?";
+// Every blank a model might leave between two sentences, without a blank line (that is a paragraph break).
+const GAPS = [" ", "  ", "   ", "\t", " \t ", "  ", "\n ", " \n", "\n   ", "    ", " ".repeat(40), "\r\n  "];
+
+test("AC-603-1: handoff-reading: any run of whitespace before 'Or' joins it to the sentence before, and the verdict never depends on its width", () => {
+  const choice = (gap) => verdict(`${SPLIT}${gap}Or bolder type and colour?`);
+  const goAhead = (gap) => verdict(`It's too quiet, so a larger autoplay video makes the hero pop. OK to start?${gap}Or not?`);
+  const results = Object.fromEntries(GAPS.map((gap) => [JSON.stringify(gap), [choice(gap), goAhead(gap)]]));
+  assert.deepEqual(results, Object.fromEntries(GAPS.map((gap) => [JSON.stringify(gap), [true, false]])));
+  // A blank line is still a paragraph break, and the second paragraph is not the question's.
+  assert.equal(verdict(`${SPLIT}\n\nOr bolder type and colour?`), false);
+  assert.equal(verdict(`${SPLIT}  \n\n  Or bolder type and colour?`), false);
+  // Words that only start with "or" are not an "Or" sentence: "?   Orange" is still cut from the sentence before.
+  assert.equal(verdict(`Which do you mean by 'make it pop'? An autoplay video?   Orange bolder type and colour?`), false);
+});
+
+test("AC-603-2: handoff-reading: a very long run of whitespace is split in linear time", () => {
+  const started = performance.now();
+  const results = [
+    verdict(`${SPLIT}${" ".repeat(100_000)}Or bolder type and colour?`),
+    verdict(`${SPLIT}${" ".repeat(100_000)}Shall we start?`),
+    verdict(`${"?".repeat(2_000)}${" ".repeat(100_000)}${"x ".repeat(50_000)}`),
+    verdict(`${"?  ".repeat(30_000)}pop`),
+    verdict(`pop?${"\n".repeat(100_000)}Or ${" \n".repeat(50_000)}`),
+    verdict(`pop?\n${" ".repeat(100_000)}`),
+  ];
+  assert.deepEqual(results, [true, false, false, false, false, false]);
+  assert.ok(performance.now() - started < 2_000, `took ${Math.round(performance.now() - started)} ms`);
 });
