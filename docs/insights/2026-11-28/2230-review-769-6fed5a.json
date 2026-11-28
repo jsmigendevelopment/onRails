@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-11-28T22:30:22.964Z",
+  "issue": null,
+  "pr": 769,
+  "sha": "ecf2666f2d3f74ce261c394e15b9c62546479684",
+  "job": null,
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 3,
+  "categories": [
+    "tests",
+    "conventions"
+  ],
+  "model_from": "system prompt model name; effort from setup-notes.md (workers run high)"
+}
