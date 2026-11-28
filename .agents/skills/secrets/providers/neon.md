@@ -3,9 +3,10 @@
 Last checked: 2026-11-28. Official docs:
 - https://neon.com/pricing
 - https://neon.com/docs/reference/cli-branches
+- https://neon.com/docs/reference/neon-cli
 - https://neon.com/docs/introduction/regions
 
-How: these pages were read for the platform dossier (`research/go-api-platform.md`, decision 340-1) on 2026-11-27. `[V]` = matches the dossier's reading of the page. `[U]` = not checked, written from the CLI's usual shape. Nothing here was run against a real Neon account or the real CLI.
+How: these pages were read for the platform dossier (`research/go-api-platform.md`, decision 340-1) on 2026-11-27. The CLI version and the sign-in command were read again on 2026-11-28 (#601). `[V]` = matches the dossier's reading of the page. `[U]` = not checked, written from the CLI's usual shape. Nothing here was run against a real Neon account or the real CLI.
 
 **What it's for.** The database of a Go service (decision 340-1): Postgres on Neon, reached through pgx. Free to start, it scales to zero after 5 idle minutes, and it can branch from its CLI. `[V]` Three values:
 
@@ -63,10 +64,12 @@ Production is on the always-stop list. Make a second project, with its own conne
 
 The dossier names the Neon CLI for one job, a database branch for a preview. `neon branches create` prints the new branch's connection string unless `--no-secrets` is passed. `[V]` So the agent always passes `--no-secrets`, and a string never reaches a log. Nothing picks how a preview gets its branch's string into a deploy: until the Go pack's deploy script does (#354), a preview uses the test values.
 
+`--no-secrets` needs Neon CLI 4.9.0 or newer. An older CLI ignores it and still prints the connection string. `[V]` Run `neon --version` first. Below 4.9.0, don't run `neon branches create`. The person updates the CLI in their own terminal. On Full, list the update under "Waiting on you" in `docs/state.md` and carry on without a branch.
+
 1. Install the Neon CLI from the page the branches reference links to. The kit never installs it. `[U]`
-2. In your own terminal, sign in. A browser opens. `[U]`
+2. In your own terminal, sign in. A browser opens. `[V]`
    ```bash
-   neon auth
+   neon login
    ```
 3. Or sign in with a key: the person makes it (the first row above) and sets `NEON_API_KEY` in their own shell, never as a command's argument. `[U]`
 
