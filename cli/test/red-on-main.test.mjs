@@ -61,7 +61,10 @@ test("AC-9-3: adding zero keeps the number", () => assert.equal(add(1, 0), 1));
 test("AC-9-4: a later module", async () => { await import("../src/nothing.mjs"); });
 test("AC-9-5: a wrong call", () => { undefined.nope(); });
 test("AC-9-10: sums too", () => assert.equal(add(2, 2), 4));
+test("AC-9-14: a message that prints a code", () => assert.equal(add(1, 1), 2, "child said:\\n  code: 'MODULE_NOT_FOUND'"));
+const quoted = 'test("AC-9-11: only in a string", () => {})';
 `,
+  "test/crash.test.mjs": `${NODE_TEST}test("AC-9-12: first", () => process.exit(3));\ntest("AC-9-13: second", () => {});\n`,
   "test/old.test.mjs": `${NODE_TEST}test("AC-1-1: old", () => assert.ok(true));\ntest("AC-9-6: new in an old file", () => assert.equal(1, 2));\n`,
 };
 
@@ -80,14 +83,18 @@ test("AC-750-2: WHEN the test fails on an assertion against the base THEN the ro
   assert.match(row(r, "AC-9-2"), /^\| AC-9-2 \| red \(assertion\) \| test\/add\.test\.mjs \|$/);
   assert.match(row(r, "AC-9-6"), /\| red \(assertion\) \|/, "a new test in a changed file");
   assert.doesNotMatch(r.stdout, /AC-1-1/, "an old test of a changed file isn't a new row");
-  assert.match(r.stdout, /3 red \(assertion\), 1 green on base, 3 cannot-run\./);
+  assert.doesNotMatch(r.stdout, /AC-9-11/, "an ID inside a string isn't a test");
+  assert.match(row(r, "AC-9-14"), /\| red \(assertion\) \|/, "a message that prints a code: line is still an assertion");
+  assert.match(row(r, "AC-9-12"), /cannot-run \(no result/, "a run that ended early");
+  assert.match(row(r, "AC-9-13"), /cannot-run \(no result/);
+  assert.match(r.stdout, /4 red \(assertion\), 1 green on base, 5 cannot-run\./);
 });
 
 test("AC-750-3: WHEN the test passes on the base THEN the row says green on base, and the script exits 0 when no row is cannot-run", () => {
   const r = run(fixture({ main: MAIN, head: HEAD }));
   assert.match(row(r, "AC-9-3"), /^\| AC-9-3 \| green on base \| test\/add\.test\.mjs \|$/);
   const clean = {
-    "test/add.test.mjs": HEAD["test/add.test.mjs"].split("\n").filter((line) => !/AC-9-4|AC-9-5/.test(line)).join("\n"),
+    "test/add.test.mjs": HEAD["test/add.test.mjs"].split("\n").filter((line) => !/AC-9-4|AC-9-5|AC-9-14/.test(line)).join("\n"),
     "src/add.mjs": HEAD["src/add.mjs"],
   };
   const ok = run(fixture({ main: MAIN, head: clean }));

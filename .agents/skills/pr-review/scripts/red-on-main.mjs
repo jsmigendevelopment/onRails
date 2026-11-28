@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { GREEN, RED, parseTap, verdict } from "./red-on-main-tap.mjs";
 
-export const MIN_FREE_GB = 3;
+const MIN_FREE_GB = 3;
 const GB = 1024 ** 3;
 const SAFE_REF = /^(?!-)[\w./@^~-]+$/;
 const TEST_FILE = /(?:^|\/)(?:tests?|__tests__|e2e|spec)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
@@ -128,7 +128,10 @@ function copyIn(files, top, headSha, tree) {
   }
 }
 
-/** Runs one test file with the Node test runner, from the nearest folder with a package.json. Returns its whole output. */
+/**
+ * Runs one test file with the Node test runner, from the nearest folder with a package.json. Returns its output and
+ * the file's name as the runner reports it.
+ */
 function runFile(tree, path) {
   let cwd = dirname(join(tree, ...path.split("/")));
   while (cwd !== tree && !existsSync(join(cwd, "package.json"))) cwd = dirname(cwd);
@@ -137,7 +140,7 @@ function runFile(tree, path) {
   // its context and the colour switches that change the report.
   const env = { ...cleanEnv(), npm_config_ignore_scripts: "true", NODE_TEST_CONTEXT: undefined, FORCE_COLOR: undefined, NO_COLOR: undefined };
   const r = spawnSync(process.execPath, ["--test", "--test-reporter=tap", file], { cwd, encoding: "utf8", env, timeout: RUN_MS, maxBuffer: 64 * 1024 * 1024 });
-  return `${r.stdout ?? ""}\n${r.stderr ?? ""}\n${r.error ? `# Error: ${r.error.message}` : ""}`;
+  return { file, output: `${r.stdout ?? ""}\n${r.stderr ?? ""}\n${r.error ? `# Error: ${r.error.message}` : ""}` };
 }
 
 const cell = (text) => text.replaceAll("|", "\\|").replaceAll("\n", " ");
@@ -170,9 +173,13 @@ function main(argv) {
   copyIn(files, top, headSha, tree);
   const rows = [];
   for (const { path, ids } of targets) {
-    const output = runFile(tree, path);
-    const tests = parseTap(output);
-    for (const id of ids) rows.push({ id, path, result: verdict(id, tests, output, { tree, base }) });
+    const { file, output } = runFile(tree, path);
+    // A file that fails to load, or ends the process, is reported as one failed "test" named for the file itself.
+    const tests = parseTap(output).filter((t) => t.name !== file);
+    for (const id of ids) {
+      const result = verdict(id, tests, output, { tree, base });
+      if (result) rows.push({ id, path, result });
+    }
   }
   const { text, cannot } = report(rows, headSha, baseSha, base);
   process.stdout.write(`${text}\n`);
