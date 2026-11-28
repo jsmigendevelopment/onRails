@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { denySet, packTerms } from "../src/lesson-deny.mjs";
 import { loadKit } from "../src/kit.mjs";
+import { reader } from "../src/lesson-read.mjs";
 import { small } from "./lesson-fixture.mjs";
 import { tmp } from "./helpers.mjs";
 import { watchOpens } from "./watch-opens.mjs";
@@ -32,6 +33,44 @@ test("AC-410-5: WHEN a tracked file is .env_local, prod.env, .ENV, .Envrc or in 
   }
   for (const term of ["envoy-host", "environ-host"]) assert.equal(set.get(term), "domain", term);
   assert.equal(set.get("public-name"), "env name");
+});
+
+test("AC-606-1: WHEN a tracked file is named .env~, prod.env.local, config.env.production or `.env ` with a blank THEN it is never opened", () => {
+  const secret = {
+    ".env~": "export TILDE_ONLY=https://tildeenv-host.io\n",
+    "prod.env.local": "SUFFIX_ONLY=https://prodlocal-host.io\n",
+    "config/config.env.production": "CONFIG_ONLY=https://confprod-host.io\n",
+    ".env ": "BLANK_ONLY=https://blankenv-host.io\n",
+    ".env.example~": "BACKUP_ONLY=https://exbackup-host.io\n",
+    "tools/.env.example/app.txt": "INSIDE_ONLY=https://exfolder-host.io\n",
+    "old.env.example": "OLD_ONLY=https://oldexample-host.io\n",
+  };
+  // Look-alikes are plain files: their hosts still count.
+  const plain = { "env.txt": "https://envtxt-host.io\n", "src/envoy.ts": 'const a = "https://envoy-host.io";\n', ".environment": "https://environ-host.io\n" };
+  const dir = small("cedar", { ...secret, ...plain, ".env.example": "PUBLIC_NAME=\n" });
+  const banned = Object.keys(secret).map((name) => resolve(dir, name));
+  const { set, opened } = watchOpens(banned, () => terms(dir));
+  assert.deepEqual(opened, []);
+  for (const term of ["tildeenv-host", "prodlocal-host", "confprod-host", "blankenv-host", "exbackup-host", "exfolder-host",
+    "oldexample-host", "tilde-only", "suffix-only", "config-only", "blank-only", "backup-only", "inside-only", "old-only"]) {
+    assert.equal(set.get(term) ?? null, null, term);
+  }
+  for (const term of ["envtxt-host", "envoy-host", "environ-host"]) assert.equal(set.get(term), "domain", term);
+  assert.equal(set.get("public-name"), "env name");
+});
+
+test("AC-606-2: WHEN .env.example is the last part of a path, spelled exactly so, THEN it is still read, and any other spelling is not", () => {
+  const dir = small("cedar", { ".env.example": "ROOT_NAME=\n", "apps/web/.env.example": "NESTED_NAME=\n", "x.env.example/a.txt": "IN_DIR=\n" });
+  const { set, opened } = watchOpens([resolve(dir, ".env.example")], () => terms(dir));
+  assert.equal(opened.length > 0, true, "the root .env.example is read");
+  assert.equal(set.get("root-name"), "env name");
+  assert.equal(reader(dir).text("apps/web/.env.example"), "NESTED_NAME=\n");
+  assert.equal(reader(dir).text("x.env.example/a.txt"), "", "a folder named so is never opened");
+  const others = { ".ENV.EXAMPLE": "UPPER_NAME=\n", ".env.example ": "BLANK_NAME=\n", ".env.example.local": "LOCAL_NAME=\n" };
+  const odd = small("cedar", others);
+  const watch = watchOpens(Object.keys(others).map((name) => resolve(odd, name)), () => terms(odd));
+  assert.deepEqual(watch.opened, []);
+  for (const term of ["upper-name", "blank-name", "local-name"]) assert.equal(watch.set.get(term) ?? null, null, term);
 });
 
 test("packTerms: the bundled packs' own .env.example names and hosts, and a project's name beside them stays its own", () => {

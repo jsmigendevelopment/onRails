@@ -7,7 +7,8 @@
 //                                                  A job's line is followed by its run line (#129): job, model,
 //                                                  effort, time from started= and the commit, for people to read.
 // model and effort are what the caller passes from its own session, else "unknown". ONRAILS_NOW sets the clock (tests).
-// Exit 2: an unknown kind, a missing field or a bad value, with the field named; nothing is written.
+// Exit 2: an unknown kind, a missing field or a bad value, with the field named; nothing is written. A review or check
+// record with no sha, and a review- job with no sha or pr or an outcome but pass or fail, are refused here too (#749).
 // Exit 1: the write failed for another reason. It never invents a value.
 //   write ask answered=<the first ask's file name>   an answer record (#334): waited_minutes counts from the first
 //       record's at, and its rule, level, issue, pr and title are copied unless passed. notify.mjs writes the first.
@@ -21,7 +22,8 @@
 //       line is `Checks: pass|fail @ <sha>`, or `Code review: approve|request changes @ <sha>` with one such line
 //       later (the reviewer's verdict comment), the sha is the record's and pass or fail fits its state.
 //       A record's id is a hash of it, so a rerun writes nothing; a different file on that name is named and kept.
-//   land [--verify <pr>] [--repo <owner>/<name>]   lands the records on main: insights-land.mjs says how.
+//   land [--now] [--repo <owner>/<name>] | land --verify <pr> [--repo <owner>/<name>]   lands the records on main, in
+//       batches (#748): insights-land.mjs says how. Another flag exits 2 with the usage, before any git or API call.
 // harvest and land exit 2 on a usage, git or API error.
 //
 // The merge step's records (#333), after a harvest, in the same checkout:
@@ -41,10 +43,10 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileS
 import { join } from "node:path";
 import { pages } from "./agent-files.mjs";
 import { carry, heldRecords, kindsAt, save } from "./insights-carry.mjs";
-import { canonical, checkoutAt, land, ownAccount, recordProblem } from "./insights-land.mjs";
-import { ASK_FILE, KINDS, LINE_START, VERSION, coerce, dayFolder, fileName, parseLine, runLine, toLine, validate } from "./insights-record.mjs";
+import { LAND_USAGE, canonical, checkoutAt, land, ownAccount, parseLand, recordProblem } from "./insights-land.mjs";
+import { ASK_FILE, KINDS, LINE_START, VERSION, coerce, dayFolder, fileName, parseLine, runLine, toLine, validate, writeProblems } from "./insights-record.mjs";
 
-const USAGE = "usage: insights.mjs write|line <kind> key=value ... | harvest --pr <n> --repo <owner>/<name> | land [--verify <pr>] [--repo <owner>/<name>] | has-records --pr <n> --sha <sha> | has-records --issue <n> --sha <sha> | carry --pr <n> --from <sha> --to <sha>";
+const USAGE = "usage: insights.mjs write|line <kind> key=value ... | harvest --pr <n> --repo <owner>/<name> | land [--now] [--repo <owner>/<name>] | land --verify <pr> [--repo <owner>/<name>] | has-records --pr <n> --sha <sha> | has-records --issue <n> --sha <sha> | carry --pr <n> --from <sha> --to <sha>";
 // [^\r\n], not ".": a dot stops at U+2028 and U+2029, so a valid line holding one was skipped without a word (#424).
 const LINE = /<!-- onrails-insights ([^\r\n]*?) -->/g;
 
@@ -84,7 +86,8 @@ function build(kind, pairs) {
     passed.add(name);
   }
   if (kind === "ask" && passed.has("answered")) answer(record, passed);
-  const errors = validate(record);
+  // writeProblems is for a new record only (#749): harvest, land and the merge step keep validate's older, wider rule.
+  const errors = [...validate(record), ...writeProblems(record)];
   if (errors.length) fail(2, errors.join("; "));
   return record;
 }
@@ -296,6 +299,7 @@ function hasRecords(args) {
 const [cmd, ...rest] = process.argv.slice(2);
 if (cmd === "write" || cmd === "line") writeOrLine(cmd, rest[0], rest.slice(1));
 else if (cmd === "has-records") hasRecords(rest);
+else if (cmd === "land" && !parseLand(rest)) fail(2, LAND_USAGE);
 else if (cmd === "harvest" || cmd === "land" || cmd === "carry") {
   try {
     if (cmd === "harvest") harvest(rest);

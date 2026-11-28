@@ -56,7 +56,7 @@ description: Use when implementing one issue ("implement issue 12", "build this 
     - **Write the finish record** on the branch, commit and push it: `node .agents/skills/coordinate/scripts/insights.mjs write job job=build issue=<n> pr=<pr> sha=<sha> outcome=<finished|handed-off|stopped> model=<model> effort=<effort> tool=<tool> usage_before=<usage-before> usage_after=<usage-after> usage_from=<usage-from>`. `<sha>` is the last commit you pushed before this one; `<pr>` is `null` with no pull request. Same model, effort, tool and usage rules as the start record: `<usage-before>` is the start record's reading, `<usage-after>` the one now. Your tool shows the window and reset time? Add `usage_window_before` and `usage_resets_before` (the start record's) and `usage_window_after` and `usage_resets_after` (now): the weekly report calls a run's usage unknown when it crossed a reset (`../coordinate/references/insights.md`, "What a run cost"). Stopped or handed off by an infrastructure error or a process block? Add `send_back=infra` or `send_back=process`.
     - **Stop what you started for this issue:** `procs.mjs stop <id>` for each, then `procs.mjs list --mine`. Only what the person keeps may be left: the dev server, when you built alone and they're still here.
     - **In the loop** (your brief came from a coordinator, or you are the coordinator building it yourself in local mode): exit, or go back to the coordinator's step. Don't wait for the review, and don't reopen `coordinate`.
-    - **Briefed by the live thread?** Take this branch too. Report back to that thread, and don't open `coordinate`: it is the live thread's.
+    - **Briefed by the live thread?** Take the in-the-loop path too. Report back to that thread, and don't open `coordinate`: it is the live thread's.
     - **Run alone:** give the try line, then keep the loop moving. Hands-on? Stop and report. Otherwise open `coordinate` and run it from here. It arms a sweep timer only if `timer.mjs should-arm` says none is live. It takes your branch, if you made one, through review and merge, and starts the next ready issue. Stop only on a 🛑 blocker with nothing else that can move. **Done when** the next ready issue has started, or you said why nothing can.
 
 ## Show it
@@ -70,7 +70,7 @@ The person steers by looking. Show each visible step as soon as it renders, on t
 2. **Keys missing? Run on the fakes:** the memory repositories and test keys. Name each part that is faked or off: "Sign-in is off until the Clerk keys are set." The first look never waits on `secrets`.
 3. **Give the person a way to look.**
    - **On their machine:** the link, the page to open and the try line. "The app runs at http://localhost:3000. Open /list: the seeded items show."
-   - **In a cloud session** (Claude Code sets `CLAUDE_CODE_REMOTE=true`) **or in the loop,** give both:
+   - **In a cloud session** (Claude Code sets `CLAUDE_CODE_REMOTE=true`) **or in the loop, or briefed by the live thread,** give both:
      - four screenshots with Playwright's Chromium, written outside the checkout so `git add -A` never picks them up. Run `pnpm exec playwright install chromium` first if it's missing. No Playwright in the project? Use `pnpm dlx playwright@<version> ...` with an exact version you checked on the registry (the stack pack's pin, if it has one), `install chromium` first; or skip the screenshots and give only the command. `S=${TMPDIR:-/tmp}/shots-<n>`, then for each of `light` and `dark`:
        - desktop: `pnpm exec playwright screenshot --viewport-size=1280,800 --color-scheme=light <url> $S/desktop-light.png`;
        - phone: `pnpm exec playwright screenshot --viewport-size=390,844 --color-scheme=light <url> $S/phone-light.png`;
@@ -83,7 +83,7 @@ The person steers by looking. Show each visible step as soon as it renders, on t
    - **A preview or the test site exists?** Link it too.
 4. **Ask what to change:** "Anything you'd change?" An answer is feedback (`back`, step 9), so they can steer now.
 
-**Done when** built alone: the person has the link (or the screenshots and the command), the page, the try line, the list of faked parts and the question. In the loop: the screenshots are on `screenshots/pr-<n>` (or only in your report, on a public repo without a yes), the pull request has one comment with their links, nothing new is untracked in your checkout, your report has the links, the branch command, the try line and the faked parts, and your server is stopped.
+**Done when** built alone: the person has the link (or the screenshots and the command), the page, the try line, the list of faked parts and the question. In the loop, or briefed by the live thread: the screenshots are on `screenshots/pr-<n>` (or only in your report, on a public repo without a yes), the pull request has one comment with their links, nothing new is untracked in your checkout, your report has the links, the branch command, the try line and the faked parts, and your server is stopped.
 
 ## Code rules
 

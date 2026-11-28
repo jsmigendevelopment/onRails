@@ -128,7 +128,8 @@ function stringFields(record) {
 // project only: a kit lesson never needs the project's own numbers (#385, #410). `#41` is refused by the sentence
 // rules already. Why the list stops at these words: decision 385-1.
 const END = "(?![\\p{L}\\p{N}])";
-const NUMBER_WORDS = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|hundred";
+const NUMBER_WORDS = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|" +
+  "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred";
 const TOTAL = `(?:\\d|(?:${NUMBER_WORDS})${END}|the\\s+last${END})`;
 const ISSUE_NUMBER = new RegExp(
   `(?<![\\p{L}\\p{N}])(?:issue|pr|pull\\s+request|pull)s?[\\s:]+(?:(?:number|no)[\\s:]+)?\\d+${END}` +

@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-11-28T18:56:31.920Z",
+  "issue": 710,
+  "pr": 721,
+  "sha": "3f5b253bd7c424067110cec56fc06e2296236c42",
+  "job": null,
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "unknown",
+  "round": 2,
+  "verdict": "changes",
+  "must": 1,
+  "nice": 2,
+  "categories": [
+    "bugs",
+    "tests"
+  ],
+  "model_from": "session shows the model name only"
+}

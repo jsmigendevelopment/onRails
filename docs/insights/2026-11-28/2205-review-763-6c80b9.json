@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-11-28T22:05:19.042Z",
+  "issue": 603,
+  "pr": 763,
+  "sha": "a86ec36e0411374a3c80092265b724ab584b5dd5",
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 2,
+  "categories": [
+    "docs",
+    "tests"
+  ]
+}

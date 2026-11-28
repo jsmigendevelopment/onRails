@@ -8,6 +8,8 @@ export const VERSION = 1;
 export const TEXT_CAP = 200;
 /** At this many counted lines or more, a pull request fails the size check (pr-size.mjs's MAX_CHANGED_LINES, #427). */
 export const SIZE_LIMIT = 1000;
+/** The title of the records-only pull request `insights.mjs land` opens (#748): flow.mjs counts merges by it. */
+export const RECORDS_TITLE = "Insights records (no issue)";
 const SHA = /^[0-9a-f]{40}$/;
 // A rule's path holds no space, colon or control character (#334): records name it as people read it.
 const RULE = /^(?:[^\s:\u0000-\u001f\u007f]+:\d+|hook:[\w-]+|missing)$/;
@@ -267,6 +269,32 @@ export function validate(record) {
   if (record.kind === "ask") errors.push(...askProblems(record));
   if (record.kind === "note" && !board && record.kind_of !== "went-right" && !(Array.isArray(record.links) && record.links.length)) {
     errors.push("links: required unless kind_of is went-right");
+  }
+  return errors;
+}
+
+/** A review job's name starts with this (review-code, review-security): its record is a reviewer's verdict. */
+const REVIEW_JOB = /^review-/;
+
+/**
+ * The rules only a new record must meet (#749). `insights.mjs line` and `write` add these to validate(), so a bad record
+ * is refused as it is printed, not at the merge step, where `carry` finds it. validate() never runs them: records already
+ * on main, and harvest, has-records and land --verify, keep the older, wider rule. Board records are the board's own.
+ */
+export function writeProblems(record) {
+  if (!record || typeof record !== "object" || record.source === "board") return [];
+  const errors = [];
+  const review = record.kind === "job" && typeof record.job === "string" && REVIEW_JOB.test(record.job);
+  if ((record.kind === "review" || record.kind === "check" || review) && typeof record.sha !== "string") {
+    errors.push(`sha: required on a ${review ? "review job" : record.kind} record (sha=<the full 40-character sha of the commit you ${record.kind === "check" ? "checked" : "reviewed"}>); the merge step finds the record by it`);
+  }
+  if (!review) return errors;
+  // Local mode has no pull request: its reviewer names the issue, and has-records --issue finds the record by that.
+  if (!Number.isSafeInteger(record.pr) && !Number.isSafeInteger(record.issue)) {
+    errors.push("pr: required on a review job (pr=<the pull request's number>; with no pull request, issue=<n>); the merge step finds the record by it");
+  }
+  if (typeof record.outcome === "string" && !["pass", "fail"].includes(record.outcome)) {
+    errors.push(`outcome: a review job ends pass or fail (pass for approve, fail for request changes), not ${record.outcome}`);
   }
   return errors;
 }
