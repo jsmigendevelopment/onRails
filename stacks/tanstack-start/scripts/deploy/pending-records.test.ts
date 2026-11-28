@@ -34,6 +34,7 @@ function checkout() {
   put('README.md', 'kept\n')
   git('add', '.')
   git('commit', '-q', '-m', 'start')
+  const stage = (path: string) => git('add', '--', path)
   const deps: DeployDeps = {
     ...fakes(freshPlace()).deps,
     run: (cmd, args) => {
@@ -41,7 +42,7 @@ function checkout() {
       return Promise.resolve({ status: r.status ?? 1, stdout: r.stdout, stderr: r.stderr })
     },
   }
-  return { deps, put }
+  return { deps, put, stage }
 }
 
 const NOTHING = 'Nothing was deployed.'
@@ -52,6 +53,18 @@ describe('the clean-checkout check and pending insights records', () => {
     put('docs/insights/2026-11-28/0301-check-1-b.json') // a new day's folder: git lists the folder
     put('docs/insights/2026-11-27/0905-review-1-c.json') // a new file in a folder git already tracks
     await expect(noChanges(deps, NOTHING)).resolves.toBeUndefined()
+  })
+
+  it('AC-401-1: WHEN `land` has staged the pending records THEN the clean check passes, and a staged real change fails', async () => {
+    const { deps, put, stage } = checkout()
+    put('docs/insights/2026-11-28/0301-check-1-b.json')
+    put('docs/insights/2026-11-27/0905-review-1-c.json')
+    stage('docs/insights/2026-11-28/0301-check-1-b.json') // what land does after it opens the records pull request
+    stage('docs/insights/2026-11-27/0905-review-1-c.json')
+    await expect(noChanges(deps, NOTHING)).resolves.toBeUndefined()
+    put('src/app.ts')
+    stage('src/app.ts')
+    await expect(noChanges(deps, NOTHING)).rejects.toThrow('src/app.ts')
   })
 
   it('AC-401-1: WHEN a pending record sits beside a real change THEN the clean check still fails and names only the change', async () => {

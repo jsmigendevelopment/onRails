@@ -76,8 +76,12 @@ export async function headSha(deps: DeployDeps) {
   return (await step(deps, 'read the commit', deps.run('git', ['rev-parse', 'HEAD']))).trim()
 }
 
-/** An insights record waiting to land: a new file under docs/insights/. It holds no code. */
-const PENDING_RECORD = /^\?\? "?docs\/insights\//
+/**
+ * An insights record waiting to land: a new file under docs/insights/. It holds no code. Untracked
+ * (`??`) while the records are held, and staged as added (`A `) once `insights.mjs land` has staged
+ * the files it put in a records pull request, until that pull request merges.
+ */
+const PENDING_RECORD = /^(\?\?|A ) "?docs\/insights\//
 
 /**
  * Stops when the checkout has uncommitted or untracked changes, or git can't tell: the build would
