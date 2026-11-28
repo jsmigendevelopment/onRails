@@ -1,0 +1,85 @@
+{
+  "v": 1,
+  "kind": "check",
+  "at": "2026-11-28T20:22:37.659Z",
+  "issue": 710,
+  "pr": 721,
+  "sha": "6b3289b024a6941566cf647529380363ab779011",
+  "job": null,
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "unknown",
+  "commands": [
+    {
+      "name": "node scripts/sync-skills.mjs --check",
+      "result": "pass",
+      "seconds": 0.04
+    },
+    {
+      "name": "node scripts/npm-readme.mjs --check",
+      "result": "pass",
+      "seconds": 0.03
+    },
+    {
+      "name": "cd cli && npm run bundle",
+      "result": "pass",
+      "seconds": 0.22
+    },
+    {
+      "name": "cd cli && npm test",
+      "result": "pass",
+      "seconds": 206.6
+    },
+    {
+      "name": "npm run test:evals",
+      "result": "pass",
+      "seconds": 126.2
+    },
+    {
+      "name": "node evals/run.mjs --dry-run",
+      "result": "pass",
+      "seconds": 0.06
+    },
+    {
+      "name": "node .agents/skills/coordinate/scripts/pr-size.mjs --base origin/main",
+      "result": "pass",
+      "seconds": 0.09
+    },
+    {
+      "name": "pack app: pnpm lint",
+      "result": "pass",
+      "seconds": 21.2
+    },
+    {
+      "name": "pack app: pnpm typecheck",
+      "result": "pass",
+      "seconds": 11
+    },
+    {
+      "name": "pack app: pnpm knip",
+      "result": "pass",
+      "seconds": 2.7
+    },
+    {
+      "name": "pack app: pnpm dupes",
+      "result": "pass",
+      "seconds": 0.28
+    },
+    {
+      "name": "pack app: pnpm check:migrations",
+      "result": "pass",
+      "seconds": 0.31
+    },
+    {
+      "name": "pack app: pnpm test",
+      "result": "pass",
+      "seconds": 82.2
+    },
+    {
+      "name": "pack app: pnpm build",
+      "result": "pass",
+      "seconds": 4.2
+    }
+  ],
+  "state": "success"
+}

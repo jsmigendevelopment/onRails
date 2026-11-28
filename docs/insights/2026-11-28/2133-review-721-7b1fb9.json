@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-11-28T21:33:49.326Z",
+  "issue": 710,
+  "pr": 721,
+  "sha": "576579aa9ff2d1f871187ab07c323789ee212aee",
+  "job": null,
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "unknown",
+  "round": 5,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 5,
+  "categories": [
+    "docs",
+    "tests"
+  ]
+}
