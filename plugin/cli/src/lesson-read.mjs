@@ -3,10 +3,12 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 
-// Rule 9: .env and its siblings are never opened: .env.local, .env-local, .env_local, .envrc, .envrc.private, prod.env,
+// Rule 9: .env and its siblings are never opened: a name with `.env` or `.envrc` in it that no letter or digit follows
+// (.env.local, .env-local, .env~, `.env ` with a blank, .envrc.private, prod.env, prod.env.local, config.env.production),
 // any case (.ENV, .Envrc, for a case-blind file system), and anything inside a folder named so (.env.d/, .envrc.d/).
-// .env.example is the one that may be, for its variable names.
-const ENV_NAME = /^\.env(rc)?([._-].*)?$|^.+\.env(rc)?$/i;
+// Plain look-alikes stay readable (.environment, envoy.ts, env.txt). .env.example is the one that may be, for its
+// variable names, and only spelled exactly so as the last part of a path (decision 606-1).
+const ENV_NAME = /\.env(rc)?(?![a-z0-9])/i;
 export const ENV_EXAMPLE = ".env.example";
 const MAX_SCAN = 1024 * 1024;
 
