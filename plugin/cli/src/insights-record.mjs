@@ -8,6 +8,8 @@ export const VERSION = 1;
 export const TEXT_CAP = 200;
 /** At this many counted lines or more, a pull request fails the size check (pr-size.mjs's MAX_CHANGED_LINES, #427). */
 export const SIZE_LIMIT = 1000;
+/** The title of the records-only pull request `insights.mjs land` opens (#748): flow.mjs counts merges by it. */
+export const RECORDS_TITLE = "Insights records (no issue)";
 const SHA = /^[0-9a-f]{40}$/;
 // A rule's path holds no space, colon or control character (#334): records name it as people read it.
 const RULE = /^(?:[^\s:\u0000-\u001f\u007f]+:\d+|hook:[\w-]+|missing)$/;

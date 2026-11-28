@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Flow numbers for the retro and the pass gate: how many steps merged, how long one takes,
 // and the longest stretch with no merge. It reads the JSON the coordinator already fetched
-// and makes no API calls of its own. No dependencies.
+// and makes no API calls of its own. No dependencies but insights-record.mjs, beside it.
 //   gh pr list --state merged --limit 200 --json number,title,createdAt,mergedAt,additions,deletions,headRefName > <tmp>/merged.json
 //   gh issue list --state all --limit 200 --json number,createdAt > <tmp>/issues.json     (optional: adds issue to merge)
 //   node flow.mjs --github <tmp>/merged.json [--github <tmp>/issues.json] [--days 7] [--json]
 // --now <ISO time> sets the clock (for tests).
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { RECORDS_TITLE } from "./insights-record.mjs";
 
 const HOUR = 36e5;
 const round = (n) => (n === null ? null : Math.round(n * 10) / 10);
@@ -41,6 +42,7 @@ export function flow(items, { days = 7, now = new Date() } = {}) {
   const sizes = merged.filter((pr) => Number.isFinite(pr.additions)).map((pr) => pr.additions + (pr.deletions ?? 0));
   return {
     days, merged: merged.length, perDay: round(merged.length / days),
+    recordsOnly: merged.filter((pr) => pr.title === RECORDS_TITLE).length,
     prToMerge: { median: round(median(cycle.map((c) => c.hours))), p85: round(percentile(cycle.map((c) => c.hours), 0.85)) },
     issueToMerge: { median: round(median(lead)), counted: lead.length },
     betweenMerges: { median: round(median(gaps.map((g) => g.hours))), longest: longest && { ...longest, hours: round(longest.hours) } },
@@ -57,6 +59,7 @@ const when = (iso) => iso.slice(0, 16).replace("T", " ");
 export function report(f) {
   if (!f.merged) return `flow · last ${f.days} days · nothing merged\n`;
   const lines = [`flow · last ${f.days} days · ${f.merged} merged (${f.perDay} a day)`];
+  if (f.recordsOnly) lines.push(`records-only pull requests: ${f.recordsOnly} of ${f.merged} merges`);
   lines.push(`pull request to merge: median ${h(f.prToMerge.median)}, 85% within ${h(f.prToMerge.p85)}`);
   if (f.issueToMerge.counted) lines.push(`issue to merge: median ${h(f.issueToMerge.median)} (${f.issueToMerge.counted} counted)`);
   const g = f.betweenMerges;
