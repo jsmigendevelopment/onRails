@@ -9,6 +9,8 @@ node .agents/skills/coordinate/scripts/insights.mjs line <kind> key=value ...   
 
 Exit 2 names the bad field and writes nothing. Exit 1 is any other failed write. Never make up a value: leave it out.
 
+`write` and `line` refuse three more things a record file on main may still hold (#749), so a reviewer finds the mistake as it prints, not at the merge step: a `review` or `check` record with no `sha`; a `job` whose `job` starts `review-` with no `sha`, or with no `pr` (local mode has no pull request: it names `issue=<n>` instead); and a `review-` job whose `outcome` isn't `pass` or `fail` (`pass` for approve, `fail` for request changes, never `finished`). A build job's `outcome=finished` or `pr-opened` needs none of this. Reading a record (`validate`, harvest, `has-records`, `carry`, `land --verify`) never applies them. Exit 2 names the field: pass the full 40-character sha and the pull request's number, and run it again.
+
 ## Where each lands
 
 - **A builder** writes its own records on its branch and commits them with the work.
@@ -99,8 +101,8 @@ Records from before #380 have none of these fields and stay valid.
 ```
 insights.mjs write job job=build issue=12 sha=<40 hex> outcome=started model=opus effort=low
 insights.mjs line job job=review-code pr=40 sha=<40 hex> outcome=fail send_back=review-must usage_before=unknown usage_after=unknown usage_from="get_session: no usage percentage"
-insights.mjs write check pr=40 'commands=[{"name":"lint","result":"pass","seconds":4}]'
-insights.mjs line review pr=40 round=1 verdict=pass must=0 nice=2 categories=naming,tests
+insights.mjs write check pr=40 sha=<40 hex> 'commands=[{"name":"lint","result":"pass","seconds":4}]'
+insights.mjs line review pr=40 sha=<40 hex> round=1 verdict=pass must=0 nice=2 categories=naming,tests
 insights.mjs write fix-round pr=40 round=2 fixed=3
 insights.mjs write ask issue=12 rule=.agents/skills/build/SKILL.md:88 level=decision waited_minutes=30 full_should_prevent=true
 insights.mjs write touch pr=40 what=sign-in minutes=5
