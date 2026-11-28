@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-11-28T21:56:48.483Z",
+  "issue": 750,
+  "pr": 764,
+  "sha": "503e21cd5c9761cdf71ad549450a614d014a7ea6",
+  "job": "build",
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "outcome": "finished",
+  "usage_before": "unknown",
+  "usage_after": "unknown",
+  "usage_from": "not shown by this tool",
+  "model_from": "system prompt names the model; effort from the brief"
+}
