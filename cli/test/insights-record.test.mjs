@@ -94,7 +94,7 @@ test("AC-329-4: WHEN two branches each write three same-kind same-number records
 });
 
 test("AC-329-5: WHEN line review runs THEN it prints one comment line and parseLine returns that record", () => {
-  const r = run(repo(), "line", "review", "pr=40", "round=1", "verdict=pass", "must=0", "nice=2");
+  const r = run(repo(), "line", "review", "pr=40", `sha=${"a".repeat(40)}`, "round=1", "verdict=pass", "must=0", "nice=2");
   assert.equal(r.status, 0, r.stderr);
   const out = r.stdout.trim();
   assert.equal(out.split("\n").length, 1);
