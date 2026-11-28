@@ -108,7 +108,7 @@ onRails ships its maker's own preferences. They are a starting point, not the on
 - **The stack:** TanStack Start on Cloudflare, Clerk for sign-in, shadcn/ui, Drizzle and pnpm. See [Stacks](#-stacks-and-add-ons).
 - **The writing rules:** plain words, short sentences, about an 8th-grade reading level.
 - **The model routing:** which model and effort runs each job. See [Model routing](#-model-routing).
-- **The review steps:** nobody checks their own work, a fresh reviewer reads the diff, and a commit of the branch's own needs a new review. A clean merge of main carries the review.
+- **The review steps:** nobody checks their own work, a fresh reviewer reads the diff, and a new commit needs a new review.
 
 **What you can change today: your profile.** Make it with `npx onrails profile init`. It lives at `~/.onrails/profile.toml`, and each new project gets a copy as `docs/profile.toml`. The skills read it as your defaults. The sections that matter most:
 
@@ -188,7 +188,7 @@ Every issue has a **lane**. The lane sets the checks.
 | **risky** | Normal · security review · you, unless you chose Full automation | Auth, secrets, personal data, money, migrations, new dependencies |
 
 - **The reviewer reads the diff.** It skips the pull request description.
-- **The review names the commit to merge.** A clean merge of main into a reviewed head carries the review (the loop proves the merge is clean), and the checks run again on the new head. Any other new commit, a hand-fixed conflict included, needs a new review.
+- **The review names the commit to merge.** A new commit needs a new review.
 - **A test is never weakened to pass.** The reviewer checks that too.
 
 ### Two dials
