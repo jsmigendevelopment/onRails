@@ -1,6 +1,6 @@
 # Optional local authoring with Keystatic
 
-The default publishing workflow is Markdown and MDX through pull requests. Choose this recipe when an editor wants a form on their own machine. Keystatic writes ordinary Markdown under `src/content/posts/editorial/`. Astro validates the same frontmatter as every other post. MDX with component imports stays file-authored. Keystatic's MDX editor supports registered components and has [limits on import statements and raw HTML](https://keystatic.com/docs/fields/mdx).
+Publish Markdown and MDX through pull requests by default. Choose this recipe when an editor wants a form on their own machine. Keystatic writes ordinary Markdown under `src/content/posts/editorial/`. Astro validates the same frontmatter as every other post. MDX with component imports stays file-authored. Keystatic's MDX editor supports registered components and has [limits on import statements and raw HTML](https://keystatic.com/docs/fields/mdx).
 
 1. Install the editor and its React integration in the scaffold. These packages are development-only.
 
