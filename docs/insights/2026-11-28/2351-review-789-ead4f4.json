@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-11-28T23:51:32.599Z",
+  "issue": null,
+  "pr": 789,
+  "sha": "d3b02668fa282f6f8e3b4705b934d1c2091859d0",
+  "job": null,
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 2,
+  "categories": [
+    "conventions"
+  ]
+}
