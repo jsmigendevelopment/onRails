@@ -19,7 +19,7 @@ The platform comes first, because everything else depends on it.
 
    | Answer | Recommend | Why | Alternatives |
    |---|---|---|---|
-   | No backend | **TanStack Start** alone | The web default; nothing runs on a server but pages | Next.js |
+   | No backend | **Astro** for content sites (marketing sites, portfolios, blogs and docs), **TanStack Start** for other web apps | Offer the [Astro stack pack](https://github.com/jsmigendevelopment/onrails/tree/main/stacks/astro) during `/idea` for content sites. At slice 0, apply it with `npx onrails add astro`. | Next.js |
    | Backend on Workers | **TypeScript**: Start server functions or a Workers API, with D1 | One language, one deploy, and it fits the Workers runtime | Go off Workers, if the signs above appear |
    | Backend not on Workers | **Go backend** with a TypeScript web frontend (TanStack Start) that calls it | The owner's rule; a small fast binary that runs long jobs and holds connections on any host | TypeScript on Workers; Python with FastAPI (`stacks/python-fastapi/PACK.md`) when the work needs Python libraries |
 
