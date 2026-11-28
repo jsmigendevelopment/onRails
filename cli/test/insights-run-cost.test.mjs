@@ -60,7 +60,7 @@ const ends = () => ({
 
 test("AC-380-1: WHEN a job record has usage before and after, where it was read and a send-back reason THEN the writer keeps them and it validates", () => {
   const dir = repo();
-  const args = ["job", "job=review-code", "pr=40", "outcome=fail", "model=opus", "effort=low",
+  const args = ["job", "job=review-code", "pr=40", `sha=${"a".repeat(40)}`, "outcome=fail", "model=opus", "effort=low",
     "usage_before=41%", "usage_after=44%", "usage_from=the status line", "send_back=review-must"];
   for (const cmd of ["write", "line"]) {
     const record = recordOf(run(dir, [cmd, ...args]));
