@@ -105,7 +105,7 @@ An agent can add items to a shared list and miss what a guest can see. onRails p
 | Skills | Give agents steps for jobs like planning, building and reviewing. |
 | Guardrails | Run local checks, enforce code rules and block unsafe git commands. |
 
-The 0.7.1 release shipped 16 standing rules, 31 skills, 26 eval scenarios and 5 always-stop actions. Read about the kit's [principles](https://github.com/jsmigendevelopment/onRails/blob/main/guide/principles.md) and [evidence](https://github.com/jsmigendevelopment/onRails/blob/main/guide/evidence.md).
+onRails includes 17 standing rules, 31 skills, 33 eval scenarios and 5 always-stop actions. Read about the kit's [principles](https://github.com/jsmigendevelopment/onRails/blob/main/guide/principles.md) and [evidence](https://github.com/jsmigendevelopment/onRails/blob/main/guide/evidence.md).
 
 Jay Smigen uses onRails to build [Build Log](https://jsmigen.dev/blog/) and [Tranquiliti](https://tranquiliti.app).
 
@@ -114,7 +114,7 @@ Jay Smigen uses onRails to build [Build Log](https://jsmigen.dev/blog/) and [Tra
 - **Stack.** TanStack Start on Cloudflare, Clerk for sign-in, shadcn/ui, Drizzle and pnpm. See [Stacks](#-stacks-and-add-ons).
 - **Writing.** Plain words and short sentences at about an eighth-grade reading level.
 - **Routing.** A model and effort for each job. See [Model routing](#-model-routing).
-- **Review.** A fresh agent reads the diff. A new commit needs a fresh verdict.
+- **Review.** A fresh agent reads the diff. A commit of the branch's own needs a fresh review. A clean merge of main into a reviewed head carries the review, and checks run again on the new head.
 
 Run `npx onrails profile init` to set your defaults in `~/.onrails/profile.toml`. New projects get a copy as `docs/profile.toml`.
 
@@ -178,7 +178,7 @@ An issue's **lane** sets the checks before merge.
 | **normal** | local gate · code review · QA on the preview | Most issues |
 | **risky** | Normal · security review · you, unless you chose Full automation | Auth, secrets, personal data, money, migrations, new dependencies |
 
-The reviewer reads the diff, looks for weaker tests and names the commit to merge. A new commit needs a fresh review.
+The reviewer reads the diff, looks for weaker tests and names the commit to merge. A commit of the branch's own needs a fresh review. A clean merge of main into a reviewed head carries the review, and checks run again on the new head.
 
 ### Two dials
 
@@ -239,11 +239,11 @@ The rules are in [`AGENTS.md`](https://github.com/jsmigendevelopment/onRails/blo
 
 ### Keys never go through chat
 
-The [`secrets`](https://github.com/jsmigendevelopment/onRails/blob/main/.agents/skills/secrets/SKILL.md) skill lists each variable and gives steps for 14 providers. Enter values in an ignored file or a masked prompt. The setup script reports names only. Rotate any key pasted into chat. [Environments](https://github.com/jsmigendevelopment/onRails/blob/main/guide/environments.md)
+The [`secrets`](https://github.com/jsmigendevelopment/onRails/blob/main/.agents/skills/secrets/SKILL.md) skill lists each variable and comes with 17 [provider guides](https://github.com/jsmigendevelopment/onRails/blob/main/.agents/skills/secrets/providers/). Enter values in an ignored file or a masked prompt. The setup script reports names only. Rotate any key pasted into chat. [Environments](https://github.com/jsmigendevelopment/onRails/blob/main/guide/environments.md)
 
 ### Tests that the skills change behaviour
 
-[`evals/`](https://github.com/jsmigendevelopment/onRails/blob/main/evals/README.md) contains 26 scenarios in 0.7.1. The runner schedules 20 by default and lists 6 opt-in scenarios. It runs the same task in Claude Code with and without onRails. A pass means every check succeeds with the kit and at least one fails without it. The paid run, `npm run evals`, is your own call: you run it by hand when you choose to. The build loop never runs it: it runs only `npm run test:evals` (a fake `claude`, no model) and `node evals/run.mjs --dry-run`. See cost controls and model results in [the evals README](https://github.com/jsmigendevelopment/onRails/blob/main/evals/README.md#cost-controls).
+[`evals/`](https://github.com/jsmigendevelopment/onRails/blob/main/evals/README.md) contains 33 scenarios. The runner schedules 20 by default and lists 13 opt-in scenarios. It runs the same task in Claude Code with and without onRails. A pass means every check succeeds with the kit and at least one fails without it. The paid run, `npm run evals`, is your own call: you run it by hand when you choose to. The build loop never runs it: it runs only `npm run test:evals` (a fake `claude`, no model) and `node evals/run.mjs --dry-run`. See cost controls and model results in [the evals README](https://github.com/jsmigendevelopment/onRails/blob/main/evals/README.md#cost-controls).
 
 ### And the rest
 
@@ -296,6 +296,8 @@ A **stack pack** is that stack already working: configs, the folder skeleton, an
 | [`electron-desktop`](https://github.com/jsmigendevelopment/onRails/blob/main/stacks/electron-desktop/PACK.md) · [`python-fastapi`](https://github.com/jsmigendevelopment/onRails/blob/main/stacks/python-fastapi/PACK.md) · [`unity`](https://github.com/jsmigendevelopment/onRails/blob/main/stacks/unity/PACK.md) | Stub | Researched and fact-checked in 2026-11. Not built yet. The agent builds the starter in your project from `PACK.md`. |
 
 No pack for your stack? The agent sets up the same things by hand, and offers to save the result as a new pack.
+
+Go has [code style](https://github.com/jsmigendevelopment/onRails/blob/main/guide/code-style-go.md) and [app conventions](https://github.com/jsmigendevelopment/onRails/blob/main/guide/app-conventions-go.md) guides and no starter pack.
 
 The `tanstack-start` pack has 7 optional **add-ons**. The tech grill offers them as needed. Without keys, the app still builds and the add-on stays off.
 
