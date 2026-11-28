@@ -7,7 +7,8 @@
 //                                                  A job's line is followed by its run line (#129): job, model,
 //                                                  effort, time from started= and the commit, for people to read.
 // model and effort are what the caller passes from its own session, else "unknown". ONRAILS_NOW sets the clock (tests).
-// Exit 2: an unknown kind, a missing field or a bad value, with the field named; nothing is written.
+// Exit 2: an unknown kind, a missing field or a bad value, with the field named; nothing is written. A review or check
+// record with no sha, and a review- job with no sha or pr or an outcome but pass or fail, are refused here too (#749).
 // Exit 1: the write failed for another reason. It never invents a value.
 //   write ask answered=<the first ask's file name>   an answer record (#334): waited_minutes counts from the first
 //       record's at, and its rule, level, issue, pr and title are copied unless passed. notify.mjs writes the first.
@@ -43,7 +44,7 @@ import { join } from "node:path";
 import { pages } from "./agent-files.mjs";
 import { carry, heldRecords, kindsAt, save } from "./insights-carry.mjs";
 import { LAND_USAGE, canonical, checkoutAt, land, ownAccount, parseLand, recordProblem } from "./insights-land.mjs";
-import { ASK_FILE, KINDS, LINE_START, VERSION, coerce, dayFolder, fileName, parseLine, runLine, toLine, validate } from "./insights-record.mjs";
+import { ASK_FILE, KINDS, LINE_START, VERSION, coerce, dayFolder, fileName, parseLine, runLine, toLine, validate, writeProblems } from "./insights-record.mjs";
 
 const USAGE = "usage: insights.mjs write|line <kind> key=value ... | harvest --pr <n> --repo <owner>/<name> | land [--now] [--repo <owner>/<name>] | land --verify <pr> [--repo <owner>/<name>] | has-records --pr <n> --sha <sha> | has-records --issue <n> --sha <sha> | carry --pr <n> --from <sha> --to <sha>";
 // [^\r\n], not ".": a dot stops at U+2028 and U+2029, so a valid line holding one was skipped without a word (#424).
@@ -85,7 +86,8 @@ function build(kind, pairs) {
     passed.add(name);
   }
   if (kind === "ask" && passed.has("answered")) answer(record, passed);
-  const errors = validate(record);
+  // writeProblems is for a new record only (#749): harvest, land and the merge step keep validate's older, wider rule.
+  const errors = [...validate(record), ...writeProblems(record)];
   if (errors.length) fail(2, errors.join("; "));
   return record;
 }
