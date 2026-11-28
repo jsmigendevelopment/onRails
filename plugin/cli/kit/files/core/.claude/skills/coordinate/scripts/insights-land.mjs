@@ -6,13 +6,15 @@
 //       gets the no-issue and size-exception labels and the "Size exception:" body line it lacks (#377's size rule).
 //       Nothing pending: prints nothing and calls no API. It stages the files in the checkout, so the pull after the merge is
 //       clean (decision 332-2). Held (#748): under HOLD_RECORDS pending records whose oldest is under HOLD_MINUTES old
-//       and no --now: one `held:` line, no API call, nothing staged, exit 0. The files stay in the checkout (harvest
-//       and has-records read them there) and the next land counts them again. Age is the record's own `at`.
+//       and no --now: one `held:` line, nothing staged, exit 0, and no API call unless origin has a chore/insights-
+//       branch: then an open records pull request of gh's own ends the line with `; open records pull request: <n>`, so
+//       the loop can verify and merge what an earlier `land --now` opened. The files stay in the checkout (harvest and
+//       has-records read them there) and the next land counts them again. Age is the record's own `at`.
 //   land --verify <pr> [--repo <owner>/<name>]   the review of a records-only pull request (decision 332-1): exit 0
 //       and the head sha only if gh's own login opened it from a chore/insights- branch of this repo (same repo id)
 //       against main, and every changed file is an added plain file under docs/insights/, at most CAP bytes, in the
 //       writer's exact bytes, a valid record, with the name the writer gives it. Exit 1 names each file that isn't.
-// Any other flag, a repeated one, a flag without its value, or --verify with --now: exit 2 with LAND_USAGE, before any
+// Any other flag, a repeated one, a flag without or with an empty value, or --verify with --now: exit 2 with LAND_USAGE, before any
 // git or API call (#748).
 // Main is always refs/remotes/origin/main, fetched with an explicit refspec, never the short name origin/main, which a
 // tag or a local branch can shadow (#422). Every git call drops the variables that move the repository (MOVES_REPO).
@@ -22,7 +24,7 @@ import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gh, pages } from "./agent-files.mjs";
-import { dayFolder, fileName, validate } from "./insights-record.mjs";
+import { RECORDS_TITLE, dayFolder, fileName, validate } from "./insights-record.mjs";
 import { exceptionReason } from "./pr-size.mjs";
 
 const BASE = "main";
@@ -169,7 +171,7 @@ function openNew(root, repo, files) {
     "",
     ...files.map((f) => `- ${f}`),
   ].join("\n");
-  const pull = JSON.parse(gh("-X", "POST", "-f", "title=Insights records (no issue)", "-f", `body=${body}`, "-f", `head=${branch}`, "-f", `base=${BASE}`, `repos/${repo}/pulls`));
+  const pull = JSON.parse(gh("-X", "POST", "-f", `title=${RECORDS_TITLE}`, "-f", `body=${body}`, "-f", `head=${branch}`, "-f", `base=${BASE}`, `repos/${repo}/pulls`));
   return { ...pull, body, labels: [] };
 }
 
@@ -190,18 +192,28 @@ function oldestMinutes(root, files) {
   return Math.max(0, Math.floor((now - at) / 60000));
 }
 
+/** The open records pull requests gh's own login opened in `repo`, oldest first. */
+const openRecordsPulls = (repo) => {
+  const me = ownLogin();
+  return pages(`repos/${repo}/pulls?state=open&per_page=100`).filter((p) => !notRecordsPull(p, me)).sort((a, b) => a.number - b.number);
+};
+
+/** The held line (#748). An open records pull request is only looked up when origin has a branch for one: no API call otherwise. */
+function hold(root, repo, count, age) {
+  const branches = git(root, ["ls-remote", "--heads", "origin", "refs/heads/chore/insights-*"]);
+  const open = branches ? openRecordsPulls(repo)[0] : undefined;
+  const line = `held: ${count} record${count === 1 ? "" : "s"}, oldest ${age} min; lands at ${HOLD_RECORDS} records, ${HOLD_MINUTES} min or with --now`;
+  process.stdout.write(`${line}${open ? `; open records pull request: ${open.number}` : ""}\n`);
+}
+
 function open(root, repo, now) {
   const files = pending(root);
   if (!files.length) return;
   if (!now && files.length < HOLD_RECORDS) {
     const age = oldestMinutes(root, files);
-    if (age < HOLD_MINUTES) {
-      process.stdout.write(`held: ${files.length} record${files.length === 1 ? "" : "s"}, oldest ${age} min; lands at ${HOLD_RECORDS} records, ${HOLD_MINUTES} min or with --now\n`);
-      return;
-    }
+    if (age < HOLD_MINUTES) return hold(root, repo, files.length, age);
   }
-  const me = ownLogin();
-  const mine = pages(`repos/${repo}/pulls?state=open&per_page=100`).filter((p) => !notRecordsPull(p, me)).sort((a, b) => a.number - b.number);
+  const mine = openRecordsPulls(repo);
   for (const extra of mine.slice(1)) warn(`#${extra.number} is another open records pull request: close it and delete its branch`);
   if (mine.length) grow(root, mine[0], files);
   const pull = mine.length ? mine[0] : openNew(root, repo, files);
@@ -252,7 +264,7 @@ export function parseLand(args) {
   for (let i = 0; i < args.length; i++) {
     const name = args[i].slice(2);
     if (args[i] === "--now" && !got.now) got.now = true;
-    else if ((name === "repo" || name === "verify") && args[i].startsWith("--") && got[name] === undefined && args[i + 1] !== undefined && !args[i + 1].startsWith("-")) got[name] = args[++i];
+    else if ((name === "repo" || name === "verify") && args[i].startsWith("--") && got[name] === undefined && args[i + 1] !== undefined && args[i + 1] !== "" && !args[i + 1].startsWith("-")) got[name] = args[++i];
     else return null;
   }
   return got.verify !== undefined && (got.now || !/^\d+$/.test(got.verify)) ? null : got;

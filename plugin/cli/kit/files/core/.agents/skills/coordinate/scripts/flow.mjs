@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Flow numbers for the retro and the pass gate: how many steps merged, how long one takes,
 // and the longest stretch with no merge. It reads the JSON the coordinator already fetched
-// and makes no API calls of its own. No dependencies.
+// and makes no API calls of its own. No dependencies but insights-record.mjs, beside it.
 //   gh pr list --state merged --limit 200 --json number,title,createdAt,mergedAt,additions,deletions,headRefName > <tmp>/merged.json
 //   gh issue list --state all --limit 200 --json number,createdAt > <tmp>/issues.json     (optional: adds issue to merge)
 //   node flow.mjs --github <tmp>/merged.json [--github <tmp>/issues.json] [--days 7] [--json]
 // --now <ISO time> sets the clock (for tests).
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { RECORDS_TITLE } from "./insights-record.mjs";
 
 const HOUR = 36e5;
 const round = (n) => (n === null ? null : Math.round(n * 10) / 10);
@@ -23,9 +24,6 @@ export const median = (numbers) => {
   const s = [...numbers].sort((a, b) => a - b);
   return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
 };
-
-// The records-only pull request `insights.mjs land` opens (#748): "Insights records (no issue)".
-const RECORDS_TITLE = /^Insights records\b/;
 
 // The issue a pull request closes, from its branch: feat/12-notes-list, fix/7-typo.
 const issueOf = (pr) => Number(String(pr.headRefName ?? "").match(/^(?:feat|fix|chore)\/(\d+)-/)?.[1]) || null;
@@ -44,7 +42,7 @@ export function flow(items, { days = 7, now = new Date() } = {}) {
   const sizes = merged.filter((pr) => Number.isFinite(pr.additions)).map((pr) => pr.additions + (pr.deletions ?? 0));
   return {
     days, merged: merged.length, perDay: round(merged.length / days),
-    recordsOnly: merged.filter((pr) => RECORDS_TITLE.test(String(pr.title ?? ""))).length,
+    recordsOnly: merged.filter((pr) => pr.title === RECORDS_TITLE).length,
     prToMerge: { median: round(median(cycle.map((c) => c.hours))), p85: round(percentile(cycle.map((c) => c.hours), 0.85)) },
     issueToMerge: { median: round(median(lead)), counted: lead.length },
     betweenMerges: { median: round(median(gaps.map((g) => g.hours))), longest: longest && { ...longest, hours: round(longest.hours) } },

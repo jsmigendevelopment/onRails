@@ -3,11 +3,12 @@
 // scripts, a fake gh and fake claude and codex. The fake clock is 2026-11-27 14:32 UTC. No test touches GitHub.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp, put as putFile, unixOnly } from "./helpers.mjs";
 import { flow, report } from "../../.agents/skills/coordinate/scripts/flow.mjs";
+import { RECORDS_TITLE } from "../../.agents/skills/coordinate/scripts/insights-record.mjs";
 import { REPO, SHA, branch, git, json, pathOf, pullOf, put, record, run, setup } from "./insights-land-fakes.mjs";
 
 const OPEN = "repos/acme/app/pulls?state=open&per_page=100";
@@ -149,6 +150,73 @@ test("#748: has-records and land --verify keep working for a pull request whose 
   assert.equal(branches(dir).includes("1432"), false, "and --verify opened nothing");
 });
 
+/** Bare `land` with nothing to land prints nothing and calls no API: the hold check must come after the empty check. */
+function quiet(dir) {
+  const r = run(dir, LAND, PULLS, { raw: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "");
+  assert.equal(r.calls, "", "no gh call");
+  return r;
+}
+
+test("AC-748-7: WHEN bare land finds no record at all THEN it prints nothing, calls no API and exits 0", unixOnly, () => {
+  const { dir } = setup();
+  rmSync(join(dir, "docs/insights"), { recursive: true });
+  quiet(dir);
+});
+
+test("AC-748-7: WHEN every record is already on main THEN bare land prints nothing, calls no API and exits 0", unixOnly, () => {
+  const { dir } = setup();
+  quiet(dir);
+});
+
+test("AC-748-7: WHEN the only record is invalid THEN bare land names it on stderr, prints nothing on stdout, calls no API and exits 0", unixOnly, () => {
+  const { dir } = setup();
+  put(dir, "docs/insights/2026-11-27/2000-job-12-ffffff.json", "not json\n");
+  const r = quiet(dir);
+  assert.match(r.stderr, /left out docs\/insights\/2026-11-27\/2000-job-12-ffffff\.json/);
+});
+
+/** Lands one young record with --now and returns the checkout, the seed, and the branch it opened (#77 on the fake gh). */
+function landedYoung() {
+  const made = setup();
+  pile(made.dir, 1, 2);
+  const first = run(made.dir, [...LAND, "--now"], PULLS, { raw: true });
+  assert.equal(first.stdout, "77\n", first.stderr);
+  assert.ok(first.calls.includes(`-f title=${RECORDS_TITLE} `), first.calls);
+  return { ...made, ref: "chore/insights-2026-11-27-1432" };
+}
+
+test("AC-748-8: WHEN a records pull request an earlier land --now opened is still open THEN the held line ends with its number", unixOnly, () => {
+  const { dir, ref } = landedYoung();
+  const sha = git(dir, "ls-remote", "origin", `refs/heads/${ref}`).split("\t")[0];
+  const r = run(dir, LAND, { ...PULLS, [OPEN]: [pullOf(77, ref, sha)] }, { raw: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, `${HELD(1, 2).trimEnd()}; open records pull request: 77\n`);
+  assert.equal(branches(dir).split("\n").length, 1, "and opened nothing more");
+});
+
+test("AC-748-8: WHEN the records branch is on origin but no pull request of gh's own is open for it THEN the held line is the plain one", unixOnly, () => {
+  const { dir, ref } = landedYoung();
+  const closed = run(dir, LAND, PULLS, { raw: true });
+  assert.equal(closed.stdout, HELD(1, 2));
+  const sha = git(dir, "ls-remote", "origin", `refs/heads/${ref}`).split("\t")[0];
+  const other = run(dir, LAND, { ...PULLS, [OPEN]: [pullOf(77, ref, sha, { login: "someone-else" })] }, { raw: true });
+  assert.equal(other.stdout, HELD(1, 2), "a pull request another account opened is not named");
+});
+
+test("AC-748-9: WHEN land gets --repo with an empty value THEN it exits 2 with the usage before any git or API call", unixOnly, () => {
+  const { dir } = setup();
+  pile(dir, 12, 3);
+  for (const args of [["--repo", ""], ["--now", "--repo", ""], ["--verify", "5", "--repo", ""]]) {
+    const r = run(dir, ["land", ...args], PULLS, { raw: true, logGitEnv: true });
+    assert.equal(r.status, 2, `land ${args.join(" ")}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /usage: insights\.mjs land \[--repo <owner>\/<name>\] \[--now\]/);
+    assert.equal(r.gitEnv, "", "no git command");
+    assert.equal(r.calls, "", "no gh call");
+  }
+});
+
 const pr = (number, title) => ({ number, title, headRefName: "x", createdAt: "2026-11-22T08:00:00Z", mergedAt: `2026-11-22T0${number - 19}:00:00Z`, additions: 5, deletions: 1 });
 
 test("AC-748-5: WHEN flow.mjs reads a merged list with pull requests titled Insights records THEN its report has one line records-only pull requests: <n> of <m> merges", () => {
@@ -190,4 +258,22 @@ test("AC-748-6: the coordinate step names the held line and the three flags", ()
   const step10 = text.slice(text.indexOf("10. **End of sweep:**"), text.indexOf("## End of a pass"));
   assert.match(step10, /`held: <n> records, oldest <m> min; lands at 12 records, 90 min or with --now`/);
   assert.match(step10, /`--repo`, `--verify <pr>` and `--now`/);
+});
+
+test("AC-748-10: WHEN a merged pull request's title only starts with Insights records THEN flow does not count it, and the count uses the title land opens", () => {
+  const items = [pr(20, RECORDS_TITLE), pr(21, "Insights records page"), pr(22, "Insights records (no issue) cleanup"), pr(23, "Insights records")];
+  assert.equal(RECORDS_TITLE, "Insights records (no issue)");
+  assert.equal(flow(items, { days: 7, now: new Date("2026-11-23T12:00:00Z") }).recordsOnly, 1);
+});
+
+test("AC-748-11: WHEN the afk, back and coordinate texts are read THEN afk and back say to verify the number land --now prints and then squash it, and coordinate names the open-pull-request clause", () => {
+  for (const name of ["afk", "back"]) {
+    const text = skill(name);
+    const at = text.indexOf(NOW_CMD);
+    const part = text.slice(at, text.indexOf("\n", at));
+    assert.match(part, /land --verify <number> --repo <owner>\/<repo>/, name);
+    assert.match(part, /squash-merge it as `coordinate` step 10 says/, name);
+  }
+  assert.ok(skill("coordinate").includes("`; open records pull request: <n>`"));
+  assert.doesNotMatch(readFileSync(join(REPO, ".agents/skills/coordinate/references/insights.md"), "utf8"), /At the end of each sweep, `insights\.mjs land` opens one/);
 });
