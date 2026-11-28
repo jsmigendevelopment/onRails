@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-11-28T21:49:41.490Z",
+  "issue": 748,
+  "pr": 758,
+  "sha": "c550476085b42383f168516de25de993cd42148b",
+  "job": "review-code",
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "outcome": "pass"
+}
