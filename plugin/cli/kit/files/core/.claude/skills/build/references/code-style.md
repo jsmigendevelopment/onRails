@@ -4,6 +4,8 @@ The owner's opinionated preferences. Lint enforces what it can. This covers the 
 
 These rules hold whatever the stack. The `build` skill follows them, the `pr-review` skill checks them, and a stack pack turns as many as it can into lint rules. Tests have their own page: [testing.md](testing.md). How an app is put together (state, errors, loading, UI layers, the API, issue links) is in [app-conventions.md](app-conventions.md).
 
+The app has a Go backend? Rules 3, 4, 5, 11, 12, 14 and 15 have a Go version in [code-style-go.md](code-style-go.md), numbered the same.
+
 ## The rules
 
 ### 1. Search before you write
@@ -130,7 +132,7 @@ Rules 1, 2, 7, 8, 9, 10, 12 and 13 need judgement. `pr-review` checks them by ha
 
 ## Your own preferences
 
-Add your own rules here, in the same shape: the rule, then one line of why. Then ask an agent to carry them into the `build` and `pr-review` skills and, where a tool can check one, into lint.
+Add your own rules here, in the same shape: the rule, then one line of why. Then have an agent carry them into the `build` and `pr-review` skills and, where a tool can check one, into lint.
 
 Prompts to start with:
 

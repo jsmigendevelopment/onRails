@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-11-28T22:30:22.917Z",
+  "issue": null,
+  "pr": 769,
+  "sha": "ecf2666f2d3f74ce261c394e15b9c62546479684",
+  "job": "review-code",
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "outcome": "pass",
+  "model_from": "system prompt model name; effort from setup-notes.md (workers run high)",
+  "usage_before": "unknown",
+  "usage_after": "unknown",
+  "usage_from": "not shown by this tool",
+  "started": "2026-11-28T22:23:16Z"
+}

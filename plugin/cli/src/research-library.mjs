@@ -10,7 +10,7 @@
 //         node research-library.mjs index <library dir> <vars.json>   add the entry to every index file
 //         node research-library.mjs library [project dir]      print [research] library from the personal profile
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -194,10 +194,11 @@ export function personalValues(toml) {
   return found;
 }
 
-/** A profile fit for a project: [research] library and library_path replaced by a comment. */
+/** A profile fit for a project: [research] library and library_path, and [me] input (#457), replaced by a comment. */
 export function stripPersonal(toml) {
+  const personal = (l) => (l.section === "research" && PERSONAL_KEYS.includes(l.key)) || (l.section === "me" && l.key === "input");
   return tomlLines(toml)
-    .map((l) => (l.section === "research" && PERSONAL_KEYS.includes(l.key) ? `# ${l.key}: ${PERSONAL_NOTE}` : l.line))
+    .map((l) => (personal(l) ? `# ${l.key}: ${PERSONAL_NOTE}` : l.line))
     .join("\n");
 }
 
@@ -250,4 +251,15 @@ function main(argv) {
   return 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv);
+/** True when node started this file, also through a symlinked file or folder: import.meta.url is the real path, so
+ * argv[1] is resolved to its real path too (#506, as in pr-size.mjs, #439). */
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false; // An argv[1] that names no file (a REPL, a loader's stand-in) isn't this module.
+  }
+}
+
+if (isMainModule()) process.exitCode = main(process.argv);

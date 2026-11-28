@@ -2,68 +2,8 @@
 // it changes nothing but dependency versions, in Dependabot's own verified commits. A fake gh answers the API.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "./child.mjs";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
-
-const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/own-branch.mjs", import.meta.url));
-const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
-const [HEAD, BASE, MERGE_BASE] = ["c", "b", "a"].map((c) => c.repeat(40));
-const BOT = "dependabot[bot]";
-const BUMP = "dependabot/npm_and_yarn/vite-8.4.0";
-const REPO = "repos/acme/app";
-const ONLY = /only runs the loop's own branches/;
-
-const MANIFEST = { name: "app", private: true, scripts: { check: "pnpm lint && pnpm test" }, dependencies: { react: "19.2.0" }, devDependencies: { vite: "8.3.0" } };
-const BUMPED = { ...MANIFEST, devDependencies: { vite: "8.4.0" } };
-const LOCK = "lockfileVersion: '9.0'\npackages:\n  vite@8.3.0:\n    resolution: {integrity: sha512-old}\n";
-const LOCK_BUMPED = "lockfileVersion: '9.0'\npackages:\n  vite@8.4.0:\n    resolution: {integrity: sha512-new}\n";
-/** npm's lockfile with vite at `v`, its funding URL included; `more` changes vite's entry. */
-const npmLock = (v, more = {}) => JSON.stringify({
-  name: "app", lockfileVersion: 3, requires: true,
-  packages: {
-    "": { name: "app", devDependencies: { vite: v } },
-    "node_modules/vite": { version: v, resolved: `https://registry.npmjs.org/vite/-/vite-${v}.tgz`, integrity: "sha512-x", dev: true, funding: { url: "https://github.com/sponsors/vitejs" }, ...more },
-  },
-}, null, 2);
-const changed = (...paths) => paths.map((p) => (Array.isArray(p) ? { filename: p[1], previous_filename: p[0], status: "renamed" } : { filename: p, status: "modified" }));
-const commit = (sha = HEAD, author = BOT, committer = "web-flow", verified = true) => ({ sha, author: author && { login: author }, committer: committer && { login: committer }, commit: { verification: { verified } } });
-const pullOf = ({ sha = HEAD, files = 2, commits = 1, ref = BUMP, from = "acme/app", author = BOT } = {}) => ({
-  number: 7, user: author && { login: author }, changed_files: files, commits, base: { sha: BASE }, head: { sha, ref, repo: from && { full_name: from } },
-});
-const at = (path, sha, text) => ({ [`${REPO}/contents/${path}?ref=${sha}`]: { raw: typeof text === "string" ? text : JSON.stringify(text, null, 2) } });
-
-/**
- * own-branch.mjs on Dependabot's pull request 7 of acme/app. By default it bumps vite in package.json and
- * pnpm-lock.yaml in one verified commit. `before` and `after` map a path to its text (or JSON) at the merge base and
- * the head; `pull` changes the pull request; `api` answers last, so a test can replace any answer.
- */
-function bump({ files = changed("package.json", "pnpm-lock.yaml"), commits = [commit()], before = {}, after = {}, pull = {}, api = {} } = {}) {
-  const texts = [
-    ...Object.entries({ "package.json": MANIFEST, "pnpm-lock.yaml": LOCK, ...before }).map(([p, t]) => at(p, MERGE_BASE, t)),
-    ...Object.entries({ "package.json": BUMPED, "pnpm-lock.yaml": LOCK_BUMPED, ...after }).map(([p, t]) => at(p, HEAD, t)),
-  ];
-  const dir = tmp("onrails-bump-");
-  const fake = fakeGh(tmp("onrails-gh-"), Object.assign({ // gh outside the folder it runs in (#274)
-    [`${REPO}/pulls/7`]: pullOf({ files: files.length, commits: commits.length, ...pull }),
-    [`${REPO}/pulls/7/files`]: files,
-    [`${REPO}/pulls/7/commits`]: commits,
-    [`${REPO}/compare/${BASE}...${HEAD}`]: { merge_base_commit: { sha: MERGE_BASE } },
-  }, ...texts, api));
-  return { ...spawnSync(process.execPath, [SCRIPT, "7", "--repo", "acme/app"], { cwd: dir, encoding: "utf8", env: fake.env }), calls: fake.calls() };
-}
-
-/** Each case exits 1 with no sha, and names `why` when given. */
-function refused(cases, why) {
-  for (const [name, more] of Object.entries(cases)) {
-    const r = bump(more);
-    assert.equal(r.status, 1, `${name}: ${r.stderr}`);
-    assert.equal(r.stdout, "", name);
-    assert.match(r.stderr, ONLY, name);
-    if (why) assert.match(r.stderr, why, name);
-  }
-}
+import { unixOnly } from "./helpers.mjs";
+import { BASE, BOT, BUMP, BUMPED, HEAD, LOCK, LOCK_BUMPED, MANIFEST, MERGE_BASE, ONLY, REPO, at, bump, changed, commit, npmLock, pullOf, read, refused } from "./dependabot-helpers.mjs";
 
 test("AC-226-1: WHEN a Dependabot pull request only bumps versions in package.json and the lockfile THEN own-branch.mjs exits 0 for it", unixOnly, () => {
   const r = bump();
@@ -232,4 +172,44 @@ test("AC-226-3: WHEN dependencies is read THEN it says how a Dependabot bump rea
   const exit0 = read(".agents/skills/coordinate/SKILL.md").split("\n").find((l) => l.trim().startsWith("- Exit 0")) ?? "";
   assert.match(exit0, /`dependabot\[bot\]`/);
   assert.match(exit0, /`no-issue`/);
+});
+
+test("AC-595-1: WHEN a bump changes a file that isn't an existing manifest or lockfile and its path is 3000 characters long THEN the refusal is short, each name is clipped to 200 characters, and it still gives the file's status", unixOnly, () => {
+  const long = `src/${"x".repeat(2995)}`;
+  const cases = {
+    "an added file": { files: [{ filename: long, status: "added" }] },
+    "a removed file": { files: [{ filename: long, status: "removed" }] },
+    "a renamed file": { files: changed([`old/${"y".repeat(2990)}`, long]).map((f) => ({ ...f, status: "renamed" })) },
+    "a modified file that isn't a manifest": { files: changed("package.json", long) },
+  };
+  for (const [name, more] of Object.entries(cases)) {
+    const r = bump(more);
+    assert.equal(r.status, 1, `${name}: ${r.stderr.slice(0, 300)}`);
+    assert.equal(r.stdout, "", name);
+    assert.ok(r.stderr.length < 600, `${name}: the reason is ${r.stderr.length} characters`);
+    assert.ok(!r.stderr.includes("x".repeat(201)), `${name}: more than 200 characters of the name`);
+    assert.ok(r.stderr.includes(`${long.slice(0, 200)}... (`), `${name}: the name is clipped to 200 characters and marked`);
+    assert.match(r.stderr, /changes more than existing manifests and lockfiles: .* \((?:added|removed|renamed|modified)\)\./, name);
+    assert.match(r.stderr, ONLY, name);
+  }
+  const two = bump({ files: [{ filename: `a/${"p".repeat(3000)}`, status: "added" }, { filename: `b/${"q".repeat(3000)}`, status: "removed" }] });
+  assert.ok(two.stderr.length < 800, `two long names: ${two.stderr.length} characters`);
+  assert.ok(!two.stderr.includes("p".repeat(201)) && !two.stderr.includes("q".repeat(201)), "each of two names is clipped");
+  assert.match(two.stderr, /\(added\), b\/q+\.\.\. \(removed\)\./, "each name keeps its own status");
+  const exact = `docs/${"n".repeat(195)}`;
+  const over = bump({ files: [{ filename: `${exact}z`, status: "added" }] });
+  assert.match(over.stderr, new RegExp(`lockfiles: ${exact}\\.\\.\\. \\(added\\)\\. `), "201 characters is clipped to 200 and marked");
+});
+
+test("AC-595-2: WHEN the offending paths are 200 characters or shorter THEN the refusal reads exactly as before", unixOnly, () => {
+  const exact = `docs/${"n".repeat(195)}`;
+  const text = (list) => `Dependabot's #7 changes more than existing manifests and lockfiles: ${list}. The local gate only runs the loop's own branches.\n`;
+  const short = bump({ files: [{ filename: "src/app.ts", status: "added" }, { filename: "yarn.lock", status: "removed" }, { filename: ".github/workflows/ci.yml", status: "modified" }] });
+  assert.equal(short.status, 1);
+  assert.equal(short.stderr, text("src/app.ts (added), yarn.lock (removed), .github/workflows/ci.yml (modified)"));
+  const renamed = bump({ files: changed(["src/app.ts", "package.json"]) });
+  assert.equal(renamed.stderr, text("package.json (renamed)"));
+  const edge = bump({ files: [{ filename: exact, status: "added" }] });
+  assert.equal(exact.length, 200);
+  assert.equal(edge.stderr, text(`${exact} (added)`), "a name of exactly 200 characters is quoted whole");
 });

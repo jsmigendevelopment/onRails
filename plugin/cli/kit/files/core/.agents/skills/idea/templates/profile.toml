@@ -10,6 +10,7 @@ name = ""                       # how agents address you and credit you
 github_owner = ""               # account or organisation new repos go under
 github_plan = "free"            # free | team (decides what setup-github can turn on)
 naming_style = ""               # e.g. "one lowercase word + one capitalised word, festival themed"
+input = ""                      # typing | voice | both: voice or both makes agents read your words by sound. Personal: never copied into a project
 
 [me.signature]
 # The sign-off at the end of every README an agent writes: npx onrails signature --write README.md
@@ -95,6 +96,12 @@ builder_effort = ""             # default "medium". One of low, medium, high or 
 library = ""                    # owner/repo of your research library; must be private. Make one: npx onrails research-library init <dir>
 library_path = ""               # optional: a local clone of it, so captures skip the clone
 offered = false                 # true once an agent offered to make one, so it never asks again
+
+[updates]
+# Is a newer onRails on npm? The session start and /back say so in one line (the update skill's latest.mjs).
+# It asks npm at most once a day, keeps the answer in ~/.onrails/latest.json, and sends nothing about your project.
+check = "daily"                 # daily | weekly | off. Off fetches nothing
+on_full = "pr"                  # pr | suggest. On Full automation the loop opens one update pull request; a major version is always only a suggestion
 
 [worklog]
 # Track your work hours from session starts and ends, /back and /afk.

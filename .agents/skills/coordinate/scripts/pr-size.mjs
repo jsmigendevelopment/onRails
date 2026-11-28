@@ -15,10 +15,14 @@
 // `Size exception: <reason>` line in its description. A local diff has no label, so it can't pass that way.
 // Exit 0: under the limit, or an exception with its reason. 1: at or over it. 2: a usage, git or API error, or a count
 // that isn't a whole number. Never a pass.
+// --record [issue=<n>] [model=<m>] [effort=<e>] [tool=<t>] [model_from=<why>], last on the line (#427): after the count,
+// writes the check's insights record through insights.mjs write, next to this script, in the checkout it runs in
+// (the coordinator's main): job=size-check, the pull request (null for a local diff), the head sha, the counted lines,
+// outcome pass, or fail with send_back=size. The count on it is this script's own. A count that can't be recorded is exit 2.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { changedPaths, gh, pages, prArgs } from "./agent-files.mjs";
 
@@ -40,6 +44,8 @@ const SOURCE = /\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|kts?|swift|c|h|cc|cpp|hpp|cs|
 const EXCEPTION = /^(?:[-*][ \t]+)?(?:\*\*)?Size exception:(?:\*\*)?[ \t]*(\S.*?)[ \t]*$/m;
 const SAFE_REF = /^(?!-)[\w./@^~-]+$/;
 const BIGGEST = 5;
+// What --record takes from the caller: who ran the check. The script sets every other field of the record.
+const RECORD_PAIR = /^(?:issue|model|effort|tool|model_from)=/;
 // git and GitHub call a file binary when its first 8000 bytes hold a NUL.
 const NUL_WINDOW = 8000;
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -50,20 +56,93 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const UNSAFE_ENV = /TOKEN|SECRET|PASSWORD|API_KEY|^GIT_|^GH_|^GITHUB_/i;
 const SAFE_GIT = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null", "-c", "core.ignorecase=false"];
 
-/** git with SAFE_GIT, no token, and no global or system config or attributes. Its output as text; throws when it fails.
- * `env` adds variables after the unsafe ones are dropped. */
-function git(args, { cwd, input, env: extra = {} } = {}) {
+/** git with SAFE_GIT, no token, and no global or system config or attributes. Its output as text; throws when it fails
+ * (the error's `status` is git's exit code). `env` adds variables after the unsafe ones are dropped. `trust` is the
+ * one folder the call names safe.directory (#432), `trustedRoot()` unless the caller passes `false`. */
+function git(args, { cwd, input, env: extra = {}, trust = trustedRoot() } = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !UNSAFE_ENV.test(name)));
-  const r = spawnSync("git", [...SAFE_GIT, ...args], {
+  const safe = trust ? ["-c", `safe.directory=${trust}`] : [];
+  const r = spawnSync("git", [...SAFE_GIT, ...safe, ...args], {
     cwd, input, encoding: "utf8", maxBuffer: 256 * 1024 * 1024,
     // GIT_CONFIG_NOSYSTEM doesn't cover $(prefix)/etc/gitattributes, which the user owns under Homebrew.
     env: { ...env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1", ...extra },
   });
-  if (r.status !== 0) throw new Error(`git ${args[0]}: ${String(r.stderr || r.error?.message || `exit ${r.status}`).trim()}`);
+  if (r.status !== 0) throw Object.assign(new Error(`git ${args[0]}: ${String(r.stderr || r.error?.message || `exit ${r.status}`).trim()}`), { status: r.status });
   return r.stdout;
 }
 
-const checkoutRoot = () => git(["rev-parse", "--show-toplevel"], { cwd: HERE }).trim();
+/** The folder above this script that holds a `.git` (a folder, or the file of a linked worktree), found without git,
+ * which can't open a checkout owned by another user until it is told to trust it. Undefined when there is none. */
+function folderWithDotGit() {
+  for (let dir = realpathSync(HERE); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return dir;
+    if (dirname(dir) === dir) return undefined;
+  }
+}
+
+/** The files git reads for the user's global config, in the order it reads them: GIT_CONFIG_GLOBAL alone when it is set,
+ * even empty (then git reads none); else the XDG file, then ~/.gitconfig. An unset or empty HOME lists no file: no home
+ * is no user config, never the passwd entry's folder. */
+function userConfigFiles() {
+  const { GIT_CONFIG_GLOBAL: global, HOME: home, XDG_CONFIG_HOME: xdg } = process.env;
+  if (global !== undefined) return global ? [global] : [];
+  return home ? [join(xdg || join(home, ".config"), "git", "config"), join(home, ".gitconfig")] : [];
+}
+
+/** The operator's own `safe.directory` list: git itself parses each user config file (`git config --file`, includes
+ * followed) from a scratch folder, so no repo is opened and the call stays isolated (GIT_CONFIG_GLOBAL=/dev/null, no
+ * trusted folder). An empty entry clears the ones before it, as in git. Exit 1 is a file with no entry (a missing file or a
+ * folder too). Any other failure, such as a config line git rejects, lists nothing at all: it fails closed. So does an
+ * operator environment that sets git config itself (GIT_CONFIG_COUNT, GIT_CONFIG_PARAMETERS): git applies it after the
+ * files and may clear the list, and the script, which drops every GIT_* variable, can't see what it says. */
+function operatorSafeDirectories() {
+  const { GIT_CONFIG_COUNT: count, GIT_CONFIG_PARAMETERS: parameters } = process.env;
+  if ((count && Number(count) !== 0) || parameters) return [];
+  const scratch = mkdtempSync(join(tmpdir(), "onrails-config-"));
+  try {
+    let listed = [];
+    for (const file of userConfigFiles()) {
+      let out;
+      try {
+        // The scratch folder's parent is a ceiling, so git looks for no repo above it.
+        out = git(["config", "--file", file, "--includes", "-z", "--get-all", "safe.directory"], { cwd: scratch, trust: false, env: { GIT_CEILING_DIRECTORIES: realpathSync(tmpdir()) } });
+      } catch (error) {
+        if (error.status === 1) continue;
+        return [];
+      }
+      for (const value of out.split("\0").slice(0, -1)) listed = value === "" ? [] : [...listed, value];
+    }
+    return listed;
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+// The one folder every isolated call names safe.directory (#432), and only when the operator's own global config marks
+// it safe: without that config, a safe.directory listed there (a dev container's mounted folder, owned by another
+// user) is ignored, and every call fails on ownership. Never `*`, never a folder the operator didn't mark; an unmarked
+// checkout owned by another user is refused as before. Worked out once, on the first git call that needs it.
+let trustMemo;
+
+/** The folder above the script that holds `.git`, when the operator's list holds exactly that folder, or `*`, which in
+ * git means every folder; else undefined. insights-carry.mjs's checkoutOf() trusts the same folder on the same terms (#544). */
+export function trustedRoot() {
+  if (!trustMemo) {
+    const root = folderWithDotGit();
+    const listed = root ? operatorSafeDirectories() : [];
+    trustMemo = { root: root && (listed.includes(root) || listed.includes("*")) ? root : undefined };
+  }
+  return trustMemo.root;
+}
+
+let checkout;
+
+/** The checkout that holds this script, as git reports it. Its first call, like every later one, names the trusted
+ * folder as safe.directory, if there is one. */
+function checkoutRoot() {
+  checkout ??= git(["rev-parse", "--show-toplevel"], { cwd: HERE }).trim();
+  return checkout;
+}
 
 /** The committed .gitattributes files, { path: text }, at `tree` (main's HEAD, or a base commit) in the checkout that
  * holds this script. */
@@ -248,7 +327,7 @@ function readPull(repo, pr) {
   if (!hasCommit(checkoutRoot(), base)) throw new Error(`The base ${base} isn't in this checkout: git fetch origin ${pull.base.ref}`);
   const head = pull.head?.sha ?? "";
   if (!/^[0-9a-f]{40}$/.test(head)) throw new Error(`#${pr} has no head commit sha.`);
-  return { files: markBinaries(repo, head, files, base), tree: base, labels: (pull.labels ?? []).map((l) => l.name), body: pull.body ?? "" };
+  return { files: markBinaries(repo, head, files, base), tree: base, labels: (pull.labels ?? []).map((l) => l.name), body: pull.body ?? "", sha: head };
 }
 
 // The branch's own .gitattributes could mark its text as binary (`binary`, `-diff`), which shows as `-` with no lines.
@@ -265,13 +344,30 @@ function readLocal(base, head) {
     const args = [`--git-dir=${gitDir}`, `--work-tree=${empty}`, "diff", "--numstat", "-z", "-M", "--no-textconv", "--no-ext-diff", from, head, "--"];
     const listed = numstatFiles(git(args, { cwd: empty, env: { GIT_INDEX_FILE: join(empty, "index") } }));
     const files = listed.map((f) => (f.binary && !sizeAtHead(root, head, f.filename) ? { ...f, binary: false } : f));
-    return { files, tree, labels: [], body: "" };
+    return { files, tree, labels: [], body: "", sha: git(["rev-parse", "--verify", `${head}^{commit}`], { cwd: root }).trim() };
   } finally {
     rmSync(empty, { recursive: true, force: true });
   }
 }
 
-export function main(argv) {
+/** Writes the size check's record through insights.mjs write, next to this script. Returns why it couldn't, or null. */
+function writeRecord(pairs, { pr, sha, total, failed }) {
+  const fields = ["job=size-check", `pr=${pr ?? "null"}`, `sha=${sha}`, `lines=${total}`, `outcome=${failed ? "fail" : "pass"}`, ...(failed ? ["send_back=size"] : [])];
+  const r = spawnSync(process.execPath, [join(HERE, "insights.mjs"), "write", "job", ...fields, ...pairs], { encoding: "utf8" });
+  if (r.status !== 0) return String(r.stderr || r.error?.message || `exit ${r.status}`).trim();
+  console.log(`Insights: wrote ${r.stdout.trim()}`);
+  return null;
+}
+
+export function main(allArgs) {
+  // --record is last, and takes who ran the check; everything before it is the size check's own arguments.
+  const at = allArgs.indexOf("--record");
+  const pairs = at < 0 ? null : allArgs.slice(at + 1);
+  if (pairs?.some((pair) => !RECORD_PAIR.test(pair))) {
+    console.error("Usage: --record takes issue=, model=, effort=, tool= and model_from= pairs, last on the line. The script sets the rest of the record.");
+    return 2;
+  }
+  const argv = at < 0 ? allArgs : allArgs.slice(0, at);
   const { pr, repo } = prArgs(argv);
   const base = argv.includes("--base") ? argv[argv.indexOf("--base") + 1] ?? "" : null;
   // A pull request counts GitHub's head, so --head there would be silently dropped: refuse it.
@@ -280,7 +376,7 @@ export function main(argv) {
   const head = argv[2] === "--head" ? argv[3] ?? "" : "HEAD";
   const local = argv[0] === "--base" && (argv.length === 2 || (argv.length === 4 && argv[2] === "--head"));
   if (!onePull && !(local && SAFE_REF.test(base ?? "") && SAFE_REF.test(head))) {
-    console.error("Usage: pr-size.mjs <n> --repo <owner>/<name>, or pr-size.mjs --base <ref> [--head <ref>]");
+    console.error("Usage: pr-size.mjs <n> --repo <owner>/<name>, or pr-size.mjs --base <ref> [--head <ref>], each with --record [key=value ...] last");
     return 2;
   }
   let got;
@@ -294,9 +390,27 @@ export function main(argv) {
   }
   report(size, pr ? `#${pr}` : `${head} against ${base}`);
   const problem = sizeProblem(size.total, got);
-  if (problem) return console.error(problem), 1;
-  if (size.total >= MAX_CHANGED_LINES) console.log(`Size exception: ${exceptionReason(got.body)}`);
-  return 0;
+  if (problem) console.error(problem);
+  else if (size.total >= MAX_CHANGED_LINES) console.log(`Size exception: ${exceptionReason(got.body)}`);
+  if (pairs) {
+    const why = writeRecord(pairs, { pr, sha: got.sha, total: size.total, failed: Boolean(problem) });
+    if (why) {
+      console.error(`Couldn't record the size (${size.total} counted lines, ${problem ? "over the limit" : "under it or excepted"}): ${why}`);
+      return 2;
+    }
+  }
+  return problem ? 1 : 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+/** True when node started this file, also through a symlinked file or folder: import.meta.url is the real path, so
+ * argv[1] is resolved to its real path too (#439). */
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false; // An argv[1] that names no file (a REPL, a loader's stand-in) isn't this module.
+  }
+}
+
+if (isMainModule()) process.exitCode = main(process.argv.slice(2));

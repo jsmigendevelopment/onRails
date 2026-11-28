@@ -1,15 +1,21 @@
 // `insights.mjs land` and the record-file check it shares with `harvest` (#332). Run it through insights.mjs:
-//   land [--repo <owner>/<name>]   lands every valid record file in the checkout that isn't on main. gh's own
+//   land [--repo <owner>/<name>] [--now]   lands every valid record file in the checkout that isn't on main. gh's own
 //       open records pull request (a chore/insights- branch it opened in this repo) gets the missing files as one more
 //       commit, a fast-forward, and its number is printed. With none open, it pushes chore/insights-<day>-<hhmm> off
 //       main with only those files, opens a pull request and prints its number. Either way the pull request
 //       gets the no-issue and size-exception labels and the "Size exception:" body line it lacks (#377's size rule).
 //       Nothing pending: prints nothing and calls no API. It stages the files in the checkout, so the pull after the merge is
-//       clean (decision 332-2).
+//       clean (decision 332-2). Held (#748): under HOLD_RECORDS pending records whose oldest is under HOLD_MINUTES old
+//       and no --now: one `held:` line, nothing staged, exit 0, and no API call unless origin has a chore/insights-
+//       branch: then an open records pull request of gh's own ends the line with `; open records pull request: <n>`, so
+//       the loop can verify and merge what an earlier `land --now` opened. The files stay in the checkout (harvest and
+//       has-records read them there) and the next land counts them again. Age is the record's own `at`.
 //   land --verify <pr> [--repo <owner>/<name>]   the review of a records-only pull request (decision 332-1): exit 0
 //       and the head sha only if gh's own login opened it from a chore/insights- branch of this repo (same repo id)
 //       against main, and every changed file is an added plain file under docs/insights/, at most CAP bytes, in the
 //       writer's exact bytes, a valid record, with the name the writer gives it. Exit 1 names each file that isn't.
+// Any other flag, a repeated one, a flag without or with an empty value, or --verify with --now: exit 2 with LAND_USAGE, before any
+// git or API call (#748).
 // Main is always refs/remotes/origin/main, fetched with an explicit refspec, never the short name origin/main, which a
 // tag or a local branch can shadow (#422). Every git call drops the variables that move the repository (MOVES_REPO).
 // Exit 2: a usage, git or API error, or a head that moved while it was read.
@@ -18,10 +24,14 @@ import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gh, pages } from "./agent-files.mjs";
-import { dayFolder, fileName, validate } from "./insights-record.mjs";
+import { RECORDS_TITLE, dayFolder, fileName, validate } from "./insights-record.mjs";
 import { exceptionReason } from "./pr-size.mjs";
 
 const BASE = "main";
+/** Records wait for a batch (#748): land when this many are pending, or the oldest is this old, or with --now. An AI pick. */
+export const HOLD_RECORDS = 12;
+export const HOLD_MINUTES = 90;
+export const LAND_USAGE = "usage: insights.mjs land [--repo <owner>/<name>] [--now] | land --verify <pr> [--repo <owner>/<name>]";
 /** Main as land reads it: never by the short name origin/main, which a tag or a local branch of that name shadows (#422). */
 const MAIN = "refs/remotes/origin/main";
 /** The most bytes a record file may have: the writer's biggest real record is under 2 KB. */
@@ -34,11 +44,13 @@ const OPTS = { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] };
 const LABELS = ["no-issue", "size-exception"];
 const SIZE_LINE = "Size exception: insights records only, each checked by land --verify";
 
-// What every git call here drops, as carry's fetch does (decision 333-2): the variables that move the repository, and
-// config given through the environment. A hook exports GIT_DIR and GIT_INDEX_FILE, which would point land's reads,
-// commit, push and staging at another repository or index (#422). HOME, the config files it names, tokens and
-// transport variables stay: the push's login lives there.
-const MOVES_REPO = /^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|CEILING_DIRECTORIES|COMMON_DIR|CONFIG_PARAMETERS|CONFIG_COUNT|CONFIG_KEY_\d+|CONFIG_VALUE_\d+)$/;
+// What every git call here drops: the variables that move the repository, and GIT_CONFIG_PARAMETERS, which `git -c`
+// hands down. A hook exports GIT_DIR and GIT_INDEX_FILE, which would point land's reads, commit, push and staging at
+// another repository or index (#422). Land is not carry's fetch (decision 333-2, which also drops GIT_CONFIG_GLOBAL,
+// GIT_CONFIG_SYSTEM and GIT_CONFIG_NOSYSTEM and passes -c flags): land keeps every config file, and GIT_CONFIG_COUNT with
+// its KEY_n and VALUE_n, so a url insteadOf rewrite an environment sets git up with still reaches the fetch and the push
+// (#450, decision 422-1). HOME, tokens and transport variables stay too: the push's login lives there.
+const MOVES_REPO = /^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|CEILING_DIRECTORIES|COMMON_DIR|CONFIG_PARAMETERS)$/;
 /** The env for land's git: no repository-moving variable, and a missing login fails at once instead of prompting. */
 const gitEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !MOVES_REPO.test(name))), GIT_TERMINAL_PROMPT: "0" });
 
@@ -47,6 +59,12 @@ export const git = (root, args, { env = gitEnv(), bytes = false } = {}) => {
   const out = execFileSync("git", args, { ...OPTS, cwd: root, env, encoding: bytes ? "buffer" : "utf8" });
   return bytes ? out : out.trim();
 };
+/**
+ * The checkout that holds `dir`, found with land's own env (gitEnv), so a GIT_DIR or GIT_WORK_TREE that names another
+ * clone can't move land, or any command that finds its checkout here, off the folder it was started in (#450). The
+ * global config stays, so a safe.directory kept there still works. Throws when `dir` isn't in a checkout.
+ */
+export const checkoutAt = (dir) => git(dir, ["rev-parse", "--show-toplevel"]);
 const warn = (message) => process.stderr.write(`insights: ${message}\n`);
 
 /** A record's file text, exactly as the writer and harvest write it. */
@@ -74,6 +92,14 @@ export function ownLogin() {
   return login;
 }
 
+/** gh's own login and numeric user ID, the ID a rename or a recycled login can't take over (#408). */
+export function ownAccount() {
+  const { login, id } = JSON.parse(gh("user"));
+  if (typeof login !== "string" || !login) throw new Error("gh api user named no login");
+  if (!Number.isSafeInteger(id) || id < 1) throw new Error("gh api user named no user ID");
+  return { login, id };
+}
+
 /** The head is a branch of the base repo itself, by id, which survives a rename or a change of case. */
 const sameRepo = (pull) => Number.isInteger(pull.head?.repo?.id) && pull.head.repo.id === pull.base?.repo?.id;
 /** Why `pull` isn't a records pull request that `me` opened, or null. */
@@ -85,7 +111,7 @@ function notRecordsPull(pull, me) {
 
 /** Fetches the pull request's branch and returns its head, which must be the sha GitHub gave. */
 function fetchHead(root, pull) {
-  git(root, ["fetch", "-q", "origin", `refs/heads/${pull.head.ref}`]);
+  git(root, ["fetch", "-q", "--no-tags", "origin", `refs/heads/${pull.head.ref}`]);
   const sha = git(root, ["rev-parse", "FETCH_HEAD"]);
   if (sha !== pull.head.sha) throw new Error(`#${pull.number}'s head moved: GitHub says ${pull.head.sha}, origin has ${sha}. Run it again.`);
   return sha;
@@ -131,13 +157,13 @@ function grow(root, pull, files) {
   const sha = fetchHead(root, pull);
   const has = new Set(git(root, ["ls-tree", "-r", "--name-only", sha, "--", "docs/insights"]).split("\n"));
   const missing = files.filter((f) => !has.has(f));
-  if (missing.length) git(root, ["push", "-q", "origin", `${commitOn(root, sha, missing)}:refs/heads/${pull.head.ref}`]);
+  if (missing.length) git(root, ["push", "-q", "--no-follow-tags", "origin", `${commitOn(root, sha, missing)}:refs/heads/${pull.head.ref}`]);
 }
 
 function openNew(root, repo, files) {
   const iso = new Date(process.env.ONRAILS_NOW || Date.now()).toISOString();
   const branch = `chore/insights-${iso.slice(0, 10)}-${iso.slice(11, 13)}${iso.slice(14, 16)}`;
-  git(root, ["push", "-q", "origin", `${commitOn(root, MAIN, files)}:refs/heads/${branch}`]);
+  git(root, ["push", "-q", "--no-follow-tags", "origin", `${commitOn(root, MAIN, files)}:refs/heads/${branch}`]);
   const body = [
     `Records only, from \`insights.mjs land\`: ${files.length} file(s) under docs/insights/. Its review is \`insights.mjs land --verify\` (decision 332-1).`,
     "",
@@ -145,7 +171,7 @@ function openNew(root, repo, files) {
     "",
     ...files.map((f) => `- ${f}`),
   ].join("\n");
-  const pull = JSON.parse(gh("-X", "POST", "-f", "title=Insights records (no issue)", "-f", `body=${body}`, "-f", `head=${branch}`, "-f", `base=${BASE}`, `repos/${repo}/pulls`));
+  const pull = JSON.parse(gh("-X", "POST", "-f", `title=${RECORDS_TITLE}`, "-f", `body=${body}`, "-f", `head=${branch}`, "-f", `base=${BASE}`, `repos/${repo}/pulls`));
   return { ...pull, body, labels: [] };
 }
 
@@ -159,11 +185,35 @@ function mark(repo, pull) {
   if (!exceptionReason(body)) gh("-X", "PATCH", "-f", `body=${[SIZE_LINE, body.trimEnd()].filter(Boolean).join("\n\n")}\n`, `repos/${repo}/pulls/${pull.number}`);
 }
 
-function open(root, repo) {
+/** The whole minutes since the oldest of these record files' own `at`, never below 0. */
+function oldestMinutes(root, files) {
+  const at = Math.min(...files.map((f) => Date.parse(JSON.parse(readFileSync(join(root, f), "utf8")).at)));
+  const now = Date.parse(process.env.ONRAILS_NOW ?? "") || Date.now();
+  return Math.max(0, Math.floor((now - at) / 60000));
+}
+
+/** The open records pull requests gh's own login opened in `repo`, oldest first. */
+const openRecordsPulls = (repo) => {
+  const me = ownLogin();
+  return pages(`repos/${repo}/pulls?state=open&per_page=100`).filter((p) => !notRecordsPull(p, me)).sort((a, b) => a.number - b.number);
+};
+
+/** The held line (#748). An open records pull request is only looked up when origin has a branch for one: no API call otherwise. */
+function hold(root, repo, count, age) {
+  const branches = git(root, ["ls-remote", "--heads", "origin", "refs/heads/chore/insights-*"]);
+  const open = branches ? openRecordsPulls(repo)[0] : undefined;
+  const line = `held: ${count} record${count === 1 ? "" : "s"}, oldest ${age} min; lands at ${HOLD_RECORDS} records, ${HOLD_MINUTES} min or with --now`;
+  process.stdout.write(`${line}${open ? `; open records pull request: ${open.number}` : ""}\n`);
+}
+
+function open(root, repo, now) {
   const files = pending(root);
   if (!files.length) return;
-  const me = ownLogin();
-  const mine = pages(`repos/${repo}/pulls?state=open&per_page=100`).filter((p) => !notRecordsPull(p, me)).sort((a, b) => a.number - b.number);
+  if (!now && files.length < HOLD_RECORDS) {
+    const age = oldestMinutes(root, files);
+    if (age < HOLD_MINUTES) return hold(root, repo, files.length, age);
+  }
+  const mine = openRecordsPulls(repo);
   for (const extra of mine.slice(1)) warn(`#${extra.number} is another open records pull request: close it and delete its branch`);
   if (mine.length) grow(root, mine[0], files);
   const pull = mine.length ? mine[0] : openNew(root, repo, files);
@@ -194,7 +244,6 @@ function badFiles(root, sha) {
 }
 
 function verify(root, repo, pr) {
-  if (!/^\d+$/.test(pr ?? "")) throw new Error("usage: insights.mjs land --verify <pr> [--repo <owner>/<name>]");
   const pull = JSON.parse(gh(`repos/${repo}/pulls/${pr}`));
   const refuse = (why) => {
     warn(`#${pr} isn't a records-only pull request: ${why}`);
@@ -209,13 +258,26 @@ function verify(root, repo, pr) {
   process.stdout.write(`${sha}\n`);
 }
 
+/** The flags of `land` as { repo, verify, now }, or null for anything LAND_USAGE doesn't allow. Reads no git, no API. */
+export function parseLand(args) {
+  const got = { repo: undefined, verify: undefined, now: false };
+  for (let i = 0; i < args.length; i++) {
+    const name = args[i].slice(2);
+    if (args[i] === "--now" && !got.now) got.now = true;
+    else if ((name === "repo" || name === "verify") && args[i].startsWith("--") && got[name] === undefined && args[i + 1] !== undefined && args[i + 1] !== "" && !args[i + 1].startsWith("-")) got[name] = args[++i];
+    else return null;
+  }
+  return got.verify !== undefined && (got.now || !/^\d+$/.test(got.verify)) ? null : got;
+}
+
 /** `land` and `land --verify`, from the checkout at root. */
 export function land(root, args) {
-  const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+  const flags = parseLand(args);
+  if (!flags) throw new Error(LAND_USAGE);
   const origin = /github\.com[:/]+([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(git(root, ["remote", "get-url", "origin"]))?.[1];
-  const repo = flag("--repo") ?? origin;
+  const repo = flags.repo ?? origin;
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? "")) throw new Error("pass --repo <owner>/<name>: origin isn't a GitHub URL");
-  git(root, ["fetch", "-q", "origin", `+refs/heads/${BASE}:${MAIN}`]);
-  if (args.includes("--verify")) verify(root, repo, flag("--verify"));
-  else open(root, repo);
+  git(root, ["fetch", "-q", "--no-tags", "origin", `+refs/heads/${BASE}:${MAIN}`]);
+  if (flags.verify !== undefined) verify(root, repo, flags.verify);
+  else open(root, repo, flags.now);
 }

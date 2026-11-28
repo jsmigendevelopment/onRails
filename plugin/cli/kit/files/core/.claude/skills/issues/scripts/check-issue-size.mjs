@@ -6,7 +6,7 @@
 // Exit 0: every issue passes. Exit 1: one line per issue with a gap. Exit 2: the input can't be read, holds no issue,
 // or has a split parent with no labels.
 // It fails closed: an estimate it can't read in the one shape below fails, so it never passes 1,000 or more.
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,7 +29,18 @@ const LIMIT_WORD = /^(?:under|up to|at most|<|≤)/i;
 // "tests - 600", "test code: 600", "600 in tests").
 // "#1024", "1200-x.ts", "test/12-x.ts" or "AC-12-1 tests" isn't one.
 const SECOND = /\d\+?\s*k?\s*(?:\p{L}+\s+)?(?:lines?|loc)(?!\p{L})/iu;
-const TESTS = /(?<![\p{L}\p{N}])tests?(?![\p{L}\p{N}/._-])(?:\s+(?:code|files?|cases?|suites?))?[\s:=~≈+(\[\-–—]*(?:(?:about|around|roughly|approximately|approx\.?|another|add|adds|plus)\s*)?\d|(?<![\p{L}\p{N}#/._-])\d[\d,.]*\s*k?\s*(?:\p{L}+\s+)?tests?(?![\p{L}\p{N}/._-])/iu;
+const TESTS = /(?<![\p{L}\p{N}])tests?(?![\p{L}\p{N}/._-])(?:\s+(?:code|files?|cases?|suites?))?[\s:=~≈+(\[\-–—]*(?:(?:about|around|roughly|approximately|approx\.?|another|add|adds|plus)\s*)?\d[\d,.]*\s*k?(?!\p{L})|(?<![\p{L}\p{N}#/._-])\d[\d,.]*\s*k?\s*(?:\p{L}+\s+)?tests?(?![\p{L}\p{N}/._-])/iu;
+// A count of files, not of lines ("test files: 2", "tests – 2 new files", under 10): cut out before TESTS reads the part.
+// Not one when another number follows it ("tests: 5 files, 600", "test files: 5 (600)"): that is a second estimate,
+// unless it is a count of files too ("tests: 2 files and 3 files").
+// Arm 1 is "test files" and the count. Arm 2 is the count and "files" after "tests"; its lookbehind sits after the
+// digit, so a long run of separators is read backwards once, not from every position (#529).
+const MORE = String.raw`(?![\s,;:(\[]*(?:\p{L}+\s+)?\d[\d,.]*\s*k?(?!\p{L})(?!\s*(?:new\s+)?files?(?!\p{L})))`;
+const FILE_COUNT = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])tests?\s+files?[\s:=~≈+(\[\-–—]*\d(?![\d,.\p{L}])${MORE}` +
+    String.raw`|\d(?<=tests?[\s:=~≈+(\[\-–—]+\d)(?!\d)\s+(?:new\s+)?files?(?!\p{L})${MORE}`,
+  "giu",
+);
 // The two whole forms, each only at the start of the value or right after a "·".
 const EXCEPTION = /^exception:\s*/i;
 const SPLIT = /^split into\s+(#\d+(?:\s*(?:,|&|and)\s*#\d+)*)\s*$/i;
@@ -48,13 +59,22 @@ const SPLIT_SAID = new RegExp(
     String.raw`|(?:broken|cut)(?:\s+up)?\s+into|split\s*[.!]?\s*$|child(?:ren)?\s+issues?|children\s+#?\d+)(?!\p{L})`,
   "giu",
 );
-// A clause ends at punctuation, a dash or slash, or "so", "and", "then" or "but": "too big - split into ..." fails.
-const CLAUSE = /[,;:.()\/–—]|\s-\s|(?<!\p{L})(?:so|and|then|but)(?!\p{L})/iu;
+// A clause ends at punctuation, a dash or slash ("too big - split into ...").
+const CLAUSE = /[,;:.()\/–—]|\s-\s/giu;
+// "so", "and", "then" or "but" ends it too, unless what stands between it and the split carries the negation on:
+// a word or two and "to" ("not so easy to split", "too risky and costly to split", "hard to review but harder to split"),
+// or one manner adverb ("cannot be safely and cleanly split"). "too big and the work was split", "and therefore split" end it.
+const JOINER = /(?<!\p{L})(?:so|and|then|but)(?!\p{L})/giu;
+// No leading `\s*`: with one, the replace below is quadratic on a long run of whitespace before the split (#529).
+const SPLIT_VERB = /(?:split(?:s|ting)?|broken|cut)(?:\s+up)?\s+(?:into|in|across|between|as)$/i;
+const CARRIES_ON = /^(?:(?:\p{L}+\s+){1,2}to|(?:cleanly|safely|easily|neatly|sensibly|sanely|reasonably|practically))$/iu;
+// "splitting into parts would break the build": the split is what a consequence is about, not what was done.
+const CONSEQUENCE = /^\s*(?:\p{L}+\s+){0,2}(?:would|will|could|might)(?!\p{L})/iu;
 const NEGATION = /(?<!\p{L})(?:no|not|never|cannot|can['’]?t|won['’]?t|don['’]?t|doesn['’]?t|isn['’]?t|unable|without|hard|too)(?!\p{L})/iu;
 // Size written in a way the value reader skips: a table cell, "_Size_:", a full-width colon, "Size -". As on main, the
 // unit may follow the number anywhere in the same clause ("1,500 (est.) lines", "1,500 new code lines"). Only a number
 // with a size unit after it (px, MB) is skipped, so "font size: 16px, line-height: 24px" isn't one.
-const MENTION = /(?<!\p{L})size(?!\p{L})[\s_*`]*[:：|=\-–—][^\n]*?\d(?!\s*(?:px|pt|em|rem|vh|vw|kb|mb|gb|tb|bytes?)(?!\p{L}))[^\n,;:\d]*?(?<!\p{L})k?(?:lines?|loc)(?!\p{L})/iu;
+const MENTION = /(?<!\p{L})size(?!\p{L})(?:\s+(?:estimate|est\.?)(?!\p{L}))?(?:\s*\([^)\n]*\))?[\s_*`]*[:：|=\-–—→][^\n]*?\d(?!\s*(?:px|pt|em|rem|vh|vw|kb|mb|gb|tb|bytes?)(?!\p{L}))[^\n,;:\d]*?(?<!\p{L})k?(?:lines?|loc)(?!\p{L})/iu;
 // CommonMark: up to 3 spaces of indent, closed by a run of the same character at least as long.
 const FENCE = /^ {0,3}((`|~)\2{2,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1\2*[ \t]*$|(?![\s\S]))/gm;
 const QUOTE = /^[ \t]*>.*$/gm;
@@ -100,7 +120,7 @@ function parse(value) {
     else if (/\d/.test(head)) size.unreadable = head;
     if (match && LIMIT_WORD.test(head)) size.limit = true;
   }
-  const second = segments.slice(1).find((s) => !EXCEPTION.test(s) && !SPLIT.test(s) && (SECOND.test(s) || TESTS.test(s)));
+  const second = segments.slice(1).find((s) => !EXCEPTION.test(s) && !SPLIT.test(s) && (SECOND.test(s) || TESTS.test(s.replace(FILE_COUNT, ""))));
   if (second !== undefined) size.second = second;
   if (split) size.split = split[1].match(/\d+/g).map(Number);
   return size;
@@ -116,8 +136,20 @@ const noReason = (reason) => {
   const words = reason.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim();
   return PLACEHOLDERS.has(words) || PLACEHOLDER_START.test(words);
 };
+// The clause a split phrase sits in, read from the whole reason: from the last punctuation, then from the last
+// "so", "and", "then" or "but" that doesn't carry the negation on to the split.
+const clauseBefore = (reason, index) => {
+  const head = reason.slice(0, index);
+  const clause = head.slice([...head.matchAll(CLAUSE)].reduce((end, m) => m.index + m[0].length, 0));
+  for (const joiner of [...clause.matchAll(JOINER)].reverse()) {
+    const after = clause.slice(joiner.index + joiner[0].length);
+    if (!CARRIES_ON.test(after.trim().replace(SPLIT_VERB, "").trim())) return after;
+  }
+  return clause;
+};
 const splitReason = (reason) =>
-  /#\d+/.test(reason) || [...reason.matchAll(SPLIT_SAID)].some((m) => !NEGATION.test(reason.slice(0, m.index).split(CLAUSE).pop()));
+  /#\d+/.test(reason) || [...reason.matchAll(SPLIT_SAID)].some((m) =>
+    !NEGATION.test(clauseBefore(reason, m.index)) && !(/^split/i.test(m[0]) && CONSEQUENCE.test(reason.slice(m.index + m[0].length).split(CLAUSE)[0])));
 const labelledReady = (labels) =>
   (labels ?? []).some((l) => String(typeof l === "string" ? l : l?.name).toLowerCase() === "status:ready");
 // A file is ready unless it says blocked: coordinate's local mode adds `Status: ready` to a file with no status line.
@@ -204,4 +236,15 @@ function main(args) {
   return problems.length ? 1 : 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+/** True when node started this file, also through a symlinked file or folder: import.meta.url is the real path, so
+ * argv[1] is resolved to its real path too (#506, as in pr-size.mjs, #439). */
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false; // An argv[1] that names no file (a REPL, a loader's stand-in) isn't this module.
+  }
+}
+
+if (isMainModule()) process.exitCode = main(process.argv.slice(2));

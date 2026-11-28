@@ -12,6 +12,7 @@ import { SCRIPTS, checkout, git } from "./pr-rules-fakes.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const COORDINATE = ".agents/skills/coordinate/SKILL.md";
+const SIZE_REFERENCE = ".agents/skills/coordinate/references/size-send-back.md";
 const BUILD = ".agents/skills/build/SKILL.md";
 
 /** coordinate's step 6, up to step 7. */
@@ -21,11 +22,11 @@ const stepSix = () => {
   assert.ok(start > 0, "found step 6");
   return text.slice(start, text.indexOf("\n7. **Merge through one queue,**", start));
 };
-/** The size-first bullet of step 6. */
+/** The size-first bullet of step 6, with the reference its pointer names (#558 moved the send-back detail there). */
 const sizeFirst = () => {
   const line = stepSix().split("\n").find((l) => l.includes("**Size first**")) ?? "";
   assert.ok(line, "step 6 has a **Size first** bullet");
-  return line;
+  return `${line}\n${read(SIZE_REFERENCE)}`;
 };
 
 test("AC-378-1: WHEN a pull request is over the limit with no exception THEN step 6 runs pr-size.mjs before the clone and the code review, and an exit 1 gets no review", () => {
@@ -120,4 +121,16 @@ test("#378 round 1, nice 1 and 2: --head is refused in pull request mode, and wi
   const pull = size("5", "--repo", "acme/app", "--head", "feat/2-hide");
   assert.equal(pull.status, 2);
   assert.match(pull.stderr, /^Usage: /);
+});
+
+test("AC-418-2: WHEN coordinate 6.1.1 is read THEN a child of a size split gets no free send-back", () => {
+  const size = sizeFirst();
+  assert.match(size, /A child of a size split \(its issue says `Split from #<n>`\) gets no free send-back: its first head at 1,000 or more counts as a failed review round\./);
+  assert.match(size, /Put `Split from #<n>` on each child issue/);
+});
+
+test("AC-418-2: WHEN coordinate 6.1.1 is read THEN the send-back line goes on the issue too, and the free send-back is looked for there", () => {
+  const size = sizeFirst();
+  assert.match(size, /Comment `Sent back · <sha> · size: <count> counted lines, over 1,000` with the split brief on the pull request and on its issue/);
+  assert.match(size, /Before you call a send-back free, look for an earlier `Sent back · <sha> · size:` line on the issue, not only on this pull request/);
 });

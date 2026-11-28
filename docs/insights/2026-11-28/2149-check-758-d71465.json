@@ -1,0 +1,51 @@
+{
+  "v": 1,
+  "kind": "check",
+  "at": "2026-11-28T21:49:41.617Z",
+  "issue": 748,
+  "pr": 758,
+  "sha": "c550476085b42383f168516de25de993cd42148b",
+  "job": null,
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "state": "success",
+  "fence": "none",
+  "commands": [
+    {
+      "name": "sync-skills --check",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "name": "npm-readme --check",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "name": "cli npm run bundle",
+      "result": "pass",
+      "seconds": 1
+    },
+    {
+      "name": "cli npm test",
+      "result": "pass",
+      "seconds": 112
+    },
+    {
+      "name": "npm run test:evals",
+      "result": "pass",
+      "seconds": 104
+    },
+    {
+      "name": "evals dry-run",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "name": "pr-size",
+      "result": "pass",
+      "seconds": 0
+    }
+  ]
+}

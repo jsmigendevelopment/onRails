@@ -6,6 +6,10 @@ import { randomBytes } from "node:crypto";
 
 export const VERSION = 1;
 export const TEXT_CAP = 200;
+/** At this many counted lines or more, a pull request fails the size check (pr-size.mjs's MAX_CHANGED_LINES, #427). */
+export const SIZE_LIMIT = 1000;
+/** The title of the records-only pull request `insights.mjs land` opens (#748): flow.mjs counts merges by it. */
+export const RECORDS_TITLE = "Insights records (no issue)";
 const SHA = /^[0-9a-f]{40}$/;
 // A rule's path holds no space, colon or control character (#334): records name it as people read it.
 const RULE = /^(?:[^\s:\u0000-\u001f\u007f]+:\d+|hook:[\w-]+|missing)$/;
@@ -35,16 +39,22 @@ export const ENVELOPE = {
   source: str(false, ["board"]),
 };
 
+/** A usage reading's window as the tool names it (#431): `seven_day`, `five_hour`, or `unknown`. */
+const WINDOW = { type: "str", req: false, pattern: /^[a-z][a-z0-9_]{0,39}$/, hint: "a window name as the tool shows it, lower case letters, digits and underscores (seven_day), or unknown" };
+
 /** Why a run's work went back (#380): too big, a must-fix finding, a red check, the machine, or a process rule. */
-const SEND_BACKS =["size", "review-must", "checks", "infra", "process"];
+const SEND_BACKS = ["size", "review-must", "checks", "infra", "process"];
 /** The outcomes a send-back may come with: a run that passed or finished sent nothing back. */
 const SENT_BACK = ["fail", "failed", "stopped", "handed-off"];
 
 export const KINDS = {
   // usage_before and usage_after are the provider's reading as the tool shows it, or unknown; usage_from says where (#380).
+  // lines is a size-check record's counted lines of the head it checked (#427). usage_window_* and usage_resets_* are the
+  // window a reading is for (seven_day) and the UTC time it resets, as the tool shows them, or unknown (#431).
   job: {
     outcome: str(true, OUTCOMES), started: str(false), ended: str(false),
-    usage_before: str(false), usage_after: str(false), usage_from: str(false), send_back: str(false, SEND_BACKS),
+    usage_before: str(false), usage_after: str(false), usage_from: str(false), send_back: str(false, SEND_BACKS), lines: int(false),
+    usage_window_before: WINDOW, usage_window_after: WINDOW, usage_resets_before: str(false), usage_resets_after: str(false),
   },
   // state, fence and a null failed_step come from the local gate's mark-check.mjs --record (#331, decision 331-1).
   check: {
@@ -128,6 +138,9 @@ function checkField(name, spec, value) {
 /** The only keys a commands item has: any other, an own __proto__ included, is refused (#411). */
 const COMMAND_KEYS = ["name", "result", "seconds"];
 
+/** The characters the gate's mark-check.mjs refuses in a command name (#386, #465): control (C0, DEL, C1), format (a zero-width space, a bidi override), and line and paragraph separators. */
+const NAME_CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
 function checkCommands(commands) {
   for (const c of commands) {
     if (!c || typeof c !== "object" || typeof c.name !== "string" || !["pass", "fail", "skipped"].includes(c.result)
@@ -135,7 +148,9 @@ function checkCommands(commands) {
       return "commands: each item needs name, result (pass, fail or skipped) and seconds";
     }
     if (Object.keys(c).some((k) => !COMMAND_KEYS.includes(k))) return `commands: an item has a key other than ${COMMAND_KEYS.join(", ")}`;
+    if (c.name === "") return "commands: a name is empty";
     if (c.name.length > TEXT_CAP) return `commands: a name is longer than ${TEXT_CAP} characters`;
+    if (NAME_CONTROL.test(c.name)) return "commands: a name holds a control, format, line-separator or paragraph-separator character";
   }
   return null;
 }
@@ -143,15 +158,63 @@ function checkCommands(commands) {
 /** Exactly what toISOString writes for it: Date.parse alone reads "(...)" as a comment and takes offsets (#411). */
 const isoUtc = (at) => typeof at === "string" && !Number.isNaN(Date.parse(at)) && new Date(at).toISOString() === at;
 
+/**
+ * The window and reset rules (#431): each belongs to a reading, and a reset time is a UTC time exactly as toISOString
+ * writes it, or unknown. A tool may show the window and reset with no percentage, so the reading may be unknown.
+ */
+function windowProblems(record) {
+  const errors = [];
+  for (const side of ["before", "after"]) {
+    for (const name of [`usage_window_${side}`, `usage_resets_${side}`]) {
+      const value = record[name];
+      if (value === undefined) continue;
+      if (record[`usage_${side}`] === undefined) errors.push(`${name}: only with usage_${side} (the reading it is for)`);
+      if (name.startsWith("usage_resets_") && typeof value === "string" && value !== "" && value !== "unknown" && !isoUtc(value)) {
+        errors.push(`${name}: must be a UTC ISO time, exactly as toISOString writes it (2026-11-30T10:00:00.000Z), or unknown`);
+      }
+    }
+  }
+  return errors;
+}
+
+/** A zone the way toISOString writes it (Z), or as an offset. Without one, Date.parse reads a time in the reader's own zone. */
+const ZONE = /(?:Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * A started or ended that reads as a time must say its zone (#572). Not the strict `at` form: the writer's callers pass
+ * `date -u +%Y-%m-%dT%H:%M:%SZ`, with no milliseconds. Text that is no time stays valid; the report reads it as unknown.
+ */
+function zoneProblems(record) {
+  return ["started", "ended"]
+    .filter((name) => typeof record[name] === "string" && !Number.isNaN(Date.parse(record[name])) && !ZONE.test(record[name]))
+    .map((name) => `${name}: a time must say its zone, as toISOString writes it (2026-11-27T14:20:00.000Z or 2026-11-27T14:20:00Z)`);
+}
+
 /** The run-cost rules of a job record (#380). Records from before #380 have none of these fields, so they pass. */
 function jobProblems(record, board) {
-  const errors = [];
-  if (record.send_back !== undefined && record.outcome !== undefined && !SENT_BACK.includes(record.outcome)) {
+  const errors = [...windowProblems(record), ...zoneProblems(record)];
+  if (record.send_back !== undefined && !SENT_BACK.includes(record.outcome)) {
     errors.push(`send_back: only on a run that sent work back (outcome ${SENT_BACK.join(", ")})`);
   }
   const reading = record.usage_before !== undefined || record.usage_after !== undefined;
   if (reading && !board && record.usage_from === undefined) {
     errors.push("usage_from: required with a usage reading (where it was read, or where you looked)");
+  }
+  return errors;
+}
+
+/**
+ * The size-check rules of a record with lines (#427): the count belongs to one head, of a size check that passed or
+ * failed, and a failed one is the size send-back, which pr-size.mjs gives only at the limit or over it.
+ */
+function sizeProblems(record) {
+  const errors = [];
+  if (record.job !== "size-check") errors.push("lines: only on a size-check job record");
+  else if (!["pass", "fail"].includes(record.outcome)) errors.push("lines: only with outcome pass or fail");
+  if (typeof record.sha !== "string") errors.push("sha: required with lines (the head that was counted)");
+  if (record.outcome === "fail" && record.job === "size-check") {
+    if (Number.isSafeInteger(record.lines) && record.lines < SIZE_LIMIT) errors.push(`lines: a failed size check counted ${SIZE_LIMIT} or more, not ${record.lines}`);
+    if (record.send_back !== "size") errors.push("send_back: a failed size check with lines is send_back=size");
   }
   return errors;
 }
@@ -167,6 +230,8 @@ function askProblems(record) {
 /** The fields the run line prints (#129). A control character there, a newline above all, could fake a second run line. */
 const PRINTED = ["job", "model", "effort", "model_from"];
 const CONTROL = /[\u0000-\u001f\u007f]/;
+/** Next line, line separator, paragraph separator: not in CONTROL, but some viewers break a line at them (#513). Text fields keep them. */
+const LINE_BREAK = /[\u0085\u2028\u2029]/;
 
 /** The problems with a record, each starting with the field's name. An empty list means it is valid. */
 export function validate(record) {
@@ -184,7 +249,9 @@ export function validate(record) {
   }
   for (const name of ["model", "effort"]) if (record[name] === undefined) errors.push(`${name}: required (unknown when not known)`);
   for (const name of PRINTED) {
-    if (typeof record[name] === "string" && CONTROL.test(record[name])) errors.push(`${name}: holds a control character (U+0000 to U+001F or U+007F)`);
+    if (typeof record[name] !== "string") continue;
+    if (CONTROL.test(record[name])) errors.push(`${name}: holds a control character (U+0000 to U+001F or U+007F)`);
+    else if (LINE_BREAK.test(record[name])) errors.push(`${name}: holds a line-break character (U+0085, U+2028 or U+2029)`);
   }
   for (const [name, spec] of Object.entries(kinds)) {
     const e = checkField(name, board ? { ...spec, req: false } : spec, record[name]);
@@ -198,9 +265,36 @@ export function validate(record) {
     if (e) errors.push(e);
   }
   if (record.kind === "job") errors.push(...jobProblems(record, board));
+  if (record.kind === "job" && record.lines !== undefined) errors.push(...sizeProblems(record));
   if (record.kind === "ask") errors.push(...askProblems(record));
   if (record.kind === "note" && !board && record.kind_of !== "went-right" && !(Array.isArray(record.links) && record.links.length)) {
     errors.push("links: required unless kind_of is went-right");
+  }
+  return errors;
+}
+
+/** A review job's name starts with this (review-code, review-security): its record is a reviewer's verdict. */
+const REVIEW_JOB = /^review-/;
+
+/**
+ * The rules only a new record must meet (#749). `insights.mjs line` and `write` add these to validate(), so a bad record
+ * is refused as it is printed, not at the merge step, where `carry` finds it. validate() never runs them: records already
+ * on main, and harvest, has-records and land --verify, keep the older, wider rule. Board records are the board's own.
+ */
+export function writeProblems(record) {
+  if (!record || typeof record !== "object" || record.source === "board") return [];
+  const errors = [];
+  const review = record.kind === "job" && typeof record.job === "string" && REVIEW_JOB.test(record.job);
+  if ((record.kind === "review" || record.kind === "check" || review) && typeof record.sha !== "string") {
+    errors.push(`sha: required on a ${review ? "review job" : record.kind} record (sha=<the full 40-character sha of the commit you ${record.kind === "check" ? "checked" : "reviewed"}>); the merge step finds the record by it`);
+  }
+  if (!review) return errors;
+  // Local mode has no pull request: its reviewer names the issue, and has-records --issue finds the record by that.
+  if (!Number.isSafeInteger(record.pr) && !Number.isSafeInteger(record.issue)) {
+    errors.push("pr: required on a review job (pr=<the pull request's number>; with no pull request, issue=<n>); the merge step finds the record by it");
+  }
+  if (typeof record.outcome === "string" && !["pass", "fail"].includes(record.outcome)) {
+    errors.push(`outcome: a review job ends pass or fail (pass for approve, fail for request changes), not ${record.outcome}`);
   }
   return errors;
 }
@@ -253,6 +347,11 @@ export function runLine(record, { mins = minutes(record), outcome = false } = {}
 }
 
 export const LINE_START = "<!-- onrails-insights ";
+/**
+ * The comment form on one line. [^\r\n] and not ".": a dot stops at U+2028 and U+2029, which JSON.stringify leaves as
+ * they are, so a valid line holding one would be skipped without a word (#424).
+ */
+export const LINE_BODY = /<!-- onrails-insights (\{[^\r\n]*?\}) -->/g;
 
 /** The comment form of a record, for a session that commits nothing (a reviewer). */
 export function toLine(record) {
@@ -262,7 +361,7 @@ export function toLine(record) {
 
 /** The first valid record in a comment's text, or null. */
 export function parseLine(text) {
-  for (const m of String(text).matchAll(/<!-- onrails-insights (\{.*?\}) -->/g)) {
+  for (const m of String(text).matchAll(LINE_BODY)) {
     try {
       const record = JSON.parse(m[1]);
       if (validate(record).length === 0) return record;

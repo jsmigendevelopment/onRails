@@ -22,7 +22,11 @@ cli/README.md linguist-generated
 .agents/skills/ask/scripts/procs-winacl.mjs linguist-generated
 .agents/skills/ask/scripts/procs.mjs linguist-generated
 .agents/skills/build/references/app-conventions.md linguist-generated
+.agents/skills/build/references/app-conventions-go.md linguist-generated
 .agents/skills/build/references/code-style.md linguist-generated
+.agents/skills/build/references/code-style-go.md linguist-generated
+.agents/skills/build/references/environments.md linguist-generated
+.agents/skills/build/references/evidence.md linguist-generated
 .agents/skills/build/references/testing.md linguist-generated
 .agents/skills/coordinate/scripts/command-for.mjs linguist-generated
 .agents/skills/coordinate/scripts/insights-record.mjs linguist-generated
@@ -32,11 +36,13 @@ cli/README.md linguist-generated
 .agents/skills/research/scripts/check-research.mjs linguist-generated
 .agents/skills/research/scripts/command-for.mjs linguist-generated
 .agents/skills/research/scripts/research-library.mjs linguist-generated
+.agents/skills/update/scripts/latest.mjs linguist-generated
 cli/src/check-research.mjs linguist-generated
 cli/src/command-for.mjs linguist-generated
 cli/src/insights-record.mjs linguist-generated
 cli/src/insights-runs.mjs linguist-generated
 cli/src/insights-week.mjs linguist-generated
+cli/src/latest.mjs linguist-generated
 cli/src/preflight-ci.mjs linguist-generated
 cli/src/preflight-layout.mjs linguist-generated
 cli/src/preflight-output.mjs linguist-generated
@@ -60,8 +66,9 @@ templates/research-library/scripts/check-research.mjs linguist-generated
 templates/research-library/scripts/command-for.mjs linguist-generated
 templates/research-library/scripts/research-library.mjs linguist-generated
 # Insights records, written only by insights.mjs and mark-check.mjs (#332). A records pull request's review is
-# `insights.mjs land --verify`, which also caps each file's size (decision 332-2).
-docs/insights/** linguist-generated
+# `insights.mjs land --verify`, which also caps each file's size (decision 332-2). Only a record's own path counts as
+# generated: any other file under docs/insights/ counts toward the size, and the merge gate fails it (#408).
+docs/insights/*/*.json linguist-generated
 # People edit these two by hand (versions.mjs bumps them), and no script writes them, so they count.
 plugin/.claude-plugin/plugin.json -linguist-generated
 plugin/.codex-plugin/plugin.json -linguist-generated

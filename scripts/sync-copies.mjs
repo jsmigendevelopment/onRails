@@ -23,7 +23,8 @@ const PREFLIGHT = ["preflight.mjs", "preflight-sys.mjs", "preflight-owner.mjs", 
 const PROCS = ["procs.mjs", "procs-sys.mjs", "procs-winacl.mjs", "procs-store.mjs", "procs-path.mjs", "procs-records.mjs", "procs-stop.mjs", "procs-hooks.mjs"];
 /** Each copy as [master, copy], both relative to the repo. */
 export const COPIES = [
-  ...["code-style.md", "testing.md", "app-conventions.md"].map((name) => [join("guide", name), join(SRC, "build", "references", name)]),
+  // Every guide these link to ships beside them (#593), so a link in a copy never points at a file that is not there.
+  ...["code-style.md", "code-style-go.md", "testing.md", "app-conventions.md", "app-conventions-go.md", "environments.md", "evidence.md"].map((name) => [join("guide", name), join(SRC, "build", "references", name)]),
   [CHECKER, join(SRC, "research", "scripts", "check-research.mjs")],
   [CHECKER, join("cli", "src", "check-research.mjs")],
   // The library helper and the template library's copies of the checker and the schemas.
@@ -40,6 +41,10 @@ export const COPIES = [
   // The run log (#129) reads them the same way: a pull request's chain, an issue's or a day's.
   [join("scripts", "insights-runs.mjs"), join(SRC, "coordinate", "scripts", "insights-runs.mjs")],
   [join("scripts", "insights-runs.mjs"), join("cli", "src", "insights-runs.mjs")],
+  // The daily check for a newer onRails (#448): in the update skill for the session-start hook, /back and the loop, and
+  // in the CLI for doctor.
+  [join("scripts", "latest.mjs"), join(SRC, "update", "scripts", "latest.mjs")],
+  [join("scripts", "latest.mjs"), join("cli", "src", "latest.mjs")],
   // push-secrets' rule for starting gh and npx, also for setup-github's gh (#238), copied next to each script that needs it.
   // A skill script imports another skill's script only when both always ship together, as pyramid's check-plan.mjs
   // imports issues' check-issue-size.mjs (#376).

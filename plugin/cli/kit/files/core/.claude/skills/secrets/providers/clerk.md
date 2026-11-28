@@ -37,6 +37,10 @@ The mobile app (monorepo pack) reads `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY`: the sa
 
 Production keys need a domain you own and can add DNS records to. They don't work on a host's shared domain such as `*.workers.dev`. `[V]` (Clerk names `*.vercel.app`; workers.dev is the same case.)
 
+**Go backend.** A Go service (decision 340-1) checks sign-in with Clerk's Go SDK, which must be given the Clerk secret key. `[V]` The publishable key stays with the TypeScript web app that calls the service. The block's `to` lists below (`.env.local`, `wrangler`) are the web pack's: a Go service has no Worker. Its `.env.example` is #353's and is not on main yet, so only what is picked is named here:
+- `CLERK_SECRET_KEY` (secret): in the git-ignored `.env.local` for local, and `.env.test.local` or `.env.production.local` for the host. Then `node .agents/skills/secrets/scripts/push-secrets.mjs --cloud-run` puts it in Secret Manager as `api-<env>-CLERK_SECRET_KEY` (value on stdin), and the deploy wires it into the service. Make it in section 1's "No CLI?" way: `clerk env pull` writes the web pack's names, not a Go service's.
+- The sites that may sign in (the SDK's `AuthorizedPartyMatches` takes them, decision 340-1): not secret, a plain variable the push script sets on the Cloud Run service. Its name, and whether the SDK's `azp` check or `golang-jwt` with `keyfunc` is used, are #353's to pick. The fallback needs no secret key: it reads Clerk's public keys from the Frontend API URL. `[U]` (the dossier infers it)
+
 **For `pnpm connect`.** The block below tells the script which names this file fills, where each one goes and which page to open. The steps stay in the sections below; the script prints them short. Format: the `secrets` skill.
 
 ```json connect
@@ -124,6 +128,7 @@ This is a production step: the person says yes first (always-stop list).
    ```bash
    node .agents/skills/secrets/scripts/push-secrets.mjs --dry-run --wrangler --env production
    ```
+   A Go service: the same command with `--cloud-run` in place of `--wrangler`.
 6. Turn on **Allowed subdomains**: https://dashboard.clerk.com/~/domains → **Allowed subdomains** tab → **Enable allowed subdomains**, add only the subdomains the app uses. `[V]`
 
 Mobile app in production: also enable the **Native API** on https://dashboard.clerk.com/~/native-applications with the production instance selected, or calls fail with `native_api_disabled`. `[V]`
@@ -139,7 +144,7 @@ A development instance is capped at 100 users and shows a "Development" banner. 
 - **Why the person runs `--print`:** a plain `env pull --instance prod` writes production keys over your development keys. `--print` touches no file, and running it in your own terminal keeps the values out of the agent's chat log. The secrets script then sends each value to GitHub and Cloudflare on stdin and prints names only.
 - **`VITE_CLERK_PUBLISHABLE_KEY is missing`** in the Worker log: the file or the Worker has `CLERK_SECRET_KEY` but no publishable key under either name. Run step 3 again.
 - **`env_name_deprecated` in the Worker log:** an environment still has the old `CLERK_PUBLISHABLE_KEY`. It works. Set `VITE_CLERK_PUBLISHABLE_KEY` with the same value (`pnpm connect clerk --force`, or step 3 and the secrets script), then remove the old one (`npx wrangler secret delete CLERK_PUBLISHABLE_KEY --env <env>`, after the person's yes).
-- **Two apps by mistake:** someone ran `clerk init`. Pick one app; don't switch without the person's yes.
+- **Two apps by mistake:** someone ran `clerk init`. Pick one app; don't switch without the person's yes. On Full, keep the app the keys already come from, delete nothing, and record the pick as "AI pick, not reviewed".
 - **Users don't copy** from development to production. Production starts empty. `[V]`
 - **Social logins:** development uses Clerk's shared OAuth credentials. Production needs your own for each provider. `[V]`
 - **Which sites may use a sign-in (`authorizedParties`):** the TanStack Start pack sets it for you from `SITE_URL`, localhost and the test Worker's preview URLs, so there is no extra step. If the app also runs on another domain (a custom test domain, a second production domain), add it to `CLERK_AUTHORIZED_PARTIES` in that environment's `vars` in `wrangler.jsonc`: exact origins like `https://www.example.com`, comma-separated, no `*`. Production with Clerk keys won't start until `SITE_URL` (a GitHub variable on the `production` environment) or `CLERK_AUTHORIZED_PARTIES` is set. `[V]` in the pack's code and tests; `[U]` against a real Clerk instance.

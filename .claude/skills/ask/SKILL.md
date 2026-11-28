@@ -71,7 +71,7 @@ Stopping a run throws away the work it already paid for. Restarting pays for it 
 
   If you don't answer: it finishes, and nothing acts on its result until you say.
   ```
-- **A run in another thread or tool** (another session, a Codex cloud task, a chat in the browser): never stop it blind. Reach that thread first, by every route: session messaging (list the sessions, then message the one that owns it), a comment on the issue or pull request it watches, and the connected browser extension (open its tab and read its status). Relay the message, or check what the run is doing. Ask the person only when every route fails, and list them under `Tried:`.
+- **A run in another thread or tool** (another session, a Codex cloud task, a chat in the browser): never stop it blind. Reach that thread first, by every route: session messaging (list the sessions, then message the one that owns it), a comment on the issue or pull request it watches, and the connected browser extension (open its tab and read its status). Relay the message, or check what the run is doing. Below Full, ask the person only when every route fails, and list them under `Tried:`. On Full, don't ask: let the run finish and put the `Tried:` list in the FYI.
 - **Before a restart,** look for output you can reuse: the transcript, its files, its branch, a partial result. Say what the restart costs and what it reuses. Restarting a strongest-tier run is the person's call.
 
 **Done when** no strongest-tier run was stopped or restarted without the person's words, and your reply says what keeps running.
@@ -97,7 +97,7 @@ Then, for both:
 2. Show the proof: `P list --mine`, `timer.mjs status` if you or the loop armed a timer, and the loop's own list when it reports back; don't wait for it. After a stop: `Nothing this session started is running.` and `none`.
 3. Touch only what this session started, except the supervisor above. Another thread's processes, other projects and the person's own servers stay. Below Full, to stop one, ask first: `P stop all`, another live session's id and a PID the registry didn't record are refused without `--yes`, which you add only after the person's yes. On Full, leave it running and put it in the FYI.
 
-Back from a pause: `P resume`. **Done when** the proof shows only paused items (pause) or nothing (stop), and the resume note is written.
+Back from a pause: `P resume`. **Done when** the proof shows only paused items (pause) or nothing (stop), and the resume note is written. The loop's part of the proof counts once the loop reports back. Never wait for it.
 
 ## The message
 
@@ -215,4 +215,5 @@ Work passed to another session or account is a handoff. It is written down with 
 | File | Load when |
 |---|---|
 | `references/handoffs.md` | You send work to another session, thread or account, or you receive a brief from one. |
+| `references/voice.md` | `voice.mjs` says `input` is `voice` or `both`: reading dictated words by sound, when to confirm a reading, and the glossary of mishearings. |
 | `references/preflight.md` | A session starts `/idea`, `/join`, `/back` or `build`, or a sandbox blocker shows up: an install, `.git`, a port or a browser. |

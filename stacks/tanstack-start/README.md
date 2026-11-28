@@ -63,6 +63,8 @@ The rules: a module never imports another module, shared code never imports a mo
 
 Names are kebab-case; a module name is plural (`todo-items`). A new page needs its screenshots: `pnpm test:visual --update --docker`.
 
+Add `--dry` to any generator, before or after its words (`pnpm new:module tasks --dry`), to see the plan first: it prints the files it would create, the files it would edit and the tools it would run (ESLint, Prettier, drizzle-kit), and writes nothing. It refuses for the same reasons the real run does. The spelling is `--dry`. Every generator checks its arguments first, before or after the words, and on the first one it does not take it stops with one line, exit 1, nothing written and no tool run. What it refuses: any `--flag` that is not its own (`--dry-run`, `--dry=<value>`, `--DRY` and every other `--dry...` spelling get `Did you mean --dry?`; `--plan`, `--no-dry`, `--item=x` or `--no-route` on a generator that has no such flag get `Unknown flag <flag>.` and the flags it does take; `new:module` takes `--dry`, `--item <singular>` and `--no-route`, the rest take `--dry`); any other word that starts with a dash, such as `-dry`, `-n` or an autocorrected `—dry` (an em dash, en dash, minus sign or any other Unicode dash), with or without a space or a zero-width character in front; an empty or zero-width-only word; and `--item` with no word after it, or with a word that starts with a dash (`--item needs a word after it`). A lone `--` is the usual end-of-options mark and is ignored, so `pnpm new:module -- tasks` makes `tasks`. A word with no dash in front is a name, and a word beyond the ones a generator takes is ignored, as before. So a dry run mistyped with a dash never writes. `pnpm routes:generate --dry` lists the route tree it would rewrite.
+
 ## Commands
 
 | Command                 | Does                                                                                    |
@@ -76,6 +78,7 @@ Names are kebab-case; a module name is plural (`todo-items`). A new page needs i
 | `pnpm test:visual`      | screenshot tests (every page, theme, device); `--update` rewrites; `--docker` on Linux  |
 | `pnpm knip`             | unused files, exports and dependencies                                                  |
 | `pnpm dupes`            | duplicated code (jscpd; tests ignored; fails over 3% of lines)                          |
+| `pnpm hooks`            | install the pre-commit hook (lefthook): run it once after `git init`                    |
 | `pnpm check:migrations` | dropped or renamed columns and tables, NOT NULL without a default, float money columns  |
 | `pnpm test:deployed`    | smoke, a11y and API tests only; against `BASE_URL` when set (the deploy scripts)        |
 | `pnpm test:coming-soon` | the Coming soon checks; against `BASE_URL` when set (production while not launched)     |
@@ -252,6 +255,6 @@ The agent-file guard (`agent-files.mjs`) runs from the session too. Never add a 
 
 **Screenshots.** Baselines live in `e2e/visual.spec.ts-snapshots/`, one per page, theme and device. After an intended UI change: `pnpm test:visual --update --docker`, look at every changed PNG, commit them. Fonts render differently on macOS, Windows and other Linux images, so baselines made outside Playwright's image fail there. `--docker` mounts the git root and installs from there, so it also works from `apps/web` in the monorepo pack, where the lockfile is at the root. On a Linux host, the files the root container writes are handed back to the mounted folder's owner when it ends. Under rootless Docker or Podman they are already yours, so nothing is changed. No Docker? Skip them and say so in the pull request. `--docker` was written from a workflow the pack no longer has, and is not yet run by the kit's authors.
 
-**Dependabot** opens one grouped npm update a week, and the security updates `setup-github.mjs` turns on. Nothing merges on its own: each bump is a normal pull request through the same checks and review. `pnpm install` also installs a pre-commit hook (lefthook) that formats and lints the staged files.
+**Dependabot** opens one grouped npm update a week, and the security updates `setup-github.mjs` turns on. Nothing merges on its own: each bump is a normal pull request through the same checks and review. A pre-commit hook (lefthook) formats and lints the staged files. `pnpm install` installs it only when the folder is already a git repository: after `git init`, or in a git worktree, run `pnpm hooks` once. Without the hook, `pnpm check` and the merge gate still run every check.
 
 Playwright is the browser test runner. A person's own browser (for example Claude in Chrome) is for a look after Playwright passes, never instead of it.

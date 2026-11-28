@@ -26,8 +26,8 @@
 //        verify-run --runs <json> [the flags above, for the live decision]
 // Exit 0 passes, 1 fails. No dependencies.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { commandFor } from "./command-for.mjs";
 
@@ -46,7 +46,15 @@ export const CHECK_FILES = new RegExp([
   String.raw`|tsconfig[^/]*\.jsonc?|(?:vitest\.(?:config|workspace)|jest\.config|playwright\.config)\.[^/]+|\.?lighthouserc\.[^/]+`,
   // Package-manager settings and other manifest names change how scripts run (#220, decision 220-1); .gitattributes
   // decides what the size rule counts (#220).
-  String.raw`|\.npmrc|\.yarnrc(?:\.ya?ml)?|pnpm-workspace\.ya?ml|\.pnpmfile\.c?js|package\.ya?ml|package\.json5|\.gitattributes)$`,
+  String.raw`|\.npmrc|\.yarnrc(?:\.ya?ml)?|pnpm-workspace\.ya?ml|\.pnpmfile\.c?js|package\.ya?ml|package\.json5|\.gitattributes`,
+  // A Go app's lint config, the task runners a `check` script can call, and the generator config `check` compares output
+  // against: sqlc, and orval, which the Go pack's dossier picks for the TypeScript client (#532).
+  String.raw`|\.golangci\.(?:ya?ml|toml|json)|\.go-arch-lint\.ya?ml|(?:GNU)?makefile|\.?justfile|taskfile(?:\.dist)?\.ya?ml|sqlc\.(?:ya?ml|json)|orval\.config\.[^/]+)$`,
+  // A Makefile can `include` any `*.mk` file, and `go.work` picks the modules a Go workspace builds and checks (#570).
+  // go.work.sum stays out like go.sum (hashes only; decision 570-1), and go.mod stays out (decision 532-1).
+  String.raw`|(?:^|/)(?:[^/]*\.mk|go\.work)$`,
+  // Each Go tool is pinned in its own modfile under tools/ (the dossier's pick): a version swap there swaps the checker.
+  String.raw`|(?:^|/)tools/[^/]+\.mod$`,
   String.raw`|(?:^|/)\.semgrep(?:/|$)`,
   String.raw`|(?:^|/)scripts/(?:(?:budgets|checks|lint|pr|migrations)/|(?:[^/]+/)*check-[^/]*$)`,
 ].join(""), "i");
@@ -91,8 +99,8 @@ export function packageChanges(changed, packages = {}) {
     return keys.length ? [`${path} (${keys.join(", ")})`] : [];
   });
 }
-/** A test file (#164): `.test.` or `.spec.` in its name, or a test, e2e or snapshot folder on its path. */
-export const TEST_FILE = /(?:^|\/)[^/]*\.(?:test|spec)\.[^/]*$|(?:^|\/)(?:tests?|__tests__|e2e|__snapshots__|[^/]*-snapshots)\//i;
+/** A test file (#164): `.test.` or `.spec.` in its name, a Go `_test.go` file (#532), or a test, e2e, snapshot or Go `testdata` folder on its path. */
+export const TEST_FILE = /(?:^|\/)[^/]*(?:\.(?:test|spec)\.[^/]*|_test\.go)$|(?:^|\/)(?:tests?|__tests__|e2e|__snapshots__|testdata|[^/]*-snapshots)\//i;
 
 /**
  * Tests a pull request deletes (#164): a removed test file, or one renamed to a name that isn't a test. Adding or
@@ -466,7 +474,18 @@ async function run(argv, env) {
   return r;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/** True when node started this file, also through a symlinked file or folder: import.meta.url is the real path, so
+ * argv[1] is resolved to its real path too (#506, as in pr-size.mjs, #439). */
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false; // An argv[1] that names no file (a REPL, a loader's stand-in) isn't this module.
+  }
+}
+
+if (isMainModule()) {
   // Not a top-level await: gate's lazy import loads insights-land.mjs, which imports this file, so it must be done loading.
   main(process.argv.slice(2)).then((code) => (process.exitCode = code));
 }

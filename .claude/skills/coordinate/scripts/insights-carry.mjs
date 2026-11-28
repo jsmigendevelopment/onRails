@@ -1,4 +1,5 @@
-// The merge step's records (#333), run through insights.mjs from the coordinator's checkout of main:
+// The merge step's records (#333), run through insights.mjs from the coordinator's checkout of main (carry reads that
+// checkout from where this script sits, not from the folder it is started in, #490):
 //   carry --pr <n> --from <reviewed sha> --to <merge sha>   when the loop merged main into a reviewed branch
 //       (`coordinate` step 7, decision 333-2): exit 0 only when <to> has exactly two parents, the first is <from>,
 //       the second is on refs/remotes/origin/main (fetched first, never read by its short name, which a tag or a
@@ -17,8 +18,10 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { CAP, canonical, recordProblem } from "./insights-land.mjs";
+import { trustedRoot } from "./pr-size.mjs";
 import { VERSION, dayFolder, fileName, validate } from "./insights-record.mjs";
 
 const SHA = /^[0-9a-f]{40}$/;
@@ -50,6 +53,12 @@ export function heldRecords(root) {
   return held;
 }
 
+/**
+ * The kinds of the records `records` hold at `sha`. The coordinator's own size-check job (#427) is no run of the
+ * review, so it doesn't make a `job`: only a review job at the head does.
+ */
+export const kindsAt = (records, sha) => new Set(records.filter((r) => r.sha === sha && !(r.kind === "job" && r.job === "size-check")).map((r) => r.kind));
+
 /** Writes a valid record as a new file in root's docs/insights/<day>/ and returns its path. Throws when it can't. */
 export function save(root, record) {
   const dir = join(root, dayFolder(record));
@@ -66,8 +75,10 @@ export function save(root, record) {
 const UNSAFE_ENV = /TOKEN|SECRET|PASSWORD|API_KEY|^GIT_|^GH_|^GITHUB_/i;
 const SAFE_GIT = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.attributesFile=/dev/null"];
 const SIGNALS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 };
-// What the fetch drops: the variables that move the repository, and config given through the environment.
-const MOVES_REPO = /^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|CEILING_DIRECTORIES|COMMON_DIR|CONFIG.*)$/;
+// What the fetch drops: the variables that move the repository, the config files the environment names and
+// GIT_CONFIG_PARAMETERS (what `git -c` hands down). GIT_CONFIG_COUNT with its KEY_n and VALUE_n stay, so a url insteadOf
+// rewrite an environment sets git up with still reaches the fetch (#450).
+const MOVES_REPO = /^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|CEILING_DIRECTORIES|COMMON_DIR|CONFIG_(PARAMETERS|GLOBAL|SYSTEM|NOSYSTEM))$/;
 
 // The checkout carry runs in. The isolated calls name it safe.directory: without the global config, a safe.directory
 // listed there (a dev container's mounted folder) would be ignored and every call would fail on ownership.
@@ -163,9 +174,15 @@ function notCleanMerge(root, from, to) {
   return merged.tree === tree ? null : `${to}'s tree isn't the clean merge of main: it holds a change of its own`;
 }
 
-/** The checkout that holds dir, by isolated git, so no GIT_ variable, config or hook can point it elsewhere. Throws when none. */
+/**
+ * The checkout that holds dir, by isolated git, so no GIT_ variable, config or hook can point it elsewhere. Throws when
+ * none. A checkout owned by another user (a dev container's mounted folder) is found only when the operator's own global
+ * config lists the script's checkout as safe.directory, or `*` (#544): pr-size.mjs's trustedRoot() reads that list the
+ * same way (decision 432-1), and this call names only that one folder. Unlisted, it is refused as before.
+ */
 export function checkoutOf(dir) {
-  return git(dir, ["rev-parse", "--show-toplevel"]);
+  const trust = trustedRoot();
+  return git(dir, [...(trust ? ["-c", `safe.directory=${trust}`] : []), "rev-parse", "--show-toplevel"]);
 }
 
 /** Fetches main into refs/remotes/origin/main for the checkout at root, as carry's proof reads it. Throws when it can't. */
@@ -195,16 +212,21 @@ function notPassed(records) {
   return bad.map((r) => (r.kind === "review" ? `review round ${r.round}: ${r.verdict}` : `${r.job} job: ${r.outcome}`)).join(", ");
 }
 
-/** `carry`, from the checkout at root. */
-export function carry(root, args) {
+/**
+ * `carry`, in the checkout this script sits in (#490): main's, where the loop runs it, never the folder it was started
+ * in or the one CLAUDE_PROJECT_DIR or GIT_DIR names. A pull request clone's own .gitattributes would otherwise decide
+ * what merges cleanly. agent-files.mjs gate finds its checkout the same way (#478).
+ */
+export function carry(args) {
   const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
   const [pr, from, to] = ["--pr", "--from", "--to"].map(flag);
   if (args.length !== 6 || !/^\d+$/.test(pr ?? "") || !SHA.test(from ?? "") || !SHA.test(to ?? "")) throw new Error(USAGE);
+  const root = checkoutOf(dirname(fileURLToPath(import.meta.url)));
   fetchMain(root);
   const why = notCleanMerge(root, from, to);
   if (why) refuse(why);
   const held = heldRecords(root).filter((r) => r.pr === Number(pr));
-  const kinds = (sha) => new Set(held.filter((r) => r.sha === sha).map((r) => r.kind));
+  const kinds = (sha) => kindsAt(held, sha);
   const atFrom = held.filter((r) => r.sha === from);
   const reviews = atFrom.filter((r) => r.kind === "review").sort((a, b) => a.at.localeCompare(b.at));
   if (!kinds(from).has("job") || !reviews.length) refuse(`#${pr} has no job and review records at the reviewed ${from} here: harvest first`);

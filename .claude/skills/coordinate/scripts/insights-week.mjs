@@ -10,10 +10,10 @@
 // (decision 381-2). ONRAILS_NOW sets the clock (tests). Exit 2: a bad week or argument.
 // This is the master copy: scripts/sync-skills.mjs copies it to the coordinate skill and to cli/src.
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { validate } from "./insights-record.mjs";
+import { SIZE_LIMIT, validate } from "./insights-record.mjs";
 
 const USAGE = "usage: insights-week.mjs [--week [<yyyy-Www>]] [--skip <yyyy-Www>] [dir]";
 const REASONS = ["size", "review-must", "checks", "infra", "process"];
@@ -122,24 +122,42 @@ function sendBacks(ctx) {
     "Each send-back, and each red local gate as checks, counts against the last build of its pull request or issue before it: unknown when there is none."];
 }
 
+/** The size buckets in the order they print: a label, and which counted lines belong in it. */
+const BUCKETS = [["under 500", (n) => n < 500], ["500 to 999", (n) => n >= 500 && n < SIZE_LIMIT], ["1,000 or more", (n) => n >= SIZE_LIMIT]];
+
+/** A pull request's size (#427): the counted lines on its last size check in the week, else undefined. */
+const sizeOf = (week, pr) => week.filter((r) => r.pr === pr && r.lines !== undefined).at(-1)?.lines;
+
 function sizes(ctx) {
-  const prs = new Set(ctx.week.filter((r) => r.pr != null).map((r) => r.pr));
+  const prs = [...new Set(ctx.week.filter((r) => r.pr != null).map((r) => r.pr))];
   const back = new Set(ctx.week.filter((r) => reason(r) && r.pr != null).map((r) => r.pr));
   const big = [...new Set(ctx.week.filter((r) => r.send_back === "size" && r.pr != null).map((r) => r.pr))].sort((a, b) => a - b);
-  const unknownRow = (label) => [label, "unknown", "unknown", "unknown"];
+  const counted = new Map(prs.map((pr) => [pr, sizeOf(ctx.week, pr)]));
+  const known = [...counted.values()].some((n) => n !== undefined);
+  const line = (label, list) => {
+    const sent = list.filter((pr) => back.has(pr)).length;
+    return [label, list.length, sent, ratio(sent, list.length, percent)];
+  };
+  // No size on any record: every bucket stays unknown, and every pull request prints under unknown.
+  const buckets = BUCKETS.map(([label, fits]) => (known ? line(label, prs.filter((pr) => counted.get(pr) !== undefined && fits(counted.get(pr))))
+    : [label, "unknown", "unknown", "unknown"]));
   return ["## Pull request size against send-backs", "",
-    ...table(["Size (counted lines)", "Pull requests", "Sent back", "Rate"], [unknownRow("under 500"), unknownRow("500 to 999"),
-      unknownRow("1,000 or more"), ["All sizes", prs.size, back.size, ratio(back.size, prs.size, percent)]]), "",
+    ...table(["Size (counted lines)", "Pull requests", "Sent back", "Rate"],
+      [...buckets, line("unknown", prs.filter((pr) => counted.get(pr) === undefined)), line("All sizes", prs)]), "",
     `Sent back for size (1,000 or more at that head): ${big.length ? big.map((n) => `#${n}`).join(", ") : "none"}.`,
-    "The records hold no other size, so each bucket is unknown."];
+    known ? "A pull request's size is the counted lines of its last size check in the week, from the `job=size-check` record that `pr-size.mjs --record` writes. unknown: no size record that week."
+      : "The records hold no size check's count, so each bucket is unknown."];
 }
 
 /** How a build after a verified failure ended: the last later failure (no) or pass, green gate or merge (yes), else unknown. */
 function fixedIt(ctx, b) {
   const passed = (r) => r.kind === "merge" || (r.kind === "review" && r.verdict === "pass") || (r.kind === "job" && r.outcome === "pass")
     || (r.kind === "check" && r.state === "success");
-  // From the issue's next build on another model or effort, the records belong to that escalation's row.
-  const next = ctx.builds.find((n) => n.issue === b.issue && Date.parse(n.at) > Date.parse(b.at) && who(n) !== who(b));
+  // From the issue's next build on another model or effort, the records belong to that escalation's row. A build with
+  // an unknown model or effort can't be told from a retry or from an escalation, so it ends no row: unknown (#431).
+  const next = ctx.builds.find((n) => n.issue === b.issue && Date.parse(n.at) > Date.parse(b.at)
+    && (who(n) !== who(b) || isUnknown(b) || isUnknown(n)));
+  if (next && (isUnknown(b) || isUnknown(next))) return "unknown";
   const last = ctx.all.filter((r) => ctx.issueOf(r) === b.issue && Date.parse(r.at) > Date.parse(b.at)
     && (!next || Date.parse(r.at) < Date.parse(next.at)) && (FAILURES.has(reason(r)) || passed(r))).at(-1);
   return !last ? "unknown" : passed(last) ? "yes" : "no";
@@ -162,15 +180,30 @@ function escalations(ctx) {
     `Builds after a failed review or check: ${total}. Escalated: ${count.yes}. Not escalated: ${count.no}. Unknown: ${count.unknown}.`,
     ...(rows.length ? ["", ...table(["Issue", "From", "To", "Fixed it"], rows)] : []), "",
     "An escalation is any new model or effort on the next build of the issue. Fixed it, up to the next escalation: the last failed "
-    + "review or check (no), or pass, green gate or merge (yes), else unknown."];
+    + "review or check (no), or pass, green gate or merge (yes), else unknown. Unknown too when the next build of the issue, or this one, has an "
+    + "unknown model or effort: it could be a retry or an escalation."];
 }
 
-/** A run's usage: its after minus its before, when both are percentages and it didn't go down. Else null. */
+/** Did the run cross its window's reset (#431)? A reset time inside the run, or two readings of different windows. Unknown or absent says nothing. */
+function crossedReset(r) {
+  const known = (w) => w !== undefined && w !== "unknown";
+  if (known(r.usage_window_before) && known(r.usage_window_after) && r.usage_window_before !== r.usage_window_after) return true;
+  const ended = Date.parse(r.ended ?? r.at);
+  const end = Number.isNaN(ended) ? Date.parse(r.at) : ended;
+  const start = Date.parse(r.started ?? "");
+  // A reset at the start's own moment or before it was over before the run began; without a start, only the end counts.
+  return [r.usage_resets_before, r.usage_resets_after].some((t) => {
+    const reset = Date.parse(t ?? "");
+    return reset <= end && (Number.isNaN(start) || reset > start);
+  });
+}
+
+/** A run's usage: its after minus its before, when both are percentages and it didn't go down or cross a reset. Else null. */
 function used(r) {
   const before = READING.exec(r.usage_before ?? "")?.[1];
   const after = READING.exec(r.usage_after ?? "")?.[1];
   const delta = Number(after) - Number(before);
-  return before === undefined || after === undefined || delta < 0 ? null : delta;
+  return before === undefined || after === undefined || delta < 0 || crossedReset(r) ? null : delta;
 }
 
 function usagePerMerge(ctx) {
@@ -188,7 +221,8 @@ function usagePerMerge(ctx) {
   });
   return ["## Usage per merged pull request", "", ...table(["Pull request", "Runs", "With a reading", "Plan usage seen"], rows), "",
     "Plan usage seen while its runs ran: each run's after minus its before, in percent, not a cost. It includes anything that ran "
-    + "beside them, and reads low if the plan reset during a run. Runs on different or unrecorded tools, or one without both readings: unknown."];
+    + "beside them. A run that crossed its window's reset (a recorded reset time inside the run, or readings of two windows) has no usage seen: "
+    + "after a reset it would read low. Runs on different or unrecorded tools, or one without both readings: unknown."];
 }
 
 /** The report for the week starting at `start` (ms), as Markdown. */
@@ -239,4 +273,15 @@ export function main(argv) {
   return 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+/** True when node started this file, also through a symlinked file or folder: import.meta.url is the real path, so
+ * argv[1] is resolved to its real path too (#506, as in pr-size.mjs, #439). */
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false; // An argv[1] that names no file (a REPL, a loader's stand-in) isn't this module.
+  }
+}
+
+if (isMainModule()) process.exitCode = main(process.argv.slice(2));

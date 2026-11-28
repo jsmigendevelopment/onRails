@@ -11,8 +11,16 @@ import { parseAddon } from "../src/addon-doc.mjs";
 export const ADDONS = fileURLToPath(new URL("../../stacks/tanstack-start-addons/", import.meta.url));
 export const PACK = fileURLToPath(new URL("../../stacks/tanstack-start/", import.meta.url));
 
-// Generated files the pack's lint and format skip (src/routeTree.gen.ts): a step may name one, but never fixes it.
-const IGNORED = new Set(readFileSync(join(PACK, ".prettierignore"), "utf8").split("\n").map((l) => l.trim()));
+// Files the pack skips, from its own two lists (#515): `.prettierignore` for the format check, and the global
+// `ignores` in eslint.config.js for the lint check. They differ: ESLint lints `docs/` and `migrations/meta/`, Prettier
+// skips them. A step may name a generated file (src/routeTree.gen.ts) but never fixes it.
+const PRETTIER_IGNORED = readFileSync(join(PACK, ".prettierignore"), "utf8").split("\n")
+  .map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+// A global-ignores block is an object that holds only `ignores` (the other `ignores` sit beside `files`).
+const ESLINT_IGNORED = [...readFileSync(join(PACK, "eslint.config.js"), "utf8")
+  .matchAll(/\{\s*(?:\/\/[^\n]*\n\s*)*ignores:\s*\[([^\]]*)\],?\s*\}/g)]
+  .flatMap((m) => [...m[1].replace(/\/\/[^\n]*/g, "").matchAll(/(['"])(.+?)\1/g)].map((s) => s[2]));
+assert.ok(ESLINT_IGNORED.includes("src/routeTree.gen.ts"), "eslint.config.js still has a global `ignores` list with src/routeTree.gen.ts");
 // What the pack's lint covers: ESLint's file types, and the types `prettier --check .` formats.
 const LINTS = /\.(ts|tsx|js|mjs|cjs)$/;
 const FORMATS = /\.(ts|tsx|js|mjs|cjs|json|jsonc|css|md|ya?ml|html)$/;
@@ -30,39 +38,89 @@ export const ALLOWED = [
 ];
 const SHAPE = `${ALLOWED.map((a) => a.name).join(", then ")}, joined by &&`;
 
+// True when a list skips the path: a listed file, or anything in a listed folder. A Prettier line with a `/`
+// (`/docs`, `src/routeTree.gen.ts`) starts at the pack's root; one without (`node_modules`, `dist`) matches at any depth.
+// ESLint's patterns all start at the pack's root, and it always skips `node_modules` (a default ignore).
+function inList(list, f, anyDepth) {
+  return list.some((entry) => {
+    const rooted = entry.replace(/^\//, "").replace(/\/$/, "");
+    return anyDepth(entry) ? f.split("/").includes(rooted) : f === rooted || f.startsWith(`${rooted}/`);
+  });
+}
+const isPrettierIgnored = (f) => inList(PRETTIER_IGNORED, f, (entry) => !entry.includes("/"));
+const isEslintIgnored = (f) => inList(ESLINT_IGNORED, f, (entry) => entry === "node_modules")
+  || f.split("/").includes("node_modules");
+
 function copied(root, dir = root) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
     d.isDirectory() ? copied(root, join(dir, d.name)) : [relative(root, join(dir, d.name)).replaceAll("\\", "/")]);
 }
 
-/** Reads one add-on's Apply steps and works out the files it touches and the lint step it runs. */
-export function addonLint(name) {
+// Any way to run ESLint or Prettier (or the pack's format and fix scripts) by hand. The lint step is the one
+// place an add-on runs them, on its own files: a whole-project run in another step rewrites files it never touched,
+// and one before the types exist misreads the code. Each pattern ends at the end of the line or the closing backtick.
+// Named forms (#515): a package manager, with flags and `exec`, `run`, `dlx` or `x` (`pnpm -s exec eslint`); a
+// one-off runner (`npx`, `bunx`, `pnpx`); and the binary itself, by any path (`./node_modules/.bin/eslint`).
+// `eslint.config.js` and `eslint-plugin-x` don't match: the tool name must end there.
+const PM = String.raw`(?:pnpm|npm|yarn|bun)\s+(?:-\S+\s+)*`;
+const REST = "[^\\n`]*";
+const TOOL = String.raw`(?:eslint|prettier)(?![\w.-])` + REST;
+const STRAY = [
+  new RegExp(String.raw`\b${PM}(?:(?:exec|run|dlx|x)\s+(?:-\S+\s+)*)?${TOOL}`),
+  new RegExp(String.raw`\b(?:npx|bunx|pnpx)\s+(?:-\S+\s+)*${TOOL}`),
+  new RegExp(String.raw`(?<![\w.~/-])/?(?:[\w.~-]+/)*node_modules/\.bin/${TOOL}`),
+  new RegExp(String.raw`\b${PM}(?:run\s+)?(?:format|fix|lint:fix)(?![\w:-])`),
+  new RegExp(String.raw`\b${PM}(?:run\s+)?lint\b${REST}--fix`),
+  new RegExp(String.raw`^[ \t]*(?:eslint|prettier)\s${REST}`, "m"),
+];
+
+/**
+ * Reads one add-on's Apply steps and works out the files it touches and the lint step it runs.
+ * `edit` (a test's) changes the Apply text in memory first; the ADDON.md on disk is never written.
+ */
+export function addonLint(name, { edit = (text) => text } = {}) {
   const dir = join(ADDONS, name);
   const files = join(dir, "files");
-  const { apply } = parseAddon(readFileSync(join(dir, "ADDON.md"), "utf8"));
+  const apply = edit(parseAddon(readFileSync(join(dir, "ADDON.md"), "utf8")).apply);
 
   // The files the Apply steps edit by hand. The rule this relies on: a step names each file it edits
   // or creates as a backticked path in its prose, outside any code block ("`vite.config.ts`: add ...").
-  // Such a path counts when it is a file in the pack, or a new file under src/. A path named only in a
-  // code block, a comment or plain prose is not seen. The package.json and lockfile that `pnpm add`
-  // writes are named only in code, and nothing lints them. So backtick a pack path only for a file
-  // the steps really edit: every one counts as touched, and the lint step must lint and format it.
+  // Such a path counts when it is a file in the pack, or a new file in a folder (`src/x.ts`, `scripts/x.ts`:
+  // any path with a `/`, so `src/` is no special case). A path named only in a code block, a comment or plain
+  // prose is not seen. A new file in the pack's root has no `/`, so a bare name such as `composition.ts` can't be
+  // told from a prose mention: ship it in the add-on's files/ folder, which is always seen. The package.json and
+  // lockfile that `pnpm add` writes are named only in code, and nothing lints them. So backtick a pack path only
+  // for a file the steps really edit: every one counts as touched, and the lint step must lint and format it.
+  // #515: a path that both the pack's lint and its format skip (`node_modules/...`) is never touched, whatever the
+  // prose says. One that only Prettier skips (`docs/stack.md`, `migrations/meta/x.ts`) is still touched: ESLint lints it. The first folder is a plain name or a dot folder (`.github/x.yml`); a name with a dot inside, such as
+  // the host in `example.com/docs/a.html`, is not a folder the step makes.
   const isPackFile = (f) => existsSync(join(PACK, f)) && statSync(join(PACK, f)).isFile();
-  const isNewSrcFile = (f) => /^src\/[\w./-]+\.\w+$/.test(f) && !f.includes("..");
+  const isNewFile = (f) => /^\.?\w[\w-]*\/[\w./-]+\.\w+$/.test(f) && !f.includes("..");
   const edited = [...new Set([...apply.replace(/```[\s\S]*?```/g, "").matchAll(/`([^`\s]+)`/g)].map((m) => m[1]))]
-    .filter((f) => (isPackFile(f) || isNewSrcFile(f)) && !IGNORED.has(f));
+    .filter((f) => (isPackFile(f) || isNewFile(f)) && !(isEslintIgnored(f) && isPrettierIgnored(f)));
   const copiedFiles = existsSync(files) ? copied(files) : [];
   const touched = new Set([...copiedFiles, ...edited]);
   // A folder the add-on brings whole (new to the pack) may stand for all its files in the step.
   const ownFolder = (t) => !existsSync(join(PACK, t)) && existsSync(join(files, t)) && statSync(join(files, t)).isDirectory();
   const covers = (list, f) => list.some((t) => t === f || (ownFolder(t) && f.startsWith(`${t}/`)));
 
-  // The lint step is the one whose sh block starts with `pnpm cf-typegen`. Returns the block's lines.
-  function lintBlock() {
-    const blocks = [...apply.matchAll(/```sh\n([\s\S]*?)```/g)].map((m) => m[1].split("\n").map((l) => l.trim()).filter(Boolean));
-    const block = blocks.find((lines) => lines[0]?.startsWith("pnpm cf-typegen"));
+  // The lint step is the one whose sh block starts with `pnpm cf-typegen`. Returns the block's text and lines.
+  function findLintBlock() {
+    const blocks = [...apply.matchAll(/```sh\n([\s\S]*?)```/g)]
+      .map((m) => ({ text: m[0], lines: m[1].split("\n").map((l) => l.trim()).filter(Boolean) }));
+    const block = blocks.find((b) => b.lines[0]?.startsWith("pnpm cf-typegen"));
     assert.ok(block, `${name}: the lint step has an sh block that starts with \`pnpm cf-typegen\``);
     return block;
+  }
+  const lintBlock = () => findLintBlock().lines;
+
+  /** Asserts no step but the lint step runs ESLint, Prettier, `pnpm format` or `pnpm lint --fix`. */
+  function assertNoOtherLint() {
+    const rest = apply.replace(findLintBlock().text, "");
+    for (const re of STRAY) {
+      const found = rest.match(re)?.[0].trim();
+      assert.ok(!found, `${name}: Apply runs \`${found}\` outside the lint step, which is the only place it lints or formats, and only the add-on's own files`);
+    }
   }
 
   function lintStep() {
@@ -83,6 +141,7 @@ export function addonLint(name) {
 
   /** Asserts the lint step names only touched files, and fixes and formats every touched file the pack's lint covers. */
   function assertScoped(known) {
+    assertNoOtherLint();
     for (const f of known) assert.ok(edited.includes(f), `${name}: Apply edits ${f}`);
     const why = (f) => edited.includes(f) && !copiedFiles.includes(f) && !known.includes(f)
       ? ` (Apply backticks \`${f}\`, so it counts as edited. If no step edits it, don't backtick it)` : "";
@@ -90,12 +149,14 @@ export function addonLint(name) {
     for (const f of [...eslint, ...prettier]) assert.ok(touched.has(f) || ownFolder(f), `${name}: ${f} is a file the add-on touched`);
     // Every file the add-on touched that the pack's lint covers is fixed here, or the `pnpm check` after it fails.
     for (const f of touched) {
-      if (LINTS.test(f)) assert.ok(covers(eslint, f), `${name}: ${f} is linted${why(f)}`);
-      if (FORMATS.test(f)) assert.ok(covers(prettier, f), `${name}: ${f} is formatted${why(f)}`);
+      // A file the add-on ships is always checked, as before; a path the steps name is skipped where that tool skips it.
+      const shipped = copiedFiles.includes(f);
+      if (LINTS.test(f) && (shipped || !isEslintIgnored(f))) assert.ok(covers(eslint, f), `${name}: ${f} is linted${why(f)}`);
+      if (FORMATS.test(f) && (shipped || !isPrettierIgnored(f))) assert.ok(covers(prettier, f), `${name}: ${f} is formatted${why(f)}`);
     }
     // The old whole-project step is gone, not kept beside the new one.
     assert.doesNotMatch(apply, /`pnpm exec eslint --fix \.[ `]/, `${name}: no whole-project \`eslint --fix .\` step is left`);
   }
 
-  return { apply, lintBlock, assertScoped };
+  return { apply, lintBlock, assertNoOtherLint, assertScoped };
 }
