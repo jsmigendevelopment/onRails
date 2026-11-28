@@ -20,8 +20,10 @@ env | sort | grep -i "^GIT\\|^HOME\\|^XDG\\|^TMP\\|^RUNNER_TEMP"
 `;
 
 function suite(label, prefix, node) {
-  const cmd = `${prefix}cd "$CLI" && ${node} --require ./test/safe-path-preload.mjs --test --test-reporter=tap $(ls test/*.test.mjs | grep -v zz-debug) 2>&1 | grep -E "^(not ok|# (tests|pass|fail|skipped))" `;
-  const r = spawnSync("sh", ["-c", cmd], { encoding: "utf8", env: { ...process.env, CLI: process.cwd(), NODE_TEST_CONTEXT: "" }, timeout: 1_200_000, maxBuffer: 1 << 26 });
+  const cmd = `${prefix}cd "$CLI" && ${node} --require ./test/safe-path-preload.mjs --test --test-reporter=tap $(ls test/*.test.mjs | grep -v zz-debug) 2>&1 | grep -E "^(not ok|# (tests|pass|fail|skipped))|rror" | cut -c1-300 | head -80`;
+  const env = { ...process.env, CLI: process.cwd() };
+  delete env.NODE_TEST_CONTEXT;
+  const r = spawnSync("sh", ["-c", cmd], { encoding: "utf8", env, timeout: 1_200_000, maxBuffer: 1 << 26 });
   process.stderr.write(`=== SUITE ${label}\n${r.stdout}${r.stderr}\n`);
 }
 
@@ -29,6 +31,8 @@ test("debug diag", { timeout: 1_800_000 }, () => {
   const r = spawnSync("sh", ["-c", SH], { encoding: "utf8" });
   process.stderr.write(`=== DIAG\n${r.stdout}${r.stderr}\n`);
   suite("node22 umask002", "umask 002; ", "node");
+  const m = spawnSync("sh", ["-c", 'cd "$CLI" && sudo -n env "PATH=$PATH" node --require ./test/safe-path-preload.mjs --test --test-reporter=tap test/preflight-path.test.mjs 2>&1 | grep -E "^(not ok|ok .*mounted|# (tests|pass|fail|skipped))" | cut -c1-250'], { encoding: "utf8", env: { ...process.env, CLI: process.cwd(), NODE_TEST_CONTEXT: undefined } });
+  process.stderr.write(`=== SUDO MOUNT TEST\n${m.stdout}${m.stderr}\n`);
   const v = spawnSync("sh", ["-c", "npx -y node@24.22.3 --version"], { encoding: "utf8", timeout: 300_000 });
   process.stderr.write(`=== npx node24: ${v.stdout}${v.stderr}\n`);
   if (v.status === 0) suite("node24 umask022", "umask 022; ", "npx -y node@24.22.3");
