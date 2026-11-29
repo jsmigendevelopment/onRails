@@ -1,0 +1,14 @@
+pnpm-lock.yaml
+dist/
+test-results/
+playwright-report/
+
+# The onRails kit maintains these files and the kickoff docs independently.
+.agents
+.claude
+.codex
+AGENTS.md
+CLAUDE.md
+.github/ISSUE_TEMPLATE/slice.md
+.onrails.json
+/docs

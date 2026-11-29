@@ -63,7 +63,7 @@ Method: `npm view <pkg> version` and `dist-tags` for every package named; `git l
 
 **Date:** 2026-11-22. Re-check versions and prices before building.
 
-**Starting point:** `stacks/electron-desktop/PACK.md` (the stub) and `research/platform-packs.md`, section 2 and fact-check rows 19 to 35. This dossier doesn't repeat the Electron versus Tauri comparison. It goes one level down: what the pack must contain.
+**Starting point:** `stacks/electron-desktop/PACK.md` (the stub, now superseded by the ready `electron` pack) and `research/platform-packs.md`, section 2 and fact-check rows 19 to 35. This dossier doesn't repeat the Electron versus Tauri comparison. It goes one level down: what the pack must contain.
 
 **Constraints used:** the kit's check contract (`check`, `lint`, `typecheck`, `test`, `test:e2e`, `build`), decoupled feature modules with a boundary check in lint, the web pack's renderer conventions (React, shadcn/ui, Tailwind, Zod, Vitest, Playwright, `eslint-plugin-boundaries`), and the always-stop list (money, secrets, production).
 
