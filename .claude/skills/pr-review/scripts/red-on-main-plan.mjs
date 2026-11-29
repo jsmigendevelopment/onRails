@@ -125,8 +125,10 @@ export function isVitest(text) {
 
 /** Which of the `stayed` files the test at `path` imports by a relative path. */
 const importsOf = (path, text, stayed) => {
-  // A specifier may leave off the extension or end in a query or fragment: try the usual extensions on what is left.
-  const found = [...code(text).matchAll(SPECIFIER)].map((m) => posix.normalize(posix.join(posix.dirname(path), m[2].replace(/[?#].*$/, ""))));
+  // A specifier may leave off the extension or end in a query or fragment: try it as written (a file name can hold `#` or
+  // `?`) and without the query, each with the usual extensions.
+  const at = (spec) => posix.normalize(posix.join(posix.dirname(path), spec));
+  const found = [...code(text).matchAll(SPECIFIER)].flatMap((m) => [at(m[2]), at(m[2].replace(/[?#].*$/, ""))]);
   return [...new Set(found.flatMap((file) => EXTENSIONS.map((ext) => file + ext).filter((name) => stayed.includes(name))))];
 };
 

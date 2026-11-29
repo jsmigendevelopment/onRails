@@ -261,10 +261,12 @@ test("AC-846-3: WHEN `${` is nested 4,000 deep THEN reading does not throw, and 
   assert.doesNotThrow(() => isVitest(deep(4000)));
   assert.equal(isVitest(deep(4000)), false, "past the depth cap the reading cannot be trusted, so the file runs");
   assert.equal(isVitest(deep(100)), true, "a normal nesting is still read");
+  assert.doesNotThrow(() => isVitest(deep(1001)));
+  assert.equal(isVitest(deep(1000)), true, "1,000 levels are still read");
+  assert.equal(isVitest(deep(1001)), false, "one level past the cap runs the file");
 });
 
-
-test("AC-846-4: WHEN a new test requires the changed helper without its extension, or imports it with a query, THEN its green row still says the helper ran as main has it", () => {
+test("AC-846-4:WHEN a new test requires the changed helper without its extension, or imports it with a query, THEN its green row still says the helper ran as main has it", () => {
   const cjs = (body) => `const { test } = require("node:test");\nconst assert = require("node:assert/strict");\n${body}\n`;
   const esm = (body) => `${NODE_TEST}${body}\n`;
   const caveat = (helper, user) => new RegExp(`^\\| AC-9-9 \\| green on base \\(it imports ${helper.replace(/\./g, "\\.")}, which ran as main has it, not as the head changed it\\) \\| ${user.replace(/\./g, "\\.")} \\|$`);
@@ -280,4 +282,9 @@ test("AC-846-4: WHEN a new test requires the changed helper without its extensio
   const queried = esm('import { same } from "./check.test.mjs?x#y";\ntest("AC-9-9: same value", () => assert.ok(same(1, 1)));');
   const b = run(fixture({ main: { "test/check.test.mjs": esmHelper }, head: { "test/check.test.mjs": esmHelper.replace("a == b", "a === b"), "test/new.test.mjs": queried } }));
   assert.match(row(b, "AC-9-9"), caveat("test/check.test.mjs", "test/new.test.mjs"), b.stdout);
+  // A file name that holds # or ? is matched as written too (main did), so the note is still printed for it.
+  for (const name of ["a#b.test.mjs", "a?b.test.mjs"]) {
+    const odd = run(fixture({ main: { [`test/${name}`]: esmHelper }, head: { [`test/${name}`]: esmHelper.replace("a == b", "a === b"), "test/new.test.mjs": queried.replace("./check.test.mjs?x#y", `./${name}`) } }));
+    assert.match(odd.stdout, new RegExp(`test/new\\.test\\.mjs: imports test/${name.replace(/[.?]/g, "\\$&")}, a test file the head changed`), name + odd.stdout);
+  }
 });
