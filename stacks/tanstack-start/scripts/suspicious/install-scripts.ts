@@ -59,7 +59,7 @@ interface Context {
   manifest: Manifest
   pkg: string
   modules: string
-  /** A package manager config file the package ships (install-walk.ts), which the scan does not read. */
+  /** Why a package manager config file the package ships, or one above it, stops the scan (install-walk.ts). */
   config?: string
 }
 
@@ -238,13 +238,7 @@ function scanLifecycle(ctx: Context, script: string, text: string): InstallFindi
     scripts: new Set([script]),
     tooMany: false,
   }
-  if (ctx.config)
-    unread(
-      ctx,
-      st,
-      script,
-      `the package ships ${ctx.config}, a package manager config file that can point a hand-off elsewhere or run a file`,
-    )
+  if (ctx.config) unread(ctx, st, script, ctx.config)
   walk(ctx, st, script, text, 0)
   return st.findings
 }
@@ -272,7 +266,7 @@ export function scanInstallScripts(root: string, allowed: string[] = []): Instal
   }
   for (const { dir, manifest } of installed) {
     const raw = `${manifest.name}@${manifest.version}`
-    const ctx: Context = { dir, manifest, pkg: printable(raw), modules, config: shippedConfig(dir) }
+    const ctx: Context = { dir, manifest, pkg: printable(raw), modules, config: shippedConfig(dir, modules) }
     for (const script of INSTALL_SCRIPTS) {
       const text = manifest.scripts[script]
       if (typeof text !== 'string') continue

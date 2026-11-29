@@ -50,8 +50,28 @@ const NOT_FIXED_OR_LIST = String.raw`(?!\s)(?![\[]|${FIXED})`
 const CP = String.raw`['"\`](?:node:)?child_process['"\`]`
 const SHELL = String.raw`['"\`](?:ba|z|da|k|c)?sh['"\`]\s*,\s*\[\s*['"\`]-[a-z]*c['"\`]\s*,\s*`
 
-/** Spaces and block comments, which JavaScript and PHP allow between a name and its parenthesis. */
-const GAP = String.raw`(?:\s|/\*[\s\S]*?\*/)*`
+// The gap between a name and its parenthesis is capped (#893): a lazy `[\s\S]*?` comment rescans the rest of the file from
+// every `/*`, and a chain of comments can be split many ways. Every step moves forward, nothing backtracks into the gap,
+// and a gap that goes past a cap is flagged as the call, so a call hidden behind a long gap is still found.
+const GAP_COMMENT_MAX = 128
+const GAP_SPACE_MAX = 64
+const GAP_COMMENTS_MAX = 8
+
+/** Spaces, block comments and line comments, which JavaScript and PHP allow between a name and its parenthesis (#899): up to
+ * GAP_COMMENTS_MAX comments, each at most GAP_COMMENT_MAX long, with up to GAP_SPACE_MAX spaces around each. A block comment
+ * ends at its first star-slash. A line comment (`//`, and `#` where `hash` is set: PHP) runs to the end of its line, or of
+ * the text; the characters in it never include a line end, so each piece has one way to match. */
+const gapBody = (hash: boolean) => {
+  const mark = hash ? String.raw`(?://|#)` : '//'
+  const line = String.raw`${mark}[^\n\r\u2028\u2029]{0,${GAP_COMMENT_MAX}}(?:[\n\r\u2028\u2029]|$)`
+  const block = String.raw`/\*(?:(?!\*/)[\s\S]){0,${GAP_COMMENT_MAX}}\*/`
+  return String.raw`\s{0,${GAP_SPACE_MAX}}(?:(?:${block}|${line})\s{0,${GAP_SPACE_MAX}}){0,${GAP_COMMENTS_MAX}}`
+}
+/** The gap matched once, with no way back into it (a lookahead holds its match): the longest gap within the caps. */
+const gap = (id: string, hash = false) => String.raw`(?=(?<${id}>${gapBody(hash)}))\k<${id}>`
+/** What ends a gap: the parenthesis, or another space or comment, which means a cap was hit (or a comment is unclosed). */
+const afterGap = (hash = false) => String.raw`(?:\(|(?=\s|/\*|//${hash ? '|#' : ''}))`
+const AFTER_GAP = afterGap()
 
 /** A name whose letters may be `e` or `\u{65}` escapes: JavaScript reads `eval` as `eval`. */
 export const spelled = (word: string) =>
@@ -67,7 +87,17 @@ export const DYNAMIC: Pattern[] = [
   {
     rule: 'dynamic-exec',
     message: 'eval runs a string as code',
-    re: new RegExp(String.raw`(?<![.\w$])${spelled('eval')}${GAP}(?:\?\.${GAP})?\(`, 'gi'),
+    re: new RegExp(
+      String.raw`(?<![.\w$])${spelled('eval')}${gap('g1')}(?:\?\.${gap('g2')})?${AFTER_GAP}`,
+      'gi',
+    ),
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'eval runs a string as code',
+    // PHP also ends a comment gap with `#`. The same message: a file that matches both reports one finding.
+    re: new RegExp(String.raw`(?<![.\w$])${spelled('eval')}${gap('g1', true)}${afterGap(true)}`, 'gi'),
+    langs: ['php'],
   },
   {
     rule: 'dynamic-exec',
@@ -90,7 +120,7 @@ export const DYNAMIC: Pattern[] = [
     rule: 'dynamic-exec',
     message: 'the Function constructor builds code from a string',
     re: new RegExp(
-      String.raw`\bnew\s+${spelled('Function')}(?![\w$])|(?<![.\w$])${spelled('Function')}${GAP}\(|\b(?:window|globalThis|self|this)\s*\.\s*Function\b|\bReflect\s*\.\s*(?:apply|construct)\s*\(\s*(?:eval|Function)\b|(?<![.\w$])Function\s*\.\s*(?:call|apply|bind)\b(?!\.bind\(\s*(?!Function\b)[\w$]+\.prototype\b)|\bnew\s*\(\s*Function\b|[(,]\s*Function\s*\)\s*\(|\.\s*(?:then|catch|finally|map|forEach)\s*\(\s*Function\s*\)|(?:(?<![=!<>])=(?!=)(?<!\btype[ \t]+[\w$]+[ \t]*=)|\|\||&&|\?)\s*Function\s*(?:[;,)}\]:]|$)`,
+      String.raw`\bnew\s+${spelled('Function')}(?![\w$])|(?<![.\w$])${spelled('Function')}${gap('g1')}${AFTER_GAP}|\b(?:window|globalThis|self|this)\s*\.\s*Function\b|\bReflect\s*\.\s*(?:apply|construct)\s*\(\s*(?:eval|Function)\b|(?<![.\w$])Function\s*\.\s*(?:call|apply|bind)\b(?!\.bind\(\s*(?!Function\b)[\w$]+\.prototype\b)|\bnew\s*\(\s*Function\b|[(,]\s*Function\s*\)\s*\(|\.\s*(?:then|catch|finally|map|forEach)\s*\(\s*Function\s*\)|(?:(?<![=!<>])=(?!=)(?<!\btype[ \t]+[\w$]+[ \t]*=)|\|\||&&|\?)\s*Function\s*(?:[;,)}\]:]|$)`,
       'gm',
     ),
     langs: ['js'],

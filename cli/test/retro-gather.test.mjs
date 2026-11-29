@@ -353,3 +353,33 @@ test("AC-868-4: WHEN a large gh list does not parse THEN the error still names t
   writeFileSync(bad, '[\n{"number": 1}\n,,\n]');
   assert.match(runFast(["--scope", "w", ...WINDOW, "--prs", bad, "--dir", dir], dir).stderr, /line 3\b/);
 });
+
+test("AC-886-1: WHEN --until is empty (\"\" or --until=) THEN the gatherer exits 2 with a plain message, as --since \"\" does", () => {
+  const dir = tmp("onrails-retro-empty-until-");
+  const early = ["--since", "2000-01-01T00:00:00Z", "--now", NOW, "--dir", dir];
+  assert.equal(run(["--scope", "w", "--since", "", "--now", NOW, "--dir", dir]).status, 2, "--since \"\" is the model");
+  for (const args of [["--until", ""], ["--until="]]) {
+    const out = run(["--scope", "w", ...early, ...args]);
+    assert.equal(out.status, 2, JSON.stringify(args));
+    assert.equal(out.stdout, "", JSON.stringify(args));
+    assert.match(out.stderr, /--until/, JSON.stringify(args));
+  }
+});
+
+test("AC-886-2: WHEN --now is empty (\"\" or --now=) THEN the gatherer exits 2 with a plain message, and does not fall back to the current time", () => {
+  const dir = tmp("onrails-retro-empty-now-");
+  for (const args of [["--now", ""], ["--now="]]) {
+    const out = run(["--scope", "w", "--since", "2000-01-01T00:00:00Z", ...args, "--dir", dir]);
+    assert.equal(out.status, 2, JSON.stringify(args));
+    assert.equal(out.stdout, "", JSON.stringify(args));
+    assert.match(out.stderr, /--now/, JSON.stringify(args));
+  }
+});
+
+test("AC-886-3: WHEN a year before 0100 is typed THEN the leap-day check uses that year, not 1900 plus it", () => {
+  const dir = tmp("onrails-retro-year0-");
+  const at = (t) => run(["--scope", "w", "--since", "0000-01-01", "--until", t, "--now", NOW, "--dir", dir]).status;
+  assert.equal(at("0000-02-29"), 0, "year 0 is a leap year");
+  assert.equal(at("0004-02-29"), 0);
+  assert.equal(at("0001-02-29"), 2, "year 1 is not");
+});

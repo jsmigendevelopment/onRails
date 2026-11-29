@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { inflateRawSync, inflateSync } from "node:zlib";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
@@ -331,4 +331,72 @@ test("AC-838-6: WHEN a file types or compares the Function name, uncurries a pro
     assert.equal(r2.status, 1, lines.join("\n"));
     assert.ok(found(r2.err).some((f) => f.endsWith(" decode-then-run")), r2.err);
   }
+});
+
+// #893: the gap between a name and its parenthesis was `(?:\s|/\*[\s\S]*?\*/)*`, which rescans the file from every `/*`.
+test("AC-893-1: WHEN a 1 MB file is padded with eval names and block-comment marks THEN the scan takes under a second in .js, .sh and .txt, and a comment gap still hides nothing", () => {
+  const seeds = join(ROOT, FIXTURES, "gap-shapes.json");
+  const scanTs = pathToFileURL(join(ROOT, "stacks", "tanstack-start", "scripts", "suspicious", "scan.ts")).href;
+  // The timing runs in a child so a slow pattern stalls it, not this process; the 1 MB texts are built there.
+  const script = `
+    import { readFileSync } from "node:fs";
+    const { scanText } = await import(${JSON.stringify(scanTs)});
+    const seeds = JSON.parse(readFileSync(${JSON.stringify(seeds)}, "utf8"));
+    const MB = 1_000_000;
+    // Whole seeds and then a letter: a chain of gaps that runs to the end of the file is not cut short in the middle.
+    const fill = (unit) => unit.repeat(Math.floor(MB / unit.length)) + "x";
+    const half = (unit) => fill(unit).slice(0, MB / 2);
+    const texts = [half(seeds.padded[0]) + "\\n" + half(seeds.padded[1]), ...seeds.units.map(fill)];
+    const out = { times: [], flagged: [], clean: [] };
+    for (const [i, text] of texts.entries())
+      for (const ext of ["js", "sh", "txt"]) {
+        const start = performance.now();
+        scanText("pad." + ext, text);
+        out.times.push([i, ext, (performance.now() - start) / 1000]);
+      }
+    const count = (text) => scanText("a.js", text).length;
+    // A comment of 127, 128 and 129 characters (the gap's cap is 128): with a parenthesis behind it all three are the call,
+    // and without one only the one past the cap is flagged, as a gap too long to follow.
+    const edge = (n, tail) => seeds.units[1] + "x".repeat(n) + "*/" + tail;
+    out.flagged = [...seeds.flagged, ...seeds.edges.map((n) => edge(n, " (x)")), edge(seeds.edges[2], " x"), edge(300, " (x)")].map((t) => count(t) > 0);
+    out.clean = [...seeds.clean, edge(seeds.edges[0], " x"), edge(seeds.edges[1], " x")].map((t) => count(t) === 0);
+    console.log(JSON.stringify(out));
+  `;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: ROOT, encoding: "utf8", env: safeEnv(), timeout: 300_000 });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.times.length, 3 * (1 + JSON.parse(readFileSync(seeds, "utf8")).units.length));
+  // Every shape takes well under half a second on a dev machine; the limit is a second so a slow runner does not flake.
+  for (const [shape, ext, seconds] of out.times) assert.ok(seconds < 1, `shape ${shape} in .${ext}: ${seconds} s`);
+  // The bounded gap still finds a call behind comments, and a comment too long to follow counts as the call.
+  assert.ok(out.flagged.every(Boolean), JSON.stringify(out.flagged));
+  assert.ok(out.clean.every(Boolean), JSON.stringify(out.clean));
+});
+
+// #899: a `//` line comment (and `#` in PHP) between `eval` or `Function` and the parenthesis is one more piece of the gap.
+test("AC-899-1: WHEN a .js file holds eval or Function, a // comment and a call on the next line THEN the scan fails with dynamic-exec, and a comment past the cap counts as the call", () => {
+  const bad = [
+    "eval // note\n(x)",
+    "Function // note\n(x)",
+    "eval // a\r\n// b\n/* c */ (x)",
+    `eval //${"x".repeat(129)}\nfoo`,
+  ];
+  for (const [i, text] of bad.entries()) {
+    const dir = tmp("onrails-suspicious-");
+    writeFileSync(join(dir, "bad.js"), `${text}\n`);
+    assert.deepEqual(found(scan(dir).err), ["bad.js:1 dynamic-exec"], `${i}: ${text}`);
+  }
+  const ok = tmp("onrails-suspicious-");
+  writeFileSync(join(ok, "ok.js"), `eval // note\nx\nFunction // note\nx\neval //${"x".repeat(128)}\nx\n`);
+  assert.equal(scan(ok).status, 0, scan(ok).err);
+});
+
+test("AC-899-2: WHEN a .php file holds eval split by a // or # comment THEN the scan fails, and a # comment in a .js file is not a gap", () => {
+  const dir = tmp("onrails-suspicious-");
+  writeFileSync(join(dir, "slash.php"), "<?php\neval // note\n($code);\n");
+  writeFileSync(join(dir, "hash.php"), "<?php\neval # note\n($code);\n");
+  assert.deepEqual(found(scan(dir).err), ["hash.php:2 dynamic-exec", "slash.php:2 dynamic-exec"]);
+  const ok = tmp("onrails-suspicious-");
+  writeFileSync(join(ok, "hash.js"), "eval # note\n(x)\n");
+  assert.equal(scan(ok).status, 0, scan(ok).err);
 });
