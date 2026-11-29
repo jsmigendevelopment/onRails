@@ -124,6 +124,9 @@ test("AC-847-1: WHEN 1 MB of an adversarial pattern is scanned THEN each one fin
     "escapes and tabs": '"//a\\x2e' + "\t".repeat(MB) + "b",
     "escape then blanks": "'https://a.b\\nc" + " ".repeat(MB),
     "commas and semicolons before //": ",//a.b;//%2e".repeat(MB / 12),
+    "coded slashes and hosts": "&#47;&#47;a\"https://a&#46;b\\x2f".repeat(MB / 30),
+    "open class at-signs": '"https://[\\x40'.repeat(MB / 14),
+    "blanks then at-sign": ("https://a\\tb" + " ".repeat(200) + "@").repeat(MB / 213),
   };
   for (const [name, text] of Object.entries(patterns)) {
     const t = performance.now();
