@@ -81,6 +81,8 @@ test("AC-751-3: WHEN the pack's package.json is read THEN preinstall runs the gu
 
 // The pack's preinstall command, run as pnpm runs it in a folder that holds a copy of the pack's package.json and guard.
 function runPreinstall(dir) {
+  assert.ok(existsSync(GUARD), "the pack has the guard file");
+  assert.equal(typeof pack().scripts.preinstall, "string", "the pack has a preinstall script");
   mkdirSync(join(dir, "scripts"), { recursive: true });
   writeFileSync(join(dir, "package.json"), readFileSync(join(PACK, "package.json")));
   copyFileSync(GUARD, join(dir, "scripts", "guard-kit-install.mjs"));

@@ -77,6 +77,7 @@ test("AC-421-1: WHEN pnpm install runs before git init THEN nothing in the pack 
 });
 
 test("AC-751-6: WHEN the pack's preinstall is anything but exactly the guard command THEN the narrowed AC-421-1 check names it", () => {
+  assert.equal(preinstallProblem(pack().scripts.preinstall), undefined, "the pack's own preinstall is the guard command");
   assert.equal(preinstallProblem(GUARD_PREINSTALL), undefined);
   const wrong = [
     undefined,
