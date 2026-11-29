@@ -12,7 +12,8 @@ export type Lang = 'js' | 'php' | 'py' | 'sh' | 'rb' | 'pl'
 export interface Pattern {
   rule: RuleId
   message: string
-  re: RegExp
+  /** A regular expression, or code that returns where each match starts where one expression would be slow. */
+  re: RegExp | ((text: string) => number[])
   langs?: Lang[]
   /** Too loose for a file whose language is unknown (a `.yml`, a template): it runs only when the language is known. */
   known?: true
@@ -52,11 +53,8 @@ const SHELL = String.raw`['"\`](?:ba|z|da|k|c)?sh['"\`]\s*,\s*\[\s*['"\`]-[a-z]*
 /** Spaces and block comments, which JavaScript and PHP allow between a name and its parenthesis. */
 const GAP = String.raw`(?:\s|/\*[\s\S]*?\*/)*`
 
-/** Blanks and short block comments (up to 200 characters), bounded so a run of `/*` cannot make a scan quadratic. */
-const CGAP = String.raw`(?:\s|\/\*(?:[^*]|\*(?!\/)){0,200}\*\/)*`
-
 /** A name whose letters may be `e` or `\u{65}` escapes: JavaScript reads `eval` as `eval`. */
-const spelled = (word: string) =>
+export const spelled = (word: string) =>
   [...word]
     .map((c) => {
       const hex = c.charCodeAt(0).toString(16).padStart(4, '0')
@@ -124,26 +122,6 @@ export const DYNAMIC: Pattern[] = [
       'g',
     ),
     langs: ['js'],
-  },
-  {
-    rule: 'dynamic-exec',
-    message: 'require loads a module the code names at run time (a variable, a concatenation or a template)',
-    // One plain string and a closing parenthesis is a fixed module (a quote may be escaped: code inside a string).
-    // `require()` in prose has nothing to load. Text of Go's go.mod passes: a backslash and n, r or t right after the
-    // parenthesis is not JavaScript outside a string, and neither are a dotted path, a blank and a version
-    // (`golang.org/x/net v0.30.0`): two names side by side in a call never run. Also caught: `module.require`,
-    // `global.require`, `process.mainModule.require`, a comma expression or optional chaining on `require`, a comment before the
-    // parenthesis, and `require.call` or `.apply`. The leading lookahead keeps it linear: the lookbehinds behind it
-    // run only where the word `require` really starts, never along a run of blanks.
-    re: new RegExp(
-      String.raw`(?=${spelled('require')}|\(\s*(?:0|void\s+0)\s*,)` +
-        String.raw`(?:(?:(?<![\w$.])|(?<=\b(?:module|mainModule|global|globalThis|window|self)\s{0,50}\.\s{0,50}))${spelled('require')}|\(\s*(?:0|void\s+0)\s*,\s*${spelled('require')}\s*\))` +
-        String.raw`(?:\s*\.\s*(?:call|apply)\s*\(|${CGAP}(?:\?\.${CGAP})?\(\s*(?=[^\s)])(?!\\[nrt]|(?:[\w~/-]+\.)+[\w~/-]+[ \t]+(?:v\d|\$\{))(?!(?:\\*'[^'\\\n]*\\*'|\\*"[^"\\\n]*\\*"|` +
-        '`[^`$\\\\]*`)\\s*\\)))',
-      'g',
-    ),
-    langs: ['js'],
-    known: true,
   },
   {
     rule: 'dynamic-exec',

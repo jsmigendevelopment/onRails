@@ -6,3 +6,5 @@ my $v = $opts{eval};
 $object->eval;
 sub evaluate { return 1 }
 $text =~ s/a/b/g;
+my $w = $s{a}{b};
+$text =~ s{a}{b}g;

@@ -10,3 +10,6 @@ export const load = (file) => e.resolve(file)
 const o = (0, fn)(name)
 const p = require.cache[name]
 const q = require.main
+const r = window.require ? 1 : 0
+const s = module.require('node:fs')
+const t = require.call(null, 'node:fs')

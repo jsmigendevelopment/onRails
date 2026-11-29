@@ -6,3 +6,5 @@ my $r = eval q{ 1 + 1 };
 eval $code or die $@;
 $text =~ s/x/$code/ee;
 s|a|b|gee;
+s{x}{$code}ee;
+s(a)(b)ee;

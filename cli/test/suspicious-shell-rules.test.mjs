@@ -33,7 +33,7 @@ test("AC-882-1: WHEN a shell file or a file of unknown type runs eval on a strin
   const want = [
     ...rows("eval-forms.sh", [3, 4, 5, 6, 7]),
     // A line that pipes to a shell is flagged by the old rule too: every row here is new or kept.
-    ...rows("download-run.sh", [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 20, 21, 22, 23, 24, 25, 26, 27, 28]),
+    ...rows("download-run.sh", [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]),
     ...rows("crlf.sh", [2, 4]),
     ...rows("Dockerfile", [3, 4]),
     ...rows("workflow.yml", [5]),
@@ -48,7 +48,7 @@ test("AC-882-1: WHEN a script only downloads to a file, greps for sh, or follows
 });
 
 test("AC-882-2: WHEN a script calls require with a variable, a concatenation, a template or a call THEN it fails at that line", () => {
-  assert.deepEqual(byFile(["require-forms.cjs"]), rows("require-forms.cjs", [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]).sort());
+  assert.deepEqual(byFile(["require-forms.cjs"]), rows("require-forms.cjs", [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 23, 24, 25]).sort());
 });
 
 test("AC-882-2: WHEN every require has one plain string, or the word is require() in prose, resolve, a method or part of a name THEN it passes", () => {
@@ -60,7 +60,7 @@ test("AC-882-2: WHEN every require has one plain string, or the word is require(
 test("AC-882-3: WHEN a Ruby or Perl file (by extension or #! line) runs eval, instance_eval or class_eval on a string THEN it fails at that line", () => {
   const want = [
     ...rows("eval.rb", [2, 3, 4, 5, 6, 7, 10, 11]),
-    ...rows("eval.pl", [2, 3, 4, 5, 6, 7, 8]),
+    ...rows("eval.pl", [2, 3, 4, 5, 6, 7, 8, 9, 10]),
     ...rows("tool-ruby", [2]),
     ...rows("tool-perl", [2]),
   ].sort();
@@ -98,7 +98,7 @@ test("AC-882-4: WHEN each new rule's fixture is repeated into one line of 100 KB
 
 test("AC-882-4: WHEN a file is 1 MB of blanks, newlines or tabs, or of one word and a blank, THEN each file is scanned in under a second", () => {
   const dir = tmp("onrails-suspicious-");
-  const runs = { blanks: " ", newlines: "\n", tabs: "\t", "carriage-returns": "\r\n", "dots-and-blanks": ". ", "pipes-and-blanks": "| ", "slashes-and-blanks": "/* ", "parens-and-blanks": "( " };
+  const runs = { blanks: " ", newlines: "\n", tabs: "\t", "carriage-returns": "\r\n", "dots-and-blanks": ". ", "pipes-and-blanks": "| ", "slashes-and-blanks": "/* ", "parens-and-blanks": "( ", "pipes-to-a-shell": "|sh", "download-pipes": "curl |sh", "object-and-blanks": "module ", "name-and-slash": "require /" };
   const unit = (name) => (name === "dots-and-blanks" ? "a. " : runs[name]);
   for (const ext of ["js", "sh", "rb", "pl"]) {
     for (const name of Object.keys(runs)) {
