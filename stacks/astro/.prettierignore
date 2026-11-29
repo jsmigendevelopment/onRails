@@ -16,3 +16,9 @@ CLAUDE.md
 .github/ISSUE_TEMPLATE/slice.md
 .onrails.json
 /docs
+
+# The suspicious-code scan's files are copies of the TanStack Start pack's (stacks/tanstack-start/scripts), written by the
+# kit's sync, in that pack's code style. A reformat here would stop them matching their source.
+scripts/check-suspicious.ts
+scripts/check-install-scripts.ts
+scripts/suspicious

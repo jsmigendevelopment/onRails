@@ -18,7 +18,9 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test test/*.test.*",
     "test:e2e": "pnpm run build && playwright test",
-    "check": "pnpm run lint && pnpm run typecheck && pnpm test && pnpm run build",
+    "check:suspicious": "node scripts/check-suspicious.ts",
+    "check:install-scripts": "node scripts/check-install-scripts.ts --allow @electron/asar@3.4.1 --allow @electron/notarize@2.5.0 --allow @electron/rebuild@4.2.1 --allow @malept/cross-spawn-promise@2.0.0 --allow @peculiar/json-schema@1.1.12 --allow @sindresorhus/is@4.6.0 --allow @szmarczak/http-timer@4.0.6 --allow cliui@8.0.1 --allow defer-to-connect@2.0.1 --allow esbuild@0.28.2 --allow get-caller-file@2.0.5 --allow got@11.8.6 --allow isbinaryfile@4.0.10 --allow isbinaryfile@5.0.7 --allow simple-update-notifier@2.0.0 --allow y18n@5.0.8 --allow yargs-parser@21.1.1 --allow yargs@17.7.3",
+    "check": "pnpm run lint && pnpm run typecheck && pnpm run check:suspicious && pnpm run check:install-scripts && pnpm test && pnpm run build",
     "gate": "pnpm run check && playwright test",
     "package:win": "pnpm run build && electron-builder --config electron-builder.config.cjs --win --publish never",
     "package:mac": "pnpm run build && electron-builder --config electron-builder.config.cjs --mac --publish never"

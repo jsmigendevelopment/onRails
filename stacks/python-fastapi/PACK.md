@@ -125,6 +125,8 @@ Where e2e is weaker than web: there is no UI, so e2e is HTTP only. schemathesis 
 
 What a human must check: that the deployed test service answers, that responses from the model API make sense (quality, not shape), and the bill after the first real week.
 
+**Supply-chain scan (#883).** Nothing runs it here yet, because this pack has no code. Python files are read by the scan (`exec`, `eval`, `compile`, `os.system`, a decoder beside them), and the install-script scan reads npm lifecycle scripts, which a Python dependency does not have, so only the code scan applies. A monorepo already scans this folder from its root. Until then, `check` does not read this pack's files for code that builds or runs code at run time, a decoder next to something that runs it, or a long encoded blob. When the pack is built, add the scan to `check`, the way the astro, electron and monorepo packs do: a copy of the TanStack Start pack's `scripts/check-suspicious.ts` and `scripts/suspicious/` (the kit's sync writes it; do not edit the copy), run as `node scripts/check-suspicious.ts`, with fixtures that fail it in a folder the scan excludes on purpose.
+
 ## Auth and backend
 
 The service checks the same Clerk session token as the web pack's API.

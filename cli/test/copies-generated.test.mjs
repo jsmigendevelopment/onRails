@@ -55,7 +55,7 @@ test("AC-430-1: WHEN a PR changes a shared script THEN pr-size.mjs counts its li
 });
 
 // The folders sync-skills.mjs --check reads, relative to the repo.
-const SYNCED = ["scripts", "guide", ".agents/skills", ".claude/skills", ".github/ISSUE_TEMPLATE", "plugin/skills", "cli/src", "templates/research-library"];
+const SYNCED = ["scripts", "guide", ".agents/skills", ".claude/skills", ".github/ISSUE_TEMPLATE", "plugin/skills", "cli/src", "templates/research-library", "stacks"];
 const symlinks = { skip: process.platform === "win32" ? "making a symlink needs extra rights on Windows" : false };
 
 test("#430 round 1, must 1: sync-skills.mjs --check fails on a copy out of sync, started through a symlinked file or folder", symlinks, () => {

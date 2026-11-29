@@ -1,7 +1,9 @@
 // The copies sync-skills.mjs makes from a master elsewhere in the repo. Data only, so the kit's tests can import the
 // list without starting the sync (#430). .gitattributes marks every copy `linguist-generated`, and
 // cli/test/copies-generated.test.mjs checks that it does.
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** The skills' master copy, which sync-skills.mjs mirrors to .claude/skills. */
 export const SRC = ".agents/skills";
@@ -21,6 +23,13 @@ const PREFLIGHT = ["preflight.mjs", "preflight-sys.mjs", "preflight-owner.mjs", 
   "preflight-output.mjs", "preflight-versions.mjs"];
 // The process registry ships the same way: the ask skill for agents and the hooks, the CLI for npx onrails ps.
 const PROCS = ["procs.mjs", "procs-sys.mjs", "procs-winacl.mjs", "procs-store.mjs", "procs-path.mjs", "procs-records.mjs", "procs-stop.mjs", "procs-hooks.mjs"];
+// The TanStack Start pack's suspicious-code scan and install-script scan (#838, #862) are the master, and the astro and
+// electron packs carry copies (#883), so a rule added there reaches them. The file list is read from the master's folder,
+// so a new scanner file (#882's rules-shell.ts) is copied with no change here. .gitattributes marks a copy's folder
+// with a pattern for the same reason. The monorepo needs none: its wrapper runs the web app's own copy.
+const SCANNER = join("stacks", "tanstack-start", "scripts");
+const scannerFiles = ["check-suspicious.ts", "check-install-scripts.ts",
+  ...readdirSync(fileURLToPath(new URL("../stacks/tanstack-start/scripts/suspicious", import.meta.url))).sort().map((name) => join("suspicious", name))];
 /** Each copy as [master, copy], both relative to the repo. */
 export const COPIES = [
   // Every guide these link to ships beside them (#593), so a link in a copy never points at a file that is not there.
@@ -55,5 +64,6 @@ export const COPIES = [
     .map((dir) => [join(SRC, "secrets", "scripts", "command-for.mjs"), join(dir, "command-for.mjs")]),
   [CHECKER, join(TEMPLATE, "scripts", "check-research.mjs")],
   [LIBRARY, join(TEMPLATE, "scripts", "research-library.mjs")],
+  ...["astro", "electron"].flatMap((pack) => scannerFiles.map((file) => [join(SCANNER, file), join("stacks", pack, "scripts", file)])),
   ...["provenance.schema.json", "library.schema.json"].map((name) => [join(SRC, "research", "references", name), join(TEMPLATE, "schemas", name)]),
 ];

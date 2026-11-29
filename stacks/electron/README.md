@@ -17,18 +17,22 @@ For an unpublished kit checkout, copy the contents of `stacks/electron/`, includ
 
 ## Commands
 
-| Command                | What it runs                                                |
-| ---------------------- | ----------------------------------------------------------- |
-| `pnpm start`           | Build and open the desktop app.                             |
-| `pnpm run check`       | Lint, typecheck, unit tests, and build, in that order.      |
-| `pnpm run lint`        | Check process boundaries and the Electron security rules.   |
-| `pnpm run typecheck`   | Type-check the TypeScript sources.                          |
-| `pnpm test`            | Run the unit and security-guard tests.                      |
-| `pnpm run build`       | Bundle the application into `dist/`.                        |
-| `pnpm run test:e2e`    | Build and launch the app with Playwright’s Electron driver. |
-| `pnpm run gate`        | Run `check` and Playwright locally before review.           |
-| `pnpm run package:win` | Build Windows NSIS artifacts locally.                       |
-| `pnpm run package:mac` | Build macOS DMG and ZIP artifacts locally.                  |
+| Command                          | What it runs                                                                                                        |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `pnpm start`                     | Build and open the desktop app.                                                                                     |
+| `pnpm run check`                 | Lint, typecheck, the two scans, unit tests, and build, in that order.                                               |
+| `pnpm run check:suspicious`      | Fail on code that builds or runs code at run time, a decoder beside something that runs it, or a long encoded blob. |
+| `pnpm run check:install-scripts` | Read every installed package's install scripts as text, never run them, and fail on the same things.                |
+| `pnpm run lint`                  | Check process boundaries and the Electron security rules.                                                           |
+| `pnpm run typecheck`             | Type-check the TypeScript sources.                                                                                  |
+| `pnpm test`                      | Run the unit and security-guard tests.                                                                              |
+| `pnpm run build`                 | Bundle the application into `dist/`.                                                                                |
+| `pnpm run test:e2e`              | Build and launch the app with Playwright’s Electron driver.                                                         |
+| `pnpm run gate`                  | Run `check` and Playwright locally before review.                                                                   |
+| `pnpm run package:win`           | Build Windows NSIS artifacts locally.                                                                               |
+| `pnpm run package:mac`           | Build macOS DMG and ZIP artifacts locally.                                                                          |
+
+The two scans are copies of the TanStack Start pack's (`scripts/check-suspicious.ts`, `scripts/check-install-scripts.ts`, `scripts/suspicious/`): the kit's sync writes them, so do not edit them here. A real use of dynamic code gets an allow comment that links the security review; a dependency's install script is cleared by name and version with `--allow` in the `check:install-scripts` script.
 
 Run the gate from a clean checkout of the commit under review. In a Linux session without a display, install Xvfb and Electron’s system libraries and use `xvfb-run -a pnpm run gate`. On Windows and macOS, run it in a desktop session. Playwright launches the Electron binary from the project dependencies. A separate Playwright Chromium installation is unnecessary. The local gate adds no GitHub Actions workflows and uses no signing credentials.
 

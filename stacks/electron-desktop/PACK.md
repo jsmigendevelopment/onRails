@@ -2,6 +2,8 @@
 
 **Superseded: use the ready `electron` pack.** For a desktop pitch, apply `npx onrails add electron` (see [`stacks/electron/`](../electron/README.md)). Do not build a starter from this file. It stays only as the research record below for what the ready pack does not cover yet (Windows, macOS and Linux, Clerk, a terminal, per-account sessions).
 
+**What runs in the ready pack (#883).** `pnpm check` in `stacks/electron` runs the suspicious-code scan and the install-script scan before the tests and the build (`pnpm check:suspicious`, `pnpm check:install-scripts`). This file has no code, so nothing runs here.
+
 ## Research record: Electron desktop (Windows, macOS, Linux)
 
 Researched 2026-11-22, fact-checked 2026-11-23. Re-check versions before building anything from it.

@@ -18,7 +18,9 @@
     "test:browser": "node scripts/browser.mjs test",
     "lhci": "node scripts/browser.mjs lighthouse",
     "check:budgets": "node scripts/check-budget.mjs",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "check:suspicious": "node scripts/check-suspicious.ts",
+    "check:install-scripts": "node scripts/check-install-scripts.ts --allow @axe-core/playwright@4.14.0 --allow @humanfs/core@0.19.2 --allow @humanfs/node@0.16.8 --allow @humanfs/types@0.15.0 --allow @humanwhocodes/module-importer@1.0.1 --allow @humanwhocodes/retry@0.4.3 --allow @sindresorhus/is@7.2.0 --allow acorn@8.19.0 --allow cliui@9.0.1 --allow dom-serializer@2.0.0 --allow domelementtype@2.3.0 --allow domhandler@5.0.3 --allow domutils@3.2.2 --allow entities@4.5.0 --allow esbuild@0.28.2 --allow eslint-visitor-keys@3.4.3 --allow form-data-encoder@1.7.2 --allow formdata-node@4.4.1 --allow get-caller-file@2.0.5 --allow nth-check@2.1.1 --allow postcss-selector-parser@7.2.1 --allow regex-utilities@2.3.0 --allow web-streams-polyfill@4.0.0-beta.3 --allow workerd@1.20261119.1 --allow y18n@5.0.8 --allow yargs-parser@22.0.0 --allow yargs@18.2.0",
+    "check": "pnpm lint && pnpm typecheck && pnpm check:suspicious && pnpm check:install-scripts && pnpm test && pnpm build",
     "check:merge": "pnpm check && node scripts/browser.mjs gate",
     "deploy:test": "node scripts/deploy-test.mjs"
   },

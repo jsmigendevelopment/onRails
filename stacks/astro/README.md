@@ -44,15 +44,17 @@ pnpm exec playwright install chromium
 pnpm check:merge
 ```
 
-| Command              | What it runs                                                                                                                  |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm check`         | Lint, Astro type and content checks, unit tests and the static build                                                          |
-| `pnpm test:e2e`      | Build and serve an isolated copy, then run Playwright on desktop and phone                                                    |
-| `pnpm lhci`          | Enforce Lighthouse 100 in performance, accessibility, best practices and SEO, plus CLS 0 and the compressed JavaScript budget |
-| `pnpm check:budgets` | Check that the build in `dist/` ships under 30,000 Brotli-compressed JavaScript bytes                                         |
-| `pnpm check:merge`   | Run `check`, Playwright, the JavaScript budget and Lighthouse before review                                                   |
+| Command                      | What it runs                                                                                                                  |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check`                 | Lint, Astro type and content checks, the two supply-chain scans, unit tests and the static build                              |
+| `pnpm check:suspicious`      | Fail on code that builds or runs code at run time, a decoder beside something that runs it, or a long encoded blob            |
+| `pnpm check:install-scripts` | Read the install scripts of every installed package as text, never run them, and fail on the same things                      |
+| `pnpm test:e2e`              | Build and serve an isolated copy, then run Playwright on desktop and phone                                                    |
+| `pnpm lhci`                  | Enforce Lighthouse 100 in performance, accessibility, best practices and SEO, plus CLS 0 and the compressed JavaScript budget |
+| `pnpm check:budgets`         | Check that the build in `dist/` ships under 30,000 Brotli-compressed JavaScript bytes                                         |
+| `pnpm check:merge`           | Run `check`, Playwright, the JavaScript budget and Lighthouse before review                                                   |
 
-The browser suite checks axe and zero layout shift for the homepage, both kinds of posts and a 404 in light and dark mode. It also exercises the site with JavaScript disabled and verifies reduced motion, theme overrides, metadata, the feed and draft exclusion. Reports go to `test-results/`. Set `ci = "local"` in the project's `docs/stack.md`. The pack ships no GitHub Actions workflows.
+The browser suite checks axe and zero layout shift for the homepage, both kinds of posts and a 404 in light and dark mode. It also exercises the site with JavaScript disabled and verifies reduced motion, theme overrides, metadata, the feed and draft exclusion. Reports go to `test-results/`. The two scans are copies of the TanStack Start pack's (`scripts/check-suspicious.ts`, `scripts/check-install-scripts.ts`, `scripts/suspicious/`): the kit's sync writes them, so do not edit them here. A real use of dynamic code gets an allow comment that links the security review; a dependency's install script is cleared by name and version with `--allow` in the `check:install-scripts` script. Set `ci = "local"` in the project's `docs/stack.md`. The pack ships no GitHub Actions workflows.
 
 On Windows the browser launcher maps the checkout to a short `subst` drive and preloads the realpath workaround from #786. It releases the drive and stops the server on exit. The server uses an OS-assigned loopback port per run. If Chromium is already installed or you need to point Playwright at your installed headless shell, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to the executable's full path. For example, in PowerShell:
 
