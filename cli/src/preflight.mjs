@@ -9,6 +9,7 @@
 // --record writes the result to the Environment line of docs/state.md. --if-changed skips every
 // probe when that line says ok and the sandbox hasn't changed. --mark-read is for /join and /back:
 // it marks the repo read on this machine (#169), and preflight runs no code the repo chose until then.
+// A [machine] table in the profile (#843) adds one line under the table: free RAM next to the budget, and "below the budget" when it is under.
 // It changes nothing else: a temp file, a temp branch (or a temp git config key), a temp folder
 // outside the repo and a local port are made and removed.
 // Exit 0: nothing to fix. 1: something to fix or blocked. 2: a bad flag. No dependencies.
@@ -22,8 +23,10 @@ import { fileURLToPath } from "node:url";
 import { ciWarnings } from "./preflight-ci.mjs";
 import { pathOutside, repoLayout, tempBases, tempFolders } from "./preflight-layout.mjs";
 import { aclPaths, loadWinAcls } from "./preflight-owner.mjs";
-import { CLOSED, cause, ladder, NO_AWAY, readRecord, recordLine, render, selfFix, shown, TOOLS, UNREAD, unreadNote, warningLines, withRecord } from "./preflight-output.mjs";
+import { CLOSED, cause, ladder, machineLines, NO_AWAY, readRecord, recordLine, render, selfFix, shown, TOOLS, UNREAD, unreadNote, warningLines, withRecord } from "./preflight-output.mjs";
 import { isRead, markRead, markRefusal, realSys } from "./preflight-sys.mjs";
+import { readBudget } from "./procs-store.mjs";
+import { floorGb, freeRamGb } from "./procs-sys.mjs";
 import { checkGo, checkGoProxy, checkVersions, LOCKS, readGoMod, readManager, small } from "./preflight-versions.mjs";
 
 export { readRecord, render, withRecord } from "./preflight-output.mjs";
@@ -153,6 +156,15 @@ function checkModel(sys, given) {
   return { status: "info", detail: `model ${model ?? "not visible"}, effort ${effort ?? "not visible"}`, model, effort };
 }
 
+// The machine budget (#843), only when a profile has a [machine] table: free RAM next to the budget. Below it is a line with its
+// fix, never a failed row: the machine is the person's, and the loop waits or runs fewer (machine.mjs check).
+function checkMachine(dir, sys) {
+  const budget = readBudget(dir, sys.home);
+  if (budget.from === "the defaults") return null;
+  const free = sys.freeRamGb?.() ?? freeRamGb();
+  return { ...budget, free: floorGb(free), below: budget.min_free_ram_gb > 0 && free < budget.min_free_ram_gb };
+}
+
 /** A short hash of what makes this sandbox this sandbox. It moves when the machine, the tool, Node, the project's install settings or its read mark change. */
 export const fingerprint = (parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 12);
 
@@ -209,7 +221,7 @@ export async function probe(dir, sys = realSys(), given = {}, { bases } = {}) {
     // Workflow files on ci = "local", or Actions on (#133): a warning with its fix, never a failed row. Before the read, files only.
     const warnings = await ciWarnings(dir, sys, read);
     return { tool, checkedAt: at, fingerprint: sandboxPrint(dir, tool, sys, pkg, read), ok, read, away: !read && Boolean(away),
-      state: existsSync(join(dir, "docs", "state.md")), unsafe: [...new Set(unsafe)], results, warnings };
+      state: existsSync(join(dir, "docs", "state.md")), unsafe: [...new Set(unsafe)], results, warnings, machine: checkMachine(dir, sys) };
   } finally {
     temps.remove();
   }
@@ -256,8 +268,9 @@ export async function main(argv, { sys = realSys(), log = console.log } = {}) {
       // Still unmarked: the note goes with the skip too, so /back and build learn to mark it.
       const note = unreadNote({ read, state: state !== null });
       const warnings = await ciWarnings(dir, null, false);
-      return log(flags.has("--json") ? JSON.stringify({ ok: true, skipped: true, read, fingerprint: record.fingerprint, detail, note: note[1], warnings }, null, 2)
-        : [detail, ...note, ...warningLines(warnings)].join("\n")), 0;
+      const machine = checkMachine(dir, sys);
+      return log(flags.has("--json") ? JSON.stringify({ ok: true, skipped: true, read, fingerprint: record.fingerprint, detail, note: note[1], warnings, machine }, null, 2)
+        : [detail, ...note, ...warningLines(warnings), ...machineLines(machine)].join("\n")), 0;
     }
   }
   const report = await probe(dir, sys, given);

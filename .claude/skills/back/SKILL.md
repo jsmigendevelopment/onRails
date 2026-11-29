@@ -50,7 +50,7 @@ Works the same in a brand-new thread or one that's been running all night. **Reb
    - **Waiting on you,** most important first: 🛑 blockers, then ⏳ decisions, each with its recommended answer, from the board and the "Waiting on you" list in `docs/state.md`. Then run `node .claude/hooks/notify.mjs --clear`, so held pings don't fire now that they've been seen.
    - **FYI:** ready to try, usage, rate limits, and stale research dossiers, each with its re-check date. Below Full, offer to re-check one before a decision leans on it. On Full, list it, and re-check it before a decision leans on it.
    - **Usage** used, and when it resets. Per account, if there's more than one, with its waiting work.
-   - **Still running:** `node .agents/skills/ask/scripts/procs.mjs list`. Back from a pause in this session? `procs.mjs resume`. A stale one (its owner session is gone, or past its time or its pause) was started by onRails: stop it with `procs.mjs stop stale` and say so.
+   - **Still running, and free RAM:** `node .agents/skills/ask/scripts/machine.mjs report` prints free RAM next to the `[machine]` budget, `procs.mjs list`, and what `procs.mjs stop worktrees` would stop (it only lists). A leftover is a finding for `/retro`. `node .agents/skills/ask/scripts/procs.mjs list` alone shows the registry. Back from a pause in this session? `procs.mjs resume`. A stale one (its owner session is gone, or past its time or its pause) was started by onRails: stop it with `procs.mjs stop stale` and say so.
    - **Anyone else** who touched the repo.
 
 7. **Retro, after a long run.** The person was away for the night or longer, or the loop merged or parked 5 or more issues since the last retro? Run `/retro` (the `retro` skill) with this run's scope: `--since` the time the `/afk` section in `docs/state.md` says they left, or the time of the last retro. Skip it when that `/afk` section already has a retro for this run. Start it in a background sub-agent, say in the report that its findings come when it reports back, and pass them on then.
@@ -74,6 +74,8 @@ Works the same in a brand-new thread or one that's been running all night. **Reb
 ## Retro
 
 The method, the gatherer and the template are in `retro` (`/retro`). `/back` runs it with the run's scope, and `/afk` runs it at the hard stop. Its steps 1 to 4 build the findings. These are the parts `/back` keeps for itself:
+
+Add the machine to the record: `node .agents/skills/ask/scripts/machine.mjs report`. Every process it lists as left running, and free RAM under the budget, is a retro finding. `/retro` runs it too (`retro`, step 2).
 
 5. **Each finding becomes an issue:**
    - **A problem in this app** (its code, tests, docs, checks or setup): open an issue here with the `issues` skill. Below Full, don't add `status:ready`: the person picks it. On Full, add `status:ready` and a priority, so the loop builds it.

@@ -16,8 +16,22 @@ const REGISTRY = "node .agents/skills/ask/scripts/procs.mjs";
 // The same script by its absolute path, which is what the guard prints after a `cd` (#844).
 const ANCHORED = "node /work/repo/.agents/skills/ask/scripts/procs.mjs";
 
+// The false negatives part 1 left for #843: a line continuation, a compound command's first word, wrappers, a version after the
+// tool's name, and servers it did not know. Each is in BLOCKED below too.
+const DEFERRED = [
+  "pnpm \\\n  dev", "pnpm exec \\\n  vite preview", "pnpm \\\r\n dev", "pnpm check && \\\n  pnpm dev", "bash -c 'pnpm \\\n dev'", 'pnpm "d\\\nev"',
+  "for i in 1 2; do vite preview; done", "if true; then pnpm dev; fi", "{ pnpm dev; }", "while true; do pnpm dev; done", "! pnpm dev", "if ! pnpm dev; then echo x; fi",
+  "sudo pnpm dev", "sudo -u deploy pnpm dev", "nice -n 10 pnpm dev", "nice pnpm exec vite preview", "stdbuf -oL pnpm dev", "stdbuf -o L -e0 tail -f x.log",
+  "ionice -c 3 pnpm dev", "sudo nice -n 5 stdbuf -oL pnpm dev", "/usr/bin/sudo -E pnpm dev",
+  "npx vite@latest preview", "npx vite@5.4.0", "pnpm dlx vite@latest preview", "npx -y astro@latest dev", "npx --yes --package vite@latest vite preview",
+  "expo start", "npx expo start --web", "pnpm exec expo start",
+  "docker compose up", "docker compose -f dev.yml up --build", "docker-compose up", "docker compose --profile web up", "docker run -p 8080:80 nginx",
+  "docker run --rm -it -p3000:3000 node:22 node server.js", "docker run --publish 8080:80 nginx", "docker run mytool &",
+];
+
 // What the guard must stop: a server, a preview, a watcher, a follower, or anything sent to the background.
 const BLOCKED = [
+  ...DEFERRED,
   "pnpm exec vite preview --port 4211", "pnpm dev", "npm run dev", "npm start", "yarn dev", "bun run dev", "pnpm run dev:web", "pnpm storybook",
   "pnpm --filter web dev", "pnpm -C apps/web run preview -- --port 4217", "npm run test:watch", "npm exec -- vite preview", "deno task dev",
   "npx vite", "./node_modules/.bin/vite preview", "vite --port 4211", "npx astro dev", "astro preview --host", "next dev -p 3001", "nuxt dev",
@@ -32,6 +46,13 @@ const BLOCKED = [
   "pnpm exec vite preview --port 4211 &", "nohup pnpm exec vite preview > /tmp/vite.log 2>&1 &", "(pnpm dev &)", "pnpm dev & sleep 3 && curl localhost:5173",
   "pnpm dev >/tmp/x.log 2>&1 &", "./run-server.sh &", "mytool --listen 8080 &", "setsid mytool --listen 8080 &",
   "pnpm build:watch", "pnpm test:e2e:watch", "wrangler --env staging dev", "wrangler -c wrangler.json dev --port 8788", "pnpm exec wrangler pages dev dist --port 8788",
+  // PR 850 round 1: a wrapper or compound word stripped from a backgrounded command never makes it a short one. Main blocked each of these.
+  "while true; do sleep 1; done &", "until false; do echo hi; sleep 1; done &", "{ while true; do sleep 1; done; } &", "if true; then sleep 1000; fi &",
+  "while true; do sleep 1; done > /dev/null 2>&1 &", "{ sleep 1; } &", "for i in 1 2 3; do sleep 1; done &",
+  "sudo make test &", "sudo make &", "nice make test &", "doas make &", "ionice -c 3 make &", "stdbuf -oL make &", "sudo sleep 1000 &", "sudo cargo run &", "sudo go test ./... &",
+  "sudo python3 app.py &", "nohup sudo make test &", "nohup sudo make > /tmp/x.log 2>&1 &", "sudo -u bob make &", "sudo nice -n 5 make &",
+  "docker run -p 8080:80 nginx nginx -d", "docker run --rm -v /a:/b -e X=1 -p 8080:80 nginx", "docker run --name web --publish-all nginx", "docker run -it --network host -p3000:3000 node:22",
+  `${"sudo ".repeat(13)}pnpm dev`, `${"sudo ".repeat(13)}make &`, `${"{ ".repeat(13)}sleep 1; ${"} ".repeat(13)}&`,
 ];
 
 // What it must leave alone: everything that ends by itself, words that only appear in arguments, and the registry itself.
@@ -54,6 +75,17 @@ const ALLOWED = [
   // the checks and commands the briefs and skills tell every builder to run
   "cd cli && npm run bundle && npm test", "npm run test:evals", "node evals/run.mjs --dry-run", "node .agents/skills/coordinate/scripts/pr-size.mjs --base origin/main",
   "gh api repos/o/r/pulls/1 --jq .head.sha", "gh pr checks 1 --watch", "gh run watch 1",
+  // #843: the same shapes, for commands that end by themselves
+  "pnpm \\\n  test", "pnpm exec \\\n  tsc --noEmit", "pnpm check && \\\n  pnpm build", "bash -c 'pnpm \\\n test'", "echo pnpm \\\n dev",
+  "for f in a b; do echo $f; done", "if pnpm check; then echo ok; fi", "{ echo a; echo b; }", "while read l; do echo $l; done < notes.txt", "if [ -f x ]; then cat x; else echo no; fi",
+  "sudo apt-get install -y graphviz", "sudo -u bob pnpm test", "nice -n 10 pnpm test", "stdbuf -oL pnpm build", "ionice -c 3 make test", "sudo systemctl status nginx",
+  "npx vite@latest build", "npx create-vite@latest my-app", "pnpm dlx vite@latest build", "npx prettier@3.3.0 --check .", "npx --yes --package vite@latest vite build",
+  "expo prebuild", "npx expo install expo-router", "pnpm exec expo export",
+  "docker compose up -d", "docker compose up --detach --build", "docker compose -f ci.yml up --wait", "docker compose down", "docker compose build", "docker compose -f dev.yml ps",
+  "docker run --rm node:22 node -p \"1+1\"", "docker run --rm postgres psql -p 5432 -h db", "docker run --rm ubuntu ls -p /", "docker run -v /a:/b -e X=1 --rm alpine echo -p",
+  "docker compose up --abort-on-container-exit", "docker compose up --exit-code-from tests", "docker compose -f ci.yml up --build --abort-on-container-exit --exit-code-from=tests",
+  "docker-compose up --abort-on-container-exit", "docker run -d --name x -p 80:80 nginx", "docker run -d --env-file .env -p 80:80 nginx",
+  "docker-compose up -d", "docker run -d -p 8080:80 nginx", "docker run -itd node:22", "docker run --rm alpine echo hi", "docker build -t x .", "docker ps", "docker compose run --rm app pnpm test",
 ];
 
 test("AC-842-1: WHEN a session starts a dev, preview, watch or serve command, or sends one to the background, THEN the guard recognises it", () => {
@@ -62,6 +94,39 @@ test("AC-842-1: WHEN a session starts a dev, preview, watch or serve command, or
 
 test("AC-842-1: WHEN the command is an ordinary short one, or only names a server in an argument, THEN the guard lets it run", () => {
   for (const command of ALLOWED) assert.equal(longRunning(command), null, `should allow: ${JSON.stringify(command)}`);
+});
+
+test("AC-843-9: WHEN a long-running command hides behind a continuation, a compound command's first word, a wrapper, a version suffix or a newer server THEN the guard blocks it, and says which command to run", () => {
+  for (const command of DEFERRED) assert.ok(longRunning(command), `should block: ${JSON.stringify(command)}`);
+  const say = (command) => guardMessage({ tool_name: "Bash", tool_input: { command } }, REGISTRY, ANCHORED);
+  assert.ok(say("pnpm exec \\\n  vite preview --port 4211").includes(`-- pnpm exec vite preview --port 4211\n`));
+  assert.ok(say("for i in 1 2; do vite preview; done").includes("-- vite preview\n"));
+  assert.ok(say("sudo -u deploy nice -n 5 pnpm dev").includes("-- pnpm dev\n"));
+  assert.match(say("npx vite@latest preview"), /`vite preview` is a long-running command/);
+  assert.match(say("docker compose -f dev.yml up --build"), /`docker compose up` is a long-running command[\s\S]*-- docker compose -f dev\.yml up --build\n/);
+  assert.equal(longRunning("docker run --rm alpine echo hi"), null, "a docker run that ends by itself is left alone");
+  assert.ok(longRunning("docker run --rm alpine echo hi", { background: true }), "but not in the background");
+});
+
+test("AC-843-9: a closing word or a wrapper alone never blocks, and a timeout still limits a wrapped server", () => {
+  // `{ sleep 1; } &` stood here (added by this PR) and expected a pass. The gate rule says a guard may catch more, never less, and main blocked it: it is in BLOCKED now.
+  for (const command of ["}", "fi", "done", "esac", "then", "sudo", "nice", "sudo -u", "if", "timeout 60 sudo pnpm dev", "sudo timeout 60 pnpm dev &", "timeout 60 sudo make &"]) {
+    assert.equal(longRunning(command), null, `should allow: ${JSON.stringify(command)}`);
+  }
+});
+
+test("AC-843-9: a wrapper or a compound word in front of a backgrounded command, or of run_in_background, never lets through what the bare command would not", () => {
+  const say = (command, background) => guardMessage({ tool_name: "Bash", tool_input: { command, run_in_background: background } }, REGISTRY, ANCHORED);
+  for (const command of ["sudo pnpm check", "doas make", "nice -n 5 pnpm test", "if true; then pnpm check; fi", "while true; do sleep 1; done", "{ pnpm test; }", `${"sudo ".repeat(13)}pnpm check`]) {
+    assert.ok(longRunning(command, { background: true }), `run_in_background should block: ${JSON.stringify(command)}`);
+    assert.equal(longRunning(command), null, `in the foreground it still ends by itself: ${JSON.stringify(command)}`);
+  }
+  assert.equal(longRunning("timeout 60 sudo make", { background: true }), null, "a timeout still limits it");
+  assert.ok(say("sudo -u bob make test &").includes("-- sudo -u bob make test\n"), "the line to run keeps the wrapper");
+  assert.ok(say("nohup sudo FOO=1 make &").includes("-- sudo FOO=1 make\n"), "as on main: from the wrapper on, nohup dropped");
+  assert.match(say("sudo make &"), /`sudo` is started in the background and isn't known to end by itself/);
+  // The same words as a plain foreground command, a short command in a loop and a wrapped short one end by themselves and are never blocked.
+  for (const command of ["sudo make test", "while read l; do echo $l; done < f", "if [ -f x ]; then sleep 1; fi", `${"sudo ".repeat(13)}make`]) assert.equal(longRunning(command), null, command);
 });
 
 test("AC-842-1: WHEN a timeout of more than an hour, or none, limits the server THEN it is still blocked", () => {
