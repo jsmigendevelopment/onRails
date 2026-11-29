@@ -2,8 +2,8 @@
 // pack's, in apps/web/scripts), run over the whole monorepo so the mobile app and the shared packages are read too.
 // The scans stay in apps/web so a rule added to the pack reaches here with the pack. A missing scanner fails the check:
 // a check that silently skips is no check.
-//   node scripts/web-scan.mjs check-suspicious [folder] [--exclude <path>]...
-//   node scripts/web-scan.mjs check-install-scripts [folder] [--allow <name>@<version>]...
+//   node scripts/check-web-scan.mjs check-suspicious [folder] [--exclude <path>]...
+//   node scripts/check-web-scan.mjs check-install-scripts [folder] [--allow <name>@<version>]...
 // check-install-scripts also takes every `--allow` in apps/web's own `check:install-scripts` script, so the web app's
 // reviewed packages are named once; the root script adds the ones only the mobile app brings.
 import { spawnSync } from 'node:child_process'
@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const [name, ...args] = process.argv.slice(2)
 if (name !== 'check-suspicious' && name !== 'check-install-scripts') {
-  console.error('Usage: node scripts/web-scan.mjs check-suspicious|check-install-scripts [args]')
+  console.error('Usage: node scripts/check-web-scan.mjs check-suspicious|check-install-scripts [args]')
   process.exit(2)
 }
 const scanner = ['apps', 'web', 'scripts', `${name}.ts`].join('/')

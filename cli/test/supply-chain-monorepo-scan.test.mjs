@@ -1,12 +1,13 @@
 // #883 (part of #863, #860, #838; item 5 of #847), the monorepo-expo pack: `pnpm check` runs the suspicious-code scan and the
 // install-script scan over the whole repo, by running the web app's own scanner (apps/web/scripts) through
-// scripts/web-scan.mjs. Fixtures are inert, never run, and live in the kit scan's excluded fixture folders.
+// scripts/check-web-scan.mjs. Fixtures are inert, never run, and live in the kit scan's excluded fixture folders.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cpSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
+import { CHECK_FILES } from "../../.agents/skills/coordinate/scripts/agent-files.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -39,17 +40,32 @@ function monorepo({ withWeb = true } = {}) {
   }
   return dir;
 }
-const wrapper = (dir, ...args) => run(join(dir, "scripts", "web-scan.mjs"), args, dir);
+const wrapper = (dir, ...args) => run(join(dir, "scripts", "check-web-scan.mjs"), args, dir);
 
-test("AC-847-6: WHEN the monorepo runs pnpm check THEN turbo runs both scans at the root, uncached, before the build", () => {
+test("AC-847-6: WHEN the monorepo runs pnpm check THEN turbo runs both scans at the root, uncached, and build and test wait for them", () => {
   const { scripts } = pkg("monorepo-expo");
-  assert.equal(scripts["check:suspicious"], "node scripts/web-scan.mjs check-suspicious");
-  assert.match(scripts["check:install-scripts"], /^node scripts\/web-scan\.mjs check-install-scripts( --allow \S+)*$/);
+  assert.equal(scripts["check:suspicious"], "node scripts/check-web-scan.mjs check-suspicious");
+  assert.match(scripts["check:install-scripts"], /^node scripts\/check-web-scan\.mjs check-install-scripts( --allow \S+)*$/);
   const tasks = scripts.check.split(" ").slice(3);
+  const turbo = JSON.parse(read("stacks", "monorepo-expo", "turbo.json")).tasks;
   for (const scan of ["check:suspicious", "check:install-scripts"]) {
-    assert.ok(tasks.includes(scan) && tasks.indexOf(scan) < tasks.indexOf("build"), `${scan} not run before the build: ${scripts.check}`);
-    const task = JSON.parse(read("stacks", "monorepo-expo", "turbo.json")).tasks[`//#${scan}`];
-    assert.deepEqual(task, { cache: false }, "a security scan must never be answered from the cache");
+    assert.ok(tasks.includes(scan), `${scan} is not in: ${scripts.check}`);
+    assert.deepEqual(turbo[`//#${scan}`], { cache: false }, "a security scan must never be answered from the cache");
+    // Turbo runs tasks with no dependsOn in parallel, so the order in the command line proves nothing.
+    for (const after of ["build", "test"]) assert.ok(turbo[after].dependsOn.includes(`//#${scan}`), `${after} does not wait for ${scan}`);
+  }
+});
+
+test("AC-847-6: the wrapper is a check file for the agent-files gate, as are the web pack's check scripts", () => {
+  for (const path of ["scripts/check-web-scan.mjs", "apps/web/scripts/check-suspicious.ts"]) assert.ok(CHECK_FILES.test(path), path);
+});
+
+test("AC-847-6: the .gitattributes lines mark the astro and electron scanner copies as generated, and nothing beside them", () => {
+  const attr = (path) => spawnSync("git", ["check-attr", "linguist-generated", "--", path], { cwd: ROOT, encoding: "utf8", env: safeEnv() }).stdout.trim();
+  for (const pack of ["astro", "electron"]) {
+    for (const file of ["check-suspicious.ts", "check-install-scripts.ts", "suspicious/rules.ts"])
+      assert.match(attr(`stacks/${pack}/scripts/${file}`), /linguist-generated: set$/, `${pack}/${file}`);
+    assert.match(attr(`stacks/${pack}/scripts/browser.mjs`), /unspecified$/, "a hand-written script of the pack still counts");
   }
 });
 
@@ -83,5 +99,5 @@ test("AC-847-6: WHEN the web app is not in apps/web, or the wrapper gets another
   assert.match(none.stderr, /apps\/web\/scripts\/check-suspicious\.ts is missing/);
   const other = wrapper(monorepo(), "check-licenses");
   assert.equal(other.status, 2);
-  assert.match(other.stderr, /Usage: node scripts\/web-scan\.mjs check-suspicious\|check-install-scripts/);
+  assert.match(other.stderr, /Usage: node scripts\/check-web-scan\.mjs check-suspicious\|check-install-scripts/);
 });

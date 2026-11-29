@@ -27,11 +27,12 @@
       "outputs": ["worker-configuration.d.ts"]
     },
     "test": {
+      "dependsOn": ["//#check:suspicious", "//#check:install-scripts"],
       "inputs": ["$TURBO_DEFAULT$", "!dist/**"],
       "outputs": ["coverage/**"]
     },
     "build": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^build", "//#check:suspicious", "//#check:install-scripts"],
       "inputs": ["$TURBO_DEFAULT$", "!dist/**", "!coverage/**"],
       "outputs": ["dist/**"],
       "env": ["EXPO_PUBLIC_*", "SITE_URL", "VITE_*"]
