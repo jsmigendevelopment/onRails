@@ -1,0 +1,8 @@
+{
+  "name": "demo-run-npm",
+  "version": "1.0.0",
+  "scripts": {
+    "postinstall": "npm run setup",
+    "setup": "node -e \"eval(process.argv[1])\""
+  }
+}
