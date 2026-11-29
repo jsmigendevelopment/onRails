@@ -52,6 +52,8 @@ const GENERATED = new Set([
   'composer.lock',
   'Gemfile.lock',
   'go.sum',
+  // The kit's install record: file names and their hashes, long hex that nothing runs.
+  '.onrails.json',
 ])
 /** Documents and binaries nothing runs. A `.md` file can describe an eval; it cannot be one. */
 const SKIPPED =

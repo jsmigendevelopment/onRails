@@ -186,7 +186,7 @@ test("AC-838-9: WHEN the scan walks a folder THEN installed packages and build o
   const bad = `${"ev"}${"al"}(code)\n`;
   mkdirSync(join(dir, "apps/web"), { recursive: true });
   writeFileSync(join(dir, "apps/web/package.json"), "{}\n");
-  for (const path of ["node_modules/pkg/index.js", "dist/main.js", "apps/web/dist/main.js", ".git/hooks/x.js", "pnpm-lock.yaml", "notes.md"]) {
+  for (const path of ["node_modules/pkg/index.js", "dist/main.js", "apps/web/dist/main.js", ".git/hooks/x.js", "pnpm-lock.yaml", ".onrails.json", "notes.md"]) {
     mkdirSync(join(dir, dirname(path)), { recursive: true });
     writeFileSync(join(dir, path), bad);
   }
