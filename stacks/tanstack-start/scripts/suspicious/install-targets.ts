@@ -40,7 +40,12 @@ const OTHER_PACKAGE_FLAGS = new Set([
   '-r',
   '-ws',
   '--ws',
+  '--userconfig',
+  '--globalconfig',
 ])
+/** Commands that move to another folder or run what their input names, which the reader cannot follow. */
+const ELSEWHERE = new Set(['cd', 'pushd', 'popd', 'xargs'])
+const FIND_RUNS = new Set(['-exec', '-execdir', '-ok', '-okdir'])
 const OTHER_PACKAGE_SUBS = new Set(['workspace', 'workspaces', 'recursive', 'r'])
 const PM_BUILTINS = new Set([
   'install', 'i', 'add', 'remove', 'rm', 'uninstall', 'update', 'up', 'upgrade', 'rebuild', 'rb', 'dedupe',
@@ -221,6 +226,10 @@ function command(tokens: Token[]): Step[] {
   return [...envSteps(tokens), ...commandSteps(tokens)]
 }
 
+/** `cd`, `pushd`, `popd`, `xargs` and a `find` that runs what it finds. */
+const elsewhere = (name: string, args: Token[]): boolean =>
+  ELSEWHERE.has(name) || (name === 'find' && args.some((a) => FIND_RUNS.has(a.value)))
+
 function commandSteps(tokens: Token[]): Step[] {
   let i = 0
   const skipAssignments = () => {
@@ -238,6 +247,12 @@ function commandSteps(tokens: Token[]): Step[] {
   const args = tokens.slice(i + 1)
   const name = word.split('/').pop() ?? word
   const out: Step[] = []
+  if (elsewhere(name, args))
+    return [
+      unread(
+        'changes folder or runs commands from its input (cd, xargs, find -exec), which it does not follow',
+      ),
+    ]
   if (word === 'corepack') return corepack(args)
   if (word === 'npm' || word === 'pnpm' || word === 'yarn') return packageManager(word, args)
   if (FETCHERS.has(word)) return fetchStep(args, true)

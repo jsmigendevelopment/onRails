@@ -6,7 +6,7 @@
 import { lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 
-import { readManifest } from './install-walk.ts'
+import { binTarget, readManifest } from './install-walk.ts'
 
 /** `other`: a package or `.bin` entry the scan does not read; `own`: a `.bin` link to this file of the package. */
 export type BinOnPath = { kind: 'none' } | { kind: 'other' } | { kind: 'own'; file: string }
@@ -67,17 +67,25 @@ function packagesIn(folder: string): string[] {
  * from installed packages, which `packagesIn` already sees. Any deeper one may have come inside a tarball.
  */
 function shippedBin(top: string, folder: string, self: string, word: string): BinOnPath {
-  const entry = join(folder, '.bin', word)
-  if (resolve(folder) === top || !exists(entry)) return { kind: 'none' }
-  const at = real(entry)
-  const rel = at === undefined ? '..' : relative(self, at)
-  if (rel.startsWith('..') || rel === '' || rel.split(sep).includes('node_modules')) return { kind: 'other' }
-  return { kind: 'own', file: rel.split(sep).join('/') }
+  if (resolve(folder) === top) return { kind: 'none' }
+  const want = word.toLowerCase()
+  // Without case too: a macOS disk finds `.bin/tsc` for `TSC`.
+  const entries = names(join(folder, '.bin')).filter((name) => name.toLowerCase() === want)
+  if (exists(join(folder, '.bin', word)) && !entries.includes(word)) entries.push(word)
+  let own: BinOnPath = { kind: 'none' }
+  for (const name of entries) {
+    const at = real(join(folder, '.bin', name))
+    const rel = at === undefined ? '..' : relative(self, at)
+    if (rel.startsWith('..') || rel === '' || rel.split(sep).includes('node_modules'))
+      return { kind: 'other' }
+    own = { kind: 'own', file: rel.split(sep).join('/') }
+  }
+  return own
 }
 
 /**
  * What `word` could run for a script of the package in `dir`: another package that owns that bin anywhere on the
- * path, or a deeper `.bin` entry that is not the package's own file, is `other`. Nothing on the path is `none` (a
+ * path (by `bin`, an array, `directories.bin` or a name that differs only in case), or a deeper `.bin` entry that is not the package's own file, is `other`. Nothing on the path is `none` (a
  * system command, or nothing at all).
  */
 export function binOnPath(modules: string, dir: string, word: string): BinOnPath {
@@ -92,7 +100,7 @@ export function binOnPath(modules: string, dir: string, word: string): BinOnPath
       const at = real(path)
       if (!at || at === self) continue
       const manifest = readManifest(at)
-      if (manifest && manifest.bin[word] !== undefined) return { kind: 'other' }
+      if (manifest && binTarget(manifest, word)) return { kind: 'other' }
     }
   }
   return own

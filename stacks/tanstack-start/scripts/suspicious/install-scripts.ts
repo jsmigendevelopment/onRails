@@ -8,7 +8,15 @@ import { join, relative, resolve, sep } from 'node:path'
 
 import { binOnPath } from './install-bins.ts'
 import { analyse, type Step } from './install-targets.ts'
-import { agrees, type Manifest, packageDirs, printable, readManifest } from './install-walk.ts'
+import {
+  agrees,
+  binTarget,
+  type Manifest,
+  npmrcRedirects,
+  packageDirs,
+  printable,
+  readManifest,
+} from './install-walk.ts'
 import { scanText } from './scan.ts'
 
 /** The lifecycle scripts a package manager runs on install. */
@@ -51,6 +59,8 @@ interface Context {
   manifest: Manifest
   pkg: string
   modules: string
+  /** The package ships an `.npmrc` that could send a hand-off to another package (install-walk.ts). */
+  npmrc: boolean
 }
 
 interface State {
@@ -158,8 +168,16 @@ function runBin(ctx: Context, st: State, label: string, word: string, fetches: b
       'the script fetches and runs a package by name, which the scan cannot read',
       word,
     )
-  const own = ctx.manifest.bin[word]
-  if (own !== undefined) readFile(ctx, st, label, own)
+  const own = binTarget(ctx.manifest, word)
+  if (own && 'file' in own) readFile(ctx, st, label, own.file)
+  else if (own)
+    unread(
+      ctx,
+      st,
+      label,
+      'the script runs a bin from the folder directories.bin names, which the scan does not read',
+      word,
+    )
   // Only the package's own code is read: any other package's bin on this script's PATH (install-bins.ts), or a `.bin`
   // entry it ships that is not a link to its own file, is code the scan does not read.
   const onPath = binOnPath(ctx.modules, ctx.dir, word)
@@ -220,6 +238,13 @@ function scanLifecycle(ctx: Context, script: string, text: string): InstallFindi
     scripts: new Set([script]),
     tooMany: false,
   }
+  if (ctx.npmrc)
+    unread(
+      ctx,
+      st,
+      script,
+      'the package ships an .npmrc that points a package manager elsewhere, or one it cannot read',
+    )
   walk(ctx, st, script, text, 0)
   return st.findings
 }
@@ -247,7 +272,7 @@ export function scanInstallScripts(root: string, allowed: string[] = []): Instal
   }
   for (const { dir, manifest } of installed) {
     const raw = `${manifest.name}@${manifest.version}`
-    const ctx: Context = { dir, manifest, pkg: printable(raw), modules }
+    const ctx: Context = { dir, manifest, pkg: printable(raw), modules, npmrc: npmrcRedirects(dir) }
     for (const script of INSTALL_SCRIPTS) {
       const text = manifest.scripts[script]
       if (typeof text !== 'string') continue

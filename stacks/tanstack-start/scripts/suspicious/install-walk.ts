@@ -1,14 +1,17 @@
 // Which packages are installed, and what each one's manifest says (#874). Reads folders and `package.json` only:
 // nothing here runs or imports a package.
-import { type Dirent, readdirSync, readFileSync } from 'node:fs'
+import { type Dirent, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { join, posix, relative, sep } from 'node:path'
 
 export interface Manifest {
   name: string
   version: string
   main?: string
-  /** Bin name, as npm normalises it, to the file it runs. */
+  /** Bin name, as npm normalises it, to the file it runs (no prototype, so `toString` is no bin). */
   bin: Record<string, string>
+  /** `directories.bin` when there is no `bin`: every file in that folder becomes a bin, and the folder is not read. */
+  binDir?: string
+  /** The scripts, with no prototype. */
   scripts: Record<string, unknown>
 }
 
@@ -46,11 +49,24 @@ const text = (v: unknown) => (typeof v === 'string' ? v : 'unknown')
 /** The `.bin` name npm links for a bin key: `x/tsc`, `./tsc`, `x:tsc` and `x\\tsc` all become `tsc`; `..` becomes nothing. */
 const binName = (key: string): string => posix.join('/', posix.basename(key.replace(/[\\:]/g, '/'))).slice(1)
 
+/**
+ * The bin entries as npm reads them: a string is the package's name, an array names each file by its base name. For
+ * an array the name without its extension owns too, so a reading that differs from npm's reads more, never less.
+ */
+function binEntries(name: string, bin: unknown): [string, unknown][] {
+  if (typeof bin === 'string') return [[name, bin]]
+  if (!Array.isArray(bin)) return bin && typeof bin === 'object' ? Object.entries(bin) : []
+  return bin
+    .filter((f): f is string => typeof f === 'string')
+    .flatMap((f) => {
+      const base = posix.basename(f.replace(/\\/g, '/'))
+      return [[base, f] as [string, unknown], [base.replace(/\.[^.]+$/, ''), f] as [string, unknown]]
+    })
+}
+
 function binsOf(name: string, bin: unknown): Record<string, string> {
-  const entries =
-    typeof bin === 'string' ? [[name, bin]] : bin && typeof bin === 'object' ? Object.entries(bin) : []
-  const found: Record<string, string> = {}
-  for (const [key, file] of entries) {
+  const found: Record<string, string> = Object.create(null) as Record<string, string>
+  for (const [key, file] of binEntries(name, bin)) {
     const as = binName(String(key))
     if (as && typeof file === 'string') found[as] = file
   }
@@ -68,18 +84,57 @@ export function readManifest(dir: string): Manifest | null | undefined {
   try {
     const json = JSON.parse(raw) as Record<string, unknown>
     const name = text(json.name)
-    const scripts =
-      json.scripts && typeof json.scripts === 'object' ? (json.scripts as Record<string, unknown>) : {}
+    const given = json.scripts && typeof json.scripts === 'object' ? json.scripts : {}
+    const scripts = Object.assign(Object.create(null), given) as Record<string, unknown>
+    const dirs = json.directories as Record<string, unknown> | undefined
+    const binDir = !json.bin && typeof dirs?.bin === 'string' ? dirs.bin : undefined
     return {
       name,
       version: text(json.version),
       main: typeof json.main === 'string' ? json.main : undefined,
       bin: binsOf(name, json.bin),
+      binDir,
       scripts,
     }
   } catch {
     return null
   }
+}
+
+/**
+ * What a manifest's bins say a script's `word` runs: the file it names, or `folder` when `directories.bin` makes every
+ * file there a bin. Names compare without case too, since a macOS disk finds `tsc` for `TSC`.
+ */
+export function binTarget(m: Manifest, word: string): { file: string } | { folder: string } | undefined {
+  if (Object.hasOwn(m.bin, word)) return { file: m.bin[word] as string }
+  const want = word.toLowerCase()
+  const match = Object.keys(m.bin).find((name) => name.toLowerCase() === want)
+  if (match !== undefined) return { file: m.bin[match] as string }
+  return m.binDir === undefined ? undefined : { folder: m.binDir }
+}
+
+/**
+ * Whether the package ships an `.npmrc` that npm or pnpm would read for a hand-off from its folder and that points
+ * them elsewhere (`prefix`, `workspace`, another config file), or one the scan cannot read (a link, not a file).
+ */
+export function npmrcRedirects(dir: string): boolean {
+  const path = join(dir, '.npmrc')
+  try {
+    if (!lstatSync(path).isFile()) return true
+  } catch {
+    // No `.npmrc`: nothing to read.
+    return false
+  }
+  let text: string
+  try {
+    text = readFileSync(path, 'utf8')
+  } catch {
+    // A file that is there and cannot be read could say anything.
+    return true
+  }
+  return /^\s*(prefix|workspaces?|w|dir|userconfig|globalconfig|global|location|include-workspace-root)\s*=/im.test(
+    text,
+  )
 }
 
 /**
