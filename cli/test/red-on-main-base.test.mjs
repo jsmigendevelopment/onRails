@@ -1,0 +1,131 @@
+// #815: red-on-main.mjs bundles the base first, says plainly when a test belongs to Vitest, and runs main's own version of
+// a changed test file. Same throw-away repos as red-on-main.test.mjs: main has one commit, the head's branch has another,
+// and the script runs from that repo with its own TMPDIR. No network, no install.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "./child.mjs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { safeEnv, tmp } from "./helpers.mjs";
+
+const SCRIPT = fileURLToPath(new URL("../../.agents/skills/pr-review/scripts/red-on-main.mjs", import.meta.url));
+const NODE_TEST = `import { test } from "node:test";\nimport assert from "node:assert/strict";\n`;
+const sh = (dir, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: dir, encoding: "utf8", env: safeEnv({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }) });
+
+function put(dir, files) {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
+}
+
+/** A repo with `main` files on main and `head` files on a branch from it; the repo is left on main. */
+function fixture({ main = {}, head = {} }) {
+  const dir = tmp("onrails-red-");
+  sh(dir, "init", "-q", "-b", "main");
+  put(dir, { "package.json": "{\"type\":\"module\"}\n", ...main });
+  sh(dir, "add", "-A");
+  sh(dir, "commit", "-q", "-m", "main");
+  sh(dir, "switch", "-q", "-c", "feat/9-x");
+  put(dir, head);
+  sh(dir, "add", "-A");
+  sh(dir, "commit", "-q", "-m", "head");
+  const sha = sh(dir, "rev-parse", "HEAD").trim();
+  sh(dir, "switch", "-q", "main");
+  return { dir, sha };
+}
+
+/** The script on the fixture's head, with a fresh TMPDIR (`scratch`) that must be empty again afterwards. */
+function run(f) {
+  const scratch = tmp("onrails-scratch-");
+  const r = spawnSync(process.execPath, [SCRIPT, "--head", f.sha, "--base", "main"], { cwd: f.dir, encoding: "utf8", env: safeEnv({ TMPDIR: scratch, TMP: scratch, TEMP: scratch }) });
+  return { ...r, left: readdirSync(scratch) };
+}
+
+const row = (r, id) => r.stdout.split("\n").find((line) => line.startsWith(`| ${id} |`)) ?? `no row for ${id}:\n${r.stdout}${r.stderr}`;
+
+// What main's `npm run bundle` does, in miniature: it writes cli/kit/version.txt from the tree it runs in.
+const bundle = (version) => `import { mkdirSync, writeFileSync } from "node:fs";\nmkdirSync("cli/kit", { recursive: true });\nwriteFileSync("cli/kit/version.txt", ${JSON.stringify(version)});\n`;
+const KIT_TEST = `${NODE_TEST}import { readFileSync } from "node:fs";
+test("AC-9-1: the bundled kit is the new one", () => assert.equal(readFileSync("kit/version.txt", "utf8"), "kit of head"));
+`;
+const CLI = { "cli/package.json": "{\"type\":\"module\"}\n" };
+
+test("AC-815-1: WHEN the base has a bundle script THEN it is bundled first, so a test that reads the bundled kit runs and says red (assertion), not cannot-run", () => {
+  const f = fixture({ main: { ...CLI, "cli/scripts/bundle.mjs": bundle("kit of main") }, head: { "cli/test/kit.test.mjs": KIT_TEST } });
+  const r = run(f);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(row(r, "AC-9-1"), /^\| AC-9-1 \| red \(assertion\) \| cli\/test\/kit\.test\.mjs \|$/);
+  assert.match(r.stdout, /main was bundled first \(node cli\/scripts\/bundle\.mjs\)/);
+  assert.equal(existsSync(join(f.dir, "cli", "kit")), false, "the bundle was made in the base's worktree, never in the repo");
+  assert.deepEqual(r.left, [], "the bundled kit goes with the worktree");
+});
+
+test("AC-815-1: WHEN the bundle fails THEN the run goes on, a note says so, and a base with no bundle script is not bundled", () => {
+  const broken = fixture({ main: { ...CLI, "cli/scripts/bundle.mjs": "process.stderr.write('no kit today\\n');\nprocess.exit(3);\n" }, head: { "cli/test/kit.test.mjs": KIT_TEST } });
+  const r = run(broken);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(row(r, "AC-9-1"), /^\| AC-9-1 \| cannot-run \(/);
+  assert.match(r.stdout, /bundling main failed \(exit 3\): no kit today/);
+  const none = run(fixture({ main: CLI, head: { "cli/test/kit.test.mjs": KIT_TEST } }));
+  assert.doesNotMatch(none.stdout, /bundl/);
+});
+
+const VITEST_TEST = `import { describe, expect, it } from "vitest";\ndescribe("notes", () => { it("AC-9-2: a pack test", () => expect(1).toBe(2)); });\n`;
+
+test("AC-815-2: WHEN the head adds a Vitest test THEN its row says vitest: run with the pack's own runner, it is not cannot-run, and the script exits 0", () => {
+  const head = {
+    "stacks/pack/src/notes.test.ts": VITEST_TEST,
+    "test/plain.test.mjs": `${NODE_TEST}test("AC-9-3: plain", () => assert.equal(1, 2));\n`,
+  };
+  const r = run(fixture({ head }));
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(row(r, "AC-9-2"), /^\| AC-9-2 \| not run \(vitest: run with the pack's own runner\) \| stacks\/pack\/src\/notes\.test\.ts \|$/);
+  assert.match(row(r, "AC-9-3"), /\| red \(assertion\) \|/, "a Node test beside it still runs");
+  assert.match(r.stdout, /1 red \(assertion\), 0 green on base, 0 cannot-run\./);
+  assert.match(r.stdout, /1 not run \(vitest: run with the pack's own runner\)/);
+  assert.doesNotMatch(r.stdout, /A cannot-run row/);
+  assert.deepEqual(r.left, []);
+});
+
+test("AC-815-2: WHEN the head's only new AC tests are Vitest tests THEN it says so, and a quoted vitest in a Node test is not Vitest", () => {
+  const only = run(fixture({ head: { "pack/a.test.ts": VITEST_TEST } }));
+  assert.equal(only.status, 0, only.stdout + only.stderr);
+  assert.match(row(only, "AC-9-2"), /not run \(vitest/);
+  const quoted = run(fixture({ head: { "test/q.test.mjs": `${NODE_TEST}const doc = 'import { it } from "vitest"';\ntest("AC-9-4: only mentions it", () => assert.equal(doc.length, 0));\n` } }));
+  assert.match(row(quoted, "AC-9-4"), /\| red \(assertion\) \|/);
+});
+
+// Main's dep.test.mjs holds a wrong value. The head fixes it in the same pull request (the fix lives in the test file),
+// and its new test reads that file, as #806's AC-779-2 did with procs-store.test.mjs.
+const DEP_MAIN = `${NODE_TEST}test("AC-1-2: dep", () => assert.equal(1, 2));\n`;
+const DEP_HEAD = `${NODE_TEST}test("AC-1-2: dep", () => assert.equal(1, 1));\n`;
+const RUNS_DEP = `${NODE_TEST}import { readFileSync } from "node:fs";
+test("AC-9-5: the dep test holds the right value", () => assert.match(readFileSync("test/dep.test.mjs", "utf8"), /equal\\(1, 1\\)/));
+`;
+
+test("AC-815-3: WHEN a test file the head changes has no new AC THEN main's own version runs on main, so a fix carried by that file shows red, and the notes say which version ran", () => {
+  const r = run(fixture({ main: { "test/dep.test.mjs": DEP_MAIN }, head: { "test/dep.test.mjs": DEP_HEAD, "test/runs-dep.test.mjs": RUNS_DEP } }));
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(row(r, "AC-9-5"), /^\| AC-9-5 \| red \(assertion\) \| test\/runs-dep\.test\.mjs \|$/);
+  assert.match(r.stdout, /test\/dep\.test\.mjs: changed in the head; main's own version of it stays/);
+  assert.match(r.stdout, /test\/runs-dep\.test\.mjs: a new file, so main has no version of it; the head's copy ran against main/);
+});
+
+test("AC-815-3: WHEN a new test file has no version on main THEN the head's copy runs against main, as before, and the notes say so", () => {
+  const r = run(fixture({ main: { "test/dep.test.mjs": DEP_HEAD }, head: { "test/runs-dep.test.mjs": RUNS_DEP } }));
+  assert.match(row(r, "AC-9-5"), /\| green on base \|/, "main's own dep test passes, so this one is a guard");
+  assert.match(r.stdout, /test\/runs-dep\.test\.mjs: a new file, so main has no version of it/);
+  assert.doesNotMatch(r.stdout, /changed in the head/);
+});
+
+test("AC-815-3: WHEN the new test sits in a file main already has THEN the head's copy runs and a green row says the file's own changes may carry the fix", () => {
+  const main = { "test/old.test.mjs": `${NODE_TEST}test("AC-1-1: old", () => assert.ok(true));\n` };
+  const head = { "test/old.test.mjs": `${NODE_TEST}test("AC-1-1: old", () => assert.ok(true));\ntest("AC-9-6: guard", () => assert.ok(true));\ntest("AC-9-7: wrong", () => assert.equal(1, 2));\n` };
+  const r = run(fixture({ main, head }));
+  assert.match(row(r, "AC-9-6"), /^\| AC-9-6 \| green on base \(the head's copy of a file main has: its own changes may carry the fix\) \| test\/old\.test\.mjs \|$/);
+  assert.match(row(r, "AC-9-7"), /^\| AC-9-7 \| red \(assertion\) \|/);
+  assert.match(r.stdout, /1 red \(assertion\), 1 green on base, 0 cannot-run\./);
+  assert.match(r.stdout, /test\/old\.test\.mjs: main has this file, but the new test is only in the head's copy/);
+});
