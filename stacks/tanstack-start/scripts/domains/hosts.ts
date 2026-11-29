@@ -96,10 +96,10 @@ function hostShaped(text: string): boolean {
 
 /** What to report for one address, or `undefined` when the list allows it or it names no host. A protocol-relative
  * one counts only when the host the parser reads looks like a domain or an IP, so `'//' + path` and `'// note'` are
- * not addresses (#872: judged on the parsed host, never the raw text). */
+ * not addresses (#872: the parsed host, never the raw text), or when the text hides more host (fail closed). */
 function judge(address: Address, list: AllowList): Omit<Reference, 'line'> | undefined {
   const host = fromBytes(address.host)
-  if (address.relative && !hostShaped(fromBytes(address.bare ?? host))) return undefined
+  if (address.relative && !address.joined && !hostShaped(host)) return undefined
   if (address.loose && !LOOSE_HOST.test(host)) return undefined
   if (address.tooLong) return { text: '(over 255 characters)', why: 'unreadable' }
   const named = address.joined ? 'unreadable' : readHost(host)
@@ -135,8 +135,8 @@ export function outsideHosts(text: string, list: AllowList): Reference[] {
   const verdicts = new Map<string, Omit<Reference, 'line'> | undefined>()
   const found: Reference[] = []
   for (const address of addresses(text)) {
-    const { relative, loose, tooLong, joined, host, bare } = address
-    const key = JSON.stringify([relative, loose, tooLong, joined, host, bare])
+    const { relative, loose, tooLong, joined, host } = address
+    const key = JSON.stringify([relative, loose, tooLong, joined, host])
     if (!verdicts.has(key)) verdicts.set(key, judge(address, list))
     const verdict = verdicts.get(key)
     if (verdict) found.push({ line: lineAt(starts, address.index), ...verdict })

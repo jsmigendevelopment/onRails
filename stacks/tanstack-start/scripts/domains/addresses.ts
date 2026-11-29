@@ -2,7 +2,7 @@
 // the way the WHATWG URL parser (a browser, fetch) reads it (`pnpm check:domains`, #872). Every search is linear: no
 // pattern has nested or overlapping repeats, the end of an address is found with cached searches that only move
 // forward, and at most 256 characters are read for one host.
-import { hiddenHost, unbroken } from './escapes.ts'
+import { escapeHides } from './escapes.ts'
 
 /** DNS allows 253 characters in a name: a longer host part is not read, and the check reports it. */
 const MAX_HOST = 255
@@ -30,7 +30,7 @@ export interface Address {
   index: number
   /** A protocol-relative address (`//host`), counted only when its host looks like a domain or an IP. */
   relative: boolean
-  /** Opened by `(`, `=`, `,` or `;` outside a string (`url(//host)`, `src=//host`), where a regex literal can start as well. */
+  /** Opened by `(`, `=`, `,` or `;` outside a string (`url(//host)`, `src=//host`), where a regex can start too. */
   loose: boolean
   /** The host part, user name dropped; when `tooLong`, only its first 256 characters, never printed. */
   host: string
@@ -38,8 +38,6 @@ export interface Address {
   /** Inside a string, the host ends at a tab or line end the parser would drop, and more name follows it; or it ends
    * at a string escape with more name after it (`\x40evil.com`, `\tevil.com`), which a JS string reads first (#872). */
   joined: boolean
-  /** When `joined`, the host as the parser gets it (breaks dropped, escapes read), for the shape test of `//host`. */
-  bare?: string
 }
 
 /** The next match of `pattern` at or after a position (or the text's length), cached so that asking in order costs
@@ -101,28 +99,19 @@ function hostReader(
     if (from === -1 || to - from > MAX_HOST)
       return { host: text.slice(start, start + MAX_HOST + 1), tooLong: true, joined: false }
     const host = text.slice(from, to)
-    const bare = joinedHost(text, host, { from, to, end }, quote)
-    return bare === undefined
-      ? { host, tooLong: false, joined: false }
-      : { host, tooLong: false, joined: true, bare }
+    // A backslash that ends the host starts an escape a JS string reads first, unless the host is a regex class.
+    const escape = to === end && text[end] === '\\' && !(host.startsWith('[') && !host.includes(']'))
+    return {
+      host,
+      tooLong: false,
+      joined: (escape && escapeHides(text, end)) || joinsInString(text, host, to, quote),
+    }
   }
 }
 
-/** The host as the parser gets it when the text hides more of it past where the host part stops (`end` is where the
- * authority ends): a string escape with more name after it, or inside a string a tab or line end with more name. */
-function joinedHost(
-  text: string,
-  host: string,
-  { from, to, end }: { from: number; to: number; end: number },
-  quote: string | undefined,
-): string | undefined {
-  // A backslash that ends the host starts an escape a JS string reads first, unless the host is a regex class.
-  const escape = to === end && text[end] === '\\' && !(host.startsWith('[') && !host.includes(']'))
-  const hidden = escape ? hiddenHost(text, from, end) : undefined
-  if (hidden !== undefined) return hidden
-  if (quote === undefined || /['"`()]/.test(host) || !joins(text, to)) return undefined
-  return unbroken(text, from, MAX_HOST)
-}
+/** Inside a string, a tab or line end at `to` with more name after it: the parser drops it and reads on. */
+const joinsInString = (text: string, host: string, to: number, quote: string | undefined) =>
+  quote !== undefined && !/['"`()]/.test(host) && joins(text, to)
 
 /** Just after the last `@` before `end`, looking back no farther than a host can be long; -1 when it is farther. */
 function afterLastAt(text: string, start: number, end: number): number {
