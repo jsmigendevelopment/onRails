@@ -67,38 +67,38 @@ Add `--dry` to any generator, before or after its words (`pnpm new:module tasks 
 
 ## Commands
 
-| Command                 | Does                                                                                         |
-| ----------------------- | -------------------------------------------------------------------------------------------- |
-| `pnpm install`          | install (pnpm version pinned in `package.json`)                                              |
-| `pnpm dev`              | dev server on http://localhost:3000, Worker code runs in workerd                             |
-| `pnpm lint`             | type-aware ESLint (code rules and the boundary check), then Prettier                         |
-| `pnpm typecheck`        | generate Worker types, then `tsc` for the app and for tests                                  |
-| `pnpm test`             | unit and contract tests, including the repository against a local D1                         |
-| `pnpm test:e2e`         | build, serve the build, run Playwright (`pnpm exec playwright install chromium` once)        |
-| `pnpm test:visual`      | screenshot tests (every page, theme, device); `--update` rewrites; `--docker` on Linux       |
-| `pnpm knip`             | unused files, exports and dependencies                                                       |
-| `pnpm dupes`            | duplicated code (jscpd; tests ignored; fails over 3% of lines)                               |
-| `pnpm hooks`            | install the pre-commit hook (lefthook): run it once after `git init`                         |
-| `pnpm check:migrations` | dropped or renamed columns and tables, NOT NULL without a default, float money columns       |
-| `pnpm check:suspicious` | code that builds or runs code at run time, decode-then-run chains, long encoded blobs        |
-| `pnpm check:domains`    | a web address whose host is not in allowed-domains.txt (the list is the review point)        |
-| `pnpm test:deployed`    | smoke, a11y and API tests only; against `BASE_URL` when set (the deploy scripts)             |
-| `pnpm test:coming-soon` | the Coming soon checks; against `BASE_URL` when set (production while not launched)          |
-| `pnpm build`            | production build into `dist/`                                                                |
-| `pnpm check`            | lint, typecheck, knip, dupes, check:migrations, check:suspicious, check:domains, test, build |
-| `pnpm check:lowmem`     | the same steps on a machine short of memory: one test worker (`vitest --maxWorkers=1`)       |
-| `pnpm check:budgets`    | after a build: initial JS, route JS, CSS and lazy-chunk budgets per page (gzip)              |
-| `pnpm check:merge`      | before merge: budgets, migrations, audit, licences, secret scan, Semgrep, screenshots        |
-| `pnpm pr:rules <n>`     | pull request `<n>` names its issue and is under 1,000 changed lines                          |
-| `pnpm deploy:*`         | `deploy:preview <n>`, `deploy:test`, `deploy:production`: see [Deploys](#deploys)            |
-| `pnpm check:licenses`   | every installed package's licence against the allow-list                                     |
-| `pnpm lhci`             | after a build: Lighthouse CI, mobile, 3 runs (`CHROME_PATH` to pick a Chrome)                |
-| `pnpm icons`            | regenerate the favicons and share image from `public/favicon.svg` and `src/lib/site.ts`      |
-| `pnpm db:generate`      | write a migration after you change a `*.table.ts`                                            |
-| `pnpm new:*`            | the generators above; `pnpm routes:generate` rewrites the route tree on its own              |
-| `pnpm db:migrate:local` | apply migrations to the local D1                                                             |
-| `pnpm setup:cloudflare` | D1 databases, buckets, queues, the first test deploy, zone hardening (`--dry-run`)           |
-| `pnpm connect`          | the person sets the app's keys, one provider at a time, with hidden input (`--dry-run`)      |
+| Command                 | Does                                                                                    |
+| ----------------------- | --------------------------------------------------------------------------------------- |
+| `pnpm install`          | install (pnpm version pinned in `package.json`)                                         |
+| `pnpm dev`              | dev server on http://localhost:3000, Worker code runs in workerd                        |
+| `pnpm lint`             | type-aware ESLint (code rules and the boundary check), then Prettier                    |
+| `pnpm typecheck`        | generate Worker types, then `tsc` for the app and for tests                             |
+| `pnpm test`             | unit and contract tests, including the repository against a local D1                    |
+| `pnpm test:e2e`         | build, serve the build, run Playwright (`pnpm exec playwright install chromium` once)   |
+| `pnpm test:visual`      | screenshot tests (every page, theme, device); `--update` rewrites; `--docker` on Linux  |
+| `pnpm knip`             | unused files, exports and dependencies                                                  |
+| `pnpm dupes`            | duplicated code (jscpd; tests ignored; fails over 3% of lines)                          |
+| `pnpm hooks`            | install the pre-commit hook (lefthook): run it once after `git init`                    |
+| `pnpm check:migrations` | dropped or renamed columns and tables, NOT NULL without a default, float money columns  |
+| `pnpm check:suspicious` | code that builds or runs code at run time, decode-then-run chains, long encoded blobs   |
+| `pnpm check:domains`    | a web address whose host is not in allowed-domains.txt (the list is the review point)   |
+| `pnpm test:deployed`    | smoke, a11y and API tests only; against `BASE_URL` when set (the deploy scripts)        |
+| `pnpm test:coming-soon` | the Coming soon checks; against `BASE_URL` when set (production while not launched)     |
+| `pnpm build`            | production build into `dist/`                                                           |
+| `pnpm check`            | lint, typecheck, knip, dupes, check:migrations, :suspicious, :domains, test and build   |
+| `pnpm check:lowmem`     | the same steps on a machine short of memory: one test worker (`vitest --maxWorkers=1`)  |
+| `pnpm check:budgets`    | after a build: initial JS, route JS, CSS and lazy-chunk budgets per page (gzip)         |
+| `pnpm check:merge`      | before merge: budgets, migrations, audit, licences, secret scan, Semgrep, screenshots   |
+| `pnpm pr:rules <n>`     | pull request `<n>` names its issue and is under 1,000 changed lines                     |
+| `pnpm deploy:*`         | `deploy:preview <n>`, `deploy:test`, `deploy:production`: see [Deploys](#deploys)       |
+| `pnpm check:licenses`   | every installed package's licence against the allow-list                                |
+| `pnpm lhci`             | after a build: Lighthouse CI, mobile, 3 runs (`CHROME_PATH` to pick a Chrome)           |
+| `pnpm icons`            | regenerate the favicons and share image from `public/favicon.svg` and `src/lib/site.ts` |
+| `pnpm db:generate`      | write a migration after you change a `*.table.ts`                                       |
+| `pnpm new:*`            | the generators above; `pnpm routes:generate` rewrites the route tree on its own         |
+| `pnpm db:migrate:local` | apply migrations to the local D1                                                        |
+| `pnpm setup:cloudflare` | D1 databases, buckets, queues, the first test deploy, zone hardening (`--dry-run`)      |
+| `pnpm connect`          | the person sets the app's keys, one provider at a time, with hidden input (`--dry-run`) |
 
 `allowed-domains.txt` lists where the code may send a request. A listed domain is trusted whole: `*.workers.dev`, `github.com` and `unpkg.com` let code reach anything anyone publishes there, so narrow them if the app does not need them. A change to the file goes to the risky lane (`pr-security`). The check reads an address with any scheme followed by two slashes (`postgres://`, `ssh://` too), a web address however its slashes are written, and `//host` inside a string or an attribute; a host it cannot read fails. It cannot see an address built at run time, and a comment written right after `(` or `=` with no space (`a=//x.y`) is read as an address.
 

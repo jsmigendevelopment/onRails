@@ -1,128 +1,23 @@
 [
-  {
-    "name": "B template placeholder after host",
-    "ext": "js",
-    "source": "fetch(`https://collector.badhost.dev${path}`)",
-    "url": "https://collector.badhost.dev/a"
-  },
-  {
-    "name": "B two placeholders after host",
-    "ext": "js",
-    "source": "fetch(`https://collector.badhost.dev${a}${b}`)",
-    "url": "https://collector.badhost.dev/a/b"
-  },
-  {
-    "name": "B f-string placeholder after host",
-    "ext": "py",
-    "source": "requests.get(f'https://collector.badhost.dev{path}')",
-    "url": "https://collector.badhost.dev/a"
-  },
-  {
-    "name": "B shell variable after host",
-    "ext": "sh",
-    "source": "curl \"https://collector.badhost.dev$HOST/x\"",
-    "url": "https://collector.badhost.dev/x"
-  },
-  {
-    "name": "C bracket user name",
-    "ext": "js",
-    "source": "fetch('https://[abc]@collector.badhost.dev')",
-    "url": "https://[abc]@collector.badhost.dev"
-  },
-  {
-    "name": "C bracket user name and path",
-    "ext": "js",
-    "source": "fetch('https://[x]@collector.badhost.dev/a')",
-    "url": "https://[x]@collector.badhost.dev/a"
-  },
-  {
-    "name": "C regex-looking user name",
-    "ext": "js",
-    "source": "fetch('https://[a-z]+@collector.badhost.dev')",
-    "url": "https://[a-z]+@collector.badhost.dev"
-  },
-  {
-    "name": "C bracket user name and password",
-    "ext": "js",
-    "source": "fetch('https://[abc]:pw@collector.badhost.dev')",
-    "url": "https://[abc]:pw@collector.badhost.dev"
-  },
-  {
-    "name": "D three slashes",
-    "ext": "js",
-    "source": "fetch('https:///collector.badhost.dev')",
-    "url": "https:///collector.badhost.dev"
-  },
-  {
-    "name": "D four slashes",
-    "ext": "js",
-    "source": "fetch('https:////collector.badhost.dev')",
-    "url": "https:////collector.badhost.dev"
-  },
-  {
-    "name": "D slash and escaped slashes",
-    "ext": "js",
-    "source": "fetch('https:/\\/\\/collector.badhost.dev')",
-    "url": "https:///collector.badhost.dev"
-  },
-  {
-    "name": "D newline escape before scheme",
-    "ext": "js",
-    "source": "fetch(\"\\nhttps://collector.badhost.dev\")",
-    "url": "\nhttps://collector.badhost.dev"
-  },
-  {
-    "name": "D tab escape before scheme",
-    "ext": "js",
-    "source": "fetch(\"\\thttps://collector.badhost.dev\")",
-    "url": "\thttps://collector.badhost.dev"
-  },
-  {
-    "name": "D hex blank escape before scheme",
-    "ext": "js",
-    "source": "fetch(\"\\x20https://collector.badhost.dev\")",
-    "url": " https://collector.badhost.dev"
-  },
-  {
-    "name": "D unicode blank escape before scheme",
-    "ext": "js",
-    "source": "fetch(\"\\u0020https://collector.badhost.dev\")",
-    "url": " https://collector.badhost.dev"
-  },
-  {
-    "name": "D four blanks before protocol-relative",
-    "ext": "html",
-    "source": "<iframe src=\"    //collector.badhost.dev\"></iframe>",
-    "url": "    //collector.badhost.dev"
-  },
-  {
-    "name": "D newline escape before protocol-relative",
-    "ext": "js",
-    "source": "const u = '\\n//collector.badhost.dev'",
-    "url": "\n//collector.badhost.dev"
-  },
-  {
-    "name": "D slash backslash in HTML",
-    "ext": "html",
-    "source": "<script src=\"/\\collector.badhost.dev/x.js\"></script>",
-    "url": "/\\collector.badhost.dev/x.js"
-  },
-  {
-    "name": "D two backslashes in HTML",
-    "ext": "html",
-    "source": "<script src=\"\\\\collector.badhost.dev/x.js\"></script>",
-    "url": "\\\\collector.badhost.dev/x.js"
-  },
-  {
-    "name": "D user name before protocol-relative",
-    "ext": "js",
-    "source": "fetch('//user@collector.badhost.dev/a')",
-    "url": "//user@collector.badhost.dev/a"
-  },
-  {
-    "name": "D tab inside the scheme",
-    "ext": "js",
-    "source": "fetch('ht\ttp://collector.badhost.dev')",
-    "url": "ht\ttp://collector.badhost.dev"
-  }
+  {"name":"B template placeholder after host","ext":"js","source":"fetch(`https://collector.badhost.dev${path}`)","url":"https://collector.badhost.dev/a"},
+  {"name":"B two placeholders after host","ext":"js","source":"fetch(`https://collector.badhost.dev${a}${b}`)","url":"https://collector.badhost.dev/a/b"},
+  {"name":"B f-string placeholder after host","ext":"py","source":"requests.get(f'https://collector.badhost.dev{path}')","url":"https://collector.badhost.dev/a"},
+  {"name":"B shell variable after host","ext":"sh","source":"curl \"https://collector.badhost.dev$HOST/x\"","url":"https://collector.badhost.dev/x"},
+  {"name":"C bracket user name","ext":"js","source":"fetch('https://[abc]@collector.badhost.dev')","url":"https://[abc]@collector.badhost.dev"},
+  {"name":"C bracket user name and path","ext":"js","source":"fetch('https://[x]@collector.badhost.dev/a')","url":"https://[x]@collector.badhost.dev/a"},
+  {"name":"C regex-looking user name","ext":"js","source":"fetch('https://[a-z]+@collector.badhost.dev')","url":"https://[a-z]+@collector.badhost.dev"},
+  {"name":"C bracket user name and password","ext":"js","source":"fetch('https://[abc]:pw@collector.badhost.dev')","url":"https://[abc]:pw@collector.badhost.dev"},
+  {"name":"D three slashes","ext":"js","source":"fetch('https:///collector.badhost.dev')","url":"https:///collector.badhost.dev"},
+  {"name":"D four slashes","ext":"js","source":"fetch('https:////collector.badhost.dev')","url":"https:////collector.badhost.dev"},
+  {"name":"D slash and escaped slashes","ext":"js","source":"fetch('https:/\\/\\/collector.badhost.dev')","url":"https:///collector.badhost.dev"},
+  {"name":"D newline escape before scheme","ext":"js","source":"fetch(\"\\nhttps://collector.badhost.dev\")","url":"\nhttps://collector.badhost.dev"},
+  {"name":"D tab escape before scheme","ext":"js","source":"fetch(\"\\thttps://collector.badhost.dev\")","url":"\thttps://collector.badhost.dev"},
+  {"name":"D hex blank escape before scheme","ext":"js","source":"fetch(\"\\x20https://collector.badhost.dev\")","url":" https://collector.badhost.dev"},
+  {"name":"D unicode blank escape before scheme","ext":"js","source":"fetch(\"\\u0020https://collector.badhost.dev\")","url":" https://collector.badhost.dev"},
+  {"name":"D four blanks before protocol-relative","ext":"html","source":"<iframe src=\"    //collector.badhost.dev\"></iframe>","url":"    //collector.badhost.dev"},
+  {"name":"D newline escape before protocol-relative","ext":"js","source":"const u = '\\n//collector.badhost.dev'","url":"\n//collector.badhost.dev"},
+  {"name":"D slash backslash in HTML","ext":"html","source":"<script src=\"/\\collector.badhost.dev/x.js\"></script>","url":"/\\collector.badhost.dev/x.js"},
+  {"name":"D two backslashes in HTML","ext":"html","source":"<script src=\"\\\\collector.badhost.dev/x.js\"></script>","url":"\\\\collector.badhost.dev/x.js"},
+  {"name":"D user name before protocol-relative","ext":"js","source":"fetch('//user@collector.badhost.dev/a')","url":"//user@collector.badhost.dev/a"},
+  {"name":"D tab inside the scheme","ext":"js","source":"fetch('ht\ttp://collector.badhost.dev')","url":"ht\ttp://collector.badhost.dev"}
 ]
