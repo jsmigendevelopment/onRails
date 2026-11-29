@@ -6,7 +6,8 @@
 //   node .agents/skills/ask/scripts/trust.mjs --issue <n> [--repo <owner/repo>] [--json]   (fetches it over REST)
 //   node .agents/skills/ask/scripts/trust.mjs <file.json|-> [--owner <login> | --repo <owner/repo>] [--json]
 // Approved logins are never in the repo (a public list is an attack vector). Three private sources, merged:
-// .onrails/trust.local.json in the checkout (gitignored), ~/.onrails/trust.json, both { "accounts": [...] },
+// .onrails/trust.local.json in the checkout (gitignored; skipped if git tracks it or any commit holds it),
+// ~/.onrails/trust.json, both { "accounts": [...] },
 // and ONRAILS_TRUSTED_ACCOUNTS (comma-separated; a cloud session sets it in its environment's settings).
 // The owner: --owner, else `gh api repos/<repo> --jq .owner.login` (repo from --repo or the origin remote).
 // Never from the item itself. The approved list is never printed. Dependency-free, Node 22+.
@@ -43,25 +44,55 @@ function fileAccounts(file) {
     const accounts = JSON.parse(readFileSync(file, "utf8")).accounts;
     return Array.isArray(accounts) ? accounts : [];
   } catch (err) {
-    process.stderr.write(`trust: ${file} is not readable JSON (${err.message}); its logins are not used\n`);
+    // A fixed line: the parser's message can quote the file.
+    process.stderr.write(`trust: ${file} is not readable JSON (${err.name}); its logins are not used\n`);
     return [];
   }
 }
 
-// The checkout's root and its main checkout's root (worktrees share it), else the current folder.
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+const LOCAL = ".onrails/trust.local.json";
+
+// The checkout's root and its main checkout's root (worktrees share it); null outside a git checkout.
 function checkouts(cwd) {
-  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   try {
-    const common = resolve(cwd, git("rev-parse", "--git-common-dir"));
-    return [...new Set([git("rev-parse", "--show-toplevel"), basename(common) === ".git" ? dirname(common) : common])];
+    const common = resolve(cwd, git(cwd, "rev-parse", "--git-common-dir"));
+    return [...new Set([git(cwd, "rev-parse", "--show-toplevel"), basename(common) === ".git" ? dirname(common) : common])];
   } catch {
-    return [cwd];
+    return null;
   }
+}
+
+// A pull request can commit the local file (`git add -f`) to make its author trusted. So the file counts only when git
+// neither tracks nor stages it and no commit on any ref has ever held it. Anything else, or a git error, skips it.
+function localIsPrivate(dir) {
+  try {
+    git(dir, "ls-files", "--error-unmatch", "--", LOCAL);
+    return false;
+  } catch {
+    // Not tracked or staged: now check every commit on every ref.
+  }
+  try {
+    return git(dir, "log", "--all", "--format=%H", "--", LOCAL) === "";
+  } catch {
+    return false;
+  }
+}
+
+function localAccounts(cwd) {
+  const dirs = checkouts(cwd);
+  if (dirs === null) return fileAccounts(join(cwd, LOCAL));
+  return dirs.flatMap((dir) => {
+    if (!existsSync(join(dir, LOCAL))) return [];
+    if (localIsPrivate(dir)) return fileAccounts(join(dir, LOCAL));
+    process.stderr.write(`trust: ${LOCAL} is tracked, staged or in a commit, so it is not read. Take it out of git; keep it local.\n`);
+    return [];
+  });
 }
 
 /** The approved logins from the three private sources. Only real logins are kept. */
 export function approvedAccounts(env = process.env, cwd = process.cwd()) {
-  const local = checkouts(cwd).flatMap((dir) => fileAccounts(join(dir, ".onrails", "trust.local.json")));
+  const local = localAccounts(cwd);
   const home = fileAccounts(join(env.HOME || homedir(), ".onrails", "trust.json"));
   const fromEnv = (env.ONRAILS_TRUSTED_ACCOUNTS ?? "").split(",").map((s) => s.trim());
   return [...new Set([...local, ...home, ...fromEnv].filter(isLogin))];
@@ -139,7 +170,18 @@ function main(argv) {
     process.stderr.write("trust: give --issue <n> with a known repo, or the issue or pull request JSON file (- for stdin)\n");
     return 2;
   }
-  const json = issue ? fetchIssue(slug, issue) : JSON.parse(readFileSync(file === "-" ? 0 : file, "utf8"));
+  let json;
+  try {
+    json = issue ? fetchIssue(slug, issue) : JSON.parse(readFileSync(file === "-" ? 0 : file, "utf8"));
+  } catch (err) {
+    // A fixed line: the parser's message can quote a hostile body.
+    process.stderr.write(`trust: could not read the issue or pull request (${err.name}). Nothing was read.\n`);
+    return 2;
+  }
+  if (json === null || typeof json !== "object") {
+    process.stderr.write("trust: the input is not an issue, a pull request or a list of comments. Nothing was read.\n");
+    return 2;
+  }
   process.stdout.write(render(items(json), { owner, accounts: approvedAccounts() }, argv.includes("--json")) + "\n");
   return 0;
 }
