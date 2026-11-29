@@ -15,6 +15,9 @@ const VITEST = /^[ \t]*(?:\}\s*from\b|import\b[^'"\n]*?\bfrom\b)\s*(["'])vitest(
 const NODE_TEST = /\b(?:from|import|require)\s*(?:\(\s*)?(["'])node:test\1/;
 const KEEP = /\b(?:from|import|require)\s*(?:\(\s*)?$/;
 const SPECIFIER = /\b(?:from|import|require)\s*(?:\(\s*)?(["'])(\.{1,2}\/[^"']+)\1/g;
+// `${` nested deeper than this is not read (no real file nests 100 deep): the reading stops and the file runs (#846).
+const MAX_NEST = 1000;
+const EXTENSIONS = ["", ".mjs", ".cjs", ".js", ".mts", ".cts", ".ts", ".jsx", ".tsx"];
 
 export const NOT_RUN = "not run (vitest: run with the pack's own runner)";
 const COPY_CAVEAT = "the head's copy of a file main has: its own changes may carry the fix";
@@ -27,11 +30,14 @@ export const idsIn = (text) => [...text.matchAll(AC_TITLE)].map((m) => m[2]);
  * module name right after `from`, `import` or `require`, and whether that reading can be trusted. A fixture that holds a
  * line like `import { it } from "vitest"` is then no import. A regex literal is not read, and a quote, a backtick or a `/*`
  * inside one can flip what is read as code: so the reading is `plain` only when no `/` is left in the code (a regex
- * literal, a division and a JSX tag all leave one).
+ * literal, a division and a JSX tag all leave one). Past `MAX_NEST` levels of `${` it stops: `deep` is true and `src` is the
+ * text unread, so no caller trusts a half reading.
  */
 export function read(text) {
   let i = 0;
   let plain = true;
+  let deep = false;
+  let nest = 0;
   const blank = (s) => s.replace(/[^\n]/g, " ");
   const quoted = (q) => {
     let j = i + 1;
@@ -44,7 +50,14 @@ export function read(text) {
     while (i < text.length && text[i] !== "`") {
       if (text[i] === "$" && text[i + 1] === "{") {
         i += 2;
+        if (nest >= MAX_NEST) {
+          deep = true;
+          i = text.length;
+          return out;
+        }
+        nest++;
         out += `  ${scan(true)} `; // the code inside `${}` is code; the `}` that ends it is left for this loop
+        nest--;
         i++;
       } else {
         const step = text[i] === "\\" ? 2 : 1;
@@ -57,7 +70,14 @@ export function read(text) {
   };
   function scan(inBraces) {
     let out = "";
+    // The last 40 characters of `out`, each whitespace run as one space: all `KEEP` looks at, so a string never rescans
+    // the text read so far (that was quadratic in the number of strings).
+    let tail = "";
     let depth = 0;
+    const add = (piece) => {
+      out += piece;
+      tail = (tail + piece).replace(/\s+/g, " ").slice(-40);
+    };
     while (i < text.length) {
       const c = text[i];
       const two = text.slice(i, i + 2);
@@ -65,25 +85,27 @@ export function read(text) {
       if (two === "//" || two === "/*") {
         const stop = two === "//" ? text.indexOf("\n", i) : text.indexOf("*/", i + 2);
         end = stop < 0 ? text.length : stop + (two === "//" ? 0 : 2);
-        out += blank(text.slice(i, end));
+        add(blank(text.slice(i, end)));
       } else if (c === '"' || c === "'") {
         end = quoted(c);
-        out += KEEP.test(out) ? text.slice(i, end) : blank(text.slice(i, end));
+        add(KEEP.test(tail) ? text.slice(i, end) : blank(text.slice(i, end)));
       } else if (c === "`") {
-        out += template();
+        add(template());
+        if (deep) return out;
         continue;
       } else if (inBraces && c === "}" && depth === 0) {
         return out;
       } else {
         if (c === "/") plain = false;
         depth += c === "{" ? 1 : c === "}" ? -1 : 0;
-        out += c;
+        add(c);
       }
       i = end;
     }
     return out;
   }
-  return { src: scan(false), plain };
+  const src = scan(false);
+  return deep ? { src: text, plain: false, deep } : { src, plain };
 }
 
 export const code = (text) => read(text).src;
@@ -95,15 +117,17 @@ export const code = (text) => read(text).src;
  * import in the code. Otherwise a regex literal could flip what is code and show a fixture's Vitest import as one.
  */
 export function isVitest(text) {
-  const { src, plain } = read(text);
+  const { src, plain, deep } = read(text);
+  if (deep) return false;
   if (!VITEST.test(src) || NODE_TEST.test(src)) return false;
   return plain || !/node:test/.test(text);
 }
 
 /** Which of the `stayed` files the test at `path` imports by a relative path. */
 const importsOf = (path, text, stayed) => {
-  const found = [...code(text).matchAll(SPECIFIER)].map((m) => posix.normalize(posix.join(posix.dirname(path), m[2])));
-  return [...new Set(found.filter((file) => stayed.includes(file)))];
+  // A specifier may leave off the extension or end in a query or fragment: try the usual extensions on what is left.
+  const found = [...code(text).matchAll(SPECIFIER)].map((m) => posix.normalize(posix.join(posix.dirname(path), m[2].replace(/[?#].*$/, ""))));
+  return [...new Set(found.flatMap((file) => EXTENSIONS.map((ext) => file + ext).filter((name) => stayed.includes(name))))];
 };
 
 /**

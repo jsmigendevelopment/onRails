@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { safeEnv, tmp } from "./helpers.mjs";
-import { isVitest } from "../../.agents/skills/pr-review/scripts/red-on-main-plan.mjs";
+import { isVitest, read } from "../../.agents/skills/pr-review/scripts/red-on-main-plan.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/pr-review/scripts/red-on-main.mjs", import.meta.url));
 const NODE_TEST = `import { test } from "node:test";\nimport assert from "node:assert/strict";\n`;
@@ -242,4 +242,42 @@ test("AC-815-2: WHEN a line is `import` and 40,000 spaces THEN it is classified 
     isVitest(text);
     assert.ok(performance.now() - start < 100, `took ${Math.round(performance.now() - start)} ms`);
   }
+});
+
+// #846: three edges of the reader and the helper caveat that no real file hits. IDs follow the issue's item numbers.
+test("AC-846-2: WHEN a file holds 30,000 strings THEN read() takes time linear in its size (under 1 s), and still keeps a module name after import", () => {
+  const many = `${"x = 'a';\n".repeat(30000)}import y from "vitest";\n`;
+  const start = performance.now();
+  const { src } = read(many);
+  const took = performance.now() - start;
+  assert.ok(took < 1000, `took ${Math.round(took)} ms`);
+  assert.match(src, /import y from "vitest"/);
+  assert.equal(isVitest(many), true);
+  assert.match(read(`import   \n  "node:test"`).src, /"node:test"/, "whitespace between the keyword and the string still keeps it");
+});
+
+test("AC-846-3: WHEN `${` is nested 4,000 deep THEN reading does not throw, and the file is run, not skipped as Vitest", () => {
+  const deep = (n) => `import { it } from "vitest";\nconst x = ${"`${".repeat(n)}1${"}`".repeat(n)};\n`;
+  assert.doesNotThrow(() => isVitest(deep(4000)));
+  assert.equal(isVitest(deep(4000)), false, "past the depth cap the reading cannot be trusted, so the file runs");
+  assert.equal(isVitest(deep(100)), true, "a normal nesting is still read");
+});
+
+
+test("AC-846-4: WHEN a new test requires the changed helper without its extension, or imports it with a query, THEN its green row still says the helper ran as main has it", () => {
+  const cjs = (body) => `const { test } = require("node:test");\nconst assert = require("node:assert/strict");\n${body}\n`;
+  const esm = (body) => `${NODE_TEST}${body}\n`;
+  const caveat = (helper, user) => new RegExp(`^\\| AC-9-9 \\| green on base \\(it imports ${helper.replace(/\./g, "\\.")}, which ran as main has it, not as the head changed it\\) \\| ${user.replace(/\./g, "\\.")} \\|$`);
+  // An extensionless require() finds a .js file, and a package.json beside the tests makes it CommonJS.
+  const cjsHelper = cjs('exports.same = (a, b) => a == b;\ntest("AC-1-1: same", () => assert.ok(exports.same(1, 1)));');
+  const cjsFixed = cjsHelper.replace("a == b", "a === b");
+  const bare = cjs('const { same } = require("./check.test");\ntest("AC-9-9: same value", () => assert.ok(same(1, 1)));');
+  const a = run(fixture({ main: { "test/package.json": "{\"type\":\"commonjs\"}\n", "test/check.test.js": cjsHelper }, head: { "test/check.test.js": cjsFixed, "test/new.test.js": bare } }));
+  assert.match(row(a, "AC-9-9"), caveat("test/check.test.js", "test/new.test.js"), a.stdout);
+  assert.match(a.stdout, /test\/new\.test\.js: imports test\/check\.test\.js, a test file the head changed/);
+  // import() takes a query: the file is the same one.
+  const esmHelper = esm('export const same = (a, b) => a == b;\ntest("AC-1-1: same", () => assert.ok(same(1, 1)));');
+  const queried = esm('import { same } from "./check.test.mjs?x#y";\ntest("AC-9-9: same value", () => assert.ok(same(1, 1)));');
+  const b = run(fixture({ main: { "test/check.test.mjs": esmHelper }, head: { "test/check.test.mjs": esmHelper.replace("a == b", "a === b"), "test/new.test.mjs": queried } }));
+  assert.match(row(b, "AC-9-9"), caveat("test/check.test.mjs", "test/new.test.mjs"), b.stdout);
 });
