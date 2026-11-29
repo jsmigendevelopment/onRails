@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-11-29T00:13:47.418Z",
+  "issue": null,
+  "pr": 777,
+  "sha": "91cb6a8b99e34b8a4f2d3d136bec46f65874a86f",
+  "job": "carry-review",
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "unknown",
+  "round": 3,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 0,
+  "model_from": "the session shows the model id but no effort level"
+}

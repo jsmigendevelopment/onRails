@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-11-29T03:27:35.734Z",
+  "issue": 803,
+  "pr": 810,
+  "sha": "a940e376f9b9fd364ec165380d6b38fff3fd3e63",
+  "job": "build",
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "outcome": "finished",
+  "started": "2026-11-29T03:16:00Z"
+}
