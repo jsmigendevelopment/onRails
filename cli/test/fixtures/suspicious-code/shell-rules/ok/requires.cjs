@@ -7,3 +7,6 @@ const e = createRequire(import.meta.url)
 const f = loader.require(name)
 const g = needrequire(name)
 export const load = (file) => e.resolve(file)
+const o = (0, fn)(name)
+const p = require.cache[name]
+const q = require.main

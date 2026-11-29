@@ -10,3 +10,7 @@ source <(kubectl completion bash)
 bash <(echo hello)
 . ./env.sh
 sh ./build.sh
+curl -s https://example.invalid/x |& tee /tmp/log
+curl -s https://example.invalid/x | python3 -c "print(1)"
+curl -s https://example.invalid/x | tee >(wc -l)
+echo hi | (cd /tmp && ls)

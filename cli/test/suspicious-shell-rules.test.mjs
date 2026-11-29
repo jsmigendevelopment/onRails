@@ -3,7 +3,7 @@
 // (cli/test/fixtures/suspicious-code/shell-rules/fail); what looks the same and is fine is in .../ok.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
@@ -33,11 +33,12 @@ test("AC-882-1: WHEN a shell file or a file of unknown type runs eval on a strin
   const want = [
     ...rows("eval-forms.sh", [3, 4, 5, 6, 7]),
     // A line that pipes to a shell is flagged by the old rule too: every row here is new or kept.
-    ...rows("download-run.sh", [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14]),
+    ...rows("download-run.sh", [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 20, 21, 22, 23, 24, 25, 26, 27, 28]),
+    ...rows("crlf.sh", [2, 4]),
     ...rows("Dockerfile", [3, 4]),
     ...rows("workflow.yml", [5]),
   ].sort();
-  assert.deepEqual(byFile(["eval-forms.sh", "download-run.sh", "Dockerfile", "workflow.yml"]), want);
+  assert.deepEqual(byFile(["eval-forms.sh", "download-run.sh", "crlf.sh", "Dockerfile", "workflow.yml"]), want);
 });
 
 test("AC-882-1: WHEN a script only downloads to a file, greps for sh, or follows a YAML block scalar with a shell THEN it passes", () => {
@@ -47,7 +48,7 @@ test("AC-882-1: WHEN a script only downloads to a file, greps for sh, or follows
 });
 
 test("AC-882-2: WHEN a script calls require with a variable, a concatenation, a template or a call THEN it fails at that line", () => {
-  assert.deepEqual(byFile(["require-forms.cjs"]), rows("require-forms.cjs", [2, 3, 4, 5, 6, 7, 8, 9]).sort());
+  assert.deepEqual(byFile(["require-forms.cjs"]), rows("require-forms.cjs", [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]).sort());
 });
 
 test("AC-882-2: WHEN every require has one plain string, or the word is require() in prose, resolve, a method or part of a name THEN it passes", () => {
@@ -59,7 +60,7 @@ test("AC-882-2: WHEN every require has one plain string, or the word is require(
 test("AC-882-3: WHEN a Ruby or Perl file (by extension or #! line) runs eval, instance_eval or class_eval on a string THEN it fails at that line", () => {
   const want = [
     ...rows("eval.rb", [2, 3, 4, 5, 6, 7, 10, 11]),
-    ...rows("eval.pl", [2, 3, 4, 5, 6]),
+    ...rows("eval.pl", [2, 3, 4, 5, 6, 7, 8]),
     ...rows("tool-ruby", [2]),
     ...rows("tool-perl", [2]),
   ].sort();
@@ -93,4 +94,22 @@ test("AC-882-4: WHEN each new rule's fixture is repeated into one line of 100 KB
   const seconds = (Date.now() - start) / 1000;
   assert.equal(r.status, 1, r.err);
   assert.ok(seconds < 5, `${seconds} s`);
+});
+
+test("AC-882-4: WHEN a file is 1 MB of blanks, newlines or tabs, or of one word and a blank, THEN each file is scanned in under a second", () => {
+  const dir = tmp("onrails-suspicious-");
+  const runs = { blanks: " ", newlines: "\n", tabs: "\t", "carriage-returns": "\r\n", "dots-and-blanks": ". ", "pipes-and-blanks": "| ", "slashes-and-blanks": "/* ", "parens-and-blanks": "( " };
+  const unit = (name) => (name === "dots-and-blanks" ? "a. " : runs[name]);
+  for (const ext of ["js", "sh", "rb", "pl"]) {
+    for (const name of Object.keys(runs)) {
+      const one = join(dir, `${name}-${ext}`);
+      mkdirSync(one);
+      const text = unit(name).repeat(Math.ceil(1_000_000 / unit(name).length));
+      writeFileSync(join(one, `x.${ext}`), `${text}\n`);
+      const start = Date.now();
+      scan(one);
+      const seconds = (Date.now() - start) / 1000;
+      assert.ok(seconds < 1, `${name} .${ext}: ${seconds} s`);
+    }
+  }
 });
