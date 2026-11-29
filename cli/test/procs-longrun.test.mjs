@@ -1,6 +1,6 @@
 // Tests for the PreToolUse guard (#842): a long-running Bash command that isn't started through the process registry is
 // blocked, with the exact registry command to use, and an ordinary short command is never touched. The recognizer is
-// procs-longrun.mjs; the hook is `procs.mjs guard`, wired for Claude Code and Codex.
+// the shell reader (procs-records.mjs) and classifier (procs-stop.mjs); the hook is `procs.mjs guard`, wired for Claude Code and Codex.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
