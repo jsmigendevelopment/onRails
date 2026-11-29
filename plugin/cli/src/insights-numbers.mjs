@@ -10,10 +10,12 @@ const SKILLS = { "review-code": "pr-review", "review-security": "pr-security" };
 const time = (r) => Date.parse(r.at);
 const own = (records) => records.filter((r) => r.source !== "board");
 
-/** The review job record a review record belongs to: same pull request and sha. Null when there is none. */
+/** The review job record a review record belongs to: same pull request and sha. One sha can have a review-code and a review-security job, so the latest job not after the review wins, else the first. Null when there is none. */
 function reviewJob(review, records) {
   if (review.pr == null) return null;
-  return records.filter((r) => r.kind === "job" && /^review-/.test(r.job ?? "") && r.pr === review.pr && r.sha === review.sha).at(-1) ?? null;
+  const jobs = records.filter((r) => r.kind === "job" && /^review-/.test(r.job ?? "") && r.pr === review.pr && r.sha === review.sha);
+  const before = jobs.filter((r) => time(r) <= time(review));
+  return before.reduce((best, r) => (time(r) >= time(best) ? r : best), before[0]) ?? jobs[0] ?? null;
 }
 
 /** Reviews and rejections (verdict changes) per skill, model and effort, carried reviews left out. A review record rarely names its job, so the job record fills it in. */

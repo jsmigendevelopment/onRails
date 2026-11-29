@@ -2,9 +2,9 @@
 // onRails wastes time or quality, from the records in docs/insights/ of one repo, or of every onRails repo under a
 // folder. It only reads: the one file it writes is the --json file you name, and never a record. `insights --week`
 // is the weekly report (insights-week.mjs). The numbers are in insights-numbers.mjs; the records' format, and the
-// check that a file is one, in insights-record.mjs. Exit 2: a bad argument.
+// check that a file is one, in insights-record.mjs. Exit 2: a bad argument, or a folder or file it cannot read or write.
 import { execFileSync } from "node:child_process";
-import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { numbers } from "./insights-numbers.mjs";
 import { timeText, validate } from "./insights-record.mjs";
@@ -39,6 +39,9 @@ function parse(argv) {
 const isDir = (path) => {
   try { return lstatSync(path).isDirectory(); } catch { return false; } // a missing path, or a link, is no folder
 };
+const isLink = (path) => {
+  try { return lstatSync(path).isSymbolicLink(); } catch { return false; }
+};
 const exists = (path) => {
   try { return lstatSync(path) !== undefined; } catch { return false; }
 };
@@ -61,7 +64,8 @@ export function readRepo(root, since) {
   const base = join(root, "docs", "insights");
   const records = [];
   let skipped = 0;
-  if (!isDir(base)) return { records, skipped };
+  // Every part under the repo must be a real folder: a linked docs folder would read records from outside the repo.
+  if (!isDir(join(root, "docs")) || !isDir(base)) return { records, skipped };
   for (const day of readdirSync(base, { withFileTypes: true })) {
     if (day.isDirectory() && DAY.test(day.name) && (since === undefined || day.name >= since)) {
       for (const name of readdirSync(join(base, day.name)).filter((n) => n.endsWith(".json"))) {
@@ -134,6 +138,36 @@ function report(repos, n, since, root) {
 /** True for a path inside a docs/insights/ folder: a record's folder is the writers' alone. */
 const inRecords = (path) => path.split(sep).some((part, i, parts) => part === "insights" && parts[i - 1] === "docs");
 
+/** Where a write to this path would land: links followed, also a dangling one, and the folders that don't exist yet. */
+function landing(path, hops = 0) {
+  try {
+    return realpathSync(path);
+  } catch {
+    const parent = dirname(path);
+    if (parent === path) return path;
+    const real = landing(parent, hops);
+    try {
+      return hops < 40 ? landing(resolve(real, readlinkSync(path)), hops + 1) : join(real, basename(path));
+    } catch {
+      return join(real, basename(path)); // not a link: the file isn't there yet
+    }
+  }
+}
+
+/** True when a write to `path` would land in a docs/insights/ folder, by its name, or by where links lead (a linked folder or record file). */
+function intoRecords(path, repos) {
+  const real = landing(path);
+  if (inRecords(path) || inRecords(real)) return true;
+  return repos.some((r) => {
+    try {
+      const base = realpathSync(join(r.path, "docs", "insights"));
+      return real === base || real.startsWith(base + sep);
+    } catch {
+      return false; // the repo has no records folder
+    }
+  });
+}
+
 /** Writes the dataset. */
 function writeJson(path, repos, n) {
   const data = { repos: repos.map((r) => ({ name: r.name, path: r.path, records: r.records.length, skipped: r.skipped })), records: repos.flatMap((r) => r.records), numbers: n };
@@ -141,22 +175,46 @@ function writeJson(path, repos, n) {
   writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
 }
 
+const isFolder = (path) => {
+  try { return statSync(path).isDirectory(); } catch { return false; }
+};
+const fail = (message) => (process.stderr.write(`insights: ${message}\n`), 2);
+/** The one-line reason a file system call failed. */
+const why = (err) => `${err.path ?? "a path"}: ${err.code ?? err.message}`;
+
+/** Finds the repos and reads their records. A folder that can't be read throws, for main to say in one line. */
+function load(opts, where) {
+  const paths = opts.all !== undefined ? findRepos(where) : [where];
+  return paths.map((path) => ({ name: basename(path), path, ...readRepo(path, opts.since) }));
+}
+
 /** Prints the summary the arguments ask for; returns the exit code. */
 export function main(argv) {
   const opts = parse(argv);
   if (typeof opts === "string") return process.stderr.write(`insights: ${opts}\n${USAGE}\n`), 2;
   const json = opts.json === undefined ? undefined : resolve(opts.json);
-  if (json !== undefined && inRecords(json)) return process.stderr.write("insights: --json never writes inside docs/insights/; name another file.\n"), 2;
+  if (json !== undefined && inRecords(json)) return fail("--json never writes inside docs/insights/; name another file.");
+  if (json !== undefined && isFolder(json)) return fail(`--json ${json} is a folder; name a file`);
   const root = opts.all === undefined && opts.dir === undefined ? repoRoot() : null;
   if (opts.all === undefined && opts.dir === undefined && root === null) {
     return process.stderr.write(`insights: this folder is in no repo; name a folder, or use --all\n${USAGE}\n`), 2;
   }
   const where = resolve(opts.all ?? opts.dir ?? root);
-  if (!isDir(where)) return process.stderr.write(`insights: ${where} isn't a folder\n`), 2;
-  const paths = opts.all !== undefined ? findRepos(where) : [where];
-  const repos = paths.map((path) => ({ name: basename(path), path, ...readRepo(path, opts.since) }));
+  if (isLink(where)) return fail(`${where} is a link, not a folder; name the folder it points to`);
+  if (!isDir(where)) return fail(`${where} isn't a folder`);
+  let repos;
+  try {
+    repos = load(opts, where);
+  } catch (err) {
+    return fail(`can't read ${why(err)}`);
+  }
+  if (json !== undefined && intoRecords(json, repos)) return fail("--json never writes inside docs/insights/; name another file.");
   const n = numbers(repos);
+  try {
+    if (json !== undefined) writeJson(json, repos, n);
+  } catch (err) {
+    return fail(`can't write ${why(err)}`);
+  }
   process.stdout.write(report(repos, n, opts.since, where));
-  if (json !== undefined) writeJson(json, repos, n);
   return 0;
 }
