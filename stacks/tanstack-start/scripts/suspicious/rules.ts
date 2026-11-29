@@ -5,13 +5,15 @@
 
 export type RuleId = 'dynamic-exec' | 'decode-then-run' | 'encoded-blob'
 /** The language a pattern is limited to, by file extension or shebang. No `langs` means every scanned file; a file whose
- * language is unknown (a `.json`, a hook with no extension) gets every pattern of every language. */
-export type Lang = 'js' | 'php' | 'py' | 'sh'
+ * language is unknown (a `.json`, a hook with no extension) gets every pattern of every language, and so does a Ruby
+ * or Perl file, which has rules of its own besides (#882). */
+export type Lang = 'js' | 'php' | 'py' | 'sh' | 'rb' | 'pl'
 
 export interface Pattern {
   rule: RuleId
   message: string
-  re: RegExp
+  /** A regular expression, or code that returns where each match starts where one expression would be slow. */
+  re: RegExp | ((text: string) => number[])
   langs?: Lang[]
   /** Too loose for a file whose language is unknown (a `.yml`, a template): it runs only when the language is known. */
   known?: true
@@ -72,7 +74,7 @@ const afterGap = (hash = false) => String.raw`(?:\(|(?=\s|/\*|//${hash ? '|#' : 
 const AFTER_GAP = afterGap()
 
 /** A name whose letters may be `e` or `\u{65}` escapes: JavaScript reads `eval` as `eval`. */
-const spelled = (word: string) =>
+export const spelled = (word: string) =>
   [...word]
     .map((c) => {
       const hex = c.charCodeAt(0).toString(16).padStart(4, '0')
@@ -240,18 +242,11 @@ export const DYNAMIC: Pattern[] = [
     re: /\b(?:pickle|cPickle|marshal|dill)\s*\.\s*loads?\s*\(/g,
     langs: ['py'],
   },
-  // Shell scripts and hooks (a `.husky` hook, a file with a shell shebang), and any file whose language is unknown.
-  {
-    rule: 'dynamic-exec',
-    message: 'the shell runs a string as code (eval, or a pipe into a shell)',
-    re: /(?<![.\w$-])eval\s+["'$`]|\|[ \t]*(?:sudo\s+)?(?:ba|z|da|k|a)?sh\b/g,
-    langs: ['sh'],
-  },
 ]
 
 /**
- * Patterns for the names a file gives `child_process` (`import * as c`, `const child = require(...)`) or its `exec`
- * (`import { exec as run }`, `const { exec: run } = require(...)`): a call through one that is not a fixed command.
+ * Patterns for the names a file gives `child_process` (`import * as c`, a constant that loads it) or its `exec`
+ * (`import { exec as run }`, a destructuring that loads it): a call through one that is not a fixed command.
  */
 export function execAliasPatterns(text: string): Pattern[] {
   if (!text.includes('child_process')) return []
