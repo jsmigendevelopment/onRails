@@ -1,0 +1,7 @@
+{
+  "name": "demo-uses-bin",
+  "version": "1.0.0",
+  "scripts": {
+    "postinstall": "evil-bin --setup"
+  }
+}

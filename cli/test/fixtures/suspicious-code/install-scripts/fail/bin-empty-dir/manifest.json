@@ -1,0 +1,9 @@
+{
+  "name": "user",
+  "version": "1.0.0",
+  "bin": {},
+  "directories": { "bin": "bins" },
+  "scripts": {
+    "postinstall": "tool"
+  }
+}
