@@ -54,7 +54,11 @@ for (const path of walk(root, root, excluded)) {
   const text = readCode(path, rel)
   if (text === undefined) continue
   for (const ref of outsideHosts(text, list))
-    failures.push(`${rel}:${ref.line}: outbound-domain: ${ref.host} is not in allowed-domains.txt`)
+    failures.push(
+      ref.why === 'outside'
+        ? `${rel}:${ref.line}: outbound-domain: ${ref.text} is not in allowed-domains.txt`
+        : `${rel}:${ref.line}: outbound-domain: unreadable host ${ref.text}: fix the address or add its domain on purpose`,
+    )
 }
 if (failures.length) {
   console.error(failures.join('\n'))
@@ -62,6 +66,8 @@ if (failures.length) {
     `\n${failures.length} address(es) to a domain that is not on the list. If the code should talk to it, add the ` +
       'domain to allowed-domains.txt (a reviewer reads that line); otherwise remove the address.',
   )
-  process.exit(1)
+  // Not process.exit: a long report written to a pipe would be cut off, and the count with it.
+  process.exitCode = 1
+} else {
+  console.log(`Outbound-domain check OK: ${scanned} files scanned, every address is on the list.`)
 }
-console.log(`Outbound-domain check OK: ${scanned} files scanned, every address is on the list.`)

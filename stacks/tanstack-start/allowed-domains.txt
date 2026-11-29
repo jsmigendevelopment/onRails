@@ -8,6 +8,7 @@ api.cloudflare.com
 challenges.cloudflare.com
 cloudflareinsights.com
 static.cloudflareinsights.com
+# Trusted whole: anyone can publish a Worker on *.workers.dev, so this line allows code to reach any of them.
 *.workers.dev
 *.cloudflareaccess.com
 
@@ -17,16 +18,10 @@ img.clerk.com
 accounts.dev
 
 # Where the kit's own tools read from: the repository host, schema files and the XML name spaces in markup.
+# Trusted whole too: anyone can publish files on github.com and unpkg.com. Narrow these if the app does not need them.
 github.com
 unpkg.com
 ui.shadcn.com
 schema.org
 www.w3.org
 www.sitemaps.org
-
-# Made-up hosts the pack's own tests feed to the code, never contacted: a private address, a one-word host, a real-looking
-# name, and a look-alike that the origin check must refuse.
-192.168.1.20
-x
-app.example.dev
-pr-12-app-test.acme.workers.dev.evil.com
