@@ -94,9 +94,14 @@ console.log("9.9.9");
 
 // A folder of links to every tool in the system folders except go and gofmt.
 function systemWithoutGo() {
-  const dir = tmp("onrails-nogo-");
+  const dir = tmp("onrails-nogo-"), linked = new Set(["go", "gofmt"]);
+  // /bin is /usr/bin on most systems: each name is linked once, even when a link in the folder points nowhere.
   for (const from of ["/usr/bin", "/bin"]) {
-    for (const name of readdirSync(from)) if (!["go", "gofmt"].includes(name) && !existsSync(join(dir, name))) symlinkSync(join(from, name), join(dir, name));
+    for (const name of readdirSync(from)) {
+      if (linked.has(name)) continue;
+      linked.add(name);
+      symlinkSync(join(from, name), join(dir, name));
+    }
   }
   return dir;
 }
