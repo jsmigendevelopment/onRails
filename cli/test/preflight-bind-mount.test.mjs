@@ -31,10 +31,10 @@ test("AC-284-1: WHEN the pull-request check runs THEN its check job bind-mounts 
   assert.ok(exported > mount, "the folder is exported after it is mounted");
   assert.ok(tests > exported, "the mount is made before the test step");
   assert.match(check, /base="\$RUNNER_TEMP\/onrails-bind"/, "the folders are in the runner's temp folder");
-  // The check's trigger, permissions and secrets are unchanged, and the mount is not made in the plugin job.
+  // The check's trigger is unchanged, its permissions are exactly read-only contents (#817), it has no secrets, and the mount is not made in the plugin job.
   const file = text(".github/workflows/check-skills.yml");
-  assert.match(file, /^on:\n {2}push:\n {4}branches: \[main\]\n {2}pull_request:\njobs:/m, "the trigger is as it was");
-  assert.doesNotMatch(file, /permissions:|secrets\.|id-token/);
+  assert.match(file, /^on:\n {2}push:\n {4}branches: \[main\]\n {2}pull_request:\npermissions:\n {2}contents: read\njobs:/m, "the trigger is as it was, then exactly the least-privilege block");
+  assert.doesNotMatch(file, /secrets\.|id-token/);
   assert.doesNotMatch(job("plugin"), /mount/);
 });
 
