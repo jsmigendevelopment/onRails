@@ -5,7 +5,9 @@
 //   node machine.mjs check [--kind builder|reviewer|browser] [--running <n>] [--yes] [--json]
 //        Under min_free_ram_gb it runs `procs.mjs stop worktrees` and `stop stale`, reads the RAM again, and if it is still under
 //        prints "wait" (or "run fewer", when --running says something of ours is running) and exits 1: start nothing. A reviewer
-//        or a browser also waits when --running (how many of them are in flight) has reached max_parallel_previews.
+//        or a browser also waits when --running (how many of them are in flight) has reached max_parallel_previews. Without
+//        --running a reviewer or a browser counts the preview servers in the registry itself (#849): the live records whose
+//        command names a port of the review pool. Where it can't read the registry it says wait, and --running says the number.
 //        --yes goes to the worktree sweep (On Full). Without it the sweep lists what it found and stops nothing.
 //   node machine.mjs report      free RAM next to the budget, `procs.mjs list`, and `procs.mjs stop worktrees` (it only lists):
 //        what /back, the end of /afk and the retro say. A leftover is a retro finding.
@@ -17,8 +19,9 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { machineLines } from "./preflight-output.mjs";
 import { main as procs } from "./procs.mjs";
+import { survey } from "./procs-records.mjs";
 import { readBudget } from "./procs-store.mjs";
-import { floorGb, freeRamGb } from "./procs-sys.mjs";
+import { floorGb, freeRamGb, realSys } from "./procs-sys.mjs";
 
 const PROCS = "node .agents/skills/ask/scripts/procs.mjs";
 const KINDS = ["builder", "reviewer", "browser"];
@@ -28,9 +31,36 @@ const USAGE = "Usage: machine.mjs check [--kind builder|reviewer|browser] [--run
 const freeText = (n) => `${floorGb(n).toFixed(1)} GB`;
 const budgetText = (n) => `${Math.abs(n * 10 - Math.round(n * 10)) < 1e-9 ? n.toFixed(1) : String(n)} GB`;
 
-/** The verdict for starting one more `kind`: { go, say } and the lines the sweep printed (ran). sweep(argv) runs procs.mjs and returns its lines. */
-export async function check({ budget, free, kind = "builder", running = 0, yes = false, sweep }) {
+// The ports a command line names: `--port 4220`, `--port=4220` or `-p 4220`.
+const portsOf = (command) => [...String(command ?? "").matchAll(/(?:^|\s)(?:--port|-p)(?:=|\s+)(\d{2,5})(?=\s|$)/g)].map((m) => Number(m[1]));
+
+/**
+ * The preview servers the registry holds alive (#849): records that are no watcher, whose command names a port of the review
+ * pool ("from-to"), which is where a reviewer starts its preview (`qa` step 1). { count, stale } (stale: owner gone or past
+ * its time, still running), or null when the process list can't be read. sys and dir are for tests.
+ */
+export function countPreviews(pool, { sys = realSys(), dir = process.cwd() } = {}) {
+  const seen = survey(sys, dir, { session: null, agent: null });
+  if (!seen) return null;
+  const [from, to] = pool.split("-").map(Number);
+  const previews = seen.filter((r) => r.kind !== "watcher" && portsOf(r.command).some((p) => p >= from && p <= to));
+  return { count: previews.length, stale: previews.filter((r) => r.stale).length };
+}
+
+/**
+ * The verdict for starting one more `kind`: { go, say, running } and the lines the sweep printed (ran). sweep(argv) runs procs.mjs
+ * and returns its lines. running is how many reviewers and browser checks are in flight; left out, a reviewer or a browser asks
+ * count(pool) for the previews in the registry (a builder starts no preview, so it counts none), and when that can't tell it waits.
+ */
+export async function check({ budget, free, kind = "builder", running, count, yes = false, sweep }) {
   const min = budget.min_free_ram_gb, max = budget.max_parallel_previews, ran = [];
+  let stale = 0;
+  if (running === undefined && kind !== "builder" && count) {
+    const counted = count(budget.review_ports);
+    if (!counted) return { go: false, say: `wait: can't read the process registry here, so the previews running can't be counted. Start no ${kind} now, or say how many run with --running <n>.`, ran, running: null };
+    ({ count: running, stale } = counted);
+  }
+  running ??= 0;
   let now = free();
   if (min > 0 && now < min) {
     for (const argv of [["stop", "worktrees", ...(yes ? ["--yes"] : [])], ["stop", "stale"]]) ran.push(...await sweep(argv));
@@ -40,12 +70,13 @@ export async function check({ budget, free, kind = "builder", running = 0, yes =
   if (min > 0 && now < min) {
     const verb = running > 0 ? "run fewer" : "wait";
     const why = running > 0 ? `${running} running: let one finish first` : "check again in a few minutes";
-    return { go: false, say: `${verb}: ${room}. Start no ${kind} now (${why}).`, ran };
+    return { go: false, say: `${verb}: ${room}. Start no ${kind} now (${why}).`, ran, running };
   }
   if (kind !== "builder" && max > 0 && running >= max) {
-    return { go: false, say: `wait: ${running} reviewers or browser checks are running, and max_parallel_previews is ${max} (${budget.from}). Start the next when one ends.`, ran };
+    const clear = stale ? ` ${stale} of them ${stale === 1 ? "is" : "are"} stale: \`${PROCS} stop stale\` clears ${stale === 1 ? "it" : "them"}.` : "";
+    return { go: false, say: `wait: ${running} reviewers or browser checks are running, and max_parallel_previews is ${max} (${budget.from}). Start the next when one ends.${clear}`, ran, running };
   }
-  return { go: true, say: `ok: ${room}. A ${kind} can start.`, ran };
+  return { go: true, say: `ok: ${room}. A ${kind} can start.`, ran, running };
 }
 
 // Whether nothing listens on the port: it binds 127.0.0.1 for a moment.
@@ -91,16 +122,16 @@ export async function main(argv, { log = console.log, ...deps } = {}) {
     else if (["--yes", "--json"].includes(rest[i])) flags[rest[i].slice(2)] = true;
     else return log(`Unknown option: ${rest[i]}\n${USAGE}`), 2;
   }
-  const running = flags.running === undefined ? 0 : Number(flags.running);
-  if (!["check", "report", "port"].includes(cmd) || (flags.kind !== undefined && !KINDS.includes(flags.kind)) || !(Number.isInteger(running) && running >= 0)) return log(USAGE), 2;
-  const all = { budget: readBudget(process.cwd()), free: () => freeRamGb(), sweep: viaProcs, ...deps };
+  const running = flags.running === undefined ? undefined : Number(flags.running);
+  if (!["check", "report", "port"].includes(cmd) || (flags.kind !== undefined && !KINDS.includes(flags.kind)) || !(running === undefined || (Number.isInteger(running) && running >= 0))) return log(USAGE), 2;
+  const all = { budget: readBudget(process.cwd()), free: () => freeRamGb(), sweep: viaProcs, count: countPreviews, ...deps };
   if (cmd === "port") {
     const port = await (deps.pick ?? pickPort)(all.budget.review_ports);
     return log(port ? String(port) : `wait: no port is free in the review pool ${all.budget.review_ports} (review_ports, ${all.budget.from}). Start no preview now.`), port ? 0 : 1;
   }
   if (cmd === "report") return (await report(all)).forEach((l) => log(l)), 0;
-  const { go, say, ran } = await check({ ...all, kind: flags.kind, running, yes: flags.yes });
-  if (flags.json) return log(JSON.stringify({ go, say, ran, budget: all.budget, freeGb: floorGb(all.free()) }, null, 2)), go ? 0 : 1;
+  const { go, say, ran, running: counted } = await check({ ...all, kind: flags.kind, running, yes: flags.yes });
+  if (flags.json) return log(JSON.stringify({ go, say, ran, running: counted, budget: all.budget, freeGb: floorGb(all.free()) }, null, 2)), go ? 0 : 1;
   for (const l of [...ran, say]) log(l);
   return go ? 0 : 1;
 }

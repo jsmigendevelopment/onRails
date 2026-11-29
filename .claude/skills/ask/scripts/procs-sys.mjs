@@ -8,8 +8,9 @@
 //   macAcls(paths) on macOS a Map of each path to the accounts its ACL lets write it, or null (procs-path.mjs); null elsewhere
 //   winAcls(paths) on Windows a Map of each path to { owned, writers, heirs, movers } (procs-winacl.mjs); null off Windows
 //   fresh() drops the Windows process list, so the next info() or table() reads it again
-//   cwds() on Linux a Map of each process's working folder from /proc (a removed folder reads "<path> (deleted)"), only
-//   for the processes this user may read; null elsewhere, where the caller reads the command line instead (#842)
+//   cwds() a Map of each process's working folder, only for the processes this user may read: on Linux from /proc (a
+//   removed folder reads "<path> (deleted)"), on macOS from one `/usr/sbin/lsof -a -d cwd -Fpn` (#849); null on Windows
+//   and anywhere else, and on macOS when lsof is missing or fails: "can't tell", and the caller changes nothing (#842)
 //   ages(pids) a Map of pid -> seconds since it started, or null when it can't tell
 //   fsType(path) on Linux the file system a real folder is on, from /proc/self/mountinfo (null when it can't tell);
 //   undefined elsewhere
@@ -18,7 +19,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, constants, existsSync, openSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { freemem, homedir, userInfo } from "node:os";
-import { macAclText } from "./procs-path.mjs";
+import { macAclText, parseLsofCwds } from "./procs-path.mjs";
 import { readWinAcls } from "./procs-winacl.mjs";
 
 /**
@@ -71,7 +72,7 @@ export function realSys({ platform = process.platform, run, fullPath = false } =
     },
     info: (pids) => (platform === "win32" ? windowsInfo(snapshot(), pids) : posixInfo(out, pids)),
     table: () => (platform === "win32" ? snapshot()?.map(({ pid, ppid, args }) => ({ pid, ppid, pgid: null, args })) ?? null : posixTable(out)),
-    cwds: () => (platform === "linux" ? procCwds() : null),
+    cwds: () => (platform === "linux" ? procCwds() : platform === "darwin" ? lsofCwds(run) : null),
     ages: (pids) => (platform === "win32" ? windowsAges(snapshot(), pids, Date.now()) : posixAges(out, pids)),
     // Drops the process list, so the next info() or table() reads what is there now: a stop calls it before it checks,
     // since a prompt can sit open for minutes while a PID is reused (#248).
@@ -103,6 +104,16 @@ function procCwds() {
     try { map.set(Number(name), readlinkSync(`/proc/${name}/cwd`)); } catch { /* gone, or not this user's */ }
   }
   return map;
+}
+
+// macOS (#849): every process's working folder from one lsof start, by its full path (never PATH, which a project could put
+// first). lsof exits 1 when it could not read some process, as it does for another user's, so 0 and 1 both count; a missing
+// lsof, any other status, a timeout or an empty list is "can't tell" (null), never a guess.
+function lsofCwds(run) {
+  const r = run("/usr/sbin/lsof", ["-a", "-d", "cwd", "-Fpn"], { encoding: "utf8", timeout: 15000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+  if (r.error || ![0, 1].includes(r.status) || typeof r.stdout !== "string") return null;
+  const map = parseLsofCwds(r.stdout);
+  return map.size ? map : null;
 }
 
 /** Seconds from ps's elapsed time, `[[dd-]hh:]mm:ss`; null for anything else. */
