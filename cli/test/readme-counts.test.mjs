@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { safeEnv } from "./helpers.mjs";
+import { ENTRY_SKILLS } from "../src/global.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const read = (path) => readFileSync(join(REPO, path), "utf8");
@@ -32,6 +33,8 @@ function treeCounts() {
   const agents = read("AGENTS.md");
   const skills = dirs(".agents/skills").filter((n) => existsSync(join(REPO, ".agents/skills", n, "SKILL.md")));
   const entry = dirs("plugin/skills");
+  // #813: the entry skills are the plugin's skill folders except `update`, which the README names apart ("the four entry skills, `update` and ...").
+  const entryNames = entry.filter((n) => n !== "update").sort();
   const packs = dirs("stacks").filter((n) => !n.endsWith("-addons"));
   const stubs = packs.filter((n) => existsSync(join(REPO, "stacks", n, "PACK.md")) && /^# Stub pack/.test(read(`stacks/${n}/PACK.md`)));
   const contract = section(agents, "The check contract").split("\n").filter((l) => /^\| `/.test(l));
@@ -39,6 +42,7 @@ function treeCounts() {
     evals: evalCounts(),
     skills,
     entry: entry.length,
+    entryNames,
     rules: section(agents, "Standing rules").match(/^\d+\. /gm).length,
     alwaysStop: section(agents, "Always stop and ask the person before").match(/^- /gm).length,
     providers: readdirSync(join(REPO, ".agents/skills/secrets/providers")).filter((f) => f.endsWith(".md")).length,
@@ -90,6 +94,33 @@ function contractProblems(text, t) {
   return [said !== named && `check contract: the README says ${m[1]} commands but names ${named}`, said !== t.commands && `check contract: the README says ${m[1]} commands but AGENTS.md has ${t.commands}`].filter(Boolean);
 }
 
+/** #813: the quick-start heading ("The four commands"), its table rows and every "the four entry skills" sentence must name
+ * the entry skills the plugin ships, apart from `update`. A statement the README stops making is reported, not skipped. */
+function entryProblems(text, t) {
+  const want = t.entryNames;
+  const say = (v) => WORDS[v] ?? Number(v);
+  const problems = [];
+  const heading = [...text.matchAll(/^## [^\n]*?The (\w+) commands$/gm)];
+  if (heading.length === 0) problems.push('the README no longer states the quick-start heading ("## The four commands"): update this test with the new wording');
+  for (const [, n] of heading) if (say(n) !== want.length) problems.push(`the quick-start heading says ${n} commands but the plugin has ${want.length} entry skills (${want.join(", ")})`);
+  const rows = [...text.matchAll(/^\| \[`\/(\w+)`\]\([^)]*\) · `\$(\w+)` \|/gm)];
+  if (rows.length === 0) problems.push("the README no longer lists the commands as quick-start rows (`| [`/idea`](...) · `$idea` | ...`): update this test with the new wording");
+  const typed = rows.map((r) => r[1]).sort();
+  if (rows.length > 0 && typed.join() !== want.join()) problems.push(`the quick-start table lists [${typed.join(", ")}] but the entry skills are [${want.join(", ")}]`);
+  for (const [, slash, dollar] of rows) if (slash !== dollar) problems.push(`a quick-start row types /${slash} for Claude Code but $${dollar} for Codex`);
+  const tree = [...text.matchAll(/the (\w+) entry skills, `update` and a copy/g)];
+  if (tree.length === 0) problems.push('the README no longer states the plugin line in the folder tree ("the four entry skills, `update` and a copy ..."): update this test with the new wording');
+  for (const [, n] of tree) if (say(n) !== want.length) problems.push(`the plugin line says ${n} entry skills but the plugin has ${want.length} (${want.join(", ")})`);
+  const named = [...text.matchAll(/the (\w+) entry skills \(((?:`\w+`(?:, )?)+)\)/g)];
+  if (text.includes("`npx onrails init --global`") && named.length === 0) problems.push('the init --global row no longer states "the four entry skills (`idea`, ...)": update this test with the new wording');
+  for (const [, n, list] of named) {
+    const names = [...list.matchAll(/`(\w+)`/g)].map((m) => m[1]);
+    if (say(n) !== names.length) problems.push(`the init --global row says ${n} entry skills but names ${names.length}`);
+    if ([...names].sort().join() !== want.join()) problems.push(`the init --global row names [${names.join(", ")}] but the entry skills are [${want.join(", ")}]`);
+  }
+  return problems;
+}
+
 /** The problems with the README `text` against the tree `t`, as messages; empty when every stated count is right. */
 export function drift(text, t) {
   const problems = [];
@@ -98,7 +129,7 @@ export function drift(text, t) {
     if (all.length === 0) problems.push(`the README no longer states ${what}: update this test with the new wording`);
     for (const got of all) if (got.join() !== want.join()) problems.push(`${what}: the README says ${got.join(", ")} but the tree has ${want.join(", ")}`);
   }
-  return [...problems, ...contractProblems(text, t), ...skillTableProblems(text, t)];
+  return [...problems, ...contractProblems(text, t), ...skillTableProblems(text, t), ...entryProblems(text, t)];
 }
 
 let counted;
@@ -150,4 +181,37 @@ test("AC-521-5: a README that stops stating a count is reported, so a rewording 
   const problems = drift("# onRails\n\nNo numbers here.\n", tree());
   assert.ok(problems.length >= 10, problems.join("\n"));
   assert.match(problems.join("\n"), /no longer states/);
+});
+
+test("AC-813-1: a changed count of the four commands or the four entry skills, in either README, or a fifth entry skill folder, is reported", () => {
+  const t = tree();
+  assert.equal(t.entryNames.length, 4, `the entry skills are ${t.entryNames.join(", ")}`);
+  assert.deepEqual([...ENTRY_SKILLS].sort(), t.entryNames, "init --global copies the entry skills the plugin ships (cli/src/global.mjs)");
+  const mutate = (path, before, after, want) => {
+    const good = read(path);
+    assert.ok(good.includes(before), `${path} has no "${before}"`);
+    assert.deepEqual(drift(good, t), [], `${path} is clean before the mutation`);
+    assert.match(drift(good.replace(before, after), t).join("\n"), want, `${path}: "${before}" -> "${after}"`);
+  };
+  for (const path of ["README.md", "cli/README.md"]) {
+    mutate(path, "## 💬 The four commands", "## 💬 The five commands", /quick-start heading says five commands/);
+    mutate(path, "## 💬 The four commands", "## 💬 Commands", /no longer states the quick-start heading/);
+    mutate(path, "the four entry skills, `update`", "the five entry skills, `update`", /plugin line says five entry skills/);
+    mutate(path, "the four entry skills, `update`", "the four starter skills, `update`", /no longer states the plugin line/);
+    mutate(path, "· `$afk` |", "· `$away` |", /a quick-start row types \/afk for Claude Code but \$away/);
+    mutate(path, "\n\nType `/update`", "\n| [`/extra`](x) · `$extra` | a | b |\n\nType `/update`", /quick-start table lists \[afk, back, extra, idea, join\]/);
+  }
+  const row = "the four entry skills (`idea`, `join`, `back`, `afk`)";
+  mutate("cli/README.md", row, row.replace("four", "five"), /init --global row says five entry skills but names 4/);
+  mutate("cli/README.md", row, row.replace("`afk`", "`help`"), /init --global row names \[idea, join, back, help\]/);
+  mutate("cli/README.md", row, row.replace("entry", "starter"), /init --global row no longer states/);
+  // A fifth entry skill folder: the tree then says five, and every place the README says four is reported.
+  const withFifth = { ...t, entryNames: [...t.entryNames, "extra"].sort() };
+  for (const path of ["README.md", "cli/README.md"]) {
+    const out = drift(read(path), withFifth).join("\n");
+    assert.match(out, /quick-start heading says four commands but the plugin has 5 entry skills/, path);
+    assert.match(out, /plugin line says four entry skills but the plugin has 5/, path);
+    assert.match(out, /quick-start table lists \[afk, back, idea, join\] but the entry skills are \[afk, back, extra, idea, join\]/, path);
+  }
+  assert.match(drift(read("cli/README.md"), withFifth).join("\n"), /init --global row names \[idea, join, back, afk\] but the entry skills are \[afk, back, extra, idea, join\]/);
 });
