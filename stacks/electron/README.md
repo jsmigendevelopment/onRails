@@ -4,33 +4,33 @@ An installable desktop starter for Windows and macOS. The example window uses a 
 
 ## First run
 
-Use Node.js 22.18 or later and npm. Apply the pack from a kit release that includes it, then enter the new project directory.
+Use Node.js 22.18 or later and pnpm (the version in `packageManager`; Corepack or `npm install -g pnpm` provides it). Apply the pack from a kit release that includes it, then enter the new project directory.
 
 ```sh
 npx onrails add electron my-desktop-app
 cd my-desktop-app
-npm ci
-npm start
+pnpm install --frozen-lockfile
+pnpm start
 ```
 
-For an unpublished kit checkout, copy the contents of `stacks/electron/`, including dotfiles, into an empty project directory and run `npm ci` and `npm start` there. The **Desktop Starter** window shows the app version. Select **Refresh status** to run the example IPC command again. **Open Electron security guide** opens the fixed documentation link in your system browser.
+For an unpublished kit checkout, copy the contents of `stacks/electron/`, including dotfiles, into an empty project directory and run `pnpm install --frozen-lockfile` and `pnpm start` there. The **Desktop Starter** window shows the app version. Select **Refresh status** to run the example IPC command again. **Open Electron security guide** opens the fixed documentation link in your system browser.
 
 ## Commands
 
-| Command               | What it runs                                                |
-| --------------------- | ----------------------------------------------------------- |
-| `npm start`           | Build and open the desktop app.                             |
-| `npm run check`       | Lint, typecheck, unit tests, and build, in that order.      |
-| `npm run lint`        | Check process boundaries and the Electron security rules.   |
-| `npm run typecheck`   | Type-check the TypeScript sources.                          |
-| `npm test`            | Run the unit and security-guard tests.                      |
-| `npm run build`       | Bundle the application into `dist/`.                        |
-| `npm run test:e2e`    | Build and launch the app with Playwright’s Electron driver. |
-| `npm run gate`        | Run `check` and Playwright locally before review.           |
-| `npm run package:win` | Build Windows NSIS artifacts locally.                       |
-| `npm run package:mac` | Build macOS DMG and ZIP artifacts locally.                  |
+| Command                | What it runs                                                |
+| ---------------------- | ----------------------------------------------------------- |
+| `pnpm start`           | Build and open the desktop app.                             |
+| `pnpm run check`       | Lint, typecheck, unit tests, and build, in that order.      |
+| `pnpm run lint`        | Check process boundaries and the Electron security rules.   |
+| `pnpm run typecheck`   | Type-check the TypeScript sources.                          |
+| `pnpm test`            | Run the unit and security-guard tests.                      |
+| `pnpm run build`       | Bundle the application into `dist/`.                        |
+| `pnpm run test:e2e`    | Build and launch the app with Playwright’s Electron driver. |
+| `pnpm run gate`        | Run `check` and Playwright locally before review.           |
+| `pnpm run package:win` | Build Windows NSIS artifacts locally.                       |
+| `pnpm run package:mac` | Build macOS DMG and ZIP artifacts locally.                  |
 
-Run the gate from a clean checkout of the commit under review. In a Linux session without a display, install Xvfb and Electron’s system libraries and use `xvfb-run -a npm run gate`. On Windows and macOS, run it in a desktop session. Playwright launches the Electron binary from the project dependencies. A separate Playwright Chromium installation is unnecessary. The local gate adds no GitHub Actions workflows and uses no signing credentials.
+Run the gate from a clean checkout of the commit under review. In a Linux session without a display, install Xvfb and Electron’s system libraries and use `xvfb-run -a pnpm run gate`. On Windows and macOS, run it in a desktop session. Playwright launches the Electron binary from the project dependencies. A separate Playwright Chromium installation is unnecessary. The local gate adds no GitHub Actions workflows and uses no signing credentials.
 
 ## Process boundaries
 
@@ -45,7 +45,7 @@ Run the gate from a clean checkout of the commit under review. In a Linux sessio
 
 The window uses `app://desktop/` with context isolation, the renderer sandbox and web security enabled. Node integration is disabled. The local protocol serves an allowlist of bundled assets with a Content Security Policy. The session denies downloads, webviews, new windows, navigation away from the page, and permission checks and requests. The external-link command accepts a named destination and opens a fixed HTTPS URL from main. Keep each new OS capability behind a named bridge method and add its request and result schemas alongside the existing ones. Main checks the sending window, top frame and URL. Main and preload parse request and result values on both sides of the bridge. The renderer sees only the named API methods.
 
-The local lint guard checks for insecure window preferences, remote module use, calls to `shell.openExternal` outside the approved boundary, and imports that cross process boundaries. Keep remote scripts, styles, fonts and pages out of the renderer. A future product integration can perform narrowly scoped network work from main.
+The local lint guard checks for insecure window preferences, experimental and Blink features, the remote module, command-line switches that weaken the sandbox (such as `no-sandbox` and `disable-web-security`), any use of `shell` other than `shell.openExternal` with a fixed HTTPS literal, and imports that cross process boundaries. Keep remote scripts, styles, fonts and pages out of the renderer. A future product integration can perform narrowly scoped network work from main.
 
 ## Optional worker or engine
 
@@ -57,7 +57,7 @@ Set a deadline for each request and settle pending work if the process exits or 
 
 ## Packaging, signing and updates
 
-Run `npm run package:win` on Windows or `npm run package:mac` on macOS. The Windows target creates an NSIS installer. The macOS targets create a DMG and an updater ZIP. Scripts write to `dist/installers/` and publish nothing. The default artifacts are for local testing. Set `name`, `version` and `productName` in `package.json` and `appId` in `electron-builder.config.cjs` before the first release. Keep the application ID and signing identity stable across versions.
+Run `pnpm run package:win` on Windows or `pnpm run package:mac` on macOS. The Windows target creates an NSIS installer. The macOS targets create a DMG and an updater ZIP. Scripts write to `dist/installers/` and publish nothing. The default artifacts are for local testing. Set `name`, `version` and `productName` in `package.json` and `appId` in `electron-builder.config.cjs` before the first release. Keep the application ID and signing identity stable across versions.
 
 The owner supplies release credentials on each release machine and sets `ONRAILS_SIGN=1` before running the packaging command. Keep credentials in the machine’s keychain or secret store.
 
@@ -71,7 +71,8 @@ Platform documentation. [Electron security](https://www.electronjs.org/docs/late
 ## Verification
 
 - **`/idea`.** A tech-grill walkthrough for “I want an offline desktop app for organizing recipes on my Windows PC” offered the Electron pack and selected it for slice 0. A full kickoff through an installed plugin remains unverified.
-- **Linux x64.** The bundled onRails CLI listed `electron` and scaffolded it into a new onRails project. A fresh install with `npm ci --offline` and the local gate via Xvfb passed with Node.js 24.19.0 and npm 11.9.0. The gate ran lint, type checking, seven unit and guard tests, the build, and a sandboxed Playwright Electron launch and IPC test.
+- **Linux x64 with npm.** Before the switch to pnpm, the bundled onRails CLI listed `electron` and scaffolded it into a new onRails project. A fresh install with `npm ci --offline` and the local gate via Xvfb passed with Node.js 24.19.0 and npm 11.9.0. The gate ran lint, type checking, seven unit and guard tests, the build, and a sandboxed Playwright Electron launch and IPC test.
+- **pnpm.** In a fresh app from the bundled CLI, `pnpm install --frozen-lockfile --ignore-scripts` and `pnpm run check` passed with pnpm 12.21.0. The Electron binary was not downloaded for that run. The Playwright Electron launch, `pnpm run gate`, `package:win` and the hoisted layout for packaging were not run on pnpm, and remain unverified.
 - **Windows x64 cross-build.** Packaging on Linux produced the unpacked Windows executable and application archive. Inspection confirmed the app files, updater, and all six configured release fuse states. The full NSIS cross-build stopped during uninstaller generation when Wine failed to load `ntdll.dll`.
-- **Dependencies.** `npm audit --omit=dev` reported zero findings. The full audit reported six moderate findings stemming from a `minimatch` denial-of-service advisory in Electron Builder’s development dependency tree.
+- **Dependencies.** On the earlier npm lockfile, `npm audit --omit=dev` reported zero findings. The full audit reported six moderate findings stemming from a `minimatch` denial-of-service advisory in Electron Builder’s development dependency tree.
 - **Windows and macOS.** Native installation and launch remain unverified. Run the local gate and try the packaged app on each target OS. Signing, notarization and an installed update from an older build need the owner's credentials and remain unverified.

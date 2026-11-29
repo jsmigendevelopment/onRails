@@ -18,7 +18,7 @@ function releaseConfig({ sign = '', feed = '', publisher = '' } = {}) {
   )
 }
 
-test('local packaging defaults to a hardened app with signing and updates disabled', () => {
+test('AC-787-5: local packaging defaults to a hardened app with signing and updates disabled', () => {
   const { status, stdout } = releaseConfig()
   assert.equal(status, 0)
   const config = JSON.parse(stdout)
@@ -31,7 +31,7 @@ test('local packaging defaults to a hardened app with signing and updates disabl
   assert.equal(config.publish, null)
 })
 
-test('the updater feed requires signing and a credential-free HTTPS URL', () => {
+test('AC-787-5: the updater feed requires signing and a credential-free HTTPS URL', () => {
   for (const options of [
     { feed: 'https://updates.example.invalid/' },
     { sign: '1', feed: 'http://updates.example.invalid/' },

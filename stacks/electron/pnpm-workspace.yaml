@@ -1,0 +1,11 @@
+# Packages allowed to run install scripts. esbuild ships a native binary. electron needs no entry:
+# it has no install script, and the pack's own postinstall (install-electron) fetches the binary.
+# electron-winstaller (a Squirrel.Windows helper pulled in by electron-builder) is not used: the
+# Windows target is NSIS, so its script stays off.
+allowBuilds:
+  electron-winstaller: false
+  esbuild: true
+
+# electron-builder packs the production dependencies by reading node_modules, and its pnpm
+# guidance is a hoisted layout. package:win was not run here, so this is unverified.
+nodeLinker: hoisted

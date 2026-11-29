@@ -7,7 +7,7 @@ import { invoke } from '../src/shared/invoke.ts'
 
 const validInfo = { name: 'Desktop Starter', version: '0.1.0' }
 
-test('the main handler refuses the wrong sender and malformed input without invoking its action', async () => {
+test('AC-787-3: the main handler refuses the wrong sender and malformed input without invoking its action', async () => {
   const forbidden = () => assert.fail('privileged action ran')
   assert.deepEqual(await handle(commands.appInfo, false, {}, forbidden), invalidRequest)
   assert.deepEqual(await handle(commands.appInfo, true, { extra: true }, forbidden), invalidRequest)
@@ -17,7 +17,7 @@ test('the main handler refuses the wrong sender and malformed input without invo
   )
 })
 
-test('the main handler checks its response and sends a stable failure when the action throws', async () => {
+test('AC-787-3: the main handler checks its response and sends a stable failure when the action throws', async () => {
   assert.deepEqual(await handle(commands.appInfo, true, {}, () => validInfo), {
     ok: true,
     data: validInfo,
@@ -34,7 +34,7 @@ test('the main handler checks its response and sends a stable failure when the a
   )
 })
 
-test('the preload checks its input and both result shapes before returning to the renderer', async () => {
+test('AC-787-3: the preload checks its input and both result shapes before returning to the renderer', async () => {
   assert.deepEqual(
     await invoke(() => assert.fail('transport ran'), commands.appInfo, null),
     invalidRequest,

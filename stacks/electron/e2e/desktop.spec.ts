@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { _electron as electron, expect, test } from '@playwright/test'
 
-test('opens the bundled window and uses the typed bridge', async () => {
+test('AC-787-3 AC-787-4: opens the bundled window and uses the typed bridge', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'onrails-electron-'))
   try {
     const app = await electron.launch({

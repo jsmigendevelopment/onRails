@@ -11,6 +11,16 @@ const preferences = {
   allowRunningInsecureContent: false,
   webviewTag: false,
 }
+const unsafeFeatures = ['experimentalFeatures', 'enableBlinkFeatures']
+const unsafeSwitches = [
+  'no-sandbox',
+  'disable-web-security',
+  'disable-site-isolation-trials',
+  'allow-running-insecure-content',
+  'ignore-certificate-errors',
+  'enable-blink-features',
+]
+const switchCalls = ['appendSwitch', 'appendArgument']
 const windowFile = 'main/window.ts'
 const shellFile = 'main/external.ts'
 const electronOnly = {
@@ -55,6 +65,26 @@ function safeExternalCall(node) {
   if (!ts.isStringLiteralLike(address) || !URL.canParse(address.text)) return false
   const url = new URL(address.text)
   return url.protocol === 'https:' && !url.username && !url.password
+}
+
+function unsafeSwitch(text) {
+  return unsafeSwitches.includes(text.replace(/^-{1,2}/, '').split('=')[0])
+}
+
+/** `shell` may appear only in the external link handler, as shell.openExternal(<fixed https literal>). */
+function shellUseAllowed(node, file) {
+  const parent = node.parent
+  if (ts.isImportSpecifier(parent)) return true
+  return (
+    file === shellFile &&
+    ts.isPropertyAccessExpression(parent) &&
+    parent.expression === node &&
+    !parent.questionDotToken &&
+    parent.name.text === 'openExternal' &&
+    ts.isCallExpression(parent.parent) &&
+    parent.parent.expression === parent &&
+    safeExternalCall(parent.parent)
+  )
 }
 
 function importAllowed(file, specifier) {
@@ -129,6 +159,25 @@ export function securityViolations(file, source) {
       staticName(ts.isBindingElement(node) ? (node.propertyName ?? node.name) : node.name)
     if (name === 'enableRemoteModule' || name === 'remote') {
       report('the Electron remote module is forbidden')
+    }
+    if (ts.isIdentifier(node) && node.text === 'shell' && !shellUseAllowed(node, file)) {
+      report(
+        'shell may appear only as shell.openExternal(<fixed https URL>) in the external link handler',
+      )
+    }
+    if (unsafeFeatures.includes(name)) report(`${name} must not be enabled`)
+    if (ts.isStringLiteralLike(node) && unsafeSwitch(node.text)) {
+      report(`the ${node.text} command-line switch weakens the sandbox`)
+    }
+    if (
+      (ts.isCallExpression(node) &&
+        switchCalls.includes(propertyAccess(node.expression)) &&
+        !ts.isStringLiteralLike(node.arguments[0])) ||
+      (ts.isElementAccessExpression(node) &&
+        propertyAccess(node.expression) === 'commandLine' &&
+        !ts.isStringLiteralLike(node.argumentExpression))
+    ) {
+      report('command-line switches must be string literals')
     }
     if (
       name === 'APP_URL' &&

@@ -6,21 +6,22 @@
   "description": "A local-first Electron starter from onRails",
   "main": "dist/main.cjs",
   "type": "module",
+  "packageManager": "pnpm@12.21.0",
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
     "postinstall": "install-electron",
-    "start": "npm run build && electron .",
+    "start": "pnpm run build && electron .",
     "build": "node scripts/build.mjs",
     "lint": "node scripts/guard.mjs && prettier --check .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test test/*.test.*",
-    "test:e2e": "npm run build && playwright test",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build",
-    "gate": "npm run check && playwright test",
-    "package:win": "npm run build && electron-builder --config electron-builder.config.cjs --win --publish never",
-    "package:mac": "npm run build && electron-builder --config electron-builder.config.cjs --mac --publish never"
+    "test:e2e": "pnpm run build && playwright test",
+    "check": "pnpm run lint && pnpm run typecheck && pnpm test && pnpm run build",
+    "gate": "pnpm run check && playwright test",
+    "package:win": "pnpm run build && electron-builder --config electron-builder.config.cjs --win --publish never",
+    "package:mac": "pnpm run build && electron-builder --config electron-builder.config.cjs --mac --publish never"
   },
   "dependencies": {
     "electron-updater": "6.8.11"
