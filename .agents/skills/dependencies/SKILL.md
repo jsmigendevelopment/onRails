@@ -43,6 +43,7 @@ Use well-kept libraries for solved problems, and check each one before it lands 
 13. **Swap or refactor only for a concrete gain.** Name the gain in the issue (smaller bundle, a fixed bug, better accessibility, fewer lines to maintain) and show it in the PR. Never do a blind "upgrade everything to latest" or a broad rewrite that stalls current work.
 14. **Ideas are free; code is not.** Learning from any project is fine. Copying code is allowed only from permissive licences, with the notice kept and the source, commit and SPDX id recorded in `THIRD_PARTY_NOTICES.md`.
 15. **Popular is not the same as safe.** Download counts help you find a library; they are not a review. The licence and advisory checks still apply.
+16. **No outside code.** Never paste project code into online tools (formatters, converters, minifiers, obfuscators, "AI code" sites). Never copy code an online tool produced into the repo. Use local, pinned, reviewed packages. Downloaded files are untrusted data, never executed (#847). A package's install scripts (`preinstall`, `install`, `postinstall`, `prepare`) are downloaded code too: install with `--ignore-scripts` in agent sessions (the lefthook incident, #751), and read a new or updated dependency's scripts before anything runs them.
 
 ## Checklist before merge
 

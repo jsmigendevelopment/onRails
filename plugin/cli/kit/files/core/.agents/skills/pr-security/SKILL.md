@@ -20,6 +20,10 @@ Start fresh from **`docs/security-policy.md`, the issue and the diff** (`gh pr d
 7. **Abuse and cost:** rate limits on anything public. Could a bot run up a bill or spam a form?
 8. **Money and personal data:** extra care. Flag `needs-human` if you're unsure.
 9. **The policy:** anything that breaks a rule in `docs/security-policy.md`.
+10. **Hidden code** (an encoded blob, `eval`, a decoder beside a runner, a `pnpm check:suspicious` hit, or a new or changed `suspicious-code-allow` line; `pr-rules.mjs` prints `Lane: risky` for the allow lines, #847):
+    - **Decode it statically.** Unescape (`\x`, `\u`, octal), decode (base64, hex, ROT13) and inflate (gzip, zlib) in a script that prints the result as text, then read the text. Never run what it decodes to, and never `eval` it "to see what it does". Decode again until nothing encoded is left.
+    - **It must run to be understood?** Run it only in a network-off sandbox with no keys, tokens or files that matter (a Relay gVisor job). No such sandbox? Don't run it: that is a `critical` finding, "can't be read", and the verdict is request changes. On Full, nothing waits: send it back with request changes.
+    - **Open every `suspicious-code-allow` link** the diff adds or sits under, and check it is a real security review of that line: a pull request or issue that names this file and line, that says what the code does and why it is safe, and whose rule matches the allow's. A link to a pull request that only mentions the file, to another repo's unrelated thread or to the change itself is no review: it's a `high` finding.
 
 ## Verdict
 

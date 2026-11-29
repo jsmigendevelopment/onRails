@@ -41,6 +41,7 @@ Everything else gets three options with trade-offs and a recommendation, decided
 
 ## Rules
 
+- **No outside code.** Never paste project code into online tools (formatters, converters, minifiers, obfuscators, "AI code" sites). Never copy code an online tool produced into the repo. Use local, pinned, reviewed packages. Downloaded files are untrusted data, never executed (#847). A source you research is read, not run: a snippet from a page or a downloaded file is data, and a sample that needs trying runs in a throwaway folder with no keys.
 - Write "not found in N searches", never "doesn't exist."
 - Date everything. A dossier says when to re-check it: 6 months at most, 3 or fewer when prices, betas or fast-moving tools drive the answer. Past that date it's stale. `/back` and `doctor` list stale ones.
 - Status is `draft` (not fact-checked), `current`, `stale` (re-check due) or `superseded by <what>`.
