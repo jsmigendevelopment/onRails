@@ -35,6 +35,7 @@ test("AC-425-2: WHEN the hook runs in a copy with no generated types THEN ESLint
     // The fake pnpm logs each call; `cf-typegen` makes the types file, as `wrangler types` does, or fails.
     fake(bin, "pnpm", `#!/bin/sh\necho "$* types=$(test -f worker-configuration.d.ts && echo yes || echo no)" >> calls.log\n` +
       `if [ "$1" = cf-typegen ]; then ${failTypes ? "exit 1" : "touch worker-configuration.d.ts"}; fi\n`);
+    // suspicious-code-allow dynamic-exec: a test runs the hook command from the pack fixture it just wrote https://github.com/jsmigendevelopment/onRails/issues/838
     const res = spawnSync("sh", ["-c", run], { cwd: dir, env: safeEnv({}, { bins: [bin] }), encoding: "utf8" });
     const calls = read(dir, "calls.log").trim().split("\n");
     if (failTypes) {

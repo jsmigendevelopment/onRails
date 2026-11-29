@@ -80,10 +80,11 @@ Add `--dry` to any generator, before or after its words (`pnpm new:module tasks 
 | `pnpm dupes`            | duplicated code (jscpd; tests ignored; fails over 3% of lines)                          |
 | `pnpm hooks`            | install the pre-commit hook (lefthook): run it once after `git init`                    |
 | `pnpm check:migrations` | dropped or renamed columns and tables, NOT NULL without a default, float money columns  |
+| `pnpm check:suspicious` | code that builds or runs code at run time, decode-then-run chains, long encoded blobs   |
 | `pnpm test:deployed`    | smoke, a11y and API tests only; against `BASE_URL` when set (the deploy scripts)        |
 | `pnpm test:coming-soon` | the Coming soon checks; against `BASE_URL` when set (production while not launched)     |
 | `pnpm build`            | production build into `dist/`                                                           |
-| `pnpm check`            | lint, typecheck, knip, dupes, check:migrations, test and build, in that order           |
+| `pnpm check`            | lint, typecheck, knip, dupes, check:migrations, check:suspicious, test and build        |
 | `pnpm check:lowmem`     | the same steps on a machine short of memory: one test worker (`vitest --maxWorkers=1`)  |
 | `pnpm check:budgets`    | after a build: initial JS, route JS, CSS and lazy-chunk budgets per page (gzip)         |
 | `pnpm check:merge`      | before merge: budgets, migrations, audit, licences, secret scan, Semgrep, screenshots   |

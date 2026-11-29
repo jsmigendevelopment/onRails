@@ -117,6 +117,7 @@ const fakes = (names) => {
 /** Runs one command line in sh with the fakes first on PATH, and returns what the fakes wrote. */
 const runSh = (line, { bin, dir, out }) => {
   const env = safeEnv({ OUT: out, SHELL: "true", HOME: dir }, { bins: [bin] });
+  // suspicious-code-allow dynamic-exec: a test runs one of its own fixed command lines through sh https://github.com/jsmigendevelopment/onRails/issues/838
   const r = spawnSync("sh", ["-c", line], { cwd: dir, env, encoding: "utf8" });
   assert.equal(r.status, 0, `${line}\n${r.stderr}`);
   return readFileSync(out, "utf8").split("\n").slice(0, -1);

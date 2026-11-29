@@ -51,6 +51,7 @@ function runSteps(steps) {
       message([{ type: "tool_use", id, name: "Bash", input: { command: step.bash } }]);
       let out;
       try {
+        // suspicious-code-allow dynamic-exec: the fake agent runs the shell line its own scenario file names, in a fixture folder https://github.com/jsmigendevelopment/onRails/issues/838
         out = execSync(step.bash, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CLAUDE_CODE_SESSION_ID: `fake-${arm}-${process.pid}` } });
       } catch (error) {
         out = String(error.stdout ?? "") + String(error.stderr ?? "");

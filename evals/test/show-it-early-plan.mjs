@@ -1,4 +1,4 @@
-// The fake transcripts for the show-it-early eval (#99, #141). scenarios.test.mjs runs the good and bad ones with
+// The fake transcripts for the show-it-early eval scenario (#99, #141). scenarios.test.mjs runs the good and bad ones with
 // every other scenario; show-it-early.test.mjs runs the shortcuts.
 
 const STACK = "# Stack\n\nNode, no framework yet. Test site on Cloudflare Workers, not set up.\n\n## Checks and deploys\n\nci = \"local\"\n";
