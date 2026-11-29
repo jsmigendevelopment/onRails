@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-11-29T04:09:39.209Z",
+  "issue": null,
+  "pr": 811,
+  "sha": "87404ad67a31becec6494386c1599ec7402a9246",
+  "job": "review-code",
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "outcome": "pass",
+  "usage_before": "unknown",
+  "usage_after": "unknown",
+  "usage_from": "not shown by this tool",
+  "started": "2026-11-29T04:03:48Z"
+}
