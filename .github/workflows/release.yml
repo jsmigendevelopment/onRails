@@ -24,6 +24,7 @@ jobs:
       - run: npm run bundle && npm test
         working-directory: cli
   publish:
+    needs: test
     runs-on: ubuntu-latest
     # The environment's required reviewer approves each publish.
     environment: release

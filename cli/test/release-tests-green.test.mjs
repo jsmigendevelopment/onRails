@@ -137,3 +137,13 @@ test("AC-779-4: WHEN a pull request runs check-skills THEN its check job runs `n
   assert.match(check, /- run: npm run bundle && npm test\n\s+working-directory: cli/);
   assert.match(text, /^on:\n {2}push:\n {4}branches: \[main\]\n {2}pull_request:\n/m, "it still runs on every pull request");
 });
+
+test("AC-816-1: WHEN the release runs THEN the publish job waits for the test job (`needs: test`), and the test job still runs both Node legs", () => {
+  const publish = job("publish");
+  assert.match(publish, /^ {4}needs: test$/m, "publish waits for the test job, so a red or unfinished leg stops the publish");
+  assert.doesNotMatch(publish, /if: *(always|failure|cancelled)\(\)/, "and nothing in publish lets it run past a red test job");
+  const testJob = job("test");
+  assert.match(testJob, /node: \[22, 24\.22\.3\]/, "the test job still runs Node 22 and Node 24.22.3");
+  assert.match(testJob, /fail-fast: false/, "each leg runs to its end, so neither red hides the other");
+  assert.doesNotMatch(testJob, /needs:/, "the test job waits for nothing, so it cannot form a cycle with publish");
+});
