@@ -3,7 +3,7 @@
 // `;`, `|`, `&` and new lines, strips quotes, and looks at the first word of each command. A word it cannot pin down
 // (a variable, a pattern, a package it would fetch) is a step that says so, never one that is skipped.
 import { envSteps, MODULE_FLAGS, moduleStep } from './install-env.ts'
-import { isWrapper, wrapperFlags } from './install-wrappers.ts'
+import { baseName, isWrapper, wrapperFlags } from './install-wrappers.ts'
 
 export type Step =
   | { kind: 'file'; word: string }
@@ -230,42 +230,58 @@ function command(tokens: Token[]): Step[] {
 const elsewhere = (name: string, args: Token[]): boolean =>
   ELSEWHERE.has(name) || (name === 'find' && args.some((a) => FIND_RUNS.has(a.value)))
 
-function commandSteps(tokens: Token[]): Step[] {
-  let i = 0
-  const skipAssignments = () => {
-    while (/^[A-Za-z_]\w*=/.test(tokens[i]?.value ?? '')) i++
-  }
-  skipAssignments()
-  while (isWrapper(tokens[i]?.value ?? '')) {
-    const after = wrapperFlags(tokens[i]?.value ?? '', tokens, i + 1)
-    if (after === null)
-      return [unread('runs a command in another folder or from a string through a wrapper flag')]
-    i = after
-    skipAssignments()
-  }
+/**
+ * The command a word names after its wrappers. A path word (`/usr/bin/npm`) is read by its basename like the bare
+ * word, and its own file is still a step, as it was before #896: the gate catches more, never less.
+ */
+function headSteps(tokens: Token[], i: number): Step[] {
   const head = tokens[i]
   if (!head) return []
   if (head.dynamic) return [unread('starts a command whose name it cannot tell')]
   const word = head.value
   const args = tokens.slice(i + 1)
-  const name = word.split('/').pop() ?? word
-  const out: Step[] = []
+  const name = baseName(word)
+  const own: Step[] = word.includes('/') ? [{ kind: 'file', word }] : []
   if (elsewhere(name, args))
     return [
       unread(
         'changes folder or runs commands from its input (cd, xargs, find -exec), which it does not follow',
       ),
     ]
-  if (word === 'corepack') return corepack(args)
-  if (word === 'npm' || word === 'pnpm' || word === 'yarn') return packageManager(word, args)
-  if (FETCHERS.has(word)) return fetchStep(args, true)
-  if (word === 'bun' || word === 'deno') return bunOrDeno(word, args)
+  if (name === 'corepack') return [...own, ...corepack(args)]
+  if (name === 'npm' || name === 'pnpm' || name === 'yarn') return [...own, ...packageManager(name, args)]
+  if (FETCHERS.has(name)) return [...own, ...fetchStep(args, true)]
+  if (name === 'bun' || name === 'deno') return [...own, ...bunOrDeno(name, args)]
   if (word === '.' || word === 'source') return args[0] ? [{ kind: 'file', word: args[0].value }] : []
   if (NODE_LIKE.has(name) || SHELLS.has(name) || /^python[\d.]*$/.test(name) || name === 'php') {
+    const out: Step[] = []
     interpreter(NODE_LIKE.has(name) ? 'node' : SHELLS.has(name) ? name : 'other', args, out)
     return out
   }
-  return word.includes('/') ? [{ kind: 'file', word }] : [{ kind: 'bin', word }]
+  return word.includes('/') ? own : [{ kind: 'bin', word }]
+}
+
+function commandSteps(tokens: Token[]): Step[] {
+  let i = 0
+  const skipAssignments = () => {
+    while (/^[A-Za-z_]\w*=/.test(tokens[i]?.value ?? '')) i++
+  }
+  skipAssignments()
+  const wrapperFiles: Step[] = []
+  while (isWrapper(tokens[i]?.value ?? '')) {
+    const wrapper = tokens[i] as Token
+    if (wrapper.dynamic) return [unread('starts a command whose name it cannot tell')]
+    if (wrapper.value.includes('/')) wrapperFiles.push({ kind: 'file', word: wrapper.value })
+    const after = wrapperFlags(wrapper.value, tokens, i + 1)
+    if (after === null)
+      return [
+        ...wrapperFiles,
+        unread('runs a command in another folder or from a string through a wrapper flag'),
+      ]
+    i = after
+    skipAssignments()
+  }
+  return [...wrapperFiles, ...headSteps(tokens, i)]
 }
 
 /** Every step an install script's text leads to. Nothing is run. */
