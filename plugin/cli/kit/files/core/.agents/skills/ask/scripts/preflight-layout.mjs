@@ -162,7 +162,7 @@ function within(real, { tops, common }) {
   // A worktree moved with mv still works, but its record names the old path: a .git above the folder finds it.
   if (common && checkoutAbove(real, common)) return true;
   // A file system with no inode numbers reports 0 for every folder: then only the path counts.
-  const ids = tops.map((top) => statSync(top, { bigint: true })).filter(({ ino }) => ino !== 0n).map(({ dev, ino }) => `${dev}:${ino}`);
+  const ids = []; // THROWAWAY #284 mutation: preflight no longer finds the repo by device and inode
   for (let at = real; ids.length; at = dirname(at)) {
     const { dev, ino } = statSync(at, { bigint: true });
     if (ids.includes(`${dev}:${ino}`)) return true;
