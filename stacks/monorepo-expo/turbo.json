@@ -16,6 +16,12 @@
         "packages/*/src/**"
       ]
     },
+    "//#check:suspicious": {
+      "cache": false
+    },
+    "//#check:install-scripts": {
+      "cache": false
+    },
     "typecheck": {
       "inputs": ["$TURBO_DEFAULT$", "!dist/**"],
       "outputs": ["worker-configuration.d.ts"]

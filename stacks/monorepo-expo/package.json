@@ -7,9 +7,11 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "check": "turbo run lint lint:workspace typecheck test build",
+    "check": "turbo run lint lint:workspace check:suspicious check:install-scripts typecheck test build",
     "lint": "turbo run lint lint:workspace",
     "lint:workspace": "eslint -c eslint.workspace.config.js --max-warnings=0 apps packages && node scripts/check-workspace-deps.js",
+    "check:suspicious": "node scripts/web-scan.mjs check-suspicious",
+    "check:install-scripts": "node scripts/web-scan.mjs check-install-scripts --allow @expo/spawn-async@1.8.0 --allow @expo/xcpretty@4.4.7 --allow @isaacs/cliui@8.0.2 --allow @parcel/watcher@2.6.0 --allow cliui@8.0.1 --allow error-stack-parser@2.1.4 --allow fastest-levenshtein@1.0.16 --allow get-caller-file@2.0.5 --allow preact@10.29.8 --allow signal-exit@4.1.0 --allow stack-generator@2.0.10 --allow stackframe@1.3.4 --allow stacktrace-gps@3.1.2 --allow standard-navigation@0.0.5 --allow use-latest-callback@0.2.6 --allow y18n@5.0.8 --allow yargs-parser@21.1.1 --allow yargs@17.7.3",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:e2e": "turbo run test:e2e --filter=./apps/web",
