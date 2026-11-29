@@ -1,0 +1,2 @@
+#!/usr/bin/perl
+eval $ARGV[0];

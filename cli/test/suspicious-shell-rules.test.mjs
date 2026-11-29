@@ -1,0 +1,96 @@
+// #882: the shell, require, Ruby and Perl rules of the suspicious-code check (stacks/tanstack-start/scripts/suspicious).
+// Every attack-looking line is in the inert fixtures, which the kit's own scan leaves out and which must fail
+// (cli/test/fixtures/suspicious-code/shell-rules/fail); what looks the same and is fine is in .../ok.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "./child.mjs";
+import { safeEnv, tmp } from "./helpers.mjs";
+
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const SCRIPT = join(ROOT, "stacks", "tanstack-start", "scripts", "check-suspicious.ts");
+const FIXTURES = "cli/test/fixtures/suspicious-code";
+const FAIL = `${FIXTURES}/shell-rules/fail`;
+const OK = `${FIXTURES}/shell-rules/ok`;
+// The same three leave-outs as the kit's own scan in suspicious-code.test.mjs, and nothing else.
+const KIT_EXCLUDES = [FIXTURES, "cli/kit", "plugin/cli/kit/manifest.json"];
+
+function scan(root, ...flags) {
+  const r = spawnSync(process.execPath, [SCRIPT, root, ...flags], { cwd: ROOT, encoding: "utf8", env: safeEnv() });
+  return { status: r.status, out: r.stdout, err: r.stderr };
+}
+
+/** The findings a run printed, as "file:line rule", without repeats. */
+const found = (err) => [...new Set([...err.matchAll(/^(\S+):(\d+): (\S+): /gm)].map((m) => `${m[1]}:${m[2]} ${m[3]}`))].sort();
+
+/** Every line of a fixture file that must fail, and nothing else in that file. */
+const rows = (file, lines) => lines.map((n) => `${file}:${n} dynamic-exec`);
+const byFile = (prefixes) => found(scan(FAIL).err).filter((h) => prefixes.some((p) => h.startsWith(p)));
+
+test("AC-882-1: WHEN a shell file or a file of unknown type runs eval on a string, pipes a download into a shell or interpreter, or runs a download by process substitution THEN it fails at that line", () => {
+  const want = [
+    ...rows("eval-forms.sh", [3, 4, 5, 6, 7]),
+    // A line that pipes to a shell is flagged by the old rule too: every row here is new or kept.
+    ...rows("download-run.sh", [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14]),
+    ...rows("Dockerfile", [3, 4]),
+    ...rows("workflow.yml", [5]),
+  ].sort();
+  assert.deepEqual(byFile(["eval-forms.sh", "download-run.sh", "Dockerfile", "workflow.yml"]), want);
+});
+
+test("AC-882-1: WHEN a script only downloads to a file, greps for sh, or follows a YAML block scalar with a shell THEN it passes", () => {
+  const r = scan(OK);
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.err, "");
+});
+
+test("AC-882-2: WHEN a script calls require with a variable, a concatenation, a template or a call THEN it fails at that line", () => {
+  assert.deepEqual(byFile(["require-forms.cjs"]), rows("require-forms.cjs", [2, 3, 4, 5, 6, 7, 8, 9]).sort());
+});
+
+test("AC-882-2: WHEN every require has one plain string, or the word is require() in prose, resolve, a method or part of a name THEN it passes", () => {
+  const r = scan(OK);
+  assert.deepEqual(found(r.err).filter((h) => h.startsWith("requires.cjs")), []);
+  assert.equal(r.status, 0, r.err);
+});
+
+test("AC-882-3: WHEN a Ruby or Perl file (by extension or #! line) runs eval, instance_eval or class_eval on a string THEN it fails at that line", () => {
+  const want = [
+    ...rows("eval.rb", [2, 3, 4, 5, 6, 7, 10, 11]),
+    ...rows("eval.pl", [2, 3, 4, 5, 6]),
+    ...rows("tool-ruby", [2]),
+    ...rows("tool-perl", [2]),
+  ].sort();
+  assert.deepEqual(byFile(["eval.rb", "eval.pl", "tool-ruby", "tool-perl"]), want);
+});
+
+test("AC-882-3: WHEN Ruby or Perl uses a block, a hash key, a method or a similar name THEN it passes", () => {
+  const r = scan(OK);
+  assert.equal(r.status, 0, r.err);
+});
+
+test("AC-882-4: WHEN the kit's own repo and the pack are scanned THEN both still pass, and the new fixtures are the only thing that fails without the leave-out", () => {
+  const kit = scan(".", ...KIT_EXCLUDES.flatMap((p) => ["--exclude", p]));
+  assert.equal(kit.status, 0, kit.err);
+  const pack = scan("stacks/tanstack-start");
+  assert.equal(pack.status, 0, pack.err);
+  const open = scan(".", "--exclude", "cli/kit", "--exclude", "plugin/cli/kit/manifest.json");
+  assert.ok(found(open.err).some((h) => h.startsWith(`${FAIL}/eval.rb:2 `)), open.err);
+});
+
+test("AC-882-4: WHEN each new rule's fixture is repeated into one line of 100 KB or more THEN the scan finishes in seconds, not minutes", () => {
+  const dir = tmp("onrails-suspicious-");
+  // The text comes from the fixtures, so this file holds none of the patterns itself. Newlines become blanks: one long line.
+  for (const name of ["download-run.sh", "eval-forms.sh", "require-forms.cjs", "eval.rb", "eval.pl"]) {
+    const line = readFileSync(join(ROOT, FAIL, name), "latin1").replaceAll("\n", " ");
+    writeFileSync(join(dir, name), line.repeat(Math.ceil(100_000 / line.length)));
+  }
+  // Many downloaders and many pipes that lead nowhere: the lookback from a pipe must not run from every character.
+  const start = Date.now();
+  const r = scan(dir);
+  const seconds = (Date.now() - start) / 1000;
+  assert.equal(r.status, 1, r.err);
+  assert.ok(seconds < 5, `${seconds} s`);
+});

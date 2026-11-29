@@ -17,6 +17,7 @@ import {
   RULES,
   SINKS,
 } from './rules.ts'
+import { SHELL_RUBY_PERL } from './rules-shell.ts'
 
 export interface Finding {
   file: string
@@ -67,6 +68,13 @@ const EXTENSIONS: Record<string, Lang> = {
   sh: 'sh',
   bash: 'sh',
   zsh: 'sh',
+  rb: 'rb',
+  rake: 'rb',
+  gemspec: 'rb',
+  ru: 'rb',
+  pl: 'pl',
+  pm: 'pl',
+  plx: 'pl',
 }
 
 // The interpreter a `#!` line names, for a file with no extension that says what it is (`bin/tool`).
@@ -74,6 +82,8 @@ const SHEBANGS: [RegExp, Lang][] = [
   [/\b(?:node|nodejs|bun|deno|tsx|ts-node)\b/, 'js'],
   [/\bpython[\d.]*\b|\bpypy\d*\b/, 'py'],
   [/\bphp[\d.]*\b/, 'php'],
+  [/\bruby[\d.]*\b/, 'rb'],
+  [/\bperl[\d.]*\b/, 'pl'],
   [/\b(?:ba|z|da|k|a)?sh\b/, 'sh'],
 ]
 
@@ -94,9 +104,11 @@ interface Hit {
 
 function hits(text: string, patterns: Pattern[], lang: Lang | undefined): Hit[] {
   const found: Hit[] = []
+  const looksUnknown = !lang || lang === 'rb' || lang === 'pl'
   for (const { rule, message, re, langs, known } of patterns) {
-    // A file of unknown language (a `.json`, a `.coffee`) gets every pattern but the loose ones: it may be anything.
-    if (langs && (lang ? !langs.includes(lang) : known)) continue
+    // A file of unknown language (a `.json`, a `.coffee`: it may be anything), or in Ruby or Perl (which have rules of their own besides, #882), gets
+    // every pattern but the loose ones marked `known`; a file in another language gets the ones that name it.
+    if (langs && !(lang && langs.includes(lang)) && (known || !looksUnknown)) continue
     // A match can start on punctuation or a blank before its name (`.` then a new line, then `execSync`): the line is the name's.
     for (const m of text.matchAll(re))
       found.push({ index: m.index + Math.max(0, m[0].search(/[A-Za-z_$]/)), rule, message })
@@ -189,7 +201,7 @@ export function scanText(file: string, text: string): Finding[] {
   // A file with no known extension or `#!` line that holds `<?php` is PHP.
   const lang = langOf(file, text) ?? (/<\?(?:php|=)/i.test(text) ? 'php' : undefined)
   const lineOf = lineIndex(text)
-  const dynamic = hits(text, [...DYNAMIC, ...execAliasPatterns(text)], lang)
+  const dynamic = hits(text, [...DYNAMIC, ...SHELL_RUBY_PERL, ...execAliasPatterns(text)], lang)
   const sinkLines = [
     ...dynamic,
     ...SINKS.flatMap((re) => [...text.matchAll(re)].map((m) => ({ index: m.index }))),

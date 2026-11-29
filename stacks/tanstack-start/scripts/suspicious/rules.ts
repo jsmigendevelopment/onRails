@@ -5,8 +5,9 @@
 
 export type RuleId = 'dynamic-exec' | 'decode-then-run' | 'encoded-blob'
 /** The language a pattern is limited to, by file extension or shebang. No `langs` means every scanned file; a file whose
- * language is unknown (a `.json`, a hook with no extension) gets every pattern of every language. */
-export type Lang = 'js' | 'php' | 'py' | 'sh'
+ * language is unknown (a `.json`, a hook with no extension) gets every pattern of every language, and so does a Ruby
+ * or Perl file, which has rules of its own besides (#882). */
+export type Lang = 'js' | 'php' | 'py' | 'sh' | 'rb' | 'pl'
 
 export interface Pattern {
   rule: RuleId
@@ -123,6 +124,21 @@ export const DYNAMIC: Pattern[] = [
   },
   {
     rule: 'dynamic-exec',
+    message: 'require loads a module the code names at run time (a variable, a concatenation or a template)',
+    // One plain string and a closing parenthesis is a fixed module (a quote may be escaped: code inside a string).
+    // `require()` in prose has nothing to load. Text of Go's go.mod passes: a backslash and n, r or t right after the
+    // parenthesis is not JavaScript outside a string, and neither are a dotted path, a blank and a version
+    // (`golang.org/x/net v0.30.0`): two names side by side in a call never run.
+    re: new RegExp(
+      String.raw`(?:(?<![\w$.])|(?<=\bmodule\s*\.\s*))${spelled('require')}\s*\(\s*(?=[^\s)])(?!\\[nrt]|(?:[\w~/-]+\.)+[\w~/-]+[ \t]+(?:v\d|\$\{))(?!(?:\\*'[^'\\\n]*\\*'|\\*"[^"\\\n]*\\*"|` +
+        '`[^`$\\\\]*`)\\s*\\))',
+      'g',
+    ),
+    langs: ['js'],
+    known: true,
+  },
+  {
+    rule: 'dynamic-exec',
     message: 'code loaded from a data URI',
     re: /data:\s*(?:text|application)\/(?:x-)?(?:javascript|ecmascript)/gi,
   },
@@ -210,18 +226,11 @@ export const DYNAMIC: Pattern[] = [
     re: /\b(?:pickle|cPickle|marshal|dill)\s*\.\s*loads?\s*\(/g,
     langs: ['py'],
   },
-  // Shell scripts and hooks (a `.husky` hook, a file with a shell shebang), and any file whose language is unknown.
-  {
-    rule: 'dynamic-exec',
-    message: 'the shell runs a string as code (eval, or a pipe into a shell)',
-    re: /(?<![.\w$-])eval\s+["'$`]|\|[ \t]*(?:sudo\s+)?(?:ba|z|da|k|a)?sh\b/g,
-    langs: ['sh'],
-  },
 ]
 
 /**
- * Patterns for the names a file gives `child_process` (`import * as c`, `const child = require(...)`) or its `exec`
- * (`import { exec as run }`, `const { exec: run } = require(...)`): a call through one that is not a fixed command.
+ * Patterns for the names a file gives `child_process` (`import * as c`, a constant that loads it) or its `exec`
+ * (`import { exec as run }`, a destructuring that loads it): a call through one that is not a fixed command.
  */
 export function execAliasPatterns(text: string): Pattern[] {
   if (!text.includes('child_process')) return []

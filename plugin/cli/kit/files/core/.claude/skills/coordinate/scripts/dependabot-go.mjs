@@ -2,7 +2,7 @@
 // the merge base already had? Strict by design: a line this file can't read, in any shape Go's own parser might read
 // differently, is refused, so a bump never passes on a guess. What Go's parser accepts and this one doesn't (quoted
 // paths, Windows line endings, tokens stuck to a comment) only costs a person's review.
-// - go.mod is read at the merge base and the head as a list of statements. Blocks (`require ( ... )`) and one-line
+// - go.mod is read at the merge base and the head as a list of statements. Blocks (a `require` and an opening parenthesis) and one-line
 //   directives give the same statements, and order and blank lines mean nothing to Go, so neither does to this.
 // - Every statement but a `require` must be at the head exactly as at the merge base: the module, go and toolchain
 //   lines, godebug, tool, ignore, replace, exclude, retract, and every comment. A new one, a changed one or a missing one

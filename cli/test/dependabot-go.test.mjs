@@ -11,7 +11,7 @@ const GO_BRANCH = "dependabot/go_modules/github.com/acme/lib-1.3.0";
 const h1 = (seed) => `h1:${Buffer.alloc(32, seed).toString("base64")}`;
 /** go.sum's two lines for one module version, the way `go mod tidy` writes them. */
 const sums = (mod, version) => `${mod} ${version} ${h1(`${mod}${version}`)}\n${mod} ${version}/go.mod ${h1(`${mod}${version}/go.mod`)}\n`;
-// Lines: 1 module, 3 go, 5 require (, 6 lib, 7 text, 8 ), 10 the single require; a text appended starts at line 11.
+// Lines: 1 module, 3 go, 5 the block opener, 6 lib, 7 text, 8 ), 10 the single require; a text appended starts at line 11.
 const GO_MOD = (lib, text, single) => `module example.com/app
 
 go 1.24.7

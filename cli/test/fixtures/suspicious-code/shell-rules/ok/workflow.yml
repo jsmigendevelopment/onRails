@@ -1,0 +1,7 @@
+# Inert test fixture for issue 882: a block scalar followed by a shell on the next line is not a pipe into it.
+jobs:
+  build:
+    steps:
+      - run: |
+          bash ./build.sh
+      - run: curl -fsSL -o x.tgz https://example.invalid/x.tgz && tar xf x.tgz
