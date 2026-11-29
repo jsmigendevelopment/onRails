@@ -7,7 +7,7 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { check, main, report } from "../../.agents/skills/ask/scripts/machine.mjs";
+import { check, main, pickPort, report } from "../../.agents/skills/ask/scripts/machine.mjs";
 import { probe, render } from "../src/preflight.mjs";
 import { DEFAULT_BUDGET, parseBudget, readBudget } from "../src/procs-store.mjs";
 import { freeRamGb, parseMemAvailable } from "../src/procs-sys.mjs";
@@ -18,7 +18,7 @@ import * as procsFake from "./procs-fake.mjs";
 const { repoFile } = procsFake;
 
 const MACHINE = fileURLToPath(new URL("../../.agents/skills/ask/scripts/machine.mjs", import.meta.url));
-const BUDGET = { min_free_ram_gb: 5, max_parallel_previews: 2, from: "docs/profile.toml" };
+const BUDGET = { min_free_ram_gb: 5, max_parallel_previews: 2, review_ports: "4211-4254", from: "docs/profile.toml" };
 // A fake sweep: records each procs.mjs call it is asked to make and answers with a line, so no real process is looked at.
 const calls = [];
 const fresh = (answers = {}) => {
@@ -27,16 +27,16 @@ const fresh = (answers = {}) => {
 };
 
 test("AC-843-1: WHEN the profile has a [machine] block THEN its two numbers are read, the project's before the home one, and the template ships the defaults", () => {
-  assert.deepEqual(parseBudget("[machine]\nmin_free_ram_gb = 6.5   # GB\nmax_parallel_previews = 3\n[sessions]\nprefer = \"cloud\"\n"), { min_free_ram_gb: 6.5, max_parallel_previews: 3 });
+  assert.deepEqual(parseBudget("[machine]\nmin_free_ram_gb = 6.5   # GB\nmax_parallel_previews = 3\n[sessions]\nprefer = \"cloud\"\n"), { min_free_ram_gb: 6.5, max_parallel_previews: 3, review_ports: DEFAULT_BUDGET.review_ports });
   assert.deepEqual(parseBudget("[machine]\nmin_free_ram_gb = lots\n"), DEFAULT_BUDGET, "a value that isn't a number takes the default");
-  assert.deepEqual(parseBudget("[machine]\nmin_free_ram_gb = 0\nmax_parallel_previews = 0\n"), { min_free_ram_gb: 0, max_parallel_previews: 0 }, "0 turns a limit off");
+  assert.deepEqual(parseBudget("[machine]\nmin_free_ram_gb = 0\nmax_parallel_previews = 0\n"), { min_free_ram_gb: 0, max_parallel_previews: 0, review_ports: DEFAULT_BUDGET.review_ports }, "0 turns a limit off");
   assert.equal(parseBudget("[workflow]\npause_hours = 2\n"), null);
   assert.equal(parseBudget("# [machine]\nmin_free_ram_gb = 9\n"), null, "a commented heading is no block");
   assert.deepEqual(parseBudget(repoFile(".agents/skills/idea/templates/profile.toml")), DEFAULT_BUDGET, "the template says what the code defaults to");
   const home = tmp("machine-home-"), root = project({ "docs/profile.toml": "[machine]\nmin_free_ram_gb = 7\n" });
   put(home, ".onrails/profile.toml", "[machine]\nmin_free_ram_gb = 3\nmax_parallel_previews = 1\n");
-  assert.deepEqual(readBudget(root, home), { min_free_ram_gb: 7, max_parallel_previews: 2, from: "docs/profile.toml" });
-  assert.deepEqual(readBudget(project(), home), { min_free_ram_gb: 3, max_parallel_previews: 1, from: "~/.onrails/profile.toml" });
+  assert.deepEqual(readBudget(root, home), { min_free_ram_gb: 7, max_parallel_previews: 2, review_ports: "4211-4254", from: "docs/profile.toml" });
+  assert.deepEqual(readBudget(project(), home), { min_free_ram_gb: 3, max_parallel_previews: 1, review_ports: "4211-4254", from: "~/.onrails/profile.toml" });
   assert.deepEqual(readBudget(project(), tmp("machine-empty-home-")), { ...DEFAULT_BUDGET, from: "the defaults" });
 });
 
@@ -139,6 +139,27 @@ test("AC-843-5: WHEN /back, /afk or the retro reports THEN free RAM and each lef
   assert.match(out.text(), /^Machine: 3\.1 GB free/m);
 });
 
+test("AC-843-4: WHEN a reviewer needs a port THEN it takes one from the pool in the profile (default 4211 to 4254) that nothing listens on, and the qa skill and the review brief say so", async () => {
+  assert.equal(parseBudget("[machine]\nreview_ports = \"5000-5009\"\n").review_ports, "5000-5009");
+  for (const bad of ["abc", "5009-5000", "80-90", "5000-70000", "5000"]) assert.equal(parseBudget(`[machine]\nreview_ports = "${bad}"\n`).review_ports, "4211-4254", bad);
+  const taken = new Set([4211, 4212, 4254]);
+  const free = async (port) => !taken.has(port);
+  assert.equal(await pickPort("4211-4254", { free, start: 0 }), 4213, "counting up from the start of the pool, past what is taken");
+  assert.equal(await pickPort("4211-4254", { free, start: 0.999 }), 4213, "wrapping round the end of the pool");
+  assert.equal(await pickPort("4211-4212", { free, start: 0.5 }), null, "none free");
+  const real = await pickPort("4211-4254");
+  assert.ok(real >= 4211 && real <= 4254, "a real bind on 127.0.0.1 finds a port in the pool, or this machine has all 44 busy");
+  const out = logger();
+  assert.equal(await main(["port"], { budget: { ...BUDGET, review_ports: "5000-5009" }, pick: async (pool) => Number(pool.slice(0, 4)) + 1, log: out }), 0);
+  assert.equal(out.text(), "5001");
+  const none = logger();
+  assert.equal(await main(["port"], { budget: BUDGET, pick: async () => null, log: none }), 1);
+  assert.match(none.text(), /^wait: no port is free in the review pool 4211-4254 \(review_ports, docs\/profile\.toml\)\. Start no preview now\.$/);
+  assert.match(repoFile(".agents/skills/qa/SKILL.md"), /`<free>` is a port from the review pool: `node \.agents\/skills\/ask\/scripts\/machine\.mjs port` prints one/);
+  assert.match(repoFile(".agents/skills/coordinate/SKILL.md"), /Every reviewer's brief says the same, takes its preview port from the pool \(`machine\.mjs port`\)/);
+  assert.match(repoFile(".agents/skills/idea/templates/profile.toml"), /^review_ports = "4211-4254"/m);
+});
+
 test("AC-843-6: WHEN the session starts THEN the hook names the servers left in this repo's worktrees for over 3 hours, with the command to clear them, and stops nothing", async () => {
   const sys = procsFake.fakeSys({ procs: { 4001: { args: "node /x/vite.js preview --port 4211" }, 4002: { args: "node /x/vite.js preview" }, 4003: {} }, git: procsFake.inRepo("") });
   const wt = (name) => join(realpathSync(sys.cwd), ".claude", "worktrees", name);
@@ -160,7 +181,7 @@ test("AC-843-8: the build, qa and coordinate skills stop a worktree's processes 
     assert.match(step, /On Full, add `--yes`\. Below Full, it lists first and stops nothing until the person says yes\. It says it can't tell where processes run \(macOS, Windows\)\? Say so and go on with the removal\./, skill);
   }
   assert.match(repoFile(".agents/skills/qa/SKILL.md"), /Stop it in the step that took the last screenshot or ran the last check that needed it/, "a reviewer's server goes in the same step");
-  assert.match(repoFile(".agents/skills/coordinate/SKILL.md"), /Every reviewer's brief says the same, and tells it to stop its own server \(`procs\.mjs stop <id>`\) in the step that took its screenshots/);
+  assert.match(repoFile(".agents/skills/coordinate/SKILL.md"), /Every reviewer's brief says the same, takes its preview port from the pool \(`machine\.mjs port`\), and tells it to stop its own server \(`procs\.mjs stop <id>`\) in the step that took its screenshots/);
   assert.match(repoFile("AGENTS.md"), /Say so and go on with the removal\./);
   assert.match(repoFile(".agents/skills/ask/SKILL.md"), /It says it can't tell where processes run \(macOS, Windows\)\? Say so and go on with the removal\./);
 });

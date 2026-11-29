@@ -9,7 +9,10 @@
 //        --yes goes to the worktree sweep (On Full). Without it the sweep lists what it found and stops nothing.
 //   node machine.mjs report      free RAM next to the budget, `procs.mjs list`, and `procs.mjs stop worktrees` (it only lists):
 //        what /back, the end of /afk and the retro say. A leftover is a retro finding.
-// Exit 0: go ahead, or the report. 1: wait, or run fewer. 2: a bad flag. No dependencies.
+//   node machine.mjs port       a free port from the review pool, `review_ports` in [machine] (default 4211-4254), which a reviewer starts its
+//        preview on through `procs.mjs start --why ... -- <command> --port <port>`, and stops in the same step that took its screenshots.
+// Exit 0: go ahead, a port, or the report. 1: wait, or run fewer. 2: a bad flag. No dependencies.
+import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { machineLines } from "./preflight-output.mjs";
@@ -19,7 +22,7 @@ import { freeRamGb } from "./procs-sys.mjs";
 
 const PROCS = "node .agents/skills/ask/scripts/procs.mjs";
 const KINDS = ["builder", "reviewer", "browser"];
-const USAGE = "Usage: machine.mjs check [--kind builder|reviewer|browser] [--running <n>] [--yes] [--json] | report";
+const USAGE = "Usage: machine.mjs check [--kind builder|reviewer|browser] [--running <n>] [--yes] [--json] | report | port";
 const gb = (n) => `${(Math.round(n * 10) / 10).toFixed(1)} GB`;
 
 /** The verdict for starting one more `kind`: { go, say } and the lines the sweep printed (ran). sweep(argv) runs procs.mjs and returns its lines. */
@@ -40,6 +43,23 @@ export async function check({ budget, free, kind = "builder", running = 0, yes =
     return { go: false, say: `wait: ${running} reviewers or browser checks are running, and max_parallel_previews is ${max} (${budget.from}). Start the next when one ends.`, ran };
   }
   return { go: true, say: `ok: ${room}. A ${kind} can start.`, ran };
+}
+
+// Whether nothing listens on the port: it binds 127.0.0.1 for a moment.
+const isFree = (port) => new Promise((done) => {
+  const server = createServer();
+  server.once("error", () => done(false));
+  server.listen(port, "127.0.0.1", () => server.close(() => done(true)));
+});
+
+/** The first free port of a pool "from-to", counting up from a random one (start, 0 to 1), so two reviewers starting together seldom ask for the same. null: none is free. */
+export async function pickPort(pool, { free = isFree, start = Math.random() } = {}) {
+  const [from, to] = pool.split("-").map(Number), size = to - from + 1, offset = Math.floor(start * size);
+  for (let i = 0; i < size; i++) {
+    const port = from + ((offset + i) % size);
+    if (await free(port)) return port;
+  }
+  return null;
 }
 
 // procs.mjs, run in this process, as its lines.
@@ -69,8 +89,12 @@ export async function main(argv, { log = console.log, ...deps } = {}) {
     else return log(`Unknown option: ${rest[i]}\n${USAGE}`), 2;
   }
   const running = flags.running === undefined ? 0 : Number(flags.running);
-  if (!["check", "report"].includes(cmd) || (flags.kind !== undefined && !KINDS.includes(flags.kind)) || !(Number.isInteger(running) && running >= 0)) return log(USAGE), 2;
+  if (!["check", "report", "port"].includes(cmd) || (flags.kind !== undefined && !KINDS.includes(flags.kind)) || !(Number.isInteger(running) && running >= 0)) return log(USAGE), 2;
   const all = { budget: readBudget(process.cwd()), free: () => freeRamGb(), sweep: viaProcs, ...deps };
+  if (cmd === "port") {
+    const port = await (deps.pick ?? pickPort)(all.budget.review_ports);
+    return log(port ? String(port) : `wait: no port is free in the review pool ${all.budget.review_ports} (review_ports, ${all.budget.from}). Start no preview now.`), port ? 0 : 1;
+  }
   if (cmd === "report") return (await report(all)).forEach((l) => log(l)), 0;
   const { go, say, ran } = await check({ ...all, kind: flags.kind, running, yes: flags.yes });
   if (flags.json) return log(JSON.stringify({ go, say, ran, budget: all.budget, freeGb: Math.round(all.free() * 10) / 10 }, null, 2)), go ? 0 : 1;

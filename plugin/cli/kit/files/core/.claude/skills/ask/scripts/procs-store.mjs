@@ -303,9 +303,10 @@ function remember(sys, path) {
 
 // The machine budget (#843): the [machine] table of docs/profile.toml, else of the home profile. A key that is missing or isn't
 // a number of 0 or more takes its default; 0 turns that limit off.
-export const DEFAULT_BUDGET = { min_free_ram_gb: 4, max_parallel_previews: 2 };
+// review_ports is the pool a reviewer takes its preview port from ("from-to", the review ports it always used).
+export const DEFAULT_BUDGET = { min_free_ram_gb: 4, max_parallel_previews: 2, review_ports: "4211-4254" };
 
-/** One profile's [machine] table as { min_free_ram_gb, max_parallel_previews }, or null when the text has none. */
+/** One profile's [machine] table as { min_free_ram_gb, max_parallel_previews, review_ports }, or null when the text has none. */
 export function parseBudget(text) {
   const body = String(text ?? "").split(/^\[machine\]\s*$/m)[1]?.split(/^\[/m)[0];
   if (body === undefined) return null;
@@ -313,7 +314,9 @@ export function parseBudget(text) {
     const n = Number(new RegExp(`^[ \\t]*${key}[ \\t]*=[ \\t]*(\\d+(?:\\.\\d+)?)[ \\t]*(?:#.*)?$`, "m").exec(body)?.[1]);
     return Number.isFinite(n) ? n : DEFAULT_BUDGET[key];
   };
-  return { min_free_ram_gb: pick("min_free_ram_gb"), max_parallel_previews: Math.floor(pick("max_parallel_previews")) };
+  const [, from, to] = /^[ \t]*review_ports[ \t]*=[ \t]*"(\d{4,5})-(\d{4,5})"[ \t]*(?:#.*)?$/m.exec(body) ?? [];
+  const ports = from && Number(from) >= 1024 && Number(from) <= Number(to) && Number(to) <= 65535 ? `${from}-${to}` : DEFAULT_BUDGET.review_ports;
+  return { min_free_ram_gb: pick("min_free_ram_gb"), max_parallel_previews: Math.floor(pick("max_parallel_previews")), review_ports: ports };
 }
 
 /** The budget in force: { ...budget, from }, `from` naming the profile that set it ("the defaults" when neither has a [machine] table). */
