@@ -3,7 +3,7 @@
 // `;`, `|`, `&` and new lines, strips quotes, and looks at the first word of each command. A word it cannot pin down
 // (a variable, a pattern, a package it would fetch) is a step that says so, never one that is skipped.
 import { envSteps, MODULE_FLAGS, moduleStep } from './install-env.ts'
-import { baseName, isWrapper, wrapperFlags } from './install-wrappers.ts'
+import { baseName, isWrapper, skipAssignments, wrapperFlags } from './install-wrappers.ts'
 
 export type Step =
   | { kind: 'file'; word: string }
@@ -262,11 +262,10 @@ function headSteps(tokens: Token[], i: number): Step[] {
 }
 
 function commandSteps(tokens: Token[]): Step[] {
-  let i = 0
-  const skipAssignments = () => {
-    while (/^[A-Za-z_]\w*=/.test(tokens[i]?.value ?? '')) i++
-  }
-  skipAssignments()
+  // Before any wrapper the shell does not split an assignment, so a dynamic value there is skipped. After a wrapper
+  // (`env FOO=$X npm ...`) it is split into words and one can be the command (#898): fail closed, still read the rest.
+  let i = skipAssignments(tokens, 0)
+  let splitValue = false
   const wrapperFiles: Step[] = []
   while (isWrapper(tokens[i]?.value ?? '')) {
     const wrapper = tokens[i] as Token
@@ -278,10 +277,12 @@ function commandSteps(tokens: Token[]): Step[] {
         ...wrapperFiles,
         unread('runs a command in another folder or from a string through a wrapper flag'),
       ]
-    i = after
-    skipAssignments()
+    const next = skipAssignments(tokens, after)
+    if (tokens.slice(after, next).some((t) => t.dynamic)) splitValue = true
+    i = next
   }
-  return [...wrapperFiles, ...headSteps(tokens, i)]
+  const dynamicValue = splitValue ? [unread('passes a variable whose value it cannot tell to a wrapper')] : []
+  return [...wrapperFiles, ...dynamicValue, ...headSteps(tokens, i)]
 }
 
 /** Every step an install script's text leads to. Nothing is run. */
