@@ -1,6 +1,19 @@
 {
   "description": "onRails: the same scripts as the Claude Code hooks in .claude/settings.json. Codex runs them only in a trusted project, after you trust each hook in /hooks. Windows (cmd.exe) uses commandWindows, which assumes Codex was opened at the repo root.",
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.agents/skills/ask/scripts/procs.mjs\" guard",
+            "commandWindows": "node .agents/skills/ask/scripts/procs.mjs guard",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "SessionStart": [
       {
         "hooks": [

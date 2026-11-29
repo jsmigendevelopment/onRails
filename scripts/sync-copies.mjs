@@ -20,7 +20,8 @@ const TEMPLATE = join("templates", "research-library");
 const PREFLIGHT = ["preflight.mjs", "preflight-sys.mjs", "preflight-owner.mjs", "preflight-layout.mjs", "preflight-ci.mjs",
   "preflight-output.mjs", "preflight-versions.mjs"];
 // The process registry ships the same way: the ask skill for agents and the hooks, the CLI for npx onrails ps.
-const PROCS = ["procs.mjs", "procs-sys.mjs", "procs-winacl.mjs", "procs-store.mjs", "procs-path.mjs", "procs-records.mjs", "procs-stop.mjs", "procs-hooks.mjs"];
+// procs-longrun.mjs (the PreToolUse guard's recognizer) and procs-worktrees.mjs (`stop worktrees`) are its parts too (#842).
+const PROCS = ["procs.mjs", "procs-sys.mjs", "procs-winacl.mjs", "procs-store.mjs", "procs-path.mjs", "procs-records.mjs", "procs-stop.mjs", "procs-hooks.mjs", "procs-longrun.mjs", "procs-worktrees.mjs"];
 /** Each copy as [master, copy], both relative to the repo. */
 export const COPIES = [
   // Every guide these link to ships beside them (#593), so a link in a copy never points at a file that is not there.

@@ -7,6 +7,10 @@
 //        starts it in the background in its own process group; its output goes to .onrails/logs/<id>.log
 //   node procs.mjs list [--mine] [--json]           age, owner and whether it's alive, CPU, memory, stale
 //   node procs.mjs stop <id|mine|stale|all|pid> [--yes] [--grace <s>]   TERM to its group or tree, KILL after 5 s
+//   node procs.mjs stop worktrees [--in <folder>] [--older <hours>] [--yes]   what runs inside this repo's kit worktrees
+//        (or one worktree, any age), registered or not; lists it, asks, stops it (procs-worktrees.mjs, #842)
+//   node procs.mjs guard                            the PreToolUse hook: blocks a long-running Bash command that isn't
+//                                                   started through `start`, and prints the command to use (procs-longrun.mjs)
 //   node procs.mjs pause [<id>...]                  this session's records stay, marked paused, until
 //                                                   [workflow] pause_hours (2) pass or the session ends
 //   node procs.mjs resume                           back from a pause
@@ -27,7 +31,9 @@ import { ensureWatcher, printable, readGuard, reap, sessionEnd, sessionStart, wa
 import { MINUTE, SCRIPT, age, iso, newId, newRecord, survey, whoAmI } from "./procs-records.mjs";
 import { FIX, askAgain, fixable, homeDir, logFor, registryPath, untrusted, update } from "./procs-store.mjs";
 import { GRACE_S, NO_LIST, floor, forget, guarded, stopRecords } from "./procs-stop.mjs";
+import { guardMessage } from "./procs-longrun.mjs";
 import { realSys } from "./procs-sys.mjs";
+import { stopWorktrees } from "./procs-worktrees.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const PAUSE_HOURS = 2;
@@ -132,7 +138,8 @@ function pick(seen, target) {
 
 async function stop(sys, log, ctx) {
   const { dir, me, target, flags, ask } = ctx;
-  if (!target) return fail(log, "Say what to stop: an id, mine, stale, all, or a PID");
+  if (!target) return fail(log, "Say what to stop: an id, mine, stale, all, worktrees, or a PID");
+  if (target === "worktrees") return stopWorktrees(sys, log, ctx);
   const seen = survey(sys, dir, me, { prune: true });
   if (!seen) return fail(log, NO_PS, 1);
   const picked = pick(seen, target);
@@ -196,7 +203,7 @@ function resume(sys, log, { dir, me }) {
   return 0;
 }
 
-const VALUE = new Set(["--why", "--until", "--for", "--owner", "--grace", "--registry", "--stop", "--guard"]);
+const VALUE = new Set(["--why", "--until", "--for", "--owner", "--grace", "--registry", "--stop", "--guard", "--in", "--older"]);
 const BOOL = new Set(["--mine", "--json", "--yes"]);
 
 // A value flag given twice is refused, never overwritten: a later copy must not replace --guard, --registry or --grace.
@@ -217,12 +224,24 @@ function parse(argv) {
   return { flags, rest, command: [] };
 }
 
-const USAGE = "Usage: procs.mjs start --why \"...\" --until \"...\" [--for <min>] -- <command> | list [--mine] [--json] | stop <id|mine|stale|all|pid> [--yes] | pause [<id>...] | resume | session-start | session-end";
+const USAGE = "Usage: procs.mjs start --why \"...\" --until \"...\" [--for <min>] -- <command> | list [--mine] [--json] | stop <id|mine|stale|all|pid> [--yes] | stop worktrees [--in <folder>] [--older <hours>] [--yes] | pause [<id>...] | resume | session-start | session-end | guard";
+
+// The PreToolUse hook of Claude Code and Codex (#842): reads the tool call on stdin and blocks a long-running command
+// that isn't started through the registry (exit 2, the reason on stderr, which the agent reads). It runs before every
+// Bash call, so it asks the machine nothing, and any failure lets the call run.
+async function guard(sys, err) {
+  try {
+    const message = guardMessage(JSON.parse((await sys.stdin()) || "{}"), SCRIPT);
+    if (message) return err(message), 2;
+  } catch { /* an unreadable call is not this hook's to refuse */ }
+  return 0;
+}
 
 /** Runs one command. sys is the machine, log prints a line, ask(question) asks the person (the CLI passes a terminal). */
-export async function main(argv, { sys = realSys(), log = console.log, ask } = {}) {
+export async function main(argv, { sys = realSys(), log = console.log, err = console.error, ask } = {}) {
   const { error, flags, rest, command } = parse(argv);
   if (error) return fail(log, `${error}\n${USAGE}`);
+  if (rest[0] === "guard") return guard(sys, err);
   askAgain(sys); // git's and the ACL reader's answers last one command
   let [cmd, ...args] = rest;
   const cli = cmd === "ps";
