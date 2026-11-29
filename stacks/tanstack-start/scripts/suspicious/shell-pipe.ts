@@ -8,7 +8,8 @@ const DOWNLOADER = /\b(?:curl|wget)\b/g
 const LINE_END = /(?<!\\\r?)\n/g
 // A pipe (`|` or `|&`), with the command on the next line too.
 const PIPE = /\|&?[ \t\r]*(?:\\?\n[ \t\r]*)*/g
-// How much of the command after a pipe is read. A longer one is cut there: what is past it is not read.
+// How much of the command after a pipe is read. A command that fills it before a terminator fails closed (#884 round
+// 3): padding (blanks, tabs, `A=1 `, backslash line ends, repeated options) is what an attacker controls.
 const COMMAND_MAX = 400
 
 const SHELLS = new Set('sh bash zsh dash ksh ash csh tcsh fish pwsh powershell'.split(' '))
@@ -41,7 +42,8 @@ const PIPE_TO_SH_AT = new RegExp(PIPE_TO_SH, 'y')
 // A shell by name, or by path, as the whole first word after a pipe (`| sh`, `| /bin/bash -s`).
 const BARE_SHELL = /(?:\/[\w./-]*\/)?(?:(?:ba|z|da|k|a|c|tc|fi)?sh|pwsh|powershell)(?![\w.-])/y
 const INTERPRETER = /^(?:python[\d.]*|perl|ruby|node|php|lua|bun|deno)$/
-const READS_STDIN = /stdin|STDIN|\/dev\/(?:fd\/0|stdin)|readFileSync\(\s*0/
+// Stdin by name, or file descriptor 0 read by a plain call (`open(0)`, `os.read(0, n)`, `readSync(0, b)`), or fileinput.
+const READS_STDIN = /stdin|STDIN|\/dev\/(?:fd\/0|stdin)|\b(?:read\w*Sync|open|read)\(\s*0\b|fileinput/
 
 /** Where each pipe starts whose command runs its input, on a line that has a `curl` or `wget` before that pipe. */
 export function downloadPipes(text: string): number[] {
@@ -82,14 +84,20 @@ function pipeRuns(text: string, pipe: RegExpExecArray): boolean {
   PIPE_TO_SH_AT.lastIndex = pipe.index
   if ('|;&'.includes(text.charAt(at) || '|') || PIPE_TO_SH_AT.test(text)) return false
   BARE_SHELL.lastIndex = at
-  return BARE_SHELL.test(text) || runsInput(command(text, at))
+  if (BARE_SHELL.test(text)) return true
+  const cmd = command(text, at)
+  return cmd === null || runsInput(cmd)
 }
 
-/** The command after a pipe: up to the next `|`, `;`, `&` or line end outside quotes, backslash line ends as blanks. */
-function command(text: string, from: number): string {
+/**
+ * The command after a pipe: up to the next `|`, `;`, `&` or line end outside quotes, backslash line ends as blanks.
+ * Null when `COMMAND_MAX` characters pass with no terminator: the caller counts that as a hit.
+ */
+function command(text: string, from: number): string | null {
   let out = ''
   let quote = ''
-  for (let i = from; i < text.length && i < from + COMMAND_MAX; i++) {
+  for (let i = from; i < text.length; i++) {
+    if (i >= from + COMMAND_MAX) return null
     const c = text.charAt(i)
     const joined = c === '\\' ? /^\\\r?\n/.exec(text.slice(i, i + 3)) : null
     if (joined) {
@@ -148,7 +156,7 @@ function runsProgram(name: string, cmd: string, at: RegExpExecArray | undefined)
   return INTERPRETER.test(name) && at !== undefined && readsProgram(cmd.slice(at.index + at[0].length))
 }
 
-/** After an interpreter's name: options only, then `-` or nothing (stdin is the program), or a `-c` string that runs stdin. */
+/** After an interpreter's name: options only, then `-` or nothing (stdin is the program), or a `-c` string that may run it. */
 function readsProgram(rest: string): boolean {
   const list = words(rest).map((m) => m[0])
   let i = 0
@@ -156,37 +164,19 @@ function readsProgram(rest: string): boolean {
   const next = list[i]
   if (next === undefined || next === '-' || /^[#)]/.test(next)) return true
   if (i === 0 || !/^["']/.test(next)) return false
-  // Stdin named outside the string (`< /dev/stdin`) counts as before; inside it, only code that runs it does.
+  // Stdin named outside the string (`< /dev/stdin`) counts as before. The string fails when it names stdin at all
+  // (parse idioms such as `json.load(sys.stdin)` included, #884 round 3) or a word that runs code.
   const outside = list.filter((_, n) => n !== i).join(' ')
   return (
     READS_STDIN.test(outside) || runsStdinCode(next.slice(1, next.endsWith(next.charAt(0)) ? -1 : undefined))
   )
 }
 
-// The ways to read stdin as data, not code: `json.load(sys.stdin)`, `JSON.parse(require('fs').readFileSync(0))`.
-const PARSES = [
-  /\b(?:json\.loads?|yaml\.safe_load)\(\s*sys\.stdin(?:\.read\(\s*\))?\s*\)/g,
-  /\brequire\(\s*['"](?:node:)?fs['"]\s*\)/g,
-  /\bJSON\.parse\(\s*(?:\w+\.)?readFileSync\(\s*(?:0|['"]\/dev\/stdin['"])\s*(?:,\s*(?:['"][\w-]+['"]|\{[^}]*\})\s*)?\)\s*\)/g,
-]
 // Words that can run or reach code, and shell expansion inside the string. Any of them and the string fails.
 const RUNS =
   /\b(?:exec\w*|eval|compile|execfile|Function|getattr|setattr|globals|locals|vars|breakpoint|importlib|subprocess|system|popen\w*|spawn\w*|fork|child_process|vm|runIn\w*|setTimeout|setInterval|setImmediate|Reflect|constructor|prototype|pickle|marshal|ctypes|open|input)\b|\bimport\s*\(|__|\$|`/
-// The calls a string may make and still only print what it parsed. Keywords before a bracket are grouping, not calls.
-const SAFE_CALLS = new Set(
-  'print len str int float bool round abs sorted list dict tuple set min max sum any all enumerate zip range map filter join split strip get keys values items entries format dumps stringify log error write upper lower replace startswith endswith toString toFixed slice includes find forEach exit parse if in and or not for while return'.split(
-    ' ',
-  ),
-)
 
-/** Whether a `-c` or `-e` string that names stdin runs it: it does unless it only parses stdin and prints. */
+/** Whether a `-c` or `-e` string after a download pipe can run it: it names stdin or a word that runs code. */
 function runsStdinCode(code: string): boolean {
-  if (!READS_STDIN.test(code)) return false
-  const left = PARSES.reduce((text, re) => text.replace(re, 'X'), code)
-  if (READS_STDIN.test(left) || RUNS.test(left)) return true
-  // A call on anything but a safe name (`x[k](...)`, `f()(...)`, `os.system(...)`) can run code.
-  for (const m of left.matchAll(/([\w$]*)(['"\])]?)\s*\(/g)) {
-    if (m[2] || (m[1] && !SAFE_CALLS.has(m[1]))) return true
-  }
-  return false
+  return READS_STDIN.test(code) || RUNS.test(code)
 }

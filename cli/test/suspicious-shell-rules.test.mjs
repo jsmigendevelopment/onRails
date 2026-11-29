@@ -113,3 +113,20 @@ test("AC-882-4: WHEN a file is 1 MB of blanks, newlines or tabs, or of one word 
     }
   }
 });
+
+// Round 3 of #884 (owner, 11-29: a tripwire for plain cases). Padding fills the 400-character command window, so a
+// window that fills before a terminator fails closed; a line comment between require and its call fails closed; and a
+// -c or -e string after a download pipe fails when it names stdin, reads fd 0 or names a word that runs code.
+test("AC-882-1: WHEN padding inside the command after a download pipe fills the 400-character window before a terminator THEN it fails at that line", () => {
+  assert.deepEqual(byFile(["padding.sh"]), rows("padding.sh", [3, 4, 5, 6, 7, 8, 9]).sort());
+});
+
+test("AC-882-1: WHEN a -c or -e string after a download pipe names stdin, reads fd 0 or runs code THEN it fails at that line, parse-only strings included", () => {
+  assert.deepEqual(byFile(["dash-c.sh"]), rows("dash-c.sh", [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]).sort());
+});
+
+test("AC-882-2: WHEN require ends a line and a line comment comes before the call THEN it fails at the require line, in .cjs, .ts and CRLF files", () => {
+  for (const file of ["require-comment.cjs", "require-comment.ts", "require-crlf.cjs"]) {
+    assert.deepEqual(byFile([file]), rows(file, [2, 5, 8, 11, 14, 17]).sort(), file);
+  }
+});

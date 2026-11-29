@@ -14,11 +14,11 @@ const LITERAL = String.raw`(?:\\*'[^'\\\n]*\\*'|\\*"[^"\\\n]*\\*"|` + '`[^`$\\\\
 // string, and neither are a dotted path, a blank and a version (`golang.org/x/net v0.30.0`).
 const GO_MOD = String.raw`\\[nrt]|(?:[\w~/-]+\.)+[\w~/-]+[ \t]+(?:v\d|\$\{)`
 // What may come after: `.apply`, or `.call` unless a plain `this` and one plain string follow (`.call(null, 'x')`); a
-// block comment, or a line comment on the same line (real code never puts one between the name and its parenthesis, so
-// this fails closed on a comment of any length; prose that ends a line on the word and starts the next with `//`
-// passes); or a parenthesis, optional chaining allowed, whose argument is not one plain string. `require()` in prose
-// has nothing to load.
-const AFTER = String.raw`(?:[ \t]*\/\/|\s*(?:\.\s*apply\s*\(|\.\s*call\s*\((?!\s*[\w$.]*\s*,\s*${LITERAL})|\/\*|(?:\?\.\s*)?\(\s*(?=[^\s)])(?!${GO_MOD})(?!${LITERAL})))`
+// block comment, or a line comment on the same line or after a line end (real code never puts one between the name and
+// its parenthesis, so this fails closed on a comment of any length, #884 round 3: prose that ends a line on the word and
+// starts the next with `//` is flagged too, so the kit words such comments differently); or a parenthesis, optional
+// chaining allowed, whose argument is not one plain string. `require()` in prose has nothing to load.
+const AFTER = String.raw`(?:\s*\/\/|\s*(?:\.\s*apply\s*\(|\.\s*call\s*\((?!\s*[\w$.]*\s*,\s*${LITERAL})|\/\*|(?:\?\.\s*)?\(\s*(?=[^\s)])(?!${GO_MOD})(?!${LITERAL})))`
 
 /** `require` given a module the code names at run time, in files known to be JavaScript. */
 export const REQUIRE: Pattern[] = [

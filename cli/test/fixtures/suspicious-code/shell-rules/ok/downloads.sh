@@ -17,6 +17,3 @@ echo hi | (cd /tmp && ls)
 curl -s https://example.invalid/x | timeout 5 grep sh
 curl -s https://example.invalid/x | xargs echo sh
 cat . <(curl -s https://example.invalid/x)
-curl -s https://example.invalid/x | python3 -c "import sys,json; print(json.load(sys.stdin)['v'])"
-curl -s https://example.invalid/x | python -c 'import sys, json; print(json.load(sys.stdin)["v"])'
-curl -s https://example.invalid/x | node -e "const d = JSON.parse(require('fs').readFileSync(0, 'utf8')); console.log(d.version)"

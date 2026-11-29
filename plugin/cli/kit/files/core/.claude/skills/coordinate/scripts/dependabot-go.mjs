@@ -14,7 +14,7 @@
 // - go.sum: every line not at the merge base is `<module> <version> h1:<hash>` or `<module> <version>/go.mod h1:<hash>`,
 //   and its `<module> <version>[/go.mod]` isn't one the merge base has with another hash (#581). Lines gone from it are
 //   fine (`go mod tidy` drops the old versions'). Go compares the downloaded bytes with every go.sum line for that
-//   version and asks the checksum database only when a line is missing, so a line for a module go.mod doesn't require
+//   version and asks the checksum database only when a line is missing, so a line for a module that go.mod doesn't need
 //   does nothing, and a second hash for a version can only fail a build.
 // - Only the go.mod and go.sum of a module count: one under a `vendor/` or `testdata/` folder, or under a folder whose
 //   name starts with `_` or `.`, all of which Go ignores, is refused as any other file is (#581, #590).
