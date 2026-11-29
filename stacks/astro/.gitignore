@@ -8,3 +8,6 @@ playwright-report/
 .env.*
 !.env.example
 .dev.vars*
+
+# Approved GitHub logins for this checkout (trust.mjs, #925). Private: never commit them.
+.onrails/trust.local.json

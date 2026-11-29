@@ -4,3 +4,6 @@ test-results/
 playwright-report/
 *.p12
 *.pfx
+
+# Approved GitHub logins for this checkout (trust.mjs, #925). Private: never commit them.
+.onrails/trust.local.json
