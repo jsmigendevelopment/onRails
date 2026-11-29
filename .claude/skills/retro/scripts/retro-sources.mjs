@@ -1,8 +1,10 @@
 // The readers behind retro-gather.mjs (#830). Each one reads one source and makes no network call: git, the saved
 // output of `gh ... --json`, the insights records, the earlier retros and a session transcript. Plain Node 22.
+// Inputs are untrusted (#856): a named pipe is never opened, a link that leaves the repo is never followed, a bad
+// line is skipped, and no error echoes a file's content.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { join, sep } from "node:path";
 import { validate } from "./insights-record.mjs";
 
 /** True when the ISO time `iso` falls in the window { from, to } (milliseconds; `to` is not included). */
@@ -11,13 +13,64 @@ export const inWindow = (iso, w) => {
   return Number.isFinite(t) && t >= w.from && t < w.to;
 };
 
-/** A JSON list saved from `gh pr list --json ...` or `gh issue list --json ...`. Throws a plain message. */
-export function readList(file) {
+/** Text with every line break (also U+0085, U+2028 and U+2029) turned into one space, so it fits a table row or a one-line fact. */
+export const flat = (text) => String(text ?? "").replace(/\s*[\r\n\u0085\u2028\u2029]+\s*/g, " ").trim();
+
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** The line of the first mistake in `text` that is not just a cut-off end. The engine's own message quotes the content, so it is not used. */
+function badLine(text) {
+  const rows = text.split("\n");
+  for (let n = 1; n <= rows.length; n++) {
+    const part = rows.slice(0, n).join("\n");
+    try {
+      JSON.parse(part); // Complete so far: a mistake, if any, is in the lines that follow.
+    } catch (err) {
+      const at = /at position (\d+)/.exec(err.message);
+      const cutOff = /end of JSON input/.test(err.message) || (at !== null && Number(at[1]) >= part.length);
+      if (!cutOff) return n;
+    }
+  }
+  return rows.length;
+}
+
+/** The text of a file given on the command line, only when it is a regular file, so a named pipe is never opened. Throws a plain message. */
+function readPlain(file) {
   if (!existsSync(file)) throw new Error(`No file at ${file}`);
+  if (!statSync(file).isFile()) throw new Error(`${file} is not a regular file (a named pipe or a folder is not read)`);
+  return readFileSync(file, "utf8");
+}
+
+/** A JSON list saved from `gh pr list --json ...` or `gh issue list --json ...`. Items that are not objects (a null) are dropped. Throws a plain message. */
+export function readList(file) {
+  const text = readPlain(file);
   let list;
-  try { list = JSON.parse(readFileSync(file, "utf8")); } catch (err) { throw new Error(`${file} is not valid JSON (${err.message})`); }
+  try { list = JSON.parse(text); } catch { throw new Error(`${file} is not valid JSON (the first mistake is at line ${badLine(text)}; the content is not shown)`); }
   if (!Array.isArray(list)) throw new Error(`${file} must hold a JSON list, as gh ... --json prints`);
-  return list;
+  return list.filter(isObject);
+}
+
+const inside = (root, path) => path === root || path.startsWith(root + sep);
+
+/** The text of a file inside the repo `root` (its real path), or null. A named pipe, a device or a link that leaves the repo is never opened. */
+export function readInside(root, file) {
+  try {
+    const real = lstatSync(file).isSymbolicLink() ? realpathSync(file) : file;
+    if (!inside(root, real) || !statSync(real).isFile()) return null;
+    return readFileSync(real, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/** The real path of a folder when it is inside the repo, else null (missing, or a link that leads out). */
+function folderIn(root, path) {
+  try {
+    const real = realpathSync(path);
+    return inside(root, real) ? real : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The commits on HEAD in the window, as { sha, at, subject }. Null when `dir` is not a git repo. */
@@ -31,62 +84,74 @@ export function gitCommits(dir, w) {
   }
   return out.split("\n").filter(Boolean).map((line) => {
     const [sha, at, ...subject] = line.split("\t");
-    return { sha, at, subject: subject.join("\t") };
+    return { sha, at, subject: flat(subject.join("\t")) };
   }).filter((c) => inWindow(c.at, w));
 }
 
-/** Every valid insights record in the window, oldest first, each with the `file` it came from. `skipped` counts the files that were not records. */
+/** Every valid insights record in the window, oldest first, each with the `file` it came from. `skipped` counts the files that were not records, `unsafe` the entries left unopened (a named pipe, or a link that leaves the repo). */
 export function readInsights(dir, w) {
-  const base = join(dir, "docs", "insights");
-  if (!existsSync(base)) return { records: [], skipped: 0 };
-  const records = [];
-  let skipped = 0;
-  for (const day of readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(d.name))) {
+  const out = { records: [], skipped: 0, unsafe: 0 };
+  if (!existsSync(join(dir, "docs", "insights"))) return out;
+  const root = realpathSync(dir);
+  const base = folderIn(root, join(dir, "docs", "insights"));
+  if (!base) return { ...out, unsafe: 1 };
+  for (const day of readdirSync(base, { withFileTypes: true }).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.name))) {
+    if (!day.isDirectory()) { out.unsafe += 1; continue; } // A link or a pipe named like a day is not followed.
     for (const name of readdirSync(join(base, day.name)).filter((n) => n.endsWith(".json"))) {
+      const text = readInside(root, join(base, day.name, name));
+      if (text === null) { out.unsafe += 1; continue; }
       let record;
-      try { record = JSON.parse(readFileSync(join(base, day.name, name), "utf8")); } catch { record = null; } // not JSON: skipped
-      if (!record || validate(record).length) skipped += 1;
-      else if (inWindow(record.at, w)) records.push({ ...record, file: `docs/insights/${day.name}/${name}` });
+      try { record = JSON.parse(text); } catch { record = null; } // not JSON: skipped
+      if (!record || validate(record).length) out.skipped += 1;
+      else if (inWindow(record.at, w)) out.records.push({ ...record, file: `docs/insights/${day.name}/${name}` });
     }
   }
-  return { records: records.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), skipped };
+  out.records.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  return out;
 }
 
 /** The rows of the "## Actions" table of a retro, as { finding, action, owner, check, refs }. refs are the issue numbers the row names. */
 export function parseActions(text) {
   const part = text.split(/^## Actions\s*$/m)[1]?.split(/^## /m)[0] ?? "";
   return part.split("\n").filter((l) => l.startsWith("|") && !/^\|[\s:|-]+\|$/.test(l))
-    .map((l) => l.split("|").slice(1, -1).map((c) => c.trim()))
+    .map((l) => l.split("|").slice(1, -1).map(flat))
     .filter((cells) => cells.length >= 4 && cells[0].toLowerCase() !== "finding")
     .map(([finding, action, owner, check, link = ""]) => ({ finding, action, owner, check, refs: [...`${action} ${link}`.matchAll(/#(\d+)/g)].map((m) => Number(m[1])) }));
 }
 
-/** The newest retro file before today's, as { file, actions }, or null. `skip` is the file this run will write. */
+/** The newest readable retro file before today's, as { retro: { file, actions } or null, unsafe }. `skip` is the file this run will write. */
 export function previousRetro(dir, today, skip) {
-  const base = join(dir, "docs", "retros");
-  if (!existsSync(base)) return null;
-  const files = readdirSync(base).filter((n) => /^\d{4}-\d{2}-\d{2}-.+\.md$/.test(n) && n !== skip && n.slice(0, 10) <= today).sort();
-  const name = files.at(-1);
-  return name ? { file: `docs/retros/${name}`, actions: parseActions(readFileSync(join(base, name), "utf8")) } : null;
+  if (!existsSync(join(dir, "docs", "retros"))) return { retro: null, unsafe: 0 };
+  const root = realpathSync(dir);
+  const base = folderIn(root, join(dir, "docs", "retros"));
+  if (!base) return { retro: null, unsafe: 1 };
+  const names = readdirSync(base).filter((n) => /^\d{4}-\d{2}-\d{2}-.+\.md$/.test(n) && n !== skip && n.slice(0, 10) <= today).sort().reverse();
+  let unsafe = 0;
+  for (const name of names) {
+    const text = readInside(root, join(base, name));
+    if (text !== null) return { retro: { file: `docs/retros/${name}`, actions: parseActions(text) }, unsafe };
+    unsafe += 1; // Not opened: the next newest retro stands in.
+  }
+  return { retro: null, unsafe };
 }
 
 /** The text of a message's content: a string, or the text blocks of a list. Tool results are not text. */
-const textOf = (content) => (typeof content === "string" ? content : (content ?? []).filter((b) => b && typeof b.text === "string" && b.type !== "tool_result").map((b) => b.text).join("\n"));
+const textOf = (content) => (typeof content === "string" ? content : (Array.isArray(content) ? content : []).filter((b) => b && typeof b.text === "string" && b.type !== "tool_result").map((b) => b.text).join("\n"));
 
-/** A session log (JSONL, Claude Code or Codex): the owner's messages, how many turns and tool calls, and its first and last time. */
+/** A session log (JSONL, Claude Code or Codex): the owner's messages (one line each), how many turns and tool calls, and its first and last time. */
 export function readTranscript(file) {
-  if (!existsSync(file)) throw new Error(`No file at ${file}`);
   const out = { owner: [], turns: 0, toolCalls: 0, first: null, last: null };
-  for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean)) {
+  for (const line of readPlain(file).split("\n").filter(Boolean)) {
     let row;
     try { row = JSON.parse(line); } catch { continue; } // A torn line at the end of a live log.
+    if (!isObject(row)) continue; // A null or a bare value is no message.
     if (typeof row.timestamp === "string" && Number.isFinite(Date.parse(row.timestamp))) {
       out.first ??= row.timestamp;
       out.last = row.timestamp;
     }
-    const msg = row.message ?? row.payload ?? row;
+    const msg = [row.message, row.payload].find(isObject) ?? row;
     const role = msg.role ?? (row.type === "user" || row.type === "assistant" ? row.type : undefined);
-    const said = role === "user" ? textOf(msg.content).trim() : "";
+    const said = role === "user" ? flat(textOf(msg.content)) : "";
     if (said) out.owner.push(said);
     if (said || role === "assistant") out.turns += 1;
     if (Array.isArray(msg.content)) out.toolCalls += msg.content.filter((b) => b && b.type === "tool_use").length;

@@ -6,7 +6,7 @@
 // it calls no API and no model.
 //   gh pr list --state all --limit 200 --json number,title,createdAt,closedAt,mergedAt,additions,deletions,headRefName > <tmp>/prs.json
 //   gh issue list --state all --limit 200 --json number,title,createdAt,closedAt,state,labels > <tmp>/issues.json
-//   node retro-gather.mjs --scope <name> [--since 4h|2d|today|week|<ISO time>] [--until <ISO time>] [--prs <file>]
+//   node retro-gather.mjs --scope <name> [--since 4h|2d|1w|today|week|<ISO time>] [--until <ISO time>] [--prs <file>]
 //        [--issues <file>] [--transcript <file.jsonl> [--owners-out <file>]] [--dir <repo>] [--now <ISO time>] [--json]
 // Nothing to report (no merge, pull request, commit, record, needs-human item or owner message in the window): it prints
 // "nothing to retro" and exits 0, so a timer starts no model. Exit 2: a bad argument or file.
@@ -15,10 +15,10 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { minutes } from "./insights-record.mjs";
-import { gitCommits, inWindow, previousRetro, readInsights, readList, readTranscript } from "./retro-sources.mjs";
+import { flat, gitCommits, inWindow, previousRetro, readInsights, readList, readTranscript } from "./retro-sources.mjs";
 
 const HOUR = 36e5;
-const USAGE = "usage: retro-gather.mjs --scope <name> [--since 4h|2d|today|week|<ISO time>] [--until <ISO time>] [--prs <file>] [--issues <file>] [--transcript <file>] [--owners-out <file>] [--dir <repo>] [--now <ISO time>] [--json]";
+const USAGE = "usage: retro-gather.mjs --scope <name> [--since 4h|2d|1w|today|week|<ISO time>] [--until <ISO time>] [--prs <file>] [--issues <file>] [--transcript <file>] [--owners-out <file>] [--dir <repo>] [--now <ISO time>] [--json]";
 const round = (n) => Math.round(n * 10) / 10;
 const median = (xs) => {
   if (!xs.length) return null;
@@ -26,18 +26,20 @@ const median = (xs) => {
   return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
 };
 
-/** A time as milliseconds: 4h, 2d, today, week, or an ISO time. NaN when it is none of those. */
+/** A time as milliseconds: 4h, 2d, 1w, today, week, or an ISO time. NaN when it is none of those (a bare number has no unit, so it is not guessed). */
 export function parseTime(text, now) {
-  const rel = /^(\d+)([hd])$/.exec(text);
-  if (rel) return now - Number(rel[1]) * (rel[2] === "h" ? HOUR : 24 * HOUR);
+  const rel = /^(\d+)([hdw])$/.exec(text);
+  if (rel) return now - Number(rel[1]) * { h: HOUR, d: 24 * HOUR, w: 7 * 24 * HOUR }[rel[2]];
+  if (/^\d+$/.test(text)) return NaN;
   if (text === "week") return now - 7 * 24 * HOUR;
   if (text === "today") return Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate());
   return Date.parse(text);
 }
 
-const labelsOf = (item) => (item.labels ?? []).map((l) => (typeof l === "string" ? l : l.name));
+/** The label names of an issue: objects with a name, plain strings, or one string. Anything else is no label. */
+const labelsOf = (item) => [item.labels].flat().map((l) => (typeof l === "string" ? l : l?.name)).filter((n) => typeof n === "string");
 const lines = (pr) => (Number.isFinite(pr.additions) ? pr.additions + (pr.deletions ?? 0) : null);
-const pull = (pr) => ({ number: pr.number, title: pr.title ?? "", openedAt: pr.createdAt, mergedAt: pr.mergedAt ?? null, lines: lines(pr),
+const pull = (pr) => ({ number: pr.number, title: flat(pr.title), openedAt: pr.createdAt, mergedAt: pr.mergedAt ?? null, lines: lines(pr),
   hours: pr.mergedAt && pr.createdAt ? round((Date.parse(pr.mergedAt) - Date.parse(pr.createdAt)) / HOUR) : null });
 const tally = (items, key) => Object.fromEntries([...items.reduce((m, i) => m.set(key(i), (m.get(key(i)) ?? 0) + 1), new Map())].sort(([a], [b]) => a.localeCompare(b)));
 
@@ -61,24 +63,23 @@ function fromRecords(records) {
     reviews: { total: reviews.length, pass: reviews.filter((r) => r.verdict === "pass").length, changes: reviews.filter((r) => r.verdict === "changes").length,
       items: reviews.filter((r) => r.verdict === "changes").map((r) => ({ pr: r.pr, round: r.round, must: r.must, file: r.file })) },
     sendBacks: records.filter((r) => r.send_back || (r.kind === "check" && r.state === "failure"))
-      .map((r) => ({ reason: r.send_back ?? "checks", pr: r.pr ?? null, issue: r.issue ?? null, file: r.file })),
+      .map((r) => ({ reason: flat(r.send_back ?? "checks"), pr: r.pr ?? null, issue: r.issue ?? null, file: r.file })),
     fixRounds: by("fix-round").map((r) => ({ pr: r.pr ?? null, round: r.round, fixed: r.fixed, file: r.file })),
-    failedChecks: by("check").filter((r) => r.state === "failure").map((r) => ({ pr: r.pr ?? null, step: r.failed_step ?? "unknown", flakyRerun: r.flaky_rerun === true, file: r.file })),
+    failedChecks: by("check").filter((r) => r.state === "failure").map((r) => ({ pr: r.pr ?? null, step: flat(r.failed_step ?? "unknown"), flakyRerun: r.flaky_rerun === true, file: r.file })),
     jobs: { ended: ended.length, byJob: tally(ended, (r) => r.job ?? "unknown"), minutes: mins.reduce((a, b) => a + b, 0), timed: mins.length },
-    notes: by("note").map((r) => ({ kind: r.kind_of, belongs: r.belongs, text: r.text, file: r.file })),
+    notes: by("note").map((r) => ({ kind: flat(r.kind_of), belongs: flat(r.belongs), text: flat(r.text), file: r.file })),
   };
 }
 
 function needsHuman(list, w) {
-  const mine = list.filter((i) => labelsOf(i).includes("needs-human")).map((i) => ({ number: i.number, title: i.title ?? "", state: String(i.state ?? "").toLowerCase() }));
+  const mine = list.filter((i) => labelsOf(i).includes("needs-human")).map((i) => ({ number: i.number, title: flat(i.title), state: String(i.state ?? "").toLowerCase() }));
   const hit = (field) => new Set(list.filter((i) => i[field] && inWindow(i[field], w)).map((i) => i.number));
   const [opened, closed] = [hit("createdAt"), hit("closedAt")];
   return { opened: mine.filter((i) => opened.has(i.number)), closed: mine.filter((i) => closed.has(i.number)), stillOpen: mine.filter((i) => i.state === "open").length };
 }
 
 /** The previous retro's actions, each with the state of the issues it names (when the issue list was given). */
-function previous(dir, now, skip, issues) {
-  const prev = previousRetro(dir, new Date(now).toISOString().slice(0, 10), skip);
+function previous(prev, issues) {
   if (!prev) return null;
   const state = new Map(issues.map((i) => [i.number, String(i.state ?? "").toLowerCase()]));
   return { file: prev.file, actions: prev.actions.map((a) => ({ ...a, issues: a.refs.map((n) => ({ number: n, state: state.get(n) ?? "unknown" })) })) };
@@ -90,12 +91,13 @@ export function gather(opts) {
   const prs = pullRequests(opts.prs ?? [], w);
   const insights = readInsights(dir, w);
   const commits = gitCommits(dir, w);
+  const earlier = previousRetro(dir, new Date(opts.now).toISOString().slice(0, 10), `${new Date(opts.now).toISOString().slice(0, 10)}-${opts.scope}.md`);
   const data = {
     scope: opts.scope, from: new Date(w.from).toISOString(), to: new Date(w.to).toISOString(), read: { prs: opts.prs != null, issues: opts.issues != null },
-    commits: commits ?? [], pulls: prs, insights: fromRecords(insights.records), skippedFiles: insights.skipped,
+    commits: commits ?? [], pulls: prs, insights: fromRecords(insights.records), skippedFiles: insights.skipped, unsafeEntries: insights.unsafe + earlier.unsafe,
     needsHuman: needsHuman(opts.issues ?? [], w),
     transcript: opts.transcript ? { turns: opts.transcript.turns, owner: opts.transcript.owner.length, toolCalls: opts.transcript.toolCalls } : null,
-    previous: previous(dir, opts.now, `${new Date(opts.now).toISOString().slice(0, 10)}-${opts.scope}.md`, opts.issues ?? []),
+    previous: previous(earlier.retro, opts.issues ?? []),
   };
   data.quiet = !(data.commits.length || prs.merged.length || prs.opened.length || prs.closedUnmerged.length || data.insights.records
     || data.needsHuman.opened.length || data.needsHuman.closed.length || data.transcript?.owner);
@@ -134,6 +136,7 @@ export function render(d) {
   if (i.notes.length) out.push(`notes: ${i.notes.length}`, ...few(i.notes, (n) => `  ${n.kind} (${n.belongs}): ${n.text} [${n.file}]`));
   if (d.transcript) out.push(`transcript: ${d.transcript.turns} turns, ${d.transcript.owner} owner messages, ${d.transcript.toolCalls} tool calls [transcript file]`);
   if (d.skippedFiles) out.push(`skipped: ${d.skippedFiles} files in docs/insights that are not records`);
+  if (d.unsafeEntries) out.push(`skipped: ${d.unsafeEntries} entries in docs/insights or docs/retros that are named pipes or links leaving the repo (not opened)`);
   out.push(previousLine(d.previous));
   return out.join("\n") + "\n";
 }
@@ -160,6 +163,7 @@ export function main(argv) {
   const opts = parseArgs(argv);
   if (!opts) return process.stderr.write(`${USAGE}\n(--scope is a short lower-case name, like thread, run, window or project)\n`), 2;
   try {
+    if (opts.since && /^\d+$/.test(opts.since)) return process.stderr.write(`--since ${opts.since} has no unit: write ${opts.since}h (hours), ${opts.since}d (days) or ${opts.since}w (weeks), or an ISO time\n`), 2;
     const now = opts.now ? Date.parse(opts.now) : Date.now();
     const transcript = opts.transcript ? readTranscript(opts.transcript) : null;
     const from = parseTime(opts.since ?? (transcript?.first ?? "7d"), now);
