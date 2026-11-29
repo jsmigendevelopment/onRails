@@ -36,6 +36,7 @@ cli/README.md linguist-generated
 .agents/skills/research/scripts/check-research.mjs linguist-generated
 .agents/skills/research/scripts/command-for.mjs linguist-generated
 .agents/skills/research/scripts/research-library.mjs linguist-generated
+.agents/skills/retro/scripts/insights-record.mjs linguist-generated
 .agents/skills/update/scripts/latest.mjs linguist-generated
 cli/src/check-research.mjs linguist-generated
 cli/src/command-for.mjs linguist-generated
