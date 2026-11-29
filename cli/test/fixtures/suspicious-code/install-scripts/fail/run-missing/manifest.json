@@ -1,0 +1,7 @@
+{
+  "name": "demo-run-missing",
+  "version": "1.0.0",
+  "scripts": {
+    "postinstall": "npm run nothere"
+  }
+}

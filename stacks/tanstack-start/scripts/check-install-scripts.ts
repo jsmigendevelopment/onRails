@@ -26,8 +26,8 @@ if (
   process.exit(2)
 }
 
-const { packages, scripts, findings, skipped } = scanInstallScripts(roots[0] ?? '.', allowed)
-for (const s of skipped) console.log(`allowed ${s}`)
+const { packages, scripts, findings, allowed: cleared } = scanInstallScripts(roots[0] ?? '.', allowed)
+for (const s of cleared) console.log(`allowed ${s.label} (${s.findings} finding(s) let through)`)
 for (const f of findings)
   console.error(`${f.pkg} ${f.script}${f.file ? ` ${f.file}` : ''}: ${f.rule}: ${f.message}`)
 if (findings.length) {
@@ -41,5 +41,5 @@ if (findings.length) {
 console.log(
   packages === 0
     ? 'Install-script check OK: no node_modules to scan (run pnpm install first).'
-    : `Install-script check OK: ${packages} packages, ${scripts} install scripts scanned, ${skipped.length} allowed by name and version.`,
+    : `Install-script check OK: ${packages} packages, ${scripts} install scripts scanned, ${cleared.length} allowed by name and version.`,
 )

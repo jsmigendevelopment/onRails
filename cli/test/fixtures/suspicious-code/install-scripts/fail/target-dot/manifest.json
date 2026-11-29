@@ -1,0 +1,8 @@
+{
+  "name": "demo-dot",
+  "version": "1.0.0",
+  "main": "lib/main.js",
+  "scripts": {
+    "postinstall": "node ."
+  }
+}

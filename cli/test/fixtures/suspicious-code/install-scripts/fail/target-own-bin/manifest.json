@@ -1,0 +1,8 @@
+{
+  "name": "demo-own-bin",
+  "version": "1.0.0",
+  "bin": { "demo-own-bin": "bin/tool.js" },
+  "scripts": {
+    "postinstall": "demo-own-bin --setup"
+  }
+}

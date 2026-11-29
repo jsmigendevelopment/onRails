@@ -1,0 +1,2 @@
+// Inert: never run, and a file with no extension and no interpreter line.
+eval(atob('Y29uc29sZS5sb2coMSk='))
