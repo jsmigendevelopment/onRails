@@ -108,10 +108,20 @@ const SPECS = new Map<string, Spec>([
   ['setsid', OWN({ plain: 'cfwhV' }, { plain: ['ctty', 'fork', 'wait', ...HELP] })],
 ])
 
-/** The last part of a path word, so `/usr/bin/env` and `./node_modules/.bin/env` are read as `env` (#896). */
-export const baseName = (word: string): string => word.split('/').pop() ?? word
+/**
+ * The last part of a path word, lower-cased, so `/usr/bin/env` and `./node_modules/.bin/env` are read as `env` (#896)
+ * and `ENV` or `Sudo` too: a case-insensitive disk (macOS) runs them (#898). Reading more words as wrappers fails closed.
+ */
+export const baseName = (word: string): string => (word.split('/').pop() ?? word).toLowerCase()
 
 export const isWrapper = (word: string): boolean => SPECS.has(baseName(word))
+
+/** The index after the `NAME=value` words that start at `from`. */
+export function skipAssignments(tokens: Token[], from: number): number {
+  let i = from
+  while (/^[A-Za-z_]\w*=/.test(tokens[i]?.value ?? '')) i++
+  return i
+}
 
 /** What a long flag is: its own name, else the one flag it is a prefix of; `null` for none or an ambiguous prefix. */
 function longKind(name: string, spec: Spec): Kind | null {
