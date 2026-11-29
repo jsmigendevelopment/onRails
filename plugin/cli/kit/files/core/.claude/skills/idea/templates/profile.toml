@@ -137,6 +137,14 @@ afk_hard_stop_hours = 10
 pause_hours = 2                 # after "pause", what's kept (the dev server) stops on its own after this long
 browser_check = "playwright, then my own browser"   # or "playwright only"
 
+[machine]
+# How much of this computer the loop may use (the ask skill's machine.mjs; preflight prints it). Before it starts a builder, a
+# reviewer or a browser it reads free RAM: under the budget it stops what was left running, then waits or runs fewer. 0 turns a limit off.
+# A project's docs/profile.toml wins over ~/.onrails/profile.toml, so set it for this computer in the home one.
+min_free_ram_gb = 4             # start nothing while less than this much RAM is free
+max_parallel_previews = 2       # reviewers and browser checks running at once
+review_ports = "4211-4254"      # the pool a reviewer takes its preview port from (machine.mjs port)
+
 [sessions]
 prefer = "cloud"                # cloud | local. Unattended work (overnight, research, reviews, builders) starts in a cloud session.
                                 # Work that needs this machine (simulators, a signed-in browser, local files, hardware) runs here anyway.
