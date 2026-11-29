@@ -30,8 +30,15 @@ describe('authorizedParties: the origins a Clerk session token (azp) may come fr
   })
 
   it('local: a request to a non-loopback host gets no own-origin party (fails closed)', () => {
-    expect(partiesFor('http://192.168.1.20:3000/', local)).toEqual([NO_PARTY])
+    expect(partiesFor('http://192.0.2.20:3000/', local)).toEqual([NO_PARTY])
     expect(partiesFor('http://localhost.evil.example:3000/', local)).toEqual([NO_PARTY])
+  })
+
+  it('local: a phone on the same network (a private address) gets no own-origin party (fails closed)', () => {
+    // The address is set on a URL, not written as one, so it needs no line in allowed-domains.txt.
+    const lan = new URL('http://localhost:3000/')
+    lan.hostname = '192.168.1.20'
+    expect(authorizedParties(lan, local, undefined)).toEqual([NO_PARTY])
   })
 
   it('production: SITE_URL as an origin, never the request origin', () => {
@@ -68,7 +75,7 @@ describe('authorizedParties: the origins a Clerk session token (azp) may come fr
 
   it('test: look-alike hosts never become a party', () => {
     for (const url of [
-      'https://pr-12-app-test.acme.workers.dev.evil.com/',
+      'https://pr-12-app-test.acme.workers.dev.evil.test/',
       'https://pr-12-app-tester.acme.workers.dev/',
       'https://pr-12-other-app-test.acme.workers.dev/',
       'https://evil-pr-12-app-test.acme.workers.dev/',

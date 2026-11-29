@@ -68,7 +68,7 @@ export interface ScanResult {
 
 const posix = (path: string) => path.split(sep).join('/')
 
-function* walk(dir: string, root: string, excluded: string[]): Generator<string> {
+export function* walk(dir: string, root: string, excluded: string[]): Generator<string> {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name)
     const rel = posix(relative(root, path))
@@ -82,9 +82,20 @@ function* walk(dir: string, root: string, excluded: string[]): Generator<string>
   }
 }
 
-/** A file read as bytes, never as UTF-8, so a stray byte can't hide what follows it. */
+/** A file over 10 MB is not read: it fails, so a payload can't hide by size. */
+export const tooBig = (path: string): boolean => statSync(path).size > TOO_BIG
+
+/** A file read as bytes, never as UTF-8, so a stray byte can't hide what follows it. `undefined` is a binary. */
+export function readCode(path: string, rel: string): string | undefined {
+  const text = readFileSync(path).toString('latin1')
+  // A binary has a NUL byte early. A file with a code extension or a `#!` line is code whatever its bytes: a NUL in
+  // front of `<?php` or past a shebang is how a file hides from a scan that skips binaries.
+  if (!langOf(rel, text) && text.slice(0, NUL_SCAN_BYTES).includes('\0')) return undefined
+  return text
+}
+
 function scanFile(path: string, rel: string): Finding[] {
-  if (statSync(path).size > TOO_BIG) {
+  if (tooBig(path)) {
     return [
       {
         file: rel,
@@ -94,11 +105,8 @@ function scanFile(path: string, rel: string): Finding[] {
       },
     ]
   }
-  const text = readFileSync(path).toString('latin1')
-  // A binary has a NUL byte early. A file with a code extension or a `#!` line is code whatever its bytes: a NUL in
-  // front of `<?php` or past a shebang is how a file hides from a scan that skips binaries.
-  if (!langOf(rel, text) && text.slice(0, NUL_SCAN_BYTES).includes('\0')) return []
-  return scanText(rel, text)
+  const text = readCode(path, rel)
+  return text === undefined ? [] : scanText(rel, text)
 }
 
 /** Scans every file under `root`, minus the paths in `excluded` (relative to `root`, a file or a folder). */
