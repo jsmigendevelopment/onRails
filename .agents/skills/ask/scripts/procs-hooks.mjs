@@ -189,9 +189,9 @@ export async function reap(sys, path, ids, grace, passed = null) {
 
 // What a finished worktree leaves running (#842): `stop worktrees` lists and stops the processes inside the kit's worktrees
 // (.claude/worktrees/*), registered or not, by each one's working folder from /proc (Linux) or lsof (macOS, #849); where the
-// folders can't be read (Windows, or lsof failing) it changes nothing and says so. `stop worktrees` takes this repo's, older than 3 hours (--older <hours>), and only a server or watcher the guard's
-// classifier knows (or a record whose owner is gone); `--in <folder>` one worktree at any age, also a removed one, whatever
-// runs in it. Never stopped: this script, its parent, the agent and what is above them, any agent, what another live agent
+// folders can't be read (Windows, or lsof failing) it changes nothing and says so. `stop worktrees` takes this repo's, older
+// than 3 hours (--older <hours>), and only a server or watcher the guard's classifier knows (or a record whose owner is
+// gone); `--in <folder>` one worktree at any age, also a removed one, whatever runs in it. Never stopped: this script, its parent, the agent and what is above them, any agent, what another live agent
 // started, and in the sweep also what this agent started or a record with a live owner holds.
 export const OLDER_HOURS = 3;
 const KIT = /^(.*?[\\/]\.claude[\\/]worktrees[\\/][^\\/]+)(?:[\\/]|$)/;
