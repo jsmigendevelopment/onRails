@@ -372,3 +372,31 @@ test("AC-893-1: WHEN a 1 MB file is padded with eval names and block-comment mar
   assert.ok(out.flagged.every(Boolean), JSON.stringify(out.flagged));
   assert.ok(out.clean.every(Boolean), JSON.stringify(out.clean));
 });
+
+// #899: a `//` line comment (and `#` in PHP) between `eval` or `Function` and the parenthesis is one more piece of the gap.
+test("AC-899-1: WHEN a .js file holds eval or Function, a // comment and a call on the next line THEN the scan fails with dynamic-exec, and a comment past the cap counts as the call", () => {
+  const bad = [
+    "eval // note\n(x)",
+    "Function // note\n(x)",
+    "eval // a\r\n// b\n/* c */ (x)",
+    `eval //${"x".repeat(129)}\nfoo`,
+  ];
+  for (const [i, text] of bad.entries()) {
+    const dir = tmp("onrails-suspicious-");
+    writeFileSync(join(dir, "bad.js"), `${text}\n`);
+    assert.deepEqual(found(scan(dir).err), ["bad.js:1 dynamic-exec"], `${i}: ${text}`);
+  }
+  const ok = tmp("onrails-suspicious-");
+  writeFileSync(join(ok, "ok.js"), `eval // note\nx\nFunction // note\nx\neval //${"x".repeat(128)}\nx\n`);
+  assert.equal(scan(ok).status, 0, scan(ok).err);
+});
+
+test("AC-899-2: WHEN a .php file holds eval split by a // or # comment THEN the scan fails, and a # comment in a .js file is not a gap", () => {
+  const dir = tmp("onrails-suspicious-");
+  writeFileSync(join(dir, "slash.php"), "<?php\neval // note\n($code);\n");
+  writeFileSync(join(dir, "hash.php"), "<?php\neval # note\n($code);\n");
+  assert.deepEqual(found(scan(dir).err), ["hash.php:2 dynamic-exec", "slash.php:2 dynamic-exec"]);
+  const ok = tmp("onrails-suspicious-");
+  writeFileSync(join(ok, "hash.js"), "eval # note\n(x)\n");
+  assert.equal(scan(ok).status, 0, scan(ok).err);
+});
