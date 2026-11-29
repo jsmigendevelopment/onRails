@@ -99,7 +99,7 @@ test("#139: the secrets skill offers to delete .env.production.local only after 
     assert.ok(readFileSync(PUSH, "utf8").includes(line), `push-secrets prints "${line}"`);
 });
 
-// docs/stack.md text → the CI it names. The same cases as the TanStack pack's local-keys.test.ts.
+// docs/stack.md text → the mode it names. The same cases as the TanStack pack's local-keys.test.ts.
 const CI_CASES = [
   ['## CI\n\nci = "actions"\n', "actions"],
   ['ci="actions"', "actions"],

@@ -164,6 +164,27 @@ test("AC-451-3: WHEN code text holds \"// wait for ci\" THEN the scan fails it, 
   ]) assert.deepEqual(codeMentions(`${ok}\n`, "a.mjs"), [], ok);
 });
 
+test("AC-614-1: WHEN code text holds `// wait for ci = \"done\"` THEN the scan fails it, and only the ci = \"<word>\" forms the repo uses are swapped", () => {
+  for (const bad of ['// wait for ci = "done"\n', "const m = 'Wait for ci = \"done\".';\n", '// wait for ci = "actions-now"\n', '// a workflow runs on ci = "LOCAL"\n', '// a workflow runs on ci = "Local"\n'])
+    assert.equal(codeMentions(bad, "a.mjs").length, 1, bad);
+  for (const ok of ['// The ci = "actions-later" value.', '// The ci = "…" line in docs/stack.md.', '// The ci = "local" gate runs it.'])
+    assert.deepEqual(codeMentions(`${ok}\n`, "a.mjs"), [], ok);
+});
+
+test("AC-614-2: the ci-local-secrets test comment no longer names \"the CI it names\"", () => {
+  const src = readFileSync(join(REPO, "cli/test/ci-local-secrets.test.mjs"), "utf8");
+  assert.ok(!src.includes("the CI it names"));
+  assert.match(src, /docs\/stack\.md text → the mode it names\./);
+});
+
+test("AC-614-3: WHEN a merge ban holds a kept `ci = \"x\"` and a later `without` THEN the scan still fails it, as main's scan did", () => {
+  for (const bad of [
+    '// Never merge, not ci = "x" without CI.\n',
+    '// never merge not ci = "x" without workflow\n',
+    '// never merge instead of ci = "x" without CI\n',
+  ]) assert.equal(codeMentions(bad, "a.mjs").length, 1, bad);
+});
+
 test("AC-451-3: no test title in the stack pack names CI or the workflows as the actor", () => {
   const files = [
     "stacks/tanstack-start/src/lib/site-gate.test.ts",

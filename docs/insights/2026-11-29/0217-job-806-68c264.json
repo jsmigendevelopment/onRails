@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-11-29T02:17:29.245Z",
+  "issue": 779,
+  "pr": 806,
+  "sha": "8d335139ec7c1492706fdd2028bee20334c1ea86",
+  "job": "build",
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "unknown",
+  "outcome": "finished",
+  "usage_before": "unknown",
+  "usage_after": "unknown",
+  "usage_from": "not shown in this session",
+  "model_from": "the brief says high; this session does not show its effort"
+}

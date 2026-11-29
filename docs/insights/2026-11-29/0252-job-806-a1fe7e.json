@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-11-29T02:52:47.433Z",
+  "issue": null,
+  "pr": 806,
+  "sha": "395c8f8a193907ca5bf37970b95292473d1deb04",
+  "job": "review-code",
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "unknown",
+  "outcome": "pass",
+  "started": "2026-11-29T02:46:00Z",
+  "model_from": "session shows the model id, no effort level"
+}
