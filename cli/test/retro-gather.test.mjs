@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "./child.mjs";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fake, put, safeEnv, tmp } from "./helpers.mjs";
@@ -187,4 +187,112 @@ test("AC-830-7: WHEN the template's Actions table is read THEN its columns are t
   const [action] = parseActions(filled);
   assert.equal(action.finding, "<finding>");
   assert.deepEqual(action.refs, [830, 831]);
+});
+
+// #856: the gatherer reads untrusted files, so each bad input is skipped with a note or fails closed, never reads outside the repo.
+const runFast = (args, dir) => spawnSync(process.execPath, [GATHER, ...args], { cwd: dir, encoding: "utf8", timeout: 15000, env: safeEnv({}) });
+const WINDOW = ["--since", "1d", "--now", NOW];
+const posix = { skip: process.platform === "win32" ? "named pipes and symlinks need POSIX" : false };
+
+test("AC-856-1: WHEN a session log, a records file or a gh list holds a null THEN it is skipped and the gatherer still prints", () => {
+  const { dir, prs, issues } = busyRepo();
+  put(dir, "docs/insights/2026-11-28/0000-null.json", "null");
+  writeFileSync(prs, JSON.stringify([null, 7, pr(10, "Add the list", "2026-11-28T08:00:00Z", "2026-11-28T10:00:00Z")]));
+  writeFileSync(issues, JSON.stringify([null, { number: 20, title: "Pick a name", createdAt: "2026-11-28T09:00:00Z", state: "OPEN", ...label("needs-human") }]));
+  const log = join(dir, "session.jsonl");
+  writeFileSync(log, ["null", "5", '"text"', JSON.stringify({ type: "user", timestamp: "2026-11-28T20:00:00Z", message: null, payload: null, content: "Keep going." })].join("\n") + "\n");
+  const out = run(["--scope", "w", ...WINDOW, "--prs", prs, "--issues", issues, "--transcript", log, "--dir", dir]);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /^merged pull requests: 1,/m);
+  assert.match(out.stdout, /^needs-human: 1 opened, 0 closed, 1 open now/m);
+  assert.match(out.stdout, /^transcript: 1 turns, 1 owner messages, 0 tool calls/m);
+  assert.match(out.stdout, /^skipped: 1 files in docs\/insights that are not records$/m);
+});
+
+test("AC-856-2: WHEN an issue's labels are plain strings, one string or hold odd items THEN they are read without error", () => {
+  const dir = tmp("onrails-retro-labels-");
+  git(dir, ["init", "-q"]);
+  const issues = join(dir, "issues.json");
+  const open = (number, labels) => ({ number, title: `Issue ${number}`, createdAt: "2026-11-28T09:00:00Z", closedAt: null, state: "OPEN", labels });
+  writeFileSync(issues, JSON.stringify([open(1, ["needs-human"]), open(2, "needs-human"), open(3, [null, 5, {}, { name: "needs-human" }]), open(4, null), open(5, ["bug"])]));
+  const out = run(["--scope", "w", ...WINDOW, "--issues", issues, "--dir", dir]);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /^needs-human: 3 opened, 0 closed, 3 open now/m);
+});
+
+test("AC-856-3: WHEN docs/insights or docs/retros holds a named pipe or a link out of the repo THEN it is not opened and a note says so", posix, () => {
+  const { dir, prs, issues } = busyRepo();
+  const outside = tmp("onrails-retro-outside-");
+  git(outside, ["init", "-q"]);
+  record(outside, "2026-11-28T10:30:00.000Z", "review", "pr=77", `sha=${SHA}`, "round=1", "verdict=changes", "must=1", "nice=0");
+  const secret = join(outside, "docs/insights/2026-11-28", readdirSync(join(outside, "docs/insights/2026-11-28"))[0]);
+  const day = join(dir, "docs/insights/2026-11-28");
+  execFileSync("mkfifo", [join(day, "0001-pipe.json")], { env: safeEnv({}) });
+  symlinkSync(secret, join(day, "0002-link.json"));
+  symlinkSync(join(outside, "docs/insights/2026-11-28"), join(dir, "docs/insights/2026-11-26"));
+  put(dir, "docs/retros/2026-11-26-old.md", "# Old\n\n## Actions\n\n| Finding | Action | Owner | Check | Link |\n|---|---|---|---|---|\n| a | project: keep | me | c | #21 |\n");
+  execFileSync("mkfifo", [join(dir, "docs/retros/2026-11-27-pipe.md")], { env: safeEnv({}) });
+  const out = runFast(["--scope", "w", ...WINDOW, "--prs", prs, "--issues", issues, "--dir", dir], dir);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /^insights records: 6 /m, "the link out of the repo is not counted");
+  assert.doesNotMatch(out.stdout, /#77/);
+  assert.match(out.stdout, /^skipped: 4 entries in docs\/insights or docs\/retros that are named pipes or links leaving the repo \(not opened\)$/m);
+  assert.match(out.stdout, /^previous retro: docs\/retros\/2026-11-26-old\.md, 1 actions$/m, "the next readable retro stands in");
+  const log = join(dir, "pipe.jsonl");
+  execFileSync("mkfifo", [log], { env: safeEnv({}) });
+  const refused = runFast(["--scope", "w", "--transcript", log, "--dir", dir], dir);
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /not a regular file/);
+});
+
+test("AC-856-4: WHEN a title, a note or an owner message holds a newline THEN it is one line in the table row and the one-line fact", () => {
+  const { dir, prs, issues } = busyRepo();
+  writeFileSync(prs, JSON.stringify([pr(10, "Add the\nlist\r\n| fake | row |", "2026-11-28T08:00:00Z", "2026-11-28T10:00:00Z")]));
+  writeFileSync(issues, JSON.stringify([{ number: 20, title: "Pick a\nname\u2028now", createdAt: "2026-11-28T09:00:00Z", state: "OPEN", ...label("needs-human") }]));
+  put(dir, "docs/retros/2026-11-27-w.md", "# R\n\n## Actions\n\n| Finding | Action | Owner | Check | Link |\n|---|---|---|---|---|\n| a | project: split\u2028big | me | c | #20 |\n");
+  const log = join(dir, "session.jsonl");
+  writeFileSync(log, JSON.stringify({ type: "user", timestamp: "2026-11-28T20:00:00Z", message: { role: "user", content: "line one\n## 9\nline two" } }) + "\n");
+  const owners = join(dir, "owners.md");
+  const args = ["--scope", "w", ...WINDOW, "--prs", prs, "--issues", issues, "--transcript", log, "--owners-out", owners, "--dir", dir];
+  const out = run(args);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /^ {2}#10 Add the list \| fake \| row \| · merged /m);
+  assert.match(out.stdout, /^ {2}#20 opened: Pick a name now$/m);
+  assert.match(out.stdout, /^ {2}project: split big · owner me /m);
+  assert.equal(readFileSync(owners, "utf8"), "## 1\nline one ## 9 line two\n");
+  const json = JSON.parse(run([...args, "--json"]).stdout);
+  assert.equal(json.pulls.merged[0].title, "Add the list | fake | row |");
+});
+
+test("AC-856-5: WHEN --since has no unit THEN the gatherer exits 2 with a plain message and does not guess", () => {
+  const dir = tmp("onrails-retro-since-");
+  for (const since of ["5", "0", "2026"]) {
+    const out = run(["--scope", "w", "--since", since, "--now", NOW, "--dir", dir]);
+    assert.equal(out.status, 2, since);
+    assert.match(out.stderr, new RegExp(`--since ${since} has no unit: write ${since}h \\(hours\\), ${since}d \\(days\\) or ${since}w \\(weeks\\)`));
+    assert.equal(out.stdout, "");
+  }
+  for (const since of ["5h", "5d", "1w"]) assert.equal(run(["--scope", "w", "--since", since, "--now", NOW, "--dir", dir]).status, 0, since);
+});
+
+test("AC-856-6: WHEN a gh list does not parse THEN the error names the file and the line and shows none of its content", () => {
+  const dir = tmp("onrails-retro-badjson-");
+  const bad = join(dir, "prs.json");
+  writeFileSync(bad, '[\n{"number": 1},\n{"title": TOPSECRET-VALUE, "x": 2}\n]\n');
+  const out = run(["--scope", "w", ...WINDOW, "--prs", bad, "--dir", dir]);
+  assert.equal(out.status, 2);
+  assert.ok(out.stderr.includes(bad), "names the file");
+  assert.match(out.stderr, /line 3\b/);
+  assert.doesNotMatch(out.stderr, /TOPSECRET|number/);
+  writeFileSync(bad, '[\n{"number": 1},\n');
+  assert.match(run(["--scope", "w", ...WINDOW, "--prs", bad, "--dir", dir]).stderr, /line 3\b/, "a list cut off at the end names the last line");
+});
+
+test("AC-856-7: WHEN the CHANGELOG names the /retro tests THEN the range matches the suite's AC-830-1 to AC-830-7", () => {
+  const changelog = readFileSync(join(REPO, "CHANGELOG.md"), "utf8");
+  const suite = readFileSync(fileURLToPath(import.meta.url), "utf8");
+  const last = Math.max(...[...suite.matchAll(/^test\("AC-830-(\d+):/gm)].map((m) => Number(m[1])));
+  assert.equal(last, 7);
+  assert.match(changelog, /Tests `AC-830-1` to `AC-830-7`\./);
+  assert.doesNotMatch(changelog, /`AC-830-1` to `AC-830-6`/);
 });
