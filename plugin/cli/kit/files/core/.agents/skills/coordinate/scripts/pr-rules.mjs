@@ -31,7 +31,7 @@ const INSIGHTS = /^docs\/insights\//i;
 const ALLOW = /suspicious-code-allow/i;
 const REACH = 12;
 // The project's list of outbound domains (#861): a line added to it clears a domain like an allow clears a hit.
-const DOMAIN_LIST = /(?:^|\/)allowed-domains\.txt$/;
+const DOMAIN_LIST = /(?:^|\/)allowed-domains\.txt$/i;
 
 /** Where the pull request touches an allow, as "file: why", read from each file's patch (GitHub's own diff, with 3
  * lines of context): an allow line added or removed, a line changed within REACH lines above or below an allow in the
