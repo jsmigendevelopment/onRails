@@ -31,6 +31,7 @@ test("AC-847-2: WHEN pr-security's SKILL.md is read THEN it has the static-decod
 });
 
 test("AC-847-3: WHEN a pull request adds a suspicious-code-allow line THEN the lane check puts it in the risky lane", () => {
+  // suspicious-code-allow dynamic-exec: patch text for a fake gh, never run, so the lane check has a line to read https://github.com/jsmigendevelopment/onRails/issues/858
   const added = lane([["src/run.js", 2, 0, "", "modified", patch("+" + ALLOW, "+exec(cmd);")]]);
   assert.equal(added.status, 0, added.stderr);
   assert.match(added.stdout, /^Lane: risky\b.*src\/run\.js/m, "the added allow line names its file");
@@ -38,8 +39,10 @@ test("AC-847-3: WHEN a pull request adds a suspicious-code-allow line THEN the l
 });
 
 test("AC-847-3: WHEN a pull request changes a line inside an allow's reach THEN the lane check puts it in the risky lane", () => {
+  // suspicious-code-allow dynamic-exec: patch text for a fake gh, never run, so the lane check has a line to read https://github.com/jsmigendevelopment/onRails/issues/858
   const edited = lane([["src/run.js", 1, 1, "", "modified", patch(" " + ALLOW, "-exec(a);", "+exec(b);")]]);
   assert.match(edited.stdout, /^Lane: risky\b.*src\/run\.js/m);
+  // suspicious-code-allow dynamic-exec: patch text for a fake gh, never run, so the lane check has a line to read https://github.com/jsmigendevelopment/onRails/issues/858
   const grown = lane([["src/run.js", 1, 0, "", "modified", patch(" " + ALLOW, " exec(a);", " one", "+two")]]);
   assert.match(grown.stdout, /^Lane: risky\b/m, "a line added below an allow, within its reach");
 });
