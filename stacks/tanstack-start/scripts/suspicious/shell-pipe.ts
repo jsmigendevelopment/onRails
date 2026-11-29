@@ -11,7 +11,7 @@ const PIPE = /\|&?[ \t\r]*(?:\\?\n[ \t\r]*)*/g
 // How much of the command after a pipe is read. A longer one is cut there: what is past it is not read.
 const COMMAND_MAX = 400
 
-const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'ash', 'csh', 'tcsh', 'fish', 'pwsh', 'powershell'])
+const SHELLS = new Set('sh bash zsh dash ksh ash csh tcsh fish pwsh powershell'.split(' '))
 // Wrappers that run the command after them, each with the short options that take the next word as their value
 // (`sudo -u root`, `nice -n 10`). Any other option, a number (`timeout 5`) or `NAME=value` is skipped on its own.
 const WRAPPERS = new Map(
@@ -32,7 +32,14 @@ const WRAPPERS = new Map(
     nohup: '',
   }),
 )
-const LONG_WITH_VALUE = /^--(?:user|group|signal|kill-after|chdir|unset|max-args|max-procs|replace|delimiter|arg-file|adjustment)$/
+const LONG_WITH_VALUE =
+  /^--(?:user|group|signal|kill-after|chdir|unset|max-args|max-procs|replace|delimiter|arg-file|adjustment)$/
+/** A pipe straight into a shell: the first shell pattern of rules-shell.ts flags it on any line, downloader or not. */
+export const PIPE_TO_SH = String.raw`\|[ \t]*(?:sudo\s+)?(?:ba|z|da|k|a)?sh\b`
+// That pattern already makes a finding at such a pipe, on the same line: reading it again would only add a duplicate.
+const PIPE_TO_SH_AT = new RegExp(PIPE_TO_SH, 'y')
+// A shell by name, or by path, as the whole first word after a pipe (`| sh`, `| /bin/bash -s`).
+const BARE_SHELL = /(?:\/[\w./-]*\/)?(?:(?:ba|z|da|k|a|c|tc|fi)?sh|pwsh|powershell)(?![\w.-])/y
 const INTERPRETER = /^(?:python[\d.]*|perl|ruby|node|php|lua|bun|deno)$/
 const READS_STDIN = /stdin|STDIN|\/dev\/(?:fd\/0|stdin)|readFileSync\(\s*0/
 
@@ -40,25 +47,42 @@ const READS_STDIN = /stdin|STDIN|\/dev\/(?:fd\/0|stdin)|readFileSync\(\s*0/
 export function downloadPipes(text: string): number[] {
   const downloads = [...text.matchAll(DOWNLOADER)].map((m) => m.index)
   if (downloads.length === 0) return []
-  const ends = [...text.matchAll(LINE_END)].map((m) => m.index)
+  const afterDownload = downloadLines(text, downloads)
   const found: number[] = []
-  let download = -1
-  let end = -1
   // A line is one finding: once a pipe on it is found, the rest of its pipes are not read.
   let foundUntil = -1
   for (const m of text.matchAll(PIPE)) {
-    if (m.index < foundUntil) continue
-    // The last downloader and the last line end before this pipe; both lists and the pipes are in order.
-    while ((downloads[download + 1] ?? Infinity) < m.index) download++
-    while ((ends[end + 1] ?? Infinity) < m.index) end++
-    const lastDownload = downloads[download] ?? -1
-    if (lastDownload < 0 || (ends[end] ?? -1) > lastDownload) continue
-    if (!runsInput(command(text, m.index + m[0].length))) continue
+    if (m.index < foundUntil || !afterDownload(m.index) || !pipeRuns(text, m)) continue
     found.push(m.index)
     const lineEnd = text.indexOf('\n', m.index)
     foundUntil = lineEnd === -1 ? Infinity : lineEnd
   }
   return found
+}
+
+/** For offsets asked in order: whether a downloader comes before the offset on its line (over backslash line ends). */
+function downloadLines(text: string, downloads: number[]): (index: number) => boolean {
+  const ends = [...text.matchAll(LINE_END)].map((m) => m.index)
+  let download = -1
+  let end = -1
+  return (index) => {
+    // The last downloader and the last line end before this offset; both lists are in order, like the offsets.
+    while ((downloads[download + 1] ?? Infinity) < index) download++
+    while ((ends[end + 1] ?? Infinity) < index) end++
+    const last = downloads[download] ?? -1
+    return last >= 0 && (ends[end] ?? -1) < last
+  }
+}
+
+/** Whether the command after this pipe runs its input. */
+function pipeRuns(text: string, pipe: RegExpExecArray): boolean {
+  // An empty command (`||`, a pipe at the end), a pipe the first shell pattern already flags, or a shell named right
+  // after the pipe needs no word reading: a megabyte of any of them stays fast.
+  const at = pipe.index + pipe[0].length
+  PIPE_TO_SH_AT.lastIndex = pipe.index
+  if ('|;&'.includes(text.charAt(at) || '|') || PIPE_TO_SH_AT.test(text)) return false
+  BARE_SHELL.lastIndex = at
+  return BARE_SHELL.test(text) || runsInput(command(text, at))
 }
 
 /** The command after a pipe: up to the next `|`, `;`, `&` or line end outside quotes, backslash line ends as blanks. */
@@ -95,32 +119,33 @@ function takesValue(word: string, letters: string): boolean {
 /** Whether the command after a pipe runs what it reads: a shell, or an interpreter that takes its program from stdin. */
 export function runsInput(cmd: string): boolean {
   const list = words(cmd)
-  let wrapper = ''
-  let shellFlag = false
+  const seen = { wrapper: '', shell: false }
   for (let i = 0; i < list.length; i++) {
     const word = list[i]?.[0] ?? ''
     const name = program(word)
     if (name === '' || /^[A-Za-z_]\w*=/.test(word)) continue
-    if (wrapper && (word.startsWith('-') || /^\d/.test(word))) {
-      shellFlag ||= ['sudo', 'doas', 'su'].includes(wrapper) && /^-[a-zA-Z]*[si]$/.test(word)
-      if (takesValue(word, WRAPPERS.get(wrapper) ?? '')) i++
-      continue
-    }
-    if (WRAPPERS.has(name)) {
-      wrapper = name
-      continue
-    }
-    if (name === 'tee') {
-      const sub = cmd.indexOf('>(')
-      return sub !== -1 && runsInput(cmd.slice(sub + 2))
-    }
-    if (SHELLS.has(name)) return true
-    if (!INTERPRETER.test(name)) return false
-    const at = list[i]
-    return at !== undefined && readsProgram(cmd.slice(at.index + at[0].length))
+    if (seen.wrapper && (word.startsWith('-') || /^\d/.test(word))) i += wrapperOption(word, seen)
+    else if (WRAPPERS.has(name)) seen.wrapper = name
+    else return runsProgram(name, cmd, list[i])
   }
   // `| su` or `| sudo -s` with no command runs a shell that reads the pipe.
-  return wrapper === 'su' || shellFlag
+  return seen.wrapper === 'su' || seen.shell
+}
+
+/** Notes a wrapper's option (`sudo -s` is a shell) and says how many words its value takes after it. */
+function wrapperOption(word: string, seen: { wrapper: string; shell: boolean }): number {
+  seen.shell ||= ['sudo', 'doas', 'su'].includes(seen.wrapper) && /^-[a-zA-Z]*[si]$/.test(word)
+  return takesValue(word, WRAPPERS.get(seen.wrapper) ?? '') ? 1 : 0
+}
+
+/** Whether the program a pipe leads to runs its input: a shell, `tee >(...)` into one, or an interpreter on stdin. */
+function runsProgram(name: string, cmd: string, at: RegExpExecArray | undefined): boolean {
+  if (name === 'tee') {
+    const sub = cmd.indexOf('>(')
+    return sub !== -1 && runsInput(cmd.slice(sub + 2))
+  }
+  if (SHELLS.has(name)) return true
+  return INTERPRETER.test(name) && at !== undefined && readsProgram(cmd.slice(at.index + at[0].length))
 }
 
 /** After an interpreter's name: options only, then `-` or nothing (stdin is the program), or a `-c` string that runs stdin. */
@@ -133,7 +158,9 @@ function readsProgram(rest: string): boolean {
   if (i === 0 || !/^["']/.test(next)) return false
   // Stdin named outside the string (`< /dev/stdin`) counts as before; inside it, only code that runs it does.
   const outside = list.filter((_, n) => n !== i).join(' ')
-  return READS_STDIN.test(outside) || runsStdinCode(next.slice(1, next.endsWith(next.charAt(0)) ? -1 : undefined))
+  return (
+    READS_STDIN.test(outside) || runsStdinCode(next.slice(1, next.endsWith(next.charAt(0)) ? -1 : undefined))
+  )
 }
 
 // The ways to read stdin as data, not code: `json.load(sys.stdin)`, `JSON.parse(require('fs').readFileSync(0))`.

@@ -2,7 +2,7 @@
 // Same rules as there: plain regular expressions, no model, loose on purpose. Messages have no parentheses after a function
 // name, so this file passes its own scan.
 import type { Pattern } from './rules.ts'
-import { downloadPipes } from './shell-pipe.ts'
+import { downloadPipes, PIPE_TO_SH } from './shell-pipe.ts'
 
 // One message for every shell pattern: a line that two of them match is one finding, not two.
 const SHELL_RUNS =
@@ -16,7 +16,7 @@ export const SHELL_RUBY_PERL: Pattern[] = [
   {
     rule: 'dynamic-exec',
     message: SHELL_RUNS,
-    re: /(?<![.\w$-])eval\s+["'$`]|\|[ \t]*(?:sudo\s+)?(?:ba|z|da|k|a)?sh\b/g,
+    re: new RegExp(String.raw`(?<![.\w$-])eval\s+["'$\x60]|${PIPE_TO_SH}`, 'g'),
     langs: ['sh'],
   },
   {
