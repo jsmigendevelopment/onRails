@@ -11,7 +11,7 @@
 // docs/insights/ must be a record as `insights.mjs land --verify` takes it (its own recordProblem), read from GitHub
 // at the head (#408). A `suspicious-code-allow` line the pull request adds or removes, or a line it changes within
 // REACH lines above or below one, puts it in the risky lane (#847), and so does a change to allowed-domains.txt
-// (#871): the output gains a `Lane: risky` line, and the coordinator sends the pull request to `pr-security`.
+// (#871), but not a token named in prose (.md, .mdx, .txt, .rst: #869): the output gains a `Lane: risky` line, and the coordinator sends the pull request to `pr-security`.
 // The pull request comes from the API as data; none of its code runs.
 // Exit 0: every rule holds. 1: a rule is broken, the head moved, or GitHub's file list stops short of the pull
 // request (it lists at most 3000 files) on two reads in a row. 2: a usage or API error, or counts that don't add up
@@ -31,8 +31,14 @@ const INSIGHTS = /^docs\/insights\//i;
 // Any letter case: the lane check may read more as an allow than the scanner clears, never less (#871).
 const ALLOW = /suspicious-code-allow/i;
 const REACH = 12;
+// Prose the scanner never reads (files.ts SKIPPED): a changelog or a doc that names the token isn't an allow (#869).
+// Only these extensions count. Any other file, an unknown or no extension, or a code file under docs/, is read as code.
+const PROSE = /\.(?:md|mdx|txt|rst)$/i;
 // The project's list of outbound domains (#871): a line added to it clears a domain like an allow clears a hit.
 const DOMAIN_LIST = /(?:^|\/)allowed-domains\.txt$/i;
+
+/** True when the file is prose now and was before a rename: nothing in it is code the scanner reads. */
+const isProse = ({ filename, previous_filename: was }) => PROSE.test(filename) && (!was || PROSE.test(was));
 
 /** Where the pull request touches an allow, as "file: why", read from each file's patch (GitHub's own diff, with 3
  * lines of context): an allow line added or removed, a line changed within REACH lines above or below an allow in the
@@ -40,10 +46,12 @@ const DOMAIN_LIST = /(?:^|\/)allowed-domains\.txt$/i;
  * can't be read and adds nothing. */
 export function allowTouches(files) {
   const touches = [];
-  for (const { filename, patch } of files) {
+  for (const file of files) {
+    const { filename, patch } = file;
     if (typeof patch !== "string") continue;
     const lines = patch.split("\n");
     if (DOMAIN_LIST.test(filename) && lines.some((l) => l[0] === "+" || l[0] === "-")) touches.push(`${filename}: changes the allowed-domains list`);
+    if (isProse(file)) continue;
     for (const hunk of hunks(lines)) {
       const allows = hunk.filter((l) => l.allow).map((l) => l.at);
       for (const l of hunk) {
@@ -56,6 +64,11 @@ export function allowTouches(files) {
     }
   }
   return touches;
+}
+
+/** True when a prose file's patch names the allow token, so the lane check can say it saw it and let it pass (#869). */
+export function allowInProse(files) {
+  return files.some((file) => typeof file.patch === "string" && isProse(file) && ALLOW.test(file.patch));
 }
 
 /** The lines of each hunk as `{ mark, allow, at }`. `at` is the line's place in the new file (a removed line takes the
@@ -189,6 +202,7 @@ export function main(argv) {
   console.log(`#${pr} @ ${head}: ${closes ? `closes #${closes} from ${branch}` : "needs no issue link"}, ${lines} changed lines.`);
   const touches = allowTouches(files);
   if (touches.length) console.log(`Lane: risky, needs \`pr-security\` (${touches.length}): ${touches.slice(0, 5).join("; ")}${touches.length > 5 ? "; and more" : ""}.`);
+  else if (allowInProse(files)) console.log("Lane: standard (allow token in prose only)");
   return 0;
 }
 
