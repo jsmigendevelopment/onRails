@@ -298,6 +298,9 @@ test("AC-838-6: WHEN a file types or compares the Function name, uncurries a pro
     `${timer}(() => refresh(), claims.exp)`,
     `${timer}(function () { refresh() }, 5)`,
     `${timer}(async (a, b) => { await refresh(a, b) }, 5)`,
+    `${timer}(async () => { await refresh() }, 5)`,
+    `${timer}(async function () {}, 1)`,
+    `${timer}(async x => x, 1)`,
     "",
   ].join("\n"));
   const r = scan(dir);
@@ -313,4 +316,19 @@ test("AC-838-6: WHEN a file types or compares the Function name, uncurries a pro
     "",
   ].join("\n"));
   assert.deepEqual(found(scan(dir).err), ["bad.ts:1 dynamic-exec", "bad.ts:3 dynamic-exec", "bad.ts:4 dynamic-exec", "bad.ts:5 decode-then-run"]);
+  // `async` is a legal name, so a timer given a variable called `async` still runs the decoded string. One file each, so
+  // no other decoder line or timer in the folder can be the one that fails.
+  const named = [
+    [`const async = ${decode}(x); ${timer}(async, 0)`],
+    [`const async = ${decode}(x)`, `${timer}(async, 0)`],
+    [`const async = ${decode}(x); ${timer}(async.x, 0)`],
+    [`const async = ${decode}(x); ${timer}(async`, ", 0)"],
+  ];
+  for (const lines of named) {
+    const one = tmp("onrails-suspicious-");
+    writeFileSync(join(one, "named.ts"), [...lines, ""].join("\n"));
+    const r2 = scan(one);
+    assert.equal(r2.status, 1, lines.join("\n"));
+    assert.ok(found(r2.err).some((f) => f.endsWith(" decode-then-run")), r2.err);
+  }
 });

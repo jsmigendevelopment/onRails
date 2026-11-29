@@ -288,7 +288,7 @@ export const SINKS: RegExp[] = [
   /\bnew\s+Worker\s*\(|\bdocument\s*\.\s*write(?:ln)?\s*\(|createElement\s*\(\s*['"`]script|\.\s*(?:innerHTML|outerHTML)\s*=/g,
   /\b(?:file_put_contents|fwrite|fputs|move_uploaded_file|tempnam|curl_exec|fsockopen|stream_socket_client)\s*\(/gi,
   /\b(?:include|require)(?:_once)?\s*\(?\s*\$/gi,
-  /\b(?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|spawn|spawnSync|execFile|execFileSync|fork)\s*\(|(?<![.\w$])(?<!function\s)(?:execSync|exec)\s*\(|\.\s*execSync\s*\(|\b(?:setTimeout|setInterval|setImmediate)\s*\((?!\s*(?:async\b|function\b|(?:\([^()]*\)|[\w$]+)\s*=>))/g,
+  /\b(?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|spawn|spawnSync|execFile|execFileSync|fork)\s*\(|(?<![.\w$])(?<!function\s)(?:execSync|exec)\s*\(|\.\s*execSync\s*\(|\b(?:setTimeout|setInterval|setImmediate)\s*\((?!\s*(?:async\s*(?:\([^()]*\)\s*=>|function\b|[\w$]+\s*=>)|function\b|(?:\([^()]*\)|[\w$]+)\s*=>))/g,
   /\bsubprocess\s*\.\s*\w+\s*\(/g,
 ]
 
