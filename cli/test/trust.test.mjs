@@ -20,7 +20,7 @@ const trust = { owner: "acme-owner", accounts: ["helper-dev"] };
 const issue = (comments) => ({ number: 7, user: { login: "acme-owner", type: "User" }, body: "Owner's issue body", comments });
 const comment = (id, login, body = LURE, type = "User") => ({ id, user: login === null ? null : { login, type }, body, html_url: `https://github.com/acme/app/issues/7#issuecomment-${id}` });
 
-// Runs trust.mjs in a fresh folder (no checkout) with an empty HOME and no ONRAILS_TRUSTED_ACCOUNTS unless given.
+// Runs trust.mjs in a fresh folder (no checkout unless `local` or `setup` makes one) with an empty HOME and no ONRAILS_TRUSTED_ACCOUNTS unless given.
 // gh: a function that writes a fake gh into the folder it is given; without it, no gh is on PATH.
 // setup: a function given the work folder after the files are written, before trust.mjs runs.
 function run(json, args = ["--owner", "acme-owner"], { env = {}, local, home, gh, setup } = {}) {
@@ -32,7 +32,9 @@ function run(json, args = ["--owner", "acme-owner"], { env = {}, local, home, gh
   if (local) writeFileSync(join(dir, "work", ".onrails", "trust.local.json"), JSON.stringify({ accounts: local }));
   if (gh) gh(join(dir, "bin"));
   writeFileSync(join(dir, "issue.json"), typeof json === "string" ? json : JSON.stringify(json));
-  if (setup) setup(join(dir, "work"));
+  // The local file counts only inside a git checkout (round 3), so a local-file case without its own setup gets one.
+  const prepare = setup ?? (local ? repo(() => {}) : undefined);
+  if (prepare) prepare(join(dir, "work"));
   const childEnv = safeEnv({ HOME: join(dir, "home"), ONRAILS_TRUSTED_ACCOUNTS: "", ...env }, { bins: [join(dir, "bin")] });
   return spawnSync(process.execPath, [SCRIPT, join(dir, "issue.json"), ...args], { encoding: "utf8", cwd: join(dir, "work"), env: childEnv });
 }

@@ -6,13 +6,13 @@
 //   node .agents/skills/ask/scripts/trust.mjs --issue <n> [--repo <owner/repo>] [--json]   (fetches it over REST)
 //   node .agents/skills/ask/scripts/trust.mjs <file.json|-> [--owner <login> | --repo <owner/repo>] [--json]
 // Approved logins are never in the repo (a public list is an attack vector). Three private sources, merged:
-// .onrails/trust.local.json in the checkout (gitignored; skipped if git tracks it or any commit holds it),
-// ~/.onrails/trust.json, both { "accounts": [...] },
+// .onrails/trust.local.json in a git checkout (gitignored; skipped if it is a link, git fails, git tracks it or any
+// commit holds it), ~/.onrails/trust.json, both { "accounts": [...] },
 // and ONRAILS_TRUSTED_ACCOUNTS (comma-separated; a cloud session sets it in its environment's settings).
 // The owner: --owner, else `gh api repos/<repo> --jq .owner.login` (repo from --repo or the origin remote).
 // Never from the item itself. The approved list is never printed. Dependency-free, Node 22+.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,8 +52,24 @@ function fileAccounts(file) {
 
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const LOCAL = ".onrails/trust.local.json";
+// Fixed lines that never quote the file.
+const SKIP = {
+  link: `trust: ${LOCAL} is a link or under one, so it is not read. Keep it a plain file in a plain .onrails folder.\n`,
+  held: `trust: ${LOCAL} is tracked, staged or in a commit, so it is not read. Take it out of git; keep it local.\n`,
+  nogit: `trust: ${LOCAL} is not in a readable git checkout, so it is not read. Use ~/.onrails/trust.json or ONRAILS_TRUSTED_ACCOUNTS.\n`,
+};
 
-// The checkout's root and its main checkout's root (worktrees share it); null outside a git checkout.
+// lstat never follows the last link. null when nothing is there.
+function lstat(path) {
+  try {
+    return lstatSync(path);
+  } catch {
+    return null;
+  }
+}
+
+// The checkout's root and its main checkout's root (worktrees share it). null on any git error (no git on PATH, no
+// checkout, a broken repo): the caller then skips the local file.
 function checkouts(cwd) {
   try {
     const common = resolve(cwd, git(cwd, "rev-parse", "--git-common-dir"));
@@ -63,17 +79,30 @@ function checkouts(cwd) {
   }
 }
 
+// A committed link (`.onrails -> folder`, `.onrails -> .`, or the file itself) hides a committed file from git's path
+// checks. So: a real .onrails folder, a regular file, and a real path of exactly <real root>/.onrails/trust.local.json.
+function isPlain(dir) {
+  if (!lstat(join(dir, ".onrails"))?.isDirectory() || !lstat(join(dir, LOCAL))?.isFile()) return false;
+  try {
+    return realpathSync(join(dir, LOCAL)) === join(realpathSync(dir), LOCAL);
+  } catch {
+    return false;
+  }
+}
+
 // A pull request can commit the local file (`git add -f`) to make its author trusted. So the file counts only when git
 // neither tracks nor stages it and no commit on any ref has ever held it. Anything else, or a git error, skips it.
-function localIsPrivate(dir) {
+function isPrivate(dir) {
   try {
     git(dir, "ls-files", "--error-unmatch", "--", LOCAL);
     return false;
-  } catch {
-    // Not tracked or staged: now check every commit on every ref.
+  } catch (err) {
+    // Exit 1 means not tracked or staged. Any other failure (a broken index, no git) fails closed.
+    if (err.status !== 1) return false;
   }
   try {
-    return git(dir, "log", "--all", "--format=%H", "--", LOCAL) === "";
+    // --full-history: a side branch merged with `-s ours` still shows the commit that held the file.
+    return git(dir, "log", "--all", "--full-history", "--format=%H", "--", LOCAL) === "";
   } catch {
     return false;
   }
@@ -81,11 +110,15 @@ function localIsPrivate(dir) {
 
 function localAccounts(cwd) {
   const dirs = checkouts(cwd);
-  if (dirs === null) return fileAccounts(join(cwd, LOCAL));
+  if (dirs === null) {
+    if (lstat(join(cwd, LOCAL))) process.stderr.write(SKIP.nogit);
+    return [];
+  }
   return dirs.flatMap((dir) => {
-    if (!existsSync(join(dir, LOCAL))) return [];
-    if (localIsPrivate(dir)) return fileAccounts(join(dir, LOCAL));
-    process.stderr.write(`trust: ${LOCAL} is tracked, staged or in a commit, so it is not read. Take it out of git; keep it local.\n`);
+    if (!lstat(join(dir, LOCAL))) return [];
+    const skip = !isPlain(dir) ? SKIP.link : !isPrivate(dir) ? SKIP.held : null;
+    if (skip === null) return fileAccounts(join(dir, LOCAL));
+    process.stderr.write(skip);
     return [];
   });
 }
