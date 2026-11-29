@@ -63,9 +63,37 @@ test("AC-421-1: WHEN knip reads the pack's config THEN lefthook is not in an ign
   assert.equal(parseJsonc(read("knip.jsonc")).ignoreDependencies, undefined);
 });
 
+// #751, the owner's pick of 2026-11-29: the one preinstall the pack may have is this exact guard command. It stops a plain
+// `pnpm install` inside the kit repo before lefthook writes a git hook there, and is silent everywhere else (AC-751-7).
+// Any other script, extra argument, `&&` chain or missing script is a problem.
+const GUARD_PREINSTALL = "node scripts/guard-kit-install.mjs";
+const preinstallProblem = (script) => (script === GUARD_PREINSTALL ? undefined : `preinstall is ${JSON.stringify(script)}, not ${JSON.stringify(GUARD_PREINSTALL)}`);
+
 test("AC-421-1: WHEN pnpm install runs before git init THEN nothing in the pack makes it fail, so no prepare or postinstall script runs lefthook", () => {
   const { scripts } = pack();
-  for (const name of ["prepare", "postinstall", "install", "preinstall"]) assert.equal(scripts[name], undefined, `no ${name} script`);
+  for (const name of ["prepare", "postinstall", "install"]) assert.equal(scripts[name], undefined, `no ${name} script`);
+  // The owner's pick on #751 (2026-11-29): this assertion alone was narrowed, from "no preinstall script" to the guard.
+  assert.equal(preinstallProblem(scripts.preinstall), undefined);
+});
+
+test("AC-751-6: WHEN the pack's preinstall is anything but exactly the guard command THEN the narrowed AC-421-1 check names it", () => {
+  assert.equal(preinstallProblem(GUARD_PREINSTALL), undefined);
+  const wrong = [
+    undefined,
+    "",
+    "node scripts/other.mjs",
+    "node scripts/guard-kit-install.mjs --quiet",
+    "node scripts/guard-kit-install.mjs && lefthook install",
+    "node scripts/guard-kit-install.mjs; echo done",
+    "node scripts/guard-kit-install.mjs || true",
+    "lefthook install && node scripts/guard-kit-install.mjs",
+    " node scripts/guard-kit-install.mjs",
+    "node scripts/guard-kit-install.mjs ",
+    "node  scripts/guard-kit-install.mjs",
+    "node ./scripts/guard-kit-install.mjs",
+    "node scripts/guard-kit-install.mjs\nlefthook install",
+  ];
+  for (const script of wrong) assert.match(preinstallProblem(script), /^preinstall is .+, not "node scripts\/guard-kit-install.mjs"$/s, JSON.stringify(script));
 });
 
 test("AC-421-3: WHEN the pack's knip script and config are read THEN nothing in them hides an unused dependency", () => {
