@@ -34,6 +34,13 @@ describe('authorizedParties: the origins a Clerk session token (azp) may come fr
     expect(partiesFor('http://localhost.evil.example:3000/', local)).toEqual([NO_PARTY])
   })
 
+  it('local: a phone on the same network (a private address) gets no own-origin party (fails closed)', () => {
+    // The address is set on a URL, not written as one, so it needs no line in allowed-domains.txt.
+    const lan = new URL('http://localhost:3000/')
+    lan.hostname = '192.168.1.20'
+    expect(authorizedParties(lan, local, undefined)).toEqual([NO_PARTY])
+  })
+
   it('production: SITE_URL as an origin, never the request origin', () => {
     expect(partiesFor('https://app.example.com/notes', production)).toEqual(['https://app.example.com'])
     expect(partiesFor('https://app-production.acme.workers.dev/', production)).toEqual([

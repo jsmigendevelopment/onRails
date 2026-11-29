@@ -100,7 +100,7 @@ Add `--dry` to any generator, before or after its words (`pnpm new:module tasks 
 | `pnpm setup:cloudflare` | D1 databases, buckets, queues, the first test deploy, zone hardening (`--dry-run`)           |
 | `pnpm connect`          | the person sets the app's keys, one provider at a time, with hidden input (`--dry-run`)      |
 
-`allowed-domains.txt` lists where the code may send a request. A listed domain is trusted whole: `*.workers.dev`, `github.com` and `unpkg.com` let code reach anything anyone publishes there, so narrow them if the app does not need them. A change to the file goes to the risky lane (`pr-security`).
+`allowed-domains.txt` lists where the code may send a request. A listed domain is trusted whole: `*.workers.dev`, `github.com` and `unpkg.com` let code reach anything anyone publishes there, so narrow them if the app does not need them. A change to the file goes to the risky lane (`pr-security`). The check reads an address with any scheme followed by two slashes (`postgres://`, `ssh://` too), a web address however its slashes are written, and `//host` inside a string or an attribute; a host it cannot read fails. It cannot see an address built at run time, and a comment written right after `(` or `=` with no space (`a=//x.y`) is read as an address.
 
 ## On by default
 
