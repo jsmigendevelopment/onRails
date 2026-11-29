@@ -1,0 +1,250 @@
+// The suspicious-code rules (#838): code that hides what it does, or builds code at run time. Plain regular
+// expressions, no model. A pattern never needs the text it flags to be valid code: a false negative is the
+// risk, so a pattern matches loosely and a person clears a real use with an allow comment (scan.ts).
+// Messages have no parentheses after a function name, so this file passes its own scan.
+
+export type RuleId = 'dynamic-exec' | 'decode-then-run' | 'encoded-blob'
+/** The language a pattern is limited to, by file extension. No `langs` means every scanned file. */
+export type Lang = 'js' | 'php' | 'py'
+
+export interface Pattern {
+  rule: RuleId
+  message: string
+  re: RegExp
+  langs?: Lang[]
+}
+
+export const RULES: Record<RuleId, string> = {
+  'dynamic-exec': 'builds or runs code at run time, or lets a request pick what to fetch or write',
+  'decode-then-run': 'decodes data near code that runs, writes or loads it',
+  'encoded-blob': 'holds a long encoded or escaped blob, or spells a word in escapes',
+}
+
+// Sizes the blob rules start at (docs/decisions/838-1.md).
+export const BASE64_MIN = 256
+export const BASE64_LINE_MIN = 48
+export const HEX_STRING_MIN = 256
+export const HEX_ARRAY_MIN = 32
+export const ESCAPE_RUN_MIN = 16
+export const WORD_ESCAPES_MIN = 4
+export const OBFUSCATOR_NAMES_MIN = 5
+
+// A first argument that is a plain string with nothing built into it: `"git status"`.
+const FIXED = String.raw`(?:'[^'\\\n$]*'|"[^"\\\n]*"|` + '`[^`$\\\\]*`)' + String.raw`\s*[,)\]]`
+// `(?!\s)` first: without it the engine gives back the space in front and reads the rest as not fixed.
+const NOT_FIXED = `(?!\\s)(?!${FIXED})`
+// child_process.exec takes a string, so a call that starts with an array is somebody's own `exec` helper.
+const NOT_FIXED_OR_LIST = String.raw`(?!\s)(?![\[]|${FIXED})`
+
+const SHELL = String.raw`['"\`](?:ba|z|da|k|c)?sh['"\`]\s*,\s*\[\s*['"\`]-[a-z]*c['"\`]\s*,\s*`
+
+/** Spaces and block comments, which JavaScript and PHP allow between a name and its parenthesis. */
+const GAP = String.raw`(?:\s|/\*[\s\S]*?\*/)*`
+
+/** A name whose letters may be `e` or `\u{65}` escapes: JavaScript reads `eval` as `eval`. */
+const spelled = (word: string) =>
+  [...word]
+    .map((c) => {
+      const hex = c.charCodeAt(0).toString(16).padStart(4, '0')
+      return String.raw`(?:${c}|\\u${hex}|\\u\{0*${hex.replace(/^0+/, '')}\})`
+    })
+    .join('')
+
+/** Run-time code: eval, Function, timers with a string, vm, shell strings, and PHP and Python likes. */
+export const DYNAMIC: Pattern[] = [
+  {
+    rule: 'dynamic-exec',
+    message: 'eval runs a string as code',
+    re: new RegExp(String.raw`(?<![.\w$])${spelled('eval')}${GAP}(?:\?\.${GAP})?\(`, 'gi'),
+  },
+  { rule: 'dynamic-exec', message: 'indirect eval', re: /\(\s*0\s*,\s*eval\s*\)|=\s*eval\s*[;,)]/g },
+  {
+    rule: 'dynamic-exec',
+    message: 'eval through a global object',
+    re: /\b(?:window|globalThis|self|global|top|parent|this)\s*\??\.\s*eval\b|\[\s*['"`]eval['"`]\s*\]/g,
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'a global object read with a computed name can reach eval or Function',
+    re: /\b(?:window|globalThis|self|global)\s*\[\s*(?!['"`]\w+['"`]\s*\])/g,
+    langs: ['js'],
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'the Function constructor builds code from a string',
+    re: new RegExp(
+      String.raw`\bnew\s+${spelled('Function')}(?![\w$])|(?<![.\w$])${spelled('Function')}${GAP}\(|\b(?:window|globalThis|self|this)\s*\.\s*Function\b|\bReflect\s*\.\s*(?:apply|construct)\s*\(\s*(?:eval|Function)\b`,
+      'g',
+    ),
+    langs: ['js'],
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'a constructor reached through another constructor builds code from a string',
+    re: /\.\s*constructor\s*\.\s*constructor\b|\.\s*constructor\s*\(\s*['"`]|\bconstructor\s*\[\s*['"`]constructor/g,
+    langs: ['js'],
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'a timer given a string runs it as code',
+    re: /\b(?:setTimeout|setInterval|setImmediate)\s*\(\s*(?:['"`]|[\w$.]+\s*\+)/g,
+    langs: ['js'],
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'node:vm compiles or runs code from a string',
+    re: /\.\s*(?:runInNewContext|runInThisContext|runInContext|compileFunction)\s*\(|\bvm\s*\.\s*(?:Script|SourceTextModule)\b|(?:require\s*\(\s*|from\s+|import\s+)['"](?:node:)?vm['"]/g,
+    langs: ['js'],
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'a shell command built from a string',
+    re: new RegExp(
+      String.raw`(?<![.\w$])(?<!function\s|\b(?:pnpm|npm|yarn|bun|npx)\s+)(?:exec|execSync)\s*\(\s*${NOT_FIXED_OR_LIST}|\.\s*execSync\s*\(\s*${NOT_FIXED_OR_LIST}|\b(?:child_process|childProcess|cp)\s*\.\s*exec\s*\(\s*${NOT_FIXED_OR_LIST}|${SHELL}${NOT_FIXED}|\bshell\s*:\s*true\b`,
+      'g',
+    ),
+    langs: ['js'],
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'code loaded from a data URI',
+    re: /data:\s*(?:text|application)\/(?:x-)?(?:javascript|ecmascript)/gi,
+  },
+  { rule: 'dynamic-exec', message: 'PowerShell runs an encoded command', re: /-Encoded(?:Command)\b/gi },
+  // PHP
+  {
+    rule: 'dynamic-exec',
+    message: 'assert given a string (PHP before 8 runs it as code)',
+    re: /\bassert\s*\(\s*(?:['"]|\$\w+\s*[,)])/gi,
+    langs: ['php'],
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'create_function builds code from a string',
+    re: /\bcreate_function\s*\(/gi,
+    langs: ['php'],
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'preg_replace with the /e modifier runs the replacement as code',
+    re: /\bpreg_replace\s*\(\s*(['"])(\W)[^'"\n]*?\2[imsxADSUXJu]*e[a-zA-Z]*\1/gi,
+    langs: ['php'],
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'a shell command built from a string',
+    re: new RegExp(
+      String.raw`(?<![\w$>:])(?:system|shell_exec|passthru|popen|proc_open|pcntl_exec|exec)\s*\(\s*${NOT_FIXED}|\`[^\`\n]*\$[^\`\n]*\``,
+      'gi',
+    ),
+    langs: ['php'],
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'include or require of a remote, data or stream address',
+    re: /\b(?:include|require)(?:_once)?\s*\(?\s*['"]?(?:data:|php:\/\/|https?:\/\/|ftp:\/\/|phar:\/\/|expect:\/\/)/gi,
+    langs: ['php'],
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'a request value is called as a function',
+    re: /\$_(?:GET|POST|REQUEST|COOKIE|FILES|SERVER)\s*\[[^\]]*\]\s*\(|\$\w+\s*\(\s*\$_(?:GET|POST|REQUEST|COOKIE)\b|\b(?:call_user_func(?:_array)?|array_map|array_filter|usort|uasort|uksort|array_walk|register_shutdown_function|ob_start)\s*\(\s*\$_(?:GET|POST|REQUEST|COOKIE)\b/gi,
+    langs: ['php'],
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'a file or address the request names is fetched, written or opened (a dropper)',
+    re: /\b(?:file_put_contents|copy|fwrite|fputs|fopen|file_get_contents|readfile|curl_init|curl_setopt|move_uploaded_file)\s*\([^;]*\$_(?:GET|POST|REQUEST|COOKIE)\b/gi,
+    langs: ['php'],
+  },
+  // Python
+  {
+    rule: 'dynamic-exec',
+    message: 'exec, compile or __import__ builds or loads code from a string',
+    re: /(?<![.\w])(?:exec|compile|__import__)\s*\(/g,
+    langs: ['py'],
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'a shell command built from a string',
+    re: new RegExp(
+      String.raw`\bos\s*\.\s*(?:system|popen)\s*\(\s*${NOT_FIXED}|\bshell\s*=\s*True\b|\bcommands\s*\.\s*getoutput\b`,
+      'g',
+    ),
+    langs: ['py'],
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'the builtins module reaches exec and eval by name',
+    re: /\b__builtins__\b|\bbuiltins\s*\.\s*(?:exec|eval)\b|\brunpy\s*\.\s*run_\w+/g,
+    langs: ['py'],
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'loads code or objects that can run code',
+    re: /\b(?:pickle|cPickle|marshal|dill)\s*\.\s*loads?\s*\(/g,
+    langs: ['py'],
+  },
+]
+
+/** Calls that turn encoded text back into data. Alone they are fine; near a sink they are a decode-then-run chain. */
+export const DECODERS: RegExp[] = [
+  /(?<![.\w$])atob\s*\(|\b(?:window|self|globalThis)\s*\.\s*atob\b/g,
+  // The encoding is the second argument. After `.toString` it is an encoder, which is fine.
+  /\bBuffer\s*\.\s*from\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*?,\s*['"`](?:base64(?:url)?|hex)['"`]\s*\)/g,
+  /\bnew\s+Buffer\s*\(/g,
+  /(?<![.\w$])unescape\s*\(|\bdecodeURIComponent\s*\(\s*escape\b/g,
+  /\bString\s*\.\s*fromCharCode\s*\(|\bfromCodePoint\s*\(/g,
+  /\b(?:inflate|inflateRaw|gunzip|unzip|brotliDecompress)(?:Sync)?\s*\(|\bpako\s*\.\s*(?:inflate|ungzip)|\bDecompressionStream\b/g,
+  /\b(?:base64_decode|gzinflate|gzuncompress|gzdecode|str_rot13|convert_uudecode|hex2bin|bzdecompress|zlib_decode|openssl_decrypt|mcrypt_decrypt)\s*\(/gi,
+  /\b(?:urlsafe_)?b(?:64|32|16)decode\b|\b[ab]85decode\b|\bdecodebytes\b|\bunhexlify\b|\ba2b_(?:base64|hex)\b|\bfromhex\s*\(|\bdecompress\s*\(|\bcodecs\s*\.\s*decode\s*\(/g,
+  /\bFromBase64String\b|\bbase64\s+(?:-d|-D|--decode)\b/g,
+]
+
+/** What a decoded value is run, written or loaded by, besides every DYNAMIC pattern. */
+export const SINKS: RegExp[] = [
+  /\bimport\s*\(\s*(?!['"`][^'"`$]*['"`]\s*\))/g,
+  /\bnew\s+Worker\s*\(|\bdocument\s*\.\s*write(?:ln)?\s*\(|createElement\s*\(\s*['"`]script|\.\s*(?:innerHTML|outerHTML)\s*=/g,
+  /\b(?:file_put_contents|fwrite|fputs|move_uploaded_file|tempnam|curl_exec|fsockopen|stream_socket_client)\s*\(/gi,
+  /\b(?:include|require)(?:_once)?\s*\(?\s*\$/gi,
+  /\b(?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|spawn|spawnSync|execFile|execFileSync|fork)\s*\(/g,
+  /\bsubprocess\s*\.\s*\w+\s*\(/g,
+]
+
+/** Blobs and spelled words that are not one run of base64: the size patterns. */
+export const BLOBS: Pattern[] = [
+  {
+    rule: 'encoded-blob',
+    message: `a hex string of ${HEX_STRING_MIN} digits or more`,
+    re: new RegExp(`(?<![0-9A-Za-z])[0-9a-fA-F]{${HEX_STRING_MIN},}(?![0-9A-Za-z])`, 'g'),
+  },
+  {
+    rule: 'encoded-blob',
+    message: `an array of ${HEX_ARRAY_MIN} hex bytes or more`,
+    re: new RegExp(String.raw`(?:0x[0-9a-f]{2}\s*,\s*){${HEX_ARRAY_MIN - 1},}0x[0-9a-f]{2}`, 'gi'),
+  },
+  {
+    rule: 'encoded-blob',
+    message: `${ESCAPE_RUN_MIN} escaped characters in a row`,
+    re: new RegExp(
+      String.raw`(?:\\x[0-9a-f]{2}){${ESCAPE_RUN_MIN},}|(?:\\u[0-9a-f]{4}){${ESCAPE_RUN_MIN},}|(?:\\u\{[0-9a-f]{1,6}\}){${ESCAPE_RUN_MIN},}|(?:\\[0-7]{3}){${ESCAPE_RUN_MIN},}`,
+      'gi',
+    ),
+  },
+  {
+    rule: 'encoded-blob',
+    message: `${WORD_ESCAPES_MIN} escaped letters in a row: a word spelled so a search for it finds nothing`,
+    re: new RegExp(
+      String.raw`(?:\\x[4-7][0-9a-f]){${WORD_ESCAPES_MIN},}|(?:\\u00[4-7][0-9a-f]){${WORD_ESCAPES_MIN},}|(?:\\u\{[4-7][0-9a-f]\}){${WORD_ESCAPES_MIN},}|(?:\\1[0-7]{2}){${WORD_ESCAPES_MIN},}`,
+      'gi',
+    ),
+  },
+  {
+    rule: 'encoded-blob',
+    message: 'a word spelled with character codes',
+    re: /\bfromCharCode\s*\(\s*(?:\d+\s*,\s*){3,}\d+|(?:\bchr\s*\(\s*(?:\d+|0x[0-9a-f]+)\s*\)\s*\.\s*){3,}\bchr\s*\(/gi,
+  },
+]
+
+/** Names an obfuscator writes: `_0x1a2b` in JavaScript, `$O0O0O0` in PHP. A run of them has no other use. */
+export const OBFUSCATOR_NAMES = /\b_0x[0-9a-f]{3,8}\b|\$[O0o_]{6,}\b/gi

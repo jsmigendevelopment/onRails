@@ -164,6 +164,7 @@ function spawnDetached(platform, argv, { cwd, log }) {
   try {
     const opts = { cwd, detached: true, stdio: ["ignore", fd, fd], windowsHide: true };
     // A Windows .cmd shim (pnpm, npm) starts only through the shell, so it gets one quoted line.
+    // suspicious-code-allow dynamic-exec: every argument is quoted by winQuote, and only Windows takes this branch https://github.com/jsmigendevelopment/onRails/issues/838
     const child = platform === "win32" ? spawn(argv.map(winQuote).join(" "), { ...opts, shell: true }) : spawn(argv[0], argv.slice(1), opts);
     child.on("error", () => {}); // a missing program leaves child.pid unset, which the caller reports
     child.unref();

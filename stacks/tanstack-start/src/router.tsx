@@ -10,8 +10,8 @@ import type { AppError } from '@/lib/app-error'
 
 import { routeTree } from './routeTree.gen'
 
-// Zod probes for eval support with `Function('')` on its first parse. The CSP forbids eval, so
-// the probe would log a CSP violation in every browser. Tell Zod not to try, through the global
+// Zod probes for eval support with the Function constructor on its first parse. The CSP forbids eval,
+// so the probe would log a CSP violation in every browser. Tell Zod not to try, through the global
 // config it reads (`z.config()` would pull all of Zod into the entry chunk).
 ;((globalThis as { __zod_globalConfig?: { jitless?: boolean } }).__zod_globalConfig ??= {}).jitless = true
 

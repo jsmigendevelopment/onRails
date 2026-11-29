@@ -221,6 +221,7 @@ async function runFile(tree, path, home) {
   let cwd = dirname(join(tree, ...path.split("/")));
   while (cwd !== tree && !existsSync(join(cwd, "package.json"))) cwd = dirname(cwd);
   const file = relative(cwd, join(tree, ...path.split("/")));
+  // suspicious-code-allow dynamic-exec: exec is this file's own helper, it runs node with an argument list and no shell https://github.com/jsmigendevelopment/onRails/issues/838
   const { output } = await exec(cwd, ["--test", "--test-reporter=tap", file], home);
   return { file, output };
 }
@@ -232,6 +233,7 @@ async function runFile(tree, path, home) {
 async function bundleBase(tree, home, base) {
   const script = join(tree, "cli", "scripts", "bundle.mjs");
   if (!existsSync(script)) return null;
+  // suspicious-code-allow dynamic-exec: exec is this file's own helper, it runs node with an argument list and no shell https://github.com/jsmigendevelopment/onRails/issues/838
   const { code, output } = await exec(tree, [script], home);
   if (code === 0) return `${base} was bundled first (node cli/scripts/bundle.mjs), so a test that reads cli/kit can run.`;
   const why = output.split("\n").map((line) => line.trim()).find(Boolean) ?? "no output";

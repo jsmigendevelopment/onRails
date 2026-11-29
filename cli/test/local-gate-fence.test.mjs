@@ -186,6 +186,7 @@ test("#245 scope comment: the skill's env -i line passes the proxy variables, up
   assert.ok(line && proxy, "6.1.3 names both");
   const home = tmp("onrails-home-");
   const run = (vars) => {
+    // suspicious-code-allow dynamic-exec: a test runs the gate command line it is checking, with no input from outside https://github.com/jsmigendevelopment/onRails/issues/838
     const r = spawnSync("sh", ["-c", line.replaceAll("<home>", home).replace("<command>", `${proxy} env`)], { encoding: "utf8", env: safeEnv({ LANG: "C.UTF-8", TERM: "dumb", ...vars }) });
     assert.equal(r.status, 0, r.stderr);
     return Object.fromEntries(r.stdout.trim().split("\n").map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));

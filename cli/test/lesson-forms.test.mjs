@@ -74,6 +74,7 @@ function checkPiped(text) {
   const folder = tmp("onrails-lesson-");
   put(folder, "lesson.json", text);
   const script = 'cat "$1" | "$2" "$3" lesson check /dev/stdin --project "$4"';
+  // suspicious-code-allow dynamic-exec: a test runs its own fixed script with the paths as arguments https://github.com/jsmigendevelopment/onRails/issues/838
   return spawnSync("sh", ["-c", script, "sh", join(folder, "lesson.json"), process.execPath, CLI, project],
     { encoding: "utf8", env: gitEnv(folder), cwd: folder });
 }
@@ -173,6 +174,7 @@ test("lesson check: a pipe is read up to 1 MB and one byte, and no further (#392
   const total = 2 * 1024 * 1024;
   // The CLI and wc share the pipe, so wc counts the bytes the CLI left unread.
   const script = 'head -c "$1" /dev/zero | { "$2" "$3" lesson check /dev/stdin --project "$4" 2>&1; wc -c; }';
+  // suspicious-code-allow dynamic-exec: a test runs its own fixed script with the sizes as arguments https://github.com/jsmigendevelopment/onRails/issues/838
   const r = spawnSync("sh", ["-c", script, "sh", String(total), process.execPath, CLI, project],
     { encoding: "utf8", env: gitEnv(tmp("onrails-lesson-")) });
   assert.match(r.stdout, /^ {2}record: too-large$/m);

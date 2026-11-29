@@ -214,6 +214,7 @@ test("#225 round 3, nice item 5: the head's commands start from an allow-list, s
     SSH_AUTH_SOCK: "/fake/agent.sock", DBUS_SESSION_BUS_ADDRESS: "unix:path=/fake/bus", GH_TOKEN: "fake", GITHUB_TOKEN: "fake",
     CLOUDFLARE_API_TOKEN: "fake", AWS_SECRET_ACCESS_KEY: "fake", OPENAI_API_KEY: "fake", NPM_CONFIG__AUTH: "fake", GIT_ASKPASS: "/fake/askpass",
   };
+  // suspicious-code-allow dynamic-exec: a test runs the gate command line it is checking, with no input from outside https://github.com/jsmigendevelopment/onRails/issues/838
   const r = spawnSync("sh", ["-c", command.replaceAll("<home>", home).replace("<command>", "env")], { encoding: "utf8", env: safeEnv({ ...secrets, LANG: "C.UTF-8", TERM: "dumb" }) });
   assert.equal(r.status, 0, r.stderr);
   const got = Object.fromEntries(r.stdout.trim().split("\n").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
