@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-11-29T00:14:53.907Z",
+  "issue": 521,
+  "pr": 797,
+  "sha": "0524a7e9dc294fb629600ccd2f72904d46a1cf28",
+  "job": "build",
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "outcome": "finished",
+  "usage_before": "unknown",
+  "usage_after": "unknown",
+  "usage_from": "subagent: no usage percentage"
+}
