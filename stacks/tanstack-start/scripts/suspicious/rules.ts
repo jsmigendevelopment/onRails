@@ -48,15 +48,20 @@ const NOT_FIXED_OR_LIST = String.raw`(?!\s)(?![\[]|${FIXED})`
 const CP = String.raw`['"\`](?:node:)?child_process['"\`]`
 const SHELL = String.raw`['"\`](?:ba|z|da|k|c)?sh['"\`]\s*,\s*\[\s*['"\`]-[a-z]*c['"\`]\s*,\s*`
 
-// A block comment longer than this between a name and its parenthesis is flagged as it is: a gap of one lazy `[\s\S]*?`
-// rescans the rest of the file from every `/*`, and a run of them takes exponential time (#893).
-const GAP_COMMENT_MAX = 256
+// The gap between a name and its parenthesis is capped (#893): a lazy `[\s\S]*?` comment rescans the rest of the file from
+// every `/*`, and a chain of comments can be split many ways. Every step moves forward, nothing backtracks into the gap,
+// and a gap that goes past a cap is flagged as the call, so a call hidden behind a long gap is still found.
+const GAP_COMMENT_MAX = 128
+const GAP_SPACE_MAX = 64
+const GAP_COMMENTS_MAX = 8
 
-/** Spaces and block comments, which JavaScript and PHP allow between a name and its parenthesis. A comment ends at its
- * first star-slash, as in the languages, and is at most GAP_COMMENT_MAX long: every step moves forward, so the match is linear. */
-const GAP = String.raw`(?:\s|/\*(?:(?!\*/)[\s\S]){0,${GAP_COMMENT_MAX}}\*/)*`
-/** A comment too long for GAP (or never closed) right after a name: the call may hide behind it, so it counts as the call. */
-const LONG_GAP = String.raw`/\*(?![\s\S]{0,${GAP_COMMENT_MAX}}?\*/)`
+/** Spaces and block comments, which JavaScript and PHP allow between a name and its parenthesis: up to GAP_COMMENTS_MAX
+ * comments, each ending at its first star-slash and at most GAP_COMMENT_MAX long, with up to GAP_SPACE_MAX spaces around each. */
+const GAP_BODY = String.raw`\s{0,${GAP_SPACE_MAX}}(?:/\*(?:(?!\*/)[\s\S]){0,${GAP_COMMENT_MAX}}\*/\s{0,${GAP_SPACE_MAX}}){0,${GAP_COMMENTS_MAX}}`
+/** The gap matched once, with no way back into it (a lookahead holds its match): the longest gap within the caps. */
+const gap = (id: string) => String.raw`(?=(?<${id}>${GAP_BODY}))\k<${id}>`
+/** What ends a gap: the parenthesis, or another space or comment, which means a cap was hit (or a comment is unclosed). */
+const AFTER_GAP = String.raw`(?:\(|(?=\s|/\*))`
 
 /** A name whose letters may be `e` or `\u{65}` escapes: JavaScript reads `eval` as `eval`. */
 const spelled = (word: string) =>
@@ -72,7 +77,10 @@ export const DYNAMIC: Pattern[] = [
   {
     rule: 'dynamic-exec',
     message: 'eval runs a string as code',
-    re: new RegExp(String.raw`(?<![.\w$])${spelled('eval')}${GAP}(?:\?\.${GAP})?(?:\(|${LONG_GAP})`, 'gi'),
+    re: new RegExp(
+      String.raw`(?<![.\w$])${spelled('eval')}${gap('g1')}(?:\?\.${gap('g2')})?${AFTER_GAP}`,
+      'gi',
+    ),
   },
   {
     rule: 'dynamic-exec',
@@ -95,7 +103,7 @@ export const DYNAMIC: Pattern[] = [
     rule: 'dynamic-exec',
     message: 'the Function constructor builds code from a string',
     re: new RegExp(
-      String.raw`\bnew\s+${spelled('Function')}(?![\w$])|(?<![.\w$])${spelled('Function')}${GAP}(?:\(|${LONG_GAP})|\b(?:window|globalThis|self|this)\s*\.\s*Function\b|\bReflect\s*\.\s*(?:apply|construct)\s*\(\s*(?:eval|Function)\b|(?<![.\w$])Function\s*\.\s*(?:call|apply|bind)\b(?!\.bind\(\s*(?!Function\b)[\w$]+\.prototype\b)|\bnew\s*\(\s*Function\b|[(,]\s*Function\s*\)\s*\(|\.\s*(?:then|catch|finally|map|forEach)\s*\(\s*Function\s*\)|(?:(?<![=!<>])=(?!=)(?<!\btype[ \t]+[\w$]+[ \t]*=)|\|\||&&|\?)\s*Function\s*(?:[;,)}\]:]|$)`,
+      String.raw`\bnew\s+${spelled('Function')}(?![\w$])|(?<![.\w$])${spelled('Function')}${gap('g1')}${AFTER_GAP}|\b(?:window|globalThis|self|this)\s*\.\s*Function\b|\bReflect\s*\.\s*(?:apply|construct)\s*\(\s*(?:eval|Function)\b|(?<![.\w$])Function\s*\.\s*(?:call|apply|bind)\b(?!\.bind\(\s*(?!Function\b)[\w$]+\.prototype\b)|\bnew\s*\(\s*Function\b|[(,]\s*Function\s*\)\s*\(|\.\s*(?:then|catch|finally|map|forEach)\s*\(\s*Function\s*\)|(?:(?<![=!<>])=(?!=)(?<!\btype[ \t]+[\w$]+[ \t]*=)|\|\||&&|\?)\s*Function\s*(?:[;,)}\]:]|$)`,
       'gm',
     ),
     langs: ['js'],

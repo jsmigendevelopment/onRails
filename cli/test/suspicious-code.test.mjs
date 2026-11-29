@@ -343,7 +343,8 @@ test("AC-893-1: WHEN a 1 MB file is padded with eval names and block-comment mar
     const { scanText } = await import(${JSON.stringify(scanTs)});
     const seeds = JSON.parse(readFileSync(${JSON.stringify(seeds)}, "utf8"));
     const MB = 1_000_000;
-    const fill = (unit) => unit.repeat(Math.ceil(MB / unit.length)).slice(0, MB);
+    // Whole seeds and then a letter: a chain of gaps that runs to the end of the file is not cut short in the middle.
+    const fill = (unit) => unit.repeat(Math.floor(MB / unit.length)) + "x";
     const half = (unit) => fill(unit).slice(0, MB / 2);
     const texts = [half(seeds.padded[0]) + "\\n" + half(seeds.padded[1]), ...seeds.units.map(fill)];
     const out = { times: [], flagged: [], clean: [] };
@@ -354,14 +355,18 @@ test("AC-893-1: WHEN a 1 MB file is padded with eval names and block-comment mar
         out.times.push([i, ext, (performance.now() - start) / 1000]);
       }
     const count = (text) => scanText("a.js", text).length;
-    out.flagged = [...seeds.flagged, seeds.units[1] + "x".repeat(300) + "*/ (x)"].map((t) => count(t) > 0);
-    out.clean = seeds.clean.map((t) => count(t) === 0);
+    // A comment of 127, 128 and 129 characters (the gap's cap is 128): with a parenthesis behind it all three are the call,
+    // and without one only the one past the cap is flagged, as a gap too long to follow.
+    const edge = (n, tail) => seeds.units[1] + "x".repeat(n) + "*/" + tail;
+    out.flagged = [...seeds.flagged, ...seeds.edges.map((n) => edge(n, " (x)")), edge(seeds.edges[2], " x"), edge(300, " (x)")].map((t) => count(t) > 0);
+    out.clean = [...seeds.clean, edge(seeds.edges[0], " x"), edge(seeds.edges[1], " x")].map((t) => count(t) === 0);
     console.log(JSON.stringify(out));
   `;
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: ROOT, encoding: "utf8", env: safeEnv(), timeout: 300_000 });
   assert.equal(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
-  assert.equal(out.times.length, 27);
+  assert.equal(out.times.length, 3 * (1 + JSON.parse(readFileSync(seeds, "utf8")).units.length));
+  // Every shape takes well under half a second on a dev machine; the limit is a second so a slow runner does not flake.
   for (const [shape, ext, seconds] of out.times) assert.ok(seconds < 1, `shape ${shape} in .${ext}: ${seconds} s`);
   // The bounded gap still finds a call behind comments, and a comment too long to follow counts as the call.
   assert.ok(out.flagged.every(Boolean), JSON.stringify(out.flagged));

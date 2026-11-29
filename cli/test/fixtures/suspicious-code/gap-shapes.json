@@ -1,6 +1,9 @@
 {
   "_about": "Inert seeds for AC-893-1 (cli/test/suspicious-code.test.mjs): the test repeats each one to 1 MB and times the scan. Never run.",
-  "padded": ["eval eval /*eval /*", "eval "],
+  "padded": [
+    "eval eval /*eval /*",
+    "eval "
+  ],
   "units": [
     "eval eval /*eval /*\n",
     "eval /*",
@@ -9,7 +12,13 @@
     "eval /*\n eval */ ",
     "eval\n/*\n",
     "eval /* */ ",
-    "Function /*"
+    "Function /*",
+    "/*eval /**/ ",
+    "/*Function /**/ ",
+    "/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/**/",
+    "/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/**/",
+    "eval                                                                      ",
+    "eval/**/ /**/ /**/ /**/ /**/ /**/ /**/ /**/ /**/ /**/ /**/ /**/ "
   ],
   "flagged": [
     "eval /* a */ /* b */ (x)",
@@ -19,5 +28,14 @@
     "eval /* a */ /*",
     "eval /* a */ (x) /*"
   ],
-  "clean": ["eval /* a */ x", "eval /* a */ /* b */ x", "Function /* a */ x"]
+  "clean": [
+    "eval /* a */ x",
+    "eval /* a */ /* b */ x",
+    "Function /* a */ x"
+  ],
+  "edges": [
+    127,
+    128,
+    129
+  ]
 }
