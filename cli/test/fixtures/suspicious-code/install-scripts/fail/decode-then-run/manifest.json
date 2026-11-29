@@ -1,0 +1,7 @@
+{
+  "name": "@demo/decoder",
+  "version": "0.4.0",
+  "scripts": {
+    "install": "node -e \"require('child_process').execSync(Buffer.from('ZWNobyBoaQ==', 'base64').toString())\""
+  }
+}
