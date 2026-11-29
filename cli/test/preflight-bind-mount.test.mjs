@@ -3,11 +3,11 @@
 // missing or wrong fails the test instead of skipping it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmp } from "./helpers.mjs";
-import { BIND_ENV, bindMount } from "./preflight-bind.mjs";
+import { BIND_ENV, bindMount, repoInMount } from "./preflight-bind.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const text = (path) => readFileSync(join(ROOT, path), "utf8");
@@ -44,32 +44,44 @@ test("AC-284-1: WHEN the preflight path tests are read THEN AC-182-2's mount tes
   const source = text("cli/test/preflight-path.test.mjs");
   assert.match(source, /\{ skip: process\.env\[BIND_ENV\] \? false : skipMount \}/, "set: never skips");
   assert.match(source, /const bound = bindMount\(\);/, "set: it checks the mount, which fails the test when it is wrong");
-  assert.match(source, /gitRepo\("", PLAYWRIGHT, bound\?\.src\)/, "set: the repo is made in the mounted folder");
+  assert.match(source, /repoInMount\(bound, /, "set: the repo is the mount's source folder");
   assert.match(source, /unshare/, "unset: the namespace route is kept");
   assert.match(source, /: skipMount \}/, "unset: its own skip is kept");
 });
 
 test("AC-284-1: WHEN the variable is not set THEN bindMount returns null, and the test falls back to its own mount or its skip", () => {
-  assert.equal(bindMount({}), null);
-  assert.equal(bindMount({ [BIND_ENV]: "" }), null);
+  assert.equal(bindMount(""), null);
 });
 
 test("AC-284-1: WHEN the variable is set but the mount is missing or wrong THEN bindMount throws, so the test fails and never skips", { skip: process.platform !== "linux" && "a bind mount needs Linux" }, () => {
   const base = tmp("onrails-bind-");
-  assert.throws(() => bindMount({ [BIND_ENV]: base }), /is not a folder/, "no src and mnt at all");
+  assert.throws(() => bindMount(base), /is not a folder/, "no src and mnt at all");
   mkdirSync(join(base, "src"));
   mkdirSync(join(base, "mnt"));
-  assert.throws(() => bindMount({ [BIND_ENV]: base }), /is not a mount point/, "two plain folders, nothing mounted");
+  assert.throws(() => bindMount(base), /is not a mount point/, "two plain folders, nothing mounted");
   const link = tmp("onrails-bind-");
   mkdirSync(join(link, "src"));
   symlinkSync(join(link, "src"), join(link, "mnt"));
-  assert.throws(() => bindMount({ [BIND_ENV]: link }), /is not a mount point/, "a symlink to src is not a mount");
+  assert.throws(() => bindMount(link), /is not a mount point/, "a symlink to src is not a mount");
   writeFileSync(join(base, "file"), "x");
-  assert.throws(() => bindMount({ [BIND_ENV]: join(base, "file") }), /is not a folder/, "a base that is a file");
+  assert.throws(() => bindMount(join(base, "file")), /is not a folder/, "a base that is a file");
 });
 
 test("AC-284-1: WHEN the variable is set to the runner's mount THEN bindMount returns its src and mnt", () => {
   const base = process.env[BIND_ENV];
   // Unset (a person's machine): nothing to check. Set (the runner): the mount the step made is the one it finds.
   assert.deepEqual(bindMount(), base ? { src: join(base, "src"), mnt: join(base, "mnt") } : null);
+});
+
+test("AC-284-1: WHEN a test makes the mount's source folder its repo THEN it holds the repo, and is empty again (not removed) when that test ends", async (t) => {
+  const src = tmp("onrails-bind-src-"), repo = tmp("onrails-bind-repo-");
+  mkdirSync(join(repo, ".git"));
+  writeFileSync(join(repo, "package.json"), "{}");
+  writeFileSync(join(src, "left-over"), "x");
+  await t.test("the test that uses it", (inner) => {
+    assert.equal(repoInMount({ src }, repo, inner), src);
+    assert.deepEqual(readdirSync(src).sort(), [".git", "package.json"], "what an earlier run left is gone, the repo is in");
+  });
+  assert.ok(existsSync(src), "the source folder stays: it is what is mounted");
+  assert.deepEqual(readdirSync(src), []);
 });

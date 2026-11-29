@@ -5,7 +5,7 @@
 // bind-mounted at `mnt`. A test that finds the variable set never skips: a mount that is missing or wrong fails it.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const BIND_ENV = "ONRAILS_TEST_BIND_MOUNT";
@@ -17,11 +17,11 @@ function mountPoints() {
 }
 
 /**
- * The real bind mount the CI step made, as { src, mnt }, or null when the variable isn't set. Fails the test that asks
- * when the variable is set but the folders are missing, `mnt` isn't a mount point, or `mnt` doesn't show what `src` holds.
+ * The real bind mount the CI step made, as { src, mnt }, or null when the variable (or base, when given) is not set.
+ * Fails the test that asks when it is set but the folders are missing, `mnt` isn't a mount point, or `mnt` doesn't show
+ * what `src` holds.
  */
-export function bindMount(env = process.env) {
-  const base = env[BIND_ENV];
+export function bindMount(base = process.env[BIND_ENV]) {
   if (base === undefined || base === "") return null;
   assert.equal(process.platform, "linux", `${BIND_ENV} is set, but a bind mount needs Linux`);
   const [src, mnt] = ["src", "mnt"].map((name) => join(base, name));
@@ -36,4 +36,17 @@ export function bindMount(env = process.env) {
     rmSync(join(src, marker), { force: true });
   }
   return { src, mnt };
+}
+
+/**
+ * Makes the mount's `src` folder the repo: copies what repo holds into it, so the repo's own folder is the mount's root,
+ * as it is when the unshare route mounts a repo. Empties `src` again (never removes it, it is the mount's source) when
+ * the test t ends.
+ */
+export function repoInMount({ src }, repo, t) {
+  const empty = () => readdirSync(src).forEach((name) => rmSync(join(src, name), { recursive: true, force: true }));
+  empty();
+  t.after(empty);
+  cpSync(repo, src, { recursive: true });
+  return src;
 }
