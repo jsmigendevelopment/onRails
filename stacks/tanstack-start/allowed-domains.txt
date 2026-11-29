@@ -1,0 +1,32 @@
+# The domains this app's code may name in a web address (`pnpm check:domains`, part of `pnpm check`).
+# One domain a line; `*.domain` means its subdomains (not the domain itself). `localhost`, loopback and the names that
+# never reach a server (`.invalid`, `.example`, `.test`, example.com, example.org, example.net) need no line.
+# A line added here is a place the code may talk to: say why in the pull request. A reviewer reads every change.
+
+# Cloudflare: the deploy scripts, the Turnstile widget, Web Analytics, and the preview and test URLs.
+api.cloudflare.com
+challenges.cloudflare.com
+cloudflareinsights.com
+static.cloudflareinsights.com
+*.workers.dev
+*.cloudflareaccess.com
+
+# Clerk sign-in.
+img.clerk.com
+*.clerk.accounts.dev
+accounts.dev
+
+# Where the kit's own tools read from: the repository host, schema files and the XML name spaces in markup.
+github.com
+unpkg.com
+ui.shadcn.com
+schema.org
+www.w3.org
+www.sitemaps.org
+
+# Made-up hosts the pack's own tests feed to the code, never contacted: a private address, a one-word host, a real-looking
+# name, and a look-alike that the origin check must refuse.
+192.168.1.20
+x
+app.example.dev
+pr-12-app-test.acme.workers.dev.evil.com
