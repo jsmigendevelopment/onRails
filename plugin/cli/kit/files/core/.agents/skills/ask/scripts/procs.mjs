@@ -30,7 +30,7 @@ import { fileURLToPath } from "node:url";
 import { ensureWatcher, printable, readGuard, reap, sessionEnd, sessionStart, stopWorktrees, watch } from "./procs-hooks.mjs";
 import { MINUTE, SCRIPT, age, iso, newId, newRecord, survey, whoAmI } from "./procs-records.mjs";
 import { FIX, askAgain, fixable, homeDir, logFor, registryPath, untrusted, update } from "./procs-store.mjs";
-import { GRACE_S, NO_LIST, floor, forget, guardMessage, guarded, stopRecords } from "./procs-stop.mjs";
+import { GRACE_S, NO_LIST, floor, forget, guardMessage, guarded, quote, stopRecords } from "./procs-stop.mjs";
 import { realSys } from "./procs-sys.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
@@ -226,10 +226,11 @@ const USAGE = "Usage: procs.mjs start --why \"...\" --until \"...\" [--for <min>
 
 // The PreToolUse hook of Claude Code and Codex (#842): reads the tool call on stdin and blocks a long-running command
 // that isn't started through the registry (exit 2, the reason on stderr, which the agent reads). It runs before every
-// Bash call, so it asks the machine nothing, and any failure lets the call run.
+// Bash call, so it asks the machine nothing, and any failure lets the call run. The line it prints after a `cd` names this
+// script by its absolute path: a relative one is not found from another folder (#844).
 async function guard(sys, err) {
   try {
-    const message = guardMessage(JSON.parse((await sys.stdin()) || "{}"), SCRIPT);
+    const message = guardMessage(JSON.parse((await sys.stdin()) || "{}"), SCRIPT, `node ${quote(SELF.replace(/\\/g, "/"))}`);
     if (message) return err(message), 2;
   } catch { /* an unreadable call is not this hook's to refuse */ }
   return 0;
@@ -268,11 +269,13 @@ export async function main(argv, { sys = realSys(), log = console.log, err = con
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === SELF) {
-  // A hook must never fail the session, so session-start and session-end always exit 0.
-  const hook = ["session-start", "session-end"].includes(process.argv[2]);
+  // A hook must never fail the session: session-start and session-end always exit 0, and guard exits 0 on any error of its
+  // own (a deleted working folder, a failed start), keeping only its answer, exit 2, for a call it blocks (#844).
+  const hook = ["session-start", "session-end", "guard"].includes(process.argv[2]);
   try { process.exitCode = await main(process.argv.slice(2)); } catch (error) {
     if (!hook) throw error;
     console.error(`procs.mjs ${process.argv[2]}: ${error.message}`);
+    process.exitCode = 0;
   }
-  if (hook) process.exitCode = 0;
+  if (hook && process.argv[2] !== "guard") process.exitCode = 0;
 }

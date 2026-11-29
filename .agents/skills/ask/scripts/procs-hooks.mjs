@@ -4,8 +4,8 @@
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MINUTE, SCRIPT, age, findAgent, inspect, isAgent, isId, livePids, newId, newRecord, past, sameStart, survey } from "./procs-records.mjs";
-import { GRACE_S, NO_AGENT, NO_LIST, forget, guarded, stopRecords } from "./procs-stop.mjs";
+import { MINUTE, SCRIPT, age, findAgent, inspect, isAgent, isId, livePids, newId, newRecord, outline, past, sameStart, survey } from "./procs-records.mjs";
+import { GRACE_S, NO_AGENT, NO_LIST, forget, guarded, isLongProcess, stopRecords } from "./procs-stop.mjs";
 import { askAgain, fixable, load, logFor, untrusted, update } from "./procs-store.mjs";
 
 const PROCS = fileURLToPath(new URL("./procs.mjs", import.meta.url));
@@ -186,9 +186,10 @@ export async function reap(sys, path, ids, grace, passed = null) {
 
 // What a finished worktree leaves running (#842): `stop worktrees` lists and stops the processes inside the kit's worktrees
 // (.claude/worktrees/*), registered or not, by each one's working folder from /proc (Linux; elsewhere it changes nothing and
-// says so). `stop worktrees` takes this repo's, older than 3 hours (--older <hours>); `--in <folder>` one worktree at any age,
-// also a removed one. Never stopped: this script, its parent, the agent and what is above them, any agent, and in the sweep
-// what a live agent started or a record with a live owner holds.
+// says so). `stop worktrees` takes this repo's, older than 3 hours (--older <hours>), and only a server or watcher the guard's
+// classifier knows (or a record whose owner is gone); `--in <folder>` one worktree at any age, also a removed one, whatever
+// runs in it. Never stopped: this script, its parent, the agent and what is above them, any agent, what another live agent
+// started, and in the sweep also what this agent started or a record with a live owner holds.
 export const OLDER_HOURS = 3;
 const KIT = /^(.*?[\\/]\.claude[\\/]worktrees[\\/][^\\/]+)(?:[\\/]|$)/;
 const norm = (p) => p.replace(/\\/g, "/");
@@ -230,8 +231,8 @@ const ancestors = (byPid, pid) => {
 /**
  * The processes to stop: { found: [{ pid, cwd, wt, age, mem, start, record }], ... }, or { error, code }. scope is { only } or
  * { under }, minAge in seconds. A process is left alone when it is this script, its parent, the agent or above them, an
- * agent itself, or too young. In a sweep (not --in) also when a live agent started it or a record owned by a live session
- * and not past its time holds it or one of its parents.
+ * agent itself, too young, or started by another live agent. In a sweep (not --in) also when this agent started it or a
+ * live record holds it or a parent, and unless it is a server or watcher (isLongProcess) or a gone session's record (#844).
  */
 export function findInWorktrees(sys, dir, me, { scope, minAge }) {
   const rows = sys.table(), cwds = sys.cwds?.() ?? null;
@@ -242,14 +243,16 @@ export function findInWorktrees(sys, dir, me, { scope, minAge }) {
   const byPid = new Map(rows.map((r) => [r.pid, r]));
   const agents = rows.filter((r) => isAgent(r.args)).map((r) => r.pid);
   const never = new Set([...guarded(sys), ...agents].flatMap((pid) => [pid, ...ancestors(byPid, pid)]));
-  const owned = new Set(scope.only ? [] : [...agents, ...seen.filter((r) => !r.stale).map((r) => r.pid)]);
+  const mine = findAgent(sys);
+  const owned = new Set(scope.only ? agents.filter((pid) => pid !== mine) : [...agents, ...seen.filter((r) => !r.stale).map((r) => r.pid)]);
   const wtOf = (cwd) => {
     if (scope.only) { const c = norm(cwd.replace(/ \(deleted\)$/, "")), only = norm(scope.only); return c === only || c.startsWith(`${only}/`) ? scope.only : null; }
     const wt = worktreeOf(cwd);
     return wt && norm(wt).startsWith(`${norm(scope.under)}/`) ? wt : null;
   };
   const inside = rows.filter((r) => cwds.has(r.pid) && wtOf(cwds.get(r.pid)) && !never.has(r.pid)
-    && !owned.has(r.pid) && !ancestors(byPid, r.pid).some((p) => owned.has(p)));
+    && !owned.has(r.pid) && !ancestors(byPid, r.pid).some((p) => owned.has(p))
+    && (scope.only || seen.some((x) => x.pid === r.pid) || isLongProcess(r.args)));
   const ages = minAge > 0 ? sys.ages?.(inside.map((r) => r.pid)) : new Map();
   if (!ages) return { error: "Can't read how old processes are here, so nothing was changed.", code: 1 };
   const old = inside.filter((r) => minAge <= 0 || ages.get(r.pid) >= minAge);
@@ -264,7 +267,7 @@ export function findInWorktrees(sys, dir, me, { scope, minAge }) {
 
 const yes = async (ask, question) => Boolean(ask) && /^y(es)?$/i.test(await ask(`${question} [y/N] `));
 const fail = (log, message, code = 1) => (log(message), code);
-const line = (p) => `- pid ${p.pid} · ${age(p.ms)} · ${p.mem ? `${Math.round(p.mem / 1024)} MB · ` : ""}${basename(p.wt)}${p.cwd.endsWith(" (deleted)") ? " (removed)" : ""} · ${printable(p.args, { bare: true, max: 100, none: "no command" })}`;
+const line = (p) => `- pid ${p.pid} · ${age(p.ms)} · ${p.mem ? `${Math.round(p.mem / 1024)} MB · ` : ""}${basename(p.wt)}${p.cwd.endsWith(" (deleted)") ? " (removed)" : ""} · ${printable(outline(p.args), { bare: true, max: 100, none: "no command" })}`;
 
 /** `stop worktrees`: lists what runs in the worktrees, asks (or takes --yes), stops it, and says what is left. */
 export async function stopWorktrees(sys, log, { dir, me, flags, ask, stopCmd }) {

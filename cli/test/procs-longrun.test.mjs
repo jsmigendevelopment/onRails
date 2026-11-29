@@ -4,13 +4,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
+import { isAbsolute, join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { segments } from "../src/procs-records.mjs";
-import { guardMessage, longRunning, registryCommand } from "../src/procs-stop.mjs";
+import { guardMessage, isLongProcess, longRunning, registryCommand } from "../src/procs-stop.mjs";
 import { main } from "../src/procs.mjs";
 import { safePath, tmp } from "./helpers.mjs";
 import { SCRIPT, fakeSys, repoFile } from "./procs-fake.mjs";
 
 const REGISTRY = "node .agents/skills/ask/scripts/procs.mjs";
+// The same script by its absolute path, which is what the guard prints after a `cd` (#844).
+const ANCHORED = "node /work/repo/.agents/skills/ask/scripts/procs.mjs";
 
 // What the guard must stop: a server, a preview, a watcher, a follower, or anything sent to the background.
 const BLOCKED = [
@@ -27,6 +31,7 @@ const BLOCKED = [
   "bash -c 'pnpm dev'", 'sh -lc "cd x && pnpm dev"', "pnpm build\npnpm dev", "pnpm check; pnpm preview",
   "pnpm exec vite preview --port 4211 &", "nohup pnpm exec vite preview > /tmp/vite.log 2>&1 &", "(pnpm dev &)", "pnpm dev & sleep 3 && curl localhost:5173",
   "pnpm dev >/tmp/x.log 2>&1 &", "./run-server.sh &", "mytool --listen 8080 &", "setsid mytool --listen 8080 &",
+  "pnpm build:watch", "pnpm test:e2e:watch", "wrangler --env staging dev", "wrangler -c wrangler.json dev --port 8788", "pnpm exec wrangler pages dev dist --port 8788",
 ];
 
 // What it must leave alone: everything that ends by itself, words that only appear in arguments, and the registry itself.
@@ -42,6 +47,13 @@ const ALLOWED = [
   `${REGISTRY} start --why a --until b -- pnpm dev`, `${REGISTRY} start --why a --until b -- pnpm exec vite preview &`, `${REGISTRY} stop p1234`, `${REGISTRY} list --mine`,
   "timeout 60 pnpm dev", "timeout -s KILL 30 pnpm exec vite preview &", "sleep 2 &", "pnpm build & pnpm lint & wait", "pnpm test &", "git fetch origin main &",
   "", "   ",
+  // #844: a deploy script that ends by itself, whatever its suffix, and `dev` as the value of a wrangler flag or argument.
+  "pnpm deploy:preview 12", "pnpm deploy:preview", "npm run deploy:preview", "pnpm --filter web deploy:preview 12", "pnpm run deploy:dev", "pnpm deploy:prod",
+  "pnpm exec wrangler deploy --env dev", "wrangler deploy --env dev", "wrangler --env dev deploy", "wrangler versions upload --tag dev",
+  "wrangler d1 execute dev --command 'select 1'", "wrangler secret put DEV", "wrangler pages deploy dist --branch dev",
+  // the checks and commands the briefs and skills tell every builder to run
+  "cd cli && npm run bundle && npm test", "npm run test:evals", "node evals/run.mjs --dry-run", "node .agents/skills/coordinate/scripts/pr-size.mjs --base origin/main",
+  "gh api repos/o/r/pulls/1 --jq .head.sha", "gh pr checks 1 --watch", "gh run watch 1",
 ];
 
 test("AC-842-1: WHEN a session starts a dev, preview, watch or serve command, or sends one to the background, THEN the guard recognises it", () => {
@@ -65,13 +77,15 @@ test("AC-842-1: run_in_background blocks what isn't known to end by itself, and 
 });
 
 test("AC-842-1: the message names the exact registry command, with the cd, env words and quoting the original had", () => {
-  const say = (command, background) => guardMessage({ tool_name: "Bash", tool_input: { command, run_in_background: background } }, REGISTRY);
+  const say = (command, background) => guardMessage({ tool_name: "Bash", tool_input: { command, run_in_background: background } }, REGISTRY, ANCHORED);
   const plain = say("pnpm exec vite preview --port 4211");
   assert.match(plain, /^Blocked, and nothing ran: `vite preview` is a long-running command\./);
   assert.ok(plain.includes(`  ${REGISTRY} start --why "<why you need it>" --until "<when it stops>" --for 120 -- pnpm exec vite preview --port 4211\n`), plain);
   assert.ok(plain.includes(`stop it: ${REGISTRY} stop <id>`));
   assert.match(plain, /timeout 300 <command>/);
-  assert.ok(say("cd apps/web && PORT=4000 nohup pnpm dev > /tmp/x.log 2>&1 &").includes(`cd apps/web && ${REGISTRY} start --why "<why you need it>" --until "<when it stops>" --for 120 -- env PORT=4000 pnpm dev\n`));
+  // #844 corrected this assertion, added by this PR: it pinned the relative script path after a `cd`, which node can't find from
+  // apps/web. The line now names the script by its absolute path (a correction of this PR's own test, not a weakening).
+  assert.ok(say("cd apps/web && PORT=4000 nohup pnpm dev > /tmp/x.log 2>&1 &").includes(`cd apps/web && ${ANCHORED} start --why "<why you need it>" --until "<when it stops>" --for 120 -- env PORT=4000 pnpm dev\n`));
   assert.ok(say("python3 -m http.server 8000 --directory 'my dir'").includes("-- python3 -m http.server 8000 --directory 'my dir'\n"));
   assert.match(say("./start-it.sh", true), /`start-it\.sh` is started in the background and isn't known to end by itself/);
   assert.equal(registryCommand(longRunning("pnpm dev"), REGISTRY), `${REGISTRY} start --why "<why you need it>" --until "<when it stops>" --for 120 -- pnpm dev`);
@@ -139,4 +153,70 @@ test("AC-842-1: the rule and the ask skill name the guard and the worktree sweep
   assert.match(rule[1], /On Full, add `--yes`\. Below Full, ask the person first\./);
   const ask = repoFile(".agents/skills/ask/SKILL.md");
   assert.match(ask, /`procs\.mjs stop worktrees --in <folder>`.*On Full, add `--yes`; below Full, the command lists first and stops nothing until the person says yes\. A hook \(`procs\.mjs guard`\)/);
+});
+
+test("AC-842-1: the line the guard prints after a cd runs in a temp project: it is found from that folder, and the server it starts is recorded and stopped", (t) => {
+  if (process.platform === "win32") return t.skip("a POSIX shell runs the printed line");
+  const root = tmp("procs-guard-cd-"), home = tmp("procs-guard-cd-home-");
+  mkdirSync(join(root, "apps", "web"), { recursive: true });
+  writeFileSync(join(root, "apps", "web", "server.mjs"), "setInterval(() => {}, 1000);\n");
+  const env = { PATH: safePath(), HOME: home, USERPROFILE: home, SystemRoot: process.env.SystemRoot, ONRAILS_THREAD: "guard-cd", CLAUDE_CODE_SESSION_ID: "guard-cd-session" };
+  const sh = (line) => spawnSync("sh", ["-c", line], { cwd: root, env, encoding: "utf8", timeout: 30_000 });
+  const hook = spawnSync(process.execPath, [SCRIPT, "guard"], { cwd: root, env, encoding: "utf8", timeout: 30_000,
+    input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "cd apps/web && node server.mjs" } }) });
+  assert.equal(hook.status, 2, hook.stderr);
+  const run = /^ {2}(cd apps\/web && node \S*procs\.mjs start .*-- node server\.mjs)$/m.exec(hook.stderr)?.[1];
+  const stop = /stop it: (node \S*procs\.mjs stop) <id>$/m.exec(hook.stderr)?.[1];
+  assert.ok(run && stop, hook.stderr);
+  assert.ok(isAbsolute(run.split(" ")[4]) && !run.includes(" .agents/"), `the script is named by its absolute path: ${run}`);
+  assert.notEqual(sh("cd apps/web && node .agents/skills/ask/scripts/procs.mjs list").status, 0, "the relative path the guard used to print is not found from apps/web");
+  const started = sh(run);
+  assert.equal(started.status, 0, started.stdout + started.stderr);
+  const [id, pid] = [/^(p[0-9a-f]{4}) · pid (\d+)/.exec(started.stdout)?.[1], Number(/ · pid (\d+)/.exec(started.stdout)?.[1])];
+  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  try {
+    assert.ok(id && alive(), started.stdout);
+    const stopped = sh(`cd apps/web && ${stop} ${id}`);
+    assert.equal(stopped.status, 0, stopped.stdout + stopped.stderr);
+    assert.match(stopped.stdout, /Stopped p[0-9a-f]{4}/);
+  } finally {
+    if (alive()) process.kill(pid, "SIGKILL"); // never leave it behind, even when an assertion fails
+  }
+});
+
+test("AC-842-1: the guard exits 0 on any error of its own, a deleted working folder included, and still exits 2 for a call it blocks", (t) => {
+  if (process.platform === "win32") return t.skip("Windows can't remove a folder a process is in");
+  const parent = tmp("procs-guard-gone-"), home = tmp("procs-guard-gone-home-");
+  const env = { PATH: safePath(), HOME: home, USERPROFILE: home, SystemRoot: process.env.SystemRoot };
+  const input = JSON.stringify({ tool_name: "Bash", tool_input: { command: "pnpm dev" } });
+  // The shell enters a folder, removes it and runs the hook from there: process.cwd() throws before the hook reads anything.
+  const gone = join(parent, "gone");
+  mkdirSync(gone);
+  const hook = spawnSync("sh", ["-c", 'cd "$1" && rmdir "$1" && exec "$2" "$3" guard', "sh", gone, process.execPath, SCRIPT], { cwd: parent, env, encoding: "utf8", input, timeout: 30_000 });
+  assert.equal(hook.status, 0, hook.stderr);
+  assert.equal(hook.stdout, "");
+  assert.match(hook.stderr, /^procs\.mjs guard: /, "the error is said on stderr, which an exit 0 hook may do");
+  assert.equal(spawnSync(process.execPath, [SCRIPT, "guard"], { cwd: parent, env, encoding: "utf8", input, timeout: 30_000 }).status, 2);
+});
+
+test("AC-842-1: the shell reader takes linear time: 100,000 `x<<` words, glued, spaced or before a newline, are read in well under a second", () => {
+  const inputs = ["x<<".repeat(100_000), "x<< ".repeat(100_000), `${"x<< ".repeat(100_000)}\n${"y\n".repeat(100_000)}`, 'x<<"'.repeat(100_000), "x>>".repeat(100_000),
+    `cat ${"<<x ".repeat(100_000)}\n${"y\n".repeat(100_000)}`];
+  for (const text of inputs) {
+    const started = performance.now();
+    segments(text);
+    longRunning(text);
+    const ms = performance.now() - started;
+    assert.ok(ms < 1000, `${Math.round(ms)} ms for ${text.length} characters of ${JSON.stringify(text.slice(0, 12))}`);
+  }
+});
+
+test("AC-842-1: the sweep's reader takes a running process for a server or watcher only when the guard would block it typed", () => {
+  const servers = ["node /x/node_modules/.bin/vite preview --port 4211", "node /x/node_modules/vite/bin/vite.js", "node /usr/lib/node_modules/pnpm/bin/pnpm.cjs dev",
+    "node /usr/lib/node_modules/npm/bin/npm-cli.js run dev", "sh -c vite preview", "/bin/sh -c pnpm dev --port 3000", "python3 -m http.server 8000", "workerd serve --binary",
+    "node /x/wrangler/bin/wrangler.js dev", "tail -f x.log", "node --watch server.js", "esbuild --serve=8000", "npm run dev"];
+  const others = ["-bash", "bash", "/bin/zsh -l", "vim notes.md", "node /usr/lib/node_modules/typescript/lib/tsserver.js", "/usr/share/code/code --type=extensionHost",
+    "sleep 100000", "node x", "node /x/vite.js build", "sh -c pnpm test", "git status", "esbuild --service=0.25.0 --ping", "", undefined];
+  for (const args of servers) assert.ok(isLongProcess(args), `should be a server: ${args}`);
+  for (const args of others) assert.equal(isLongProcess(args), false, `should not be: ${args}`);
 });

@@ -12,6 +12,8 @@ import { safePath, tmp } from "./helpers.mjs";
 import { AGENT, SCRIPT, STALE, fakeSys, inRepo, records, repoAt, run, signals, stamp } from "./procs-fake.mjs";
 
 const H = 3600, DAY = 24 * H;
+// A server the sweep recognises: since #844 the sweep takes only servers and watchers (and records), never any process.
+const SERVER = "node /x/vite.js preview --port 4211";
 
 // A fake machine in a repo whose main checkout is the temp folder. cwds maps a PID to the folder it runs in, ages to
 // its age in seconds; a PID with no entry in ages is brand new. wt(name) is one of the repo's kit worktrees.
@@ -39,7 +41,8 @@ test("AC-842-2: WHEN the sweep runs THEN it stops old processes in this repo's w
   });
   const r = await run(sys, ["stop", "worktrees", "--yes"]);
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /Running in this repo's worktrees, older than 3 h \(2\):\n- pid 4001 · 4d 0h · 2 MB · pr-1 · node \/x\/vite\.js preview --port 4211\n- pid 4008 · 2d 0h · 2 MB · pr-9 \(removed\) · python3 -m http\.server\n/);
+  // #844 shortened what the list shows of a command: its program and first word, no arguments (they can carry a token).
+  assert.match(r.out, /Running in this repo's worktrees, older than 3 h \(2\):\n- pid 4001 · 4d 0h · 2 MB · pr-1 · node vite\.js …\n- pid 4008 · 2d 0h · 2 MB · pr-9 \(removed\) · python3 -m …\n/);
   assert.ok(gone(sys, 4001, 4002, 4008), "the servers and the child of one are gone");
   assert.ok(alive(sys, 4003, 4004, 4005, 4006, 4007, AGENT), "too young, in the main checkout, in another repo, started by a live agent, an agent itself");
   assert.deepEqual(new Set(signals(sys).map((c) => c.split(" ")[1])), new Set(["4001", "4002", "4008"]));
@@ -47,7 +50,7 @@ test("AC-842-2: WHEN the sweep runs THEN it stops old processes in this repo's w
 });
 
 test("AC-842-2: WHEN nobody has said yes THEN it lists what it would stop and signals nothing, and a yes at the prompt stops it", async () => {
-  const set = () => machine({ procs: { 4001: {} }, cwds: { 4001: (wt) => wt("pr-1") }, ages: { 4001: 2 * DAY } }).sys;
+  const set = () => machine({ procs: { 4001: { args: SERVER } }, cwds: { 4001: (wt) => wt("pr-1") }, ages: { 4001: 2 * DAY } }).sys;
   const asked = [];
   for (const answer of [undefined, "n", ""]) {
     const sys = set();
@@ -135,7 +138,7 @@ test("AC-842-2: where it can't tell, it changes nothing and says so", async () =
 });
 
 test("AC-842-2: --older sets the age, and 0 takes a young process too", async () => {
-  const set = () => machine({ procs: { 4001: {} }, cwds: { 4001: (wt) => wt("pr-1") }, ages: { 4001: 2 * H } }).sys;
+  const set = () => machine({ procs: { 4001: { args: SERVER } }, cwds: { 4001: (wt) => wt("pr-1") }, ages: { 4001: 2 * H } }).sys;
   const never = set();
   assert.match((await run(never, ["stop", "worktrees", "--yes"])).out, /Nothing is running in this repo's worktrees, older than 3 h\./);
   assert.ok(alive(never, 4001));
@@ -155,7 +158,7 @@ test("AC-842-2: a real server planted in a temp worktree is gone after the workt
     rmSync(wt, { recursive: true }); // the worktree is removed while the server still runs in it
     const stop = spawnSync(process.execPath, [SCRIPT, "stop", "worktrees", "--in", wt, "--yes"], { cwd: root, env, encoding: "utf8", timeout: 30_000 });
     assert.equal(stop.status, 0, stop.stdout + stop.stderr);
-    assert.match(stop.stdout, new RegExp(`- pid ${server.pid} · .* · pr-77 \\(removed\\) · .*setInterval`));
+    assert.match(stop.stdout, new RegExp(`- pid ${server.pid} · .* · pr-77 \\(removed\\) · node -e …\n`)); // #844: program and first word only
     assert.match(stop.stdout, /Stopped pid \d+\nNothing is left running there\.\n$/); // a real console.log ends its line
     await Promise.race([exited, new Promise((done) => setTimeout(done, 5000))]);
     assert.equal(running(), false, "the planted server is gone");
@@ -174,4 +177,46 @@ test("AC-842-2: the real machine reads a process's folder and age, and ps's elap
   assert.ok(sys.ages([process.pid]).get(process.pid) >= 0);
   if (process.platform !== "linux") return assert.equal(sys.cwds(), null, "elsewhere it can't tell, so the caller changes nothing");
   assert.equal(sys.cwds().get(process.pid), realpathSync(process.cwd()));
+});
+
+test("AC-842-2: the sweep takes only servers and watchers (and records of gone sessions): never a person's shell, editor helper or other process", async () => {
+  const procs = {
+    4040: { args: "-bash" }, 4041: { args: "/usr/share/code/code --type=extensionHost --token=abc123" }, 4042: { args: "sleep 100000" },
+    4043: { args: "node /usr/lib/node_modules/typescript/lib/tsserver.js" }, 4044: { parent: 4040, args: "vim notes.md" },
+    4045: { args: "node /x/node_modules/.bin/vite preview" }, 4046: { args: "sh -c wrangler dev --port 8787" }, 4047: { args: "python3 -m http.server 8000" },
+  };
+  const old = Object.fromEntries(Object.keys(procs).map((pid) => [pid, 5 * DAY]));
+  const set = () => machine({ procs, cwds: Object.fromEntries(Object.keys(procs).map((pid) => [pid, (wt) => wt("pr-1")])), ages: old }).sys;
+  const sweep = set();
+  const r = await run(sweep, ["stop", "worktrees", "--yes"]);
+  assert.equal(r.code, 0, r.out);
+  assert.ok(gone(sweep, 4045, 4046, 4047), "the three servers");
+  assert.ok(alive(sweep, 4040, 4041, 4042, 4043, 4044), "a shell, an editor's helper, a sleep, a language server and what the shell runs");
+  assert.ok(!r.out.includes("-bash") && !r.out.includes("abc123"), r.out);
+  const finishing = set();
+  assert.equal((await run(finishing, ["stop", "worktrees", "--in", join(".claude", "worktrees", "pr-1"), "--yes"])).code, 0);
+  assert.ok(gone(finishing, ...Object.keys(procs).map(Number)), "--in names the one worktree being finished: everything in it goes");
+});
+
+test("AC-842-2: the list shows a command's program and first word only, never its other arguments, and cuts a word with = at the =", async () => {
+  const { sys } = machine({
+    procs: { 4050: { args: "mytool --token=sk-secret-123 --port 1" }, 4051: { args: "/opt/bin/serve-it start supersecret" }, 4052: { args: "node /x/app.js --key=abc/def" }, 4053: { args: "run-it" } },
+    cwds: { 4050: (wt) => wt("pr-5"), 4051: (wt) => wt("pr-5"), 4052: (wt) => wt("pr-5"), 4053: (wt) => wt("pr-5") },
+  });
+  const r = await run(sys, ["stop", "worktrees", "--in", join(".claude", "worktrees", "pr-5")]);
+  assert.match(r.out, /\(4\):\n- pid 4050 · .* · pr-5 · mytool --token=… …\n- pid 4051 · .* · pr-5 · serve-it start …\n- pid 4052 · .* · pr-5 · node app\.js …\n- pid 4053 · .* · pr-5 · run-it\n/);
+  assert.ok(!/secret|abc|sk-/.test(r.out), r.out);
+});
+
+test("AC-842-2: --in leaves what another live agent started in that worktree, and stops what the agent running it started", async () => {
+  const OTHER = 510;
+  const { sys } = machine({
+    procs: { [OTHER]: { args: "/usr/local/bin/codex" }, 4060: { parent: OTHER, args: "node /x/mcp-server.js" }, 4061: { parent: 4060 }, 4062: { parent: AGENT }, 4063: {} },
+    cwds: { 4060: (wt) => wt("pr-6"), 4061: (wt) => wt("pr-6"), 4062: (wt) => wt("pr-6"), 4063: (wt) => wt("pr-6") },
+  });
+  const r = await run(sys, ["stop", "worktrees", "--in", join(".claude", "worktrees", "pr-6"), "--yes"]);
+  assert.equal(r.code, 0, r.out);
+  assert.ok(alive(sys, OTHER, 4060, 4061), "another agent's children, and theirs");
+  assert.ok(gone(sys, 4062, 4063), "this agent's own child and a process nobody owns");
+  assert.ok(alive(sys, AGENT));
 });

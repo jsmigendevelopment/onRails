@@ -89,6 +89,13 @@ export function newId(sys, path) {
   for (;;) { const id = `p${randomBytes(2).toString("hex")}`; if (!taken.has(id)) return id; }
 }
 
+/** A process's command line as a list shows it: the program and its first word, each cut to its file name or before any `=`, then an ellipsis. Arguments can carry a token (rule 9). */
+export function outline(args) {
+  const word = (w) => (w.includes("=") ? `${w.slice(0, w.indexOf("="))}=\u2026` : base(w));
+  const [program, first, ...more] = String(args ?? "").trim().split(/\s+/);
+  return `${word(program)}${first ? ` ${word(first)}` : ""}${more.length ? " \u2026" : ""}`;
+}
+
 export function age(ms) {
   const m = Math.max(0, Math.floor(ms / MINUTE)), h = Math.floor(m / 60), d = Math.floor(h / 24);
   return d ? `${d}d ${h % 24}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
@@ -99,13 +106,26 @@ export function age(ms) {
 /** The shell words of text, as { words, op } segments: op is what ended the segment ("&" means it was backgrounded). */
 export function segments(text) {
   const out = [];
-  let words = [], cur = "", has = false, heredocs = [], waiting = null;
+  // What the word being read needs, kept as it grows: reading it back with a regex on `cur` would flatten the string
+  // each time, and one long word (`x<<x<<x<<...`) would take quadratic time (#844): lead is its first character, digits
+  // whether it is all digits so far (a file descriptor such as the 2 of `2>`), last its last character.
+  let words = [], cur = "", size = 0, lead = "", digits = true, last = "", has = false, heredocs = [], waiting = null;
+  const add = (s) => {
+    if (s) {
+      if (!size) lead = s[0];
+      digits = digits && /^\d*$/.test(s);
+      last = s[s.length - 1];
+      size += s.length;
+      cur += s;
+    }
+    has = true;
+  };
   // A word that opens a heredoc (`<<EOF`, `<<-EOF`, or `<<` then the marker) is never an argument.
   const push = () => {
     if (!has) return;
     const word = cur, open = /^\d*<<(-?)(.*)$/s.exec(word);
     cur = "";
-    has = false;
+    [size, lead, digits, last, has] = [0, "", true, "", false];
     if (waiting) { heredocs.push({ mark: word, strip: waiting.strip }); waiting = null; } else if (open && !word.includes("<<<")) {
       if (open[2]) heredocs.push({ mark: open[2], strip: open[1] === "-" }); else waiting = { strip: open[1] === "-" };
     } else words.push(word);
@@ -113,14 +133,14 @@ export function segments(text) {
   const end = (op) => { push(); out.push({ words, op }); words = []; };
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (c === "\\") { cur += text[++i] ?? ""; has = true; } else if (c === "'") {
+    if (c === "\\") add(text[++i]); else if (c === "'") {
       const j = text.indexOf("'", i + 1), stop = j < 0 ? text.length : j;
-      cur += text.slice(i + 1, stop);
-      has = true;
+      add(text.slice(i + 1, stop));
       i = stop;
     } else if (c === '"') {
-      for (i++; i < text.length && text[i] !== '"'; i++) cur += text[i] === "\\" && '"\\$`'.includes(text[i + 1] ?? "") ? text[++i] : text[i];
-      has = true;
+      let part = "";
+      for (i++; i < text.length && text[i] !== '"'; i++) part += text[i] === "\\" && '"\\$`'.includes(text[i + 1] ?? "") ? text[++i] : text[i];
+      add(part);
     } else if (c === "#" && !has) { while (i + 1 < text.length && text[i + 1] !== "\n") i++; } else if ("\n;()".includes(c)) {
       end(c);
       if (c === "\n" && heredocs.length) { i = skipHeredocs(text, i + 1, heredocs) - 1; heredocs = []; }
@@ -128,16 +148,15 @@ export function segments(text) {
       const op = text[i + 1] === "|" ? "||" : text[i + 1] === "&" ? "|&" : "|";
       i += op.length - 1;
       end(op);
-    } else if (c === "&" && !(/[<>]$/.test(cur) || text[i + 1] === ">")) {
+    } else if (c === "&" && !(last === "<" || last === ">" || text[i + 1] === ">")) {
       const op = text[i + 1] === "&" ? "&&" : "&";
       i += op.length - 1;
       end(op);
     } else if (c === " " || c === "\t" || c === "\r") push();
     else {
       // `pnpm dev>log` is two words. A digit before the operator is its file descriptor (`2>`), so it stays.
-      if ((c === ">" || c === "<") && has && !/^\d+$|^[<>&]/.test(cur)) push();
-      cur += c;
-      has = true;
+      if ((c === ">" || c === "<") && has && !(size && digits) && !(size && "<>&".includes(lead))) push();
+      add(c);
     }
   }
   end("\n");
