@@ -13,25 +13,35 @@ export const inWindow = (iso, w) => {
   return Number.isFinite(t) && t >= w.from && t < w.to;
 };
 
-/** Text with every line break (also U+0085, U+2028 and U+2029) turned into one space, so it fits a table row or a one-line fact. */
-export const flat = (text) => String(text ?? "").replace(/\s*[\r\n\u0085\u2028\u2029]+\s*/g, " ").trim();
+/** Text with every line break (also vertical tab, form feed, U+0085, U+2028 and U+2029) turned into one space, so it fits a table row or a one-line fact. */
+export const flat = (text) => String(text ?? "").replace(/\s*[\r\n\v\f\u0085\u2028\u2029]+\s*/g, " ").trim();
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
-/** The line of the first mistake in `text` that is not just a cut-off end. The engine's own message quotes the content, so it is not used. */
-function badLine(text) {
-  const rows = text.split("\n");
-  for (let n = 1; n <= rows.length; n++) {
-    const part = rows.slice(0, n).join("\n");
-    try {
-      JSON.parse(part); // Complete so far: a mistake, if any, is in the lines that follow.
-    } catch (err) {
-      const at = /at position (\d+)/.exec(err.message);
-      const cutOff = /end of JSON input/.test(err.message) || (at !== null && Number(at[1]) >= part.length);
-      if (!cutOff) return n;
-    }
+/** True when the first `end` characters of `text` hold a mistake that is not just a cut-off end. Once true it stays true for any longer start, so a search can use it. */
+function brokenBy(text, end) {
+  const part = text.slice(0, end);
+  try {
+    JSON.parse(part);
+    return false; // Complete so far: a mistake, if any, is in the lines that follow.
+  } catch (err) {
+    const at = /at position (\d+)/.exec(err.message);
+    return !(/end of JSON input/.test(err.message) || (at !== null && Number(at[1]) >= part.length));
   }
-  return rows.length;
+}
+
+/** The line of the first mistake in `text` that is not just a cut-off end: a binary search over the lines, so a large file costs a few parses, not one per line. The engine's own message quotes the content, so it is not used. */
+function badLine(text) {
+  const ends = [];
+  for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) ends.push(i);
+  ends.push(text.length);
+  let [low, high] = [0, ends.length - 1]; // the answer is a line index in [low, high]; the last line is the fallback
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (brokenBy(text, ends[mid])) high = mid;
+    else low = mid + 1;
+  }
+  return low + 1;
 }
 
 /** The text of a file given on the command line, only when it is a regular file, so a named pipe is never opened. Throws a plain message. */
