@@ -26,7 +26,7 @@ import { aclPaths, loadWinAcls } from "./preflight-owner.mjs";
 import { CLOSED, cause, ladder, machineLines, NO_AWAY, readRecord, recordLine, render, selfFix, shown, TOOLS, UNREAD, unreadNote, warningLines, withRecord } from "./preflight-output.mjs";
 import { isRead, markRead, markRefusal, realSys } from "./preflight-sys.mjs";
 import { readBudget } from "./procs-store.mjs";
-import { freeRamGb } from "./procs-sys.mjs";
+import { floorGb, freeRamGb } from "./procs-sys.mjs";
 import { checkGo, checkGoProxy, checkVersions, LOCKS, readGoMod, readManager, small } from "./preflight-versions.mjs";
 
 export { readRecord, render, withRecord } from "./preflight-output.mjs";
@@ -162,7 +162,7 @@ function checkMachine(dir, sys) {
   const budget = readBudget(dir, sys.home);
   if (budget.from === "the defaults") return null;
   const free = sys.freeRamGb?.() ?? freeRamGb();
-  return { ...budget, free: Math.round(free * 10) / 10, below: budget.min_free_ram_gb > 0 && free < budget.min_free_ram_gb };
+  return { ...budget, free: floorGb(free), below: budget.min_free_ram_gb > 0 && free < budget.min_free_ram_gb };
 }
 
 /** A short hash of what makes this sandbox this sandbox. It moves when the machine, the tool, Node, the project's install settings or its read mark change. */

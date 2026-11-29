@@ -319,8 +319,17 @@ export function parseBudget(text) {
   return { min_free_ram_gb: pick("min_free_ram_gb"), max_parallel_previews: Math.floor(pick("max_parallel_previews")), review_ports: ports };
 }
 
-/** The budget in force: { ...budget, from }, `from` naming the profile that set it ("the defaults" when neither has a [machine] table). */
-export function readBudget(root, home = homedir()) {
+// The repo's root from any folder in it: the nearest folder up from dir that holds a .git (a folder, or a file in a worktree), else dir.
+function repoRoot(dir) {
+  for (let at = resolve(dir); ; at = dirname(at)) {
+    if (existsSync(join(at, ".git"))) return at;
+    if (dirname(at) === at) return dir;
+  }
+}
+
+/** The budget in force: { ...budget, from }, `from` naming the profile that set it ("the defaults" when neither has a [machine] table). Run from a subfolder it still reads the repo's docs/profile.toml. */
+export function readBudget(dir, home = homedir()) {
+  const root = repoRoot(dir);
   for (const [path, from] of [[join(root, "docs", "profile.toml"), "docs/profile.toml"], [join(homeDir(home), "profile.toml"), "~/.onrails/profile.toml"]]) {
     const budget = parseBudget(readText(path));
     if (budget) return { ...budget, from };

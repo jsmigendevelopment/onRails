@@ -144,12 +144,14 @@ export function sessionStart(sys, log, { dir, me }) {
     for (const why of skipped) log(`- ${why}`);
     log("Until then its processes aren't listed, stopped or cleaned up at session end. Tell the person in your first reply, with what it says to do.");
   }
-  worktreeLeftovers(sys, log, { dir, me });
-  if (!stale.length) return 0;
-  log("### Background processes left running (the process registry)");
-  const command = (r) => printable(r.command, { bare: true, max: COMMAND_CHARS, none: "no command" });
-  for (const r of stale) log(`- ${printable(r.id, { bare: true })} · ${command(r)} · ${age(sys.now() - Date.parse(r.startedAt))} · ${r.stale}`);
-  log(`onRails started them. Stop them now with \`${SCRIPT} stop stale\`, and say so in your first reply.`);
+  if (stale.length) {
+    log("### Background processes left running (the process registry)");
+    const command = (r) => printable(r.command, { bare: true, max: COMMAND_CHARS, none: "no command" });
+    for (const r of stale) log(`- ${printable(r.id, { bare: true })} · ${command(r)} · ${age(sys.now() - Date.parse(r.startedAt))} · ${r.stale}`);
+    log(`onRails started them. Stop them now with \`${SCRIPT} stop stale\`, and say so in your first reply.`);
+  }
+  // After the stale list, which the hook always printed: an error in this extra scan (a process table that can't be read) must never hide it.
+  try { worktreeLeftovers(sys, log, { dir, me }); } catch { /* the scan only adds a hint, and the hook fails open */ }
   return 0;
 }
 

@@ -206,26 +206,32 @@ const seconds = (t) => parseFloat(t) * ({ s: 1, m: 60, h: 3600 }[t.slice(-1)] ??
 /**
  * A command's real words: no leading VAR=value (kept as assign), no wrapper such as nohup, env, time or sudo, and no `if`, `do`, `{`. A `timeout`
  * of an hour or less is reported (timeout: true), since the command it limits ends by itself.
+ * masked is set when a wrapper (sudo, nice, ...) or a reserved word was dropped: the words that were left may end by themselves where the
+ * whole does not (`done` of a loop that ends in `&`, `sudo make &`), and main's guard had judged those unknown. masked holds the command
+ * as it stood at the first such word ({ argv, assign }), so the caller can still name and rebuild it. There is no cap on how many
+ * wrappers it strips: it walks the words by index, so a long run of them costs a straight pass (#843).
  */
 export function commandWords(raw) {
-  let words = dropRedirects(raw), timeout = false;
-  const assign = [];
-  for (let guard = 0; words.length && guard < 12; guard++) {
-    const w = base(words[0]);
-    if (isAssign(words[0])) assign.push(words.shift());
-    else if (RESERVED.has(words[0])) words.shift();
-    else if (Object.hasOwn(WRAPPERS, w)) {
-      words.shift();
-      while (isFlag(words[0])) { const x = words.shift(); if (WRAPPERS[w].test(x)) words.shift(); }
-    } else if (["nohup", "setsid", "exec", "time", "command", "builtin"].includes(w)) { words.shift(); while (isFlag(words[0])) words.shift(); } else if (w === "env") {
-      words.shift();
-      while (isFlag(words[0]) || isAssign(words[0])) { const x = words.shift(); if (isAssign(x)) assign.push(x); }
+  const all = dropRedirects(raw), assign = [];
+  let at = 0, timeout = false, masked = null;
+  const skipFlags = (takesValue) => { while (isFlag(all[at])) { const x = all[at++]; if (takesValue?.test(x)) at++; } };
+  const mask = () => { masked ??= { argv: all.slice(at), assign: assign.slice() }; };
+  while (at < all.length) {
+    const w = base(all[at]);
+    if (isAssign(all[at])) assign.push(all[at++]);
+    else if (RESERVED.has(all[at])) { mask(); at++; } else if (Object.hasOwn(WRAPPERS, w)) {
+      mask();
+      at++;
+      skipFlags(WRAPPERS[w]);
+    } else if (["nohup", "setsid", "exec", "time", "command", "builtin"].includes(w)) { at++; skipFlags(); } else if (w === "env") {
+      at++;
+      while (isFlag(all[at]) || isAssign(all[at])) { const x = all[at++]; if (isAssign(x)) assign.push(x); }
     } else if (w === "timeout") {
-      words.shift();
-      while (isFlag(words[0])) { const x = words.shift(); if (/^-[sk]$/.test(x)) words.shift(); }
-      const duration = /^\d/.test(words[0] ?? "") ? words.shift() : "";
+      at++;
+      skipFlags(/^-[sk]$/);
+      const duration = /^\d/.test(all[at] ?? "") ? all[at++] : "";
       timeout = /^\d+(?:\.\d+)?[smh]?$/.test(duration) && seconds(duration) <= MAX_TIMEOUT_S;
     } else break;
   }
-  return { words, timeout, assign };
+  return { words: all.slice(at), timeout, assign, masked };
 }

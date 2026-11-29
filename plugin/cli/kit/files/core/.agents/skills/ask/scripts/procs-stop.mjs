@@ -178,20 +178,43 @@ function wranglerDev(rest) {
   return words[0] === "dev" || (words[0] === "pages" && words[1] === "dev");
 }
 
-// `docker compose up` and `docker run -p` stay in the foreground until stopped, unless -d, --detach or --wait hands them back (#843).
+// `docker compose up` and `docker run -p` stay in the foreground until stopped, unless -d, --detach or --wait hands them back (#843), or
+// `--abort-on-container-exit` or `--exit-code-from` stops them when a container ends (the form that ends by itself).
 // A `docker run` that publishes no port may be a one-shot, so it only counts when sent to the background.
 const DOCKER_VALUE_FLAGS = new Set(["-f", "--file", "-p", "--project-name", "--profile", "--env-file", "--project-directory", "-H", "--host", "-c", "--context"]);
-function docker(tool, rest) {
-  const words = [];
-  for (let i = 0; i < rest.length && words.length < 2; i++) {
-    if (DOCKER_VALUE_FLAGS.has(rest[i])) i++;
-    else if (!isFlag(rest[i])) words.push(rest[i]);
+// The flags of `docker run` that take the next word as their value. Only the words before the image are docker's: after it they belong to the container's command.
+const RUN_VALUE_FLAGS = new Set(["-a", "--attach", "--add-host", "--blkio-weight", "--cap-add", "--cap-drop", "--cgroup-parent", "--cgroupns", "--cidfile", "-c", "--cpu-shares", "--cpus",
+  "--cpuset-cpus", "--cpuset-mems", "--detach-keys", "--device", "--dns", "--dns-option", "--dns-search", "--domainname", "--entrypoint", "-e", "--env", "--env-file", "--expose", "--gpus",
+  "--group-add", "--health-cmd", "--health-interval", "--health-retries", "--health-start-period", "--health-timeout", "-h", "--hostname", "--ip", "--ip6", "--ipc", "--isolation", "-l", "--label",
+  "--label-file", "--link", "--log-driver", "--log-opt", "--mac-address", "-m", "--memory", "--memory-reservation", "--memory-swap", "--mount", "--name", "--network", "--net", "--network-alias",
+  "--oom-score-adj", "--pid", "--pids-limit", "--platform", "--pull", "--restart", "--runtime", "--security-opt", "--shm-size", "--stop-signal", "--stop-timeout", "--storage-opt", "--sysctl",
+  "--tmpfs", "-u", "--user", "--userns", "--uts", "-v", "--volume", "--volume-driver", "--volumes-from", "-w", "--workdir", "--ulimit", "--device-read-bps", "--device-write-bps", "--cpu-period", "--cpu-quota"]);
+const DETACHED = /^(?:--detach|--wait|--no-start)$|^-[A-Za-z]*d[A-Za-z]*$/;
+const PUBLISH = /^(?:--publish(?:-all)?(?:=.*)?|-P|-p\S*)$/;
+const COMPOSE_ENDS = /^(?:--abort-on-container-exit|--exit-code-from(?:=.*)?)$/;
+
+// `docker run`: the options before the image (the first word that is not a flag or a flag's value), which say whether it is detached or publishes a port.
+function dockerRun(options) {
+  let detached = false, published = false;
+  for (let i = 0; i < options.length && isFlag(options[i]); i++) {
+    if (DETACHED.test(options[i])) detached = true;
+    else if (PUBLISH.test(options[i])) published = true;
+    else if (RUN_VALUE_FLAGS.has(options[i])) i++;
   }
-  const [first, second] = tool === "docker-compose" ? ["compose", words[0]] : words;
-  if (rest.some((w) => /^(?:--detach|--wait|--no-start)$|^-[A-Za-z]*d[A-Za-z]*$/.test(w))) return null;
-  if (first === "compose" && second === "up") return { kind: "long", name: "docker compose up" };
-  if (first !== "run") return null;
-  return rest.some((w) => /^(?:--publish(?:-all)?(?:=.*)?|-P|-p\S*)$/.test(w)) ? { kind: "long", name: "docker run -p" } : { kind: "unknown", name: "docker run" };
+  if (detached) return null;
+  return published ? { kind: "long", name: "docker run -p" } : { kind: "unknown", name: "docker run" };
+}
+
+function docker(tool, rest) {
+  const at = [];
+  for (let i = 0; i < rest.length && at.length < 2; i++) {
+    if (DOCKER_VALUE_FLAGS.has(rest[i])) i++;
+    else if (!isFlag(rest[i])) at.push(i);
+  }
+  const [first, second] = tool === "docker-compose" ? ["compose", rest[at[0]]] : at.map((i) => rest[i]);
+  if (first === "run") return dockerRun(rest.slice(at[0] + 1));
+  if (first !== "compose" || second !== "up") return null;
+  return rest.some((w) => DETACHED.test(w) || COMPOSE_ENDS.test(w)) ? null : { kind: "long", name: "docker compose up" };
 }
 
 function serverOrWatcher(tool, rest) {
@@ -236,11 +259,18 @@ function packageManager(tool, rest, depth) {
 const RANK = { long: 2, unknown: 1, short: 0 };
 const worst = (all) => all.reduce((a, b) => (RANK[b.kind] > RANK[a.kind] ? b : a), { kind: "short" });
 
-/** Every command of text: { found: { kind, name }, argv, assign, op, timeout }. */
+/**
+ * Every command of text: { found: { kind, name }, argv, assign, op, timeout }.
+ * A command a wrapper or a reserved word was stripped from (commandWords: masked) is never "short": `sudo make &` and the `done` or `fi`
+ * that ends a loop with a trailing `&` leave a tool that ends by itself, or nothing, but the whole may not. Main judged them unknown, so
+ * they stay unknown, and argv is the command as it stood at the first stripped word (#843, review of PR 850).
+ */
 export function commands(text, depth = 0) {
   return segments(text).map(({ words, op }) => {
-    const { words: argv, timeout, assign } = commandWords(words);
-    return { found: classify(argv, depth), argv, assign, op, timeout };
+    const { words: rest, timeout, assign, masked } = commandWords(words);
+    const found = classify(rest, depth);
+    if (masked && found.kind === "short") return { found: { kind: "unknown", name: base(masked.argv[0]) }, argv: masked.argv, assign: masked.assign, op, timeout };
+    return { found, argv: rest, assign, op, timeout };
   });
 }
 

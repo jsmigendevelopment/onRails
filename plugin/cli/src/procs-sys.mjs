@@ -286,3 +286,6 @@ export function parseMemAvailable(text) {
 export function freeRamGb({ platform = process.platform, read = readOrNull, free = freemem } = {}) {
   return (platform === "linux" ? parseMemAvailable(read("/proc/meminfo")) : null) ?? free() / 1024 ** 3;
 }
+
+/** GB cut down (never rounded up) to 1 decimal, so a reading under the budget is never printed as equal to it (3.96 prints as 3.9, not 4.0). */
+export const floorGb = (n) => Math.floor(n * 10 + 1e-9) / 10;

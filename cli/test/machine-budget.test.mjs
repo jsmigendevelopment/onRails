@@ -202,3 +202,47 @@ test("AC-843-5: /back, the end of /afk and the retro each run the report", () =>
     assert.match(line, /retro|finding/, `${skill}: a leftover is a finding`);
   }
 });
+
+test("AC-843-6: WHEN the leftovers scan throws THEN the session-start hook still lists the stale processes, as main did, and exits 0", async () => {
+  const sys = procsFake.fakeSys({ procs: { 4000: {}, 4001: { args: "node /x/vite.js preview" } }, git: procsFake.inRepo("") });
+  procsFake.seed(sys, { id: "pold1", pid: 4000, start: "start-4000", command: "pnpm dev" });
+  sys.cwds = () => { throw new Error("the process table can't be read"); };
+  const { code, out } = await procsFake.run(sys, ["session-start"]);
+  assert.equal(code, 0);
+  assert.match(out, /^### Background processes left running \(the process registry\)\n- pold1 · pnpm dev · 3d 0h · its owner session is gone\n/);
+  assert.ok(!out.includes("Processes left in worktrees"), "the scan that threw adds nothing");
+  const both = procsFake.fakeSys({ procs: { 4000: {}, 4001: { args: "node /x/vite.js preview" } }, git: procsFake.inRepo("") });
+  procsFake.seed(both, { id: "pold1", pid: 4000, start: "start-4000", command: "pnpm dev" });
+  both.cwds = () => new Map([[4001, join(realpathSync(both.cwd), ".claude", "worktrees", "pr-1")]]);
+  both.ages = (pids) => new Map(pids.map((pid) => [pid, 2 * 24 * 3600]));
+  const text = (await procsFake.run(both, ["session-start"])).out;
+  assert.ok(text.indexOf("### Background processes left running") < text.indexOf("### Processes left in worktrees"), "the stale list comes first, then the leftovers");
+});
+
+test("AC-843-2: free RAM just under the budget is never printed as equal to it", async () => {
+  const sweep = async () => [];
+  const say = (await check({ budget: BUDGET, free: () => 4.96, sweep })).say;
+  assert.match(say, /^wait: 4\.9 GB free, the budget is 5\.0 GB /, "4.96 is cut down to 4.9, not rounded up to 5.0");
+  assert.match((await check({ budget: { ...BUDGET, min_free_ram_gb: 3.95 }, free: () => 3.94, sweep })).say, /^wait: 3\.9 GB free, the budget is 3\.95 GB /, "a budget with two decimals prints both");
+  assert.match((await check({ budget: BUDGET, free: () => 5, sweep })).say, /^ok: 5\.0 GB free, the budget is 5\.0 GB /, "exactly at the budget is ok");
+  assert.match((await check({ budget: BUDGET, free: () => 4.1, sweep })).say, /^wait: 4\.1 GB free/, "a short decimal prints as it is");
+  assert.match((await report({ budget: { ...BUDGET, min_free_ram_gb: 4 }, free: () => 3.96, sweep: fresh() }))[0], /^Machine: 3\.9 GB free; the budget is 4 GB .*below the budget/);
+});
+
+test("AC-843-1: WHEN the loop runs machine.mjs or preflight from a subfolder THEN the repo's docs/profile.toml is read, not the home profile", () => {
+  const home = tmp("machine-sub-home-"), root = project({ "docs/profile.toml": "[machine]\nmin_free_ram_gb = 7\n", "apps/web/src/x.txt": "x\n" });
+  put(home, ".onrails/profile.toml", "[machine]\nmin_free_ram_gb = 3\n");
+  const want = { min_free_ram_gb: 7, max_parallel_previews: 2, review_ports: "4211-4254", from: "docs/profile.toml" };
+  put(root, ".git/HEAD", "ref: refs/heads/main\n");
+  assert.deepEqual(readBudget(join(root, "apps", "web", "src"), home), want, "from three folders down");
+  assert.deepEqual(readBudget(root, home), want);
+  const loose = project({ "docs/profile.toml": "[machine]\nmin_free_ram_gb = 7\n", "apps/web/x.txt": "x\n" });
+  assert.equal(readBudget(join(loose, "apps", "web"), home).from, "~/.onrails/profile.toml", "no .git above: the folder it was given, as before");
+  const worktree = project({ "docs/profile.toml": "[machine]\nmin_free_ram_gb = 7\n", ".git": "gitdir: /elsewhere/.git/worktrees/w\n", "src/x.txt": "x\n" });
+  assert.deepEqual(readBudget(join(worktree, "src"), home), want, "a worktree's .git is a file");
+  // The real script, from a subfolder; the RAM limit is off so nothing is swept.
+  const env = { PATH: safePath(), HOME: home, USERPROFILE: home, SystemRoot: process.env.SystemRoot };
+  const live = project({ "docs/profile.toml": "[machine]\nmin_free_ram_gb = 0\nmax_parallel_previews = 5\n", ".git/HEAD": "ref: refs/heads/main\n", "apps/web/x.txt": "x\n" });
+  const out = spawnSync(process.execPath, [MACHINE, "check", "--json"], { cwd: join(live, "apps", "web"), env, encoding: "utf8", timeout: 60_000 });
+  assert.equal(JSON.parse(out.stdout).budget.max_parallel_previews, 5, out.stdout + out.stderr);
+});

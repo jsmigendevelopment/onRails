@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The machine budget (#843): the loop checks free RAM before it starts a builder, a reviewer or a browser, and reports what is
 // left running. The budget is the [machine] table of docs/profile.toml (min_free_ram_gb, max_parallel_previews), else the home
-// profile's, else 4 GB and 2. A 0 turns that limit off. Run it from the project's folder.
+// profile's, else 4 GB and 2. A 0 turns that limit off. Run it from anywhere in the project: it reads the repo's docs/profile.toml.
 //   node machine.mjs check [--kind builder|reviewer|browser] [--running <n>] [--yes] [--json]
 //        Under min_free_ram_gb it runs `procs.mjs stop worktrees` and `stop stale`, reads the RAM again, and if it is still under
 //        prints "wait" (or "run fewer", when --running says something of ours is running) and exits 1: start nothing. A reviewer
@@ -18,12 +18,15 @@ import { resolve } from "node:path";
 import { machineLines } from "./preflight-output.mjs";
 import { main as procs } from "./procs.mjs";
 import { readBudget } from "./procs-store.mjs";
-import { freeRamGb } from "./procs-sys.mjs";
+import { floorGb, freeRamGb } from "./procs-sys.mjs";
 
 const PROCS = "node .agents/skills/ask/scripts/procs.mjs";
 const KINDS = ["builder", "reviewer", "browser"];
 const USAGE = "Usage: machine.mjs check [--kind builder|reviewer|browser] [--running <n>] [--yes] [--json] | report | port";
-const gb = (n) => `${(Math.round(n * 10) / 10).toFixed(1)} GB`;
+// Free RAM is cut down to one decimal, never rounded up, so 3.96 GB free is not printed as "4.0 GB free, the budget is 4.0 GB" while it says wait.
+// The budget is printed as it was set: one decimal at least, and two when it has two (3.95).
+const freeText = (n) => `${floorGb(n).toFixed(1)} GB`;
+const budgetText = (n) => `${Math.abs(n * 10 - Math.round(n * 10)) < 1e-9 ? n.toFixed(1) : String(n)} GB`;
 
 /** The verdict for starting one more `kind`: { go, say } and the lines the sweep printed (ran). sweep(argv) runs procs.mjs and returns its lines. */
 export async function check({ budget, free, kind = "builder", running = 0, yes = false, sweep }) {
@@ -33,7 +36,7 @@ export async function check({ budget, free, kind = "builder", running = 0, yes =
     for (const argv of [["stop", "worktrees", ...(yes ? ["--yes"] : [])], ["stop", "stale"]]) ran.push(...await sweep(argv));
     now = free();
   }
-  const room = `${gb(now)} free, the budget is ${gb(min)} (${budget.from})`;
+  const room = `${freeText(now)} free, the budget is ${budgetText(min)} (${budget.from})`;
   if (min > 0 && now < min) {
     const verb = running > 0 ? "run fewer" : "wait";
     const why = running > 0 ? `${running} running: let one finish first` : "check again in a few minutes";
@@ -72,7 +75,7 @@ async function viaProcs(argv) {
 /** What /back, /afk and the retro say: free RAM and the budget, what is registered, and what runs in the worktrees. */
 export async function report({ budget, free, sweep }) {
   const now = free(), listed = await sweep(["list"]), swept = await sweep(["stop", "worktrees"]);
-  const machine = { ...budget, free: Math.round(now * 10) / 10, below: budget.min_free_ram_gb > 0 && now < budget.min_free_ram_gb };
+  const machine = { ...budget, free: floorGb(now), below: budget.min_free_ram_gb > 0 && now < budget.min_free_ram_gb };
   const count = (lines, pattern) => Number(lines.map((l) => pattern.exec(l)?.[1]).find(Boolean) ?? 0);
   const left = count(listed, /\((\d+)\):$/) + count(swept, /^Running in .*\((\d+)\):$/);
   const verdict = left ? `Leftovers: ${left}. Each one is a retro finding. Clear them: \`${PROCS} stop stale\`, then \`${PROCS} stop worktrees\` (add --yes on Full; below Full the person says yes first).`
@@ -97,7 +100,7 @@ export async function main(argv, { log = console.log, ...deps } = {}) {
   }
   if (cmd === "report") return (await report(all)).forEach((l) => log(l)), 0;
   const { go, say, ran } = await check({ ...all, kind: flags.kind, running, yes: flags.yes });
-  if (flags.json) return log(JSON.stringify({ go, say, ran, budget: all.budget, freeGb: Math.round(all.free() * 10) / 10 }, null, 2)), go ? 0 : 1;
+  if (flags.json) return log(JSON.stringify({ go, say, ran, budget: all.budget, freeGb: floorGb(all.free()) }, null, 2)), go ? 0 : 1;
   for (const l of [...ran, say]) log(l);
   return go ? 0 : 1;
 }
