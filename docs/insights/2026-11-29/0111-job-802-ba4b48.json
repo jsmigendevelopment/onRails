@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-11-29T01:11:16.134Z",
+  "issue": 801,
+  "pr": 802,
+  "sha": "88d41f0eabf173e5824444cb20d78c9a4f830831",
+  "job": "build",
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "outcome": "finished",
+  "usage_before": "unknown",
+  "usage_after": "unknown",
+  "usage_from": "no usage reading in this sandbox",
+  "model_from": "session model id; effort from setup notes (workers run high)"
+}
