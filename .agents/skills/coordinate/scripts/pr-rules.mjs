@@ -10,8 +10,9 @@
 // skips only when its old and new names both do. Every file the pull request adds, changes or renames to under
 // docs/insights/ must be a record as `insights.mjs land --verify` takes it (its own recordProblem), read from GitHub
 // at the head (#408). A `suspicious-code-allow` line the pull request adds or removes, or a line it changes within
-// REACH lines below one, puts it in the risky lane (#847): the output gains a `Lane: risky` line, and the coordinator
-// sends the pull request to `pr-security`. The pull request comes from the API as data; none of its code runs.
+// REACH lines above or below one, puts it in the risky lane (#847), and so does a change to allowed-domains.txt
+// (#871): the output gains a `Lane: risky` line, and the coordinator sends the pull request to `pr-security`.
+// The pull request comes from the API as data; none of its code runs.
 // Exit 0: every rule holds. 1: a rule is broken, the head moved, or GitHub's file list stops short of the pull
 // request (it lists at most 3000 files) on two reads in a row. 2: a usage or API error, or counts that don't add up
 // on two reads in a row. Never a pass.
@@ -26,30 +27,55 @@ const BRANCH = /^(?:feat|fix)\/(\d+)-[a-z0-9][a-z0-9-]*$/;
 // Any case: a path a case-insensitive disk folds onto docs/insights/ is checked too, and recordProblem refuses it.
 const INSIGHTS = /^docs\/insights\//i;
 // The allow comment of the suspicious-code scan (#838). It clears its own line and the next, and a decoder beside a
-// runner is read in a window of 12 lines, so an edit that close under an allow can change what the allow clears.
-const ALLOW = /suspicious-code-allow/;
+// runner is read in a window of 12 lines, so an edit that close to an allow, above or below, can change what it clears.
+// Any letter case: the lane check may read more as an allow than the scanner clears, never less (#871).
+const ALLOW = /suspicious-code-allow/i;
 const REACH = 12;
+// The project's list of outbound domains (#871): a line added to it clears a domain like an allow clears a hit.
+const DOMAIN_LIST = /(?:^|\/)allowed-domains\.txt$/i;
 
 /** Where the pull request touches an allow, as "file: why", read from each file's patch (GitHub's own diff, with 3
- * lines of context). A file with no patch (binary, or too big for GitHub to show) can't be read and adds nothing. */
+ * lines of context): an allow line added or removed, a line changed within REACH lines above or below an allow in the
+ * same hunk, or a change to the allowed-domains list. A file with no patch (binary, or too big for GitHub to show)
+ * can't be read and adds nothing. */
 export function allowTouches(files) {
   const touches = [];
   for (const { filename, patch } of files) {
     if (typeof patch !== "string") continue;
-    let since = Infinity; // lines of the new file since the last allow in this hunk
-    for (const line of patch.split("\n")) {
-      const mark = line[0];
-      if (mark === "@") since = Infinity;
-      else if (mark === "\\") continue; // "\ No newline at end of file"
-      else if (ALLOW.test(line)) {
-        if (mark !== " ") touches.push(`${filename}: ${mark === "+" ? "adds" : "removes"} a suspicious-code-allow line`);
-        since = 0;
-        continue;
-      } else if ((mark === "+" || mark === "-") && since <= REACH) touches.push(`${filename}: changes a line under a suspicious-code-allow`);
-      if (mark === " " || mark === "+") since++;
+    const lines = patch.split("\n");
+    if (DOMAIN_LIST.test(filename) && lines.some((l) => l[0] === "+" || l[0] === "-")) touches.push(`${filename}: changes the allowed-domains list`);
+    for (const hunk of hunks(lines)) {
+      const allows = hunk.filter((l) => l.allow).map((l) => l.at);
+      for (const l of hunk) {
+        if (l.allow) {
+          if (l.mark !== " ") touches.push(`${filename}: ${l.mark === "+" ? "adds" : "removes"} a suspicious-code-allow line`);
+        } else if (l.mark !== " " && allows.some((at) => Math.abs(l.at - at) <= REACH + 1)) {
+          touches.push(`${filename}: changes a line under a suspicious-code-allow`);
+        }
+      }
     }
   }
   return touches;
+}
+
+/** The lines of each hunk as `{ mark, allow, at }`. `at` is the line's place in the new file (a removed line takes the
+ * place of the next one), so a distance is the same above an allow as below it. */
+function hunks(lines) {
+  const out = [];
+  let at = 0;
+  for (const line of lines) {
+    const mark = line[0];
+    if (mark === "@") {
+      out.push([]);
+      at = 0;
+    } else if (mark === "\\" || !out.length) {
+      continue; // "\ No newline at end of file"
+    } else {
+      out.at(-1).push({ mark, allow: ALLOW.test(line), at });
+      if (mark === " " || mark === "+") at++;
+    }
+  }
+  return out;
 }
 
 /** Every reason the pull request isn't tied to an issue. Empty when it is. */
