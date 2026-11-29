@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { load } from "../src/procs-store.mjs";
@@ -63,11 +63,15 @@ test("AC-779-2: WHEN the procs-store tests run under umask 002 THEN they pass", 
   assert.match(r.stdout, /^# fail 0$/m);
 });
 
-/** A fresh git repo, its own HOME and one agent session, so the registry is the repo's and nothing else's. */
+/** A fresh git repo the way a shared machine makes one: `git init` under umask 002 and a 0775 root (a temp folder starts at 0700). */
 function freshRepo() {
   const cwd = tmp("onrails-umask-repo-"), home = tmp("onrails-umask-home-");
   const env = safeEnv({ HOME: home, USERPROFILE: home, ONRAILS_THREAD: "umask-779", CLAUDE_CODE_SESSION_ID: "umask-779-session" });
-  assert.equal(spawnSync("git", ["init", "--quiet"], { cwd, env, encoding: "utf8" }).status, 0);
+  chmodSync(cwd, 0o775);
+  assert.equal(underUmask002("git", ["init", "--quiet"], { cwd, env, timeout: 30_000 }).status, 0);
+  // The shape the test claims to cover: the repo root and .git can be written by the group.
+  assert.equal(lstatSync(cwd).mode & 0o777, 0o775, "the repo root is 775");
+  assert.equal(lstatSync(join(cwd, ".git")).mode & 0o777, 0o775, ".git is 775");
   return { cwd, env };
 }
 
@@ -110,6 +114,10 @@ test("AC-779-3: WHEN npx onrails ps runs under umask 002 in a fresh repo after a
       assert.equal(listed.status, 0, listed.stdout + listed.stderr);
       assert.match(listed.stdout, new RegExp(`pid ${pid}`));
       assert.doesNotMatch(listed.stdout, /can be written by other users/);
+    } else {
+      const lines = started.stdout.trim().split("\n");
+      assert.equal(lines.length, 1, `one line, not ${lines.length}: ${started.stdout}`);
+      assert.match(lines[0], /\brun\b/i, "and it says what to run");
     }
   } finally {
     if (pid) try { process.kill(pid, "SIGKILL"); } catch { /* already stopped */ }
