@@ -1,0 +1,5 @@
+setTimeout(atob('YWxlcnQoMSk='))
+setInterval(unescape('%61%6c'), 5)
+setTimeout(decode(blob), 0)
+const text = atob('YWxlcnQoMSk=')
+setTimeout(text, 0)

@@ -89,6 +89,7 @@ test("AC-182-2: WHEN a PATH entry names a folder outside the repo by a route the
 });
 
 // The tools to make a bind mount in a namespace of its own, which ends with the process. Linux only.
+// suspicious-code-allow dynamic-exec: a test looks up a fixed tool name with command -v https://github.com/jsmigendevelopment/onRails/issues/838
 const tool = (cmd) => spawnSync("sh", ["-c", `command -v ${cmd}`], { encoding: "utf8", env: safeEnv() }).stdout.trim();
 /** Why the bind-mount test can't run here, or false when it can. */
 function mountSkip() {
