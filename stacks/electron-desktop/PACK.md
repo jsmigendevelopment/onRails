@@ -1,6 +1,10 @@
-# Stub pack: Electron desktop (Windows, macOS, Linux)
+# Superseded: use the ready `electron` pack
 
-**Stub pack. Researched and fact-checked; not built yet. Researched 2026-11-22, fact-checked 2026-11-23. Re-check versions before building.**
+**Superseded: use the ready `electron` pack.** For a desktop pitch, apply `npx onrails add electron` (see [`stacks/electron/`](../electron/README.md)). Do not build a starter from this file. It stays only as the research record below for what the ready pack does not cover yet (Windows, macOS and Linux, Clerk, a terminal, per-account sessions).
+
+## Research record: Electron desktop (Windows, macOS, Linux)
+
+Researched 2026-11-22, fact-checked 2026-11-23. Re-check versions before building anything from it.
 
 **Confidence: medium.** Electron is the pick when the app needs embedded Chromium views, a session partition per account, or Node native modules such as a terminal. Clerk is an optional module, not the reason to choose it. Its Electron SDK is beta. If an app needs none of those things, Tauri is close to a coin flip, and it wins on size.
 
