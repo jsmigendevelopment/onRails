@@ -78,7 +78,10 @@ function hostOf(raw: string): Parsed {
       // Not an address a browser reads: try the placeholder form below (`localhost:4177.evil.example`).
     }
   }
-  const bare = authority.replace(/^.*@/, '').replace(/:(?:\d+|\$\{[^}]*\}?)?$/, '').replace(/\.+$/, '')
+  const bare = authority
+    .replace(/^.*@/, '')
+    .replace(/:(?:\d+|\$\{[^}]*\}?)?$/, '')
+    .replace(/\.+$/, '')
   const tail = bare.slice(Math.max(bare.lastIndexOf('}'), bare.lastIndexOf(':')) + 1).toLowerCase()
   if (/[${}]/.test(authority) && (!tail || /[${}]/.test(tail))) return 'skip'
   return /^[\w*.-]+$/.test(tail) ? { host: tail, dynamic: true } : 'unreadable'
@@ -98,7 +101,9 @@ function judge(authority: string, list: AllowList): Omit<Reference, 'line'> | un
   const named = hostOf(authority)
   if (named === 'skip') return undefined
   if (named === 'unreadable') return { text: printable(authority), why: 'unreadable' }
-  return allowed(named.host, named.dynamic, list) ? undefined : { text: printable(named.host), why: 'outside' }
+  return allowed(named.host, named.dynamic, list)
+    ? undefined
+    : { text: printable(named.host), why: 'outside' }
 }
 
 /** The offset where each line starts, once per file, so a line number is a binary search and never a rescan. */
