@@ -106,6 +106,21 @@ test("AC-847-1: WHEN a comma, a semicolon or an escape after a host is no addres
   assert.equal(r.status, 0, r.err);
 });
 
+test("AC-847-1: WHEN an encoding sits in a regex class or outside an address (review round 2 of #877) THEN the check passes", () => {
+  const r = domains({
+    "ok.js": [
+      "const p = /^https:\\/\\/[\\w.~:/?#@!$&'()*+,;=%-]+$/",
+      "const q = 'https://api.goodhost.dev/x?a=1&amp;b=2%20c'",
+      "const m = 'Open https://api.goodhost.dev and read the Q&A: 50% off'",
+      'fetch("//à.workers.dev/x")',
+      "fetch('http://[::1]:3000/')",
+      "",
+    ].join("\n"),
+    "page.html": '<p>Tom &amp; Jerry at https://api.goodhost.dev &amp; more</p>\n',
+  });
+  assert.equal(r.status, 0, r.err);
+});
+
 test("AC-847-1: WHEN 1 MB of an adversarial pattern is scanned THEN each one finishes in under 1 second", async () => {
   const { outsideHosts, parseList } = await import(pathToFileURL(join(PACK, "scripts", "domains", "hosts.ts")).href);
   const list = parseList(LIST);
@@ -127,6 +142,10 @@ test("AC-847-1: WHEN 1 MB of an adversarial pattern is scanned THEN each one fin
     "coded slashes and hosts": "&#47;&#47;a\"https://a&#46;b\\x2f".repeat(MB / 30),
     "open class at-signs": '"https://[\\x40'.repeat(MB / 14),
     "blanks then at-sign": ("https://a\\tb" + " ".repeat(200) + "@").repeat(MB / 213),
+    "unclosed brackets after schemes": "https:[".repeat(MB / 7),
+    "coded scheme words": ";ht&#116;ps:".repeat(MB / 12),
+    "class escapes then names": "https://a\\w+".repeat(MB / 12),
+    "a blank, then text with references": '"https://a.b c & % [ &#'.repeat(MB / 23),
   };
   for (const [name, text] of Object.entries(patterns)) {
     const t = performance.now();

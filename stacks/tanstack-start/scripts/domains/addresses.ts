@@ -2,7 +2,8 @@
 // the way the WHATWG URL parser (a browser, fetch) reads it (`pnpm check:domains`, #872). Every search is linear: no
 // pattern has nested or overlapping repeats, the end of an address is found with cached searches that only move
 // forward, and at most 256 characters are read for one host.
-import { CODED_SCHEME, CODED_SLASH, entityIn, escapeHides, NAME, slashRun } from './escapes.ts'
+import { CODED_SLASH, CODED_WORD, codedScheme, encoded, NAME, slashRun } from './escapes.ts'
+import { hasDomainDot } from './host-part.ts'
 
 /** DNS allows 253 characters in a name: a longer host part is not read, and the check reports it. */
 const MAX_HOST = 255
@@ -36,8 +37,8 @@ export interface Address {
   /** The host part, user name dropped; when `tooLong`, only its first 256 characters, never printed. */
   host: string
   tooLong: boolean
-  /** Inside a string, the host ends at a tab or line end the parser would drop, and more name follows it; or it ends
-   * at a string escape with more name after it (`\x40evil.com`, `\tevil.com`), which a JS string reads first (#872). */
+  /** The address holds an encoding (a string escape, a character reference, a percent escape), which is never decoded;
+   * or inside a string the host ends at a tab or line end the parser would drop, and more name follows it (#872). */
   joined: boolean
 }
 
@@ -80,13 +81,17 @@ const quoteOf = (c: string) => (c && QUOTES.includes(c) ? c : undefined)
 /** Reads the host part of the address whose authority starts at `start`. */
 function hostReader(
   text: string,
-): (start: number, quote: string | undefined) => Omit<Address, 'index' | 'relative' | 'loose'> {
+): (
+  start: number,
+  quote: string | undefined,
+  loose?: boolean,
+) => Omit<Address, 'index' | 'relative' | 'loose'> {
   const hard = finder(text, HARD)
   const unquoted = finder(text, UNQUOTED_END)
   const blank = finder(text, /[ \t\n\r\f\v]/g)
   const at = finder(text, /@/g)
   const quoted = new Map([...QUOTES].map((q) => [q, finder(text, new RegExp(q, 'g'))]))
-  return (start, quote) => {
+  return (start, quote, loose = false) => {
     const close = quote ? quoted.get(quote) : unquoted
     const end = Math.min(hard(start), close ? close(start) : text.length)
     let from = start
@@ -100,23 +105,14 @@ function hostReader(
     if (from === -1 || to - from > MAX_HOST)
       return { host: text.slice(start, start + MAX_HOST + 1), tooLong: true, joined: false }
     const host = text.slice(from, to)
-    return { host, tooLong: false, joined: hides(text, host, { from, to, end }, quote) }
+    // After `(` or `=` outside a string a backslash starts a regex (`= /\bword\(/`), unless a domain or IPv6 comes first.
+    const escapes =
+      !loose || hasDomainDot(host.replaceAll('\\.', '.')) || /^\[[0-9a-f.]*:[0-9a-f:.]*$/i.test(host)
+    const joined =
+      encoded(text, start, end, { quote, escapes }) ||
+      (quote !== undefined && !/['"`()]/.test(host) && joins(text, to))
+    return { host, tooLong: false, joined }
   }
-}
-
-/** True when the text hides more host than the host part shows: a backslash that ends it starts an escape a JS string
- * reads first, a character reference sits in it, or inside a string a tab or line end with more name follows it. */
-function hides(
-  text: string,
-  host: string,
-  at: { from: number; to: number; end: number },
-  quote?: string,
-): boolean {
-  const open = host.startsWith('[') && !host.includes(']')
-  if (at.to === at.end && text[at.end] === '\\' && escapeHides(text, at.end, open)) return true
-  return (
-    entityIn(text, at.from, at.to) || (quote !== undefined && !/['"`()]/.test(host) && joins(text, at.to))
-  )
 }
 
 /** Just after the last `@` before `end`, looking back no farther than a host can be long; -1 when it is farther. */
@@ -163,22 +159,30 @@ export function* addresses(text: string): Generator<Address> {
     const quote = quoteOf(opener)
     // `= /\/\/x/`, `(/\/\/x/` and `, /\/\/x/` open a regular expression, not an address.
     if (!quote && m[0].startsWith('/\\/')) continue
-    yield { index: m.index, relative: true, loose: !quote, ...read(m.index + m[0].length, quote) }
+    yield { index: m.index, relative: true, loose: !quote, ...read(m.index + m[0].length, quote, !quote) }
   }
   yield* coded(text, read)
 }
 
-/** Addresses whose colon or slashes are a character reference or a string escape: an attribute or a JS string reads
- * them as plain ones. Not decoded: each is an unreadable host (fail closed). */
+/** Addresses whose scheme, colon or slashes hold a character reference or a string escape: an attribute or a JS string
+ * reads them as plain ones. Not decoded: each is an unreadable host (fail closed). */
 function* coded(text: string, read: ReturnType<typeof hostReader>): Generator<Address> {
-  for (const m of text.matchAll(CODED_SCHEME)) {
-    const after = m.index + m[0].length
+  for (const m of text.matchAll(CODED_WORD)) {
+    const after = codedScheme(text, m.index, m[0])
+    const next = text[after] ?? ''
+    if (after === -1 || !(/[/\\&]/.test(next) || NAME.test(next))) continue
     const start = slashRun(text, after).end
-    // A reference ending in `;` before plain `//`: the `;` already opens it as a protocol-relative address.
-    if (m[0].endsWith(';') && /^[/\\]{2,}$/.test(text.slice(after, start))) continue
+    // A coded colon ending in `;` before plain `//`: the `;` already opens it as a protocol-relative address.
+    const colonCoded = text[m.index + m[0].length] !== ':'
+    if (colonCoded && m[0].endsWith(';') && /^[/\\]{2,}$/.test(text.slice(after, start))) continue
     const quote = quoteOf(before(text, m.index - 1))
     yield { index: m.index, relative: false, loose: false, ...read(start, quote), joined: true }
   }
+  yield* codedSlashes(text, read)
+}
+
+/** Protocol-relative addresses whose slashes are each a character reference or a string escape: unreadable hosts. */
+function* codedSlashes(text: string, read: ReturnType<typeof hostReader>): Generator<Address> {
   let done = -1
   for (const m of text.matchAll(CODED_SLASH)) {
     if (m.index < done) continue
