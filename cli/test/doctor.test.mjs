@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { doctor } from "../src/doctor.mjs";
 import { init } from "../src/init.mjs";
 import { spawnSync } from "./child.mjs";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runChecks } from "../src/checks.mjs";
 import { fake, fakeSystem, logger, put, safeEnv, tmp, unixOnly } from "./helpers.mjs";
@@ -92,13 +92,29 @@ require("fs").appendFileSync(process.env.FAKE_LOG, ${JSON.stringify(label)} + " 
 console.log("9.9.9");
 `;
 
+// A folder of links to every tool in the system folders except go and gofmt.
+function systemWithoutGo() {
+  const dir = tmp("onrails-nogo-"), linked = new Set(["go", "gofmt"]);
+  // /bin is /usr/bin on most systems: each name is linked once, even when a link in the folder points nowhere.
+  for (const from of ["/usr/bin", "/bin"]) {
+    for (const name of readdirSync(from)) {
+      if (linked.has(name)) continue;
+      linked.add(name);
+      symlinkSync(join(from, name), join(dir, name));
+    }
+  }
+  return dir;
+}
+
 // Runs `doctor dir` as a child in cwd, with `bins` first on a safe PATH. Returns its output and the fakes' runs.
 // fill(home), when given, puts files in the child's temp HOME first.
-function doctorChild(dir, { bins, cwd = dir, fill }) {
+// noGo: the system folders come without a go, for a machine that has one there, as a CI runner does (#779).
+function doctorChild(dir, { bins, cwd = dir, fill, noGo = false }) {
   const log = join(tmp("onrails-log-"), "calls.log");
   const home = tmp("onrails-home-");
   fill?.(home);
   const env = safeEnv({ FAKE_LOG: log, HOME: home, USERPROFILE: home }, { bins, cwd });
+  if (noGo) env.PATH = [...env.PATH.split(delimiter).filter((d) => d !== "/usr/bin" && d !== "/bin"), systemWithoutGo()].join(delimiter);
   const r = spawnSync(process.execPath, [CLI, "doctor", dir], { cwd, env, encoding: "utf8" });
   return { stdout: r.stdout, calls: existsSync(log) ? readFileSync(log, "utf8") : "" };
 }
@@ -254,7 +270,7 @@ test("AC-538-4: doctor never runs a go the project ships, and says where it foun
   const dir = tmp(), outside = tmp("onrails-bin-"), projectBin = join(dir, "node_modules", ".bin");
   put(dir, "go.mod", GO_MOD);
   fake(projectBin, "go", TOOL("planted"));
-  const none = doctorChild(dir, { bins: [projectBin] });
+  const none = doctorChild(dir, { bins: [projectBin], noGo: true });
   assert.equal(none.calls, "");
   assert.match(none.stdout, /✗ go not found \(go found only in a node_modules\/\.bin, not run\)\n/);
   fake(outside, "go", `#!/usr/bin/env node\nrequire("fs").appendFileSync(process.env.FAKE_LOG, "outside-go " + process.argv.slice(2).join(" ") + "\\n");\nconsole.log("go version go1.26.11 linux/amd64");\n`);

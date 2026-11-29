@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-11-29T00:24:26.286Z",
+  "issue": 521,
+  "pr": 797,
+  "sha": "c346ae4e8601c12a6cf7018ee3f14044f2652d2a",
+  "job": "review-code",
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "unknown",
+  "outcome": "pass",
+  "usage_before": "unknown",
+  "usage_after": "unknown",
+  "usage_from": "no usage reading shown in this session",
+  "model_from": "own session model line; effort not shown",
+  "started": "2026-11-29T00:17:00Z"
+}

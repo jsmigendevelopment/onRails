@@ -18,7 +18,9 @@ test("a registry git tracks came with a branch: it is never read, signalled from
   const sys = fakeSys({ procs: { 4000: {} }, git: tracked });
   put(sys.cwd, ".onrails/procs.json", JSON.stringify({ version: 1, procs: [{ id: "pbad", pid: 4000, start: "start-4000", group: true, command: "x",
     session: "s-old", agent: { pid: 600, start: "start-600" }, startedAt: new Date(NOW).toISOString() }] }));
+  chmodSync(join(sys.cwd, ".onrails"), 0o700); // whatever the umask: only git's answer may refuse it (#779)
   stamp(join(sys.cwd, ".onrails", "procs.json")); // only git's answer may refuse it
+  chmodSync(join(sys.cwd, ".onrails", "procs.json"), 0o600);
   assert.equal((await run(sys, ["list"])).out, "Nothing registered is running.");
   await run(sys, ["stop", "stale"]);
   assert.equal((await run(sys, ["reap", "--registry", join(sys.cwd, ".onrails", "procs.json"), "pbad"])).code, 1);
@@ -37,7 +39,7 @@ test("symlinks: a linked registry folder, file or logs folder is refused, and a 
     const elsewhere = tmp("procs-elsewhere-");
     if (plant === "folder") symlinkSync(elsewhere, join(sys.cwd, ".onrails"));
     else {
-      mkdirSync(join(sys.cwd, ".onrails"));
+      mkdirSync(join(sys.cwd, ".onrails"), { mode: 0o700 }); // owner-only, whatever the umask (#779)
       if (plant === "file") writeFileSync(join(elsewhere, "procs.json"), '{"procs":[]}');
       symlinkSync(plant === "file" ? join(elsewhere, "procs.json") : elsewhere, join(sys.cwd, ".onrails", plant === "file" ? "procs.json" : "logs"));
     }
@@ -48,7 +50,7 @@ test("symlinks: a linked registry folder, file or logs folder is refused, and a 
   const sys = fakeSys({ git: repo });
   const target = join(tmp("procs-target-"), "keep.txt");
   writeFileSync(target, "keep\n");
-  mkdirSync(join(sys.cwd, ".onrails"));
+  mkdirSync(join(sys.cwd, ".onrails"), { mode: 0o700 }); // owner-only, whatever the umask (#779)
   symlinkSync(target, join(sys.cwd, ".onrails", ".gitignore"));
   assert.equal((await startDev(sys)).code, 0);
   assert.equal(readFileSync(target, "utf8"), "keep\n", "the link's target is untouched");

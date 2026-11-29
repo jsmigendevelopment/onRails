@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-11-28T23:17:01.643Z",
+  "issue": null,
+  "pr": 771,
+  "sha": "4bf8ce1f807e2b05866d003006fa3919983f49a4",
+  "job": null,
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "unknown",
+  "round": 2,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 1,
+  "categories": [
+    "performance"
+  ],
+  "model_from": "session system prompt, which shows no effort"
+}
