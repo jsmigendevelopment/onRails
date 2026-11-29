@@ -18,8 +18,10 @@ const AT = new RegExp(AT_SOURCE, 'i')
 const AT_HERE = new RegExp(AT_SOURCE, 'iy')
 /** The letters of regex class escapes (`\w \W \d \D \s \S \b \B \. \-`), and `\/`: a regex reads them, they hide no host. */
 const CLASS_ESCAPES = 'wWdDsSbB.-/'
-/** Escaped regex operators (`\(`, `\+`, `\$`): as JS string escapes they read as characters no DNS name holds, or that
- * end the authority (`?`), so they hide no host; an `@` after them still counts. `\[` and `\]` are not here (IPv6). */
+/** Escaped regex operators (`\(`, `\+`, `\$`). As JS string escapes most read as characters the parser keeps in a
+ * host (`api.goodhost.dev(.evil.com` is a subdomain of `evil.com`), so one followed by more name hides a host; with
+ * nothing name-like after it (`\(/`, `\)`, a quote, the end) it is a regex's and hides none. `\[` and `\]` are not here
+ * (IPv6). */
 const OPERATOR_ESCAPES = '()*+?|^${}'
 /** Where an address candidate ends: the parser's path, query and fragment, a line end, an angle bracket. */
 const STOP = '/?#\r\n<>'
@@ -89,7 +91,7 @@ function classEnd(text: string, i: number, quote: string | undefined): number {
 function backslash(text: string, i: number, escapes: boolean): boolean | number {
   const next = text[i + 1] ?? '/'
   if ('/\\'.includes(next)) return false
-  if (OPERATOR_ESCAPES.includes(next)) return 1
+  if (OPERATOR_ESCAPES.includes(next)) return escapes && NAME.test(text[i + 2] ?? '') ? true : 1
   if (!escapes) return false
   if (!CLASS_ESCAPES.includes(next)) return !controlEscape(text, i) || controlHides(text, i)
   return next !== '.' && NAME.test(text[i + 2] ?? '') ? true : 1 // `\d.evil.com` in a JS string is `d.evil.com`.

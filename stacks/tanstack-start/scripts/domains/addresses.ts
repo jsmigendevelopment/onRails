@@ -84,14 +84,14 @@ function hostReader(
 ): (
   start: number,
   quote: string | undefined,
-  loose?: boolean,
+  regex?: boolean,
 ) => Omit<Address, 'index' | 'relative' | 'loose'> {
   const hard = finder(text, HARD)
   const unquoted = finder(text, UNQUOTED_END)
   const blank = finder(text, /[ \t\n\r\f\v]/g)
   const at = finder(text, /@/g)
   const quoted = new Map([...QUOTES].map((q) => [q, finder(text, new RegExp(q, 'g'))]))
-  return (start, quote, loose = false) => {
+  return (start, quote, regex = false) => {
     const close = quote ? quoted.get(quote) : unquoted
     const end = Math.min(hard(start), close ? close(start) : text.length)
     let from = start
@@ -105,9 +105,9 @@ function hostReader(
     if (from === -1 || to - from > MAX_HOST)
       return { host: text.slice(start, start + MAX_HOST + 1), tooLong: true, joined: false }
     const host = text.slice(from, to)
-    // After `(` or `=` outside a string a backslash starts a regex (`= /\bword\(/`), unless a domain or IPv6 comes first.
+    // A `/\` start after `(` or `=` outside a string may be a regex (`= /\bword\(/`), unless a domain or IPv6 comes first.
     const escapes =
-      !loose || hasDomainDot(host.replaceAll('\\.', '.')) || /^\[[0-9a-f.]*:[0-9a-f:.]*$/i.test(host)
+      !regex || hasDomainDot(host.replaceAll('\\.', '.')) || /^\[[0-9a-f.]*:[0-9a-f:.]*$/i.test(host)
     const joined =
       encoded(text, start, end, { quote, escapes }) ||
       (quote !== undefined && !/['"`()]/.test(host) && joins(text, to))
@@ -159,7 +159,9 @@ export function* addresses(text: string): Generator<Address> {
     const quote = quoteOf(opener)
     // `= /\/\/x/`, `(/\/\/x/` and `, /\/\/x/` open a regular expression, not an address.
     if (!quote && m[0].startsWith('/\\/')) continue
-    yield { index: m.index, relative: true, loose: !quote, ...read(m.index + m[0].length, quote, !quote) }
+    // A regex literal can't start with plain `//` (that is a comment), so only a `/\` start may be one (`= /\d+/`).
+    const regex = !quote && m[0].startsWith('/\\')
+    yield { index: m.index, relative: true, loose: !quote, ...read(m.index + m[0].length, quote, regex) }
   }
   yield* coded(text, read)
 }

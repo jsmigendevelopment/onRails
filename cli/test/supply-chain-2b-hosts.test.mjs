@@ -99,6 +99,11 @@ test("AC-847-1: WHEN a comma, a semicolon or an escape after a host is no addres
       "const d = /https:\\/\\/[\\w.-]+\\.goodhost\\.dev/",
       'const e = "Visit https://api.goodhost.dev\\nThen sign in"',
       "const g = 'Open \\x1b]8;;https://api.goodhost.dev\\x07this\\x1b]8;;\\x07 page.'",
+      // #877 round 3: a `/\` start after `=` or `(` may still be a regex; an operator escape with nothing after it is one.
+      "const h = /\\bword\\(/",
+      "const i = s.split(/\\s+/)",
+      "const j = 'url(//x)'",
+      "const k = /https:\\/\\/api\\.goodhost\\.dev\\(/",
       "",
     ].join("\n"),
     "page.html": '<img srcset="a.png 1x, b.png 2x"><meta http-equiv="refresh" content="0;url=/next">\n',
@@ -146,6 +151,9 @@ test("AC-847-1: WHEN 1 MB of an adversarial pattern is scanned THEN each one fin
     "coded scheme words": ";ht&#116;ps:".repeat(MB / 12),
     "class escapes then names": "https://a\\w+".repeat(MB / 12),
     "a blank, then text with references": '"https://a.b c & % [ &#'.repeat(MB / 23),
+    "operator escapes then names": "https://a.b\\(c".repeat(MB / 14),
+    "escapes in a first label after =//": "=//e\\x76".repeat(MB / 9),
+    "escaped dots after //": "'//a\\.".repeat(MB / 7),
   };
   for (const [name, text] of Object.entries(patterns)) {
     const t = performance.now();

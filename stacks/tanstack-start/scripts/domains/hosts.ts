@@ -99,7 +99,8 @@ function hostShaped(text: string): boolean {
  * not addresses (#872: the parsed host, never the raw text), or when the text hides more host (fail closed). */
 function judge(address: Address, list: AllowList): Omit<Reference, 'line'> | undefined {
   const host = fromBytes(address.host)
-  if (address.relative && !address.joined && !hostShaped(host)) return undefined
+  // `\.` is a dot in a JS string, as `readHost` reads it; the parser alone would stop at the backslash.
+  if (address.relative && !address.joined && !hostShaped(host.replaceAll('\\.', '.'))) return undefined
   if (address.loose && !LOOSE_HOST.test(host)) return undefined
   if (address.tooLong) return { text: '(over 255 characters)', why: 'unreadable' }
   const named = address.joined ? 'unreadable' : readHost(host)
