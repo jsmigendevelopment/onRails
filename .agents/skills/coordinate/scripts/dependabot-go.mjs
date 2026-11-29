@@ -2,7 +2,7 @@
 // the merge base already had? Strict by design: a line this file can't read, in any shape Go's own parser might read
 // differently, is refused, so a bump never passes on a guess. What Go's parser accepts and this one doesn't (quoted
 // paths, Windows line endings, tokens stuck to a comment) only costs a person's review.
-// - go.mod is read at the merge base and the head as a list of statements. Blocks (`require ( ... )`) and one-line
+// - go.mod is read at the merge base and the head as a list of statements. Blocks (a `require` and an opening parenthesis) and one-line
 //   directives give the same statements, and order and blank lines mean nothing to Go, so neither does to this.
 // - Every statement but a `require` must be at the head exactly as at the merge base: the module, go and toolchain
 //   lines, godebug, tool, ignore, replace, exclude, retract, and every comment. A new one, a changed one or a missing one
@@ -14,7 +14,7 @@
 // - go.sum: every line not at the merge base is `<module> <version> h1:<hash>` or `<module> <version>/go.mod h1:<hash>`,
 //   and its `<module> <version>[/go.mod]` isn't one the merge base has with another hash (#581). Lines gone from it are
 //   fine (`go mod tidy` drops the old versions'). Go compares the downloaded bytes with every go.sum line for that
-//   version and asks the checksum database only when a line is missing, so a line for a module go.mod doesn't require
+//   version and asks the checksum database only when a line is missing, so a line for a module that go.mod doesn't need
 //   does nothing, and a second hash for a version can only fail a build.
 // - Only the go.mod and go.sum of a module count: one under a `vendor/` or `testdata/` folder, or under a folder whose
 //   name starts with `_` or `.`, all of which Go ignores, is refused as any other file is (#581, #590).

