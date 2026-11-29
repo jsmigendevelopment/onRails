@@ -30,7 +30,7 @@ const PREVIEW = (deps: DeployDeps) => deployPreview(deps, '12')
 const ALL = [...DEPLOYS, { name: 'deploy:preview', deploy: PREVIEW }]
 const RESTORE =
   'pnpm exec wrangler d1 time-travel restore DB --bookmark=bm-42 --env production -c wrangler.jsonc'
-const URL = 'https://app.example.dev'
+const URL = 'https://app.example.com'
 
 describe.each(DEPLOYS)(
   'pnpm $name when wrangler deploy fails',

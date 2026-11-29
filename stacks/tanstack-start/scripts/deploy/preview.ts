@@ -1,5 +1,5 @@
 // `pnpm deploy:preview <pr>`: a preview of one pull request, run from the session before review.
-// A new version of the TEST Worker under its own alias (https://pr-<n>-<test worker>.<subdomain>.
+// A new version of the TEST Worker under its own alias (a URL like pr-<n>-<test worker>.<subdomain>.
 // workers.dev), uploaded, not deployed: the test site's live version doesn't change. It uses the
 // test database and test keys, never production's, and never migrates. One comment on the pull
 // request holds the link, updated on each run. Skipped for forks and the `lane:tiny` label. Only from

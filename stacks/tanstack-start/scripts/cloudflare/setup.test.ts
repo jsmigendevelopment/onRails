@@ -46,8 +46,8 @@ describe('wrangler.jsonc', () => {
   })
 
   it('strips comments but not comment-like text inside strings', () => {
-    expect(JSON.parse(stripJsonc('{ "a": "http://x//y", /* c */ "b": [1,], // d\n }'))).toEqual({
-      a: 'http://x//y',
+    expect(JSON.parse(stripJsonc('{ "a": "http://x.test//y", /* c */ "b": [1,], // d\n }'))).toEqual({
+      a: 'http://x.test//y',
       b: [1],
     })
   })
