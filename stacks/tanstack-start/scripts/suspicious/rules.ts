@@ -55,13 +55,21 @@ const GAP_COMMENT_MAX = 128
 const GAP_SPACE_MAX = 64
 const GAP_COMMENTS_MAX = 8
 
-/** Spaces and block comments, which JavaScript and PHP allow between a name and its parenthesis: up to GAP_COMMENTS_MAX
- * comments, each ending at its first star-slash and at most GAP_COMMENT_MAX long, with up to GAP_SPACE_MAX spaces around each. */
-const GAP_BODY = String.raw`\s{0,${GAP_SPACE_MAX}}(?:/\*(?:(?!\*/)[\s\S]){0,${GAP_COMMENT_MAX}}\*/\s{0,${GAP_SPACE_MAX}}){0,${GAP_COMMENTS_MAX}}`
+/** Spaces, block comments and line comments, which JavaScript and PHP allow between a name and its parenthesis (#899): up to
+ * GAP_COMMENTS_MAX comments, each at most GAP_COMMENT_MAX long, with up to GAP_SPACE_MAX spaces around each. A block comment
+ * ends at its first star-slash. A line comment (`//`, and `#` where `hash` is set: PHP) runs to the end of its line, or of
+ * the text; the characters in it never include a line end, so each piece has one way to match. */
+const gapBody = (hash: boolean) => {
+  const mark = hash ? String.raw`(?://|#)` : '//'
+  const line = String.raw`${mark}[^\n\r\u2028\u2029]{0,${GAP_COMMENT_MAX}}(?:[\n\r\u2028\u2029]|$)`
+  const block = String.raw`/\*(?:(?!\*/)[\s\S]){0,${GAP_COMMENT_MAX}}\*/`
+  return String.raw`\s{0,${GAP_SPACE_MAX}}(?:(?:${block}|${line})\s{0,${GAP_SPACE_MAX}}){0,${GAP_COMMENTS_MAX}}`
+}
 /** The gap matched once, with no way back into it (a lookahead holds its match): the longest gap within the caps. */
-const gap = (id: string) => String.raw`(?=(?<${id}>${GAP_BODY}))\k<${id}>`
+const gap = (id: string, hash = false) => String.raw`(?=(?<${id}>${gapBody(hash)}))\k<${id}>`
 /** What ends a gap: the parenthesis, or another space or comment, which means a cap was hit (or a comment is unclosed). */
-const AFTER_GAP = String.raw`(?:\(|(?=\s|/\*))`
+const afterGap = (hash = false) => String.raw`(?:\(|(?=\s|/\*|//${hash ? '|#' : ''}))`
+const AFTER_GAP = afterGap()
 
 /** A name whose letters may be `e` or `\u{65}` escapes: JavaScript reads `eval` as `eval`. */
 const spelled = (word: string) =>
@@ -81,6 +89,13 @@ export const DYNAMIC: Pattern[] = [
       String.raw`(?<![.\w$])${spelled('eval')}${gap('g1')}(?:\?\.${gap('g2')})?${AFTER_GAP}`,
       'gi',
     ),
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'eval runs a string as code',
+    // PHP also ends a comment gap with `#`. The same message: a file that matches both reports one finding.
+    re: new RegExp(String.raw`(?<![.\w$])${spelled('eval')}${gap('g1', true)}${afterGap(true)}`, 'gi'),
+    langs: ['php'],
   },
   {
     rule: 'dynamic-exec',

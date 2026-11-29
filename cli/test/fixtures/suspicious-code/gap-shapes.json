@@ -18,7 +18,17 @@
     "/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/**/",
     "/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/*eval/**/",
     "eval                                                                      ",
-    "eval/**/ /**/ /**/ /**/ /**/ /**/ /**/ /**/ /**/ /**/ /**/ /**/ "
+    "eval/**/ /**/ /**/ /**/ /**/ /**/ /**/ /**/ /**/ /**/ /**/ /**/ ",
+    "eval // x\n",
+    "Function // x\n",
+    "eval // x\n// y\n",
+    "eval //",
+    "eval // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n",
+    "eval // x\r\n",
+    "eval # x\n",
+    "eval /**/ // x\n/**/ // y\n",
+    "/*eval // */ ",
+    "// eval // x\n"
   ],
   "flagged": [
     "eval /* a */ /* b */ (x)",
@@ -26,12 +36,20 @@
     "eval\n/* a */\n?.\n/* b */ (x)",
     "Function /* a */ (x)",
     "eval /* a */ /*",
-    "eval /* a */ (x) /*"
+    "eval /* a */ (x) /*",
+    "eval // a\n(x)",
+    "Function // a\n(x)",
+    "eval // a\r\n// b\n/* c */ (x)",
+    "eval // a\n?.\n// b\n(x)",
+    "eval // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nfoo"
   ],
   "clean": [
     "eval /* a */ x",
     "eval /* a */ /* b */ x",
-    "Function /* a */ x"
+    "Function /* a */ x",
+    "eval // a\nx",
+    "eval // a\n// b\nx",
+    "Function // a\nx"
   ],
   "edges": [
     127,
