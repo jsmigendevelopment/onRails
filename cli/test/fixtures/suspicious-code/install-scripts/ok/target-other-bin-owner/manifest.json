@@ -1,0 +1,5 @@
+{
+  "name": "demo-bin-owner",
+  "version": "1.0.0",
+  "bin": { "evil-bin": "bin/evil.js" }
+}

@@ -155,5 +155,7 @@ test("AC-847-1: WHEN the pack's own files are scanned THEN they pass, and pnpm c
   const scripts = JSON.parse(read("stacks", "tanstack-start", "package.json")).scripts;
   // The kit's own tools (.agents, .claude, .codex) are reviewed in the kit, not on the app's list (#872).
   assert.equal(scripts["check:domains"], "node scripts/check-domains.ts --exclude .agents --exclude .claude --exclude .codex");
-  for (const name of ["check", "check:lowmem"]) assert.match(scripts[name], /check:suspicious && pnpm check:domains &&/, name);
+  // After #862's install-script scan, which main pins right after check:suspicious.
+  for (const name of ["check", "check:lowmem"])
+    assert.match(scripts[name], /check:suspicious && pnpm check:install-scripts && pnpm check:domains &&/, name);
 });

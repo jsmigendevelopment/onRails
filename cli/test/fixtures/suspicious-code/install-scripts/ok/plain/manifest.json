@@ -1,0 +1,10 @@
+{
+  "name": "demo-plain",
+  "version": "1.0.0",
+  "scripts": {
+    "install": "node-gyp rebuild",
+    "prepare": "husky",
+    "postinstall": "node scripts/build.js",
+    "test": "node -e \"console.log(atob('aGk='))\""
+  }
+}

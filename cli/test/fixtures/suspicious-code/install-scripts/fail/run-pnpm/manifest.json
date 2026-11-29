@@ -1,0 +1,9 @@
+{
+  "name": "demo-run-pnpm",
+  "version": "1.0.0",
+  "scripts": {
+    "install": "pnpm build",
+    "prepare": "pnpm run build",
+    "build": "node -e \"eval(process.argv[1])\""
+  }
+}

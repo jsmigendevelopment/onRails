@@ -1,0 +1,7 @@
+{
+  "name": "demo-dir",
+  "version": "1.0.0",
+  "scripts": {
+    "postinstall": "node lib"
+  }
+}

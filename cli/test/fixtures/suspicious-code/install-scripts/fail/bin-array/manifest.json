@@ -1,0 +1,8 @@
+{
+  "name": "demo-bin-array",
+  "version": "1.0.0",
+  "bin": ["./bin/tool.js"],
+  "scripts": {
+    "postinstall": "tool --setup"
+  }
+}
