@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 const m = /a(b)/.exec('ab')
 execFileSync('git', ['status'])
 execFileSync('sh', ['-c', 'command -v node'])
+execFileSync('sh', ['-c', 'cd "$1" && ls', 'sh', dir])
 const encoded = Buffer.from('hello').toString('base64')
 setTimeout(() => {}, 5)
 const integrity = 'sha512-a4IohWZNQ+gxhn1BR0KBVVQAJfPJyxJO2edQ+Ppcbwrym/I+7W2w3Oz1bDfmdxnxwgWC8zcZVkkFQXTFm6THKh=='

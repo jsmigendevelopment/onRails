@@ -90,7 +90,7 @@ const EXPECTED = {
   "timer-string.js": ["2 dynamic-exec", "3 dynamic-exec"],
   "vm-import.mjs": ["2 dynamic-exec"],
   "shell-string.js": ["3 dynamic-exec"],
-  "php-likes.php": ["3 dynamic-exec", "4 dynamic-exec", "5 dynamic-exec", "6 dynamic-exec"],
+  "php-likes.php": ["3 dynamic-exec", "4 dynamic-exec", "5 dynamic-exec", "6 dynamic-exec", "7 dynamic-exec"],
   "python-likes.py": ["3 dynamic-exec", "4 dynamic-exec", "5 dynamic-exec"],
   "blob-base64.js": ["2 encoded-blob"],
   "blob-chunked.js": ["3 encoded-blob"],

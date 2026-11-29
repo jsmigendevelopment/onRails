@@ -4,3 +4,4 @@ assert('$x == 1');
 $f = create_function('$a', 'return $a;');
 preg_replace('/x/e', 'phpinfo()', $s);
 $_POST['f']($_POST['a']);
+system("ls $dir");

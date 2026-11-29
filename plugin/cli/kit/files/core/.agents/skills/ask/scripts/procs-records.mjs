@@ -1,5 +1,5 @@
 // What's true about the process registry's records (procs.mjs): who is asking, and for each record whether
-// it's alive, whose it is and whether it's stale. No dependencies.
+// it's alive, whose it is and whether it's stale. Also the shell reader of the PreToolUse guard (#842). No dependencies.
 // The master copy is scripts/procs-records.mjs in the kit; sync-skills.mjs copies it next to procs.mjs.
 import { randomBytes } from "node:crypto";
 import { load, registries, update } from "./procs-store.mjs";
@@ -89,7 +89,130 @@ export function newId(sys, path) {
   for (;;) { const id = `p${randomBytes(2).toString("hex")}`; if (!taken.has(id)) return id; }
 }
 
+/** A process's command line as a list shows it: the program and its first word, each cut to its file name or before any `=`, then an ellipsis. Arguments can carry a token (rule 9). */
+export function outline(args) {
+  const word = (w) => (w.includes("=") ? `${w.slice(0, w.indexOf("="))}=\u2026` : base(w));
+  const [program, first, ...more] = String(args ?? "").trim().split(/\s+/);
+  return `${word(program)}${first ? ` ${word(first)}` : ""}${more.length ? " \u2026" : ""}`;
+}
+
 export function age(ms) {
   const m = Math.max(0, Math.floor(ms / MINUTE)), h = Math.floor(m / 60), d = Math.floor(h / 24);
   return d ? `${d}d ${h % 24}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
+}
+
+// The shell reader of the PreToolUse guard (#842): the words of a Bash command and its command words, found the way a shell
+// finds them, so the classifier in procs-stop.mjs never mistakes an argument for a command.
+/** The shell words of text, as { words, op } segments: op is what ended the segment ("&" means it was backgrounded). */
+export function segments(text) {
+  const out = [];
+  // What the word being read needs, kept as it grows: reading it back with a regex on `cur` would flatten the string
+  // each time, and one long word (`x<<x<<x<<...`) would take quadratic time (#844): lead is its first character, digits
+  // whether it is all digits so far (a file descriptor such as the 2 of `2>`), last its last character.
+  let words = [], cur = "", size = 0, lead = "", digits = true, last = "", has = false, heredocs = [], waiting = null;
+  const add = (s) => {
+    if (s) {
+      if (!size) lead = s[0];
+      digits = digits && /^\d*$/.test(s);
+      last = s[s.length - 1];
+      size += s.length;
+      cur += s;
+    }
+    has = true;
+  };
+  // A word that opens a heredoc (`<<EOF`, `<<-EOF`, or `<<` then the marker) is never an argument.
+  const push = () => {
+    if (!has) return;
+    const word = cur, open = /^\d*<<(-?)(.*)$/s.exec(word);
+    cur = "";
+    [size, lead, digits, last, has] = [0, "", true, "", false];
+    if (waiting) { heredocs.push({ mark: word, strip: waiting.strip }); waiting = null; } else if (open && !word.includes("<<<")) {
+      if (open[2]) heredocs.push({ mark: open[2], strip: open[1] === "-" }); else waiting = { strip: open[1] === "-" };
+    } else words.push(word);
+  };
+  const end = (op) => { push(); out.push({ words, op }); words = []; };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "\\") add(text[++i]); else if (c === "'") {
+      const j = text.indexOf("'", i + 1), stop = j < 0 ? text.length : j;
+      add(text.slice(i + 1, stop));
+      i = stop;
+    } else if (c === '"') {
+      let part = "";
+      for (i++; i < text.length && text[i] !== '"'; i++) part += text[i] === "\\" && '"\\$`'.includes(text[i + 1] ?? "") ? text[++i] : text[i];
+      add(part);
+    } else if (c === "#" && !has) { while (i + 1 < text.length && text[i + 1] !== "\n") i++; } else if ("\n;()".includes(c)) {
+      end(c);
+      if (c === "\n" && heredocs.length) { i = skipHeredocs(text, i + 1, heredocs) - 1; heredocs = []; }
+    } else if (c === "|") {
+      const op = text[i + 1] === "|" ? "||" : text[i + 1] === "&" ? "|&" : "|";
+      i += op.length - 1;
+      end(op);
+    } else if (c === "&" && !(last === "<" || last === ">" || text[i + 1] === ">")) {
+      const op = text[i + 1] === "&" ? "&&" : "&";
+      i += op.length - 1;
+      end(op);
+    } else if (c === " " || c === "\t" || c === "\r") push();
+    else {
+      // `pnpm dev>log` is two words. A digit before the operator is its file descriptor (`2>`), so it stays.
+      if ((c === ">" || c === "<") && has && !(size && digits) && !(size && "<>&".includes(lead))) push();
+      add(c);
+    }
+  }
+  end("\n");
+  return out.filter((s) => s.words.length);
+}
+
+// The lines of heredoc bodies are skipped up to each end marker. Returns the index after the last one.
+function skipHeredocs(text, from, heredocs) {
+  let at = from;
+  for (const { mark, strip } of heredocs) {
+    while (at < text.length) {
+      const nl = text.indexOf("\n", at), line = text.slice(at, nl < 0 ? text.length : nl);
+      at = nl < 0 ? text.length : nl + 1;
+      if ((strip ? line.trim() : line) === mark) break;
+    }
+  }
+  return at;
+}
+
+const REDIRECT = /^(?:\d+|&)?(?:>>?|<)(.*)$/s;
+// Redirect words (`2>&1`, `> log`) are never a command or an argument. A bare one takes the next word, its target, along.
+function dropRedirects(words) {
+  const out = [];
+  for (let i = 0; i < words.length; i++) {
+    const m = REDIRECT.exec(words[i]);
+    if (!m) out.push(words[i]);
+    else if (m[1] === "" && !/[<>]&(?:\d+|-)$/.test(words[i])) i++;
+  }
+  return out;
+}
+
+export const isFlag = (w) => w?.startsWith("-");
+const isAssign = (w) => /^[A-Za-z_]\w*=/.test(w ?? "");
+export const base = (w = "") => w.replace(/\\/g, "/").split("/").pop().replace(/\.(?:cmd|exe|ps1)$/i, "");
+const MAX_TIMEOUT_S = 3600;
+const seconds = (t) => parseFloat(t) * ({ s: 1, m: 60, h: 3600 }[t.slice(-1)] ?? 1);
+
+/**
+ * A command's real words: no leading VAR=value (kept as assign) and no wrapper such as nohup, env or time. A `timeout`
+ * of an hour or less is reported (timeout: true), since the command it limits ends by itself.
+ */
+export function commandWords(raw) {
+  let words = dropRedirects(raw), timeout = false;
+  const assign = [];
+  for (let guard = 0; words.length && guard < 8; guard++) {
+    const w = base(words[0]);
+    if (isAssign(words[0])) assign.push(words.shift());
+    else if (["nohup", "setsid", "exec", "time", "command", "builtin"].includes(w)) { words.shift(); while (isFlag(words[0])) words.shift(); } else if (w === "env") {
+      words.shift();
+      while (isFlag(words[0]) || isAssign(words[0])) { const x = words.shift(); if (isAssign(x)) assign.push(x); }
+    } else if (w === "timeout") {
+      words.shift();
+      while (isFlag(words[0])) { const x = words.shift(); if (/^-[sk]$/.test(x)) words.shift(); }
+      const duration = /^\d/.test(words[0] ?? "") ? words.shift() : "";
+      timeout = /^\d+(?:\.\d+)?[smh]?$/.test(duration) && seconds(duration) <= MAX_TIMEOUT_S;
+    } else break;
+  }
+  return { words, timeout, assign };
 }

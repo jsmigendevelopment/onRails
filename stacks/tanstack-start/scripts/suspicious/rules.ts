@@ -29,10 +29,14 @@ export const ESCAPE_RUN_MIN = 16
 export const WORD_ESCAPES_MIN = 4
 export const OBFUSCATOR_NAMES_MIN = 5
 
-// A first argument that is a plain string with nothing built into it: `"git status"`.
-const FIXED = String.raw`(?:'[^'\\\n$]*'|"[^"\\\n]*"|` + '`[^`$\\\\]*`)' + String.raw`\s*[,)\]]`
+// A first argument that is a plain string with nothing built into it: `"git status"`. A single or double quote holds
+// no value in JavaScript or Python (a `$` is a letter); in PHP a double quote does (`"ls $dir"`). A backtick holds `${}`.
+const END = String.raw`\s*[,)\]]`
+const FIXED = String.raw`(?:'[^'\\\n]*'|"[^"\\\n]*"|` + '`[^`$\\\\]*`)' + END
+const FIXED_PHP = String.raw`(?:'[^'\\\n]*'|"[^"\\\n$]*")` + END
 // `(?!\s)` first: without it the engine gives back the space in front and reads the rest as not fixed.
 const NOT_FIXED = `(?!\\s)(?!${FIXED})`
+const NOT_FIXED_PHP = `(?!\\s)(?!${FIXED_PHP})`
 // child_process.exec takes a string, so a call that starts with an array is somebody's own `exec` helper.
 const NOT_FIXED_OR_LIST = String.raw`(?!\s)(?![\[]|${FIXED})`
 
@@ -134,7 +138,7 @@ export const DYNAMIC: Pattern[] = [
     rule: 'dynamic-exec',
     message: 'a shell command built from a string',
     re: new RegExp(
-      String.raw`(?<![\w$>:])(?:system|shell_exec|passthru|popen|proc_open|pcntl_exec|exec)\s*\(\s*${NOT_FIXED}|\`[^\`\n]*\$[^\`\n]*\``,
+      String.raw`(?<![\w$>:])(?:system|shell_exec|passthru|popen|proc_open|pcntl_exec|exec)\s*\(\s*${NOT_FIXED_PHP}|\`[^\`\n]*\$[^\`\n]*\``,
       'gi',
     ),
     langs: ['php'],
