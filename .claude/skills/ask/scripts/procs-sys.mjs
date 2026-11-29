@@ -8,12 +8,15 @@
 //   macAcls(paths) on macOS a Map of each path to the accounts its ACL lets write it, or null (procs-path.mjs); null elsewhere
 //   winAcls(paths) on Windows a Map of each path to { owned, writers, heirs, movers } (procs-winacl.mjs); null off Windows
 //   fresh() drops the Windows process list, so the next info() or table() reads it again
+//   cwds() on Linux a Map of each process's working folder from /proc (a removed folder reads "<path> (deleted)"), only
+//   for the processes this user may read; null elsewhere, where the caller reads the command line instead (#842)
+//   ages(pids) a Map of pid -> seconds since it started, or null when it can't tell
 //   fsType(path) on Linux the file system a real folder is on, from /proc/self/mountinfo (null when it can't tell);
 //   undefined elsewhere
 // Linux and macOS read ps; Windows reads Win32_Process through PowerShell. No dependencies.
 // The master copy is scripts/procs-sys.mjs in the kit; sync-skills.mjs copies it next to procs.mjs.
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, constants, existsSync, openSync, readFileSync } from "node:fs";
+import { closeSync, constants, existsSync, openSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { macAclText } from "./procs-path.mjs";
 import { readWinAcls } from "./procs-winacl.mjs";
@@ -68,6 +71,8 @@ export function realSys({ platform = process.platform, run, fullPath = false } =
     },
     info: (pids) => (platform === "win32" ? windowsInfo(snapshot(), pids) : posixInfo(out, pids)),
     table: () => (platform === "win32" ? snapshot()?.map(({ pid, ppid, args }) => ({ pid, ppid, pgid: null, args })) ?? null : posixTable(out)),
+    cwds: () => (platform === "linux" ? procCwds() : null),
+    ages: (pids) => (platform === "win32" ? windowsAges(snapshot(), pids, Date.now()) : posixAges(out, pids)),
     // Drops the process list, so the next info() or table() reads what is there now: a stop calls it before it checks,
     // since a prompt can sit open for minutes while a PID is reused (#248).
     fresh: () => { procs = undefined; },
@@ -87,6 +92,39 @@ export function realSys({ platform = process.platform, run, fullPath = false } =
 }
 
 const readOrNull = (path) => { try { return readFileSync(path, "utf8"); } catch { return null; } };
+
+// Every process's working folder, as /proc/<pid>/cwd links to it. Another user's processes can't be read, so they are
+// left out. null when /proc can't be listed.
+function procCwds() {
+  let names;
+  try { names = readdirSync("/proc"); } catch { return null; }
+  const map = new Map();
+  for (const name of names.filter((n) => /^\d+$/.test(n))) {
+    try { map.set(Number(name), readlinkSync(`/proc/${name}/cwd`)); } catch { /* gone, or not this user's */ }
+  }
+  return map;
+}
+
+/** Seconds from ps's elapsed time, `[[dd-]hh:]mm:ss`; null for anything else. */
+export function parseEtime(text) {
+  const m = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(String(text).trim());
+  return m ? (Number(m[1] ?? 0) * 24 + Number(m[2] ?? 0)) * 3600 + Number(m[3]) * 60 + Number(m[4]) : null;
+}
+
+function posixAges(out, pids) {
+  const list = pidList(pids);
+  if (!list.length) return new Map();
+  const text = out("ps", ["-o", "pid=", "-o", "etime=", "-p", list.join(",")]);
+  if (text === null) return null;
+  const rows = text.split("\n").map((l) => l.trim().split(/\s+/)).filter((t) => t.length === 2 && parseEtime(t[1]) !== null);
+  return new Map(rows.map((t) => [Number(t[0]), parseEtime(t[1])]));
+}
+
+function windowsAges(rows, pids, now) {
+  if (!rows) return null;
+  const list = new Set(pidList(pids));
+  return new Map(rows.filter((r) => list.has(r.pid) && Date.parse(r.start) > 0).map((r) => [r.pid, Math.max(0, Math.round((now - Date.parse(r.start)) / 1000))]));
+}
 const userName = () => { try { return userInfo().username; } catch { return null; } };
 // A system tool by its full path, never through PATH, which a project could put first.
 const tool = (name) => [`/usr/bin/${name}`, `/bin/${name}`].find((p) => existsSync(p)) ?? null;
