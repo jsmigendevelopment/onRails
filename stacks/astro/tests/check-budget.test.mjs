@@ -19,7 +19,7 @@ async function output(t, files) {
   return root;
 }
 
-test("counts shared, lazy, extensionless and inline scripts with no duplicate asset charge", async (t) => {
+test("AC-786-5 counts shared, lazy, extensionless and inline scripts with no duplicate asset charge", async (t) => {
   const script = "window.ready = true";
   const extensionless = "window.second = true";
   const lazy = "export const loaded = true";
@@ -39,7 +39,7 @@ test("counts shared, lazy, extensionless and inline scripts with no duplicate as
   assert.equal(await measureJavaScript(root), bytes);
 });
 
-test("rejects executable resources outside the audited build", async (t) => {
+test("AC-786-5 rejects executable resources outside the audited build", async (t) => {
   const root = await output(t, {
     "index.html": '<link rel="modulepreload" href="//cdn.example/module.mjs">',
   });

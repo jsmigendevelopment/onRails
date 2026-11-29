@@ -17,4 +17,4 @@ Publish Markdown and MDX through pull requests by default. Choose this recipe wh
 
 4. Run `pnpm check:merge` before review. The normal dev, build and preview commands use `astro.config.mjs`, so the editor routes stay outside the public build.
 
-EmDash is an alternative for teams that need hosted editorial roles and a database-backed CMS. It uses Portable Text and needs an Astro server runtime and Cloudflare bindings. Plan that as a separate integration. BuildLOG decisions 22, 64 and 70 document the comparison and the PR-first choice. [BuildLOG decisions](https://github.com/jsmigendevelopment/buildlog/blob/main/docs/decisions.md)
+EmDash is an alternative for teams that need hosted editorial roles and a database-backed CMS. It uses Portable Text and needs an Astro server runtime and Cloudflare bindings. Plan that as a separate integration. For a PR-first blog, the default in this pack, Markdown and MDX files in the repository are enough.

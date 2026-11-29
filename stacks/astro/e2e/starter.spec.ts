@@ -21,7 +21,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       ...posts.map((post) => post.path),
       "/missing-page/",
     ]) {
-      test(`${path} has no axe violations or initial layout shift`, async ({
+      test(`AC-786-4 ${path} has no axe violations or initial layout shift`, async ({
         page,
       }) => {
         await page.addInitScript(() => {
@@ -57,7 +57,7 @@ for (const colorScheme of ["light", "dark"] as const) {
   });
 }
 
-test("family and mode attributes override the system palette", async ({
+test("AC-786-3 family and mode attributes override the system palette", async ({
   page,
 }) => {
   await page.emulateMedia({ colorScheme: "dark" });
@@ -76,12 +76,14 @@ test("family and mode attributes override the system palette", async ({
   const dawn = await palette("onrails", "dawn");
   expect(dawn).not.toBe(moon);
   expect(await palette("onrails", "system")).toBe(moon);
-  expect(await palette("buildlog", "dawn")).not.toBe(dawn);
+  expect(await palette("folio", "dawn")).not.toBe(dawn);
   await page.emulateMedia({ colorScheme: "light" });
   expect(await palette("onrails", "system")).toBe(dawn);
 });
 
-test("reduced motion removes the link transition", async ({ page }) => {
+test("AC-786-6 reduced motion removes the link transition", async ({
+  page,
+}) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
   const link = page.getByRole("link", { name: posts[0].title });
@@ -94,7 +96,9 @@ test("reduced motion removes the link transition", async ({ page }) => {
 test.describe("with JavaScript disabled", () => {
   test.use({ javaScriptEnabled: false });
 
-  test("reads Markdown and MDX posts and returns home", async ({ page }) => {
+  test("AC-786-2 reads Markdown and MDX posts and returns home", async ({
+    page,
+  }) => {
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
       "Field Notes",
@@ -114,7 +118,7 @@ test.describe("with JavaScript disabled", () => {
   });
 });
 
-test("published posts appear in metadata, the feed, and the sitemap", async ({
+test("AC-786-7 published posts appear in metadata, the feed, and the sitemap", async ({
   page,
   request,
 }) => {

@@ -1,4 +1,4 @@
-const extension = "app.tranquiliti.theme";
+const extension = "app.onrails.theme";
 const colors = [
   "canvas",
   "surface",
@@ -69,7 +69,7 @@ function paletteColor(base, overlay, mode, role, id) {
   return cssColor(token?.$value, path);
 }
 
-/** Convert the Tranquiliti DTCG contract into one scoped CSS rule. */
+/** Convert the onRails DTCG theme contract into one scoped CSS rule. */
 export function compileTheme(base, overlay, id) {
   const authoring = base.$extensions?.[extension];
   const metadata = overlay.$extensions?.[extension];

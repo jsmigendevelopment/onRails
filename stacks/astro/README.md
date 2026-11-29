@@ -1,6 +1,6 @@
 # Astro stack pack
 
-A static content site for blogs, marketing pages, portfolios and docs. Astro builds typed Markdown and MDX into HTML. Cloudflare Workers serves the files through static assets. The starter ships with plain links, semantic HTML, an RSS feed, a sitemap and Tranquiliti family themes.
+A static content site for blogs, marketing pages, portfolios and docs. Astro builds typed Markdown and MDX into HTML. Cloudflare Workers serves the files through static assets. The starter ships with plain links, semantic HTML, an RSS feed, a sitemap and swappable design-token themes.
 
 ## Start a site
 
@@ -29,13 +29,13 @@ draft: true
 
 The body can use Markdown or Astro components via MDX, as shown in `working-in-the-open.mdx`. Clear `draft` when the post is ready. Drafts are omitted from the site, feed and sitemap in every build. For a visual editor, opt in to [local Keystatic authoring](recipes/keystatic.md). The default install has no CMS dependencies or admin routes.
 
-For a data-driven site, follow Tranquiliti's pattern. Keep generated snapshots in `src/data/`, share a Zod schema between the collector, test and build, and publish only validated changes. Run scheduled refresh from the host task scheduler and update the site's timestamp only when the data changes. For a multi-host variant, Launchpad maps an allowlist of hostnames to prerendered pages and returns 404 for unknown hosts. Those are extension patterns for projects that need them. [Tranquiliti site](https://github.com/jsmigendevelopment/tranquiliti-site) · [Launchpad](https://github.com/jsmigendevelopment/launchpad)
+For a data-driven site, keep generated snapshots in `src/data/`, share a Zod schema between the collector, test and build, and publish only validated changes. Run scheduled refresh from the host task scheduler and update the site's timestamp only when the data changes. For a multi-host variant, map an allowlist of hostnames to prerendered pages and return 404 for unknown hosts. Those are extension patterns for projects that need them.
 
 ## Inject a family theme
 
 The layout puts `data-theme` and `data-mode` on `<html>`. Components use semantic CSS properties and never need the palette ID. `system` follows the OS preference. `dawn` and `moon` select explicit light and dark palettes, including with JavaScript disabled.
 
-Copy an overlay from the family's `docs/design/themes/` into `tokens/<id>.tokens.json` and set `site.theme` to its ID. The compiler merges the overlay with `base.tokens.json`, validates the contract and emits scoped CSS at build time. The starter includes the onRails and BuildLOG palettes from Tranquiliti. [Token source](https://github.com/jsmigendevelopment/tranquiliti/tree/ce0f1dc68ef2e035528b283877031715cff9aa71/docs/design/themes)
+Add an overlay as `tokens/<id>.tokens.json` and set `site.theme` to its ID. The overlay must follow the same token contract as the two included ones. The compiler merges it with `base.tokens.json`, validates the contract and emits scoped CSS at build time. The starter includes the onRails and Folio palettes.
 
 ## Run the local gate
 

@@ -1,7 +1,7 @@
 {
-  "$description": "Tranquiliti Base. Merge one app over these defaults by token path before resolving either mode.",
+  "$description": "onRails Base. Merge one app over these defaults by token path before resolving either mode.",
   "$extensions": {
-    "app.tranquiliti.theme": {
+    "app.onrails.theme": {
       "contractVersion": 1,
       "version": "1.0.0",
       "modes": {

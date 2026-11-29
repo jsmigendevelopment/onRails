@@ -1,4 +1,4 @@
-/** Edit the site identity and choose an installed Tranquiliti theme here. */
+/** Edit the site identity and choose an installed theme here. */
 export const site = {
   title: "Field Notes",
   description: "Short notes on building and shipping for the web.",

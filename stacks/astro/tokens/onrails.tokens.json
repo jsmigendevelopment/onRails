@@ -1,7 +1,7 @@
 {
   "$description": "Oxblood enamel and pale sleepers give the kit a railway timetable’s precision.",
   "$extensions": {
-    "app.tranquiliti.theme": {
+    "app.onrails.theme": {
       "contractVersion": 1,
       "version": "1.0.0",
       "id": "onrails",

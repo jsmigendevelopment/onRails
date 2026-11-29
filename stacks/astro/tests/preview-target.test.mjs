@@ -12,7 +12,7 @@ const preview = {
 const site = "https://example.com";
 const config = { name: "notes", env: { preview } };
 
-test("the test deployment targets a separate Worker and custom hostname", () => {
+test("AC-786-8 the test deployment targets a separate Worker and custom hostname", () => {
   assert.equal(previewUrl(config, site).origin, "https://review.example.com");
   assert.throws(
     () => previewUrl(config, "https://review.example.com"),
@@ -38,7 +38,7 @@ test("the test deployment targets a separate Worker and custom hostname", () => 
   }
 });
 
-test("a preview must challenge an unauthenticated visitor with Cloudflare Access", async () => {
+test("AC-786-8 a preview must challenge an unauthenticated visitor with Cloudflare Access", async () => {
   const destination =
     "https://team.cloudflareaccess.com/cdn-cgi/access/login/review.example.com";
   const url = previewUrl(config, site);

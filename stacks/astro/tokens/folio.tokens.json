@@ -1,12 +1,12 @@
 {
   "$description": "Oxblood ink on warm paper feels like a journal left open under a lamp.",
   "$extensions": {
-    "app.tranquiliti.theme": {
+    "app.onrails.theme": {
       "contractVersion": 1,
       "version": "1.0.0",
-      "id": "buildlog",
-      "app": "BuildLOG",
-      "themeName": "Beacon Folio",
+      "id": "folio",
+      "app": "Folio",
+      "themeName": "Ruled Folio",
       "mood": "Oxblood ink on warm paper feels like a journal left open under a lamp.",
       "motif": {
         "id": "folio",
