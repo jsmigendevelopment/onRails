@@ -30,6 +30,7 @@ function runScript(script: string, owner: string) {
     fake('pnpm', 'case "$*" in *playwright*) exit 3;; esac; exit 0')
     fake('stat', `echo ${owner}`)
     fake('find', `printf '%s ' "$@" >> ${join(bin, 'found')}`)
+    // suspicious-code-allow dynamic-exec: a test runs the script it wrote one line above, with fake tools first on PATH https://github.com/jsmigendevelopment/onRails/issues/838
     const ran = spawnSync('sh', ['-c', script], {
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
     })

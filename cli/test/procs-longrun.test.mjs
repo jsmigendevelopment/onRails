@@ -226,6 +226,7 @@ test("AC-842-1: the line the guard prints after a cd runs in a temp project: it 
   mkdirSync(join(root, "apps", "web"), { recursive: true });
   writeFileSync(join(root, "apps", "web", "server.mjs"), "setInterval(() => {}, 1000);\n");
   const env = { PATH: safePath(), HOME: home, USERPROFILE: home, SystemRoot: process.env.SystemRoot, ONRAILS_THREAD: "guard-cd", CLAUDE_CODE_SESSION_ID: "guard-cd-session" };
+  // suspicious-code-allow dynamic-exec: a test runs one of its own fixed command lines through sh https://github.com/jsmigendevelopment/onRails/issues/838
   const sh = (line) => spawnSync("sh", ["-c", line], { cwd: root, env, encoding: "utf8", timeout: 30_000 });
   const hook = spawnSync(process.execPath, [SCRIPT, "guard"], { cwd: root, env, encoding: "utf8", timeout: 30_000,
     input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "cd apps/web && node server.mjs" } }) });

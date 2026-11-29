@@ -3,7 +3,7 @@
 //   where(name)               toolPath's answer: { path } it may run, or { why } (and { found }) when it may not
 //   has(name)                 may a command run? (where's file lookup, no shell)
 //   probe(cmd, args, {cwd, env})  run a read-only check (env: extra variables for it): { ok, out (first line), all, stdout } or null
-//   exec(argv, {cwd})         run a fix the person said yes to, output shown live: true/false
+//   exec = (argv, {cwd})      run a fix the person said yes to, output shown live: true/false
 //   spawnInteractive(argv, {cwd})  hand the terminal to an agent session: its exit code
 //   runTool(cmd, args, opts)  spawnSync's answer, for the process registry's git, ps and powershell.exe
 // Each runs a command only by the full path toolPath finds, never one a project ships (#185, #215).
@@ -169,6 +169,7 @@ export function realSystem({ projectDir = process.cwd(), platform = process.plat
       if (r.error) throw new Error(`Could not start ${argv[0]}: ${r.error.message}`);
       return r.status ?? 1;
     },
+    // suspicious-code-allow dynamic-exec: this is a method definition, not a call, and it runs an argument list with no shell https://github.com/jsmigendevelopment/onRails/issues/838
     exec(argv, { cwd } = {}) {
       const { how } = start(argv);
       if (!how) return false;

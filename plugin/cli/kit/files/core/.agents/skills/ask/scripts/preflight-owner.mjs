@@ -141,6 +141,7 @@ export function notOwnFolder(path, { platform = process.platform, sys = mine() }
 const WIN_ACLS = ["$ErrorActionPreference = 'Stop'", "$t = [System.Security.Principal.SecurityIdentifier]",
   "'user ' + [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value", "$i = 0",
   "foreach ($l in [Console]::In.ReadToEnd().Split([char]10)) { 'path ' + $i; $i++; try { "
+  // suspicious-code-allow decode-then-run: PowerShell decodes the folder paths sent on stdin, nothing from the repo https://github.com/jsmigendevelopment/onRails/issues/838
   + "$a = Get-Acl -LiteralPath ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($l.Trim()))); 'owner ' + $a.GetOwner($t).Value; "
   + "if ($a.GetSecurityDescriptorSddlForm('Access') -match 'NO_ACCESS_CONTROL') { 'nodacl' }; "
   + "foreach ($r in $a.GetAccessRules($true, $true, $t)) { $io = if ([int]$r.PropagationFlags -band 2) { ' io' } else { '' }; "

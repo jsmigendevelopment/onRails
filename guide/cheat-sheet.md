@@ -56,6 +56,7 @@ You rarely need these. The four commands call them for you.
 | `/test-by-hand-as-the-user` | `$test-by-hand-as-the-user` | You want an agent to click through a change the way you would, and get a table of each input, what it expected and what it saw |
 | `/secrets` | `$secrets` | The app needs API keys or env vars wired up |
 | `/stack` | `$stack` | You want to pick the tech, or change a pick |
+| `/retro` | `$retro` | You want a look back at a thread, a run, the last few hours or a project: what happened, the one moment that mattered, one fix per finding |
 | `/automation` | `$automation` | You want agents to do more or less on their own. Or say "switch to recommended". |
 
 ---

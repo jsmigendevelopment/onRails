@@ -1,0 +1,2 @@
+// Inert test fixture for issue 838.
+export const blob = 'y57Ou4G9Gm2uYZGj9wenBFhMubtmNykS6wQZlDLOyp2aGYl4udmAKTh9kyMBE08BnAOs0wKVZvCZQom2mmT6JdYpL0AWZY6GJiRIky4uLFK2HDzUb3tviPNH4NanO/ODLrIPffJyEBQDKtDq6smwhYk5THW2YpuXpSN5lRd1gYw+/YyMygdMr8c82TZC+9Wk0z6ilm7/ZNY6N7dXn1L2hnMTOidajACzGTkLv4fAoqtFC4FpTpJg2rha4KBk5Mt7CR1dxmkPlVrwMUcRAQnuu+Qx5xLv4zDH3tv7Qo0hWHtM'
