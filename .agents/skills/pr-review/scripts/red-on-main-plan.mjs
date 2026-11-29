@@ -9,11 +9,12 @@ const RUNNABLE = /\.(?:test|spec)\.[cm]?[jt]s$/;
 const AC_TITLE = /\b(?:test|it|describe|suite)(?:\.\w+)?\(\s*(["'`])(AC-\d+-\d+)\b/g;
 // An import statement of the package (its `from` starts a line or follows the line's `import`), read from `code(text)`, so
 // the same words inside a string, a template literal or a comment never count: the stack packs' tests run under the pack's
-// own runner. A file that imports `node:test` is a Node test, whatever else its text says.
-const VITEST = /^[ \t]*(?:\}|import\b[^'"\n]*?)\s*from\s*(["'])vitest(?:\/[^"']*)?\1/m;
-const NODE_TEST = /\b(?:from|import)\s*(["'])node:test\1/;
-const KEEP = /\b(?:from|import|require)\s*\(?\s*$/;
-const SPECIFIER = /\b(?:from|import|require)\s*\(?\s*(["'])(\.{1,2}\/[^"']+)\1/g;
+// own runner. A file that imports `node:test` is a Node test, whatever else its text says. No quantifier in these patterns
+// can match the same characters as the one next to it (a line of `import` and 40,000 spaces is read in a straight line).
+const VITEST = /^[ \t]*(?:\}\s*from\b|import\b[^'"\n]*?\bfrom\b)\s*(["'])vitest(?:\/[^"']*)?\1/m;
+const NODE_TEST = /\b(?:from|import|require)\s*(?:\(\s*)?(["'])node:test\1/;
+const KEEP = /\b(?:from|import|require)\s*(?:\(\s*)?$/;
+const SPECIFIER = /\b(?:from|import|require)\s*(?:\(\s*)?(["'])(\.{1,2}\/[^"']+)\1/g;
 
 export const NOT_RUN = "not run (vitest: run with the pack's own runner)";
 const COPY_CAVEAT = "the head's copy of a file main has: its own changes may carry the fix";
@@ -23,11 +24,14 @@ export const idsIn = (text) => [...text.matchAll(AC_TITLE)].map((m) => m[2]);
 
 /**
  * The text with the inside of every comment, string and template literal blanked (same length, same lines), except a
- * module name right after `from`, `import` or `require`. A fixture that holds a line like `import { it } from "vitest"`
- * is then no import. A regex literal is not read: one that holds a quote can only hide code, which counts less, never more.
+ * module name right after `from`, `import` or `require`, and whether that reading can be trusted. A fixture that holds a
+ * line like `import { it } from "vitest"` is then no import. A regex literal is not read, and a quote, a backtick or a `/*`
+ * inside one can flip what is read as code: so the reading is `plain` only when no `/` is left in the code (a regex
+ * literal, a division and a JSX tag all leave one).
  */
-export function code(text) {
+export function read(text) {
   let i = 0;
+  let plain = true;
   const blank = (s) => s.replace(/[^\n]/g, " ");
   const quoted = (q) => {
     let j = i + 1;
@@ -71,6 +75,7 @@ export function code(text) {
       } else if (inBraces && c === "}" && depth === 0) {
         return out;
       } else {
+        if (c === "/") plain = false;
         depth += c === "{" ? 1 : c === "}" ? -1 : 0;
         out += c;
       }
@@ -78,13 +83,21 @@ export function code(text) {
     }
     return out;
   }
-  return scan(false);
+  return { src: scan(false), plain };
 }
 
-/** A Vitest file imports the package in its code (not in a string or a comment) and is not a Node test. */
+export const code = (text) => read(text).src;
+
+/**
+ * A Vitest file imports the package in its code (not in a string or a comment) and is not a Node test. It fails safe: a
+ * file is never skipped on a reading that may be wrong. Any `node:test` in the raw text (an import, a `require`, an
+ * `import()`, in any quote) keeps the file running unless the reading is `plain`, where the blanked text shows no such
+ * import in the code. Otherwise a regex literal could flip what is code and show a fixture's Vitest import as one.
+ */
 export function isVitest(text) {
-  const src = code(text);
-  return VITEST.test(src) && !NODE_TEST.test(src);
+  const { src, plain } = read(text);
+  if (!VITEST.test(src) || NODE_TEST.test(src)) return false;
+  return plain || !/node:test/.test(text);
 }
 
 /** Which of the `stayed` files the test at `path` imports by a relative path. */

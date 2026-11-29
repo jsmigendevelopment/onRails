@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { safeEnv, tmp } from "./helpers.mjs";
+import { isVitest } from "../../.agents/skills/pr-review/scripts/red-on-main-plan.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/pr-review/scripts/red-on-main.mjs", import.meta.url));
 const NODE_TEST = `import { test } from "node:test";\nimport assert from "node:assert/strict";\n`;
@@ -178,4 +179,67 @@ test("AC-815-3: WHEN a new test imports a changed test file that stays as main h
   assert.match(r.stdout, /test\/new\.test\.mjs: imports test\/check\.test\.mjs, a test file the head changed; main's own version of it ran/);
   const alone = run(fixture({ main: { "test/check.test.mjs": loose }, head: { "test/check.test.mjs": strict, "test/new.test.mjs": `${NODE_TEST}test("AC-9-9: same value", () => assert.ok(true));\n` } }));
   assert.match(row(alone, "AC-9-9"), /^\| AC-9-9 \| green on base \|/, "no import of the changed file, so no caveat");
+});
+
+// A regex literal is not read by the blanking, and one that holds an odd number of backticks, or a `/*`, flips what is read as
+// code: the real node:test import after it looks like a string, and a fixture's Vitest import after that looks like code.
+// A file is Vitest only when the raw text has no node:test at all, or the reading has no regex or division in it to be fooled by.
+const FIXTURE = ["const fixture = `", "import { it } from \"vitest\";", "`;"];
+const NODE_IMPORT = ["import { test } from \"node:test\";", "import assert from \"node:assert/strict\";"];
+const FAILS = "test(\"AC-9-8: a real Node test that must be red\", () => assert.equal(fixture.length, 0));";
+const flipped = (regex, imports, ...rest) => [regex, ...imports, FIXTURE[0], ...rest, ...FIXTURE.slice(1), FAILS, ""].join("\n");
+
+test("AC-815-2: WHEN a regex with an odd number of backticks comes before the node:test import THEN the Node test still runs and says red (assertion)", () => {
+  const text = flipped("const re = /`([^`]+)`/g;", NODE_IMPORT);
+  const r = run(fixture({ head: { "test/odd.test.mjs": text } }));
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(row(r, "AC-9-8"), /^\| AC-9-8 \| red \(assertion\) \| test\/odd\.test\.mjs \|$/);
+  assert.doesNotMatch(r.stdout, /not run/);
+  assert.equal(isVitest(text), false);
+});
+
+test("AC-815-2: WHEN a /[/*]/ regex comes before the node:test import THEN the Node test still runs and says red (assertion)", () => {
+  const text = flipped("const re = /[/*]/;", NODE_IMPORT, "/* x */");
+  const r = run(fixture({ head: { "test/star.test.mjs": text } }));
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(row(r, "AC-9-8"), /^\| AC-9-8 \| red \(assertion\) \| test\/star\.test\.mjs \|$/);
+  assert.doesNotMatch(r.stdout, /not run/);
+  assert.equal(isVitest(text), false);
+});
+
+test("AC-815-2: WHEN the Node test uses require(\"node:test\") with a Vitest import in a fixture THEN it still runs and says red (assertion)", () => {
+  const requires = ["const { test } = require(\"node:test\");", "const assert = require(\"node:assert/strict\");"];
+  const behindRegex = flipped("const re = /`([^`]+)`/g;", requires);
+  const head = { "test/req.test.cjs": flipped("", requires), "test/req-regex.test.cjs": behindRegex.replace("AC-9-8", "AC-9-10") };
+  const r = run(fixture({ head }));
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(row(r, "AC-9-8"), /\| red \(assertion\) \| test\/req\.test\.cjs \|$/);
+  assert.match(row(r, "AC-9-10"), /\| red \(assertion\) \| test\/req-regex\.test\.cjs \|$/);
+  assert.doesNotMatch(r.stdout, /not run/);
+  assert.equal(isVitest(behindRegex), false);
+});
+
+test("AC-815-2: WHEN a Vitest import is in the code and the file also uses require, import() or a regex THEN it fails safe: node:test anywhere in it means it runs", () => {
+  const vitest = "import { it } from \"vitest\";\n";
+  assert.equal(isVitest(`${vitest}const { test } = require("node:test");\n`), false);
+  assert.equal(isVitest(`${vitest}const mod = await import('node:test');\n`), false);
+  assert.equal(isVitest(`${vitest}const re = /x/;\nconst s = 'import { test } from "node:test"';\n`), false, "a regex means the reading may be wrong");
+  assert.equal(isVitest(`${vitest}const s = 'import { test } from "node:test"';\n`), true, "a plain reading shows it is only a string");
+});
+
+test("AC-815-2: WHEN a real Vitest file has a regex but no node:test THEN it is still not run", () => {
+  const text = `import { describe, expect, it } from "vitest";\ndescribe("notes", () => { it("AC-9-2: a pack test", () => expect("a/b").toMatch(/a\\/b/)); });\n`;
+  assert.equal(isVitest(text), true);
+  const r = run(fixture({ head: { "pack/re.test.ts": text } }));
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(row(r, "AC-9-2"), /^\| AC-9-2 \| not run \(vitest: run with the pack's own runner\) \| pack\/re\.test\.ts \|$/);
+});
+
+test("AC-815-2: WHEN a line is `import` and 40,000 spaces THEN it is classified in under 100 ms (no backtracking)", () => {
+  const spaces = " ".repeat(40000);
+  for (const text of [`import${spaces}`, `import${spaces}x`, `import x${spaces}\n`, `import {${spaces}\n} from "vitest";`, `}${spaces}x`]) {
+    const start = performance.now();
+    isVitest(text);
+    assert.ok(performance.now() - start < 100, `took ${Math.round(performance.now() - start)} ms`);
+  }
 });
