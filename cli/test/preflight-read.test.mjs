@@ -121,14 +121,29 @@ test("AC-169-3: WHEN preflight spawns on Windows THEN the current folder is neve
   assert.equal(realSys({ platform: "linux", env: { PATH: near } }).has("pnpm.cmd"), false);
 });
 
-/** True while pid is a live process. A zombie waiting for its parent counts as gone. */
-function alive(pid) {
+const realSignals = { kill: process.kill, readStat: (pid) => readFileSync(`/proc/${pid}/stat`, "utf8") };
+/**
+ * True while pid is a live process. A zombie waiting for its parent counts as gone.
+ * The stat file is read once, with no existence check before it: the process can exit between the two (#812).
+ * A read that fails with ENOENT or ESRCH means it exited, or that there is no /proc at all: ask the signal again.
+ */
+function alive(pid, { kill, readStat } = realSignals) {
+  const signal = () => {
+    try {
+      kill(pid, 0);
+    } catch (error) {
+      return error.code === "EPERM" ? "other user" : "gone";
+    }
+    return "answers";
+  };
+  const first = signal();
+  if (first !== "answers") return first === "other user";
   try {
-    process.kill(pid, 0);
+    return !/ Z /.test(readStat(pid));
   } catch (error) {
-    return error.code === "EPERM";
+    if (error.code !== "ENOENT" && error.code !== "ESRCH") throw error;
+    return signal() !== "gone";
   }
-  return !(existsSync(`/proc/${pid}/stat`) && / Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8")));
 }
 const left = [];
 after(() => { for (const pid of left) if (alive(pid)) process.kill(pid, "SIGKILL"); });
@@ -159,6 +174,29 @@ test("AC-169-4: WHEN a package-manager probe starts a self-install THEN prefligh
   const second = Number(readFileSync(pids, "utf8"));
   left.push(second);
   assert.deepEqual(await gone([second]), [], "the install the quick probe left behind is still running");
+});
+
+test("AC-812-1: WHEN a process exits between the signal check and the read of its /proc stat file THEN alive reads once, calls it gone and does not throw", () => {
+  const errno = (code) => Object.assign(new Error(`${code}: the process is gone`), { code });
+  // The process answers the first signal-0 check, then is gone for every later one.
+  const exitsAfterFirstCheck = () => {
+    let checks = 0;
+    return () => { if (checks++ > 0) throw errno("ESRCH"); };
+  };
+  for (const code of ["ENOENT", "ESRCH"]) {
+    const reads = [];
+    const sys = { kill: exitsAfterFirstCheck(), readStat: (pid) => { reads.push(pid); throw errno(code); } };
+    assert.equal(alive(process.pid, sys), false, `${code} on the read: the process is gone`);
+    assert.deepEqual(reads, [process.pid], `${code}: one read, no existence check before it`);
+  }
+  // No /proc at all (macOS): the read fails with ENOENT but the process still answers, so it is alive.
+  assert.equal(alive(process.pid, { kill: () => {}, readStat: () => { throw errno("ENOENT"); } }), true, "no /proc: still alive");
+  // The checks AC-169-4 relies on are unchanged: running is alive, a zombie waiting for its parent is gone.
+  assert.equal(alive(process.pid, { kill: () => {}, readStat: () => "1 (sleep) S 0 0 0" }), true);
+  assert.equal(alive(process.pid, { kill: () => {}, readStat: () => "1 (sleep) Z 0 0 0" }), false);
+  assert.equal(alive(process.pid, { kill: () => { throw errno("EPERM"); }, readStat: () => "1 (sleep) Z 0 0 0" }), true, "EPERM: it exists");
+  // Any other read error is a real problem and still surfaces.
+  assert.throws(() => alive(process.pid, { kill: () => {}, readStat: () => { throw errno("EIO"); } }), { code: "EIO" });
 });
 
 test("AC-169-5: WHEN a repo ships docs/state.md but the person's own session hasn't read it THEN preflight still treats it as not read", async () => {
