@@ -115,3 +115,17 @@ test("AC-779-3: WHEN npx onrails ps runs under umask 002 in a fresh repo after a
     if (pid) try { process.kill(pid, "SIGKILL"); } catch { /* already stopped */ }
   }
 });
+
+test("AC-779-4: WHEN a pull request runs check-skills THEN its check job runs `npm run bundle && npm test` on Node 22 and on Node 24.22.3, and one version's red run doesn't hide the other's", () => {
+  const text = readFileSync(join(ROOT, ".github", "workflows", "check-skills.yml"), "utf8");
+  const start = text.search(/^ {2}check:$/m);
+  assert.ok(start >= 0, "check-skills.yml has no check job");
+  const rest = text.slice(start + 1);
+  const next = rest.search(/^ {2}[a-z][\w-]*:$/m);
+  const check = next < 0 ? rest : rest.slice(0, next);
+  assert.match(check, /node: \[22, 24\.22\.3\]/, "both Node versions, the second being the one the release publishes on");
+  assert.match(check, /fail-fast: false/);
+  assert.match(check, /node-version: \$\{\{ matrix\.node \}\}/, "setup-node reads the matrix");
+  assert.match(check, /- run: npm run bundle && npm test\n\s+working-directory: cli/);
+  assert.match(text, /^on:\n {2}push:\n {4}branches: \[main\]\n {2}pull_request:\n/m, "it still runs on every pull request");
+});

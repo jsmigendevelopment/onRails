@@ -6,11 +6,15 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24.22.3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
       - run: node scripts/sync-skills.mjs --check
       - run: node scripts/npm-readme.mjs --check
       - run: node scripts/check-research.mjs research/ # index, provenance, re-check dates (the research skill)
