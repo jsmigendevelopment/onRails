@@ -33,7 +33,8 @@ export function parseIso(text) {
   const m = ISO.exec(text);
   if (!m) return NaN;
   const [year, month, day, hour = 0, minute = 0, second = 0] = m.slice(1).map(Number);
-  const day0 = new Date(Date.UTC(year, month - 1, day));
+  const day0 = new Date(0); // Date.UTC maps years 0 to 99 to 1900 plus the year, so the year is set on its own
+  day0.setUTCFullYear(year, month - 1, day);
   if (day0.getUTCMonth() !== month - 1 || day0.getUTCDate() !== day || hour > 23 || minute > 59 || second > 59) return NaN;
   return Date.parse(text);
 }
@@ -175,11 +176,14 @@ export function main(argv) {
   if (!opts) return process.stderr.write(`${USAGE}\n(--scope is a short lower-case name, like thread, run, window or project)\n`), 2;
   try {
     if (opts.since && /^\d+$/.test(opts.since)) return process.stderr.write(`--since ${opts.since} has no unit: write ${opts.since}h (hours), ${opts.since}d (days) or ${opts.since}w (weeks), or an ISO time\n`), 2;
-    const now = opts.now ? parseIso(opts.now) : Date.now();
+    for (const flag of ["until", "now"]) {
+      if (opts[flag] === "") return process.stderr.write(`--${flag} is empty: give a full ISO time like 2026-11-28 or 2026-11-28T12:00:00Z, or leave --${flag} out\n`), 2;
+    }
+    const now = opts.now !== undefined ? parseIso(opts.now) : Date.now();
     const transcript = opts.transcript ? readTranscript(opts.transcript) : null;
     // A transcript's own first time was already read by Date.parse in readTranscript; only what the person typed is held to the strict form.
     const from = opts.since === undefined && transcript?.first ? Date.parse(transcript.first) : parseTime(opts.since ?? "7d", now);
-    const to = opts.until ? parseIso(opts.until) : (transcript?.last ? Math.max(now, Date.parse(transcript.last)) : now);
+    const to = opts.until !== undefined ? parseIso(opts.until) : (transcript?.last ? Math.max(now, Date.parse(transcript.last)) : now);
     if (![now, from, to].every(Number.isFinite) || from >= to) return process.stderr.write(`${USAGE}\n(the times must be full ISO times, like 2026-11-28 or 2026-11-28T12:00:00Z, and --since before --until)\n`), 2;
     if (transcript && opts["owners-out"]) writeFileSync(opts["owners-out"], transcript.owner.map((m, n) => `## ${n + 1}\n${m}\n`).join("\n"));
     const data = gather({ scope: opts.scope, window: { from, to }, dir: resolve(opts.dir ?? "."), now, transcript,
