@@ -4,8 +4,8 @@
 // It needs no Claude Code and no network. `claude plugin validate` stays the authority: CI runs it on
 // both manifests (check-skills.yml), and this catches the same mistakes first, in `pack:check` and `npm test`.
 // Usage:  node scripts/plugin-check.mjs [--strict] [marketplace-root]    (--strict fails on warnings, like claude)
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -17,7 +17,7 @@ const MANIFEST_KEYS = new Set([
 ]);
 const ENTRY_KEYS = new Set([
   ...[...MANIFEST_KEYS].filter((k) => !LISTING.includes(k)),
-  "source", "category", "tags", "strict", "relevance", "headers", "headersHelper",
+  "source", "category", "tags", "strict", "relevance", "headers", "headersHelper", "themes",
 ]);
 const MARKET_KEYS = new Set([
   "$schema", "name", "owner", "plugins", "description", "version", "metadata", "forceRemoveDeletedPlugins",
@@ -32,21 +32,27 @@ const RESERVED_MARKETPLACES = new Set([
   "constructor", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "toString", "valueOf",
 ]);
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const CONTROL = /[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/;
-const TS_HOOKS = (path) => `TypeScript hooks check (Claude Code 2.1.323): this plugin has hooks or a mod, which the offline check can't type-check. Run "claude plugin validate ${path} --strict" with Claude Code 2.1.323 or later.`;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+const TS_HOOKS = (path) => `TypeScript hooks check (Claude Code 2.1.323): this plugin is a mod (its hooks.json holds "modules"), which the offline check can't type-check. Run "claude plugin validate ${path} --strict" with Claude Code 2.1.323 or later.`;
 
-// A subset of node-semver ranges: comparator sets joined by `||`, and `a - b`. Claude Code's own parser decides in the end.
-const PART = "(?:0|[1-9]\\d*|[xX*])";
-const VERSION = `v?${PART}(?:\\.${PART}(?:\\.${PART}(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?)?`;
-const COMPARATOR = new RegExp(`^(?:[<>]=?|=|\\^|~>?)?${VERSION}$`);
-const HYPHEN = new RegExp(`^${VERSION}\\s+-\\s+${VERSION}$`);
+// node-semver's range grammar (https://github.com/npm/node-semver#ranges), which the docs name for `engines`: comparator sets joined
+// by `||`, each a hyphen range or space-separated comparators (an operator may be followed by spaces), with x-ranges, `~`, `~>` and `^`.
+const NUM = "0|[1-9]\\d*";
+const XID = `(?:${NUM}|[xX*])`;
+const PRE_ID = `(?:${NUM}|\\d*[a-zA-Z-][a-zA-Z0-9-]*)`;
+const XPLAIN = `[v=\\s]*${XID}(?:\\.${XID}(?:\\.${XID}(?:-${PRE_ID}(?:\\.${PRE_ID})*)?(?:\\+[a-zA-Z0-9-]+(?:\\.[a-zA-Z0-9-]+)*)?)?)?`;
+const COMPARATOR = new RegExp(`^(?:(?:<|>)?=?\\s*|~>?|\\^)${XPLAIN}$`);
+const HYPHEN = new RegExp(`^\\s*${XPLAIN}\\s+-\\s+${XPLAIN}\\s*$`);
+
+function isComparatorSet(set) {
+  const text = set.trim();
+  if (HYPHEN.test(text)) return true;
+  const tight = text.replace(/(<=|>=|<|>|=)\s+/g, "$1").replace(/(~>?|\^)\s+/g, "$1");
+  return tight.split(/\s+/).filter(Boolean).every((token) => COMPARATOR.test(token));
+}
 
 export function isVersionRange(value) {
-  if (typeof value !== "string") return false;
-  return value.split("||").every((set) => {
-    const text = set.trim();
-    return text !== "" && (HYPHEN.test(text) || text.split(/\s+/).every((token) => COMPARATOR.test(token)));
-  });
+  return typeof value === "string" && value.trim() !== "" && value.split("||").every(isComparatorSet);
 }
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -81,6 +87,7 @@ function checkPluginName(name, say) {
   return true;
 }
 
+// `say.error` gets the full label (`plugins[0].engines`), so an entry passes `say` with a prefix on warn only.
 function checkEngines(engines, label, say) {
   if (engines === undefined) return;
   if (!isObject(engines)) return say.warn(`'engines' must be an object such as { "claude-code": ">=2.1.0" }; got ${typeName(engines)}. It will be ignored at load time.`);
@@ -106,13 +113,34 @@ function checkPaths(manifest, dir, say) {
   }
 }
 
-function checkSkillFolders(dir, say) {
-  const skills = join(dir, "skills");
-  if (!existsSync(skills)) return;
-  for (const name of readdirSync(skills)) {
-    const folder = join(skills, name);
-    if (statSync(folder).isDirectory() && !existsSync(join(folder, "SKILL.md"))) say.error(`skills/${name} has no SKILL.md`);
+// The first part of `rel` (a path under `base`) that is a symlink, so a source is never read through one.
+function symlinkOn(base, rel) {
+  let at = base;
+  for (const part of rel.split(/[\\/]/).filter((p) => p !== "" && p !== ".")) {
+    at = join(at, part);
+    try {
+      if (lstatSync(at).isSymbolicLink()) return at;
+    } catch {
+      return undefined; // a part that does not exist is reported as "Path not found" elsewhere
+    }
   }
+  return undefined;
+}
+
+// A mod is a plugin whose hooks file holds `modules` (mods reference, "Files"). Plain command hooks are not.
+function declaresHookModules(m, dir) {
+  const declared = [m.hooks ?? []].flat();
+  if (declared.some((h) => isObject(h) && "modules" in h)) return true;
+  const files = ["./hooks/hooks.json", ...declared.filter((h) => typeof h === "string" && h.endsWith(".json") && h.startsWith("./") && !h.includes(".."))];
+  return files.some((f) => {
+    if (symlinkOn(dir, f)) return false;
+    try {
+      const json = JSON.parse(readFileSync(join(dir, f), "utf8"));
+      return isObject(json) && "modules" in json;
+    } catch {
+      return false; // missing or malformed: `claude plugin validate` reports it, this check only looks for modules
+    }
+  });
 }
 
 function checkManifest(m, dir, say) {
@@ -123,9 +151,24 @@ function checkManifest(m, dir, say) {
   checkEngines(m.engines, "engines", say);
   checkUnknownKeys(m, MANIFEST_KEYS, say);
   checkPaths(m, dir, say);
-  checkSkillFolders(dir, say);
   if (existsSync(join(dir, "CLAUDE.md"))) say.warn("CLAUDE.md at the plugin root is not loaded as context. Put instructions in a skill");
-  if (m.hooks !== undefined || m.types !== undefined || m.experimental !== undefined || existsSync(join(dir, "hooks"))) say.error(TS_HOOKS(dir));
+  if (declaresHookModules(m, dir)) say.error(TS_HOOKS(dir));
+}
+
+// Names the docs call impersonation: `official-claude-plugins` and `claude-plugins-v2` are their examples, and any non-ASCII name.
+// Another spelling of a reserved name is a separate refusal. `acme-claude-plugins` is not on the list, so it passes.
+function reservedSpelling(name) {
+  const k = name.replace(/[^A-Za-z0-9_]+/g, "-").replace(/-+$/, "");
+  return k !== name && RESERVED_MARKETPLACES.has(k) ? k : undefined;
+}
+
+function impersonates(name) {
+  const k = name.toLowerCase().replace(/[^a-z0-9_]+/g, "-");
+  const words = k.split(/[-_]/);
+  const base = k.replace(/-v?\d+$/, "");
+  return (words.includes("official") && words.some((w) => w === "claude" || w === "anthropic"))
+    || (base !== k && (RESERVED_MARKETPLACES.has(base) || /^(claude|anthropic)-(plugins?|marketplace)$/.test(base)))
+    || /[^\x00-\x7f]/.test(name);
 }
 
 function marketplaceNameProblem(name) {
@@ -133,23 +176,36 @@ function marketplaceNameProblem(name) {
   if (/\s/.test(name)) return 'Marketplace name cannot contain spaces. Use kebab-case (e.g., "my-marketplace")';
   if (CONTROL.test(name)) return "Marketplace name cannot contain control or bidirectional-formatting characters";
   if (/[/\\]/.test(name) || name.includes("..") || name === ".") return 'Marketplace name cannot contain path separators (/ or \\), ".." sequences, or be "."';
-  const k = kebab(name);
-  const imitates = /(^|-)(claude|anthropic)(-|$)/.test(k) && /(^|-)(official|plugins?|marketplace|skills?|directory|community)(-|$)/.test(k);
-  if (RESERVED_MARKETPLACES.has(name) || imitates || /^claudeai-/.test(name) || /[^\x00-\x7f]/.test(name)) return `Marketplace name "${name}" is reserved or impersonates an official Anthropic/Claude marketplace`;
+  if (RESERVED_MARKETPLACES.has(name) || /^claudeai-/.test(name)) return `Marketplace name "${name}" is reserved`;
+  if (impersonates(name)) return `Marketplace name impersonates an official Anthropic/Claude marketplace: "${name}"`;
+  const spelling = reservedSpelling(name);
+  if (spelling) return `Marketplace name "${name}" is another spelling of "${spelling}", a reserved marketplace name`;
   if (!ID.test(name)) return `Claude Code cannot install plugins from marketplace "${name}". Each part of a plugin id (plugin@marketplace) may use only the letters a-z and A-Z, digits, ".", "_" and "-", and must start with a letter or digit. Change the marketplace's "name".`;
   return undefined;
 }
 
-// Returns the plugin folder when the entry's source is a relative path that exists.
-function checkEntrySource(entry, root, say) {
+// A bare name is one directory name (no "/"), and it resolves under `metadata.pluginRoot` (Claude Code 2.1.239 and later).
+function bareName(source, pluginRoot) {
+  return typeof pluginRoot === "string" && pluginRoot !== "" && !isAbsolute(pluginRoot) && !/[\\/]/.test(source) ? join(pluginRoot, source) : undefined;
+}
+
+// Returns the plugin folder when the entry's source is a relative path that exists. An object source (github, url, git-subdir, npm,
+// archive, command) is fetched at install time and has nothing here to read, so it passes.
+function checkEntrySource(entry, root, pluginRoot, say) {
   const { source } = entry;
+  if (isObject(source)) return undefined;
+  const relative = typeof source === "string" && source !== "." && !source.startsWith("./") ? bareName(source, pluginRoot) : source;
   let problem;
-  if (typeof source !== "string") problem = "source is required";
-  else if (source.split(/[\\/]/).includes("..")) problem = `source: Path contains "..": ${source}`;
-  else if (source !== "." && !source.startsWith("./")) problem = 'source: Invalid string: must start with "./"';
-  else if (!existsSync(join(root, source))) problem = `source: Path not found: ${source}`;
+  if (source === undefined) problem = "source is required";
+  else if (typeof source !== "string") problem = "source: Invalid input";
+  else if (source.split(/[\\/]/).includes("..") || String(pluginRoot).split(/[\\/]/).includes("..")) problem = `source: Path contains "..": ${source}`;
+  else if (relative === undefined) problem = 'source: Invalid string: must start with "./"';
+  else if (!existsSync(join(root, relative))) problem = `source: Path not found: ${source}`;
   if (problem) say.error(problem);
-  return problem ? undefined : join(root, source);
+  if (problem) return undefined;
+  const link = symlinkOn(root, relative);
+  if (link) say.warn(`Local source "${source}" is or traverses a symlink, so ${link} was not read`);
+  return link ? undefined : join(root, relative);
 }
 
 // Checks the marketplace and the manifest of every plugin it lists from a relative path.
@@ -175,9 +231,9 @@ export function collect(root) {
     if (typeof entry.name === "string" && entry.name !== "" && !ID.test(entry.name)) at.error(`Claude Code cannot install plugin "${entry.name}". Each part of a plugin id (plugin@marketplace) may use only the letters a-z and A-Z, digits, ".", "_" and "-", and must start with a letter or digit. Change this entry's "name".`);
     if (seen.has(entry.name)) at.error(`Duplicate plugin name "${entry.name}" found in marketplace`);
     seen.add(entry.name);
-    checkEngines(entry.engines, `plugins[${i}].engines`, at);
+    checkEngines(entry.engines, `plugins[${i}].engines`, { error: top.error, warn: at.warn });
     checkUnknownKeys(entry, ENTRY_KEYS, at);
-    const dir = checkEntrySource(entry, root, at);
+    const dir = checkEntrySource(entry, root, market.metadata?.pluginRoot, at);
     if (dir) checkPluginFolder(dir, entry, say(`plugins[${i}] plugin.json → `), out);
   });
   return out;
@@ -186,6 +242,8 @@ export function collect(root) {
 function checkPluginFolder(dir, entry, say, out) {
   const path = join(dir, ".claude-plugin", "plugin.json");
   if (!existsSync(path)) return; // the manifest is optional: the entry then is the manifest
+  const link = symlinkOn(dir, ".claude-plugin/plugin.json");
+  if (link) return say.warn(`${link} is or traverses a symlink, so it was not read`);
   const manifest = readManifest(path, out);
   if (!manifest) return;
   out.files.push(`plugin manifest: ${path}`);
