@@ -88,7 +88,7 @@ export const DYNAMIC: Pattern[] = [
     rule: 'dynamic-exec',
     message: 'the Function constructor builds code from a string',
     re: new RegExp(
-      String.raw`\bnew\s+${spelled('Function')}(?![\w$])|(?<![.\w$])${spelled('Function')}${GAP}\(|\b(?:window|globalThis|self|this)\s*\.\s*Function\b|\bReflect\s*\.\s*(?:apply|construct)\s*\(\s*(?:eval|Function)\b|(?<![.\w$])Function\s*\.\s*(?:call|apply|bind)\b|\bnew\s*\(\s*Function\b|[(,]\s*Function\s*\)\s*\(|\.\s*(?:then|catch|finally|map|forEach)\s*\(\s*Function\s*\)|(?:=|\|\||&&|\?)\s*Function\s*(?:[;,)}\]:]|$)`,
+      String.raw`\bnew\s+${spelled('Function')}(?![\w$])|(?<![.\w$])${spelled('Function')}${GAP}\(|\b(?:window|globalThis|self|this)\s*\.\s*Function\b|\bReflect\s*\.\s*(?:apply|construct)\s*\(\s*(?:eval|Function)\b|(?<![.\w$])Function\s*\.\s*(?:call|apply|bind)\b(?!\.bind\(\s*(?!Function\b)[\w$]+\.prototype\b)|\bnew\s*\(\s*Function\b|[(,]\s*Function\s*\)\s*\(|\.\s*(?:then|catch|finally|map|forEach)\s*\(\s*Function\s*\)|(?:(?<![=!<>])=(?!=)(?<!\btype[ \t]+[\w$]+[ \t]*=)|\|\||&&|\?)\s*Function\s*(?:[;,)}\]:]|$)`,
       'gm',
     ),
     langs: ['js'],
@@ -214,7 +214,7 @@ export const DYNAMIC: Pattern[] = [
   {
     rule: 'dynamic-exec',
     message: 'the shell runs a string as code (eval, or a pipe into a shell)',
-    re: /(?<![.\w$-])eval\s+["'$`]|\|\s*(?:sudo\s+)?(?:ba|z|da|k|a)?sh\b/g,
+    re: /(?<![.\w$-])eval\s+["'$`]|\|[ \t]*(?:sudo\s+)?(?:ba|z|da|k|a)?sh\b/g,
     langs: ['sh'],
   },
 ]
@@ -288,7 +288,7 @@ export const SINKS: RegExp[] = [
   /\bnew\s+Worker\s*\(|\bdocument\s*\.\s*write(?:ln)?\s*\(|createElement\s*\(\s*['"`]script|\.\s*(?:innerHTML|outerHTML)\s*=/g,
   /\b(?:file_put_contents|fwrite|fputs|move_uploaded_file|tempnam|curl_exec|fsockopen|stream_socket_client)\s*\(/gi,
   /\b(?:include|require)(?:_once)?\s*\(?\s*\$/gi,
-  /\b(?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|spawn|spawnSync|execFile|execFileSync|fork)\s*\(|(?<![.\w$])(?<!function\s)(?:execSync|exec)\s*\(|\.\s*execSync\s*\(|\b(?:setTimeout|setInterval|setImmediate)\s*\(/g,
+  /\b(?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|spawn|spawnSync|execFile|execFileSync|fork)\s*\(|(?<![.\w$])(?<!function\s)(?:execSync|exec)\s*\(|\.\s*execSync\s*\(|\b(?:setTimeout|setInterval|setImmediate)\s*\((?!\s*(?:async\b|function\b|(?:\([^()]*\)|[\w$]+)\s*=>))/g,
   /\bsubprocess\s*\.\s*\w+\s*\(/g,
 ]
 
@@ -332,7 +332,7 @@ export const BLOBS: Pattern[] = [
     rule: 'encoded-blob',
     message: 'JSFuck, jjencode or aaencode output: code written in a few symbols',
     re: new RegExp(
-      String.raw`(?:[\[\]()!+]\s*){${SYMBOL_RUN_MIN},}|\{\s*___\s*:\s*\+\+\s*[$\w]+\s*,\s*\$\$\$\$\s*:|(?:[$\w]+\.[$_]{2,5}\s*\+\s*){6,}|\xEF\xBE\x9F(?:\xD0\x94|\xCF\x89|\xCE\x98)\xEF\xBE\x9F`,
+      String.raw`(?:[\[\]()!+]\s*){${SYMBOL_RUN_MIN},}|\{\s*___\s*:\s*\+\+\s*[$\w]+\s*,\s*\$\$\$\$\s*:|(?<![$\w])(?:[$\w]+\.[$_]{2,5}\s*\+\s*){6,}|\xEF\xBE\x9F(?:\xD0\x94|\xCF\x89|\xCE\x98)\xEF\xBE\x9F`,
       'g',
     ),
   },
