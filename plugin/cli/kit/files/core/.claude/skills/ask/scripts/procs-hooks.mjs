@@ -144,6 +144,7 @@ export function sessionStart(sys, log, { dir, me }) {
     for (const why of skipped) log(`- ${why}`);
     log("Until then its processes aren't listed, stopped or cleaned up at session end. Tell the person in your first reply, with what it says to do.");
   }
+  worktreeLeftovers(sys, log, { dir, me });
   if (!stale.length) return 0;
   log("### Background processes left running (the process registry)");
   const command = (r) => printable(r.command, { bare: true, max: COMMAND_CHARS, none: "no command" });
@@ -268,6 +269,17 @@ export function findInWorktrees(sys, dir, me, { scope, minAge }) {
 const yes = async (ask, question) => Boolean(ask) && /^y(es)?$/i.test(await ask(`${question} [y/N] `));
 const fail = (log, message, code = 1) => (log(message), code);
 const line = (p) => `- pid ${p.pid} · ${age(p.ms)} · ${p.mem ? `${Math.round(p.mem / 1024)} MB · ` : ""}${basename(p.wt)}${p.cwd.endsWith(" (deleted)") ? " (removed)" : ""} · ${printable(outline(p.args), { bare: true, max: 100, none: "no command" })}`;
+
+// The session-start hook (#843) names the servers and watchers the sweep would take (older than OLDER_HOURS) and the command that
+// clears them. It only lists: where processes run can't be read off Linux, and then it says nothing.
+function worktreeLeftovers(sys, log, { dir, me }) {
+  const scope = repoWorktrees(sys, dir);
+  const { found = [] } = scope.error ? {} : findInWorktrees(sys, dir, me, { scope, minAge: OLDER_HOURS * 3600 });
+  if (!found.length) return;
+  log("### Processes left in worktrees (the process registry)");
+  for (const p of found) log(line(p));
+  log(`Each runs in one of this repo's worktrees and is older than ${OLDER_HOURS} hours. Clear them with \`${SCRIPT} stop worktrees\` (add --yes on Full), and say so in your first reply.`);
+}
 
 /** `stop worktrees`: lists what runs in the worktrees, asks (or takes --yes), stops it, and says what is left. */
 export async function stopWorktrees(sys, log, { dir, me, flags, ask, stopCmd }) {

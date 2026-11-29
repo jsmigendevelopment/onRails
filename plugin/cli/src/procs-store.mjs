@@ -300,3 +300,27 @@ function remember(sys, path) {
     if (!holderProblem(sys, dirname(dirname(indexPath(sys))), true) && !folderProblem(sys, dirname(indexPath(sys)), true)) replace(indexPath(sys), () => JSON.stringify({ registries: next }, null, 2) + "\n");
   } catch { /* the home folder may be read-only in a sandbox */ }
 }
+
+// The machine budget (#843): the [machine] table of docs/profile.toml, else of the home profile. A key that is missing or isn't
+// a number of 0 or more takes its default; 0 turns that limit off.
+export const DEFAULT_BUDGET = { min_free_ram_gb: 4, max_parallel_previews: 2 };
+
+/** One profile's [machine] table as { min_free_ram_gb, max_parallel_previews }, or null when the text has none. */
+export function parseBudget(text) {
+  const body = String(text ?? "").split(/^\[machine\]\s*$/m)[1]?.split(/^\[/m)[0];
+  if (body === undefined) return null;
+  const pick = (key) => {
+    const n = Number(new RegExp(`^[ \\t]*${key}[ \\t]*=[ \\t]*(\\d+(?:\\.\\d+)?)[ \\t]*(?:#.*)?$`, "m").exec(body)?.[1]);
+    return Number.isFinite(n) ? n : DEFAULT_BUDGET[key];
+  };
+  return { min_free_ram_gb: pick("min_free_ram_gb"), max_parallel_previews: Math.floor(pick("max_parallel_previews")) };
+}
+
+/** The budget in force: { ...budget, from }, `from` naming the profile that set it ("the defaults" when neither has a [machine] table). */
+export function readBudget(root, home = homedir()) {
+  for (const [path, from] of [[join(root, "docs", "profile.toml"), "docs/profile.toml"], [join(homeDir(home), "profile.toml"), "~/.onrails/profile.toml"]]) {
+    const budget = parseBudget(readText(path));
+    if (budget) return { ...budget, from };
+  }
+  return { ...DEFAULT_BUDGET, from: "the defaults" };
+}

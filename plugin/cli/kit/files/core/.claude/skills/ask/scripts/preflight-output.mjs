@@ -104,6 +104,14 @@ export function unreadNote(report) {
 }
 
 export const warningLines = (warnings = []) => (warnings.length ? ["", ...warnings.map((w) => `Warning: ${w}`)] : []);
+/** The machine budget's line (#843): free RAM next to the budget, and what to do when it is below. Nothing without a [machine] table. */
+export function machineLines(machine) {
+  if (!machine) return [];
+  const budget = machine.min_free_ram_gb > 0 ? `the budget is ${machine.min_free_ram_gb} GB (${machine.from})` : `no RAM budget (${machine.from})`;
+  const below = machine.below ? ": below the budget. Stop what's left running (`node .agents/skills/ask/scripts/machine.mjs check`), then wait or run fewer in parallel" : "";
+  return ["", `Machine: ${machine.free} GB free; ${budget}${below}.`];
+}
+
 // A PATH folder left off for another user's sake would make "git isn't installed" mislead, so each one is named (#232).
 const unsafeLines = (unsafe = []) => (unsafe.length ? ["", `Left off PATH before the read, as another local user could change what runs from it: ${
   unsafe.map((why) => shown(why, "reason", "a folder that isn't printed")).join("; ")}.`] : []);
@@ -112,7 +120,7 @@ const unsafeLines = (unsafe = []) => (unsafe.length ? ["", `Left off PATH before
 export function render(report) {
   const out = [`Preflight · ${TOOLS[report.tool]} · ${report.checkedAt}`, "", "| Check | Result | Detail |", "|---|---|---|"];
   for (const r of report.results) out.push(`| ${r.label} | ${MARK[r.status]} | ${r.detail.replace(/\s+/g, " ").replaceAll("|", "\\|")} |`);
-  out.push(...unreadNote(report), ...unsafeLines(report.unsafe), ...warningLines(report.warnings));
+  out.push(...unreadNote(report), ...unsafeLines(report.unsafe), ...warningLines(report.warnings), ...machineLines(report.machine));
   const open = report.results.filter((r) => r.status === "fix" || r.status === "blocked");
   const blocked = open.filter((r) => r.status === "blocked");
   if (!open.length) return [...out, "", "Environment: ok."].join("\n");

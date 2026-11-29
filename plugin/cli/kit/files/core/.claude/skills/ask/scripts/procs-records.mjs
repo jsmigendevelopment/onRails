@@ -133,13 +133,18 @@ export function segments(text) {
   const end = (op) => { push(); out.push({ words, op }); words = []; };
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (c === "\\") add(text[++i]); else if (c === "'") {
+    if (c === "\\") {
+      // A backslash before a newline joins the two lines (#843), so `pnpm \` then `dev` is `pnpm dev`.
+      if (text[i + 1] === "\n") i++; else if (text[i + 1] === "\r" && text[i + 2] === "\n") i += 2; else add(text[++i]);
+    } else if (c === "'") {
       const j = text.indexOf("'", i + 1), stop = j < 0 ? text.length : j;
       add(text.slice(i + 1, stop));
       i = stop;
     } else if (c === '"') {
       let part = "";
-      for (i++; i < text.length && text[i] !== '"'; i++) part += text[i] === "\\" && '"\\$`'.includes(text[i + 1] ?? "") ? text[++i] : text[i];
+      for (i++; i < text.length && text[i] !== '"'; i++) {
+        if (text[i] === "\\" && text[i + 1] === "\n") i++; else part += text[i] === "\\" && '"\\$`'.includes(text[i + 1] ?? "") ? text[++i] : text[i];
+      }
       add(part);
     } else if (c === "#" && !has) { while (i + 1 < text.length && text[i + 1] !== "\n") i++; } else if ("\n;()".includes(c)) {
       end(c);
@@ -192,19 +197,27 @@ export const isFlag = (w) => w?.startsWith("-");
 const isAssign = (w) => /^[A-Za-z_]\w*=/.test(w ?? "");
 export const base = (w = "") => w.replace(/\\/g, "/").split("/").pop().replace(/\.(?:cmd|exe|ps1)$/i, "");
 const MAX_TIMEOUT_S = 3600;
+// Words that open or close a compound command, so `do vite preview` and `then pnpm dev` start at the command (#843).
+const RESERVED = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "{", "fi", "done", "esac", "}"]);
+// Wrappers that run what follows, each with the flags that take the next word as their value (`sudo -u bob`, `nice -n 5`).
+const WRAPPERS = { sudo: /^-[ughprCDRTU]$/, doas: /^-[uC]$/, nice: /^-n$/, ionice: /^-[cnpPu]$/, stdbuf: /^-[ioe]$/ };
 const seconds = (t) => parseFloat(t) * ({ s: 1, m: 60, h: 3600 }[t.slice(-1)] ?? 1);
 
 /**
- * A command's real words: no leading VAR=value (kept as assign) and no wrapper such as nohup, env or time. A `timeout`
+ * A command's real words: no leading VAR=value (kept as assign), no wrapper such as nohup, env, time or sudo, and no `if`, `do`, `{`. A `timeout`
  * of an hour or less is reported (timeout: true), since the command it limits ends by itself.
  */
 export function commandWords(raw) {
   let words = dropRedirects(raw), timeout = false;
   const assign = [];
-  for (let guard = 0; words.length && guard < 8; guard++) {
+  for (let guard = 0; words.length && guard < 12; guard++) {
     const w = base(words[0]);
     if (isAssign(words[0])) assign.push(words.shift());
-    else if (["nohup", "setsid", "exec", "time", "command", "builtin"].includes(w)) { words.shift(); while (isFlag(words[0])) words.shift(); } else if (w === "env") {
+    else if (RESERVED.has(words[0])) words.shift();
+    else if (Object.hasOwn(WRAPPERS, w)) {
+      words.shift();
+      while (isFlag(words[0])) { const x = words.shift(); if (WRAPPERS[w].test(x)) words.shift(); }
+    } else if (["nohup", "setsid", "exec", "time", "command", "builtin"].includes(w)) { words.shift(); while (isFlag(words[0])) words.shift(); } else if (w === "env") {
       words.shift();
       while (isFlag(words[0]) || isAssign(words[0])) { const x = words.shift(); if (isAssign(x)) assign.push(x); }
     } else if (w === "timeout") {

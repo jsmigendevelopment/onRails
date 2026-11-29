@@ -137,15 +137,17 @@ const W_TOOLS = new Set(["tsc", "vitest", "rollup", "webpack", "tailwindcss"]);
 const FLAG_TOOLS = new Set(["tsc", "tsx", "node", "ts-node", "bun", "deno", "vitest", "jest", "tailwindcss", "sass", "rollup", "esbuild", "webpack", "parcel", "playwright"]);
 const ALWAYS_LONG = new Set(["nodemon", "ts-node-dev", "http-server", "live-server", "browser-sync", "serve", "sirv", "light-server", "ngrok", "localtunnel", "webpack-dev-server", "fswatch", "watch", "uvicorn", "gunicorn"]);
 const SERVE_WORD = /^(?:dev|serve|server|start|preview|run|s)$/;
-const SERVE_TOOLS = new Set(["astro", "next", "nuxt", "nuxi", "remix", "storybook", "hugo", "jekyll", "mkdocs", "flask", "rails", "workerd"]);
+const SERVE_TOOLS = new Set(["astro", "next", "nuxt", "nuxi", "remix", "storybook", "hugo", "jekyll", "mkdocs", "flask", "rails", "workerd", "expo"]);
 const SERVER_FILE = /^(?:dev|serve|server|preview|watch|serve-static|static-server|dev-server)\.[cm]?[jt]s$/;
 // Commands that end by themselves, so a trailing & or run_in_background on them needs no registry record.
 const SHORT_TOOLS = new Set(["cd", "echo", "printf", "cat", "ls", "pwd", "git", "gh", "curl", "wget", "sleep", "wait", "kill", "true", "false", "test", "[", "mkdir", "rm", "cp", "mv", "touch", "grep", "rg", "sed", "awk", "head", "tail", "sort", "wc", "jq", "find", "xargs", "diff", "tar", "zip", "unzip", "make", "cargo", "go", "mvn", "gradle", "xcodebuild", "pytest", "pip", "pip3", "uv", "bundle", "tsc", "eslint", "prettier", "jest", "vitest", "playwright", "lhci", "lighthouse", "docker", "ps", "lsof", "date", "export", "set", "source", ".", "node", "tsx", "ts-node", "python", "python3", "py", "ruby", "php", "wrangler", "vite", "turbo", "nx", "caddy", "cloudflared", "esbuild", "rollup", "sass", "webpack", "tailwindcss", "parcel", "bun", "deno"]);
 
-// Drops what comes before the tool in `pnpm exec ...` and `npx ...`: flags, and the value of the ones that take one.
+// Drops what comes before the tool in `pnpm exec ...` and `npx ...`: flags, and the value of the ones that take one. A
+// version after the tool's name is not part of it: `npx vite@latest preview` runs vite (#843).
 function afterFlags(words) {
   const rest = [...words];
   while (isFlag(rest[0])) { const x = rest.shift(); if (VALUE_FLAGS.has(x)) rest.shift(); }
+  if (rest.length) rest[0] = rest[0].replace(/(?<=.)@[^@/]*$/, "");
   return rest;
 }
 
@@ -176,9 +178,26 @@ function wranglerDev(rest) {
   return words[0] === "dev" || (words[0] === "pages" && words[1] === "dev");
 }
 
+// `docker compose up` and `docker run -p` stay in the foreground until stopped, unless -d, --detach or --wait hands them back (#843).
+// A `docker run` that publishes no port may be a one-shot, so it only counts when sent to the background.
+const DOCKER_VALUE_FLAGS = new Set(["-f", "--file", "-p", "--project-name", "--profile", "--env-file", "--project-directory", "-H", "--host", "-c", "--context"]);
+function docker(tool, rest) {
+  const words = [];
+  for (let i = 0; i < rest.length && words.length < 2; i++) {
+    if (DOCKER_VALUE_FLAGS.has(rest[i])) i++;
+    else if (!isFlag(rest[i])) words.push(rest[i]);
+  }
+  const [first, second] = tool === "docker-compose" ? ["compose", words[0]] : words;
+  if (rest.some((w) => /^(?:--detach|--wait|--no-start)$|^-[A-Za-z]*d[A-Za-z]*$/.test(w))) return null;
+  if (first === "compose" && second === "up") return { kind: "long", name: "docker compose up" };
+  if (first !== "run") return null;
+  return rest.some((w) => /^(?:--publish(?:-all)?(?:=.*)?|-P|-p\S*)$/.test(w)) ? { kind: "long", name: "docker run -p" } : { kind: "unknown", name: "docker run" };
+}
+
 function serverOrWatcher(tool, rest) {
   const sub = rest.find((w) => !isFlag(w)), long = (name) => ({ kind: "long", name });
   if (ALWAYS_LONG.has(tool)) return long(tool);
+  if (tool === "docker" || tool === "docker-compose") return docker(tool, rest);
   if (tool === "tail") return rest.some((w) => /^-(?!-)[^-]*[fF]|^--follow/.test(w)) ? long("tail -f") : null;
   if (/^python[\d.]*$|^py$/.test(tool)) return rest.some((w, i) => w === "-m" && /^(?:http\.server|SimpleHTTPServer)$/.test(rest[i + 1] ?? "")) ? long("http.server") : null;
   if (tool === "php") return rest.includes("-S") ? long("php -S") : null;
