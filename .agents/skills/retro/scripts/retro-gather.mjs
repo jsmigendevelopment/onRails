@@ -26,14 +26,25 @@ const median = (xs) => {
   return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
 };
 
+const ISO = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)?)?$/;
+
+/** A full ISO date (2026-11-28) or date and time (2026-11-28T12:00Z) as milliseconds. NaN for anything else, so Date.parse never guesses ("5 " is May 2001 to it) and a day that does not exist (02-31) is no date. */
+export function parseIso(text) {
+  const m = ISO.exec(text);
+  if (!m) return NaN;
+  const [year, month, day, hour = 0, minute = 0, second = 0] = m.slice(1).map(Number);
+  const day0 = new Date(Date.UTC(year, month - 1, day));
+  if (day0.getUTCMonth() !== month - 1 || day0.getUTCDate() !== day || hour > 23 || minute > 59 || second > 59) return NaN;
+  return Date.parse(text);
+}
+
 /** A time as milliseconds: 4h, 2d, 1w, today, week, or an ISO time. NaN when it is none of those (a bare number has no unit, so it is not guessed). */
 export function parseTime(text, now) {
   const rel = /^(\d+)([hdw])$/.exec(text);
   if (rel) return now - Number(rel[1]) * { h: HOUR, d: 24 * HOUR, w: 7 * 24 * HOUR }[rel[2]];
-  if (/^\d+$/.test(text)) return NaN;
   if (text === "week") return now - 7 * 24 * HOUR;
   if (text === "today") return Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate());
-  return Date.parse(text);
+  return parseIso(text);
 }
 
 /** The label names of an issue: objects with a name, plain strings, or one string. Anything else is no label. */
@@ -164,11 +175,12 @@ export function main(argv) {
   if (!opts) return process.stderr.write(`${USAGE}\n(--scope is a short lower-case name, like thread, run, window or project)\n`), 2;
   try {
     if (opts.since && /^\d+$/.test(opts.since)) return process.stderr.write(`--since ${opts.since} has no unit: write ${opts.since}h (hours), ${opts.since}d (days) or ${opts.since}w (weeks), or an ISO time\n`), 2;
-    const now = opts.now ? Date.parse(opts.now) : Date.now();
+    const now = opts.now ? parseIso(opts.now) : Date.now();
     const transcript = opts.transcript ? readTranscript(opts.transcript) : null;
-    const from = parseTime(opts.since ?? (transcript?.first ?? "7d"), now);
-    const to = opts.until ? Date.parse(opts.until) : (transcript?.last ? Math.max(now, Date.parse(transcript.last)) : now);
-    if (![now, from, to].every(Number.isFinite) || from >= to) return process.stderr.write(`${USAGE}\n(the times must be real and --since before --until)\n`), 2;
+    // A transcript's own first time was already read by Date.parse in readTranscript; only what the person typed is held to the strict form.
+    const from = opts.since === undefined && transcript?.first ? Date.parse(transcript.first) : parseTime(opts.since ?? "7d", now);
+    const to = opts.until ? parseIso(opts.until) : (transcript?.last ? Math.max(now, Date.parse(transcript.last)) : now);
+    if (![now, from, to].every(Number.isFinite) || from >= to) return process.stderr.write(`${USAGE}\n(the times must be full ISO times, like 2026-11-28 or 2026-11-28T12:00:00Z, and --since before --until)\n`), 2;
     if (transcript && opts["owners-out"]) writeFileSync(opts["owners-out"], transcript.owner.map((m, n) => `## ${n + 1}\n${m}\n`).join("\n"));
     const data = gather({ scope: opts.scope, window: { from, to }, dir: resolve(opts.dir ?? "."), now, transcript,
       prs: opts.prs ? readList(opts.prs) : null, issues: opts.issues ? readList(opts.issues) : null });
