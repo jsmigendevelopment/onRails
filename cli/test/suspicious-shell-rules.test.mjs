@@ -119,6 +119,11 @@ test("AC-882-4: WHEN a file is 1 MB of blanks, newlines or tabs, or of one word 
 // -c or -e string after a download pipe fails when it names stdin, reads fd 0 or names a word that runs code.
 test("AC-882-1: WHEN padding inside the command after a download pipe fills the 400-character window before a terminator THEN it fails at that line", () => {
   assert.deepEqual(byFile(["padding.sh"]), rows("padding.sh", [3, 4, 5, 6, 7, 8, 9]).sort());
+  // The review's own 300 backslash line ends, built from the fixture's 210 so the fixture stays under the size limit.
+  const dir = tmp("onrails-suspicious-");
+  const text = readFileSync(join(ROOT, FAIL, "padding.sh"), "latin1").replace("\\\n", "\\\n".repeat(91));
+  writeFileSync(join(dir, "padding.sh"), text);
+  assert.deepEqual(found(scan(dir).err), rows("padding.sh", [3, 4, 5, 6, 7, 8, 9]).sort());
 });
 
 test("AC-882-1: WHEN a -c or -e string after a download pipe names stdin, reads fd 0 or runs code THEN it fails at that line, parse-only strings included", () => {
