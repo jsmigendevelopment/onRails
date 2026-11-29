@@ -52,7 +52,7 @@ cd cli && npm run bundle && npm test
 
 The CLI tests need Node 22.12 or later. To run one test file, from `cli/`: `node --require ./test/safe-path-preload.mjs --test test/<file>`. The `--require` gives it the same safe `PATH` as `npm test`, so it never runs your real `claude` or `codex`.
 
-If you changed a script, run `node --check <file>` and its `--dry-run`. If you changed a pack, run its `pnpm check` and `pnpm test:e2e` on a clean install.
+If you changed a script, run `node --check <file>` and its `--dry-run`. If you changed a pack, run its `pnpm check` and `pnpm test:e2e` on a clean install. Install a pack's dependencies in a copy outside the repo, never in `stacks/` of this clone: its `preinstall` guard stops a plain `pnpm install` there, so lefthook can't write a git hook into this repo's `.git`. `--ignore-scripts` also works.
 
 Never weaken a test to make it pass. If a test looks wrong, say why in the pull request.
 
