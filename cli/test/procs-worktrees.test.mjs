@@ -7,7 +7,7 @@ import { spawn, spawnSync } from "./child.mjs";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEtime, realSys } from "../src/procs-sys.mjs";
-import { worktreeOf } from "../src/procs-worktrees.mjs";
+import { worktreeOf } from "../src/procs-hooks.mjs";
 import { safePath, tmp } from "./helpers.mjs";
 import { AGENT, SCRIPT, STALE, fakeSys, inRepo, records, repoAt, run, signals, stamp } from "./procs-fake.mjs";
 

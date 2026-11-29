@@ -8,9 +8,9 @@
 //   node procs.mjs list [--mine] [--json]           age, owner and whether it's alive, CPU, memory, stale
 //   node procs.mjs stop <id|mine|stale|all|pid> [--yes] [--grace <s>]   TERM to its group or tree, KILL after 5 s
 //   node procs.mjs stop worktrees [--in <folder>] [--older <hours>] [--yes]   what runs inside this repo's kit worktrees
-//        (or one worktree, any age), registered or not; lists it, asks, stops it (procs-worktrees.mjs, #842)
+//        (or one worktree, any age), registered or not; lists it, asks, stops it (procs-hooks.mjs, #842)
 //   node procs.mjs guard                            the PreToolUse hook: blocks a long-running Bash command that isn't
-//                                                   started through `start`, and prints the command to use (procs-longrun.mjs)
+//                                                   started through `start`, and prints the command to use (procs-stop.mjs)
 //   node procs.mjs pause [<id>...]                  this session's records stay, marked paused, until
 //                                                   [workflow] pause_hours (2) pass or the session ends
 //   node procs.mjs resume                           back from a pause
@@ -27,13 +27,11 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ensureWatcher, printable, readGuard, reap, sessionEnd, sessionStart, watch } from "./procs-hooks.mjs";
+import { ensureWatcher, printable, readGuard, reap, sessionEnd, sessionStart, stopWorktrees, watch } from "./procs-hooks.mjs";
 import { MINUTE, SCRIPT, age, iso, newId, newRecord, survey, whoAmI } from "./procs-records.mjs";
 import { FIX, askAgain, fixable, homeDir, logFor, registryPath, untrusted, update } from "./procs-store.mjs";
-import { GRACE_S, NO_LIST, floor, forget, guarded, stopRecords } from "./procs-stop.mjs";
-import { guardMessage } from "./procs-longrun.mjs";
+import { GRACE_S, NO_LIST, floor, forget, guardMessage, guarded, stopRecords } from "./procs-stop.mjs";
 import { realSys } from "./procs-sys.mjs";
-import { stopWorktrees } from "./procs-worktrees.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const PAUSE_HOURS = 2;

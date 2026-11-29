@@ -4,7 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
-import { guardMessage, longRunning, registryCommand, segments } from "../src/procs-longrun.mjs";
+import { segments } from "../src/procs-records.mjs";
+import { guardMessage, longRunning, registryCommand } from "../src/procs-stop.mjs";
 import { main } from "../src/procs.mjs";
 import { safePath, tmp } from "./helpers.mjs";
 import { SCRIPT, fakeSys, repoFile } from "./procs-fake.mjs";

@@ -1,8 +1,9 @@
 // How the process registry (procs.mjs) stops a process: one check before every signal, then TERM to its
 // group or tree, and KILL after the grace to what's left. The registry is a file, so no record is trusted
-// as written: it never signals anything it didn't start. No dependencies.
+// as written: it never signals anything it didn't start. It also says which Bash commands must start through the
+// registry (the PreToolUse guard, #842). No dependencies.
 // The master copy is scripts/procs-stop.mjs in the kit; sync-skills.mjs copies it next to procs.mjs.
-import { findAgent, sameStart } from "./procs-records.mjs";
+import { base, commandWords, findAgent, isFlag, sameStart, segments } from "./procs-records.mjs";
 import { update } from "./procs-store.mjs";
 
 export const GRACE_S = 5;
@@ -119,4 +120,145 @@ export async function stopRecords(sys, recs, { grace = GRACE_S, also = [], blind
 /** Drops records from whichever registry holds each. */
 export function forget(sys, recs) {
   for (const path of new Set(recs.map((r) => r.path))) update(sys, path, (procs) => procs.filter((r) => !recs.some((x) => x.id === r.id && x.path === path)));
+}
+
+// Which Bash commands must go through the registry (#842), for the PreToolUse guard (procs.mjs guard). A server, a watcher,
+// or a background command that is not known to end is blocked with the exact `procs.mjs start` line to use.
+// A package script that serves or watches never ends; one that builds, checks or installs does.
+const LONG_SCRIPT = /^(?:dev|start|serve|preview|watch|storybook|develop)(?::\S+)?$|:(?:dev|watch|serve|preview|start)$/;
+const SHORT_SCRIPT = /^(?:test|build|check|lint|typecheck|type-check|format|fmt|ci|knip|dupes|icons|e2e|lhci|bundle|sync|generate|migrate|seed|clean|prepare|prepack|install|i|add|remove|rm|update|up|upgrade|audit|outdated|why|list|ls|pack|version|deploy|new)(?::\S+)?$/;
+const PM = new Set(["pnpm", "npm", "yarn", "bun", "deno"]);
+const VALUE_FLAGS = new Set(["--filter", "-F", "--dir", "-C", "--prefix", "--workspace", "--cwd", "-p", "--package", "-c"]);
+const LONG_FLAG = /^(?:--watch(?:All)?(?:=(?!(?:false|0|no)$).*)?|--hot|--serve(?:=.*)?|--ui)$/;
+// -w is watch for these tools; for jest it is --maxWorkers and for prettier --write.
+const W_TOOLS = new Set(["tsc", "vitest", "rollup", "webpack", "tailwindcss"]);
+const FLAG_TOOLS = new Set(["tsc", "tsx", "node", "ts-node", "bun", "deno", "vitest", "jest", "tailwindcss", "sass", "rollup", "esbuild", "webpack", "parcel", "playwright"]);
+const ALWAYS_LONG = new Set(["nodemon", "ts-node-dev", "http-server", "live-server", "browser-sync", "serve", "sirv", "light-server", "ngrok", "localtunnel", "webpack-dev-server", "fswatch", "watch", "uvicorn", "gunicorn"]);
+const SERVE_WORD = /^(?:dev|serve|server|start|preview|run|s)$/;
+const SERVE_TOOLS = new Set(["astro", "next", "nuxt", "nuxi", "remix", "storybook", "hugo", "jekyll", "mkdocs", "flask", "rails"]);
+const SERVER_FILE = /^(?:dev|serve|server|preview|watch|serve-static|static-server|dev-server)\.[cm]?[jt]s$/;
+// Commands that end by themselves, so a trailing & or run_in_background on them needs no registry record.
+const SHORT_TOOLS = new Set(["cd", "echo", "printf", "cat", "ls", "pwd", "git", "gh", "curl", "wget", "sleep", "wait", "kill", "true", "false", "test", "[", "mkdir", "rm", "cp", "mv", "touch", "grep", "rg", "sed", "awk", "head", "tail", "sort", "wc", "jq", "find", "xargs", "diff", "tar", "zip", "unzip", "make", "cargo", "go", "mvn", "gradle", "xcodebuild", "pytest", "pip", "pip3", "uv", "bundle", "tsc", "eslint", "prettier", "jest", "vitest", "playwright", "lhci", "lighthouse", "docker", "ps", "lsof", "date", "export", "set", "source", ".", "node", "tsx", "ts-node", "python", "python3", "py", "ruby", "php", "wrangler", "vite", "turbo", "nx", "caddy", "cloudflared", "esbuild", "rollup", "sass", "webpack", "tailwindcss", "parcel", "bun", "deno"]);
+
+// Drops what comes before the tool in `pnpm exec ...` and `npx ...`: flags, and the value of the ones that take one.
+function afterFlags(words) {
+  const rest = [...words];
+  while (isFlag(rest[0])) { const x = rest.shift(); if (VALUE_FLAGS.has(x)) rest.shift(); }
+  return rest;
+}
+
+/** What a command's words are: { kind: "long", name } for a server or watcher, "short" when known to end, else "unknown". */
+export function classify(words, depth = 0) {
+  if (!words.length) return { kind: "short" };
+  const tool = base(words[0]), rest = words.slice(1);
+  if (["bash", "sh", "zsh", "dash", "ksh"].includes(tool) && depth < 3) {
+    const c = rest.findIndex((w) => /^-[a-z]*c$/.test(w));
+    if (c >= 0 && rest[c + 1] !== undefined) return worst(commands(rest[c + 1], depth + 1).map((s) => (s.timeout ? { kind: "short" } : s.found)));
+  }
+  if (tool === "node" && rest.some((w) => /(?:^|[\\/])procs\.mjs$/.test(w))) return { kind: "short", name: "procs" };
+  if (PM.has(tool)) return packageManager(tool, rest, depth);
+  if (["npx", "pnpx", "bunx"].includes(tool)) return classify(afterFlags(rest), depth);
+  const found = serverOrWatcher(tool, rest);
+  if (found) return found;
+  return SHORT_TOOLS.has(tool) ? { kind: "short" } : { kind: "unknown", name: tool };
+}
+
+function serverOrWatcher(tool, rest) {
+  const sub = rest.find((w) => !isFlag(w)), long = (name) => ({ kind: "long", name });
+  if (ALWAYS_LONG.has(tool)) return long(tool);
+  if (tool === "tail") return rest.some((w) => /^-(?!-)[^-]*[fF]|^--follow/.test(w)) ? long("tail -f") : null;
+  if (/^python[\d.]*$|^py$/.test(tool)) return rest.some((w, i) => w === "-m" && /^(?:http\.server|SimpleHTTPServer)$/.test(rest[i + 1] ?? "")) ? long("http.server") : null;
+  if (tool === "php") return rest.includes("-S") ? long("php -S") : null;
+  if (tool === "vite" || tool === "parcel") return ["build", "optimize", "init", "create"].includes(sub) ? null : long(`${tool} ${sub ?? ""}`.trim());
+  if (SERVE_TOOLS.has(tool)) return SERVE_WORD.test(sub ?? "") ? long(`${tool} ${sub}`) : null;
+  if (tool === "caddy") return ["run", "file-server"].includes(sub) ? long(`caddy ${sub}`) : null;
+  if (tool === "webpack" && sub === "serve") return long("webpack serve");
+  if (tool === "cloudflared") return sub === "tunnel" ? long("cloudflared tunnel") : null;
+  if (tool === "wrangler") return rest.includes("dev") ? long("wrangler dev") : null;
+  if (tool === "playwright" && ["show-report", "show-trace"].includes(sub)) return long(`playwright ${sub}`);
+  if (["vitest", "tsx"].includes(tool) && sub === "watch") return long(`${tool} watch`);
+  const file = rest.find((w) => SERVER_FILE.test(base(w)));
+  if (["node", "tsx", "ts-node", "bun", "deno"].includes(tool) && file) return long(`${tool} ${base(file)}`);
+  const flag = rest.find((w) => LONG_FLAG.test(w) || (w === "-w" && W_TOOLS.has(tool)));
+  return flag && FLAG_TOOLS.has(tool) ? long(`${tool} ${flag}`) : null;
+}
+
+function packageManager(tool, rest, depth) {
+  const args = [];
+  for (let i = 0; i < rest.length; i++) {
+    if (VALUE_FLAGS.has(rest[i])) i++;
+    else if (!isFlag(rest[i])) args.push(rest[i]);
+  }
+  let [first, ...more] = args;
+  if (["run", "run-script", "task"].includes(first)) [first, ...more] = more;
+  else if (["exec", "dlx", "x"].includes(first)) return classify(afterFlags(rest.slice(rest.indexOf(first) + 1)), depth);
+  if (!first) return { kind: "short" };
+  if (LONG_SCRIPT.test(first)) return { kind: "long", name: `${tool} ${first}` };
+  if (SERVER_FILE.test(base(first))) return { kind: "long", name: `${tool} ${base(first)}` };
+  if (SHORT_SCRIPT.test(first)) return { kind: "short" };
+  const flag = rest.find((w) => LONG_FLAG.test(w));
+  return flag ? { kind: "long", name: `${tool} ${flag}` } : { kind: "unknown", name: `${tool} ${first}` };
+}
+
+const RANK = { long: 2, unknown: 1, short: 0 };
+const worst = (all) => all.reduce((a, b) => (RANK[b.kind] > RANK[a.kind] ? b : a), { kind: "short" });
+
+/** Every command of text: { found: { kind, name }, argv, assign, op, timeout }. */
+export function commands(text, depth = 0) {
+  return segments(text).map(({ words, op }) => {
+    const { words: argv, timeout, assign } = commandWords(words);
+    return { found: classify(argv, depth), argv, assign, op, timeout };
+  });
+}
+
+/**
+ * Whether a Bash call must go through the registry: null to let it run, or { name, argv, assign, dir } for the command
+ * that must. It blocks a server or watcher (unless a timeout of an hour or less limits it), anything not known to end
+ * that has a trailing `&`, and, for run_in_background, anything not known to end. dir is the last `cd` before it.
+ */
+export function longRunning(command, { background = false } = {}) {
+  let dir = null;
+  for (const s of commands(String(command ?? ""))) {
+    if (base(s.argv[0]) === "cd") { dir = s.argv.find((w, i) => i > 0 && !isFlag(w)) ?? null; continue; }
+    const { kind, name } = s.found;
+    if (!s.timeout && (kind === "long" || (kind === "unknown" && (s.op === "&" || background)))) {
+      return { kind, name: name ?? base(s.argv[0]), argv: s.argv, assign: s.assign, dir };
+    }
+  }
+  return null;
+}
+
+// A word safe to paste into a shell as it is, else single-quoted.
+const quote = (w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
+
+/** The exact registry command for a command longRunning found, ready to paste. script is `node <path to procs.mjs>`. */
+export function registryCommand(found, script) {
+  const start = `${script} start --why "<why you need it>" --until "<when it stops>" --for 120 -- `;
+  const env = found.assign.length ? ["env", ...found.assign] : [];
+  return `${found.dir ? `cd ${quote(found.dir)} && ` : ""}${start}${[...env, ...found.argv].map(quote).join(" ")}`;
+}
+
+// A Bash tool call's command. Codex may send an argv list such as ["bash", "-lc", "<command>"].
+function callCommand(input) {
+  const c = input?.command;
+  if (Array.isArray(c)) return c.length >= 3 && /^-[a-z]*c$/.test(c.at(-2)) ? c.at(-1) : c.join(" ");
+  return typeof c === "string" ? c : null;
+}
+
+/**
+ * The PreToolUse hook's answer for one tool call (the hook's JSON): the reason to block it, or null to let it run.
+ * Only shell tools are looked at. script is `node <path to procs.mjs>`.
+ */
+export function guardMessage(call, script) {
+  const input = call?.tool_input, command = callCommand(input);
+  if (command === null || (call.tool_name && !/^(?:bash|shell|local_shell|exec_command)$/i.test(call.tool_name))) return null;
+  const found = longRunning(command, { background: input.run_in_background === true });
+  if (!found) return null;
+  const why = found.kind === "long" ? `\`${found.name}\` is a long-running command`
+    : `\`${found.name}\` is started in the background and isn't known to end by itself`;
+  return [`Blocked, and nothing ran: ${why}. AGENTS.md rule 15: start every dev server, preview, watcher and background process through the registry, so it is stopped when its task is done.`,
+    "Run this instead (it starts it in the background, records it, and stops it after 2 hours at most). Fill in --why and --until:",
+    `  ${registryCommand(found, script)}`,
+    `Its first line names the id. When you are done with it, stop it: ${script} stop <id>`,
+    `It ends by itself? Run it in the foreground, without & or run_in_background, or limit it: timeout 300 <command>`].join("\n");
 }
