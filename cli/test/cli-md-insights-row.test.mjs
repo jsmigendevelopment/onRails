@@ -16,6 +16,7 @@ test("AC-801-1: WHEN cli/CLI.md is read THEN it has a row for `npx onrails insig
   assert.match(summary[0], /`--json <file>`/);
   assert.match(summary[0], /Exit 2/);
   assert.match(summary[0], /calls no API/);
+  assert.match(summary[0], /`node_modules`/, "the row names what --all skips");
   const lines = CLI_MD.split("\n");
   assert.equal(lines[lines.indexOf(summary[0]) + 1], rows.find((row) => row.includes("--week")), "the summary row comes right before the --week row");
 });
