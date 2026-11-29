@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-11-29T05:31:40.489Z",
+  "issue": null,
+  "pr": 828,
+  "sha": "ccf792f51b18e1c31cb1ce489440d7ee50f2de48",
+  "job": "build",
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "outcome": "finished",
+  "usage_before": "unknown",
+  "usage_after": "unknown",
+  "usage_from": "not readable from the cloud session",
+  "started": "2026-11-29T05:24:00Z",
+  "ended": "2026-11-29T05:31:37Z"
+}
