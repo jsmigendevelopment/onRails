@@ -50,7 +50,7 @@ export function allowTouches(files) {
     const { filename, patch } = file;
     if (typeof patch !== "string") continue;
     const lines = patch.split("\n");
-    if (DOMAIN_LIST.test(filename) && lines.some((l) => l[0] === "+" || l[0] === "-")) touches.push(`${filename}: changes the allowed-domains list`);
+    if ((DOMAIN_LIST.test(filename) || DOMAIN_LIST.test(file.previous_filename ?? "")) && lines.some((l) => l[0] === "+" || l[0] === "-")) touches.push(`${filename}: changes the allowed-domains list`);
     if (isProse(file)) continue;
     for (const hunk of hunks(lines)) {
       const allows = hunk.filter((l) => l.allow).map((l) => l.at);

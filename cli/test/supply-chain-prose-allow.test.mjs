@@ -55,6 +55,12 @@ test("AC-869-6: WHEN a code file is renamed to a prose name, or a prose file to 
   assert.doesNotMatch(lane("notes.md", changelogPair, "OLD.md"), /^Lane: risky/m, "prose renamed to prose");
 });
 
+test("AC-869-8: WHEN the allowed-domains list is renamed to a prose name THEN the lane stays risky", () => {
+  const out = lane("notes.md", patch("-example.com", "+evil.com", " suspicious-code-allow"), "allowed-domains.txt");
+  assert.match(out, /^Lane: risky\b.*allowed-domains/m);
+  assert.doesNotMatch(out, /Lane: standard/);
+});
+
 test("AC-869-7: WHEN a prose file names the token and a code file's allow is added in the same pull request THEN the lane is risky", () => {
   const out = rules({ files: [["CHANGELOG.md", 1, 0, "", "modified", changelogPair], ["src/run.js", 1, 0, "", "modified", patch("+" + ALLOW)]] }).stdout;
   assert.match(out, /^Lane: risky\b.*src\/run\.js/m);
