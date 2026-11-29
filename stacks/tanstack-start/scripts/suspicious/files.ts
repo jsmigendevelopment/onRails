@@ -94,11 +94,11 @@ function scanFile(path: string, rel: string): Finding[] {
       },
     ]
   }
-  const bytes = readFileSync(path)
-  // A binary has a NUL byte early. Code that PHP or a browser would run does not get that way out: a NUL
-  // in front of `<?php` is how a file hides from a scan that skips binaries.
-  if (!langOf(rel) && bytes.subarray(0, NUL_SCAN_BYTES).includes(0)) return []
-  return scanText(rel, bytes.toString('latin1'))
+  const text = readFileSync(path).toString('latin1')
+  // A binary has a NUL byte early. A file with a code extension or a `#!` line is code whatever its bytes: a NUL in
+  // front of `<?php` or past a shebang is how a file hides from a scan that skips binaries.
+  if (!langOf(rel, text) && text.slice(0, NUL_SCAN_BYTES).includes('\0')) return []
+  return scanText(rel, text)
 }
 
 /** Scans every file under `root`, minus the paths in `excluded` (relative to `root`, a file or a folder). */

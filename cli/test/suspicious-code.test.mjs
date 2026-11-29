@@ -103,6 +103,19 @@ const EXPECTED = {
   "builtins.py": ["2 dynamic-exec"],
   "data-uri.html": ["2 dynamic-exec"],
   "encoded-command.ps1": ["2 dynamic-exec"],
+  // Round 1 of the review: child_process through a module object or an alias, a timer given a call, eval and Function
+  // used as values, files with no code extension, and the symbol encoders.
+  "child-process.mjs": ["1 dynamic-exec", "2 dynamic-exec", "2 decode-then-run", "4 dynamic-exec", "6 dynamic-exec", "8 dynamic-exec", "10 dynamic-exec", "11 dynamic-exec", "12 dynamic-exec"],
+  "timer-call.js": ["1 dynamic-exec", "1 decode-then-run", "2 dynamic-exec", "2 decode-then-run", "3 dynamic-exec", "4 decode-then-run"],
+  "eval-value.js": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => `${n} dynamic-exec`),
+  "function-value.js": [1, 2, 3, 4, 5, 6, 7].map((n) => `${n} dynamic-exec`),
+  "encoders.js": [1, 2, 3, 4].map((n) => `${n} encoded-blob`),
+  "tool-node": ["2 dynamic-exec"],
+  "tool-python": ["3 dynamic-exec", "4 dynamic-exec"],
+  "tool-sh": ["2 dynamic-exec", "2 decode-then-run", "3 dynamic-exec"],
+  "config.json": ["2 dynamic-exec", "3 dynamic-exec", "4 dynamic-exec"],
+  "legacy.es": ["1 dynamic-exec"],
+  "legacy.coffee": ["1 dynamic-exec"],
 };
 
 test("AC-838-4: WHEN a file hides code another way (multi-line, global, timer, shell, blob, escapes) THEN it fails at that line", () => {
@@ -120,6 +133,46 @@ test("AC-838-4: WHEN a code file has a NUL byte in front of its code THEN it is 
   writeFileSync(join(dir, "nul-before-code.php"), bad);
   writeFileSync(join(dir, "data.bin"), bad);
   assert.deepEqual(found(scan(dir).err), ["nul-before-code.php:2 dynamic-exec"]);
+});
+
+test("AC-838-4: WHEN a file has no code extension THEN a shebang, a .husky hook or a <?php tag picks its rules, and a NUL byte never hides a script", () => {
+  const dir = tmp("onrails-suspicious-");
+  const bad = `${"ev"}${"al"}(code)`;
+  mkdirSync(join(dir, ".husky"));
+  writeFileSync(join(dir, ".husky/pre-commit"), "npx run-it | bash\n");
+  writeFileSync(join(dir, "page.tpl"), "<?php\n$out = `ls $dir`;\n");
+  writeFileSync(join(dir, "hidden"), `#!/usr/bin/env node\n${"\0".repeat(100)}\n${bad}\n`);
+  writeFileSync(join(dir, "plain.bin"), `${"\0".repeat(100)}${bad}\n`);
+  assert.deepEqual(found(scan(dir).err).sort(), [".husky/pre-commit:1 dynamic-exec", "hidden:3 dynamic-exec", "page.tpl:2 dynamic-exec"]);
+});
+
+test("AC-838-5: WHEN an allow comment trails code THEN it clears its own line only, and on a line of its own it clears the next one", () => {
+  const dir = tmp("onrails-suspicious-");
+  const allow = `${"suspicious-code-"}allow dynamic-exec: reviewed https://github.com/example-org/example-app/pull/7`;
+  const bad = `${"ev"}${"al"}(code)`;
+  writeFileSync(join(dir, "own-line.js"), `${bad} // ${allow}\n`);
+  writeFileSync(join(dir, "above.js"), `  /* ${allow} */\n${bad}\n`);
+  assert.equal(scan(dir).status, 0);
+  assert.ok(found(scan(FAIL).err).includes("allow-trailing.js:2 dynamic-exec"));
+});
+
+test("AC-838-6: WHEN code only looks like the new patterns THEN it passes: regex exec beside child_process, callbacks in timers, the words eval and Function in prose", () => {
+  const dir = tmp("onrails-suspicious-");
+  writeFileSync(join(dir, "ok.ts"), [
+    "import { spawn } from 'node:child_process'",
+    "const m = re.exec(text)",
+    "setTimeout(() => done(), 10)",
+    "setTimeout(resolve, 100)",
+    "setTimeout(done.bind(null), 5)",
+    "setTimeout(async () => { await x() }, 5)",
+    "// fails on code that runs a string (eval, the Function constructor): eval is the word, not a call",
+    "type Handler = Function | undefined",
+    "const ok = typeof eval === 'function'",
+    "const dots = '[](){}!+'",
+    "",
+  ].join("\n"));
+  const r = scan(dir);
+  assert.equal(r.status, 0, r.err);
 });
 
 test("AC-838-5: WHEN a use carries an allow comment that names its rule and links a review THEN it passes, and the review is listed", () => {

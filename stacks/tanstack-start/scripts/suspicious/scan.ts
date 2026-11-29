@@ -9,6 +9,7 @@ import {
   BLOBS,
   DECODERS,
   DYNAMIC,
+  execAliasPatterns,
   OBFUSCATOR_NAMES,
   OBFUSCATOR_NAMES_MIN,
   type Pattern,
@@ -41,6 +42,8 @@ const EXTENSIONS: Record<string, Lang> = {
   mts: 'js',
   cts: 'js',
   tsx: 'js',
+  es: 'js',
+  es6: 'js',
   html: 'js',
   htm: 'js',
   vue: 'js',
@@ -52,16 +55,36 @@ const EXTENSIONS: Record<string, Lang> = {
   php4: 'php',
   php5: 'php',
   php7: 'php',
+  php8: 'php',
+  pht: 'php',
   phtml: 'php',
   phar: 'php',
   inc: 'php',
   py: 'py',
   pyw: 'py',
+  // A `.pth` file in site-packages runs any line that starts with `import`.
+  pth: 'py',
+  sh: 'sh',
+  bash: 'sh',
+  zsh: 'sh',
 }
 
-/** The language a file's extension says, if it says one. */
-export const langOf = (file: string): Lang | undefined =>
-  EXTENSIONS[file.split('.').pop()?.toLowerCase() ?? '']
+// The interpreter a `#!` line names, for a file with no extension that says what it is (`bin/tool`).
+const SHEBANGS: [RegExp, Lang][] = [
+  [/\b(?:node|nodejs|bun|deno|tsx|ts-node)\b/, 'js'],
+  [/\bpython[\d.]*\b|\bpypy\d*\b/, 'py'],
+  [/\bphp[\d.]*\b/, 'php'],
+  [/\b(?:ba|z|da|k|a)?sh\b/, 'sh'],
+]
+
+/** The language a file's extension says, else its `#!` line, a `.husky` hook being shell. A `.husky` hook is shell. Unknown: `undefined`. */
+export function langOf(file: string, text: string): Lang | undefined {
+  const byName = EXTENSIONS[file.split('.').pop()?.toLowerCase() ?? '']
+  if (byName) return byName
+  if (/(?:^|\/)\.husky\//.test(file)) return 'sh'
+  const first = /^#![^\n]*/.exec(text)?.[0]
+  return first ? SHEBANGS.find(([re]) => re.test(first))?.[1] : undefined
+}
 
 interface Hit {
   index: number
@@ -71,8 +94,9 @@ interface Hit {
 
 function hits(text: string, patterns: Pattern[], lang: Lang | undefined): Hit[] {
   const found: Hit[] = []
-  for (const { rule, message, re, langs } of patterns) {
-    if (langs && (!lang || !langs.includes(lang))) continue
+  for (const { rule, message, re, langs, known } of patterns) {
+    // A file of unknown language (a `.json`, a `.coffee`) gets every pattern but the loose ones: it may be anything.
+    if (langs && (lang ? !langs.includes(lang) : known)) continue
     // A match can start on punctuation or a blank before its name (`.` then a new line, then `execSync`): the line is the name's.
     for (const m of text.matchAll(re))
       found.push({ index: m.index + Math.max(0, m[0].search(/[A-Za-z_$]/)), rule, message })
@@ -145,28 +169,34 @@ function obfuscatorHit(text: string): Hit[] {
   ]
 }
 
-/** Review links by line: an allow comment covers its own line and the next one. */
+/** What may stand in front of an allow comment on a line of its own: the comment's opener. */
+const ALONE = /^\s*(?:\/\/+|\/\*+|\*+|#+|<!--|--|;+)?\s*$/
+
+/** Review links by line: an allow comment covers its own line, and the next one too when it is on a line by itself. */
 function allowances(text: string, lineOf: (offset: number) => number): Map<string, string> {
   const allowed = new Map<string, string>()
   for (const m of text.matchAll(ALLOW)) {
     const line = lineOf(m.index)
-    for (const covered of [line, line + 1]) allowed.set(`${covered}:${m[1]}`, m[2] ?? '')
+    const before = text.slice(text.lastIndexOf('\n', m.index - 1) + 1, m.index)
+    for (const covered of ALONE.test(before) ? [line, line + 1] : [line])
+      allowed.set(`${covered}:${m[1]}`, m[2] ?? '')
   }
   return allowed
 }
 
 /** Every finding in one file, in line order, each marked `allowedBy` when an allow comment clears it. */
 export function scanText(file: string, text: string): Finding[] {
-  const lang = langOf(file)
+  // A file with no known extension or `#!` line that holds `<?php` is PHP.
+  const lang = langOf(file, text) ?? (/<\?(?:php|=)/i.test(text) ? 'php' : undefined)
   const lineOf = lineIndex(text)
-  const dynamic = hits(text, DYNAMIC, lang)
+  const dynamic = hits(text, [...DYNAMIC, ...execAliasPatterns(text)], lang)
   const sinkLines = [
     ...dynamic,
     ...SINKS.flatMap((re) => [...text.matchAll(re)].map((m) => ({ index: m.index }))),
   ].map((h) => lineOf(h.index))
   const chains = DECODERS.flatMap((re) => [...text.matchAll(re)])
     .filter((m) => sinkLines.some((sink) => Math.abs(sink - lineOf(m.index)) <= CHAIN_LINES))
-    .map((m): Hit => ({ index: m.index, rule: 'decode-then-run', message: `${RULES['decode-then-run']}` }))
+    .map((m): Hit => ({ index: m.index, rule: 'decode-then-run', message: RULES['decode-then-run'] }))
   const all = [
     ...dynamic,
     ...chains,

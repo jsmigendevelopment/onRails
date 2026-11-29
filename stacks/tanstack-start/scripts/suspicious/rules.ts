@@ -4,14 +4,17 @@
 // Messages have no parentheses after a function name, so this file passes its own scan.
 
 export type RuleId = 'dynamic-exec' | 'decode-then-run' | 'encoded-blob'
-/** The language a pattern is limited to, by file extension. No `langs` means every scanned file. */
-export type Lang = 'js' | 'php' | 'py'
+/** The language a pattern is limited to, by file extension or shebang. No `langs` means every scanned file; a file whose
+ * language is unknown (a `.json`, a hook with no extension) gets every pattern of every language. */
+export type Lang = 'js' | 'php' | 'py' | 'sh'
 
 export interface Pattern {
   rule: RuleId
   message: string
   re: RegExp
   langs?: Lang[]
+  /** Too loose for a file whose language is unknown (a `.yml`, a template): it runs only when the language is known. */
+  known?: true
 }
 
 export const RULES: Record<RuleId, string> = {
@@ -28,6 +31,7 @@ export const HEX_ARRAY_MIN = 32
 export const ESCAPE_RUN_MIN = 16
 export const WORD_ESCAPES_MIN = 4
 export const OBFUSCATOR_NAMES_MIN = 5
+export const SYMBOL_RUN_MIN = 200
 
 // A first argument that is a plain string with nothing built into it: `"git status"`. A single or double quote holds
 // no value in JavaScript or Python (a `$` is a letter); in PHP a double quote does (`"ls $dir"`). A backtick holds `${}`.
@@ -40,6 +44,8 @@ const NOT_FIXED_PHP = `(?!\\s)(?!${FIXED_PHP})`
 // child_process.exec takes a string, so a call that starts with an array is somebody's own `exec` helper.
 const NOT_FIXED_OR_LIST = String.raw`(?!\s)(?![\[]|${FIXED})`
 
+// The child_process module named in a string: `'child_process'`, `"node:child_process"`.
+const CP = String.raw`['"\`](?:node:)?child_process['"\`]`
 const SHELL = String.raw`['"\`](?:ba|z|da|k|c)?sh['"\`]\s*,\s*\[\s*['"\`]-[a-z]*c['"\`]\s*,\s*`
 
 /** Spaces and block comments, which JavaScript and PHP allow between a name and its parenthesis. */
@@ -61,7 +67,12 @@ export const DYNAMIC: Pattern[] = [
     message: 'eval runs a string as code',
     re: new RegExp(String.raw`(?<![.\w$])${spelled('eval')}${GAP}(?:\?\.${GAP})?\(`, 'gi'),
   },
-  { rule: 'dynamic-exec', message: 'indirect eval', re: /\(\s*0\s*,\s*eval\s*\)|=\s*eval\s*[;,)]/g },
+  {
+    rule: 'dynamic-exec',
+    message: 'eval used as a value (call, apply, bind, a parenthesised call, an argument or an assignment)',
+    // Targeted: a bare `eval` would flag comments that use the word. A `(`, `,` or `=` right beside it is code.
+    re: /(?<![.\w$])eval\s*(?:\.\s*(?:call|apply|bind)\b|\)\s*\()|[\w$]\(\s*eval\s*[,)]|\[\s*eval\s*\]\s*\[|(?:=|\|\||&&|\?)\s*eval\s*(?:[;,)}\]:]|$)|:\s*eval\s*\}/gm,
+  },
   {
     rule: 'dynamic-exec',
     message: 'eval through a global object',
@@ -77,8 +88,8 @@ export const DYNAMIC: Pattern[] = [
     rule: 'dynamic-exec',
     message: 'the Function constructor builds code from a string',
     re: new RegExp(
-      String.raw`\bnew\s+${spelled('Function')}(?![\w$])|(?<![.\w$])${spelled('Function')}${GAP}\(|\b(?:window|globalThis|self|this)\s*\.\s*Function\b|\bReflect\s*\.\s*(?:apply|construct)\s*\(\s*(?:eval|Function)\b`,
-      'g',
+      String.raw`\bnew\s+${spelled('Function')}(?![\w$])|(?<![.\w$])${spelled('Function')}${GAP}\(|\b(?:window|globalThis|self|this)\s*\.\s*Function\b|\bReflect\s*\.\s*(?:apply|construct)\s*\(\s*(?:eval|Function)\b|(?<![.\w$])Function\s*\.\s*(?:call|apply|bind)\b|\bnew\s*\(\s*Function\b|[(,]\s*Function\s*\)\s*\(|\.\s*(?:then|catch|finally|map|forEach)\s*\(\s*Function\s*\)|(?:=|\|\||&&|\?)\s*Function\s*(?:[;,)}\]:]|$)`,
+      'gm',
     ),
     langs: ['js'],
   },
@@ -90,8 +101,9 @@ export const DYNAMIC: Pattern[] = [
   },
   {
     rule: 'dynamic-exec',
-    message: 'a timer given a string runs it as code',
-    re: /\b(?:setTimeout|setInterval|setImmediate)\s*\(\s*(?:['"`]|[\w$.]+\s*\+)/g,
+    message: 'a timer given a string or the result of a call runs it as code',
+    // A function literal, an arrow, `async` and `x.bind(...)` are callbacks; any other call may hand back a string.
+    re: /\b(?:setTimeout|setInterval|setImmediate)\s*\(\s*(?:\\*['"`]|[\w$.]+\s*\+|(?!(?:function|async|await|new)\b)(?![\w$.]*\.bind\s*\()[\w$.]+\s*\()/g,
     langs: ['js'],
   },
   {
@@ -104,7 +116,7 @@ export const DYNAMIC: Pattern[] = [
     rule: 'dynamic-exec',
     message: 'a shell command built from a string',
     re: new RegExp(
-      String.raw`(?<![.\w$])(?<!function\s|\b(?:pnpm|npm|yarn|bun|npx)\s+)(?:exec|execSync)\s*\(\s*${NOT_FIXED_OR_LIST}|\.\s*execSync\s*\(\s*${NOT_FIXED_OR_LIST}|\b(?:child_process|childProcess|cp)\s*\.\s*exec\s*\(\s*${NOT_FIXED_OR_LIST}|${SHELL}${NOT_FIXED}|\bshell\s*:\s*true\b`,
+      String.raw`(?<![.\w$])(?<!function\s|\b(?:pnpm|npm|yarn|bun|npx)\s+)(?:exec|execSync)\s*\(\s*${NOT_FIXED_OR_LIST}|\.\s*execSync\s*\(\s*${NOT_FIXED_OR_LIST}|\b(?:child_process|childProcess|cp)\s*\.\s*exec\s*\(\s*${NOT_FIXED_OR_LIST}|(?:require|import)\s*\(\s*${CP}\s*\)\s*\)?\s*\.\s*exec\s*\(\s*${NOT_FIXED_OR_LIST}|${SHELL}${NOT_FIXED}|\bshell\s*:\s*true\b`,
       'g',
     ),
     langs: ['js'],
@@ -138,10 +150,18 @@ export const DYNAMIC: Pattern[] = [
     rule: 'dynamic-exec',
     message: 'a shell command built from a string',
     re: new RegExp(
-      String.raw`(?<![\w$>:])(?:system|shell_exec|passthru|popen|proc_open|pcntl_exec|exec)\s*\(\s*${NOT_FIXED_PHP}|\`[^\`\n]*\$[^\`\n]*\``,
+      String.raw`(?<![\w$>:])(?:system|shell_exec|passthru|popen|proc_open|pcntl_exec|exec)\s*\(\s*${NOT_FIXED_PHP}`,
       'gi',
     ),
     langs: ['php'],
+    known: true,
+  },
+  {
+    rule: 'dynamic-exec',
+    message: 'a backtick command with a variable in it',
+    re: /`[^`\n]*\$[^`\n]*`/g,
+    langs: ['php'],
+    known: true,
   },
   {
     rule: 'dynamic-exec',
@@ -167,6 +187,7 @@ export const DYNAMIC: Pattern[] = [
     message: 'exec, compile or __import__ builds or loads code from a string',
     re: /(?<![.\w])(?:exec|compile|__import__)\s*\(/g,
     langs: ['py'],
+    known: true,
   },
   {
     rule: 'dynamic-exec',
@@ -189,7 +210,63 @@ export const DYNAMIC: Pattern[] = [
     re: /\b(?:pickle|cPickle|marshal|dill)\s*\.\s*loads?\s*\(/g,
     langs: ['py'],
   },
+  // Shell scripts and hooks (a `.husky` hook, a file with a shell shebang), and any file whose language is unknown.
+  {
+    rule: 'dynamic-exec',
+    message: 'the shell runs a string as code (eval, or a pipe into a shell)',
+    re: /(?<![.\w$-])eval\s+["'$`]|\|\s*(?:sudo\s+)?(?:ba|z|da|k|a)?sh\b/g,
+    langs: ['sh'],
+  },
 ]
+
+/**
+ * Patterns for the names a file gives `child_process` (`import * as c`, `const child = require(...)`) or its `exec`
+ * (`import { exec as run }`, `const { exec: run } = require(...)`): a call through one that is not a fixed command.
+ */
+export function execAliasPatterns(text: string): Pattern[] {
+  if (!text.includes('child_process')) return []
+  const modules = new Set<string>()
+  const functions = new Set<string>()
+  const load = String.raw`(?:from\s+${CP}|=\s*\(?\s*(?:await\s+)?(?:require|import)\s*\(\s*${CP}\s*\))`
+  const binds: [RegExp, Set<string>][] = [
+    [new RegExp(String.raw`\bimport\s+(?:\*\s+as\s+)?([\w$]+)\s+from\s+${CP}`, 'g'), modules],
+    [
+      new RegExp(String.raw`([\w$]+)\s*=\s*\(?\s*(?:await\s+)?(?:require|import)\s*\(\s*${CP}\s*\)`, 'g'),
+      modules,
+    ],
+    [
+      new RegExp(String.raw`import\s*\(\s*${CP}\s*\)\s*\.\s*then\s*\(\s*\(?\s*([\w$]+)\s*\)?\s*=>`, 'g'),
+      modules,
+    ],
+    [
+      new RegExp(String.raw`\{[^{}]*?\b(?:execSync|exec)\s*(?:as|:)\s*([\w$]+)[^{}]*\}\s*${load}`, 'g'),
+      functions,
+    ],
+  ]
+  for (const [re, names] of binds) for (const m of text.matchAll(re)) names.add(m[1] ?? '')
+  const any = (names: Set<string>) =>
+    `(?:${[...names].map((n) => n.replaceAll('$', String.raw`\$`)).join('|')})`
+  const message = 'a shell command built from a string, called through a name for child_process or its exec'
+  const found: Pattern[] = []
+  if (modules.size)
+    found.push({
+      rule: 'dynamic-exec',
+      message,
+      langs: ['js'],
+      re: new RegExp(
+        String.raw`(?<![.\w$])${any(modules)}\s*\.\s*(?:execSync|exec)\s*\(\s*${NOT_FIXED_OR_LIST}`,
+        'g',
+      ),
+    })
+  if (functions.size)
+    found.push({
+      rule: 'dynamic-exec',
+      message,
+      langs: ['js'],
+      re: new RegExp(String.raw`(?<![.\w$])${any(functions)}\s*\(\s*${NOT_FIXED_OR_LIST}`, 'g'),
+    })
+  return found
+}
 
 /** Calls that turn encoded text back into data. Alone they are fine; near a sink they are a decode-then-run chain. */
 export const DECODERS: RegExp[] = [
@@ -211,7 +288,7 @@ export const SINKS: RegExp[] = [
   /\bnew\s+Worker\s*\(|\bdocument\s*\.\s*write(?:ln)?\s*\(|createElement\s*\(\s*['"`]script|\.\s*(?:innerHTML|outerHTML)\s*=/g,
   /\b(?:file_put_contents|fwrite|fputs|move_uploaded_file|tempnam|curl_exec|fsockopen|stream_socket_client)\s*\(/gi,
   /\b(?:include|require)(?:_once)?\s*\(?\s*\$/gi,
-  /\b(?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|spawn|spawnSync|execFile|execFileSync|fork)\s*\(/g,
+  /\b(?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|spawn|spawnSync|execFile|execFileSync|fork)\s*\(|(?<![.\w$])(?<!function\s)(?:execSync|exec)\s*\(|\.\s*execSync\s*\(|\b(?:setTimeout|setInterval|setImmediate)\s*\(/g,
   /\bsubprocess\s*\.\s*\w+\s*\(/g,
 ]
 
@@ -247,6 +324,17 @@ export const BLOBS: Pattern[] = [
     rule: 'encoded-blob',
     message: 'a word spelled with character codes',
     re: /\bfromCharCode\s*\(\s*(?:\d+\s*,\s*){3,}\d+|(?:\bchr\s*\(\s*(?:\d+|0x[0-9a-f]+)\s*\)\s*\.\s*){3,}\bchr\s*\(/gi,
+  },
+  // Output of the online JavaScript encoders, which has no `eval` or `Function` in it: JSFuck is only `[]()!+`, jjencode
+  // is a `$` object with members like `$_$$` and `___`, aaencode is Japanese emoticon faces
+  // made of halfwidth katakana marks (the text is read as latin1, so the pattern is their UTF-8 bytes).
+  {
+    rule: 'encoded-blob',
+    message: 'JSFuck, jjencode or aaencode output: code written in a few symbols',
+    re: new RegExp(
+      String.raw`(?:[\[\]()!+]\s*){${SYMBOL_RUN_MIN},}|\{\s*___\s*:\s*\+\+\s*[$\w]+\s*,\s*\$\$\$\$\s*:|(?:[$\w]+\.[$_]{2,5}\s*\+\s*){6,}|\xEF\xBE\x9F(?:\xD0\x94|\xCF\x89|\xCE\x98)\xEF\xBE\x9F`,
+      'g',
+    ),
   },
 ]
 
