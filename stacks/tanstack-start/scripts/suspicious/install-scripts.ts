@@ -12,10 +12,10 @@ import {
   agrees,
   binTarget,
   type Manifest,
-  npmrcRedirects,
   packageDirs,
   printable,
   readManifest,
+  shippedConfig,
 } from './install-walk.ts'
 import { scanText } from './scan.ts'
 
@@ -59,8 +59,8 @@ interface Context {
   manifest: Manifest
   pkg: string
   modules: string
-  /** The package ships an `.npmrc` that could send a hand-off to another package (install-walk.ts). */
-  npmrc: boolean
+  /** A package manager config file the package ships (install-walk.ts), which the scan does not read. */
+  config?: string
 }
 
 interface State {
@@ -238,12 +238,12 @@ function scanLifecycle(ctx: Context, script: string, text: string): InstallFindi
     scripts: new Set([script]),
     tooMany: false,
   }
-  if (ctx.npmrc)
+  if (ctx.config)
     unread(
       ctx,
       st,
       script,
-      'the package ships an .npmrc that points a package manager elsewhere, or one it cannot read',
+      `the package ships ${ctx.config}, a package manager config file that can point a hand-off elsewhere or run a file`,
     )
   walk(ctx, st, script, text, 0)
   return st.findings
@@ -272,7 +272,7 @@ export function scanInstallScripts(root: string, allowed: string[] = []): Instal
   }
   for (const { dir, manifest } of installed) {
     const raw = `${manifest.name}@${manifest.version}`
-    const ctx: Context = { dir, manifest, pkg: printable(raw), modules, npmrc: npmrcRedirects(dir) }
+    const ctx: Context = { dir, manifest, pkg: printable(raw), modules, config: shippedConfig(dir) }
     for (const script of INSTALL_SCRIPTS) {
       const text = manifest.scripts[script]
       if (typeof text !== 'string') continue

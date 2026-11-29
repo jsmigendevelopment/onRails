@@ -46,6 +46,9 @@ const OTHER_PACKAGE_FLAGS = new Set([
 /** Commands that move to another folder or run what their input names, which the reader cannot follow. */
 const ELSEWHERE = new Set(['cd', 'pushd', 'popd', 'xargs'])
 const FIND_RUNS = new Set(['-exec', '-execdir', '-ok', '-okdir'])
+/** Wrapper flags that take the next word as their value, and those that move or build the command. */
+const WRAPPER_VALUE_FLAGS = new Set(['-n', '-u', '-g', '-a', '--unset', '--adjustment', '--user', '--group'])
+const WRAPPER_MOVES = new Set(['-C', '--chdir', '-S', '--split-string'])
 const OTHER_PACKAGE_SUBS = new Set(['workspace', 'workspaces', 'recursive', 'r'])
 const PM_BUILTINS = new Set([
   'install', 'i', 'add', 'remove', 'rm', 'uninstall', 'update', 'up', 'upgrade', 'rebuild', 'rb', 'dedupe',
@@ -226,6 +229,20 @@ function command(tokens: Token[]): Step[] {
   return [...envSteps(tokens), ...commandSteps(tokens)]
 }
 
+/**
+ * Where a wrapper's flags end (`command -p`, `nice -n 1`, `env -i`, `time -p`, `sudo -u x`), so the head word is the
+ * command it runs; `null` for `env -C` / `--chdir` and `-S` / `--split-string`, which move or build the command.
+ */
+function wrapperFlags(tokens: Token[], from: number): number | null {
+  let i = from
+  for (let t = tokens[i]; t?.value.startsWith('-'); t = tokens[i]) {
+    const flag = t.value.split('=')[0] ?? ''
+    if (WRAPPER_MOVES.has(flag) || t.dynamic) return null
+    i += WRAPPER_VALUE_FLAGS.has(t.value) ? 2 : 1
+  }
+  return i
+}
+
 /** `cd`, `pushd`, `popd`, `xargs` and a `find` that runs what it finds. */
 const elsewhere = (name: string, args: Token[]): boolean =>
   ELSEWHERE.has(name) || (name === 'find' && args.some((a) => FIND_RUNS.has(a.value)))
@@ -237,7 +254,10 @@ function commandSteps(tokens: Token[]): Step[] {
   }
   skipAssignments()
   while (WRAPPERS.has(tokens[i]?.value ?? '')) {
-    i++
+    const after = wrapperFlags(tokens, i + 1)
+    if (after === null)
+      return [unread('runs a command in another folder or from a string through a wrapper flag')]
+    i = after
     skipAssignments()
   }
   const head = tokens[i]

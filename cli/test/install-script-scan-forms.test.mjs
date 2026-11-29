@@ -128,7 +128,7 @@ test("AC-847-5: WHEN a script moves with cd or pushd, or runs commands through x
   assert.equal(withPostinstall("find . -name x", files).status, 0, "find without -exec runs nothing");
 });
 
-test("AC-847-5: WHEN --userconfig, --globalconfig or a shipped .npmrc could point npm elsewhere THEN it fails closed, and an .npmrc with other settings passes", () => {
+test("AC-847-5: WHEN --userconfig, --globalconfig or a shipped .npmrc could point npm elsewhere THEN it fails closed, and so does an .npmrc with only other settings", () => {
   for (const line of ["npm run a --userconfig ./x", "npm --globalconfig=./x run a", "pnpm --userconfig ./x a"]) {
     const r = withPostinstall(line);
     assert.equal(r.status, 1, line);
@@ -139,7 +139,8 @@ test("AC-847-5: WHEN --userconfig, --globalconfig or a shipped .npmrc could poin
     assert.equal(r.status, 1, npmrc);
     assert.deepEqual(found(r.err), ["demo-flags@1.0.0 postinstall scripts-not-read"], npmrc);
   }
-  assert.equal(withPostinstall("npm run a", { ".npmrc": "fund=false\naudit=false\n" }).status, 0);
+  // Fix round 2: any shipped .npmrc fails closed, so one with only other settings fails too (stricter than round 1).
+  assert.equal(withPostinstall("npm run a", { ".npmrc": "fund=false\naudit=false\n" }).status, 1);
   const linked = tmp("onrails-install-forms-");
   const pkg = put(linked, "node_modules/demo-flags", { name: "demo-flags", version: "1.0.0", scripts: { postinstall: "npm run a", a: "echo ok" } });
   writeFileSync(join(linked, "outside-npmrc"), "fund=false\n");

@@ -64,11 +64,15 @@ function binEntries(name: string, bin: unknown): [string, unknown][] {
     })
 }
 
+/** The file npm links for a bin target: `/bin/tool`, `../bin/tool`, `bin\\tool` and `.\\bin\\tool` are all `bin/tool`. */
+const binTargetPath = (file: string): string => posix.join('/', file.replace(/\\/g, '/')).slice(1)
+
 function binsOf(name: string, bin: unknown): Record<string, string> {
   const found: Record<string, string> = Object.create(null) as Record<string, string>
   for (const [key, file] of binEntries(name, bin)) {
     const as = binName(String(key))
-    if (as && typeof file === 'string') found[as] = file
+    const target = typeof file === 'string' ? binTargetPath(file) : ''
+    if (as && target) found[as] = target
   }
   return found
 }
@@ -87,12 +91,14 @@ export function readManifest(dir: string): Manifest | null | undefined {
     const given = json.scripts && typeof json.scripts === 'object' ? json.scripts : {}
     const scripts = Object.assign(Object.create(null), given) as Record<string, unknown>
     const dirs = json.directories as Record<string, unknown> | undefined
-    const binDir = !json.bin && typeof dirs?.bin === 'string' ? dirs.bin : undefined
+    const bin = binsOf(name, json.bin)
+    // npm reads `directories.bin` when no usable bin is left after it normalises them (`{}`, `true`, `{"a": 5}`).
+    const binDir = !Object.keys(bin).length && typeof dirs?.bin === 'string' ? dirs.bin : undefined
     return {
       name,
       version: text(json.version),
       main: typeof json.main === 'string' ? json.main : undefined,
-      bin: binsOf(name, json.bin),
+      bin,
       binDir,
       scripts,
     }
@@ -113,28 +119,32 @@ export function binTarget(m: Manifest, word: string): { file: string } | { folde
   return m.binDir === undefined ? undefined : { folder: m.binDir }
 }
 
+/** Files a package manager reads from the folder a hand-off runs in: settings, hooks it runs, its own workspace root. */
+const CONFIG_FILES = [
+  '.npmrc',
+  '.pnpmfile.cjs',
+  '.pnpmfile.mjs',
+  'pnpm-workspace.yaml',
+  '.yarnrc',
+  '.yarnrc.yml',
+  '.yarn',
+]
+
 /**
- * Whether the package ships an `.npmrc` that npm or pnpm would read for a hand-off from its folder and that points
- * them elsewhere (`prefix`, `workspace`, another config file), or one the scan cannot read (a link, not a file).
+ * The first package manager config file the package ships, if any. A registry tarball never holds an `.npmrc`
+ * (`npm pack` leaves it out), and any of these can point a hand-off elsewhere or run a file (`.pnpmfile.cjs`,
+ * `yarnPath`, `script-shell`), so the scan reads none of them and fails closed on all.
  */
-export function npmrcRedirects(dir: string): boolean {
-  const path = join(dir, '.npmrc')
-  try {
-    if (!lstatSync(path).isFile()) return true
-  } catch {
-    // No `.npmrc`: nothing to read.
-    return false
-  }
-  let text: string
-  try {
-    text = readFileSync(path, 'utf8')
-  } catch {
-    // A file that is there and cannot be read could say anything.
-    return true
-  }
-  return /^\s*(prefix|workspaces?|w|dir|userconfig|globalconfig|global|location|include-workspace-root)\s*=/im.test(
-    text,
-  )
+export function shippedConfig(dir: string): string | undefined {
+  return CONFIG_FILES.find((name) => {
+    try {
+      lstatSync(join(dir, name))
+      return true
+    } catch {
+      // Not there: nothing to read.
+      return false
+    }
+  })
 }
 
 /**
