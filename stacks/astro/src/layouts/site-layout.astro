@@ -1,0 +1,74 @@
+---
+import { isPreview, site } from "../site.config.mjs";
+import "../styles/site.css";
+
+interface Props {
+  title?: string;
+  description?: string;
+  canonicalPath?: string;
+  type?: "website" | "article";
+  noindex?: boolean;
+}
+
+const {
+  title,
+  description = site.description,
+  canonicalPath,
+  type = "website",
+  noindex = false,
+} = Astro.props;
+const pageTitle = title ? `${title} · ${site.title}` : site.title;
+const canonical = canonicalPath
+  ? new URL(canonicalPath, Astro.site)
+  : undefined;
+const shareImage = canonical
+  ? new URL(site.shareImage.path, Astro.site)
+  : undefined;
+---
+
+<!doctype html>
+<html lang="en" data-theme={site.theme} data-mode={site.mode}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{pageTitle}</title>
+    <meta name="description" content={description} />
+    {canonical && <link rel="canonical" href={canonical} />}
+    {(isPreview || noindex) && (
+      <meta name="robots" content="noindex, nofollow" />
+    )}
+    <meta property="og:site_name" content={site.title} />
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content={type} />
+    {canonical && <meta property="og:url" content={canonical} />}
+    {shareImage && <meta property="og:image" content={shareImage} />}
+    {shareImage && (
+      <meta property="og:image:alt" content={site.shareImage.alt} />
+    )}
+    <link rel="icon" href="/favicon.png" type="image/png" />
+    <link rel="stylesheet" href="/theme.css" />
+    <link
+      rel="alternate"
+      type="application/rss+xml"
+      title={site.title}
+      href="/rss.xml"
+    />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">
+      Skip to content
+    </a>
+    <header class="site-header">
+      <nav class="wrapper site-nav" aria-label="Site">
+        <a class="wordmark" href="/">
+          {site.title}
+        </a>
+        <a href="/rss.xml">RSS</a>
+      </nav>
+    </header>
+    <main id="main" class="wrapper" tabindex="-1">
+      <slot />
+    </main>
+  </body>
+</html>

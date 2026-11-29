@@ -24,7 +24,7 @@ The platform comes first, because everything else depends on it.
    | Backend not on Workers | **Go backend** with a TypeScript web frontend (TanStack Start) that calls it | The owner's rule; a small fast binary that runs long jobs and holds connections on any host | TypeScript on Workers; Python with FastAPI (`stacks/python-fastapi/PACK.md`) when the work needs Python libraries |
 
    No Go pack yet (#356): a Go pick takes the **No pack** path below.
-4. **Framework and language.**
+4. **Framework and language.** For a content-site pitch (marketing site, portfolio, blog or docs), offer the [Astro stack pack](https://github.com/jsmigendevelopment/onrails/tree/main/stacks/astro) first during `/idea`. If chosen, apply it in slice 0 with `npx onrails add astro` and follow the pack README.
 5. **UI kit and styling.** Always pick one. Without one, the AI invents its own components and the UI drifts.
 6. **Architecture and folders:** a modular monolith with feature modules in a module-based folder structure (see `templates/architecture.md` in the `idea` skill). Also pick the path alias (`@/`), and a generator that makes a new module from the example one (`pnpm new:module <name>`), so agents copy the shape instead of inventing it.
 7. **API pattern:** controller → service → repository/client, with one composition root. Also pick the wire style.

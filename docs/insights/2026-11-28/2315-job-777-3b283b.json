@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-11-28T23:15:20.527Z",
+  "issue": 633,
+  "pr": 777,
+  "sha": "579001d720ad106e06de8b8f908fd7e29ecda3b0",
+  "job": "build",
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "unknown",
+  "outcome": "finished",
+  "usage_before": "unknown",
+  "usage_after": "unknown",
+  "usage_from": "not shown in this session",
+  "model_from": "the session shows the model id but no effort level"
+}

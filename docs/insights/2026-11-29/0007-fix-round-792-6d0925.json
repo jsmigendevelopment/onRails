@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "kind": "fix-round",
+  "at": "2026-11-29T00:07:30.952Z",
+  "issue": null,
+  "pr": 792,
+  "sha": null,
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "fixed": 5
+}

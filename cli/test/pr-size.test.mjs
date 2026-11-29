@@ -315,7 +315,7 @@ exec "$REAL_GIT" "$@"
   const env = safeEnv({ HOME: home, XDG_CONFIG_HOME: join(home, ".config"), OTHER_OWNER: owned ? "/nonexistent" : root, FAKE_GIT_LOG: log, REAL_GIT: join(git(fakes, "--exec-path").trim(), "git"), GIT_CONFIG_COUNT: undefined, GIT_CONFIG_PARAMETERS: undefined, ...extra(home) }, { bins: [join(fakes, "bin")] });
   const r = spawnSync(process.execPath, [join(dir, SCRIPTS, "pr-size.mjs"), "--base", "main"], { cwd: dir, encoding: "utf8", env });
   const calls = existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => line.split("\t")) : [];
-  const control = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: dir, encoding: "utf8", env: { ...env, GIT_CONFIG_GLOBAL: "/dev/null" } });
+  const control = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: dir, encoding: "utf8", env: { ...env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } }); // no system config either: a runner's /etc/gitconfig can hold safe.directory=* (#779)
   return { ...r, root, calls, control };
 }
 

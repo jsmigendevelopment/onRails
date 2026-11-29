@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-11-29T03:13:59.406Z",
+  "issue": 803,
+  "pr": 810,
+  "sha": "726d453981fe04cb08e889a50da50d3c64aff43b",
+  "job": "review-code",
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "unknown",
+  "outcome": "fail",
+  "send_back": "review-must",
+  "started": "2026-11-29T03:07:00Z",
+  "usage_before": "unknown",
+  "usage_after": "unknown",
+  "usage_from": "not readable from a sub-agent session"
+}

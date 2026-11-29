@@ -11,6 +11,7 @@ import { doctorFix } from "../src/fix.mjs";
 import { initGlobal } from "../src/global.mjs";
 import { offerHomeMove } from "../src/home.mjs";
 import { init } from "../src/init.mjs";
+import { main as insights } from "../src/insights.mjs";
 import { main as runs } from "../src/insights-runs.mjs";
 import { main as weekly } from "../src/insights-week.mjs";
 import { lesson } from "../src/lesson-check.mjs";
@@ -88,6 +89,10 @@ Usage:
                                           refuse a kit lesson that isn't a closed record of known-safe
                                           values, or one with the project's own terms (the current repo
                                           by default). Reads local files only. Exit 0 accepted, 1 refused
+  npx onrails insights [dir | --all <folder>] [--since <yyyy-mm-dd>] [--json <file>]
+                                          print where onRails wastes time or quality, from docs/insights/:
+                                          review rejections, fix rounds, wasted checks, time and usage per
+                                          merge. --all reads every onRails repo under a folder (3 levels)
   npx onrails insights --week [<yyyy-Www>] [dir]
                                           print a week's report from the insights records (last full
                                           week by default): runs, send-backs, sizes, escalations, usage
@@ -108,11 +113,8 @@ async function main(argv) {
   if (argv[0] === "preflight") return preflight(argv.slice(1));
   // lesson check reads its own flags (--project takes a value). It is read-only and never offers the home-folder move.
   if (argv[0] === "lesson" && !argv.includes("--help") && !argv.includes("-h")) return lesson(argv.slice(1));
-  // insights --week reads its own flags (a week and a folder). It only reads the records (#381).
-  if (argv[0] === "insights" && !argv.includes("--help") && !argv.includes("-h")) {
-    if (!argv.includes("--week")) return console.error("Usage: npx onrails insights --week [<yyyy-Www>] [dir]"), 2;
-    return weekly(argv.slice(1));
-  }
+  // insights reads its own flags. --week is the weekly report (#381); otherwise the summary (#339). Both only read the records.
+  if (argv[0] === "insights" && !argv.includes("--help") && !argv.includes("-h")) return (argv.includes("--week") ? weekly : insights)(argv.slice(1));
   // runs reads its own flags (#129). It only reads the records.
   if (argv[0] === "runs" && !argv.includes("--help") && !argv.includes("-h")) return runs(argv.slice(1));
   // ps reads its own flags (--stop takes a value), and asks on the terminal before it stops a PID it didn't record.

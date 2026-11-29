@@ -6,6 +6,7 @@
  * required status check and the Actions tab (#227).
  */
 const HIT = /workflow|github actions|\bCI\b|\bgh run\b|required status checks?|Actions tab/i;
+const HITS = new RegExp(HIT.source, `${HIT.flags}g`);
 // Names that hold the word but aren't GitHub Actions: Lighthouse CI (`pnpm lhci`, run locally), npm's clean install, a
 // tool's `--ci` flag, the profile's `[workflow]` table, this kit ("a repo that uses this workflow", its old name),
 // Cloudflare's and Expo's own Workflows products, the Claude Code Workflow tool, the TanStack pack's Access service
@@ -102,12 +103,13 @@ export function badMentions(text) {
       const mergeBan = afterColon || sentence.search(MERGE_BAN) >= 0;
       afterColon = mergeBan && sentence.endsWith(":");
       for (const c of clauses(sentence)) {
-        const hit = HIT.exec(c);
-        if (!hit) continue;
-        // In a sentence that bans a merge, a negation after the hit says what CI's state is ("Never merge if CI hasn't
-        // passed"), so only the clause up to the hit is judged (#387).
-        const judged = mergeBan ? c.slice(0, hit.index + hit[0].length) : c;
-        if (negated(judged, mergeBan) || LOCAL.test(c) || optsIn(c)) continue;
+        const hits = [...c.matchAll(HITS)];
+        if (!hits.length) continue;
+        // In a sentence that bans a merge, a negation after a hit says what CI's state is ("Never merge if CI hasn't
+        // passed"), so only the clause up to that hit is judged (#387). Every hit is judged and one that isn't negated
+        // fails the clause, so a hit the code scan keeps can only add to what is refused (#614).
+        const bare = hits.some((hit) => !negated(mergeBan ? c.slice(0, hit.index + hit[0].length) : c, mergeBan));
+        if (!bare || LOCAL.test(c) || optsIn(c)) continue;
         out.push(c.trim());
       }
     }
@@ -318,10 +320,11 @@ function codeText(source, path) {
 }
 
 // In code text, a lowercase `ci` is the docs/stack.md key or part of a file name, never the service: a backticked `ci`,
-// a hyphenated name (`ci-mode.ts`, `preflight-ci.mjs`) or a quoted value of the key (`ci = "…"`, `ci = "actions-later"`).
-// Any other lowercase `ci` ("// wait for ci", "// wait for ci = done") is read. `ci = "actions"` and `ci = "local"`
-// stay, since they say which mode a line runs on (#451).
-const CI_KEY = /(?:(?<=[`-])ci\b|\bci(?=-)|\bci(?= = "))(?! = "(?:actions|local)")/g;
+// a hyphenated name (`ci-mode.ts`, `preflight-ci.mjs`) or the key's two quoted forms that name no mode (`ci = "…"`,
+// `ci = "actions-later"`). Any other lowercase `ci` ("// wait for ci", "// wait for ci = done", "// wait for ci =
+// "done"") is read. `ci = "actions"` and `ci = "local"` stay, since they say which mode a line runs on. LOCAL matches
+// without regard to case, so a `ci = "Local"` that isn't the mode's exact spelling is swapped as before (#451, #614).
+const CI_KEY = /(?:(?<=[`-])ci\b|\bci(?=-)|\bci(?= = "(?:…|actions-later|[Ll][Oo][Cc][Aa][Ll])"))(?! = "(?:actions|local)")/g;
 // A message's plural mark, as in `file(s)`, opens no clause.
 const PLURAL = /\(s\)/g;
 

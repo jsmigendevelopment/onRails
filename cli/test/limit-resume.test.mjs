@@ -44,3 +44,29 @@ for (const base of COPIES) {
     assert.match(note, /restart message/);
   });
 }
+
+// #692: the note names each in-flight helper session, and is written when the limit warning shows, not at the stop.
+for (const base of COPIES) {
+  test(`AC-692-3: WHEN coordinate's rules are read in ${base} THEN the resume note names each in-flight helper session by id and branch (AC-692-1)`, () => {
+    const { limit, reset } = rules(base);
+    const named = sentences(limit).find((s) => /by id and branch/.test(s));
+    assert.ok(named, "a sentence names the sessions in the note");
+    assert.match(named, /Name each in-flight helper session/);
+    assert.match(named, /lists no child sessions of its own/);
+    assert.match(named, /the only place that says which/);
+    const missing = sentences(reset).find((s) => /the list doesn't show/.test(s));
+    assert.ok(missing, "a sentence covers a session the note names that the list lacks");
+    assert.match(missing, /start a fresh one on its branch/);
+    assert.doesNotMatch(`${named} ${missing}`, /another account/, "never a way to move work to another account");
+  });
+
+  test(`AC-692-3: WHEN coordinate's rules are read in ${base} THEN the note is written when the usage-limit warning shows, before the stop (AC-692-2)`, () => {
+    const { limit } = rules(base);
+    const early = sentences(limit).find((s) => /usage-limit warning/.test(s));
+    assert.ok(early, "a sentence writes the note at the warning");
+    assert.match(early, /the moment the usage-limit warning shows/);
+    assert.match(early, /before the limit is hit/);
+    assert.match(early, /not at the stop/);
+    assert.match(early, /may not be able to write/);
+  });
+}

@@ -8,7 +8,23 @@ on:
 permissions:
   contents: read
 jobs:
+  # The suite on both Node versions the CLI supports (cli/package.json engines: >=22), with no publish step and no
+  # secrets: the publish job below runs it again on 24.22.3 before it publishes (#779).
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24.22.3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm run bundle && npm test
+        working-directory: cli
   publish:
+    needs: test
     runs-on: ubuntu-latest
     # The environment's required reviewer approves each publish.
     environment: release
