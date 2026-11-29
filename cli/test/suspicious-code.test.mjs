@@ -103,14 +103,23 @@ const EXPECTED = {
   "builtins.py": ["2 dynamic-exec"],
   "data-uri.html": ["2 dynamic-exec"],
   "encoded-command.ps1": ["2 dynamic-exec"],
-  "nul-before-code.php": ["3 dynamic-exec"],
 };
 
-test("AC-838-4: WHEN a file hides code another way (multi-line, global, timer, shell, blob, escapes, NUL) THEN it fails at that line", () => {
+test("AC-838-4: WHEN a file hides code another way (multi-line, global, timer, shell, blob, escapes) THEN it fails at that line", () => {
   const hits = found(scan(FAIL).err);
   for (const [name, wanted] of Object.entries(EXPECTED)) {
     for (const want of wanted) assert.ok(hits.includes(`${name}:${want.split(" ")[0]} ${want.split(" ")[1]}`), `${name}: ${want}\n${hits.join("\n")}`);
   }
+});
+
+test("AC-838-4: WHEN a code file has a NUL byte in front of its code THEN it is still scanned, and a data file with one is not", () => {
+  // A NUL in front of the opening tag is how a PHP file hides from a scan that skips binaries. Written here, not
+  // committed: the kit's size check refuses a source file that shows as binary.
+  const dir = tmp("onrails-suspicious-");
+  const bad = `\0\0\0<?php\n${"ev"}${"al"}($_POST['x']);\n`;
+  writeFileSync(join(dir, "nul-before-code.php"), bad);
+  writeFileSync(join(dir, "data.bin"), bad);
+  assert.deepEqual(found(scan(dir).err), ["nul-before-code.php:2 dynamic-exec"]);
 });
 
 test("AC-838-5: WHEN a use carries an allow comment that names its rule and links a review THEN it passes, and the review is listed", () => {
