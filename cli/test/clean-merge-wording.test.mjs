@@ -18,3 +18,21 @@ test("AC-633-2: WHEN the coordinate merge line is read THEN checks are never car
   assert.match(line, /any other new commit \(a commit of the branch's own, a hand-fixed conflict\) needs a new review/);
   assert.match(line, /\*\*Done when\*\* that comment names the head sha/);
 });
+
+// Both README lines (the "Review." bullet and the "reviewer reads the diff" line) and the generated cli/README.md.
+const READMES = ["README.md", "cli/README.md"];
+const REVIEW_LINES = ["- **Review.** A fresh agent reads the diff.", "The reviewer reads the diff, looks for weaker tests and names the commit to merge."];
+
+test("AC-633-1: WHEN the README review lines are read THEN a branch's own commit needs a fresh review, a clean merge of main carries it, checks run again and the blanket line is gone", () => {
+  for (const file of READMES) {
+    const text = read(file);
+    assert.doesNotMatch(text, /A new commit needs a new review\./, `${file}: the blanket line is gone`);
+    for (const start of REVIEW_LINES) {
+      const line = lineWith(text, start);
+      assert.notEqual(line, "", `${file}: the line starting "${start}" exists`);
+      assert.match(line, /A commit of the branch's own needs a fresh review\./, `${file}: ${start}`);
+      assert.match(line, /A clean merge of main into a reviewed head carries the review/, `${file}: ${start}`);
+      assert.match(line, /checks run again on the new head/, `${file}: ${start}`);
+    }
+  }
+});
