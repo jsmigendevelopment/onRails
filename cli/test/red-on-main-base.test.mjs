@@ -1,6 +1,6 @@
 // #815: red-on-main.mjs bundles the base first, says plainly when a test belongs to Vitest, and runs main's own version of
 // a changed test file. Same throw-away repos as red-on-main.test.mjs: main has one commit, the head's branch has another,
-// and the script runs from that repo with its own TMPDIR. No network, no install.
+// and the script runs from that repo with its own TMPDIR. No npm, no install.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "./child.mjs";
@@ -128,4 +128,54 @@ test("AC-815-3: WHEN the new test sits in a file main already has THEN the head'
   assert.match(row(r, "AC-9-7"), /^\| AC-9-7 \| red \(assertion\) \|/);
   assert.match(r.stdout, /1 red \(assertion\), 1 green on base, 0 cannot-run\./);
   assert.match(r.stdout, /test\/old\.test\.mjs: main has this file, but the new test is only in the head's copy/);
+});
+
+// A fixture written as a template literal is normal in this repo's tests, and a line of it can start with the words of a
+// Vitest import. The file is still a Node test: it imports node:test, and the import is inside a string, not in the code.
+const templateFixture = (inside) => `${NODE_TEST}const fixture = \`\n${inside}\n\`;\ntest("AC-9-8: a real Node test that must be red", () => assert.equal(fixture.length, 0));\n`;
+
+test("AC-815-2: WHEN a Node test holds a multi-line template with a Vitest import on its own line THEN it still runs and says red (assertion)", () => {
+  const r = run(fixture({ head: { "test/fx.test.mjs": templateFixture("import { it } from \"vitest\";\nit(\"x\", () => {});") } }));
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(row(r, "AC-9-8"), /^\| AC-9-8 \| red \(assertion\) \| test\/fx\.test\.mjs \|$/);
+  assert.doesNotMatch(r.stdout, /not run/);
+});
+
+test("AC-815-2: WHEN the template holds a closing } from \"vitest\" line, or the import sits in a comment, THEN it still runs and says red (assertion)", () => {
+  const closing = run(fixture({ head: { "test/fx.test.mjs": templateFixture("import {\n  it,\n} from \"vitest\";") } }));
+  assert.match(row(closing, "AC-9-8"), /\| red \(assertion\) \|/);
+  const oneLine = run(fixture({ head: { "test/fx.test.mjs": templateFixture("} from \"vitest\";") } }));
+  assert.match(row(oneLine, "AC-9-8"), /\| red \(assertion\) \|/);
+  const commented = run(fixture({ head: { "test/fx.test.mjs": `${NODE_TEST}/*\nimport { it } from "vitest";\n*/\ntest("AC-9-8: a comment is no import", () => assert.equal(1, 2));\n` } }));
+  assert.match(row(commented, "AC-9-8"), /\| red \(assertion\) \|/);
+});
+
+test("AC-815-2: WHEN a real Vitest file holds node:test text in a template, or imports over several lines, THEN it is still not run", () => {
+  const lines = [
+    "import {",
+    "  describe,",
+    "  expect,",
+    "  it,",
+    "} from \"vitest\";",
+    "const sample = `",
+    "import { test } from \"node:test\";",
+    "`;",
+    "describe(\"notes\", () => { it(\"AC-9-2: a pack test\", () => expect(sample).toBe(\"\")); });",
+    "",
+  ];
+  const r = run(fixture({ head: { "pack/b.test.ts": lines.join("\n"), "pack/c.test.mjs": lines.join("\n") } }));
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(row(r, "AC-9-2"), /not run \(vitest/);
+  assert.match(r.stdout, /2 not run \(vitest/);
+});
+
+test("AC-815-3: WHEN a new test imports a changed test file that stays as main has it THEN its green row says that helper ran as main has it", () => {
+  const loose = `${NODE_TEST}export const sameValue = (a, b) => a == b;\ntest("AC-1-1: same", () => assert.ok(sameValue(1, 1)));\n`;
+  const strict = loose.replace("a == b", "a === b");
+  const imports = `${NODE_TEST}import { sameValue } from "./check.test.mjs";\ntest("AC-9-9: same value", () => assert.ok(sameValue(1, 1)));\n`;
+  const r = run(fixture({ main: { "test/check.test.mjs": loose }, head: { "test/check.test.mjs": strict, "test/new.test.mjs": imports } }));
+  assert.match(row(r, "AC-9-9"), /^\| AC-9-9 \| green on base \(it imports test\/check\.test\.mjs, which ran as main has it, not as the head changed it\) \| test\/new\.test\.mjs \|$/);
+  assert.match(r.stdout, /test\/new\.test\.mjs: imports test\/check\.test\.mjs, a test file the head changed; main's own version of it ran/);
+  const alone = run(fixture({ main: { "test/check.test.mjs": loose }, head: { "test/check.test.mjs": strict, "test/new.test.mjs": `${NODE_TEST}test("AC-9-9: same value", () => assert.ok(true));\n` } }));
+  assert.match(row(alone, "AC-9-9"), /^\| AC-9-9 \| green on base \|/, "no import of the changed file, so no caveat");
 });

@@ -22,7 +22,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative } from "node:path";
-import { COPY_GREEN, NOT_RUN, TEST_FILE, plan, report } from "./red-on-main-plan.mjs";
+import { NOT_RUN, TEST_FILE, plan, report } from "./red-on-main-plan.mjs";
 import { GREEN, parseTap, verdict } from "./red-on-main-tap.mjs";
 
 const MIN_FREE_GB = 3;
@@ -239,15 +239,15 @@ async function bundleBase(tree, home, base) {
 }
 
 /** One row per new AC test of a file that ran in the worktree. */
-async function runTarget({ path, status, ids }, tree, base) {
+async function runTarget({ path, caveat, ids }, tree, base) {
   const { file, output } = await runFile(tree, path, made.home);
   // A file that fails to load, or ends the process, is reported as one failed "test" named for the file itself.
   const tests = parseTap(output).filter((t) => t.name !== file);
   const rows = [];
   for (const id of ids) {
     let result = verdict(id, tests, output, { tree, base });
-    // The head's copy of a file main has holds the head's own changes to it, which may be the fix.
-    if (result === GREEN && status === "M") result = COPY_GREEN;
+    // The head's copy of a file main has holds the head's own changes to it, which may be the fix; a helper ran as main has it.
+    if (result === GREEN && caveat) result = caveat;
     if (result) rows.push({ id, path, result });
   }
   return rows;
