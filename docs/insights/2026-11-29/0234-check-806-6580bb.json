@@ -1,0 +1,56 @@
+{
+  "v": 1,
+  "kind": "check",
+  "at": "2026-11-29T02:34:38.504Z",
+  "issue": null,
+  "pr": 806,
+  "sha": "98ff69eda93e57cc2b0af17c5e7c22181cb944d9",
+  "job": null,
+  "tool": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "effort": "unknown",
+  "state": "success",
+  "flaky_rerun": false,
+  "commands": [
+    {
+      "name": "node scripts/sync-skills.mjs --check",
+      "result": "pass",
+      "seconds": 0.1
+    },
+    {
+      "name": "node scripts/npm-readme.mjs --check",
+      "result": "pass",
+      "seconds": 0.1
+    },
+    {
+      "name": "cd cli && npm run bundle (no diff after)",
+      "result": "pass",
+      "seconds": 0.3
+    },
+    {
+      "name": "cd cli && npm test",
+      "result": "pass",
+      "seconds": 99.1
+    },
+    {
+      "name": "npm run test:evals",
+      "result": "pass",
+      "seconds": 64.3
+    },
+    {
+      "name": "node evals/run.mjs --dry-run",
+      "result": "pass",
+      "seconds": 0.1
+    },
+    {
+      "name": "node .agents/skills/coordinate/scripts/pr-size.mjs --base origin/main",
+      "result": "pass",
+      "seconds": 0.1
+    },
+    {
+      "name": "node .agents/skills/pr-review/scripts/red-on-main.mjs --head <sha>",
+      "result": "pass",
+      "seconds": 1
+    }
+  ]
+}
