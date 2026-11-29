@@ -17,7 +17,7 @@
 // The master copy is scripts/procs-sys.mjs in the kit; sync-skills.mjs copies it next to procs.mjs.
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, constants, existsSync, openSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
-import { homedir, userInfo } from "node:os";
+import { freemem, homedir, userInfo } from "node:os";
 import { macAclText } from "./procs-path.mjs";
 import { readWinAcls } from "./procs-winacl.mjs";
 
@@ -272,3 +272,21 @@ function windowsInfo(rows, pids) {
   if (!rows) return null;
   return new Map(rows.filter((r) => list.has(r.pid)).map(({ pid, ppid, start, cpu, mem }) => [pid, { parent: ppid, group: null, start, cpu, mem }]));
 }
+
+/** The GB a new process could use without swapping, from the text of /proc/meminfo's MemAvailable line; null when it isn't there. */
+export function parseMemAvailable(text) {
+  const kb = Number(/^MemAvailable:[ \t]+(\d+)[ \t]*kB/m.exec(text ?? "")?.[1]);
+  return kb > 0 ? kb / 1024 / 1024 : null;
+}
+
+/**
+ * Free RAM in GB (#843): MemAvailable on Linux, which counts the cache the kernel gives back, else os.freemem(). On macOS
+ * freemem leaves out memory the system could reclaim, so it reads low and the budget errs towards waiting. read and free
+ * are for tests, which pass a fake reading.
+ */
+export function freeRamGb({ platform = process.platform, read = readOrNull, free = freemem } = {}) {
+  return (platform === "linux" ? parseMemAvailable(read("/proc/meminfo")) : null) ?? free() / 1024 ** 3;
+}
+
+/** GB cut down (never rounded up) to 1 decimal, so a reading under the budget is never printed as equal to it (3.96 prints as 3.9, not 4.0). */
+export const floorGb = (n) => Math.floor(n * 10 + 1e-9) / 10;

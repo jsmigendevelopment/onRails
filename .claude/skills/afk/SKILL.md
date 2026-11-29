@@ -81,6 +81,7 @@ description: Use when the person is stepping away and wants the build loop to ke
   - run the retro once (the "Retro" section in `back`), and write `Retro done <time>` in the `/afk` section, so a later wake doesn't run it again;
   - land the records that `coordinate` is holding for a batch (#748): `node .agents/skills/coordinate/scripts/insights.mjs land --now --repo <owner>/<repo>` from your checkout of main. It opens or extends the one records pull request whatever the count, so no record is left only in this checkout. It prints that pull request's number: verify it with `node .agents/skills/coordinate/scripts/insights.mjs land --verify <number> --repo <owner>/<repo>`, then squash-merge it as `coordinate` step 10 says (the one merge at the hard stop; a records-only pull request holds no code). Exit 1 or a red gate: note the number in the final state. Exit 2: note it in the final state;
   - stop everything this session started: `node .agents/skills/ask/scripts/procs.mjs stop mine`. Its list must say nothing is running;
+  - report what is left and the machine: `node .agents/skills/ask/scripts/machine.mjs report` (free RAM next to the budget, `procs.mjs list`, and what `procs.mjs stop worktrees` would stop, which it only lists). A leftover is a retro finding, and goes in the final state;
   - write the final state with its findings to `docs/state.md`, and stop. Below Full, kit drafts wait there for the person. On Full, the retro filed them (`back`, Retro step 5).
 
 ## Checking usage

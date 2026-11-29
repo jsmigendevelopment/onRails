@@ -50,7 +50,7 @@ Works the same in a brand-new thread or one that's been running all night. **Reb
    - **Waiting on you,** most important first: 🛑 blockers, then ⏳ decisions, each with its recommended answer, from the board and the "Waiting on you" list in `docs/state.md`. Then run `node .claude/hooks/notify.mjs --clear`, so held pings don't fire now that they've been seen.
    - **FYI:** ready to try, usage, rate limits, and stale research dossiers, each with its re-check date. Below Full, offer to re-check one before a decision leans on it. On Full, list it, and re-check it before a decision leans on it.
    - **Usage** used, and when it resets. Per account, if there's more than one, with its waiting work.
-   - **Still running:** `node .agents/skills/ask/scripts/procs.mjs list`. Back from a pause in this session? `procs.mjs resume`. A stale one (its owner session is gone, or past its time or its pause) was started by onRails: stop it with `procs.mjs stop stale` and say so.
+   - **Still running, and free RAM:** `node .agents/skills/ask/scripts/machine.mjs report` prints free RAM next to the `[machine]` budget, `procs.mjs list`, and what `procs.mjs stop worktrees` would stop (it only lists). A leftover is a finding for the retro. `node .agents/skills/ask/scripts/procs.mjs list` alone shows the registry. Back from a pause in this session? `procs.mjs resume`. A stale one (its owner session is gone, or past its time or its pause) was started by onRails: stop it with `procs.mjs stop stale` and say so.
    - **Anyone else** who touched the repo.
 
 7. **Retro, after a long run.** The person was away for the night or longer, or the loop merged or parked 5 or more issues since the last retro? Run the retro below, unless the `/afk` section in `docs/state.md` already has one for this run. Start it in a background sub-agent, say in the report that its findings come when it reports back, and pass them on then.
@@ -75,7 +75,7 @@ Works the same in a brand-new thread or one that's been running all night. **Reb
 
 A short look back, so the next run goes better. `/afk` runs it at the hard stop too.
 
-1. **Read the record, not your memory:** the board, `docs/state.md`, the merged and parked issues, failed checks, rejected reviews and `needs-human` items since the last retro. Add the flow numbers: `gh pr list --state merged --limit 200 --json number,title,createdAt,mergedAt,additions,deletions,headRefName > <tmp>/merged.json`, then `node .agents/skills/coordinate/scripts/flow.mjs --github <tmp>/merged.json`.
+1. **Read the record, not your memory:** the board, `docs/state.md`, the merged and parked issues, failed checks, rejected reviews and `needs-human` items since the last retro. Add the flow numbers: `gh pr list --state merged --limit 200 --json number,title,createdAt,mergedAt,additions,deletions,headRefName > <tmp>/merged.json`, then `node .agents/skills/coordinate/scripts/flow.mjs --github <tmp>/merged.json`. Add the machine: `node .agents/skills/ask/scripts/machine.mjs report`. Every process it lists as left running, and free RAM under the budget, is a finding.
 2. **Ask three questions:**
    - **What went wrong?** A failed check, a rejected review, a parked issue, a bug that reached test.
    - **What was slow?** An issue that took many rounds, a long hunt for a file or a fact, a wait on a limit. In the flow numbers: the longest gap between merges and what caused it, and the slowest pull requests.
