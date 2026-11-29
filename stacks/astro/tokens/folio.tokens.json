@@ -1,0 +1,217 @@
+{
+  "$description": "Oxblood ink on warm paper feels like a journal left open under a lamp.",
+  "$extensions": {
+    "app.onrails.theme": {
+      "contractVersion": 1,
+      "version": "1.0.0",
+      "id": "folio",
+      "app": "Folio",
+      "themeName": "Ruled Folio",
+      "mood": "Oxblood ink on warm paper feels like a journal left open under a lamp.",
+      "motif": {
+        "id": "folio",
+        "description": "Wide ruled leaves with a single vertical margin."
+      }
+    }
+  },
+  "type": {
+    "display": {
+      "$type": "fontFamily",
+      "$value": [
+        "IBM Plex Serif",
+        "ui-serif",
+        "serif"
+      ]
+    }
+  },
+  "shape": {
+    "radius": {
+      "$type": "dimension",
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      }
+    },
+    "shadow": {
+      "$type": "shadow",
+      "$value": {
+        "color": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0627451,
+            0.05490196,
+            0.09411765
+          ],
+          "alpha": 0.2,
+          "hex": "#100e18"
+        },
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 4,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 10,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
+      }
+    }
+  },
+  "light": {
+    "$type": "color",
+    "canvas": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.94117647,
+          0.90980392,
+          0.89803922
+        ],
+        "alpha": 1,
+        "hex": "#f0e8e5"
+      }
+    },
+    "surface": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.96470588,
+          0.9372549,
+          0.92156863
+        ],
+        "alpha": 1,
+        "hex": "#f6efeb"
+      }
+    },
+    "elevated": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.97254902,
+          0.94509804,
+          0.93333333
+        ],
+        "alpha": 1,
+        "hex": "#f8f1ee"
+      }
+    },
+    "primary": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.45098039,
+          0.23137255,
+          0.19607843
+        ],
+        "alpha": 1,
+        "hex": "#733b32"
+      }
+    },
+    "focus": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.45098039,
+          0.23137255,
+          0.19607843
+        ],
+        "alpha": 1,
+        "hex": "#733b32"
+      }
+    },
+    "glint": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.81176471,
+          0.60784314,
+          0.32941176
+        ],
+        "alpha": 1,
+        "hex": "#cf9b54"
+      }
+    }
+  },
+  "dark": {
+    "$type": "color",
+    "canvas": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.12941176,
+          0.11372549,
+          0.1372549
+        ],
+        "alpha": 1,
+        "hex": "#211d23"
+      }
+    },
+    "surface": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.16078431,
+          0.1372549,
+          0.16862745
+        ],
+        "alpha": 1,
+        "hex": "#29232b"
+      }
+    },
+    "elevated": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.18039216,
+          0.15686275,
+          0.19607843
+        ],
+        "alpha": 1,
+        "hex": "#2e2832"
+      }
+    },
+    "primary": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.92941176,
+          0.72941176,
+          0.63529412
+        ],
+        "alpha": 1,
+        "hex": "#edbaa2"
+      }
+    },
+    "focus": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.92941176,
+          0.72941176,
+          0.63529412
+        ],
+        "alpha": 1,
+        "hex": "#edbaa2"
+      }
+    },
+    "glint": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.81176471,
+          0.60784314,
+          0.32941176
+        ],
+        "alpha": 1,
+        "hex": "#cf9b54"
+      }
+    }
+  }
+}

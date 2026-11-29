@@ -1,0 +1,32 @@
+---
+import SiteLayout from "../layouts/site-layout.astro";
+import { formatPostDate, getPublishedPosts, postPath } from "../lib/posts";
+import { site } from "../site.config.mjs";
+
+const posts = await getPublishedPosts();
+---
+
+<SiteLayout canonicalPath="/">
+  <section class="intro">
+    <h1>{site.title}</h1>
+    <p>{site.description}</p>
+  </section>
+  <section aria-labelledby="posts-heading">
+    <h2 id="posts-heading">Posts</h2>
+    {posts.length ? (
+      <ul class="post-list" role="list">
+        {posts.map(({ id, data }) => (
+          <li>
+            <time datetime={data.date}>{formatPostDate(data.date)}</time>
+            <h3>
+              <a href={postPath(id)}>{data.title}</a>
+            </h3>
+            <p>{data.description}</p>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p>Check back for the first post.</p>
+    )}
+  </section>
+</SiteLayout>

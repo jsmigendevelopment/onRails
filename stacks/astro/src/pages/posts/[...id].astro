@@ -1,0 +1,37 @@
+---
+import { render } from "astro:content";
+import type { GetStaticPaths } from "astro";
+
+import SiteLayout from "../../layouts/site-layout.astro";
+import { formatPostDate, getPublishedPosts, postPath } from "../../lib/posts";
+
+export const getStaticPaths = (async () => {
+  const posts = await getPublishedPosts();
+  return posts.map((post) => ({ params: { id: post.id }, props: { post } }));
+}) satisfies GetStaticPaths;
+
+const { post } = Astro.props;
+const { title, description, date } = post.data;
+const { Content } = await render(post);
+---
+
+<SiteLayout
+  {title}
+  {description}
+  canonicalPath={postPath(post.id)}
+  type="article"
+>
+  <article class="article">
+    <header class="intro">
+      <time datetime={date}>{formatPostDate(date)}</time>
+      <h1>{title}</h1>
+      <p>{description}</p>
+    </header>
+    <div class="prose">
+      <Content />
+    </div>
+  </article>
+  <a class="back-link" href="/">
+    All posts
+  </a>
+</SiteLayout>

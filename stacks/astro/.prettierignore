@@ -1,0 +1,18 @@
+dist/
+.astro/
+.wrangler/
+node_modules/
+test-results/
+playwright-report/
+pnpm-lock.yaml
+tokens/*.tokens.json
+
+# Keep onRails kit files in sync with upstream.
+.agents/
+.claude/
+.codex/
+AGENTS.md
+CLAUDE.md
+.github/ISSUE_TEMPLATE/slice.md
+.onrails.json
+/docs

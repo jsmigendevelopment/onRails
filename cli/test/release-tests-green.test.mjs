@@ -137,3 +137,36 @@ test("AC-779-4: WHEN a pull request runs check-skills THEN its check job runs `n
   assert.match(check, /- run: npm run bundle && npm test\n\s+working-directory: cli/);
   assert.match(text, /^on:\n {2}push:\n {4}branches: \[main\]\n {2}pull_request:\n/m, "it still runs on every pull request");
 });
+
+/** True when a job's text has the YAML key at the start of a line or of a step (`- key:`), quoted or not. A comment doesn't count. */
+const hasKey = (block, key) => new RegExp(`^\\s*(?:-\\s+)?["']?${key}["']?\\s*:`, "m").test(block);
+
+/** The jobs a job lists under `needs`: a scalar, a flow list (`[a, b]`) or a block list. */
+function needsOf(block) {
+  const lines = block.split("\n");
+  const at = lines.findIndex((line) => /^ {4}needs\s*:/.test(line));
+  if (at < 0) return [];
+  const inline = lines[at].replace(/^ {4}needs\s*:/, "").replace(/#.*/, "").replace(/[[\]"']/g, "");
+  const listed = inline.split(",").map((name) => name.trim()).filter(Boolean);
+  for (const line of lines.slice(at + 1)) {
+    const item = line.match(/^ {4,6}- +(.+?)\s*$/);
+    if (!item) break;
+    listed.push(item[1].replace(/["']/g, ""));
+  }
+  return listed;
+}
+
+test("AC-816-1: WHEN the release runs THEN the publish job waits for the test job (`needs: test`), and the test job still runs both Node legs", () => {
+  const publish = job("publish");
+  assert.match(publish, /^ {4}needs: test$/m, "publish waits for the test job, so a red or unfinished leg stops the publish");
+  assert.doesNotMatch(publish, /if: *(always|failure|cancelled)\(\)/, "and nothing in publish lets it run past a red test job");
+  const testJob = job("test");
+  assert.match(testJob, /node: \[22, 24\.22\.3\]/, "the test job still runs Node 22 and Node 24.22.3");
+  assert.match(testJob, /fail-fast: false/, "each leg runs to its end, so neither red hides the other");
+  assert.doesNotMatch(testJob, /needs:/, "the test job waits for nothing, so it cannot form a cycle with publish");
+  assert.ok(needsOf(publish).includes("test"), "publish's needs includes test, whether written as a scalar or a list");
+  // Any `if:` on publish, job or step, can run it past a red test job: `always()`, `!cancelled()`, `failure()` or a custom check.
+  assert.ok(!hasKey(publish, "if"), "publish has no `if:` key at all, on the job or on a step");
+  // `continue-on-error` on the job or on one of its steps turns a red leg green, so `needs` passes.
+  assert.ok(!hasKey(testJob, "continue-on-error"), "the test job and its steps have no `continue-on-error` key");
+});
