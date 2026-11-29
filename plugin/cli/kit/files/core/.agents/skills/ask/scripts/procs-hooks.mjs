@@ -188,8 +188,8 @@ export async function reap(sys, path, ids, grace, passed = null) {
 }
 
 // What a finished worktree leaves running (#842): `stop worktrees` lists and stops the processes inside the kit's worktrees
-// (.claude/worktrees/*), registered or not, by each one's working folder from /proc (Linux; elsewhere it changes nothing and
-// says so). `stop worktrees` takes this repo's, older than 3 hours (--older <hours>), and only a server or watcher the guard's
+// (.claude/worktrees/*), registered or not, by each one's working folder from /proc (Linux) or lsof (macOS, #849); where the
+// folders can't be read (Windows, or lsof failing) it changes nothing and says so. `stop worktrees` takes this repo's, older than 3 hours (--older <hours>), and only a server or watcher the guard's
 // classifier knows (or a record whose owner is gone); `--in <folder>` one worktree at any age, also a removed one, whatever
 // runs in it. Never stopped: this script, its parent, the agent and what is above them, any agent, what another live agent
 // started, and in the sweep also what this agent started or a record with a live owner holds.
@@ -225,6 +225,9 @@ function repoWorktrees(sys, dir) {
   return { under: join(real(basename(abs) === ".git" ? dirname(abs) : abs), ".claude", "worktrees") };
 }
 
+// Why a platform's working folders can't be read (#849): Linux has /proc, macOS reads them with lsof, Windows has no way here.
+const WHY_NOT = { linux: "Linux has /proc", darwin: "macOS reads them with lsof, and it gave no answer", win32: "Windows has no way to read them here" };
+
 const ancestors = (byPid, pid) => {
   const out = [];
   for (let p = byPid.get(pid)?.ppid, i = 0; p > 1 && byPid.has(p) && i < 64; p = byPid.get(p).ppid, i++) out.push(p);
@@ -240,7 +243,7 @@ const ancestors = (byPid, pid) => {
 export function findInWorktrees(sys, dir, me, { scope, minAge }) {
   const rows = sys.table(), cwds = sys.cwds?.() ?? null;
   if (!rows) return { error: "Can't read the process list here (ps failed), so nothing was changed.", code: 1 };
-  if (!cwds) return { error: `Can't read where processes run on ${sys.platform} (Linux has /proc), so nothing was changed. Stop one by hand with \`stop <pid>\` after the person says yes.`, code: 1 };
+  if (!cwds) return { error: `Can't read where processes run on ${sys.platform} (${WHY_NOT[sys.platform] ?? "only Linux and macOS can read them"}), so nothing was changed. Stop one by hand with \`stop <pid>\` after the person says yes.`, code: 1 };
   const seen = survey(sys, dir, me);
   if (!seen) return { error: "Can't read the process list here (ps failed), so nothing was changed.", code: 1 };
   const byPid = new Map(rows.map((r) => [r.pid, r]));
@@ -273,7 +276,7 @@ const fail = (log, message, code = 1) => (log(message), code);
 const line = (p) => `- pid ${p.pid} · ${age(p.ms)} · ${p.mem ? `${Math.round(p.mem / 1024)} MB · ` : ""}${basename(p.wt)}${p.cwd.endsWith(" (deleted)") ? " (removed)" : ""} · ${printable(outline(p.args), { bare: true, max: 100, none: "no command" })}`;
 
 // The session-start hook (#843) names the servers and watchers the sweep would take (older than OLDER_HOURS) and the command that
-// clears them. It only lists: where processes run can't be read off Linux, and then it says nothing.
+// clears them. It only lists: where processes' folders can't be read (Windows, or lsof failing on macOS), it says nothing.
 function worktreeLeftovers(sys, log, { dir, me }) {
   const scope = repoWorktrees(sys, dir);
   const { found = [] } = scope.error ? {} : findInWorktrees(sys, dir, me, { scope, minAge: OLDER_HOURS * 3600 });

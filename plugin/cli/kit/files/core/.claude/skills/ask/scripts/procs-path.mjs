@@ -150,6 +150,24 @@ export function macAclText(text, paths, me) {
   return got;
 }
 
+/**
+ * The output of `lsof -a -d cwd -Fpn` on macOS (#849): a Map of each pid to its working folder. A `p<pid>` line starts a
+ * process and the first `n<path>` line after it is its folder (an `f` line may sit between). A process with no path line
+ * (lsof could not read it) is left out, never guessed. A pid listed twice is left out too: a folder name with a newline
+ * in it could fake a `p` line, so that pid can't be told.
+ */
+export function parseLsofCwds(text) {
+  const seen = new Set(), twice = new Set(), found = new Map();
+  let pid = null;
+  for (const line of String(text ?? "").split("\n")) {
+    const p = /^p(\d+)$/.exec(line);
+    if (p) { pid = Number(p[1]); (seen.has(pid) ? twice : seen).add(pid); continue; }
+    if (pid !== null && line.startsWith("n/")) { found.set(pid, line.slice(1)); pid = null; }
+  }
+  for (const dup of twice) found.delete(dup);
+  return found;
+}
+
 /** On macOS, why dir's ACL lets another account write it, or can't be read, or null (#249). Elsewhere null. */
 export function macProblem(sys, dir, home = false) {
   if (sys.platform !== "darwin") return null;
