@@ -7,11 +7,12 @@ import { spawnSync } from "./child.mjs";
 import fs, { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync,
   unlinkSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isRead, markRead, realSys } from "../src/preflight-sys.mjs";
 import { findCommand } from "../src/system.mjs";
 import { put, safeEnv } from "./helpers.mjs";
+import { BIND_ENV, bindMount } from "./preflight-bind.mjs";
 import { fakes, gitRepo, pathWith, PLAYWRIGHT, project, ran, runScript, sh, status, temp } from "./preflight-fakes.mjs";
 
 const posixOnly = { skip: process.platform === "win32" ? "the fakes are POSIX shell scripts and symlinks" : false };
@@ -106,16 +107,22 @@ function mountSkip() {
 }
 const skipMount = mountSkip();
 
-test("AC-182-2: WHEN a PATH folder is the repo mounted at another path THEN preflight runs no command from it", { skip: skipMount }, () => {
+// #284: a real bind mount from the CI step (preflight-bind.mjs) is used when its variable is set, and then the test never skips.
+test("AC-182-2: WHEN a PATH folder is the repo mounted at another path THEN preflight runs no command from it", { skip: process.env[BIND_ENV] ? false : skipMount }, () => {
+  const bound = bindMount();
   const mark = temp("onrails-path-mark-");
-  const dir = gitRepo("", PLAYWRIGHT);
+  const dir = gitRepo("", PLAYWRIGHT, bound?.src);
   fakes(join(dir, "bin"), ["git", "gh", "npm"], mark);
-  const mnt = temp("onrails-path-mnt-");
+  // The repo's other path, named on PATH: the whole repo mounted at a new folder, or the repo's folder seen through the real mount.
+  const at = bound ? join(bound.mnt, basename(dir)) : temp("onrails-path-mnt-");
   const real = pathWith("git");
   const script = fileURLToPath(new URL("../src/preflight.mjs", import.meta.url));
-  // Mounts the repo at mnt, then runs the real script from the repo with only these two PATH entries.
-  const run = () => spawnSync(tool("unshare"), ["-rm", tool("sh"), "-c", '"$1" --bind "$2" "$3" && cd "$2" && PATH="$4" exec "$5" "$6" "$2" --json',
-    "sh", tool("mount"), dir, mnt, `${mnt}/bin:${real}`, process.execPath, script], { encoding: "utf8", env: { HOME: temp("onrails-read-home-") } });
+  const home = temp("onrails-read-home-");
+  // Runs the real script from the repo with only these two PATH entries (the unshare run mounts the repo at its other path first).
+  const run = () => bound
+    ? spawnSync(process.execPath, [script, dir, "--json"], { cwd: dir, encoding: "utf8", env: { HOME: home, PATH: `${at}/bin:${real}` } })
+    : spawnSync(tool("unshare"), ["-rm", tool("sh"), "-c", '"$1" --bind "$2" "$3" && cd "$2" && PATH="$4" exec "$5" "$6" "$2" --json',
+      "sh", tool("mount"), dir, at, `${at}/bin:${real}`, process.execPath, script], { encoding: "utf8", env: { HOME: home } });
   const report = JSON.parse(run().stdout);
   assert.equal(report.read, false);
   assert.deepEqual(ran(mark), [], "a program the repo ships ran from the mount");

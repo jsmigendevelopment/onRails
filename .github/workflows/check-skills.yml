@@ -22,6 +22,16 @@ jobs:
         working-directory: cli
       - run: npm run bundle:check
         working-directory: cli
+      # #284: a real bind mount for AC-182-2 (preflight runs no command from the repo mounted at another path). The runner's
+      # user is not root and its AppArmor blocks an unprivileged mount namespace, so the test can't make one: it uses this
+      # one when ONRAILS_TEST_BIND_MOUNT is set, and fails (never skips) if the mount is missing or wrong.
+      - name: Bind-mount a folder for the preflight tests
+        run: |
+          base="$RUNNER_TEMP/onrails-bind"
+          mkdir -p "$base/src" "$base/mnt"
+          sudo mount --bind "$base/src" "$base/mnt"
+          findmnt "$base/mnt"
+          echo "ONRAILS_TEST_BIND_MOUNT=$base" >> "$GITHUB_ENV"
       - run: npm run bundle && npm test
         working-directory: cli
       # The eval harness against a fake claude: no model, no key, no cost.

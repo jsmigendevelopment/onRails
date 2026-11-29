@@ -31,9 +31,9 @@ process.on("uncaughtExceptionMonitor", () => {
   removeOwnNode();
 });
 
-/** A new empty temp folder, removed when the test file ends. */
-export function tmp(prefix = "onrails-") {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+/** A new empty temp folder, removed when the test file ends. base is the folder it is made in (TMPDIR unless given). */
+export function tmp(prefix = "onrails-", base = tmpdir()) {
+  const dir = mkdtempSync(join(base, prefix));
   made.push(dir);
   return dir;
 }

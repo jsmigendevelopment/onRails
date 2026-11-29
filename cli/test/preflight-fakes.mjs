@@ -76,8 +76,8 @@ export const BLOCKED = {
 /** A new temp folder: tmp() from helpers.mjs, which removes it when the test file ends (#180). */
 export const temp = tmp;
 
-export function project(files = {}) {
-  const dir = temp("onrails-preflight-");
+export function project(files = {}, base) {
+  const dir = temp("onrails-preflight-", base);
   for (const [path, text] of Object.entries(files)) put(dir, path, text);
   return dir;
 }
@@ -111,9 +111,9 @@ export function runScript(dir, env, ...flags) {
 
 export const sh = (dir, ...args) => spawnSync("git", args, { cwd: dir, encoding: "utf8", env: safeEnv() });
 
-/** A git repo with one commit, then the extra lines in .git/config, and the files given. */
-export function gitRepo(config, files = {}) {
-  const dir = project({ "package.json": "{}", ...files });
+/** A git repo with one commit, then the extra lines in .git/config, and the files given. base: the folder it is made in. */
+export function gitRepo(config, files = {}, base) {
+  const dir = project({ "package.json": "{}", ...files }, base);
   sh(dir, "init", "--quiet");
   sh(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "x");
   writeFileSync(join(dir, ".git", "config"), `${readFileSync(join(dir, ".git", "config"), "utf8")}${config}`);
