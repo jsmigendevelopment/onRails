@@ -1,0 +1,52 @@
+{
+  "v": 1,
+  "kind": "check",
+  "at": "2026-11-28T23:54:52.314Z",
+  "issue": null,
+  "pr": 495,
+  "sha": "3decaa7e422fcf703f32d6675a60f55e1fba6f3a",
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "state": "success",
+  "flaky_rerun": false,
+  "failed_step": null,
+  "commands": [
+    {
+      "name": "node scripts/sync-skills.mjs --check",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "name": "node scripts/npm-readme.mjs --check",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "name": "cd cli && npm run bundle && npm test",
+      "result": "pass",
+      "seconds": 286
+    },
+    {
+      "name": "npm run test:evals",
+      "result": "pass",
+      "seconds": 175
+    },
+    {
+      "name": "node evals/run.mjs --dry-run",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "name": "node .agents/skills/coordinate/scripts/pr-size.mjs --base origin/main",
+      "result": "pass",
+      "seconds": 1
+    },
+    {
+      "name": "fresh app: pnpm install --frozen-lockfile --ignore-scripts && pnpm check",
+      "result": "pass",
+      "seconds": 189
+    }
+  ]
+}
