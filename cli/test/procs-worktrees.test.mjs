@@ -175,7 +175,7 @@ test("AC-842-2: the real machine reads a process's folder and age, and ps's elap
   assert.equal(worktreeOf("/r/apps/web"), null);
   const sys = realSys();
   assert.ok(sys.ages([process.pid]).get(process.pid) >= 0);
-  if (process.platform !== "linux") return assert.equal(sys.cwds(), null, "elsewhere it can't tell, so the caller changes nothing");
+  if (!["linux", "darwin"].includes(process.platform)) return assert.equal(sys.cwds(), null, "on Windows and other systems it can't tell, so the caller changes nothing; macOS uses lsof (#849)");
   assert.equal(sys.cwds().get(process.pid), realpathSync(process.cwd()));
 });
 
