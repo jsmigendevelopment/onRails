@@ -7,7 +7,7 @@ import { existsSync, readFileSync, readdirSync, symlinkSync, writeFileSync } fro
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fake, put, safeEnv, tmp } from "./helpers.mjs";
-import { parseActions } from "../../.agents/skills/retro/scripts/retro-sources.mjs";
+import { flat, parseActions } from "../../.agents/skills/retro/scripts/retro-sources.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const SKILL = join(REPO, ".agents/skills/retro");
@@ -295,4 +295,91 @@ test("AC-856-7: WHEN the CHANGELOG names the /retro tests THEN the range matches
   assert.equal(last, 7);
   assert.match(changelog, /Tests `AC-830-1` to `AC-830-7`\./);
   assert.doesNotMatch(changelog, /`AC-830-1` to `AC-830-6`/);
+});
+
+const GUESSED = ["5 ", " 5", "+5", "-5", "5 d", "Jan 1 2026", "2026/01/02", "12/25/2026", "2026-02-31", "2026-11-28 12:00", "now", "1e3h"];
+
+test("AC-868-1: WHEN --since is anything but <n>h|d|w, today, week or a full ISO date or time THEN the gatherer exits 2 and does not let Date.parse guess", () => {
+  const dir = tmp("onrails-retro-strict-since-");
+  for (const since of GUESSED) {
+    const out = run(["--scope", "w", "--since", since, "--now", NOW, "--dir", dir]);
+    assert.equal(out.status, 2, JSON.stringify(since));
+    assert.equal(out.stdout, "", JSON.stringify(since));
+  }
+  for (const since of ["5h", "5d", "1w", "today", "week", "2026-11-28", "2026-11-28T12:00Z", "2026-11-28T12:00:00Z", "2026-11-28T12:00:00.5+02:00", "2026-11-28T12:00:00-0500"]) {
+    assert.equal(run(["--scope", "w", "--since", since, "--now", "2026-11-29T12:00:00Z", "--dir", dir]).status, 0, since);
+  }
+});
+
+test("AC-868-2: WHEN --until or --now is a guessed time THEN the gatherer exits 2, and a full ISO time still passes", () => {
+  const dir = tmp("onrails-retro-strict-until-");
+  const early = ["--since", "2000-01-01T00:00:00Z"]; // a guessed May 2001 would make a real window, so only the strict parse can refuse it
+  for (const bad of GUESSED) {
+    const until = run(["--scope", "w", ...early, "--until", bad, "--now", NOW, "--dir", dir]);
+    assert.equal(until.status, 2, `--until ${JSON.stringify(bad)}`);
+    const now = run(["--scope", "w", ...early, "--now", bad, "--dir", dir]);
+    assert.equal(now.status, 2, `--now ${JSON.stringify(bad)}`);
+  }
+  for (const good of ["2026-11-28", "2026-11-28T12:00:00Z", "2026-11-28T12:00:00+02:00"]) {
+    assert.equal(run(["--scope", "w", ...early, "--until", good, "--now", NOW, "--dir", dir]).status, 0, `--until ${good}`);
+    assert.equal(run(["--scope", "w", ...early, "--now", good, "--dir", dir]).status, 0, `--now ${good}`);
+  }
+});
+
+test("AC-868-3: WHEN a title or note holds a vertical tab or a form feed THEN flat() turns it into a space like any line break", () => {
+  assert.equal(flat("a\u000Bb\u000Cc"), "a b c");
+  assert.equal(flat("a \u000B\u000C b"), "a b");
+  assert.equal(flat("a\r\nb c"), "a b c");
+  const dir = tmp("onrails-retro-flat-");
+  const prs = join(dir, "prs.json");
+  writeFileSync(prs, JSON.stringify([pr(7, "Add\u000Bthe\u000Clist", "2026-11-28T08:00:00Z", "2026-11-28T09:00:00Z")]));
+  const json = JSON.parse(run(["--scope", "w", ...WINDOW, "--prs", prs, "--dir", dir, "--json"]).stdout);
+  assert.equal(json.pulls.merged[0].title, "Add the list");
+});
+
+test("AC-868-4: WHEN a large gh list does not parse THEN the error still names the right line, in linear time", () => {
+  const dir = tmp("onrails-retro-badline-");
+  const bad = join(dir, "prs.json");
+  const rows = 100000;
+  writeFileSync(bad, `[\n${'{"number": 1},\n'.repeat(rows)}{"title": TOPSECRET-VALUE},\n{"number": 2}\n]\n`);
+  const started = Date.now();
+  const out = runFast(["--scope", "w", ...WINDOW, "--prs", bad, "--dir", dir], dir);
+  assert.equal(out.status, 2, "finished inside the timeout");
+  assert.ok(Date.now() - started < 10000, "linear, not quadratic");
+  assert.match(out.stderr, new RegExp(`line ${rows + 2}\\b`));
+  assert.doesNotMatch(out.stderr, /TOPSECRET/);
+  writeFileSync(bad, '[\n{"number": 1},\n{"number": 2}\n');
+  assert.match(runFast(["--scope", "w", ...WINDOW, "--prs", bad, "--dir", dir], dir).stderr, /line 4\b/, "cut off at the end: the last line");
+  writeFileSync(bad, '[\n{"number": 1}\n,,\n]');
+  assert.match(runFast(["--scope", "w", ...WINDOW, "--prs", bad, "--dir", dir], dir).stderr, /line 3\b/);
+});
+
+test("AC-886-1: WHEN --until is empty (\"\" or --until=) THEN the gatherer exits 2 with a plain message, as --since \"\" does", () => {
+  const dir = tmp("onrails-retro-empty-until-");
+  const early = ["--since", "2000-01-01T00:00:00Z", "--now", NOW, "--dir", dir];
+  assert.equal(run(["--scope", "w", "--since", "", "--now", NOW, "--dir", dir]).status, 2, "--since \"\" is the model");
+  for (const args of [["--until", ""], ["--until="]]) {
+    const out = run(["--scope", "w", ...early, ...args]);
+    assert.equal(out.status, 2, JSON.stringify(args));
+    assert.equal(out.stdout, "", JSON.stringify(args));
+    assert.match(out.stderr, /--until/, JSON.stringify(args));
+  }
+});
+
+test("AC-886-2: WHEN --now is empty (\"\" or --now=) THEN the gatherer exits 2 with a plain message, and does not fall back to the current time", () => {
+  const dir = tmp("onrails-retro-empty-now-");
+  for (const args of [["--now", ""], ["--now="]]) {
+    const out = run(["--scope", "w", "--since", "2000-01-01T00:00:00Z", ...args, "--dir", dir]);
+    assert.equal(out.status, 2, JSON.stringify(args));
+    assert.equal(out.stdout, "", JSON.stringify(args));
+    assert.match(out.stderr, /--now/, JSON.stringify(args));
+  }
+});
+
+test("AC-886-3: WHEN a year before 0100 is typed THEN the leap-day check uses that year, not 1900 plus it", () => {
+  const dir = tmp("onrails-retro-year0-");
+  const at = (t) => run(["--scope", "w", "--since", "0000-01-01", "--until", t, "--now", NOW, "--dir", dir]).status;
+  assert.equal(at("0000-02-29"), 0, "year 0 is a leap year");
+  assert.equal(at("0004-02-29"), 0);
+  assert.equal(at("0001-02-29"), 2, "year 1 is not");
 });

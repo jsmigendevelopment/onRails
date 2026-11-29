@@ -39,7 +39,7 @@ import { commandFor } from "./command-for.mjs";
 export const RULE_FILES = /(?:^|\/)(?:\.agents|\.claude|\.codex)(?:\/|$)|^\.github(?:\/|$)|^docs\/stack\.md$|(?:^|\/)(?:AGENTS(?:\.override)?|CLAUDE(?:\.local)?|GEMINI)\.md$|(?:^|\/)\.gitmodules$/i;
 /** Check code (#162): `.mcp.json`, lint, format, type and test-runner config, budgets and the packs' check scripts. */
 // Any depth, any case, like the agent folders: a monorepo's apps each have their own. Under a `scripts/` folder only
-// the check folders and `check-*` files; its deploy, connect, cloudflare and generate scripts aren't checks.
+// the check folders (`suspicious/` too, #889) and `check-*` files; its deploy, connect, cloudflare and generate scripts aren't checks.
 export const CHECK_FILES = new RegExp([
   String.raw`(?:^|/)(?:\.mcp\.json|eslint(?:\.[^/]+)?\.config\.[^/]+|\.eslintrc[^/]*|\.eslintignore|eslint-rules\.[^/]+|\.prettierrc[^/]*`,
   String.raw`|prettier\.config\.[^/]+|\.prettierignore|knip\.jsonc?|knip\.config\.[^/]+|\.jscpd\.json|lefthook\.ya?ml|\.semgrep\.ya?ml`,
@@ -56,7 +56,9 @@ export const CHECK_FILES = new RegExp([
   // Each Go tool is pinned in its own modfile under tools/ (the dossier's pick): a version swap there swaps the checker.
   String.raw`|(?:^|/)tools/[^/]+\.mod$`,
   String.raw`|(?:^|/)\.semgrep(?:/|$)`,
-  String.raw`|(?:^|/)scripts/(?:(?:budgets|checks|lint|pr|migrations)/|(?:[^/]+/)*check-[^/]*$)`,
+  String.raw`|(?:^|/)scripts/(?:(?:budgets|checks|lint|pr|migrations|suspicious)/|(?:[^/]+/)*check-[^/]*$)`,
+  // turbo.json sets which tasks run and whether they cache, so it can switch a scan off (#889).
+  String.raw`|(?:^|/)turbo\.json$`,
 ].join(""), "i");
 // Every protected path: the agents' rules and level, or check code.
 const isProtected = (path) => RULE_FILES.test(path) || CHECK_FILES.test(path);

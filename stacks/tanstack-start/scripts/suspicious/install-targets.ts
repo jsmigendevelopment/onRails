@@ -3,6 +3,7 @@
 // `;`, `|`, `&` and new lines, strips quotes, and looks at the first word of each command. A word it cannot pin down
 // (a variable, a pattern, a package it would fetch) is a step that says so, never one that is skipped.
 import { envSteps, MODULE_FLAGS, moduleStep } from './install-env.ts'
+import { baseName, isWrapper, skipAssignments, wrapperFlags } from './install-wrappers.ts'
 
 export type Step =
   | { kind: 'file'; word: string }
@@ -18,7 +19,6 @@ export interface Token {
 /** Words that name a code file anywhere in the text, inside quotes too (`node -e "require('./b.js')"`). */
 const NAMED = /(?:^|[\s;&|(='"])([^\s'";&|)<>$`=]+\.(?:[cm]?[jt]s|sh|bash|zsh|py|php|ps1))(?=$|[\s'";&|)])/gi
 
-const WRAPPERS = new Set(['env', 'cross-env', 'sudo', 'time', 'nice', 'nohup', 'exec', 'command', 'builtin'])
 const NODE_LIKE = new Set(['node', 'nodejs', 'tsx', 'ts-node'])
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
 const FETCHERS = new Set(['npx', 'bunx', 'pnpx'])
@@ -46,9 +46,6 @@ const OTHER_PACKAGE_FLAGS = new Set([
 /** Commands that move to another folder or run what their input names, which the reader cannot follow. */
 const ELSEWHERE = new Set(['cd', 'pushd', 'popd', 'xargs'])
 const FIND_RUNS = new Set(['-exec', '-execdir', '-ok', '-okdir'])
-/** Wrapper flags that take the next word as their value, and those that move or build the command. */
-const WRAPPER_VALUE_FLAGS = new Set(['-n', '-u', '-g', '-a', '--unset', '--adjustment', '--user', '--group'])
-const WRAPPER_MOVES = new Set(['-C', '--chdir', '-S', '--split-string'])
 const OTHER_PACKAGE_SUBS = new Set(['workspace', 'workspaces', 'recursive', 'r'])
 const PM_BUILTINS = new Set([
   'install', 'i', 'add', 'remove', 'rm', 'uninstall', 'update', 'up', 'upgrade', 'rebuild', 'rb', 'dedupe',
@@ -229,60 +226,63 @@ function command(tokens: Token[]): Step[] {
   return [...envSteps(tokens), ...commandSteps(tokens)]
 }
 
-/**
- * Where a wrapper's flags end (`command -p`, `nice -n 1`, `env -i`, `time -p`, `sudo -u x`), so the head word is the
- * command it runs; `null` for `env -C` / `--chdir` and `-S` / `--split-string`, which move or build the command.
- */
-function wrapperFlags(tokens: Token[], from: number): number | null {
-  let i = from
-  for (let t = tokens[i]; t?.value.startsWith('-'); t = tokens[i]) {
-    const flag = t.value.split('=')[0] ?? ''
-    if (WRAPPER_MOVES.has(flag) || t.dynamic) return null
-    i += WRAPPER_VALUE_FLAGS.has(t.value) ? 2 : 1
-  }
-  return i
-}
-
 /** `cd`, `pushd`, `popd`, `xargs` and a `find` that runs what it finds. */
 const elsewhere = (name: string, args: Token[]): boolean =>
   ELSEWHERE.has(name) || (name === 'find' && args.some((a) => FIND_RUNS.has(a.value)))
 
-function commandSteps(tokens: Token[]): Step[] {
-  let i = 0
-  const skipAssignments = () => {
-    while (/^[A-Za-z_]\w*=/.test(tokens[i]?.value ?? '')) i++
-  }
-  skipAssignments()
-  while (WRAPPERS.has(tokens[i]?.value ?? '')) {
-    const after = wrapperFlags(tokens, i + 1)
-    if (after === null)
-      return [unread('runs a command in another folder or from a string through a wrapper flag')]
-    i = after
-    skipAssignments()
-  }
+/**
+ * The command a word names after its wrappers. A path word (`/usr/bin/npm`) is read by its basename like the bare
+ * word, and its own file is still a step, as it was before #896: the gate catches more, never less.
+ */
+function headSteps(tokens: Token[], i: number): Step[] {
   const head = tokens[i]
   if (!head) return []
   if (head.dynamic) return [unread('starts a command whose name it cannot tell')]
   const word = head.value
   const args = tokens.slice(i + 1)
-  const name = word.split('/').pop() ?? word
-  const out: Step[] = []
+  const name = baseName(word)
+  const own: Step[] = word.includes('/') ? [{ kind: 'file', word }] : []
   if (elsewhere(name, args))
     return [
       unread(
         'changes folder or runs commands from its input (cd, xargs, find -exec), which it does not follow',
       ),
     ]
-  if (word === 'corepack') return corepack(args)
-  if (word === 'npm' || word === 'pnpm' || word === 'yarn') return packageManager(word, args)
-  if (FETCHERS.has(word)) return fetchStep(args, true)
-  if (word === 'bun' || word === 'deno') return bunOrDeno(word, args)
+  if (name === 'corepack') return [...own, ...corepack(args)]
+  if (name === 'npm' || name === 'pnpm' || name === 'yarn') return [...own, ...packageManager(name, args)]
+  if (FETCHERS.has(name)) return [...own, ...fetchStep(args, true)]
+  if (name === 'bun' || name === 'deno') return [...own, ...bunOrDeno(name, args)]
   if (word === '.' || word === 'source') return args[0] ? [{ kind: 'file', word: args[0].value }] : []
   if (NODE_LIKE.has(name) || SHELLS.has(name) || /^python[\d.]*$/.test(name) || name === 'php') {
+    const out: Step[] = []
     interpreter(NODE_LIKE.has(name) ? 'node' : SHELLS.has(name) ? name : 'other', args, out)
     return out
   }
-  return word.includes('/') ? [{ kind: 'file', word }] : [{ kind: 'bin', word }]
+  return word.includes('/') ? own : [{ kind: 'bin', word }]
+}
+
+function commandSteps(tokens: Token[]): Step[] {
+  // Before any wrapper the shell does not split an assignment, so a dynamic value there is skipped. After a wrapper
+  // (`env FOO=$X npm ...`) it is split into words and one can be the command (#898): fail closed, still read the rest.
+  let i = skipAssignments(tokens, 0)
+  let splitValue = false
+  const wrapperFiles: Step[] = []
+  while (isWrapper(tokens[i]?.value ?? '')) {
+    const wrapper = tokens[i] as Token
+    if (wrapper.dynamic) return [unread('starts a command whose name it cannot tell')]
+    if (wrapper.value.includes('/')) wrapperFiles.push({ kind: 'file', word: wrapper.value })
+    const after = wrapperFlags(wrapper.value, tokens, i + 1)
+    if (after === null)
+      return [
+        ...wrapperFiles,
+        unread('runs a command in another folder or from a string through a wrapper flag'),
+      ]
+    const next = skipAssignments(tokens, after)
+    if (tokens.slice(after, next).some((t) => t.dynamic)) splitValue = true
+    i = next
+  }
+  const dynamicValue = splitValue ? [unread('passes a variable whose value it cannot tell to a wrapper')] : []
+  return [...wrapperFiles, ...dynamicValue, ...headSteps(tokens, i)]
 }
 
 /** Every step an install script's text leads to. Nothing is run. */
