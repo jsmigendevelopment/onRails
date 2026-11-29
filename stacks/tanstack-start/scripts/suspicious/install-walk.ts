@@ -1,7 +1,7 @@
 // Which packages are installed, and what each one's manifest says (#874). Reads folders and `package.json` only:
 // nothing here runs or imports a package.
 import { type Dirent, lstatSync, readdirSync, readFileSync } from 'node:fs'
-import { join, posix, relative, sep } from 'node:path'
+import { dirname, join, posix, relative, sep } from 'node:path'
 
 export interface Manifest {
   name: string
@@ -130,21 +130,40 @@ const CONFIG_FILES = [
   '.yarn',
 ]
 
-/**
- * The first package manager config file the package ships, if any. A registry tarball never holds an `.npmrc`
- * (`npm pack` leaves it out), and any of these can point a hand-off elsewhere or run a file (`.pnpmfile.cjs`,
- * `yarnPath`, `script-shell`), so the scan reads none of them and fails closed on all.
- */
-export function shippedConfig(dir: string): string | undefined {
-  return CONFIG_FILES.find((name) => {
+const hasConfig = (folder: string): string | undefined =>
+  CONFIG_FILES.find((name) => {
     try {
-      lstatSync(join(dir, name))
+      lstatSync(join(folder, name))
       return true
     } catch {
       // Not there: nothing to read.
       return false
     }
   })
+
+const CONFIG_WHY = 'a package manager config file that can point a hand-off elsewhere or run a file'
+
+/**
+ * Why the package's install scripts cannot be read, when it ships a package manager config file or a folder above it
+ * holds one, up to the modules root (`undefined` when none does). A registry tarball never holds an `.npmrc`
+ * (`npm pack` leaves it out), and any of these can point a hand-off elsewhere or run a file (`.pnpmfile.cjs`,
+ * `yarnPath`, `script-shell`), so the scan reads none of them and fails closed on all. pnpm's `findWorkspaceDir` and npm
+ * look for `pnpm-workspace.yaml` and `.npmrc` in every folder above the one a hand-off runs in, so those count too. The
+ * folder above `node_modules` is the project's own and the person's to choose, so the walk stops at the modules root.
+ */
+export function shippedConfig(dir: string, modules: string): string | undefined {
+  const own = hasConfig(dir)
+  if (own) return `the package ships ${own}, ${CONFIG_WHY}`
+  const below = (folder: string): boolean => {
+    const rel = relative(modules, folder)
+    return rel !== '' && !rel.startsWith('..')
+  }
+  for (let folder = dir; below(folder);) {
+    folder = dirname(folder)
+    const above = hasConfig(folder)
+    if (above) return `a folder above the package holds ${above}, ${CONFIG_WHY}`
+  }
+  return undefined
 }
 
 /**
