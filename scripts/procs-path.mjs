@@ -151,20 +151,26 @@ export function macAclText(text, paths, me) {
 }
 
 /**
- * The output of `lsof -a -d cwd -Fpn` on macOS (#849): a Map of each pid to its working folder. A `p<pid>` line starts a
+ * The output of `lsof -a -d cwd -Fpn` on macOS (#849, #854): a Map of each pid to its working folder. A `p<pid>` line starts a
  * process and the first `n<path>` line after it is its folder (an `f` line may sit between). A process with no path line
- * (lsof could not read it) is left out, never guessed. A pid listed twice is left out too: a folder name with a newline
- * in it could fake a `p` line, so that pid can't be told.
+ * (lsof could not read it) is left out, never guessed. So is one that can't be told from a fake: a pid listed twice, a second
+ * path line, a line that is no p, f or n field, or a path with a control character or a backslash. lsof writes a newline in a
+ * folder name as the two characters \n, so a name such as `a<NL>p99<NL>n/b` would otherwise look like a process of its own.
  */
 export function parseLsofCwds(text) {
-  const seen = new Set(), twice = new Set(), found = new Map();
+  const seen = new Set(), doubtful = new Set(), found = new Map();
   let pid = null;
   for (const line of String(text ?? "").split("\n")) {
     const p = /^p(\d+)$/.exec(line);
-    if (p) { pid = Number(p[1]); (seen.has(pid) ? twice : seen).add(pid); continue; }
-    if (pid !== null && line.startsWith("n/")) { found.set(pid, line.slice(1)); pid = null; }
+    if (p) { pid = Number(p[1]); if (seen.has(pid)) doubtful.add(pid); seen.add(pid); continue; }
+    if (line === "" || pid === null || line.startsWith("f")) continue;
+    if (!line.startsWith("n")) doubtful.add(pid);
+    else if (line.startsWith("n/")) {
+      if (found.has(pid) || /[\\\u0000-\u001f\u007f]/.test(line)) doubtful.add(pid);
+      else found.set(pid, line.slice(1));
+    }
   }
-  for (const dup of twice) found.delete(dup);
+  for (const bad of doubtful) found.delete(bad);
   return found;
 }
 
