@@ -24,17 +24,22 @@ export const CODED_SCHEME =
 /** A slash as written, escaped as JSON or a regex writes it, or coded. */
 const SLASH_TOKEN = new RegExp(`${CODED_SLASH.source}|[/\\\\]`, 'iy')
 
+/** The text from `i` to the end of the authority, trailing blanks dropped; at most 256 characters (fail closed). */
+function authority(text: string, i: number): string {
+  const rest = text.slice(i, i + 256)
+  const cut = rest.slice(1).search(END) + 1
+  let part = cut === 0 ? rest : rest.slice(0, cut)
+  while (' \t\n\r\f\v'.includes(part.at(-1) ?? 'x')) part = part.slice(0, -1)
+  return part
+}
+
 /** True when the backslash at `i` starts escapes (and breaks) followed by more host. Not when a blank with text after
  * it and no `@` comes before the authority ends (`\nThen sign in`, `\x07this page`): the parser refuses that, so
  * nothing is sent; nor when `openClass` (the host is `[`, a regex class such as `[\w.-]+`) and no `@` follows.
  * `\/` and `\\` end the host, and so does anything that is not a name or a user name (`\n"`, `\s+` in a regex). */
 export function escapeHides(text: string, i: number, openClass: boolean): boolean {
   if ('/\\'.includes(text[i + 1] ?? '/')) return false
-  // Up to 256 characters to the end of the authority; a longer run fails closed.
-  const rest = text.slice(i, i + 256)
-  const cut = rest.slice(1).search(END) + 1
-  let part = cut === 0 ? rest : rest.slice(0, cut)
-  while (' \t\n\r\f\v'.includes(part.at(-1) ?? 'x')) part = part.slice(0, -1)
+  const part = authority(text, i)
   if (openClass) return AT.test(part)
   let p = i
   for (let n = 0; n < 16 && !NAME.test(text[p] ?? ''); n++) {
