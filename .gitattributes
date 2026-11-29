@@ -6,6 +6,8 @@ cli/README.md linguist-generated
 # The copies sync-skills.mjs makes (COPIES, in scripts/sync-copies.mjs), one line per copy, so a shared script
 # counts once, in its master (#430). The masters (scripts/, guide/, the secrets skill's command-for.mjs, the research
 # skill's schemas) count. A new copy without a line fails cli/test/copies-generated.test.mjs.
+# The astro and electron packs' copies of the TanStack scanner (#883) are marked with a pattern for each folder, so a
+# scanner file added to the master (and copied by the sync) needs no new line here.
 .agents/skills/ask/scripts/preflight-ci.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-layout.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-output.mjs linguist-generated
@@ -61,6 +63,12 @@ cli/src/procs-winacl.mjs linguist-generated
 cli/src/procs.mjs linguist-generated
 cli/src/research-library.mjs linguist-generated
 scripts/command-for.mjs linguist-generated
+stacks/astro/scripts/check-install-scripts.ts linguist-generated
+stacks/astro/scripts/check-suspicious.ts linguist-generated
+stacks/astro/scripts/suspicious/*.ts linguist-generated
+stacks/electron/scripts/check-install-scripts.ts linguist-generated
+stacks/electron/scripts/check-suspicious.ts linguist-generated
+stacks/electron/scripts/suspicious/*.ts linguist-generated
 templates/research-library/schemas/library.schema.json linguist-generated
 templates/research-library/schemas/provenance.schema.json linguist-generated
 templates/research-library/scripts/check-research.mjs linguist-generated
