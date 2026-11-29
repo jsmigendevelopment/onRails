@@ -35,6 +35,8 @@ export const COPIES = [
   // The insights record format (#329): next to the coordinate skill's writer, and in the CLI for the readers.
   [join("scripts", "insights-record.mjs"), join(SRC, "coordinate", "scripts", "insights-record.mjs")],
   [join("scripts", "insights-record.mjs"), join("cli", "src", "insights-record.mjs")],
+  // The retro's gatherer (#830) reads the records with the same validate.
+  [join("scripts", "insights-record.mjs"), join(SRC, "retro", "scripts", "insights-record.mjs")],
   // The weekly report (#381) reads the records with the format's validate, so it goes wherever that goes.
   [join("scripts", "insights-week.mjs"), join(SRC, "coordinate", "scripts", "insights-week.mjs")],
   [join("scripts", "insights-week.mjs"), join("cli", "src", "insights-week.mjs")],

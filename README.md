@@ -32,7 +32,7 @@ Start a new Claude Code session. For other setups, see [Codex](#codex) or [npm](
 | [`/back`](.agents/skills/back/SKILL.md) · `$back` | Start or resume work | See what changed, what is blocked and what to do next. |
 | [`/afk`](.agents/skills/afk/SKILL.md) · `$afk` | Step away | Check usage and safety, then work eligible issues up to the agreed stops. |
 
-Type `/update` (`$update`) to refresh onRails. To run one of the other 26 skills yourself, see the [cheat sheet](guide/cheat-sheet.md#-advanced-run-one-step-yourself).
+Type `/update` (`$update`) to refresh onRails. To run one of the other 27 skills yourself, see the [cheat sheet](guide/cheat-sheet.md#-advanced-run-one-step-yourself).
 
 [![npm package version](https://img.shields.io/npm/v/onrails?style=flat-square&color=a63407)](https://www.npmjs.com/package/onrails)
 [![Works with Claude Code](https://img.shields.io/badge/works%20with-Claude%20Code-7c3aed?style=flat-square)](#-install)
@@ -103,7 +103,7 @@ An agent can add items to a shared list and miss what a guest can see. onRails p
 | Skills | Give agents steps for jobs like planning, building and reviewing. |
 | Guardrails | Run local checks, enforce code rules and block unsafe git commands. |
 
-onRails includes 17 standing rules, 31 skills, 33 eval scenarios and 5 always-stop actions. Read about the kit's [principles](guide/principles.md) and [evidence](guide/evidence.md).
+onRails includes 17 standing rules, 32 skills, 33 eval scenarios and 5 always-stop actions. Read about the kit's [principles](guide/principles.md) and [evidence](guide/evidence.md).
 
 Jay Smigen uses onRails to build [Build Log](https://jsmigen.dev/blog/) and [Tranquiliti](https://tranquiliti.app).
 
@@ -401,7 +401,7 @@ A role's effort is the base. A job's own rule can raise it: a code review never 
 ```
 AGENTS.md                  ← rules every agent follows, every session (Codex + Claude)
 CLAUDE.md                  ← one line: @AGENTS.md
-.agents/skills/            ← the 31 skills, master copy (Codex reads this)
+.agents/skills/            ← the 32 skills, master copy (Codex reads this)
 .claude/skills/            ← the same skills (Claude Code reads this)
 .claude/settings.json      ← Claude Code: blocked git commands and hooks
 .claude/hooks/             ← the session-start and notify hooks
@@ -422,7 +422,7 @@ scripts/check-research.mjs ← checks a research folder: index, provenance, labe
 |---|---|
 | **You type** (5) | `idea` · `join` · `back` · `afk` · `update` |
 | **Planning** (9) | `grill` · `wireframes` · `name` · `stack` · `secrets` · `research` · `pyramid` · `issues` · `routing` |
-| **The loop** (9) | `coordinate` · `build` · `diagnose` · `pr-review` · `pr-security` · `qa` · `test-by-hand-as-the-user` · `ask` · `automation` |
+| **The loop** (10) | `coordinate` · `build` · `diagnose` · `pr-review` · `pr-security` · `qa` · `test-by-hand-as-the-user` · `ask` · `automation` · `retro` |
 | **Know-how**, named in issues (6) | `web-performance` · `web-security` · `seo` · `a11y` · `dependencies` · `writing-for-agents` |
 | **Stack packs** (2) | `stack-tanstack-start` · `stack-monorepo-expo` |
 

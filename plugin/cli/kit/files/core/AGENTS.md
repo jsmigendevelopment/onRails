@@ -100,7 +100,7 @@ When a step names a skill, open it. If it doesn't load by name, read `.agents/sk
 
 Called by those, by issues and by the loop:
 - `grill`, `wireframes`, `name`, `stack`, `secrets`, `research`, `pyramid`, `issues`, `routing`;
-- `coordinate`, `build`, `diagnose`, `pr-review`, `pr-security`, `qa`, `test-by-hand-as-the-user`, `ask`, `automation`;
+- `coordinate`, `build`, `diagnose`, `pr-review`, `pr-security`, `qa`, `test-by-hand-as-the-user`, `ask`, `automation`, `retro`;
 - `web-performance`, `web-security`, `seo`, `a11y`, `dependencies`, `writing-for-agents`;
 - stack packs: `stack-<name>` (for example `stack-tanstack-start`).
 
