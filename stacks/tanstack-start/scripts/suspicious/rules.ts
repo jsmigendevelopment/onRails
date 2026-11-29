@@ -48,8 +48,15 @@ const NOT_FIXED_OR_LIST = String.raw`(?!\s)(?![\[]|${FIXED})`
 const CP = String.raw`['"\`](?:node:)?child_process['"\`]`
 const SHELL = String.raw`['"\`](?:ba|z|da|k|c)?sh['"\`]\s*,\s*\[\s*['"\`]-[a-z]*c['"\`]\s*,\s*`
 
-/** Spaces and block comments, which JavaScript and PHP allow between a name and its parenthesis. */
-const GAP = String.raw`(?:\s|/\*[\s\S]*?\*/)*`
+// A block comment longer than this between a name and its parenthesis is flagged as it is: a gap of one lazy `[\s\S]*?`
+// rescans the rest of the file from every `/*`, and a run of them takes exponential time (#893).
+const GAP_COMMENT_MAX = 256
+
+/** Spaces and block comments, which JavaScript and PHP allow between a name and its parenthesis. A comment ends at its
+ * first star-slash, as in the languages, and is at most GAP_COMMENT_MAX long: every step moves forward, so the match is linear. */
+const GAP = String.raw`(?:\s|/\*(?:(?!\*/)[\s\S]){0,${GAP_COMMENT_MAX}}\*/)*`
+/** A comment too long for GAP (or never closed) right after a name: the call may hide behind it, so it counts as the call. */
+const LONG_GAP = String.raw`/\*(?![\s\S]{0,${GAP_COMMENT_MAX}}?\*/)`
 
 /** A name whose letters may be `e` or `\u{65}` escapes: JavaScript reads `eval` as `eval`. */
 const spelled = (word: string) =>
@@ -65,7 +72,7 @@ export const DYNAMIC: Pattern[] = [
   {
     rule: 'dynamic-exec',
     message: 'eval runs a string as code',
-    re: new RegExp(String.raw`(?<![.\w$])${spelled('eval')}${GAP}(?:\?\.${GAP})?\(`, 'gi'),
+    re: new RegExp(String.raw`(?<![.\w$])${spelled('eval')}${GAP}(?:\?\.${GAP})?(?:\(|${LONG_GAP})`, 'gi'),
   },
   {
     rule: 'dynamic-exec',
@@ -88,7 +95,7 @@ export const DYNAMIC: Pattern[] = [
     rule: 'dynamic-exec',
     message: 'the Function constructor builds code from a string',
     re: new RegExp(
-      String.raw`\bnew\s+${spelled('Function')}(?![\w$])|(?<![.\w$])${spelled('Function')}${GAP}\(|\b(?:window|globalThis|self|this)\s*\.\s*Function\b|\bReflect\s*\.\s*(?:apply|construct)\s*\(\s*(?:eval|Function)\b|(?<![.\w$])Function\s*\.\s*(?:call|apply|bind)\b(?!\.bind\(\s*(?!Function\b)[\w$]+\.prototype\b)|\bnew\s*\(\s*Function\b|[(,]\s*Function\s*\)\s*\(|\.\s*(?:then|catch|finally|map|forEach)\s*\(\s*Function\s*\)|(?:(?<![=!<>])=(?!=)(?<!\btype[ \t]+[\w$]+[ \t]*=)|\|\||&&|\?)\s*Function\s*(?:[;,)}\]:]|$)`,
+      String.raw`\bnew\s+${spelled('Function')}(?![\w$])|(?<![.\w$])${spelled('Function')}${GAP}(?:\(|${LONG_GAP})|\b(?:window|globalThis|self|this)\s*\.\s*Function\b|\bReflect\s*\.\s*(?:apply|construct)\s*\(\s*(?:eval|Function)\b|(?<![.\w$])Function\s*\.\s*(?:call|apply|bind)\b(?!\.bind\(\s*(?!Function\b)[\w$]+\.prototype\b)|\bnew\s*\(\s*Function\b|[(,]\s*Function\s*\)\s*\(|\.\s*(?:then|catch|finally|map|forEach)\s*\(\s*Function\s*\)|(?:(?<![=!<>])=(?!=)(?<!\btype[ \t]+[\w$]+[ \t]*=)|\|\||&&|\?)\s*Function\s*(?:[;,)}\]:]|$)`,
       'gm',
     ),
     langs: ['js'],
