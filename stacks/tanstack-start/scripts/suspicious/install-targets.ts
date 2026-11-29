@@ -20,6 +20,7 @@ const WRAPPERS = new Set(['env', 'cross-env', 'sudo', 'time', 'nice', 'nohup', '
 const NODE_LIKE = new Set(['node', 'nodejs', 'tsx', 'ts-node'])
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
 const FETCHERS = new Set(['npx', 'bunx', 'pnpx'])
+const COREPACK_TOOLS = new Set(['npm', 'pnpm', 'yarn', 'npx', 'pnpx'])
 const NPM_RUN = new Set(['run', 'run-script', 'rum', 'urun'])
 const NPM_SHORT = new Set(['test', 't', 'tst', 'start', 'stop', 'restart'])
 const OTHER_PACKAGE_FLAGS = new Set([
@@ -108,18 +109,29 @@ function substitutions(text: string): string[] {
   return found
 }
 
+/** Whether any argument before a bare `--`, before or after the script name, points at another package or is dynamic. */
+function otherPackage(args: Token[]): boolean {
+  for (const a of args) {
+    if (a.value === '--') return false
+    if (a.dynamic || OTHER_PACKAGE_FLAGS.has(a.value.split('=')[0] ?? '')) return true
+  }
+  return false
+}
+
 /** The word after the flags in `args`; `undefined` when there is none, `null` when a flag points at another package. */
 function afterFlags(args: Token[]): Token | undefined | null {
+  if (otherPackage(args)) return null
   for (const a of args) {
-    if (OTHER_PACKAGE_FLAGS.has(a.value.split('=')[0] ?? '')) return null
     if (a.value === '--') return undefined
     if (!a.value.startsWith('-')) return a
   }
   return undefined
 }
 
+const FETCHES = 'fetches and runs a package by name, which the scan cannot read'
+
 function scriptStep(arg: Token | undefined | null, fallback?: 'bin' | 'file'): Step {
-  if (arg === null) return unread('runs a script of another package of the workspace')
+  if (arg === null) return unread('runs a script of another package, or with a flag it cannot tell')
   if (!arg || arg.dynamic) return unread('runs a script whose name it cannot tell')
   return { kind: 'script', name: arg.value, fallback }
 }
@@ -128,24 +140,27 @@ function fetchStep(args: Token[], fetches: boolean): Step[] {
   if (args.some((a) => ['-p', '--package', '-c', '--call'].includes(a.value)))
     return [unread('runs a package it names with a flag the scan does not follow')]
   const target = afterFlags(args)
-  if (target === null) return [unread('runs a script of another package of the workspace')]
+  if (target === null) return [unread('runs a script of another package, or with a flag it cannot tell')]
   if (!target || target.dynamic) return [unread('runs a command it cannot tell')]
   return [{ kind: 'bin', word: target.value, fetches }]
 }
 
+/** `npm init <name>` and every `create` fetch a starter package and run it. */
+const fetchesStarter = (pm: string, name: string, rest: Token[]): boolean =>
+  name === 'create' || (pm === 'npm' && /^(init|innit)$/.test(name) && afterFlags(rest) !== undefined)
+
 function packageManager(pm: string, args: Token[]): Step[] {
   const flagIndex = args.findIndex((a) => !a.value.startsWith('-'))
-  const flags = flagIndex < 0 ? args : args.slice(0, flagIndex)
-  if (flags.some((a) => OTHER_PACKAGE_FLAGS.has(a.value.split('=')[0] ?? '')))
-    return [unread('runs a script of another package of the workspace')]
+  if (otherPackage(args)) return [unread('runs a script of another package, or with a flag it cannot tell')]
   const sub = args[flagIndex]
   if (!sub) return []
   const rest = args.slice(flagIndex + 1)
   const name = sub.value
   if (sub.dynamic) return [unread('runs a package manager command it cannot tell')]
   if (OTHER_PACKAGE_SUBS.has(name)) return [unread('runs a script of another package of the workspace')]
+  if (fetchesStarter(pm, name, rest)) return [unread(FETCHES)]
   if (NPM_RUN.has(name) || (name === 'run' && pm !== 'npm')) return [scriptStep(afterFlags(rest))]
-  if (name === 'exec') return fetchStep(rest, pm === 'npm')
+  if (name === 'exec' || (pm === 'npm' && name === 'x')) return fetchStep(rest, pm === 'npm')
   if (pm === 'npm') return NPM_SHORT.has(name) ? [{ kind: 'script', name }] : []
   if (name === 'dlx' || name === 'x') return fetchStep(rest, true)
   return PM_BUILTINS.has(name) ? [] : [scriptStep(sub, 'bin')]
@@ -186,13 +201,48 @@ function bunOrDeno(head: string, args: Token[]): Step[] {
     interpreter('node', args.slice(sub.value === 'run' ? first + 1 : first), out)
     return out
   }
+  if (sub.value === 'create') return [unread(FETCHES)]
   if (PM_BUILTINS.has(sub.value) || sub.value === 'x')
     return sub.value === 'x' ? fetchStep(args.slice(first + 1), true) : []
   if (sub.value === 'run') return [scriptStep(afterFlags(args.slice(first + 1)), 'file')]
   return [scriptStep(sub, 'file')]
 }
 
+/** `corepack pnpm ...` runs the package manager it names (a version after `@` too); anything else is not followed. */
+function corepack(args: Token[]): Step[] {
+  const tool = args[0]
+  const name = tool?.value.split('@')[0] ?? ''
+  if (!tool || tool.dynamic || !COREPACK_TOOLS.has(name))
+    return [
+      unread('runs corepack for something other than a package manager, which the scan does not follow'),
+    ]
+  return commandSteps([{ value: name, dynamic: false }, ...args.slice(1)])
+}
+
+/** A `NODE_OPTIONS=` value (an assignment, `env` or `export`) preloads modules just like `node -r`. */
+function nodeOptions(tokens: Token[]): Step[] {
+  const out: Step[] = []
+  for (const t of tokens) {
+    if (!t.value.startsWith('NODE_OPTIONS=')) continue
+    const words = t.value.slice('NODE_OPTIONS='.length).split(/\s+/)
+    for (let j = 0; j < words.length; j++) {
+      const word = words[j] ?? ''
+      // `$NODE_OPTIONS` keeps what the person already set; any other variable could hold a preload.
+      if (/[$`]/.test(word) && !/^\$\{?NODE_OPTIONS\}?$/.test(word))
+        out.push(unread('sets NODE_OPTIONS to a value it cannot tell'))
+      if (!MODULE_FLAGS.has(word.split('=')[0] ?? '')) continue
+      const value = word.includes('=') ? word.slice(word.indexOf('=') + 1) : (words[++j] ?? '')
+      out.push(moduleStep(value, /[$`]/.test(value)))
+    }
+  }
+  return out
+}
+
 function command(tokens: Token[]): Step[] {
+  return [...nodeOptions(tokens), ...commandSteps(tokens)]
+}
+
+function commandSteps(tokens: Token[]): Step[] {
   let i = 0
   const skipAssignments = () => {
     while (/^[A-Za-z_]\w*=/.test(tokens[i]?.value ?? '')) i++
@@ -209,6 +259,7 @@ function command(tokens: Token[]): Step[] {
   const args = tokens.slice(i + 1)
   const name = word.split('/').pop() ?? word
   const out: Step[] = []
+  if (word === 'corepack') return corepack(args)
   if (word === 'npm' || word === 'pnpm' || word === 'yarn') return packageManager(word, args)
   if (FETCHERS.has(word)) return fetchStep(args, true)
   if (word === 'bun' || word === 'deno') return bunOrDeno(word, args)

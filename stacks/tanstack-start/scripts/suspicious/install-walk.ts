@@ -92,3 +92,26 @@ export function agrees(modules: string, dir: string, m: Manifest): boolean {
   const slot = parts[1] ?? ''
   return (slot === want || slot.startsWith(`${want}_`)) && parts[2] === 'node_modules'
 }
+
+/** Code points that could forge a line or colour a terminal: controls, and invisible or direction-changing marks. */
+const HIDDEN: [number, number][] = [
+  [0, 31],
+  [127, 159],
+  [0xad, 0xad],
+  [0x61c, 0x61c],
+  [0x200b, 0x200f],
+  [0x2028, 0x202e],
+  [0x2060, 0x2064],
+  [0x2066, 0x2069],
+  [0xfeff, 0xfeff],
+]
+
+/** A name a manifest chose, with each hidden code point escaped as `\uXXXX`. */
+export function printable(s: string): string {
+  let out = ''
+  for (const ch of s) {
+    const n = ch.codePointAt(0) ?? 0
+    out += HIDDEN.some(([lo, hi]) => n >= lo && n <= hi) ? `\\u${n.toString(16).padStart(4, '0')}` : ch
+  }
+  return out
+}

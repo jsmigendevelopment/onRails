@@ -6,8 +6,9 @@
 import { lstatSync, readFileSync, realpathSync, type Stats } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 
+import { binOwner, declaredFolders } from './install-bins.ts'
 import { analyse, type Step } from './install-targets.ts'
-import { agrees, type Manifest, packageDirs, readManifest } from './install-walk.ts'
+import { agrees, type Manifest, packageDirs, printable, readManifest } from './install-walk.ts'
 import { scanText } from './scan.ts'
 
 /** The lifecycle scripts a package manager runs on install. */
@@ -45,30 +46,13 @@ const MAX_DEPTH = 6
 const ENTRY_FILES = ['index.js', 'index.cjs', 'index.mjs', 'index.ts']
 const EXTENSIONS = ['.js', '.cjs', '.mjs', '.ts', '.sh']
 
-/** Escapes what could forge a line or colour a terminal: control and invisible characters in a name a manifest chose. */
-export function printable(s: string): string {
-  let out = ''
-  for (const ch of s) {
-    const n = ch.codePointAt(0) ?? 0
-    const bad =
-      n < 32 ||
-      (n >= 127 && n < 160) ||
-      (n >= 0x200b && n <= 0x200f) ||
-      (n >= 0x2028 && n <= 0x202e) ||
-      (n >= 0x2066 && n <= 0x2069)
-    out += bad ? `\\u${n.toString(16).padStart(4, '0')}` : ch
-  }
-  return out
-}
-
 interface Context {
   dir: string
   manifest: Manifest
   pkg: string
-  /** Bin name to the folders of the installed packages that own it. */
-  bins: Map<string, { dir: string; name: string }[]>
-  /** Names the project itself declares (its `dependencies`, `devDependencies`, `optionalDependencies`): tools it chose. */
-  trusted: Set<string>
+  modules: string
+  /** Each name the project declares to the real folder its own `node_modules/<name>` points at: tools it chose. */
+  declared: Map<string, string>
 }
 
 interface State {
@@ -168,21 +152,35 @@ function readFile(ctx: Context, st: State, label: string, word: string): void {
 }
 
 function runBin(ctx: Context, st: State, label: string, word: string, fetches: boolean): void {
-  const own = ctx.manifest.bin[word]
-  if (own !== undefined) return readFile(ctx, st, label, own)
-  // A tool the project itself declares (`typescript`'s `tsc`) is the project's own choice; the bin of any other
-  // installed package is code this scan has not read.
-  const others = (ctx.bins.get(word) ?? []).filter((o) => o.dir !== ctx.dir)
-  if (others.length && !others.some((o) => ctx.trusted.has(o.name)))
+  if (fetches)
     return unread(
+      ctx,
+      st,
+      label,
+      'the script fetches and runs a package by name, which the scan cannot read',
+      word,
+    )
+  const own = ctx.manifest.bin[word]
+  if (own !== undefined) readFile(ctx, st, label, own)
+  // The bin the package manager would put first on this script's PATH (install-bins.ts), not any owner of the name:
+  // a tool the project itself declares (`typescript`'s `tsc`) is its own choice, any other package's bin is unread.
+  const owner = binOwner(ctx.modules, ctx.dir, word, ctx.declared)
+  if (owner.kind === 'ambiguous')
+    unread(
+      ctx,
+      st,
+      label,
+      "two packages in one place on the script's path own this bin, so which runs is unclear",
+      word,
+    )
+  else if (owner.kind === 'owner' && !owner.trusted)
+    unread(
       ctx,
       st,
       label,
       'the script runs the bin of another installed package, which the scan does not read',
       word,
     )
-  if (fetches)
-    unread(ctx, st, label, 'the script fetches and runs a package by name, which the scan cannot read', word)
 }
 
 function followScript(ctx: Context, st: State, label: string, name: string, depth: number): void {
@@ -235,28 +233,12 @@ function scanLifecycle(ctx: Context, script: string, text: string): InstallFindi
   return st.findings
 }
 
-/** The names the project's own `package.json` declares as dependencies; none when it has no readable manifest. */
-function declaredBy(root: string): Set<string> {
-  const names = new Set<string>()
-  try {
-    const json = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as Record<string, unknown>
-    for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) {
-      const group = json[field]
-      if (group && typeof group === 'object') for (const name of Object.keys(group)) names.add(name)
-    }
-  } catch {
-    // No project manifest (or one that does not parse) trusts nothing, which is the stricter reading.
-  }
-  return names
-}
-
 /** Scans every installed package under `<root>/node_modules`; `allowed` holds `name@version` strings left out on purpose. */
 export function scanInstallScripts(root: string, allowed: string[] = []): InstallScan {
   const result: InstallScan = { packages: 0, scripts: 0, findings: [], allowed: [] }
   const modules = join(root, 'node_modules')
   const installed: { dir: string; manifest: Manifest }[] = []
-  const bins: Context['bins'] = new Map()
-  const trusted = declaredBy(root)
+  const declared = declaredFolders(root, modules)
   for (const dir of packageDirs(modules)) {
     const manifest = readManifest(dir)
     if (manifest === undefined) continue
@@ -272,12 +254,10 @@ export function scanInstallScripts(root: string, allowed: string[] = []): Instal
       continue
     }
     installed.push({ dir, manifest })
-    for (const bin of Object.keys(manifest.bin))
-      bins.set(bin, [...(bins.get(bin) ?? []), { dir, name: manifest.name }])
   }
   for (const { dir, manifest } of installed) {
     const raw = `${manifest.name}@${manifest.version}`
-    const ctx: Context = { dir, manifest, pkg: printable(raw), bins, trusted }
+    const ctx: Context = { dir, manifest, pkg: printable(raw), modules, declared }
     for (const script of INSTALL_SCRIPTS) {
       const text = manifest.scripts[script]
       if (typeof text !== 'string') continue
