@@ -1,4 +1,4 @@
-// Commands that run another command after their own flags (#874, #880, #892): `env -i`, `nice -n 1`, `timeout 5`,
+// Commands that run another command after their own flags (#874, #880, #892, #896): `env -i`, `nice -n 1`, `timeout 5`,
 // `stdbuf -oL`. The reader skips the wrapper's flags and values so the head word behind them is the command it checks.
 // Each wrapper has its own flag list, from its man page or source: a flag it does not have, a flag that moves the
 // folder or builds the command from a string, and an ambiguous long-option prefix cannot be followed and fail closed
@@ -108,7 +108,10 @@ const SPECS = new Map<string, Spec>([
   ['setsid', OWN({ plain: 'cfwhV' }, { plain: ['ctty', 'fork', 'wait', ...HELP] })],
 ])
 
-export const isWrapper = (word: string): boolean => SPECS.has(word)
+/** The last part of a path word, so `/usr/bin/env` and `./node_modules/.bin/env` are read as `env` (#896). */
+export const baseName = (word: string): string => word.split('/').pop() ?? word
+
+export const isWrapper = (word: string): boolean => SPECS.has(baseName(word))
 
 /** What a long flag is: its own name, else the one flag it is a prefix of; `null` for none or an ambiguous prefix. */
 function longKind(name: string, spec: Spec): Kind | null {
@@ -149,7 +152,7 @@ function longFlag(word: string, spec: Spec): number | null {
  * word is the command it runs; `null` for a flag that moves or builds the command, or one it cannot tell.
  */
 export function wrapperFlags(wrapper: string, tokens: Token[], from: number): number | null {
-  const spec = SPECS.get(wrapper)
+  const spec = SPECS.get(baseName(wrapper))
   if (!spec) return null
   let i = from
   for (let t = tokens[i]; t?.value.startsWith('-'); t = tokens[i]) {
@@ -157,7 +160,10 @@ export function wrapperFlags(wrapper: string, tokens: Token[], from: number): nu
     i++
     const extra = t.value.startsWith('--') ? longFlag(t.value, spec) : shortFlags(t.value, spec)
     if (extra === null) return null
+    // Word splitting could turn a dynamic value into several words, one of them the command (#896).
+    if (tokens.slice(i, i + extra).some((v) => v.dynamic)) return null
     i += extra
   }
+  if (tokens.slice(i, i + spec.positionals).some((v) => v.dynamic)) return null
   return i + spec.positionals
 }
