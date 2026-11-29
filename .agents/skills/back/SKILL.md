@@ -53,7 +53,7 @@ Works the same in a brand-new thread or one that's been running all night. **Reb
    - **Still running:** `node .agents/skills/ask/scripts/procs.mjs list`. Back from a pause in this session? `procs.mjs resume`. A stale one (its owner session is gone, or past its time or its pause) was started by onRails: stop it with `procs.mjs stop stale` and say so.
    - **Anyone else** who touched the repo.
 
-7. **Retro, after a long run.** The person was away for the night or longer, or the loop merged or parked 5 or more issues since the last retro? Run the retro below, unless the `/afk` section in `docs/state.md` already has one for this run. Start it in a background sub-agent, say in the report that its findings come when it reports back, and pass them on then.
+7. **Retro, after a long run.** The person was away for the night or longer, or the loop merged or parked 5 or more issues since the last retro? Run `/retro` (the `retro` skill) with this run's scope: `--since` the time the `/afk` section in `docs/state.md` says they left, or the time of the last retro. Skip it when that `/afk` section already has a retro for this run. Start it in a background sub-agent, say in the report that its findings come when it reports back, and pass them on then.
 
 8. **Triage.** Below Full, offer three options with your pick first, and wait for their choice. On Full, it's a report line, not a question: *"Next: <your pick>. The loop goes on."* The options:
    - a pass at `gate`: try it, then re-plan the next pass (the right pick then);
@@ -73,19 +73,12 @@ Works the same in a brand-new thread or one that's been running all night. **Reb
 
 ## Retro
 
-A short look back, so the next run goes better. `/afk` runs it at the hard stop too.
+The method, the gatherer and the template are in `retro` (`/retro`). `/back` runs it with the run's scope, and `/afk` runs it at the hard stop. Its steps 1 to 4 build the findings. These are the parts `/back` keeps for itself:
 
-1. **Read the record, not your memory:** the board, `docs/state.md`, the merged and parked issues, failed checks, rejected reviews and `needs-human` items since the last retro. Add the flow numbers: `gh pr list --state merged --limit 200 --json number,title,createdAt,mergedAt,additions,deletions,headRefName > <tmp>/merged.json`, then `node .agents/skills/coordinate/scripts/flow.mjs --github <tmp>/merged.json`.
-2. **Ask three questions:**
-   - **What went wrong?** A failed check, a rejected review, a parked issue, a bug that reached test.
-   - **What was slow?** An issue that took many rounds, a long hunt for a file or a fact, a wait on a limit. In the flow numbers: the longest gap between merges and what caused it, and the slowest pull requests.
-   - **What did the person do by hand?** A setup step, a fix, a command, an answer the docs should have had.
-3. **Keep at most 5 findings,** worst first. Each one names where it happened: an issue, a pull request or a commit. Drop any you can't point to. A finding is not a feature request.
-4. **Pick the fix that fails loudly.** A mistake a tool could catch gets a check (a lint rule, a test, a step in `check`), not a new line in `AGENTS.md`. A missing fact gets a pointer from a file the agent already reads.
 5. **Each finding becomes an issue:**
    - **A problem in this app** (its code, tests, docs, checks or setup): open an issue here with the `issues` skill. Below Full, don't add `status:ready`: the person picks it. On Full, add `status:ready` and a priority, so the loop builds it.
    - **A flaw in the kit itself** (a skill step that's wrong or missing, a script, a hook, a template): draft an issue for the kit's repo, `jsmigendevelopment/onRails`. Title, what happened, where in the run, and the fix you suggest. Leave out app code, secrets and private names. Below Full, put the draft under "Retro" in `docs/state.md` and show it to the person. **Never file it there without their yes.** On a yes: `gh issue create --repo jsmigendevelopment/onRails`. On Full, file it now with that command and link it under "Retro"; no `gh`, or it fails? Keep the draft there and list it in the FYI, never as waiting on the person.
-6. **Write it down.** Add a "Retro" section to `docs/state.md`: the date, one line per finding with its issue link or "draft for the kit". **Done when** every finding has an issue or a draft, and the section is written.
+6. **Write it down.** Add a "Retro" section to `docs/state.md`: the date, one line per finding with its issue link or "draft for the kit". **Done when** every finding has an issue or a draft, and the section is written. `retro` step 6 writes the full retro to `docs/retros/`.
 7. **Land the held records** (#748): `node .agents/skills/coordinate/scripts/insights.mjs land --now --repo <owner>/<repo>` from your checkout of main, so the retro's own records leave this checkout. It prints the records pull request's number: verify it with `node .agents/skills/coordinate/scripts/insights.mjs land --verify <number> --repo <owner>/<repo>`, then squash-merge it as `coordinate` step 10 says. The loop's later sweeps land the rest by batch. Exit 1 or a red gate: note the number under "Retro". Exit 2: note it under "Retro".
 
 ---

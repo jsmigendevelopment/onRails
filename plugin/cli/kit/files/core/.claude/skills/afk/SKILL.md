@@ -78,10 +78,10 @@ description: Use when the person is stepping away and wants the build loop to ke
 - **No work left** (`coordinate`, step 10: nothing ready, in flight, parked or at a gate): the loop stops on its own.
 - **Hard stop:** the time the person set. On Full automation there's none unless they set one. On the other levels, the default is 10 hours. At the hard stop, even with work left:
   - stop the sweep timer and the supervisor (`coordinate`, "Start", step 1: `timer.mjs cancelled` and `timer.mjs supervisor-cancelled`), and stop merging. Start no new builders. Pull requests still in review, and builders that finish and push, wait for `/back`;
-  - run the retro once (the "Retro" section in `back`), and write `Retro done <time>` in the `/afk` section, so a later wake doesn't run it again;
+  - run `/retro` once (the `retro` skill) with this run's scope: `--since` the time in the `/afk` section's first line. Then write `Retro done <time>` in the `/afk` section, so a later wake doesn't run it again;
   - land the records that `coordinate` is holding for a batch (#748): `node .agents/skills/coordinate/scripts/insights.mjs land --now --repo <owner>/<repo>` from your checkout of main. It opens or extends the one records pull request whatever the count, so no record is left only in this checkout. It prints that pull request's number: verify it with `node .agents/skills/coordinate/scripts/insights.mjs land --verify <number> --repo <owner>/<repo>`, then squash-merge it as `coordinate` step 10 says (the one merge at the hard stop; a records-only pull request holds no code). Exit 1 or a red gate: note the number in the final state. Exit 2: note it in the final state;
   - stop everything this session started: `node .agents/skills/ask/scripts/procs.mjs stop mine`. Its list must say nothing is running;
-  - write the final state with its findings to `docs/state.md`, and stop. Below Full, kit drafts wait there for the person. On Full, the retro filed them (`back`, Retro step 5).
+  - write the final state with its findings to `docs/state.md`, and stop. Below Full, kit drafts wait there for the person. On Full, the retro filed them (`retro`, Routing).
 
 ## Checking usage
 
@@ -93,7 +93,3 @@ description: Use when the person is stepping away and wants the build loop to ke
   Another Claude account: put its `CLAUDE_CONFIG_DIR=<config_dir>` in front. That reads its usage; it never moves work to it.
 - **Codex and others:** below Full, ask the person to check their usage page. On Full, say "usage unknown" in the FYI and go on.
 - You can't predict exactly what a queue will cost. Until `docs/state.md` has a week of "tokens per merged issue", say "X% used, N issues queued, no estimate yet."
-
----
-
-The retro at the hard stop is based on Matt Pocock's [retro](https://github.com/mattpocock/skills/tree/main/skills/engineering/retro) (MIT).
