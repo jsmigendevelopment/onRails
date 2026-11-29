@@ -205,6 +205,18 @@ function candidates(sys, dir) {
 /** Every registry to look at: this folder's, the home one, and each repo's that a record was ever added to. Trusted ones only. */
 export const registries = (sys, dir) => candidates(sys, dir).filter((p) => !untrusted(sys, p));
 
+/**
+ * The registries that exist but can't be counted on (#854): ones that can't be trusted, or whose file is not JSON. registries()
+ * leaves both out and load() reads both as no records, so a gate that counts what runs must ask here first, and wait.
+ */
+export function unreadable(sys, dir) {
+  const broken = (path) => {
+    const { text } = readChecked(sys, path);
+    try { JSON.parse(text ?? "{}"); return false; } catch { return true; }
+  };
+  return candidates(sys, dir).filter((path) => untrusted(sys, path) || broken(path));
+}
+
 /** A skip whose text says what to do: a chmod, where the repo goes, or that the home registry stays off (#231). */
 export const FIX = /run chmod|keep the repo|use a repo|move the repo|real path|stay off/;
 

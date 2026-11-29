@@ -20,7 +20,7 @@ import { resolve } from "node:path";
 import { machineLines } from "./preflight-output.mjs";
 import { main as procs } from "./procs.mjs";
 import { survey } from "./procs-records.mjs";
-import { readBudget } from "./procs-store.mjs";
+import { readBudget, unreadable } from "./procs-store.mjs";
 import { floorGb, freeRamGb, realSys } from "./procs-sys.mjs";
 
 const PROCS = "node .agents/skills/ask/scripts/procs.mjs";
@@ -37,9 +37,11 @@ const portsOf = (command) => [...String(command ?? "").matchAll(/(?:^|\s)(?:--po
 /**
  * The preview servers the registry holds alive (#849): records that are no watcher, whose command names a port of the review
  * pool ("from-to"), which is where a reviewer starts its preview (`qa` step 1). { count, stale } (stale: owner gone or past
- * its time, still running), or null when the process list can't be read. sys and dir are for tests.
+ * its time, still running), or null when the process list can't be read or a registry can't be trusted or is broken (#854):
+ * that one reads as no records, so counting on would go ahead on a zero it never saw. sys and dir are for tests.
  */
 export function countPreviews(pool, { sys = realSys(), dir = process.cwd() } = {}) {
+  if (unreadable(sys, dir).length) return null;
   const seen = survey(sys, dir, { session: null, agent: null });
   if (!seen) return null;
   const [from, to] = pool.split("-").map(Number);
