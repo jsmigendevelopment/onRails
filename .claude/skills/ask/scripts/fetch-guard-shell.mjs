@@ -21,9 +21,10 @@ function checkDepth(depth) {
 }
 
 class Reader {
-  constructor(text, powershell) {
+  constructor(text, powershell, allowControls) {
     this.text = text;
     this.powershell = powershell;
+    this.allowControls = allowControls;
     this.at = 0;
     this.sawComment = false;
   }
@@ -77,7 +78,7 @@ class Reader {
         if (stopOperator.test(this.text)) break;
       }
       const atStart = atHead && !command.words.length && !command.redirects.length;
-      const keyword = atStart && !this.powershell ? this.keyword() : undefined;
+      const keyword = atStart && this.allowControls && !this.powershell ? this.keyword() : undefined;
       if (stops.includes(keyword)) break;
       const op = this.operator(command);
       if (op) {
@@ -150,7 +151,7 @@ class Reader {
       if (item.op.endsWith("-")) line = line.replace(/^\t+/, "");
       if (line === marker) {
         item.body = lines.join("\n");
-        if (!quoted && item.body) item.word.parts = new Reader(item.body, false).word(depth, "body").parts;
+        if (!quoted && item.body) item.word.parts = new Reader(item.body, false, this.allowControls).word(depth, "body").parts;
         return;
       }
       // With an unquoted marker, Bash joins these lines before checking the delimiter.
@@ -186,7 +187,7 @@ class Reader {
     }
     if (start === this.at) unreadable();
     // The test builtin has no closing bracket in its executable word.
-    if (word.text === "[" && !word.parts.length) word.dynamic = false;
+    if (this.allowControls && word.text === "[" && !word.parts.length) word.dynamic = false;
     return word;
   }
 
@@ -257,7 +258,7 @@ class Reader {
     while (this.at < this.text.length) {
       if (this.char === "`") {
         const code = this.text.slice(start, this.at++).replace(/\\([\\$`])/g, "$1");
-        return new Reader(code, false).list(depth + 1);
+        return new Reader(code, false, this.allowControls).list(depth + 1);
       }
       this.at += this.char === "\\" ? 2 : 1;
     }
@@ -266,8 +267,8 @@ class Reader {
 }
 
 /** Parse the command text and retain groups, substitutions, pipelines and redirects for inspection. */
-export function readShell(text, powershell = false) {
-  const reader = new Reader(text, powershell);
+export function readShell(text, powershell, allowControls) {
+  const reader = new Reader(text, powershell, allowControls);
   const list = reader.list(0);
   return { list, sawComment: reader.sawComment };
 }

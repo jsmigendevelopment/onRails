@@ -1,4 +1,4 @@
-const PLAIN_FILTERS = /^(?:jq|grep|egrep|fgrep|head|tail|uniq|wc|cut|tr|cat)$/;
+const PLAIN_FILTERS = /^(?:jq|grep|egrep|fgrep|head|tail|wc|cut|tr|cat)$/;
 const RESERVED = /^(?:if|then|else|elif|fi|for|while|until|do|done|case|esac)$/;
 const URL = /^(?:https?|ftps?):\/\/[^\s{}[\]\\]+$/i;
 const literal = (word) => !word.dynamic && !word.parts.length;
@@ -127,13 +127,28 @@ function safeSort(args) {
   return true;
 }
 
+function safeUniq(args) {
+  let i = 0;
+  for (; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--") { i++; break; }
+    if (arg === "-" || !arg.startsWith("-")) break;
+    if (/^(?:-[cDdiuz]+|--(?:count|ignore-case|repeated|unique|zero-terminated))$/.test(arg) ||
+      /^--(?:all-repeated|group)(?:=[a-z]+)?$/.test(arg)) continue;
+    const option = /^(?:-[cDdiuz]*[fsw](\d*)|--(?:skip-fields|skip-chars|check-chars)(?:=(\d+))?)$/.exec(arg);
+    if (!option || !/^\d+$/.test(option[1] || option[2] || args[++i])) return false;
+  }
+  // A first operand can name stdin. A second operand can name an output file.
+  return i === args.length || (i === args.length - 1 && args[i] === "-");
+}
+
 function safeFilter(words) {
   if (words.length === 0 || words.some((word) => !literal(word) || (!word.quoted && RESERVED.test(word.text)))) return false;
   const [name, ...args] = words.map(({ text }) => text);
   if (name === "sed") return sedPrograms(args)?.every(safeSed) ?? false;
   if (name === "awk") return safeAwk(args);
-  if (name === "less") return args.every((arg) => /^-[FXNS]+$/.test(arg));
   if (name === "sort") return safeSort(args);
+  if (name === "uniq") return safeUniq(args);
   return PLAIN_FILTERS.test(name);
 }
 

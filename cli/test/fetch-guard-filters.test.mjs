@@ -30,7 +30,7 @@ test("AC-1037-1: allows fetch output through known text filters", () => {
       "sed -n '1,3p'", "sed -e 's/x/y/g' -e '/z/d'", "sed -E 's/[a-z]+/x/'",
       "awk '{print $1}'", "awk 'NR > 3 {print $0}'", "awk '{getline; print $0}'",
       "sort", "uniq -c", "wc -l", "cut -d ':' -f 1",
-      "tr '[a-z]' '[A-Z]'", "less", "cat -n", "grep x | sort | uniq -c",
+      "tr '[a-z]' '[A-Z]'", "cat -n", "grep x | sort | uniq -c",
     ].map((stages) => `${fetch} | ${stages}`),
   ]) allows(command);
 });
@@ -98,6 +98,21 @@ test("AC-1037-3: denies fetch output redirected to files at any stage", async (t
     `${fetch} | cat >> output.json`,
     `${fetch} | cat 2> errors.txt`,
   ]) await t.test(command, () => denies(command));
+});
+
+test("AC-1037-3: denies uniq file operands in fetch pipelines", async (t) => {
+  await t.test("output file", () => denies(`${fetch} | uniq - rows.txt`));
+  await t.test("input file", () => denies(`${fetch} | uniq -- input.txt`));
+});
+
+test("AC-1037-3: denies carriage returns in fetch pipelines and shell controls", async (t) => {
+  await t.test("after a pipeline redirect target", () => denies(`${fetch} | cat >/dev/null\r`));
+  await t.test("after a control keyword", () => denies("if true; then echo ok; fi\r"));
+  await t.test("inside a quoted control argument", () => denies("if true; then echo 'a\rb'; fi"));
+});
+
+test("AC-1037-3: denies pager stages in fetch pipelines", () => {
+  denies(`${fetch} | less`);
 });
 
 test("AC-1037-1: allows pipelines with redirects to /dev/null", () => {
