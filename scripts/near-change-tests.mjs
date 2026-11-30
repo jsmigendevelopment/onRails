@@ -13,7 +13,7 @@ const USAGE = "Usage: node scripts/near-change-tests.mjs <changed paths...> | --
 const TEST_DIRS = ["cli/test", "evals/test"];
 const MODULE = /\.[cm]?[jt]s$/;
 const CONSTANT = /\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*/g;
-const DYNAMIC = /\bimport\s*\(\s*/g;
+const PATH_EXPRESSION = /\b(?:(import|require|repo)\s*|new\s+URL\s*)\(\s*/g;
 const VALUE = /\s*(?:"(\d+)"|(import\.meta\.url|new\s+URL|[A-Za-z_$][\w$]*))/y;
 const END_CONSTANT = /[^\S\r\n]*(?:[;,\r\n}]|$)/y;
 const END_IMPORT = /\s*,?\s*\)/y;
@@ -77,9 +77,9 @@ function readPath(code, start, strings, values, end) {
   }
   try {
     const value = readValue();
-    return take(end) ? value : undefined;
+    return !end || take(end) ? value : undefined;
   } catch {
-    // An invalid URL or path is not a repository dependency.
+    // This expression could not be resolved from the source text.
     return undefined;
   }
 }
@@ -92,11 +92,21 @@ function dynamicPaths(text, from) {
     if (value !== undefined) values.set(match[1], value);
   }
   const paths = [];
-  for (const match of code.matchAll(DYNAMIC)) {
-    const value = readPath(code, match.index + match[0].length, strings, values, END_IMPORT);
-    if (value !== undefined) paths.push(value);
+  let unresolved = false;
+  for (const match of code.matchAll(PATH_EXPRESSION)) {
+    const [, call] = match;
+    if (call === "repo") {
+      unresolved = true;
+    } else if (!call) {
+      // URL paths can also reach a dependency through a file read or another helper.
+      if (readPath(code, match.index, strings, values) === undefined) unresolved = true;
+    } else {
+      const value = readPath(code, match.index + match[0].length, strings, values, END_IMPORT);
+      if (value === undefined) unresolved = true;
+      else paths.push(value);
+    }
   }
-  return paths;
+  return { paths, unresolved };
 }
 
 function importedPath(root, from, specifier, changed) {
@@ -119,10 +129,13 @@ function importedPath(root, from, specifier, changed) {
 function importersOf(root, tests, changed) {
   const pending = new Set(tests);
   const importers = new Map();
+  const unresolved = new Set();
   for (const file of pending) {
     const text = readFileSync(toNative(root, file), "utf8");
     const from = pathToFileURL(toNative(root, file));
-    for (const specifier of [...specifiers(text), ...dynamicPaths(text, from)]) {
+    const dynamic = dynamicPaths(text, from);
+    if (dynamic.unresolved) unresolved.add(file);
+    for (const specifier of [...specifiers(text), ...dynamic.paths]) {
       const path = importedPath(root, from, specifier, changed);
       if (!path) continue;
       if (!importers.has(path)) importers.set(path, new Set());
@@ -130,7 +143,7 @@ function importersOf(root, tests, changed) {
       if (MODULE.test(path) && isLocalFile(root, path)) pending.add(path);
     }
   }
-  return importers;
+  return { importers, unresolved };
 }
 
 async function main(args) {
@@ -142,18 +155,18 @@ async function main(args) {
   const root = realpathSync.native(process.cwd());
   const paths = await changedPaths(root, args);
   const changed = new Set(paths.map((path) => toPosix(relative(root, resolve(root, path)))).filter(repoPath));
-  if (changed.size === 0) return;
-
   const tests = TEST_DIRS.filter((dir) => existsSync(join(root, dir))).flatMap((dir) =>
     readdirSync(join(root, dir), { withFileTypes: true })
       .filter((entry) => entry.isFile() && entry.name.endsWith(".test.mjs"))
       .map((entry) => `${dir}/${entry.name}`)
   ).sort();
-  const importers = importersOf(root, tests, changed);
-  for (const file of changed) {
-    for (const importer of importers.get(file) ?? []) changed.add(importer);
+  const { importers, unresolved } = importersOf(root, tests, changed);
+  // An unknown dependency can affect its own file and every test that imports it.
+  const affected = new Set([...changed, ...unresolved]);
+  for (const file of affected) {
+    for (const importer of importers.get(file) ?? []) affected.add(importer);
   }
-  const selected = tests.filter((file) => changed.has(file));
+  const selected = tests.filter((file) => affected.has(file));
   if (selected.length) writeSync(1, `${selected.join("\n")}\n`);
 }
 

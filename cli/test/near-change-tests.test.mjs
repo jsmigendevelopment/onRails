@@ -39,6 +39,7 @@ test("AC-994-2: the coordinator runs one full kit gate on the exact head after c
   assert.match(merge, /--match-head-commit <sha>/);
   assert.match(merge, /check the merged `CHANGELOG\.md` once[\s\S]*send the new head through step 6 for review[\s\S]*\*\*Kit full gate\.\*\*/);
   assert.match(merge, /Finish every edit to the head before this gate/);
+  assert.match(merge, /insights\.mjs carry --pr[^\n]*exit 1[^\n]*fresh `pr-review`[\s\S]*\*\*Kit full gate\.\*\*[\s\S]*--match-head-commit <sha>/);
 });
 
 test("coordinate step 8 runs the full check on main's own commit", () => {
@@ -68,6 +69,43 @@ async function select(cwd, ...changed) {
 test("AC-994-3: the selector finds the plugin check imported through a path constant", async () => {
   const selected = await select(fileURLToPath(root), "cli/scripts/plugin-check.mjs");
   assert.ok(selected.includes("cli/test/plugin-validate.test.mjs"), selected.join("\n"));
+});
+
+test("AC-994-3: a roles script change selects both tests with repo-built imports", async () => {
+  const selected = await select(fileURLToPath(root), ".agents/skills/routing/scripts/roles.mjs");
+  for (const file of ["routing-roles", "review-cap-escalation"]) {
+    assert.ok(selected.includes(`cli/test/${file}.test.mjs`), `missing ${file}`);
+  }
+});
+
+test("AC-994-3: an identity profile change selects tests that import preflight", async () => {
+  const selected = await select(fileURLToPath(root), "cli/src/identity-profile.mjs");
+  for (const file of ["preflight", "preflight-read"]) {
+    assert.ok(selected.includes(`cli/test/${file}.test.mjs`), `missing ${file}`);
+  }
+});
+
+test("AC-994-3: computed dependencies always select their tests without executing them", async () => {
+  const cwd = tmp("onrails-near-change-");
+  const fixture = {
+    "cli/src/wrapper.mjs": "await import(new URL('./target.mjs', realpathSync(base)));",
+    "cli/test/import.test.mjs": "await import(path);",
+    "cli/test/require.test.mjs": "require(buildPath());",
+    "cli/test/helper.test.mjs": "const path = repo('cli/src/target.mjs');",
+    "cli/test/transitive.test.mjs": "import '../src/wrapper.mjs';",
+    "cli/test/url.test.mjs": "const path = new URL(name, import.meta.url);",
+    "cli/test/unrelated.test.mjs": "// require(buildPath());",
+  };
+  for (const [path, source] of Object.entries(fixture)) {
+    put(cwd, path, `throw new Error('selector ran ${path}');\n${source}\n`);
+  }
+  assert.deepEqual(await select(cwd, "README.md"), [
+    "cli/test/helper.test.mjs",
+    "cli/test/import.test.mjs",
+    "cli/test/require.test.mjs",
+    "cli/test/transitive.test.mjs",
+    "cli/test/url.test.mjs",
+  ]);
 });
 
 test("AC-994-3: the selector finds imports of URL expressions and local constants", async () => {
