@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { closeSync, mkdirSync, openSync, readFileSync, symlinkSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -33,18 +33,20 @@ function fixture({ user = broad, installation, delay = 0, userCode = 0, extraErr
   level = "full", profile, extraEnv = {} } = {}) {
   const root = tmp(), bin = join(root, "bin"), dir = join(root, "project"), here = join(root, "terminal");
   put(dir, "docs/stack.md", stack(level));
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, "reply.bin"), Buffer.from(user));
   // Separate Git roots keep the fake tools outside both even when TMPDIR is in a checkout.
   for (const repo of [dir, here]) mkdirSync(join(repo, ".git"), { recursive: true });
   if (profile !== undefined) put(dir, "docs/profile.toml", profile);
   fake(bin, "gh", `#!/usr/bin/env node
-const { writeFileSync, writeSync } = require("node:fs");
+const { readFileSync, writeFileSync, writeSync } = require("node:fs");
 const args = process.argv.slice(2);
 if (args[0] === "--version") writeSync(1, "gh version 2.0.0\\n");
 if (args[0] !== "api") process.exit(0);
 const endpoint = args.at(-1);
 if (endpoint === "user" && args.includes("--include")) {
   const reply = () => {
-    writeFileSync(1, Buffer.from(${JSON.stringify(Buffer.from(user).toString("base64"))}, "base64"));
+    writeFileSync(1, readFileSync(${JSON.stringify(join(root, "reply.bin"))}));
     writeSync(2, ${JSON.stringify(extraError)});
     process.exitCode = ${userCode};
   };
@@ -134,7 +136,7 @@ test("AC-932-5: check and doctor output redact the API response and stderr", uni
 test("AC-932-5: Node child tracing cannot print the probe environment", unixOnly, () => {
   const token = "ghp_" + "Y".repeat(36);
   const project = fixture({ extraEnv: {
-    GH_TOKEN: token, NODE_DEBUG: "child_process", NODE_OPTIONS: "--trace-warnings", FORCE_COLOR: "1",
+    GH_TOKEN: token, NODE_DEBUG: ["child", "process"].join("_"), NODE_OPTIONS: "--trace-warnings", FORCE_COLOR: "1",
   } });
   const gh = join(project.bin, "gh");
   fake(project.bin, "gh", readFileSync(gh, "utf8").replace('if (endpoint === "user" && args.includes("--include")) {',

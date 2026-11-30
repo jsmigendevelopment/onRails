@@ -139,7 +139,9 @@ export function realSystem({ projectDir = process.cwd(), platform = process.plat
   // the command is found only where a project could have put it, or launch won't hand its words to cmd.exe.
   const start = ([cmd, ...args], startEnv = env) => {
     if (cmd === "gh") {
-      const how = commandFor(cmd, args, { platform, env: startEnv, cwd: projectDir });
+      // commandFor splits PATH by the platform's separator; sys.env.PATH uses this host's, as toolPath reads it.
+      const own = startEnv.PATH === undefined ? startEnv : { ...startEnv, PATH: startEnv.PATH.split(delimiter).join(platform === "win32" ? ";" : ":") };
+      const how = commandFor(cmd, args, { platform, env: own, cwd: projectDir });
       return how.file ? { how } : how;
     }
     const found = isAbsolute(cmd) ? { path: cmd } : where(cmd);
