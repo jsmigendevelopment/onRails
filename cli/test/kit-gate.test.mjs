@@ -49,7 +49,7 @@ function snapshot(dir, subject, parent) {
   return git(dir, "commit-tree", tree, "-m", subject, ...(parent ? ["-p", parent] : []));
 }
 
-function fakeCommands(bin) {
+function fakeCommands(bin, maskEvalExit) {
   const node = "'" + process.execPath.replaceAll("'", "'\\''") + "'";
   fake(bin, "node", `#!/bin/sh
 if [ "$1" = --test ] || [ "$1" = --test-concurrency=1 ] || [ "$1" = --test-concurrency=4 ]; then
@@ -64,18 +64,21 @@ case "$2" in
   bundle:check) exec node check.mjs bundle-check ;;
   readme:check) exec node check.mjs readme-check ;;
   versions:check) exec node check.mjs versions-check ;;
-  test:evals) exec node --test 'evals/test/*.test.mjs' ;;
+  test:evals)
+    export npm_lifecycle_event=test:evals
+    ${maskEvalExit ? "node --test 'evals/test/*.test.mjs' || true" : "exec node --test 'evals/test/*.test.mjs'"}
+    ;;
   *) exit 2 ;;
 esac
 `);
 }
 
-function fixture({ main = {}, head = {}, bins = [] } = {}) {
-  const root = tmp("onrails-kit-gate-");
+function fixture({ main = {}, head = {}, bins = [], maskEvalExit = false } = {}) {
+  const root = tmp(".onrails-kit-gate-", import.meta.dirname);
   const dir = join(root, "source");
   const bin = join(root, "bin");
   mkdirSync(dir);
-  fakeCommands(bin);
+  fakeCommands(bin, maskEvalExit);
   git(dir, "init", "-q", "-b", "main");
   const files = {
     ".gitignore": "ignored.txt\ncli/kit/\n",
@@ -185,6 +188,40 @@ writeFileSync("ignored.txt", "after"); writeFileSync("untracked.txt", "after"); 
   assert.match(result.stderr, /generated file changed: cli\/kit\/stray\.txt/);
 });
 
+test("AC-996-3: generated filenames with distinct bytes are reported separately", LINUX, () => {
+  const f = fixture({
+    main: { "cli/bundle.mjs": `import { mkdirSync, writeFileSync } from "node:fs";
+mkdirSync("kit"); writeFileSync("kit/manifest.json", "{}"); writeFileSync("kit/�", "same");` },
+    head: { "evals/test/basic.test.mjs": `import { test } from "node:test";
+import { writeFileSync } from "node:fs";
+test("add a byte filename", () => {
+  writeFileSync(Buffer.concat([Buffer.from("cli/kit/"), Buffer.from([255])]), "same");
+});` },
+  });
+  const result = run(f);
+  assert.equal(result.stdout, `GATE FAIL ${f.sha} worktree is dirty after checks\n`, result.stderr);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /generated file changed: cli\/kit\/\\xff/i);
+});
+
+test("AC-996-3: a symlink in the generated output path leaves the outside kit intact", LINUX, () => {
+  const f = fixture({ head: { "evals/test/basic.test.mjs": `import { test } from "node:test";
+import { rmSync, symlinkSync } from "node:fs";
+import { resolve } from "node:path";
+test("replace the CLI directory", () => {
+  rmSync("cli", { recursive: true });
+  symlinkSync(resolve("../../..", "outside"), "cli", "dir");
+});` } });
+  put(f.root, "outside/kit/manifest.json", "{}");
+  put(f.root, "outside/kit/keep.txt", "outside worktree");
+  const result = run(f);
+  assert.equal(readFileSync(join(f.root, "outside/kit/keep.txt"), "utf8"), "outside worktree");
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /worktree is dirty after checks/);
+  assert.match(result.stderr, /\?\? cli/);
+  assert.deepEqual(readdirSync(f.gate), ["lock"]);
+});
+
 const failures = (more = "") => `import { test } from "node:test";
 test("shared failure", () => { throw new Error("shared"); });
 ${more}`;
@@ -207,8 +244,79 @@ test("AC-996-4: failing files run on main and only matching failures also fail o
     assert.match(result.stderr, /evals\/test\/basic\.test\.mjs.*shared failure.*also fails on main/);
     assert.match(result.stderr, /evals\/test\/added\.test\.mjs.*shared failure.*new/);
     assert.match(result.stderr, /Head totals: 5 tests, 1 passed, 4 failed/);
-    assert.match(result.stderr, /Main comparison totals: 2 tests, 0 passed, 2 failed/);
+    assert.match(result.stdout, /new failures.*cli\/test\/basic\.test\.mjs.*head failure.*evals\/test\/added\.test\.mjs.*shared failure/);
+    assert.match(result.stderr, /Main comparison totals: 3 tests, 1 passed, 2 failed/);
     assert.equal(/main.*npm run bundle/.test(result.stderr), !cached, result.stderr);
+  }
+});
+
+test("AC-996-4: the verdict names shared-only failures", LINUX, () => {
+  const shared = fixture({ main: { "cli/test/basic.test.mjs": failures() } });
+  const sharedResult = run(shared);
+  assert.equal(sharedResult.stdout, `GATE FAIL ${shared.sha} only failures shared with main\n`, sharedResult.stderr);
+  assert.equal(sharedResult.status, 1);
+});
+
+test("AC-996-4: the verdict names an incomplete comparison", LINUX, () => {
+  const incomplete = fixture({
+    main: { "evals/test/basic.test.mjs": "process.exit(19);" },
+    head: { "evals/test/basic.test.mjs": failures() },
+  });
+  const incompleteResult = run(incomplete);
+  assert.match(incompleteResult.stdout, new RegExp(`^GATE FAIL ${incomplete.sha} comparison incomplete[^\\n]*\\n$`), incompleteResult.stderr);
+  assert.equal(incompleteResult.status, 1);
+});
+
+test("AC-996-4: main runs the same suites and npm lifecycle as head and caches the whole run", LINUX, () => {
+  const f = fixture({ main: { "evals/test/basic.test.mjs": `import { test } from "node:test";
+test("npm lifecycle failure", () => {
+  if (process.env.npm_lifecycle_event === "test:evals") throw new Error("npm lifecycle");
+});` } });
+  const first = run(f);
+  assert.match(first.stderr, /evals\/test\/basic\.test\.mjs.*npm lifecycle failure.*also fails on main/);
+  assert.match(first.stderr, /^\[main\] npm run test:evals$/m);
+  assert.deepEqual(first.stderr.match(/^\[main\] node --test.*$/gm)?.map((line) => line.replace("[main]", "[head]")),
+    first.stderr.match(/^\[head\] node --test.*$/gm));
+  assert.match(first.stderr, /Main comparison totals: 3 tests, 2 passed, 1 failed/);
+  assert.equal(first.status, 1);
+  const cached = run(f);
+  assert.equal(cached.stdout, first.stdout);
+  assert.doesNotMatch(cached.stderr, /^\[main\]/m);
+  assert.match(cached.stderr, /Main comparison totals: 3 tests, 2 passed, 1 failed/);
+});
+
+test("AC-996-4: suite paths and duplicate counts distinguish failures", LINUX, () => {
+  const nested = (suite, duplicates) => `import { describe, it } from "node:test";
+describe("${suite}", () => {
+  it("rejects bad input", () => { throw new Error("different suites"); });
+});
+for (let i = 0; i < ${duplicates}; i++) {
+  it("duplicate failure", () => { throw new Error("duplicate"); });
+}`;
+  const f = fixture({
+    main: { "cli/test/basic.test.mjs": nested("read", 1) },
+    head: { "cli/test/basic.test.mjs": nested("write", 2) },
+  });
+  const result = run(f);
+  assert.match(result.stderr, /cli\/test\/basic\.test\.mjs.*write > rejects bad input.*new/);
+  assert.doesNotMatch(result.stderr, /rejects bad input.*also fails on main/);
+  assert.equal(result.stderr.match(/duplicate failure: also fails on main/g)?.length, 1);
+  assert.equal(result.stderr.match(/duplicate failure: new/g)?.length, 1);
+  assert.equal(result.status, 1);
+});
+
+test("AC-996-4: a zero-exit eval with a new failure or cancellation fails the gate", LINUX, () => {
+  for (const [body, summary] of [
+    ['() => { throw new Error("failure"); }', /1 failed, 0 cancelled/],
+    ['() => new Promise(() => {})', /0 failed, 1 cancelled/],
+  ]) {
+    const f = fixture({ maskEvalExit: true, head: { "evals/test/basic.test.mjs": `import { test } from "node:test";
+test("masked eval", ${body});` } });
+    const result = run(f);
+    assert.match(result.stderr, new RegExp(`Head totals: .* ${summary.source}`));
+    assert.doesNotMatch(result.stderr, /^\[head\] step failed/m);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stdout, /new failures.*evals\/test\/basic\.test\.mjs.*masked eval/);
   }
 });
 

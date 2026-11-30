@@ -4,27 +4,21 @@
 // ONRAILS_GATE_DIR defaults to /var/tmp/onrails-gate. Override ONRAILS_GATE_LOCK only with a path
 // shared by every caller on the machine. Use main's copy of this script and pass locally verified commits.
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
-  accessSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync,
-  readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync,
+  closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync,
+  readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { builtKit, changedKitFiles } from "./gate-kit.mjs";
+import report, { compareTests, incompleteSuites, readReport, runTestSuites, serializeEvals, suiteFailed } from "./gate-tests.mjs";
 
 const DEFAULT_DIR = "/var/tmp/onrails-gate";
 const STEP_MS = 15 * 60_000;
 const LOCK_SECONDS = 30 * 60;
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-const TIMING = new Set([
-  "addon-lint-guards", "config-get-generic", "gate-acs", "issue-size-loosening", "lesson-forms",
-  "procs-longrun", "red-on-main-base", "supply-chain-2b", "supply-chain-2b-hosts",
-  "suspicious-code", "suspicious-shell-rules",
-].map((name) => `cli/test/${name}.test.mjs`));
 const log = (line) => process.stderr.write(line + "\n");
-const summaryKeys = ["tests", "passed", "failed", "cancelled", "skipped", "todo"];
-const totals = () => Object.fromEntries(summaryKeys.map((key) => [key, 0]));
 
 let signal, active;
 function stopGroup(child) {
@@ -39,17 +33,7 @@ function stopGroup(child) {
 // Tests start their own node runs. Those must not inherit this reporter and write over the shared results file.
 delete process.env.NODE_OPTIONS;
 
-// The runner yields only the fields needed to compare results, omitting thrown error objects and their payloads.
-export default async function* report(events) {
-  for await (const { type, data } of events) {
-    if (type === "test:summary" && !data.file) yield JSON.stringify({ counts: data.counts }) + "\n";
-    if (type !== "test:fail") continue;
-    const error = data.details?.error;
-    if (data.todo || data.skip || error?.failureType === "subtestsFailed") continue;
-    const name = error?.exitCode !== undefined ? "test file exited" : data.name;
-    yield JSON.stringify({ file: data.file, name }) + "\n";
-  }
-}
+export default report;
 
 function privateDir(path) {
   mkdirSync(path, { mode: 0o700 });
@@ -107,44 +91,24 @@ async function git(env, cwd, args, cleanup = false) {
   }
 }
 
-async function cleanStatus(env, tree, when, cleanup = false) {
-  const status = await git(env, tree, ["status", "--porcelain", "--ignored", "--untracked-files=all"], cleanup);
-  if (!status) return null;
-  log(`worktree is dirty ${when}`);
-  log(status.trimEnd());
-  return `worktree is dirty ${when}`;
-}
-
-// cli/kit is ignored build output the tests need. Check that it stayed as the bundle left it before removing it.
-function kitFiles(dir) {
-  const files = new Map();
-  function visit(path, name) {
-    const stat = lstatSync(path);
-    if (stat.isDirectory()) {
-      for (const child of readdirSync(path)) visit(join(path, child), name ? `${name}/${child}` : child);
-    } else {
-      const contents = stat.isFile() ? createHash("sha256").update(readFileSync(path)).digest("hex")
-        : stat.isSymbolicLink() ? readlinkSync(path) : "";
-      files.set(name, `${stat.mode}:${contents}`);
-    }
+async function cleanStatus(env, tree, when, { cleanup = false, excludeKit = false } = {}) {
+  const reason = `worktree is dirty ${when}`;
+  if (!lstatSync(tree, { throwIfNoEntry: false })?.isDirectory()) {
+    log(`${reason}: worktree directory was replaced or removed`);
+    return reason;
   }
-  if (existsSync(dir)) visit(dir, "");
-  return files;
-}
-
-function removeKit(dir, built) {
-  if (!built) return null;
-  const after = kitFiles(dir);
-  const changed = [...new Set([...built.keys(), ...after.keys()])].filter((file) => built.get(file) !== after.get(file));
-  for (const file of changed) log(`generated file changed: cli/kit/${file}`);
-  rmSync(dir, { recursive: true, force: true });
-  return changed.length ? "worktree is dirty after checks" : null;
+  const status = await git(env, tree, ["status", "--porcelain", "--ignored", "--untracked-files=all"], cleanup);
+  // Even a verified kit cannot hide tracked changes or unignored files.
+  const visible = excludeKit ? status.split("\n").filter((line) => !/^!! "?cli\/kit\//.test(line)).join("\n") : status;
+  if (!visible.trimEnd()) return null;
+  log(reason);
+  log(visible.trimEnd());
+  return reason;
 }
 
 async function worktree(run, env, label, sha, check) {
   const source = process.cwd();
   const tree = join(run, label);
-  const kit = join(tree, "cli", "kit");
   let added = false;
   try {
     await git(env, source, ["worktree", "add", "--detach", "--", tree, sha]);
@@ -156,65 +120,27 @@ async function worktree(run, env, label, sha, check) {
     await git(env, tree, ["clean", "-ffdx"]);
     dirty = await cleanStatus(env, tree, "before checks");
     if (dirty) throw new Error(dirty);
-    let built, result, generated;
+    let built, result;
     try {
       const bundle = await step(run, label, tree, "npm", ["run", "bundle"], { folder: "cli" });
-      if (!bundle.problem && existsSync(join(kit, "manifest.json"))) built = kitFiles(kit);
+      if (!bundle.problem) built = builtKit(tree);
       result = await check(tree, bundle.problem);
     } finally {
-      generated = removeKit(kit, built);
-      dirty = await cleanStatus(env, tree, "after checks", true);
+      const changed = built && changedKitFiles(tree, built);
+      for (const file of changed ?? []) log(`generated file changed: cli/kit/${file}`);
+      dirty = await cleanStatus(env, tree, "after checks", { cleanup: true, excludeKit: changed?.length === 0 });
+      if (changed?.length) dirty ??= "worktree is dirty after checks";
     }
-    return { ...result, dirty: dirty ?? generated };
+    return { ...result, dirty };
   } finally {
     // A signal during git's checkout can arrive before git has returned success.
     const registered = added || (await git(env, source, ["worktree", "list", "--porcelain", "-z"], true))
       .split("\0").includes(`worktree ${tree}`);
-    if (registered) await git(env, source, ["worktree", "remove", "--force", "--", tree], true);
-  }
-}
-
-function readReport(path, cwd) {
-  const files = new Map();
-  let counts;
-  if (!existsSync(path)) return { files, counts };
-  for (const line of readFileSync(path, "utf8").trim().split("\n").filter(Boolean)) {
-    const entry = JSON.parse(line);
-    if (entry.counts) {
-      counts = entry.counts;
-      continue;
+    if (registered) {
+      if (lstatSync(tree, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(tree);
+      await git(env, source, ["worktree", "remove", "--force", "--", tree], true);
     }
-    if (!entry.file || !entry.name) continue;
-    const file = relative(cwd, resolve(cwd, entry.file));
-    if (file === ".." || file.startsWith(`..${sep}`) || isAbsolute(file)) continue;
-    const names = files.get(file) ?? [];
-    names.push(entry.name);
-    files.set(file, names);
   }
-  return { files, counts };
-}
-
-// npm appends arguments after the evals glob. Put the concurrency flag before it without changing the npm script.
-function serializeEvals(env, dir) {
-  const node = env.PATH.split(delimiter).map((folder) => join(folder, "node")).find((path) => {
-    try {
-      accessSync(path, constants.X_OK);
-      return lstatSync(path).isSymbolicLink() || lstatSync(path).isFile();
-    } catch (error) {
-      if (["ENOENT", "ENOTDIR", "EACCES"].includes(error.code)) return false;
-      throw error;
-    }
-  });
-  if (!node) throw new Error("node is missing from PATH");
-  const bin = privateDir(join(dir, "bin"));
-  const executable = "'" + node.replaceAll("'", "'\\''") + "'";
-  writeFileSync(join(bin, "node"), `#!/bin/sh
-if [ "$1" = --test ]; then
-  exec ${executable} --test-concurrency=1 "$@"
-fi
-exec ${executable} "$@"
-`, { mode: 0o700 });
-  env.PATH = bin + delimiter + env.PATH;
 }
 
 async function step(run, label, tree, file, args, { folder = ".", tests = false, serialEvals = false } = {}) {
@@ -233,25 +159,8 @@ async function step(run, label, tree, file, args, { folder = ".", tests = false,
   return tests ? { ...result, ...readReport(results, tree) } : result;
 }
 
-function cliFiles(tree) {
-  const dir = join(tree, "cli", "test");
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((name) => name.endsWith(".test.mjs"))
-    .sort().map((name) => `cli/test/${name}`);
-}
-
-function nodeTests(files, cli, concurrency) {
-  return ["--test", `--test-concurrency=${concurrency}`, ...(cli ? ["--require", "./test/safe-path-preload.mjs"] : []),
-    ...files.map((file) => `./${cli ? file.slice(4) : file}`)];
-}
-
-function addCounts(total, counts) {
-  for (const key of summaryKeys) total[key] += counts[key];
-}
-
-function logTotals(label, counts) {
-  log(`${label} totals: ${counts.tests} tests, ${counts.passed} passed, ${counts.failed} failed, `
-    + `${counts.cancelled} cancelled, ${counts.skipped} skipped, ${counts.todo} todo`);
+function suites(run, label, tree) {
+  return runTestSuites(tree, (...args) => step(run, label, tree, ...args), label, log);
 }
 
 async function checkHead(run, tree, bundleProblem) {
@@ -262,77 +171,42 @@ async function checkHead(run, tree, bundleProblem) {
   ]) {
     if ((await step(run, "head", tree, file, args, { folder })).problem) problems.push(name);
   }
-  const files = cliFiles(tree);
-  const plain = files.filter((file) => !TIMING.has(file));
-  const timing = files.filter((file) => TIMING.has(file));
-  const plans = [
-    ...(plain.length ? [["CLI tests", "node", nodeTests(plain, true, 4), "cli"]] : []),
-    ...(timing.length ? [["CLI timing tests", "node", nodeTests(timing, true, 1), "cli"]] : []),
-    ["evals", "npm", ["run", "test:evals"], "."],
-  ];
-  if (!files.length) problems.push("no CLI test files");
-  const counts = totals(), failures = new Map();
-  for (const [name, file, args, folder] of plans) {
-    const result = await step(run, "head", tree, file, args, { folder, tests: true, serialEvals: name === "evals" });
-    if (result.problem || !result.counts) problems.push(name);
-    if (result.counts) addCounts(counts, result.counts);
-    for (const [path, names] of result.files) failures.set(path, names);
-  }
-  logTotals("Head", counts);
-  return { problems, failures };
+  const reports = await suites(run, "head", tree);
+  if (reports.length === 1) problems.push("no CLI test files");
+  return { problems, reports };
 }
 
-async function checkMain(run, tree, bundleProblem, files) {
-  if (bundleProblem) throw new Error("main bundle failed");
-  const reports = new Map();
-  for (const file of files) {
-    const cli = file.startsWith("cli/test/");
-    if (!cli && !file.startsWith("evals/test/")) continue;
-    if (!existsSync(join(tree, file))) {
-      reports.set(file, { names: [], counts: totals() });
-      continue;
+async function mainReport(base, run, env, sha) {
+  const path = join(base, `main-v2-${process.version}-${sha}.json`);
+  if (existsSync(path)) {
+    try {
+      const cached = JSON.parse(readFileSync(path, "utf8"));
+      if (Array.isArray(cached) && cached.length && !incompleteSuites(cached).length) return cached;
+      log("main comparison cache could not be read (invalid data)");
+    } catch (error) {
+      log(`main comparison cache could not be read (${error.code ?? "invalid data"})`);
     }
-    const result = await step(run, "main", tree, "node", nodeTests([file], cli, 1),
-      { folder: cli ? "cli" : ".", tests: true });
-    if (!result.counts) throw new Error("main test run did not finish");
-    reports.set(file, { names: result.files.get(file) ?? [], counts: result.counts });
   }
-  return { reports };
-}
-
-function readCache(path) {
-  if (!existsSync(path)) return new Map();
-  try {
-    return new Map(JSON.parse(readFileSync(path, "utf8")));
-  } catch (error) {
-    log(`main comparison cache could not be read (${error.code ?? "invalid data"})`);
-    return new Map();
-  }
-}
-
-async function compareMain(base, run, env, sha, failures) {
-  const path = join(base, `main-v1-${process.version}-${sha}.json`);
-  const cached = readCache(path);
-  const missing = [...failures.keys()].filter((file) => !cached.has(file));
-  if (missing.length) {
-    const { reports, dirty } = await worktree(run, env, "main", sha, (tree, bundleProblem) =>
-      checkMain(run, tree, bundleProblem, missing));
-    if (dirty) throw new Error(`main ${dirty}`);
-    for (const [file, record] of reports) cached.set(file, record);
+  const { reports, dirty } = await worktree(run, env, "main", sha, async (tree, bundleProblem) => {
+    if (bundleProblem) throw new Error("main bundle failed");
+    return { reports: await suites(run, "main", tree) };
+  });
+  if (dirty) throw new Error(`main ${dirty}`);
+  if (!incompleteSuites(reports).length) {
     const next = join(run, "main-cache.json");
-    writeFileSync(next, JSON.stringify([...cached]) + "\n", { mode: 0o600 });
+    writeFileSync(next, JSON.stringify(reports) + "\n", { mode: 0o600 });
     renameSync(next, path);
   }
-  const counts = totals();
-  for (const [file, names] of failures) {
-    const record = cached.get(file);
-    if (record) addCounts(counts, record.counts);
-    for (const name of names) {
-      const result = !record ? "main result unavailable" : record.names.includes(name) ? "also fails on main" : "new";
-      log(`${file} — ${name}: ${result}`);
-    }
+  return reports;
+}
+
+async function testVerdict(base, run, env, sha, head) {
+  try {
+    const main = await mainReport(base, run, env, sha);
+    return compareTests(head, main, log);
+  } catch (error) {
+    return `comparison incomplete: ${error.code ?? error.message}`;
   }
-  logTotals("Main comparison", counts);
 }
 
 function baseDir() {
@@ -376,8 +250,10 @@ async function gate([sha, pr, main, ...extra]) {
     const gitEnv = commandEnv(privateDir(join(run, "git")));
     const result = await worktree(run, gitEnv, "head", sha, (tree, bundleProblem) => checkHead(run, tree, bundleProblem));
     if (result.dirty) throw new Error(result.dirty);
-    if (result.failures.size) await compareMain(base, run, gitEnv, main, result.failures);
-    if (result.problems.length) throw new Error(`failed: ${result.problems.join(", ")}`);
+    const reasons = [];
+    if (result.reports.some(suiteFailed)) reasons.push(await testVerdict(base, run, gitEnv, main, result.reports));
+    if (result.problems.length) reasons.push(`failed: ${result.problems.join(", ")}`);
+    if (reasons.length) throw new Error(reasons.join("; "));
   } finally {
     try {
       if (run) rmSync(run, { recursive: true, force: true });

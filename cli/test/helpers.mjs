@@ -33,8 +33,8 @@ process.on("uncaughtExceptionMonitor", () => {
 });
 
 /** A new empty temp folder, removed when the test file ends. */
-export function tmp(prefix = "onrails-") {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+export function tmp(prefix = "onrails-", parent = tmpdir()) {
+  const dir = mkdtempSync(join(parent, prefix));
   made.push(dir);
   return dir;
 }
