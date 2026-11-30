@@ -11,7 +11,7 @@
 // Exit 0: the candidate can start. 1: it waits, and stderr names each clash. 2: a usage or API error. Never a pass.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { trustedText, trustFromRepo } from "../../ask/scripts/github-records.mjs";
+import { trustFromRepo, verifiedText } from "../../ask/scripts/github-records.mjs";
 import { gh, pages } from "./agent-files.mjs";
 import { LOCKFILES, generated } from "./pr-size.mjs";
 
@@ -88,7 +88,7 @@ function inFlightArg(value, candidate) {
 
 function readModules(repo, n, trust) {
   const record = JSON.parse(gh(`repos/${repo}/issues/${n}`));
-  if (!trustedText(record, trust)) throw new Error(`issue #${n} has an unverified author or editor`);
+  if (!verifiedText(record, trust)) throw new Error(`issue #${n} has an unverified author or editor`);
   return modulesOf(record.body);
 }
 

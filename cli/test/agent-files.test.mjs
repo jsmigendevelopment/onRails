@@ -19,7 +19,7 @@ const OLD = "b".repeat(40);
 const FULL = "## Automation level\n\n- **Level:** full  <!-- recommended | full | hands-on | custom -->\n";
 const RECOMMENDED = "## Automation level\n\n- **Level:** recommended\n";
 const WRITERS = new Set(["owner"]);
-const say = (body, login = "owner", at = "2026-11-24T10:00:00Z") => ({ body, user: { login }, updated_at: at });
+const say = (body, login = "owner", at = "2026-11-24T10:00:00Z") => ({ body, user: { login }, created_at: at, updated_at: at, editor: null, lastEditedAt: null });
 const PASS = (sha = HEAD, login, at) => say(`Weakening review: pass @ ${sha}`, login, at);
 const FAIL = (sha = HEAD, login, at) => say(`Weakening review: fail @ ${sha}`, login, at);
 const RULES = ["AGENTS.md", ".github/workflows/ci.yml", "src/app.ts"];

@@ -3,21 +3,24 @@
 // item trusted, agent or hostile by author and editor login. A hostile item prints only "outside <kind> from <login> (not read)":
 // never its body or a link, so an agent reading the output never sees them. Agents post under the owner's login, so
 // a trusted item with the Claude Code footer is "agent output": data (verdicts, records), never an instruction.
-//   node .agents/skills/ask/scripts/trust.mjs --issue <n> [--repo <owner/repo>] [--json]   (--pr is an alias)
-//   node .agents/skills/ask/scripts/trust.mjs <file.json|-> [--owner <login> | --repo <owner/repo>] [--json]
+//   node .agents/skills/ask/scripts/trust.mjs --issue <n> [--repo <[host/]owner/repo>] [--json]   (--pr is an alias)
+//   node .agents/skills/ask/scripts/trust.mjs <file.json|-> [--owner <login> | --repo <[host/]owner/repo>] [--json]
 // Approved logins are never in the repo (a public list is an attack vector). Three private sources, merged:
 // .onrails/trust.local.json in a git checkout (must be gitignored; skipped for links, submodules, git errors, or an index
 // or history match in any casing), ~/.onrails/trust.json (checked too if it resolves inside a checkout),
-// both { "accounts": [...] },
-// and ONRAILS_TRUSTED_ACCOUNTS (comma-separated; a cloud session sets it in its environment's settings).
+// Files use { "accounts": ["user", { "login": "app[bot]", "appId": 123 }] }.
+// ONRAILS_TRUSTED_ACCOUNTS is comma-separated, with app[bot]:123 for bots.
+// Offline bodies need edit metadata as well: lastEditedAt and editor both null for a verified unedited body,
+// or a trusted last editor. REST timestamps alone cannot prove that a body was never edited.
 // The owner: `gh api repos/<repo> --jq .owner.login` (repo from --repo or the origin remote). Offline JSON allows --owner.
 // Never from the item itself. The approved list is never printed. Dependency-free, Node 22+.
-import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { commandFor } from "./command-for.mjs";
+import { settingsSetEnv } from "./trust-settings.mjs";
+import { HOST, fetchEdits, fetchIssue, ghApi, originRepo, targetRepo } from "./trust-live.mjs";
+import { git, readInput, utf8Decoder } from "./trust-io.mjs";
 
 // A GitHub login: letters, digits and single inner hyphens, at most 39, or an app's "<name>[bot]".
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}(?:\[bot\])?$/;
@@ -27,41 +30,70 @@ const GHOST = "ghost";
 
 export const isLogin = (value) => typeof value === "string" && LOGIN.test(value);
 
-/**
- * "trusted" only for the exact owner or a listed login, and "agent" when that item carries the Claude Code footer.
- * A bot is trusted only when its "<name>[bot]" login is listed; ghost, a look-alike or anyone else is "hostile".
- */
-export function classify(login, { owner, accounts }, type = "User", body = "") {
+const isAppId = (id) => Number.isSafeInteger(id) && id > 0;
+
+function hasUnquotedFooter(body) {
+  // A quote block must contain text beyond the footer to establish that it is a quotation.
+  return body.replace(/(?:^ {0,3}>[^\r\n]*(?:\r\n?|\n|$))+/gm, (block) => {
+    const text = block.replace(/^(?: {0,3}>[ \t]?)+/gm, "").replaceAll(FOOTER, "").trim();
+    return text ? "" : block;
+  }).includes(FOOTER);
+}
+
+/** Trust the exact owner, an approved login, or a bot with an approved login and GitHub App ID. */
+export function classify(login, { owner, accounts }, type = "User", body = "", appId, kind = "comment") {
   if (!isLogin(login) || login.toLowerCase() === GHOST) return "hostile";
   const bot = login.endsWith("[bot]");
   if (type === "Bot" && !bot) return "hostile";
-  const listed = accounts.includes(login) || (!bot && login === owner);
-  if (!listed) return "hostile";
-  return typeof body === "string" && body.includes(FOOTER) ? "agent" : "trusted";
+  const approved = bot
+    ? isAppId(appId) && accounts.some((a) => a?.login === login && a.appId === appId)
+    : accounts.includes(login) || login === owner;
+  if (!approved) return "hostile";
+  const canQuote = login === owner && kind === "comment";
+  const hasFooter = typeof body === "string" && body.includes(FOOTER) && (!canQuote || hasUnquotedFooter(body));
+  return hasFooter ? "agent" : "trusted";
 }
 
-function fileAccounts(file) {
-  if (!existsSync(file)) return [];
+function approvedFile(file) {
+  const parent = dirname(file);
+  const folder = lstat(parent);
+  const entry = lstat(file);
+  if (!folder?.isDirectory() || !entry?.isFile()) return null;
   try {
-    const accounts = JSON.parse(readFileSync(file, "utf8")).accounts;
-    return Array.isArray(accounts) ? accounts : [];
-  } catch (err) {
-    // A fixed line: the parser's message can quote the file.
-    process.stderr.write(`trust: ${file} is not readable JSON (${err.name}); its logins are not used\n`);
-    return [];
+    if (realpathSync.native(file) !== file) return null;
+    return { file, parent, folder, entry };
+  } catch {
+    return null;
   }
 }
 
-function sh(cmd, args, { cwd, input } = {}) {
-  const how = commandFor(cmd, args);
-  if (how.why) throw new Error(how.why);
-  return execFileSync(how.file, how.args, {
-    cwd, input, encoding: "utf8", stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
-    env: how.env, windowsVerbatimArguments: how.verbatim, maxBuffer: 64 << 20,
-  }).trim();
+const sameFile = (actual, expected) => actual?.dev === expected.dev && actual.ino === expected.ino;
+
+function fileAccounts({ file, parent, folder, entry }, warn = "") {
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+  let dirFd;
+  let fileFd;
+  try {
+    dirFd = openSync(parent, flags | (constants.O_DIRECTORY ?? 0));
+    const openFolder = fstatSync(dirFd, { bigint: true });
+    if (!openFolder.isDirectory() || !sameFile(openFolder, folder)) throw new Error("parent changed");
+    fileFd = openSync(file, flags);
+    const openFile = fstatSync(fileFd, { bigint: true });
+    // Node has no openat. Match both handles to the objects seen before the Git checks and to the live paths.
+    if (!openFile.isFile() || !sameFile(openFile, entry) ||
+        !sameFile(lstat(parent), folder) || !sameFile(lstat(file), entry) ||
+        realpathSync.native(file) !== file) throw new Error("approval file changed");
+    const accounts = JSON.parse(utf8Decoder().decode(readFileSync(fileFd))).accounts;
+    return Array.isArray(accounts) ? accounts : [];
+  } catch {
+    if (warn) process.stderr.write(warn);
+    return [];
+  } finally {
+    if (fileFd !== undefined) closeSync(fileFd);
+    if (dirFd !== undefined) closeSync(dirFd);
+  }
 }
 
-const git = (cwd, ...args) => sh("git", args, { cwd });
 const LOCAL = ".onrails/trust.local.json";
 // Fixed lines that never quote the file.
 const SKIP = {
@@ -69,12 +101,16 @@ const SKIP = {
   held: `trust: ${LOCAL} is tracked, staged or in a commit, so it is not read. Take it out of git; keep it local.\n`,
   nogit: `trust: ${LOCAL} is not in a readable git checkout, so it is not read. Use ~/.onrails/trust.json or ONRAILS_TRUSTED_ACCOUNTS.\n`,
   unignored: `trust: ${LOCAL} has no verified ignore rule, so it is not read. Add an ignore rule for it.\n`,
+  history: `trust: ${LOCAL} has no verifiable Git history, so it is not read.\n`,
+  nested: `trust: ${LOCAL} is inside a nested Git checkout, so it is not read.\n`,
+  envset: `trust: this checkout's agent settings name ONRAILS_TRUSTED_ACCOUNTS, so that variable is ignored. Use ~/.onrails/trust.json or set it in your own environment.\n`,
+  changed: `trust: ${LOCAL} changed or could not be opened and parsed safely, so it is not read.\n`,
 };
 
 // lstat never follows the last link. null when nothing is there.
 function lstat(path) {
   try {
-    return lstatSync(path);
+    return lstatSync(path, { bigint: true });
   } catch {
     return null;
   }
@@ -84,31 +120,21 @@ function lstat(path) {
 // checkout, a broken repo): the caller then skips the local file.
 function checkouts(cwd) {
   try {
-    const common = resolve(cwd, git(cwd, "rev-parse", "--git-common-dir"));
-    return [...new Set([git(cwd, "rev-parse", "--show-toplevel"), basename(common) === ".git" ? dirname(common) : common])];
+    const common = realpathSync.native(resolve(cwd, git(cwd, "rev-parse", "--git-common-dir")));
+    const top = realpathSync.native(git(cwd, "rev-parse", "--show-toplevel"));
+    return [...new Set([top, basename(common) === ".git" ? dirname(common) : common])];
   } catch {
     return null;
   }
 }
 
-// A committed link (`.onrails -> folder`, `.onrails -> .`, or the file itself) hides a committed file from git's path
-// checks. So: a real .onrails folder, a regular file, and a real path of exactly <real root>/.onrails/trust.local.json.
-function isPlain(dir) {
-  if (!lstat(join(dir, ".onrails"))?.isDirectory() || !lstat(join(dir, LOCAL))?.isFile()) return false;
-  try {
-    return realpathSync(join(dir, LOCAL)) === join(realpathSync(dir), LOCAL);
-  } catch {
-    return false;
-  }
-}
-
 // A pull request can commit an approval file (`git add -f`) to make its author trusted. The file counts only when git
 // neither tracks nor stages it and no commit on any ref has ever held it. Anything else, or a git error, skips it.
-function isPrivate(dir, path) {
+function privateSkip(dir, path) {
   try {
     // A case-insensitive file system can serve the same file at the lowercase path.
     const spec = (name) => `:(literal)${name}`;
-    if (git(dir, "--icase-pathspecs", "ls-files", "-z", "--", spec(path)) !== "") return false;
+    if (git(dir, "--icase-pathspecs", "ls-files", "-z", "--", spec(path)) !== "") return SKIP.held;
     // A submodule's files are absent from the parent index. Its gitlink has mode 160000.
     const parents = [];
     for (let parent = posix.dirname(path); parent !== "."; parent = posix.dirname(parent)) parents.push(parent);
@@ -116,12 +142,15 @@ function isPrivate(dir, path) {
     const parentNames = new Set(parents.map((parent) => parent.toLowerCase()));
     for (const entry of entries.split("\0")) {
       const name = entry.slice(entry.indexOf("\t") + 1);
-      if (entry.startsWith("160000 ") && parentNames.has(name.toLowerCase())) return false;
+      if (entry.startsWith("160000 ") && parentNames.has(name.toLowerCase())) return SKIP.held;
     }
+    // An unindexed nested checkout can also hide files from the parent repository.
+    if (parents.some((parent) => lstat(join(dir, parent, ".git")))) return SKIP.nested;
+    if (git(dir, "rev-parse", "--is-shallow-repository") !== "false") return SKIP.history;
     // --full-history: a side branch merged with `-s ours` still shows the commit that held the file.
-    return git(dir, "--icase-pathspecs", "log", "--all", "--full-history", "--format=%H", "--", spec(path)) === "";
+    return git(dir, "--icase-pathspecs", "log", "--all", "--full-history", "--format=%H", "--", spec(path)) === "" ? null : SKIP.held;
   } catch {
-    return false;
+    return SKIP.history;
   }
 }
 
@@ -134,17 +163,28 @@ function isIgnored(dir) {
   }
 }
 
-function localAccounts(cwd, dirs) {
+function sameRepo(dir, repo) {
+  if (repo === undefined) return true; // --owner alone uses the current checkout in offline mode.
+  if (!repo) return false;
+  const origin = originRepo(dir);
+  return origin?.host === repo.host && origin.slug.toLowerCase() === repo.slug.toLowerCase();
+}
+
+function localAccounts(cwd, dirs, repo) {
   if (dirs === null) {
     if (lstat(join(cwd, LOCAL))) process.stderr.write(SKIP.nogit);
     return [];
   }
   return dirs.flatMap((dir) => {
-    if (!lstat(join(dir, LOCAL))) return [];
-    const skip = !isPlain(dir) ? SKIP.link : !isPrivate(dir, LOCAL) ? SKIP.held : !isIgnored(dir) ? SKIP.unignored : null;
-    if (skip === null) return fileAccounts(join(dir, LOCAL));
-    process.stderr.write(skip);
-    return [];
+    const file = join(dir, LOCAL);
+    if (!lstat(file) || !sameRepo(dir, repo)) return [];
+    const approval = approvedFile(file);
+    const skip = (!approval ? SKIP.link : privateSkip(dir, LOCAL)) ?? (isIgnored(dir) ? null : SKIP.unignored);
+    if (skip) {
+      process.stderr.write(skip);
+      return [];
+    }
+    return fileAccounts(approval, SKIP.changed);
   });
 }
 
@@ -157,76 +197,126 @@ function hasCheckoutMarker(file) {
   }
 }
 
-function homeAccounts(home, dirs) {
+function homeAccounts(home, dirs, repo) {
   try {
     const file = realpathSync.native(join(home, ".onrails", "trust.json"));
-    if (dirs === null && hasCheckoutMarker(file)) return [];
+    const approval = approvedFile(file);
+    if (!approval) return [];
+    let checked = false;
     for (const dir of dirs ?? []) {
-      const path = relative(realpathSync.native(dir), file);
+      const path = relative(dir, file);
       if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) continue;
-      if (!lstat(file)?.isFile() || !isPrivate(dir, path.replaceAll(sep, "/"))) return [];
+      if (!sameRepo(dir, repo) || privateSkip(dir, path.replaceAll(sep, "/"))) return [];
+      checked = true;
     }
-    return fileAccounts(file);
+    return checked || !hasCheckoutMarker(file) ? fileAccounts(approval) : [];
   } catch {
     return [];
   }
 }
 
 /** The approved logins from the three private sources. Only real logins are kept. */
-export function approvedAccounts(env = process.env, cwd = process.cwd()) {
+export function approvedAccounts(env = process.env, cwd = process.cwd(), repo) {
   const dirs = checkouts(cwd);
-  const local = localAccounts(cwd, dirs);
-  const home = homeAccounts(env.HOME || homedir(), dirs);
-  const fromEnv = (env.ONRAILS_TRUSTED_ACCOUNTS ?? "").split(",").map((s) => s.trim());
-  return [...new Set([...local, ...home, ...fromEnv].filter(isLogin))];
+  const envIgnored = settingsSetEnv(cwd, dirs);
+  if (envIgnored) process.stderr.write(SKIP.envset);
+  const local = localAccounts(cwd, dirs, repo);
+  const home = homeAccounts(env.HOME || homedir(), dirs, repo);
+  const fromEnv = (envIgnored ? "" : env.ONRAILS_TRUSTED_ACCOUNTS ?? "").split(",").map((entry) => {
+    const bot = /^(.+\[bot\]):([1-9]\d*)$/.exec(entry.trim());
+    return bot ? { login: bot[1], appId: Number(bot[2]) } : entry.trim();
+  });
+  return [...new Set([...local, ...home, ...fromEnv].filter((a) =>
+    isLogin(a) ? !a.endsWith("[bot]") : isLogin(a?.login) && a.login.endsWith("[bot]") && isAppId(a.appId)))];
 }
 
-const author = (item) => item?.user ?? item?.author ?? null;
+const isObject = (item) => item !== null && typeof item === "object" && !Array.isArray(item);
+const author = (item) => item.user ?? item.author ?? null;
+const userType = (user) => user?.__typename ?? user?.type;
+
+function offlineEdit(item) {
+  const { editor, lastEditedBy } = item;
+  const type = userType(editor);
+  const otherType = userType(lastEditedBy);
+  if (editor !== undefined && lastEditedBy !== undefined &&
+      ((editor === null) !== (lastEditedBy === null) || editor?.login !== lastEditedBy?.login ||
+       (type != null && otherType != null && type !== otherType))) return null;
+  const last = editor ?? lastEditedBy;
+  if (last) return { edited: true, editor: { login: last.login, type: type ?? otherType } };
+  // Equal REST timestamps (even when present) also occur after edits made in the same second.
+  const verified = Object.hasOwn(item, "editor") && item.editor === null && item.lastEditedAt === null &&
+    item.lastEditedBy == null && item.last_edited_at == null && item.includesCreatedEdit !== true &&
+    (item.updated_at == null || item.updated_at === item.created_at);
+  return verified ? { edited: false } : null;
+}
 
 /** Every item in an issue or pull request: the opening post, then comments and reviews. */
 export function items(json) {
+  if (!Array.isArray(json) && !isObject(json)) throw new Error("invalid issue");
   const list = Array.isArray(json) ? json.map((c) => ["comment", c]) : [[json.pull_request || json.head ? "pull request" : "issue", json]];
   if (!Array.isArray(json)) {
-    for (const c of json.comments instanceof Array ? json.comments : []) list.push(["comment", c]);
-    for (const r of json.reviews instanceof Array ? json.reviews : []) list.push(["review", r]);
-    for (const c of json.reviewComments instanceof Array ? json.reviewComments : []) list.push(["comment", c]);
+    for (const [field, kind] of [["comments", "comment"], ["reviews", "review"], ["reviewComments", "comment"]]) {
+      if (!Object.hasOwn(json, field)) continue;
+      const group = json[field];
+      if (field === "comments" && Number.isSafeInteger(group) && group >= 0) continue; // REST comment count.
+      if (!Array.isArray(group)) throw new Error("invalid item list");
+      for (const item of group) list.push([kind, item]);
+    }
   }
   return list.map(([kind, item]) => trustItem(kind, item));
 }
 
 function trustItem(kind, item) {
+  if (!isObject(item) || (item.body != null && (typeof item.body !== "string" || !item.body.isWellFormed()))) {
+    throw new Error("invalid item");
+  }
   const user = author(item);
   const login = user === null ? GHOST : user.login;
-  const type = user?.is_bot === true ? "Bot" : user?.type ?? user?.__typename;
-  const id = item?.number ?? item?.id;
-  const editor = item?.editor ?? item?.lastEditedBy;
-  // updated_at also tracks changes to labels and other metadata.
-  const edited = Boolean(item?.lastEditedAt || item?.last_edited_at || editor || item?.includesCreatedEdit === true);
-  return { kind, id: Number.isSafeInteger(id) ? id : null, login, type, body: item?.body ?? "", nodeId: item?.node_id, editor, edited };
+  const id = item.number ?? item.id;
+  return {
+    kind, id: Number.isSafeInteger(id) ? id : null, login, type: user?.is_bot === true ? "Bot" : user?.type ?? user?.__typename, body: item.body ?? "",
+    appId: item.performed_via_github_app?.id, nodeId: item.node_id, offlineEdit: offlineEdit(item),
+  };
 }
 
-// GitHub may return the owner in different casing from the origin or repository response.
-function classifyGitHubLogin(login, trust, type, body) {
+// GitHub may return the owner in a different casing from the origin or the repository response.
+function classifyGitHubLogin(login, trust, type, body, appId, kind) {
   const owner = trust.owner;
   const canonical = isLogin(login) && isLogin(owner) && login.toLowerCase() === owner.toLowerCase() ? owner : login;
-  return classify(canonical, trust, type, body);
+  return classify(canonical, trust, type, body, appId, kind);
 }
 
-function itemVerdict(item, trust, edit) {
+// The author must be approved, and so must the last editor when the item was edited. Missing metadata is hostile.
+function itemVerdict(item, trust, edit, live) {
   const editor = edit?.editor;
-  if (!edit || (edit.edited && classifyGitHubLogin(editor?.login, trust, editor?.__typename ?? editor?.type) !== "trusted")) return "hostile";
-  return classifyGitHubLogin(item.login, trust, item.type, item.body);
+  const editorTrusted = edit && (!live || edit.body === item.body) &&
+    (!edit.edited || classifyGitHubLogin(editor?.login, trust, userType(editor)) === "trusted");
+  return editorTrusted ? classifyGitHubLogin(item.login, trust, item.type, item.body, item.appId, item.kind) : "hostile";
 }
 
-/** Classify a fetched record and its exact body using only its offline edit metadata. */
+/** The author alone, for a record's fields that no one edits (a pull request's author or branch). No edit data is read. */
+export function authorTrust(record, trust) {
+  try {
+    const item = trustItem("record", record);
+    return classifyGitHubLogin(item.login, trust, item.type, "", item.appId, "record");
+  } catch {
+    return "hostile";
+  }
+}
+
+/** Classify a fetched record and its exact body using only its offline edit metadata. Anything malformed is hostile. */
 export function recordTrust(record, trust) {
-  const item = trustItem("record", record);
-  return itemVerdict(item, trust, item);
+  try {
+    const item = trustItem("record", record);
+    return itemVerdict(item, trust, item.offlineEdit, false);
+  } catch {
+    return "hostile";
+  }
 }
 
 function render(list, trust, asJson, liveEdits) {
   const marked = list.map((i) => {
-    const verdict = itemVerdict(i, trust, liveEdits ? liveEdits.get(i.nodeId) : i);
+    const verdict = itemVerdict(i, trust, liveEdits ? liveEdits.get(i.nodeId) : i.offlineEdit, Boolean(liveEdits));
     const login = isLogin(i.login) ? i.login : null;
     return verdict === "hostile" ? { kind: i.kind, id: i.id, login, trust: verdict } : { kind: i.kind, id: i.id, login, trust: verdict, body: i.body };
   });
@@ -242,71 +332,19 @@ function render(list, trust, asJson, liveEdits) {
     .join("\n");
 }
 
-/** GitHub owner/repo from a Git remote URL. */
-export function githubSlug(remote) {
-  const host = /^(?:http:\/\/github\.com\/|https:\/\/(?:[^\s/@?#\\]+@)?github\.com\/|git:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@(?:github\.com(?::22)?|ssh\.github\.com:443)\/)/i;
-  if (!host.test(remote)) return null;
-  const slug = remote.replace(host, "").replace(/\/$/, "").replace(/\.git$/i, "");
-  return /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(slug) ? slug : null;
-}
-
-// owner/repo from --repo, else from the origin remote. Never from an issue or comment.
-function slugOf(repo) {
-  return repo === undefined ? githubSlug(sh("git", ["remote", "get-url", "origin"]))
-    : /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repo) ? repo : null;
-}
-
-// An issue or pull request with its comments and reviews, over REST (gh api), one item per line for the lists.
-function fetchIssue(slug, n) {
-  const list = (path) => sh("gh", ["api", "--paginate", path, "--jq", ".[]"]).split("\n").filter(Boolean).map((l) => JSON.parse(l));
-  const issue = JSON.parse(sh("gh", ["api", `repos/${slug}/issues/${n}`]));
-  const pull = issue.pull_request && `repos/${slug}/pulls/${n}`;
-  // Use the pull request's own ID for GraphQL edit metadata.
-  const json = pull ? JSON.parse(sh("gh", ["api", pull])) : issue;
-  json.comments = list(`repos/${slug}/issues/${n}/comments`);
-  if (pull) {
-    json.reviews = list(`${pull}/reviews`);
-    json.reviewComments = list(`${pull}/comments`);
-  }
-  return json;
-}
-
-// REST identifies the original author. Only accept edit metadata for the exact body GraphQL returned with it.
-const EDIT_QUERY = `query($ids: [ID!]!) {
-  nodes(ids: $ids) { id ... on Comment { body lastEditedAt editor { login __typename } } }
-}`;
-
-function fetchEdits(list, trust) {
-  const candidates = new Map(list
-    .filter((i) => typeof i.nodeId === "string" && classifyGitHubLogin(i.login, trust, i.type) === "trusted")
-    .map((i) => [i.nodeId, i.body]));
-  const ids = [...candidates.keys()];
-  const edits = new Map();
-  for (let offset = 0; offset < ids.length; offset += 100) {
-    const input = JSON.stringify({ query: EDIT_QUERY, variables: { ids: ids.slice(offset, offset + 100) } });
-    try {
-      const { data, errors } = JSON.parse(sh("gh", ["api", "graphql", "--input", "-"], { input }));
-      if (errors?.length || !Array.isArray(data?.nodes)) continue;
-      for (const node of data.nodes) {
-        if (!node || typeof node.body !== "string" || candidates.get(node.id) !== node.body) continue;
-        if (node.lastEditedAt === undefined || node.editor === undefined) continue;
-        edits.set(node.id, { edited: node.lastEditedAt !== null || node.editor !== null, editor: node.editor });
-      }
-    } catch {
-      // Without verified metadata the affected items keep the hostile verdict.
-    }
-  }
-  return edits;
-}
+// The trusted-author items GraphQL is asked about, as node ID to the body REST returned.
+const editCandidates = (list, trust) => new Map(list
+  .filter((i) => typeof i.nodeId === "string" && classifyGitHubLogin(i.login, trust, i.type, "", i.appId) === "trusted")
+  .map((i) => [i.nodeId, i.body]));
 
 /** Verify the exact bodies of live comment candidates against GitHub's edit metadata. */
-export function verifiedCommentText(comments, trust) {
+export function verifiedCommentText(comments, trust, host = (process.env.GH_HOST || "github.com").toLowerCase()) {
+  if (!HOST.test(host)) throw new Error("invalid host");
   const list = comments.map((comment) => trustItem("comment", comment));
-  const edits = fetchEdits(list, trust);
+  const edits = fetchEdits(host, editCandidates(list, trust));
   return comments.filter((_, index) => {
     const item = list[index];
-    const edit = item.nodeId ? edits.get(item.nodeId) : item;
-    return itemVerdict(item, trust, edit) !== "hostile";
+    return itemVerdict(item, trust, item.nodeId ? edits.get(item.nodeId) : item.offlineEdit, Boolean(item.nodeId)) !== "hostile";
   });
 }
 
@@ -315,41 +353,37 @@ function main(argv) {
   const file = argv.find((a, i) => !a.startsWith("--") && !["--owner", "--repo", "--issue", "--pr"].includes(argv[i - 1]));
   const live = argv.includes("--issue") || argv.includes("--pr");
   const issue = flag("--issue") ?? flag("--pr");
-  let slug = null;
+  let repo;
   let owner = live ? undefined : flag("--owner");
   try {
-    if (!owner) slug = slugOf(flag("--repo"));
-    if (!owner && slug) owner = sh("gh", ["api", `repos/${slug}`, "--jq", ".owner.login"]);
+    if (argv.includes("--repo")) repo = targetRepo(flag("--repo") ?? "");
+    else if (!owner) repo = targetRepo();
+    if (!owner && repo) owner = ghApi(repo.host, [`repos/${repo.slug}`, "--jq", ".owner.login"]).trim();
   } catch {
     // The fixed error below also covers an unavailable installed Git or GitHub CLI.
   }
   if (!isLogin(owner) || owner.endsWith("[bot]") || owner.toLowerCase() === GHOST) {
-    process.stderr.write("trust: can't tell the repo owner. Pass --repo <owner/repo> or supply --owner <login> with offline JSON. Nothing was read.\n");
+    process.stderr.write("trust: can't tell the repo owner. Pass --repo <[host/]owner/repo> or supply --owner <login> with offline JSON. Nothing was read.\n");
     return 2;
   }
   if (live && argv.some((arg, i) => arg === "--owner" && argv[i + 1]?.toLowerCase() !== owner.toLowerCase())) {
     process.stderr.write("trust: --owner conflicts with the owner of the live repository. Nothing was read.\n");
     return 2;
   }
-  if (live ? !/^\d+$/.test(issue ?? "") || !slug : !file) {
+  if (live ? !/^\d+$/.test(issue ?? "") || !repo : !file) {
     process.stderr.write("trust: give --issue <n> with a known repo, or the issue or pull request JSON file (- for stdin)\n");
     return 2;
   }
-  let json;
   try {
-    json = live ? fetchIssue(slug, issue) : JSON.parse(readFileSync(file === "-" ? 0 : file, "utf8"));
-  } catch (err) {
-    // A fixed line: the parser's message can quote a hostile body.
-    process.stderr.write(`trust: could not read the issue or pull request (${err.name}). Nothing was read.\n`);
+    const list = items(live ? fetchIssue(repo, issue) : JSON.parse(readInput(file)));
+    const trust = { owner, accounts: approvedAccounts(process.env, process.cwd(), repo) };
+    const edits = live ? fetchEdits(repo.host, editCandidates(list, trust)) : null;
+    process.stdout.write(render(list, trust, argv.includes("--json"), edits) + "\n");
+  } catch {
+    // Parser and system errors can quote hostile input.
+    process.stderr.write("trust: could not read the issue or pull request. Nothing was read.\n");
     return 2;
   }
-  if (json === null || typeof json !== "object") {
-    process.stderr.write("trust: the input is not an issue, a pull request or a list of comments. Nothing was read.\n");
-    return 2;
-  }
-  const trust = { owner, accounts: approvedAccounts() };
-  const list = items(json);
-  process.stdout.write(render(list, trust, argv.includes("--json"), live ? fetchEdits(list, trust) : null) + "\n");
   return 0;
 }
 

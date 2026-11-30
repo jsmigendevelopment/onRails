@@ -14,7 +14,7 @@ const P = "repos/acme/app";
 const FULL = "## Automation level\n\n- **Level:** full\n";
 const RECOMMENDED = "## Automation level\n\n- **Level:** recommended\n";
 const stackFile = (text) => ({ type: "file", encoding: "base64", path: "docs/stack.md", content: Buffer.from(text).toString("base64") });
-const say = (login, verdict, sha) => ({ user: { login }, body: `Weakening review: ${verdict} @ ${sha}` });
+const say = (login, verdict, sha) => ({ user: { login }, editor: null, lastEditedAt: null, body: `Weakening review: ${verdict} @ ${sha}` });
 const ACCESS = { writer: "write", reader: "read" };
 
 /**
