@@ -13,8 +13,8 @@
           },
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.agents/skills/ask/scripts/fetch-guard.mjs\"",
-            "commandWindows": "node .agents/skills/ask/scripts/fetch-guard.mjs",
+            "command": "if root=$(git rev-parse --show-toplevel 2>/dev/null || pwd) && [ -n \"$root\" ] && guard=\"$root/.agents/skills/ask/scripts/fetch-guard.mjs\" && [ -f \"$guard\" ] && [ -r \"$guard\" ] && command -v node >/dev/null 2>&1; then node \"$guard\" && exit 0; [ \"$?\" -ne 2 ] || exit 2; fi; printf '%s\\n' 'blocked cannot-parse: The command guard could not start.' >&2; exit 2",
+            "commandWindows": "node .agents/skills/ask/scripts/fetch-guard.mjs || exit /b 2",
             "timeout": 5
           }
         ]

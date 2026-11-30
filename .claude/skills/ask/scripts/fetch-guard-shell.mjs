@@ -69,6 +69,8 @@ class Reader {
         command.redirects.push(redirect);
         if (HEREDOC.test(redirect.op)) pending.push(redirect);
       } else {
+        // Only redirects and list operators can follow a compound command.
+        if (command.words.at(-1)?.compound) unreadable();
         const word = this.word(depth, "", atHead);
         if (atHead && !word.quoted && (word.text === "}" || UNSUPPORTED.test(word.text)) && !this.powershell) unreadable();
         command.words.push(word);
@@ -133,12 +135,13 @@ class Reader {
 
   word(depth, mode = "", atHead = false) {
     const start = this.at;
-    const word = { text: "", parts: [], dynamic: false, quoted: false };
+    const word = { text: "", parts: [], dynamic: false, quoted: false, powershell: this.powershell };
     const body = mode === "body";
     while (this.at < this.text.length) {
       const c = this.char;
-      if (mode !== "delimiter" && this.expansion(word, depth, mode, atHead)) continue;
-      if (!body && (c === "'" || c === '"')) {
+      if (mode !== "delimiter" && this.expansion(word, depth, mode, atHead)) {
+        if (word.compound) break;
+      } else if (!body && (c === "'" || c === '"')) {
         word.quoted = true;
         this.quote(word, depth, mode);
       } else if (c === (this.powershell ? "`" : "\\")) {
@@ -194,6 +197,7 @@ class Reader {
     } else if (bare && this.group(word, atHead)) {
       const open = this.text[this.at++];
       word.parts.push({ kind: "group", list: this.list(depth + 1, open === "(" ? ")" : "}") });
+      if (!this.powershell && atHead && !word.text) word.compound = true;
     } else if (this.char === "`" && !this.powershell) {
       word.parts.push({ kind: "sub", list: this.backticks(depth) });
     } else if (this.char === "$") {

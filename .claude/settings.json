@@ -41,7 +41,7 @@
           },
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.agents/skills/ask/scripts/fetch-guard.mjs\""
+            "command": "if [ -n \"${CLAUDE_PROJECT_DIR:-}\" ] && guard=\"$CLAUDE_PROJECT_DIR/.agents/skills/ask/scripts/fetch-guard.mjs\" && [ -f \"$guard\" ] && [ -r \"$guard\" ] && command -v node >/dev/null 2>&1; then node \"$guard\" && exit 0; [ \"$?\" -ne 2 ] || exit 2; fi; printf '%s\\n' 'blocked cannot-parse: The command guard could not start.' >&2; exit 2"
           }
         ]
       }
