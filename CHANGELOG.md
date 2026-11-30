@@ -4,6 +4,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-11-30
+
 ### Fixed
 
 - The command guard allows literal fetch pipelines through supported text filters with output to stdout or `/dev/null`. It also allows plain shell loops and conditionals while retaining the download-and-run denials (#1037).
@@ -558,7 +560,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The first kit: `AGENTS.md`, skills for the product grill, the tech grill, research, the tracer-bullet pyramid, issues, model routing, the build loop, reviews and browser tests, plus templates and a guide.
 - Skills live in `.agents/skills` for Codex and are copied to `.claude/skills` for Claude Code. CI checks the copies match.
 
-[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.5...HEAD
+[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.6...HEAD
+[0.7.6]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.2...v0.7.3
