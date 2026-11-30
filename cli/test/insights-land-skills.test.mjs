@@ -85,3 +85,15 @@ test("AC-748-11: the retro landing check rejects commands in the wrong order", (
 test("AC-748-11: retro verifies the records pull request and then squash-merges it", () => {
   assertRetroLandingOrder(retroLandingStep(skill("retro")));
 });
+
+test("#851: a /back run routes every machine finding outside the five-finding cap", () => {
+  assert.match(skill("retro"), /A `\/back` run still routes and records every machine finding, each with its issue or draft and a state entry, whatever the cap\./);
+});
+
+test("#851: a gatherer error is reported, never quiet, and /back still reaches step 7", () => {
+  assert.match(skill("retro"), /^   - \*\*The gatherer exits non-zero:\*\* report its error in one line\. It is never a quiet result\. If `\/back` called this skill, route and record the machine findings as above, then go to step 7\. Otherwise stop here\.$/m);
+});
+
+test("#851: any other caller that gets records lands them after /retro returns", () => {
+  assert.match(skill("retro"), /^- Any other caller that gets records from `\/retro` lands them after it returns, with the same landing, verification and squash-merge\. `\/back` and `\/afk` land once, as above\.$/m);
+});

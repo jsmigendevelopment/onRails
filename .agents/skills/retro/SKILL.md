@@ -32,6 +32,7 @@ Pick one. Name it in the file, like `thread`, `run-v0-9`, `window-4h` or `projec
      - If `/back` called this skill and the machine report has findings, follow Routing for each machine finding. Add a "Retro" section to `docs/state.md` with the date and one line per finding with its issue link or "draft for the kit". Then go to step 7.
      - If `/back` called this skill and the machine report has no findings, go straight to step 7.
      - Otherwise stop here. A timed layer runs the gatherer itself first and starts a model only when it prints numbers.
+   - **The gatherer exits non-zero:** report its error in one line. It is never a quiet result. If `/back` called this skill, route and record the machine findings as above, then go to step 7. Otherwise stop here.
    - Read what the numbers can't say: `docs/state.md`, the merged and parked issues, rejected reviews and `needs-human` items. For a thread, search the owner-messages file the gatherer saved; don't re-read the log.
    - State the outcome against the step 1 condition: met, partly met or not met. Every fact carries a source pointer: a pull request number, a record file, a commit, a message number. Drop a fact with no pointer.
 
@@ -39,7 +40,7 @@ Pick one. Name it in the file, like `thread`, `run-v0-9`, `window-4h` or `projec
 
 3. **Pick the one moment worth explaining.** The turn, job, review or merge that most changed how the run went. Say what happened, with its pointer. Then explain why, on a line that starts `Inference:`. An explanation is a guess until a record says it. Never write a guess as a fact. **Done when** there is one moment, with a pointer and an `Inference:` line.
 
-4. **One action per finding.** At most 5 findings, worst first. Each gets:
+4. **One action per finding.** At most 5 findings in the write-up, worst first. A `/back` run still routes and records every machine finding, each with its issue or draft and a state entry, whatever the cap. Each gets:
    - one action;
    - an owner (a person, the loop, or a skill);
    - a check on a future run: a number or command that shows next time whether it worked ("size send-backs: 0 next run").
@@ -65,6 +66,7 @@ A finding goes where it belongs (`belongs: project | kit | tool`, #323, #338). W
 - `/back` calls it with the run's scope after a night away or 5 or more issues since the last retro, and `/afk` at the hard stop. A timed layer (#829) calls it with `--since 1h` or `4h`.
 - `/back` uses step 7. `/afk` lands its records after `/retro` returns.
 - For a timed `/retro --since <window>` with findings, the caller lands the records after `/retro` returns. Use the landing, verification and squash-merge instructions in step 7.
+- Any other caller that gets records from `/retro` lands them after it returns, with the same landing, verification and squash-merge. `/back` and `/afk` land once, as above.
 
 ---
 
