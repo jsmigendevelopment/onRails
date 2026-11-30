@@ -4,6 +4,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **A gate script runs the full check in a fresh checkout with private temp folders (#996).** `.agents/skills/coordinate/scripts/gate.mjs <sha> <pr-number|-> <main-sha>` takes one lock, checks out the head, runs each step with its own temp and cache folders, fails on a dirty worktree, compares failing files against main, and prints one `GATE PASS` or `GATE FAIL` line.
+
 ## [0.7.4] - 2026-11-30
 
 ### Fixed
