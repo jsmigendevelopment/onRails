@@ -48,3 +48,28 @@ test("AC-936-7: self-attack, ordinary commands pass", () => {
     assert.equal(result.stderr, "");
   }
 });
+
+test("AC-936-4: PowerShell's encoded-command switch is denied under every prefix and abbreviation, inside any command line", () => {
+  const name = ["encoded", "command"].join("");
+  const starts = ["ec", ...Array.from(name, (_, i) => name.slice(0, i + 1))];
+  const spellings = [
+    ...starts.flatMap((start) => ["-", "/"].map((lead) => lead + start)),
+    ...["\u2013", "\u2014", "\u2015"].map((lead) => `${lead}ec`),
+    "-ENC", "/EnCoDeD", `-${name.toUpperCase()}`, `-${name}:`,
+  ];
+  for (const spelling of spellings) {
+    const raw = `cmd /c start powershell ${spelling} AAAA`;
+    const result = hook(call(raw));
+    assert.ifError(result.error);
+    assert.equal(result.status, 2, raw);
+    assert.match(result.stderr, /^blocked decode-to-shell: /, raw);
+  }
+});
+
+test("AC-936-4: PowerShell's own options and script paths that are not the encoded-command switch still pass", () => {
+  for (const raw of ["pwsh -NoProfile -File x.ps1", "pwsh /tmp/run.ps1", "echo powershell is not a shell here", "sed -e s/a/b/ notes.txt"]) {
+    const result = hook(call(raw));
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, `${raw}: ${result.stderr}`);
+  }
+});

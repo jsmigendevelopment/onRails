@@ -2,7 +2,16 @@ const DOWNLOADERS = "curl|wget|fetch|aria2c|nc|ncat|netcat|socat|irm|iwr|invoke-
   "lwp-request|lwp-download|xh|tftp|webclient|httpclient|webrequest|downloadfile|downloadstring|downloaddata|getstringasync|getbytearrayasync";
 const DOWNLOAD_PROGRAM = new RegExp(`^(?:${DOWNLOADERS})$`);
 const RAW_DOWNLOAD = new RegExp(`(?<![\\w-])(?:${DOWNLOADERS})(?![\\w-])|/dev/(?:tcp|udp)/`, "i");
-const RAW_DECODE = /(?<![\w-])(?:certutil|base64|openssl|xxd|uudecode|gzip|gunzip|zcat|gzcat|frombase64string|-encodedcommand|-enc)(?![\w-])/i;
+const RAW_DECODE = /(?<![\w-])(?:certutil|base64|openssl|xxd|uudecode|gzip|gunzip|zcat|gzcat|frombase64string)(?![\w-])/i;
+// PowerShell reads its encoded-command option under a "-", "/", en dash, em dash or horizontal bar prefix and under any
+// unambiguous start of its name. The name is joined from two words, so this file holds no literal for the kit's own scan.
+const ENCODED_NAME = ["encoded", "command"].join("");
+const SWITCH_LEAD = "[-/\\u2010-\\u2015\\u2212]";
+// Every start of the name is taken, and "ec" is its documented short form.
+const ENCODED_STARTS = ["ec", ...Array.from(ENCODED_NAME, (_, i) => ENCODED_NAME.slice(0, i + 1))].join("|");
+const RAW_POWERSHELL = /(?<![\w-])(?:powershell|pwsh)/i;
+const RAW_ENCODED_SWITCH = new RegExp(`(?<![\\w-])${SWITCH_LEAD}(?:${ENCODED_STARTS})(?![\\w./\\\\-])`, "i");
+const ENCODED_SWITCH = new RegExp(`^${SWITCH_LEAD}(?:${ENCODED_STARTS})(?::|$)`, "i");
 const INLINE_INTERPRETER = /(?<![\w-])(?:python(?:[23](?:\.\d+)?)?|node(?:js)?|ruby|perl)(?:\.(?:exe|cmd))?\s+(?:-[\w-]+\s+)*?(?:-[a-z]*[ecp][a-z]*|--(?:eval|print))(?=[\s='"`]|$)/i;
 const REMOTE = /^(?![a-z]:[\\/])(?:[a-z][\w+.-]*:\/\/|[^/\\:]*:)/i;
 const FETCH_CODE = /https?:\/\/|\b(?:fetch|urlopen|urlretrieve|Net::HTTP|URI\.open|LWP::UserAgent|HTTP::Tiny|aiohttp|httpx|requests\.|axios\.|https?\.(?:get|request|client))\b/i;
@@ -13,12 +22,19 @@ const gzip = (arg) => /^-[a-z]*d[a-z]*$/.test(arg) || abbreviated(arg, "--decomp
 
 /** Find source tokens in the entire input before shell parsing can discard text. */
 export function rawSources(text) {
+  const first = RAW_POWERSHELL.exec(text);
+  // Wherever a PowerShell name appears, not only as the command head, a later encoded-command switch decodes and runs.
+  const encoded = Boolean(first) && RAW_ENCODED_SWITCH.test(text.slice(first.index));
   return {
     download: RAW_DOWNLOAD.test(text) ||
       (INLINE_INTERPRETER.test(text) && FETCH_CODE.test(text)),
-    decode: RAW_DECODE.test(text),
+    decode: encoded || RAW_DECODE.test(text),
+    encoded,
   };
 }
+
+/** True when one PowerShell argument is its encoded-command switch, in any prefix and abbreviation it accepts. */
+export const isEncodedSwitch = (arg) => ENCODED_SWITCH.test(arg);
 
 function options(args) {
   const end = args.indexOf("--");

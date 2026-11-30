@@ -1,7 +1,7 @@
 // PreToolUse for Bash. The proposed command is data: never execute it or print it.
 import { readSync } from "node:fs";
 import { readShell } from "./fetch-guard-shell.mjs";
-import { fetchesInCode, rawSources, safeSourceCommand, sourceType, standaloneSourceCommand, writesDownload } from "./fetch-guard-sources.mjs";
+import { fetchesInCode, isEncodedSwitch, rawSources, safeSourceCommand, sourceType, standaloneSourceCommand, writesDownload } from "./fetch-guard-sources.mjs";
 import { executableIndex, program } from "./fetch-guard-wrappers.mjs";
 
 const COMMAND_LIMIT = 64 * 1024;
@@ -62,17 +62,23 @@ function parsedCommand(command) {
 const literal = (token) => !token.dynamic && !token.parts.length;
 const PS_VALUES = /^-(?:executionpolicy|ep|inputformat|outputformat|version|workingdirectory|windowstyle|configurationname|settingsfile)$/;
 const PS_COMMAND = /^-(?:c|co|com|comm|comma|comman|command|commandwithargs|cwa)(?::|$)/;
-const PS_ENCODED = /^-(?:e|ec|en|enc|enco|encod|encode|encoded|encodedc(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?)(?::|$)/;
 const PS_FLAGS = /^-(?:nologo|nol|noprofile|nop|noninteractive|noni|noexit|noe|sta|mta|login|interactive|help|h|\?|v|version)$/;
 const SHELL_FLAGS = /^[+-][abcefhiklmnoprstuvxBDEHNPTO]+$/;
 const SHELL_LONG_FLAGS = /^--(?:debugger|dump-po-strings|dump-strings|help|login|noprofile|norc|posix|restricted|verbose|version|no-config|no-execute|interactive|private)$/;
 
+// PowerShell reads a switch under a "-", en dash, em dash or horizontal bar, and on Windows under a "/" too.
+const PS_DASH = /^[\u2010-\u2015\u2212]/;
+const PS_SLASH_SWITCH = /^\/[a-z?]+(?::|$)/i;
+
 function powershellOptions(args) {
   for (let i = 0; i < args.length; i++) {
-    const text = args[i].text.toLowerCase();
+    const given = args[i].text;
+    // A path such as /tmp/x.ps1 is a script file, not a switch.
+    if (given.startsWith("/") && !PS_SLASH_SWITCH.test(given)) return {};
+    const text = given.replace(PS_DASH, "-").replace(/^\//, "-").toLowerCase();
     if (!text.startsWith("-") || text === "-" || text === "--" || /^-(?:f|file)$/.test(text)) return {};
     if (!literal(args[i])) fail();
-    if (PS_ENCODED.test(text)) return { encoded: true };
+    if (isEncodedSwitch(given)) return { encoded: true };
     if (PS_COMMAND.test(text)) {
       const colon = text.indexOf(":");
       const code = colon >= 0 ? [word(args[i].text.slice(colon + 1)), ...args.slice(i + 1)] : args.slice(i + 1);
@@ -187,7 +193,8 @@ function check(command) {
   const found = views.map(rawSources);
   const download = found.some((view) => view.download);
   const decode = found.some((view) => view.decode);
-  const rawSink = views.some((view) => RAW_SINK.test(view) || DOT_SINK.test(view) || ENV_SINK.test(view));
+  const rawSink = found.some((view) => view.encoded) ||
+    views.some((view) => RAW_SINK.test(view) || DOT_SINK.test(view) || ENV_SINK.test(view));
   const { list, sawComment } = parsedCommand(command);
   if (!sawComment && safeSourceCommand(list)) return null;
 
