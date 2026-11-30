@@ -3,13 +3,17 @@
 // comes last). The scan reads only the package's own code, so any other installed package that owns the name on that
 // path, and any `.bin` entry below the project's own that is not a link to the package's own file, is code it cannot
 // read. Reads folders, links and manifests only: nothing here runs or imports a package.
-import { lstatSync, readdirSync, realpathSync } from 'node:fs'
+import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 
-import { binTarget, readManifest } from './install-walk.ts'
+import { agrees, binTarget, readManifest } from './install-walk.ts'
 
-/** `other`: a package or `.bin` entry the scan does not read; `own`: a `.bin` link to this file of the package. */
-export type BinOnPath = { kind: 'none' } | { kind: 'other' } | { kind: 'own'; file: string }
+/**
+ * `other`: a package or `.bin` entry the scan does not read; `own`: a `.bin` link to this file of the package;
+ * `declared`: the one package the project itself declares, which the person chose and the lockfile pins.
+ */
+export type BinOnPath =
+  { kind: 'none' } | { kind: 'other' } | { kind: 'own'; file: string } | { kind: 'declared' }
 
 const real = (path: string): string | undefined => {
   try {
@@ -83,10 +87,35 @@ function shippedBin(top: string, folder: string, self: string, word: string): Bi
   return own
 }
 
+/** The package names the project's own `package.json` (the folder above `node_modules`) declares to install. */
+function declaredNames(modules: string): string[] {
+  try {
+    const path = join(dirname(resolve(modules)), 'package.json')
+    const json = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
+    return ['dependencies', 'devDependencies', 'optionalDependencies'].flatMap((key) => {
+      const group = json[key]
+      return group && typeof group === 'object' ? Object.keys(group) : []
+    })
+  } catch {
+    // No readable project manifest: nothing is declared.
+    return []
+  }
+}
+
+/**
+ * Whether `at` is the folder the project's own `node_modules/<name>` points at for a name it declares, and its
+ * manifest agrees with that folder (so a package that only claims the name, or a link to a different package, is not).
+ */
+function isDeclared(modules: string, at: string): boolean {
+  const manifest = readManifest(at)
+  if (!manifest || !declaredNames(modules).includes(manifest.name)) return false
+  return real(join(resolve(modules), manifest.name)) === at && agrees(resolve(modules), at, manifest)
+}
+
 /**
  * What `word` could run for a script of the package in `dir`: another package that owns that bin anywhere on the
- * path (by `bin`, an array, `directories.bin` or a name that differs only in case), or a deeper `.bin` entry that is not the package's own file, is `other`. Nothing on the path is `none` (a
- * system command, or nothing at all).
+ * path (by `bin`, an array, `directories.bin` or a name that differs only in case), or a deeper `.bin` entry that is not the package's own file, is `other`. The one exception is a single owner
+ * in the nearest folder that has one, when it is a package the project declares (`declared`). Nothing on the path is `none` (a system command, or nothing).
  */
 export function binOnPath(modules: string, dir: string, word: string): BinOnPath {
   const self = real(dir) ?? resolve(dir)
@@ -96,12 +125,20 @@ export function binOnPath(modules: string, dir: string, word: string): BinOnPath
     const shipped = shippedBin(top, folder, self, word)
     if (shipped.kind === 'other') return shipped
     if (shipped.kind === 'own' && own.kind === 'none') own = shipped
+    const owners = new Set<string>()
     for (const path of packagesIn(folder)) {
       const at = real(path)
       if (!at || at === self) continue
       const manifest = readManifest(at)
-      if (manifest && binTarget(manifest, word)) return { kind: 'other' }
+      if (manifest && binTarget(manifest, word)) owners.add(at)
     }
+    if (owners.size === 0) continue
+    // The nearest folder with an owner is the one the package manager puts first. A lone declared owner there is
+    // trusted; two owners, an undeclared one, or the package's own link next to it could come first, so they fail.
+    const [only] = [...owners]
+    return owners.size === 1 && own.kind === 'none' && only !== undefined && isDeclared(modules, only)
+      ? { kind: 'declared' }
+      : { kind: 'other' }
   }
   return own
 }

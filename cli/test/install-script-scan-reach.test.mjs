@@ -85,16 +85,14 @@ test("AC-847-5: WHEN a script's target is a variable THEN it fails closed with s
   assert.deepEqual(found(r.err), ["demo-variable@1.0.0 postinstall scripts-not-read"]);
 });
 
-test("AC-847-5: WHEN a script runs the bin of another installed package THEN it fails with scripts-not-read, and the project declaring that package changes nothing", () => {
+test("AC-847-5: WHEN a script runs the bin of another installed package THEN it fails with scripts-not-read, unless the project declares that package", () => {
   const dir = tmp("onrails-install-reach-");
   install(dir, "ok/target-other-bin-owner");
   install(dir, "fail/target-other-bin-user");
   const want = ["demo-uses-bin@1.0.0 postinstall evil-bin scripts-not-read"];
   assert.deepEqual(found(scan(dir).err), want);
   writeFileSync(join(dir, "package.json"), JSON.stringify({ devDependencies: { "demo-bin-owner": "1.0.0" } }));
-  const r = scan(dir);
-  assert.equal(r.status, 1);
-  assert.deepEqual(found(r.err), want);
+  assert.equal(scan(dir).status, 0);
 });
 
 test("AC-847-5: WHEN a folder claims the name and version of an allowed package THEN --allow applies only in the place that name belongs", () => {

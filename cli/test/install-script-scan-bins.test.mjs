@@ -1,5 +1,5 @@
-// #874 (split from #862): a bin an install script runs is read only when it is the package's own (another package's
-// bin, even one the project declares, and a `.bin` entry the tarball ships are unread), flags after a script name and
+// #874 (split from #862), #875: a bin an install script runs is read only when it is the package's own (another package's
+// bin, unless the project declares that package, and a `.bin` entry the tarball ships are unread), flags after a script name and
 // package manager settings, corepack, fetch-and-run forms, NODE_OPTIONS preloads, deep hand-offs and escaping. Every
 // manifest here is inert: the bins print nothing and no address appears.
 import { test } from "node:test";
@@ -163,17 +163,17 @@ test("AC-847-5: WHEN a name holds a byte-order mark, soft hyphen, Arabic letter 
   assert.match(r.err, /demo\\ufeff\\u00ad\\u061c\\u2060\\u2061\\u2062\\u2063\\u2064@1\.0\.0 postinstall/);
 });
 
-test("AC-847-5: WHEN a script runs another package's bin THEN it fails with scripts-not-read, even when the project declares that package, in a pnpm slot, a hoisted tree and next to a shadow", () => {
+test("AC-847-5: WHEN a script runs the bin of a package the project declares THEN it passes, in a pnpm slot and a hoisted tree, and another owner next to it still fails", () => {
   const want = ["demo-evil@1.0.0 postinstall tsc scripts-not-read"];
   const dir = pnpmProject();
-  assert.deepEqual(found(scan(dir).err), want, "the declared typescript is still another package");
+  assert.equal(scan(dir).status, 0, "the declared typescript is trusted");
   link(dir, "node_modules/.pnpm/demo-evil@1.0.0/node_modules/typescript", slot("typescript", "6.0.3"));
-  assert.deepEqual(found(scan(dir).err), want, "as the package's own dependency too");
+  assert.equal(scan(dir).status, 0, "as the package's own dependency too");
   const hoisted = tmp("onrails-install-bins-");
   declare(hoisted, ["typescript"]);
   put(hoisted, "node_modules/typescript", typescript, BIN);
   put(hoisted, "node_modules/demo-evil", user);
-  assert.deepEqual(found(scan(hoisted).err), want, "hoisted");
+  assert.equal(scan(hoisted).status, 0, "hoisted");
   put(hoisted, "node_modules/demo-evil/node_modules/demo-shadow", shadow, BIN);
   assert.deepEqual(found(scan(hoisted).err), want, "with a nested shadow");
   const none = tmp("onrails-install-bins-");
