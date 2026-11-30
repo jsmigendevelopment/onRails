@@ -23,7 +23,7 @@ npx --yes --package="$kit" onrails update "$project" --dry-run
 git -C "$project" status --short
 ```
 
-Read the plan. The status should still be empty. If the CLI offers to move an old personal settings folder during the preview, decline. If the plan includes `ci local`, read that section too. A project set to `ci = "local"` that still has files in `.github/workflows/` gets the `ci local` step on the real run: it turns Actions off and opens a pull request that removes them. Proceed only if you intend that change.
+Read the plan. The status should still be empty. If the CLI offers to move an old personal settings folder during the preview, decline. If the plan includes `ci local`, read that section too. A project set to `ci = "local"` that still has files in `.github/workflows/` keeps them: the real run lists what `ci local` would remove and changes nothing there. Never add `--remove-workflows` unless you want update to turn Actions off and open a pull request that removes them.
 
 ## Apply, compare and verify
 

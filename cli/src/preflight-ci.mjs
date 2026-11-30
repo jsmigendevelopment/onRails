@@ -1,5 +1,5 @@
 // No GitHub Actions (#133, part of #98): does a repo on ci = "local" still have workflow files, or Actions on?
-// preflight prints a warning under its table, doctor a ✗ line, and `npx onrails ci local` fixes both.
+// Preflight only reports them: the kit's checks run locally next to them, and nothing here removes them (#982).
 // Before the repo is read (#169, #182), it only reads files: the Actions setting is asked of GitHub after the
 // read, or by doctor and the CLI in the person's own terminal.
 // The master copy is scripts/preflight-ci.mjs; sync-skills.mjs copies it wherever preflight.mjs goes. No dependencies.
@@ -76,12 +76,12 @@ export async function ciWarnings(dir, sys, read) {
   if (ciMode(dir) === "actions") return [];
   const out = [];
   const files = workflowFiles(dir);
-  if (files.length) out.push(`${files.length} workflow file(s) in .github/workflows/ on ci = "local". Fix: \`${CI_FIX}\` removes them in a pull request and turns Actions off.`);
+  if (files.length) out.push(`Nothing removes the ${files.length} workflow file(s) in .github/workflows/. onRails checks run locally alongside them, and removing them is optional.`);
   if (!read || !sys) return out;
   const remote = await sys.run("git", ["remote", "get-url", "origin"], { cwd: dir });
   const repo = remote?.ok ? githubRepo(remote.out.split("\n")[0]) : null;
   if (!repo) return out;
   const perms = await sys.run("gh", ["api", `repos/${repo}/actions/permissions`], { cwd: dir });
-  if (perms?.ok && actionsOn(perms.out) === true) out.push(`GitHub Actions is on for ${repo} on ci = "local". Fix: \`${CI_FIX}\` turns it off.`);
+  if (perms?.ok && actionsOn(perms.out) === true) out.push(`Nothing turns off GitHub Actions, which is on for ${repo}. onRails checks run locally alongside it, and turning it off is optional.`);
   return out;
 }

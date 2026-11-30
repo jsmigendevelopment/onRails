@@ -93,6 +93,7 @@ test("AC-237-1: WHEN the only npx.cmd sits in a folder whose path holds % THEN p
 // ci local's whole run, on a fake win32 whose spawnSync records each start and answers from this table.
 const ANSWERS = {
   "git rev-parse --show-toplevel": (dir) => dir,
+  "git rev-parse --verify refs/remotes/origin/main^{commit}": () => "1".repeat(40),
   "git remote get-url origin": () => "https://github.com/acme/app.git",
   "git symbolic-ref --short refs/remotes/origin/HEAD": () => "origin/main",
   "gh api repos/acme/app": () => JSON.stringify({ default_branch: "main" }),
@@ -146,7 +147,7 @@ function windowsRepo() {
 test("AC-237-2: WHEN ci local runs on a fake win32 with a git.exe in the current folder THEN that copy never runs", async () => {
   const { dir, tools } = windowsRepo();
   const log = logger();
-  const { code, starts } = await onWindows(dir, [dir, ".", tools], () => ciLocal(".", { yes: true, log }));
+  const { code, starts } = await onWindows(dir, [dir, ".", tools], () => ciLocal(".", { removeWorkflows: true, yes: true, log }));
   assert.equal(code, 0, log.text());
   assert.match(log.text(), /✓ Pull request: https:\/\/github\.com\/acme\/app\/pull\/8/);
   assert.ok(starts.some((s) => s.args[0] === "push"), "the run got as far as the push");

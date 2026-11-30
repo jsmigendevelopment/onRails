@@ -1,4 +1,4 @@
-// update [dir] [--dry-run] [--yes]: bring an installed kit up to the version bundled in this CLI.
+// update [dir] [--dry-run] [--remove-workflows] [--yes]: bring an installed kit up to the version bundled in this CLI.
 import { rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { ciLocal } from "./ci-local.mjs";
@@ -9,7 +9,7 @@ import { CI_FIX, ciMode, workflowFiles } from "./preflight-ci.mjs";
 import { confirm } from "./prompt.mjs";
 import { apply, oldKitNewFiles, plan, projectManifestName, readProjectManifest, report } from "./sync.mjs";
 
-export async function update(dir = ".", { dryRun = false, kitDir, ask, yes = false, log = console.log, run } = {}) {
+export async function update(dir = ".", { dryRun = false, removeWorkflows = false, kitDir, ask, yes = false, log = console.log, run } = {}) {
   const projectDir = resolve(dir);
   const kit = loadKit(kitDir);
   const old = readProjectManifest(projectDir);
@@ -17,7 +17,7 @@ export async function update(dir = ".", { dryRun = false, kitDir, ask, yes = fal
     log(`The kit isn't installed here (no ${PROJECT_MANIFEST}). Run: npx onrails init`);
     return 1;
   }
-  const actions = plan(projectDir, kit, old.files);
+  const actions = plan(projectDir, kit, old.files, { removeWorkflows });
   const refusalCode = () => actions.some((a) => a.type === "refused") ? 1 : 0;
   log(`${dryRun ? "Plan (dry run, nothing written)" : "Updating"}: kit v${old.kitVersion} -> v${kit.version}`);
   const oldFull = fullOnOldKit(projectDir, old.kitVersion);
@@ -28,7 +28,7 @@ export async function update(dir = ".", { dryRun = false, kitDir, ask, yes = fal
   if (dryRun) {
     report(actions, log);
     if (oldName) log(`The kit's record is still ${OLD_PROJECT_MANIFEST}. update will offer to rename it ${PROJECT_MANIFEST}.`);
-    await offActions(projectDir, { dryRun, ask, yes, log, run });
+    await offActions(projectDir, { dryRun, removeWorkflows, ask, yes, log, run });
     return refusalCode();
   }
   const rename = oldName && await offerManifestRename({ ask, yes, log });
@@ -36,15 +36,18 @@ export async function update(dir = ".", { dryRun = false, kitDir, ask, yes = fal
   if (rename) rmSync(toNative(projectDir, OLD_PROJECT_MANIFEST));
   report(actions, log);
   nextSteps(projectDir, actions, log);
-  return (await offActions(projectDir, { dryRun, ask, yes, log, run })) || refusalCode();
+  return (await offActions(projectDir, { dryRun, removeWorkflows, ask, yes, log, run })) || refusalCode();
 }
 
-// A repo on ci = "local" that still has workflow files moves off Actions (#133). Its result is shown, and the kit
-// update stands either way: the kit's files are already written. A stop by a signal (128 + its number) is the one
-// result update passes on, so nothing runs after it (#203).
+// A repo on ci = "local" that still has workflow files is shown what ci local would remove (#133). Only the explicit
+// --remove-workflows lets update move it off Actions (#982). The result is shown, and the kit update stands either
+// way: the kit's files are already written. A stop by a signal (128 + its number) is the one result update passes on,
+// so nothing runs after it (#203).
 async function offActions(projectDir, opts) {
   if (ciMode(projectDir) !== "local" || !workflowFiles(projectDir).length) return 0;
-  opts.log(`\nThis repo is on ci = "local" and still has workflow files, so update runs ${CI_FIX}:`);
+  opts.log(opts.removeWorkflows === true
+    ? `\nThis repo is on ci = "local" and still has workflow files, so update runs ${CI_FIX} --remove-workflows:`
+    : `\nThis repo is on ci = "local" and still has workflow files. update leaves them in place and lists what ${CI_FIX} would remove:`);
   const code = await ciLocal(projectDir, opts);
   return code > 128 ? code : 0;
 }

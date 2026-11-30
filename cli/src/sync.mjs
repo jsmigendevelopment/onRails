@@ -2,7 +2,8 @@
 // of what was installed last time, plan what to do with each file, then apply the plan.
 // init is a sync against an empty manifest. The manifest maps each installed path to the
 // sha256 of the kit's copy last installed (or offered as .onrails-new) there.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { posix, relative, resolve, sep } from "node:path";
 import { hash, hashFile, toNative, writeFile } from "./files.mjs";
 import { ensureAgentsImport, mergeDeny } from "./merge.mjs";
 import { NEW_SUFFIX, OLD_NEW_SUFFIX, OLD_PROJECT_MANIFEST, PROJECT_MANIFEST } from "./kit.mjs";
@@ -19,7 +20,26 @@ const MERGE = {
   ".claude/settings.json": (theirs, kit) => mergeDeny(theirs, kit),
 };
 
-export function plan(projectDir, kit, recorded = {}) {
+// A workflow the project adopted is the project's own, even when an older kit recorded it (#982). The record is the
+// repo's own data, so the path is read as the file system reads it: ./ and .. and // folded, a backslash as a slash,
+// and any letter case (macOS and Windows). A spelling like .github/./workflows/x.yml is still a workflow.
+const WORKFLOW = /^\.github\/workflows(\/|$)/i;
+const isWorkflowText = (target) => WORKFLOW.test(posix.normalize(target.replaceAll("\\", "/")));
+
+// A folder inside the project can be a symlink to .github/workflows (wf -> .github/workflows, key wf/site.yml), so the
+// real path decides too. A path that can't be resolved, or that leaves the project, adds nothing to the text check.
+function reachesWorkflows(projectDir, target) {
+  try {
+    const real = relative(realpathSync(projectDir), realpathSync(resolve(toNative(projectDir, target))));
+    return WORKFLOW.test(real.split(sep).join("/"));
+  } catch {
+    return false; // the file or folder vanished or can't be read: the text check above already ran
+  }
+}
+const isWorkflow = (projectDir, target) => isWorkflowText(target) || reachesWorkflows(projectDir, target);
+
+/** removeWorkflows: only the boolean true, as ci local reads it, lets a recorded workflow the new kit omits be deleted. */
+export function plan(projectDir, kit, recorded = {}, { removeWorkflows = false } = {}) {
   const { oldFiles, actions } = renameOldAlts(projectDir, recorded);
   const targets = new Set(actions.map((a) => a.target));
   for (const path of Object.keys(kit.core)) {
@@ -29,17 +49,20 @@ export function plan(projectDir, kit, recorded = {}) {
   }
   for (const [target, recorded] of Object.entries(oldFiles)) {
     if (targets.has(target)) continue;
-    const action = planRemoval(projectDir, target, recorded);
+    const action = planRemoval(projectDir, target, recorded, removeWorkflows);
     if (action) actions.push(action);
   }
   return actions;
 }
 
-function planRemoval(projectDir, target, record) {
+// The inside-the-project check runs first, so a recorded key outside the root is refused whatever it is named.
+function planRemoval(projectDir, target, record, removeWorkflows = false) {
   try {
     const checked = inspectRecordedFile(projectDir, target);
     if (!checked) return null;
     if (checked.digest !== record) return { type: "orphan", target };
+    // The record stays, so --remove-workflows can still delete it later.
+    if (removeWorkflows !== true && isWorkflow(projectDir, target)) return { type: "keep-workflow", target, record };
     return { type: "delete", target, record, checked };
   } catch (error) {
     return { type: "refused", target, record, note: removalReason(error) };
@@ -146,6 +169,7 @@ const LABELS = {
   renamed: "delete (renamed)",
   orphan: "keep (removed from the kit, but you changed it)",
   refused: "refused",
+  "keep-workflow": "keep workflow (removed from the kit; --remove-workflows deletes it)",
 };
 
 // Print the plan. list: which action types to list file by file (others are only counted).
@@ -165,7 +189,7 @@ export function report(actions, log, list = Object.keys(LABELS)) {
   }
   const parts = [
     ["added", count("add")], ["updated", count("replace")], ["merged", count("merge")],
-    ["unchanged", count("same")], ["kept as yours", count("kept") + count("offer") + count("orphan")],
+    ["unchanged", count("same")], ["kept as yours", count("kept") + count("offer") + count("orphan") + count("keep-workflow")],
     ["deleted", count("delete")], ["refused", count("refused")],
   ].filter(([, n]) => n).map(([label, n]) => `${n} ${label}`);
   log(parts.length ? parts.join(", ") + "." : "Nothing to do.");

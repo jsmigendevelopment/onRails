@@ -38,17 +38,18 @@ Usage:
   npx onrails init --global               copy idea, join, back and afk to ~/.claude/skills
                                           and ~/.agents/skills (never overwrites). The
                                           plugin is the recommended way now: see the README
-  npx onrails update [dir] [--dry-run] [--yes]
-                                          update to the kit in this CLI version
-                                          --yes also answers ci local: Actions off and a pull request
+  npx onrails update [dir] [--dry-run] [--yes] [--remove-workflows]
+                                          update to the kit in this CLI version. A repo on ci = "local"
+                                          keeps its workflows unless --remove-workflows is given
   npx onrails@latest update [dir] --all [--dry-run] [--yes]
                                           bring everything to the latest: the Claude Code and
                                           Codex plugins, the global entry skills, this project's
                                           kit, then doctor and a before and after summary
-  npx onrails ci local [dir] [--dry-run] [--yes]
+  npx onrails ci local [dir] [--dry-run | --remove-workflows] [--yes]
                                           move this repo off GitHub Actions: turn Actions off, then
                                           open a pull request that removes .github/workflows/ and
-                                          writes ci = "local" to docs/stack.md. Asks once below Full
+                                          writes ci = "local" to docs/stack.md. Use --dry-run to preview
+                                          or --remove-workflows to opt in. Asks once below Full
   npx onrails doctor [dir]                check your tools and the kit
   npx onrails doctor [dir] --fix [--yes] [--dry-run]
                                           offer a fix for each problem, run it after a yes
@@ -125,9 +126,10 @@ async function main(argv) {
   const flags = new Set(argv.filter((a) => a.startsWith("-")));
   const [command, ...args] = argv.filter((a) => !a.startsWith("-"));
   const known = new Set(["--dry-run", "--force", "--list", "--list-addons", "--fix", "--yes", "-y", "--help", "-h", "--version", "-v",
-    "--start", "--no-start", "--global", "--all"]);
+    "--start", "--no-start", "--global", "--all", "--remove-workflows"]);
   const unknown = [...flags].filter((f) => !known.has(f));
   if (unknown.length) return fail(`Unknown option: ${unknown.join(" ")}`);
+  if (flags.has("--remove-workflows") && !(command === "update" || command === "ci" && args[0] === "local")) return fail("--remove-workflows is only for ci local and update.");
 
   if (flags.has("--version") || flags.has("-v")) return console.log(version), 0;
   if (flags.has("--help") || flags.has("-h") || !command && !flags.has("--list")) return console.log(HELP), 0;
@@ -158,11 +160,11 @@ async function run(command, args, flags, { ask, yes }) {
       if (flags.has("--start") && flags.has("--no-start")) return fail("Use --start or --no-start, not both.");
       return initAndStart(args[0], flags.has("--start") ? true : flags.has("--no-start") ? false : undefined, ask);
     case "update":
-      if (flags.has("--all")) return updateAll(args[0], { dryRun: flags.has("--dry-run"), ask, yes });
-      return update(args[0], { dryRun: flags.has("--dry-run"), ask, yes });
+      if (flags.has("--all")) return updateAll(args[0], { dryRun: flags.has("--dry-run"), removeWorkflows: flags.has("--remove-workflows"), ask, yes });
+      return update(args[0], { dryRun: flags.has("--dry-run"), removeWorkflows: flags.has("--remove-workflows"), ask, yes });
     case "ci":
       if (args[0] !== "local") return fail(`Unknown ci command: ${args[0] ?? ""} (use local)`);
-      return ciLocal(args[1], { dryRun: flags.has("--dry-run"), ask, yes });
+      return ciLocal(args[1], { dryRun: flags.has("--dry-run"), removeWorkflows: flags.has("--remove-workflows"), ask, yes });
     case "doctor":
       if (!flags.has("--fix")) return doctor(args[0]);
       return doctorFix(args[0], { ask, yes, dryRun: flags.has("--dry-run") });
