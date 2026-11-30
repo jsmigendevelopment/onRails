@@ -10,7 +10,7 @@ import { mdFiles, scan, steps, unbranched } from "./full-branch-scan.mjs";
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const BACK = read(".agents/skills/back/SKILL.md");
 const RETRO = read(".agents/skills/retro/SKILL.md");
-/** The step of `back` that starts with `prefix`. */
+/** Find a step by prefix in `back` or in the supplied `retro` text. */
 const step = (prefix, text = BACK) => {
   const found = steps(text).find((s) => s.text.startsWith(prefix));
   assert.ok(found, `found ${prefix}`);
@@ -18,6 +18,16 @@ const step = (prefix, text = BACK) => {
 };
 // Every skill (#260). The files outside .agents/skills the loop reads are named in full-branch-scan.test.mjs.
 const SCANNED = [".agents/skills"];
+
+test("#851: /back delegates its Retro section to /retro", () => {
+  const section = /^## Retro\n\n([\s\S]*?)\n\n---$/m.exec(BACK);
+  assert.ok(section, "back has a Retro section");
+  const paragraphs = section[1].split("\n\n");
+  assert.equal(paragraphs.length, 2, "the section has the delegation and its machine report reference");
+  assert.match(paragraphs[0], /^Run `\/retro` \(the `retro` skill\) with the run's scope, as step 7 says\.$/);
+  assert.match(paragraphs[1], /^`retro` step 2 runs the “Add the machine” check \(`node \.agents\/skills\/ask\/scripts\/machine\.mjs report`\)\.$/);
+  assert.match(step("7. **Retro, after a long run.**"), /Start it in a background sub-agent, say in the report that its findings come when it reports back, and pass them on then\./);
+});
 
 test("AC-254-2: WHEN a skill line asks, waits, offers or says the person picks THEN the check fails, unless the same step has an On Full branch", () => {
   // The lines that let /back ask on Full, as they were on main before #254.

@@ -241,15 +241,49 @@ test("AC-748-5: WHEN no merged pull request is titled Insights records THEN the 
 const skill = (name) => readFileSync(join(REPO, `.agents/skills/${name}/SKILL.md`), "utf8");
 const NOW_CMD = "`node .agents/skills/coordinate/scripts/insights.mjs land --now --repo <owner>/<repo>`";
 
+function retroLandingStep(text) {
+  const section = text.split(/^## /m).slice(1).find((part) => part.startsWith("Steps\n"));
+  assert.ok(section, "retro has a Steps section");
+  const lines = section.split("\n");
+  const write = lines.findIndex((line) => line.startsWith("6. **Write it down.**"));
+  const land = lines.findIndex((line) => line.startsWith("7. **Land the held records**"));
+  assert.ok(write >= 0, "step 6 writes down the retro");
+  assert.ok(land >= 0, "step 7 lands the held records");
+  assert.ok(land > write, "landing follows the write-up");
+  assert.ok(lines[land].includes(NOW_CMD), "step 7 runs land --now");
+  return lines[land];
+}
+
 test("AC-748-6: WHEN the afk and retro skill texts are read THEN each says to run insights.mjs land --now, afk at the hard stop and retro after its own steps", () => {
   const afk = skill("afk");
   const stop = afk.slice(afk.indexOf("- **Hard stop:**"), afk.indexOf("\n\n", afk.indexOf("- **Hard stop:**")));
   assert.ok(stop.includes(NOW_CMD), "afk's hard stop runs land --now");
-  const retro = skill("retro");
-  assert.ok(retro.includes(NOW_CMD), "the retro skill ends with land --now");
-  assert.ok(retro.indexOf(NOW_CMD) > retro.indexOf("6. **Write it down.**"), "after the retro's own steps");
+  retroLandingStep(skill("retro"));
   const copies = [".claude/skills/afk/SKILL.md", ".claude/skills/retro/SKILL.md"].map((p) => readFileSync(join(REPO, p), "utf8"));
   copies.forEach((text) => assert.ok(text.includes(NOW_CMD), "the synced copy has it too"));
+});
+
+test("AC-748-6: the retro landing check rejects missing, misplaced and reordered steps", () => {
+  const heading = "## Steps", write = "6. **Write it down.**", land = `7. **Land the held records** ${NOW_CMD}`;
+  assert.throws(() => retroLandingStep([write, land].join("\n")), /has a Steps section/);
+  assert.throws(() => retroLandingStep([heading, land].join("\n")), /step 6 writes/);
+  assert.throws(() => retroLandingStep([heading, write].join("\n")), /step 7 lands/);
+  assert.throws(() => retroLandingStep([heading, write, "## History", land].join("\n")), /step 7 lands/);
+  assert.throws(() => retroLandingStep([heading, land, write].join("\n")), /landing follows the write-up/);
+  assert.throws(() => retroLandingStep([heading, write, "7. **Land the held records**", "## History", NOW_CMD].join("\n")), /step 7 runs land --now/);
+});
+
+test("#851: only /back runs retro step 7, and /afk lands once after the retro", () => {
+  const retro = skill("retro");
+  assert.ok(retroLandingStep(retro).includes(`Only when \`/back\` calls this skill, run ${NOW_CMD}`), "only /back runs the landing command");
+  assert.equal(retro.split(NOW_CMD).length - 1, 1, "retro has one landing command");
+  assert.match(retro, /^- `\/back` uses step 7\. `\/afk` lands its records after `\/retro` returns\.$/m);
+
+  const stop = /^- \*\*Hard stop:\*\*[^\n]*\n((?: {2}- [^\n]*\n)+)/m.exec(skill("afk"))?.[1];
+  assert.ok(stop, "afk has a hard stop with its own steps");
+  const call = stop.indexOf("run `/retro` once");
+  assert.ok(call >= 0 && stop.indexOf(NOW_CMD) > call, "afk lands after running the retro");
+  assert.equal(stop.split(NOW_CMD).length - 1, 1, "afk has one landing command at the hard stop");
 });
 
 test("AC-748-6: the coordinate step names the held line and the three flags", () => {
@@ -266,10 +300,10 @@ test("AC-748-10: WHEN a merged pull request's title only starts with Insights re
 });
 
 test("AC-748-11: WHEN the afk, retro and coordinate texts are read THEN afk and retro say to verify the number land --now prints and then squash it, and coordinate names the open-pull-request clause", () => {
-  for (const name of ["afk", "retro"]) {
-    const text = skill(name);
-    const at = text.indexOf(NOW_CMD);
-    const part = text.slice(at, text.indexOf("\n", at));
+  const afk = skill("afk");
+  const at = afk.indexOf(NOW_CMD);
+  const afkLanding = afk.slice(at, afk.indexOf("\n", at));
+  for (const [name, part] of [["afk", afkLanding], ["retro", retroLandingStep(skill("retro"))]]) {
     assert.match(part, /land --verify <number> --repo <owner>\/<repo>/, name);
     assert.match(part, /squash-merge it as `coordinate` step 10 says/, name);
   }

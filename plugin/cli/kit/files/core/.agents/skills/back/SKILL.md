@@ -73,9 +73,9 @@ Works the same in a brand-new thread or one that's been running all night. **Reb
 
 ## Retro
 
-Run `/retro` (the `retro` skill) with the run's scope, as step 7 says. It builds the findings, routes each to an issue or a draft, writes them down and lands the held records (#748).
+Run `/retro` (the `retro` skill) with the run's scope, as step 7 says.
 
-Add the machine to the record: `node .agents/skills/ask/scripts/machine.mjs report`. Every process it lists as left running, and free RAM under the budget, is a retro finding. `/retro` runs it too (`retro`, step 2).
+`retro` step 2 runs the “Add the machine” check (`node .agents/skills/ask/scripts/machine.mjs report`).
 
 ---
 
