@@ -18,20 +18,22 @@ function denies(rule) {
   }
 }
 
-test("AC-936-1 and AC-936-2: self-attack, every download handed to a shell is denied", () => {
-  denies("download-to-shell");
-});
+test("AC-1037-3: preserves every #936 attack-table denial", async (t) => {
+  await t.test("AC-936-1 and AC-936-2: self-attack, every download handed to a shell is denied", () => {
+    denies("download-to-shell");
+  });
 
-test("AC-936-3 and AC-936-4: self-attack, every decode handed to a shell is denied", () => {
-  denies("decode-to-shell");
-});
+  await t.test("AC-936-3 and AC-936-4: self-attack, every decode handed to a shell is denied", () => {
+    denies("decode-to-shell");
+  });
 
-test("AC-936-5: self-attack, every download then run is denied", () => {
-  denies("download-then-run");
-});
+  await t.test("AC-936-5: self-attack, every download then run is denied", () => {
+    denies("download-then-run");
+  });
 
-test("AC-936-6: self-attack, what the guard cannot read is denied", () => {
-  denies("cannot-parse");
+  await t.test("AC-936-6: self-attack, what the guard cannot read is denied", () => {
+    denies("cannot-parse");
+  });
 });
 
 test("AC-936-7: self-attack table keeps at least 60 denied and 15 ordinary commands", () => {

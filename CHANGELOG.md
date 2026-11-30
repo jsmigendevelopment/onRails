@@ -4,6 +4,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- The command guard allows literal fetch pipelines through supported text filters with output to stdout or `/dev/null`. It also allows plain shell loops and conditionals while retaining the download-and-run denials (#1037).
+
 ### Added
 
 - **A command guard blocks download-and-run and decode-and-run commands before they run, and fails closed (#936, part 1; package runners are #937).** `.agents/skills/ask/scripts/fetch-guard.mjs` runs as a Bash pre-command hook in Claude Code and Codex, next to the process-registry guard. A command that both fetches or decodes content and runs it (a download piped or substituted into a shell or interpreter, decoded base64 or hex handed to a shell, PowerShell `-EncodedCommand`, a download then run, source or `chmod +x`) is denied with one line naming the rule, showing the host at most. Unparseable input is denied too. Some legitimate compound commands are blocked on purpose; `curl -o file URL` on its own still works.
