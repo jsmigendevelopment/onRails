@@ -52,6 +52,7 @@ You rarely need these. The four commands call them for you.
 | `/diagnose` | `$diagnose` | Something is broken, failing or slow and nobody knows why. Or say "debug this". |
 | `/pr-review N` | `$pr-review N` | You want a fresh review of pull request N |
 | `/pr-security N` | `$pr-security N` | Pull request N touches auth, secrets, personal data or money |
+| `/report-abuse` | `$report-abuse` | You have evidence of a malware lure, phishing or spam and want help preparing reports |
 | `/qa` | `$qa` | You want a change checked in a real browser, on the preview or the test site |
 | `/test-by-hand-as-the-user` | `$test-by-hand-as-the-user` | You want an agent to click through a change the way you would, and get a table of each input, what it expected and what it saw |
 | `/secrets` | `$secrets` | The app needs API keys or env vars wired up |
