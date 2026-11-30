@@ -43,7 +43,10 @@ description: Use when implementing one issue ("implement issue 12", "build this 
    - the app conventions in "App rules" below.
 8. **Write it the owner's way:** follow "Code rules" below. Installing a package? Open the `dependencies` skill and verify it first.
 9. **Update the docs** your change makes wrong, in the same pull request. Record each choice you make as its own file, `docs/decisions/<issue>-<n>.md` (`<n>`: the next number free on main and on your branch), never as a new row in the table in `docs/decisions.md` (its header has the format). Two pull requests then never clash on a number.
-10. **Run every check** in "Commands that work here" in `AGENTS.md`: lint, typecheck, the boundary check, tests and build. All of it must pass.
+10. **Run every check**
+    - **In the onRails kit repo,** use these checks in the first build and in fix rounds, including the test step in `writing-for-agents`. Sync changed skills with `node scripts/sync-skills.mjs`. From the root, run `node scripts/sync-skills.mjs --check`, `npm --prefix cli run bundle` and `npm --prefix cli run versions:check`.
+      - List near-change tests with `node scripts/near-change-tests.mjs --base origin/main` (use `main` in local mode without a remote). Add tests that read changed text or run changed scripts, and tests named in the findings. If the list has files, pass those paths explicitly to `node --require ./cli/test/safe-path-preload.mjs --test <test paths>`. Report the paths and results on the pull request. The coordinator runs the full gate at merge.
+    - **In an app,** follow "Commands that work here" in `AGENTS.md`: lint, typecheck, the boundary check, tests and build. All of it must pass.
 11. **Show it.** Did the step change what the person sees? Follow "Show it" below, and put the look in your report and the pull request.
     - **Checking it in a browser yourself?** Load `test-by-hand-as-the-user`: predict every output first, move every input, and put its table in your report.
 12. **Open the pull request as a draft** (`gh pr create --draft`; if GitHub refuses drafts on this plan, open a normal one) with `Closes #<n>` in the body, the issue's try line, and, for each AC ID, the test file that covers it or the `agent` steps to try. Keep the description short and factual. Reviewers judge the diff, not the description.
