@@ -8,21 +8,16 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { inflateRawSync, inflateSync } from "node:zlib";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
+import { assertLinearGrowth } from "./scan-growth.mjs";
+import { scan } from "./suspicious-scan.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const SCRIPT = join(ROOT, "stacks", "tanstack-start", "scripts", "check-suspicious.ts");
 const FIXTURES = "cli/test/fixtures/suspicious-code";
 const FAIL = `${FIXTURES}/fail`;
 const OK = `${FIXTURES}/ok`;
 // The kit's own scan leaves out exactly these, and nothing else: the fixtures, which must fail; the bundled copy of the
 // kit (cli/kit, not in git); and the plugin's manifest of file hashes (a hash list is long hex).
 const KIT_EXCLUDES = [FIXTURES, "cli/kit", "plugin/cli/kit/manifest.json"];
-
-/** Runs the check from the repo root on one folder; `{ status, out, err }`. */
-function scan(root, ...flags) {
-  const r = spawnSync(process.execPath, [SCRIPT, root, ...flags], { cwd: ROOT, encoding: "utf8", env: safeEnv() });
-  return { status: r.status, out: r.stdout, err: r.stderr };
-}
 
 /** The findings a run printed, as "file:line rule". */
 const found = (err) => [...err.matchAll(/^(\S+):(\d+): (\S+): /gm)].map((m) => `${m[1]}:${m[2]} ${m[3]}`);
@@ -334,25 +329,29 @@ test("AC-838-6: WHEN a file types or compares the Function name, uncurries a pro
 });
 
 // #893: the gap between a name and its parenthesis was `(?:\s|/\*[\s\S]*?\*/)*`, which rescans the file from every `/*`.
-test("AC-893-1: WHEN a 1 MB file is padded with eval names and block-comment marks THEN the scan takes under a second in .js, .sh and .txt, and a comment gap still hides nothing", () => {
+test("AC-893-1: WHEN eval and block-comment padding grows from 250 KB to 1 MB THEN scan CPU time grows by less than 8x in .js, .sh and .txt, and a comment gap still hides nothing", () => {
   const seeds = join(ROOT, FIXTURES, "gap-shapes.json");
   const scanTs = pathToFileURL(join(ROOT, "stacks", "tanstack-start", "scripts", "suspicious", "scan.ts")).href;
-  // The timing runs in a child so a slow pattern stalls it, not this process; the 1 MB texts are built there.
+  const growthUrl = new URL("./scan-growth.mjs", import.meta.url).href;
+  // A timeout on the child bounds how long a slow pattern can stall the suite.
   const script = `
     import { readFileSync } from "node:fs";
+    import { measureScanGrowth } from ${JSON.stringify(growthUrl)};
     const { scanText } = await import(${JSON.stringify(scanTs)});
     const seeds = JSON.parse(readFileSync(${JSON.stringify(seeds)}, "utf8"));
-    const MB = 1_000_000;
-    // Whole seeds and then a letter: a chain of gaps that runs to the end of the file is not cut short in the middle.
-    const fill = (unit) => unit.repeat(Math.floor(MB / unit.length)) + "x";
-    const half = (unit) => fill(unit).slice(0, MB / 2);
-    const texts = [half(seeds.padded[0]) + "\\n" + half(seeds.padded[1]), ...seeds.units.map(fill)];
+    const textsAt = (size) => {
+      // Whole seeds and then a letter: a chain of gaps that runs to the end of the file is not cut short in the middle.
+      const fill = (unit) => unit.repeat(Math.floor(size / unit.length)) + "x";
+      const half = (unit) => fill(unit).slice(0, size / 2);
+      return [half(seeds.padded[0]) + "\\n" + half(seeds.padded[1]), ...seeds.units.map(fill)];
+    };
+    const small = textsAt(250_000);
+    const large = textsAt(1_000_000);
     const out = { times: [], flagged: [], clean: [] };
-    for (const [i, text] of texts.entries())
+    for (const [i, text] of large.entries())
       for (const ext of ["js", "sh", "txt"]) {
-        const start = performance.now();
-        scanText("pad." + ext, text);
-        out.times.push([i, ext, (performance.now() - start) / 1000]);
+        const scan = (input) => scanText("pad." + ext, input);
+        out.times.push([i, ext, measureScanGrowth(scan, small[i], text)]);
       }
     const count = (text) => scanText("a.js", text).length;
     // A comment of 127, 128 and 129 characters (the gap's cap is 128): with a parenthesis behind it all three are the call,
@@ -366,8 +365,7 @@ test("AC-893-1: WHEN a 1 MB file is padded with eval names and block-comment mar
   assert.equal(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
   assert.equal(out.times.length, 3 * (1 + JSON.parse(readFileSync(seeds, "utf8")).units.length));
-  // Every shape takes well under half a second on a dev machine; the limit is a second so a slow runner does not flake.
-  for (const [shape, ext, seconds] of out.times) assert.ok(seconds < 1, `shape ${shape} in .${ext}: ${seconds} s`);
+  for (const [shape, ext, times] of out.times) assertLinearGrowth(`shape ${shape} in .${ext}`, times);
   // The bounded gap still finds a call behind comments, and a comment too long to follow counts as the call.
   assert.ok(out.flagged.every(Boolean), JSON.stringify(out.flagged));
   assert.ok(out.clean.every(Boolean), JSON.stringify(out.clean));
