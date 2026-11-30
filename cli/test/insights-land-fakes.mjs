@@ -63,10 +63,6 @@ export function setup() {
   return { root, dir, seed: join(root, "seed") };
 }
 
-// A fixture comment says it was never edited unless it says otherwise: trust.mjs needs the edit fields (AC-955-9).
-const unedited = (answer) => Array.isArray(answer) ? answer.map(unedited)
-  : typeof answer?.body === "string" && !["editor", "lastEditedAt", "node_id"].some((key) => key in answer) ? { editor: null, lastEditedAt: null, ...answer } : answer;
-
 /**
  * Runs insights.mjs in dir against a fake gh answering `api`, with `env` added. Returns the result and the gh calls.
  * `logGitEnv` puts a git in front of the real one that keeps each call's args and GIT_ variables, as `gitEnv`.
@@ -80,7 +76,7 @@ export function run(dir, args, api = {}, { env = {}, logGitEnv = false, raw = fa
   for (const name of ["claude", "codex"]) fake(join(ghDir, "bin"), name, `#!/bin/sh\necho "${name} $*" >> '${log}'\n`);
   const envLog = join(ghDir, "git-env.log");
   if (logGitEnv) fake(join(ghDir, "bin"), "git", `#!/bin/sh\n{ echo "git $*"; env | grep '^GIT_' | sort; echo; } >> '${envLog}'\nexec '${findCommand("git")}' "$@"\n`);
-  const gh = fakeGh(ghDir, { user: { login: ME, id: ME_ID }, "repos/acme/app": { owner: { login: ME } }, ...Object.fromEntries(Object.entries(api).map(([path, answer]) => [path, unedited(answer)])) }, { ...GIT_ENV, ONRAILS_NOW: NOW, HOME: dir, USERPROFILE: dir, ONRAILS_TRUSTED_ACCOUNTS: "review-bot,Review-Bot,review-bot-new,qa-bot", ...env });
+  const gh = fakeGh(ghDir, { user: { login: ME, id: ME_ID }, "repos/acme/app": { owner: { login: ME } }, ...api }, { ...GIT_ENV, ONRAILS_NOW: NOW, HOME: dir, USERPROFILE: dir, ONRAILS_TRUSTED_ACCOUNTS: "review-bot,Review-Bot,review-bot-new,qa-bot", ...env });
   const r = spawnSync(process.execPath, [join(dir, SCRIPTS, "insights.mjs"), ...args], { cwd: dir, encoding: "utf8", env: gh.env });
   assert.equal(existsSync(log) ? readFileSync(log, "utf8") : "", "", "no claude or codex call");
   return { ...r, calls: gh.calls(), gitEnv: existsSync(envLog) ? readFileSync(envLog, "utf8") : "" };

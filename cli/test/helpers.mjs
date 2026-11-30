@@ -131,6 +131,13 @@ process.stdout.write(JSON.stringify(argv.includes("--slurp") ? [answer] : answer
 `;
 export const unixOnly = { skip: process.platform === "win32" ? "the fake gh is a shebang script" : false };
 
+// A fixture post or comment says it was never edited unless it says otherwise: trust.mjs needs the edit fields (AC-955-9).
+// Real REST posts carry a node_id, which is checked against GitHub's edit data instead.
+const unedited = (answer) => Array.isArray(answer) ? answer.map(unedited)
+  : Array.isArray(answer?.sequence) ? { ...answer, sequence: answer.sequence.map(unedited) }
+  : answer && typeof answer === "object" && ["user", "author"].some((key) => key in answer) && !["editor", "lastEditedAt", "node_id"].some((key) => key in answer)
+    ? { editor: null, lastEditedAt: null, ...(answer.updated_at && !answer.created_at ? { created_at: answer.updated_at } : {}), ...answer } : answer;
+
 // Puts the fake gh in dir/bin. `api` maps an API path to its answer; `{ ghError: "<stderr>" }` makes gh fail with
 // that text, the way a refused or broken call does. `{ raw: "<text>" }` prints the text as is, like a raw file read. `{ sequence: [a, b] }` answers a on the first call to that
 // path, b on the second, and the last one from then on. The env to spawn with drops the shell's
@@ -139,7 +146,7 @@ export function fakeGh(dir, api, env = {}) {
   mkdirSync(join(dir, "bin"), { recursive: true });
   writeFileSync(join(dir, "bin", "gh"), FAKE_GH);
   chmodSync(join(dir, "bin", "gh"), 0o755);
-  writeFileSync(join(dir, "api.json"), JSON.stringify(api));
+  writeFileSync(join(dir, "api.json"), JSON.stringify(Object.fromEntries(Object.entries(api).map(([path, answer]) => [path, unedited(answer)]))));
   const log = join(dir, "calls.log");
   return {
     env: safeEnv({ REPO: undefined, HEAD_SHA: undefined, FAKE_API: join(dir, "api.json"), FAKE_LOG: log, ...env }, { bins: [join(dir, "bin")] }),
