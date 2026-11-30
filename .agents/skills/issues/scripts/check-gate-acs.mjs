@@ -3,7 +3,7 @@
 // default deny. An issue with an AC whose THEN refuses, blocks, hides or exits non-zero on an input needs an AC
 // whose WHEN names the rest ("not on the allowed list", "any other", "unknown", "not listed") and whose THEN refuses.
 // Read only: it writes nothing. The consistency check runs it (check 13).
-// Usage:  gh issue list --limit 200 --json number,title,author,body | node check-gate-acs.mjs --github    issues on stdin
+// Usage:  gh issue list --limit 200 --json id,number,title,author,body | node .agents/skills/ask/scripts/edit-data.mjs | node check-gate-acs.mjs --github    issues on stdin
 //         node check-gate-acs.mjs docs/issues/*.md     issue files, before GitHub; a `Status: done` file is skipped (a GitHub body never is)
 // Exit 0: no issue has a refusing AC without a covering one. Exit 1: one line per such issue, naming its first
 // refusing AC. Exit 2: the input can't be read, holds no issue, or an issue has no AC line the reader can take.

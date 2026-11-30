@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks each issue's Size: line (the issues skill, #375): an estimate under 1,000 changed lines, a stated
 // exception, or a split parent that names its open children. Read only: it writes nothing. The consistency check runs it.
-// Usage:  gh issue list --limit 200 --json number,title,author,body,labels | node check-issue-size.mjs --github    issues on stdin
+// Usage:  gh issue list --limit 200 --json id,number,title,author,body,labels | node .agents/skills/ask/scripts/edit-data.mjs | node check-issue-size.mjs --github    issues on stdin
 //         node check-issue-size.mjs docs/issues/*.md     issue files, before GitHub; a `Status: done` file is skipped
 // Exit 0: every issue passes. Exit 1: one line per issue with a gap. Exit 2: the input can't be read, holds no issue,
 // or has a split parent with no labels.
@@ -220,7 +220,7 @@ function main(args) {
     const github = args.length === 1 && args[0] === "--github";
     all = github || !args.length ? fromStdin() : args.map(fromFile);
   } catch (error) {
-    console.error(`check-issue-size: expected a JSON list of issues with number, title, body and labels on stdin, each with its author, or issue files (${error.message}).`);
+    console.error(`check-issue-size: expected a JSON list of issues with number, title, body and labels on stdin, each with its author and the edit data edit-data.mjs adds, or issue files (${error.message}).`);
     return 2;
   }
   const issues = all.filter((issue) => !issue.done);

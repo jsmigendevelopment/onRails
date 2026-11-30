@@ -47,7 +47,7 @@ A major release is never opened this way: it stays a suggestion and an FYI.
 `scripts/latest.mjs` (#448) asks npm for the latest onRails at most once a day, keeps the answer in `~/.onrails/latest.json`, and gives up after 2 seconds. The session-start hook and `/back` run it. It sends nothing about the project.
 
 - `node .agents/skills/update/scripts/latest.mjs line` prints one line when this repo or a plugin is behind, and nothing when it can't reach npm.
-- `node .agents/skills/update/scripts/latest.mjs plan --prs <file> [--issues <file>]` says what Full does: `pr`, `wait`, `suggest` or `none`. The files are the open pull requests and issues, saved from `gh api "repos/<owner>/<repo>/pulls?state=open&per_page=100" --paginate --slurp` and the same with `issues?state=open&per_page=100`. A list it can't read exits 2, and it never says `pr` then.
+- `node .agents/skills/update/scripts/latest.mjs plan --prs <file> [--issues <file>]` says what Full does: `pr`, `wait`, `suggest` or `none`. The files are the open pull requests and issues, saved with `gh api "repos/<owner>/<repo>/pulls?state=open&per_page=100" --paginate --slurp | node .agents/skills/ask/scripts/edit-data.mjs > <file>` and the same with `issues?state=open&per_page=100`. A list it can't read exits 2, and it never says `pr` then.
 - The switches are in the profile: `[updates] check = "daily" | "weekly" | "off"` (default `daily`) and `on_full = "pr" | "suggest"` (default `pr`).
 
 **No kit here** (no `ask` skill, as outside an onRails project)? A blocker goes at the top of your report instead, as a "Setup step for you": the one command to run, where to run it, and the error it gave. The project kit was skipped, so nothing needs a pull request.

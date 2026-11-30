@@ -14,10 +14,10 @@ const ORPHANS = join(REPO, ".agents/skills/coordinate/scripts/orphans.mjs");
 const NOW = "2026-11-27T12:00:00Z";
 
 // GitHub supplies authorAssociation, even though the repository owner and approved accounts determine trust.
-const comment = (createdAt, body, authorAssociation = "MEMBER") => ({ author: { login: authorAssociation === "NONE" ? "unapproved" : "me" }, authorAssociation, createdAt, body });
+const comment = (createdAt, body, authorAssociation = "MEMBER") => ({ author: { login: authorAssociation === "NONE" ? "unapproved" : "me" }, authorAssociation, createdAt, body, editor: null, lastEditedAt: null });
 const claim = (n, at, extra = "") => comment(at, `Claimed by builder-${n} at ${at.slice(0, 16).replace("T", " ")} UTC · branch feat/${n}-work${extra}`);
 const gotIt = (at) => comment(at, "Got it · builder · My reading: build the issue as written.");
-const issue = (number, labels, comments, more = {}) => ({ number, title: `Issue ${number}`, url: `https://github.com/acme/app/issues/${number}`, labels: labels.map((name) => ({ name })), updatedAt: NOW, body: "", comments, ...more });
+const issue = (number, labels, comments, more = {}) => ({ number, title: `Issue ${number}`, url: `https://github.com/acme/app/issues/${number}`, labels: labels.map((name) => ({ name })), updatedAt: NOW, body: "", comments, editor: null, lastEditedAt: null, ...more });
 const HANDOFF_10 = "Handoff · main thread → docs thread · check by 2026-11-27 10:00 UTC\n\nOwner's words: \"Tidy the README.\"";
 
 // What the sweep fetched. #7 is a stale claim, #10 a handoff comment with no receipt past its check-by time.
@@ -186,7 +186,7 @@ test("AC-445-2: WHEN an issue's url is an API url THEN its owner is read from th
 
 test("AC-397-3: WHEN comments come from REST with `created_at` THEN a real receipt counts", () => {
   const dir = project();
-  const rest = (created_at, body) => ({ user: { login: "me" }, author_association: "MEMBER", created_at, body });
+  const rest = (created_at, body) => ({ user: { login: "me" }, author_association: "MEMBER", created_at, body, editor: null, lastEditedAt: null });
   const handoff = rest("2026-11-27T09:00:00Z", HANDOFF_10);
   assert.deepEqual(orphansOf(dir, [issue(18, [], [handoff, rest("2026-11-27T09:30:00Z", "Got it · docs thread · My reading: tidy it.")])]), [], "the receipt is after the record");
   const found = orphansOf(dir, [issue(18, [], [handoff])]);
@@ -241,10 +241,10 @@ test("#968: an outside or unverified edit cannot turn a comment into an orphan r
   const receipt = gotIt("2026-11-27T09:30:00Z");
   const edit = { lastEditedAt: "2026-11-27T10:00:00Z" };
   for (const editor of [undefined, { login: "outside-writer" }]) {
-    const row = issue(954, [], [handoff, { ...receipt, ...edit, lastEditedBy: editor }]);
+    const row = issue(954, [], [handoff, { ...receipt, ...edit, editor: undefined, lastEditedBy: editor }]);
     assert.deepEqual(kinds(orphansOf(dir, [row])), [[954, "no-receipt"]]);
   }
-  const answered = issue(954, [], [handoff, { ...receipt, ...edit, lastEditedBy: { login: "acme" } }]);
+  const answered = issue(954, [], [handoff, { ...receipt, ...edit, editor: undefined, lastEditedBy: { login: "acme" } }]);
   assert.deepEqual(orphansOf(dir, [answered]), []);
 });
 

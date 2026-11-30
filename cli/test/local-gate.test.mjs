@@ -27,6 +27,7 @@ test("AC-131-3: the kit repo's AGENTS.md and the one the kit installs have the n
 // #131 item 3: the guard runs from the session before a merge, with no workflow. Item 3 has no AC ID of its own.
 function gate(args, { comments = [PASS()], stack = FULL, local = null, env = {}, api = {} } = {}) {
   const dir = tmp("onrails-gate-");
+  mkdirSync(join(dir, ".onrails")); // a folder trust.mjs can tell is a project, so the approvals in ONRAILS_TRUSTED_ACCOUNTS count
   if (local) {
     mkdirSync(join(dir, "docs"));
     writeFileSync(join(dir, "docs", "stack.md"), local);

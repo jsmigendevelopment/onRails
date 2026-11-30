@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 738" width="960" height="738" font-family="system-ui, -apple-system, Segoe UI, sans-serif" fill="#0f1020">
   <title>How it works</title>
-  <desc>Plan a project once, then build ready issues in a loop. A failed check goes back to Build. Feedback becomes new issues.</desc>
+  <desc>Plan from pitch to issues, then build and run local checks and code review. Normal and risky lanes test the preview. Risky adds security review. Merge, deploy and smoke-test on the test site. Failures and feedback loop back. The owner decides when to launch.</desc>
   <defs>
     <linearGradient id="bg" x2="1" y2="1">
       <stop stop-color="#fff8ef"/><stop offset=".56" stop-color="#f7f7fb"/>
@@ -31,7 +31,7 @@
   <!-- One set of stations for planning, one loop for delivery. -->
   <rect x="24.5" y="97.5" width="895" height="166" rx="18" fill="#ffffff" stroke="#e4e4ee"/>
   <text x="47" y="127" font-size="19" font-weight="750">Plan once</text>
-  <text x="153" y="127" font-size="15" fill="#55566b">The agent asks. You decide.</text>
+  <text x="165" y="127" font-size="15" fill="#55566b">Your automation level sets the gates.</text>
   <path d="M49 163h846M49 167h846" fill="none" stroke="url(#brand)" stroke-width="1.4" stroke-linecap="round"/>
   <g text-anchor="middle">
       <circle cx="93" cy="165" r="8" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
@@ -41,7 +41,7 @@
       <circle cx="222" cy="165" r="8" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
       <circle cx="222" cy="165" r="3" fill="#7c3aed"/>
       <text x="222" y="197" font-size="17" font-weight="730">Product grill</text>
-      <text x="222" y="218" fill="#55566b" font-size="14">3 questions</text><text x="222" y="235" fill="#55566b" font-size="14">at a time</text>
+      <text x="222" y="218" fill="#55566b" font-size="14">Shape the idea</text><text x="222" y="235" fill="#55566b" font-size="14">and screens</text>
       <circle cx="351" cy="165" r="8" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
       <circle cx="351" cy="165" r="3" fill="#7c3aed"/>
       <text x="351" y="197" font-size="17" font-weight="730">MVP</text>
@@ -49,11 +49,11 @@
       <circle cx="480" cy="165" r="8" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
       <circle cx="480" cy="165" r="3" fill="#7c3aed"/>
       <text x="480" y="197" font-size="17" font-weight="730">Wireframes</text>
-      <text x="480" y="218" fill="#55566b" font-size="14">Name the repo</text><text x="480" y="235" fill="#55566b" font-size="14">and approve</text>
+      <text x="480" y="218" fill="#55566b" font-size="14">Name the repo</text><text x="480" y="235" fill="#55566b" font-size="14">Gate below Full</text>
       <circle cx="609" cy="165" r="8" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
       <circle cx="609" cy="165" r="3" fill="#2563eb"/>
       <text x="609" y="197" font-size="17" font-weight="730">Tech grill</text>
-      <text x="609" y="218" fill="#55566b" font-size="14">Accept or swap</text>
+      <text x="609" y="218" fill="#55566b" font-size="14">Stack + checks</text>
       <circle cx="738" cy="165" r="8" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
       <circle cx="738" cy="165" r="3" fill="#2563eb"/>
       <text x="738" y="197" font-size="17" font-weight="730">CTO plan</text>
@@ -72,7 +72,7 @@
 
   <rect x="24.5" y="295.5" width="895" height="284" rx="18" fill="#ffffff" fill-opacity=".61" stroke="#e4e4ee"/>
   <text x="47" y="326" font-size="19" font-weight="750">Build loop</text>
-  <text x="154" y="326" font-size="15" fill="#55566b">Runs on its own and tells you when it needs you.</text>
+  <text x="166" y="326" font-size="15" fill="#55566b">Runs on its own and tells you when it needs you.</text>
   <g fill="none" stroke="#7c3aed" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow)">
     <path d="M250 382h14"/><path d="M472 382h14"/><path d="M694 382h14"/>
     <path d="M875 417v76"/><path d="M708 529h-14"/><path d="M486 529h-14"/>
@@ -92,11 +92,11 @@
     <rect x="268.5" y="350.5" width="201" height="64" rx="14" fill="#ffffff" stroke="#e4e4ee"/>
     <circle cx="282" cy="368" r="3" fill="#7c3aed"/>
     <text x="292" y="375" font-size="17" font-weight="730">Build</text>
-    <text x="282" y="398" font-size="14" fill="#55566b">One fresh agent per issue</text>
+    <text x="282" y="398" font-size="14" fill="#55566b">Fresh agent, one issue</text>
     <rect x="490.5" y="350.5" width="201" height="64" rx="14" fill="#ffffff" stroke="#e4e4ee"/>
     <circle cx="504" cy="368" r="3" fill="#2563eb"/>
-    <text x="514" y="375" font-size="17" font-weight="730">CI + code review</text>
-    <text x="504" y="398" font-size="14" fill="#55566b">Every pull request</text>
+    <text x="514" y="375" font-size="17" font-weight="730">Local checks</text>
+    <text x="504" y="398" font-size="14" fill="#55566b">Fresh code review</text>
     <rect x="712.5" y="350.5" width="201" height="64" rx="14" fill="#ffffff" stroke="#e4e4ee"/>
     <circle cx="726" cy="368" r="3" fill="#2563eb"/>
     <text x="736" y="375" font-size="17" font-weight="730">QA on the preview</text>
@@ -104,7 +104,7 @@
     <rect x="712.5" y="497.5" width="201" height="64" rx="14" fill="#ffffff" stroke="#e4e4ee"/>
     <circle cx="726" cy="515" r="3" fill="#b45309"/>
     <text x="736" y="522" font-size="17" font-weight="730">Security review</text>
-    <text x="726" y="545" font-size="14" fill="#55566b">Risky lane only</text>
+    <text x="726" y="545" font-size="14" fill="#55566b">Required for risky PRs</text>
     <rect x="490.5" y="497.5" width="201" height="64" rx="14" fill="#ffffff" stroke="#e4e4ee"/>
     <circle cx="504" cy="515" r="3" fill="#2563eb"/>
     <text x="514" y="522" font-size="17" font-weight="730">Merge → deploy</text>
@@ -118,10 +118,11 @@
   <circle cx="49" cy="641" r="6" fill="#16a34a"/>
   <text x="65" y="647" font-size="18" font-weight="740">You try it on the test site</text>
   <text x="397" y="647" font-size="16" fill="#55566b">Your feedback becomes new issues.</text>
+  <text x="397" y="666" font-size="16" fill="#55566b">You decide when to launch.</text>
   <g font-size="14" fill="#55566b">
     <text x="46" y="714" font-weight="740" fill="#0f1020">Lanes</text>
-    <text x="106" y="714">Tiny · CI + review</text>
+    <text x="106" y="714">Tiny · checks + review</text>
     <text x="298" y="714">Normal · adds QA</text>
-    <text x="518" y="714">Risky · adds security review + approval</text>
+    <text x="518" y="714">Risky · adds security review</text>
   </g>
 </svg>

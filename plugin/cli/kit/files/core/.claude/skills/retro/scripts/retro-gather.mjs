@@ -4,8 +4,8 @@
 // optionally a session transcript, and prints merges, reviews, send-backs with their reasons, fix rounds, failed checks,
 // needs-human items and the last retro's actions. Every fact names its source. It writes no file but --owners-out, and
 // it calls no API and no model.
-//   gh pr list --state all --limit 200 --json number,title,author,createdAt,closedAt,mergedAt,additions,deletions,headRefName > <tmp>/prs.json
-//   gh issue list --state all --limit 200 --json number,title,author,createdAt,closedAt,state,labels > <tmp>/issues.json
+//   gh pr list --state all --limit 200 --json id,number,title,author,createdAt,closedAt,mergedAt,additions,deletions,headRefName | node .agents/skills/ask/scripts/edit-data.mjs > <tmp>/prs.json
+//   gh issue list --state all --limit 200 --json id,number,title,author,createdAt,closedAt,state,labels | node .agents/skills/ask/scripts/edit-data.mjs > <tmp>/issues.json
 //   node retro-gather.mjs --scope <name> [--since 4h|2d|1w|today|week|<ISO time>] [--until <ISO time>] [--prs <file>]
 //        [--issues <file>] [--transcript <file.jsonl> [--owners-out <file>]] [--dir <repo>] [--now <ISO time>] [--json]
 // Nothing to report (no merge, pull request, commit, record, needs-human item or owner message in the window): it prints
