@@ -22,6 +22,7 @@ class Reader {
     this.text = text;
     this.powershell = powershell;
     this.at = 0;
+    this.sawComment = false;
   }
 
   get char() { return this.text[this.at]; }
@@ -49,6 +50,7 @@ class Reader {
       if (/[ \t\r]/.test(this.char)) { this.at++; continue; }
       if (this.continuation()) continue;
       if (this.char === "#") {
+        this.sawComment = true;
         const nl = this.text.indexOf("\n", this.at);
         this.at = nl < 0 ? this.text.length : nl;
         continue;
@@ -66,6 +68,7 @@ class Reader {
       }
       const redirect = this.redirect(depth);
       if (redirect) {
+        redirect.afterWords = command.words.length;
         command.redirects.push(redirect);
         if (HEREDOC.test(redirect.op)) pending.push(redirect);
       } else {
@@ -107,6 +110,7 @@ class Reader {
     while (/[ \t]/.test(this.char ?? "") || this.continuation()) {
       if (/[ \t]/.test(this.char ?? "")) this.at++;
     }
+    if (this.char === "#") unreadable();
     const word = this.word(depth, HEREDOC.test(op) ? "delimiter" : "");
     return { op, word };
   }
@@ -237,5 +241,7 @@ class Reader {
 
 /** Parse the command text and retain groups, substitutions, pipelines and redirects for inspection. */
 export function readShell(text, powershell = false) {
-  return new Reader(text, powershell).list(0);
+  const reader = new Reader(text, powershell);
+  const list = reader.list(0);
+  return { list, sawComment: reader.sawComment };
 }

@@ -1,7 +1,7 @@
 // PreToolUse for Bash. The proposed command is data: never execute it or print it.
 import { readSync } from "node:fs";
 import { readShell } from "./fetch-guard-shell.mjs";
-import { fetchesInCode, safeSourceCommand, sourceType, writesDownload } from "./fetch-guard-sources.mjs";
+import { fetchesInCode, rawSources, safeSourceCommand, sourceType, standaloneSourceCommand, writesDownload } from "./fetch-guard-sources.mjs";
 import { executableIndex, program } from "./fetch-guard-wrappers.mjs";
 
 const COMMAND_LIMIT = 64 * 1024;
@@ -11,6 +11,10 @@ const POWERSHELL = /^(?:pwsh|powershell)$/;
 const EXPRESSIONS = /^(?:eval|iex|invoke-expression)$/;
 const INTERPRETERS = /^(?:node(?:js)?|python(?:[23](?:\.\d+)?)?|py|perl|ruby|php|lua(?:jit)?|deno|bun|tsx|ts-node|awk|gawk|mawk)$/;
 const SINKS = /^(?:source|\.|&|chmod|exec|xargs)$/;
+const RAW_SINK = /(?<![\w-])(?:sh|bash|zsh|dash|ksh\d*|fish|pwsh|powershell|python(?:[23](?:\.\d+)?)?|node(?:js)?|ruby|perl|php|source|eval|exec|iex|invoke-expression|chmod|xargs)(?![\w-])/i;
+const DOT_SINK = /(?:^|[\s=;|&(){}<>'"`])\.(?=$|[\s;|&(){}<>'"`])/;
+const GLOB_NAME = /[*?{]|\[.+\]/;
+const ENV_SINK = /(?<![\w-])env['"]?\s+['"]?-S(?=$|[\s'"`])/;
 const HINTS = {
   "download-to-shell": "Download to a file and inspect it first.",
   "decode-to-shell": "Decode to a file and inspect it first.",
@@ -37,56 +41,72 @@ function checkedText(text) {
   return text;
 }
 
-function callCommands(call) {
+function readCommand(call) {
   if (!call || typeof call !== "object" || Array.isArray(call) ||
       (call.tool_name !== undefined && typeof call.tool_name !== "string")) fail();
   const input = call.tool_input;
   if (!input || typeof input !== "object" || Array.isArray(input)) fail();
   const command = input.command;
-  if (typeof command === "string" && command.trim()) {
-    const powershell = /^\s*(?:&\s|\$[a-z_][\w:]*\s*=)/i.test(command);
-    return readShell(checkedText(command), powershell);
-  }
-  if (!Array.isArray(command) || !command.length || command.some((arg) => typeof arg !== "string")) fail();
-  checkedText(command.join("\n"));
-  return [{ words: command.map(word), redirects: [], op: "" }];
+  if (typeof command === "string" && command.trim()) return command;
+  if (!Array.isArray(command) || typeof command[0] !== "string" || !command[0].trim() ||
+      command.some((arg) => typeof arg !== "string")) fail();
+  return command;
+}
+
+function parsedCommand(command) {
+  if (Array.isArray(command)) return { list: [{ words: command.map(word), redirects: [], op: "" }], sawComment: false };
+  const powershell = /^\s*(?:&\s|\$[a-z_][\w:]*\s*=)/i.test(command);
+  return readShell(command, powershell);
 }
 
 const literal = (token) => !token.dynamic && !token.parts.length;
 const PS_VALUES = /^-(?:executionpolicy|ep|inputformat|outputformat|version|workingdirectory|windowstyle|configurationname|settingsfile)$/;
 const PS_COMMAND = /^-(?:c|co|com|comm|comma|comman|command|commandwithargs|cwa)(?::|$)/;
 const PS_ENCODED = /^-(?:e|ec|en|enc|enco|encod|encode|encoded|encodedc(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?)(?::|$)/;
+const PS_FLAGS = /^-(?:nologo|nol|noprofile|nop|noninteractive|noni|noexit|noe|sta|mta|login|interactive|help|h|\?|v|version)$/;
+const SHELL_FLAGS = /^[+-][abcefhiklmnoprstuvxBDEHNPTO]+$/;
+const SHELL_LONG_FLAGS = /^--(?:debugger|dump-po-strings|dump-strings|help|login|noprofile|norc|posix|restricted|verbose|version|no-config|no-execute|interactive|private)$/;
 
-function shellOptions(name, args) {
-  const ps = POWERSHELL.test(name);
+function powershellOptions(args) {
   for (let i = 0; i < args.length; i++) {
-    const text = ps ? args[i].text.toLowerCase() : args[i].text;
-    if (text === "-") return {};
-    if (!literal(args[i])) return {};
-    if (ps) {
-      if (PS_ENCODED.test(text)) return { encoded: true };
-      if (PS_COMMAND.test(text)) {
-        const colon = text.indexOf(":");
-        const code = colon >= 0 ? [word(args[i].text.slice(colon + 1)), ...args.slice(i + 1)] : args.slice(i + 1);
-        return { code };
-      }
-      if (PS_VALUES.test(text)) i++;
-      else if (!/^-(?:nologo|nol|noprofile|nop|noninteractive|noni|noexit|noe|sta|mta|login|interactive)$/.test(text)) return {};
-      continue;
+    const text = args[i].text.toLowerCase();
+    if (!text.startsWith("-") || text === "-" || text === "--" || /^-(?:f|file)$/.test(text)) return {};
+    if (!literal(args[i])) fail();
+    if (PS_ENCODED.test(text)) return { encoded: true };
+    if (PS_COMMAND.test(text)) {
+      const colon = text.indexOf(":");
+      const code = colon >= 0 ? [word(args[i].text.slice(colon + 1)), ...args.slice(i + 1)] : args.slice(i + 1);
+      return { code };
     }
-    if (name === "cmd" && /^\/[ck]$/i.test(text)) return { code: args.slice(i + 1) };
-    if (text === "--" || !/^(?:[-+]|\/[a-z]+$)/i.test(text)) return {};
-    if (/^--(?:rcfile|init-file|startup-file)(?:=|$)/.test(text)) {
-      if (!text.includes("=")) i++;
-      continue;
-    }
-    if (/^[+-][a-z]*[oO]$/.test(text)) { i++; continue; }
-    if (/^(?:-[a-z]*c[a-z]*|--command)$/.test(text)) {
-      const start = args[i + 1]?.text === "--" ? i + 2 : i + 1;
-      return { code: args.slice(start, start + 1) };
-    }
+    if (PS_FLAGS.test(text)) continue;
+    if (!PS_VALUES.test(text) || !args[++i]) fail();
   }
   return {};
+}
+
+function shellOptions(name, args) {
+  if (POWERSHELL.test(name)) return powershellOptions(args);
+  let wantsCode = false;
+  let at = 0;
+  for (; at < args.length; at++) {
+    const { text } = args[at];
+    if (name === "cmd" && /^\/[ck]$/i.test(text)) return { code: args.slice(at + 1) };
+    if (name === "cmd" && /^\/(?:[asqud]|[efv]:(?:on|off))$/i.test(text)) continue;
+    if (text === "--") { at++; break; }
+    if (text === "-" || !/^[+-]/.test(text)) break;
+    if (!literal(args[at])) fail();
+    if (/^--(?:rcfile|init-file|startup-file)(?:=.+)?$/.test(text)) {
+      if (!text.includes("=") && !args[++at]) fail();
+      continue;
+    }
+    if (text === "--command") return { code: args.slice(at + 1, at + 2) };
+    if (SHELL_LONG_FLAGS.test(text)) continue;
+    if (!SHELL_FLAGS.test(text)) fail();
+    if (text[0] === "-" && text.includes("c")) wantsCode = true;
+    // An option name follows -o/-O, including after -c in a combined option.
+    if (/[oO]$/.test(text) && args[at + 1]) at++;
+  }
+  return wantsCode ? { code: args.slice(at, at + 1) } : {};
 }
 
 function commandWords(words) {
@@ -106,18 +126,20 @@ function inspectScripts(name, args, redirects, state, depth) {
   const ps = POWERSHELL.test(name) || /^(?:iex|invoke-expression)$/.test(name);
   const { code, encoded } = shell ? shellOptions(name, args) : { code: EXPRESSIONS.test(name) ? args : null };
   if (encoded) state.decode = true;
+  // Code built at run time cannot be read, so eval and iex of it are refused.
+  if (EXPRESSIONS.test(name) && args.some((arg) => !literal(arg))) state.unreadableScript = true;
   if (code?.length) {
     const script = code.map(({ text }) => text).join(" ");
-    if (script.trim()) inspectList(readShell(script, ps), state, depth + 1);
+    if (script.trim()) inspectList(readShell(script, ps).list, state, depth + 1);
   }
   for (const { op, word: target, body } of redirects) {
     if (/^0*<<<$/.test(op) && (shell || INTERPRETERS.test(name))) {
       // Dynamic substitutions have already been inspected. Literal non-shell scripts cannot be validated here.
       if (!literal(target)) state.unreadableScript = true;
-      else if (target.text && shell) inspectList(readShell(target.text, ps), state, depth + 1);
+      else if (target.text && shell) inspectList(readShell(target.text, ps).list, state, depth + 1);
       else if (target.text) fail();
     } else if (shell && /^0*<<-?$/.test(op) && body) {
-      inspectList(readShell(body, ps), state, depth + 1);
+      inspectList(readShell(body, ps).list, state, depth + 1);
     }
   }
 }
@@ -129,16 +151,22 @@ function inspect(command, state, depth) {
   const index = executableIndex(tokens, wrappers);
   if (index < 0) fail();
   const [head, ...args] = tokens.slice(index);
+  if (head && !head.text && literal(head)) fail();
   const name = program(head?.text);
   const texts = args.map(({ text }) => text);
   const source = sourceType(name, texts);
   const interpreter = INTERPRETERS.test(name);
   if (source === "download" || (interpreter && fetchesInCode(texts))) state.download = true;
   if (source === "decode") state.decode = true;
-  if (SHELLS.test(name) || interpreter || EXPRESSIONS.test(name) ||
-      [head, ...wrappers].some((token) => token && (SINKS.test(program(token.text)) || /[\\/]/.test(token.text))) ||
-      (!words[0]?.quoted && words[0]?.text === "&") ||
-      (head && !head.parts.some(({ kind }) => kind === "group") && (!literal(head) || !name))) state.sink = true;
+  const namedSink = SHELLS.test(name) || interpreter || EXPRESSIONS.test(name) ||
+    [head, ...wrappers].some((token) => token && (SINKS.test(program(token.text)) || /[\\/]/.test(token.text))) ||
+    (!words[0]?.quoted && words[0]?.text === "&");
+  // A program name built at run time could be a downloader or decoder.
+  const unreadableName = head && !head.parts.some(({ kind }) => kind === "group") &&
+    (!literal(head) || !name || GLOB_NAME.test(head.text));
+  if (namedSink || unreadableName) state.sink = true;
+  if (namedSink) state.namedSink = true;
+  if (unreadableName) state.unreadableNames++;
   if (writesDownload(name, texts, redirects, command.op)) state.writesFile = true;
 
   for (const token of [...words, ...redirects.map(({ word: target }) => target)]) {
@@ -152,19 +180,35 @@ function inspectList(list, state, depth = 0) {
   for (const command of list) inspect(command, state, depth);
 }
 
-function check(list) {
-  const state = { download: false, decode: false, sink: false, writesFile: false, unreadableScript: false };
+function check(command) {
+  const text = checkedText(Array.isArray(command) ? command.join("\n") : command);
+  // Quotes and line continuations can split a word the shell later joins, so match each form of the text.
+  const views = [text, text.replace(/\\\r?\n/g, ""), text.replace(/\$(?=')|["'\\]/g, "")];
+  const found = views.map(rawSources);
+  const download = found.some((view) => view.download);
+  const decode = found.some((view) => view.decode);
+  const rawSink = views.some((view) => RAW_SINK.test(view) || DOT_SINK.test(view) || ENV_SINK.test(view));
+  const { list, sawComment } = parsedCommand(command);
+  if (!sawComment && safeSourceCommand(list)) return null;
+
+  // Parsing can add evidence or reject invalid syntax. It cannot erase a raw match.
+  const state = {
+    download: false, decode: false, sink: false, namedSink: false, unreadableNames: 0, writesFile: false, unreadableScript: false,
+  };
   inspectList(list, state);
-  if (state.sink && state.download) return state.writesFile ? "download-then-run" : "download-to-shell";
-  if (state.sink && state.decode) return "decode-to-shell";
+  const sink = rawSink || state.sink;
+  // Two unreadable program names, or one beside a named sink, may be a download piped to a shell.
+  if (state.unreadableNames > 1 || (state.unreadableNames && (rawSink || state.namedSink))) return "download-to-shell";
+  if (sink && (download || state.download)) return state.writesFile ? "download-then-run" : "download-to-shell";
+  if (sink && (decode || state.decode)) return "decode-to-shell";
   if (state.unreadableScript) return "cannot-parse";
   const source = state.download ? "download" : state.decode ? "decode" : null;
-  return source && !safeSourceCommand(list, source) ? "cannot-parse" : null;
+  return source && !standaloneSourceCommand(list, source) ? "cannot-parse" : null;
 }
 
 let rule;
 try {
-  rule = check(callCommands(readCall()));
+  rule = check(readCommand(readCall()));
 } catch {
   rule = "cannot-parse";
 }

@@ -1,10 +1,24 @@
-const DOWNLOADERS = /^(?:curl|wget|fetch|aria2c|nc|ncat|netcat|socat|irm|iwr|invoke-webrequest|invoke-restmethod|start-bitstransfer|bitsadmin)$/;
+const DOWNLOADERS = "curl|wget|fetch|aria2c|nc|ncat|netcat|socat|irm|iwr|invoke-webrequest|invoke-restmethod|start-bitstransfer|bitsadmin|" +
+  "lwp-request|lwp-download|xh|tftp|webclient|httpclient|webrequest|downloadfile|downloadstring|downloaddata|getstringasync|getbytearrayasync";
+const DOWNLOAD_PROGRAM = new RegExp(`^(?:${DOWNLOADERS})$`);
+const RAW_DOWNLOAD = new RegExp(`(?<![\\w-])(?:${DOWNLOADERS})(?![\\w-])|/dev/(?:tcp|udp)/`, "i");
+const RAW_DECODE = /(?<![\w-])(?:certutil|base64|openssl|xxd|uudecode|gzip|gunzip|zcat|gzcat|frombase64string|-encodedcommand|-enc)(?![\w-])/i;
+const INLINE_INTERPRETER = /(?<![\w-])(?:python(?:[23](?:\.\d+)?)?|node(?:js)?|ruby|perl)(?:\.(?:exe|cmd))?\s+(?:-[\w-]+\s+)*?(?:-[a-z]*[ecp][a-z]*|--(?:eval|print))(?=[\s='"`]|$)/i;
 const REMOTE = /^(?![a-z]:[\\/])(?:[a-z][\w+.-]*:\/\/|[^/\\:]*:)/i;
 const FETCH_CODE = /https?:\/\/|\b(?:fetch|urlopen|urlretrieve|Net::HTTP|URI\.open|LWP::UserAgent|HTTP::Tiny|aiohttp|httpx|requests\.|axios\.|https?\.(?:get|request|client))\b/i;
 
 const abbreviated = (arg, ...long) => arg.length > 2 && long.some((option) => option.startsWith(arg));
 const base64 = (arg) => /^-[a-z]*d[a-z]*$/i.test(arg) || abbreviated(arg, "--decode");
 const gzip = (arg) => /^-[a-z]*d[a-z]*$/.test(arg) || abbreviated(arg, "--decompress", "--uncompress");
+
+/** Find source tokens in the entire input before shell parsing can discard text. */
+export function rawSources(text) {
+  return {
+    download: RAW_DOWNLOAD.test(text) ||
+      (INLINE_INTERPRETER.test(text) && FETCH_CODE.test(text)),
+    decode: RAW_DECODE.test(text),
+  };
+}
 
 function options(args) {
   const end = args.indexOf("--");
@@ -14,7 +28,7 @@ function options(args) {
 /** Identify network and decoder commands, including supported abbreviated decode switches. */
 export function sourceType(name, args) {
   const flags = options(args);
-  if (DOWNLOADERS.test(name) || name === "sftp" ||
+  if (DOWNLOAD_PROGRAM.test(name) || name === "sftp" ||
       (/^(?:scp|rsync)$/.test(name) && args.some((arg) => REMOTE.test(arg))) ||
       (name === "certutil" && flags.some((arg) => /^[-/]urlcache$/i.test(arg)))) return "download";
   if ((name === "base64" && flags.some(base64)) ||
@@ -51,6 +65,20 @@ export function writesDownload(name, args, redirects, op) {
     (name === "dd" && args.some((arg) => arg.startsWith("of="))) ||
     (name === "curl" && args.some((arg) => /^--(?:output|remote-name)(?:[-=]|$)|^-[a-z]*[oO]/i.test(arg))) ||
     (/^(?:irm|iwr|invoke-webrequest|invoke-restmethod)$/.test(name) && args.some((arg) => /^-outfile(?::|$)/i.test(arg)));
+}
+
+function standaloneLiteral(list) {
+  if (list.length !== 1) return false;
+  const [{ words, redirects, op }] = list;
+  return ["", "\n", ";"].includes(op) && words.every(literal) && redirects.every(({ word }) => literal(word));
+}
+
+/** Preserve the supported standalone file transfers and decodes when there is no source and sink pair. */
+export function standaloneSourceCommand(list, source) {
+  if (!standaloneLiteral(list)) return false;
+  const [{ words, redirects }] = list;
+  const [name, ...args] = words.map(({ text }) => text);
+  return source === "download" ? downloadToFile(name, args, redirects) : decodeToFile(name, args, redirects);
 }
 
 function downloadToFile(name, args, redirects) {
@@ -98,11 +126,19 @@ function decodeToFile(name, args, redirects) {
   return false;
 }
 
-/** Allow one fully checked literal transfer or decode with a file destination. */
-export function safeSourceCommand(list, source) {
-  if (list.length !== 1) return false;
-  const [{ words, redirects, op }] = list;
-  if (!["", "\n", ";"].includes(op) || !words.every(literal) || redirects.some(({ word }) => !literal(word))) return false;
-  const [name, ...args] = words.map(({ text }) => text);
-  return source === "download" ? downloadToFile(name, args, redirects) : decodeToFile(name, args, redirects);
+/** The only standalone file operations that can override a raw source and sink match. */
+export function safeSourceCommand(list) {
+  if (!standaloneLiteral(list)) return false;
+  const [{ words, redirects }] = list;
+  const [name, option, first, second, third] = words.map(({ text }) => text);
+  if (name === "base64") {
+    return words.length === 3 && option === "-d" && file(first) && redirects.length === 1 &&
+      redirects[0].op === ">" && redirects[0].afterWords === 3 && file(redirects[0].word.text);
+  }
+  if (redirects.length) return false;
+  if (name === "curl" && words.length === 5) {
+    return option === "-fsSL" && URL.test(first) && second === "-o" && file(third);
+  }
+  return words.length === 4 && ((name === "curl" && option === "-o") || (name === "wget" && option === "-O")) &&
+    file(first) && URL.test(second);
 }
