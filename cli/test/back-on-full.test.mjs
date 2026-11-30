@@ -19,10 +19,21 @@ const step = (prefix, text = BACK) => {
 // Every skill (#260). The files outside .agents/skills the loop reads are named in full-branch-scan.test.mjs.
 const SCANNED = [".agents/skills"];
 
+const retroHeadings = (text) => text.match(/^#{1,6}[ 	]+Retro(?:[ 	]+#+)?[ 	]*$/gim)?.length ?? 0;
+
+test("#851: a failed step 6 --json rerun is reported and /back still reaches step 7", () => {
+  const write = step("6. **Write it down.**", RETRO);
+  assert.match(write, /The `--json` rerun exits non-zero\? Report its error in one line and go on: if `\/back` called this skill, still go to step 7 once\./);
+  assert.match(step("7. **Land the held records**", RETRO), /verify it with `node [^`]*insights\.mjs land --verify <number> --repo <owner>\/<repo>`, then squash-merge it as `coordinate` step 10 says/);
+});
+
 test("#851: /back delegates its Retro section to /retro", () => {
   const section = /^## Retro\n\n([\s\S]*?)\n\n---$/m.exec(BACK);
   assert.ok(section, "back has a Retro section");
-  assert.equal(BACK.match(/^## Retro$/gm).length, 1, "back has exactly one Retro heading");
+  assert.equal(retroHeadings(BACK), 1, "back has exactly one Retro heading");
+  // A Markdown-equivalent heading counts too: closing #s, any level.
+  assert.equal(retroHeadings(BACK.replace("## Retro\n", "## Retro ##\nRun the old retro here.\n\n## Retro\n")), 2);
+  assert.equal(retroHeadings(BACK.replace("## Retro\n", "### Retro\n\nRun the old retro here.\n\n## Retro\n")), 2);
   const paragraphs = section[1].split("\n\n");
   assert.equal(paragraphs.length, 1, "the section has only the delegation");
   assert.match(paragraphs[0], /^Run `\/retro` \(the `retro` skill\) with the run's scope, as step 7 says\.$/);
@@ -31,13 +42,13 @@ test("#851: /back delegates its Retro section to /retro", () => {
 });
 
 function assertNoDirectLanding(text) {
-  // The shell drops quotes, so match what it would run.
-  assert.doesNotMatch(text.replace(/["']/g, ""), /\b(?:land\s+--now\b|insights\.mjs\s+land\b)/, "/back delegates landing to /retro");
+  // The shell joins a backslash-newline and drops quotes, so match what it would run.
+  assert.doesNotMatch(text.replace(/\\\r?\n/g, "").replace(/["']/g, ""), /\b(?:land\s+--now\b|insights\.mjs\s+land\b)/, "/back delegates landing to /retro");
 }
 
 test("AC-748-11: /back rejects direct landing commands anywhere in the skill", () => {
   assertNoDirectLanding(BACK);
-  for (const command of ["land --now", "node .agents/skills/coordinate/scripts/insights.mjs land --repo <owner>/<repo>", `node ".agents/skills/coordinate/scripts/insights.mjs" "land" "--now" --repo acme/app`]) {
+  for (const command of ["land --now", "node .agents/skills/coordinate/scripts/insights.mjs land --repo <owner>/<repo>", `node ".agents/skills/coordinate/scripts/insights.mjs" "land" "--now" --repo acme/app`, "node .agents/skills/coordinate/scripts/insights.mjs \\\nland --repo acme/app --now"]) {
     const earlyLanding = BACK.replace("6. **Report, sized to the time away.**", `6. **Report, sized to the time away.** Run \`${command}\`.`);
     assert.throws(() => assertNoDirectLanding(earlyLanding), /delegates landing to \/retro/);
   }
