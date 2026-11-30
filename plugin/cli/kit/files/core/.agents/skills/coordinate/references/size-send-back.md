@@ -12,6 +12,7 @@
 ## Exit 1: send it back
 
 - Exit 1: no clone, no checks, no review and no `qa`.
+- For security work, apply the entry-point rule in `issues` step 6 to the brief below. Use the size exception when one entry point needs to stay whole.
 - Comment `Sent back · <sha> · size: <count> counted lines, over 1,000` with the split brief on the pull request and on its issue (a comment on the issue; in local mode, under `## Comments` of its issue file), and give it to a fresh builder on the same branch: "Split this. Either file child issues through `issues`, each under 1,000, and narrow this pull request to the first; or, when the parts can't stand alone on main, stack it: pull requests of under 1,000 each, each based on the branch before it. Only a change that can't be split, like a mechanical rename, stays whole, with the `size-exception` label and a `Size exception: <reason>` line. Put `Split from #<n>` on each child issue."
 - The send-back's record is the one the `--record` run wrote. Only when it still exits 2 with `Couldn't record the size` after an over-limit count (nothing was written) do you send it back anyway and write the record by hand, with your own session's model and effort (#380): `node .agents/skills/coordinate/scripts/insights.mjs write job job=size-check issue=<issue> pr=<n> sha=<sha> outcome=fail send_back=size model=<model> effort=<effort> tool=<tool>`. It holds no `lines`, so the weekly report keeps that pull request under `unknown`. Local mode writes its own, as `references/local-mode.md` step 3 says.
 
