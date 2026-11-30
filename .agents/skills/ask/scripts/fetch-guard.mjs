@@ -97,6 +97,40 @@ function scriptOffset(code, script, text) {
   return undefined;
 }
 
+function metadataExpansion(arg, sourceProfile = false) {
+  if (arg.parts.length) return true;
+  if (!arg.dynamic || !arg.expansions?.length) return false;
+  const { text, expansions } = arg;
+  // The home directory supplies the base path for this profile.
+  if (sourceProfile && /^\$(?:HOME|\{HOME\})\/\.profile$/.test(text) && expansions[0].at === 0) return false;
+
+  // Attached option values start their own paths, just like separate operands.
+  let start = /^--[\w-]+=/.exec(text)?.[0].length ?? 0;
+  let index = 0;
+  while (expansions[index]?.at < start) index++;
+  for (const component of text.slice(start).split(/[\\/]/)) {
+    const end = start + component.length;
+    if (expansions[index]?.at === start) return true;
+    // A single-character glob class can complete a literal .git component.
+    if (expansions[index]?.at < end && component.replace(/\[([git])\]/gi, "$1").toLowerCase() === ".git") return true;
+    while (expansions[index]?.at < end) index++;
+    start = end + 1;
+  }
+  return false;
+}
+
+function ordinaryScriptArgument(name, args, index) {
+  const { text, parts, expansions } = args[index];
+  if (parts.length || !expansions?.length) return false;
+  const fixed = (arg) => arg && literal(arg) && !/^(?:-|$)/.test(arg.text);
+  // A variable after a fixed Node entry point is passed to the script.
+  if (index > 0 && /^(?:node|nodejs)$/.test(name) && fixed(args[0])) return expansions[0].variable === text;
+  // A Python module receives .py file globs after -m as its own arguments.
+  return index > 1 && /^(?:python(?:[23](?:\.\d+)?)?|py)$/.test(name) &&
+    args[0].text === "-m" && literal(args[0]) && fixed(args[1]) && text.endsWith(".py") &&
+    expansions.every(({ at }) => "*?[".includes(text[at]));
+}
+
 function inspectScripts(name, args, redirects, state, depth) {
   const shell = SHELLS.test(name);
   const interpreter = INTERPRETERS.test(name);
@@ -110,7 +144,8 @@ function inspectScripts(name, args, redirects, state, depth) {
       state.gitMetadataExecution = true;
       return;
     }
-    state.gitMetadataExpansion ||= operands.some((arg) => !literal(arg));
+    state.gitMetadataExpansion ||= args.some((arg, i) => !ordinaryScriptArgument(name, args, i) && metadataExpansion(arg, source && i === 0)) ||
+      redirects.some(({ word, body }) => body === undefined ? metadataExpansion(word) : !literal(word));
   }
   const { code, encoded } = shell ? shellOptions(name, args) : { code: EXPRESSIONS.test(name) ? args : null };
   if (encoded) state.decode = true;

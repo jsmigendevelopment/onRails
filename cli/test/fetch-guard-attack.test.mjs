@@ -177,12 +177,32 @@ test("AC-1076-1: scp treats destinations without a clear remote host as local", 
 test("AC-1076-4: blocks expanded operands that could reach Git metadata", () => {
   for (const command of [
     "git fetch; sh .gi[t]/hooks/example",
-    "git fetch; node scripts/sync-*.mjs",
     "git fetch; node scripts/{sync,copy}-skills.mjs",
     'git fetch; node "$script"',
     'node --import="$preload" scripts/sync-skills.mjs',
     'bash -c \'source -- "$script"\'',
     'bash < "$script"',
+  ]) deniesGitMetadata(command);
+});
+
+test("AC-1076-4: allows ordinary expansions in execution commands", () => {
+  allows1076([
+    // #1076 coordinator cap-exception ruling: the literal sync- prefix cannot match .git.
+    "git fetch; node scripts/sync-*.mjs",
+    "node --test test/fetch-guard*.test.mjs",
+    "node script.mjs --issue $N",
+    'for n in 1 2; do node script.mjs "$n"; done',
+    "python3 -m pytest tests/*.py",
+    'source "$HOME/.profile"',
+  ]);
+});
+
+test("AC-1076-4: denies expansions that can name Git metadata", () => {
+  for (const command of [
+    "sh .gi[t]/hooks/x",
+    "sh $D/FETCH_HEAD",
+    'node "$G"',
+    ". ~/.git/x",
   ]) deniesGitMetadata(command);
 });
 

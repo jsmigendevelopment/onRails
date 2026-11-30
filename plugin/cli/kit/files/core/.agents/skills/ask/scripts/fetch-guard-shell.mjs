@@ -243,14 +243,21 @@ class Reader {
       word.parts.push({ kind: "sub", list: this.backticks(depth) });
     } else if (this.char === "$") {
       const variable = this.match(NAME);
-      if (variable) { word.text += variable; word.dynamic = true; }
-      else if (this.starts("${")) unreadable();
+      if (variable) {
+        this.markExpansion(word, variable);
+        word.text += variable;
+      } else if (this.starts("${")) unreadable();
       else return false;
     } else {
-      if (bare && !this.powershell && "*?[{".includes(this.char ?? " ")) word.dynamic = true;
+      if (bare && !this.powershell && "*?[{".includes(this.char ?? " ")) this.markExpansion(word);
       return false;
     }
     return true;
+  }
+
+  markExpansion(word, variable) {
+    word.dynamic = true;
+    (word.expansions ??= []).push({ at: word.text.length, variable });
   }
 
   group(word, atHead) {
