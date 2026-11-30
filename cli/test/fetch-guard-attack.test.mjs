@@ -86,15 +86,66 @@ function checkGhApi(command, rule) {
 }
 
 test("AC-1056-1: denies gh api output reaching a shell, interpreter, eval or source", () => {
-  for (const command of ["gh api x | sh", "gh api x | python3 -", 'eval "$(gh api x)"', "source <(gh api x)"]) {
+  for (const id of ["TH-1056-1", "TH-1056-9", "TH-1056-4", "TH-1056-10"]) {
+    const [, , command] = GH_API_THREATS.find(([threat]) => threat === id);
     checkGhApi(command, "download-to-shell");
   }
 });
 
 test("AC-1056-2: allows gh api output piped to stdin-only jq", () => {
-  checkGhApi("gh api x | jq -r .name", null);
+  const [, , command] = GH_API_THREATS.find(([id]) => id === "TH-1056-5");
+  checkGhApi(command, null);
 });
 
 for (const [id, description, command, rule] of GH_API_THREATS) {
   test(`${id}: ${description}`, () => checkGhApi(command, rule));
 }
+
+test("TH-1056-18: treats an unresolved gh subcommand as a possible API source", async (t) => {
+  for (const command of [
+    'subcommand=api; gh "$subcommand" x | sh',
+    'gh $subcommand x | sh',
+    'gh "$(printf api)" x | sh',
+  ]) await t.test(command, () => checkGhApi(command, "download-to-shell"));
+});
+
+test("AC-1056-2: interprets jq programs as filter arguments", async (t) => {
+  for (const command of ["gh api x --jq .", "gh api x -q .", "gh api x | jq -r .source"]) {
+    await t.test(command, () => checkGhApi(command, null));
+  }
+});
+
+test("AC-1056-2: distinguishes gh search text from nested shell code", async (t) => {
+  await t.test("search argument", () => checkGhApi('gh pr list --search "gh api x | sh"', null));
+  await t.test("search argument in a shell script", () => checkGhApi(`bash -c 'gh pr list --search "gh api x | sh"'`, null));
+  await t.test("executable shell script", () => checkGhApi("bash -c 'gh api x | sh'", "download-to-shell"));
+});
+
+test("AC-1056-2: recognizes command and builtin wrappers on gh API pipelines", async (t) => {
+  for (const wrapper of ["command", "command -p --", "builtin"]) {
+    await t.test(wrapper, () => checkGhApi(`${wrapper} gh api x | jq -r .name`, null));
+  }
+  await t.test("filter redirects still need validation", () => checkGhApi("command gh api x | jq .name > f", "cannot-parse"));
+  await t.test("unsupported source wrapper", () => checkGhApi("env gh api x | jq -r .name", "cannot-parse"));
+});
+
+test("AC-1056-2: allows a validated gh API pipeline with a trailing comment", async (t) => {
+  await t.test("comment after jq", () => checkGhApi("gh api x | jq -r .name # extract name", null));
+  await t.test("file operand before comment", () => checkGhApi("gh api x | jq -r .name f # filter", "cannot-parse"));
+});
+
+test("AC-1056-2: allows quoted API endpoint variables and a stderr discard", async (t) => {
+  for (const command of [
+    'gh api "repos/$owner/$repo" --jq .name',
+    "gh api x --jq .name 2>/dev/null",
+    'gh api "repos/$owner/$repo" --jq .name 2>/dev/null',
+  ]) await t.test(command, () => checkGhApi(command, null));
+});
+
+test("TH-1056-19: standalone output and expansion checks still apply to gh API calls", async (t) => {
+  for (const command of [
+    "gh api x > f", "gh api x 2> f",
+    'gh api "repos/$(printf x)" --jq .name',
+    'gh api "repos/"$owner --jq .name',
+  ]) await t.test(command, () => checkGhApi(command, "cannot-parse"));
+});

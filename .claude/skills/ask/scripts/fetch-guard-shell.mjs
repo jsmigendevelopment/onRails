@@ -235,11 +235,17 @@ class Reader {
       word.parts.push({ kind: "sub", list: this.backticks(depth) });
     } else if (this.char === "$") {
       const variable = this.match(NAME);
-      if (variable) { word.text += variable; word.dynamic = true; }
-      else if (this.starts("${")) unreadable();
+      if (variable) {
+        word.text += variable;
+        word.dynamic = true;
+        if (bare) word.unquotedDynamic = true;
+      } else if (this.starts("${")) unreadable();
       else return false;
     } else {
-      if (bare && !this.powershell && "*?[{".includes(this.char ?? " ")) word.dynamic = true;
+      if (bare && !this.powershell && "*?[{".includes(this.char ?? " ")) {
+        word.dynamic = true;
+        word.unquotedDynamic = true;
+      }
       return false;
     }
     return true;

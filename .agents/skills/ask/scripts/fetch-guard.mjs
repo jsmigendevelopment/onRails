@@ -2,7 +2,10 @@
 import { readSync } from "node:fs";
 import { safeFetchOutput } from "./fetch-guard-filters.mjs";
 import { readShell } from "./fetch-guard-shell.mjs";
-import { fetchesInCode, isEncodedSwitch, rawSources, safeSourceCommand, sourceType, standaloneSourceCommand, writesDownload } from "./fetch-guard-sources.mjs";
+import {
+  fetchesInCode, isEncodedSwitch, mayFetchGhApi, rawSources, safeSourceCommand,
+  sourceType, standaloneGhApi, standaloneSourceCommand, writesDownload,
+} from "./fetch-guard-sources.mjs";
 import { executableIndex, program } from "./fetch-guard-wrappers.mjs";
 
 const COMMAND_LIMIT = 64 * 1024;
@@ -165,6 +168,7 @@ function inspect(command, state, depth) {
   const source = sourceType(name, texts);
   const interpreter = INTERPRETERS.test(name);
   if (source === "download" || (interpreter && fetchesInCode(texts))) state.download = true;
+  if (mayFetchGhApi(name, args)) state.ghApi = true;
   if (source === "decode") state.decode = true;
   const namedSink = SHELLS.test(name) || interpreter || EXPRESSIONS.test(name) ||
     [head, ...wrappers].some((token) => token && (SINKS.test(program(token.text)) || /[\\/]/.test(token.text))) ||
@@ -202,24 +206,27 @@ function check(command) {
   const rawSink = rawExecution || views.some((view) => DOT_SINK.test(view));
   const { list, sawComment } = parsedCommand(command, allowNewSyntax);
   if (!sawComment && safeSourceCommand(list)) return null;
-  // Only a proven literal pipeline can disambiguate filter code such as jq's dot.
-  if (allowNewSyntax && !sawComment && !rawExecution && typeof command === "string" && !text.trimEnd().includes("\n") &&
-      safeFetchOutput(list)) return null;
+  if (allowNewSyntax && standaloneGhApi(list)) return null;
+  // For gh, filter arguments are data once every stage has been validated.
+  if (allowNewSyntax && typeof command === "string" && !text.trimEnd().includes("\n") &&
+      safeFetchOutput(list, { allowLegacy: !sawComment && !rawExecution })) return null;
 
-  // Parsing can add evidence or reject invalid syntax. It cannot erase a raw match.
+  // Keep the legacy raw fallback for other sources. Track gh API calls from executable positions.
   const state = {
     download: false, decode: false, sink: false, namedSink: false, unreadableNames: 0, writesFile: false, unreadableScript: false,
-    control: false, allowControls: allowNewSyntax,
+    ghApi: false, control: false, allowControls: allowNewSyntax,
   };
   inspectList(list, state);
   const sink = rawSink || state.sink;
-  if (state.control && (state.download || state.decode || state.unreadableNames ||
+  if (state.control && (state.ghApi || state.download || state.decode || state.unreadableNames ||
       (sink && (download || decode)))) return "cannot-parse";
   // Two unreadable program names, or one beside a named sink, may be a download piped to a shell.
   if (state.unreadableNames > 1 || (state.unreadableNames && (rawSink || state.namedSink))) return "download-to-shell";
-  if (sink && (download || state.download)) return state.writesFile ? "download-then-run" : "download-to-shell";
+  if ((state.sink && state.ghApi) || (sink && (download || state.download))) {
+    return state.writesFile ? "download-then-run" : "download-to-shell";
+  }
   if (sink && (decode || state.decode)) return "decode-to-shell";
-  if (state.unreadableScript) return "cannot-parse";
+  if (state.ghApi || state.unreadableScript) return "cannot-parse";
   const source = state.download ? "download" : state.decode ? "decode" : null;
   return source && !standaloneSourceCommand(list, source) ? "cannot-parse" : null;
 }

@@ -1,4 +1,4 @@
-import { isGhApi } from "./fetch-guard-sources.mjs";
+import { literalGhApi } from "./fetch-guard-sources.mjs";
 
 const RESERVED = /^(?:if|then|else|elif|fi|for|while|until|do|done|case|esac)$/;
 const URL = /^(?:https?|ftps?):\/\/[^\s{}[\]\\]+$/i;
@@ -48,7 +48,6 @@ function discardsOutput({ op, word }) {
 
 function fetchesToStdout(words) {
   const [name, ...args] = words.map(({ text }) => text);
-  if (isGhApi(name, args)) return true;
   const urls = args.filter((arg) => URL.test(arg));
   if (urls.length !== 1) return false;
   if (name === "curl") {
@@ -262,11 +261,11 @@ function safeFilter(words) {
 const endsList = (op) => ["", "\n", ";"].includes(op);
 
 /** Allow literal stdout fetches through an isolated chain of text filters. */
-export function safeFetchOutput(list) {
+export function safeFetchOutput(list, { allowLegacy = true } = {}) {
   if (list.length < 2) return false;
   const [first, ...filters] = list;
   if (first.op !== "|" || !first.redirects.every(discardsOutput)) return false;
-  if (!first.words.every(literal) || !fetchesToStdout(first.words)) return false;
+  if (!first.words.every(literal) || !(literalGhApi(first.words) || (allowLegacy && fetchesToStdout(first.words)))) return false;
   return filters.every((stage, i) => {
     const last = i === filters.length - 1;
     return (last ? endsList(stage.op) : stage.op === "|") &&
