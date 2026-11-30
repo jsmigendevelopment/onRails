@@ -56,4 +56,6 @@ export const COPIES = [
   [CHECKER, join(TEMPLATE, "scripts", "check-research.mjs")],
   [LIBRARY, join(TEMPLATE, "scripts", "research-library.mjs")],
   ...["provenance.schema.json", "library.schema.json"].map((name) => [join(SRC, "research", "references", name), join(TEMPLATE, "schemas", name)]),
+  // The lane check and the standalone stack scanner use the same path rules (#953).
+  [join(SRC, "coordinate", "scripts", "scan-paths.mjs"), join("stacks", "tanstack-start", "scripts", "suspicious", "scan-paths.mjs")],
 ];
