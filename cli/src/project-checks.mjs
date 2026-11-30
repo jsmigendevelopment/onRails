@@ -123,7 +123,7 @@ export function processChecks(projectDir, { sys }) {
 function actionsChecks(projectDir, sys) {
   const { OK, FAIL, INFO } = MARKS;
   if (ciMode(projectDir) === "actions") return [];
-  const fix = { fix: `Run: ${CI_FIX}`, remedy: { print: [CI_FIX] }, required: false };
+  const fix = { fix: `Preview with: ${CI_FIX} (nothing is removed unless you add --remove-workflows)`, remedy: { print: [CI_FIX] }, required: false };
   const checks = [];
   const files = workflowFiles(projectDir);
   if (files.length) checks.push({ status: FAIL, label: `${files.length} workflow file(s) in .github/workflows/ on ci = "local": ${files.join(", ")}`, ...fix });

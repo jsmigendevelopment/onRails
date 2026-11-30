@@ -17,7 +17,7 @@ export async function update(dir = ".", { dryRun = false, removeWorkflows = fals
     log(`The kit isn't installed here (no ${PROJECT_MANIFEST}). Run: npx onrails init`);
     return 1;
   }
-  const actions = plan(projectDir, kit, old.files);
+  const actions = plan(projectDir, kit, old.files, { removeWorkflows });
   log(`${dryRun ? "Plan (dry run, nothing written)" : "Updating"}: kit v${old.kitVersion} -> v${kit.version}`);
   report(actions, log);
   const oldFull = fullOnOldKit(projectDir, old.kitVersion);

@@ -175,9 +175,9 @@ test("AC-200-3: WHEN the checkout's workflow files differ from the default branc
   const log = logger();
   assert.equal(await ciLocal(dir, { dryRun: true, log, run: fake.run }), 0);
   const text = log.text();
-  assert.match(text, /removes \.github\/workflows\/old\.yml/);
+  assert.match(text, /removes "\.github\/workflows\/old\.yml"/);
   assert.doesNotMatch(text, /ci\.yml|deploy\.yml/, "not the checkout's files");
-  assert.doesNotMatch(text, /removes \.github\/workflows\/nested$/m, "only files, as GitHub reads them");
+  assert.doesNotMatch(text, /removes "\.github\/workflows\/nested"$/m, "only files, as GitHub reads them");
   assert.match(text, /from the default branch \(origin\/main, as last fetched\)/, "git's copy, which can be older than GitHub's");
 
   const unknown = fakeRun(dir, { answers: { [ORIGIN_HEAD]: { ok: false, out: "", err: "fatal: ref refs/remotes/origin/HEAD is not a symbolic ref" } } });
@@ -241,7 +241,7 @@ test("#982: update without --remove-workflows lists what ci local would remove a
   const log = logger();
   assert.equal(await update(dir, { kitDir, log, yes: true, run: fake.run }), 0, log.text());
   assert.match(log.text(), /update leaves them in place and lists what npx onrails ci local would remove/);
-  assert.match(log.text(), /removes \.github\/workflows\/ci\.yml/);
+  assert.match(log.text(), /removes "\.github\/workflows\/ci\.yml"/);
   assert.match(log.text(), /Existing workflows stay in place\. Removal is optional and requires --remove-workflows\./);
   assert.deepEqual(fake.calls.filter((c) => /--method|git push|worktree/.test(c)), []);
 });

@@ -15,16 +15,26 @@ import { CI_FIX, githubRepo } from "./preflight-ci.mjs";
 import { confirm } from "./prompt.mjs";
 import { realSystem } from "./system.mjs";
 
+const MIB = 1024 * 1024;
+// A listing can be as large as the repo's tree: no fixed 1 MiB cap, and a clear error past this one.
+const MAX_OUTPUT = 512 * MIB;
+// The default run only reads what this clone already has. A partial clone's missing objects are never fetched: the lazy
+// fetch is off (git 2.44 and later), and no transport may start, so an older git can't reach the promisor remote either.
+const LOCAL_ONLY = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none", GIT_TERMINAL_PROMPT: "0" };
+
 /**
  * git or gh with no shell: { ok, out, err, signal }, trimmed. signal names what stopped it, as after a Ctrl-C.
  * By the full path toolPath finds, never a copy in the folder it runs in or the current folder: Windows looks a bare
  * name up there first (#237, as #185 and #215 did for doctor and init --start). launch sends a .cmd through cmd.exe.
  */
-export function realRun(cmd, args, { cwd } = {}) {
+export function realRun(cmd, args, { cwd, env, binary = false } = {}) {
   const r = realSystem({ projectDir: cwd ?? process.cwd() })
-    .runTool(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  if (r.error) return { ok: false, out: "", err: r.error.message };
-  return { ok: r.status === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim(), signal: r.signal ?? undefined };
+    .runTool(cmd, args, { cwd, env: env && { ...process.env, ...env }, encoding: binary ? "latin1" : "utf8", maxBuffer: MAX_OUTPUT, stdio: ["ignore", "pipe", "pipe"] });
+  if (r.error) return { ok: false, out: "", err: r.error.code === "ENOBUFS" ? `${cmd} printed more than ${MAX_OUTPUT / MIB} MiB, which is more than ci local reads` : r.error.message };
+  const stdout = r.stdout ?? "", stderr = r.stderr ?? "";
+  // binary: one character per byte and untrimmed, so a file name keeps every byte it has (a path is any bytes but NUL).
+  if (binary) return { ok: r.status === 0, out: stdout, err: Buffer.from(stderr, "latin1").toString("utf8").trim(), signal: r.signal ?? undefined };
+  return { ok: r.status === 0, out: stdout.trim(), err: stderr.trim(), signal: r.signal ?? undefined };
 }
 
 const CI_LINE = /^ci[ \t]*=.*$/m;
@@ -48,14 +58,49 @@ function workflowTreeArgs(ref) {
   return ["ls-tree", "-r", "-z", ref, "--", ".github/workflows"];
 }
 
+// output is the listing with one character per byte (realRun's binary), so a name that isn't UTF-8 keeps its bytes.
 function treePaths(output) {
   // Without -t, Git lists the entries a recursive removal affects, including files below a subfolder.
   return output.split("\0").filter((entry) => entry && !entry.startsWith("040000 tree "))
     .map((entry) => entry.slice(entry.indexOf("\t") + 1)).sort();
 }
 
+const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const decodeChar = (bytes) => {
+  try { return UTF8.decode(bytes); } catch { return null; } // null: these bytes aren't one UTF-8 character
+};
+
+/**
+ * A path as one JSON-style quoted string, so no two names print alike: a tab is \t, a backslash is \\, a quote is \",
+ * any other control or invisible character is \u{hex}, and a byte that isn't UTF-8 is \xNN. A backslash in a name is
+ * always doubled, so a name holding the characters \u{9} or \xff differs from one holding the tab or the byte.
+ */
+export function quotePath(path) {
+  const bytes = Buffer.from(path, "latin1");
+  let out = "";
+  for (let at = 0; at < bytes.length;) {
+    const lead = bytes[at];
+    const size = lead < 0x80 ? 1 : lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc2 ? 2 : 0;
+    const char = size ? decodeChar(bytes.subarray(at, at + size)) : null;
+    if (char === null) {
+      out += `\\x${lead.toString(16).padStart(2, "0")}`;
+      at += 1;
+    } else {
+      out += JSON.stringify(char).slice(1, -1).replace(/[\p{C}\u2028\u2029]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`);
+      at += size;
+    }
+  }
+  return `"${out}"`;
+}
+
 function printPaths(files, log) {
-  for (const file of files) log(`       removes ${file.replace(/[\p{C}]/gu, (char) => `\\u{${char.codePointAt(0).toString(16)}}`)}`);
+  for (const file of files) log(`       removes ${quotePath(file)}`);
+}
+
+// local: nothing is fetched from a promisor remote, so a missing object is an error, not a download.
+function listWorkflows(root, ref, run, local) {
+  const tree = run("git", workflowTreeArgs(ref), { cwd: root, binary: true, ...(local ? { env: LOCAL_ONLY } : {}) });
+  return tree.ok ? { files: treePaths(tree.out) } : { error: firstLine(tree) };
 }
 
 // The pull request removes the default branch's workflow files, so the plan lists those, not the checkout's (#200).
@@ -63,9 +108,7 @@ function printPaths(files, log) {
 function defaultBranchFiles(root, run) {
   const head = run("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { cwd: root });
   if (!head.ok || !SAFE_REF.test(head.out)) return null;
-  const tree = run("git", workflowTreeArgs(head.out), { cwd: root });
-  if (!tree.ok) return null;
-  return { ref: head.out, files: treePaths(tree.out) };
+  return { ref: head.out, ...listWorkflows(root, head.out, run, true) };
 }
 
 function plan(repo, listed, log, dryRun) {
@@ -73,17 +116,18 @@ function plan(repo, listed, log, dryRun) {
   log(`  1. Turn Actions off: PUT /repos/${repo}/actions/permissions enabled=false`);
   log(`  2. Open an issue, then a pull request on fix/<n>-no-actions from the default branch${listed ? ` (${listed.ref}, as last fetched)` : ""} that:`);
   if (!listed) log("       removes .github/workflows/ (git can't name the default branch to list it: git remote set-head origin --auto)");
+  else if (listed.error) log(`       couldn't list ${listed.ref}'s workflow files from the objects this clone has (this listing fetches nothing): ${listed.error}`);
   else if (!listed.files.length) log("       no workflow files in the cached default branch");
   printPaths(listed?.files ?? [], log);
   log('       writes ci = "local" to docs/stack.md');
 }
 
 function printCheckoutPaths(root, run, log) {
-  const checkout = run("git", workflowTreeArgs("HEAD"), { cwd: root });
-  const files = checkout.ok ? treePaths(checkout.out) : [];
-  if (files.length) {
+  const checkout = listWorkflows(root, "HEAD", run, true);
+  if (checkout.error) return log(`Couldn't list the current checkout's workflow files from the objects this clone has (nothing was fetched or removed): ${checkout.error}`);
+  if (checkout.files.length) {
     log("Workflow files in the current checkout's HEAD:");
-    printPaths(files, log);
+    printPaths(checkout.files, log);
   }
 }
 
@@ -101,9 +145,9 @@ export async function ciLocal(dir = ".", { dryRun = false, removeWorkflows = fal
   }
   const listed = defaultBranchFiles(root, run);
   plan(repo, listed, log, dryRun);
-  if (dryRun) return 0;
+  if (dryRun) return listed?.error ? 1 : 0;
   if (removeWorkflows !== true) {
-    if (!listed) printCheckoutPaths(root, run, log);
+    if (!listed?.files) printCheckoutPaths(root, run, log);
     return log(`Existing workflows stay in place. Removal is optional and requires ${REMOVE_WORKFLOWS}.`), 1;
   }
   if (!yes && automationLevel(root) !== "full" && !(ask && (await confirm(ask, "Turn Actions off and open the pull request?")))) {
@@ -155,7 +199,7 @@ async function fromWorktree(root, repo, { run, step, log }) {
   // Pin the tree for both listing and checkout so an overlapping fetch can't change the removal plan.
   const commit = await step("git", ["rev-parse", "--verify", `refs/remotes/origin/${base}^{commit}`], { cwd: root });
   if (!commit.ok || !COMMIT.test(commit.out)) return log(`Couldn't resolve ${repo}'s fetched ${base}. Actions and workflows were kept.`), 1;
-  const listed = await step("git", workflowTreeArgs(commit.out), { cwd: root });
+  const listed = await step("git", workflowTreeArgs(commit.out), { cwd: root, binary: true });
   if (!listed.ok) return log(`Couldn't list ${repo}'s ${base} workflow files: ${firstLine(listed)}. Actions and workflows were kept.`), 1;
   const files = treePaths(listed.out);
   log(`${repo}'s fetched ${base}${files.length ? " has these files to remove" : " has no workflow files"}.`);
