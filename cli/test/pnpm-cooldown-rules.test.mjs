@@ -213,6 +213,19 @@ test("AC-938-5: linking an existing exception does not cover a new unlinked dupl
   assert.match(result.stderr, /pnpm-workspace\.yaml: minimumReleaseAgeExclude entry "pkg@1\.2\.3" needs an issue link/);
 });
 
+test("AC-938-5: removing packages: exposes an unlinked exception on a context line", unixOnly, () => {
+  const entry = "  - pkg@1.2.3";
+  const linked = `${entry} # ${ISSUE}`;
+  const quoted = `  - 'pkg@1.2.3' # ${ISSUE}`;
+  const before = [...POLICY, EXCLUDE, linked, "packages:", entry];
+  const after = [...POLICY, EXCLUDE, quoted, entry];
+  const patch = [...POLICY, EXCLUDE].map((line) => ` ${line}`);
+  patch.push(`-${linked}`, "-packages:", `+${quoted}`, ` ${entry}`);
+  const result = workspaceChange(before, after, { patch });
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  assert.match(result.stderr, /pnpm-workspace\.yaml: minimumReleaseAgeExclude entry "pkg@1\.2\.3" needs an issue link/);
+});
+
 test("attack: a pnpm-workspace.yaml symlink or submodule is risky and never followed", unixOnly, () => {
   const neverFollowed = (result, ref) => {
     risky(result, WORKSPACE, "symlink");

@@ -271,13 +271,21 @@ function addedExcludes(file, before = [], after = []) {
 
   const patch = typeof file.patch === "string" ? file.patch.split("\n") : [];
   if (!readablePatch(patch, file.additions, file.deletions)) return increased;
+  const oldExclusionLines = new Set(before.map(({ line }) => line));
   const added = new Set();
-  let index = 0;
+  let oldIndex = 0, newIndex = 0;
   for (const line of patch) {
-    const header = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(line);
-    if (header) index = Number(header[1]) - 1;
-    else if (line[0] === "+") added.add(index++);
-    else if (line[0] === " ") index++;
+    const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line);
+    if (header) {
+      oldIndex = Number(header[1]) - 1;
+      newIndex = Number(header[2]) - 1;
+    } else if (line[0] === "+") added.add(newIndex++);
+    else if (line[0] === "-") oldIndex++;
+    else if (line[0] === " ") {
+      // Removing a YAML key can move an unchanged line into the exclusion list.
+      if (!oldExclusionLines.has(oldIndex++)) added.add(newIndex);
+      newIndex++;
+    }
   }
   for (const { value, line } of increased) {
     if (added.has(line)) growth.set(value, growth.get(value) - 1);
