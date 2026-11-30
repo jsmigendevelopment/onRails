@@ -14,7 +14,9 @@ const FULL = "# Stack\n\n## Automation level\n\n- **Level:** full\n";
 const RECOMMENDED = "# Stack\n\n## Automation level\n\n- **Level:** recommended\n";
 const PUT = "gh api --method PUT repos/acme/app/actions/permissions -F enabled=false";
 const ORIGIN_HEAD = "git symbolic-ref --short refs/remotes/origin/HEAD";
-const LS_TREE = "git ls-tree -z origin/main -- .github/workflows/";
+const LS_TREE = "git ls-tree -r -z origin/main -- .github/workflows";
+const COMMIT = "1".repeat(40);
+const FETCHED_TREE = `git ls-tree -r -z ${COMMIT} -- .github/workflows`;
 /** `git ls-tree -z` output for these files under .github/workflows/. */
 const lsTree = (files) => files.map((f) => `100644 blob ${"0".repeat(40)}\t${f}\0`).join("");
 
@@ -52,6 +54,8 @@ function fakeRun(dir, { answers = {} } = {}) {
       "git remote get-url origin": { ok: true, out: "git@github.com:acme/app.git" },
       [ORIGIN_HEAD]: { ok: true, out: "origin/main" },
       [LS_TREE]: { ok: true, out: lsTree([".github/workflows/ci.yml", ".github/workflows/deploy.yml"]) },
+      "git rev-parse --verify refs/remotes/origin/main^{commit}": { ok: true, out: COMMIT },
+      [FETCHED_TREE]: { ok: true, out: lsTree([".github/workflows/ci.yml", ".github/workflows/deploy.yml"]) },
       [PUT]: { ok: true, out: "" },
       "gh api repos/acme/app": { ok: true, out: JSON.stringify({ default_branch: "main" }) },
       "git status --porcelain": { ok: true, out: " D .github/workflows/ci.yml" },
@@ -87,7 +91,7 @@ test("#133: on Full, ci local turns Actions off first, then opens the issue and 
   const fake = fakeRun(dir);
   const ask = fakeAsk();
   const log = logger();
-  assert.equal(await ciLocal(dir, { log, run: fake.run, ask }), 0, log.text());
+  assert.equal(await ciLocal(dir, { removeWorkflows: true, log, run: fake.run, ask }), 0, log.text());
   assert.deepEqual(ask.questions, [], "Full asks nothing");
   const at = (start) => fake.calls.findIndex((c) => c.startsWith(start));
   // Actions goes off before anything that could start a workflow: the issue, the push, the pull request.
@@ -114,12 +118,12 @@ test("#133: below Full, ci local asks once; a no changes nothing", async () => {
   const fake = fakeRun(dir);
   const ask = fakeAsk(["n"]);
   const log = logger();
-  assert.equal(await ciLocal(dir, { log, run: fake.run, ask }), 0);
+  assert.equal(await ciLocal(dir, { removeWorkflows: true, log, run: fake.run, ask }), 0);
   assert.equal(ask.questions.length, 1);
   assert.deepEqual(fake.calls.filter((c) => c.startsWith("gh")), []);
   const yes = fakeRun(dir);
   const again = fakeAsk(["y"]);
-  assert.equal(await ciLocal(dir, { log: logger(), run: yes.run, ask: again }), 0);
+  assert.equal(await ciLocal(dir, { removeWorkflows: true, log: logger(), run: yes.run, ask: again }), 0);
   assert.equal(again.questions.length, 1);
   assert.ok(yes.calls.includes(PUT));
 });
@@ -128,15 +132,24 @@ test("#133: when GitHub refuses to turn Actions off, ci local stops before the i
   const dir = repo();
   const fake = fakeRun(dir, { answers: { [PUT]: { ok: false, out: "", err: "HTTP 403: Must have admin rights to Repository." } } });
   const log = logger();
-  assert.equal(await ciLocal(dir, { log, run: fake.run }), 1);
+  assert.equal(await ciLocal(dir, { removeWorkflows: true, log, run: fake.run }), 1);
   assert.match(log.text(), /admin/);
   assert.deepEqual(fake.calls.filter((c) => /issues|pulls|git push|worktree/.test(c)), []);
+});
+
+test("ci local keeps Actions on when the fetched workflow files cannot be listed", async () => {
+  const dir = repo();
+  const fake = fakeRun(dir, { answers: { [FETCHED_TREE]: { ok: false, out: "", err: "git tree unreadable" } } });
+  const log = logger();
+  assert.equal(await ciLocal(dir, { removeWorkflows: true, log, run: fake.run }), 1);
+  assert.match(log.text(), /Couldn't list .* workflow files: git tree unreadable/);
+  assert.deepEqual(fake.calls.filter((c) => /--method|git push|worktree/.test(c)), []);
 });
 
 test("#133: with nothing left to remove, ci local only turns Actions off and opens no pull request", async () => {
   const dir = repo();
   const fake = fakeRun(dir, { answers: { "git status --porcelain": { ok: true, out: "" } } });
-  assert.equal(await ciLocal(dir, { log: logger(), run: fake.run }), 0);
+  assert.equal(await ciLocal(dir, { removeWorkflows: true, log: logger(), run: fake.run }), 0);
   assert.ok(fake.calls.includes(PUT));
   assert.deepEqual(fake.calls.filter((c) => /issues|pulls|git push/.test(c)), []);
 });
@@ -162,9 +175,9 @@ test("AC-200-3: WHEN the checkout's workflow files differ from the default branc
   const log = logger();
   assert.equal(await ciLocal(dir, { dryRun: true, log, run: fake.run }), 0);
   const text = log.text();
-  assert.match(text, /removes \.github\/workflows\/old\.yml/);
+  assert.match(text, /removes "\.github\/workflows\/old\.yml"/);
   assert.doesNotMatch(text, /ci\.yml|deploy\.yml/, "not the checkout's files");
-  assert.doesNotMatch(text, /removes \.github\/workflows\/nested$/m, "only files, as GitHub reads them");
+  assert.doesNotMatch(text, /removes "\.github\/workflows\/nested"$/m, "only files, as GitHub reads them");
   assert.match(text, /from the default branch \(origin\/main, as last fetched\)/, "git's copy, which can be older than GitHub's");
 
   const unknown = fakeRun(dir, { answers: { [ORIGIN_HEAD]: { ok: false, out: "", err: "fatal: ref refs/remotes/origin/HEAD is not a symbolic ref" } } });
@@ -178,7 +191,7 @@ test("AC-200-4: WHEN git status --porcelain fails THEN no issue is opened", asyn
   const dir = repo();
   const fake = fakeRun(dir, { answers: { "git status --porcelain": { ok: false, out: "", err: "fatal: index file corrupt" } } });
   const log = logger();
-  assert.equal(await ciLocal(dir, { log, run: fake.run }), 1);
+  assert.equal(await ciLocal(dir, { removeWorkflows: true, log, run: fake.run }), 1);
   assert.deepEqual(fake.calls.filter((c) => /issues|pulls|git push|git commit/.test(c)), []);
   assert.match(log.text(), /git status failed: fatal: index file corrupt/);
   assert.ok(fake.calls.some((c) => c.startsWith("git worktree remove --force")), "the temp worktree still goes");
@@ -187,13 +200,13 @@ test("AC-200-4: WHEN git status --porcelain fails THEN no issue is opened", asyn
 test("#200: the local fix/<n>-no-actions branch is deleted once pushed, and kept, with a note, when the push fails", async () => {
   const dir = repo();
   const fake = fakeRun(dir);
-  assert.equal(await ciLocal(dir, { log: logger(), run: fake.run }), 0);
+  assert.equal(await ciLocal(dir, { removeWorkflows: true, log: logger(), run: fake.run }), 0);
   const removed = fake.calls.findIndex((c) => c.startsWith("git worktree remove --force"));
   assert.equal(fake.calls.indexOf("git branch -D fix/7-no-actions"), removed + 1, "deleted after the worktree that holds it goes");
 
   const failed = fakeRun(dir, { answers: { "git push": { ok: false, out: "", err: "fatal: could not read Username" } } });
   const log = logger();
-  assert.equal(await ciLocal(dir, { log, run: failed.run }), 1);
+  assert.equal(await ciLocal(dir, { removeWorkflows: true, log, run: failed.run }), 1);
   assert.ok(!failed.calls.some((c) => c.startsWith("git branch -D")), "an unpushed commit is kept");
   assert.match(log.text(), /The local branch fix\/7-no-actions is kept: git push -u origin fix\/7-no-actions sends it/);
 });
@@ -209,8 +222,8 @@ test("#133: update runs ci local for a repo on ci = \"local\" that still has wor
   const { dir, kitDir } = installed(FULL);
   const fake = fakeRun(dir);
   const log = logger();
-  assert.equal(await update(dir, { kitDir, log, run: fake.run }), 0);
-  assert.match(log.text(), /npx onrails ci local/);
+  assert.equal(await update(dir, { removeWorkflows: true, kitDir, log, run: fake.run }), 0);
+  assert.match(log.text(), /npx onrails ci local --remove-workflows/);
   assert.ok(fake.calls.includes(PUT), log.text());
   assert.ok(fake.calls.includes("git push -u origin fix/7-no-actions"));
 
@@ -220,6 +233,17 @@ test("#133: update runs ci local for a repo on ci = \"local\" that still has wor
   assert.equal(await update(dry.dir, { kitDir: dry.kitDir, log: out, dryRun: true, run: plan.run }), 0);
   assert.match(out.text(), /PUT \/repos\/acme\/app\/actions\/permissions enabled=false/);
   assert.deepEqual(plan.calls.filter((c) => c.startsWith("gh")), [], "a dry run calls no API");
+});
+
+test("#982: update without --remove-workflows lists what ci local would remove and changes nothing on GitHub", async () => {
+  const { dir, kitDir } = installed(FULL);
+  const fake = fakeRun(dir);
+  const log = logger();
+  assert.equal(await update(dir, { kitDir, log, yes: true, run: fake.run }), 0, log.text());
+  assert.match(log.text(), /update leaves them in place and lists what npx onrails ci local would remove/);
+  assert.match(log.text(), /removes "\.github\/workflows\/ci\.yml"/);
+  assert.match(log.text(), /Existing workflows stay in place\. Removal is optional and requires --remove-workflows\./);
+  assert.deepEqual(fake.calls.filter((c) => /--method|git push|worktree/.test(c)), []);
 });
 
 test("#133: update leaves workflows alone on ci = \"actions\", and runs nothing when there are none", async () => {
@@ -237,11 +261,11 @@ test("#133: update leaves workflows alone on ci = \"actions\", and runs nothing 
 test("#200 round 1: WHEN git worktree remove fails THEN ci local runs git worktree prune, so no record of the folder is left", async () => {
   const dir = repo();
   const fake = fakeRun(dir, { answers: { "git worktree remove": { ok: false, out: "", err: "", signal: "SIGINT" } } });
-  assert.equal(await ciLocal(dir, { log: logger(), run: fake.run }), 0);
+  assert.equal(await ciLocal(dir, { removeWorkflows: true, log: logger(), run: fake.run }), 0);
   const removed = fake.calls.findIndex((c) => c.startsWith("git worktree remove --force"));
   assert.equal(fake.calls[removed + 1], "git worktree prune");
 
   const ok = fakeRun(dir);
-  assert.equal(await ciLocal(dir, { log: logger(), run: ok.run }), 0);
+  assert.equal(await ciLocal(dir, { removeWorkflows: true, log: logger(), run: ok.run }), 0);
   assert.ok(!ok.calls.includes("git worktree prune"), "only after a failed remove");
 });
