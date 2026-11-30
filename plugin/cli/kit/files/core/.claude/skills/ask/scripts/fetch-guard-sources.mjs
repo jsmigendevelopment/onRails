@@ -2,6 +2,7 @@ const DOWNLOADERS = "curl|wget|fetch|aria2c|nc|ncat|netcat|socat|irm|iwr|invoke-
   "lwp-request|lwp-download|xh|tftp|webclient|httpclient|webrequest|downloadfile|downloadstring|downloaddata|getstringasync|getbytearrayasync";
 const DOWNLOAD_PROGRAM = new RegExp(`^(?:${DOWNLOADERS})$`);
 const RAW_DOWNLOAD = new RegExp(`(?<![\\w-])(?:${DOWNLOADERS})(?![\\w-])|/dev/(?:tcp|udp)/`, "i");
+const RAW_GH_API = /(?<![\w-])gh(?:\.(?:exe|cmd))?\s+api(?![\w-])/i;
 const RAW_DECODE = /(?<![\w-])(?:certutil|base64|openssl|xxd|uudecode|gzip|gunzip|zcat|gzcat|frombase64string)(?![\w-])/i;
 // PowerShell reads its encoded-command option under a "-", "/", en dash, em dash or horizontal bar prefix and under any
 // unambiguous start of its name. The name is joined from two words, so this file holds no literal for the kit's own scan.
@@ -26,7 +27,7 @@ export function rawSources(text) {
   // Wherever a PowerShell name appears, not only as the command head, a later encoded-command switch decodes and runs.
   const encoded = Boolean(first) && RAW_ENCODED_SWITCH.test(text.slice(first.index));
   return {
-    download: RAW_DOWNLOAD.test(text) ||
+    download: RAW_DOWNLOAD.test(text) || RAW_GH_API.test(text) ||
       (INLINE_INTERPRETER.test(text) && FETCH_CODE.test(text)),
     decode: encoded || RAW_DECODE.test(text),
     encoded,
@@ -44,7 +45,7 @@ function options(args) {
 /** Identify network and decoder commands, including supported abbreviated decode switches. */
 export function sourceType(name, args) {
   const flags = options(args);
-  if (DOWNLOAD_PROGRAM.test(name) || name === "sftp" ||
+  if (DOWNLOAD_PROGRAM.test(name) || name === "sftp" || (name === "gh" && args[0] === "api") ||
       (/^(?:scp|rsync)$/.test(name) && args.some((arg) => REMOTE.test(arg))) ||
       (name === "certutil" && flags.some((arg) => /^[-/]urlcache$/i.test(arg)))) return "download";
   if ((name === "base64" && flags.some(base64)) ||
@@ -66,9 +67,50 @@ export function fetchesInCode(args) {
 const FILE = /^(?![-~])(?:[\w./\\-]|[ :])+$/;
 const URL = /^(?:https?|ftps?):\/\/[^\s{}[\]\\]+$/i;
 const FILE_REDIRECT = /^(?:0*1)?>$/;
+const SCP_REMOTE = /^(?:[\w][\w.-]*@)?(?:[\w][\w.-]*|\[[\da-f:.]+\]):[\w./~ :+-]*$/i;
 
 const file = (text) => FILE.test(text ?? "") && !/^\/(?:dev|proc)\//.test(text);
 const literal = (word) => word && !word.dynamic && !word.parts.length;
+const quotedText = (word) => word?.quoted && !word.parts.length;
+
+/** Yield quoted argument data for built-in GitHub CLI commands, leaving expansions with code visible. */
+export function* githubTextArguments(args) {
+  const [group, action, ...rest] = args;
+  if (!literal(group) || !literal(action)) return;
+  if (group.text === "search" && /^(?:code|commits|issues|prs|repos)$/.test(action.text)) {
+    yield* rest.filter(quotedText);
+    return;
+  }
+  if (!/^(?:issue|pr)$/.test(group.text)) return;
+  const option = action.text === "list" ? /^(?:--search|-S)(=|$)/ :
+    /^(?:create|edit|comment)$/.test(action.text) ? /^(?:--title|--body|-t|-b)(=|$)/ : null;
+  if (!option) return;
+  for (let i = 0; i < rest.length; i++) {
+    const token = rest[i];
+    if (token.text === "--") break;
+    const match = option.exec(token.text);
+    if (!match || token.parts.length || (!match[1] && !literal(token))) continue;
+    const value = match[1] ? token : rest[++i];
+    if (quotedText(value)) yield value;
+  }
+}
+
+/** Identify plain scp transfers whose operands are paths and whose options select no command. */
+export function plainScpTransfer(args) {
+  let at = 0;
+  while (at < args.length && args[at].startsWith("-")) {
+    const arg = args[at++];
+    if (arg === "--") break;
+    if (/^-[346BCpqrv]+$/.test(arg)) continue;
+    const value = arg.slice(2) || args[at++];
+    if (/^-[Pl]/.test(arg) && /^\d+$/.test(value)) continue;
+    if (arg.startsWith("-i") && file(value)) continue;
+    return false;
+  }
+  const paths = args.slice(at);
+  return paths.length >= 2 && paths.some((arg) => SCP_REMOTE.test(arg)) &&
+    paths.every((arg) => SCP_REMOTE.test(arg) || file(arg));
+}
 
 /** Distinguish file writes for the denial hint without matching paths or deciding which bytes reach a sink. */
 export function writesDownload(name, args, redirects, op) {
@@ -94,6 +136,7 @@ export function standaloneSourceCommand(list, source) {
   if (!standaloneLiteral(list)) return false;
   const [{ words, redirects }] = list;
   const [name, ...args] = words.map(({ text }) => text);
+  if (name === "gh" && args[0] === "api") return args.length >= 2 && !redirects.length;
   return source === "download" ? downloadToFile(name, args, redirects) : decodeToFile(name, args, redirects);
 }
 

@@ -21,12 +21,13 @@ function checkDepth(depth) {
 }
 
 class Reader {
-  constructor(text, powershell, allowControls) {
+  constructor(text, powershell, allowControls, offset) {
     this.text = text;
     this.powershell = powershell;
     this.allowControls = allowControls;
     this.at = 0;
     this.sawComment = false;
+    this.offset = offset;
   }
 
   get char() { return this.text[this.at]; }
@@ -188,6 +189,9 @@ class Reader {
     if (start === this.at) unreadable();
     // The test builtin has no closing bracket in its executable word.
     if (this.allowControls && word.text === "[" && !word.parts.length) word.dynamic = false;
+    if (this.offset !== undefined) {
+      word.span = { start: this.offset + start, end: this.offset + this.at };
+    }
     return word;
   }
 
@@ -267,8 +271,8 @@ class Reader {
 }
 
 /** Parse the command text and retain groups, substitutions, pipelines and redirects for inspection. */
-export function readShell(text, powershell, allowControls) {
-  const reader = new Reader(text, powershell, allowControls);
+export function readShell(text, powershell, allowControls, offset) {
+  const reader = new Reader(text, powershell, allowControls, offset);
   const list = reader.list(0);
   return { list, sawComment: reader.sawComment };
 }

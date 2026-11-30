@@ -2,7 +2,7 @@
 import { readSync } from "node:fs";
 import { safeFetchOutput } from "./fetch-guard-filters.mjs";
 import { readShell } from "./fetch-guard-shell.mjs";
-import { fetchesInCode, isEncodedSwitch, rawSources, safeSourceCommand, sourceType, standaloneSourceCommand, writesDownload } from "./fetch-guard-sources.mjs";
+import { fetchesInCode, githubTextArguments, isEncodedSwitch, plainScpTransfer, rawSources, safeSourceCommand, sourceType, standaloneSourceCommand, writesDownload } from "./fetch-guard-sources.mjs";
 import { executableIndex, program } from "./fetch-guard-wrappers.mjs";
 
 const COMMAND_LIMIT = 64 * 1024;
@@ -55,9 +55,18 @@ function readCommand(call) {
 }
 
 function parsedCommand(command, allowControls) {
-  if (Array.isArray(command)) return { list: [{ words: command.map(word), redirects: [], op: "" }], sawComment: false };
+  if (Array.isArray(command)) {
+    let start = 0;
+    const words = command.map((text) => {
+      const end = start + text.length;
+      const token = { ...word(text), span: { start, end } };
+      start = end + 1;
+      return token;
+    });
+    return { list: [{ words, redirects: [], op: "" }], sawComment: false };
+  }
   const powershell = /^\s*(?:&\s|\$[a-z_][\w:]*\s*=)/i.test(command);
-  return readShell(command, powershell, allowControls);
+  return readShell(command, powershell, allowControls, 0);
 }
 
 const literal = (token) => !token.dynamic && !token.parts.length;
@@ -128,6 +137,17 @@ function commandWords(words) {
   return second.text.length > 1 ? [{ ...second, text: second.text.slice(1) }, ...rest] : rest;
 }
 
+function scriptOffset(code, script, text) {
+  const token = code[0];
+  if (code.length !== 1 || !literal(token) || !token.span) return undefined;
+  const { start, end } = token.span;
+  const raw = text.slice(start, end);
+  if (raw === script) return start;
+  // An untouched slice can share the original text's offsets. Reassembled code cannot.
+  if (/^['"]/.test(raw) && raw.at(-1) === raw[0] && raw.slice(1, -1) === script) return start + 1;
+  return undefined;
+}
+
 function inspectScripts(name, args, redirects, state, depth) {
   const shell = SHELLS.test(name);
   const ps = POWERSHELL.test(name) || /^(?:iex|invoke-expression)$/.test(name);
@@ -137,7 +157,10 @@ function inspectScripts(name, args, redirects, state, depth) {
   if (EXPRESSIONS.test(name) && args.some((arg) => !literal(arg))) state.unreadableScript = true;
   if (code?.length) {
     const script = code.map(({ text }) => text).join(" ");
-    if (script.trim()) inspectList(readShell(script, ps, state.allowControls).list, state, depth + 1);
+    if (script.trim()) {
+      const offset = scriptOffset(code, script, state.text);
+      inspectList(readShell(script, ps, state.allowControls, offset).list, state, depth + 1);
+    }
   }
   for (const { op, word: target, body } of redirects) {
     if (/^0*<<<$/.test(op) && (shell || INTERPRETERS.test(name))) {
@@ -151,6 +174,21 @@ function inspectScripts(name, args, redirects, state, depth) {
   }
 }
 
+function omitRaw(state, token) {
+  if (token.span) state.omissions.push(token.span);
+}
+
+function plainTransfer(head, name, args, texts, command, state) {
+  if (head?.text !== name || !literal(head)) return false;
+  if (command.redirects.length || command.op.startsWith("|")) return false;
+  // Git fetch status is not a downloaded script. Retain all other source evidence.
+  if (name === "git" && [";", "\n", "&&", "||"].includes(command.op) &&
+      args[0]?.text === "fetch" && literal(args[0])) omitRaw(state, args[0]);
+  if (name !== "scp" || !args.every(literal) || !plainScpTransfer(texts)) return false;
+  for (const arg of args) omitRaw(state, arg);
+  return true;
+}
+
 function inspect(command, state, depth) {
   const { words, redirects } = command;
   if (words.some(({ control }) => control)) state.control = true;
@@ -162,9 +200,14 @@ function inspect(command, state, depth) {
   if (head && !head.text && literal(head)) fail();
   const name = program(head?.text);
   const texts = args.map(({ text }) => text);
+  if (head?.text === "gh" && literal(head)) {
+    for (const token of githubTextArguments(args)) omitRaw(state, token);
+  }
   const source = sourceType(name, texts);
+  const copy = plainTransfer(head, name, args, texts, command, state);
   const interpreter = INTERPRETERS.test(name);
-  if (source === "download" || (interpreter && fetchesInCode(texts))) state.download = true;
+  if (copy) state.copy = true;
+  else if (source === "download" || (interpreter && fetchesInCode(texts))) state.download = true;
   if (source === "decode") state.decode = true;
   const namedSink = SHELLS.test(name) || interpreter || EXPRESSIONS.test(name) ||
     [head, ...wrappers].some((token) => token && (SINKS.test(program(token.text)) || /[\\/]/.test(token.text))) ||
@@ -188,10 +231,16 @@ function inspectList(list, state, depth = 0) {
   for (const command of list) inspect(command, state, depth);
 }
 
-function check(command) {
-  const text = checkedText(Array.isArray(command) ? command.join("\n") : command);
-  // The legacy reader treats carriage returns as whitespace, but Bash can read them as part of a word.
-  const allowNewSyntax = !text.includes("\r");
+function rawEvidence(text, omissions) {
+  let at = 0;
+  const fragments = [];
+  for (const { start, end } of omissions.sort((a, b) => a.start - b.start)) {
+    if (start < at) continue;
+    fragments.push(text.slice(at, start));
+    at = end;
+  }
+  fragments.push(text.slice(at));
+  text = fragments.join(";");
   // Quotes and line continuations can split a word the shell later joins, so match each form of the text.
   const views = [text, text.replace(/\\\r?\n/g, ""), text.replace(/\$(?=')|["'\\]/g, "")];
   const found = views.map(rawSources);
@@ -200,24 +249,32 @@ function check(command) {
   const rawExecution = found.some((view) => view.encoded) ||
     views.some((view) => RAW_SINK.test(view) || ENV_SINK.test(view));
   const rawSink = rawExecution || views.some((view) => DOT_SINK.test(view));
+  return { download, decode, rawExecution, rawSink };
+}
+
+function check(command) {
+  const text = checkedText(Array.isArray(command) ? command.join("\n") : command);
+  // The legacy reader treats carriage returns as whitespace, but Bash can read them as part of a word.
+  const allowNewSyntax = !text.includes("\r");
   const { list, sawComment } = parsedCommand(command, allowNewSyntax);
   if (!sawComment && safeSourceCommand(list)) return null;
+
+  const state = {
+    download: false, decode: false, copy: false, sink: false, namedSink: false, unreadableNames: 0,
+    writesFile: false, unreadableScript: false, control: false, allowControls: allowNewSyntax, text, omissions: [],
+  };
+  inspectList(list, state);
+  // Keep the raw scan for comments and executable text outside the proven argument positions.
+  const { download, decode, rawExecution, rawSink } = rawEvidence(text, allowNewSyntax ? state.omissions : []);
   // Only a proven literal pipeline can disambiguate filter code such as jq's dot.
   if (allowNewSyntax && !sawComment && !rawExecution && typeof command === "string" && !text.trimEnd().includes("\n") &&
       safeFetchOutput(list)) return null;
-
-  // Parsing can add evidence or reject invalid syntax. It cannot erase a raw match.
-  const state = {
-    download: false, decode: false, sink: false, namedSink: false, unreadableNames: 0, writesFile: false, unreadableScript: false,
-    control: false, allowControls: allowNewSyntax,
-  };
-  inspectList(list, state);
   const sink = rawSink || state.sink;
-  if (state.control && (state.download || state.decode || state.unreadableNames ||
+  if (state.control && (state.download || state.decode || state.copy || state.unreadableNames ||
       (sink && (download || decode)))) return "cannot-parse";
   // Two unreadable program names, or one beside a named sink, may be a download piped to a shell.
   if (state.unreadableNames > 1 || (state.unreadableNames && (rawSink || state.namedSink))) return "download-to-shell";
-  if (sink && (download || state.download)) return state.writesFile ? "download-then-run" : "download-to-shell";
+  if (sink && (download || state.download || state.copy)) return state.writesFile ? "download-then-run" : "download-to-shell";
   if (sink && (decode || state.decode)) return "decode-to-shell";
   if (state.unreadableScript) return "cannot-parse";
   const source = state.download ? "download" : state.decode ? "decode" : null;
