@@ -111,7 +111,7 @@ test("#878: a zero-count rename with no patch is risky unless its blob is proved
     [same, base, before, true, fork],
   ]) {
     const pull = (sha) => ({
-      body: "Closes #5", head: { ref: "feat/5-rename", sha: head }, base: { sha },
+      user: { login: "builder" }, body: "Closes #5", head: { ref: "feat/5-rename", sha: head }, base: { sha },
       changed_files: 1, additions: 0, deletions: 0,
     });
     const result = rules({

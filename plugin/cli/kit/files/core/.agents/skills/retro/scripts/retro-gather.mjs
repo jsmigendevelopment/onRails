@@ -4,13 +4,14 @@
 // optionally a session transcript, and prints merges, reviews, send-backs with their reasons, fix rounds, failed checks,
 // needs-human items and the last retro's actions. Every fact names its source. It writes no file but --owners-out, and
 // it calls no API and no model.
-//   gh pr list --state all --limit 200 --json number,title,createdAt,closedAt,mergedAt,additions,deletions,headRefName > <tmp>/prs.json
-//   gh issue list --state all --limit 200 --json number,title,createdAt,closedAt,state,labels > <tmp>/issues.json
+//   gh pr list --state all --limit 200 --json number,title,author,createdAt,closedAt,mergedAt,additions,deletions,headRefName > <tmp>/prs.json
+//   gh issue list --state all --limit 200 --json number,title,author,createdAt,closedAt,state,labels > <tmp>/issues.json
 //   node retro-gather.mjs --scope <name> [--since 4h|2d|1w|today|week|<ISO time>] [--until <ISO time>] [--prs <file>]
 //        [--issues <file>] [--transcript <file.jsonl> [--owners-out <file>]] [--dir <repo>] [--now <ISO time>] [--json]
 // Nothing to report (no merge, pull request, commit, record, needs-human item or owner message in the window): it prints
 // "nothing to retro" and exits 0, so a timer starts no model. Exit 2: a bad argument or file.
 // --since defaults to 7d, or to a transcript's first time. --owners-out saves the owner's messages once, to search.
+import { checkoutTrust, trustedText } from "../../ask/scripts/github-records.mjs";
 import { realpathSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -100,14 +101,16 @@ function previous(prev, issues) {
 /** Everything the scope holds, as data. `opts`: scope, window { from, to }, dir, prs, issues, transcript, now. */
 export function gather(opts) {
   const { window: w, dir } = opts;
-  const prs = pullRequests(opts.prs ?? [], w);
+  const trust = checkoutTrust(dir);
+  const read = (list = []) => list.map((r) => trustedText(r, trust) ? r : { ...r, title: "" });
+  const prs = pullRequests(read(opts.prs ?? []), w);
   const insights = readInsights(dir, w);
   const commits = gitCommits(dir, w);
   const earlier = previousRetro(dir, new Date(opts.now).toISOString().slice(0, 10), `${new Date(opts.now).toISOString().slice(0, 10)}-${opts.scope}.md`);
   const data = {
     scope: opts.scope, from: new Date(w.from).toISOString(), to: new Date(w.to).toISOString(), read: { prs: opts.prs != null, issues: opts.issues != null },
     commits: commits ?? [], pulls: prs, insights: fromRecords(insights.records), skippedFiles: insights.skipped, unsafeEntries: insights.unsafe + earlier.unsafe,
-    needsHuman: needsHuman(opts.issues ?? [], w),
+    needsHuman: needsHuman(read(opts.issues ?? []), w),
     transcript: opts.transcript ? { turns: opts.transcript.turns, owner: opts.transcript.owner.length, toolCalls: opts.transcript.toolCalls } : null,
     previous: previous(earlier.retro, opts.issues ?? []),
   };

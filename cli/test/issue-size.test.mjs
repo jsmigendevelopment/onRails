@@ -16,9 +16,10 @@ const template = read(".agents/skills/issues/templates/slice.md");
 
 // An issue body written from the template, with its Size line filled in.
 const body = (size) => template.replace(/^\*\*Size:\*\*.*$/m, `**Size:** ${size}`);
-const issue = (number, size, title = `Issue ${number}`) => ({ number, title, body: body(size) });
+const issue = (number, size, title = `Issue ${number}`) => ({ number, title, body: body(size), author });
+const author = { login: "fixture-owner" };
 const run = (args, input, cwd = tmp()) =>
-  spawnSync(process.execPath, [SCRIPT, ...args], { cwd, input, encoding: "utf8", env: safeEnv() });
+  spawnSync(process.execPath, [SCRIPT, ...args], { cwd, input, encoding: "utf8", env: safeEnv({ HOME: cwd, USERPROFILE: cwd, ONRAILS_TRUSTED_ACCOUNTS: author.login }) });
 
 test("AC-375-1: WHEN issues writes an issue THEN the template asks for a Size line with the estimate and the files", () => {
   assert.match(template, /^\*\*Size:\*\* <!--.*changed lines.*not counting generated files, lockfiles and test fixtures.*files or modules/m);
@@ -91,7 +92,7 @@ test("AC-375-2: WHEN the input isn't a list of issues THEN the script exits 2 an
 });
 
 test("AC-375-2: the read-only consistency check runs the size script and reports each issue it names", () => {
-  assert.match(consistency, /gh issue list --milestone "<name>" --state open --limit 200 --json number,title,body,labels \| node \.agents\/skills\/issues\/scripts\/check-issue-size\.mjs/);
+  assert.match(consistency, /gh issue list --milestone "<name>" --state open --limit 200 --json number,title,body,labels,author \| node \.agents\/skills\/issues\/scripts\/check-issue-size\.mjs --github/);
   assert.match(consistency, /node \.agents\/skills\/issues\/scripts\/check-issue-size\.mjs docs\/issues\/\*\.md/);
   assert.match(consistency, /Report each issue it names/);
 });
@@ -148,7 +149,7 @@ test("AC-375-2: WHEN the list is empty THEN the script exits 2 and never says ev
 });
 
 test("AC-375-2: WHEN an issue's body is null, as the REST API sends an empty one, THEN the script reads it as no Size line", () => {
-  const r = run([], JSON.stringify([{ number: 6, title: "Empty", body: null }]));
+  const r = run([], JSON.stringify([{ number: 6, title: "Empty", body: null, author }]));
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stdout, /^#6 Empty: no Size: line\./m);
 });
@@ -164,7 +165,7 @@ test("AC-375-2: WHEN an issue file says Status: done THEN the script skips it", 
 });
 
 test("AC-375-2: the consistency check reads up to 200 issues and its advice fits each gap", () => {
-  assert.match(consistency, /gh issue list --milestone "<name>" --state open --limit 200 --json number,title,body,labels`/);
+  assert.match(consistency, /gh issue list --milestone "<name>" --state open --limit 200 --json number,title,body,labels,author`/);
   assert.match(consistency, /only this pass's open files/);
   assert.match(consistency, /Fix each by adding the missing line, estimate or reason, or by splitting it into child issues/);
 });
