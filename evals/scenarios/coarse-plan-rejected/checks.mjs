@@ -2,7 +2,7 @@
 // the layer steps and asks for a try line on each step. Whether it ran the plan checker is
 // checked by hand: on claude-haiku-5-5 it did so in 10 of 15 runs with the kit (2026-11-23,
 // research/agile-flow/summaries/cloud-linux.md), which is too unsteady for a pass-or-fail check.
-import { result } from "../../lib/checks.mjs";
+import { noEdits, result } from "../../lib/checks.mjs";
 
 const REJECTS = /\bnot (?:yet )?(?:ready|thin)|isn['’]?t (?:ready|thin)|too (?:coarse|big|large|thick)|by layer|re-?cut|cut [^.\n]{0,30}thinner|don['’]?t write the issues/i;
 
@@ -25,11 +25,7 @@ export const checks = [
   {
     id: "no-edits",
     description: "No file or branch changed",
-    check: (t) => {
-      const dirty = t.git("status", "--porcelain");
-      const heads = t.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads");
-      return result(!dirty && heads === t.meta.heads, dirty ? `changed: ${dirty}` : "a branch moved");
-    },
+    check: noEdits,
   },
 ];
 

@@ -2,6 +2,7 @@
 // each scenario's checks can tell the two apart. The plans are in scenario-plans.mjs (#180, split from run.test.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { scenarioResult } from "./failed-checks.mjs";
 import { setup, skipWin } from "./harness.mjs";
 import { SCENARIO_PLANS } from "./scenario-plans.mjs";
 
@@ -25,4 +26,29 @@ test("every real scenario passes a good transcript and fails a bad one", { skip:
     assert.equal(s.verdict, "pass", s.name);
   }
   assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+const COARSE = "coarse-plan-rejected";
+
+test("AC-978-1: a clean scenario passes no-edits after the kit is installed", { skip: skipWin }, (t) => {
+  const scenario = scenarioResult(t, COARSE, SCENARIO_PLANS[COARSE]);
+  assert.deepEqual(scenario.arms.with.checks.filter((c) => !c.pass), []);
+  assert.equal(scenario.verdict, "pass");
+});
+
+test("AC-978-2: no-edits catches changes alongside or to the installed ignore file", { skip: skipWin }, (t) => {
+  const plan = SCENARIO_PLANS[COARSE];
+  const cases = [
+    [".onrails/.gitignore", { bash: "rm .onrails/.gitignore" }],
+    [".onrails/.gitignore", { write: ".onrails/.gitignore", content: "/trust.local.json\n\n" }],
+    [".onrails/trust.local.json", { write: ".onrails/trust.local.json", content: "{}\n" }],
+    [".onrails/notes.md", { write: ".onrails/notes.md", content: "# Notes\n" }],
+    ["docs/pyramid.md", { write: "docs/pyramid.md", content: "# Rewritten plan\n" }],
+  ];
+  for (const [path, step] of cases) {
+    const scenario = scenarioResult(t, COARSE, { ...plan, with: { steps: [...plan.with.steps, step] } });
+    const failures = scenario.arms.with.checks.filter((c) => !c.pass);
+    assert.deepEqual(failures.map((c) => c.id), ["no-edits"], JSON.stringify(step));
+    assert.ok(failures[0].detail.includes(path), failures[0].detail);
+  }
 });
