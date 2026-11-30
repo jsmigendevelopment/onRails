@@ -240,7 +240,7 @@ await withServer(async (origin) => {
       new URL(response.url || origin + page),
     )
     const missing = [...roots, ...css].filter((f) => !known.has(f))
-    if (roots.length === 0 || missing.length > 0)
+    if (legacyRoots.length === 0 || missing.length > 0)
       throw new Error(
         `${page}: the served HTML does not match this build (${missing.join(', ') || 'no scripts'}).`,
       )

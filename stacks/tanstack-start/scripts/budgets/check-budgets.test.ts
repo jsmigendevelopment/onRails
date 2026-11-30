@@ -350,9 +350,12 @@ function runBaseBudget({
 
 it.each(['', "'"])('counts module scripts and modulepreloads with attribute delimiter %j', (quote) => {
   const html =
-    `<script type=${quote}module${quote} src=${quote}/assets/entry.js${quote}></script>` +
+    entry +
+    `<script type=${quote}module${quote} src=${quote}/assets/extra.js${quote}></script>` +
     `<link rel=${quote}modulepreload${quote} href=${quote}/assets/route.js${quote}>`
-  expectRefusal(runBaseBudget({ html, files: { 'route.js': '5121' } }), 'FAIL / route JS')
+  const result = runBaseBudget({ html, files: { 'extra.js': '0', 'route.js': '5121' } })
+  expectRefusal(result, 'FAIL / route JS')
+  expect(result.output).toMatch(/\/ initial JS[^\n]+\(3 files\)/)
 })
 
 it.each([
@@ -399,6 +402,16 @@ describe('budget command preserves the base refusals', () => {
     [
       'a classic script as the only entry',
       { html: '<script src="/assets/entry.js"></script>' },
+      'no scripts',
+    ],
+    [
+      'a single-quoted module script as the only entry',
+      { html: "<script type='module' src='/assets/entry.js'></script>" },
+      'no scripts',
+    ],
+    [
+      'an unquoted module script as the only entry',
+      { html: '<script type=module src=/assets/entry.js></script>' },
       'no scripts',
     ],
     ['an unknown module entry', { files: { 'entry.js': null } }, 'entry.js'],
