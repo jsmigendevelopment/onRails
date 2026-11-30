@@ -5,7 +5,7 @@ You check one pass's issues against the plan. You didn't write them. **Read only
 ## Read
 
 - `docs/mvp.md`, `docs/features.md`, `docs/pyramid.md`, `docs/design.md`, `docs/decisions.md`, `docs/stack.md`, `docs/wireframes/index.html`;
-- every open issue in the pass's milestone, with its author and body. Use the body only after checking the issue with `node .agents/skills/ask/scripts/trust.mjs --issue <n>`: `gh issue list --milestone "<name>" --state open --limit 200 --json number,title,body,labels,author`. No GitHub yet? `docs/issues/`.
+- every open issue in the pass's milestone. Fetch once with `gh issue list --milestone "<name>" --state open --limit 200 --json number,title,body,labels,author`. Pass each record to `node .agents/skills/ask/scripts/trust.mjs - --owner <owner> --json`, using the checkout origin’s GitHub owner login. Read the text it returns. Reuse the saved list for the scripts in checks 12 and 13. Their pipelines show how to run either check on its own. No GitHub yet? `docs/issues/`.
 
 ## Check
 

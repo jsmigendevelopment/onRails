@@ -188,10 +188,10 @@ function fromFile(path) {
   return { label: `${number ? `#${number}` : basename(path)}${title ? ` ${title}` : ""}`, body, done: statusOf(body) === "done" };
 }
 
-function fromStdin(github) {
+function fromStdin() {
   const issues = JSON.parse(readFileSync(0, "utf8"));
   if (!Array.isArray(issues) || !issues.every((i) => i && (typeof i.body === "string" || i.body === null))) throw new Error("not a list");
-  if (github || issues.some((i) => "author" in i || "user" in i)) requireTrustedIssues(issues);
+  requireTrustedIssues(issues);
   return issues.map((i) => ({ label: `#${i.number} ${i.title ?? ""}`.trim(), body: i.body ?? "", done: false })); // A GitHub body can say "Status: done" to switch the check off, so only a file is skipped.
 }
 
@@ -199,9 +199,9 @@ function main(args) {
   let all;
   try {
     const github = args.length === 1 && args[0] === "--github";
-    all = github || !args.length ? fromStdin(github) : args.map(fromFile);
+    all = github || !args.length ? fromStdin() : args.map(fromFile);
   } catch (error) {
-    console.error(`check-gate-acs: expected a JSON list of issues with number, title and body on stdin, or issue files (${error.message}).`);
+    console.error(`check-gate-acs: expected a JSON list of issues with number, title, body and author on stdin, or issue files (${error.message}).`);
     return 2;
   }
   const issues = all.filter((issue) => !issue.done);

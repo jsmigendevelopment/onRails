@@ -206,10 +206,10 @@ function fromFile(path) {
 
 // The REST API sends an empty body as null. Labels are `gh issue list --json labels`'s list. Only a split parent
 // needs them, to tell whether it is ready, so one with no labels can't be read as not ready.
-function fromStdin(github) {
+function fromStdin() {
   const issues = JSON.parse(readFileSync(0, "utf8"));
   if (!Array.isArray(issues) || !issues.every((i) => i && (typeof i.body === "string" || i.body === null))) throw new Error("not a list");
-  if (github || issues.some((i) => "author" in i || "user" in i)) requireTrustedIssues(issues);
+  requireTrustedIssues(issues);
   if (!issues.every((i) => i.labels == null || Array.isArray(i.labels))) throw new Error("labels must be a list");
   const bare = issues.find((i) => i.labels == null && scan(i.body ?? "").values.some((v) => parse(v).split));
   if (bare) throw new Error(`#${bare.number} is a split parent with no labels, so whether it is ready can't be read`);
@@ -220,9 +220,9 @@ function main(args) {
   let all;
   try {
     const github = args.length === 1 && args[0] === "--github";
-    all = github || !args.length ? fromStdin(github) : args.map(fromFile);
+    all = github || !args.length ? fromStdin() : args.map(fromFile);
   } catch (error) {
-    console.error(`check-issue-size: expected a JSON list of issues with number, title, body and labels on stdin, or issue files (${error.message}).`);
+    console.error(`check-issue-size: expected a JSON list of issues with number, title, body, labels and author on stdin, or issue files (${error.message}).`);
     return 2;
   }
   const issues = all.filter((issue) => !issue.done);

@@ -18,7 +18,7 @@
 // is checked through the repo's `permissions` instead.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { repoTrust, trustedAuthor } from "../../ask/scripts/github-records.mjs";
+import { repoTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
 import { AccessUnknown, access, gh, pages, prArgs } from "./agent-files.mjs";
 import { DEPENDABOT, Unsettled, dependabotBump } from "./dependabot-bump.mjs";
 
@@ -74,7 +74,7 @@ export function ownBranch(repo, pull, commentsOf, sort, bump, loadTrust) {
   // The whole line, in the claim's form. Backticks around the branch come as a pair or not at all.
   const claim = new RegExp(`^Claimed by \\S.* at \\S.* · branch (?:${escape(ref)}|\`${escape(ref)}\`)$`);
   const claimers = commentsOf(issue)
-    .filter((c) => trustedAuthor(c, trust))
+    .filter((c) => trustedText(c, trust))
     .filter((c) => (c.body ?? "").split(/\r?\n/).some((line) => claim.test(line)))
     .map((c) => c.user?.login)
     .filter(Boolean);

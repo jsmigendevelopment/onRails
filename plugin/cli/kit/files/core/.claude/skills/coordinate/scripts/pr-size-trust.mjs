@@ -3,7 +3,7 @@
 // the strict GIT_CONFIG_COUNT test below. insights-carry.mjs's checkoutOf() trusts the same folder on the same terms
 // (#544), through pr-size.mjs's re-export of trustedRoot(). This is a security gate: it may trust less, never more.
 import { spawnSync } from "node:child_process";
-import { repositoryOwner, trustedAuthor } from "../../ask/scripts/github-records.mjs";
+import { repositoryOwner, trustedText } from "../../ask/scripts/github-records.mjs";
 import { isLogin } from "../../ask/scripts/trust.mjs";
 import { gh } from "./agent-files.mjs";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -35,19 +35,19 @@ function gitHelperEnv() {
   return { ...safeGitEnv(), GIT_CONFIG_COUNT: String(safe.length), ...Object.fromEntries(config) };
 }
 
-/** Check the PR author while keeping the gate's Git reads isolated. */
-export function trustedPullAuthor(repo, pull) {
+/** Check the PR text while keeping the gate's Git reads isolated. */
+export function trustedPullText(repo, pull) {
   const user = pull.user;
   if (!isLogin(user?.login)) return false;
   const owner = repositoryOwner(JSON.parse(gh(`repos/${repo}`)));
-  if (trustedAuthor({ user }, { owner, accounts: [] })) return true;
+  if (trustedText(pull, { owner, accounts: [] })) return true;
   const script = fileURLToPath(new URL("../../ask/scripts/trust.mjs", import.meta.url));
   const result = spawnSync(process.execPath, [script, "-", "--owner", owner, "--json"], {
-    cwd: checkoutRoot(), env: gitHelperEnv(), encoding: "utf8", input: JSON.stringify([{ user }]),
+    cwd: checkoutRoot(), env: gitHelperEnv(), encoding: "utf8", input: JSON.stringify(pull),
   });
-  if (result.status !== 0) throw new Error("Could not check the pull request author through trust.mjs");
+  if (result.status !== 0) throw new Error("Could not check the pull request text through trust.mjs");
   const [record] = JSON.parse(result.stdout);
-  return record?.trust === "trusted";
+  return record?.trust === "trusted" || record?.trust === "agent";
 }
 
 /** git with SAFE_GIT, no token, and no global or system config or attributes. Its output as text; throws when it fails

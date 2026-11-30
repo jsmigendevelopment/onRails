@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Flow numbers for the retro and the pass gate: how many steps merged, how long one takes,
 // and the longest stretch with no merge. It reads the JSON the coordinator already fetched
-// and makes no API calls of its own. No dependencies but insights-record.mjs, beside it.
+// and makes no API calls of its own. It uses insights-record.mjs and the ask skill's trust helper.
 //   gh pr list --state merged --limit 200 --json number,title,author,createdAt,mergedAt,additions,deletions,headRefName > <tmp>/merged.json
 //   gh issue list --state all --limit 200 --json number,createdAt > <tmp>/issues.json     (optional: adds issue to merge)
 //   node flow.mjs --github <tmp>/merged.json [--github <tmp>/issues.json] [--days 7] [--json]
 // --now <ISO time> sets the clock (for tests).
-import { checkoutTrust, trustedAuthor } from "../../ask/scripts/github-records.mjs";
+import { checkoutTrust, trustedText } from "../../ask/scripts/github-records.mjs";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { RECORDS_TITLE } from "./insights-record.mjs";
@@ -43,7 +43,7 @@ export function flow(items, { days = 7, now = new Date(), trust = checkoutTrust(
   const sizes = merged.filter((pr) => Number.isFinite(pr.additions)).map((pr) => pr.additions + (pr.deletions ?? 0));
   return {
     days, merged: merged.length, perDay: round(merged.length / days),
-    recordsOnly: merged.filter((pr) => trustedAuthor(pr, trust) && pr.title === RECORDS_TITLE).length,
+    recordsOnly: merged.filter((pr) => trustedText(pr, trust) && pr.title === RECORDS_TITLE).length,
     prToMerge: { median: round(median(cycle.map((c) => c.hours))), p85: round(percentile(cycle.map((c) => c.hours), 0.85)) },
     issueToMerge: { median: round(median(lead)), counted: lead.length },
     betweenMerges: { median: round(median(gaps.map((g) => g.hours))), longest: longest && { ...longest, hours: round(longest.hours) } },

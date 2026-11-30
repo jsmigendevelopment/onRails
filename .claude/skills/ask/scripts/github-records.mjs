@@ -1,7 +1,7 @@
 // Apply trust.mjs to GitHub records while retaining the metadata their callers need.
 import { execFileSync } from "node:child_process";
 import { commandFor } from "./command-for.mjs";
-import { approvedAccounts, classify, isLogin } from "./trust.mjs";
+import { approvedAccounts, githubSlug, isLogin, recordTrust } from "./trust.mjs";
 
 /** Trust for live API results. The repository response supplies the owner, never the record. */
 export function repoTrust(repo, gh, cwd = process.cwd()) {
@@ -11,7 +11,7 @@ export function repoTrust(repo, gh, cwd = process.cwd()) {
 /** The owner login of a repository fetched from GitHub. */
 export function repositoryOwner(repository) {
   const owner = repository.owner?.login;
-  if (!isLogin(owner) || owner.endsWith("[bot]") || owner === "ghost") {
+  if (!isLogin(owner) || owner.endsWith("[bot]") || owner.toLowerCase() === "ghost") {
     throw new Error("GitHub supplied no valid repository owner");
   }
   return owner;
@@ -30,7 +30,8 @@ export function checkoutTrust(cwd = process.cwd()) {
     try {
       const url = execFileSync(how.file, how.args, { cwd, env: how.env, windowsVerbatimArguments: how.verbatim,
         encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-      owner = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w-]+)\/[\w.-]+\/?$/.exec(url)?.[1];
+      const login = githubSlug(url)?.split("/")[0];
+      if (isLogin(login) && login.toLowerCase() !== "ghost") owner = login;
     } catch {
       // Without an origin, only explicitly approved accounts can count.
     }
@@ -38,19 +39,18 @@ export function checkoutTrust(cwd = process.cwd()) {
   return { owner, accounts: approvedAccounts(process.env, cwd) };
 }
 
-/** A record's original author may supply data. Agent output counts as data for the scripts. */
-export function trustedAuthor(record, trust) {
-  const author = record?.user ?? record?.author;
-  const type = author?.is_bot === true ? "Bot" : author?.type ?? author?.__typename;
-  return classify(author?.login, trust, type) !== "hostile";
-}
+/** Read text only when trust.mjs accepts the author and any edits to this record. */
+export const trustedText = (record, trust) => recordTrust(record, trust) !== "hostile";
+
+/** An author check for metadata outside a post's editable text, such as a pull request's branch. */
+export const trustedAuthor = (record, trust) => trustedText({ user: record?.user ?? record?.author }, trust);
 
 /** A check must stop if it cannot inspect all issues in the GitHub list. */
 export function requireTrustedIssues(issues) {
   const trust = checkoutTrust();
-  const outside = issues.find((issue) => !trustedAuthor(issue, trust));
+  const outside = issues.find((issue) => !trustedText(issue, trust));
   if (outside) {
     const number = Number.isSafeInteger(outside.number) ? ` #${outside.number}` : "";
-    throw new Error(`issue${number} was opened by an unapproved account`);
+    throw new Error(`issue${number} has an unverified author or editor`);
   }
 }

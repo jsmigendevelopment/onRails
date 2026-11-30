@@ -11,7 +11,7 @@
 // Nothing to report (no merge, pull request, commit, record, needs-human item or owner message in the window): it prints
 // "nothing to retro" and exits 0, so a timer starts no model. Exit 2: a bad argument or file.
 // --since defaults to 7d, or to a transcript's first time. --owners-out saves the owner's messages once, to search.
-import { checkoutTrust, trustedAuthor } from "../../ask/scripts/github-records.mjs";
+import { checkoutTrust, trustedText } from "../../ask/scripts/github-records.mjs";
 import { realpathSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -102,7 +102,7 @@ function previous(prev, issues) {
 export function gather(opts) {
   const { window: w, dir } = opts;
   const trust = checkoutTrust(dir);
-  const read = (list = []) => list.map((r) => trustedAuthor(r, trust) ? r : { ...r, title: "" });
+  const read = (list = []) => list.map((r) => trustedText(r, trust) ? r : { ...r, title: "" });
   const prs = pullRequests(read(opts.prs ?? []), w);
   const insights = readInsights(dir, w);
   const commits = gitCommits(dir, w);

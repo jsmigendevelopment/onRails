@@ -12,10 +12,11 @@ import { gateGap, readAcs } from "../../.agents/skills/issues/scripts/check-gate
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/issues/scripts/check-gate-acs.mjs", import.meta.url));
 const consistency = readFileSync(new URL("../../.agents/skills/issues/references/consistency.md", import.meta.url), "utf8");
-const run = (args, input = "", cwd = tmp()) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd, input, encoding: "utf8", env: safeEnv() });
+const author = { login: "fixture-owner" };
+const run = (args, input = "", cwd = tmp()) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd, input, encoding: "utf8", env: safeEnv({ HOME: cwd, USERPROFILE: cwd, ONRAILS_TRUSTED_ACCOUNTS: author.login }) });
 const lines = (r) => r.stdout.split("\n").filter(Boolean);
 const issue = (number, body, title = `Issue ${number}`) => ({ number, title, body });
-const stdin = (...issues) => JSON.stringify(issues);
+const stdin = (...issues) => JSON.stringify(issues.map((issue) => ({ ...issue, author })));
 const withAcs = (...acs) => `## Goal\n\nA gate.\n\n## Acceptance checks\n\n${acs.map((a) => `- [ ] \`auto\` ${a}`).join("\n")}\n\n## Out of scope\n\n- Nothing else.\n`;
 
 // The refusing-only body with one more line put inside the acceptance section, before "Out of scope".

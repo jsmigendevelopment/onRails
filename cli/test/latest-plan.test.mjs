@@ -3,12 +3,12 @@
 // test needs GitHub; the registry is a fake on 127.0.0.1, and no test runs `npx onrails@latest update`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { cpSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { openUpdateIssue, openUpdatePr, plan, settings } from "../../scripts/latest.mjs";
-import { spawnSync } from "./child.mjs";
-import { put, safeEnv, tmp } from "./helpers.mjs";
+import { execFileSync, spawnSync } from "./child.mjs";
+import { nodeOnly, put, safeEnv, tmp } from "./helpers.mjs";
 import { SCRIPT, project, registry, run } from "./latest-fakes.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
@@ -169,6 +169,8 @@ test("AC-698-1: the update skill's pull request steps run the CLI from a temp fo
 test("#954: the cached update plan counts only open records from trusted authors", () => {
   const dir = project({ stack: FULL });
   const home = tmp("onrails-home-");
+  execFileSync("git", ["init", "-q"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", ["remote", "add", "origin", "https://github.com/owner/app.git"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
   const now = "2026-11-30T02:40:00Z";
   put(home, ".onrails/latest.json", JSON.stringify({ checkedAt: now, latest: "0.8.0" }));
   const outside = { login: "outside-writer" };
@@ -184,4 +186,39 @@ test("#954: the cached update plan counts only open records from trusted authors
   };
   assert.equal(runPlan(outside).action, "pr");
   assert.equal(runPlan({ login: "owner" }).issue, 9);
+});
+
+function cachedPlan(dir, script, prs, extra = {}) {
+  const home = tmp("onrails-home-");
+  const now = "2026-11-30T02:40:00Z";
+  put(home, ".onrails/latest.json", JSON.stringify({ checkedAt: now, latest: "0.8.0" }));
+  put(dir, "prs.json", JSON.stringify(prs));
+  const env = safeEnv({ HOME: home, USERPROFILE: home, ONRAILS_NOW: now, ONRAILS_TRUSTED_ACCOUNTS: "", ...extra });
+  const r = spawnSync(process.execPath, [script, "plan", "--prs", "prs.json"], { cwd: dir, env, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+test("#968: latest still waits on an existing owner update PR when origin or Git is unavailable", () => {
+  const dir = project({ stack: FULL });
+  const prs = [pr("chore/4-update-onrails")];
+  const script = join(dir, SCRIPT);
+  assert.equal(cachedPlan(dir, script, prs).action, "wait");
+  execFileSync("git", ["init", "-q"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", ["remote", "add", "origin", "https://github.com/owner/app.git"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+  assert.equal(cachedPlan(dir, script, prs, { PATH: nodeOnly() }).action, "wait");
+});
+
+test("#968: latest runs both in a clean CLI source tree and in the bundle", () => {
+  const cwd = project({ stack: FULL });
+  const helper = ".agents/skills/ask/scripts";
+  for (const [entry, helpers] of [
+    ["cli/src/latest.mjs", helper],
+    ["src/latest.mjs", 'kit/files/core/' + helper],
+  ]) {
+    const tree = tmp("onrails-latest-layout-");
+    put(tree, entry, readFileSync(join(REPO, "cli/src/latest.mjs")));
+    cpSync(join(REPO, helper), join(tree, helpers), { recursive: true });
+    assert.equal(cachedPlan(cwd, join(tree, entry), []).action, "pr", entry);
+  }
 });

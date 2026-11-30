@@ -15,7 +15,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { checkoutTrust, trustedAuthor } from "../../ask/scripts/github-records.mjs";
+import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
 
 const HOURS_2 = 2 * 3600e3;
 const HANDOFF = /^Handoff ·/;
@@ -34,13 +34,13 @@ export const utc = (ms) => `${new Date(ms).toISOString().slice(0, 16).replace("T
 export const issueFromBranch = (ref) => Number(String(ref || "").match(/^[\w-]+\/(\d+)[-_]/)?.[1]) || undefined;
 
 /** The issue's comments by the repo owner or an approved account. */
-const comments = (row, trust) => (row.comments || []).filter((c) => trustedAuthor(c, trust));
+const comments = (row, trust) => (row.comments || []).filter((c) => trustedText(c, trust));
 /** One rule for every headline: the comment's first text, after any leading space. */
 const headed = (c, re) => re.test(String(c.body || "").trimStart());
 
 /** The handoff records on one issue: its trusted body when it is one, and each record comment. */
 function records(row, trust, replies) {
-  const isRecord = trustedAuthor(row, trust) && (labelsOf(row).includes("handoff") || headed(row, HANDOFF));
+  const isRecord = trustedText(row, trust) && (labelsOf(row).includes("handoff") || headed(row, HANDOFF));
   const out = isRecord ? [{ at: madeAt(row) || time(row.updatedAt ?? row.updated_at), text: String(row.body || "") }] : [];
   for (const c of replies) if (headed(c, HANDOFF) || headed(c, CLAIM)) out.push({ at: madeAt(c), text: c.body });
   return out;

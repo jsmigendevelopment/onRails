@@ -204,16 +204,20 @@ function readList(path) {
   return data.flat();
 }
 
-// The plan runs from the update skill, the CLI's bundled kit, or the kit repo's scripts folder.
+// The source CLI has no kit directory until it is bundled. A shipped CLI uses its bundled core.
 async function readPlanLists(root, prs, issues) {
   const installed = import.meta.url.endsWith("/update/scripts/latest.mjs");
-  const bundled = import.meta.url.endsWith("/src/latest.mjs");
-  const path = installed ? "../../ask/scripts" : bundled ? "../kit/files/core/.agents/skills/ask/scripts" : "../.agents/skills/ask/scripts";
-  const helper = new URL(`${path}/github-records.mjs`, import.meta.url);
-  const { checkoutTrust, trustedAuthor } = await import(helper.href);
+  const cli = import.meta.url.endsWith("/src/latest.mjs");
+  const core = "kit/files/core/.agents/skills/ask/scripts";
+  const paths = installed ? ["../../ask/scripts", `../../../cli/${core}`]
+    : cli ? ["../../.agents/skills/ask/scripts", `../${core}`] : ["../.agents/skills/ask/scripts"];
+  const helpers = paths.map((path) => new URL(`${path}/github-records.mjs`, import.meta.url));
+  const helper = helpers.find((url) => existsSync(url)) ?? helpers[0];
+  const { checkoutTrust, trustedAuthor, trustedText } = await import(helper.href);
   const trust = checkoutTrust(root);
-  const trusted = (record) => trustedAuthor(record, trust);
-  return { prs: prs.filter(trusted), issues: issues.filter(trusted) };
+  // If the owner cannot be resolved, keep an open update branch as evidence to wait, as the original plan did.
+  return { prs: trust.owner ? prs.filter((pr) => trustedAuthor(pr, trust)) : prs,
+    issues: issues.filter((issue) => trustedText(issue, trust)) };
 }
 
 const flag = (argv, name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);

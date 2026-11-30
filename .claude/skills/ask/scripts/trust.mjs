@@ -32,7 +32,7 @@ export const isLogin = (value) => typeof value === "string" && LOGIN.test(value)
  * A bot is trusted only when its "<name>[bot]" login is listed; ghost, a look-alike or anyone else is "hostile".
  */
 export function classify(login, { owner, accounts }, type = "User", body = "") {
-  if (!isLogin(login) || login === GHOST) return "hostile";
+  if (!isLogin(login) || login.toLowerCase() === GHOST) return "hostile";
   const bot = login.endsWith("[bot]");
   if (type === "Bot" && !bot) return "hostile";
   const listed = accounts.includes(login) || (!bot && login === owner);
@@ -191,26 +191,42 @@ export function items(json) {
     for (const r of json.reviews instanceof Array ? json.reviews : []) list.push(["review", r]);
     for (const c of json.reviewComments instanceof Array ? json.reviewComments : []) list.push(["comment", c]);
   }
-  return list.map(([kind, item]) => {
-    const user = author(item);
-    const login = user === null ? GHOST : user.login;
-    const id = item.number ?? item.id;
-    const editor = item.editor ?? item.lastEditedBy;
-    const updated = item.updated_at && item.created_at && item.updated_at !== item.created_at;
-    return {
-      kind, id: Number.isSafeInteger(id) ? id : null, login, type: user?.type, body: item.body ?? "",
-      nodeId: item.node_id, editor, edited: Boolean(item.lastEditedAt ?? item.last_edited_at ?? editor ?? updated),
-    };
-  });
+  return list.map(([kind, item]) => trustItem(kind, item));
+}
+
+function trustItem(kind, item) {
+  const user = author(item);
+  const login = user === null ? GHOST : user.login;
+  const type = user?.is_bot === true ? "Bot" : user?.type ?? user?.__typename;
+  const id = item?.number ?? item?.id;
+  const editor = item?.editor ?? item?.lastEditedBy;
+  const updated = item?.updated_at && item?.created_at && item.updated_at !== item.created_at;
+  const edited = Boolean(item?.lastEditedAt || item?.last_edited_at || editor || updated || item?.includesCreatedEdit === true);
+  return { kind, id: Number.isSafeInteger(id) ? id : null, login, type, body: item?.body ?? "", nodeId: item?.node_id, editor, edited };
+}
+
+// GitHub may return the owner in different casing from the origin or repository response.
+function classifyGitHubLogin(login, trust, type, body) {
+  const owner = trust.owner;
+  const canonical = isLogin(login) && isLogin(owner) && login.toLowerCase() === owner.toLowerCase() ? owner : login;
+  return classify(canonical, trust, type, body);
+}
+
+function itemVerdict(item, trust, edit) {
+  const editor = edit?.editor;
+  if (!edit || (edit.edited && classifyGitHubLogin(editor?.login, trust, editor?.__typename ?? editor?.type) !== "trusted")) return "hostile";
+  return classifyGitHubLogin(item.login, trust, item.type, item.body);
+}
+
+/** Classify a fetched record and its exact body using only its offline edit metadata. */
+export function recordTrust(record, trust) {
+  const item = trustItem("record", record);
+  return itemVerdict(item, trust, item);
 }
 
 function render(list, trust, asJson, liveEdits) {
   const marked = list.map((i) => {
-    const authorVerdict = classify(i.login, trust, i.type, i.body);
-    const edit = liveEdits ? liveEdits.get(i.nodeId) : i;
-    const editor = edit?.editor;
-    const editorTrusted = edit && (!edit.edited || classify(editor?.login, trust, editor?.__typename ?? editor?.type) === "trusted");
-    const verdict = editorTrusted ? authorVerdict : "hostile";
+    const verdict = itemVerdict(i, trust, liveEdits ? liveEdits.get(i.nodeId) : i);
     const login = isLogin(i.login) ? i.login : null;
     return verdict === "hostile" ? { kind: i.kind, id: i.id, login, trust: verdict } : { kind: i.kind, id: i.id, login, trust: verdict, body: i.body };
   });
@@ -226,10 +242,18 @@ function render(list, trust, asJson, liveEdits) {
     .join("\n");
 }
 
+/** GitHub owner/repo from a Git remote URL. */
+export function githubSlug(remote) {
+  const host = /^(?:https?:\/\/github\.com\/|git:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@(?:github\.com(?::22)?|ssh\.github\.com:443)\/)/i;
+  if (!host.test(remote)) return null;
+  const slug = remote.replace(host, "").replace(/\/$/, "").replace(/\.git$/i, "");
+  return /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(slug) ? slug : null;
+}
+
 // owner/repo from --repo, else from the origin remote. Never from an issue or comment.
 function slugOf(repo) {
-  const slug = repo ?? /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/.exec(sh("git", ["remote", "get-url", "origin"]))?.[1];
-  return /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(slug ?? "") ? slug : null;
+  return repo === undefined ? githubSlug(sh("git", ["remote", "get-url", "origin"]))
+    : /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repo) ? repo : null;
 }
 
 // An issue or pull request with its comments and reviews, over REST (gh api), one item per line for the lists.
@@ -254,7 +278,7 @@ const EDIT_QUERY = `query($ids: [ID!]!) {
 
 function fetchEdits(list, trust) {
   const candidates = new Map(list
-    .filter((i) => typeof i.nodeId === "string" && classify(i.login, trust, i.type) === "trusted")
+    .filter((i) => typeof i.nodeId === "string" && classifyGitHubLogin(i.login, trust, i.type) === "trusted")
     .map((i) => [i.nodeId, i.body]));
   const ids = [...candidates.keys()];
   const edits = new Map();
@@ -288,11 +312,11 @@ function main(argv) {
   } catch {
     // The fixed error below also covers an unavailable installed Git or GitHub CLI.
   }
-  if (!isLogin(owner) || owner.endsWith("[bot]")) {
+  if (!isLogin(owner) || owner.endsWith("[bot]") || owner.toLowerCase() === GHOST) {
     process.stderr.write("trust: can't tell the repo owner. Pass --repo <owner/repo> or supply --owner <login> with offline JSON. Nothing was read.\n");
     return 2;
   }
-  if (live && argv.some((arg, i) => arg === "--owner" && argv[i + 1] !== owner)) {
+  if (live && argv.some((arg, i) => arg === "--owner" && argv[i + 1]?.toLowerCase() !== owner.toLowerCase())) {
     process.stderr.write("trust: --owner conflicts with the owner of the live repository. Nothing was read.\n");
     return 2;
   }

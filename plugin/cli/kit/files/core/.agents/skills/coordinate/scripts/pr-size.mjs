@@ -25,7 +25,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { changedPaths, gh, pages, prArgs } from "./agent-files.mjs";
-import { checkoutRoot, generated, git, trustedPullAuthor, trustedRoot } from "./pr-size-trust.mjs";
+import { checkoutRoot, generated, git, trustedPullText, trustedRoot } from "./pr-size-trust.mjs";
 
 // The isolated git, trustedRoot() and generated() live in pr-size-trust.mjs (#626); the importers of this file keep them here.
 export { generated, trustedRoot };
@@ -259,7 +259,7 @@ export function main(allArgs) {
     got = pr ? readPull(repo, pr) : readLocal(base, head);
     size = measure(got.files, generated(changedPaths(got.files), got.tree));
     if (pr && size.total >= MAX_CHANGED_LINES && got.labels.includes(EXCEPTION_LABEL)) {
-      got.body = trustedPullAuthor(repo, got.pull) ? got.pull.body ?? "" : "";
+      got.body = trustedPullText(repo, got.pull) ? got.pull.body ?? "" : "";
     }
   } catch (error) {
     console.error(`Couldn't count the size: ${String(error.stderr || error.message).trim()}`);

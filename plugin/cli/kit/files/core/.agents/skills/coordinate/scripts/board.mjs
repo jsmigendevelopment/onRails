@@ -23,7 +23,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { basename, join } from "node:path";
-import { checkoutTrust, trustedAuthor } from "../../ask/scripts/github-records.mjs";
+import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
 import { findOrphans, issueFromBranch } from "./orphans.mjs";
 
 const TYPES = ["started", "pr-opened", "review", "needs-you", "decision", "merged", "finished", "fyi", "failed"];
@@ -136,7 +136,7 @@ const labelsOf = (row) => (row.labels || []).map((l) => (typeof l === "string" ?
 function addOrphans(items, snap, t, trust) {
   for (const o of findOrphans({ issues: (snap.issues || []).filter((r) => r.comments), prs: snap.prs || [], now: t, cwd: ROOT, trust })) {
     const row = snap.issues.find((r) => r.number === o.issue);
-    const it = items.get(`i${o.issue}`) || { key: `i${o.issue}`, issue: o.issue, title: trustedAuthor(row, trust) ? row.title : undefined, ghLink: row.url, gh: true };
+    const it = items.get(`i${o.issue}`) || { key: `i${o.issue}`, issue: o.issue, title: trustedText(row, trust) ? row.title : undefined, ghLink: row.url, gh: true };
     if (!it.ask) Object.assign(it, { ask: "decision", askAt: new Date(o.since).toISOString(), askTitle: it.title, askNote: o.note });
     items.set(it.key, it);
   }
@@ -145,7 +145,7 @@ function addOrphans(items, snap, t, trust) {
 function build(events, snap) {
   const t = now().getTime();
   const trust = checkoutTrust(ROOT);
-  const titleFor = (row) => trustedAuthor(row, trust) ? row.title : undefined;
+  const titleFor = (row) => trustedText(row, trust) ? row.title : undefined;
   const items = new Map();
   const fyi = [];
   const prToIssue = new Map();
@@ -208,7 +208,7 @@ function build(events, snap) {
   }
   for (const row of snap.prs || []) {
     openPrs.add(row.number);
-    const branchIssue = !row.isCrossRepository && trustedAuthor(row, trust) ? issueFromBranch(row.headRefName) : undefined;
+    const branchIssue = trustedAuthor(row, trust) ? issueFromBranch(row.headRefName) : undefined;
     const issue = branchIssue || prToIssue.get(row.number);
     const k = issue ? `i${issue}` : `p${row.number}`;
     const it = items.get(k) || { key: k, issue, title: titleFor(row), gh: true };

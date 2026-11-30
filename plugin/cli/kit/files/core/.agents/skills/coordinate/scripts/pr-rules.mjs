@@ -25,7 +25,7 @@ import { MAX_FILES, changedPaths, gh, pages, prArgs } from "./agent-files.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
 import { SHA, localMergeBase, readablePatch, unreadReason } from "./lane-evidence.mjs";
 import { generated, markBinaries, measure, sizeProblem } from "./pr-size.mjs";
-import { trustedPullAuthor } from "./pr-size-trust.mjs";
+import { trustedPullText } from "./pr-size-trust.mjs";
 
 const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/i;
 const BRANCH = /^(?:feat|fix)\/(\d+)-[a-z0-9][a-z0-9-]*$/;
@@ -201,7 +201,7 @@ export function main(argv) {
   let marked;
   let lines;
   try {
-    body = trustedPullAuthor(repo, pull) ? pull.body ?? "" : "";
+    body = trustedPullText(repo, pull) ? pull.body ?? "" : "";
     marked = markBinaries(repo, head, files);
     lines = measure(marked, generated(changedPaths(files))).total;
   } catch (error) {

@@ -39,7 +39,7 @@
 //       insights-carry.mjs says how.
 // Format and kinds: references/insights.md. Plain Node 22, no dependencies.
 import { isLogin } from "../../ask/scripts/trust.mjs";
-import { repoTrust, trustedAuthor } from "../../ask/scripts/github-records.mjs";
+import { repoTrust, trustedText } from "../../ask/scripts/github-records.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -244,7 +244,7 @@ function harvest(args) {
   const accounts = trustedAccounts(root);
   const trust = repoTrust(repo, gh, root);
   for (const c of pages(`repos/${repo}/issues/${pr}/comments`)) {
-    if (!trustedAuthor(c, trust)) {
+    if (!trustedText(c, trust)) {
       const login = isLogin(c.user?.login) ? c.user.login : "an unknown account";
       warn(`skipped outside comment from ${login} (not read)`);
       continue;

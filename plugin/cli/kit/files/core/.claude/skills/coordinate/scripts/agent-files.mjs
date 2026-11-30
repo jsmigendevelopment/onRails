@@ -25,7 +25,7 @@
 //        (--packages maps each package.json path to { "base": text, "head": text }; null is a side without the file)
 //        verify-run --runs <json> [the flags above, for the live decision]
 // Exit 0 passes, 1 fails. No dependencies.
-import { repoTrust, trustedAuthor } from "../../ask/scripts/github-records.mjs";
+import { repoTrust, trustedText } from "../../ask/scripts/github-records.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
@@ -352,7 +352,7 @@ function fromApi(repo, pr, expected, stackText) {
   const watched = modules.length || deleted.length || changed.some(isProtected) || packageChanges(changed, packages).length;
   const fetched = watched ? pages(`repos/${repo}/issues/${pr}/comments`) : [];
   const trust = fetched.length ? repoTrust(repo, gh) : null;
-  const comments = trust ? fetched.filter((c) => trustedAuthor(c, trust)) : [];
+  const comments = trust ? fetched.filter((c) => trustedText(c, trust)) : [];
   const labels = pages(`repos/${repo}/issues/${pr}/labels`).map((l) => l.name);
   // An unchecked voter's pass is dropped; its fail fails the guard (decide, above).
   const voters = [...new Set(comments.filter((c) => verdictOf(c.body, head)).map((c) => c.user?.login).filter(Boolean))];

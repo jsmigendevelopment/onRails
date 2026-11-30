@@ -35,11 +35,11 @@ const ISSUES = [
 const PRS = [{ number: 40, title: "Issue 12", url: "https://github.com/acme/app/pull/40", headRefName: "feat/12-work", author: { login: "me" }, labels: [], isDraft: false, updatedAt: "2026-11-27T07:00:00Z" }];
 
 /** A git repo whose claimed branches have their last commits at the given times, and the sweep's two lists. */
-function project() {
+function project(remote = "https://github.com/acme/app") {
   const dir = tmp("onrails-orphans-");
   const git = (args, date) => execFileSync("git", ["-C", dir, ...args], { env: safeEnv({ GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }) });
   git(["init", "-q", "-b", "main"]);
-  git(["remote", "add", "origin", "https://github.com/acme/app"]);
+  git(["remote", "add", "origin", remote]);
   git(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "start"], "2026-11-27T05:00:00Z");
   for (const [n, at] of [[7, "2026-11-27T09:00:00Z"], [8, "2026-11-27T11:30:00Z"], [12, "2026-11-27T06:30:00Z"]]) {
     git(["checkout", "-q", "-b", `feat/${n}-work`, "main"]);
@@ -52,7 +52,7 @@ function project() {
 }
 
 const run = (dir, script, args, now = NOW) => {
-  const r = spawnSync(process.execPath, [script, ...args], { cwd: dir, encoding: "utf8", env: safeEnv({ HOME: dir, USERPROFILE: dir, CLAUDE_PROJECT_DIR: "", ONRAILS_NOW: now, ONRAILS_TRUSTED_ACCOUNTS: "me,ACME", TZ: "UTC" }) });
+  const r = spawnSync(process.execPath, [script, ...args], { cwd: dir, encoding: "utf8", env: safeEnv({ HOME: dir, USERPROFILE: dir, CLAUDE_PROJECT_DIR: "", ONRAILS_NOW: now, ONRAILS_TRUSTED_ACCOUNTS: "me", TZ: "UTC" }) });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   return r.stdout;
 };
@@ -233,4 +233,34 @@ test("AC-954-2: an outside issue opener cannot make a handoff by getting the han
   const outside = bodyHandoff(954, "outside-writer", { labels: [{ name: "handoff" }] });
   const owner = bodyHandoff(955, "acme", { labels: [{ name: "handoff" }] });
   assert.deepEqual(kinds(orphansOf(dir, [outside, owner])), [[955, "no-receipt"]]);
+});
+
+test("#968: an outside or unverified edit cannot turn a comment into an orphan receipt", () => {
+  const dir = project();
+  const handoff = comment("2026-11-27T09:00:00Z", HANDOFF_10);
+  const receipt = gotIt("2026-11-27T09:30:00Z");
+  const edit = { lastEditedAt: "2026-11-27T10:00:00Z" };
+  for (const editor of [undefined, { login: "outside-writer" }]) {
+    const row = issue(954, [], [handoff, { ...receipt, ...edit, lastEditedBy: editor }]);
+    assert.deepEqual(kinds(orphansOf(dir, [row])), [[954, "no-receipt"]]);
+  }
+  const answered = issue(954, [], [handoff, { ...receipt, ...edit, lastEditedBy: { login: "acme" } }]);
+  assert.deepEqual(orphansOf(dir, [answered]), []);
+});
+
+test("#968: GitHub origin spellings identify the owner without an explicit approval", () => {
+  for (const remote of ["https://github.com/AcMe/app.git", "git@github.com:AcMe/app.git", "ssh://git@github.com/AcMe/app.git"]) {
+    const dir = project(remote);
+    const row = bodyHandoff(954, "acme");
+    assert.deepEqual(kinds(orphansOf(dir, [row])), [[954, "no-receipt"]], remote);
+  }
+});
+
+test("#968: the board associates an approved fork PR with its issue", () => {
+  const dir = project();
+  const row = issue(12, [], [], { author: { login: "acme" } });
+  writeFileSync(join(dir, "issues.json"), JSON.stringify([row]));
+  writeFileSync(join(dir, "prs.json"), JSON.stringify([{ ...PRS[0], isCrossRepository: true }]));
+  const board = run(dir, BOARD, ["render", "--project", "app", ...lists, "--print"]);
+  assert.match(section(board, "🔍 In review"), /#12\b[^\n]*#40\b/);
 });
