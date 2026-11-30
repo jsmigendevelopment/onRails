@@ -1,0 +1,108 @@
+const DOWNLOADERS = /^(?:curl|wget|fetch|aria2c|nc|ncat|netcat|socat|irm|iwr|invoke-webrequest|invoke-restmethod|start-bitstransfer|bitsadmin)$/;
+const REMOTE = /^(?![a-z]:[\\/])(?:[a-z][\w+.-]*:\/\/|[^/\\:]*:)/i;
+const FETCH_CODE = /https?:\/\/|\b(?:fetch|urlopen|urlretrieve|Net::HTTP|URI\.open|LWP::UserAgent|HTTP::Tiny|aiohttp|httpx|requests\.|axios\.|https?\.(?:get|request|client))\b/i;
+
+const abbreviated = (arg, ...long) => arg.length > 2 && long.some((option) => option.startsWith(arg));
+const base64 = (arg) => /^-[a-z]*d[a-z]*$/i.test(arg) || abbreviated(arg, "--decode");
+const gzip = (arg) => /^-[a-z]*d[a-z]*$/.test(arg) || abbreviated(arg, "--decompress", "--uncompress");
+
+function options(args) {
+  const end = args.indexOf("--");
+  return end < 0 ? args : args.slice(0, end);
+}
+
+/** Identify network and decoder commands, including supported abbreviated decode switches. */
+export function sourceType(name, args) {
+  const flags = options(args);
+  if (DOWNLOADERS.test(name) || name === "sftp" ||
+      (/^(?:scp|rsync)$/.test(name) && args.some((arg) => REMOTE.test(arg))) ||
+      (name === "certutil" && flags.some((arg) => /^[-/]urlcache$/i.test(arg)))) return "download";
+  if ((name === "base64" && flags.some(base64)) ||
+      (name === "gzip" && flags.some(gzip)) ||
+      (name === "xxd" && flags.some((arg) => /^-[a-z]*r[a-z]*$/.test(arg))) ||
+      (name === "openssl" && flags.some((arg) => /^-(?:d|decrypt)$/.test(arg))) ||
+      (name === "certutil" && flags.some((arg) => /^[-/]decode(?:hex)?$/i.test(arg))) ||
+      /^(?:uudecode|gunzip|zcat|gzcat|\[(?:system\.)?convert\]::frombase64string)$/.test(name)) return "decode";
+  return null;
+}
+
+/** Find common fetch APIs in inline interpreter code without executing the interpreter. */
+export function fetchesInCode(args) {
+  const flags = options(args);
+  return flags.some((arg) => /^-(?:[a-z]*[ecp][a-z]*|[ecp].+)$|^--(?:eval|print)(?:=|$)/i.test(arg)) &&
+    flags.some((arg) => FETCH_CODE.test(arg));
+}
+
+const FILE = /^(?![-~])(?:[\w./\\-]|[ :])+$/;
+const URL = /^(?:https?|ftps?):\/\/[^\s{}[\]\\]+$/i;
+const FILE_REDIRECT = /^(?:0*1)?>$/;
+
+const file = (text) => FILE.test(text ?? "") && !/^\/(?:dev|proc)\//.test(text);
+const literal = (word) => word && !word.dynamic && !word.parts.length;
+
+/** Distinguish file writes for the denial hint without matching paths or deciding which bytes reach a sink. */
+export function writesDownload(name, args, redirects, op) {
+  const wgetOutput = args.findIndex((arg) => /^(?:-q*O|--output-document(?:=|$))/.test(arg));
+  const wgetFile = wgetOutput < 0 ? !op.startsWith("|") :
+    !/^(?:-q*O-|--output-document=-)$/.test(args[wgetOutput]) &&
+    (!/^(?:-q*O|--output-document)$/.test(args[wgetOutput]) || args[wgetOutput + 1] !== "-");
+  return redirects.some(({ op, word }) => /^(?:(?:0*1)?(?:>>?|>\|)|&>>?)$/.test(op) && !word.parts.length) ||
+    (name === "wget" && wgetFile) || (name === "tee" && args.some(file)) ||
+    (name === "dd" && args.some((arg) => arg.startsWith("of="))) ||
+    (name === "curl" && args.some((arg) => /^--(?:output|remote-name)(?:[-=]|$)|^-[a-z]*[oO]/i.test(arg))) ||
+    (/^(?:irm|iwr|invoke-webrequest|invoke-restmethod)$/.test(name) && args.some((arg) => /^-outfile(?::|$)/i.test(arg)));
+}
+
+function downloadToFile(name, args, redirects) {
+  if (!/^(?:curl|wget)$/.test(name) || redirects.length) return false;
+  const output = name === "curl" ? /^(?:-([fsSLq]*)(?:o(.*))?|--output(?:=(.+))?)$/ :
+    /^(?:-([q]*)(?:O(.*))?|--output-document(?:=(.+))?)$/;
+  let destination, url;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (URL.test(arg) && !url) { url = arg; continue; }
+    const match = output.exec(arg);
+    if (!match || arg === "-") return false;
+    const [, , attached, long] = match;
+    if (attached === undefined && !arg.startsWith("--")) continue;
+    if (destination) return false;
+    destination = attached || long || args[++i];
+    if (!file(destination)) return false;
+  }
+  return Boolean(url && destination);
+}
+
+function decodeToFile(name, args, redirects) {
+  const output = redirects.filter(({ op }) => FILE_REDIRECT.test(op));
+  const input = redirects.filter(({ op }) => /^0*<$/.test(op));
+  if (output.length > 1 || input.length > 1 || output.length + input.length !== redirects.length ||
+      redirects.some(({ word }) => !file(word.text))) return false;
+  const [flag, from, to, extra] = args;
+  if (name === "base64" && (/^-([dD]i?|i[dD])$/.test(flag ?? "") || abbreviated(flag ?? "", "--decode"))) {
+    return output.length === 1 && (!from || (!input.length && file(from))) && !to;
+  }
+  if (name === "xxd") {
+    const paths = args.filter((arg) => !/^-(?:r|p|rp|pr)$/.test(arg));
+    return args.some((arg) => /^-(?:r|rp|pr)$/.test(arg)) &&
+      (output.length === 1 ? paths.length <= (input.length ? 0 : 1) : !input.length && paths.length === 2) && paths.every(file);
+  }
+  if (name === "gzip") {
+    if (output.length) return /^-(?:dc|cd)$/.test(flag ?? "") && (!from || (!input.length && file(from))) && !to;
+    return !input.length && (flag === "-d" || abbreviated(flag ?? "", "--decompress", "--uncompress")) &&
+      file(from) && /\.(?:gz|tgz)$/.test(from) && !to;
+  }
+  if (redirects.length) return false;
+  if (name === "uudecode") return flag === "-o" && file(from) && (!to || file(to)) && !extra;
+  if (name === "openssl") return /^(?:enc|base64)$/.test(flag ?? "") &&
+    from === "-d" && to === "-in" && file(extra) && args[4] === "-out" && file(args[5]) && args.length === 6;
+  return false;
+}
+
+/** Allow one fully checked literal transfer or decode with a file destination. */
+export function safeSourceCommand(list, source) {
+  if (list.length !== 1) return false;
+  const [{ words, redirects, op }] = list;
+  if (!["", "\n", ";"].includes(op) || !words.every(literal) || redirects.some(({ word }) => !literal(word))) return false;
+  const [name, ...args] = words.map(({ text }) => text);
+  return source === "download" ? downloadToFile(name, args, redirects) : decodeToFile(name, args, redirects);
+}

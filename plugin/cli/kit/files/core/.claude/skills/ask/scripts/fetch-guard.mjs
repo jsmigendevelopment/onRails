@@ -1,20 +1,16 @@
 // PreToolUse for Bash. The proposed command is data: never execute it or print it.
 import { readSync } from "node:fs";
-let readShell, continuesPipe, program, executableIndex;
-let literal, readsDownloaded, recordFileWrites, runsFile;
+import { readShell } from "./fetch-guard-shell.mjs";
+import { fetchesInCode, safeSourceCommand, sourceType, writesDownload } from "./fetch-guard-sources.mjs";
+import { executableIndex, program } from "./fetch-guard-wrappers.mjs";
 
 const COMMAND_LIMIT = 64 * 1024;
 const INPUT_LIMIT = 4 * COMMAND_LIMIT;
-const DOWNLOAD = 1;
-const DECODE = 2;
-const FILE = 4;
-const DOWNLOADERS = /^(?:curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm)$/;
-const SHELLS = /^(?:sh|bash|zsh|dash|ash|hush|pwsh|powershell)$/;
+const SHELLS = /^(?:sh|bash|zsh|dash|ash|hush|ksh\d*|mksh|fish|csh|tcsh|pwsh|powershell|cmd)$/;
 const POWERSHELL = /^(?:pwsh|powershell)$/;
 const EXPRESSIONS = /^(?:eval|iex|invoke-expression)$/;
-const INTERPRETERS = /^(?:node(?:js)?|python(?:[23](?:\.\d+)?)?|perl|ruby|php)$/;
-const ASSIGN = /^([a-z_]\w*)=/i;
-const VARIABLE = /\$\{?([a-z_]\w*)\}?/gi;
+const INTERPRETERS = /^(?:node(?:js)?|python(?:[23](?:\.\d+)?)?|py|perl|ruby|php|lua(?:jit)?|deno|bun|tsx|ts-node|awk|gawk|mawk)$/;
+const SINKS = /^(?:source|\.|&|chmod|exec|xargs)$/;
 const HINTS = {
   "download-to-shell": "Download to a file and inspect it first.",
   "decode-to-shell": "Decode to a file and inspect it first.",
@@ -47,169 +43,132 @@ function callCommands(call) {
   const input = call.tool_input;
   if (!input || typeof input !== "object" || Array.isArray(input)) fail();
   const command = input.command;
-  if (typeof command === "string" && command.trim()) return readShell(checkedText(command));
+  if (typeof command === "string" && command.trim()) {
+    const powershell = /^\s*(?:&\s|\$[a-z_][\w:]*\s*=)/i.test(command);
+    return readShell(checkedText(command), powershell);
+  }
   if (!Array.isArray(command) || !command.length || command.some((arg) => typeof arg !== "string")) fail();
   checkedText(command.join("\n"));
   return [{ words: command.map(word), redirects: [], op: "" }];
 }
 
-function sourceType(name, args) {
-  if (DOWNLOADERS.test(name)) return DOWNLOAD;
-  if (name === "base64" && args.some((arg) => /^(?:--decode|-[a-zA-Z]*[dD][a-zA-Z]*)$/.test(arg))) return DECODE;
-  if (name === "xxd" && args.some((arg) => /^-r/.test(arg))) return DECODE;
-  if (name === "certutil" && args.some((arg) => /^-decode(?:hex)?$/i.test(arg))) return DECODE;
-  return /^\[convert\]::frombase64string$/i.test(name) ? DECODE : 0;
-}
+const literal = (token) => !token.dynamic && !token.parts.length;
+const PS_VALUES = /^-(?:executionpolicy|ep|inputformat|outputformat|version|workingdirectory|windowstyle|configurationname|settingsfile)$/;
+const PS_COMMAND = /^-(?:c|co|com|comm|comma|comman|command|commandwithargs|cwa)(?::|$)/;
+const PS_ENCODED = /^-(?:e|ec|en|enc|enco|encod|encode|encoded|encodedc(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?)(?::|$)/;
 
-function inlineCode(name, args) {
-  if (EXPRESSIONS.test(name)) return args.map(({ text }) => text).join(" ");
+function shellOptions(name, args) {
+  const ps = POWERSHELL.test(name);
   for (let i = 0; i < args.length; i++) {
-    const text = POWERSHELL.test(name) ? args[i].text.toLowerCase() : args[i].text;
-    if (text === "--" || !text.startsWith("-")) return null;
-    if (POWERSHELL.test(name)) {
-      if (/^-(?:e|ec|en|enc|enco|encod|encode|encoded|encodedcommand)(?::|$)/i.test(text)) return DECODE;
-      if (/^-(?:c|command)$/.test(text)) return args.slice(i + 1).map((item) => item.text).join(" ");
-      if (/^-(?:executionpolicy|ep|inputformat|outputformat|version|workingdirectory|windowstyle|configurationname)$/.test(text)) {
-        i++;
+    const text = ps ? args[i].text.toLowerCase() : args[i].text;
+    if (text === "-") return {};
+    if (!literal(args[i])) return {};
+    if (ps) {
+      if (PS_ENCODED.test(text)) return { encoded: true };
+      if (PS_COMMAND.test(text)) {
+        const colon = text.indexOf(":");
+        const code = colon >= 0 ? [word(args[i].text.slice(colon + 1)), ...args.slice(i + 1)] : args.slice(i + 1);
+        return { code };
       }
-    } else if (/^(?:-[a-z]*c[a-z]*|--command)$/.test(text)) {
-      return (args[i + 1]?.text === "--" ? args[i + 2] : args[i + 1])?.text ?? null;
+      if (PS_VALUES.test(text)) i++;
+      else if (!/^-(?:nologo|nol|noprofile|nop|noninteractive|noni|noexit|noe|sta|mta|login|interactive)$/.test(text)) return {};
+      continue;
+    }
+    if (name === "cmd" && /^\/[ck]$/i.test(text)) return { code: args.slice(i + 1) };
+    if (text === "--" || !/^(?:[-+]|\/[a-z]+$)/i.test(text)) return {};
+    if (/^--(?:rcfile|init-file|startup-file)(?:=|$)/.test(text)) {
+      if (!text.includes("=")) i++;
+      continue;
+    }
+    if (/^[+-][a-z]*[oO]$/.test(text)) { i++; continue; }
+    if (/^(?:-[a-z]*c[a-z]*|--command)$/.test(text)) {
+      const start = args[i + 1]?.text === "--" ? i + 2 : i + 1;
+      return { code: args.slice(start, start + 1) };
     }
   }
-  return null;
+  return {};
 }
 
-function taintRule(taint) {
-  if (taint & DOWNLOAD) return "download-to-shell";
-  if (taint & DECODE) return "decode-to-shell";
-  if (taint & FILE) return "download-then-run";
-  return null;
+function commandWords(words) {
+  const [first, second, ...rest] = words;
+  if (!first) return words;
+  if (!first.quoted && first.text === "&") return words.slice(1);
+  if (!first.powershell) return words;
+  const assigned = /^\$\{?[a-z_][\w:]*\}?(?:=(.*))?$/is.exec(first.text);
+  if (!assigned) return words;
+  if (assigned[1] !== undefined) return assigned[1] ? [{ ...first, text: assigned[1] }, ...words.slice(1)] : words.slice(1);
+  if (!second?.text.startsWith("=")) return words;
+  return second.text.length > 1 ? [{ ...second, text: second.text.slice(1) }, ...rest] : rest;
 }
 
-const variableKey = (token, name) => token.powershell ? `$${name.toLowerCase()}` : name;
-
-function wordTaint(token, state, depth, pipe = 0) {
-  let taint = 0;
-  for (const part of token.parts) {
-    if (part.kind === "output") continue;
-    const input = part.kind === "group" ? pipe : 0;
-    taint |= inspectList(part.list, state, depth + 1, input);
+function inspectScripts(name, args, redirects, state, depth) {
+  const shell = SHELLS.test(name);
+  const ps = POWERSHELL.test(name) || /^(?:iex|invoke-expression)$/.test(name);
+  const { code, encoded } = shell ? shellOptions(name, args) : { code: EXPRESSIONS.test(name) ? args : null };
+  if (encoded) state.decode = true;
+  if (code?.length) {
+    const script = code.map(({ text }) => text).join(" ");
+    if (script.trim()) inspectList(readShell(script, ps), state, depth + 1);
   }
-  if (token.dynamic) {
-    for (const [, name] of token.text.matchAll(VARIABLE)) taint |= state.variables.get(variableKey(token, name)) ?? 0;
+  for (const { op, word: target, body } of redirects) {
+    if (/^0*<<<$/.test(op) && (shell || INTERPRETERS.test(name))) {
+      // Dynamic substitutions have already been inspected. Literal non-shell scripts cannot be validated here.
+      if (!literal(target)) state.unreadableScript = true;
+      else if (target.text && shell) inspectList(readShell(target.text, ps), state, depth + 1);
+      else if (target.text) fail();
+    } else if (shell && /^0*<<-?$/.test(op) && body) {
+      inspectList(readShell(body, ps), state, depth + 1);
+    }
   }
-  return taint;
 }
 
-function powershellAssignment(words) {
-  const [first, second] = words;
-  const match = /^\$([a-z_]\w*)(?:=(.*))?$/is.exec(first?.text);
-  if (!match) return null;
-  const [, name, compact] = match;
-  if (!first.powershell && (compact !== undefined || second?.text !== "=")) return null;
-  if (compact === undefined && !second?.text.startsWith("=")) return null;
-  const equals = compact === undefined ? second : first;
-  const text = compact ?? second.text.slice(1);
-  const rest = words.slice(compact === undefined ? 2 : 1);
-  const rhs = { ...equals, text, dynamic: equals.dynamic && text.includes("$") };
-  return { key: variableKey(first, name), tokens: text || rhs.parts.length ? [rhs, ...rest] : rest };
-}
-
-function inspect(command, state, depth, pipe) {
+function inspect(command, state, depth) {
   const { words, redirects } = command;
-  const assignment = powershellAssignment(words);
-  const tokens = assignment?.tokens ?? words;
-  const at = executableIndex(tokens);
-  const [head, ...args] = at < 0 ? [] : tokens.slice(at);
+  const tokens = commandWords(words);
+  const wrappers = [];
+  const index = executableIndex(tokens, wrappers);
+  if (index < 0) fail();
+  const [head, ...args] = tokens.slice(index);
   const name = program(head?.text);
-  const sink = SHELLS.test(name) || INTERPRETERS.test(name) || EXPRESSIONS.test(name) || name === "source" || name === ".";
   const texts = args.map(({ text }) => text);
   const source = sourceType(name, texts);
-  const inputs = redirects.filter(({ op }) => /^0*</.test(op));
-  const values = tokens.map((token) => wordTaint(token, state, depth, pipe));
-  const redirectsTaint = inputs.reduce((taint, item) => taint | wordTaint(item.word, state, depth), 0);
-  const fileTaint = readsDownloaded(state, name, args, inputs) ? FILE : 0;
-  const incoming = pipe | redirectsTaint | fileTaint | values.reduce((taint, value) => taint | value, 0);
-  if (at < 0 && incoming) fail();
-  const grouped = head?.parts.some(({ kind }) => kind === "group");
-  if (sink || (head && !grouped && (!name || head.dynamic))) state.rule ||= taintRule(incoming);
-  if (name && runsFile(state, name, head, args, sink)) state.rule ||= "download-then-run";
-  for (const [i, token] of tokens.entries()) {
-    const env = ASSIGN.exec(token.text);
-    if (!env) break;
-    state.variables.set(env[1], values[i]);
+  const interpreter = INTERPRETERS.test(name);
+  if (source === "download" || (interpreter && fetchesInCode(texts))) state.download = true;
+  if (source === "decode") state.decode = true;
+  if (SHELLS.test(name) || interpreter || EXPRESSIONS.test(name) ||
+      [head, ...wrappers].some((token) => token && (SINKS.test(program(token.text)) || /[\\/]/.test(token.text))) ||
+      (!words[0]?.quoted && words[0]?.text === "&") ||
+      (head && !head.parts.some(({ kind }) => kind === "group") && (!literal(head) || !name))) state.sink = true;
+  if (writesDownload(name, texts, redirects, command.op)) state.writesFile = true;
+
+  for (const token of [...words, ...redirects.map(({ word: target }) => target)]) {
+    for (const { list } of token.parts) inspectList(list, state, depth + 1);
   }
-  const inline = nestedShell(name, args, state, depth, pipe) |
-    stdinScript(name, inputs, state, depth, incoming);
-  const output = source | incoming | inline;
-  recordFileWrites(state, name, args, redirects, Boolean(source & DOWNLOAD), Boolean(output & (DOWNLOAD | FILE)));
-  for (const item of redirects) {
-    if (!/^0*</.test(item.op)) wordTaint(item.word, state, depth);
-  }
-  for (const token of [...tokens, ...redirects.map(({ word: target }) => target)]) {
-    for (const part of token.parts) {
-      if (part.kind === "output") inspectList(part.list, state, depth + 1, output);
-    }
-  }
-  if (assignment) {
-    state.variables.set(assignment.key, output);
-    return 0;
-  }
-  return output;
+  inspectScripts(name, args, redirects, state, depth);
 }
 
-function nestedShell(name, args, state, depth, pipe) {
-  if (!SHELLS.test(name) && !EXPRESSIONS.test(name)) return 0;
-  const code = inlineCode(name, args);
-  if (code === DECODE) state.rule ||= "decode-to-shell";
-  if (typeof code === "string" && code) {
-    return inspectList(readShell(code, POWERSHELL.test(name) || name === "iex" || name === "invoke-expression"), state, depth + 1, pipe);
-  }
-  return 0;
-}
-
-function stdinScript(name, inputs, state, depth, incoming) {
-  const shell = SHELLS.test(name);
-  if (!shell && !INTERPRETERS.test(name)) return 0;
-  let output = 0;
-  for (const { op, word: target, body } of inputs) {
-    if (/^0*<<<$/.test(op)) {
-      if (taintRule(incoming)) continue;
-      const code = literal(target);
-      // The shell parser cannot validate a script in another interpreter's language.
-      if (code === undefined || (code && !shell)) fail();
-      if (code) output |= inspectList(readShell(code, POWERSHELL.test(name)), state, depth + 1);
-    } else if (shell && body) {
-      output |= inspectList(readShell(body, POWERSHELL.test(name)), state, depth + 1);
-    }
-  }
-  return output;
-}
-
-function inspectList(list, state, depth = 0, inherited = 0) {
+function inspectList(list, state, depth = 0) {
   if (depth > 32) fail();
-  let output = 0;
-  let pipe;
-  for (const command of list) {
-    const next = inspect(command, state, depth, pipe ?? inherited);
-    if (continuesPipe(command.op)) pipe = next;
-    else { pipe = undefined; output |= next; }
-  }
-  return output;
+  for (const command of list) inspect(command, state, depth);
 }
 
+function check(list) {
+  const state = { download: false, decode: false, sink: false, writesFile: false, unreadableScript: false };
+  inspectList(list, state);
+  if (state.sink && state.download) return state.writesFile ? "download-then-run" : "download-to-shell";
+  if (state.sink && state.decode) return "decode-to-shell";
+  if (state.unreadableScript) return "cannot-parse";
+  const source = state.download ? "download" : state.decode ? "decode" : null;
+  return source && !safeSourceCommand(list, source) ? "cannot-parse" : null;
+}
+
+let rule;
 try {
-  ({ readShell, continuesPipe } = await import("./fetch-guard-shell.mjs"));
-  ({ program, executableIndex } = await import("./fetch-guard-wrappers.mjs"));
-  ({ literal, readsDownloaded, recordFileWrites, runsFile } = await import("./fetch-guard-files.mjs"));
-  const commands = callCommands(readCall());
-  const state = { rule: null, files: new Set(), variables: new Map(), unknownFile: false };
-  inspectList(commands, state);
-  if (state.rule) {
-    process.stderr.write(`blocked ${state.rule}: ${HINTS[state.rule]}\n`);
-    process.exitCode = 2;
-  }
+  rule = check(callCommands(readCall()));
 } catch {
-  process.stderr.write(`blocked cannot-parse: ${HINTS["cannot-parse"]}\n`);
+  rule = "cannot-parse";
+}
+if (rule) {
+  process.stderr.write(`blocked ${rule}: ${HINTS[rule]}\n`);
   process.exitCode = 2;
 }

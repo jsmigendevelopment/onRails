@@ -196,7 +196,9 @@ class Reader {
       word.parts.push({ kind, list: this.list(depth + 1, ")") });
     } else if (bare && this.group(word, atHead)) {
       const open = this.text[this.at++];
-      word.parts.push({ kind: "group", list: this.list(depth + 1, open === "(" ? ")" : "}") });
+      const list = this.list(depth + 1, open === "(" ? ")" : "}");
+      if (!list.length && !word.text) unreadable();
+      word.parts.push({ kind: "group", list });
       if (!this.powershell && atHead && !word.text) word.compound = true;
     } else if (this.char === "`" && !this.powershell) {
       word.parts.push({ kind: "sub", list: this.backticks(depth) });
@@ -214,7 +216,7 @@ class Reader {
 
   group(word, atHead) {
     if (this.char === "(") {
-      if (this.powershell || (atHead && !word.text) || /^\[Convert\]::FromBase64String$/i.test(word.text)) return true;
+      if (this.powershell || (atHead && !word.text) || /^\[(?:System\.)?Convert\]::FromBase64String$/i.test(word.text)) return true;
       if (ASSIGN.test(word.text) || word.text.endsWith("=")) unreadable();
     }
     return this.char === "{" && (atHead || this.powershell) && !word.text && CONTROL.test(this.text[this.at + 1] ?? "");
@@ -237,6 +239,3 @@ class Reader {
 export function readShell(text, powershell = false) {
   return new Reader(text, powershell).list(0);
 }
-
-// Classify list separators consistently in the guard, including a final command with no separator.
-export const continuesPipe = (op) => op === "|" || op === "|&";

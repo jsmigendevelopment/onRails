@@ -1,5 +1,3 @@
-import { base } from "./procs-records.mjs";
-
 // Options that select a command from a string (for example env -S) are intentionally
 // absent. The guard cannot identify the command or its arguments in those forms.
 const WRAPPERS = {
@@ -37,7 +35,7 @@ const ASSIGN = /^[a-z_]\w*=/i;
 const DURATION = /^(?:\d+(?:\.\d*)?|\.\d+)[smhd]?$/;
 
 /** Match the invoked program across relative paths and common executable extensions. */
-export const program = (text) => base(text).toLowerCase();
+export const program = (text = "") => text.split(/[\\/]/).at(-1).replace(/\.(?:cmd|exe|ps1)$/i, "").toLowerCase();
 
 function longOption(text, { longValues = "", longFlags = "", longOptional = "" }) {
   const eq = text.indexOf("=");
@@ -75,17 +73,18 @@ function afterOptions(tokens, start, name) {
   return at;
 }
 
-/** Return the executable's word index, or -1 when a wrapper form is unsupported. */
-export function executableIndex(tokens) {
+/** Return the executable's word index and report the wrappers encountered, or -1 for unsupported options. */
+export function executableIndex(tokens, wrappers) {
   let at = 0;
   while (at < tokens.length) {
     const token = tokens[at];
     const name = program(token.text);
-    if (ASSIGN.test(token.text) || (!token.quoted && ["&", "!"].includes(token.text))) {
+    if (ASSIGN.test(token.text) || (!token.quoted && token.text === "!")) {
       at++;
       continue;
     }
     if (token.dynamic || token.parts.length || !Object.hasOwn(WRAPPERS, name)) return at;
+    wrappers.push(token);
     at = afterOptions(tokens, at + 1, name);
     if (at < 0) return -1;
     if (name === "env" || name === "sudo") {
