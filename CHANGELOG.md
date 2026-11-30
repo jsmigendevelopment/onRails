@@ -4,6 +4,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.7.7] - 2026-11-30
+
 ### Added
 
 - **Issues must pass a readiness check before building (#995).** The coordinator fills gaps in the acceptance checks or scope and records the checks that reviewers will use.
@@ -570,7 +572,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The first kit: `AGENTS.md`, skills for the product grill, the tech grill, research, the tracer-bullet pyramid, issues, model routing, the build loop, reviews and browser tests, plus templates and a guide.
 - Skills live in `.agents/skills` for Codex and are copied to `.claude/skills` for Claude Code. CI checks the copies match.
 
-[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.6...HEAD
+[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.7...HEAD
+[0.7.7]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.3...v0.7.4
