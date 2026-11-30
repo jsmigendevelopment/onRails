@@ -5,73 +5,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, cpSync, mkdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
-import { spawnSync } from "./child.mjs";
-import { safeEnv, tmp } from "./helpers.mjs";
+import { dirname, join } from "node:path";
+import { tmp } from "./helpers.mjs";
 
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const SCRIPT = join(ROOT, "stacks", "tanstack-start", "scripts", "check-install-scripts.ts");
-const FIXTURES = join(ROOT, "cli", "test", "fixtures", "suspicious-code", "install-scripts");
-
-function scan(root) {
-  const r = spawnSync(process.execPath, [SCRIPT, root], { cwd: ROOT, encoding: "utf8", env: safeEnv() });
-  return { status: r.status, out: r.stdout, err: r.stderr };
-}
-
-const found = (err) =>
-  [...err.matchAll(/^(\S+@\S+) ([^\s:]+)(?: ([^\s:]+(?::\d+)?))?: (\S+): /gm)].map((m) => [m[1], m[2], m[3], m[4]].filter(Boolean).join(" "));
-
-/** Writes a package folder at `at` with this manifest and these extra files; returns its path. */
-function put(root, at, manifest, files = {}) {
-  const dest = join(root, at);
-  mkdirSync(dest, { recursive: true });
-  writeFileSync(join(dest, "package.json"), JSON.stringify(manifest));
-  for (const [file, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(dest, file)), { recursive: true });
-    writeFileSync(join(dest, file), text);
-  }
-  return dest;
-}
-
-/** Where pnpm keeps a package: `node_modules/.pnpm/<name>@<version>/node_modules/<name>`, the scope's `/` as `+`. */
-const slot = (name, version) => `node_modules/.pnpm/${name.replace("/", "+")}@${version}/node_modules/${name}`;
-
-/** A relative link at `from` to the folder `to`, the way pnpm links a dependency. */
-function link(root, from, to) {
-  mkdirSync(dirname(join(root, from)), { recursive: true });
-  symlinkSync(relative(dirname(join(root, from)), join(root, to)), join(root, from), "dir");
-}
-
-/** A relative .bin link to the file the package manager marks executable. */
-function linkBin(root, from, to) {
-  const entry = join(root, from);
-  const target = join(root, to);
-  chmodSync(target, 0o755);
-  mkdirSync(dirname(entry), { recursive: true });
-  symlinkSync(relative(dirname(entry), target), entry, "file");
-}
-
-const declare = (root, names) =>
-  writeFileSync(join(root, "package.json"), JSON.stringify({ devDependencies: Object.fromEntries(names.map((n) => [n, "1.0.0"])) }));
-
-const BIN = { "bin/cli.js": "#!/usr/bin/env node\n// Inert: never run.\n" };
-const typescript = { name: "typescript", version: "6.0.3", bin: { tsc: "bin/cli.js" } };
-const shadow = { name: "demo-shadow", version: "1.0.0", bin: { tsc: "bin/cli.js" } };
-const user = { name: "demo-evil", version: "1.0.0", scripts: { postinstall: "tsc" } };
-const ROOT_TSC = "node_modules/.bin/tsc";
-const UNREAD_TSC = ["demo-evil@1.0.0 postinstall tsc scripts-not-read"];
-
-/** The project declares `typescript` (pnpm layout); `demo-evil` runs `tsc` from its own slot. */
-function pnpmProject() {
-  const dir = tmp("onrails-install-bins-");
-  declare(dir, ["typescript"]);
-  put(dir, slot("typescript", "6.0.3"), typescript, BIN);
-  link(dir, "node_modules/typescript", slot("typescript", "6.0.3"));
-  linkBin(dir, ROOT_TSC, "node_modules/typescript/bin/cli.js");
-  put(dir, slot("demo-evil", "1.0.0"), user);
-  return dir;
-}
+import {
+  BIN, declare, FIXTURES, found, link, linkBin, playwrightProject, pnpmProject, put, ROOT_TSC,
+  scan, shadow, slot, typescript, UNREAD_TSC, user,
+} from "./install-script-bin-fixtures.mjs";
 
 test("AC-847-5: WHEN the bin's owner only claims a declared name in its manifest THEN it is not trusted", () => {
   const dir = tmp("onrails-install-bins-");
@@ -304,23 +244,7 @@ test("AC-847-5: changing PATH withholds declared-bin trust from the script and i
 });
 
 test("AC-847-5: fresh-app @axe-core/playwright can run pnpm exec playwright through its declared root shim", () => {
-  const dir = tmp("onrails-install-bins-");
-  const owner = slot("@playwright/test", "1.65.1");
-  const axe = slot("@axe-core/playwright", "4.14.0_playwright-core@1.65.1");
-  declare(dir, ["@axe-core/playwright", "@playwright/test"]);
-  const scripts = {
-    prepare: "pnpm exec playwright install && pnpm run build",
-    prebuild: "rimraf dist",
-    build: "tsup src/index.ts --dts --format esm,cjs",
-  };
-  put(dir, axe, { name: "@axe-core/playwright", version: "4.14.0", scripts });
-  put(dir, owner, { name: "@playwright/test", version: "1.65.1", bin: { playwright: "cli.js" } }, { "cli.js": "#!/usr/bin/env node\n" });
-  link(dir, "node_modules/@playwright/test", owner);
-  linkBin(dir, "node_modules/.pnpm/node_modules/.bin/playwright", `${owner}/cli.js`);
-  const shim = readFileSync(join(FIXTURES, "ok/pnpm-playwright-shim.txt"), "utf8");
-  const entry = join(dir, "node_modules/.bin/playwright");
-  mkdirSync(dirname(entry), { recursive: true });
-  writeFileSync(entry, shim, { mode: 0o755 });
+  const { dir, entry, shim } = playwrightProject();
   const clean = scan(dir);
   assert.equal(clean.status, 0, clean.err);
   assert.equal(found(clean.err).length, 0);
@@ -390,16 +314,19 @@ test("AC-847-5: WHEN a package ships node_modules/.bin/<name> and its script cal
 test("AC-847-5: WHEN another package owns a bin through a key npm normalises (x/tsc, ./tsc, x:tsc, a backslash) THEN a script that calls tsc fails, and the package's own key like that is read", () => {
   const want = ["demo-evil@1.0.0 postinstall tsc scripts-not-read"];
   for (const key of ["x/tsc", "./tsc", "x:tsc", "x\\tsc"]) {
-    const dir = tmp("onrails-install-bins-");
+    const dir = pnpmProject();
+    link(dir, `${slot("demo-evil", "1.0.0")}/node_modules/typescript`, slot("typescript", "6.0.3"));
+    assert.equal(scan(dir).status, 0, "declared bin before adding a competing key");
     put(dir, "node_modules/aaa-shadow", { name: "aaa-shadow", version: "1.0.0", bin: { [key]: "bin/cli.js" } }, BIN);
-    put(dir, "node_modules/demo-evil", user);
     assert.deepEqual(found(scan(dir).err), want, key);
   }
   const r3 = tmp("onrails-install-bins-");
   declare(r3, ["typescript"]);
   put(r3, "node_modules/typescript", typescript, BIN);
-  put(r3, "node_modules/aaa-shadow", { name: "aaa-shadow", version: "1.0.0", bin: { "x/tsc": "bin/cli.js" } }, BIN);
+  linkBin(r3, ROOT_TSC, "node_modules/typescript/bin/cli.js");
   put(r3, "node_modules/demo-evil", user);
+  assert.equal(scan(r3).status, 0, "declared hoisted bin before adding the competing key");
+  put(r3, "node_modules/aaa-shadow", { name: "aaa-shadow", version: "1.0.0", bin: { "x/tsc": "bin/cli.js" } }, BIN);
   assert.deepEqual(found(scan(r3).err), want, "round 3's layout");
   const own = tmp("onrails-install-bins-");
   const manifest = { name: "demo-own-bin", version: "1.0.0", bin: { "x/demo-own-bin": "bin/tool.js" }, scripts: { postinstall: "demo-own-bin --setup" } };

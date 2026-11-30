@@ -8,7 +8,7 @@ export interface Manifest {
   version: string
   main?: string
   /** Bin name, as npm normalises it, to the file it runs (no prototype, so `toString` is no bin). */
-  bin: Record<string, string>
+  bin: Record<string, BinFile>
   /** `directories.bin` when there is no `bin`: every file in that folder becomes a bin, and the folder is not read. */
   binDir?: string
   /** The scripts, with no prototype. */
@@ -64,15 +64,21 @@ function binEntries(name: string, bin: unknown): [string, unknown][] {
     })
 }
 
+interface BinFile {
+  file: string
+  raw: string
+}
+
 /** The file npm links for a bin target: `/bin/tool`, `../bin/tool`, `bin\\tool` and `.\\bin\\tool` are all `bin/tool`. */
 const binTargetPath = (file: string): string => posix.join('/', file.replace(/\\/g, '/')).slice(1)
 
-function binsOf(name: string, bin: unknown): Record<string, string> {
-  const found: Record<string, string> = Object.create(null) as Record<string, string>
-  for (const [key, file] of binEntries(name, bin)) {
+function binsOf(name: string, bin: unknown): Record<string, BinFile> {
+  const found: Record<string, BinFile> = Object.create(null) as Record<string, BinFile>
+  for (const [key, raw] of binEntries(name, bin)) {
+    if (typeof raw !== 'string') continue
     const as = binName(String(key))
-    const target = typeof file === 'string' ? binTargetPath(file) : ''
-    if (as && target) found[as] = target
+    const file = binTargetPath(raw)
+    if (as && file) found[as] = { file, raw }
   }
   return found
 }
@@ -111,11 +117,11 @@ export function readManifest(dir: string): Manifest | null | undefined {
  * What a manifest's bins say a script's `word` runs: the file it names, or `folder` when `directories.bin` makes every
  * file there a bin. Names compare without case too, since a macOS disk finds `tsc` for `TSC`.
  */
-export function binTarget(m: Manifest, word: string): { file: string } | { folder: string } | undefined {
-  if (Object.hasOwn(m.bin, word)) return { file: m.bin[word] as string }
+export function binTarget(m: Manifest, word: string): BinFile | { folder: string } | undefined {
+  if (Object.hasOwn(m.bin, word)) return m.bin[word]
   const want = word.toLowerCase()
   const match = Object.keys(m.bin).find((name) => name.toLowerCase() === want)
-  if (match !== undefined) return { file: m.bin[match] as string }
+  if (match !== undefined) return m.bin[match]
   return m.binDir === undefined ? undefined : { folder: m.binDir }
 }
 

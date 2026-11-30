@@ -7,6 +7,7 @@ import { lstatSync, readFileSync, realpathSync, type Stats } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 
 import { binOnPath, declaredNames } from './install-bins.ts'
+import { declaredCommands } from './install-command-trust.ts'
 import { analyse, type Step } from './install-targets.ts'
 import {
   agrees,
@@ -60,7 +61,7 @@ interface Context {
   pkg: string
   modules: string
   declared: ReadonlySet<string>
-  pathChanged?: boolean
+  lookupUnproven?: boolean
   /** Why a package manager config file the package ships, or one above it, stops the scan (install-walk.ts). */
   config?: string
 }
@@ -69,7 +70,7 @@ interface State {
   findings: InstallFinding[]
   files: Set<string>
   words: Set<string>
-  /** Whether each visited script was reached with a modified PATH. */
+  /** Whether each visited script was reached without a proven command lookup. */
   scripts: Map<string, boolean>
   tooMany: boolean
 }
@@ -162,8 +163,20 @@ function readFile(ctx: Context, st: State, label: string, word: string): void {
     finding(ctx, st, label, f.rule, f.message, `${rel}:${f.line}`)
 }
 
-function runBin(ctx: Context, st: State, label: string, word: string, fetches: boolean): void {
-  if (fetches)
+function runBin(
+  ctx: Context,
+  st: State,
+  label: string,
+  word: string,
+  fetches: boolean,
+  canTrust: boolean,
+): void {
+  // Only a literal command with a verified installed owner can use the declared-bin exception.
+  const onPath =
+    !fetches || canTrust
+      ? binOnPath(ctx.modules, ctx.dir, word, canTrust ? ctx.declared : undefined)
+      : undefined
+  if (fetches && onPath?.kind !== 'declared')
     return unread(
       ctx,
       st,
@@ -181,11 +194,8 @@ function runBin(ctx: Context, st: State, label: string, word: string, fetches: b
       'the script runs a bin from the folder directories.bin names, which the scan does not read',
       word,
     )
-  // Read the caller's own code. A second package's bin passes only when the unchanged lookup path proves
-  // it runs the declared package's own bin (install-bins.ts).
-  const onPath = binOnPath(ctx.modules, ctx.dir, word, ctx.pathChanged ? undefined : ctx.declared)
-  if (onPath.kind === 'own') readFile(ctx, st, label, onPath.file)
-  else if (onPath.kind === 'other')
+  if (onPath?.kind === 'own') readFile(ctx, st, label, onPath.file)
+  if (onPath?.kind === 'other')
     unread(
       ctx,
       st,
@@ -193,12 +203,13 @@ function runBin(ctx: Context, st: State, label: string, word: string, fetches: b
       'the script runs a bin of another installed package, or a .bin entry the package ships, which the scan does not read',
       word,
     )
+  else if (/[\\/]/.test(word)) readFile(ctx, st, label, word)
 }
 
 function followScript(ctx: Context, st: State, label: string, name: string, depth: number): void {
   const seen = st.scripts.get(name)
-  if (seen !== undefined && (seen || !ctx.pathChanged)) return
-  st.scripts.set(name, ctx.pathChanged === true)
+  if (seen !== undefined && (seen || !ctx.lookupUnproven)) return
+  st.scripts.set(name, ctx.lookupUnproven === true)
   const text = ctx.manifest.scripts[name]
   if (typeof text !== 'string')
     return unread(
@@ -215,14 +226,21 @@ function followScript(ctx: Context, st: State, label: string, name: string, dept
   }
 }
 
-function handle(ctx: Context, st: State, label: string, step: Step, depth: number): void {
-  if (step.kind === 'path') return
+function handle(
+  ctx: Context,
+  st: State,
+  label: string,
+  step: Step,
+  depth: number,
+  bins: ReadonlySet<string> | undefined,
+): void {
   if (step.kind === 'unread') return unread(ctx, st, label, `the script ${step.why}`)
   if (step.kind === 'file') return readFile(ctx, st, label, step.word)
-  if (step.kind === 'bin') return runBin(ctx, st, label, step.word, step.fetches === true)
+  if (step.kind === 'bin')
+    return runBin(ctx, st, label, step.word, step.fetches === true, bins?.has(step.word) === true)
   const has = typeof ctx.manifest.scripts[step.name] === 'string'
   if (has || !step.fallback) return followScript(ctx, st, `${label}>${step.name}`, step.name, depth)
-  if (step.fallback === 'bin') return runBin(ctx, st, label, step.name, false)
+  if (step.fallback === 'bin') return runBin(ctx, st, label, step.name, false, false)
   readFile(ctx, st, label, step.name)
 }
 
@@ -233,8 +251,10 @@ function walk(ctx: Context, st: State, label: string, text: string, depth: numbe
   // The label has no code extension, so the text is read as unknown-language: every rule but the loose ones.
   for (const f of scanText(`${ctx.pkg}#${label}`, text)) finding(ctx, st, label, f.rule, f.message)
   const steps = analyse(text)
-  const scriptContext = steps.some((step) => step.kind === 'path') ? { ...ctx, pathChanged: true } : ctx
-  for (const step of steps) handle(scriptContext, st, label, step, depth)
+  const canTrust = ctx.declared.size > 0 && !ctx.lookupUnproven
+  const bins = canTrust && !steps.some((step) => step.kind === 'unread') ? declaredCommands(text) : undefined
+  const scriptContext = canTrust && !bins ? { ...ctx, lookupUnproven: true } : ctx
+  for (const step of steps) handle(scriptContext, st, label, step, depth, bins)
 }
 
 function scanLifecycle(ctx: Context, script: string, text: string): InstallFinding[] {

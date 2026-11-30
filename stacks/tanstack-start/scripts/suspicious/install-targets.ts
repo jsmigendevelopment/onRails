@@ -2,7 +2,7 @@
 // off to (`npm run build`), and the commands it starts. A small shell reader, not a shell: it splits on `&&`, `||`,
 // `;`, `|`, `&` and new lines, strips quotes, and looks at the first word of each command. A word it cannot pin down
 // (a variable, a pattern, a package it would fetch) is a step that says so, never one that is skipped.
-import { envClearsPath, envSteps, MODULE_FLAGS, moduleStep } from './install-env.ts'
+import { envSteps, MODULE_FLAGS, moduleStep } from './install-env.ts'
 import { baseName, isWrapper, skipAssignments, wrapperFlags } from './install-wrappers.ts'
 
 export type Step =
@@ -10,7 +10,6 @@ export type Step =
   | { kind: 'script'; name: string; fallback?: 'bin' | 'file' }
   | { kind: 'bin'; word: string; fetches?: boolean }
   | { kind: 'unread'; why: string }
-  | { kind: 'path' }
 
 export interface Token {
   value: string
@@ -54,16 +53,6 @@ const PM_BUILTINS = new Set([
   'cache', 'store', 'fetch', 'import', 'patch', 'patch-commit', 'approve-builds', 'ci', 'cit',
 ]) // prettier-ignore
 const INLINE_FLAGS = new Set(['-e', '--eval', '-p', '--print', '-c'])
-const PATH_BUILTINS = new Set([
-  'unset',
-  'export',
-  'read',
-  'local',
-  'typeset',
-  'declare',
-  'setenv',
-  'unsetenv',
-])
 
 const unread = (why: string): Step => ({ kind: 'unread', why })
 
@@ -253,7 +242,6 @@ function headSteps(tokens: Token[], i: number): Step[] {
   const args = tokens.slice(i + 1)
   const name = baseName(word)
   const own: Step[] = word.includes('/') ? [{ kind: 'file', word }] : []
-  if (PATH_BUILTINS.has(name) && args.some((arg) => /^path$/i.test(arg.value))) own.push({ kind: 'path' })
   if (elsewhere(name, args))
     return [
       unread(
@@ -270,7 +258,7 @@ function headSteps(tokens: Token[], i: number): Step[] {
     interpreter(NODE_LIKE.has(name) ? 'node' : SHELLS.has(name) ? name : 'other', args, out)
     return out
   }
-  return word.includes('/') ? own : [...own, { kind: 'bin', word }]
+  return word.includes('/') ? own : [{ kind: 'bin', word }]
 }
 
 function commandSteps(tokens: Token[]): Step[] {
@@ -278,25 +266,23 @@ function commandSteps(tokens: Token[]): Step[] {
   // (`env FOO=$X npm ...`) it is split into words and one can be the command (#898): fail closed, still read the rest.
   let i = skipAssignments(tokens, 0)
   let splitValue = false
-  const wrapperSteps: Step[] = []
+  const wrapperFiles: Step[] = []
   while (isWrapper(tokens[i]?.value ?? '')) {
     const wrapper = tokens[i] as Token
     if (wrapper.dynamic) return [unread('starts a command whose name it cannot tell')]
-    if (wrapper.value.includes('/')) wrapperSteps.push({ kind: 'file', word: wrapper.value })
+    if (wrapper.value.includes('/')) wrapperFiles.push({ kind: 'file', word: wrapper.value })
     const after = wrapperFlags(wrapper.value, tokens, i + 1)
     if (after === null)
       return [
-        ...wrapperSteps,
+        ...wrapperFiles,
         unread('runs a command in another folder or from a string through a wrapper flag'),
       ]
     const next = skipAssignments(tokens, after)
-    if (baseName(wrapper.value) === 'env' && envClearsPath(tokens.slice(i + 1, after)))
-      wrapperSteps.push({ kind: 'path' })
     if (tokens.slice(after, next).some((t) => t.dynamic)) splitValue = true
     i = next
   }
   const dynamicValue = splitValue ? [unread('passes a variable whose value it cannot tell to a wrapper')] : []
-  return [...wrapperSteps, ...dynamicValue, ...headSteps(tokens, i)]
+  return [...wrapperFiles, ...dynamicValue, ...headSteps(tokens, i)]
 }
 
 /** Every step an install script's text leads to. Nothing is run. */

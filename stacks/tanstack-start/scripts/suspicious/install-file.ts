@@ -19,7 +19,8 @@ export function readInstallText(path: string, limit: number): string | undefined
         length += count
       }
       if (length !== opened.size) return undefined
-      return new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length))
+      // Preserve a BOM so a shim with extra bytes cannot match the captured template.
+      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, length))
     } finally {
       closeSync(fd)
     }
