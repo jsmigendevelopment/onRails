@@ -5,7 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { rules } from "./pr-rules-fakes.mjs";
+import { put } from "./helpers.mjs";
+import { checkout, git, HEAD, rules } from "./pr-rules-fakes.mjs";
 import { unbranched } from "./full-branch-scan.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
@@ -62,10 +63,81 @@ test("AC-847-3: WHEN a changed text file has no patch to read THEN the lane chec
   assert.equal(none.status, 0);
   assert.match(none.stdout, /^Lane: risky\b.*src\/a\.ts/m, "the unread file is named");
   assert.match(none.stdout, /pr-security/);
-  // #878: what has nothing to hide stays standard.
-  assert.doesNotMatch(lane([["docs/a.md", 10, 5]]).stdout, /Lane:/, "prose with no patch");
-  assert.doesNotMatch(lane([["img/a.png", 0, 0]]).stdout, /Lane:/, "a file with no changed lines");
+  const png = lane([["img/a.png", 0, 0]]);
+  assert.equal(png.status, 0, png.stderr);
+  assert.doesNotMatch(png.stdout, /Lane:/, "a file with no changed lines");
   assert.match(lane([["app/allowed-domains.txt", 3, 0]]).stdout, /^Lane: risky\b/m, "the domain list with no patch");
+});
+
+test("AC-860-2: WHEN a changed prose file has no patch THEN the lane check puts it in the risky lane", () => {
+  const prose = lane([["docs/a.md", 10, 5]]);
+  assert.equal(prose.status, 0, prose.stderr);
+  assert.match(prose.stdout, /^Lane: risky\b.*docs\/a\.md/m);
+});
+
+for (const [kind, blank] of [["an empty", ""], ["a whitespace-only", " \t\r\n"]]) {
+  test(`#878: a changed text file with ${kind} patch is risky`, () => {
+    const result = lane([["src/a.ts", 1, 0, "", "modified", blank]]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^Lane: risky\b.*src\/a\.ts/m);
+  });
+}
+
+test("#878: a zero-count rename with no patch is risky unless its blob is proved identical", () => {
+  const dir = checkout();
+  const oldPath = "src/a.ts", newPath = "src/b.ts";
+  const before = "const a = 1;\n", after = "const a = 2;\n";
+  put(dir, oldPath, before);
+  git(dir, "add", oldPath);
+  git(dir, "commit", "-qm", "original file");
+  const fork = git(dir, "rev-parse", "HEAD").trim();
+  git(dir, "mv", oldPath, newPath);
+  git(dir, "commit", "-qm", "rename");
+  const same = git(dir, "rev-parse", "HEAD").trim();
+  put(dir, newPath, after);
+  git(dir, "commit", "-qam", "edit renamed file");
+  const different = git(dir, "rev-parse", "HEAD").trim();
+  // The target branch also has the new text. Only the merge base has the old text.
+  git(dir, "switch", "--detach", "-q", fork);
+  put(dir, oldPath, after);
+  git(dir, "commit", "-qam", "edit on base");
+  const base = git(dir, "rev-parse", "HEAD").trim();
+
+  for (const [head, baseSha, content, risky, firstBaseSha = baseSha] of [
+    [different, base, after, true],
+    [same, HEAD, before, true],
+    [same, base, before, false],
+    [same, base, before, true, fork],
+  ]) {
+    const pull = (sha) => ({
+      body: "Closes #5", head: { ref: "feat/5-rename", sha: head }, base: { sha },
+      changed_files: 1, additions: 0, deletions: 0,
+    });
+    const result = rules({
+      dir, args: ["9", "--repo", "acme/app", "--head", head],
+      api: {
+        "repos/acme/app/pulls/9": { sequence: [pull(firstBaseSha), pull(baseSha)] },
+        "repos/acme/app/pulls/9/files": [{
+          filename: newPath, previous_filename: oldPath, status: "renamed", additions: 0, deletions: 0,
+          sha: git(dir, "rev-parse", `${head}:${newPath}`).trim(),
+        }],
+        [`repos/acme/app/contents/${newPath}?ref=${head}`]: {
+          type: "file", size: content.length, encoding: "base64", content: Buffer.from(content).toString("base64"),
+        },
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    if (risky) assert.match(result.stdout, /^Lane: risky\b.*src\/b\.ts/m);
+    else assert.doesNotMatch(result.stdout, /Lane:/);
+    assert.equal(result.calls.split("\n").filter((line) => line.includes("/contents/")).length, 1);
+  }
+});
+
+test("#878: the coordinator documents unread text as a risky lane trigger", () => {
+  const text = read(".agents/skills/coordinate/SKILL.md");
+  const rule = text.split("\n").find((line) => line.includes("**The risky lane**"));
+  assert.match(rule ?? "", /changed text file with no patch to read/);
+  assert.match(rule ?? "", /rename with no patch whose blob identity can't be proved/);
 });
 
 test("AC-847-3: WHEN coordinate reads the lane check THEN its step sends a risky lane to pr-security", () => {
