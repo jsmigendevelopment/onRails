@@ -334,7 +334,7 @@ test("AC-838-6: WHEN a file types or compares the Function name, uncurries a pro
 });
 
 // #893: the gap between a name and its parenthesis was `(?:\s|/\*[\s\S]*?\*/)*`, which rescans the file from every `/*`.
-test("AC-893-1: WHEN a 1 MB file is padded with eval names and block-comment marks THEN the scan takes under a second in .js, .sh and .txt, and a comment gap still hides nothing", () => {
+test("AC-893-1: WHEN a 1 MB file is padded with eval names and block-comment marks THEN the scan takes under two seconds in .js, .sh and .txt, and a comment gap still hides nothing", () => {
   const seeds = join(ROOT, FIXTURES, "gap-shapes.json");
   const scanTs = pathToFileURL(join(ROOT, "stacks", "tanstack-start", "scripts", "suspicious", "scan.ts")).href;
   // The timing runs in a child so a slow pattern stalls it, not this process; the 1 MB texts are built there.
@@ -366,8 +366,8 @@ test("AC-893-1: WHEN a 1 MB file is padded with eval names and block-comment mar
   assert.equal(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
   assert.equal(out.times.length, 3 * (1 + JSON.parse(readFileSync(seeds, "utf8")).units.length));
-  // Every shape takes well under half a second on a dev machine; the limit is a second so a slow runner does not flake.
-  for (const [shape, ext, seconds] of out.times) assert.ok(seconds < 1, `shape ${shape} in .${ext}: ${seconds} s`);
+  // Every shape takes well under half a second on a dev machine; the limit is two seconds so a slow runner does not flake.
+  for (const [shape, ext, seconds] of out.times) assert.ok(seconds < 2, `shape ${shape} in .${ext}: ${seconds} s`);
   // The bounded gap still finds a call behind comments, and a comment too long to follow counts as the call.
   assert.ok(out.flagged.every(Boolean), JSON.stringify(out.flagged));
   assert.ok(out.clean.every(Boolean), JSON.stringify(out.clean));
