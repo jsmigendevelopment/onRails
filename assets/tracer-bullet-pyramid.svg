@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" font-family="system-ui, -apple-system, Segoe UI, sans-serif" fill="#0f1020">
   <title>The tracer-bullet pyramid</title>
-  <desc>Pass 1 covers every slice thinly, pass 2 deepens the core and key support, and pass 3 polishes the core.</desc>
+  <desc>Works makes every slice tryable. Real deepens the core and key support. Ready polishes the core and checks release readiness. Gates between passes inform the next pass.</desc>
   <defs>
     <linearGradient id="bg" x2="1" y2="1">
       <stop stop-color="#fff8ef"/><stop offset=".56" stop-color="#f7f7fb"/>
@@ -19,7 +19,7 @@
   <ellipse cx="760" cy="85" rx="197" ry="82" fill="url(#warm)"/>
   <path d="M30 32h4v38h-4z" fill="url(#brand)"/>
   <text x="47" y="48" font-size="27" font-weight="780" letter-spacing="-.65">The tracer-bullet pyramid</text>
-  <text x="48" y="75" font-size="16" fill="#55566b">Each thin slice goes through schema, API and UI. Each pass up is narrower and deeper.</text>
+  <text x="48" y="75" font-size="16" fill="#55566b">A thin step cuts through the screen, logic and data it needs. Each pass is narrower and deeper.</text>
   <rect x="24.5" y="103.5" width="511" height="260" rx="18" fill="#ffffff" fill-opacity=".54" stroke="#e4e4ee"/>
   <path d="M271 119v223M265 119v223" fill="none" stroke="#7c3aed" stroke-opacity=".22" stroke-width="1.2"/>
   <g>
@@ -58,11 +58,11 @@
     <text x="571" y="298">Pass 1 · Works</text>
   </g>
   <g font-size="15" fill="#55566b">
-    <text x="571" y="182">Polish the core and finish the hardest work.</text>
+    <text x="571" y="182">Polish the core and check release readiness.</text>
     <text x="571" y="251">Go deeper on the core and key support.</text>
     <text x="571" y="320">Build a thin, end-to-end version of each slice.</text>
   </g>
   <circle cx="48" cy="393" r="4" fill="#b45309"/>
-  <text x="61" y="399" font-size="15" fill="#55566b">Gate between passes. The core gets the most passes and the strongest models.</text>
+  <text x="61" y="399" font-size="15" fill="#55566b">A pass gate audits the work and shapes the next pass.</text>
   <text x="61" y="420" font-size="15" fill="#55566b">Supporting slices stop once they serve the core.</text>
 </svg>
