@@ -29,21 +29,32 @@ export function measureScanGrowth(sample, small, large, baseline) {
   return times;
 }
 
+const WARMUP_RUNS = 3;
+const MIN_BATCH_CPU = 5_000;
+const MAX_BATCH = 65_536;
+
 function warmedSample(scan, text, now) {
   let count = 1;
-  const sample = () => {
+  const run = () => {
     const start = now();
     for (let i = 0; i < count; i++) scan(text);
     return now() - start;
   };
-  // A host parser can skip a whole input. Aim for several 1 ms CPU ticks on agentbox,
-  // and recheck short batches since a cold scan can be much slower than the warmed path.
-  let elapsed = sample();
-  while (count < 4096 && (elapsed < 5_000 || (elapsed < 20_000 && sample() < 5_000))) {
-    count *= 2;
-    elapsed = sample();
-  }
-  return () => sample() / count;
+  // A sample under 5 ms of CPU, or a 0 or non-finite reading, is not a measurement: grow the
+  // batch and sample again. A cold scan is far slower than the warmed one, so the batch must
+  // be sized on warmed runs, and the last calibration sample must itself reach 5 ms.
+  const batch = () => {
+    for (;;) {
+      const elapsed = run();
+      if (Number.isFinite(elapsed) && elapsed >= MIN_BATCH_CPU) return elapsed;
+      assert.ok(count < MAX_BATCH, `scan stayed under ${MIN_BATCH_CPU} µs of CPU at ${count} scans per sample`);
+      count *= 2;
+    }
+  };
+  for (let i = 0; i < WARMUP_RUNS; i++) run();
+  batch();
+  batch();
+  return () => batch() / count;
 }
 
 /** Warms both sizes and reports CPU time per scan, including for inputs faster than a clock tick. */
