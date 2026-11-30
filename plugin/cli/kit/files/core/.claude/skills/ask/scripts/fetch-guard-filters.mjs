@@ -1,19 +1,10 @@
 const PLAIN_FILTERS = /^(?:jq|grep|egrep|fgrep|head|tail|uniq|wc|cut|tr|cat)$/;
 const RESERVED = /^(?:if|then|else|elif|fi|for|while|until|do|done|case|esac)$/;
 const URL = /^(?:https?|ftps?):\/\/[^\s{}[\]\\]+$/i;
-const FILE = /^(?![-~]|\/\/)[\w./-]+$/;
 const literal = (word) => !word.dynamic && !word.parts.length;
 
-function safeFile(path) {
-  if (!FILE.test(path)) return false;
-  const segments = path.split("/").filter((segment) => segment && segment !== ".");
-  return segments.length > 0 && !segments.includes("..") &&
-    (!path.startsWith("/") || !["dev", "proc", "sys"].includes(segments[0]));
-}
-
-function writesText(command) {
-  return command.redirects.length === 1 && /^(?:0*1)?>>?$/.test(command.redirects[0].op) &&
-    literal(command.redirects[0].word) && safeFile(command.redirects[0].word.text);
+function discardsOutput({ op, word }) {
+  return /^(?:(?:\d+)?(?:>>?|>\|)|&>>?)$/.test(op) && literal(word) && word.text === "/dev/null";
 }
 
 function fetchesToStdout(words) {
@@ -148,16 +139,15 @@ function safeFilter(words) {
 
 const endsList = (op) => ["", "\n", ";"].includes(op);
 
-/** Allow literal stdout fetches only to a file or an isolated chain of text filters. */
+/** Allow literal stdout fetches through an isolated chain of text filters. */
 export function safeFetchOutput(list) {
-  if (!list.length) return false;
+  if (list.length < 2) return false;
   const [first, ...filters] = list;
+  if (first.op !== "|" || !first.redirects.every(discardsOutput)) return false;
   if (!first.words.every(literal) || !fetchesToStdout(first.words)) return false;
-  if (!filters.length) return endsList(first.op) && writesText(first);
-  if (first.op !== "|" || first.redirects.length) return false;
   return filters.every((stage, i) => {
     const last = i === filters.length - 1;
     return (last ? endsList(stage.op) : stage.op === "|") &&
-      (!stage.redirects.length || (last && writesText(stage))) && safeFilter(stage.words);
+      stage.redirects.every(discardsOutput) && safeFilter(stage.words);
   });
 }

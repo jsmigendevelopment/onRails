@@ -6,7 +6,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
-- The command guard allows literal fetch output through supported text filters, standalone file redirects, and plain shell loops and conditionals while retaining the download-and-run denials (#1037).
+- The command guard allows literal fetch pipelines through supported text filters with output to stdout or `/dev/null`. It also allows plain shell loops and conditionals while retaining the download-and-run denials (#1037).
 
 ### Added
 
