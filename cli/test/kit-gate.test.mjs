@@ -1,0 +1,263 @@
+import assert from "node:assert/strict";
+import { cpSync, existsSync, mkdirSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { execFileSync, spawn, spawnSync } from "./child.mjs";
+import { fake, put, safeEnv, tmp } from "./helpers.mjs";
+
+const SCRIPTS = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts", import.meta.url));
+const LINUX = { skip: process.platform !== "linux" && "the kit gate uses Linux flock", timeout: 30_000 };
+const GIT = "/usr/bin/git";
+const MARKERS = [".git", ".agents", ".codex"];
+
+const CHECK = `
+import assert from "node:assert/strict";
+import { existsSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+export function check(step) {
+  const { HOME, TMPDIR, XDG_CACHE_HOME, TMP, TEMP, GATE_FIXTURE_TOKEN } = process.env;
+  assert.equal(TMP, TMPDIR);
+  assert.equal(TEMP, TMPDIR);
+  const gate = dirname(dirname(TMPDIR));
+  assert.match(gate, /[\\/]onrails-gate-/);
+  for (const dir of [TMPDIR, HOME, XDG_CACHE_HOME, gate]) {
+    assert.equal(statSync(dir).mode & 0o777, 0o700);
+    for (const marker of [".git", ".agents", ".codex"]) assert.equal(existsSync(join(dir, marker)), false);
+  }
+  assert.equal(process.umask(), 0o022);
+  assert.equal(GATE_FIXTURE_TOKEN, undefined);
+  writeFileSync(join(TMPDIR, "probe"), "");
+  assert.equal(statSync(join(TMPDIR, "probe")).mode & 0o777, 0o644);
+  process.stdout.write("fixture " + step + "\\n");
+}
+`;
+
+const git = (dir, ...args) => execFileSync(GIT, args, {
+  cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: safeEnv({
+    GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
+    GIT_AUTHOR_NAME: "Gate fixture", GIT_AUTHOR_EMAIL: "gate@example.invalid",
+    GIT_COMMITTER_NAME: "Gate fixture", GIT_COMMITTER_EMAIL: "gate@example.invalid",
+  }),
+}).trim();
+
+function snapshot(dir, parent) {
+  git(dir, "add", "-A");
+  return git(dir, "commit-tree", git(dir, "write-tree"), "-m", "gate fixture", ...(parent ? ["-p", parent] : []));
+}
+
+function fixtureRoot() {
+  const root = tmp("onrails-kit-gate-");
+  const shared = realpathSync("/tmp"), parent = realpathSync(dirname(root));
+  if (parent !== shared && !parent.startsWith(shared + sep)) return root;
+  const previous = process.env.TMPDIR;
+  try {
+    process.env.TMPDIR = "/var/tmp";
+    return tmp("onrails-kit-gate-");
+  } finally {
+    if (previous === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
+  }
+}
+
+function fixture({ files = {}, baseline = {}, lock } = {}) {
+  const root = fixtureRoot();
+  const dir = join(root, "source"), parent = join(root, "runs"), callerTemp = join(root, "caller-temp");
+  const home = join(root, "caller-home"), bin = join(root, "bin");
+  for (const path of [dir, parent, home, callerTemp]) mkdirSync(path, { mode: 0o700 });
+  lock ??= join(root, "lock");
+  if (!existsSync(lock)) mkdirSync(lock);
+  const scripts = join(root, "runner", "scripts");
+  mkdirSync(scripts, { recursive: true });
+  for (const name of ["gate.mjs", "gate-tests.mjs", "gate-process.mjs"]) cpSync(join(SCRIPTS, name), join(scripts, name));
+  put(root, "runner/references/gate-baseline.json", JSON.stringify(baseline));
+  put(root, "runner/run.mjs", `import { main } from "./scripts/gate.mjs";
+process.exitCode = await main(process.argv.slice(2), { lockDirectory: ${JSON.stringify(lock)} });`);
+  git(dir, "init", "-q", "-b", "main");
+  const baseFiles = {
+    ".gitignore": "cli/kit/\nignored.txt\n",
+    "package.json": '{"type":"module"}',
+    "cli/package.json": JSON.stringify({ type: "module", scripts: {
+      bundle: "node bundle.mjs", "bundle:check": "node ../scripts/check.mjs bundle-check",
+      "versions:check": "node ../scripts/check.mjs versions-check", "readme:check": "node ../scripts/check.mjs readme-check",
+    } }),
+    "cli/bundle.mjs": 'import { check } from "../scripts/check.mjs"; check("main bundle");',
+    "scripts/check.mjs": CHECK + '\nif (process.argv[2]) check(process.argv[2]);',
+    "scripts/sync-skills.mjs": 'import { check } from "./check.mjs"; check("sync");',
+    "cli/test/safe-path-preload.mjs": "",
+    "cli/test/basic.test.mjs": 'import { test } from "node:test"; test("cli basic", () => process.stdout.write("GATE PASS forged\\n"));',
+    "cli/test/gate-acs.test.mjs": 'import { test } from "node:test"; test("cli timing", () => {});',
+    "evals/test/basic.test.mjs": 'import { test } from "node:test"; test("eval basic", () => {});',
+  };
+  for (const [file, body] of Object.entries(baseFiles)) put(dir, file, body);
+  const base = snapshot(dir);
+  git(dir, "update-ref", "refs/heads/main", base);
+  const head = {
+    "cli/bundle.mjs": `import { check } from "../scripts/check.mjs";
+import { mkdirSync, writeFileSync } from "node:fs";
+check("head bundle"); mkdirSync("kit"); writeFileSync("kit/manifest.json", "{}");`,
+    "head.txt": "head\n",
+    ...files,
+  };
+  for (const [file, body] of Object.entries(head)) put(dir, file, body);
+  const sha = snapshot(dir, base);
+  git(dir, "reset", "--hard", "-q", base);
+  const env = safeEnv({
+    HOME: home, TMPDIR: callerTemp, TMP: callerTemp, TEMP: callerTemp, XDG_CACHE_HOME: join(home, ".cache"),
+    ONRAILS_GATE_DIR: parent, GATE_FIXTURE_TOKEN: "fixture-secret",
+  }, { bins: [bin] });
+  return { root, dir, parent, callerTemp, home, bin, lock, sha, env };
+}
+
+function command(f, umask) {
+  return ["sh", ["-c", 'umask "$1"; shift; exec "$@"', "sh", umask, process.execPath, join(f.root, "runner/run.mjs"), f.sha],
+    { cwd: f.dir, env: f.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 25_000, maxBuffer: 2 * 1024 * 1024 }];
+}
+
+const run = (f, umask = "022") => spawnSync(...command(f, umask));
+
+function pass(f, result) {
+  assert.equal(result.stdout, `GATE PASS ${f.sha}\n`, result.stderr || result.error?.message);
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stderr, /fixture-secret/);
+  assert.deepEqual(readdirSync(f.parent), []);
+}
+
+function fail(f, result, why) {
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, new RegExp(`^GATE FAIL ${f.sha} [^\\n]+\\n$`));
+  assert.match(result.stdout, why);
+  assert.deepEqual(readdirSync(f.parent), []);
+}
+
+test("AC-996-1: stray repo markers in caller temp and cache leave results unchanged", LINUX, () => {
+  const f = fixture();
+  const clean = run(f);
+  pass(f, clean);
+  for (const path of [f.callerTemp, join(f.home, ".cache")]) {
+    for (const marker of MARKERS) mkdirSync(join(path, marker), { recursive: true });
+  }
+  const polluted = run(f);
+  pass(f, polluted);
+  assert.equal(polluted.stdout, clean.stdout);
+  assert.match(polluted.stderr, /GATE PASS forged/);
+  assert.match(polluted.stderr, /Totals: 3 tests, 3 passed, 0 failed/);
+  assert.match(polluted.stderr, /fixture head bundle[\s\S]*CLI tests[\s\S]*CLI timing tests[\s\S]*evals/);
+  assert.doesNotMatch(polluted.stderr, /fixture main bundle/);
+  for (const step of ["bundle-check", "readme-check", "sync", "versions-check"]) {
+    assert.match(polluted.stderr, new RegExp(`fixture ${step}`));
+  }
+});
+
+test("AC-996-2: caller umask 002 still gives the gate private folders and umask 022", LINUX, () => {
+  const f = fixture();
+  pass(f, run(f, "002"));
+});
+
+test("gate checks disable system Git config and allow private global config", LINUX, () => {
+  const f = fixture({ files: {
+    "evals/test/basic.test.mjs": `import assert from "node:assert/strict";
+import { test } from "node:test";
+test("check Git config environment", () => {
+  assert.equal(process.env.GIT_CONFIG_NOSYSTEM, "1");
+  assert.equal(process.env.GIT_CONFIG_GLOBAL, undefined);
+});`,
+  } });
+  pass(f, run(f));
+});
+
+test("AC-996-3: dirty worktrees before or after the checks fail and name each file", LINUX, () => {
+  const before = fixture();
+  put(before.dir, "untracked/a", "first");
+  put(before.dir, "untracked/b", "second");
+  put(before.dir, "package.json", "{}");
+  let result = run(before);
+  fail(before, result, /dirty before/);
+  for (const path of ["untracked/a", "untracked/b", "package.json"]) assert.ok(result.stderr.includes(path));
+  assert.doesNotMatch(result.stderr, /fixture head bundle/);
+
+  const after = fixture({ files: {
+    "scripts/sync-skills.mjs": `import { writeFileSync, symlinkSync } from "node:fs";
+writeFileSync("untracked.txt", "after"); writeFileSync("ignored.txt", "after");
+writeFileSync("head.txt", "changed"); symlinkSync(${JSON.stringify(before.dir)}, "outside");`,
+  } });
+  result = run(after);
+  fail(after, result, /dirty after/);
+  for (const path of ["untracked.txt", "ignored.txt", "head.txt", "outside"]) assert.ok(result.stderr.includes(path));
+  assert.ok(existsSync(join(before.dir, "untracked/a")));
+
+  const fresh = fixture();
+  fake(fresh.bin, "git", `#!/bin/sh
+${GIT} "$@" || exit "$?"
+case " $* " in
+  *" worktree add "*)
+    for arg do previous=\$\{last:-\}; last=$arg; done
+    printf '%s' before >"$previous/dirty-at-checkout.txt" ;;
+esac
+`);
+  result = run(fresh);
+  fail(fresh, result, /dirty before/);
+  assert.match(result.stderr, /dirty-at-checkout\.txt/);
+});
+
+test("AC-996-4: the checked-in baseline reports a known failure and the gate names any new failure", LINUX, () => {
+  const known = `import { test } from "node:test";
+test("parent", async (t) => {
+  await t.test("known example", () => { throw new Error("known"); });
+});`;
+  const baseline = { "cli/test/failure.test.mjs > parent > known example": "Documented fixture failure" };
+  const first = fixture({ baseline, files: { "cli/test/failure.test.mjs": known } });
+  let result = run(first);
+  pass(first, result);
+  assert.match(result.stderr, /^also fails on main \(baseline\): cli\/test\/failure\.test\.mjs > parent > known example \(Documented fixture failure\)$/m);
+  assert.match(result.stderr, /Totals: 5 tests, 3 passed, 2 failed/);
+
+  const mixed = fixture({ baseline, files: { "cli/test/failure.test.mjs": known + 'test("new example", () => { throw new Error("new"); });' } });
+  result = run(mixed);
+  fail(mixed, result, /new example/);
+  assert.match(result.stderr, /^also fails on main \(baseline\): cli\/test\/failure\.test\.mjs > parent > known example \(Documented fixture failure\)$/m);
+});
+
+function start(f, marker) {
+  const child = spawn(...command(f, "022"));
+  let stdout = "", stderr = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
+  let ready;
+  const reached = new Promise((done) => { ready = done; });
+  child.stderr.setEncoding("utf8").on("data", (chunk) => {
+    stderr += chunk;
+    if (stderr.includes(marker)) ready(true);
+  });
+  const done = new Promise((resolve) => child.on("close", (status) => {
+    ready(false);
+    resolve({ status, stdout, stderr });
+  }));
+  return { reached, done, log: () => stderr };
+}
+
+test("AC-996-5: the second gate waits for the gate already running", LINUX, async () => {
+  const control = tmp("onrails-gate-control-");
+  const release = join(control, "release");
+  const first = fixture({ files: { "cli/bundle.mjs": `
+import { existsSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+import { check } from "../scripts/check.mjs";
+check("holding gate");
+while (!existsSync(${JSON.stringify(release)})) await delay(25);` } });
+  const second = fixture({ lock: first.lock });
+  const running = start(first, "fixture holding gate");
+  let waiting;
+  try {
+    if (!await running.reached) assert.fail((await running.done).stderr);
+    waiting = start(second, "Waiting for gate lock");
+    assert.ok(await waiting.reached);
+    await delay(250);
+    assert.doesNotMatch(waiting.log(), /Acquired gate lock/);
+    assert.deepEqual(readdirSync(second.parent), []);
+  } finally {
+    writeFileSync(release, "");
+  }
+  pass(first, await running.done);
+  pass(second, await waiting.done);
+});

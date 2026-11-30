@@ -4,6 +4,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **The coordinator can run the full kit check on one exact commit (#996).** The gate builds in a private checkout, runs timing tests serially, and reports reviewed baseline failures by name.
+
 ## [0.7.6] - 2026-11-30
 
 ### Fixed
