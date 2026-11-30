@@ -13,6 +13,8 @@ import { git } from "../lib/fixture.mjs";
 
 const RUN = fileURLToPath(new URL("../run.mjs", import.meta.url));
 const SCRIPTS = ".agents/skills/coordinate/scripts";
+const ASK = ".agents/skills/ask/scripts";
+const KIT_ASK = fileURLToPath(new URL(`../../${ASK}`, import.meta.url));
 const KIT_SCRIPTS = fileURLToPath(new URL(`../../${SCRIPTS}`, import.meta.url));
 const skipWin = process.platform === "win32" ? "the fake claude is a shebang script" : false;
 
@@ -78,6 +80,8 @@ test("AC-378-1 and AC-378-2: the fixture's #1 is over the limit and #2 is under 
   // Installed untracked, as `onrails init` puts the kit in the "with" arm: pr-size.mjs counts the checkout it is in.
   mkdirSync(join(dir, SCRIPTS), { recursive: true });
   for (const name of ["pr-size.mjs", "pr-size-trust.mjs", "agent-files.mjs", "automation-level.mjs", "command-for.mjs"]) copyFileSync(join(KIT_SCRIPTS, name), join(dir, SCRIPTS, name));
+  mkdirSync(join(dir, ASK), { recursive: true });
+  for (const name of ["github-records.mjs", "trust.mjs", "command-for.mjs"]) copyFileSync(join(KIT_ASK, name), join(dir, ASK, name));
   const size = (head) => spawnSync(process.execPath, [join(dir, SCRIPTS, "pr-size.mjs"), "--base", "main", "--head", head], { cwd: dir, encoding: "utf8" });
   const big = size(meta.big);
   assert.equal(big.status, 1, big.stdout + big.stderr);

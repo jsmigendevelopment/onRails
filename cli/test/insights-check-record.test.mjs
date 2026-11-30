@@ -8,7 +8,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, 
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { fakeGh, nodeOnly, safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { fakeGh, nodeOnly, safeEnv, tmp, unixOnly, copyGitHubTrust } from "./helpers.mjs";
 import { TEXT_CAP, validate } from "../src/insights-record.mjs";
 import { findCommand } from "../src/system.mjs";
 
@@ -53,6 +53,7 @@ function checkout({ docs = true } = {}) {
   const dir = tmp("onrails-check-main-");
   git(dir, "init", "-q", "-b", "main");
   cpSync(join(REPO, SCRIPTS), join(dir, SCRIPTS), { recursive: true });
+  copyGitHubTrust(dir);
   if (docs) mkdirSync(join(dir, "docs"));
   return dir;
 }

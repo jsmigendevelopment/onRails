@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { fake, fakeGh, safeEnv, tmp } from "./helpers.mjs";
+import { fake, fakeGh, safeEnv, tmp, copyGitHubTrust } from "./helpers.mjs";
 import { findCommand } from "../src/system.mjs";
 import { dayFolder, fileName, validate } from "../src/insights-record.mjs";
 
@@ -59,6 +59,7 @@ export function setup() {
   git(root, "clone", "-q", "remote.git", "main");
   const dir = join(root, "main");
   cpSync(join(REPO, SCRIPTS), join(dir, SCRIPTS), { recursive: true });
+  copyGitHubTrust(dir);
   return { root, dir, seed: join(root, "seed") };
 }
 
@@ -75,7 +76,7 @@ export function run(dir, args, api = {}, { env = {}, logGitEnv = false, raw = fa
   for (const name of ["claude", "codex"]) fake(join(ghDir, "bin"), name, `#!/bin/sh\necho "${name} $*" >> '${log}'\n`);
   const envLog = join(ghDir, "git-env.log");
   if (logGitEnv) fake(join(ghDir, "bin"), "git", `#!/bin/sh\n{ echo "git $*"; env | grep '^GIT_' | sort; echo; } >> '${envLog}'\nexec '${findCommand("git")}' "$@"\n`);
-  const gh = fakeGh(ghDir, { user: { login: ME, id: ME_ID }, ...api }, { ...GIT_ENV, ONRAILS_NOW: NOW, ...env });
+  const gh = fakeGh(ghDir, { user: { login: ME, id: ME_ID }, "repos/acme/app": { owner: { login: ME } }, ...api }, { ...GIT_ENV, ONRAILS_NOW: NOW, HOME: dir, USERPROFILE: dir, ONRAILS_TRUSTED_ACCOUNTS: "review-bot,Review-Bot,review-bot-new,qa-bot", ...env });
   const r = spawnSync(process.execPath, [join(dir, SCRIPTS, "insights.mjs"), ...args], { cwd: dir, encoding: "utf8", env: gh.env });
   assert.equal(existsSync(log) ? readFileSync(log, "utf8") : "", "", "no claude or codex call");
   return { ...r, calls: gh.calls(), gitEnv: existsSync(envLog) ? readFileSync(envLog, "utf8") : "" };

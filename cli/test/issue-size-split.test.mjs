@@ -16,9 +16,10 @@ const template = read(".agents/skills/issues/templates/slice.md");
 
 // An issue body written from the template, with its Size line filled in.
 const body = (size) => template.replace(/^\*\*Size:\*\*.*$/m, `**Size:** ${size}`);
-const issue = (number, size, title = `Issue ${number}`) => ({ number, title, body: body(size) });
+const author = { login: "fixture-owner" };
+const issue = (number, size, title = `Issue ${number}`) => ({ number, title, body: body(size), author });
 const run = (args, input, cwd = tmp()) =>
-  spawnSync(process.execPath, [SCRIPT, ...args], { cwd, input, encoding: "utf8", env: safeEnv() });
+  spawnSync(process.execPath, [SCRIPT, ...args], { cwd, input, encoding: "utf8", env: safeEnv({ HOME: cwd, USERPROFILE: cwd, ONRAILS_TRUSTED_ACCOUNTS: author.login }) });
 
 test("AC-375-1: WHEN an issue is split THEN the parent's Size line names its children and the check passes it", () => {
   assert.match(skill, /The parent's Size line becomes `Size: split into #<child>, #<child>`/);

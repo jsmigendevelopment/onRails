@@ -7,7 +7,7 @@ import { cpSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSyn
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "./child.mjs";
-import { safeEnv, tmp } from "./helpers.mjs";
+import { safeEnv, tmp, copyGitHubTrust } from "./helpers.mjs";
 import { validate } from "../src/insights-record.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
@@ -28,6 +28,7 @@ function repo({ level = "full", scripts = true } = {}) {
   mkdirSync(join(dir, "docs"));
   writeFileSync(join(dir, "docs", "stack.md"), `# Stack\n\n## Automation level\n\n- **Level:** ${level}\n`);
   if (scripts) cpSync(join(REPO, SCRIPTS), join(dir, SCRIPTS), { recursive: true });
+  if (scripts) copyGitHubTrust(dir);
   return dir;
 }
 

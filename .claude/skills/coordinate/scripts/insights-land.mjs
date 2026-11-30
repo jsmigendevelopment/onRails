@@ -26,6 +26,7 @@ import { join } from "node:path";
 import { gh, pages } from "./agent-files.mjs";
 import { RECORDS_TITLE, dayFolder, fileName, validate } from "./insights-record.mjs";
 import { exceptionReason } from "./pr-size.mjs";
+import { trustedPullText } from "./pr-size-trust.mjs";
 
 const BASE = "main";
 /** Records wait for a batch (#748): land when this many are pending, or the oldest is this old, or with --now. An AI pick. */
@@ -195,7 +196,10 @@ function oldestMinutes(root, files) {
 /** The open records pull requests gh's own login opened in `repo`, oldest first. */
 const openRecordsPulls = (repo) => {
   const me = ownLogin();
-  return pages(`repos/${repo}/pulls?state=open&per_page=100`).filter((p) => !notRecordsPull(p, me)).sort((a, b) => a.number - b.number);
+  const mine = pages(`repos/${repo}/pulls?state=open&per_page=100`).filter((p) => !notRecordsPull(p, me));
+  if (!mine.length) return mine;
+  if (mine.some((p) => !trustedPullText(repo, p))) throw new Error("The records pull request was opened by an unapproved account");
+  return mine.sort((a, b) => a.number - b.number);
 };
 
 /** The held line (#748). An open records pull request is only looked up when origin has a branch for one: no API call otherwise. */
@@ -251,6 +255,7 @@ function verify(root, repo, pr) {
   };
   const why = notRecordsPull(pull, ownLogin());
   if (why) refuse(why);
+  if (!trustedPullText(repo, pull)) refuse("its author is outside the trusted list");
   const sha = fetchHead(root, pull);
   const bad = badFiles(root, sha);
   for (const [path, reason] of bad) warn(`${path}: ${reason}`);

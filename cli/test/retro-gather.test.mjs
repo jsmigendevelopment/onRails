@@ -30,13 +30,13 @@ function modelWatch() {
   return { bin, log };
 }
 
-const run = (args, { dir, bin } = {}) => spawnSync(process.execPath, [GATHER, ...args], { cwd: dir, encoding: "utf8", env: safeEnv({}, { bins: bin ? [bin] : [] }) });
+const run = (args, { dir, bin } = {}) => spawnSync(process.execPath, [GATHER, ...args], { cwd: dir, encoding: "utf8", env: safeEnv({ ONRAILS_TRUSTED_ACCOUNTS: "owner" }, { bins: bin ? [bin] : [] }) });
 
 /** One insights record through the real writer, at `at`, in the repo `dir`. */
 const record = (dir, at, kind, ...fields) => execFileSync(process.execPath, [WRITER, "write", kind, ...fields], { cwd: dir, encoding: "utf8", env: safeEnv({ ONRAILS_NOW: at, ...GIT_ENV }) });
 
-const pr = (number, title, createdAt, mergedAt, closedAt = mergedAt, additions = 10, deletions = 0) => ({ number, title, createdAt, mergedAt, closedAt, additions, deletions });
-const label = (name) => ({ labels: [{ name }] });
+const pr = (number, title, createdAt, mergedAt, closedAt = mergedAt, additions = 10, deletions = 0) => ({ number, user: { login: "owner" }, title, createdAt, mergedAt, closedAt, additions, deletions });
+const label = (name) => ({ author: { login: "owner" }, labels: [{ name }] });
 
 /** The window 2026-11-28 (UTC): three commits, two merges, one open pull request, one closed unmerged, and the records. */
 function busyRepo() {
