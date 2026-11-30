@@ -169,8 +169,8 @@ test("AC-698-1: the update skill's pull request steps run the CLI from a temp fo
 test("#954: the cached update plan counts only open records from trusted authors", () => {
   const dir = project({ stack: FULL });
   const home = tmp("onrails-home-");
-  execFileSync("git", ["init", "-q"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
-  execFileSync("git", ["remote", "add", "origin", "https://github.com/owner/app.git"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", ["init", "-q"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: safeEnv() });
+  execFileSync("git", ["remote", "add", "origin", "https://github.com/owner/app.git"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: safeEnv() });
   const now = "2026-11-30T02:40:00Z";
   put(home, ".onrails/latest.json", JSON.stringify({ checkedAt: now, latest: "0.8.0" }));
   const outside = { login: "outside-writer" };
@@ -204,8 +204,8 @@ test("#968: latest still waits on an existing owner update PR when origin or Git
   const prs = [pr("chore/4-update-onrails")];
   const script = join(dir, SCRIPT);
   assert.equal(cachedPlan(dir, script, prs).action, "wait");
-  execFileSync("git", ["init", "-q"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
-  execFileSync("git", ["remote", "add", "origin", "https://github.com/owner/app.git"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", ["init", "-q"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: safeEnv() });
+  execFileSync("git", ["remote", "add", "origin", "https://github.com/owner/app.git"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: safeEnv() });
   assert.equal(cachedPlan(dir, script, prs, { PATH: nodeOnly() }).action, "wait");
 });
 

@@ -222,7 +222,7 @@ function main(args) {
     const github = args.length === 1 && args[0] === "--github";
     all = github || !args.length ? fromStdin() : args.map(fromFile);
   } catch (error) {
-    console.error(`check-issue-size: expected a JSON list of issues with number, title, body, labels and author on stdin, or issue files (${error.message}).`);
+    console.error(`check-issue-size: expected a JSON list of issues with number, title, body and labels on stdin, each with its author, or issue files (${error.message}).`);
     return 2;
   }
   const issues = all.filter((issue) => !issue.done);

@@ -17,7 +17,7 @@ const OUTSIDE = { login: "outside-writer", type: "User" };
 
 function gate(name, args, api, stack) {
   const cwd = tmp();
-  const created = spawnSync("git", ["init", "-q"], { cwd, encoding: "utf8" });
+  const created = spawnSync("git", ["init", "-q"], { cwd, encoding: "utf8", env: safeEnv() });
   assert.equal(created.status, 0, created.stderr);
   if (stack) put(cwd, "docs/stack.md", stack);
   const gh = fakeGh(tmp(), {
