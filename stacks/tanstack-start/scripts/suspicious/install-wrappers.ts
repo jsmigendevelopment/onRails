@@ -119,7 +119,7 @@ export const isWrapper = (word: string): boolean => SPECS.has(baseName(word))
 /** The index after the `NAME=value` words that start at `from`. */
 export function skipAssignments(tokens: Token[], from: number): number {
   let i = from
-  while (/^[A-Za-z_]\w*=/.test(tokens[i]?.value ?? '')) i++
+  while (/^[A-Za-z_]\w*\+?=/.test(tokens[i]?.value ?? '')) i++
   return i
 }
 

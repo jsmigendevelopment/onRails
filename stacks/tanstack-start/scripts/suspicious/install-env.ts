@@ -49,5 +49,18 @@ function configEnv(tokens: Token[]): Step[] {
 
 /** Every step the environment words of one command lead to. */
 export function envSteps(tokens: Token[]): Step[] {
-  return [...configEnv(tokens), ...nodeOptions(tokens)]
+  const changesPath = tokens.some((t) => /^PATH\+?=/i.test(t.value))
+  return [...(changesPath ? [{ kind: 'path' } as const] : []), ...configEnv(tokens), ...nodeOptions(tokens)]
+}
+
+/** The env wrapper can clear PATH, even without a PATH assignment. */
+export function envClearsPath(flags: Token[]): boolean {
+  return flags.some(({ value }, i) => {
+    if (value === '-' || /^-[0vi]*i/.test(value)) return true
+    if (/^-[0vi]*upath$/i.test(value)) return true
+    const [flag = '', attached] = value.split('=', 2)
+    if (flag.startsWith('--i') && '--ignore-environment'.startsWith(flag)) return true
+    const unset = /^-[0vi]*u$/.test(flag) || (flag.startsWith('--u') && '--unset'.startsWith(flag))
+    return unset && /^path$/i.test(attached ?? flags[i + 1]?.value ?? '')
+  })
 }

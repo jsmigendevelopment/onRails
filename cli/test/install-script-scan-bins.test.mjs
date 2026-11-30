@@ -4,7 +4,7 @@
 // manifest here is inert: the bins print nothing and no address appears.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
@@ -43,13 +43,24 @@ function link(root, from, to) {
   symlinkSync(relative(dirname(join(root, from)), join(root, to)), join(root, from), "dir");
 }
 
+/** A relative .bin link to the file the package manager marks executable. */
+function linkBin(root, from, to) {
+  const entry = join(root, from);
+  const target = join(root, to);
+  chmodSync(target, 0o755);
+  mkdirSync(dirname(entry), { recursive: true });
+  symlinkSync(relative(dirname(entry), target), entry, "file");
+}
+
 const declare = (root, names) =>
   writeFileSync(join(root, "package.json"), JSON.stringify({ devDependencies: Object.fromEntries(names.map((n) => [n, "1.0.0"])) }));
 
-const BIN = { "bin/cli.js": "// Inert: never run.\n" };
+const BIN = { "bin/cli.js": "#!/usr/bin/env node\n// Inert: never run.\n" };
 const typescript = { name: "typescript", version: "6.0.3", bin: { tsc: "bin/cli.js" } };
 const shadow = { name: "demo-shadow", version: "1.0.0", bin: { tsc: "bin/cli.js" } };
 const user = { name: "demo-evil", version: "1.0.0", scripts: { postinstall: "tsc" } };
+const ROOT_TSC = "node_modules/.bin/tsc";
+const UNREAD_TSC = ["demo-evil@1.0.0 postinstall tsc scripts-not-read"];
 
 /** The project declares `typescript` (pnpm layout); `demo-evil` runs `tsc` from its own slot. */
 function pnpmProject() {
@@ -57,6 +68,7 @@ function pnpmProject() {
   declare(dir, ["typescript"]);
   put(dir, slot("typescript", "6.0.3"), typescript, BIN);
   link(dir, "node_modules/typescript", slot("typescript", "6.0.3"));
+  linkBin(dir, ROOT_TSC, "node_modules/typescript/bin/cli.js");
   put(dir, slot("demo-evil", "1.0.0"), user);
   return dir;
 }
@@ -172,6 +184,7 @@ test("AC-847-5: WHEN a script runs the bin of a package the project declares THE
   const hoisted = tmp("onrails-install-bins-");
   declare(hoisted, ["typescript"]);
   put(hoisted, "node_modules/typescript", typescript, BIN);
+  linkBin(hoisted, ROOT_TSC, "node_modules/typescript/bin/cli.js");
   put(hoisted, "node_modules/demo-evil", user);
   assert.equal(scan(hoisted).status, 0, "hoisted");
   put(hoisted, "node_modules/demo-evil/node_modules/demo-shadow", shadow, BIN);
@@ -179,6 +192,169 @@ test("AC-847-5: WHEN a script runs the bin of a package the project declares THE
   const none = tmp("onrails-install-bins-");
   put(none, "node_modules/demo-evil", user);
   assert.equal(scan(none).status, 0, "no installed package owns tsc: a system command, read by the text rules");
+});
+
+test("AC-847-5: a parent .bin shadows a nearer link to the declared package", () => {
+  const dir = pnpmProject();
+  const parent = "node_modules/outer/node_modules";
+  const caller = `${parent}/demo-evil`;
+  const copy = `${parent}/typescript`;
+  put(dir, "node_modules/outer", { name: "outer", version: "1.0.0" });
+  put(dir, caller, user);
+  link(dir, `${caller}/node_modules/typescript`, slot("typescript", "6.0.3"));
+  put(dir, copy, { ...typescript, version: "5.0.0" }, BIN);
+  linkBin(dir, `${parent}/.bin/tsc`, `${copy}/bin/cli.js`);
+  const r = scan(dir);
+  assert.equal(r.status, 1);
+  assert.deepEqual(found(r.err), UNREAD_TSC);
+});
+
+test("AC-847-5: the .bin under an intervening scope can shadow the root bin", () => {
+  const dir = pnpmProject();
+  const scope = "node_modules/@scope";
+  put(dir, `${scope}/caller`, { ...user, name: "@scope/caller" }, BIN);
+  linkBin(dir, `${scope}/node_modules/.bin/tsc`, `${scope}/caller/bin/cli.js`);
+  const r = scan(dir);
+  assert.equal(r.status, 1);
+  assert.deepEqual(found(r.err), ["@scope/caller@1.0.0 postinstall tsc scripts-not-read"]);
+});
+
+test("AC-847-5: the root bin must run the declared package's exact bin file", async (t) => {
+  for (const kind of ["wrong owner", "missing", "broken", "wrong file", "non-executable"]) {
+    await t.test(kind, () => {
+      const dir = pnpmProject();
+      const nested = "node_modules/other/node_modules/typescript";
+      const declaredBin = "node_modules/typescript/bin/cli.js";
+      unlinkSync(join(dir, ROOT_TSC));
+      if (kind === "wrong owner") {
+        put(dir, "node_modules/other", { name: "other", version: "1.0.0" });
+        put(dir, nested, typescript, BIN);
+        linkBin(dir, ROOT_TSC, `${nested}/bin/cli.js`);
+      } else if (kind === "broken") {
+        symlinkSync("../missing", join(dir, ROOT_TSC), "file");
+      } else if (kind === "wrong file") {
+        writeFileSync(join(dir, "node_modules/typescript/bin/other.js"), BIN["bin/cli.js"]);
+        linkBin(dir, ROOT_TSC, "node_modules/typescript/bin/other.js");
+      } else if (kind === "non-executable") {
+        symlinkSync("../typescript/bin/cli.js", join(dir, ROOT_TSC), "file");
+        chmodSync(join(dir, declaredBin), 0o644);
+      }
+      const r = scan(dir);
+      assert.equal(r.status, 1);
+      assert.deepEqual(found(r.err), UNREAD_TSC);
+    });
+  }
+});
+
+test("AC-847-5: a declared package whose bin points outside its own folder is not trusted", async (t) => {
+  for (const withLink of [true, false]) {
+    await t.test(withLink ? "root bin links the outside file" : "no root bin", () => {
+      const dir = tmp("onrails-install-bins-");
+      declare(dir, ["tool"]);
+      put(dir, "node_modules/tool", { name: "tool", version: "1.0.0", bin: { tl: "../elsewhere/cli.js" } });
+      put(dir, "node_modules/elsewhere", { name: "elsewhere", version: "1.0.0" }, { "cli.js": BIN["bin/cli.js"] });
+      if (withLink) linkBin(dir, "node_modules/.bin/tl", "node_modules/elsewhere/cli.js");
+      put(dir, "node_modules/user", { name: "user", version: "1.0.0", scripts: { postinstall: "tl" } });
+      const r = scan(dir);
+      assert.equal(r.status, 1);
+      assert.deepEqual(found(r.err), ["user@1.0.0 postinstall tl scripts-not-read"]);
+    });
+  }
+});
+
+test("AC-847-5: a root package link to a nested same-name copy cannot confer trust", async (t) => {
+  for (const parent of ["node_modules/other", slot("typescript", "6.0.3")]) {
+    await t.test(parent, () => {
+      const dir = tmp("onrails-install-bins-");
+      const nested = `${parent}/node_modules/typescript`;
+      declare(dir, ["typescript"]);
+      put(dir, parent, { name: "other", version: "1.0.0" });
+      put(dir, nested, typescript, BIN);
+      link(dir, "node_modules/typescript", nested);
+      linkBin(dir, ROOT_TSC, "node_modules/typescript/bin/cli.js");
+      put(dir, "node_modules/demo-evil", user);
+      const r = scan(dir);
+      assert.equal(r.status, 1);
+      assert.deepEqual(found(r.err), UNREAD_TSC);
+    });
+  }
+});
+
+test("AC-847-5: changing PATH withholds declared-bin trust from the script and its hand-offs", async (t) => {
+  for (const [postinstall, label] of [
+    ["PATH=./bin:$PATH tsc", "postinstall"],
+    ["export PATH=./bin:$PATH; tsc", "postinstall"],
+    ["PATH=./bin:$PATH npm run build", "postinstall>build"],
+    ["npm run build && npm run wrap", "postinstall>wrap>build"],
+    ["PATH+=:./bin; tsc", "postinstall"],
+    ["unset PATH; tsc", "postinstall"],
+    ["env -i tsc", "postinstall"],
+    ["env -uPATH tsc", "postinstall"],
+  ]) {
+    await t.test(postinstall, () => {
+      const dir = pnpmProject();
+      const scripts = { postinstall, build: "tsc", wrap: "PATH=./bin:$PATH npm run build" };
+      const caller = put(dir, slot("demo-evil", "1.0.0"), { ...user, scripts }, { "bin/tsc": "#!/bin/sh\n" });
+      chmodSync(join(caller, "bin/tsc"), 0o755);
+      const r = scan(dir);
+      assert.equal(r.status, 1);
+      assert.deepEqual(found(r.err), [`demo-evil@1.0.0 ${label} tsc scripts-not-read`]);
+    });
+  }
+});
+
+test("AC-847-5: fresh-app @axe-core/playwright can run pnpm exec playwright through its declared root shim", () => {
+  const dir = tmp("onrails-install-bins-");
+  const owner = slot("@playwright/test", "1.65.1");
+  const axe = slot("@axe-core/playwright", "4.14.0_playwright-core@1.65.1");
+  declare(dir, ["@axe-core/playwright", "@playwright/test"]);
+  const scripts = {
+    prepare: "pnpm exec playwright install && pnpm run build",
+    prebuild: "rimraf dist",
+    build: "tsup src/index.ts --dts --format esm,cjs",
+  };
+  put(dir, axe, { name: "@axe-core/playwright", version: "4.14.0", scripts });
+  put(dir, owner, { name: "@playwright/test", version: "1.65.1", bin: { playwright: "cli.js" } }, { "cli.js": "#!/usr/bin/env node\n" });
+  link(dir, "node_modules/@playwright/test", owner);
+  linkBin(dir, "node_modules/.pnpm/node_modules/.bin/playwright", `${owner}/cli.js`);
+  const shim = readFileSync(join(FIXTURES, "ok/pnpm-playwright-shim.txt"), "utf8");
+  const entry = join(dir, "node_modules/.bin/playwright");
+  mkdirSync(dirname(entry), { recursive: true });
+  writeFileSync(entry, shim, { mode: 0o755 });
+  const clean = scan(dir);
+  assert.equal(clean.status, 0, clean.err);
+  assert.equal(found(clean.err).length, 0);
+  // A shim's target comment is metadata. The command in its body still has to agree.
+  const wrong = shim.replace("/@playwright/test/cli.js' \"$@\"", "/@playwright/test/other.js' \"$@\"");
+  writeFileSync(entry, wrong);
+  const altered = scan(dir);
+  assert.equal(altered.status, 1);
+  assert.deepEqual(found(altered.err), ["@axe-core/playwright@4.14.0 prepare playwright scripts-not-read"]);
+});
+
+test("AC-847-5: root declarations require a bounded regular UTF-8 manifest with string dependencies", async (t) => {
+  const valid = '{"devDependencies":{"typescript":"6.0.3"}}';
+  for (const [kind, content] of [
+    ["null version", '{"devDependencies":{"typescript":null}}'],
+    ["invalid sibling group", '{"dependencies":[],"devDependencies":{"typescript":"6.0.3"}}'],
+    ["invalid sibling version", '{"dependencies":{"other":5},"devDependencies":{"typescript":"6.0.3"}}'],
+    ["invalid UTF-8", Buffer.concat([Buffer.from('{"description":"'), Buffer.from([0xff]), Buffer.from('",'), Buffer.from(valid.slice(1))])],
+    ["oversized", valid + " ".repeat(2 * 1024 * 1024)],
+    ["symlink", valid],
+  ]) {
+    await t.test(kind, () => {
+      const dir = pnpmProject();
+      const manifest = join(dir, "package.json");
+      if (kind === "symlink") {
+        unlinkSync(manifest);
+        writeFileSync(join(dir, "linked.json"), content);
+        symlinkSync("linked.json", manifest, "file");
+      } else writeFileSync(manifest, content);
+      const r = scan(dir);
+      assert.equal(r.status, 1);
+      assert.deepEqual(found(r.err), UNREAD_TSC);
+    });
+  }
 });
 
 const TOOL = readFileSync(join(FIXTURES, "fail/target-own-bin/bin/tool.js"), "utf8");

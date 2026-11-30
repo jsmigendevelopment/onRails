@@ -1,25 +1,25 @@
-// What a bin name in an install script could run (#874). npm and pnpm put bins on a script's PATH from the package's
-// own folder upward (`<folder>/node_modules/.bin`, then each `node_modules` above it; pnpm's hidden hoisted folder
-// comes last). The scan reads only the package's own code, so any other installed package that owns the name on that
-// path, and any `.bin` entry below the project's own that is not a link to the package's own file, is code it cannot
-// read. Reads folders, links and manifests only: nothing here runs or imports a package.
-import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
-import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+// What a bin name in an install script could run (#874, #875). A dependency's bin is unread unless the
+// root link or shim proves it runs a declared package's own bin and no nearer .bin can shadow it.
+import { accessSync, constants, readdirSync, realpathSync, statSync } from 'node:fs'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 
-import { agrees, binTarget, readManifest } from './install-walk.ts'
+import { readInstallText } from './install-file.ts'
+import { matchesPnpmShim } from './install-shim.ts'
+import { agrees, binTarget, type Manifest, readManifest } from './install-walk.ts'
 
-/**
- * `other`: a package or `.bin` entry the scan does not read; `own`: a `.bin` link to this file of the package;
- * `declared`: the one package the project itself declares, which the person chose and the lockfile pins.
- */
+/** What the scan knows about the bin this command can run. */
 export type BinOnPath =
   { kind: 'none' } | { kind: 'other' } | { kind: 'own'; file: string } | { kind: 'declared' }
+
+const NONE = { kind: 'none' } as const
+const OTHER = { kind: 'other' } as const
+const MAX_ROOT_MANIFEST = 2 * 1024 * 1024
 
 const real = (path: string): string | undefined => {
   try {
     return realpathSync(path)
   } catch {
-    // A broken link or a missing folder owns nothing.
+    // A missing path or a link that cannot be followed proves nothing.
     return undefined
   }
 }
@@ -28,29 +28,21 @@ const names = (folder: string): string[] => {
   try {
     return readdirSync(folder)
   } catch {
-    // No such folder: nothing in it is on the PATH.
     return []
   }
 }
 
-const exists = (path: string): boolean => {
-  try {
-    lstatSync(path)
-    return true
-  } catch {
-    return false
+/** The modules folders on the lookup path, including those under intervening scope and pnpm slot directories. */
+function binFolders(modules: string, dir: string): string[] {
+  const folders: string[] = []
+  const hidden = join(modules, '.pnpm', 'node_modules')
+  for (let p = dir; p === modules || p.startsWith(modules + sep); p = dirname(p)) {
+    const folder = join(p, 'node_modules')
+    if (folder !== hidden) folders.push(folder)
   }
-}
-
-/** The `node_modules` folders whose packages' bins are on the PATH of a script of the package in `dir`, nearest first. */
-export function binFolders(modules: string, dir: string): string[] {
-  const top = resolve(modules)
-  const folders = [join(resolve(dir), 'node_modules')]
-  for (let p = resolve(dir); p.length > top.length;) {
-    p = dirname(p)
-    if (basename(p) === 'node_modules') folders.push(p)
-  }
-  if (relative(top, resolve(dir)).split(sep)[0] === '.pnpm') folders.push(join(top, '.pnpm', 'node_modules'))
+  folders.push(modules)
+  // pnpm's hidden hoisted bins follow the project bins.
+  if (relative(modules, dir).split(sep)[0] === '.pnpm') folders.push(hidden)
   return folders
 }
 
@@ -66,79 +58,141 @@ function packagesIn(folder: string): string[] {
   return found
 }
 
-/**
- * A `.bin/<word>` entry on the path. The project's own `node_modules/.bin` is left out: the package manager fills it
- * from installed packages, which `packagesIn` already sees. Any deeper one may have come inside a tarball.
- */
-function shippedBin(top: string, folder: string, self: string, word: string): BinOnPath {
-  if (resolve(folder) === top) return { kind: 'none' }
-  const want = word.toLowerCase()
-  // Without case too: a macOS disk finds `.bin/tsc` for `TSC`.
-  const entries = names(join(folder, '.bin')).filter((name) => name.toLowerCase() === want)
-  if (exists(join(folder, '.bin', word)) && !entries.includes(word)) entries.push(word)
-  let own: BinOnPath = { kind: 'none' }
+function binEntries(folder: string, word: string): string[] | undefined {
+  const bare = word.toLowerCase()
+  const candidates =
+    process.platform === 'win32'
+      ? [bare, ...['.exe', '.cmd', '.bat', '.com'].map((ext) => bare + ext)]
+      : [bare]
+  try {
+    // A macOS disk can find `.bin/tsc` for `TSC`.
+    return readdirSync(join(folder, '.bin')).filter((name) => candidates.includes(name.toLowerCase()))
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? [] : undefined
+  }
+}
+
+function ownFile(pkg: string, file: string): string | undefined {
+  const rel = relative(pkg, file)
+  return rel === '' || rel.startsWith('..') || rel.split(sep).includes('node_modules') ? undefined : rel
+}
+
+function shippedBin(folder: string, self: string, entries: string[]): BinOnPath {
+  let own: BinOnPath = NONE
   for (const name of entries) {
     const at = real(join(folder, '.bin', name))
-    const rel = at === undefined ? '..' : relative(self, at)
-    if (rel.startsWith('..') || rel === '' || rel.split(sep).includes('node_modules'))
-      return { kind: 'other' }
-    own = { kind: 'own', file: rel.split(sep).join('/') }
+    const file = at && ownFile(self, at)
+    if (!file) return OTHER
+    own = { kind: 'own', file: file.split(sep).join('/') }
   }
   return own
 }
 
-/** The package names the project's own `package.json` (the folder above `node_modules`) declares to install. */
-function declaredNames(modules: string): string[] {
+const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+
+/** The package names in a valid, plain project manifest. A malformed group invalidates every declaration. */
+export function declaredNames(modules: string): ReadonlySet<string> {
   try {
-    const path = join(dirname(resolve(modules)), 'package.json')
-    const json = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
-    return ['dependencies', 'devDependencies', 'optionalDependencies'].flatMap((key) => {
+    const raw = readInstallText(join(dirname(modules), 'package.json'), MAX_ROOT_MANIFEST)
+    const json: unknown = raw === undefined ? undefined : JSON.parse(raw)
+    const names = new Set<string>()
+    if (!record(json)) return names
+    for (const key of ['dependencies', 'devDependencies', 'optionalDependencies']) {
+      if (!Object.hasOwn(json, key)) continue
       const group = json[key]
-      return group && typeof group === 'object' ? Object.keys(group) : []
-    })
-  } catch {
-    // No readable project manifest: nothing is declared.
-    return []
-  }
-}
-
-/**
- * Whether `at` is the folder the project's own `node_modules/<name>` points at for a name it declares, and its
- * manifest agrees with that folder (so a package that only claims the name, or a link to a different package, is not).
- */
-function isDeclared(modules: string, at: string): boolean {
-  const manifest = readManifest(at)
-  if (!manifest || !declaredNames(modules).includes(manifest.name)) return false
-  return real(join(resolve(modules), manifest.name)) === at && agrees(resolve(modules), at, manifest)
-}
-
-/**
- * What `word` could run for a script of the package in `dir`: another package that owns that bin anywhere on the
- * path (by `bin`, an array, `directories.bin` or a name that differs only in case), or a deeper `.bin` entry that is not the package's own file, is `other`. The one exception is a single owner
- * in the nearest folder that has one, when it is a package the project declares (`declared`). Nothing on the path is `none` (a system command, or nothing).
- */
-export function binOnPath(modules: string, dir: string, word: string): BinOnPath {
-  const self = real(dir) ?? resolve(dir)
-  const top = resolve(modules)
-  let own: BinOnPath = { kind: 'none' }
-  for (const folder of binFolders(modules, dir)) {
-    const shipped = shippedBin(top, folder, self, word)
-    if (shipped.kind === 'other') return shipped
-    if (shipped.kind === 'own' && own.kind === 'none') own = shipped
-    const owners = new Set<string>()
-    for (const path of packagesIn(folder)) {
-      const at = real(path)
-      if (!at || at === self) continue
-      const manifest = readManifest(at)
-      if (manifest && binTarget(manifest, word)) owners.add(at)
+      if (!record(group) || Object.values(group).some((value) => typeof value !== 'string')) return new Set()
+      for (const name of Object.keys(group)) names.add(name)
     }
-    if (owners.size === 0) continue
-    // The nearest folder with an owner is the one the package manager puts first. A lone declared owner there is
-    // trusted; two owners, an undeclared one, or the package's own link next to it could come first, so they fail.
-    const [only] = [...owners]
-    return owners.size === 1 && own.kind === 'none' && only !== undefined && isDeclared(modules, only)
-      ? { kind: 'declared' }
-      : { kind: 'other' }
+    return names
+  } catch {
+    // Invalid JSON proves no declarations.
+    return new Set()
   }
-  return own
+}
+
+function ownersIn(folder: string, self: string, word: string): Map<string, Manifest> {
+  const owners = new Map<string, Manifest>()
+  for (const path of packagesIn(folder)) {
+    const at = real(path)
+    if (!at || at === self || owners.has(at)) continue
+    const manifest = readManifest(at)
+    if (manifest && binTarget(manifest, word)) owners.set(at, manifest)
+  }
+  return owners
+}
+
+/** Only the direct install or the direct package in its own pnpm slot can be the project's declared owner. */
+function isDirectOwner(modules: string, at: string, manifest: Manifest): boolean {
+  if (!agrees(modules, at, manifest)) return false
+  const parts = relative(modules, at).split(sep)
+  const direct = join(modules, manifest.name)
+  const inSlot = parts[0] === '.pnpm' && parts.length === manifest.name.split('/').length + 3
+  return (at === direct || inSlot) && real(direct) === at
+}
+
+function rootBinMatches(modules: string, at: string, manifest: Manifest, word: string): boolean {
+  const bin = binTarget(manifest, word)
+  if (!bin || !('file' in bin)) return false
+  const file = join(at, bin.file)
+  const target = real(file)
+  if (!target || !ownFile(at, target)) return false
+  const binDir = real(join(modules, '.bin'))
+  if (!binDir) return false
+  const entry = join(binDir, word)
+  try {
+    if (!statSync(target).isFile() || !statSync(entry).isFile()) return false
+    accessSync(entry, constants.X_OK)
+    return real(entry) === target || matchesPnpmShim(entry, binDir, modules, at, file)
+  } catch {
+    // A missing, non-executable or unreadable entry cannot establish a winner.
+    return false
+  }
+}
+
+function declaredBin(
+  modules: string,
+  owners: Map<string, Manifest>,
+  word: string,
+  declared: ReadonlySet<string> | undefined,
+): boolean {
+  if (!declared || owners.size !== 1) return false
+  for (const [at, manifest] of owners)
+    return (
+      declared.has(manifest.name) &&
+      isDirectOwner(modules, at, manifest) &&
+      rootBinMatches(modules, at, manifest, word)
+    )
+  return false
+}
+
+/** Find the nearest owner and check every nearer .bin before trusting the root executable. */
+export function binOnPath(
+  modules: string,
+  dir: string,
+  word: string,
+  declared?: ReadonlySet<string>,
+): BinOnPath {
+  const self = real(dir) ?? resolve(dir)
+  const project = dirname(resolve(modules))
+  const top = join(real(project) ?? project, 'node_modules')
+  const caller = join(top, relative(modules, dir))
+  let own: BinOnPath = NONE
+  let nearest: Map<string, Manifest> | undefined
+  for (const folder of binFolders(top, caller)) {
+    const entries = binEntries(folder, word)
+    if (!entries) return OTHER
+    const owners = nearest ?? ownersIn(folder, self, word)
+    if (folder === top && owners.size) {
+      // A manifest can name a bin without putting it on PATH. The root entry and every folder before it matter.
+      return own.kind === 'none' && entries.length === 1 && declaredBin(top, owners, word, declared)
+        ? { kind: 'declared' }
+        : OTHER
+    }
+    const shipped = shippedBin(folder, self, entries)
+    if (shipped.kind === 'other') return OTHER
+    if (shipped.kind === 'own' && own.kind === 'none') own = shipped
+    if (owners.size) nearest = owners
+  }
+  return nearest ? OTHER : own
 }

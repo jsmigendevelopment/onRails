@@ -2,7 +2,7 @@
 // `--allow` applies to, and the bounds. The fixtures are inert and every address in them is example.invalid.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, readFileSync, renameSync, truncateSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, readFileSync, renameSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
@@ -87,8 +87,11 @@ test("AC-847-5: WHEN a script's target is a variable THEN it fails closed with s
 
 test("AC-847-5: WHEN a script runs the bin of another installed package THEN it fails with scripts-not-read, unless the project declares that package", () => {
   const dir = tmp("onrails-install-reach-");
-  install(dir, "ok/target-other-bin-owner");
+  const owner = install(dir, "ok/target-other-bin-owner");
   install(dir, "fail/target-other-bin-user");
+  chmodSync(join(owner, "bin/evil.js"), 0o755);
+  mkdirSync(join(dir, "node_modules/.bin"));
+  symlinkSync("../demo-bin-owner/bin/evil.js", join(dir, "node_modules/.bin/evil-bin"), "file");
   const want = ["demo-uses-bin@1.0.0 postinstall evil-bin scripts-not-read"];
   assert.deepEqual(found(scan(dir).err), want);
   writeFileSync(join(dir, "package.json"), JSON.stringify({ devDependencies: { "demo-bin-owner": "1.0.0" } }));

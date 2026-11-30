@@ -6,7 +6,7 @@
 import { lstatSync, readFileSync, realpathSync, type Stats } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 
-import { binOnPath } from './install-bins.ts'
+import { binOnPath, declaredNames } from './install-bins.ts'
 import { analyse, type Step } from './install-targets.ts'
 import {
   agrees,
@@ -59,6 +59,8 @@ interface Context {
   manifest: Manifest
   pkg: string
   modules: string
+  declared: ReadonlySet<string>
+  pathChanged?: boolean
   /** Why a package manager config file the package ships, or one above it, stops the scan (install-walk.ts). */
   config?: string
 }
@@ -67,7 +69,8 @@ interface State {
   findings: InstallFinding[]
   files: Set<string>
   words: Set<string>
-  scripts: Set<string>
+  /** Whether each visited script was reached with a modified PATH. */
+  scripts: Map<string, boolean>
   tooMany: boolean
 }
 
@@ -178,9 +181,9 @@ function runBin(ctx: Context, st: State, label: string, word: string, fetches: b
       'the script runs a bin from the folder directories.bin names, which the scan does not read',
       word,
     )
-  // Only the package's own code is read: any other package's bin on this script's PATH (install-bins.ts), or a `.bin`
-  // entry it ships that is not a link to its own file, is code the scan does not read.
-  const onPath = binOnPath(ctx.modules, ctx.dir, word)
+  // Read the caller's own code. A second package's bin passes only when the unchanged lookup path proves
+  // it runs the declared package's own bin (install-bins.ts).
+  const onPath = binOnPath(ctx.modules, ctx.dir, word, ctx.pathChanged ? undefined : ctx.declared)
   if (onPath.kind === 'own') readFile(ctx, st, label, onPath.file)
   else if (onPath.kind === 'other')
     unread(
@@ -193,8 +196,9 @@ function runBin(ctx: Context, st: State, label: string, word: string, fetches: b
 }
 
 function followScript(ctx: Context, st: State, label: string, name: string, depth: number): void {
-  if (st.scripts.has(name)) return
-  st.scripts.add(name)
+  const seen = st.scripts.get(name)
+  if (seen !== undefined && (seen || !ctx.pathChanged)) return
+  st.scripts.set(name, ctx.pathChanged === true)
   const text = ctx.manifest.scripts[name]
   if (typeof text !== 'string')
     return unread(
@@ -207,11 +211,12 @@ function followScript(ctx: Context, st: State, label: string, name: string, dept
   walk(ctx, st, label, text, depth + 1)
   for (const hook of [`pre${name}`, `post${name}`]) {
     const hooked = ctx.manifest.scripts[hook]
-    if (typeof hooked === 'string' && !st.scripts.has(hook)) followScript(ctx, st, label, hook, depth + 1)
+    if (typeof hooked === 'string') followScript(ctx, st, label, hook, depth + 1)
   }
 }
 
 function handle(ctx: Context, st: State, label: string, step: Step, depth: number): void {
+  if (step.kind === 'path') return
   if (step.kind === 'unread') return unread(ctx, st, label, `the script ${step.why}`)
   if (step.kind === 'file') return readFile(ctx, st, label, step.word)
   if (step.kind === 'bin') return runBin(ctx, st, label, step.word, step.fetches === true)
@@ -227,7 +232,9 @@ function walk(ctx: Context, st: State, label: string, text: string, depth: numbe
     return unread(ctx, st, label, 'the script hands off to scripts nested too deep to follow')
   // The label has no code extension, so the text is read as unknown-language: every rule but the loose ones.
   for (const f of scanText(`${ctx.pkg}#${label}`, text)) finding(ctx, st, label, f.rule, f.message)
-  for (const step of analyse(text)) handle(ctx, st, label, step, depth)
+  const steps = analyse(text)
+  const scriptContext = steps.some((step) => step.kind === 'path') ? { ...ctx, pathChanged: true } : ctx
+  for (const step of steps) handle(scriptContext, st, label, step, depth)
 }
 
 function scanLifecycle(ctx: Context, script: string, text: string): InstallFinding[] {
@@ -235,7 +242,7 @@ function scanLifecycle(ctx: Context, script: string, text: string): InstallFindi
     findings: [],
     files: new Set(),
     words: new Set(),
-    scripts: new Set([script]),
+    scripts: new Map([[script, false]]),
     tooMany: false,
   }
   if (ctx.config) unread(ctx, st, script, ctx.config)
@@ -247,6 +254,7 @@ function scanLifecycle(ctx: Context, script: string, text: string): InstallFindi
 export function scanInstallScripts(root: string, allowed: string[] = []): InstallScan {
   const result: InstallScan = { packages: 0, scripts: 0, findings: [], allowed: [] }
   const modules = join(root, 'node_modules')
+  const declared = declaredNames(modules)
   const installed: { dir: string; manifest: Manifest }[] = []
   for (const dir of packageDirs(modules)) {
     const manifest = readManifest(dir)
@@ -266,7 +274,14 @@ export function scanInstallScripts(root: string, allowed: string[] = []): Instal
   }
   for (const { dir, manifest } of installed) {
     const raw = `${manifest.name}@${manifest.version}`
-    const ctx: Context = { dir, manifest, pkg: printable(raw), modules, config: shippedConfig(dir, modules) }
+    const ctx: Context = {
+      dir,
+      manifest,
+      pkg: printable(raw),
+      modules,
+      declared,
+      config: shippedConfig(dir, modules),
+    }
     for (const script of INSTALL_SCRIPTS) {
       const text = manifest.scripts[script]
       if (typeof text !== 'string') continue
