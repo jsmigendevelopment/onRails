@@ -62,9 +62,9 @@ function skipped(entry, target, inside) {
 }
 
 // Inspect the target even when the symlink is in an otherwise trusted directory.
-function runnable(file, win) {
+function runnable(file, win, native = false) {
   try {
-    const target = realpathSync(file);
+    const target = native ? realpathSync.native(file) : realpathSync(file);
     if (!statSync(target).isFile()) return null;
     if (!win) accessSync(target, constants.X_OK);
     return target;
@@ -81,15 +81,27 @@ const full = (path) => (path && /^([A-Za-z]:[\\/]|\\\\)/.test(path) ? path : nul
  * How a command starts, with no shell: { file, args, env, verbatim } or { why }. The full path on PATH (PATHEXT on
  * Windows), never from a relative entry, a node_modules/.bin or a folder inside the repo, because Windows looks a bare
  * name up in the current folder first. A Windows .cmd shim starts only through cmd.exe, by its full path, with plain words.
+ * With matchPath, return { pathMismatch: true } when a bare command can reach a different executable first.
  */
-export function commandFor(cmd, cmdArgs, { platform = process.platform, env = process.env, cwd = process.cwd() } = {}) {
+export function commandFor(cmd, cmdArgs, { platform = process.platform, env = process.env, cwd = process.cwd(), matchPath = false } = {}) {
   const win = platform === "win32";
   const inside = roots(cwd);
   const exts = win ? (env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter((ext) => /^\.(com|exe|bat|cmd)$/i.test(ext)) : [""];
+  // Bare PATH lookup leaves symlink/.. for the filesystem to resolve and reads relative entries from cwd.
+  const bare = (entry, ext) => {
+    const dir = isAbsolute(entry) ? entry : `${cwd}${sep}${entry || "."}`;
+    return runnable(`${dir}${sep}${cmd}${ext}`, win, true);
+  };
+  let first;
+  if (matchPath && win && !Object.keys(env).some((key) => key.toLowerCase() === "nodefaultcurrentdirectoryinexepath")) {
+    first = exts.map((ext) => bare(cwd, ext)).find(Boolean);
+  }
   let found = null;
   let why = null;
-  for (const entry of (env.PATH || env.Path || "").split(win ? ";" : ":").filter(Boolean)) {
+  for (const entry of (env.PATH || env.Path || "").split(win ? ";" : ":")) {
     for (const ext of exts) {
+      if (matchPath) first ??= bare(entry, ext);
+      if (!entry) continue;
       const target = runnable(join(entry, cmd + ext), win);
       if (!target) continue;
       const skip = skipped(entry, target, inside);
@@ -98,6 +110,7 @@ export function commandFor(cmd, cmdArgs, { platform = process.platform, env = pr
     }
     if (found) break;
   }
+  if (matchPath && (first || found) && first !== found) return { pathMismatch: true };
   if (!found) return { why: why ? `${cmd} found only ${why}, not run` : `${cmd} isn't on your PATH` };
   if (!win) return { file: found, args: cmdArgs, env };
   // A .cmd shim starts a bare `node`: this stops cmd.exe, and what it starts, looking in the current folder first.

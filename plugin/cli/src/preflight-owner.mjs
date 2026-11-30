@@ -5,15 +5,16 @@
 // another user from swapping a folder this user or root owns for one of theirs. On Windows the rule reads the folder's ACL
 // (#246), for every folder preflight needs, in one PowerShell start before the probes (loadWinAcls).
 // The master copy is scripts/preflight-owner.mjs in the kit; sync-skills.mjs copies it next to each preflight.mjs.
-import { spawnSync } from "node:child_process";
 import { constants, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { cleanProbeEnv, quietSpawnSync } from "./preflight-spawn.mjs";
 import { realSys as machine } from "./procs-sys.mjs";
 import { winAccess } from "./procs-winacl.mjs";
 import { groupProblem } from "./procs-store.mjs";
 
 let user;
-const mine = () => (user ??= machine());
+const run = (file, args, opts) => quietSpawnSync(file, args, { ...opts, env: cleanProbeEnv(opts.env ?? process.env) });
+const mine = () => (user ??= machine({ run }));
 
 /** Why another local user could write the folder at path itself (s its lstat), or null. */
 function writers(sys, path, s) {
@@ -151,7 +152,7 @@ const WIN_ACLS = ["$ErrorActionPreference = 'Stop'", "$t = [System.Security.Prin
 /** PowerShell's answer for paths, by its full path from System32 so no copy in the repo runs, or null. */
 function powershell(paths) {
   const system = join(process.env.SystemRoot || "C:\\Windows", "System32");
-  const r = spawnSync(join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-Command", WIN_ACLS],
+  const r = run(join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-Command", WIN_ACLS],
     { cwd: system, input: paths.map((p) => Buffer.from(p).toString("base64")).join("\n"), encoding: "utf8", timeout: 30000, windowsHide: true });
   return r.error || r.status !== 0 ? null : r.stdout;
 }

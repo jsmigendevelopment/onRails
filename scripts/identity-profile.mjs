@@ -2,7 +2,9 @@
 const BASIC = /^"(?:[^"\\\r\n]|\\(?:[btnfr"\\]|u[\da-fA-F]{4}|U[\da-fA-F]{8}))*"/;
 const LITERAL = /^'[^'\r\n]*'/;
 const WORD = /^[A-Za-z0-9_-]+/;
-const SCALAR = /^(?:true|false|[+-]?(?:0|[1-9](?:_?\d)*))(?=[ \t\n#,}\]]|$)/;
+const DIGITS = String.raw`\d(?:_?\d)*`;
+const DECIMAL = String.raw`(?:0|[1-9](?:_?\d)*)(?:\.${DIGITS})?(?:[eE][+-]?${DIGITS})?`;
+const SCALAR = new RegExp(String.raw`^(?:true|false|[+-]?(?:${DECIMAL}|inf|nan))(?=[ \t\n#,}\]]|$)`);
 const INVALID = () => { throw new SyntaxError("Invalid or unsupported project profile TOML"); };
 
 function basicString(token) {
@@ -95,10 +97,11 @@ function parser(text) {
   return { take, spaces, comment, need, keyPath, pair, done: () => offset === text.length };
 }
 
-/** True only when a valid supported project profile explicitly grants the boolean override. */
-export function profileAllowsPersonalLogin(source) {
+/** The project profile's automation default and explicit identity override, or null for invalid TOML. */
+export function readIdentityProfile(source) {
+  if (source === null) return null;
   const text = source.replaceAll("\r\n", "\n");
-  if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(text)) return false;
+  if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(text)) return null;
   const p = parser(text);
   const root = table("root");
   let current = root;
@@ -120,8 +123,11 @@ export function profileAllowsPersonalLogin(source) {
       if (!p.done()) p.need(/^\n/);
     }
     const identity = root.entries.get("identity");
-    return identity?.kind === "explicit" && identity.entries.get("allow_personal_login")?.value === true;
+    return {
+      automation: root.entries.get("defaults")?.entries?.get("automation")?.value,
+      allowPersonalLogin: identity?.kind === "explicit" && identity.entries.get("allow_personal_login")?.value === true,
+    };
   } catch {
-    return false; // Invalid profile contents grant no override and never appear in output.
+    return null; // Invalid profile contents grant no override and never appear in output.
   }
 }

@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // --preserve-symlinks-main leaves import.meta.url at the link, which may have no sibling scripts.
 const ownPath = realpathSync(fileURLToPath(import.meta.url));
 const ownUrl = pathToFileURL(ownPath);
-const [{ automationLevel }, { profileAllowsPersonalLogin }, { githubRepo }, { realSys }] = await Promise.all([
+const [{ effectiveAutomationLevel }, { readIdentityProfile }, { githubRepo }, { realSys }] = await Promise.all([
   import(new URL("./automation-level.mjs", ownUrl)),
   import(new URL("./identity-profile.mjs", ownUrl)),
   import(new URL("./preflight-ci.mjs", ownUrl)),
@@ -23,6 +23,7 @@ const ORIGIN = ["remote", "get-url", "origin"];
 const LOGIN = /^[a-z0-9][a-z0-9-]*(?:\[bot\])?$/i;
 const SCOPE = /^x-oauth-scopes$/i;
 const BROAD = /^(?:repo|workflow|delete_repo|admin:.+)$/i;
+const PROHIBITED_CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f]/;
 const LEVELS = new Set(["hands-on", "recommended", "custom", "full"]);
 const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
@@ -38,6 +39,8 @@ function response(text) {
   const boundary = /\r?\n\r?\n/.exec(text ?? "");
   if (!boundary) return null;
   const [statusLine, ...headers] = text.slice(0, boundary.index).split(/\r?\n/);
+  // Line endings frame the response. A control left inside a field is malformed.
+  if ([statusLine, ...headers].some((line) => PROHIBITED_CONTROL.test(line))) return null;
   const status = /^HTTP\/\d+(?:\.\d+)? (\d{3})(?: .*)?$/.exec(statusLine)?.[1];
   if (!status) return null;
   let scopes;
@@ -51,7 +54,13 @@ function response(text) {
     }
   }
   try {
-    return { status: Number(status), scopes, body: JSON.parse(text.slice(boundary.index + boundary[0].length)) };
+    const body = JSON.parse(text.slice(boundary.index + boundary[0].length), (key, value) => {
+      if (PROHIBITED_CONTROL.test(key) || (typeof value === "string" && PROHIBITED_CONTROL.test(value))) {
+        throw new SyntaxError("Control character in the response body");
+      }
+      return value;
+    });
+    return { status: Number(status), scopes, body };
   } catch {
     return null; // A partial or non-JSON response proves no identity.
   }
@@ -76,23 +85,28 @@ function installationVerdict(ok, text) {
     && Number.isSafeInteger(count) && count >= 0 && Array.isArray(result.body.repositories) ? "narrow" : "unknown";
 }
 
-/** The verdict shared by the standalone check, preflight and doctor. */
-export function preflightIdentity(dir, sys = realSys()) {
+function checkIdentity(dir, sys) {
   const user = sys.identity?.("gh", USER, dir);
+  if (user?.pathMismatch) return { verdict: "unknown", pathMismatch: true };
   const remote = sys.identity?.("git", ORIGIN, dir);
   const verdict = userVerdict(user?.ok, decode(user?.stdout), remote?.ok ? decode(remote.stdout).trim() : "");
-  if (verdict !== null) return verdict;
+  if (verdict !== null) return { verdict };
   const installation = sys.identity("gh", INSTALLATION, dir);
-  return installationVerdict(installation?.ok, decode(installation?.stdout));
+  return { verdict: installationVerdict(installation?.ok, decode(installation?.stdout)), pathMismatch: installation?.pathMismatch };
+}
+
+/** The verdict shared by the standalone check, preflight and doctor. */
+export function preflightIdentity(dir, sys = realSys()) {
+  return checkIdentity(dir, sys).verdict;
 }
 
 function projectText(dir, path, limit = Infinity) {
   const file = join(dir, path);
   try {
     const stat = statSync(file);
-    return stat.isFile() && stat.size < limit ? decode(readFileSync(file)) : "";
-  } catch {
-    return ""; // Missing or unreadable configuration grants no override.
+    return stat.isFile() && stat.size < limit ? UTF8.decode(readFileSync(file)) : null;
+  } catch (error) {
+    return error.code === "ENOENT" ? "" : null; // Unreadable configuration cannot establish a level or an override.
   }
 }
 
@@ -101,24 +115,26 @@ function main(argv, dir = process.cwd()) {
     process.stdout.write("Usage: preflight-identity.mjs [--unattended]\n");
     return 2;
   }
-  const verdict = preflightIdentity(dir);
+  const { verdict, pathMismatch } = checkIdentity(dir, realSys());
   const label = identityLabel(verdict);
   const see = `See ${IDENTITY_GUIDE}`;
-  let line = verdict === "narrow" ? label : `${label}. ${see}`;
+  const reason = pathMismatch ? "The first gh on PATH differs from the trusted gh. " : "";
+  let line = verdict === "narrow" ? label : `${label}. ${reason}${see}`;
   let code = verdict === "narrow" ? 0 : 1;
   if (argv[0] === "--unattended") {
-    const level = automationLevel(projectText(dir, "docs/stack.md"));
+    const profile = readIdentityProfile(projectText(dir, "docs/profile.toml", 1 << 20));
+    const level = effectiveAutomationLevel(projectText(dir, "docs/stack.md"), profile === null ? null : profile.automation);
     if (!LEVELS.has(level)) {
-      line = `${label}. Unattended start refused. Set the automation level in docs/stack.md. ${see}`;
+      line = `${label}. Unattended start refused. Set the automation level in docs/stack.md. ${reason}${see}`;
       code = 1;
     } else if (verdict !== "narrow" && level !== "full") {
       line = `FYI · ${line}`;
       code = 0;
-    } else if (verdict !== "narrow" && profileAllowsPersonalLogin(projectText(dir, "docs/profile.toml", 1 << 20))) {
+    } else if (!pathMismatch && verdict !== "narrow" && profile?.allowPersonalLogin) {
       line = `${label}. The profile lifted the refusal ([identity] allow_personal_login = true). ${see}`;
       code = 0;
     } else if (verdict !== "narrow") {
-      line = `${label}. Unattended start refused on Full. ${see}`;
+      line = `${label}. Unattended start refused on Full. ${reason}${see}`;
     }
   }
   process.stdout.write(`${line}\n`);

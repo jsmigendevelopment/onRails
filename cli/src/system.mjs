@@ -11,7 +11,8 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { commandFor } from "./command-for.mjs";
-import { quietSpawnSync, runIdentityProbe } from "./preflight-sys.mjs";
+import { quietSpawnSync } from "./preflight-spawn.mjs";
+import { runIdentityProbe } from "./preflight-sys.mjs";
 import { projectManifestName } from "./sync.mjs";
 
 // The file names a command can have. On Windows only a PATHEXT one, as cmd.exe runs it: npm and corepack put an
