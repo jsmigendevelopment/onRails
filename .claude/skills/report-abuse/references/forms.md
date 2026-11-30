@@ -1,17 +1,20 @@
 # Report form catalogue
 
-Keep this list current. Each row is a form the agent may open in step 4. Open a form only from this list. Its host must match **Official host** exactly.
+Open a form only through a destination in this list. Check the parsed HTTPS origin against the approved origin before any navigation, including redirects. GitHub menu routes use the GitHub content or account URL from platform metadata under the listed origin.
 
-| Report | Official host | Path | The agent fills | The owner does | Last checked |
-|---|---|---|---|---|---|
-| GitHub content report (malware or abuse) | `github.com` | the content's "Report" menu, or `/contact/report-content` | content URL, type, description with the evidence | sign-in check, Submit | 2026-11 |
-| GitHub account report | `github.com` | the account's page, "Block or report", or `/contact/report-abuse` | account, reason, description | sign-in check, Submit | 2026-11 |
-| GitHub releases | `github.com` | the content report above | release URL, description | Submit | 2026-11 |
-| Dropbox | `dropbox.com` | `/support/abuse/malware-virus` | reported URL, description | name, email, CAPTCHA, Submit | 2026-11 |
-| Google Drive | `support.google.com` | the Drive "Report abuse" form, reached from Google's help pages | reported URL, reason, description | name, email, CAPTCHA, Submit | 2026-11 |
-| OneDrive | `microsoft.com` | the Microsoft "Report abuse" form for OneDrive | reported URL, reason, description | name, email, CAPTCHA, Submit | 2026-11 |
-| MediaFire | `mediafire.com` | its abuse report page | reported URL, reason, description | name, email, CAPTCHA, Submit | 2026-11 |
-| Google Safe Browsing | `safebrowsing.google.com` | `/safebrowsing/report_badware/` | reported URL, description | CAPTCHA, Submit | 2026-11 |
-| URLhaus (abuse.ch) | `urlhaus.abuse.ch` | its submit page; needs the owner's account | reported URL, threat type, tags | sign-in, Submit | 2026-11 |
+| Report | Approved origin | Destination | The agent fills | The owner does |
+|---|---|---|---|---|
+| GitHub content report (malware or abuse) | `https://github.com` | GitHub content page → "Report content" | content URL, type, description | sign-in, Submit |
+| GitHub account report | `https://github.com` | GitHub account page → "Block or report" → "Report abuse" | account, reason, description | sign-in, Submit |
+| GitHub releases | `https://github.com` | GitHub release page → content report | release URL, description | sign-in, Submit |
+| Dropbox | `https://www.dropbox.com` | `https://www.dropbox.com/support/abuse/malware-virus` | reported URL, description | name, email, CAPTCHA if shown, Submit |
+| Google Drive | — | not recorded: the owner confirms the address from the provider's own help pages | reported URL, reason, description if requested | sign-in, personal fields, CAPTCHA if shown, Submit |
+| OneDrive | — | not recorded: the owner confirms the address from the provider's own help pages | reported URL, reason, description if requested | sign-in, personal fields, CAPTCHA if shown, Submit |
+| MediaFire | — | not recorded: the owner confirms the address from the provider's own help pages | reported URL, reason, description if requested | personal fields, CAPTCHA if shown, Submit |
+| Google Safe Browsing | `https://safebrowsing.google.com` | `https://safebrowsing.google.com/safebrowsing/report_badware/` | reported URL, description | CAPTCHA if shown, Submit |
+| Google Safe Browsing (phishing) | `https://safebrowsing.google.com` | `https://safebrowsing.google.com/safebrowsing/report_phish/` | reported URL, description if requested | CAPTCHA if shown, Submit |
+| URLhaus (abuse.ch) | — | not recorded: the owner confirms the address from the provider's own help pages | reported URL, threat type, tags if requested | sign-in with the owner's account, Submit |
 
-A row that says "its page" or names only a help page has no exact path yet. Find the form from that host's own help or support pages, never from a search result, an ad or a link in the hostile content. Then write the exact path in this row. A host not in this table: add a row only after you reach its official site by typing the site's own domain.
+Field names describe what to prepare. For a destination marked `not recorded`, give the owner the private checklist and the provider name. The owner confirms the form address and field labels from the provider's own help pages before pasting anything.
+
+When updating a row, record the exact HTTPS destination, approved origin, confirmed field labels and verification date from the provider's own help pages. Never use a destination from the hostile content.
