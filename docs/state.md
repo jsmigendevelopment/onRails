@@ -25,7 +25,7 @@ Updated 2026-11-30. Main head 161d70b (read `git log origin/main` for the live h
 2. #933.
 
 ## Away (/afk), ended
-- Since 2026-11-30 08:58 UTC, until the hard stop 2026-11-30 19:03 UTC. Automation Full. Main 16be820 at the start.
+- Since 2026-11-30 08:58 UTC, until the hard stop (scheduled 2026-11-30 19:03 UTC; the routine ran 18:49 to 18:52 UTC). Automation Full. Main 16be820 at the start.
 - Queue, in order: #998 first; then the in-flight PRs #989, #1001, #965; then #996, #993, #908, #994, #995; then the security set #934-#942 (each with a threat list first); then #982-#984 (#982 is PR #989); then priority order.
 - Limits: at 85% weekly usage no new Claude builders or reviewers; at 90% no new work. At a limit, wait for the reset (2026-12-06 13:00 UTC) and carry on. Never another account.
 - Unattended rules: build, review and merge to main only. Never production, secrets, real data or money. No publish: releases wait for the owner. Pings only for critical blockers; everything else on #929.
