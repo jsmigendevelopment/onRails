@@ -8,6 +8,7 @@ import { agentInstallLines, installPlan, pnpmPlan } from "./installers.mjs";
 import { loadKit } from "./kit.mjs";
 import { cachedLatest, updateLine } from "./latest.mjs";
 import { pluginChecks } from "./plugin.mjs";
+import { doctorIdentity, IDENTITY_GUIDE, identityLabel } from "./preflight-identity.mjs";
 import { readGoMod, satisfies } from "./preflight-versions.mjs";
 import { projectChecks } from "./project-checks.mjs";
 import { readProjectManifest } from "./sync.mjs";
@@ -39,6 +40,8 @@ export function runChecks(projectDir, { kitDir, sys = realSystem({ projectDir })
     add(auth?.ok ? OK : FAIL, auth?.ok ? "gh is signed in" : "gh is not signed in", "Run: gh auth login", false,
       { print: ["gh auth login"] });
   } else add(INFO, "gh sign-in not checked (gh not installed)");
+  const identity = gh?.ok ? doctorIdentity(projectDir, sys) : "unknown";
+  add(identity === "narrow" ? OK : FAIL, identityLabel(identity), `See ${IDENTITY_GUIDE}`, false);
 
   const pnpm = sys.probe("pnpm", ["--version"]);
   add(pnpm?.ok ? OK : FAIL, pnpm?.ok ? `pnpm ${pnpm.out}` : notFound("pnpm not found", "pnpm"),

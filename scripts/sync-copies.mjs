@@ -17,7 +17,7 @@ const TEMPLATE = join("templates", "research-library");
 // (the Node and package manager row) were split out of it (#195): they go wherever preflight.mjs goes. preflight-owner.mjs also imports
 // procs-sys.mjs, procs-winacl.mjs and procs-store.mjs (#232, #248): it works only because PROCS below ships to the same
 // folders, so a new home for preflight needs those three as well.
-const PREFLIGHT = ["preflight.mjs", "preflight-sys.mjs", "preflight-owner.mjs", "preflight-layout.mjs", "preflight-ci.mjs",
+const PREFLIGHT = ["preflight.mjs", "preflight-sys.mjs", "preflight-owner.mjs", "preflight-layout.mjs", "preflight-ci.mjs", "preflight-identity.mjs",
   "preflight-output.mjs", "preflight-versions.mjs"];
 // The process registry ships the same way: the ask skill for agents and the hooks, the CLI for npx onrails ps.
 const PROCS = ["procs.mjs", "procs-sys.mjs", "procs-winacl.mjs", "procs-store.mjs", "procs-path.mjs", "procs-records.mjs", "procs-stop.mjs", "procs-hooks.mjs"];

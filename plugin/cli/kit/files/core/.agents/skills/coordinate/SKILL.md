@@ -20,7 +20,7 @@ Check which one you are first:
 2. **Otherwise you're the live thread.** Don't run the loop here:
    - `node .agents/skills/coordinate/scripts/timer.mjs should-arm` exits 1? A loop runs already: say *"The loop is already running."* and return.
    - Start the loop in the background: a background sub-agent (in Claude Code, `Agent` with `run_in_background`), or a cloud session where `[sessions] prefer = "cloud"` (`routing`, "Where a job runs"). Model and effort: `routing`'s "Loop coordinator" row. Its brief: *"You're the loop. Use the `coordinate` skill."*, then the `Automation level:` and `Standing decisions:` lines, quoted word for word (`../ask/references/handoffs.md`), and the owner's words that started it.
-   - Say so in one line: *"The loop is running in the background. I'm free; tell me anything."* Then end your turn.
+   - Say *"The coordinator is starting in the background."* Then end your turn. Relay its identity refusal or FYI when it reports.
    - Your tool has neither a background sub-agent nor a session tool? Run the loop here, and say once that you can't react while it runs.
 3. **Relay, both ways:**
    - **Answer the person right away, whatever the loop is doing.** Never wait for a receipt or a report first.
@@ -32,6 +32,8 @@ Check which one you are first:
    **Done when** the loop runs elsewhere and the live thread's turn has ended, or the loop runs here because nothing else can.
 
 ## Start
+
+0. **Check the GitHub agent identity** before starting the loop, including a supervisor restart. Run `node .agents/skills/ask/scripts/preflight-identity.mjs --unattended` from the repo root on the loop machine. On Full, a non-zero exit ends the start before arming timers or dispatching work. Report its one line. On exit zero, report any FYI or profile override and continue.
 
 1. **One sweep timer,** every 10 minutes. Hands-on? Skip it: the loop runs only the run the person asked for. `scripts/timer.mjs` keeps the timer in the `Sweep timer:` line of `docs/state.md`. Never edit that line by hand. `T` below is `node .agents/skills/coordinate/scripts/timer.mjs`.
    - **A firing** (the turn says *"Sweep timer fired <tag> <kind>"*): run `T fired <tag> <kind>`, then the sweep. Step 10 re-arms only if `fired` exited 0. It printed `stale-cancel <tag>`? A repeating timer nobody tracks: find the one whose message has that tag, and cancel it by its own id.

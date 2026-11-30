@@ -78,7 +78,7 @@ function stopTree(child, platform, env) {
 }
 
 /** Runs one command with a timeout. Resolves { ok, out }, or null when it isn't installed. Nothing it started outlives it. */
-function runCommand(cmd, args, { cwd, timeout = 15000, config = [], env: extra = {} }, { platform, env, start }) {
+function runCommand(cmd, args, { cwd, timeout = 15000, config = [], env: extra = {}, stdoutOnly = false }, { platform, env, start }) {
   // The command is looked up on the PATH it is given (#182), so a PATH without the repo's folders holds for the lookup too.
   const given = { ...env, ...extra };
   // Git settings from the command line outrank the repo's own .git/config.
@@ -97,7 +97,8 @@ function runCommand(cmd, args, { cwd, timeout = 15000, config = [], env: extra =
       finish({ ok: false, out: `${out.trim()}\nspawn ${cmd} ETIMEDOUT`.trim() });
     }, timeout);
     child.stdout?.on("data", (d) => { out += d; });
-    child.stderr?.on("data", (d) => { out += d; });
+    if (stdoutOnly) child.stderr?.resume();
+    else child.stderr?.on("data", (d) => { out += d; });
     child.on("error", (error) => finish(error.code === "ENOENT" ? null : { ok: false, out: `${out.trim()}\n${error.message}`.trim() }));
     // Something it left running in the background goes too. Windows can't find a tree whose root has exited.
     child.on("exit", () => { if (!win) stopTree(child, platform, env); });

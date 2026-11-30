@@ -10,6 +10,7 @@ cli/README.md linguist-generated
 # scanner file added to the master (and copied by the sync) needs no new line here.
 .agents/skills/ask/scripts/command-for.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-ci.mjs linguist-generated
+.agents/skills/ask/scripts/preflight-identity.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-layout.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-output.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-owner.mjs linguist-generated
@@ -48,6 +49,7 @@ cli/src/insights-runs.mjs linguist-generated
 cli/src/insights-week.mjs linguist-generated
 cli/src/latest.mjs linguist-generated
 cli/src/preflight-ci.mjs linguist-generated
+cli/src/preflight-identity.mjs linguist-generated
 cli/src/preflight-layout.mjs linguist-generated
 cli/src/preflight-output.mjs linguist-generated
 cli/src/preflight-owner.mjs linguist-generated
