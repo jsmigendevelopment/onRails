@@ -10,6 +10,12 @@
             "command": "node \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.agents/skills/ask/scripts/procs.mjs\" guard",
             "commandWindows": "node .agents/skills/ask/scripts/procs.mjs guard",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.agents/skills/ask/scripts/fetch-guard.mjs\"",
+            "commandWindows": "node .agents/skills/ask/scripts/fetch-guard.mjs",
+            "timeout": 5
           }
         ]
       }

@@ -38,6 +38,10 @@
           {
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/.agents/skills/ask/scripts/procs.mjs\" guard"
+          },
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.agents/skills/ask/scripts/fetch-guard.mjs\""
           }
         ]
       }

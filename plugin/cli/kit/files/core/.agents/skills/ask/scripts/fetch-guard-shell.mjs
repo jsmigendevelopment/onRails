@@ -1,0 +1,238 @@
+// Read shell structure without invoking a shell. As in the source scanner, walk forward
+// through words and operators so quoting and padding cannot hide the next command.
+const MAX_DEPTH = 32;
+const CONTROL = /^[\t\n\r ;&|()<>{}]?$/;
+const ASSIGN = /^[a-z_]\w*=/i;
+const HEREDOC = /^(?:\d+)?<<-?$/;
+const REDIRECT = /(?:\d+)?(?:&>>|&>|<<<|<<-|<<|<>|>>|>\||[<>]&?|>)/y;
+const OPERATOR = /&&|\|\||\|&|[;|&\n]/y;
+const NAME = /\$\{[a-z_]\w*\}|\$[a-z_]\w*|\$[\d@*#?$!_-]/iy;
+const UNSUPPORTED = /^(?:if|then|else|elif|fi|for|while|until|do|done|select|case|esac|function|coproc|\[\[|\]\])$/;
+
+function unreadable() {
+  throw new Error("Unsupported or incomplete shell syntax");
+}
+
+function checkDepth(depth) {
+  if (depth > MAX_DEPTH) unreadable();
+}
+
+class Reader {
+  constructor(text, powershell) {
+    this.text = text;
+    this.powershell = powershell;
+    this.at = 0;
+  }
+
+  get char() { return this.text[this.at]; }
+  starts(text) { return this.text.startsWith(text, this.at); }
+  match(pattern) {
+    pattern.lastIndex = this.at;
+    const value = pattern.exec(this.text)?.[0];
+    if (value) this.at += value.length;
+    return value;
+  }
+
+  closingBrace() {
+    return this.char === "}" && CONTROL.test(this.text[this.at + 1] ?? "");
+  }
+
+  list(depth, closing = "") {
+    checkDepth(depth);
+    const list = [];
+    const pending = [];
+    let command = { words: [], redirects: [] };
+    let nextCommand = false;
+    let atHead = true;
+    while (this.at < this.text.length) {
+      if (this.char === closing && (closing !== "}" || (atHead && this.closingBrace()))) break;
+      if (/[ \t\r]/.test(this.char)) { this.at++; continue; }
+      if (this.continuation()) continue;
+      if (this.char === "#") {
+        const nl = this.text.indexOf("\n", this.at);
+        this.at = nl < 0 ? this.text.length : nl;
+        continue;
+      }
+      const op = this.operator(command);
+      if (op) {
+        if (command.words.length || command.redirects.length) {
+          list.push({ ...command, op });
+          command = { words: [], redirects: [] };
+          atHead = true;
+          nextCommand = !["\n", ";", "&"].includes(op);
+        } else if (op !== "\n") unreadable();
+        if (op === "\n") for (const item of pending.splice(0)) this.heredoc(item, depth);
+        continue;
+      }
+      const redirect = this.redirect(depth);
+      if (redirect) {
+        command.redirects.push(redirect);
+        if (HEREDOC.test(redirect.op)) pending.push(redirect);
+      } else {
+        const word = this.word(depth, "", atHead);
+        if (atHead && !word.quoted && (word.text === "}" || UNSUPPORTED.test(word.text)) && !this.powershell) unreadable();
+        command.words.push(word);
+        atHead &&= word.text === "!";
+      }
+    }
+    if (command.words.length || command.redirects.length) {
+      list.push({ ...command, op: "" });
+      nextCommand = false;
+    }
+    if (pending.length || nextCommand || (closing && this.char !== closing)) unreadable();
+    if (closing) this.at++;
+    return list;
+  }
+
+  operator(command) {
+    if (this.starts("&>")) return undefined;
+    // PowerShell's call operator begins a command.
+    if (this.powershell && this.char === "&" && !this.starts("&&") && !command.words.length) return undefined;
+    return this.match(OPERATOR);
+  }
+
+  continuation() {
+    const escape = this.powershell ? "`" : "\\";
+    if (this.starts(escape + "\n")) { this.at += 2; return true; }
+    if (this.starts(escape + "\r\n")) { this.at += 3; return true; }
+    return false;
+  }
+
+  redirect(depth) {
+    if (!this.powershell && (this.starts("<(") || this.starts(">("))) return undefined;
+    const op = this.match(REDIRECT);
+    if (!op) return undefined;
+    while (/[ \t]/.test(this.char ?? "") || this.continuation()) {
+      if (/[ \t]/.test(this.char ?? "")) this.at++;
+    }
+    const word = this.word(depth, HEREDOC.test(op) ? "delimiter" : "");
+    return { op, word };
+  }
+
+  heredoc(item, depth) {
+    const { text: marker, quoted } = item.word;
+    if (!marker || item.word.parts.length) unreadable();
+    const lines = [];
+    while (this.at < this.text.length) {
+      const nl = this.text.indexOf("\n", this.at);
+      let line = this.text.slice(this.at, nl < 0 ? this.text.length : nl);
+      this.at = nl < 0 ? this.text.length : nl + 1;
+      if (item.op.endsWith("-")) line = line.replace(/^\t+/, "");
+      if (line === marker) {
+        item.body = lines.join("\n");
+        if (!quoted && item.body) item.word.parts = new Reader(item.body, false).word(depth, "body").parts;
+        return;
+      }
+      // With an unquoted marker, Bash joins these lines before checking the delimiter.
+      // Refuse the ambiguous delimiter instead of treating subsequent commands as data.
+      if (!quoted && /(?<!\\)(?:\\\\)*\\$/.test(line)) unreadable();
+      lines.push(line);
+    }
+    unreadable();
+  }
+
+  word(depth, mode = "", atHead = false) {
+    const start = this.at;
+    const word = { text: "", parts: [], dynamic: false, quoted: false };
+    const body = mode === "body";
+    while (this.at < this.text.length) {
+      const c = this.char;
+      if (mode !== "delimiter" && this.expansion(word, depth, mode, atHead)) continue;
+      if (!body && (c === "'" || c === '"')) {
+        word.quoted = true;
+        this.quote(word, depth, mode);
+      } else if (c === (this.powershell ? "`" : "\\")) {
+        word.quoted = true;
+        word.text += this.escape(mode);
+      } else if (!body && /[ \t\r\n;|&()<>]/.test(c)) {
+        if (c !== "&" || !this.powershell || start !== this.at) break;
+        word.text += c;
+        this.at++;
+      } else {
+        word.text += c;
+        this.at++;
+      }
+    }
+    if (start === this.at) unreadable();
+    return word;
+  }
+
+  quote(word, depth, mode) {
+    const quote = this.text[this.at++];
+    while (this.at < this.text.length) {
+      if (this.char === quote) {
+        this.at++;
+        if (!this.powershell || this.char !== quote) return;
+        word.text += quote;
+        this.at++;
+      } else if (quote === '"' && this.char === (this.powershell ? "`" : "\\")) {
+        word.text += this.escape("double");
+      } else if (quote === '"' && mode !== "delimiter" && this.expansion(word, depth, "double")) {
+        continue;
+      } else word.text += this.text[this.at++];
+    }
+    unreadable();
+  }
+
+  escape(mode) {
+    if (this.continuation()) return "";
+    const escape = this.text[this.at++];
+    if (this.char === undefined) unreadable();
+    if (!this.powershell && mode === "double" && !'"\\$`'.includes(this.char)) return escape;
+    if (mode === "body" && !'\\$`'.includes(this.char)) return escape;
+    return this.text[this.at++];
+  }
+
+  expansion(word, depth, mode, atHead = false) {
+    const bare = mode === "";
+    const process = bare && !this.powershell && (this.starts("<(") || this.starts(">("));
+    if (this.starts("$((") || (bare && (this.starts("$'") || this.starts('$"')))) unreadable();
+    if (process || this.starts("$(")) {
+      const kind = process ? (this.char === "<" ? "input" : "output") : "sub";
+      this.at += 2;
+      word.parts.push({ kind, list: this.list(depth + 1, ")") });
+    } else if (bare && this.group(word, atHead)) {
+      const open = this.text[this.at++];
+      word.parts.push({ kind: "group", list: this.list(depth + 1, open === "(" ? ")" : "}") });
+    } else if (this.char === "`" && !this.powershell) {
+      word.parts.push({ kind: "sub", list: this.backticks(depth) });
+    } else if (this.char === "$") {
+      const variable = this.match(NAME);
+      if (variable) { word.text += variable; word.dynamic = true; }
+      else if (this.starts("${")) unreadable();
+      else return false;
+    } else {
+      if (bare && !this.powershell && "*?[{".includes(this.char ?? " ")) word.dynamic = true;
+      return false;
+    }
+    return true;
+  }
+
+  group(word, atHead) {
+    if (this.char === "(") {
+      if (this.powershell || (atHead && !word.text) || /^\[Convert\]::FromBase64String$/i.test(word.text)) return true;
+      if (ASSIGN.test(word.text) || word.text.endsWith("=")) unreadable();
+    }
+    return this.char === "{" && (atHead || this.powershell) && !word.text && CONTROL.test(this.text[this.at + 1] ?? "");
+  }
+
+  backticks(depth) {
+    const start = ++this.at;
+    while (this.at < this.text.length) {
+      if (this.char === "`") {
+        const code = this.text.slice(start, this.at++).replace(/\\([\\$`])/g, "$1");
+        return new Reader(code, false).list(depth + 1);
+      }
+      this.at += this.char === "\\" ? 2 : 1;
+    }
+    unreadable();
+  }
+}
+
+/** Parse the command text and retain groups, substitutions, pipelines and redirects for inspection. */
+export function readShell(text, powershell = false) {
+  return new Reader(text, powershell).list(0);
+}
+
+// Classify list separators consistently in the guard, including a final command with no separator.
+export const continuesPipe = (op) => op === "|" || op === "|&";
