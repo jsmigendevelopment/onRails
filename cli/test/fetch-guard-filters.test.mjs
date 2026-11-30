@@ -105,6 +105,25 @@ test("AC-1037-3: denies uniq file operands in fetch pipelines", async (t) => {
   await t.test("input file", () => denies(`${fetch} | uniq -- input.txt`));
 });
 
+test("AC-1037-3: denies file access in fetch filters", async (t) => {
+  for (const filter of [
+    "sort rows.txt", "head rows.txt", "cut -f1 rows.txt", "wc -l rows.txt", "cat file.txt",
+    "grep -f pats.txt", "jq -f prog.jq", "jq --rawfile a f.txt",
+    "tail -- rows.txt", "sed -n '1,3p' rows.txt", "awk '{print $1}' rows.txt",
+    "grep x rows.txt", "grep -ifpats.txt", "grep --file=pats.txt", "grep x -f pats.txt",
+    "jq . rows.txt", "jq --from-file prog.jq", "jq . --slurpfile a f.txt",
+    "sort -o rows.txt", "sort --files0-from=rows.txt", "sort -T scratch", "wc --files0-from rows.txt",
+    "sed -f prog.sed", "awk -f prog.awk", "awk '{getline < \"rows.txt\"}'",
+    "awk 'BEGIN {ARGV[1]=\"rows.txt\"; ARGC=2}'", "jq 'include \"prog\"; .'",
+  ]) await t.test(filter, () => denies(`${fetch} | ${filter}`));
+});
+
+test("AC-1037-1: allows stdin-only fetch filters", async (t) => {
+  for (const filter of ["sort", "head -20", "wc -l", "grep -i x", "jq -r .name", "jq '.[] | .x'", "uniq -c -"]) {
+    await t.test(filter, () => allows(`${fetch} | ${filter}`));
+  }
+});
+
 test("AC-1037-3: denies carriage returns in fetch pipelines and shell controls", async (t) => {
   await t.test("after a pipeline redirect target", () => denies(`${fetch} | cat >/dev/null\r`));
   await t.test("after a control keyword", () => denies("if true; then echo ok; fi\r"));

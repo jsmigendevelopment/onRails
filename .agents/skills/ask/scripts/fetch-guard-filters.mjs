@@ -1,7 +1,42 @@
-const PLAIN_FILTERS = /^(?:jq|grep|egrep|fgrep|head|tail|wc|cut|tr|cat)$/;
 const RESERVED = /^(?:if|then|else|elif|fi|for|while|until|do|done|case|esac)$/;
 const URL = /^(?:https?|ftps?):\/\/[^\s{}[\]\\]+$/i;
 const literal = (word) => !word.dynamic && !word.parts.length;
+const LINE_FLAGS = /^(?:-\d+|-[qvz]+|--(?:quiet|silent|verbose|zero-terminated))$/;
+const LINE_VALUES = /^(?:-[cn](.*)|--(?:bytes|lines)(?:=(.*))?)$/;
+const FILE_OPERAND_FILTERS = {
+  cat: { flags: /^(?:-[AbeEnstTuv]+|--(?:show-all|number-nonblank|show-ends|number|squeeze-blank|show-tabs|show-nonprinting))$/ },
+  cut: {
+    flags: /^(?:-[nsz]+|--(?:complement|only-delimited|zero-terminated))$/,
+    values: /^(?:-[nsz]*[bcdf](.*)|--(?:bytes|characters|delimiter|fields|output-delimiter)(?:=(.*))?)$/,
+  },
+  head: { flags: LINE_FLAGS, values: LINE_VALUES },
+  tail: { flags: LINE_FLAGS, values: LINE_VALUES },
+  sort: {
+    flags: /^(?:-[bcCdfghinMmrsuVz]+|--(?:numeric-sort|reverse|unique|stable|zero-terminated))$/,
+    values: /^(?:-[kSt](.*)|--(?:key|buffer-size|field-separator)(?:=(.*))?)$/,
+  },
+  wc: { flags: /^(?:-[clLmw]+|--(?:bytes|chars|lines|max-line-length|words))$/ },
+};
+
+function onlyStdin(operands) {
+  return operands !== null && (operands.length === 0 || (operands.length === 1 && operands[0] === "-"));
+}
+
+function filterOperands(args, { flags, values, expressions }) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--") return args.slice(i + 1);
+    // A later option can be a file operand on implementations that stop at the first operand.
+    if (arg === "-" || !arg.startsWith("-")) return args.slice(i);
+    if (flags.test(arg)) continue;
+    const expression = expressions?.option.exec(arg);
+    const value = expression ?? values?.exec(arg);
+    if (!value) return null;
+    if (expression) expressions.present = true;
+    if (!value[1] && value[2] === undefined && args[++i] === undefined) return null;
+  }
+  return [];
+}
 
 function discardsOutput({ op, word }) {
   return /^(?:(?:\d+)?(?:>>?|>\|)|&>>?)$/.test(op) && literal(word) && word.text === "/dev/null";
@@ -38,8 +73,7 @@ function sedPrograms(args) {
     scripts.push(expression[2] ?? (expression[1] || args[++i]));
   }
   if (!scripts.length) scripts.push(args[i++]);
-  return scripts.every((script) => script !== undefined) && args.slice(i).every((arg) => !arg.startsWith("-") || arg === "-") ?
-    scripts : null;
+  return scripts.every((script) => script !== undefined) && onlyStdin(args.slice(i)) ? scripts : null;
 }
 
 function delimited(script, at, delimiter, pattern = false) {
@@ -106,25 +140,40 @@ function safeAwk(args) {
     if (arg.length === 2 && !args[++i]) return false;
   }
   const script = args[i];
-  // Command-fed getline uses a pipe. Bare getline only reads records.
-  if (script === undefined || /\bsystem\b|[@|]/.test(script)) return false;
+  // ARGV and ARGC can name extra input files. A redirected getline can open a file itself.
+  if (script === undefined || /\b(?:system|ARGV|ARGC)\b|[@|]|\bgetline\b.*</s.test(script)) return false;
   // In awk only print and printf introduce output redirection. A greater-than
   // after either token is ambiguous without a full awk expression parser.
   const output = /\b(?:print|printf)\b/.exec(script);
-  return (!output || !/>(?!=)/.test(script.slice(output.index))) &&
-    args.slice(i + 1).every((arg) => !arg.startsWith("-") || arg === "-");
+  return (!output || !/>(?!=)/.test(script.slice(output.index))) && onlyStdin(args.slice(i + 1));
 }
 
-function safeSort(args) {
-  for (let i = 0; i < args.length; i++) {
+function safeGrep(args) {
+  const expressions = { option: /^(?:-[EFGPabchilLnIoqsuvwxzZ]*e(.*)|--regexp(?:=(.*))?)$/, present: false };
+  const operands = filterOperands(args, {
+    flags: /^(?:-[EFGPabchilLnIoqsuvwxzZ]+|--(?:extended-regexp|fixed-strings|basic-regexp|perl-regexp|ignore-case|no-ignore-case|invert-match|word-regexp|line-regexp|count|only-matching|quiet|silent|no-messages|line-number|byte-offset|with-filename|no-filename|files-with-matches|files-without-match|text|null-data|null|line-buffered))$/,
+    values: /^(?:-[EFGPabchilLnIoqsuvwxzZ]*[ABCm](.*)|--(?:after-context|before-context|context|max-count|binary-files|label)(?:=(.*))?)$/,
+    expressions,
+  });
+  if (!operands) return false;
+  return expressions.present ? onlyStdin(operands) : operands.length > 0 && onlyStdin(operands.slice(1));
+}
+
+function safeJq(args) {
+  let i = 0;
+  for (; i < args.length; i++) {
     const arg = args[i];
-    if (arg === "--") return true;
-    if (arg === "-" || !arg.startsWith("-")) continue;
-    if (/^(?:-[bcCdfghinMmrsuVz]+|--(?:numeric-sort|reverse|unique|stable|zero-terminated))$/.test(arg)) continue;
-    const option = /^(?:-[kSt](.*)|--(?:key|buffer-size|field-separator)(?:=(.*))?)$/.exec(arg);
-    if (!option || (!(option[1] || option[2]) && (arg.endsWith("=") || !args[++i]))) return false;
+    if (arg === "--") { i++; break; }
+    if (arg === "-" || !arg.startsWith("-")) break;
+    if (/^(?:-[nRscrjaSCMe]+|--(?:null-input|raw-input|slurp|compact-output|raw-output0?|join-output|ascii-output|sort-keys|color-output|monochrome-output|tab|unbuffered|stream|stream-errors|seq|args|jsonargs|exit-status))$/.test(arg)) continue;
+    if (arg === "--indent" && /^[0-7]$/.test(args[i + 1])) { i++; continue; }
+    if (/^--arg(?:json)?$/.test(arg) && i + 2 < args.length) { i += 2; continue; }
+    return false;
   }
-  return true;
+  const filter = args[i] ?? "";
+  // Module directives can load files. Ignore directive-like text inside string literals.
+  const code = filter.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+  return !/(?:^|;)\s*(?:include|import)\s*"/.test(code) && onlyStdin(args.slice(i + 1));
 }
 
 function safeUniq(args) {
@@ -139,17 +188,23 @@ function safeUniq(args) {
     if (!option || !/^\d+$/.test(option[1] || option[2] || args[++i])) return false;
   }
   // A first operand can name stdin. A second operand can name an output file.
-  return i === args.length || (i === args.length - 1 && args[i] === "-");
+  return onlyStdin(args.slice(i));
 }
 
 function safeFilter(words) {
   if (words.length === 0 || words.some((word) => !literal(word) || (!word.quoted && RESERVED.test(word.text)))) return false;
   const [name, ...args] = words.map(({ text }) => text);
+  if (args.some((arg) => /^--files0-from(?:=|$)/.test(arg))) return false;
   if (name === "sed") return sedPrograms(args)?.every(safeSed) ?? false;
   if (name === "awk") return safeAwk(args);
-  if (name === "sort") return safeSort(args);
   if (name === "uniq") return safeUniq(args);
-  return PLAIN_FILTERS.test(name);
+  if (name === "jq") return safeJq(args);
+  if (name === "grep" || name === "egrep" || name === "fgrep") return safeGrep(args);
+  if (name === "tr") {
+    const sets = filterOperands(args, { flags: /^(?:-[cCdst]+|--(?:complement|delete|squeeze-repeats|truncate-set1))$/ });
+    return sets?.length === 1 || sets?.length === 2;
+  }
+  return Object.hasOwn(FILE_OPERAND_FILTERS, name) && onlyStdin(filterOperands(args, FILE_OPERAND_FILTERS[name]));
 }
 
 const endsList = (op) => ["", "\n", ";"].includes(op);
