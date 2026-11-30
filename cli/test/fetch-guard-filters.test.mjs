@@ -118,6 +118,33 @@ test("AC-1037-3: denies file access in fetch filters", async (t) => {
   ]) await t.test(filter, () => denies(`${fetch} | ${filter}`));
 });
 
+test("AC-1037-3: denies jq module loading in fetch pipelines", async (t) => {
+  for (const filter of [
+    `jq '"onrails_review_nonexistent_module" | modulemeta'`,
+    `jq 'import "prog" as p; .'`,
+    `jq 'include "prog"; .'`,
+    "jq get_search_list",
+    String.raw`jq '"\(modulemeta)"'`,
+    "jq -L mods .",
+    "jq --library-path mods .",
+  ]) await t.test(filter, () => denies(`${fetch} | ${filter}`));
+  for (const filter of [
+    `jq '"modulemeta import include get_search_list" # plain text'`,
+    String.raw`jq '"\\(modulemeta)"'`,
+    "jq .modulemetadata",
+    "jq input_filename",
+  ]) await t.test(filter, () => allows(`${fetch} | ${filter}`));
+});
+
+test("AC-1037-3: denies empty sort option values in fetch pipelines", async (t) => {
+  for (const options of ["--field-separator=", "--field-separator ''", "-t ''", "--key=", "-k ''", "--buffer-size=", "-S ''"]) {
+    await t.test(options, () => denies(`${fetch} | sort ${options}`));
+  }
+  for (const options of ["--field-separator=:", "--field-separator ':'", "-t: -k1,1 -S 1M"]) {
+    await t.test(options, () => allows(`${fetch} | sort ${options}`));
+  }
+});
+
 test("AC-1037-1: allows stdin-only fetch filters", async (t) => {
   for (const filter of ["sort", "head -20", "wc -l", "grep -i x", "jq -r .name", "jq '.[] | .x'", "uniq -c -"]) {
     await t.test(filter, () => allows(`${fetch} | ${filter}`));

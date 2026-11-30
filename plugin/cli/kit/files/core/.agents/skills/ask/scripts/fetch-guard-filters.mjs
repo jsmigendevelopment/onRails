@@ -14,6 +14,7 @@ const FILE_OPERAND_FILTERS = {
   sort: {
     flags: /^(?:-[bcCdfghinMmrsuVz]+|--(?:numeric-sort|reverse|unique|stable|zero-terminated))$/,
     values: /^(?:-[kSt](.*)|--(?:key|buffer-size|field-separator)(?:=(.*))?)$/,
+    nonemptyValues: true,
   },
   wc: { flags: /^(?:-[clLmw]+|--(?:bytes|chars|lines|max-line-length|words))$/ },
 };
@@ -22,7 +23,7 @@ function onlyStdin(operands) {
   return operands !== null && (operands.length === 0 || (operands.length === 1 && operands[0] === "-"));
 }
 
-function filterOperands(args, { flags, values, expressions }) {
+function filterOperands(args, { flags, values, expressions, nonemptyValues }) {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === "--") return args.slice(i + 1);
@@ -33,7 +34,8 @@ function filterOperands(args, { flags, values, expressions }) {
     const value = expression ?? values?.exec(arg);
     if (!value) return null;
     if (expression) expressions.present = true;
-    if (!value[1] && value[2] === undefined && args[++i] === undefined) return null;
+    const argument = value[2] ?? (value[1] || args[++i]);
+    if (argument === undefined || (nonemptyValues && argument === "")) return null;
   }
   return [];
 }
@@ -159,6 +161,16 @@ function safeGrep(args) {
   return expressions.present ? onlyStdin(operands) : operands.length > 0 && onlyStdin(operands.slice(1));
 }
 
+function jqLoadsFiles(filter) {
+  const loader = /\b(?:modulemeta|import|include|get_search_list)\b/;
+  if (!loader.test(filter)) return false;
+  // Interpolation and continued comments can change which text is jq code.
+  // Keep a marker when the filter has a loader name and its use is ambiguous.
+  const code = filter.replace(/#[^\n]*|"(?:[^"\\]|\\(?!\()[\s\S])*"/g, (token) =>
+    token.startsWith("#") && /\\[ \t]*$/.test(token) ? '"' : " ");
+  return code.includes('"') || loader.test(code);
+}
+
 function safeJq(args) {
   let i = 0;
   for (; i < args.length; i++) {
@@ -170,10 +182,7 @@ function safeJq(args) {
     if (/^--arg(?:json)?$/.test(arg) && i + 2 < args.length) { i += 2; continue; }
     return false;
   }
-  const filter = args[i] ?? "";
-  // Module directives can load files. Ignore directive-like text inside string literals.
-  const code = filter.replace(/"(?:[^"\\]|\\.)*"/g, '""');
-  return !/(?:^|;)\s*(?:include|import)\s*"/.test(code) && onlyStdin(args.slice(i + 1));
+  return !jqLoadsFiles(args[i] ?? "") && onlyStdin(args.slice(i + 1));
 }
 
 function safeUniq(args) {
