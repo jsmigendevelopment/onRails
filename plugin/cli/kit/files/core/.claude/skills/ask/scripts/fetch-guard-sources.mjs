@@ -4,6 +4,8 @@ const DOWNLOADERS = "curl|wget|fetch|aria2c|nc|ncat|netcat|socat|irm|iwr|invoke-
   "lwp-request|lwp-download|xh|tftp|webclient|httpclient|webrequest|downloadfile|downloadstring|downloaddata|getstringasync|getbytearrayasync";
 const DOWNLOAD_PROGRAM = new RegExp(`^(?:${DOWNLOADERS})$`);
 const RAW_DOWNLOAD = new RegExp(`(?<![\\w-])(?:${DOWNLOADERS})(?![\\w-])|/dev/(?:tcp|udp)/`, "i");
+const RAW_GH_API = /(?<![\w.-])gh(?:\.(?:exe|cmd|ps1))?[ \t]+api(?=$|[\s;|&(){}<>'"`])/i;
+const FIND_ACTION = /^-(?:exec|execdir|ok|okdir)$/;
 const RAW_DECODE = /(?<![\w-])(?:certutil|base64|openssl|xxd|uudecode|gzip|gunzip|zcat|gzcat|frombase64string)(?![\w-])/i;
 // PowerShell reads its encoded-command option under a "-", "/", en dash, em dash or horizontal bar prefix and under any
 // unambiguous start of its name. The name is joined from two words, so this file holds no literal for the kit's own scan.
@@ -62,21 +64,43 @@ function ghSubcommand(args) {
   return args[commandIndex] ?? null;
 }
 
-/** Include unresolved subcommands since they can expand to the API command. */
-export function mayFetchGhApi(name, args) {
-  if (name !== "gh") return false;
+/** Classify API calls and leading options that could consume an apparent subcommand. */
+export function ghApiSource(name, args) {
+  if (name !== "gh") return null;
+  const [first, second] = args;
+  if (literal(first) && first.text === "--" && literal(second) && second.text === "api") return "api";
+  if (first?.text.startsWith("-") && first.text !== "-" && args.some((arg) => literal(arg) && arg.text === "api")) {
+    return "possible";
+  }
   const subcommand = ghSubcommand(args);
-  return subcommand === null || Boolean(subcommand && (!literal(subcommand) || subcommand.text === "api"));
+  if (subcommand === null || (subcommand && (!literal(subcommand) || subcommand.text === "api"))) return "api";
+  return null;
 }
 
-/** Recognize a literal API subcommand when checking standalone commands and safe pipelines. */
-export function literalGhApi(words) {
+/** Scan only arguments that an unmodeled command can run. */
+export function rawGhApiInBoundary(name, args) {
+  if (name === "parallel") return RAW_GH_API.test(args.join(" "));
+  if (name !== "find") return false;
+  for (let i = 0; i < args.length; i++) {
+    if (!FIND_ACTION.test(args[i])) continue;
+    const start = i + 1;
+    while (++i < args.length && args[i] !== ";" && !(args[i] === "+" && args[i - 1] === "{}")) {
+      // The action's command and arguments end at its terminator.
+    }
+    if (RAW_GH_API.test(args.slice(start, i).join(" "))) return true;
+  }
+  return false;
+}
+
+/** Match a literal gh API source with no environment-changing wrappers. */
+export function literalGhApi(words, { allowPossible = false } = {}) {
   const index = executableIndex(words, []);
   // The stdout allowance covers shell dispatch wrappers with no environment changes.
   if (index < 0 || words.slice(0, index).some((arg) =>
     !literal(arg) || !/^(?:command|builtin|-p+|--)$/.test(arg.text))) return false;
   const [head, ...args] = words.slice(index);
   if (!literal(head) || head.text !== "gh") return false;
+  if (allowPossible && ghApiSource("gh", args) === "possible") return true;
   // Only an unambiguous subcommand qualifies for the stdout allowance.
   const [first, second] = args;
   const subcommand = literal(first) && first.text === "--" ? second : first;

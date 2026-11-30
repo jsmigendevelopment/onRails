@@ -265,7 +265,8 @@ export function safeFetchOutput(list, { allowLegacy = true } = {}) {
   if (list.length < 2) return false;
   const [first, ...filters] = list;
   if (first.op !== "|" || !first.redirects.every(discardsOutput)) return false;
-  if (!first.words.every(literal) || !(literalGhApi(first.words) || (allowLegacy && fetchesToStdout(first.words)))) return false;
+  if (!first.words.every(literal) ||
+      !(literalGhApi(first.words, { allowPossible: true }) || (allowLegacy && fetchesToStdout(first.words)))) return false;
   return filters.every((stage, i) => {
     const last = i === filters.length - 1;
     return (last ? endsList(stage.op) : stage.op === "|") &&

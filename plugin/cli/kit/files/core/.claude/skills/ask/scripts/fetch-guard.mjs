@@ -3,7 +3,7 @@ import { readSync } from "node:fs";
 import { safeFetchOutput } from "./fetch-guard-filters.mjs";
 import { readShell } from "./fetch-guard-shell.mjs";
 import {
-  fetchesInCode, isEncodedSwitch, mayFetchGhApi, rawSources, safeSourceCommand,
+  fetchesInCode, ghApiSource, isEncodedSwitch, rawGhApiInBoundary, rawSources, safeSourceCommand,
   sourceType, standaloneGhApi, standaloneSourceCommand, writesDownload,
 } from "./fetch-guard-sources.mjs";
 import { executableIndex, program } from "./fetch-guard-wrappers.mjs";
@@ -138,23 +138,25 @@ function inspectScripts(name, args, redirects, state, depth) {
   if (encoded) state.decode = true;
   // Code built at run time cannot be read, so eval and iex of it are refused.
   if (EXPRESSIONS.test(name) && args.some((arg) => !literal(arg))) state.unreadableScript = true;
-  if (code?.length) {
-    const script = code.map(({ text }) => text).join(" ");
-    if (script.trim()) inspectList(readShell(script, ps, state.allowControls).list, state, depth + 1);
-  }
+  let possibleGhApi = false;
+  const inspectScript = (script) => {
+    if (script.trim() && inspectList(readShell(script, ps, state.allowControls).list, state, depth + 1)) possibleGhApi = true;
+  };
+  if (code?.length) inspectScript(code.map(({ text }) => text).join(" "));
   for (const { op, word: target, body } of redirects) {
     if (/^0*<<<$/.test(op) && (shell || INTERPRETERS.test(name))) {
       // Dynamic substitutions have already been inspected. Literal non-shell scripts cannot be validated here.
       if (!literal(target)) state.unreadableScript = true;
-      else if (target.text && shell) inspectList(readShell(target.text, ps, state.allowControls).list, state, depth + 1);
+      else if (target.text && shell) inspectScript(target.text);
       else if (target.text) fail();
     } else if (shell && /^0*<<-?$/.test(op) && body) {
-      inspectList(readShell(body, ps, state.allowControls).list, state, depth + 1);
+      inspectScript(body);
     }
   }
+  return possibleGhApi;
 }
 
-function inspect(command, state, depth) {
+function inspect(command, state, depth, pipedGhApi) {
   const { words, redirects } = command;
   if (words.some(({ control }) => control)) state.control = true;
   const tokens = commandWords(words);
@@ -166,9 +168,11 @@ function inspect(command, state, depth) {
   const name = program(head?.text);
   const texts = args.map(({ text }) => text);
   const source = sourceType(name, texts);
+  const ghApi = ghApiSource(name, args);
   const interpreter = INTERPRETERS.test(name);
   if (source === "download" || (interpreter && fetchesInCode(texts))) state.download = true;
-  if (mayFetchGhApi(name, args)) state.ghApi = true;
+  if (ghApi === "api") state.ghApi = true;
+  if (rawGhApiInBoundary(name, texts)) state.rawGhApi = true;
   if (source === "decode") state.decode = true;
   const namedSink = SHELLS.test(name) || interpreter || EXPRESSIONS.test(name) ||
     [head, ...wrappers].some((token) => token && (SINKS.test(program(token.text)) || /[\\/]/.test(token.text))) ||
@@ -176,20 +180,38 @@ function inspect(command, state, depth) {
   // A program name built at run time could be a downloader or decoder.
   const unreadableName = head && !head.parts.some(({ kind }) => kind === "group") &&
     (!literal(head) || !name || GLOB_NAME.test(head.text));
-  if (namedSink || unreadableName) state.sink = true;
+  const sink = namedSink || unreadableName;
+  if (sink) state.sink = true;
   if (namedSink) state.namedSink = true;
   if (unreadableName) state.unreadableNames++;
-  if (writesDownload(name, texts, redirects, command.op)) state.writesFile = true;
-
+  let possibleGhApi = ghApi === "possible";
   for (const token of [...words, ...redirects.map(({ word: target }) => target)]) {
-    for (const { list } of token.parts) inspectList(list, state, depth + 1);
+    for (const { kind, list } of token.parts) {
+      if (!inspectList(list, state, depth + 1, kind === "group" && pipedGhApi)) continue;
+      if (sink && kind !== "group") state.possibleGhApiToSink = true;
+      possibleGhApi = true;
+    }
   }
-  inspectScripts(name, args, redirects, state, depth);
+  if (inspectScripts(name, args, redirects, state, depth)) possibleGhApi = true;
+  if (sink && pipedGhApi) state.possibleGhApiToSink = true;
+  if (writesDownload(name, texts, redirects, command.op)) {
+    state.writesFile = true;
+    if (possibleGhApi || pipedGhApi) state.possibleGhApiWrite = true;
+  }
+  // An intervening stage can forward its input to a later sink.
+  return possibleGhApi || pipedGhApi;
 }
 
-function inspectList(list, state, depth = 0) {
+function inspectList(list, state, depth = 0, inheritedGhApi = false) {
   if (depth > 32) fail();
-  for (const command of list) inspect(command, state, depth);
+  let pipedGhApi = false;
+  let output = false;
+  for (const command of list) {
+    const possibleGhApi = inspect(command, state, depth, pipedGhApi || inheritedGhApi);
+    pipedGhApi = (command.op === "|" || command.op === "|&") && possibleGhApi;
+    if (!pipedGhApi && possibleGhApi) output = true;
+  }
+  return output;
 }
 
 function check(command) {
@@ -211,18 +233,20 @@ function check(command) {
   if (allowNewSyntax && typeof command === "string" && !text.trimEnd().includes("\n") &&
       safeFetchOutput(list, { allowLegacy: !sawComment && !rawExecution })) return null;
 
-  // Keep the legacy raw fallback for other sources. Track gh API calls from executable positions.
+  // Keep the legacy raw fallback for other sources and for gh inside opaque execution boundaries.
   const state = {
     download: false, decode: false, sink: false, namedSink: false, unreadableNames: 0, writesFile: false, unreadableScript: false,
-    ghApi: false, control: false, allowControls: allowNewSyntax,
+    ghApi: false, rawGhApi: false, possibleGhApiToSink: false, possibleGhApiWrite: false,
+    control: false, allowControls: allowNewSyntax,
   };
   inspectList(list, state);
   const sink = rawSink || state.sink;
-  if (state.control && (state.ghApi || state.download || state.decode || state.unreadableNames ||
-      (sink && (download || decode)))) return "cannot-parse";
+  if (state.control && (state.ghApi || state.possibleGhApiToSink || state.download || state.decode || state.unreadableNames ||
+      (sink && (download || decode || state.rawGhApi)))) return "cannot-parse";
   // Two unreadable program names, or one beside a named sink, may be a download piped to a shell.
   if (state.unreadableNames > 1 || (state.unreadableNames && (rawSink || state.namedSink))) return "download-to-shell";
-  if ((state.sink && state.ghApi) || (sink && (download || state.download))) {
+  if (state.possibleGhApiToSink || (state.sink && (state.ghApi || state.possibleGhApiWrite)) ||
+      (sink && (download || state.download || state.rawGhApi))) {
     return state.writesFile ? "download-then-run" : "download-to-shell";
   }
   if (sink && (decode || state.decode)) return "decode-to-shell";

@@ -121,6 +121,34 @@ test("AC-1056-2: distinguishes gh search text from nested shell code", async (t)
   await t.test("executable shell script", () => checkGhApi("bash -c 'gh api x | sh'", "download-to-shell"));
 });
 
+test("AC-1056-1: a leading gh option can consume a command name before api", () => {
+  checkGhApi("gh --input repo api x | sh", "download-to-shell");
+  checkGhApi("gh --input repo api x | jq -r .name | sh", "download-to-shell");
+  checkGhApi("sh -c 'gh --input repo api x' | sh", "download-to-shell");
+  checkGhApi("gh --search api pr list | sh", "download-to-shell");
+});
+
+test("AC-1056-2: allows a leading gh search option without an execution sink", () => {
+  checkGhApi("gh --search api pr list", null);
+  checkGhApi("gh --search api pr list | jq -r .name", null);
+  checkGhApi("gh --search api pr list; sh -c 'printf ok'", null);
+  checkGhApi("sh -c 'gh --search api pr list'", null);
+  checkGhApi("gh --jq . api x | awk '{print $1}'", null);
+});
+
+test("AC-1056-1: denies gh api output from opaque find and parallel commands", () => {
+  for (const action of ["-exec", "-execdir", "-ok"]) {
+    checkGhApi(`find . -maxdepth 0 ${action} gh api x \\; | sh`, "download-to-shell");
+  }
+  checkGhApi("parallel gh api x ::: y | sh", "download-to-shell");
+  checkGhApi("sh -c 'find . -exec gh api x \\;' | sh", "download-to-shell");
+  for (const wrapper of ["xargs", "nohup", "timeout 5", "nice"]) {
+    checkGhApi(`${wrapper} gh api x | sh`, "download-to-shell");
+  }
+  checkGhApi("env -S 'gh api x' | sh", "cannot-parse");
+  checkGhApi('find . -name "gh api x" | sh', null);
+});
+
 test("AC-1056-2: recognizes command and builtin wrappers on gh API pipelines", async (t) => {
   for (const wrapper of ["command", "command -p --", "builtin"]) {
     await t.test(wrapper, () => checkGhApi(`${wrapper} gh api x | jq -r .name`, null));
