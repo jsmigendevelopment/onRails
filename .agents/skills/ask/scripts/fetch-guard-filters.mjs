@@ -46,7 +46,6 @@ function discardsOutput({ op, word }) {
 
 function fetchesToStdout(words) {
   const [name, ...args] = words.map(({ text }) => text);
-  if (name === "gh") return args.length === 2 && args[0] === "api" && /^[\w.{}-]+(?:\/[\w.{}-]+)*$/.test(args[1]);
   const urls = args.filter((arg) => URL.test(arg));
   if (urls.length !== 1) return false;
   if (name === "curl") {

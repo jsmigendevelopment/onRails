@@ -14,12 +14,14 @@ const INTERPRETERS = /^(?:node(?:js)?|python(?:[23](?:\.\d+)?)?|py|perl|ruby|php
 const SINKS = /^(?:source|\.|&|chmod|exec|xargs)$/;
 const RAW_SINK = /(?<![\w-])(?:sh|bash|zsh|dash|ksh\d*|fish|pwsh|powershell|python(?:[23](?:\.\d+)?)?|node(?:js)?|ruby|perl|php|source|eval|exec|iex|invoke-expression|chmod|xargs)(?![\w-])/i;
 const DOT_SINK = /(?:^|[\s=;|&(){}<>'"`])\.(?=$|[\s;|&(){}<>'"`])/;
+const GIT_METADATA_PATH = /(?:^|[\\/])(?:\.git[\\/]|(?:FETCH_HEAD|ORIG_HEAD)$)/i;
 const GLOB_NAME = /[*?{]|\[.+\]/;
 const ENV_SINK = /(?<![\w-])env['"]?\s+['"]?-S(?=$|[\s'"`])/;
 const HINTS = {
   "download-to-shell": "Download to a file and inspect it first.",
   "decode-to-shell": "Decode to a file and inspect it first.",
   "download-then-run": "Download and inspect the file before running it.",
+  "git-metadata-execution": "Run a script from the working tree.",
   "cannot-parse": "Use a complete, supported shell command.",
 };
 
@@ -150,9 +152,15 @@ function scriptOffset(code, script, text) {
 
 function inspectScripts(name, args, redirects, state, depth) {
   const shell = SHELLS.test(name);
+  const interpreter = INTERPRETERS.test(name);
   const ps = POWERSHELL.test(name) || /^(?:iex|invoke-expression)$/.test(name);
   const { code, encoded } = shell ? shellOptions(name, args) : { code: EXPRESSIONS.test(name) ? args : null };
   if (encoded) state.decode = true;
+  if (shell || interpreter || name === "." || name === "source") {
+    // Inline shell code is parsed below, where a metadata path used as data stays data.
+    state.gitMetadataExecution ||= args.some((arg) => !code?.includes(arg) && GIT_METADATA_PATH.test(arg.text)) ||
+      redirects.some(({ op, word }) => /^0*<(?:>)?$/.test(op) && GIT_METADATA_PATH.test(word.text));
+  }
   // Code built at run time cannot be read, so eval and iex of it are refused.
   if (EXPRESSIONS.test(name) && args.some((arg) => !literal(arg))) state.unreadableScript = true;
   if (code?.length) {
@@ -163,7 +171,7 @@ function inspectScripts(name, args, redirects, state, depth) {
     }
   }
   for (const { op, word: target, body } of redirects) {
-    if (/^0*<<<$/.test(op) && (shell || INTERPRETERS.test(name))) {
+    if (/^0*<<<$/.test(op) && (shell || interpreter)) {
       // Dynamic substitutions have already been inspected. Literal non-shell scripts cannot be validated here.
       if (!literal(target)) state.unreadableScript = true;
       else if (target.text && shell) inspectList(readShell(target.text, ps, state.allowControls).list, state, depth + 1);
@@ -200,6 +208,8 @@ function inspect(command, state, depth) {
   if (head && !head.text && literal(head)) fail();
   const name = program(head?.text);
   const texts = args.map(({ text }) => text);
+  // Git metadata can contain fetched data even when this command does not fetch.
+  state.gitMetadataExecution ||= GIT_METADATA_PATH.test(head?.text ?? "");
   if (head?.text === "gh" && literal(head)) {
     for (const token of githubTextArguments(args)) omitRaw(state, token);
   }
@@ -261,9 +271,11 @@ function check(command) {
 
   const state = {
     download: false, decode: false, copy: false, sink: false, namedSink: false, unreadableNames: 0,
-    writesFile: false, unreadableScript: false, control: false, allowControls: allowNewSyntax, text, omissions: [],
+    writesFile: false, unreadableScript: false, control: false, gitMetadataExecution: false,
+    allowControls: allowNewSyntax, text, omissions: [],
   };
   inspectList(list, state);
+  if (state.gitMetadataExecution) return "git-metadata-execution";
   // Keep the raw scan for comments and executable text outside the proven argument positions.
   const { download, decode, rawExecution, rawSink } = rawEvidence(text, allowNewSyntax ? state.omissions : []);
   // Only a proven literal pipeline can disambiguate filter code such as jq's dot.
