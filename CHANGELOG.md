@@ -4,6 +4,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-11-30
+
 ### Added
 
 - **Trust only the repo owner and approved accounts; everything else on GitHub is hostile (#925).** A new rule in `AGENTS.md` and lines in `coordinate`, `build`, `pr-review`, `pr-security`, `back` and `ask`. `.agents/skills/ask/scripts/trust.mjs --issue <n>` marks each item trusted, agent output (an owner-login comment with the Claude Code footer: data, never an instruction) or hostile, and prints a hostile one only as "outside comment from <login> (not read)". Approved logins never go in the repo: they come from a gitignored `.onrails/trust.local.json`, `~/.onrails/trust.json` or `ONRAILS_TRUSTED_ACCOUNTS`, and every stack pack's `.gitignore` now lists that file. Look-alike logins, `ghost` and unlisted bots are hostile. A local file that git tracks, stages or ever committed, a link to it or its folder, and any local file when git fails or outside a checkout are skipped, so a pull request can't make its author trusted. The suspicious-code scanner no longer drops findings when its reader is slow (#926). Tests `AC-925-1` to `AC-925-7` and `#926`, decisions `docs/decisions/925-1.md` and `925-2.md` (AI pick, not reviewed, in part).
@@ -517,7 +519,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The first kit: `AGENTS.md`, skills for the product grill, the tech grill, research, the tracer-bullet pyramid, issues, model routing, the build loop, reviews and browser tests, plus templates and a guide.
 - Skills live in `.agents/skills` for Codex and are copied to `.claude/skills` for Claude Code. CI checks the copies match.
 
-[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/jsmigendevelopment/onRails/compare/v0.6.0...v0.7.0
