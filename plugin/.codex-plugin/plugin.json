@@ -1,6 +1,6 @@
 {
   "name": "or",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "description": "onRails (beta): type $idea or $join in any folder. Installs the kit's rules, skills and guardrails into the project, then hands off to the project's own copy.",
   "author": {
     "name": "onRails",
