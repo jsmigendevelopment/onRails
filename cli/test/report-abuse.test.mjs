@@ -6,7 +6,7 @@ const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "
 const skill = read(".agents/skills/report-abuse/SKILL.md");
 const forms = read(".agents/skills/report-abuse/references/forms.md");
 
-test("catalogue records official destinations and flags unconfirmed form addresses", () => {
+test("AC-927-1: catalogue records official destinations and flags unconfirmed form addresses", () => {
   assert.match(forms, /\| GitHub Support \(malware or abuse\) \| `https:\/\/support\.github\.com` \| `https:\/\/support\.github\.com\/` \(official portal\)/);
   assert.match(forms, /Direct form address: not recorded: the owner confirms the address from the provider's own help pages/);
   assert.match(forms, /\| Dropbox \| `https:\/\/www\.dropbox\.com` \| `https:\/\/www\.dropbox\.com\/support\/abuse\/malware-virus` \| reported URL, description \|/);
@@ -19,26 +19,26 @@ test("catalogue records official destinations and flags unconfirmed form address
   assert.match(skill, /If the destination is `not recorded`, tell the owner to confirm the address from the provider's own help pages/);
 });
 
-test("browser checks exact HTTPS origins before navigation and redirects", () => {
+test("AC-927-1: browser checks exact HTTPS origins before navigation and redirects", () => {
   assert.match(skill, /Before navigation, parse the URL as HTTPS and require an exact match to the catalogue's approved origin/);
   assert.match(skill, /Block redirects before the browser sends a request unless the new URL passes the same check/);
   assert.match(skill, /If the browser cannot enforce these checks, use the private checklist/);
   assert.match(skill, /If the destination is malformed or a request fails, use the private checklist for that form/);
 });
 
-test("browser blocks hostile URL requests before loading or filling a report", () => {
+test("AC-927-1: browser blocks hostile URL requests before loading or filling a report", () => {
   assert.match(skill, /Before opening a report page or filling fields, block all browser requests to the reported hostile URL/);
   assert.match(skill, /Block navigation, redirects, embedded files and background requests such as link previews/);
   assert.match(skill, /Keep the block active through handoff/);
   assert.match(skill, /If the browser cannot block these requests, use the private checklist/);
 });
 
-test("browser fills the reported URL through a private input path", () => {
+test("AC-927-1: browser fills the reported URL through a private input path", () => {
   assert.match(skill, /Use a private input path that keeps the URL out of browser tool arguments, session transcripts and shared logs/);
   assert.match(skill, /If that input path is unavailable, use the private checklist/);
 });
 
-test("evidence capture requires an owner-only file outside the repo", () => {
+test("AC-927-1: evidence capture requires an owner-only file outside the repo", () => {
   assert.match(skill, /Resolve the destination and verify it is outside the repo/);
   assert.match(skill, /Reject symlinks and paths that other users can replace/);
   assert.match(skill, /directories with `0700` permissions and the evidence file with `0600` permissions/);
@@ -46,7 +46,7 @@ test("evidence capture requires an owner-only file outside the repo", () => {
   assert.match(skill, /Stop evidence capture if you cannot guarantee a private write/);
 });
 
-test("fallback keeps paste values private and handoff verifies browser access", () => {
+test("AC-927-1: fallback keeps paste values private and handoff verifies browser access", () => {
   assert.match(skill, /Without a usable browser or destination, put the paste-ready checklist in the private evidence file/);
   assert.match(skill, /Verify the owner can take over the filled tabs/);
   assert.match(skill, /Use the private checklist for any form they cannot access/);
@@ -75,6 +75,19 @@ test("AC-927-5: the skill text puts the GitHub trust rule first and requires evi
   assert.ok(skill.indexOf("## The trust rule comes first") < skill.indexOf("## Steps"));
 });
 
+test("AC-927-5: every test title carries an acceptance check ID and the tests read the skill file", () => {
+  const source = readFileSync(new URL(import.meta.url), "utf8");
+  const titles = Array.from(source.matchAll(/^test\("([^"]+)"/gm), ([, title]) => title);
+  for (const title of titles) {
+    assert.match(title, /^AC-927-[1-5]: /);
+  }
+  for (const id of ["AC-927-1", "AC-927-2", "AC-927-3", "AC-927-4", "AC-927-5"]) {
+    assert.ok(titles.some((title) => title.startsWith(`${id}: `)), `No test for ${id}`);
+  }
+  assert.match(source, /^const skill = read\("\.agents\/skills\/report-abuse\/SKILL\.md"\);$/m);
+  assert.match(source, /^const read = \(path\) => readFileSync\(new URL\(`\.\.\/\.\.\/\$\{path\}`, import\.meta\.url\), "utf8"\);$/m);
+});
+
 test("AC-927-4: spread check searches the repository and hands off warning drafts without posting", () => {
   assert.match(skill, /Send warnings you already have authorization to send/);
   assert.match(skill, /Hand off warnings that still need permission/);
@@ -84,7 +97,7 @@ test("AC-927-4: spread check searches the repository and hands off warning draft
   assert.match(skill, /In the owner's checklist, label the drafts “Send warnings you already have authorization to send” or “Hand off warnings that still need permission”/);
 });
 
-test("session investigation and recovery guidance stays within a separate owner-led response", () => {
+test("AC-927-4: session investigation and recovery guidance stays within a separate owner-led response", () => {
   assert.match(skill, /Check logs for each session that handled the affected issue or PR/);
   assert.match(skill, /Record unavailable logs as unverified/);
   assert.match(skill, /For repeated lures, ask the owner to approve a temporary interaction limit/);
@@ -92,23 +105,21 @@ test("session investigation and recovery guidance stays within a separate owner-
   assert.match(skill, /The following steps belong to a separate owner-led incident response/);
 });
 
-test("AC-927-3: after filing ask the owner each time before hiding or deleting, then verify", () => {
-  assert.match(skill, /After the owner confirms filing is complete, hide the comment and verify it is hidden/);
-  assert.match(skill, /Delete it only after the owner gives explicit authorization/);
-  assert.match(skill, /Verify deletion through GitHub/);
-  assert.match(skill, /Keep deletion pending if authorization or verification is missing/);
+test("AC-927-3: after filing ask the owner each time before hiding or deleting, then verify by ID", () => {
   assert.match(skill, /Ask even on Full automation/);
-  assert.match(skill, /After the owner confirms filing is complete, ask for permission to hide the comment\. Ask each time\. Only with that permission:/);
-  assert.match(skill, /If deletion is requested, ask separately each time\. Delete it only after the owner gives explicit authorization and hiding is verified/);
-  assert.match(skill, /Stop after verifying the hide if that is the only authorized action/);
-  assert.match(skill, /A failed access check leaves deletion unverified/);
+  assert.match(skill, /After the owner confirms filing is complete, ask for permission to hide or delete the comment\. Ask each time, for each comment\. Only with that permission:/);
+  assert.match(skill, /Hide the comment or delete it directly, as the owner said for that comment\. Hiding first is not required/);
+  assert.match(skill, /Stop after the authorized action is verified/);
+  assert.match(skill, /Verify hiding or deletion through GitHub using the recorded comment ID/);
+  assert.match(skill, /A failed access check leaves the action unverified/);
+  assert.match(skill, /Keep the action pending if authorization or verification is missing/);
 });
 
-test("the cheat sheet lists report-abuse for Claude Code and Codex", () => {
+test("AC-927-5: the cheat sheet lists report-abuse for Claude Code and Codex", () => {
   assert.match(read("guide/cheat-sheet.md"), /^\| `\/report-abuse` \| `\$report-abuse` \|/m);
 });
 
-test("release notes and skill map describe browser preparation and the private fallback", () => {
+test("AC-927-1: release notes and skill map describe browser preparation and the private fallback", () => {
   const changelog = read("CHANGELOG.md").split("\n").find((line) => line.startsWith("- **A `report-abuse` skill"));
   assert.match(changelog ?? "", /prepares forms with confirmed destinations when the browser can enforce the safeguards/);
   assert.match(changelog ?? "", /writes a paste-ready checklist in the private file for other forms/);
