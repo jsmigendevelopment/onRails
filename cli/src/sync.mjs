@@ -2,11 +2,12 @@
 // of what was installed last time, plan what to do with each file, then apply the plan.
 // init is a sync against an empty manifest. The manifest maps each installed path to the
 // sha256 of the kit's copy last installed (or offered as .onrails-new) there.
-import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { posix, relative, resolve, sep } from "node:path";
-import { hash, hashFile, pruneEmptyDirs, toNative, writeFile } from "./files.mjs";
+import { hash, hashFile, toNative, writeFile } from "./files.mjs";
 import { ensureAgentsImport, mergeDeny } from "./merge.mjs";
 import { NEW_SUFFIX, OLD_NEW_SUFFIX, OLD_PROJECT_MANIFEST, PROJECT_MANIFEST } from "./kit.mjs";
+import { inspectRecordedFile, removalReason, removeRecordedFile } from "./remove-recorded.mjs";
 
 // If the person has their own copy of these, the kit's goes next to it.
 const ALT = { "AGENTS.md": "AGENTS.onrails.md", ".codex/config.toml": ".codex/config.onrails.toml" };
@@ -48,14 +49,24 @@ export function plan(projectDir, kit, recorded = {}, { removeWorkflows = false }
   }
   for (const [target, recorded] of Object.entries(oldFiles)) {
     if (targets.has(target)) continue;
-    const current = hashFile(toNative(projectDir, target));
-    if (current === null) continue;
-    if (current !== recorded) actions.push({ type: "orphan", target });
-    // The record stays, so --remove-workflows can still delete it later.
-    else if (removeWorkflows !== true && isWorkflow(projectDir, target)) actions.push({ type: "keep-workflow", target, record: recorded });
-    else actions.push({ type: "delete", target });
+    const action = planRemoval(projectDir, target, recorded, removeWorkflows);
+    if (action) actions.push(action);
   }
   return actions;
+}
+
+// The inside-the-project check runs first, so a recorded key outside the root is refused whatever it is named.
+function planRemoval(projectDir, target, record, removeWorkflows = false) {
+  try {
+    const checked = inspectRecordedFile(projectDir, target);
+    if (!checked) return null;
+    if (checked.digest !== record) return { type: "orphan", target };
+    // The record stays, so --remove-workflows can still delete it later.
+    if (removeWorkflows !== true && isWorkflow(projectDir, target)) return { type: "keep-workflow", target, record };
+    return { type: "delete", target, record, checked };
+  } catch (error) {
+    return { type: "refused", target, record, note: removalReason(error) };
+  }
 }
 
 // A project set up before the rename records AGENTS.kit.md or .codex/config.kit.toml.
@@ -68,9 +79,9 @@ function renameOldAlts(projectDir, recorded) {
     if (!(oldName in oldFiles) || ALT[path] in oldFiles) continue;
     const sha = oldFiles[oldName];
     delete oldFiles[oldName];
-    const current = hashFile(toNative(projectDir, oldName));
-    if (current === null) oldFiles[ALT[path]] = sha;
-    else actions.push({ type: current === sha ? "delete" : "orphan", target: oldName, renamedTo: ALT[path] });
+    const action = planRemoval(projectDir, oldName, sha);
+    if (!action) oldFiles[ALT[path]] = sha;
+    else actions.push({ ...action, renamedTo: ALT[path] });
   }
   return { oldFiles, actions };
 }
@@ -115,18 +126,18 @@ function resolveTarget(projectDir, path, kitSha, oldFiles) {
 // manifestName: where to write the record (the old name while the person keeps it).
 export function apply(projectDir, kit, actions, manifestName = PROJECT_MANIFEST) {
   for (const a of actions) {
+    if (a.type === "refused") continue;
     const abs = toNative(projectDir, a.target);
     if (a.type === "add" || a.type === "replace") writeFile(abs, a.data);
     if (a.type === "offer") writeFile(`${abs}${NEW_SUFFIX}`, a.data);
     if (a.type === "merge") writeFile(abs, a.text);
     if (a.type === "delete") {
-      rmSync(abs);
-      pruneEmptyDirs(projectDir, abs);
+      const note = removeRecordedFile(projectDir, a.target, a.checked);
+      if (note) Object.assign(a, { type: "refused", note });
     }
   }
-  const files = {};
-  for (const a of actions) if (a.record) files[a.target] = a.record;
-  const sorted = Object.fromEntries(Object.entries(files).sort(([x], [y]) => (x < y ? -1 : 1)));
+  const files = actions.filter((a) => a.type === "refused" || (a.type !== "delete" && a.record)).map((a) => [a.target, a.record]);
+  const sorted = Object.fromEntries(files.sort(([x], [y]) => (x < y ? -1 : 1)));
   const manifest = { kitVersion: kit.version, files: sorted };
   writeFile(toNative(projectDir, manifestName), JSON.stringify(manifest, null, 2) + "\n");
   return manifest;
@@ -144,7 +155,7 @@ export function readProjectManifest(projectDir) {
 
 // Copies the old CLI offered as <file>.kit-new that are still waiting to be compared.
 export function oldKitNewFiles(projectDir, actions) {
-  return [...new Set(actions.map((a) => a.target))]
+  return [...new Set(actions.filter((a) => a.type !== "refused").map((a) => a.target))]
     .map((target) => `${target}${OLD_NEW_SUFFIX}`)
     .filter((path) => existsSync(toNative(projectDir, path)));
 }
@@ -157,6 +168,7 @@ const LABELS = {
   delete: "delete (removed from the kit)",
   renamed: "delete (renamed)",
   orphan: "keep (removed from the kit, but you changed it)",
+  refused: "refused",
   "keep-workflow": "keep workflow (removed from the kit; --remove-workflows deletes it)",
 };
 
@@ -166,6 +178,10 @@ export function report(actions, log, list = Object.keys(LABELS)) {
   for (const a of actions) {
     if (!list.includes(a.type) && !a.alt) continue;
     if (!LABELS[a.type]) continue;
+    if (a.type === "refused") {
+      log(`  refused ${JSON.stringify(a.target)} (${a.note})`);
+      continue;
+    }
     const label = a.renamedTo && a.type === "delete" ? LABELS.renamed : LABELS[a.type];
     const shown = a.type === "offer" ? `${a.target}${NEW_SUFFIX}` : a.target;
     const extra = a.renamedTo ? ` (now ${a.renamedTo})` : a.alt ? ` (you have your own ${a.path})` : a.added ? ` (+${a.added.length} deny rules)` : a.note ? ` (${a.note})` : "";
@@ -174,7 +190,7 @@ export function report(actions, log, list = Object.keys(LABELS)) {
   const parts = [
     ["added", count("add")], ["updated", count("replace")], ["merged", count("merge")],
     ["unchanged", count("same")], ["kept as yours", count("kept") + count("offer") + count("orphan") + count("keep-workflow")],
-    ["deleted", count("delete")],
+    ["deleted", count("delete")], ["refused", count("refused")],
   ].filter(([, n]) => n).map(([label, n]) => `${n} ${label}`);
   log(parts.length ? parts.join(", ") + "." : "Nothing to do.");
 }
