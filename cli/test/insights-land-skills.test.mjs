@@ -57,7 +57,19 @@ function assertRetroLandingOrder(line) {
 
 test("AC-748-6 / AC-748-11: a quiet /back retro skips the write-up and still lands the held records", () => {
   const retro = skill("retro");
-  assert.match(retro, /^   - \*\*It prints "nothing to retro":\*\* say so in one line and skip the retro write-up\. If `\/back` called this skill, go straight to step 7\. Otherwise stop here\./m);
+  assert.match(retro, /^   - \*\*It prints "nothing to retro":\*\* say so in one line and skip the retro write-up\.\n(?:     - [^\n]+\n)*     - If `\/back` called this skill and the machine report has no findings, go straight to step 7\.\n     - Otherwise stop here\./m);
+  assertRetroLandingOrder(retroLandingStep(retro));
+});
+
+test("AC-748-6 / AC-748-11: a quiet /back retro routes and records machine findings before landing", () => {
+  const retro = skill("retro");
+  assert.match(retro, /^   - \*\*It prints "nothing to retro":\*\*[^\n]*\n     - If `\/back` called this skill and the machine report has findings, follow Routing for each machine finding\. Add a "Retro" section to `docs\/state\.md` with the date and one line per finding with its issue link or "draft for the kit"\. Then go to step 7\.$/m);
+  assertRetroLandingOrder(retroLandingStep(retro));
+});
+
+test("#851: a timed /retro caller lands the records after /retro returns with findings", () => {
+  const retro = skill("retro");
+  assert.match(retro, /^- For a timed `\/retro --since <window>` with findings, the caller lands the records after `\/retro` returns\. Use the landing, verification and squash-merge instructions in step 7\.$/m);
   assertRetroLandingOrder(retroLandingStep(retro));
 });
 

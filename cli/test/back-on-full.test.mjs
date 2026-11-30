@@ -23,10 +23,22 @@ test("#851: /back delegates its Retro section to /retro", () => {
   const section = /^## Retro\n\n([\s\S]*?)\n\n---$/m.exec(BACK);
   assert.ok(section, "back has a Retro section");
   const paragraphs = section[1].split("\n\n");
-  assert.equal(paragraphs.length, 2, "the section has the delegation and its machine report reference");
+  assert.equal(paragraphs.length, 1, "the section has only the delegation");
   assert.match(paragraphs[0], /^Run `\/retro` \(the `retro` skill\) with the run's scope, as step 7 says\.$/);
-  assert.match(paragraphs[1], /^`retro` step 2 runs the “Add the machine” check \(`node \.agents\/skills\/ask\/scripts\/machine\.mjs report`\)\.$/);
+  assert.match(step("- **Still running, and free RAM:**"), /Add the machine.*`node \.agents\/skills\/ask\/scripts\/machine\.mjs report`/);
   assert.match(step("7. **Retro, after a long run.**"), /Start it in a background sub-agent, say in the report that its findings come when it reports back, and pass them on then\./);
+});
+
+function assertNoDirectLanding(text) {
+  assert.doesNotMatch(text, /\b(?:land\s+--now\b|insights\.mjs\s+land\b)/, "/back delegates landing to /retro");
+}
+
+test("AC-748-11: /back rejects direct landing commands anywhere in the skill", () => {
+  assertNoDirectLanding(BACK);
+  for (const command of ["land --now", "node .agents/skills/coordinate/scripts/insights.mjs land --repo <owner>/<repo>"]) {
+    const earlyLanding = BACK.replace("6. **Report, sized to the time away.**", `6. **Report, sized to the time away.** Run \`${command}\`.`);
+    assert.throws(() => assertNoDirectLanding(earlyLanding), /delegates landing to \/retro/);
+  }
 });
 
 test("AC-254-2: WHEN a skill line asks, waits, offers or says the person picks THEN the check fails, unless the same step has an On Full branch", () => {
