@@ -13,6 +13,7 @@ import { logger, unixOnly } from "./helpers.mjs";
 
 const WF = ".github/workflows";
 const BS = "\\";
+const RLO = String.fromCodePoint(0x202e); // a right-to-left override, which can make a name read backwards
 const removed = (text) => [...text.matchAll(/^\s+removes (.*)$/gm)].map((match) => match[1]);
 /** What the explicit run lists after fetching, just before it turns Actions off. */
 const fetchedList = (log) => removed(log.text().split("has these files to remove.")[1].split("Actions is off")[0]);
@@ -81,7 +82,7 @@ test("AC-982-2: WHEN names differ only by a tab, a literal escape or a non-UTF-8
     files: { "docs/stack.md": FULL },
     prepare(work) {
       mkdirSync(join(work, WF), { recursive: true });
-      for (const name of ["a\tb.yml", `a${BS}u{9}b.yml`, 'q"\n.yml', `x${String.fromCodePoint(0x202e)}y.yml`, "é.yml"]) writeFileSync(join(work, WF, name), "on: push\n");
+      for (const name of ["a\tb.yml", `a${BS}u{9}b.yml`, 'q"\n.yml', `x${RLO}y.yml`, "é.yml"]) writeFileSync(join(work, WF, name), "on: push\n");
       for (const byte of [0xff, 0xfe]) writeFileSync(Buffer.concat([Buffer.from(join(work, WF, "bad")), Buffer.from([byte]), Buffer.from(".yml")]), "on: push\n");
     },
   });
