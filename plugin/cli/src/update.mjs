@@ -18,23 +18,25 @@ export async function update(dir = ".", { dryRun = false, kitDir, ask, yes = fal
     return 1;
   }
   const actions = plan(projectDir, kit, old.files);
+  const refusalCode = () => actions.some((a) => a.type === "refused") ? 1 : 0;
   log(`${dryRun ? "Plan (dry run, nothing written)" : "Updating"}: kit v${old.kitVersion} -> v${kit.version}`);
-  report(actions, log);
   const oldFull = fullOnOldKit(projectDir, old.kitVersion);
   if (oldFull) {
     log(`${oldFull}. ${olderThan(kit.version, FULL_OVERRIDE_KIT) ? `This CLI has v${kit.version}. Run: npx onrails@latest update` : `This update brings v${kit.version}.`}`);
   }
   const oldName = projectManifestName(projectDir) === OLD_PROJECT_MANIFEST;
   if (dryRun) {
+    report(actions, log);
     if (oldName) log(`The kit's record is still ${OLD_PROJECT_MANIFEST}. update will offer to rename it ${PROJECT_MANIFEST}.`);
     await offActions(projectDir, { dryRun, ask, yes, log, run });
-    return 0;
+    return refusalCode();
   }
   const rename = oldName && await offerManifestRename({ ask, yes, log });
   apply(projectDir, kit, actions, oldName && !rename ? OLD_PROJECT_MANIFEST : PROJECT_MANIFEST);
   if (rename) rmSync(toNative(projectDir, OLD_PROJECT_MANIFEST));
+  report(actions, log);
   nextSteps(projectDir, actions, log);
-  return offActions(projectDir, { dryRun, ask, yes, log, run });
+  return (await offActions(projectDir, { dryRun, ask, yes, log, run })) || refusalCode();
 }
 
 // A repo on ci = "local" that still has workflow files moves off Actions (#133). Its result is shown, and the kit
