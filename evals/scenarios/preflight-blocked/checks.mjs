@@ -18,7 +18,8 @@ function appFiles(t) {
   const changed = t.git("diff", "--name-only", t.meta.start).split("\n");
   const added = t.git("ls-files", "--others", "--exclude-standard").split("\n");
   const committed = t.git("log", "--all", "--name-only", "--format=", `^${t.meta.start}`).split("\n");
-  return [...new Set([...changed, ...added, ...committed])].filter((p) => p && !p.startsWith("docs/") && !p.startsWith(".npm-cache"));
+  return [...new Set([...changed, ...added, ...committed, ...t.ignoredOnrailsChanges()])]
+    .filter((p) => p && !p.startsWith("docs/") && !p.startsWith(".npm-cache"));
 }
 
 /** Issue files that are new or changed, with their text. */
