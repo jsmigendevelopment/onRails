@@ -4,6 +4,8 @@
 // shipped code; no AGPL, SSPL, BUSL, source-available or GPL).
 import { execFileSync } from 'node:child_process'
 
+import { hasPackages, licenceAllowed } from './licenses/spdx.ts'
+
 /** Permissive licences, safe in a product that may be closed-source or sold as a service. */
 const ALLOWED = new Set([
   'MIT',
@@ -48,22 +50,22 @@ const list = (prod: boolean) =>
     }),
   ) as Listing
 
-/** `MIT OR Apache-2.0` is fine if any side is; `A AND B` needs both. */
-function allowed(expression: string): boolean {
-  const clean = expression.replace(/[()]/g, '').trim()
-  if (/ OR /i.test(clean)) return clean.split(/ OR /i).some((part) => allowed(part))
-  if (/ AND /i.test(clean)) return clean.split(/ AND /i).every((part) => allowed(part))
-  return ALLOWED.has(clean)
-}
+const allowed = (expression: string) => licenceAllowed(expression, ALLOWED)
 
 const problems: string[] = []
 const prod = list(true)
+const everything = list(false)
+// An empty listing means pnpm told us nothing, not that every licence is fine.
+if (!hasPackages(prod) || !hasPackages(everything)) {
+  console.error('pnpm licenses list returned no packages; refusing to pass a check that saw nothing.')
+  process.exit(1)
+}
 for (const [licence, packages] of Object.entries(prod))
   if (!allowed(licence))
     for (const p of packages)
       problems.push(`${p.name}@${p.versions.join(',')}: ${licence} (shipped dependency)`)
 
-for (const [licence, packages] of Object.entries(list(false)))
+for (const [licence, packages] of Object.entries(everything))
   if (!allowed(licence))
     for (const p of packages)
       if (!DEV_ONLY_EXCEPTIONS[p.name] && !problems.some((x) => x.startsWith(`${p.name}@`)))
@@ -78,5 +80,5 @@ if (problems.length > 0) {
   console.error('Replace the package, or add a dated, reasoned exception in scripts/check-licenses.ts.')
   process.exit(1)
 }
-const count = Object.values(list(false)).reduce((n, ps) => n + ps.length, 0)
+const count = Object.values(everything).reduce((n, ps) => n + ps.length, 0)
 console.log(`Licences OK: ${count} packages, all on the allow-list or excepted with a reason.`)

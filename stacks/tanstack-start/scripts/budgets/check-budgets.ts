@@ -13,6 +13,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
+import { budgetVerdicts } from './budget-verdict.ts'
 import type { Compressed } from './bundle-graph.ts'
 import {
   compressedSize,
@@ -157,11 +158,11 @@ for (const [label, s] of Object.entries(report)) {
     `  ${label.padEnd(22)} ${kb(s.gzip).padStart(9)} gzip ${kb(s.brotli).padStart(9)} br ${kb(s.raw).padStart(9)} raw (${s.files} files)`,
   )
 }
+const detail = new Map(checks.map(([label, actual, budget]) => [label, `${kb(actual)} / ${kb(budget)} gzip`]))
 let failed = false
-for (const [label, actual, budget] of checks) {
-  const ok = actual <= budget
+for (const { label, ok, reason } of budgetVerdicts(checks)) {
   failed ||= !ok
-  console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${label}: ${kb(actual)} / ${kb(budget)} gzip`)
+  console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${label}: ${reason ?? detail.get(label)}`)
 }
 if (failed) {
   console.error('\nBundle budget exceeded. Find the cause before raising a budget (see the stack skill).')
