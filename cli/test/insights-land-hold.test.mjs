@@ -241,15 +241,14 @@ test("AC-748-5: WHEN no merged pull request is titled Insights records THEN the 
 const skill = (name) => readFileSync(join(REPO, `.agents/skills/${name}/SKILL.md`), "utf8");
 const NOW_CMD = "`node .agents/skills/coordinate/scripts/insights.mjs land --now --repo <owner>/<repo>`";
 
-test("AC-748-6: WHEN the afk and back skill texts are read THEN each says to run insights.mjs land --now, afk at the hard stop and back at the end of the retro", () => {
+test("AC-748-6: WHEN the afk and retro skill texts are read THEN each says to run insights.mjs land --now, afk at the hard stop and retro after its own steps", () => {
   const afk = skill("afk");
   const stop = afk.slice(afk.indexOf("- **Hard stop:**"), afk.indexOf("\n\n", afk.indexOf("- **Hard stop:**")));
   assert.ok(stop.includes(NOW_CMD), "afk's hard stop runs land --now");
-  const back = skill("back");
-  const retro = back.slice(back.indexOf("\n## Retro"));
-  assert.ok(retro.includes(NOW_CMD), "back's retro ends with land --now");
+  const retro = skill("retro");
+  assert.ok(retro.includes(NOW_CMD), "the retro skill ends with land --now");
   assert.ok(retro.indexOf(NOW_CMD) > retro.indexOf("6. **Write it down.**"), "after the retro's own steps");
-  const copies = [".claude/skills/afk/SKILL.md", ".claude/skills/back/SKILL.md"].map((p) => readFileSync(join(REPO, p), "utf8"));
+  const copies = [".claude/skills/afk/SKILL.md", ".claude/skills/retro/SKILL.md"].map((p) => readFileSync(join(REPO, p), "utf8"));
   copies.forEach((text) => assert.ok(text.includes(NOW_CMD), "the synced copy has it too"));
 });
 
@@ -266,8 +265,8 @@ test("AC-748-10: WHEN a merged pull request's title only starts with Insights re
   assert.equal(flow(items, { days: 7, now: new Date("2026-11-23T12:00:00Z") }).recordsOnly, 1);
 });
 
-test("AC-748-11: WHEN the afk, back and coordinate texts are read THEN afk and back say to verify the number land --now prints and then squash it, and coordinate names the open-pull-request clause", () => {
-  for (const name of ["afk", "back"]) {
+test("AC-748-11: WHEN the afk, retro and coordinate texts are read THEN afk and retro say to verify the number land --now prints and then squash it, and coordinate names the open-pull-request clause", () => {
+  for (const name of ["afk", "retro"]) {
     const text = skill(name);
     const at = text.indexOf(NOW_CMD);
     const part = text.slice(at, text.indexOf("\n", at));

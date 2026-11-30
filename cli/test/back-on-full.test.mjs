@@ -9,9 +9,10 @@ import { mdFiles, scan, steps, unbranched } from "./full-branch-scan.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const BACK = read(".agents/skills/back/SKILL.md");
+const RETRO = read(".agents/skills/retro/SKILL.md");
 /** The step of `back` that starts with `prefix`. */
-const step = (prefix) => {
-  const found = steps(BACK).find((s) => s.text.startsWith(prefix));
+const step = (prefix, text = BACK) => {
+  const found = steps(text).find((s) => s.text.startsWith(prefix));
   assert.ok(found, `found ${prefix}`);
   return found.text;
 };
@@ -51,16 +52,16 @@ test("AC-254-3: WHEN the level is Recommended THEN /back still offers triage and
   assert.match(triage, /Below Full, offer three options with your pick first, and wait for their choice\./);
   assert.match(step("Below Full, offer to start the dev server too"), /On Full, put the command that starts it in the report\./);
   assert.match(step("4. **Who else is working?**"), /Below Full, then ask: \*"Is anyone else, or any other agent, working on this repo right now\?"\*/);
-  assert.match(step("- **A problem in this app**"), /Below Full, don't add `status:ready`: the person picks it\./);
-  assert.match(step("- **A flaw in the kit itself**"), /Below Full, .*\*\*Never file it there without their yes\.\*\* On a yes: `gh issue create/);
+  assert.match(step("- **A problem in this app**", RETRO), /Below Full, don't add `status:ready`: the person picks it\./);
+  assert.match(step("- **A flaw in the kit itself**", RETRO), /Below Full, .*\*\*Never file it there without their yes\.\*\* On a yes: `gh issue create/);
   assert.match(step("11. **On Full, start the loop again.**"), /Below Full, the loop starts when the person picks it in step 8\./);
 });
 
 test("#254 items 1 and 2: on Full each step is a pick, and starting the loop is the last numbered step", () => {
   assert.match(step("8. **Triage.**"), /On Full, it's a report line, not a question/);
   assert.match(step("4. **Who else is working?**"), /On Full, don't ask: state what you found in the report/);
-  assert.match(step("- **A problem in this app**"), /On Full, add `status:ready` and a priority, so the loop builds it\./);
-  assert.match(step("- **A flaw in the kit itself**"), /On Full, file it now with that command .*never as waiting on the person\./);
+  assert.match(step("- **A problem in this app**", RETRO), /On Full, add `status:ready` and a priority, so the loop builds it\./);
+  assert.match(step("- **A flaw in the kit itself**", RETRO), /On Full, file it now with that command .*never as waiting on the person\./);
   const loop = step("11. **On Full, start the loop again.**");
   assert.match(loop, /hasn't said pause or stop\? Start `coordinate` now, as the last thing `\/back` does/);
   assert.match(loop, /\*\*Done when\*\* the timer is armed or a live loop was found/);
