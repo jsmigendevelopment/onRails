@@ -44,7 +44,7 @@ function windows({ acl = () => [], owner = () => ME, cut = (t) => t, rec = recor
     if (cmd === "git") {
       const [, dir, ...rest] = args;
       if (!repos.includes(dir)) return { status: 128, stdout: "", stderr: "not a repo" };
-      return { status: 0, stdout: rest[0] === "ls-files" ? "" : ".git\n" };
+      return { status: 0, stdout: rest.includes("ls-files") ? "" : ".git\n" };
     }
     if (cmd === "taskkill") return (killed.push(args[1]), { status: 0, stdout: "" });
     if (cmd !== "powershell.exe") return { status: 1, stdout: "", stderr: "no such tool" };

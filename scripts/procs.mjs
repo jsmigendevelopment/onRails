@@ -225,12 +225,20 @@ function parse(argv) {
 const USAGE = "Usage: procs.mjs start --why \"...\" --until \"...\" [--for <min>] -- <command> | list [--mine] [--json] | stop <id|mine|stale|all|pid> [--yes] | stop worktrees [--in <folder>] [--older <hours>] [--yes] | pause [<id>...] | resume | session-start | session-end | guard";
 
 // The PreToolUse hook of Claude Code and Codex (#842): reads the tool call on stdin and blocks a long-running command
-// that isn't started through the registry (exit 2, the reason on stderr, which the agent reads). It runs before every
-// Bash call, so it asks the machine nothing, and any failure lets the call run. The line it prints after a `cd` names this
-// script by its absolute path: a relative one is not found from another folder (#844).
+// that isn't started through the registry (exit 2, the reason on stderr, which the agent reads). Check registry trust
+// only for a call the hook blocks. After a `cd` the hint uses the script's absolute path (#844).
 async function guard(sys, err) {
+  const registryProblem = (cd) => {
+    try {
+      askAgain(sys);
+      const dir = resolve(sys.cwd, cd ?? ".");
+      return untrusted(sys, registryPath(sys, dir));
+    } catch (error) {
+      return `the registry could not be checked (${error.code ?? "unknown error"})`;
+    }
+  };
   try {
-    const message = guardMessage(JSON.parse((await sys.stdin()) || "{}"), SCRIPT, `node ${quote(SELF.replace(/\\/g, "/"))}`);
+    const message = guardMessage(JSON.parse((await sys.stdin()) || "{}"), SCRIPT, `node ${quote(SELF.replace(/\\/g, "/"))}`, registryProblem);
     if (message) return err(message), 2;
   } catch { /* an unreadable call is not this hook's to refuse */ }
   return 0;

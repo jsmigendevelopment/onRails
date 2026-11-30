@@ -16,13 +16,14 @@
 // on Windows its ACL says no other account may rename or replace what is in it, every ACL read in one start (#248).
 // No dependencies. The master copy is scripts/procs-store.mjs in the kit; sync-skills.mjs copies it next to procs.mjs.
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { above, aclProblem, forgetAcls, linkOnWay, macProblem, pathProblem, readAcls, winAboveProblem } from "./procs-path.mjs";
 
 const readText = (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } };
 const IGNORE = "*\n";
+const INIT_IGNORE = "/trust.local.json\n"; // The bytes cli/src/init.mjs writes in a fresh project.
 // Never through a symlink, and never waiting on a FIFO. Windows has neither flag; there the name checks stand alone.
 const READ = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 const MAX_BYTES = 1 << 20; // far more than any registry or index holds
@@ -48,7 +49,7 @@ function remembered(fn, key, ask) {
   if (!memo.has(key)) memo.set(key, ask());
   return memo.get(key);
 }
-const git = (sys, dir, args) => remembered(sys.git, [dir, ...args].join("\0"), () => sys.git(dir, args));
+const git = (sys, dir, args, options) => remembered(sys.git, [dir, ...args].join("\0"), () => sys.git(dir, args, options));
 
 /** The registry for a folder: its repo's main checkout, so worktrees share one, else the home one. */
 export function registryPath(sys, dir) {
@@ -143,9 +144,23 @@ function gitProblem(sys, path) {
   if (!home && registryPath(sys, root) !== path) return `${path} isn't its repo's registry`;
   const why = home ? null : rootProblem(sys, root);
   if (why) return why;
-  const tracked = git(sys, root, ["ls-files", "--", basename(dir)]);
+  const tracked = trackedEntries(sys, root, basename(dir));
   if (tracked === null) return `git ls-files failed in ${root}, so it can't tell whether a branch wrote its .onrails folder`;
-  return tracked ? `git tracks files in ${dir}, so a branch could have written them` : null;
+  if (!tracked || isInitIgnore(sys, root, dir, tracked)) return null;
+  return `git tracks files in ${dir}, so a branch could have written them`;
+}
+
+const trackedEntries = (sys, root, name) => git(sys, root, ["ls-files", "--stage", "--full-name", "-z", "--", name], { icasePaths: true, raw: true });
+
+function isInitIgnore(sys, root, dir, tracked) {
+  if (basename(dir) !== ".onrails") return false;
+  const entry = /^100644 ([0-9a-f]{40}|[0-9a-f]{64}) 0\t\.onrails\/\.gitignore\0$/.exec(tracked);
+  if (entry?.[0] !== tracked) return false;
+  const file = join(dir, ".gitignore");
+  if (kind(file) !== "file" || readChecked(sys, file, false, false).text !== INIT_IGNORE) return false;
+  // Match HEAD across the whole folder so a staged deletion cannot hide another committed entry.
+  if (git(sys, root, ["diff-index", "--cached", "--quiet", "--no-ext-diff", "--ignore-submodules=none", "HEAD", "--", ".onrails"], { icasePaths: true, noReplaceObjects: true }) !== "") return false;
+  return git(sys, root, ["cat-file", "blob", entry[1]], { raw: true, noReplaceObjects: true }) === INIT_IGNORE;
 }
 
 // The folder that holds .onrails and every folder on the way to it (procs-path.mjs, #231). On Windows the home
@@ -261,14 +276,38 @@ function replace(path, make) {
 
 const refuse = (why) => { if (why) throw new Error(`the registry can't be used: ${why}`); };
 
-// The registry's folder and its logs folder, owner-only. In a repo it ignores itself, so nothing in it is ever committed.
+// Makes git ignore the registry's own files in this clone only, so a later `git add -A` never tracks them (#1017).
+// Never a tracked file: init's .onrails/.gitignore stays as it is. If the exclude file can't be written, one line on stderr, once.
+let excludeTold = false;
+function excludeOwnFiles(sys, dir) {
+  const root = dirname(dir), name = basename(dir);
+  const wanted = [`/${name}/procs.json`, `/${name}/procs.json.*`, `/${name}/logs/`];
+  try {
+    const found = git(sys, root, ["rev-parse", "--git-path", "info/exclude"]);
+    if (!found) throw new Error("git doesn't say where its exclude file is");
+    const file = resolve(root, found), type = kind(file);
+    if (type !== "missing" && type !== "file") throw new Error(`${file} isn't a file`);
+    const text = readText(file) ?? "", have = text.split(/\r?\n/);
+    const missing = wanted.filter((line) => !have.includes(line));
+    if (!missing.length) return;
+    mkdirSync(dirname(file), { recursive: true });
+    appendFileSync(file, `${text === "" || text.endsWith("\n") ? "" : "\n"}${missing.join("\n")}\n`);
+  } catch (error) {
+    if (excludeTold) return;
+    excludeTold = true;
+    process.stderr.write(`the registry could not make git ignore its files in ${root} (${error.message}), so a commit may track them\n`);
+  }
+}
+
+// The registry's folder and its logs folder, owner-only. Keep the exact tracked ignore that passed untrusted().
 function folder(sys, path) {
   refuse(untrusted(sys, path));
+  if (path !== homeRegistry(sys)) excludeOwnFiles(sys, dirname(path));
   mkdirSync(join(dirname(path), "logs"), { recursive: true, mode: 0o700 });
   refuse(folders(sys, path)); // what is there now, made by this call or not
-  const ignore = join(dirname(path), ".gitignore");
-  if (path !== homeRegistry(sys) && readText(ignore) !== IGNORE) writeNew(ignore, () => IGNORE);
-  return dirname(path);
+  const dir = dirname(path), ignore = join(dir, ".gitignore");
+  if (path !== homeRegistry(sys) && trackedEntries(sys, dirname(dir), basename(dir)) === "" && readText(ignore) !== IGNORE) writeNew(ignore, () => IGNORE);
+  return dir;
 }
 
 /** A log file in the registry's folder, made ready to write. procs-sys.mjs opens it without following a symlink. */
