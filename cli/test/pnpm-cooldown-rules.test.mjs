@@ -16,9 +16,10 @@ const ENTRY = "  - '@scope/pkg@1.2.3'";
 function trees(commit, path, mode, tag) {
   const names = path.split("/");
   const ids = [commit, ...names.slice(0, -1).map((_, index) => `${tag}${index}`.padEnd(40, tag))];
+  const type = mode === "160000" ? "commit" : "blob";
   return Object.fromEntries(names.map((name, index) => {
     const last = index === names.length - 1;
-    const entry = { path: name, mode: last ? mode : "040000", type: last ? "blob" : "tree", sha: ids[index + 1] ?? "e".repeat(40) };
+    const entry = { path: name, mode: last ? mode : "040000", type: last ? type : "tree", sha: ids[index + 1] ?? "e".repeat(40) };
     return [`${REPO}/git/trees/${ids[index]}`, { truncated: false, tree: [entry, { path: "other", mode: "100644", type: "blob", sha: "f".repeat(40) }] }];
   }));
 }
@@ -200,12 +201,28 @@ test("attack: an entry listed twice is checked once for each time it is listed",
   assert.match(flow.stdout, /^Lane: risky\b.*@scope\/pkg@1\.2\.3/m);
 });
 
-test("attack: a pnpm-workspace.yaml that is a symlink is risky and never followed", unixOnly, () => {
+test("AC-938-5: linking an existing exception does not cover a new unlinked duplicate", unixOnly, () => {
+  const entry = "  - pkg@1.2.3";
+  const other = "  - another-pkg@1.2.3";
+  const before = [...POLICY, EXCLUDE, entry, other];
+  const after = [...POLICY, EXCLUDE, "  # Fixes #37", entry, other, entry];
+  const patch = [...POLICY, EXCLUDE].map((line) => ` ${line}`);
+  patch.push("+  # Fixes #37", ` ${entry}`, ` ${other}`, `+${entry}`);
+  const result = workspaceChange(before, after, { patch });
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  assert.match(result.stderr, /pnpm-workspace\.yaml: minimumReleaseAgeExclude entry "pkg@1\.2\.3" needs an issue link/);
+});
+
+test("attack: a pnpm-workspace.yaml symlink or submodule is risky and never followed", unixOnly, () => {
+  const neverFollowed = (result, ref) => {
+    risky(result, WORKSPACE, "symlink");
+    assert.ok(!result.calls.includes(`${REPO}/contents/${WORKSPACE}?ref=${ref}`), result.calls);
+  };
   const symlink = { afterMode: "120000" };
-  risky(workspaceChange(POLICY, POLICY, symlink), "pnpm-workspace.yaml", "symlink");
-  risky(workspaceChange(POLICY, ["minimumReleaseAge: 1", POLICY[1]], symlink), "pnpm-workspace.yaml", "symlink");
-  risky(workspaceChange(null, POLICY, { status: "added", afterMode: "120000" }), "pnpm-workspace.yaml", "symlink");
-  risky(workspaceChange(POLICY, POLICY, { beforeMode: "120000" }), "pnpm-workspace.yaml", "symlink");
-  risky(workspaceChange(POLICY, POLICY, { afterMode: "160000" }), "pnpm-workspace.yaml", "symlink");
+  neverFollowed(workspaceChange(POLICY, POLICY, symlink), HEAD);
+  neverFollowed(workspaceChange(POLICY, ["minimumReleaseAge: 1", POLICY[1]], symlink), HEAD);
+  neverFollowed(workspaceChange(null, POLICY, { status: "added", afterMode: "120000" }), HEAD);
+  neverFollowed(workspaceChange(POLICY, POLICY, { beforeMode: "120000" }), MERGE_BASE);
+  neverFollowed(workspaceChange(POLICY, POLICY, { afterMode: "160000" }), HEAD);
   assert.doesNotMatch(workspaceChange(POLICY, [...POLICY, "packages:", "  - apps/*"], { afterMode: "100755" }).stdout, /Lane: risky/);
 });

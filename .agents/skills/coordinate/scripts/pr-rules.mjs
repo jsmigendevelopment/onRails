@@ -221,7 +221,7 @@ function workspacePolicy(text) {
     // The line above counts unless it is another entry: that entry's link is its own, not this one's.
     const prior = physical[line.index - 1];
     const above = prior && !sequenceItem(prior.body) ? prior.comment : "";
-    return { value, linked: ISSUE_LINK.test(line.comment) || ISSUE_LINK.test(above) };
+    return { value, line: line.index, linked: ISSUE_LINK.test(line.comment) || ISSUE_LINK.test(above) };
   }) };
 }
 
@@ -260,25 +260,36 @@ function readWorkspace(repo, revision, filename, touches) {
   }
 }
 
-/** The entries `after` holds beyond `before`, one per occurrence: an entry listed twice is added once more. Each one is
- * matched to an old entry with the same value and link first, then to one with the same value. */
-function addedExcludes(before = [], after = []) {
-  const old = [...before];
-  const matched = new Set();
-  for (const same of [(a, b) => a.value === b.value && a.linked === b.linked, (a, b) => a.value === b.value]) {
-    for (const [index, entry] of after.entries()) {
-      const found = matched.has(index) ? -1 : old.findIndex((previous) => same(entry, previous));
-      if (found < 0) continue;
-      old.splice(found, 1);
-      matched.add(index);
-    }
+/** Use counts to ignore reordering, then use the patch to locate the new occurrences in the head file. */
+function addedExcludes(file, before = [], after = []) {
+  if (!before.length) return after;
+  const growth = new Map();
+  for (const { value } of before) growth.set(value, (growth.get(value) ?? 0) - 1);
+  for (const { value } of after) growth.set(value, (growth.get(value) ?? 0) + 1);
+  const increased = after.filter(({ value }) => growth.get(value) > 0);
+  if (!increased.length) return [];
+
+  const patch = typeof file.patch === "string" ? file.patch.split("\n") : [];
+  if (!readablePatch(patch, file.additions, file.deletions)) return increased;
+  const added = new Set();
+  let index = 0;
+  for (const line of patch) {
+    const header = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(line);
+    if (header) index = Number(header[1]) - 1;
+    else if (line[0] === "+") added.add(index++);
+    else if (line[0] === " ") index++;
   }
-  return after.filter((_, index) => !matched.has(index));
+  for (const { value, line } of increased) {
+    if (added.has(line)) growth.set(value, growth.get(value) - 1);
+  }
+  // If the patch cannot account for every new occurrence, check every candidate for that value.
+  return increased.filter(({ value, line }) => added.has(line) || growth.get(value) > 0);
 }
 
 function workspaceTouches(repo, files, { base, head }, touches, problems) {
   let from;
-  for (const { filename, status, previous_filename: previous } of files) {
+  for (const file of files) {
+    const { filename, status, previous_filename: previous } = file;
     const oldPath = previous ?? filename;
     const readBefore = !["added", "copied"].includes(status) && WORKSPACE.test(oldPath);
     const readAfter = status !== "removed" && WORKSPACE.test(filename);
@@ -303,7 +314,7 @@ function workspaceTouches(repo, files, { base, head }, touches, problems) {
     for (const key of new Set([...Object.keys(before.other ?? {}), ...Object.keys(after.other ?? {})])) {
       if (JSON.stringify(before.other?.[key]) !== JSON.stringify(after.other?.[key])) touches.push(`${filename}: changes ${JSON.stringify(key)}`);
     }
-    for (const { value, linked } of addedExcludes(before.excludes, after.excludes)) {
+    for (const { value, linked } of addedExcludes(file, before.excludes, after.excludes)) {
       const entry = `${filename}: ${AGE_EXCLUDE} entry ${JSON.stringify(value.slice(0, 200))}`;
       touches.push(`${entry} added`);
       if (!linked) problems.push(`${entry} needs an issue link on its line or the line above.`);

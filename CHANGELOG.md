@@ -4,6 +4,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+- **The pnpm packs wait seven days for new package versions and refuse trust downgrades (#938).** TanStack Start applies the same wait to Dependabot updates, and the pull request gate flags policy reductions and checks issue links on newly added exclusions.
+
 ## [0.7.4] - 2026-11-30
 
 ### Fixed
