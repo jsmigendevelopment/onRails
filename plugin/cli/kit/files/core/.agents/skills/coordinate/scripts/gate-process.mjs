@@ -17,7 +17,6 @@ export function gateEnv(dir, { checks = false } = {}) {
   if (checks) {
     // The checks get a private empty HOME instead; tests that write their own git config must see it.
     delete env.GIT_CONFIG_GLOBAL;
-    delete env.GIT_CONFIG_NOSYSTEM;
   }
   if (!dir) return env;
   const local = (name) => {

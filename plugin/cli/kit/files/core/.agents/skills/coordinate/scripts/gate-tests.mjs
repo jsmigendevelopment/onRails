@@ -103,7 +103,7 @@ export async function runTests(tree, step, baseline, log) {
       const why = testFailure && baseline.get(name);
       if (why) {
         baseline.delete(name);
-        log(`known: ${show(name)} (${show(why)})`);
+        log(`also fails on main (baseline): ${show(name)} (${show(why)})`);
       } else {
         log(`new: ${show(name)}`);
         problems.push(show(name));

@@ -155,6 +155,18 @@ test("AC-996-2: caller umask 002 still gives the gate private folders and umask 
   pass(f, run(f, "002"));
 });
 
+test("gate checks disable system Git config and allow private global config", LINUX, () => {
+  const f = fixture({ files: {
+    "evals/test/basic.test.mjs": `import assert from "node:assert/strict";
+import { test } from "node:test";
+test("check Git config environment", () => {
+  assert.equal(process.env.GIT_CONFIG_NOSYSTEM, "1");
+  assert.equal(process.env.GIT_CONFIG_GLOBAL, undefined);
+});`,
+  } });
+  pass(f, run(f));
+});
+
 test("AC-996-3: dirty worktrees before or after the checks fail and name each file", LINUX, () => {
   const before = fixture();
   put(before.dir, "untracked/a", "first");
@@ -198,13 +210,13 @@ test("parent", async (t) => {
   const first = fixture({ baseline, files: { "cli/test/failure.test.mjs": known } });
   let result = run(first);
   pass(first, result);
-  assert.match(result.stderr, /known.*known example.*Documented fixture failure/);
+  assert.match(result.stderr, /^also fails on main \(baseline\): cli\/test\/failure\.test\.mjs > parent > known example \(Documented fixture failure\)$/m);
   assert.match(result.stderr, /Totals: 5 tests, 3 passed, 2 failed/);
 
   const mixed = fixture({ baseline, files: { "cli/test/failure.test.mjs": known + 'test("new example", () => { throw new Error("new"); });' } });
   result = run(mixed);
   fail(mixed, result, /new example/);
-  assert.match(result.stderr, /known.*known example/);
+  assert.match(result.stderr, /^also fails on main \(baseline\): cli\/test\/failure\.test\.mjs > parent > known example \(Documented fixture failure\)$/m);
 });
 
 function start(f, marker) {
