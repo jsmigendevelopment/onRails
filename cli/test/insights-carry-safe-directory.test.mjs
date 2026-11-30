@@ -36,6 +36,7 @@ function otherOwner(fx, to, script, { safe = (root) => [root], files, env: extra
     writeFileSync(join(home, path), text);
   }
   const api = {
+    [P]: { owner: { login: "writer" } },
     user: { login: ME },
     [`${P}/pulls/40`]: { head: { sha: to }, base: { sha: "e".repeat(40), ref: "main" }, changed_files: 1 },
     [`${P}/pulls/40/files`]: [{ filename: ".agents/skills/build/SKILL.md", status: "modified" }],

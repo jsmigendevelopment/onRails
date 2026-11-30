@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmp, unixOnly } from "./helpers.mjs";
+import { tmp, unixOnly, copyGitHubTrust } from "./helpers.mjs";
 import { validate } from "../src/insights-record.mjs";
 import { JOB, REPO, REVIEW, SCRIPTS, SHA, git, json, pathOf, put, record, run } from "./insights-land-fakes.mjs";
 
@@ -23,6 +23,7 @@ function checkout(records) {
   const dir = tmp("onrails-has-records-");
   git(dir, "init", "-q", "-b", "main");
   cpSync(join(REPO, SCRIPTS), join(dir, SCRIPTS), { recursive: true });
+  copyGitHubTrust(dir);
   records.forEach((r, i) => {
     assert.deepEqual(validate(r), [], `fixture ${JSON.stringify(r)}`);
     put(dir, pathOf(r, `${i}`.padStart(6, "0")), json(r));
@@ -94,6 +95,7 @@ test("has-records: a board record doesn't stand in for the reviewer's line", uni
 test("has-records: a broken checkout exits 2, not 1, so no job is re-run for nothing", unixOnly, () => {
   const outside = tmp("onrails-no-git-");
   cpSync(join(REPO, SCRIPTS), join(outside, SCRIPTS), { recursive: true });
+  copyGitHubTrust(outside);
   const noGit = hasRecords(outside);
   assert.equal(noGit.status, 2, `outside a git repo: ${noGit.stdout}${noGit.stderr}`);
 

@@ -34,8 +34,8 @@ function local(files, { dir = checkout(), remove = [], env = safeEnv() } = {}) {
 /** pr-size.mjs on pull request 9 of acme/app, with GitHub's file `entries`, `body`, `labels` and extra fake `api` answers.
  * `dir` is main's checkout. `base` is the pull request's base.sha: main's HEAD, unless a test gives an earlier commit. */
 function pull({ entries, body = "Closes #5", labels = [], api = {}, dir = checkout(), base = git(dir, "rev-parse", "HEAD").trim() }) {
-  const pr = { number: 9, body, labels: labels.map((name) => ({ name })), changed_files: entries.length, base: { ref: "main", sha: base }, head: { sha: HEAD } };
-  const fake = fakeGh(tmp("onrails-gh-"), { "repos/acme/app/pulls/9": pr, "repos/acme/app/pulls/9/files": entries, ...api });
+  const pr = { number: 9, user: { login: "builder" }, body, labels: labels.map((name) => ({ name })), changed_files: entries.length, base: { ref: "main", sha: base }, head: { sha: HEAD } };
+  const fake = fakeGh(tmp("onrails-gh-"), { "repos/acme/app": { owner: { login: "builder" } }, "repos/acme/app/pulls/9": pr, "repos/acme/app/pulls/9/files": entries, ...api });
   return spawnSync(process.execPath, [join(dir, SCRIPTS, "pr-size.mjs"), "9", "--repo", "acme/app"], { cwd: dir, encoding: "utf8", env: fake.env });
 }
 
