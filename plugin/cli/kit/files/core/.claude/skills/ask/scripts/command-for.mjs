@@ -33,16 +33,16 @@ function within(dir, root) {
 // at ~ doesn't make ~/.local/bin the repo's for a folder that isn't a git repo yet. A repo that holds a HOME set
 // inside it (a sandbox) still counts (stricter than toolPath). The current folder always counts, even at ~: a run
 // from the home folder never starts its tools.
-function roots() {
+function roots(cwd, includeHomeCheckout) {
   const home = realDir(homedir()) ?? homedir();
   const project = (dir) => [".onrails.json", ".ai-dev-workflow.json"].some((name) => existsSync(join(dir, name)));
-  const top = realDir(repoRoot(process.cwd()) ?? process.cwd());
-  const cwd = realDir(process.cwd());
+  const working = realDir(cwd);
+  const top = realDir(repoRoot(working ?? cwd) ?? cwd);
   // The same folder whatever the case on Windows, where a path's case doesn't matter (#274).
   const same = (a, b) => (process.platform === "win32" ? relative(a.toLowerCase(), b.toLowerCase()) : relative(a, b)) === "";
   return [
-    { dir: top && (same(top, cwd ?? "") || !same(home, top) || project(top)) ? top : null, label: "this repo" },
-    { dir: cwd, label: "the current folder" },
+    { dir: top && (includeHomeCheckout || same(top, working ?? "") || !same(home, top) || project(top)) ? top : null, label: "this repo" },
+    { dir: working, label: "the current folder" },
   ].filter(({ dir }) => dir && dirname(dir) !== dir);
 }
 
@@ -53,6 +53,7 @@ const BIN = /(^|[\\/])node_modules[\\/]\.bin[\\/]*$/i;
 function skipped(entry, inside) {
   if (!isAbsolute(entry)) return "in a relative PATH entry";
   const dir = realDir(entry);
+  if (!dir) return "in an unreadable PATH entry";
   if (BIN.test(entry) || BIN.test(dir)) return "in a node_modules/.bin";
   const root = inside.find((r) => within(dir, r.dir));
   return root ? `inside ${root.label}` : null;
@@ -65,11 +66,12 @@ const full = (path) => (path && /^([A-Za-z]:[\\/]|\\\\)/.test(path) ? path : nul
 /**
  * How a command starts, with no shell: { file, args, env, verbatim } or { why }. The full path on PATH (PATHEXT on
  * Windows), never from a relative entry, a node_modules/.bin or a folder inside the repo, because Windows looks a bare
- * name up in the current folder first. A Windows .cmd shim starts only through cmd.exe, by its full path, with plain words.
+ * name up first. A symlink target is checked by its real path. A Windows .cmd shim starts only through cmd.exe,
+ * by its full path, with plain words.
  */
-export function commandFor(cmd, cmdArgs, { platform = process.platform, env = process.env } = {}) {
+export function commandFor(cmd, cmdArgs, { platform = process.platform, env = process.env, cwd = process.cwd(), includeHomeCheckout = false } = {}) {
   const win = platform === "win32";
-  const inside = roots();
+  const inside = roots(cwd, includeHomeCheckout);
   const exts = win ? (env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter((ext) => /^\.(com|exe|bat|cmd)$/i.test(ext)) : [""];
   const isFile = (file) => existsSync(file) && statSync(file).isFile();
   let found = null;
@@ -77,8 +79,10 @@ export function commandFor(cmd, cmdArgs, { platform = process.platform, env = pr
   for (const entry of (env.PATH || env.Path || "").split(win ? ";" : ":").filter(Boolean)) {
     const file = exts.map((ext) => join(entry, cmd + ext)).find(isFile);
     if (!file) continue;
-    const skip = skipped(entry, inside);
-    if (!skip) { found = file; break; }
+    const target = realDir(file);
+    if (!target) continue;
+    const skip = skipped(entry, inside) ?? skipped(dirname(target), inside);
+    if (!skip) { found = target; break; }
     why ??= skip;
   }
   if (!found) return { why: why ? `${cmd} found only ${why}, not run` : `${cmd} isn't on your PATH` };
