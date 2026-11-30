@@ -17,6 +17,17 @@ test("AC-993-1: WHEN a risky review finds an out-of-scope way in with no regress
   assert.match(security, /If you also file a follow-up for a critical finding, put the blocker record and alert on its new issue\. The mandatory stop still blocks the merge/);
 });
 
+test("AC-993-1: WHEN filing a risky follow-up fails THEN the coordinator holds the merge", () => {
+  const steps = skill("coordinate").split(/^\d+\. \*\*/m);
+  const review = steps.find((step) => step.startsWith("Check each pull request")) ?? "";
+  const merge = steps.find((step) => step.startsWith("Merge through one queue")) ?? "";
+
+  assert.match(review, /^   - \*\*Before acting on any risky-lane verdict:\*\* .*File any missing follow-up issue .*\. Do not merge while a filing fails\.$/m,
+    "Step 6 must hold the merge when filing a follow-up from review fails");
+  assert.match(merge, /^   - \*\*Risky lane:\*\* revalidate .*File and link every other way in it finds before merging, and do not merge while a filing fails\.$/m,
+    "Step 7 must hold the merge when filing a follow-up from revalidation fails");
+});
+
 test("AC-993-2: WHEN a risky issue lacks a threat list THEN build stops and the coordinator writes it before work starts", () => {
   const build = skill("build");
   const coordinate = skill("coordinate");
