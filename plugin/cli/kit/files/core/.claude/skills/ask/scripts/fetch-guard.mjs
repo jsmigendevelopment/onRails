@@ -16,6 +16,10 @@ const RAW_SINK = /(?<![\w-])(?:sh|bash|zsh|dash|ksh\d*|fish|pwsh|powershell|pyth
 const DOT_SINK = /(?:^|[\s=;|&(){}<>'"`])\.(?=$|[\s;|&(){}<>'"`])/;
 const GIT_METADATA_PATH = /(?:^|[\\/])(?:\.git[\\/]|(?:FETCH_HEAD|ORIG_HEAD)$)/i;
 const GIT_METADATA_TEXT = /\.git|FETCH_HEAD|ORIG_HEAD/i;
+const GIT_METADATA_NAMES = [".git", "fetch_head", "orig_head"];
+const GIT_VALUE_OPTION = /^(?:-[Cc]$|--(?:git-dir|work-tree|namespace|config-env|super-prefix)(?==|$))/;
+const GIT_GLOBAL_FLAG = /^(?:-[pP]|--(?:paginate|no-pager|bare|no-replace-objects|no-optional-locks|no-lazy-fetch|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs))$/;
+const ATTACHED_VALUE = /^(?:--[\w-]+=|-[a-z])/i;
 const GLOB_NAME = /[*?{]|\[.+\]/;
 const ENV_SINK = /(?<![\w-])env['"]?\s+['"]?-S(?=$|[\s'"`])/;
 const HINTS = {
@@ -97,38 +101,43 @@ function scriptOffset(code, script, text) {
   return undefined;
 }
 
-function metadataExpansion(arg, sourceProfile = false) {
-  if (arg.parts.length) return true;
-  if (!arg.dynamic || !arg.expansions?.length) return false;
-  const { text, expansions } = arg;
-  // The home directory supplies the base path for this profile.
-  if (sourceProfile && /^\$(?:HOME|\{HOME\})\/\.profile$/.test(text) && expansions[0].at === 0) return false;
-
-  // Attached option values start their own paths, just like separate operands.
-  let start = /^--[\w-]+=/.exec(text)?.[0].length ?? 0;
+function metadataExpansion({ text, expansions = [], parts, tilde }, start = 0) {
+  if (tilde || parts.length) return true;
+  if (!expansions.length) return false;
   let index = 0;
   while (expansions[index]?.at < start) index++;
   for (const component of text.slice(start).split(/[\\/]/)) {
     const end = start + component.length;
-    if (expansions[index]?.at === start) return true;
-    // A single-character glob class can complete a literal .git component.
-    if (expansions[index]?.at < end && component.replace(/\[([git])\]/gi, "$1").toLowerCase() === ".git") return true;
+    const first = expansions[index]?.at;
+    if (first < end) {
+      const prefix = text.slice(start, first).toLowerCase();
+      if (GIT_METADATA_NAMES.some((name) => name.startsWith(prefix))) return true;
+    }
     while (expansions[index]?.at < end) index++;
     start = end + 1;
   }
   return false;
 }
 
-function ordinaryScriptArgument(name, args, index) {
-  const { text, parts, expansions } = args[index];
-  if (parts.length || !expansions?.length) return false;
-  const fixed = (arg) => arg && literal(arg) && !/^(?:-|$)/.test(arg.text);
-  // A variable after a fixed Node entry point is passed to the script.
-  if (index > 0 && /^(?:node|nodejs)$/.test(name) && fixed(args[0])) return expansions[0].variable === text;
-  // A Python module receives .py file globs after -m as its own arguments.
-  return index > 1 && /^(?:python(?:[23](?:\.\d+)?)?|py)$/.test(name) &&
-    args[0].text === "-m" && literal(args[0]) && fixed(args[1]) && text.endsWith(".py") &&
-    expansions.every(({ at }) => "*?[".includes(text[at]));
+function riskyScriptExpansion({ args, redirects }) {
+  let options = true;
+  for (const arg of args) {
+    if (arg.text === "--" && literal(arg)) options = false;
+    // Attached option values start their own paths, just like separate operands.
+    const start = (options && ATTACHED_VALUE.exec(arg.text)?.[0].length) || 0;
+    if (metadataExpansion(arg, start)) return true;
+  }
+  return redirects.some(({ word, body }) => body === undefined ? metadataExpansion(word) : !literal(word));
+}
+
+function gitUpdate(args) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if ((arg.text === "fetch" || arg.text === "pull") && literal(arg)) return arg;
+    if (GIT_VALUE_OPTION.test(arg.text)) {
+      if (!arg.text.includes("=")) i++;
+    } else if (!GIT_GLOBAL_FLAG.test(arg.text) || !literal(arg)) return;
+  }
 }
 
 function inspectScripts(name, args, redirects, state, depth) {
@@ -144,8 +153,7 @@ function inspectScripts(name, args, redirects, state, depth) {
       state.gitMetadataExecution = true;
       return;
     }
-    state.gitMetadataExpansion ||= args.some((arg, i) => !ordinaryScriptArgument(name, args, i) && metadataExpansion(arg, source && i === 0)) ||
-      redirects.some(({ word, body }) => body === undefined ? metadataExpansion(word) : !literal(word));
+    state.scriptInputs.push({ args, redirects });
   }
   const { code, encoded } = shell ? shellOptions(name, args) : { code: EXPRESSIONS.test(name) ? args : null };
   if (encoded) state.decode = true;
@@ -187,8 +195,10 @@ function inspect(command, state, depth, standalone) {
   const texts = args.map(({ text }) => text);
   // Git metadata can contain fetched data even when this command does not fetch.
   state.gitMetadataExecution ||= GIT_METADATA_PATH.test(head?.text ?? "");
+  const update = name === "git" && literal(head) ? gitUpdate(args) : undefined;
+  state.gitUpdate ||= Boolean(update);
   // Only omit the parsed Git subcommand. A separate fetch command or quoted script still needs the raw scan.
-  if (head?.text === "git" && literal(head) && args[0]?.text === "fetch" && literal(args[0])) omitRaw(state, args[0]);
+  if (head?.text === "git" && update === args[0] && update?.text === "fetch") omitRaw(state, update);
   if (head?.text === "gh" && literal(head)) {
     for (const token of githubTextArguments(args)) omitRaw(state, token);
   }
@@ -261,8 +271,8 @@ function check(command) {
 
   const state = {
     download: false, decode: false, copy: false, sink: false, namedSink: false, unreadableNames: 0,
-    writesFile: false, unreadableScript: false, control: false, gitMetadataExecution: false, gitMetadataExpansion: false,
-    allowControls: allowNewSyntax, text, omissions: [],
+    writesFile: false, unreadableScript: false, control: false, gitMetadataExecution: false, gitUpdate: false,
+    allowControls: allowNewSyntax, text, omissions: [], scriptInputs: [],
   };
   inspectList(list, state);
   if (state.gitMetadataExecution) return "git-metadata-execution";
@@ -279,8 +289,8 @@ function check(command) {
   if (sink && (download || state.download)) return state.writesFile ? "download-then-run" : "download-to-shell";
   if (sink && (decode || state.decode)) return "decode-to-shell";
   if (state.unreadableScript) return "cannot-parse";
-  // An unresolved expansion can reach metadata. Keep any more specific download or decode denial above.
-  if (state.gitMetadataExpansion) return "git-metadata-execution";
+  // A Git update can precede or follow execution inputs, including inside a nested command.
+  if (state.gitUpdate && state.scriptInputs.some(riskyScriptExpansion)) return "git-metadata-execution";
   const source = state.download ? "download" : state.decode ? "decode" : null;
   return source && !standaloneSourceCommand(list, source) ? "cannot-parse" : null;
 }

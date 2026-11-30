@@ -197,6 +197,39 @@ test("AC-1076-4: allows ordinary expansions in execution commands", () => {
   ]);
 });
 
+for (const command of [
+  "bash scripts/x.sh $N",
+  'bash x.sh "$1"',
+  "python3 tool.py $N",
+  "node --test test/$f.test.mjs",
+  "node a.mjs --out $DIR/y.txt",
+  "python3 -m pytest tests/*.py",
+  'source "$HOME/.profile"',
+  "node --test test/fetch-guard*.test.mjs",
+  "node script.mjs --issue $N",
+  'for n in 1 2; do node script.mjs "$n"; done',
+  "git fetch; node scripts/sync-*.mjs",
+  "sh .g*/hooks/x",
+  'git status; git log --grep=pull; node tool.mjs "$1"',
+  "git pull; sh 'scripts/.g*'",
+]) {
+  test(`AC-1076-4 final ruling: allows ${command}`, () => allows1076([command]));
+}
+
+for (const command of [
+  "git fetch; sh .g*/hooks/x",
+  "git fetch; sh $D/FETCH_HEAD",
+  "git fetch; sh .{g,h}it/hooks/x",
+  "git pull; sh ./FETC*/example",
+  "git pull; sh ./ORIG_$suffix",
+  "git pull; node -r$G tool.mjs",
+  "git pull; node --import=$G tool.mjs",
+  "git pull; sh ~/script.sh",
+  "git -C repo pull; sh .g*/hooks/x",
+]) {
+  test(`AC-1076-4 final ruling: denies ${command}`, () => deniesGitMetadata(command));
+}
+
 test("AC-1076-4: denies expansions that can name Git metadata", () => {
   for (const command of [
     "sh .gi[t]/hooks/x",
