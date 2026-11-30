@@ -1,6 +1,6 @@
-// `insights.mjs land` holds records for a batch (#748): AC-748-1 to -4 here, AC-748-5 (flow.mjs) and AC-748-6 (the
-// skill texts) below. The set-up is insights-land-fakes.mjs: a temp bare remote, a clone with a copy of the coordinate
-// scripts, a fake gh and fake claude and codex. The fake clock is 2026-11-27 14:32 UTC. No test touches GitHub.
+// `insights.mjs land` holds records for a batch (#748). The /retro skill text checks are in insights-land-skills.test.mjs.
+// The set-up is insights-land-fakes.mjs: a temp bare remote, a clone with the coordinate scripts, a fake gh and
+// fake claude and codex. The fake clock is 2026-11-27 14:32 UTC. No test touches GitHub.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, rmSync } from "node:fs";
@@ -241,16 +241,20 @@ test("AC-748-5: WHEN no merged pull request is titled Insights records THEN the 
 const skill = (name) => readFileSync(join(REPO, `.agents/skills/${name}/SKILL.md`), "utf8");
 const NOW_CMD = "`node .agents/skills/coordinate/scripts/insights.mjs land --now --repo <owner>/<repo>`";
 
-test("AC-748-6: WHEN the afk and back skill texts are read THEN each says to run insights.mjs land --now, afk at the hard stop and back at the end of the retro", () => {
+test("AC-748-6: the afk skill and its synced copy land records at the hard stop", () => {
   const afk = skill("afk");
   const stop = afk.slice(afk.indexOf("- **Hard stop:**"), afk.indexOf("\n\n", afk.indexOf("- **Hard stop:**")));
   assert.ok(stop.includes(NOW_CMD), "afk's hard stop runs land --now");
-  const back = skill("back");
-  const retro = back.slice(back.indexOf("\n## Retro"));
-  assert.ok(retro.includes(NOW_CMD), "back's retro ends with land --now");
-  assert.ok(retro.indexOf(NOW_CMD) > retro.indexOf("6. **Write it down.**"), "after the retro's own steps");
-  const copies = [".claude/skills/afk/SKILL.md", ".claude/skills/back/SKILL.md"].map((p) => readFileSync(join(REPO, p), "utf8"));
-  copies.forEach((text) => assert.ok(text.includes(NOW_CMD), "the synced copy has it too"));
+  const copy = readFileSync(join(REPO, ".claude/skills/afk/SKILL.md"), "utf8");
+  assert.ok(copy.includes(NOW_CMD), "the synced copy has it too");
+});
+
+test("#851: /afk lands once after the retro", () => {
+  const stop = /^- \*\*Hard stop:\*\*[^\n]*\n((?: {2}- [^\n]*\n)+)/m.exec(skill("afk"))?.[1];
+  assert.ok(stop, "afk has a hard stop with its own steps");
+  const call = stop.indexOf("run `/retro` once");
+  assert.ok(call >= 0 && stop.indexOf(NOW_CMD) > call, "afk lands after running the retro");
+  assert.equal(stop.split(NOW_CMD).length - 1, 1, "afk has one landing command at the hard stop");
 });
 
 test("AC-748-6: the coordinate step names the held line and the three flags", () => {
@@ -266,14 +270,12 @@ test("AC-748-10: WHEN a merged pull request's title only starts with Insights re
   assert.equal(flow(items, { days: 7, now: new Date("2026-11-23T12:00:00Z") }).recordsOnly, 1);
 });
 
-test("AC-748-11: WHEN the afk, back and coordinate texts are read THEN afk and back say to verify the number land --now prints and then squash it, and coordinate names the open-pull-request clause", () => {
-  for (const name of ["afk", "back"]) {
-    const text = skill(name);
-    const at = text.indexOf(NOW_CMD);
-    const part = text.slice(at, text.indexOf("\n", at));
-    assert.match(part, /land --verify <number> --repo <owner>\/<repo>/, name);
-    assert.match(part, /squash-merge it as `coordinate` step 10 says/, name);
-  }
+test("AC-748-11: afk verifies the records pull request and then squash-merges it, and coordinate names the open-pull-request clause", () => {
+  const afk = skill("afk");
+  const at = afk.indexOf(NOW_CMD);
+  const afkLanding = afk.slice(at, afk.indexOf("\n", at));
+  assert.match(afkLanding, /land --verify <number> --repo <owner>\/<repo>/, "afk");
+  assert.match(afkLanding, /squash-merge it as `coordinate` step 10 says/, "afk");
   assert.ok(skill("coordinate").includes("`; open records pull request: <n>`"));
   assert.doesNotMatch(readFileSync(join(REPO, ".agents/skills/coordinate/references/insights.md"), "utf8"), /At the end of each sweep, `insights\.mjs land` opens one/);
 });

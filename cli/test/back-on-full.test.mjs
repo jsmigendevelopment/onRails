@@ -9,14 +9,50 @@ import { mdFiles, scan, steps, unbranched } from "./full-branch-scan.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const BACK = read(".agents/skills/back/SKILL.md");
-/** The step of `back` that starts with `prefix`. */
-const step = (prefix) => {
-  const found = steps(BACK).find((s) => s.text.startsWith(prefix));
+const RETRO = read(".agents/skills/retro/SKILL.md");
+/** Find a step by prefix in `back` or in the supplied `retro` text. */
+const step = (prefix, text = BACK) => {
+  const found = steps(text).find((s) => s.text.startsWith(prefix));
   assert.ok(found, `found ${prefix}`);
   return found.text;
 };
 // Every skill (#260). The files outside .agents/skills the loop reads are named in full-branch-scan.test.mjs.
 const SCANNED = [".agents/skills"];
+
+const retroHeadings = (text) => text.match(/^#{1,6}[ 	]+Retro(?:[ 	]+#+)?[ 	]*$/gim)?.length ?? 0;
+
+test("#851: a failed step 6 --json rerun is reported and /back still reaches step 7", () => {
+  const write = step("6. **Write it down.**", RETRO);
+  assert.match(write, /The `--json` rerun exits non-zero\? Report its error in one line and go on: if `\/back` called this skill, still go to step 7 once\./);
+  assert.match(step("7. **Land the held records**", RETRO), /verify it with `node [^`]*insights\.mjs land --verify <number> --repo <owner>\/<repo>`, then squash-merge it as `coordinate` step 10 says/);
+});
+
+test("#851: /back delegates its Retro section to /retro", () => {
+  const section = /^## Retro\n\n([\s\S]*?)\n\n---$/m.exec(BACK);
+  assert.ok(section, "back has a Retro section");
+  assert.equal(retroHeadings(BACK), 1, "back has exactly one Retro heading");
+  // A Markdown-equivalent heading counts too: closing #s, any level.
+  assert.equal(retroHeadings(BACK.replace("## Retro\n", "## Retro ##\nRun the old retro here.\n\n## Retro\n")), 2);
+  assert.equal(retroHeadings(BACK.replace("## Retro\n", "### Retro\n\nRun the old retro here.\n\n## Retro\n")), 2);
+  const paragraphs = section[1].split("\n\n");
+  assert.equal(paragraphs.length, 1, "the section has only the delegation");
+  assert.match(paragraphs[0], /^Run `\/retro` \(the `retro` skill\) with the run's scope, as step 7 says\.$/);
+  assert.match(step("- **Still running, and free RAM:**"), /Add the machine.*`node \.agents\/skills\/ask\/scripts\/machine\.mjs report`/);
+  assert.match(step("7. **Retro, after a long run.**"), /Start it in a background sub-agent, say in the report that its findings come when it reports back, and pass them on then\./);
+});
+
+function assertNoDirectLanding(text) {
+  // The shell joins a backslash-newline and drops quotes, so match what it would run.
+  assert.doesNotMatch(text.replace(/\\\r?\n/g, "").replace(/["']/g, ""), /\b(?:land\s+--now\b|insights\.mjs\s+land\b)/, "/back delegates landing to /retro");
+}
+
+test("AC-748-11: /back rejects direct landing commands anywhere in the skill", () => {
+  assertNoDirectLanding(BACK);
+  for (const command of ["land --now", "node .agents/skills/coordinate/scripts/insights.mjs land --repo <owner>/<repo>", `node ".agents/skills/coordinate/scripts/insights.mjs" "land" "--now" --repo acme/app`, "node .agents/skills/coordinate/scripts/insights.mjs \\\nland --repo acme/app --now"]) {
+    const earlyLanding = BACK.replace("6. **Report, sized to the time away.**", `6. **Report, sized to the time away.** Run \`${command}\`.`);
+    assert.throws(() => assertNoDirectLanding(earlyLanding), /delegates landing to \/retro/);
+  }
+});
 
 test("AC-254-2: WHEN a skill line asks, waits, offers or says the person picks THEN the check fails, unless the same step has an On Full branch", () => {
   // The lines that let /back ask on Full, as they were on main before #254.
@@ -51,16 +87,16 @@ test("AC-254-3: WHEN the level is Recommended THEN /back still offers triage and
   assert.match(triage, /Below Full, offer three options with your pick first, and wait for their choice\./);
   assert.match(step("Below Full, offer to start the dev server too"), /On Full, put the command that starts it in the report\./);
   assert.match(step("4. **Who else is working?**"), /Below Full, then ask: \*"Is anyone else, or any other agent, working on this repo right now\?"\*/);
-  assert.match(step("- **A problem in this app**"), /Below Full, don't add `status:ready`: the person picks it\./);
-  assert.match(step("- **A flaw in the kit itself**"), /Below Full, .*\*\*Never file it there without their yes\.\*\* On a yes: `gh issue create/);
+  assert.match(step("- **A problem in this app**", RETRO), /Below Full, don't add `status:ready`: the person picks it\./);
+  assert.match(step("- **A flaw in the kit itself**", RETRO), /Below Full, .*\*\*Never file it there without their yes\.\*\* On a yes: `gh issue create/);
   assert.match(step("11. **On Full, start the loop again.**"), /Below Full, the loop starts when the person picks it in step 8\./);
 });
 
 test("#254 items 1 and 2: on Full each step is a pick, and starting the loop is the last numbered step", () => {
   assert.match(step("8. **Triage.**"), /On Full, it's a report line, not a question/);
   assert.match(step("4. **Who else is working?**"), /On Full, don't ask: state what you found in the report/);
-  assert.match(step("- **A problem in this app**"), /On Full, add `status:ready` and a priority, so the loop builds it\./);
-  assert.match(step("- **A flaw in the kit itself**"), /On Full, file it now with that command .*never as waiting on the person\./);
+  assert.match(step("- **A problem in this app**", RETRO), /On Full, add `status:ready` and a priority, so the loop builds it\./);
+  assert.match(step("- **A flaw in the kit itself**", RETRO), /On Full, file it now with that command .*never as waiting on the person\./);
   const loop = step("11. **On Full, start the loop again.**");
   assert.match(loop, /hasn't said pause or stop\? Start `coordinate` now, as the last thing `\/back` does/);
   assert.match(loop, /\*\*Done when\*\* the timer is armed or a live loop was found/);
