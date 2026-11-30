@@ -38,6 +38,10 @@
           {
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/.agents/skills/ask/scripts/procs.mjs\" guard"
+          },
+          {
+            "type": "command",
+            "command": "if root=\"${CLAUDE_PROJECT_DIR:-}\" && [ -n \"$root\" ] && command -v node >/dev/null 2>&1; then NODE_OPTIONS= NODE_PATH= node --input-type=module -e \"import{realpathSync,statSync}from'node:fs';import{dirname,join}from'node:path';import{pathToFileURL}from'node:url';try{const entry=join(realpathSync(process.argv[1]),process.argv[2]),dir=dirname(entry);const files=['fetch-guard-shell.mjs','fetch-guard-sources.mjs','fetch-guard-wrappers.mjs'];for(const file of [entry,...files.map(name=>join(dir,name))])if(realpathSync(file)!==file||!statSync(file).isFile())throw Error();await import(pathToFileURL(entry));}catch{process.stderr.write('blocked cannot-parse: The command guard could not start.\\n');process.exitCode=2}\" -- \"$root\" \".agents/skills/ask/scripts/fetch-guard.mjs\" && exit 0; [ \"$?\" -ne 2 ] || exit 2; fi; printf '%s\\n' 'blocked cannot-parse: The command guard could not start.' >&2; exit 2"
           }
         ]
       }
