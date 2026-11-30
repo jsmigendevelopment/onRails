@@ -8,14 +8,12 @@ const forms = read(".agents/skills/report-abuse/references/forms.md");
 
 test("AC-927-1: catalogue records official destinations and flags unconfirmed form addresses", () => {
   assert.match(forms, /\| GitHub Support \(malware or abuse\) \| `https:\/\/support\.github\.com` \| `https:\/\/support\.github\.com\/` \(official portal\)/);
-  assert.match(forms, /Direct form address: not recorded: the owner confirms the address from the provider's own help pages/);
+  assert.match(forms, /Direct form address: /);
   assert.match(forms, /\| Dropbox \| `https:\/\/www\.dropbox\.com` \| `https:\/\/www\.dropbox\.com\/support\/abuse\/malware-virus` \| reported URL, description \|/);
   assert.match(forms, /\| Google Safe Browsing \| `https:\/\/safebrowsing\.google\.com` \| `https:\/\/safebrowsing\.google\.com\/safebrowsing\/report_badware\/` \| reported URL, description \|/);
   assert.match(forms, /\| Google Safe Browsing \(phishing\) \| `https:\/\/safebrowsing\.google\.com` \| `https:\/\/safebrowsing\.google\.com\/safebrowsing\/report_phish\/` \| reported URL/);
-  for (const provider of ["Google Drive", "OneDrive", "MediaFire", "URLhaus (abuse.ch)"]) {
-    const row = forms.split("\n").find((line) => line.startsWith(`| ${provider} |`));
-    assert.match(row ?? "", /\| not recorded: the owner confirms the address from the provider's own help pages \|/);
-  }
+  const driveRow = forms.split("\n").find((line) => line.startsWith("| Google Drive |"));
+  assert.match(driveRow ?? "", /\| not recorded: [^|]+ \|/);
   assert.match(skill, /If the destination is `not recorded`, tell the owner to confirm the address from the provider's own help pages/);
 });
 
@@ -82,9 +80,16 @@ test("AC-927-5: every test title carries an acceptance check ID and the tests re
   assert.equal(titles.length, source.match(/^\s*(?:test|it)\b/gm).length, "A test declaration has a title the scan cannot read");
   assert.doesNotMatch(source, /=\s*(?:test|it)\b|\b(?:test|it)\.(?:call|bind|apply)\b|import\s*\{[^}]*\bas\b/, "A test registration form the scan cannot read");
   for (const title of titles) {
-    assert.match(title, /^AC-927-[1-5]: /);
+    if (title.startsWith("AC-960-")) {
+      assert.match(title, /^AC-960-[1-5]: /);
+    } else {
+      assert.match(title, /^AC-927-[1-5]: /);
+    }
   }
-  for (const id of ["AC-927-1", "AC-927-2", "AC-927-3", "AC-927-4", "AC-927-5"]) {
+  for (const id of [
+    "AC-927-1", "AC-927-2", "AC-927-3", "AC-927-4", "AC-927-5",
+    "AC-960-1", "AC-960-2", "AC-960-3", "AC-960-4", "AC-960-5",
+  ]) {
     assert.ok(titles.some((title) => title.startsWith(`${id}: `)), `No test for ${id}`);
   }
   assert.match(source, /^const skill = read\("\.agents\/skills\/report-abuse\/SKILL\.md"\);$/m);
@@ -137,4 +142,52 @@ test("AC-927-1: release notes and skill map describe browser preparation and the
   assert.match(changelog ?? "", /The owner submits the reports and hides or deletes the comment; the agent verifies it by ID/);
   assert.match(changelog ?? "", /writes a paste-ready checklist in the private file for other forms/);
   assert.match(read("docs/skills-map.md"), /\| `report-abuse` \| `core` \| .*browser preparation or a private checklist/);
+});
+
+test("AC-960-1: the agent verifies missing routes and catalogues their form fields", () => {
+  assert.match(skill, /If the file host is missing, its route is marked `to verify` or GitHub shows no report menu, find the official abuse route/);
+  assert.match(forms, /Find the official abuse route from the provider's own help pages/);
+  assert.match(forms, /record the exact HTTPS destination, approved origin, confirmed field labels and verification date/);
+  const driveRow = forms.split("\n").find((line) => line.startsWith("| Google Drive |"));
+  assert.match(driveRow ?? "", /\| — \| not recorded:[^|]+\| reported URL[^|]+\|[^|]+\| to verify \|$/);
+  for (const provider of ["OneDrive", "MediaFire", "URLhaus (abuse.ch)"]) {
+    const row = forms.split("\n").find((line) => line.startsWith(`| ${provider} |`));
+    assert.match(row ?? "", /\| `https:\/\/[^`]+` \| `https:\/\/[^`]+` [^|]*\| [^|]+\|[^|]+\| verified 2026-11-30 \|$/);
+  }
+  assert.match(forms, /Use the GitHub Support malware or abuse contact route when the GitHub content menu is unavailable/);
+  assert.match(forms, /Direct form address: `https:\/\/support\.github\.com\/contact\/report-abuse[^`]+`.*Status is `verified 2026-11-30`/);
+});
+
+test("AC-960-2: owner sign-in returns the built-in browser to protected form preparation", () => {
+  const signIn = skill.split("\n").find((line) => line.includes("**Signed out in the built-in browser.**")) ?? "";
+  assert.match(signIn, /Below Full, hand browser control to the owner.*sign in.*return control/);
+  assert.match(signIn, /On Full, record sign-in in the FYI and continue/);
+  assert.match(signIn, /When the owner returns control, resume in the same browser session/);
+  assert.match(signIn, /recheck the origin and request blocks.*private input path/);
+});
+
+test("AC-960-3: the GitHub comment is captured directly to a verified private file", () => {
+  assert.match(skill, /Before reading the comment body, open the verified private file as file descriptor 3/);
+  assert.match(skill, /gh api --hostname github\.com --method GET "repos\/\$owner\/\$repo\/\$comment_endpoint\/\$comment_id" >&3 2>\/dev\/null/);
+  assert.match(skill, /Keep the raw response in the private file\. Inspect it with local processing that emits only redacted metadata/);
+  assert.match(skill, /The transcript may contain the comment ID, timestamps and capture status/);
+});
+
+test("AC-960-4: the spread check covers accessible repositories and drafts each maintainer's warning", () => {
+  const spread = skill.match(/^3\. \*\*Check the spread\.\*\*[\s\S]+?(?=\n\d+\. )/m)?.[0] ?? "";
+  assert.match(spread, /Search across public and private repositories the owner can see/);
+  assert.match(spread, /Record each searched repository and what you could not search/);
+  assert.match(spread, /Draft a warning for each affected maintainer/);
+  assert.match(spread, /Post nothing yourself/);
+});
+
+test("AC-960-5: session logs are checked before forms and recovery verifies revoked credentials", () => {
+  const preparation = skill.search(/^\d+\. \*\*Prepare applicable report forms/m);
+  assert.ok(preparation > 0, "the form preparation step follows the session log check");
+  const beforeForms = skill.slice(0, preparation);
+  assert.match(beforeForms, /If another session may have run the lure, check its session logs before preparing forms/);
+  assert.match(beforeForms, /Record unavailable logs as unverified/);
+  const recovery = skill.split("## Separate incident response")[1] ?? "";
+  assert.match(recovery, /contain the affected environment.*Revoke or rotate exposed credentials from a clean environment.*Verify each retired credential is rejected.*Recover from a known-good state/s);
+  assert.match(recovery, /On Full, report the owner-led cleanup in the FYI and continue/);
 });
