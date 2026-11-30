@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 export const STEP_MS = 15 * 60_000;
 
 /** Give Git and the checks a minimal environment without caller credentials or overrides. */
-export function gateEnv(dir) {
+export function gateEnv(dir, { checks = false } = {}) {
   const env = {
     PATH: (process.env.PATH ?? "/usr/bin:/bin").split(delimiter).filter(isAbsolute).join(delimiter),
     LC_ALL: "C", CI: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
@@ -14,6 +14,11 @@ export function gateEnv(dir) {
     GIT_TERMINAL_PROMPT: "0", npm_config_ignore_scripts: "true", npm_config_update_notifier: "false",
     NODE_DISABLE_COMPILE_CACHE: "1",
   };
+  if (checks) {
+    // The checks get a private empty HOME instead; tests that write their own git config must see it.
+    delete env.GIT_CONFIG_GLOBAL;
+    delete env.GIT_CONFIG_NOSYSTEM;
+  }
   if (!dir) return env;
   const local = (name) => {
     const path = join(dir, name);

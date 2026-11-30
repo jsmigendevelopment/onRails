@@ -81,7 +81,7 @@ async function check(tree, run, sha, gitEnvironment, baseline, abort) {
       throw new Error(`check directory was removed or replaced: ${folder}`);
     }
     log(`[${name}] ${file} ${args.join(" ")}`);
-    return runCommand(file, args, { cwd, env: gateEnv(join(run, `step-${++steps}`)), abort, onLine });
+    return runCommand(file, args, { cwd, env: gateEnv(join(run, `step-${++steps}`), { checks: true }), abort, onLine });
   };
   let bundled = false;
   try {
