@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const skill = (name) => readFileSync(new URL(`../../.agents/skills/${name}/SKILL.md`, import.meta.url), "utf8");
+
+test("AC-993-1: WHEN a risky review finds an out-of-scope way in with no regression THEN both reviewers file it without rejecting", () => {
+  const code = skill("pr-review");
+  const security = skill("pr-security");
+  assert.match(code, /File every other finding as a new issue at the parent issue's priority/);
+  assert.match(code, /Link each new issue in the verdict/);
+  assert.match(code, /Approve when there are only follow-up findings/);
+  assert.match(code, /For a risky-lane follow-up, put the blocker record and alert on its new issue/);
+  assert.match(security, /Apply the risky-lane merge rule in `pr-review`/);
+  assert.match(security, /File and link follow-up issues at the parent issue's priority/);
+  assert.match(security, /Severity alone does not block/);
+  assert.match(security, /Put a critical follow-up's blocker record and alert on its new issue/);
+});
+
+test("AC-993-2: WHEN a risky issue lacks a threat list THEN build stops and the coordinator writes it before work starts", () => {
+  const build = skill("build");
+  const coordinate = skill("coordinate");
+  assert.match(build, /Missing or incomplete\? Stop before branching, testing or editing/);
+  assert.match(build, /Send it back to the coordinator/);
+  assert.match(build, /Start work only after the coordinator writes the list on the issue/);
+  assert.match(coordinate, /Write the missing threat list on the issue before starting a builder/);
+  assert.match(skill("issues"), /covered inputs and attack classes[\s\S]*fail-closed or tripwire[\s\S]*explicit exclusions[\s\S]*known attacks that must fail/);
+});
+
+test("AC-993-3: WHEN a risky builder opens a PR THEN its body lists the self-attack attempts and their results", () => {
+  const build = skill("build");
+  assert.match(build, /Before opening a risky-lane PR, run the self-attack pass \(#372\) on your own diff/);
+  assert.match(build, /List each attempt and its result in the PR body/);
+  assert.match(build, /Repeat the pass on the diff you will submit/);
+});
+
+test("AC-993-4: WHEN a risky finding is a regression or bypasses the issue's own claim THEN it blocks", () => {
+  const code = skill("pr-review");
+  const security = skill("pr-security");
+  const coordinate = skill("coordinate");
+  assert.match(code, /Only four findings block a risky-lane merge/);
+  assert.match(code, /a regression against current main for any input/);
+  assert.match(code, /a bypass of a claim in either the issue's title or its threat list/);
+  assert.match(code, /a weakened test or a broken check/);
+  assert.match(code, /Compare the same input on current main and the exact head/);
+  assert.match(code, /A worse result on the head is a regression even if main already had a flaw/);
+  assert.match(code, /give comparison evidence even on a pass/);
+  for (const text of [code, security]) assert.match(text, /No regression against main: yes\/no/);
+  assert.match(coordinate, /Apply the risky-lane merge rule in `pr-review`/);
+  assert.match(coordinate, /revalidate the regression comparison[^\n]*against current main and the exact head to merge/);
+  assert.match(coordinate, /File any missing follow-up issue at the parent's priority and link it before merging/);
+});
