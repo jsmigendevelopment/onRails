@@ -1,5 +1,6 @@
 // PreToolUse for Bash. The proposed command is data: never execute it or print it.
 import { readSync } from "node:fs";
+import { safeFetchOutput } from "./fetch-guard-filters.mjs";
 import { readShell } from "./fetch-guard-shell.mjs";
 import { fetchesInCode, isEncodedSwitch, rawSources, safeSourceCommand, sourceType, standaloneSourceCommand, writesDownload } from "./fetch-guard-sources.mjs";
 import { executableIndex, program } from "./fetch-guard-wrappers.mjs";
@@ -152,6 +153,7 @@ function inspectScripts(name, args, redirects, state, depth) {
 
 function inspect(command, state, depth) {
   const { words, redirects } = command;
+  if (words.some(({ control }) => control)) state.control = true;
   const tokens = commandWords(words);
   const wrappers = [];
   const index = executableIndex(tokens, wrappers);
@@ -193,17 +195,24 @@ function check(command) {
   const found = views.map(rawSources);
   const download = found.some((view) => view.download);
   const decode = found.some((view) => view.decode);
-  const rawSink = found.some((view) => view.encoded) ||
-    views.some((view) => RAW_SINK.test(view) || DOT_SINK.test(view) || ENV_SINK.test(view));
+  const rawExecution = found.some((view) => view.encoded) ||
+    views.some((view) => RAW_SINK.test(view) || ENV_SINK.test(view));
+  const rawSink = rawExecution || views.some((view) => DOT_SINK.test(view));
   const { list, sawComment } = parsedCommand(command);
   if (!sawComment && safeSourceCommand(list)) return null;
+  // Only a proven literal pipeline can disambiguate filter code such as jq's dot.
+  if (!sawComment && !rawExecution && typeof command === "string" && !/[\r\n]/.test(text.trimEnd()) &&
+      safeFetchOutput(list)) return null;
 
   // Parsing can add evidence or reject invalid syntax. It cannot erase a raw match.
   const state = {
     download: false, decode: false, sink: false, namedSink: false, unreadableNames: 0, writesFile: false, unreadableScript: false,
+    control: false,
   };
   inspectList(list, state);
   const sink = rawSink || state.sink;
+  if (state.control && (state.download || state.decode || state.unreadableNames ||
+      (sink && (download || decode)))) return "cannot-parse";
   // Two unreadable program names, or one beside a named sink, may be a download piped to a shell.
   if (state.unreadableNames > 1 || (state.unreadableNames && (rawSink || state.namedSink))) return "download-to-shell";
   if (sink && (download || state.download)) return state.writesFile ? "download-then-run" : "download-to-shell";

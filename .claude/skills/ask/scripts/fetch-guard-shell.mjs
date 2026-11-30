@@ -1,5 +1,7 @@
 // Read shell structure without invoking a shell. As in the source scanner, walk forward
 // through words and operators so quoting and padding cannot hide the next command.
+import { readControl } from "./fetch-guard-controls.mjs";
+
 const MAX_DEPTH = 32;
 const CONTROL = /^[\t\n\r ;&|()<>{}]?$/;
 const ASSIGN = /^[a-z_]\w*=/i;
@@ -7,6 +9,7 @@ const HEREDOC = /^(?:\d+)?<<-?$/;
 const REDIRECT = /(?:\d+)?(?:&>>|&>|<<<|<<-|<<|<>|>>|>\||[<>]&?|>)/y;
 const OPERATOR = /&&|\|\||\|&|[;|&\n]/y;
 const NAME = /\$\{[a-z_]\w*\}|\$[a-z_]\w*|\$[\d@*#?$!_-]/iy;
+const KEYWORD = /[a-z]+(?=$|[ \t\r\n;|&()<>])/y;
 const UNSUPPORTED = /^(?:if|then|else|elif|fi|for|while|until|do|done|select|case|esac|function|coproc|\[\[|\]\])$/;
 
 function unreadable() {
@@ -27,6 +30,11 @@ class Reader {
 
   get char() { return this.text[this.at]; }
   starts(text) { return this.text.startsWith(text, this.at); }
+  unreadable() { unreadable(); }
+  keyword() {
+    KEYWORD.lastIndex = this.at;
+    return KEYWORD.exec(this.text)?.[0];
+  }
   match(pattern) {
     pattern.lastIndex = this.at;
     const value = pattern.exec(this.text)?.[0];
@@ -38,7 +46,21 @@ class Reader {
     return this.char === "}" && CONTROL.test(this.text[this.at + 1] ?? "");
   }
 
-  list(depth, closing = "") {
+  comment() {
+    this.sawComment = true;
+    const nl = this.text.indexOf("\n", this.at);
+    this.at = nl < 0 ? this.text.length : nl;
+  }
+
+  space(newlines = false) {
+    while (this.at < this.text.length) {
+      if (/[ \t\r]/.test(this.char) || (newlines && this.char === "\n")) this.at++;
+      else if (this.char === "#") this.comment();
+      else if (!this.continuation()) break;
+    }
+  }
+
+  list(depth, closing = "", stops = [], stopOperator) {
     checkDepth(depth);
     const list = [];
     const pending = [];
@@ -49,12 +71,14 @@ class Reader {
       if (this.char === closing && (closing !== "}" || (atHead && this.closingBrace()))) break;
       if (/[ \t\r]/.test(this.char)) { this.at++; continue; }
       if (this.continuation()) continue;
-      if (this.char === "#") {
-        this.sawComment = true;
-        const nl = this.text.indexOf("\n", this.at);
-        this.at = nl < 0 ? this.text.length : nl;
-        continue;
+      if (this.char === "#") { this.comment(); continue; }
+      if (stopOperator) {
+        stopOperator.lastIndex = this.at;
+        if (stopOperator.test(this.text)) break;
       }
+      const atStart = atHead && !command.words.length && !command.redirects.length;
+      const keyword = atStart && !this.powershell ? this.keyword() : undefined;
+      if (stops.includes(keyword)) break;
       const op = this.operator(command);
       if (op) {
         if (command.words.length || command.redirects.length) {
@@ -74,7 +98,7 @@ class Reader {
       } else {
         // Only redirects and list operators can follow a compound command.
         if (command.words.at(-1)?.compound) unreadable();
-        const word = this.word(depth, "", atHead);
+        const word = (keyword && readControl(this, depth + 1, keyword)) || this.word(depth, "", atHead);
         if (atHead && !word.quoted && (word.text === "}" || UNSUPPORTED.test(word.text)) && !this.powershell) unreadable();
         command.words.push(word);
         atHead &&= word.text === "!";
@@ -161,6 +185,8 @@ class Reader {
       }
     }
     if (start === this.at) unreadable();
+    // The test builtin has no closing bracket in its executable word.
+    if (word.text === "[" && !word.parts.length) word.dynamic = false;
     return word;
   }
 
