@@ -8,14 +8,12 @@ const forms = read(".agents/skills/report-abuse/references/forms.md");
 
 test("AC-927-1: catalogue records official destinations and flags unconfirmed form addresses", () => {
   assert.match(forms, /\| GitHub Support \(malware or abuse\) \| `https:\/\/support\.github\.com` \| `https:\/\/support\.github\.com\/` \(official portal\)/);
-  assert.match(forms, /Direct form address: not recorded: the owner confirms the address from the provider's own help pages/);
+  assert.match(forms, /Direct form address: /);
   assert.match(forms, /\| Dropbox \| `https:\/\/www\.dropbox\.com` \| `https:\/\/www\.dropbox\.com\/support\/abuse\/malware-virus` \| reported URL, description \|/);
   assert.match(forms, /\| Google Safe Browsing \| `https:\/\/safebrowsing\.google\.com` \| `https:\/\/safebrowsing\.google\.com\/safebrowsing\/report_badware\/` \| reported URL, description \|/);
   assert.match(forms, /\| Google Safe Browsing \(phishing\) \| `https:\/\/safebrowsing\.google\.com` \| `https:\/\/safebrowsing\.google\.com\/safebrowsing\/report_phish\/` \| reported URL/);
-  for (const provider of ["Google Drive", "OneDrive", "MediaFire", "URLhaus (abuse.ch)"]) {
-    const row = forms.split("\n").find((line) => line.startsWith(`| ${provider} |`));
-    assert.match(row ?? "", /\| not recorded: the owner confirms the address from the provider's own help pages \|/);
-  }
+  const driveRow = forms.split("\n").find((line) => line.startsWith("| Google Drive |"));
+  assert.match(driveRow ?? "", /\| not recorded: [^|]+ \|/);
   assert.match(skill, /If the destination is `not recorded`, tell the owner to confirm the address from the provider's own help pages/);
 });
 
@@ -150,12 +148,14 @@ test("AC-960-1: the agent verifies missing routes and catalogues their form fiel
   assert.match(skill, /If the file host is missing, its route is marked `to verify` or GitHub shows no report menu, find the official abuse route/);
   assert.match(forms, /Find the official abuse route from the provider's own help pages/);
   assert.match(forms, /record the exact HTTPS destination, approved origin, confirmed field labels and verification date/);
-  for (const provider of ["Google Drive", "OneDrive", "MediaFire", "URLhaus (abuse.ch)"]) {
+  const driveRow = forms.split("\n").find((line) => line.startsWith("| Google Drive |"));
+  assert.match(driveRow ?? "", /\| — \| not recorded:[^|]+\| reported URL[^|]+\|[^|]+\| to verify \|$/);
+  for (const provider of ["OneDrive", "MediaFire", "URLhaus (abuse.ch)"]) {
     const row = forms.split("\n").find((line) => line.startsWith(`| ${provider} |`));
-    assert.match(row ?? "", /\| — \| not recorded:[^|]+\| reported URL[^|]+\|[^|]+\| to verify \|$/);
+    assert.match(row ?? "", /\| `https:\/\/[^`]+` \| `https:\/\/[^`]+` [^|]*\| [^|]+\|[^|]+\| verified 2026-11-30 \|$/);
   }
   assert.match(forms, /Use the GitHub Support malware or abuse contact route when the GitHub content menu is unavailable/);
-  assert.match(forms, /Direct form address: not recorded:[^.]+\. Status is `to verify`/);
+  assert.match(forms, /Direct form address: `https:\/\/support\.github\.com\/contact\/report-abuse[^`]+`.*Status is `verified 2026-11-30`/);
 });
 
 test("AC-960-2: owner sign-in returns the built-in browser to protected form preparation", () => {
