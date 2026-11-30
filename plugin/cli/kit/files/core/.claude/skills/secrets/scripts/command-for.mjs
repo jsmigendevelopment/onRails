@@ -80,7 +80,9 @@ const full = (path) => (path && /^([A-Za-z]:[\\/]|\\\\)/.test(path) ? path : nul
 /**
  * How a command starts, with no shell: { file, args, env, verbatim } or { why }. The full path on PATH (PATHEXT on
  * Windows), never from a relative entry, a node_modules/.bin or a folder inside the repo, because Windows looks a bare
- * name up in the current folder first. A Windows .cmd shim starts only through cmd.exe, by its full path, with plain words.
+ * name up in the current folder first. A symlink's target is checked by its real path, but the PATH entry itself is what
+ * starts: a launcher linked to a multi-call binary (snap, busybox, a version-manager shim) dispatches on its own name.
+ * A Windows .cmd shim starts only through cmd.exe, by its full path, with plain words.
  * With matchPath, return { pathMismatch: true } when a bare command can reach a different executable first.
  */
 export function commandFor(cmd, cmdArgs, { platform = process.platform, env = process.env, cwd = process.cwd(), matchPath = false } = {}) {
@@ -96,7 +98,8 @@ export function commandFor(cmd, cmdArgs, { platform = process.platform, env = pr
   if (matchPath && win && !Object.keys(env).some((key) => key.toLowerCase() === "nodefaultcurrentdirectoryinexepath")) {
     first = exts.map((ext) => bare(cwd, ext)).find(Boolean);
   }
-  let found = null;
+  let found = null; // The PATH entry that starts: a launcher linked to a multi-call binary dispatches on its own name.
+  let real = null; // Its real path, which is what was checked.
   let why = null;
   for (const entry of (env.PATH || env.Path || "").split(win ? ";" : ":")) {
     for (const ext of exts) {
@@ -105,12 +108,12 @@ export function commandFor(cmd, cmdArgs, { platform = process.platform, env = pr
       const target = runnable(join(entry, cmd + ext), win);
       if (!target) continue;
       const skip = skipped(entry, target, inside);
-      if (!skip) { found = target; break; }
+      if (!skip) { found = join(entry, cmd + ext); real = target; break; }
       why ??= skip;
     }
     if (found) break;
   }
-  if (matchPath && (first || found) && first !== found) return { pathMismatch: true };
+  if (matchPath && (first || real) && first !== real) return { pathMismatch: true };
   if (!found) return { why: why ? `${cmd} found only ${why}, not run` : `${cmd} isn't on your PATH` };
   if (!win) return { file: found, args: cmdArgs, env };
   // A .cmd shim starts a bare `node`: this stops cmd.exe, and what it starts, looking in the current folder first.
