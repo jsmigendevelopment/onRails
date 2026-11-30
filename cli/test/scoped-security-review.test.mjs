@@ -42,16 +42,15 @@ test("AC-993-4: WHEN a risky finding is a regression or bypasses the issue's own
   assert.match(code, /a regression against current main for any input/);
   assert.match(code, /a bypass of a claim in either the issue's title or its threat list/);
   assert.match(code, /a weakened test or a broken check/);
+  assert.match(code, /A missing acceptance-check test, or one that does not prove its check \(step 1\), counts as a broken check/);
   assert.match(code, /Compare the same input on current main and the exact head/);
   assert.match(code, /A worse result on the head is a regression even if main already had a flaw/);
   assert.match(code, /give comparison evidence even on a pass/);
   for (const text of [code, security]) assert.match(text, /No regression against main: yes\/no/);
   assert.match(coordinate, /Apply the risky-lane merge rule in `pr-review`/);
   assert.match(coordinate, /revalidate the regression comparison[^\n]*against current main and the exact head to merge/);
+  assert.match(coordinate, /File and link every way in this revalidation finds before merging/);
   assert.match(coordinate, /File any missing follow-up issue at the parent's priority and link it before merging/);
-  assert.match(coordinate, /Return the four blockers and every mandatory stop in `pr-review` to build/);
-  assert.match(coordinate, /every way in the builder's self-attack report or either verdict discloses/);
-  assert.match(coordinate, /require a fresh self-attack and the known-attack tests run against it/);
   assert.match(coordinate, /Return the four blockers and every mandatory stop in `pr-review` to build/);
   assert.match(coordinate, /every way in the builder's self-attack report or either verdict discloses/);
   assert.match(coordinate, /require a fresh self-attack and the known-attack tests run against it/);
