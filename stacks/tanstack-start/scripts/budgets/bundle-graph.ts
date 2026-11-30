@@ -22,15 +22,19 @@ export function staticImports(source: string): string[] {
   return collect(STATIC_IMPORT, source)
 }
 
-function attributesOf(element: string) {
+function readTag(html: string, start: number) {
   const attributes = new Map<string, string | undefined>()
+  // Slashes before attributes are recovered as separators. Inside unquoted values they are data.
   const attribute =
-    /[\t\n\f\r ]+([^\t\n\f\r />=]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r >]+)))?/g
-  for (const [, rawName, doubleQuoted, singleQuoted, unquoted] of element.matchAll(attribute)) {
+    /[\t\n\f\r /]*(?:(>)|((?:=|[^\t\n\f\r />=])[^\t\n\f\r />=]*)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)(?:"|$)|'([^']*)(?:'|$)|([^\t\n\f\r >]*)))?)/gy
+  attribute.lastIndex = start
+  for (let match = attribute.exec(html); match; match = attribute.exec(html)) {
+    const [, end, rawName, doubleQuoted, singleQuoted, unquoted] = match
+    if (end) return { end: attribute.lastIndex, attributes }
     const name = rawName?.toLowerCase()
     if (name && !attributes.has(name)) attributes.set(name, doubleQuoted ?? singleQuoted ?? unquoted)
   }
-  return attributes
+  return null
 }
 
 function resolveReference(reference: string | undefined, document: URL, kind: string): string {
@@ -68,6 +72,25 @@ function legacyHtmlAssets(html: string) {
   return { modules, preloads, css }
 }
 
+function* assetTags(html: string) {
+  // Consume comments and entire start tags so their contents aren't mistaken for new references.
+  const token = /<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<(\/?[a-z][^\t\n\f\r />]*)/gi
+  for (let match = token.exec(html); match; match = token.exec(html)) {
+    const name = match[1]?.toLowerCase()
+    if (!name) continue
+    const tag = readTag(html, token.lastIndex)
+    if (!tag) break
+    token.lastIndex = tag.end
+    if (/^(?:script|style|title|textarea|iframe|xmp|noembed|noframes)$/.test(name)) {
+      // A comment opener in a script string or raw text doesn't consume the following markup.
+      const endTag = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi')
+      endTag.lastIndex = token.lastIndex
+      token.lastIndex = endTag.exec(html)?.index ?? html.length
+    }
+    if (name === 'script' || name === 'link') yield { name, attributes: tag.attributes }
+  }
+}
+
 /** Reads the page's entry scripts, initial chunks and stylesheets in the built assets folder. */
 export function htmlAssets(html: string, document: URL) {
   const { modules, preloads, css } = legacyHtmlAssets(html)
@@ -75,10 +98,8 @@ export function htmlAssets(html: string, document: URL) {
   const legacyRoots = [...new Set([...modules, ...preloads])]
   const classicScripts = new Set<string>()
 
-  const tag = /<(script|link)(?=[\t\n\f\r />])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi
-  for (const [element, name] of html.matchAll(tag)) {
-    const attributes = attributesOf(element)
-    if (name?.toLowerCase() === 'script') {
+  for (const { name, attributes } of assetTags(html)) {
+    if (name === 'script') {
       if (!attributes.has('src')) continue // Inline scripts have no asset to measure.
       const file = resolveReference(attributes.get('src'), document, 'script')
       const scripts = attributes.get('type')?.trim().toLowerCase() === 'module' ? modules : classicScripts

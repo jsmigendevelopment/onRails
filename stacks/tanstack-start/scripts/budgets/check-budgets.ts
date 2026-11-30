@@ -22,8 +22,11 @@ import {
   readFileSync,
   realpathSync,
 } from 'node:fs'
+import type { IncomingMessage } from 'node:http'
+import { get } from 'node:http'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
+import { arrayBuffer } from 'node:stream/consumers'
 import { stripVTControlCharacters } from 'node:util'
 
 import { budgetVerdicts } from './budget-verdict.ts'
@@ -62,6 +65,7 @@ const PREVIEW_START_TIMEOUT = 60_000
 const PREVIEW_PROBE_TIMEOUT = 5_000
 const PREVIEW_RETRY_DELAY = 500
 const PAGE_TIMEOUT = 30_000
+const REDIRECTS = new Set([301, 302, 303, 307, 308])
 const json = process.argv.includes('--json')
 const urlArg = process.argv.find((a) => a.startsWith('--url='))?.slice(6)
 
@@ -112,12 +116,67 @@ function stopPreview(server: ChildProcess) {
   }
 }
 
+function requestPreview(url: URL, signal: AbortSignal, accept: string) {
+  return new Promise<IncomingMessage>((resolve, reject) => {
+    // Keep the localhost authority on the wire and connect to the address that Vite bound.
+    const request = get(
+      {
+        hostname: PREVIEW_HOST,
+        port: url.port,
+        path: url.pathname + url.search,
+        headers: { host: url.host, accept, 'accept-encoding': 'identity' },
+        signal,
+      },
+      resolve,
+    )
+    request.once('error', reject)
+  })
+}
+
+async function previewReady(url: URL, timeout: number) {
+  const response = await requestPreview(url, AbortSignal.timeout(timeout), '*/*').catch(() => null)
+  const status = response?.statusCode ?? 0
+  response?.destroy()
+  return status >= 200 && status < 300
+}
+
+type ReadPage = (
+  url: string,
+  options: { signal: AbortSignal; headers: { accept: string } },
+) => Promise<Pick<Response, 'url' | 'ok' | 'status' | 'arrayBuffer'>>
+
+async function readPreviewPage(origin: string, target: string, options: Parameters<ReadPage>[1]) {
+  let url = new URL(target)
+  // Preserve fetch's redirect handling while pinning every request to the preview origin.
+  for (let redirects = 0; redirects <= 20; redirects++) {
+    const response =
+      url.origin === origin
+        ? await requestPreview(url, options.signal, options.headers.accept)
+        : await fetch(url, { ...options, redirect: 'manual' })
+    const local = !(response instanceof Response)
+    const status = local ? (response.statusCode ?? 0) : response.status
+    const location = local ? response.headers.location : response.headers.get('location')
+    if (!location || !REDIRECTS.has(status)) {
+      return {
+        url: url.href,
+        ok: status >= 200 && status < 300,
+        status,
+        arrayBuffer: () => (local ? arrayBuffer(response) : response.arrayBuffer()),
+      }
+    }
+    if (local) response.destroy()
+    else void response.body?.cancel().catch(() => undefined)
+    url = new URL(location, url)
+  }
+  throw new Error(`${target}: too many redirects while fetching the served HTML.`)
+}
+
 /** Serve the build unless a running server was given with --url=. */
-async function withServer<T>(run: (origin: string) => Promise<T>): Promise<T> {
-  if (urlArg) return run(urlArg.replace(/\/$/, ''))
-  const origin = `http://${PREVIEW_HOST}:${PORT}`
-  // Preserve the localhost probe across both loopback families, then use the exact address Vite binds.
-  await assertPortFree(`http://localhost:${PORT}`)
+async function withServer<T>(run: (origin: string, readPage: ReadPage) => Promise<T>): Promise<T> {
+  if (urlArg) return run(urlArg.replace(/\/$/, ''), fetch)
+  const url = new URL(`http://localhost:${PORT}`)
+  const origin = url.origin
+  await assertPortFree(origin)
   const server = spawn(
     'pnpm',
     [
@@ -147,7 +206,7 @@ async function withServer<T>(run: (origin: string) => Promise<T>): Promise<T> {
   // Vite prints its Local URL after the strict bind succeeds. HTTP alone could come from another process.
   output.on('line', (line) => {
     const local = /^➜\s+Local:\s+(\S+)$/.exec(stripVTControlCharacters(line).trim())?.[1]
-    if (local === `${origin}/`) listening = true
+    if (local === `http://${PREVIEW_HOST}:${PORT}/`) listening = true
   })
   const deadline = performance.now() + PREVIEW_START_TIMEOUT
   try {
@@ -159,11 +218,11 @@ async function withServer<T>(run: (origin: string) => Promise<T>): Promise<T> {
         })
       const remaining = Math.ceil(deadline - performance.now())
       if (remaining <= 0) throw new Error(`vite preview did not answer on ${origin}`)
-      const ready =
-        listening &&
-        (await probePreview(origin, Math.min(PREVIEW_PROBE_TIMEOUT, remaining)).catch(() => false))
+      const ready = listening && (await previewReady(url, Math.min(PREVIEW_PROBE_TIMEOUT, remaining)))
       const timeLeft = deadline - performance.now()
-      if (ready && timeLeft > 0 && !exited && !launchError) return await run(origin)
+      if (ready && timeLeft > 0 && !exited && !launchError) {
+        return await run(origin, (target, options) => readPreviewPage(origin, target, options))
+      }
       if (timeLeft > 0) {
         await new Promise((resolve) => setTimeout(resolve, Math.min(PREVIEW_RETRY_DELAY, timeLeft)))
       }
@@ -227,9 +286,9 @@ const report: Record<string, Compressed & { files: number }> = {}
 const checks: Array<[string, number, number]> = []
 const legacyInitialEverywhere = new Set<string>()
 
-await withServer(async (origin) => {
+await withServer(async (origin, readPage) => {
   for (const [page, budget] of Object.entries(PAGES)) {
-    const response = await fetch(origin + page, {
+    const response = await readPage(origin + page, {
       headers: { accept: 'text/html' },
       signal: AbortSignal.timeout(PAGE_TIMEOUT),
     })
