@@ -80,6 +80,7 @@ test("AC-927-5: every test title carries an acceptance check ID and the tests re
   const source = readFileSync(new URL(import.meta.url), "utf8");
   const titles = Array.from(source.matchAll(/^test\((["'`])(.+?)\1/gm), ([, , title]) => title);
   assert.equal(titles.length, source.match(/^\s*(?:test|it)\b/gm).length, "A test declaration has a title the scan cannot read");
+  assert.doesNotMatch(source, /=\s*(?:test|it)\b|\b(?:test|it)\.(?:call|bind|apply)\b|import\s*\{[^}]*\bas\b/, "A test registration form the scan cannot read");
   for (const title of titles) {
     assert.match(title, /^AC-927-[1-5]: /);
   }
@@ -119,6 +120,13 @@ test("AC-927-3: the owner hides or deletes each comment and the agent verifies b
   assert.match(skill, /Verify only after the reports are filed/);
 });
 
+test("AC-927-1: every step that writes to or shares the private file needs a verified one", () => {
+  assert.match(skill, /Every later step that writes to or shares the private file needs a verified one/);
+  assert.match(skill, /Put warning drafts in the private file too, only if it is verified/);
+  assert.match(skill, /With no verified private file, write no warning draft and no paste value anywhere and share no file location/);
+  assert.match(skill, /On Full, record the blocked drafts and remaining actions in the FYI with no paste values/);
+});
+
 test("AC-927-5: the cheat sheet lists report-abuse for Claude Code and Codex", () => {
   assert.match(read("guide/cheat-sheet.md"), /^\| `\/report-abuse` \| `\$report-abuse` \|/m);
 });
@@ -126,6 +134,7 @@ test("AC-927-5: the cheat sheet lists report-abuse for Claude Code and Codex", (
 test("AC-927-1: release notes and skill map describe browser preparation and the private fallback", () => {
   const changelog = read("CHANGELOG.md").split("\n").find((line) => line.startsWith("- **A `report-abuse` skill"));
   assert.match(changelog ?? "", /prepares forms with confirmed destinations when the browser can enforce the safeguards/);
+  assert.match(changelog ?? "", /The owner submits the reports and hides or deletes the comment; the agent verifies it by ID/);
   assert.match(changelog ?? "", /writes a paste-ready checklist in the private file for other forms/);
   assert.match(read("docs/skills-map.md"), /\| `report-abuse` \| `core` \| .*browser preparation or a private checklist/);
 });
