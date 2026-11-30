@@ -146,3 +146,15 @@ test("AC-995-2: WHEN a reviewer judges a local-mode PR THEN the claim saved with
   assert.match(check, /In local mode, the claim saved in the issue file is the build-start record[^\n]*the file needs no history/);
   assert.doesNotMatch(check, /issue file's history/);
 });
+
+test("AC-995-3: WHEN a comment hides a continuation line or a code span has unequal backtick runs THEN readiness reads the real comment", () => {
+  const run = readinessRunner();
+  const hidden = run(`- AC-995-1: WHEN a visitor opens the list\n    <!-- THEN it shows items. -->\n\n${scope}`);
+  assert.equal(hidden.status, 1);
+  assert.match(hidden.stderr, /missing acceptance checks/i);
+  const unequal = run(`\`<!-- \`\`\n${checks}\n${scope}\n-->`);
+  assert.equal(unequal.status, 1);
+  assert.match(unequal.stderr, /missing acceptance checks/i);
+  assert.match(unequal.stderr, /missing out-of-scope/i);
+  assert.equal(run(`The rule treats \`a\n<!-- b\` as a marker.\n\n${checks}\n${scope}`).status, 0);
+});

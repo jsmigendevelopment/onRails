@@ -61,10 +61,6 @@ const FENCE = /^ {0,3}((`|~)\2{2,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1\2*[ \t]*$|(?![\s
 const QUOTE = /^[ \t]*>.*$/gm;
 const INDENTED = /^(?: {4}| {0,3}\t).*/;
 const COMMENT = /<!--[\s\S]*?-->/g;
-const READINESS_COMMENT = /<!--[\s\S]*?(?:-->|(?![\s\S]))/;
-const CODE_SPAN = /``[^\n]*?``|`[^`\n]*`/;
-// Match blocks in source order so an example's contents cannot open a different kind of block.
-const READINESS_EXAMPLES = new RegExp([FENCE, INDENTED, QUOTE, CODE_SPAN, READINESS_COMMENT].map((pattern) => pattern.source).join("|"), "gm");
 const STATUS = /^[ \t]*(?:[-*+][ \t]+)?\**status\**[ \t]*:\**[ \t]*([a-z-]+)/im;
 // The gate keeps main's headings. Readiness also recognizes hyphenated scope labels at the end of a heading or before a colon.
 const SCOPE_HEADING = /^[ \t]*#{1,6}\s*(?:out of scope|not in scope|non-goals?)\b/i;
@@ -76,15 +72,55 @@ function startsIndentedCode(text, offset) {
   while (lines.length && INDENTED.test(lines[lines.length - 1])) lines.pop();
   return lines.length === 0 || lines[lines.length - 1].trim() === "";
 }
-function dropExample(match, ...rest) {
-  const [offset, text] = rest.slice(-2);
-  if (!match.includes("\n") && /^`{1,2}[^`]/.test(match)) return match;
-  if (INDENTED.test(match) && !startsIndentedCode(text, offset)) return match;
-  return "";
+// A backtick run closes only on a run of the same length, and a code span ends at a blank line.
+function codeSpanEnd(text, start) {
+  let run = 1;
+  while (text[start + run] === "`") run += 1;
+  let i = start + run;
+  while (i < text.length) {
+    if (text[i] === "\n" && /^\n[ \t]*(?:\n|$)/.test(text.slice(i))) return -1;
+    if (text[i] !== "`") { i += 1; continue; }
+    let end = i;
+    while (text[end] === "`") end += 1;
+    if (end - i === run) return end;
+    i = end;
+  }
+  return -1;
+}
+// Readiness reads the issue as Markdown: fences, indented code, quotes and comments are not the issue's own words.
+function stripExamples(text) {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    if (i === 0 || text[i - 1] === "\n") {
+      const eol = text.indexOf("\n", i);
+      const line = text.slice(i, eol < 0 ? text.length : eol);
+      FENCE.lastIndex = i;
+      const fence = FENCE.exec(text);
+      const skip = fence?.index === i ? i + fence[0].length
+        : (INDENTED.test(line) && startsIndentedCode(text, i)) || /^[ \t]*>/.test(line) ? i + line.length : -1;
+      if (skip >= 0) { i = skip; continue; }
+    }
+    if (text[i] === "`") {
+      const end = codeSpanEnd(text, i);
+      let run = i;
+      while (text[run] === "`") run += 1;
+      const next = end < 0 ? run : end;
+      out += text.slice(i, next);
+      i = next;
+    } else if (text.startsWith("<!--", i)) {
+      const end = text.indexOf("-->", i + 4);
+      i = end < 0 ? text.length : end + 3;
+    } else {
+      out += text[i];
+      i += 1;
+    }
+  }
+  return out;
 }
 /** Issue body with hidden examples removed. Readiness also strips indented code. */
 export const plainIssueBody = (text, { readiness = false } = {}) => readiness
-  ? text.replace(READINESS_EXAMPLES, dropExample)
+  ? stripExamples(text)
   : text.replace(COMMENT, "").replace(FENCE, "").replace(QUOTE, "");
 const statusOf = (body) => plainIssueBody(body ?? "").match(STATUS)?.[1].toLowerCase() ?? null;
 
