@@ -70,6 +70,7 @@ stacks/astro/scripts/suspicious/*.ts linguist-generated
 stacks/electron/scripts/check-install-scripts.ts linguist-generated
 stacks/electron/scripts/check-suspicious.ts linguist-generated
 stacks/electron/scripts/suspicious/*.ts linguist-generated
+stacks/tanstack-start/scripts/suspicious/scan-paths.mjs linguist-generated
 templates/research-library/schemas/library.schema.json linguist-generated
 templates/research-library/schemas/provenance.schema.json linguist-generated
 templates/research-library/scripts/check-research.mjs linguist-generated
