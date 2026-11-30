@@ -1,5 +1,5 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 
 const ENV_NAME = "ONRAILS_TRUSTED_ACCOUNTS";
 const AGENT_SETTINGS = [".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml"];
@@ -46,8 +46,26 @@ function fileMaySetEnv(file) {
   }
 }
 
+function settingsRoot(cwd) {
+  const ceilings = (process.env.GIT_CEILING_DIRECTORIES ?? "").split(delimiter);
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    for (const marker of [".git", ".onrails"]) {
+      try {
+        lstatSync(join(dir, marker));
+        return dir;
+      } catch (error) {
+        if (error.code !== "ENOENT") return null;
+      }
+    }
+    if (dirname(dir) === dir || ceilings.includes(dirname(dir))) return null;
+  }
+}
+
 /** True if the checkout could have supplied its own approval environment variable. */
 export function settingsSetEnv(cwd, dirs) {
-  return [...new Set([resolve(cwd), ...(dirs ?? [])])]
+  cwd = resolve(cwd);
+  const roots = dirs ?? [settingsRoot(cwd)];
+  if (roots.includes(null)) return true;
+  return [...new Set([cwd, ...roots])]
     .some((dir) => AGENT_SETTINGS.some((name) => fileMaySetEnv(join(dir, name))));
 }

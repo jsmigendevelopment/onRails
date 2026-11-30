@@ -33,6 +33,14 @@ export const isLogin = (value) => typeof value === "string" && LOGIN.test(value)
 
 const isAppId = (id) => Number.isSafeInteger(id) && id > 0;
 
+function hasUnquotedFooter(body) {
+  // A quote block must contain text beyond the footer to establish that it is a quotation.
+  return body.replace(/(?:^ {0,3}>[^\r\n]*(?:\r\n?|\n|$))+/gm, (block) => {
+    const text = block.replace(/^(?: {0,3}>[ \t]?)+/gm, "").replaceAll(FOOTER, "").trim();
+    return text ? "" : block;
+  }).includes(FOOTER);
+}
+
 /** Trust the exact owner, an approved login, or a bot with an approved login and GitHub App ID. */
 export function classify(login, { owner, accounts }, type = "User", body = "", appId, kind = "comment") {
   if (!isLogin(login) || login === GHOST) return "hostile";
@@ -43,8 +51,7 @@ export function classify(login, { owner, accounts }, type = "User", body = "", a
     : accounts.includes(login) || login === owner;
   if (!approved) return "hostile";
   const canQuote = login === owner && kind === "comment";
-  const hasFooter = typeof body === "string" && body.includes(FOOTER) &&
-    (!canQuote || body.split(/\r\n?|\n/).some((line) => line.includes(FOOTER) && !/^ {0,3}>/.test(line)));
+  const hasFooter = typeof body === "string" && body.includes(FOOTER) && (!canQuote || hasUnquotedFooter(body));
   return hasFooter ? "agent" : "trusted";
 }
 
@@ -350,11 +357,13 @@ function originRepo(cwd) {
   return null;
 }
 
-// An explicit host overrides GH_HOST. Otherwise the origin supplies the default for the whole request.
+// Implicit discovery is limited to github.com. An explicit repo or GH_HOST allows other hosts.
 function targetRepo(repo) {
   const origin = originRepo();
+  const ghHost = process.env.GH_HOST;
+  if (repo === undefined && !ghHost && origin?.host !== "github.com") return null;
   const parts = repo?.split("/");
-  const host = (parts?.length === 3 ? parts.shift() : process.env.GH_HOST || origin?.host || "github.com").toLowerCase();
+  const host = (parts?.length === 3 ? parts.shift() : ghHost || origin?.host || "github.com").toLowerCase();
   const slug = parts?.join("/") ?? origin?.slug;
   return HOST.test(host) && SLUG.test(slug ?? "") ? { host, slug } : null;
 }
@@ -397,16 +406,22 @@ function fetchEdits(host, list, trust) {
   const edits = new Map();
   for (let offset = 0; offset < ids.length; offset += 100) {
     const input = JSON.stringify({ query: EDIT_QUERY, variables: { ids: ids.slice(offset, offset + 100) } });
+    let raw;
     try {
-      const { data, errors } = JSON.parse(ghApi(host, ["graphql", "--input", "-"], { input }));
-      if (errors?.length || !Array.isArray(data?.nodes)) continue;
-      for (const node of data.nodes) {
-        if (!node || typeof node.body !== "string" || candidates.get(node.id) !== node.body) continue;
-        if (node.lastEditedAt === undefined || node.editor === undefined) continue;
-        edits.set(node.id, { body: node.body, edited: node.lastEditedAt !== null || node.editor !== null, editor: node.editor });
-      }
-    } catch {
+      raw = ghApi(host, ["graphql", "--input", "-"], { input });
+    } catch (error) {
+      if (error.code === "ENOBUFS" || error.code === "ERR_ENCODING_INVALID_ENCODED_DATA") throw error;
       // Without verified metadata the affected items keep the hostile verdict.
+      continue;
+    }
+    const { data, errors } = JSON.parse(raw);
+    if (Array.isArray(errors) && errors.length) continue;
+    if (!Array.isArray(data?.nodes)) throw new Error("invalid edit response");
+    for (const node of data.nodes) {
+      if (!node || typeof node.body !== "string") continue;
+      if (!node.body.isWellFormed()) throw new Error("invalid edit body");
+      if (candidates.get(node.id) !== node.body || node.lastEditedAt === undefined || node.editor === undefined) continue;
+      edits.set(node.id, { body: node.body, edited: node.lastEditedAt !== null || node.editor !== null, editor: node.editor });
     }
   }
   return edits;
@@ -438,16 +453,16 @@ function main(argv) {
     process.stderr.write("trust: give --issue <n> with a known repo, or the issue or pull request JSON file (- for stdin)\n");
     return 2;
   }
-  let list;
   try {
-    list = items(live ? fetchIssue(repo, issue) : JSON.parse(readInput(file)));
+    const list = items(live ? fetchIssue(repo, issue) : JSON.parse(readInput(file)));
+    const trust = { owner, accounts: approvedAccounts(process.env, process.cwd(), repo) };
+    const edits = live ? fetchEdits(repo.host, list, trust) : null;
+    process.stdout.write(render(list, trust, argv.includes("--json"), edits) + "\n");
   } catch {
     // Parser and system errors can quote hostile input.
     process.stderr.write("trust: could not read the issue or pull request. Nothing was read.\n");
     return 2;
   }
-  const trust = { owner, accounts: approvedAccounts(process.env, process.cwd(), repo) };
-  process.stdout.write(render(list, trust, argv.includes("--json"), live ? fetchEdits(repo.host, list, trust) : null) + "\n");
   return 0;
 }
 

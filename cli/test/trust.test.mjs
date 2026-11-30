@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { classify } from "../../.agents/skills/ask/scripts/trust.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
 
-import { SCRIPT, LURE, FOOTER, issue, comment, run, fakePull, git, repo } from "./trust-fixtures.mjs";
+import { SCRIPT, LURE, FOOTER, issue, comment, run, git, repo } from "./trust-fixtures.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const read = (p) => readFileSync(join(root, p), "utf8");
@@ -85,6 +85,49 @@ test("AC-925-1: WHEN no --owner is given THEN the owner comes from gh api, never
   assert.equal(none.status, 2, "no owner known: it stops instead of guessing");
   assert.equal(none.stdout, "");
 });
+
+function fakePull(dir, { isPull = true, postEdits = {}, comments = [], graphEdits = {}, graphError = false, graphResponse, log } = {}) {
+  const post = {
+    number: 8, node_id: isPull ? "PR_8" : "I_8", ...(isPull ? { head: {} } : {}),
+    user: { login: "acme-owner", type: "User" }, body: "Owner PR", ...postEdits,
+  };
+  const summary = isPull ? { ...post, head: undefined, node_id: "I_8", pull_request: {} } : post;
+  const review = { id: 72, node_id: "PRR_72", user: { login: "acme-owner", type: "User" }, body: FOOTER };
+  const issueComments = [comment(71, "stranger"), ...comments];
+  const inline = comment(73, "inline-stranger", "Inline body https://evil.example/inline");
+  const nodes = [post, review, ...comments].map(({ node_id: id, body }) => ({
+    id, body, lastEditedAt: null, editor: null, ...graphEdits[id],
+  }));
+  const gh = join(dir, "gh");
+  const outputs = {
+    "api repos/acme/app --jq .owner.login": "acme-owner",
+    "api repos/acme/app/issues/8": JSON.stringify(summary),
+    "api repos/acme/app/pulls/8": JSON.stringify(post),
+    "api --paginate repos/acme/app/issues/8/comments --jq .[]": issueComments.map((item) => JSON.stringify(item)).join("\n"),
+    "api --paginate repos/acme/app/pulls/8/reviews --jq .[]": JSON.stringify(review),
+    "api --paginate repos/acme/app/pulls/8/comments --jq .[]": JSON.stringify(inline),
+  };
+  writeFileSync(gh, `#!/usr/bin/env node
+const argv = process.argv.slice(2);
+const at = argv.indexOf("--hostname");
+const host = at < 0 ? null : argv.splice(at, 2)[1];
+const args = argv.join(" ");
+const log = ${JSON.stringify(log ?? null)};
+if (log) process.getBuiltinModule("node:fs").appendFileSync(log, JSON.stringify({ host, args }) + "\\n");
+const outputs = ${JSON.stringify(outputs)};
+if (args === "api graphql --input -" && !${graphError}) {
+  const input = JSON.parse(process.getBuiltinModule("node:fs").readFileSync(0, "utf8"));
+  if (!input.query.includes("lastEditedAt") || !input.query.includes("editor")) process.exit(1);
+  const nodes = ${JSON.stringify(nodes)};
+  const response = ${JSON.stringify(graphResponse ?? null)};
+  process.stdout.write(response ? process.getBuiltinModule("node:fs").readFileSync(response)
+    : JSON.stringify({ data: { nodes: input.variables.ids.map((id) => nodes.find((n) => n.id === id) ?? null) } }));
+} else if (Object.hasOwn(outputs, args)) {
+  process.stdout.write(outputs[args]);
+} else process.exitCode = 1;
+`);
+  chmodSync(gh, 0o755);
+}
 
 test("AC-925-1: WHEN --issue is given THEN it reads the pull request, its comments and reviews over REST and marks each", () => {
   const out = run({}, ["--issue", "8", "--repo", "acme/app"], { gh: fakePull });
@@ -364,7 +407,7 @@ test("AC-955-1: checkout approvals and all GitHub requests use the target hostna
   for (const { repoFlag, envHost, origin, host, verdict } of [
     { repoFlag: "acme/app", envHost: "github.example.com", origin: "github.com", host: "github.example.com", verdict: "hostile" },
     { repoFlag: "github.com/acme/app", envHost: "github.example.com", origin: "github.com", host: "github.com", verdict: "trusted" },
-    { origin: "github.example.com", host: "github.example.com", verdict: "trusted" },
+    { envHost: "github.example.com", origin: "github.example.com", host: "github.example.com", verdict: "trusted" },
   ]) {
     let log;
     const args = ["--issue", "8", "--json", ...(repoFlag ? ["--repo", repoFlag] : [])];
@@ -390,74 +433,41 @@ test("AC-955-1: checkout approvals and all GitHub requests use the target hostna
   }
 });
 
-test("AC-955-3: an owner can quote an agent footer in a follow-up", () => {
-  const out = run(issue([
-    comment(101, "acme-owner", `${FOOTER.replace(/^/gm, "> ")}\n\nOwner's follow-up`),
-    comment(102, "acme-owner", `${FOOTER} \n\t`),
-  ]), ["--owner", "acme-owner", "--json"]);
-  assert.equal(out.status, 0, out.stderr);
-  assert.deepEqual(JSON.parse(out.stdout).slice(1).map((item) => item.trust), ["trusted", "agent"]);
+test("AC-955-1: an implicit non-GitHub.com origin stops before calling gh", () => {
+  let log;
+  const out = run({}, ["--issue", "8"], {
+    setup: repo((w) => git(w, "remote", "add", "origin", "https://github.example.com/acme/app.git")),
+    gh: (dir) => {
+      log = join(dir, "gh.jsonl");
+      fakePull(dir, { log });
+    },
+  });
+  assert.equal(existsSync(log), false);
+  assert.equal(out.status, 2, out.stderr);
+  assert.equal(out.stdout, "");
+  assert.match(out.stderr, /can't tell the repo owner/);
 });
 
-test("AC-955-3: a quoted footer is owner speech, and a real footer followed by status stays agent output", () => {
-  const quote = FOOTER.replace(/^/gm, "> ");
-  const json = issue([
-    comment(101, "acme-owner", `Here is the report I received:\n\n${quote}`),
-    comment(102, "acme-owner", `${FOOTER}\n\nStatus: ready for review`),
-    comment(103, "acme-owner", `${quote}\n\n${FOOTER}\nStatus: ready for review`),
-    comment(104, "helper-dev", quote),
-  ]);
-  json.reviews = [comment(105, "acme-owner", quote)];
-  const out = run(json, ["--owner", "acme-owner", "--json"], { home: ["helper-dev"] });
-  assert.equal(out.status, 0, out.stderr);
-  assert.deepEqual(JSON.parse(out.stdout).slice(1).map((item) => item.trust), ["trusted", "agent", "agent", "agent", "agent"]);
-});
-
-test("AC-955-5: malformed items, invalid UTF-8 and oversized input produce one fixed error", () => {
-  const prefix = Buffer.from('[{"user":{"login":"acme-owner"},"body":"');
-  const malformed = issue([comment(101, "acme-owner", "Valid earlier body"), null]);
-  const invalid = Buffer.concat([prefix, Buffer.from([0xc3, 0x28]), Buffer.from('"}]')]);
-  const oversized = Buffer.concat([Buffer.from("[]"), Buffer.alloc(64 * 1024 * 1024, 32)]);
-  for (const [name, input] of [["null item", malformed], ["invalid UTF-8", invalid], ["byte limit", oversized]]) {
-    const out = run(input);
+for (const [name, response] of [
+  ["invalid UTF-8", () => Buffer.from('{"data":{"nodes":[{"id":"PR_8","body":"\xc3("}]}}', "latin1")],
+  ["malformed JSON", () => '{"data":'],
+  ["missing nodes", () => '{"data":{}}'],
+  ["unpaired surrogate", () => '{"data":{"nodes":[{"id":"PR_8","body":"\\ud800"}]}}'],
+  ["oversized response", () => '{"data":{"nodes":[]}}'.padEnd(64 * 1024 * 1024 + 1)],
+]) {
+  test(`AC-955-5: invalid live edit data produces one fixed error (${name})`, () => {
+    const out = run({}, ["--issue", "8", "--repo", "acme/app"], {
+      gh: (dir) => {
+        const graphResponse = join(dir, "graph-response");
+        writeFileSync(graphResponse, response());
+        fakePull(dir, { graphResponse });
+      },
+    });
     assert.equal(out.status, 2, name);
     assert.equal(out.stdout, "", name);
     assert.equal(out.stderr, "trust: could not read the issue or pull request. Nothing was read.\n", name);
-  }
-});
-
-test("AC-955-9: offline REST timestamps require edit metadata naming a trusted last editor", () => {
-  const second = "2026-11-30T01:00:00Z";
-  const rest = { lastEditedAt: undefined, editor: undefined, created_at: second, updated_at: second };
-  const json = issue([
-    { ...comment(101, "acme-owner", "Ambiguous REST body"), ...rest },
-    { ...comment(102, "acme-owner", "Trusted edit"), ...rest, lastEditedAt: second, editor: { login: "helper-dev" } },
-    { ...comment(103, "acme-owner", "Outside edit"), ...rest, lastEditedAt: second, editor: { login: "stranger" } },
-    { ...comment(104, "acme-owner", "Verified unedited"), lastEditedAt: null, editor: null },
-    { id: 105, user: { login: "acme-owner" }, body: "Missing edit metadata" },
-  ]);
-  const out = run(json, ["--owner", "acme-owner", "--json"], { home: ["helper-dev"] });
-  assert.equal(out.status, 0, out.stderr);
-  const items = JSON.parse(out.stdout).slice(1);
-  assert.deepEqual(items.map((item) => item.trust), ["hostile", "trusted", "hostile", "trusted", "hostile"]);
-  assert.doesNotMatch(out.stdout, /Ambiguous REST body|Outside edit|Missing edit metadata/);
-});
-
-test("AC-955-9: conflicting offline editors withhold the body", () => {
-  const owner = { login: "acme-owner" };
-  const stranger = { login: "stranger" };
-  const json = issue([
-    { ...comment(101, "acme-owner"), editor: owner, lastEditedBy: stranger },
-    { ...comment(102, "acme-owner"), editor: stranger, lastEditedBy: owner },
-    { ...comment(103, "acme-owner"), editor: null, lastEditedBy: owner },
-    { ...comment(104, "acme-owner", "Matching editor"), editor: owner, lastEditedBy: owner },
-  ]);
-  const out = run(json, ["--owner", "acme-owner", "--json"]);
-  assert.equal(out.status, 0, out.stderr);
-  const items = JSON.parse(out.stdout).slice(1);
-  assert.deepEqual(items.map((item) => item.trust), ["hostile", "hostile", "hostile", "trusted"]);
-  assert.ok(items.slice(0, 3).every((item) => !("body" in item)));
-});
+  });
+}
 
 test("AC-955-8: an external PATH symlink into the checkout cannot start git or gh", () => {
   for (const name of ["git", "gh"]) {

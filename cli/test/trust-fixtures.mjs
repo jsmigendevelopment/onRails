@@ -1,6 +1,6 @@
 // Shared offline issue fixtures and a GitHub CLI fake for the trust helper.
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
@@ -34,47 +34,6 @@ function run(json, args = ["--owner", "acme-owner"], { env = {}, local, home, gh
   return spawnSync(process.execPath, [script(dir), join(dir, "issue.json"), ...args], { encoding: "utf8", cwd: join(dir, "work"), env: childEnv });
 }
 
-function fakePull(dir, { isPull = true, postEdits = {}, comments = [], graphEdits = {}, graphError = false, log } = {}) {
-  const post = {
-    number: 8, node_id: isPull ? "PR_8" : "I_8", ...(isPull ? { head: {} } : {}),
-    user: { login: "acme-owner", type: "User" }, body: "Owner PR", ...postEdits,
-  };
-  const summary = isPull ? { ...post, head: undefined, node_id: "I_8", pull_request: {} } : post;
-  const review = { id: 72, node_id: "PRR_72", user: { login: "acme-owner", type: "User" }, body: FOOTER };
-  const issueComments = [comment(71, "stranger"), ...comments];
-  const inline = comment(73, "inline-stranger", "Inline body https://evil.example/inline");
-  const nodes = [post, review, ...comments].map(({ node_id: id, body }) => ({
-    id, body, lastEditedAt: null, editor: null, ...graphEdits[id],
-  }));
-  const gh = join(dir, "gh");
-  const outputs = {
-    "api repos/acme/app --jq .owner.login": "acme-owner",
-    "api repos/acme/app/issues/8": JSON.stringify(summary),
-    "api repos/acme/app/pulls/8": JSON.stringify(post),
-    "api --paginate repos/acme/app/issues/8/comments --jq .[]": issueComments.map((item) => JSON.stringify(item)).join("\n"),
-    "api --paginate repos/acme/app/pulls/8/reviews --jq .[]": JSON.stringify(review),
-    "api --paginate repos/acme/app/pulls/8/comments --jq .[]": JSON.stringify(inline),
-  };
-  writeFileSync(gh, `#!/usr/bin/env node
-const argv = process.argv.slice(2);
-const at = argv.indexOf("--hostname");
-const host = at < 0 ? null : argv.splice(at, 2)[1];
-const args = argv.join(" ");
-const log = ${JSON.stringify(log ?? null)};
-if (log) process.getBuiltinModule("node:fs").appendFileSync(log, JSON.stringify({ host, args }) + "\\n");
-const outputs = ${JSON.stringify(outputs)};
-if (args === "api graphql --input -" && !${graphError}) {
-  const input = JSON.parse(process.getBuiltinModule("node:fs").readFileSync(0, "utf8"));
-  if (!input.query.includes("lastEditedAt") || !input.query.includes("editor")) process.exit(1);
-  const nodes = ${JSON.stringify(nodes)};
-  process.stdout.write(JSON.stringify({ data: { nodes: input.variables.ids.map((id) => nodes.find((n) => n.id === id) ?? null) } }));
-} else if (Object.hasOwn(outputs, args)) {
-  process.stdout.write(outputs[args]);
-} else process.exitCode = 1;
-`);
-  chmodSync(gh, 0o755);
-}
-
 // A throwaway repo, safe from the person's git config (the changelog-union test's flags).
 const SAFE_GIT = ["-c", "core.attributesFile=/dev/null", "-c", "core.excludesFile=/dev/null", "-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"];
 const git = (cwd, ...args) => {
@@ -87,4 +46,4 @@ const repo = (more) => (work) => {
   more(work);
 };
 
-export { SCRIPT, LURE, FOOTER, issue, comment, run, fakePull, git, repo };
+export { SCRIPT, LURE, FOOTER, issue, comment, run, git, repo };

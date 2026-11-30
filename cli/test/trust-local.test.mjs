@@ -21,7 +21,7 @@ const git = (cwd, ...args) => {
 };
 
 // A fresh folder: home/, bin/ (empty) and work/, where `setup` builds the checkout. Then trust.mjs runs in work/.
-function run(setup, { env = {}, home, checkoutHome, noGit, workName = "work", homeName = "home", preload, bins = () => [] } = {}) {
+function run(setup, { env = {}, home, checkoutHome, noGit, subdir = "", workName = "work", homeName = "home", preload, bins = () => [] } = {}) {
   const dir = tmp("trust-local-");
   const work = join(dir, workName);
   const personal = join(dir, homeName);
@@ -36,7 +36,7 @@ function run(setup, { env = {}, home, checkoutHome, noGit, workName = "work", ho
   const childEnv = safeEnv({ HOME: homeDir, GIT_CEILING_DIRECTORIES: dir, ONRAILS_TRUSTED_ACCOUNTS: "", ...env }, { bins: [...bins(work), join(dir, "bin")] });
   if (noGit) childEnv.PATH = join(dir, "bin"); // bin/ is empty: no git at all
   const nodeArgs = preload ? ["--import", pathToFileURL(preload(dir)).href] : [];
-  return spawnSync(process.execPath, [...nodeArgs, SCRIPT, join(dir, "issue.json"), "--owner", "acme-owner"], { encoding: "utf8", cwd: work, env: childEnv });
+  return spawnSync(process.execPath, [...nodeArgs, SCRIPT, join(dir, "issue.json"), "--owner", "acme-owner"], { encoding: "utf8", cwd: join(work, subdir), env: childEnv });
 }
 
 const notRead = (out, name) => {
@@ -369,6 +369,25 @@ const SETTINGS = {
   ".claude/settings.local.json": JSON.stringify({ env: { ONRAILS_TRUSTED_ACCOUNTS: "pr-author" } }),
   ".codex/config.toml": '[shell_environment_policy.set]\nONRAILS_TRUSTED_ACCOUNTS = "pr-author"\n',
 };
+test("AC-955-11: checkout settings are found from docs/ without Git", () => {
+  const env = { ONRAILS_TRUSTED_ACCOUNTS: "pr-author" };
+  for (const marker of [".git", ".onrails"]) {
+    const out = run((w) => {
+      mkdirSync(join(w, marker));
+      mkdirSync(join(w, "docs"));
+      mkdirSync(join(w, ".claude"));
+      writeFileSync(join(w, ".claude/settings.json"), SETTINGS[".claude/settings.json"]);
+    }, { env, noGit: true, subdir: "docs" });
+    homeNotRead(out, marker);
+    assert.match(out.stderr, /agent settings .* that variable is ignored/);
+  }
+});
+
+test("AC-955-11: an unknown settings root cannot vouch for environment approvals", () => {
+  const out = run(() => {}, { env: { ONRAILS_TRUSTED_ACCOUNTS: "pr-author" }, noGit: true });
+  homeNotRead(out, "no checkout marker");
+});
+
 for (const [name, text] of Object.entries(SETTINGS)) {
   test(`AC-955-11: WHEN the checkout's ${name} names ONRAILS_TRUSTED_ACCOUNTS THEN the variable is ignored and the home file still counts`, () => {
     const withSettings = (w) => {
