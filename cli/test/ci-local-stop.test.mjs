@@ -40,6 +40,7 @@ function fakeRun(dir, { signal } = {}) {
       return { ok: true, out: JSON.stringify({ number: 7 }) };
     }
     if (line === "git rev-parse --show-toplevel") return { ok: true, out: dir };
+    if (line === "git rev-parse --verify refs/remotes/origin/main^{commit}") return { ok: true, out: "1".repeat(40) };
     if (line === "git remote get-url origin") return { ok: true, out: "git@github.com:acme/app.git" };
     if (line === "gh api repos/acme/app") return { ok: true, out: JSON.stringify({ default_branch: "main" }) };
     if (line === "git status --porcelain") return { ok: true, out: " D .github/workflows/ci.yml" };
@@ -52,7 +53,7 @@ const after = (calls) => calls.slice(calls.findIndex((c) => c.startsWith(ISSUE))
 
 test("AC-203-1: WHEN ci local is stopped by a signal THEN the output has no failure line for a step that didn't run", async () => {
   const dir = repo(), fake = fakeRun(dir, { signal: "SIGTERM" }), log = logger();
-  assert.equal(await ciLocal(dir, { log, run: fake.run }), TERM, log.text());
+  assert.equal(await ciLocal(dir, { removeWorkflows: true, log, run: fake.run }), TERM, log.text());
   assert.match(log.text(), /Stopped by SIGTERM before its next step/);
   assert.doesNotMatch(log.text(), /failed|Couldn.t/, log.text());
   assert.ok(!after(fake.calls).some((c) => c.startsWith("git switch")), "the switch never ran");
@@ -62,20 +63,20 @@ test("AC-203-2: WHEN ci local inside update is stopped by a signal THEN update e
   const dir = repo();
   init(dir, { kitDir: makeKit("0.1.0", { "AGENTS.md": "v1\n" }), log: logger() });
   const fake = fakeRun(dir, { signal: "SIGTERM" }), log = logger();
-  assert.equal(await update(dir, { kitDir: makeKit("0.2.0", { "AGENTS.md": "v2\n" }), log, run: fake.run }), TERM, log.text());
+  assert.equal(await update(dir, { removeWorkflows: true, kitDir: makeKit("0.2.0", { "AGENTS.md": "v2\n" }), log, run: fake.run }), TERM, log.text());
 
   const again = repo();
   init(again, { kitDir: makeKit("0.1.0", { "AGENTS.md": "v1\n" }), log: logger() });
   const all = fakeRun(again, { signal: "SIGTERM" }), out = logger();
   // No tool on PATH and an empty home: the plugin step skips, so the run goes straight to the project kit.
   const sys = { ...realSystem({ projectDir: again, env: { PATH: "" } }), home: tmp("onrails-home-") };
-  assert.equal(await updateAll(again, { kitDir: makeKit("0.2.0", { "AGENTS.md": "v2\n" }), sys, log: out, run: all.run }), TERM, out.text());
+  assert.equal(await updateAll(again, { removeWorkflows: true, kitDir: makeKit("0.2.0", { "AGENTS.md": "v2\n" }), sys, log: out, run: all.run }), TERM, out.text());
   assert.doesNotMatch(out.text(), /4\. doctor|Summary/, "nothing after the stop");
 });
 
 test("AC-203-3: WHEN docs/stack.md is a folder THEN the run stops with a plain message, exit 1, no stack trace, and the worktree is removed", async () => {
   const dir = repo({ stackAsFolder: true }), fake = fakeRun(dir), log = logger();
-  assert.equal(await ciLocal(dir, { log, run: fake.run, yes: true }), 1, log.text());
+  assert.equal(await ciLocal(dir, { removeWorkflows: true, log, run: fake.run, yes: true }), 1, log.text());
   assert.match(log.text(), /Stopped: docs\/stack\.md is a folder/);
   assert.doesNotMatch(log.text(), /EISDIR|\n\s+at /);
   assert.ok(fake.calls.some((c) => c.startsWith("git worktree remove --force")), "the worktree is removed");

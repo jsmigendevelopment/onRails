@@ -14,6 +14,8 @@ const REMOTE = { ok: true, out: "https://github.com/acme/app.git", all: "https:/
 const ON = JSON.stringify({ enabled: true, allowed_actions: "all" });
 const OFF = JSON.stringify({ enabled: false });
 const PERMS = "gh api repos/acme/app/actions/permissions";
+// The whole rendered line: a message cut off after "workflows/." fails, as the old assertions needed the instruction too.
+const WORKFLOW_WARNING = "Warning: Nothing removes the 1 workflow file(s) in .github/workflows/. onRails checks run locally alongside them, and removing them is optional.";
 const answer = (json) => ({ ok: true, out: json, all: json, stdout: json });
 
 function doctorText(dir, probes = {}) {
@@ -27,14 +29,14 @@ test("AC-133-2: WHEN `onrails doctor` runs in a repo with workflow files THEN it
   put(dir, ".github/workflows/ci.yml", "on: push\n");
   const text = doctorText(dir, { [PERMS]: answer(OFF) });
   assert.match(text, /✗ 1 workflow file\(s\) in \.github\/workflows\/ on ci = "local": \.github\/workflows\/ci\.yml/);
-  assert.match(text, /fix: Run: npx onrails ci local/);
+  assert.match(text, /fix: Preview with: npx onrails ci local \(nothing is removed unless you add --remove-workflows\)/);
 });
 
 test("#133: doctor warns when Actions is still on, says so when all is clear, and stays quiet on ci = \"actions\"", () => {
   const dir = tmp();
   const on = doctorText(dir, { [PERMS]: answer(ON) });
   assert.match(on, /✗ GitHub Actions is on for acme\/app \(ci = "local"\)/);
-  assert.match(on, /fix: Run: npx onrails ci local/);
+  assert.match(on, /fix: Preview with: npx onrails ci local \(nothing is removed unless you add --remove-workflows\)/);
   assert.match(doctorText(dir, { [PERMS]: answer(OFF) }), /✓ No GitHub Actions: no workflow files, and Actions is off for acme\/app/);
   assert.match(doctorText(dir, { [PERMS]: { ok: false, out: "HTTP 403", all: "HTTP 403" } }), /– GitHub Actions setting for acme\/app not checked/);
 
@@ -61,11 +63,11 @@ test("#133: preflight warns under its table about workflow files, before the rea
   const sys = fakeSys({ answers: { ...HEALTHY, [PERMS]: { ok: true, out: ON } } });
   const report = await probe(dir, sys);
   assert.equal(report.read, false);
-  assert.deepEqual(report.warnings, ['1 workflow file(s) in .github/workflows/ on ci = "local". Fix: `npx onrails ci local` removes them in a pull request and turns Actions off.']);
+  assert.deepEqual(report.warnings, ["Nothing removes the 1 workflow file(s) in .github/workflows/. onRails checks run locally alongside them, and removing them is optional."]);
   assert.equal(sys.calls.filter((c) => c.includes("actions/permissions")).length, 0, "GitHub is asked only after the read");
   assert.equal(report.ok, true, "a warning doesn't fail preflight");
   const text = render(report);
-  assert.match(text, /^Warning: 1 workflow file\(s\) in \.github\/workflows\/.*npx onrails ci local/m);
+  assert.ok(text.split("\n").includes(WORKFLOW_WARNING), text);
   assert.match(text, /Environment: ok\./);
 });
 
@@ -73,7 +75,7 @@ test("#133: after the read, preflight also warns when Actions is on, asking GitH
   const dir = readProject({ "package.json": "{}" });
   const sys = fakeSys({ answers: { ...HEALTHY, [PERMS]: { ok: true, out: ON } } });
   const report = await probe(dir, sys);
-  assert.deepEqual(report.warnings, ['GitHub Actions is on for acme/app on ci = "local". Fix: `npx onrails ci local` turns it off.']);
+  assert.deepEqual(report.warnings, ["Nothing turns off GitHub Actions, which is on for acme/app. onRails checks run locally alongside it, and turning it off is optional."]);
   assert.equal(sys.runs.find((r) => r.line === PERMS).cwd, dir);
   const off = fakeSys({ answers: { ...HEALTHY, [PERMS]: { ok: true, out: OFF } } });
   assert.deepEqual((await probe(dir, off)).warnings, []);
@@ -90,8 +92,20 @@ test("#133: preflight --if-changed still warns about workflow files when it skip
   const log = logger();
   assert.equal(await main([dir, "--if-changed"], { sys, log }), 0);
   assert.match(log.text(), /Skipped the probes/);
-  assert.match(log.text(), /^Warning: 1 workflow file\(s\).*npx onrails ci local/m);
+  assert.ok(log.text().split("\n").includes(WORKFLOW_WARNING), log.text());
   assert.deepEqual(sys.calls, []);
+});
+
+test("AC-982-1: preflight reports existing workflows and explains that removal is optional", async () => {
+  const files = { "package.json": "{}", ".github/workflows/site.yml": "on: push\n" };
+  for (const dir of [project(files), readProject(files)]) {
+    const sys = fakeSys({ answers: { ...HEALTHY, [PERMS]: { ok: true, out: ON } } });
+    const output = render(await probe(dir, sys));
+    assert.match(output, /Nothing removes the 1 workflow file\(s\)/);
+    assert.match(output, /onRails checks run locally alongside/);
+    assert.match(output, /removing them is optional/);
+    assert.doesNotMatch(output, /onrails(?:@\S+)? ci local|--remove-workflows/);
+  }
 });
 
 test("AC-133-3: WHEN a pull request adds a file under .github/workflows/ THEN agent-files.mjs flags it", () => {
