@@ -21,18 +21,46 @@ test("AC-938-1: each pnpm pack waits seven days and refuses trust downgrades", (
   }
 });
 
+const DAYS = ["default-days", "semver-major-days", "semver-minor-days", "semver-patch-days"];
+const ECOSYSTEM = /^ {4}package-ecosystem:[ \t]*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s#]*))/m;
+const COOLDOWN = /^ {4}cooldown:[ \t]*(?:#[^\n]*)?\n((?: {6}\S[^\n]*\n?)+)/m;
+
+/** What is wrong with the cooldown of each npm entry in a Dependabot config, one string per problem. An entry is a
+ * `- ` item of `updates:` (its first key is read as if indented to the others), and its ecosystem is the plain or
+ * quoted value of `package-ecosystem`. */
+function cooldownProblems(config) {
+  const problems = [];
+  config.split(/^ {2}- /m).slice(1).forEach((update, index) => {
+    const entry = `    ${update}`;
+    const found = ECOSYSTEM.exec(entry);
+    if ((found?.[1] ?? found?.[2] ?? found?.[3]) !== "npm") return;
+    const cooldown = COOLDOWN.exec(entry)?.[1] ?? "";
+    if (/^ {6}(?:exclude|include):/m.test(cooldown)) problems.push(`npm entry ${index + 1} excludes or includes packages`);
+    for (const setting of DAYS) {
+      if (!new RegExp(`^ {6}${setting}: 7[ \\t]*(?:#[^\\n]*)?$`, "m").test(cooldown)) problems.push(`npm entry ${index + 1} lacks ${setting}: 7`);
+    }
+  });
+  return problems;
+}
+
 test("AC-938-2: every npm Dependabot update waits seven days for all version classes", () => {
   const config = read("stacks/tanstack-start/.github/dependabot.yml");
-  const updates = config.split(/^  - /m).slice(1);
-  const npm = updates.filter((update) => /^package-ecosystem: npm(?:\s|$)/.test(update));
-  assert.ok(npm.length > 0, "the pack has an npm update entry");
-  for (const update of npm) {
-    const cooldown = /^    cooldown:\s*\n((?:^      \S[^\n]*\n?)+)/m.exec(update)?.[1] ?? "";
-    assert.doesNotMatch(cooldown, /^      (?:exclude|include):/m);
-    for (const setting of ["default-days", "semver-major-days", "semver-minor-days", "semver-patch-days"]) {
-      assert.match(cooldown, new RegExp(`^      ${setting}: 7$`, "m"));
-    }
+  assert.match(config, /^ {2}- package-ecosystem: npm\b/m, "the pack has an npm update entry");
+  assert.deepEqual(cooldownProblems(config), []);
+});
+
+test("AC-938-2 attack: a quoted, reordered or weaker npm entry is not missed", () => {
+  const entry = `  - package-ecosystem: npm\n    directory: /\n    cooldown:\n${DAYS.map((day) => `      ${day}: 7\n`).join("")}`;
+  const bare = (ecosystem) => `  - package-ecosystem: ${ecosystem}\n    directory: /packages\n`;
+  const config = (...entries) => `version: 2\nupdates:\n${entries.join("")}`;
+  assert.deepEqual(cooldownProblems(config(entry)), []);
+  for (const ecosystem of ['"npm"', "'npm'", "npm # comment"]) {
+    assert.equal(cooldownProblems(config(entry, bare(ecosystem))).length, 4, ecosystem);
   }
+  assert.equal(cooldownProblems(config(entry, '  - directory: /x\n    package-ecosystem: "npm"\n')).length, 4);
+  assert.deepEqual(cooldownProblems(config(entry, bare("github-actions"))), []);
+  assert.equal(cooldownProblems(config(entry.replace("semver-patch-days: 7", "semver-patch-days: 1"))).length, 1);
+  assert.equal(cooldownProblems(config(entry, "      exclude:\n        - '*'\n")).length, 1);
 });
 
 test("AC-938-7: a fresh TanStack app ships the cooldown and the pinned lockfile", () => {

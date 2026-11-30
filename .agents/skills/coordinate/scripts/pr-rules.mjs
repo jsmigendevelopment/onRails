@@ -123,6 +123,10 @@ function hunks(lines) {
   return out;
 }
 
+// YAML keeps every character but the space (a non-breaking space, a zero-width one) inside a key or a value, so only
+// spaces are trimmed: trim() would read a key with a non-breaking space (U+00A0) in front as the setting it is not.
+const spaces = (text) => text.replace(/^ +| +$/g, "");
+
 // Read the workspace format the packs use without loading a parser from the pull request. Unsupported
 // YAML (including aliases, tags and multi-line scalars) is treated as unreadable, so it still goes to review.
 function workspaceLine(raw, index) {
@@ -136,7 +140,7 @@ function workspaceLine(raw, index) {
     if (!quoted.exec(raw)) throw new Error("unclosed quote");
     end = quoted.lastIndex - 1;
   }
-  return { indent: /^ */.exec(raw)[0].length, body: raw.slice(0, end).trim(), comment: raw.slice(end), index };
+  return { indent: /^ */.exec(raw)[0].length, body: spaces(raw.slice(0, end)), comment: raw.slice(end), index };
 }
 
 function workspaceScalar(text) {
@@ -152,11 +156,11 @@ function workspaceScalar(text) {
 function workspaceValue(text, line) {
   if (text === "{}") return new Map();
   if (!text.startsWith("[") || !text.endsWith("]")) return workspaceScalar(text);
-  const inside = text.slice(1, -1).trim();
+  const inside = spaces(text.slice(1, -1));
   if (!inside) return [];
   const tokens = inside.match(new RegExp(`${YAML_QUOTED.source}|[^,'"\\[\\]{}]+|,`, "g")) ?? [];
   if (tokens.join("") !== inside) throw new Error("unsupported YAML sequence");
-  return tokens.map((token) => token.trim()).filter((token) => token !== "").flatMap((token, index) => {
+  return tokens.map(spaces).filter((token) => token !== "").flatMap((token, index) => {
     if (index % 2 === 0 && token !== ",") return [{ value: workspaceScalar(token), line }];
     if (index % 2 === 1 && token === ",") return [];
     throw new Error("invalid YAML sequence");
@@ -174,7 +178,7 @@ function workspaceBlock(lines, start) {
   while (lines[index]?.indent === indent && sequenceItem(lines[index].body) === sequence) {
     const line = lines[index++];
     if (sequence) {
-      block.push({ value: workspaceScalar(line.body.slice(1).trim()), line });
+      block.push({ value: workspaceScalar(spaces(line.body.slice(1))), line });
       continue;
     }
     const field = YAML_PAIR.exec(line.body);
@@ -214,14 +218,36 @@ function workspacePolicy(text) {
     if (POLICY_NAME.test(key) && !["minimumReleaseAge", "trustPolicy", AGE_EXCLUDE].includes(key)) other[key] = plain(value);
   }
   return { age: age === undefined ? undefined : Number(age), trust, other, excludes: excludes.map(({ value, line }) => {
-    const above = physical[line.index - 1]?.comment ?? "";
+    // The line above counts unless it is another entry: that entry's link is its own, not this one's.
+    const prior = physical[line.index - 1];
+    const above = prior && !sequenceItem(prior.body) ? prior.comment : "";
     return { value, linked: ISSUE_LINK.test(line.comment) || ISSUE_LINK.test(above) };
   }) };
+}
+
+/** The Git mode of `filename` in the commit's tree, walked one folder at a time. The Contents API shows a symlink to a
+ * tracked file as that file, so only a tree entry's mode tells them apart. Throws when GitHub can't give a whole tree. */
+function gitMode(repo, revision, filename) {
+  const names = filename.split("/");
+  let sha = revision;
+  for (const [index, name] of names.entries()) {
+    const tree = JSON.parse(gh(`repos/${repo}/git/trees/${sha}`));
+    const entries = Array.isArray(tree.tree) ? tree.tree.filter(({ path }) => path === name) : [];
+    if (tree.truncated !== false || entries.length !== 1) throw new Error("no readable Git tree");
+    if (index === names.length - 1 || entries[0].type !== "tree") return entries[0].mode;
+    sha = entries[0].sha;
+  }
+  throw new Error("no readable Git tree");
 }
 
 function readWorkspace(repo, revision, filename, touches) {
   try {
     if (!SHA.test(revision ?? "")) throw new Error("no pinned revision");
+    const mode = gitMode(repo, revision, filename);
+    if (!/^100(?:644|755)$/.test(mode)) {
+      touches.push(`${filename}: is a symlink or not a regular file at ${revision}, so its policy is never followed`);
+      return {};
+    }
     const path = filename.split("/").map(encodeURIComponent).join("/");
     const file = JSON.parse(gh(`repos/${repo}/contents/${path}?ref=${revision}`));
     if (file.type !== "file" || file.encoding !== "base64" || typeof file.content !== "string") throw new Error("no workspace file");
@@ -232,6 +258,22 @@ function readWorkspace(repo, revision, filename, touches) {
     touches.push(`${filename}: cannot parse pnpm workspace policy at ${SHA.test(revision ?? "") ? revision : "the merge base"}`);
     return {};
   }
+}
+
+/** The entries `after` holds beyond `before`, one per occurrence: an entry listed twice is added once more. Each one is
+ * matched to an old entry with the same value and link first, then to one with the same value. */
+function addedExcludes(before = [], after = []) {
+  const old = [...before];
+  const matched = new Set();
+  for (const same of [(a, b) => a.value === b.value && a.linked === b.linked, (a, b) => a.value === b.value]) {
+    for (const [index, entry] of after.entries()) {
+      const found = matched.has(index) ? -1 : old.findIndex((previous) => same(entry, previous));
+      if (found < 0) continue;
+      old.splice(found, 1);
+      matched.add(index);
+    }
+  }
+  return after.filter((_, index) => !matched.has(index));
 }
 
 function workspaceTouches(repo, files, { base, head }, touches, problems) {
@@ -261,9 +303,7 @@ function workspaceTouches(repo, files, { base, head }, touches, problems) {
     for (const key of new Set([...Object.keys(before.other ?? {}), ...Object.keys(after.other ?? {})])) {
       if (JSON.stringify(before.other?.[key]) !== JSON.stringify(after.other?.[key])) touches.push(`${filename}: changes ${JSON.stringify(key)}`);
     }
-    const existing = new Set(before.excludes?.map(({ value }) => value));
-    for (const { value, linked } of after.excludes ?? []) {
-      if (existing.has(value)) continue;
+    for (const { value, linked } of addedExcludes(before.excludes, after.excludes)) {
       const entry = `${filename}: ${AGE_EXCLUDE} entry ${JSON.stringify(value.slice(0, 200))}`;
       touches.push(`${entry} added`);
       if (!linked) problems.push(`${entry} needs an issue link on its line or the line above.`);

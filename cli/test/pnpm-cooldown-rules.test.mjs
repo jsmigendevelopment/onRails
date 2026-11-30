@@ -12,7 +12,18 @@ const EXCLUDE = "minimumReleaseAgeExclude:";
 const ISSUE = "https://github.com/acme/app/issues/37";
 const ENTRY = "  - '@scope/pkg@1.2.3'";
 
-function workspaceChange(before, after, { previous = "", status = "modified", patch } = {}) {
+// The Git trees GitHub gives for a commit: one folder per path segment, and `mode` on the file (120000 is a symlink).
+function trees(commit, path, mode, tag) {
+  const names = path.split("/");
+  const ids = [commit, ...names.slice(0, -1).map((_, index) => `${tag}${index}`.padEnd(40, tag))];
+  return Object.fromEntries(names.map((name, index) => {
+    const last = index === names.length - 1;
+    const entry = { path: name, mode: last ? mode : "040000", type: last ? "blob" : "tree", sha: ids[index + 1] ?? "e".repeat(40) };
+    return [`${REPO}/git/trees/${ids[index]}`, { truncated: false, tree: [entry, { path: "other", mode: "100644", type: "blob", sha: "f".repeat(40) }] }];
+  }));
+}
+
+function workspaceChange(before, after, { previous = "", status = "modified", patch, beforeMode = "100644", afterMode = "100644" } = {}) {
   const oldLines = before ?? [];
   const newLines = after ?? [];
   const file = patchedFile(WORKSPACE, patch ?? [...oldLines.map((line) => `-${line}`), ...newLines.map((line) => `+${line}`)], { previous, status });
@@ -30,7 +41,9 @@ function workspaceChange(before, after, { previous = "", status = "modified", pa
       },
       [`${REPO}/compare/${BASE}...${HEAD}`]: { merge_base_commit: { sha: MERGE_BASE } },
       ...(before && { [`${REPO}/contents/${previous || WORKSPACE}?ref=${MERGE_BASE}`]: contents(before) }),
+      ...(before && trees(MERGE_BASE, previous || WORKSPACE, beforeMode, "1")),
       ...(after && { [`${REPO}/contents/${WORKSPACE}?ref=${HEAD}`]: contents(after) }),
+      ...(after && trees(HEAD, WORKSPACE, afterMode, "2")),
     },
   });
 }
@@ -152,4 +165,47 @@ test("attack: a wildcard, a range or a version list as a pnpm exception fails", 
   const flow = workspaceChange(POLICY, [...POLICY, `${EXCLUDE} ['pkg@1.2.3'] # ${ISSUE}`]);
   assert.equal(flow.status, 0, flow.stderr);
   assert.match(flow.stdout, /Lane: risky/);
+});
+
+const NBSP = "\u00a0";
+
+test("attack: a key with a character YAML keeps in it is another key, so the setting is missing", unixOnly, () => {
+  const policy = (...lines) => workspaceChange(POLICY, lines);
+  risky(policy(`${NBSP}minimumReleaseAge: 10080`, POLICY[1]), "pnpm-workspace.yaml", "lowers or removes minimumReleaseAge");
+  risky(policy(`${NBSP}minimumReleaseAge: 10080`, POLICY[1]), "pnpm-workspace.yaml", "cannot parse");
+  risky(policy(POLICY[0], `${NBSP}trustPolicy: no-downgrade`), "pnpm-workspace.yaml", "trustPolicy");
+  risky(policy(`\u200bminimumReleaseAge: 10080`, POLICY[1]), "pnpm-workspace.yaml", "minimumReleaseAge");
+  risky(policy(`minimumReleaseAge:${NBSP}10080`, POLICY[1]), "pnpm-workspace.yaml", "cannot parse");
+  risky(policy(`minimumReleaseAge: 10080${NBSP}`, POLICY[1]), "pnpm-workspace.yaml", "cannot parse");
+  risky(workspaceChange(POLICY, [...POLICY, EXCLUDE, `  -${NBSP}pkg@1.2.3 # ${ISSUE}`]), "pnpm-workspace.yaml", "cannot parse");
+});
+
+test("attack: an entry listed twice is checked once for each time it is listed", unixOnly, () => {
+  const linked = [...POLICY, EXCLUDE, `${ENTRY} # ${ISSUE}`];
+  for (const added of [["", ENTRY], [ENTRY], ["", "  - '@scope/pkg@1.2.3' # not a link"], [`  # ${ISSUE}`, "", ENTRY]]) {
+    const result = workspaceChange(linked, [...linked, ...added]);
+    assert.equal(result.status, 1, `${added}: ${result.stdout}`);
+    assert.match(result.stderr, /@scope\/pkg@1\.2\.3.*issue link/);
+  }
+  const unlinkedFirst = workspaceChange(linked, [...POLICY, EXCLUDE, ENTRY, "", `${ENTRY} # ${ISSUE}`]);
+  assert.equal(unlinkedFirst.status, 1, unlinkedFirst.stdout);
+  const twice = workspaceChange(linked, [...linked, "", `${ENTRY} # ${ISSUE}`]);
+  assert.equal(twice.status, 0, twice.stderr);
+  assert.match(twice.stdout, /^Lane: risky\b.*@scope\/pkg@1\.2\.3/m);
+  const dropped = workspaceChange([...linked, "", `${ENTRY} # ${ISSUE}`], linked);
+  assert.equal(dropped.status, 0, dropped.stderr);
+  assert.doesNotMatch(dropped.stdout, /Lane: risky/);
+  const flow = workspaceChange(linked, [...POLICY, `${EXCLUDE} ['@scope/pkg@1.2.3', '@scope/pkg@1.2.3'] # ${ISSUE}`]);
+  assert.equal(flow.status, 0, flow.stderr);
+  assert.match(flow.stdout, /^Lane: risky\b.*@scope\/pkg@1\.2\.3/m);
+});
+
+test("attack: a pnpm-workspace.yaml that is a symlink is risky and never followed", unixOnly, () => {
+  const symlink = { afterMode: "120000" };
+  risky(workspaceChange(POLICY, POLICY, symlink), "pnpm-workspace.yaml", "symlink");
+  risky(workspaceChange(POLICY, ["minimumReleaseAge: 1", POLICY[1]], symlink), "pnpm-workspace.yaml", "symlink");
+  risky(workspaceChange(null, POLICY, { status: "added", afterMode: "120000" }), "pnpm-workspace.yaml", "symlink");
+  risky(workspaceChange(POLICY, POLICY, { beforeMode: "120000" }), "pnpm-workspace.yaml", "symlink");
+  risky(workspaceChange(POLICY, POLICY, { afterMode: "160000" }), "pnpm-workspace.yaml", "symlink");
+  assert.doesNotMatch(workspaceChange(POLICY, [...POLICY, "packages:", "  - apps/*"], { afterMode: "100755" }).stdout, /Lane: risky/);
 });
