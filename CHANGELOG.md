@@ -4,6 +4,13 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **The coordinator can run the full kit check on one exact commit (#996).** The gate builds in a private checkout, runs timing tests serially, and reports reviewed baseline failures by name.
+- **Risky-lane reviews use the issue’s security scope (#993).** Write a threat list before building, self-attack the diff before opening the pull request, and split security issues at independent entry points. Regressions, bypasses of an issue claim, weakened tests and broken checks block. File other findings at the parent issue’s priority.
+
+## [0.7.6] - 2026-11-30
+
 ### Fixed
 
 - The command guard allows literal fetch pipelines through supported text filters with output to stdout or `/dev/null`. It also allows plain shell loops and conditionals while retaining the download-and-run denials (#1037).
@@ -11,7 +18,6 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 ### Added
 
 - **A command guard blocks download-and-run and decode-and-run commands before they run, and fails closed (#936, part 1; package runners are #937).** `.agents/skills/ask/scripts/fetch-guard.mjs` runs as a Bash pre-command hook in Claude Code and Codex, next to the process-registry guard. A command that both fetches or decodes content and runs it (a download piped or substituted into a shell or interpreter, decoded base64 or hex handed to a shell, PowerShell `-EncodedCommand`, a download then run, source or `chmod +x`) is denied with one line naming the rule, showing the host at most. Unparseable input is denied too. Some legitimate compound commands are blocked on purpose; `curl -o file URL` on its own still works.
-- **Risky-lane reviews use the issue’s security scope (#993).** Write a threat list before building, self-attack the diff before opening the pull request, and split security issues at independent entry points. Regressions, bypasses of an issue claim, weakened tests and broken checks block. File other findings at the parent issue’s priority.
 - **Docs: the 2026-11-30 crunch lessons are in `docs/retros/` (records only).** Eleven lessons from the 2026-11-29/30 push on the kit: the open-PR cap, judging a security PR by its own scope, threat lists, a credential-less coding user, an isolated gate, evals in the gate, timing tests, release-age rules, kickoff choices, restored text and saved expensive work.
 
 ## [0.7.5] - 2026-11-30
@@ -559,7 +565,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The first kit: `AGENTS.md`, skills for the product grill, the tech grill, research, the tracer-bullet pyramid, issues, model routing, the build loop, reviews and browser tests, plus templates and a guide.
 - Skills live in `.agents/skills` for Codex and are copied to `.claude/skills` for Claude Code. CI checks the copies match.
 
-[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.5...HEAD
+[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.6...HEAD
+[0.7.6]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.2...v0.7.3

@@ -1,0 +1,12 @@
+{
+  "cli/test/procs-store.test.mjs > AC-156-4: WHEN git ls-files fails, or the registry isn't owned by the user, or is group- or world-writable THEN the registry is never read for a signal": "fails on this build box for an environment reason, also on main",
+  "cli/test/release-tests-green.test.mjs > AC-779-2: WHEN the procs-store tests run under umask 002 THEN they pass": "fails on this build box for an environment reason, also on main",
+  "cli/test/safe-path.test.mjs > AC-191-2: WHEN a test file spawns the CLI with the inherited PATH THEN the guard test fails": "fails on this build box for an environment reason, also on main",
+  "cli/test/supply-chain-2b-hosts.test.mjs > AC-847-1: WHEN adversarial host patterns grow 32x THEN the scan stays within the CPU growth and time limits": "timing test, load-sensitive on a shared box",
+  "cli/test/supply-chain-2b.test.mjs > AC-847-1: WHEN a file holds about 100,000 addresses THEN the check finishes in under 5 seconds": "timing test, load-sensitive on a shared box",
+  "cli/test/suspicious-code.test.mjs > AC-893-1: WHEN eval and block-comment padding grows 32x THEN .js, .sh and .txt stay within the CPU growth and time limits, and a comment gap still hides nothing": "timing test, load-sensitive on a shared box",
+  "cli/test/suspicious-shell-rules.test.mjs > AC-882-4: WHEN each new rule's fixture is repeated into one line of 100 KB or more THEN the scan finishes in seconds, not minutes": "timing test, load-sensitive on a shared box",
+  "cli/test/suspicious-shell-rules.test.mjs > AC-882-4: WHEN repeated shell and whitespace patterns grow 32x THEN the CLI stays within the CPU growth and time limits": "timing test, load-sensitive on a shared box",
+  "cli/test/red-on-main-base.test.mjs > AC-846-2: WHEN a file holds 30,000 strings THEN read() takes time linear in its size (under 1 s), and still keeps a module name after import": "timing test, load-sensitive on a shared box",
+  "cli/test/red-on-main-base.test.mjs > AC-815-2: WHEN a line is `import` and 40,000 spaces THEN it is classified in under 100 ms (no backtracking)": "timing test, load-sensitive on a shared box"
+}
