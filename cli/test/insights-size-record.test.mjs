@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { cpSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "./child.mjs";
-import { safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { safeEnv, tmp, unixOnly, copyGitHubTrust } from "./helpers.mjs";
 import { SIZE_LIMIT, parseLine, validate } from "../src/insights-record.mjs";
 import { MAX_CHANGED_LINES } from "../../.agents/skills/coordinate/scripts/pr-size.mjs";
 import { REPO, REVIEW, SCRIPTS, SHA, git, json, pathOf, put, record, run } from "./insights-land-fakes.mjs";
@@ -111,6 +111,7 @@ function checkout(records) {
   const dir = tmp("onrails-size-records-");
   git(dir, "init", "-q", "-b", "main");
   cpSync(join(REPO, SCRIPTS), join(dir, SCRIPTS), { recursive: true });
+  copyGitHubTrust(dir);
   records.forEach((r, i) => put(dir, pathOf(r, `${i}`.padStart(6, "0")), json(r)));
   return dir;
 }

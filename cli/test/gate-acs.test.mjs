@@ -12,10 +12,11 @@ import { gateGap, readAcs } from "../../.agents/skills/issues/scripts/check-gate
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/issues/scripts/check-gate-acs.mjs", import.meta.url));
 const consistency = readFileSync(new URL("../../.agents/skills/issues/references/consistency.md", import.meta.url), "utf8");
-const run = (args, input = "", cwd = tmp()) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd, input, encoding: "utf8", env: safeEnv() });
+const author = { login: "fixture-owner" };
+const run = (args, input = "", cwd = tmp()) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd, input, encoding: "utf8", env: safeEnv({ HOME: cwd, USERPROFILE: cwd, ONRAILS_TRUSTED_ACCOUNTS: author.login }) });
 const lines = (r) => r.stdout.split("\n").filter(Boolean);
 const issue = (number, body, title = `Issue ${number}`) => ({ number, title, body });
-const stdin = (...issues) => JSON.stringify(issues);
+const stdin = (...issues) => JSON.stringify(issues.map((issue) => ({ ...issue, author })));
 const withAcs = (...acs) => `## Goal\n\nA gate.\n\n## Acceptance checks\n\n${acs.map((a) => `- [ ] \`auto\` ${a}`).join("\n")}\n\n## Out of scope\n\n- Nothing else.\n`;
 
 // The refusing-only body with one more line put inside the acceptance section, before "Out of scope".
@@ -228,8 +229,8 @@ test("AC-747-6: WHEN consistency.md is read THEN check 13 runs check-gate-acs.mj
   const checks = consistency.split("\n").filter((l) => /^\d+\. \*\*/.test(l));
   assert.deepEqual(checks.map((l) => Number(l.match(/^\d+/)[0])), Array.from({ length: 13 }, (_, i) => i + 1));
   const check13 = checks[12];
-  assert.match(check13, /node \.agents\/skills\/issues\/scripts\/check-gate-acs\.mjs/);
-  assert.match(check13, /gh issue list --milestone "<name>" --state open --limit 200 --json number,title,body,labels \| node \.agents\/skills\/issues\/scripts\/check-gate-acs\.mjs/);
+  assert.match(check13, /node \.agents\/skills\/issues\/scripts\/check-gate-acs\.mjs --github/);
+  assert.match(check13, /gh issue list --milestone "<name>" --state open --limit 200 --json number,title,body,labels,author \| node \.agents\/skills\/issues\/scripts\/check-gate-acs\.mjs --github/);
   assert.match(check13, /docs\/issues\/\*\.md/);
   assert.match(check13, /exits 1 on a gap, and exits 2/);
   assert.match(check13, /WHEN the input is not on the allowed list THEN it is refused/);

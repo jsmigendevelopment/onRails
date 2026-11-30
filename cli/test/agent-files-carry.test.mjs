@@ -23,13 +23,14 @@ const ACCESS = { writer: "write", reader: "read" };
  */
 function gate(fx, head, comments, { cwd = fx.dir, stack = FULL } = {}) {
   const fake = fakeGh(tmp("onrails-gh-"), {
+    [P]: { owner: { login: "owner" } },
     [`${P}/pulls/40`]: { head: { sha: head }, base: { sha: "e".repeat(40), ref: "main" }, changed_files: 1 },
     [`${P}/pulls/40/files`]: [{ filename: ".agents/skills/build/SKILL.md", status: "modified" }],
     [`${P}/issues/40/comments`]: comments,
     [`${P}/issues/40/labels`]: [],
     [`${P}/contents/docs/stack.md`]: stackFile(stack),
     ...Object.fromEntries(Object.entries(ACCESS).map(([login, permission]) => [`${P}/collaborators/${login}/permission`, { permission }])),
-  });
+  }, { HOME: fx.dir, USERPROFILE: fx.dir, ONRAILS_TRUSTED_ACCOUNTS: "writer,reader" });
   const script = join(fx.dir, SCRIPTS, "agent-files.mjs");
   return spawnSync(process.execPath, [script, "gate", "40", "--repo", "acme/app", "--head", head], { cwd, encoding: "utf8", env: fake.env });
 }
