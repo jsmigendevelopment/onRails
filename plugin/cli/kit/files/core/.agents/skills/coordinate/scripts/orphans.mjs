@@ -2,9 +2,9 @@
 // The orphan sweep (../../ask/references/handoffs.md) from the lists the sweep already fetched. It makes no API calls.
 //   node orphans.mjs --github <issues.json> [--github <prs.json>] [--json]
 // The issue list needs `comments,body,createdAt,author` (board.md, "Render"), in gh's camelCase or REST's snake_case.
-// Only comments by the repo's OWNER, a MEMBER or a COLLABORATOR count. It finds:
-//   - no-receipt: a handoff record (a `Handoff ·` comment, an issue labelled `handoff`, an issue whose body starts
-//     with `Handoff ·` by one of the repo's people or its owner, or a `Claimed by` comment) with no `Got it ·`
+// Only issues and comments by the repo owner or an approved account count. It finds:
+//   - no-receipt: a handoff record (a `Handoff ·` comment, an issue labelled `handoff` or whose body starts
+//     with `Handoff ·`, or a `Claimed by` comment) with no `Got it ·`
 //     receipt after it, once past its "check by" time (UTC, Z, GMT or an offset such as +01:00), or 2 hours after
 //     it when it names none, or one this can't read;
 //   - stale-claim: a `status:in-progress` issue with no open pull request from this repo whose claimed branch has
@@ -15,6 +15,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
 
 const HOURS_2 = 2 * 3600e3;
 const HANDOFF = /^Handoff ·/;
@@ -22,44 +23,26 @@ const CLAIM = /^Claimed by /;
 const RECEIPT = /^Got it ·/;
 const CHECK_BY = /check by (\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::\d{2})?\s*([^\s·]*)/i;
 const BRANCH = /· branch `?([^\s`]+)`?/;
-// Anyone can comment on a public repo. Only the repo's own people (and its agents, who use their login) count.
-const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 const labelsOf = (row) => (row.labels || []).map((l) => (typeof l === "string" ? l : l.name));
 const time = (ts) => Date.parse(ts) || 0;
 /** When a comment or an issue was made: gh's createdAt, or REST's created_at. */
 const madeAt = (x) => time(x.createdAt ?? x.created_at);
-/** Who wrote a comment or an issue: gh's author, or REST's user. */
-const login = (x) => x.author?.login ?? x.user?.login;
 /** "2026-11-27 09:00 UTC" for a time in ms. */
 export const utc = (ms) => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 /** The issue a `feat/<n>-...` or `fix/<n>-...` branch is for, as the board reads it. */
 export const issueFromBranch = (ref) => Number(String(ref || "").match(/^[\w-]+\/(\d+)[-_]/)?.[1]) || undefined;
 
-/** Whether a comment or an issue is by a trusted author (gh's authorAssociation, or the REST author_association). */
-const byTrusted = (x) => TRUSTED.has(String(x.authorAssociation ?? x.author_association ?? "").toUpperCase());
-/** The issue's comments by trusted authors. */
-const comments = (row) => (row.comments || []).filter(byTrusted);
+/** The issue's comments by the repo owner or an approved account. */
+const comments = (row, trust) => (row.comments || []).filter((c) => trustedText(c, trust));
 /** One rule for every headline: the comment's first text, after any leading space. */
 const headed = (c, re) => re.test(String(c.body || "").trimStart());
 
-/** The repo owner's login in the issue's link (gh's url, or REST's html_url or API url), lowercased. */
-const repoOwner = (row) => String(row.html_url ?? row.url ?? "").match(/^https:\/\/(?:api\.github\.com\/repos|github\.com)\/([^/]+)\//i)?.[1].toLowerCase();
-
-/**
- * Whether the issue's own text is a handoff: labelled `handoff`, or a `Handoff ·` body by one of the repo's people.
- * gh gives the issue no association, so its author counts when they wrote a trusted comment, or own the repo.
- */
-function bodyIsRecord(row, people) {
-  if (labelsOf(row).includes("handoff")) return true;
-  const who = login(row)?.toLowerCase();
-  return (byTrusted(row) || (who !== undefined && (people.has(who) || who === repoOwner(row)))) && headed(row, HANDOFF);
-}
-
-/** The handoff records on one issue: its body when it is one, and each record comment. */
-function records(row, people) {
-  const out = bodyIsRecord(row, people) ? [{ at: madeAt(row) || time(row.updatedAt ?? row.updated_at), text: String(row.body || "") }] : [];
-  for (const c of comments(row)) if (headed(c, HANDOFF) || headed(c, CLAIM)) out.push({ at: madeAt(c), text: c.body });
+/** The handoff records on one issue: its trusted body when it is one, and each record comment. */
+function records(row, trust, replies) {
+  const isRecord = trustedText(row, trust) && (labelsOf(row).includes("handoff") || headed(row, HANDOFF));
+  const out = isRecord ? [{ at: madeAt(row) || time(row.updatedAt ?? row.updated_at), text: String(row.body || "") }] : [];
+  for (const c of replies) if (headed(c, HANDOFF) || headed(c, CLAIM)) out.push({ at: madeAt(c), text: c.body });
   return out;
 }
 
@@ -107,16 +90,16 @@ function lastCommit(branch, cwd) {
   return null;
 }
 
-function noReceipt(row, people, now) {
-  const receipts = comments(row).filter((c) => headed(c, RECEIPT)).map(madeAt);
-  const due = records(row, people).filter((r) => !receipts.some((t) => t > r.at)).map((r) => checkBy(r.text) ?? r.at + HOURS_2).filter((d) => now > d);
+function noReceipt(row, trust, replies, now) {
+  const receipts = replies.filter((c) => headed(c, RECEIPT)).map(madeAt);
+  const due = records(row, trust, replies).filter((r) => !receipts.some((t) => t > r.at)).map((r) => checkBy(r.text) ?? r.at + HOURS_2).filter((d) => now > d);
   if (!due.length) return null;
   const since = Math.min(...due);
   return { issue: row.number, kind: "no-receipt", since, note: `no \`Got it ·\` receipt · past its check by, ${utc(since)}` };
 }
 
-function claimOrphan(row, review, now, cwd) {
-  const claim = comments(row).filter((c) => headed(c, CLAIM)).at(-1);
+function claimOrphan(row, replies, review, now, cwd) {
+  const claim = replies.filter((c) => headed(c, CLAIM)).at(-1);
   if (!claim || !labelsOf(row).includes("status:in-progress") || review.issues.has(row.number)) return null;
   const branch = claim.body.match(BRANCH)?.[1];
   if (review.branches.has(branch)) return null;
@@ -133,14 +116,15 @@ function claimOrphan(row, review, now, cwd) {
 }
 
 /** Every orphan in the open issues and pull requests: { issue, kind, since, note }, by issue number. */
-export function findOrphans({ issues = [], prs = [], now = Date.now(), cwd = process.cwd() }) {
+export function findOrphans({ issues = [], prs = [], now = Date.now(), cwd = process.cwd(), trust = checkoutTrust(cwd) }) {
   // A fork's branch can carry any name, so only this repo's pull requests put a claim in review.
-  const own = prs.filter((p) => !p.isCrossRepository);
+  const own = prs.filter((p) => !p.isCrossRepository && trustedAuthor(p, trust));
   const review = { branches: new Set(own.map((p) => p.headRefName)), issues: new Set(own.map((p) => issueFromBranch(p.headRefName)).filter(Boolean)) };
-  // GitHub gives one association per person per repo, so a login on a trusted comment is one of the repo's people.
-  const people = new Set(issues.flatMap(comments).map((c) => login(c)?.toLowerCase()).filter(Boolean));
   const out = [];
-  for (const row of issues) out.push(...[noReceipt(row, people, now), claimOrphan(row, review, now, cwd)].filter(Boolean));
+  for (const row of issues) {
+    const replies = comments(row, trust);
+    out.push(...[noReceipt(row, trust, replies, now), claimOrphan(row, replies, review, now, cwd)].filter(Boolean));
+  }
   return out.sort((a, b) => a.issue - b.issue);
 }
 

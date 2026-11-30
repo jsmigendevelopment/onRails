@@ -25,6 +25,7 @@ import { MAX_FILES, changedPaths, gh, pages, prArgs } from "./agent-files.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
 import { SHA, localMergeBase, readablePatch, unreadReason } from "./lane-evidence.mjs";
 import { generated, markBinaries, measure, sizeProblem } from "./pr-size.mjs";
+import { trustedPullText } from "./pr-size-trust.mjs";
 
 const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/i;
 const BRANCH = /^(?:feat|fix)\/(\d+)-[a-z0-9][a-z0-9-]*$/;
@@ -196,17 +197,19 @@ export function main(argv) {
   const { pull, files } = got;
   const labels = (pull.labels ?? []).map((l) => l.name);
   const branch = pull.head.ref ?? "";
-  const problems = linkProblems({ body: pull.body ?? "", branch, labels, author: pull.user?.login });
+  let body;
   let marked;
   let lines;
   try {
+    body = trustedPullText(repo, pull) ? pull.body ?? "" : "";
     marked = markBinaries(repo, head, files);
     lines = measure(marked, generated(changedPaths(files))).total;
   } catch (error) {
     console.error(`The size can't be counted: ${error.message}`);
     return 2;
   }
-  const tooBig = sizeProblem(lines, { labels, body: pull.body ?? "" });
+  const problems = linkProblems({ body, branch, labels, author: pull.user?.login });
+  const tooBig = sizeProblem(lines, { labels, body });
   if (tooBig) problems.push(tooBig);
   try {
     problems.push(...insightsProblems(repo, head, files));
@@ -216,7 +219,7 @@ export function main(argv) {
   }
   for (const problem of problems) console.error(problem);
   if (problems.length) return 1;
-  const closes = CLOSES.exec(pull.body ?? "")?.[1];
+  const closes = CLOSES.exec(body)?.[1];
   console.log(`#${pr} @ ${head}: ${closes ? `closes #${closes} from ${branch}` : "needs no issue link"}, ${lines} changed lines.`);
   const base = pull.base?.sha;
   const touches = allowTouches(marked, { base: got.first.base?.sha === base ? base : undefined, head });

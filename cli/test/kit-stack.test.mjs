@@ -26,6 +26,7 @@ function gate(comments) {
   const text = stack();
   const main = text === null ? {} : { [`${P}/contents/docs/stack.md`]: { type: "file", encoding: "base64", path: "docs/stack.md", content: Buffer.from(text).toString("base64") } };
   const fake = fakeGh(tmp("onrails-gh-"), { // gh outside the folder it runs in (#274)
+    [P]: { owner: { login: "writer" } },
     [`${P}/pulls/9`]: { head: { sha: HEAD }, base: { sha: "e".repeat(40), ref: "main" }, changed_files: 1 },
     [`${P}/pulls/9/files`]: [{ filename: ".agents/skills/pr-review/SKILL.md", status: "modified" }],
     [`${P}/issues/9/comments`]: comments,

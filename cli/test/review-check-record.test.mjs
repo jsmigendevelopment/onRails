@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "./child.mjs";
-import { fake, safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { fake, safeEnv, tmp, unixOnly, copyGitHubTrust } from "./helpers.mjs";
 import { parseLine, validate } from "../src/insights-record.mjs";
 import { JOB, ME, ME_ID, REPO, REVIEW, SCRIPTS, SHA, git, json, pathOf, put, run } from "./insights-land-fakes.mjs";
 
@@ -67,6 +67,7 @@ function checkout(records) {
   const dir = tmp("onrails-review-check-");
   git(dir, "init", "-q", "-b", "main");
   cpSync(join(REPO, SCRIPTS), join(dir, SCRIPTS), { recursive: true });
+  copyGitHubTrust(dir);
   records.forEach((r, i) => put(dir, pathOf(r, `${i}`.padStart(6, "0")), json(r)));
   return dir;
 }

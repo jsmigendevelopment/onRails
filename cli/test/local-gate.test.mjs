@@ -33,6 +33,7 @@ function gate(args, { comments = [PASS()], stack = FULL, local = null, env = {},
   }
   const p = "repos/acme/app";
   const fake = fakeGh(tmp("onrails-gh-"), { // gh outside the folder it runs in (#274)
+    [p]: { owner: { login: "owner" } },
     [`${p}/pulls/7`]: { head: { sha: HEAD }, changed_files: 1 },
     [`${p}/pulls/7/files`]: [{ filename: "AGENTS.md" }],
     [`${p}/issues/7/comments`]: comments,
@@ -40,7 +41,7 @@ function gate(args, { comments = [PASS()], stack = FULL, local = null, env = {},
     [`${p}/collaborators/owner/permission`]: { permission: "admin" },
     [`${p}/contents/docs/stack.md`]: { content: Buffer.from(stack).toString("base64") },
     ...api,
-  }, env);
+  }, { HOME: dir, USERPROFILE: dir, ONRAILS_TRUSTED_ACCOUNTS: "keeper", ...env });
   const r = spawnSync(process.execPath, [SCRIPT, "gate", ...args], { cwd: dir, encoding: "utf8", env: fake.env });
   return { ...r, calls: fake.calls() };
 }
@@ -85,7 +86,7 @@ test("#131 item 3: an access check with no answer fails the gate, even when it w
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stderr, /Couldn't check keeper's access to acme\/app: .*not permitted through this proxy\. \(HTTP 403\).*The guard fails/);
   const own = gate(["7", "--repo", "acme/app", "--head", HEAD], {
-    api: { "repos/acme/app/collaborators/owner/permission": refused, user: { login: "owner" }, "repos/acme/app": { permissions: { push: true } } },
+    api: { "repos/acme/app/collaborators/owner/permission": refused, user: { login: "owner" }, "repos/acme/app": { owner: { login: "owner" }, permissions: { push: true } } },
   });
   assert.equal(own.status, 0, `the token's own login passes on the repo's permissions: ${own.stderr}`);
 });
@@ -102,4 +103,14 @@ test("AC-158-2: an unchecked pass beside a writer's pass passes; an unchecked fa
   const fail = gate(["7", "--repo", "acme/app", "--head", HEAD], { comments: [PASS(), keeper(FAIL())], api });
   assert.equal(fail.status, 1, fail.stdout);
   assert.match(fail.stderr, /Couldn't check keeper's access.*guard fails until GitHub answers/i);
+});
+
+test("AC-954-3: an unapproved writer cannot supply a weakening verdict", unixOnly, () => {
+  const args = ["7", "--repo", "acme/app", "--head", HEAD];
+  const api = { "repos/acme/app/collaborators/outside-writer/permission": { permission: "write" } };
+  const outside = (comment) => ({ ...comment, user: { login: "outside-writer" } });
+  const r = gate(args, { comments: [outside(PASS())], api });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /Weakening review: pass @/);
+  assert.equal(gate(args, { comments: [PASS(), outside(FAIL())], api }).status, 0, "an outside fail cannot override the owner's pass");
 });
