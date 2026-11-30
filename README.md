@@ -3,7 +3,7 @@
   <img src="assets/banner.svg" alt="onRails: put your AI on rails. A train passes Pitch, Grill, Slice and Ship at golden hour. By Jay Smigen, JS Dev." width="960">
 </picture>
 
-[![Status: beta](https://img.shields.io/badge/status-beta-b45309?style=flat-square)](CHANGELOG.md) Early and actively changing. Expect rough edges, especially on first setup.
+[![Status: beta](https://img.shields.io/badge/status-beta-b45309?style=flat-square)](CHANGELOG.md) Early and actively changing. Expect rough edges, especially on first setup. Upgrading? See the [upgrade guide](guide/upgrading.md) and the [0.9.0 release notes](docs/release-notes/0.9.0.md).
 
 **onRails** turns an idea into small changes that fresh agents test and review. Claude Code and Codex read the same rules in your repo. You choose when the app goes public.
 

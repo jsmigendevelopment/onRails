@@ -4,6 +4,20 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-30
+
+This is a beta release: every issue in the v0.9.0 milestone is merged, and 1.0.0 follows after a trial run.
+
+- Orientation and upgrades: `onrails map`, `onrails config get`, a cached check for a newer kit and an upgrade guide.
+- Run records, the weekly report and a merge gate that checks the recorded review and checks belong to the change.
+- A suspicious-code scan, an outbound-domain check and an install-script scan in the TanStack Start pack, with the scan also in the monorepo pack.
+- Four ready stack packs of six, with the new Electron pack, and a standalone `/retro` skill.
+- The release tests run green on Node 22 and 24.22.3.
+
+### Breaking
+
+No breaking changes. Coming from 0.7.1 or 0.7.2, preview the update first and reconcile any `.onrails-new` files: see the [upgrade guide](guide/upgrading.md) and the [0.9.0 release notes](docs/release-notes/0.9.0.md).
+
 ### Added
 
 - **The suspicious-code scan catches more shell, `require`, Ruby and Perl (#882, part of #863, #860 and #838).** `eval` of a bare word and a `curl` or `wget` anywhere before a pipe on its line into a shell, `python3 -`, `node -` or a `-c` or `-e` string that names stdin or a word that runs code (through `sudo`, `env`, `xargs`, `tee >(...)` or a path; a command padded past 400 characters fails closed) or run by `bash <(curl ...)` or `sh -c "$(curl ...)"` fail in shell files and files of unknown type, read in linear time; a `require` with a variable, a concatenation, a template, a comment (also a line comment on the next line) or a global object in front (`module.require`, padding of any length) fails in JavaScript; Ruby and Perl `eval` (not a block) and Perl `s///ee` with any delimiter fail in `.rb` and `.pl` files and by `#!` line. The rules are a tripwire for plain cases; deliberate disguises are left to pr-security. A decision records the cut of #863: the wiring of the other packs is #883.
@@ -516,7 +530,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The first kit: `AGENTS.md`, skills for the product grill, the tech grill, research, the tracer-bullet pyramid, issues, model routing, the build loop, reviews and browser tests, plus templates and a guide.
 - Skills live in `.agents/skills` for Codex and are copied to `.claude/skills` for Claude Code. CI checks the copies match.
 
-[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.2...v0.9.0
 [0.7.2]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/jsmigendevelopment/onRails/compare/v0.6.0...v0.7.0
