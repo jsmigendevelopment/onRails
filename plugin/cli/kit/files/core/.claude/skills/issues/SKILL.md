@@ -27,6 +27,8 @@ Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routi
    - **Unsure what the person wants?** Write `[NEEDS CLARIFICATION: <question>]` where the gap is, and ask it through `ask`. A marker blocks `status:ready`. Answered? Replace the marker with the answer.
 6. **Complexity and size.** Write `Complexity: <1–10> · <one-line reason>`. Score the hardest part, not the line count. **Aim for 4 or under.** At 5 to 7, the reason says why it can't be cut thinner. **Above 7, split it** before it's ready.
 
+   **Security issues:** split at independent entry points (such as download-then-run and decode-then-run). Keep one issue per entry point across files and sizes. For one entry point, explain any score above 7 in the complexity reason and use the size exception below if the estimate reaches 1,000 lines. These exceptions allow the issue to be ready.
+
    | Score | Looks like |
    |---|---|
    | 1–2 | Copy, styling or config. One file, no logic. |
@@ -39,6 +41,7 @@ Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routi
    - **tiny:** copy, styling or config with no logic. Build, local gate, review, merge.
    - **normal:** anything else. Build, local gate, review, `qa` on the preview, merge.
    - **risky:** any flag ticked. Normal, plus `pr-security`, plus the human gate in `docs/stack.md` (none on Full).
+   - **Risky lane:** write a threat list with the covered inputs and attack classes, the stance (fail-closed or tripwire, #905), explicit exclusions, and a test set of known attacks that must fail. Done when the list is on the issue, before it is ready or a builder starts.
    - **Who merges:** after the lane, write `merged by: agents` or `merged by: the person`. Take it from the "Automation level" switches in `docs/stack.md`, and the risk dial. Below Full, the more careful one wins. On Full it's always `merged by: agents`: the dial adds reviews there, never the person (#103).
 8. **Labels.** Create any that are missing first (`gh label create "<name>" --force`):
    - `priority:p0` to `priority:p3`;
@@ -46,7 +49,7 @@ Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routi
    - `slice:core`, `slice:support`;
    - `gate`, on an issue from a pass gate's audit, cleanup pick or feedback about what's built. The loop builds these while the gate runs;
    - `lane:tiny`, `lane:normal`, `lane:risky`;
-   - `status:ready` once nothing blocks it: no `[NEEDS CLARIFICATION]` left, complexity 7 or under, a size under 1,000 or an exception;
+   - `status:ready` once nothing blocks it: no `[NEEDS CLARIFICATION]` left, complexity 7 or under, a size under 1,000 or an exception, and a complete threat list for the risky lane. Apply the single-entry-point exceptions in step 6;
    - `status:in-progress` and `needs-human`, which `coordinate` sets later;
    - `blocker`, added next to `needs-human` when nothing can move until the person answers (see `ask`);
    - `human-approved`, below Full only, which only the person adds, to a pull request that changes the agents' rules. On Full the label doesn't exist: never ask for it (`automation`'s `references/full.md`);
