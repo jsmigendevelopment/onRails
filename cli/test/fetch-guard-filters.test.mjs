@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { safeFetchOutput } from "../../.agents/skills/ask/scripts/fetch-guard-filters.mjs";
+import { readShell } from "../../.agents/skills/ask/scripts/fetch-guard-shell.mjs";
 import { call, GUARD, ROOT, runHook } from "./fetch-guard-test-helpers.mjs";
 
 const address = "https://example.invalid/data";
@@ -134,6 +136,23 @@ test("AC-1037-3: denies jq module loading in fetch pipelines", async (t) => {
     "jq .modulemetadata",
     "jq input_filename",
   ]) await t.test(filter, () => allows(`${fetch} | ${filter}`));
+});
+
+test("AC-1037-3: classifies near-limit jq strings in under 100 ms", () => {
+  const escapedQuotes = String.raw`\"`.repeat(32_000);
+  for (const [program, allowed, label] of [
+    [String.raw`"modulemeta${escapedQuotes}\(1)"`, false, "interpolated string with a loader name"],
+    [`"${escapedQuotes}"`, true, "string of escaped quotes"],
+  ]) {
+    const command = `${fetch} | jq '${program}'`;
+    assert.ok(Buffer.byteLength(command) <= 64 * 1024, label);
+    const start = performance.now();
+    const { list } = readShell(command, false, true);
+    const result = safeFetchOutput(list);
+    const ms = performance.now() - start;
+    assert.equal(result, allowed, label);
+    assert.ok(ms < 100, `${label} took ${Math.round(ms)} ms`);
+  }
 });
 
 test("AC-1037-3: denies empty sort option values in fetch pipelines", async (t) => {

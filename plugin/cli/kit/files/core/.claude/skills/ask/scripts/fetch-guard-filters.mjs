@@ -162,13 +162,53 @@ function safeGrep(args) {
 }
 
 function jqLoadsFiles(filter) {
-  const loader = /\b(?:modulemeta|import|include|get_search_list)\b/;
-  if (!loader.test(filter)) return false;
-  // Interpolation and continued comments can change which text is jq code.
-  // Keep a marker when the filter has a loader name and its use is ambiguous.
-  const code = filter.replace(/#[^\n]*|"(?:[^"\\]|\\(?!\()[\s\S])*"/g, (token) =>
-    token.startsWith("#") && /\\[ \t]*$/.test(token) ? '"' : " ");
-  return code.includes('"') || loader.test(code);
+  const loader = /\b(?:modulemeta|import|include|get_search_list)\b/y;
+  const interpolationDepths = [];
+  let inString = false;
+  let escaped = false;
+  let inComment = false;
+  let commentTail = "";
+  let sawLoader = false;
+  let ambiguousLoader = false;
+  for (let i = 0; i < filter.length; i++) {
+    const char = filter[i];
+    loader.lastIndex = i;
+    if (loader.test(filter)) {
+      if (!inString && !inComment) return true;
+      sawLoader = true;
+    }
+
+    if (inComment) {
+      if (char === "\n") {
+        ambiguousLoader ||= commentTail === "\\";
+        inComment = false;
+        commentTail = "";
+      } else if (char !== " " && char !== "\t") commentTail = char;
+      continue;
+    }
+    if (inString) {
+      if (escaped && char === "(") {
+        interpolationDepths.push(1);
+        inString = false;
+        ambiguousLoader = true;
+      } else if (!escaped && char === '"') inString = false;
+      escaped = !escaped && char === "\\";
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === "#") inComment = true;
+    else if (interpolationDepths.length > 0) {
+      const depth = interpolationDepths.length - 1;
+      if (char === "(") interpolationDepths[depth]++;
+      else if (char === ")" && --interpolationDepths[depth] === 0) {
+        interpolationDepths.pop();
+        inString = true;
+      }
+    }
+  }
+
+  // Keep the conservative denial for loader text around interpolation or continued comments.
+  return inString || interpolationDepths.length > 0 || (sawLoader && (ambiguousLoader || commentTail === "\\"));
 }
 
 function safeJq(args) {
