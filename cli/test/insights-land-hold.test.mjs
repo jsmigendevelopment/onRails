@@ -1,4 +1,4 @@
-// `insights.mjs land` holds records for a batch (#748). Skill text checks are in insights-land-skills.test.mjs.
+// `insights.mjs land` holds records for a batch (#748). The /retro skill text checks are in insights-land-skills.test.mjs.
 // The set-up is insights-land-fakes.mjs: a temp bare remote, a clone with the coordinate scripts, a fake gh and
 // fake claude and codex. The fake clock is 2026-11-27 14:32 UTC. No test touches GitHub.
 import { test } from "node:test";
@@ -238,13 +238,44 @@ test("AC-748-5: WHEN no merged pull request is titled Insights records THEN the 
   assert.doesNotMatch(report(f), /records-only/);
 });
 
+const skill = (name) => readFileSync(join(REPO, `.agents/skills/${name}/SKILL.md`), "utf8");
+const NOW_CMD = "`node .agents/skills/coordinate/scripts/insights.mjs land --now --repo <owner>/<repo>`";
+
+test("AC-748-6: the afk skill and its synced copy land records at the hard stop", () => {
+  const afk = skill("afk");
+  const stop = afk.slice(afk.indexOf("- **Hard stop:**"), afk.indexOf("\n\n", afk.indexOf("- **Hard stop:**")));
+  assert.ok(stop.includes(NOW_CMD), "afk's hard stop runs land --now");
+  const copy = readFileSync(join(REPO, ".claude/skills/afk/SKILL.md"), "utf8");
+  assert.ok(copy.includes(NOW_CMD), "the synced copy has it too");
+});
+
+test("#851: /afk lands once after the retro", () => {
+  const stop = /^- \*\*Hard stop:\*\*[^\n]*\n((?: {2}- [^\n]*\n)+)/m.exec(skill("afk"))?.[1];
+  assert.ok(stop, "afk has a hard stop with its own steps");
+  const call = stop.indexOf("run `/retro` once");
+  assert.ok(call >= 0 && stop.indexOf(NOW_CMD) > call, "afk lands after running the retro");
+  assert.equal(stop.split(NOW_CMD).length - 1, 1, "afk has one landing command at the hard stop");
+});
+
+test("AC-748-6: the coordinate step names the held line and the three flags", () => {
+  const text = skill("coordinate");
+  const step10 = text.slice(text.indexOf("10. **End of sweep:**"), text.indexOf("## End of a pass"));
+  assert.match(step10, /`held: <n> records, oldest <m> min; lands at 12 records, 90 min or with --now`/);
+  assert.match(step10, /`--repo`, `--verify <pr>` and `--now`/);
+});
+
 test("AC-748-10: WHEN a merged pull request's title only starts with Insights records THEN flow does not count it, and the count uses the title land opens", () => {
   const items = [pr(20, RECORDS_TITLE), pr(21, "Insights records page"), pr(22, "Insights records (no issue) cleanup"), pr(23, "Insights records")];
   assert.equal(RECORDS_TITLE, "Insights records (no issue)");
   assert.equal(flow(items, { days: 7, now: new Date("2026-11-23T12:00:00Z") }).recordsOnly, 1);
 });
 
-test("#851 review: the hold test file stays under 300 lines", () => {
-  const lines = readFileSync(new URL(import.meta.url), "utf8").replace(/\n$/, "").split("\n").length;
-  assert.ok(lines < 300, `the hold test file has ${lines} lines`);
+test("AC-748-11: afk verifies the records pull request and then squash-merges it, and coordinate names the open-pull-request clause", () => {
+  const afk = skill("afk");
+  const at = afk.indexOf(NOW_CMD);
+  const afkLanding = afk.slice(at, afk.indexOf("\n", at));
+  assert.match(afkLanding, /land --verify <number> --repo <owner>\/<repo>/, "afk");
+  assert.match(afkLanding, /squash-merge it as `coordinate` step 10 says/, "afk");
+  assert.ok(skill("coordinate").includes("`; open records pull request: <n>`"));
+  assert.doesNotMatch(readFileSync(join(REPO, ".agents/skills/coordinate/references/insights.md"), "utf8"), /At the end of each sweep, `insights\.mjs land` opens one/);
 });

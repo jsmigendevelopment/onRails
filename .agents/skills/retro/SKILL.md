@@ -28,7 +28,7 @@ Pick one. Name it in the file, like `thread`, `run-v0-9`, `window-4h` or `projec
    - Save the lists: `gh pr list --state all --limit 200 --json number,title,createdAt,closedAt,mergedAt,additions,deletions,headRefName > <tmp>/prs.json` and `gh issue list --state all --limit 200 --json number,title,createdAt,closedAt,state,labels > <tmp>/issues.json`.
    - Run `node .agents/skills/retro/scripts/retro-gather.mjs --scope <name> --prs <tmp>/prs.json --issues <tmp>/issues.json` with the scope's flags. It reads git, the lists, `docs/insights/`, `docs/retros/` and the transcript, and calls no model.
    - Add the machine: `node .agents/skills/ask/scripts/machine.mjs report` (free RAM next to the budget, `procs.mjs list`, and what `procs.mjs stop worktrees` would stop, which it only lists). Every process it lists as left running, and free RAM under the budget, is a finding.
-   - **It prints "nothing to retro":** say so in one line, write no file and stop. A timed layer runs the gatherer itself first and starts a model only when it prints numbers.
+   - **It prints "nothing to retro":** say so in one line and skip the retro write-up. If `/back` called this skill, go straight to step 7. Otherwise stop here. A timed layer runs the gatherer itself first and starts a model only when it prints numbers.
    - Read what the numbers can't say: `docs/state.md`, the merged and parked issues, rejected reviews and `needs-human` items. For a thread, search the owner-messages file the gatherer saved; don't re-read the log.
    - State the outcome against the step 1 condition: met, partly met or not met. Every fact carries a source pointer: a pull request number, a record file, a commit, a message number. Drop a fact with no pointer.
 
