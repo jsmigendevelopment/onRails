@@ -4,6 +4,26 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-11-30
+
+### Security
+
+- **`update` and `update --all` refuse to delete a recorded file whose path leads outside the project (#998, PR #1010).** A recorded path that is absolute, leaves the project after normalising, contains an encoded parent-directory component (such as `%2e%2e`), or resolves outside the project through a link is refused, nothing is deleted for it, and the command exits non-zero. Not covered: a folder swapped for a link in the moment between the check and the delete (#917). Every earlier version that has the `update` command is affected: run `update` only in projects you trust until you upgrade.
+- **The kit reads issue and pull request text through the trust check (#954, PR #968).** `trust.mjs` shows an outside comment only as "outside comment from <login> (not read)", and the board and orphan scripts leave it out. (The update notifier still reads the public changelog directly.)
+- **The trust check is harder to fool (#955, PR #969).** It checks who last edited a comment, so an outside edit to an owner's comment is not trusted; a bot is trusted only when its exact login and numeric App ID are approved; an edit with no recorded editor is untrusted; and it starts tools by their checked path.
+- **An agent identity check refuses a broad GitHub login on unattended Full runs (#932, PR #970).** By default it refuses a classic token or a personal login (a profile setting, `[identity] allow_personal_login = true`, lifts that on purpose and says so) and reports `narrow` for a fine-grained or App token. It does not yet compare that token's repository access with the loop's repos: check that list yourself (#933).
+
+### Fixed
+
+- **Agents can start dev servers and previews again after `init` (#1017, PR #1024).** The process registry accepts the `.onrails/.gitignore` that `init` writes, and adds local exclude rules for its own files (a project's own `.gitignore` can override those rules; if the exclude file can't be written, it warns and still starts).
+- **`ci local` and `update` never remove an adopted repo's existing CI workflows unless given an explicit flag (#982, PR #989).** Preflight no longer recommends it for a repo with workflows the kit did not install. From a field test by Ryan Cotten, Ghost Developer Studio.
+- **The scanner's timing tests check growth, not a one-second limit (#926, PR #965).** They measure CPU time at two input sizes 32x apart and still fail on a quadratic scan, with an absolute CPU cap kept as a backstop, so they are far less sensitive to a slow or busy runner.
+- **The evals count the kit-installed `.onrails/.gitignore` as install output, not an agent edit (#978, PR #981).**
+
+### Changed
+
+- **The README figures carry labels that match the kit today (#949, PR #967).** Only the labels changed; the original art is kept.
+
 ## [0.7.4] - 2026-11-30
 
 ### Fixed
@@ -529,7 +549,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The first kit: `AGENTS.md`, skills for the product grill, the tech grill, research, the tracer-bullet pyramid, issues, model routing, the build loop, reviews and browser tests, plus templates and a guide.
 - Skills live in `.agents/skills` for Codex and are copied to `.claude/skills` for Claude Code. CI checks the copies match.
 
-[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.4...HEAD
+[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.5...HEAD
+[0.7.5]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.1...v0.7.2
