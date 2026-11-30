@@ -356,3 +356,8 @@ test("AC-747-2: WHEN a negation, a quoted name or `rather than` is far from the 
   assert.equal(covers(`never mind: ${"the flag is checked against the list of names and then ".repeat(4)}it refuses`), true);
   assert.equal(covers("it is not a b c d refused"), true);
 });
+
+test("AC-747-1: WHEN an AC sits under a hyphenated Out-of-scope heading THEN the gate still reads it, as on main", () => {
+  const body = "AC-42-1: WHEN the input is foo THEN it is accepted\n\n## Out-of-scope\n\nAC-42-2: WHEN the input is bar THEN it is refused";
+  assert.equal(gateGap(body)?.id, "AC-42-2");
+});

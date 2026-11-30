@@ -132,3 +132,17 @@ test("AC-995-3: WHEN scope contains only an HTML comment THEN readiness reports 
   assert.equal(run(`${checks}\nOut of scope: Editing items. <!-- Add more later`).status, 0);
   assert.equal(run(`${checks}\n\`\`\`md\n<!--\n\`\`\`\n${scope}`).status, 0);
 });
+
+test("AC-995-3: WHEN a list item wraps onto an indented line or a code span holds a comment marker THEN readiness keeps the checks", () => {
+  const run = readinessRunner();
+  const wrapped = "- AC-995-1: WHEN a visitor opens the list\n    THEN it shows items.\n";
+  assert.equal(run(`${wrapped}\n${scope}`).status, 0);
+  assert.equal(run(`The rule treats \`<!--\` as a marker.\n\n${checks}\n${scope}`).status, 0);
+  assert.equal(run(`The rule treats \`\`<!--\`\` as a marker.\n\n${checks}\n${scope}`).status, 0);
+});
+
+test("AC-995-2: WHEN a reviewer judges a local-mode PR THEN the claim saved with the issue file is the build-start record", () => {
+  const check = skill("pr-review").split(/^\d+\. \*\*/m).find((step) => step.startsWith("The fence:")) ?? "";
+  assert.match(check, /In local mode, the claim saved in the issue file is the build-start record[^\n]*the file needs no history/);
+  assert.doesNotMatch(check, /issue file's history/);
+});

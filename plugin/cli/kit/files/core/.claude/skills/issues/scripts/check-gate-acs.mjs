@@ -62,14 +62,29 @@ const QUOTE = /^[ \t]*>.*$/gm;
 const INDENTED = /^(?: {4}| {0,3}\t).*/;
 const COMMENT = /<!--[\s\S]*?-->/g;
 const READINESS_COMMENT = /<!--[\s\S]*?(?:-->|(?![\s\S]))/;
+const CODE_SPAN = /``[^\n]*?``|`[^`\n]*`/;
 // Match blocks in source order so an example's contents cannot open a different kind of block.
-const READINESS_EXAMPLES = new RegExp([FENCE, INDENTED, QUOTE, READINESS_COMMENT].map((pattern) => pattern.source).join("|"), "gm");
+const READINESS_EXAMPLES = new RegExp([FENCE, INDENTED, QUOTE, CODE_SPAN, READINESS_COMMENT].map((pattern) => pattern.source).join("|"), "gm");
 const STATUS = /^[ \t]*(?:[-*+][ \t]+)?\**status\**[ \t]*:\**[ \t]*([a-z-]+)/im;
-// Keep the original headings and recognize hyphenated scope labels only at the end or before a colon.
-const SCOPE_HEADING = /^[ \t]*#{1,6}\s*(?:(?:out of scope|not in scope|non-goals?)\b|out[ -]of[ -]scope(?=[ \t]*(?::|$)|[ \t]+#+[ \t]*$))/i;
+// The gate keeps main's headings. Readiness also recognizes hyphenated scope labels at the end of a heading or before a colon.
+const SCOPE_HEADING = /^[ \t]*#{1,6}\s*(?:out of scope|not in scope|non-goals?)\b/i;
+const READINESS_SCOPE_HEADING = /^[ \t]*#{1,6}\s*(?:(?:out of scope|not in scope|non-goals?)\b|out-of-scope(?=[ \t]*(?::|$)|[ \t]+#+[ \t]*$))/i;
+// Indented code needs a blank line (or the start) before it. Otherwise it continues a paragraph or list item.
+function startsIndentedCode(text, offset) {
+  const lines = text.slice(0, offset).split("\n");
+  lines.pop();
+  while (lines.length && INDENTED.test(lines[lines.length - 1])) lines.pop();
+  return lines.length === 0 || lines[lines.length - 1].trim() === "";
+}
+function dropExample(match, ...rest) {
+  const [offset, text] = rest.slice(-2);
+  if (!match.includes("\n") && /^`{1,2}[^`]/.test(match)) return match;
+  if (INDENTED.test(match) && !startsIndentedCode(text, offset)) return match;
+  return "";
+}
 /** Issue body with hidden examples removed. Readiness also strips indented code. */
 export const plainIssueBody = (text, { readiness = false } = {}) => readiness
-  ? text.replace(READINESS_EXAMPLES, "")
+  ? text.replace(READINESS_EXAMPLES, dropExample)
   : text.replace(COMMENT, "").replace(FENCE, "").replace(QUOTE, "");
 const statusOf = (body) => plainIssueBody(body ?? "").match(STATUS)?.[1].toLowerCase() ?? null;
 
@@ -79,7 +94,7 @@ export function readAcs(body, options) {
   let current = null;
   let skipping = false;
   for (const line of plainIssueBody(body ?? "", options).split(/\r?\n/)) {
-    if (/^[ \t]*#{1,6}\s/.test(line)) skipping = SCOPE_HEADING.test(line);
+    if (/^[ \t]*#{1,6}\s/.test(line)) skipping = (options?.readiness ? READINESS_SCOPE_HEADING : SCOPE_HEADING).test(line);
     const start = skipping ? null : line.match(AC_START);
     if (start) {
       acs.push((current = { id: `AC-${start[2]}`, tag: (start[1] ?? start[3] ?? "").toLowerCase(), text: start[4] }));
