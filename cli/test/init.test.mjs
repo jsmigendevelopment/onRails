@@ -1,12 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { init } from "../src/init.mjs";
-import { readFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { exists, logger, put, read, safeEnv, tmp } from "./helpers.mjs";
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const coreKitDir = fileURLToPath(new URL("../../plugin/cli/kit/", import.meta.url));
 
 test("init into an empty folder installs the kit and a manifest", () => {
   const dir = tmp();
@@ -43,8 +45,7 @@ test("AC-925-5: WHEN core-only init runs in an existing repo THEN ordinary git a
     git("init", "-q");
     put(dir, ".gitignore", "*.log\n");
     if (previous) put(dir, ".onrails/.gitignore", previous);
-    const kitDir = fileURLToPath(new URL("../../plugin/cli/kit/", import.meta.url));
-    assert.equal(init(dir, { kitDir, home: tmp(), log: logger() }), 0);
+    assert.equal(init(dir, { kitDir: coreKitDir, home: tmp(), log: logger() }), 0);
     put(dir, ".onrails/trust.local.json", '{"accounts":["outside-user"]}\n');
     git("check-ignore", "--quiet", "--", ".onrails/trust.local.json");
     git("add", ".");
@@ -53,6 +54,51 @@ test("AC-925-5: WHEN core-only init runs in an existing repo THEN ordinary git a
     if (previous) assert.ok(read(dir, ".onrails/.gitignore").startsWith(previous));
   }
 });
+
+test("AC-925-5: WHEN a read-only ignore file already protects approvals THEN init leaves it untouched and succeeds", () => {
+  const dir = tmp();
+  const repo = spawnSync("git", ["init", "-q"], { cwd: dir, env: safeEnv() });
+  assert.equal(repo.status, 0, repo.stderr.toString());
+  put(dir, ".onrails/.gitignore", "*\n");
+  chmodSync(join(dir, ".onrails", ".gitignore"), 0o444);
+  const log = logger();
+  assert.equal(init(dir, { kitDir: coreKitDir, home: tmp(), log }), 0);
+  assert.equal(read(dir, ".onrails/.gitignore"), "*\n");
+  assert.ok(exists(dir, ".onrails.json"));
+  assert.doesNotMatch(log.text(), /trust\.local\.json is not protected/);
+});
+
+for (const kind of ["symlink", "directory"]) {
+  test(`AC-925-5: WHEN the ignore file is a ${kind} and approvals are unprotected THEN init warns and succeeds`,
+    { skip: kind === "symlink" && process.platform === "win32" }, () => {
+      const dir = tmp();
+      const git = (...args) => spawnSync("git", args, { cwd: dir, env: safeEnv(), encoding: "utf8" });
+      const repo = git("init", "-q");
+      assert.equal(repo.status, 0, repo.stderr);
+      const config = git("config", "--local", "core.excludesFile", join(dir, "unused-excludes"));
+      assert.equal(config.status, 0, config.stderr);
+      const ignoreFile = join(dir, ".onrails", ".gitignore");
+      mkdirSync(join(dir, ".onrails"));
+      if (kind === "symlink") {
+        put(dir, "ignore-target", "*\n");
+        symlinkSync("../ignore-target", ignoreFile);
+      } else {
+        mkdirSync(ignoreFile);
+      }
+
+      const log = logger();
+      assert.equal(init(dir, { kitDir: coreKitDir, home: tmp(), log }), 0);
+      assert.ok(exists(dir, ".onrails.json"));
+      assert.match(log.text(), /Warning: \.onrails\/trust\.local\.json is not protected by a Git ignore rule/);
+      assert.equal(git("check-ignore", "--quiet", "--", ".onrails/trust.local.json").status, 1);
+      if (kind === "symlink") {
+        assert.ok(lstatSync(ignoreFile).isSymbolicLink());
+        assert.equal(read(dir, "ignore-target"), "*\n");
+      } else {
+        assert.ok(lstatSync(ignoreFile).isDirectory());
+      }
+    });
+}
 
 test("init keeps existing AGENTS.md, CLAUDE.md, settings.json and config.toml", () => {
   const dir = tmp();
