@@ -203,6 +203,25 @@ test("AC-998-2: a dangling link, a link to a folder and a link to the project ro
   }
 });
 
+test("AC-998-2: a recorded workflow outside the project is refused and kept, with or without --remove-workflows", unixOnly, async () => {
+  for (const [name, run] of commands) {
+    for (const removeWorkflows of [false, true]) {
+      for (const link of [false, true]) {
+        const f = fixture();
+        put(f.root, ".github/workflows/site.yml", SENTINEL);
+        const key = link ? "wf/site.yml" : "../.github/workflows/site.yml";
+        if (link) symlinkSync(join(f.root, ".github/workflows"), join(f.dir, "wf"), "dir");
+        f.record({ [key]: SHA });
+        const code = await run(f.dir, { ...f.opts, removeWorkflows });
+        assert.equal(code, 1, `${name} ${key} ${removeWorkflows}: ${f.log.text()}`);
+        assertRefused(f.log, key);
+        assert.equal(read(f.root, ".github/workflows/site.yml"), SENTINEL, "the outside workflow stays");
+        assert.deepEqual(JSON.parse(read(f.dir, ".onrails.json")).files, { [key]: SHA }, "the refused key stays recorded");
+      }
+    }
+  }
+});
+
 test("AC-998-2: on Linux and macOS a backslash or a drive letter is an ordinary file name", { skip: process.platform === "win32" && "Windows reads these as separators" }, async () => {
   for (const [name, run] of commands) {
     for (const key of ["a\\b.txt", "a:b.txt", "..\\x.txt", "\\\\server\\share\\x", "C:x.txt", "C:/abs/x.txt"]) {
