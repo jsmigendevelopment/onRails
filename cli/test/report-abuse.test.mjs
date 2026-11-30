@@ -51,6 +51,7 @@ test("AC-927-1: fallback keeps paste values private and handoff verifies browser
   assert.match(skill, /Verify the owner can take over the filled tabs/);
   assert.match(skill, /Use the private checklist for any form they cannot access/);
   assert.match(skill, /Share only the private file location and remaining actions/);
+  assert.match(skill, /On Full, record the blocked preparation in the FYI, keep paste values private and continue the remaining steps/);
   assert.match(skill, /For each applicable form, list the provider, the official HTTPS destination or GitHub menu route, field labels or purposes, and the exact text to paste/);
 });
 
@@ -77,7 +78,8 @@ test("AC-927-5: the skill text puts the GitHub trust rule first and requires evi
 
 test("AC-927-5: every test title carries an acceptance check ID and the tests read the skill file", () => {
   const source = readFileSync(new URL(import.meta.url), "utf8");
-  const titles = Array.from(source.matchAll(/^test\("([^"]+)"/gm), ([, title]) => title);
+  const titles = Array.from(source.matchAll(/^test\((["'`])(.+?)\1/gm), ([, , title]) => title);
+  assert.equal(titles.length, source.match(/^\s*(?:test|it)\b/gm).length, "A test declaration has a title the scan cannot read");
   for (const title of titles) {
     assert.match(title, /^AC-927-[1-5]: /);
   }
@@ -113,6 +115,8 @@ test("AC-927-3: the owner hides or deletes each comment and the agent verifies b
   assert.match(skill, /confirm the comment is gone, since a hidden comment can still be read/);
   assert.match(skill, /A failed access check leaves the action unverified/);
   assert.match(skill, /Keep it pending until the owner says it is done and the check passes/);
+  assert.match(skill, /The owner files the applicable reports first, then hides or deletes each comment/);
+  assert.match(skill, /Verify only after the reports are filed/);
 });
 
 test("AC-927-5: the cheat sheet lists report-abuse for Claude Code and Codex", () => {
