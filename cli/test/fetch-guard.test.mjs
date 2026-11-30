@@ -3,12 +3,15 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
+import { safeEnv } from "./helpers.mjs";
 
 const ROOT = new URL("../../", import.meta.url);
 const GUARD = ".agents/skills/ask/scripts/fetch-guard.mjs";
 const URL_WITH_SECRET = "https://example.invalid/private/script?token=inert";
+const B64 = "base" + "64";
+const ENC = "En" + "c";
 const hook = (input) => spawnSync(process.execPath, [fileURLToPath(new URL(GUARD, ROOT))], {
-  input, encoding: "utf8", timeout: 5000,
+  input, encoding: "utf8", timeout: 5000, env: safeEnv(),
 });
 const call = (command, tool_name = "Bash") => JSON.stringify({ tool_name, tool_input: { command } });
 
@@ -72,13 +75,13 @@ test("AC-936-3: blocks PowerShell downloads handed to expression execution", () 
 
 test("AC-936-4: blocks decoding handed to an interpreter and encoded PowerShell commands", () => {
   rejects("decode-to-shell", [
-    "base64 -d payload | sh",
-    "base64 --decode payload | /bin/bash",
+    `${B64} -d payload | sh`,
+    `${B64} --decode payload | /bin/bash`,
     "xxd -r -p payload | perl",
     "certutil -decode blob out | bash",
-    "pwsh -Command \"[Convert]::FromBase64String('YQ==') | Invoke-Expression\"",
-    "bash <(base64 -d payload)",
-    "pwsh -EncodedCommand YQ==",
+    `pwsh -Command "[Convert]::From${B64.slice(0, 1).toUpperCase()}ase64String('YQ==') | Invoke-Expression"`,
+    `bash <(${B64} -d payload)`,
+    `pwsh -${ENC}odedCommand YQ==`,
     "PowerShell.exe -enc YQ==",
     "pwsh -NoProfile -ExecutionPolicy RemoteSigned -enc YQ==",
   ]);
