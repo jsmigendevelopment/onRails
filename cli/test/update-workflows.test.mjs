@@ -1,5 +1,7 @@
 // #982 round 2, AC-982-3: a workflow an older kit recorded in the manifest and the new kit omits is the repo's own now.
 // update and update --all list it and keep it; only the explicit --remove-workflows lets the kit update delete it.
+import { symlinkSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { init } from "../src/init.mjs";
@@ -81,5 +83,37 @@ test("AC-982-3: WHEN the manifest spells the workflow's path another way THEN up
       assert.equal(await update(dir, { kitDir, log, run, yes: true, removeWorkflows }), 0, log.text());
       assert.equal(exists(dir, WORKFLOW), !removeWorkflows, `${spelling}, removeWorkflows ${removeWorkflows}: ${log.text()}`);
     }
+  }
+});
+
+test("AC-982-3: WHEN a recorded key reaches .github/workflows/ through a symlinked folder in the project THEN update keeps it, lists it and keeps the record, without the flag", async () => {
+  for (const spelling of ["wf/site.yml", "wf/./site.yml"]) {
+    const { dir, kitDir, run } = adopted();
+    symlinkSync(".github/workflows", join(dir, "wf"), "dir");
+    const manifest = JSON.parse(read(dir, ".onrails.json"));
+    manifest.files[spelling] = manifest.files[WORKFLOW];
+    delete manifest.files[WORKFLOW];
+    put(dir, ".onrails.json", JSON.stringify(manifest));
+    const log = logger();
+    assert.equal(await update(dir, { kitDir, log, run, yes: true }), 0, log.text());
+    assert.equal(read(dir, WORKFLOW), "on: push\n", `${spelling}: ${log.text()}`);
+    assert.match(log.text(), /keep workflow .*wf\/(\.\/)?site\.yml/);
+    assert.ok(recorded(dir)[spelling], "the record stays");
+  }
+});
+
+test("AC-982-3: WHEN removeWorkflows is anything but true (a string, a number, an object) THEN update and update --all remove nothing", async () => {
+  for (const removeWorkflows of ["false", "true", "yes", 1, {}]) {
+    const one = adopted();
+    const log = logger();
+    assert.equal(await update(one.dir, { kitDir: one.kitDir, log, run: one.run, yes: true, removeWorkflows }), 0, log.text());
+    assert.equal(read(one.dir, WORKFLOW), "on: push\n", `update, ${JSON.stringify(removeWorkflows)}: ${log.text()}`);
+    assert.match(log.text(), /keep workflow .*site\.yml/);
+
+    const all = adopted();
+    const sys = fakeSystem({ commands: [], home: tmp("onrails-home-") });
+    const allLog = logger();
+    assert.equal(await updateAll(all.dir, { kitDir: all.kitDir, sys, log: allLog, run: all.run, yes: true, removeWorkflows }), 0, allLog.text());
+    assert.equal(read(all.dir, WORKFLOW), "on: push\n", `update --all, ${JSON.stringify(removeWorkflows)}: ${allLog.text()}`);
   }
 });

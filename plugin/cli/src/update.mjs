@@ -43,7 +43,7 @@ export async function update(dir = ".", { dryRun = false, removeWorkflows = fals
 // so nothing runs after it (#203).
 async function offActions(projectDir, opts) {
   if (ciMode(projectDir) !== "local" || !workflowFiles(projectDir).length) return 0;
-  opts.log(opts.removeWorkflows
+  opts.log(opts.removeWorkflows === true
     ? `\nThis repo is on ci = "local" and still has workflow files, so update runs ${CI_FIX} --remove-workflows:`
     : `\nThis repo is on ci = "local" and still has workflow files. update leaves them in place and lists what ${CI_FIX} would remove:`);
   const code = await ciLocal(projectDir, opts);

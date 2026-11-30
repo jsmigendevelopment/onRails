@@ -2,8 +2,8 @@
 // of what was installed last time, plan what to do with each file, then apply the plan.
 // init is a sync against an empty manifest. The manifest maps each installed path to the
 // sha256 of the kit's copy last installed (or offered as .onrails-new) there.
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { posix } from "node:path";
+import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { posix, relative, resolve, sep } from "node:path";
 import { hash, hashFile, pruneEmptyDirs, toNative, writeFile } from "./files.mjs";
 import { ensureAgentsImport, mergeDeny } from "./merge.mjs";
 import { NEW_SUFFIX, OLD_NEW_SUFFIX, OLD_PROJECT_MANIFEST, PROJECT_MANIFEST } from "./kit.mjs";
@@ -23,9 +23,21 @@ const MERGE = {
 // repo's own data, so the path is read as the file system reads it: ./ and .. and // folded, a backslash as a slash,
 // and any letter case (macOS and Windows). A spelling like .github/./workflows/x.yml is still a workflow.
 const WORKFLOW = /^\.github\/workflows(\/|$)/i;
-const isWorkflow = (target) => WORKFLOW.test(posix.normalize(target.replaceAll("\\", "/")));
+const isWorkflowText = (target) => WORKFLOW.test(posix.normalize(target.replaceAll("\\", "/")));
 
-/** removeWorkflows: only then may a recorded workflow the new kit omits be deleted; otherwise it stays and is listed. */
+// A folder inside the project can be a symlink to .github/workflows (wf -> .github/workflows, key wf/site.yml), so the
+// real path decides too. A path that can't be resolved, or that leaves the project, adds nothing to the text check.
+function reachesWorkflows(projectDir, target) {
+  try {
+    const real = relative(realpathSync(projectDir), realpathSync(resolve(toNative(projectDir, target))));
+    return WORKFLOW.test(real.split(sep).join("/"));
+  } catch {
+    return false; // the file or folder vanished or can't be read: the text check above already ran
+  }
+}
+const isWorkflow = (projectDir, target) => isWorkflowText(target) || reachesWorkflows(projectDir, target);
+
+/** removeWorkflows: only the boolean true, as ci local reads it, lets a recorded workflow the new kit omits be deleted. */
 export function plan(projectDir, kit, recorded = {}, { removeWorkflows = false } = {}) {
   const { oldFiles, actions } = renameOldAlts(projectDir, recorded);
   const targets = new Set(actions.map((a) => a.target));
@@ -40,7 +52,7 @@ export function plan(projectDir, kit, recorded = {}, { removeWorkflows = false }
     if (current === null) continue;
     if (current !== recorded) actions.push({ type: "orphan", target });
     // The record stays, so --remove-workflows can still delete it later.
-    else if (isWorkflow(target) && !removeWorkflows) actions.push({ type: "keep-workflow", target, record: recorded });
+    else if (removeWorkflows !== true && isWorkflow(projectDir, target)) actions.push({ type: "keep-workflow", target, record: recorded });
     else actions.push({ type: "delete", target });
   }
   return actions;
