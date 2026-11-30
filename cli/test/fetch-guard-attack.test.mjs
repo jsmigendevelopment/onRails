@@ -179,9 +179,9 @@ test("AC-1076-4: blocks expanded operands that could reach Git metadata", () => 
     "git fetch; sh .gi[t]/hooks/example",
     "git fetch; node scripts/{sync,copy}-skills.mjs",
     'git fetch; node "$script"',
-    'node --import="$preload" scripts/sync-skills.mjs',
-    'bash -c \'source -- "$script"\'',
-    'bash < "$script"',
+    'git fetch; node --import="$preload" scripts/sync-skills.mjs',
+    'git fetch; bash -c \'source -- "$script"\'',
+    'git fetch; bash < "$script"',
   ]) deniesGitMetadata(command);
 });
 
@@ -210,6 +210,12 @@ for (const command of [
   'for n in 1 2; do node script.mjs "$n"; done',
   "git fetch; node scripts/sync-*.mjs",
   "sh .g*/hooks/x",
+  'node --import="$preload" scripts/sync-skills.mjs',
+  'bash -c \'source -- "$script"\'',
+  'bash < "$script"',
+  "sh .gi[t]/hooks/x",
+  'node "$G"',
+  "node <<SCRIPT\n$script\nSCRIPT",
   'git status; git log --grep=pull; node tool.mjs "$1"',
   "git pull; sh 'scripts/.g*'",
 ]) {
@@ -225,6 +231,7 @@ for (const command of [
   "git pull; node -r$G tool.mjs",
   "git pull; node --import=$G tool.mjs",
   "git pull; sh ~/script.sh",
+  "git fetch; node ~/scripts/sync-skills.mjs",
   "git -C repo pull; sh .g*/hooks/x",
 ]) {
   test(`AC-1076-4 final ruling: denies ${command}`, () => deniesGitMetadata(command));
@@ -232,9 +239,9 @@ for (const command of [
 
 test("AC-1076-4: denies expansions that can name Git metadata", () => {
   for (const command of [
-    "sh .gi[t]/hooks/x",
+    "git fetch; sh .gi[t]/hooks/x",
     "sh $D/FETCH_HEAD",
-    'node "$G"',
+    'git fetch; node "$G"',
     ". ~/.git/x",
   ]) deniesGitMetadata(command);
 });
@@ -248,7 +255,6 @@ test("AC-1076-2: git fetch can precede ordinary commands regardless of the scrip
     "git fetch > captured && node scripts/sync-skills.mjs --check",
     "cd scripts; git fetch; node scripts/sync-skills.mjs",
     "node scripts/sync-skills.mjs; git fetch; echo done",
-    "git fetch; node ~/scripts/sync-skills.mjs",
     "git fetch -q origin >/dev/null && node scripts/sync-skills.mjs --check",
     "git fetch origin 2>/dev/null; node ./scripts/sync-skills.mjs --check",
   ]);
@@ -317,7 +323,7 @@ test("AC-1076-4: blocks Git metadata references in all interpreter redirects", (
     "source ./ordinary.sh 2>> .git/config",
     "bash <<< 'cat .git/config'",
     "bash <<'SCRIPT'\ncat .git/config\nSCRIPT",
-    "node <<SCRIPT\n$script\nSCRIPT",
+    "git fetch; node <<SCRIPT\n$script\nSCRIPT",
   ]) deniesGitMetadata(command);
 });
 
