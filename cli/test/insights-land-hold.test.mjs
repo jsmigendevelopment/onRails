@@ -1,6 +1,6 @@
-// `insights.mjs land` holds records for a batch (#748): AC-748-1 to -4 here, AC-748-5 (flow.mjs) and AC-748-6 (the
-// skill texts) below. The set-up is insights-land-fakes.mjs: a temp bare remote, a clone with a copy of the coordinate
-// scripts, a fake gh and fake claude and codex. The fake clock is 2026-11-27 14:32 UTC. No test touches GitHub.
+// `insights.mjs land` holds records for a batch (#748). Skill text checks are in insights-land-skills.test.mjs.
+// The set-up is insights-land-fakes.mjs: a temp bare remote, a clone with the coordinate scripts, a fake gh and
+// fake claude and codex. The fake clock is 2026-11-27 14:32 UTC. No test touches GitHub.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, rmSync } from "node:fs";
@@ -238,75 +238,13 @@ test("AC-748-5: WHEN no merged pull request is titled Insights records THEN the 
   assert.doesNotMatch(report(f), /records-only/);
 });
 
-const skill = (name) => readFileSync(join(REPO, `.agents/skills/${name}/SKILL.md`), "utf8");
-const NOW_CMD = "`node .agents/skills/coordinate/scripts/insights.mjs land --now --repo <owner>/<repo>`";
-
-function retroLandingStep(text) {
-  const section = text.split(/^## /m).slice(1).find((part) => part.startsWith("Steps\n"));
-  assert.ok(section, "retro has a Steps section");
-  const lines = section.split("\n");
-  const write = lines.findIndex((line) => line.startsWith("6. **Write it down.**"));
-  const land = lines.findIndex((line) => line.startsWith("7. **Land the held records**"));
-  assert.ok(write >= 0, "step 6 writes down the retro");
-  assert.ok(land >= 0, "step 7 lands the held records");
-  assert.ok(land > write, "landing follows the write-up");
-  assert.ok(lines[land].includes(NOW_CMD), "step 7 runs land --now");
-  return lines[land];
-}
-
-test("AC-748-6: WHEN the afk and retro skill texts are read THEN each says to run insights.mjs land --now, afk at the hard stop and retro after its own steps", () => {
-  const afk = skill("afk");
-  const stop = afk.slice(afk.indexOf("- **Hard stop:**"), afk.indexOf("\n\n", afk.indexOf("- **Hard stop:**")));
-  assert.ok(stop.includes(NOW_CMD), "afk's hard stop runs land --now");
-  retroLandingStep(skill("retro"));
-  const copies = [".claude/skills/afk/SKILL.md", ".claude/skills/retro/SKILL.md"].map((p) => readFileSync(join(REPO, p), "utf8"));
-  copies.forEach((text) => assert.ok(text.includes(NOW_CMD), "the synced copy has it too"));
-});
-
-test("AC-748-6: the retro landing check rejects missing, misplaced and reordered steps", () => {
-  const heading = "## Steps", write = "6. **Write it down.**", land = `7. **Land the held records** ${NOW_CMD}`;
-  assert.throws(() => retroLandingStep([write, land].join("\n")), /has a Steps section/);
-  assert.throws(() => retroLandingStep([heading, land].join("\n")), /step 6 writes/);
-  assert.throws(() => retroLandingStep([heading, write].join("\n")), /step 7 lands/);
-  assert.throws(() => retroLandingStep([heading, write, "## History", land].join("\n")), /step 7 lands/);
-  assert.throws(() => retroLandingStep([heading, land, write].join("\n")), /landing follows the write-up/);
-  assert.throws(() => retroLandingStep([heading, write, "7. **Land the held records**", "## History", NOW_CMD].join("\n")), /step 7 runs land --now/);
-});
-
-test("#851: only /back runs retro step 7, and /afk lands once after the retro", () => {
-  const retro = skill("retro");
-  assert.ok(retroLandingStep(retro).includes(`Only when \`/back\` calls this skill, run ${NOW_CMD}`), "only /back runs the landing command");
-  assert.equal(retro.split(NOW_CMD).length - 1, 1, "retro has one landing command");
-  assert.match(retro, /^- `\/back` uses step 7\. `\/afk` lands its records after `\/retro` returns\.$/m);
-
-  const stop = /^- \*\*Hard stop:\*\*[^\n]*\n((?: {2}- [^\n]*\n)+)/m.exec(skill("afk"))?.[1];
-  assert.ok(stop, "afk has a hard stop with its own steps");
-  const call = stop.indexOf("run `/retro` once");
-  assert.ok(call >= 0 && stop.indexOf(NOW_CMD) > call, "afk lands after running the retro");
-  assert.equal(stop.split(NOW_CMD).length - 1, 1, "afk has one landing command at the hard stop");
-});
-
-test("AC-748-6: the coordinate step names the held line and the three flags", () => {
-  const text = skill("coordinate");
-  const step10 = text.slice(text.indexOf("10. **End of sweep:**"), text.indexOf("## End of a pass"));
-  assert.match(step10, /`held: <n> records, oldest <m> min; lands at 12 records, 90 min or with --now`/);
-  assert.match(step10, /`--repo`, `--verify <pr>` and `--now`/);
-});
-
 test("AC-748-10: WHEN a merged pull request's title only starts with Insights records THEN flow does not count it, and the count uses the title land opens", () => {
   const items = [pr(20, RECORDS_TITLE), pr(21, "Insights records page"), pr(22, "Insights records (no issue) cleanup"), pr(23, "Insights records")];
   assert.equal(RECORDS_TITLE, "Insights records (no issue)");
   assert.equal(flow(items, { days: 7, now: new Date("2026-11-23T12:00:00Z") }).recordsOnly, 1);
 });
 
-test("AC-748-11: WHEN the afk, retro and coordinate texts are read THEN afk and retro say to verify the number land --now prints and then squash it, and coordinate names the open-pull-request clause", () => {
-  const afk = skill("afk");
-  const at = afk.indexOf(NOW_CMD);
-  const afkLanding = afk.slice(at, afk.indexOf("\n", at));
-  for (const [name, part] of [["afk", afkLanding], ["retro", retroLandingStep(skill("retro"))]]) {
-    assert.match(part, /land --verify <number> --repo <owner>\/<repo>/, name);
-    assert.match(part, /squash-merge it as `coordinate` step 10 says/, name);
-  }
-  assert.ok(skill("coordinate").includes("`; open records pull request: <n>`"));
-  assert.doesNotMatch(readFileSync(join(REPO, ".agents/skills/coordinate/references/insights.md"), "utf8"), /At the end of each sweep, `insights\.mjs land` opens one/);
+test("#851 review: the hold test file stays under 300 lines", () => {
+  const lines = readFileSync(new URL(import.meta.url), "utf8").replace(/\n$/, "").split("\n").length;
+  assert.ok(lines < 300, `the hold test file has ${lines} lines`);
 });
