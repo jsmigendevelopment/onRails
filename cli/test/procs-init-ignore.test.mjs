@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { init } from "../src/init.mjs";
@@ -160,4 +160,66 @@ test("AC-1017-2: session-start and guard agree on the init ignore and a changed 
   assert.match(blocked, /git tracks files/);
   assert.doesNotMatch(blocked, /procs\.mjs start/);
   assert.deepEqual(sys.calls, []);
+});
+
+const EXCLUDE = ".git/info/exclude";
+const OWN_LINES = ["/.onrails/procs.json", "/.onrails/procs.json.*", "/.onrails/logs/"];
+const commitAll = (dir) => {
+  git(dir, ["add", "-A"]);
+  git(dir, ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "work"]);
+};
+const trackedOnrails = (dir) => git(dir, ["ls-files", "--", ".onrails"]).split("\n").filter(Boolean);
+
+test("AC-1017-3: start still works after a normal add -A and commit tracked nothing of the registry's", async () => {
+  const sys = project({ freshInit: true });
+  const first = await startDev(sys);
+  assert.equal(first.code, 0, first.out);
+  assert.equal(existsSync(join(sys.cwd, ".onrails/procs.json")), true);
+  assert.equal(existsSync(join(sys.cwd, ".onrails/logs")), true);
+  commitAll(sys.cwd);
+  assert.deepEqual(trackedOnrails(sys.cwd), [IGNORE]);
+  const second = await startDev(sys);
+  assert.equal(second.code, 0, second.out);
+  assert.equal((await run(sys, ["stop", "mine"])).code, 0);
+});
+
+test("AC-1017-3: the exclude file holds each registry line once after several starts", async () => {
+  const sys = project({ freshInit: true });
+  put(sys.cwd, EXCLUDE, "# mine\n*.swp"); // no trailing newline: the first line added must not join it
+  for (let i = 0; i < 3; i++) assert.equal((await startDev(sys)).code, 0);
+  const lines = read(sys.cwd, EXCLUDE).split("\n");
+  assert.deepEqual(lines.slice(0, 2), ["# mine", "*.swp"]);
+  for (const line of OWN_LINES) assert.equal(lines.filter((l) => l === line).length, 1, line);
+  assert.equal(read(sys.cwd, IGNORE), INIT_IGNORE, "no tracked file is touched");
+  assert.equal(git(sys.cwd, ["status", "--porcelain", "--", ".onrails"]), "");
+  assert.equal((await run(sys, ["stop", "mine"])).code, 0);
+});
+
+test("AC-1017-3: a linked worktree writes the exclude file git names for the registry's checkout", async () => {
+  const sys = project({ freshInit: true });
+  const linked = join(tmp("procs-linked-"), "wt");
+  git(sys.cwd, ["worktree", "add", "-q", "--detach", linked]);
+  const main = sys.cwd;
+  sys.cwd = linked;
+  const started = await startDev(sys);
+  assert.equal(started.code, 0, started.out);
+  const lines = read(main, EXCLUDE).split("\n");
+  for (const line of OWN_LINES) assert.equal(lines.filter((l) => l === line).length, 1, line);
+  assert.equal(existsSync(join(linked, ".onrails/procs.json")), false, "the registry stays in the main checkout");
+  assert.equal(existsSync(join(main, ".git/worktrees")), true);
+  assert.equal(readdirSync(join(main, ".git/worktrees")).some((name) => existsSync(join(main, ".git/worktrees", name, "info/exclude"))), false);
+  assert.equal((await run(sys, ["stop", "mine"])).code, 0);
+});
+
+test("AC-1017-3: an exclude file that can't be written is said once and start goes on", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async () => {
+  const sys = project({ freshInit: true });
+  chmodSync(join(sys.cwd, EXCLUDE), 0o444); // git can still read it; appending fails
+  const written = [];
+  const write = process.stderr.write;
+  process.stderr.write = (text) => { written.push(String(text)); return true; };
+  let started;
+  try { started = await startDev(sys); } finally { process.stderr.write = write; }
+  assert.equal(started.code, 0, started.out);
+  assert.equal(written.filter((line) => /could not make git ignore its files/.test(line)).length, 1);
+  assert.equal((await run(sys, ["stop", "mine"])).code, 0);
 });

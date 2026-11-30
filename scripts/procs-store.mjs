@@ -16,7 +16,7 @@
 // on Windows its ACL says no other account may rename or replace what is in it, every ACL read in one start (#248).
 // No dependencies. The master copy is scripts/procs-store.mjs in the kit; sync-skills.mjs copies it next to procs.mjs.
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { above, aclProblem, forgetAcls, linkOnWay, macProblem, pathProblem, readAcls, winAboveProblem } from "./procs-path.mjs";
@@ -276,9 +276,33 @@ function replace(path, make) {
 
 const refuse = (why) => { if (why) throw new Error(`the registry can't be used: ${why}`); };
 
+// Makes git ignore the registry's own files in this clone only, so a later `git add -A` never tracks them (#1017).
+// Never a tracked file: init's .onrails/.gitignore stays as it is. If the exclude file can't be written, one line on stderr, once.
+let excludeTold = false;
+function excludeOwnFiles(sys, dir) {
+  const root = dirname(dir), name = basename(dir);
+  const wanted = [`/${name}/procs.json`, `/${name}/procs.json.*`, `/${name}/logs/`];
+  try {
+    const found = git(sys, root, ["rev-parse", "--git-path", "info/exclude"]);
+    if (!found) throw new Error("git doesn't say where its exclude file is");
+    const file = resolve(root, found), type = kind(file);
+    if (type !== "missing" && type !== "file") throw new Error(`${file} isn't a file`);
+    const text = readText(file) ?? "", have = text.split(/\r?\n/);
+    const missing = wanted.filter((line) => !have.includes(line));
+    if (!missing.length) return;
+    mkdirSync(dirname(file), { recursive: true });
+    appendFileSync(file, `${text === "" || text.endsWith("\n") ? "" : "\n"}${missing.join("\n")}\n`);
+  } catch (error) {
+    if (excludeTold) return;
+    excludeTold = true;
+    process.stderr.write(`the registry could not make git ignore its files in ${root} (${error.message}), so a commit may track them\n`);
+  }
+}
+
 // The registry's folder and its logs folder, owner-only. Keep the exact tracked ignore that passed untrusted().
 function folder(sys, path) {
   refuse(untrusted(sys, path));
+  if (path !== homeRegistry(sys)) excludeOwnFiles(sys, dirname(path));
   mkdirSync(join(dirname(path), "logs"), { recursive: true, mode: 0o700 });
   refuse(folders(sys, path)); // what is there now, made by this call or not
   const dir = dirname(path), ignore = join(dir, ".gitignore");
