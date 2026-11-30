@@ -2,10 +2,10 @@
 // coordinate scripts and `attributes` as its .gitattributes, and a fake gh that answers for pull request 9 of acme/app.
 // The script reads main's attributes from the checkout that holds it, so each run copies it into one.
 import { execFileSync, spawnSync } from "./child.mjs";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fakeGh, safeEnv, tmp } from "./helpers.mjs";
+import { fakeGh, put, safeEnv, tmp } from "./helpers.mjs";
 
 export const HEAD = "d".repeat(40);
 export const SCRIPTS = ".agents/skills/coordinate/scripts";
@@ -20,7 +20,7 @@ export function checkout(attributes = "") {
   const dir = tmp("onrails-rules-");
   git(dir, "init", "-q");
   mkdirSync(join(dir, SCRIPTS), { recursive: true });
-  for (const name of ["pr-rules.mjs", "pr-size.mjs", "pr-size-trust.mjs", "agent-files.mjs", "command-for.mjs", "insights-land.mjs", "insights-record.mjs"]) copyFileSync(source(name), join(dir, SCRIPTS, name));
+  for (const name of ["pr-rules.mjs", "lane-evidence.mjs", "scan-paths.mjs", "pr-size.mjs", "pr-size-trust.mjs", "agent-files.mjs", "command-for.mjs", "insights-land.mjs", "insights-record.mjs"]) copyFileSync(source(name), join(dir, SCRIPTS, name));
   writeFileSync(join(dir, ".gitattributes"), attributes);
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "main");
@@ -42,6 +42,16 @@ exec "$REAL_GIT" "$@"
 
 const listed = (files) => files.map(([filename, additions, deletions, previous_filename, status, patch]) => ({ filename, additions, deletions, ...(previous_filename ? { status: "renamed", previous_filename } : status ? { status } : {}), ...(patch === undefined ? {} : { patch }) }));
 const total = (files, i) => files.reduce((sum, f) => sum + f[i], 0);
+
+/** A file list entry with a complete one-hunk patch. */
+export function patchedFile(filename, lines, { previous = "", status = "modified" } = {}) {
+  const additions = lines.filter((line) => line.startsWith("+")).length;
+  const deletions = lines.filter((line) => line.startsWith("-")).length;
+  const context = lines.filter((line) => line.startsWith(" ")).length;
+  const range = (count) => count === 0 ? "0,0" : `1,${count}`;
+  const patch = `@@ -${range(context + deletions)} +${range(context + additions)} @@\n${lines.join("\n")}`;
+  return [filename, additions, deletions, previous, status, patch];
+}
 
 /** Runs main's pr-rules.mjs on pull request 9: from `branch`, with `body`, `labels` and the files changed ([name,
  * additions, deletions, old name of a rename, status, patch]). `changed`, `additions` and `deletions` are GitHub's totals, from the
@@ -73,4 +83,46 @@ export function rules({ body = "Adds sharing.\n\nCloses #5", branch = "feat/5-sh
     return { global, nosystem, attrNosystem, tokens: tokens.trim().split(" ").filter(Boolean), argv: args.split(" ") };
   });
   return { ...r, calls: fake.calls(), gitCalls, dir };
+}
+
+/** Runs the lane check with a real base and head and a fake patchless 0/0 entry from GitHub. */
+export function zeroCountChange({ filename, previous = filename, status, before = "api.example.com\n", after = before, symlink = false, attributes }) {
+  const dir = checkout(attributes);
+  const original = join(dir, previous);
+  if (symlink) {
+    mkdirSync(dirname(original), { recursive: true });
+    symlinkSync(before, original);
+  } else put(dir, previous, before);
+  git(dir, "add", previous);
+  git(dir, "commit", "-qm", "original file");
+  const base = git(dir, "rev-parse", "HEAD").trim();
+
+  if (status === "renamed") {
+    mkdirSync(dirname(join(dir, filename)), { recursive: true });
+    git(dir, "mv", previous, filename);
+  } else if (symlink || after !== before) {
+    if (symlink) rmSync(original);
+    put(dir, filename, after);
+    git(dir, "add", filename);
+  } else git(dir, "update-index", "--chmod=+x", filename);
+  git(dir, "commit", "-qm", "change file");
+  const head = git(dir, "rev-parse", "HEAD").trim();
+  const sha = git(dir, "rev-parse", `${head}:${filename}`).trim();
+
+  return rules({
+    dir, args: ["9", "--repo", "acme/app", "--head", head],
+    api: {
+      ["repos/acme/app/pulls/9"]: {
+        body: "Closes #5", head: { ref: "fix/5-review", sha: head }, base: { sha: base },
+        changed_files: 1, additions: 0, deletions: 0,
+      },
+      ["repos/acme/app/pulls/9/files"]: [{
+        filename, status, additions: 0, deletions: 0, sha,
+        ...(status === "renamed" ? { previous_filename: previous } : {}),
+      }],
+      [`repos/acme/app/contents/${filename}?ref=${head}`]: {
+        type: "file", size: after.length, encoding: "base64", content: Buffer.from(after).toString("base64"),
+      },
+    },
+  });
 }

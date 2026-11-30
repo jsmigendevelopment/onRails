@@ -5,59 +5,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 
+import { MANIFESTS, skipsDirectory, skipsFile } from './scan-paths.mjs'
 import { type Finding, langOf, scanText } from './scan.ts'
 
-/** Folders skipped at any depth: installed packages, version control, and the tools' caches and output. */
-const ANYWHERE = new Set([
-  '.git',
-  'node_modules',
-  '.wrangler',
-  '.vite',
-  '.tanstack',
-  '.output',
-  '.astro',
-  '.next',
-  '.nuxt',
-  '.svelte-kit',
-  '.turbo',
-  '.cache',
-  '.lighthouseci',
-  'playwright-report',
-  'test-results',
-  'blob-report',
-  '__pycache__',
-  '.pytest_cache',
-  '.mypy_cache',
-  '.ruff_cache',
-  '.venv',
-  'venv',
-])
-/** Names that are build output at the root or beside a package's own manifest (`apps/web/dist`), and ordinary source elsewhere. */
-const OUTPUT = new Set(['dist', 'build', 'out', 'coverage', 'target', 'vendor'])
-const MANIFESTS = ['package.json', 'pyproject.toml', 'composer.json', 'Cargo.toml', 'go.mod']
-const GENERATED = new Set([
-  'routeTree.gen.ts',
-  'worker-configuration.d.ts',
-  'pnpm-lock.yaml',
-  'package-lock.json',
-  'npm-shrinkwrap.json',
-  'yarn.lock',
-  'bun.lock',
-  'bun.lockb',
-  'deno.lock',
-  'Cargo.lock',
-  'poetry.lock',
-  'uv.lock',
-  'Pipfile.lock',
-  'composer.lock',
-  'Gemfile.lock',
-  'go.sum',
-  // The kit's install record: file names and their hashes, long hex that nothing runs.
-  '.onrails.json',
-])
-/** Documents and binaries nothing runs. A `.md` file can describe an eval; it cannot be one. */
-const SKIPPED =
-  /\.(?:md|mdx|txt|rst|map|snap|png|jpe?g|gif|webp|avif|ico|icns|bmp|tiff?|pdf|woff2?|ttf|otf|eot|zip|gz|tgz|bz2|xz|zst|7z|tar|jar|wasm|exe|dll|so|dylib|node|pyc|mp[34]|m4a|mov|webm|ogg|wav|flac|sqlite3?|db|pem|crt|cer|der|p12)$/i
 const TOO_BIG = 10 * 1024 * 1024
 const NUL_SCAN_BYTES = 8000
 
@@ -74,11 +24,12 @@ export function* walk(dir: string, root: string, excluded: string[]): Generator<
     const rel = posix(relative(root, path))
     if (excluded.some((e) => rel === e || rel.startsWith(`${e}/`))) continue
     if (entry.isDirectory()) {
-      const output =
-        OUTPUT.has(entry.name) && (dir === root || MANIFESTS.some((m) => existsSync(join(dir, m))))
-      if (ANYWHERE.has(entry.name) || output) continue
+      const skipped = skipsDirectory(entry.name, dir === root, () =>
+        MANIFESTS.some((m) => existsSync(join(dir, m))),
+      )
+      if (skipped) continue
       yield* walk(path, root, excluded)
-    } else if (entry.isFile() && !GENERATED.has(entry.name) && !SKIPPED.test(entry.name)) yield path
+    } else if (entry.isFile() && !skipsFile(entry.name)) yield path
   }
 }
 
