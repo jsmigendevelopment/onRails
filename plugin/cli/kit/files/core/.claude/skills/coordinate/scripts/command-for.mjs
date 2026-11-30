@@ -67,8 +67,10 @@ const full = (path) => (path && /^([A-Za-z]:[\\/]|\\\\)/.test(path) ? path : nul
 /**
  * How a command starts, with no shell: { file, args, env, verbatim } or { why }. The full path on PATH (PATHEXT on
  * Windows), never from a relative entry, a node_modules/.bin or a folder inside the repo, because Windows looks a bare
- * name up first. A symlink target is checked by its real path. A Windows .cmd shim starts only through cmd.exe,
- * by its full path, with plain words. An optional allowDir also checks the real PATH entry and the target's directory.
+ * name up first. A symlink target is checked by its real path, but the PATH entry itself is what starts: a launcher
+ * that links to a multi-call binary (snap, busybox, a version-manager shim) dispatches on its own name. A Windows .cmd
+ * shim starts only through cmd.exe, by its full path, with plain words. An optional allowDir also checks the real
+ * PATH entry and the target's directory.
  */
 export function commandFor(cmd, cmdArgs, { platform = process.platform, env = process.env, cwd = process.cwd(), includeHomeCheckout = false, allowDir } = {}) {
   const win = platform === "win32";
@@ -83,7 +85,7 @@ export function commandFor(cmd, cmdArgs, { platform = process.platform, env = pr
     const target = realDir(file);
     if (!target) continue;
     const skip = skipped(entry, inside, allowDir) ?? skipped(dirname(target), inside, allowDir);
-    if (!skip) { found = target; break; }
+    if (!skip) { found = file; break; }
     why ??= skip;
   }
   if (!found) return { why: why ? `${cmd} found only ${why}, not run` : `${cmd} isn't on your PATH` };
