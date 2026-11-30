@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { safeEnv, tmp } from "./helpers.mjs";
 
@@ -123,4 +123,44 @@ test("AC-925-7: WHEN only a side branch merged with -s ours ever held the file T
     writeFileSync(join(w, ".onrails", "trust.local.json"), ACCOUNTS);
   });
   notRead(out, "merged with -s ours");
+});
+
+for (const [part, path] of [["file name", ".onrails/Trust.Local.json"], ["folder name", ".OnRails/trust.local.json"]]) {
+  for (const source of ["index", "history"]) {
+    test(`AC-925-7: WHEN the ${part} has different casing in the ${source} THEN the trust file is not read`, () => {
+      const out = run((w) => {
+        init(w);
+        git(w, "config", "core.ignorecase", "true");
+        mkdirSync(dirname(join(w, path)));
+        writeFileSync(join(w, path), ACCOUNTS);
+        git(w, "add", "-f", "--", path);
+        if (source === "history") {
+          git(w, "commit", "-q", "-m", "add trust file");
+          git(w, "rm", "-q", "--cached", "--", path);
+          git(w, "commit", "-q", "-m", "untrack trust file");
+        }
+        // On a case-sensitive file system, the lowercase copy stands in for a case-insensitive lookup.
+        mkdirSync(join(w, ".onrails"), { recursive: true });
+        writeFileSync(join(w, ".onrails", "trust.local.json"), ACCOUNTS);
+      });
+      notRead(out, path);
+      assert.match(out.stderr, /is tracked, staged or in a commit, so it is not read/, path);
+    });
+  }
+}
+
+test("AC-925-7: WHEN .onrails is an initialized submodule THEN its trust file is not read", () => {
+  const out = run((w) => {
+    const source = join(w, "..", "module");
+    mkdirSync(source);
+    init(source);
+    writeFileSync(join(source, "trust.local.json"), ACCOUNTS);
+    git(source, "add", "trust.local.json");
+    git(source, "commit", "-q", "-m", "add trust file");
+    init(w);
+    git(w, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, ".onrails");
+    git(w, "commit", "-q", "-m", "add submodule");
+  });
+  notRead(out, ".onrails submodule");
+  assert.match(out.stderr, /is tracked, staged or in a commit, so it is not read/);
 });

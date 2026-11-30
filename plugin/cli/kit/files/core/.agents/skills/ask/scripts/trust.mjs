@@ -6,8 +6,8 @@
 //   node .agents/skills/ask/scripts/trust.mjs --issue <n> [--repo <owner/repo>] [--json]   (fetches it over REST)
 //   node .agents/skills/ask/scripts/trust.mjs <file.json|-> [--owner <login> | --repo <owner/repo>] [--json]
 // Approved logins are never in the repo (a public list is an attack vector). Three private sources, merged:
-// .onrails/trust.local.json in a git checkout (gitignored; skipped if it is a link, git fails, git tracks it or any
-// commit holds it), ~/.onrails/trust.json, both { "accounts": [...] },
+// .onrails/trust.local.json in a git checkout (gitignored; skipped for links, submodules, git errors, or an index
+// or history match in any casing), ~/.onrails/trust.json, both { "accounts": [...] },
 // and ONRAILS_TRUSTED_ACCOUNTS (comma-separated; a cloud session sets it in its environment's settings).
 // The owner: --owner, else `gh api repos/<repo> --jq .owner.login` (repo from --repo or the origin remote).
 // Never from the item itself. The approved list is never printed. Dependency-free, Node 22+.
@@ -94,15 +94,13 @@ function isPlain(dir) {
 // neither tracks nor stages it and no commit on any ref has ever held it. Anything else, or a git error, skips it.
 function isPrivate(dir) {
   try {
-    git(dir, "ls-files", "--error-unmatch", "--", LOCAL);
-    return false;
-  } catch (err) {
-    // Exit 1 means not tracked or staged. Any other failure (a broken index, no git) fails closed.
-    if (err.status !== 1) return false;
-  }
-  try {
+    // A case-insensitive file system can serve the same file at the lowercase path.
+    if (git(dir, "--icase-pathspecs", "ls-files", "--", LOCAL) !== "") return false;
+    // A submodule's files are absent from the parent index. Its gitlink has mode 160000.
+    const entries = git(dir, "--icase-pathspecs", "ls-files", "--stage", "-z", "--", ".onrails");
+    if (entries.split("\0").some((entry) => /^160000 [0-9a-f]+ [0-3]\t\.onrails$/i.test(entry))) return false;
     // --full-history: a side branch merged with `-s ours` still shows the commit that held the file.
-    return git(dir, "log", "--all", "--full-history", "--format=%H", "--", LOCAL) === "";
+    return git(dir, "--icase-pathspecs", "log", "--all", "--full-history", "--format=%H", "--", LOCAL) === "";
   } catch {
     return false;
   }
