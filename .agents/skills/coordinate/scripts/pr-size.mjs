@@ -25,7 +25,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { changedPaths, gh, pages, prArgs } from "./agent-files.mjs";
-import { checkoutRoot, generated, git, trustedRoot } from "./pr-size-trust.mjs";
+import { checkoutRoot, generated, git, trustedPullAuthor, trustedRoot } from "./pr-size-trust.mjs";
 
 // The isolated git, trustedRoot() and generated() live in pr-size-trust.mjs (#626); the importers of this file keep them here.
 export { generated, trustedRoot };
@@ -201,7 +201,7 @@ function readPull(repo, pr) {
   if (!hasCommit(checkoutRoot(), base)) throw new Error(`The base ${base} isn't in this checkout: git fetch origin ${pull.base.ref}`);
   const head = pull.head?.sha ?? "";
   if (!/^[0-9a-f]{40}$/.test(head)) throw new Error(`#${pr} has no head commit sha.`);
-  return { files: markBinaries(repo, head, files, base), tree: base, labels: (pull.labels ?? []).map((l) => l.name), body: pull.body ?? "", sha: head };
+  return { files: markBinaries(repo, head, files, base), tree: base, labels: (pull.labels ?? []).map((l) => l.name), pull, sha: head };
 }
 
 // The branch's own .gitattributes could mark its text as binary (`binary`, `-diff`), which shows as `-` with no lines.
@@ -258,6 +258,9 @@ export function main(allArgs) {
   try {
     got = pr ? readPull(repo, pr) : readLocal(base, head);
     size = measure(got.files, generated(changedPaths(got.files), got.tree));
+    if (pr && size.total >= MAX_CHANGED_LINES && got.labels.includes(EXCEPTION_LABEL)) {
+      got.body = trustedPullAuthor(repo, got.pull) ? got.pull.body ?? "" : "";
+    }
   } catch (error) {
     console.error(`Couldn't count the size: ${String(error.stderr || error.message).trim()}`);
     return 2;

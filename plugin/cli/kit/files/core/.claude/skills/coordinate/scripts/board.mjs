@@ -23,6 +23,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { basename, join } from "node:path";
+import { checkoutTrust, trustedAuthor } from "../../ask/scripts/github-records.mjs";
 import { findOrphans, issueFromBranch } from "./orphans.mjs";
 
 const TYPES = ["started", "pr-opened", "review", "needs-you", "decision", "merged", "finished", "fyi", "failed"];
@@ -132,10 +133,10 @@ function readSnapshot(files) {
 const labelsOf = (row) => (row.labels || []).map((l) => (typeof l === "string" ? l : l.name));
 
 // The orphan sweep, when the issue list has its comments: each orphan waits on the person, unless it already asks.
-function addOrphans(items, snap, t) {
-  for (const o of findOrphans({ issues: (snap.issues || []).filter((r) => r.comments), prs: snap.prs || [], now: t, cwd: ROOT })) {
+function addOrphans(items, snap, t, trust) {
+  for (const o of findOrphans({ issues: (snap.issues || []).filter((r) => r.comments), prs: snap.prs || [], now: t, cwd: ROOT, trust })) {
     const row = snap.issues.find((r) => r.number === o.issue);
-    const it = items.get(`i${o.issue}`) || { key: `i${o.issue}`, issue: o.issue, title: row.title, ghLink: row.url, gh: true };
+    const it = items.get(`i${o.issue}`) || { key: `i${o.issue}`, issue: o.issue, title: trustedAuthor(row, trust) ? row.title : undefined, ghLink: row.url, gh: true };
     if (!it.ask) Object.assign(it, { ask: "decision", askAt: new Date(o.since).toISOString(), askTitle: it.title, askNote: o.note });
     items.set(it.key, it);
   }
@@ -143,6 +144,8 @@ function addOrphans(items, snap, t) {
 
 function build(events, snap) {
   const t = now().getTime();
+  const trust = checkoutTrust(ROOT);
+  const titleFor = (row) => trustedAuthor(row, trust) ? row.title : undefined;
   const items = new Map();
   const fyi = [];
   const prToIssue = new Map();
@@ -189,12 +192,12 @@ function build(events, snap) {
     openIssues.add(row.number);
     const labels = labelsOf(row);
     const k = `i${row.number}`;
-    const it = items.get(k) || { key: k, issue: row.number, title: row.title, gh: true };
-    it.title ??= row.title;
+    const it = items.get(k) || { key: k, issue: row.number, title: titleFor(row), gh: true };
+    it.title ??= titleFor(row);
     it.ghLink = row.url;
     if (labels.includes("needs-human") && !it.ask) {
       it.ask = labels.includes("blocker") ? "blocker" : "decision";
-      it.askAt = row.updatedAt; it.askTitle = row.title; it.askNote = "labelled needs-human on GitHub";
+      it.askAt = row.updatedAt; it.askTitle = titleFor(row); it.askNote = "labelled needs-human on GitHub";
     } else if (!labels.includes("needs-human") && it.ask && row.updatedAt && it.askAt && row.updatedAt > it.askAt) {
       it.ask = null; // the label came off on GitHub after the ask: answered
     }
@@ -205,23 +208,24 @@ function build(events, snap) {
   }
   for (const row of snap.prs || []) {
     openPrs.add(row.number);
-    const issue = issueFromBranch(row.headRefName) || prToIssue.get(row.number);
+    const branchIssue = !row.isCrossRepository && trustedAuthor(row, trust) ? issueFromBranch(row.headRefName) : undefined;
+    const issue = branchIssue || prToIssue.get(row.number);
     const k = issue ? `i${issue}` : `p${row.number}`;
-    const it = items.get(k) || { key: k, issue, title: row.title, gh: true };
-    it.pr = row.number; it.prLink = row.url; it.title ??= row.title;
+    const it = items.get(k) || { key: k, issue, title: titleFor(row), gh: true };
+    it.pr = row.number; it.prLink = row.url; it.title ??= titleFor(row);
     if (it.stage !== "merged") { it.stage = "review"; it.reviewSince ??= row.updatedAt; }
     if (row.isDraft) it.note ??= "draft";
-    if (labelsOf(row).includes("needs-human") && !it.ask) { it.ask = "decision"; it.askAt = row.updatedAt; it.askTitle = row.title; it.askNote = "labelled needs-human on GitHub"; }
+    if (labelsOf(row).includes("needs-human") && !it.ask) { it.ask = "decision"; it.askAt = row.updatedAt; it.askTitle = titleFor(row); it.askNote = "labelled needs-human on GitHub"; }
     items.set(k, it);
   }
   for (const row of snap.merged) {
-    const issue = issueFromBranch(row.headRefName);
+    const issue = trustedAuthor(row, trust) ? issueFromBranch(row.headRefName) : undefined;
     const k = issue ? `i${issue}` : `p${row.number}`;
-    const it = items.get(k) || { key: k, issue, title: row.title };
+    const it = items.get(k) || { key: k, issue, title: titleFor(row) };
     it.pr = row.number; it.prLink = row.url; it.stage = "merged"; it.doneAt = row.mergedAt; it.ask = null;
     items.set(k, it);
   }
-  addOrphans(items, snap, t);
+  addOrphans(items, snap, t, trust);
   // With a full open-issue list, local work whose issue and PR are both gone was closed on GitHub.
   if (snap.issues) for (const it of items.values()) {
     if ((it.stage === "build" || it.stage === "review") && it.issue && !openIssues.has(it.issue) && !(it.pr && openPrs.has(it.pr))) it.stage = "closed";

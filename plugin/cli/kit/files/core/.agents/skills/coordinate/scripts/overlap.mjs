@@ -11,6 +11,7 @@
 // Exit 0: the candidate can start. 1: it waits, and stderr names each clash. 2: a usage or API error. Never a pass.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { trustedAuthor, trustFromRepo } from "../../ask/scripts/github-records.mjs";
 import { gh, pages } from "./agent-files.mjs";
 import { LOCKFILES, generated } from "./pr-size.mjs";
 
@@ -85,10 +86,15 @@ function inFlightArg(value, candidate) {
   return [...new Set(parts)].filter((s) => s !== candidate);
 }
 
+function readModules(repo, n, trust) {
+  const record = JSON.parse(gh(`repos/${repo}/issues/${n}`));
+  if (!trustedAuthor(record, trust)) throw new Error(`issue #${n} was opened by an unapproved account`);
+  return modulesOf(record.body);
+}
+
 /** Each in-flight issue as clashes() reads it, from the API. */
-function readInFlight(repo, numbers) {
+function readInFlight(repo, numbers, base, trust) {
   if (!numbers.length) return [];
-  const base = JSON.parse(gh(`repos/${repo}`)).default_branch;
   if (!base) throw new Error(`GitHub gave no default branch for ${repo}`);
   const branches = new Map();
   for (const { ref } of pages(`repos/${repo}/git/matching-refs/heads`)) {
@@ -96,7 +102,7 @@ function readInFlight(repo, numbers) {
     if (n && numbers.includes(n)) branches.set(n, [...(branches.get(n) ?? []), branch]);
   }
   return numbers.map((n) => {
-    const modules = modulesOf(JSON.parse(gh(`repos/${repo}/issues/${n}`)).body);
+    const modules = readModules(repo, n, trust);
     const files = [];
     let capped = false;
     for (const branch of branches.get(n) ?? []) {
@@ -121,8 +127,10 @@ export function main(argv) {
   let found;
   let candidate;
   try {
-    candidate = { n, modules: modulesOf(JSON.parse(gh(`repos/${repo}/issues/${n}`)).body) };
-    const inFlight = readInFlight(repo, numbers);
+    const repository = JSON.parse(gh(`repos/${repo}`));
+    const trust = trustFromRepo(repository);
+    candidate = { n, modules: readModules(repo, n, trust) };
+    const inFlight = readInFlight(repo, numbers, repository.default_branch, trust);
     const paths = [...(candidate.modules ?? []), ...inFlight.flatMap((i) => [...(i.modules ?? []), ...i.files])];
     found = clashes(candidate, inFlight, generated([...new Set(paths)]));
   } catch (error) {

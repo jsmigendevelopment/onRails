@@ -204,6 +204,18 @@ function readList(path) {
   return data.flat();
 }
 
+// The plan runs from the update skill, the CLI's bundled kit, or the kit repo's scripts folder.
+async function readPlanLists(root, prs, issues) {
+  const installed = import.meta.url.endsWith("/update/scripts/latest.mjs");
+  const bundled = import.meta.url.endsWith("/src/latest.mjs");
+  const path = installed ? "../../ask/scripts" : bundled ? "../kit/files/core/.agents/skills/ask/scripts" : "../.agents/skills/ask/scripts";
+  const helper = new URL(`${path}/github-records.mjs`, import.meta.url);
+  const { checkoutTrust, trustedAuthor } = await import(helper.href);
+  const trust = checkoutTrust(root);
+  const trusted = (record) => trustedAuthor(record, trust);
+  return { prs: prs.filter(trusted), issues: issues.filter(trusted) };
+}
+
 const flag = (argv, name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
 
 /** The command line. Returns the exit code; `line` is always 0. */
@@ -222,6 +234,7 @@ export async function main(argv, env = process.env, log = console.log) {
     try {
       prs = readList(flag(argv, "--prs"));
       if (argv.includes("--issues")) issues = readList(flag(argv, "--issues"));
+      ({ prs, issues } = await readPlanLists(root, prs, issues));
     } catch (error) {
       // Never guess: without the lists we can't tell that no update is already open, so a second one could follow.
       console.error(`latest.mjs: can't read the open pull requests or issues (${error.code ?? error.message}). Pass --prs <file> with GitHub's open list.`);

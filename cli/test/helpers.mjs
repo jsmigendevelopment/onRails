@@ -4,6 +4,7 @@ import { PATH_KEY, checkPath, fakes, ownNode, removeOwnNode, safePath } from "./
 import { after, beforeEach } from "node:test";
 import { chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { basename, join } from "node:path";
 import { hash, toNative, writeFile } from "../src/files.mjs";
 import { storedName } from "../src/kit.mjs";
@@ -141,4 +142,13 @@ export function fakeGh(dir, api, env = {}) {
     env: safeEnv({ REPO: undefined, HEAD_SHA: undefined, FAKE_API: join(dir, "api.json"), FAKE_LOG: log, ...env }, { bins: [join(dir, "bin")] }),
     calls: () => (existsSync(log) ? readFileSync(log, "utf8") : ""),
   };
+}
+
+/** Install the trust scripts alongside the skill a test copies into a fixture checkout. */
+export function copyGitHubTrust(dir) {
+  const path = ".agents/skills/ask/scripts";
+  for (const name of ["trust.mjs", "github-records.mjs", "command-for.mjs"]) {
+    const source = new URL(`../../${path}/${name}`, import.meta.url);
+    put(dir, `${path}/${name}`, readFileSync(fileURLToPath(source), "utf8"));
+  }
 }

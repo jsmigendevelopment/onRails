@@ -2,8 +2,8 @@
 // The local gate only runs the loop's own branches (#131). Before `coordinate` step 6.1 checks out a pull
 // request, run this from your checkout of main:
 //   node own-branch.mjs <n> --repo owner/name
-// It passes when the pull request's branch is in this repo, not a fork; its author has write access or higher;
-// the branch is feat/<issue>-<name> or fix/<issue>-<name>; and that issue has a claim from a login with write
+// It passes when the pull request's branch is in this repo, not a fork; its author is trusted and has write access or higher;
+// the branch is feat/<issue>-<name> or fix/<issue>-<name>; and that issue has a claim from a trusted login with write
 // access or higher, as a whole line in the claim's exact form: "Claimed by <session> at <time> · branch <name>".
 // A Dependabot bump passes too, with no claim (#226): opened by dependabot[bot] from a dependabot/ branch in this
 // repo, every commit Dependabot's and verified, and changing only dependency versions in existing package.json
@@ -18,6 +18,7 @@
 // is checked through the repo's `permissions` instead.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { repoTrust, trustedAuthor } from "../../ask/scripts/github-records.mjs";
 import { AccessUnknown, access, gh, pages, prArgs } from "./agent-files.mjs";
 import { DEPENDABOT, Unsettled, dependabotBump } from "./dependabot-bump.mjs";
 
@@ -52,11 +53,12 @@ function bumpReads(repo, pr, pull) {
 }
 
 /**
- * Pass for the loop's own branch: in `repo`, opened by a writer, and named by a writer's claim on its issue; or a
+ * Pass for the loop's own branch: in `repo`, opened by a writer, and named by a trusted writer's claim on its issue; or a
  * Dependabot bump in `repo`. `commentsOf(issue)` lists that issue's comments; `sort(logins)` returns `{ writers,
- * unchecked }` as agent-files.mjs's access() does; `bump` is what dependabot-bump.mjs reads.
+ * unchecked }` as agent-files.mjs's access() does. `bump` reads evidence for a Dependabot update.
+ * `loadTrust()` reads the owner and approved accounts.
  */
-export function ownBranch(repo, pull, commentsOf, sort, bump) {
+export function ownBranch(repo, pull, commentsOf, sort, bump, loadTrust) {
   const { ref = "", sha, repo: from } = pull.head ?? {};
   const where = from?.full_name;
   if (where?.toLowerCase() !== repo.toLowerCase()) return { pass: false, why: `The branch is in ${where ?? "a repository that's gone"}, not ${repo}. ${ONLY}` };
@@ -67,16 +69,19 @@ export function ownBranch(repo, pull, commentsOf, sort, bump) {
   const opener = author ? sort([author]) : { writers: new Set(), unchecked: new Map() };
   if (opener.unchecked.has(author)) throw new AccessUnknown(opener.unchecked.get(author));
   if (!opener.writers.has(author)) return { pass: false, why: `#${pull.number} was opened by ${author ?? "a deleted account"} without write access. ${ONLY}` };
+  const trust = loadTrust();
+  if (!trustedAuthor(pull, trust)) return { pass: false, why: `#${pull.number} was opened by an account outside the trusted list. ${ONLY}` };
   // The whole line, in the claim's form. Backticks around the branch come as a pair or not at all.
   const claim = new RegExp(`^Claimed by \\S.* at \\S.* · branch (?:${escape(ref)}|\`${escape(ref)}\`)$`);
   const claimers = commentsOf(issue)
+    .filter((c) => trustedAuthor(c, trust))
     .filter((c) => (c.body ?? "").split(/\r?\n/).some((line) => claim.test(line)))
     .map((c) => c.user?.login)
     .filter(Boolean);
   const { writers, unchecked } = sort([...new Set(claimers)]);
   if (!writers.size && unchecked.size) throw new AccessUnknown([...unchecked.values()][0]);
   if (!writers.size) {
-    return { pass: false, why: `No claim comment on #${issue} names ${ref} as a whole claim line from a login with write access. ${ONLY}` };
+    return { pass: false, why: `No claim comment on #${issue} names ${ref} as a whole claim line from a trusted login with write access. ${ONLY}` };
   }
   return { pass: true, why: `${sha}: ${ref} is this loop's branch for #${issue}` };
 }
@@ -90,7 +95,7 @@ export function main(argv) {
   let r;
   try {
     const pull = JSON.parse(gh(`repos/${repo}/pulls/${pr}`));
-    r = ownBranch(repo, pull, (issue) => pages(`repos/${repo}/issues/${issue}/comments`), (logins) => access(repo, logins), bumpReads(repo, pr, pull));
+    r = ownBranch(repo, pull, (issue) => pages(`repos/${repo}/issues/${issue}/comments`), (logins) => access(repo, logins), bumpReads(repo, pr, pull), () => repoTrust(repo, gh));
   } catch (error) {
     // An access check with no answer is an API error, never "no write access": exit 2, so the next sweep retries.
     const why = error instanceof AccessUnknown || error instanceof Unsettled ? error.message : `Couldn't read #${pr} from the API: ${String(error.stderr || error.message).trim()}`;

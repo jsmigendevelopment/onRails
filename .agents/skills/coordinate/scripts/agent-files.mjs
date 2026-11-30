@@ -3,7 +3,7 @@
 // hasn't removed .github/workflows/agent-files.yml yet runs it there too (`--pr`). A pull request that changes the
 // agents' rules, check code or the automation level needs, on Recommended and Hands-on, the
 // `human-approved` label. On Full automation the label doesn't count (agents share the owner's login,
-// so it proves nothing, #103): only the weakening review does, a comment from someone with write access
+// so it proves nothing, #103): only the weakening review does, a comment from a trusted account with write access
 // that is the line
 //   Weakening review: pass @ <full head sha>
 // `gate` also takes that line at an earlier commit when the head is only clean merges of origin/main on top of it, each
@@ -25,6 +25,7 @@
 //        (--packages maps each package.json path to { "base": text, "head": text }; null is a side without the file)
 //        verify-run --runs <json> [the flags above, for the live decision]
 // Exit 0 passes, 1 fails. No dependencies.
+import { repoTrust, trustedAuthor } from "../../ask/scripts/github-records.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
@@ -176,7 +177,7 @@ export function decide({ changed = [], labels = [], stack = "", comments = [], h
   }
   if (full && verdict === "pass") return { pass: true, why: `the weakening review passed at ${head}` };
   if (!full && labels.includes("human-approved")) return { pass: true, why: "the human-approved label" };
-  const need = full ? `a "Weakening review: pass @ ${head || "<head sha>"}" comment from someone with write access (Full automation: the label doesn't count)`
+  const need = full ? `a "Weakening review: pass @ ${head || "<head sha>"}" comment from a trusted account with write access (Full automation: the label doesn't count)`
     : "the human-approved label";
   // `need` marks the one refusal a carried pass can lift (#478): Full, and no verdict at this commit.
   return { pass: false, need: full, why: `These files change the agents' rules or checks, or delete tests, and need ${need}:\n${rules.join("\n")}` };
@@ -349,7 +350,9 @@ function fromApi(repo, pr, expected, stackText) {
   const stack = stackText ?? (existsSync("docs/stack.md") ? readFileSync("docs/stack.md", "utf8") : "");
   const deleted = deletedTests(files);
   const watched = modules.length || deleted.length || changed.some(isProtected) || packageChanges(changed, packages).length;
-  const comments = watched ? pages(`repos/${repo}/issues/${pr}/comments`) : [];
+  const fetched = watched ? pages(`repos/${repo}/issues/${pr}/comments`) : [];
+  const trust = fetched.length ? repoTrust(repo, gh) : null;
+  const comments = trust ? fetched.filter((c) => trustedAuthor(c, trust)) : [];
   const labels = pages(`repos/${repo}/issues/${pr}/labels`).map((l) => l.name);
   // An unchecked voter's pass is dropped; its fail fails the guard (decide, above).
   const voters = [...new Set(comments.filter((c) => verdictOf(c.body, head)).map((c) => c.user?.login).filter(Boolean))];

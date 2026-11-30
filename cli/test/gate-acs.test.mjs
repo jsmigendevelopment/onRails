@@ -228,8 +228,8 @@ test("AC-747-6: WHEN consistency.md is read THEN check 13 runs check-gate-acs.mj
   const checks = consistency.split("\n").filter((l) => /^\d+\. \*\*/.test(l));
   assert.deepEqual(checks.map((l) => Number(l.match(/^\d+/)[0])), Array.from({ length: 13 }, (_, i) => i + 1));
   const check13 = checks[12];
-  assert.match(check13, /node \.agents\/skills\/issues\/scripts\/check-gate-acs\.mjs/);
-  assert.match(check13, /gh issue list --milestone "<name>" --state open --limit 200 --json number,title,body,labels \| node \.agents\/skills\/issues\/scripts\/check-gate-acs\.mjs/);
+  assert.match(check13, /node \.agents\/skills\/issues\/scripts\/check-gate-acs\.mjs --github/);
+  assert.match(check13, /gh issue list --milestone "<name>" --state open --limit 200 --json number,title,body,labels,author \| node \.agents\/skills\/issues\/scripts\/check-gate-acs\.mjs --github/);
   assert.match(check13, /docs\/issues\/\*\.md/);
   assert.match(check13, /exits 1 on a gap, and exits 2/);
   assert.match(check13, /WHEN the input is not on the allowed list THEN it is refused/);

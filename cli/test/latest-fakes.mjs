@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { spawn } from "./child.mjs";
-import { put, safeEnv, tmp } from "./helpers.mjs";
+import { put, safeEnv, tmp, copyGitHubTrust } from "./helpers.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 export const SCRIPT = ".agents/skills/update/scripts/latest.mjs";
@@ -38,6 +38,7 @@ export function project({ kit = "0.7.1", profile, stack } = {}) {
   const dir = tmp("onrails-latest-");
   put(dir, ".onrails.json", JSON.stringify({ kitVersion: kit }));
   put(dir, SCRIPT, readFileSync(join(REPO, SCRIPT), "utf8"));
+  copyGitHubTrust(dir);
   if (profile) put(dir, "docs/profile.toml", profile);
   if (stack) put(dir, "docs/stack.md", stack);
   return dir;

@@ -91,7 +91,7 @@ test("AC-375-2: WHEN the input isn't a list of issues THEN the script exits 2 an
 });
 
 test("AC-375-2: the read-only consistency check runs the size script and reports each issue it names", () => {
-  assert.match(consistency, /gh issue list --milestone "<name>" --state open --limit 200 --json number,title,body,labels \| node \.agents\/skills\/issues\/scripts\/check-issue-size\.mjs/);
+  assert.match(consistency, /gh issue list --milestone "<name>" --state open --limit 200 --json number,title,body,labels,author \| node \.agents\/skills\/issues\/scripts\/check-issue-size\.mjs --github/);
   assert.match(consistency, /node \.agents\/skills\/issues\/scripts\/check-issue-size\.mjs docs\/issues\/\*\.md/);
   assert.match(consistency, /Report each issue it names/);
 });
@@ -164,7 +164,7 @@ test("AC-375-2: WHEN an issue file says Status: done THEN the script skips it", 
 });
 
 test("AC-375-2: the consistency check reads up to 200 issues and its advice fits each gap", () => {
-  assert.match(consistency, /gh issue list --milestone "<name>" --state open --limit 200 --json number,title,body,labels`/);
+  assert.match(consistency, /gh issue list --milestone "<name>" --state open --limit 200 --json number,title,body,labels,author`/);
   assert.match(consistency, /only this pass's open files/);
   assert.match(consistency, /Fix each by adding the missing line, estimate or reason, or by splitting it into child issues/);
 });
