@@ -40,8 +40,9 @@ export function htmlEntryChunks(html: string, scriptsOnly = false): string[] {
 /** `/assets/x.css` stylesheets the HTML links. */
 export function htmlStylesheets(html: string): string[] {
   const out = new Set<string>()
-  for (const [element] of html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)) {
-    const url = /href="\/assets\/([^"]+\.css)"/.exec(element)?.[1]
+  for (const [element] of html.matchAll(/<link(?=[\s/>])[^>]*>/g)) {
+    if (!/\srel\s*=\s*(["'])stylesheet\1/.test(element)) continue
+    const url = /\shref\s*=\s*(["'])\/assets\/([^"']+\.css)\1/.exec(element)?.[2]
     if (url) out.add(url)
   }
   return [...out]

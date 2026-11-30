@@ -39,16 +39,62 @@ const DEV_ONLY_EXCEPTIONS: Record<string, string> = {
   '@img/sharp-win32-arm64': 'Apache-2.0 AND LGPL-3.0-or-later, dev-only via miniflare',
 }
 
-type Listing = Record<string, Array<{ name: string; versions: string[] }>>
+type ListedPackage = { name: string; versions: string[] }
+type Listing = Record<string, ListedPackage[]>
 
-const list = (prod: boolean) =>
-  JSON.parse(
-    execFileSync('pnpm', ['licenses', 'list', '--json', ...(prod ? ['--prod'] : [])], {
-      encoding: 'utf8',
-      shell: process.platform === 'win32',
-      maxBuffer: 64 * 1024 * 1024,
-    }),
-  ) as Listing
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const nonblank = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
+
+function isListedPackage(value: unknown): value is ListedPackage {
+  return (
+    isRecord(value) &&
+    nonblank(value.name) &&
+    Array.isArray(value.versions) &&
+    value.versions.length > 0 &&
+    value.versions.every(nonblank)
+  )
+}
+
+function isListing(value: unknown): value is Listing {
+  return (
+    isRecord(value) &&
+    Object.entries(value).every(
+      ([licence, packages]) =>
+        nonblank(licence) && Array.isArray(packages) && packages.every(isListedPackage),
+    )
+  )
+}
+
+function list(prod: boolean): Listing {
+  const bytes = execFileSync('pnpm', ['licenses', 'list', '--json', ...(prod ? ['--prod'] : [])], {
+    shell: process.platform === 'win32',
+    maxBuffer: 64 * 1024 * 1024,
+  })
+  let text: string
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    console.error('pnpm licenses list returned invalid UTF-8.')
+    process.exit(1)
+  }
+
+  let listing: unknown
+  try {
+    listing = JSON.parse(text)
+  } catch {
+    console.error('pnpm licenses list returned invalid JSON.')
+    process.exit(1)
+  }
+  if (!isListing(listing)) {
+    console.error(
+      'pnpm licenses list returned an invalid listing. Expected licence groups with package names and versions.',
+    )
+    process.exit(1)
+  }
+  return listing
+}
 
 const allowed = (expression: string) => licenceAllowed(expression, ALLOWED)
 
@@ -68,7 +114,7 @@ for (const [licence, packages] of Object.entries(prod))
 for (const [licence, packages] of Object.entries(everything))
   if (!allowed(licence))
     for (const p of packages)
-      if (!DEV_ONLY_EXCEPTIONS[p.name] && !problems.some((x) => x.startsWith(`${p.name}@`)))
+      if (!Object.hasOwn(DEV_ONLY_EXCEPTIONS, p.name) && !problems.some((x) => x.startsWith(`${p.name}@`)))
         problems.push(`${p.name}@${p.versions.join(',')}: ${licence}`)
 
 const shippedNames = new Set(Object.values(prod).flatMap((ps) => ps.map((p) => p.name)))

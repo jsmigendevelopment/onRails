@@ -22,8 +22,8 @@ describe('budgetVerdicts', () => {
     }
   })
 
-  it("fails a zero budget even for a zero measurement", () => {
-    expect(budgetVerdicts([["a", 0, 0]])[0]?.ok).toBe(false)
+  it('fails a zero budget even for a zero measurement', () => {
+    expect(budgetVerdicts([['a', 0, 0]])[0]?.ok).toBe(false)
   })
 
   it('fails when nothing was measured', () => {

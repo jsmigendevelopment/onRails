@@ -45,6 +45,21 @@ describe('licenceAllowed: odd input is refused', () => {
   ])('%j', (expression) => {
     expect(check(expression)).toBe(false)
   })
+
+  it.each(['MIT OR(@@@)', 'MIT OR(GPL-3.0-only)', '(MIT)OR ISC', 'MIT\tOR\tISC'])(
+    'preserves the old gate’s refusal of %j',
+    (expression) => {
+      expect(check(expression)).toBe(false)
+    },
+  )
+
+  it.each(['MIT OR (MIT+)', 'MIT OR @@@'])('refuses malformed %j beside an allowed branch', (expression) => {
+    expect(check(expression)).toBe(false)
+  })
+
+  it('rejects deeply nested groups without overflowing the parser stack', () => {
+    expect(check('('.repeat(10_000) + 'MIT' + ')'.repeat(10_000))).toBe(false)
+  })
 })
 
 describe('hasPackages', () => {

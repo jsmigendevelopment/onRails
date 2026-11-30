@@ -114,6 +114,7 @@ const initialEverywhere = new Set<string>()
 await withServer(async (origin) => {
   for (const [page, budget] of Object.entries(PAGES)) {
     const response = await fetch(origin + page, { headers: { accept: 'text/html' } })
+    if (!response.ok) throw new Error(`${page}: HTTP ${response.status} while fetching the served HTML.`)
     const html = await response.text()
     const roots = htmlEntryChunks(html)
     const css = htmlStylesheets(html)

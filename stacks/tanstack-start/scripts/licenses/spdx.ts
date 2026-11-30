@@ -2,47 +2,57 @@
 // parser does not fully understand is not allowed. AND binds tighter than OR; parentheses group.
 // `WITH` exceptions, `+`, empty text and stray tokens are refused. Used by `check-licenses.ts`.
 
-function tokens(text: string): string[] {
-  return text.match(/\(|\)|[^\s()]+/g) ?? []
-}
+const OPERATOR = /^(?:AND|OR)$/i
+const LICENCE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]*$/
+const MAX_GROUP_DEPTH = 64
 
+/** Checks a compound licence expression using the pack's allow-list. */
 export function licenceAllowed(expression: string, allowed: ReadonlySet<string>): boolean {
-  const list = tokens(expression)
+  const list = expression.match(/\(|\)|[^\s()]+/g) ?? []
+  // The old gate only recognized operators with literal spaces after stripping parentheses.
+  const oldOperators = expression.replace(/[()]/g, '').match(/ (?:AND|OR) /gi) ?? []
+  if (oldOperators.length !== list.filter((token) => OPERATOR.test(token)).length) return false
+  // An allowed OR branch may not hide malformed terms or unsupported SPDX syntax.
+  const valid = list.every(
+    (token) => token === '(' || token === ')' || (LICENCE_ID.test(token) && token.toUpperCase() !== 'WITH'),
+  )
+  if (!valid) return false
   let at = 0
   // Each parser returns undefined on a syntax error; the whole expression is then refused.
   const operator = (word: string) => list[at]?.toUpperCase() === word
-  const or = (): boolean | undefined => {
-    let value = and()
+  const or = (depth: number): boolean | undefined => {
+    let value = and(depth)
     while (value !== undefined && operator('OR')) {
       at++
-      const right = and()
+      const right = and(depth)
       value = right === undefined ? undefined : value || right
     }
     return value
   }
-  const and = (): boolean | undefined => {
-    let value = term()
+  const and = (depth: number): boolean | undefined => {
+    let value = term(depth)
     while (value !== undefined && operator('AND')) {
       at++
-      const right = term()
+      const right = term(depth)
       value = right === undefined ? undefined : value && right
     }
     return value
   }
-  const term = (): boolean | undefined => {
+  const term = (depth: number): boolean | undefined => {
     const token = list[at]
     if (token === undefined) return undefined
     at++
     if (token === '(') {
-      const inner = or()
+      if (depth >= MAX_GROUP_DEPTH) return undefined
+      const inner = or(depth + 1)
       if (list[at] !== ')') return undefined
       at++
       return inner
     }
-    if (token === ')' || ['AND', 'OR', 'WITH'].includes(token.toUpperCase())) return undefined
+    if (token === ')' || OPERATOR.test(token)) return undefined
     return allowed.has(token)
   }
-  const result = or()
+  const result = or(0)
   return result === true && at === list.length
 }
 
