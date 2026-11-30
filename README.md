@@ -22,7 +22,7 @@ Start a new Claude Code session. For other setups, see [Codex](#codex) or [npm](
 | [`/idea`](.agents/skills/idea/SKILL.md) · `$idea` | Start a new app | Plan from pitch to issues. Below Full, you approve the screens before tech work; on Full, the agent picks and sends them in an FYI. |
 | [`/join`](.agents/skills/join/SKILL.md) · `$join` | Set up an existing repo | Map and run the repo, ask questions, then write `AGENTS.md` and `docs/`. |
 | [`/back`](.agents/skills/back/SKILL.md) · `$back` | Start or resume work | See what changed, who's working and what to do first. |
-| [`/afk`](.agents/skills/afk/SKILL.md) · `$afk` | Step away | Set a time, check usage and safety, then keep building until a hard stop. |
+| [`/afk`](.agents/skills/afk/SKILL.md) · `$afk` | Step away | Check usage and safety, then work eligible issues up to the agreed stops. |
 
 Type `/update` (`$update`) to refresh onRails. To run one of the other 27 skills yourself, see the [cheat sheet](guide/cheat-sheet.md#-advanced-run-one-step-yourself).
 
@@ -115,9 +115,9 @@ onRails ships its maker's own preferences. They are a starting point, not the on
 | `[design]` | The look and feel, light or dark, roomy or dense, and how your app's text sounds |
 | `[routing]` | Your model for each tier and each role, and whether to ask before the strongest one |
 
-On every level below Full, the grill shows each pick for you to confirm. On Full, nothing waits: each pick is recorded as an "AI pick, not reviewed" and listed in an FYI. What you say in the session beats the profile. Only two stack packs are ready: TanStack Start, and TanStack Start with an Expo mobile app. For another stack, the agent sets up the same parts by hand. The risk dial and the automation level change who merges, but the review steps stay.
+On every level below Full, the grill shows each pick for you to confirm. On Full, nothing waits: each pick is recorded as an "AI pick, not reviewed" and listed in an FYI. What you say in the session beats the profile. See [Stacks](#-stacks-and-add-ons) for the ready stack packs. The risk dial and the automation level set who merges and when extra reviews run.
 
-**What the profile can't change yet:** the rules in `AGENTS.md` and the skills, such as the writing rules and the review steps. Today you edit those files in your project. `npx onrails update` keeps your edits and puts the kit's new copy next to yours to compare. Layered settings and personal rules, with no kit files to edit, are planned in [#124](https://github.com/jsmigendevelopment/onRails/issues/124). They haven't shipped yet.
+**What the profile can't change yet:** the rules in `AGENTS.md` and the skills, such as the writing rules and the review steps. Today you edit those files in your project. `npx onrails update` keeps your edits and puts the kit's new copy next to yours to compare. [`npx onrails config get`](cli/CLI.md#use-it) shows which layer a profile setting comes from. Personal rules without editing kit files are still planned in [#124](https://github.com/jsmigendevelopment/onRails/issues/124).
 
 **This is not a guarantee.** Agents can still be wrong, even with these rules and checks. You own what you ship.
 
@@ -130,18 +130,18 @@ Plan once. Each step saves to files, so you can stop any time and pick up with `
 | # | Step | What happens | Saved to `docs/` |
 |---|---|---|---|
 | 1 | **Pitch** | You describe the idea in your own words. The agent repeats it in 3 to 5 lines and points out weak spots. | |
-| 2 | **Product grill** | Seven topics cover things people miss. Each round has three questions with suggested answers. Once the main flow is clear, your everyday model draws rough wireframes in the background. You describe the look, then the agent asks to use your strongest model for the full design. You see each screen as it's done. | `vision.md`, `features.md`, `decisions.md`, `wireframes/index.html`, `design.md` |
-| 3 | **MVP** | You pick the one thing that makes the app stand out. | `mvp.md` |
+| 2 | **Product grill** | Seven topics cover things people miss. The default grill asks three questions per round. Once the main flow is clear, your everyday model draws rough wireframes in the background. Below Full, the full design uses your strongest model when available, with your go-ahead if your profile calls for it. On Full, the agent uses the current model. You see each screen as it's done in the default grill. In auto grill, agents hold the screens for the review. | `vision.md`, `features.md`, `decisions.md`, `wireframes/index.html`, `design.md` |
+| 3 | **MVP** | You pick the one thing that makes the app stand out. On Full, auto grill picks the core from your pitch. | `mvp.md` |
 | 4 | **Name** | While the screens finish, you get 5 to 7 names, `git init` and a GitHub repo if you say yes. | |
 | 5 | **You approve the screens** (below Full) | Try the full set as a clickable light and dark prototype. Below Full, the agent asks what to change and starts tech work after you approve. On Full, it records the screens as "AI pick, not reviewed", goes on, and sends the prototype in an FYI. | `decisions.md` |
 | 6 | **Tech grill** | Platform, stack, data, auth, environments, the local checks (no GitHub Actions) and the risk dial. Accept the picks or swap them. | `stack.md`, `architecture.md`, `security-policy.md` |
-| 7 | **Plan** | On the strongest model (below Full, after you approve it), it outlines three passes, cuts the first into steps you can try, and designs the schema and API from the approved screens. A script checks the steps. | `pyramid.md`, `design.md` |
+| 7 | **Plan** | The agent outlines three passes, cuts the first into steps you can try, and designs the schema and API from the screens. A script checks the steps. Below Full, it uses the model your profile sets for the CTO role when available. On Full, it plans on the current model. | `pyramid.md`, `design.md` |
 | 8 | **Issues** | One per step in the current pass. Each says what to try, gives WHEN/THEN checks with IDs, and lists scope limits, dependencies, risks, a lane and a complexity score. A read-only check looks for gaps in the plan. | GitHub issues |
-| 9 | **Keys** | It lists the accounts and keys for the first deploy and helps you set them up in about 10 minutes. | |
-| 10 | **Build loop** | Say "start the loop". The thread you talk to starts the loop in the background and stays free to answer you. Slice 0 sets up the app, the local checks and the test deploy. Then one fresh agent builds each issue, three in flight at most (one on Hands-on). | `state.md`, a line on what to try per merge |
+| 9 | **Keys** | It lists the accounts and keys for the first deploy and helps you set them up. The default stack takes about 10 minutes. | |
+| 10 | **Build loop** | Say "start the loop". The thread you talk to starts the loop in the background and stays free to answer you. Slice 0 sets up the app, the local checks and the test deploy. Then one fresh agent builds each issue, three in flight by default. On Hands-on, you start one builder at a time. | `state.md`, a line on what to try per merge |
 | 11 | **Pass gate** | The loop keeps going. A fresh audit checks the code against the plan and screens. The loop fixes what it finds and does some cleanup. Try it when you can, then the agent plans the next pass. | `pyramid.md` |
 
-**What each pull request goes through:** build → the local gate (every check on the exact commit, from the session) → code review → QA on the preview → security review (risky changes only) → merge the exact commit that was checked → deploy to the test site → smoke test. A failed check goes back to a fresh builder. After two rejected rounds (three for a complex issue), below Full the issue is parked and you're asked. On Full, nothing waits: one more round one step up if the builder has an escalation step left, then the issue is split into smaller ones, with an FYI.
+**What each pull request goes through:** build → the local gate (every check on the exact commit, from the session) → code review → QA on the preview (normal and risky lanes) → security review (risky changes only) → merge the exact commit that was checked → deploy to the test site → smoke test. A failed check goes back to a fresh builder. After two rejected rounds (three for a complex issue), below Full the issue is parked and you're asked. On Full, nothing waits: one more round one step up if the builder has an escalation step left, then the issue is split into smaller ones, with an FYI.
 
 **You control the test site.** The default stack lets you use Cloudflare Access, a password page or open access. Production starts on a “Coming soon” page. You decide when to go live.
 
@@ -160,7 +160,7 @@ If you build the full schema, then the API, then the UI, there’s nothing to tr
 - **The end of pass 3 is "MVP complete" on the test site, not launch.** Going live is your call, whenever you choose.
 - **After the MVP, an hourglass:** the shape turns upside down and widens. Each layer adds new features, each in thin, plus a pass on what's already there, the core every time. Same gate between layers.
 
-**In agile terms**, a step is a user story sliced vertically. A slice is the activity its stories belong to. A pass or a layer is an iteration. The gate is the review, the retro and backlog refinement in one. `features.md` is the backlog. "Done means" in `pyramid.md` is the definition of done. Three in flight is the work-in-progress limit. The kit makes agents follow these rules. [The research behind it](research/agile-flow.md)
+**In agile terms**, a step is a user story sliced vertically. A slice is the activity its stories belong to. A pass or a layer is an iteration. The gate is the review, the retro and backlog refinement in one. `features.md` is the backlog. "Done means" in `pyramid.md` is the definition of done. Three in flight is the default work-in-progress limit. The kit makes agents follow these rules. [The research behind it](research/agile-flow.md)
 
 → [The `pyramid` skill](.agents/skills/pyramid/SKILL.md)
 
@@ -214,7 +214,7 @@ At every risk and automation level, the agent stops and asks before:
 | [`pr-security`](.agents/skills/pr-security/SKILL.md) | Risky lane | A fresh agent reads the diff against `docs/security-policy.md`: access, input, injection, secrets, data exposure, dependencies, abuse and money. |
 | [`qa`](.agents/skills/qa/SKILL.md) | Normal and risky lanes | A fresh agent opens the preview in a real browser. It tries to read and delete another user's data. |
 | Secret scan | Every pull request | gitleaks in the local gate (`pnpm check:merge`). |
-| Agent-file guard | Every pull request | It covers the agents' own rules and the check files (lint, type, test and budget config, check scripts): the list is in [`full.md`](.agents/skills/automation/references/full.md#the-weakening-review). Below Full, such a change can't merge until you add the `human-approved` label. On Full there's no label: a fresh weakening review decides. |
+| Agent-file guard | Every pull request | It covers the agents' own rules and the check files (lint, type, test and budget config, check scripts): the list is in [`full.md`](.agents/skills/automation/references/full.md#the-weakening-review-103). Below Full, such a change can't merge until you add the `human-approved` label. On Full there's no label: a fresh weakening review decides. |
 | Second opinion | Personal data or money | A reviewer from another vendor's model, if you have one. |
 
 ### Code rules that fail the build
@@ -249,7 +249,7 @@ The [`secrets`](.agents/skills/secrets/SKILL.md) skill lists each variable and c
 |---|---|
 | **No force pushes, no pushes to main** | Blocked in the tool: `.claude/settings.json` for Claude Code, `.codex/rules/git-safety.rules` for Codex. Codex rules match only the start of a command, so a `--force` typed after the branch name is left to rule 12 in `AGENTS.md`. |
 | **No silent waiting** | A rate-limited or blocked agent tells you what's blocked and when it resets, then keeps doing other work. |
-| **A few things at a time** | The loop keeps three issues in flight (one on Hands-on), and finishes one before it starts another. Below Full, claimed work that waits on you counts. On Full it doesn't, so the loop keeps building; if everything left waits on you, you get one list of what each item unblocks. `flow.mjs` prints how many merged, how long one took and the longest gap with no merge. |
+| **A few things at a time** | The loop keeps three issues in flight by default. At the limit, it finishes one before starting another. Below Full, claimed work that waits on you counts. On Full it doesn't, so the loop keeps building; if everything left waits on you, you get one list of what each item unblocks. `flow.mjs` prints how many merged, how long one took and the longest gap with no merge. |
 | **Every session starts informed** | A hook gives the session the branch, the last commit and `docs/state.md` before you type. Local files only. |
 | **Pings at three levels** | 🛑 Blocker: now. ⏳ Decision: batched. ℹ️ FYI: never interrupts. A desktop notification, or your phone if you set `NTFY_TOPIC`. |
 
@@ -285,7 +285,7 @@ Each one comes with a recipe. Nothing is installed until a feature needs it.
 
 **How the code is laid out:** one folder per feature. A request goes route → service → database, and features can't reach into each other. That's a rule lint enforces, not a stack choice. See [Guardrails](#-guardrails).
 
-A **stack pack** is that stack already working: configs, the folder skeleton, an example module through every layer, and the checks, previews and deploys as scripts the session runs. At slice 0 the agent pulls it into your project. There are 7 packs: 5 ready, 2 stubs.
+A **stack pack** is that stack already working: configs, the folder skeleton, an example module through every layer, and the checks, previews and deploys as scripts the session runs. At slice 0 the agent pulls it into your project. There are 7 packs: 5 ready, 2 stubs. The five ready entries are four starters and one redirect.
 
 | Pack | Status | What's in it |
 |---|---|---|
@@ -296,6 +296,8 @@ A **stack pack** is that stack already working: configs, the folder skeleton, an
 | [`python-fastapi`](stacks/python-fastapi/PACK.md) · [`unity`](stacks/unity/PACK.md) | Stub | Researched and fact-checked in 2026-11. Not built yet. The agent builds the starter in your project from `PACK.md`. |
 
 No pack for your stack? The agent sets up the same things by hand, and offers to save the result as a new pack.
+
+Go has [code style](guide/code-style-go.md) and [app conventions](guide/app-conventions-go.md) guides and no starter pack.
 
 The `tanstack-start` pack has 7 optional **add-ons**. The tech grill offers them as needed. Without keys, the app still builds and the add-on stays off.
 
@@ -343,11 +345,11 @@ A role's effort is the base. A job's own rule can raise it: a code review never 
 
 <sub>The example models were checked in 2026-11. Pick your own models for each tier.</sub>
 
-- **It asks before it uses the strongest tier.** You can turn the question off in your profile.
+- **Below Full, it asks before it uses the strongest tier.** You can turn the question off in your profile.
 - **Start on the default.** Go up one step only after a failed check or a rejected review, two steps at most: Sonnet to Opus, then more effort. Infrastructure errors don't count against the model.
 - **A reviewer never runs below the builder's effort.**
 
-**Accounts.** More than one Claude or Codex account, like a work one and a personal one? `/idea` and `/join` ask once, walk you through signing each in with its own config folder (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`), and write `[accounts]` in your profile. **It's a fixed split by job or project that you set, never by usage.** onRails never spreads, balances or moves work between Claude accounts to get past a limit. Each app has a home account. At a limit, that app's work waits for its reset, and the session tells you the reset time. If you use Codex, work it can do outside security can go to ChatGPT instead. Why: providers' terms can treat moving work as account rotation, and it puts your accounts at risk. A job for another account gets a ready-to-paste prompt for that account's session. Unattended work starts in a cloud session first (`[sessions] prefer = "cloud"`). `npx onrails accounts` lists them.
+**Accounts.** More than one Claude or Codex account, like a work one and a personal one? Below Full, `/idea` and `/join` ask once, walk you through signing each in with its own config folder (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`), and write `[accounts]` in your profile. **It's a fixed split by job or project that you set, never by usage.** onRails never spreads, balances or moves work between Claude accounts to get past a limit. Each app has a home account. At a limit, that app's work waits for its reset, and the session tells you the reset time. If you use Codex, work it can do outside security can go to ChatGPT instead. Why: providers' terms can treat moving work as account rotation, and it puts your accounts at risk. A job for another account gets a ready-to-paste prompt for that account's session. Unattended work prefers a cloud session (`[sessions] prefer = "cloud"`). `npx onrails accounts` lists them.
 
 → [Job-by-job table](guide/cheat-sheet.md#-model-routing) · [The `routing` skill](.agents/skills/routing/SKILL.md)
 
