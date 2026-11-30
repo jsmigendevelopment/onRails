@@ -163,7 +163,7 @@ test("AC-932-8: the guide names both identities, exact permissions, rulesets and
     /recommend.*fine-grained.*now.*App.*later/i, /selected repositories only/i,
     /Contents\s*\| Read and write/i, /Pull requests\s*\| Read and write/i,
     /Issues\s*\| Read and write/i, /Metadata\s*\| Read/i,
-    /no Administration, Workflows, Secrets, Actions, or repository deletion/i, /90 days or less/i,
+    /no Administration, Secrets, Actions, or repository deletion/i, /no workflow-file access/i, /90 days or less/i,
     /require a pull request/i, /block deletion/i, /block force pushes/i, /bypass/i,
     /one identity per owner/i, /personal login.*off loop machines/i,
     /owner.*`onrails ci local`/i, /credential helpers/i, /SSH keys/i, /other tools/i,
