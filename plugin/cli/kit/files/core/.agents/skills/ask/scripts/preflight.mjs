@@ -14,13 +14,14 @@
 // outside the repo and a local port are made and removed.
 // Exit 0: nothing to fix. 1: something to fix or blocked. 2: a bad flag. No dependencies.
 // The master copy is scripts/preflight.mjs in the kit, with preflight-sys.mjs, preflight-owner.mjs, preflight-layout.mjs,
-// preflight-ci.mjs, preflight-output.mjs and preflight-versions.mjs; sync-skills.mjs copies all seven into the ask skill and the CLI. Before the read, never start it through npx (#182): npx changes PATH
+// preflight-ci.mjs, preflight-identity.mjs, preflight-output.mjs and preflight-versions.mjs. sync-skills.mjs copies them into the ask skill and the CLI. Before the read, never start it through npx (#182): npx changes PATH
 // and which onrails runs, in ways the repo can steer.
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ciWarnings } from "./preflight-ci.mjs";
+import { preflightIdentity } from "./preflight-identity.mjs";
 import { pathOutside, repoLayout, tempBases, tempFolders } from "./preflight-layout.mjs";
 import { aclPaths, loadWinAcls } from "./preflight-owner.mjs";
 import { CLOSED, cause, ladder, machineLines, NO_AWAY, readRecord, recordLine, render, selfFix, shown, TOOLS, UNREAD, unreadNote, warningLines, withRecord } from "./preflight-output.mjs";
@@ -220,8 +221,10 @@ export async function probe(dir, sys = realSys(), given = {}, { bases } = {}) {
     const ok = results.every((r) => r.status !== "fix" && r.status !== "blocked");
     // Workflow files on ci = "local", or Actions on (#133): a warning with its fix, never a failed row. Before the read, files only.
     const warnings = await ciWarnings(dir, sys, read);
+    // Checking the login from the repo uses its authentication context. Before the read, run no new command there.
+    const identity = read ? preflightIdentity(dir, sys) : "unknown";
     return { tool, checkedAt: at, fingerprint: sandboxPrint(dir, tool, sys, pkg, read), ok, read, away: !read && Boolean(away),
-      state: existsSync(join(dir, "docs", "state.md")), unsafe: [...new Set(unsafe)], results, warnings, machine: checkMachine(dir, sys) };
+      state: existsSync(join(dir, "docs", "state.md")), unsafe: [...new Set(unsafe)], results, warnings, identity, machine: checkMachine(dir, sys) };
   } finally {
     temps.remove();
   }

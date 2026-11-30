@@ -17,8 +17,8 @@ const TEMPLATE = join("templates", "research-library");
 // (the Node and package manager row) were split out of it (#195): they go wherever preflight.mjs goes. preflight-owner.mjs also imports
 // procs-sys.mjs, procs-winacl.mjs and procs-store.mjs (#232, #248): it works only because PROCS below ships to the same
 // folders, so a new home for preflight needs those three as well.
-const PREFLIGHT = ["preflight.mjs", "preflight-sys.mjs", "preflight-owner.mjs", "preflight-layout.mjs", "preflight-ci.mjs",
-  "preflight-output.mjs", "preflight-versions.mjs"];
+const PREFLIGHT = ["preflight.mjs", "preflight-sys.mjs", "preflight-owner.mjs", "preflight-layout.mjs", "preflight-ci.mjs", "preflight-identity.mjs",
+  "preflight-output.mjs", "preflight-versions.mjs", "preflight-spawn.mjs", "automation-level.mjs", "identity-profile.mjs"];
 // The process registry ships the same way: the ask skill for agents and the hooks, the CLI for npx onrails ps.
 const PROCS = ["procs.mjs", "procs-sys.mjs", "procs-winacl.mjs", "procs-store.mjs", "procs-path.mjs", "procs-records.mjs", "procs-stop.mjs", "procs-hooks.mjs"];
 /** Each copy as [master, copy], both relative to the repo. */
@@ -31,6 +31,7 @@ export const COPIES = [
   [LIBRARY, join(SRC, "research", "scripts", "research-library.mjs")],
   [LIBRARY, join("cli", "src", "research-library.mjs")],
   ...PREFLIGHT.flatMap((name) => [[join("scripts", name), join(SRC, "ask", "scripts", name)], [join("scripts", name), join("cli", "src", name)]]),
+  [join("scripts", "automation-level.mjs"), join(SRC, "coordinate", "scripts", "automation-level.mjs")],
   ...PROCS.flatMap((name) => [[join("scripts", name), join(SRC, "ask", "scripts", name)], [join("scripts", name), join("cli", "src", name)]]),
   // The insights record format (#329): next to the coordinate skill's writer, and in the CLI for the readers.
   [join("scripts", "insights-record.mjs"), join(SRC, "coordinate", "scripts", "insights-record.mjs")],

@@ -31,6 +31,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { automationLevel } from "./automation-level.mjs";
 import { commandFor } from "./command-for.mjs";
 
 /** Paths that change the agents' rules, the checks, or the automation level the guard reads. */
@@ -133,7 +134,7 @@ const READ = new Set(["read", "triage", "none"]);
 const CONTROL = new RegExp("[\\u0000-\\u001f\\u007f]");
 
 /** The automation level in a docs/stack.md text: "- **Level:** full". Recommended when it's missing. */
-export const level = (stack = "") => stack.match(/\*\*Level:\*\*\s*`?([a-z-]+)/i)?.[1].toLowerCase() ?? "recommended";
+export const level = (stack = "") => automationLevel(stack) ?? "recommended";
 
 /** Every path a pull request touches, from the API's file list: a rename counts both names. */
 export const changedPaths = (files) => files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean));
