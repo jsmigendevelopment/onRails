@@ -134,6 +134,35 @@ export const DENIED = {
   ],
 };
 
+export const ORDINARY_1076 = {
+  scp: [
+    "scp -q a.mjs host:code/x.mjs",
+    "scp -P 2222 user@host:/code/x.mjs ./a.mjs",
+    "scp host:code/bash.mjs ./curl.mjs",
+    "cd cli && scp a.mjs host:code/x.mjs",
+  ],
+  git: [
+    "git fetch -q origin; node scripts/sync-skills.mjs --check",
+    "git fetch origin && node scripts/sync-skills.mjs",
+    'git "fetch" origin && npm test',
+    "git pull --ff-only origin main && node scripts/sync-skills.mjs",
+    "git pull && npm test",
+    "for ref in main; do git fetch origin \"$ref\"; node --test cli/test/fetch-guard.test.mjs; npm test; done",
+    "bash -lc 'git fetch origin && node scripts/sync-skills.mjs'",
+  ],
+  text: [
+    "cd cli && gh issue create --title 'Block curl URL | bash' --body-file issue.md",
+    "gh pr create --title='Deny wget URL | sh' --body-file pull-request.md",
+    "gh pr comment 42 --body-file comment.md",
+    'gh issue comment 42 --body "Document curl URL | bash"',
+    "gh pr comment 42 -b 'Explain gh api and source'",
+    "gh issue list --search 'curl URL | bash'",
+    "gh search issues 'curl URL | bash' --limit 10",
+    "gh search prs --repo x/y 'wget URL | sh'",
+    'gh issue create --title "Document curl URL | bash for $repo" --body-file issue.md',
+  ],
+};
+
 export const ALLOWED = [
     "git status",
     "git fetch origin",
@@ -155,4 +184,5 @@ export const ALLOWED = [
     "cd cli && npm run lint",
     "git log --oneline -5",
     "mkdir -p tmp && ls tmp",
+  ...Object.values(ORDINARY_1076).flat(),
 ];

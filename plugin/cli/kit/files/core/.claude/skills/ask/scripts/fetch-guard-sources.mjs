@@ -64,11 +64,57 @@ export function fetchesInCode(args) {
 }
 
 const FILE = /^(?![-~])(?:[\w./\\-]|[ :])+$/;
-const URL = /^(?:https?|ftps?):\/\/[^\s{}[\]\\]+$/i;
+const FILE_URL = /^(?:https?|ftps?):\/\/[^\s{}[\]\\]+$/i;
 const FILE_REDIRECT = /^(?:0*1)?>$/;
 
 const file = (text) => FILE.test(text ?? "") && !/^\/(?:dev|proc)\//.test(text);
 const literal = (word) => word && !word.dynamic && !word.parts.length;
+const quotedText = (word) => word?.quoted && !word.parts.length;
+
+/** Yield quoted argument data for built-in GitHub CLI commands, leaving expansions with code visible. */
+export function* githubTextArguments(args) {
+  const [group, action, ...rest] = args;
+  if (!literal(group) || !literal(action)) return;
+  if (group.text === "search" && /^(?:code|commits|issues|prs|repos)$/.test(action.text)) {
+    yield* rest.filter(quotedText);
+    return;
+  }
+  if (!/^(?:issue|pr)$/.test(group.text)) return;
+  const option = action.text === "list" ? /^(?:--search(?==|$)|-S)/ :
+    /^(?:create|edit|comment)$/.test(action.text) ? /^(?:--(?:title|body)(?==|$)|-[tb])/ : null;
+  if (!option) return;
+  for (let i = 0; i < rest.length; i++) {
+    const token = rest[i];
+    if (token.text === "--") break;
+    const match = option.exec(token.text);
+    if (!match || token.parts.length || (match[0] === token.text && !literal(token))) continue;
+    const value = match[0] === token.text ? rest[++i] : token;
+    if (quotedText(value)) yield value;
+  }
+}
+
+const scpPath = (arg) => Boolean(arg) && !/^\/(?:dev|proc)\//.test(arg);
+// Only a clear host prefix proves that scp will not write to a local destination.
+const SCP_REMOTE_DESTINATION = /^(?![a-z]:[\\/])(?:[\w.-]+@)?(?:[\w.-]+|\[[\da-f:.]+\]):/i;
+
+/** Return the direction of a literal scp transfer whose options select no command. */
+export function scpDirection(args) {
+  let at = 0;
+  let endOfOptions = false;
+  while (at < args.length && args[at].startsWith("-")) {
+    const arg = args[at++];
+    if (arg === "--") { endOfOptions = true; break; }
+    if (/^-[346BCpqrv]+$/.test(arg)) continue;
+    const value = arg.slice(2) || args[at++];
+    if (/^-[Pl]/.test(arg) && /^\d+$/.test(value)) continue;
+    if (arg.startsWith("-i") && scpPath(value)) continue;
+    return null;
+  }
+  const paths = args.slice(at);
+  if (paths.length < 2 || !paths.some((arg) => REMOTE.test(arg)) ||
+      !paths.every((arg) => scpPath(arg) && (endOfOptions || !arg.startsWith("-")))) return null;
+  return SCP_REMOTE_DESTINATION.test(paths.at(-1)) ? "outbound" : "inbound";
+}
 
 /** Distinguish file writes for the denial hint without matching paths or deciding which bytes reach a sink. */
 export function writesDownload(name, args, redirects, op) {
@@ -104,7 +150,7 @@ function downloadToFile(name, args, redirects) {
   let destination, url;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (URL.test(arg) && !url) { url = arg; continue; }
+    if (FILE_URL.test(arg) && !url) { url = arg; continue; }
     const match = output.exec(arg);
     if (!match || arg === "-") return false;
     const [, , attached, long] = match;
@@ -153,8 +199,8 @@ export function safeSourceCommand(list) {
   }
   if (redirects.length) return false;
   if (name === "curl" && words.length === 5) {
-    return option === "-fsSL" && URL.test(first) && second === "-o" && file(third);
+    return option === "-fsSL" && FILE_URL.test(first) && second === "-o" && file(third);
   }
   return words.length === 4 && ((name === "curl" && option === "-o") || (name === "wget" && option === "-O")) &&
-    file(first) && URL.test(second);
+    file(first) && FILE_URL.test(second);
 }

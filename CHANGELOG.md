@@ -10,6 +10,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - **The coordinator can run the full kit check on one exact commit (#996).** The gate builds in a private checkout, runs timing tests serially, and reports reviewed baseline failures by name.
 - **Risky-lane reviews use the issue’s security scope (#993).** Write a threat list before building, self-attack the diff before opening the pull request, and split security issues at independent entry points. Regressions, bypasses of an issue claim, weakened tests and broken checks block. File other findings at the parent issue’s priority.
 
+### Fixed
+
+- The command guard allows ordinary `scp` copies, repo checks after `git fetch` or `git pull`, and command mentions in GitHub titles, bodies and searches (#1076).
+
 ## [0.7.6] - 2026-11-30
 
 ### Fixed

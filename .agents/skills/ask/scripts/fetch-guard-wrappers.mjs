@@ -1,5 +1,7 @@
 // Options that select a command from a string (for example env -S) are intentionally
 // absent. The guard cannot identify the command or its arguments in those forms.
+import { isEncodedSwitch } from "./fetch-guard-sources.mjs";
+
 const WRAPPERS = {
   env: {
     flags: "i0v", longFlags: "ignore-environment null debug list-signal-handling",
@@ -96,4 +98,65 @@ export function executableIndex(tokens, wrappers) {
     }
   }
   return at;
+}
+
+const literal = (token) => !token.dynamic && !token.parts.length;
+const word = (text) => ({ text, parts: [], dynamic: false, quoted: true });
+const unreadable = () => { throw new Error("Unsupported shell options"); };
+
+const PS_VALUES = /^-(?:executionpolicy|ep|inputformat|outputformat|version|workingdirectory|windowstyle|configurationname|settingsfile)$/;
+const PS_COMMAND = /^-(?:c|co|com|comm|comma|comman|command|commandwithargs|cwa)(?::|$)/;
+const PS_FLAGS = /^-(?:nologo|nol|noprofile|nop|noninteractive|noni|noexit|noe|sta|mta|login|interactive|help|h|\?|v|version)$/;
+const SHELL_FLAGS = /^[+-][abcefhiklmnoprstuvxBDEHNPTO]+$/;
+const SHELL_LONG_FLAGS = /^--(?:debugger|dump-po-strings|dump-strings|help|login|noprofile|norc|posix|restricted|verbose|version|no-config|no-execute|interactive|private)$/;
+
+// PowerShell reads a switch under a "-", en dash, em dash or horizontal bar, and on Windows under a "/" too.
+const PS_DASH = /^[\u2010-\u2015\u2212]/;
+const PS_SLASH_SWITCH = /^\/[a-z?]+(?::|$)/i;
+const POWERSHELL = /^(?:pwsh|powershell)$/;
+
+function powershellOptions(args) {
+  for (let i = 0; i < args.length; i++) {
+    const given = args[i].text;
+    // A path such as /tmp/x.ps1 is a script file, not a switch.
+    if (given.startsWith("/") && !PS_SLASH_SWITCH.test(given)) return {};
+    const text = given.replace(PS_DASH, "-").replace(/^\//, "-").toLowerCase();
+    if (!text.startsWith("-") || /^(?:--?|-f|-file)$/.test(text)) return {};
+    if (!literal(args[i])) unreadable();
+    if (isEncodedSwitch(given)) return { encoded: true };
+    if (PS_COMMAND.test(text)) {
+      const colon = text.indexOf(":");
+      const code = colon >= 0 ? [word(args[i].text.slice(colon + 1)), ...args.slice(i + 1)] : args.slice(i + 1);
+      return { code };
+    }
+    if (PS_FLAGS.test(text)) continue;
+    if (!PS_VALUES.test(text) || !args[++i]) unreadable();
+  }
+  return {};
+}
+
+/** Read a shell invocation's inline code or encoded-command switch. */
+export function shellOptions(name, args) {
+  if (POWERSHELL.test(name)) return powershellOptions(args);
+  let wantsCode = false;
+  let at = 0;
+  for (; at < args.length; at++) {
+    const { text } = args[at];
+    if (name === "cmd" && /^\/[ck]$/i.test(text)) return { code: args.slice(at + 1) };
+    if (name === "cmd" && /^\/(?:[asqud]|[efv]:(?:on|off))$/i.test(text)) continue;
+    if (text === "--") { at++; break; }
+    if (text === "-" || !/^[+-]/.test(text)) break;
+    if (!literal(args[at])) unreadable();
+    if (/^--(?:rcfile|init-file|startup-file)(?:=.+)?$/.test(text)) {
+      if (!text.includes("=") && !args[++at]) unreadable();
+      continue;
+    }
+    if (text === "--command") return { code: args.slice(at + 1, at + 2) };
+    if (SHELL_LONG_FLAGS.test(text)) continue;
+    if (!SHELL_FLAGS.test(text)) unreadable();
+    if (text[0] === "-" && text.includes("c")) wantsCode = true;
+    // An option name follows -o/-O, including after -c in a combined option.
+    if (/[oO]$/.test(text) && args[at + 1]) at++;
+  }
+  return wantsCode ? { code: args.slice(at, at + 1) } : {};
 }

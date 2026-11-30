@@ -21,12 +21,13 @@ function checkDepth(depth) {
 }
 
 class Reader {
-  constructor(text, powershell, allowControls) {
+  constructor(text, powershell, allowControls, offset) {
     this.text = text;
     this.powershell = powershell;
     this.allowControls = allowControls;
     this.at = 0;
     this.sawComment = false;
+    this.offset = offset;
   }
 
   get char() { return this.text[this.at]; }
@@ -151,7 +152,10 @@ class Reader {
       if (item.op.endsWith("-")) line = line.replace(/^\t+/, "");
       if (line === marker) {
         item.body = lines.join("\n");
-        if (!quoted && item.body) item.word.parts = new Reader(item.body, false, this.allowControls).word(depth, "body").parts;
+        if (!quoted && item.body) {
+          const { parts, dynamic } = new Reader(item.body, false, this.allowControls).word(depth, "body");
+          Object.assign(item.word, { parts, dynamic });
+        }
         return;
       }
       // With an unquoted marker, Bash joins these lines before checking the delimiter.
@@ -165,6 +169,7 @@ class Reader {
   word(depth, mode = "", atHead = false) {
     const start = this.at;
     const word = { text: "", parts: [], dynamic: false, quoted: false, powershell: this.powershell };
+    if (!this.powershell && this.char === "~") word.tilde = true;
     const body = mode === "body";
     while (this.at < this.text.length) {
       const c = this.char;
@@ -188,6 +193,9 @@ class Reader {
     if (start === this.at) unreadable();
     // The test builtin has no closing bracket in its executable word.
     if (this.allowControls && word.text === "[" && !word.parts.length) word.dynamic = false;
+    if (this.offset !== undefined) {
+      word.span = { start: this.offset + start, end: this.offset + this.at };
+    }
     return word;
   }
 
@@ -235,14 +243,21 @@ class Reader {
       word.parts.push({ kind: "sub", list: this.backticks(depth) });
     } else if (this.char === "$") {
       const variable = this.match(NAME);
-      if (variable) { word.text += variable; word.dynamic = true; }
-      else if (this.starts("${")) unreadable();
+      if (variable) {
+        this.markExpansion(word, variable);
+        word.text += variable;
+      } else if (this.starts("${")) unreadable();
       else return false;
     } else {
-      if (bare && !this.powershell && "*?[{".includes(this.char ?? " ")) word.dynamic = true;
+      if (bare && !this.powershell && "*?[{".includes(this.char ?? " ")) this.markExpansion(word);
       return false;
     }
     return true;
+  }
+
+  markExpansion(word, variable) {
+    word.dynamic = true;
+    (word.expansions ??= []).push({ at: word.text.length, variable });
   }
 
   group(word, atHead) {
@@ -267,8 +282,8 @@ class Reader {
 }
 
 /** Parse the command text and retain groups, substitutions, pipelines and redirects for inspection. */
-export function readShell(text, powershell, allowControls) {
-  const reader = new Reader(text, powershell, allowControls);
+export function readShell(text, powershell, allowControls, offset) {
+  const reader = new Reader(text, powershell, allowControls, offset);
   const list = reader.list(0);
   return { list, sawComment: reader.sawComment };
 }
