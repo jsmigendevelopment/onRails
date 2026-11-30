@@ -105,14 +105,14 @@ test("AC-927-4: session investigation and recovery guidance stays within a separ
   assert.match(skill, /The following steps belong to a separate owner-led incident response/);
 });
 
-test("AC-927-3: after filing ask the owner each time before hiding or deleting, then verify by ID", () => {
-  assert.match(skill, /Ask even on Full automation/);
-  assert.match(skill, /After the owner confirms filing is complete, ask for permission to hide or delete the comment\. Ask each time, for each comment\. Only with that permission:/);
-  assert.match(skill, /Hide the comment or delete it directly, as the owner said for that comment\. Hiding first is not required/);
-  assert.match(skill, /Stop after the authorized action is verified/);
-  assert.match(skill, /Verify hiding or deletion through GitHub using the recorded comment ID/);
+test("AC-927-3: the owner hides or deletes each comment and the agent verifies by comment ID", () => {
+  assert.match(skill, /\*\*The owner hides or deletes, you verify\.\*\*/);
+  assert.match(skill, /Hiding or deleting a comment is the owner's own step, for each comment/);
+  assert.match(skill, /Never hide or delete it yourself\. On Full, the step stays the owner's/);
+  assert.match(skill, /After the owner says they hid or deleted a comment, verify it through GitHub using the recorded comment ID/);
+  assert.match(skill, /confirm the comment is gone, since a hidden comment can still be read/);
   assert.match(skill, /A failed access check leaves the action unverified/);
-  assert.match(skill, /Keep the action pending if authorization or verification is missing/);
+  assert.match(skill, /Keep it pending until the owner says it is done and the check passes/);
 });
 
 test("AC-927-5: the cheat sheet lists report-abuse for Claude Code and Codex", () => {
