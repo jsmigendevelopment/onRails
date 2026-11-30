@@ -55,7 +55,7 @@ Read each sentence and ask: if I delete it, does the agent act any differently? 
 
 `.agents/skills/<name>/` is the master. `.claude/skills/` is a copy. Never edit the copy.
 
-- **In the kit repo:** run `node scripts/sync-skills.mjs`, then `cd cli && npm run bundle && npm test`. Commit both copies and `plugin/`. Then `node scripts/sync-skills.mjs --check` must pass, run from the session before the pull request. `CONTRIBUTING.md` has the rest.
+- **In the kit repo:** run `node scripts/sync-skills.mjs`, then follow the near-change checks in `build` step 10. Commit both copies and `plugin/`. `CONTRIBUTING.md` has the rest.
 - **In an app:** copy `.agents/skills` over `.claude/skills`. `npx onrails doctor` checks that they match, and `doctor --fix` copies them. A change to `AGENTS.md`, `.agents/` or `.claude/` gets the weakening review, and below Full the person's `human-approved` label too (`coordinate`, Rules).
 - **Fixed a kit skill inside an app?** The kit should get the fix too. Draft an issue for the kit (see "Retro" in `back`).
 - **A new skill in the kit:** add it to the skills list in `AGENTS.md`, the skill count and table in `README.md`, the cheat sheet if a person might type it, and a `CHANGELOG.md` line.

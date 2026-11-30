@@ -23,7 +23,7 @@ function stringEnd(text, start, quote) {
  * strings. An import inside a comment or a string is then never read as one, and an import() of a template literal
  * has no fixed path to follow. An unterminated comment ends at the end of the file.
  */
-function blank(text) {
+export function maskModuleText(text) {
   const strings = [];
   const parts = [];
   // Where the last string of each kind failed to close. Another start before it cannot close either, so the scan never
@@ -65,7 +65,7 @@ function blank(text) {
 
 /** The paths a file imports: `import`, `export ... from`, `require()` and `import()` with a plain string. */
 export function specifiers(text) {
-  const { code, strings } = blank(text);
+  const { code, strings } = maskModuleText(text);
   const found = new Set();
   for (const pattern of [FROM, CALL]) for (const m of code.matchAll(pattern)) found.add(strings[Number(m[1])]);
   return [...found];

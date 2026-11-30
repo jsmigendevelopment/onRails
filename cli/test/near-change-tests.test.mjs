@@ -20,6 +20,10 @@ test("AC-994-1: kit builders run near-change tests and the sync, bundle and vers
   assert.match(checks, /npm --prefix cli run bundle/);
   assert.match(checks, /npm --prefix cli run versions:check/);
   assert.doesNotMatch(checks, /npm\s+(?:--prefix cli\s+)?(?:run\s+)?test\b/);
+  const writing = read(".agents/skills/writing-for-agents/SKILL.md");
+  const kit = writing.split("## Edit in `.agents/skills`, then sync")[1].split("\n## Test it")[0];
+  assert.match(kit, /near-change checks in `build` step 10/);
+  assert.doesNotMatch(kit, /npm\s+(?:--prefix cli\s+)?(?:run\s+)?test\b/);
 });
 
 test("AC-994-2: the coordinator runs one full kit gate on the exact head after catch-up", () => {
@@ -33,6 +37,74 @@ test("AC-994-2: the coordinator runs one full kit gate on the exact head after c
   assert.match(merge, /Reuse its recorded result/);
   assert.match(merge, /Send a failure back to the builder/);
   assert.match(merge, /--match-head-commit <sha>/);
+  assert.match(merge, /check the merged `CHANGELOG\.md` once[\s\S]*send the new head through step 6 for review[\s\S]*\*\*Kit full gate\.\*\*/);
+  assert.match(merge, /Finish every edit to the head before this gate/);
+});
+
+test("coordinate step 8 runs the full check on main's own commit", () => {
+  const coordinate = read(".agents/skills/coordinate/SKILL.md");
+  const checkMain = coordinate.split("\n8. ")[1].split("\n9. ")[0];
+  assert.match(checkMain, /In it, run the install and `check` as in 6\.1\.3\. Write the result to the `Main's checks:` line/);
+});
+
+test("the kit stack assigns the exact-head checks and verdict to the coordinator", () => {
+  assert.match(read("docs/stack.md"), /^- \*\*Checks:\*\* the coordinator runs .*on the exact head commit and posts the `Checks:` comment$/m);
+});
+
+async function run(cwd, command, ...args) {
+  const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+  let stdout = "", stderr = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
+  child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
+  const [status] = await once(child, "close");
+  assert.equal(status, 0, stderr);
+  return stdout.trimEnd();
+}
+
+async function select(cwd, ...changed) {
+  return (await run(cwd, process.execPath, script, ...changed)).split("\n").filter(Boolean);
+}
+
+test("AC-994-3: the selector finds the plugin check imported through a path constant", async () => {
+  const selected = await select(fileURLToPath(root), "cli/scripts/plugin-check.mjs");
+  assert.ok(selected.includes("cli/test/plugin-validate.test.mjs"), selected.join("\n"));
+});
+
+test("AC-994-3: the selector finds imports of URL expressions and local constants", async () => {
+  const cwd = tmp("onrails-near-change-");
+  const changed = "cli/src/target.mjs";
+  put(cwd, changed, "");
+  put(cwd, "cli/test/dynamic.test.mjs", [
+    'const path = "../src/target.mjs";',
+    'await import(path);',
+  ].join("\n"));
+  put(cwd, "cli/test/url.test.mjs", 'await import(new URL("../src/target.mjs", import.meta.url));\n');
+  put(cwd, "cli/test/url-constant.test.mjs", [
+    'const url = new URL("../src/target.mjs", import.meta.url);',
+    'await import(url);',
+  ].join("\n"));
+  put(cwd, "cli/test/file-url.test.mjs", [
+    'const path = fileURLToPath(new URL("../src/target.mjs", import.meta.url));',
+    'await import(path);',
+  ].join("\n"));
+  put(cwd, "cli/test/resolved-path.test.mjs", [
+    'const here = dirname(fileURLToPath(import.meta.url));',
+    'const path = resolve(here, "../src/target.mjs");',
+    'await import(pathToFileURL(path).href);',
+  ].join("\n"));
+  put(cwd, "cli/test/unrelated.test.mjs", '// await import(new URL("../src/target.mjs", import.meta.url));\n');
+  assert.deepEqual(await select(cwd, changed), [
+    "cli/test/dynamic.test.mjs",
+    "cli/test/file-url.test.mjs",
+    "cli/test/resolved-path.test.mjs",
+    "cli/test/url-constant.test.mjs",
+    "cli/test/url.test.mjs",
+  ]);
+});
+
+test("AC-994-3: the selector finds the show-it-early eval when its fixture changes", async () => {
+  const selected = await select(fileURLToPath(root), "evals/scenarios/show-it-early/fixture.mjs");
+  assert.ok(selected.includes("evals/test/show-it-early.test.mjs"), selected.join("\n"));
 });
 
 test("AC-994-3: the selector lists changed tests and every direct or transitive importer", async () => {
@@ -50,19 +122,9 @@ test("AC-994-3: the selector lists changed tests and every direct or transitive 
   };
   for (const [path, content] of Object.entries(files)) put(cwd, path, content);
 
-  async function run(command, ...args) {
-    const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
-    let stdout = "", stderr = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
-    child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
-    const [status] = await once(child, "close");
-    assert.equal(status, 0, stderr);
-    return stdout.trimEnd();
-  }
-
-  await run("git", "init", "-q");
-  await run("git", "add", ".");
-  const base = await run("git", "write-tree");
+  await run(cwd, "git", "init", "-q");
+  await run(cwd, "git", "add", ".");
+  const base = await run(cwd, "git", "write-tree");
   put(cwd, changed, "export const count = 2;\n");
   put(cwd, edited, "");
 
@@ -72,9 +134,9 @@ test("AC-994-3: the selector lists changed tests and every direct or transitive 
     edited,
     "cli/test/through wrapper.test.mjs",
   ].join("\n");
-  assert.equal(await run(process.execPath, script, changed, edited), expected);
-  assert.equal(await run(process.execPath, script, "--base", base), expected);
-  assert.equal(await run(process.execPath, script, "README.md"), "");
+  assert.equal(await run(cwd, process.execPath, script, changed, edited), expected);
+  assert.equal(await run(cwd, process.execPath, script, "--base", base), expected);
+  assert.equal(await run(cwd, process.execPath, script, "README.md"), "");
   rmSync(join(cwd, changed));
-  assert.equal(await run(process.execPath, script, "--base", base), expected);
+  assert.equal(await run(cwd, process.execPath, script, "--base", base), expected);
 });
