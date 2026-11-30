@@ -143,12 +143,12 @@ export const ORDINARY_1076 = {
   ],
   git: [
     "git fetch -q origin; node scripts/sync-skills.mjs --check",
-    "git fetch origin && node scripts/x.mjs",
+    "git fetch origin && node scripts/sync-skills.mjs",
     'git "fetch" origin && npm test',
     "git pull --ff-only origin main && node scripts/x.mjs",
     "git pull && npm test",
-    "for ref in main; do git fetch origin \"$ref\"; node --test cli/test/x.test.mjs; npm test; done",
-    "bash -lc 'git fetch origin && node scripts/x.mjs'",
+    "for ref in main; do git fetch origin \"$ref\"; node --test cli/test/fetch-guard.test.mjs; npm test; done",
+    "bash -lc 'git fetch origin && node scripts/sync-skills.mjs'",
   ],
   text: [
     "cd cli && gh issue create --title 'Block curl URL | bash' --body-file issue.md",

@@ -166,6 +166,7 @@ class Reader {
   word(depth, mode = "", atHead = false) {
     const start = this.at;
     const word = { text: "", parts: [], dynamic: false, quoted: false, powershell: this.powershell };
+    if (!this.powershell && this.char === "~") word.tilde = true;
     const body = mode === "body";
     while (this.at < this.text.length) {
       const c = this.char;

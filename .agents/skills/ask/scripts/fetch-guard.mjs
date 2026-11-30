@@ -2,8 +2,8 @@
 import { readSync } from "node:fs";
 import { safeFetchOutput } from "./fetch-guard-filters.mjs";
 import { readShell } from "./fetch-guard-shell.mjs";
-import { fetchesInCode, githubTextArguments, isEncodedSwitch, plainScpTransfer, rawSources, safeSourceCommand, sourceType, standaloneSourceCommand, writesDownload } from "./fetch-guard-sources.mjs";
-import { executableIndex, program } from "./fetch-guard-wrappers.mjs";
+import { fetchesInCode, githubTextArguments, rawSources, safeSourceCommand, scpDirection, separatedGitFetch, sourceType, standaloneSourceCommand, trackedExecutionTargets, writesDownload } from "./fetch-guard-sources.mjs";
+import { executableIndex, interpreterOptions, program, shellOptions } from "./fetch-guard-wrappers.mjs";
 
 const COMMAND_LIMIT = 64 * 1024;
 const INPUT_LIMIT = 4 * COMMAND_LIMIT;
@@ -72,60 +72,6 @@ function parsedCommand(command, allowControls) {
 }
 
 const literal = (token) => !token.dynamic && !token.parts.length;
-const PS_VALUES = /^-(?:executionpolicy|ep|inputformat|outputformat|version|workingdirectory|windowstyle|configurationname|settingsfile)$/;
-const PS_COMMAND = /^-(?:c|co|com|comm|comma|comman|command|commandwithargs|cwa)(?::|$)/;
-const PS_FLAGS = /^-(?:nologo|nol|noprofile|nop|noninteractive|noni|noexit|noe|sta|mta|login|interactive|help|h|\?|v|version)$/;
-const SHELL_FLAGS = /^[+-][abcefhiklmnoprstuvxBDEHNPTO]+$/;
-const SHELL_LONG_FLAGS = /^--(?:debugger|dump-po-strings|dump-strings|help|login|noprofile|norc|posix|restricted|verbose|version|no-config|no-execute|interactive|private)$/;
-
-// PowerShell reads a switch under a "-", en dash, em dash or horizontal bar, and on Windows under a "/" too.
-const PS_DASH = /^[\u2010-\u2015\u2212]/;
-const PS_SLASH_SWITCH = /^\/[a-z?]+(?::|$)/i;
-
-function powershellOptions(args) {
-  for (let i = 0; i < args.length; i++) {
-    const given = args[i].text;
-    // A path such as /tmp/x.ps1 is a script file, not a switch.
-    if (given.startsWith("/") && !PS_SLASH_SWITCH.test(given)) return {};
-    const text = given.replace(PS_DASH, "-").replace(/^\//, "-").toLowerCase();
-    if (!text.startsWith("-") || text === "-" || text === "--" || /^-(?:f|file)$/.test(text)) return {};
-    if (!literal(args[i])) fail();
-    if (isEncodedSwitch(given)) return { encoded: true };
-    if (PS_COMMAND.test(text)) {
-      const colon = text.indexOf(":");
-      const code = colon >= 0 ? [word(args[i].text.slice(colon + 1)), ...args.slice(i + 1)] : args.slice(i + 1);
-      return { code };
-    }
-    if (PS_FLAGS.test(text)) continue;
-    if (!PS_VALUES.test(text) || !args[++i]) fail();
-  }
-  return {};
-}
-
-function shellOptions(name, args) {
-  if (POWERSHELL.test(name)) return powershellOptions(args);
-  let wantsCode = false;
-  let at = 0;
-  for (; at < args.length; at++) {
-    const { text } = args[at];
-    if (name === "cmd" && /^\/[ck]$/i.test(text)) return { code: args.slice(at + 1) };
-    if (name === "cmd" && /^\/(?:[asqud]|[efv]:(?:on|off))$/i.test(text)) continue;
-    if (text === "--") { at++; break; }
-    if (text === "-" || !/^[+-]/.test(text)) break;
-    if (!literal(args[at])) fail();
-    if (/^--(?:rcfile|init-file|startup-file)(?:=.+)?$/.test(text)) {
-      if (!text.includes("=") && !args[++at]) fail();
-      continue;
-    }
-    if (text === "--command") return { code: args.slice(at + 1, at + 2) };
-    if (SHELL_LONG_FLAGS.test(text)) continue;
-    if (!SHELL_FLAGS.test(text)) fail();
-    if (text[0] === "-" && text.includes("c")) wantsCode = true;
-    // An option name follows -o/-O, including after -c in a combined option.
-    if (/[oO]$/.test(text) && args[at + 1]) at++;
-  }
-  return wantsCode ? { code: args.slice(at, at + 1) } : {};
-}
 
 function commandWords(words) {
   const [first, second, ...rest] = words;
@@ -153,13 +99,19 @@ function scriptOffset(code, script, text) {
 function inspectScripts(name, args, redirects, state, depth) {
   const shell = SHELLS.test(name);
   const interpreter = INTERPRETERS.test(name);
+  const source = name === "." || name === "source";
   const ps = POWERSHELL.test(name) || /^(?:iex|invoke-expression)$/.test(name);
-  const { code, encoded } = shell ? shellOptions(name, args) : { code: EXPRESSIONS.test(name) ? args : null };
+  const { code, encoded, opaque, targets = [] } = shell ? shellOptions(name, args) :
+    interpreter ? interpreterOptions(name, args) : source ? { targets: args.slice(0, 1) } :
+    { code: EXPRESSIONS.test(name) ? args : null };
   if (encoded) state.decode = true;
-  if (shell || interpreter || name === "." || name === "source") {
-    // Inline shell code is parsed below, where a metadata path used as data stays data.
-    state.gitMetadataExecution ||= args.some((arg) => !code?.includes(arg) && GIT_METADATA_PATH.test(arg.text)) ||
-      redirects.some(({ op, word }) => /^0*<(?:>)?$/.test(op) && GIT_METADATA_PATH.test(word.text));
+  if (EXPRESSIONS.test(name) || code?.some((arg) => !literal(arg))) state.unverifiedExecution = true;
+  if (shell || interpreter || source) {
+    const inputs = redirects.filter(({ op }) => /^0*<(?:>)?$/.test(op)).map(({ word }) => word);
+    const paths = [...targets, ...inputs];
+    state.gitMetadataExecution ||= paths.some(({ text }) => GIT_METADATA_PATH.test(text));
+    state.executionTargets.push(...paths);
+    if (opaque || encoded || (!code?.length && !paths.length)) state.unverifiedExecution = true;
   }
   // Code built at run time cannot be read, so eval and iex of it are refused.
   if (EXPRESSIONS.test(name) && args.some((arg) => !literal(arg))) state.unreadableScript = true;
@@ -186,18 +138,7 @@ function omitRaw(state, token) {
   if (token.span) state.omissions.push(token.span);
 }
 
-function plainTransfer(head, name, args, texts, command, state) {
-  if (head?.text !== name || !literal(head)) return false;
-  if (command.redirects.length || command.op.startsWith("|")) return false;
-  // Git fetch status is not a downloaded script. Retain all other source evidence.
-  if (name === "git" && [";", "\n", "&&", "||"].includes(command.op) &&
-      args[0]?.text === "fetch" && literal(args[0])) omitRaw(state, args[0]);
-  if (name !== "scp" || !args.every(literal) || !plainScpTransfer(texts)) return false;
-  for (const arg of args) omitRaw(state, arg);
-  return true;
-}
-
-function inspect(command, state, depth) {
+function inspect(command, state, depth, standalone) {
   const { words, redirects } = command;
   if (words.some(({ control }) => control)) state.control = true;
   const tokens = commandWords(words);
@@ -210,11 +151,13 @@ function inspect(command, state, depth) {
   const texts = args.map(({ text }) => text);
   // Git metadata can contain fetched data even when this command does not fetch.
   state.gitMetadataExecution ||= GIT_METADATA_PATH.test(head?.text ?? "");
+  if (head && /[\\/]/.test(head.text)) state.executionTargets.push(head);
+  if (/^(?:cd|pushd|popd)$/.test(name) || index > 0) state.unverifiedExecution = true;
   if (head?.text === "gh" && literal(head)) {
     for (const token of githubTextArguments(args)) omitRaw(state, token);
   }
   const source = sourceType(name, texts);
-  const copy = plainTransfer(head, name, args, texts, command, state);
+  const copy = inspectTransfer(head, name, args, texts, command, state, standalone);
   const interpreter = INTERPRETERS.test(name);
   if (copy) state.copy = true;
   else if (source === "download" || (interpreter && fetchesInCode(texts))) state.download = true;
@@ -236,9 +179,23 @@ function inspect(command, state, depth) {
   inspectScripts(name, args, redirects, state, depth);
 }
 
+function inspectTransfer(head, name, args, texts, command, state, standalone) {
+  if (head?.text !== name || !literal(head)) return false;
+  if (name === "git" && separatedGitFetch(args[0], command)) {
+    state.gitFetches.push({ token: args[0], targetsBefore: state.executionTargets.length });
+  }
+  if (name !== "scp" || command.redirects.length || command.op.startsWith("|") ||
+      !args.every((arg) => literal(arg) && !arg.tilde)) return false;
+  const direction = scpDirection(texts);
+  if (direction !== "outbound" && !(direction === "inbound" && standalone)) return false;
+  for (const arg of args) omitRaw(state, arg);
+  return true;
+}
+
 function inspectList(list, state, depth = 0) {
   if (depth > 32) fail();
-  for (const command of list) inspect(command, state, depth);
+  const standalone = depth === 0 && list.length === 1 && ["", "\n", ";"].includes(list[0].op);
+  for (const command of list) inspect(command, state, depth, standalone);
 }
 
 function rawEvidence(text, omissions) {
@@ -262,7 +219,7 @@ function rawEvidence(text, omissions) {
   return { download, decode, rawExecution, rawSink };
 }
 
-function check(command) {
+function check(command, cwd) {
   const text = checkedText(Array.isArray(command) ? command.join("\n") : command);
   // The legacy reader treats carriage returns as whitespace, but Bash can read them as part of a word.
   const allowNewSyntax = !text.includes("\r");
@@ -272,10 +229,16 @@ function check(command) {
   const state = {
     download: false, decode: false, copy: false, sink: false, namedSink: false, unreadableNames: 0,
     writesFile: false, unreadableScript: false, control: false, gitMetadataExecution: false,
-    allowControls: allowNewSyntax, text, omissions: [],
+    allowControls: allowNewSyntax, text, omissions: [], gitFetches: [], executionTargets: [], unverifiedExecution: false,
   };
   inspectList(list, state);
   if (state.gitMetadataExecution) return "git-metadata-execution";
+  if (allowNewSyntax && state.gitFetches.length && !state.unverifiedExecution &&
+      trackedExecutionTargets(state.executionTargets, cwd)) {
+    for (const { token, targetsBefore } of state.gitFetches) {
+      if (targetsBefore < state.executionTargets.length) omitRaw(state, token);
+    }
+  }
   // Keep the raw scan for comments and executable text outside the proven argument positions.
   const { download, decode, rawExecution, rawSink } = rawEvidence(text, allowNewSyntax ? state.omissions : []);
   // Only a proven literal pipeline can disambiguate filter code such as jq's dot.
@@ -286,7 +249,7 @@ function check(command) {
       (sink && (download || decode)))) return "cannot-parse";
   // Two unreadable program names, or one beside a named sink, may be a download piped to a shell.
   if (state.unreadableNames > 1 || (state.unreadableNames && (rawSink || state.namedSink))) return "download-to-shell";
-  if (sink && (download || state.download || state.copy)) return state.writesFile ? "download-then-run" : "download-to-shell";
+  if (sink && (download || state.download)) return state.writesFile ? "download-then-run" : "download-to-shell";
   if (sink && (decode || state.decode)) return "decode-to-shell";
   if (state.unreadableScript) return "cannot-parse";
   const source = state.download ? "download" : state.decode ? "decode" : null;
@@ -295,7 +258,8 @@ function check(command) {
 
 let rule;
 try {
-  rule = check(readCommand(readCall()));
+  const call = readCall();
+  rule = check(readCommand(call), call.tool_input.workdir ?? call.cwd ?? process.cwd());
 } catch {
   rule = "cannot-parse";
 }

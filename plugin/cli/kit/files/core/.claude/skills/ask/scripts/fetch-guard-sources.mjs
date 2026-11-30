@@ -1,3 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { realpathSync, statSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
+import { fileURLToPath, URL } from "node:url";
+
 const DOWNLOADERS = "curl|wget|fetch|aria2c|nc|ncat|netcat|socat|irm|iwr|invoke-webrequest|invoke-restmethod|start-bitstransfer|bitsadmin|" +
   "lwp-request|lwp-download|xh|tftp|webclient|httpclient|webrequest|downloadfile|downloadstring|downloaddata|getstringasync|getbytearrayasync";
 const DOWNLOAD_PROGRAM = new RegExp(`^(?:${DOWNLOADERS})$`);
@@ -64,9 +69,9 @@ export function fetchesInCode(args) {
 }
 
 const FILE = /^(?![-~])(?:[\w./\\-]|[ :])+$/;
-const URL = /^(?:https?|ftps?):\/\/[^\s{}[\]\\]+$/i;
+const FILE_URL = /^(?:https?|ftps?):\/\/[^\s{}[\]\\]+$/i;
 const FILE_REDIRECT = /^(?:0*1)?>$/;
-const SCP_REMOTE = /^(?:[\w][\w.-]*@)?(?:[\w][\w.-]*|\[[\da-f:.]+\]):[\w./~ :+-]*$/i;
+const PROJECT_ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
 
 const file = (text) => FILE.test(text ?? "") && !/^\/(?:dev|proc)\//.test(text);
 const literal = (word) => word && !word.dynamic && !word.parts.length;
@@ -81,34 +86,66 @@ export function* githubTextArguments(args) {
     return;
   }
   if (!/^(?:issue|pr)$/.test(group.text)) return;
-  const option = action.text === "list" ? /^(?:--search|-S)(=|$)/ :
-    /^(?:create|edit|comment)$/.test(action.text) ? /^(?:--title|--body|-t|-b)(=|$)/ : null;
+  const option = action.text === "list" ? /^(?:--search(?==|$)|-S)/ :
+    /^(?:create|edit|comment)$/.test(action.text) ? /^(?:--(?:title|body)(?==|$)|-[tb])/ : null;
   if (!option) return;
   for (let i = 0; i < rest.length; i++) {
     const token = rest[i];
     if (token.text === "--") break;
     const match = option.exec(token.text);
-    if (!match || token.parts.length || (!match[1] && !literal(token))) continue;
-    const value = match[1] ? token : rest[++i];
+    if (!match || token.parts.length || (match[0] === token.text && !literal(token))) continue;
+    const value = match[0] === token.text ? rest[++i] : token;
     if (quotedText(value)) yield value;
   }
 }
 
-/** Identify plain scp transfers whose operands are paths and whose options select no command. */
-export function plainScpTransfer(args) {
+const scpPath = (arg) => Boolean(arg) && !/^\/(?:dev|proc)\//.test(arg);
+
+/** Return the direction of a literal scp transfer whose options select no command. */
+export function scpDirection(args) {
   let at = 0;
+  let endOfOptions = false;
   while (at < args.length && args[at].startsWith("-")) {
     const arg = args[at++];
-    if (arg === "--") break;
+    if (arg === "--") { endOfOptions = true; break; }
     if (/^-[346BCpqrv]+$/.test(arg)) continue;
     const value = arg.slice(2) || args[at++];
     if (/^-[Pl]/.test(arg) && /^\d+$/.test(value)) continue;
-    if (arg.startsWith("-i") && file(value)) continue;
-    return false;
+    if (arg.startsWith("-i") && scpPath(value)) continue;
+    return null;
   }
   const paths = args.slice(at);
-  return paths.length >= 2 && paths.some((arg) => SCP_REMOTE.test(arg)) &&
-    paths.every((arg) => SCP_REMOTE.test(arg) || file(arg));
+  if (paths.length < 2 || !paths.some((arg) => REMOTE.test(arg)) ||
+      !paths.every((arg) => scpPath(arg) && (endOfOptions || !arg.startsWith("-")))) return null;
+  return REMOTE.test(paths.at(-1)) ? "outbound" : "inbound";
+}
+
+/** Recognize a Git fetch whose output cannot supply an execution sink. */
+export function separatedGitFetch(arg, { op, redirects }) {
+  return arg?.text === "fetch" && literal(arg) && [";", "\n", "&&", "||"].includes(op) &&
+    redirects.every(({ op, word }) => /^(?:[12]|&)?>$/.test(op) && literal(word) && word.text === "/dev/null");
+}
+
+/** Verify each literal file from the hook's project root before ignoring Git fetch status. */
+export function trackedExecutionTargets(targets, cwd) {
+  if (!targets.length || resolve(cwd) !== resolve(PROJECT_ROOT)) return false;
+  const paths = new Set();
+  for (const arg of targets) {
+    const { text } = arg;
+    if (!literal(arg) || arg.tilde || !text || isAbsolute(text) || /^(?:[a-z]:|\\)|(?:^|[\\/])\.\.(?:[\\/]|$)/i.test(text)) return false;
+    const path = resolve(PROJECT_ROOT, text);
+    try {
+      // A tracked link can resolve to an untracked or out-of-tree file.
+      if (realpathSync(path) !== path || !statSync(path).isFile()) return false;
+    } catch {
+      return false;
+    }
+    paths.add(text);
+  }
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)));
+  return spawnSync("git", ["--literal-pathspecs", "ls-files", "--error-unmatch", "--", ...paths], {
+    cwd: PROJECT_ROOT, env, stdio: "ignore", timeout: 1000,
+  }).status === 0;
 }
 
 /** Distinguish file writes for the denial hint without matching paths or deciding which bytes reach a sink. */
@@ -145,7 +182,7 @@ function downloadToFile(name, args, redirects) {
   let destination, url;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (URL.test(arg) && !url) { url = arg; continue; }
+    if (FILE_URL.test(arg) && !url) { url = arg; continue; }
     const match = output.exec(arg);
     if (!match || arg === "-") return false;
     const [, , attached, long] = match;
@@ -194,8 +231,8 @@ export function safeSourceCommand(list) {
   }
   if (redirects.length) return false;
   if (name === "curl" && words.length === 5) {
-    return option === "-fsSL" && URL.test(first) && second === "-o" && file(third);
+    return option === "-fsSL" && FILE_URL.test(first) && second === "-o" && file(third);
   }
   return words.length === 4 && ((name === "curl" && option === "-o") || (name === "wget" && option === "-O")) &&
-    file(first) && URL.test(second);
+    file(first) && FILE_URL.test(second);
 }
