@@ -1,51 +1,15 @@
 // #878: unread PR file entries must keep the lane check's existing protections.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { put } from "./helpers.mjs";
-import { checkout, git, HEAD, rules } from "./pr-rules-fakes.mjs";
+import { HEAD, rules, zeroCountChange } from "./pr-rules-fakes.mjs";
 
-const PULL = "repos/acme/app/pulls/9";
-const TEXT = "api.example.com\n";
 const RISKY = /^Lane: risky\b/m;
 const ALLOW = "// Suspicious-Code-Allow dynamic-exec: reviewed";
-
-function zeroCountChange({ filename, previous = filename, status, after = TEXT }) {
-  const dir = checkout();
-  put(dir, previous, TEXT);
-  git(dir, "add", previous);
-  git(dir, "commit", "-qm", "original file");
-  const base = git(dir, "rev-parse", "HEAD").trim();
-
-  if (status === "renamed") git(dir, "mv", previous, filename);
-  else if (after !== TEXT) {
-    put(dir, filename, after);
-    git(dir, "add", filename);
-  } else git(dir, "update-index", "--chmod=+x", filename);
-  git(dir, "commit", "-qm", "change file");
-  const head = git(dir, "rev-parse", "HEAD").trim();
-  const sha = git(dir, "rev-parse", `${head}:${filename}`).trim();
-
-  return rules({
-    dir, args: ["9", "--repo", "acme/app", "--head", head],
-    api: {
-      [PULL]: {
-        body: "Closes #5", head: { ref: "fix/5-review", sha: head }, base: { sha: base },
-        changed_files: 1, additions: 0, deletions: 0,
-      },
-      [`${PULL}/files`]: [{
-        filename, status, additions: 0, deletions: 0, sha,
-        ...(status === "renamed" ? { previous_filename: previous } : {}),
-      }],
-      [`repos/acme/app/contents/${filename}?ref=${head}`]: {
-        type: "file", size: after.length, encoding: "base64", content: Buffer.from(after).toString("base64"),
-      },
-    },
-  });
-}
 
 const entry = (...file) => () => rules({ files: [file] });
 const proseOrCode = (filename, patch) => entry(filename, 1, 1, "", "modified", patch);
 const identical = (previous, filename) => () => zeroCountChange({ previous, filename, status: "renamed" });
+const binaryRename = (previous) => () => zeroCountChange({ previous, filename: "img/b.png", status: "renamed", before: "\0PNG" });
 const mode = () => zeroCountChange({ filename: "src/a.ts", status: "modified" });
 const truncate = () => zeroCountChange({ filename: "src/a.ts", status: "modified", after: "" });
 const zeroByteAddition = () => rules({
@@ -84,8 +48,8 @@ const cases = [
   ["identical-blob rename out of the domain allowlist", "app/domains.txt", identical("app/allowed-domains.txt", "app/domains.txt"), false, true],
   ["identical-blob rename into scanned code", "docs/notes.js", identical("docs/notes.md", "docs/notes.js"), false, true],
   ["identical-blob rename out of scanned code", "docs/notes.md", identical("docs/notes.js", "docs/notes.md"), false, true],
-  ["confirmed binary rename without local commit objects", "img/b.png", entry("img/b.png", 0, 0, "img/a.png"), false, false],
-  ["confirmed binary rename from a prose extension", "img/b.png", entry("img/b.png", 0, 0, "img/a.txt"), false, false],
+  ["confirmed binary rename", "img/b.png", binaryRename("img/a.png"), false, false],
+  ["confirmed binary rename from a prose extension", "img/b.png", binaryRename("img/a.txt"), false, false],
 ];
 
 for (const [description, filename, run, baseRisky, newlyRisky] of cases) {
@@ -97,3 +61,59 @@ for (const [description, filename, run, baseRisky, newlyRisky] of cases) {
     if (lane) assert.ok(lane.includes(filename), lane);
   });
 }
+
+function assertRisky(result, filename) {
+  assert.equal(result.status, 0, result.stderr);
+  const lane = result.stdout.split("\n").find((line) => RISKY.test(line));
+  assert.ok(lane?.includes(filename), result.stdout);
+  return lane;
+}
+
+test("AC-953-1: patchless files named as binaries need Git content evidence", () => {
+  const filename = "img/banner.png";
+  const text = zeroCountChange({ filename, status: "modified", after: "new text\n", attributes: "*.png binary\n" });
+  assertRisky(text, filename);
+  assert.match(text.stdout, /, 0 changed lines\./);
+  assertRisky(entry(filename, 0, 0, "", "added")(), filename);
+  assertRisky(zeroCountChange({ filename, status: "modified", before: "old text", after: "\0PNG" }), filename);
+
+  const binary = zeroCountChange({ filename, status: "modified", before: "\0PNG", after: "\0new PNG" });
+  assert.equal(binary.status, 0, binary.stderr);
+  assert.doesNotMatch(binary.stdout, /Lane:/);
+  assert.match(binary.stdout, /, 0 changed lines\./);
+});
+
+test("AC-953-2: a hunk body must account for the reported additions and deletions", () => {
+  const filename = "src/short.ts";
+  assertRisky(entry(filename, 2, 2, "", "modified", "@@ -1,2 +1,2 @@\n-old\n+new")(), filename);
+  assertRisky(entry(filename, 2, 1, "", "modified", "@@ -1 +1 @@\n-old\n+new")(), filename);
+  const withAllow = entry(filename, 2, 1, "", "modified", `@@ -1 +1,2 @@\n-old\n+${ALLOW}`)();
+  assert.match(assertRisky(withAllow, filename), /adds a suspicious-code-allow line/);
+  const complete = "@@ -1 +1 @@\n-old\n+new\n@@ -20 +20 @@\n-last\n\\ No newline at end of file\n+end\n\\ No newline at end of file";
+  const result = entry(filename, 2, 2, "", "modified", complete)();
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, RISKY);
+});
+
+test("AC-953-3: patchless renames need the same scan role at both paths", () => {
+  assertRisky(identical("vendor/tool.ts", "src/tool.ts")(), "src/tool.ts");
+  assertRisky(identical("src/tool.ts", "vendor/tool.ts")(), "vendor/tool.ts");
+  assertRisky(identical("assets/tool.png", "src/tool.ts")(), "src/tool.ts");
+
+  const nested = identical("src/vendor/tool.ts", "src/tool.ts")();
+  assert.equal(nested.status, 0, nested.stderr);
+  assert.doesNotMatch(nested.stdout, /Lane:/);
+});
+
+test("AC-953-4: a matching blob cannot exempt a change from symlink to regular file", () => {
+  const filename = "src/tool";
+  assertRisky(zeroCountChange({ filename, status: "modified", before: "target", symlink: true }), filename);
+});
+
+test("AC-953-4: a recorded rename still reports added allow lines in its patch", () => {
+  const filename = "src/domains.js";
+  const rename = entry(filename, 1, 0, "allowed-domains.txt", "renamed", `@@ -1 +1,2 @@\n example.com\n+${ALLOW}`)();
+  const lane = assertRisky(rename, filename);
+  assert.match(lane, /changes the path of an allowed-domains list/);
+  assert.match(lane, /adds a suspicious-code-allow line/);
+});
