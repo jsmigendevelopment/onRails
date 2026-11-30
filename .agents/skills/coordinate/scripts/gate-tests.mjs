@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const TIMING = new Set([
@@ -11,10 +11,18 @@ const CANCELLATIONS = new Set(["cancelledByParent", "testAborted", "testTimeoutF
 
 /** Keep the Node runner's ordered suite path without recording thrown errors or their payloads. */
 export default async function* report(events) {
-  const parents = [];
+  const roots = new Map();
+  const path = [];
   for await (const { type, data } of events) {
     if (type === "test:summary" && !data.file) yield JSON.stringify({ counts: data.counts }) + "\n";
-    if (type === "test:start") parents[data.nesting] = data.name;
+    if (type === "test:start") {
+      // Count on start so a passing sibling still occupies its position.
+      const siblings = path[data.nesting - 1]?.children ?? roots;
+      const key = JSON.stringify([data.file, data.name]);
+      const occurrence = (siblings.get(key) ?? 0) + 1;
+      siblings.set(key, occurrence);
+      path[data.nesting] = { name: data.name, occurrence, children: new Map() };
+    }
     if (type !== "test:fail" || data.todo !== undefined || data.skip !== undefined) continue;
     const error = data.details?.error;
     const suite = data.details?.type === "suite";
@@ -22,7 +30,9 @@ export default async function* report(events) {
     if (suite && error?.failureType === "subtestsFailed") continue;
     const name = error?.exitCode !== undefined ? "test file exited" : data.name;
     const kind = suite ? "suite" : CANCELLATIONS.has(error?.failureType) ? "cancelled" : "failed";
-    yield JSON.stringify({ file: data.file, names: [...parents.slice(0, data.nesting), name], kind }) + "\n";
+    const names = [...path.slice(0, data.nesting).map((part) => part.name), name];
+    const occurrences = path.slice(0, data.nesting + 1).map((part) => part.occurrence);
+    yield JSON.stringify({ file: data.file, names, occurrences, kind }) + "\n";
   }
 }
 
@@ -46,7 +56,7 @@ export function readReport(path, cwd) {
       if (!entry.file || !entry.names?.length) continue;
       const file = relative(cwd, resolve(cwd, entry.file));
       if (file === ".." || file.startsWith(`..${sep}`) || isAbsolute(file)) continue;
-      failures.push({ file, names: entry.names, kind: entry.kind });
+      failures.push({ file, names: entry.names, occurrences: entry.occurrences, kind: entry.kind });
     }
   } catch (error) {
     return { failures, reportProblem: error.code ?? "invalid test report" };
@@ -54,18 +64,24 @@ export function readReport(path, cwd) {
   return { failures, counts: summaries === 1 && validCounts(counts) ? counts : undefined };
 }
 
-/** Put the concurrency flag before npm's eval glob, where Node 22 will recognize it. */
-export function serializeEvals(env, dir) {
-  const node = env.PATH.split(delimiter).map((folder) => join(folder, "node")).find((path) => {
+/** Find the executable the gate would start for a runner on its sanitized PATH. */
+export function runnerPath(env, name) {
+  const file = env.PATH.split(delimiter).filter(isAbsolute).map((folder) => join(folder, name)).find((path) => {
     try {
       accessSync(path, constants.X_OK);
-      return lstatSync(path).isSymbolicLink() || lstatSync(path).isFile();
+      return statSync(path).isFile();
     } catch (error) {
       if (["ENOENT", "ENOTDIR", "EACCES"].includes(error.code)) return false;
       throw error;
     }
   });
-  if (!node) throw new Error("node is missing from PATH");
+  if (!file) throw new Error(`${name} is missing from PATH`);
+  return file;
+}
+
+/** Put the concurrency flag before npm's eval glob, where Node 22 will recognize it. */
+export function serializeEvals(env, dir) {
+  const node = runnerPath(env, "node");
   const bin = join(dir, "bin");
   mkdirSync(bin, { mode: 0o700 });
   const executable = "'" + node.replaceAll("'", "'\\''") + "'";
@@ -133,7 +149,7 @@ export function incompleteSuites(reports) {
   });
 }
 
-const identity = ({ file, names, kind }) => JSON.stringify([file, names, kind]);
+const identity = ({ file, names, occurrences, kind }) => JSON.stringify([file, names, occurrences, kind]);
 const display = (value) => JSON.stringify(value).slice(1, -1);
 
 function compareSuite(head, main, log) {
@@ -170,5 +186,5 @@ export function compareTests(head, main, log) {
   ];
   const newFailures = added.length ? `new failures: ${added.join("; ")}` : "";
   if (incomplete.length) return [`comparison incomplete: ${incomplete.join(", ")}`, newFailures].filter(Boolean).join("; ");
-  return newFailures || "only failures shared with main";
+  return newFailures || (head.some(suiteFailed) ? "only failures shared with main" : "");
 }

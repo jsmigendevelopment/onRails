@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { execFileSync, spawn, spawnSync } from "./child.mjs";
-import { fake, put, safeEnv, tmp } from "./helpers.mjs";
+import { fake, put, safeEnv, safePath, tmp } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/gate.mjs", import.meta.url));
 const LINUX = { skip: process.platform !== "linux" && "the kit gate runs on the Linux build machine", timeout: 30_000 };
@@ -57,7 +58,12 @@ if [ "$1" = --test ] || [ "$1" = --test-concurrency=1 ] || [ "$1" = --test-concu
 fi
 exec ${node} "$@"
 `);
+  fakeNpm(bin, maskEvalExit);
+}
+
+function fakeNpm(bin, maskEvalExit, version = "10.0.0") {
   fake(bin, "npm", `#!/bin/sh
+if [ "$1" = --version ]; then echo '${version}'; exit 0; fi
 [ "$1" = run ] || exit 2
 case "$2" in
   bundle) exec node bundle.mjs ;;
@@ -66,6 +72,7 @@ case "$2" in
   versions:check) exec node check.mjs versions-check ;;
   test:evals)
     export npm_lifecycle_event=test:evals
+    export npm_config_user_agent='npm/${version}'
     ${maskEvalExit ? "node --test 'evals/test/*.test.mjs' || true" : "exec node --test 'evals/test/*.test.mjs'"}
     ;;
   *) exit 2 ;;
@@ -73,8 +80,13 @@ esac
 `);
 }
 
+function gateTempParent() {
+  const shared = realpathSync("/tmp"), temp = realpathSync(tmpdir());
+  return temp === shared || temp.startsWith(shared + sep) ? realpathSync("/var/tmp") : temp;
+}
+
 function fixture({ main = {}, head = {}, bins = [], maskEvalExit = false } = {}) {
-  const root = tmp(".onrails-kit-gate-", import.meta.dirname);
+  const root = tmp("onrails-kit-gate-", gateTempParent());
   const dir = join(root, "source");
   const bin = join(root, "bin");
   mkdirSync(dir);
@@ -155,6 +167,17 @@ test("AC-996-2: caller umask 002 still gives each gate step a private temp folde
   assert.equal(statSync(join(f.gate, "lock")).mode & 0o022, 0);
 });
 
+test("AC-996-1: fixtures follow a private TMPDIR independent of the checkout", LINUX, (t) => {
+  const parent = tmp("onrails-gate-location-", gateTempParent());
+  const previous = process.env.TMPDIR;
+  t.after(() => { if (previous === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = previous; });
+  process.env.TMPDIR = parent;
+  const f = fixture();
+  assert.equal(dirname(f.root), parent);
+  assert.equal(statSync(f.root).mode & 0o777, 0o700);
+  pass(f, run(f));
+});
+
 test("AC-996-3: dirty worktrees before or after the checks fail and name each file", LINUX, () => {
   const bin = tmp("onrails-gate-git-");
   fake(bin, "git", `#!/bin/sh
@@ -226,6 +249,21 @@ const failures = (more = "") => `import { test } from "node:test";
 test("shared failure", () => { throw new Error("shared"); });
 ${more}`;
 
+test("AC-996-3: Git cleanup leaves the file outside its run intact", LINUX, () => {
+  const f = fixture({ head: { "scripts/sync-skills.mjs": `
+import assert from "node:assert/strict";
+import { existsSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+const capture = join(import.meta.dirname, "../../git/tmp/git-output");
+assert.ok(!existsSync(capture), "Git must capture through a pipe");
+symlinkSync(join(import.meta.dirname, "../../../../keep.txt"), capture);
+` } });
+  put(f.root, "keep.txt", "outside gate run");
+  const result = run(f);
+  assert.equal(readFileSync(join(f.root, "keep.txt"), "utf8"), "outside gate run");
+  pass(f, result);
+});
+
 test("AC-996-4: failing files run on main and only matching failures also fail on main", LINUX, () => {
   const f = fixture({
     main: { "cli/test/basic.test.mjs": failures(), "evals/test/basic.test.mjs": failures() },
@@ -285,6 +323,56 @@ test("npm lifecycle failure", () => {
   assert.match(cached.stderr, /Main comparison totals: 3 tests, 2 passed, 1 failed/);
 });
 
+test("AC-996-4: a green head still compares and caches all main checks", LINUX, () => {
+  const f = fixture({
+    main: { "cli/check.mjs": 'if (process.argv[2] === "versions-check") process.exitCode = 1;' },
+    head: { "cli/check.mjs": 'import { check } from "../scripts/check.mjs"; check(process.argv[2]);' },
+  });
+  const first = run(f);
+  for (const label of ["head", "main"]) {
+    for (const check of ["bundle", "bundle:check", "versions:check", "readme:check", "test:evals"]) {
+      assert.ok(first.stderr.includes(`[${label}] npm run ${check}\n`), first.stderr);
+    }
+    assert.ok(first.stderr.includes(`[${label}] node scripts/sync-skills.mjs --check\n`), first.stderr);
+    assert.equal(first.stderr.match(new RegExp(`^\\[${label}\\] node --test`, "gm"))?.length, 2);
+  }
+  assert.match(first.stderr, /versions:check: fails on main only/);
+  assert.match(first.stderr, /Main comparison totals: 3 tests, 3 passed, 0 failed/);
+  pass(f, first);
+  const cached = run(f);
+  pass(f, cached);
+  assert.doesNotMatch(cached.stderr, /^\[main\]/m);
+  assert.match(cached.stderr, /versions:check: fails on main only/);
+  assert.match(cached.stderr, /Main comparison totals: 3 tests, 3 passed, 0 failed/);
+  const shared = run({ ...f, sha: f.base });
+  assert.equal(shared.status, 1);
+  assert.match(shared.stdout, /failed: versions:check/);
+  assert.match(shared.stderr, /versions:check: also fails on main/);
+});
+
+test("AC-996-4: a different npm path or version invalidates the main cache", LINUX, () => {
+  const evalFile = "evals/test/basic.test.mjs";
+  const evalTest = (fails) => `import { test } from "node:test";
+test("runner-dependent failure", () => { if (${fails}) throw new Error("eval failed"); });`;
+  const f = fixture({
+    main: { [evalFile]: evalTest('process.env.npm_config_user_agent === "npm/10.0.0"') },
+    head: { [evalFile]: evalTest("true") },
+  });
+  const bin = join(f.root, "alternate-npm");
+  const changed = { ...f, env: { ...f.env, PATH: safePath(bin, join(f.root, "bin")) } };
+  const first = run(f);
+  assert.match(first.stdout, /only failures shared with main/);
+  for (const [version, verdict] of [
+    ["10.0.0", /only failures shared with main/],
+    ["11.0.0", /new failures.*runner-dependent failure/],
+  ]) {
+    fakeNpm(bin, false, version);
+    const result = run(changed);
+    assert.match(result.stdout, verdict);
+    assert.match(result.stderr, /^\[main\] npm run test:evals$/m);
+  }
+});
+
 test("AC-996-4: suite paths and duplicate counts distinguish failures", LINUX, () => {
   const nested = (suite, duplicates) => `import { describe, it } from "node:test";
 describe("${suite}", () => {
@@ -318,6 +406,23 @@ test("masked eval", ${body});` } });
     assert.equal(result.status, 1, result.stderr);
     assert.match(result.stdout, /new failures.*evals\/test\/basic\.test\.mjs.*masked eval/);
   }
+});
+
+test("AC-996-4: swapping which same-named sibling fails is a new failure", LINUX, () => {
+  const siblings = (first, second) => `import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+describe("input", () => {
+  it("rejects bad input", () => assert.equal(${first}, true));
+  it("rejects bad input", () => assert.equal(${second}, true));
+});`;
+  const f = fixture({
+    main: { "cli/test/basic.test.mjs": siblings(false, true) },
+    head: { "cli/test/basic.test.mjs": siblings(true, false) },
+  });
+  const result = run(f);
+  assert.match(result.stdout, /new failures.*input > rejects bad input/);
+  assert.doesNotMatch(result.stderr, /rejects bad input: also fails on main/);
+  assert.equal(result.status, 1);
 });
 
 function start(f, name) {
