@@ -11,7 +11,10 @@
 // docs/insights/ must be a record as `insights.mjs land --verify` takes it (its own recordProblem), read from GitHub
 // at the head (#408). A `suspicious-code-allow` line the pull request adds or removes, or a line it changes within
 // REACH lines above or below one, puts it in the risky lane (#847), and so does a change to allowed-domains.txt
-// (#871), but not a token named in prose (.md, .mdx, .txt, .rst: #869): the output gains a `Lane: risky` line, and the coordinator sends the pull request to `pr-security`.
+// (#871), including moving that list. Unread text changes and renames whose blob or checked role may have changed
+// go to the risky lane (#878). The size check's known binaries keep their existing treatment.
+// The allow token in a readable prose patch (.md, .mdx, .txt, .rst: #869) is exempt. A `Lane: risky` line sends the
+// pull request to `pr-security`.
 // The pull request comes from the API as data; none of its code runs.
 // Exit 0: every rule holds. 1: a rule is broken, the head moved, or GitHub's file list stops short of the pull
 // request (it lists at most 3000 files) on two reads in a row. 2: a usage or API error, or counts that don't add up
@@ -21,9 +24,12 @@ import { fileURLToPath } from "node:url";
 import { MAX_FILES, changedPaths, gh, pages, prArgs } from "./agent-files.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
 import { generated, markBinaries, measure, sizeProblem } from "./pr-size.mjs";
+import { checkoutRoot, git } from "./pr-size-trust.mjs";
 
 const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/i;
 const BRANCH = /^(?:feat|fix)\/(\d+)-[a-z0-9][a-z0-9-]*$/;
+const SHA = /^[0-9a-f]{40}$/;
+const LOCAL_ONLY = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_NO_REPLACE_OBJECTS: "1" };
 // Any case: a path a case-insensitive disk folds onto docs/insights/ is checked too, and recordProblem refuses it.
 const INSIGHTS = /^docs\/insights\//i;
 // The allow comment of the suspicious-code scan (#838). It clears its own line and the next, and a decoder beside a
@@ -31,6 +37,7 @@ const INSIGHTS = /^docs\/insights\//i;
 // Any letter case: the lane check may read more as an allow than the scanner clears, never less (#871).
 const ALLOW = /suspicious-code-allow/i;
 const REACH = 12;
+const HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@(?:\s|$)/;
 // Prose the scanner never reads (files.ts SKIPPED): a changelog or a doc that names the token isn't an allow (#869).
 // Only these extensions count. Any other file, an unknown or no extension, or a code file under docs/, is read as code.
 const PROSE = /\.(?:md|mdx|txt|rst)$/i;
@@ -40,28 +47,68 @@ const DOMAIN_LIST = /(?:^|\/)allowed-domains\.txt$/i;
 /** True when the file is prose now and was before a rename: nothing in it is code the scanner reads. */
 const isProse = ({ filename, previous_filename: was }) => PROSE.test(filename) && (!was || PROSE.test(was));
 
-/** Where the pull request touches an allow, as "file: why", read from each file's patch (GitHub's own diff, with 3
- * lines of context): an allow line added or removed, a line changed within REACH lines above or below an allow in the
- * same hunk, or a change to the allowed-domains list. A file with no patch (binary, or too big for GitHub to show)
- * can't be read and adds nothing. */
-export function allowTouches(files) {
+function localMergeBase(base, head) {
+  if (!SHA.test(base ?? "") || !SHA.test(head ?? "")) return "";
+  try {
+    // GitHub's PR diff starts at the merge base, which can differ from the target branch tip.
+    const from = git(["merge-base", "--all", base, head], { cwd: checkoutRoot(), env: LOCAL_ONLY }).trim();
+    return SHA.test(from) ? from : "";
+  } catch {
+    return ""; // An unavailable merge base leaves the blob unverified.
+  }
+}
+
+function sameBaseBlob(from, path, sha) {
+  if (!from || !path || !SHA.test(sha ?? "")) return false;
+  try {
+    const blob = git(["--literal-pathspecs", "ls-tree", "--full-tree", "--format=%(objecttype) %(objectname)", "-z", from, "--", path],
+      { cwd: checkoutRoot(), env: LOCAL_ONLY });
+    return blob === `blob ${sha}\0`;
+  } catch {
+    return false; // An unreadable base tree leaves the blob unverified.
+  }
+}
+
+/** Risky edits, as "file: why", using GitHub's patch and the size check's binary marks. Without a readable patch,
+ * allow only known binaries or unchanged text blobs in the same checked role at the PR's merge base (#878). */
+export function allowTouches(files, { base, head } = {}) {
   const touches = [];
+  let from;
   for (const file of files) {
-    const { filename, patch } = file;
-    if (typeof patch !== "string") continue;
-    const lines = patch.split("\n");
-    if ((DOMAIN_LIST.test(filename) || DOMAIN_LIST.test(file.previous_filename ?? "")) && lines.some((l) => l[0] === "+" || l[0] === "-")) touches.push(`${filename}: changes the allowed-domains list`);
-    if (isProse(file)) continue;
-    for (const hunk of hunks(lines)) {
-      const allows = hunk.filter((l) => l.allow).map((l) => l.at);
-      for (const l of hunk) {
-        if (l.allow) {
-          if (l.mark !== " ") touches.push(`${filename}: ${l.mark === "+" ? "adds" : "removes"} a suspicious-code-allow line`);
-        } else if (l.mark !== " " && allows.some((at) => Math.abs(l.at - at) <= REACH + 1)) {
-          touches.push(`${filename}: changes a line under a suspicious-code-allow`);
+    const { filename, previous_filename: was, patch, status, binary, additions, deletions } = file;
+    const domainList = DOMAIN_LIST.test(filename) || DOMAIN_LIST.test(was ?? "");
+    if (status === "renamed" && was && domainList) {
+      touches.push(`${filename}: changes the path of an allowed-domains list`);
+      continue;
+    }
+    const lines = typeof patch === "string" ? patch.split("\n") : [];
+    const before = touches.length;
+    if (domainList && lines.some((l) => l[0] === "+" || l[0] === "-")) touches.push(`${filename}: changes the allowed-domains list`);
+    if (!isProse(file)) {
+      for (const hunk of hunks(lines)) {
+        const allows = hunk.filter((l) => l.allow).map((l) => l.at);
+        for (const l of hunk) {
+          if (l.allow) {
+            if (l.mark !== " ") touches.push(`${filename}: ${l.mark === "+" ? "adds" : "removes"} a suspicious-code-allow line`);
+          } else if (l.mark !== " " && allows.some((at) => Math.abs(l.at - at) <= REACH + 1)) {
+            touches.push(`${filename}: changes a line under a suspicious-code-allow`);
+          }
         }
       }
     }
+    // A header alone cannot show what changed. Preserve any allow touches already found by the old parser.
+    if (touches.length !== before || binary || lines.some((line, i) => HUNK_HEADER.test(line) && /^[ +\-]/.test(lines[i + 1] ?? ""))) continue;
+    if (status === "renamed" && was && PROSE.test(filename) !== PROSE.test(was)) {
+      touches.push(`${filename}: moves text into or out of the code scan with no patch to read`);
+      continue;
+    }
+    if (additions || deletions || !["modified", "changed", "renamed"].includes(status)) {
+      touches.push(`${filename}: changed text with no patch to read`);
+      continue;
+    }
+    from ??= localMergeBase(base, head);
+    const previous = status === "renamed" ? was : filename;
+    if (!sameBaseBlob(from, previous, file.sha)) touches.push(`${filename}: change with no patch and no matching base blob`);
   }
   return touches;
 }
@@ -151,7 +198,7 @@ function read(repo, pr) {
 
 export function main(argv) {
   const { pr, repo, head } = prArgs(argv);
-  if (!pr || !repo || !/^[0-9a-f]{40}$/.test(head ?? "")) {
+  if (!pr || !repo || !SHA.test(head ?? "")) {
     console.error("Usage: pr-rules.mjs <n> --repo <owner>/<name> --head <40-character sha>");
     return 2;
   }
@@ -181,9 +228,11 @@ export function main(argv) {
   const labels = (pull.labels ?? []).map((l) => l.name);
   const branch = pull.head.ref ?? "";
   const problems = linkProblems({ body: pull.body ?? "", branch, labels, author: pull.user?.login });
+  let marked;
   let lines;
   try {
-    lines = measure(markBinaries(repo, head, files), generated(changedPaths(files))).total;
+    marked = markBinaries(repo, head, files);
+    lines = measure(marked, generated(changedPaths(files))).total;
   } catch (error) {
     console.error(`The size can't be counted: ${error.message}`);
     return 2;
@@ -200,7 +249,8 @@ export function main(argv) {
   if (problems.length) return 1;
   const closes = CLOSES.exec(pull.body ?? "")?.[1];
   console.log(`#${pr} @ ${head}: ${closes ? `closes #${closes} from ${branch}` : "needs no issue link"}, ${lines} changed lines.`);
-  const touches = allowTouches(files);
+  const base = pull.base?.sha;
+  const touches = allowTouches(marked, { base: got.first.base?.sha === base ? base : undefined, head });
   if (touches.length) console.log(`Lane: risky, needs \`pr-security\` (${touches.length}): ${touches.slice(0, 5).join("; ")}${touches.length > 5 ? "; and more" : ""}.`);
   else if (allowInProse(files)) console.log("Lane: standard (allow token in prose only)");
   return 0;
