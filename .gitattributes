@@ -8,6 +8,7 @@ cli/README.md linguist-generated
 # skill's schemas) count. A new copy without a line fails cli/test/copies-generated.test.mjs.
 # The astro and electron packs' copies of the TanStack scanner (#883) are marked with a pattern for each folder, so a
 # scanner file added to the master (and copied by the sync) needs no new line here.
+.agents/skills/ask/scripts/command-for.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-ci.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-layout.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-output.mjs linguist-generated

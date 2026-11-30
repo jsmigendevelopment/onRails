@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { init } from "../src/init.mjs";
 import { readFileSync } from "node:fs";
-import { exists, logger, put, read, tmp } from "./helpers.mjs";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "./child.mjs";
+import { exists, logger, put, read, safeEnv, tmp } from "./helpers.mjs";
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
@@ -28,6 +30,28 @@ test("init twice refuses and points to update", () => {
   const log = logger();
   assert.equal(init(dir, { log }), 1);
   assert.match(log.text(), /update/);
+});
+
+test("AC-925-5: WHEN core-only init runs in an existing repo THEN ordinary git add leaves the approval file out", () => {
+  for (const previous of [undefined, "keep-me\n!trust.local.json"]) {
+    const dir = tmp();
+    const git = (...args) => {
+      const out = spawnSync("git", ["-c", "core.excludesFile=/dev/null", ...args], { cwd: dir, env: safeEnv(), encoding: "utf8" });
+      assert.equal(out.status, 0, out.stderr);
+      return out.stdout;
+    };
+    git("init", "-q");
+    put(dir, ".gitignore", "*.log\n");
+    if (previous) put(dir, ".onrails/.gitignore", previous);
+    const kitDir = fileURLToPath(new URL("../../plugin/cli/kit/", import.meta.url));
+    assert.equal(init(dir, { kitDir, home: tmp(), log: logger() }), 0);
+    put(dir, ".onrails/trust.local.json", '{"accounts":["outside-user"]}\n');
+    git("check-ignore", "--quiet", "--", ".onrails/trust.local.json");
+    git("add", ".");
+    assert.doesNotMatch(git("ls-files"), /trust\.local\.json/);
+    assert.equal(read(dir, ".gitignore"), "*.log\n");
+    if (previous) assert.ok(read(dir, ".onrails/.gitignore").startsWith(previous));
+  }
 });
 
 test("init keeps existing AGENTS.md, CLAUDE.md, settings.json and config.toml", () => {

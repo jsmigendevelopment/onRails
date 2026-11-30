@@ -57,6 +57,13 @@ const plain = (w) => {
   writeFileSync(join(w, ".onrails", "trust.local.json"), ACCOUNTS);
 };
 
+test("AC-925-5: WHEN git check-ignore does not confirm the checkout-local file THEN it cannot approve an outside login", () => {
+  notRead(run((w) => {
+    plain(w);
+    writeFileSync(join(w, ".onrails", ".gitignore"), "!trust.local.json\n");
+  }), "the local file is untracked but unignored");
+});
+
 test("AC-925-7: WHEN .onrails, or the file itself, is a link THEN the file is not read, and a fixed warning says so", () => {
   const cases = {
     ".onrails links to a committed folder": (w) => {

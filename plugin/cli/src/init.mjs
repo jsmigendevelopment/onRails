@@ -1,6 +1,6 @@
 // init [dir]: install the kit into a project for the first time.
-import { mkdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { appendFileSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { NEW_SUFFIX, loadKit } from "./kit.mjs";
 import { copyProfileIfMissing } from "./profile.mjs";
 import { apply, plan, readProjectManifest, report } from "./sync.mjs";
@@ -18,11 +18,29 @@ export function init(dir = ".", { kitDir, home, entry, log = console.log } = {})
   const actions = plan(projectDir, kit);
   log(`Installing the onRails kit v${kit.version} into ${projectDir}`);
   report(actions, log, ["merge", "offer"]);
+  ensureTrustIgnore(projectDir);
   apply(projectDir, kit, actions);
   if (copyProfileIfMissing(projectDir, { home })) log("  copied your profile to docs/profile.toml");
   log("");
   log(nextSteps(actions, entry).join("\n"));
   return 0;
+}
+
+// A rule beside the approval file also takes precedence over the project's root .gitignore.
+function ensureTrustIgnore(projectDir) {
+  const dir = join(projectDir, ".onrails");
+  const dirEntry = lstatSync(dir, { throwIfNoEntry: false });
+  if (dirEntry && !dirEntry.isDirectory()) return;
+  const file = join(dir, ".gitignore");
+  const fileEntry = lstatSync(file, { throwIfNoEntry: false });
+  if (fileEntry && !fileEntry.isFile()) return;
+  const rule = "/trust.local.json";
+  const text = fileEntry ? readFileSync(file, "utf8") : "";
+  if (text.trimEnd().split(/\r?\n/).at(-1) === rule) return;
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const sep = text === "" || text.endsWith("\n") ? "" : eol;
+  mkdirSync(dir, { recursive: true });
+  appendFileSync(file, `${sep}${rule}${eol}`);
 }
 
 function nextSteps(actions, entry) {
