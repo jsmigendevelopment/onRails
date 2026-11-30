@@ -76,11 +76,12 @@ test("AC-936-9: both launchers block symlinked guard modules outside the install
   const nodePath = nodeOnly();
   const outside = join(hookFiles, "outside.mjs");
   writeFileSync(outside, "process.stdout.write('loaded outside module'); process.exit(0);");
-  for (const module of ["fetch-guard.mjs", "fetch-guard-shell.mjs", "fetch-guard-sources.mjs", "fetch-guard-wrappers.mjs"]) {
+  const modules = readdirSync(new URL(".agents/skills/ask/scripts/", ROOT)).filter((name) => name.startsWith("fetch-guard"));
+  for (const module of modules) {
     const root = tmp("onrails-hook-install-");
     const dir = join(root, ".agents/skills/ask/scripts");
     mkdirSync(dir, { recursive: true });
-    for (const name of readdirSync(new URL(".agents/skills/ask/scripts/", ROOT)).filter((name) => name.startsWith("fetch-guard"))) {
+    for (const name of modules) {
       if (name === module) symlinkSync(outside, join(dir, name));
       else writeFileSync(join(dir, name), readFileSync(new URL(`.agents/skills/ask/scripts/${name}`, ROOT)));
     }
