@@ -6,7 +6,7 @@
 // Exit 0: every issue passes. Exit 1: one line per issue with a gap. Exit 2: the input can't be read, holds no issue,
 // or has a split parent with no labels.
 // It fails closed: an estimate it can't read in the one shape below fails, so it never passes 1,000 or more.
-import { requireTrustedIssues } from "../../ask/scripts/github-records.mjs";
+import { readTrustedIssues } from "../../ask/scripts/github-records.mjs";
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -207,9 +207,7 @@ function fromFile(path) {
 // The REST API sends an empty body as null. Labels are `gh issue list --json labels`'s list. Only a split parent
 // needs them, to tell whether it is ready, so one with no labels can't be read as not ready.
 function fromStdin() {
-  const issues = JSON.parse(readFileSync(0, "utf8"));
-  if (!Array.isArray(issues) || !issues.every((i) => i && (typeof i.body === "string" || i.body === null))) throw new Error("not a list");
-  requireTrustedIssues(issues);
+  const issues = readTrustedIssues();
   if (!issues.every((i) => i.labels == null || Array.isArray(i.labels))) throw new Error("labels must be a list");
   const bare = issues.find((i) => i.labels == null && scan(i.body ?? "").values.some((v) => parse(v).split));
   if (bare) throw new Error(`#${bare.number} is a split parent with no labels, so whether it is ready can't be read`);

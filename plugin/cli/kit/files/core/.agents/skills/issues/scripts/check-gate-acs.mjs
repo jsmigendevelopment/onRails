@@ -8,7 +8,7 @@
 // Exit 0: no issue has a refusing AC without a covering one. Exit 1: one line per such issue, naming its first
 // refusing AC. Exit 2: the input can't be read, holds no issue, or an issue has no AC line the reader can take.
 // It fails closed: an unreadable issue is never a pass. What satisfies it is exact (docs/decisions/747-1.md).
-import { requireTrustedIssues } from "../../ask/scripts/github-records.mjs";
+import { readTrustedIssues } from "../../ask/scripts/github-records.mjs";
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -189,9 +189,7 @@ function fromFile(path) {
 }
 
 function fromStdin() {
-  const issues = JSON.parse(readFileSync(0, "utf8"));
-  if (!Array.isArray(issues) || !issues.every((i) => i && (typeof i.body === "string" || i.body === null))) throw new Error("not a list");
-  requireTrustedIssues(issues);
+  const issues = readTrustedIssues();
   return issues.map((i) => ({ label: `#${i.number} ${i.title ?? ""}`.trim(), body: i.body ?? "", done: false })); // A GitHub body can say "Status: done" to switch the check off, so only a file is skipped.
 }
 

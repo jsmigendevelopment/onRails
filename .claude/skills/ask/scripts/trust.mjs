@@ -200,8 +200,8 @@ function trustItem(kind, item) {
   const type = user?.is_bot === true ? "Bot" : user?.type ?? user?.__typename;
   const id = item?.number ?? item?.id;
   const editor = item?.editor ?? item?.lastEditedBy;
-  const updated = item?.updated_at && item?.created_at && item.updated_at !== item.created_at;
-  const edited = Boolean(item?.lastEditedAt || item?.last_edited_at || editor || updated || item?.includesCreatedEdit === true);
+  // updated_at also tracks changes to labels and other metadata.
+  const edited = Boolean(item?.lastEditedAt || item?.last_edited_at || editor || item?.includesCreatedEdit === true);
   return { kind, id: Number.isSafeInteger(id) ? id : null, login, type, body: item?.body ?? "", nodeId: item?.node_id, editor, edited };
 }
 
@@ -244,7 +244,7 @@ function render(list, trust, asJson, liveEdits) {
 
 /** GitHub owner/repo from a Git remote URL. */
 export function githubSlug(remote) {
-  const host = /^(?:https?:\/\/github\.com\/|git:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@(?:github\.com(?::22)?|ssh\.github\.com:443)\/)/i;
+  const host = /^(?:http:\/\/github\.com\/|https:\/\/(?:[^\s/@?#\\]+@)?github\.com\/|git:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@(?:github\.com(?::22)?|ssh\.github\.com:443)\/)/i;
   if (!host.test(remote)) return null;
   const slug = remote.replace(host, "").replace(/\/$/, "").replace(/\.git$/i, "");
   return /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(slug) ? slug : null;
@@ -297,6 +297,17 @@ function fetchEdits(list, trust) {
     }
   }
   return edits;
+}
+
+/** Verify the exact bodies of live comment candidates against GitHub's edit metadata. */
+export function verifiedCommentText(comments, trust) {
+  const list = comments.map((comment) => trustItem("comment", comment));
+  const edits = fetchEdits(list, trust);
+  return comments.filter((_, index) => {
+    const item = list[index];
+    const edit = item.nodeId ? edits.get(item.nodeId) : item;
+    return itemVerdict(item, trust, edit) !== "hostile";
+  });
 }
 
 function main(argv) {

@@ -10,6 +10,7 @@
 // proved as `insights.mjs carry` proves one, in the checkout this file is in (#478).
 // On every level, a writer's fail at the head refuses first, whatever the labels say. A fail that is
 // there when the guard decides beats every pass; one deleted, or edited to drop the fail line, doesn't.
+// A verdict at that commit whose edit cannot be verified also refuses.
 // `gate` runs this file from the default branch, as does a workflow not yet removed, and reads the level from
 // docs/stack.md there, so a pull request can't change either. The pull request's files, labels and comments are read
 // through the API as data; none of its code runs.
@@ -25,7 +26,7 @@
 //        (--packages maps each package.json path to { "base": text, "head": text }; null is a side without the file)
 //        verify-run --runs <json> [the flags above, for the live decision]
 // Exit 0 passes, 1 fails. No dependencies.
-import { repoTrust, trustedText } from "../../ask/scripts/github-records.mjs";
+import { gateComments, repoTrust } from "../../ask/scripts/github-records.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
@@ -159,7 +160,7 @@ export function headVerdict(comments, head, trusted) {
 }
 
 /** Pass or fail, and why. `unchecked` maps a voter whose access got no answer to why. */
-export function decide({ changed = [], labels = [], stack = "", comments = [], head = "", trusted = new Set(), unchecked = new Map(), expected = null, total = null, modules = [], packages = {}, deleted = [] }) {
+export function decide({ changed = [], labels = [], stack = "", comments = [], withheld = [], head = "", trusted = new Set(), unchecked = new Map(), expected = null, total = null, modules = [], packages = {}, deleted = [] }) {
   if (expected && head && expected !== head) return { pass: false, why: `The pull request's head moved from ${expected} to ${head}. The run for the new head decides.` };
   if (total !== null && (total > MAX_FILES || total > changed.length)) {
     return { pass: false, why: `The pull request changes ${total} files, and the API listed ${changed.length} (it stops at ${MAX_FILES}). The guard can't see them all, so it fails. Split the pull request.` };
@@ -168,6 +169,9 @@ export function decide({ changed = [], labels = [], stack = "", comments = [], h
   if (odd.length) return { pass: false, why: `A file name has a control character or a line break: ${odd.map((p) => JSON.stringify(p)).join(", ")}. Rename it.` };
   const rules = [...new Set([...changed.filter(isProtected), ...modules.map((p) => `${p} (a submodule)`), ...packageChanges(changed, packages), ...deleted])];
   if (!rules.length) return { pass: true, why: "no agent rule, check or level files changed" };
+  if (withheld.some((c) => verdictOf(c.body, head))) {
+    return { pass: false, why: `Can't verify an edited verdict at ${head}. The guard will need a verified editor for the Weakening review: pass or fail line.` };
+  }
   const full = level(stack) === "full";
   const blocked = comments.find((c) => unchecked.has(c.user?.login) && verdictOf(c.body, head) === "fail");
   if (blocked) return { pass: false, why: `${unchecked.get(blocked.user.login)}. The guard fails until GitHub answers: a fail is never dropped.` };
@@ -351,13 +355,12 @@ function fromApi(repo, pr, expected, stackText) {
   const deleted = deletedTests(files);
   const watched = modules.length || deleted.length || changed.some(isProtected) || packageChanges(changed, packages).length;
   const fetched = watched ? pages(`repos/${repo}/issues/${pr}/comments`) : [];
-  const trust = fetched.length ? repoTrust(repo, gh) : null;
-  const comments = trust ? fetched.filter((c) => trustedText(c, trust)) : [];
+  const { comments, withheld } = gateComments(fetched, fetched.length ? repoTrust(repo, gh) : null,
+    (body) => body.search(PASS_LINE) >= 0 || body.search(FAIL_LINE) >= 0);
   const labels = pages(`repos/${repo}/issues/${pr}/labels`).map((l) => l.name);
-  // An unchecked voter's pass is dropped; its fail fails the guard (decide, above).
   const voters = [...new Set(comments.filter((c) => verdictOf(c.body, head)).map((c) => c.user?.login).filter(Boolean))];
   const { writers: trusted, unchecked } = access(repo, voters);
-  return { changed, modules, packages, deleted, stack, comments, head, labels, trusted, unchecked, expected: expected || null, total: pull.changed_files };
+  return { changed, modules, packages, deleted, stack, comments, withheld, head, labels, trusted, unchecked, expected: expected || null, total: pull.changed_files };
 }
 
 /** The head's agent-files check runs, each with the .yml file and event that made it. */

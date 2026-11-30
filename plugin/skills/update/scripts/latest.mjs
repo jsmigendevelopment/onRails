@@ -180,16 +180,16 @@ export function openUpdateIssue(issues) {
 
 /**
  * What Full does about the latest release: "pr" (open one update pull request), "wait" (an update pull request or its
- * issue is open, so never a second), "suggest" (a major version, a level below Full, or on_full = "suggest": say it, and a
+ * issue is open or authorship is unresolved, so never a second), "suggest" (a major version, a level below Full, or on_full = "suggest": say it, and a
  * major also gets an FYI) or "none" (nothing newer).
  */
-export function plan({ latest, kit, level, onFull = "pr", prs = [], issues = [] }) {
+export function plan({ latest, kit, level, onFull = "pr", prs = [], issues = [], unresolved = false }) {
   const bump = bumpKind(latest, kit);
   if (!bump) return { action: "none" };
   const out = { version: latest, bump, fyi: bump === "major" };
   if (bump === "major" || level !== "full" || onFull !== "pr") return { action: "suggest", ...out };
   const [branch, issue] = [openUpdatePr(prs), openUpdateIssue(issues)];
-  return branch || issue ? { action: "wait", ...(branch && { pr: branch }), ...(issue && { issue }), ...out } : { action: "pr", ...out };
+  return branch || issue || unresolved ? { action: "wait", ...(branch && { pr: branch }), ...(issue && { issue }), ...out } : { action: "pr", ...out };
 }
 
 // The automation level in docs/stack.md ("- **Level:** full"), read as agent-files.mjs and notify.mjs read it.
@@ -215,9 +215,10 @@ async function readPlanLists(root, prs, issues) {
   const helper = helpers.find((url) => existsSync(url)) ?? helpers[0];
   const { checkoutTrust, trustedAuthor, trustedText } = await import(helper.href);
   const trust = checkoutTrust(root);
-  // If the owner cannot be resolved, keep an open update branch as evidence to wait, as the original plan did.
-  return { prs: trust.owner ? prs.filter((pr) => trustedAuthor(pr, trust)) : prs,
-    issues: issues.filter((issue) => trustedText(issue, trust)) };
+  const verified = prs.filter((pr) => trustedAuthor(pr, trust));
+  // If the owner is unknown, an unverified record could be theirs. Hold without naming its branch.
+  return { prs: verified, issues: issues.filter((issue) => trustedText(issue, trust)),
+    unresolved: !trust.owner && verified.length < prs.length };
 }
 
 const flag = (argv, name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
@@ -235,17 +236,18 @@ export async function main(argv, env = process.env, log = console.log) {
   if (argv[0] === "plan") {
     let prs;
     let issues = [];
+    let unresolved;
     try {
       prs = readList(flag(argv, "--prs"));
       if (argv.includes("--issues")) issues = readList(flag(argv, "--issues"));
-      ({ prs, issues } = await readPlanLists(root, prs, issues));
+      ({ prs, issues, unresolved } = await readPlanLists(root, prs, issues));
     } catch (error) {
       // Never guess: without the lists we can't tell that no update is already open, so a second one could follow.
       console.error(`latest.mjs: can't read the open pull requests or issues (${error.code ?? error.message}). Pass --prs <file> with GitHub's open list.`);
       return 2;
     }
     const latest = await read();
-    log(JSON.stringify(plan({ latest: latest?.version, kit: kitVersion(root), level: automationLevel(root), onFull: switches.onFull, prs, issues })));
+    log(JSON.stringify(plan({ latest: latest?.version, kit: kitVersion(root), level: automationLevel(root), onFull: switches.onFull, prs, issues, unresolved })));
     return 0;
   }
   if (argv[0] === "line") {

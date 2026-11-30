@@ -18,7 +18,7 @@
 // is checked through the repo's `permissions` instead.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { repoTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
+import { gateComments, repoTrust, trustedAuthor } from "../../ask/scripts/github-records.mjs";
 import { AccessUnknown, access, gh, pages, prArgs } from "./agent-files.mjs";
 import { DEPENDABOT, Unsettled, dependabotBump } from "./dependabot-bump.mjs";
 
@@ -73,11 +73,11 @@ export function ownBranch(repo, pull, commentsOf, sort, bump, loadTrust) {
   if (!trustedAuthor(pull, trust)) return { pass: false, why: `#${pull.number} was opened by an account outside the trusted list. ${ONLY}` };
   // The whole line, in the claim's form. Backticks around the branch come as a pair or not at all.
   const claim = new RegExp(`^Claimed by \\S.* at \\S.* · branch (?:${escape(ref)}|\`${escape(ref)}\`)$`);
-  const claimers = commentsOf(issue)
-    .filter((c) => trustedText(c, trust))
-    .filter((c) => (c.body ?? "").split(/\r?\n/).some((line) => claim.test(line)))
-    .map((c) => c.user?.login)
-    .filter(Boolean);
+  const { comments, withheld } = gateComments(commentsOf(issue), trust, (body) => body.split(/\r?\n/).some((line) => claim.test(line)));
+  if (withheld.length) {
+    return { pass: false, why: `No claim comment can establish ${ref} while the gate can't verify an edited claim on #${issue}. ${ONLY}` };
+  }
+  const claimers = comments.map((c) => c.user?.login).filter(Boolean);
   const { writers, unchecked } = sort([...new Set(claimers)]);
   if (!writers.size && unchecked.size) throw new AccessUnknown([...unchecked.values()][0]);
   if (!writers.size) {

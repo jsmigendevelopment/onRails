@@ -209,6 +209,20 @@ test("#968: latest still waits on an existing owner update PR when origin or Git
   assert.equal(cachedPlan(dir, script, prs, { PATH: nodeOnly() }).action, "wait");
 });
 
+test("#968 round 2: without Git an unverified PR branch cannot identify an update", () => {
+  const dir = project({ stack: FULL });
+  const script = join(dir, SCRIPT);
+  const noGit = { PATH: nodeOnly() };
+  const outside = { login: "outside-writer" };
+  for (const ref of ["chore/4-update-onrails", "feat/5-work"]) {
+    assert.deepEqual(cachedPlan(dir, script, [{ ...pr(ref), user: outside }], noGit),
+      { action: "wait", version: "0.8.0", bump: "minor", fyi: false });
+  }
+  const own = pr("chore/7-update-onrails");
+  const approved = cachedPlan(dir, script, [own], { ...noGit, ONRAILS_TRUSTED_ACCOUNTS: "owner" });
+  assert.equal(approved.pr, own.head.ref);
+});
+
 test("#968: latest runs both in a clean CLI source tree and in the bundle", () => {
   const cwd = project({ stack: FULL });
   const helper = ".agents/skills/ask/scripts";

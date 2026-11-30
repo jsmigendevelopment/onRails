@@ -1,7 +1,8 @@
 // Apply trust.mjs to GitHub records while retaining the metadata their callers need.
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { commandFor } from "./command-for.mjs";
-import { approvedAccounts, githubSlug, isLogin, recordTrust } from "./trust.mjs";
+import { approvedAccounts, githubSlug, isLogin, recordTrust, verifiedCommentText } from "./trust.mjs";
 
 /** Trust for live API results. The repository response supplies the owner, never the record. */
 export function repoTrust(repo, gh, cwd = process.cwd()) {
@@ -45,12 +46,24 @@ export const trustedText = (record, trust) => recordTrust(record, trust) !== "ho
 /** An author check for metadata outside a post's editable text, such as a pull request's branch. */
 export const trustedAuthor = (record, trust) => trustedText({ user: record?.user ?? record?.author }, trust);
 
-/** A check must stop if it cannot inspect all issues in the GitHub list. */
-export function requireTrustedIssues(issues) {
+/** Divide live gate comments from trusted authors by whether their current text can be verified. */
+export function gateComments(records, trust, matches) {
+  const candidates = records.filter((record) => trustedAuthor(record, trust) && matches(record.body ?? ""));
+  const comments = verifiedCommentText(candidates, trust);
+  const accepted = new Set(comments);
+  return { comments, withheld: candidates.filter((record) => !accepted.has(record)) };
+}
+
+/** Read the GitHub issue list from stdin, rejecting damaged text and unverified records. */
+export function readTrustedIssues() {
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(0));
+  const issues = JSON.parse(text);
+  if (!Array.isArray(issues) || !issues.every((i) => i && (typeof i.body === "string" || i.body === null))) throw new Error("not a list");
   const trust = checkoutTrust();
   const outside = issues.find((issue) => !trustedText(issue, trust));
   if (outside) {
     const number = Number.isSafeInteger(outside.number) ? ` #${outside.number}` : "";
     throw new Error(`issue${number} has an unverified author or editor`);
   }
+  return issues;
 }
