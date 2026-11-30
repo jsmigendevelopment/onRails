@@ -215,10 +215,10 @@ function checkPaddingGrowth({ substitute, one = false } = {}) {
   const growthUrl = new URL("./scan-growth.mjs", import.meta.url).href;
   const substituteUrl = new URL("./scan-growth-substitute.mjs", import.meta.url).href;
   const output = join(tmp("onrails-suspicious-"), "growth.json");
-  // A timeout on the child bounds how long a slow pattern can stall the suite.
+  // The child times all 75 cases. Leave room for scheduling delays while still bounding a stall.
   const script = `
     import { readFileSync, writeFileSync } from "node:fs";
-    import { measureInProcessScan } from ${JSON.stringify(growthUrl)};
+    import { measureInProcessScan, SCAN_SMALL_BYTES, SCAN_SIZE_FACTOR } from ${JSON.stringify(growthUrl)};
     import { substituteScan } from ${JSON.stringify(substituteUrl)};
     const { scanText } = await import(${JSON.stringify(scanTs)});
     const seeds = JSON.parse(readFileSync(${JSON.stringify(seeds)}, "utf8"));
@@ -228,14 +228,14 @@ function checkPaddingGrowth({ substitute, one = false } = {}) {
       const half = (unit) => fill(unit).slice(0, size / 2);
       return [half(seeds.padded[0]) + "\\n" + half(seeds.padded[1]), ...seeds.units.map(fill)];
     };
-    const small = textsAt(128 * 1024);
-    const large = textsAt(1024 * 1024);
+    const small = textsAt(SCAN_SMALL_BYTES);
+    const large = textsAt(SCAN_SMALL_BYTES * SCAN_SIZE_FACTOR);
     const out = { times: [], flagged: [], clean: [] };
     for (const [i, text] of large.entries())
       for (const ext of ["js", "sh", "txt"]) {
         if (${one} && (i !== 0 || ext !== "js")) continue;
         const mode = ${JSON.stringify(substitute)};
-        const scan = mode ? (input) => substituteScan(mode, input) : (input) => scanText("pad." + ext, input);
+        const scan = mode ? (input) => substituteScan(mode, input, small[i].length) : (input) => scanText("pad." + ext, input);
         out.times.push([i, ext, measureInProcessScan(scan, small[i], text)]);
       }
     const count = (text) => scanText("a.js", text).length;
@@ -247,8 +247,9 @@ function checkPaddingGrowth({ substitute, one = false } = {}) {
     writeFileSync(${JSON.stringify(output)}, JSON.stringify(out));
   `;
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
-    cwd: ROOT, encoding: "utf8", env: safeEnv(), stdio: ["ignore", "ignore", "pipe"], timeout: 300_000,
+    cwd: ROOT, encoding: "utf8", env: safeEnv(), stdio: ["ignore", "ignore", "pipe"], timeout: 480_000,
   });
+  if (r.status === null && r.error) throw r.error;
   assert.equal(r.status, 0, r.stderr);
   const out = JSON.parse(readFileSync(output, "utf8"));
   assert.equal(out.times.length, one ? 1 : 3 * (1 + JSON.parse(readFileSync(seeds, "utf8")).units.length));
@@ -256,7 +257,7 @@ function checkPaddingGrowth({ substitute, one = false } = {}) {
   return out;
 }
 
-test("AC-893-1: WHEN eval and block-comment padding grows eightfold THEN .js, .sh and .txt stay within the CPU growth and time limits, and a comment gap still hides nothing", () => {
+test("AC-893-1: WHEN eval and block-comment padding grows 32x THEN .js, .sh and .txt stay within the CPU growth and time limits, and a comment gap still hides nothing", () => {
   const out = checkPaddingGrowth();
   // The bounded gap still finds a call behind comments, and a comment too long to follow counts as the call.
   assert.ok(out.flagged.every(Boolean), JSON.stringify(out.flagged));
@@ -266,7 +267,7 @@ test("AC-893-1: WHEN eval and block-comment padding grows eightfold THEN .js, .s
 test("AC-926-2: AC-893-1 accepts the real scan of combined padding in pad.js and rejects quadratic and mixed substitutes", () => {
   checkPaddingGrowth({ one: true });
   for (const substitute of ["quadratic", "mixed"]) {
-    assert.throws(() => checkPaddingGrowth({ one: true, substitute }), /CPU time grew/, substitute);
+    assert.throws(() => checkPaddingGrowth({ one: true, substitute }), /shape 0 in \.js: CPU time grew/, substitute);
   }
 });
 

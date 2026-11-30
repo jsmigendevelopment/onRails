@@ -7,18 +7,15 @@ import { safeEnv, tmp } from "./helpers.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const SCRIPT = join(ROOT, "stacks", "tanstack-start", "scripts", "check-suspicious.ts");
-const CPU_PRELOAD = new URL("./suspicious-cli-cpu.mjs", import.meta.url).href;
+const CPU_DRIVER = fileURLToPath(new URL("./suspicious-cli-cpu.mjs", import.meta.url));
 
-function run(root, flags, timing) {
+function run(args, extra, timeout) {
   const stderr = join(tmp("onrails-suspicious-"), "stderr");
   // Large finding lists can exceed spawnSync's stderr buffer even when the scanner flushes it.
   const fd = openSync(stderr, "w");
   try {
-    const args = timing ? ["--import", CPU_PRELOAD, SCRIPT, root] : [SCRIPT, root, ...flags];
-    const env = safeEnv(timing);
     const r = spawnSync(process.execPath, args, {
-      cwd: ROOT, encoding: "utf8", env, stdio: ["ignore", "pipe", fd],
-      ...(timing && { timeout: 30_000 }),
+      cwd: ROOT, encoding: "utf8", env: safeEnv(extra), stdio: ["ignore", "pipe", fd], timeout,
     });
     if (r.status === null && r.error) throw r.error;
     return { status: r.status, out: r.stdout, err: readFileSync(stderr, "utf8") };
@@ -29,13 +26,16 @@ function run(root, flags, timing) {
 
 /** Runs the scanner from the kit root and reads every finding, including large reports. */
 export function scan(root, ...flags) {
-  return run(root, flags);
+  return run([SCRIPT, root, ...flags]);
 }
 
-/** Measures CLI CPU time, including file walking, reading and preparation. */
-export function sampleCliCpu(root, substitute) {
+/** Measures CPU across repeated invocations of the CLI entry module, including the file walk and scan. */
+export function measureCliGrowth({ small, large, baseline }, substitute, smallBytes) {
   const cpu = join(tmp("onrails-suspicious-"), "cpu");
-  const r = run(root, [], { ONRAILS_TEST_SCAN_CPU_FILE: cpu, ONRAILS_TEST_SCAN_SUBSTITUTE: substitute });
-  assert.ok(r.status === 0 || r.status === 1, r.err);
-  return Number(readFileSync(cpu, "utf8"));
+  const r = run([CPU_DRIVER, cpu, small, large, baseline], {
+    ONRAILS_TEST_SCAN_SUBSTITUTE: substitute,
+    ONRAILS_TEST_SCAN_SMALL_BYTES: substitute ? String(smallBytes) : undefined,
+  }, 180_000);
+  assert.equal(r.status, 0, r.err);
+  return JSON.parse(readFileSync(cpu, "utf8"));
 }

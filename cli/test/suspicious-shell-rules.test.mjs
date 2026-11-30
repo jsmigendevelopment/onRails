@@ -7,8 +7,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmp } from "./helpers.mjs";
-import { assertLinearGrowth, measureScanGrowth } from "./scan-growth.mjs";
-import { sampleCliCpu, scan } from "./suspicious-scan.mjs";
+import { assertLinearGrowth, SCAN_SIZE_FACTOR } from "./scan-growth.mjs";
+import { measureCliGrowth, scan } from "./suspicious-scan.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const FIXTURES = "cli/test/fixtures/suspicious-code";
@@ -103,10 +103,17 @@ test("AC-882-4: WHEN each new rule's fixture is repeated into one line of 100 KB
 });
 
 const SHELL_RUNS = { blanks: " ", newlines: "\n", tabs: "\t", "carriage-returns": "\r\n", "dots-and-blanks": "a. ", "pipes-and-blanks": "| ", "slashes-and-blanks": "/* ", "parens-and-blanks": "( ", "pipes-to-a-shell": "|sh", "download-pipes": "curl |sh", "object-and-blanks": "module ", "name-and-slash": "require /" };
+// Agentbox's 32 KiB CLI samples sometimes landed on the baseline's CPU tick. At 64 KiB
+// the adjusted pilot floor was 1.5 ms. Batched timings resolve about 42 µs per invocation.
+const SHELL_SMALL_BYTES = 64 * 1024;
+const SHELL_CPU_NOISE_FLOOR = 400;
+// With the baseline removed, the agentbox loaded runs peaked at 75.4x for real scans.
+// The pilot measured 342x mixed and 971x quadratic. A 160x limit leaves over 2x on each side.
+const SHELL_GROWTH_LIMIT = 160;
 
 function checkShellGrowth(name, ext, substitute) {
   const seed = SHELL_RUNS[name];
-  const small = seed.repeat(Math.ceil(128 * 1024 / seed.length));
+  const small = seed.repeat(Math.ceil(SHELL_SMALL_BYTES / seed.length));
   const root = tmp("onrails-suspicious-");
   const writeInput = (size, text) => {
     const dir = join(root, size);
@@ -114,12 +121,16 @@ function checkShellGrowth(name, ext, substitute) {
     writeFileSync(join(dir, `x.${ext}`), `${text}\n`);
     return dir;
   };
-  const smallDir = writeInput("small", small);
-  const largeDir = writeInput("large", small.repeat(8));
-  assertLinearGrowth(`${name} .${ext}`, measureScanGrowth((dir) => sampleCliCpu(dir, substitute), smallDir, largeDir));
+  const inputs = {
+    small: writeInput("small", small),
+    large: writeInput("large", small.repeat(SCAN_SIZE_FACTOR)),
+    baseline: writeInput("baseline", "x"),
+  };
+  const times = measureCliGrowth(inputs, substitute, small.length + 1);
+  assertLinearGrowth(`${name} .${ext}`, times, SHELL_GROWTH_LIMIT, SHELL_CPU_NOISE_FLOOR);
 }
 
-test("AC-882-4: WHEN repeated shell and whitespace patterns grow eightfold THEN the CLI stays within the CPU growth and time limits", () => {
+test("AC-882-4: WHEN repeated shell and whitespace patterns grow 32x THEN the CLI stays within the CPU growth and time limits", () => {
   for (const ext of ["js", "sh", "rb", "pl"]) {
     for (const name of Object.keys(SHELL_RUNS)) checkShellGrowth(name, ext);
   }
@@ -128,7 +139,7 @@ test("AC-882-4: WHEN repeated shell and whitespace patterns grow eightfold THEN 
 test("AC-926-2: AC-882-4 accepts the real CLI scan of x.sh blanks and rejects quadratic and mixed substitutes", () => {
   checkShellGrowth("blanks", "sh");
   for (const mode of ["quadratic", "mixed"]) {
-    assert.throws(() => checkShellGrowth("blanks", "sh", mode), /CPU time grew/, mode);
+    assert.throws(() => checkShellGrowth("blanks", "sh", mode), /blanks \.sh: CPU time grew/, mode);
   }
 });
 

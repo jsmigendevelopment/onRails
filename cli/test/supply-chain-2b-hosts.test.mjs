@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
-import { assertLinearGrowth, measureInProcessScan } from "./scan-growth.mjs";
+import { assertLinearGrowth, measureInProcessScan, SCAN_SMALL_BYTES, SCAN_SIZE_FACTOR } from "./scan-growth.mjs";
 import { substituteScan } from "./scan-growth-substitute.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -157,21 +157,21 @@ const patterns = (size) => ({
 async function checkHostGrowth(substitute, only) {
   const { outsideHosts, parseList } = await import(pathToFileURL(join(PACK, "scripts", "domains", "hosts.ts")).href);
   const list = parseList(LIST);
-  const small = patterns(128 * 1024);
-  const large = patterns(1024 * 1024);
-  const scan = substitute ? (text) => substituteScan(substitute, text) : (text) => outsideHosts(text, list);
+  const small = patterns(SCAN_SMALL_BYTES);
+  const large = patterns(SCAN_SMALL_BYTES * SCAN_SIZE_FACTOR);
   for (const name of only ? [only] : Object.keys(large)) {
+    const scan = substitute ? (text) => substituteScan(substitute, text, small[name].length) : (text) => outsideHosts(text, list);
     assertLinearGrowth(name, measureInProcessScan(scan, small[name], large[name]));
   }
 }
 
-test("AC-847-1: WHEN adversarial host patterns grow eightfold THEN the scan stays within the CPU growth and time limits", async () => {
+test("AC-847-1: WHEN adversarial host patterns grow 32x THEN the scan stays within the CPU growth and time limits", async () => {
   await checkHostGrowth();
 });
 
 test("AC-926-2: AC-847-1 accepts the real scan of letters and rejects quadratic and mixed substitutes", async () => {
   await checkHostGrowth(undefined, "letters");
   for (const mode of ["quadratic", "mixed"]) {
-    await assert.rejects(checkHostGrowth(mode, "letters"), /CPU time grew/, mode);
+    await assert.rejects(checkHostGrowth(mode, "letters"), /letters: CPU time grew/, mode);
   }
 });
