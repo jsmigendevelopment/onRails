@@ -52,3 +52,6 @@ apps/mobile/e2e/output
 
 # Clerk CLI and SDK claim files and temporary keys. Never commit them.
 .clerk/
+
+# Approved GitHub logins for this checkout (trust.mjs, #925). Private: never commit them.
+.onrails/trust.local.json
