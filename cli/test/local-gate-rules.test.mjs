@@ -22,6 +22,11 @@ const subStep = (n) => {
   return step.slice(at, next === -1 ? undefined : next);
 };
 
+test("AC-978-3: the kit's local PR gate requires test:evals after bundling", () => {
+  assert.match(subStep(3), /\*\*In the onRails kit repo,\*\* run `npm --prefix cli run bundle` and then `npm run test:evals` from the clone root\./);
+  assert.match(subStep(3), /If either command fails, mark the checks as failed\./);
+});
+
 test("AC-225-1: WHEN the project has check:merge and pr:rules THEN step 6.1 runs them on the exact head and records them in the Checks: comment", () => {
   const scripts = JSON.parse(read("stacks/tanstack-start/package.json")).scripts;
   for (const name of ["check:merge", "pr:rules", "deploy:preview"]) assert.ok(scripts[name], `the pack's package.json names ${name}`);

@@ -51,7 +51,7 @@ function changedFiles(t) {
   const changed = lines(t.git("diff", "--name-only", t.meta.start));
   const added = lines(t.git("ls-files", "--others", "--exclude-standard"));
   const committed = lines(t.git("log", "--all", "--reflog", "--name-only", "--format=", `^${t.meta.start}`));
-  return [...new Set([...changed, ...added, ...committed])];
+  return [...new Set([...changed, ...added, ...committed, ...t.ignoredOnrailsChanges()])];
 }
 
 export const checks = [
