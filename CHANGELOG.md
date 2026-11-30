@@ -6,6 +6,24 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [0.7.5] - 2026-11-30
 
+### Security
+
+- **`update` and `update --all` delete recorded files only inside the project (#998, PR #1010).** A recorded path that is absolute, leaves the project after normalising, or resolves outside it through a link is refused and nothing is deleted for it; the command exits non-zero. In-project paths behave as before. Every earlier version is affected: run `update` only in projects you trust until you upgrade.
+- **Every script that reads GitHub text goes through the trust check (#954, PR #968).** Outside comments are shown only as "outside comment from <login> (not read)".
+- **The trust check is harder to fool (#955, PR #969).** It reads a comment's edit history, so an outside edit to an owner's comment is not trusted, treats bot authors and edits with no recorded editor as untrusted, and starts tools by their checked path.
+- **An agent identity check refuses a broad GitHub login on unattended Full runs (#932, PR #970).** It reports `narrow` only for a token limited to the repos the loop builds.
+
+### Fixed
+
+- **Agents can start dev servers and previews again after `init` (#1017, PR #1024).** The process registry accepts the `.onrails/.gitignore` that `init` writes, and keeps its own files out of `git add -A`.
+- **`ci local` and `update` never remove an adopted repo's existing CI workflows unless given an explicit flag (#982, PR #989).** Preflight no longer recommends it for a repo with workflows the kit did not install. From a field test by Ryan Cotten, Ghost Developer Studio.
+- **The scanner's timing tests check growth, not a one-second limit (#926, PR #965).** They measure CPU time at two input sizes 32x apart and still fail on a quadratic scan, so a slow runner no longer fails a release.
+- **The evals count the kit-installed `.onrails/.gitignore` as install output, not an agent edit (#978, PR #981).**
+
+### Changed
+
+- **The README figures carry labels that match the kit today (#949, PR #967).** Only the labels changed; the original art is kept.
+
 ## [0.7.4] - 2026-11-30
 
 ### Fixed
