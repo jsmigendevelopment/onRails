@@ -62,9 +62,9 @@ function locateChecked(projectDir, target) {
   let readPath = path;
   let fileEntry = entry;
   if (entry.isSymbolicLink()) {
-    // A link that stays inside the project is deleted as a link, as before; a dangling link or one to a folder is skipped.
+    // A link that stays inside the project is deleted as a link, as before; a dangling link or one to a folder (the project folder itself included) is skipped.
     readPath = realLink(path);
-    if (readPath === null) return null;
+    if (readPath === null || readPath === root) return null;
     if (!inside(root, readPath)) throw new Error("symbolic link resolves outside the project root");
     fileEntry = lstatSync(readPath, OPTIONAL);
     if (!fileEntry?.isFile()) return null;

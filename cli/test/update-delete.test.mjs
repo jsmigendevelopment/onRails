@@ -185,18 +185,20 @@ test("AC-998-2: a link to a file inside the project is deleted as a link, or kep
   }
 });
 
-test("AC-998-2: a dangling link and a link to a folder inside the project are skipped quietly", unixOnly, async () => {
+test("AC-998-2: a dangling link, a link to a folder and a link to the project root itself are skipped quietly", unixOnly, async () => {
   for (const [name, run] of commands) {
     const f = fixture();
     put(f.dir, "folder/keep.txt", "mine\n");
     symlinkSync("missing.txt", join(f.dir, "dangling.txt"), "file");
     symlinkSync("folder", join(f.dir, "to-folder"), "dir");
-    f.record({ "dangling.txt": SHA, "to-folder": SHA });
+    symlinkSync(".", join(f.dir, "to-root"), "dir");
+    f.record({ "dangling.txt": SHA, "to-folder": SHA, "to-root": SHA });
     const code = await run(f.dir, f.opts);
     assert.equal(code, 0, `${name}: ${f.log.text()}`);
     assert.ok(!f.log.text().includes("refused"), f.log.text());
     assert.equal(readlinkSync(join(f.dir, "dangling.txt")), "missing.txt");
     assert.equal(readlinkSync(join(f.dir, "to-folder")), "folder");
+    assert.equal(readlinkSync(join(f.dir, "to-root")), ".", "a link to the project root itself is a folder link");
     assert.equal(read(f.dir, "folder/keep.txt"), "mine\n");
   }
 });
