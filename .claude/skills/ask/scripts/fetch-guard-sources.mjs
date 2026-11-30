@@ -2,6 +2,7 @@ const DOWNLOADERS = "curl|wget|fetch|aria2c|nc|ncat|netcat|socat|irm|iwr|invoke-
   "lwp-request|lwp-download|xh|tftp|webclient|httpclient|webrequest|downloadfile|downloadstring|downloaddata|getstringasync|getbytearrayasync";
 const DOWNLOAD_PROGRAM = new RegExp(`^(?:${DOWNLOADERS})$`);
 const RAW_DOWNLOAD = new RegExp(`(?<![\\w-])(?:${DOWNLOADERS})(?![\\w-])|/dev/(?:tcp|udp)/`, "i");
+const RAW_GH_API = /(?<![\w.-])gh(?:\.(?:exe|cmd|ps1))?[ \t]+api(?=$|[\s;|&(){}<>'"`])/i;
 const RAW_DECODE = /(?<![\w-])(?:certutil|base64|openssl|xxd|uudecode|gzip|gunzip|zcat|gzcat|frombase64string)(?![\w-])/i;
 // PowerShell reads its encoded-command option under a "-", "/", en dash, em dash or horizontal bar prefix and under any
 // unambiguous start of its name. The name is joined from two words, so this file holds no literal for the kit's own scan.
@@ -26,7 +27,7 @@ export function rawSources(text) {
   // Wherever a PowerShell name appears, not only as the command head, a later encoded-command switch decodes and runs.
   const encoded = Boolean(first) && RAW_ENCODED_SWITCH.test(text.slice(first.index));
   return {
-    download: RAW_DOWNLOAD.test(text) ||
+    download: RAW_DOWNLOAD.test(text) || RAW_GH_API.test(text) ||
       (INLINE_INTERPRETER.test(text) && FETCH_CODE.test(text)),
     decode: encoded || RAW_DECODE.test(text),
     encoded,
@@ -41,10 +42,13 @@ function options(args) {
   return end < 0 ? args : args.slice(0, end);
 }
 
+/** Recognize the GitHub CLI subcommand that returns raw API responses. */
+export const isGhApi = (name, args) => name === "gh" && args[0] === "api";
+
 /** Identify network and decoder commands, including supported abbreviated decode switches. */
 export function sourceType(name, args) {
   const flags = options(args);
-  if (DOWNLOAD_PROGRAM.test(name) || name === "sftp" ||
+  if (DOWNLOAD_PROGRAM.test(name) || isGhApi(name, args) || name === "sftp" ||
       (/^(?:scp|rsync)$/.test(name) && args.some((arg) => REMOTE.test(arg))) ||
       (name === "certutil" && flags.some((arg) => /^[-/]urlcache$/i.test(arg)))) return "download";
   if ((name === "base64" && flags.some(base64)) ||
@@ -89,11 +93,12 @@ function standaloneLiteral(list) {
   return ["", "\n", ";"].includes(op) && words.every(literal) && redirects.every(({ word }) => literal(word));
 }
 
-/** Preserve the supported standalone file transfers and decodes when there is no source and sink pair. */
+/** Preserve supported standalone sources when there is no source and sink pair. */
 export function standaloneSourceCommand(list, source) {
   if (!standaloneLiteral(list)) return false;
   const [{ words, redirects }] = list;
   const [name, ...args] = words.map(({ text }) => text);
+  if (isGhApi(name, args)) return redirects.length === 0;
   return source === "download" ? downloadToFile(name, args, redirects) : decodeToFile(name, args, redirects);
 }
 

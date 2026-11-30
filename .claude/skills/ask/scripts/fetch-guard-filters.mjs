@@ -1,3 +1,5 @@
+import { isGhApi } from "./fetch-guard-sources.mjs";
+
 const RESERVED = /^(?:if|then|else|elif|fi|for|while|until|do|done|case|esac)$/;
 const URL = /^(?:https?|ftps?):\/\/[^\s{}[\]\\]+$/i;
 const literal = (word) => !word.dynamic && !word.parts.length;
@@ -46,6 +48,7 @@ function discardsOutput({ op, word }) {
 
 function fetchesToStdout(words) {
   const [name, ...args] = words.map(({ text }) => text);
+  if (isGhApi(name, args)) return true;
   const urls = args.filter((arg) => URL.test(arg));
   if (urls.length !== 1) return false;
   if (name === "curl") {

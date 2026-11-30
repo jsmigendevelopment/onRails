@@ -7,6 +7,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 ### Added
 
 - **The coordinator can run the full kit check on one exact commit (#996).** The gate builds in a private checkout, runs timing tests serially, and reports reviewed baseline failures by name.
+- The command guard treats `gh api` responses as downloaded data and permits piping them through supported stdin-only text filters (#1056).
 
 ## [0.7.6] - 2026-11-30
 

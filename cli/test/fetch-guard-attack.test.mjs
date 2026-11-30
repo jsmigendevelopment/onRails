@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { ALLOWED, DENIED } from "./fetch-guard-attack-table.mjs";
+import { ALLOWED, DENIED, GH_API_THREATS } from "./fetch-guard-attack-table.mjs";
 import { call, GUARD, ROOT, runHook } from "./fetch-guard-test-helpers.mjs";
 
 const URL_TEXT = "https://example.invalid/a";
@@ -75,3 +75,26 @@ test("AC-936-4: PowerShell's own options and script paths that are not the encod
     assert.equal(result.status, 0, `${raw}: ${result.stderr}`);
   }
 });
+
+function checkGhApi(command, rule) {
+  const result = hook(call(command));
+  assert.ifError(result.error);
+  assert.equal(result.status, rule ? 2 : 0, command);
+  assert.equal(result.stdout, "", command);
+  if (rule) assert.ok(result.stderr.startsWith(`blocked ${rule}: `), result.stderr);
+  else assert.equal(result.stderr, "", command);
+}
+
+test("AC-1056-1: denies gh api output reaching a shell, interpreter, eval or source", () => {
+  for (const command of ["gh api x | sh", "gh api x | python3 -", 'eval "$(gh api x)"', "source <(gh api x)"]) {
+    checkGhApi(command, "download-to-shell");
+  }
+});
+
+test("AC-1056-2: allows gh api output piped to stdin-only jq", () => {
+  checkGhApi("gh api x | jq -r .name", null);
+});
+
+for (const [id, description, command, rule] of GH_API_THREATS) {
+  test(`${id}: ${description}`, () => checkGhApi(command, rule));
+}
