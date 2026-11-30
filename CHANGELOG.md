@@ -4,6 +4,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-11-30
+
 ### Added
 
 - **The suspicious-code scan catches more shell, `require`, Ruby and Perl (#882, part of #863, #860 and #838).** `eval` of a bare word and a `curl` or `wget` anywhere before a pipe on its line into a shell, `python3 -`, `node -` or a `-c` or `-e` string that names stdin or a word that runs code (through `sudo`, `env`, `xargs`, `tee >(...)` or a path; a command padded past 400 characters fails closed) or run by `bash <(curl ...)` or `sh -c "$(curl ...)"` fail in shell files and files of unknown type, read in linear time; a `require` with a variable, a concatenation, a template, a comment (also a line comment on the next line) or a global object in front (`module.require`, padding of any length) fails in JavaScript; Ruby and Perl `eval` (not a block) and Perl `s///ee` with any delimiter fail in `.rb` and `.pl` files and by `#!` line. The rules are a tripwire for plain cases; deliberate disguises are left to pr-security. A decision records the cut of #863: the wiring of the other packs is #883.
@@ -516,7 +518,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The first kit: `AGENTS.md`, skills for the product grill, the tech grill, research, the tracer-bullet pyramid, issues, model routing, the build loop, reviews and browser tests, plus templates and a guide.
 - Skills live in `.agents/skills` for Codex and are copied to `.claude/skills` for Claude Code. CI checks the copies match.
 
-[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/jsmigendevelopment/onRails/compare/v0.6.0...v0.7.0
