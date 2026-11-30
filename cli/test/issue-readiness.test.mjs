@@ -156,12 +156,14 @@ test("AC-995-3: WHEN a comment hides a continuation line or a code span has uneq
   assert.equal(unequal.status, 1);
   assert.match(unequal.stderr, /missing acceptance checks/i);
   assert.match(unequal.stderr, /missing out-of-scope/i);
+  for (const empty of ["- [ ]", "- [x]", "[ ]"]) assert.equal(run(`${checks}\n## Out of scope\n\n${empty}\n`).status, 1, empty);
+  assert.equal(run(`${checks}\n## Out of scope\n\n- [ ] Editing items.\n`).status, 0);
   assert.equal(run(`The rule treats \`a\n<!-- b\` as a marker.\n\n${checks}\n${scope}`).status, 0);
 });
 
 test("AC-995-2: WHEN a local claim changes the issue status THEN the coordinator and reviewer hash the body without Status and Comments", () => {
   const claim = skill("coordinate").split(/^\d+\. \*\*/m).find((step) => step.startsWith("Claim it.")) ?? "";
   const check = skill("pr-review").split(/^\d+\. \*\*/m).find((step) => step.startsWith("The fence:")) ?? "";
-  assert.match(claim, /local file, hash the body with its `Status:` line and its `## Comments` section removed, because claiming edits both/);
-  assert.match(check, /Hash the file body the way the coordinator did, without its `Status:` line and `## Comments` section/);
+  assert.match(claim, /local file, hash the body with its `Status:` line and its `## Comments` section removed and trailing whitespace trimmed, because claiming edits both and can add a Comments section/);
+  assert.match(check, /Hash the file body the way the coordinator did, without its `Status:` line and `## Comments` section and with trailing whitespace trimmed/);
 });

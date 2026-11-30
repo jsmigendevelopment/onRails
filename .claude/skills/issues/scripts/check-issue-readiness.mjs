@@ -13,7 +13,7 @@ function hasScope(body) {
   for (const line of plainIssueBody(body, READINESS).split(/\r?\n/)) {
     const heading = /^\s{0,3}#{1,6}[ \t]+(.*)$/.exec(line);
     const text = (heading ? heading[1].replace(/[ \t]+#+[ \t]*$/, "") : line).trim()
-      .replace(/^(?:[-*+]|\d+[.)])(?:\s+|$)/, "").replace(/[*_`]/g, "").trim();
+      .replace(/^(?:[-*+]|\d+[.)])(?:\s+|$)/, "").replace(/^\[[ xX]\](?:\s+|$)/, "").replace(/[*_`]/g, "").trim();
     const scope = SCOPE.exec(text);
     if (scope?.[1]?.trim()) return true;
     if (heading || scope) inScope = Boolean(scope);
