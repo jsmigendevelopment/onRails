@@ -24,10 +24,16 @@ Updated 2026-11-30. Main head 161d70b (read `git log origin/main` for the live h
 1. Look at the figures in #967.
 2. #933.
 
-## Away (/afk)
-- Since 2026-11-30 08:58 UTC, until the hard stop 2026-11-30 19:03 UTC. Automation Full. Main 16be820 at the start.
+## Away (/afk), ended
+- Since 2026-11-30 08:58 UTC, until the hard stop (scheduled 2026-11-30 19:03 UTC; the routine ran 18:49 to 18:52 UTC). Automation Full. Main 16be820 at the start.
 - Queue, in order: #998 first; then the in-flight PRs #989, #1001, #965; then #996, #993, #908, #994, #995; then the security set #934-#942 (each with a threat list first); then #982-#984 (#982 is PR #989); then priority order.
 - Limits: at 85% weekly usage no new Claude builders or reviewers; at 90% no new work. At a limit, wait for the reset (2026-12-06 13:00 UTC) and carry on. Never another account.
 - Unattended rules: build, review and merge to main only. Never production, secrets, real data or money. No publish: releases wait for the owner. Pings only for critical blockers; everything else on #929.
 - At the hard stop: no new builders, stop merging, let running work finish, run /retro once, land held insights records through one verified records PR, write the final state.
 - Merged while away:
+  - #989 (#982), #1010 (#998), #1009 (state note), #1024 (#1017), #965 (#926), #1028 (#936).
+  - #1059 and #1058 (docs), #1052 (#1037), #1061 (#996), #1062 (#993), #1071 (#995), #1074 (insights records).
+  - Releases on the owner go-ahead: 0.7.5 (#1027) and 0.7.6 (#1064); publishing waits on the owner.
+- Parked while away, branches kept: #1001 (#938), #1031 (#996, then rebuilt as #1061), #1069 (#994).
+- Open at the end: #1070 (#1056) in its cap round; #1075 (this retro).
+- Ended by /back at 2026-11-30 19:50 UTC.

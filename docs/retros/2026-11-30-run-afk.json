@@ -1,0 +1,160 @@
+{
+  "scope": "run-2026-11-30-afk",
+  "from": "2026-11-30T13:00:00.000Z",
+  "to": "2026-11-30T18:50:56.952Z",
+  "read": {
+    "prs": true,
+    "issues": true
+  },
+  "commits": [],
+  "pulls": {
+    "merged": [
+      {
+        "number": 1074,
+        "title": "Insights records: 2 file(s), no issue",
+        "openedAt": "2026-11-30T18:50:14Z",
+        "mergedAt": "2026-11-30T18:50:23Z",
+        "lines": 34,
+        "hours": 0
+      },
+      {
+        "number": 1071,
+        "title": "Issues need acceptance checks and an out-of-scope line before a build",
+        "openedAt": "2026-11-30T17:08:33Z",
+        "mergedAt": "2026-11-30T18:10:26Z",
+        "lines": 750,
+        "hours": 1
+      },
+      {
+        "number": 1064,
+        "title": "Release 0.7.6",
+        "openedAt": "2026-11-30T15:48:19Z",
+        "mergedAt": "2026-11-30T16:25:44Z",
+        "lines": 15,
+        "hours": 0.6
+      },
+      {
+        "number": 1062,
+        "title": "Risky-lane reviews: block only regressions and bypasses of the PR's own claim",
+        "openedAt": "2026-11-30T15:23:15Z",
+        "mergedAt": "2026-11-30T16:45:34Z",
+        "lines": 272,
+        "hours": 1.4
+      },
+      {
+        "number": 1061,
+        "title": "Kit gate: full check in a private folder, failures compared to a reviewed baseline",
+        "openedAt": "2026-11-30T15:12:48Z",
+        "mergedAt": "2026-11-30T16:31:44Z",
+        "lines": 1727,
+        "hours": 1.3
+      },
+      {
+        "number": 1059,
+        "title": "Docs: three feature ideas from the 2026-11-30 crunch",
+        "openedAt": "2026-11-30T14:09:07Z",
+        "mergedAt": "2026-11-30T14:21:39Z",
+        "lines": 14,
+        "hours": 0.2
+      },
+      {
+        "number": 1058,
+        "title": "Docs: crunch lessons from 2026-11-30",
+        "openedAt": "2026-11-30T14:09:04Z",
+        "mergedAt": "2026-11-30T14:44:50Z",
+        "lines": 93,
+        "hours": 0.6
+      },
+      {
+        "number": 1052,
+        "title": "Command guard: allow fetches piped into text filters and plain shell loops",
+        "openedAt": "2026-11-30T13:58:25Z",
+        "mergedAt": "2026-11-30T15:47:14Z",
+        "lines": 2099,
+        "hours": 1.8
+      },
+      {
+        "number": 1028,
+        "title": "Command guard: block download-and-run and decode-and-run before they run (rebuild)",
+        "openedAt": "2026-11-30T12:05:22Z",
+        "mergedAt": "2026-11-30T13:05:53Z",
+        "lines": 3664,
+        "hours": 1
+      }
+    ],
+    "medianHours": 1,
+    "opened": [
+      {
+        "number": 1070,
+        "title": "Command guard: treat gh api as a fetch source",
+        "openedAt": "2026-11-30T17:04:44Z",
+        "mergedAt": null,
+        "lines": 504,
+        "hours": null
+      },
+      {
+        "number": 1069,
+        "title": "Builders run near-change tests; one full gate before merge",
+        "openedAt": "2026-11-30T16:40:20Z",
+        "mergedAt": null,
+        "lines": 457,
+        "hours": null
+      }
+    ],
+    "closedUnmerged": [
+      {
+        "number": 1069,
+        "title": "Builders run near-change tests; one full gate before merge",
+        "openedAt": "2026-11-30T16:40:20Z",
+        "mergedAt": null,
+        "lines": 457,
+        "hours": null
+      },
+      {
+        "number": 1031,
+        "title": "Gate script: run the full check in a fresh checkout with private temp folders (#996)",
+        "openedAt": "2026-11-30T12:30:38Z",
+        "mergedAt": null,
+        "lines": 2743,
+        "hours": null
+      },
+      {
+        "number": 1001,
+        "title": "Add a seven-day cooldown for new package versions in every pnpm pack",
+        "openedAt": "2026-11-30T08:21:27Z",
+        "mergedAt": null,
+        "lines": 1459,
+        "hours": null
+      }
+    ]
+  },
+  "insights": {
+    "records": 0,
+    "reviews": {
+      "total": 0,
+      "pass": 0,
+      "changes": 0,
+      "items": []
+    },
+    "sendBacks": [],
+    "fixRounds": [],
+    "failedChecks": [],
+    "jobs": {
+      "ended": 0,
+      "byJob": {},
+      "minutes": 0,
+      "timed": 0
+    },
+    "notes": []
+  },
+  "skippedFiles": 0,
+  "unsafeEntries": 0,
+  "needsHuman": {
+    "opened": [],
+    "closed": [],
+    "stillOpen": 1
+  },
+  "transcript": null,
+  "previous": null,
+  "quiet": false
+}
