@@ -28,7 +28,7 @@ The labels are an AI pick, not reviewed. The owner can change any of them. `cli/
 | `pr-security` | `app-only` | Audits a code diff for access, input, secrets and injection. |
 | `pyramid` | `mixed` | Passes, the thin test and the plan check are method. Moves to apps: slice 0 (the running app, the stack pack, the test deploy) and designing the schema and API from the wireframes. |
 | `qa` | `app-only` | Runs the acceptance checks in a real browser on a preview or the test site. |
-| `report-abuse` | `core` | Reports hostile content: quarantine unread, private evidence, every report form prepared in the browser, a short owner checklist. |
+| `report-abuse` | `core` | Quarantines abuse, saves evidence privately, checks the spread, and helps the owner report it with browser preparation or a private checklist. |
 | `research` | `core` | Runs a focused research thread with three or more options and a fact-check, then writes a dossier. |
 | `retro` | `core` | An after-action review of a thread, a run, a time window or a project: numbers from a script, one fix per finding, the last retro checked. Nothing in it is about apps. |
 | `routing` | `mixed` | Roles, tiers, effort and the escalation steps are method. Moves to apps: the job rows for wireframes, build, review and browser checks. |
