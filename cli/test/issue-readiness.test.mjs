@@ -143,7 +143,7 @@ test("AC-995-3: WHEN a list item wraps onto an indented line or a code span hold
 
 test("AC-995-2: WHEN a reviewer judges a local-mode PR THEN the claim saved with the issue file is the build-start record", () => {
   const check = skill("pr-review").split(/^\d+\. \*\*/m).find((step) => step.startsWith("The fence:")) ?? "";
-  assert.match(check, /In local mode, the claim saved in the issue file is the build-start record[^\n]*the file needs no history/);
+  assert.match(check, /In local mode, the claim saved in the issue file is the build-start record[^\n]*The file needs no history/);
   assert.doesNotMatch(check, /issue file's history/);
 });
 
