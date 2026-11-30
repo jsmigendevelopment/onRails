@@ -9,10 +9,13 @@ const READ = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NON
 function components(target) {
   if (!target || target.includes("\0")) throw new Error("expected a relative file path");
   const normalized = posix.normalize(target).replace(/\/$/, "");
+  const windows = process.platform === "win32";
   const drive = /^[a-z]:/i;
-  if (win32.isAbsolute(target) || drive.test(target) || drive.test(normalized)) throw new Error("absolute or drive-qualified path");
-  if (target.includes("\\")) throw new Error("backslashes are invalid in manifest paths");
-  if (process.platform === "win32" && target.includes(":")) throw new Error("colons are invalid in Windows manifest paths");
+  if (isAbsolute(target)) throw new Error("absolute path");
+  // Backslashes and drive letters separate names only where the platform reads them so; elsewhere they are ordinary names.
+  if (windows && (win32.isAbsolute(target) || drive.test(target) || drive.test(normalized))) throw new Error("absolute or drive-qualified path");
+  if (windows && target.includes("\\")) throw new Error("backslashes are invalid in manifest paths");
+  if (windows && target.includes(":")) throw new Error("colons are invalid in Windows manifest paths");
   if (normalized === ".") throw new Error("path names the project root");
   const parts = normalized.split("/");
   if (parts.includes("..")) throw new Error("path escapes the project root");
@@ -56,24 +59,45 @@ function locateChecked(projectDir, target) {
   const path = join(parent, parts.at(-1));
   const entry = lstatSync(path, OPTIONAL);
   if (!entry) return null;
-  if (entry.isSymbolicLink()) throw new Error("path is a symbolic link");
-  if (!entry.isFile()) return null;
-  if (!inside(root, realpathSync.native(path))) throw new Error("file resolves outside the project root");
-  return { root, rootEntry, parentEntry, path, entry, original: join(root, ...parts) };
+  let readPath = path;
+  let fileEntry = entry;
+  if (entry.isSymbolicLink()) {
+    // A link that stays inside the project is deleted as a link, as before; a dangling link or one to a folder is skipped.
+    readPath = realLink(path);
+    if (readPath === null) return null;
+    if (!inside(root, readPath)) throw new Error("symbolic link resolves outside the project root");
+    fileEntry = lstatSync(readPath, OPTIONAL);
+    if (!fileEntry?.isFile()) return null;
+  } else {
+    if (!entry.isFile()) return null;
+    if (!inside(root, realpathSync.native(path))) throw new Error("file resolves outside the project root");
+  }
+  return { root, rootEntry, parentEntry, path, readPath, entry, fileEntry, original: join(root, ...parts) };
+}
+
+// Where a link finally lands, or null when it dangles or loops (there is nothing to delete then).
+function realLink(path) {
+  try {
+    return realpathSync.native(path);
+  } catch (error) {
+    if (missing(error) || error.code === "ELOOP") return null;
+    throw error;
+  }
 }
 
 const sameEntry = (a, b) => a.dev === b.dev && a.ino === b.ino;
-const sameFile = (a, b) => b.isFile() && sameEntry(a, b) && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
+const sameStat = (a, b) => a.isSymbolicLink() === b.isSymbolicLink() && sameEntry(a, b) && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
+const sameFile = (a, b) => b.isFile() && sameStat(a, b);
 
 /** Checks the path before reading it and fingerprints the opened regular file. */
 export function inspectRecordedFile(projectDir, target) {
   const file = locate(projectDir, target);
   if (!file) return null;
-  const fd = openSync(file.path, READ);
+  const fd = openSync(file.readPath, READ);
   try {
-    if (!sameFile(file.entry, fstatSync(fd, BIG))) throw new Error("file changed while checking it");
+    if (!sameFile(file.fileEntry, fstatSync(fd, BIG))) throw new Error("file changed while checking it");
     const digest = hash(readFileSync(fd));
-    if (!sameFile(file.entry, fstatSync(fd, BIG))) throw new Error("file changed while reading it");
+    if (!sameFile(file.fileEntry, fstatSync(fd, BIG))) throw new Error("file changed while reading it");
     return { ...file, digest };
   } finally {
     closeSync(fd);
@@ -88,11 +112,12 @@ export function removeRecordedFile(projectDir, target, checked) {
   let file;
   try {
     file = inspectRecordedFile(projectDir, target);
-    if (!file || file.root !== checked.root || file.path !== checked.path
+    if (!file || file.root !== checked.root || file.path !== checked.path || file.readPath !== checked.readPath
         || !sameEntry(checked.rootEntry, file.rootEntry) || file.digest !== checked.digest
         || realpathSync.native(dirname(file.original)) !== dirname(file.path)
         || !sameEntry(checked.parentEntry, lstatSync(dirname(file.path), BIG))
-        || !sameFile(checked.entry, lstatSync(file.path, BIG))) {
+        || !sameStat(checked.entry, lstatSync(file.path, BIG))
+        || !sameFile(checked.fileEntry, lstatSync(file.readPath, BIG))) {
       return "file or parent changed before deletion";
     }
     // #917: Node has no portable atomic compare-and-unlink. Recheck immediately before unlink.
