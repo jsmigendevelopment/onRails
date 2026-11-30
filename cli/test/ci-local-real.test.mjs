@@ -5,7 +5,7 @@
 // next step, and a parent committed as a file stops it with a message. Every child gets an env from safeEnv() (#191).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "./child.mjs";
+import { execFileSync, spawn, spawnSync } from "./child.mjs";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
@@ -77,7 +77,7 @@ test("AC-200-1: WHEN the default branch has .github or docs committed as a symli
     const { dir } = realRepo({ files, links });
     const fake = realGit();
     const log = logger();
-    assert.equal(await ciLocal(dir, { log, run: fake.run, yes: true }), 1, `${link}: ${log.text()}`);
+    assert.equal(await ciLocal(dir, { removeWorkflows: true, log, run: fake.run, yes: true }), 1, `${link}: ${log.text()}`);
     assert.equal(readFileSync(canary, "utf8"), "canary\n", `${link}: the file outside the worktree is left as it was`);
     assert.deepEqual(readdirSync(dirname(canary)), [canary.split("/").at(-1)], `${link}: nothing new is written outside`);
     assert.match(log.text(), new RegExp(`${link.replaceAll(".", "\\.")} is a symlink`), link);
@@ -90,7 +90,7 @@ test("#200 round 1: WHEN .github is committed as a file THEN ci local stops with
   const { dir } = realRepo({ files: { ".github": "not a folder\n", "docs/stack.md": FULL } });
   const fake = realGit();
   const log = logger();
-  assert.equal(await ciLocal(dir, { log, run: fake.run, yes: true }), 1, log.text());
+  assert.equal(await ciLocal(dir, { removeWorkflows: true, log, run: fake.run, yes: true }), 1, log.text());
   assert.match(log.text(), /Stopped: \.github\/workflows can't be read \(ENOTDIR\)/);
   assert.deepEqual(fake.calls.filter((c) => /issues|pulls|git push|git commit/.test(c)), [], "no issue, commit or push");
   assert.equal(worktrees(dir).length, 1, "the temp worktree is gone");
@@ -119,8 +119,8 @@ exec "$REAL_GIT" "$@"
 `;
 
 /** A repo with a workflow, and the CLI's env: the fake gh and the git shim first on a safe PATH, a temp TMPDIR. */
-function cliRun(issueWait) {
-  const { base, dir, origin } = realRepo({ files: { "docs/stack.md": FULL, ".github/workflows/ci.yml": "on: push\n" } });
+function cliRun(issueWait, extraFiles = {}) {
+  const { base, dir, origin } = realRepo({ files: { "docs/stack.md": FULL, ".github/workflows/ci.yml": "on: push\n", ...extraFiles } });
   const temp = tmp("onrails-ci-temp-");
   const waiting = join(base, "waiting");
   const calls = join(base, "gh-calls.log");
@@ -133,9 +133,48 @@ function cliRun(issueWait) {
   return { dir, origin, temp, waiting, calls, env };
 }
 
-/** Starts `ci local --yes` in its own process group, so a test can signal that group or the CLI's pid alone. */
+test("AC-982-2: ci local without --remove-workflows refuses and lists the exact files", unixOnly, () => {
+  const extra = ".github/workflows/nested/config.txt";
+  const { dir, origin, calls, temp, env } = cliRun(0, { [extra]: "config\n", ".github/keep.txt": "keep\n" });
+  const result = spawnSync(process.execPath, [CLI, "ci", "local", dir, "--yes"], { env, encoding: "utf8", timeout: 10000 });
+  assert.ifError(result.error);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  const output = result.stdout + result.stderr;
+  assert.deepEqual([...output.matchAll(/^\s+removes (\S+)$/gm)].map((match) => match[1]), [".github/workflows/ci.yml", extra]);
+  assert.match(output, /--remove-workflows/);
+  assert.equal(existsSync(calls), false, "no GitHub API calls, including disabling Actions");
+  assert.equal(git(origin, "branch", "--list", "fix/*"), "");
+  assert.equal(git(dir, "status", "--porcelain"), "");
+  assert.deepEqual(readdirSync(temp), []);
+});
+
+test("AC-982-3: ci local with --remove-workflows lists the files and opens the removal pull request", unixOnly, () => {
+  const { dir, origin, calls, temp, env } = cliRun(0, { ".github/keep.txt": "keep\n" });
+  const cached = git(dir, "rev-parse", "origin/main").trim();
+  put(dir, ".github/workflows/new.yml", "on: push\n");
+  git(dir, "add", ".github/workflows/new.yml");
+  git(dir, "commit", "-qm", "add workflow");
+  git(dir, "push", "-q", "origin", "main");
+  git(dir, "update-ref", "refs/remotes/origin/main", cached);
+  const result = spawnSync(process.execPath, [CLI, "ci", "local", dir, "--remove-workflows", "--yes"],
+    { env, encoding: "utf8", timeout: 10000 });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /fetched main has these files to remove\.\s+removes \.github\/workflows\/ci\.yml\s+removes \.github\/workflows\/new\.yml\s+✓ Actions is off[\s\S]*Pull request: https:\/\/github\.com\/acme\/app\/pull\/8/);
+  const [, off, issue, pr] = readFileSync(calls, "utf8").trim().split("\n");
+  assert.match(off, /^api --method PUT .*\/actions\/permissions -F enabled=false$/);
+  assert.match(issue, /^api --method POST .*\/issues /);
+  assert.match(pr, /^api --method POST .*\/pulls .*Closes #7/s);
+  assert.equal(git(origin, "ls-tree", "-r", "--name-only", "fix/7-no-actions", "--", ".github").trim(), ".github/keep.txt");
+  assert.match(git(origin, "show", "fix/7-no-actions:docs/stack.md"), /^ci = "local"$/m);
+  assert.equal(git(dir, "status", "--porcelain"), "");
+  assert.deepEqual(readdirSync(temp), []);
+});
+
+/** Starts the opted-in command in its own process group, so a test can signal the group or the CLI's pid alone. */
 function startCli(dir, env) {
-  const child = spawn(process.execPath, [CLI, "ci", "local", dir, "--yes"], { env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [CLI, "ci", "local", dir, "--yes", "--remove-workflows"],
+    { env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
   const out = { text: "" };
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (d) => (out.text += d));
   const exited = new Promise((done) => child.on("exit", (code, signal) => done({ code, signal })));

@@ -1,7 +1,7 @@
-// ci local [dir] [--dry-run] [--yes] (#133, part of #98): move a repo off GitHub Actions in one command.
+// ci local [dir] [--dry-run | --remove-workflows] [--yes]: move a repo off GitHub Actions with explicit opt-in.
 // It turns Actions off (PUT /repos/{owner}/{repo}/actions/permissions, enabled=false), then opens an issue and a pull
 // request on fix/<n>-no-actions that removes .github/workflows/ and writes ci = "local" to docs/stack.md.
-// Actions goes off first: while it's on, the issue and the pull request could start a workflow (issues,
+// Actions goes off before opening the issue: while it's on, the issue and the pull request could start a workflow (issues,
 // pull_request_target). The commit is made in a temp worktree from the default branch, so your checkout isn't touched.
 // On Full automation it asks nothing; on other levels it asks once. --dry-run only reads.
 // #200: it never deletes or writes through a symlink committed on the default branch, stops before its next step (#203: with no
@@ -40,17 +40,32 @@ const json = (r) => {
   try { return JSON.parse(r.out); } catch { return {}; } // not JSON: the caller reports the missing field
 };
 const SAFE_REF = /^(?!-)[\w./-]+$/;
+const COMMIT = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+const REMOVE_WORKFLOWS = "--remove-workflows";
+const REMOVE_COMMAND = `${CI_FIX} ${REMOVE_WORKFLOWS}`;
+
+function workflowTreeArgs(ref) {
+  return ["ls-tree", "-r", "-z", ref, "--", ".github/workflows"];
+}
+
+function treePaths(output) {
+  // Without -t, Git lists the entries a recursive removal affects, including files below a subfolder.
+  return output.split("\0").filter((entry) => entry && !entry.startsWith("040000 tree "))
+    .map((entry) => entry.slice(entry.indexOf("\t") + 1)).sort();
+}
+
+function printPaths(files, log) {
+  for (const file of files) log(`       removes ${file.replace(/[\p{C}]/gu, (char) => `\\u{${char.codePointAt(0).toString(16)}}`)}`);
+}
 
 // The pull request removes the default branch's workflow files, so the plan lists those, not the checkout's (#200).
 // It reads git's own copy (origin/HEAD, as last fetched): a dry run stays offline and calls no API.
 function defaultBranchFiles(root, run) {
   const head = run("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { cwd: root });
   if (!head.ok || !SAFE_REF.test(head.out)) return null;
-  const tree = run("git", ["ls-tree", "-z", head.out, "--", ".github/workflows/"], { cwd: root });
+  const tree = run("git", workflowTreeArgs(head.out), { cwd: root });
   if (!tree.ok) return null;
-  // Each entry is "<mode> <type> <sha>\t<path>". Only files count, as in workflowFiles: GitHub reads no subfolder.
-  const entries = tree.out.split("\0").filter(Boolean).map((entry) => entry.split("\t"));
-  return { ref: head.out, files: entries.filter(([meta]) => meta.split(" ")[1] !== "tree").map(([, path]) => path).sort() };
+  return { ref: head.out, files: treePaths(tree.out) };
 }
 
 function plan(repo, listed, log, dryRun) {
@@ -58,29 +73,42 @@ function plan(repo, listed, log, dryRun) {
   log(`  1. Turn Actions off: PUT /repos/${repo}/actions/permissions enabled=false`);
   log(`  2. Open an issue, then a pull request on fix/<n>-no-actions from the default branch${listed ? ` (${listed.ref}, as last fetched)` : ""} that:`);
   if (!listed) log("       removes .github/workflows/ (git can't name the default branch to list it: git remote set-head origin --auto)");
-  else if (!listed.files.length) log("       removes .github/workflows/, if the default branch still has it");
-  for (const file of listed?.files ?? []) log(`       removes ${file}`);
+  else if (!listed.files.length) log("       no workflow files in the cached default branch");
+  printPaths(listed?.files ?? [], log);
   log('       writes ci = "local" to docs/stack.md');
 }
 
-export async function ciLocal(dir = ".", { dryRun = false, ask, yes = false, log = console.log, run = realRun } = {}) {
+function printCheckoutPaths(root, run, log) {
+  const checkout = run("git", workflowTreeArgs("HEAD"), { cwd: root });
+  const files = checkout.ok ? treePaths(checkout.out) : [];
+  if (files.length) {
+    log("Workflow files in the current checkout's HEAD:");
+    printPaths(files, log);
+  }
+}
+
+/** Preview a move off Actions, or make it only with the workflow-removal opt-in. */
+export async function ciLocal(dir = ".", { dryRun = false, removeWorkflows = false, ask, yes = false, log = console.log, run = realRun } = {}) {
   const top = run("git", ["rev-parse", "--show-toplevel"], { cwd: resolve(dir) });
   if (!top.ok) return log(`Not a git repo: ${resolve(dir)} (${firstLine(top)}). Run ${CI_FIX} in the repo.`), 1;
   const root = resolve(top.out);
   const remote = run("git", ["remote", "get-url", "origin"], { cwd: root });
   const repo = remote.ok ? githubRepo(remote.out) : null;
-  if (!repo) return log("This repo has no GitHub remote (origin), so there is no Actions setting to turn off. Delete .github/workflows/ by hand."), 1;
-  plan(repo, defaultBranchFiles(root, run), log, dryRun);
+  if (!repo) {
+    log("This repo has no GitHub remote (origin), so there is no Actions setting to turn off.");
+    if (!dryRun && removeWorkflows !== true) printCheckoutPaths(root, run, log);
+    return 1;
+  }
+  const listed = defaultBranchFiles(root, run);
+  plan(repo, listed, log, dryRun);
   if (dryRun) return 0;
+  if (removeWorkflows !== true) {
+    if (!listed) printCheckoutPaths(root, run, log);
+    return log(`Existing workflows stay in place. Removal is optional and requires ${REMOVE_WORKFLOWS}.`), 1;
+  }
   if (!yes && automationLevel(root) !== "full" && !(ask && (await confirm(ask, "Turn Actions off and open the pull request?")))) {
     return log("Nothing changed."), 0;
   }
-  const off = run("gh", ["api", "--method", "PUT", `repos/${repo}/actions/permissions`, "-F", "enabled=false"], { cwd: root });
-  if (!off.ok) {
-    log(`Couldn't turn Actions off for ${repo}: ${firstLine(off)}. It needs admin rights on the repo (gh auth login as an admin).`);
-    return log("Nothing else was done, so nothing could start a workflow."), 1;
-  }
-  log(`✓ Actions is off for ${repo}`);
   return pullRequest(root, repo, { run, log });
 }
 
@@ -124,11 +152,25 @@ async function fromWorktree(root, repo, { run, step, log }) {
   if (!SAFE_REF.test(base ?? "")) return log(`Couldn't read ${repo}'s default branch, so no pull request was opened.`), 1;
   const fetched = await step("git", ["fetch", "origin", base], { cwd: root });
   if (!fetched.ok) return log(`git fetch origin ${base} failed: ${firstLine(fetched)}`), 1;
+  // Pin the tree for both listing and checkout so an overlapping fetch can't change the removal plan.
+  const commit = await step("git", ["rev-parse", "--verify", `refs/remotes/origin/${base}^{commit}`], { cwd: root });
+  if (!commit.ok || !COMMIT.test(commit.out)) return log(`Couldn't resolve ${repo}'s fetched ${base}. Actions and workflows were kept.`), 1;
+  const listed = await step("git", workflowTreeArgs(commit.out), { cwd: root });
+  if (!listed.ok) return log(`Couldn't list ${repo}'s ${base} workflow files: ${firstLine(listed)}. Actions and workflows were kept.`), 1;
+  const files = treePaths(listed.out);
+  log(`${repo}'s fetched ${base}${files.length ? " has these files to remove" : " has no workflow files"}.`);
+  printPaths(files, log);
+  const off = await step("gh", ["api", "--method", "PUT", `repos/${repo}/actions/permissions`, "-F", "enabled=false"], { cwd: root });
+  if (!off.ok) {
+    log(`Couldn't turn Actions off for ${repo}: ${firstLine(off)}. It needs admin rights on the repo (gh auth login as an admin).`);
+    return log("No issue or pull request was opened, so nothing could start a workflow."), 1;
+  }
+  log(`✓ Actions is off for ${repo}`);
   const parent = mkdtempSync(join(tmpdir(), "onrails-ci-local-"));
   const tree = join(parent, "checkout");
   const made = { branch: null, pushed: false };
   try {
-    const added = await step("git", ["worktree", "add", "--detach", tree, `origin/${base}`], { cwd: root });
+    const added = await step("git", ["worktree", "add", "--detach", tree, commit.out], { cwd: root });
     if (!added.ok) return log(`git worktree add failed: ${firstLine(added)}`), 1;
     return await commitAndOpen(tree, repo, base, { step, log, made });
   } finally {
@@ -164,7 +206,7 @@ async function commitAndOpen(tree, repo, base, { step, log, made }) {
   const unsafe = unsafePath(tree);
   if (unsafe) {
     log(`Stopped: ${unsafe.path} ${unsafe.why} on ${repo}'s ${base}, so ci local won't delete or write there.`);
-    return log(`Make it a real folder or file, then run ${CI_FIX} again. Actions is off; nothing else was done.`), 1;
+    return log(`Make it a real folder or file, then run ${REMOVE_COMMAND} again. Actions is off; nothing else was done.`), 1;
   }
   rmSync(join(tree, ".github", "workflows"), { recursive: true, force: true });
   const stack = join(tree, "docs", "stack.md");
@@ -173,7 +215,7 @@ async function commitAndOpen(tree, repo, base, { step, log, made }) {
   if (!changed.ok) return log(`git status failed: ${firstLine(changed)}. No issue was opened; Actions is off.`), 1;
   if (!changed.out) return log(`${repo}'s ${base} has no workflow files and says ci = "local" already: no pull request needed.`), 0;
   const opened = await step("gh", ["api", "--method", "POST", `repos/${repo}/issues`, "-f", "title=Move off GitHub Actions",
-    "-f", `body=Remove .github/workflows/ and record ci = "local" in docs/stack.md. Actions is already off for this repo (${CI_FIX}).`], { cwd: tree });
+    "-f", `body=Remove .github/workflows/ and record ci = "local" in docs/stack.md. Actions is already off for this repo (${REMOVE_COMMAND}).`], { cwd: tree });
   const issue = json(opened).number;
   if (!Number.isInteger(issue)) return log(`Couldn't open the issue on ${repo} (${firstLine(opened)}), so no pull request was opened.`), 1;
   const branch = `fix/${issue}-no-actions`;
@@ -186,7 +228,7 @@ async function commitAndOpen(tree, repo, base, { step, log, made }) {
   made.pushed = true;
   const body = `Closes #${issue}\n\nRemoves .github/workflows/ and writes ci = "local" to docs/stack.md: every check, preview and deploy runs `
     + `from the agent's session. Actions is already off for this repo. This changes .github/ and docs/stack.md, so the agent-file guard `
-    + "reviews it before it merges.\n\nOpened by `" + CI_FIX + "`.";
+    + "reviews it before it merges.\n\nOpened by `" + REMOVE_COMMAND + "`.";
   const pr = json(await step("gh", ["api", "--method", "POST", `repos/${repo}/pulls`, "-f", "title=Move off GitHub Actions", "-f", `head=${branch}`,
     "-f", `base=${base}`, "-f", `body=${body}`], { cwd: tree }));
   if (!pr.html_url) return log(`Pushed ${branch}, but couldn't open the pull request. Open it from ${branch} to ${base}.`), 1;
