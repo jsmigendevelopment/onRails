@@ -15,7 +15,7 @@ Each lesson: **Rule** → **Why** → **How** → **Verify** → **Gotchas** →
 
 ## 2. Judge a security PR by its own scope; new ways in become new issues
 
-- **Rule:** in the risky lane, only four things block a merge: a regression against main for any input, a bypass of something the PR or its issue says it covers, a weakened test, or a broken check. Any other way in becomes a new issue at the parent's priority, listed in the verdict.
+- **Rule:** triage risky-lane findings against four merge blockers: a regression against main for any input, a bypass of something the PR or its issue says it covers, a weakened test, or a broken check. Mandatory security stops still apply. Other ways in become new issues at the parent's priority, listed in the verdict.
 - **Why:** an open-ended "find any way past this" review never converges. A determined reviewer always finds one more layer, so each round rejects for something new.
 - **How:** a scope header at the top of every risky reviewer's brief; the verdict states "No regression against main: yes/no". Tracked in #993.
 - **Verify:** rounds per risky PR fall; findings outside scope show up as new issues, not rejections.
@@ -28,7 +28,7 @@ Each lesson: **Rule** → **Why** → **How** → **Verify** → **Gotchas** →
 - **Why:** it defines "done" before the build, so the review has a fixed target, and it catches the obvious holes before review.
 - **How:** written on the issue by the coordinator; the self-attack list goes in the PR body. Tracked in #993 and #372.
 - **Verify:** the first review finds fewer blockers inside the threat list.
-- **Gotchas:** a threat list that misses a class lets that class ship until its follow-up issue; that is accepted by design.
+- **Gotchas:** a missed threat class can go to a follow-up under the triage rule in lesson 2. Mandatory security stops still apply. For example, `pr-security` rejects opaque code that cannot be understood without running it when no sandbox is available.
 - **Evidence:** the self-attack on the `ci local` fix (#989) found an older, real bug in every published version: a manifest path could make `update` delete a file outside the project (#998). **measured here**
 
 ## 4. Give the coding model no credentials
@@ -37,7 +37,7 @@ Each lesson: **Rule** → **Why** → **How** → **Verify** → **Gotchas** →
 - **Why:** inside the sandbox a run could still read the GitHub token file. With network on, a misbehaving or prompt-injected run could push or merge.
 - **How:** a credential-less user with its own toolchain and a shared work folder (group-writable, setgid); one sudo rule lets the owner start only that user's wrapper. Launchers `cd` into the work folder first, since the user cannot enter the owner's home.
 - **Verify:** from inside a run, listing the owner's home and reading the token file are both denied, and the network is unreachable.
-- **Gotchas:** code the agent wrote still runs unsandboxed as the owner when the tests run; skim each diff for token reads, network calls and changes to scripts before running it, and never run install lifecycle scripts on a builder branch. Do not stop runs with `pkill -f` on a pattern that also matches your own ssh command.
+- **Gotchas:** that night, the tests ran the code the agent wrote unsandboxed as the owner. Follow the coordinator's gate and its sandbox and fallback rules; where the gate falls back to running unsandboxed, skim each diff for token reads, network calls and changes to scripts first, and never run install lifecycle scripts on a builder branch. Do not stop runs with `pkill -f` on a pattern that also matches your own ssh command.
 - **Evidence:** isolation tested from inside a run: `whoami` was the new user, the home folder and token file were denied, a network request failed. **measured here**
 
 ## 5. Isolate the test gate, and compare against main on the same machine
@@ -75,7 +75,7 @@ Each lesson: **Rule** → **Why** → **How** → **Verify** → **Gotchas** →
 
 ## 9. Kickoff choices reach main before the first PR
 
-- **Rule:** the automation level and other kickoff answers reach main before any PR, and nothing the run will need is asked later.
+- **Rule:** the automation level and other kickoff answers reach main before any PR. Ask once for decisions made at kickoff, and ask later for approvals `AGENTS.md` still requires for releases, production, money and secrets.
 - **Why:** a plan PR that both sets Full automation and changes agent files cannot pass the agent-files gate, which reads the level from main.
 - **How:** #1006 (one opening round of checks and questions) and #1008 (the level on main first, from a person-originated decision row).
 - **Evidence:** a new project stalled on its plan PR until the owner merged it by hand. **incident**
@@ -84,7 +84,7 @@ Each lesson: **Rule** → **Why** → **How** → **Verify** → **Gotchas** →
 
 - **Rule:** when bringing back an older document, check every statement against today's code before review, not two at a time in review.
 - **Why:** an older README describes an older kit; each review found two more stale sentences.
-- **Evidence:** the README restore took four review rounds; a statement-by-statement audit corrected 75 statements and then passed. **measured here**
+- **Evidence:** the README restore took four review rounds; the audit passed with dozens of statements checked. **measured here**
 
 ## 11. Never lose expensive work, and read the clock
 
