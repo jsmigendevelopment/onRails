@@ -2,8 +2,8 @@
 import { readSync } from "node:fs";
 import { safeFetchOutput } from "./fetch-guard-filters.mjs";
 import { readShell } from "./fetch-guard-shell.mjs";
-import { fetchesInCode, githubTextArguments, rawSources, safeSourceCommand, scpDirection, separatedGitFetch, sourceType, standaloneSourceCommand, trackedExecutionTargets, writesDownload } from "./fetch-guard-sources.mjs";
-import { executableIndex, interpreterOptions, program, shellOptions } from "./fetch-guard-wrappers.mjs";
+import { fetchesInCode, githubTextArguments, rawSources, safeSourceCommand, scpDirection, sourceType, standaloneSourceCommand, writesDownload } from "./fetch-guard-sources.mjs";
+import { executableIndex, program, shellOptions } from "./fetch-guard-wrappers.mjs";
 
 const COMMAND_LIMIT = 64 * 1024;
 const INPUT_LIMIT = 4 * COMMAND_LIMIT;
@@ -15,6 +15,7 @@ const SINKS = /^(?:source|\.|&|chmod|exec|xargs)$/;
 const RAW_SINK = /(?<![\w-])(?:sh|bash|zsh|dash|ksh\d*|fish|pwsh|powershell|python(?:[23](?:\.\d+)?)?|node(?:js)?|ruby|perl|php|source|eval|exec|iex|invoke-expression|chmod|xargs)(?![\w-])/i;
 const DOT_SINK = /(?:^|[\s=;|&(){}<>'"`])\.(?=$|[\s;|&(){}<>'"`])/;
 const GIT_METADATA_PATH = /(?:^|[\\/])(?:\.git[\\/]|(?:FETCH_HEAD|ORIG_HEAD)$)/i;
+const GIT_METADATA_TEXT = /\.git|FETCH_HEAD|ORIG_HEAD/i;
 const GLOB_NAME = /[*?{]|\[.+\]/;
 const ENV_SINK = /(?<![\w-])env['"]?\s+['"]?-S(?=$|[\s'"`])/;
 const HINTS = {
@@ -101,18 +102,18 @@ function inspectScripts(name, args, redirects, state, depth) {
   const interpreter = INTERPRETERS.test(name);
   const source = name === "." || name === "source";
   const ps = POWERSHELL.test(name) || /^(?:iex|invoke-expression)$/.test(name);
-  const { code, encoded, opaque, targets = [] } = shell ? shellOptions(name, args) :
-    interpreter ? interpreterOptions(name, args) : source ? { targets: args.slice(0, 1) } :
-    { code: EXPRESSIONS.test(name) ? args : null };
-  if (encoded) state.decode = true;
-  if (EXPRESSIONS.test(name) || code?.some((arg) => !literal(arg))) state.unverifiedExecution = true;
   if (shell || interpreter || source) {
-    const inputs = redirects.filter(({ op }) => /^0*<(?:>)?$/.test(op)).map(({ word }) => word);
-    const paths = [...targets, ...inputs];
-    state.gitMetadataExecution ||= paths.some(({ text }) => GIT_METADATA_PATH.test(text));
-    state.executionTargets.push(...paths);
-    if (opaque || encoded || (!code?.length && !paths.length)) state.unverifiedExecution = true;
+    // Execution inputs can appear in options, program text, arguments or redirects.
+    const operands = [...args, ...redirects.map(({ word }) => word)];
+    if (operands.some(({ text }) => GIT_METADATA_TEXT.test(text)) ||
+        redirects.some(({ body }) => body && GIT_METADATA_TEXT.test(body))) {
+      state.gitMetadataExecution = true;
+      return;
+    }
+    state.gitMetadataExpansion ||= operands.some((arg) => !literal(arg));
   }
+  const { code, encoded } = shell ? shellOptions(name, args) : { code: EXPRESSIONS.test(name) ? args : null };
+  if (encoded) state.decode = true;
   // Code built at run time cannot be read, so eval and iex of it are refused.
   if (EXPRESSIONS.test(name) && args.some((arg) => !literal(arg))) state.unreadableScript = true;
   if (code?.length) {
@@ -151,8 +152,8 @@ function inspect(command, state, depth, standalone) {
   const texts = args.map(({ text }) => text);
   // Git metadata can contain fetched data even when this command does not fetch.
   state.gitMetadataExecution ||= GIT_METADATA_PATH.test(head?.text ?? "");
-  if (head && /[\\/]/.test(head.text)) state.executionTargets.push(head);
-  if (/^(?:cd|pushd|popd)$/.test(name) || index > 0) state.unverifiedExecution = true;
+  // Only omit the parsed Git subcommand. A separate fetch command or quoted script still needs the raw scan.
+  if (head?.text === "git" && literal(head) && args[0]?.text === "fetch" && literal(args[0])) omitRaw(state, args[0]);
   if (head?.text === "gh" && literal(head)) {
     for (const token of githubTextArguments(args)) omitRaw(state, token);
   }
@@ -181,9 +182,6 @@ function inspect(command, state, depth, standalone) {
 
 function inspectTransfer(head, name, args, texts, command, state, standalone) {
   if (head?.text !== name || !literal(head)) return false;
-  if (name === "git" && separatedGitFetch(args[0], command)) {
-    state.gitFetches.push({ token: args[0], targetsBefore: state.executionTargets.length });
-  }
   if (name !== "scp" || command.redirects.length || command.op.startsWith("|") ||
       !args.every((arg) => literal(arg) && !arg.tilde)) return false;
   const direction = scpDirection(texts);
@@ -219,7 +217,7 @@ function rawEvidence(text, omissions) {
   return { download, decode, rawExecution, rawSink };
 }
 
-function check(command, cwd) {
+function check(command) {
   const text = checkedText(Array.isArray(command) ? command.join("\n") : command);
   // The legacy reader treats carriage returns as whitespace, but Bash can read them as part of a word.
   const allowNewSyntax = !text.includes("\r");
@@ -228,17 +226,11 @@ function check(command, cwd) {
 
   const state = {
     download: false, decode: false, copy: false, sink: false, namedSink: false, unreadableNames: 0,
-    writesFile: false, unreadableScript: false, control: false, gitMetadataExecution: false,
-    allowControls: allowNewSyntax, text, omissions: [], gitFetches: [], executionTargets: [], unverifiedExecution: false,
+    writesFile: false, unreadableScript: false, control: false, gitMetadataExecution: false, gitMetadataExpansion: false,
+    allowControls: allowNewSyntax, text, omissions: [],
   };
   inspectList(list, state);
   if (state.gitMetadataExecution) return "git-metadata-execution";
-  if (allowNewSyntax && state.gitFetches.length && !state.unverifiedExecution &&
-      trackedExecutionTargets(state.executionTargets, cwd)) {
-    for (const { token, targetsBefore } of state.gitFetches) {
-      if (targetsBefore < state.executionTargets.length) omitRaw(state, token);
-    }
-  }
   // Keep the raw scan for comments and executable text outside the proven argument positions.
   const { download, decode, rawExecution, rawSink } = rawEvidence(text, allowNewSyntax ? state.omissions : []);
   // Only a proven literal pipeline can disambiguate filter code such as jq's dot.
@@ -252,6 +244,8 @@ function check(command, cwd) {
   if (sink && (download || state.download)) return state.writesFile ? "download-then-run" : "download-to-shell";
   if (sink && (decode || state.decode)) return "decode-to-shell";
   if (state.unreadableScript) return "cannot-parse";
+  // An unresolved expansion can reach metadata. Keep any more specific download or decode denial above.
+  if (state.gitMetadataExpansion) return "git-metadata-execution";
   const source = state.download ? "download" : state.decode ? "decode" : null;
   return source && !standaloneSourceCommand(list, source) ? "cannot-parse" : null;
 }
@@ -259,7 +253,7 @@ function check(command, cwd) {
 let rule;
 try {
   const call = readCall();
-  rule = check(readCommand(call), call.tool_input.workdir ?? call.cwd ?? process.cwd());
+  rule = check(readCommand(call));
 } catch {
   rule = "cannot-parse";
 }

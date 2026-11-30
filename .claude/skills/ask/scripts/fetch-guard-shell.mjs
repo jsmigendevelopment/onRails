@@ -152,7 +152,10 @@ class Reader {
       if (item.op.endsWith("-")) line = line.replace(/^\t+/, "");
       if (line === marker) {
         item.body = lines.join("\n");
-        if (!quoted && item.body) item.word.parts = new Reader(item.body, false, this.allowControls).word(depth, "body").parts;
+        if (!quoted && item.body) {
+          const { parts, dynamic } = new Reader(item.body, false, this.allowControls).word(depth, "body");
+          Object.assign(item.word, { parts, dynamic });
+        }
         return;
       }
       // With an unquoted marker, Bash joins these lines before checking the delimiter.

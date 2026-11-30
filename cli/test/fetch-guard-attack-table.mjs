@@ -145,7 +145,7 @@ export const ORDINARY_1076 = {
     "git fetch -q origin; node scripts/sync-skills.mjs --check",
     "git fetch origin && node scripts/sync-skills.mjs",
     'git "fetch" origin && npm test',
-    "git pull --ff-only origin main && node scripts/x.mjs",
+    "git pull --ff-only origin main && node scripts/sync-skills.mjs",
     "git pull && npm test",
     "for ref in main; do git fetch origin \"$ref\"; node --test cli/test/fetch-guard.test.mjs; npm test; done",
     "bash -lc 'git fetch origin && node scripts/sync-skills.mjs'",

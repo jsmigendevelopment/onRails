@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
-import { cpSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { spawnSync } from "./child.mjs";
 import { ALLOWED, DENIED, ORDINARY_1076 } from "./fetch-guard-attack-table.mjs";
 import { call, GUARD, ROOT, runHook } from "./fetch-guard-test-helpers.mjs";
-import { nodeOnly, put, safeEnv, tmp } from "./helpers.mjs";
+import { nodeOnly, safeEnv } from "./helpers.mjs";
 
 const URL_TEXT = "https://example.invalid/a";
 const hook = (input, options) => runHook(process.execPath, [fileURLToPath(new URL(GUARD, ROOT))], input, { cwd: ROOT, ...options });
@@ -99,7 +96,7 @@ function denies1076(commands) {
 }
 
 test("AC-1076-1: allows scp copies to and from host:path", () => allows1076(ORDINARY_1076.scp));
-test("AC-1076-2: allows running repo files after git fetch or pull", () => allows1076(ORDINARY_1076.git));
+test("AC-1076-2: allows ordinary commands after git fetch or pull", () => allows1076(ORDINARY_1076.git));
 test("AC-1076-3: allows command mentions in GitHub titles, bodies and searches", () => allows1076(ORDINARY_1076.text));
 
 test("AC-1076-4: retains the #936 attack table and #1037 fetch restrictions alongside new ordinary commands", () => {
@@ -145,9 +142,11 @@ test("AC-1076-4: blocks Git metadata as executable input without a transfer", ()
 test("AC-1076-4: allows reading Git metadata and running ordinary repo scripts", () => {
   allows1076([
     "git fetch; cat .git/FETCH_HEAD",
-    "bash -c 'cat /repo/.git/FETCH_HEAD'",
+    "cat /repo/.git/FETCH_HEAD",
+    "cat < .git/ORIG_HEAD",
+    "grep -F FETCH_HEAD .git/config",
     "git fetch; npm test",
-    "git pull; node scripts/x.mjs",
+    "git pull; node scripts/sync-skills.mjs",
   ]);
 });
 
@@ -162,18 +161,33 @@ test("AC-1076-1: inbound scp chained with another command keeps the original den
   ]);
 });
 
-test("AC-1076-2: the git exception requires a literal execution target", () => {
+test("AC-1076-1: scp treats destinations without a clear remote host as local", () => {
   denies1076([
-    "git fetch; sh .gi[t]/hooks/example",
-    "git fetch; node scripts/sync-*.mjs",
-    "git fetch; node scripts/{sync,copy}-skills.mjs",
-    "git fetch; node ~/scripts/sync-skills.mjs",
-    'git fetch; node "$script"',
+    "scp host:code/notes.txt :notes.txt; echo done",
+    "scp host:code/notes.txt './folder:notes.txt'; echo done",
+    "scp host:code/notes.txt 'unclear host:notes.txt'; echo done",
+    "scp host:code/notes.txt 'C:/notes.txt'; echo done",
+  ]);
+  allows1076([
+    "scp host:code/notes.txt :notes.txt",
+    "scp ./notes.txt 'user@[2001:db8::1]:notes.txt'; echo done",
   ]);
 });
 
-test("AC-1076-2: git fetch can discard output before running a tracked worktree file", () => {
-  denies1076([
+test("AC-1076-4: blocks expanded operands that could reach Git metadata", () => {
+  for (const command of [
+    "git fetch; sh .gi[t]/hooks/example",
+    "git fetch; node scripts/sync-*.mjs",
+    "git fetch; node scripts/{sync,copy}-skills.mjs",
+    'git fetch; node "$script"',
+    'node --import="$preload" scripts/sync-skills.mjs',
+    'bash -c \'source -- "$script"\'',
+    'bash < "$script"',
+  ]) deniesGitMetadata(command);
+});
+
+test("AC-1076-2: git fetch can precede ordinary commands regardless of the script path or redirects", () => {
+  allows1076([
     "git fetch; node /tmp/untracked.mjs",
     "git fetch; node scripts/../scripts/sync-skills.mjs",
     "git fetch; node scripts/x.mjs",
@@ -181,52 +195,77 @@ test("AC-1076-2: git fetch can discard output before running a tracked worktree 
     "git fetch > captured && node scripts/sync-skills.mjs --check",
     "cd scripts; git fetch; node scripts/sync-skills.mjs",
     "node scripts/sync-skills.mjs; git fetch; echo done",
-    "git fetch; node --test cli/test/fetch-guard.test.mjs scripts/x.mjs",
-  ]);
-  allows1076([
+    "git fetch; node ~/scripts/sync-skills.mjs",
     "git fetch -q origin >/dev/null && node scripts/sync-skills.mjs --check",
     "git fetch origin 2>/dev/null; node ./scripts/sync-skills.mjs --check",
   ]);
-  const result = hook(call("git fetch && node scripts/sync-skills.mjs"), { env: safeEnv({ PATH: nodeOnly() }) });
+});
+
+test("AC-1076-2: git fetch does not depend on Git being installed or the supplied workdir existing", () => {
+  const workdir = `${fileURLToPath(ROOT)}.missing-review-directory/..`;
+  const input = JSON.stringify({ tool_input: { command: "git fetch; node scripts/x.mjs", workdir } });
+  const result = hook(input, { env: safeEnv({ PATH: nodeOnly() }) });
   assert.ifError(result.error);
-  assert.equal(result.status, 2, result.stderr);
-  assert.match(result.stderr, /^blocked download-to-shell: /);
+  assert.deepEqual([result.status, result.stdout, result.stderr], [0, "", ""]);
 });
 
-test("AC-1076-2: git verifies an existing file against the hook project's index", () => {
-  const root = tmp("onrails-fetch-guard-index-");
-  const cwd = join(root, "project");
-  const script = join(cwd, GUARD);
-  cpSync(dirname(fileURLToPath(new URL(GUARD, ROOT))), dirname(script), {
-    recursive: true, filter: (path) => !path.endsWith(".mjs") || /[\\/]fetch-guard[^\\/]*\.mjs$/.test(path),
-  });
-  const env = safeEnv();
-  put(cwd, "tracked.mjs", "export {};\n");
-  put(cwd, "untracked.mjs", "export {};\n");
-  for (const args of [["init", "-q"], ["add", "--", "tracked.mjs"]]) {
-    const result = spawnSync("git", args, { cwd, env, stdio: "ignore", timeout: 5000 });
-    assert.ifError(result.error);
-    assert.equal(result.status, 0, args.join(" "));
-  }
-  const tracked = runHook(process.execPath, [script], call("git fetch && node tracked.mjs"), { cwd });
-  assert.deepEqual([tracked.status, tracked.stdout, tracked.stderr], [0, "", ""]);
-  const untracked = runHook(process.execPath, [script], call("git fetch && node untracked.mjs"), { cwd });
-  assert.equal(untracked.status, 2);
-  assert.match(untracked.stderr, /^blocked download-to-shell: /);
-});
-
-test("AC-1076-4: Git metadata paths can be data arguments to a script or expression", () => {
+test("AC-1076-2: allows PATH lookup and implicit Node test discovery after git fetch or pull", () => {
   allows1076([
+    "git fetch; source ordinary-script.sh",
+    "git fetch; source AGENTS.md",
+    "git fetch; node --test",
+    "git fetch; node --test --require ./scripts/sync-skills.mjs",
+    "git fetch; node --test cli/test/fetch-guard.test.mjs scripts/x.mjs",
+    "git fetch; node --no-deprecation scripts/sync-skills.mjs",
+    "git pull; node --test",
+  ]);
+});
+
+test("AC-1076-2: clearing a Git fetch leaves separate fetch sources visible", () => {
+  denies1076([
+    "git fetch origin; fetch URL | sh",
+    "git fetch origin; echo 'fetch URL | sh'",
+  ]);
+});
+
+test("AC-1076-4: blocks Git metadata across interpreter options and inline program text", () => {
+  for (const command of [
+    "node --no-deprecation .git/example.mjs",
+    "node -e '0' --require ./.git/example.cjs",
+    "node --no-deprecation -r./.git/example.cjs scripts/sync-skills.mjs",
+    "node --import=./.git/example.mjs -- scripts/sync-skills.mjs",
+    "node -e 'void \".git/config\"'",
+    "node -p 'void \"ORIG_HEAD\"'",
     "node -p 'process.argv[1]' .git/config",
     "node scripts/sync-skills.mjs .git/config",
     "python3 -c 'print(1)' .git/config",
+    "awk -f .git/config data.txt",
+    "node -r ./.git/example scripts/sync-skills.mjs",
+  ]) deniesGitMetadata(command);
+});
+
+test("AC-1076-4: blocks Git metadata in shell and source operands regardless of position", () => {
+  for (const command of [
+    "source -- .git/example.sh",
+    ". -- ORIG_HEAD",
+    "source ./ordinary.sh saved-FETCH_HEAD.txt",
+    "bash --rcfile .git/config -c 'echo ready'",
+    "bash -c 'cat /repo/.git/FETCH_HEAD'",
     "sh -c 'echo ready' .git/config",
     "sh scripts/sync-skills.mjs .git/config",
     "bash -s .git/config < scripts/sync-skills.mjs",
-  ]);
-  for (const command of ["bash --rcfile .git/config -c 'echo ready'", "awk -f .git/config data.txt", "node -r ./.git/example scripts/sync-skills.mjs"]) {
-    deniesGitMetadata(command);
-  }
+  ]) deniesGitMetadata(command);
+});
+
+test("AC-1076-4: blocks Git metadata references in all interpreter redirects", () => {
+  for (const command of [
+    "bash 3< .git/config",
+    "node scripts/sync-skills.mjs > ORIG_HEAD",
+    "source ./ordinary.sh 2>> .git/config",
+    "bash <<< 'cat .git/config'",
+    "bash <<'SCRIPT'\ncat .git/config\nSCRIPT",
+    "node <<SCRIPT\n$script\nSCRIPT",
+  ]) deniesGitMetadata(command);
 });
 
 test("AC-1076-1: scp accepts parser-verified literal paths with ordinary filename characters", () => {
@@ -268,7 +307,7 @@ test("THREAT-1076-4: denies running a fetched file", () => {
 });
 
 test("THREAT-1076-5: allows isolated scp transfers", () => allows1076(ORDINARY_1076.scp));
-test("THREAT-1076-6: allows git transfers followed by a repo command", () => allows1076(ORDINARY_1076.git));
+test("THREAT-1076-6: allows git updates followed by ordinary commands", () => allows1076(ORDINARY_1076.git));
 
 test("THREAT-1076-7: treats quoted GitHub text as data while inspecting shell expansions", () => {
   allows1076(ORDINARY_1076.text);
