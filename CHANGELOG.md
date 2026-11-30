@@ -4,6 +4,11 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- **The lane check treats a changed text file with no readable patch as risky (#878, PR #944).** GitHub leaves out the patch for huge or binary diffs; an allow edit in such a file used to print no `Lane:` line. Now an unread text change, or a rename whose blob or checked role may have changed, goes to `pr-security`; the size check's known binaries keep their treatment.
+- **The lane check needs content evidence for an unread change (#953, split from #878).** A binary-looking name with text content, a patch whose hunk body does not add up to the file's additions and deletions, a patchless rename between a folder the scanner skips and one it reads, and a same-blob change of entry type (a symlink becoming a regular file) are all risky; a readable patch is still scanned for an added allow after a rename. The scanner's path rules now live in one shared file.
+
 ## [0.7.3] - 2026-11-30
 
 ### Added
