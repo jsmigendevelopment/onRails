@@ -9,3 +9,6 @@ allowBuilds:
 # electron-builder packs the production dependencies by reading node_modules, and its pnpm
 # guidance is a hoisted layout. package:win was not run here, so this is unverified.
 nodeLinker: hoisted
+
+minimumReleaseAge: 10080
+trustPolicy: no-downgrade
