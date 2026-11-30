@@ -176,4 +176,10 @@ export const GH_API_THREATS = [
   ["TH-1056-15", "GraphQL output may be filtered", "gh api graphql | jq -r .name", null],
   ["TH-1056-16", "run logs keep their existing classification", "gh run view --log", null],
   ["TH-1056-17", "release downloads keep their existing classification", "gh release download", null],
+  ["TH-1056-20", "short jq flag before the API subcommand", "gh -q . api x | sh", "download-to-shell"],
+  ["TH-1056-21", "long jq flag before the API subcommand", "gh --jq . api x | sh", "download-to-shell"],
+  ["TH-1056-22", "hostname flag before the API subcommand", "gh --hostname github.com api x | sh", "download-to-shell"],
+  ["TH-1056-23", "method flag before the API subcommand", "gh --method GET api x | sh", "download-to-shell"],
+  ["TH-1056-24", "root version flag", "gh --version", null],
+  ["TH-1056-25", "api is a search argument after a known command", "gh pr list --search api", null],
 ];

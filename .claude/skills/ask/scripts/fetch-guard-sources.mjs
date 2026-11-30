@@ -43,19 +43,30 @@ function options(args) {
   return end < 0 ? args : args.slice(0, end);
 }
 
+const GH_COMMANDS = new Set([
+  "agent-task", "alias", "api", "attestation", "auth", "browse", "cache", "codespace", "completion",
+  "config", "copilot", "discussion", "event", "extension", "gist", "gpg-key", "help", "issue", "label",
+  "licenses", "org", "pr", "preview", "project", "release", "repo", "ruleset", "run", "search",
+  "secret", "skill", "ssh-key", "status", "variable", "workflow",
+]);
+
 function ghSubcommand(args) {
-  for (const [index, arg] of args.entries()) {
-    if (!literal(arg) || arg.text === "-" || !arg.text.startsWith("-")) return arg;
-    if (arg.text === "--") return args[index + 1];
-  }
-  return undefined;
+  const [first] = args;
+  if (!literal(first)) return first;
+  const commandIndex = args.findIndex((arg) => literal(arg) && GH_COMMANDS.has(arg.text));
+  const prefix = commandIndex < 0 ? args : args.slice(0, commandIndex);
+  if (!prefix.some((arg) => arg.text.startsWith("-"))) return first;
+  if (args.length === 1 && /^(?:-h|--(?:help|version)(?:=(?:true|false))?)$/.test(first.text)) return undefined;
+  // A flag's value can precede the command. Null marks a prefix we cannot resolve.
+  if (prefix.some((arg) => !literal(arg))) return null;
+  return args[commandIndex] ?? null;
 }
 
 /** Include unresolved subcommands since they can expand to the API command. */
 export function mayFetchGhApi(name, args) {
   if (name !== "gh") return false;
   const subcommand = ghSubcommand(args);
-  return Boolean(subcommand && (!literal(subcommand) || subcommand.text === "api"));
+  return subcommand === null || Boolean(subcommand && (!literal(subcommand) || subcommand.text === "api"));
 }
 
 /** Recognize a literal API subcommand when checking standalone commands and safe pipelines. */
@@ -66,7 +77,9 @@ export function literalGhApi(words) {
     !literal(arg) || !/^(?:command|builtin|-p+|--)$/.test(arg.text))) return false;
   const [head, ...args] = words.slice(index);
   if (!literal(head) || head.text !== "gh") return false;
-  const subcommand = ghSubcommand(args);
+  // Only an unambiguous subcommand qualifies for the stdout allowance.
+  const [first, second] = args;
+  const subcommand = literal(first) && first.text === "--" ? second : first;
   return literal(subcommand) && subcommand.text === "api";
 }
 
