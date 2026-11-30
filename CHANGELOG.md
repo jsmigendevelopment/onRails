@@ -8,6 +8,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 - **The lane check treats a changed text file with no readable patch as risky (#878, PR #944).** GitHub leaves out the patch for huge or binary diffs; an allow edit in such a file used to print no `Lane:` line. Now an unread text change, or a rename whose blob or checked role may have changed, goes to `pr-security`; the size check's known binaries keep their treatment.
 - **The lane check needs content evidence for an unread change (#953, split from #878).** A binary-looking name with text content, a patch whose hunk body does not add up to the file's additions and deletions, a patchless rename between a folder the scanner skips and one it reads, and a same-blob change of entry type (a symlink becoming a regular file) are all risky; a readable patch is still scanned for an added allow after a rename. The scanner's path rules now live in one shared file.
+- **The report-abuse skill covers missing form routes, sign-in, private capture, spread and session logs (#960, split from #927).** It finds and records an unlisted host's abuse route, hands sign-in to the owner and resumes, captures the lure comment straight to the private file, searches other repositories for the same account, checks session logs before the forms and verifies retired credentials.
 
 ## [0.7.3] - 2026-11-30
 
