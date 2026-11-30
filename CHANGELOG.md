@@ -4,6 +4,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+- Fixed the CLI tests to pass a safe environment to child processes and removed AC-191-2 from the gate baseline (#1090).
+
 ## [0.7.7] - 2026-11-30
 
 ### Added

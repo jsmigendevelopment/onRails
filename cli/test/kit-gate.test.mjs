@@ -11,13 +11,19 @@ const SCRIPTS = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts",
 const LINUX = { skip: process.platform !== "linux" && "the kit gate uses Linux flock", timeout: 30_000 };
 const GIT = "/usr/bin/git";
 const MARKERS = [".git", ".agents", ".codex"];
+const GATE_OPTIONS = { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 25_000, maxBuffer: 2 * 1024 * 1024 };
 
 const CHECK = `
 import assert from "node:assert/strict";
 import { existsSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 export function check(step) {
-  const { HOME, TMPDIR, XDG_CACHE_HOME, TMP, TEMP, GATE_FIXTURE_TOKEN } = process.env;
+  const HOME = process.env.HOME;
+  const TMPDIR = process.env.TMPDIR;
+  const XDG_CACHE_HOME = process.env.XDG_CACHE_HOME;
+  const TMP = process.env.TMP;
+  const TEMP = process.env.TEMP;
+  const GATE_FIXTURE_TOKEN = process.env.GATE_FIXTURE_TOKEN;
   assert.equal(TMP, TMPDIR);
   assert.equal(TEMP, TMPDIR);
   const gate = dirname(dirname(TMPDIR));
@@ -110,12 +116,11 @@ check("head bundle"); mkdirSync("kit"); writeFileSync("kit/manifest.json", "{}")
   return { root, dir, parent, callerTemp, home, bin, lock, sha, env };
 }
 
-function command(f, umask) {
-  return ["sh", ["-c", 'umask "$1"; shift; exec "$@"', "sh", umask, process.execPath, join(f.root, "runner/run.mjs"), f.sha],
-    { cwd: f.dir, env: f.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 25_000, maxBuffer: 2 * 1024 * 1024 }];
+function gateArgs(f, umask) {
+  return ["-c", 'umask "$1"; shift; exec "$@"', "sh", umask, process.execPath, join(f.root, "runner/run.mjs"), f.sha];
 }
 
-const run = (f, umask = "022") => spawnSync(...command(f, umask));
+const run = (f, umask = "022") => spawnSync("sh", gateArgs(f, umask), { ...GATE_OPTIONS, cwd: f.dir, env: f.env });
 
 function pass(f, result) {
   assert.equal(result.stdout, `GATE PASS ${f.sha}\n`, result.stderr || result.error?.message);
@@ -220,7 +225,7 @@ test("parent", async (t) => {
 });
 
 function start(f, marker) {
-  const child = spawn(...command(f, "022"));
+  const child = spawn("sh", gateArgs(f, "022"), { ...GATE_OPTIONS, cwd: f.dir, env: f.env });
   let stdout = "", stderr = "";
   child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
   let ready;
