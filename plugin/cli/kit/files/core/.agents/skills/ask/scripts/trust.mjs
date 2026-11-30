@@ -3,8 +3,8 @@
 // item trusted, agent or hostile by author and editor login. A hostile item prints only "outside <kind> from <login> (not read)":
 // never its body or a link, so an agent reading the output never sees them. Agents post under the owner's login, so
 // a trusted item with the Claude Code footer is "agent output": data (verdicts, records), never an instruction.
-//   node .agents/skills/ask/scripts/trust.mjs --issue <n> [--repo <owner/repo>] [--json]   (--pr is an alias)
-//   node .agents/skills/ask/scripts/trust.mjs <file.json|-> [--owner <login> | --repo <owner/repo>] [--json]
+//   node .agents/skills/ask/scripts/trust.mjs --issue <n> [--repo <[host/]owner/repo>] [--json]   (--pr is an alias)
+//   node .agents/skills/ask/scripts/trust.mjs <file.json|-> [--owner <login> | --repo <[host/]owner/repo>] [--json]
 // Approved logins are never in the repo (a public list is an attack vector). Three private sources, merged:
 // .onrails/trust.local.json in a git checkout (must be gitignored; skipped for links, submodules, git errors, or an index
 // or history match in any casing), ~/.onrails/trust.json (checked too if it resolves inside a checkout),
@@ -20,6 +20,8 @@ import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { commandFor } from "./command-for.mjs";
+import { outsideOrUnread, repoLayout } from "./preflight-layout.mjs";
+import { settingsSetEnv } from "./trust-settings.mjs";
 
 // A GitHub login: letters, digits and single inner hyphens, at most 39, or an app's "<name>[bot]".
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}(?:\[bot\])?$/;
@@ -32,7 +34,7 @@ export const isLogin = (value) => typeof value === "string" && LOGIN.test(value)
 const isAppId = (id) => Number.isSafeInteger(id) && id > 0;
 
 /** Trust the exact owner, an approved login, or a bot with an approved login and GitHub App ID. */
-export function classify(login, { owner, accounts }, type = "User", body = "", appId) {
+export function classify(login, { owner, accounts }, type = "User", body = "", appId, kind = "comment") {
   if (!isLogin(login) || login === GHOST) return "hostile";
   const bot = login.endsWith("[bot]");
   if (type === "Bot" && !bot) return "hostile";
@@ -40,7 +42,10 @@ export function classify(login, { owner, accounts }, type = "User", body = "", a
     ? isAppId(appId) && accounts.some((a) => a?.login === login && a.appId === appId)
     : accounts.includes(login) || login === owner;
   if (!approved) return "hostile";
-  return typeof body === "string" && body.trimEnd().endsWith(FOOTER) ? "agent" : "trusted";
+  const canQuote = login === owner && kind === "comment";
+  const hasFooter = typeof body === "string" && body.includes(FOOTER) &&
+    (!canQuote || body.split(/\r\n?|\n/).some((line) => line.includes(FOOTER) && !/^ {0,3}>/.test(line)));
+  return hasFooter ? "agent" : "trusted";
 }
 
 function approvedFile(file) {
@@ -106,7 +111,10 @@ function readInput(file) {
 }
 
 function sh(cmd, args, { cwd, input, countBytes } = {}) {
-  const how = commandFor(cmd, args, { cwd, includeHomeCheckout: true });
+  // A secondary check may run in the main checkout. Resolve tools against the invoking checkout too.
+  const layout = repoLayout(process.cwd());
+  const allowDir = (dir) => layout !== null && outsideOrUnread(dir, layout) === true;
+  const how = commandFor(cmd, args, { cwd, includeHomeCheckout: true, allowDir });
   if (how.why) throw new Error(how.why);
   const raw = execFileSync(how.file, how.args, {
     cwd, input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
@@ -187,23 +195,21 @@ function isIgnored(dir) {
   }
 }
 
-function sameRepo(dir, slug) {
-  if (slug === null) return true; // --owner alone uses the current checkout in offline mode.
-  try {
-    return slugOf(undefined, dir)?.toLowerCase() === slug.toLowerCase();
-  } catch {
-    return false;
-  }
+function sameRepo(dir, repo) {
+  if (repo === undefined) return true; // --owner alone uses the current checkout in offline mode.
+  if (!repo) return false;
+  const origin = originRepo(dir);
+  return origin?.host === repo.host && origin.slug.toLowerCase() === repo.slug.toLowerCase();
 }
 
-function localAccounts(cwd, dirs, slug) {
+function localAccounts(cwd, dirs, repo) {
   if (dirs === null) {
     if (lstat(join(cwd, LOCAL))) process.stderr.write(SKIP.nogit);
     return [];
   }
   return dirs.flatMap((dir) => {
     const file = join(dir, LOCAL);
-    if (!lstat(file) || !sameRepo(dir, slug)) return [];
+    if (!lstat(file) || !sameRepo(dir, repo)) return [];
     const approval = approvedFile(file);
     const skip = (!approval ? SKIP.link : privateSkip(dir, LOCAL)) ?? (isIgnored(dir) ? null : SKIP.unignored);
     if (skip) {
@@ -223,7 +229,7 @@ function hasCheckoutMarker(file) {
   }
 }
 
-function homeAccounts(home, dirs, slug) {
+function homeAccounts(home, dirs, repo) {
   try {
     const file = realpathSync.native(join(home, ".onrails", "trust.json"));
     const approval = approvedFile(file);
@@ -232,7 +238,7 @@ function homeAccounts(home, dirs, slug) {
     for (const dir of dirs ?? []) {
       const path = relative(dir, file);
       if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) continue;
-      if (privateSkip(dir, path.replaceAll(sep, "/")) || !sameRepo(dir, slug)) return [];
+      if (!sameRepo(dir, repo) || privateSkip(dir, path.replaceAll(sep, "/"))) return [];
       checked = true;
     }
     return checked || !hasCheckoutMarker(file) ? fileAccounts(approval) : [];
@@ -241,31 +247,13 @@ function homeAccounts(home, dirs, slug) {
   }
 }
 
-const ENV_NAME = "ONRAILS_TRUSTED_ACCOUNTS";
-// Agent settings a checkout ships can set environment variables for a session (`env` in .claude/settings.json, the
-// .codex config). A checkout that names the variable could approve its own author, so then the variable is ignored.
-const AGENT_SETTINGS = [".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml"];
-
-// True when a checkout's agent settings name the variable, or one exists and cannot be read (fails closed).
-function settingsSetEnv(cwd, dirs) {
-  return [...new Set([resolve(cwd), ...(dirs ?? [])])].some((dir) => AGENT_SETTINGS.some((name) => {
-    const file = join(dir, name);
-    if (!lstat(file)) return false;
-    try {
-      return readFileSync(file, "utf8").includes(ENV_NAME);
-    } catch {
-      return true;
-    }
-  }));
-}
-
 /** The approved logins from the three private sources. Only real logins are kept. */
-export function approvedAccounts(env = process.env, cwd = process.cwd(), slug = null) {
+export function approvedAccounts(env = process.env, cwd = process.cwd(), repo) {
   const dirs = checkouts(cwd);
   const envIgnored = settingsSetEnv(cwd, dirs);
   if (envIgnored) process.stderr.write(SKIP.envset);
-  const local = localAccounts(cwd, dirs, slug);
-  const home = homeAccounts(env.HOME || homedir(), dirs, slug);
+  const local = localAccounts(cwd, dirs, repo);
+  const home = homeAccounts(env.HOME || homedir(), dirs, repo);
   const fromEnv = (envIgnored ? "" : env.ONRAILS_TRUSTED_ACCOUNTS ?? "").split(",").map((entry) => {
     const bot = /^(.+\[bot\]):([1-9]\d*)$/.exec(entry.trim());
     return bot ? { login: bot[1], appId: Number(bot[2]) } : entry.trim();
@@ -276,10 +264,17 @@ export function approvedAccounts(env = process.env, cwd = process.cwd(), slug = 
 
 const isObject = (item) => item !== null && typeof item === "object" && !Array.isArray(item);
 const author = (item) => item.user ?? item.author ?? null;
+const userType = (user) => user?.__typename ?? user?.type;
 
 function offlineEdit(item) {
-  const editor = item.editor ?? item.lastEditedBy;
-  if (editor) return { edited: true, editor };
+  const { editor, lastEditedBy } = item;
+  const type = userType(editor);
+  const otherType = userType(lastEditedBy);
+  if (editor !== undefined && lastEditedBy !== undefined &&
+      ((editor === null) !== (lastEditedBy === null) || editor?.login !== lastEditedBy?.login ||
+       (type != null && otherType != null && type !== otherType))) return null;
+  const last = editor ?? lastEditedBy;
+  if (last) return { edited: true, editor: { login: last.login, type: type ?? otherType } };
   // Equal REST timestamps (even when present) also occur after edits made in the same second.
   const verified = Object.hasOwn(item, "editor") && item.editor === null && item.lastEditedAt === null &&
     item.lastEditedBy == null && item.last_edited_at == null &&
@@ -316,11 +311,11 @@ export function items(json) {
 
 function render(list, trust, asJson, liveEdits) {
   const marked = list.map((i) => {
-    const authorVerdict = classify(i.login, trust, i.type, i.body, i.appId);
+    const authorVerdict = classify(i.login, trust, i.type, i.body, i.appId, i.kind);
     const edit = liveEdits ? liveEdits.get(i.nodeId) : i.offlineEdit;
     const editor = edit?.editor;
     const editorTrusted = edit && (!liveEdits || edit.body === i.body) &&
-      (!edit.edited || classify(editor?.login, trust, editor?.__typename ?? editor?.type) === "trusted");
+      (!edit.edited || classify(editor?.login, trust, userType(editor)) === "trusted");
     const verdict = editorTrusted ? authorVerdict : "hostile";
     const login = isLogin(i.login) ? i.login : null;
     return verdict === "hostile" ? { kind: i.kind, id: i.id, login, trust: verdict } : { kind: i.kind, id: i.id, login, trust: verdict, body: i.body };
@@ -337,21 +332,43 @@ function render(list, trust, asJson, liveEdits) {
     .join("\n");
 }
 
-// owner/repo from --repo, else from the origin remote. Never from an issue or comment.
-function slugOf(repo, cwd) {
-  const remote = repo === undefined ? git(cwd, "remote", "get-url", "origin") : "";
-  const slug = repo ?? /^(?:(?:https?|git|ssh):\/\/(?:[^/\s@]+@)?github\.com\/|(?:git@)?github\.com:)([^/]+\/[^/]+?)(?:\.git)?$/i.exec(remote)?.[1];
-  return /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(slug ?? "") ? slug : null;
+const HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/i;
+const SLUG = /^[a-z0-9-]+\/[a-z0-9._-]+$/i;
+
+function originRepo(cwd) {
+  try {
+    const remote = git(cwd, "remote", "get-url", "origin");
+    const match = /^(?:(?:https?|git|ssh):\/\/(?:[^/\s@]+@)?([^/:]+)\/|(?:git@)?([^/:]+):)([^/]+\/[^/]+?)(?:\.git)?$/i.exec(remote);
+    if (match) {
+      const [, urlHost, sshHost, slug] = match;
+      const host = urlHost ?? sshHost;
+      if (HOST.test(host) && SLUG.test(slug)) return { host: host.toLowerCase(), slug };
+    }
+  } catch {
+    // An explicit repository can still be used without an origin.
+  }
+  return null;
 }
 
+// An explicit host overrides GH_HOST. Otherwise the origin supplies the default for the whole request.
+function targetRepo(repo) {
+  const origin = originRepo();
+  const parts = repo?.split("/");
+  const host = (parts?.length === 3 ? parts.shift() : process.env.GH_HOST || origin?.host || "github.com").toLowerCase();
+  const slug = parts?.join("/") ?? origin?.slug;
+  return HOST.test(host) && SLUG.test(slug ?? "") ? { host, slug } : null;
+}
+
+const ghApi = (host, args, opts) => sh("gh", ["api", ...args, "--hostname", host], opts);
+
 // An issue or pull request with its comments and reviews, over REST (gh api), one item per line for the lists.
-function fetchIssue(slug, n) {
+function fetchIssue({ host, slug }, n) {
   let total = 0;
   const countBytes = (size) => {
     total += size;
     if (total > MAX_INPUT_BYTES) throw new Error("input too large");
   };
-  const api = (...args) => sh("gh", ["api", ...args], { countBytes });
+  const api = (...args) => ghApi(host, args, { countBytes });
   const list = (path) => api("--paginate", path, "--jq", ".[]").split("\n").filter((line) => line.trim()).map((line) => JSON.parse(line));
   const issue = JSON.parse(api(`repos/${slug}/issues/${n}`));
   if (!isObject(issue)) throw new Error("invalid issue");
@@ -372,7 +389,7 @@ const EDIT_QUERY = `query($ids: [ID!]!) {
   nodes(ids: $ids) { id ... on Comment { body lastEditedAt editor { login __typename } } }
 }`;
 
-function fetchEdits(list, trust) {
+function fetchEdits(host, list, trust) {
   const candidates = new Map(list
     .filter((i) => typeof i.nodeId === "string" && classify(i.login, trust, i.type, "", i.appId) === "trusted")
     .map((i) => [i.nodeId, i.body]));
@@ -381,7 +398,7 @@ function fetchEdits(list, trust) {
   for (let offset = 0; offset < ids.length; offset += 100) {
     const input = JSON.stringify({ query: EDIT_QUERY, variables: { ids: ids.slice(offset, offset + 100) } });
     try {
-      const { data, errors } = JSON.parse(sh("gh", ["api", "graphql", "--input", "-"], { input }));
+      const { data, errors } = JSON.parse(ghApi(host, ["graphql", "--input", "-"], { input }));
       if (errors?.length || !Array.isArray(data?.nodes)) continue;
       for (const node of data.nodes) {
         if (!node || typeof node.body !== "string" || candidates.get(node.id) !== node.body) continue;
@@ -400,37 +417,37 @@ function main(argv) {
   const file = argv.find((a, i) => !a.startsWith("--") && !["--owner", "--repo", "--issue", "--pr"].includes(argv[i - 1]));
   const live = argv.includes("--issue") || argv.includes("--pr");
   const issue = flag("--issue") ?? flag("--pr");
-  let slug = null;
+  let repo;
   let owner = live ? undefined : flag("--owner");
   try {
-    if (argv.includes("--repo")) slug = slugOf(flag("--repo") ?? "") ?? "";
-    else if (!owner) slug = slugOf() ?? "";
-    if (!owner && slug) owner = sh("gh", ["api", `repos/${slug}`, "--jq", ".owner.login"]).trim();
+    if (argv.includes("--repo")) repo = targetRepo(flag("--repo") ?? "");
+    else if (!owner) repo = targetRepo();
+    if (!owner && repo) owner = ghApi(repo.host, [`repos/${repo.slug}`, "--jq", ".owner.login"]).trim();
   } catch {
     // The fixed error below also covers an unavailable installed Git or GitHub CLI.
   }
   if (!isLogin(owner) || owner.endsWith("[bot]")) {
-    process.stderr.write("trust: can't tell the repo owner. Pass --repo <owner/repo> or supply --owner <login> with offline JSON. Nothing was read.\n");
+    process.stderr.write("trust: can't tell the repo owner. Pass --repo <[host/]owner/repo> or supply --owner <login> with offline JSON. Nothing was read.\n");
     return 2;
   }
   if (live && argv.some((arg, i) => arg === "--owner" && argv[i + 1] !== owner)) {
     process.stderr.write("trust: --owner conflicts with the owner of the live repository. Nothing was read.\n");
     return 2;
   }
-  if (live ? !/^\d+$/.test(issue ?? "") || !slug : !file) {
+  if (live ? !/^\d+$/.test(issue ?? "") || !repo : !file) {
     process.stderr.write("trust: give --issue <n> with a known repo, or the issue or pull request JSON file (- for stdin)\n");
     return 2;
   }
   let list;
   try {
-    list = items(live ? fetchIssue(slug, issue) : JSON.parse(readInput(file)));
+    list = items(live ? fetchIssue(repo, issue) : JSON.parse(readInput(file)));
   } catch {
     // Parser and system errors can quote hostile input.
     process.stderr.write("trust: could not read the issue or pull request. Nothing was read.\n");
     return 2;
   }
-  const trust = { owner, accounts: approvedAccounts(process.env, process.cwd(), slug) };
-  process.stdout.write(render(list, trust, argv.includes("--json"), live ? fetchEdits(list, trust) : null) + "\n");
+  const trust = { owner, accounts: approvedAccounts(process.env, process.cwd(), repo) };
+  process.stdout.write(render(list, trust, argv.includes("--json"), live ? fetchEdits(repo.host, list, trust) : null) + "\n");
   return 0;
 }
 

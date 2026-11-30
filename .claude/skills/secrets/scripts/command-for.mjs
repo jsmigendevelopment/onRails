@@ -50,13 +50,14 @@ function roots(cwd, includeHomeCheckout) {
 const BIN = /(^|[\\/])node_modules[\\/]\.bin[\\/]*$/i;
 
 // Why a PATH entry that holds the tool is skipped, or null to use it. The .bin test runs on the real path too.
-function skipped(entry, inside) {
+function skipped(entry, inside, allowDir) {
   if (!isAbsolute(entry)) return "in a relative PATH entry";
   const dir = realDir(entry);
   if (!dir) return "in an unreadable PATH entry";
   if (BIN.test(entry) || BIN.test(dir)) return "in a node_modules/.bin";
   const root = inside.find((r) => within(dir, r.dir));
-  return root ? `inside ${root.label}` : null;
+  if (root) return `inside ${root.label}`;
+  return allowDir && !allowDir(dir) ? "in a disallowed tool folder" : null;
 }
 
 // ComSpec or SystemRoot only as a full path with a drive letter or a UNC prefix: a bare or relative one is looked up
@@ -67,9 +68,9 @@ const full = (path) => (path && /^([A-Za-z]:[\\/]|\\\\)/.test(path) ? path : nul
  * How a command starts, with no shell: { file, args, env, verbatim } or { why }. The full path on PATH (PATHEXT on
  * Windows), never from a relative entry, a node_modules/.bin or a folder inside the repo, because Windows looks a bare
  * name up first. A symlink target is checked by its real path. A Windows .cmd shim starts only through cmd.exe,
- * by its full path, with plain words.
+ * by its full path, with plain words. An optional allowDir also checks the real PATH entry and the target's directory.
  */
-export function commandFor(cmd, cmdArgs, { platform = process.platform, env = process.env, cwd = process.cwd(), includeHomeCheckout = false } = {}) {
+export function commandFor(cmd, cmdArgs, { platform = process.platform, env = process.env, cwd = process.cwd(), includeHomeCheckout = false, allowDir } = {}) {
   const win = platform === "win32";
   const inside = roots(cwd, includeHomeCheckout);
   const exts = win ? (env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter((ext) => /^\.(com|exe|bat|cmd)$/i.test(ext)) : [""];
@@ -81,7 +82,7 @@ export function commandFor(cmd, cmdArgs, { platform = process.platform, env = pr
     if (!file) continue;
     const target = realDir(file);
     if (!target) continue;
-    const skip = skipped(entry, inside) ?? skipped(dirname(target), inside);
+    const skip = skipped(entry, inside, allowDir) ?? skipped(dirname(target), inside, allowDir);
     if (!skip) { found = target; break; }
     why ??= skip;
   }

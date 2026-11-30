@@ -171,8 +171,8 @@ function within(real, { tops, common }) {
   return false;
 }
 
-/** True when the real path real is outside the repo, false when inside, and null when something above it can't be read. */
-function outsideOrUnread(real, layout) {
+/** True when the resolved path is outside the repo, false when inside, and null when it can't be checked. */
+export function outsideOrUnread(real, layout) {
   try {
     return !within(real, layout);
   } catch (error) {

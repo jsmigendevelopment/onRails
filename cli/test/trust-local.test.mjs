@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { safeEnv, tmp } from "./helpers.mjs";
@@ -21,7 +21,7 @@ const git = (cwd, ...args) => {
 };
 
 // A fresh folder: home/, bin/ (empty) and work/, where `setup` builds the checkout. Then trust.mjs runs in work/.
-function run(setup, { env = {}, home, checkoutHome, noGit, workName = "work", homeName = "home", preload } = {}) {
+function run(setup, { env = {}, home, checkoutHome, noGit, workName = "work", homeName = "home", preload, bins = () => [] } = {}) {
   const dir = tmp("trust-local-");
   const work = join(dir, workName);
   const personal = join(dir, homeName);
@@ -33,7 +33,7 @@ function run(setup, { env = {}, home, checkoutHome, noGit, workName = "work", ho
   writeFileSync(join(dir, "issue.json"), JSON.stringify(ISSUE));
   setup(work);
   const homeDir = checkoutHome === undefined ? personal : join(work, checkoutHome);
-  const childEnv = safeEnv({ HOME: homeDir, ONRAILS_TRUSTED_ACCOUNTS: "", ...env }, { bins: [join(dir, "bin")] });
+  const childEnv = safeEnv({ HOME: homeDir, GIT_CEILING_DIRECTORIES: dir, ONRAILS_TRUSTED_ACCOUNTS: "", ...env }, { bins: [...bins(work), join(dir, "bin")] });
   if (noGit) childEnv.PATH = join(dir, "bin"); // bin/ is empty: no git at all
   const nodeArgs = preload ? ["--import", pathToFileURL(preload(dir)).href] : [];
   return spawnSync(process.execPath, [...nodeArgs, SCRIPT, join(dir, "issue.json"), "--owner", "acme-owner"], { encoding: "utf8", cwd: work, env: childEnv });
@@ -319,6 +319,32 @@ test("AC-955-7: a shallow checkout cannot verify local approval history", () => 
   notRead(out, "shallow checkout");
 });
 
+for (const route of ["direct PATH entry", "external PATH symlink", "another linked worktree"]) {
+  test(`AC-955-8: Git tools in linked worktrees are excluded (${route})`, () => {
+    let marker, bin;
+    const out = run((work) => {
+      const main = join(work, "..", "main");
+      const sibling = join(work, "..", "sibling");
+      marker = join(work, "..", "started");
+      mkdirSync(main);
+      plain(main);
+      git(main, "worktree", "add", "-q", "--detach", work);
+      if (route === "another linked worktree") git(main, "worktree", "add", "-q", "--detach", sibling);
+      bin = join(route === "another linked worktree" ? sibling : work, "tools");
+      mkdirSync(bin);
+      writeFileSync(join(bin, "git"), `#!/bin/sh\necho started > "${marker}"\nexit 1\n`);
+      chmodSync(join(bin, "git"), 0o755);
+      if (route === "external PATH symlink") {
+        symlinkSync(join(bin, "git"), join(work, "..", "bin", "git"), "file");
+        bin = join(work, "..", "bin");
+      }
+    }, { bins: () => [bin] });
+    assert.equal(existsSync(marker), false, "a checkout executable must never start");
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, /comment 81: trusted pr-author/, "the main checkout's approval is verified with system Git");
+  });
+}
+
 test("AC-955-10: whitespace in the checkout and HOME paths is significant", () => {
   for (const workName of [" leading-space", "trailing-space "]) {
     const local = run(plain, { workName });
@@ -336,8 +362,6 @@ test("AC-955-10: whitespace in the checkout and HOME paths is significant", () =
     assert.match(personal.stdout, /comment 81: trusted pr-author/);
   }
 });
-
-// AC-955-11: a checkouts own agent settings can set environment variables for a session, so a list that arrives that way is ignored.
 
 // AC-955-11: a checkout's own agent settings can set environment variables for a session, so a list that arrives that way is ignored.
 const SETTINGS = {
@@ -366,3 +390,43 @@ for (const [name, text] of Object.entries(SETTINGS)) {
     assert.equal(own.stderr, "");
   });
 }
+
+for (const [name, text] of [
+  [".claude/settings.json", '{"env":{"\\u004fNRAILS_TRUSTED_ACCOUNTS":"pr-author"}}'],
+  [".codex/config.toml", '[shell_environment_policy.set]\n"\\U0000004fNRAILS_TRUSTED_ACCOUNTS" = "pr-author"\n'],
+]) {
+  test("AC-955-11: an escaped environment key in " + name + " blocks environment approvals", () => {
+    const out = run((w) => {
+      init(w);
+      mkdirSync(join(w, dirname(name)));
+      writeFileSync(join(w, name), text);
+    }, { env: { ONRAILS_TRUSTED_ACCOUNTS: "pr-author" } });
+    homeNotRead(out, name);
+    assert.match(out.stderr, /agent settings .* that variable is ignored/);
+  });
+}
+
+test("AC-955-11: EACCES looking up checkout settings blocks environment approvals", () => {
+  const out = run(init, {
+    env: { ONRAILS_TRUSTED_ACCOUNTS: "pr-author" },
+    preload: (dir) => {
+      const file = join(dir, "deny-settings.mjs");
+      writeFileSync(file, `import fs from "node:fs";
+import { resolve } from "node:path";
+import { syncBuiltinESMExports } from "node:module";
+const settings = resolve(".claude/settings.json");
+for (const method of ["lstatSync", "statSync", "readFileSync", "openSync"]) {
+  const original = fs[method];
+  fs[method] = (file, ...args) => {
+    if (file === settings) throw Object.assign(new Error("permission denied"), { code: "EACCES" });
+    return original(file, ...args);
+  };
+}
+syncBuiltinESMExports();
+`);
+      return file;
+    },
+  });
+  homeNotRead(out, "unsearchable settings directory");
+  assert.match(out.stderr, /agent settings .* that variable is ignored/);
+});
