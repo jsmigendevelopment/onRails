@@ -245,7 +245,7 @@ function offlineEdit(item) {
   if (last) return { edited: true, editor: { login: last.login, type: type ?? otherType } };
   // Equal REST timestamps (even when present) also occur after edits made in the same second.
   const verified = Object.hasOwn(item, "editor") && item.editor === null && item.lastEditedAt === null &&
-    item.lastEditedBy == null && item.last_edited_at == null &&
+    item.lastEditedBy == null && item.last_edited_at == null && item.includesCreatedEdit !== true &&
     (item.updated_at == null || item.updated_at === item.created_at);
   return verified ? { edited: false } : null;
 }
@@ -274,7 +274,7 @@ function trustItem(kind, item) {
   const login = user === null ? GHOST : user.login;
   const id = item.number ?? item.id;
   return {
-    kind, id: Number.isSafeInteger(id) ? id : null, login, type: user?.is_bot === true ? "Bot" : user?.type, body: item.body ?? "",
+    kind, id: Number.isSafeInteger(id) ? id : null, login, type: user?.is_bot === true ? "Bot" : user?.type ?? user?.__typename, body: item.body ?? "",
     appId: item.performed_via_github_app?.id, nodeId: item.node_id, offlineEdit: offlineEdit(item),
   };
 }

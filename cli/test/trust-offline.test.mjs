@@ -81,3 +81,37 @@ test("AC-955-9: conflicting offline editors withhold the body", () => {
   assert.deepEqual(items.map((item) => item.trust), ["hostile", "hostile", "hostile", "trusted"]);
   assert.ok(items.slice(0, 3).every((item) => !("body" in item)));
 });
+
+// Main's #968 behaviour, kept: the helper may only ever catch more than main did.
+test("AC-955-9: an author whose type is only a GraphQL __typename of Bot is outside, as on main", () => {
+  const typed = (id, field, __typename, login = "acme-owner") =>
+    ({ id, [field]: { login, __typename }, body: `Body ${id}`, editor: null, lastEditedAt: null });
+  const json = issue([
+    typed(101, "user", "Bot"),
+    typed(102, "author", "Bot"),
+    typed(103, "user", "User"),
+    typed(104, "author", "User"),
+  ]);
+  const out = run(json, ["--owner", "acme-owner", "--json"]);
+  assert.equal(out.status, 0, out.stderr);
+  const items = JSON.parse(out.stdout).slice(1);
+  assert.deepEqual(items.map((item) => item.trust), ["hostile", "hostile", "trusted", "trusted"]);
+  assert.doesNotMatch(out.stdout, /Body 101|Body 102/);
+  const footer = run(issue([{ ...typed(105, "user", "Bot"), body: FOOTER }]), ["--owner", "acme-owner", "--json"]);
+  assert.equal(JSON.parse(footer.stdout)[1].trust, "hostile", "a Bot typename with the footer is not agent output either");
+});
+
+test("AC-955-9: includesCreatedEdit with no editor and no edit time is withheld, as on main", () => {
+  const edited = (id, extra) => ({ ...comment(id, "acme-owner", `Body ${id}`), ...extra });
+  const json = issue([
+    edited(101, { includesCreatedEdit: true }),
+    edited(102, { includesCreatedEdit: false }),
+    edited(103, { includesCreatedEdit: true, editor: { login: "helper-dev" }, lastEditedAt: "2026-11-30T01:00:00Z" }),
+    edited(104, { includesCreatedEdit: true, editor: { login: "stranger" }, lastEditedAt: "2026-11-30T01:00:00Z" }),
+  ]);
+  const out = run(json, ["--owner", "acme-owner", "--json"], { home: ["helper-dev"] });
+  assert.equal(out.status, 0, out.stderr);
+  const items = JSON.parse(out.stdout).slice(1);
+  assert.deepEqual(items.map((item) => item.trust), ["hostile", "trusted", "trusted", "hostile"]);
+  assert.doesNotMatch(out.stdout, /Body 101|Body 104/);
+});

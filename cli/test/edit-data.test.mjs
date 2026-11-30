@@ -4,7 +4,7 @@
 // withholding anything an outside account edited. Logins are made up.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
@@ -109,4 +109,28 @@ test("#955 with #968: edit-data changes only the edit fields and fails closed wi
   const bad = node(dir, "edit-data.mjs", ["--repo", "acme/app"], "{");
   assert.equal(bad.status, 2);
   assert.equal(bad.stdout, "");
+});
+
+// AC-955-9: a documented edit-data.mjs pipe never prints raw GitHub bodies into the agent's context. Each one
+// saves to a file (`> <file>`) or feeds a check script that prints only gap lines.
+test("AC-955-9: every documented edit-data.mjs pipe in a skill writes to a file or feeds a check script", () => {
+  const root = fileURLToPath(new URL("../../.agents/skills/", import.meta.url));
+  const walk = (dir) => readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? walk(path) : name.endsWith(".md") ? [path] : [];
+  });
+  const pipe = /\| node \.agents\/skills\/ask\/scripts\/edit-data\.mjs(?<rest>[^\n`]{0,70})/g;
+  let seen = 0;
+  for (const file of walk(root)) {
+    for (const m of readFileSync(file, "utf8").matchAll(pipe)) {
+      seen += 1;
+      assert.match(m.groups.rest, /^( --repo \S+)? (> |\| node \.agents\/skills\/issues\/scripts\/check-)/, `${file}: ${m[0]}`);
+    }
+  }
+  assert.ok(seen >= 10, `expected to see the documented pipes, saw ${seen}`);
+  for (const [skill, needle] of [
+    ["back", "gh pr view <n> --json id,comments | node .agents/skills/ask/scripts/edit-data.mjs > <file>"],
+    ["coordinate", "gh issue view <n> --json id,number,title,body,author,comments | node .agents/skills/ask/scripts/edit-data.mjs > <file>"],
+    ["coordinate", "gh pr view <n> --json id,comments | node .agents/skills/ask/scripts/edit-data.mjs > <file>"],
+  ]) assert.ok(readFileSync(join(root, skill, "SKILL.md"), "utf8").includes(needle), `${skill}: ${needle}`);
 });
