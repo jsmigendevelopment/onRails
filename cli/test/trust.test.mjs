@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, wr
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { classify } from "../../.agents/skills/ask/scripts/trust.mjs";
-import { safeEnv, tmp } from "./helpers.mjs";
+import { safeEnv, tmp, unixOnly } from "./helpers.mjs";
 
 import { SCRIPT, LURE, FOOTER, issue, comment, run, git, repo } from "./trust-fixtures.mjs";
 
@@ -136,6 +136,24 @@ test("AC-925-1: WHEN --issue is given THEN it reads the pull request, its commen
   assert.match(out.stdout, /comment 71: outside comment from stranger \(not read\)/);
   assert.match(out.stdout, /review 72: agent output from acme-owner/);
   assert.doesNotMatch(out.stdout, /evil/);
+});
+
+test("#968 round 2: live trust accepts HTTPS user-info only on the exact GitHub host", unixOnly, () => {
+  const check = (remote) => run({}, ["--issue", "8"], {
+    gh: fakePull,
+    setup: repo((work) => git(work, "remote", "add", "origin", remote)),
+  });
+  const accepted = check("https://octocat@github.com/acme/app.git");
+  assert.equal(accepted.status, 0, accepted.stderr);
+  assert.match(accepted.stdout, /pull request 8: trusted acme-owner/);
+  for (const remote of [
+    "https://octocat@github.com.example/acme/app.git",
+    "https://github.com@elsewhere.example/acme/app.git",
+  ]) {
+    const rejected = check(remote);
+    assert.equal(rejected.status, 2, remote);
+    assert.equal(rejected.stdout, "", remote);
+  }
 });
 
 test("AC-925-1: WHEN live --issue or --pr receives a conflicting --owner THEN it exits 2 without printing the body", () => {

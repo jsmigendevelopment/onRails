@@ -2,8 +2,9 @@
 // First, so this file's process has the safe PATH before anything else loads (#191, #197).
 import { PATH_KEY, checkPath, fakes, ownNode, removeOwnNode, safePath } from "./safe-path-preload.mjs";
 import { after, beforeEach } from "node:test";
-import { chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { basename, join } from "node:path";
 import { hash, toNative, writeFile } from "../src/files.mjs";
 import { storedName } from "../src/kit.mjs";
@@ -113,6 +114,9 @@ const FAKE_GH = `#!/usr/bin/env node
 const fs = require("fs");
 const argv = process.argv.slice(2);
 fs.appendFileSync(process.env.FAKE_LOG, argv.join(" ") + "\\n");
+// trust.mjs names the host it asks, last. The fake answers by path alone.
+const host = argv.indexOf("--hostname");
+if (host >= 0) argv.splice(host, 2);
 const api = JSON.parse(fs.readFileSync(process.env.FAKE_API, "utf8"));
 const path = argv.filter((a) => a !== "api" && !a.startsWith("--")).at(-1);
 if (!(path in api)) { process.stderr.write("gh: Not Found (HTTP 404)\\n"); process.exit(1); }
@@ -141,4 +145,14 @@ export function fakeGh(dir, api, env = {}) {
     env: safeEnv({ REPO: undefined, HEAD_SHA: undefined, FAKE_API: join(dir, "api.json"), FAKE_LOG: log, ...env }, { bins: [join(dir, "bin")] }),
     calls: () => (existsSync(log) ? readFileSync(log, "utf8") : ""),
   };
+}
+
+/** Install the trust scripts alongside the skill a test copies into a fixture checkout. */
+export function copyGitHubTrust(dir) {
+  const path = ".agents/skills/ask/scripts";
+  // trust.mjs imports its settings reader, the layout checks and the process registry helpers behind them.
+  for (const name of readdirSync(fileURLToPath(new URL(`../../${path}`, import.meta.url))).filter((file) => file.endsWith(".mjs"))) {
+    const source = new URL(`../../${path}/${name}`, import.meta.url);
+    put(dir, `${path}/${name}`, readFileSync(fileURLToPath(source), "utf8"));
+  }
 }

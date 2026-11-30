@@ -14,14 +14,13 @@
 // or a trusted last editor. REST timestamps alone cannot prove that a body was never edited.
 // The owner: `gh api repos/<repo> --jq .owner.login` (repo from --repo or the origin remote). Offline JSON allows --owner.
 // Never from the item itself. The approved list is never printed. Dependency-free, Node 22+.
-import { execFileSync } from "node:child_process";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { commandFor } from "./command-for.mjs";
-import { outsideOrUnread, repoLayout } from "./preflight-layout.mjs";
 import { settingsSetEnv } from "./trust-settings.mjs";
+import { HOST, fetchEdits, fetchIssue, ghApi, originRepo, targetRepo } from "./trust-live.mjs";
+import { git, readInput, utf8Decoder } from "./trust-io.mjs";
 
 // A GitHub login: letters, digits and single inner hyphens, at most 39, or an app's "<name>[bot]".
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}(?:\[bot\])?$/;
@@ -43,7 +42,7 @@ function hasUnquotedFooter(body) {
 
 /** Trust the exact owner, an approved login, or a bot with an approved login and GitHub App ID. */
 export function classify(login, { owner, accounts }, type = "User", body = "", appId, kind = "comment") {
-  if (!isLogin(login) || login === GHOST) return "hostile";
+  if (!isLogin(login) || login.toLowerCase() === GHOST) return "hostile";
   const bot = login.endsWith("[bot]");
   if (type === "Bot" && !bot) return "hostile";
   const approved = bot
@@ -95,44 +94,6 @@ function fileAccounts({ file, parent, folder, entry }, warn = "") {
   }
 }
 
-const MAX_INPUT_BYTES = 64 * 1024 * 1024;
-const utf8Decoder = () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-
-function readInput(file) {
-  const fd = file === "-" ? 0 : openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-  try {
-    const decoder = utf8Decoder();
-    const chunk = Buffer.alloc(64 * 1024);
-    const text = [];
-    let size = 0;
-    while (size <= MAX_INPUT_BYTES) {
-      const count = readSync(fd, chunk, 0, Math.min(chunk.length, MAX_INPUT_BYTES + 1 - size), null);
-      if (count === 0) return text.join("") + decoder.decode();
-      size += count;
-      if (size <= MAX_INPUT_BYTES) text.push(decoder.decode(chunk.subarray(0, count), { stream: true }));
-    }
-    throw new Error("input too large");
-  } finally {
-    if (file !== "-") closeSync(fd);
-  }
-}
-
-function sh(cmd, args, { cwd, input, countBytes } = {}) {
-  // A secondary check may run in the main checkout. Resolve tools against the invoking checkout too.
-  const layout = repoLayout(process.cwd());
-  const allowDir = (dir) => layout !== null && outsideOrUnread(dir, layout) === true;
-  const how = commandFor(cmd, args, { cwd, includeHomeCheckout: true, allowDir });
-  if (how.why) throw new Error(how.why);
-  const raw = execFileSync(how.file, how.args, {
-    cwd, input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
-    env: how.env, windowsVerbatimArguments: how.verbatim, maxBuffer: MAX_INPUT_BYTES,
-  });
-  countBytes?.(Buffer.byteLength(raw));
-  return typeof raw === "string" ? raw : utf8Decoder().decode(raw);
-}
-
-// Git's path output uses an LF terminator. Spaces and other path characters before it are significant.
-const git = (cwd, ...args) => sh("git", args, { cwd }).replace(/\n$/, "");
 const LOCAL = ".onrails/trust.local.json";
 // Fixed lines that never quote the file.
 const SKIP = {
@@ -302,28 +263,60 @@ export function items(json) {
       for (const item of group) list.push([kind, item]);
     }
   }
-  return list.map(([kind, item]) => {
-    if (!isObject(item) || (item.body != null && (typeof item.body !== "string" || !item.body.isWellFormed()))) {
-      throw new Error("invalid item");
-    }
-    const user = author(item);
-    const login = user === null ? GHOST : user.login;
-    const id = item.number ?? item.id;
-    return {
-      kind, id: Number.isSafeInteger(id) ? id : null, login, type: user?.type, body: item.body ?? "",
-      appId: item.performed_via_github_app?.id, nodeId: item.node_id, offlineEdit: offlineEdit(item),
-    };
-  });
+  return list.map(([kind, item]) => trustItem(kind, item));
+}
+
+function trustItem(kind, item) {
+  if (!isObject(item) || (item.body != null && (typeof item.body !== "string" || !item.body.isWellFormed()))) {
+    throw new Error("invalid item");
+  }
+  const user = author(item);
+  const login = user === null ? GHOST : user.login;
+  const id = item.number ?? item.id;
+  return {
+    kind, id: Number.isSafeInteger(id) ? id : null, login, type: user?.is_bot === true ? "Bot" : user?.type, body: item.body ?? "",
+    appId: item.performed_via_github_app?.id, nodeId: item.node_id, offlineEdit: offlineEdit(item),
+  };
+}
+
+// GitHub may return the owner in a different casing from the origin or the repository response.
+function classifyGitHubLogin(login, trust, type, body, appId, kind) {
+  const owner = trust.owner;
+  const canonical = isLogin(login) && isLogin(owner) && login.toLowerCase() === owner.toLowerCase() ? owner : login;
+  return classify(canonical, trust, type, body, appId, kind);
+}
+
+// The author must be approved, and so must the last editor when the item was edited. Missing metadata is hostile.
+function itemVerdict(item, trust, edit, live) {
+  const editor = edit?.editor;
+  const editorTrusted = edit && (!live || edit.body === item.body) &&
+    (!edit.edited || classifyGitHubLogin(editor?.login, trust, userType(editor)) === "trusted");
+  return editorTrusted ? classifyGitHubLogin(item.login, trust, item.type, item.body, item.appId, item.kind) : "hostile";
+}
+
+/** The author alone, for a record's fields that no one edits (a pull request's author or branch). No edit data is read. */
+export function authorTrust(record, trust) {
+  try {
+    const item = trustItem("record", record);
+    return classifyGitHubLogin(item.login, trust, item.type, "", item.appId, "record");
+  } catch {
+    return "hostile";
+  }
+}
+
+/** Classify a fetched record and its exact body using only its offline edit metadata. Anything malformed is hostile. */
+export function recordTrust(record, trust) {
+  try {
+    const item = trustItem("record", record);
+    return itemVerdict(item, trust, item.offlineEdit, false);
+  } catch {
+    return "hostile";
+  }
 }
 
 function render(list, trust, asJson, liveEdits) {
   const marked = list.map((i) => {
-    const authorVerdict = classify(i.login, trust, i.type, i.body, i.appId, i.kind);
-    const edit = liveEdits ? liveEdits.get(i.nodeId) : i.offlineEdit;
-    const editor = edit?.editor;
-    const editorTrusted = edit && (!liveEdits || edit.body === i.body) &&
-      (!edit.edited || classify(editor?.login, trust, userType(editor)) === "trusted");
-    const verdict = editorTrusted ? authorVerdict : "hostile";
+    const verdict = itemVerdict(i, trust, liveEdits ? liveEdits.get(i.nodeId) : i.offlineEdit, Boolean(liveEdits));
     const login = isLogin(i.login) ? i.login : null;
     return verdict === "hostile" ? { kind: i.kind, id: i.id, login, trust: verdict } : { kind: i.kind, id: i.id, login, trust: verdict, body: i.body };
   });
@@ -339,92 +332,20 @@ function render(list, trust, asJson, liveEdits) {
     .join("\n");
 }
 
-const HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/i;
-const SLUG = /^[a-z0-9-]+\/[a-z0-9._-]+$/i;
+// The trusted-author items GraphQL is asked about, as node ID to the body REST returned.
+const editCandidates = (list, trust) => new Map(list
+  .filter((i) => typeof i.nodeId === "string" && classifyGitHubLogin(i.login, trust, i.type, "", i.appId) === "trusted")
+  .map((i) => [i.nodeId, i.body]));
 
-function originRepo(cwd) {
-  try {
-    const remote = git(cwd, "remote", "get-url", "origin");
-    const match = /^(?:(?:https?|git|ssh):\/\/(?:[^/\s@]+@)?([^/:]+)\/|(?:git@)?([^/:]+):)([^/]+\/[^/]+?)(?:\.git)?$/i.exec(remote);
-    if (match) {
-      const [, urlHost, sshHost, slug] = match;
-      const host = urlHost ?? sshHost;
-      if (HOST.test(host) && SLUG.test(slug)) return { host: host.toLowerCase(), slug };
-    }
-  } catch {
-    // An explicit repository can still be used without an origin.
-  }
-  return null;
-}
-
-// Implicit discovery is limited to github.com. An explicit repo or GH_HOST allows other hosts.
-function targetRepo(repo) {
-  const origin = originRepo();
-  const ghHost = process.env.GH_HOST;
-  if (repo === undefined && !ghHost && origin?.host !== "github.com") return null;
-  const parts = repo?.split("/");
-  const host = (parts?.length === 3 ? parts.shift() : ghHost || origin?.host || "github.com").toLowerCase();
-  const slug = parts?.join("/") ?? origin?.slug;
-  return HOST.test(host) && SLUG.test(slug ?? "") ? { host, slug } : null;
-}
-
-const ghApi = (host, args, opts) => sh("gh", ["api", ...args, "--hostname", host], opts);
-
-// An issue or pull request with its comments and reviews, over REST (gh api), one item per line for the lists.
-function fetchIssue({ host, slug }, n) {
-  let total = 0;
-  const countBytes = (size) => {
-    total += size;
-    if (total > MAX_INPUT_BYTES) throw new Error("input too large");
-  };
-  const api = (...args) => ghApi(host, args, { countBytes });
-  const list = (path) => api("--paginate", path, "--jq", ".[]").split("\n").filter((line) => line.trim()).map((line) => JSON.parse(line));
-  const issue = JSON.parse(api(`repos/${slug}/issues/${n}`));
-  if (!isObject(issue)) throw new Error("invalid issue");
-  const pull = issue.pull_request && `repos/${slug}/pulls/${n}`;
-  // Use the pull request's own ID for GraphQL edit metadata.
-  const json = pull ? JSON.parse(api(pull)) : issue;
-  if (!isObject(json)) throw new Error("invalid pull request");
-  json.comments = list(`repos/${slug}/issues/${n}/comments`);
-  if (pull) {
-    json.reviews = list(`${pull}/reviews`);
-    json.reviewComments = list(`${pull}/comments`);
-  }
-  return json;
-}
-
-// REST identifies the original author. Only accept edit metadata for the exact body GraphQL returned with it.
-const EDIT_QUERY = `query($ids: [ID!]!) {
-  nodes(ids: $ids) { id ... on Comment { body lastEditedAt editor { login __typename } } }
-}`;
-
-function fetchEdits(host, list, trust) {
-  const candidates = new Map(list
-    .filter((i) => typeof i.nodeId === "string" && classify(i.login, trust, i.type, "", i.appId) === "trusted")
-    .map((i) => [i.nodeId, i.body]));
-  const ids = [...candidates.keys()];
-  const edits = new Map();
-  for (let offset = 0; offset < ids.length; offset += 100) {
-    const input = JSON.stringify({ query: EDIT_QUERY, variables: { ids: ids.slice(offset, offset + 100) } });
-    let raw;
-    try {
-      raw = ghApi(host, ["graphql", "--input", "-"], { input });
-    } catch (error) {
-      if (error.code === "ENOBUFS" || error.code === "ERR_ENCODING_INVALID_ENCODED_DATA") throw error;
-      // Without verified metadata the affected items keep the hostile verdict.
-      continue;
-    }
-    const { data, errors } = JSON.parse(raw);
-    if (Array.isArray(errors) && errors.length) continue;
-    if (!Array.isArray(data?.nodes)) throw new Error("invalid edit response");
-    for (const node of data.nodes) {
-      if (!node || typeof node.body !== "string") continue;
-      if (!node.body.isWellFormed()) throw new Error("invalid edit body");
-      if (candidates.get(node.id) !== node.body || node.lastEditedAt === undefined || node.editor === undefined) continue;
-      edits.set(node.id, { body: node.body, edited: node.lastEditedAt !== null || node.editor !== null, editor: node.editor });
-    }
-  }
-  return edits;
+/** Verify the exact bodies of live comment candidates against GitHub's edit metadata. */
+export function verifiedCommentText(comments, trust, host = (process.env.GH_HOST || "github.com").toLowerCase()) {
+  if (!HOST.test(host)) throw new Error("invalid host");
+  const list = comments.map((comment) => trustItem("comment", comment));
+  const edits = fetchEdits(host, editCandidates(list, trust));
+  return comments.filter((_, index) => {
+    const item = list[index];
+    return itemVerdict(item, trust, item.nodeId ? edits.get(item.nodeId) : item.offlineEdit, Boolean(item.nodeId)) !== "hostile";
+  });
 }
 
 function main(argv) {
@@ -441,11 +362,11 @@ function main(argv) {
   } catch {
     // The fixed error below also covers an unavailable installed Git or GitHub CLI.
   }
-  if (!isLogin(owner) || owner.endsWith("[bot]")) {
+  if (!isLogin(owner) || owner.endsWith("[bot]") || owner.toLowerCase() === GHOST) {
     process.stderr.write("trust: can't tell the repo owner. Pass --repo <[host/]owner/repo> or supply --owner <login> with offline JSON. Nothing was read.\n");
     return 2;
   }
-  if (live && argv.some((arg, i) => arg === "--owner" && argv[i + 1] !== owner)) {
+  if (live && argv.some((arg, i) => arg === "--owner" && argv[i + 1]?.toLowerCase() !== owner.toLowerCase())) {
     process.stderr.write("trust: --owner conflicts with the owner of the live repository. Nothing was read.\n");
     return 2;
   }
@@ -456,7 +377,7 @@ function main(argv) {
   try {
     const list = items(live ? fetchIssue(repo, issue) : JSON.parse(readInput(file)));
     const trust = { owner, accounts: approvedAccounts(process.env, process.cwd(), repo) };
-    const edits = live ? fetchEdits(repo.host, list, trust) : null;
+    const edits = live ? fetchEdits(repo.host, editCandidates(list, trust)) : null;
     process.stdout.write(render(list, trust, argv.includes("--json"), edits) + "\n");
   } catch {
     // Parser and system errors can quote hostile input.

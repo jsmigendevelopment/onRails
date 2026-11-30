@@ -3,11 +3,12 @@
 // default deny. An issue with an AC whose THEN refuses, blocks, hides or exits non-zero on an input needs an AC
 // whose WHEN names the rest ("not on the allowed list", "any other", "unknown", "not listed") and whose THEN refuses.
 // Read only: it writes nothing. The consistency check runs it (check 13).
-// Usage:  gh issue list --limit 200 --json number,title,body | node check-gate-acs.mjs    issues on stdin
+// Usage:  gh issue list --limit 200 --json id,number,title,author,body | node .agents/skills/ask/scripts/edit-data.mjs | node check-gate-acs.mjs --github    issues on stdin
 //         node check-gate-acs.mjs docs/issues/*.md     issue files, before GitHub; a `Status: done` file is skipped (a GitHub body never is)
 // Exit 0: no issue has a refusing AC without a covering one. Exit 1: one line per such issue, naming its first
 // refusing AC. Exit 2: the input can't be read, holds no issue, or an issue has no AC line the reader can take.
 // It fails closed: an unreadable issue is never a pass. What satisfies it is exact (docs/decisions/747-1.md).
+import { readTrustedIssues } from "../../ask/scripts/github-records.mjs";
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -188,17 +189,17 @@ function fromFile(path) {
 }
 
 function fromStdin() {
-  const issues = JSON.parse(readFileSync(0, "utf8"));
-  if (!Array.isArray(issues) || !issues.every((i) => i && (typeof i.body === "string" || i.body === null))) throw new Error("not a list");
+  const issues = readTrustedIssues();
   return issues.map((i) => ({ label: `#${i.number} ${i.title ?? ""}`.trim(), body: i.body ?? "", done: false })); // A GitHub body can say "Status: done" to switch the check off, so only a file is skipped.
 }
 
 function main(args) {
   let all;
   try {
-    all = args.length ? args.map(fromFile) : fromStdin();
+    const github = args.length === 1 && args[0] === "--github";
+    all = github || !args.length ? fromStdin() : args.map(fromFile);
   } catch (error) {
-    console.error(`check-gate-acs: expected a JSON list of issues with number, title and body on stdin, or issue files (${error.message}).`);
+    console.error(`check-gate-acs: expected a JSON list of issues with number, title, body and author on stdin, or issue files (${error.message}).`);
     return 2;
   }
   const issues = all.filter((issue) => !issue.done);

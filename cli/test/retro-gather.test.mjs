@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "./child.mjs";
-import { existsSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fake, put, safeEnv, tmp } from "./helpers.mjs";
@@ -30,13 +30,13 @@ function modelWatch() {
   return { bin, log };
 }
 
-const run = (args, { dir, bin } = {}) => spawnSync(process.execPath, [GATHER, ...args], { cwd: dir, encoding: "utf8", env: safeEnv({}, { bins: bin ? [bin] : [] }) });
+const run = (args, { dir, bin } = {}) => spawnSync(process.execPath, [GATHER, ...args], { cwd: dir, encoding: "utf8", env: safeEnv({ ONRAILS_TRUSTED_ACCOUNTS: "owner" }, { bins: bin ? [bin] : [] }) });
 
 /** One insights record through the real writer, at `at`, in the repo `dir`. */
 const record = (dir, at, kind, ...fields) => execFileSync(process.execPath, [WRITER, "write", kind, ...fields], { cwd: dir, encoding: "utf8", env: safeEnv({ ONRAILS_NOW: at, ...GIT_ENV }) });
 
-const pr = (number, title, createdAt, mergedAt, closedAt = mergedAt, additions = 10, deletions = 0) => ({ number, title, createdAt, mergedAt, closedAt, additions, deletions });
-const label = (name) => ({ labels: [{ name }] });
+const pr = (number, title, createdAt, mergedAt, closedAt = mergedAt, additions = 10, deletions = 0) => ({ number, user: { login: "owner" }, editor: null, lastEditedAt: null, title, createdAt, mergedAt, closedAt, additions, deletions });
+const label = (name) => ({ author: { login: "owner" }, editor: null, lastEditedAt: null, labels: [{ name }] });
 
 /** The window 2026-11-28 (UTC): three commits, two merges, one open pull request, one closed unmerged, and the records. */
 function busyRepo() {
@@ -331,6 +331,7 @@ test("AC-868-3: WHEN a title or note holds a vertical tab or a form feed THEN fl
   assert.equal(flat("a \u000B\u000C b"), "a b");
   assert.equal(flat("a\r\nb c"), "a b c");
   const dir = tmp("onrails-retro-flat-");
+  mkdirSync(join(dir, ".onrails")); // a folder trust.mjs can tell is a project, so the approvals in the environment count
   const prs = join(dir, "prs.json");
   writeFileSync(prs, JSON.stringify([pr(7, "Add\u000Bthe\u000Clist", "2026-11-28T08:00:00Z", "2026-11-28T09:00:00Z")]));
   const json = JSON.parse(run(["--scope", "w", ...WINDOW, "--prs", prs, "--dir", dir, "--json"]).stdout);

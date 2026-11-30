@@ -32,9 +32,9 @@ function commitBranch(dir, files) {
  * is on the head; `base` names another base sha. */
 function size({ files = [], entries = listed(files), labels = [], body = "Closes #5", attributes = "", branch, base, api = {}, args = ["9", "--repo", "acme/app"] } = {}) {
   const dir = checkout(attributes);
-  const pull = { number: 9, body, labels: labels.map((name) => ({ name })), changed_files: entries.length, base: { ref: "main", sha: base ?? headOf(dir) }, head: { sha: HEAD } };
+  const pull = { number: 9, user: { login: "builder" }, editor: null, lastEditedAt: null, body, labels: labels.map((name) => ({ name })), changed_files: entries.length, base: { ref: "main", sha: base ?? headOf(dir) }, head: { sha: HEAD } };
   if (branch) commitBranch(dir, branch);
-  const fake = fakeGh(tmp("onrails-gh-"), { "repos/acme/app/pulls/9": pull, "repos/acme/app/pulls/9/files": entries, ...api });
+  const fake = fakeGh(tmp("onrails-gh-"), { "repos/acme/app": { owner: { login: "builder" } }, "repos/acme/app/pulls/9": pull, "repos/acme/app/pulls/9/files": entries, ...api });
   return spawnSync(process.execPath, [join(dir, SCRIPTS, "pr-size.mjs"), ...args], { cwd: dir, encoding: "utf8", env: fake.env });
 }
 
@@ -90,8 +90,8 @@ test("AC-377-3: WHEN the extra lines are only in generated files, lockfiles or f
   writeFileSync(join(tree, "stacks", "tanstack-start", ".gitattributes"), PACK_ATTRIBUTES);
   git(tree, "add", "-A");
   git(tree, "commit", "-q", "-m", "the pack's list");
-  const pull = { number: 9, body: "Closes #5", labels: [], changed_files: files.length, base: { ref: "main", sha: headOf(tree) }, head: { sha: HEAD } };
-  const fake = fakeGh(tmp("onrails-gh-"), { "repos/acme/app/pulls/9": pull, "repos/acme/app/pulls/9/files": listed(files) });
+  const pull = { number: 9, editor: null, lastEditedAt: null, body: "Closes #5", labels: [], changed_files: files.length, base: { ref: "main", sha: headOf(tree) }, head: { sha: HEAD } };
+  const fake = fakeGh(tmp("onrails-gh-"), { "repos/acme/app": { owner: { login: "builder" } }, "repos/acme/app/pulls/9": pull, "repos/acme/app/pulls/9/files": listed(files) });
   const r = spawnSync(process.execPath, [join(tree, SCRIPTS, "pr-size.mjs"), "9", "--repo", "acme/app"], { cwd: tree, encoding: "utf8", env: fake.env });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /#9: 15 changed lines counted, 16900 not counted \(lockfiles, generated files, test fixtures\)/);

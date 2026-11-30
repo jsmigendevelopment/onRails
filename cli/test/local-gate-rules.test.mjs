@@ -279,3 +279,11 @@ test("#225: the skills that waited on #225 say the local gate runs check:merge a
     assert.doesNotMatch(read(path), /once #225 lands/, path);
   }
 });
+
+test("#954: pr-rules reads a description only from the owner or an approved account", unixOnly, () => {
+  const r = rules({ author: "outside-writer" });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /needs `Closes #<issue>`/);
+  const approved = rules({ author: "approved-writer", env: { ONRAILS_TRUSTED_ACCOUNTS: "approved-writer" } });
+  assert.equal(approved.status, 0, approved.stderr);
+});

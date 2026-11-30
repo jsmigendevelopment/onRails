@@ -3,6 +3,10 @@
 // the strict GIT_CONFIG_COUNT test below. insights-carry.mjs's checkoutOf() trusts the same folder on the same terms
 // (#544), through pr-size.mjs's re-export of trustedRoot(). This is a security gate: it may trust less, never more.
 import { spawnSync } from "node:child_process";
+import { repositoryOwner, verifiedText } from "../../ask/scripts/github-records.mjs";
+import { attachEdits } from "../../ask/scripts/edit-data.mjs";
+import { isLogin } from "../../ask/scripts/trust.mjs";
+import { gh } from "./agent-files.mjs";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -16,16 +20,46 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const UNSAFE_ENV = /TOKEN|SECRET|PASSWORD|API_KEY|^GIT_|^GH_|^GITHUB_/i;
 const SAFE_GIT = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null", "-c", "core.ignorecase=false"];
 
+function safeGitEnv() {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !UNSAFE_ENV.test(name)));
+  return { ...env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1" };
+}
+
+// Equivalent Git restrictions for a helper that starts its own Git reads.
+function gitHelperEnv() {
+  const root = trustedRoot();
+  const safe = [...SAFE_GIT.filter((arg) => arg !== "-c"), ...(root ? [`safe.directory=${root}`] : [])];
+  const config = safe.flatMap((arg, i) => {
+    const at = arg.indexOf("=");
+    return [[`GIT_CONFIG_KEY_${i}`, arg.slice(0, at)], [`GIT_CONFIG_VALUE_${i}`, arg.slice(at + 1)]];
+  });
+  return { ...safeGitEnv(), GIT_CONFIG_COUNT: String(safe.length), ...Object.fromEntries(config) };
+}
+
+/** Check the PR text while keeping the gate's Git reads isolated. */
+export function trustedPullText(repo, pull) {
+  const user = pull.user;
+  if (!isLogin(user?.login)) return false;
+  const owner = repositoryOwner(JSON.parse(gh(`repos/${repo}`)));
+  if (verifiedText(pull, { owner, accounts: [] })) return true;
+  const script = fileURLToPath(new URL("../../ask/scripts/trust.mjs", import.meta.url));
+  const result = spawnSync(process.execPath, [script, "-", "--owner", owner, "--json"], {
+    cwd: checkoutRoot(), env: gitHelperEnv(), encoding: "utf8", input: JSON.stringify(attachEdits(structuredClone(pull), (process.env.GH_HOST || "github.com").toLowerCase())),
+  });
+  if (result.status !== 0) throw new Error("Could not check the pull request text through trust.mjs");
+  const [record] = JSON.parse(result.stdout);
+  return record?.trust === "trusted" || record?.trust === "agent";
+}
+
 /** git with SAFE_GIT, no token, and no global or system config or attributes. Its output as text; throws when it fails
  * (the error's `status` is git's exit code). `env` adds variables after the unsafe ones are dropped. `trust` is the
  * one folder the call names safe.directory (#432), `trustedRoot()` unless the caller passes `false`. */
 export function git(args, { cwd, input, env: extra = {}, trust = trustedRoot() } = {}) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !UNSAFE_ENV.test(name)));
   const safe = trust ? ["-c", `safe.directory=${trust}`] : [];
   const r = spawnSync("git", [...SAFE_GIT, ...safe, ...args], {
     cwd, input, encoding: "utf8", maxBuffer: 256 * 1024 * 1024,
     // GIT_CONFIG_NOSYSTEM doesn't cover $(prefix)/etc/gitattributes, which the user owns under Homebrew.
-    env: { ...env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1", ...extra },
+    env: { ...safeGitEnv(), ...extra },
   });
   if (r.status !== 0) throw Object.assign(new Error(`git ${args[0]}: ${String(r.stderr || r.error?.message || `exit ${r.status}`).trim()}`), { status: r.status });
   return r.stdout;

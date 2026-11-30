@@ -6,7 +6,7 @@ import { cpSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { fakeGh, safeEnv, tmp, unixOnly, put } from "./helpers.mjs";
+import { fakeGh, safeEnv, tmp, unixOnly, put, copyGitHubTrust } from "./helpers.mjs";
 import { TEXT_CAP, validate } from "../src/insights-record.mjs";
 import { recordProblem } from "../../.agents/skills/coordinate/scripts/insights-land.mjs";
 import { branch, json, pathOf, pullOf, record, run, setup } from "./insights-land-fakes.mjs";
@@ -57,6 +57,7 @@ test("AC-465-4: WHEN mark-check.mjs --record writes a check record from a valid 
   const dir = tmp("onrails-check-main-");
   assert.equal(spawnSync("git", ["init", "-q", "-b", "main"], { cwd: dir, env: safeEnv({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }) }).status, 0);
   cpSync(join(REPO, SCRIPTS), join(dir, SCRIPTS), { recursive: true });
+  copyGitHubTrust(dir);
   mkdirSync(join(dir, "docs"));
   const gate = {
     pr: 41, fence: "Fence: none", failed: null, rerun: false,
