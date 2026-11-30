@@ -20,7 +20,7 @@ export function checkout(attributes = "") {
   const dir = tmp("onrails-rules-");
   git(dir, "init", "-q");
   mkdirSync(join(dir, SCRIPTS), { recursive: true });
-  for (const name of ["pr-rules.mjs", "lane-evidence.mjs", "scan-paths.mjs", "pr-size.mjs", "pr-size-trust.mjs", "agent-files.mjs", "command-for.mjs", "insights-land.mjs", "insights-record.mjs"]) copyFileSync(source(name), join(dir, SCRIPTS, name));
+  for (const name of ["pr-rules.mjs", "lane-evidence.mjs", "scan-paths.mjs", "pr-size.mjs", "pr-size-trust.mjs", "agent-files.mjs", "automation-level.mjs", "command-for.mjs", "insights-land.mjs", "insights-record.mjs"]) copyFileSync(source(name), join(dir, SCRIPTS, name));
   copyGitHubTrust(dir);
   writeFileSync(join(dir, ".gitattributes"), attributes);
   git(dir, "add", "-A");
@@ -61,7 +61,7 @@ export function patchedFile(filename, lines, { previous = "", status = "modified
  * `init` set core.ignorecase=true. */
 export function rules({ body = "Adds sharing.\n\nCloses #5", branch = "feat/5-share", labels = [], author = "builder", files = [["src/a.ts", 10, 5]], changed, additions, deletions, sha = HEAD, attributes = "", args = ["9", "--repo", "acme/app", "--head", HEAD], again, dir = checkout(attributes), cwd = dir, env = {}, logGit = false, ignorecase = false, api = {} } = {}) {
   const pull = {
-    number: 9, body, user: { login: author }, labels: labels.map((name) => ({ name })), head: { ref: branch, sha },
+    number: 9, body, user: { login: author }, editor: null, lastEditedAt: null, labels: labels.map((name) => ({ name })), head: { ref: branch, sha },
     changed_files: changed === undefined ? files.length : changed,
     additions: additions === undefined ? total(files, 1) : additions,
     deletions: deletions === undefined ? total(files, 2) : deletions,

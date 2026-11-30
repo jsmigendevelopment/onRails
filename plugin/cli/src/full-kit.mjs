@@ -1,6 +1,7 @@
 // A repo on Full automation with a kit from before the Full override (#143). Those kits still stop for
 // gates that Full and the person's recorded decisions lift. doctor and update both say so.
 import { existsSync, readFileSync } from "node:fs";
+import { automationLevel as levelFromStack } from "./automation-level.mjs";
 import { toNative } from "./files.mjs";
 
 /** The first kit with `automation`'s central Full override, where Full stopped asking. */
@@ -10,7 +11,7 @@ export const FULL_OVERRIDE_KIT = "0.7.0";
 export function automationLevel(projectDir) {
   const path = toNative(projectDir, "docs/stack.md");
   if (!existsSync(path)) return "recommended";
-  return readFileSync(path, "utf8").match(/\*\*Level:\*\*\s*`?([a-z-]+)/i)?.[1].toLowerCase() ?? "recommended";
+  return levelFromStack(readFileSync(path, "utf8")) ?? "recommended";
 }
 
 const parts = (v) => String(v).split(/[.+-]/).slice(0, 3).map((n) => Number.parseInt(n, 10) || 0);

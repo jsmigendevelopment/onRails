@@ -3,14 +3,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/own-branch.mjs", import.meta.url));
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const HEAD = "c".repeat(40);
-const say = (body, login = "builder") => ({ body, user: login && { login } });
+const say = (body, login = "builder") => ({ body, user: login && { login }, editor: null, lastEditedAt: null });
 const CLAIM = (branch, login) => say(`Claimed by the loop at 2026-11-26T09:10Z · branch ${branch}\nCheck by 11:10Z.`, login);
 // GitHub's permission API reads "maintain" as permission "write" and "triage" as "read"; role_name has the role.
 const ACCESS = { builder: ["write", "write"], keeper: ["write", "maintain"], owner: ["admin", "admin"], reader: ["read", "read"], helper: ["read", "triage"] };
@@ -21,6 +22,7 @@ const PERMISSIONS = Object.fromEntries(
 /** own-branch.mjs on pull request 7 of acme/app by `author`, whose branch `ref` lives in the repo `from`; issue 5 has `comments`. */
 function own({ from = "acme/app", ref = "feat/5-share", author = "builder", comments = [CLAIM(ref)], args = ["7", "--repo", "acme/app"], env = {}, api = {} } = {}) {
   const dir = tmp("onrails-own-");
+  mkdirSync(join(dir, ".onrails")); // a folder trust.mjs can tell is a project, so the approvals in the environment count
   const fake = fakeGh(tmp("onrails-gh-"), { // gh outside the folder it runs in (#274)
     ...PERMISSIONS,
     "repos/acme/app": { owner: { login: "owner" } },

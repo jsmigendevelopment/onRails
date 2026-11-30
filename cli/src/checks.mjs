@@ -8,6 +8,7 @@ import { agentInstallLines, installPlan, pnpmPlan } from "./installers.mjs";
 import { loadKit } from "./kit.mjs";
 import { cachedLatest, updateLine } from "./latest.mjs";
 import { pluginChecks } from "./plugin.mjs";
+import { IDENTITY_GUIDE, identityLabel, preflightIdentity } from "./preflight-identity.mjs";
 import { readGoMod, satisfies } from "./preflight-versions.mjs";
 import { projectChecks } from "./project-checks.mjs";
 import { readProjectManifest } from "./sync.mjs";
@@ -39,6 +40,8 @@ export function runChecks(projectDir, { kitDir, sys = realSystem({ projectDir })
     add(auth?.ok ? OK : FAIL, auth?.ok ? "gh is signed in" : "gh is not signed in", "Run: gh auth login", false,
       { print: ["gh auth login"] });
   } else add(INFO, "gh sign-in not checked (gh not installed)");
+  const identity = gh?.ok ? preflightIdentity(projectDir, sys) : "unknown";
+  add(identity === "narrow" ? OK : FAIL, identityLabel(identity), `See ${IDENTITY_GUIDE}`, false);
 
   const pnpm = sys.probe("pnpm", ["--version"]);
   add(pnpm?.ok ? OK : FAIL, pnpm?.ok ? `pnpm ${pnpm.out}` : notFound("pnpm not found", "pnpm"),
@@ -61,7 +64,7 @@ export function runChecks(projectDir, { kitDir, sys = realSystem({ projectDir })
   checks.push(...globalSkillChecks({ kitDir, home: sys.home }));
   const kitVersion = kitVersionFor(projectDir, kitDir);
   checks.push(...pluginChecks({ home: sys.home, env: sys.env, kitVersion }));
-  // doctor stays offline (#448): it shows what the daily check last kept, and a session start or /back is what asks npm.
+  // The package-version check uses the daily cache (#448). Session start and /back ask npm.
   const newer = cachedLatest(sys.home);
   const behind = newer && updateLine({ latest: newer, kit: kitVersion });
   if (behind) add(INFO, behind, undefined, false);

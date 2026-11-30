@@ -218,7 +218,7 @@ test("AC-748-9: WHEN land gets --repo with an empty value THEN it exits 2 with t
 });
 
 const trust = { owner: "owner", accounts: [] };
-const pr = (number, title) => ({ number, title, author: { login: "owner" }, headRefName: "x", createdAt: "2026-11-22T08:00:00Z", mergedAt: `2026-11-22T0${number - 19}:00:00Z`, additions: 5, deletions: 1 });
+const pr = (number, title) => ({ number, title, author: { login: "owner" }, editor: null, lastEditedAt: null, headRefName: "x", createdAt: "2026-11-22T08:00:00Z", mergedAt: `2026-11-22T0${number - 19}:00:00Z`, additions: 5, deletions: 1 });
 
 test("AC-748-5: WHEN flow.mjs reads a merged list with pull requests titled Insights records THEN its report has one line records-only pull requests: <n> of <m> merges", () => {
   const items = [pr(20, "Insights records (no issue)"), pr(21, "Add the list"), pr(22, "Insights records (no issue)"), pr(23, "Fix the tick"), pr(24, "Add insights records page")];

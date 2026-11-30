@@ -2,7 +2,7 @@
 // Flow numbers for the retro and the pass gate: how many steps merged, how long one takes,
 // and the longest stretch with no merge. It reads the JSON the coordinator already fetched
 // and makes no API calls of its own. It uses insights-record.mjs and the ask skill's trust helper.
-//   gh pr list --state merged --limit 200 --json number,title,author,createdAt,mergedAt,additions,deletions,headRefName > <tmp>/merged.json
+//   gh pr list --state merged --limit 200 --json id,number,title,author,createdAt,mergedAt,additions,deletions,headRefName | node .agents/skills/ask/scripts/edit-data.mjs > <tmp>/merged.json
 //   gh issue list --state all --limit 200 --json number,createdAt > <tmp>/issues.json     (optional: adds issue to merge)
 //   node flow.mjs --github <tmp>/merged.json [--github <tmp>/issues.json] [--days 7] [--json]
 // --now <ISO time> sets the clock (for tests).

@@ -3,7 +3,8 @@
 // the strict GIT_CONFIG_COUNT test below. insights-carry.mjs's checkoutOf() trusts the same folder on the same terms
 // (#544), through pr-size.mjs's re-export of trustedRoot(). This is a security gate: it may trust less, never more.
 import { spawnSync } from "node:child_process";
-import { repositoryOwner, trustedText } from "../../ask/scripts/github-records.mjs";
+import { repositoryOwner, verifiedText } from "../../ask/scripts/github-records.mjs";
+import { attachEdits } from "../../ask/scripts/edit-data.mjs";
 import { isLogin } from "../../ask/scripts/trust.mjs";
 import { gh } from "./agent-files.mjs";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -40,10 +41,10 @@ export function trustedPullText(repo, pull) {
   const user = pull.user;
   if (!isLogin(user?.login)) return false;
   const owner = repositoryOwner(JSON.parse(gh(`repos/${repo}`)));
-  if (trustedText(pull, { owner, accounts: [] })) return true;
+  if (verifiedText(pull, { owner, accounts: [] })) return true;
   const script = fileURLToPath(new URL("../../ask/scripts/trust.mjs", import.meta.url));
   const result = spawnSync(process.execPath, [script, "-", "--owner", owner, "--json"], {
-    cwd: checkoutRoot(), env: gitHelperEnv(), encoding: "utf8", input: JSON.stringify(pull),
+    cwd: checkoutRoot(), env: gitHelperEnv(), encoding: "utf8", input: JSON.stringify(attachEdits(structuredClone(pull), (process.env.GH_HOST || "github.com").toLowerCase())),
   });
   if (result.status !== 0) throw new Error("Could not check the pull request text through trust.mjs");
   const [record] = JSON.parse(result.stdout);
