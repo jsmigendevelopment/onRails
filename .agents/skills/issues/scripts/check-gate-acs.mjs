@@ -59,18 +59,27 @@ const CATCH_ALL = [
 // What the issue says itself: comments, fenced blocks and quotes are examples or someone else's words.
 const FENCE = /^ {0,3}((`|~)\2{2,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1\2*[ \t]*$|(?![\s\S]))/gm;
 const QUOTE = /^[ \t]*>.*$/gm;
+const INDENTED = /^(?: {4}| {0,3}\t).*/;
+const COMMENT = /<!--[\s\S]*?-->/g;
+const READINESS_COMMENT = /<!--[\s\S]*?(?:-->|(?![\s\S]))/;
+// Match blocks in source order so an example's contents cannot open a different kind of block.
+const READINESS_EXAMPLES = new RegExp([FENCE, INDENTED, QUOTE, READINESS_COMMENT].map((pattern) => pattern.source).join("|"), "gm");
 const STATUS = /^[ \t]*(?:[-*+][ \t]+)?\**status\**[ \t]*:\**[ \t]*([a-z-]+)/im;
-/** Issue body without quoted examples, fenced code or HTML comments. */
-export const plainIssueBody = (text) => text.replace(/<!--[\s\S]*?-->/g, "").replace(FENCE, "").replace(QUOTE, "");
+// Keep the original headings and recognize hyphenated scope labels only at the end or before a colon.
+const SCOPE_HEADING = /^[ \t]*#{1,6}\s*(?:(?:out of scope|not in scope|non-goals?)\b|out[ -]of[ -]scope(?=[ \t]*(?::|$)|[ \t]+#+[ \t]*$))/i;
+/** Issue body with hidden examples removed. Readiness also strips indented code. */
+export const plainIssueBody = (text, { readiness = false } = {}) => readiness
+  ? text.replace(READINESS_EXAMPLES, "")
+  : text.replace(COMMENT, "").replace(FENCE, "").replace(QUOTE, "");
 const statusOf = (body) => plainIssueBody(body ?? "").match(STATUS)?.[1].toLowerCase() ?? null;
 
 /** The AC lines of a body, in order: { id, tag, text }. A wrapped line joins its AC; an "Out of scope" section has none. */
-export function readAcs(body) {
+export function readAcs(body, options) {
   const acs = [];
   let current = null;
   let skipping = false;
-  for (const line of plainIssueBody(body ?? "").split(/\r?\n/)) {
-    if (/^[ \t]*#{1,6}\s/.test(line)) skipping = /^[ \t]*#{1,6}\s*(?:out[ -]of[ -]scope|not in scope|non-goals?)\b/i.test(line);
+  for (const line of plainIssueBody(body ?? "", options).split(/\r?\n/)) {
+    if (/^[ \t]*#{1,6}\s/.test(line)) skipping = SCOPE_HEADING.test(line);
     const start = skipping ? null : line.match(AC_START);
     if (start) {
       acs.push((current = { id: `AC-${start[2]}`, tag: (start[1] ?? start[3] ?? "").toLowerCase(), text: start[4] }));

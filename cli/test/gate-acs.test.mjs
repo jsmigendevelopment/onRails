@@ -86,6 +86,11 @@ test("AC-747-1: WHEN the body is a saved file THEN the run prints one line that 
   assert.match(r.stdout, /^#747 A gate: AC-747-1 refuses an input and no AC says what happens to every other input\./);
 });
 
+test("AC-747-1: WHEN Out-of-scope input handling contains AC-42-2 THEN the gate reports its refusal", () => {
+  const body = "AC-42-1: WHEN the input is foo THEN it is accepted\n\n## Out-of-scope input handling\n\nAC-42-2: WHEN the input is bar THEN it is refused";
+  assert.equal(gateGap(body)?.id, "AC-42-2");
+});
+
 test("AC-747-1: WHEN each refusal word is the AC's THEN result and nothing covers the rest THEN the check fails the issue", () => {
   for (const then of ["it refuses", "it is blocked", "it blocks the call", "the file is hidden", "it hides the value", "it exits non-zero",
     "it exits 2", "the build fails", "it is rejected", "access is denied", "nothing is printed", "it prints nothing", "`pnpm lint` fails"]) {

@@ -23,6 +23,15 @@ test("AC-995-1: WHEN the coordinator assigns an incomplete issue THEN it writes 
   assert.match(start, /Start only after the readiness check passes and the claim records the checks/);
 });
 
+test("AC-995-1: WHEN the Full update plan returns pr THEN readiness and a claim precede the update builder", () => {
+  const loop = skill("coordinate").split("\n## The loop\n")[1] ?? "";
+  const step = loop.split(/^2\. \*\*/m)[0];
+  const action = step.match(/`pr`:([\s\S]*?)`wait`:/)?.[1] ?? "";
+
+  assert.match(action, /Run step 3, including `check-issue-readiness\.mjs`/);
+  assert.match(action, /Start the update builder only after the readiness check passes and the claim is recorded/);
+});
+
 test("AC-995-2: WHEN a reviewer judges a PR THEN it uses the checks recorded at build start", () => {
   const claim = skill("coordinate").split(/^\d+\. \*\*/m).find((step) => step.startsWith("Claim it.")) ?? "";
   const check = skill("pr-review").split(/^\d+\. \*\*/m).find((step) => step.startsWith("The fence:")) ?? "";
@@ -34,11 +43,23 @@ test("AC-995-2: WHEN a reviewer judges a PR THEN it uses the checks recorded at 
   assert.match(check, /Keep later edits out of this review/);
 });
 
-test("AC-995-3: WHEN a script checks an issue body THEN it names missing acceptance checks or out-of-scope text", () => {
+test("AC-995-2: WHEN an issue body or claim changes after build start THEN review flags the edit and uses the original revision", () => {
+  const claim = skill("coordinate").split(/^\d+\. \*\*/m).find((step) => step.startsWith("Claim it.")) ?? "";
+  const check = skill("pr-review").split(/^\d+\. \*\*/m).find((step) => step.startsWith("The fence:")) ?? "";
+
+  assert.match(claim, /SHA-256 of the exact trusted issue body that passed readiness/);
+  assert.match(claim, /Add `Issue body SHA-256: <hash>` to the claim before the builder starts/);
+  assert.match(check, /`edit-data\.mjs`[^\n]*`lastEditedAt` and `editor` are both present and null/);
+  assert.match(check, /Flag an edited claim[^\n]*recover the original/);
+  assert.match(check, /Compare the current trusted issue body's SHA-256 to the build-start hash[^\n]*Flag a mismatch as a later issue edit[^\n]*verified build-start record/);
+  assert.match(check, /hold the verdict until you can verify the build-start revision/);
+});
+
+function readinessRunner() {
   const dir = tmp();
   const inputFile = join(dir, "stdin");
   const errorFile = join(dir, "stderr");
-  const run = (input, args = []) => {
+  return (input, args = []) => {
     writeFileSync(inputFile, input);
     const stdin = openSync(inputFile, "r");
     const stderr = openSync(errorFile, "w");
@@ -51,6 +72,11 @@ test("AC-995-3: WHEN a script checks an issue body THEN it names missing accepta
       closeSync(stderr);
     }
   };
+}
+
+test("AC-995-3: WHEN a script checks an issue body THEN it names missing acceptance checks or out-of-scope text", () => {
+  const run = readinessRunner();
+  const dir = tmp();
   const cases = [
     [checks + "\n" + scope, false, false],
     [checks + "\n- **Out of scope:** Editing items.\n", false, false],
@@ -77,4 +103,32 @@ test("AC-995-3: WHEN a script checks an issue body THEN it names missing accepta
   assert.equal(run("", [path]).status, 0);
   writeFileSync(path, checks);
   assert.match(run("", [path]).stderr, /missing out-of-scope/i);
+});
+
+test("AC-995-3: WHEN all WHEN/THEN checks are code examples THEN readiness reports missing checks", () => {
+  const run = readinessRunner();
+  const example = "AC-995-1: WHEN a visitor opens the list THEN it shows their items.";
+  for (const code of [`    ${example}`, `\t${example}`, ["```md", example, "```"].join("\n"), `~~~md\n${example}\n~~~`]) {
+    const result = run(`${code}\n\n${scope}`);
+    assert.equal(result.status, 1, code);
+    assert.match(result.stderr, /missing acceptance checks/i, code);
+    assert.doesNotMatch(result.stderr, /missing out-of-scope/i, code);
+  }
+});
+
+test("AC-995-3: WHEN scope contains only an HTML comment THEN readiness reports missing scope", () => {
+  const run = readinessRunner();
+  for (const scopeLine of [
+    "## Out of scope\n\n<!-- Fill this in",
+    "## Out of scope\n\n<!-- Fill this in\n- Editing items.",
+    "Out of scope: <!-- Fill this in",
+    "Out of scope: <!-- Fill this in -->",
+  ]) {
+    const result = run(`${checks}\n${scopeLine}`);
+    assert.equal(result.status, 1, scopeLine);
+    assert.match(result.stderr, /missing out-of-scope/i, scopeLine);
+    assert.doesNotMatch(result.stderr, /missing acceptance checks/i, scopeLine);
+  }
+  assert.equal(run(`${checks}\nOut of scope: Editing items. <!-- Add more later`).status, 0);
+  assert.equal(run(`${checks}\n\`\`\`md\n<!--\n\`\`\`\n${scope}`).status, 0);
 });

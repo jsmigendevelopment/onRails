@@ -6,10 +6,11 @@ import { plainIssueBody, readAcs } from "./check-gate-acs.mjs";
 const USAGE = "Usage: node check-issue-readiness.mjs [<body-file>|-]";
 const WHEN_THEN = /^WHEN[*_`]*\s+\S.*?\s[*_`]*THEN[*_`]*\s+\S/i;
 const SCOPE = /^(?:out[ -]of[ -]scope|not in scope|non-goals?)(?:\s*:\s*(.*))?$/i;
+const READINESS = { readiness: true };
 
 function hasScope(body) {
   let inScope = false;
-  for (const line of plainIssueBody(body).split(/\r?\n/)) {
+  for (const line of plainIssueBody(body, READINESS).split(/\r?\n/)) {
     const heading = /^\s{0,3}#{1,6}[ \t]+(.*)$/.exec(line);
     const text = (heading ? heading[1].replace(/[ \t]+#+[ \t]*$/, "") : line).trim()
       .replace(/^(?:[-*+]|\d+[.)])(?:\s+|$)/, "").replace(/[*_`]/g, "").trim();
@@ -40,7 +41,7 @@ function main(args) {
   }
 
   const missing = [];
-  if (!readAcs(body).some((ac) => WHEN_THEN.test(ac.text))) {
+  if (!readAcs(body, READINESS).some((ac) => WHEN_THEN.test(ac.text))) {
     missing.push("Missing acceptance checks. Add AC-<issue>-<n>: WHEN <situation> THEN <result>.");
   }
   if (!hasScope(body)) missing.push("Missing out-of-scope line. Write what this issue excludes.");
