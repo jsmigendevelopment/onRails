@@ -91,18 +91,36 @@ function runBudgets({
   })
 }
 
-type PreviewFailure = 'occupied' | 'exited' | 'unreachable' | 'stalled' | 'stalled-html' | '503'
+type PreviewScenario =
+  | 'occupied'
+  | 'ipv6-occupied'
+  | 'occupancy-timeout'
+  | 'exited'
+  | 'unrelated-response'
+  | 'unreachable'
+  | 'stalled'
+  | 'stalled-html'
+  | '503'
+  | 'ready'
 
-function runPreview(failure: PreviewFailure = '503') {
+function runPreview(scenario: PreviewScenario = '503') {
   const preload = `
     import childProcess from 'node:child_process'
     import { EventEmitter } from 'node:events'
     import { syncBuiltinESMExports } from 'node:module'
+    import { PassThrough } from 'node:stream'
     const stop = () => process.stdout.write('stopped preview\\n')
-    const failure = ${JSON.stringify(failure)}
-    const server = Object.assign(new EventEmitter(), { pid: 42, kill: stop })
-    childProcess.spawn = () => {
-      if (failure === 'exited') queueMicrotask(() => server.emit('exit', 1))
+    const scenario = ${JSON.stringify(scenario)}
+    const stdout = new PassThrough()
+    const server = Object.assign(new EventEmitter(), { pid: 42, kill: stop, stdout })
+    childProcess.spawn = (_command, args) => {
+      const port = args[args.indexOf('--port') + 1]
+      process.stdout.write('started preview\\n')
+      if (scenario === 'exited') queueMicrotask(() => server.emit('exit', 1))
+      else if (scenario === 'unrelated-response') setImmediate(() => server.emit('exit', 1))
+      else if (scenario !== 'unreachable') {
+        queueMicrotask(() => stdout.write('  ➜  \\x1b[1mLocal\\x1b[22m:   http://127.0.0.1:' + port + '/\\n'))
+      }
       return server
     }
     process.kill = (pid, signal) => {
@@ -123,27 +141,40 @@ function runPreview(failure: PreviewFailure = '503') {
         throw new Error('Expected an individual fetch deadline')
       }
       const controller = new AbortController()
-      setImmediate(() => controller.abort())
+      setImmediate(() => controller.abort(new DOMException('probe timed out', 'TimeoutError')))
       return controller.signal
     }
 
     let attempts = 0
-    globalThis.fetch = async (_url, { signal } = {}) => {
+    globalThis.fetch = async (url, { signal, headers } = {}) => {
       attempts++
-      if (failure === 'stalled' || failure === 'stalled-html') {
+      if (headers) process.stdout.write('requested page HTML\\n')
+      if (scenario === 'stalled-html' || (scenario === 'stalled' && attempts > 1) ||
+          (scenario === 'occupancy-timeout' && attempts === 1)) {
+        if (!signal && scenario === 'occupancy-timeout') return new Response(null, { status: 200 })
         if (!signal) process.exit(3)
         return new Promise((_, reject) => signal.addEventListener('abort', () => {
-          if (failure === 'stalled-html') return reject(new Error('aborted HTML fetch'))
-          if (attempts <= 2) process.stdout.write('aborted fetch ' + attempts + '\\n')
+          if (scenario === 'stalled-html') return reject(new Error('aborted HTML fetch'))
+          const probe = scenario === 'stalled' ? attempts - 1 : attempts
+          if (probe <= 2) process.stdout.write('aborted fetch ' + probe + '\\n')
           reject(signal.reason)
         }, { once: true }))
       }
-      if (failure === 'occupied') return new Response(null, { status: 503 })
-      if (attempts === 1 || failure === 'exited' || failure === 'unreachable') throw new Error('No preview')
-      return new Response(null, { status: 503 })
+      if (scenario === 'occupied' || (scenario === '503' && attempts > 1)) {
+        return new Response(null, { status: 503 })
+      }
+      if (scenario === 'ipv6-occupied' && new URL(url).hostname === 'localhost') {
+        return new Response(null, { status: 200 })
+      }
+      if (attempts === 1 || scenario === 'exited' || scenario === 'unreachable') {
+        const refused = Object.assign(new Error('No preview'), { code: 'ECONNREFUSED' })
+        const cause = scenario === 'ready' ? new AggregateError([refused, refused]) : refused
+        throw new TypeError('fetch failed', { cause })
+      }
+      return new Response(${JSON.stringify(entry)})
     }
   `
-  const args = failure === 'stalled-html' ? ['--url=http://localhost'] : []
+  const args = scenario === 'stalled-html' ? ['--url=http://localhost'] : []
   return withBuild((dir) => runCheckFixture(command, preload, dir, args))
 }
 
@@ -168,6 +199,10 @@ it('fails the CSS budget for a single-quoted stylesheet link', () => {
   const result = runBudgets({ stylesheet: true })
   expect(result.status, result.output).toBe(1)
   expect(result.output).toContain('FAIL / CSS')
+})
+
+it('fails the CSS budget for an unquoted stylesheet link', () => {
+  expectRefusal(runBudgets({ stylesheet: true, hrefQuote: '' }), 'FAIL / CSS')
 })
 
 it.each([
@@ -249,12 +284,35 @@ it('gives up and stops a preview that keeps returning HTTP 503', () => {
   expect(result.output).toContain('stopped preview')
 })
 
-it('aborts stalled port and readiness fetches before giving up and stopping the preview', () => {
+it('aborts stalled readiness fetches before giving up and stopping the preview', () => {
   const result = runPreview('stalled')
   expect(result.status, result.output).toBe(1)
   expect(result.output).toContain('aborted fetch 1')
   expect(result.output).toContain('aborted fetch 2')
   expect(result.output).toContain('vite preview did not answer')
+  expect(result.output).toContain('stopped preview')
+})
+
+it('refuses a timed-out occupancy probe before starting a preview or fetching pages', () => {
+  const result = runPreview('occupancy-timeout')
+  expectRefusal(result, 'Could not confirm port')
+  expect(result.output).toContain('aborted fetch 1')
+  expect(result.output).not.toContain('started preview')
+  expect(result.output).not.toContain('requested page HTML')
+})
+
+it('refuses an unrelated HTTP response before the launched preview confirms its bind', () => {
+  const result = runPreview('unrelated-response')
+  expectRefusal(result, 'vite preview could not start')
+  expect(result.output).toContain('started preview')
+  expect(result.output).toContain('stopped preview')
+  expect(result.output).not.toContain('requested page HTML')
+})
+
+it('measures pages after the launched preview reports its bound URL and responds', () => {
+  const result = runPreview('ready')
+  expect(result.status, result.output).toBe(0)
+  expect(result.output).toContain('requested page HTML')
   expect(result.output).toContain('stopped preview')
 })
 
@@ -274,7 +332,7 @@ function runBaseBudget({
   html?: string
   files?: Record<string, string | null>
   missingBuild?: boolean
-  previewFailure?: PreviewFailure
+  previewFailure?: PreviewScenario
 }) {
   if (previewFailure) return runPreview(previewFailure)
   return runBudgets({
@@ -290,14 +348,59 @@ function runBaseBudget({
   })
 }
 
+it.each(['', "'"])('counts module scripts and modulepreloads with attribute delimiter %j', (quote) => {
+  const html =
+    `<script type=${quote}module${quote} src=${quote}/assets/entry.js${quote}></script>` +
+    `<link rel=${quote}modulepreload${quote} href=${quote}/assets/route.js${quote}>`
+  expectRefusal(runBaseBudget({ html, files: { 'route.js': '5121' } }), 'FAIL / route JS')
+})
+
+it.each([
+  [
+    'stylesheet with an unquoted missing asset',
+    '<link rel=stylesheet href=/assets/missing.css>',
+    'missing.css',
+  ],
+  [
+    'stylesheet outside the build',
+    `<link rel='stylesheet' href='/elsewhere/style.css'>`,
+    '/elsewhere/style.css',
+  ],
+  ['stylesheet without an href', `<link rel='stylesheet'>`, 'stylesheet reference'],
+  [
+    'modulepreload with a single-quoted missing asset',
+    `<link rel='modulepreload' href='/assets/missing.js'>`,
+    'missing.js',
+  ],
+  [
+    'module script with an unquoted missing asset',
+    '<script type=module src=/assets/missing.js></script>',
+    'missing.js',
+  ],
+  [
+    'script outside the build',
+    '<script src=https://example.invalid/extra.js></script>',
+    'https://example.invalid/extra.js',
+  ],
+])('rejects a %s beside a valid module entry', (_name, tag, diagnostic) => {
+  expectRefusal(runBudgets({ html: entry + tag }), diagnostic)
+})
+
 // These inputs were refused by the budget command at base 0d35eb18.
 describe('budget command preserves the base refusals', () => {
   const cases: [string, Parameters<typeof runBaseBudget>[0], string][] = [
     ['missing build', { missingBuild: true }, 'dist/client/assets not found'],
     ['a response from an occupied preview port', { previewFailure: 'occupied' }, 'already answers'],
+    ['an occupied preview port on IPv6 loopback', { previewFailure: 'ipv6-occupied' }, 'already answers'],
+    ['a slow response from an occupied preview port', { previewFailure: 'occupancy-timeout' }, 'port'],
     ['a preview that exits during startup', { previewFailure: 'exited' }, 'vite preview could not start'],
     ['a preview that never answers', { previewFailure: 'unreachable' }, 'vite preview did not answer'],
     ['HTML with no module entry', { html: '' }, 'no scripts'],
+    [
+      'a classic script as the only entry',
+      { html: '<script src="/assets/entry.js"></script>' },
+      'no scripts',
+    ],
     ['an unknown module entry', { files: { 'entry.js': null } }, 'entry.js'],
     ['an unknown linked stylesheet', { html: entry + stylesheet }, 'style.css'],
     ['a missing static import', { files: { 'entry.js': '0\nimport "./absent.js"' } }, 'absent.js'],
@@ -305,6 +408,22 @@ describe('budget command preserves the base refusals', () => {
     ['a duplicate lazy chunk', { files: { 'clerk-second.js': '0' } }, 'expected one chunk'],
     ['an oversized initial chunk', { files: { 'entry.js': '148481' } }, 'FAIL / initial JS'],
     ['oversized route JS', { html: entry + preloadRoute, files: { 'route.js': '5121' } }, 'FAIL / route JS'],
+    [
+      'oversized preloaded route JS also referenced by a classic script',
+      {
+        html: `${entry}${preloadRoute}<script src="/assets/route.js"></script>`,
+        files: { 'route.js': '5121' },
+      },
+      'FAIL / route JS',
+    ],
+    [
+      'oversized preloaded route JS also referenced by an unquoted module script',
+      {
+        html: `${entry}${preloadRoute}<script type=module src=/assets/route.js></script>`,
+        files: { 'route.js': '5121' },
+      },
+      'FAIL / route JS',
+    ],
     ['an oversized stylesheet', { html: entry + stylesheet, files: { 'style.css': '8193' } }, 'FAIL / CSS'],
     [
       'an oversized stylesheet with an apostrophe in the filename',
@@ -322,7 +441,31 @@ describe('budget command preserves the base refusals', () => {
       },
       'FAIL / CSS',
     ],
+    [
+      'an oversized module script in legacy markup',
+      {
+        html: `${entry}<script:legacy data-type="module" data-src="/assets/extra.js"></script:legacy>`,
+        files: { 'extra.js': '148481' },
+      },
+      'FAIL / initial JS',
+    ],
+    [
+      'an oversized modulepreload in legacy markup',
+      {
+        html: `${entry}<link:legacy data-rel="modulepreload" data-href="/assets/route.js">`,
+        files: { 'route.js': '5121' },
+      },
+      'FAIL / route JS',
+    ],
     ['an oversized Clerk chunk', { files: { 'clerk-chunk.js': '40961' } }, 'FAIL lazy clerk'],
+    [
+      'an oversized lazy chunk also referenced by an unquoted module script',
+      {
+        html: `${entry}<script type=module src=/assets/clerk-chunk.js></script>`,
+        files: { 'clerk-chunk.js': '40961' },
+      },
+      'FAIL lazy clerk',
+    ],
     ['an oversized toaster chunk', { files: { 'toaster-chunk.js': '12289' } }, 'FAIL lazy toaster'],
     ['an oversized note form chunk', { files: { 'field-error-chunk.js': '43009' } }, 'FAIL lazy noteForms'],
     ['a NaN gzip measurement', { files: { 'entry.js': 'NaN' } }, 'FAIL / initial JS'],

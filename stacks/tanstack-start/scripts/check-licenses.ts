@@ -62,7 +62,10 @@ function isListing(value: unknown): value is Listing {
     isRecord(value) &&
     Object.entries(value).every(
       ([licence, packages]) =>
-        nonblank(licence) && Array.isArray(packages) && packages.every(isListedPackage),
+        nonblank(licence) &&
+        Array.isArray(packages) &&
+        packages.length > 0 &&
+        packages.every(isListedPackage),
     )
   )
 }

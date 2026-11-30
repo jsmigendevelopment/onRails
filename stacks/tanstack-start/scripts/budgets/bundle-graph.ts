@@ -22,43 +22,82 @@ export function staticImports(source: string): string[] {
   return collect(STATIC_IMPORT, source)
 }
 
-/**
- * `/assets/x.js` files the HTML loads up front: module scripts and modulepreloads, or with
- * `scriptsOnly` the module scripts alone (the app entry, without the route's chunks).
- */
-export function htmlEntryChunks(html: string, scriptsOnly = false): string[] {
-  const out = new Set<string>()
-  const tag = /<(?:script|link)\b[^>]*>/g
-  for (const [element] of html.matchAll(tag)) {
-    const isModuleScript = element.startsWith('<script') && /type="module"/.test(element)
-    const isPreload = element.startsWith('<link') && /rel="modulepreload"/.test(element)
-    if (!isModuleScript && (scriptsOnly || !isPreload)) continue
-    const url = /(?:src|href)="\/assets\/([^"]+\.js)"/.exec(element)?.[1]
-    if (url) out.add(url)
+function attributesOf(element: string) {
+  const attributes = new Map<string, string | undefined>()
+  const attribute =
+    /[\t\n\f\r ]+([^\t\n\f\r />=]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r >]+)))?/g
+  for (const [, rawName, doubleQuoted, singleQuoted, unquoted] of element.matchAll(attribute)) {
+    const name = rawName?.toLowerCase()
+    if (name && !attributes.has(name)) attributes.set(name, doubleQuoted ?? singleQuoted ?? unquoted)
   }
-  return [...out]
+  return attributes
 }
 
-/** `/assets/x.css` stylesheets the HTML links. */
-export function htmlStylesheets(html: string): string[] {
-  const out = new Set<string>()
-  // Preserve every asset the original check counted, including under nonstandard attributes.
+function resolveReference(reference: string | undefined, document: URL, kind: string): string {
+  const error = new Error(
+    `${document.pathname}: the served HTML does not match this build (unresolved ${kind} reference ${JSON.stringify(reference)}).`,
+  )
+  const url = reference?.trim() ? URL.parse(reference, document) : null
+  if (url?.origin === document.origin && url.pathname.startsWith('/assets/')) {
+    try {
+      const file = decodeURIComponent(url.pathname.slice('/assets/'.length))
+      if (file && !file.includes('/') && !file.includes('\\') && !file.includes('\0')) return file
+    } catch (cause) {
+      error.cause = cause
+    }
+  }
+  throw error
+}
+
+// Count everything the original check read, including nonstandard tags and attributes.
+function legacyHtmlAssets(html: string) {
+  const modules = new Set<string>()
+  const preloads = new Set<string>()
+  const css = new Set<string>()
+  for (const [element] of html.matchAll(/<(?:script|link)\b[^>]*>/g)) {
+    const isModule = element.startsWith('<script') && /type="module"/.test(element)
+    const isPreload = element.startsWith('<link') && /rel="modulepreload"/.test(element)
+    const file = /(?:src|href)="\/assets\/([^"]+\.js)"/.exec(element)?.[1]
+    if (file && isModule) modules.add(file)
+    if (file && isPreload) preloads.add(file)
+  }
   for (const [element] of html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)) {
     const file = /href="\/assets\/([^"]+\.css)"/.exec(element)?.[1]
-    if (file) out.add(file)
+    if (file) css.add(file)
   }
-  for (const [element] of html.matchAll(/<link(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/g)) {
-    const attributes = new Map<string, string | undefined>()
-    for (const [, name, doubleQuoted, singleQuoted] of element.matchAll(
-      /\s([^\s=/<>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|[^\s>]+))?/g,
-    )) {
-      if (name && !attributes.has(name)) attributes.set(name, doubleQuoted ?? singleQuoted)
+  return { modules, preloads, css }
+}
+
+/** Reads the page's entry scripts, initial chunks and stylesheets in the built assets folder. */
+export function htmlAssets(html: string, document: URL) {
+  const { modules, preloads, css } = legacyHtmlAssets(html)
+  const legacyScripts = [...modules]
+  const legacyRoots = [...new Set([...modules, ...preloads])]
+  const classicScripts = new Set<string>()
+
+  const tag = /<(script|link)(?=[\t\n\f\r />])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi
+  for (const [element, name] of html.matchAll(tag)) {
+    const attributes = attributesOf(element)
+    if (name?.toLowerCase() === 'script') {
+      if (!attributes.has('src')) continue // Inline scripts have no asset to measure.
+      const file = resolveReference(attributes.get('src'), document, 'script')
+      const scripts = attributes.get('type')?.trim().toLowerCase() === 'module' ? modules : classicScripts
+      scripts.add(file)
+    } else {
+      const rel =
+        attributes
+          .get('rel')
+          ?.toLowerCase()
+          .split(/[\t\n\f\r ]+/) ?? []
+      if (rel.includes('stylesheet'))
+        css.add(resolveReference(attributes.get('href'), document, 'stylesheet'))
+      if (rel.includes('modulepreload'))
+        preloads.add(resolveReference(attributes.get('href'), document, 'modulepreload'))
     }
-    if (attributes.get('rel') !== 'stylesheet') continue
-    const file = /^\/assets\/(.+\.css)$/s.exec(attributes.get('href') ?? '')?.[1]
-    if (file) out.add(file)
   }
-  return [...out]
+  const scripts = [...new Set([...modules, ...classicScripts])]
+  const roots = modules.size || preloads.size ? [...new Set([...scripts, ...preloads])] : []
+  return { scripts, roots, css: [...css], legacyScripts, legacyRoots }
 }
 
 /** Every chunk reachable from `roots` through static imports only (the roots included). */

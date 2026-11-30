@@ -9,6 +9,7 @@
 //   - each lazy feature: its chunk plus what only it pulls in (Clerk loads only when keys are set).
 // Budgets are gzip bytes, set a little above the last measurement so growth fails loudly. Lower
 // them when the app shrinks. Raise one only with a reason in the pull request.
+import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import {
   closeSync,
@@ -22,17 +23,12 @@ import {
   realpathSync,
 } from 'node:fs'
 import path from 'node:path'
+import { createInterface } from 'node:readline'
+import { stripVTControlCharacters } from 'node:util'
 
 import { budgetVerdicts } from './budget-verdict.ts'
 import type { Compressed } from './bundle-graph.ts'
-import {
-  compressedSize,
-  htmlEntryChunks,
-  htmlStylesheets,
-  kb,
-  staticClosure,
-  sumSizes,
-} from './bundle-graph.ts'
+import { compressedSize, htmlAssets, kb, staticClosure, sumSizes } from './bundle-graph.ts'
 
 // --- budgets (gzip bytes) --------------------------------------------------------------------
 /**
@@ -61,6 +57,7 @@ const LAZY: Record<string, { pattern: RegExp; budget: number }> = {
 
 const ASSETS = path.join(realpathSync('.'), 'dist', 'client', 'assets')
 const PORT = Number(process.env.BUDGET_PORT ?? 4391)
+const PREVIEW_HOST = '127.0.0.1'
 const PREVIEW_START_TIMEOUT = 60_000
 const PREVIEW_PROBE_TIMEOUT = 5_000
 const PREVIEW_RETRY_DELAY = 500
@@ -77,32 +74,81 @@ if (!lstatSync(ASSETS).isDirectory() || path.relative(ASSETS, realpathSync(ASSET
 }
 
 async function probePreview(origin: string, timeout: number) {
+  const response = await fetch(origin, { redirect: 'manual', signal: AbortSignal.timeout(timeout) })
+  // Readiness uses only the status. A discarded response body must not delay the probe.
+  void response.body?.cancel().catch(() => undefined)
+  return response.ok
+}
+
+async function assertPortFree(origin: string) {
   try {
-    const response = await fetch(origin, { signal: AbortSignal.timeout(timeout) })
-    // Readiness uses only the status. A discarded response body must not delay the probe.
-    void response.body?.cancel().catch(() => undefined)
-    return response.ok ? 'ready' : 'responding'
-  } catch {
-    // Connection errors and request timeouts both mean readiness was not confirmed.
-    return 'unavailable'
+    await probePreview(origin, PREVIEW_PROBE_TIMEOUT)
+  } catch (error) {
+    const cause: unknown = error instanceof Error ? error.cause : undefined
+    const failures: unknown[] = cause instanceof AggregateError ? cause.errors : [cause]
+    if (
+      failures.length > 0 &&
+      failures.every(
+        (failure) => failure instanceof Error && 'code' in failure && failure.code === 'ECONNREFUSED',
+      )
+    )
+      return
+    throw new Error(`Could not confirm port ${PORT} is free. Set BUDGET_PORT to a free port.`, {
+      cause: error,
+    })
+  }
+  throw new Error(`Something already answers on port ${PORT}. Set BUDGET_PORT to a free port.`)
+}
+
+function stopPreview(server: ChildProcess) {
+  if (process.platform === 'win32') server.kill()
+  else if (server.pid !== undefined) {
+    try {
+      process.kill(-server.pid, 'SIGTERM')
+    } catch (error) {
+      // The whole preview process group may have exited already.
+      if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error
+    }
   }
 }
 
 /** Serve the build unless a running server was given with --url=. */
 async function withServer<T>(run: (origin: string) => Promise<T>): Promise<T> {
   if (urlArg) return run(urlArg.replace(/\/$/, ''))
-  const origin = `http://localhost:${PORT}`
-  if ((await probePreview(origin, PREVIEW_PROBE_TIMEOUT)) !== 'unavailable')
-    throw new Error(`Something already answers on port ${PORT}. Set BUDGET_PORT to a free port.`)
-  const server = spawn('pnpm', ['exec', 'vite', 'preview', '--port', String(PORT), '--strictPort'], {
-    stdio: 'ignore',
-    detached: process.platform !== 'win32',
-    shell: process.platform === 'win32',
-  })
+  const origin = `http://${PREVIEW_HOST}:${PORT}`
+  // Preserve the localhost probe across both loopback families, then use the exact address Vite binds.
+  await assertPortFree(`http://localhost:${PORT}`)
+  const server = spawn(
+    'pnpm',
+    [
+      'exec',
+      'vite',
+      'preview',
+      '--host',
+      PREVIEW_HOST,
+      '--port',
+      String(PORT),
+      '--strictPort',
+      '--logLevel',
+      'info',
+    ],
+    {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      detached: process.platform !== 'win32',
+      shell: process.platform === 'win32',
+    },
+  )
   let exited = false
   let launchError: Error | undefined
   server.once('exit', () => (exited = true))
   server.once('error', (error) => (launchError = error))
+  const output = createInterface({ input: server.stdout })
+  let listening = false
+  // Vite prints its Local URL after the strict bind succeeds. HTTP alone could come from another process.
+  output.on('line', (line) => {
+    const local = /^➜\s+Local:\s+(\S+)$/.exec(stripVTControlCharacters(line).trim())?.[1]
+    if (local === `${origin}/`) listening = true
+  })
   const deadline = performance.now() + PREVIEW_START_TIMEOUT
   try {
     for (;;) {
@@ -113,23 +159,18 @@ async function withServer<T>(run: (origin: string) => Promise<T>): Promise<T> {
         })
       const remaining = Math.ceil(deadline - performance.now())
       if (remaining <= 0) throw new Error(`vite preview did not answer on ${origin}`)
-      const readiness = await probePreview(origin, Math.min(PREVIEW_PROBE_TIMEOUT, remaining))
+      const ready =
+        listening &&
+        (await probePreview(origin, Math.min(PREVIEW_PROBE_TIMEOUT, remaining)).catch(() => false))
       const timeLeft = deadline - performance.now()
-      if (readiness === 'ready' && timeLeft > 0 && !exited && !launchError) return await run(origin)
+      if (ready && timeLeft > 0 && !exited && !launchError) return await run(origin)
       if (timeLeft > 0) {
         await new Promise((resolve) => setTimeout(resolve, Math.min(PREVIEW_RETRY_DELAY, timeLeft)))
       }
     }
   } finally {
-    if (process.platform === 'win32') server.kill()
-    else if (server.pid !== undefined) {
-      try {
-        process.kill(-server.pid, 'SIGTERM')
-      } catch (error) {
-        // The whole preview process group may have exited already.
-        if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error
-      }
-    }
+    output.close()
+    stopPreview(server)
   }
 }
 
@@ -184,7 +225,7 @@ const known = new Set(readdirSync(ASSETS))
 
 const report: Record<string, Compressed & { files: number }> = {}
 const checks: Array<[string, number, number]> = []
-const initialEverywhere = new Set<string>()
+const legacyInitialEverywhere = new Set<string>()
 
 await withServer(async (origin) => {
   for (const [page, budget] of Object.entries(PAGES)) {
@@ -194,20 +235,27 @@ await withServer(async (origin) => {
     })
     if (!response.ok) throw new Error(`${page}: HTTP ${response.status} while fetching the served HTML.`)
     const html = decodeText(await response.arrayBuffer(), page)
-    const roots = htmlEntryChunks(html)
-    const css = htmlStylesheets(html)
+    const { roots, scripts, css, legacyScripts, legacyRoots } = htmlAssets(
+      html,
+      new URL(response.url || origin + page),
+    )
     const missing = [...roots, ...css].filter((f) => !known.has(f))
     if (roots.length === 0 || missing.length > 0)
       throw new Error(
         `${page}: the served HTML does not match this build (${missing.join(', ') || 'no scripts'}).`,
       )
     const initial = staticClosure(roots, read)
-    const entry = new Set(staticClosure(htmlEntryChunks(html, true), read))
-    const route = initial.filter((f) => !entry.has(f))
-    for (const f of initial) initialEverywhere.add(f)
+    const entry = new Set(staticClosure(scripts, read))
+    const route = new Set(initial.filter((f) => !entry.has(f)))
+    // New references must not move a chunk out of an existing route or lazy budget.
+    const legacyEntry = new Set(staticClosure(legacyScripts, read))
+    for (const f of staticClosure(legacyRoots, read)) {
+      if (!legacyEntry.has(f)) route.add(f)
+      legacyInitialEverywhere.add(f)
+    }
     for (const [kind, files, limit] of [
       ['initial JS', initial, budget.initialJs],
-      ['route JS', route, budget.routeJs],
+      ['route JS', [...route], budget.routeJs],
       ['CSS', css, budget.css],
     ] as const) {
       const label = `${page} ${kind}`
@@ -226,7 +274,7 @@ for (const [name, { pattern, budget }] of Object.entries(LAZY)) {
     )
     process.exit(1)
   }
-  const files = staticClosure(match, read).filter((f) => !initialEverywhere.has(f))
+  const files = staticClosure(match, read).filter((f) => !legacyInitialEverywhere.has(f))
   const label = `lazy ${name}`
   const total = sumSizes(files.map(size), label)
   report[label] = { ...total, files: files.length }

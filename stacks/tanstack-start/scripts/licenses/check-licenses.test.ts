@@ -41,6 +41,15 @@ it.each([
   expect(result.output).toMatch(/pnpm licenses list.*invalid listing/i)
 })
 
+it.each([
+  ['production', JSON.stringify({ ...cleanListing, 'MIT OR @@@': [] }), clean],
+  ['full', clean, JSON.stringify({ ...cleanListing, ISC: [] })],
+])('rejects an empty licence group in the %s listing beside a valid group', (_scope, prod, all) => {
+  const result = runLicences(prod, all)
+  expect(result.status, result.output).toBe(1)
+  expect(result.output).toMatch(/pnpm licenses list.*invalid listing/i)
+})
+
 it('rejects invalid UTF-8 in the full pnpm listing', () => {
   const invalidUtf8 = Buffer.concat([
     Buffer.from('{"MIT":[{"name":"'),
