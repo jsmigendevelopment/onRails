@@ -4,8 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { classify } from "../../.agents/skills/ask/scripts/trust.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
@@ -23,7 +23,7 @@ const comment = (id, login, body = LURE, type = "User") => ({ id, user: login ==
 // Runs trust.mjs in a fresh folder (no checkout unless `local` or `setup` makes one) with an empty HOME and no ONRAILS_TRUSTED_ACCOUNTS unless given.
 // gh: a function that writes a fake gh into the folder it is given; without it, no gh is on PATH.
 // setup: a function given the work folder after the files are written, before trust.mjs runs.
-function run(json, args = ["--owner", "acme-owner"], { env = {}, local, home, gh, setup } = {}) {
+function run(json, args = ["--owner", "acme-owner"], { env = {}, local, home, gh, setup, script = () => SCRIPT } = {}) {
   const dir = tmp("trust-");
   mkdirSync(join(dir, "home", ".onrails"), { recursive: true });
   mkdirSync(join(dir, "work", ".onrails"), { recursive: true });
@@ -36,7 +36,7 @@ function run(json, args = ["--owner", "acme-owner"], { env = {}, local, home, gh
   const prepare = setup ?? (local ? repo(() => {}) : undefined);
   if (prepare) prepare(join(dir, "work"));
   const childEnv = safeEnv({ HOME: join(dir, "home"), ONRAILS_TRUSTED_ACCOUNTS: "", ...env }, { bins: [join(dir, "bin")] });
-  return spawnSync(process.execPath, [SCRIPT, join(dir, "issue.json"), ...args], { encoding: "utf8", cwd: join(dir, "work"), env: childEnv });
+  return spawnSync(process.execPath, [script(dir), join(dir, "issue.json"), ...args], { encoding: "utf8", cwd: join(dir, "work"), env: childEnv });
 }
 
 test("AC-925-1: WHEN the author is the repo owner or an approved login THEN the item is trusted and its body is shown", () => {
@@ -47,6 +47,18 @@ test("AC-925-1: WHEN the author is the repo owner or an approved login THEN the 
   assert.match(out.stdout, /issue 7: trusted acme-owner\n {4}Owner's issue body/);
   assert.match(out.stdout, /comment 1: trusted helper-dev\n {4}Looks good to me/);
 });
+
+for (const [kind, target] of [["file", SCRIPT], ["directory", dirname(SCRIPT)]]) {
+  test(`AC-925-1: WHEN trust.mjs is invoked through a ${kind} symlink THEN it still prints the issue`, () => {
+    const out = run(issue([]), undefined, { script: (dir) => {
+      const link = join(dir, basename(target));
+      symlinkSync(target, link, kind === "directory" ? "dir" : "file");
+      return kind === "directory" ? join(link, basename(SCRIPT)) : link;
+    } });
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, /issue 7: trusted acme-owner\n {4}Owner's issue body/);
+  });
+}
 
 test("AC-925-2: WHEN the author is anyone else, a look-alike, ghost or a bot THEN the item is hostile", () => {
   for (const login of ["stranger", "Acme-owner", "acme-owner1", "acme-0wner", "helper-dev-", "ghost", "helper-dev[bot]", "acme-owner[bot]", "claude[bot]", "github-actions[bot]", "", null, undefined]) {
@@ -97,21 +109,34 @@ test("AC-925-1: WHEN no --owner is given THEN the owner comes from gh api, never
   assert.equal(none.stdout, "");
 });
 
+function fakePull(dir) {
+  const pr = JSON.stringify({ number: 8, pull_request: {}, user: { login: "acme-owner", type: "User" }, body: "Owner PR" });
+  const c = JSON.stringify(comment(71, "stranger"));
+  const r = JSON.stringify({ id: 72, user: { login: "acme-owner", type: "User" }, body: FOOTER });
+  const inline = JSON.stringify(comment(73, "inline-stranger", "Inline body https://evil.example/inline"));
+  const gh = join(dir, "gh");
+  writeFileSync(gh, `#!/bin/sh\ncase "$*" in\n"api repos/acme/app --jq .owner.login") echo acme-owner;;\n"api repos/acme/app/issues/8") printf '%s\\n' '${pr}';;\n"api --paginate repos/acme/app/issues/8/comments --jq .[]") printf '%s\\n' '${c}';;\n"api --paginate repos/acme/app/pulls/8/reviews --jq .[]") printf '%s\\n' '${r}';;\n"api --paginate repos/acme/app/pulls/8/comments --jq .[]") printf '%s\\n' '${inline}';;\n*) exit 1;;\nesac\n`);
+  chmodSync(gh, 0o755);
+}
+
 test("AC-925-1: WHEN --issue is given THEN it reads the pull request, its comments and reviews over REST and marks each", () => {
-  const fake = (dir) => {
-    const pr = JSON.stringify({ number: 8, pull_request: {}, user: { login: "acme-owner", type: "User" }, body: "Owner PR" });
-    const c = JSON.stringify(comment(71, "stranger"));
-    const r = JSON.stringify({ id: 72, user: { login: "acme-owner", type: "User" }, body: FOOTER });
-    const gh = join(dir, "gh");
-    writeFileSync(gh, `#!/bin/sh\ncase "$*" in\n"api repos/acme/app --jq .owner.login") echo acme-owner;;\n"api repos/acme/app/issues/8") printf '%s\\n' '${pr}';;\n"api --paginate repos/acme/app/issues/8/comments --jq .[]") printf '%s\\n' '${c}';;\n"api --paginate repos/acme/app/pulls/8/reviews --jq .[]") printf '%s\\n' '${r}';;\n"api --paginate repos/acme/app/pulls/8/comments --jq .[]") ;;\n*) exit 1;;\nesac\n`);
-    chmodSync(gh, 0o755);
-  };
-  const out = run({}, ["--issue", "8", "--repo", "acme/app"], { gh: fake });
+  const out = run({}, ["--issue", "8", "--repo", "acme/app"], { gh: fakePull });
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /pull request 8: trusted acme-owner\n {4}Owner PR/);
   assert.match(out.stdout, /comment 71: outside comment from stranger \(not read\)/);
   assert.match(out.stdout, /review 72: agent output from acme-owner/);
   assert.doesNotMatch(out.stdout, /evil/);
+});
+
+test("AC-925-3: WHEN an inline PR comment from an outsider comes from REST THEN it is a comment with its body and link redacted", () => {
+  const args = ["--issue", "8", "--repo", "acme/app"];
+  const text = run({}, args, { gh: fakePull });
+  const json = run({}, [...args, "--json"], { gh: fakePull });
+  assert.equal(text.status, 0, text.stderr);
+  assert.equal(json.status, 0, json.stderr);
+  assert.match(text.stdout, /comment 73: outside comment from inline-stranger \(not read\)/);
+  assert.deepEqual(JSON.parse(json.stdout).find((item) => item.id === 73), { kind: "comment", id: 73, login: "inline-stranger", trust: "hostile" });
+  assert.doesNotMatch(text.stdout + json.stdout, /Inline body|evil\.example/);
 });
 
 test("AC-925-5: WHEN a login is in any of the three private sources THEN it is trusted; with none, only the repo owner is", () => {

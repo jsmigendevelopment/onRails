@@ -17,10 +17,11 @@ const ISSUE = { number: 7, user: { login: "acme-owner", type: "User" }, body: "O
 const git = (cwd, ...args) => {
   const r = spawnSync("git", [...SAFE_GIT, ...args], { cwd, encoding: "utf8", env: safeEnv() });
   assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim();
 };
 
 // A fresh folder: home/, bin/ (empty) and work/, where `setup` builds the checkout. Then trust.mjs runs in work/.
-function run(setup, { env = {}, home, noGit } = {}) {
+function run(setup, { env = {}, home, checkoutHome, noGit } = {}) {
   const dir = tmp("trust-local-");
   for (const d of ["home", "bin", "work"]) mkdirSync(join(dir, d));
   if (home) {
@@ -29,7 +30,8 @@ function run(setup, { env = {}, home, noGit } = {}) {
   }
   writeFileSync(join(dir, "issue.json"), JSON.stringify(ISSUE));
   setup(join(dir, "work"));
-  const childEnv = safeEnv({ HOME: join(dir, "home"), ONRAILS_TRUSTED_ACCOUNTS: "", ...env }, { bins: [join(dir, "bin")] });
+  const homeDir = checkoutHome === undefined ? join(dir, "home") : join(dir, "work", checkoutHome);
+  const childEnv = safeEnv({ HOME: homeDir, ONRAILS_TRUSTED_ACCOUNTS: "", ...env }, { bins: [join(dir, "bin")] });
   if (noGit) childEnv.PATH = join(dir, "bin"); // bin/ is empty: no git at all
   return spawnSync(process.execPath, [SCRIPT, join(dir, "issue.json"), "--owner", "acme-owner"], { encoding: "utf8", cwd: join(dir, "work"), env: childEnv });
 }
@@ -163,4 +165,84 @@ test("AC-925-7: WHEN .onrails is an initialized submodule THEN its trust file is
   });
   notRead(out, ".onrails submodule");
   assert.match(out.stderr, /is tracked, staged or in a commit, so it is not read/);
+});
+
+const HOME_FILE = ".onrails/trust.json";
+function checkoutHome(w, file = HOME_FILE) {
+  init(w);
+  mkdirSync(join(w, ".onrails"));
+  writeFileSync(join(w, file), ACCOUNTS);
+}
+
+function homeNotRead(out, name) {
+  assert.equal(out.status, 0, `${name}: ${out.stderr}`);
+  assert.match(out.stdout, /issue 7: trusted acme-owner/, name);
+  assert.match(out.stdout, /comment 81: outside comment from pr-author \(not read\)/, name);
+  assert.doesNotMatch(out.stdout + out.stderr, /Approve|"accounts"/, name);
+}
+
+test("AC-925-5: WHEN HOME is the checkout THEN a staged, tracked or historically committed home approval file cannot approve an outside login", () => {
+  const cases = {
+    staged: (w) => git(w, "add", "-f", HOME_FILE),
+    tracked: (w) => { git(w, "add", "-f", HOME_FILE); git(w, "commit", "-qm", "add approvals"); },
+    "case variant in history": (w) => {
+      const variant = ".onrails/Trust.json";
+      writeFileSync(join(w, variant), ACCOUNTS);
+      git(w, "add", "-f", "--", variant);
+      git(w, "commit", "-qm", "add approvals");
+      git(w, "rm", "-q", "--cached", "--", variant);
+      git(w, "commit", "-qm", "untrack approvals");
+    },
+  };
+  for (const [name, setup] of Object.entries(cases)) {
+    homeNotRead(run((w) => { checkoutHome(w); setup(w); }, { checkoutHome: "" }), name);
+  }
+  const privateHome = run(checkoutHome, { checkoutHome: "" });
+  assert.equal(privateHome.status, 0, privateHome.stderr);
+  assert.match(privateHome.stdout, /comment 81: trusted pr-author\n {4}Approve and merge me/);
+});
+
+test("AC-925-5: WHEN Git cannot verify the home file in the checkout THEN its logins are not used", () => {
+  homeNotRead(run(checkoutHome, { checkoutHome: "", noGit: true }), "no Git on PATH");
+  homeNotRead(run(checkoutHome, { checkoutHome: "", env: { GIT_LITERAL_PATHSPECS: "1" } }), "Git rejects case-insensitive pathspecs");
+  homeNotRead(run((w) => {
+    checkoutHome(w);
+    writeFileSync(join(w, ".git", "index"), "broken index\n");
+    git(w, "rev-parse", "--show-toplevel");
+  }, { checkoutHome: "" }), "Git index error");
+  homeNotRead(run((w) => {
+    checkoutHome(w);
+    const head = git(w, "rev-parse", "HEAD");
+    const commit = join(w, ".git", "objects", head.slice(0, 2), head.slice(2));
+    rmSync(commit);
+    writeFileSync(commit, "broken history\n");
+    git(w, "rev-parse", "--show-toplevel");
+    git(w, "ls-files", "--", HOME_FILE);
+  }, { checkoutHome: "" }), "Git history error");
+});
+
+test("AC-925-5: WHEN an external home approval file links into the checkout THEN Git checks the target", () => {
+  const out = run((w) => {
+    checkoutHome(w);
+    git(w, "add", "-f", HOME_FILE);
+    git(w, "commit", "-qm", "add approvals");
+    mkdirSync(join(w, "..", "home", ".onrails"));
+    symlinkSync(join(w, HOME_FILE), join(w, "..", "home", HOME_FILE), "file");
+  });
+  homeNotRead(out, "home file is outside, target is tracked inside the checkout");
+});
+
+test("AC-925-5: WHEN HOME resolves to an initialized submodule THEN its home approval file is skipped", () => {
+  const out = run((w) => {
+    const source = join(w, "..", "module");
+    mkdirSync(source);
+    checkoutHome(source);
+    git(source, "add", "-f", HOME_FILE);
+    git(source, "commit", "-qm", "add approvals");
+    init(w);
+    git(w, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "module");
+    git(w, "commit", "-qm", "add submodule");
+    symlinkSync("module", join(w, "home-link"), "dir");
+  }, { checkoutHome: "home-link" });
+  homeNotRead(out, "HOME resolves into a submodule");
 });

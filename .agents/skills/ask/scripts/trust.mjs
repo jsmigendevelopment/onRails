@@ -7,14 +7,15 @@
 //   node .agents/skills/ask/scripts/trust.mjs <file.json|-> [--owner <login> | --repo <owner/repo>] [--json]
 // Approved logins are never in the repo (a public list is an attack vector). Three private sources, merged:
 // .onrails/trust.local.json in a git checkout (gitignored; skipped for links, submodules, git errors, or an index
-// or history match in any casing), ~/.onrails/trust.json, both { "accounts": [...] },
+// or history match in any casing), ~/.onrails/trust.json (checked too if it resolves inside a checkout),
+// both { "accounts": [...] },
 // and ONRAILS_TRUSTED_ACCOUNTS (comma-separated; a cloud session sets it in its environment's settings).
 // The owner: --owner, else `gh api repos/<repo> --jq .owner.login` (repo from --repo or the origin remote).
 // Never from the item itself. The approved list is never printed. Dependency-free, Node 22+.
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // A GitHub login: letters, digits and single inner hyphens, at most 39, or an app's "<name>[bot]".
@@ -90,41 +91,72 @@ function isPlain(dir) {
   }
 }
 
-// A pull request can commit the local file (`git add -f`) to make its author trusted. So the file counts only when git
+// A pull request can commit an approval file (`git add -f`) to make its author trusted. The file counts only when git
 // neither tracks nor stages it and no commit on any ref has ever held it. Anything else, or a git error, skips it.
-function isPrivate(dir) {
+function isPrivate(dir, path) {
   try {
     // A case-insensitive file system can serve the same file at the lowercase path.
-    if (git(dir, "--icase-pathspecs", "ls-files", "--", LOCAL) !== "") return false;
+    const spec = (name) => `:(literal)${name}`;
+    if (git(dir, "--icase-pathspecs", "ls-files", "-z", "--", spec(path)) !== "") return false;
     // A submodule's files are absent from the parent index. Its gitlink has mode 160000.
-    const entries = git(dir, "--icase-pathspecs", "ls-files", "--stage", "-z", "--", ".onrails");
-    if (entries.split("\0").some((entry) => /^160000 [0-9a-f]+ [0-3]\t\.onrails$/i.test(entry))) return false;
+    const parents = [];
+    for (let parent = posix.dirname(path); parent !== "."; parent = posix.dirname(parent)) parents.push(parent);
+    const entries = parents.length ? git(dir, "--icase-pathspecs", "ls-files", "--stage", "-z", "--", ...parents.map(spec)) : "";
+    const parentNames = new Set(parents.map((parent) => parent.toLowerCase()));
+    for (const entry of entries.split("\0")) {
+      const name = entry.slice(entry.indexOf("\t") + 1);
+      if (entry.startsWith("160000 ") && parentNames.has(name.toLowerCase())) return false;
+    }
     // --full-history: a side branch merged with `-s ours` still shows the commit that held the file.
-    return git(dir, "--icase-pathspecs", "log", "--all", "--full-history", "--format=%H", "--", LOCAL) === "";
+    return git(dir, "--icase-pathspecs", "log", "--all", "--full-history", "--format=%H", "--", spec(path)) === "";
   } catch {
     return false;
   }
 }
 
-function localAccounts(cwd) {
-  const dirs = checkouts(cwd);
+function localAccounts(cwd, dirs) {
   if (dirs === null) {
     if (lstat(join(cwd, LOCAL))) process.stderr.write(SKIP.nogit);
     return [];
   }
   return dirs.flatMap((dir) => {
     if (!lstat(join(dir, LOCAL))) return [];
-    const skip = !isPlain(dir) ? SKIP.link : !isPrivate(dir) ? SKIP.held : null;
+    const skip = !isPlain(dir) ? SKIP.link : !isPrivate(dir, LOCAL) ? SKIP.held : null;
     if (skip === null) return fileAccounts(join(dir, LOCAL));
     process.stderr.write(skip);
     return [];
   });
 }
 
+// Git may be missing or unable to open a checkout. A .git directory or worktree pointer is enough to deny trust.
+function hasCheckoutMarker(file) {
+  const ceilings = (process.env.GIT_CEILING_DIRECTORIES ?? "").split(delimiter);
+  for (let dir = dirname(file); ; dir = dirname(dir)) {
+    if (lstat(join(dir, ".git"))) return true;
+    if (dirname(dir) === dir || ceilings.includes(dir)) return false;
+  }
+}
+
+function homeAccounts(home, dirs) {
+  try {
+    const file = realpathSync.native(join(home, ".onrails", "trust.json"));
+    if (dirs === null && hasCheckoutMarker(file)) return [];
+    for (const dir of dirs ?? []) {
+      const path = relative(realpathSync.native(dir), file);
+      if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) continue;
+      if (!lstat(file)?.isFile() || !isPrivate(dir, path.replaceAll(sep, "/"))) return [];
+    }
+    return fileAccounts(file);
+  } catch {
+    return [];
+  }
+}
+
 /** The approved logins from the three private sources. Only real logins are kept. */
 export function approvedAccounts(env = process.env, cwd = process.cwd()) {
-  const local = localAccounts(cwd);
-  const home = fileAccounts(join(env.HOME || homedir(), ".onrails", "trust.json"));
+  const dirs = checkouts(cwd);
+  const local = localAccounts(cwd, dirs);
+  const home = homeAccounts(env.HOME || homedir(), dirs);
   const fromEnv = (env.ONRAILS_TRUSTED_ACCOUNTS ?? "").split(",").map((s) => s.trim());
   return [...new Set([...local, ...home, ...fromEnv].filter(isLogin))];
 }
@@ -137,6 +169,7 @@ export function items(json) {
   if (!Array.isArray(json)) {
     for (const c of json.comments instanceof Array ? json.comments : []) list.push(["comment", c]);
     for (const r of json.reviews instanceof Array ? json.reviews : []) list.push(["review", r]);
+    for (const c of json.reviewComments instanceof Array ? json.reviewComments : []) list.push(["comment", c]);
   }
   return list.map(([kind, item]) => {
     const user = author(item);
@@ -177,7 +210,10 @@ function fetchIssue(slug, n) {
   const list = (path) => sh("gh", ["api", "--paginate", path, "--jq", ".[]"]).split("\n").filter(Boolean).map((l) => JSON.parse(l));
   const json = JSON.parse(sh("gh", ["api", `repos/${slug}/issues/${n}`]));
   json.comments = list(`repos/${slug}/issues/${n}/comments`);
-  if (json.pull_request) json.reviews = [...list(`repos/${slug}/pulls/${n}/reviews`), ...list(`repos/${slug}/pulls/${n}/comments`)];
+  if (json.pull_request) {
+    json.reviews = list(`repos/${slug}/pulls/${n}/reviews`);
+    json.reviewComments = list(`repos/${slug}/pulls/${n}/comments`);
+  }
   return json;
 }
 
@@ -217,4 +253,14 @@ function main(argv) {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main(process.argv.slice(2));
+// Node resolves import.meta.url to the script, but argv[1] may still name a file or directory symlink.
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false; // An argv[1] that names no file isn't this module.
+  }
+}
+
+if (isMainModule()) process.exitCode = main(process.argv.slice(2));
