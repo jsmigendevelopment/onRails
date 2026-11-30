@@ -60,16 +60,17 @@ const CATCH_ALL = [
 const FENCE = /^ {0,3}((`|~)\2{2,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1\2*[ \t]*$|(?![\s\S]))/gm;
 const QUOTE = /^[ \t]*>.*$/gm;
 const STATUS = /^[ \t]*(?:[-*+][ \t]+)?\**status\**[ \t]*:\**[ \t]*([a-z-]+)/im;
-const plain = (text) => text.replace(/<!--[\s\S]*?-->/g, "").replace(FENCE, "").replace(QUOTE, "");
-const statusOf = (body) => plain(body ?? "").match(STATUS)?.[1].toLowerCase() ?? null;
+/** Issue body without quoted examples, fenced code or HTML comments. */
+export const plainIssueBody = (text) => text.replace(/<!--[\s\S]*?-->/g, "").replace(FENCE, "").replace(QUOTE, "");
+const statusOf = (body) => plainIssueBody(body ?? "").match(STATUS)?.[1].toLowerCase() ?? null;
 
 /** The AC lines of a body, in order: { id, tag, text }. A wrapped line joins its AC; an "Out of scope" section has none. */
 export function readAcs(body) {
   const acs = [];
   let current = null;
   let skipping = false;
-  for (const line of plain(body ?? "").split(/\r?\n/)) {
-    if (/^[ \t]*#{1,6}\s/.test(line)) skipping = /^[ \t]*#{1,6}\s*(?:out of scope|not in scope|non-goals?)\b/i.test(line);
+  for (const line of plainIssueBody(body ?? "").split(/\r?\n/)) {
+    if (/^[ \t]*#{1,6}\s/.test(line)) skipping = /^[ \t]*#{1,6}\s*(?:out[ -]of[ -]scope|not in scope|non-goals?)\b/i.test(line);
     const start = skipping ? null : line.match(AC_START);
     if (start) {
       acs.push((current = { id: `AC-${start[2]}`, tag: (start[1] ?? start[3] ?? "").toLowerCase(), text: start[4] }));
