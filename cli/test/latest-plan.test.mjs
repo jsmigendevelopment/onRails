@@ -101,8 +101,8 @@ test("AC-698-1: the plan command reads the level from docs/stack.md and the open
   assert.deepEqual([first.status, first.json], [0, { action: "pr", version: "0.8.0", bump: "minor", fyi: false }]);
   const second = await planWith([pr("chore/4-update-onrails")]);
   assert.deepEqual([second.json.action, second.json.pr], ["wait", "chore/4-update-onrails"]);
-  assert.equal((await planWith([], { issues: [{ number: 9, user: { login: "owner" }, title: "Update onRails to 0.8.0" }] })).json.action, "wait");
-  assert.equal((await planWith([], { issues: [{ number: 9, user: { login: "owner" }, title: "Something else" }] })).json.action, "pr");
+  assert.equal((await planWith([], { issues: [{ number: 9, user: { login: "owner" }, editor: null, lastEditedAt: null, title: "Update onRails to 0.8.0" }] })).json.action, "wait");
+  assert.equal((await planWith([], { issues: [{ number: 9, user: { login: "owner" }, editor: null, lastEditedAt: null, title: "Something else" }] })).json.action, "pr");
 });
 
 test("AC-698-1: the plan command reads gh's --paginate --slurp output (a list of pages) as one list", async () => {
@@ -175,7 +175,7 @@ test("#954: the cached update plan counts only open records from trusted authors
   put(home, ".onrails/latest.json", JSON.stringify({ checkedAt: now, latest: "0.8.0" }));
   const outside = { login: "outside-writer" };
   put(dir, "prs.json", JSON.stringify([{ ...pr("chore/4-update-onrails"), user: outside }]));
-  const issue = { number: 9, title: "Update onRails to 0.8.0" };
+  const issue = { number: 9, title: "Update onRails to 0.8.0", editor: null, lastEditedAt: null };
   const runPlan = (user) => {
     put(dir, "issues.json", JSON.stringify([{ ...issue, user }]));
     const args = ["plan", "--prs", "prs.json", "--issues", "issues.json"];

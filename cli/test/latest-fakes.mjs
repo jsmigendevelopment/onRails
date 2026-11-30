@@ -37,6 +37,7 @@ export async function registry({ version = "0.8.0", changelog = "", hang = false
 export function project({ kit = "0.7.1", profile, stack } = {}) {
   const dir = tmp("onrails-latest-");
   put(dir, ".onrails.json", JSON.stringify({ kitVersion: kit }));
+  put(dir, ".onrails/.keep", ""); // a folder trust.mjs can tell is a project, so the approvals in the environment count
   put(dir, SCRIPT, readFileSync(join(REPO, SCRIPT), "utf8"));
   copyGitHubTrust(dir);
   if (profile) put(dir, "docs/profile.toml", profile);

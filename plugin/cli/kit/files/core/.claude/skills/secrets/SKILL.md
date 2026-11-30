@@ -163,3 +163,9 @@ Each file in `providers/` carries one fenced `json connect` block that `pnpm con
 - **Rotating a key:** make the new key first, set it everywhere it lives (test, then production), deploy test and check, then revoke the old one. Write the date and reason in `docs/decisions.md`, never the value. The person does production. Full steps: `guide/environments.md`.
 - A command that prints a key (for example Clerk's `env pull --print`) runs only in the person's own terminal, never in yours. They paste the output into the git-ignored file; the push script takes it from there.
 - If the person pastes a value into chat anyway, don't repeat it. Tell them, and ask them to rotate that key. On Full, don't wait: list the rotation as a "Setup step for you" in the FYI and carry on.
+
+## References
+
+| File | When to read it |
+|---|---|
+| `references/agent-identity.md` | Set up or check the GitHub identity for a loop machine. |

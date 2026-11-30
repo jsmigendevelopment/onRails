@@ -2,7 +2,8 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { commandFor } from "./command-for.mjs";
-import { approvedAccounts, githubSlug, isLogin, recordTrust, verifiedCommentText } from "./trust.mjs";
+import { approvedAccounts, authorTrust, isLogin, recordTrust, verifiedCommentText } from "./trust.mjs";
+import { githubSlug } from "./trust-live.mjs";
 
 /** Trust for live API results. The repository response supplies the owner, never the record. */
 export function repoTrust(repo, gh, cwd = process.cwd()) {
@@ -43,8 +44,14 @@ export function checkoutTrust(cwd = process.cwd()) {
 /** Read text only when trust.mjs accepts the author and any edits to this record. */
 export const trustedText = (record, trust) => recordTrust(record, trust) !== "hostile";
 
+/** Like trustedText, for a record fetched from the API just now: its node ID gets it checked against GitHub's edit data. */
+export const verifiedText = (record, trust) => verifiedRecords([record], trust).has(record);
+
+/** The records among these, fetched from the API just now, whose text GitHub's edit data confirms. */
+export const verifiedRecords = (records, trust) => new Set(verifiedCommentText(records, trust));
+
 /** An author check for metadata outside a post's editable text, such as a pull request's branch. */
-export const trustedAuthor = (record, trust) => trustedText({ user: record?.user ?? record?.author }, trust);
+export const trustedAuthor = (record, trust) => authorTrust({ user: record?.user ?? record?.author }, trust) !== "hostile";
 
 /** Divide live gate comments from trusted authors by whether their current text can be verified. */
 export function gateComments(records, trust, matches) {

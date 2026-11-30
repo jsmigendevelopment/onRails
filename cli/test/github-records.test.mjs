@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { fakeGh, put, safeEnv, tmp, unixOnly } from "./helpers.mjs";
@@ -15,6 +16,12 @@ const USER = { login: "owner", id: 1, type: "User" };
 const STATUS_UPDATE = { created_at: "2026-11-27T10:00:00Z", updated_at: "2026-11-27T11:00:00Z" };
 const EDITED = { ...STATUS_UPDATE, lastEditedAt: STATUS_UPDATE.updated_at };
 const OUTSIDE = { login: "outside-writer", type: "User" };
+// A folder trust.mjs can tell is a project, so the approvals in ONRAILS_TRUSTED_ACCOUNTS count.
+const project = () => {
+  const cwd = tmp();
+  mkdirSync(join(cwd, ".onrails"));
+  return cwd;
+};
 
 function gate(name, args, api, stack) {
   const cwd = tmp();
@@ -93,8 +100,9 @@ test("#968 round 2: a valid claim cannot hide a claim with an unverified editor"
 
 test("#968 round 2: a status update preserves a trusted PR's issue link", unixOnly, () => {
   const r = gate("pr-rules", ["7", "--repo", REPO, "--head", SHA], {
-    [`${API}/pulls/7`]: { number: 7, user: USER, body: "Closes #5", labels: [{ name: "status:in-progress" }],
+    [`${API}/pulls/7`]: { number: 7, node_id: "PR_7", user: USER, body: "Closes #5", labels: [{ name: "status:in-progress" }],
       head: { sha: SHA, ref: "feat/5-work" }, changed_files: 1, additions: 1, deletions: 1, ...STATUS_UPDATE },
+    "-": { data: { nodes: [{ id: "PR_7", body: "Closes #5", lastEditedAt: null, editor: null }] } },
     [`${API}/pulls/7/files`]: [{ filename: "src/check.mjs", status: "modified", additions: 1, deletions: 1, patch: "@@ -1 +1 @@\n-before\n+after" }],
   });
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -104,8 +112,9 @@ test("#968 round 2: a status update preserves a trusted PR's issue link", unixOn
 test("#968 round 2: a label change preserves a trusted issue's Modules line", unixOnly, () => {
   const r = gate("overlap", ["5", "--repo", REPO, "--in-flight", "6"], {
     [API]: { owner: USER, default_branch: "main" },
-    [`${API}/issues/5`]: { user: USER, body: "Modules: src/checks", labels: [{ name: "status:ready" }], ...STATUS_UPDATE },
-    [`${API}/issues/6`]: { user: USER, body: "Modules: docs" },
+    [`${API}/issues/5`]: { node_id: "I_5", user: USER, body: "Modules: src/checks", labels: [{ name: "status:ready" }], ...STATUS_UPDATE },
+    [`${API}/issues/6`]: { user: USER, body: "Modules: docs", editor: null, lastEditedAt: null },
+    "-": { data: { nodes: [{ id: "I_5", body: "Modules: src/checks", lastEditedAt: null, editor: null }] } },
     [`${API}/git/matching-refs/heads`]: [],
   });
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -127,8 +136,9 @@ test("#968: insights harvest withholds a record whose last editor is outside", u
 
 for (const checker of ["check-gate-acs", "check-issue-size"]) {
   test(`#968: ${checker} requires trusted GitHub provenance with or without --github`, () => {
-    const cwd = tmp();
+    const cwd = project();
     const env = safeEnv({ HOME: cwd, USERPROFILE: cwd, ONRAILS_TRUSTED_ACCOUNTS: USER.login });
+    const unedited = { editor: null, lastEditedAt: null };
     const row = { number: 5, body: "**Size:** 12 lines · docs\n\n## Acceptance checks\n\n- AC-5-1: WHEN it runs THEN it prints the title\n" };
     const runCheck = (args, issue) => spawnSync(process.execPath, [script(`issues/scripts/${checker}.mjs`), ...args],
       { cwd, env, encoding: "utf8", input: JSON.stringify([issue]) });
@@ -138,14 +148,14 @@ for (const checker of ["check-gate-acs", "check-issue-size"]) {
         assert.equal(r.status, 2, r.stdout + r.stderr);
         assert.equal(r.stdout, "");
       }
-      assert.equal(runCheck(args, { ...row, author: USER }).status, 0, checker);
+      assert.equal(runCheck(args, { ...row, author: USER, ...unedited }).status, 0, checker);
     }
   });
 }
 
 for (const checker of ["check-gate-acs", "check-issue-size"]) {
   test(`#968 nit: ${checker} refuses an invalid UTF-8 issue snapshot`, () => {
-    const cwd = tmp();
+    const cwd = project();
     const env = safeEnv({ HOME: cwd, USERPROFILE: cwd, ONRAILS_TRUSTED_ACCOUNTS: USER.login });
     const row = { number: 5, author: USER, title: "ISSUE_TITLE",
       body: "**Size:** 12 lines · docs\n\n## Acceptance checks\n\n- AC-5-1: WHEN it runs THEN it prints the title\n" };

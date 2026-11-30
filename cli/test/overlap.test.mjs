@@ -8,7 +8,7 @@ import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/overlap.mjs", import.meta.url));
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
-const issue = (modules) => ({ user: { login: "owner" }, body: modules === null ? "## Goal\nShare a list." : `## Goal\nShare a list.\n\n- **Modules:** ${modules}\n` });
+const issue = (modules) => ({ user: { login: "owner" }, editor: null, lastEditedAt: null, body: modules === null ? "## Goal\nShare a list." : `## Goal\nShare a list.\n\n- **Modules:** ${modules}\n` });
 const ref = (branch) => ({ ref: `refs/heads/${branch}` });
 const compare = (...files) => ({ files: files.map((filename) => ({ filename })) });
 

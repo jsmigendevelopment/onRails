@@ -2,7 +2,8 @@
 // never ready, and an exception gives a real reason. Moved from issue-size.test.mjs, which keeps the estimate reader.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
@@ -17,8 +18,14 @@ const template = read(".agents/skills/issues/templates/slice.md");
 // An issue body written from the template, with its Size line filled in.
 const body = (size) => template.replace(/^\*\*Size:\*\*.*$/m, `**Size:** ${size}`);
 const author = { login: "fixture-owner" };
-const issue = (number, size, title = `Issue ${number}`) => ({ number, title, body: body(size), author });
-const run = (args, input, cwd = tmp()) =>
+const issue = (number, size, title = `Issue ${number}`) => ({ number, title, body: body(size), author, editor: null, lastEditedAt: null });
+// A folder trust.mjs can tell is a project, so the approvals in ONRAILS_TRUSTED_ACCOUNTS count.
+const project = () => {
+  const cwd = tmp();
+  mkdirSync(join(cwd, ".onrails"));
+  return cwd;
+};
+const run = (args, input, cwd = project()) =>
   spawnSync(process.execPath, [SCRIPT, ...args], { cwd, input, encoding: "utf8", env: safeEnv({ HOME: cwd, USERPROFILE: cwd, ONRAILS_TRUSTED_ACCOUNTS: author.login }) });
 
 test("AC-375-1: WHEN an issue is split THEN the parent's Size line names its children and the check passes it", () => {

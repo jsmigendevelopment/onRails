@@ -121,6 +121,7 @@ export function render(report) {
   const out = [`Preflight · ${TOOLS[report.tool]} · ${report.checkedAt}`, "", "| Check | Result | Detail |", "|---|---|---|"];
   for (const r of report.results) out.push(`| ${r.label} | ${MARK[r.status]} | ${r.detail.replace(/\s+/g, " ").replaceAll("|", "\\|")} |`);
   out.push(...unreadNote(report), ...unsafeLines(report.unsafe), ...warningLines(report.warnings), ...machineLines(report.machine));
+  if (report.identity) out.push("", `GitHub agent identity · ${report.identity}`);
   const open = report.results.filter((r) => r.status === "fix" || r.status === "blocked");
   const blocked = open.filter((r) => r.status === "blocked");
   if (!open.length) return [...out, "", "Environment: ok."].join("\n");
