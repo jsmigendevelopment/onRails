@@ -9,6 +9,8 @@ cli/README.md linguist-generated
 # The astro and electron packs' copies of the TanStack scanner (#883) are marked with a pattern for each folder, so a
 # scanner file added to the master (and copied by the sync) needs no new line here.
 .agents/skills/ask/scripts/command-for.mjs linguist-generated
+.agents/skills/ask/scripts/automation-level.mjs linguist-generated
+.agents/skills/ask/scripts/identity-profile.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-ci.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-identity.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-layout.mjs linguist-generated
@@ -33,6 +35,7 @@ cli/README.md linguist-generated
 .agents/skills/build/references/evidence.md linguist-generated
 .agents/skills/build/references/testing.md linguist-generated
 .agents/skills/coordinate/scripts/command-for.mjs linguist-generated
+.agents/skills/coordinate/scripts/automation-level.mjs linguist-generated
 .agents/skills/coordinate/scripts/insights-record.mjs linguist-generated
 .agents/skills/coordinate/scripts/insights-runs.mjs linguist-generated
 .agents/skills/coordinate/scripts/insights-week.mjs linguist-generated
@@ -43,7 +46,9 @@ cli/README.md linguist-generated
 .agents/skills/retro/scripts/insights-record.mjs linguist-generated
 .agents/skills/update/scripts/latest.mjs linguist-generated
 cli/src/check-research.mjs linguist-generated
+cli/src/automation-level.mjs linguist-generated
 cli/src/command-for.mjs linguist-generated
+cli/src/identity-profile.mjs linguist-generated
 cli/src/insights-record.mjs linguist-generated
 cli/src/insights-runs.mjs linguist-generated
 cli/src/insights-week.mjs linguist-generated

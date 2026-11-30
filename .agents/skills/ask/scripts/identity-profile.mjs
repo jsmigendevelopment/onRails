@@ -1,0 +1,127 @@
+// Strict reader for the TOML shapes the kit's profile uses. An unsupported shape cannot grant an override.
+const BASIC = /^"(?:[^"\\\r\n]|\\(?:[btnfr"\\]|u[\da-fA-F]{4}|U[\da-fA-F]{8}))*"/;
+const LITERAL = /^'[^'\r\n]*'/;
+const WORD = /^[A-Za-z0-9_-]+/;
+const SCALAR = /^(?:true|false|[+-]?(?:0|[1-9](?:_?\d)*))(?=[ \t\n#,}\]]|$)/;
+const INVALID = () => { throw new SyntaxError("Invalid or unsupported project profile TOML"); };
+
+function basicString(token) {
+  const strings = /\\(?:U([\da-fA-F]{8})|u([\da-fA-F]{4})|.)/g;
+  const json = token.replace(strings, (escape, long, short) => {
+    if (!long && !short) return escape;
+    const code = Number.parseInt(long ?? short, 16);
+    if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) INVALID();
+    return JSON.stringify(String.fromCodePoint(code)).slice(1, -1);
+  });
+  // TOML allows literal tabs in basic strings and JSON requires them to be escaped.
+  return JSON.parse(json.replaceAll("\t", "\\t"));
+}
+
+const table = (kind) => ({ kind, entries: new Map() });
+
+function childTable(parent, key, kind) {
+  if (!parent.entries.has(key)) parent.entries.set(key, table(kind));
+  const child = parent.entries.get(key);
+  if (!child.entries || (kind === "dotted" && child.kind !== "dotted")) INVALID();
+  return child;
+}
+
+function assign(parent, keys, value) {
+  const at = keys.slice(0, -1).reduce((node, key) => childTable(node, key, "dotted"), parent);
+  const last = keys.at(-1);
+  if (at.entries.has(last)) INVALID();
+  at.entries.set(last, { value });
+}
+
+function parser(text) {
+  let offset = 0;
+  const take = (pattern) => {
+    const token = pattern.exec(text.slice(offset))?.[0];
+    if (token) offset += token.length;
+    return token;
+  };
+  const spaces = () => take(/^[ \t]+/);
+  const comment = () => take(/^#[^\n]*/);
+  const need = (pattern) => take(pattern) ?? INVALID();
+  const string = () => {
+    const basic = take(BASIC);
+    if (basic !== undefined) return basicString(basic);
+    return take(LITERAL)?.slice(1, -1);
+  };
+  const keyPath = () => {
+    const keys = [];
+    do {
+      spaces();
+      keys.push(string() ?? need(WORD));
+      spaces();
+    } while (take(/^\./));
+    return keys;
+  };
+  const pair = (at) => {
+    const keys = keyPath();
+    need(/^=/);
+    assign(at, keys, value());
+  };
+  const arraySpace = () => {
+    do { spaces(); comment(); } while (take(/^\n/));
+  };
+  const array = () => {
+    arraySpace();
+    while (!take(/^\]/)) {
+      value();
+      arraySpace();
+      if (take(/^\]/)) break;
+      need(/^,/);
+      arraySpace();
+    }
+    return null;
+  };
+  const inline = () => {
+    const at = table("inline");
+    spaces();
+    if (take(/^}/)) return null;
+    do { pair(at); spaces(); } while (take(/^,/));
+    need(/^}/);
+    return null;
+  };
+  const value = () => {
+    spaces();
+    const quoted = string();
+    if (quoted !== undefined) return quoted;
+    if (take(/^\[/)) return array();
+    if (take(/^{/)) return inline();
+    return need(SCALAR) === "true";
+  };
+  return { take, spaces, comment, need, keyPath, pair, done: () => offset === text.length };
+}
+
+/** True only when a valid supported project profile explicitly grants the boolean override. */
+export function profileAllowsPersonalLogin(source) {
+  const text = source.replaceAll("\r\n", "\n");
+  if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(text)) return false;
+  const p = parser(text);
+  const root = table("root");
+  let current = root;
+  try {
+    while (!p.done()) {
+      p.spaces();
+      if (p.take(/^\[/)) {
+        const keys = p.keyPath();
+        p.need(/^\]/);
+        const at = keys.slice(0, -1).reduce((node, key) => childTable(node, key, "implicit"), root);
+        current = childTable(at, keys.at(-1), "implicit");
+        if (current.kind !== "implicit") INVALID();
+        current.kind = "explicit";
+      } else if (!p.comment() && !p.done() && !p.take(/^\n/)) {
+        p.pair(current);
+      } else continue;
+      p.spaces();
+      p.comment();
+      if (!p.done()) p.need(/^\n/);
+    }
+    const identity = root.entries.get("identity");
+    return identity?.kind === "explicit" && identity.entries.get("allow_personal_login")?.value === true;
+  } catch {
+    return false; // Invalid profile contents grant no override and never appear in output.
+  }
+}

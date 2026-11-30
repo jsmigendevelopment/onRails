@@ -33,7 +33,24 @@ Check which one you are first:
 
 ## Start
 
-0. **Check the GitHub agent identity** before starting the loop, including a supervisor restart. Run `node .agents/skills/ask/scripts/preflight-identity.mjs --unattended` from the repo root on the loop machine. On Full, a non-zero exit ends the start before arming timers or dispatching work. Report its one line. On exit zero, report any FYI or profile override and continue.
+0. **Check the GitHub agent identity** before starting the loop, including a supervisor restart. Run this gate from the repo root on the loop machine. Use the same checks on a machine without a POSIX shell.
+
+   ```sh
+   verdict=$(node .agents/skills/ask/scripts/preflight-identity.mjs --unattended) || {
+     status=$?
+     printf '%s\n' "$verdict"
+     exit "$status"
+   }
+   printf '%s\n' "$verdict"
+   case "$verdict" in
+     'GitHub agent identity · narrow') ;;
+     'FYI · GitHub agent identity · broad. '*|'FYI · GitHub agent identity · personal. '*|'FYI · GitHub agent identity · unknown. '*) ;;
+     'GitHub agent identity · broad. The profile lifted the refusal ('*|'GitHub agent identity · personal. The profile lifted the refusal ('*|'GitHub agent identity · unknown. The profile lifted the refusal ('*) ;;
+     *) printf '%s\n' 'GitHub agent identity check returned no usable verdict.'; exit 1 ;;
+   esac
+   ```
+
+   **Done when** the exit is zero and the checker prints an explicit verdict. Report the verdict, including any FYI or profile override. Any other result ends the start before arming timers or dispatching work.
 
 1. **One sweep timer,** every 10 minutes. Hands-on? Skip it: the loop runs only the run the person asked for. `scripts/timer.mjs` keeps the timer in the `Sweep timer:` line of `docs/state.md`. Never edit that line by hand. `T` below is `node .agents/skills/coordinate/scripts/timer.mjs`.
    - **A firing** (the turn says *"Sweep timer fired <tag> <kind>"*): run `T fired <tag> <kind>`, then the sweep. Step 10 re-arms only if `fired` exited 0. It printed `stale-cancel <tag>`? A repeating timer nobody tracks: find the one whose message has that tag, and cancel it by its own id.

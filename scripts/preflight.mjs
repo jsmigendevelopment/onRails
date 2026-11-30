@@ -222,7 +222,7 @@ export async function probe(dir, sys = realSys(), given = {}, { bases } = {}) {
     // Workflow files on ci = "local", or Actions on (#133): a warning with its fix, never a failed row. Before the read, files only.
     const warnings = await ciWarnings(dir, sys, read);
     // Checking the login from the repo uses its authentication context. Before the read, run no new command there.
-    const identity = read ? await preflightIdentity(dir, sys) : "unknown";
+    const identity = read ? preflightIdentity(dir, sys) : "unknown";
     return { tool, checkedAt: at, fingerprint: sandboxPrint(dir, tool, sys, pkg, read), ok, read, away: !read && Boolean(away),
       state: existsSync(join(dir, "docs", "state.md")), unsafe: [...new Set(unsafe)], results, warnings, identity, machine: checkMachine(dir, sys) };
   } finally {

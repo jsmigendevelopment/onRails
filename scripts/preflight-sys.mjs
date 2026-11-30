@@ -8,6 +8,8 @@ import { accessSync, constants, existsSync, lstatSync, readFileSync, realpathSyn
 import { connect, createServer } from "node:net";
 import { hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, win32 } from "node:path";
+import { debuglog } from "node:util";
+import { commandFor as trustedCommand } from "./command-for.mjs";
 import { othersCanWrite } from "./preflight-owner.mjs";
 
 /** True for a regular file this process may start. On POSIX a file without its run bit is passed over, as the shell does. */
@@ -78,7 +80,7 @@ function stopTree(child, platform, env) {
 }
 
 /** Runs one command with a timeout. Resolves { ok, out }, or null when it isn't installed. Nothing it started outlives it. */
-function runCommand(cmd, args, { cwd, timeout = 15000, config = [], env: extra = {}, stdoutOnly = false }, { platform, env, start }) {
+function runCommand(cmd, args, { cwd, timeout = 15000, config = [], env: extra = {} }, { platform, env, start }) {
   // The command is looked up on the PATH it is given (#182), so a PATH without the repo's folders holds for the lookup too.
   const given = { ...env, ...extra };
   // Git settings from the command line outrank the repo's own .git/config.
@@ -97,13 +99,45 @@ function runCommand(cmd, args, { cwd, timeout = 15000, config = [], env: extra =
       finish({ ok: false, out: `${out.trim()}\nspawn ${cmd} ETIMEDOUT`.trim() });
     }, timeout);
     child.stdout?.on("data", (d) => { out += d; });
-    if (stdoutOnly) child.stderr?.resume();
-    else child.stderr?.on("data", (d) => { out += d; });
+    child.stderr?.on("data", (d) => { out += d; });
     child.on("error", (error) => finish(error.code === "ENOENT" ? null : { ok: false, out: `${out.trim()}\n${error.message}`.trim() }));
     // Something it left running in the background goes too. Windows can't find a tree whose root has exited.
     child.on("exit", () => { if (!win) stopTree(child, platform, env); });
     child.on("close", (code) => finish({ ok: code === 0, out: out.trim() }));
   });
+}
+
+const childDebug = debuglog("child_process");
+
+/** Starts a synchronous probe without letting Node dump its environment to the parent's stderr. */
+export function quietSpawnSync(file, args, opts) {
+  if (!childDebug.enabled) return spawnSync(file, args, opts);
+  // Node caches NODE_DEBUG from process startup and traces even spawnSync before launching the child.
+  // The trace uses stderr.write synchronously. Keep other output and restore the writer before returning.
+  const stderr = process.stderr;
+  const write = stderr.write;
+  stderr.write = function (chunk, ...rest) {
+    if (typeof chunk === "string" && chunk.startsWith("CHILD_PROCESS ")) return true;
+    return write.call(this, chunk, ...rest);
+  };
+  try {
+    return spawnSync(file, args, opts);
+  } finally {
+    stderr.write = write;
+  }
+}
+
+/** Returns only bounded raw stdout and success for an identity probe, or null on launch, timeout or overflow. */
+export function runIdentityProbe(cmd, args, cwd, { platform, env, run = quietSpawnSync }) {
+  const clean = Object.fromEntries(Object.entries(env).filter(([key]) => !/^NODE_(?:DEBUG|OPTIONS)$/i.test(key)));
+  const how = trustedCommand(cmd, args, { platform, cwd, env: {
+    ...clean, GH_DEBUG: "", GH_FORCE_TTY: "", GH_PROMPT_DISABLED: "1", NO_COLOR: "1",
+  } });
+  if (!how.file) return null;
+  // Ignore stderr and discard even partial stdout when the read fails.
+  const result = run(how.file, how.args, { cwd, env: how.env, stdio: ["ignore", "pipe", "ignore"],
+    timeout: 5000, killSignal: "SIGKILL", maxBuffer: 1 << 20, windowsHide: true, windowsVerbatimArguments: how.verbatim });
+  return result.error || result.status === null ? null : { ok: result.status === 0, stdout: result.stdout };
 }
 
 /** The real session: commands with a timeout, a PATH lookup that runs nothing, and a round trip on 127.0.0.1. */
@@ -112,6 +146,7 @@ export function realSys({ platform = process.platform, env = process.env, start 
     env, node: process.versions.node, hostname: hostname(), platform, now: () => Date.now(),
     has: (cmd, extra = {}) => Boolean(onPath(cmd, platform, { ...env, ...extra })),
     run: (cmd, args = [], opts = {}) => runCommand(cmd, args, opts, { platform, env, start }),
+    identity: (cmd, args, cwd) => runIdentityProbe(cmd, args, cwd, { platform, env }),
     loopback: () => new Promise((done) => {
       const server = createServer((socket) => socket.end());
       const finish = (ok, detail) => { clearTimeout(timer); server.close(); done({ ok, detail }); };

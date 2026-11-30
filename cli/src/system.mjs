@@ -7,10 +7,11 @@
 //   spawnInteractive(argv, {cwd})  hand the terminal to an agent session: its exit code
 //   runTool(cmd, args, opts)  spawnSync's answer, for the process registry's git, ps and powershell.exe
 // Each runs a command only by the full path toolPath finds, never one a project ships (#185, #215).
-import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
+import { commandFor } from "./command-for.mjs";
+import { quietSpawnSync, runIdentityProbe } from "./preflight-sys.mjs";
 import { projectManifestName } from "./sync.mjs";
 
 // The file names a command can have. On Windows only a PATHEXT one, as cmd.exe runs it: npm and corepack put an
@@ -124,7 +125,7 @@ export function launch(argv, { platform = process.platform, env = process.env } 
 
 // projectDir is the project doctor checks: toolPath skips PATH entries inside it, and inside the current folder.
 // platform, env and run (spawnSync) are for tests: a fake Windows, where nothing starts.
-export function realSystem({ projectDir = process.cwd(), platform = process.platform, env = process.env, run = spawnSync } = {}) {
+export function realSystem({ projectDir = process.cwd(), platform = process.platform, env = process.env, run = quietSpawnSync } = {}) {
   const sys = {
     platform,
     isRoot: typeof process.getuid === "function" && process.getuid() === 0,
@@ -137,6 +138,10 @@ export function realSystem({ projectDir = process.cwd(), platform = process.plat
   // How argv starts: { how } by full path through launch, with no shell (a .cmd shim through cmd.exe). { why } when
   // the command is found only where a project could have put it, or launch won't hand its words to cmd.exe.
   const start = ([cmd, ...args], startEnv = env) => {
+    if (cmd === "gh") {
+      const how = commandFor(cmd, args, { platform, env: startEnv, cwd: projectDir });
+      return how.file ? { how } : how;
+    }
     const found = isAbsolute(cmd) ? { path: cmd } : where(cmd);
     if (!found.path) return { why: found.why };
     try {
@@ -148,6 +153,7 @@ export function realSystem({ projectDir = process.cwd(), platform = process.plat
   return {
     ...sys,
     where,
+    identity: (cmd, args, cwd) => runIdentityProbe(cmd, args, cwd, { platform, env, run }),
     // The same question spawnInteractive and exec ask, so init --start and doctor --fix never offer a tool launch
     // refuses, such as a .cmd shim in a folder whose name holds % (#215).
     has: (name) => Boolean(start([name]).how),
@@ -155,7 +161,8 @@ export function realSystem({ projectDir = process.cwd(), platform = process.plat
     probe(cmd, args, { cwd, env: extra } = {}) {
       const { how } = start([cmd, ...args], extra ? { ...env, ...extra } : env);
       if (!how) return null;
-      const r = run(how.file, how.args, { cwd, env: how.env, encoding: "utf8", timeout: 15000, windowsVerbatimArguments: how.verbatim });
+      const r = run(how.file, how.args, { cwd, env: how.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+        timeout: 15000, windowsVerbatimArguments: how.verbatim });
       if (r.error || r.status === null) return null;
       const all = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim();
       return { ok: r.status === 0, out: all.split(/\r?\n/)[0] ?? "", all, stdout: (r.stdout ?? "").trim() };

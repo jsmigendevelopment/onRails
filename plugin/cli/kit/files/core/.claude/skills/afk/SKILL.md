@@ -15,7 +15,24 @@ description: Use when the person is stepping away and wants the build loop to ke
      - **Hands-on:** no loop. Write the state note (step 5) and stop.
      - **Recommended:** the overnight loop is off. For a long break, ask: *"Keep building while you're away, or finish what's in flight and stop?"* Recommend keep building if main is green (the `Main's checks:` line in `docs/state.md` says pass).
      - **Full:** keep building. Ask nothing in this skill: take each recommended answer (`automation`'s `references/full.md`).
-   - **Before leaving the loop unattended,** run `node .agents/skills/ask/scripts/preflight-identity.mjs --unattended` from the repo root on the loop machine. If the loop runs in another session, hand it the check and continue when it reports. On Full, a non-zero exit ends `/afk` before changing presence or timers. Pass on its one line. On exit zero, report any FYI or profile override and continue.
+   - **Before leaving the loop unattended,** run this gate from the repo root on the loop machine. If the loop runs in another session, have it run the gate and report its exit status and verdict. Use the same checks on a machine without a POSIX shell.
+
+     ```sh
+     verdict=$(node .agents/skills/ask/scripts/preflight-identity.mjs --unattended) || {
+       status=$?
+       printf '%s\n' "$verdict"
+       exit "$status"
+     }
+     printf '%s\n' "$verdict"
+     case "$verdict" in
+       'GitHub agent identity · narrow') ;;
+       'FYI · GitHub agent identity · broad. '*|'FYI · GitHub agent identity · personal. '*|'FYI · GitHub agent identity · unknown. '*) ;;
+       'GitHub agent identity · broad. The profile lifted the refusal ('*|'GitHub agent identity · personal. The profile lifted the refusal ('*|'GitHub agent identity · unknown. The profile lifted the refusal ('*) ;;
+       *) printf '%s\n' 'GitHub agent identity check returned no usable verdict.'; exit 1 ;;
+     esac
+     ```
+
+     **Done when** the exit is zero and the checker prints an explicit verdict. Report the verdict, including any FYI or profile override. Any other result ends `/afk` before changing presence or timers.
 
 2. **Check usage** (see "Checking usage" below). Count the ready issues and in-flight pull requests. If the queue could hit a limit before the person is back, below Full, ask what to do when it does (on Full, take the recommended one: AI pick):
    - **wait for the reset and carry on** (recommended);
