@@ -3,13 +3,12 @@
 // (cli/test/fixtures/suspicious-code/shell-rules/fail); what looks the same and is fine is in .../ok.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmp } from "./helpers.mjs";
 import { assertLinearGrowth, measureScanGrowth } from "./scan-growth.mjs";
-import { scan } from "./suspicious-scan.mjs";
-import { scanText } from "../../stacks/tanstack-start/scripts/suspicious/scan.ts";
+import { sampleCliCpu, scan } from "./suspicious-scan.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const FIXTURES = "cli/test/fixtures/suspicious-code";
@@ -103,17 +102,33 @@ test("AC-882-4: WHEN each new rule's fixture is repeated into one line of 100 KB
   assert.ok(seconds < 5, `${seconds} s`);
 });
 
-test("AC-882-4: WHEN repeated shell and whitespace patterns grow from 250 KB to 1 MB THEN scan CPU time grows by less than 8x", () => {
-  const runs = { blanks: " ", newlines: "\n", tabs: "\t", "carriage-returns": "\r\n", "dots-and-blanks": ". ", "pipes-and-blanks": "| ", "slashes-and-blanks": "/* ", "parens-and-blanks": "( ", "pipes-to-a-shell": "|sh", "download-pipes": "curl |sh", "object-and-blanks": "module ", "name-and-slash": "require /" };
-  const unit = (name) => (name === "dots-and-blanks" ? "a. " : runs[name]);
+const SHELL_RUNS = { blanks: " ", newlines: "\n", tabs: "\t", "carriage-returns": "\r\n", "dots-and-blanks": "a. ", "pipes-and-blanks": "| ", "slashes-and-blanks": "/* ", "parens-and-blanks": "( ", "pipes-to-a-shell": "|sh", "download-pipes": "curl |sh", "object-and-blanks": "module ", "name-and-slash": "require /" };
+
+function checkShellGrowth(name, ext, substitute) {
+  const seed = SHELL_RUNS[name];
+  const small = seed.repeat(Math.ceil(128 * 1024 / seed.length));
+  const root = tmp("onrails-suspicious-");
+  const writeInput = (size, text) => {
+    const dir = join(root, size);
+    mkdirSync(dir);
+    writeFileSync(join(dir, `x.${ext}`), `${text}\n`);
+    return dir;
+  };
+  const smallDir = writeInput("small", small);
+  const largeDir = writeInput("large", small.repeat(8));
+  assertLinearGrowth(`${name} .${ext}`, measureScanGrowth((dir) => sampleCliCpu(dir, substitute), smallDir, largeDir));
+}
+
+test("AC-882-4: WHEN repeated shell and whitespace patterns grow eightfold THEN the CLI stays within the CPU growth and time limits", () => {
   for (const ext of ["js", "sh", "rb", "pl"]) {
-    for (const name of Object.keys(runs)) {
-      const seed = unit(name);
-      const small = seed.repeat(Math.ceil(250_000 / seed.length));
-      assertLinearGrowth(`${name} .${ext}`, measureScanGrowth(
-        (text) => scanText(`x.${ext}`, text), `${small}\n`, `${small.repeat(4)}\n`,
-      ));
-    }
+    for (const name of Object.keys(SHELL_RUNS)) checkShellGrowth(name, ext);
+  }
+});
+
+test("AC-926-2: AC-882-4 accepts the real CLI scan of x.sh blanks and rejects quadratic and mixed substitutes", () => {
+  checkShellGrowth("blanks", "sh");
+  for (const mode of ["quadratic", "mixed"]) {
+    assert.throws(() => checkShellGrowth("blanks", "sh", mode), /CPU time grew/, mode);
   }
 });
 

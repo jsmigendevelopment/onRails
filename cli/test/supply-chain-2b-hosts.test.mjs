@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
-import { assertLinearGrowth, measureScanGrowth } from "./scan-growth.mjs";
+import { assertLinearGrowth, measureInProcessScan } from "./scan-growth.mjs";
+import { substituteScan } from "./scan-growth-substitute.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const PACK = join(ROOT, "stacks", "tanstack-start");
@@ -127,38 +128,50 @@ test("AC-847-1: WHEN an encoding sits in a regex class or outside an address (re
   assert.equal(r.status, 0, r.err);
 });
 
-test("AC-847-1: WHEN adversarial host patterns grow from 256 KiB to 1 MiB THEN scan CPU time grows by less than 8x", async () => {
+const patterns = (size) => ({
+  backslashes: "https:" + "\\".repeat(size) + " ",
+  dots: "https://${x}" + ".".repeat(size),
+  colons: "https://[" + ":".repeat(size),
+  "placeholder colons": "https://x" + ":${".repeat(size / 3),
+  letters: "a".repeat(size),
+  schemes: "https:".repeat(size / 6),
+  "user names": "https:@".repeat(size / 7) + "a".repeat(size),
+  "blanks before //": '"' + " ".repeat(size) + `//${HOST}"`,
+  "protocol-relative": "'//a.".repeat(size / 5),
+  "escape chains": "https:a\\x2e".repeat(size / 11),
+  "escapes and tabs": '"//a\\x2e' + "\t".repeat(size) + "b",
+  "escape then blanks": "'https://a.b\\nc" + " ".repeat(size),
+  "commas and semicolons before //": ",//a.b;//%2e".repeat(size / 12),
+  "coded slashes and hosts": "&#47;&#47;a\"https://a&#46;b\\x2f".repeat(size / 30),
+  "open class at-signs": '"https://[\\x40'.repeat(size / 14),
+  "blanks then at-sign": ("https://a\\tb" + " ".repeat(200) + "@").repeat(size / 213),
+  "unclosed brackets after schemes": "https:[".repeat(size / 7),
+  "coded scheme words": ";ht&#116;ps:".repeat(size / 12),
+  "class escapes then names": "https://a\\w+".repeat(size / 12),
+  "a blank, then text with references": '"https://a.b c & % [ &#'.repeat(size / 23),
+  "operator escapes then names": "https://a.b\\(c".repeat(size / 14),
+  "escapes in a first label after =//": "=//e\\x76".repeat(size / 9),
+  "escaped dots after //": "'//a\\.".repeat(size / 7),
+});
+
+async function checkHostGrowth(substitute, only) {
   const { outsideHosts, parseList } = await import(pathToFileURL(join(PACK, "scripts", "domains", "hosts.ts")).href);
   const list = parseList(LIST);
-  const MB = 1024 * 1024;
-  const patterns = (size) => ({
-    backslashes: "https:" + "\\".repeat(size) + " ",
-    dots: "https://${x}" + ".".repeat(size),
-    colons: "https://[" + ":".repeat(size),
-    "placeholder colons": "https://x" + ":${".repeat(size / 3),
-    letters: "a".repeat(size),
-    schemes: "https:".repeat(size / 6),
-    "user names": "https:@".repeat(size / 7) + "a".repeat(size),
-    "blanks before //": '"' + " ".repeat(size) + `//${HOST}"`,
-    "protocol-relative": "'//a.".repeat(size / 5),
-    "escape chains": "https:a\\x2e".repeat(size / 11),
-    "escapes and tabs": '"//a\\x2e' + "\t".repeat(size) + "b",
-    "escape then blanks": "'https://a.b\\nc" + " ".repeat(size),
-    "commas and semicolons before //": ",//a.b;//%2e".repeat(size / 12),
-    "coded slashes and hosts": "&#47;&#47;a\"https://a&#46;b\\x2f".repeat(size / 30),
-    "open class at-signs": '"https://[\\x40'.repeat(size / 14),
-    "blanks then at-sign": ("https://a\\tb" + " ".repeat(200) + "@").repeat(size / 213),
-    "unclosed brackets after schemes": "https:[".repeat(size / 7),
-    "coded scheme words": ";ht&#116;ps:".repeat(size / 12),
-    "class escapes then names": "https://a\\w+".repeat(size / 12),
-    "a blank, then text with references": '"https://a.b c & % [ &#'.repeat(size / 23),
-    "operator escapes then names": "https://a.b\\(c".repeat(size / 14),
-    "escapes in a first label after =//": "=//e\\x76".repeat(size / 9),
-    "escaped dots after //": "'//a\\.".repeat(size / 7),
-  });
-  const small = patterns(MB / 4);
-  const scan = (text) => outsideHosts(text, list);
-  for (const [name, text] of Object.entries(patterns(MB))) {
-    assertLinearGrowth(name, measureScanGrowth(scan, small[name], text));
+  const small = patterns(128 * 1024);
+  const large = patterns(1024 * 1024);
+  const scan = substitute ? (text) => substituteScan(substitute, text) : (text) => outsideHosts(text, list);
+  for (const name of only ? [only] : Object.keys(large)) {
+    assertLinearGrowth(name, measureInProcessScan(scan, small[name], large[name]));
+  }
+}
+
+test("AC-847-1: WHEN adversarial host patterns grow eightfold THEN the scan stays within the CPU growth and time limits", async () => {
+  await checkHostGrowth();
+});
+
+test("AC-926-2: AC-847-1 accepts the real scan of letters and rejects quadratic and mixed substitutes", async () => {
+  await checkHostGrowth(undefined, "letters");
+  for (const mode of ["quadratic", "mixed"]) {
+    await assert.rejects(checkHostGrowth(mode, "letters"), /CPU time grew/, mode);
   }
 });
