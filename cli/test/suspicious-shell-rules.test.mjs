@@ -6,21 +6,16 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnSync } from "./child.mjs";
-import { safeEnv, tmp } from "./helpers.mjs";
+import { tmp } from "./helpers.mjs";
+import { assertLinearGrowth, SCAN_SIZE_FACTOR } from "./scan-growth.mjs";
+import { measureCliGrowth, scan } from "./suspicious-scan.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const SCRIPT = join(ROOT, "stacks", "tanstack-start", "scripts", "check-suspicious.ts");
 const FIXTURES = "cli/test/fixtures/suspicious-code";
 const FAIL = `${FIXTURES}/shell-rules/fail`;
 const OK = `${FIXTURES}/shell-rules/ok`;
 // The same three leave-outs as the kit's own scan in suspicious-code.test.mjs, and nothing else.
 const KIT_EXCLUDES = [FIXTURES, "cli/kit", "plugin/cli/kit/manifest.json"];
-
-function scan(root, ...flags) {
-  const r = spawnSync(process.execPath, [SCRIPT, root, ...flags], { cwd: ROOT, encoding: "utf8", env: safeEnv() });
-  return { status: r.status, out: r.stdout, err: r.stderr };
-}
 
 /** The findings a run printed, as "file:line rule", without repeats. */
 const found = (err) => [...new Set([...err.matchAll(/^(\S+):(\d+): (\S+): /gm)].map((m) => `${m[1]}:${m[2]} ${m[3]}`))].sort();
@@ -81,6 +76,17 @@ test("AC-882-4: WHEN the kit's own repo and the pack are scanned THEN both still
   assert.ok(found(open.err).some((h) => h.startsWith(`${FAIL}/eval.rb:2 `)), open.err);
 });
 
+test("AC-926-1: WHEN the scanner emits more than a pipe capture holds THEN the test receives every finding", () => {
+  const dir = tmp("onrails-suspicious-");
+  const name = `${"x".repeat(180)}.sh`;
+  const count = 6000;
+  const line = ["ev", 'al "$x"\n'].join("");
+  writeFileSync(join(dir, name), line.repeat(count));
+  const r = scan(dir);
+  assert.equal(r.status, 1);
+  assert.equal(found(r.err).length, count);
+});
+
 test("AC-882-4: WHEN each new rule's fixture is repeated into one line of 100 KB or more THEN the scan finishes in seconds, not minutes", () => {
   const dir = tmp("onrails-suspicious-");
   // The text comes from the fixtures, so this file holds none of the patterns itself. Newlines become blanks: one long line.
@@ -96,21 +102,44 @@ test("AC-882-4: WHEN each new rule's fixture is repeated into one line of 100 KB
   assert.ok(seconds < 5, `${seconds} s`);
 });
 
-test("AC-882-4: WHEN a file is 1 MB of blanks, newlines or tabs, or of one word and a blank, THEN each file is scanned in under a second", () => {
-  const dir = tmp("onrails-suspicious-");
-  const runs = { blanks: " ", newlines: "\n", tabs: "\t", "carriage-returns": "\r\n", "dots-and-blanks": ". ", "pipes-and-blanks": "| ", "slashes-and-blanks": "/* ", "parens-and-blanks": "( ", "pipes-to-a-shell": "|sh", "download-pipes": "curl |sh", "object-and-blanks": "module ", "name-and-slash": "require /" };
-  const unit = (name) => (name === "dots-and-blanks" ? "a. " : runs[name]);
+const SHELL_RUNS = { blanks: " ", newlines: "\n", tabs: "\t", "carriage-returns": "\r\n", "dots-and-blanks": "a. ", "pipes-and-blanks": "| ", "slashes-and-blanks": "/* ", "parens-and-blanks": "( ", "pipes-to-a-shell": "|sh", "download-pipes": "curl |sh", "object-and-blanks": "module ", "name-and-slash": "require /" };
+// Agentbox's 32 KiB CLI samples sometimes landed on the baseline's CPU tick. At 64 KiB
+// the adjusted pilot floor was 1.5 ms. Batched timings resolve about 42 µs per invocation.
+const SHELL_SMALL_BYTES = 64 * 1024;
+const SHELL_CPU_NOISE_FLOOR = 400;
+// With the baseline removed, the agentbox loaded runs peaked at 75.4x for real scans.
+// The pilot measured 342x mixed and 971x quadratic. A 160x limit leaves over 2x on each side.
+const SHELL_GROWTH_LIMIT = 160;
+
+function checkShellGrowth(name, ext, substitute) {
+  const seed = SHELL_RUNS[name];
+  const small = seed.repeat(Math.ceil(SHELL_SMALL_BYTES / seed.length));
+  const root = tmp("onrails-suspicious-");
+  const writeInput = (size, text) => {
+    const dir = join(root, size);
+    mkdirSync(dir);
+    writeFileSync(join(dir, `x.${ext}`), `${text}\n`);
+    return dir;
+  };
+  const inputs = {
+    small: writeInput("small", small),
+    large: writeInput("large", small.repeat(SCAN_SIZE_FACTOR)),
+    baseline: writeInput("baseline", "x"),
+  };
+  const times = measureCliGrowth(inputs, substitute, small.length + 1);
+  assertLinearGrowth(`${name} .${ext}`, times, SHELL_GROWTH_LIMIT, SHELL_CPU_NOISE_FLOOR);
+}
+
+test("AC-882-4: WHEN repeated shell and whitespace patterns grow 32x THEN the CLI stays within the CPU growth and time limits", () => {
   for (const ext of ["js", "sh", "rb", "pl"]) {
-    for (const name of Object.keys(runs)) {
-      const one = join(dir, `${name}-${ext}`);
-      mkdirSync(one);
-      const text = unit(name).repeat(Math.ceil(1_000_000 / unit(name).length));
-      writeFileSync(join(one, `x.${ext}`), `${text}\n`);
-      const start = Date.now();
-      scan(one);
-      const seconds = (Date.now() - start) / 1000;
-      assert.ok(seconds < 1, `${name} .${ext}: ${seconds} s`);
-    }
+    for (const name of Object.keys(SHELL_RUNS)) checkShellGrowth(name, ext);
+  }
+});
+
+test("AC-926-2: AC-882-4 accepts the real CLI scan of x.sh blanks and rejects quadratic and mixed substitutes", () => {
+  checkShellGrowth("blanks", "sh");
+  for (const mode of ["quadratic", "mixed"]) {
+    assert.throws(() => checkShellGrowth("blanks", "sh", mode), /blanks \.sh: CPU time grew/, mode);
   }
 });
 
