@@ -57,10 +57,15 @@ test("AC-847-3: WHEN no allow line is added or edited THEN the lane check says n
   assert.match(removed.stdout, /Lane: risky/, "taking an allow away still changes what a review has to see");
 });
 
-test("AC-847-3: WHEN the pull request has no patch to read for a code file THEN the lane check does not guess a lane", () => {
+test("AC-847-3: WHEN a changed text file has no patch to read THEN the lane check puts it in the risky lane", () => {
   const none = lane([["src/a.ts", 10, 5]]);
   assert.equal(none.status, 0);
-  assert.doesNotMatch(none.stdout, /Lane:/);
+  assert.match(none.stdout, /^Lane: risky\b.*src\/a\.ts/m, "the unread file is named");
+  assert.match(none.stdout, /pr-security/);
+  // #878: what has nothing to hide stays standard.
+  assert.doesNotMatch(lane([["docs/a.md", 10, 5]]).stdout, /Lane:/, "prose with no patch");
+  assert.doesNotMatch(lane([["img/a.png", 0, 0]]).stdout, /Lane:/, "a file with no changed lines");
+  assert.match(lane([["app/allowed-domains.txt", 3, 0]]).stdout, /^Lane: risky\b/m, "the domain list with no patch");
 });
 
 test("AC-847-3: WHEN coordinate reads the lane check THEN its step sends a risky lane to pr-security", () => {

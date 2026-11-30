@@ -11,7 +11,7 @@
 // docs/insights/ must be a record as `insights.mjs land --verify` takes it (its own recordProblem), read from GitHub
 // at the head (#408). A `suspicious-code-allow` line the pull request adds or removes, or a line it changes within
 // REACH lines above or below one, puts it in the risky lane (#847), and so does a change to allowed-domains.txt
-// (#871), but not a token named in prose (.md, .mdx, .txt, .rst: #869): the output gains a `Lane: risky` line, and the coordinator sends the pull request to `pr-security`.
+// (#871), and so does a changed text file with no patch to read (#878), but not a token named in prose (.md, .mdx, .txt, .rst: #869): the output gains a `Lane: risky` line, and the coordinator sends the pull request to `pr-security`.
 // The pull request comes from the API as data; none of its code runs.
 // Exit 0: every rule holds. 1: a rule is broken, the head moved, or GitHub's file list stops short of the pull
 // request (it lists at most 3000 files) on two reads in a row. 2: a usage or API error, or counts that don't add up
@@ -42,13 +42,19 @@ const isProse = ({ filename, previous_filename: was }) => PROSE.test(filename) &
 
 /** Where the pull request touches an allow, as "file: why", read from each file's patch (GitHub's own diff, with 3
  * lines of context): an allow line added or removed, a line changed within REACH lines above or below an allow in the
- * same hunk, or a change to the allowed-domains list. A file with no patch (binary, or too big for GitHub to show)
- * can't be read and adds nothing. */
+ * same hunk, or a change to the allowed-domains list. A text file with changed lines but no patch (too big for GitHub to
+ * show) can't be read, so it counts as risky (#878): the check fails closed. A prose file (the allowed-domains list
+ * aside) and a file with no changed lines (binary, empty, a pure rename or mode change) have nothing to hide and add nothing. */
 export function allowTouches(files) {
   const touches = [];
   for (const file of files) {
     const { filename, patch } = file;
-    if (typeof patch !== "string") continue;
+    if (typeof patch !== "string") {
+      const unread = (file.additions ?? 0) + (file.deletions ?? 0) > 0;
+      const listed = DOMAIN_LIST.test(filename) || DOMAIN_LIST.test(file.previous_filename ?? "");
+      if (unread && (listed || !isProse(file))) touches.push(`${filename}: changed text with no patch to read`);
+      continue;
+    }
     const lines = patch.split("\n");
     if ((DOMAIN_LIST.test(filename) || DOMAIN_LIST.test(file.previous_filename ?? "")) && lines.some((l) => l[0] === "+" || l[0] === "-")) touches.push(`${filename}: changes the allowed-domains list`);
     if (isProse(file)) continue;
