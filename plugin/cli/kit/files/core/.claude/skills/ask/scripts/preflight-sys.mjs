@@ -2,13 +2,15 @@
 // the person's own session has read this repo. preflight.mjs holds the probes and the output, preflight-layout.mjs
 // which folders are the repo before the read (#182), and preflight-owner.mjs who may write a folder (#232, #246).
 // The master copy is scripts/preflight-sys.mjs in the kit; sync-skills.mjs copies it next to each preflight.mjs.
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { accessSync, constants, existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, win32 } from "node:path";
+import { commandFor as trustedCommand } from "./command-for.mjs";
 import { othersCanWrite } from "./preflight-owner.mjs";
+import { cleanProbeEnv, quietSpawn, quietSpawnSync } from "./preflight-spawn.mjs";
 
 /** True for a regular file this process may start. On POSIX a file without its run bit is passed over, as the shell does. */
 function runnable(file, win) {
@@ -55,7 +57,7 @@ export function commandFor(cmd, args, { platform = process.platform, env = proce
 /** The environment every command starts with. */
 export function spawnEnv(platform, env) {
   // COREPACK_ENV_FILE=0: corepack's shim never reads a repo's .corepack.env, which can name its registry and turn off its key check.
-  const out = { ...env, COREPACK_ENV_FILE: "0" };
+  const out = { ...cleanProbeEnv(env), COREPACK_ENV_FILE: "0" };
   // A .cmd shim (pnpm, yarn) starts a bare `node`, and cmd.exe looks in the current folder first: the repo's node.cmd
   // or node.exe would run. This switch turns that search off for cmd.exe and the programs it starts.
   if (platform === "win32") out.NoDefaultCurrentDirectoryInExePath = "1";
@@ -66,7 +68,7 @@ export function spawnEnv(platform, env) {
 function stopTree(child, platform, env) {
   if (platform === "win32") {
     const taskkill = join(env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe");
-    spawnSync(taskkill, ["/pid", String(child.pid), "/T", "/F"], { env: spawnEnv(platform, env), windowsHide: true });
+    quietSpawnSync(taskkill, ["/pid", String(child.pid), "/T", "/F"], { env: spawnEnv(platform, env), windowsHide: true });
     return;
   }
   try {
@@ -89,7 +91,7 @@ function runCommand(cmd, args, { cwd, timeout = 15000, config = [], env: extra =
     let out = "";
     let settled = false;
     const finish = (result) => { if (!settled) { settled = true; clearTimeout(timer); done(result); } };
-    const child = start(how.file, how.args, { cwd, env: spawnEnv(platform, given), shell: false, windowsVerbatimArguments: how.verbatim,
+    const child = quietSpawn(start, how.file, how.args, { cwd, env: spawnEnv(platform, given), shell: false, windowsVerbatimArguments: how.verbatim,
       windowsHide: true, detached: !win, stdio: ["ignore", "pipe", "pipe"] });
     const timer = setTimeout(() => {
       // A version probe can start a self-install that outlives it: the whole tree goes, and the run ends now.
@@ -105,12 +107,26 @@ function runCommand(cmd, args, { cwd, timeout = 15000, config = [], env: extra =
   });
 }
 
+/** Returns bounded raw stdout and success, a PATH mismatch, or null on launch, timeout or overflow. */
+export function runIdentityProbe(cmd, args, cwd, { platform, env, run = quietSpawnSync }) {
+  const how = trustedCommand(cmd, args, { platform, cwd, matchPath: cmd === "gh", env: {
+    ...cleanProbeEnv(env), GH_DEBUG: "", GH_FORCE_TTY: "", GH_PROMPT_DISABLED: "1", NO_COLOR: "1",
+  } });
+  if (how.pathMismatch) return { pathMismatch: true };
+  if (!how.file) return null;
+  // Ignore stderr and discard even partial stdout when the read fails.
+  const result = run(how.file, how.args, { cwd, env: how.env, stdio: ["ignore", "pipe", "ignore"],
+    timeout: 5000, killSignal: "SIGKILL", maxBuffer: 1 << 20, windowsHide: true, windowsVerbatimArguments: how.verbatim });
+  return result.error || result.status === null ? null : { ok: result.status === 0, stdout: result.stdout };
+}
+
 /** The real session: commands with a timeout, a PATH lookup that runs nothing, and a round trip on 127.0.0.1. */
 export function realSys({ platform = process.platform, env = process.env, start = spawn } = {}) {
   return {
     env, node: process.versions.node, hostname: hostname(), platform, now: () => Date.now(),
     has: (cmd, extra = {}) => Boolean(onPath(cmd, platform, { ...env, ...extra })),
     run: (cmd, args = [], opts = {}) => runCommand(cmd, args, opts, { platform, env, start }),
+    identity: (cmd, args, cwd) => runIdentityProbe(cmd, args, cwd, { platform, env }),
     loopback: () => new Promise((done) => {
       const server = createServer((socket) => socket.end());
       const finish = (ok, detail) => { clearTimeout(timer); server.close(); done({ ok, detail }); };

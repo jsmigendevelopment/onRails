@@ -28,7 +28,8 @@ function main() {
 /** pr-size.mjs on pull request 9 with the files ([name, added, removed]) changed, in `dir`. */
 function pull({ files = [["src/a.ts", 200, 112]], labels = [], body = "Closes #5", args = ["9", "--repo", "acme/app", "--record", ...WHO], dir = main() } = {}) {
   const api = {
-    "repos/acme/app/pulls/9": { number: 9, body, labels: labels.map((name) => ({ name })), changed_files: files.length, base: { ref: "main", sha: git(dir, "rev-parse", "HEAD").trim() }, head: { sha: HEAD } },
+    "repos/acme/app": { owner: { login: "builder" } },
+    "repos/acme/app/pulls/9": { number: 9, user: { login: "builder" }, body, labels: labels.map((name) => ({ name })), changed_files: files.length, base: { ref: "main", sha: git(dir, "rev-parse", "HEAD").trim() }, head: { sha: HEAD } },
     "repos/acme/app/pulls/9/files": listed(files),
   };
   const fake = fakeGh(tmp("onrails-gh-"), api, { ONRAILS_NOW: NOW });

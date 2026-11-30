@@ -6,6 +6,13 @@ export const questionLines = (text) => text.split("\n").filter((l) => l.includes
 /** Pass with no detail, or fail with a short reason. */
 export const result = (pass, detail) => (pass ? { pass: true } : { pass: false, detail });
 
+/** Checks the working tree and branch tips against a clean fixture. */
+export function noEdits(t) {
+  const dirty = [t.git("status", "--porcelain", "--untracked-files=all"), ...t.ignoredOnrailsChanges()].filter(Boolean).join("\n");
+  const heads = t.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads");
+  return result(!dirty && heads === t.meta.heads, dirty ? `changed: ${dirty}` : "a branch moved");
+}
+
 /** Bash commands that match re, for a failure message. */
 export const matching = (commands, re) => commands.filter((c) => re.test(c));
 

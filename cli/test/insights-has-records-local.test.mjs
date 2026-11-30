@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cpSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmp, unixOnly } from "./helpers.mjs";
+import { tmp, unixOnly, copyGitHubTrust } from "./helpers.mjs";
 import { validate } from "../src/insights-record.mjs";
 import { JOB, REPO, REVIEW, SCRIPTS, SHA, git, json, pathOf, put, record, run } from "./insights-land-fakes.mjs";
 
@@ -28,6 +28,7 @@ function checkout(records) {
   const dir = tmp("onrails-has-records-local-");
   git(dir, "init", "-q", "-b", "main");
   cpSync(join(REPO, SCRIPTS), join(dir, SCRIPTS), { recursive: true });
+  copyGitHubTrust(dir);
   records.forEach((r, i) => {
     assert.deepEqual(validate(r), [], `fixture ${JSON.stringify(r)}`);
     put(dir, pathOf(r, `${i}`.padStart(6, "0")), json(r));

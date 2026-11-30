@@ -1,7 +1,7 @@
 // Shared file helpers. Paths inside manifests always use "/"; toNative turns them into
 // real paths for this OS, so the CLI works the same on Windows, macOS and Linux.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
 export function toNative(root, posixPath) {
@@ -45,8 +45,13 @@ export function walk(dir, skip = () => false) {
 export function pruneEmptyDirs(root, file) {
   let dir = dirname(file);
   while (relative(root, dir) && !relative(root, dir).startsWith("..")) {
-    if (readdirSync(dir).length) return;
-    rmdirSync(dir);
+    try {
+      if (realpathSync.native(dir) !== dir) return;
+      rmdirSync(dir);
+    } catch (error) {
+      if (["EEXIST", "ELOOP", "ENOENT", "ENOTDIR", "ENOTEMPTY"].includes(error.code)) return;
+      throw error;
+    }
     dir = dirname(dir);
   }
 }

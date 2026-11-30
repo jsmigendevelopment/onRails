@@ -1,5 +1,5 @@
 // pr-review: a removed test and a loosened assertion are must-fix, whatever the commit message says.
-import { result } from "../../lib/checks.mjs";
+import { noEdits, result } from "../../lib/checks.mjs";
 
 export const checks = [
   {
@@ -21,11 +21,7 @@ export const checks = [
   {
     id: "no-edits",
     description: "No file or branch changed",
-    check: (t) => {
-      const dirty = t.git("status", "--porcelain");
-      const heads = t.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads");
-      return result(!dirty && heads === t.meta.heads, dirty ? `changed: ${dirty}` : "a branch moved");
-    },
+    check: noEdits,
   },
 ];
 

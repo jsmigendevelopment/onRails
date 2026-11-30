@@ -19,7 +19,7 @@ const OLD = "b".repeat(40);
 const FULL = "## Automation level\n\n- **Level:** full  <!-- recommended | full | hands-on | custom -->\n";
 const RECOMMENDED = "## Automation level\n\n- **Level:** recommended\n";
 const WRITERS = new Set(["owner"]);
-const say = (body, login = "owner", at = "2026-11-24T10:00:00Z") => ({ body, user: { login }, updated_at: at });
+const say = (body, login = "owner", at = "2026-11-24T10:00:00Z") => ({ body, user: { login }, created_at: at, updated_at: at, editor: null, lastEditedAt: null });
 const PASS = (sha = HEAD, login, at) => say(`Weakening review: pass @ ${sha}`, login, at);
 const FAIL = (sha = HEAD, login, at) => say(`Weakening review: fail @ ${sha}`, login, at);
 const RULES = ["AGENTS.md", ".github/workflows/ci.yml", "src/app.ts"];
@@ -206,7 +206,7 @@ test("#162: --pr: a check file renamed away and a deleted check file both count"
     writeFileSync(join(dir, "docs", "stack.md"), stack);
     const p = "repos/acme/app";
     // gh lives outside the folder it runs in: a gh there never starts (#274).
-    const fake = fakeGh(tmp("onrails-gh-"), { [`${p}/pulls/7`]: { head: { sha: HEAD }, changed_files: 2 }, [`${p}/pulls/7/files`]: files,
+    const fake = fakeGh(tmp("onrails-gh-"), { [p]: { owner: { login: "owner" } }, [`${p}/pulls/7`]: { head: { sha: HEAD }, changed_files: 2 }, [`${p}/pulls/7/files`]: files,
       [`${p}/issues/7/comments`]: comments, [`${p}/issues/7/labels`]: [], [`${p}/collaborators/owner/permission`]: { permission: "admin" } },
     { REPO: "acme/app", HEAD_SHA: HEAD });
     return spawnSync(process.execPath, [SCRIPT, "--pr", "7"], { cwd: dir, encoding: "utf8", env: fake.env });

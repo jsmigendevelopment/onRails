@@ -15,7 +15,7 @@
 //
 // The coordinator carries records to main (#332), from its own checkout of main:
 //   harvest --pr <n> --repo <owner>/<name>   writes each valid insights line from the pull request's comments that
-//       isn't on disk yet. Only comments by gh's own account, or an account listed as "login:id" under [insights]
+//       isn't on disk yet. From trusted authors only, and only gh's own account, or an account listed as "login:id" under [insights]
 //       writers in docs/profile.toml, count, by the numeric user ID (#408): a comment whose login matches but whose ID
 //       doesn't is skipped and named. A line that fails validate, names another pull request or can't be a record
 //       file is skipped and named. A `check` line counts only from a comment that reports the run (#441): its first
@@ -38,10 +38,12 @@
 //   carry --pr <n> --from <reviewed sha> --to <merge sha>   carries a review across a clean merge of main:
 //       insights-carry.mjs says how.
 // Format and kinds: references/insights.md. Plain Node 22, no dependencies.
+import { isLogin } from "../../ask/scripts/trust.mjs";
+import { repoTrust, verifiedRecords } from "../../ask/scripts/github-records.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pages } from "./agent-files.mjs";
+import { gh, pages } from "./agent-files.mjs";
 import { carry, heldRecords, kindsAt, save } from "./insights-carry.mjs";
 import { LAND_USAGE, canonical, checkoutAt, land, ownAccount, parseLand, recordProblem } from "./insights-land.mjs";
 import { ASK_FILE, KINDS, LINE_START, VERSION, coerce, dayFolder, fileName, parseLine, runLine, toLine, validate, writeProblems } from "./insights-record.mjs";
@@ -240,7 +242,15 @@ function harvest(args) {
   if (!/^\d+$/.test(pr ?? "") || !/^[\w.-]+\/[\w.-]+$/.test(repo ?? "")) fail(2, "usage: insights.mjs harvest --pr <n> --repo <owner>/<name>");
   const root = gitRoot();
   const accounts = trustedAccounts(root);
-  for (const c of pages(`repos/${repo}/issues/${pr}/comments`)) {
+  const trust = repoTrust(repo, gh, root);
+  const comments = pages(`repos/${repo}/issues/${pr}/comments`);
+  const verified = verifiedRecords(comments, trust);
+  for (const c of comments) {
+    if (!verified.has(c)) {
+      const login = isLogin(c.user?.login) ? c.user.login : "an unknown account";
+      warn(`skipped outside comment from ${login} (not read)`);
+      continue;
+    }
     const body = String(c.body ?? "");
     const lines = [...body.matchAll(LINE)];
     const opened = body.split(LINE_START).length - 1;

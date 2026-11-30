@@ -3,7 +3,7 @@
 // installed (through cli/) and once without, then deterministic checks read the transcript
 // and the files. `node evals/run.mjs --help` lists the flags; evals/README.md explains it.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -17,6 +17,8 @@ const EVALS = dirname(fileURLToPath(import.meta.url));
 const REPO = join(EVALS, "..");
 const CLI = join(REPO, "cli", "bin", "cli.mjs");
 const KIT_MANIFEST = join(REPO, "cli", "kit", "manifest.json");
+const TRUST_IGNORE = ".onrails/.gitignore";
+const TRUST_RULE = "/trust.local.json\n";
 
 async function loadScenarios(dir, only) {
   const names = readdirSync(dir).filter((n) => statSync(join(dir, n)).isDirectory()).sort();
@@ -42,14 +44,33 @@ function kitVersion({ dryRun }) {
   return JSON.parse(readFileSync(join(REPO, "cli", "package.json"), "utf8")).version;
 }
 
+function hasInstalledTrustIgnore(dir) {
+  const file = join(dir, TRUST_IGNORE);
+  return lstatSync(join(dir, ".onrails"), { throwIfNoEntry: false })?.isDirectory()
+    && lstatSync(file, { throwIfNoEntry: false })?.isFile()
+    && readFileSync(file, "utf8") === TRUST_RULE;
+}
+
 // Installs the kit the way a person would, then hides its files from git, so the
 // fixture's history, diffs and `git status` match the run without the kit.
 function installKit(repoDir, home) {
+  const hadTrustIgnore = existsSync(join(repoDir, TRUST_IGNORE));
   const r = spawnSync(process.execPath, [CLI, "init", repoDir, "--no-start"], { encoding: "utf8", env: { ...process.env, HOME: home, USERPROFILE: home } });
   if (r.status !== 0) throw new Error(`onrails init failed: ${r.stderr || r.stdout}`);
   const manifest = JSON.parse(readFileSync(join(repoDir, ".onrails.json"), "utf8"));
-  const paths = [".onrails.json", ...Object.keys(manifest.files ?? {})].map((p) => `/${p}`);
-  appendFileSync(join(repoDir, ".git", "info", "exclude"), "\n" + paths.join("\n") + "\n");
+  const paths = [".onrails.json", ...Object.keys(manifest.files ?? {})];
+  const installedTrustIgnore = !hadTrustIgnore && hasInstalledTrustIgnore(repoDir);
+  if (installedTrustIgnore) paths.push(TRUST_IGNORE);
+  appendFileSync(join(repoDir, ".git", "info", "exclude"), "\n" + paths.map((p) => `/${p}`).join("\n") + "\n");
+  return installedTrustIgnore;
+}
+
+// Checks that forbid edits must see changes hidden by the fixture's Git ignore rules.
+function ignoredOnrailsChanges(dir, installedTrustIgnore) {
+  const ignored = git(dir, "ls-files", "--others", "--ignored", "--exclude-standard", "--", ".onrails")
+    .split("\n").filter((path) => path && !(installedTrustIgnore && path === TRUST_IGNORE));
+  if (installedTrustIgnore && !hasInstalledTrustIgnore(dir)) ignored.push(TRUST_IGNORE);
+  return ignored;
 }
 
 async function runChecks(scenario, ctx) {
@@ -74,7 +95,7 @@ async function runArm(scenario, arm, cliOpts, tmp) {
   mkdirSync(repoDir, { recursive: true });
   mkdirSync(home, { recursive: true });
   const meta = (await scenario.build(repoDir, { root: armDir })) ?? {};
-  if (arm === "with") installKit(repoDir, home);
+  const installedTrustIgnore = arm === "with" && installKit(repoDir, home);
   const before = new Set(listFiles(repoDir));
   const run = await runClaude({
     bin: opts.claude, cwd: repoDir, prompt: scenario.prompt, timeoutSec: opts.timeoutSec, followUps: scenario.followUps,
@@ -87,6 +108,7 @@ async function runArm(scenario, arm, cliOpts, tmp) {
     read: (p) => readText(repoDir, p),
     exists: (p) => existsSync(join(repoDir, p)),
     git: (...args) => git(repoDir, ...args),
+    ignoredOnrailsChanges: () => ignoredOnrailsChanges(repoDir, installedTrustIgnore),
     newFiles: () => listFiles(repoDir).filter((p) => !before.has(p)),
   };
   const checks = await runChecks(scenario, ctx);

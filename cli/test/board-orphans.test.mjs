@@ -13,11 +13,11 @@ const BOARD = join(REPO, ".agents/skills/coordinate/scripts/board.mjs");
 const ORPHANS = join(REPO, ".agents/skills/coordinate/scripts/orphans.mjs");
 const NOW = "2026-11-27T12:00:00Z";
 
-// gh's `comments` carry authorAssociation; only the repo's own people count (round 1 of the review on #395).
-const comment = (createdAt, body, authorAssociation = "MEMBER") => ({ author: { login: "me" }, authorAssociation, createdAt, body });
+// GitHub supplies authorAssociation, even though the repository owner and approved accounts determine trust.
+const comment = (createdAt, body, authorAssociation = "MEMBER") => ({ author: { login: authorAssociation === "NONE" ? "unapproved" : "me" }, authorAssociation, createdAt, body, editor: null, lastEditedAt: null });
 const claim = (n, at, extra = "") => comment(at, `Claimed by builder-${n} at ${at.slice(0, 16).replace("T", " ")} UTC · branch feat/${n}-work${extra}`);
 const gotIt = (at) => comment(at, "Got it · builder · My reading: build the issue as written.");
-const issue = (number, labels, comments, more = {}) => ({ number, title: `Issue ${number}`, url: `https://github.com/acme/app/issues/${number}`, labels: labels.map((name) => ({ name })), updatedAt: NOW, body: "", comments, ...more });
+const issue = (number, labels, comments, more = {}) => ({ number, title: `Issue ${number}`, url: `https://github.com/acme/app/issues/${number}`, labels: labels.map((name) => ({ name })), updatedAt: NOW, body: "", comments, editor: null, lastEditedAt: null, ...more });
 const HANDOFF_10 = "Handoff · main thread → docs thread · check by 2026-11-27 10:00 UTC\n\nOwner's words: \"Tidy the README.\"";
 
 // What the sweep fetched. #7 is a stale claim, #10 a handoff comment with no receipt past its check-by time.
@@ -28,17 +28,18 @@ const ISSUES = [
   issue(8, ["status:in-progress"], [claim(8, "2026-11-27T08:00:00Z"), gotIt("2026-11-27T08:05:00Z")]),
   issue(9, ["status:in-progress"], [claim(9, "2026-11-27T11:00:00Z", " · check by 2026-11-27 13:00 UTC")]),
   issue(10, [], [comment("2026-11-27T09:00:00Z", HANDOFF_10)]),
-  issue(11, ["handoff"], [gotIt("2026-11-27T10:10:00Z")], { createdAt: "2026-11-27T10:00:00Z", body: "Handoff · main → design · check by 2026-11-27 11:00 UTC\n\nOwner's words: \"Darker.\"" }),
+  issue(11, ["handoff"], [gotIt("2026-11-27T10:10:00Z")], { author: { login: "acme" }, createdAt: "2026-11-27T10:00:00Z", body: "Handoff · main → design · check by 2026-11-27 11:00 UTC\n\nOwner's words: \"Darker.\"" }),
   issue(12, ["status:in-progress"], [claim(12, "2026-11-27T06:00:00Z"), gotIt("2026-11-27T06:05:00Z")]),
   issue(13, ["status:in-progress"], [claim(13, "2026-11-27T11:00:00Z")]),
 ];
-const PRS = [{ number: 40, title: "Issue 12", url: "https://github.com/acme/app/pull/40", headRefName: "feat/12-work", labels: [], isDraft: false, updatedAt: "2026-11-27T07:00:00Z" }];
+const PRS = [{ number: 40, title: "Issue 12", url: "https://github.com/acme/app/pull/40", headRefName: "feat/12-work", author: { login: "me" }, labels: [], isDraft: false, updatedAt: "2026-11-27T07:00:00Z" }];
 
 /** A git repo whose claimed branches have their last commits at the given times, and the sweep's two lists. */
-function project() {
+function project(remote = "https://github.com/acme/app") {
   const dir = tmp("onrails-orphans-");
   const git = (args, date) => execFileSync("git", ["-C", dir, ...args], { env: safeEnv({ GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }) });
   git(["init", "-q", "-b", "main"]);
+  git(["remote", "add", "origin", remote]);
   git(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "start"], "2026-11-27T05:00:00Z");
   for (const [n, at] of [[7, "2026-11-27T09:00:00Z"], [8, "2026-11-27T11:30:00Z"], [12, "2026-11-27T06:30:00Z"]]) {
     git(["checkout", "-q", "-b", `feat/${n}-work`, "main"]);
@@ -51,7 +52,7 @@ function project() {
 }
 
 const run = (dir, script, args, now = NOW) => {
-  const r = spawnSync(process.execPath, [script, ...args], { cwd: dir, encoding: "utf8", env: safeEnv({ HOME: dir, USERPROFILE: dir, CLAUDE_PROJECT_DIR: "", ONRAILS_NOW: now, TZ: "UTC" }) });
+  const r = spawnSync(process.execPath, [script, ...args], { cwd: dir, encoding: "utf8", env: safeEnv({ HOME: dir, USERPROFILE: dir, CLAUDE_PROJECT_DIR: "", ONRAILS_NOW: now, ONRAILS_TRUSTED_ACCOUNTS: "me", TZ: "UTC" }) });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   return r.stdout;
 };
@@ -137,7 +138,7 @@ test("AC-112-3: WHEN a check-by time isn't a real time or isn't UTC THEN the rec
 
 test("AC-112-6: WHEN a claim's pull request is on another branch for the same issue, or the claim has leading spaces THEN the script reads it as the board does", () => {
   const dir = project();
-  const pr = { number: 41, title: "Issue 8", url: "https://github.com/acme/app/pull/41", headRefName: "feat/8-work-v2", labels: [], isDraft: false, updatedAt: NOW };
+  const pr = { number: 41, title: "Issue 8", url: "https://github.com/acme/app/pull/41", headRefName: "feat/8-work-v2", author: { login: "me" }, labels: [], isDraft: false, updatedAt: NOW };
   assert.deepEqual(orphansOf(dir, [claimed(8, "feat/8-old")], { prs: [pr] }), [], "#8 is in review");
   const spaced = issue(7, ["status:in-progress"], [comment("2026-11-27T08:00:00Z", "  \nClaimed by builder at 2026-11-27 08:00 UTC · branch feat/7-work"), gotIt("2026-11-27T08:05:00Z")]);
   assert.deepEqual(kinds(orphansOf(dir, [spaced])), [[7, "stale-claim"]]);
@@ -158,7 +159,7 @@ const bodyHandoff = (n, login, more = {}) => issue(n, [], [], { author: { login 
 
 test("AC-397-2: WHEN an open issue's body starts with `Handoff ·` and has no label THEN the sweep lists it once past its check-by time", () => {
   const dir = project();
-  // #8's claim is by "me", a MEMBER, so "me" is one of the repo's people; "stranger" never commented as one.
+  // "me" is an approved account. "stranger" is unapproved.
   const issues = [bodyHandoff(16, "me"), claimed(8, "feat/8-work"), bodyHandoff(17, "stranger")];
   assert.deepEqual(kinds(orphansOf(dir, issues, { now: "2026-11-27T09:30:00Z" })), [], "before its check-by time");
   assert.deepEqual(kinds(orphansOf(dir, issues)), [[16, "no-receipt"]], "once, and not the stranger's");
@@ -185,14 +186,14 @@ test("AC-445-2: WHEN an issue's url is an API url THEN its owner is read from th
 
 test("AC-397-3: WHEN comments come from REST with `created_at` THEN a real receipt counts", () => {
   const dir = project();
-  const rest = (created_at, body) => ({ user: { login: "me" }, author_association: "MEMBER", created_at, body });
+  const rest = (created_at, body) => ({ user: { login: "me" }, author_association: "MEMBER", created_at, body, editor: null, lastEditedAt: null });
   const handoff = rest("2026-11-27T09:00:00Z", HANDOFF_10);
   assert.deepEqual(orphansOf(dir, [issue(18, [], [handoff, rest("2026-11-27T09:30:00Z", "Got it · docs thread · My reading: tidy it.")])]), [], "the receipt is after the record");
   const found = orphansOf(dir, [issue(18, [], [handoff])]);
   assert.deepEqual(kinds(found), [[18, "no-receipt"]]);
   assert.equal(found[0].since, Date.parse("2026-11-27T10:00:00Z"));
   // A labelled issue from REST with no check-by: due 2 hours after its created_at, not its updatedAt.
-  const labelled = issue(19, ["handoff"], [], { created_at: "2026-11-27T09:00:00Z", body: "Handoff · a → b\n\nOwner's words: \"x\"" });
+  const labelled = issue(19, ["handoff"], [], { user: { login: "acme" }, created_at: "2026-11-27T09:00:00Z", body: "Handoff · a → b\n\nOwner's words: \"x\"" });
   assert.deepEqual(kinds(orphansOf(dir, [labelled])), [[19, "no-receipt"]]);
 });
 
@@ -210,8 +211,56 @@ test("#397 item 4: WHEN a claim names a branch git accepts THEN a non-ASCII name
 
 test("#397 item 5: WHEN a fork's pull request is on a `feat/<n>-` branch THEN issue n's stale claim still shows", () => {
   const dir = project();
-  const fork = (headRefName) => ({ number: 42, title: "From a fork", url: "https://github.com/acme/app/pull/42", headRefName, isCrossRepository: true, labels: [], isDraft: false, updatedAt: NOW });
+  const fork = (headRefName) => ({ number: 42, title: "From a fork", url: "https://github.com/acme/app/pull/42", headRefName, author: { login: "me" }, isCrossRepository: true, labels: [], isDraft: false, updatedAt: NOW });
   const stale = issue(7, ["status:in-progress"], [claimOn("feat/7-work", "2026-11-27T08:00:00Z"), gotIt("2026-11-27T08:05:00Z")]);
   for (const head of ["feat/7-work", "feat/7-other"]) assert.deepEqual(kinds(orphansOf(dir, [stale], { prs: [fork(head)] })), [[7, "stale-claim"]], head);
   assert.deepEqual(orphansOf(dir, [stale], { prs: [{ ...fork("feat/7-work"), isCrossRepository: false }] }), [], "this repo's own pull request");
+});
+
+test("AC-954-1: an unapproved collaborator's receipt leaves the owner handoff waiting on the sweep and board", () => {
+  const dir = project();
+  const handoff = { ...comment("2026-11-27T09:00:00Z", HANDOFF_10, "OWNER"), author: { login: "acme" } };
+  const receipt = { ...gotIt("2026-11-27T09:30:00Z"), authorAssociation: "COLLABORATOR", author: { login: "outside-writer" } };
+  const row = issue(954, [], [handoff, receipt]);
+  const found = orphansOf(dir, [row]);
+  const board = run(dir, BOARD, ["render", "--project", "app", "--github", "case-issues.json", "--print"]);
+  assert.deepEqual(kinds(found), [[954, "no-receipt"]]);
+  assert.match(section(board, "⏳ Waiting on your decision"), /#954\b.*no `Got it ·` receipt/);
+});
+
+test("AC-954-2: an outside issue opener cannot make a handoff by getting the handoff label", () => {
+  const dir = project();
+  const outside = bodyHandoff(954, "outside-writer", { labels: [{ name: "handoff" }] });
+  const owner = bodyHandoff(955, "acme", { labels: [{ name: "handoff" }] });
+  assert.deepEqual(kinds(orphansOf(dir, [outside, owner])), [[955, "no-receipt"]]);
+});
+
+test("#968: an outside or unverified edit cannot turn a comment into an orphan receipt", () => {
+  const dir = project();
+  const handoff = comment("2026-11-27T09:00:00Z", HANDOFF_10);
+  const receipt = gotIt("2026-11-27T09:30:00Z");
+  const edit = { lastEditedAt: "2026-11-27T10:00:00Z" };
+  for (const editor of [undefined, { login: "outside-writer" }]) {
+    const row = issue(954, [], [handoff, { ...receipt, ...edit, editor: undefined, lastEditedBy: editor }]);
+    assert.deepEqual(kinds(orphansOf(dir, [row])), [[954, "no-receipt"]]);
+  }
+  const answered = issue(954, [], [handoff, { ...receipt, ...edit, editor: undefined, lastEditedBy: { login: "acme" } }]);
+  assert.deepEqual(orphansOf(dir, [answered]), []);
+});
+
+test("#968: GitHub origin spellings identify the owner without an explicit approval", () => {
+  for (const remote of ["https://github.com/AcMe/app.git", "git@github.com:AcMe/app.git", "ssh://git@github.com/AcMe/app.git"]) {
+    const dir = project(remote);
+    const row = bodyHandoff(954, "acme");
+    assert.deepEqual(kinds(orphansOf(dir, [row])), [[954, "no-receipt"]], remote);
+  }
+});
+
+test("#968: the board associates an approved fork PR with its issue", () => {
+  const dir = project();
+  const row = issue(12, [], [], { author: { login: "acme" } });
+  writeFileSync(join(dir, "issues.json"), JSON.stringify([row]));
+  writeFileSync(join(dir, "prs.json"), JSON.stringify([{ ...PRS[0], isCrossRepository: true }]));
+  const board = run(dir, BOARD, ["render", "--project", "app", ...lists, "--print"]);
+  assert.match(section(board, "🔍 In review"), /#12\b[^\n]*#40\b/);
 });

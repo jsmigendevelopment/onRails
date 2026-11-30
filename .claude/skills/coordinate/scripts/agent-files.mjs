@@ -3,13 +3,14 @@
 // hasn't removed .github/workflows/agent-files.yml yet runs it there too (`--pr`). A pull request that changes the
 // agents' rules, check code or the automation level needs, on Recommended and Hands-on, the
 // `human-approved` label. On Full automation the label doesn't count (agents share the owner's login,
-// so it proves nothing, #103): only the weakening review does, a comment from someone with write access
+// so it proves nothing, #103): only the weakening review does, a comment from a trusted account with write access
 // that is the line
 //   Weakening review: pass @ <full head sha>
 // `gate` also takes that line at an earlier commit when the head is only clean merges of origin/main on top of it, each
 // proved as `insights.mjs carry` proves one, in the checkout this file is in (#478).
 // On every level, a writer's fail at the head refuses first, whatever the labels say. A fail that is
 // there when the guard decides beats every pass; one deleted, or edited to drop the fail line, doesn't.
+// A verdict at that commit whose edit cannot be verified also refuses.
 // `gate` runs this file from the default branch, as does a workflow not yet removed, and reads the level from
 // docs/stack.md there, so a pull request can't change either. The pull request's files, labels and comments are read
 // through the API as data; none of its code runs.
@@ -25,10 +26,12 @@
 //        (--packages maps each package.json path to { "base": text, "head": text }; null is a side without the file)
 //        verify-run --runs <json> [the flags above, for the live decision]
 // Exit 0 passes, 1 fails. No dependencies.
+import { gateComments, repoTrust } from "../../ask/scripts/github-records.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { automationLevel } from "./automation-level.mjs";
 import { commandFor } from "./command-for.mjs";
 
 /** Paths that change the agents' rules, the checks, or the automation level the guard reads. */
@@ -131,7 +134,7 @@ const READ = new Set(["read", "triage", "none"]);
 const CONTROL = new RegExp("[\\u0000-\\u001f\\u007f]");
 
 /** The automation level in a docs/stack.md text: "- **Level:** full". Recommended when it's missing. */
-export const level = (stack = "") => stack.match(/\*\*Level:\*\*\s*`?([a-z-]+)/i)?.[1].toLowerCase() ?? "recommended";
+export const level = (stack = "") => automationLevel(stack) ?? "recommended";
 
 /** Every path a pull request touches, from the API's file list: a rename counts both names. */
 export const changedPaths = (files) => files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean));
@@ -158,7 +161,7 @@ export function headVerdict(comments, head, trusted) {
 }
 
 /** Pass or fail, and why. `unchecked` maps a voter whose access got no answer to why. */
-export function decide({ changed = [], labels = [], stack = "", comments = [], head = "", trusted = new Set(), unchecked = new Map(), expected = null, total = null, modules = [], packages = {}, deleted = [] }) {
+export function decide({ changed = [], labels = [], stack = "", comments = [], withheld = [], head = "", trusted = new Set(), unchecked = new Map(), expected = null, total = null, modules = [], packages = {}, deleted = [] }) {
   if (expected && head && expected !== head) return { pass: false, why: `The pull request's head moved from ${expected} to ${head}. The run for the new head decides.` };
   if (total !== null && (total > MAX_FILES || total > changed.length)) {
     return { pass: false, why: `The pull request changes ${total} files, and the API listed ${changed.length} (it stops at ${MAX_FILES}). The guard can't see them all, so it fails. Split the pull request.` };
@@ -167,6 +170,9 @@ export function decide({ changed = [], labels = [], stack = "", comments = [], h
   if (odd.length) return { pass: false, why: `A file name has a control character or a line break: ${odd.map((p) => JSON.stringify(p)).join(", ")}. Rename it.` };
   const rules = [...new Set([...changed.filter(isProtected), ...modules.map((p) => `${p} (a submodule)`), ...packageChanges(changed, packages), ...deleted])];
   if (!rules.length) return { pass: true, why: "no agent rule, check or level files changed" };
+  if (withheld.some((c) => verdictOf(c.body, head))) {
+    return { pass: false, why: `Can't verify an edited verdict at ${head}. The guard will need a verified editor for the Weakening review: pass or fail line.` };
+  }
   const full = level(stack) === "full";
   const blocked = comments.find((c) => unchecked.has(c.user?.login) && verdictOf(c.body, head) === "fail");
   if (blocked) return { pass: false, why: `${unchecked.get(blocked.user.login)}. The guard fails until GitHub answers: a fail is never dropped.` };
@@ -176,7 +182,7 @@ export function decide({ changed = [], labels = [], stack = "", comments = [], h
   }
   if (full && verdict === "pass") return { pass: true, why: `the weakening review passed at ${head}` };
   if (!full && labels.includes("human-approved")) return { pass: true, why: "the human-approved label" };
-  const need = full ? `a "Weakening review: pass @ ${head || "<head sha>"}" comment from someone with write access (Full automation: the label doesn't count)`
+  const need = full ? `a "Weakening review: pass @ ${head || "<head sha>"}" comment from a trusted account with write access (Full automation: the label doesn't count)`
     : "the human-approved label";
   // `need` marks the one refusal a carried pass can lift (#478): Full, and no verdict at this commit.
   return { pass: false, need: full, why: `These files change the agents' rules or checks, or delete tests, and need ${need}:\n${rules.join("\n")}` };
@@ -349,12 +355,13 @@ function fromApi(repo, pr, expected, stackText) {
   const stack = stackText ?? (existsSync("docs/stack.md") ? readFileSync("docs/stack.md", "utf8") : "");
   const deleted = deletedTests(files);
   const watched = modules.length || deleted.length || changed.some(isProtected) || packageChanges(changed, packages).length;
-  const comments = watched ? pages(`repos/${repo}/issues/${pr}/comments`) : [];
+  const fetched = watched ? pages(`repos/${repo}/issues/${pr}/comments`) : [];
+  const { comments, withheld } = gateComments(fetched, fetched.length ? repoTrust(repo, gh) : null,
+    (body) => body.search(PASS_LINE) >= 0 || body.search(FAIL_LINE) >= 0);
   const labels = pages(`repos/${repo}/issues/${pr}/labels`).map((l) => l.name);
-  // An unchecked voter's pass is dropped; its fail fails the guard (decide, above).
   const voters = [...new Set(comments.filter((c) => verdictOf(c.body, head)).map((c) => c.user?.login).filter(Boolean))];
   const { writers: trusted, unchecked } = access(repo, voters);
-  return { changed, modules, packages, deleted, stack, comments, head, labels, trusted, unchecked, expected: expected || null, total: pull.changed_files };
+  return { changed, modules, packages, deleted, stack, comments, withheld, head, labels, trusted, unchecked, expected: expected || null, total: pull.changed_files };
 }
 
 /** The head's agent-files check runs, each with the .yml file and event that made it. */

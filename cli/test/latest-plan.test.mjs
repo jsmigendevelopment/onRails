@@ -3,16 +3,17 @@
 // test needs GitHub; the registry is a fake on 127.0.0.1, and no test runs `npx onrails@latest update`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { cpSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { openUpdateIssue, openUpdatePr, plan, settings } from "../../scripts/latest.mjs";
-import { put, tmp } from "./helpers.mjs";
+import { execFileSync, spawnSync } from "./child.mjs";
+import { nodeOnly, put, safeEnv, tmp } from "./helpers.mjs";
 import { SCRIPT, project, registry, run } from "./latest-fakes.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const FULL = "- **Level:** full\n";
-const pr = (ref) => ({ number: 1, head: { ref } });
+const pr = (ref) => ({ number: 1, user: { login: "owner" }, head: { ref } });
 const base = { latest: "0.8.0", kit: "0.7.1", level: "full", onFull: "pr", prs: [], issues: [] };
 
 test("AC-698-1: WHEN the repo is on Full and a minor or patch release is out THEN the plan is one update pull request", () => {
@@ -88,7 +89,7 @@ async function planWith(prs, { version = "0.8.0", profile, stack = FULL, issues 
     if (prs !== undefined) put(dir, "prs.json", text(prs));
     if (issues !== undefined) put(dir, "issues.json", text(issues));
     const args = ["plan", "--prs", join(dir, "prs.json"), ...(issues === undefined ? [] : ["--issues", join(dir, "issues.json")])];
-    const out = await run(join(dir, SCRIPT), args, { dir, home, reg });
+    const out = await run(join(dir, SCRIPT), args, { dir, home, reg, env: { ONRAILS_TRUSTED_ACCOUNTS: "owner" } });
     return { ...out, json: out.stdout ? JSON.parse(out.stdout) : null };
   } finally {
     await reg.close();
@@ -100,8 +101,8 @@ test("AC-698-1: the plan command reads the level from docs/stack.md and the open
   assert.deepEqual([first.status, first.json], [0, { action: "pr", version: "0.8.0", bump: "minor", fyi: false }]);
   const second = await planWith([pr("chore/4-update-onrails")]);
   assert.deepEqual([second.json.action, second.json.pr], ["wait", "chore/4-update-onrails"]);
-  assert.equal((await planWith([], { issues: [{ number: 9, title: "Update onRails to 0.8.0" }] })).json.action, "wait");
-  assert.equal((await planWith([], { issues: [{ number: 9, title: "Something else" }] })).json.action, "pr");
+  assert.equal((await planWith([], { issues: [{ number: 9, user: { login: "owner" }, editor: null, lastEditedAt: null, title: "Update onRails to 0.8.0" }] })).json.action, "wait");
+  assert.equal((await planWith([], { issues: [{ number: 9, user: { login: "owner" }, editor: null, lastEditedAt: null, title: "Something else" }] })).json.action, "pr");
 });
 
 test("AC-698-1: the plan command reads gh's --paginate --slurp output (a list of pages) as one list", async () => {
@@ -163,4 +164,75 @@ test("AC-698-1: the update skill's pull request steps run the CLI from a temp fo
   assert.match(section, /Closes #<n>/);
   assert.match(section, /never (?:cut a release|bump)/i);
   assert.match(text.trimEnd().split("\n").at(-1), /^Claude Code can't reload a running session's plugins itself, so end with this line, word for word: "Last step: /);
+});
+
+test("#954: the cached update plan counts only open records from trusted authors", () => {
+  const dir = project({ stack: FULL });
+  const home = tmp("onrails-home-");
+  execFileSync("git", ["init", "-q"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: safeEnv() });
+  execFileSync("git", ["remote", "add", "origin", "https://github.com/owner/app.git"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: safeEnv() });
+  const now = "2026-11-30T02:40:00Z";
+  put(home, ".onrails/latest.json", JSON.stringify({ checkedAt: now, latest: "0.8.0" }));
+  const outside = { login: "outside-writer" };
+  put(dir, "prs.json", JSON.stringify([{ ...pr("chore/4-update-onrails"), user: outside }]));
+  const issue = { number: 9, title: "Update onRails to 0.8.0", editor: null, lastEditedAt: null };
+  const runPlan = (user) => {
+    put(dir, "issues.json", JSON.stringify([{ ...issue, user }]));
+    const args = ["plan", "--prs", "prs.json", "--issues", "issues.json"];
+    const env = safeEnv({ HOME: home, USERPROFILE: home, ONRAILS_NOW: now, ONRAILS_TRUSTED_ACCOUNTS: "owner" });
+    const r = spawnSync(process.execPath, [join(dir, SCRIPT), ...args], { cwd: dir, encoding: "utf8", env });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  assert.equal(runPlan(outside).action, "pr");
+  assert.equal(runPlan({ login: "owner" }).issue, 9);
+});
+
+function cachedPlan(dir, script, prs, extra = {}) {
+  const home = tmp("onrails-home-");
+  const now = "2026-11-30T02:40:00Z";
+  put(home, ".onrails/latest.json", JSON.stringify({ checkedAt: now, latest: "0.8.0" }));
+  put(dir, "prs.json", JSON.stringify(prs));
+  const env = safeEnv({ HOME: home, USERPROFILE: home, ONRAILS_NOW: now, ONRAILS_TRUSTED_ACCOUNTS: "", ...extra });
+  const r = spawnSync(process.execPath, [script, "plan", "--prs", "prs.json"], { cwd: dir, env, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+test("#968: latest still waits on an existing owner update PR when origin or Git is unavailable", () => {
+  const dir = project({ stack: FULL });
+  const prs = [pr("chore/4-update-onrails")];
+  const script = join(dir, SCRIPT);
+  assert.equal(cachedPlan(dir, script, prs).action, "wait");
+  execFileSync("git", ["init", "-q"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: safeEnv() });
+  execFileSync("git", ["remote", "add", "origin", "https://github.com/owner/app.git"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: safeEnv() });
+  assert.equal(cachedPlan(dir, script, prs, { PATH: nodeOnly() }).action, "wait");
+});
+
+test("#968 round 2: without Git an unverified PR branch cannot identify an update", () => {
+  const dir = project({ stack: FULL });
+  const script = join(dir, SCRIPT);
+  const noGit = { PATH: nodeOnly() };
+  const outside = { login: "outside-writer" };
+  for (const ref of ["chore/4-update-onrails", "feat/5-work"]) {
+    assert.deepEqual(cachedPlan(dir, script, [{ ...pr(ref), user: outside }], noGit),
+      { action: "wait", version: "0.8.0", bump: "minor", fyi: false });
+  }
+  const own = pr("chore/7-update-onrails");
+  const approved = cachedPlan(dir, script, [own], { ...noGit, ONRAILS_TRUSTED_ACCOUNTS: "owner" });
+  assert.equal(approved.pr, own.head.ref);
+});
+
+test("#968: latest runs both in a clean CLI source tree and in the bundle", () => {
+  const cwd = project({ stack: FULL });
+  const helper = ".agents/skills/ask/scripts";
+  for (const [entry, helpers] of [
+    ["cli/src/latest.mjs", helper],
+    ["src/latest.mjs", 'kit/files/core/' + helper],
+  ]) {
+    const tree = tmp("onrails-latest-layout-");
+    put(tree, entry, readFileSync(join(REPO, "cli/src/latest.mjs")));
+    cpSync(join(REPO, helper), join(tree, helpers), { recursive: true });
+    assert.equal(cachedPlan(cwd, join(tree, entry), []).action, "pr", entry);
+  }
 });

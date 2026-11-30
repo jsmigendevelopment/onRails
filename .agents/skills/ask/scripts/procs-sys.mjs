@@ -65,10 +65,12 @@ export function realSys({ platform = process.platform, run, fullPath = false } =
     // A bare git is looked up from the spawn's working folder (a relative PATH entry; on Windows that folder first),
     // so it gets -C and runs from the current folder: never one a repo in the index commits. A full path run takes
     // the folder as its working folder instead, so only plain words reach cmd.exe for a Windows .cmd git (#215).
-    git(dir, args) {
+    git(dir, args, { icasePaths = false, noReplaceObjects = false, raw = false } = {}) {
       const where = fullPath ? { cwd: dir } : {};
-      const r = run("git", fullPath ? args : ["-C", dir, ...args], { ...where, encoding: "utf8", timeout: 15000, windowsHide: true });
-      return r.error || r.status !== 0 ? null : r.stdout.trim();
+      const flags = [...(noReplaceObjects ? ["--no-replace-objects"] : []), ...(icasePaths ? ["--icase-pathspecs"] : [])];
+      const argv = [...(fullPath ? [] : ["-C", dir]), ...flags, ...args];
+      const r = run("git", argv, { ...where, encoding: "utf8", timeout: 15000, windowsHide: true });
+      return r.error || r.status !== 0 ? null : raw ? r.stdout : r.stdout.trim();
     },
     info: (pids) => (platform === "win32" ? windowsInfo(snapshot(), pids) : posixInfo(out, pids)),
     table: () => (platform === "win32" ? snapshot()?.map(({ pid, ppid, args }) => ({ pid, ppid, pgid: null, args })) ?? null : posixTable(out)),

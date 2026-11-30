@@ -3,14 +3,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/own-branch.mjs", import.meta.url));
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const HEAD = "c".repeat(40);
-const say = (body, login = "builder") => ({ body, user: login && { login } });
+const say = (body, login = "builder") => ({ body, user: login && { login }, editor: null, lastEditedAt: null });
 const CLAIM = (branch, login) => say(`Claimed by the loop at 2026-11-26T09:10Z · branch ${branch}\nCheck by 11:10Z.`, login);
 // GitHub's permission API reads "maintain" as permission "write" and "triage" as "read"; role_name has the role.
 const ACCESS = { builder: ["write", "write"], keeper: ["write", "maintain"], owner: ["admin", "admin"], reader: ["read", "read"], helper: ["read", "triage"] };
@@ -21,12 +22,14 @@ const PERMISSIONS = Object.fromEntries(
 /** own-branch.mjs on pull request 7 of acme/app by `author`, whose branch `ref` lives in the repo `from`; issue 5 has `comments`. */
 function own({ from = "acme/app", ref = "feat/5-share", author = "builder", comments = [CLAIM(ref)], args = ["7", "--repo", "acme/app"], env = {}, api = {} } = {}) {
   const dir = tmp("onrails-own-");
+  mkdirSync(join(dir, ".onrails")); // a folder trust.mjs can tell is a project, so the approvals in the environment count
   const fake = fakeGh(tmp("onrails-gh-"), { // gh outside the folder it runs in (#274)
     ...PERMISSIONS,
+    "repos/acme/app": { owner: { login: "owner" } },
     ...api,
     "repos/acme/app/pulls/7": { number: 7, user: author && { login: author }, head: { sha: HEAD, ref, repo: from && { full_name: from } } },
     "repos/acme/app/issues/5/comments": comments,
-  }, env);
+  }, { HOME: dir, USERPROFILE: dir, ONRAILS_TRUSTED_ACCOUNTS: "builder,keeper", ...env });
   return { ...spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: "utf8", env: fake.env }), calls: fake.calls() };
 }
 
@@ -198,7 +201,7 @@ test("AC-131-1: only feat/<n>-<name> or fix/<n>-<name>, with letters, digits, do
 // Round 3 review, item 1: an access check with no answer is an API error (exit 2), never "no write access" (exit 1).
 const PERM = (login) => `repos/acme/app/collaborators/${login}/permission`;
 const REFUSED = { ghError: "gh: Access to this GitHub API path is not permitted through this proxy. (HTTP 403)" };
-const ME = (login, push) => ({ user: { login }, "repos/acme/app": { permissions: { admin: false, maintain: false, push, triage: true, pull: true } } });
+const ME = (login, push) => ({ user: { login }, "repos/acme/app": { owner: { login: "owner" }, permissions: { admin: false, maintain: false, push, triage: true, pull: true } } });
 
 test("AC-131-1: a proxy's 403 on the permission path exits 2 with no sha, not 1", unixOnly, () => {
   const r = own({ api: { [PERM("builder")]: REFUSED } });
@@ -275,4 +278,22 @@ test("AC-158-3: a 403 whose message quotes \"HTTP 404\" exits 2, not 1", unixOnl
   assert.equal(r.status, 2, r.stderr);
   assert.equal(r.stdout, "");
   assert.doesNotMatch(r.stderr, /without write access/);
+});
+
+test("AC-954-3: an unapproved writer cannot supply a branch claim", unixOnly, () => {
+  const r = own({
+    comments: [CLAIM("feat/5-share", "outside-writer")],
+    api: { [PERM("outside-writer")]: { permission: "write" } },
+  });
+  assert.equal(r.status, 1, r.stderr);
+  assert.equal(r.stdout, "");
+  assert.match(r.stderr, /No claim comment on #5/);
+});
+
+test("AC-954-4: build reads issue comments through trust.mjs and only trusted authors can add scope", () => {
+  const step = read(".agents/skills/build/SKILL.md").split(/^2\. /m)[0].split(/^1\. /m).at(-1);
+  assert.match(step, /\bnode \.agents\/skills\/ask\/scripts\/trust\.mjs --issue <n>/);
+  assert.doesNotMatch(step, /\bgh (?:api|issue view)\b/);
+  assert.match(step, /Only an issue comment marked `trusted` can add scope/);
+  assert.match(step, /Agent output[^\n]*never adds scope/);
 });

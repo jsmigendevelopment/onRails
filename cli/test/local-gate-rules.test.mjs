@@ -22,6 +22,11 @@ const subStep = (n) => {
   return step.slice(at, next === -1 ? undefined : next);
 };
 
+test("AC-978-3: the kit's local PR gate requires test:evals after bundling", () => {
+  assert.match(subStep(3), /\*\*In the onRails kit repo,\*\* run `npm --prefix cli run bundle` and then `npm run test:evals` from the clone root\./);
+  assert.match(subStep(3), /If either command fails, mark the checks as failed\./);
+});
+
 test("AC-225-1: WHEN the project has check:merge and pr:rules THEN step 6.1 runs them on the exact head and records them in the Checks: comment", () => {
   const scripts = JSON.parse(read("stacks/tanstack-start/package.json")).scripts;
   for (const name of ["check:merge", "pr:rules", "deploy:preview"]) assert.ok(scripts[name], `the pack's package.json names ${name}`);
@@ -278,4 +283,12 @@ test("#225: the skills that waited on #225 say the local gate runs check:merge a
   for (const path of [".agents/skills/issues/SKILL.md", ".agents/skills/dependencies/SKILL.md", ".agents/skills/web-performance/SKILL.md"]) {
     assert.doesNotMatch(read(path), /once #225 lands/, path);
   }
+});
+
+test("#954: pr-rules reads a description only from the owner or an approved account", unixOnly, () => {
+  const r = rules({ author: "outside-writer" });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /needs `Closes #<issue>`/);
+  const approved = rules({ author: "approved-writer", env: { ONRAILS_TRUSTED_ACCOUNTS: "approved-writer" } });
+  assert.equal(approved.status, 0, approved.stderr);
 });

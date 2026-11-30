@@ -36,10 +36,11 @@ function otherOwner(fx, to, script, { safe = (root) => [root], files, env: extra
     writeFileSync(join(home, path), text);
   }
   const api = {
+    [P]: { owner: { login: "writer" } },
     user: { login: ME },
     [`${P}/pulls/40`]: { head: { sha: to }, base: { sha: "e".repeat(40), ref: "main" }, changed_files: 1 },
     [`${P}/pulls/40/files`]: [{ filename: ".agents/skills/build/SKILL.md", status: "modified" }],
-    [`${P}/issues/40/comments`]: [{ user: { login: "writer" }, body: `Weakening review: pass @ ${fx.from}` }],
+    [`${P}/issues/40/comments`]: [{ user: { login: "writer" }, editor: null, lastEditedAt: null, body: `Weakening review: pass @ ${fx.from}` }],
     [`${P}/issues/40/labels`]: [],
     [`${P}/contents/docs/stack.md`]: { type: "file", encoding: "base64", path: "docs/stack.md", content: Buffer.from(FULL).toString("base64") },
     ...Object.fromEntries(Object.entries(ACCESS).map(([login, permission]) => [`${P}/collaborators/${login}/permission`, { permission }])),

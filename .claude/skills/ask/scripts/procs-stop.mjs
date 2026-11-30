@@ -335,16 +335,20 @@ function callCommand(input) {
  * The PreToolUse hook's answer for one tool call (the hook's JSON): the reason to block it, or null to let it run.
  * Only shell tools are looked at. script is `node <path to procs.mjs>`, anchored the same with an absolute path.
  */
-export function guardMessage(call, script, anchored = script) {
+export function guardMessage(call, script, anchored = script, registryProblem) {
   const input = call?.tool_input, command = callCommand(input);
   if (command === null || (call.tool_name && !/^(?:bash|shell|local_shell|exec_command)$/i.test(call.tool_name))) return null;
   const found = longRunning(command, { background: input.run_in_background === true });
   if (!found) return null;
   const why = found.kind === "long" ? `\`${found.name}\` is a long-running command`
     : `\`${found.name}\` is started in the background and isn't known to end by itself`;
-  return [`Blocked, and nothing ran: ${why}. AGENTS.md rule 15: start every dev server, preview, watcher and background process through the registry, so it is stopped when its task is done.`,
+  const blocked = `Blocked, and nothing ran: ${why}. AGENTS.md rule 15: start every dev server, preview, watcher and background process through the registry, so it is stopped when its task is done.`;
+  const limit = "It ends by itself? Run it in the foreground, without & or run_in_background, or limit it: timeout 300 <command>";
+  const problem = registryProblem?.(found.dir);
+  if (problem) return [blocked, `The registry can't be used (${problem}).`, limit].join("\n");
+  return [blocked,
     "Run this instead (it starts it in the background, records it, and stops it after 2 hours at most). Fill in --why and --until:",
     `  ${registryCommand(found, script, anchored)}`,
     `Its first line names the id. When you are done with it, stop it: ${found.dir ? anchored : script} stop <id>`,
-    `It ends by itself? Run it in the foreground, without & or run_in_background, or limit it: timeout 300 <command>`].join("\n");
+    limit].join("\n");
 }

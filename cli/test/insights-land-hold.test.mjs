@@ -217,24 +217,25 @@ test("AC-748-9: WHEN land gets --repo with an empty value THEN it exits 2 with t
   }
 });
 
-const pr = (number, title) => ({ number, title, headRefName: "x", createdAt: "2026-11-22T08:00:00Z", mergedAt: `2026-11-22T0${number - 19}:00:00Z`, additions: 5, deletions: 1 });
+const trust = { owner: "owner", accounts: [] };
+const pr = (number, title) => ({ number, title, author: { login: "owner" }, editor: null, lastEditedAt: null, headRefName: "x", createdAt: "2026-11-22T08:00:00Z", mergedAt: `2026-11-22T0${number - 19}:00:00Z`, additions: 5, deletions: 1 });
 
 test("AC-748-5: WHEN flow.mjs reads a merged list with pull requests titled Insights records THEN its report has one line records-only pull requests: <n> of <m> merges", () => {
   const items = [pr(20, "Insights records (no issue)"), pr(21, "Add the list"), pr(22, "Insights records (no issue)"), pr(23, "Fix the tick"), pr(24, "Add insights records page")];
-  const f = flow(items, { days: 7, now: new Date("2026-11-23T12:00:00Z") });
+  const f = flow(items, { days: 7, now: new Date("2026-11-23T12:00:00Z"), trust });
   assert.equal(f.recordsOnly, 2);
   const lines = report(f).split("\n").filter((l) => l.startsWith("records-only pull requests"));
   assert.deepEqual(lines, ["records-only pull requests: 2 of 5 merges"]);
 
   const dir = tmp("onrails-flow-");
   putFile(dir, "merged.json", JSON.stringify(items));
-  const cli = spawnSync(process.execPath, [join(REPO, ".agents/skills/coordinate/scripts/flow.mjs"), "--github", join(dir, "merged.json"), "--now", "2026-11-23T12:00:00Z"], { encoding: "utf8", env: safeEnv() });
+  const cli = spawnSync(process.execPath, [join(REPO, ".agents/skills/coordinate/scripts/flow.mjs"), "--github", join(dir, "merged.json"), "--now", "2026-11-23T12:00:00Z"], { encoding: "utf8", env: safeEnv({ ONRAILS_TRUSTED_ACCOUNTS: "owner" }) });
   assert.equal(cli.status, 0, cli.stderr);
   assert.match(cli.stdout, /^records-only pull requests: 2 of 5 merges$/m);
 });
 
 test("AC-748-5: WHEN no merged pull request is titled Insights records THEN the report has no such line", () => {
-  const f = flow([pr(21, "Add the list"), pr(23, "Fix the tick")], { days: 7, now: new Date("2026-11-23T12:00:00Z") });
+  const f = flow([pr(21, "Add the list"), pr(23, "Fix the tick")], { days: 7, now: new Date("2026-11-23T12:00:00Z"), trust });
   assert.doesNotMatch(report(f), /records-only/);
 });
 
@@ -267,7 +268,7 @@ test("AC-748-6: the coordinate step names the held line and the three flags", ()
 test("AC-748-10: WHEN a merged pull request's title only starts with Insights records THEN flow does not count it, and the count uses the title land opens", () => {
   const items = [pr(20, RECORDS_TITLE), pr(21, "Insights records page"), pr(22, "Insights records (no issue) cleanup"), pr(23, "Insights records")];
   assert.equal(RECORDS_TITLE, "Insights records (no issue)");
-  assert.equal(flow(items, { days: 7, now: new Date("2026-11-23T12:00:00Z") }).recordsOnly, 1);
+  assert.equal(flow(items, { days: 7, now: new Date("2026-11-23T12:00:00Z"), trust }).recordsOnly, 1);
 });
 
 test("AC-748-11: afk verifies the records pull request and then squash-merges it, and coordinate names the open-pull-request clause", () => {

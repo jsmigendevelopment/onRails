@@ -8,7 +8,7 @@ import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/overlap.mjs", import.meta.url));
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
-const issue = (modules) => ({ body: modules === null ? "## Goal\nShare a list." : `## Goal\nShare a list.\n\n- **Modules:** ${modules}\n` });
+const issue = (modules) => ({ user: { login: "owner" }, editor: null, lastEditedAt: null, body: modules === null ? "## Goal\nShare a list." : `## Goal\nShare a list.\n\n- **Modules:** ${modules}\n` });
 const ref = (branch) => ({ ref: `refs/heads/${branch}` });
 const compare = (...files) => ({ files: files.map((filename) => ({ filename })) });
 
@@ -16,7 +16,7 @@ const compare = (...files) => ({ files: files.map((filename) => ({ filename })) 
 function overlap({ issues = {}, inFlight = "5", refs = [], compares = {}, args, api = {} } = {}) {
   const dir = tmp("onrails-overlap-");
   const fake = fakeGh(tmp("onrails-gh-"), { // gh outside the folder it runs in (#274)
-    "repos/acme/app": { default_branch: "main" },
+    "repos/acme/app": { default_branch: "main", owner: { login: "owner" } },
     // The exact path: the real API answers HTTP 400 to matching-refs/heads/ with a trailing slash.
     "repos/acme/app/git/matching-refs/heads": refs.map(ref),
     ...Object.fromEntries(Object.entries(issues).map(([n, modules]) => [`repos/acme/app/issues/${n}`, issue(modules)])),
