@@ -34,8 +34,10 @@ if (failed.length) {
       'add `suspicious-code-allow <rule>: <reason> <link to the review>` in a comment on that line or the line above. ' +
       `Never run the code to find out what it does. Rules: ${Object.keys(RULES).join(', ')}.`,
   )
-  process.exit(1)
+  // exitCode, not process.exit(): a slow reader fills the pipe, and exit() would drop the queued findings (#926).
+  process.exitCode = 1
+} else {
+  console.log(
+    `Suspicious-code check OK: ${scanned} files scanned, ${findings.length} allowed with a review link.`,
+  )
 }
-console.log(
-  `Suspicious-code check OK: ${scanned} files scanned, ${findings.length} allowed with a review link.`,
-)
