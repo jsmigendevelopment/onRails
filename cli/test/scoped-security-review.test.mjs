@@ -49,6 +49,12 @@ test("AC-993-4: WHEN a risky finding is a regression or bypasses the issue's own
   assert.match(coordinate, /Apply the risky-lane merge rule in `pr-review`/);
   assert.match(coordinate, /revalidate the regression comparison[^\n]*against current main and the exact head to merge/);
   assert.match(coordinate, /File any missing follow-up issue at the parent's priority and link it before merging/);
+  assert.match(coordinate, /Return the four blockers and every mandatory stop in `pr-review` to build/);
+  assert.match(coordinate, /every way in the builder's self-attack report or either verdict discloses/);
+  assert.match(coordinate, /require a fresh self-attack and the known-attack tests run against it/);
+  assert.match(coordinate, /Return the four blockers and every mandatory stop in `pr-review` to build/);
+  assert.match(coordinate, /every way in the builder's self-attack report or either verdict discloses/);
+  assert.match(coordinate, /require a fresh self-attack and the known-attack tests run against it/);
 });
 
 test("AC-993-4: WHEN a risky review finds a mandatory stop THEN it blocks outside the four-blocker rule", () => {
