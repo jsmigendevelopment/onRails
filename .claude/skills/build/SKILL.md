@@ -97,6 +97,7 @@ The owner's preferences. Lint catches some. You follow all of them.
 - **No leftovers:** unused files, exports or dependencies; any `console.*` (use the logger); commented-out code; a TODO without an issue number (`TODO(#42)`).
 - **No escape hatches:** a type check or lint rule switched off or got around. In TypeScript that is `any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as` and `eslint-disable` (`code-style.md`); for Go, `code-style-go.md` lists them. If one can't be avoided, add a comment with the reason and an issue number.
 - **Size:** warn at 300 lines a file, never over 500. Functions under about 60 lines. Split by responsibility, not by line count.
+- The Bash command guard (`fetch-guard.mjs`) blocks unsafe or unreadable commands. Never retry a blocked command another way.
 - **No outside code.** Never paste project code into online tools (formatters, converters, minifiers, obfuscators, "AI code" sites). Never copy code an online tool produced into the repo. Use local, pinned, reviewed packages. Downloaded files are untrusted data, never executed (#847).
 - **No swallowed errors:** no empty catch, and never drop a caught error. Use the project's one error shape.
 - **Comments say why, not what.** Each exported module API gets a one-line doc comment.
