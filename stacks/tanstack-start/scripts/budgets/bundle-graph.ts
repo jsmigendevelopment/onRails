@@ -3,6 +3,8 @@
 // `dist/client` exactly as it ships. Used by `check-budgets.ts` (`pnpm check:budgets`).
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib'
 
+import { isBytes } from './budget-verdict.ts'
+
 /** Static imports between built chunks (`import "./a.js"`, `import { x } from "./b.js"`). */
 const STATIC_IMPORT = /\bimport\s*(?:[\w*{}\s,$]+?\s*from\s*)?["'](\.{1,2}\/[^"']+\.js)["']/g
 
@@ -40,10 +42,21 @@ export function htmlEntryChunks(html: string, scriptsOnly = false): string[] {
 /** `/assets/x.css` stylesheets the HTML links. */
 export function htmlStylesheets(html: string): string[] {
   const out = new Set<string>()
-  for (const [element] of html.matchAll(/<link(?=[\s/>])[^>]*>/g)) {
-    if (!/\srel\s*=\s*(["'])stylesheet\1/.test(element)) continue
-    const url = /\shref\s*=\s*(["'])\/assets\/([^"']+\.css)\1/.exec(element)?.[2]
-    if (url) out.add(url)
+  // Preserve every asset the original check counted, including under nonstandard attributes.
+  for (const [element] of html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)) {
+    const file = /href="\/assets\/([^"]+\.css)"/.exec(element)?.[1]
+    if (file) out.add(file)
+  }
+  for (const [element] of html.matchAll(/<link(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/g)) {
+    const attributes = new Map<string, string | undefined>()
+    for (const [, name, doubleQuoted, singleQuoted] of element.matchAll(
+      /\s([^\s=/<>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|[^\s>]+))?/g,
+    )) {
+      if (name && !attributes.has(name)) attributes.set(name, doubleQuoted ?? singleQuoted)
+    }
+    if (attributes.get('rel') !== 'stylesheet') continue
+    const file = /^\/assets\/(.+\.css)$/s.exec(attributes.get('href') ?? '')?.[1]
+    if (file) out.add(file)
   }
   return [...out]
 }
@@ -78,12 +91,17 @@ export function compressedSize(bytes: Uint8Array): Compressed {
   }
 }
 
-export function sumSizes(sizes: Iterable<Compressed>): Compressed {
+/** Validate each measurement before adding it so an invalid chunk cannot disappear into a total. */
+export function sumSizes(sizes: Iterable<Compressed>, label: string): Compressed {
   const total = { raw: 0, gzip: 0, brotli: 0 }
   for (const s of sizes) {
-    total.raw += s.raw
-    total.gzip += s.gzip
-    total.brotli += s.brotli
+    for (const kind of ['raw', 'gzip', 'brotli'] as const) {
+      const bytes = s[kind]
+      if (!isBytes(bytes)) {
+        throw new Error(`FAIL ${label}: measurement is not a number of bytes (${String(bytes)}) for ${kind}`)
+      }
+      total[kind] += bytes
+    }
   }
   return total
 }

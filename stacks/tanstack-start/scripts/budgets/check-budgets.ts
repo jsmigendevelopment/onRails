@@ -10,7 +10,17 @@
 // Budgets are gzip bytes, set a little above the last measurement so growth fails loudly. Lower
 // them when the app shrinks. Raise one only with a reason in the pull request.
 import { spawn } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+} from 'node:fs'
 import path from 'node:path'
 
 import { budgetVerdicts } from './budget-verdict.ts'
@@ -49,8 +59,12 @@ const LAZY: Record<string, { pattern: RegExp; budget: number }> = {
 }
 // ---------------------------------------------------------------------------------------------
 
-const ASSETS = path.resolve('dist/client/assets')
+const ASSETS = path.join(realpathSync('.'), 'dist', 'client', 'assets')
 const PORT = Number(process.env.BUDGET_PORT ?? 4391)
+const PREVIEW_START_TIMEOUT = 60_000
+const PREVIEW_PROBE_TIMEOUT = 5_000
+const PREVIEW_RETRY_DELAY = 500
+const PAGE_TIMEOUT = 30_000
 const json = process.argv.includes('--json')
 const urlArg = process.argv.find((a) => a.startsWith('--url='))?.slice(6)
 
@@ -58,51 +72,112 @@ if (!existsSync(ASSETS)) {
   console.error('dist/client/assets not found. Run `pnpm build` first.')
   process.exit(1)
 }
+if (!lstatSync(ASSETS).isDirectory() || path.relative(ASSETS, realpathSync(ASSETS)) !== '') {
+  throw new Error('dist/client/assets must be a real directory in this build.')
+}
+
+async function probePreview(origin: string, timeout: number) {
+  try {
+    const response = await fetch(origin, { signal: AbortSignal.timeout(timeout) })
+    // Readiness uses only the status. A discarded response body must not delay the probe.
+    void response.body?.cancel().catch(() => undefined)
+    return response.ok ? 'ready' : 'responding'
+  } catch {
+    // Connection errors and request timeouts both mean readiness was not confirmed.
+    return 'unavailable'
+  }
+}
 
 /** Serve the build unless a running server was given with --url=. */
 async function withServer<T>(run: (origin: string) => Promise<T>): Promise<T> {
   if (urlArg) return run(urlArg.replace(/\/$/, ''))
   const origin = `http://localhost:${PORT}`
-  const answers = await fetch(origin).then(
-    () => true,
-    () => false,
-  )
-  if (answers) throw new Error(`Something already answers on port ${PORT}. Set BUDGET_PORT to a free port.`)
+  if ((await probePreview(origin, PREVIEW_PROBE_TIMEOUT)) !== 'unavailable')
+    throw new Error(`Something already answers on port ${PORT}. Set BUDGET_PORT to a free port.`)
   const server = spawn('pnpm', ['exec', 'vite', 'preview', '--port', String(PORT), '--strictPort'], {
     stdio: 'ignore',
     detached: process.platform !== 'win32',
     shell: process.platform === 'win32',
   })
   let exited = false
-  server.on('exit', () => (exited = true))
+  let launchError: Error | undefined
+  server.once('exit', () => (exited = true))
+  server.once('error', (error) => (launchError = error))
+  const deadline = performance.now() + PREVIEW_START_TIMEOUT
   try {
-    for (let i = 0; ; i++) {
+    for (;;) {
       // A server that exited (port taken: --strictPort) must not let us measure someone else's.
-      if (exited) throw new Error(`vite preview could not start on port ${PORT}. Set BUDGET_PORT.`)
-      try {
-        if ((await fetch(origin)).ok) break
-      } catch {
-        if (i > 120) throw new Error(`vite preview did not answer on ${origin}`)
+      if (exited || launchError)
+        throw new Error(`vite preview could not start on port ${PORT}. Set BUDGET_PORT.`, {
+          cause: launchError,
+        })
+      const remaining = Math.ceil(deadline - performance.now())
+      if (remaining <= 0) throw new Error(`vite preview did not answer on ${origin}`)
+      const readiness = await probePreview(origin, Math.min(PREVIEW_PROBE_TIMEOUT, remaining))
+      const timeLeft = deadline - performance.now()
+      if (readiness === 'ready' && timeLeft > 0 && !exited && !launchError) return await run(origin)
+      if (timeLeft > 0) {
+        await new Promise((resolve) => setTimeout(resolve, Math.min(PREVIEW_RETRY_DELAY, timeLeft)))
       }
-      await new Promise((r) => setTimeout(r, 500))
     }
-    return await run(origin)
   } finally {
     if (process.platform === 'win32') server.kill()
-    else process.kill(-server.pid!, 'SIGTERM')
+    else if (server.pid !== undefined) {
+      try {
+        process.kill(-server.pid, 'SIGTERM')
+      } catch (error) {
+        // The whole preview process group may have exited already.
+        if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error
+      }
+    }
   }
 }
 
-const sources = new Map<string, string>()
-const read = (file: string) => {
-  let s = sources.get(file)
-  if (s === undefined) sources.set(file, (s = readFileSync(path.join(ASSETS, file), 'utf8')))
-  return s
+function readAsset(file: string) {
+  const asset = path.resolve(ASSETS, file)
+  const relative = path.relative(ASSETS, asset)
+  const error = `${file}: expected a regular asset inside dist/client/assets.`
+  if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative))
+    throw new Error(error)
+
+  const listed = lstatSync(asset)
+  if (!listed.isFile() || path.relative(asset, realpathSync(asset)) !== '') throw new Error(error)
+
+  // Refuse a different file if the build changes between checking the path and opening it.
+  const fd = openSync(asset, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+  try {
+    const opened = fstatSync(fd)
+    if (!opened.isFile() || opened.dev !== listed.dev || opened.ino !== listed.ino) throw new Error(error)
+    return readFileSync(fd)
+  } finally {
+    closeSync(fd)
+  }
 }
+
+const utf8 = new TextDecoder('utf-8', { fatal: true })
+function decodeText(bytes: ArrayBuffer | Buffer, label: string): string {
+  try {
+    return utf8.decode(bytes)
+  } catch (error) {
+    throw new Error(`${label}: invalid UTF-8.`, { cause: error })
+  }
+}
+
 const sizes = new Map<string, Compressed>()
 const size = (file: string) => {
   let s = sizes.get(file)
-  if (!s) sizes.set(file, (s = compressedSize(readFileSync(path.join(ASSETS, file)))))
+  if (!s) sizes.set(file, (s = compressedSize(readAsset(file))))
+  return s
+}
+const sources = new Map<string, string>()
+const read = (file: string) => {
+  let s = sources.get(file)
+  if (s === undefined) {
+    const bytes = readAsset(file)
+    s = decodeText(bytes, file)
+    sources.set(file, s)
+    sizes.set(file, compressedSize(bytes))
+  }
   return s
 }
 const known = new Set(readdirSync(ASSETS))
@@ -113,9 +188,12 @@ const initialEverywhere = new Set<string>()
 
 await withServer(async (origin) => {
   for (const [page, budget] of Object.entries(PAGES)) {
-    const response = await fetch(origin + page, { headers: { accept: 'text/html' } })
+    const response = await fetch(origin + page, {
+      headers: { accept: 'text/html' },
+      signal: AbortSignal.timeout(PAGE_TIMEOUT),
+    })
     if (!response.ok) throw new Error(`${page}: HTTP ${response.status} while fetching the served HTML.`)
-    const html = await response.text()
+    const html = decodeText(await response.arrayBuffer(), page)
     const roots = htmlEntryChunks(html)
     const css = htmlStylesheets(html)
     const missing = [...roots, ...css].filter((f) => !known.has(f))
@@ -132,9 +210,10 @@ await withServer(async (origin) => {
       ['route JS', route, budget.routeJs],
       ['CSS', css, budget.css],
     ] as const) {
-      const total = sumSizes(files.map(size))
-      report[`${page} ${kind}`] = { ...total, files: files.length }
-      checks.push([`${page} ${kind}`, total.gzip, limit])
+      const label = `${page} ${kind}`
+      const total = sumSizes(files.map(size), label)
+      report[label] = { ...total, files: files.length }
+      checks.push([label, total.gzip, limit])
     }
   }
 })
@@ -148,9 +227,10 @@ for (const [name, { pattern, budget }] of Object.entries(LAZY)) {
     process.exit(1)
   }
   const files = staticClosure(match, read).filter((f) => !initialEverywhere.has(f))
-  const total = sumSizes(files.map(size))
-  report[`lazy ${name}`] = { ...total, files: files.length }
-  checks.push([`lazy ${name}`, total.gzip, budget])
+  const label = `lazy ${name}`
+  const total = sumSizes(files.map(size), label)
+  report[label] = { ...total, files: files.length }
+  checks.push([label, total.gzip, budget])
 }
 
 if (json) console.log(JSON.stringify(report, null, 2))

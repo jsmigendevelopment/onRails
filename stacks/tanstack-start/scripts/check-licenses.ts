@@ -4,7 +4,7 @@
 // shipped code; no AGPL, SSPL, BUSL, source-available or GPL).
 import { execFileSync } from 'node:child_process'
 
-import { hasPackages, licenceAllowed } from './licenses/spdx.ts'
+import { hasPackages, licenceAllowed, licenceVerdict } from './licenses/spdx.ts'
 
 /** Permissive licences, safe in a product that may be closed-source or sold as a service. */
 const ALLOWED = new Set([
@@ -25,19 +25,19 @@ const ALLOWED = new Set([
   'CC-BY-4.0', // attribution licence for data (caniuse-lite browser data)
 ])
 
-/** Packages allowed despite their licence: dev tooling only, never in the shipped bundle. */
-const DEV_ONLY_EXCEPTIONS: Record<string, string> = {
+/** Reviewed licence expressions for packages used only by dev tooling. */
+const DEV_ONLY_EXCEPTIONS = new Map([
   // sharp's prebuilt libvips binary, pulled in by miniflare (wrangler's local runtime) for local
   // image bindings. LGPL, dynamically linked, unmodified, and never bundled. Checked 2026-11-22.
-  '@img/sharp-libvips-linux-x64': 'LGPL-3.0-or-later, dev-only via miniflare',
-  '@img/sharp-libvips-linux-arm64': 'LGPL-3.0-or-later, dev-only via miniflare',
-  '@img/sharp-libvips-linuxmusl-x64': 'LGPL-3.0-or-later, dev-only via miniflare',
-  '@img/sharp-libvips-linuxmusl-arm64': 'LGPL-3.0-or-later, dev-only via miniflare',
-  '@img/sharp-libvips-darwin-arm64': 'LGPL-3.0-or-later, dev-only via miniflare',
-  '@img/sharp-libvips-darwin-x64': 'LGPL-3.0-or-later, dev-only via miniflare',
-  '@img/sharp-win32-x64': 'Apache-2.0 AND LGPL-3.0-or-later, dev-only via miniflare',
-  '@img/sharp-win32-arm64': 'Apache-2.0 AND LGPL-3.0-or-later, dev-only via miniflare',
-}
+  ['@img/sharp-libvips-linux-x64', 'LGPL-3.0-or-later'],
+  ['@img/sharp-libvips-linux-arm64', 'LGPL-3.0-or-later'],
+  ['@img/sharp-libvips-linuxmusl-x64', 'LGPL-3.0-or-later'],
+  ['@img/sharp-libvips-linuxmusl-arm64', 'LGPL-3.0-or-later'],
+  ['@img/sharp-libvips-darwin-arm64', 'LGPL-3.0-or-later'],
+  ['@img/sharp-libvips-darwin-x64', 'LGPL-3.0-or-later'],
+  ['@img/sharp-win32-x64', 'Apache-2.0 AND LGPL-3.0-or-later'],
+  ['@img/sharp-win32-arm64', 'Apache-2.0 AND LGPL-3.0-or-later'],
+])
 
 type ListedPackage = { name: string; versions: string[] }
 type Listing = Record<string, ListedPackage[]>
@@ -74,7 +74,8 @@ function list(prod: boolean): Listing {
   })
   let text: string
   try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    // Keep a leading BOM so JSON.parse rejects it, as it did with the original UTF-8 decoding.
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
   } catch {
     console.error('pnpm licenses list returned invalid UTF-8.')
     process.exit(1)
@@ -96,8 +97,6 @@ function list(prod: boolean): Listing {
   return listing
 }
 
-const allowed = (expression: string) => licenceAllowed(expression, ALLOWED)
-
 const problems: string[] = []
 const prod = list(true)
 const everything = list(false)
@@ -107,18 +106,22 @@ if (!hasPackages(prod) || !hasPackages(everything)) {
   process.exit(1)
 }
 for (const [licence, packages] of Object.entries(prod))
-  if (!allowed(licence))
+  if (!licenceAllowed(licence, ALLOWED))
     for (const p of packages)
       problems.push(`${p.name}@${p.versions.join(',')}: ${licence} (shipped dependency)`)
 
-for (const [licence, packages] of Object.entries(everything))
-  if (!allowed(licence))
-    for (const p of packages)
-      if (!Object.hasOwn(DEV_ONLY_EXCEPTIONS, p.name) && !problems.some((x) => x.startsWith(`${p.name}@`)))
-        problems.push(`${p.name}@${p.versions.join(',')}: ${licence}`)
+for (const [licence, packages] of Object.entries(everything)) {
+  const verdict = licenceVerdict(licence, ALLOWED)
+  if (verdict === true) continue
+  for (const p of packages) {
+    if (verdict === false && DEV_ONLY_EXCEPTIONS.get(p.name) === licence) continue
+    if (!problems.some((x) => x.startsWith(`${p.name}@`)))
+      problems.push(`${p.name}@${p.versions.join(',')}: ${licence}`)
+  }
+}
 
 const shippedNames = new Set(Object.values(prod).flatMap((ps) => ps.map((p) => p.name)))
-for (const name of Object.keys(DEV_ONLY_EXCEPTIONS))
+for (const name of DEV_ONLY_EXCEPTIONS.keys())
   if (shippedNames.has(name)) problems.push(`${name}: excepted as dev-only, but it is a shipped dependency`)
 
 if (problems.length > 0) {

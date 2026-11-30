@@ -5,18 +5,20 @@
 const OPERATOR = /^(?:AND|OR)$/i
 const LICENCE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]*$/
 const MAX_GROUP_DEPTH = 64
+// Known terms outside the allow-list from the pack's SPDX fixtures and reviewed dev exceptions.
+const KNOWN_DISALLOWED = new Set(['GPL-3.0-only', 'AGPL-3.0-only', 'LGPL-3.0-or-later'])
 
-/** Checks a compound licence expression using the pack's allow-list. */
-export function licenceAllowed(expression: string, allowed: ReadonlySet<string>): boolean {
+/** Reports whether a parsed expression is allowed, with undefined for unsupported expressions. */
+export function licenceVerdict(expression: string, allowed: ReadonlySet<string>): boolean | undefined {
   const list = expression.match(/\(|\)|[^\s()]+/g) ?? []
   // The old gate only recognized operators with literal spaces after stripping parentheses.
   const oldOperators = expression.replace(/[()]/g, '').match(/ (?:AND|OR) /gi) ?? []
-  if (oldOperators.length !== list.filter((token) => OPERATOR.test(token)).length) return false
+  if (oldOperators.length !== list.filter((token) => OPERATOR.test(token)).length) return undefined
   // An allowed OR branch may not hide malformed terms or unsupported SPDX syntax.
   const valid = list.every(
     (token) => token === '(' || token === ')' || (LICENCE_ID.test(token) && token.toUpperCase() !== 'WITH'),
   )
-  if (!valid) return false
+  if (!valid) return undefined
   let at = 0
   // Each parser returns undefined on a syntax error; the whole expression is then refused.
   const operator = (word: string) => list[at]?.toUpperCase() === word
@@ -50,11 +52,16 @@ export function licenceAllowed(expression: string, allowed: ReadonlySet<string>)
       return inner
     }
     if (token === ')' || OPERATOR.test(token)) return undefined
-    return allowed.has(token)
+    if (allowed.has(token)) return true
+    return KNOWN_DISALLOWED.has(token) ? false : undefined
   }
   const result = or(0)
-  return result === true && at === list.length
+  return at === list.length ? result : undefined
 }
+
+/** Checks a compound licence expression using the pack's allow-list. */
+export const licenceAllowed = (expression: string, allowed: ReadonlySet<string>): boolean =>
+  licenceVerdict(expression, allowed) === true
 
 /** A listing with no packages means the tool saw nothing, which must not read as "all clean". */
 export const hasPackages = (listing: Record<string, unknown[]>): boolean =>

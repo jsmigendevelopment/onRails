@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { runCheckFixture } from '../checks/run-check-fixture.ts'
 
@@ -76,4 +76,67 @@ it('rejects a shipped malformed term beside an allowed OR branch', () => {
   const result = runLicences(listing)
   expect(result.status, result.output).toBe(1)
   expect(result.output).toContain(`compound@1.0.0: ${expression} (shipped dependency)`)
+})
+
+it('rejects an unknown SPDX identifier beside an allowed OR branch', () => {
+  const expression = 'MIT OR MadeUpLicense'
+  const listing = JSON.stringify({ [expression]: [{ name: 'compound', versions: ['1.0.0'] }] })
+  const result = runLicences(listing)
+  expect(result.status, result.output).toBe(1)
+  expect(result.output).toContain(`compound@1.0.0: ${expression} (shipped dependency)`)
+})
+
+it.each(['MIT OR (@@@)', 'GPL-3.0-only'])(
+  'rejects a dev-only exception reporting an unreviewed licence expression %j',
+  (expression) => {
+    const name = '@img/sharp-libvips-linux-x64'
+    const all = JSON.stringify({ ...cleanListing, [expression]: [{ name, versions: ['1.0.0'] }] })
+    const result = runLicences(clean, all)
+    expect(result.status, result.output).toBe(1)
+    expect(result.output).toContain(`${name}@1.0.0: ${expression}`)
+  },
+)
+
+it('allows dev-only exceptions with their exact reviewed licence expressions', () => {
+  const all = JSON.stringify({
+    ...cleanListing,
+    'LGPL-3.0-or-later': [{ name: '@img/sharp-libvips-linux-x64', versions: ['1.0.0'] }],
+    'Apache-2.0 AND LGPL-3.0-or-later': [{ name: '@img/sharp-win32-x64', versions: ['1.0.0'] }],
+  })
+  const result = runLicences(clean, all)
+  expect(result.status, result.output).toBe(0)
+  expect(result.output).toContain('Licences OK: 3 packages')
+})
+
+// These inputs were refused by the licence command at base 0d35eb18.
+const listing = (licence: string, name = 'package') =>
+  JSON.stringify({ [licence]: [{ name, versions: ['1.0.0'] }] })
+describe('licence command preserves the base refusals', () => {
+  const denied = /Licences not on the allow-list/
+  const invalidJson = /SyntaxError|invalid JSON/i
+  const invalidListing = /TypeError|invalid listing/i
+  const cases: [string, RegExp, string, string?][] = [
+    ['a disallowed shipped licence', denied, listing('GPL-3.0-only')],
+    ['a disallowed dev-only licence', denied, clean, listing('GPL-3.0-only')],
+    ['an unrecognised identifier', denied, listing('MadeUpLicense')],
+    ['a required disallowed term', denied, listing('MIT AND GPL-3.0-only')],
+    ['only disallowed alternatives', denied, listing('GPL-3.0-only OR AGPL-3.0-only')],
+    ['an operator adjacent to a group', denied, listing('MIT OR(ISC)')],
+    ['a group adjacent to an operator', denied, listing('(MIT)OR ISC')],
+    ['tabs around an operator', denied, listing('MIT\tOR\tISC')],
+    ['unsupported WITH syntax', denied, listing('MIT WITH Classpath-exception-2.0')],
+    ['unsupported + syntax', denied, listing('MIT+')],
+    ['an incomplete expression', denied, listing('MIT AND')],
+    ['an empty expression', /Licences not on the allow-list|invalid listing/i, listing('')],
+    ['invalid JSON', invalidJson, '{'],
+    ['JSON prefixed with a BOM', invalidJson, `\uFEFF${clean}`],
+    ['a non-array licence group', invalidListing, '{"MIT":{}}'],
+    ['a disallowed record with missing versions', invalidListing, '{"GPL-3.0-only":[{"name":"bad"}]}'],
+    ['a shipped dev-only exception', /excepted as dev-only/, listing('MIT', '@img/sharp-libvips-linux-x64')],
+  ]
+  it.each(cases)('still rejects %s', (_name, diagnostic, prod, all) => {
+    const result = runLicences(prod, all)
+    expect(result.status, result.output).toBe(1)
+    expect(result.output).toMatch(diagnostic)
+  })
 })
