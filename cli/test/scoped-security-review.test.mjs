@@ -49,7 +49,8 @@ test("AC-993-4: WHEN a risky finding is a regression or bypasses the issue's own
   for (const text of [code, security]) assert.match(text, /No regression against main: yes\/no/);
   assert.match(coordinate, /Apply the risky-lane merge rule in `pr-review`/);
   assert.match(coordinate, /revalidate the regression comparison[^\n]*against current main and the exact head to merge/);
-  assert.match(coordinate, /File and link every way in this revalidation finds before merging/);
+  assert.match(coordinate, /that revalidation finds goes back to a fresh builder: do not merge/);
+  assert.match(coordinate, /File and link every other way in it finds before merging/);
   assert.match(coordinate, /File any missing follow-up issue at the parent's priority and link it before merging/);
   assert.match(coordinate, /Return the four blockers and every mandatory stop in `pr-review` to build/);
   assert.match(coordinate, /every way in the builder's self-attack report or either verdict discloses/);
