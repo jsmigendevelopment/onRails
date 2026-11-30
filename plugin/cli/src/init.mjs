@@ -1,9 +1,10 @@
 // init [dir]: install the kit into a project for the first time.
-import { mkdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { appendFileSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { NEW_SUFFIX, loadKit } from "./kit.mjs";
 import { copyProfileIfMissing } from "./profile.mjs";
 import { apply, plan, readProjectManifest, report } from "./sync.mjs";
+import { realSystem } from "./system.mjs";
 
 // entry: "idea" or "join", the command to suggest (see start.mjs). Unset: suggest both.
 export function init(dir = ".", { kitDir, home, entry, log = console.log } = {}) {
@@ -18,11 +19,49 @@ export function init(dir = ".", { kitDir, home, entry, log = console.log } = {})
   const actions = plan(projectDir, kit);
   log(`Installing the onRails kit v${kit.version} into ${projectDir}`);
   report(actions, log, ["merge", "offer"]);
+  if (!ensureTrustIgnore(projectDir)) {
+    log("  Warning: .onrails/trust.local.json is not protected by a Git ignore rule. Add an effective rule before creating the approval file.");
+  }
   apply(projectDir, kit, actions);
   if (copyProfileIfMissing(projectDir, { home })) log("  copied your profile to docs/profile.toml");
   log("");
   log(nextSteps(actions, entry).join("\n"));
   return 0;
+}
+
+function ensureTrustIgnore(projectDir) {
+  const git = realSystem({ projectDir });
+  const runGit = (...args) => git.runTool("git", args, { cwd: projectDir, stdio: "ignore", timeout: 15000 }).status;
+  const check = () => runGit("check-ignore", "--quiet", "--", ".onrails/trust.local.json");
+  const status = check();
+  if (status === 0) return true;
+  // A new project can install the rule before Git is set up. In an existing repo a fatal check needs attention.
+  if (status !== 1 && runGit("rev-parse", "--git-dir") === 0) return false;
+  if (!addTrustIgnore(projectDir)) return false;
+  return status !== 1 || check() === 0;
+}
+
+// A rule beside the approval file takes precedence over the project's root .gitignore.
+function addTrustIgnore(projectDir) {
+  const dir = join(projectDir, ".onrails");
+  const file = join(dir, ".gitignore");
+  try {
+    const dirEntry = lstatSync(dir, { throwIfNoEntry: false });
+    if (dirEntry && !dirEntry.isDirectory()) return false;
+    const fileEntry = lstatSync(file, { throwIfNoEntry: false });
+    if (fileEntry && !fileEntry.isFile()) return false;
+    const rule = "/trust.local.json";
+    const text = fileEntry ? readFileSync(file, "utf8") : "";
+    if (text.trimEnd().split(/\r?\n/).at(-1) === rule) return true;
+    const eol = text.includes("\r\n") ? "\r\n" : "\n";
+    const sep = text === "" || text.endsWith("\n") ? "" : eol;
+    mkdirSync(dir, { recursive: true });
+    appendFileSync(file, `${sep}${rule}${eol}`);
+    return true;
+  } catch {
+    // A failure to protect the approval file warns without blocking the rest of init.
+    return false;
+  }
 }
 
 function nextSteps(actions, entry) {
