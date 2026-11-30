@@ -5,14 +5,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { rules } from "./pr-rules-fakes.mjs";
+import { put } from "./helpers.mjs";
+import { checkout, git, HEAD, patchedFile, rules, zeroCountChange } from "./pr-rules-fakes.mjs";
 import { unbranched } from "./full-branch-scan.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 
 const LINK = "https://github.com/acme/app/pull/12";
 const ALLOW = `// suspicious-code-allow dynamic-exec: runs a fixed script ${LINK}`;
-const patch = (...lines) => `@@ -1,${lines.length} +1,${lines.length} @@\n${lines.join("\n")}`;
 const lane = (files) => rules({ files });
 
 test("AC-847-2: WHEN pr-security's SKILL.md is read THEN it has the static-decode steps, the check of every allow link and an On Full branch", () => {
@@ -32,7 +32,7 @@ test("AC-847-2: WHEN pr-security's SKILL.md is read THEN it has the static-decod
 
 test("AC-847-3: WHEN a pull request adds a suspicious-code-allow line THEN the lane check puts it in the risky lane", () => {
   // suspicious-code-allow dynamic-exec: patch text for a fake gh, never run, so the lane check has a line to read https://github.com/jsmigendevelopment/onRails/issues/858
-  const added = lane([["src/run.js", 2, 0, "", "modified", patch("+" + ALLOW, "+exec(cmd);")]]);
+  const added = lane([patchedFile("src/run.js", ["+" + ALLOW, "+exec(cmd);"])]);
   assert.equal(added.status, 0, added.stderr);
   assert.match(added.stdout, /^Lane: risky\b.*src\/run\.js/m, "the added allow line names its file");
   assert.match(added.stdout, /pr-security/, "and says which review it needs");
@@ -40,27 +40,105 @@ test("AC-847-3: WHEN a pull request adds a suspicious-code-allow line THEN the l
 
 test("AC-847-3: WHEN a pull request changes a line inside an allow's reach THEN the lane check puts it in the risky lane", () => {
   // suspicious-code-allow dynamic-exec: patch text for a fake gh, never run, so the lane check has a line to read https://github.com/jsmigendevelopment/onRails/issues/858
-  const edited = lane([["src/run.js", 1, 1, "", "modified", patch(" " + ALLOW, "-exec(a);", "+exec(b);")]]);
+  const edited = lane([patchedFile("src/run.js", [" " + ALLOW, "-exec(a);", "+exec(b);"])]);
   assert.match(edited.stdout, /^Lane: risky\b.*src\/run\.js/m);
   // suspicious-code-allow dynamic-exec: patch text for a fake gh, never run, so the lane check has a line to read https://github.com/jsmigendevelopment/onRails/issues/858
-  const grown = lane([["src/run.js", 1, 0, "", "modified", patch(" " + ALLOW, " exec(a);", " one", "+two")]]);
+  const grown = lane([patchedFile("src/run.js", [" " + ALLOW, " exec(a);", " one", "+two"])]);
   assert.match(grown.stdout, /^Lane: risky\b/m, "a line added below an allow, within its reach");
 });
 
 test("AC-847-3: WHEN no allow line is added or edited THEN the lane check says nothing and the rules stay as they were", () => {
-  const plain = lane([["src/a.ts", 10, 5, "", "modified", patch("+const a = 1;")]]);
+  const prior = Array.from({ length: 5 }, (_, i) => `-// old line ${i + 1}`);
+  const updated = Array.from({ length: 10 }, (_, i) => `+// new line ${i + 1}`);
+  const plain = lane([patchedFile("src/a.ts", [...prior, ...updated])]);
   assert.equal(plain.status, 0);
   assert.doesNotMatch(plain.stdout, /Lane:/);
-  const far = lane([["src/run.js", 1, 0, "", "modified", patch(" " + ALLOW, " a", " b", " c", " d", " e", " f", " g", " h", " i", " j", " k", " l", " m", "+new line")]]);
+  const far = lane([patchedFile("src/run.js", [" " + ALLOW, " a", " b", " c", " d", " e", " f", " g", " h", " i", " j", " k", " l", " m", "+new line"])]);
   assert.doesNotMatch(far.stdout, /Lane:/, "an edit past the reach of the allow in the hunk");
-  const removed = lane([["src/run.js", 0, 1, "", "modified", patch("-" + ALLOW)]]);
+  const removed = lane([patchedFile("src/run.js", ["-" + ALLOW])]);
   assert.match(removed.stdout, /Lane: risky/, "taking an allow away still changes what a review has to see");
 });
 
-test("AC-847-3: WHEN the pull request has no patch to read for a code file THEN the lane check does not guess a lane", () => {
+test("AC-847-3: WHEN a changed text file has no patch to read THEN the lane check puts it in the risky lane", () => {
   const none = lane([["src/a.ts", 10, 5]]);
   assert.equal(none.status, 0);
-  assert.doesNotMatch(none.stdout, /Lane:/);
+  assert.match(none.stdout, /^Lane: risky\b.*src\/a\.ts/m, "the unread file is named");
+  assert.match(none.stdout, /pr-security/);
+  const png = zeroCountChange({ filename: "img/a.png", status: "modified", before: "\0PNG", after: "\0new PNG" });
+  assert.equal(png.status, 0, png.stderr);
+  assert.doesNotMatch(png.stdout, /Lane:/, "a file with no changed lines");
+  assert.match(lane([["app/allowed-domains.txt", 3, 0]]).stdout, /^Lane: risky\b/m, "the domain list with no patch");
+});
+
+test("AC-860-2: WHEN a changed prose file has no patch THEN the lane check puts it in the risky lane", () => {
+  const prose = lane([["docs/a.md", 10, 5]]);
+  assert.equal(prose.status, 0, prose.stderr);
+  assert.match(prose.stdout, /^Lane: risky\b.*docs\/a\.md/m);
+});
+
+for (const [kind, blank] of [["an empty", ""], ["a whitespace-only", " \t\r\n"]]) {
+  test(`#878: a changed text file with ${kind} patch is risky`, () => {
+    const result = lane([["src/a.ts", 1, 0, "", "modified", blank]]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^Lane: risky\b.*src\/a\.ts/m);
+  });
+}
+
+test("#878: a zero-count rename with no patch is risky unless its blob is proved identical", () => {
+  const dir = checkout();
+  const oldPath = "src/a.ts", newPath = "src/b.ts";
+  const before = "const a = 1;\n", after = "const a = 2;\n";
+  put(dir, oldPath, before);
+  git(dir, "add", oldPath);
+  git(dir, "commit", "-qm", "original file");
+  const fork = git(dir, "rev-parse", "HEAD").trim();
+  git(dir, "mv", oldPath, newPath);
+  git(dir, "commit", "-qm", "rename");
+  const same = git(dir, "rev-parse", "HEAD").trim();
+  put(dir, newPath, after);
+  git(dir, "commit", "-qam", "edit renamed file");
+  const different = git(dir, "rev-parse", "HEAD").trim();
+  // The target branch also has the new text. Only the merge base has the old text.
+  git(dir, "switch", "--detach", "-q", fork);
+  put(dir, oldPath, after);
+  git(dir, "commit", "-qam", "edit on base");
+  const base = git(dir, "rev-parse", "HEAD").trim();
+
+  for (const [head, baseSha, content, risky, firstBaseSha = baseSha] of [
+    [different, base, after, true],
+    [same, HEAD, before, true],
+    [same, base, before, false],
+    [same, base, before, true, fork],
+  ]) {
+    const pull = (sha) => ({
+      body: "Closes #5", head: { ref: "feat/5-rename", sha: head }, base: { sha },
+      changed_files: 1, additions: 0, deletions: 0,
+    });
+    const result = rules({
+      dir, args: ["9", "--repo", "acme/app", "--head", head],
+      api: {
+        "repos/acme/app/pulls/9": { sequence: [pull(firstBaseSha), pull(baseSha)] },
+        "repos/acme/app/pulls/9/files": [{
+          filename: newPath, previous_filename: oldPath, status: "renamed", additions: 0, deletions: 0,
+          sha: git(dir, "rev-parse", `${head}:${newPath}`).trim(),
+        }],
+        [`repos/acme/app/contents/${newPath}?ref=${head}`]: {
+          type: "file", size: content.length, encoding: "base64", content: Buffer.from(content).toString("base64"),
+        },
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    if (risky) assert.match(result.stdout, /^Lane: risky\b.*src\/b\.ts/m);
+    else assert.doesNotMatch(result.stdout, /Lane:/);
+    assert.equal(result.calls.split("\n").filter((line) => line.includes("/contents/")).length, 1);
+  }
+});
+
+test("#878: the coordinator documents unread text as a risky lane trigger", () => {
+  const text = read(".agents/skills/coordinate/SKILL.md");
+  const rule = text.split("\n").find((line) => line.includes("**The risky lane**"));
+  assert.match(rule ?? "", /changed text file with no patch to read/);
+  assert.match(rule ?? "", /rename with no patch whose blob identity can't be proved/);
 });
 
 test("AC-847-3: WHEN coordinate reads the lane check THEN its step sends a risky lane to pr-security", () => {
