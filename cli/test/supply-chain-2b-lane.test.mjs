@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { safeEnv } from "./helpers.mjs";
-import { rules } from "./pr-rules-fakes.mjs";
+import { patchedFile, rules, zeroCountChange } from "./pr-rules-fakes.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const PACK = join(ROOT, "stacks", "tanstack-start");
@@ -15,36 +15,37 @@ const read = (...parts) => readFileSync(join(ROOT, ...parts), "utf8");
 
 const LINK = "https://github.com/acme/app/pull/12";
 const ALLOW = `// suspicious-code-allow dynamic-exec: runs a fixed script ${LINK}`;
-const patch = (...lines) => `@@ -1,${lines.length} +1,${lines.length} @@\n${lines.join("\n")}`;
-const lane = (patchText, name = "src/run.js") => rules({ files: [[name, 1, 1, "", "modified", patchText]] }).stdout;
+const lane = (...lines) => rules({ files: [patchedFile("src/run.js", lines)] }).stdout;
 const pad = (n) => Array.from({ length: n }, (_, i) => ` line${i}`);
 
 test("AC-860-1: WHEN a pull request edits a line within 12 lines above an allow THEN the lane check puts it in the risky lane", () => {
-  assert.match(lane(patch(" a", "+run(b);", " " + ALLOW)), /^Lane: risky\b.*src\/run\.js/m);
-  assert.match(lane(patch("-run(a);", "+run(b);", " " + ALLOW)), /^Lane: risky\b/m);
+  assert.match(lane(" a", "+run(b);", " " + ALLOW), /^Lane: risky\b.*src\/run\.js/m);
+  assert.match(lane("-run(a);", "+run(b);", " " + ALLOW), /^Lane: risky\b/m);
   // The scanner pairs a decoder with a sink within 12 lines: 12 lines in between is the farthest an edit still counts.
-  assert.match(lane(patch("+run(b);", ...pad(12), " " + ALLOW)), /^Lane: risky\b/m, "12 lines above");
-  assert.doesNotMatch(lane(patch("+run(b);", ...pad(13), " " + ALLOW)), /Lane:/, "13 lines above is not reached");
-  assert.match(lane(patch(" " + ALLOW, ...pad(12), "+run(b);")), /^Lane: risky\b/m, "12 lines below");
-  assert.doesNotMatch(lane(patch(" " + ALLOW, ...pad(13), "+run(b);")), /Lane:/, "13 lines below is not reached");
-  assert.doesNotMatch(lane(patch(" a", " b", " " + ALLOW)), /Lane:/, "an allow nothing changes near says nothing");
+  assert.match(lane("+run(b);", ...pad(12), " " + ALLOW), /^Lane: risky\b/m, "12 lines above");
+  assert.doesNotMatch(lane("+run(b);", ...pad(13), " " + ALLOW), /Lane:/, "13 lines above is not reached");
+  assert.match(lane(" " + ALLOW, ...pad(12), "+run(b);"), /^Lane: risky\b/m, "12 lines below");
+  assert.doesNotMatch(lane(" " + ALLOW, ...pad(13), "+run(b);"), /Lane:/, "13 lines below is not reached");
+  assert.doesNotMatch(lane(" a", " b", " " + ALLOW, ...pad(13), "-old line", "+new line"), /Lane:/, "an allow nothing changes near says nothing");
 });
 
 test("AC-860-3: WHEN the allow token is written in another letter case THEN the lane check reads it as an allow", () => {
   const upper = "// Suspicious-Code-ALLOW dynamic-exec: reviewed " + LINK;
-  assert.match(lane(patch("+" + upper)), /^Lane: risky\b.*adds a suspicious-code-allow line/m);
-  assert.match(lane(patch(" " + upper, "+run(b);")), /^Lane: risky\b/m);
-  assert.match(lane(patch("+run(b);", " " + upper)), /^Lane: risky\b/m);
+  assert.match(lane("+" + upper), /^Lane: risky\b.*adds a suspicious-code-allow line/m);
+  assert.match(lane(" " + upper, "+run(b);"), /^Lane: risky\b/m);
+  assert.match(lane("+run(b);", " " + upper), /^Lane: risky\b/m);
   // The scanner's own token is the same word, so a case the lane check reads is never one the scanner clears.
   assert.match(read("stacks", "tanstack-start", "scripts", "suspicious", "scan.ts"), /suspicious-code-allow\\s\+/);
 });
 
 test("AC-860-5: WHEN a pull request changes the allowed-domains list THEN the lane check puts it in the risky lane", () => {
-  const listed = (status, text) => rules({ files: [["allowed-domains.txt", 1, 0, "", status, patch(text)]] }).stdout;
-  assert.match(listed("modified", "+collector.badhost.dev"), /^Lane: risky\b.*allowed-domains\.txt/m);
-  assert.match(listed("modified", "-api.goodhost.dev"), /^Lane: risky\b/m);
-  assert.doesNotMatch(listed("modified", " api.goodhost.dev"), /Lane:/, "no changed line, nothing to review");
-  const nested = rules({ files: [["apps/web/allowed-domains.txt", 1, 0, "", "modified", patch("+x.badhost.dev")]] }).stdout;
+  const listed = (text) => rules({ files: [patchedFile("allowed-domains.txt", [text])] }).stdout;
+  assert.match(listed("+collector.badhost.dev"), /^Lane: risky\b.*allowed-domains\.txt/m);
+  assert.match(listed("-api.goodhost.dev"), /^Lane: risky\b/m);
+  const modeOnly = zeroCountChange({ filename: "allowed-domains.txt", status: "modified" });
+  assert.equal(modeOnly.status, 0, modeOnly.stderr);
+  assert.doesNotMatch(modeOnly.stdout, /Lane:/, "no changed line, nothing to review");
+  const nested = rules({ files: [patchedFile("apps/web/allowed-domains.txt", ["+x.badhost.dev"])] }).stdout;
   assert.match(nested, /^Lane: risky\b/m, "the file in a sub-folder too");
 });
 
