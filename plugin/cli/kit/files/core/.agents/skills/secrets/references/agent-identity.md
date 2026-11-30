@@ -16,7 +16,7 @@ Both options have exactly these repository permissions.
 | Issues | Read and write |
 | Metadata | Read |
 
-Grant no Administration, Workflows, Secrets, Actions, or repository deletion access. Leave all other repository, organisation, and account permissions unset.
+Grant no Administration, the permission to change CI files, Secrets, Actions, or repository deletion access. Leave all other repository, organisation, and account permissions unset.
 
 ## Protect main
 
