@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConfigError, loadChecks, loadTerms } from "./prose-config.mjs";
 import { extractBlocks } from "./prose-extract.mjs";
-import { banned, dash, invisible, longSentence, readingGrade, term } from "./prose-rules.mjs";
+import { banned, dash, invisible, longSentence, printable, readingGrade, term } from "./prose-rules.mjs";
 import { findProject } from "./resolve-voice.mjs";
 
 const USAGE = "Usage: check-prose.mjs [--json] [--project <dir>] <file or folder>...";
@@ -94,7 +94,9 @@ function main(argv) {
   const checks = loadChecks(args.project);
   for (const w of checks.warnings) console.error(w);
   const list = termList(args.project, checks.levels.term);
-  const findings = [...list.findings, ...checkFiles(expand(args.paths), checks, list.terms)];
+  // A file name, a sentence or a listed term can hold a control or bidi character: each is shown as a code point.
+  const safe = (f) => ({ ...f, file: printable(f.file), found: printable(f.found), fix: printable(f.fix) });
+  const findings = [...list.findings, ...checkFiles(expand(args.paths), checks, list.terms)].map(safe);
   if (args.json) console.log(JSON.stringify(findings, null, 2));
   else for (const f of findings) console.log(formatFinding(f));
   return findings.some((f) => f.level === "block") ? 1 : 0;
@@ -115,7 +117,7 @@ if (isMainModule()) {
     process.exitCode = main(process.argv.slice(2));
   } catch (error) {
     if (!(error instanceof ConfigError)) throw error;
-    console.error(`check-prose.mjs: ${error.message}\n${USAGE}`);
+    console.error(`check-prose.mjs: ${printable(error.message)}\n${USAGE}`);
     process.exitCode = 2;
   }
 }

@@ -1,7 +1,7 @@
 // check-prose.mjs's rules (#1112). Each takes extracted blocks (prose-extract.mjs), or a file's raw text for
 // no-invisible, and returns findings { file, line, rule, level, found, fix }. A banned phrase or a grade is a house
 // rule: it says nothing about who wrote a line, so no finding ever says the text is machine-written.
-import { lineOffset } from "./prose-extract.mjs";
+import { lineOffset } from "./prose-inline.mjs";
 
 const WORD_CHAR = String.raw`[\p{L}\p{N}_]`;
 const HAS_WORD = /[\p{L}\p{N}]/u;
@@ -22,6 +22,11 @@ const codePoint = (ch) => {
   const point = ch.codePointAt(0);
   return `U+${point.toString(16).toUpperCase().padStart(4, "0")} ${NAMES[point] ?? "HIDDEN CHARACTER"}`;
 };
+
+// Control characters, line and paragraph separators, and every hidden character above.
+const UNSAFE = new RegExp(`[\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029]|${INVISIBLE.source}`, "gu");
+/** Text safe to echo to a terminal: each control, bidirectional or hidden character shown as <U+XXXX> instead. */
+export const printable = (text) => String(text).replace(UNSAFE, (ch) => `<U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}>`);
 
 /** no-invisible: every hidden character in the raw file, code included. The finding names the code point only, never
  * the text around it. A byte order mark at the very start is the file's encoding mark, not text. */
@@ -95,8 +100,11 @@ const words = (text) => text.split(/\s+/).filter((w) => HAS_WORD.test(w));
 export function sentences(text) {
   const out = [];
   let start = 0;
-  for (const m of text.matchAll(/[.!?]+["'\u2019\u201d)\]]*(?=\s|$)/g)) {
+  // Each run of end marks is matched whole, then the next character is checked: a lookahead in the pattern would retry
+  // every shorter run on a long run of marks followed by a letter, which takes time squared in its length.
+  for (const m of text.matchAll(/[.!?]+["'\u2019\u201d)\]]*/g)) {
     const end = m.index + m[0].length;
+    if (end < text.length && !/\s/.test(text[end])) continue;
     out.push({ text: text.slice(start, end), index: start });
     start = end;
   }

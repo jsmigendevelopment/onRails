@@ -6,7 +6,7 @@
 node .agents/skills/writing-for-people/scripts/check-prose.mjs [--json] [--project <dir>] <file or folder>...
 ```
 
-It reads Markdown, MDX and SVG files. A folder means every `.md`, `.mdx`, `.markdown` and `.svg` file in it. Each finding prints as `<file>:<line> <rule>: <found> -> <fix>`, for example `post.md:1 term: "ticket" -> "issue"`. A level other than `block` is named before the finding. With `--json` the findings print as an array of `{ file, line, rule, level, found, fix }`.
+It reads Markdown, MDX and SVG files. A folder means every `.md`, `.mdx`, `.markdown` and `.svg` file in it. Each finding prints as `<file>:<line> <rule>: <found> -> <fix>`, for example `post.md:1 term: "ticket" -> "issue"`. A level other than `block` is named before the finding. With `--json` the findings print as an array of `{ file, line, rule, level, found, fix }`. A control, bidirectional or hidden character in any echoed text shows as `<U+XXXX>`.
 
 Exit 1 when any finding blocks, 2 on a usage or settings error, else 0. Warnings leave it at 0.
 
@@ -25,9 +25,9 @@ Set a voice's levels under `[checks.levels]`, each rule ID to `block`, `warn` or
 
 ## What it reads
 
-- **Markdown and MDX:** front matter `title` and `description`, headings, paragraphs, list items, table cells, image alt text and titles, `<figcaption>`, and `alt`, `title`, `caption` and `aria-label` attributes.
-- **SVG:** `<text>`, `<title>`, `<desc>` and `aria-label`.
-- **Left out:** fenced and indented code, inline code, `<code>`, URLs, link destinations, reference definitions, MDX `import` and `export` lines and `{expressions}`, HTML comments, text inside `<q>`, and a `>` blockquote whose last line names who said it (`-- Name`, a dash and a name, or `<cite>`). Only `no-invisible` reads these, on the raw file.
+- **Markdown and MDX:** front matter `title` and `description` (folded `>` and literal `|` blocks too), headings, paragraphs, list items, table cells, image alt text and titles, `<figcaption>`, and `alt`, `title`, `caption` and `aria-label` attributes. In MDX, a plain string in braces (`{"Save"}`) is text.
+- **SVG:** `<text>`, `<title>`, `<desc>` and `aria-label`, CDATA text included. An inline tag such as `<tspan>` joins the words around it with no space.
+- **Left out:** fenced and indented code, inline code, `<code>`, URLs, link destinations, reference definitions, MDX `import` and `export` lines and other `{expressions}`, HTML comments, text inside `<q>`, and a `>` blockquote whose last line, after at least one quoted line, names who said it: `<cite>`, or `--` and a space, an em or en dash, or `~`, then a short name with no sentence punctuation. A list item (`- `), an option (`--dry-run`) or a GitHub alert (`[!NOTE]`) never makes a quote attributed. Only `no-invisible` reads these, on the raw file.
 
 It reads source files. It can't see words a component or a template adds, so view the rendered page too.
 
