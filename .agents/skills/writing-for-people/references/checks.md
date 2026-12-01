@@ -51,3 +51,27 @@ List every form to avoid, plural included. No `docs/terms.toml`? The `term` rule
 ## What a finding proves
 
 A banned phrase, a dash or a grade is a house rule. It keeps copy consistent. It proves nothing about who wrote a line. The grade guesses syllables from spelling and the sentence split guesses at abbreviations, so both stay warnings unless a project chooses to block.
+
+## The notes check
+
+`scripts/check-notes.mjs` is the evidence pass for a piece with footnotes. Run it on the Markdown the page renders from:
+
+```sh
+node .agents/skills/writing-for-people/scripts/check-notes.mjs [--footnotes] [--sources <file>] [--json] <file.md>...
+```
+
+It reads `.md`, `.markdown` and `.mdx` and never opens a URL. A rendered `.html` page exits 2 until #1152. Findings print like `check-prose.mjs`'s, for example `post.md:3 source-in-prose: "Rainfall" in "Most beds need water twice a week. Rainfall" -> move the source to a note and leave only the note marker in the sentence`. Exit 1 when any finding blocks, 2 on a usage error or a file it can't read, else 0.
+
+| Rule | Level | What counts |
+|---|---|---|
+| `source-in-prose` | block | With `--footnotes` only: a source-only link in a paragraph, list item, table cell, heading, caption or image alt text. A link is source-only when its destination is also in a note, sits in the `--sources` file (one URL per line, `#` starts a comment) or is a raw `<a data-source>`. Any other link is an action link and passes. |
+| `broken-ref` | block | A `[^id]` with no note of that ID. |
+| `note-no-source` | block | A note with no link out of the page and no line that starts `Source:`. |
+| `note-two-sources` | block | One note ID defined twice with different sources. Two IDs that share one source pass. |
+| `unused-note` | warn | A note no reference points at. A note that cites only itself counts as unused. |
+
+- **Notes:** Markdown footnotes, `[^id]: ...`, with the indented and lazy lines under it. IDs match in any case.
+- **Links:** inline, reference-style (the destination may sit on the next line), collapsed and shortcut links, `<autolinks>`, bare `http://` and `www.` URLs, raw `<a>` elements, closed or not, links and URLs in image alt text, and URLs in a raw `<img>`'s `alt` or `title`.
+- **Same source:** URLs match in any case, with or without the scheme, `www.`, a default port, a trailing dot or slash, `index.html`, entities, needless `%`-escapes or `utm_` parameters. A link to any `#part` of a note's source is that source; two notes with one ID but different `#part`s point at two sources.
+- **Left out:** front matter, fenced and indented code, code spans, comments, `<script>` and `<style>`, each read in document order, so a comment opened inside code hides nothing. A `<pre>` block is still read, since a browser follows the links in it.
+- It can't tell whether a source proves its claim. The fresh read in step 6 checks that.
