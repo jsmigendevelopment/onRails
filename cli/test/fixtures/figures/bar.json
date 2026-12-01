@@ -1,0 +1,13 @@
+{
+  "type": "bar",
+  "id": "build-times",
+  "question": "Which step of the build takes longest?",
+  "alt": "The test step takes longest at 21 seconds; lint is quickest at 4.",
+  "source": "Timings from one local run of the checks",
+  "unit": "seconds",
+  "bars": [
+    { "id": "lint", "label": "Lint", "value": 4 },
+    { "id": "test", "label": "Test", "value": 21 },
+    { "id": "size", "label": "Bundle size", "value": 182.5, "unit": "KiB" }
+  ]
+}
