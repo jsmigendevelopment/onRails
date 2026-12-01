@@ -7,9 +7,9 @@ description: Use when a decision is crucial, uncertain and expensive to undo and
 
 AI tends to find *a* solution and run with it. For the few decisions that shape the whole app, research the options first.
 
-Run step 1's brief check in the calling thread before you start a research thread. The live-thread handoff below runs once per brief.
+Complete step 1 in the calling thread. The live-thread handoff below runs once per brief that reaches step 2.
 
-**Started by the person in the live thread** (the thread they talk to, rule 17 in `AGENTS.md`)? It runs and commits nothing here. Start step 2's research thread in the background with the question and the person's words; it runs every step below. Say so in one line, end the turn, and pass the recommendation on when it reports back.
+**Started by the person in the live thread** (the thread they talk to, rule 17 in `AGENTS.md`)? Start step 2's research thread in the background with the question and the person's words. The thread runs steps 2 through 10 and makes the commits. Say so in one line, end the turn, and pass the recommendation on when it reports back.
 
 **Your brief came from another thread?** Never hand your own job down again: do it yourself, and start a sub-agent only where a step below says to.
 
@@ -24,9 +24,9 @@ Everything else gets three options with trade-offs and a recommendation, decided
 
 ## How
 
-1. **Check what's known.** Read `docs/research/README.md`, the index, and the person's research library if they have one. Don't redo a `current` dossier.
-   - **Check the brief before step 2.** List the questions, including ones implied by a broad request. If there is one question, keep the brief and go to step 2. If there are several, write one brief per question. Name the question in each brief. Keep the constraints that apply. **Done when** each brief names one question before any new research thread starts.
-   - **Run each split brief on its own.** Repeat steps 2 through 10 for each brief in its own research thread or helper. Write one dossier per question or link to the per-question parts from a parent dossier. Apply the dossier steps to each part. **Done when** each question has a checked dossier or a checked part linked from the parent.
+1. **Check what's known.** List the questions, including ones implied by a broad request. If there is one question, keep the brief. If there are several, write one brief per question. Name the question in each brief. Keep the constraints that apply.
+   - **Look up every named question before starting any research thread.** Use the index at `docs/research/README.md` and the person's research library if they have one. Reuse each `current` dossier and finish that question here. **Done when** each brief names one question and every question has been looked up before any research thread starts.
+   - **Run each remaining brief on its own.** Only questions without a `current` dossier go to step 2. Repeat steps 2 through 10 for each of those briefs in its own research thread or helper. Write one dossier per question or link to the per-question parts from a parent dossier. Apply the dossier steps to each new part. **Done when** each question has a reused `current` dossier, a new checked dossier, or a new checked part linked from the parent.
 2. **Run it in its own thread** on the strongest model at high effort (see `routing`). Commit its brief first: the question, the constraints from `docs/vision.md` and `docs/stack.md`, and what "good" means for this app. Briefed as that thread? Step 2 is you. Commit the brief, do the research here and start no second research thread.
 3. **Write the dossier** to `docs/research/<topic>.md` from the `idea` skill's `templates/research.md`, with its store in `docs/research/<topic>/` (`references/desk-research.md`): at least three options, every claim labelled, a recommendation with its confidence, and what would change the answer.
 4. **Record provenance** in `docs/research/<topic>/provenance.json`: the exact model ID, effort, harness, dates and brief for every role (`references/provenance.md`). `unknown` when the session doesn't show it. Never guess.
