@@ -43,3 +43,4 @@ The labels are an AI pick, not reviewed. The owner can change any of them. `cli/
 | `web-security` | `app-only` | Bots, spam, rate limits and security headers of a web app. |
 | `wireframes` | `app-only` | Draws the app's screens in two stages and keeps the clickable prototype. |
 | `writing-for-agents` | `core` | How to write a skill, `AGENTS.md` or an issue body so an agent follows it. |
+| `writing-for-people` | `core` | How to write a post, README, release notes, an email or a client page for a person: the reader's job, the voice, the facts and a fresh read. |

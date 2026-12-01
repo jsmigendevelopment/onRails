@@ -4,6 +4,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- A `writing-for-people` skill for text a person reads: blog and launch posts, user READMEs, release notes, emails and client pages (#1110). Six steps, each with a **Done when**: name the reader's job, load the voice, gather the facts, draft answer first, edit and check, then a fresh read. It ships a neutral voice with rules and no samples, and `writing-for-agents` points human-facing text to it.
+
 ### Fixed
 
 - The lesson scanner keeps personal `[me]` terms from the home profile alongside those from the project profile, including large term lists and profiles with many blank lines (#1125).
