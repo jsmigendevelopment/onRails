@@ -119,9 +119,10 @@ function powershellOptions(args) {
   for (let i = 0; i < args.length; i++) {
     const given = args[i].text;
     // A path such as /tmp/x.ps1 is a script file, not a switch.
-    if (given.startsWith("/") && !PS_SLASH_SWITCH.test(given)) return {};
+    if (given.startsWith("/") && !PS_SLASH_SWITCH.test(given)) return { optionEnd: i };
     const text = given.replace(PS_DASH, "-").replace(/^\//, "-").toLowerCase();
-    if (!text.startsWith("-") || /^(?:--?|-f|-file)$/.test(text)) return {};
+    if (!text.startsWith("-")) return { optionEnd: i };
+    if (/^(?:--?|-f|-file)$/.test(text)) return { optionEnd: i + 1 };
     if (!literal(args[i])) unreadable();
     if (isEncodedSwitch(given)) return { encoded: true };
     if (PS_COMMAND.test(text)) {
@@ -135,7 +136,7 @@ function powershellOptions(args) {
   return {};
 }
 
-/** Read a shell invocation's inline code or encoded-command switch. */
+/** Read a shell's code and options, including where ordinary operands begin. */
 export function shellOptions(name, args) {
   if (POWERSHELL.test(name)) return powershellOptions(args);
   let wantsCode = false;
@@ -152,7 +153,7 @@ export function shellOptions(name, args) {
       if (!text.includes("=") && !args[++at]) unreadable();
       continue;
     }
-    if (text === "--command") return { code: args.slice(at + 1, at + 2) };
+    if (text === "--command") return { code: args.slice(at + 1, at + 2), optionEnd: at + 2 };
     if (SHELL_LONG_FLAGS.test(text)) continue;
     if (!SHELL_FLAGS.test(text)) unreadable();
     if (text[0] === "-" && text.includes("c")) wantsCode = true;
@@ -160,6 +161,6 @@ export function shellOptions(name, args) {
     // An option name follows -o/-O, including after -c in a combined option.
     if (/[oO]$/.test(text) && args[at + 1]) at++;
   }
-  if (wantsCode) return { code: args.slice(at, at + 1) };
-  return { script: readsStdin || args[at]?.text === "-" ? undefined : args[at] };
+  if (wantsCode) return { code: args.slice(at, at + 1), optionEnd: at + 1 };
+  return { script: readsStdin || args[at]?.text === "-" ? undefined : args[at], optionEnd: at };
 }

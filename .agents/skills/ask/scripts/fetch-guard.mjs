@@ -10,7 +10,7 @@ const INPUT_LIMIT = 4 * COMMAND_LIMIT;
 const SHELLS = /^(?:sh|bash|zsh|dash|ash|hush|ksh\d*|mksh|fish|csh|tcsh|pwsh|powershell|cmd)$/;
 const POWERSHELL = /^(?:pwsh|powershell)$/;
 const EXPRESSIONS = /^(?:eval|iex|invoke-expression)$/;
-const INTERPRETERS = /^(?:node(?:js)?|python(?:[23](?:\.\d+)?)?|py|perl|ruby|php|lua(?:jit)?|deno|bun|tsx|ts-node|awk|gawk|mawk)$/;
+const INTERPRETERS = /^(?:node(?:js)?|python(?:[23](?:\.\d+)?)?|py|perl|ruby|php|lua(?:jit)?|deno|bun|tsx|ts-node|awk|gawk|mawk|nawk)$/;
 const SINKS = /^(?:source|\.|&|chmod|exec|xargs)$/;
 const RAW_SINK = /(?<![\w-])(?:sh|bash|zsh|dash|ksh\d*|fish|pwsh|powershell|python(?:[23](?:\.\d+)?)?|node(?:js)?|ruby|perl|php|source|eval|exec|iex|invoke-expression|chmod|xargs)(?![\w-])/i;
 const DOT_SINK = /(?:^|[\s=;|&(){}<>'"`])\.(?=$|[\s;|&(){}<>'"`])/;
@@ -18,26 +18,14 @@ const GIT_METADATA_PATH = /(?:^|[\\/])(?:\.git(?=[\\/]|$)|(?:FETCH_HEAD|ORIG_HEA
 const GIT_HEAD_TEXT = /FETCH_HEAD|ORIG_HEAD/i;
 // Execution text can place a path next to quotes, assignments or shell operators.
 const GIT_METADATA_CODE = /(?:^|[\\/\s"'`=()[\]{}:;,|&<>])\.git(?=$|[\\/\s"'`=()[\]{}:;,|&<>])/i;
-const GIT_METADATA_REDIRECT_CODE = /(?:^|[\\/\s"'`=(\[{;|&<>])\.git(?=$|[\\/\s"'`)\]};|&<>])/i;
 const GIT_METADATA_STRING = /(["'`])(?:[^"'`\r\n]*[\\/])?\.git(?=[\\/]|\1)/i;
 const GIT_METADATA_NAMES = [".git", "fetch_head", "orig_head"];
 const GIT_VALUE_OPTION = /^(?:-[Cc]$|--(?:git-dir|work-tree|namespace|config-env|super-prefix)(?==|$))/;
 const GIT_GLOBAL_FLAG = /^(?:-[pP]|--(?:paginate|no-pager|bare|no-replace-objects|no-optional-locks|no-lazy-fetch|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs))$/;
 const ATTACHED_VALUE = /^(?:--[\w-]+=|-[a-z])/i;
 const NODE_PRELOAD = /^(?:-r|--(?:require|import)(?:=|$))/;
-const AWK = /^(?:awk|gawk|mawk)$/;
-const AWK_FILE = /^(?:-f|--file(?:=|$))/;
-const INLINE_PROGRAMS = [
-  { name: /^(?:node(?:js)?|bun|tsx|ts-node)$/, code: /^--(?:eval|print)(?:=|$)|^-(?:ep|pe|e|p)/,
-    value: /^(?:-[rC]|--(?:require|import|loader|experimental-loader|conditions|input-type|env-file(?:-if-exists)?))$/, repeat: true },
-  { name: /^(?:python(?:[23](?:\.\d+)?)?|py)$/, code: /^-[bBdEhiIOPqsSuvVx]*c/,
-    value: /^(?:-[WX]|--check-hash-based-pycs)$/ },
-  { name: /^perl$/, code: /^-[aclnpw]*[eE]/, value: /^-[IMm]$/, repeat: true },
-  { name: /^ruby$/, code: /^-[alnpw]*e/, value: /^-[CFrI]$/, repeat: true },
-  { name: /^php$/, code: /^-r/, value: /^-[cdz]$/ },
-  { name: /^lua(?:jit)?$/, code: /^-e/, value: /^-l$/, repeat: true },
-  { name: AWK, code: /^--source(?:=|$)|^-e/, value: /^(?:-[FfvW]|--(?:field-separator|file|assign|include))$/, repeat: true },
-];
+const AWK = /^(?:awk|gawk|mawk|nawk)$/;
+const SHORT_OPTION_PREFIX = /^-[a-z0-9]+(?=\.git)/i;
 const GLOB_NAME = /[*?{]|\[.+\]/;
 const ENV_SINK = /(?<![\w-])env['"]?\s+['"]?-S(?=$|[\s'"`])/;
 const HINTS = {
@@ -183,34 +171,25 @@ function literalGitMetadata(args, redirects) {
     if (gitMetadataOperand(arg.text) || (start && gitMetadataOperand(arg.text.slice(start)))) return true;
   }
   return redirects.some(({ op, word, body }) => gitMetadataOperand(word.text) ||
-    (op.endsWith("<<<") && GIT_METADATA_REDIRECT_CODE.test(word.text)) ||
-    (body && (GIT_METADATA_REDIRECT_CODE.test(body) || GIT_HEAD_TEXT.test(body))));
+    (op.endsWith("<<<") && GIT_METADATA_CODE.test(word.text)) ||
+    (body && (GIT_METADATA_CODE.test(body) || GIT_HEAD_TEXT.test(body))));
 }
 
-// Program text uses its own boundaries because ordinary file operands can contain punctuation and spaces.
-function* interpreterCode(name, args) {
-  const spec = INLINE_PROGRAMS.find((entry) => entry.name.test(name));
-  if (!spec) return;
-  const awk = spec.name === AWK;
-  let hasProgram = false;
-  for (let i = 0; i < args.length; i++) {
-    const { text } = args[i];
-    if (!text.startsWith("-") || text === "-" || text === "--") {
-      const arg = text === "--" ? args[i + 1] : args[i];
-      if (awk && !hasProgram && arg) yield arg.text;
-      return;
-    }
-    const option = spec.code.exec(text)?.[0];
-    if (option) {
-      const code = text.slice(option.length) || args[++i]?.text;
-      if (code !== undefined) yield code;
-      if (!spec.repeat) return;
-      hasProgram = true;
-    } else {
-      if (awk && AWK_FILE.test(text)) hasProgram = true;
-      if (spec.value.test(text)) i++;
-    }
-  }
+function interpreterOptions(name, args) {
+  const [first] = args;
+  if (!first) return [];
+  const operandIndex = first.text === "--" ? 1 : 0;
+  // Any option may take a value, so a later bare word cannot reliably mark the script operand.
+  if (!literal(first) || (operandIndex === 0 && first.text !== "-" && first.text.startsWith("-"))) return args;
+  // awk takes program text as its first operand when no option supplied a program.
+  return AWK.test(name) ? args.slice(operandIndex, operandIndex + 1) : [];
+}
+
+function gitMetadataCodeArg({ text }) {
+  if (GIT_METADATA_CODE.test(text)) return true;
+  // An attached value can begin immediately after a bundled short option.
+  const prefix = SHORT_OPTION_PREFIX.exec(text)?.[0];
+  return Boolean(prefix && GIT_METADATA_CODE.test(text.slice(prefix.length)));
 }
 
 function inspectScripts(name, args, redirects, state, depth) {
@@ -222,10 +201,11 @@ function inspectScripts(name, args, redirects, state, depth) {
     state.gitMetadataExecution = true;
     return;
   }
-  const { code, encoded, script } = shell ? shellOptions(name, args) : { code: EXPRESSIONS.test(name) ? args : null };
-  const programs = shell ? code?.map(({ text }) => text) ?? [] : interpreter ? interpreterCode(name, args) : [];
-  for (const text of programs) {
-    if (!GIT_METADATA_CODE.test(text)) continue;
+  const { code, encoded, script, optionEnd } = shell ? shellOptions(name, args) : { code: EXPRESSIONS.test(name) ? args : null };
+  const metadataInOptions = shell
+    ? args.slice(0, optionEnd).some(({ text }) => GIT_METADATA_CODE.test(text))
+    : interpreter && interpreterOptions(name, args).some(gitMetadataCodeArg);
+  if (metadataInOptions) {
     state.gitMetadataExecution = true;
     return;
   }

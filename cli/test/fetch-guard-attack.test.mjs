@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { ALLOWED, DENIED, ORDINARY_1076 } from "./fetch-guard-attack-table.mjs";
 import { FETCH_ARGUMENTS_1087, GIT_METADATA_1087, ORDINARY_GIT_NAMES_1087, PULL_ARGUMENTS_1087 } from "./fetch-guard-attack-table.mjs";
 import { FETCH_WORKTREE_1087, SCP_UPLOAD_1087 } from "./fetch-guard-attack-table.mjs";
-import { INLINE_GIT_METADATA_1087 } from "./fetch-guard-attack-table.mjs";
+import { INLINE_GIT_METADATA_1087, INTERPRETER_OPTIONS_1087 } from "./fetch-guard-attack-table.mjs";
 import { call, GUARD, ROOT, runHook } from "./fetch-guard-test-helpers.mjs";
 import { nodeOnly, safeEnv } from "./helpers.mjs";
 
@@ -417,5 +417,23 @@ for (const [family, commands] of INLINE_GIT_METADATA_1087) {
 
 test("AC-1087-2 / AC-1087-3 / THREAT-1087-4: recognizes the same path separators in shell inline code", () => {
   deniesGitMetadata(`bash -c 'printf "%s" "path:.git,other"'`);
-  allows1076([`bash <<< 'printf "%s" "path:.git,other"'`]);
+  deniesGitMetadata(`bash <<< 'printf "%s" "path:.git,other"'`);
+});
+
+for (const [spelling, command] of INTERPRETER_OPTIONS_1087) {
+  test(`AC-1087-2 / AC-1087-3 / THREAT-1087-4: denies Git metadata before the script operand for ${spelling}`, () => {
+    deniesGitMetadata(command);
+    const ordinary = [".gitignore", ".github/example", ".gitlab-ci.sh"];
+    allows1076(ordinary.map((path) => command.replace(/\.git(?:\/example)?/, path)));
+  });
+}
+
+test("AC-1087-2 / AC-1087-3 / THREAT-1087-4: checks punctuation in a here-string", () => {
+  deniesGitMetadata(`bash <<< 'printf "%s" "paths=work,.git,other"'`);
+  allows1076([`bash <<< 'printf "%s" "paths=work,.gitignore,other"'`]);
+});
+
+test("AC-1087-2 / AC-1087-3 / THREAT-1087-4: checks punctuation in a heredoc", () => {
+  deniesGitMetadata(`bash <<'EOF'\nprintf "%s" "path:.git,other"\nEOF`);
+  allows1076([`bash <<'EOF'\nprintf "%s" "path:.github/example,other"\nEOF`]);
 });

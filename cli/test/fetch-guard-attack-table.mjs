@@ -255,3 +255,21 @@ export const INLINE_GIT_METADATA_1087 = [
   ["Lua", [`lua -e'print("path;.git/example")'`]],
   ["awk", [`awk 'BEGIN { print "path .git/example" }'`, `awk -F : 'BEGIN { print "path .git/example" }'`]],
 ];
+
+export const INTERPRETER_OPTIONS_1087 = [
+  ...["-0777pe", "-Te", "-sne", "-Wle", "-tle", "-Ee"].map((option) => [
+    `perl ${option}`, `perl ${option} 'print "path .git/example"'`,
+  ]),
+  ...["-0pe", "-Ke", "-vwe", "-sne"].map((option) => [
+    `ruby ${option}`, `ruby ${option} 'puts "path .git/example"'`,
+  ]),
+  ["python3 -Rc", `python3 -Rc 'print("path .git/example")'`],
+  ...["-i inplace", "-l json"].map((options) => [
+    `gawk ${options}`, `gawk ${options} 'BEGIN { print "path .git/example" }'`,
+  ]),
+  ...["--max-old-space-size 4096 -e", "--title x -e", "--inspect-port 9229 -e"].map((options) => [
+    `node ${options}`, `node ${options} 'void "path .git/example"'`,
+  ]),
+  ["bash --rcfile", `bash --rcfile 'profile:.git,backup' run.sh`],
+  ["nawk positional program", `nawk 'BEGIN { print "path .git/example" }'`],
+];
