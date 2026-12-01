@@ -1,0 +1,22 @@
+{
+  "type": "flow",
+  "id": "review-loop",
+  "title": "From change to merge",
+  "question": "What happens to a change before it merges?",
+  "alt": "A change is written, checked and reviewed. A failed check or review sends it back to be fixed.",
+  "source": "The project's contributing guide",
+  "start": "write",
+  "nodes": [
+    { "id": "write", "label": "Write the change" },
+    { "id": "check", "label": "Run the checks" },
+    { "id": "review", "label": "Review the diff" },
+    { "id": "merge", "label": "Merge" }
+  ],
+  "edges": [
+    { "id": "e1", "from": "write", "to": "check", "label": "push" },
+    { "id": "e2", "from": "check", "to": "review", "label": "passes" },
+    { "id": "e3", "from": "check", "to": "write", "label": "fails" },
+    { "id": "e4", "from": "review", "to": "merge", "label": "approves" },
+    { "id": "e5", "from": "review", "to": "write", "label": "asks for changes" }
+  ]
+}

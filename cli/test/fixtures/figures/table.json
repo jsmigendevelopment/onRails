@@ -1,0 +1,14 @@
+{
+  "type": "table",
+  "id": "check-commands",
+  "question": "Which command runs which check?",
+  "alt": "A table of four commands and the check each one runs.",
+  "source": "The project's package.json scripts",
+  "header": ["Command", "Runs", "Seconds"],
+  "rows": [
+    { "id": "lint", "cells": ["lint", "The linter", 4] },
+    { "id": "typecheck", "cells": ["typecheck", "The type checker", 9] },
+    { "id": "test", "cells": ["test", "Unit tests", 21] },
+    { "id": "build", "cells": ["build", "The production build", 35] }
+  ]
+}
