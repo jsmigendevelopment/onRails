@@ -156,23 +156,30 @@ function blockFinder(blocks) {
   };
 }
 
-/** A Markdown or MDX source read for its notes: { blocks, links: [{ href, title, line, block, source }], notes, refs }. */
-export function readMarkdown(file, src) {
+/**
+ * A Markdown or MDX source read for its notes: { blocks, links, notes, refs }.
+ * With `visitLinks(notes)`, send each body link to the returned visitor instead of keeping a second record for it.
+ */
+export function readMarkdown(file, src, visitLinks) {
   const { body, defs, notes } = scan(src);
   const lineOf = lineFinder(src);
   const blocks = extractMarkdown(file, body, { mdx: /\.mdx$/i.test(file) });
   const blockAt = blockFinder(blocks);
-  const found = findLinks(body, defs);
-  const doc = { blocks, links: [], notes: [], refs: found.refs.map((r) => ({ id: r.id, key: label(r.id), line: lineOf(r.index) })) };
-  for (const l of found.links) {
-    const line = lineOf(l.index);
-    doc.links.push({ ...l, line, block: blockAt(line, l.title) });
-  }
+  const doc = { blocks, links: [], notes: [], refs: [] };
+  const noteRefs = [];
   for (const n of notes) {
     const inner = findLinks(n.text, defs);
     doc.notes.push({ ...n, links: inner.links });
     // A note that cites itself is still unused.
-    for (const r of inner.refs) if (label(r.id) !== n.key) doc.refs.push({ id: r.id, key: label(r.id), line: n.line });
+    for (const r of inner.refs) if (label(r.id) !== n.key) noteRefs.push({ id: r.id, key: label(r.id), line: n.line });
   }
+  const visit = visitLinks?.(doc.notes);
+  const found = findLinks(body, defs, (href, title, index, source) => {
+    const line = lineOf(index);
+    const block = blockAt(line, title);
+    if (visit) visit(href, title, line, source, block);
+    else doc.links.push({ href, title, index, source, line, block });
+  });
+  doc.refs = found.refs.map((r) => ({ id: r.id, key: label(r.id), line: lineOf(r.index) })).concat(noteRefs);
   return doc;
 }
