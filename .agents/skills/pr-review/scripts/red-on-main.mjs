@@ -2,11 +2,10 @@
 // What each new AC test does on main (#750): run from a checkout that holds the head commit and the base.
 //   node red-on-main.mjs --head <sha-or-ref> [--base <ref>] [--min-free-gb <n>]
 // It finds the test files the head adds or changes (against the merge base) that carry new `AC-<n>-<k>` test titles,
-// makes ONE detached worktree of the base under the caller's TMPDIR (never inside the repo), bundles the base the way
+// makes a detached worktree of the base under the caller's TMPDIR (never inside the repo), bundles the base the way
 // `npm run bundle` does (`node cli/scripts/bundle.mjs`, when the base has it), copies in the head's new test files and
-// the changed files that hold a new AC test (a changed test file with no new AC test stays as the base has it, so a fix
-// that lives in a test file cannot turn a new test green), runs each new file with `node --test` (never an install or
-// `npm`), and prints one row per AC test, then notes on which version of each file ran:
+// the changed files that hold a new AC test. It runs JS with `node --test` and Go with `go test`.
+// Go overlays one test file at a time and uses its own worktree on a mixed PR. The table prints one row per AC test:
 //   red (assertion)                an assertion fails on the base: the behaviour is missing or wrong there
 //   green on base                  the test passes on the base: a guard for kept behaviour
 //   cannot-run (<why>)             the file it imports is missing on the base, or it failed with anything but an
@@ -18,26 +17,23 @@
 // filesystem root is refused (exit 2), never replaced by the shared /tmp. The head's tests run with a temp HOME.
 // Exit 0: no row is cannot-run (a Vitest row is not one). 1: a row is cannot-run. 2: a usage, git or disk problem;
 // nothing is copied when less than 3 GB is free where the worktree would go. --min-free-gb may only raise that floor.
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative } from "node:path";
-import { NOT_RUN, TEST_FILE, plan, report } from "./red-on-main-plan.mjs";
-import { GREEN, parseTap, verdict } from "./red-on-main-tap.mjs";
+import { fileURLToPath } from "node:url";
+import { COPY_GREEN, NOT_RUN, TEST_FILE, plan, planGo, report } from "./red-on-main-plan.mjs";
+import { GO_TEST_FILE } from "./red-on-main-go.mjs";
+import { cleanEnv, runNode, stopRunning } from "./red-on-main-process.mjs";
+import { GREEN, cannotRun, parseTap, verdict } from "./red-on-main-tap.mjs";
 
 const MIN_FREE_GB = 3;
 const GB = 1024 ** 3;
 const SAFE_REF = /^(?!-)[\w./@^~-]+$/;
 const PREFIX = "red-on-main-";
-const RUN_MS = 300_000;
-const MAX_OUTPUT = 64 * 1024 * 1024;
+const GO_RUNNER = fileURLToPath(new URL("./red-on-main-go-run.mjs", import.meta.url));
 const SIGNALS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 };
-// A command the head's tests start gets no tokens, and no git variable that could point it at another repo.
-const UNSAFE_ENV = /TOKEN|SECRET|PASSWORD|API_KEY|^GIT_|^GH_|^GITHUB_/i;
-
 class Fail extends Error {}
-
-const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !UNSAFE_ENV.test(name)));
 
 /** git with no hooks and no file-system monitor; stdout, or null when it exits non-zero (`last` holds why). */
 function git(args, { cwd, buffer = false } = {}) {
@@ -76,7 +72,7 @@ const commitOf = (ref, cwd) => mustGit(["rev-parse", "--verify", "--quiet", `${r
 function changedTests(top, mergeBase, headSha) {
   const parts = mustGit(["diff", "--no-renames", "--diff-filter=AM", "--name-status", "-z", mergeBase, headSha], { cwd: top }).split("\0");
   const files = [];
-  for (let i = 0; i + 1 < parts.length; i += 2) if (TEST_FILE.test(parts[i + 1])) files.push({ path: parts[i + 1], status: parts[i] });
+  for (let i = 0; i + 1 < parts.length; i += 2) if ((TEST_FILE.test(parts[i + 1]) || GO_TEST_FILE.test(parts[i + 1]))) files.push({ path: parts[i + 1], status: parts[i] });
   return files;
 }
 
@@ -166,63 +162,12 @@ function copyIn(paths, top, headSha, tree) {
   }
 }
 
-let running = null; // the run in progress, so a signal can stop it
-
-/** Stops a child and everything it started: the child leads its own process group. */
-function killTree(child) {
-  try {
-    if (process.platform === "win32") child.kill("SIGKILL");
-    else process.kill(-child.pid, "SIGKILL");
-  } catch (error) {
-    if (error.code !== "ESRCH") throw error; // already gone
-  }
-}
-
-/**
- * Runs node with `args` in `cwd` and resolves with its output and exit code (null when it never started or was killed).
- * It runs with a HOME inside the worktree's folder, so what it runs writes nothing of the reviewer's.
- */
-function exec(cwd, args, home) {
-  // Run from inside another test run (a reviewer's own `npm test`), node would report in the parent's format, so drop
-  // its context and the colour switches that change the report.
-  const env = {
-    ...cleanEnv(), npm_config_ignore_scripts: "true", NODE_TEST_CONTEXT: undefined, FORCE_COLOR: undefined, NO_COLOR: undefined,
-    HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, ".config"), XDG_CACHE_HOME: join(home, ".cache"), XDG_DATA_HOME: join(home, ".local"),
-  };
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, args, { cwd, env, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
-    running = child;
-    const chunks = { out: "", err: "" };
-    let note = "";
-    const keep = (name) => (chunk) => {
-      if (chunks[name].length < MAX_OUTPUT) chunks[name] += chunk;
-    };
-    child.stdout.setEncoding("utf8").on("data", keep("out"));
-    child.stderr.setEncoding("utf8").on("data", keep("err"));
-    const timer = setTimeout(() => {
-      note = `# Error: timed out after ${RUN_MS / 1000}s`;
-      killTree(child);
-    }, RUN_MS);
-    const done = (code) => {
-      clearTimeout(timer);
-      running = null;
-      resolve({ code, output: `${chunks.out}\n${chunks.err}\n${note}` });
-    };
-    child.on("error", (error) => {
-      note = `# Error: ${error.message}`;
-      done(null);
-    });
-    child.on("close", done);
-  });
-}
-
 /** Runs one test file with the Node test runner, from the nearest folder with a package.json; the file's name as the runner reports it comes back too. */
 async function runFile(tree, path, home) {
   let cwd = dirname(join(tree, ...path.split("/")));
   while (cwd !== tree && !existsSync(join(cwd, "package.json"))) cwd = dirname(cwd);
   const file = relative(cwd, join(tree, ...path.split("/")));
-  // suspicious-code-allow dynamic-exec: exec is this file's own helper, it runs node with an argument list and no shell https://github.com/jsmigendevelopment/onRails/issues/838
-  const { output } = await exec(cwd, ["--test", "--test-reporter=tap", file], home);
+  const { output } = await runNode(cwd, ["--test", "--test-reporter=tap", file], home);
   return { file, output };
 }
 
@@ -233,8 +178,7 @@ async function runFile(tree, path, home) {
 async function bundleBase(tree, home, base) {
   const script = join(tree, "cli", "scripts", "bundle.mjs");
   if (!existsSync(script)) return null;
-  // suspicious-code-allow dynamic-exec: exec is this file's own helper, it runs node with an argument list and no shell https://github.com/jsmigendevelopment/onRails/issues/838
-  const { code, output } = await exec(tree, [script], home);
+  const { code, output } = await runNode(tree, [script], home);
   if (code === 0) return `${base} was bundled first (node cli/scripts/bundle.mjs), so a test that reads cli/kit can run.`;
   const why = output.split("\n").map((line) => line.trim()).find(Boolean) ?? "no output";
   return `bundling ${base} failed (exit ${code ?? "none"}): ${why.slice(0, 120)}. A test that reads cli/kit may be cannot-run.`;
@@ -255,6 +199,36 @@ async function runTarget({ path, caveat, ids }, tree, base) {
   return rows;
 }
 
+/** Runs Go from a clean base with only this target file overlaid. */
+async function runGoTarget({ path, checks }, tree, top, headSha, notes) {
+  const file = join(tree, path);
+  refuseSymlinks(tree, path);
+  const original = existsSync(file) ? readFileSync(file) : null;
+  copyIn([path], top, headSha, tree);
+  if (original) notes.push(`${path.replace(/[\r\n]/g, " ")}: the head's Go test file ran against main's other files. Its own changes may carry a fix.`);
+  try {
+    const rows = [];
+    for (const { id, name, ambiguous } of checks) {
+      let result = cannotRun(`ambiguous Go test name: ${name}`);
+      if (!ambiguous) {
+        const { code, stdout, output } = await runNode(tree, [GO_RUNNER, tree, path, name], made.home);
+        if (code === 0 && stdout) {
+          const found = JSON.parse(stdout);
+          result = found.result;
+          if (found.detail) notes.push(`${id} ${name}: ${found.detail.replaceAll("\r", " ")}`);
+        } else {
+          result = cannotRun(output.trim().split("\n").at(-1) || "Go test runner did not complete");
+        }
+      }
+      rows.push({ id, path, result: result === GREEN && original ? COPY_GREEN : result, go: true });
+    }
+    return rows;
+  } finally {
+    if (original) writeFileSync(file, original);
+    else rmSync(file, { force: true });
+  }
+}
+
 async function main(argv) {
   const opts = parseArgs(argv);
   const root = tempRoot();
@@ -263,14 +237,23 @@ async function main(argv) {
   const baseSha = commitOf(opts.base, top);
   const mergeBase = mustGit(["merge-base", baseSha, headSha], { cwd: top }).trim();
   const show = (side, path) => mustGit(["show", `${side === "head" ? headSha : mergeBase}:${path}`], { cwd: top });
-  const { copy, targets, notes } = plan(changedTests(top, mergeBase, headSha), show);
-  if (!targets.length) {
+  const files = changedTests(top, mergeBase, headSha);
+  const { copy, targets, notes } = plan(files.filter(({ path }) => TEST_FILE.test(path)), show);
+  const goTargets = planGo(files, show, (path) => /^100(?:644|755) blob /.test(
+    mustGit(["--literal-pathspecs", "ls-tree", "-z", headSha, "--", path], { cwd: top }),
+  ));
+  if (!targets.length && !goTargets.length) {
     process.stdout.write(`Head ${headSha.slice(0, 12)} adds no AC test to a test file, so there is nothing to run on ${opts.base}.\n`);
     return 0;
   }
   const base = opts.base.replace(/^origin\//, "");
   const rows = targets.filter((t) => t.vitest).flatMap((t) => t.ids.map((id) => ({ id, path: t.path, result: NOT_RUN })));
   const runnable = targets.filter((t) => !t.vitest);
+  if (goTargets.length) {
+    const tree = makeWorktree(top, baseSha, opts.minFreeGb, root);
+    for (const target of goTargets) rows.push(...(await runGoTarget(target, tree, top, headSha, notes)));
+    if (runnable.length) cleanup();
+  }
   if (runnable.length) {
     const tree = makeWorktree(top, baseSha, opts.minFreeGb, root);
     const bundled = await bundleBase(tree, made.home, base);
@@ -278,7 +261,7 @@ async function main(argv) {
     copyIn(copy, top, headSha, tree);
     for (const target of runnable) rows.push(...(await runTarget(target, tree, base)));
   }
-  const { text, cannot } = report(rows, notes, { headSha, baseSha, base });
+  const { text, cannot } = report(rows, notes, { headSha, baseSha, base, mixed: goTargets.length && runnable.length });
   process.stdout.write(`${text}\n`);
   return cannot ? 1 : 0;
 }
@@ -287,7 +270,7 @@ process.on("exit", cleanup);
 // A signal stops the running test (and what it started), removes the worktree and exits without a table.
 for (const [signal, number] of Object.entries(SIGNALS)) {
   process.on(signal, () => {
-    if (running) killTree(running);
+    stopRunning();
     cleanup();
     process.exit(128 + number);
   });

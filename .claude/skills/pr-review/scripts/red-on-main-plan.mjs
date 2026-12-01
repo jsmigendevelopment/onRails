@@ -1,6 +1,7 @@
 // Decides which of the head's changed test files red-on-main.mjs copies into the base and runs, and words its report
 // (#815). No git and no process in here: the script reads the files and owns every side effect.
 import { posix } from "node:path";
+import { GO_TEST_FILE, goTests } from "./red-on-main-go.mjs";
 import { GREEN, RED } from "./red-on-main-tap.mjs";
 
 export const TEST_FILE = /(?:^|\/)(?:tests?|__tests__|e2e|spec)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
@@ -178,13 +179,23 @@ export function plan(files, show) {
   return out;
 }
 
+/** Go gets only the new AC tests from regular test files, with each full test name kept distinct. */
+export function planGo(files, show, regularFile) {
+  return files.filter(({ path }) => GO_TEST_FILE.test(path) && regularFile(path)).flatMap(({ path, status }) => {
+    const key = ({ id, name }) => `${id}: ${name}`;
+    const had = new Set(status === "A" ? [] : goTests(show("base", path)).map(key));
+    const checks = goTests(show("head", path)).filter((check) => !had.has(key(check)));
+    return checks.length ? [{ path, checks }] : [];
+  });
+}
+
 const cell = (text) => text.replaceAll("|", "\\|").replaceAll("\n", " ");
 
 /** The table, the counts and the notes. `cannot` is how many rows are cannot-run, which decides the exit code. */
-export function report(rows, notes, { headSha, baseSha, base }) {
-  const out = [`Head ${headSha.slice(0, 12)} against ${base} ${baseSha.slice(0, 12)}: ${rows.length} new AC test${rows.length === 1 ? "" : "s"}, run in one detached worktree of the base.`, ""];
+export function report(rows, notes, { headSha, baseSha, base, mixed }) {
+  const out = [`Head ${headSha.slice(0, 12)} against ${base} ${baseSha.slice(0, 12)}: ${rows.length} new AC test${rows.length === 1 ? "" : "s"}, run in ${mixed ? "detached worktrees" : "one detached worktree"} of the base.`, ""];
   out.push("| AC | On main | Test file |", "| --- | --- | --- |");
-  for (const row of rows) out.push(`| ${row.id} | ${cell(row.result)} | ${row.path} |`);
+  for (const row of rows) out.push(`| ${row.id} | ${cell(row.result)} | ${row.go ? cell(row.path) : row.path} |`);
   const count = (pred) => rows.filter((r) => pred(r.result)).length;
   const cannot = count((r) => r.startsWith("cannot-run"));
   const notRun = count((r) => r === NOT_RUN);
