@@ -30,6 +30,8 @@ export const COPIES = [
   // The library helper and the template library's copies of the checker and the schemas.
   [LIBRARY, join(SRC, "research", "scripts", "research-library.mjs")],
   [LIBRARY, join("cli", "src", "research-library.mjs")],
+  // The voice resolver finds the personal profile the same way, the legacy home folder too (#1111).
+  [LIBRARY, join(SRC, "writing-for-people", "scripts", "research-library.mjs")],
   ...PREFLIGHT.flatMap((name) => [[join("scripts", name), join(SRC, "ask", "scripts", name)], [join("scripts", name), join("cli", "src", name)]]),
   [join("scripts", "automation-level.mjs"), join(SRC, "coordinate", "scripts", "automation-level.mjs")],
   ...PROCS.flatMap((name) => [[join("scripts", name), join(SRC, "ask", "scripts", name)], [join("scripts", name), join("cli", "src", name)]]),
@@ -52,7 +54,7 @@ export const COPIES = [
   // A skill script imports another skill's script only when both always ship together, as pyramid's check-plan.mjs
   // imports issues' check-issue-size.mjs (#376).
   // Also next to every research-library.mjs copy and agent-files.mjs, which start gh the same way (#274).
-  ...[join(SRC, "ask", "scripts"), join(SRC, "name", "scripts"), join(SRC, "coordinate", "scripts"), join(SRC, "research", "scripts"), "scripts", join("cli", "src"), join(TEMPLATE, "scripts")]
+  ...[join(SRC, "ask", "scripts"), join(SRC, "name", "scripts"), join(SRC, "coordinate", "scripts"), join(SRC, "research", "scripts"), join(SRC, "writing-for-people", "scripts"), "scripts", join("cli", "src"), join(TEMPLATE, "scripts")]
     .map((dir) => [join(SRC, "secrets", "scripts", "command-for.mjs"), join(dir, "command-for.mjs")]),
   [CHECKER, join(TEMPLATE, "scripts", "check-research.mjs")],
   [LIBRARY, join(TEMPLATE, "scripts", "research-library.mjs")],

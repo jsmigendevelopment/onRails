@@ -7,9 +7,11 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 ### Added
 
 - A `writing-for-people` skill for text a person reads: blog and launch posts, user READMEs, release notes, emails and client pages (#1110). Six steps, each with a **Done when**: name the reader's job, load the voice, gather the facts, draft answer first, edit and check, then a fresh read. It ships a neutral voice with rules and no samples, and `writing-for-agents` points human-facing text to it.
+- `writing-for-people` picks the voice from `[writing] default_voice` with `scripts/resolve-voice.mjs` (#1111). A project sets a voice name, `"neutral"` or `"home"`; one that sets nothing writes in the neutral voice, and voice files stay in `~/.onrails/voices/`. `profile copy` and `init` no longer copy `default_voice` into a project.
 
 ### Fixed
 
+- `profile copy` and `init` strip personal keys from a profile saved with Windows line endings when a table header has a comment, and from key or table names written with TOML escapes (#1111).
 - The lesson scanner keeps personal `[me]` terms from the home profile alongside those from the project profile, including large term lists and profiles with many blank lines (#1125).
 - The unattended identity override on Full applies only to the verified GitHub repository owner and requires `gh` on PATH to match the trusted executable (#1124).
 - The command guard requires `-q` or `--disable` first when curl could read a startup config (#1053).

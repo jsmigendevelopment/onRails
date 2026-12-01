@@ -13,7 +13,12 @@ A person reads this once, often in a hurry, to do one thing. Write for that thin
 
    **Done when** four lines are filled in: who speaks, who reads, the format, and the completed sentence.
 
-2. **Load the voice.** Open `voices/neutral.toml` in this skill's folder, the kit's neutral voice. Take its `[voice]` rules, the `[audiences]` table that matches your reader, and its `[checks]` limits. `references/voice.md` explains each field. When the brief leaves a matter of taste open, such as formality or jokes, take it to `grill`, and label your choice a guess until the person replies.
+2. **Load the voice.** First run `node .agents/skills/writing-for-people/scripts/resolve-voice.mjs` from the project root. It prints `voice: <name> (<where it was set>)` and one file path. Open only that file: the kit's neutral voice, or one in `~/.onrails/voices/`. Never pick a voice file yourself. Take its `[voice]` rules, the `[audiences]` table that matches your reader, and its `[checks]` limits. `references/voice.md` explains each field and how a project picks its voice.
+   - **A client's project:** its `docs/profile.toml` sets `[writing] default_voice` to a voice made for that client, or leaves it unset for neutral. Never `"home"`: that writes in the owner's voice.
+   - **The source says `docs/profile.toml` in a repo the person didn't set up** (a clone)? Below Full, ask before using a personal voice that a cloned repo's profile sets. On Full, use the neutral voice instead and list it in the next batched FYI.
+   - **Samples and pairs guide the style. Never quote them** in the text, a pull request, a log or a comment.
+
+   When the brief leaves a matter of taste open, such as formality or jokes, take it to `grill`, and label your choice a guess until the person replies.
 
    **Done when** the voice file, the audience and the rules you'll follow are written into the brief.
 
