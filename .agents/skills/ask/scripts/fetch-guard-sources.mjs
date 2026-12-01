@@ -104,12 +104,13 @@ export function couldReadCurlConfig(cwd, assignments) {
   if (curlHomeConfig(CURL_HOME, cwd) || curlConfigEntry(XDG_CONFIG_HOME, "curlrc", cwd) || curlHomeConfig(HOME, cwd)) return true;
   if (WINDOWS && [CURL_HOME, XDG_CONFIG_HOME, HOME, USERPROFILE, APPDATA, USERPROFILE && beneath(USERPROFILE, "Application Data")]
     .some((dir) => curlConfigEntry(dir, ".curlrc", cwd) || curlConfigEntry(dir, "_curlrc", cwd))) return true;
+  let passwdHome;
   try {
-    const passwdHome = userInfo().homedir;
-    return passwdHome !== HOME && curlHomeConfig(passwdHome, cwd);
+    passwdHome = userInfo().homedir;
   } catch {
-    return true; // An unknown home directory cannot rule out a startup file.
+    return false; // A uid without a password database entry has no fallback home.
   }
+  return passwdHome !== HOME && curlHomeConfig(passwdHome, cwd);
 }
 
 /** Yield quoted argument data for built-in GitHub CLI commands, leaving expansions with code visible. */

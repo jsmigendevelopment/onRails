@@ -1,4 +1,4 @@
-import { closeSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
@@ -10,13 +10,39 @@ const inputPath = join(hookFiles, "input.json");
 const stdoutPath = join(hookFiles, "stdout");
 const stderrPath = join(hookFiles, "stderr");
 
-export function runHook(program, args, input, options = {}) {
+export function preloadOption(source) {
+  return `--import=data:text/javascript,${encodeURIComponent(source)}`;
+}
+
+const passwdHome = realpathSync(tmp("onrails-passwd-home-"));
+const curlFixtureEnv = {
+  HOME: passwdHome,
+  USERPROFILE: passwdHome,
+  CURL_HOME: undefined,
+  XDG_CONFIG_HOME: undefined,
+  APPDATA: undefined,
+  NODE_OPTIONS: preloadOption(`
+    import os from "node:os";
+    import { syncBuiltinESMExports } from "node:module";
+    os.userInfo = () => ({ homedir: ${JSON.stringify(passwdHome)} });
+    syncBuiltinESMExports();
+  `),
+};
+
+export function runHook(program, args, input, { env = safeEnv(), curlEnv, ...options } = {}) {
+  const childEnv = { ...env, ...curlFixtureEnv, ...curlEnv };
+  if (process.platform === "win32") {
+    // Node picks one value for each case-insensitive key when spawning on Windows.
+    for (const name of Object.keys(childEnv)) {
+      if (name !== name.toUpperCase() && Object.hasOwn(curlFixtureEnv, name.toUpperCase())) delete childEnv[name];
+    }
+  }
   // Give the child file descriptors so the hook can run in sandboxes that block socket pairs.
   writeFileSync(inputPath, input);
   const stdio = [openSync(inputPath, "r"), openSync(stdoutPath, "w"), openSync(stderrPath, "w")];
   let result;
   try {
-    result = spawnSync(program, args, { timeout: 5000, env: safeEnv(), ...options, stdio });
+    result = spawnSync(program, args, { timeout: 5000, ...options, env: childEnv, stdio });
   } finally {
     for (const fd of stdio) closeSync(fd);
   }

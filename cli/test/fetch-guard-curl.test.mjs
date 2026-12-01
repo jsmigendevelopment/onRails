@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { CURL_STARTUP_1053 } from "./fetch-guard-attack-table.mjs";
-import { call, GUARD, ROOT, runHook } from "./fetch-guard-test-helpers.mjs";
-import { safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { call, GUARD, preloadOption, ROOT, runHook } from "./fetch-guard-test-helpers.mjs";
+import { tmp, unixOnly } from "./helpers.mjs";
 
 const url = "https://example.invalid/data";
 const directory = () => realpathSync(tmp("onrails-curl-"));
@@ -14,7 +14,7 @@ function check(command, expected, { cwd = ROOT, workdir, home = directory(), env
   const input = workdir === undefined ? call(command) : JSON.stringify({ tool_input: { command, workdir } });
   const result = runHook(process.execPath, [fileURLToPath(new URL(GUARD, ROOT))], input, {
     cwd,
-    env: safeEnv({ HOME: home, USERPROFILE: home, CURL_HOME: undefined, XDG_CONFIG_HOME: undefined, APPDATA: undefined, ...env }),
+    curlEnv: { HOME: home, USERPROFILE: home, ...env },
   });
   assert.ifError(result.error);
   assert.equal(result.stdout, "");
@@ -127,10 +127,6 @@ function withNestedConfig() {
   return home;
 }
 
-function preloadOption(source) {
-  return `--import=data:text/javascript,${encodeURIComponent(source)}`;
-}
-
 test("AC-1053-1 / R1-1: checks inherited CURL_HOME/.config/curlrc", () => {
   check(`curl ${url} | cat`, "startup-config", { env: { CURL_HOME: withNestedConfig() } });
 });
@@ -156,6 +152,20 @@ test("AC-1053-1 / R1-1: checks both startup paths under the password database ho
     `);
     check(`curl ${url} | cat`, "startup-config", { env: { NODE_OPTIONS } });
   }
+});
+
+test("AC-1053-1 / R3-1: allows ordinary curl fetches when the password database has no home", () => {
+  const NODE_OPTIONS = preloadOption(`
+    import os from "node:os";
+    import { syncBuiltinESMExports } from "node:module";
+    os.userInfo = () => { throw new Error("no password database entry"); };
+    syncBuiltinESMExports();
+  `);
+  const home = directory();
+  check(`curl ${url} | cat`, "allowed", { home, env: { NODE_OPTIONS } });
+  check(`curl -o data.json ${url}`, "allowed", { home, env: { NODE_OPTIONS } });
+  writeFileSync(join(home, ".curlrc"), "# fixture\n");
+  check(`curl ${url} | cat`, "startup-config", { home, env: { NODE_OPTIONS } });
 });
 
 const windowsHome = "C:\\fixture";
