@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ALLOWED, DENIED, ORDINARY_1076 } from "./fetch-guard-attack-table.mjs";
 import { FETCH_ARGUMENTS_1087, GIT_METADATA_1087, ORDINARY_GIT_NAMES_1087, PULL_ARGUMENTS_1087 } from "./fetch-guard-attack-table.mjs";
+import { FETCH_WORKTREE_1087, SCP_UPLOAD_1087 } from "./fetch-guard-attack-table.mjs";
 import { call, GUARD, ROOT, runHook } from "./fetch-guard-test-helpers.mjs";
 import { nodeOnly, safeEnv } from "./helpers.mjs";
 
@@ -395,4 +396,12 @@ for (const command of GIT_METADATA_1087) {
 
 test("AC-1087-3 / THREAT-1087-5: preserves the previous attack table denials", () => {
   for (const rule of Object.keys(DENIED)) denies(rule);
+});
+
+test("CASE-1087-3: allows a standalone scp upload of a shell script", () => {
+  allows1076([SCP_UPLOAD_1087]);
+});
+
+test("CASE-1087-4: allows expanded non-interpreter arguments in a git fetch worktree workflow", () => {
+  allows1076(FETCH_WORKTREE_1087);
 });

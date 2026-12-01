@@ -234,3 +234,10 @@ export const GIT_METADATA_1087 = [
   "bash -c 'cat .git; echo done'",
   'awk \'BEGIN{print ".git"}\' file.txt',
 ];
+
+export const SCP_UPLOAD_1087 = "scp ./notes.sh host:/code/notes.sh";
+
+export const FETCH_WORKTREE_1087 = [
+  'cd repo && git fetch -q origin main && git worktree add ../wt origin/main && cd ../wt && export PATH="$HOME/.local/node/bin:$PATH" && npm run test',
+  'cd "$HOME/repo" && git fetch -q origin main && git worktree add ../wt origin/main && cd ../wt && export PATH="$HOME/.local/node/bin:$PATH" && npm run test',
+];
