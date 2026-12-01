@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { capture } from "./agent-identity-fakes.mjs";
@@ -19,7 +19,10 @@ const NEWER = "onRails 0.8.0 is out (this repo has 0.7.1). Run /update to get it
 const minorUpdate = (version) => `{"action":"pr","version":"${version}","bump":"minor","fyi":false}\n`;
 const nextCache = (latest, breaking = null) => `${JSON.stringify({ checkedAt: NOW, latest, breaking })}\n`;
 
-function fixture({ cache, version, beforeFetch = "", kit = "0.7.1", profile } = {}) {
+function fixture({
+  cache, version, beforeFetch = "", kit = "0.7.1", profile,
+  useProjectScript = false, planOffline = false, changelogAvailable = true,
+} = {}) {
   const dir = project({ kit, profile, stack: "- **Level:** full\n" });
   const home = tmp("onrails-back-home-");
   const preload = join(home, "registry.mjs");
@@ -30,9 +33,9 @@ function fixture({ cache, version, beforeFetch = "", kit = "0.7.1", profile } = 
 ${beforeFetch}
 globalThis.fetch = async (url) => {
   appendFileSync(new URL("requests", import.meta.url), url + "\\n");
-  if (url === ${JSON.stringify(CHANGELOG)}) return { ok: true, text: async () => "" };
+  if (url === ${JSON.stringify(CHANGELOG)}) return { ok: ${changelogAvailable}, text: async () => "" };
   const version = ${JSON.stringify(version)};
-  if (version === undefined) throw new TypeError("simulated registry outage");
+  if (version === undefined || (${planOffline} && process.argv[2] === "plan")) throw new TypeError("simulated registry outage");
   return { ok: true, json: async () => ({ version }) };
 };
 `);
@@ -41,9 +44,9 @@ globalThis.fetch = async (url) => {
     CLAUDE_CODE_PLUGIN_CACHE_DIR: "", CLAUDE_PROJECT_DIR: dir, ONRAILS_NOW: NOW,
     ONRAILS_REGISTRY: "https://registry.invalid", ONRAILS_CHANGELOG_URL: CHANGELOG,
   });
-  const command = (...args) => capture(process.execPath, ["--import", preload, join(REPO, SCRIPT), ...args], dir, env);
+  const command = (...args) => capture(process.execPath, ["--import", preload, join(useProjectScript ? dir : REPO, SCRIPT), ...args], dir, env);
   const readHome = (name) => exists(home, name) ? read(home, name) : undefined;
-  return { home, command, readHome };
+  return { dir, home, command, readHome };
 }
 
 // Plan results, request counts and cache bytes were recorded with cf690c08's line followed by its plan.
@@ -57,6 +60,17 @@ function check({ command, readHome }, { line, plan = NONE, status = 0, cache, re
   assert.equal(readHome(CACHE), cache, "cache after plan");
   assert.deepEqual(readHome("requests")?.trimEnd().split("\n") ?? [], requests);
 }
+
+test("#1136: line caches the release before loading a missing formatter", () => {
+  check(fixture({ version: "0.8.0", useProjectScript: true, planOffline: true }), {
+    line: "", plan: minorUpdate("0.8.0"), cache: nextCache("0.8.0", false), requests: [REGISTRY, CHANGELOG],
+  });
+  check(fixture({ useProjectScript: true }), { line: OUTAGE, cache: nextCache(null), requests: [REGISTRY] });
+  const cache = JSON.stringify({ checkedAt: NOW, latest: "0.8.0" });
+  const broken = fixture({ cache, useProjectScript: true });
+  put(broken.dir, join(dirname(SCRIPT), "latest-report.mjs"), 'throw new Error("simulated import failure");\n');
+  check(broken, { line: `${UNKNOWN} Last known release: onRails 0.8.0.`, plan: minorUpdate("0.8.0"), cache });
+});
 
 test("AC-1136-1: an npm outage reports the last known release when available", () => {
   check(fixture(), { line: OUTAGE, cache: nextCache(null), requests: [REGISTRY] });
@@ -122,6 +136,12 @@ test("#1136: a freshly fetched oversized version still reaches the cache and pla
   check(fixture({ version }), { line: "", plan: minorUpdate(version), cache: nextCache(version, false), requests: [REGISTRY, CHANGELOG] });
 });
 
+test("#1136: a fresh clean cache stays clean when its version is too long to print", () => {
+  const latest = `0.8.${"1".repeat(61)}`;
+  const cache = JSON.stringify({ checkedAt: NOW, latest, unavailable: false });
+  check(fixture({ cache }), { line: "", plan: minorUpdate(latest), cache });
+});
+
 function failNoticeJoin(part) {
   return `const join = Array.prototype.join;
 Array.prototype.join = function (separator) {
@@ -151,4 +171,23 @@ test("#1136: an installed version containing a newline is omitted from the notic
   const scenario = fixture({ kit: "0.7.1\nforged line", cache });
   put(scenario.home, ".claude/plugins/installed_plugins.json", JSON.stringify({ plugins: { "core@onrails": [{ version: "0.7.1" }] } }));
   check(scenario, { line: "onRails 0.8.0 is out (the Claude Code plugin 0.7.1). Run /update to get it.", cache });
+});
+
+test("#1136: an oversized installed kit still triggers an update notice", () => {
+  const kit = `0.7.${"1".repeat(61)}`;
+  check(fixture({ kit, version: "0.8.0" }), {
+    line: "onRails 0.8.0 is out. Run /update to get it.",
+    plan: minorUpdate("0.8.0"), cache: nextCache("0.8.0", false), requests: [REGISTRY, CHANGELOG],
+  });
+});
+
+test("#1136: a non-string registry version is unconfirmed in the notice", () => {
+  const cache = { checkedAt: CHECKED, latest: "0.7.1", breaking: false };
+  const version = ["0.8.0"];
+  const line = `${UNKNOWN} Last known release: onRails 0.7.1.`;
+  check(fixture({ cache, version, changelogAvailable: false }), {
+    line, status: 1, plan: "", cache: nextCache(version), requests: [REGISTRY, CHANGELOG],
+  });
+  check(fixture({ cache, version }), { line, cache: nextCache("0.7.1", false), requests: [REGISTRY, CHANGELOG] });
+  check(fixture({ cache, version: 8 }), { line, cache: nextCache("0.7.1", false), requests: [REGISTRY] });
 });
