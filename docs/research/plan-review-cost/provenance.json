@@ -13,6 +13,18 @@
       "finished": "2026-12-01",
       "brief": "briefs/author.md",
       "notes": "The CLI turn context confirms the requested model and effort. This is a desk study using an existing census. The coordinator owns the commits and the fresh Claude fact-check."
+    },
+    {
+      "role": "fact-check",
+      "requested": {"model": "claude-opus-5-5", "effort": "unknown"},
+      "model": "claude-opus-5-5",
+      "effort": "unknown",
+      "harness": "Claude Code (Claude Agent SDK), version unknown, subagent of the coordinator",
+      "started": "2026-12-01",
+      "finished": "2026-12-01",
+      "brief": "briefs/fact-check-run.md",
+      "disposition": "fact-check.csv",
+      "notes": "Model ID from the session system prompt; the session does not show its effort. 20 claims: 18 confirmed, 2 corrected (c21, c22), none removed. Answer and parent recommendation unchanged."
     }
   ]
 }

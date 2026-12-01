@@ -48,3 +48,6 @@ id,title,location,accessed,read
 "r16","Kit research index","0b182810:research/README.md","2026-12-01","skimmed"
 "d15","JPL scan, inspection results and higher-level open issues (first paragraph below density result)","https://ntrs.nasa.gov/api/citations/19920010193/downloads/19920010193.pdf#page=6","2026-12-01","skimmed"
 "d16","Official NTRS plain-text transcription (retrieved directly after d14), results paragraph on scan page 6","https://ntrs.nasa.gov/api/citations/19920010193/downloads/19920010193.txt","2026-12-01","skimmed"
+"d17","Langenfeld, Post and Podelski, REFSQ 2016, authors' copy (fact-check replacement for the unreadable d07)","https://swt.informatik.uni-freiburg.de/staff/langenfeld/resources/Requirements%20Defects%20over%20a%20Project%20Lifetime","2026-12-01","skimmed"
+"a10","Search · LLM coding agent plan review before implementation versus code review only ablation cost SWE-bench 2026 (fact-check)","https://www.google.com/search?q=LLM%20coding%20agent%20plan%20review%20before%20implementation%20versus%20code%20review%20only%20ablation%20cost%20SWE-bench%202026","2026-12-01","skimmed"
+"d18","Miller, plan-then-code vs generate-then-review on HumanEval+ and MBPP+ (fact-check search boundary check, abstract only)","https://arxiv.org/abs/2603.03406v1","2026-12-01","skimmed"
