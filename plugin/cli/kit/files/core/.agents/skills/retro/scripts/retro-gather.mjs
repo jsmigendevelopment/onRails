@@ -11,12 +11,12 @@
 // Nothing to report (no merge, pull request, commit, record, needs-human item or owner message in the window): it prints
 // "nothing to retro" and exits 0, so a timer starts no model. Exit 2: a bad argument or file.
 // --since defaults to 7d, or to a transcript's first time. --owners-out saves the owner's messages once, to search.
-import { checkoutTrust, trustedText } from "../../ask/scripts/github-records.mjs";
+import { trustedText } from "../../ask/scripts/github-records.mjs";
 import { realpathSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { minutes } from "./insights-record.mjs";
-import { flat, gitHistory, inWindow, previousRetro, readInsights, readList, readTranscript } from "./retro-sources.mjs";
+import { flat, gitHistory, inWindow, previousRetro, readInsights, readList, readTranscript, snapshotTrust } from "./retro-sources.mjs";
 
 const HOUR = 36e5;
 const USAGE = "usage: retro-gather.mjs --scope <name> [--since 4h|2d|1w|today|week|<ISO time>] [--until <ISO time>] [--prs <file>] [--issues <file>] [--transcript <file>] [--owners-out <file>] [--dir <repo>] [--now <ISO time>] [--json]";
@@ -101,7 +101,7 @@ function previous(prev, issues) {
 /** Everything the scope holds, as data. `opts`: scope, window { from, to }, dir, prs, issues, transcript, now. */
 export function gather(opts) {
   const { window: w, dir } = opts;
-  const trust = checkoutTrust(dir);
+  const trust = snapshotTrust(dir);
   const read = (list = []) => list.map((r) => trustedText(r, trust) ? r : { ...r, title: "" });
   const prs = pullRequests(read(opts.prs ?? []), w);
   const insights = readInsights(dir, w);
@@ -124,6 +124,14 @@ const hm = (iso) => iso.slice(0, 16).replace("T", " ");
 const few = (items, f, max = 8) => [...items.slice(0, max).map(f), ...(items.length > max ? [`  ...and ${items.length - max} more (see --json)`] : [])];
 const pr = (n) => (n == null ? "no pull request" : `#${n}`);
 
+function zeroCountWarnings(d) {
+  if (!d.pulls.merged.length) return [];
+  const warnings = [];
+  if (!d.insights.reviews.total) warnings.push("warning: merged pull requests but no in-window reviews");
+  if (!d.commits.length) warnings.push("warning: merged pull requests but no in-window commits");
+  return warnings;
+}
+
 /** The numbers as plain lines, each fact with its source. */
 export function render(d) {
   const head = `${d.scope}, ${hm(d.from)} to ${hm(d.to)} UTC`;
@@ -132,6 +140,7 @@ export function render(d) {
   const p = d.pulls, i = d.insights;
   const out = [`retro numbers · ${head}`, ...behind];
   if (d.recordsNotLanded) out.push(`warning: records not landed: ${d.recordsNotLanded} PR${d.recordsNotLanded === 1 ? "" : "s"}`);
+  out.push(...zeroCountWarnings(d));
   out.push(`commits: ${d.commits.length} [git log]`);
   if (!d.read.prs) out.push("pull requests: not read (pass --prs <file> saved from gh pr list)");
   else {
@@ -195,6 +204,7 @@ export function main(argv) {
     const data = gather({ scope: opts.scope, window: { from, to }, dir: resolve(opts.dir ?? "."), now, transcript,
       prs: opts.prs ? readList(opts.prs) : null, issues: opts.issues ? readList(opts.issues) : null });
     if (data.fetchFailed) process.stderr.write("warning: could not fetch the default branch from origin. Using local HEAD.\n");
+    if (opts.json) for (const warning of zeroCountWarnings(data)) process.stderr.write(warning + "\n");
     process.stdout.write(opts.json ? JSON.stringify(data, null, 2) + "\n" : render(data));
     return 0;
   } catch (err) {

@@ -5,7 +5,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
+import { checkoutTrust } from "../../ask/scripts/github-records.mjs";
 import { validate } from "./insights-record.mjs";
+
+const GIT_ROUTING = /^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR)$/i;
 
 /** True when the ISO time `iso` falls in the window { from, to } (milliseconds; `to` is not included). */
 export const inWindow = (iso, w) => {
@@ -83,11 +86,27 @@ function folderIn(root, path) {
   }
 }
 
+/** Resolve snapshot trust in the same checkout as the history. */
+export function snapshotTrust(dir) {
+  // The shared trust helpers read process.env for their synchronous Git calls.
+  const inherited = Object.entries(process.env).filter(([name]) => GIT_ROUTING.test(name));
+  for (const [name] of inherited) delete process.env[name];
+  try {
+    return checkoutTrust(dir);
+  } finally {
+    for (const [name, value] of inherited) process.env[name] = value;
+  }
+}
+
 function git(dir, args, remote = false) {
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1" };
+  for (const name of Object.keys(env)) {
+    if (GIT_ROUTING.test(name)) delete env[name];
+  }
   try {
     return execFileSync("git", args, {
       cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1" },
+      env,
       ...(remote ? { timeout: 10000 } : {}),
     });
   } catch {
@@ -107,11 +126,13 @@ export function gitCommits(dir, w, ref = "HEAD") {
 
 /** Fetch the current default branch and count the commits missing from the checkout. */
 export function gitHistory(dir, w) {
-  const advertised = git(dir, ["ls-remote", "--symref", "origin", "HEAD"], true);
+  // Git also accepts a path named origin when the remote is missing.
+  const advertised = git(dir, ["remote", "get-url", "origin"]) === null
+    ? null : git(dir, ["ls-remote", "--symref", "origin", "HEAD"], true);
   const branch = /^ref: refs\/heads\/([^\s]+)\tHEAD$/m.exec(advertised ?? "")?.[1];
   if (branch) {
     const ref = `refs/remotes/origin/${branch}`;
-    const fetched = git(dir, ["fetch", "--quiet", "--no-recurse-submodules", "--no-auto-maintenance", "--no-tags", "--no-write-fetch-head",
+    const fetched = git(dir, ["fetch", "--quiet", "--no-recurse-submodules", "--no-auto-maintenance", "--no-tags", "--no-write-fetch-head", "--refmap=",
       "origin", `+refs/heads/${branch}:${ref}`], true);
     const tip = fetched === null ? null : git(dir, ["rev-parse", "--verify", ref])?.trim();
     if (tip) {

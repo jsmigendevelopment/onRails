@@ -6,7 +6,8 @@ import { execFileSync, spawnSync } from "./child.mjs";
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fake, put, safeEnv, tmp } from "./helpers.mjs";
+import { fake, put, tmp } from "./helpers.mjs";
+import { remoteFixture, retroEnv } from "./retro-gather-fixture.mjs";
 import { flat, parseActions } from "../../.agents/skills/retro/scripts/retro-sources.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
@@ -19,7 +20,7 @@ const NOW = "2026-11-29T00:00:00Z";
 const GIT_ENV = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
 
 const git = (dir, args, at) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
-  cwd: dir, encoding: "utf8", env: safeEnv({ ...GIT_ENV, ...(at ? { GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at } : {}) }),
+  cwd: dir, encoding: "utf8", env: retroEnv({ ...GIT_ENV, ...(at ? { GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at } : {}) }),
 });
 
 /** A fake claude and codex that log a call, as the only ones a child may see. Returns the log's path. */
@@ -30,10 +31,10 @@ function modelWatch() {
   return { bin, log };
 }
 
-const run = (args, { dir, bin } = {}) => spawnSync(process.execPath, [GATHER, ...args], { cwd: dir, encoding: "utf8", env: safeEnv({ ONRAILS_TRUSTED_ACCOUNTS: "owner" }, { bins: bin ? [bin] : [] }) });
+const run = (args, { dir, bin } = {}) => spawnSync(process.execPath, [GATHER, ...args], { cwd: dir, encoding: "utf8", env: retroEnv({ ONRAILS_TRUSTED_ACCOUNTS: "owner" }, { bins: bin ? [bin] : [] }) });
 
 /** One insights record through the real writer, at `at`, in the repo `dir`. */
-const record = (dir, at, kind, ...fields) => execFileSync(process.execPath, [WRITER, "write", kind, ...fields], { cwd: dir, encoding: "utf8", env: safeEnv({ ONRAILS_NOW: at, ...GIT_ENV }) });
+const record = (dir, at, kind, ...fields) => execFileSync(process.execPath, [WRITER, "write", kind, ...fields], { cwd: dir, encoding: "utf8", env: retroEnv({ ONRAILS_NOW: at, ...GIT_ENV }) });
 
 const pr = (number, title, createdAt, mergedAt, closedAt = mergedAt, additions = 10, deletions = 0) => ({ number, user: { login: "owner" }, editor: null, lastEditedAt: null, title, createdAt, mergedAt, closedAt, additions, deletions });
 const label = (name) => ({ author: { login: "owner" }, editor: null, lastEditedAt: null, labels: [{ name }] });
@@ -190,7 +191,7 @@ test("AC-830-7: WHEN the template's Actions table is read THEN its columns are t
 });
 
 // #856: the gatherer reads untrusted files, so each bad input is skipped with a note or fails closed, never reads outside the repo.
-const runFast = (args, dir) => spawnSync(process.execPath, [GATHER, ...args], { cwd: dir, encoding: "utf8", timeout: 15000, env: safeEnv({}) });
+const runFast = (args, dir) => spawnSync(process.execPath, [GATHER, ...args], { cwd: dir, encoding: "utf8", timeout: 15000, env: retroEnv({}) });
 const WINDOW = ["--since", "1d", "--now", NOW];
 const posix = { skip: process.platform === "win32" ? "named pipes and symlinks need POSIX" : false };
 
@@ -227,11 +228,11 @@ test("AC-856-3: WHEN docs/insights or docs/retros holds a named pipe or a link o
   record(outside, "2026-11-28T10:30:00.000Z", "review", "pr=77", `sha=${SHA}`, "round=1", "verdict=changes", "must=1", "nice=0");
   const secret = join(outside, "docs/insights/2026-11-28", readdirSync(join(outside, "docs/insights/2026-11-28"))[0]);
   const day = join(dir, "docs/insights/2026-11-28");
-  execFileSync("mkfifo", [join(day, "0001-pipe.json")], { env: safeEnv({}) });
+  execFileSync("mkfifo", [join(day, "0001-pipe.json")], { env: retroEnv({}) });
   symlinkSync(secret, join(day, "0002-link.json"));
   symlinkSync(join(outside, "docs/insights/2026-11-28"), join(dir, "docs/insights/2026-11-26"));
   put(dir, "docs/retros/2026-11-26-old.md", "# Old\n\n## Actions\n\n| Finding | Action | Owner | Check | Link |\n|---|---|---|---|---|\n| a | project: keep | me | c | #21 |\n");
-  execFileSync("mkfifo", [join(dir, "docs/retros/2026-11-27-pipe.md")], { env: safeEnv({}) });
+  execFileSync("mkfifo", [join(dir, "docs/retros/2026-11-27-pipe.md")], { env: retroEnv({}) });
   const out = runFast(["--scope", "w", ...WINDOW, "--prs", prs, "--issues", issues, "--dir", dir], dir);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /^insights records: 6 /m, "the link out of the repo is not counted");
@@ -239,7 +240,7 @@ test("AC-856-3: WHEN docs/insights or docs/retros holds a named pipe or a link o
   assert.match(out.stdout, /^skipped: 4 entries in docs\/insights or docs\/retros that are named pipes or links leaving the repo \(not opened\)$/m);
   assert.match(out.stdout, /^previous retro: docs\/retros\/2026-11-26-old\.md, 1 actions$/m, "the next readable retro stands in");
   const log = join(dir, "pipe.jsonl");
-  execFileSync("mkfifo", [log], { env: safeEnv({}) });
+  execFileSync("mkfifo", [log], { env: retroEnv({}) });
   const refused = runFast(["--scope", "w", "--transcript", log, "--dir", dir], dir);
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /not a regular file/);
@@ -384,29 +385,6 @@ test("AC-886-3: WHEN a year before 0100 is typed THEN the leap-day check uses th
   assert.equal(at("0004-02-29"), 0);
   assert.equal(at("0001-02-29"), 2, "year 1 is not");
 });
-
-function remoteFixture(branch = "main") {
-  const root = tmp("onrails-retro-origin-");
-  const origin = join(root, "origin.git");
-  const seed = join(root, "seed");
-  const dir = join(root, "checkout");
-  const settings = { ...GIT_ENV, HOME: tmp("onrails-retro-home-"), GIT_ALLOW_PROTOCOL: "file" };
-  const env = safeEnv(settings);
-  const gitIn = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] }).trim();
-  const commit = (cwd, at, subject) => execFileSync("git",
-    ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", subject],
-    { cwd, env: safeEnv({ ...settings, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at }), stdio: ["ignore", "pipe", "pipe"] });
-  gitIn(root, "init", "--quiet", "-b", branch, seed);
-  commit(seed, "2026-11-27T09:00:00Z", "base");
-  gitIn(root, "clone", "--quiet", "--bare", seed, origin);
-  gitIn(root, "clone", "--quiet", origin, dir);
-  const publish = () => gitIn(origin, "fetch", "--quiet", seed, `HEAD:refs/heads/${branch}`);
-  const runGather = (...args) => spawnSync(process.execPath, [GATHER, "--scope", "run", ...WINDOW, ...args],
-    { cwd: dir, encoding: "utf8", timeout: 15000, env, stdio: ["ignore", "pipe", "pipe"] });
-  const writeRecord = (at, ...args) => execFileSync(process.execPath, [WRITER, "write", ...args],
-    { cwd: dir, env: safeEnv({ ...settings, ONRAILS_NOW: at }), stdio: ["ignore", "pipe", "pipe"] });
-  return { dir, seed, gitIn, publish, runGather, commit, writeRecord };
-}
 
 test("AC-1178-1: WHEN the local branch is behind origin's default branch THEN the gatherer counts origin's commits and reports how far behind", () => {
   for (const branch of ["main", "release/trunk"]) {
