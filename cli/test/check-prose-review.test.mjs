@@ -97,3 +97,78 @@ test("PR #1141 review 8: WHEN echoed text holds a control or bidi character THEN
   assert.match(only(findings, "long-sentence")[0].found, /^5 words: "One <U\+202E>two three/);
   assert.equal(only(findings, "term")[0].fix, "is<U+0007>sue");
 });
+
+// Round 3 of the review on PR #1141 (the cap round).
+
+test("AC-1112-1: WHEN a quote's dash or tilde line starts with a lowercase word or a digit THEN it is no attribution and its ticket is reported", () => {
+  const files = {
+    "and.md": "> Open a ticket for every change\n> \u2014 and link it in the pull request\n",
+    "tilde.md": "> Budget one ticket per task\n> ~ 5 minutes each\n",
+  };
+  for (const [name, text] of Object.entries(files)) {
+    const r = run(project({ files: { [name]: text } }), [name]);
+    assert.deepEqual(terms(r), [[name, 1, "ticket"]]);
+    assert.equal(r.code, 1);
+  }
+  assert.equal(attributed(["Said here.", "\u2014 Ada Lovelace"]), true);
+  const quoted = run(project({ files: { "q.md": "> A ticket a day.\n> \u2014 Ada Lovelace\n" } }), ["q.md"]);
+  assert.deepEqual(terms(quoted), []);
+  for (const last of ["\u2014 and link it", "~ 5 minutes each", "-- see the guide", "\u2014 \u00E9mile"]) assert.equal(attributed(["Said here.", last]), false, last);
+  assert.equal(attributed(["Said here.", "-- One Two Three Four Five Six Seven Eight Nine"]), false, "nine words");
+});
+
+test("AC-1112-2: WHEN a <tspan> is placed with x, y or dy THEN its text starts a new line; an unplaced tspan still joins", () => {
+  const wrapped = '<svg><text><tspan x="0" dy="0">Open a</tspan><tspan x="0" dy="1.2em">ticket now</tspan></text></svg>';
+  const r = run(project({ files: { "w.svg": wrapped } }), ["w.svg"]);
+  assert.deepEqual(terms(r), [["w.svg", 1, "ticket"]]);
+  assert.equal(r.code, 1);
+  assert.deepEqual(extractBlocks("w.svg", wrapped).map((b) => b.text), ["Open a ticket now"]);
+  for (const placed of ['<tspan y="9">', "<tspan\n  dy='1em'>", '<TSPAN X="1">']) {
+    assert.deepEqual(extractBlocks("p.svg", `<svg><text>Open a${placed}ticket</tspan></text></svg>`).map((b) => b.text.replace(/\s+/g, " ")), ["Open a ticket"], placed);
+  }
+  assert.deepEqual(extractBlocks("j.svg", '<svg><text>tic<tspan dx="2">ket</tspan></text></svg>').map((b) => b.text), ["ticket"]);
+  assert.deepEqual(extractBlocks("t.svg", "<svg><text>Open a tic<tspan>ket</tspan></text></svg>").map((b) => b.text), ["Open a ticket"]);
+});
+
+test("PR #1141 review round 3: WHEN a heading, separator or front matter line has an 80,000-space run THEN it checks in under 1 second", () => {
+  const spaces = " ".repeat(80_000);
+  for (const text of [`# a${spaces}b`, `# a${spaces}#`, `a | b\n---${spaces}x`, `---\ntitle: a${spaces}b\n---\n`]) {
+    const started = performance.now();
+    checkFiles(["x.md"], checks, [{ use: "issue", avoid: ["ticket"] }], () => text);
+    assert.ok(performance.now() - started < 1000, JSON.stringify(text.slice(0, 12)));
+  }
+  assert.deepEqual(extractBlocks("h.md", "# Open a ticket ##\n\n# C#\n\n#\n").map((b) => b.text), ["Open a ticket", "C#"]);
+});
+
+test("AC-1112-1: WHEN a front matter title or description wraps as a plain or quoted value THEN it is read at the right line", () => {
+  const page = '---\ntitle: Open a\n  ticket today\ndescription: "Close the\n  tickets here."\nsummary:\n  One ticket.\n---\n\nBody.\n';
+  const r = run(project({ files: { "page.md": page } }), ["page.md"]);
+  assert.deepEqual(lines(only(r.findings, "term")), [[3, "ticket"], [5, "tickets"], [7, "ticket"]]);
+  assert.equal(r.code, 1);
+  const blocks = extractBlocks("page.md", page).filter((b) => b.line < 8).map((b) => [b.line, b.kind, b.text.replace(/\s+/g, " ").trim()]);
+  assert.deepEqual(blocks, [[2, "heading", "Open a ticket today"], [4, "paragraph", "Close the tickets here."], [6, "paragraph", "One ticket."]]);
+  assert.deepEqual(extractBlocks("q.md", "---\ntitle: 'A ticket'\n---\n").map((b) => b.text), ["A ticket"]);
+});
+
+test("AC-1112-2: WHEN a CDATA section inside <text> contains </text> THEN the element runs on and its ticket is reported", () => {
+  const svg = "<svg>\n<text><![CDATA[x </text> y]]> ticket</text>\n<text>Next</text>\n</svg>\n";
+  const r = run(project({ files: { "c.svg": svg } }), ["c.svg"]);
+  assert.deepEqual(terms(r), [["c.svg", 2, "ticket"]]);
+  assert.equal(r.code, 1);
+  assert.deepEqual(extractBlocks("c.svg", svg).map((b) => b.text), ["x </text> y ticket", "Next"]);
+});
+
+test("AC-1112-1: WHEN a quote is attributed THEN its attribution line is still read, so a ticket there is reported", () => {
+  const files = { "a.md": "> Do it once.\n> \u2014 Then open a ticket\n", "b.md": "> A ticket a day.\n> \u2014 Ada Lovelace\n\nNext.\n" };
+  const r = run(project({ files }), ["a.md", "b.md"]);
+  assert.deepEqual(terms(r), [["a.md", 2, "ticket"]]);
+  assert.equal(r.code, 1);
+  assert.deepEqual(extractBlocks("b.md", files["b.md"]).map((b) => [b.line, b.text]), [[2, "Ada Lovelace"], [4, "Next."]]);
+});
+
+test("AC-1112-1: WHEN an inline HTML tag splits a word or an alt value has no quotes THEN the ticket is reported", () => {
+  const files = { "a.md": "Open a <b>tic</b>ket now.\n\n<img src=x.png alt=ticket>\n" };
+  const r = run(project({ files }), ["a.md"]);
+  assert.deepEqual(terms(r), [["a.md", 1, "ticket"], ["a.md", 3, "ticket"]]);
+  assert.deepEqual(extractBlocks("b.md", "One<br>two<div>three</div>four").map((b) => b.text.replace(/\s+/g, " ")), ["One two three four"]);
+});

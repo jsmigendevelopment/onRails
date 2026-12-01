@@ -95,7 +95,9 @@ function url(s) {
   return keep(s.slice(0, end)) + s.slice(end);
 }
 
-const ATTRIBUTE = /([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*(?:"([^"]*)"|'([^']*)'|`([^`]*)`)\s*\})/g;
+const ATTRIBUTE = /([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*(?:"([^"]*)"|'([^']*)'|`([^`]*)`)\s*\}|([^\s"'=<>`{}/]+))/g;
+// An inline HTML element sits inside a line of text, so "tic<b>ket</b>" reads "ticket"; any other tag breaks words.
+const INLINE = new Set(["a", "abbr", "b", "bdi", "bdo", "cite", "data", "del", "dfn", "em", "i", "ins", "mark", "s", "small", "span", "strong", "sub", "sup", "time", "u"]);
 // A tag runs to the next > with no < before it, so a stray < never scans past the next one.
 const TAG = /<\/?[A-Za-z][\w.:-]*(?:[\s/][^<>]*)?>/g;
 // Link text may hold one level of [brackets]; neither part scans past a bracket it can't close.
@@ -128,9 +130,9 @@ export function visibleText(text, { mdx = false, extras = null } = {}) {
   t = t.replace(TAG, (s, index) => {
     for (const a of s.matchAll(ATTRIBUTE)) {
       const kind = ATTRIBUTES[a[1].toLowerCase()];
-      if (kind) extra(a[2] ?? a[3] ?? a[4] ?? a[5] ?? a[6], index, kind);
+      if (kind) extra(a[2] ?? a[3] ?? a[4] ?? a[5] ?? a[6] ?? a[7], index, kind);
     }
-    return keep(s);
+    return keep(s, INLINE.has(/^<\/?([\w.:-]+)/.exec(s)[1].toLowerCase()) ? "" : " ");
   });
   t = t.replace(/\b(?:https?:\/\/|ftp:\/\/|mailto:|www\.)[^\s<>]*/gi, url);
   if (mdx) t = expressions(t);

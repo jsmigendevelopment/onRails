@@ -25,9 +25,9 @@ Set a voice's levels under `[checks.levels]`, each rule ID to `block`, `warn` or
 
 ## What it reads
 
-- **Markdown and MDX:** front matter `title` and `description` (folded `>` and literal `|` blocks too), headings, paragraphs, list items, table cells, image alt text and titles, `<figcaption>`, and `alt`, `title`, `caption` and `aria-label` attributes. In MDX, a plain string in braces (`{"Save"}`) is text.
-- **SVG:** `<text>`, `<title>`, `<desc>` and `aria-label`, CDATA text included. An inline tag such as `<tspan>` joins the words around it with no space.
-- **Left out:** fenced and indented code, inline code, `<code>`, URLs, link destinations, reference definitions, MDX `import` and `export` lines and other `{expressions}`, HTML comments, text inside `<q>`, and a `>` blockquote whose last line, after at least one quoted line, names who said it: `<cite>`, or `--` and a space, an em or en dash, or `~`, then a short name with no sentence punctuation. A list item (`- `), an option (`--dry-run`) or a GitHub alert (`[!NOTE]`) never makes a quote attributed. Only `no-invisible` reads these, on the raw file.
+- **Markdown and MDX:** front matter `title` and `description` (wrapped, quoted, folded `>` and literal `|` values too), headings, paragraphs, list items, table cells, image alt text and titles, `<figcaption>`, and `alt`, `title`, `caption` and `aria-label` attributes, quoted or not. An inline HTML element such as `<b>` or `<span>` joins the words around it; another tag breaks them. In MDX, a plain string in braces (`{"Save"}`) is text.
+- **SVG:** `<text>`, `<title>`, `<desc>` and `aria-label`, CDATA text included. A `<tspan>` placed with `x`, `y` or `dy` starts a new line; any other inline tag joins the words around it with no space.
+- **Left out:** fenced and indented code, inline code, `<code>`, URLs, link destinations, reference definitions, MDX `import` and `export` lines and other `{expressions}`, HTML comments, text inside `<q>`, and a `>` blockquote whose last line, after at least one quoted line, names who said it: `<cite>`, or `--` and a space, an em or en dash, or `~`, then a name: a capital letter first, at most 8 words and no sentence punctuation. The attribution line itself is still read. A list item (`- `), an option (`--dry-run`) or a GitHub alert (`[!NOTE]`) never makes a quote attributed. Only `no-invisible` reads these, on the raw file.
 
 It reads source files. It can't see words a component or a template adds, so view the rendered page too.
 
