@@ -220,15 +220,37 @@ test("parent", async (t) => {
   assert.match(result.stderr, /^also fails on main \(baseline\): cli\/test\/failure\.test\.mjs > parent > known example \(Documented fixture failure\)$/m);
 });
 
-test("AC-1090-2", () => {
-  const repo = fileURLToPath(new URL("../../", import.meta.url));
-  for (const prefix of ["", "cli/kit/files/core/", "plugin/cli/kit/files/core/"]) {
+function checkGateBaselines(repo) {
+  const prefixes = ["", "plugin/cli/kit/files/core/"];
+  if (existsSync(join(repo, "cli", "kit"))) prefixes.push("cli/kit/files/core/");
+  for (const prefix of prefixes) {
     for (const skills of [".agents/skills", ".claude/skills"]) {
       const path = `${prefix}${skills}/coordinate/references/gate-baseline.json`;
       const entries = Object.keys(JSON.parse(read(repo, path)));
       assert.ok(!entries.some((entry) => /\bAC-191-2\b/.test(entry)), `${path} lists AC-191-2`);
     }
   }
+}
+
+test("AC-1090-2", () => {
+  checkGateBaselines(fileURLToPath(new URL("../../", import.meta.url)));
+});
+
+test("AC-1090-2: a fresh checkout passes and a partial CLI kit fails", () => {
+  const repo = tmp("onrails-kit-baselines-");
+  const baseline = "coordinate/references/gate-baseline.json";
+  for (const prefix of ["", "plugin/cli/kit/files/core/"]) {
+    for (const skills of [".agents/skills", ".claude/skills"]) {
+      put(repo, `${prefix}${skills}/${baseline}`, "{}");
+    }
+  }
+  assert.doesNotThrow(() => checkGateBaselines(repo));
+
+  const core = "cli/kit/files/core";
+  put(repo, `${core}/.agents/skills/${baseline}`, "{}");
+  assert.throws(() => checkGateBaselines(repo), {
+    code: "ENOENT", path: join(repo, core, ".claude/skills", baseline),
+  });
 });
 
 function start(f, marker) {
