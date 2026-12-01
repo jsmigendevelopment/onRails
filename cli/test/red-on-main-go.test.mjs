@@ -1,7 +1,8 @@
 // #1158: show what a Go AC test does on main using local modules with no dependencies.
 import assert from "node:assert/strict";
-import { symlinkSync } from "node:fs";
-import { basename, join } from "node:path";
+import { accessSync, constants, statSync, symlinkSync } from "node:fs";
+import { userInfo } from "node:os";
+import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findCommand } from "../src/system.mjs";
 import { execFileSync, spawnSync } from "./child.mjs";
@@ -9,11 +10,36 @@ import { put, safeEnv, tmp } from "./helpers.mjs";
 import { test } from "node:test";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/pr-review/scripts/red-on-main.mjs", import.meta.url));
-const GO_REQUIRED = { skip: findCommand("go") ? false : "go is not on the test PATH" };
+const GO = findGo();
+const GO_REQUIRED = { skip: GO ? false : "Go executable not found. Set ONRAILS_TEST_GO to its full path." };
 const GO_MOD = "module example.invalid/check\n\ngo 1.20\n";
 const git = (dir, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
   cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: safeEnv({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }),
 });
+
+function findGo() {
+  const windows = process.platform === "win32";
+  const name = windows ? "go.exe" : "go";
+  const home = userInfo().homedir;
+  return [
+    process.env.ONRAILS_TEST_GO,
+    ...(windows ? [] : ["/usr/local/go/bin/go", "/usr/lib/go/bin/go"]),
+    join(home, ".local", "go", "bin", name),
+    join(home, "go", "bin", name),
+    ...(windows ? ["C:\\Program Files\\Go\\bin\\go.exe"] : []),
+    // Keep Go installed in the preload's system folders, such as /usr/bin.
+    ...process.env.PATH.split(delimiter).map((dir) => join(dir, name)),
+  ].find((file) => {
+    if (!file || !isAbsolute(file)) return false;
+    try {
+      if (!statSync(file).isFile()) return false;
+      accessSync(file, constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
 
 function fixture(main, head) {
   const dir = tmp("onrails-go-repo-");
@@ -31,7 +57,8 @@ function fixture(main, head) {
 function run(dir, extra = {}) {
   const scratch = tmp("onrails-go-scratch-");
   const { status, stdout, stderr } = spawnSync(process.execPath, [SCRIPT, "--head", "head", "--base", "main"], {
-    cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: safeEnv({ TMPDIR: scratch, TMP: scratch, TEMP: scratch, ...extra }),
+    cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+    env: safeEnv({ TMPDIR: scratch, TMP: scratch, TEMP: scratch, ...extra }, { bins: GO ? [dirname(GO)] : [] }),
   });
   return { status, output: stdout + stderr };
 }
