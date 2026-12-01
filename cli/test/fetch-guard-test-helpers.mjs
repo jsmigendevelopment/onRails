@@ -29,24 +29,28 @@ const curlFixtureEnv = {
   `),
 };
 
-export function runHook(program, args, input, { env = safeEnv(), curlEnv, ...options } = {}) {
-  const childEnv = { ...env, ...curlFixtureEnv, ...curlEnv };
-  if (process.platform === "win32") {
-    // Node picks one value for each case-insensitive key when spawning on Windows.
-    for (const name of Object.keys(childEnv)) {
-      if (name !== name.toUpperCase() && Object.hasOwn(curlFixtureEnv, name.toUpperCase())) delete childEnv[name];
-    }
-  }
+export function runHook(program, args, input, options = {}) {
   // Give the child file descriptors so the hook can run in sandboxes that block socket pairs.
   writeFileSync(inputPath, input);
   const stdio = [openSync(inputPath, "r"), openSync(stdoutPath, "w"), openSync(stderrPath, "w")];
   let result;
   try {
-    result = spawnSync(program, args, { timeout: 5000, ...options, env: childEnv, stdio });
+    result = spawnSync(program, args, { timeout: 5000, env: safeEnv(), ...options, stdio });
   } finally {
     for (const fd of stdio) closeSync(fd);
   }
   return { ...result, stdout: readFileSync(stdoutPath, "utf8"), stderr: readFileSync(stderrPath, "utf8") };
+}
+
+export function runCurlHook(program, args, input, { curlEnv, ...options } = {}) {
+  const env = { ...safeEnv(), ...curlFixtureEnv, ...curlEnv };
+  if (process.platform === "win32") {
+    // Node picks one value for each case-insensitive key when spawning on Windows.
+    for (const name of Object.keys(env)) {
+      if (name !== name.toUpperCase() && Object.hasOwn(curlFixtureEnv, name.toUpperCase())) delete env[name];
+    }
+  }
+  return runHook(program, args, input, { ...options, env });
 }
 
 export const call = (command, tool_name = "Bash") => JSON.stringify({ tool_name, tool_input: { command } });

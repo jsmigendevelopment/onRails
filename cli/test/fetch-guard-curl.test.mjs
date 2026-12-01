@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { CURL_STARTUP_1053 } from "./fetch-guard-attack-table.mjs";
-import { call, GUARD, preloadOption, ROOT, runHook } from "./fetch-guard-test-helpers.mjs";
+import { call, GUARD, preloadOption, ROOT, runCurlHook } from "./fetch-guard-test-helpers.mjs";
 import { tmp, unixOnly } from "./helpers.mjs";
 
 const url = "https://example.invalid/data";
@@ -12,7 +12,7 @@ const directory = () => realpathSync(tmp("onrails-curl-"));
 
 function check(command, expected, { cwd = ROOT, workdir, home = directory(), env = {} } = {}) {
   const input = workdir === undefined ? call(command) : JSON.stringify({ tool_input: { command, workdir } });
-  const result = runHook(process.execPath, [fileURLToPath(new URL(GUARD, ROOT))], input, {
+  const result = runCurlHook(process.execPath, [fileURLToPath(new URL(GUARD, ROOT))], input, {
     cwd,
     curlEnv: { HOME: home, USERPROFILE: home, ...env },
   });
