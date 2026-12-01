@@ -88,6 +88,7 @@ function folderIn(root, path) {
 
 /** Resolve snapshot trust in the same checkout as the history. */
 export function snapshotTrust(dir) {
+  if (dir === undefined) return checkoutTrust();
   // The shared trust helpers read process.env for their synchronous Git calls.
   const inherited = Object.entries(process.env).filter(([name]) => GIT_ROUTING.test(name));
   for (const [name] of inherited) delete process.env[name];
@@ -100,8 +101,10 @@ export function snapshotTrust(dir) {
 
 function git(dir, args, remote = false) {
   const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1" };
-  for (const name of Object.keys(env)) {
-    if (GIT_ROUTING.test(name)) delete env[name];
+  if (dir !== undefined) {
+    for (const name of Object.keys(env)) {
+      if (GIT_ROUTING.test(name)) delete env[name];
+    }
   }
   try {
     return execFileSync("git", args, {
@@ -132,8 +135,8 @@ export function gitHistory(dir, w) {
   const branch = /^ref: refs\/heads\/([^\s]+)\tHEAD$/m.exec(advertised ?? "")?.[1];
   if (branch) {
     const ref = `refs/remotes/origin/${branch}`;
-    const fetched = git(dir, ["fetch", "--quiet", "--no-recurse-submodules", "--no-auto-maintenance", "--no-tags", "--no-write-fetch-head", "--refmap=",
-      "origin", `+refs/heads/${branch}:${ref}`], true);
+    const fetched = git(dir, ["fetch", "--quiet", "--no-recurse-submodules", "--no-auto-maintenance", "--no-tags", "--no-prune", "--no-prune-tags",
+      "--no-write-fetch-head", "--refmap=", "origin", `+refs/heads/${branch}:${ref}`], true);
     const tip = fetched === null ? null : git(dir, ["rev-parse", "--verify", ref])?.trim();
     if (tip) {
       const commits = gitCommits(dir, w, tip);

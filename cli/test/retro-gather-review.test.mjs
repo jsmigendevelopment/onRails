@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { remoteFixture } from "./retro-gather-fixture.mjs";
+import { tmp } from "./helpers.mjs";
 
 for (const missing of ["reviews", "commits"]) {
   test(`AC-1178-2: warns when a merge has zero in-window ${missing} and no other warning applies`, () => {
@@ -69,6 +70,29 @@ test("AC-1178-1: fetching with a configured local branch destination preserves i
   assert.equal(gitIn(dir, "rev-parse", "refs/heads/archive"), archive);
 });
 
+test("AC-1178-1: configured pruning preserves a local tag absent from origin", () => {
+  const { dir, seed, gitIn, publish, runGatherFrom, commit } = remoteFixture();
+  gitIn(dir, "tag", "local-only");
+  const tag = gitIn(dir, "rev-parse", "refs/tags/local-only");
+  gitIn(dir, "config", "fetch.prune", "true");
+  gitIn(dir, "config", "fetch.pruneTags", "true");
+  commit(seed, "2026-11-28T09:00:00Z", "remote commit");
+  publish();
+
+  const trace = join(dir, "git-trace.jsonl");
+  const out = runGatherFrom(dir, { GIT_TRACE2_EVENT: trace }, "--json");
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.stderr, "");
+  assert.equal(JSON.parse(out.stdout).behind, 1);
+  assert.equal(gitIn(dir, "tag", "--list", "local-only"), "local-only");
+  assert.equal(gitIn(dir, "rev-parse", "refs/tags/local-only"), tag);
+  // Git versions differ in when they apply configured tag pruning to an explicit refspec.
+  const events = readFileSync(trace, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  const fetch = events.find((e) => e.event === "start" && e.argv[1] === "fetch");
+  assert.ok(fetch?.argv.includes("--no-prune"), "fetch disables configured pruning");
+  assert.ok(fetch.argv.includes("--no-prune-tags"), "fetch disables configured tag pruning");
+});
+
 test("AC-1178-1: --dir confines Git calls despite inherited repository variables", () => {
   const other = remoteFixture();
   const otherRef = other.gitIn(other.dir, "rev-parse", "refs/remotes/origin/main");
@@ -101,4 +125,16 @@ test("AC-1178-1: --dir confines Git calls despite inherited repository variables
   const directCalls = events.filter((e) => !e.sid.includes("/"));
   assert.ok(directCalls.some((e) => e.event === "cmd_name" && e.name === "fetch"));
   assert.deepEqual(directCalls.filter((e) => e.event === "def_param" && Object.hasOwn(inherited, e.param)), []);
+});
+
+test("AC-1178-1: without --dir, GIT_DIR selects the repository from outside the checkout", () => {
+  const { dir, gitIn, runGatherFrom, commit } = remoteFixture();
+  gitIn(dir, "remote", "remove", "origin");
+  commit(dir, "2026-11-28T09:00:00Z", "commit in the selected repository");
+  const tip = gitIn(dir, "rev-parse", "HEAD");
+  const outside = tmp("onrails-retro-outside-");
+
+  const out = runGatherFrom(outside, { GIT_DIR: join(dir, ".git"), GIT_CEILING_DIRECTORIES: dirname(outside) }, "--json");
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(JSON.parse(out.stdout).commits.map((c) => c.sha), [tip]);
 });

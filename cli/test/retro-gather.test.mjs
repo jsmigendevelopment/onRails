@@ -17,10 +17,8 @@ const WRITER = join(REPO, ".agents/skills/coordinate/scripts/insights.mjs");
 const skill = (name) => readFileSync(join(REPO, `.agents/skills/${name}/SKILL.md`), "utf8");
 const SHA = "a".repeat(40);
 const NOW = "2026-11-29T00:00:00Z";
-const GIT_ENV = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
-
 const git = (dir, args, at) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
-  cwd: dir, encoding: "utf8", env: retroEnv({ ...GIT_ENV, ...(at ? { GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at } : {}) }),
+  cwd: dir, encoding: "utf8", env: retroEnv(at ? { GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at } : {}),
 });
 
 /** A fake claude and codex that log a call, as the only ones a child may see. Returns the log's path. */
@@ -34,7 +32,7 @@ function modelWatch() {
 const run = (args, { dir, bin } = {}) => spawnSync(process.execPath, [GATHER, ...args], { cwd: dir, encoding: "utf8", env: retroEnv({ ONRAILS_TRUSTED_ACCOUNTS: "owner" }, { bins: bin ? [bin] : [] }) });
 
 /** One insights record through the real writer, at `at`, in the repo `dir`. */
-const record = (dir, at, kind, ...fields) => execFileSync(process.execPath, [WRITER, "write", kind, ...fields], { cwd: dir, encoding: "utf8", env: retroEnv({ ONRAILS_NOW: at, ...GIT_ENV }) });
+const record = (dir, at, kind, ...fields) => execFileSync(process.execPath, [WRITER, "write", kind, ...fields], { cwd: dir, encoding: "utf8", env: retroEnv({ ONRAILS_NOW: at }) });
 
 const pr = (number, title, createdAt, mergedAt, closedAt = mergedAt, additions = 10, deletions = 0) => ({ number, user: { login: "owner" }, editor: null, lastEditedAt: null, title, createdAt, mergedAt, closedAt, additions, deletions });
 const label = (name) => ({ author: { login: "owner" }, editor: null, lastEditedAt: null, labels: [{ name }] });
@@ -454,5 +452,43 @@ test("AC-1178-3: WHEN origin is missing or unreachable THEN one warning is print
     assert.deepEqual(data.commits.map((c) => c.subject), ["local commit"]);
     assert.equal(data.behind, null);
     if (reason === "unreachable origin") gitIn(dir, "remote", "remove", "origin");
+  }
+});
+
+test("AC-1178-3: every gatherer launcher ignores an HTTPS origin in the runner's global Git config", (t) => {
+  const { dir, seed, commit, publish, runGatherFrom } = remoteFixture();
+  commit(seed, "2026-11-28T09:00:00Z", "remote commit");
+  publish();
+  const globalConfig = join(dir, "runner.gitconfig");
+  const systemConfig = join(dir, "runner-system.gitconfig");
+  const trace = join(dir, "git-trace.jsonl");
+  writeFileSync(globalConfig, '[remote "origin"]\n  url = https://example.invalid/origin.git\n');
+  writeFileSync(systemConfig, "");
+  const settings = {
+    GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_SYSTEM: systemConfig, GIT_CONFIG_NOSYSTEM: "0",
+    GIT_ALLOW_PROTOCOL: "file:file", // Keep even an unisolated launcher offline.
+    GIT_TRACE2_EVENT: trace, GIT_TRACE2_ENV_VARS: "GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,GIT_ALLOW_PROTOCOL",
+  };
+  const previous = Object.entries(settings).map(([name]) => [name, process.env[name]]);
+  t.after(() => {
+    for (const [name, value] of previous) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  Object.assign(process.env, settings);
+
+  const args = ["--scope", "w", ...WINDOW, "--dir", dir, "--json"];
+  const launchers = [() => run(args, { dir }), () => runFast(args, dir), () => runGatherFrom(dir, settings, "--json")];
+  for (const launch of launchers) {
+    writeFileSync(trace, "");
+    const out = launch();
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(JSON.parse(out.stdout).behind, 1, "the file origin is fetched");
+    const events = readFileSync(trace, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    const env = Object.fromEntries(events.filter((e) => e.event === "def_param").map((e) => [e.param, e.value]));
+    assert.equal(env.GIT_ALLOW_PROTOCOL, "file");
+    assert.equal(env.GIT_CONFIG_NOSYSTEM, "1");
+    assert.equal(readFileSync(env.GIT_CONFIG_GLOBAL, "utf8"), "");
   }
 });

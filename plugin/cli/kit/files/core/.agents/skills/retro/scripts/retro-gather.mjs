@@ -98,16 +98,17 @@ function previous(prev, issues) {
   return { file: prev.file, actions: prev.actions.map((a) => ({ ...a, issues: a.refs.map((n) => ({ number: n, state: state.get(n) ?? "unknown" })) })) };
 }
 
-/** Everything the scope holds, as data. `opts`: scope, window { from, to }, dir, prs, issues, transcript, now. */
+/** Everything the scope holds, as data. `opts`: scope, window { from, to }, optional dir, prs, issues, transcript, now. */
 export function gather(opts) {
   const { window: w, dir } = opts;
+  const workingDir = dir ?? process.cwd();
   const trust = snapshotTrust(dir);
   const read = (list = []) => list.map((r) => trustedText(r, trust) ? r : { ...r, title: "" });
   const prs = pullRequests(read(opts.prs ?? []), w);
-  const insights = readInsights(dir, w);
+  const insights = readInsights(workingDir, w);
   const recordsNotLanded = prs.merged.filter((p) => !insights.reviewedPrs.has(p.number)).length;
   const history = gitHistory(dir, w);
-  const earlier = previousRetro(dir, new Date(opts.now).toISOString().slice(0, 10), `${new Date(opts.now).toISOString().slice(0, 10)}-${opts.scope}.md`);
+  const earlier = previousRetro(workingDir, new Date(opts.now).toISOString().slice(0, 10), `${new Date(opts.now).toISOString().slice(0, 10)}-${opts.scope}.md`);
   const data = {
     scope: opts.scope, from: new Date(w.from).toISOString(), to: new Date(w.to).toISOString(), read: { prs: opts.prs != null, issues: opts.issues != null },
     ...history, recordsNotLanded, pulls: prs, insights: fromRecords(insights.records), skippedFiles: insights.skipped, unsafeEntries: insights.unsafe + earlier.unsafe,
@@ -201,7 +202,8 @@ export function main(argv) {
     const to = opts.until !== undefined ? parseIso(opts.until) : (transcript?.last ? Math.max(now, Date.parse(transcript.last)) : now);
     if (![now, from, to].every(Number.isFinite) || from >= to) return process.stderr.write(`${USAGE}\n(the times must be full ISO times, like 2026-11-28 or 2026-11-28T12:00:00Z, and --since before --until)\n`), 2;
     if (transcript && opts["owners-out"]) writeFileSync(opts["owners-out"], transcript.owner.map((m, n) => `## ${n + 1}\n${m}\n`).join("\n"));
-    const data = gather({ scope: opts.scope, window: { from, to }, dir: resolve(opts.dir ?? "."), now, transcript,
+    const dir = opts.dir === undefined ? undefined : resolve(opts.dir);
+    const data = gather({ scope: opts.scope, window: { from, to }, dir, now, transcript,
       prs: opts.prs ? readList(opts.prs) : null, issues: opts.issues ? readList(opts.issues) : null });
     if (data.fetchFailed) process.stderr.write("warning: could not fetch the default branch from origin. Using local HEAD.\n");
     if (opts.json) for (const warning of zeroCountWarnings(data)) process.stderr.write(warning + "\n");
