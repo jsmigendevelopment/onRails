@@ -18,9 +18,11 @@ const [{ effectiveAutomationLevel }, { readIdentityProfile }, { githubRepo }, { 
 export const IDENTITY_GUIDE = ".agents/skills/secrets/references/agent-identity.md";
 export const identityLabel = (verdict) => `GitHub agent identity · ${verdict}`;
 const USER = ["api", "--include", "user"];
+const OWNER_USER = ["api", "--include", "--hostname", "github.com", "user"];
 const INSTALLATION = ["api", "--include", "installation/repositories"];
 const ORIGIN = ["remote", "get-url", "origin"];
 const LOGIN = /^[a-z0-9][a-z0-9-]*(?:\[bot\])?$/i;
+const OWNER_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 const SCOPE = /^x-oauth-scopes$/i;
 const BROAD = /^(?:repo|workflow|delete_repo|admin:.+)$/i;
 const PROHIBITED_CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f]/;
@@ -67,15 +69,18 @@ function response(text) {
 }
 
 // Null means /user returned the App-specific refusal. Verify it against an installation-only endpoint.
-function userVerdict(ok, text, origin) {
+function userIdentity(ok, text, origin) {
   const result = response(text);
   if (!ok && result?.status === 403 && result.scopes === undefined && result.body?.message === "Resource not accessible by integration") return null;
   const login = result?.body?.login;
-  if (!ok || result?.status !== 200 || typeof login !== "string" || !LOGIN.test(login)) return "unknown";
-  if (result.scopes === undefined) return "narrow";
-  if (result.scopes.split(",").some((scope) => BROAD.test(scope.trim()))) return "broad";
+  if (!ok || result?.status !== 200 || typeof login !== "string" || !LOGIN.test(login)) return { verdict: "unknown" };
   const owner = githubRepo(origin)?.split("/")[0];
-  return owner?.toLowerCase() === login.toLowerCase() ? "personal" : "unknown";
+  const matchesOwner = owner?.toLowerCase() === login.toLowerCase();
+  // The remote parser accepts repository path characters that are invalid in an owner login.
+  const ownership = OWNER_LOGIN.test(owner ?? "") && OWNER_LOGIN.test(login) ? (matchesOwner ? "owner" : "other") : undefined;
+  const broad = result.scopes?.split(",").some((scope) => BROAD.test(scope.trim()));
+  const verdict = broad ? "broad" : matchesOwner ? "personal" : "unknown";
+  return { verdict: result.scopes === undefined ? "narrow" : verdict, ownership };
 }
 
 function installationVerdict(ok, text) {
@@ -85,14 +90,24 @@ function installationVerdict(ok, text) {
     && Number.isSafeInteger(count) && count >= 0 && Array.isArray(result.body.repositories) ? "narrow" : "unknown";
 }
 
-function checkIdentity(dir, sys) {
+function checkIdentity(dir, sys, verifyOwner = false) {
   const user = sys.identity?.("gh", USER, dir);
   if (user?.pathMismatch) return { verdict: "unknown", pathMismatch: true };
   const remote = sys.identity?.("git", ORIGIN, dir);
-  const verdict = userVerdict(user?.ok, decode(user?.stdout), remote?.ok ? decode(remote.stdout).trim() : "");
-  if (verdict !== null) return { verdict };
-  const installation = sys.identity("gh", INSTALLATION, dir);
-  return { verdict: installationVerdict(installation?.ok, decode(installation?.stdout)), pathMismatch: installation?.pathMismatch };
+  const origin = remote?.ok ? decode(remote.stdout) : "";
+  const identity = userIdentity(user?.ok, decode(user?.stdout), origin);
+  if (identity === null) {
+    const installation = sys.identity("gh", INSTALLATION, dir);
+    return { verdict: installationVerdict(installation?.ok, decode(installation?.stdout)), pathMismatch: installation?.pathMismatch };
+  }
+  if (!verifyOwner || identity.verdict === "narrow" || identity.ownership !== "owner") return identity;
+  // A matching username on an Enterprise host does not establish the github.com owner's identity.
+  const verified = sys.identity("gh", OWNER_USER, dir);
+  if (verified?.pathMismatch) return { verdict: "unknown", pathMismatch: true };
+  const confirmed = userIdentity(verified?.ok, decode(verified?.stdout), origin);
+  if (!confirmed) return { verdict: "unknown" };
+  if (confirmed.verdict === "narrow" && confirmed.ownership !== "owner") return { ...confirmed, verdict: "unknown" };
+  return confirmed;
 }
 
 /** The verdict shared by the standalone check, preflight and doctor. */
@@ -110,34 +125,42 @@ function projectText(dir, path, limit = Infinity) {
   }
 }
 
-function main(argv, dir = process.cwd()) {
+/** Prints the identity verdict and returns the status of the standalone check. */
+export function main(argv, { dir = process.cwd(), sys = realSys(), write = (line) => process.stdout.write(line) } = {}) {
   if (argv.length && (argv.length !== 1 || argv[0] !== "--unattended")) {
-    process.stdout.write("Usage: preflight-identity.mjs [--unattended]\n");
+    write("Usage: preflight-identity.mjs [--unattended]\n");
     return 2;
   }
-  const { verdict, pathMismatch } = checkIdentity(dir, realSys());
+  const unattended = argv[0] === "--unattended";
+  const profile = unattended ? readIdentityProfile(projectText(dir, "docs/profile.toml", 1 << 20)) : null;
+  const level = unattended ? effectiveAutomationLevel(projectText(dir, "docs/stack.md"), profile === null ? null : profile.automation) : null;
+  const allowOwner = level === "full" && profile?.allowPersonalLogin === true;
+  const { verdict, ownership, pathMismatch } = checkIdentity(dir, sys, allowOwner);
   const label = identityLabel(verdict);
   const see = `See ${IDENTITY_GUIDE}`;
   const reason = pathMismatch ? "The first gh on PATH differs from the trusted gh. " : "";
   let line = verdict === "narrow" ? label : `${label}. ${reason}${see}`;
   let code = verdict === "narrow" ? 0 : 1;
-  if (argv[0] === "--unattended") {
-    const profile = readIdentityProfile(projectText(dir, "docs/profile.toml", 1 << 20));
-    const level = effectiveAutomationLevel(projectText(dir, "docs/stack.md"), profile === null ? null : profile.automation);
+  if (unattended) {
     if (!LEVELS.has(level)) {
       line = `${label}. Unattended start refused. Set the automation level in docs/stack.md. ${reason}${see}`;
       code = 1;
     } else if (verdict !== "narrow" && level !== "full") {
       line = `FYI · ${line}`;
       code = 0;
-    } else if (!pathMismatch && verdict !== "narrow" && profile?.allowPersonalLogin) {
-      line = `${label}. The profile lifted the refusal ([identity] allow_personal_login = true). ${see}`;
+    } else if (!pathMismatch && verdict !== "narrow" && allowOwner && ownership === "owner") {
+      line = `${label}. The profile lifted the refusal ([identity] allow_personal_login = true). Verified repository owner login. ${see}`;
       code = 0;
     } else if (verdict !== "narrow") {
-      line = `${label}. Unattended start refused on Full. ${reason}${see}`;
+      let detail = "";
+      if (allowOwner) {
+        detail = ownership === "other" ? "The login belongs to a different GitHub account. " : "Could not verify the repository owner login. ";
+        if (ownership === "other" && verdict === "unknown") detail += "No broad scopes were reported. ";
+      }
+      line = `${label}. Unattended start refused on Full. ${reason}${detail}${see}`;
     }
   }
-  process.stdout.write(`${line}\n`);
+  write(`${line}\n`);
   return code;
 }
 

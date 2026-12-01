@@ -4,6 +4,23 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- A `writing-for-people` skill for text a person reads: blog and launch posts, user READMEs, release notes, emails and client pages (#1110). Six steps, each with a **Done when**: name the reader's job, load the voice, gather the facts, draft answer first, edit and check, then a fresh read. It ships a neutral voice with rules and no samples, and `writing-for-agents` points human-facing text to it.
+
+### Fixed
+
+- The lesson scanner keeps personal `[me]` terms from the home profile alongside those from the project profile, including large term lists and profiles with many blank lines (#1125).
+- The unattended identity override on Full applies only to the verified GitHub repository owner and requires `gh` on PATH to match the trusted executable (#1124).
+- The command guard requires `-q` or `--disable` first when curl could read a startup config (#1053).
+- The command guard checks curl's startup config locations and allows ordinary fetches through symlinked parent directories when the config is absent (#1053).
+- Curl guard tests treat startup configs as absent when a parent is a dangling symlink or a regular file (#1053).
+- The command guard allows ordinary curl fetches when the account lookup fails and no startup config is found in the remaining locations (#1053).
+- The curl startup-config fixture applies only to the curl-specific guard tests (#1053).
+- The curl startup-config tests load their Node preloads from temporary files so the kit passes its suspicious-code scan (#1053).
+- The unattended GitHub identity check recognizes the installed Windows `gh.exe` through Windows and Git Bash PATH spellings and refuses earlier substitutes (#1102).
+- The Windows GitHub identity check ignores PATH entries after the first `gh` match, so a trailing semicolon no longer blocks the trusted installation (#1102).
+
 ### Removed
 
 - onRails no longer stops, waits, asks or reports because of model usage or a subscription limit (#1098, #1097, decision 1098-1). Gone: `afk`'s usage check and limit question, `back`'s usage step, `coordinate`'s usage-limit rule and its reset one-shot, the limit lines in `routing`, the templates and the guides, the `usage` insights record with its columns in `onrails insights`, the usage readings in job records (the writer refuses them; old records stay valid) and the weekly report's usage per merged pull request. Model and effort routing and GitHub's rate limits stay. A guard test keeps usage-stopping text out.

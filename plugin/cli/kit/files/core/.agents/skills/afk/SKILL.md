@@ -27,7 +27,7 @@ description: Use when the person is stepping away and wants the build loop to ke
      case "$verdict" in
        'GitHub agent identity · narrow') ;;
        'FYI · GitHub agent identity · broad. '*|'FYI · GitHub agent identity · personal. '*|'FYI · GitHub agent identity · unknown. '*) ;;
-       'GitHub agent identity · broad. The profile lifted the refusal ('*|'GitHub agent identity · personal. The profile lifted the refusal ('*|'GitHub agent identity · unknown. The profile lifted the refusal ('*) ;;
+       'GitHub agent identity · broad. The profile lifted the refusal ('*|'GitHub agent identity · personal. The profile lifted the refusal ('*) ;;
        *) printf '%s\n' 'GitHub agent identity check returned no usable verdict.'; exit 1 ;;
      esac
      ```

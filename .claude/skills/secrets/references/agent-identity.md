@@ -30,7 +30,7 @@ From the repo root, run `node .agents/skills/ask/scripts/preflight-identity.mjs`
 
 The check identifies the credential used by `gh`. Verify the selected repositories and granted permissions in GitHub, since a narrow token may still select too many repositories. Git credential helpers, SSH keys, and tokens used by other tools are outside this check.
 
-The owner can explicitly lift the Full refusal in `docs/profile.toml`. The gate prints when this switch allows a start.
+The owner can lift the Full refusal in `docs/profile.toml` for their own verified login. The gate compares the login from `gh` with the owner of the GitHub `origin` remote, ignoring letter case. The first `gh` on PATH must match the trusted executable. The gate reports the scope verdict and says when the switch allows a start.
 
 ```toml
 [identity]
