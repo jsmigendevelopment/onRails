@@ -2,22 +2,25 @@
 // resolved into the file (#1116). Every SVG passes check-svg.mjs before any is written.
 //   node .agents/skills/figures/scripts/render.mjs --registry figures.json
 // Paths in the registry are from the project root, the folder it runs in. Exits 1 on a problem, 2 on a usage error.
-// Dependency-free, Node 22+. The registry and token formats are in ../references/host.md.
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+// Dependency-free, Node 22+.
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkSpec, loadSpec, repeatedKeys, shown } from "./check-spec.mjs";
 import { checkSvg, format, MAX_BYTES } from "./check-svg.mjs";
 import { FONT_SIZE, layout } from "./draw.mjs";
 import { clean, isObject, loadRegistry, MODES, show } from "./registry.mjs";
 import { contrast } from "./svg-values.mjs";
+import { FONTS } from "./widths.mjs";
 
 const USAGE = "Usage: render.mjs --registry figures.json";
 export const NEUTRAL = fileURLToPath(new URL("../tokens/neutral.json", import.meta.url));
 export const COLOURS = ["background", "surface", "text", "muted", "line", "accent"];
 /** Every text colour the layouts draw, on every background it is drawn on. */
 export const TEXT_PAIRS = [["text", "background"], ["text", "surface"], ["muted", "background"], ["muted", "surface"]];
+// Text needs 4.5:1; lines and bars, as graphics a reader must see, 3:1 (WCAG 1.4.11).
+const PAIRS = [...TEXT_PAIRS.map((pair) => [...pair, 4.5]), ["line", "background", 3], ["accent", "background", 3]];
 const HEX6 = /^#[0-9a-fA-F]{6}$/;
 const FONT = /^[A-Za-z0-9 ,'-]{1,100}$/;
 // Control, private-use, unassigned and lone surrogate characters, line separators, and format characters other than
@@ -32,8 +35,17 @@ function modeProblems(colours, mode) {
     else if (typeof colours[key] !== "string" || !HEX6.test(colours[key])) out.push(`${mode}.${key}: "${shown(String(colours[key]))}" must be a six-digit hex colour, like #1f2328`);
   }
   if (out.length > 0) return out;
-  return TEXT_PAIRS.filter(([ink, bg]) => contrast(colours[ink], colours[bg]) < 4.5)
-    .map(([ink, bg]) => `${mode}.${ink} on ${mode}.${bg}: ${(Math.floor(contrast(colours[ink], colours[bg]) * 100) / 100).toFixed(2)}:1, below 4.5:1`);
+  return PAIRS.filter(([ink, bg, least]) => contrast(colours[ink], colours[bg]) < least)
+    .map(([ink, bg, least]) => `${mode}.${ink} on ${mode}.${bg}: ${(Math.floor(contrast(colours[ink], colours[bg]) * 100) / 100).toFixed(2)}:1, below ${least}:1`);
+}
+
+/** The problem with a font-family, or null: only fonts the width table covers, then optionally sans-serif. */
+function fontProblem(value) {
+  if (typeof value !== "string" || !FONT.test(value)) return "font-family: must be font names: letters, digits, spaces, commas, ' or -";
+  const names = value.split(",").map((n) => n.trim().replace(/^'(.*)'$/, "$1"));
+  const known = (name, i) => FONTS.some((f) => f.toLowerCase() === name.toLowerCase()) || (i === names.length - 1 && i > 0 && name === "sans-serif");
+  const bad = names.find((name, i) => !known(name, i));
+  return bad === undefined ? null : `font-family: "${shown(bad)}" isn't a font the width table covers; name ${FONTS.join(", ")}, then sans-serif`;
 }
 
 /** Reads a token file; returns { tokens } or { problems }, each naming the mode and key. */
@@ -49,7 +61,8 @@ export function loadTokens(path) {
   if (!isObject(data)) return { problems: ["the tokens must be a JSON object"] };
   const problems = repeatedKeys(text).map((p) => p.replace(/^figure: /, ""));
   problems.push(...Object.keys(data).filter((k) => !["font-family", ...MODES].includes(k)).map((k) => `unknown key "${shown(k)}"`));
-  if (typeof data["font-family"] !== "string" || !FONT.test(data["font-family"])) problems.push(`font-family: must be font names: letters, digits, spaces, commas, ' or -`);
+  const font = fontProblem(data["font-family"]);
+  if (font) problems.push(font);
   for (const mode of MODES) problems.push(...modeProblems(data[mode], mode));
   return problems.length > 0 ? { problems } : { tokens: data };
 }
@@ -137,6 +150,20 @@ function renderAll(outputs, root, specs, tokens) {
   return problems;
 }
 
+/** Writes a temp file beside the output and renames it into place, so a hard link at the output is replaced, never
+ * written through, and no reader sees half a file. */
+function writeOutput(o) {
+  mkdirSync(dirname(o.path), { recursive: true });
+  const temp = join(dirname(o.path), `.${basename(o.path)}.${process.pid}.tmp`);
+  writeFileSync(temp, o.bytes, { flag: "wx" });
+  try {
+    renameSync(temp, o.path);
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
 function parseArgs(argv) {
   return argv.length === 2 && argv[0] === "--registry" ? { registry: argv[1] } : null;
 }
@@ -159,10 +186,7 @@ function main(argv) {
   const problems = sourceProblems(registry, root, specs, tokens);
   if (problems.length === 0) problems.push(...renderAll(registry.outputs, root, specs, tokens));
   if (problems.length > 0) return fail(problems);
-  for (const o of registry.outputs) {
-    mkdirSync(dirname(o.path), { recursive: true });
-    writeFileSync(o.path, o.bytes);
-  }
+  for (const o of registry.outputs) writeOutput(o);
   for (const o of registry.outputs) console.log(`wrote ${show(root, o.path)}`);
   console.log(`Wrote ${registry.outputs.length} SVGs.`);
   return 0;

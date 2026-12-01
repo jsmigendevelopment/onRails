@@ -1,34 +1,28 @@
 // Lays out the four figure types for render.mjs (#1116) on fixed templates, with no layout library. A layout is
 // { width, height, shapes, texts }: shapes paint with token roles ("@line"), and render.mjs resolves them per mode.
-// Labels wrap by a conservative width estimate, so text stays inside its box without font metrics.
+// Labels wrap by the width table in widths.mjs, which is never narrower than the fonts a figure may name.
 import { readingOrder } from "./equivalent.mjs";
+import { advance } from "./widths.mjs";
 
 export const FONT_SIZE = 14;
 const LINE = 20;
 const PAD = 16;
 const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
-// Wide scripts and emoji take a full em; capitals and broad letters more than the rest.
-const WIDE = /[\p{Extended_Pictographic}\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6\u{20000}-\u{3FFFD}]/u;
-const BROAD = /[A-Z@%&#MWmw]/;
 
-function graphemeWidth(g, bold) {
-  const em = WIDE.test(g) ? 1 : BROAD.test(g) ? 0.8 : /^\p{M}/u.test(g) ? 0 : 0.62;
-  return em * FONT_SIZE * (bold ? 1.1 : 1);
-}
-
-function measure(text, bold) {
+/** The width of a text at FONT_SIZE by the cautious table in widths.mjs, in px. Bold is in the table already. */
+export function measure(text) {
   let width = 0;
-  for (const { segment } of graphemes.segment(text)) width += graphemeWidth(segment, bold);
+  for (const { segment } of graphemes.segment(text)) width += advance(segment) * FONT_SIZE;
   return width;
 }
 
 /** The text in lines no wider than max, broken at spaces, and inside a word only when the word alone is wider. */
-export function wrap(text, max, bold = false) {
+export function wrap(text, max) {
   const lines = [];
-  const space = graphemeWidth(" ", bold);
+  const space = measure(" ");
   let [line, width] = ["", 0];
   for (const word of String(text).split(/\s+/).filter(Boolean)) {
-    const w = measure(word, bold);
+    const w = measure(word);
     if (line && width + space + w <= max) {
       [line, width] = [`${line} ${word}`, width + space + w];
       continue;
@@ -37,7 +31,7 @@ export function wrap(text, max, bold = false) {
     [line, width] = w <= max ? [word, w] : ["", 0];
     if (w <= max) continue;
     for (const { segment } of graphemes.segment(word)) {
-      const gw = graphemeWidth(segment, bold);
+      const gw = measure(segment);
       if (line && width + gw > max) {
         lines.push(line);
         [line, width] = ["", 0];
@@ -136,13 +130,13 @@ const isNumber = (cell) => typeof cell === "number";
 /** A table: a header row on the surface colour, then one row per item; numbers align right. */
 function table(spec, top) {
   const grid = [spec.header, ...spec.rows.map((r) => r.cells)];
-  const widths = spec.header.map((_, c) => Math.min(240, Math.max(72, Math.ceil(Math.max(...grid.map((r) => measure(String(r[c]), r === spec.header)))) + 24)));
+  const widths = spec.header.map((_, c) => Math.min(240, Math.max(72, Math.ceil(Math.max(...grid.map((r) => measure(String(r[c]))))) + 24)));
   const width = widths.reduce((a, b) => a + b, 0) + 2 * PAD;
   const [shapes, texts] = [[], []];
   let y = top;
   grid.forEach((cells, r) => {
     const head = r === 0;
-    const wrapped = cells.map((cell, c) => wrap(String(cell), widths[c] - 24, head));
+    const wrapped = cells.map((cell, c) => wrap(String(cell), widths[c] - 24));
     const h = Math.max(...wrapped.map((w) => w.length)) * LINE + 12;
     if (head) shapes.push({ name: "rect", x: PAD, y, width: width - 2 * PAD, height: h, fill: "@surface" });
     let x = PAD;
@@ -165,7 +159,7 @@ function stack(spec, top) {
   const [shapes, texts] = [[], []];
   let y = top;
   for (const layer of spec.layers) {
-    const label = wrap(layer.label, STACK_W - 2 * PAD - 24, true);
+    const label = wrap(layer.label, STACK_W - 2 * PAD - 24);
     const job = wrap(layer.job, STACK_W - 2 * PAD - 24);
     const h = (label.length + job.length) * LINE + 16;
     shapes.push({ name: "rect", x: PAD, y, width: STACK_W - 2 * PAD, height: h, rx: 6, fill: "@surface", stroke: "@line", "stroke-width": 1.5 });
@@ -212,7 +206,7 @@ const LAYOUTS = { flow, table, stack, bar };
 export function layout(spec) {
   const draw = LAYOUTS[spec.type];
   if (spec.title === undefined) return draw(spec, PAD);
-  const title = wrap(spec.title, draw(spec, PAD).width - 2 * PAD, true);
+  const title = wrap(spec.title, draw(spec, PAD).width - 2 * PAD);
   const body = draw(spec, PAD + title.length * LINE + 12);
   lines(body.texts, title, PAD, PAD + FONT_SIZE, { ...ink(), bold: true });
   return body;

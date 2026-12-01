@@ -7,37 +7,13 @@
   "title": "A flow whose labels are far longer than one line of a node box can hold",
   "start": "a",
   "nodes": [
-    {
-      "id": "a",
-      "label": "Read every acceptance check in the issue and turn each one into a test that fails before the change"
-    },
-    {
-      "id": "b",
-      "label": "Supercalifragilisticexpialidociousandthensomemoreletterswithoutanyspaces"
-    },
-    {
-      "id": "c",
-      "label": "Done"
-    }
+    {"id":"a","label":"Read every acceptance check in the issue and turn each one into a test that fails before the change"},
+    {"id":"b","label":"Supercalifragilisticexpialidociousandthensomemoreletterswithoutanyspaces"},
+    {"id":"c","label":"Done"}
   ],
   "edges": [
-    {
-      "id": "e1",
-      "from": "a",
-      "to": "b",
-      "label": "hands the finished tests to the builder with a note"
-    },
-    {
-      "id": "e2",
-      "from": "b",
-      "to": "c",
-      "label": "passes"
-    },
-    {
-      "id": "e3",
-      "from": "b",
-      "to": "a",
-      "label": "sends it back with every finding written out in full for the author"
-    }
+    {"id":"e1","from":"a","to":"b","label":"hands the finished tests to the builder with a note"},
+    {"id":"e2","from":"b","to":"c","label":"passes"},
+    {"id":"e3","from":"b","to":"a","label":"sends it back with every finding written out in full for the author"}
   ]
 }

@@ -1,5 +1,5 @@
-// The figure registry for render.mjs (#1116): which figures each destination uses and where their SVGs go. Every path resolves, through links, inside the project folder, or it is refused.
-// The format is in ../references/host.md.
+// The figure registry for render.mjs (#1116): which figures each destination uses and where their SVGs go. Every
+// path resolves, through links, inside the project folder, or it is refused.
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { repeatedKeys, shown } from "./check-spec.mjs";
@@ -86,8 +86,10 @@ function outputs(destinations, root) {
           continue;
         }
         const claim = { path, id, mode, tokens: dest.tokens, by: dest.file };
-        const first = claims.get(fold(path));
-        if (!first) claims.set(fold(path), claim);
+        // Keyed by the real path, so two folders that are one folder through a link are one claim.
+        const key = fold(realPath(path));
+        const first = claims.get(key);
+        if (!first) claims.set(key, claim);
         else if (first.id !== id || first.tokens !== dest.tokens) {
           problems.push(`${show(root, path)}: written by figure ${first.id} for ${shown(first.by)} and by figure ${id} for ${shown(dest.file)}, from different sources`);
         }
