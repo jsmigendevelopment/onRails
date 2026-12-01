@@ -7,10 +7,18 @@ import { runNode } from "./red-on-main-process.mjs";
 import { GREEN, cannotRun } from "./red-on-main-tap.mjs";
 
 const GO_TEST_FILE = /_test\.go$/;
+const GO_BLOB_BYTES = 64 * 1024 * 1024;
 const RUNNER = fileURLToPath(new URL("./red-on-main-go-run.mjs", import.meta.url));
 let goScratch;
 const printable = (text) => text.replaceAll("\r", " ").replaceAll("\n", " ");
 const unparsed = (path, reason) => ({ path, checks: [{ id: "Go", reason }] });
+
+class GoBlobLimit extends Error {
+  constructor(path, limit) {
+    super(`git cat-file: ENOBUFS: Go discovery exceeds the ${limit}-byte total blob limit`);
+    this.path = path;
+  }
+}
 
 /** Read changed Go files independently of the JavaScript file list and its Git decoding rules. */
 function changedGo({ git, mergeBase, headSha }) {
@@ -31,11 +39,6 @@ function changedGo({ git, mergeBase, headSha }) {
   return files;
 }
 
-function readBlob(git, sha, path) {
-  const mode = git(["--literal-pathspecs", "ls-tree", "-z", sha, "--", path]);
-  return /^100(?:644|755) blob /.test(mode) ? git(["cat-file", "blob", `${sha}:${path}`], { buffer: true }) : null;
-}
-
 async function worker(cwd, home, ...args) {
   const { code, stdout, output } = await runNode(cwd, [RUNNER, ...args], home);
   if (code !== 0 || !stdout) {
@@ -48,8 +51,19 @@ async function worker(cwd, home, ...args) {
   }
 }
 
-function fileInputs(files, git, mergeBase, headSha, scratch) {
+function fileInputs(files, { git, mergeBase, headSha }, scratch, limit) {
   const inputs = [];
+  let remaining = limit;
+  const readBlob = (sha, path) => {
+    const tree = git(["--literal-pathspecs", "ls-tree", "-l", "-z", sha, "--", path]);
+    const blob = /^100(?:644|755) blob (\S+) +(\d+)\t/.exec(tree);
+    if (!blob) return null;
+    const size = Number(blob[2]);
+    // Check the object size before cat-file allocates a buffer for its contents.
+    if (size > remaining) throw new GoBlobLimit(path, limit);
+    remaining -= size;
+    return git(["cat-file", "blob", blob[1]], { buffer: true });
+  };
   const store = (source) => {
     if (!source) return null;
     const path = join(scratch, `source-${inputs.length}.txt`);
@@ -59,10 +73,11 @@ function fileInputs(files, git, mergeBase, headSha, scratch) {
   for (const file of files) {
     if (file.reason) continue;
     try {
-      file.source = readBlob(git, headSha, file.path);
+      file.source = readBlob(headSha, file.path);
       file.head = store(file.source);
-      file.base = file.status === "A" ? null : store(readBlob(git, mergeBase, file.path));
+      file.base = file.status === "A" ? null : store(readBlob(mergeBase, file.path));
     } catch (error) {
+      if (error instanceof GoBlobLimit) throw error;
       file.reason = printable(error.message);
     }
   }
@@ -78,7 +93,7 @@ function entryChecks(file, parsed) {
   const failure = old.error ?? current.error;
   if (failure) return unparsed(path, `could not parse Go test: ${failure.replace(/^.*source-\d+\.txt:/, "")}`);
   const checks = (entries) => (entries ?? []).flatMap(({ ids, ...entry }) => [...new Set(ids ?? [])].map((id) => ({
-    ...entry, id, key: JSON.stringify([id, entry.name, entry.literal]),
+    ...entry, id, key: JSON.stringify([id, entry.name, entry.literal, Boolean(entry.reason)]),
   })));
   const counts = new Map();
   for (const { key } of checks(old.entries)) counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -91,14 +106,15 @@ function entryChecks(file, parsed) {
 }
 
 /** Discover checks by parsing head and merge-base blobs with the standard Go parser in scratch space. */
-export async function planGo(context, root, checkTemp) {
+export async function planGo(context, root, checkTemp, { goBlobBytes } = {}) {
+  const limit = Number.isSafeInteger(goBlobBytes) && goBlobBytes >= 0 ? Math.min(goBlobBytes, GO_BLOB_BYTES) : GO_BLOB_BYTES;
   let files;
   try {
     files = changedGo(context);
     if (!files.length) return [];
     checkTemp();
     return await withGoScratch(root, "parse", async (scratch) => {
-      const inputs = fileInputs(files, context.git, context.mergeBase, context.headSha, scratch);
+      const inputs = fileInputs(files, context, scratch, limit);
       const manifest = join(scratch, "inputs.json");
       writeFileSync(manifest, JSON.stringify(inputs));
       const scan = inputs.length ? await worker(scratch, scratch, "discover", manifest) : { parsed: [] };
@@ -106,6 +122,7 @@ export async function planGo(context, root, checkTemp) {
         .filter(({ checks }) => checks.length > 0);
     });
   } catch (error) {
+    if (error instanceof GoBlobLimit) return [unparsed(error.path, error.message)];
     return (files?.length ? files : [{ path: "(Go discovery)" }])
       .map(({ path, reason }) => unparsed(path, reason ?? printable(error.message)));
   }
@@ -152,10 +169,10 @@ function cloneBase(scratch, { git, top, baseSha }) {
   mkdirSync(tree);
   mkdirSync(home);
   const options = { cwd: tree, home };
-  // Fetch just the local base commit into fresh metadata with no remote, alternates or hardlinks.
+  // Fetch the local base and its ancestors into fresh metadata with no remote, alternates or hardlinks.
   git(["init", "--quiet", "--template="], options);
   // Keep the reviewer's Git trust settings for the source, which may itself be a linked worktree.
-  git(["fetch", "--no-tags", "--depth=1", "--no-auto-gc", "--no-write-fetch-head", "--no-recurse-submodules", "--", top, baseSha],
+  git(["fetch", "--no-tags", "--no-auto-gc", "--no-write-fetch-head", "--no-recurse-submodules", "--", top, baseSha],
     { cwd: tree, localOnly: true });
   git(["checkout", "--quiet", "--detach", baseSha], options);
   return { tree, home };

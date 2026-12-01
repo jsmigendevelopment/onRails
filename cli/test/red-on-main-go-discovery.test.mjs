@@ -40,6 +40,22 @@ test("AC-1158-3: an AC title passed to a Go method-value alias gets a cannot-run
   assert.match(r.output, /0 green on base, 1 cannot-run/);
 });
 
+test("AC-1158-3: a two-step Go Run alias with a formatted name is reported", GO_REQUIRED, () => {
+  const r = run(fixture({}, { "p_test.go": `package sample
+import ("fmt"; "testing")
+func TestParent(t *testing.T) {
+  run := t.Run
+  copied := run
+  copied(fmt.Sprintf("%s-%d-%d", "AC", 12, 5), func(t *testing.T) { t.Fatal("aliased callback") })
+  t.Run("AC-12-6", func(t *testing.T) {})
+}
+` }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| Go \| cannot-run \([^\n]*Run method alias[^\n]*\| p_test.go \|$/m);
+  assert.match(r.output, /^\| AC-12-6 \| cannot-run \([^\n]*Run method alias[^\n]*\| p_test.go \|$/m);
+  assert.match(r.output, /0 green on base/);
+});
+
 test("AC-1158-3: an uncovered Go AC literal is reported even when another row has the same ID", GO_REQUIRED, () => {
   const r = run(fixture({}, { "p_test.go": goTest("sample", `var title = "AC-12-5: unknown path"
   func TestParent(t *testing.T) {
@@ -93,6 +109,20 @@ test("AC-1158-3: a backward goto cannot hide a failing second Go subtest invocat
   assert.equal(r.status, 1, r.output);
   assert.match(r.output, /^\| AC-12-5 \| cannot-run \([^\n]*label or goto[^\n]*\| p_test.go \|$/m);
   assert.match(r.output, /0 green on base/);
+});
+
+test("AC-1158-3: an existing literal Go subtest moved into a loop is reported", GO_REQUIRED, () => {
+  const before = 't.Run("AC-12-5", func(t *testing.T) {})';
+  const source = (body) => goTest("sample", `func TestParent(t *testing.T) {
+    ${body}
+    t.Run("AC-12-6", func(t *testing.T) {})
+  }`);
+  const r = run(fixture({ "p_test.go": source(before) }, {
+    "p_test.go": source(`for i := 0; i < 2; i++ { ${before} }`),
+  }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| AC-12-5 \| cannot-run \([^\n]*directly[^\n]*\| p_test.go \|$/m);
+  assert.doesNotMatch(r.output, /^\| AC-12-6 \|/m);
 });
 
 test("AC-1158-3: an AC inside a named Go callback is reported", GO_REQUIRED, () => {

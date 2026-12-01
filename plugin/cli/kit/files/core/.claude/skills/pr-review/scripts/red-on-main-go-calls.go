@@ -6,6 +6,14 @@ import (
 	"strings"
 )
 
+const aliasReason = "a Go Run method alias can change a subtest name"
+
+type runAlias struct {
+	fallback *entry
+	reported bool
+	escaped  bool
+}
+
 func (s *scan) walk(decl ast.Decl) {
 	var stack []ast.Node
 	ast.Inspect(decl, func(node ast.Node) bool {
@@ -18,11 +26,17 @@ func (s *scan) walk(decl ast.Decl) {
 			s.call(current, stack)
 		case *ast.SelectorExpr:
 			if current.Sel.Name == "Run" && !isCallName(current, stack) {
-				s.noteIssue("a Go Run method alias can change a subtest name")
+				s.noteIssue(aliasReason)
+				fallback := s.at(current.Pos())
+				fallback.IDs, fallback.Reason, fallback.Computed = []string{"Go"}, aliasReason, true
+				s.aliases[current] = &runAlias{fallback: fallback}
 			}
 		case *ast.Ident:
 			if s.owners[current.Obj] != nil && !safeBinding(current, stack) {
 				s.noteIssue("a *testing.T parameter escapes its direct receiver")
+			}
+			if alias := s.aliases[methodAlias(current)]; alias != nil && current.Pos() != current.Obj.Pos() && !isCallName(current, stack) {
+				alias.escaped = true
 			}
 		}
 		stack = append(stack, node)
@@ -69,23 +83,18 @@ func runParts(call *ast.CallExpr) (*ast.Ident, []ast.Expr, bool) {
 			return nil, call.Args, true
 		}
 	case *ast.Ident:
-		if fun.Name == "Run" || methodAlias(fun) {
+		if fun.Name == "Run" || methodAlias(fun) != nil {
 			return nil, call.Args, true
 		}
 	}
 	return nil, nil, false
 }
 
-func methodAlias(id *ast.Ident) bool {
-	if id.Obj == nil {
-		return false
+func methodAlias(id *ast.Ident) *ast.SelectorExpr {
+	if sel, ok := unparen(assignedExpr(id)).(*ast.SelectorExpr); ok && sel.Sel.Name == "Run" {
+		return sel
 	}
-	expr := assignedExpr(id)
-	if expr == nil {
-		return false
-	}
-	sel, ok := unparen(expr).(*ast.SelectorExpr)
-	return ok && sel.Sel.Name == "Run"
+	return nil
 }
 
 func assignedExpr(id *ast.Ident) ast.Expr {
@@ -173,6 +182,11 @@ func (s *scan) call(call *ast.CallExpr, stack []ast.Node) {
 	}
 	if !isLiteral && len(row.IDs) == 0 {
 		row.IDs = []string{"Go"}
+	}
+	if id, ok := unparen(call.Fun).(*ast.Ident); ok && len(row.IDs) > 0 {
+		if alias := s.aliases[methodAlias(id)]; alias != nil {
+			alias.reported = true
+		}
 	}
 	if receiver != nil {
 		row.owner = s.owners[receiver.Obj]

@@ -2,7 +2,7 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { userInfo } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { findCommand } from "../src/system.mjs";
 import { execFileSync, spawnSync } from "./child.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
@@ -60,9 +60,14 @@ export function fixture(main, head) {
   return dir;
 }
 
-export function run(dir, extra = {}) {
+export function run(dir, extra = {}, options) {
   const scratch = tmp("onrails-go-scratch-");
-  const { status, stdout, stderr } = spawnSync(process.execPath, [SCRIPT, "--head", "head", "--base", "main"], {
+  const argv = ["--head", "head", "--base", "main"];
+  const args = options ? ["--input-type=module", "--eval", `
+    import { runReview } from ${JSON.stringify(pathToFileURL(SCRIPT).href)};
+    process.exitCode = await runReview(${JSON.stringify(argv)}, ${JSON.stringify(options)});
+  `] : [SCRIPT, ...argv];
+  const { status, stdout, stderr } = spawnSync(process.execPath, args, {
     cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
     env: safeEnv({ TMPDIR: scratch, TMP: scratch, TEMP: scratch, ...extra }, { bins: GO ? [dirname(GO)] : [] }),
   });

@@ -54,6 +54,23 @@ test("AC-1158-5: a Go blob over Git's read buffer leaves the JS result intact", 
   assert.match(r.output, /^\| AC-12-8 \| green on base \| sample.test.mjs \|$/m);
 });
 
+test("AC-1158-5: the aggregate Go blob limit leaves the JS rows intact", GO_REQUIRED, () => {
+  const source = (letter) => `package sample\n// ${letter.repeat(1024)}\n`;
+  const js = { "sample.test.mjs": jsTest };
+  const control = run(fixture({}, js));
+  const r = run(fixture({ "src/a_test.go": source("a") }, {
+    "src/a_test.go": source("b"),
+    "src/b_test.go": source("c"),
+    ...js,
+  }), {}, { goBlobBytes: 2500 });
+  assert.equal(control.status, 0, control.output);
+  assert.equal(r.status, 1, r.output);
+  const rows = (run, id) => run.output.split("\n").filter((line) => line.startsWith(`| ${id} |`));
+  assert.equal(rows(r, "Go").length, 1, r.output);
+  assert.match(rows(r, "Go")[0], /cannot-run .*2500-byte.*total.*\| src\/b_test.go \|$/);
+  assert.deepEqual(rows(r, "AC-12-8"), rows(control, "AC-12-8"));
+});
+
 test("AC-1158-5: JS still receives a _test.go fixture alongside a refused Go overlay", GO_REQUIRED, () => {
   const r = run(fixture({ "src/link": "a file on main" }, {
     "src/link": (dir) => {
@@ -128,6 +145,22 @@ func TestAC_12_6_Read(t *testing.T) {
   assert.match(r.output, /^\| AC-12-6 \| red \(assertion\) \| p_test.go \|$/m);
   assert.match(r.output, /local Git marker is absent/);
   assert.doesNotMatch(git(dir, "config", "--local", "--list"), /^onrails\.marker=/m);
+});
+
+test("AC-1158-5: an isolated Go check can read the base commit's parent", GO_REQUIRED, () => {
+  const dir = fixture({}, { "p_test.go": `package sample
+import ("testing"; "os/exec")
+func TestAC_12_7_History(t *testing.T) {
+  if out, err := exec.Command("git", "rev-parse", "HEAD^").CombinedOutput(); err != nil {
+    t.Fatalf("reading the base parent: %v: %s", err, out)
+  }
+}
+` });
+  git(dir, "switch", "-q", "main");
+  git(dir, "commit", "-qm", "advance base", "--allow-empty");
+  const r = run(dir);
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /^\| AC-12-7 \| green on base \| p_test.go \|$/m);
 });
 
 test("AC-1158-5: a Go check cannot inherit another check's home or temp marker", GO_REQUIRED, () => {

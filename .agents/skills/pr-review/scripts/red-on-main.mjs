@@ -22,6 +22,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { NOT_RUN, TEST_FILE, plan, report } from "./red-on-main-plan.mjs";
 import { cleanEnv, runNode, stopRunning } from "./red-on-main-process.mjs";
 import { cleanGoScratch, goRows, planGo } from "./red-on-main-go.mjs";
@@ -209,7 +210,7 @@ async function runTarget({ path, caveat, ids }, tree, base) {
   return rows;
 }
 
-async function main(argv) {
+async function main(argv, goBlobBytes) {
   const opts = parseArgs(argv);
   const root = tempRoot();
   const top = mustGit(["rev-parse", "--show-toplevel"]).trim();
@@ -220,7 +221,7 @@ async function main(argv) {
   const { copy, targets, notes } = plan(changedTests(top, mergeBase, headSha), show);
   const goGit = (args, options) => mustGit(args, { cwd: top, ...options });
   const checkGoTemp = () => checkTemp(top, opts.minFreeGb, root);
-  const go = await planGo({ git: goGit, headSha, mergeBase }, root, checkGoTemp);
+  const go = await planGo({ git: goGit, headSha, mergeBase }, root, checkGoTemp, { goBlobBytes });
   if (!targets.length && !go.length) {
     process.stdout.write(`Head ${headSha.slice(0, 12)} adds no AC test to a test file, so there is nothing to run on ${opts.base}.\n`);
     return 0;
@@ -255,21 +256,37 @@ async function main(argv) {
   return cannot ? 1 : 0;
 }
 
-process.on("exit", cleanGoScratch);
-process.on("exit", cleanup);
-// A signal stops the running test (and what it started), removes the worktree and exits without a table.
-for (const [signal, number] of Object.entries(SIGNALS)) {
-  process.on(signal, () => {
-    stopRunning();
+/** Run one review with the CLI arguments and an optional internal Go discovery limit. */
+export async function runReview(argv, { goBlobBytes } = {}) {
+  try {
+    return await main(argv, goBlobBytes);
+  } catch (error) {
+    process.stderr.write(`red-on-main: ${error instanceof Fail ? error.message : error.stack}\n`);
+    return 2;
+  } finally {
     cleanup();
-    process.exit(128 + number);
-  });
+  }
 }
-try {
-  process.exitCode = await main(process.argv.slice(2));
-} catch (error) {
-  process.stderr.write(`red-on-main: ${error instanceof Fail ? error.message : error.stack}\n`);
-  process.exitCode = 2;
-} finally {
-  cleanup();
+
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+}
+
+if (isMainModule()) {
+  process.on("exit", cleanGoScratch);
+  process.on("exit", cleanup);
+  // A signal stops the running test (and what it started), removes the worktree and exits without a table.
+  for (const [signal, number] of Object.entries(SIGNALS)) {
+    process.on(signal, () => {
+      stopRunning();
+      cleanup();
+      process.exit(128 + number);
+    });
+  }
+  process.exitCode = await runReview(process.argv.slice(2));
 }

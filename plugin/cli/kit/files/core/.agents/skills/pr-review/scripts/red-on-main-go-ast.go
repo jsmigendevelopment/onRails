@@ -45,6 +45,7 @@ type scan struct {
 	rows    []*entry
 	claimed map[*ast.BasicLit]bool
 	owners  map[*ast.Object]*scope
+	aliases map[*ast.SelectorExpr]*runAlias
 	issues  []string
 }
 
@@ -122,6 +123,7 @@ func (s *scan) at(pos token.Pos) *entry {
 func (s *scan) decl(decl ast.Decl) {
 	first := len(s.rows)
 	s.owners = make(map[*ast.Object]*scope)
+	s.aliases = make(map[*ast.SelectorExpr]*runAlias)
 	s.issues = nil
 	fn, ok := decl.(*ast.FuncDecl)
 	if ok && fn.Recv == nil && isTest(fn.Name.Name) {
@@ -136,6 +138,11 @@ func (s *scan) decl(decl ast.Decl) {
 		}
 	}
 	s.walk(decl)
+	for _, alias := range s.aliases {
+		if alias.reported && !alias.escaped {
+			alias.fallback.IDs = nil // The direct alias call already gives its own cannot-run row.
+		}
+	}
 	for _, row := range s.rows[first:] {
 		if row.owner != nil && row.owner.jumps && row.Reason == "" {
 			row.Reason = "Go Run may repeat because its function contains a label or goto"
