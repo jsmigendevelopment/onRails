@@ -5,11 +5,23 @@ import { readFileSync } from "node:fs";
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const section = (text, title) => text.split(`## ${title}\n`)[1].split("\n## ")[0];
 
-test("AC-1192-1: WHEN a research brief names several questions THEN step 1 looks up every question before starting any research thread", () => {
+test("AC-1192-1: WHEN a research brief names several questions THEN every lookup finishes before any step 2 research worker starts", () => {
   const stepOne = section(read(".agents/skills/research/SKILL.md"), "How").split("\n2. ")[0];
-  assert.match(stepOne, /Look up every named question before starting any research thread\./);
+  assert.match(stepOne, /Check `docs\/research\/README\.md` for each named question\./);
+  assert.match(stepOne, /The background research helper handles all other lookups, including the person's research library if they have one\./);
+  assert.match(stepOne, /Look up every named question before starting any step 2 research worker\./);
   assert.match(stepOne, /Reuse each `current` dossier and finish that question here\./);
   assert.match(stepOne, /Only questions without a `current` dossier go to step 2\./);
+});
+
+test("AC-1192-2: WHEN the live thread gets one research question THEN it keeps the brief and hands off the remaining lookups at once", () => {
+  const research = read(".agents/skills/research/SKILL.md");
+  const liveThread = research.split("\n").find((line) => line.startsWith("**Started by the person in the live thread**")) ?? "";
+  const stepOne = section(research, "How").split("\n2. ")[0];
+
+  assert.match(stepOne, /If there is one question, keep the brief\./);
+  assert.match(liveThread, /Do only the quick reads in step 1\. List the questions and read the repo's own `docs\/research\/README\.md` index\./);
+  assert.match(liveThread, /Start a research thread in the background at once as the step 1 lookup helper\.[^\n]*end the turn/);
 });
 
 test("AC-1192-3: WHEN routing routes a sub-agent brief THEN it requires one question or one deliverable and splits a brief with two first", () => {
