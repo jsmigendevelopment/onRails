@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "note",
+  "at": "2026-12-01T18:29:35.250Z",
+  "issue": null,
+  "pr": null,
+  "sha": null,
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "kind_of": "went-wrong",
+  "belongs": "kit",
+  "text": "Prompt hook cleared the /afk away 5 seconds after it was set (#1175)",
+  "links": [
+    "docs/retros/2026-12-01-run-afk.md"
+  ]
+}
