@@ -6,6 +6,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 - The command guard requires `-q` or `--disable` first when curl could read a startup config (#1053).
 - The command guard checks curl's startup config locations and allows ordinary fetches through symlinked parent directories when the config is absent (#1053).
+- Curl guard tests treat startup configs as absent when a parent is a dangling symlink or a regular file (#1053).
 
 ## [0.7.8] - 2026-12-01
 

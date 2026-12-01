@@ -106,16 +106,18 @@ test("AC-1053-1: treats a dangling link as possible without following it", unixO
   check(`curl ${url} | cat`, "startup-config", { home });
 });
 
-test("AC-1053-1: treats a symlinked parent as possible without following it", unixOnly, () => {
+test("AC-1053-1: allows a config path under a dangling symlink parent", unixOnly, () => {
   const home = directory();
   const link = join(home, "linked");
   symlinkSync(join(home, "missing"), link);
-  check(`curl ${url} | cat`, "startup-config", { home, env: { CURL_HOME: link } });
+  // Resolving the config path returns ENOENT, so curl has no config to read here.
+  check(`curl ${url} | cat`, "allowed", { home, env: { CURL_HOME: link } });
 });
 
-test("AC-1053-1: treats an lstat error other than ENOENT as possible", unixOnly, () => {
+test("AC-1053-1: allows a config path with a regular file as its parent", unixOnly, () => {
   const home = withConfig();
-  check(`curl ${url} | cat`, "startup-config", { env: { CURL_HOME: join(home, ".curlrc") } });
+  // Resolving the config path returns ENOTDIR, so curl has no config to read here.
+  check(`curl ${url} | cat`, "allowed", { env: { CURL_HOME: join(home, ".curlrc") } });
 });
 
 function withNestedConfig() {
