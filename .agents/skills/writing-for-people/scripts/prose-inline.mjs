@@ -97,9 +97,9 @@ function url(s) {
 
 const ATTRIBUTE = /([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*(?:"([^"]*)"|'([^']*)'|`([^`]*)`)\s*\}|([^\s"'=<>`{}/]+))/g;
 // An inline HTML element sits inside a line of text, so "tic<b>ket</b>" reads "ticket"; any other tag breaks words.
-const INLINE = new Set(["a", "abbr", "b", "bdi", "bdo", "cite", "data", "del", "dfn", "em", "i", "ins", "mark", "s", "small", "span", "strong", "sub", "sup", "time", "u"]);
+export const INLINE = new Set(["a", "abbr", "b", "bdi", "bdo", "cite", "data", "del", "dfn", "em", "i", "ins", "mark", "s", "small", "span", "strong", "sub", "sup", "time", "u"]);
 // A tag runs to the next > with no < before it, so a stray < never scans past the next one.
-const TAG = /<\/?[A-Za-z][\w.:-]*(?:[\s/][^<>]*)?>/g;
+export const TAG = /<\/?[A-Za-z][\w.:-]*(?:[\s/][^<>]*)?>/g;
 // Link text may hold one level of [brackets]; neither part scans past a bracket it can't close. notes-markdown.mjs
 // finds links with the same two patterns (#1151).
 export const LINK_TEXT = String.raw`\[((?:[^\[\]\n]|\n(?!\n)|\[[^\[\]\n]*\])*)\]`;

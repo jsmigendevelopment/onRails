@@ -94,7 +94,8 @@ test("AC-1151-8: WHEN --footnotes is not set THEN the source-only rule does not 
 });
 
 test("AC-1151-9: WHEN the input file is missing or not Markdown THEN it exits 2 with a usage line", () => {
-  const cases = [[{}, ["gone.md"]], [{ "notes.txt": "A.[^a]\n" }, ["notes.txt"]], [{ "post.html": "<p>A.</p>\n" }, ["post.html"]], [{}, []], [{ "a.md": "A.\n" }, ["--sources", "gone.txt", "a.md"]], [{ "a.md": "A.\n" }, ["--strict", "a.md"]]];
+  // A rendered .html page is read since #1152 (decision 1152-1 replaces 1151-1): check-notes-html.test.mjs covers it.
+  const cases = [[{}, ["gone.md"]], [{ "notes.txt": "A.[^a]\n" }, ["notes.txt"]], [{}, []], [{ "a.md": "A.\n" }, ["--sources", "gone.txt", "a.md"]], [{ "a.md": "A.\n" }, ["--strict", "a.md"]]];
   for (const [files, args] of cases) {
     const r = run(files, args, { json: false });
     assert.equal(r.code, 2, args.join(" "));

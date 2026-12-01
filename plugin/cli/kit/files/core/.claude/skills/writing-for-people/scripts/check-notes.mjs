@@ -1,22 +1,25 @@
-// The evidence pass for a piece with notes (#1151, part of #1113 and #1108): every note reference resolves, every
+// The evidence pass for a piece with notes (#1151 and #1152, from #1113 and #1108): every note reference resolves, every
 // note names its source, one note ID never points at two sources, and with --footnotes no source-only link prints its
 // title in the reader's sentence.
-//   node .agents/skills/writing-for-people/scripts/check-notes.mjs [--footnotes] [--sources <file>] [--json] <file.md>...
-// Reads Markdown (.md, .markdown, .mdx). A rendered page (.html) is #1152's and exits 2 for now. It never opens a URL.
+//   node .agents/skills/writing-for-people/scripts/check-notes.mjs [--footnotes] [--sources <file>] [--json] <file>...
+// Reads Markdown (.md, .markdown, .mdx) and rendered pages (.html, .htm). It never opens a URL.
 // Prints "<file>:<line> <rule>: <found> -> <fix>" per finding, or with --json an array of
 // { file, line, rule, level, found, fix }. Exit 1 when a finding blocks, 2 on a usage error or an unreadable file,
 // else 0. Every step is linear in the input. Dependency-free, Node 22+.
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { formatFinding } from "./check-prose.mjs";
+import { readHtml } from "./notes-html.mjs";
 import { readMarkdown } from "./notes-markdown.mjs";
 import { decode } from "./prose-inline.mjs";
 import { printable } from "./prose-rules.mjs";
 
-const USAGE = "Usage: check-notes.mjs [--footnotes] [--sources <file>] [--json] <file.md>...";
+const USAGE = "Usage: check-notes.mjs [--footnotes] [--sources <file>] [--json] <file.md or file.html>...";
 const MARKDOWN = /\.(?:md|markdown|mdx)$/i;
+const HTML = /\.html?$/i;
 const SOURCE_LINE = /^[ \t]*sources?[ \t]*:[ \t]*\S/im;
 const MOVE = "move the source to a note and leave only the note marker in the sentence";
+const UNKNOWN = "render notes in a known form (references/checks.md), or check the Markdown the page renders from";
 
 class UsageError extends Error {}
 
@@ -106,10 +109,13 @@ export function checkStrays(file, doc, listed = []) {
   return out;
 }
 
-/** Every finding for one Markdown file's text. */
+/** Every finding for one Markdown file's text, or a rendered page's when the name ends .html or .htm. */
 export function checkText(file, text, { footnotes = false, sources = [] } = {}) {
-  const doc = readMarkdown(file, text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"));
-  return [...checkNotes(file, doc), ...(footnotes ? checkStrays(file, doc, sources) : [])].sort((a, b) => a.line - b.line);
+  const src = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const doc = HTML.test(file) ? readHtml(src) : readMarkdown(file, src);
+  // Note-like markup no known form pairs could hide a broken note, so with --footnotes it fails closed.
+  const odd = footnotes ? (doc.unrecognised ?? []).map((u) => ({ file, line: u.line, rule: "notes-unrecognised", level: "block", found: u.what, fix: UNKNOWN })) : [];
+  return [...checkNotes(file, doc), ...(footnotes ? checkStrays(file, doc, sources) : []), ...odd].sort((a, b) => a.line - b.line);
 }
 
 /** The URLs in a source list: one a line, its first word; a line that starts with # is a comment. */
@@ -136,10 +142,9 @@ function parseArgs(argv) {
     else if (argv[i].startsWith("--")) throw new UsageError(`unknown option ${argv[i]}`);
     else args.files.push(argv[i]);
   }
-  if (args.files.length === 0) throw new UsageError("name at least one Markdown file");
+  if (args.files.length === 0) throw new UsageError("name at least one Markdown file or rendered page");
   for (const f of args.files) {
-    if (/\.html?$/i.test(f)) throw new UsageError(`${f}: a rendered page is not read yet (#1152); run it on the Markdown`);
-    if (!MARKDOWN.test(f)) throw new UsageError(`${f}: not a Markdown file (.md, .markdown or .mdx)`);
+    if (!MARKDOWN.test(f) && !HTML.test(f)) throw new UsageError(`${f}: not a Markdown file (.md, .markdown, .mdx) or a page (.html, .htm)`);
   }
   return args;
 }
