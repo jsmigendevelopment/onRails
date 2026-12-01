@@ -14,30 +14,27 @@
 //   not run (vitest: ...)          a Vitest test of a stack pack: it needs the pack's install and its own runner
 // The worktree is removed when the script ends, also after a failure or a signal (SIGINT, SIGTERM or SIGHUP kill the
 // running test, clean up, print no table and exit 130, 143 or 129). It removes only the folder it made.
+// Go parses changed _test.go files and uses a separate base worktree, reset before each Go check.
 // It writes only under TMPDIR, which it requires: unset, empty, `/`, a missing folder or a folder whose real path is the
 // filesystem root is refused (exit 2), never replaced by the shared /tmp. The head's tests run with a temp HOME.
 // Exit 0: no row is cannot-run (a Vitest row is not one). 1: a row is cannot-run. 2: a usage, git or disk problem;
 // nothing is copied when less than 3 GB is free where the worktree would go. --min-free-gb may only raise that floor.
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative } from "node:path";
 import { NOT_RUN, TEST_FILE, plan, report } from "./red-on-main-plan.mjs";
+import { cleanEnv, runNode, stopRunning } from "./red-on-main-process.mjs";
+import { cleanGoScratch, goRows, planGo } from "./red-on-main-go.mjs";
 import { GREEN, parseTap, verdict } from "./red-on-main-tap.mjs";
 
 const MIN_FREE_GB = 3;
 const GB = 1024 ** 3;
 const SAFE_REF = /^(?!-)[\w./@^~-]+$/;
 const PREFIX = "red-on-main-";
-const RUN_MS = 300_000;
-const MAX_OUTPUT = 64 * 1024 * 1024;
 const SIGNALS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 };
-// A command the head's tests start gets no tokens, and no git variable that could point it at another repo.
-const UNSAFE_ENV = /TOKEN|SECRET|PASSWORD|API_KEY|^GIT_|^GH_|^GITHUB_/i;
 
 class Fail extends Error {}
-
-const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !UNSAFE_ENV.test(name)));
 
 /** git with no hooks and no file-system monitor; stdout, or null when it exits non-zero (`last` holds why). */
 function git(args, { cwd, buffer = false } = {}) {
@@ -121,12 +118,16 @@ function tempRoot() {
   return root;
 }
 
-/** The one detached worktree of `baseSha`, after the disk check. */
-function makeWorktree(top, baseSha, minFreeGb, root) {
+function checkTemp(top, minFreeGb, root) {
   if (root === top || inside(top, root)) throw new Fail(`the temp folder ${root} is inside the repository; set TMPDIR to a folder outside it`);
   const stat = statfsSync(root);
   const free = stat.bavail * stat.bsize;
   if (free < minFreeGb * GB) throw new Fail(`only ${(free / GB).toFixed(1)} GB is free in ${root}; at least ${minFreeGb} GB is needed. Nothing was copied.`);
+}
+
+/** A detached worktree of `baseSha`, after the disk check. */
+function makeWorktree(top, baseSha, minFreeGb, root) {
+  checkTemp(top, minFreeGb, root);
   const container = mkdtempSync(join(root, PREFIX));
   made = { top, root, container, tree: join(container, "tree"), home: join(container, "home") };
   mkdirSync(made.home);
@@ -166,63 +167,12 @@ function copyIn(paths, top, headSha, tree) {
   }
 }
 
-let running = null; // the run in progress, so a signal can stop it
-
-/** Stops a child and everything it started: the child leads its own process group. */
-function killTree(child) {
-  try {
-    if (process.platform === "win32") child.kill("SIGKILL");
-    else process.kill(-child.pid, "SIGKILL");
-  } catch (error) {
-    if (error.code !== "ESRCH") throw error; // already gone
-  }
-}
-
-/**
- * Runs node with `args` in `cwd` and resolves with its output and exit code (null when it never started or was killed).
- * It runs with a HOME inside the worktree's folder, so what it runs writes nothing of the reviewer's.
- */
-function exec(cwd, args, home) {
-  // Run from inside another test run (a reviewer's own `npm test`), node would report in the parent's format, so drop
-  // its context and the colour switches that change the report.
-  const env = {
-    ...cleanEnv(), npm_config_ignore_scripts: "true", NODE_TEST_CONTEXT: undefined, FORCE_COLOR: undefined, NO_COLOR: undefined,
-    HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, ".config"), XDG_CACHE_HOME: join(home, ".cache"), XDG_DATA_HOME: join(home, ".local"),
-  };
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, args, { cwd, env, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
-    running = child;
-    const chunks = { out: "", err: "" };
-    let note = "";
-    const keep = (name) => (chunk) => {
-      if (chunks[name].length < MAX_OUTPUT) chunks[name] += chunk;
-    };
-    child.stdout.setEncoding("utf8").on("data", keep("out"));
-    child.stderr.setEncoding("utf8").on("data", keep("err"));
-    const timer = setTimeout(() => {
-      note = `# Error: timed out after ${RUN_MS / 1000}s`;
-      killTree(child);
-    }, RUN_MS);
-    const done = (code) => {
-      clearTimeout(timer);
-      running = null;
-      resolve({ code, output: `${chunks.out}\n${chunks.err}\n${note}` });
-    };
-    child.on("error", (error) => {
-      note = `# Error: ${error.message}`;
-      done(null);
-    });
-    child.on("close", done);
-  });
-}
-
 /** Runs one test file with the Node test runner, from the nearest folder with a package.json; the file's name as the runner reports it comes back too. */
 async function runFile(tree, path, home) {
   let cwd = dirname(join(tree, ...path.split("/")));
   while (cwd !== tree && !existsSync(join(cwd, "package.json"))) cwd = dirname(cwd);
   const file = relative(cwd, join(tree, ...path.split("/")));
-  // suspicious-code-allow dynamic-exec: exec is this file's own helper, it runs node with an argument list and no shell https://github.com/jsmigendevelopment/onRails/issues/838
-  const { output } = await exec(cwd, ["--test", "--test-reporter=tap", file], home);
+  const { output } = await runNode(cwd, ["--test", "--test-reporter=tap", file], home);
   return { file, output };
 }
 
@@ -233,8 +183,7 @@ async function runFile(tree, path, home) {
 async function bundleBase(tree, home, base) {
   const script = join(tree, "cli", "scripts", "bundle.mjs");
   if (!existsSync(script)) return null;
-  // suspicious-code-allow dynamic-exec: exec is this file's own helper, it runs node with an argument list and no shell https://github.com/jsmigendevelopment/onRails/issues/838
-  const { code, output } = await exec(tree, [script], home);
+  const { code, output } = await runNode(tree, [script], home);
   if (code === 0) return `${base} was bundled first (node cli/scripts/bundle.mjs), so a test that reads cli/kit can run.`;
   const why = output.split("\n").map((line) => line.trim()).find(Boolean) ?? "no output";
   return `bundling ${base} failed (exit ${code ?? "none"}): ${why.slice(0, 120)}. A test that reads cli/kit may be cannot-run.`;
@@ -264,7 +213,9 @@ async function main(argv) {
   const mergeBase = mustGit(["merge-base", baseSha, headSha], { cwd: top }).trim();
   const show = (side, path) => mustGit(["show", `${side === "head" ? headSha : mergeBase}:${path}`], { cwd: top });
   const { copy, targets, notes } = plan(changedTests(top, mergeBase, headSha), show);
-  if (!targets.length) {
+  const goGit = (args, options) => mustGit(args, { cwd: top, ...options });
+  const go = await planGo({ git: goGit, headSha, mergeBase }, root, () => checkTemp(top, opts.minFreeGb, root));
+  if (!targets.length && !go.length) {
     process.stdout.write(`Head ${headSha.slice(0, 12)} adds no AC test to a test file, so there is nothing to run on ${opts.base}.\n`);
     return 0;
   }
@@ -278,16 +229,35 @@ async function main(argv) {
     copyIn(copy, top, headSha, tree);
     for (const target of runnable) rows.push(...(await runTarget(target, tree, base)));
   }
+  let goWorktree;
+  if (go.length) {
+    if (go.some(({ checks }) => checks.some(({ line }) => line))) {
+      cleanup();
+      const tree = makeWorktree(top, baseSha, opts.minFreeGb, root);
+      goWorktree = { git: goGit, tree, home: made.home, baseSha };
+    }
+    rows.push(...await goRows(go, goWorktree, notes));
+  }
   const { text, cannot } = report(rows, notes, { headSha, baseSha, base });
-  process.stdout.write(`${text}\n`);
+  let output = text;
+  if (go.length) {
+    if (goWorktree && runnable.length) {
+      output = output.replace("run in one detached worktree of the base.", "run in separate detached worktrees of the base for JavaScript and Go.");
+    } else if (!(goWorktree || runnable.length)) {
+      output = output.replace(", run in one detached worktree of the base.", ".");
+    }
+    output = output.replace("it only shows the code under test is not written yet.", "the row gives the reason a result could not be verified.");
+  }
+  process.stdout.write(`${output}\n`);
   return cannot ? 1 : 0;
 }
 
+process.on("exit", cleanGoScratch);
 process.on("exit", cleanup);
 // A signal stops the running test (and what it started), removes the worktree and exits without a table.
 for (const [signal, number] of Object.entries(SIGNALS)) {
   process.on(signal, () => {
-    if (running) killTree(running);
+    stopRunning();
     cleanup();
     process.exit(128 + number);
   });
