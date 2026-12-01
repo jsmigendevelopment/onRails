@@ -35,3 +35,25 @@ p15,Agentless HTML v3 endpoint (unavailable; read p05 instead),https://arxiv.org
 p16,Self-planning author record and version history,https://arxiv.org/abs/2303.06689,2026-12-01,skimmed
 p17,PAUSE author record and submission date,https://arxiv.org/abs/2610.29870,2026-12-01,skimmed
 s19,Kit docs tree and absence of a tracked vision file at the base,3ca89785:docs/,2026-12-01,skimmed
+s20,Tracked onRails review verdict records at the checkout main revision,3ca89785137a9920fba09b6e00878a4555a5231c:docs/insights/<date>/*-review-*.json,2026-12-01,full
+s21,How carry copies an earlier review to a merge head,3ca89785:.agents/skills/coordinate/scripts/insights-carry.mjs (carry result); .agents/skills/coordinate/references/insights.md,2026-12-01,skimmed
+s22,another project on the same loop,"Coordinator-supplied anonymized tally, November 30 00:00 to December 1 18:41 UTC, 2026; final section distinguishes owner observations. Private.",2026-12-01,full
+s23,Trusted kit gate and reviewed baseline handling,"3ca89785:.agents/skills/coordinate/scripts/gate-tests.mjs (readBaseline, plans, runTests); .agents/skills/coordinate/references/gate-baseline.json",2026-12-01,skimmed
+s24,Installed Codex review targets and custom instructions,codex-cli 0.172.0: codex review --help,2026-12-01,full
+s25,"Second author pass brief, public copy with identifying context omitted",plan-and-review/briefs/author-pass-2.md (2026-12-01),2026-12-01,full
+s26,Aggregate census and grouping rules,"plan-and-review/runs/2026-12-01-verdict-census/ (manifest and results, 2026-12-01)",2026-12-01,full
+p18,"OpenAI Codex CLI, dedicated review and targets",https://developers.openai.com/codex/cli/features/,2026-12-01,skimmed
+p19,"CodeRabbit ShellCheck integration, files and configuration",https://docs.coderabbit.ai/tools/shellcheck,2026-12-01,skimmed
+p20,"GitHub Copilot code review, project context, model selection and Actions runners",https://docs.github.com/en/copilot/concepts/agents/code-review,2026-12-01,skimmed
+p21,"Entelligence Code Review Benchmark 2026, full results table and per-repository caveats, May update",https://www.entelligence.ai/code-review-benchmark-2026,2026-12-01,skimmed
+p22,"Fireworks worker-advisor experiments, Ablations and Method notes",https://fireworks.ai/research/open-source-worker-closed-source-advisor,2026-12-01,skimmed
+p23,"Kelly, Sherif and Hops, An Analysis of Defect Densities Found During Software Inspections, results and conclusions",https://ntrs.nasa.gov/api/citations/19920010193/downloads/19920010193.pdf,2026-12-01,skimmed
+p24,"Damien Neil, Testing Time (and other asynchronicities), fake clocks and quiescence",https://go.dev/blog/testing-time,2026-12-01,skimmed
+p25,"MacroscopeBench authors, published model comparison and methodology, recall and precision definitions",https://macroscope.com/blog/macroscopebench,2026-12-01,skimmed
+p26,"GitHub ReviewBench authors, golden set, grounded and augmented metrics",https://github.blog/ai-and-ml/github-copilot/reviewbench-an-open-benchmark-for-ai-code-review/,2026-12-01,skimmed
+p27,"CodeRabbit PMD integration, surveyed",https://docs.coderabbit.ai/tools/pmd,2026-12-01,skimmed
+p28,"CodeRabbit ESLint integration, surveyed",https://docs.coderabbit.ai/tools/eslint,2026-12-01,skimmed
+p29,"CodeRabbit review process overview endpoint, unavailable; used p19",https://docs.coderabbit.ai/overview/review-process,2026-12-01,skimmed
+p30,"CodeRabbit how-it-works endpoint, unavailable; used p19",https://docs.coderabbit.ai/overview/how-coderabbit-works,2026-12-01,skimmed
+p31,"Codex code-review endpoint, unavailable; used p18 and s24",https://learn.chatgpt.com/docs/codex/code-review,2026-12-01,skimmed
+p32,"Adversarial Review, supplemental PDF endpoint surveyed; comparison in p22 used for plan-review cost",https://openreview.net/attachment?id=h9UPyo3bbp&name=pdf,2026-12-01,skimmed

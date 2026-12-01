@@ -1,11 +1,17 @@
 {
   "schema": "research-provenance/1",
   "dossier": "plan-and-review.md",
-  "stores": ["desk"],
+  "stores": [
+    "desk",
+    "measurements"
+  ],
   "roles": [
     {
       "role": "author",
-      "requested": { "model": "gpt-6.2-astra", "effort": "xhigh" },
+      "requested": {
+        "model": "gpt-6.2-astra",
+        "effort": "xhigh"
+      },
       "model": "gpt-6.2-astra",
       "effort": "xhigh",
       "harness": "Codex CLI 0.172.0, coordinator's research thread",
@@ -13,6 +19,20 @@
       "finished": "2026-12-01",
       "brief": "briefs/author.md",
       "notes": "Model and effort confirmed in this CLI session's turn_context. The coordinator owns the commits, Claude fact-check and pull request."
+    },
+    {
+      "role": "author",
+      "requested": {
+        "model": "gpt-6.2-astra",
+        "effort": "xhigh"
+      },
+      "model": "gpt-6.2-astra",
+      "effort": "xhigh",
+      "harness": "Codex CLI 0.172.0, second research pass",
+      "started": "2026-12-01",
+      "finished": "2026-12-01",
+      "brief": "briefs/author-pass-2.md",
+      "notes": "Model and effort as identified by the coordinator for this continuation. Only onRails records were counted directly. The coordinator supplied anonymized counts for another project on the same loop. The public brief omits private identifying context. Independent fact-check and commits remain with the coordinator."
     }
   ]
 }
