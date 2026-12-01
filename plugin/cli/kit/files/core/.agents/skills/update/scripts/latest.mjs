@@ -88,14 +88,9 @@ function writeCache(home, cache) {
   return true;
 }
 
-async function registryVersion(res, observed) {
-  const body = await res.arrayBuffer();
-  let text;
-  try { text = new TextDecoder("utf-8", { fatal: true }).decode(body); }
-  catch { return JSON.parse(new TextDecoder().decode(body))?.version; } // Keep the cache's permissive JSON decoding.
-  const version = JSON.parse(text)?.version;
-  observed.check = isVersion(version) ? "confirmed" : "unconfirmed";
-  return version;
+async function hasValidUtf8(res) {
+  try { new TextDecoder("utf-8", { fatal: true }).decode(await res.clone().arrayBuffer()); return true; }
+  catch { return false; }
 }
 // Both requests share one timeout. A changelog failure only leaves its Breaking status unknown.
 async function fetchLatest({ registry, changelog, timeoutMs, known }, observed) {
@@ -104,7 +99,10 @@ async function fetchLatest({ registry, changelog, timeoutMs, known }, observed) 
   try {
     const res = await fetch(`${registry}/onrails/latest`, { signal });
     if (!res.ok) return null;
-    const version = observed ? await registryVersion(res, observed) : (await res.json())?.version;
+    const utf8 = observed && hasValidUtf8(res);
+    const version = (await res.json())?.version;
+    // Let the notice await UTF-8 validation without delaying the changelog request.
+    if (utf8) observed.ready = utf8.then((valid) => { if (valid) observed.check = isVersion(version) ? "confirmed" : "unconfirmed"; });
     if (!VERSION.test(version ?? "")) return null;
     if (known?.latest === version && typeof known.breaking === "boolean") return { version, breaking: known.breaking };
     const text = await fetch(changelog, { signal }).then((r) => (r.ok ? r.text() : null)).catch(() => null);
@@ -238,6 +236,7 @@ const UNCONFIRMED = "onRails update check: npm did not confirm a release.";
 async function updateNotice(read, installed) {
   const observed = { check: "not run" };
   const latest = await read(observed).catch(() => null);
+  await observed.ready;
   const { check, marker, cache } = observed;
   let note = "";
   if (check === "failed" || (check === "not run" && marker === true)) note = OUTAGE;
@@ -253,7 +252,8 @@ async function updateNotice(read, installed) {
 
 /** The command line. Returns the exit code; `line` is always 0. */
 export async function main(argv, env = process.env, log = console.log) {
-  const root = flag(argv, "--root") ?? env.CLAUDE_PROJECT_DIR ?? process.cwd();
+  const rootValueIndex = argv.indexOf("--root") + 1;
+  const root = (rootValueIndex ? argv[rootValueIndex] : undefined) ?? env.CLAUDE_PROJECT_DIR ?? process.cwd();
   const home = homedir();
   const clock = Date.parse(env.ONRAILS_NOW ?? "");
   const switches = settings(root, home);
@@ -283,7 +283,7 @@ export async function main(argv, env = process.env, log = console.log) {
     let report = false;
     for (let i = 1; i < argv.length; i++) {
       if (["--root", "--prs", "--issues"].includes(argv[i])) i++;
-      else if (argv[i] === "--report-unavailable") report = switches.check !== "off";
+      else if (i !== rootValueIndex && argv[i] === "--report-unavailable") report = switches.check !== "off";
     }
     const latest = report ? null : await read();
     const text = report ? await updateNotice(read, installed) : latest ? updateLine({ latest, ...installed() }) : "";
