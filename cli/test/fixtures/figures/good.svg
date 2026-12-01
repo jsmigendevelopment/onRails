@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 120" width="320" height="120" role="img" aria-labelledby="fig-title" aria-describedby="fig-desc" data-background="#ffffff" font-family="system-ui, sans-serif" font-size="14">
+  <title id="fig-title">From change to merge</title>
+  <desc id="fig-desc">A change is written, then checked, then merged.</desc>
+  <rect x="0" y="0" width="320" height="120" fill="#ffffff"/>
+  <g id="steps" stroke="#1f2937" stroke-width="2" fill="#f3f4f6">
+    <rect id="write" x="10" y="40" width="80" height="40" rx="6"/>
+    <rect id="check" x="120" y="40" width="80" height="40" rx="6"/>
+    <circle id="merge" cx="270" cy="60" r="20"/>
+  </g>
+  <line x1="90" y1="60" x2="118" y2="60" stroke="#1f2937" stroke-width="2"/>
+  <polyline points="200,60 210,60 248,60" fill="none" stroke="#1f2937" stroke-width="2"/>
+  <polygon points="112,55 118,60 112,65" fill="#1f2937"/>
+  <path d="M 240 55 L 248 60 L 240 65 Z" fill="#1f2937"/>
+  <g fill="#111827" text-anchor="middle" data-background="#f3f4f6">
+    <text x="50" y="65">Write</text>
+    <text x="160" y="65">Check &amp; test</text>
+    <text x="270" y="65" font-weight="bold">Merge</text>
+  </g>
+  <text x="160" y="110" fill="#767676" text-anchor="middle">#767676 on white: 4.54:1</text>
+</svg>
