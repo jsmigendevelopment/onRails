@@ -21,4 +21,5 @@ Updated 2026-12-01. Main head 195a103c (read `git log origin/main` for the live 
 - Unattended rules: build, review and merge to main only. Never production, secrets, real data or money. No publish: releases wait for the owner. Pings only for critical blockers; everything else on #929.
 
 ## Retro
-- 2026-12-01, run-afk (`docs/retros/2026-12-01-run-afk.md`): review scope not in pr-review #1177; prompt hook clears an away #1175; board keeps resolved rows #1176; gatherer counts zero in a stale checkout #1178; `~/.onrails` access (tool, the owner).
+- 2026-12-01, run-afk (`docs/retros/2026-12-01-run-afk.md`): review scope not in pr-review #1177; prompt hook clears an away #1175; board keeps resolved rows #1176; gatherer counts zero in a stale checkout #1178.
+- Tool finding, no issue: `~/.onrails` is writable by other accounts on this PC. Workaround: the process registry skips it, and the owner fixes its access (`docs/retros/2026-11-30-run-afk.md`, Actions).

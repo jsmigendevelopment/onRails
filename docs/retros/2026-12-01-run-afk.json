@@ -292,14 +292,6 @@
     "file": "docs/retros/2026-11-30-run-afk.md",
     "actions": [
       {
-        "finding": "---",
-        "action": "---",
-        "owner": "---",
-        "check": "---",
-        "refs": [],
-        "issues": []
-      },
-      {
         "finding": "Guard PRs take 3-5 rounds",
         "action": "project: keep threat lists and self-attack mandatory (now in the skills) and split each guard issue by entry point",
         "owner": "coordinator",
