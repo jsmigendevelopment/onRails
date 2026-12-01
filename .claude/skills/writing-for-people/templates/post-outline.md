@@ -7,7 +7,7 @@ approved_revision:   # the outline revision the approver saw, such as a commit o
 
 # Outline: {{working title}}
 
-Copy this file next to the draft. `check-outline.mjs ready` reads the block above: fill all four fields before any section is assigned. Put the opener's exact lines under `opener: |`, each indented two spaces. Leave the approval empty until it's given.
+Copy this file next to the draft. `check-outline.mjs ready` reads the block above: fill all four fields before any section is assigned. Put the opener's exact lines under `opener: |`, each indented two spaces. Below Full, leave the approval empty until the person gives it; on Full, write "AI pick, not reviewed".
 
 ## The promise
 
