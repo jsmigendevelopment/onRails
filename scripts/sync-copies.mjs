@@ -52,6 +52,8 @@ export const COPIES = [
   // in the CLI for doctor.
   [join("scripts", "latest.mjs"), join(SRC, "update", "scripts", "latest.mjs")],
   [join("scripts", "latest.mjs"), join("cli", "src", "latest.mjs")],
+  [join("scripts", "latest-report.mjs"), join(SRC, "update", "scripts", "latest-report.mjs")],
+  [join("scripts", "latest-report.mjs"), join("cli", "src", "latest-report.mjs")],
   // push-secrets' rule for starting gh and npx, also for setup-github's gh (#238), copied next to each script that needs it.
   // A skill script imports another skill's script only when both always ship together, as pyramid's check-plan.mjs
   // imports issues' check-issue-size.mjs (#376).
