@@ -186,3 +186,95 @@ export const ALLOWED = [
     "mkdir -p tmp && ls tmp",
   ...Object.values(ORDINARY_1076).flat(),
 ];
+
+export const PULL_ARGUMENTS_1087 = [
+  'git pull; bash x.sh "$1"',
+  "git pull; node --test test/$f.test.mjs",
+  "git pull; node script.mjs --issue $N",
+  "git -C repo pull && bash x.sh test/*.test.sh",
+  'git pull; node script.mjs --import="$G"',
+];
+
+export const ORDINARY_GIT_NAMES_1087 = [
+  "bash .github/scripts/x.sh",
+  "node check.mjs .gitignore",
+  "bash .gitlab-ci.sh",
+  "source ./.gitattributes",
+  ". repo/.git-examples/example.sh",
+  'node --require=".github/check scripts/x.cjs" script.mjs',
+  "bash -c 'cat repo/.gitignore'",
+  "bash repo/some.git/x.sh",
+  "bash '.git backup.sh'",
+  "node check.mjs 'repo/.git;notes'",
+];
+
+export const FETCH_ARGUMENTS_1087 = [
+  'git fetch; bash x.sh "$1"',
+  "git fetch; node --test test/$f.test.mjs",
+  "git fetch; node script.mjs --issue $N",
+  "git pull; git fetch origin; node script.mjs --issue $N",
+];
+
+export const GIT_METADATA_1087 = [
+  "bash .git",
+  "bash .git/example.sh",
+  "bash FETCH_HEAD",
+  "bash ORIG_HEAD",
+  "node repo/.git/config",
+  "node FETCH_HEAD",
+  "node ORIG_HEAD",
+  "source .git/example.sh",
+  "source FETCH_HEAD",
+  "source ORIG_HEAD",
+  ". .git/example.sh",
+  ". FETCH_HEAD",
+  ". ORIG_HEAD",
+  "node -r.git/example.cjs x.mjs",
+  "git pull; bash .github/.git/example.sh",
+  "bash -c 'cat .git; echo done'",
+  'awk \'BEGIN{print ".git"}\' file.txt',
+];
+
+export const SCP_UPLOAD_1087 = "scp ./notes.sh host:/code/notes.sh";
+
+export const FETCH_WORKTREE_1087 = [
+  'cd repo && git fetch -q origin main && git worktree add ../wt origin/main && cd ../wt && export PATH="$HOME/.local/node/bin:$PATH" && npm run test',
+  'cd "$HOME/repo" && git fetch -q origin main && git worktree add ../wt origin/main && cd ../wt && export PATH="$HOME/.local/node/bin:$PATH" && npm run test',
+];
+
+export const INLINE_GIT_METADATA_1087 = [
+  ["Python", [`python3 -c 'print("path .git/example")'`, `python3 -Ic 'print("path .git/example")'`]],
+  ["Node.js", [
+    `node -e 'void "path .git/example"'`,
+    `node -p '"path:.git=example"'`,
+    `node -e '0' -e 'void "path .git/example"'`,
+  ]],
+  ["Perl", [`perl -e 'print "path(.git/example)"'`]],
+  ["Ruby", [`ruby -e 'puts "path,.git/example"'`]],
+  ["PHP", [`php -r 'echo "path=.git/example";'`]],
+  ["Lua", [`lua -e'print("path;.git/example")'`]],
+  ["awk", [`awk 'BEGIN { print "path .git/example" }'`, `awk -F : 'BEGIN { print "path .git/example" }'`]],
+];
+
+export const INTERPRETER_OPTIONS_1087 = [
+  ...["-0777pe", "-Te", "-sne", "-Wle", "-tle", "-Ee"].map((option) => [
+    `perl ${option}`, `perl ${option} 'print "path .git/example"'`,
+  ]),
+  ...["-0pe", "-Ke", "-vwe", "-sne"].map((option) => [
+    `ruby ${option}`, `ruby ${option} 'puts "path .git/example"'`,
+  ]),
+  ["python3 -Rc", `python3 -Rc 'print("path .git/example")'`],
+  ...["-i inplace", "-l json"].map((options) => [
+    `gawk ${options}`, `gawk ${options} 'BEGIN { print "path .git/example" }'`,
+  ]),
+  ...["--max-old-space-size 4096 -e", "--title x -e", "--inspect-port 9229 -e"].map((options) => [
+    `node ${options}`, `node ${options} 'void "path .git/example"'`,
+  ]),
+  ["bash --rcfile", `bash --rcfile 'profile:.git,backup' run.sh`],
+  ["nawk positional program", `nawk 'BEGIN { print "path .git/example" }'`],
+];
+
+export const DENO_INLINE_GIT_METADATA_1087 = [
+  `deno eval 'void "path .git/example"'`,
+  `deno repl --eval='void "path .git/example"'`,
+];

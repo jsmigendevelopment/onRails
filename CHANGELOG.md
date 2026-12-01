@@ -4,6 +4,13 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- The command guard allows ordinary expanded script arguments after `git pull` and filenames such as `.gitignore` and `.github` (#1087).
+- The command guard allows standalone `scp` uploads of shell scripts and path expansions in ordinary worktree setup commands alongside `git fetch` (#1087).
+- The command guard blocks `.git` path components in inline interpreter programs while allowing ordinary filenames such as `.gitignore` (#1087).
+- The command guard checks interpreter options, heredocs, and here-strings for whole `.git` path components (#1087).
+- The command guard checks Deno arguments for whole `.git` path components, including inline programs after a subcommand (#1087).
 - Fixed the CLI tests to pass a safe environment to child processes and removed AC-191-2 from the gate baseline (#1090).
 
 ## [0.7.7] - 2026-11-30

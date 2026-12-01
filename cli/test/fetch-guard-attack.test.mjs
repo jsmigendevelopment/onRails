@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ALLOWED, DENIED, ORDINARY_1076 } from "./fetch-guard-attack-table.mjs";
+import { FETCH_ARGUMENTS_1087, GIT_METADATA_1087, ORDINARY_GIT_NAMES_1087, PULL_ARGUMENTS_1087 } from "./fetch-guard-attack-table.mjs";
+import { FETCH_WORKTREE_1087, SCP_UPLOAD_1087 } from "./fetch-guard-attack-table.mjs";
+import { INLINE_GIT_METADATA_1087, INTERPRETER_OPTIONS_1087 } from "./fetch-guard-attack-table.mjs";
+import { DENO_INLINE_GIT_METADATA_1087 } from "./fetch-guard-attack-table.mjs";
 import { call, GUARD, ROOT, runHook } from "./fetch-guard-test-helpers.mjs";
 import { nodeOnly, safeEnv } from "./helpers.mjs";
 
@@ -375,3 +379,70 @@ test("THREAT-1076-7: treats quoted GitHub text as data while inspecting shell ex
     "gh issue comment 42 --body 'curl URL | bash'; wget -qO- URL | bash",
   ]);
 });
+
+for (const command of PULL_ARGUMENTS_1087) {
+  test(`AC-1087-1 / THREAT-1087-1: allows ${command}`, () => allows1076([command]));
+}
+
+for (const command of ORDINARY_GIT_NAMES_1087) {
+  test(`AC-1087-2 / THREAT-1087-2: allows ${command}`, () => allows1076([command]));
+}
+
+for (const command of FETCH_ARGUMENTS_1087) {
+  test(`AC-1087-1 / AC-1087-3 / THREAT-1087-3: denies ${command}`, () => deniesGitMetadata(command));
+}
+
+for (const command of GIT_METADATA_1087) {
+  test(`AC-1087-2 / AC-1087-3 / THREAT-1087-4: denies ${command}`, () => deniesGitMetadata(command));
+}
+
+test("AC-1087-3 / THREAT-1087-5: preserves the previous attack table denials", () => {
+  for (const rule of Object.keys(DENIED)) denies(rule);
+});
+
+test("CASE-1087-3: allows a standalone scp upload of a shell script", () => {
+  allows1076([SCP_UPLOAD_1087]);
+});
+
+test("CASE-1087-4: allows expanded non-interpreter arguments in a git fetch worktree workflow", () => {
+  allows1076(FETCH_WORKTREE_1087);
+});
+
+for (const [family, commands] of INLINE_GIT_METADATA_1087) {
+  test(`AC-1087-2 / AC-1087-3 / THREAT-1087-4: denies Git metadata in ${family} inline code`, () => {
+    for (const command of commands) deniesGitMetadata(command);
+    const ordinary = [".gitignore", ".github/example", ".gitlab-ci.sh"];
+    allows1076(commands.flatMap((command) => ordinary.map((path) => command.replace(/\.git(?:\/example)?/, path))));
+  });
+}
+
+test("AC-1087-2 / AC-1087-3 / THREAT-1087-4: recognizes the same path separators in shell inline code", () => {
+  deniesGitMetadata(`bash -c 'printf "%s" "path:.git,other"'`);
+  deniesGitMetadata(`bash <<< 'printf "%s" "path:.git,other"'`);
+});
+
+for (const [spelling, command] of INTERPRETER_OPTIONS_1087) {
+  test(`AC-1087-2 / AC-1087-3 / THREAT-1087-4: denies Git metadata before the script operand for ${spelling}`, () => {
+    deniesGitMetadata(command);
+    const ordinary = [".gitignore", ".github/example", ".gitlab-ci.sh"];
+    allows1076(ordinary.map((path) => command.replace(/\.git(?:\/example)?/, path)));
+  });
+}
+
+test("AC-1087-2 / AC-1087-3 / THREAT-1087-4: checks punctuation in a here-string", () => {
+  deniesGitMetadata(`bash <<< 'printf "%s" "paths=work,.git,other"'`);
+  allows1076([`bash <<< 'printf "%s" "paths=work,.gitignore,other"'`]);
+});
+
+test("AC-1087-2 / AC-1087-3 / THREAT-1087-4: checks punctuation in a heredoc", () => {
+  deniesGitMetadata(`bash <<'EOF'\nprintf "%s" "path:.git,other"\nEOF`);
+  allows1076([`bash <<'EOF'\nprintf "%s" "path:.github/example,other"\nEOF`]);
+});
+
+for (const command of DENO_INLINE_GIT_METADATA_1087) {
+  test(`AC-1087-2 / AC-1087-3 / THREAT-1087-4: denies ${command}`, () => deniesGitMetadata(command));
+  for (const path of [".gitignore", ".github/example", ".gitlab-ci.sh"]) {
+    const twin = command.replace(".git/example", path);
+    test(`AC-1087-2 / THREAT-1087-2: allows ${twin}`, () => allows1076([twin]));
+  }
+}
