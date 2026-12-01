@@ -99,6 +99,7 @@ Cloud first: `[sessions] prefer = "cloud"` in the profile. Unattended work runs 
 
 ## Rules
 
+- **One brief, one job.** Each sub-agent brief carries one question or one deliverable. Split a brief with two or more before you route it. This covers research, writing, figures, review, design and build.
 - **Ask before using the strongest tier, once per session.** It's the most expensive. Say which jobs you'd send to it and why, and start only on a yes.
   - **A yes covers the whole session and every CTO job in it.** Write it down at once: `- **Strongest tier:** yes · <session> · <UTC time>` in `docs/state.md` (`kickoff/decisions.md` before the repo exists). A no is written the same way. Read that line before you'd ask, and never ask again in that session.
   - **Skip the question** when `docs/profile.toml` sets `ask_before_strongest = false`. `/idea` and `npx onrails profile init` ask that once, at setup.
