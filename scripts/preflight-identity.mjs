@@ -110,12 +110,13 @@ function projectText(dir, path, limit = Infinity) {
   }
 }
 
-function main(argv, dir = process.cwd()) {
+/** Prints the identity verdict and returns the status of the standalone check. */
+export function main(argv, { dir = process.cwd(), sys = realSys(), write = (line) => process.stdout.write(line) } = {}) {
   if (argv.length && (argv.length !== 1 || argv[0] !== "--unattended")) {
-    process.stdout.write("Usage: preflight-identity.mjs [--unattended]\n");
+    write("Usage: preflight-identity.mjs [--unattended]\n");
     return 2;
   }
-  const { verdict, pathMismatch } = checkIdentity(dir, realSys());
+  const { verdict, pathMismatch } = checkIdentity(dir, sys);
   const label = identityLabel(verdict);
   const see = `See ${IDENTITY_GUIDE}`;
   const reason = pathMismatch ? "The first gh on PATH differs from the trusted gh. " : "";
@@ -137,7 +138,7 @@ function main(argv, dir = process.cwd()) {
       line = `${label}. Unattended start refused on Full. ${reason}${see}`;
     }
   }
-  process.stdout.write(`${line}\n`);
+  write(`${line}\n`);
   return code;
 }
 
