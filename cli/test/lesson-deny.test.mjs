@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { denySet, projectTerm } from "../src/lesson-deny.mjs";
+import { denySet, parseProfileMe, projectTerm } from "../src/lesson-deny.mjs";
 import { hash } from "../src/files.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 import { watchOpens } from "./watch-opens.mjs";
@@ -80,6 +80,67 @@ test("denySet: [me] name and GitHub owner from docs/profile.toml, else from the 
   const fallback = denySet(repo({ "a.txt": "x\n" }), { home });
   assert.equal(kindOf(fallback, "varga"), "profile");
   assert.equal(kindOf(fallback, "varga-dev"), "profile");
+});
+
+test("AC-1125-1: WHEN the project profile has only [identity] THEN the home name is denied", () => {
+  const dir = repo({ "docs/profile.toml": '[identity]\ninput = "voice"\n' });
+  const home = tmp("onrails-home-");
+  put(home, ".onrails/profile.toml", '[me]\nname = "Pim Varga"\n');
+  const set = denySet(dir, { home });
+  assert.equal(kindOf(set, "pim"), "profile");
+  assert.equal(kindOf(set, "varga"), "profile");
+});
+
+test("AC-1125-2: WHEN both profiles set [me] name THEN both names are denied", () => {
+  const dir = repo({ "docs/profile.toml": '[me]\nname = "Odile Brask"\n' });
+  const home = tmp("onrails-home-");
+  put(home, ".onrails/profile.toml", '[me]\nname = "Pim Varga"\ngithub_owner = "varga-dev"\n');
+  const set = denySet(dir, { home });
+  for (const term of ["odile", "brask", "pim", "varga", "varga-dev"]) {
+    assert.equal(kindOf(set, term), "profile", term);
+  }
+});
+
+test("AC-1125-3: WHEN there is no project profile THEN the home-only deny set is unchanged", () => {
+  const dir = tmp("onrails-deny-");
+  git(dir, ["init", "-q"]);
+  const home = tmp("onrails-home-");
+  put(home, ".onrails/profile.toml", '[me]\nname = "Pim Varga"\ngithub_owner = "vargalab"\n');
+  assert.deepEqual(denySet(dir, { home }), new Map([
+    ["pim", "profile"],
+    ["varga", "profile"],
+    ["vargalab", "profile"],
+  ]));
+});
+
+test("projectTerm: matches words from two large profiles", () => {
+  const words = (prefix) => Array.from({ length: 80_000 }, (_, index) => prefix
+    + [26 ** 3, 26 ** 2, 26, 1].map((place) => String.fromCharCode(97 + Math.floor(index / place) % 26)).join(""));
+  const projectWords = words("qx");
+  const homeWords = words("zx");
+  const dir = tmp("onrails-deny-");
+  git(dir, ["init", "-q"]);
+  const home = tmp("onrails-home-");
+  put(dir, "docs/profile.toml", `[me]\nname = "${projectWords.join(" ")}"\n`);
+  put(home, ".onrails/profile.toml", `[me]\nname = "${homeWords.join(" ")}"\n`);
+  const set = denySet(dir, { home, kitWords: new Set() });
+  assert.equal(set.size, 160_000);
+  assert.equal(projectTerm(`Try ${projectWords.at(-1)} first.`, set), "profile");
+  assert.equal(projectTerm(`Try ${homeWords.at(-1)} first.`, set), "profile");
+});
+
+test("parseProfileMe: parses [me] with 40,000 blank lines in under 750 ms", () => {
+  const dir = repo({ "docs/profile.toml": '[identity]\ninput = "voice"\n' });
+  const home = tmp("onrails-home-");
+  const profile = `[me]\nname = "Pim Varga"\n${"\n".repeat(40_000)}# End of profile\n`;
+  put(home, ".onrails/profile.toml", profile);
+  const started = performance.now();
+  const values = parseProfileMe(profile);
+  const elapsed = performance.now() - started;
+  assert.ok(elapsed < 750, `profile scan took ${elapsed.toFixed(0)} ms`);
+  assert.equal(values.get("name"), "Pim Varga");
+  const set = denySet(dir, { home });
+  assert.equal(projectTerm("Ask Varga first.", set), "profile");
 });
 
 test("denySet: git log author names, and each email's local part and domain", () => {
