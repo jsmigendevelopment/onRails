@@ -1,3 +1,7 @@
+import { lstatSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, parse, sep } from "node:path";
+
 const DOWNLOADERS = "curl|wget|fetch|aria2c|nc|ncat|netcat|socat|irm|iwr|invoke-webrequest|invoke-restmethod|start-bitstransfer|bitsadmin|" +
   "lwp-request|lwp-download|xh|tftp|webclient|httpclient|webrequest|downloadfile|downloadstring|downloaddata|getstringasync|getbytearrayasync";
 const DOWNLOAD_PROGRAM = new RegExp(`^(?:${DOWNLOADERS})$`);
@@ -70,6 +74,48 @@ const FILE_REDIRECT = /^(?:0*1)?>$/;
 const file = (text) => FILE.test(text ?? "") && !/^\/(?:dev|proc)\//.test(text);
 const literal = (word) => word && !word.dynamic && !word.parts.length;
 const quotedText = (word) => word?.quoted && !word.parts.length;
+
+const WINDOWS = process.platform === "win32";
+const PATH_SEPARATOR = WINDOWS ? /[\\/]+/ : /\/+/;
+
+function curlConfigEntry(dir, name, cwd) {
+  if (!dir) return false;
+  const path = isAbsolute(dir) ? dir : `${cwd}${sep}${dir}`;
+  // UNC, device and drive-relative paths cannot be checked locally with a known base.
+  if (WINDOWS && (!/^[a-z]:[\\/]/i.test(path) || /^[a-z]:[^\\/]/i.test(dir))) return true;
+  const { root } = parse(path);
+  const components = path.slice(root.length).split(PATH_SEPARATOR).filter(Boolean);
+  let parent = root;
+  for (const component of [...components, name]) {
+    parent += component;
+    try {
+      // Stop before lstat on any child would traverse a link. Keep '..' in the path for the same reason.
+      if (lstatSync(parent).isSymbolicLink()) return true;
+    } catch (error) {
+      return error.code !== "ENOENT";
+    }
+    parent += sep;
+  }
+  return true;
+}
+
+/** Determine whether curl can find a default config without opening it or following links. */
+export function couldReadCurlConfig(cwd, assignments) {
+  const { CURL_HOME = process.env.CURL_HOME, XDG_CONFIG_HOME = process.env.XDG_CONFIG_HOME } = assignments;
+  const paths = [
+    [CURL_HOME, ".curlrc"],
+    [XDG_CONFIG_HOME, "curlrc"],
+    [process.env.HOME, ".curlrc"],
+    ...(WINDOWS ? [[process.env.APPDATA, "_curlrc"]] : []),
+  ];
+  if (paths.some(([dir, name]) => dir === null || curlConfigEntry(dir, name, cwd))) return true;
+  if (!WINDOWS && process.env.HOME) return false;
+  try {
+    return curlConfigEntry(homedir(), ".curlrc", cwd);
+  } catch {
+    return true; // An unknown home directory cannot rule out a startup file.
+  }
+}
 
 /** Yield quoted argument data for built-in GitHub CLI commands, leaving expansions with code visible. */
 export function* githubTextArguments(args) {
