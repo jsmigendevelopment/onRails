@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Is a newer onRails on npm? (#448) Used by the session-start hook and /back (`line`), the loop (`plan`) and doctor.
-//   node latest.mjs line [--root <dir>]    one line when something is behind, else nothing
+//   node latest.mjs line [--report-unavailable] [--root <dir>]    one line when something is behind
 //   node latest.mjs plan --prs <file> [--issues <file>] [--root <dir>]
 //                                          JSON: what Full does about it (pr, wait, suggest or none); exit 2 if a list is unreadable
 // It reads https://registry.npmjs.org/onrails/latest at most once a day, keeps the answer in ~/.onrails/latest.json, and
-// gives up after 2 seconds. Offline, a timeout, a proxy refusal or bad data: it prints nothing and never fails the session.
+// gives up after 2 seconds. --report-unavailable also shows when the check could not confirm a release.
 // The request is a plain GET: nothing about the project, no identifiers, no headers of ours.
 // [updates] check = "daily" | "weekly" | "off" and on_full = "pr" | "suggest" in docs/profile.toml, else ~/.onrails/profile.toml.
 // ONRAILS_REGISTRY and ONRAILS_CHANGELOG_URL point the check at a fake in tests; ONRAILS_NOW sets the clock.
@@ -119,13 +119,19 @@ const answer = (cache) => (VERSION.test(cache?.latest ?? "") ? { version: cache.
 /**
  * The latest release as { version, breaking }, or null when it can't be known. Reads the cache while it is fresh (a day, or
  * a week for "weekly"), else asks the registry once and records the try, so a hang costs one wait a day. "off" does nothing.
+ * The /back notice observes the same check because a refresh can write the same cache on success and failure.
  */
-export async function latestVersion({ home = homedir(), now = Date.now(), check = "daily", registry = REGISTRY, changelog = CHANGELOG_URL, timeoutMs = TIMEOUT_MS } = {}) {
+export async function latestVersion({ home = homedir(), now = Date.now(), check = "daily", registry = REGISTRY, changelog = CHANGELOG_URL, timeoutMs = TIMEOUT_MS } = {}, observed) {
   if (check === "off") return null;
   const cache = readCache(home);
+  if (observed) observed.cache = cache;
   const age = now - Date.parse(cache?.checkedAt);
-  if (age >= 0 && age < WINDOW_DAYS[check] * DAY_MS) return answer(cache);
+  if (age >= 0 && age < WINDOW_DAYS[check] * DAY_MS) {
+    if (observed) observed.cached = true;
+    return answer(cache);
+  }
   const got = await fetchLatest({ registry, changelog, timeoutMs, known: cache });
+  if (observed) observed.fetched = got;
   const next = got
     ? { checkedAt: new Date(now).toISOString(), latest: got.version, breaking: got.breaking }
     : { checkedAt: new Date(now).toISOString(), latest: cache?.latest ?? null, breaking: cache?.breaking ?? null };
@@ -137,14 +143,14 @@ export async function latestVersion({ home = homedir(), now = Date.now(), check 
 export const cachedLatest = (home = homedir()) => answer(readCache(home));
 
 /** Each onRails plugin installed here: [{ label, version }], read from the agents' own install records (as plugin.mjs does). */
-export function pluginVersions(home = homedir(), env = process.env) {
+export function pluginVersions(home = homedir(), env = process.env, acceptsVersion = (value) => VERSION.test(value ?? "")) {
   const found = [];
   const claudeRoot = env.CLAUDE_CODE_PLUGIN_CACHE_DIR || join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "plugins");
   const claude = readJson(join(claudeRoot, "installed_plugins.json"))?.plugins?.["core@onrails"]?.[0]?.version;
-  if (VERSION.test(claude ?? "")) found.push({ label: "Claude Code", version: claude });
+  if (acceptsVersion(claude)) found.push({ label: "Claude Code", version: claude });
   const codexDir = join(env.CODEX_HOME || join(home, ".codex"), "plugins", "cache", "onrails", "or");
   const folders = existsSync(codexDir) ? readdirSync(codexDir) : [];
-  const codex = folders.filter((v) => VERSION.test(v)).sort((a, b) => (bumpKind(a, b) ? -1 : 1)).at(0);
+  const codex = folders.filter(acceptsVersion).sort((a, b) => (bumpKind(a, b) ? -1 : 1)).at(0);
   if (codex) found.push({ label: "Codex", version: codex });
   return found;
 }
@@ -229,10 +235,10 @@ export async function main(argv, env = process.env, log = console.log) {
   const home = homedir();
   const clock = Date.parse(env.ONRAILS_NOW ?? "");
   const switches = settings(root, home);
-  const read = () => latestVersion({
+  const read = (observed) => latestVersion({
     home, check: switches.check, now: Number.isFinite(clock) ? clock : Date.now(),
     registry: (env.ONRAILS_REGISTRY ?? REGISTRY).replace(/\/$/, ""), changelog: env.ONRAILS_CHANGELOG_URL ?? CHANGELOG_URL,
-  });
+  }, observed);
   if (argv[0] === "plan") {
     let prs;
     let issues = [];
@@ -251,12 +257,21 @@ export async function main(argv, env = process.env, log = console.log) {
     return 0;
   }
   if (argv[0] === "line") {
+    if (argv.includes("--report-unavailable") && switches.check !== "off") {
+      const { reportLine } = await import("./latest-report.mjs");
+      const text = await reportLine(read, VERSION, (latest, isPrintable) => {
+        const kit = kitVersion(root);
+        return updateLine({ latest, kit: isPrintable(kit) ? kit : null, plugins: pluginVersions(home, env, isPrintable) });
+      });
+      if (text) log(text);
+      return 0;
+    }
     const latest = await read();
     const text = latest ? updateLine({ latest, kit: kitVersion(root), plugins: pluginVersions(home, env) }) : "";
     if (text) log(text);
     return 0;
   }
-  console.error("Usage: latest.mjs line [--root <dir>] | plan --prs <file> [--issues <file>] [--root <dir>]");
+  console.error("Usage: latest.mjs line [--report-unavailable] [--root <dir>] | plan --prs <file> [--issues <file>] [--root <dir>]");
   return 2;
 }
 

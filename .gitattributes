@@ -47,6 +47,7 @@ cli/README.md linguist-generated
 .agents/skills/research/scripts/research-library.mjs linguist-generated
 .agents/skills/retro/scripts/insights-record.mjs linguist-generated
 .agents/skills/update/scripts/latest.mjs linguist-generated
+.agents/skills/update/scripts/latest-report.mjs linguist-generated
 .agents/skills/writing-for-people/scripts/automation-level.mjs linguist-generated
 .agents/skills/writing-for-people/scripts/command-for.mjs linguist-generated
 .agents/skills/writing-for-people/scripts/research-library.mjs linguist-generated
@@ -58,6 +59,7 @@ cli/src/insights-record.mjs linguist-generated
 cli/src/insights-runs.mjs linguist-generated
 cli/src/insights-week.mjs linguist-generated
 cli/src/latest.mjs linguist-generated
+cli/src/latest-report.mjs linguist-generated
 cli/src/preflight-ci.mjs linguist-generated
 cli/src/preflight-gh-path.mjs linguist-generated
 cli/src/preflight-identity.mjs linguist-generated
