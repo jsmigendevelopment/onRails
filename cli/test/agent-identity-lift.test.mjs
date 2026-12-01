@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { auth, capture, check, fixture, guide } from "./agent-identity-fakes.mjs";
 import { fake, safeEnv, unixOnly } from "./helpers.mjs";
 
-const lift = "[identity]\nallow_personal_login = true\n";
+const lift = '[identity]\nallow_personal_login = true\nrepository = "acme/project"\n';
 const refused = /Unattended start refused on Full/;
 const lifted = /The profile lifted the refusal/;
 const classic = (login, scopes = "") => auth({ login }, `X-OAuth-Scopes: ${scopes}\r\n`);
@@ -99,7 +99,7 @@ process.stdout.write(${JSON.stringify(classic("acme", "repo"))});`);
 
 for (const [id, value] of [["11", '"true"'], ["12", "1"], ["13", "false"]]) {
   test(`TL-1124-${id}: Full refuses the owner with profile value ${value}`, unixOnly, () => {
-    const result = unattended(fixture({ profile: `[identity]\nallow_personal_login = ${value}\n`, user: classic("acme", "repo") }));
+    const result = unattended(fixture({ profile: lift.replace("= true", `= ${value}`), user: classic("acme", "repo") }));
     assertRefused(result);
   });
 }

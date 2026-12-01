@@ -10,6 +10,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- The Full identity override requires a matching GitHub repository in `[identity] repository`, so forks cannot inherit the lift (#1140).
 - The lesson scanner keeps personal `[me]` terms from the home profile alongside those from the project profile, including large term lists and profiles with many blank lines (#1125).
 - The unattended identity override on Full applies only to the verified GitHub repository owner and requires `gh` on PATH to match the trusted executable (#1124).
 - The command guard requires `-q` or `--disable` first when curl could read a startup config (#1053).

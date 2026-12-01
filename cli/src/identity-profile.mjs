@@ -6,6 +6,16 @@ const DIGITS = String.raw`\d(?:_?\d)*`;
 const DECIMAL = String.raw`(?:0|[1-9](?:_?\d)*)(?:\.${DIGITS})?(?:[eE][+-]?${DIGITS})?`;
 const SCALAR = new RegExp(String.raw`^(?:true|false|[+-]?(?:${DECIMAL}|inf|nan))(?=[ \t\n#,}\]]|$)`);
 const INVALID = () => { throw new SyntaxError("Invalid or unsupported project profile TOML"); };
+export const OWNER_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+const REPOSITORY_NAME = /^(?!\.+$)[A-Za-z0-9_.-]{1,100}$/;
+
+/** The normalized slug of a GitHub repository, if both components are valid ASCII names. */
+export function repositorySlug(value) {
+  if (typeof value !== "string") return undefined;
+  const [owner, name = "", ...rest] = value.split("/");
+  if (rest.length || !OWNER_LOGIN.test(owner) || !REPOSITORY_NAME.test(name)) return undefined;
+  return value.toLowerCase();
+}
 
 function basicString(token) {
   const strings = /\\(?:U([\da-fA-F]{8})|u([\da-fA-F]{4})|.)/g;
@@ -123,9 +133,11 @@ export function readIdentityProfile(source) {
       if (!p.done()) p.need(/^\n/);
     }
     const identity = root.entries.get("identity");
+    const entries = identity?.kind === "explicit" ? identity.entries : undefined;
     return {
       automation: root.entries.get("defaults")?.entries?.get("automation")?.value,
-      allowPersonalLogin: identity?.kind === "explicit" && identity.entries.get("allow_personal_login")?.value === true,
+      allowPersonalLogin: entries?.get("allow_personal_login")?.value === true,
+      repository: repositorySlug(entries?.get("repository")?.value),
     };
   } catch {
     return null; // Invalid profile contents grant no override and never appear in output.
