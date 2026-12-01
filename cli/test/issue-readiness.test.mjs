@@ -169,3 +169,88 @@ test("AC-995-2: WHEN a local claim changes the issue status THEN the coordinator
   assert.match(claim, /local file, hash the body with its `Status:` line and its `## Comments` section removed and trailing whitespace trimmed, because claiming edits both and can add a Comments section/);
   assert.match(check, /Hash the file body the way the coordinator did, without its `Status:` line and `## Comments` section and with trailing whitespace trimmed/);
 });
+
+const edgeFields = [
+  "- **Caller behaviour:** Opening a list shows the caller's items.",
+  "- **Boundary:** The list can contain zero items.",
+  "- **Reproduction:** Run the list tests with an empty list fixture.",
+];
+const negativeCheck = "- [ ] `auto` AC-1201-1: WHEN the list is empty THEN it must not show a loading spinner.\n";
+const edgeIssue = (fields, acs) => `${fields.join("\n")}\n\n${checks}${acs}\n${scope}`;
+
+test("AC-1201-1: WHEN an issue lacks a negative WHEN/THEN check THEN strict readiness exits 1 and names it", () => {
+  const run = readinessRunner();
+  for (const acs of [
+    "",
+    "- AC-1201-1: WHEN the list does not have items THEN it shows an empty state.\n",
+    "- AC-1201-1: WHEN the list is empty THEN it shows the label `No items`.\n",
+    `<!--\n${negativeCheck}-->\n`,
+  ]) {
+    const result = run(edgeIssue(edgeFields, acs), ["--strict"]);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /^Missing negative WHEN\/THEN check\./m);
+  }
+});
+
+test("AC-1201-2: WHEN an issue lacks the reproduction line THEN strict readiness exits 1 and names it", () => {
+  const run = readinessRunner();
+  const [caller, boundary, reproduction] = edgeFields;
+  for (const line of ["", "- **Reproduction:** <!-- Fill this in. -->", `> ${reproduction}`, `\`\`\`md\n${reproduction}\n\`\`\``]) {
+    const result = run(edgeIssue([caller, boundary, line], negativeCheck), ["--strict", "-"]);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /^Missing reproduction line\./m);
+    assert.doesNotMatch(result.stderr, /Missing negative WHEN\/THEN check/);
+  }
+});
+
+test("AC-1201-3: WHEN an issue has all four fields THEN readiness passes with or without strict mode", () => {
+  const run = readinessRunner();
+  const path = join(tmp(), "issue body.md");
+  for (const body of [
+    edgeIssue(edgeFields, negativeCheck),
+    edgeIssue([
+      "Caller behavior: Opening a list shows the caller's items.",
+      "Boundary: The list can contain zero items.",
+      "Reproduction: reproduces anywhere",
+    ], "- AC-1201-3: WHEN the list is empty\n  THEN no loading spinner appears.\n").replaceAll("\n", "\r\n"),
+  ]) {
+    writeFileSync(path, body);
+    assert.deepEqual(run("", [path]), { status: 0, stderr: "" });
+    assert.deepEqual(run("", ["--strict", path]), { status: 0, stderr: "" });
+  }
+  const [caller, boundary, reproduction] = edgeFields;
+  for (const [fields, message] of [
+    [[boundary, reproduction], /^Missing caller behaviour\./m],
+    [[caller, reproduction], /^Missing boundary\./m],
+  ]) {
+    const result = run(edgeIssue(fields, negativeCheck), ["--strict"]);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, message);
+  }
+});
+
+test("AC-1201-4: WHEN the issues skill is read THEN it lists the four fields and gives one example", () => {
+  const issues = skill("issues");
+  const example = issues.split("**Example issue fields**")[1]?.split(/^6\. /m)[0] ?? "";
+  const instructions = issues.split("**Example issue fields**")[0];
+  for (const field of ["Caller behaviour:", "Boundary:", "Reproduction:"]) {
+    assert.ok(instructions.includes(`\`${field}\``), `Missing instruction for ${field}`);
+    assert.ok(example.includes(field), `Missing example for ${field}`);
+  }
+  assert.match(instructions, /negative WHEN\/THEN check/);
+  assert.match(instructions, /check-issue-readiness\.mjs --strict <body-file>/);
+  assert.match(example, /AC-\d+-\d+: WHEN .+ THEN .+ must not .+/);
+});
+
+test("AC-1201-5: WHEN an older issue lacks the new fields THEN default readiness warns once and preserves its exit status", () => {
+  const run = readinessRunner();
+  const ready = run(`${checks}\n${scope}`);
+  assert.equal(ready.status, 0, ready.stderr);
+  const lines = ready.stderr.trim().split("\n");
+  assert.equal(lines.length, 1, ready.stderr);
+  assert.match(lines[0], /^Warning: .*caller behaviour.*boundary.*negative WHEN\/THEN check.*reproduction/i);
+
+  const unready = run(scope);
+  assert.equal(unready.status, 1, unready.stderr);
+  assert.equal(unready.stderr, `Missing acceptance checks. Add AC-<issue>-<n>: WHEN <situation> THEN <result>.\n${ready.stderr}`);
+});
