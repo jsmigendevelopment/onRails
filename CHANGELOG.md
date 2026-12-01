@@ -4,6 +4,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.7.8] - 2026-12-01
+
 ### Fixed
 
 - The command guard allows ordinary expanded script arguments after `git pull` and filenames such as `.gitignore` and `.github` (#1087).
@@ -13,7 +15,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The command guard checks Deno arguments for whole `.git` path components, including inline programs after a subcommand (#1087).
 - Fixed the CLI tests to pass a safe environment to child processes and removed AC-191-2 from the gate baseline (#1090).
 
-## [0.7.7] - 2026-11-30
+## [0.7.7] - 2026-11-30 (tagged, never published to npm: its tests failed; the fix is in 0.7.8)
 
 ### Added
 
@@ -581,7 +583,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The first kit: `AGENTS.md`, skills for the product grill, the tech grill, research, the tracer-bullet pyramid, issues, model routing, the build loop, reviews and browser tests, plus templates and a guide.
 - Skills live in `.agents/skills` for Codex and are copied to `.claude/skills` for Claude Code. CI checks the copies match.
 
-[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.7...HEAD
+[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.8...HEAD
+[0.7.8]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.4...v0.7.5
