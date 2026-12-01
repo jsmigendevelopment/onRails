@@ -1,10 +1,11 @@
-// The inline part of prose-extract.mjs (#1112): what a reader sees inside one Markdown, MDX or HTML span. Every
-// replacement keeps the newlines it removes, so a line counted in cleaned text is the same line in the file. Each scan
-// runs in time linear in the text: paired tags and comments are found with indexOf, never a lazy pattern that a
-// missing closing tag sends to the end of the file once per opening (#1141 review).
+// The inline part of prose-extract.mjs (#1112): what a reader sees inside one Markdown, MDX or HTML span. Its patterns
+// are shared with prose-html.mjs and notes-markdown.mjs (#1113). Every replacement keeps the newlines it removes, so a
+// line counted in cleaned text is the same line in the file. Each scan runs in time linear in the text: paired tags
+// and comments are found with indexOf, never a lazy pattern that a missing closing tag sends to the end of the file
+// once per opening (#1141 review).
 
 /** Where a kind of HTML or JSX attribute shows to a reader. */
-const ATTRIBUTES = { alt: "alt", "aria-label": "alt", caption: "caption", title: "caption" };
+export const ATTRIBUTES = { alt: "alt", "aria-label": "alt", caption: "caption", title: "caption" };
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00A0", mdash: "\u2014", ndash: "\u2013", hellip: "\u2026", lsquo: "\u2018", rsquo: "\u2019", ldquo: "\u201C", rdquo: "\u201D" };
 export const HAS_WORD = /[\p{L}\p{N}]/u;
 
@@ -97,12 +98,12 @@ function url(s) {
 
 const ATTRIBUTE = /([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*(?:"([^"]*)"|'([^']*)'|`([^`]*)`)\s*\}|([^\s"'=<>`{}/]+))/g;
 // An inline HTML element sits inside a line of text, so "tic<b>ket</b>" reads "ticket"; any other tag breaks words.
-const INLINE = new Set(["a", "abbr", "b", "bdi", "bdo", "cite", "data", "del", "dfn", "em", "i", "ins", "mark", "s", "small", "span", "strong", "sub", "sup", "time", "u"]);
+export const INLINE = new Set(["a", "abbr", "b", "bdi", "bdo", "cite", "data", "del", "dfn", "em", "i", "ins", "mark", "s", "small", "span", "strong", "sub", "sup", "time", "u"]);
 // A tag runs to the next > with no < before it, so a stray < never scans past the next one.
-const TAG = /<\/?[A-Za-z][\w.:-]*(?:[\s/][^<>]*)?>/g;
+export const TAG = /<\/?[A-Za-z][\w.:-]*(?:[\s/][^<>]*)?>/g;
 // Link text may hold one level of [brackets]; neither part scans past a bracket it can't close.
-const LINK_TEXT = String.raw`\[((?:[^\[\]\n]|\n(?!\n)|\[[^\[\]\n]*\])*)\]`;
-const LINK_DEST = String.raw`(\((?:[^()]|\([^()]*\))*\)|\[[^\[\]]*\])`;
+export const LINK_TEXT = String.raw`\[((?:[^\[\]\n]|\n(?!\n)|\[[^\[\]\n]*\])*)\]`;
+export const LINK_DEST = String.raw`(\((?:[^()]|\([^()]*\))*\)|\[[^\[\]]*\])`;
 
 /**
  * The visible part of an inline Markdown, MDX or HTML span. With `extras`, image alt text, captions and visible

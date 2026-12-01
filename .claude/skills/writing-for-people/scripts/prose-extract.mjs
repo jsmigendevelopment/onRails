@@ -1,8 +1,10 @@
 // The text a reader sees in a source file (#1112), as blocks for check-prose.mjs and the source checks (#1113).
 // Markdown and MDX: headings, paragraphs, list items, table cells, image alt text and captions. SVG: <text>, <title>,
-// <desc> and aria-label. Code, URLs, link destinations, MDX imports and attributed quotes are left out. No parser
+// <desc> and aria-label. HTML: prose-html.mjs. Code, URLs, link destinations, MDX imports and attributed quotes are
+// left out. No parser
 // library: a line reader for blocks, then prose-inline.mjs for the inline parts. Every replacement keeps the newlines
 // it removes, so a line counted in a cleaned block is the same line in the file.
+import { extractHtml } from "./prose-html.mjs";
 import { decode, HAS_WORD, keep, lineOffset, replaceBetween, replacePairs, visibleText } from "./prose-inline.mjs";
 
 // The blocks' text: inline parts cleaned, each line trimmed, the newlines kept. Empty blocks are dropped.
@@ -202,8 +204,9 @@ function svgText(value) {
   return out + markup(value.slice(last));
 }
 
-/** The visible blocks of a file, by its extension: SVG, or Markdown (MDX with .mdx). */
+/** The visible blocks of a file, by its extension: SVG, HTML (prose-html.mjs), or Markdown (MDX with .mdx). */
 export function extractBlocks(file, text) {
   const src = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  if (/\.html?$/i.test(file)) return extractHtml(file, src);
   return /\.svg$/i.test(file) ? extractSvg(file, src) : extractMarkdown(file, src, { mdx: /\.mdx$/i.test(file) });
 }
