@@ -1,0 +1,5 @@
+{
+  "font-family": "Segoe UI, Arial, Helvetica, Liberation Sans, Arimo, sans-serif",
+  "light": { "background": "#ffffff", "surface": "#f2f4f7", "text": "#1b1f24", "muted": "#525a64", "line": "#6b7380", "accent": "#2f6fd0" },
+  "dark": { "background": "#101418", "surface": "#1c2229", "text": "#e8ebef", "muted": "#a6aeb8", "line": "#8b939e", "accent": "#5b9bf0" }
+}
