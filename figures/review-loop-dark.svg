@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 476 336" width="476" height="336" role="img" aria-labelledby="figure-title" aria-describedby="figure-desc" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" stroke-linejoin="round" data-background="#101418">
+  <title id="figure-title">From change to merge</title>
+  <desc id="figure-desc">A change is written, checked and reviewed. A failed check or review sends it back to be fixed.</desc>
+  <rect x="0" y="0" width="476" height="336" fill="#101418"/>
+  <rect x="16" y="48" width="240" height="56" rx="6" fill="#1c2229" stroke="#8b939e" stroke-width="1.5"/>
+  <line x1="56" y1="104" x2="56" y2="132" stroke="#8b939e" stroke-width="1.5"/>
+  <polygon points="51,132 61,132 56,140" fill="#8b939e"/>
+  <rect x="16" y="140" width="240" height="36" rx="6" fill="#1c2229" stroke="#8b939e" stroke-width="1.5"/>
+  <line x1="56" y1="176" x2="56" y2="204" stroke="#8b939e" stroke-width="1.5"/>
+  <polygon points="51,204 61,204 56,212" fill="#8b939e"/>
+  <rect x="16" y="212" width="240" height="36" rx="6" fill="#1c2229" stroke="#8b939e" stroke-width="1.5"/>
+  <line x1="56" y1="248" x2="56" y2="276" stroke="#8b939e" stroke-width="1.5"/>
+  <polygon points="51,276 61,276 56,284" fill="#8b939e"/>
+  <rect x="16" y="284" width="240" height="36" rx="6" fill="#1c2229" stroke="#8b939e" stroke-width="1.5"/>
+  <polyline points="256,158 272,158 272,66 264,66" fill="none" stroke="#8b939e" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <polygon points="264,61 264,71 256,66" fill="#8b939e"/>
+  <polyline points="256,230 284,230 284,86 264,86" fill="none" stroke="#8b939e" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <polygon points="264,81 264,91 256,86" fill="#8b939e"/>
+  <text x="16" y="30" fill="#e8ebef" data-background="#101418" font-weight="bold">From change to merge</text>
+  <text x="28" y="70" fill="#e8ebef" data-background="#1c2229">Write the change</text>
+  <text x="68" y="126" fill="#a6aeb8" data-background="#101418">push</text>
+  <text x="28" y="162" fill="#e8ebef" data-background="#1c2229">Run the checks</text>
+  <text x="300" y="163" fill="#a6aeb8" data-background="#101418">fails</text>
+  <text x="68" y="198" fill="#a6aeb8" data-background="#101418">passes</text>
+  <text x="28" y="234" fill="#e8ebef" data-background="#1c2229">Review the diff</text>
+  <text x="300" y="235" fill="#a6aeb8" data-background="#101418">asks for changes</text>
+  <text x="68" y="270" fill="#a6aeb8" data-background="#101418">approves</text>
+  <text x="28" y="306" fill="#e8ebef" data-background="#1c2229">Merge</text>
+</svg>

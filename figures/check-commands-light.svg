@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 430 192" width="430" height="192" role="img" aria-labelledby="figure-title" aria-describedby="figure-desc" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" stroke-linejoin="round" data-background="#ffffff">
+  <title id="figure-title">Which command runs which check?</title>
+  <desc id="figure-desc">A table of four commands and the check each one runs.</desc>
+  <rect x="0" y="0" width="430" height="192" fill="#ffffff"/>
+  <rect x="16" y="16" width="398" height="32" fill="#f2f4f7"/>
+  <line x1="16" y1="48" x2="414" y2="48" stroke="#6b7380" stroke-width="1"/>
+  <line x1="16" y1="80" x2="414" y2="80" stroke="#6b7380" stroke-width="1"/>
+  <line x1="16" y1="112" x2="414" y2="112" stroke="#6b7380" stroke-width="1"/>
+  <line x1="16" y1="144" x2="414" y2="144" stroke="#6b7380" stroke-width="1"/>
+  <line x1="16" y1="176" x2="414" y2="176" stroke="#6b7380" stroke-width="1"/>
+  <text x="28" y="36" fill="#1b1f24" data-background="#f2f4f7" font-weight="bold">Command</text>
+  <text x="131" y="36" fill="#1b1f24" data-background="#f2f4f7" font-weight="bold">Runs</text>
+  <text x="332" y="36" fill="#1b1f24" data-background="#f2f4f7" font-weight="bold">Seconds</text>
+  <text x="28" y="68" fill="#1b1f24" data-background="#ffffff">lint</text>
+  <text x="131" y="68" fill="#1b1f24" data-background="#ffffff">The linter</text>
+  <text x="402" y="68" fill="#1b1f24" data-background="#ffffff" text-anchor="end">4</text>
+  <text x="28" y="100" fill="#1b1f24" data-background="#ffffff">typecheck</text>
+  <text x="131" y="100" fill="#1b1f24" data-background="#ffffff">The type checker</text>
+  <text x="402" y="100" fill="#1b1f24" data-background="#ffffff" text-anchor="end">9</text>
+  <text x="28" y="132" fill="#1b1f24" data-background="#ffffff">test</text>
+  <text x="131" y="132" fill="#1b1f24" data-background="#ffffff">Unit tests</text>
+  <text x="402" y="132" fill="#1b1f24" data-background="#ffffff" text-anchor="end">21</text>
+  <text x="28" y="164" fill="#1b1f24" data-background="#ffffff">build</text>
+  <text x="131" y="164" fill="#1b1f24" data-background="#ffffff">The production build</text>
+  <text x="402" y="164" fill="#1b1f24" data-background="#ffffff" text-anchor="end">35</text>
+</svg>

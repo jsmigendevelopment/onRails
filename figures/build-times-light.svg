@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 484 128" width="484" height="128" role="img" aria-labelledby="figure-title" aria-describedby="figure-desc" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" stroke-linejoin="round" data-background="#ffffff">
+  <title id="figure-title">Which step of the build takes longest?</title>
+  <desc id="figure-desc">The test step takes longest at 21 seconds; lint is quickest at 4.</desc>
+  <rect x="0" y="0" width="484" height="128" fill="#ffffff"/>
+  <rect x="158" y="22" width="3.95" height="20" fill="#2f6fd0"/>
+  <rect x="158" y="54" width="20.71" height="20" fill="#2f6fd0"/>
+  <rect x="158" y="86" width="180" height="20" fill="#2f6fd0"/>
+  <line x1="158" y1="16" x2="158" y2="112" stroke="#6b7380" stroke-width="1"/>
+  <text x="16" y="36" fill="#1b1f24" data-background="#ffffff">Lint</text>
+  <text x="348" y="36" fill="#1b1f24" data-background="#ffffff">4 seconds</text>
+  <text x="16" y="68" fill="#1b1f24" data-background="#ffffff">Test</text>
+  <text x="348" y="68" fill="#1b1f24" data-background="#ffffff">21 seconds</text>
+  <text x="16" y="100" fill="#1b1f24" data-background="#ffffff">Bundle size</text>
+  <text x="348" y="100" fill="#1b1f24" data-background="#ffffff">182.5 KiB</text>
+</svg>

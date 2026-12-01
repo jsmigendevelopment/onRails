@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 236" width="400" height="236" role="img" aria-labelledby="figure-title" aria-describedby="figure-desc" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" stroke-linejoin="round" data-background="#101418">
+  <title id="figure-title">Which layer does what in the API?</title>
+  <desc id="figure-desc">Three layers, top first: the controller, the service and the repository.</desc>
+  <rect x="0" y="0" width="400" height="236" fill="#101418"/>
+  <rect x="16" y="16" width="368" height="76" rx="6" fill="#1c2229" stroke="#8b939e" stroke-width="1.5"/>
+  <rect x="16" y="100" width="368" height="56" rx="6" fill="#1c2229" stroke="#8b939e" stroke-width="1.5"/>
+  <rect x="16" y="164" width="368" height="56" rx="6" fill="#1c2229" stroke="#8b939e" stroke-width="1.5"/>
+  <text x="28" y="38" fill="#e8ebef" data-background="#1c2229" font-weight="bold">Controller</text>
+  <text x="28" y="58" fill="#a6aeb8" data-background="#1c2229">Reads the request and sends the</text>
+  <text x="28" y="78" fill="#a6aeb8" data-background="#1c2229">response</text>
+  <text x="28" y="122" fill="#e8ebef" data-background="#1c2229" font-weight="bold">Service</text>
+  <text x="28" y="142" fill="#a6aeb8" data-background="#1c2229">Applies the rules</text>
+  <text x="28" y="186" fill="#e8ebef" data-background="#1c2229" font-weight="bold">Repository</text>
+  <text x="28" y="206" fill="#a6aeb8" data-background="#1c2229">Reads and writes the database</text>
+</svg>
