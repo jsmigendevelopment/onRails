@@ -32,6 +32,23 @@ function swapCache({ root, cache, dir, name, git }, content) {
   };
 }
 
+test("a limited /back rerun invalidates the checkout's passing local record", async () => {
+  const { run } = await seeded();
+  const cached = await run({ flags: ["--record-local", "--if-changed", "--json"] });
+  assert.equal(JSON.parse(cached.output).skipped, true);
+
+  const limited = await run({ flags: ["--record-local", "--json"], bases: [] });
+  assert.equal(limited.code, 0, limited.output);
+  const git = JSON.parse(limited.output).results.find(({ id }) => id === "git");
+  assert.equal(git.status, "limited");
+  assert.match(git.detail, /no verified empty hooks folder/);
+
+  const retried = await run({ flags: ["--record-local", "--if-changed", "--json"] });
+  assert.equal(retried.code, 0, retried.output);
+  assert.ok(retried.calls.includes("git rev-parse --show-toplevel"));
+  assert.equal(JSON.parse(retried.output).results.find(({ id }) => id === "git").status, "ok");
+});
+
 test("AC-1195-2: a cache link into main or another worktree is ignored for reads and writes", links, async (t) => {
   for (const linked of [false, true]) {
     await t.test(linked ? "another worktree" : "the current checkout", async () => {

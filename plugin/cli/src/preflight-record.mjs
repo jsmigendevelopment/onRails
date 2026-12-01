@@ -51,8 +51,10 @@ export function localGitProbes(sys, base) {
         if (cmd !== "git") return sys.run(cmd, args, opts);
         if (!ready()) return null;
         return sys.run(cmd, args, {
-          ...opts, config: [...(opts.config ?? []), `core.hooksPath=${folder.dir}`],
-          env: { ...env, GIT_TRACE2: "0", GIT_TRACE2_EVENT: "0", GIT_TRACE2_PERF: "0", ...opts.env },
+          ...opts,
+          // Keep the verified path out of the plain arguments a Windows git.cmd shim accepts.
+          env: { ...env, GIT_TRACE2: "0", GIT_TRACE2_EVENT: "0", GIT_TRACE2_PERF: "0", ...opts.env,
+            GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: folder.dir },
         });
       },
     },
@@ -206,13 +208,18 @@ export function localRecord(dir, { home = homedir(), platform = process.platform
     },
     write(report) {
       const gitWriteVerified = report.results.some(({ id, status }) => id === "git" && status === "ok");
-      if (report.ok && (!gitWriteVerified || report.results.some(({ status }) => status === "limited"))) return;
+      const discard = report.ok && (!gitWriteVerified || report.results.some(({ status }) => status === "limited"));
       const line = JSON.stringify({ version: VERSION, gitWriteVerified, environment: recordLine(report) }) + "\n";
       try {
         // The probes can take a while. Recheck where the cache points before writing.
         const current = name && checkoutKey(dir) === key && repoLayout(dir);
-        const folder = current && cacheFolder(home, current, true, ownership);
-        withFolder(folder, platform, (path) => writeLine(folder, path, name, line));
+        const folder = current && cacheFolder(home, current, !discard, ownership);
+        withFolder(folder, platform, (path) => {
+          if (!discard) return writeLine(folder, path, name, line);
+          // A limited rerun must also retire any previous passing record.
+          const file = join(path, name);
+          if (regular(entry(file)) && sameFolder(folder)) rmSync(file, { force: true });
+        });
       } catch {
         // Local storage is optional. The probe has already reported its result.
       }

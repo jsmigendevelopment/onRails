@@ -121,8 +121,7 @@ async function checkBrowser(dir, tool, sys, pkg, pm, safe) {
   if (!name) return { status: "skip", detail: "not needed yet: no Playwright in package.json" };
   if (!existsSync(join(dir, "node_modules", ...name.split("/")))) return { status: "skip", detail: "Playwright isn't installed yet: run preflight again after the install" };
   // The launch loads the project's own Playwright, from files the repo can ship.
-  if (!safe.read) return { status: "limited", detail: safe.localGit ? "Playwright is installed. Its launch check runs during build preflight"
-    : "Playwright is installed; its launch check loads the project's own files, so it runs after the repo is read" };
+  if (!safe.read) return { status: "limited", detail: "Playwright is installed; its launch check loads the project's own files, so it runs after the repo is read" };
   const launch = await sys.run("node", ["-e", LAUNCH], { cwd: dir, timeout: 40000 });
   if (launch?.ok) return { status: "ok", detail: "headless Chromium started and closed" };
   return { status: "fix", detail: `Chromium didn't start: ${cause(launch?.out)}`,
@@ -189,7 +188,7 @@ export async function probe(dir, sys = realSys(), given = {}, { bases, recordLoc
       registry: await checkRegistry(dir, tool, sys, pm, packages),
       github: await checkGithub(dir, sys, safe),
       loopback: loop.ok ? { status: "ok", detail: loop.detail } : { status: "blocked", detail: `can't listen on 127.0.0.1: ${loop.detail}`, ladder: ladder("loopback", tool) },
-      browser: await checkBrowser(dir, tool, sys, pkg, pm, safe),
+      browser: await checkBrowser(dir, tool, sys, pkg, pm, packages),
       versions: await checkVersions(dir, tool, sys, pkg, manager, packages),
       go,
       goproxy: goMod && await checkGoProxy(dir, tool, sys, go, safe),

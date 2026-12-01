@@ -48,8 +48,9 @@ test("AC-1195-1: preflight from /back leaves main untouched and stores a reusabl
   system.run = (cmd, args, opts) => {
     const answer = runFake(cmd, args, opts);
     if (cmd !== "git" || !["rev-parse", "branch"].includes(args[0])) return answer;
-    const config = (opts.config ?? []).flatMap((value) => ["-c", value]);
-    return { ok: true, out: git(opts.cwd, ...config, ...args) };
+    const result = spawnSync("git", args, { cwd: opts.cwd, env: { ...env, ...opts.env }, encoding: "utf8", timeout: 5000 });
+    assert.equal(result.status, 0, result.stderr);
+    return { ok: true, out: result.stdout.trim() };
   };
   const first = await run({ system });
   assert.equal(first.code, 0, first.output);
@@ -99,13 +100,14 @@ test("/back uses a fresh empty hooks folder on a marked-read main", {
   const system = {
     run(cmd, args, opts) {
       if (cmd !== "git") return fake.run(cmd, args, opts);
-      configSeen.push(opts.config);
-      for (const setting of opts.config ?? []) {
-        assert.deepEqual(readdirSync(setting.slice("core.hooksPath=".length)), []);
+      const { GIT_CONFIG_COUNT, GIT_CONFIG_KEY_0, GIT_CONFIG_VALUE_0 } = opts.env ?? {};
+      configSeen.push(GIT_CONFIG_COUNT ? [`${GIT_CONFIG_KEY_0}=${GIT_CONFIG_VALUE_0}`] : undefined);
+      if (GIT_CONFIG_COUNT) {
+        assert.equal(GIT_CONFIG_COUNT, "1");
+        assert.deepEqual(readdirSync(GIT_CONFIG_VALUE_0), []);
       }
-      const config = (opts.config ?? []).flatMap((value) => ["-c", value]);
       if (args[0] === "ls-remote") return fake.run(cmd, args, opts);
-      const result = spawnSync("git", [...config, ...args], { cwd: opts.cwd, env: { ...env, ...opts.env }, encoding: "utf8", timeout: 5000 });
+      const result = spawnSync("git", args, { cwd: opts.cwd, env: { ...env, ...opts.env }, encoding: "utf8", timeout: 5000 });
       return { ok: result.status === 0, out: result.stdout };
     },
   };
@@ -127,6 +129,43 @@ test("/back uses a fresh empty hooks folder on a marked-read main", {
   const legacy = await run({ flags: ["--json"], system });
   assert.equal(JSON.parse(legacy.output).read, true);
   assert.equal(read(dir, "docs/state.md"), "hook ran\n", "legacy probes still run the hook");
+});
+
+test("/back runs a Windows git.cmd shim with backslashes only in the hooks environment", async () => {
+  const { root, run } = fixture();
+  const bin = join(realpathSync.native(root), "bin");
+  const shim = join(bin, "git.cmd");
+  const scratch = process.platform === "win32" ? root : join(root, "scratch\\windows");
+  mkdirSync(scratch, { recursive: true });
+  put(bin, "git.cmd", "");
+  assert.equal((await run({ flags: ["--mark-read", "--record-local"] })).code, 0);
+  const fake = backSys({ env: { PATH: bin, PATHEXT: ".CMD", ComSpec: "C:\\Windows\\System32\\cmd.exe" } });
+  const git = realSys({ platform: "win32", env: fake.env, start(file, args, opts) {
+    assert.equal(file, fake.env.ComSpec);
+    const prefix = '""' + shim + '" ';
+    assert.ok(args[4].startsWith(prefix));
+    const words = args[4].slice(prefix.length, -1).split(" ");
+    assert.ok(words.every((word) => !word.includes("\\")), "the shim rejects backslashes in arguments");
+    assert.ok(!words.includes("-c"));
+    assert.equal(opts.env.GIT_CONFIG_COUNT, "1");
+    assert.equal(opts.env.GIT_CONFIG_KEY_0, "core.hooksPath");
+    assert.match(opts.env.GIT_CONFIG_VALUE_0, /\\/);
+    assert.deepEqual(readdirSync(opts.env.GIT_CONFIG_VALUE_0), []);
+    const answer = fake.run("git", words, opts);
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
+    queueMicrotask(() => {
+      child.stdout.emit("data", answer.out);
+      child.emit("close", answer.ok ? 0 : 1);
+    });
+    return child;
+  } });
+  const result = await run({ bases: [scratch], flags: ["--record-local", "--json"], system: {
+    ...fake, platform: "win32",
+    run: (cmd, args, opts) => cmd === "git" ? git.run(cmd, args, opts) : fake.run(cmd, args, opts),
+  } });
+  assert.equal(result.code, 0, result.output);
+  assert.equal(JSON.parse(result.output).results.find(({ id }) => id === "git").status, "ok");
+  assert.ok(fake.calls.some((call) => call.startsWith("npm view ")));
 });
 
 test("AC-1195-4: /back reports Git as limited with no private hooks folder and saves no passing record", async () => {
@@ -266,17 +305,33 @@ test("a replacement checkout cannot reuse the old record even if it keeps the Gi
   assert.ok((await run()).calls.length);
 });
 
-test("/back defers the Playwright launch in a marked-read checkout", async () => {
+test("/back defers the Playwright launch in an unmarked checkout", async () => {
   const { dir, run } = fixture();
-  assert.equal((await run({ flags: ["--mark-read"] })).code, 0);
   put(dir, "package.json", '{"devDependencies":{"playwright":"1.0.0"}}');
   put(dir, "node_modules/playwright/package.json", "{}");
   const system = backSys();
   const result = await run({ flags: ["--record-local", "--json"], system });
   const report = JSON.parse(result.output);
-  assert.equal(report.read, true);
+  assert.equal(report.read, false);
   assert.equal(report.results.find(({ id }) => id === "browser").status, "limited");
   assert.ok(!system.calls.some((call) => call.startsWith("node ")));
+});
+
+test("/back reports a browser fix when Chromium is missing from a marked-read checkout", async () => {
+  const { dir, run } = fixture();
+  assert.equal((await run({ flags: ["--mark-read", "--record-local"] })).code, 0);
+  put(dir, "package.json", '{"devDependencies":{"playwright":"1.0.0"}}');
+  put(dir, "node_modules/playwright/package.json", "{}");
+  const system = backSys({ answers: { ...HEALTHY, "node -e": { ok: false, out: "Executable doesn't exist" } } });
+  const result = await run({ flags: ["--record-local", "--json"], system });
+  assert.equal(result.code, 1, result.output);
+  const report = JSON.parse(result.output);
+  assert.equal(report.read, true);
+  const browser = report.results.find(({ id }) => id === "browser");
+  assert.equal(browser.status, "fix");
+  assert.match(browser.detail, /Chromium didn't start: Executable doesn't exist/);
+  assert.match(browser.ladder.map(({ text }) => text).join("\n"), /npm exec playwright install chromium/);
+  assert.equal(system.runs.find(({ line }) => line.startsWith("node -e ")).cwd, dir);
 });
 
 test("/back defers a file remote in a marked-read checkout to build preflight", async () => {
@@ -318,8 +373,7 @@ test("/back clears inherited Git trace paths before launching Git", async () => 
     ...fake,
     run(cmd, args, opts) {
       if (cmd !== "git" || args[0] === "ls-remote") return fake.run(cmd, args, opts);
-      const config = (opts.config ?? []).flatMap((value) => ["-c", value]);
-      const result = spawnSync(cmd, [...config, ...args], {
+      const result = spawnSync(cmd, args, {
         cwd: opts.cwd, env: { ...env, ...fake.env, ...opts.env }, encoding: "utf8", timeout: 5000,
       });
       return { ok: result.status === 0, out: result.stdout };
@@ -353,8 +407,7 @@ test("/back tests Git writes in an unborn checkout without editing its config ta
     ...fake,
     run(cmd, args, opts) {
       if (cmd !== "git" || args[0] === "ls-remote") return fake.run(cmd, args, opts);
-      const configArgs = (opts.config ?? []).flatMap((value) => ["-c", value]);
-      const result = spawnSync(cmd, [...configArgs, ...args], { cwd: opts.cwd, env, encoding: "utf8", timeout: 5000 });
+      const result = spawnSync(cmd, args, { cwd: opts.cwd, env: { ...env, ...opts.env }, encoding: "utf8", timeout: 5000 });
       return { ok: result.status === 0, out: result.stdout };
     },
   };
