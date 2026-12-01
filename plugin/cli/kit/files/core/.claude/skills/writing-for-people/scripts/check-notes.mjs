@@ -50,10 +50,15 @@ function identity(note) {
 const shown = (note) => sourcesOf(note)[0]?.href ?? (SOURCE_LINE.exec(note.text)?.[0].trim() || "no source");
 const key = (x) => x.key ?? x.id;
 
-// The opening words of the block a link sits in, so a reader can find the sentence.
+// The opening words of the block a link sits in, so a reader can find the sentence. Worked out once per block, so a
+// block full of findings costs one pass.
 function opening(block) {
-  const text = (block?.text ?? "").replace(/\[\^[^\]\s]+\]/g, "").replace(/\s+/g, " ").trim();
-  return text.length > 60 ? `${text.slice(0, 57)}...` : text;
+  if (!block) return "";
+  if (block.opening === undefined) {
+    const text = block.text.replace(/\[\^[^\]\s]+\]/g, "").replace(/\s+/g, " ").trim();
+    block.opening = text.length > 60 ? `${text.slice(0, 57)}...` : text;
+  }
+  return block.opening;
 }
 
 /** Findings for one document's references and notes (rules broken-ref, note-no-source, note-two-sources, unused-note). */
@@ -61,21 +66,24 @@ export function checkNotes(file, doc) {
   const out = [];
   const add = (line, rule, level, found, fix) => out.push({ file, line, rule, level, found, fix });
   const byId = new Map();
-  for (const n of doc.notes) byId.set(key(n), [...(byId.get(key(n)) ?? []), n]);
+  for (const n of doc.notes) {
+    if (!byId.has(key(n))) byId.set(key(n), []);
+    byId.get(key(n)).push(n);
+  }
   for (const r of doc.refs) if (!byId.has(key(r))) add(r.line, "broken-ref", "block", `reference "${r.id}" has no note`, `add a note "${r.id}", or fix the marker`);
   const used = new Set(doc.refs.map(key));
   for (const [id, notes] of byId) {
     for (const n of notes) {
       if (!sourcesOf(n).length && !SOURCE_LINE.test(n.text)) add(n.line, "note-no-source", "block", `note "${n.id}" names no source`, "add the source's link, or a line that starts Source:");
     }
-    const other = notes.find((n) => identity(n) !== identity(notes[0]));
+    const firstIdentity = identity(notes[0]);
+    const other = notes.find((n) => identity(n) !== firstIdentity);
     if (other) add(other.line, "note-two-sources", "block", `note "${notes[0].id}" points at ${shown(notes[0])} and ${shown(other)}`, "give each source its own note ID");
     if (!used.has(id)) add(notes[0].line, "unused-note", "warn", `note "${notes[0].id}" is never referenced`, "reference it in the text, or delete it");
   }
   return out;
 }
 
-// True when text shows phrase as whole words, in any case.
 /**
  * source-in-prose: a body link whose destination is also in a note or the source list, or that is marked
  * data-source; and a source's URL printed in alt text, which can't hold a link.
@@ -89,7 +97,7 @@ export function checkStrays(file, doc, listed = []) {
     const external = l.href.trim() && !l.href.trim().startsWith("#");
     if (l.source || (external && keys.has(sourceKey(l.href)))) add(l.line, l.title || l.href, l.block);
   }
-  for (const b of doc.blocks.filter((x) => x.kind === "alt")) {
+  for (const b of doc.blocks.filter((x) => x.kind === "alt" && !x.note?.confirmed)) {
     const url = [...b.text.matchAll(URLS)].find((m) => keys.has(sourceKey(m[0])))?.[0];
     if (url) add(b.line, url, b);
   }
@@ -98,9 +106,19 @@ export function checkStrays(file, doc, listed = []) {
 
 /** Every finding for one file's text. */
 export function checkText(file, text, { footnotes = false, sources = [] } = {}) {
-  const src = text.replace(/^﻿/, "").replace(/\r\n?/g, "\n");
-  const doc = HTML.test(file) ? readHtml(src) : readMarkdown(file, src);
-  return [...checkNotes(file, doc), ...(footnotes ? checkStrays(file, doc, sources) : [])].sort((a, b) => a.line - b.line);
+  const src = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const doc = HTML.test(file) ? readHtml(src, { notes: true }) : readMarkdown(file, src);
+  const odd = footnotes ? unrecognised(file, doc) : [];
+  return [...odd, ...checkNotes(file, doc), ...(footnotes ? checkStrays(file, doc, sources) : [])].sort((a, b) => a.line - b.line);
+}
+
+/** notes-unrecognised: note-like markup in no form the reader knows. It fails, so such notes never pass unchecked. */
+function unrecognised(file, doc) {
+  const first = doc.unrecognised?.[0];
+  if (!first) return [];
+  const more = doc.unrecognised.length > 1 ? ` (and ${doc.unrecognised.length - 1} more)` : "";
+  const fix = "render footnotes in a known form (GitHub, pandoc, Hugo, markdown-it, id=\"fn-<id>\"), or run on the Markdown";
+  return [{ file, line: first.line, rule: "notes-unrecognised", level: "block", found: `${first.what}${more}`, fix }];
 }
 
 function readInput(path, what) {

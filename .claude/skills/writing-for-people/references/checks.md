@@ -27,7 +27,7 @@ Set a voice's levels under `[checks.levels]`, each rule ID to `block`, `warn` or
 
 - **Markdown and MDX:** front matter `title` and `description` (wrapped, quoted, folded `>` and literal `|` values too), headings, paragraphs, list items, table cells, image alt text and titles, `<figcaption>`, and `alt`, `title`, `caption` and `aria-label` attributes, quoted or not. An inline HTML element such as `<b>` or `<span>` joins the words around it; another tag breaks them. In MDX, a plain string in braces (`{"Save"}`) is text.
 - **SVG:** `<text>`, `<title>`, `<desc>` and `aria-label`, CDATA text included. A `<tspan>` placed with `x`, `y` or `dy` starts a new line; any other inline tag joins the words around it with no space.
-- **HTML** (a `.html` or `.htm` file named on the command line): paragraphs, list items, table cells, headings, captions, note text, and `alt`, `title`, `caption` and `aria-label` attributes. `script`, `style`, `nav`, `template`, code and comments are left out.
+- **HTML** (a `.html` or `.htm` file named on the command line): paragraphs, list items, table cells, headings, captions, navigation, note text, and `alt`, `title`, `caption` and `aria-label` attributes, in notes too. `script`, `style`, `template`, code and comments are left out.
 - **Left out:** fenced and indented code, inline code, `<code>`, URLs, link destinations, reference definitions, MDX `import` and `export` lines and other `{expressions}`, HTML comments, text inside `<q>`, and a `>` blockquote whose last line, after at least one quoted line, names who said it: `<cite>`, or `--` and a space, an em or en dash, or `~`, then a name: a capital letter first, at most 8 words and no sentence punctuation. The attribution line itself is still read. A list item (`- `), an option (`--dry-run`) or a GitHub alert (`[!NOTE]`) never makes a quote attributed. Only `no-invisible` reads these, on the raw file.
 
 It reads source files. It can't see words a component or a template adds, so view the rendered page too.
@@ -66,12 +66,13 @@ It reads `.html` and `.htm`, or `.md`, `.markdown` and `.mdx`, and never opens a
 | Rule | Level | What counts |
 |---|---|---|
 | `source-in-prose` | block | With `--footnotes` only: a source-only link in a paragraph, list item, table cell, heading or caption, or a source URL printed in alt text. A link is source-only when its destination is also in a note, sits in the `--sources` file (one URL per line, `#` starts a comment) or is marked `data-source`. Any other link is an action link and passes. |
-| `broken-ref` | block | A reference, `[^id]` or a link to `#fn-<id>`, with no note of that ID. |
+| `broken-ref` | block | A reference with no note of that ID: `[^id]` in Markdown, or on a page a note link or a `[^id]` left as text. |
+| `notes-unrecognised` | block | With `--footnotes` only, on a page: note-like markup in no known form, such as a superscript link to `#note-1`, a `role="doc-footnote"` element, or a back link outside any note. It fails so such notes never pass unchecked. Run on the Markdown instead. |
 | `note-no-source` | block | A note with no link out of the page and no line that starts `Source:`. A back link doesn't count. |
 | `note-two-sources` | block | One note ID defined twice with different sources. Two IDs that share one source pass. |
 | `unused-note` | warn | A note no reference points at. |
 
-- **Notes:** Markdown footnotes (`[^id]: ...`, with indented lines under it), or an HTML element with `id="fn-<id>"` (also `user-content-fn-<id>`) or `role="doc-endnote"`. A reference is a link to that ID: `role="doc-noteref"`, `data-footnote-ref` or `href="#fn-<id>"`. Markdown IDs match in any case.
+- **Notes:** Markdown footnotes (`[^id]: ...`, with indented lines under it). On a page, the forms GitHub, pandoc, Hugo and Goldmark, and markdown-it print: an element with id `fn-<id>`, `user-content-fn-<id>`, `fn:<id>` or `fn<number>`, or with `role="doc-endnote"` or class `footnote-item`. It is a note only inside a footnotes container (`role="doc-endnotes"`, `data-footnotes` or class `footnotes`) or with a back link (to `#fnref...`, or marked `role="doc-backlink"`, `data-footnote-backref`, class `footnote-back` or `footnote-backref`). Otherwise it is prose, and its links are body links. A reference is a link to a note's ID: `role="doc-noteref"`, `data-footnote-ref`, class `footnote-ref` or a `#fn...` link. Markdown IDs match in any case.
 - **Same source:** URLs match in any case, with or without the scheme, `www.`, a trailing slash, entities or needless `%`-escapes. A link to any `#part` of a note's source is that source; two notes with one ID but different `#part`s point at two sources.
-- **Left out:** code, comments and, in HTML, `script`, `style`, `nav` and `template`. Links inside `<code>` in HTML still count, since a browser follows them.
+- **Left out:** code, comments and, in HTML, `script`, `style`, `nav` and `template` (`check-prose.mjs` still reads `nav`). Links inside `<code>` in HTML still count, since a browser follows them.
 - It can't tell whether a source proves its claim. The fresh read in step 6 checks that.

@@ -168,7 +168,11 @@ function blockFinder(blocks) {
     let i = lastAtMost(firstLines, line);
     const near = [];
     for (; i >= 0 && near.length < 50; i--) if (spans[i].end >= line) near.push(spans[i].b);
-    return near.find((b) => title && b.text.toLowerCase().includes(title.toLowerCase())) ?? near.at(-1) ?? null;
+    if (near.length < 2 || !title) return near.at(-1) ?? null;
+    // Several blocks on one line (table cells, alt text): the one that shows the title. Only short blocks are
+    // searched, so a long paragraph full of links is never scanned once per link.
+    const lower = title.toLowerCase();
+    return near.find((b) => b.text.length <= 2000 && b.text.toLowerCase().includes(lower)) ?? near.at(-1);
   };
 }
 
@@ -180,7 +184,7 @@ export function readMarkdown(file, src) {
   const blocks = extractMarkdown(file, body, { mdx: /\.mdx$/i.test(file) }).map((b) => ({ ...b, links: [], attribute: b.kind === "alt" }));
   const blockAt = blockFinder(blocks);
   const found = findLinks(body, defs);
-  const doc = { blocks, links: [], notes: [], refs: found.refs.map((r) => ({ id: r.id, key: label(r.id), line: lineOf(r.index) })) };
+  const doc = { blocks, links: [], notes: [], refs: found.refs.map((r) => ({ id: r.id, key: label(r.id), line: lineOf(r.index) })), unrecognised: [] };
   for (const l of found.links) {
     const line = lineOf(l.index);
     doc.links.push({ ...l, line, block: blockAt(line, l.title) });
