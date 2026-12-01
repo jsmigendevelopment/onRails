@@ -29,10 +29,10 @@ Each figure writes `<out>/<id>-light.svg` and `<out>/<id>-dark.svg`. Refused, wi
 ## The token file
 
 ```json
-{ "font-family": "system-ui, sans-serif", "light": { "background": "#ffffff", ... }, "dark": { ... } }
+{ "font-family": "Segoe UI, Arial, Helvetica, sans-serif", "light": { "background": "#ffffff", ... }, "dark": { ... } }
 ```
 
-Each mode needs six-digit hex values for `background`, `surface` (boxes and the table header), `text`, `muted` (edge labels and a layer's job), `line` and `accent` (bars). `text` and `muted` must reach 4.5:1 on both `background` and `surface`. A missing key, a value in another form or a pair below 4.5:1 stops the run, naming the mode and key, before anything is written. Take the values from the site's own palette; `render.mjs` never reads CSS.
+Each mode needs six-digit hex values for `background`, `surface` (boxes and the table header), `text`, `muted` (edge labels and a layer's job), `line` and `accent` (bars). `text` and `muted` must reach 4.5:1 on both `background` and `surface`; `line` and `accent` 3:1 on `background`. `font-family` names only fonts the width table in `scripts/widths.mjs` covers (Segoe UI, Arial, Helvetica, Liberation Sans, Arimo), then optionally `sans-serif`. A missing key, a value in another form, an unknown font or a pair below its ratio stops the run, naming the mode and key, before anything is written. Take the values from the site's own palette; `render.mjs` never reads CSS.
 
 ## The blocks
 
@@ -44,4 +44,4 @@ Commit the SVGs with the page. `--check` renders in memory and compares bytes: a
 
 ## Layouts
 
-Fixed templates, no layout library. A flow is one node per row in reading order; an edge to the next row goes straight down, and every other edge, a return included, leaves through a lane of its own on the right, dashed when it goes back, with its label in a column past the lanes. Labels wrap at spaces by a cautious width estimate, and a box grows to fit. Text with control, bidi or other hidden characters is refused, and so is a figure over 128 KiB: split it.
+Fixed templates, no layout library. A flow is one node per row in reading order; an edge to the next row goes straight down, and every other edge, a return included, leaves through a lane of its own on the right, dashed when it goes back, with its label in a column past the lanes. Labels wrap at spaces by that width table, which is never narrower than those fonts, regular or bold, and a box grows to fit. Text with control, bidi or other hidden characters is refused, and so is a figure over 128 KiB: split it.

@@ -6,20 +6,8 @@
   "source": "A test fixture",
   "unit": "requests per second at the busiest hour",
   "bars": [
-    {
-      "id": "a",
-      "label": "Read every acceptance check in the issue and turn each one into a test that fails before the change",
-      "value": 1e+21
-    },
-    {
-      "id": "b",
-      "label": "Supercalifragilisticexpialidociousandthensomemoreletterswithoutanyspaces",
-      "value": -3.25
-    },
-    {
-      "id": "c",
-      "label": "Zero",
-      "value": 0
-    }
+    {"id":"a","label":"Read every acceptance check in the issue and turn each one into a test that fails before the change","value":1e+21},
+    {"id":"b","label":"Supercalifragilisticexpialidociousandthensomemoreletterswithoutanyspaces","value":-3.25},
+    {"id":"c","label":"Zero","value":0}
   ]
 }
