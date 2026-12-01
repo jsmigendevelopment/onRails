@@ -1,8 +1,10 @@
 // Renders each registered figure spec to one SVG per colour mode, light and dark, with the colours of a token file
-// resolved into the file (#1116). Every SVG passes check-svg.mjs before any is written.
-//   node .agents/skills/figures/scripts/render.mjs --registry figures.json
+// resolved into the file (#1116). It prints the block each destination pastes: a <picture> for a README, a <figure>
+// for a blog post, each followed by the text equivalent. --check writes nothing and fails on a stale, missing or
+// unregistered SVG.
+//   node .agents/skills/figures/scripts/render.mjs --registry figures.json [--check] [--blog-mode both|light]
 // Paths in the registry are from the project root, the folder it runs in. Exits 1 on a problem, 2 on a usage error.
-// Dependency-free, Node 22+.
+// Dependency-free, Node 22+. The registry and token formats are in ../references/host.md.
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -10,11 +12,12 @@ import { fileURLToPath } from "node:url";
 import { checkSpec, loadSpec, repeatedKeys, shown } from "./check-spec.mjs";
 import { checkSvg, format, MAX_BYTES } from "./check-svg.mjs";
 import { FONT_SIZE, layout } from "./draw.mjs";
-import { clean, isObject, loadRegistry, MODES, show } from "./registry.mjs";
+import { equivalent } from "./equivalent.mjs";
+import { block, clean, isObject, loadRegistry, MODES, show, staleFiles } from "./registry.mjs";
 import { contrast } from "./svg-values.mjs";
 import { FONTS } from "./widths.mjs";
 
-const USAGE = "Usage: render.mjs --registry figures.json";
+const USAGE = "Usage: render.mjs --registry figures.json [--check] [--blog-mode both|light]";
 export const NEUTRAL = fileURLToPath(new URL("../tokens/neutral.json", import.meta.url));
 export const COLOURS = ["background", "surface", "text", "muted", "line", "accent"];
 /** Every text colour the layouts draw, on every background it is drawn on. */
@@ -23,6 +26,9 @@ export const TEXT_PAIRS = [["text", "background"], ["text", "surface"], ["muted"
 const PAIRS = [...TEXT_PAIRS.map((pair) => [...pair, 4.5]), ["line", "background", 3], ["accent", "background", 3]];
 const HEX6 = /^#[0-9a-fA-F]{6}$/;
 const FONT = /^[A-Za-z0-9 ,'-]{1,100}$/;
+// Control, private-use, unassigned and lone surrogate characters, line separators, and format characters other than
+// the zero-width joiners emoji need: they hide or reorder text, or aren't valid in XML.
+const HIDDEN = /[\p{Cc}\p{Co}\p{Cn}\p{Cs}\u2028\u2029]|(?![\u200C\u200D])\p{Cf}/u;
 
 function modeProblems(colours, mode) {
   if (!isObject(colours)) return [`${mode}: missing; it needs ${COLOURS.join(", ")}`];
@@ -64,6 +70,23 @@ export function loadTokens(path) {
   return problems.length > 0 ? { problems } : { tokens: data };
 }
 
+/** Problems with a spec's text: a hidden or control character, or more text than one SVG can hold. */
+export function textProblems(spec) {
+  const out = [];
+  let total = 0;
+  const visit = (value, where) => {
+    if (typeof value === "string") {
+      total += value.length;
+      const hidden = HIDDEN.exec(value.replace(/[\t\n\r]/g, " "));
+      if (hidden && out.length < 100) out.push(`${where}: a hidden or control character ${shown(hidden[0])}; remove it`);
+    } else if (Array.isArray(value)) value.forEach((v, i) => visit(v, `${where}[${i}]`));
+    else if (isObject(value)) for (const [k, v] of Object.entries(value)) visit(v, where ? `${where}.${k}` : k);
+  };
+  visit(spec, "");
+  if (total > MAX_BYTES) out.push(`figure: ${total} characters of text, more than one ${MAX_BYTES / 1024} KiB SVG holds; split the figure`);
+  return out;
+}
+
 const XML = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => XML[c]);
 const num = (n) => String(Math.round(n * 100) / 100 + 0);
@@ -97,6 +120,7 @@ function sourceProblems(registry, root, specs, tokens) {
   for (const [id, path] of Object.entries(registry.figures)) {
     const loaded = loadSpec(path);
     const found = loaded.problems ?? checkSpec(loaded.spec);
+    if (found.length === 0) found.push(...textProblems(loaded.spec));
     if (found.length === 0 && loaded.spec.id !== id) found.push(`figure: the spec's id is "${shown(loaded.spec.id)}"; the registry calls it "${id}"`);
     problems.push(...found.map((p) => `${show(root, path)}: ${p}`));
     specs.set(id, loaded.spec);
@@ -176,7 +200,14 @@ function writeAll(outputs, root) {
 }
 
 function parseArgs(argv) {
-  return argv.length === 2 && argv[0] === "--registry" ? { registry: argv[1] } : null;
+  const args = { check: false, blogMode: "both" };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--check") args.check = true;
+    else if (argv[i] === "--registry" && argv[i + 1] !== undefined) args.registry = argv[++i];
+    else if (argv[i] === "--blog-mode" && ["both", "light"].includes(argv[i + 1])) args.blogMode = argv[++i];
+    else return null;
+  }
+  return args.registry ? args : null;
 }
 
 const fail = (problems) => {
@@ -197,9 +228,20 @@ function main(argv) {
   const problems = sourceProblems(registry, root, specs, tokens);
   if (problems.length === 0) problems.push(...renderAll(registry.outputs, root, specs, tokens));
   if (problems.length > 0) return fail(problems);
+  if (args.check) {
+    const stale = staleFiles(registry.outputs, root);
+    if (stale.length > 0) return fail(stale);
+    console.log(`${registry.outputs.length} SVGs match their specs.`);
+    return 0;
+  }
   const failed = writeAll(registry.outputs, root);
   if (failed) return fail([failed]);
-  for (const o of registry.outputs) console.log(`wrote ${show(root, o.path)}`);
+  for (const dest of registry.destinations) {
+    for (const id of dest.uses) {
+      const files = MODES.map((mode) => join(dest.outAbs, `${id}-${mode}.svg`));
+      console.log(`${shown(dest.file)}, figure ${id}:\n\n${block(dest, specs.get(id), files, equivalent(specs.get(id)), args.blogMode)}\n`);
+    }
+  }
   console.log(`Wrote ${registry.outputs.length} SVGs.`);
   return 0;
 }
