@@ -97,6 +97,22 @@ function topOf(start) {
   }
 }
 
+/** The canonical checkout path and identity of its Git directory, including linked worktree admin directories. */
+export function checkoutKey(dir) {
+  try {
+    const top = topOf(realOf(dir));
+    const git = top && gitDirOf(top);
+    if (!git) return null;
+    const stats = [top, git].map((path) => statSync(path, { bigint: true }));
+    if (stats.some(({ ino }) => ino === 0n)) return null;
+    // Birth time also distinguishes recycled inode numbers on filesystems that report it.
+    return JSON.stringify([top, ...stats.map(({ dev, ino, birthtimeNs }) => `${dev}:${ino}:${birthtimeNs}`)]);
+  } catch (error) {
+    if (error instanceof Unknown || error.code) return null;
+    throw error;
+  }
+}
+
 /**
  * The checkout each <common>/worktrees/<id>/gitdir names, when that folder's .git names the record's folder back.
  * A record whose folder is gone names nothing, and one that isn't named back can't drop a real tools folder from PATH.
