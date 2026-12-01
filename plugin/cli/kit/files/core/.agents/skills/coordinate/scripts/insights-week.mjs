@@ -6,7 +6,7 @@
 // The week is an ISO week in UTC; with none named it is last full week. --skip prints nothing when the week it would
 // report is that one, so the loop sends each week once. dir defaults to the git repo it runs in, else this folder.
 // It prints Markdown: runs per role and model, send-backs by reason, pull request size against send-backs,
-// escalations, and usage per merged pull request. A number no record holds is `unknown`, never an estimate
+// and escalations. A number no record holds is `unknown`, never an estimate
 // (decision 381-2). ONRAILS_NOW sets the clock (tests). Exit 2: a bad week or argument.
 // This is the master copy: scripts/sync-skills.mjs copies it to the coordinate skill and to cli/src.
 import { execFileSync } from "node:child_process";
@@ -21,11 +21,8 @@ const REASONS = ["size", "review-must", "checks", "infra", "process"];
 const FAILURES = new Set(["review-must", "checks"]);
 /** Who runs each job, from routing's role table. Any other job's role isn't on a record. */
 const ROLES = { build: "builder", "review-code": "coordinator", "review-security": "coordinator", "size-check": "coordinator" };
-/** The jobs whose records carry a usage reading (#380). */
-const USAGE_JOBS = new Set(["build", "review-code", "review-security", "qa"]);
 const WEEK = /^(\d{4})-W(\d{2})$/;
 const DAY = 86400000;
-const READING = /^(\d+(?:\.\d+)?)%$/;
 
 /** The ISO week of a time, as yyyy-Www. */
 function weekLabel(ms) {
@@ -184,47 +181,6 @@ function escalations(ctx) {
     + "unknown model or effort: it could be a retry or an escalation."];
 }
 
-/** Did the run cross its window's reset (#431)? A reset time inside the run, or two readings of different windows. Unknown or absent says nothing. */
-function crossedReset(r) {
-  const known = (w) => w !== undefined && w !== "unknown";
-  if (known(r.usage_window_before) && known(r.usage_window_after) && r.usage_window_before !== r.usage_window_after) return true;
-  const ended = Date.parse(r.ended ?? r.at);
-  const end = Number.isNaN(ended) ? Date.parse(r.at) : ended;
-  const start = Date.parse(r.started ?? "");
-  // A reset at the start's own moment or before it was over before the run began; without a start, only the end counts.
-  return [r.usage_resets_before, r.usage_resets_after].some((t) => {
-    const reset = Date.parse(t ?? "");
-    return reset <= end && (Number.isNaN(start) || reset > start);
-  });
-}
-
-/** A run's usage: its after minus its before, when both are percentages and it didn't go down or cross a reset. Else null. */
-function used(r) {
-  const before = READING.exec(r.usage_before ?? "")?.[1];
-  const after = READING.exec(r.usage_after ?? "")?.[1];
-  const delta = Number(after) - Number(before);
-  return before === undefined || after === undefined || delta < 0 || crossedReset(r) ? null : delta;
-}
-
-function usagePerMerge(ctx) {
-  const merges = ctx.week.filter((r) => r.kind === "merge" && r.pr != null);
-  if (!merges.length) return ["## Usage per merged pull request", "", "No merge records this week, so the usage per merged pull request is unknown."];
-  const rows = merges.map((m) => {
-    const issue = ctx.issueOf(m);
-    const mine = ctx.all.filter((r) => ends(r) && USAGE_JOBS.has(r.job) && Date.parse(r.at) <= Date.parse(m.at)
-      && (r.pr === m.pr || (issue != null && r.issue === issue)));
-    const read = mine.map(used).filter((x) => x !== null);
-    // Two tools are two plans, whose percentages don't add up; a run with no tool may be on either.
-    const oneTool = new Set(mine.map((r) => r.tool)).size === 1 && (mine.length === 1 || mine.every((r) => r.tool));
-    const total = oneTool && read.length === mine.length ? `${Number(read.reduce((a, b) => a + b, 0).toFixed(2))}%` : "unknown";
-    return [`#${m.pr}`, mine.length, read.length, total];
-  });
-  return ["## Usage per merged pull request", "", ...table(["Pull request", "Runs", "With a reading", "Plan usage seen"], rows), "",
-    "Plan usage seen while its runs ran: each run's after minus its before, in percent, not a cost. It includes anything that ran "
-    + "beside them. A run that crossed its window's reset (a recorded reset time inside the run, or readings of two windows) has no usage seen: "
-    + "after a reset it would read low. Runs on different or unrecorded tools, or one without both readings: unknown."];
-}
-
 /** The report for the week starting at `start` (ms), as Markdown. */
 function weeklyReport(records, skipped, label, start) {
   const end = start + 7 * DAY;
@@ -238,7 +194,7 @@ function weeklyReport(records, skipped, label, start) {
   const day = (ms) => new Date(ms).toISOString().slice(0, 10);
   const skip = skipped ? ` ${skipped} ${skipped === 1 ? "file" : "files"} skipped: not a valid record.` : "";
   return [`# Weekly report · ${label}`, "", `${day(start)} to ${day(end - DAY)} (UTC). ${week.length} records this week.${skip}`, "",
-    ...runs(week), "", ...sendBacks(ctx), "", ...sizes(ctx), "", ...escalations(ctx), "", ...usagePerMerge(ctx), ""].join("\n");
+    ...runs(week), "", ...sendBacks(ctx), "", ...sizes(ctx), "", ...escalations(ctx), ""].join("\n");
 }
 
 function repoRoot() {

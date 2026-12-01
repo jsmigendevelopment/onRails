@@ -1,6 +1,7 @@
-// #1098: onRails never stops, waits, asks, pings or reports because of the person's model usage or subscription
-// limits: those are between the provider and the person (decision 1098-1). This guard keeps that text out of every
-// file an agent or a person reads, and keeps what stays: model and effort routing, and GitHub's rate limit.
+// #1098 and #1097: onRails never stops, waits, asks, pings, tracks or reports because of the person's model usage or
+// subscription limits: those are between the provider and the person (decision 1098-1). This guard keeps that text out
+// of every file an agent or a person reads, and keeps what stays: model and effort routing, the account split, the
+// always-stop list and GitHub's rate limit.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -20,6 +21,7 @@ const BRAKES = [
   /\b(?:at|hits?) (?:a|its|the) usage limit\b/i, /usage-limit/i, /usage limit (?:warning|reset)/i, /rate_limit_event/, /Checking usage/i,
   /\bchecks? usage\b/i, /\bextra usage\b/i, /\bpaid overage\b/i, /tokens per merged issue/i, /share of the limit/i, /weekly usage/i,
   /`\/usage`/, /\busage %/i, /\bby usage\b/i, /wait(?:s|ing)? for (?:the|its) reset/i, /burns your limits/i, /most limited/i, /\ba limit hit\b/i,
+  /rate_limit_info/, /rateLimitType|resetsAt/, /plan usage/i, /usage (?:reading|percentage|window)/i, /\busage_(?:before|after|from|window_\w+|resets_\w+)=/,
 ];
 
 function files(path) {
@@ -29,7 +31,7 @@ function files(path) {
   return readdirSync(full, { recursive: true }).map((f) => join(path, f)).filter((f) => TEXT.test(f) && statSync(join(ROOT, f)).isFile());
 }
 
-test("AC-1098-1, AC-1098-4: WHEN the kit's skills, scripts, templates and docs are searched THEN no line stops, waits, asks or reports because of model usage", () => {
+test("AC-1098-1, AC-1098-4, AC-1097-1: WHEN the kit's skills, scripts, templates and docs are searched THEN no instruction or code refers to usage limits, usage percentages or a usage reset", () => {
   const found = [];
   for (const file of SCANNED.flatMap(files)) {
     if (file.endsWith("no-usage-brakes.test.mjs")) continue;
@@ -66,4 +68,29 @@ test("AC-1098-6: WHEN GitHub's API is rate-limited THEN the loop still goes to l
   assert.match(coordinate, /\*\*Check `gh api rate_limit` before a sweep\.\*\*/);
   assert.match(coordinate, /\*\*Rate-limited:\*\*[^\n]*Switch to local mode[^\n]*an ℹ️ FYI with that time\./);
   assert.match(read("AGENTS.md"), /If GitHub or any service says you're rate-limited or blocked, say what's blocked and when it resets/);
+});
+
+test("AC-1097-1: WHEN the weekly report and insights code are read THEN none reads a usage reading, and only the writer's retired list names the old fields", () => {
+  for (const base of ["scripts", "cli/src", ".agents/skills/coordinate/scripts"]) {
+    assert.doesNotMatch(read(`${base}/insights-week.mjs`), /usage_|[Uu]sage per|reset/, `${base}/insights-week.mjs`);
+  }
+  assert.doesNotMatch(read("cli/src/insights-numbers.mjs"), /usage/i);
+  const record = read("scripts/insights-record.mjs");
+  const named = record.split("\n").filter((l) => /usage_/.test(l));
+  assert.deepEqual(named.length, 1, named.join("\n"));
+  assert.match(named[0], /^export const RETIRED = \[/);
+});
+
+test("AC-1097-2: WHEN the accounts rule is read THEN it still forbids moving work between accounts", () => {
+  const rules = read(".agents/skills/routing/SKILL.md").split("\n").find((l) => l.startsWith("- **Accounts")) ?? "";
+  assert.match(rules, /Never move work between Claude accounts, and never spread it across them/);
+  const accounts = read(".agents/skills/routing/references/accounts.md");
+  assert.match(accounts, /\*\*Never rotate accounts\.\*\* Never spread, balance or move work between subscription accounts\. Never fall back to another account\./);
+  assert.match(read("cli/src/accounts.mjs"), /Work never moves to another account/);
+});
+
+test("AC-1097-3: WHEN AGENTS.md is read THEN spending money is still on the always-stop list", () => {
+  const agents = read("AGENTS.md");
+  const list = agents.slice(agents.indexOf("## Always stop and ask the person before"), agents.indexOf("## Standing rules"));
+  assert.match(list, /^- spending money or signing up for a paid service;$/m);
 });

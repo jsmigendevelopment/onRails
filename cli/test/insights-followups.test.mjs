@@ -1,5 +1,6 @@
 // Run-cost record follow-ups (#424, from the review of #420): a send-back needs an outcome, a text field may hold a
-// line separator, and the skills quote a usage_from with spaces and name every send-back reason.
+// line separator, a quoted value with spaces survives, and the skills name every send-back reason. #1098 retired the
+// usage reading these tests first used: `ended` (text that is no time stays valid) and `model_from` carry the checks now.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -14,11 +15,11 @@ import { JOB, ME, ME_ID, SHA, record, records, run as runWriter, setup } from ".
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const WRITER = join(REPO, ".agents/skills/coordinate/scripts/insights.mjs");
 const read = (path) => readFileSync(join(REPO, ".agents/skills", path), "utf8");
-const SPACED = "get_session: no usage percentage";
+const SPACED = "get_session: no effort shown";
 const SEPARATORS = [" ", " "];
 const FAKE = {
   n: "40", issue: "12", pr: "40", sha: SHA, model: "opus", effort: "low", tool: "codex",
-  "usage-before": "unknown", "usage-after": "unknown", "usage-from": `"${SPACED}"`, started: "2026-11-27T14:20:00Z",
+  started: "2026-11-27T14:20:00Z",
 };
 
 function repo() {
@@ -57,9 +58,9 @@ test("AC-424-2: WHEN a text field holds U+2028 or U+2029 THEN the line round-tri
   const dir = repo();
   for (const sep of SEPARATORS) {
     const from = `status${sep}line`;
-    const r = writer(dir, ["line", "job", "outcome=finished", "usage_before=41%", "usage_after=44%", `usage_from=${from}`]);
+    const r = writer(dir, ["line", "job", "outcome=finished", `ended=${from}`]);
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(parseLine(r.stdout)?.usage_from, from, JSON.stringify(sep));
+    assert.equal(parseLine(r.stdout)?.ended, from, JSON.stringify(sep));
   }
 });
 
@@ -78,13 +79,13 @@ test("AC-424-2: WHEN a note's text holds a line separator THEN write keeps it in
 test("AC-424-2: WHEN a reviewer's comment line holds a line separator THEN harvest writes the record", unixOnly, () => {
   for (const sep of SEPARATORS) {
     const { dir } = setup();
-    const job = record("job", { outcome: "pass", usage_before: "unknown", usage_after: "unknown", usage_from: `a${sep}b` });
+    const job = record("job", { outcome: "pass", ended: `a${sep}b` });
     assert.deepEqual(validate(job), []);
     const comments = [{ id: 3, user: { login: ME, id: ME_ID }, body: `Verdict\n${toLine(job)}\nRun: x\n` }];
     const r = runWriter(dir, ["harvest", "--pr", "40", "--repo", "acme/app"], { "repos/acme/app/issues/40/comments": comments });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.stderr, "", "nothing skipped");
-    assert.ok(Object.values(records(dir)).some((rec) => rec.usage_from === `a${sep}b`), JSON.stringify(sep));
+    assert.ok(Object.values(records(dir)).some((rec) => rec.ended === `a${sep}b`), JSON.stringify(sep));
   }
 });
 
@@ -100,26 +101,12 @@ test("AC-424-2: WHEN a comment opens an insights line and never closes it THEN h
   assert.doesNotMatch(r.stderr, /comment 9/);
 });
 
-test("AC-424-3: WHEN each skill's job line is run with a usage_from that has spaces, as the skill writes it THEN the writer exits 0 and keeps the words", () => {
-  const ends = {
-    "pr-review": read("pr-review/SKILL.md"), qa: read("qa/SKILL.md"), "pr-security": read("pr-security/SKILL.md"),
-    build: read("build/SKILL.md"),
-  };
-  for (const [name, text] of Object.entries(ends)) {
-    assert.match(text, /`<usage-from>` says where you read it, or where you looked \(quote it if it has spaces\)/, `${name}: says to quote usage_from`);
-    const pick = name === "build" ? (c) => c.startsWith("write job ") && c.includes("usage_after=") : (c) => c.startsWith("line job ");
-    const [cmd] = commands(text, pick);
-    assert.ok(cmd, `${name}: no job command`);
-    const r = writer(repo(), words(cmd));
-    assert.equal(r.status, 0, `${name}: ${r.stderr}`);
-    const rec = r.stdout.startsWith("<!--") ? parseLine(r.stdout) : JSON.parse(readFileSync(r.stdout.trim(), "utf8"));
-    assert.equal(rec.usage_from, SPACED, name);
-  }
-});
-
-test("AC-424-3: WHEN references/insights.md shows a job line with a usage_from that has spaces THEN the value is quoted", () => {
+test("AC-424-3: WHEN references/insights.md shows a job line with a model_from that has spaces THEN the value is quoted, and the writer keeps the words", () => {
   const example = read("coordinate/references/insights.md").split("\n").find((l) => l.startsWith("insights.mjs line job"));
-  assert.match(example, /usage_from="[^"]* [^"]*"/);
+  assert.match(example, /model_from="[^"]* [^"]*"/);
+  const r = writer(repo(), ["line", ...words(example.replace(/^insights\.mjs line /, "").replace("<40 hex>", SHA))]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(parseLine(r.stdout)?.model_from, SPACED);
 });
 
 test("#424: qa's send-back covers the access test and the error and empty states, and pr-security words review-must as pr-review does", () => {

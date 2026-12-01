@@ -1,5 +1,5 @@
 // The numbers `npx onrails insights` prints (#339, part of #281): review rejections per skill, model and effort, fix
-// rounds to merge, wasted check runs and flaky tests, and time and usage per merged pull request. Pure: records in,
+// rounds to merge, wasted check runs and flaky tests, and time per merged pull request. Pure: records in,
 // numbers out. A number no record holds is null, which the report prints as `unknown`, never an estimate.
 import { minutes } from "./insights-record.mjs";
 

@@ -96,7 +96,7 @@ Usage:
                                           merge. --all reads every onRails repo under a folder (3 levels)
   npx onrails insights --week [<yyyy-Www>] [dir]
                                           print a week's report from the insights records (last full
-                                          week by default): runs, send-backs, sizes, escalations, usage
+                                          week by default): runs, send-backs, sizes, escalations
   npx onrails runs --pr <n> [--brief] | --issue <n> | --day <yyyy-mm-dd> [dir]
                                           print which model did which job, oldest first: model, effort
                                           and time for each run. --brief prints one line for /back
