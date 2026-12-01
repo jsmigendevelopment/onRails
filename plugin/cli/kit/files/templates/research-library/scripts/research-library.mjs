@@ -194,11 +194,21 @@ export function personalValues(toml) {
   return found;
 }
 
-/** A profile fit for a project: [research] library and library_path, and [me] input (#457), replaced by a comment. */
+// [writing] default_voice names the owner's own voice (#1111), so a copy into a project, maybe a client's, never
+// carries it. Every spelling goes: a quoted table or key, and at the top level a dotted key or an inline table.
+const WRITING_TABLE = /^(?:writing|"writing"|'writing')$/;
+const VOICE_KEY = /^\s*(?:default_voice|"default_voice"|'default_voice')\s*=/;
+const WRITING_KEY = /^\s*(?:writing|"writing"|'writing')\s*[.=]/;
+export const VOICE_NOTE = "default_voice: not copied from your personal profile; set it per project";
+const voiceLine = (l) => (WRITING_TABLE.test(l.section) && VOICE_KEY.test(l.line))
+  || (l.section === "" && (VOICE_KEY.test(l.line) || WRITING_KEY.test(l.line)));
+
+/** A profile fit for a project: [research] library and library_path, [me] input (#457) and [writing] default_voice
+ * (#1111) replaced by a comment. */
 export function stripPersonal(toml) {
   const personal = (l) => (l.section === "research" && PERSONAL_KEYS.includes(l.key)) || (l.section === "me" && l.key === "input");
   return tomlLines(toml)
-    .map((l) => (personal(l) ? `# ${l.key}: ${PERSONAL_NOTE}` : l.line))
+    .map((l) => (voiceLine(l) ? `# ${VOICE_NOTE}` : personal(l) ? `# ${l.key}: ${PERSONAL_NOTE}` : l.line))
     .join("\n");
 }
 
