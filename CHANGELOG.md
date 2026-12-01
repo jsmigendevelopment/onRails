@@ -7,6 +7,12 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 ### Fixed
 
 - The unattended identity override on Full applies only to the verified GitHub repository owner and requires `gh` on PATH to match the trusted executable (#1124).
+- The command guard requires `-q` or `--disable` first when curl could read a startup config (#1053).
+- The command guard checks curl's startup config locations and allows ordinary fetches through symlinked parent directories when the config is absent (#1053).
+- Curl guard tests treat startup configs as absent when a parent is a dangling symlink or a regular file (#1053).
+- The command guard allows ordinary curl fetches when the account lookup fails and no startup config is found in the remaining locations (#1053).
+- The curl startup-config fixture applies only to the curl-specific guard tests (#1053).
+- The curl startup-config tests load their Node preloads from temporary files so the kit passes its suspicious-code scan (#1053).
 - The unattended GitHub identity check recognizes the installed Windows `gh.exe` through Windows and Git Bash PATH spellings and refuses earlier substitutes (#1102).
 - The Windows GitHub identity check ignores PATH entries after the first `gh` match, so a trailing semicolon no longer blocks the trusted installation (#1102).
 
