@@ -82,6 +82,37 @@ test("denySet: [me] name and GitHub owner from docs/profile.toml, else from the 
   assert.equal(kindOf(fallback, "varga-dev"), "profile");
 });
 
+test("AC-1125-1: WHEN the project profile has only [identity] THEN the home name is denied", () => {
+  const dir = repo({ "docs/profile.toml": '[identity]\ninput = "voice"\n' });
+  const home = tmp("onrails-home-");
+  put(home, ".onrails/profile.toml", '[me]\nname = "Pim Varga"\n');
+  const set = denySet(dir, { home });
+  assert.equal(kindOf(set, "pim"), "profile");
+  assert.equal(kindOf(set, "varga"), "profile");
+});
+
+test("AC-1125-2: WHEN both profiles set [me] name THEN both names are denied", () => {
+  const dir = repo({ "docs/profile.toml": '[me]\nname = "Odile Brask"\n' });
+  const home = tmp("onrails-home-");
+  put(home, ".onrails/profile.toml", '[me]\nname = "Pim Varga"\ngithub_owner = "varga-dev"\n');
+  const set = denySet(dir, { home });
+  for (const term of ["odile", "brask", "pim", "varga", "varga-dev"]) {
+    assert.equal(kindOf(set, term), "profile", term);
+  }
+});
+
+test("AC-1125-3: WHEN there is no project profile THEN the home-only deny set is unchanged", () => {
+  const dir = tmp("onrails-deny-");
+  git(dir, ["init", "-q"]);
+  const home = tmp("onrails-home-");
+  put(home, ".onrails/profile.toml", '[me]\nname = "Pim Varga"\ngithub_owner = "vargalab"\n');
+  assert.deepEqual(denySet(dir, { home }), new Map([
+    ["pim", "profile"],
+    ["varga", "profile"],
+    ["vargalab", "profile"],
+  ]));
+});
+
 test("denySet: git log author names, and each email's local part and domain", () => {
   const dir = repo({ "a.txt": "x\n" }, { author: { name: "Juno Castellan", email: "juno.c@fernway.dev" } });
   git(dir, ["commit", "-q", "--allow-empty", "-m", "bump"], { name: "dependabot[bot]", email: "bot@example.com" });

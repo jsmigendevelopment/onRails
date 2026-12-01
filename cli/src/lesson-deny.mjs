@@ -127,13 +127,16 @@ function docTerms(read, add) {
   }
 }
 
-// [me] name and github_owner from the project's profile, else the person's own.
+// Read the project's [me] terms first and keep the home terms too, so an override cannot expose a private name.
 function profileTerms(read, home, add) {
-  const text = read.text("docs/profile.toml") || reader(homeDir(home), { anywhere: true }).text("profile.toml");
-  const me = /^\[me\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text)?.[1] ?? "";
-  for (const key of ["name", "github_owner"]) {
-    const value = new RegExp(`^\\s*${key}\\s*=\\s*"([^"]*)"`, "m").exec(me)?.[1] ?? "";
-    for (const word of value.split(/\s+/)) add(word, "profile");
+  const project = read.text("docs/profile.toml");
+  const personal = reader(homeDir(home), { anywhere: true }).text("profile.toml");
+  for (const text of [project, personal]) {
+    const me = /^\[me\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text)?.[1] ?? "";
+    for (const key of ["name", "github_owner"]) {
+      const value = new RegExp(`^\\s*${key}\\s*=\\s*"([^"]*)"`, "m").exec(me)?.[1] ?? "";
+      for (const word of value.split(/\s+/)) add(word, "profile");
+    }
   }
 }
 
