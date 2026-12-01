@@ -6,6 +6,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- The unattended identity override on Full applies only to the verified GitHub repository owner and requires `gh` on PATH to match the trusted executable (#1124).
 - The unattended GitHub identity check recognizes the installed Windows `gh.exe` through Windows and Git Bash PATH spellings and refuses earlier substitutes (#1102).
 - The Windows GitHub identity check ignores PATH entries after the first `gh` match, so a trailing semicolon no longer blocks the trusted installation (#1102).
 

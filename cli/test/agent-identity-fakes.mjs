@@ -12,7 +12,9 @@ export const guide = ".agents/skills/secrets/references/agent-identity.md";
 export const auth = (body, headers = "", status = "200 OK") =>
   `HTTP/2.0 ${status}\r\nContent-Type: application/json\r\n${headers}\r\n${JSON.stringify(body)}\n`;
 export const person = { login: "loop-agent" };
-export const broad = auth(person, "X-OAuth-Scopes: read:org, repo\r\n");
+const broadScopes = "X-OAuth-Scopes: read:org, repo\r\n";
+export const broad = auth(person, broadScopes);
+const broadOwner = auth({ login: "acme" }, broadScopes);
 const stack = (level) => `## Automation level\n\n- **Level:** ${level}\n`;
 
 export function capture(file, args, cwd, env) {
@@ -28,7 +30,7 @@ export function capture(file, args, cwd, env) {
   }
 }
 
-export function fixture({ user = broad, installation, delay = 0, userCode = 0, extraError = "", remote = "https://github.com/Acme/project.git",
+export function fixture({ user = broadOwner, installation, delay = 0, userCode = 0, extraError = "", remote = "https://github.com/Acme/project.git",
   level = "full", profile, extraEnv = {} } = {}) {
   const root = tmp(), bin = join(root, "bin"), dir = join(root, "project"), here = join(root, "terminal");
   put(dir, "docs/stack.md", stack(level));
