@@ -83,6 +83,30 @@ Compare the same input on current main and the exact head. A worse result on the
 
 File every other finding as a new issue at the parent issue's priority. Link each new issue in the verdict. Approve when there are only follow-up findings.
 
+**Normal-lane merge rule.** Apply mandatory stops first, including critical findings and a failed required guard. A mandatory stop follows its existing route. Keep every check above. Outside those stops, mark a finding **must fix** only in one of these categories:
+
+- **Regression** (`regression`). Compare the same input on current main and the exact head. Name both revisions and show what got worse.
+- **Bypass of the change's claim** (`claim-bypass`). Name the trusted title, AC or explicit requirement and show a reachable counterexample on the head.
+- **AC without a real test** (`ac-without-real-test`). Name the `auto` AC and point to the missing test or an assertion that would pass with the promised behaviour broken.
+- **Weakened test** (`weakened-test`). Show a value that used to fail and now passes. A raised time or CPU limit always counts as weakening unless the trusted issue changes the promised budget.
+- **Broken check** (`broken-check`). Name the required check and the exact head. Give the observed failure and establish its cause.
+
+Give each **must fix** its category, file and line or missing AC ID, expected and actual results, and evidence. For a mandatory stop, name the stop in place of a category. Mark every other finding **nice to have**. File a follow-up at the parent issue's priority or link an existing issue for each one. Approve when there are only follow-ups.
+
+In the normal lane, start each numbered finding with `1. **must fix**` or `1. **nice to have**`, using its number in order. Link each follow-up on its finding. Add `findings=<JSON array>` to the `line review` command below, in that same order. Use `[]` when there are no findings.
+
+- A must-fix entry has `severity: "must fix"`, `category` from the list above, `location` as `path:line` or an AC ID, and `expected`, `actual` and `evidence` as text.
+- For a mandatory stop, use `stop` in place of `category`. Use `critical-finding`, `failed-required-guard`, `unreadable-hidden-code`, `invalid-suspicious-code-allow-review`, `sandbox-violation` or `always-stop-item`.
+- A follow-up entry has `severity: "nice to have"` and `follow_up` with the issue number (`#123`) or URL.
+
+Save the finished comment to `verdict.md`. Before posting, run this command with `FULL_HEAD_SHA` replaced by the full reviewed commit SHA.
+
+```sh
+node .agents/skills/coordinate/scripts/insights.mjs check-review --sha FULL_HEAD_SHA < verdict.md
+```
+
+**Done when** the check exits 0. Fix a rejected verdict on the same head. The builder spends zero rounds on a verdict correction.
+
 Post **one comment** on the pull request. Don't use GitHub's approve button: the builder and you usually share one account, and GitHub won't let an author approve their own pull request.
 - The first line is `Code review: approve @ <commit sha>` or `Code review: request changes @ <commit sha>`.
 - The second line is `Needs the person: yes` or `no`, with the reason. Below Full, it's yes when the lane, the risk dial or the automation level in `docs/stack.md` says the person merges it (the more careful one wins), or when the diff touches the instruction files. On Full it's no, whatever the lane or the risk dial: the dial adds reviews there, never a person, and the weakening review stands in for the instruction files (#103). The one yes on Full is a diff that touches an always-stop item (real data, production), which waits for the person at every level (rule 16). It's never yes because you'd like a second opinion.

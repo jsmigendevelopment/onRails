@@ -61,7 +61,9 @@ export const KINDS = {
     commands: list(true, "object"), failed_step: { type: "str", req: false, nullable: true }, flaky_rerun: bool(false),
     state: str(false, ["success", "failure"]), fence: str(false),
   },
-  review: { round: int(), verdict: str(true, ["pass", "changes"]), must: int(), nice: int(), categories: list(false) },
+  review: { round: int(), verdict: str(true, ["pass", "changes"]), must: int(), nice: int(), categories: list(false),
+    findings: list(false, "object"),
+  },
   "fix-round": { round: int(), fixed: int() },
   ask: {
     rule: { type: "str", req: true, pattern: RULE, hint: "<path>:<line>, hook:<event> or missing" },
@@ -211,6 +213,51 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 /** Next line, line separator, paragraph separator: not in CONTROL, but some viewers break a line at them (#513). Text fields keep them. */
 const LINE_BREAK = /[\u0085\u2028\u2029]/;
 
+const BLOCKER_CATEGORIES = ["regression", "claim-bypass", "ac-without-real-test", "weakened-test", "broken-check"];
+const MANDATORY_STOPS = [
+  "critical-finding", "failed-required-guard", "unreadable-hidden-code", "invalid-suspicious-code-allow-review",
+  "sandbox-violation", "always-stop-item",
+];
+const FINDING_LOCATION = /^(?:AC-[1-9]\d*-[1-9]\d*|.+:[1-9]\d*)$/;
+const FOLLOW_UP = /^(?:#[1-9]\d*|https:\/\/[^/\s]+\/[^/\s]+\/[^/\s]+\/issues\/[1-9]\d*)$/;
+
+function findingProblem(finding) {
+  if (!finding || typeof finding !== "object" || Array.isArray(finding)) return "must be an object";
+  if (finding.severity === "nice to have") {
+    if (finding.stop !== undefined) return "a mandatory stop must be marked must fix";
+    return typeof finding.follow_up === "string" && FOLLOW_UP.test(finding.follow_up)
+      ? null : "follow_up must link an issue by number (#123) or URL";
+  }
+  if (finding.severity !== "must fix") return 'severity must be "must fix" or "nice to have"';
+  if (finding.stop !== undefined) {
+    if (!MANDATORY_STOPS.includes(finding.stop)) return `stop must be one of ${MANDATORY_STOPS.join(", ")}`;
+  } else if (!BLOCKER_CATEGORIES.includes(finding.category)) {
+    return `category must be one of ${BLOCKER_CATEGORIES.join(", ")}`;
+  }
+  if (typeof finding.location !== "string" || !FINDING_LOCATION.test(finding.location)) {
+    return "location must name a file and line or the missing AC ID";
+  }
+  for (const field of ["expected", "actual", "evidence"]) {
+    if (typeof finding[field] !== "string" || !finding[field].trim()) return `${field} is required`;
+  }
+  return null;
+}
+
+function reviewProblems(record) {
+  const errors = [];
+  let must = 0;
+  let nice = 0;
+  for (const [index, finding] of record.findings.entries()) {
+    const problem = findingProblem(finding);
+    if (problem) errors.push(`finding ${index + 1}: ${problem}`);
+    if (finding?.severity === "must fix") must++;
+    if (finding?.severity === "nice to have") nice++;
+  }
+  if (record.must !== must || record.nice !== nice) errors.push("findings: counts must match must and nice");
+  if (record.verdict !== (must ? "changes" : "pass")) errors.push("verdict: request changes exactly when there is a must-fix finding");
+  return errors;
+}
+
 /** The problems with a record, each starting with the field's name. An empty list means it is valid. */
 export function validate(record) {
   if (!record || typeof record !== "object" || Array.isArray(record)) return ["record: must be an object"];
@@ -245,6 +292,7 @@ export function validate(record) {
   if (record.kind === "job") errors.push(...jobProblems(record));
   if (record.kind === "job" && record.lines !== undefined) errors.push(...sizeProblems(record));
   if (record.kind === "ask") errors.push(...askProblems(record));
+  if (record.kind === "review" && Array.isArray(record.findings)) errors.push(...reviewProblems(record));
   if (record.kind === "note" && !board && record.kind_of !== "went-right" && !(Array.isArray(record.links) && record.links.length)) {
     errors.push("links: required unless kind_of is went-right");
   }

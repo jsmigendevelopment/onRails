@@ -26,6 +26,10 @@
 //       batches (#748): insights-land.mjs says how. Another flag exits 2 with the usage, before any git or API call.
 // harvest and land exit 2 on a usage, git or API error.
 //
+// Before acting on a normal-lane verdict (#1177):
+//   check-review --sha <sha>   reads the trusted verdict comment from stdin, checks its findings and exact head.
+//       Exit 1 returns the verdict to the reviewer. Exit 2 is a usage error.
+//
 // The merge step's records (#333), after a harvest, in the same checkout:
 //   has-records --pr <n> --sha <sha>   exit 0 when docs/insights/ holds a job, a check and a review record whose pr
 //       is <n> and whose sha is <sha>, each a file land would land as it is; board records and the size check's own job (#427) don't count. Presence, not
@@ -45,10 +49,10 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileS
 import { join } from "node:path";
 import { gh, pages } from "./agent-files.mjs";
 import { carry, heldRecords, kindsAt, save } from "./insights-carry.mjs";
-import { LAND_USAGE, canonical, checkoutAt, land, ownAccount, parseLand, recordProblem } from "./insights-land.mjs";
+import { CAP, LAND_USAGE, canonical, checkoutAt, land, ownAccount, parseLand, recordProblem } from "./insights-land.mjs";
 import { ASK_FILE, KINDS, LINE_START, VERSION, coerce, dayFolder, fileName, parseLine, runLine, toLine, validate, writeProblems } from "./insights-record.mjs";
 
-const USAGE = "usage: insights.mjs write|line <kind> key=value ... | harvest --pr <n> --repo <owner>/<name> | land [--now] [--repo <owner>/<name>] | land --verify <pr> [--repo <owner>/<name>] | has-records --pr <n> --sha <sha> | has-records --issue <n> --sha <sha> | carry --pr <n> --from <sha> --to <sha>";
+const USAGE = "usage: insights.mjs write|line <kind> key=value ... | harvest --pr <n> --repo <owner>/<name> | land [--now] [--repo <owner>/<name>] | land --verify <pr> [--repo <owner>/<name>] | has-records --pr <n> --sha <sha> | has-records --issue <n> --sha <sha> | check-review --sha <sha> < <verdict file> | carry --pr <n> --from <sha> --to <sha>";
 // [^\r\n], not ".": a dot stops at U+2028 and U+2029, so a valid line holding one was skipped without a word (#424).
 const LINE = /<!-- onrails-insights ([^\r\n]*?) -->/g;
 
@@ -229,9 +233,56 @@ function checkProblem(body, record) {
   return record.state === state ? null : `Checks: ${verdict[1]} doesn't match the record's state ${record.state}`;
 }
 
+/** Why a normal-lane verdict and its review record disagree, or null. */
+function reviewCommentProblem(body, record) {
+  const first = body.split(/\r?\n/, 1)[0];
+  const verdict = REVIEWED.exec(first);
+  if (!verdict || verdict[1] !== record.sha) return "the Code review: line must name the reviewed head";
+  const result = first.startsWith("Code review: approve ") ? "pass" : "changes";
+  if (result !== record.verdict) return "the Code review: line and review record disagree";
+  const summaries = [...body.matchAll(/^(\d+)\. \*\*(must fix|nice to have)\*\*(?:[ \t]|$)/gm)];
+  for (const [index, finding] of record.findings.entries()) {
+    const summary = summaries[index];
+    if (summary?.[1] !== String(index + 1) || summary[2] !== finding.severity) {
+      return `finding ${index + 1}: the numbered finding and review record must match`;
+    }
+  }
+  if (summaries.length > record.findings.length) return `finding ${record.findings.length + 1}: missing from the review record`;
+  return null;
+}
+
+function checkReview(args) {
+  const sha = args[1];
+  if (args.length !== 2 || args[0] !== "--sha" || !/^[0-9a-f]{40}$/.test(sha ?? "")) {
+    fail(2, "usage: insights.mjs check-review --sha <full head sha> < <verdict file>");
+  }
+  const body = readFileSync(0, "utf8");
+  let reviews;
+  try {
+    reviews = [...body.matchAll(LINE)].map(([, json]) => JSON.parse(json)).filter((r) => r?.kind === "review");
+  } catch {
+    fail(1, "the verdict has an insights line that isn't JSON");
+  }
+  if (reviews.length !== 1) fail(1, "the verdict needs exactly one review record");
+  const [record] = reviews;
+  const errors = validate(record);
+  if (record.findings === undefined) errors.push("findings: required on a normal-lane verdict");
+  if (record.sha !== sha) errors.push(`sha: the review record must name head ${sha}`);
+  if (record.source === "board") errors.push("source: a board record cannot stand in for the verdict");
+  if (Buffer.byteLength(canonical(record)) > CAP) errors.push(`review record exceeds ${CAP} bytes`);
+  if (errors.length) fail(1, errors.join("\ninsights: "));
+  const problem = reviewCommentProblem(body, record);
+  if (problem) fail(1, problem);
+  process.stdout.write(`Normal-lane verdict checked @ ${sha}\n`);
+}
+
 /** Why a parsed, valid record from #pr's comment `body` can't be kept, or what keep() says. */
 function harvestOne(root, record, pr, body) {
   if (record.pr != null && record.pr !== Number(pr)) return { why: `pr: ${record.pr} isn't #${pr}` };
+  if (record.kind === "review" && record.findings !== undefined) {
+    const problem = reviewCommentProblem(body, record);
+    if (problem) return { why: `review line: ${problem}` };
+  }
   const problem = record.kind === "check" ? checkProblem(body, record) : null;
   return problem ? { why: `check line: ${problem}` } : keep(root, record);
 }
@@ -309,6 +360,7 @@ function hasRecords(args) {
 const [cmd, ...rest] = process.argv.slice(2);
 if (cmd === "write" || cmd === "line") writeOrLine(cmd, rest[0], rest.slice(1));
 else if (cmd === "has-records") hasRecords(rest);
+else if (cmd === "check-review") checkReview(rest);
 else if (cmd === "land" && !parseLand(rest)) fail(2, LAND_USAGE);
 else if (cmd === "harvest" || cmd === "land" || cmd === "carry") {
   try {

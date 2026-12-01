@@ -51,6 +51,8 @@ Numbers (#411):
 | `gate` | **pass**, **issues_done**, **hours_to_ready** |
 | `note` | **kind_of** (`went-right`, `went-wrong`, `look-again`), **belongs** (`project`, `kit`, `tool`), **text**, links (record file names; required unless `went-right`) |
 
+Normal-lane review records carry a `findings` array in comment order. Each entry follows the format in `pr-review`, "Normal-lane merge rule". The writer and readers validate every entry when the field is present. Earlier records without the field still parse. Use `check-review --sha <sha>` with the full verdict comment on stdin to require the field and match the entries to the numbered verdict findings on that head.
+
 ## Stops, waits and asks (#334)
 
 - **The ask.** `notify.mjs` writes the first record after it decides the ping, from both ways in. `--rule <path>:<line>` names what made the agent stop, and `rule_ok` says whether that line is in a file inside the repo. No `--rule`: `rule: "missing"`. A hook writes `hook:<event>` (`hook:Notification` for a permission prompt). `full_should_prevent` is true on Full unless `--always-stop` was passed. No writer in the repo, or a failed write: the ping is unchanged, and the JSON says why under `record`.
