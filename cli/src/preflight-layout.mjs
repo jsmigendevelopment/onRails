@@ -1,72 +1,11 @@
 // Preflight's repo layout (#182): which folders are this repository, read the way the system and git read them, and
 // the PATH and temp folders the probes get before the read, outside all of them. Nothing here runs git.
 // The master copy is scripts/preflight-layout.mjs in the kit; sync-skills.mjs copies it next to each preflight.mjs.
-import { lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { lstatSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { notOwnFolder, othersCanSwapIn, othersCanWrite } from "./preflight-owner.mjs";
-
-/** Something about the layout can't be read or isn't what git writes: the caller fails closed. */
-class Unknown extends Error {}
-const unknown = (path, why) => new Unknown(`${path}: ${why?.code ?? why}`);
-// Nothing at that path: no file there, or a file where a folder was expected.
-const GONE = new Set(["ENOENT", "ENOTDIR"]);
-
-/** True when something is at path (a symlink is not followed); false when nothing is. Any other error is Unknown. */
-function there(path) {
-  try {
-    lstatSync(path);
-    return true;
-  } catch (error) {
-    if (GONE.has(error.code)) return false;
-    throw unknown(path, error);
-  }
-}
-
-// Node's resolve() and join() fold ".." as text, and realpathSync does too before it follows symlinks; the system and
-// git follow a symlink first. So a path git reads is joined as plain text and resolved with realpathSync.native.
-/** The system's real path of path, or null when nothing is there. Any other error is Unknown. */
-function realOrNone(path) {
-  try {
-    return realpathSync.native(path);
-  } catch (error) {
-    if (GONE.has(error.code)) return null;
-    throw unknown(path, error);
-  }
-}
-function realOf(path) {
-  const real = realOrNone(path);
-  if (!real) throw unknown(path, "not there");
-  return real;
-}
-function isDir(path) {
-  try {
-    return statSync(path).isDirectory();
-  } catch (error) {
-    throw unknown(path, error);
-  }
-}
-/** value read from a file in folder, as git joins it: unfolded. */
-const from = (folder, value) => (isAbsolute(value) ? value : `${folder}${sep}${value}`);
-
-/**
- * A one-line file git wrote (a .git file, commondir, a worktree's gitdir) without its line end, or null when there is
- * none. Git drops only the line end: a value with any other space at either end, an empty one, or an odd file is Unknown.
- */
-function record(path) {
-  if (!there(path)) return null;
-  let text;
-  try {
-    const stat = statSync(path);
-    if (!stat.isFile() || stat.size > 4096) throw new Error("not a small file");
-    text = readFileSync(path, "utf8");
-  } catch (error) {
-    throw unknown(path, error);
-  }
-  const value = text.replace(/[\r\n]+$/, "");
-  if (!value || /^\s|\s$|[\r\n\0]/.test(value)) throw unknown(path, "a value git would read another way");
-  return value;
-}
+import { from, isDir, realOf, realOrNone, record, there, Unknown, unknown } from "./preflight-paths.mjs";
 
 /** The git folder of the checkout in the real folder top, as the system resolves it, or null when git finds none there. */
 function gitDirOf(top) {

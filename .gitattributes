@@ -17,6 +17,7 @@ cli/README.md linguist-generated
 .agents/skills/ask/scripts/preflight-network.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-output.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-owner.mjs linguist-generated
+.agents/skills/ask/scripts/preflight-paths.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-spawn.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-sys.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-versions.mjs linguist-generated
@@ -61,6 +62,7 @@ cli/src/preflight-layout.mjs linguist-generated
 cli/src/preflight-network.mjs linguist-generated
 cli/src/preflight-output.mjs linguist-generated
 cli/src/preflight-owner.mjs linguist-generated
+cli/src/preflight-paths.mjs linguist-generated
 cli/src/preflight-spawn.mjs linguist-generated
 cli/src/preflight-sys.mjs linguist-generated
 cli/src/preflight-versions.mjs linguist-generated
