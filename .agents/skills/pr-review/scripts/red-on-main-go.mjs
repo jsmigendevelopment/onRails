@@ -2,8 +2,9 @@
 export const GO_TEST_FILE = /_test\.go$/;
 const TEST_NAME = /^Test(?:$|[^\p{Ll}])/u;
 const AC_FUNCTION = /^TestAC_(\d+)_(\d+)_/;
-const AC_TITLE = /\bAC-(\d+)-(\d+)\b/;
-const TOKENS = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[^\r\n]|[^"\\\r\n])*"|`[^`]*`|'(?:\\[^\r\n]|[^'\\\r\n])*'|[\p{L}_][\p{L}\p{Nd}_]*|[^\s]/gu;
+const AC_TITLE = /\bAC-\d+-\d+\b/g;
+const IDENT = /^[\p{L}_][\p{L}\p{Nd}_]*$/u;
+const TOKENS = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[^\r\n]|[^"\\\r\n])*"|`[^`]*`|'(?:\\[^\r\n]|[^'\\\r\n])*'|[\p{L}_][\p{L}\p{Nd}_]*|\+\+|--|[^\s]/gu;
 const ESCAPES = { a: "\x07", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v" };
 
 // Go's interpreted strings can contain raw bytes as well as Unicode code points.
@@ -43,59 +44,133 @@ function testParam(tokens, start) {
   return tokens[i] === ")" && tokens[i + 1] === "{" ? { receiver, brace: i + 1 } : null;
 }
 
-function subtest(tokens, i, scopes) {
-  if (tokens[i - 1] === "." || tokens[i + 1] !== "." || tokens[i + 2] !== "Run" || tokens[i + 3] !== "(") return null;
-  const parent = scopes.findLast((scope) => scope.receiver && scope.receiver === tokens[i]);
-  if (!parent) return null;
-  const title = literal(tokens[i + 4]);
-  if (title === null || tokens[i + 5] !== ",") return { dynamic: parent.name };
-  const name = `${parent.name}/${goName(title) || "#00"}`;
-  const param = tokens[i + 6] === "func" ? testParam(tokens, i + 7) : null;
-  return { ...param, name, ac: AC_TITLE.exec(title), parent };
+// Find the comma at the end of the name expression without treating a call's own arguments as the callback.
+function nameEnd(tokens, start) {
+  let depth = 0;
+  for (let i = start; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token === "," && depth === 0) return i;
+    if (token === "(" || token === "[" || token === "{") depth++;
+    if (token === ")" || token === "]" || token === "}") depth--;
+    if (depth < 0) break;
+  }
+  return start;
 }
 
-/** Test names are scoped to their Go functions and the enclosing literal Run callbacks. */
+const idsIn = (title) => [...(title ?? "").matchAll(AC_TITLE)].map(([id]) => id);
+
+// These literals can identify a computed title for the report, but cannot prove its runtime name.
+function titleHints(tokens) {
+  const hints = new Map();
+  for (let i = 1; i < tokens.length; i++) {
+    if (tokens[i] !== "=") continue;
+    const variable = tokens[i - (tokens[i - 1] === ":" ? 2 : 1)];
+    const ids = idsIn(literal(tokens[i + 1]));
+    if (IDENT.test(variable ?? "") && ids.length) hints.set(variable, [...(hints.get(variable) ?? []), ...ids]);
+  }
+  return hints;
+}
+
+function subtest(tokens, i, parent, direct, hints) {
+  if (tokens[i + 1] !== "." || tokens[i + 2] !== "Run" || tokens[i + 3] !== "(") return null;
+  const start = i + 4;
+  const end = nameEnd(tokens, start);
+  const title = end === start + 1 ? literal(tokens[start]) : null;
+  const ids = title !== null ? idsIn(title) :
+    [...new Set(tokens.slice(start, end).flatMap((token) => [...idsIn(literal(token)), ...(hints.get(token) ?? [])]))];
+  const name = title === null ? null : goName(title) || "#00";
+  let reason;
+  if (title === null) reason = "non-literal Go subtest name";
+  else if (!parent) reason = "Go subtest is inside an unresolved callback";
+  else if (tokens[i] !== parent.receiver || tokens[i - 1] === ".") reason = "Run receiver is not the test parameter";
+  else if (!direct) reason = "Run is not called directly in the test or its literal callback";
+  const param = !reason && tokens[end + 1] === "func" ? testParam(tokens, end + 2) : null;
+  return {
+    ...param, ids, parent, reason,
+    name: parent && name !== null ? `${parent.name}/${name}` : name,
+    opaque: !reason && !param,
+    paramIndex: param ? end + 3 : -1,
+  };
+}
+
+function describe(target, counts, uncertain, opaque) {
+  for (let scope = target; scope; scope = scope.parent) {
+    if (scope.reason) return scope.reason;
+    // A sibling with the same name or Go's repeated-name suffix can take this match.
+    const suffix = /#(?:\d{2}|[1-9]\d{2,})$/.exec(scope.name);
+    if (counts.get(scope.name) > 1 || (suffix && counts.has(scope.name.slice(0, suffix.index)))) {
+      return `duplicate Go subtest name: ${scope.name}`;
+    }
+    const why = scope.parent && uncertain.get(scope.parent);
+    if (why) return why;
+  }
+  if (target.parent && opaque.some((name) => target.name.startsWith(name + "/"))) {
+    return "Go subtest name may be taken by an unresolved callback";
+  }
+  return null;
+}
+
+// A standalone call starts after a block opens or after Go inserts or reads a semicolon.
+function startsStatement(text, lexed, i) {
+  const prev = lexed[i - 1]?.[0];
+  if (prev === "{" || prev === ";") return true;
+  if (!prev) return false;
+  const terminates = IDENT.test(prev) || /^[0-9"`']/.test(prev) || [")", "]", "}", "++", "--"].includes(prev);
+  return terminates && text.slice(lexed[i - 1].index + prev.length, lexed[i].index).includes("\n");
+}
+
+/** Finds test names and preserves ACs whose exact Go names cannot be established. */
 export function goTests(text) {
-  const tokens = Array.from(text.matchAll(TOKENS), ([value]) => value).filter((value) => !value.startsWith("//") && !value.startsWith("/*"));
+  const lexed = [...text.matchAll(TOKENS)].filter(([value]) => !value.startsWith("//") && !value.startsWith("/*"));
+  const tokens = lexed.map(([value]) => value);
+  const hints = titleHints(tokens);
   const scopes = [];
   const found = [];
   const counts = new Map();
   const opens = new Map();
-  const dynamic = new Set();
+  const parameters = new Set();
+  const uncertain = new Map();
+  const opaque = [];
   let depth = 0;
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
+    const parent = scopes.at(-1);
     let target;
     if (depth === 0 && token === "func" && TEST_NAME.test(tokens[i + 1] ?? "")) {
       const name = tokens[i + 1];
       const param = testParam(tokens, i + 2);
-      if (param) target = { ...param, name, ac: AC_FUNCTION.exec(name) };
-    } else if (scopes.length) {
-      target = subtest(tokens, i, scopes);
+      const ac = AC_FUNCTION.exec(name);
+      if (param) target = { ...param, name, ids: ac ? [`AC-${ac[1]}-${ac[2]}`] : [] };
+    } else {
+      const prev = tokens[i - 1];
+      const direct = parent?.depth === depth && startsStatement(text, lexed, i);
+      target = subtest(tokens, i, parent, direct, hints);
+      const owner = scopes.findLast((scope) => scope.receiver === token);
+      if (owner && prev !== "." && !parameters.has(i) &&
+          (tokens[i + 1] !== "." || tokens[i + 3] !== "(" || (target && owner !== parent))) {
+        uncertain.set(owner, "the Go test receiver is used outside its own method calls");
+      }
+      if (parent && target?.reason) uncertain.set(parent, target.reason);
     }
-    if (target?.dynamic) dynamic.add(target.dynamic);
-    else if (target) {
-      if (target.brace !== undefined) opens.set(target.brace, target);
-      counts.set(target.name, (counts.get(target.name) ?? 0) + 1);
-      if (target.ac) found.push(target);
+    if (target) {
+      if (target.brace !== undefined) {
+        target.depth = depth + 1;
+        opens.set(target.brace, target);
+        parameters.add(target.paramIndex);
+      }
+      if (target.name && !target.reason) counts.set(target.name, (counts.get(target.name) ?? 0) + 1);
+      if (target.opaque) opaque.push(target.name);
+      if (target.ids.length) found.push(target);
     }
     if (token === "{") {
       depth++;
-      const scope = opens.get(i);
-      if (scope) scopes.push({ ...scope, depth });
+      if (opens.has(i)) scopes.push(opens.get(i));
     } else if (token === "}") {
       if (scopes.at(-1)?.depth === depth) scopes.pop();
       depth--;
     }
   }
-  return found.map((target) => {
-    let ambiguous = false;
-    for (let scope = target; scope; scope = scope.parent) {
-      // A sibling can take this name through a computed title or Go's suffix for repeated names.
-      const suffix = /#(?:\d{2}|[1-9]\d{2,})$/.exec(scope.name);
-      ambiguous ||= counts.get(scope.name) > 1 || (suffix && counts.has(scope.name.slice(0, suffix.index))) ||
-        (scope.parent && dynamic.has(scope.parent.name));
-    }
-    return { id: `AC-${target.ac[1]}-${target.ac[2]}`, name: target.name, ambiguous: Boolean(ambiguous) };
-  });
+  return found.flatMap((target) => target.ids.map((id) => ({
+    id, name: target.name, reason: describe(target, counts, uncertain, opaque),
+  })));
 }

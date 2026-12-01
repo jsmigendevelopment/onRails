@@ -182,9 +182,20 @@ export function plan(files, show) {
 /** Go gets only the new AC tests from regular test files, with each full test name kept distinct. */
 export function planGo(files, show, regularFile) {
   return files.filter(({ path }) => GO_TEST_FILE.test(path) && regularFile(path)).flatMap(({ path, status }) => {
-    const key = ({ id, name }) => `${id}: ${name}`;
-    const had = new Set(status === "A" ? [] : goTests(show("base", path)).map(key));
-    const checks = goTests(show("head", path)).filter((check) => !had.has(key(check)));
+    const key = ({ id, name, reason }) => JSON.stringify([id, name, reason]);
+    const had = new Map();
+    if (status === "M") {
+      for (const check of goTests(show("base", path))) {
+        const identity = key(check);
+        had.set(identity, (had.get(identity) ?? 0) + 1);
+      }
+    }
+    const checks = goTests(show("head", path)).filter((check) => {
+      const identity = key(check);
+      const count = had.get(identity) ?? 0;
+      if (count) had.set(identity, count - 1);
+      return count === 0;
+    });
     return checks.length ? [{ path, checks }] : [];
   });
 }
@@ -201,7 +212,7 @@ export function report(rows, notes, { headSha, baseSha, base, mixed }) {
   const notRun = count((r) => r === NOT_RUN);
   out.push("", `${count((r) => r === RED)} ${RED}, ${count((r) => r.startsWith(GREEN))} ${GREEN}, ${cannot} cannot-run.`);
   if (notRun) out.push(`${notRun} ${NOT_RUN}: it is not a cannot-run, and not proof of red either.`);
-  if (cannot) out.push("A cannot-run row has not failed by assertion on main: it only shows the code under test is not written yet.");
+  if (cannot) out.push("A cannot-run row gives the reason the result could not be verified on main.");
   if (notes.length) out.push("", "Notes:", ...notes.map((note) => `- ${note}`));
   return { text: out.join("\n"), cannot };
 }

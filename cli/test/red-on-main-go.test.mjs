@@ -1,15 +1,17 @@
 // #1158: show what a Go AC test does on main using local modules with no dependencies.
 import assert from "node:assert/strict";
-import { accessSync, constants, statSync, symlinkSync } from "node:fs";
+import { accessSync, constants, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
-import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findCommand } from "../src/system.mjs";
 import { execFileSync, spawnSync } from "./child.mjs";
-import { put, safeEnv, tmp } from "./helpers.mjs";
+import { put, safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { inherits } from "./safe-path-scan.mjs";
 import { test } from "node:test";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/pr-review/scripts/red-on-main.mjs", import.meta.url));
+const SKILL = new URL("../../.agents/skills/pr-review/SKILL.md", import.meta.url);
 const GO = findGo();
 const GO_REQUIRED = { skip: GO ? false : "Go executable not found. Set ONRAILS_TEST_GO to its full path." };
 const GO_MOD = "module example.invalid/check\n\ngo 1.20\n";
@@ -28,7 +30,7 @@ function findGo() {
     join(home, "go", "bin", name),
     ...(windows ? ["C:\\Program Files\\Go\\bin\\go.exe"] : []),
     // Keep Go installed in the preload's system folders, such as /usr/bin.
-    ...process.env.PATH.split(delimiter).map((dir) => join(dir, name)),
+    findCommand("go"),
   ].find((file) => {
     if (!file || !isAbsolute(file)) return false;
     try {
@@ -41,14 +43,21 @@ function findGo() {
   });
 }
 
+function writeFiles(dir, files) {
+  for (const [path, source] of Object.entries(files)) {
+    if (typeof source === "string") put(dir, path, source);
+    else source(dir);
+  }
+}
+
 function fixture(main, head) {
   const dir = tmp("onrails-go-repo-");
   git(dir, "init", "-q", "-b", "main");
-  for (const [path, source] of Object.entries({ "go.mod": GO_MOD, ...main })) put(dir, path, source);
+  writeFiles(dir, { "go.mod": GO_MOD, ...main });
   git(dir, "add", "-A");
   git(dir, "commit", "-qm", "main");
   git(dir, "switch", "-qc", "head");
-  for (const [path, source] of Object.entries(head)) put(dir, path, source);
+  writeFiles(dir, head);
   git(dir, "add", "-A");
   git(dir, "commit", "-qm", "head");
   return dir;
@@ -64,6 +73,11 @@ function run(dir, extra = {}) {
 }
 
 const goTest = (pkg, body) => `package ${pkg}\nimport "testing"\n${body}\n`;
+const jsTest = `import { test } from "node:test";\ntest("AC-12-8: JS ran", () => {});\n`;
+
+test("AC-1158-4: Go toolchain lookup passes the safe-PATH scan", () => {
+  assert.deepEqual(inherits(readFileSync(new URL(import.meta.url), "utf8")), []);
+});
 
 test("AC-1158-1: a new Go AC test fails with its assertion against main's non-test files", GO_REQUIRED, () => {
   const r = run(fixture({
@@ -107,7 +121,7 @@ test("AC-1158-3: a nested Go AC subtest runs by its full literal name", GO_REQUI
   assert.doesNotMatch(r.output, /an unselected sibling ran/);
 });
 
-test("a Go AC test is cannot-run when go is missing from PATH", () => {
+test("AC-1158-4: a Go AC test is cannot-run when go is missing from PATH", () => {
   const bins = tmp("onrails-go-missing-");
   const executable = findCommand("git");
   assert.ok(executable, "git is required to build the fixture");
@@ -118,4 +132,133 @@ test("a Go AC test is cannot-run when go is missing from PATH", () => {
   assert.equal(r.status, 1, r.output);
   assert.match(r.output, /^\| AC-12-6 \| cannot-run \(go is not on PATH\) \| p_test.go \|$/m);
   assert.match(r.output, /0 green on base/);
+});
+
+test("AC-1158-3: an alias cannot take the name of a failing Go subtest", () => {
+  const r = run(fixture({}, { "p_test.go": goTest("sample", `func TestParent(t *testing.T) {
+    alias := t
+    alias.Run("AC-12-5", func(t *testing.T) {})
+    t.Run("AC-12-5", func(t *testing.T) { t.Fatal("the intended subtest fails") })
+  }`) }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| AC-12-5 \| cannot-run \([^\n]*receiver[^\n]*\| p_test.go \|$/m);
+  assert.match(r.output, /0 green on base/);
+});
+
+test("AC-1158-3: a repeated literal Go subtest name is ambiguous", () => {
+  const r = run(fixture({}, { "p_test.go": goTest("sample", `func TestParent(t *testing.T) {
+    t.Run("AC-12-5", func(t *testing.T) {})
+    t.Run("AC-12-5", func(t *testing.T) { t.Fatal("duplicate") })
+  }`) }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| AC-12-5 \| cannot-run \([^\n]*duplicate[^\n]*\| p_test.go \|$/m);
+  assert.match(r.output, /0 green on base/);
+});
+
+test("AC-1158-3: an AC inside a named Go callback is reported", () => {
+  const r = run(fixture({}, { "p_test.go": goTest("sample", `func TestParent(t *testing.T) {
+    t.Run("group", group)
+  }
+  func group(t *testing.T) {
+    t.Run("AC-12-5", func(t *testing.T) { t.Fatal("named callback") })
+  }`) }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| AC-12-5 \| cannot-run \([^\n]*callback[^\n]*\| p_test.go \|$/m);
+});
+
+test("AC-1158-3: Go subtest names built from expressions are reported", () => {
+  const r = run(fixture({}, { "p_test.go": goTest("sample", `func TestParent(t *testing.T) {
+    t.Run("AC-12-5" + " extra", func(t *testing.T) {})
+    name := "AC-12-6"
+    t.Run(name, func(t *testing.T) {})
+  }`) }));
+  assert.equal(r.status, 1, r.output);
+  for (const id of ["AC-12-5", "AC-12-6"]) {
+    assert.match(r.output, new RegExp(`^\\| ${id} \\| cannot-run \\(.*non-literal.*\\| p_test.go \\|$`, "m"));
+  }
+});
+
+test("AC-1158-3: a Go AC inside an unrecognized inline callback is reported", () => {
+  const r = run(fixture({}, { "p_test.go": goTest("sample", `func TestParent(t *testing.T) {
+    func(t *testing.T) {
+      t.Run("AC-12-5", func(t *testing.T) {})
+    }(t)
+  }`) }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| AC-12-5 \| cannot-run \([^\n]*directly[^\n]*\| p_test.go \|$/m);
+});
+
+test("AC-1158-5: a Go overlay blocked by a base symlink leaves the JS result intact", unixOnly, () => {
+  const r = run(fixture({ link: (dir) => symlinkSync("elsewhere", join(dir, "link")) }, {
+    link: (dir) => {
+      rmSync(join(dir, "link"));
+      put(dir, "link/sample_test.go", goTest("sample", "func TestAC_12_7_Overlay(t *testing.T) {}"));
+    },
+    "sample.test.mjs": jsTest,
+  }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| AC-12-7 \| cannot-run \([^\n]*symlink[^\n]*\| link\/sample_test.go \|$/m);
+  assert.match(r.output, /^\| AC-12-8 \| green on base \| sample.test.mjs \|$/m);
+});
+
+test("AC-1158-5: a Go overlay that changes a base file into a directory leaves the JS result intact", () => {
+  const r = run(fixture({ "test/link": "a file on main" }, {
+    "test/link": (dir) => {
+      rmSync(join(dir, "test", "link"));
+      put(dir, "test/link/sample_test.go", goTest("sample", "func TestAC_12_7_Overlay(t *testing.T) {}"));
+    },
+    "sample.test.mjs": jsTest,
+  }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| AC-12-7 \| cannot-run \([^\n]*type change[^\n]*\| test\/link\/sample_test.go \|$/m);
+  assert.match(r.output, /^\| AC-12-8 \| green on base \| sample.test.mjs \|$/m);
+});
+
+test("AC-1158-5: replacing a base symlink with a Go test file is reported", unixOnly, () => {
+  const r = run(fixture({ "sample_test.go": (dir) => symlinkSync("elsewhere", join(dir, "sample_test.go")) }, {
+    "sample_test.go": (dir) => {
+      rmSync(join(dir, "sample_test.go"));
+      put(dir, "sample_test.go", goTest("sample", "func TestAC_12_7_Overlay(t *testing.T) {}"));
+    },
+    "sample.test.mjs": jsTest,
+  }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| AC-12-7 \| cannot-run \([^\n]*symlink[^\n]*\| sample_test.go \|$/m);
+  assert.match(r.output, /^\| AC-12-8 \| green on base \| sample.test.mjs \|$/m);
+});
+
+test("AC-1158-5: every Go AC check starts with the base value.txt", GO_REQUIRED, () => {
+  const r = run(fixture({ "value.txt": "1", ".gitignore": "leftover.txt\n" }, { "p_test.go": `package sample
+import ("testing"; "os")
+func TestAC_12_5_Write(t *testing.T) {
+  if err := os.WriteFile("value.txt", []byte("2"), 0600); err != nil { t.Fatal(err) }
+  if err := os.WriteFile("leftover.txt", nil, 0600); err != nil { t.Fatal(err) }
+}
+func TestAC_12_6_Read(t *testing.T) {
+  value, err := os.ReadFile("value.txt")
+  if err != nil { t.Fatal(err) }
+  if _, err := os.Stat("leftover.txt"); !os.IsNotExist(err) { t.Fatalf("ignored file survived: %v", err) }
+  if string(value) != "2" { t.Fatalf("want 2, got %s", value) }
+}
+` }));
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /^\| AC-12-5 \| green on base \| p_test.go \|$/m);
+  assert.match(r.output, /^\| AC-12-6 \| red \(assertion\) \| p_test.go \|$/m);
+  assert.match(r.output, /want 2, got 1/);
+});
+
+test("AC-1158-5: Git paths that cannot round-trip as UTF-8 are explicit errors", unixOnly, () => {
+  const dir = fixture({}, { "p.go": "package sample\n" });
+  const path = Buffer.concat([Buffer.from(`${dir}/bad-`), Buffer.from([0xff]), Buffer.from("_test.go")]);
+  writeFileSync(path, goTest("sample", "func TestAC_12_7_BadPath(t *testing.T) {}"));
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "invalid UTF-8");
+  const r = run(dir);
+  assert.equal(r.status, 2, r.output);
+  assert.match(r.output, /Git path is not valid UTF-8.*bad-/);
+});
+
+test("AC-1158-5: the review skill describes one base worktree per language", () => {
+  const instructions = readFileSync(SKILL, "utf8").split("\n").find((line) => line.includes("**Tests fail on main?**"));
+  assert.match(instructions, /one detached worktree of main per language/);
 });

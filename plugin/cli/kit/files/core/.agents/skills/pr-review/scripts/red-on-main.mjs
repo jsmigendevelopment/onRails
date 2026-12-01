@@ -5,7 +5,7 @@
 // makes a detached worktree of the base under the caller's TMPDIR (never inside the repo), bundles the base the way
 // `npm run bundle` does (`node cli/scripts/bundle.mjs`, when the base has it), copies in the head's new test files and
 // the changed files that hold a new AC test. It runs JS with `node --test` and Go with `go test`.
-// Go overlays one test file at a time and uses its own worktree on a mixed PR. The table prints one row per AC test:
+// Go resets its worktree before each check, then overlays one test file. The table prints one row per AC test:
 //   red (assertion)                an assertion fails on the base: the behaviour is missing or wrong there
 //   green on base                  the test passes on the base: a guard for kept behaviour
 //   cannot-run (<why>)             the file it imports is missing on the base, or it failed with anything but an
@@ -18,7 +18,7 @@
 // Exit 0: no row is cannot-run (a Vitest row is not one). 1: a row is cannot-run. 2: a usage, git or disk problem;
 // nothing is copied when less than 3 GB is free where the worktree would go. --min-free-gb may only raise that floor.
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,9 +70,18 @@ const commitOf = (ref, cwd) => mustGit(["rev-parse", "--verify", "--quiet", `${r
 
 /** The head's added or changed files that are tests: [path, status] from `git diff --name-status -z`. */
 function changedTests(top, mergeBase, headSha) {
-  const parts = mustGit(["diff", "--no-renames", "--diff-filter=AM", "--name-status", "-z", mergeBase, headSha], { cwd: top }).split("\0");
+  const raw = mustGit(["diff", "--no-renames", "--diff-filter=AMT", "--name-status", "-z", mergeBase, headSha], { cwd: top, buffer: true });
   const files = [];
-  for (let i = 0; i + 1 < parts.length; i += 2) if ((TEST_FILE.test(parts[i + 1]) || GO_TEST_FILE.test(parts[i + 1]))) files.push({ path: parts[i + 1], status: parts[i] });
+  for (let i = 0; i < raw.length;) {
+    const statusEnd = raw.indexOf(0, i);
+    const pathEnd = raw.indexOf(0, statusEnd + 1);
+    const status = raw.toString("utf8", i, statusEnd);
+    const bytes = raw.subarray(statusEnd + 1, pathEnd);
+    const path = bytes.toString("utf8");
+    if (!Buffer.from(path).equals(bytes)) throw new Fail(`Git path is not valid UTF-8: ${JSON.stringify(path)}`);
+    if (GO_TEST_FILE.test(path) || (status !== "T" && TEST_FILE.test(path))) files.push({ path, status });
+    i = pathEnd + 1;
+  }
   return files;
 }
 
@@ -117,7 +126,7 @@ function tempRoot() {
   return root;
 }
 
-/** The one detached worktree of `baseSha`, after the disk check. */
+/** A detached worktree of `baseSha`, after the disk check. */
 function makeWorktree(top, baseSha, minFreeGb, root) {
   if (root === top || inside(top, root)) throw new Fail(`the temp folder ${root} is inside the repository; set TMPDIR to a folder outside it`);
   const stat = statfsSync(root);
@@ -130,36 +139,35 @@ function makeWorktree(top, baseSha, minFreeGb, root) {
   return made.tree;
 }
 
-/** Refuses a path whose folders or file are a symlink in the worktree (the base may hold one), so a copy never lands outside it. */
-function refuseSymlinks(tree, path) {
+/** Refuses symlinks on the base, so a copy never lands outside the worktree. */
+function checkDestination(tree, path, go) {
   let at = tree;
-  for (const part of path.split("/")) {
+  const parts = path.split("/");
+  for (const [i, part] of parts.entries()) {
     at = join(at, part);
-    let stat;
-    try {
-      stat = lstatSync(at);
-    } catch (error) {
-      if (error.code === "ENOENT") return; // nothing here, so nothing below it either
-      throw error;
-    }
+    const stat = lstatSync(at, { throwIfNoEntry: false });
+    if (!stat) return false;
     if (stat.isSymbolicLink()) throw new Fail(`${path} goes through a symlink (${relative(tree, at)}) on the base, so it was not copied`);
+    if (go && !(i === parts.length - 1 ? stat.isFile() : stat.isDirectory())) {
+      throw new Fail(`${path} would require a type change at ${relative(tree, at)} on the base, so it was not copied`);
+    }
   }
+  return true;
 }
 
-/** Copies the head's version of each path into the worktree. */
-function copyIn(paths, top, headSha, tree) {
-  for (const path of paths) {
-    const dest = join(tree, ...path.split("/"));
-    if (path.split("/").includes("..") || !inside(tree, dest)) throw new Fail(`${path} is outside the worktree`);
-    refuseSymlinks(tree, path);
-    const blob = mustGit(["cat-file", "blob", `${headSha}:${path}`], { cwd: top, buffer: true });
-    try {
-      mkdirSync(dirname(dest), { recursive: true });
-      writeFileSync(dest, blob);
-    } catch (error) {
-      throw new Fail(`could not copy ${path} into the worktree: ${error.code ?? error.message}`);
-    }
+/** Copies one head file into the worktree and returns whether it had a base counterpart. */
+function copyFile(path, top, headSha, tree, { go = false } = {}) {
+  const dest = join(tree, ...path.split("/"));
+  if (path.split("/").includes("..") || !inside(tree, dest)) throw new Fail(`${path} is outside the worktree`);
+  const original = checkDestination(tree, path, go);
+  const blob = mustGit(["cat-file", "blob", `${headSha}:${path}`], { cwd: top, buffer: true });
+  try {
+    mkdirSync(dirname(dest), { recursive: true });
+    writeFileSync(dest, blob);
+  } catch (error) {
+    throw new Fail(`could not copy ${path} into the worktree: ${error.code ?? error.message}`);
   }
+  return original;
 }
 
 /** Runs one test file with the Node test runner, from the nearest folder with a package.json; the file's name as the runner reports it comes back too. */
@@ -199,34 +207,27 @@ async function runTarget({ path, caveat, ids }, tree, base) {
   return rows;
 }
 
-/** Runs Go from a clean base with only this target file overlaid. */
-async function runGoTarget({ path, checks }, tree, top, headSha, notes) {
-  const file = join(tree, path);
-  refuseSymlinks(tree, path);
-  const original = existsSync(file) ? readFileSync(file) : null;
-  copyIn([path], top, headSha, tree);
-  if (original) notes.push(`${path.replace(/[\r\n]/g, " ")}: the head's Go test file ran against main's other files. Its own changes may carry a fix.`);
+/** Runs one Go check after restoring the tracked files and removing files left by earlier checks. */
+async function runGoCheck(path, check, { tree, top, headSha, baseSha, notes, copied }) {
+  const { id, name, reason } = check;
+  if (reason) return cannotRun(reason);
+  let original;
   try {
-    const rows = [];
-    for (const { id, name, ambiguous } of checks) {
-      let result = cannotRun(`ambiguous Go test name: ${name}`);
-      if (!ambiguous) {
-        const { code, stdout, output } = await runNode(tree, [GO_RUNNER, tree, path, name], made.home);
-        if (code === 0 && stdout) {
-          const found = JSON.parse(stdout);
-          result = found.result;
-          if (found.detail) notes.push(`${id} ${name}: ${found.detail.replaceAll("\r", " ")}`);
-        } else {
-          result = cannotRun(output.trim().split("\n").at(-1) || "Go test runner did not complete");
-        }
-      }
-      rows.push({ id, path, result: result === GREEN && original ? COPY_GREEN : result, go: true });
-    }
-    return rows;
-  } finally {
-    if (original) writeFileSync(file, original);
-    else rmSync(file, { force: true });
+    mustGit(["reset", "--hard", baseSha], { cwd: tree });
+    mustGit(["clean", "-ffdx"], { cwd: tree });
+    original = copyFile(path, top, headSha, tree, { go: true });
+  } catch (error) {
+    return cannotRun(error.message);
   }
+  if (original && !copied.has(path)) {
+    notes.push(`${path.replace(/[\r\n]/g, " ")}: the head's Go test file ran against main's other files. Its own changes may carry a fix.`);
+    copied.add(path);
+  }
+  const { code, stdout, output } = await runNode(tree, [GO_RUNNER, tree, path, name], made.home);
+  if (code !== 0 || !stdout) return cannotRun(output.trim().split("\n").at(-1) || "Go test runner did not complete");
+  const { result, detail } = JSON.parse(stdout);
+  if (detail) notes.push(`${id} ${name}: ${detail.replaceAll("\r", " ")}`);
+  return result === GREEN && original ? COPY_GREEN : result;
 }
 
 async function main(argv) {
@@ -238,7 +239,7 @@ async function main(argv) {
   const mergeBase = mustGit(["merge-base", baseSha, headSha], { cwd: top }).trim();
   const show = (side, path) => mustGit(["show", `${side === "head" ? headSha : mergeBase}:${path}`], { cwd: top });
   const files = changedTests(top, mergeBase, headSha);
-  const { copy, targets, notes } = plan(files.filter(({ path }) => TEST_FILE.test(path)), show);
+  const { copy, targets, notes } = plan(files.filter(({ path }) => TEST_FILE.test(path) && !GO_TEST_FILE.test(path)), show);
   const goTargets = planGo(files, show, (path) => /^100(?:644|755) blob /.test(
     mustGit(["--literal-pathspecs", "ls-tree", "-z", headSha, "--", path], { cwd: top }),
   ));
@@ -251,14 +252,20 @@ async function main(argv) {
   const runnable = targets.filter((t) => !t.vitest);
   if (goTargets.length) {
     const tree = makeWorktree(top, baseSha, opts.minFreeGb, root);
-    for (const target of goTargets) rows.push(...(await runGoTarget(target, tree, top, headSha, notes)));
+    const context = { tree, top, headSha, baseSha, notes, copied: new Set() };
+    for (const { path, checks } of goTargets) {
+      for (const check of checks) {
+        const result = await runGoCheck(path, check, context);
+        rows.push({ id: check.id, path, result, go: true });
+      }
+    }
     if (runnable.length) cleanup();
   }
   if (runnable.length) {
     const tree = makeWorktree(top, baseSha, opts.minFreeGb, root);
     const bundled = await bundleBase(tree, made.home, base);
     if (bundled) notes.push(bundled);
-    copyIn(copy, top, headSha, tree);
+    for (const path of copy) copyFile(path, top, headSha, tree);
     for (const target of runnable) rows.push(...(await runTarget(target, tree, base)));
   }
   const { text, cannot } = report(rows, notes, { headSha, baseSha, base, mixed: goTargets.length && runnable.length });
