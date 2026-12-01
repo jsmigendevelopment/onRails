@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { execFileSync, spawn, spawnSync } from "./child.mjs";
-import { fake, put, safeEnv, tmp } from "./helpers.mjs";
+import { fake, put, read, safeEnv, tmp } from "./helpers.mjs";
 
 const SCRIPTS = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts", import.meta.url));
 const LINUX = { skip: process.platform !== "linux" && "the kit gate uses Linux flock", timeout: 30_000 };
@@ -17,13 +17,9 @@ const CHECK = `
 import assert from "node:assert/strict";
 import { existsSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { env } from "node:process";
 export function check(step) {
-  const HOME = process.env.HOME;
-  const TMPDIR = process.env.TMPDIR;
-  const XDG_CACHE_HOME = process.env.XDG_CACHE_HOME;
-  const TMP = process.env.TMP;
-  const TEMP = process.env.TEMP;
-  const GATE_FIXTURE_TOKEN = process.env.GATE_FIXTURE_TOKEN;
+  const { HOME, TMPDIR, XDG_CACHE_HOME, TMP, TEMP, GATE_FIXTURE_TOKEN } = env;
   assert.equal(TMP, TMPDIR);
   assert.equal(TEMP, TMPDIR);
   const gate = dirname(dirname(TMPDIR));
@@ -222,6 +218,17 @@ test("parent", async (t) => {
   result = run(mixed);
   fail(mixed, result, /new example/);
   assert.match(result.stderr, /^also fails on main \(baseline\): cli\/test\/failure\.test\.mjs > parent > known example \(Documented fixture failure\)$/m);
+});
+
+test("AC-1090-2", () => {
+  const repo = fileURLToPath(new URL("../../", import.meta.url));
+  for (const prefix of ["", "cli/kit/files/core/", "plugin/cli/kit/files/core/"]) {
+    for (const skills of [".agents/skills", ".claude/skills"]) {
+      const path = `${prefix}${skills}/coordinate/references/gate-baseline.json`;
+      const entries = Object.keys(JSON.parse(read(repo, path)));
+      assert.ok(!entries.some((entry) => /\bAC-191-2\b/.test(entry)), `${path} lists AC-191-2`);
+    }
+  }
 });
 
 function start(f, marker) {
