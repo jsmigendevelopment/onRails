@@ -115,19 +115,31 @@ async function fetchLatest({ registry, changelog, timeoutMs, known }) {
   }
 }
 
-const answer = (cache) => (isVersion(cache?.latest) ? { version: cache.latest, breaking: cache.breaking === true } : null);
+function answer(cache) {
+  const version = cache?.latest;
+  if (typeof version !== "string" || version.length > 64 || !VERSION.test(version)) return null;
+  return { version, breaking: cache.breaking === true };
+}
 
 const CHECK_NOTES = {
   unavailable: "onRails update check: could not reach npm for the latest version.",
   unknown: "onRails update check: the cached npm check outcome is unknown.",
 };
 
+function cacheAge(cache, now) {
+  try {
+    return now - Date.parse(cache?.checkedAt);
+  } catch {
+    return NaN; // An uncoercible timestamp is stale and needs a fresh check.
+  }
+}
+
 // Cache failures too, so a hang costs at most one wait per cache window.
 async function checkedLatest({ home = homedir(), now = Date.now(), check = "daily", registry = REGISTRY, changelog = CHANGELOG_URL, timeoutMs = TIMEOUT_MS } = {}) {
   if (check === "off") return { latest: null, outcome: "off" };
   const cache = readCache(home);
   const known = answer(cache);
-  const age = typeof cache?.checkedAt === "string" ? now - Date.parse(cache.checkedAt) : NaN;
+  const age = cacheAge(cache, now);
   if (age >= 0 && age < WINDOW_DAYS[check] * DAY_MS) {
     // Older caches could carry a release from before a failed check. Only an explicit marker proves the outcome.
     const outcome = cache.unavailable === true ? "unavailable" : cache.unavailable === false && known ? "ok" : "unknown";
@@ -168,7 +180,9 @@ export function kitVersion(root) {
 
 /** The one line to show, or "" when nothing is behind. latest: { version, breaking }; plugins: [{ label, version }]. */
 export function updateLine({ latest, kit = null, plugins = [] }) {
-  const have = [kit && { text: `this repo has ${kit}`, version: kit }, ...plugins.map((p) => ({ text: `the ${p.label} plugin ${p.version}`, version: p.version }))].filter(Boolean);
+  const have = plugins.filter((p) => isVersion(p.version))
+    .map((p) => ({ text: `the ${p.label} plugin ${p.version}`, version: p.version }));
+  if (isVersion(kit)) have.unshift({ text: `this repo has ${kit}`, version: kit });
   const behind = have.filter((h) => bumpKind(latest.version, h.version));
   if (!behind.length) return "";
   const where = `(${have.map((h) => h.text).join(", ")})`;
@@ -264,18 +278,25 @@ export async function main(argv, env = process.env, log = console.log) {
   if (argv[0] === "line") {
     const { latest, outcome } = await read();
     const reportUnavailable = argv.includes("--report-unavailable");
-    let update = "";
+    let installed;
     if (latest) {
       try {
-        update = updateLine({ latest, kit: kitVersion(root), plugins: pluginVersions(home, env) });
+        installed = { kit: kitVersion(root), plugins: pluginVersions(home, env) };
       } catch {
         // A broken local install record must never hide the check outcome.
         if (reportUnavailable) console.error("onRails update check: could not format the update notice.");
       }
     }
     const note = reportUnavailable && CHECK_NOTES[outcome];
-    const known = note && latest && !update ? `Last known release: onRails ${latest.version}.` : "";
-    const text = [update, note, known].filter(Boolean).join(" ");
+    let text;
+    try {
+      const update = installed ? updateLine({ latest, ...installed }) : "";
+      const known = note && latest && !update ? `Last known release: onRails ${latest.version}.` : "";
+      text = [update, note, known].filter(Boolean).join(" ");
+    } catch {
+      text = reportUnavailable ? CHECK_NOTES.unavailable : "";
+      if (reportUnavailable) console.error("onRails update check: could not format the update notice.");
+    }
     if (text) log(text);
     return 0;
   }

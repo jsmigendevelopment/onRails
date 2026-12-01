@@ -76,6 +76,56 @@ test("AC-1136-2: invalid cached versions and formatting errors cannot hide an np
   assert.equal(line("2026-11-30T10:00:00Z"), `${OUTAGE} Last known release: onRails 0.8.0.`);
 });
 
+test("AC-1136-2: an oversized cached version is omitted during an npm outage", () => {
+  const { dir, home, line } = fixture();
+  put(dir, ".onrails.json", "{}");
+  const limit = `0.0.${"0".repeat(60)}`;
+  put(home, CACHE, JSON.stringify({ checkedAt: CHECKED, latest: limit }));
+  assert.equal(line(STALE), `${OUTAGE} Last known release: onRails ${limit}.`);
+  put(home, CACHE, JSON.stringify({ checkedAt: CHECKED, latest: limit + "0" }));
+  assert.equal(line(STALE), OUTAGE);
+});
+
+test("AC-1136-2: an error composing the outage notice prints the fixed outage line", () => {
+  const { home, line } = fixture();
+  put(home, CACHE, JSON.stringify({ checkedAt: STALE, latest: "0.7.1", unavailable: true }));
+  put(home, "offline.mjs", `
+const join = Array.prototype.join;
+Array.prototype.join = function (separator) {
+  if (this.includes(${JSON.stringify(OUTAGE)})) throw new RangeError("simulated formatting failure");
+  return join.call(this, separator);
+};
+`);
+  assert.equal(line(STALE), OUTAGE);
+});
+
+test("#1136: plan reuses a fresh array timestamp and refreshes an unreadable timestamp", () => {
+  const { dir, home, line: command } = fixture();
+  put(dir, "docs/stack.md", "- **Level:** full\n");
+  put(dir, "prs.json", "[]");
+  put(dir, "issues.json", "[]");
+  put(home, "offline.mjs", `globalThis.fetch = async () => ({
+  ok: true,
+  json: async () => ({ version: "0.8.0" }),
+  text: async () => ""
+});\n`);
+  const plan = () => JSON.parse(command("2026-11-30T10:00:00Z", ["plan", "--prs", "prs.json", "--issues", "issues.json"]));
+
+  put(home, CACHE, JSON.stringify({ checkedAt: [STALE], latest: "0.7.1" }));
+  assert.deepEqual(plan(), { action: "none" });
+
+  put(home, CACHE, JSON.stringify({ checkedAt: { toString: null }, latest: "0.7.1" }));
+  assert.deepEqual(plan(), { action: "pr", version: "0.8.0", bump: "minor", fyi: false });
+});
+
+test("#1136: a kit version with a newline is omitted from the installed versions notice", () => {
+  const { dir, home, line } = fixture();
+  put(dir, ".onrails.json", JSON.stringify({ kitVersion: "0.7.1\nforged line" }));
+  put(home, ".claude/plugins/installed_plugins.json", JSON.stringify({ plugins: { "core@onrails": [{ version: "0.7.1" }] } }));
+  put(home, CACHE, JSON.stringify({ checkedAt: STALE, latest: "0.8.0", unavailable: false }));
+  assert.equal(line(STALE), "onRails 0.8.0 is out (the Claude Code plugin 0.7.1). Run /update to get it.");
+});
+
 test("AC-1136-3: a fresh legacy cache leaves the npm check outcome unknown", () => {
   const { home, line } = fixture();
   const unknown = "onRails update check: the cached npm check outcome is unknown.";
