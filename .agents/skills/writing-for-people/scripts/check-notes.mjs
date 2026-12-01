@@ -90,32 +90,55 @@ export function checkNotes(file, doc) {
   return out;
 }
 
-/** source-in-prose: a body link whose destination is also in a note or the source list, or that is marked data-source. */
-export function checkStrays(file, doc, listed = []) {
+// The source set and repeated finding text can be reused while a document's links pass through.
+function strayFinder(file, notes, listed, out) {
   const keys = new Set(listed.map((u) => sourceKey(u)));
-  for (const n of doc.notes) for (const l of sourcesOf(n)) keys.add(sourceKey(l.href));
-  const out = [];
+  for (const n of notes) for (const l of sourcesOf(n)) keys.add(sourceKey(l.href));
   // Many links share one destination, so each destination's key is worked out once.
   const listedAt = new Map();
   const isListed = (href) => {
     if (!listedAt.has(href)) listedAt.set(href, keys.has(sourceKey(href)));
     return listedAt.get(href);
   };
-  for (const l of doc.links) {
-    const external = l.href.trim() && !l.href.trim().startsWith("#");
-    if (!l.source && !(external && isListed(l.href))) continue;
-    out.push({ file, line: l.line, rule: "source-in-prose", level: "block", found: `"${l.title || l.href}" in "${opening(l.block)}"`, fix: MOVE });
-  }
+  let lastTitle, lastBlock, found;
+  return (href, title, line, source, block) => {
+    const external = href.trim() && !href.trim().startsWith("#");
+    if (!source && !(external && isListed(href))) return;
+    const shown = title || href;
+    if (lastTitle !== shown || lastBlock !== block) {
+      lastTitle = shown;
+      lastBlock = block;
+      found = `"${shown}" in "${opening(block)}"`;
+    }
+    out.push({ file, line, rule: "source-in-prose", level: "block", found, fix: MOVE });
+  };
+}
+
+/** source-in-prose: a body link whose destination is also in a note or the source list, or that is marked data-source. */
+export function checkStrays(file, doc, listed = []) {
+  const out = [];
+  const visit = strayFinder(file, doc.notes, listed, out);
+  for (const l of doc.links) visit(l.href, l.title, l.line, l.source, l.block);
   return out;
 }
 
 /** Every finding for one Markdown file's text, or a rendered page's when the name ends .html or .htm. */
 export function checkText(file, text, { footnotes = false, sources = [] } = {}) {
   const src = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-  const doc = HTML.test(file) ? readHtml(src) : readMarkdown(file, src);
+  const html = HTML.test(file);
+  const strays = [];
+  const visit = footnotes ? (notes) => strayFinder(file, notes, sources, strays) : undefined;
+  const doc = html ? readHtml(src) : readMarkdown(file, src, visit);
+  const notes = checkNotes(file, doc);
   // Note-like markup no known form pairs could hide a broken note, so with --footnotes it fails closed.
   const odd = footnotes ? (doc.unrecognised ?? []).map((u) => ({ file, line: u.line, rule: "notes-unrecognised", level: "block", found: u.what, fix: UNKNOWN })) : [];
-  return [...checkNotes(file, doc), ...(footnotes ? checkStrays(file, doc, sources) : []), ...odd].sort((a, b) => a.line - b.line);
+  const body = html && footnotes ? checkStrays(file, doc, sources) : strays;
+  const findings = notes.length || odd.length ? notes.concat(body, odd) : body;
+  // V8 allocates a sorting buffer even when the findings are already in document order.
+  for (let i = 1; i < findings.length; i++) {
+    if (findings[i - 1].line > findings[i].line) return findings.sort((a, b) => a.line - b.line);
+  }
+  return findings;
 }
 
 /** The URLs in a source list: one a line, its first word; a line that starts with # is a comment. */

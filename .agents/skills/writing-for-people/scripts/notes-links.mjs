@@ -9,7 +9,6 @@ import { decode, LINK_DEST, LINK_TEXT, replacePairs, visibleText } from "./prose
 export const REF = /(?<!\\)\[\^([^\]\s]+)\]/g;
 const LINK = new RegExp(`${LINK_TEXT}${LINK_DEST}`, "g");
 const IMAGE = new RegExp(`!${LINK_TEXT}${LINK_DEST}?`, "g");
-const SHORTCUT = new RegExp(LINK_TEXT, "g");
 const AUTOLINK = /<((?:https?|ftp|mailto):[^\s<>]*)>/gi;
 const BARE = /\b(?:https?:\/\/|ftp:\/\/|www\.)[^\s<>]*/gi;
 // A title with none of the marks visibleText reads (tags, code, images, links, emphasis, escapes, entities, URLs)
@@ -81,18 +80,48 @@ function maskChunk(chunk) {
   return out.join("");
 }
 
+// Walk one match at a time so a dense paragraph doesn't keep every regex match alive until replacement ends.
+function takeShortcuts(text, defs, collect, mask) {
+  if (!defs.size) return text;
+  const parts = [];
+  const pattern = new RegExp(LINK_TEXT, "g");
+  let from = 0;
+  let previous, href, title;
+  for (let m = pattern.exec(text); m; m = pattern.exec(text)) {
+    const [, rawTitle] = m;
+    // Repeated references share a label and title. Normalize them once per run of identical labels.
+    if (rawTitle !== previous) {
+      previous = rawTitle;
+      href = rawTitle.startsWith("^") ? undefined : defs.get(label(rawTitle));
+      if (href !== undefined) title = cleanTitle(rawTitle);
+    }
+    if (href === undefined) continue;
+    collect(href, title, m.index, false);
+    if (mask) {
+      parts.push(text.slice(from, m.index), blank(m[0]));
+      from = pattern.lastIndex;
+    }
+  }
+  return from ? parts.join("") + text.slice(from) : text;
+}
+
+function cleanTitle(title) {
+  const seen = MARKED.test(title) ? visibleText(title).replace(REF, "") : title;
+  return seen.replace(/\s+/g, " ").trim();
+}
+
 /**
  * The links and note references in a span of Markdown, with `defs` the reference definitions by label:
  * { links: [{ href, title, index, source }], refs: [{ id, index }] }. `source` marks a raw <a data-source>.
+ * A caller that consumes links as they arrive can supply `onLink(href, title, index, source)`.
  */
-export function findLinks(text, defs) {
+export function findLinks(text, defs, onLink) {
   const links = [];
-  const add = (href, title, index, source = false) => {
-    const seen = MARKED.test(title) ? visibleText(title).replace(REF, "") : title;
-    links.push({ href, title: seen.replace(/\s+/g, " ").trim(), index, source });
-  };
+  const collect = onLink ?? ((href, title, index, source) => links.push({ href, title, index, source }));
+  const add = (href, title, index, source = false) => collect(href, cleanTitle(title), index, source);
   let t = maskCode(text);
-  const refs = [...t.matchAll(REF)].map((m) => ({ id: m[1], index: m.index }));
+  const refs = [];
+  for (const m of t.matchAll(REF)) refs.push({ id: m[1], index: m.index });
   t = replacePairs(t, ["a"], (span, inner, index) => {
     const a = attributes(span.slice(0, span.indexOf(">") + 1));
     if (a.has("href")) add(a.get("href"), inner, index, a.has("data-source"));
@@ -129,12 +158,10 @@ export function findLinks(text, defs) {
     add(href, text_, index);
     return blank(s);
   });
-  t = t.replace(SHORTCUT, (s, text_, index) => {
-    const href = text_.startsWith("^") ? undefined : defs.get(label(text_));
-    if (href === undefined) return s;
-    add(href, text_, index);
-    return blank(s);
-  });
+  // Every raw URL has a scheme colon or the dot in "www.". Only those need shortcut spans masked.
+  const hasUrl = t.includes(":") || t.includes(".");
+  t = takeShortcuts(t, defs, collect, hasUrl);
+  if (!hasUrl) return { links, refs };
   t = t.replace(AUTOLINK, (s, url, index) => (add(url, url, index), blank(s)));
   for (const m of t.matchAll(BARE)) add(trimUrl(m[0]), trimUrl(m[0]), m.index);
   return { links, refs };
