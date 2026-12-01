@@ -1,3 +1,7 @@
+import { lstatSync } from "node:fs";
+import { userInfo } from "node:os";
+import { isAbsolute, sep, win32 } from "node:path";
+
 const DOWNLOADERS = "curl|wget|fetch|aria2c|nc|ncat|netcat|socat|irm|iwr|invoke-webrequest|invoke-restmethod|start-bitstransfer|bitsadmin|" +
   "lwp-request|lwp-download|xh|tftp|webclient|httpclient|webrequest|downloadfile|downloadstring|downloaddata|getstringasync|getbytearrayasync";
 const DOWNLOAD_PROGRAM = new RegExp(`^(?:${DOWNLOADERS})$`);
@@ -70,6 +74,44 @@ const FILE_REDIRECT = /^(?:0*1)?>$/;
 const file = (text) => FILE.test(text ?? "") && !/^\/(?:dev|proc)\//.test(text);
 const literal = (word) => word && !word.dynamic && !word.parts.length;
 const quotedText = (word) => word?.quoted && !word.parts.length;
+
+const WINDOWS = process.platform === "win32";
+const beneath = (dir, name) => `${dir}${dir.endsWith(sep) ? "" : sep}${name}`;
+
+function curlConfigEntry(dir, name, cwd) {
+  if (dir === null) return true;
+  if (!dir) return false;
+  // Keep POSIX '..' in the path so it resolves relative to the actual parent.
+  const path = WINDOWS ? win32.resolve(cwd, dir) : isAbsolute(dir) ? dir : beneath(cwd, dir);
+  try {
+    lstatSync(beneath(path, name));
+  } catch (error) {
+    return error.code !== "ENOENT" && error.code !== "ENOTDIR";
+  }
+  return true;
+}
+
+function curlHomeConfig(dir, cwd) {
+  return curlConfigEntry(dir, ".curlrc", cwd) || curlConfigEntry(dir, `.config${sep}curlrc`, cwd);
+}
+
+/** Check for default curl configs without opening them or following the final entry. */
+export function couldReadCurlConfig(cwd, assignments) {
+  const {
+    CURL_HOME = process.env.CURL_HOME, XDG_CONFIG_HOME = process.env.XDG_CONFIG_HOME, HOME = process.env.HOME,
+    USERPROFILE = process.env.USERPROFILE, APPDATA = process.env.APPDATA,
+  } = assignments;
+  if (curlHomeConfig(CURL_HOME, cwd) || curlConfigEntry(XDG_CONFIG_HOME, "curlrc", cwd) || curlHomeConfig(HOME, cwd)) return true;
+  if (WINDOWS && [CURL_HOME, XDG_CONFIG_HOME, HOME, USERPROFILE, APPDATA, USERPROFILE && beneath(USERPROFILE, "Application Data")]
+    .some((dir) => curlConfigEntry(dir, ".curlrc", cwd) || curlConfigEntry(dir, "_curlrc", cwd))) return true;
+  let passwdHome;
+  try {
+    passwdHome = userInfo().homedir;
+  } catch {
+    return false; // A uid without a password database entry has no fallback home.
+  }
+  return passwdHome !== HOME && curlHomeConfig(passwdHome, cwd);
+}
 
 /** Yield quoted argument data for built-in GitHub CLI commands, leaving expansions with code visible. */
 export function* githubTextArguments(args) {
