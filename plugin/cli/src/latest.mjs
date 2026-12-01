@@ -4,7 +4,7 @@
 //   node latest.mjs plan --prs <file> [--issues <file>] [--root <dir>]
 //                                          JSON: what Full does about it (pr, wait, suggest or none); exit 2 if a list is unreadable
 // It reads https://registry.npmjs.org/onrails/latest at most once a day, keeps the answer in ~/.onrails/latest.json, and
-// gives up after 2 seconds. If npm gives no usable answer, --report-unavailable prints why the version is unknown.
+// gives up after 2 seconds. If npm gives no usable answer, --report-unavailable reports that alongside any update line.
 // The request is a plain GET: nothing about the project, no identifiers, no headers of ours.
 // [updates] check = "daily" | "weekly" | "off" and on_full = "pr" | "suggest" in docs/profile.toml, else ~/.onrails/profile.toml.
 // ONRAILS_REGISTRY and ONRAILS_CHANGELOG_URL point the check at a fake in tests; ONRAILS_NOW sets the clock.
@@ -255,9 +255,10 @@ export async function main(argv, env = process.env, log = console.log) {
   }
   if (argv[0] === "line") {
     const { latest, unavailable } = await read();
-    const text = unavailable && argv.includes("--report-unavailable")
-      ? "onRails update check: could not reach npm for the latest version."
-      : latest ? updateLine({ latest, kit: kitVersion(root), plugins: pluginVersions(home, env) }) : "";
+    const update = latest ? updateLine({ latest, kit: kitVersion(root), plugins: pluginVersions(home, env) }) : "";
+    const outage = unavailable && argv.includes("--report-unavailable") ? "onRails update check: could not reach npm for the latest version." : "";
+    const known = outage && latest && !update ? `Last known release: onRails ${latest.version}.` : "";
+    const text = [update, outage, known].filter(Boolean).join(" ");
     if (text) log(text);
     return 0;
   }

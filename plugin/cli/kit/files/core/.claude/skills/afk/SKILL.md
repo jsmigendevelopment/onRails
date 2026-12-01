@@ -102,6 +102,8 @@ description: Use when the person is stepping away and wants the build loop to ke
   - report what is left and the machine: `node .agents/skills/ask/scripts/machine.mjs report` (free RAM next to the budget, `procs.mjs list`, and what `procs.mjs stop worktrees` would stop, which it only lists). A leftover is a finding for `/retro` (the `retro` skill), and goes in the final state;
   - write the final state with its findings to `docs/state.md`, and stop. Below Full, kit drafts wait there for the person. On Full, the retro filed them (`retro`, Routing).
 
+When the person returns, use `coordinate`'s hard-stop path for the `/back` closure PR. Other work stays on hold until that PR lands.
+
 ## Checking usage
 
 - **Claude Code:** a one-line headless call prints a `rate_limit_event` with the share used and the reset time:

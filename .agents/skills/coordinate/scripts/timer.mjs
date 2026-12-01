@@ -28,7 +28,7 @@
 // ("Sweep timer fired <tag> <kind>"), because the message is set before the tool returns its own id,
 // which you need to cancel the timer.
 // --file <path> (default docs/state.md) and --now <ISO time> (for tests) work with every command.
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -92,14 +92,36 @@ const at = (now, minutes) => new Date(now + minutes * MINUTE).toISOString().repl
 const SAFE = /^[A-Za-z0-9_./:+-]+$/;
 const tagOf = (id) => id.split("+")[0];
 const toolId = (id) => (id.includes("+") ? id.slice(id.indexOf("+") + 1) : id);
+const MAX_SESSION_BYTES = 1024 * 1024;
+
+function readSessionList(path) {
+  if (!statSync(path).isFile()) return null;
+  // Nonblocking protects the open if a regular file was swapped for a FIFO after stat.
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > MAX_SESSION_BYTES) return null;
+    const bytes = Buffer.allocUnsafe(MAX_SESSION_BYTES + 1);
+    let length = 0;
+    while (length < bytes.length) {
+      const count = readSync(fd, bytes, length, bytes.length - length, null);
+      if (!count) return JSON.parse(bytes.toString("utf8", 0, length));
+      length += count;
+    }
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+}
 
 // The caller's session tool supplies [{role, status}] for this repo. Unknown and an empty list mean different things.
 function coordinatorRunning(path) {
   if (!path) return null;
   try {
-    const sessions = JSON.parse(readFileSync(path, "utf8"));
-    if (!Array.isArray(sessions) || !sessions.every((s) => typeof s?.role === "string" && typeof s.status === "string")) return null;
-    return sessions.some((s) => s.role === "coordinator" && s.status === "running");
+    const sessions = readSessionList(path);
+    if (!Array.isArray(sessions)) return null;
+    if (sessions.some((s) => s?.role === "coordinator" && s.status === "running")) return true;
+    return sessions.every((s) => typeof s?.role === "string" && typeof s.status === "string") ? false : null;
   } catch {
     return null;
   }

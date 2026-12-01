@@ -22,7 +22,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ciWarnings } from "./preflight-ci.mjs";
 import { preflightIdentity } from "./preflight-identity.mjs";
-import { pathOutside, repoLayout, tempBases, tempFolders } from "./preflight-layout.mjs";
+import { localRecordPath, pathOutside, repoLayout, tempBases, tempFolders } from "./preflight-layout.mjs";
 import { checkGithub, checkRegistry } from "./preflight-network.mjs";
 import { aclPaths, loadWinAcls } from "./preflight-owner.mjs";
 import { CLOSED, cause, ladder, machineLines, readRecord, recordLine, render, selfFix, shown, TOOLS, UNREAD, unreadNote, warningLines, withRecord } from "./preflight-output.mjs";
@@ -213,11 +213,14 @@ export async function main(argv, { sys = realSys(), log = console.log, bases } =
   }
   const statePath = join(dir, "docs", "state.md");
   const state = existsSync(statePath) ? readFileSync(statePath, "utf8") : null;
-  const localPath = flags.has("--record-local") && join(homeDir(sys.home), "preflight", `${fingerprint(dir)}.md`);
+  const localRecord = flags.has("--record-local");
+  const cache = localRecord && join(homeDir(sys.home), "preflight", `${fingerprint(dir)}.md`);
+  const localPath = cache ? localRecordPath(cache, dir) : null;
 
   if (flags.has("--if-changed")) {
     const tool = given.tool ?? detectTool(sys.env);
-    const record = readRecord(localPath ? readLocalRecord(localPath) : state ?? "");
+    const saved = localRecord ? localPath && readLocalRecord(localPath) : state;
+    const record = readRecord(saved ?? "");
     const read = isRead(dir);
     if (record?.ok && record.fingerprint === sandboxPrint(dir, tool, sys, readJson(join(dir, "package.json")), read)) {
       const detail = "Environment: ok on record, and nothing changed. Skipped the probes. Run without --if-changed to check again.";
@@ -231,9 +234,12 @@ export async function main(argv, { sys = realSys(), log = console.log, bases } =
   }
   const report = await probe(dir, sys, given, { bases });
   log(flags.has("--json") ? JSON.stringify(report, null, 2) : render(report));
-  if (localPath) {
-    const error = writeLocalRecord(localPath, recordLine(report));
-    if (error && !flags.has("--json")) log(`Could not save the local preflight record (${shown(error.code, "code", "an error")}).`);
+  if (localRecord) {
+    // The probes can take a while. Recheck the destination before saving anything there.
+    if (localPath && localPath === localRecordPath(cache, dir)) {
+      const error = writeLocalRecord(localPath, recordLine(report));
+      if (error && !flags.has("--json")) log(`Could not save the local preflight record (${shown(error.code, "code", "an error")}).`);
+    }
   } else if (flags.has("--record")) {
     if (state === null) flags.has("--json") || log("No docs/state.md yet: not recorded. Run it with --record again once the state file exists.");
     else writeFileSync(statePath, withRecord(state, recordLine(report)));

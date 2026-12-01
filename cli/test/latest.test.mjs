@@ -119,22 +119,57 @@ test("AC-448-3: WHEN it already checked today THEN it reads the cache and makes 
   });
 });
 
+// Fail the registry request at fetch, even when the test runner can't bind a loopback socket.
+function offlineCheck(dir, home) {
+  const back = readFileSync(new URL("../../.agents/skills/back/SKILL.md", import.meta.url), "utf8");
+  const [, args] = /node \.agents\/skills\/update\/scripts\/latest\.mjs ([^`]+)`/.exec(back);
+  const registry = "https://registry.invalid";
+  put(home, "offline.mjs", `import { appendFileSync } from "node:fs";
+globalThis.fetch = async (url) => {
+  appendFileSync(new URL("requests", import.meta.url), url + "\\n");
+  throw new TypeError("simulated registry outage");
+};\n`);
+  const command = (ms, argv) => capture(process.execPath, ["--import", join(home, "offline.mjs"), join(dir, SCRIPT), ...argv], dir,
+    safeEnv({ HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: dir, ONRAILS_REGISTRY: registry, ...at(ms) }));
+  return { check: (ms) => command(ms, args.split(" ")), command, requests: () => read(home, "requests").trim().split("\n"), registry };
+}
+
 test("AC-1094-5: WHEN /back cannot reach npm THEN the update line says so, including after a cached failure", async () => {
   const dir = project();
   const home = tmp("onrails-home-");
-  const back = readFileSync(new URL("../../.agents/skills/back/SKILL.md", import.meta.url), "utf8");
-  const [, args] = /node \.agents\/skills\/update\/scripts\/latest\.mjs ([^`]+)`/.exec(back);
-  const check = (ms) => capture(process.execPath, [join(dir, SCRIPT), ...args.split(" ")], dir,
-    safeEnv({ HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: dir, ONRAILS_REGISTRY: "http://127.0.0.1:9", ...at(ms) }));
+  const { check, requests, registry } = offlineCheck(dir, home);
   for (const ms of [0, 3600e3]) {
     const out = check(ms);
     assert.deepEqual([out.stdout.trim(), out.stderr, out.status], ["onRails update check: could not reach npm for the latest version.", "", 0]);
   }
+  assert.deepEqual(requests(), [`${registry}/onrails/latest`]);
   put(home, CACHE, JSON.stringify({ checkedAt: at(0).ONRAILS_NOW, latest: "0.7.1", breaking: false }));
   assert.equal(check(0).stdout, "");
   assert.match(check(2 * DAY).stdout, /could not reach npm/);
+  assert.match(check(2 * DAY).stdout, /Last known release: onRails 0\.7\.1/);
   put(dir, "docs/profile.toml", '[updates]\ncheck = "off"\n');
   assert.equal(check(2 * DAY).stdout, "");
+});
+
+test("AC-1094-5: a newer cached release is reported and Full can plan its update during an npm outage", () => {
+  const dir = project({ stack: "- **Level:** full\n" });
+  const home = tmp("onrails-home-");
+  const { check, command, requests, registry } = offlineCheck(dir, home);
+  put(home, CACHE, JSON.stringify({ checkedAt: at(0).ONRAILS_NOW, latest: "0.8.0", breaking: false }));
+  put(dir, "prs.json", "[]");
+  put(dir, "issues.json", "[]");
+  const now = 2 * DAY;
+  for (const ms of [now, now + 3600e3]) {
+    const line = check(ms);
+    assert.deepEqual([line.status, line.stderr], [0, ""]);
+    assert.match(line.stdout, /^onRails 0\.8\.0 is out \(this repo has 0\.7\.1\)/);
+    assert.match(line.stdout, /could not reach npm/);
+  }
+  const result = command(now, ["plan", "--prs", "prs.json", "--issues", "issues.json"]);
+  assert.deepEqual([result.status, result.stderr, JSON.parse(result.stdout)], [0, "", { action: "pr", version: "0.8.0", bump: "minor", fyi: false }]);
+  assert.deepEqual(requests(), [`${registry}/onrails/latest`]);
+  const back = readFileSync(new URL("../../.agents/skills/back/SKILL.md", import.meta.url), "utf8");
+  assert.match(back, /If it names a newer version, even when npm is unreachable, work out what Full does about it/);
 });
 
 test("AC-448-3: WHEN a check failed THEN the next session start inside the day does not wait again", async () => {

@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { capture } from "./agent-identity-fakes.mjs";
-import { readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "./child.mjs";
+import { closeSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse, run } from "../../.agents/skills/coordinate/scripts/timer.mjs";
@@ -54,6 +55,45 @@ test("AC-1094-3: WHEN the session list has a running coordinator THEN the loop c
   assert.match(s.timer(now, "loop-status").out, /Loop status unknown/);
   s.timer(now, "armed", "loop", "cron_1", "10");
   assert.equal(s.timer(now, "loop-status").out, "Loop running (live sweep timer).");
+});
+
+test("AC-1094-3: a partial session list can confirm a running coordinator but cannot rule one out", () => {
+  const s = state();
+  const list = join(tmp("onrails-loop-partial-"), "sessions.json");
+  const now = "2026-11-24T10:00:00Z";
+  writeFileSync(list, JSON.stringify([{ role: "coordinator", status: "running" }, { role: "builder" }]));
+  assert.deepEqual(s.timer(now, "loop-status", "--sessions", list), { code: 0, out: "Loop running (coordinator session)." });
+  writeFileSync(list, JSON.stringify([{ role: "coordinator", status: "stopped" }, { role: "builder" }]));
+  assert.deepEqual(s.timer(now, "loop-status", "--sessions", list), { code: 0, out: "Loop status unknown (session list unavailable, no live sweep timer)." });
+});
+
+test("AC-1094-3: loop status treats an oversized session list as unknown", () => {
+  const list = join(tmp("onrails-loop-large-"), "sessions.json");
+  writeFileSync(list, `${" ".repeat(1024 * 1024)}[]`);
+  assert.match(state().timer("2026-11-24T10:00:00Z", "loop-status", "--sessions", list).out, /Loop status unknown/);
+});
+
+test("AC-1094-3: loop status reports unknown promptly for a FIFO with no writer", { skip: process.platform === "win32" }, () => {
+  const dir = tmp("onrails-loop-fifo-");
+  const list = join(dir, "sessions");
+  const file = join(dir, "state.md");
+  writeFileSync(file, STATE);
+  const env = safeEnv();
+  const fifo = capture("mkfifo", [list], dir, env);
+  assert.equal(fifo.status, 0, fifo.stderr);
+  const output = join(dir, "output");
+  const fd = openSync(output, "w");
+  try {
+    const result = spawnSync(process.execPath, [SCRIPT, "loop-status", "--file", file, "--sessions", list], {
+      env, stdio: ["ignore", fd, fd], timeout: 3000,
+    });
+    assert.ifError(result.error);
+    const text = readFileSync(output, "utf8");
+    assert.equal(result.status, 0, text);
+    assert.match(text, /Loop status unknown/);
+  } finally {
+    closeSync(fd);
+  }
 });
 
 test("AC-6: a standalone build opening coordinate: arms only when no timer is live", () => {

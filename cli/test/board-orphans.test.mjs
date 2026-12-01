@@ -85,6 +85,18 @@ test("AC-1094-4: WHEN no local events exist THEN render says the board is not fe
   assert.doesNotMatch(fed, /Board is not fed/);
 });
 
+test("AC-1094-4: render --print reports an unfed board even when the board directory is read-only", () => {
+  const dir = tmp("onrails-readonly-board-");
+  const boards = join(dir, ".onrails", "boards");
+  mkdirSync(boards, { recursive: true });
+  const { PATH, SystemRoot } = safeEnv();
+  const env = { PATH, SystemRoot, HOME: dir, USERPROFILE: dir, GIT_CEILING_DIRECTORIES: dirname(dir) };
+  const out = capture(process.execPath, ["--experimental-permission", "--allow-fs-read=*", BOARD, "render", "--print", "--project", "app"], dir, env);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stderr, /board:.*(?:access|permission)/i);
+  assert.match(out.stdout, /Board is not fed/);
+});
+
 test("AC-112-6: WHEN the board renders the sweep's lists THEN a stale claim and a handoff with no receipt are waiting on the person, and nothing else", () => {
   const dir = project();
   const board = run(dir, BOARD, ["render", "--project", "app", ...lists, "--print"]);

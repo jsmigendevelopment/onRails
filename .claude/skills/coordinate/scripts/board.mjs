@@ -433,9 +433,10 @@ try {
     if (!files.length) { try { snap = JSON.parse(readFileSync(SNAPSHOT, "utf8")); } catch {} } // the last snapshot it was given
     const events = readEvents();
     const text = render(build(events, snap), snap, events.length);
+    const print = argv.includes("--print");
+    if (print) process.stdout.write(text);
     writeAtomic(BOARD, text);
-    if (argv.includes("--print")) process.stdout.write(text);
-    else console.log(BOARD);
+    if (!print) console.log(BOARD);
   } else if (cmd === "rows") {
     const files = flags("--github");
     let snap = readSnapshot(files);

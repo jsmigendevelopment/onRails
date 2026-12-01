@@ -3,7 +3,7 @@
 // The master copy is scripts/preflight-layout.mjs in the kit; sync-skills.mjs copies it next to each preflight.mjs.
 import { lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { notOwnFolder, othersCanSwapIn, othersCanWrite } from "./preflight-owner.mjs";
 
 /** Something about the layout can't be read or isn't what git writes: the caller fails closed. */
@@ -183,6 +183,31 @@ export function outsideOrUnread(real, layout) {
 }
 /** True when the real path real is outside the repo. Anything unreadable counts as inside. */
 const outsideReal = (real, layout) => outsideOrUnread(real, layout) === true;
+
+// Resolve the deepest existing parent so a missing cache directory can be created at its checked location.
+function cacheParent(path) {
+  const real = realOrNone(path);
+  if (real) return isDir(real) ? { real, path: real } : null;
+  // A dangling link is unsuitable. It must not be treated as a directory we can create.
+  if (there(path) || dirname(path) === path) return null;
+  const parent = cacheParent(dirname(path));
+  return parent && { real: parent.real, path: join(parent.path, basename(path)) };
+}
+
+/** A canonical local record path outside Git worktrees, or null when it cannot be used safely. */
+export function localRecordPath(path, dir) {
+  try {
+    const layout = repoLayout(dir);
+    const parent = cacheParent(dirname(path));
+    if (!layout || !parent || topOf(parent.real) || !outsideReal(parent.real, layout)) return null;
+    const file = join(parent.path, basename(path));
+    const entry = lstatSync(file, { throwIfNoEntry: false });
+    return !entry || entry.isFile() ? file : null;
+  } catch (error) {
+    if (error instanceof Unknown || error.code) return null;
+    throw error;
+  }
+}
 
 /**
  * The system's real path of an existing folder when it is outside the repo, else null. Anything unreadable counts as

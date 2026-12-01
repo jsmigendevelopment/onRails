@@ -27,6 +27,17 @@ test("AC-1094-2: WHEN an /afk section is open THEN /back hands off the closing P
   assert.match(step("- For an open `/afk` section,"), /Asked the loop to close \/afk by PR/);
 });
 
+test("AC-1094-2: an expired /afk hard stop admits only the closure PR through the normal gates", () => {
+  const coordinate = read(".agents/skills/coordinate/SKILL.md");
+  assert.match(step("- **Close the `/afk` section**"), /`coordinate`'s hard-stop path/);
+  assert.match(step("- Before arming a timer,", coordinate), /until the closure PR lands/);
+  const hardStop = step("- **Past a hard stop:**", coordinate);
+  assert.match(hardStop, /only the closure PR from the verified `\/back` handoff/);
+  assert.match(hardStop, /diff only adds `Ended by \/back at <time, UTC>`/);
+  assert.match(hardStop, /normal review and merge checks in steps 6 and 7/);
+  assert.match(hardStop, /Keep all other work and timer arms on hold until the closure PR lands/);
+});
+
 const retroHeadings = (text) => text.match(/^#{1,6}[ 	]+Retro(?:[ 	]+#+)?[ 	]*$/gim)?.length ?? 0;
 
 test("#851: a failed step 6 --json rerun is reported and /back still reaches step 7", () => {
