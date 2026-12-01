@@ -3,6 +3,7 @@
 // The sheet itself goes through the connector, so these tests pass its row in as JSON.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { basename, dirname } from "node:path";
 import { spawnSync } from "./child.mjs";
 import { fileURLToPath } from "node:url";
 import { put, read, safeEnv, tmp } from "./helpers.mjs";
@@ -82,4 +83,35 @@ test("presence back clears a stale away and flags it for the report", () => {
   const fresh = tmp();
   presence(fresh, "afk", "lunch");
   assert.equal(presence(fresh, "back").staleAway, undefined);
+});
+
+test("AC-1175-1: active logs activity and preserves the away record", () => {
+  const until = new Date(Date.now() + 3600e3).toISOString();
+  for (const flags of [["--until", until], ["--open-ended"]]) {
+    const home = tmp();
+    const cwd = tmp();
+    presence(home, "afk", "night", ...flags, "--merge", "normal lane", "--pings", "critical only");
+    const before = read(home, ".onrails/presence.json");
+    assert.equal(JSON.parse(before).status, "away");
+    put(cwd, "docs/profile.toml", "[worklog]\nenabled = true\n");
+
+    const env = safeEnv({ HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: "", GIT_CEILING_DIRECTORIES: dirname(cwd) });
+    const active = spawnSync(process.execPath, [WORKLOG, "active"], { cwd, env, encoding: "utf8" });
+    assert.ifError(active.error);
+    assert.equal(active.status, 0, active.stderr);
+    assert.equal(read(home, ".onrails/presence.json"), before);
+    assert.equal(JSON.parse(read(home, `.onrails/worklog/${basename(cwd)}.jsonl`)).event, "active");
+  }
+});
+
+test("AC-1175-2: presence back records the return after an away", () => {
+  const home = tmp();
+  assert.equal(presence(home, "afk", "lunch").status, "away");
+
+  const back = presence(home, "back");
+  assert.equal(back.status, "here");
+  assert.ok(Number.isFinite(Date.parse(back.returnedAt)));
+  const saved = JSON.parse(read(home, ".onrails/presence.json"));
+  assert.equal(saved.status, "here");
+  assert.equal(saved.returnedAt, back.returnedAt);
 });
