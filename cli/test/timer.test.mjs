@@ -2,7 +2,7 @@
 // timers that stacked, or a loop that stopped. Times are written out, not computed by the script.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "./child.mjs";
+import { capture } from "./agent-identity-fakes.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +17,7 @@ function state(text = STATE) {
   const file = join(tmp("onrails-timer-"), "state.md");
   writeFileSync(file, text);
   const timer = (now, ...args) => {
-    const r = spawnSync(process.execPath, [SCRIPT, ...args, "--file", file, "--now", now], { encoding: "utf8", env: safeEnv() });
+    const r = capture(process.execPath, [SCRIPT, ...args, "--file", file, "--now", now], process.cwd(), safeEnv());
     return { code: r.status, out: (r.stdout + r.stderr).trim() };
   };
   return { timer, text: () => readFileSync(file, "utf8") };
@@ -37,6 +37,23 @@ test("AC-6: an event sweep while a firing is queued arms nothing", () => {
   s.timer("2026-11-24T10:00:00Z", "armed", "send_later", "trig_a", "10");
   // A builder finishes at 10:04; the coordinator opens and asks.
   assert.equal(s.timer("2026-11-24T10:04:00Z", "should-arm").code, 1);
+});
+
+test("AC-1094-3: WHEN the session list has a running coordinator THEN the loop check reports it without a timer", () => {
+  const s = state();
+  const list = join(tmp("onrails-loop-sessions-"), "sessions.json");
+  const now = "2026-11-24T10:00:00Z";
+  writeFileSync(list, JSON.stringify([
+    { role: "builder", status: "running" },
+    { role: "coordinator", status: "running" },
+  ]));
+  assert.deepEqual(s.timer(now, "loop-status", "--sessions", list), { code: 0, out: "Loop running (coordinator session)." });
+  assert.equal(s.text(), STATE);
+  writeFileSync(list, JSON.stringify([{ role: "coordinator", status: "stopped" }]));
+  assert.equal(s.timer(now, "loop-status", "--sessions", list).out, "No running loop found.");
+  assert.match(s.timer(now, "loop-status").out, /Loop status unknown/);
+  s.timer(now, "armed", "loop", "cron_1", "10");
+  assert.equal(s.timer(now, "loop-status").out, "Loop running (live sweep timer).");
 });
 
 test("AC-6: a standalone build opening coordinate: arms only when no timer is live", () => {

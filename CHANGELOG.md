@@ -4,6 +4,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+- `/back` keeps preflight records local, hands off `/afk` closure by PR, and reports coordinator sessions, unfed boards, and npm outages (#1094).
+
 ## [0.7.8] - 2026-12-01
 
 ### Fixed

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Is a newer onRails on npm? (#448) Used by the session-start hook and /back (`line`), the loop (`plan`) and doctor.
-//   node latest.mjs line [--root <dir>]    one line when something is behind, else nothing
+//   node latest.mjs line [--report-unavailable] [--root <dir>]
 //   node latest.mjs plan --prs <file> [--issues <file>] [--root <dir>]
 //                                          JSON: what Full does about it (pr, wait, suggest or none); exit 2 if a list is unreadable
 // It reads https://registry.npmjs.org/onrails/latest at most once a day, keeps the answer in ~/.onrails/latest.json, and
-// gives up after 2 seconds. Offline, a timeout, a proxy refusal or bad data: it prints nothing and never fails the session.
+// gives up after 2 seconds. If npm gives no usable answer, --report-unavailable prints why the version is unknown.
 // The request is a plain GET: nothing about the project, no identifiers, no headers of ours.
 // [updates] check = "daily" | "weekly" | "off" and on_full = "pr" | "suggest" in docs/profile.toml, else ~/.onrails/profile.toml.
 // ONRAILS_REGISTRY and ONRAILS_CHANGELOG_URL point the check at a fake in tests; ONRAILS_NOW sets the clock.
@@ -98,7 +98,7 @@ function writeCache(home, cache) {
 }
 
 // The registry's answer, and whether the release's changelog has a Breaking section (null: couldn't tell). One 2-second
-// budget covers both requests. Any failure is null: nothing is printed and the session goes on.
+// budget covers both requests. A registry failure is null.
 async function fetchLatest({ registry, changelog, timeoutMs, known }) {
   const signal = AbortSignal.timeout(timeoutMs);
   try {
@@ -116,22 +116,25 @@ async function fetchLatest({ registry, changelog, timeoutMs, known }) {
 
 const answer = (cache) => (VERSION.test(cache?.latest ?? "") ? { version: cache.latest, breaking: cache.breaking === true } : null);
 
-/**
- * The latest release as { version, breaking }, or null when it can't be known. Reads the cache while it is fresh (a day, or
- * a week for "weekly"), else asks the registry once and records the try, so a hang costs one wait a day. "off" does nothing.
- */
-export async function latestVersion({ home = homedir(), now = Date.now(), check = "daily", registry = REGISTRY, changelog = CHANGELOG_URL, timeoutMs = TIMEOUT_MS } = {}) {
-  if (check === "off") return null;
+// Keep a failed attempt too, so a hang costs one wait per cache window and /back can report a cached failure.
+async function checkedLatest({ home = homedir(), now = Date.now(), check = "daily", registry = REGISTRY, changelog = CHANGELOG_URL, timeoutMs = TIMEOUT_MS } = {}) {
+  if (check === "off") return { latest: null, unavailable: false };
   const cache = readCache(home);
   const age = now - Date.parse(cache?.checkedAt);
-  if (age >= 0 && age < WINDOW_DAYS[check] * DAY_MS) return answer(cache);
+  if (age >= 0 && age < WINDOW_DAYS[check] * DAY_MS) {
+    const latest = answer(cache);
+    return { latest, unavailable: cache.unavailable === true || latest === null };
+  }
   const got = await fetchLatest({ registry, changelog, timeoutMs, known: cache });
   const next = got
     ? { checkedAt: new Date(now).toISOString(), latest: got.version, breaking: got.breaking }
-    : { checkedAt: new Date(now).toISOString(), latest: cache?.latest ?? null, breaking: cache?.breaking ?? null };
+    : { checkedAt: new Date(now).toISOString(), latest: cache?.latest ?? null, breaking: cache?.breaking ?? null, unavailable: true };
   writeCache(home, next);
-  return answer(next);
+  return { latest: answer(next), unavailable: !got };
 }
+
+/** The last known latest release as { version, breaking }, or null when unknown or disabled. */
+export const latestVersion = async (options) => (await checkedLatest(options)).latest;
 
 /** The last answer the check kept, however old, and never a request: for doctor, which stays offline. */
 export const cachedLatest = (home = homedir()) => answer(readCache(home));
@@ -229,7 +232,7 @@ export async function main(argv, env = process.env, log = console.log) {
   const home = homedir();
   const clock = Date.parse(env.ONRAILS_NOW ?? "");
   const switches = settings(root, home);
-  const read = () => latestVersion({
+  const read = () => checkedLatest({
     home, check: switches.check, now: Number.isFinite(clock) ? clock : Date.now(),
     registry: (env.ONRAILS_REGISTRY ?? REGISTRY).replace(/\/$/, ""), changelog: env.ONRAILS_CHANGELOG_URL ?? CHANGELOG_URL,
   });
@@ -246,17 +249,19 @@ export async function main(argv, env = process.env, log = console.log) {
       console.error(`latest.mjs: can't read the open pull requests or issues (${error.code ?? error.message}). Pass --prs <file> with GitHub's open list.`);
       return 2;
     }
-    const latest = await read();
+    const { latest } = await read();
     log(JSON.stringify(plan({ latest: latest?.version, kit: kitVersion(root), level: automationLevel(root), onFull: switches.onFull, prs, issues, unresolved })));
     return 0;
   }
   if (argv[0] === "line") {
-    const latest = await read();
-    const text = latest ? updateLine({ latest, kit: kitVersion(root), plugins: pluginVersions(home, env) }) : "";
+    const { latest, unavailable } = await read();
+    const text = unavailable && argv.includes("--report-unavailable")
+      ? "onRails update check: could not reach npm for the latest version."
+      : latest ? updateLine({ latest, kit: kitVersion(root), plugins: pluginVersions(home, env) }) : "";
     if (text) log(text);
     return 0;
   }
-  console.error("Usage: latest.mjs line [--root <dir>] | plan --prs <file> [--issues <file>] [--root <dir>]");
+  console.error("Usage: latest.mjs line [--report-unavailable] [--root <dir>] | plan --prs <file> [--issues <file>] [--root <dir>]");
   return 2;
 }
 

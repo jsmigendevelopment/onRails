@@ -4,10 +4,10 @@
 // which has other permissions, and can't see these. Each failure comes with its fix ladder:
 // work around it in the sandbox, ask to run one command outside it, use the environment tools,
 // and only then the person, in ONE message. The ask skill's references/preflight.md has the steps.
-//   node preflight.mjs [dir] [--record] [--if-changed] [--json] [--mark-read]
+//   node preflight.mjs [dir] [--record | --record-local] [--if-changed] [--json] [--mark-read]
 //                      [--model <id>] [--effort <level>] [--tool claude|claude-cloud|codex|other]
-// --record writes the result to the Environment line of docs/state.md. --if-changed skips every
-// probe when that line says ok and the sandbox hasn't changed. --mark-read is for /join and /back:
+// --record writes to docs/state.md. --record-local keeps a per-checkout record under ~/.onrails/preflight/.
+// --if-changed reads the selected record and skips the probes when the sandbox hasn't changed. --mark-read is for /join and /back:
 // it marks the repo read on this machine (#169), and preflight runs no code the repo chose until then.
 // A [machine] table in the profile (#843) adds one line under the table: free RAM next to the budget, and "below the budget" when it is under.
 // It changes nothing else: a temp file, a temp branch (or a temp git config key), a temp folder
@@ -25,8 +25,8 @@ import { preflightIdentity } from "./preflight-identity.mjs";
 import { pathOutside, repoLayout, tempBases, tempFolders } from "./preflight-layout.mjs";
 import { aclPaths, loadWinAcls } from "./preflight-owner.mjs";
 import { CLOSED, cause, ladder, machineLines, NO_AWAY, readRecord, recordLine, render, selfFix, shown, TOOLS, UNREAD, unreadNote, warningLines, withRecord } from "./preflight-output.mjs";
-import { isRead, markRead, markRefusal, realSys } from "./preflight-sys.mjs";
-import { readBudget } from "./procs-store.mjs";
+import { isRead, markRead, markRefusal, readLocalRecord, realSys, writeLocalRecord } from "./preflight-sys.mjs";
+import { homeDir, readBudget } from "./procs-store.mjs";
 import { floorGb, freeRamGb } from "./procs-sys.mjs";
 import { checkGo, checkGoProxy, checkVersions, LOCKS, readGoMod, readManager, small } from "./preflight-versions.mjs";
 
@@ -42,14 +42,12 @@ const rows = (goMod) => (goMod ? CHECKS.flatMap((id) => (id === "model" ? ["go",
 const LAUNCH = "const r=require('module').createRequire(process.cwd()+'/package.json');let p;try{p=r('playwright')}catch{p=r('@playwright/test')}"
   + "p.chromium.launch({headless:true}).then(b=>b.close()).then(()=>console.log('ok')).catch(e=>{console.error(String(e.message).split('\\n')[0]);process.exit(1)})";
 
-
 /** Which tool this session runs in, from what it sets in the environment. --tool overrides a wrong guess. */
 export function detectTool(env = {}) {
   if (env.CLAUDECODE || env.CLAUDE_CODE_ENTRYPOINT) return env.CLAUDE_CODE_REMOTE === "true" ? "claude-cloud" : "claude";
   if (Object.keys(env).some((k) => k.startsWith("CODEX_"))) return "codex";
   return "other";
 }
-
 
 function readJson(path) {
   try { return JSON.parse(readFileSync(path, "utf8")); } catch { return null; }
@@ -230,18 +228,17 @@ export async function probe(dir, sys = realSys(), given = {}, { bases } = {}) {
   }
 }
 
-
-const USAGE = `preflight [dir] [--record] [--if-changed] [--json] [--mark-read] [--model <id>] [--effort <level>] [--tool claude|claude-cloud|codex|other]`;
+const USAGE = `preflight [dir] [--record | --record-local] [--if-changed] [--json] [--mark-read] [--model <id>] [--effort <level>] [--tool claude|claude-cloud|codex|other]`;
 
 /** The command line: reads the flags, runs or skips the probes, prints, records. Returns the exit code. */
-export async function main(argv, { sys = realSys(), log = console.log } = {}) {
+export async function main(argv, { sys = realSys(), log = console.log, bases } = {}) {
   const given = {};
   const flags = new Set();
   let dir = ".";
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (["--model", "--effort", "--tool"].includes(a) && argv[i + 1]) given[a.slice(2)] = argv[++i];
-    else if (["--record", "--if-changed", "--json", "--mark-read", "--help", "-h"].includes(a)) flags.add(a);
+    else if (["--record", "--record-local", "--if-changed", "--json", "--mark-read", "--help", "-h"].includes(a)) flags.add(a);
     else if (a.startsWith("-")) return log(`Unknown option: ${shown(a, "flag", "(not printed)")}\nUsage: ${USAGE}`), 2;
     else dir = a;
   }
@@ -249,7 +246,7 @@ export async function main(argv, { sys = realSys(), log = console.log } = {}) {
   if (flags.has("--help") || flags.has("-h")) return log(`Usage: ${USAGE}`), 0;
   dir = resolve(dir);
   // Windows: every ACL the checks ask about, read in one PowerShell start (#246). A test's sys may give the reader.
-  if (sys.platform === "win32") loadWinAcls(aclPaths(dir, sys.env, tempBases("win32")), sys.winAcls);
+  if (sys.platform === "win32") loadWinAcls(aclPaths(dir, sys.env, bases ?? tempBases("win32")), sys.winAcls);
   if (flags.has("--mark-read")) {
     // Only the .git next to dir: a folder under a bigger repo (a home-folder repo, say) never marks that repo.
     const marked = markRead(dir);
@@ -261,10 +258,11 @@ export async function main(argv, { sys = realSys(), log = console.log } = {}) {
   }
   const statePath = join(dir, "docs", "state.md");
   const state = existsSync(statePath) ? readFileSync(statePath, "utf8") : null;
+  const localPath = flags.has("--record-local") && join(homeDir(sys.home), "preflight", `${fingerprint(dir)}.md`);
 
   if (flags.has("--if-changed")) {
     const tool = given.tool ?? detectTool(sys.env);
-    const record = readRecord(state ?? "");
+    const record = readRecord(localPath ? readLocalRecord(localPath) : state ?? "");
     const read = isRead(dir);
     if (record?.ok && record.fingerprint === sandboxPrint(dir, tool, sys, readJson(join(dir, "package.json")), read)) {
       const detail = "Environment: ok on record, and nothing changed. Skipped the probes. Run without --if-changed to check again.";
@@ -276,9 +274,12 @@ export async function main(argv, { sys = realSys(), log = console.log } = {}) {
         : [detail, ...note, ...warningLines(warnings), ...machineLines(machine)].join("\n")), 0;
     }
   }
-  const report = await probe(dir, sys, given);
+  const report = await probe(dir, sys, given, { bases });
   log(flags.has("--json") ? JSON.stringify(report, null, 2) : render(report));
-  if (flags.has("--record")) {
+  if (localPath) {
+    const error = writeLocalRecord(localPath, recordLine(report));
+    if (error && !flags.has("--json")) log(`Could not save the local preflight record (${shown(error.code, "code", "an error")}).`);
+  } else if (flags.has("--record")) {
     if (state === null) flags.has("--json") || log("No docs/state.md yet: not recorded. Run it with --record again once the state file exists.");
     else writeFileSync(statePath, withRecord(state, recordLine(report)));
   }

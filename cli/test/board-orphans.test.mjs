@@ -6,6 +6,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "./child.mjs";
+import { capture } from "./agent-identity-fakes.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
@@ -59,6 +60,28 @@ const run = (dir, script, args, now = NOW) => {
 const lists = ["--github", "issues.json", "--github", "prs.json"];
 const section = (board, heading) => board.split(/^## /m).find((s) => s.startsWith(heading)) ?? "";
 const numbers = (text) => [...text.matchAll(/#(\d+)\b/g)].map((m) => Number(m[1]));
+
+test("AC-1094-4: WHEN no local events exist THEN render says the board is not fed", () => {
+  const dir = tmp("onrails-unfed-board-");
+  const env = safeEnv({ HOME: dir, USERPROFILE: dir, CLAUDE_PROJECT_DIR: dir, ONRAILS_NOW: NOW });
+  const board = (...args) => {
+    const out = capture(process.execPath, [BOARD, ...args, "--project", "app"], dir, env);
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(out.stderr, "");
+    return out.stdout;
+  };
+  const empty = board("render", "--print");
+  assert.match(empty, /Board is not fed/);
+  assert.doesNotMatch(empty, /0 events|^## /m);
+  writeFileSync(join(dir, "issues.json"), JSON.stringify([issue(42, ["status:in-progress"])]));
+  const snapshot = board("render", "--github", "issues.json", "--print");
+  assert.match(snapshot, /Board is not fed/);
+  assert.match(snapshot, /#42/);
+  board("event", "fyi", "title=Ready to try");
+  const fed = board("render", "--print");
+  assert.match(fed, /Ready to try/);
+  assert.doesNotMatch(fed, /Board is not fed/);
+});
 
 test("AC-112-6: WHEN the board renders the sweep's lists THEN a stale claim and a handoff with no receipt are waiting on the person, and nothing else", () => {
   const dir = project();

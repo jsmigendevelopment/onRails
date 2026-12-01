@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runChecks } from "../src/checks.mjs";
-import { exists, fakeSystem, put, read, tmp } from "./helpers.mjs";
+import { capture } from "./agent-identity-fakes.mjs";
+import { exists, fakeSystem, put, read, safeEnv, tmp } from "./helpers.mjs";
 import { HOOK, SCRIPT, line, project, registry, run } from "./latest-fakes.mjs";
 
 const CACHE = ".onrails/latest.json";
@@ -116,6 +117,24 @@ test("AC-448-3: WHEN it already checked today THEN it reads the cache and makes 
     await line(dir, home, reg, at(DAY + 60e3));
     assert.equal(reg.count(), 2, "a request once a day has passed");
   });
+});
+
+test("AC-1094-5: WHEN /back cannot reach npm THEN the update line says so, including after a cached failure", async () => {
+  const dir = project();
+  const home = tmp("onrails-home-");
+  const back = readFileSync(new URL("../../.agents/skills/back/SKILL.md", import.meta.url), "utf8");
+  const [, args] = /node \.agents\/skills\/update\/scripts\/latest\.mjs ([^`]+)`/.exec(back);
+  const check = (ms) => capture(process.execPath, [join(dir, SCRIPT), ...args.split(" ")], dir,
+    safeEnv({ HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: dir, ONRAILS_REGISTRY: "http://127.0.0.1:9", ...at(ms) }));
+  for (const ms of [0, 3600e3]) {
+    const out = check(ms);
+    assert.deepEqual([out.stdout.trim(), out.stderr, out.status], ["onRails update check: could not reach npm for the latest version.", "", 0]);
+  }
+  put(home, CACHE, JSON.stringify({ checkedAt: at(0).ONRAILS_NOW, latest: "0.7.1", breaking: false }));
+  assert.equal(check(0).stdout, "");
+  assert.match(check(2 * DAY).stdout, /could not reach npm/);
+  put(dir, "docs/profile.toml", '[updates]\ncheck = "off"\n');
+  assert.equal(check(2 * DAY).stdout, "");
 });
 
 test("AC-448-3: WHEN a check failed THEN the next session start inside the day does not wait again", async () => {

@@ -19,6 +19,14 @@ const step = (prefix, text = BACK) => {
 // Every skill (#260). The files outside .agents/skills the loop reads are named in full-branch-scan.test.mjs.
 const SCANNED = [".agents/skills"];
 
+test("AC-1094-2: WHEN an /afk section is open THEN /back hands off the closing PR and reports it", () => {
+  const close = step("- **Close the `/afk` section**");
+  assert.match(close, /hand the closure to the loop/i);
+  assert.match(close, /pull request.*separate worktree/i);
+  assert.match(close, /Ended by \/back at <time, UTC>/);
+  assert.match(step("- For an open `/afk` section,"), /Asked the loop to close \/afk by PR/);
+});
+
 const retroHeadings = (text) => text.match(/^#{1,6}[ 	]+Retro(?:[ 	]+#+)?[ 	]*$/gim)?.length ?? 0;
 
 test("#851: a failed step 6 --json rerun is reported and /back still reaches step 7", () => {

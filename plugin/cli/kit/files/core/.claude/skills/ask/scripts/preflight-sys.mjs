@@ -4,7 +4,7 @@
 // The master copy is scripts/preflight-sys.mjs in the kit; sync-skills.mjs copies it next to each preflight.mjs.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { accessSync, constants, existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, win32 } from "node:path";
@@ -151,6 +151,29 @@ const MARKER = "onrails-read";
 /** A small regular file's text, or "". */
 function small(path) {
   return existsSync(path) && statSync(path).isFile() && statSync(path).size < 4096 ? readFileSync(path, "utf8") : "";
+}
+
+/** A missing or unreadable local record means the probes run again. */
+export function readLocalRecord(path) {
+  try { return small(path); } catch { return ""; }
+}
+
+/** Replaces the local record atomically so two sessions never read a partial line. Returns any write error. */
+export function writeLocalRecord(path, line) {
+  const dir = dirname(path);
+  let temp;
+  try {
+    mkdirSync(dir, { recursive: true });
+    temp = mkdtempSync(join(dir, ".write-"));
+    const file = join(temp, "record");
+    writeFileSync(file, `${line}\n`);
+    renameSync(file, path);
+    return null;
+  } catch (error) {
+    return error;
+  } finally {
+    if (temp) rmSync(temp, { recursive: true, force: true });
+  }
 }
 const same = (a, b) => existsSync(a) && existsSync(b) && realpathSync(a) === realpathSync(b);
 

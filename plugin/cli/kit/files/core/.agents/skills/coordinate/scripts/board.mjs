@@ -306,7 +306,14 @@ function line(key, it) {
 
 function render(sections, snap, count) {
   const out = [`# 📋 ${PROJECT} · board`, "", `**Presence:** ${presenceLine()}`, ""];
-  out.push(`<sub>Rendered ${when(now().toISOString())} from ${count} events${snap.fetchedAt ? ` and GitHub as of ${when(snap.fetchedAt)}` : ""}. Finished items roll off after a day.</sub>`, "");
+  if (count) {
+    out.push(`<sub>Rendered ${when(now().toISOString())} from ${count} events${snap.fetchedAt ? ` and GitHub as of ${when(snap.fetchedAt)}` : ""}. Finished items roll off after a day.</sub>`, "");
+  } else {
+    out.push("Board is not fed by local events.");
+    if (snap.fetchedAt) out.push(`GitHub snapshot as of ${when(snap.fetchedAt)}.`);
+    if (!Object.values(sections).some((list) => list.length)) return `${out.join("\n")}\n`;
+    out.push("");
+  }
   for (const [key, heading] of SECTIONS) {
     const list = sections[key];
     out.push(`## ${heading}`, "");

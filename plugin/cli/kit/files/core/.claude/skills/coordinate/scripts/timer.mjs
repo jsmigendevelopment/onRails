@@ -7,6 +7,7 @@
 // No dependencies. Exit 0 means yes or done, 1 means no, 2 means a usage error.
 //   node timer.mjs status                         live|dead <id> <kind> <interval> <next>, or none
 //   node timer.mjs should-arm                     0: no timer, or dead (past due by more than 3x its interval)
+//   node timer.mjs loop-status [--sessions <file>]  report from the timer and a session list for this repo
 //   node timer.mjs dead-id                        0 and the tool id to cancel, when the recorded timer is dead
 //   node timer.mjs armed <kind> <id> <interval>   writes the line; next = now + interval minutes
 //   node timer.mjs fired <tag> [kind]             0: the line names this timer (next moves on); 1: stale or duplicate,
@@ -92,6 +93,18 @@ const SAFE = /^[A-Za-z0-9_./:+-]+$/;
 const tagOf = (id) => id.split("+")[0];
 const toolId = (id) => (id.includes("+") ? id.slice(id.indexOf("+") + 1) : id);
 
+// The caller's session tool supplies [{role, status}] for this repo. Unknown and an empty list mean different things.
+function coordinatorRunning(path) {
+  if (!path) return null;
+  try {
+    const sessions = JSON.parse(readFileSync(path, "utf8"));
+    if (!Array.isArray(sessions) || !sessions.every((s) => typeof s?.role === "string" && typeof s.status === "string")) return null;
+    return sessions.some((s) => s.role === "coordinator" && s.status === "running");
+  } catch {
+    return null;
+  }
+}
+
 /** Runs one command on the state text. Returns { code, out, text } where text is the new file, if it changed. */
 export function run(args, text, now) {
   const timer = parse(text);
@@ -107,6 +120,13 @@ export function run(args, text, now) {
       return { code: 0, out: toolId(timer.id) };
     case "should-arm":
       return shouldArm(timer, now) ? { code: 0, out: timer ? "arm: the recorded timer is dead" : "arm: no timer" } : { code: 1, out: `live ${timer.id}: arm nothing` };
+    case "loop-status": {
+      if (rest.length && (rest.length !== 2 || rest[0] !== "--sessions" || !rest[1])) return usage("loop-status [--sessions <file>]");
+      const running = coordinatorRunning(rest[1]);
+      if (running) return { code: 0, out: "Loop running (coordinator session)." };
+      if (!shouldArm(timer, now)) return { code: 0, out: "Loop running (live sweep timer)." };
+      return { code: 0, out: running === null ? "Loop status unknown (session list unavailable, no live sweep timer)." : "No running loop found." };
+    }
     case "armed": {
       const [kind, id, minutes] = rest;
       const interval = Number(minutes);
@@ -152,7 +172,7 @@ export function run(args, text, now) {
       if (!supervisors(text).length) return { code: 1, out: "stopped" };
       return shouldArm(timer, now) ? { code: 0, out: "restart" } : { code: 1, out: "alive" };
     default:
-      return usage("status | should-arm | dead-id | armed <kind> <id> <interval-min> | fired <tag> [kind] | interval <10|30> | refresh | cancelled | supervisor-armed <kind> <id> | supervisor-cancelled | supervise");
+      return usage("status | should-arm | loop-status [--sessions <file>] | dead-id | armed <kind> <id> <interval-min> | fired <tag> [kind] | interval <10|30> | refresh | cancelled | supervisor-armed <kind> <id> | supervisor-cancelled | supervise");
   }
 }
 
