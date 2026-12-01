@@ -3,7 +3,7 @@ import { win32 } from "node:path";
 import { test } from "node:test";
 import { main as identityMain } from "../src/preflight-identity.mjs";
 import { runIdentityProbe } from "../src/preflight-sys.mjs";
-import { logger, put, tmp } from "./helpers.mjs";
+import { logger, put, safeEnv, tmp } from "./helpers.mjs";
 
 const PROGRAM_FILES = "C:\\Program Files";
 const INSTALLED = `${PROGRAM_FILES}\\GitHub CLI`;
@@ -49,11 +49,15 @@ function windows(path, { files = [], dirs = [], caseSensitive = [], env = {}, in
     },
   };
   const calls = [];
+  const overrides = { PATH: path, ...env };
+  const checkedEnv = safeEnv(overrides, { cwd: project });
+  // Keep host Windows variables out of the simulated probe.
+  const probeEnv = Object.fromEntries(Object.keys(overrides).map((name) => [name, checkedEnv[name]]));
   return {
     calls,
     identity: (cmd, args) => cmd === "gh" ? runIdentityProbe(cmd, args, CWD, {
       platform: "win32",
-      env: { PATH: path, ...env },
+      env: probeEnv,
       fs,
       run: (file, argv) => {
         calls.push([file, ...argv]);
@@ -158,7 +162,7 @@ const refused = [
     { dirs: [[INSTALLED, USER_BIN]], files: [OTHER_GH] }],
   ["a redirected ProgramFiles environment variable", FAKE_INSTALL,
     { installed: null, files: [`${FAKE_INSTALL}\\gh.exe`], env: { ProgramFiles: USERS_HOME } }],
-  ["ambiguous casing of the PATH variable", ahead(USER_BIN), { files: [OTHER_GH], env: { Path: INSTALLED } }],
+  ["ambiguous casing of the PATH variable", ahead(USER_BIN), { files: [OTHER_GH], env: { ["Path"]: INSTALLED } }],
   ["a separate .EXE in a case-sensitive folder", INSTALLED, { files: [`${INSTALLED}\\gh.EXE`], caseSensitive: [INSTALLED] }],
   ["an extensionless Git Bash command", ahead("/c/Users/Agent/bin"), { files: [`${USER_BIN}\\gh`] }],
   ["a .COM chosen before .exe", INSTALLED, { files: [`${INSTALLED}\\gh.com`] }],
