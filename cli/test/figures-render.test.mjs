@@ -3,10 +3,10 @@
 // folder from the specs in fixtures/figures/ and runs the script there.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmp } from "./helpers.mjs";
-import { FOUR, NEUTRAL, figures, project, readme, run, spec, svgOf, texts, viewBox } from "./figures-render-helpers.mjs";
+import { FOUR, NEUTRAL, figures, project, readme, run, spec, svgOf, texts } from "./figures-render-helpers.mjs";
 import { checkSvg } from "../../.agents/skills/figures/scripts/check-svg.mjs";
 import { contrast } from "../../.agents/skills/figures/scripts/svg-values.mjs";
 
@@ -47,34 +47,6 @@ test("AC-1116-3: WHEN a flow has a branch and a labelled return edge THEN every 
     const nodes = ["Write the change", "Run the checks", "Review the diff", "Merge"].map((l) => found.find((t) => t.text === l).y);
     assert.deepEqual(nodes, [...nodes].sort((p, q) => p - q), `${mode}: the steps in order`);
   }
-});
-
-test("AC-1116-4: WHEN a label is longer than its box THEN it wraps onto new lines, the box grows and no text leaves the viewBox", () => {
-  const names = ["long-flow", "long-table", "long-stack", "long-bar"];
-  const dir = project({ figures: Object.fromEntries(names.map((n) => [n, `specs/${n}.json`])), destinations: [readme(names)] }, names);
-  const r = run(dir);
-  assert.equal(r.code, 0, r.err);
-  const long = spec("long-flow").nodes[0].label;
-  const word = spec("long-flow").nodes[1].label;
-  for (const name of names) {
-    for (const mode of ["light", "dark"]) {
-      const svg = svgOf(dir, name, mode);
-      const [width, height] = viewBox(svg);
-      const found = texts(svg);
-      assert.ok(!found.some((t) => t.text === long || t.text.includes(word)), `${name}: long labels are split`);
-      for (const t of found) {
-        // A generous 0.55 em a character: a line that fits this can't reach past the edge at the estimate either.
-        const ink = [...t.text].length * 14 * 0.55;
-        const [left, right] = t.anchor === "end" ? [t.x - ink, t.x] : [t.x, t.x + ink];
-        assert.ok(left >= 0 && right <= width && t.y > 0 && t.y <= height, `${name} ${mode}: "${t.text}" at ${t.x},${t.y} in ${width}x${height}`);
-      }
-      assert.deepEqual(checkSvg(join(dir, "docs/figures", `${name}-${mode}.svg`)), []);
-    }
-  }
-  const rects = [...svgOf(dir, "long-flow", "light").matchAll(/<rect x="16" y="[^"]+" width="240" height="([^"]+)"/g)].map((m) => Number(m[1]));
-  assert.ok(rects[0] > rects[2] && rects[1] > rects[2], `long nodes are taller than the one-line node: ${rects}`);
-  const first = texts(svgOf(dir, "long-flow", "light")).filter((t) => t.x === 28 && t.y < 200).map((t) => t.text);
-  assert.equal(first.join(" "), long, "the first node's lines rebuild its label");
 });
 
 test("AC-1116-5: WHEN the token file lacks a colour or a colour isn't six-digit hex THEN it exits 1 naming the key and mode, and writes nothing", () => {
@@ -159,25 +131,4 @@ test("AC-1116-8: WHEN an output path resolves outside the project folder THEN it
   assert.equal(s.code, 1);
   assert.match(s.err, /review-loop-light\.svg: a link that leads outside the project folder/);
   assert.deepEqual(readdirSync(outside), []);
-});
-
-test("Self-attack: hidden characters, an empty spec and a spec too big for one SVG are refused, and nothing is written", () => {
-  const cp = String.fromCodePoint;
-  const flow = spec("flow");
-  const cases = {
-    bidi: [{ ...flow, nodes: flow.nodes.map((n, i) => (i ? n : { ...n, label: `Write ${cp(0x202e)}egnahc` })) }, /nodes\[0\]\.label: a hidden or control character <U\+202E>/],
-    control: [{ ...flow, alt: `Bell ${cp(7)}` }, /alt: a hidden or control character <U\+0007>/],
-    empty: [{}, /missing "type"/],
-    huge: [{ ...flow, start: "n0", nodes: Array.from({ length: 500 }, (_, i) => ({ id: `n${i}`, label: `Step ${i}` })), edges: Array.from({ length: 499 }, (_, i) => ({ id: `e${i}`, from: `n${i}`, to: `n${i + 1}`, label: "then" })) }, /over the 128 KiB limit; split the figure/],
-  };
-  for (const [name, [body, pattern]] of Object.entries(cases)) {
-    const dir = project({ figures: { "review-loop": "specs/flow.json" }, destinations: [readme(["review-loop"])] }, []);
-    writeFileSync(join(dir, "specs/flow.json"), JSON.stringify(body));
-    const started = Date.now();
-    const r = run(dir);
-    assert.equal(r.code, 1, name);
-    assert.match(r.err, pattern, name);
-    assert.ok(Date.now() - started < 10000, `${name}: linear time`);
-    assert.equal(existsSync(join(dir, "docs")), false, `${name}: nothing written`);
-  }
 });

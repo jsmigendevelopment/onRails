@@ -8,15 +8,24 @@ export const FONT_SIZE = 14;
 const LINE = 20;
 const PAD = 16;
 const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
+// One drawn piece: a code point with the marks and joiners after it.
+const PIECE = /[^\p{Mn}\p{Me}\u200C\u200D][\p{Mn}\p{Me}\u200C\u200D]*|[\p{Mn}\p{Me}\u200C\u200D]+/gu;
 
 /** The width of a text at FONT_SIZE by the cautious table in widths.mjs, in px. Bold is in the table already. */
 export function measure(text) {
-  let width = 0;
-  for (const { segment } of graphemes.segment(text)) width += advance(segment) * FONT_SIZE;
-  return width;
+  return advance(text) * FONT_SIZE;
 }
 
-/** The text in lines no wider than max, broken at spaces, and inside a word only when the word alone is wider. */
+/** A word's graphemes in order, each split into pieces when it alone is wider than max. */
+function* breakable(word, max) {
+  for (const { segment } of graphemes.segment(word)) {
+    if (measure(segment) > max) yield* segment.match(PIECE);
+    else yield segment;
+  }
+}
+
+/** The text in lines no wider than max, broken at spaces, inside a word only when the word alone is wider, and inside
+ * a grapheme only when the grapheme alone is. */
 export function wrap(text, max) {
   const lines = [];
   const space = measure(" ");
@@ -30,7 +39,7 @@ export function wrap(text, max) {
     if (line) lines.push(line);
     [line, width] = w <= max ? [word, w] : ["", 0];
     if (w <= max) continue;
-    for (const { segment } of graphemes.segment(word)) {
+    for (const segment of breakable(word, max)) {
       const gw = measure(segment);
       if (line && width + gw > max) {
         lines.push(line);
