@@ -16,6 +16,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `/back` reports when it could not reach npm or the cached update check outcome is unknown, and shows the last known release when available (#1136).
+
 - The Full identity override requires a matching GitHub repository in `[identity] repository`, so forks cannot inherit the lift (#1140).
 - `profile copy` and `init` strip personal keys from a profile saved with Windows line endings when a table header has a comment, and from key or table names written with TOML escapes (#1111).
 - The lesson scanner keeps personal `[me]` terms from the home profile alongside those from the project profile, including large term lists and profiles with many blank lines (#1125).
