@@ -6,7 +6,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
-- The lesson scanner keeps personal `[me]` terms from the home profile alongside those from the project profile (#1125).
+- The lesson scanner keeps personal `[me]` terms from the home profile alongside those from the project profile, including large term lists and profiles with many blank lines (#1125).
 
 ### Removed
 

@@ -133,8 +133,15 @@ function profileTerms(read, home, add) {
   const personal = reader(homeDir(home), { anywhere: true }).text("profile.toml");
   for (const text of [project, personal]) {
     const me = /^\[me\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text)?.[1] ?? "";
+    const values = new Map();
+    // Keep leading whitespace on its own line to avoid retrying each blank line from every earlier line.
+    // The lookahead leaves the next line visible even when an assignment spans lines.
+    for (const [, key, value] of me.matchAll(/^[^\S\r\n\u2028\u2029]*(name|github_owner)(?=\s*=\s*"([^"]*)")/gm)) {
+      if (!values.has(key)) values.set(key, value);
+      if (values.size === 2) break;
+    }
     for (const key of ["name", "github_owner"]) {
-      const value = new RegExp(`^\\s*${key}\\s*=\\s*"([^"]*)"`, "m").exec(me)?.[1] ?? "";
+      const value = values.get(key) ?? "";
       for (const word of value.split(/\s+/)) add(word, "profile");
     }
   }
@@ -229,12 +236,15 @@ function matcher(terms) {
   // Every form with its spaces and hyphens removed, so a lesson that splits or joins a name its own way still
   // matches: `bright paper` for brightpaper, `river-signal token` for RIVER_SIGNAL_TOKEN.
   const joined = new Map();
+  let longest = 0;
   for (const [form, kind] of forms) {
     const key = form.replace(/[\s-]+/g, "");
-    if (/^[\p{L}\p{N}]+$/u.test(key) && !joined.has(key)) joined.set(key, kind);
+    if (/^[\p{L}\p{N}]+$/u.test(key) && !joined.has(key)) {
+      joined.set(key, kind);
+      longest = Math.max(longest, key.length);
+    }
   }
-  const longest = Math.max(0, ...[...joined.keys()].map((form) => form.length)) + 2;
-  return { forms, pattern, joined, longest };
+  return { forms, pattern, joined, longest: longest + 2 };
 }
 
 // The kind of a form that a run of two or more words spells with the spaces and hyphens removed (`bright paper` or

@@ -113,6 +113,33 @@ test("AC-1125-3: WHEN there is no project profile THEN the home-only deny set is
   ]));
 });
 
+test("projectTerm: matches words from two large profiles", () => {
+  const words = (prefix) => Array.from({ length: 80_000 }, (_, index) => prefix
+    + [26 ** 3, 26 ** 2, 26, 1].map((place) => String.fromCharCode(97 + Math.floor(index / place) % 26)).join(""));
+  const projectWords = words("qx");
+  const homeWords = words("zx");
+  const dir = tmp("onrails-deny-");
+  git(dir, ["init", "-q"]);
+  const home = tmp("onrails-home-");
+  put(dir, "docs/profile.toml", `[me]\nname = "${projectWords.join(" ")}"\n`);
+  put(home, ".onrails/profile.toml", `[me]\nname = "${homeWords.join(" ")}"\n`);
+  const set = denySet(dir, { home, kitWords: new Set() });
+  assert.equal(set.size, 160_000);
+  assert.equal(projectTerm(`Try ${projectWords.at(-1)} first.`, set), "profile");
+  assert.equal(projectTerm(`Try ${homeWords.at(-1)} first.`, set), "profile");
+});
+
+test("denySet: reads a home profile with 40,000 blank lines in under 750 ms", () => {
+  const dir = repo({ "docs/profile.toml": '[identity]\ninput = "voice"\n' });
+  const home = tmp("onrails-home-");
+  put(home, ".onrails/profile.toml", `[me]\nname = "Pim Varga"\n${"\n".repeat(40_000)}# End of profile\n`);
+  const started = performance.now();
+  const set = denySet(dir, { home });
+  const elapsed = performance.now() - started;
+  assert.ok(elapsed < 750, `profile scan took ${elapsed.toFixed(0)} ms`);
+  assert.equal(projectTerm("Ask Varga first.", set), "profile");
+});
+
 test("denySet: git log author names, and each email's local part and domain", () => {
   const dir = repo({ "a.txt": "x\n" }, { author: { name: "Juno Castellan", email: "juno.c@fernway.dev" } });
   git(dir, ["commit", "-q", "--allow-empty", "-m", "bump"], { name: "dependabot[bot]", email: "bot@example.com" });
