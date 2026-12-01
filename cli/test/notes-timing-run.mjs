@@ -13,8 +13,14 @@ export async function runNotesTiming(cwd, ...args) {
   let child;
   try {
     // Use a file so the runner works in sandboxes that deny subprocess pipes.
+    // Only explicit arguments may select cases. An unfiltered copy reports all registered names.
     child = spawn(process.execPath, ["--test-reporter=tap", ...args, timing], {
-      cwd, env: safeEnv({ NODE_TEST_CONTEXT: undefined }, { cwd }), stdio: ["ignore", fd, fd], timeout: 180_000,
+      cwd,
+      env: safeEnv({
+        NODE_TEST_CONTEXT: undefined, NODE_OPTIONS: undefined,
+        ONRAILS_NOTES_CASES: args.length === 0 ? "1" : undefined,
+      }, { cwd }),
+      stdio: ["ignore", fd, fd], timeout: 180_000,
     });
   } finally {
     closeSync(fd);

@@ -1,6 +1,6 @@
 // #1151 self-attack: ways a source title could pass in prose or a broken note could pass, the time each input shape
 // takes, and the scripts' own text. Every case here failed or was missing before its fix.
-import { test } from "node:test";
+import { after, test as nodeTest } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -8,6 +8,16 @@ import { fileURLToPath } from "node:url";
 import { checkText, sourceList } from "../../.agents/skills/writing-for-people/scripts/check-notes.mjs";
 import { cpuMicros } from "./scan-growth.mjs";
 import { invisible } from "../../.agents/skills/writing-for-people/scripts/prose-rules.mjs";
+
+const expectedCases = [];
+function test(name, run) {
+  // Registration sees every case even when Node filters execution.
+  expectedCases.push(name);
+  nodeTest(name, run);
+}
+if (process.env.ONRAILS_NOTES_CASES === "1") {
+  after((t) => t.diagnostic(`expected notes cases ${JSON.stringify(expectedCases)}`));
+}
 
 const strays = (text, options = {}) => checkText("post.md", text, { footnotes: true, ...options }).filter((f) => f.rule === "source-in-prose");
 const NOTE = "\n\n[^a]: [Rainfall](https://weather.example.org/rainfall)\n";
@@ -79,6 +89,7 @@ function shapes(size) {
     "a paragraph full of source links": `See it.[^a] ${rep("[a](https://e.org/x) ")}\n\n[^a]: [x](https://e.org/x)\n`,
     "one note ID repeated": rep("[^a]: [x](https://e.org/x)\n\n"),
     "a list followed by link lines": "- a\n".repeat(Math.ceil((size * 0.8) / 4)) + "[t](https://e.org/x)\n".repeat(Math.ceil((size * 0.2) / 21)),
+    "one link per list item": rep(`- [a](https://e.org/x) ${"a".repeat(56)}\n`),
     "a table row of link cells": `| a | b |\n|---|---|\n| ${rep("[a](https://e.org/x) | ")}\n`,
     "many references": rep("Claim.[^a] ") + "\n\n[^a]: [x](https://e.org/x)\n",
     "many open brackets": rep("["),
@@ -130,9 +141,10 @@ async function measureGrowth(name, limit) {
 }
 
 for (const name of Object.keys(small)) {
-  test(`AC-1151-1 timing: WHEN the input is ${name} THEN 1.6 MB takes at most 8 times as long as 400 KB, and under 10 seconds`, async () => {
+  test(`AC-1151-1 timing: WHEN the input is ${name} THEN 1.6 MB takes at most 8 times as long as 400 KB, and under 10 seconds`, async (t) => {
     // A 4× increase is about 4× the work on a linear path and 16× on a quadratic path.
     const { ratio, fastestLarge, detail } = await measureGrowth(name, 8);
+    t.diagnostic(`growth: ${detail}; unrounded ratio ${ratio}`);
     assert.ok(ratio <= 8, detail);
     assert.ok(fastestLarge < 10_000, `1.6 MB ${Math.round(fastestLarge)} ms`);
   });
