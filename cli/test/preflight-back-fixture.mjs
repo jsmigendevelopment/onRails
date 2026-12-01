@@ -5,13 +5,18 @@ import { fileURLToPath } from "node:url";
 import { main } from "../../.agents/skills/ask/scripts/preflight.mjs";
 import { spawnSync } from "./child.mjs";
 import { logger, put, read, safeEnv, tmp } from "./helpers.mjs";
-import { fakeSys, HEALTHY } from "./preflight-fakes.mjs";
+import { fakePowerShell, fakeSys, HEALTHY } from "./preflight-fakes.mjs";
 
 const skill = new URL("../../.agents/skills/back/", import.meta.url);
 export const back = read(fileURLToPath(skill), "SKILL.md");
 const [, command] = /node \.agents\/skills\/ask\/scripts\/preflight\.mjs ([^`]+)`/.exec(back);
 const backFlags = command.split(" ");
 export const links = { skip: process.platform === "win32" && "requires permission to create symlinks" };
+
+/** Uses the host platform while supplying the ACL answers a Windows fixture needs. */
+export function backSys(options) {
+  return { ...fakeSys({ answers: HEALTHY, ...options }), platform: process.platform, winAcls: fakePowerShell() };
+}
 
 export function fixture() {
   const root = tmp("onrails-back-");
@@ -33,7 +38,7 @@ export function fixture() {
   mkdirSync(home);
   init();
   const run = async ({ flags = backFlags, system = {}, cwd = dir, bases = [root] } = {}) => {
-    const sys = { ...fakeSys({ answers: HEALTHY }), home, ...system };
+    const sys = { ...backSys(), home, ...system };
     const log = logger();
     const code = await main([cwd, ...flags], { sys, log, bases });
     return { code, output: log.text(), calls: sys.calls };

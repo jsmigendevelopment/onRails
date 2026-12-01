@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import fs, { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, renameSync, symlinkSync } from "node:fs";
+import fs, { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, symlinkSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fixture, links, seeded } from "./preflight-back-fixture.mjs";
 import { put, read } from "./helpers.mjs";
+import { fakePowerShell, WIN_OWN } from "./preflight-fakes.mjs";
 
 async function withFsHook(method, hook, body) {
   const original = fs[method];
@@ -55,6 +56,27 @@ test("AC-1132-2: a cache link into main or another worktree is ignored for reads
       assert.equal(read(checkout, `cache/${record}`), "tracked sentinel\n");
       assert.deepEqual(readdirSync(join(checkout, "cache")), [record]);
       assert.ok(lstatSync(cache).isSymbolicLink());
+    });
+  }
+});
+
+test("AC-1132-2: non-Linux cache I/O refuses folders another account can write", async (t) => {
+  const windows = process.platform === "win32";
+  for (const folder of [".onrails", "preflight"]) {
+    await t.test(folder, async () => {
+      const { cache, name, run } = await seeded();
+      const unsafe = realpathSync.native(folder === ".onrails" ? dirname(cache) : cache);
+      if (!windows) chmodSync(unsafe, folder === ".onrails" ? 0o770 : 0o702);
+      const system = windows ? {
+        winAcls: fakePowerShell({ [unsafe]: [...WIN_OWN, "Allow S-1-5-32-545 2"] }),
+      } : { platform: "darwin", macAcls: (paths) => new Map(paths.map((path) => [path, []])) };
+      const opened = [];
+      const result = await withFsHook("openSync", (open, path, ...args) => {
+        if (typeof path === "string" && (basename(path) === name || basename(path).startsWith(".write-"))) opened.push(path);
+        return open(path, ...args);
+      }, () => run({ system }));
+      assert.deepEqual(opened, [], "the unsafe cache was opened for reading or writing");
+      assert.ok(result.calls.length, result.output);
     });
   }
 });

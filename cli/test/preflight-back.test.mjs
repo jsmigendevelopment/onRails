@@ -3,10 +3,11 @@ import { chmodSync, existsSync, linkSync, readdirSync, renameSync, rmSync, symli
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { back, fixture, links, seeded } from "./preflight-back-fixture.mjs";
+import { back, backSys, fixture, links, seeded } from "./preflight-back-fixture.mjs";
 import { spawnSync } from "./child.mjs";
 import { put, read, safeEnv } from "./helpers.mjs";
-import { fakePowerShell, fakeSys, HEALTHY } from "./preflight-fakes.mjs";
+import { fakePowerShell, HEALTHY } from "./preflight-fakes.mjs";
+import { findCommand } from "../src/system.mjs";
 
 const cli = fileURLToPath(new URL("../bin/cli.mjs", import.meta.url));
 
@@ -18,6 +19,15 @@ test("/back includes other active sessions in the pull-request handoff for state
 test("/back clears stale session entries when no other sessions are active", () => {
   const activity = /^4\. \*\*Who else is working\?\*\*.*$/m.exec(back)?.[0] ?? "";
   assert.match(activity, /`docs\/state\.md`.*No other active sessions.*stale session list/);
+});
+
+test("/back resumes an uninitialized kickoff in place and keeps the existing /afk and retro timing", () => {
+  const resume = back.split("\n").find((line) => line.includes("A paused kickoff."));
+  const closure = back.split("\n").find((line) => line.includes("**Close the `/afk` section**"));
+  const retro = back.split("\n").find((line) => line.startsWith("6. **Retro, after a long run.**"));
+  assert.match(resume, /Resume `\/idea` at the first line its coverage map hasn't ticked/);
+  assert.match(closure, /before triage: add `Ended by \/back at <time, UTC>` to it/);
+  assert.match(retro, /already has a retro for this run\. Start it in a background sub-agent/);
 });
 
 test("top-level CLI help lists --record-local for preflight", () => {
@@ -44,6 +54,58 @@ test("AC-1132-1: preflight from /back leaves main untouched and stores a reusabl
   assert.match(second.output, /Skipped the probes/);
 });
 
+test("AC-1132-1: the fixture uses the native platform and Windows ACL reader", async () => {
+  const { cache, run } = fixture();
+  const descriptor = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    const flags = ["--record-local", "--json"];
+    const native = await run({ flags });
+    const explicit = await run({ flags, system: { platform: "win32", winAcls: fakePowerShell() } });
+    const report = JSON.parse(native.output);
+    assert.equal(native.code, 0, native.output);
+    assert.equal(report.fingerprint, JSON.parse(explicit.output).fingerprint);
+    assert.equal(report.results.find(({ id }) => id === "git").status, "ok");
+    assert.equal(readdirSync(cache).length, 1);
+  } finally {
+    Object.defineProperty(process, "platform", descriptor);
+  }
+});
+
+const npm = process.platform === "win32" ? null : findCommand("npm");
+test("AC-1132-1: /back keeps npm log rotation away from tracked debug logs", {
+  skip: !npm && "requires the POSIX npm executable",
+}, async () => {
+  const { dir, root, env, git, run } = fixture();
+  const logs = ["2026-01-01T00_00_00_000Z-debug-0.log", "2026-01-02T00_00_00_000Z-debug-0.log"];
+  for (const log of logs) put(dir, `logs/${log}`, "tracked npm log\n");
+  git(dir, "add", "logs");
+  git(dir, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--quiet", "-m", "Track npm logs");
+  const fake = backSys({ env: {
+    npm_config_cache: join(root, "npm-cache"),
+    npm_config_logs_dir: join(dir, "logs"),
+    NPM_CONFIG_LOGS_MAX: "1",
+  } });
+  const commands = [];
+  const result = await run({ system: {
+    ...fake,
+    run(cmd, args, opts) {
+      if (cmd !== "npm") return fake.run(cmd, args, opts);
+      commands.push(args[0]);
+      // An offline cache miss exercises npm startup and log rotation without a registry connection.
+      const result = spawnSync(npm, [...args, "--offline"], {
+        cwd: opts.cwd, env: { ...env, ...fake.env, ...opts.env }, encoding: "utf8", timeout: 5000,
+      });
+      assert.equal(result.status, args[0] === "view" ? 1 : 0, result.stderr);
+      return fake.run(cmd, args, opts);
+    },
+  } });
+  assert.equal(result.code, 0, result.output);
+  assert.deepEqual(commands, ["config", "view"]);
+  assert.equal(git(dir, "diff", "HEAD", "--name-only"), "");
+  assert.deepEqual(readdirSync(join(dir, "logs")).sort(), logs);
+});
+
 test("/back uses a fresh empty hooks folder on a marked-read main", {
   skip: process.platform === "win32" && "POSIX hook fixture",
 }, async () => {
@@ -53,7 +115,7 @@ test("/back uses a fresh empty hooks folder on a marked-read main", {
   const hook = ".git/hooks/reference-transaction";
   put(dir, hook, "#!/bin/sh\nprintf 'hook ran\\n' > docs/state.md\n");
   chmodSync(join(dir, hook), 0o755);
-  const fake = fakeSys({ answers: HEALTHY });
+  const fake = backSys();
   const configSeen = [];
   const system = {
     run(cmd, args, opts) {
@@ -106,7 +168,7 @@ test("/back reports Git as limited with no private hooks folder and saves no pas
 
 test("/back verifies removal of its temporary Git ref before saving a passing record", async () => {
   const { cache, run } = fixture();
-  const system = fakeSys({ answers: { ...HEALTHY, "git branch -D": { ok: false } } });
+  const system = backSys({ answers: { ...HEALTHY, "git branch -D": { ok: false } } });
   const result = await run({ flags: ["--record-local", "--json"], system });
   assert.equal(result.code, 1, result.output);
   assert.equal(JSON.parse(result.output).results.find(({ id }) => id === "git").status, "blocked");
@@ -118,7 +180,7 @@ test("an unverified Git write cannot leave a passing local record", links, async
   const { root, cache, run } = fixture();
   const unresolvedPath = join(root, "unread-path");
   symlinkSync(unresolvedPath, unresolvedPath, "dir");
-  const system = fakeSys({ answers: HEALTHY, env: { PATH: unresolvedPath }, missing: ["git"] });
+  const system = backSys({ env: { PATH: unresolvedPath }, missing: ["git"] });
   const result = await run({ flags: ["--record-local", "--json"], system });
   assert.equal(result.code, 0, result.output);
   assert.equal(JSON.parse(result.output).results.find(({ id }) => id === "git").status, "limited");
@@ -195,7 +257,7 @@ test("/back uses an outside probe directory and never loads the project's Playwr
   assert.equal((await run({ flags: ["--mark-read"] })).code, 0);
   put(dir, "package.json", '{"devDependencies":{"playwright":"1.0.0"}}');
   put(dir, "node_modules/playwright/package.json", "{}");
-  const system = fakeSys({ answers: HEALTHY });
+  const system = backSys();
   const result = await run({ flags: ["--record-local", "--json"], system });
   const report = JSON.parse(result.output);
   assert.equal(report.read, true);
@@ -203,6 +265,23 @@ test("/back uses an outside probe directory and never loads the project's Playwr
   assert.ok(!system.calls.some((call) => call.startsWith("node ")));
   const npm = system.runs.filter(({ line }) => line.startsWith("npm "));
   assert.ok(npm.length && npm.every(({ cwd }) => cwd !== dir));
+});
+
+test("/back defers a file remote in a marked-read checkout to build preflight", async () => {
+  const { run } = fixture();
+  assert.equal((await run({ flags: ["--mark-read", "--record-local"] })).code, 0);
+  const system = backSys({ answers: {
+    ...HEALTHY, "git remote get-url origin": { ok: true, out: "file:///repo.git" },
+  } });
+  const local = await run({ flags: ["--record-local", "--json"], system });
+  const report = JSON.parse(local.output);
+  assert.equal(report.read, true);
+  assert.match(report.results.find(({ id }) => id === "github").detail, /checked during build preflight/);
+  assert.equal(local.calls.some((call) => call.startsWith("git ls-remote")), false);
+
+  system.calls.length = 0;
+  await run({ flags: ["--json"], system });
+  assert.ok(system.calls.includes("git ls-remote --heads origin"));
 });
 
 test("/back marks read without following a symlink or hard link to a tracked file", links, async (t) => {
@@ -222,7 +301,7 @@ test("/back marks read without following a symlink or hard link to a tracked fil
 test("/back clears inherited Git trace paths before launching Git", async () => {
   const { dir, env, git, run } = fixture();
   const trace = join(dir, "docs", "state.md");
-  const fake = fakeSys({ answers: HEALTHY, env: { GIT_TRACE: trace, GIT_TRACE2_EVENT: trace } });
+  const fake = backSys({ env: { GIT_TRACE: trace, GIT_TRACE2_EVENT: trace } });
   const system = {
     ...fake,
     run(cmd, args, opts) {
@@ -257,7 +336,7 @@ test("/back tests Git writes in an unborn checkout without editing its config ta
   git(dir, "add", "docs/config");
   rmSync(config);
   symlinkSync(target, config, "file");
-  const fake = fakeSys({ answers: HEALTHY });
+  const fake = backSys();
   const system = {
     ...fake,
     run(cmd, args, opts) {

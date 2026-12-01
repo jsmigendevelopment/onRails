@@ -8,8 +8,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { checkoutKey, outsideOrUnread, repoLayout } from "./preflight-layout.mjs";
 
-import { notOwnFolder } from "./preflight-owner.mjs";
+import { notOwnFolder, othersCanSwapIn, othersCanWrite } from "./preflight-owner.mjs";
 import { readRecord, recordLine } from "./preflight-output.mjs";
+import { above, macProblem, readAcls } from "./procs-path.mjs";
+import { realSys as registrySys } from "./procs-sys.mjs";
 
 const LIMIT = 4096;
 const VERSION = 1;
@@ -57,22 +59,35 @@ export function localGitProbes(sys, base) {
   };
 }
 
-function cacheFolder(home, layout, create) {
+function cacheFolder(home, layout, create, { platform, refreshAcls, macAcls }) {
   try {
     let dir = realpathSync.native(home);
     if (outsideOrUnread(dir, layout) !== true) return null;
+    const parent = join(dir, ".onrails");
+    const paths = [parent, join(parent, "preflight")];
+    refreshAcls?.([dir, ...paths]);
+    if (othersCanSwapIn(dir, { platform })) return null;
+    const mac = platform === "darwin" && { platform, macAcls: macAcls ?? registrySys({ platform }).macAcls };
+    if (mac) {
+      const homePaths = [...above(dir), dir];
+      readAcls(mac, [...homePaths, ...paths]);
+      if (homePaths.some((path) => macProblem(mac, path))) return null;
+    }
     let stat = entry(dir);
-    for (const part of [".onrails", "preflight"]) {
-      const child = join(dir, part);
+    for (const child of paths) {
       let next = entry(child);
       if (!next && create && sameFolder({ dir, stat })) {
         try { mkdirSync(child, { mode: 0o700 }); } catch (error) {
           if (error.code !== "EEXIST") throw error;
         }
         next = entry(child);
+        refreshAcls?.([home, ...paths]);
       }
       // Use only real directories and refuse paths into any checkout of this repository.
       if (!next?.isDirectory() || realpathSync.native(child) !== child || outsideOrUnread(child, layout) !== true) return null;
+      // On path-based I/O, a shared parent could redirect a record before the open.
+      if (platform === "win32" ? othersCanWrite(child, { platform })
+        : next.uid !== BigInt(process.getuid?.() ?? -1) || (next.mode & 0o022n) || (mac && macProblem(mac, child))) return null;
       dir = child;
       stat = next;
     }
@@ -92,11 +107,11 @@ function sameFolder({ dir, stat }) {
   }
 }
 
-function withFolder(folder, use) {
+function withFolder(folder, platform, use) {
   if (!folder || !sameFolder(folder)) return "";
   let fd;
   try {
-    if (process.platform !== "linux") return use(folder.dir);
+    if (platform !== "linux") return use(folder.dir);
     // Keep Linux I/O on the verified directory even if its original path is redirected.
     fd = openSync(folder.dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
     const path = `/proc/self/fd/${fd}`;
@@ -167,15 +182,16 @@ function writeLine(folder, path, name, line) {
 export const fingerprint = (parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 12);
 
 /** Opens the local record for this invocation. Cache I/O failure leaves preflight usable. */
-export function localRecord(dir, home = homedir()) {
+export function localRecord(dir, { home = homedir(), platform = process.platform, refreshAcls, macAcls } = {}) {
   const layout = repoLayout(dir);
   const key = layout && checkoutKey(dir);
   const name = key && createHash("sha256").update(key).digest("hex") + ".json";
+  const ownership = { platform, refreshAcls, macAcls };
   return {
     read() {
       if (!name || checkoutKey(dir) !== key) return null;
-      const folder = name && cacheFolder(home, layout, false);
-      const line = withFolder(folder, (path) => {
+      const folder = cacheFolder(home, layout, false, ownership);
+      const line = withFolder(folder, platform, (path) => {
         const text = readLine(join(path, name));
         return sameFolder(folder) ? text : "";
       });
@@ -195,8 +211,8 @@ export function localRecord(dir, home = homedir()) {
       try {
         // The probes can take a while. Recheck where the cache points before writing.
         const current = name && checkoutKey(dir) === key && repoLayout(dir);
-        const folder = current && cacheFolder(home, current, true);
-        withFolder(folder, (path) => writeLine(folder, path, name, line));
+        const folder = current && cacheFolder(home, current, true, ownership);
+        withFolder(folder, platform, (path) => writeLine(folder, path, name, line));
       } catch {
         // Local storage is optional. The probe has already reported its result.
       }

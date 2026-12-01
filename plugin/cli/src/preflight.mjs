@@ -94,11 +94,27 @@ async function checkGit(dir, tool, sys, safe) {
 // Outside the repo, pass only a plain registry URL from its .npmrc.
 const PLAIN_REGISTRY = /^registry[ \t]*=[ \t]*(https?:\/\/[\w.-]+(:\d{1,5})?(\/[\w./-]*)?)[ \t]*$/m;
 
+function localNpmEnv(env, scratch) {
+  const overrides = Object.fromEntries(Object.keys(env).filter((key) => /^npm_config_/i.test(key)).map((key) => [key, undefined]));
+  // Uppercase keys take precedence when Node deduplicates Windows environment names.
+  return {
+    ...overrides,
+    NPM_CONFIG_CACHE: join(scratch, "npm-cache"),
+    NPM_CONFIG_LOGS_DIR: join(scratch, "npm-logs"),
+    NPM_CONFIG_LOGS_MAX: "0",
+    NPM_CONFIG_USERCONFIG: join(scratch, "user.npmrc"),
+    NPM_CONFIG_GLOBALCONFIG: join(scratch, "global.npmrc"),
+    NPM_CONFIG_PREFIX: scratch,
+  };
+}
+
 async function checkRegistry(dir, tool, sys, pm, safe) {
   if (safe.closed) return { status: "limited", detail: CLOSED };
   const named = safe.read ? null : PLAIN_REGISTRY.exec(small(join(dir, ".npmrc")))?.[1];
-  const how = safe.read ? { cwd: dir } : safe.away;
+  let how = safe.read ? { cwd: dir } : safe.away;
   if (!how) return { status: "limited", detail: NO_AWAY };
+  // Local preflight must not let an inherited path or a user npmrc redirect npm's writes.
+  if (safe.localGit) how = { ...how, env: { ...how.env, ...localNpmEnv(sys.env, how.cwd) } };
   // Global mode reads no project .npmrc: one another user put in a shared folder above, such as /tmp, would name its
   // registry and settings (#232). Unlike --prefix=., it leaves npm's own global npmrc where npm puts it, and passes no path.
   const pick = [...(safe.read ? [] : ["--location=global"]), ...(named ? [`--registry=${named}`] : [])];
@@ -130,8 +146,9 @@ async function checkGithub(dir, sys, safe) {
   const plain = safe.read || PLAIN_REMOTE.test(url);
   const push = url && plain ? await sys.run("git", ["ls-remote", "--heads", safe.read ? "origin" : url], { ...away, timeout: 20000 }) : null;
   if (api?.ok && (!url || push?.ok)) return { status: "ok", detail: url ? "the remote and the API answer" : "the API answers; no remote yet" };
+  const when = safe.localGit ? "during build preflight" : "after the repo is read";
   const why = !api ? (safe.unread ? UNREAD("gh") : "gh isn't installed") : !api.ok ? "gh isn't signed in, or the API is limited"
-    : plain ? "the remote didn't answer" : "the remote's URL isn't a plain https or ssh one, so it's checked after the repo is read";
+    : plain ? "the remote didn't answer" : `the remote's URL isn't a plain https or ssh one, so it's checked ${when}`;
   const mode = url && push?.ok ? "pushes work, so the loop queues the API steps (local mode)" : "the loop runs in local mode, with issues as files";
   return { status: "limited", detail: `${why}: ${mode}. \`gh auth login\` is the person's step, when they want GitHub` };
 }
@@ -245,8 +262,12 @@ export async function main(argv, { sys = realSys(), log = console.log, bases } =
   const recordLocal = flags.has("--record-local");
   if (recordLocal && flags.has("--record")) return log("Choose one of --record or --record-local."), 2;
   dir = resolve(dir);
-  // Windows: every ACL the checks ask about, read in one PowerShell start (#246). A test's sys may give the reader.
-  if (sys.platform === "win32") loadWinAcls(aclPaths(dir, sys.env, recordLocal && bases ? bases : tempBases("win32")), sys.winAcls);
+  // Windows: batch ACL checks before the probes (#246), and include new cache folders as they appear.
+  const refreshAcls = sys.platform === "win32" ? (folders = []) => {
+    const scratch = recordLocal && bases ? bases : tempBases("win32");
+    loadWinAcls(aclPaths(dir, sys.env, [...scratch, ...folders]), sys.winAcls);
+  } : undefined;
+  refreshAcls?.();
   if (flags.has("--mark-read")) {
     // Only the .git next to dir: a folder under a bigger repo (a home-folder repo, say) never marks that repo.
     const marked = markRead(dir, { atomic: recordLocal });
@@ -257,7 +278,7 @@ export async function main(argv, { sys = realSys(), log = console.log, bases } =
     return log(`${what} Run it in the repo's top folder, after \`git init\` if there's none, in a folder only you can write.`), 1;
   }
   const statePath = join(dir, "docs", "state.md");
-  const local = recordLocal ? localRecord(dir, sys.home) : null;
+  const local = recordLocal ? localRecord(dir, { home: sys.home, platform: sys.platform, refreshAcls, macAcls: sys.macAcls }) : null;
   const state = existsSync(statePath) ? (local ? "" : readFileSync(statePath, "utf8")) : null;
 
   if (flags.has("--if-changed")) {
