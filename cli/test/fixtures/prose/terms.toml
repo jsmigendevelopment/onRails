@@ -1,0 +1,4 @@
+[[term]]
+use = "issue"
+avoid = ["ticket", "tickets"]
+why = "The project tracks work in issues."

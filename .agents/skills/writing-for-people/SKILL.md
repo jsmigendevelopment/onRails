@@ -13,7 +13,7 @@ A person reads this once, often in a hurry, to do one thing. Write for that thin
 
    **Done when** four lines are filled in: who speaks, who reads, the format, and the completed sentence.
 
-2. **Load the voice.** First run `node .agents/skills/writing-for-people/scripts/resolve-voice.mjs` from the project root. It prints `voice: <name> (<where it was set>)` and one file path. Open only that file: the kit's neutral voice, or one in `~/.onrails/voices/`. Never pick a voice file yourself. Take its `[voice]` rules, the `[audiences]` table that matches your reader, and its `[checks]` limits. `references/voice.md` explains each field and how a project picks its voice.
+2. **Load the voice.** First run `node .agents/skills/writing-for-people/scripts/resolve-voice.mjs` from the project root. It prints `voice: <name> (<where it was set>)` and one file path. Open only that file: the kit's neutral voice, or one in `~/.onrails/voices/`. Never pick a voice file yourself. Take its `[voice]` rules, the `[audiences]` table that matches your reader, and its `[checks]` limits. Point the brief to the project's term list, `docs/terms.toml`: the words the project uses for its own things, such as "issue" and never "ticket". `references/voice.md` explains each field and how a project picks its voice.
    - **A client's project:** its `docs/profile.toml` sets `[writing] default_voice` to a voice made for that client, or leaves it unset for neutral. Never `"home"`: that writes in the owner's voice.
    - **The source says `docs/profile.toml` in a repo the person didn't set up** (a clone)? Below Full, ask before using a personal voice that a cloned repo's profile sets. On Full, use the neutral voice instead and list it in the next batched FYI.
    - **Samples and pairs guide the style. Never quote them** in the text, a pull request, a log or a comment.
@@ -42,9 +42,9 @@ A person reads this once, often in a hurry, to do one thing. Write for that thin
    - **Facts.** Reopen each source. Compare figures, units, dates and caveats with the draft.
    - **Voice.** Read aloud from the top against the step 2 rules. Where it stops sounding like the voice, repair that spot with as few changed words as you can, then read on. A repair that touches a fact sends it through the facts pass again.
 
-   Automated writing checks in the project? Point them at the finished text. Then view the page as it renders, since a template can hide or add words.
+   Then run `node .agents/skills/writing-for-people/scripts/check-prose.mjs <files>` from the project root on the final text, figures included: every Markdown, MDX and SVG file the reader sees. It checks hidden characters, the terms in `docs/terms.toml`, dashes, banned phrases, long sentences and reading grade, at the levels in the voice's `[checks]`. Fix each `block` finding and weigh each `warn`. `references/checks.md` has the rules and the term list's format. The project has writing checks of its own? Run them too. Then view the page as it renders, since a template can hide or add words.
 
-   **Done when** no blocking finding is open, and after the last edit every figure still agrees with where it came from.
+   **Done when** `check-prose.mjs` exits 0, no blocking finding is open, and after the last edit every figure still agrees with where it came from.
 
 6. **Get a fresh read.** Copy that ships in a pull request goes to `pr-review`. The editor gets four things: the brief, the voice file, the sources and the finished text. Leave out your own case for the draft: a reviewer who has heard it is more likely to nod along. Put three questions to them. Where does the voice slip? Which statement has nothing behind it? After reading, what would this reader actually do? They answer each with a quoted line and why. Copy bound for a public web page also goes past `seo` (page title, link preview text) and `a11y` (heading order, link wording, alt text). Not reviewed in a pull request? Record who read it.
 
@@ -62,3 +62,4 @@ Load a file only when its row fits.
 | File | Load when |
 |---|---|
 | `references/voice.md` | Reading or editing a voice file, adding an audience, or testing a proposed voice change. |
+| `references/checks.md` | A `check-prose.mjs` finding is unclear, or you're setting a rule's level or writing `docs/terms.toml`. |

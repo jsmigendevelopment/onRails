@@ -1,0 +1,7 @@
+# The words the kit uses for its own things (#1109, #1112). writing-for-people's check-prose.mjs reports each avoided
+# word in visible text, with the one to use. One [[term]] per word: use, avoid (the words to replace) and why.
+
+[[term]]
+use = "issue"
+avoid = ["ticket", "tickets"]
+why = "GitHub calls them issues, and every skill and guide in the kit does too."
