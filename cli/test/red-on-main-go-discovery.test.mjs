@@ -80,6 +80,21 @@ test("AC-1158-3: a repeated literal Go subtest name is ambiguous", GO_REQUIRED, 
   assert.match(r.output, /0 green on base/);
 });
 
+test("AC-1158-3: a backward goto cannot hide a failing second Go subtest invocation", GO_REQUIRED, () => {
+  const r = run(fixture({}, { "p_test.go": goTest("sample", `func TestParent(t *testing.T) {
+    count := 0
+  again:
+    count++
+    t.Run("AC-12-5", func(t *testing.T) {
+      if count == 2 { t.Fatal("only the second invocation fails") }
+    })
+    if count < 2 { goto again }
+  }`) }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| AC-12-5 \| cannot-run \([^\n]*label or goto[^\n]*\| p_test.go \|$/m);
+  assert.match(r.output, /0 green on base/);
+});
+
 test("AC-1158-3: an AC inside a named Go callback is reported", GO_REQUIRED, () => {
   const r = run(fixture({}, { "p_test.go": goTest("sample", `func TestParent(t *testing.T) {
     t.Run("group", group)
@@ -103,6 +118,28 @@ test("AC-1158-3: Go subtest names built from expressions are reported", GO_REQUI
   for (const id of ["AC-12-5", "AC-12-6"]) {
     assert.match(r.output, new RegExp(`^\\| ${id} \\| cannot-run \\(.*non-literal.*\\| p_test.go \\|$`, "m"));
   }
+});
+
+test("AC-1158-3: a formatted Go subtest name without an AC literal is reported", GO_REQUIRED, () => {
+  const r = run(fixture({}, { "p_test.go": `package sample
+import ("fmt"; "testing")
+func TestParent(t *testing.T) {
+  t.Run(fmt.Sprintf("%s-%d-%d", "AC", 12, 5), func(t *testing.T) { t.Fatal("computed AC failed") })
+}
+` }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| Go \| cannot-run \(Go Run has a non-literal subtest name\) \| p_test.go \|$/m);
+  assert.match(r.output, /0 green on base/);
+});
+
+test("AC-1158-3: an existing computed Go name is reported when its file changes", GO_REQUIRED, () => {
+  const source = goTest("sample", `func TestParent(t *testing.T) {
+    name := "ordinary"
+    t.Run(name, func(t *testing.T) {})
+  }`);
+  const r = run(fixture({ "p_test.go": source }, { "p_test.go": source + "// changed\n" }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| Go \| cannot-run \(Go Run has a non-literal subtest name\) \| p_test.go \|$/m);
 });
 
 test("AC-1158-3: Go syntax that can hide a different execution never reports green", GO_REQUIRED, () => {

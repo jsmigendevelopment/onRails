@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { put, unixOnly } from "./helpers.mjs";
 import { fixture, git, goTest, GO_REQUIRED, jsTest, run, SKILL } from "./red-on-main-go-fixture.mjs";
@@ -37,6 +37,20 @@ test("AC-1158-5: a Go overlay that changes a base file into a directory leaves t
   }));
   assert.equal(r.status, 1, r.output);
   assert.match(r.output, /^\| AC-12-7 \| cannot-run \([^\n]*type change[^\n]*\| src\/link\/sample_test.go \|$/m);
+  assert.match(r.output, /^\| AC-12-8 \| green on base \| sample.test.mjs \|$/m);
+});
+
+test("AC-1158-5: a Go blob over Git's read buffer leaves the JS result intact", () => {
+  const path = "src/large_test.go";
+  const r = run(fixture({}, {
+    [path]: (dir) => {
+      put(dir, path, "package sample\n");
+      truncateSync(join(dir, path), 257 * 1024 * 1024);
+    },
+    "sample.test.mjs": jsTest,
+  }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| Go \| cannot-run \(git cat-file:[^\n]*ENOBUFS[^\n]*\) \| src\/large_test.go \|$/m);
   assert.match(r.output, /^\| AC-12-8 \| green on base \| sample.test.mjs \|$/m);
 });
 
@@ -92,6 +106,30 @@ func TestAC_12_6_Read(t *testing.T) {
   assert.match(r.output, /want 2, got 1/);
 });
 
+test("AC-1158-5: a Go check's local Git config stays in its own repository", GO_REQUIRED, () => {
+  const dir = fixture({}, { "p_test.go": `package sample
+import ("testing"; "os/exec")
+func TestAC_12_5_Write(t *testing.T) {
+  if out, err := exec.Command("git", "config", "--local", "onrails.marker", "present").CombinedOutput(); err != nil {
+    t.Fatalf("writing marker: %v: %s", err, out)
+  }
+}
+func TestAC_12_6_Read(t *testing.T) {
+  out, err := exec.Command("git", "config", "--local", "--get", "onrails.marker").CombinedOutput()
+  if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() == 1 && len(out) == 0 {
+    t.Fatal("local Git marker is absent")
+  }
+  if err != nil || string(out) != "present\\n" { t.Fatalf("reading marker: %v: %s", err, out) }
+}
+` });
+  const r = run(dir);
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /^\| AC-12-5 \| green on base \| p_test.go \|$/m);
+  assert.match(r.output, /^\| AC-12-6 \| red \(assertion\) \| p_test.go \|$/m);
+  assert.match(r.output, /local Git marker is absent/);
+  assert.doesNotMatch(git(dir, "config", "--local", "--list"), /^onrails\.marker=/m);
+});
+
 test("AC-1158-5: a Go check cannot inherit another check's home or temp marker", GO_REQUIRED, () => {
   const r = run(fixture({}, { "p_test.go": `package sample
 import ("testing"; "os"; "path/filepath")
@@ -137,9 +175,10 @@ test("AC-1158-5: unrelated invalid UTF-8 Git paths do not stop JS checks", unixO
   assert.match(r.output, /^\| AC-12-8 \| green on base \| sample.test.mjs \|$/m);
 });
 
-test("AC-1158-5: the review skill describes one base worktree per language", () => {
+test("AC-1158-5: the review skill describes the isolated base repositories for Go", () => {
   const instructions = readFileSync(SKILL, "utf8").split("\n").find((line) => line.includes("**Tests fail on main?**"));
   assert.match(instructions, /one detached worktree of main per language/);
+  assert.match(instructions, /Each Go check gets a disposable copy of the base repository with fresh Git metadata/);
 });
 
 test("AC-1158-5: mixed JS keeps main's refusal when its own Go fixture path conflicts", GO_REQUIRED, () => {

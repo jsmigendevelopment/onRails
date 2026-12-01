@@ -20,14 +20,15 @@ var goSuffix = regexp.MustCompile(`#[0-9]{2,}$`)
 var acTitle = regexp.MustCompile(`\bAC-[0-9]+-[0-9]+\b`)
 
 type entry struct {
-	Name    string   `json:"name"`
-	Literal string   `json:"literal"`
-	IDs     []string `json:"ids"`
-	Line    int      `json:"line"`
-	Column  int      `json:"column"`
-	Reason  string   `json:"reason,omitempty"`
-	owner   *scope
-	part    string
+	Name     string   `json:"name"`
+	Literal  string   `json:"literal"`
+	IDs      []string `json:"ids"`
+	Line     int      `json:"line"`
+	Column   int      `json:"column"`
+	Reason   string   `json:"reason,omitempty"`
+	Computed bool     `json:"computed,omitempty"`
+	owner    *scope
+	part     string
 }
 
 type scope struct {
@@ -35,6 +36,7 @@ type scope struct {
 	block  *ast.BlockStmt
 	names  map[string]int
 	parent *entry
+	jumps  bool
 }
 
 type scan struct {
@@ -135,6 +137,9 @@ func (s *scan) decl(decl ast.Decl) {
 	}
 	s.walk(decl)
 	for _, row := range s.rows[first:] {
+		if row.owner != nil && row.owner.jumps && row.Reason == "" {
+			row.Reason = "Go Run may repeat because its function contains a label or goto"
+		}
 		if row.owner != nil && row.Reason == "" {
 			base := goSuffix.ReplaceAllString(row.part, "")
 			if row.owner.names[row.part] > 1 || base != row.part && row.owner.names[base] > 0 {
@@ -160,7 +165,7 @@ func (s *scan) function(name string, kind *ast.FuncType, body *ast.BlockStmt) *s
 	if !ok || len(field.Names) > 1 || !s.isTestingT(ptr.X) {
 		return nil
 	}
-	here := &scope{name: name, block: body, names: make(map[string]int)}
+	here := &scope{name: name, block: body, names: make(map[string]int), jumps: hasJumps(body)}
 	if len(field.Names) > 0 && field.Names[0].Name != "_" {
 		s.owners[field.Names[0].Obj] = here
 	}

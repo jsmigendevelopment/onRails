@@ -1,22 +1,21 @@
 #!/usr/bin/env node
 // What each new AC test does on main (#750): run from a checkout that holds the head commit and the base.
 //   node red-on-main.mjs --head <sha-or-ref> [--base <ref>] [--min-free-gb <n>]
-// It finds the test files the head adds or changes (against the merge base) that carry new `AC-<n>-<k>` test titles,
-// makes ONE detached worktree of the base under the caller's TMPDIR (never inside the repo), bundles the base the way
-// `npm run bundle` does (`node cli/scripts/bundle.mjs`, when the base has it), copies in the head's new test files and
-// the changed files that hold a new AC test (a changed test file with no new AC test stays as the base has it, so a fix
-// that lives in a test file cannot turn a new test green), runs each new file with `node --test` (never an install or
-// `npm`), and prints one row per AC test, then notes on which version of each file ran:
+// It finds AC tests in files the head adds or changes against the merge base. JavaScript runs in one detached
+// worktree of the base, bundled with `node cli/scripts/bundle.mjs` when present. It overlays new test files and
+// changed files with new AC tests, and runs the targets with `node --test`. Go parses changed _test.go files,
+// then overlays each runnable check's test file in a disposable copy of the base repository with fresh Git metadata.
+// Both use the caller's TMPDIR and a temporary HOME, with no package install. The report lists each check and
+// notes which version of each test file ran:
 //   red (assertion)                an assertion fails on the base: the behaviour is missing or wrong there
 //   green on base                  the test passes on the base: a guard for kept behaviour
 //   cannot-run (<why>)             the file it imports is missing on the base, or it failed with anything but an
 //                                  assertion, or it is skipped or todo: red here only means "not written yet"
 //   not run (vitest: ...)          a Vitest test of a stack pack: it needs the pack's install and its own runner
-// The worktree is removed when the script ends, also after a failure or a signal (SIGINT, SIGTERM or SIGHUP kill the
-// running test, clean up, print no table and exit 130, 143 or 129). It removes only the folder it made.
-// Go parses changed _test.go files and uses a separate base worktree, reset before each Go check.
+// Temporary worktrees and repositories are cleaned up on exit, also after a failure or a signal (SIGINT, SIGTERM
+// or SIGHUP kill the running test, clean up, print no table and exit 130, 143 or 129).
 // It writes only under TMPDIR, which it requires: unset, empty, `/`, a missing folder or a folder whose real path is the
-// filesystem root is refused (exit 2), never replaced by the shared /tmp. The head's tests run with a temp HOME.
+// filesystem root is refused (exit 2), never replaced by the shared /tmp.
 // Exit 0: no row is cannot-run (a Vitest row is not one). 1: a row is cannot-run. 2: a usage, git or disk problem;
 // nothing is copied when less than 3 GB is free where the worktree would go. --min-free-gb may only raise that floor.
 import { spawnSync } from "node:child_process";
@@ -37,11 +36,17 @@ const SIGNALS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 };
 class Fail extends Error {}
 
 /** git with no hooks and no file-system monitor; stdout, or null when it exits non-zero (`last` holds why). */
-function git(args, { cwd, buffer = false } = {}) {
-  const r = spawnSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], {
-    cwd, encoding: buffer ? "buffer" : "utf8", env: cleanEnv(), maxBuffer: 256 * 1024 * 1024,
+function git(args, { cwd, buffer = false, home, localOnly = false } = {}) {
+  const env = cleanEnv();
+  if (home) Object.assign(env, {
+    HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, ".config"),
+    GIT_CONFIG_NOSYSTEM: "1",
   });
-  git.last = String(r.stderr || r.error?.message || `exit ${r.status}`).trim();
+  if (localOnly) env.GIT_ALLOW_PROTOCOL = "file";
+  const r = spawnSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], {
+    cwd, encoding: buffer ? "buffer" : "utf8", env, maxBuffer: 256 * 1024 * 1024,
+  });
+  git.last = String(r.error?.code === "ENOBUFS" ? r.error.message : r.stderr || r.error?.message || `exit ${r.status}`).trim();
   return r.status === 0 ? r.stdout : null;
 }
 
@@ -214,7 +219,8 @@ async function main(argv) {
   const show = (side, path) => mustGit(["show", `${side === "head" ? headSha : mergeBase}:${path}`], { cwd: top });
   const { copy, targets, notes } = plan(changedTests(top, mergeBase, headSha), show);
   const goGit = (args, options) => mustGit(args, { cwd: top, ...options });
-  const go = await planGo({ git: goGit, headSha, mergeBase }, root, () => checkTemp(top, opts.minFreeGb, root));
+  const checkGoTemp = () => checkTemp(top, opts.minFreeGb, root);
+  const go = await planGo({ git: goGit, headSha, mergeBase }, root, checkGoTemp);
   if (!targets.length && !go.length) {
     process.stdout.write(`Head ${headSha.slice(0, 12)} adds no AC test to a test file, so there is nothing to run on ${opts.base}.\n`);
     return 0;
@@ -229,21 +235,18 @@ async function main(argv) {
     copyIn(copy, top, headSha, tree);
     for (const target of runnable) rows.push(...(await runTarget(target, tree, base)));
   }
-  let goWorktree;
+  const runnableGo = go.some(({ checks }) => checks.some(({ reason }) => !reason));
   if (go.length) {
-    if (go.some(({ checks }) => checks.some(({ line }) => line))) {
-      cleanup();
-      const tree = makeWorktree(top, baseSha, opts.minFreeGb, root);
-      goWorktree = { git: goGit, tree, home: made.home, baseSha };
-    }
-    rows.push(...await goRows(go, goWorktree, notes));
+    if (runnableGo) cleanup();
+    rows.push(...await goRows(go, { git: goGit, top, baseSha, root, checkTemp: checkGoTemp }, notes));
   }
   const { text, cannot } = report(rows, notes, { headSha, baseSha, base });
   let output = text;
   if (go.length) {
-    if (goWorktree && runnable.length) {
-      output = output.replace("run in one detached worktree of the base.", "run in separate detached worktrees of the base for JavaScript and Go.");
-    } else if (!(goWorktree || runnable.length)) {
+    if (runnableGo) {
+      const setup = runnable.length ? "one JavaScript worktree and a disposable base repository per Go check" : "a disposable base repository per Go check";
+      output = output.replace("run in one detached worktree of the base.", `run using ${setup}.`);
+    } else if (!runnable.length) {
       output = output.replace(", run in one detached worktree of the base.", ".");
     }
     output = output.replace("it only shows the code under test is not written yet.", "the row gives the reason a result could not be verified.");

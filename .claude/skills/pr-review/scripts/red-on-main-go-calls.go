@@ -159,6 +159,7 @@ func (s *scan) call(call *ast.CallExpr, stack []ast.Node) {
 	row := s.at(call.Pos())
 	name, isLiteral := literal(args[0])
 	row.Literal = name
+	row.Computed = !isLiteral
 	if !isLiteral {
 		budget := 64
 		name = constantName(args[0], &budget)
@@ -168,12 +169,9 @@ func (s *scan) call(call *ast.CallExpr, stack []ast.Node) {
 	if len(row.IDs) == 0 {
 		for _, hint := range hints {
 			row.IDs = append(row.IDs, acTitle.FindAllString(hint, -1)...)
-			if strings.Contains(hint, "AC-") && !acTitle.MatchString(hint) {
-				name = hint
-			}
 		}
 	}
-	if !isLiteral && len(row.IDs) == 0 && strings.Contains(name, "AC-") {
+	if !isLiteral && len(row.IDs) == 0 {
 		row.IDs = []string{"Go"}
 	}
 	if receiver != nil {
@@ -216,6 +214,22 @@ func (s *scan) call(call *ast.CallExpr, stack []ast.Node) {
 	}
 	row.Reason = "Go Run has no provable inline callback"
 	s.noteIssue(row.Reason)
+}
+
+func hasJumps(body *ast.BlockStmt) bool {
+	found := false
+	ast.Inspect(body, func(node ast.Node) bool {
+		switch stmt := node.(type) {
+		case *ast.FuncLit:
+			return false // An inline callback has its own control flow and scope.
+		case *ast.LabeledStmt:
+			found = true
+		case *ast.BranchStmt:
+			found = stmt.Tok == token.GOTO || found
+		}
+		return !found
+	})
+	return found
 }
 
 func isDirect(call *ast.CallExpr, stack []ast.Node, owner *scope) bool {
