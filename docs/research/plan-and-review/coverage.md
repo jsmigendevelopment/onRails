@@ -5,7 +5,7 @@ Each cell points to claims with evidence bearing on the question. A gap means th
 | Option | What evidence bears on early failure discovery? | What bears on review or checking quality? | What bears on effort or repeat work? | Local controlled estimate of effects on rounds and escaped defects |
 |---|---|---|---|---|
 | A. Builder pre-edit plan | c02, c03, c14, c16, c17, c33, c42–c44 | c02, c03, c04 | c16, c17, c30–c32 | gap |
-| B. Independent planner or plan reviewer | c02, c15, c41 | c15, c23, c40 | c39–c41 (planner cost, consultation ablation and human inspection) | gap |
+| B. Independent planner or plan reviewer | c02, c15, c55 | c15, c23, c40, c54 | c39, c40, c54, c55 (planner cost, consultation ablation and human inspection) | gap |
 | C. Pre-PR self-review | gap (post-edit intervention) | c03, c12, c18–c20, c22, c35–c38 | c20, c22, c40 | gap |
 | D. Calibrated independent review | gap (post-edit intervention) | c04, c05, c10, c11, c21, c25, c28, c33–c38, c45–c46 | c07–c09, c26–c32 | gap |
 | E. Cap and split | gap | c05, c06 | c06, c07, c09, c24, c27, c30–c32 | gap |

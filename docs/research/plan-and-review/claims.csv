@@ -47,3 +47,10 @@ c45,"MacroscopeBench reports medium/high effort results for GPT-6.2 Astra of 89.
 c46,ReviewBench distinguishes matching its reference findings from judging unmatched findings for validity. It reports grounded recall for cross-system comparison.,read-in-source,p26,2026-12-01
 c47,"One timing example in the coordinator tally was 2.6 seconds against a 2-second limit. No breakdown of elapsed time by cause was supplied.",read-in-source,s22,2026-12-01
 c48,"The 125 non-carry verdicts labeled round one cover 122 distinct PRs; some have multiple reviewed heads with that round label.",measured,s20;run:2026-12-01-verdict-census,2026-12-01
+c49,"Corrects c14: the 48.1/52.6/60.3 HumanEval Pass@1 comparison is Jiang et al. Table 1; Table 2 (pass@k) has no few-shot row.",read-in-source,p01,2026-12-01
+c50,"Corrects c20: Olausson et al.'s human-feedback study (33.3% to 52.6% of repaired programs passing) used APPS only.",read-in-source,p06,2026-12-01
+c51,"Corrects c21: Google's guidance tells reviewers to avoid piecemeal responses; it does not use the phrase batch feedback.",read-in-source,p08,2026-12-01
+c52,"Adds to c25: the best OpenCodeReview configuration uses Claude-4.6-Opus, with SEM-F1 25.10%, precision 301/889 and recall 301/1505.",read-in-source,p11,2026-12-01
+c53,"Corrects c38: Entelligence does not say that reports outside its golden set can be valid. Its own product ranks first (30/67, F1 47.2%), and CodeRabbit's /65 denominator is not explained.",vendor-claim,p21,2026-12-01
+c54,"Corrects c40: Fireworks' advisor is Claude Opus 4.8 at medium effort, the workers Kimi-K2.6 and GLM-5.2; about one versus two advisor calls per task is an ablation-wide figure, not the Terminal-Bench Kimi cell's.",read-in-source,p22,2026-12-01
+c55,"Replaces c41: Kelly, Sherif and Hops analysed 203 JPL inspections; requirements inspections had a significantly higher defect density, which fell exponentially toward coding. The staff-hours-to-fix and scope caveats in c41 are not supported by the readable abstract and are withdrawn.",read-in-source,p23;s36,2026-12-01

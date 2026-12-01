@@ -57,3 +57,7 @@ p29,"CodeRabbit review process overview endpoint, unavailable; used p19",https:/
 p30,"CodeRabbit how-it-works endpoint, unavailable; used p19",https://docs.coderabbit.ai/overview/how-coderabbit-works,2026-12-01,skimmed
 p31,"Codex code-review endpoint, unavailable; used p18 and s24",https://learn.chatgpt.com/docs/codex/code-review,2026-12-01,skimmed
 p32,"Adversarial Review, supplemental PDF endpoint surveyed; comparison in p22 used for plan-review cost",https://openreview.net/attachment?id=h9UPyo3bbp&name=pdf,2026-12-01,skimmed
+s33,"OpenAI Codex CLI features, review targets (redirect target of p18)",https://learn.chatgpt.com/docs/codex/cli,2026-12-01,skimmed
+s34,"GitHub ReviewBench post (redirect target of p26)",https://blog.github.com/ai-and-ml/github-copilot/reviewbench-an-open-benchmark-for-ai-code-review/,2026-12-01,skimmed
+s35,December 1 retro as merged on main,b4b3e19f:docs/retros/2026-12-01-run-afk.md and .json (round-1 snapshot is commit 2aea3577),2026-12-01,full
+s36,"Kelly, Sherif and Hops, NTRS citation record and abstract (the PDF is a scanned image without text)",https://ntrs.nasa.gov/citations/19920010193,2026-12-01,full
