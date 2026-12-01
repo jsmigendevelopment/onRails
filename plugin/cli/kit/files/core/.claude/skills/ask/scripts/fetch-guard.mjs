@@ -14,12 +14,16 @@ const INTERPRETERS = /^(?:node(?:js)?|python(?:[23](?:\.\d+)?)?|py|perl|ruby|php
 const SINKS = /^(?:source|\.|&|chmod|exec|xargs)$/;
 const RAW_SINK = /(?<![\w-])(?:sh|bash|zsh|dash|ksh\d*|fish|pwsh|powershell|python(?:[23](?:\.\d+)?)?|node(?:js)?|ruby|perl|php|source|eval|exec|iex|invoke-expression|chmod|xargs)(?![\w-])/i;
 const DOT_SINK = /(?:^|[\s=;|&(){}<>'"`])\.(?=$|[\s;|&(){}<>'"`])/;
-const GIT_METADATA_PATH = /(?:^|[\\/])(?:\.git[\\/]|(?:FETCH_HEAD|ORIG_HEAD)$)/i;
-const GIT_METADATA_TEXT = /\.git|FETCH_HEAD|ORIG_HEAD/i;
+const GIT_METADATA_PATH = /(?:^|[\\/])(?:\.git(?=[\\/]|$)|(?:FETCH_HEAD|ORIG_HEAD)$)/i;
+const GIT_HEAD_TEXT = /FETCH_HEAD|ORIG_HEAD/i;
+// Execution text can place a path next to quotes, assignments or shell operators.
+const GIT_METADATA_CODE = /(?:^|[\\/\s"'`=(\[{;|&<>])\.git(?=$|[\\/\s"'`)\]};|&<>])/i;
+const GIT_METADATA_STRING = /(["'`])(?:[^"'`\r\n]*[\\/])?\.git(?=[\\/]|\1)/i;
 const GIT_METADATA_NAMES = [".git", "fetch_head", "orig_head"];
 const GIT_VALUE_OPTION = /^(?:-[Cc]$|--(?:git-dir|work-tree|namespace|config-env|super-prefix)(?==|$))/;
 const GIT_GLOBAL_FLAG = /^(?:-[pP]|--(?:paginate|no-pager|bare|no-replace-objects|no-optional-locks|no-lazy-fetch|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs))$/;
 const ATTACHED_VALUE = /^(?:--[\w-]+=|-[a-z])/i;
+const NODE_PRELOAD = /^(?:-r|--(?:require|import)(?:=|$))/;
 const GLOB_NAME = /[*?{]|\[.+\]/;
 const ENV_SINK = /(?<![\w-])env['"]?\s+['"]?-S(?=$|[\s'"`])/;
 const HINTS = {
@@ -130,6 +134,21 @@ function riskyScriptExpansion({ args, redirects }) {
   return redirects.some(({ word, body }) => body === undefined ? metadataExpansion(word) : !literal(word));
 }
 
+function riskyPullCode({ name, args, script }) {
+  if (script && metadataExpansion(script)) return true;
+  if (name !== "node" && name !== "nodejs") return false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (!arg.text.startsWith("-") || arg.text === "--" || arg.text === "-") break;
+    const start = NODE_PRELOAD.exec(arg.text)?.[0].length;
+    if (!start) continue;
+    if (start < arg.text.length) {
+      if (metadataExpansion(arg, start)) return true;
+    } else if (args[++i] && metadataExpansion(args[i])) return true;
+  }
+  return false;
+}
+
 function gitUpdate(args) {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -140,22 +159,34 @@ function gitUpdate(args) {
   }
 }
 
+const gitMetadataOperand = (text) => GIT_METADATA_PATH.test(text) || GIT_HEAD_TEXT.test(text) || GIT_METADATA_STRING.test(text);
+
+function literalGitMetadata(args, redirects) {
+  let options = true;
+  for (const arg of args) {
+    if (arg.text === "--" && literal(arg)) options = false;
+    const start = (options && ATTACHED_VALUE.exec(arg.text)?.[0].length) || 0;
+    if (gitMetadataOperand(arg.text) || (start && gitMetadataOperand(arg.text.slice(start)))) return true;
+  }
+  return redirects.some(({ op, word, body }) => gitMetadataOperand(word.text) ||
+    (op.endsWith("<<<") && GIT_METADATA_CODE.test(word.text)) || (body && (GIT_METADATA_CODE.test(body) || GIT_HEAD_TEXT.test(body))));
+}
+
 function inspectScripts(name, args, redirects, state, depth) {
   const shell = SHELLS.test(name);
   const interpreter = INTERPRETERS.test(name);
   const source = name === "." || name === "source";
   const ps = POWERSHELL.test(name) || /^(?:iex|invoke-expression)$/.test(name);
-  if (shell || interpreter || source) {
-    // Execution inputs can appear in options, program text, arguments or redirects.
-    const operands = [...args, ...redirects.map(({ word }) => word)];
-    if (operands.some(({ text }) => GIT_METADATA_TEXT.test(text)) ||
-        redirects.some(({ body }) => body && GIT_METADATA_TEXT.test(body))) {
-      state.gitMetadataExecution = true;
-      return;
-    }
-    state.scriptInputs.push({ args, redirects });
+  if ((shell || interpreter || source) && literalGitMetadata(args, redirects)) {
+    state.gitMetadataExecution = true;
+    return;
   }
-  const { code, encoded } = shell ? shellOptions(name, args) : { code: EXPRESSIONS.test(name) ? args : null };
+  const { code, encoded, script } = shell ? shellOptions(name, args) : { code: EXPRESSIONS.test(name) ? args : null };
+  if (shell && code?.some(({ text }) => GIT_METADATA_CODE.test(text))) {
+    state.gitMetadataExecution = true;
+    return;
+  }
+  if (shell || interpreter || source) state.scriptInputs.push({ name, args, redirects, script });
   if (encoded) state.decode = true;
   // Code built at run time cannot be read, so eval and iex of it are refused.
   if (EXPRESSIONS.test(name) && args.some((arg) => !literal(arg))) state.unreadableScript = true;
@@ -196,7 +227,8 @@ function inspect(command, state, depth, standalone) {
   // Git metadata can contain fetched data even when this command does not fetch.
   state.gitMetadataExecution ||= GIT_METADATA_PATH.test(head?.text ?? "");
   const update = name === "git" && literal(head) ? gitUpdate(args) : undefined;
-  state.gitUpdate ||= Boolean(update);
+  state.gitFetch ||= update?.text === "fetch";
+  state.gitPull ||= update?.text === "pull";
   // Only omit the parsed Git subcommand. A separate fetch command or quoted script still needs the raw scan.
   if (head?.text === "git" && update === args[0] && update?.text === "fetch") omitRaw(state, update);
   if (head?.text === "gh" && literal(head)) {
@@ -271,7 +303,7 @@ function check(command) {
 
   const state = {
     download: false, decode: false, copy: false, sink: false, namedSink: false, unreadableNames: 0,
-    writesFile: false, unreadableScript: false, control: false, gitMetadataExecution: false, gitUpdate: false,
+    writesFile: false, unreadableScript: false, control: false, gitMetadataExecution: false, gitFetch: false, gitPull: false,
     allowControls: allowNewSyntax, text, omissions: [], scriptInputs: [],
   };
   inspectList(list, state);
@@ -289,8 +321,9 @@ function check(command) {
   if (sink && (download || state.download)) return state.writesFile ? "download-then-run" : "download-to-shell";
   if (sink && (decode || state.decode)) return "decode-to-shell";
   if (state.unreadableScript) return "cannot-parse";
-  // A Git update can precede or follow execution inputs, including inside a nested command.
-  if (state.gitUpdate && state.scriptInputs.some(riskyScriptExpansion)) return "git-metadata-execution";
+  if (state.gitFetch && state.scriptInputs.some(riskyScriptExpansion)) return "git-metadata-execution";
+  // Keep the existing pull denials for expanded shell script paths and Node preloads.
+  if (state.gitPull && state.scriptInputs.some(riskyPullCode)) return "git-metadata-execution";
   const source = state.download ? "download" : state.decode ? "decode" : null;
   return source && !standaloneSourceCommand(list, source) ? "cannot-parse" : null;
 }

@@ -186,3 +186,51 @@ export const ALLOWED = [
     "mkdir -p tmp && ls tmp",
   ...Object.values(ORDINARY_1076).flat(),
 ];
+
+export const PULL_ARGUMENTS_1087 = [
+  'git pull; bash x.sh "$1"',
+  "git pull; node --test test/$f.test.mjs",
+  "git pull; node script.mjs --issue $N",
+  "git -C repo pull && bash x.sh test/*.test.sh",
+  'git pull; node script.mjs --import="$G"',
+];
+
+export const ORDINARY_GIT_NAMES_1087 = [
+  "bash .github/scripts/x.sh",
+  "node check.mjs .gitignore",
+  "bash .gitlab-ci.sh",
+  "source ./.gitattributes",
+  ". repo/.git-examples/example.sh",
+  'node --require=".github/check scripts/x.cjs" script.mjs',
+  "bash -c 'cat repo/.gitignore'",
+  "bash repo/some.git/x.sh",
+  "bash '.git backup.sh'",
+  "node check.mjs 'repo/.git;notes'",
+];
+
+export const FETCH_ARGUMENTS_1087 = [
+  'git fetch; bash x.sh "$1"',
+  "git fetch; node --test test/$f.test.mjs",
+  "git fetch; node script.mjs --issue $N",
+  "git pull; git fetch origin; node script.mjs --issue $N",
+];
+
+export const GIT_METADATA_1087 = [
+  "bash .git",
+  "bash .git/example.sh",
+  "bash FETCH_HEAD",
+  "bash ORIG_HEAD",
+  "node repo/.git/config",
+  "node FETCH_HEAD",
+  "node ORIG_HEAD",
+  "source .git/example.sh",
+  "source FETCH_HEAD",
+  "source ORIG_HEAD",
+  ". .git/example.sh",
+  ". FETCH_HEAD",
+  ". ORIG_HEAD",
+  "node -r.git/example.cjs x.mjs",
+  "git pull; bash .github/.git/example.sh",
+  "bash -c 'cat .git; echo done'",
+  'awk \'BEGIN{print ".git"}\' file.txt',
+];

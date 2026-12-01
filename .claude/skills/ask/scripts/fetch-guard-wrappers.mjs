@@ -139,6 +139,7 @@ function powershellOptions(args) {
 export function shellOptions(name, args) {
   if (POWERSHELL.test(name)) return powershellOptions(args);
   let wantsCode = false;
+  let readsStdin = false;
   let at = 0;
   for (; at < args.length; at++) {
     const { text } = args[at];
@@ -155,8 +156,10 @@ export function shellOptions(name, args) {
     if (SHELL_LONG_FLAGS.test(text)) continue;
     if (!SHELL_FLAGS.test(text)) unreadable();
     if (text[0] === "-" && text.includes("c")) wantsCode = true;
+    if (text[0] === "-" && text.includes("s")) readsStdin = true;
     // An option name follows -o/-O, including after -c in a combined option.
     if (/[oO]$/.test(text) && args[at + 1]) at++;
   }
-  return wantsCode ? { code: args.slice(at, at + 1) } : {};
+  if (wantsCode) return { code: args.slice(at, at + 1) };
+  return { script: readsStdin || args[at]?.text === "-" ? undefined : args[at] };
 }

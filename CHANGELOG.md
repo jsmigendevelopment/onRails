@@ -13,6 +13,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 ### Fixed
 
 - The command guard allows ordinary `scp` copies, repo checks after `git fetch` or `git pull`, and command mentions in GitHub titles, bodies and searches (#1076).
+- The command guard allows ordinary expanded script arguments after `git pull` and filenames such as `.gitignore` and `.github` (#1087).
 
 ## [0.7.6] - 2026-11-30
 
