@@ -34,6 +34,8 @@ export const COPIES = [
   [LIBRARY, join(SRC, "writing-for-people", "scripts", "research-library.mjs")],
   ...PREFLIGHT.flatMap((name) => [[join("scripts", name), join(SRC, "ask", "scripts", name)], [join("scripts", name), join("cli", "src", name)]]),
   [join("scripts", "automation-level.mjs"), join(SRC, "coordinate", "scripts", "automation-level.mjs")],
+  // The outline gate reads the level the same way (#1114).
+  [join("scripts", "automation-level.mjs"), join(SRC, "writing-for-people", "scripts", "automation-level.mjs")],
   ...PROCS.flatMap((name) => [[join("scripts", name), join(SRC, "ask", "scripts", name)], [join("scripts", name), join("cli", "src", name)]]),
   // The insights record format (#329): next to the coordinate skill's writer, and in the CLI for the readers.
   [join("scripts", "insights-record.mjs"), join(SRC, "coordinate", "scripts", "insights-record.mjs")],

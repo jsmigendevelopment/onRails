@@ -26,7 +26,7 @@ A person reads this once, often in a hurry, to do one thing. Write for that thin
 
    **Done when** the claim list has no blank row: each has a source or an "unchecked" flag.
 
-4. **Outline, then draft. Answer first.** Lead with the answer, the change or the ask. Supporting detail comes next, background last. Then by format:
+4. **Outline, then draft. Answer first.** A long post (a blog or launch post with several sections, figures or notes) follows `references/blog.md` from here. It adds an outline gate on the opener, one writer per section and one assembly. Short pieces (release notes, a README, an email, a client page) stay on these steps. Lead with the answer, the change or the ask. Supporting detail comes next, background last. Then by format:
    - **Release notes:** open with who needs to act, and what they do.
    - **Launch post:** the new thing a reader can try today, and how.
    - **README:** a first command that runs, followed by the output it prints.
@@ -64,4 +64,5 @@ Load a file only when its row fits.
 | File | Load when |
 |---|---|
 | `references/voice.md` | Reading or editing a voice file, adding an audience, or testing a proposed voice change. |
+| `references/blog.md` | Step 4 names a long post: its stages, the outline gate (`scripts/check-outline.mjs`) and the templates in `templates/`. |
 | `references/checks.md` | A `check-prose.mjs` or `check-notes.mjs` finding is unclear, or you're setting a rule's level or writing `docs/terms.toml`. |
