@@ -5,7 +5,8 @@
 // makes a detached worktree of the base under the caller's TMPDIR (never inside the repo), bundles the base the way
 // `npm run bundle` does (`node cli/scripts/bundle.mjs`, when the base has it), copies in the head's new test files and
 // the changed files that hold a new AC test. It runs JS with `node --test` and Go with `go test`.
-// Go resets its worktree before each check, then overlays one test file. The table prints one row per AC test:
+// Go resets its worktree before each check, then overlays one test file and gives it a fresh home and temp directories.
+// The table prints one row per AC test:
 //   red (assertion)                an assertion fails on the base: the behaviour is missing or wrong there
 //   green on base                  the test passes on the base: a guard for kept behaviour
 //   cannot-run (<why>)             the file it imports is missing on the base, or it failed with anything but an
@@ -34,6 +35,7 @@ const PREFIX = "red-on-main-";
 const GO_RUNNER = fileURLToPath(new URL("./red-on-main-go-run.mjs", import.meta.url));
 const SIGNALS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 };
 class Fail extends Error {}
+class UnsafeOverlay extends Fail {}
 
 /** git with no hooks and no file-system monitor; stdout, or null when it exits non-zero (`last` holds why). */
 function git(args, { cwd, buffer = false } = {}) {
@@ -78,9 +80,10 @@ function changedTests(top, mergeBase, headSha) {
     const status = raw.toString("utf8", i, statusEnd);
     const bytes = raw.subarray(statusEnd + 1, pathEnd);
     const path = bytes.toString("utf8");
-    if (!Buffer.from(path).equals(bytes)) throw new Fail(`Git path is not valid UTF-8: ${JSON.stringify(path)}`);
-    if (GO_TEST_FILE.test(path) || (status !== "T" && TEST_FILE.test(path))) files.push({ path, status });
     i = pathEnd + 1;
+    if (!GO_TEST_FILE.test(path) && (status === "T" || !TEST_FILE.test(path))) continue;
+    if (!Buffer.from(path).equals(bytes)) throw new Fail(`Git path is not valid UTF-8: ${JSON.stringify(path)}`);
+    files.push({ path, status });
   }
   return files;
 }
@@ -147,9 +150,9 @@ function checkDestination(tree, path, go) {
     at = join(at, part);
     const stat = lstatSync(at, { throwIfNoEntry: false });
     if (!stat) return false;
-    if (stat.isSymbolicLink()) throw new Fail(`${path} goes through a symlink (${relative(tree, at)}) on the base, so it was not copied`);
+    if (stat.isSymbolicLink()) throw new UnsafeOverlay(`${path} goes through a symlink (${relative(tree, at)}) on the base, so it was not copied`);
     if (go && !(i === parts.length - 1 ? stat.isFile() : stat.isDirectory())) {
-      throw new Fail(`${path} would require a type change at ${relative(tree, at)} on the base, so it was not copied`);
+      throw new UnsafeOverlay(`${path} would require a type change at ${relative(tree, at)} on the base, so it was not copied`);
     }
   }
   return true;
@@ -208,26 +211,39 @@ async function runTarget({ path, caveat, ids }, tree, base) {
 }
 
 /** Runs one Go check after restoring the tracked files and removing files left by earlier checks. */
-async function runGoCheck(path, check, { tree, top, headSha, baseSha, notes, copied }) {
+async function runGoCheck(path, check, { tree, top, headSha, baseSha, notes, copied, blocked }) {
   const { id, name, reason } = check;
-  if (reason) return cannotRun(reason);
   let original;
+  let home;
   try {
     mustGit(["reset", "--hard", baseSha], { cwd: tree });
     mustGit(["clean", "-ffdx"], { cwd: tree });
+    if (reason) {
+      checkDestination(tree, path, true);
+      return cannotRun(reason);
+    }
     original = copyFile(path, top, headSha, tree, { go: true });
+    home = mkdtempSync(join(made.container, "go-home-"));
   } catch (error) {
-    return cannotRun(error.message);
+    if (error instanceof UnsafeOverlay && !blocked.has(path)) {
+      blocked.add(path);
+      if (reason) notes.push(error.message.replace(/[\r\n]/g, " "));
+    }
+    return cannotRun(reason ?? error.message);
   }
   if (original && !copied.has(path)) {
     notes.push(`${path.replace(/[\r\n]/g, " ")}: the head's Go test file ran against main's other files. Its own changes may carry a fix.`);
     copied.add(path);
   }
-  const { code, stdout, output } = await runNode(tree, [GO_RUNNER, tree, path, name], made.home);
-  if (code !== 0 || !stdout) return cannotRun(output.trim().split("\n").at(-1) || "Go test runner did not complete");
-  const { result, detail } = JSON.parse(stdout);
-  if (detail) notes.push(`${id} ${name}: ${detail.replaceAll("\r", " ")}`);
-  return result === GREEN && original ? COPY_GREEN : result;
+  try {
+    const { code, stdout, output } = await runNode(tree, [GO_RUNNER, tree, path, name], home);
+    if (code !== 0 || !stdout) return cannotRun(output.trim().split("\n").at(-1) || "Go test runner did not complete");
+    const { result, detail } = JSON.parse(stdout);
+    if (detail) notes.push(`${id} ${name}: ${detail.replaceAll("\r", " ")}`);
+    return result === GREEN && original ? COPY_GREEN : result;
+  } finally {
+    rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+  }
 }
 
 async function main(argv) {
@@ -239,7 +255,7 @@ async function main(argv) {
   const mergeBase = mustGit(["merge-base", baseSha, headSha], { cwd: top }).trim();
   const show = (side, path) => mustGit(["show", `${side === "head" ? headSha : mergeBase}:${path}`], { cwd: top });
   const files = changedTests(top, mergeBase, headSha);
-  const { copy, targets, notes } = plan(files.filter(({ path }) => TEST_FILE.test(path) && !GO_TEST_FILE.test(path)), show);
+  const { copy, targets, notes } = plan(files.filter(({ path, status }) => status !== "T" && TEST_FILE.test(path)), show);
   const goTargets = planGo(files, show, (path) => /^100(?:644|755) blob /.test(
     mustGit(["--literal-pathspecs", "ls-tree", "-z", headSha, "--", path], { cwd: top }),
   ));
@@ -250,9 +266,10 @@ async function main(argv) {
   const base = opts.base.replace(/^origin\//, "");
   const rows = targets.filter((t) => t.vitest).flatMap((t) => t.ids.map((id) => ({ id, path: t.path, result: NOT_RUN })));
   const runnable = targets.filter((t) => !t.vitest);
+  const blocked = new Set();
   if (goTargets.length) {
     const tree = makeWorktree(top, baseSha, opts.minFreeGb, root);
-    const context = { tree, top, headSha, baseSha, notes, copied: new Set() };
+    const context = { tree, top, headSha, baseSha, notes, copied: new Set(), blocked };
     for (const { path, checks } of goTargets) {
       for (const check of checks) {
         const result = await runGoCheck(path, check, context);
@@ -265,7 +282,8 @@ async function main(argv) {
     const tree = makeWorktree(top, baseSha, opts.minFreeGb, root);
     const bundled = await bundleBase(tree, made.home, base);
     if (bundled) notes.push(bundled);
-    for (const path of copy) copyFile(path, top, headSha, tree);
+    // Skip only paths already refused by the Go overlay. Other Go files may be fixtures selected by the JS planner.
+    for (const path of copy) if (!blocked.has(path)) copyFile(path, top, headSha, tree);
     for (const target of runnable) rows.push(...(await runTarget(target, tree, base)));
   }
   const { text, cannot } = report(rows, notes, { headSha, baseSha, base, mixed: goTargets.length && runnable.length });

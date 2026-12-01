@@ -107,10 +107,12 @@ test("AC-1158-2: a Go AC test added to an existing test file is listed as green"
 test("AC-1158-3: a nested Go AC subtest runs by its full literal name", GO_REQUIRED, () => {
   const r = run(fixture({ "sub/go.mod": GO_MOD, "sub/p.go": "package sample\n" }, {
     "sub/p_test.go": goTest("sample", `func TestParent(t *testing.T) {
-      t.Run("group/one", func(t *testing.T) {
-        t.Run("check AC-12-5 [a].+|$", func(t *testing.T) { t.Fatal("the intended subtest ran") })
-        t.Run("check AC-12-5 aa", func(t *testing.T) { t.Skip("a distinct test with the same AC ID") })
-        t.Run("check AX-12-5 [a].+|$", func(t *testing.T) { t.Fatal("an unselected sibling ran") })
+      t.Run("group", func(t *testing.T) {
+        t.Run("one", func(t *testing.T) {
+          t.Run("check AC-12-5 [a].+|$", func(t *testing.T) { t.Fatal("the intended subtest ran") })
+          t.Run("check AC-12-5 aa", func(t *testing.T) { t.Skip("a distinct test with the same AC ID") })
+          t.Run("check AX-12-5 [a].+|$", func(t *testing.T) { t.Fatal("an unselected sibling ran") })
+        })
       })
     }`),
   }));
@@ -119,6 +121,36 @@ test("AC-1158-3: a nested Go AC subtest runs by its full literal name", GO_REQUI
   assert.match(r.output, /the intended subtest ran/);
   assert.match(r.output, /^\| AC-12-5 \| cannot-run \(skipped[^\n]*\| sub\/p_test.go \|$/m);
   assert.doesNotMatch(r.output, /an unselected sibling ran/);
+});
+
+test("AC-1158-3: Go receives the anchored subtest filter as one argument without a shell", GO_REQUIRED, () => {
+  const dir = tmp("onrails-go-argv-");
+  const preload = join(dir, "record-go.mjs");
+  const log = join(dir, "argv.jsonl");
+  // Capture the actual executable and argv at Node's process boundary, after shell handling.
+  writeFileSync(preload, `
+import { ChildProcess } from "node:child_process";
+import { appendFileSync } from "node:fs";
+import { basename } from "node:path";
+
+if (basename(process.argv[1] ?? "") === "red-on-main-go-run.mjs") {
+  const original = ChildProcess.prototype.spawn;
+  ChildProcess.prototype.spawn = function (options) {
+    appendFileSync(process.env.ONRAILS_GO_ARGV_LOG, JSON.stringify([options.file, options.args]) + "\\n");
+    return original.call(this, options);
+  };
+}
+`);
+  const options = [process.env.NODE_OPTIONS, `--require "${preload}"`].filter(Boolean).join(" ");
+  const r = run(fixture({}, { "p_test.go": goTest("sample", `func TestParent(t *testing.T) {
+    t.Run("AC-12-5 [a].+", func(t *testing.T) {})
+  }`) }), { NODE_OPTIONS: options, ONRAILS_GO_ARGV_LOG: log });
+  assert.deepEqual(readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)), [
+    ["go", ["go", "list", "-json", "./"]],
+    ["go", ["go", "test", "-json", "-count=1", "-run", "^TestParent$/^AC-12-5_\\[a\\]\\.\\+$", "./"]],
+  ]);
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /^\| AC-12-5 \| green on base \| p_test.go \|$/m);
 });
 
 test("AC-1158-4: a Go AC test is cannot-run when go is missing from PATH", () => {
@@ -145,6 +177,64 @@ test("AC-1158-3: an alias cannot take the name of a failing Go subtest", () => {
   assert.match(r.output, /0 green on base/);
 });
 
+test("AC-1158-3: a computed child can collide with a slash literal and blocks every sibling AC", GO_REQUIRED, () => {
+  const r = run(fixture({}, { "p_test.go": goTest("sample", `func TestParent(t *testing.T) {
+    t.Run("group", func(t *testing.T) {
+      name := "AC-" + "12-5"
+      t.Run(name, func(t *testing.T) {})
+    })
+    t.Run("group/AC-12-5", func(t *testing.T) { t.Fatal("the intended subtest fails") })
+    t.Run("AC-12-6", func(t *testing.T) {})
+  }
+  func TestOther(t *testing.T) {
+    t.Run("AC-12-7", func(t *testing.T) {})
+  }`) }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| AC-12-5 \| cannot-run \([^\n]*slash[^\n]*\| p_test.go \|$/m);
+  assert.match(r.output, /^\| AC-12-6 \| cannot-run \([^\n]*non-literal[^\n]*\| p_test.go \|$/m);
+  assert.match(r.output, /^\| AC-12-7 \| green on base \| p_test.go \|$/m);
+});
+
+test("AC-1158-3: an AC title passed to a Go method-value alias gets a cannot-run row", () => {
+  const r = run(fixture({}, { "p_test.go": goTest("sample", `func TestParent(t *testing.T) {
+    run := t.Run
+    run("AC-12-5", func(t *testing.T) { t.Fatal("aliased callback") })
+  }`) }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| AC-12-5 \| cannot-run \([^\n]*receiver[^\n]*\| p_test.go \|$/m);
+  assert.match(r.output, /0 green on base, 1 cannot-run/);
+});
+
+test("AC-1158-3: an uncovered Go AC literal is reported even when another row has the same ID", () => {
+  const r = run(fixture({}, { "p_test.go": goTest("sample", `var title = "AC-12-5: unknown path"
+  func TestParent(t *testing.T) {
+    t.Run("AC-12-5", func(t *testing.T) {})
+  }`) }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| AC-12-5 \| cannot-run \([^\n]*no provable test name[^\n]*\| p_test.go \|$/m);
+  assert.equal(r.output.match(/^\| AC-12-5 \|/gm)?.length, 2, r.output);
+});
+
+test("AC-1158-3: a slash literal alone blocks otherwise literal Go sibling ACs", () => {
+  const r = run(fixture({}, { "p_test.go": goTest("sample", `func TestParent(t *testing.T) {
+    t.Run("group/one", func(t *testing.T) {})
+    t.Run("AC-12-5", func(t *testing.T) {})
+  }`) }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| AC-12-5 \| cannot-run \([^\n]*slash[^\n]*\| p_test.go \|$/m);
+});
+
+test("AC-1158-3: a bare Run call with a computed name blocks otherwise literal Go sibling ACs", () => {
+  const r = run(fixture({}, { "p_test.go": goTest("sample", `func Run(name string, body func(*testing.T)) {}
+  func TestParent(t *testing.T) {
+    name := "dynamic"
+    Run(name, func(t *testing.T) {})
+    t.Run("AC-12-5", func(t *testing.T) {})
+  }`) }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| AC-12-5 \| cannot-run \([^\n]*non-literal[^\n]*\| p_test.go \|$/m);
+});
+
 test("AC-1158-3: a repeated literal Go subtest name is ambiguous", () => {
   const r = run(fixture({}, { "p_test.go": goTest("sample", `func TestParent(t *testing.T) {
     t.Run("AC-12-5", func(t *testing.T) {})
@@ -158,12 +248,14 @@ test("AC-1158-3: a repeated literal Go subtest name is ambiguous", () => {
 test("AC-1158-3: an AC inside a named Go callback is reported", () => {
   const r = run(fixture({}, { "p_test.go": goTest("sample", `func TestParent(t *testing.T) {
     t.Run("group", group)
+    t.Run("AC-12-6", func(t *testing.T) {})
   }
   func group(t *testing.T) {
     t.Run("AC-12-5", func(t *testing.T) { t.Fatal("named callback") })
   }`) }));
   assert.equal(r.status, 1, r.output);
   assert.match(r.output, /^\| AC-12-5 \| cannot-run \([^\n]*callback[^\n]*\| p_test.go \|$/m);
+  assert.match(r.output, /^\| AC-12-6 \| cannot-run \([^\n]*callback[^\n]*\| p_test.go \|$/m);
 });
 
 test("AC-1158-3: Go subtest names built from expressions are reported", () => {
@@ -214,6 +306,25 @@ test("AC-1158-5: a Go overlay that changes a base file into a directory leaves t
   assert.match(r.output, /^\| AC-12-8 \| green on base \| sample.test.mjs \|$/m);
 });
 
+test("AC-1158-5: JS still receives a _test.go fixture alongside a refused Go overlay", () => {
+  const r = run(fixture({ "test/link": "a file on main" }, {
+    "test/link": (dir) => {
+      rmSync(join(dir, "test", "link"));
+      put(dir, "test/link/sample_test.go", goTest("sample", "func TestAC_12_7_Overlay(t *testing.T) {}"));
+    },
+    "test/data_test.go": "package fixture\n",
+    "test/fixture.test.mjs": `import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+test("AC-12-8: JS can read a Go fixture", () => {
+  assert.equal(readFileSync(new URL("./data_test.go", import.meta.url), "utf8"), "package fixture\\n");
+});`,
+  }));
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /^\| AC-12-7 \| cannot-run \([^\n]*type change[^\n]*\| test\/link\/sample_test.go \|$/m);
+  assert.match(r.output, /^\| AC-12-8 \| green on base \| test\/fixture.test.mjs \|$/m);
+});
+
 test("AC-1158-5: replacing a base symlink with a Go test file is reported", unixOnly, () => {
   const r = run(fixture({ "sample_test.go": (dir) => symlinkSync("elsewhere", join(dir, "sample_test.go")) }, {
     "sample_test.go": (dir) => {
@@ -247,6 +358,29 @@ func TestAC_12_6_Read(t *testing.T) {
   assert.match(r.output, /want 2, got 1/);
 });
 
+test("AC-1158-5: a Go check cannot inherit another check's home or temp marker", GO_REQUIRED, () => {
+  const r = run(fixture({}, { "p_test.go": `package sample
+import ("testing"; "os"; "path/filepath")
+var folders = []string{"HOME", "TMPDIR", "GOCACHE", "GOTMPDIR"}
+func TestAC_12_5_Write(t *testing.T) {
+  for _, folder := range folders {
+    if err := os.WriteFile(filepath.Join(os.Getenv(folder), "marker"), nil, 0600); err != nil { t.Fatal(err) }
+  }
+}
+func TestAC_12_6_Read(t *testing.T) {
+  for _, folder := range folders {
+    if _, err := os.Stat(filepath.Join(os.Getenv(folder), "marker")); os.IsNotExist(err) {
+      t.Errorf("%s marker is absent", folder)
+    }
+  }
+}
+` }));
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /^\| AC-12-5 \| green on base \| p_test.go \|$/m);
+  assert.match(r.output, /^\| AC-12-6 \| red \(assertion\) \| p_test.go \|$/m);
+  for (const folder of ["HOME", "TMPDIR", "GOCACHE", "GOTMPDIR"]) assert.match(r.output, new RegExp(`\\b${folder} marker is absent`));
+});
+
 test("AC-1158-5: Git paths that cannot round-trip as UTF-8 are explicit errors", unixOnly, () => {
   const dir = fixture({}, { "p.go": "package sample\n" });
   const path = Buffer.concat([Buffer.from(`${dir}/bad-`), Buffer.from([0xff]), Buffer.from("_test.go")]);
@@ -256,6 +390,17 @@ test("AC-1158-5: Git paths that cannot round-trip as UTF-8 are explicit errors",
   const r = run(dir);
   assert.equal(r.status, 2, r.output);
   assert.match(r.output, /Git path is not valid UTF-8.*bad-/);
+});
+
+test("AC-1158-5: unrelated invalid UTF-8 Git paths do not stop JS checks", unixOnly, () => {
+  const dir = fixture({}, { "sample.test.mjs": jsTest, "docs/keep.txt": "documentation\n" });
+  const path = Buffer.concat([Buffer.from(`${dir}/docs/raw-`), Buffer.from([0xff]), Buffer.from(".txt")]);
+  writeFileSync(path, "unrelated documentation\n");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "unrelated invalid UTF-8");
+  const r = run(dir);
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /^\| AC-12-8 \| green on base \| sample.test.mjs \|$/m);
 });
 
 test("AC-1158-5: the review skill describes one base worktree per language", () => {

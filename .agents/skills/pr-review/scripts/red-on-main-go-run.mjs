@@ -8,21 +8,23 @@ import { GREEN, RED, cannotRun } from "./red-on-main-tap.mjs";
 const execGo = promisify(execFile);
 const MAX_OUTPUT = 64 * 1024 * 1024;
 const quote = (name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-// -run treats each slash-delimited component as its own regexp, including slashes in literal subtest names.
+// -run treats each slash-delimited name component as its own regexp.
 const patternOf = (name) => name.split("/").map((part) => `^${quote(part)}$`).join("/");
 
 function goChildEnv() {
   const { PATH, Path, ...env } = process.env;
   const home = env.HOME;
   const temp = join(home, "tmp");
-  mkdirSync(temp, { recursive: true });
+  const cache = join(home, "go-cache");
+  const goTemp = join(home, "go-tmp");
+  for (const dir of [temp, cache, goTemp]) mkdirSync(dir);
   return {
     ...env,
     PATH: (PATH ?? Path ?? "").split(delimiter).filter(isAbsolute).join(delimiter),
     NoDefaultCurrentDirectoryInExePath: "1",
-    GOENV: "off", GOFLAGS: "", GOPATH: join(home, "go"), GOCACHE: join(home, "go-cache"), GOMODCACHE: "",
+    GOENV: "off", GOFLAGS: "", GOPATH: join(home, "go"), GOCACHE: cache, GOMODCACHE: "",
     GOPROXY: "off", GOPRIVATE: "", GONOPROXY: "none", GOSUMDB: "off", GOTOOLCHAIN: "local",
-    GOTMPDIR: temp, TMPDIR: temp, TMP: temp, TEMP: temp,
+    GOTMPDIR: goTemp, TMPDIR: temp, TMP: temp, TEMP: temp,
   };
 }
 

@@ -65,35 +65,44 @@ function titleHints(tokens) {
   for (let i = 1; i < tokens.length; i++) {
     if (tokens[i] !== "=") continue;
     const variable = tokens[i - (tokens[i - 1] === ":" ? 2 : 1)];
-    const ids = idsIn(literal(tokens[i + 1]));
-    if (IDENT.test(variable ?? "") && ids.length) hints.set(variable, [...(hints.get(variable) ?? []), ...ids]);
+    if (IDENT.test(variable ?? "") && idsIn(literal(tokens[i + 1])).length) {
+      if (!hints.has(variable)) hints.set(variable, []);
+      hints.get(variable).push(i + 1);
+    }
   }
   return hints;
 }
 
-function subtest(tokens, i, parent, direct, hints) {
-  if (tokens[i + 1] !== "." || tokens[i + 2] !== "Run" || tokens[i + 3] !== "(") return null;
-  const start = i + 4;
+function subtest(tokens, i, parent, direct, hints, covered) {
+  const start = i + 2;
   const end = nameEnd(tokens, start);
   const title = end === start + 1 ? literal(tokens[start]) : null;
-  const ids = title !== null ? idsIn(title) :
-    [...new Set(tokens.slice(start, end).flatMap((token) => [...idsIn(literal(token)), ...(hints.get(token) ?? [])]))];
+  const ids = new Set();
+  for (let at = start; at < end; at++) {
+    for (const index of [at, ...(hints.get(tokens[at]) ?? [])]) {
+      for (const id of idsIn(literal(tokens[index]))) {
+        covered.add(index);
+        ids.add(id);
+      }
+    }
+  }
   const name = title === null ? null : goName(title) || "#00";
   let reason;
   if (title === null) reason = "non-literal Go subtest name";
+  else if (title.includes("/")) reason = "Go subtest name contains a slash";
   else if (!parent) reason = "Go subtest is inside an unresolved callback";
-  else if (tokens[i] !== parent.receiver || tokens[i - 1] === ".") reason = "Run receiver is not the test parameter";
+  else if (tokens[i - 1] !== "." || tokens[i - 2] !== parent.receiver || tokens[i - 3] === ".") reason = "Run receiver is not the test parameter";
   else if (!direct) reason = "Run is not called directly in the test or its literal callback";
-  const param = !reason && tokens[end + 1] === "func" ? testParam(tokens, end + 2) : null;
+  const param = parent && tokens[end + 1] === "func" ? testParam(tokens, end + 2) : null;
   return {
-    ...param, ids, parent, reason,
+    ...param, ids: [...ids], parent, reason,
     name: parent && name !== null ? `${parent.name}/${name}` : name,
-    opaque: !reason && !param,
+    opaque: !param,
     paramIndex: param ? end + 3 : -1,
   };
 }
 
-function describe(target, counts, uncertain, opaque) {
+function describe(target, counts) {
   for (let scope = target; scope; scope = scope.parent) {
     if (scope.reason) return scope.reason;
     // A sibling with the same name or Go's repeated-name suffix can take this match.
@@ -101,11 +110,6 @@ function describe(target, counts, uncertain, opaque) {
     if (counts.get(scope.name) > 1 || (suffix && counts.has(scope.name.slice(0, suffix.index)))) {
       return `duplicate Go subtest name: ${scope.name}`;
     }
-    const why = scope.parent && uncertain.get(scope.parent);
-    if (why) return why;
-  }
-  if (target.parent && opaque.some((name) => target.name.startsWith(name + "/"))) {
-    return "Go subtest name may be taken by an unresolved callback";
   }
   return null;
 }
@@ -119,38 +123,34 @@ function startsStatement(text, lexed, i) {
   return terminates && text.slice(lexed[i - 1].index + prev.length, lexed[i].index).includes("\n");
 }
 
-/** Finds test names and preserves ACs whose exact Go names cannot be established. */
-export function goTests(text) {
-  const lexed = [...text.matchAll(TOKENS)].filter(([value]) => !value.startsWith("//") && !value.startsWith("/*"));
-  const tokens = lexed.map(([value]) => value);
+function scanTests(text, lexed, tokens) {
   const hints = titleHints(tokens);
   const scopes = [];
   const found = [];
   const counts = new Map();
   const opens = new Map();
   const parameters = new Set();
-  const uncertain = new Map();
-  const opaque = [];
+  const covered = new Set();
+  const literals = [];
   let depth = 0;
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
     const parent = scopes.at(-1);
+    const root = scopes[0];
+    if (idsIn(literal(token)).length) literals.push({ index: i, root });
     let target;
     if (depth === 0 && token === "func" && TEST_NAME.test(tokens[i + 1] ?? "")) {
       const name = tokens[i + 1];
       const param = testParam(tokens, i + 2);
       const ac = AC_FUNCTION.exec(name);
       if (param) target = { ...param, name, ids: ac ? [`AC-${ac[1]}-${ac[2]}`] : [] };
-    } else {
-      const prev = tokens[i - 1];
-      const direct = parent?.depth === depth && startsStatement(text, lexed, i);
-      target = subtest(tokens, i, parent, direct, hints);
-      const owner = scopes.findLast((scope) => scope.receiver === token);
-      if (owner && prev !== "." && !parameters.has(i) &&
-          (tokens[i + 1] !== "." || tokens[i + 3] !== "(" || (target && owner !== parent))) {
-        uncertain.set(owner, "the Go test receiver is used outside its own method calls");
-      }
-      if (parent && target?.reason) uncertain.set(parent, target.reason);
+    } else if (token === "Run" && tokens[i + 1] === "(") {
+      const direct = parent?.depth === depth && startsStatement(text, lexed, i - 2);
+      target = subtest(tokens, i, parent, direct, hints, covered);
+      if (root) root.uncertain ??= target.reason ?? (target.opaque ? "Go subtest has an unresolved callback" : undefined);
+    } else if (root && scopes.some((scope) => scope.receiver === token) && tokens[i - 1] !== "." && !parameters.has(i) &&
+               (tokens[i + 1] !== "." || tokens[i + 3] !== "(")) {
+      root.uncertain ??= "the Go test receiver is used outside its own method calls";
     }
     if (target) {
       if (target.brace !== undefined) {
@@ -159,8 +159,7 @@ export function goTests(text) {
         parameters.add(target.paramIndex);
       }
       if (target.name && !target.reason) counts.set(target.name, (counts.get(target.name) ?? 0) + 1);
-      if (target.opaque) opaque.push(target.name);
-      if (target.ids.length) found.push(target);
+      if (target.ids.length) found.push({ target, root });
     }
     if (token === "{") {
       depth++;
@@ -170,7 +169,26 @@ export function goTests(text) {
       depth--;
     }
   }
-  return found.flatMap((target) => target.ids.map((id) => ({
-    id, name: target.name, reason: describe(target, counts, uncertain, opaque),
+  return { found, counts, covered, literals };
+}
+
+/** Finds test names and preserves ACs whose exact Go names cannot be established. */
+export function goTests(text) {
+  const lexed = [...text.matchAll(TOKENS)].filter(([value]) => !value.startsWith("//") && !value.startsWith("/*"));
+  const tokens = lexed.map(([value]) => value);
+  const { found, counts, covered, literals } = scanTests(text, lexed, tokens);
+  for (const check of found) {
+    check.reason = describe(check.target, counts);
+    if (check.root && check.reason) check.root.uncertain ??= check.reason;
+  }
+  const checks = found.flatMap(({ target, root, reason }) => target.ids.map((id) => ({
+    id, name: target.name, reason: reason ?? root?.uncertain ?? null,
   })));
+  for (const { index, root } of literals) {
+    if (covered.has(index)) continue;
+    for (const id of idsIn(literal(tokens[index]))) {
+      checks.push({ id, name: null, reason: root?.uncertain ?? "Go AC literal has no provable test name" });
+    }
+  }
+  return checks;
 }
