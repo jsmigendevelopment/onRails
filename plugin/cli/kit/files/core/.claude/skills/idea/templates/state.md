@@ -28,7 +28,6 @@ The handoff note between sessions. Keep it under 30 lines, not counting "To try"
 - **Back around:** 
 - **Main was at:** <commit sha>
 - **Queue:** 
-- **At a usage limit:** wait for reset / shrink the queue / stop
 - **Hard stop:** 
 
 ### Merged while away

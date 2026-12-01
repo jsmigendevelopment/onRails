@@ -45,7 +45,8 @@ test("the profile template has [sessions] and an [accounts] section with no live
   const template = readFileSync(new URL(`../../${TEMPLATE}`, import.meta.url), "utf8");
   assert.match(template, /^\[sessions\]\nprefer = "cloud"/m);
   assert.match(template, /^\[accounts\]$/m);
-  assert.match(template, /Never by usage/);
+  assert.match(template, /a fixed split you set/);
+  assert.match(template, /Work never moves to another account/);
   assert.deepEqual(parseAccounts(template), [], "the examples are commented out");
   const uncommented = template.replace(/^# (\[accounts\.|label|tool|config_dir|projects|jobs)/gm, "$1");
   assert.deepEqual(parseAccounts(uncommented).map((a) => a.tool), ["claude", "claude"]);

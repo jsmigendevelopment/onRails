@@ -151,8 +151,8 @@ prefer = "cloud"                # cloud | local. Unattended work (overnight, res
 
 [accounts]
 # More than one subscription account? Each one owns its projects and jobs: a fixed split you set.
-# Never by usage. At a limit, that account's work waits for its reset; it never moves to another
-# account. Providers' terms can treat that as account rotation, and it puts your accounts at risk.
+# Work never moves to another account: providers' terms can treat that as account rotation, and
+# it puts your accounts at risk.
 # Empty: every job runs on the account you're signed in with. /idea and /join ask, and walk you
 # through signing each one in (the routing skill's references/accounts.md).
 # One table per account. jobs: live, loop, cto, research, build, review, evals, overnight, or "*".

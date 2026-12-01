@@ -12,6 +12,7 @@ cli/README.md linguist-generated
 .agents/skills/ask/scripts/automation-level.mjs linguist-generated
 .agents/skills/ask/scripts/identity-profile.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-ci.mjs linguist-generated
+.agents/skills/ask/scripts/preflight-gh-path.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-identity.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-layout.mjs linguist-generated
 .agents/skills/ask/scripts/preflight-network.mjs linguist-generated
@@ -57,6 +58,7 @@ cli/src/insights-runs.mjs linguist-generated
 cli/src/insights-week.mjs linguist-generated
 cli/src/latest.mjs linguist-generated
 cli/src/preflight-ci.mjs linguist-generated
+cli/src/preflight-gh-path.mjs linguist-generated
 cli/src/preflight-identity.mjs linguist-generated
 cli/src/preflight-layout.mjs linguist-generated
 cli/src/preflight-network.mjs linguist-generated
