@@ -1,5 +1,6 @@
 # Project profile for the onRails repo itself. Machine and personal settings stay in ~/.onrails/profile.toml.
 
-# Decision 1121-1: the owner allows unattended runs on his own GitHub login until the narrow token (#933) is set up.
+# Decision 1121-1: the owner allows unattended runs on the owner's own GitHub login until the narrow token (#933) is set up. The lift applies only in this repository (#1140), never in a fork.
 [identity]
 allow_personal_login = true
+repository = "jsmigendevelopment/onRails"
