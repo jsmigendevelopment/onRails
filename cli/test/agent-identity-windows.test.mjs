@@ -107,6 +107,25 @@ test("AC-1102-1: PATHEXT ending in .CMD still selects the installed .EXE first",
   assert.deepEqual(result.calls, [[GH, "api", "--include", "user"]]);
 });
 
+test("AC-1102-1: a trailing PATH separator is allowed after the installed gh", () => {
+  const result = unattended(windows(`${INSTALLED};`));
+  assert.equal(result.status, 0);
+  assert.deepEqual(result.calls, [[GH, "api", "--include", "user"]]);
+});
+
+test("AC-1102-1: a relative PATH entry is allowed after the installed gh", () => {
+  const result = unattended(windows(`${INSTALLED};bin`, { files: [`${CWD}\\bin\\gh.exe`] }));
+  assert.equal(result.status, 0);
+  assert.deepEqual(result.calls, [[GH, "api", "--include", "user"]]);
+});
+
+test("AC-1102-2: Full refuses an empty PATH entry before the installed gh even when the current folder has no gh", () => {
+  const result = unattended(windows(`;${INSTALLED}`, { env: { NoDefaultCurrentDirectoryInExePath: "1" } }));
+  assert.equal(result.status, 1);
+  assert.match(result.out, /unknown.*refused on Full.*first gh on PATH differs from the trusted gh/i);
+  assert.deepEqual(result.calls, []);
+});
+
 const ahead = (first) => `${first};${INSTALLED}`;
 const refused = [
   ["the current folder before PATH", INSTALLED, { files: [`${CWD}\\gh.exe`] }],

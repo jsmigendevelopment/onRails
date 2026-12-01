@@ -19,7 +19,9 @@ function entryAt(path, fs) {
 }
 
 function firstGh(dirs, exts, fs) {
-  for (const dir of dirs) {
+  for (const entry of dirs) {
+    const dir = windowsPath(entry.replace(/^"([^"]+)"$/, "$1"));
+    if (!dir) return null;
     const folder = entryAt(dir, fs);
     if (!folder?.isDirectory() && !folder?.isSymbolicLink()) continue;
     const realDir = windowsPath(fs.realpath(dir));
@@ -41,8 +43,7 @@ export function windowsIdentityGh(cwd, env, fs = { lstat: lstatSync, realpath: r
     if (Object.hasOwn(vars, name) && vars[name] !== value) return null;
     vars[name] = value;
   }
-  const dirs = (vars.PATH ?? "").split(";").map((entry) => windowsPath(entry.replace(/^"([^"]+)"$/, "$1")));
-  if (dirs.includes(null)) return null;
+  const dirs = (vars.PATH ?? "").split(";");
   if (!Object.hasOwn(vars, "NODEFAULTCURRENTDIRECTORYINEXEPATH")) {
     const current = windowsPath(cwd);
     if (!current) return null;

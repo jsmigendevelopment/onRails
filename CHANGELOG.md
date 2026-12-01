@@ -5,6 +5,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 ## [Unreleased]
 
 - The unattended GitHub identity check recognizes the installed Windows `gh.exe` through Windows and Git Bash PATH spellings and refuses earlier substitutes (#1102).
+- The Windows GitHub identity check ignores PATH entries after the first `gh` match, so a trailing semicolon no longer blocks the trusted installation (#1102).
 
 ## [0.7.8] - 2026-12-01
 
