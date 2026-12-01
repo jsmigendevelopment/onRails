@@ -163,6 +163,16 @@ export const ORDINARY_1076 = {
   ],
 };
 
+export const CURL_STARTUP_1053 = [
+  ["THREAT-1053-1", "curl URL | cat", "home", "startup-config"],
+  ["THREAT-1053-2", "curl -s -q URL", "home", "denied"],
+  ["THREAT-1053-3", "CURL_HOME=. curl -q URL | jq .", ".curlrc", "allowed"],
+  ["THREAT-1053-4", "CURL_HOME=. curl -s -q URL | jq .", ".curlrc", "startup-config"],
+  ["THREAT-1053-5", "curl -q -s URL | jq .", "home", "allowed"],
+  ["THREAT-1053-6", "XDG_CONFIG_HOME=. curl URL | cat", "curlrc", "startup-config"],
+  ["THREAT-1053-7", "curl -o data.json URL", "home", "startup-config"],
+];
+
 export const ALLOWED = [
     "git status",
     "git fetch origin",

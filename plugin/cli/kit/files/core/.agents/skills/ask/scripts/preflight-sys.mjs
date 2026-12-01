@@ -9,6 +9,7 @@ import { connect, createServer } from "node:net";
 import { hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, win32 } from "node:path";
 import { commandFor as trustedCommand } from "./command-for.mjs";
+import { windowsIdentityGh } from "./preflight-gh-path.mjs";
 import { othersCanWrite } from "./preflight-owner.mjs";
 import { cleanProbeEnv, quietSpawn, quietSpawnSync } from "./preflight-spawn.mjs";
 
@@ -108,10 +109,18 @@ function runCommand(cmd, args, { cwd, timeout = 15000, config = [], env: extra =
 }
 
 /** Returns bounded raw stdout and success, a PATH mismatch, or null on launch, timeout or overflow. */
-export function runIdentityProbe(cmd, args, cwd, { platform, env, run = quietSpawnSync }) {
-  const how = trustedCommand(cmd, args, { platform, cwd, matchPath: cmd === "gh", env: {
+export function runIdentityProbe(cmd, args, cwd, { platform, env, run = quietSpawnSync, fs }) {
+  const probeEnv = {
     ...cleanProbeEnv(env), GH_DEBUG: "", GH_FORCE_TTY: "", GH_PROMPT_DISABLED: "1", NO_COLOR: "1",
-  } });
+  };
+  let how;
+  if (platform === "win32" && cmd === "gh") {
+    const file = windowsIdentityGh(cwd, probeEnv, fs);
+    if (!file) return { pathMismatch: true };
+    how = { file, args, env: { ...probeEnv, NoDefaultCurrentDirectoryInExePath: "1" } };
+  } else {
+    how = trustedCommand(cmd, args, { platform, cwd, matchPath: cmd === "gh", env: probeEnv });
+  }
   if (how.pathMismatch) return { pathMismatch: true };
   if (!how.file) return null;
   // Ignore stderr and discard even partial stdout when the read fails.
