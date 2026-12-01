@@ -1,0 +1,30 @@
+# The kit's neutral voice: plain rules, no one's samples. A project with no voice of its own writes in this one.
+# The fields are in ../references/voice.md.
+
+[voice]
+id = "neutral"
+default_audience = "default"
+language = "en"
+rules = [
+  "Put the answer, the change or the ask first. Detail next, background last.",
+  "Name who acts and what happens.",
+  "Use plain words. Explain a technical term the first time.",
+  "One idea per sentence.",
+  "Give a number with its source, or leave the number out.",
+  "Show a result the reader can check, not praise.",
+  "Keep honest doubt: say what is unchecked.",
+]
+
+[audiences.default]
+reader = "Someone who uses the project and has not read its code."
+job = "Do the next thing the text is about: install, upgrade, reply or decide."
+tone = "Calm and direct. Friendly, never chatty."
+rules = [
+  "Lead with what changes for this reader.",
+  "Give each step and the result the reader should see.",
+]
+
+[checks]
+grade_max = 8
+sentence_words = 25
+banned_phrases = []
