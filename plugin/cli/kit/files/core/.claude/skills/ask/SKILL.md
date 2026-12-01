@@ -89,7 +89,7 @@ Unclear which? Take the lighter one, pause, and say that "stop" also frees the r
 
 Both cover the loop and every builder under it. The live thread relays the word to the loop word for word, and the loop stops its builders and its timer (`coordinate`, "Where this runs").
 
-Both also end every supervisor on this repo (#222), whichever session armed it, or it restarts the loop within the hour: cancel the scheduled task on each live `Supervisor:` line by its id, then run `node .agents/skills/coordinate/scripts/timer.mjs supervisor-cancelled`.
+Both also end every supervisor on this repo (#222), whichever session armed it, or it restarts the loop within the hour. Run `node .agents/skills/coordinate/scripts/timer.mjs status` to load any old timer lines. Cancel the scheduled task on each live `Supervisor:` line in `.onrails/timer.md` by its id, then run `node .agents/skills/coordinate/scripts/timer.mjs supervisor-cancelled`.
 
 Then, for both:
 

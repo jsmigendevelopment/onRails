@@ -8,7 +8,7 @@ import { closeSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse, run } from "../../.agents/skills/coordinate/scripts/timer.mjs";
-import { safeEnv, tmp } from "./helpers.mjs";
+import { put, safeEnv, tmp } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/timer.mjs", import.meta.url));
 const STATE = "# State\n\n- **Phase:** building pass 1\n\n## Waiting on you\n\n";
@@ -23,6 +23,63 @@ function state(text = STATE) {
   };
   return { timer, text: () => readFileSync(file, "utf8") };
 }
+
+/** A clean fixture main checkout with a Full stack and a timer using its default path. */
+function fullCheckout(text = STATE, ignore = "*\n") {
+  const dir = tmp("onrails-timer-main-");
+  put(dir, "docs/state.md", text);
+  put(dir, "docs/stack.md", "- **Level:** full\n");
+  put(dir, ".onrails/.gitignore", ignore);
+  const env = safeEnv({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" });
+  const git = (...args) => {
+    const result = capture("git", args, dir, env);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  git("init", "--quiet", "--initial-branch=main");
+  git("add", "--force", "docs", ".onrails/.gitignore");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--quiet", "-m", "Fixture main");
+  const timer = (now, ...args) => {
+    const r = capture(process.execPath, [SCRIPT, ...args, "--now", now], dir, env);
+    return { code: r.status, out: (r.stdout + r.stderr).trim() };
+  };
+  return { dir, git, timer };
+}
+
+test("AC-1094-1: WHEN /back on Full restarts a local coordinator THEN main stays clean", () => {
+  const { git, timer } = fullCheckout();
+  const list = join(tmp("onrails-back-sessions-"), "sessions.json");
+  writeFileSync(list, "[]");
+  const now = "2026-11-24T10:00:00Z";
+  const back = readFileSync(new URL("../../.agents/skills/back/SKILL.md", import.meta.url), "utf8");
+  const [, check] = /node \.agents\/skills\/coordinate\/scripts\/timer\.mjs (loop-status) --sessions <file>/.exec(back);
+  assert.equal(git("status", "--porcelain"), "");
+  // Follow the /back loop check and the same-checkout coordinator's startup commands.
+  assert.deepEqual(timer(now, check, "--sessions", list), { code: 0, out: "No running loop found." });
+  assert.equal(timer(now, "should-arm").code, 0);
+  assert.equal(timer(now, "armed", "scheduled-task", "sweep-1000+cron_1", "10").code, 0);
+  assert.equal(timer(now, "supervisor-armed", "scheduled-task", "sup-1000+cron_2").code, 0);
+  assert.deepEqual(timer(now, check, "--sessions", list), { code: 0, out: "Loop running (live sweep timer)." });
+  assert.equal(git("status", "--porcelain"), "");
+});
+
+test("AC-1094-1: WHEN timer state is migrated THEN local state takes over and main stays clean", () => {
+  const legacy = `${STATE}Sweep timer: live · loop · sweep-1000+cron_1 · every 10 min · next 2026-11-24T10:10:00Z\n`
+    + "Supervisor: live · scheduled-task · sup-1000+cron_2 · every 60 min\n";
+  const { dir, git, timer } = fullCheckout(legacy, "/trust.local.json\n");
+  const now = "2026-11-24T10:00:00Z";
+  assert.deepEqual(timer(now, "status"), { code: 0, out: "live sweep-1000+cron_1 loop 10 2026-11-24T10:10:00Z" });
+  assert.equal(git("status", "--porcelain"), "");
+  // A different revision of the old file must no longer steer the timer after its first read.
+  put(dir, "docs/state.md", STATE);
+  assert.deepEqual(timer(now, "supervise"), { code: 1, out: "alive" });
+  put(dir, "docs/state.md", legacy);
+  assert.equal(timer(now, "cancelled").code, 0);
+  assert.equal(timer(now, "supervisor-cancelled").code, 0);
+  assert.deepEqual(timer(now, "status"), { code: 0, out: "none" });
+  assert.deepEqual(timer(now, "supervise"), { code: 1, out: "stopped" });
+  assert.equal(git("status", "--porcelain"), "");
+});
 
 test("AC-6: no timer: status none, should-arm yes; armed writes the line and keeps the rest", () => {
   const s = state();

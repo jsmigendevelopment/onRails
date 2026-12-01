@@ -52,7 +52,7 @@ Check which one you are first:
 
    **Done when** the exit is zero and the checker prints an explicit verdict. Report the verdict, including any FYI or profile override. Any other result ends the start before arming timers or dispatching work.
 
-1. **One sweep timer,** every 10 minutes. Hands-on? Skip it: the loop runs only the run the person asked for. `scripts/timer.mjs` keeps the timer in the `Sweep timer:` line of `docs/state.md`. Never edit that line by hand. `T` below is `node .agents/skills/coordinate/scripts/timer.mjs`.
+1. **One sweep timer,** every 10 minutes. Hands-on? Skip it: the loop runs only the run the person asked for. `scripts/timer.mjs` keeps the sweep timer and supervisor lines in `.onrails/timer.md`, ignored by Git. Use the script to change them. `T` below is `node .agents/skills/coordinate/scripts/timer.mjs`.
    - Before arming a timer, check the hard stop in loop step 1. If it has passed and `/afk` is still open, go to that step with the `/back` handoff. Keep timers off until the closure PR lands.
    - **A firing** (the turn says *"Sweep timer fired <tag> <kind>"*): run `T fired <tag> <kind>`, then the sweep. Step 10 re-arms only if `fired` exited 0. It printed `stale-cancel <tag>`? A repeating timer nobody tracks: find the one whose message has that tag, and cancel it by its own id.
    - **Any other start** (the person, an event, `build`, `back`, `afk`, the supervisor): run `T should-arm`. Exit 1: arm nothing. Exit 0: run `T dead-id`; it printed an id? Cancel that timer first. Then arm one.

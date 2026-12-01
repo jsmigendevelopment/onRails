@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The coordinator's one sweep timer. Its state is one line in docs/state.md, so every session
-// that opens the repo sees the same timer:
+// The coordinator's one sweep timer. Its state is in the checkout's ignored .onrails/timer.md,
+// so every session in that checkout sees the same timer:
 //   Sweep timer: live · <kind> · <id> · every <n> min · next <ISO time, UTC>
 //   Sweep timer: none
 // A missing line goes right after a "## Loop" heading, or else the first heading.
@@ -27,9 +27,10 @@
 // foreground loop. An id is <tag>+<tool id>. The tag is yours and goes in the firing message
 // ("Sweep timer fired <tag> <kind>"), because the message is set before the tool returns its own id,
 // which you need to cancel the timer.
-// --file <path> (default docs/state.md) and --now <ISO time> (for tests) work with every command.
-import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+// --file <path> overrides the state path. --now <ISO time> (for tests) works with every command.
+import { spawnSync } from "node:child_process";
+import { appendFileSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const MINUTE = 6e4;
@@ -41,6 +42,7 @@ const LIVE = /Sweep timer:(?:\*\*)?\s*live · (\S+) · (\S+) · every (\d+) min 
 const SUP_LINE = /^[ \t]*[-*]?[ \t]*(?:\*\*)?Supervisor:(?:\*\*)?[ \t]*(?:live(?:[ \t]*·[^\n]*)?|none[ \t]*)\r?$/m;
 const SUP_LINES = new RegExp(`${SUP_LINE.source}\\n?`, "gm");
 const SUP_LIVE = /Supervisor:(?:\*\*)?\s*live · \S+ · (\S+) · every \d+ min/;
+const LOCAL_STATE = ".onrails/timer.md";
 
 /** The timer in a state file's text: { kind, id, interval, next } or null. */
 export function parse(text) {
@@ -198,20 +200,67 @@ export function run(args, text, now) {
   }
 }
 
+function legacyLines() {
+  const path = "docs/state.md";
+  if (!existsSync(path)) return "";
+  const text = readFileSync(path, "utf8");
+  const supervisorLines = Array.from(text.matchAll(SUP_LINES), ([line]) => line.trimEnd());
+  const lines = [text.match(LINE)?.[0], ...supervisorLines].filter(Boolean);
+  return lines.length ? `${lines.join("\n")}\n` : "";
+}
+
+function ensureIgnored() {
+  const git = (...args) => spawnSync("git", args, { encoding: "utf8", timeout: 5000 });
+  const ignored = () => git("check-ignore", "--quiet", "--", LOCAL_STATE).status === 0;
+  if (ignored()) return;
+  // Some installs ignore only trust.local.json. Use Git's local exclude file in those checkouts.
+  const tracked = git("ls-files", "--error-unmatch", "--", LOCAL_STATE);
+  const exclude = git("rev-parse", "--git-path", "info/exclude");
+  if (tracked.status !== 1 || exclude.status !== 0) throw new Error(`Can't keep ${LOCAL_STATE} out of Git.`);
+  const path = resolve(exclude.stdout.trim());
+  mkdirSync(dirname(path), { recursive: true });
+  appendFileSync(path, `\n/${LOCAL_STATE}\n`);
+  if (!ignored()) throw new Error(`Can't keep ${LOCAL_STATE} out of Git. Check the checkout's ignore rules.`);
+}
+
 function main(argv) {
   const args = [];
-  let file = "docs/state.md";
+  let file = null;
   let now = Date.now();
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--file") file = argv[++i];
     else if (argv[i] === "--now") now = Date.parse(argv[++i]);
     else args.push(argv[i]);
   }
-  if (!file || !Number.isFinite(now)) return console.error("--file needs a path, --now an ISO time"), 2;
-  const path = resolve(file);
-  const text = existsSync(path) ? readFileSync(path, "utf8") : "# State\n";
-  const r = run(args, text, now);
-  if (r.text !== undefined && r.text !== text) writeFileSync(path, r.text);
+  if (file === undefined || file === "" || !Number.isFinite(now)) return console.error("--file needs a path, --now an ISO time"), 2;
+  const path = resolve(file ?? LOCAL_STATE);
+  if (file === null) {
+    const folder = lstatSync(dirname(path), { throwIfNoEntry: false });
+    const entry = lstatSync(path, { throwIfNoEntry: false });
+    if ((folder && !folder.isDirectory()) || (entry && !entry.isFile())) throw new Error(`Can't use ${LOCAL_STATE} as a local timer file.`);
+  }
+  const stored = existsSync(path);
+  const migrated = file === null && !stored ? legacyLines() : "";
+  let text = stored ? readFileSync(path, "utf8") : migrated || "# State\n";
+  let r = run(args, text, now);
+  const changed = r.text !== undefined && r.text !== text;
+  if (r.code !== 2 && (migrated || changed)) {
+    if (file === null) {
+      ensureIgnored();
+      mkdirSync(dirname(path), { recursive: true });
+    }
+    if (migrated) {
+      // A status check can migrate the legacy lines while another command is recording a new timer.
+      try {
+        writeFileSync(path, migrated, { flag: "wx" });
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+        text = readFileSync(path, "utf8");
+        r = run(args, text, now);
+      }
+    }
+    if (r.text !== undefined && r.text !== text) writeFileSync(path, r.text);
+  }
   (r.code === 2 ? console.error : console.log)(r.code === 2 ? `Usage: timer.mjs ${r.out}` : r.out);
   return r.code;
 }

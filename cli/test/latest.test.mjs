@@ -130,7 +130,7 @@ globalThis.fetch = async (url) => {
   throw new TypeError("simulated registry outage");
 };\n`);
   const command = (ms, argv) => capture(process.execPath, ["--import", join(home, "offline.mjs"), join(dir, SCRIPT), ...argv], dir,
-    safeEnv({ HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: dir, ONRAILS_REGISTRY: registry, ...at(ms) }));
+    safeEnv({ HOME: home, USERPROFILE: home, CODEX_HOME: join(home, ".codex"), CLAUDE_PROJECT_DIR: dir, ONRAILS_REGISTRY: registry, ...at(ms) }));
   return { check: (ms) => command(ms, args.split(" ")), command, requests: () => read(home, "requests").trim().split("\n"), registry };
 }
 
@@ -170,6 +170,20 @@ test("AC-1094-5: a newer cached release is reported and Full can plan its update
   assert.deepEqual(requests(), [`${registry}/onrails/latest`]);
   const back = readFileSync(new URL("../../.agents/skills/back/SKILL.md", import.meta.url), "utf8");
   assert.match(back, /If it names a newer version, even when npm is unreachable, work out what Full does about it/);
+});
+
+test("AC-1094-5: WHEN plugin discovery fails during an npm outage THEN /back reports both errors", () => {
+  const dir = project();
+  const home = tmp("onrails-home-");
+  const { check, requests, registry } = offlineCheck(dir, home);
+  put(home, CACHE, JSON.stringify({ checkedAt: at(0).ONRAILS_NOW, latest: "0.8.0", breaking: false }));
+  put(home, ".codex/plugins/cache/onrails/or", "not a directory\n");
+  const result = check(2 * DAY);
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /^onRails 0\.8\.0 is out \(this repo has 0\.7\.1\)/);
+  assert.match(result.stdout, /could not reach npm/);
+  assert.match(result.stderr, /can't read installed onRails plugin versions \(ENOTDIR\)/);
+  assert.deepEqual(requests(), [`${registry}/onrails/latest`]);
 });
 
 test("AC-448-3: WHEN a check failed THEN the next session start inside the day does not wait again", async () => {
