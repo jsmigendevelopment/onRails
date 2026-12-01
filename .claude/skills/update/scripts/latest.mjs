@@ -1,13 +1,8 @@
 #!/usr/bin/env node
 // Is a newer onRails on npm? (#448) Used by the session-start hook and /back (`line`), the loop (`plan`) and doctor.
-//   node latest.mjs line [--root <dir>]    one line when something is behind, else nothing
+//   node latest.mjs line [--report-unavailable] [--root <dir>]
 //   node latest.mjs plan --prs <file> [--issues <file>] [--root <dir>]
-//                                          JSON: what Full does about it (pr, wait, suggest or none); exit 2 if a list is unreadable
-// It reads https://registry.npmjs.org/onrails/latest at most once a day, keeps the answer in ~/.onrails/latest.json, and
-// gives up after 2 seconds. Offline, a timeout, a proxy refusal or bad data: it prints nothing and never fails the session.
-// The request is a plain GET: nothing about the project, no identifiers, no headers of ours.
-// [updates] check = "daily" | "weekly" | "off" and on_full = "pr" | "suggest" in docs/profile.toml, else ~/.onrails/profile.toml.
-// ONRAILS_REGISTRY and ONRAILS_CHANGELOG_URL point the check at a fake in tests; ONRAILS_NOW sets the clock.
+// One plain GET to npm at most once a day, with a 2-second budget and a cache in ~/.onrails/latest.json.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -16,11 +11,10 @@ import { pathToFileURL } from "node:url";
 export const REGISTRY = "https://registry.npmjs.org";
 const CHANGELOG_URL = "https://raw.githubusercontent.com/jsmigendevelopment/onrails/main/CHANGELOG.md";
 export const CHANGELOG_LINK = "https://github.com/jsmigendevelopment/onrails/blob/main/CHANGELOG.md";
-const TIMEOUT_MS = 2000;
-const DAY_MS = 24 * 3600e3;
+const TIMEOUT_MS = 2000, DAY_MS = 24 * 3600e3;
 const WINDOW_DAYS = { daily: 1, weekly: 7 };
 const VERSION = /^\d+\.\d+\.\d+$/;
-// What marks an update in flight: the branch of its pull request, and the title of the issue the loop files for it.
+const isVersion = (value) => typeof value === "string" && VERSION.test(value);
 const UPDATE_BRANCH = /^chore\/\d+-update-onrails$/;
 const UPDATE_ISSUE = /^Update onRails to \d+\.\d+\.\d+$/;
 
@@ -72,7 +66,6 @@ export function hasBreaking(changelog, version) {
 }
 
 const cacheFile = (home) => join(homeDir(home), "latest.json");
-
 // A JSON file's value, or null when it is missing or unreadable: callers treat both as "nothing there".
 function readJson(path) {
   try {
@@ -81,12 +74,10 @@ function readJson(path) {
     return null;
   }
 }
-
 const readCache = (home) => {
   const cache = readJson(cacheFile(home));
   return cache && typeof cache === "object" ? cache : null;
 };
-
 function writeCache(home, cache) {
   try {
     mkdirSync(homeDir(home), { recursive: true });
@@ -97,14 +88,21 @@ function writeCache(home, cache) {
   return true;
 }
 
-// The registry's answer, and whether the release's changelog has a Breaking section (null: couldn't tell). One 2-second
-// budget covers both requests. Any failure is null: nothing is printed and the session goes on.
-async function fetchLatest({ registry, changelog, timeoutMs, known }) {
+async function hasValidUtf8(res) {
+  try { new TextDecoder("utf-8", { fatal: true }).decode(await res.clone().arrayBuffer()); return true; }
+  catch { return false; }
+}
+// Both requests share one timeout. A changelog failure only leaves its Breaking status unknown.
+async function fetchLatest({ registry, changelog, timeoutMs, known }, observed) {
+  if (observed) observed.check = "failed";
   const signal = AbortSignal.timeout(timeoutMs);
   try {
     const res = await fetch(`${registry}/onrails/latest`, { signal });
     if (!res.ok) return null;
+    const utf8 = observed && hasValidUtf8(res);
     const version = (await res.json())?.version;
+    // Let the notice await UTF-8 validation without delaying the changelog request.
+    if (utf8) observed.ready = utf8.then((valid) => { if (valid) observed.check = isVersion(version) ? "confirmed" : "unconfirmed"; });
     if (!VERSION.test(version ?? "")) return null;
     if (known?.latest === version && typeof known.breaking === "boolean") return { version, breaking: known.breaking };
     const text = await fetch(changelog, { signal }).then((r) => (r.ok ? r.text() : null)).catch(() => null);
@@ -120,12 +118,16 @@ const answer = (cache) => (VERSION.test(cache?.latest ?? "") ? { version: cache.
  * The latest release as { version, breaking }, or null when it can't be known. Reads the cache while it is fresh (a day, or
  * a week for "weekly"), else asks the registry once and records the try, so a hang costs one wait a day. "off" does nothing.
  */
-export async function latestVersion({ home = homedir(), now = Date.now(), check = "daily", registry = REGISTRY, changelog = CHANGELOG_URL, timeoutMs = TIMEOUT_MS } = {}) {
+export async function latestVersion({ home = homedir(), now = Date.now(), check = "daily", registry = REGISTRY, changelog = CHANGELOG_URL, timeoutMs = TIMEOUT_MS } = {}, observed) {
   if (check === "off") return null;
   const cache = readCache(home);
+  if (observed) observed.cache = cache;
   const age = now - Date.parse(cache?.checkedAt);
-  if (age >= 0 && age < WINDOW_DAYS[check] * DAY_MS) return answer(cache);
-  const got = await fetchLatest({ registry, changelog, timeoutMs, known: cache });
+  if (age >= 0 && age < WINDOW_DAYS[check] * DAY_MS) {
+    if (observed) observed.marker = cache?.unavailable;
+    return answer(cache);
+  }
+  const got = await fetchLatest({ registry, changelog, timeoutMs, known: cache }, observed);
   const next = got
     ? { checkedAt: new Date(now).toISOString(), latest: got.version, breaking: got.breaking }
     : { checkedAt: new Date(now).toISOString(), latest: cache?.latest ?? null, breaking: cache?.breaking ?? null };
@@ -156,16 +158,19 @@ export function kitVersion(root) {
 }
 
 /** The one line to show, or "" when nothing is behind. latest: { version, breaking }; plugins: [{ label, version }]. */
-export function updateLine({ latest, kit = null, plugins = [] }) {
-  const have = [kit && { text: `this repo has ${kit}`, version: kit }, ...plugins.map((p) => ({ text: `the ${p.label} plugin ${p.version}`, version: p.version }))].filter(Boolean);
-  const behind = have.filter((h) => bumpKind(latest.version, h.version));
-  if (!behind.length) return "";
-  const where = `(${have.map((h) => h.text).join(", ")})`;
-  if (behind.some((h) => bumpKind(latest.version, h.version) === "major")) {
-    return `onRails ${latest.version} is a major release ${where}. It may break things: read ${CHANGELOG_LINK} first, then run /update.`;
+export function updateLine({ latest, kit = null, plugins = [] }, { printable = () => true, unnamed = "" } = {}) {
+  const have = [kit && { label: "this repo has", version: kit },
+    ...plugins.map(({ label, version }) => ({ label: `the ${label} plugin`, version }))].filter(Boolean);
+  const bumps = have.map(({ version }) => bumpKind(latest.version, version));
+  if (!bumps.some(Boolean)) return "";
+  if (!printable(latest.version)) return unnamed;
+  const shown = have.filter(({ version }) => printable(version)).map(({ label, version }) => `${label} ${version}`);
+  const where = shown.length ? ` (${shown.join(", ")})` : "";
+  if (bumps.includes("major")) {
+    return `onRails ${latest.version} is a major release${where}. It may break things: read ${CHANGELOG_LINK} first, then run /update.`;
   }
-  if (latest.breaking) return `onRails ${latest.version} is out ${where} and its changelog has a Breaking section: ${CHANGELOG_LINK}. Run /update to get it.`;
-  return `onRails ${latest.version} is out ${where}. Run /update to get it.`;
+  if (latest.breaking) return `onRails ${latest.version} is out${where} and its changelog has a Breaking section: ${CHANGELOG_LINK}. Run /update to get it.`;
+  return `onRails ${latest.version} is out${where}. Run /update to get it.`;
 }
 
 /** The open update pull request's branch, or null. prs: GitHub's list (head.ref, or headRefName from gh pr list). */
@@ -222,17 +227,40 @@ async function readPlanLists(root, prs, issues) {
 }
 
 const flag = (argv, name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+const printable = (value) => isVersion(value) && value.length <= 64;
+const OUTAGE = "onRails update check: could not reach npm for the latest version.";
+const UNKNOWN = "onRails update check: the cached npm check outcome is unknown.";
+const UNCONFIRMED = "onRails update check: npm did not confirm a release.";
+
+// Keep the fixed outcome available even when installed versions or the formatter cannot be loaded.
+async function updateNotice(read, installed) {
+  const observed = { check: "not run" };
+  const latest = await read(observed).catch(() => null);
+  await observed.ready;
+  const { check, marker, cache } = observed;
+  let note = "";
+  if (check === "failed" || (check === "not run" && marker === true)) note = OUTAGE;
+  else if (check === "unconfirmed") note = UNCONFIRMED;
+  else if (check === "not run" && marker !== false) note = UNKNOWN;
+  const known = note && printable(cache?.latest) ? `Last known release: onRails ${cache.latest}.` : "";
+  const fallback = known ? `${note} ${known}` : note;
+  const release = check === "confirmed" ? latest ?? {} : { version: cache?.latest, breaking: cache?.breaking === true };
+  const { formatReport } = await import("./latest-report.mjs").catch(() => ({}));
+  try { return formatReport?.({ note, known, release, installed: isVersion(release.version) ? installed() : {}, printable, updateLine }) ?? fallback; }
+  catch { return fallback; } // Display errors still leave the observed outcome visible.
+}
 
 /** The command line. Returns the exit code; `line` is always 0. */
 export async function main(argv, env = process.env, log = console.log) {
-  const root = flag(argv, "--root") ?? env.CLAUDE_PROJECT_DIR ?? process.cwd();
+  const rootValueIndex = argv.indexOf("--root") + 1;
+  const root = (rootValueIndex ? argv[rootValueIndex] : undefined) ?? env.CLAUDE_PROJECT_DIR ?? process.cwd();
   const home = homedir();
   const clock = Date.parse(env.ONRAILS_NOW ?? "");
   const switches = settings(root, home);
-  const read = () => latestVersion({
+  const read = (observed) => latestVersion({
     home, check: switches.check, now: Number.isFinite(clock) ? clock : Date.now(),
     registry: (env.ONRAILS_REGISTRY ?? REGISTRY).replace(/\/$/, ""), changelog: env.ONRAILS_CHANGELOG_URL ?? CHANGELOG_URL,
-  });
+  }, observed);
   if (argv[0] === "plan") {
     let prs;
     let issues = [];
@@ -251,12 +279,18 @@ export async function main(argv, env = process.env, log = console.log) {
     return 0;
   }
   if (argv[0] === "line") {
-    const latest = await read();
-    const text = latest ? updateLine({ latest, kit: kitVersion(root), plugins: pluginVersions(home, env) }) : "";
+    const installed = () => ({ kit: kitVersion(root), plugins: pluginVersions(home, env) });
+    let report = false;
+    for (let i = 1; i < argv.length; i++) {
+      if (["--root", "--prs", "--issues"].includes(argv[i])) i++;
+      else if (i !== rootValueIndex && argv[i] === "--report-unavailable") report = switches.check !== "off";
+    }
+    const latest = report ? null : await read();
+    const text = report ? await updateNotice(read, installed) : latest ? updateLine({ latest, ...installed() }) : "";
     if (text) log(text);
     return 0;
   }
-  console.error("Usage: latest.mjs line [--root <dir>] | plan --prs <file> [--issues <file>] [--root <dir>]");
+  console.error("Usage: latest.mjs line [--report-unavailable] [--root <dir>] | plan --prs <file> [--issues <file>] [--root <dir>]");
   return 2;
 }
 
