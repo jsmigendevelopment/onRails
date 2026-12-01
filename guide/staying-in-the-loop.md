@@ -12,7 +12,7 @@ Agents work in many threads at once. You shouldn't have to watch any of them. Th
 |---|---|---|
 | 🛑 **Blocker** | It can't go on without you: the always-stop list, an unclear MVP core (not on Full automation: auto grill guesses it and goes on), a critical security finding, production down, or nothing else can move. | A ping right away. The agent keeps doing other safe work. |
 | ⏳ **Decision** | It needs your call, but other work can move: a schema or API gate, taste, scope or money, a stuck review, an unclear issue, a stale claim. | One batched ping at most every 30 minutes. The issue gets the `needs-human` label. |
-| ℹ️ **FYI** | Merged and ready to try, usage, a rate limit and when it resets. | No ping. It's on the board and in `/back`. |
+| ℹ️ **FYI** | Merged and ready to try, a service's rate limit and when it resets. | No ping. It's on the board and in `/back`. |
 
 Every ping reads the same way:
 
@@ -69,7 +69,7 @@ One page per project, `~/.onrails/boards/<project>.md`. Keep it open instead of 
 - #10 · PR #29 · Sign-in page · 05:10
 
 ## ℹ️ FYI
-- 08:30 · Usage 62% · resets 18:00
+- 08:30 · GitHub API rate-limited · resets 09:00
 ```
 
 - **Who writes it:** every agent adds a line to an event log when it starts, opens a pull request, finishes or needs you. The coordinator redraws the page after each sweep, from that log plus the GitHub lists it already fetched. No extra API calls.

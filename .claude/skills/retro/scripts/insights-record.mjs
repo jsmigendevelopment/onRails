@@ -39,8 +39,11 @@ export const ENVELOPE = {
   source: str(false, ["board"]),
 };
 
-/** A usage reading's window as the tool names it (#431): `seven_day`, `five_hour`, or `unknown`. */
-const WINDOW = { type: "str", req: false, pattern: /^[a-z][a-z0-9_]{0,39}$/, hint: "a window name as the tool shows it, lower case letters, digits and underscores (seven_day), or unknown" };
+/**
+ * Fields only older records hold (#380, #431): a plan's meter at a run's start and end. onRails no longer reads or writes
+ * them (decision 1098-1). validate() still accepts them, so records already on main stay valid; writeProblems refuses them.
+ */
+export const RETIRED = ["usage_before", "usage_after", "usage_from", "usage_window_before", "usage_window_after", "usage_resets_before", "usage_resets_after"];
 
 /** Why a run's work went back (#380): too big, a must-fix finding, a red check, the machine, or a process rule. */
 const SEND_BACKS = ["size", "review-must", "checks", "infra", "process"];
@@ -48,13 +51,10 @@ const SEND_BACKS = ["size", "review-must", "checks", "infra", "process"];
 const SENT_BACK = ["fail", "failed", "stopped", "handed-off"];
 
 export const KINDS = {
-  // usage_before and usage_after are the provider's reading as the tool shows it, or unknown; usage_from says where (#380).
-  // lines is a size-check record's counted lines of the head it checked (#427). usage_window_* and usage_resets_* are the
-  // window a reading is for (seven_day) and the UTC time it resets, as the tool shows them, or unknown (#431).
+  // lines is a size-check record's counted lines of the head it checked (#427). The RETIRED fields are read-only text.
   job: {
-    outcome: str(true, OUTCOMES), started: str(false), ended: str(false),
-    usage_before: str(false), usage_after: str(false), usage_from: str(false), send_back: str(false, SEND_BACKS), lines: int(false),
-    usage_window_before: WINDOW, usage_window_after: WINDOW, usage_resets_before: str(false), usage_resets_after: str(false),
+    outcome: str(true, OUTCOMES), started: str(false), ended: str(false), send_back: str(false, SEND_BACKS), lines: int(false),
+    ...Object.fromEntries(RETIRED.map((name) => [name, str(false)])),
   },
   // state, fence and a null failed_step come from the local gate's mark-check.mjs --record (#331, decision 331-1).
   check: {
@@ -73,6 +73,7 @@ export const KINDS = {
   merge: { conflicted: list() },
   rollback: { why: str(), place: str(true, ["test", "production"]) },
   block: { check: str(), rung: str() },
+  // Read-only (decision 1098-1): an old wait at a plan's limit. validate() accepts it; writeProblems refuses a new one.
   usage: { limit: str(), waited_minutes: num() },
   gate: { pass: str(), issues_done: int(), hours_to_ready: num() },
   note: {
@@ -158,25 +159,6 @@ function checkCommands(commands) {
 /** Exactly what toISOString writes for it: Date.parse alone reads "(...)" as a comment and takes offsets (#411). */
 const isoUtc = (at) => typeof at === "string" && !Number.isNaN(Date.parse(at)) && new Date(at).toISOString() === at;
 
-/**
- * The window and reset rules (#431): each belongs to a reading, and a reset time is a UTC time exactly as toISOString
- * writes it, or unknown. A tool may show the window and reset with no percentage, so the reading may be unknown.
- */
-function windowProblems(record) {
-  const errors = [];
-  for (const side of ["before", "after"]) {
-    for (const name of [`usage_window_${side}`, `usage_resets_${side}`]) {
-      const value = record[name];
-      if (value === undefined) continue;
-      if (record[`usage_${side}`] === undefined) errors.push(`${name}: only with usage_${side} (the reading it is for)`);
-      if (name.startsWith("usage_resets_") && typeof value === "string" && value !== "" && value !== "unknown" && !isoUtc(value)) {
-        errors.push(`${name}: must be a UTC ISO time, exactly as toISOString writes it (2026-11-30T10:00:00.000Z), or unknown`);
-      }
-    }
-  }
-  return errors;
-}
-
 /** A zone the way toISOString writes it (Z), or as an offset. Without one, Date.parse reads a time in the reader's own zone. */
 const ZONE = /(?:Z|[+-]\d{2}:\d{2})$/;
 
@@ -190,15 +172,11 @@ function zoneProblems(record) {
     .map((name) => `${name}: a time must say its zone, as toISOString writes it (2026-11-27T14:20:00.000Z or 2026-11-27T14:20:00Z)`);
 }
 
-/** The run-cost rules of a job record (#380). Records from before #380 have none of these fields, so they pass. */
-function jobProblems(record, board) {
-  const errors = [...windowProblems(record), ...zoneProblems(record)];
+/** The rules of a job record: zoned times (#572) and a send-back only on a run that sent work back (#380). */
+function jobProblems(record) {
+  const errors = zoneProblems(record);
   if (record.send_back !== undefined && !SENT_BACK.includes(record.outcome)) {
     errors.push(`send_back: only on a run that sent work back (outcome ${SENT_BACK.join(", ")})`);
-  }
-  const reading = record.usage_before !== undefined || record.usage_after !== undefined;
-  if (reading && !board && record.usage_from === undefined) {
-    errors.push("usage_from: required with a usage reading (where it was read, or where you looked)");
   }
   return errors;
 }
@@ -264,7 +242,7 @@ export function validate(record) {
     const e = checkCommands(record.commands);
     if (e) errors.push(e);
   }
-  if (record.kind === "job") errors.push(...jobProblems(record, board));
+  if (record.kind === "job") errors.push(...jobProblems(record));
   if (record.kind === "job" && record.lines !== undefined) errors.push(...sizeProblems(record));
   if (record.kind === "ask") errors.push(...askProblems(record));
   if (record.kind === "note" && !board && record.kind_of !== "went-right" && !(Array.isArray(record.links) && record.links.length)) {
@@ -283,7 +261,8 @@ const REVIEW_JOB = /^review-/;
  */
 export function writeProblems(record) {
   if (!record || typeof record !== "object" || record.source === "board") return [];
-  const errors = [];
+  const errors = RETIRED.filter((name) => record[name] !== undefined).map((name) => `${name}: no longer written (decision 1098-1)`);
+  if (record.kind === "usage") errors.push("kind: usage is no longer written (decision 1098-1)");
   const review = record.kind === "job" && typeof record.job === "string" && REVIEW_JOB.test(record.job);
   if ((record.kind === "review" || record.kind === "check" || review) && typeof record.sha !== "string") {
     errors.push(`sha: required on a ${review ? "review job" : record.kind} record (sha=<the full 40-character sha of the commit you ${record.kind === "check" ? "checked" : "reviewed"}>); the merge step finds the record by it`);

@@ -116,7 +116,7 @@ test("AC-339-3: WHEN a pull request has fix-round records 1 and 2 then a merge T
   assert.equal(r.status, 0, r.stderr);
   assert.ok(r.stdout.includes("Fix rounds to merge: 2 over 1 merged pull request."), r.stdout);
   // Time runs from the issue's start record, before the pull request existed, to the merge.
-  assert.ok(r.stdout.includes("| alpha #40 | 3 h 30 min | 2 | 0 | 0 |"), r.stdout);
+  assert.ok(r.stdout.includes("| alpha #40 | 3 h 30 min | 2 |"), r.stdout);
 });
 
 test("AC-339-4: WHEN a check record has flaky_rerun true THEN it counts as one wasted run and one flaky test", () => {
@@ -162,25 +162,13 @@ test("AC-339-6: WHEN a record file is invalid JSON THEN the summary still prints
   assert.ok(r.stdout.includes("| alpha | 1 | 1 |"), r.stdout);
 });
 
-test("AC-339-7: WHEN PR 40 has two usage records waiting 10 and 20 minutes THEN its usage shows 2 and 30 minutes", () => {
-  const dir = repo(tmp("onrails-insights-"), "alpha", [
-    job("2026-11-26T09:00:00.000Z", 40),
-    rec("usage", "2026-11-26T10:00:00.000Z", { pr: 40, limit: "seven_day", waited_minutes: 10 }),
-    rec("usage", "2026-11-26T11:00:00.000Z", { pr: 40, limit: "five_hour", waited_minutes: 20 }),
-    rec("usage", "2026-11-26T11:30:00.000Z", { pr: 41, limit: "five_hour", waited_minutes: 5 }),
-    merge("2026-11-26T12:00:00.000Z", 40),
-  ]);
-  const r = run(dir, dir);
-  assert.ok(r.stdout.includes("| alpha #40 | 3 h 00 min | 0 | 2 | 30 |"), r.stdout);
-});
-
 test("AC-339-7: WHEN two repos both have a PR 40 THEN each keeps its own records, and a PR with no job record has an unknown time", () => {
   const folder = tmp("onrails-insights-");
   repo(folder, "alpha", [job("2026-11-26T09:00:00.000Z", 40), merge("2026-11-26T10:00:00.000Z", 40)]);
-  repo(folder, "beta", [rec("usage", "2026-11-26T09:00:00.000Z", { pr: 40, limit: "seven_day", waited_minutes: 7 }), merge("2026-11-26T10:00:00.000Z", 40)]);
+  repo(folder, "beta", [rec("fix-round", "2026-11-26T09:00:00.000Z", { pr: 40, round: 1, fixed: 1 }), merge("2026-11-26T10:00:00.000Z", 40)]);
   const r = run(folder, "--all", folder);
-  assert.ok(r.stdout.includes("| alpha #40 | 1 h 00 min | 0 | 0 | 0 |"), r.stdout);
-  assert.ok(r.stdout.includes("| beta #40 | unknown | 0 | 1 | 7 |"), r.stdout);
+  assert.ok(r.stdout.includes("| alpha #40 | 1 h 00 min | 0 |"), r.stdout);
+  assert.ok(r.stdout.includes("| beta #40 | unknown | 1 |"), r.stdout);
 });
 
 test("AC-339-1: WHEN insights runs THEN it writes no record and changes no file, and --since leaves out older days", () => {

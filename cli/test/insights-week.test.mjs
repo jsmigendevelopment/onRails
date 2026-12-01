@@ -1,6 +1,7 @@
-// The weekly report (#381, part of #374): send-backs by size and reason, escalations and usage per merge, read from
-// the insights records. AC-381-1: WHEN the report runs over a week of records THEN it prints each section, and says
-// unknown where readings were missing. The fixture week is 2026-W48 (Monday 2026-11-23 to Sunday 2026-11-29, UTC).
+// The weekly report (#381, part of #374): send-backs by size and reason and escalations, read from the insights
+// records. AC-381-1: WHEN the report runs over a week of records THEN it prints each section, and says unknown where
+// a number is missing. #1098 took out the usage per merge section.
+// The fixture week is 2026-W48 (Monday 2026-11-23 to Sunday 2026-11-29, UTC).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -15,8 +16,7 @@ const SKILL_SCRIPT = join(REPO, ".agents/skills/coordinate/scripts/insights-week
 const CLI = fileURLToPath(new URL("../bin/cli.mjs", import.meta.url));
 // A Tuesday in the week after the fixture week, so "last week" is 2026-W48.
 const NOW = "2026-12-01T09:00:00Z";
-const usage = (before, after) => ({ usage_before: before, usage_after: after, usage_from: "status-line" });
-const cc = (before, after) => ({ tool: "claude-code", ...usage(before, after) });
+const CC = { tool: "claude-code" };
 
 /** A valid record with the envelope filled in, the way the writer fills it. */
 function rec(kind, at, fields) {
@@ -28,19 +28,18 @@ const build = (at, issue, pr, model, effort, more = {}) => rec("job", at, { job:
 const review = (at, pr, outcome, more = {}) => rec("job", at, { job: "review-code", pr, model: "opus", effort: "medium", outcome, ...more });
 
 const WEEK = [
-  // #10 on #50: sent back by review, escalated from sonnet to opus, then passed and merged. Every run has a reading.
+  // #10 on #50: sent back by review, escalated from sonnet to opus, then passed and merged.
   build("2026-11-23T08:50:00.000Z", 10, null, "sonnet", "medium", { outcome: "started" }),
-  build("2026-11-23T09:00:00.000Z", 10, 50, "sonnet", "medium", cc("10%", "14%")),
-  review("2026-11-23T10:00:00.000Z", 50, "fail", { send_back: "review-must", ...cc("14%", "15%") }),
-  build("2026-11-23T12:00:00.000Z", 10, 50, "opus", "medium", cc("15%", "20%")),
-  review("2026-11-23T13:00:00.000Z", 50, "pass", cc("20%", "21%")),
+  build("2026-11-23T09:00:00.000Z", 10, 50, "sonnet", "medium", CC),
+  review("2026-11-23T10:00:00.000Z", 50, "fail", { send_back: "review-must", ...CC }),
+  build("2026-11-23T12:00:00.000Z", 10, 50, "opus", "medium", CC),
+  review("2026-11-23T13:00:00.000Z", 50, "pass", CC),
   rec("merge", "2026-11-23T14:00:00.000Z", { pr: 50, conflicted: [] }),
   // #11 on #51: sent back for size (not a failed review or check, so the next build is no escalation), then merged.
-  // Two of its three runs have no reading.
-  build("2026-11-24T09:00:00.000Z", 11, 51, "sonnet", "medium", usage("unknown", "unknown")),
+  build("2026-11-24T09:00:00.000Z", 11, 51, "sonnet", "medium"),
   rec("job", "2026-11-24T09:30:00.000Z", { job: "size-check", issue: 11, pr: 51, model: "opus", effort: "medium", outcome: "fail", send_back: "size" }),
-  build("2026-11-24T11:00:00.000Z", 11, 51, "sonnet", "medium", usage("30%", "33%")),
-  review("2026-11-24T12:00:00.000Z", 51, "pass", usage("unknown", "unknown")),
+  build("2026-11-24T11:00:00.000Z", 11, 51, "sonnet", "medium"),
+  review("2026-11-24T12:00:00.000Z", 51, "pass"),
   rec("merge", "2026-11-24T13:00:00.000Z", { pr: 51, conflicted: [] }),
   // #12 on #52: a failed acceptance check, escalated, then a failed review: the escalation didn't fix it. Not merged.
   build("2026-11-25T09:00:00.000Z", 12, 52, "sonnet", "medium"),
@@ -48,13 +47,13 @@ const WEEK = [
   build("2026-11-25T12:00:00.000Z", 12, 52, "opus", "medium"),
   review("2026-11-25T13:00:00.000Z", 52, "fail", { send_back: "review-must" }),
   // #13: the builder stopped on the machine, with no model or effort it could read.
-  build("2026-11-26T09:00:00.000Z", 13, null, "unknown", "unknown", { outcome: "stopped", send_back: "infra", ...usage("unknown", "unknown") }),
+  build("2026-11-26T09:00:00.000Z", 13, null, "unknown", "unknown", { outcome: "stopped", send_back: "infra" }),
   // #14 on #54: sent back by review, and the next build's model is unknown, so whether it escalated is unknown.
   build("2026-11-26T09:00:00.000Z", 14, 54, "sonnet", "medium"),
   review("2026-11-26T10:00:00.000Z", 54, "fail", { send_back: "review-must" }),
   build("2026-11-26T12:00:00.000Z", 14, 54, "unknown", "unknown"),
   // The week after: never counted in 2026-W48.
-  build("2026-11-30T09:00:00.000Z", 15, 55, "opus", "high", usage("1%", "2%")),
+  build("2026-11-30T09:00:00.000Z", 15, 55, "opus", "high"),
 ];
 
 /** A folder with docs/insights/<day>/ holding the records, as the writer names them, and one file that isn't a record. */
@@ -142,25 +141,15 @@ test("AC-381-1: WHEN builds follow a failed review or check THEN it prints each 
   assert.ok(!r.stdout.includes("| #11 |"), r.stdout);
 });
 
-test("AC-381-1: WHEN a merged pull request's runs have readings THEN it prints the usage per merge, and unknown where one is missing", () => {
-  const r = report(project(WEEK), "--week", "2026-W48");
-  assert.equal(r.status, 0, r.stderr);
-  assert.ok(r.stdout.includes("## Usage per merged pull request"), r.stdout);
-  assert.ok(r.stdout.includes("| #50 | 4 | 4 | 11% |"), r.stdout);
-  assert.ok(r.stdout.includes("| #51 | 3 | 1 | unknown |"), r.stdout);
-  assert.ok(!r.stdout.includes("| #52 |"), r.stdout);
-});
-
 test("AC-381-1: WHEN a week has no records THEN every section still prints, and says unknown", () => {
   const r = report(project(WEEK), "--week", "2026-W40");
   assert.equal(r.status, 0, r.stderr);
-  for (const heading of ["## Runs per role and model", "## Send-backs by reason", "## Pull request size against send-backs", "## Escalations",
-    "## Usage per merged pull request"]) assert.ok(r.stdout.includes(heading), `${heading}\n${r.stdout}`);
+  for (const heading of ["## Runs per role and model", "## Send-backs by reason", "## Pull request size against send-backs", "## Escalations"]) assert.ok(r.stdout.includes(heading), `${heading}\n${r.stdout}`);
   assert.ok(r.stdout.includes("No runs recorded this week."), r.stdout);
   assert.ok(r.stdout.includes("| All | | 0 | 0 | 0 | 0 | 0 | 0 | unknown |"), r.stdout);
   assert.ok(r.stdout.includes("| All sizes | 0 | 0 | unknown |"), r.stdout);
   assert.ok(r.stdout.includes("Builds after a failed review or check: 0."), r.stdout);
-  assert.ok(r.stdout.includes("No merge records this week, so the usage per merged pull request is unknown."), r.stdout);
+  assert.ok(!r.stdout.includes("Usage per merged pull request"), r.stdout);
 });
 
 test("AC-381-1: WHEN no week is named THEN it reports last full week, and the CLI's insights --week prints the same", () => {
@@ -238,20 +227,6 @@ test("AC-381-1: WHEN a later escalation fixes it THEN fixed it is no for the esc
     rec("merge", "2026-11-24T14:00:00.000Z", { pr: 60, conflicted: [] })]), "--week", "2026-W48");
   assert.ok(r.stdout.includes("| #20 | sonnet · medium | opus · medium | no |"), r.stdout);
   assert.ok(r.stdout.includes("| #20 | opus · medium | opus · high | yes |"), r.stdout);
-});
-
-test("AC-381-1: WHEN a merged pull request's runs ran on different tools THEN its plan usage is unknown, never a sum of two plans", () => {
-  const r = report(project([
-    build("2026-11-24T09:00:00.000Z", 21, 61, "gpt", "high", { tool: "codex", ...usage("80%", "95%") }),
-    review("2026-11-24T10:00:00.000Z", 61, "pass", { tool: "claude-code", ...usage("10%", "12%") }),
-    rec("merge", "2026-11-24T11:00:00.000Z", { pr: 61, conflicted: [] }),
-  ]), "--week", "2026-W48");
-  assert.equal(r.status, 0, r.stderr);
-  assert.ok(r.stdout.includes("| #61 | 2 | 2 | unknown |"), r.stdout);
-  // No tool on either run: they may still be two plans.
-  const none = report(project([build("2026-11-24T09:00:00.000Z", 23, 63, "opus", "high", usage("1%", "2%")),
-    review("2026-11-24T10:00:00.000Z", 63, "pass", usage("2%", "4%")), rec("merge", "2026-11-24T11:00:00.000Z", { pr: 63, conflicted: [] })]), "--week", "2026-W48");
-  assert.ok(none.stdout.includes("| #63 | 2 | 2 | unknown |"), none.stdout);
 });
 
 test("AC-381-1: WHEN a stray file is named like a day folder THEN it is skipped and counted, not a crash", () => {

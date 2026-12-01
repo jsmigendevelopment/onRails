@@ -308,7 +308,7 @@ test("AC-173-2: WHEN the scan runs on the repo THEN it finds no unconditional as
   assert.deepEqual(scan(named).found, []);
   assert.match(read(named[0]), /A new token is a design decision: below Full, ask the person\. On Full, add it, record it as "AI pick, not reviewed" and put it in the FYI; the review checks it\./);
   assert.match(read(named[2]), /Below Full, tell them and wait\. On Full, skip it, list it as not tested and put it in the FYI\./);
-  assert.match(read(named[3]), /On Full, take the one listed first in `\[accounts\]`, record it as "AI pick, not reviewed" and put it in the FYI\. Never pick by usage\./);
+  assert.match(read(named[3]), /On Full, take the one listed first in `\[accounts\]`, record it as "AI pick, not reviewed" and put it in the FYI\.$/m);
 });
 
 const JOIN_ON_FULL = "**On Full,** you run three things: the install, the repo's declared check contract (`check`, `lint`, `typecheck`, `test`, `build`, or what its CI config runs, run locally) and the dev or start script step 3 runs (`dev` or `start`, or what its README names). Before you run any of them, read the repo's own hooks and scripts that they call. Run nothing else: never a deploy or release script, and nothing that reads its secrets. List each command, hook and script you read and ran in the FYI, as \"AI pick, not reviewed\".";

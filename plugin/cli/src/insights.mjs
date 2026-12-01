@@ -117,11 +117,11 @@ function checkSection(c) {
 }
 
 function mergedSection(rows, fix) {
-  if (!rows.length) return ["## Fix rounds, time and usage per merged pull request", "", "No merge records."];
-  const body = rows.map((r) => [`${r.repo} #${r.pr}`, unknown(r.minutes, timeText), r.fixRounds, r.usageRecords, r.minutesWaited]);
-  return ["## Fix rounds, time and usage per merged pull request", "",
+  if (!rows.length) return ["## Fix rounds and time per merged pull request", "", "No merge records."];
+  const body = rows.map((r) => [`${r.repo} #${r.pr}`, unknown(r.minutes, timeText), r.fixRounds]);
+  return ["## Fix rounds and time per merged pull request", "",
     `Fix rounds to merge: ${fix.fixRounds} over ${count(fix.mergedPullRequests, "merged pull request")}.`, "",
-    ...table(["Pull request", "First job to merge", "Fix rounds", "Usage records", "Minutes waited"], body), "",
+    ...table(["Pull request", "First job to merge", "Fix rounds"], body), "",
     "Time runs from the pull request's first job record (its issue's records from before it was opened count) to its merge record."];
 }
 
