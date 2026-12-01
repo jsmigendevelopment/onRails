@@ -10,6 +10,8 @@ const CACHE = ".onrails/latest.json";
 const CHECKED = "2026-11-28T09:00:00Z";
 const STALE = "2026-11-30T09:00:00Z";
 const OUTAGE = "onRails update check: could not reach npm for the latest version.";
+const UNKNOWN = "onRails update check: the cached npm check outcome is unknown.";
+const REPO = fileURLToPath(new URL("../..", import.meta.url));
 
 function fixture() {
   const dir = project();
@@ -21,17 +23,20 @@ globalThis.fetch = async (url) => {
   throw new TypeError("simulated registry outage");
 };
 `);
-  function line(now, args = ["line", "--report-unavailable"]) {
+  function command(now, args) {
     const env = safeEnv({
       HOME: home, USERPROFILE: home, CODEX_HOME: join(home, ".codex"), CLAUDE_CONFIG_DIR: join(home, ".claude"),
       CLAUDE_CODE_PLUGIN_CACHE_DIR: "", CLAUDE_PROJECT_DIR: dir,
       ONRAILS_NOW: now, ONRAILS_REGISTRY: "https://registry.invalid",
     });
-    const result = capture(process.execPath, ["--import", preload, join(dir, SCRIPT), ...args], dir, env);
+    return capture(process.execPath, ["--import", preload, join(dir, SCRIPT), ...args], dir, env);
+  }
+  function line(now, args = ["line", "--report-unavailable"]) {
+    const result = command(now, args);
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim();
   }
-  return { dir, home, line };
+  return { dir, home, line, command };
 }
 
 test("AC-1136-1: /back reports an npm outage and includes the last known release when available", () => {
@@ -50,7 +55,7 @@ test("AC-1136-1: /back reports an npm outage and includes the last known release
   put(dir, "docs/profile.toml", '[updates]\ncheck = "off"\n');
   assert.equal(line(STALE), "");
   assert.equal(read(home, "requests"), "https://registry.invalid/onrails/latest\n".repeat(3));
-  assert.match(read(fileURLToPath(new URL("../..", import.meta.url)), ".agents/skills/back/SKILL.md"),
+  assert.match(read(REPO, ".agents/skills/back/SKILL.md"),
     /node \.agents\/skills\/update\/scripts\/latest\.mjs line --report-unavailable`/);
 });
 
@@ -86,36 +91,79 @@ test("AC-1136-2: an oversized cached version is omitted during an npm outage", (
   assert.equal(line(STALE), OUTAGE);
 });
 
-test("AC-1136-2: an error composing the outage notice prints the fixed outage line", () => {
-  const { home, line } = fixture();
-  put(home, CACHE, JSON.stringify({ checkedAt: STALE, latest: "0.7.1", unavailable: true }));
+function failNoticeJoin(home, part) {
   put(home, "offline.mjs", `
+import { appendFileSync } from "node:fs";
 const join = Array.prototype.join;
 Array.prototype.join = function (separator) {
-  if (this.includes(${JSON.stringify(OUTAGE)})) throw new RangeError("simulated formatting failure");
+  if (this.includes(${JSON.stringify(part)})) {
+    appendFileSync(new URL("format-errors", import.meta.url), "failed\\n");
+    throw new RangeError("simulated formatting failure");
+  }
   return join.call(this, separator);
 };
 `);
+}
+
+test("AC-1136-2: an error composing the outage notice prints the fixed outage line", () => {
+  const { home, line } = fixture();
+  failNoticeJoin(home, OUTAGE);
+  put(home, CACHE, JSON.stringify({ checkedAt: STALE, latest: null, unavailable: true }));
   assert.equal(line(STALE), OUTAGE);
+  put(home, CACHE, JSON.stringify({ checkedAt: STALE, latest: "0.7.1", unavailable: true }));
+  assert.equal(line(STALE), `${OUTAGE} Last known release: onRails 0.7.1.`);
+  assert.equal(read(home, "format-errors"), "failed\nfailed\n");
 });
 
-test("#1136: plan reuses a fresh array timestamp and refreshes an unreadable timestamp", () => {
-  const { dir, home, line: command } = fixture();
+test("AC-1136-3: an error composing the unknown notice preserves the unknown outcome", () => {
+  const { home, line } = fixture();
+  failNoticeJoin(home, UNKNOWN);
+  put(home, CACHE, JSON.stringify({ checkedAt: STALE, latest: "0.7.1" }));
+  assert.equal(line(STALE), `${UNKNOWN} Last known release: onRails 0.7.1.`);
+  assert.equal(read(home, "format-errors"), "failed\n");
+});
+
+test("AC-1136-2: an error composing a clean update notice stays quiet", () => {
+  const { home, line } = fixture();
+  failNoticeJoin(home, "onRails 0.8.0 is out (this repo has 0.7.1). Run /update to get it.");
+  put(home, CACHE, JSON.stringify({ checkedAt: STALE, latest: "0.8.0", unavailable: false }));
+  assert.equal(line(STALE), "");
+  assert.equal(read(home, "format-errors"), "failed\n");
+});
+
+function planWith(cache, version = "0.8.0") {
+  const { dir, home, command } = fixture();
   put(dir, "docs/stack.md", "- **Level:** full\n");
   put(dir, "prs.json", "[]");
   put(dir, "issues.json", "[]");
   put(home, "offline.mjs", `globalThis.fetch = async () => ({
   ok: true,
-  json: async () => ({ version: "0.8.0" }),
+  json: async () => ({ version: ${JSON.stringify(version)} }),
   text: async () => ""
 });\n`);
-  const plan = () => JSON.parse(command("2026-11-30T10:00:00Z", ["plan", "--prs", "prs.json", "--issues", "issues.json"]));
+  if (cache) put(home, CACHE, JSON.stringify(cache));
+  return command("2026-11-30T10:00:00Z", ["plan", "--prs", "prs.json", "--issues", "issues.json"]);
+}
 
-  put(home, CACHE, JSON.stringify({ checkedAt: [STALE], latest: "0.7.1" }));
-  assert.deepEqual(plan(), { action: "none" });
+// Recorded by running cf690c08:scripts/latest.mjs with the same fixtures.
+test("#1136: plan matches main for an unreadable cache timestamp", () => {
+  assert.deepEqual(planWith({ checkedAt: { toString: null }, latest: "0.7.1" }), { status: 1, stdout: "", stderr: "" });
+});
 
-  put(home, CACHE, JSON.stringify({ checkedAt: { toString: null }, latest: "0.7.1" }));
-  assert.deepEqual(plan(), { action: "pr", version: "0.8.0", bump: "minor", fyi: false });
+test("#1136: plan matches main for a fresh array timestamp", () => {
+  assert.deepEqual(planWith({ checkedAt: [STALE], latest: "0.7.1" }), { status: 0, stdout: '{"action":"none"}\n', stderr: "" });
+});
+
+test("#1136: plan matches main for a freshly fetched oversized version", () => {
+  const version = `0.8.${"1".repeat(61)}`;
+  assert.deepEqual(planWith(null, version), {
+    status: 0, stdout: `{"action":"pr","version":"${version}","bump":"minor","fyi":false}\n`, stderr: "",
+  });
+});
+
+test("#1136: the update-check script stays under 300 lines", () => {
+  const source = read(REPO, "scripts/latest.mjs");
+  assert.ok(source.split("\n").length - Number(source.endsWith("\n")) < 300);
 });
 
 test("#1136: a kit version with a newline is omitted from the installed versions notice", () => {
@@ -128,16 +176,15 @@ test("#1136: a kit version with a newline is omitted from the installed versions
 
 test("AC-1136-3: a fresh legacy cache leaves the npm check outcome unknown", () => {
   const { home, line } = fixture();
-  const unknown = "onRails update check: the cached npm check outcome is unknown.";
   put(home, CACHE, JSON.stringify({ checkedAt: CHECKED, latest: "0.7.1" }));
-  assert.equal(line(CHECKED), `${unknown} Last known release: onRails 0.7.1.`);
+  assert.equal(line(CHECKED), `${UNKNOWN} Last known release: onRails 0.7.1.`);
 
   put(home, CACHE, JSON.stringify({ checkedAt: CHECKED, latest: null }));
-  assert.equal(line(CHECKED), unknown);
+  assert.equal(line(CHECKED), UNKNOWN);
   put(home, CACHE, JSON.stringify({ checkedAt: CHECKED, latest: "0.7.1", unavailable: "false" }));
-  assert.equal(line(CHECKED), `${unknown} Last known release: onRails 0.7.1.`);
+  assert.equal(line(CHECKED), `${UNKNOWN} Last known release: onRails 0.7.1.`);
   put(home, CACHE, JSON.stringify({ checkedAt: CHECKED, latest: ["0.7.1"], unavailable: false }));
-  assert.equal(line(CHECKED), unknown);
+  assert.equal(line(CHECKED), UNKNOWN);
   assert.equal(exists(home, "requests"), false);
 
   put(home, "offline.mjs", 'globalThis.fetch = async () => ({ ok: true, json: async () => ({ version: "0.7.1" }) });\n');
