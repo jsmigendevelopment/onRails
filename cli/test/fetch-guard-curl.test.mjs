@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -116,4 +116,118 @@ test("AC-1053-1: treats a symlinked parent as possible without following it", un
 test("AC-1053-1: treats an lstat error other than ENOENT as possible", unixOnly, () => {
   const home = withConfig();
   check(`curl ${url} | cat`, "startup-config", { env: { CURL_HOME: join(home, ".curlrc") } });
+});
+
+function withNestedConfig() {
+  const home = directory();
+  mkdirSync(join(home, ".config"));
+  writeFileSync(join(home, ".config", "curlrc"), "# fixture\n");
+  return home;
+}
+
+function preloadOption(source) {
+  return `--import=data:text/javascript,${encodeURIComponent(source)}`;
+}
+
+test("AC-1053-1 / R1-1: checks inherited CURL_HOME/.config/curlrc", () => {
+  check(`curl ${url} | cat`, "startup-config", { env: { CURL_HOME: withNestedConfig() } });
+});
+
+test("AC-1053-1 / R1-1: checks inherited HOME/.config/curlrc", () => {
+  check(`curl ${url} | cat`, "startup-config", { home: withNestedConfig() });
+});
+
+test("AC-1053-1 / R1-1: checks startup locations assigned in the same command", () => {
+  check(`CURL_HOME=. curl ${url} | cat`, "startup-config", { workdir: withNestedConfig() });
+  check(`HOME=. curl ${url} | cat`, "startup-config", { workdir: withConfig() });
+  check(`HOME=. curl ${url} | cat`, "startup-config", { workdir: withNestedConfig() });
+  check(`HOME="$dir" curl ${url} | cat`, "startup-config");
+});
+
+test("AC-1053-1 / R1-1: checks both startup paths under the password database home", () => {
+  for (const home of [withConfig(), withNestedConfig()]) {
+    const NODE_OPTIONS = preloadOption(`
+      import os from "node:os";
+      import { syncBuiltinESMExports } from "node:module";
+      os.userInfo = () => ({ homedir: ${JSON.stringify(home)} });
+      syncBuiltinESMExports();
+    `);
+    check(`curl ${url} | cat`, "startup-config", { env: { NODE_OPTIONS } });
+  }
+});
+
+const windowsHome = "C:\\fixture";
+const windowsLocations = [
+  ["CURL_HOME", ""], ["XDG_CONFIG_HOME", ""], ["HOME", ""],
+  ["USERPROFILE", ""], ["APPDATA", ""], ["USERPROFILE", "\\Application Data"],
+];
+
+function windowsConfigOption(config) {
+  return preloadOption(`
+    import fs from "node:fs";
+    import os from "node:os";
+    import path from "node:path";
+    import { syncBuiltinESMExports } from "node:module";
+    Object.defineProperty(process, "platform", { value: "win32" });
+    ({ isAbsolute: path.isAbsolute, parse: path.parse, sep: path.sep } = path.win32);
+    os.userInfo = () => ({ homedir: "C:\\\\empty" });
+    const config = ${JSON.stringify(config)};
+    fs.lstatSync = (entry) => {
+      if (entry === config || config.startsWith(entry + path.sep)) return { isSymbolicLink: () => false };
+      throw Object.assign(new Error("absent fixture"), { code: "ENOENT" });
+    };
+    syncBuiltinESMExports();
+  `);
+}
+
+for (const inline of [false, true]) {
+  test(`AC-1053-1 / R1-1: checks both Windows config names for ${inline ? "same-command" : "inherited"} paths`, () => {
+    for (const [variable, subdir] of windowsLocations) {
+      for (const name of [".curlrc", "_curlrc"]) {
+        const config = `${windowsHome}${subdir}\\${name}`;
+        const env = { HOME: "C:\\empty", USERPROFILE: "C:\\empty", NODE_OPTIONS: windowsConfigOption(config) };
+        if (!inline) env[variable] = windowsHome;
+        const prefix = inline ? `${variable}='${windowsHome}' ` : "";
+        check(`${prefix}curl ${url} | cat`, "startup-config", { env, workdir: "C:\\work" });
+      }
+    }
+  });
+}
+
+function homeBelowSymlink() {
+  const parent = directory();
+  const target = join(parent, "target");
+  const link = join(parent, "link");
+  mkdirSync(join(target, "home"), { recursive: true });
+  symlinkSync(target, link, "dir");
+  return join(link, "home");
+}
+
+test("AC-1053-1 / R1-2: allows an empty HOME beneath a symlinked parent", unixOnly, () => {
+  check(`curl ${url} | cat`, "allowed", { home: homeBelowSymlink() });
+});
+
+test("AC-1053-1 / R1-2: denies a config under a symlinked parent while the final entry exists", unixOnly, () => {
+  const home = homeBelowSymlink();
+  const config = join(home, ".curlrc");
+  writeFileSync(config, "# fixture\n");
+  check(`curl ${url} | cat`, "startup-config", { home });
+  rmSync(config);
+  mkdirSync(config);
+  check(`curl ${url} | cat`, "startup-config", { home });
+  rmSync(config, { recursive: true });
+  check(`curl ${url} | cat`, "allowed", { home });
+});
+
+test("AC-1053-1 / R1-2: treats ENOENT and ENOTDIR as absent and ELOOP as present", unixOnly, () => {
+  const home = directory();
+  const file = join(home, "file");
+  const missing = join(home, "missing");
+  const loop = join(home, "loop");
+  writeFileSync(file, "# fixture\n");
+  symlinkSync(join(home, "absent"), missing);
+  symlinkSync(loop, loop);
+  check(`curl ${url} | cat`, "allowed", { home, env: { CURL_HOME: file } });
+  check(`curl ${url} | cat`, "allowed", { home, env: { CURL_HOME: missing } });
+  check(`curl ${url} | cat`, "startup-config", { home, env: { CURL_HOME: loop } });
 });

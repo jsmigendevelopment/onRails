@@ -86,7 +86,9 @@ function parsedCommand(command, allowControls) {
 
 const literal = (token) => !token.dynamic && !token.parts.length;
 
-const CURL_CONFIG_ASSIGNMENT = /^(CURL_HOME|XDG_CONFIG_HOME)=/;
+const CURL_CONFIG_ASSIGNMENT = process.platform === "win32"
+  ? /^(CURL_HOME|XDG_CONFIG_HOME|HOME|USERPROFILE|APPDATA)=/
+  : /^(CURL_HOME|XDG_CONFIG_HOME|HOME)=/;
 
 function configuredCurl(list, command, text, workdir, reliableWords) {
   const [stage, ...rest] = list;

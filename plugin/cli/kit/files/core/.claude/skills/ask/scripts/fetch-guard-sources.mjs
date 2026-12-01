@@ -1,6 +1,6 @@
 import { lstatSync } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute, parse, sep } from "node:path";
+import { userInfo } from "node:os";
+import { isAbsolute, sep, win32 } from "node:path";
 
 const DOWNLOADERS = "curl|wget|fetch|aria2c|nc|ncat|netcat|socat|irm|iwr|invoke-webrequest|invoke-restmethod|start-bitstransfer|bitsadmin|" +
   "lwp-request|lwp-download|xh|tftp|webclient|httpclient|webrequest|downloadfile|downloadstring|downloaddata|getstringasync|getbytearrayasync";
@@ -76,42 +76,37 @@ const literal = (word) => word && !word.dynamic && !word.parts.length;
 const quotedText = (word) => word?.quoted && !word.parts.length;
 
 const WINDOWS = process.platform === "win32";
-const PATH_SEPARATOR = WINDOWS ? /[\\/]+/ : /\/+/;
+const beneath = (dir, name) => `${dir}${dir.endsWith(sep) ? "" : sep}${name}`;
 
 function curlConfigEntry(dir, name, cwd) {
+  if (dir === null) return true;
   if (!dir) return false;
-  const path = isAbsolute(dir) ? dir : `${cwd}${sep}${dir}`;
-  // UNC, device and drive-relative paths cannot be checked locally with a known base.
-  if (WINDOWS && (!/^[a-z]:[\\/]/i.test(path) || /^[a-z]:[^\\/]/i.test(dir))) return true;
-  const { root } = parse(path);
-  const components = path.slice(root.length).split(PATH_SEPARATOR).filter(Boolean);
-  let parent = root;
-  for (const component of [...components, name]) {
-    parent += component;
-    try {
-      // Stop before lstat on any child would traverse a link. Keep '..' in the path for the same reason.
-      if (lstatSync(parent).isSymbolicLink()) return true;
-    } catch (error) {
-      return error.code !== "ENOENT";
-    }
-    parent += sep;
+  // Keep POSIX '..' in the path so it resolves relative to the actual parent.
+  const path = WINDOWS ? win32.resolve(cwd, dir) : isAbsolute(dir) ? dir : beneath(cwd, dir);
+  try {
+    lstatSync(beneath(path, name));
+  } catch (error) {
+    return error.code !== "ENOENT" && error.code !== "ENOTDIR";
   }
   return true;
 }
 
-/** Determine whether curl can find a default config without opening it or following links. */
+function curlHomeConfig(dir, cwd) {
+  return curlConfigEntry(dir, ".curlrc", cwd) || curlConfigEntry(dir, `.config${sep}curlrc`, cwd);
+}
+
+/** Check for default curl configs without opening them or following the final entry. */
 export function couldReadCurlConfig(cwd, assignments) {
-  const { CURL_HOME = process.env.CURL_HOME, XDG_CONFIG_HOME = process.env.XDG_CONFIG_HOME } = assignments;
-  const paths = [
-    [CURL_HOME, ".curlrc"],
-    [XDG_CONFIG_HOME, "curlrc"],
-    [process.env.HOME, ".curlrc"],
-    ...(WINDOWS ? [[process.env.APPDATA, "_curlrc"]] : []),
-  ];
-  if (paths.some(([dir, name]) => dir === null || curlConfigEntry(dir, name, cwd))) return true;
-  if (!WINDOWS && process.env.HOME) return false;
+  const {
+    CURL_HOME = process.env.CURL_HOME, XDG_CONFIG_HOME = process.env.XDG_CONFIG_HOME, HOME = process.env.HOME,
+    USERPROFILE = process.env.USERPROFILE, APPDATA = process.env.APPDATA,
+  } = assignments;
+  if (curlHomeConfig(CURL_HOME, cwd) || curlConfigEntry(XDG_CONFIG_HOME, "curlrc", cwd) || curlHomeConfig(HOME, cwd)) return true;
+  if (WINDOWS && [CURL_HOME, XDG_CONFIG_HOME, HOME, USERPROFILE, APPDATA, USERPROFILE && beneath(USERPROFILE, "Application Data")]
+    .some((dir) => curlConfigEntry(dir, ".curlrc", cwd) || curlConfigEntry(dir, "_curlrc", cwd))) return true;
   try {
-    return curlConfigEntry(homedir(), ".curlrc", cwd);
+    const passwdHome = userInfo().homedir;
+    return passwdHome !== HOME && curlHomeConfig(passwdHome, cwd);
   } catch {
     return true; // An unknown home directory cannot rule out a startup file.
   }
