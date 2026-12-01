@@ -16,7 +16,7 @@ const row = (cells) => `| ${cells.map(md).join(" | ")} |`;
 const table = (header, rows) => [row(header), `|${header.map(() => "---").join("|")}|`, ...rows.map(row)].join("\n");
 
 /** The flow's nodes in reading order: from the start, breadth first, following the edges in the order they are listed. */
-function readingOrder(spec) {
+export function readingOrder(spec) {
   const order = [spec.start];
   for (let i = 0; i < order.length; i++) {
     for (const edge of spec.edges) if (edge.from === order[i] && !order.includes(edge.to)) order.push(edge.to);
