@@ -1,8 +1,9 @@
-// #1116, round 2 of review: text measured by the width table stays inside the viewBox, output claims follow links, a
-// hard link at an output is replaced rather than written through, and lines, bars and fonts are checked in the tokens.
+// #1116, rounds 2 and 3 of review: text measured by the width table, code point by code point, stays inside the
+// viewBox, output claims follow links, writes replace hard links and change all SVGs or none, and lines, bars and
+// fonts are checked in the tokens.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmp } from "./helpers.mjs";
 import { NEUTRAL, figures, project, readme, run, svgOf, texts, viewBox } from "./figures-render-helpers.mjs";
@@ -27,16 +28,14 @@ const WIDEST = {
   bar: { ...base("bar", "bar"), unit: "W".repeat(20), bars: [{ id: "a", label: "W".repeat(20), value: -888888888 }, { id: "b", label: AE.repeat(20), value: 5 }] },
 };
 
-test("AC-1116-4: WHEN labels are runs of the widest glyphs THEN, measured by the width table, every line ends inside the viewBox", () => {
-  // Published Arial advances, in em: the table may be wider, never narrower.
-  for (const [glyph, em] of [["W", 0.944], ["@", 1.015], ["m", 0.833], [AE, 1], [DASH, 1], [ZHE, 0.906]]) {
-    assert.ok(measure(glyph) >= em * FONT_SIZE, `${glyph}: ${measure(glyph) / FONT_SIZE} em`);
-  }
-  const dir = project({ figures: Object.fromEntries(Object.keys(WIDEST).map((k) => [k, `specs/${k}.json`])), destinations: [readme(Object.keys(WIDEST))] }, []);
-  for (const [name, body] of Object.entries(WIDEST)) writeFileSync(join(dir, "specs", `${name}.json`), JSON.stringify(body));
+/** Renders each spec into a temp project and checks, by the width table, that every text line ends inside the viewBox
+ * and that check-svg.mjs passes; returns the project folder. */
+function renderInside(specs) {
+  const dir = project({ figures: Object.fromEntries(Object.keys(specs).map((k) => [k, `specs/${k}.json`])), destinations: [readme(Object.keys(specs))] }, []);
+  for (const [name, body] of Object.entries(specs)) writeFileSync(join(dir, "specs", `${name}.json`), JSON.stringify(body));
   const r = run(dir);
   assert.equal(r.code, 0, r.err);
-  for (const name of Object.keys(WIDEST)) {
+  for (const name of Object.keys(specs)) {
     for (const mode of ["light", "dark"]) {
       const svg = svgOf(dir, name, mode);
       const [width] = viewBox(svg);
@@ -47,6 +46,58 @@ test("AC-1116-4: WHEN labels are runs of the widest glyphs THEN, measured by the
       assert.deepEqual(checkSvg(join(dir, "docs/figures", `${name}-${mode}.svg`)), []);
     }
   }
+  return dir;
+}
+
+test("AC-1116-4: WHEN labels are runs of the widest glyphs THEN, measured by the width table, every line ends inside the viewBox", () => {
+  // Published Arial advances, in em: the table may be wider, never narrower.
+  for (const [glyph, em] of [["W", 0.944], ["@", 1.015], ["m", 0.833], [AE, 1], [DASH, 1], [ZHE, 0.906]]) {
+    assert.ok(measure(glyph) >= em * FONT_SIZE, `${glyph}: ${measure(glyph) / FONT_SIZE} em`);
+  }
+  renderInside(WIDEST);
+});
+
+test("AC-1116-4: WHEN one grapheme draws many glyphs THEN it counts each code point, wraps, and every line ends inside the viewBox", () => {
+  const cp = (...points) => String.fromCodePoint(...points);
+  const labels = [
+    cp(0x1f680) + (cp(0x200d) + cp(0x1f680)).repeat(19), // 20 rockets joined by ZWJ: no such emoji, so 20 glyphs
+    cp(0x1f44d) + cp(0x1f3fd).repeat(20), // a thumb, then 20 skin-tone swatches
+    cp(0x1100) + cp(0x1161).repeat(30), // Hangul jamo
+    cp(0xe01) + cp(0xe33).repeat(40), // Thai sara am
+  ];
+  for (const label of labels) assert.ok(measure(label) >= ([...label].length / 2) * FONT_SIZE, `${label}: ${measure(label)}`);
+  assert.ok(measure(cp(0x301)) >= FONT_SIZE && measure(`a${cp(0x301)}`) === measure("a"), "a mark with no base draws on a dotted circle");
+  const nodes = labels.map((label, i) => ({ id: `n${i}`, label }));
+  const edges = nodes.slice(1).map((n, i) => ({ id: `e${i}`, from: `n${i}`, to: n.id, label: "then" }));
+  const dir = renderInside({ flow: { ...base("flow", "flow"), start: "n0", nodes, edges } });
+  const lines = texts(svgOf(dir, "flow", "light")).filter((t) => t.x === 28).map((t) => t.text);
+  for (const label of labels) {
+    const own = lines.filter((l) => label.includes(l));
+    assert.ok(own.length > 1 && own.join("") === label, `${label}: wraps into ${own.length} lines and loses nothing`);
+  }
+});
+
+test("AC-1116-4: WHEN sans-serif falls back to DejaVu Sans THEN its widest letters and digits stay inside the viewBox", () => {
+  // DejaVu Sans and DejaVu Sans Bold advances, in em: the table may be wider, never narrower.
+  for (const [glyph, em] of [["a", 0.675], ["0", 0.696], ["W", 1.104], ["m", 1.042]]) assert.ok(measure(glyph) >= em * FONT_SIZE, glyph);
+  renderInside({
+    stack: { ...base("stack", "stack"), title: "a".repeat(40), layers: [{ id: "a", label: "a".repeat(44), job: "0".repeat(42) }, { id: "z", label: "0".repeat(42), job: "x" }] },
+    flow: { ...base("flow", "flow"), title: "a".repeat(40), start: "a", nodes: [{ id: "a", label: "0".repeat(42) }], edges: [] },
+  });
+});
+
+test("Self-attack: WHEN one output can't be written (a folder in its place) THEN no SVG changes, no temp is left, and one plain line says why", () => {
+  const dir = project({ figures: figures(["review-loop"]), destinations: [readme(["review-loop"])] });
+  assert.equal(run(dir).code, 0);
+  const before = svgOf(dir, "review-loop", "light");
+  rmSync(join(dir, "docs/figures/review-loop-dark.svg"));
+  mkdirSync(join(dir, "docs/figures/review-loop-dark.svg"));
+  writeFileSync(join(dir, "specs/flow.json"), readFileSync(join(dir, "specs/flow.json"), "utf8").replace("Run the checks", "Run every check"));
+  const r = run(dir);
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.err.trim().split("\n"), ["docs/figures/review-loop-dark.svg: can't write it (EISDIR); no SVG was changed"]);
+  assert.equal(svgOf(dir, "review-loop", "light"), before);
+  assert.deepEqual(readdirSync(join(dir, "docs/figures")).sort(), ["review-loop-dark.svg", "review-loop-light.svg"]);
 });
 
 test("AC-1116-7: WHEN two out folders are one folder through a link THEN it exits 1 naming both destinations, and writes nothing", () => {

@@ -5,7 +5,7 @@
 //   node .agents/skills/figures/scripts/render.mjs --registry figures.json [--check] [--blog-mode both|light]
 // Paths in the registry are from the project root, the folder it runs in. Exits 1 on a problem, 2 on a usage error.
 // Dependency-free, Node 22+. The registry and token formats are in ../references/host.md.
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -153,18 +153,50 @@ function renderAll(outputs, root, specs, tokens) {
   return problems;
 }
 
-/** Writes a temp file beside the output and renames it into place, so a hard link at the output is replaced, never
- * written through, and no reader sees half a file. */
-function writeOutput(o) {
-  mkdirSync(dirname(o.path), { recursive: true });
-  const temp = join(dirname(o.path), `.${basename(o.path)}.${process.pid}.tmp`);
-  writeFileSync(temp, o.bytes, { flag: "wx" });
+// The errors a write can meet on a user's disk; any other is a bug and keeps its stack trace.
+const WRITE_ERRORS = new Set(["EACCES", "EBUSY", "EEXIST", "EISDIR", "ENOENT", "ENOSPC", "ENOTDIR", "EPERM", "EROFS"]);
+
+/** Puts back what writeAll changed: new files out, old files back, temps removed. */
+function undo({ placed, moved, steps }) {
+  for (const s of placed) rmSync(s.path, { force: true });
+  for (const s of moved) renameSync(s.old, s.path);
+  for (const s of steps) rmSync(s.temp, { force: true });
+}
+
+/** Writes the set all or nothing: every SVG to a temp file beside its output, the old files aside, then the temps into
+ * place, so a hard link at an output is replaced, never written through. On a failure it puts everything back and
+ * returns one line; else null. */
+function writeAll(outputs, root) {
+  const aside = (o, end) => join(dirname(o.path), `.${basename(o.path)}.${process.pid}.${end}`);
+  const steps = outputs.map((o) => ({ ...o, temp: aside(o, "tmp"), old: aside(o, "old") }));
+  const done = { placed: [], moved: [], steps: [] };
+  let at = "";
   try {
-    renameSync(temp, o.path);
+    for (const s of steps) {
+      at = s.path;
+      if (lstatSync(s.path, { throwIfNoEntry: false })?.isDirectory()) throw Object.assign(new Error("a folder"), { code: "EISDIR" });
+      mkdirSync(dirname(s.path), { recursive: true });
+      writeFileSync(s.temp, s.bytes, { flag: "wx" });
+      done.steps.push(s);
+    }
+    for (const s of steps) {
+      at = s.path;
+      if (!lstatSync(s.path, { throwIfNoEntry: false })) continue;
+      renameSync(s.path, s.old);
+      done.moved.push(s);
+    }
+    for (const s of steps) {
+      at = s.path;
+      renameSync(s.temp, s.path);
+      done.placed.push(s);
+    }
   } catch (error) {
-    rmSync(temp, { force: true });
-    throw error;
+    undo(done);
+    if (!WRITE_ERRORS.has(error.code)) throw error;
+    return `${show(root, at)}: can't write it (${error.code}); no SVG was changed`;
   }
+  for (const s of done.moved) rmSync(s.old, { force: true });
+  return null;
 }
 
 function parseArgs(argv) {
@@ -202,7 +234,8 @@ function main(argv) {
     console.log(`${registry.outputs.length} SVGs match their specs.`);
     return 0;
   }
-  for (const o of registry.outputs) writeOutput(o);
+  const failed = writeAll(registry.outputs, root);
+  if (failed) return fail([failed]);
   for (const dest of registry.destinations) {
     for (const id of dest.uses) {
       const files = MODES.map((mode) => join(dest.outAbs, `${id}-${mode}.svg`));
