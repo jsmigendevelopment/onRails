@@ -73,6 +73,16 @@ test("AC-1094-3: loop status treats an oversized session list as unknown", () =>
   assert.match(state().timer("2026-11-24T10:00:00Z", "loop-status", "--sessions", list).out, /Loop status unknown/);
 });
 
+test("AC-1094-3: malformed UTF-8 in a session status means loop status is unknown", () => {
+  const list = join(tmp("onrails-loop-invalid-"), "sessions.json");
+  writeFileSync(list, Buffer.concat([
+    Buffer.from('[{"role":"coordinator","status":"stopped'),
+    Buffer.from([0xff]),
+    Buffer.from('"}]'),
+  ]));
+  assert.match(state().timer("2026-11-24T10:00:00Z", "loop-status", "--sessions", list).out, /Loop status unknown/);
+});
+
 test("AC-1094-3: loop status reports unknown promptly for a FIFO with no writer", { skip: process.platform === "win32" }, () => {
   const dir = tmp("onrails-loop-fifo-");
   const list = join(dir, "sessions");

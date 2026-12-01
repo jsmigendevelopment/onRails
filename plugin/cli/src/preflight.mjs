@@ -22,7 +22,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ciWarnings } from "./preflight-ci.mjs";
 import { preflightIdentity } from "./preflight-identity.mjs";
-import { localRecordPath, pathOutside, repoLayout, tempBases, tempFolders } from "./preflight-layout.mjs";
+import { checkoutKey, localRecordPath, pathOutside, repoLayout, tempBases, tempFolders } from "./preflight-layout.mjs";
 import { checkGithub, checkRegistry } from "./preflight-network.mjs";
 import { aclPaths, loadWinAcls } from "./preflight-owner.mjs";
 import { CLOSED, cause, ladder, machineLines, readRecord, recordLine, render, selfFix, shown, TOOLS, UNREAD, unreadNote, warningLines, withRecord } from "./preflight-output.mjs";
@@ -214,7 +214,9 @@ export async function main(argv, { sys = realSys(), log = console.log, bases } =
   const statePath = join(dir, "docs", "state.md");
   const state = existsSync(statePath) ? readFileSync(statePath, "utf8") : null;
   const localRecord = flags.has("--record-local");
-  const cache = localRecord && join(homeDir(sys.home), "preflight", `${fingerprint(dir)}.md`);
+  const checkout = localRecord && checkoutKey(dir);
+  const key = checkout && fingerprint(checkout);
+  const cache = key && join(homeDir(sys.home), "preflight", `${key}.md`);
   const localPath = cache ? localRecordPath(cache, dir) : null;
 
   if (flags.has("--if-changed")) {
@@ -236,7 +238,7 @@ export async function main(argv, { sys = realSys(), log = console.log, bases } =
   log(flags.has("--json") ? JSON.stringify(report, null, 2) : render(report));
   if (localRecord) {
     // The probes can take a while. Recheck the destination before saving anything there.
-    if (localPath && localPath === localRecordPath(cache, dir)) {
+    if (localPath && key === fingerprint(checkoutKey(dir)) && localPath === localRecordPath(cache, dir)) {
       const error = writeLocalRecord(localPath, recordLine(report));
       if (error && !flags.has("--json")) log(`Could not save the local preflight record (${shown(error.code, "code", "an error")}).`);
     }

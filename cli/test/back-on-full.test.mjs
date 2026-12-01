@@ -19,6 +19,15 @@ const step = (prefix, text = BACK) => {
 // Every skill (#260). The files outside .agents/skills the loop reads are named in full-branch-scan.test.mjs.
 const SCANNED = [".agents/skills"];
 
+test("AC-1094-3: Full restarts with ready work when session discovery is unavailable and no coordinator is known", () => {
+  const sweep = step("- **the sweep timer:**");
+  assert.match(sweep, /say once in the report that you could not list sessions/i);
+  const loop = step("11. **On Full, start the loop again.**");
+  assert.match(loop, /if you know the last coordinator, check with them/i);
+  assert.match(loop, /If there is no live timer and no last known coordinator, use the same restart path as when no loop is found\./);
+  assert.match(loop, /work left.*hasn't said pause or stop\? Start `coordinate` now/);
+});
+
 test("AC-1094-2: WHEN an /afk section is open THEN /back hands off the closing PR and reports it", () => {
   const close = step("- **Close the `/afk` section**");
   assert.match(close, /hand the closure to the loop/i);

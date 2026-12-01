@@ -10,9 +10,10 @@
 //   node board.mjs event <type> key=value ...      or   node board.mjs event <type> '<json>'
 //       types: started pr-opened review needs-you decision merged finished fyi failed
 //       keys (all optional): issue, pr, title, link, thread, level (blocker|decision), verdict, note
-//   node board.mjs render [--github <file>]... [--print]
+//   node board.mjs render [--github <file>]... [--print | --read-only]
 //       writes <project>.md from the events plus the JSON the coordinator already fetched
 //       (gh issue list / gh pr list --json ...). It makes no API calls of its own.
+//       --read-only prints to stdout without saving the board or GitHub snapshot.
 //   node board.mjs rows [--github <file>]...       the same board as JSON rows for a Google Sheet
 //   node board.mjs sheet-setup [--sheet-id N] [--tabs a,b] [--create-all]
 //       prints the one-time Sheets batchUpdate requests that create and format this project's tab
@@ -22,8 +23,9 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
+import { localRecordPath } from "../../ask/scripts/preflight-layout.mjs";
 import { findOrphans, issueFromBranch } from "./orphans.mjs";
 
 const TYPES = ["started", "pr-opened", "review", "needs-you", "decision", "merged", "finished", "fyi", "failed"];
@@ -48,7 +50,8 @@ function git(args, cwd) {
 // Claude Code sets CLAUDE_PROJECT_DIR; Codex runs commands in the session's folder.
 // Either way, climb to the git root.
 const START = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-const ROOT = git(["rev-parse", "--show-toplevel"], START) || START;
+const CHECKOUT = git(["rev-parse", "--show-toplevel"], START);
+const ROOT = CHECKOUT || START;
 const PROJECT = (flag("--project") || basename(ROOT)).replace(/[^\w.-]/g, "_");
 
 // Reads one key from [section], from docs/profile.toml first, then the home profile.
@@ -107,8 +110,11 @@ function readEvents() {
 
 // Each --github file is one JSON array (gh issue list or gh pr list output) or an object
 // { issues, prs, merged }. Arrays are sorted by shape: rows with headRefName are pull requests.
-function readSnapshot(files) {
+function readSnapshot(files, saveTo) {
   const snap = { issues: null, prs: null, merged: [], fetchedAt: null };
+  if (!files.length) {
+    try { return JSON.parse(readFileSync(SNAPSHOT, "utf8")); } catch { return snap; }
+  }
   for (const f of files) {
     let data;
     try { data = JSON.parse(readFileSync(f, "utf8")); } catch (e) { console.error(`board: skipped ${f} (${e.message})`); continue; }
@@ -121,9 +127,11 @@ function readSnapshot(files) {
     }
     if (!Array.isArray(data) && data.fetchedAt) snap.fetchedAt = data.fetchedAt;
   }
-  if (files.length) {
-    snap.fetchedAt ??= now().toISOString();
-    try { mkdirSync(BOARD_DIR, { recursive: true }); writeFileSync(SNAPSHOT, JSON.stringify(snap) + "\n"); } catch {}
+  snap.fetchedAt ??= now().toISOString();
+  if (saveTo) {
+    try { writeAtomic(saveTo, JSON.stringify(snap) + "\n"); } catch {
+      // A read-only cache can still render from the lists supplied this time.
+    }
   }
   return snap;
 }
@@ -324,10 +332,17 @@ function render(sections, snap, count) {
   return out.join("\n").replace(/\n+$/, "\n");
 }
 
+function renderDestination(file) {
+  if (!CHECKOUT) return file;
+  const outside = localRecordPath(file, CHECKOUT);
+  if (!outside) throw Object.assign(new Error("render requires a destination outside the checkout"), { code: "BOARD_DESTINATION" });
+  return outside;
+}
+
 function writeAtomic(file, text) {
-  mkdirSync(BOARD_DIR, { recursive: true });
+  mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
+  writeFileSync(tmp, text, { flag: "wx" });
   renameSync(tmp, file); // readers never see half a board
 }
 
@@ -429,26 +444,27 @@ try {
   if (cmd === "event") addEvent(argv[1], argv.slice(2));
   else if (cmd === "render") {
     const files = flags("--github");
-    let snap = readSnapshot(files);
-    if (!files.length) { try { snap = JSON.parse(readFileSync(SNAPSHOT, "utf8")); } catch {} } // the last snapshot it was given
+    const readOnly = argv.includes("--read-only");
+    const output = readOnly ? null : renderDestination(BOARD);
+    const cache = files.length && !readOnly ? renderDestination(SNAPSHOT) : null;
+    const snap = readSnapshot(files, cache);
     const events = readEvents();
     const text = render(build(events, snap), snap, events.length);
-    const print = argv.includes("--print");
+    const print = readOnly || argv.includes("--print");
     if (print) process.stdout.write(text);
-    writeAtomic(BOARD, text);
+    if (output) writeAtomic(output, text);
     if (!print) console.log(BOARD);
   } else if (cmd === "rows") {
     const files = flags("--github");
-    let snap = readSnapshot(files);
-    if (!files.length) { try { snap = JSON.parse(readFileSync(SNAPSHOT, "utf8")); } catch {} } // the last snapshot render saw
+    const snap = readSnapshot(files, files.length ? renderDestination(SNAPSHOT) : null);
     console.log(JSON.stringify(rows(build(readEvents(), snap), snap), null, 2));
   } else if (cmd === "sheet-setup") sheetSetup();
   else if (cmd === "path") console.log(JSON.stringify({ board: BOARD, events: EVENTS, snapshot: SNAPSHOT, sheet: setting("board", "sheet") || null }));
   else {
-    console.log("Usage: board.mjs event <type> key=value ... | render [--github <file>]... [--print] | rows [--github <file>]... | sheet-setup [--sheet-id N] [--tabs a,b] [--create-all] | path");
+    console.log("Usage: board.mjs event <type> key=value ... | render [--github <file>]... [--print | --read-only] | rows [--github <file>]... | sheet-setup [--sheet-id N] [--tabs a,b] [--create-all] | path");
     console.log(`Types: ${TYPES.join(", ")}`);
   }
 } catch (e) {
   console.error(`board: ${e.message}`);
-  process.exitCode = cmd === "event" && /Unknown event type/.test(e.message) ? 2 : 0;
+  process.exitCode = e.code === "BOARD_DESTINATION" || (cmd === "event" && /Unknown event type/.test(e.message)) ? 2 : 0;
 }

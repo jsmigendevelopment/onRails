@@ -2,12 +2,12 @@
 // issue list the sweep already fetched, with its comments. A missing receipt counts only past its "check by" time.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "./child.mjs";
 import { capture } from "./agent-identity-fakes.mjs";
-import { safeEnv, tmp } from "./helpers.mjs";
+import { put, safeEnv, tmp } from "./helpers.mjs";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const BOARD = join(REPO, ".agents/skills/coordinate/scripts/board.mjs");
@@ -53,7 +53,8 @@ function project(remote = "https://github.com/acme/app") {
 }
 
 const run = (dir, script, args, now = NOW) => {
-  const r = spawnSync(process.execPath, [script, ...args], { cwd: dir, encoding: "utf8", env: safeEnv({ HOME: dir, USERPROFILE: dir, CLAUDE_PROJECT_DIR: "", ONRAILS_NOW: now, ONRAILS_TRUSTED_ACCOUNTS: "me", TZ: "UTC" }) });
+  const home = script === BOARD ? tmp("onrails-board-home-") : dir;
+  const r = spawnSync(process.execPath, [script, ...args], { cwd: dir, encoding: "utf8", env: safeEnv({ HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: "", ONRAILS_NOW: now, ONRAILS_TRUSTED_ACCOUNTS: "me", TZ: "UTC" }) });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   return r.stdout;
 };
@@ -95,6 +96,60 @@ test("AC-1094-4: render --print reports an unfed board even when the board direc
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stderr, /board:.*(?:access|permission)/i);
   assert.match(out.stdout, /Board is not fed/);
+});
+
+function trackedBoard(destination) {
+  const dir = tmp("onrails-tracked-board-");
+  const home = tmp("onrails-board-home-");
+  const cache = join(dir, "cache");
+  put(dir, "cache/app.md", "tracked board\n");
+  put(dir, "cache/app.github.json", "tracked snapshot\n");
+  put(dir, "issues.json", JSON.stringify([issue(42, ["status:in-progress"])]));
+  put(dir, "docs/profile.toml", `[board]\ndir = "${destination(dir, home)}"\n`);
+  const env = safeEnv({ HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: dir });
+  const git = (...args) => {
+    const result = capture("git", args, dir, env);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  git("init", "--quiet");
+  git("add", "cache/app.md", "cache/app.github.json");
+  return {
+    run: (...args) => capture(process.execPath, [BOARD, ...args, "--project", "app"], dir, env),
+    unchanged: () => {
+      assert.equal(git("diff", "--name-only"), "");
+      assert.equal(readFileSync(join(cache, "app.md"), "utf8"), "tracked board\n");
+      assert.equal(readFileSync(join(cache, "app.github.json"), "utf8"), "tracked snapshot\n");
+    },
+  };
+}
+
+test("AC-1094-1: /back prints the board and leaves a tracked app.md untouched", () => {
+  const board = trackedBoard((dir) => join(dir, "cache"));
+  const back = readFileSync(join(REPO, ".agents/skills/back/SKILL.md"), "utf8");
+  const [, args, instruction] = /board\.mjs ([^`]+)`([^\n]+)/.exec(back);
+  const render = (...extra) => board.run(...args.split(" "), ...extra);
+  const out = render();
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /Board is not fed/);
+  assert.match(instruction, /If it says "Board is not fed", include that in the report/);
+  board.unchanged();
+  const snapshot = render("--github", "issues.json");
+  assert.equal(snapshot.status, 0, snapshot.stderr);
+  assert.match(snapshot.stdout, /#42/);
+  board.unchanged();
+});
+
+test("AC-1094-1: a write render refuses a directory symlink into the checkout", { skip: process.platform === "win32" }, () => {
+  const board = trackedBoard((dir, home) => {
+    const link = join(home, "boards");
+    symlinkSync(join(dir, "cache"), link, "dir");
+    return link;
+  });
+  const out = board.run("render", "--github", "issues.json");
+  assert.notEqual(out.status, 0, out.stdout);
+  assert.match(out.stderr, /board:.*outside the checkout/i);
+  board.unchanged();
 });
 
 test("AC-112-6: WHEN the board renders the sweep's lists THEN a stale claim and a handoff with no receipt are waiting on the person, and nothing else", () => {

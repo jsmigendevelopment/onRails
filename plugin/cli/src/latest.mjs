@@ -116,21 +116,27 @@ async function fetchLatest({ registry, changelog, timeoutMs, known }) {
 
 const answer = (cache) => (VERSION.test(cache?.latest ?? "") ? { version: cache.latest, breaking: cache.breaking === true } : null);
 
+const CHECK_NOTES = {
+  unavailable: "onRails update check: could not reach npm for the latest version.",
+  unknown: "onRails update check: the cached npm check outcome is unknown.",
+};
+
 // Keep a failed attempt too, so a hang costs one wait per cache window and /back can report a cached failure.
 async function checkedLatest({ home = homedir(), now = Date.now(), check = "daily", registry = REGISTRY, changelog = CHANGELOG_URL, timeoutMs = TIMEOUT_MS } = {}) {
-  if (check === "off") return { latest: null, unavailable: false };
+  if (check === "off") return { latest: null, outcome: "off" };
   const cache = readCache(home);
   const age = now - Date.parse(cache?.checkedAt);
   if (age >= 0 && age < WINDOW_DAYS[check] * DAY_MS) {
     const latest = answer(cache);
-    return { latest, unavailable: cache.unavailable === true || latest === null };
+    const outcome = cache.unavailable === true ? "unavailable" : cache.unavailable === false && latest ? "ok" : "unknown";
+    return { latest, outcome };
   }
   const got = await fetchLatest({ registry, changelog, timeoutMs, known: cache });
   const next = got
-    ? { checkedAt: new Date(now).toISOString(), latest: got.version, breaking: got.breaking }
+    ? { checkedAt: new Date(now).toISOString(), latest: got.version, breaking: got.breaking, unavailable: false }
     : { checkedAt: new Date(now).toISOString(), latest: cache?.latest ?? null, breaking: cache?.breaking ?? null, unavailable: true };
   writeCache(home, next);
-  return { latest: answer(next), unavailable: !got };
+  return { latest: answer(next), outcome: got ? "ok" : "unavailable" };
 }
 
 /** The last known latest release as { version, breaking }, or null when unknown or disabled. */
@@ -254,7 +260,7 @@ export async function main(argv, env = process.env, log = console.log) {
     return 0;
   }
   if (argv[0] === "line") {
-    const { latest, unavailable } = await read();
+    const { latest, outcome } = await read();
     let plugins = [];
     if (latest) {
       try {
@@ -264,9 +270,9 @@ export async function main(argv, env = process.env, log = console.log) {
       }
     }
     const update = latest ? updateLine({ latest, kit: kitVersion(root), plugins }) : "";
-    const outage = unavailable && argv.includes("--report-unavailable") ? "onRails update check: could not reach npm for the latest version." : "";
-    const known = outage && latest && !update ? `Last known release: onRails ${latest.version}.` : "";
-    const text = [update, outage, known].filter(Boolean).join(" ");
+    const checkNote = argv.includes("--report-unavailable") && CHECK_NOTES[outcome];
+    const known = checkNote && latest && !update ? `Last known release: onRails ${latest.version}.` : "";
+    const text = [update, checkNote, known].filter(Boolean).join(" ");
     if (text) log(text);
     return 0;
   }

@@ -43,6 +43,8 @@ test("AC-448-1: WHEN /back asks THEN it gets the same line, naming each plugin t
 test("AC-448-1: WHEN the repo is current THEN nothing is printed", async () => {
   await withFake({ registry: { version: "0.8.0" }, project: { kit: "0.8.0" } }, async ({ reg, dir, home }) => {
     assert.equal((await line(dir, home, reg)).stdout, "");
+    assert.equal((await run(join(dir, SCRIPT), ["line", "--report-unavailable"], { dir, home, reg })).stdout, "");
+    assert.equal(reg.count(), 1);
   });
 });
 
@@ -143,12 +145,24 @@ test("AC-1094-5: WHEN /back cannot reach npm THEN the update line says so, inclu
     assert.deepEqual([out.stdout.trim(), out.stderr, out.status], ["onRails update check: could not reach npm for the latest version.", "", 0]);
   }
   assert.deepEqual(requests(), [`${registry}/onrails/latest`]);
-  put(home, CACHE, JSON.stringify({ checkedAt: at(0).ONRAILS_NOW, latest: "0.7.1", breaking: false }));
+  put(home, CACHE, JSON.stringify({ checkedAt: at(0).ONRAILS_NOW, latest: "0.7.1", breaking: false, unavailable: false }));
   assert.equal(check(0).stdout, "");
   assert.match(check(2 * DAY).stdout, /could not reach npm/);
   assert.match(check(2 * DAY).stdout, /Last known release: onRails 0\.7\.1/);
   put(dir, "docs/profile.toml", '[updates]\ncheck = "off"\n');
   assert.equal(check(2 * DAY).stdout, "");
+});
+
+test("AC-1094-5: /back reports an unknown npm check outcome for a fresh cache without an outage marker", () => {
+  const dir = project();
+  const home = tmp("onrails-home-");
+  const { check } = offlineCheck(dir, home);
+  put(home, CACHE, JSON.stringify({ checkedAt: at(0).ONRAILS_NOW, latest: "0.7.1", breaking: false }));
+  const out = check(3600e3);
+  assert.deepEqual([out.status, out.stderr], [0, ""]);
+  assert.match(out.stdout, /cached npm check outcome is unknown/i);
+  assert.match(out.stdout, /Last known release: onRails 0\.7\.1/);
+  assert.equal(exists(home, "requests"), false);
 });
 
 test("AC-1094-5: a newer cached release is reported and Full can plan its update during an npm outage", () => {

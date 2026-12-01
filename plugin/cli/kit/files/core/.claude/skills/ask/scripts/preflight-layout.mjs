@@ -97,6 +97,20 @@ function topOf(start) {
   }
 }
 
+/** The real path and Git directory identity of this checkout, or null when either cannot be verified. */
+export function checkoutKey(dir) {
+  try {
+    const top = topOf(realOf(dir));
+    const git = top && gitDirOf(top);
+    if (!git) return null;
+    const { dev, ino } = lstatSync(git, { bigint: true });
+    return ino === 0n ? null : [top, String(dev), String(ino)];
+  } catch (error) {
+    if (error instanceof Unknown || error.code) return null;
+    throw error;
+  }
+}
+
 /**
  * The checkout each <common>/worktrees/<id>/gitdir names, when that folder's .git names the record's folder back.
  * A record whose folder is gone names nothing, and one that isn't named back can't drop a real tools folder from PATH.

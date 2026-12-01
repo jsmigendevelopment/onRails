@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { capture } from "./agent-identity-fakes.mjs";
 import { logger, put, safeEnv, tmp } from "./helpers.mjs";
 import { fakeSys, HEALTHY } from "./preflight-fakes.mjs";
-import { fingerprint, main, probe } from "../../.agents/skills/ask/scripts/preflight.mjs";
+import { main, probe } from "../../.agents/skills/ask/scripts/preflight.mjs";
 import { recordLine } from "../../.agents/skills/ask/scripts/preflight-output.mjs";
 
 test("AC-1094-1: WHEN /back runs preflight on main THEN it records locally and leaves tracked files alone", async () => {
@@ -46,6 +46,44 @@ test("AC-1094-1: /back repeats local recording after recovery and sends Waiting 
   assert.match(recovery, /For `\/back`, use `ask` steps 2 and 3.*Send any "Waiting on you" edit.*to the loop for a pull request/);
 });
 
+test("AC-1094-1: preflight repeats the Git write probe for a read-only checkout replacing one at the same path", {
+  skip: process.platform === "win32" || process.getuid?.() === 0,
+}, async () => {
+  const root = tmp("onrails-replaced-checkout-");
+  const dir = join(root, "project");
+  const home = join(root, "home");
+  const gitDir = join(dir, ".git");
+  const env = safeEnv({ HOME: home, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" });
+  const init = () => {
+    put(dir, "package.json", "{}");
+    const result = capture("git", ["init", "--quiet", "--initial-branch=main"], dir, env);
+    assert.equal(result.status, 0, result.stderr);
+  };
+  const system = () => {
+    const sys = fakeSys({ answers: HEALTHY });
+    return { ...sys, home, run(cmd, args, opts) {
+      if (cmd !== "git") return sys.run(cmd, args, opts);
+      const result = capture(cmd, args, opts.cwd, env);
+      return { ok: result.status === 0, out: result.stdout + result.stderr };
+    } };
+  };
+  const argv = [dir, "--if-changed", "--record-local", "--json"];
+  init();
+  assert.equal(await main(argv, { sys: system(), log: logger(), bases: [] }), 0);
+  renameSync(dir, join(root, "previous"));
+  init();
+  chmodSync(gitDir, 0o555);
+  try {
+    const log = logger();
+    const code = await main(argv, { sys: system(), log, bases: [] });
+    assert.equal(code, 1, log.text());
+    const report = JSON.parse(log.text());
+    assert.equal(report.results.find((result) => result.id === "git").status, "blocked");
+  } finally {
+    chmodSync(gitDir, 0o755);
+  }
+});
+
 for (const destination of ["current checkout", "another worktree"]) {
   test(`AC-1094-1: /back probes without reading or saving a cache redirected to ${destination}`, { skip: process.platform === "win32" }, async () => {
     const root = tmp("onrails-redirected-preflight-");
@@ -53,7 +91,6 @@ for (const destination of ["current checkout", "another worktree"]) {
     const other = join(root, "other");
     const home = join(root, "home");
     const cache = join(home, ".onrails", "preflight");
-    const record = `${fingerprint(dir)}.md`;
     const state = "# State\n";
     put(dir, "docs/state.md", state);
     const argv = [dir, "--if-changed", "--record-local"];
@@ -71,9 +108,12 @@ for (const destination of ["current checkout", "another worktree"]) {
       const common = (cwd) => git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
       assert.equal(common(other), common(dir));
     }
-    const tracked = `cache/${record}`;
     const report = await probe(dir, system(), {}, { bases: [] });
     assert.equal(report.ok, true);
+    const cleanHome = join(root, "clean-home");
+    assert.equal(await main(argv, { sys: { ...system(), home: cleanHome }, log: logger(), bases: [] }), 0);
+    const [record] = readdirSync(join(cleanHome, ".onrails", "preflight"));
+    const tracked = `cache/${record}`;
     // A cache hit here would trust a record from the checkout and skip the probes.
     put(checkout, tracked, `${recordLine(report)}\n`);
     git(checkout, "add", tracked);

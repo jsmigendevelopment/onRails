@@ -105,7 +105,7 @@ function readSessionList(path) {
     let length = 0;
     while (length < bytes.length) {
       const count = readSync(fd, bytes, length, bytes.length - length, null);
-      if (!count) return JSON.parse(bytes.toString("utf8", 0, length));
+      if (!count) return JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, length)));
       length += count;
     }
     return null;
