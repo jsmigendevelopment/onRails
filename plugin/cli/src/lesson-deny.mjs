@@ -127,19 +127,25 @@ function docTerms(read, add) {
   }
 }
 
+/** Extract the first name and GitHub owner values from a profile's [me] section. */
+export function parseProfileMe(text) {
+  const me = /^\[me\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text)?.[1] ?? "";
+  const values = new Map();
+  // Keep leading whitespace on its own line to avoid retrying each blank line from every earlier line.
+  // The lookahead leaves the next line visible even when an assignment spans lines.
+  for (const [, key, value] of me.matchAll(/^[^\S\r\n\u2028\u2029]*(name|github_owner)(?=\s*=\s*"([^"]*)")/gm)) {
+    if (!values.has(key)) values.set(key, value);
+    if (values.size === 2) break;
+  }
+  return values;
+}
+
 // Read the project's [me] terms first and keep the home terms too, so an override cannot expose a private name.
 function profileTerms(read, home, add) {
   const project = read.text("docs/profile.toml");
   const personal = reader(homeDir(home), { anywhere: true }).text("profile.toml");
   for (const text of [project, personal]) {
-    const me = /^\[me\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text)?.[1] ?? "";
-    const values = new Map();
-    // Keep leading whitespace on its own line to avoid retrying each blank line from every earlier line.
-    // The lookahead leaves the next line visible even when an assignment spans lines.
-    for (const [, key, value] of me.matchAll(/^[^\S\r\n\u2028\u2029]*(name|github_owner)(?=\s*=\s*"([^"]*)")/gm)) {
-      if (!values.has(key)) values.set(key, value);
-      if (values.size === 2) break;
-    }
+    const values = parseProfileMe(text);
     for (const key of ["name", "github_owner"]) {
       const value = values.get(key) ?? "";
       for (const word of value.split(/\s+/)) add(word, "profile");

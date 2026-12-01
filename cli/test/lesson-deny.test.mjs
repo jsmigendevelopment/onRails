@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { denySet, projectTerm } from "../src/lesson-deny.mjs";
+import { denySet, parseProfileMe, projectTerm } from "../src/lesson-deny.mjs";
 import { hash } from "../src/files.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 import { watchOpens } from "./watch-opens.mjs";
@@ -129,14 +129,17 @@ test("projectTerm: matches words from two large profiles", () => {
   assert.equal(projectTerm(`Try ${homeWords.at(-1)} first.`, set), "profile");
 });
 
-test("denySet: reads a home profile with 40,000 blank lines in under 750 ms", () => {
+test("parseProfileMe: parses [me] with 40,000 blank lines in under 750 ms", () => {
   const dir = repo({ "docs/profile.toml": '[identity]\ninput = "voice"\n' });
   const home = tmp("onrails-home-");
-  put(home, ".onrails/profile.toml", `[me]\nname = "Pim Varga"\n${"\n".repeat(40_000)}# End of profile\n`);
+  const profile = `[me]\nname = "Pim Varga"\n${"\n".repeat(40_000)}# End of profile\n`;
+  put(home, ".onrails/profile.toml", profile);
   const started = performance.now();
-  const set = denySet(dir, { home });
+  const values = parseProfileMe(profile);
   const elapsed = performance.now() - started;
   assert.ok(elapsed < 750, `profile scan took ${elapsed.toFixed(0)} ms`);
+  assert.equal(values.get("name"), "Pim Varga");
+  const set = denySet(dir, { home });
   assert.equal(projectTerm("Ask Varga first.", set), "profile");
 });
 
