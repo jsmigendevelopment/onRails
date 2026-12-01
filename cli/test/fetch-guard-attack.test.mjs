@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { ALLOWED, DENIED, ORDINARY_1076 } from "./fetch-guard-attack-table.mjs";
 import { FETCH_ARGUMENTS_1087, GIT_METADATA_1087, ORDINARY_GIT_NAMES_1087, PULL_ARGUMENTS_1087 } from "./fetch-guard-attack-table.mjs";
 import { FETCH_WORKTREE_1087, SCP_UPLOAD_1087 } from "./fetch-guard-attack-table.mjs";
+import { INLINE_GIT_METADATA_1087 } from "./fetch-guard-attack-table.mjs";
 import { call, GUARD, ROOT, runHook } from "./fetch-guard-test-helpers.mjs";
 import { nodeOnly, safeEnv } from "./helpers.mjs";
 
@@ -404,4 +405,17 @@ test("CASE-1087-3: allows a standalone scp upload of a shell script", () => {
 
 test("CASE-1087-4: allows expanded non-interpreter arguments in a git fetch worktree workflow", () => {
   allows1076(FETCH_WORKTREE_1087);
+});
+
+for (const [family, commands] of INLINE_GIT_METADATA_1087) {
+  test(`AC-1087-2 / AC-1087-3 / THREAT-1087-4: denies Git metadata in ${family} inline code`, () => {
+    for (const command of commands) deniesGitMetadata(command);
+    const ordinary = [".gitignore", ".github/example", ".gitlab-ci.sh"];
+    allows1076(commands.flatMap((command) => ordinary.map((path) => command.replace(/\.git(?:\/example)?/, path))));
+  });
+}
+
+test("AC-1087-2 / AC-1087-3 / THREAT-1087-4: recognizes the same path separators in shell inline code", () => {
+  deniesGitMetadata(`bash -c 'printf "%s" "path:.git,other"'`);
+  allows1076([`bash <<< 'printf "%s" "path:.git,other"'`]);
 });

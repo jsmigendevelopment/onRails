@@ -241,3 +241,17 @@ export const FETCH_WORKTREE_1087 = [
   'cd repo && git fetch -q origin main && git worktree add ../wt origin/main && cd ../wt && export PATH="$HOME/.local/node/bin:$PATH" && npm run test',
   'cd "$HOME/repo" && git fetch -q origin main && git worktree add ../wt origin/main && cd ../wt && export PATH="$HOME/.local/node/bin:$PATH" && npm run test',
 ];
+
+export const INLINE_GIT_METADATA_1087 = [
+  ["Python", [`python3 -c 'print("path .git/example")'`, `python3 -Ic 'print("path .git/example")'`]],
+  ["Node.js", [
+    `node -e 'void "path .git/example"'`,
+    `node -p '"path:.git=example"'`,
+    `node -e '0' -e 'void "path .git/example"'`,
+  ]],
+  ["Perl", [`perl -e 'print "path(.git/example)"'`]],
+  ["Ruby", [`ruby -e 'puts "path,.git/example"'`]],
+  ["PHP", [`php -r 'echo "path=.git/example";'`]],
+  ["Lua", [`lua -e'print("path;.git/example")'`]],
+  ["awk", [`awk 'BEGIN { print "path .git/example" }'`, `awk -F : 'BEGIN { print "path .git/example" }'`]],
+];

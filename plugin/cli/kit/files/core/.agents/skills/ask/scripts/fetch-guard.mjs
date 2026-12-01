@@ -17,13 +17,27 @@ const DOT_SINK = /(?:^|[\s=;|&(){}<>'"`])\.(?=$|[\s;|&(){}<>'"`])/;
 const GIT_METADATA_PATH = /(?:^|[\\/])(?:\.git(?=[\\/]|$)|(?:FETCH_HEAD|ORIG_HEAD)$)/i;
 const GIT_HEAD_TEXT = /FETCH_HEAD|ORIG_HEAD/i;
 // Execution text can place a path next to quotes, assignments or shell operators.
-const GIT_METADATA_CODE = /(?:^|[\\/\s"'`=(\[{;|&<>])\.git(?=$|[\\/\s"'`)\]};|&<>])/i;
+const GIT_METADATA_CODE = /(?:^|[\\/\s"'`=()[\]{}:;,|&<>])\.git(?=$|[\\/\s"'`=()[\]{}:;,|&<>])/i;
+const GIT_METADATA_REDIRECT_CODE = /(?:^|[\\/\s"'`=(\[{;|&<>])\.git(?=$|[\\/\s"'`)\]};|&<>])/i;
 const GIT_METADATA_STRING = /(["'`])(?:[^"'`\r\n]*[\\/])?\.git(?=[\\/]|\1)/i;
 const GIT_METADATA_NAMES = [".git", "fetch_head", "orig_head"];
 const GIT_VALUE_OPTION = /^(?:-[Cc]$|--(?:git-dir|work-tree|namespace|config-env|super-prefix)(?==|$))/;
 const GIT_GLOBAL_FLAG = /^(?:-[pP]|--(?:paginate|no-pager|bare|no-replace-objects|no-optional-locks|no-lazy-fetch|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs))$/;
 const ATTACHED_VALUE = /^(?:--[\w-]+=|-[a-z])/i;
 const NODE_PRELOAD = /^(?:-r|--(?:require|import)(?:=|$))/;
+const AWK = /^(?:awk|gawk|mawk)$/;
+const AWK_FILE = /^(?:-f|--file(?:=|$))/;
+const INLINE_PROGRAMS = [
+  { name: /^(?:node(?:js)?|bun|tsx|ts-node)$/, code: /^--(?:eval|print)(?:=|$)|^-(?:ep|pe|e|p)/,
+    value: /^(?:-[rC]|--(?:require|import|loader|experimental-loader|conditions|input-type|env-file(?:-if-exists)?))$/, repeat: true },
+  { name: /^(?:python(?:[23](?:\.\d+)?)?|py)$/, code: /^-[bBdEhiIOPqsSuvVx]*c/,
+    value: /^(?:-[WX]|--check-hash-based-pycs)$/ },
+  { name: /^perl$/, code: /^-[aclnpw]*[eE]/, value: /^-[IMm]$/, repeat: true },
+  { name: /^ruby$/, code: /^-[alnpw]*e/, value: /^-[CFrI]$/, repeat: true },
+  { name: /^php$/, code: /^-r/, value: /^-[cdz]$/ },
+  { name: /^lua(?:jit)?$/, code: /^-e/, value: /^-l$/, repeat: true },
+  { name: AWK, code: /^--source(?:=|$)|^-e/, value: /^(?:-[FfvW]|--(?:field-separator|file|assign|include))$/, repeat: true },
+];
 const GLOB_NAME = /[*?{]|\[.+\]/;
 const ENV_SINK = /(?<![\w-])env['"]?\s+['"]?-S(?=$|[\s'"`])/;
 const HINTS = {
@@ -169,7 +183,34 @@ function literalGitMetadata(args, redirects) {
     if (gitMetadataOperand(arg.text) || (start && gitMetadataOperand(arg.text.slice(start)))) return true;
   }
   return redirects.some(({ op, word, body }) => gitMetadataOperand(word.text) ||
-    (op.endsWith("<<<") && GIT_METADATA_CODE.test(word.text)) || (body && (GIT_METADATA_CODE.test(body) || GIT_HEAD_TEXT.test(body))));
+    (op.endsWith("<<<") && GIT_METADATA_REDIRECT_CODE.test(word.text)) ||
+    (body && (GIT_METADATA_REDIRECT_CODE.test(body) || GIT_HEAD_TEXT.test(body))));
+}
+
+// Program text uses its own boundaries because ordinary file operands can contain punctuation and spaces.
+function* interpreterCode(name, args) {
+  const spec = INLINE_PROGRAMS.find((entry) => entry.name.test(name));
+  if (!spec) return;
+  const awk = spec.name === AWK;
+  let hasProgram = false;
+  for (let i = 0; i < args.length; i++) {
+    const { text } = args[i];
+    if (!text.startsWith("-") || text === "-" || text === "--") {
+      const arg = text === "--" ? args[i + 1] : args[i];
+      if (awk && !hasProgram && arg) yield arg.text;
+      return;
+    }
+    const option = spec.code.exec(text)?.[0];
+    if (option) {
+      const code = text.slice(option.length) || args[++i]?.text;
+      if (code !== undefined) yield code;
+      if (!spec.repeat) return;
+      hasProgram = true;
+    } else {
+      if (awk && AWK_FILE.test(text)) hasProgram = true;
+      if (spec.value.test(text)) i++;
+    }
+  }
 }
 
 function inspectScripts(name, args, redirects, state, depth) {
@@ -182,7 +223,9 @@ function inspectScripts(name, args, redirects, state, depth) {
     return;
   }
   const { code, encoded, script } = shell ? shellOptions(name, args) : { code: EXPRESSIONS.test(name) ? args : null };
-  if (shell && code?.some(({ text }) => GIT_METADATA_CODE.test(text))) {
+  const programs = shell ? code?.map(({ text }) => text) ?? [] : interpreter ? interpreterCode(name, args) : [];
+  for (const text of programs) {
+    if (!GIT_METADATA_CODE.test(text)) continue;
     state.gitMetadataExecution = true;
     return;
   }
