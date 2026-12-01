@@ -15,7 +15,7 @@
 // Exit 0: nothing to fix. 1: something to fix or blocked. 2: a bad flag. No dependencies.
 // sync-skills.mjs copies these scripts into the ask skill and the CLI. Before the read, never use npx (#182):
 // it changes PATH and which onrails runs, in ways the repo can steer.
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,13 +24,13 @@ import { preflightIdentity } from "./preflight-identity.mjs";
 import { pathOutside, repoLayout, tempBases, tempFolders } from "./preflight-layout.mjs";
 import { aclPaths, loadWinAcls } from "./preflight-owner.mjs";
 import { CLOSED, cause, ladder, machineLines, NO_AWAY, readRecord, recordLine, render, selfFix, shown, TOOLS, UNREAD, unreadNote, warningLines, withRecord } from "./preflight-output.mjs";
-import { localGitProbes, localRecord } from "./preflight-record.mjs";
+import { fingerprint, localGitProbes, localRecord } from "./preflight-record.mjs";
 import { isRead, markRead, markRefusal, realSys } from "./preflight-sys.mjs";
 import { readBudget } from "./procs-store.mjs";
 import { floorGb, freeRamGb } from "./procs-sys.mjs";
 import { checkGo, checkGoProxy, checkVersions, LOCKS, readGoMod, readManager, small } from "./preflight-versions.mjs";
 
-export { readRecord, render, withRecord } from "./preflight-output.mjs";
+export { fingerprint, readRecord, render, withRecord };
 export { satisfies } from "./preflight-versions.mjs";
 
 /** The checks, in the order the table prints them. A repo with a go.mod also gets go and goproxy, before model (#538). */
@@ -162,9 +162,6 @@ function checkMachine(dir, sys) {
   const free = sys.freeRamGb?.() ?? freeRamGb();
   return { ...budget, free: floorGb(free), below: budget.min_free_ram_gb > 0 && free < budget.min_free_ram_gb };
 }
-
-/** A short hash of what makes this sandbox this sandbox. It moves when the machine, the tool, Node, the project's install settings or its read mark change. */
-export const fingerprint = (parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 12);
 
 function sandboxPrint(dir, tool, sys, pkg, read) {
   const goMod = readGoMod(dir);

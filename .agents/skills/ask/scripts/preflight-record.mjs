@@ -1,4 +1,4 @@
-// Local-record mode used by /back.
+// Preflight fingerprints and local-record mode used by /back.
 import { createHash, randomBytes } from "node:crypto";
 import {
   closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync,
@@ -137,6 +137,9 @@ function writeLine(folder, path, name, line) {
     if (cleanup && written && sameEntry(entry(cleanup), written)) rmSync(cleanup, { force: true });
   }
 }
+
+/** A short hash of what makes this sandbox this sandbox. It moves when the machine, the tool, Node, the project's install settings or its read mark change. */
+export const fingerprint = (parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 12);
 
 /** Opens the local record for this invocation. Cache I/O failure leaves preflight usable. */
 export function localRecord(dir, home = homedir()) {
