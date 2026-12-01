@@ -35,8 +35,16 @@ function onPath(cmd, platform, env) {
 }
 
 // No shell, ever: on Windows a shell joins the arguments into one unquoted cmd.exe line. So a command
-// is found on PATH, and only a .cmd or .bat shim (npm, pnpm, yarn) goes to cmd.exe, with plain words:
+// is found on PATH, and only a .cmd or .bat shim (npm, pnpm, yarn) goes to cmd.exe, with checked arguments:
 // the same route as launch in the CLI's system.mjs.
+function shimArg(cmd, arg) {
+  if (/^[\w.:=/-]+$/.test(arg)) return arg;
+  const path = cmd === "npm" && /^--(?:cache|logs-dir)=(.+)$/.exec(arg)?.[1];
+  // Only npm's scratch paths can need quotes. Percent expansion is active even inside quotes.
+  if (path && win32.isAbsolute(path) && !/["%\r\n]/.test(path)) return `"${arg}"`;
+  throw new Error(`preflight passes only plain words to cmd.exe, not: ${arg}`);
+}
+
 /** How run starts a command, always with no shell: { file, args, verbatim? }, or null when it isn't on PATH. */
 export function commandFor(cmd, args, { platform = process.platform, env = process.env, execPath = process.execPath } = {}) {
   if (cmd === "node") return { file: execPath, args };
@@ -45,14 +53,14 @@ export function commandFor(cmd, args, { platform = process.platform, env = proce
   const found = isAbsolute(cmd) ? cmd : onPath(cmd, platform, env);
   if (!found) return null;
   if (platform !== "win32" || !/\.(bat|cmd)$/i.test(found)) return { file: found, args };
-  if (args.some((a) => !/^[\w.:=/-]+$/.test(a))) throw new Error(`preflight passes only plain words to cmd.exe, not: ${args.join(" ")}`);
+  const line = args.map((arg) => shimArg(cmd, arg)).join(" ");
   // cmd.exe /s drops the outer quotes, so a path with spaces stays one word. Node's own shell mode does the same.
   // A bare or relative ComSpec or SystemRoot is looked up from the current folder, so each counts only as a full path
   // with a drive letter or a UNC prefix, as in command-for.mjs (#240).
   const full = (path) => (path && /^([A-Za-z]:[\\/]|\\\\)/.test(path) ? path : null);
   const cmdExe = full(env.ComSpec) || win32.join(full(env.SystemRoot) || "C:\\Windows", "System32", "cmd.exe");
   // /v:off: a ! in the shim's path is never expanded, even where the registry turns delayed expansion on.
-  return { file: cmdExe, args: ["/d", "/v:off", "/s", "/c", `""${found}" ${args.join(" ")}"`], verbatim: true };
+  return { file: cmdExe, args: ["/d", "/v:off", "/s", "/c", `""${found}" ${line}"`], verbatim: true };
 }
 
 /** The environment every command starts with. */

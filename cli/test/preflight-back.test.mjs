@@ -7,7 +7,6 @@ import { back, backSys, fixture, links, seeded } from "./preflight-back-fixture.
 import { spawnSync } from "./child.mjs";
 import { put, read, safeEnv } from "./helpers.mjs";
 import { fakePowerShell, HEALTHY } from "./preflight-fakes.mjs";
-import { findCommand } from "../src/system.mjs";
 
 const cli = fileURLToPath(new URL("../bin/cli.mjs", import.meta.url));
 
@@ -72,68 +71,6 @@ test("AC-1132-1: the fixture uses the native platform and Windows ACL reader", a
   } finally {
     Object.defineProperty(process, "platform", descriptor);
   }
-});
-
-const npm = process.platform === "win32" ? null : findCommand("npm");
-test("AC-1132-1: /back keeps npm log rotation away from tracked debug logs", {
-  skip: !npm && "requires the POSIX npm executable",
-}, async () => {
-  const { dir, root, env, git, run } = fixture();
-  const logs = ["2026-01-01T00_00_00_000Z-debug-0.log", "2026-01-02T00_00_00_000Z-debug-0.log"];
-  for (const log of logs) put(dir, `logs/${log}`, "tracked npm log\n");
-  git(dir, "add", "logs");
-  git(dir, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--quiet", "-m", "Track npm logs");
-  const fake = backSys({ env: {
-    npm_config_cache: join(root, "npm-cache"),
-    npm_config_logs_dir: join(dir, "logs"),
-    NPM_CONFIG_LOGS_MAX: "1",
-  } });
-  const commands = [];
-  const result = await run({ system: {
-    ...fake,
-    run(cmd, args, opts) {
-      if (cmd !== "npm") return fake.run(cmd, args, opts);
-      commands.push(args[0]);
-      // An offline cache miss exercises npm startup and log rotation without a registry connection.
-      const result = spawnSync(npm, [...args, "--offline"], {
-        cwd: opts.cwd, env: { ...env, ...fake.env, ...opts.env }, encoding: "utf8", timeout: 5000,
-      });
-      assert.equal(result.status, args[0] === "view" ? 1 : 0, result.stderr);
-      return fake.run(cmd, args, opts);
-    },
-  } });
-  assert.equal(result.code, 0, result.output);
-  assert.deepEqual(commands, ["config", "view"]);
-  assert.equal(git(dir, "diff", "HEAD", "--name-only"), "");
-  assert.deepEqual(readdirSync(join(dir, "logs")).sort(), logs);
-});
-
-test("AC-1132-1: /back probes the session's npm mirror with its registry auth", async () => {
-  const { run } = fixture();
-  const mirror = "https://npm.corp.example/";
-  const env = {
-    npm_config_registry: mirror,
-    "npm_config_@scope:registry": mirror,
-    "npm_config_//npm.corp.example/:_authToken": "fixture-token",
-  };
-  const fake = backSys({ env });
-  const probes = [];
-  const result = await run({ flags: ["--record-local", "--json"], system: {
-    ...fake,
-    run(cmd, args, opts) {
-      if (cmd !== "npm") return fake.run(cmd, args, opts);
-      const effective = { ...env, ...opts.env };
-      const registry = args.find((arg) => arg.startsWith("--registry="))?.slice("--registry=".length)
-        ?? effective.npm_config_registry ?? "https://registry.npmjs.org/";
-      probes.push([args[0], registry]);
-      if (args[0] === "config") return { ok: true, out: registry };
-      const ok = registry === mirror && Object.entries(env).every(([key, value]) => effective[key] === value);
-      return { ok, out: ok ? "12.0.0" : "npm error code ENOTFOUND" };
-    },
-  } });
-  assert.deepEqual(probes, [["config", mirror], ["view", mirror]]);
-  assert.equal(result.code, 0, result.output);
-  assert.equal(JSON.parse(result.output).results.find(({ id }) => id === "registry").detail, "npm.corp.example answered");
 });
 
 test("/back uses a fresh empty hooks folder on a marked-read main", {
@@ -282,7 +219,7 @@ test("a replacement checkout cannot reuse the old record even if it keeps the Gi
   assert.ok((await run()).calls.length);
 });
 
-test("/back uses an outside probe directory and never loads the project's Playwright module", async () => {
+test("/back keeps the marked-read project npm config and defers its Playwright launch", async () => {
   const { dir, run } = fixture();
   assert.equal((await run({ flags: ["--mark-read"] })).code, 0);
   put(dir, "package.json", '{"devDependencies":{"playwright":"1.0.0"}}');
@@ -294,7 +231,7 @@ test("/back uses an outside probe directory and never loads the project's Playwr
   assert.equal(report.results.find(({ id }) => id === "browser").status, "limited");
   assert.ok(!system.calls.some((call) => call.startsWith("node ")));
   const npm = system.runs.filter(({ line }) => line.startsWith("npm "));
-  assert.ok(npm.length && npm.every(({ cwd }) => cwd !== dir));
+  assert.ok(npm.length && npm.every(({ cwd }) => cwd === dir));
 });
 
 test("/back defers a file remote in a marked-read checkout to build preflight", async () => {

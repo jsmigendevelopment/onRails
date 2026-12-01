@@ -165,7 +165,7 @@ export async function probe(dir, sys = realSys(), given = {}, { bases, recordLoc
   const manager = readManager(pkg);
   const pm = manager?.name ?? Object.entries(LOCKS).find(([file]) => existsSync(join(dir, file)))?.[1] ?? "npm";
   const read = isRead(dir);
-  // /back keeps the probe restrictions even after the read because project tools can write tracked files.
+  // After the read, keep /back's restrictions for probes other than the scratch-pinned npm registry check.
   const runInRepo = read && !recordLocal;
   const layout = repoLayout(dir);
   const temps = tempFolders(dir, sys.platform, layout, bases);
@@ -185,7 +185,7 @@ export async function probe(dir, sys = realSys(), given = {}, { bases, recordLoc
     const found = {
       repo: checkRepo(dir, tool, recordLocal),
       git: await checkGit(dir, tool, sys, safe),
-      registry: await checkRegistry(dir, tool, sys, pm, safe),
+      registry: await checkRegistry(dir, tool, sys, pm, { ...safe, read }),
       github: await checkGithub(dir, sys, safe),
       loopback: loop.ok ? { status: "ok", detail: loop.detail } : { status: "blocked", detail: `can't listen on 127.0.0.1: ${loop.detail}`, ladder: ladder("loopback", tool) },
       browser: await checkBrowser(dir, tool, sys, pkg, pm, safe),
