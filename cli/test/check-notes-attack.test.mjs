@@ -89,7 +89,7 @@ function shapes(size) {
     "many bare URLs": rep("www.e.org/x "),
   };
 }
-const small = shapes(400_000), large = shapes(800_000);
+const small = shapes(400_000), large = shapes(1_600_000);
 // The time of one check, as the mean of `reps` checks in a row.
 const time = (text, reps) => {
   const started = performance.now();
@@ -97,22 +97,23 @@ const time = (text, reps) => {
   return (performance.now() - started) / reps;
 };
 for (const name of Object.keys(small)) {
-  test(`AC-1151-1 timing: WHEN the input is ${name} THEN 800 KB takes at most 2.5 times as long as 400 KB, and under 10 seconds`, () => {
-    // A linear path doubles; a quadratic one quadruples. On a loaded machine the scheduler pauses a run that lasts
-    // longer than its time slice, so a 15 ms check is seldom paused and a 45 ms one often is. Each sample repeats
-    // the check until the 400 KB one lasts about 150 ms, so both sizes span many slices and are paused alike. The
-    // best of at least three samples of each, taken in turn, and up to nine while the ratio is over; a quadratic path
-    // stays near 4 however many it gets.
+  test(`AC-1151-1 timing: WHEN the input is ${name} THEN 1.6 MB takes at most 8 times as long as 400 KB, and under 10 seconds`, () => {
+    // Four times the input: a linear path takes about 4 times as long, a quadratic one about 16. The limit of 8 sits
+    // between, far from both, so load and a one-off spike at one size don't decide it. On a loaded machine the
+    // scheduler pauses a run that lasts longer than its time slice, so each sample repeats the check until the 400 KB
+    // one lasts about 150 ms, and both sizes span many slices and are paused alike. The best of at least three samples
+    // of each, taken in turn, and up to nine while the ratio is over; a quadratic path stays near 16 however many it
+    // gets.
     // The first check also compiles the code, so the fastest of three sets the count.
     const one = Math.min(time(small[name], 1), time(small[name], 1), time(small[name], 1));
     const reps = Math.max(1, Math.ceil(150 / one));
-    let half = Infinity, full = Infinity;
-    for (let i = 0; i < 9 && (i < 3 || (full / half > 2.5 && full < 10_000)); i++) {
-      half = Math.min(half, time(small[name], reps));
-      full = Math.min(full, time(large[name], reps));
+    let base = Infinity, grown = Infinity;
+    for (let i = 0; i < 9 && (i < 3 || (grown / base > 8 && grown < 10_000)); i++) {
+      base = Math.min(base, time(small[name], reps));
+      grown = Math.min(grown, time(large[name], reps));
     }
-    assert.ok(full / half <= 2.5, `400 KB ${half.toFixed(1)} ms, 800 KB ${full.toFixed(1)} ms, ${reps} a sample`);
-    assert.ok(full < 10_000, `800 KB ${Math.round(full)} ms`);
+    assert.ok(grown / base <= 8, `400 KB ${base.toFixed(1)} ms, 1.6 MB ${grown.toFixed(1)} ms, ${reps} a sample`);
+    assert.ok(grown < 10_000, `1.6 MB ${Math.round(grown)} ms`);
   });
 }
 
