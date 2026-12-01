@@ -21,9 +21,9 @@ A figure starts as a small JSON spec: the question it answers, its nodes and lab
 
    **Done when** `check-spec.mjs` exits 0 and the text equivalent is in the page.
 
-4. **Draw it.** Render the SVG from the spec once the renderer exists (#1116). Until then, draw it by hand with only the elements and attributes under "The SVG rules" in `references/spec.md`, using the spec's labels word for word. Name it with a `<title>` and, for anything past one step, a `<desc>`, both referenced from the `<svg>` by `aria-labelledby` and `aria-describedby`. Declare the background behind text with `data-background`.
+4. **Draw it.** List the spec in `figures.json` with the pages that use it (`references/host.md`), then run `node .agents/skills/figures/scripts/render.mjs --registry figures.json`. It writes a light and a dark SVG from the token file, checks each with `check-svg.mjs`, and prints the block to paste: a `<picture>` for a README, a `<figure>` for a blog post, each with the text equivalent after it. Paste it as printed and commit the SVGs with the page. A drawing the four layouts can't make is drawn by hand with only the elements and attributes under "The SVG rules" in `references/spec.md`, using the spec's labels word for word, a `<title>` and `<desc>` named by `aria-labelledby` and `aria-describedby`, and `data-background` behind the text.
 
-   **Done when** every node, edge label, row or value in the spec appears in the drawing, and nothing else does.
+   **Done when** the block is in the page and `render.mjs --registry figures.json --check` exits 0, or the hand drawing shows every node, edge label, row or value in the spec and nothing else.
 
 5. **Check the SVG.** Run `node .agents/skills/figures/scripts/check-svg.mjs <name>.svg`. It refuses anything outside a closed list of flat elements and attributes: scripts, links, styles, animation, embedded files, entities and DOCTYPEs. It also checks the 128 KiB size limit, the title, unique IDs, shapes inside the `viewBox` and text contrast of at least 4.5:1. Fix the drawing. Keep the list as it is: a file that needs more gets an issue.
 
@@ -45,3 +45,4 @@ Load a file only when its row fits.
 |---|---|
 | `references/types.md` | Picking the form, or splitting a figure that answers two questions. |
 | `references/spec.md` | Writing a spec, reading a `check-spec.mjs` or `check-svg.mjs` message, or drawing an SVG by hand. |
+| `references/host.md` | Registering a figure, writing a token file, pasting a block into a README or post, or reading a `render.mjs` message. |

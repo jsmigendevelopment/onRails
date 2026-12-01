@@ -189,7 +189,7 @@ test("AC-1115-10: WHEN cli/test runs THEN figures has its frontmatter, a Done wh
 
 test("AC-1115-11: WHEN figures/SKILL.md is read THEN its steps run from the claim to a fresh read, each ending on Done when", () => {
   const list = steps(read(SKILL));
-  const order = [/writing-for-people/, /references\/types\.md/, /check-spec\.mjs/, /#1116/, /check-svg\.mjs/, /check-prose\.mjs/, /fresh read/i];
+  const order = [/writing-for-people/, /references\/types\.md/, /check-spec\.mjs/, /render\.mjs/, /check-svg\.mjs/, /check-prose\.mjs/, /fresh read/i];
   assert.equal(list.length, order.length, "one step for each stage");
   order.forEach((re, i) => assert.match(list[i], re, `step ${i + 1}`));
 });
