@@ -137,6 +137,13 @@ function barProblems(spec) {
   return spec.bars.flatMap((bar, index) => (isObject(bar) && !Object.hasOwn(bar, "unit") ? [`${label("bar", bar, index)}: no unit; set "unit" on the bar or the figure`] : []));
 }
 
+/** One line for each list over the limit, found before any item is read, so an oversized spec is never walked. */
+function oversized(spec, shape) {
+  return Object.entries(shape)
+    .filter(([key, [kind]]) => (kind.startsWith("list:") || kind === "texts") && Array.isArray(spec[key]) && spec[key].length > MAX_ITEMS)
+    .map(([key]) => `figure: "${key}" has ${spec[key].length} items, over the limit of ${MAX_ITEMS}`);
+}
+
 /** Every problem with a parsed spec, as lines; empty when it passes. */
 export function checkSpec(spec) {
   if (!isObject(spec)) return ["figure: the spec must be a JSON object"];
@@ -145,18 +152,52 @@ export function checkSpec(spec) {
     return [`figure: ${found}; use one of ${TYPES.join(", ")}`];
   }
   const shape = { ...BASE, ...FIELDS[spec.type] };
+  const big = oversized(spec, shape);
+  if (big.length > 0) return big;
   const { items, problems } = itemProblems(spec, shape);
   const rules = { flow: flowProblems, table: tableProblems, stack: () => [], bar: barProblems };
   return [...fieldProblems(spec, shape, "figure"), ...problems, ...duplicateProblems(items), ...rules[spec.type](spec)];
 }
 
-/** Reads and parses a spec file; returns { spec } or { problems } when it can't be read or isn't JSON. */
+/** Every key written twice in one JSON object, in one pass over text that JSON.parse already accepted. JSON.parse
+ * keeps the last copy without a word, so a second "alt" or "unit" would hide the first. */
+export function repeatedKeys(text) {
+  const out = [];
+  const stack = [];
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    const top = stack.at(-1);
+    if (c === "{") stack.push({ keys: new Set(), key: true });
+    else if (c === "[") stack.push(null);
+    else if (c === "}" || c === "]") stack.pop();
+    else if (c === "," && top) top.key = true;
+    else if (c === ":" && top) top.key = false;
+    else if (c === '"') {
+      let end = i + 1;
+      while (end < text.length && text[end] !== '"') end += text[end] === "\\" ? 2 : 1;
+      if (top?.key) {
+        const key = JSON.parse(text.slice(i, end + 1));
+        if (top.keys.has(key)) out.push(`figure: the key "${shown(key)}" appears twice in one object`);
+        top.keys.add(key);
+      }
+      i = end;
+    }
+  }
+  return out;
+}
+
+/** Reads and parses a spec file; returns { spec } or { problems } when it can't be read, isn't JSON or repeats a key. */
 export function loadSpec(path) {
+  let text;
+  let spec;
   try {
-    return { spec: JSON.parse(readFileSync(path, "utf8")) };
+    text = readFileSync(path, "utf8");
+    spec = JSON.parse(text);
   } catch (error) {
     return { problems: [`figure: can't read the spec as JSON (${shown(error.message)})`] };
   }
+  const repeated = repeatedKeys(text);
+  return repeated.length > 0 ? { problems: repeated } : { spec };
 }
 
 function main(argv) {
