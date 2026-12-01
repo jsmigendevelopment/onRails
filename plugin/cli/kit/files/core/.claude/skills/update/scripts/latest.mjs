@@ -255,7 +255,15 @@ export async function main(argv, env = process.env, log = console.log) {
   }
   if (argv[0] === "line") {
     const { latest, unavailable } = await read();
-    const update = latest ? updateLine({ latest, kit: kitVersion(root), plugins: pluginVersions(home, env) }) : "";
+    let plugins = [];
+    if (latest) {
+      try {
+        plugins = pluginVersions(home, env);
+      } catch (error) {
+        console.error(`onRails update check: can't read installed onRails plugin versions (${error.code ?? "unknown error"}).`);
+      }
+    }
+    const update = latest ? updateLine({ latest, kit: kitVersion(root), plugins }) : "";
     const outage = unavailable && argv.includes("--report-unavailable") ? "onRails update check: could not reach npm for the latest version." : "";
     const known = outage && latest && !update ? `Last known release: onRails ${latest.version}.` : "";
     const text = [update, outage, known].filter(Boolean).join(" ");

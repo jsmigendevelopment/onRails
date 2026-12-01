@@ -66,8 +66,10 @@ for (const destination of ["current checkout", "another worktree"]) {
     git(dir, "init", "--quiet", "--initial-branch=main");
     const checkout = destination === "current checkout" ? dir : other;
     if (destination === "another worktree") {
-      mkdirSync(other);
-      git(other, "init", "--quiet");
+      git(dir, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--quiet", "--allow-empty", "-m", "Fixture main");
+      git(dir, "worktree", "add", "--quiet", "--detach", other);
+      const common = (cwd) => git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
+      assert.equal(common(other), common(dir));
     }
     const tracked = `cache/${record}`;
     const report = await probe(dir, system(), {}, { bases: [] });
