@@ -254,3 +254,23 @@ test("AC-1111-9: WHEN the walk up meets the git top level before any docs/ THEN 
   assert.equal(resolveVoice({ projectDir: join(repo, "src"), home }).voice, "a");
   assert.equal(findProject(join(outer, "x", "y")), outer);
 });
+
+test("AC-1111-threat: WHEN --project or the working folder is <owner>/lnk/b and lnk links into a client repo with no [writing] THEN the voice is neutral", () => {
+  const home = makeHome(voiceToml('"a"'), ["a"]);
+  const owner = makeProject(voiceToml('"home"'));
+  const client = makeProject('[me]\nname = "client"\n');
+  mkdirSync(join(client, ".git"));
+  mkdirSync(join(client, "sub", "b"), { recursive: true });
+  // A junction needs no extra rights on Windows; elsewhere the type is ignored and it is a folder symlink.
+  symlinkSync(join(client, "sub"), join(owner, "lnk"), "junction");
+  const start = join(owner, "lnk", "b");
+  const expected = `voice: neutral (no voice set for this project)\n${NEUTRAL}\n`;
+  assert.equal(run(outsideProject(), home, ["--project", start]).out, expected);
+  assert.equal(run(start, home).out, expected);
+  // The owner's own folder still gets the owner's voice.
+  assert.match(run(owner, home).out, /^voice: a \(home, via docs\/profile\.toml\)/);
+  // A start folder that can't be resolved gives neutral with one warning.
+  const gone = resolveVoice({ projectDir: join(owner, "missing"), home });
+  assert.equal(gone.voice, "neutral");
+  assert.equal(gone.warnings.length, 1);
+});

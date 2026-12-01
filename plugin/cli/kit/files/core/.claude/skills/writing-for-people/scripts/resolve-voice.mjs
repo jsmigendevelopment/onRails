@@ -126,6 +126,16 @@ const refusal = (label, setting, allowed) => (setting.unreadable
   : `[writing] default_voice in ${label} is not ${allowed}`);
 const NAME = "a voice name (a-z, 0-9 and -, up to 40 characters)";
 
+// The start folder's real path, so a linked folder is walked where it really is: a link from the owner's project into
+// a client repo must find the client's docs/, not the owner's. An error code when it can't be resolved.
+function realStart(projectDir) {
+  try {
+    return { path: realpathSync(resolve(projectDir)) };
+  } catch (error) {
+    return { error: error.code ?? error.message };
+  }
+}
+
 /**
  * The voice for the project at or above projectDir (findProject): { voice, path, source, warnings }. home: the folder
  * that holds .onrails (the user's home by default). io.read is the one way a profile is opened; tests pass a recorder.
@@ -158,7 +168,9 @@ export function resolveVoice({ projectDir = ".", home = homedir(), io = { read: 
     if (setting.value === "neutral") return neutral(homeLabel);
     return named(setting.value, via ? `home, via ${via}` : `home, ${homeLabel}`, label);
   };
-  const dir = findProject(resolve(projectDir));
+  const start = realStart(projectDir);
+  if (start.error) return neutral("fallback", `could not resolve the folder ${projectDir} (${start.error})`);
+  const dir = findProject(start.path);
   if (dir === null) return homeVoice(null);
   const setting = settingOf(() => projectText(dir, io));
   if (setting.state === "unset") return neutral("no voice set for this project");
