@@ -18,7 +18,7 @@ const TEMPLATE = join("templates", "research-library");
 // procs-sys.mjs, procs-winacl.mjs and procs-store.mjs (#232, #248): it works only because PROCS below ships to the same
 // folders, so a new home for preflight needs those three as well.
 const PREFLIGHT = ["preflight.mjs", "preflight-sys.mjs", "preflight-owner.mjs", "preflight-layout.mjs", "preflight-ci.mjs", "preflight-identity.mjs", "preflight-gh-path.mjs",
-  "preflight-output.mjs", "preflight-versions.mjs", "preflight-spawn.mjs", "automation-level.mjs", "identity-profile.mjs"];
+  "preflight-output.mjs", "preflight-record.mjs", "preflight-versions.mjs", "preflight-spawn.mjs", "automation-level.mjs", "identity-profile.mjs"];
 // The process registry ships the same way: the ask skill for agents and the hooks, the CLI for npx onrails ps.
 const PROCS = ["procs.mjs", "procs-sys.mjs", "procs-winacl.mjs", "procs-store.mjs", "procs-path.mjs", "procs-records.mjs", "procs-stop.mjs", "procs-hooks.mjs"];
 /** Each copy as [master, copy], both relative to the repo. */
