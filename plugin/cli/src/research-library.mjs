@@ -176,14 +176,47 @@ export function checkPrivate(repo, { run = startTool } = {}) {
 export const PERSONAL_KEYS = ["library", "library_path"];
 export const PERSONAL_NOTE = "set in your personal profile only";
 
-// Each line of a TOML file with the [section] it sits in. Enough for flat key = "value" lines.
+// One part of a TOML key or table name: bare, a "basic" string (with escapes) or a 'literal' one. A dotted name joins
+// parts with dots.
+const PART = /(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|[A-Za-z0-9_-]+)/.source;
+const DOTTED = `${PART}(?:\\s*\\.\\s*${PART})*`;
+const HEADER = new RegExp(`^\\s*\\[\\[?\\s*(${DOTTED})\\s*\\]\\]?\\s*(?:#.*)?$`);
+const KEY = new RegExp(`^\\s*(${DOTTED})\\s*=`);
+const VALUE = /^\s*("((?:[^"\\]|\\.)*)"|'([^']*)'|[^#\s]*)/;
+const ESCAPES = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r", '"': '"', "\\": "\\" };
+
+// A basic string's escapes decoded, so an escaped letter in a key or table name reads as that letter (#1111).
+const decodeEscapes = (text) => text.replace(/\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)/g, (raw, c) => {
+  if (c.length === 1) return ESCAPES[c] ?? raw;
+  const point = parseInt(c.slice(1), 16);
+  return point <= 0x10ffff && (point < 0xd800 || point > 0xdfff) ? String.fromCodePoint(point) : raw;
+});
+
+/** The parts of a dotted TOML name, each unquoted and decoded. */
+function nameParts(dotted) {
+  return [...dotted.matchAll(new RegExp(PART, "g"))].map(([p]) => {
+    if (p.startsWith('"')) return decodeEscapes(p.slice(1, -1));
+    return p.startsWith("'") ? p.slice(1, -1) : p;
+  });
+}
+
+// Each line of a TOML file with the [section] it sits in, its key's parts and a flat value. Lines end in \n or \r\n:
+// the \r is set aside before any match and kept for the output, so a Windows-saved profile reads the same (#1111).
 function tomlLines(toml) {
   let section = "";
   return toml.split("\n").map((line) => {
-    const header = /^\s*\[([^\]]+)\]\s*(#.*)?$/.exec(line);
-    if (header) section = header[1].trim();
-    const kv = /^\s*([A-Za-z0-9_-]+)\s*=\s*("((?:[^"\\]|\\.)*)"|'([^']*)'|[^#\s]*)/.exec(line);
-    return { line, section, key: kv?.[1], value: kv ? (kv[3] ?? kv[4] ?? kv[2]) : undefined };
+    const bare = line.endsWith("\r") ? line.slice(0, -1) : line;
+    const eol = line.slice(bare.length);
+    const header = HEADER.exec(bare);
+    if (header) section = nameParts(header[1]).join(".");
+    const kv = header ? null : KEY.exec(bare);
+    const keyPath = kv ? nameParts(kv[1]) : undefined;
+    const value = kv ? VALUE.exec(bare.slice(kv[0].length)) : null;
+    return {
+      line, eol, section, keyPath,
+      key: keyPath?.length === 1 ? keyPath[0] : undefined,
+      value: value ? (value[2] ?? value[3] ?? value[1]) : undefined,
+    };
   });
 }
 
@@ -195,20 +228,18 @@ export function personalValues(toml) {
 }
 
 // [writing] default_voice names the owner's own voice (#1111), so a copy into a project, maybe a client's, never
-// carries it. Every spelling goes: a quoted table or key, and at the top level a dotted key or an inline table.
-const WRITING_TABLE = /^(?:writing|"writing"|'writing')$/;
-const VOICE_KEY = /^\s*(?:default_voice|"default_voice"|'default_voice')\s*=/;
-const WRITING_KEY = /^\s*(?:writing|"writing"|'writing')\s*[.=]/;
+// carries it. Every spelling goes: quoted or escaped table and key names, and at the top level a dotted key or an
+// inline table.
 export const VOICE_NOTE = "default_voice: not copied from your personal profile; set it per project";
-const voiceLine = (l) => (WRITING_TABLE.test(l.section) && VOICE_KEY.test(l.line))
-  || (l.section === "" && (VOICE_KEY.test(l.line) || WRITING_KEY.test(l.line)));
+const voiceLine = (l) => l.keyPath !== undefined && ((l.section === "writing" && l.key === "default_voice")
+  || (l.section === "" && (l.key === "default_voice" || l.keyPath[0] === "writing")));
 
 /** A profile fit for a project: [research] library and library_path, [me] input (#457) and [writing] default_voice
  * (#1111) replaced by a comment. */
 export function stripPersonal(toml) {
   const personal = (l) => (l.section === "research" && PERSONAL_KEYS.includes(l.key)) || (l.section === "me" && l.key === "input");
   return tomlLines(toml)
-    .map((l) => (voiceLine(l) ? `# ${VOICE_NOTE}` : personal(l) ? `# ${l.key}: ${PERSONAL_NOTE}` : l.line))
+    .map((l) => (voiceLine(l) ? `# ${VOICE_NOTE}${l.eol}` : personal(l) ? `# ${l.key}: ${PERSONAL_NOTE}${l.eol}` : l.line))
     .join("\n");
 }
 

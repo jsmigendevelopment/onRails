@@ -11,6 +11,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `profile copy` and `init` strip personal keys from a profile saved with Windows line endings when a table header has a comment, and from key or table names written with TOML escapes (#1111).
 - The unattended identity override on Full applies only to the verified GitHub repository owner and requires `gh` on PATH to match the trusted executable (#1124).
 - The command guard requires `-q` or `--disable` first when curl could read a startup config (#1053).
 - The command guard checks curl's startup config locations and allows ordinary fetches through symlinked parent directories when the config is absent (#1053).

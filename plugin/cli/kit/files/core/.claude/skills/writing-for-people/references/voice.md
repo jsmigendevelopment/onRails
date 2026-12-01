@@ -11,9 +11,10 @@ A voice file is TOML. The kit ships one, `voices/neutral.toml`: rules only, no o
 | `docs/profile.toml` | a voice name | `~/.onrails/voices/<name>.toml` |
 | `docs/profile.toml` | `"neutral"`, or no value | the kit's `voices/neutral.toml` |
 | `docs/profile.toml` | `"home"` | the home default below. Only the owner's own projects say this, never a client's. |
-| `~/.onrails/profile.toml` | a voice name or `"neutral"` | used outside a project (no `docs/` folder), or where a project says `"home"` |
+| `~/.onrails/profile.toml` | a voice name or `"neutral"` | used outside a project, or where a project says `"home"` |
 
 - A voice name is lowercase letters, digits and `-`, up to 40 characters, starting with a letter or digit. Anything else, a voice file that is missing, or a profile it can't read gives `neutral` and one warning that names the setting.
+- The project is the nearest folder with `docs/`, from the working directory up to the git top level (or the filesystem root outside git). Outside a project means none was found. A subfolder of a client project is still that project.
 - Voice files live in `~/.onrails/voices/`, outside every repo. Nothing in a project points at a path.
 - `profile copy` and `init` never copy `default_voice` into a project. Set it there by hand.
 

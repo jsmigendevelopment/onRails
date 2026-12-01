@@ -2,8 +2,9 @@
 //   node .agents/skills/writing-for-people/scripts/resolve-voice.mjs [--json] [--project <dir>]
 // Prints "voice: <name> (<source>)" and the voice file to load. Voices live in ~/.onrails/voices/, outside every repo.
 // A project's docs/profile.toml decides: a voice name, "neutral", or "home" for the home default. A project that sets
-// nothing gets the kit's neutral voice, so a client project never writes in the owner's voice. Outside a project (no
-// docs/ folder) the home default applies. Any doubt resolves to neutral, with one stderr line that names the setting.
+// nothing gets the kit's neutral voice, so a client project never writes in the owner's voice. The project is the
+// nearest folder with docs/, from the working directory up to the git top level. Outside a project (none found) the
+// home default applies. Any doubt resolves to neutral, with one stderr line that names the setting.
 // The script never reads a voice file, so it can never print one. Dependency-free, Node 22+.
 import { accessSync, constants, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -90,15 +91,24 @@ function projectText(projectDir, io) {
   return io.read(path);
 }
 
-const inProject = (projectDir) => {
+// True when dir holds name. Anything there that can't be checked counts as there, so the home voice stays out.
+const has = (dir, name) => {
   try {
-    lstatSync(join(projectDir, "docs"));
+    lstatSync(join(dir, name));
     return true;
   } catch (error) {
-    if (error.code === "ENOENT") return false;
-    return true; // docs/ is there but can't be checked: treat it as a project, so the home voice stays out.
+    return error.code !== "ENOENT";
   }
 };
+
+/** The project folder for start: the nearest folder with docs/, walking up no further than the git top level (a
+ * folder with .git) or the filesystem root. null when there is none. */
+export function findProject(start) {
+  for (let dir = start; ; dir = dirname(dir)) {
+    if (has(dir, "docs")) return dir;
+    if (has(dir, ".git") || dirname(dir) === dir) return null;
+  }
+}
 
 // A profile's setting. A read failure is "bad", with the reason: an error code, never the file's contents.
 function settingOf(read) {
@@ -117,9 +127,9 @@ const refusal = (label, setting, allowed) => (setting.unreadable
 const NAME = "a voice name (a-z, 0-9 and -, up to 40 characters)";
 
 /**
- * The voice for projectDir: { voice, path, source, warnings }. home: the folder that holds .onrails (the user's home
- * by default). io.read is the one way a profile is opened; tests pass a recorder. Voice files are only checked to
- * exist and be readable, never opened.
+ * The voice for the project at or above projectDir (findProject): { voice, path, source, warnings }. home: the folder
+ * that holds .onrails (the user's home by default). io.read is the one way a profile is opened; tests pass a recorder.
+ * Voice files are only checked to exist and be readable, never opened.
  */
 export function resolveVoice({ projectDir = ".", home = homedir(), io = { read: (p) => readFileSync(p, "utf8") } } = {}) {
   const profile = personalProfilePath(home);
@@ -148,8 +158,8 @@ export function resolveVoice({ projectDir = ".", home = homedir(), io = { read: 
     if (setting.value === "neutral") return neutral(homeLabel);
     return named(setting.value, via ? `home, via ${via}` : `home, ${homeLabel}`, label);
   };
-  const dir = resolve(projectDir);
-  if (!inProject(dir)) return homeVoice(null);
+  const dir = findProject(resolve(projectDir));
+  if (dir === null) return homeVoice(null);
   const setting = settingOf(() => projectText(dir, io));
   if (setting.state === "unset") return neutral("no voice set for this project");
   if (setting.state === "bad" || !valid(setting.value, true)) return neutral("fallback", refusal("docs/profile.toml", setting, `${NAME}, "neutral" or "home"`));

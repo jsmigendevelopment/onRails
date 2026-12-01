@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { NEUTRAL, readVoiceSetting, resolveVoice } from "../../.agents/skills/writing-for-people/scripts/resolve-voice.mjs";
+import { findProject, NEUTRAL, readVoiceSetting, resolveVoice } from "../../.agents/skills/writing-for-people/scripts/resolve-voice.mjs";
 import { spawnSync } from "./child.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 
@@ -27,6 +27,14 @@ function makeProject(toml) {
   const dir = tmp("onrails-proj-");
   mkdirSync(join(dir, "docs"));
   if (toml !== null) put(dir, "docs/profile.toml", toml);
+  return dir;
+}
+
+/** A temp folder outside any project: a git top level with no docs/, so the walk up stops there and never reaches a
+ * docs/ folder higher up on the machine running the tests. */
+function outsideProject() {
+  const dir = tmp("onrails-cwd-");
+  mkdirSync(join(dir, ".git"));
   return dir;
 }
 
@@ -108,7 +116,7 @@ test("AC-1111-6: WHEN a project or home value is a path, upper case, empty or no
     assert.equal(fromProject.path, NEUTRAL);
     assert.equal(fromProject.warnings.length, 1);
     assert.deepEqual(fromProject.opened, [resolve(project, "docs", "profile.toml")]);
-    const outside = tmp("onrails-cwd-");
+    const outside = outsideProject();
     const fromHome = resolveRecorded(outside, home);
     assert.equal(fromHome.voice, "neutral", `home ${bad}`);
     assert.equal(fromHome.warnings.length, 1);
@@ -131,7 +139,7 @@ test("AC-1111-7: WHEN the value is not a valid slug, \"neutral\" or \"home\" THE
     assert.match(r.warnings[0], /default_voice in docs\/profile\.toml/);
   }
   // At home, "home" is not a value either, and the forty-character limit holds.
-  assert.equal(resolveVoice({ projectDir: tmp(), home: makeHome(voiceToml('"home"'), ["home"]) }).voice, "neutral");
+  assert.equal(resolveVoice({ projectDir: outsideProject(), home: makeHome(voiceToml('"home"'), ["home"]) }).voice, "neutral");
   assert.equal(resolveVoice({ projectDir: makeProject(voiceToml(`"${long.slice(0, 40)}"`)), home }).voice, long.slice(0, 40));
 });
 
@@ -158,20 +166,20 @@ test("AC-1111-7: WHEN [writing] default_voice is set twice, in [[writing]], [wri
 
 test("AC-1111-9: WHEN there is no docs/ folder and home sets voice a THEN the voice is a", () => {
   const home = makeHome(voiceToml('"a"'), ["a"]);
-  const r = run(tmp("onrails-cwd-"), home);
+  const r = run(outsideProject(), home);
   assert.equal(r.out, `voice: a (home, ~/.onrails/profile.toml)\n${voicePath(home, "a")}\n`);
   // The home folder from before the rename to onRails works while it is the only one.
   const legacy = tmp("onrails-home-");
   put(legacy, ".ai-dev-workflow/profile.toml", voiceToml('"a"'));
   put(legacy, ".ai-dev-workflow/voices/a.toml", "[voice]\n");
-  const old = resolveVoice({ projectDir: tmp(), home: legacy });
+  const old = resolveVoice({ projectDir: outsideProject(), home: legacy });
   assert.equal(old.path, join(legacy, ".ai-dev-workflow", "voices", "a.toml"));
   assert.equal(old.source, "home, ~/.ai-dev-workflow/profile.toml");
 });
 
 test("AC-1111-10: WHEN --json is passed THEN stdout is one JSON object with voice, path, source and warnings, and no voice line", () => {
   const home = makeHome(voiceToml('"a"'), ["a"]);
-  for (const [project, voice] of [[makeProject(voiceToml('"home"')), "a"], [makeProject(voiceToml('"zz"')), "neutral"], [tmp(), "a"]]) {
+  for (const [project, voice] of [[makeProject(voiceToml('"home"')), "a"], [makeProject(voiceToml('"zz"')), "neutral"], [outsideProject(), "a"]]) {
     const r = run(project, home, ["--json"]);
     assert.equal(r.code, 0);
     const parsed = JSON.parse(r.out);
@@ -185,10 +193,10 @@ test("AC-1111-10: WHEN --json is passed THEN stdout is one JSON object with voic
 
 test("AC-1111-11: WHEN HOME and USERPROFILE point to a temp folder THEN the script reads that home and no other", () => {
   const home = makeHome(voiceToml('"a"'), ["a"]);
-  const r = run(tmp("onrails-cwd-"), home, ["--json"]);
+  const r = run(outsideProject(), home, ["--json"]);
   assert.equal(JSON.parse(r.out).path, voicePath(home, "a"));
   const empty = tmp("onrails-home-");
-  assert.equal(JSON.parse(run(tmp("onrails-cwd-"), empty, ["--json"]).out).source, "no voice set");
+  assert.equal(JSON.parse(run(outsideProject(), empty, ["--json"]).out).source, "no voice set");
 });
 
 test("AC-1111-threat: WHEN a cloned repo's docs/ or docs/profile.toml is a link to the reader's home profile THEN the voice is neutral", (t) => {
@@ -222,4 +230,27 @@ test("AC-1111-12: WHEN step 2 of writing-for-people is read THEN it runs the scr
   assert.match(step, /^\*\*Load the voice\.\*\* First run `node \.agents\/skills\/writing-for-people\/scripts\/resolve-voice\.mjs`/);
   assert.match(step, /Open only that file/);
   assert.match(step, /client[^\n]*default_voice[^\n]*Never `"home"`/);
+});
+
+test("AC-1111-9: WHEN the script runs from <project>/src/deep in a client project with no [writing] THEN the voice is neutral", () => {
+  const home = makeHome(voiceToml('"a"'), ["a"]);
+  const project = makeProject('[me]\nname = "client"\n');
+  mkdirSync(join(project, "src", "deep"), { recursive: true });
+  const r = run(join(project, "src", "deep"), home);
+  assert.equal(r.out, `voice: neutral (no voice set for this project)\n${NEUTRAL}\n`);
+  assert.equal(resolveVoice({ projectDir: join(project, "src"), home }).voice, "neutral");
+  // The project's own setting is found from below too.
+  put(project, "docs/profile.toml", voiceToml('"home"'));
+  assert.equal(resolveVoice({ projectDir: join(project, "src", "deep"), home }).voice, "a");
+});
+
+test("AC-1111-9: WHEN the walk up meets the git top level before any docs/ THEN it stops there and the home default applies", () => {
+  const home = makeHome(voiceToml('"a"'), ["a"]);
+  const outer = makeProject(null);
+  const repo = join(outer, "repo");
+  mkdirSync(join(repo, ".git"), { recursive: true });
+  mkdirSync(join(repo, "src"));
+  assert.equal(findProject(join(repo, "src")), null);
+  assert.equal(resolveVoice({ projectDir: join(repo, "src"), home }).voice, "a");
+  assert.equal(findProject(join(outer, "x", "y")), outer);
 });

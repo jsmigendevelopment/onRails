@@ -51,3 +51,33 @@ test("AC-1111-8: WHEN default_voice is spelled with a quoted table or key, a dot
     assert.equal(resolveVoice({ projectDir: dir, home: tmp("onrails-home-") }).voice, "neutral");
   }
 });
+
+test("AC-1111-8: WHEN a CRLF home profile has [writing] # comment THEN copyProfileIfMissing writes a project that resolves to neutral", () => {
+  const home = tmp("onrails-home-");
+  put(home, ".onrails/profile.toml", '[me]\r\nname = "x"\r\n[writing] # my voice\r\ndefault_voice = "a"\r\nlanguage = "en"\r\n');
+  put(home, ".onrails/voices/a.toml", "[voice]\n");
+  const dir = tmp("onrails-proj-");
+  assert.equal(copyProfileIfMissing(dir, { home }), true);
+  const text = read(dir, "docs/profile.toml");
+  assert.equal(text, `[me]\r\nname = "x"\r\n[writing] # my voice\r\n${NOTE}\r\nlanguage = "en"\r\n`);
+  assert.equal(readVoiceSetting(text).state, "unset");
+  assert.equal(resolveVoice({ projectDir: dir, home }).voice, "neutral");
+});
+
+test("AC-1111-8: WHEN a CRLF profile has [research] # comment and [me] # comment THEN library, library_path and input are commented out", () => {
+  const toml = '[research] # mine\r\nlibrary = "me/lib"\r\nlibrary_path = "/home/me/lib"\r\noffered = true\r\n[me] # me\r\ninput = "voice"\r\n';
+  assert.equal(stripPersonal(toml), "[research] # mine\r\n# library: set in your personal profile only\r\n# library_path: set in your personal profile only\r\noffered = true\r\n[me] # me\r\n# input: set in your personal profile only\r\n");
+});
+
+test("AC-1111-8: WHEN the key or the table name is written with a TOML escape THEN the copy comments it out like the plain spelling", () => {
+  const B = String.fromCharCode(92);
+  const spellings = [
+    `[writing]\n"default${B}u005fvoice" = "a"\n`,
+    `["writ${B}u0069ng"]\ndefault_voice = "a"\n`,
+    `["writ${B}U00000069ng"]\n"default${B}u005Fvoice" = "a"\n`,
+  ];
+  for (const toml of spellings) {
+    const lines = stripPersonal(toml).split("\n");
+    assert.equal(lines[1], NOTE, toml);
+  }
+});
