@@ -1,5 +1,6 @@
 import { closeSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
 
@@ -11,7 +12,9 @@ const stdoutPath = join(hookFiles, "stdout");
 const stderrPath = join(hookFiles, "stderr");
 
 export function preloadOption(source) {
-  return `--import=data:text/javascript,${encodeURIComponent(source)}`;
+  const path = join(tmp("onrails-curl-preload-"), "preload.mjs");
+  writeFileSync(path, source);
+  return `--import=${pathToFileURL(path).href}`;
 }
 
 const passwdHome = realpathSync(tmp("onrails-passwd-home-"));
