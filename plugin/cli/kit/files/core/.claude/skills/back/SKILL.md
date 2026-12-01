@@ -39,7 +39,7 @@ Works the same in a brand-new thread or one that's been running all night. **Reb
      - `suggest`: only the line. A major version (`fyi` is true) also goes out as an ℹ️ FYI through `ask`. Below Full, or with `[updates] on_full = "suggest"`, the person runs `/update` when they choose.
      - `none`: nothing is behind.
 
-4. **Who else is working?** Look for claims and branches from sessions that weren't yours, and the board's other threads. Below Full, then ask: *"Is anyone else, or any other agent, working on this repo right now?"* On Full, don't ask: state what you found in the report (*"No other sessions: no claims or branches but mine"*, or each one). Include any other active sessions you find in the `docs/state.md` edits you hand off for a pull request in step 9.
+4. **Who else is working?** Look for claims and branches from sessions that weren't yours, and the board's other threads. Below Full, then ask: *"Is anyone else, or any other agent, working on this repo right now?"* On Full, don't ask: state what you found in the report (*"No other sessions: no claims or branches but mine"*, or each one). Include any other active sessions you find in the `docs/state.md` edits you hand off for a pull request in step 9. When none are active, write *No other active sessions* there and replace any stale session list.
 
 5. **Report, sized to the time away.** After a short break, 3 lines. After a night, at most 10 lines: counts plus the top three in each, with links to the rest.
    - **To try:** the "To try" list in `docs/state.md`, newest first: what to do and what they'll see, with the test link.

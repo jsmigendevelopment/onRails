@@ -1,0 +1,217 @@
+import assert from "node:assert/strict";
+import fs, { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, renameSync, symlinkSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { basename, dirname, join } from "node:path";
+import { test } from "node:test";
+import { fixture, links, seeded } from "./back-preflight-fixture.mjs";
+import { put, read } from "./helpers.mjs";
+
+async function withFsHook(method, hook, body) {
+  const original = fs[method];
+  fs[method] = (...args) => hook(original, ...args);
+  syncBuiltinESMExports();
+  try {
+    return await body();
+  } finally {
+    fs[method] = original;
+    syncBuiltinESMExports();
+  }
+}
+
+function swapCache({ root, cache, dir, name, git }, content) {
+  put(dir, `docs/${name}`, content);
+  git(dir, "add", `docs/${name}`);
+  const held = join(root, "held-cache");
+  return {
+    held,
+    swap() {
+      renameSync(cache, held);
+      symlinkSync(join(dir, "docs"), cache, "dir");
+    },
+  };
+}
+
+test("AC-1132-2: a cache link into main or another worktree is ignored for reads and writes", links, async (t) => {
+  for (const linked of [false, true]) {
+    await t.test(linked ? "another worktree" : "the current checkout", async () => {
+      const { root, dir, cache, git, run } = fixture();
+      const checkout = linked ? join(root, "other") : dir;
+      if (linked) {
+        git(dir, "worktree", "add", "--quiet", "--detach", checkout);
+      }
+      assert.equal((await run()).code, 0);
+      const [record] = readdirSync(cache);
+      renameSync(cache, join(checkout, "cache"));
+      git(checkout, "add", "cache");
+      symlinkSync(join(checkout, "cache"), cache, "dir");
+
+      const withPassingRecord = await run();
+      assert.ok(withPassingRecord.calls.length, withPassingRecord.output);
+      put(checkout, `cache/${record}`, "tracked sentinel\n");
+      git(checkout, "add", "cache");
+      const withStaleRecord = await run();
+      assert.ok(withStaleRecord.calls.length);
+      assert.equal(git(checkout, "diff", "--name-only"), "");
+      assert.equal(read(checkout, `cache/${record}`), "tracked sentinel\n");
+      assert.deepEqual(readdirSync(join(checkout, "cache")), [record]);
+      assert.ok(lstatSync(cache).isSymbolicLink());
+    });
+  }
+});
+
+test("AC-1132-2: a cache directory swapped before the read cannot supply a hit", links, async () => {
+  const example = await seeded();
+  const { dir, cache, file, name, record, run } = example;
+  const { swap } = swapCache(example, record);
+  const result = await withFsHook("openSync", (open, path, flags, ...rest) => {
+    const fd = open(path, flags, ...rest);
+    if (typeof path === "string" && basename(path) === basename(file)) swap();
+    return fd;
+  }, run);
+  assert.ok(lstatSync(cache).isSymbolicLink(), "the cache was swapped");
+  assert.ok(result.calls.length, result.output);
+  assert.equal(read(dir, `docs/${name}`), record);
+});
+
+test("AC-1132-2: a cache directory swapped after writing the temp file cannot receive the record", links, async () => {
+  const example = await seeded();
+  const { dir, cache, name, record, git, run } = example;
+  const { held, swap } = swapCache(example, "tracked sentinel\n");
+  const result = await withFsHook("writeFileSync", (write, file, data, ...rest) => {
+    write(file, data, ...rest);
+    if (typeof file !== "number" || data !== record) return;
+    // Give the redirected path a source with the same name, so a misplaced rename would succeed.
+    const temp = readdirSync(cache).find((entry) => entry.startsWith(".write-"));
+    write(join(dir, "docs", temp), "alternate source\n");
+    swap();
+  }, () => run({ flags: ["--record-local"] }));
+  assert.ok(lstatSync(cache).isSymbolicLink(), "the cache was swapped");
+  assert.equal(result.code, 0, result.output);
+  assert.equal(git(dir, "diff", "--name-only"), "");
+  assert.equal(read(dir, `docs/${name}`), "tracked sentinel\n");
+  assert.equal(read(held, name), record);
+});
+
+test("AC-1132-2: a cache directory swapped after rename loses the new record", {
+  skip: process.platform !== "linux" && "Linux directory descriptor fixture",
+}, async () => {
+  const example = await seeded();
+  const { dir, cache, name, run } = example;
+  const { held, swap } = swapCache(example, "tracked sentinel\n");
+  const result = await withFsHook("renameSync", (rename, from, to) => {
+    rename(from, to);
+    if (basename(to) === name) swap();
+  }, () => run({ flags: ["--record-local"] }));
+  assert.ok(lstatSync(cache).isSymbolicLink(), "the cache was swapped");
+  assert.equal(result.code, 0, result.output);
+  assert.deepEqual(readdirSync(held), []);
+  assert.equal(read(dir, `docs/${name}`), "tracked sentinel\n");
+});
+
+test("a local record with malformed UTF-8 after its fingerprint is a cache miss", async () => {
+  const { cache, name, record, run } = await seeded();
+  put(cache, name, Buffer.concat([Buffer.from(record.trimEnd()), Buffer.from([0xff, 0x0a])]));
+  const result = await run();
+  assert.ok(result.calls.length, result.output);
+  assert.equal(read(cache, name), record);
+});
+
+test("a short first read cannot hide invalid UTF-8 after a passing record", async () => {
+  const { cache, name, record, run } = await seeded();
+  put(cache, name, Buffer.concat([Buffer.from(record), Buffer.from([0xff])]));
+  let reads = 0;
+  const result = await withFsHook("readSync", (readBytes, fd, buffer, offset = 0, length = buffer.length, position = null) => {
+    const count = reads++ === 0 ? Buffer.byteLength(record) : length;
+    return readBytes(fd, buffer, offset, count, position);
+  }, run);
+  assert.ok(reads > 1, "the reader must check beyond the first read");
+  assert.ok(result.calls.length, result.output);
+  assert.equal(read(cache, name), record);
+});
+
+test("EOF before the cache file's reported size is a miss", async () => {
+  const { cache, name, record, run } = await seeded();
+  put(cache, name, record + "unread data");
+  let short = false;
+  const result = await withFsHook("readSync", (readBytes, fd, buffer, offset = 0, _length, position = null) => {
+    if (short) return 0;
+    short = true;
+    return readBytes(fd, buffer, offset, Buffer.byteLength(record), position);
+  }, run);
+  assert.equal(short, true);
+  assert.ok(result.calls.length, result.output);
+  assert.equal(read(cache, name), record);
+});
+
+test("a home folder inside the checkout does not get a preflight directory", async () => {
+  const { dir, run } = fixture();
+  assert.ok((await run({ system: { home: dir } })).calls.length);
+  assert.equal(existsSync(join(dir, ".onrails")), false);
+});
+
+test("a symlink as the .onrails parent is ignored", links, async () => {
+  const { dir, cache, name, record, run } = await seeded();
+  renameSync(dirname(cache), join(dir, "redirect"));
+  symlinkSync(join(dir, "redirect"), dirname(cache), "dir");
+  assert.ok((await run()).calls.length);
+  assert.equal(read(dir, `redirect/preflight/${name}`), record);
+});
+
+test("a dangling cache-directory link is left alone", links, async () => {
+  const { dir, home, cache, run } = fixture();
+  mkdirSync(join(home, ".onrails"));
+  const missing = join(dir, "missing");
+  symlinkSync(missing, cache, "dir");
+  assert.ok((await run()).calls.length);
+  assert.equal(existsSync(missing), false);
+  assert.ok(lstatSync(cache).isSymbolicLink());
+});
+
+test("a record-file symlink is neither used for a hit nor replaced", links, async () => {
+  const { dir, file, record, run } = await seeded();
+  const target = join(dir, "tracked-record");
+  renameSync(file, target);
+  symlinkSync(target, file, "file");
+  assert.ok((await run()).calls.length);
+  assert.equal(read(dir, "tracked-record"), record);
+  assert.ok(lstatSync(file).isSymbolicLink());
+});
+
+test("a record hard-linked into the checkout is neither reused nor replaced", async () => {
+  const { dir, file, record, run } = await seeded();
+  const target = join(dir, "tracked-record");
+  linkSync(file, target);
+  assert.ok((await run()).calls.length);
+  assert.equal(lstatSync(file).nlink, 2);
+  assert.equal(read(dir, "tracked-record"), record);
+});
+
+test("an oversized cache file cannot supply a passing record", async () => {
+  const { cache, name, record, run } = await seeded();
+  put(cache, name, record + "x".repeat(1_600_000));
+  assert.ok((await run()).calls.length);
+  assert.equal(read(cache, name), record);
+});
+
+test("a cache redirected while the probes run cannot change a checkout", links, async () => {
+  const { dir, cache, run } = fixture();
+  put(dir, "redirect/tracked", "sentinel\n");
+  mkdirSync(dirname(cache));
+  const loopback = async () => {
+    symlinkSync(join(dir, "redirect"), cache, "dir");
+    return { ok: true, detail: "ok" };
+  };
+  assert.ok((await run({ system: { loopback } })).calls.length);
+  assert.deepEqual(readdirSync(join(dir, "redirect")), ["tracked"]);
+  assert.equal(read(dir, "redirect/tracked"), "sentinel\n");
+});
+
+test("concurrent passes leave one complete cache record", async () => {
+  const { cache, run } = fixture();
+  const results = await Promise.all([run(), run()]);
+  assert.ok(results.every(({ code, calls }) => code === 0 && calls.length > 0));
+  const names = readdirSync(cache);
+  assert.equal(names.length, 1);
+  assert.match(read(cache, names[0]), /^- \*\*Environment:\*\* ok · checked.*\n$/);
+  assert.match((await run()).output, /Skipped the probes/);
+});

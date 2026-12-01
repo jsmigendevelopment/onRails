@@ -14,24 +14,25 @@ const entry = (path) => lstatSync(path, { bigint: true, throwIfNoEntry: false })
 const regular = (stat) => stat?.isFile() && stat.nlink === 1n;
 const sameEntry = (current, saved) => current?.dev === saved.dev && current.ino === saved.ino && saved.ino !== 0n;
 
-/** Disable hooks for every local-mode Git probe, or skip Git if no empty folder can be made. */
+/** Disable hooks for every local-mode Git probe. */
 export function localGitProbes(sys, base) {
   let hooksPath = null;
   try {
     // Keep hooks separate from the working directory of the other probes.
     if (base) hooksPath = mkdtempSync(join(base, "no-hooks-"));
   } catch {
-    // No safe place for Git to look for hooks.
+    // Fall back to the null device if we cannot make an empty directory.
   }
+  hooksPath ??= sys.platform === "win32" ? "NUL" : "/dev/null";
   const setting = `core.hooksPath=${hooksPath}`;
   return {
     hooksPath,
     sys: {
       ...sys,
       run: (cmd, args, opts) => cmd !== "git" ? sys.run(cmd, args, opts)
-        : hooksPath ? sys.run(cmd, args, { ...opts, config: [setting] }) : null,
+        : sys.run(cmd, args, { ...opts, config: [setting] }),
       identity: (cmd, args, cwd) => cmd !== "git" ? sys.identity?.(cmd, args, cwd)
-        : hooksPath ? sys.identity?.(cmd, ["-c", setting, ...args], cwd) : null,
+        : sys.identity?.(cmd, ["-c", setting, ...args], cwd),
     },
   };
 }
@@ -99,8 +100,13 @@ function readLine(file) {
     const opened = fstatSync(fd, { bigint: true });
     if (!regular(opened) || opened.dev !== before.dev || opened.ino !== before.ino || opened.size > LIMIT) return "";
     const data = Buffer.alloc(LIMIT + 1);
-    const size = readSync(fd, data);
-    return size <= LIMIT ? UTF8.decode(data.subarray(0, size)) : "";
+    let size = 0;
+    while (size < data.length) {
+      const bytes = readSync(fd, data, size, data.length - size, null);
+      if (bytes === 0) return BigInt(size) === opened.size ? UTF8.decode(data.subarray(0, size)) : "";
+      size += bytes;
+    }
+    return ""; // Reading the extra byte proves the record exceeds the cap.
   } catch {
     return "";
   } finally {

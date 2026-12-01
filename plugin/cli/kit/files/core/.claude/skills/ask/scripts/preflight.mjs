@@ -69,8 +69,7 @@ function checkRepo(dir, tool) {
 
 async function checkGit(dir, tool, sys, safe) {
   if (safe.closed) return { status: "limited", detail: CLOSED };
-  if (!safe.hooks) return { status: "limited", detail: "no empty hooks folder that only this user can write could be made"
-    + (safe.local ? "" : ", so it's checked after the repo is read") };
+  if (!safe.hooks) return { status: "limited", detail: "no empty hooks folder that only this user can write could be made, so it's checked after the repo is read" };
   const git = (args) => sys.run("git", args, { cwd: dir, ...safe.git });
   const top = await git(["rev-parse", "--show-toplevel"]);
   if (!top) return safe.unread ? { status: "limited", detail: UNREAD("git") } : { status: "blocked", detail: "git isn't installed", ladder: ladder("git", tool) };
@@ -199,7 +198,7 @@ export async function probe(dir, sys = realSys(), given = {}, { bases, recordLoc
     if (localGit) sys = localGit.sys;
     const hooksPath = localGit ? localGit.hooksPath : temps.hooks ?? (sys.platform === "win32" ? null : "/dev/null");
     const hooks = hooksPath ? [`core.hooksPath=${hooksPath}`] : [];
-    const safe = { read, away, path, local: recordLocal, hooks: Boolean(hooksPath) || (!recordLocal && read),
+    const safe = { read, away, path, hooks: read || Boolean(hooksPath),
       closed: !read && !layout, unread: unread.count > 0, git: read ? {} : { config: hooks, env: path } };
     const loop = await sys.loopback();
     const go = goMod && await checkGo(dir, tool, sys, goMod, safe);
@@ -277,8 +276,12 @@ export async function main(argv, { sys = realSys(), log = console.log, bases } =
   }
   const report = await probe(dir, sys, given, { bases, recordLocal: Boolean(local) });
   log(flags.has("--json") ? JSON.stringify(report, null, 2) : render(report));
-  if (local) local.write(recordLine(report));
-  else if (flags.has("--record")) {
+  if (local) {
+    // A limited Git row can still give an overall ok report, but it cannot justify skipping future probes.
+    if (!report.ok || report.results.some(({ id, status }) => id === "git" && status === "ok")) {
+      local.write(recordLine(report));
+    }
+  } else if (flags.has("--record")) {
     if (state === null) flags.has("--json") || log("No docs/state.md yet: not recorded. Run it with --record again once the state file exists.");
     else writeFileSync(statePath, withRecord(state, recordLine(report)));
   }
