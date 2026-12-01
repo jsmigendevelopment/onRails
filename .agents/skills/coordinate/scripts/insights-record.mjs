@@ -73,6 +73,8 @@ export const KINDS = {
   merge: { conflicted: list() },
   rollback: { why: str(), place: str(true, ["test", "production"]) },
   block: { check: str(), rung: str() },
+  // Read-only (decision 1098-1): an old wait at a plan's limit. validate() accepts it; writeProblems refuses a new one.
+  usage: { limit: str(), waited_minutes: num() },
   gate: { pass: str(), issues_done: int(), hours_to_ready: num() },
   note: {
     kind_of: str(true, ["went-right", "went-wrong", "look-again"]), belongs: str(true, ["project", "kit", "tool"]),
@@ -260,6 +262,7 @@ const REVIEW_JOB = /^review-/;
 export function writeProblems(record) {
   if (!record || typeof record !== "object" || record.source === "board") return [];
   const errors = RETIRED.filter((name) => record[name] !== undefined).map((name) => `${name}: no longer written (decision 1098-1)`);
+  if (record.kind === "usage") errors.push("kind: usage is no longer written (decision 1098-1)");
   const review = record.kind === "job" && typeof record.job === "string" && REVIEW_JOB.test(record.job);
   if ((record.kind === "review" || record.kind === "check" || review) && typeof record.sha !== "string") {
     errors.push(`sha: required on a ${review ? "review job" : record.kind} record (sha=<the full 40-character sha of the commit you ${record.kind === "check" ? "checked" : "reviewed"}>); the merge step finds the record by it`);

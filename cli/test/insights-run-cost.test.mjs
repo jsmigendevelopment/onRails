@@ -124,6 +124,7 @@ test("AC-380-1: WHEN a builder or reviewer run ends THEN its skill's command rec
     assert.deepEqual(validate(record), [], `${name}: ${cmd}`);
     assert.doesNotMatch(cmd, /usage_/, name);
   }
+  assert.match(skill("build"), /never estimate/i);
 });
 
 test("AC-380-1: WHEN a run sends work back THEN its skill names the reason, and that record validates", () => {

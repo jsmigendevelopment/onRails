@@ -78,7 +78,7 @@ A builder's finish record and each reviewer's job line carry what the run was: d
 | `infra` | `qa` when the preview or browser wouldn't run; `build` when it stopped on the machine, a tool or a service |
 | `process` | `build`, when a rule or a gate stopped it |
 
-Records from before #380 have none of these fields and stay valid. Records from before #1098 may hold `usage_before`, `usage_after`, `usage_from` and their window fields: they stay valid, nothing reads them, and the writer refuses them (decision 1098-1).
+Records from before #380 have none of these fields and stay valid. Records from before #1098 may hold `usage_before`, `usage_after`, `usage_from` and their window fields: they stay valid, nothing reads them, and the writer refuses them (decision 1098-1). So does an old record of kind `usage`.
 
 ## A pull request's size (#427)
 

@@ -7,13 +7,16 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { validate } from "../src/insights-record.mjs";
+import { validate, writeProblems } from "../src/insights-record.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
-const SCANNED = [".agents/skills", ".claude/skills", ".claude/hooks", "plugin/skills", "plugin/cli/kit/files", "plugin/cli/src", "guide", "templates",
-  "scripts", "cli/src", "cli/bin", "AGENTS.md", "README.md", "cli/README.md", "cli/CLI.md", "docs/state.md", "docs/skills-map.md"];
-const TEXT = /\.(?:md|mjs|js|ts|toml|json|txt)$/;
+const SCANNED = [".agents/skills", ".claude/skills", ".claude/hooks", ".codex", "plugin/skills", "plugin/cli/kit/files", "plugin/cli/src", "plugin/cli/bin",
+  "guide", "templates", "scripts", "cli/src", "cli/bin", "AGENTS.md", "README.md", "cli/README.md", "cli/CLI.md", "docs/state.md", "docs/skills-map.md",
+  "docs/release-notes"];
+const TEXT = /\.(?:md|mjs|js|ts|toml|json|txt|rules)$/;
+// An app's own feature, not the person's model usage: the API-service preset plans a slice for its users' usage limits.
+const APP_FEATURE = [/(?:^|\/)idea\/presets\/api-service\.md$/];
 
 // Each phrase names a stop, a wait, an ask or a report tied to model usage or a subscription limit. App features
 // (an API service's usage limits, a host's free tier) and other services' rate limits don't match.
@@ -21,7 +24,7 @@ const BRAKES = [
   /\b(?:at|hits?) (?:a|its|the) usage limit\b/i, /usage-limit/i, /usage limit (?:warning|reset)/i, /rate_limit_event/, /Checking usage/i,
   /\bchecks? usage\b/i, /\bextra usage\b/i, /\bpaid overage\b/i, /tokens per merged issue/i, /share of the limit/i, /weekly usage/i,
   /`\/usage`/, /\busage %/i, /\bby usage\b/i, /wait(?:s|ing)? for (?:the|its) reset/i, /burns your limits/i, /most limited/i, /\ba limit hit\b/i,
-  /rate_limit_info/, /rateLimitType|resetsAt/, /plan usage/i, /usage (?:reading|percentage|window)/i, /\busage_(?:before|after|from|window_\w+|resets_\w+)=/,
+  /\busage limits?\b/i, /rate_limit_info/, /rateLimitType|resetsAt/, /plan usage/i, /usage (?:reading|percentage|window)/i, /\busage_(?:before|after|from|window_\w+|resets_\w+)=/,
 ];
 
 function files(path) {
@@ -34,7 +37,7 @@ function files(path) {
 test("AC-1098-1, AC-1098-4, AC-1097-1: WHEN the kit's skills, scripts, templates and docs are searched THEN no instruction or code refers to usage limits, usage percentages or a usage reset", () => {
   const found = [];
   for (const file of SCANNED.flatMap(files)) {
-    if (file.endsWith("no-usage-brakes.test.mjs")) continue;
+    if (file.endsWith("no-usage-brakes.test.mjs") || APP_FEATURE.some((re) => re.test(file))) continue;
     read(file).split("\n").forEach((line, i) => {
       for (const brake of BRAKES) if (brake.test(line)) found.push(`${file}:${i + 1}: ${brake}`);
     });
@@ -58,9 +61,10 @@ test("AC-1098-2: WHEN the routing skill is read THEN model tiers, efforts and es
   assert.match(read(".agents/skills/routing/references/accounts.md"), /Each app has a home account/);
 });
 
-test("AC-1098-3: WHEN a usage record is validated THEN the writer refuses its kind", () => {
-  const record = { v: 1, kind: "usage", at: "2026-12-01T10:00:00.000Z", issue: null, pr: null, sha: null, job: null, tool: null, limit: "weekly", waited_minutes: 90 };
-  assert.match(validate(record).join("\n"), /^kind: must be one of /m);
+test("AC-1098-3: WHEN a usage record is checked THEN an old one still reads, and the writer refuses a new one", () => {
+  const record = { v: 1, kind: "usage", at: "2026-12-01T10:00:00.000Z", issue: null, pr: null, sha: null, job: null, tool: null, model: "unknown", effort: "unknown", limit: "weekly", waited_minutes: 90 };
+  assert.deepEqual(validate(record), []);
+  assert.deepEqual(writeProblems(record), ["kind: usage is no longer written (decision 1098-1)"]);
 });
 
 test("AC-1098-6: WHEN GitHub's API is rate-limited THEN the loop still goes to local mode with an FYI and the reset time", () => {

@@ -204,6 +204,16 @@ test("AC-206-6: WHEN the test reads afk THEN its hard stop cancels the superviso
   assert.match(stop, /`timer\.mjs supervisor-cancelled`/);
 });
 
+test("AC-206-6: WHEN the test reads afk and the account rules THEN no line moves work to another account", () => {
+  // #1098 removed afk's step 2 (a usage limit waits for a one-shot on the same account); the account half stays.
+  // Every sentence that moves, switches, spreads or hands work to another account says never or don't.
+  const MOVES = /\b(?:move|moves|moving|switch|switches|spread|spreads|fall back|falls back|send|sends|hand|hands|rotate|rotates)\b[^.]*\b(?:another|other|a different|the next|a second) (?:Claude )?account\b/i;
+  const files = [".agents/skills/afk/SKILL.md", ".agents/skills/routing/SKILL.md", ".agents/skills/routing/references/accounts.md", "README.md"];
+  const moving = files.flatMap((file) => sentences(read(file)).filter((s) => MOVES.test(s)).map((s) => [file, s]));
+  assert.ok(moving.length >= 1, "the account rules still say where work never goes");
+  for (const [file, s] of moving) assert.match(s, /\b(?:never|don't|do not|not)\b/i, `${file}: ${s}`);
+});
+
 test("#221 must 1: the supervisor's restart never runs /back, and says why", () => {
   const step = section(".agents/skills/coordinate/SKILL.md", "1. **One sweep timer,**", "\n2. **Pick the mode.**");
   const sup = step.slice(step.indexOf("**The supervisor**"), step.indexOf("**To stop:**"));
