@@ -24,7 +24,7 @@
       "finished": "2026-12-01",
       "brief": "briefs/fact-check-run.md",
       "disposition": "fact-check.csv",
-      "notes": "Model ID from the session system prompt; the session does not show its effort. 20 claims: 18 confirmed, 2 corrected (c21, c22), none removed. Answer and parent recommendation unchanged."
+      "notes": "Model ID from the session system prompt; the session does not show its effort. 20 claims: 16 confirmed, 4 corrected (c21, c22, and c23, c24 after PR review nits), none removed. Answer and parent recommendation unchanged."
     }
   ]
 }

@@ -21,3 +21,6 @@ f19,c19,accepted,"Confirmed: all 32 planned and 16 no-plan reference runs passed
 f20,c20,accepted,"Confirmed: the NTRS .txt download contains the page 6 results paragraph with the quoted phrase. The fact-check's web reader opened that endpoint, unlike d14's; no effect on the claim."
 f21,,accepted,"With c10 and c14 corrected, the answer still follows: both human studies show flat design-vs-code-review repair cost, the closest agent ablation favours final review, and the SWE-Manager correction only weakens it as evidence for a cheap review. The parent's targeted-pilot recommendation stands; the break-even 3/20 = 15 per 100 recomputes."
 f22,,accepted,"Privacy scan of the dossier and store found no private names, accounts, hosts, user names or local paths; the other project appears only as another project on the same loop."
+f23,c02,fixed,"Review nit on f02: the significance sentence is OCR-garbled, so c23 and the dossier now cite only the legible conclusion that find-and-fix cost was consistently low, with no statistical-significance claim."
+f24,c11,fixed,"Review nit on f11: medium effort is the Fireworks page default, not stated for the ablation; c24 and the dossier now say so."
+f25,c14,fixed,"Review nit: coverage.md option rows B and C now cite the corrected c21 instead of the superseded c14, and c23 and c24 in place of c02 and c11."

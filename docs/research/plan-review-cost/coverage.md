@@ -4,9 +4,9 @@ These cells distinguish evidence about the comparison from a measured return on 
 
 | Option | Design-origin repair effort by phase | Effect on agent output | Local review work | All-in cost at comparable defect detection in this group |
 |---|---|---|---|---|
-| A. Builder plan and independent code review | c07–c09, c17 | c11 (final-only arm), c12 (worked-input check disabled) | c04, c05, c15 | gap |
-| B. Add a cheap review on repeat or hard-to-reproduce issues | c07–c10 (indirect) | c12–c14 (indirect), gap for this subgroup | c04, c05, c18 (eligibility and attribution only) | gap |
-| C. Add the review on every issue | c02, c03, c07–c10 | c11 (closest comparator), c12–c14, c19 (different interventions) | c04–c06 | gap |
+| A. Builder plan and independent code review | c07–c09, c17 | c24 (final-only arm), c12 (worked-input check disabled) | c04, c05, c15 | gap |
+| B. Add a cheap review on repeat or hard-to-reproduce issues | c07–c10 (indirect) | c12, c13, c21 (indirect), gap for this subgroup | c04, c05, c18 (eligibility and attribution only) | gap |
+| C. Add the review on every issue | c03, c23, c07–c10 | c24 (closest comparator), c12, c13, c21, c19 (different interventions) | c04–c06 | gap |
 
 **Search boundary.** The source register contains the exact eight human-study queries h1–h8 and nine agent-study queries a1–a9. Each query string counts once, including when submitted in a batch to web search. Search URLs are replay links. Opening papers, following references and finding passages within them do not increase the count. This was a targeted search through 2026-12-01.
 
