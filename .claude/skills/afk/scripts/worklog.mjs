@@ -85,8 +85,7 @@ function log(event, note) {
 }
 
 // Presence is shared by every thread on this machine. Loops read it before each sweep.
-// Coming back from "away" records returnedAt, so /back can tell it was a real return
-// even though the prompt hook already flipped the status to "here".
+// Only /back clears an away and records returnedAt for the return announcement.
 // The only copy off this machine is the Presence tab of the [board] sheet, which the skills
 // write through the Google Sheets connector. Never the repo: presence is personal.
 function readLocal() {
@@ -218,8 +217,7 @@ const [cmd, a1, ...rest] = process.argv.slice(2);
 try {
   if (cmd === "log" && a1) log(a1, rest.join(" "));
   else if (cmd === "active") {
-    // Prompt hook: the person is here. Clear an afk, and log at most every HEARTBEAT_MIN.
-    setPresence("here");
+    // Prompts can come from other threads during an away. Only log activity here.
     const root = projectRoot();
     const cfg = settings(root);
     if (cfg.enabled) {
