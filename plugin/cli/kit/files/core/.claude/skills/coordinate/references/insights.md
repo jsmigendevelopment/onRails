@@ -48,7 +48,6 @@ Numbers (#411):
 | `merge` | **conflicted** (files) |
 | `rollback` | **why**, **place** (`test`, `production`) |
 | `block` | **check**, **rung** |
-| `usage` | **limit**, **waited_minutes** |
 | `gate` | **pass**, **issues_done**, **hours_to_ready** |
 | `note` | **kind_of** (`went-right`, `went-wrong`, `look-again`), **belongs** (`project`, `kit`, `tool`), **text**, links (record file names; required unless `went-right`) |
 
@@ -66,7 +65,7 @@ Numbers (#411):
 
 ## What a run cost (#380)
 
-A builder's finish record and each reviewer's job line carry the run's cost:
+A builder's finish record and each reviewer's job line carry the run's cost. It is data for picking the model and effort per job (`routing`), never a reason to stop, wait or slow down:
 
 - `model` and `effort`: what the session shows, else `unknown`.
 - `usage_before` and `usage_after`: the provider's usage reading as the tool shows it, at the start and at the end (for example the plan's `41%`). No reading you can see? `unknown`. Never estimate a number the tool didn't report.
@@ -109,7 +108,6 @@ insights.mjs write touch pr=40 what=sign-in minutes=5
 insights.mjs write merge pr=40 conflicted=CHANGELOG.md,docs/state.md
 insights.mjs write rollback pr=40 why="health check failed" place=test
 insights.mjs write block issue=12 check=install rung=3
-insights.mjs write usage limit=weekly waited_minutes=90
 insights.mjs write gate pass=Works issues_done=9 hours_to_ready=14.5
 insights.mjs write note issue=12 kind_of=went-wrong belongs=kit text="the preview URL was stale" links=1432-job-12-a1b2c3.json
 ```

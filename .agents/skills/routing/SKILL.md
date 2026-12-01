@@ -1,11 +1,11 @@
 ---
 name: routing
-description: Use when choosing which model, provider and effort level runs a job ("which model should do this", "what effort", "route this issue", "which account runs this") - planning, grilling, research, design, writing issues, building, reviewing, security review, coordinating, browser checks and art. Three roles (CTO, coordinator, builder) with defaults the profile can override; one table maps each job to a tier and an effort; escalates one step per verified failure, two at most. Another table says where each job runs, cloud first; accounts are a fixed split by job or project, never by usage.
+description: Use when choosing which model, provider and effort level runs a job ("which model should do this", "what effort", "route this issue", "which account runs this") - planning, grilling, research, design, writing issues, building, reviewing, security review, coordinating, browser checks and art. Three roles (CTO, coordinator, builder) with defaults the profile can override; one table maps each job to a tier and an effort; escalates one step per verified failure, two at most. Another table says where each job runs, cloud first; accounts are a fixed split by job or project, set by the person.
 ---
 
 # Routing: the right brain for each job
 
-Picking the model, provider and effort is a skill of its own. The strongest model at high effort for everything is slow and burns your limits. The cheapest model for everything ships junk.
+Picking the model, provider and effort is a skill of its own. The strongest model at high effort for everything is slow and wastes usage. The cheapest model for everything ships junk.
 
 **These tables are the routing.** The coordinator reads them for every job. Issues don't repeat it; they only note an override when one is truly needed.
 
@@ -99,7 +99,7 @@ Cloud first: `[sessions] prefer = "cloud"` in the profile. Unattended work runs 
 
 ## Rules
 
-- **Ask before using the strongest tier, once per session.** It's the most expensive and the most limited. Say which jobs you'd send to it and why, and start only on a yes.
+- **Ask before using the strongest tier, once per session.** It's the most expensive. Say which jobs you'd send to it and why, and start only on a yes.
   - **A yes covers the whole session and every CTO job in it.** Write it down at once: `- **Strongest tier:** yes · <session> · <UTC time>` in `docs/state.md` (`kickoff/decisions.md` before the repo exists). A no is written the same way. Read that line before you'd ask, and never ask again in that session.
   - **Skip the question** when `docs/profile.toml` sets `ask_before_strongest = false`. `/idea` and `npx onrails profile init` ask that once, at setup.
   - **Can't switch models in this session?** Say so once, carry on with the current model, and record the model and effort used in the plan's provenance (`docs/decisions.md`, or the grill log). Never tell the person to start a new session for a model.
@@ -109,11 +109,11 @@ Cloud first: `[sessions] prefer = "cloud"` in the profile. Unattended work runs 
 - **Spend the strongest model on thinking, not typing.** It designs and writes the issues. Cheaper models write the code from them.
 - **Change what reviewers see before you change how hard they think.** Hide the PR description, and give them a written policy and the check results. Extra effort found no more bugs in testing.
 - **Buy what you'd rather not review.** Use an auth provider instead of reviewing hand-made auth.
-- **Accounts are a fixed plan set by the person. Never move work between Claude accounts because of a limit, and never spread it across them.** Each app has a home account (`[accounts]` in the profile). When it's out, the app waits for the reset, with an ℹ️ FYI and the reset time, or sends Codex-able work to ChatGPT: non-security builds, when the person uses Codex. Providers' terms can treat moving work as account rotation, and losing the account you build with stops everything. A job for another account gets a ready-to-paste prompt, not a run here. See `references/accounts.md`.
+- **Accounts are a fixed plan set by the person. Never move work between Claude accounts, and never spread it across them.** Each app has a home account (`[accounts]` in the profile), and its jobs run there. Codex-able work may go to ChatGPT: non-security builds, when the person uses Codex. Providers' terms can treat moving work as account rotation, and losing the account you build with stops everything. A job for another account gets a ready-to-paste prompt, not a run here. See `references/accounts.md`.
 - **Re-check this table when models change.** Routing that was right last month may not be right now.
 
 ## References
 
 | File | Load when |
 |---|---|
-| `references/accounts.md` | Onboarding asks about other accounts, a job belongs to another account, or an account hits its limit. |
+| `references/accounts.md` | Onboarding asks about other accounts, or a job belongs to another account. |

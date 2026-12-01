@@ -1,13 +1,12 @@
 # Accounts: a fixed split by job or project
 
-Some people have more than one subscription account: a work one and a personal one, or a client's account for the client's project. Each account owns its own projects and jobs. The person sets the split. It never changes because of usage.
+Some people have more than one subscription account: a work one and a personal one, or a client's account for the client's project. Each account owns its own projects and jobs. The person sets the split, and it stays fixed.
 
 ## The rule
 
-- **Never rotate accounts.** Never spread, balance or move work between subscription accounts because one is near or at its usage limit. Never fall back to another account.
-- **At a limit, that account's work waits** for its reset. Say so in an ℹ️ FYI with the reset time. Keep doing work that belongs to other accounts as normal.
-- **Each app has a home account.** When it's out, the app waits. The one exception the person set: Codex-able work (non-security builds) may go to ChatGPT, when the person uses Codex. Never to a second Claude account.
-- **Why:** providers' terms can treat moving work to dodge a limit as account rotation or limit evasion. That risks a suspended account, and losing the account you build with stops everything.
+- **Never rotate accounts.** Never spread, balance or move work between subscription accounts. Never fall back to another account.
+- **Each app has a home account,** and its jobs run there. The one exception the person set: Codex-able work (non-security builds) may go to ChatGPT, when the person uses Codex. Never to a second Claude account.
+- **Why:** providers' terms can treat moving work between accounts as account rotation. That risks a suspended account, and losing the account you build with stops everything.
 
 ## Ask once
 
@@ -67,14 +66,14 @@ Stuck? "CODEX_HOME points to ... does not exist": run the mkdir line first.
 
 ## Write the profile
 
-Write one table per account to `[accounts]` in `docs/profile.toml`, and in `~/.onrails/profile.toml` if the person keeps one. Then a `docs/decisions.md` row: *"Accounts: <label> owns <projects/jobs>; fixed, never by usage."* `npx onrails accounts` lists them; `npx onrails doctor` checks each folder exists.
+Write one table per account to `[accounts]` in `docs/profile.toml`, and in `~/.onrails/profile.toml` if the person keeps one. Then a `docs/decisions.md` row: *"Accounts: <label> owns <projects/jobs>; fixed."* `npx onrails accounts` lists them; `npx onrails doctor` checks each folder exists.
 
 ## Which account owns a job
 
 - An account owns a job when the project is in its `projects` (or it lists `"*"`) and the job is in its `jobs` (or it lists `"*"`).
 - A project named outright beats `"*"`.
 - Nothing matches: the account this session runs on.
-- Two match equally: below Full, ask the person (a ⏳ decision). On Full, take the one listed first in `[accounts]`, record it as "AI pick, not reviewed" and put it in the FYI. Never pick by usage.
+- Two match equally: below Full, ask the person (a ⏳ decision). On Full, take the one listed first in `[accounts]`, record it as "AI pick, not reviewed" and put it in the FYI.
 - **This session's account:** the one whose `config_dir` matches `CLAUDE_CONFIG_DIR` or `CODEX_HOME` (unset means `~/.claude` or `~/.codex`). A cloud session runs on the account named in its brief. Not sure? Ask once.
 
 ## A job for another account

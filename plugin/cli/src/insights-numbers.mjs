@@ -52,18 +52,15 @@ function chainOf(records, pr) {
   return records.filter((r) => r.pr === pr || (issue !== undefined && r.pr == null && r.issue === issue));
 }
 
-/** One merged pull request: time from its first job record to the merge, fix rounds, and the usage waits. */
+/** One merged pull request: time from its first job record to the merge, and fix rounds. */
 function mergedRow(records, merge) {
   const chain = chainOf(records, merge.pr);
   const first = chain.filter((r) => r.kind === "job" && time(r) <= time(merge)).sort((a, b) => time(a) - time(b))[0];
   const rounds = new Set(chain.filter((r) => r.kind === "fix-round" && time(r) <= time(merge)).map((r) => r.round));
-  const waits = records.filter((r) => r.kind === "usage" && r.pr === merge.pr);
   return {
     pr: merge.pr,
     minutes: first ? minutes({ started: first.at, ended: merge.at }) : null,
     fixRounds: rounds.size,
-    usageRecords: waits.length,
-    minutesWaited: Number(waits.reduce((sum, r) => sum + r.waited_minutes, 0).toFixed(2)),
   };
 }
 

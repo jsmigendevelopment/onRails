@@ -48,7 +48,7 @@ Every dossier records who did each part of the work. A dossier from a strong mod
 
 1. **Each role writes its own entry** from what its own session reports: the system prompt, the model picker, or the tool's status line. Copy the model ID exactly. If the session doesn't show the effort, write `unknown`.
 2. **The agent that starts a helper or a fact-checker** writes `requested`: the model and effort it asked for.
-3. **The helper confirms** what it actually ran on, in `model` and `effort`. If the two differ, keep both, and say why in `notes`: a fallback model, a capped effort, a limit hit.
+3. **The helper confirms** what it actually ran on, in `model` and `effort`. If the two differ, keep both, and say why in `notes`: a fallback model or a capped effort.
 
 The checker fails a role with a missing field, a model with spaces or capitals, an effort outside the list, a brief that isn't committed, or a `requested` that differs from the actual run with no `notes`. It warns when the fact-check ran on the author's model.
 

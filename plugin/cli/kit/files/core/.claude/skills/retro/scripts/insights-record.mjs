@@ -73,7 +73,6 @@ export const KINDS = {
   merge: { conflicted: list() },
   rollback: { why: str(), place: str(true, ["test", "production"]) },
   block: { check: str(), rung: str() },
-  usage: { limit: str(), waited_minutes: num() },
   gate: { pass: str(), issues_done: int(), hours_to_ready: num() },
   note: {
     kind_of: str(true, ["went-right", "went-wrong", "look-again"]), belongs: str(true, ["project", "kit", "tool"]),
