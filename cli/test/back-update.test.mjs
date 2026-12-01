@@ -16,11 +16,17 @@ const OUTAGE = "onRails update check: could not reach npm for the latest version
 const UNKNOWN = "onRails update check: the cached npm check outcome is unknown.";
 const NONE = '{"action":"none"}\n';
 const NEWER = "onRails 0.8.0 is out (this repo has 0.7.1). Run /update to get it.";
+const UNNAMED_UPDATE = "A newer onRails release is available.";
 const minorUpdate = (version) => `{"action":"pr","version":"${version}","bump":"minor","fyi":false}\n`;
 const nextCache = (latest, breaking = null) => `${JSON.stringify({ checkedAt: NOW, latest, breaking })}\n`;
 
+test("#1136: latest.mjs stays below the 300-line warning threshold", () => {
+  assert.ok(read(REPO, "scripts/latest.mjs").trimEnd().split("\n").length < 300);
+});
+
 function fixture({
   cache, version, beforeFetch = "", kit = "0.7.1", profile,
+  registryBody = version === undefined ? undefined : { version }, registryStatus = 200,
   useProjectScript = false, planOffline = false, changelogAvailable = true,
 } = {}) {
   const dir = project({ kit, profile, stack: "- **Level:** full\n" });
@@ -34,9 +40,9 @@ ${beforeFetch}
 globalThis.fetch = async (url) => {
   appendFileSync(new URL("requests", import.meta.url), url + "\\n");
   if (url === ${JSON.stringify(CHANGELOG)}) return { ok: ${changelogAvailable}, text: async () => "" };
-  const version = ${JSON.stringify(version)};
-  if (version === undefined || (${planOffline} && process.argv[2] === "plan")) throw new TypeError("simulated registry outage");
-  return { ok: true, json: async () => ({ version }) };
+  const body = ${JSON.stringify(registryBody)};
+  if (body === undefined || (${planOffline} && process.argv[2] === "plan")) throw new TypeError("simulated registry outage");
+  return new Response(JSON.stringify(body), { status: ${registryStatus} });
 };
 `);
   const env = safeEnv({
@@ -131,15 +137,16 @@ test("#1136: an unreadable timestamp leaves the outcome unknown and plan's error
   check(fixture({ cache }), { line: `${UNKNOWN} Last known release: onRails 0.7.1.`, status: 1, plan: "", cache });
 });
 
-test("#1136: a freshly fetched oversized version still reaches the cache and plan", () => {
+test("#1136: a freshly fetched oversized version announces the update without printing the version", () => {
   const version = `0.8.${"1".repeat(61)}`;
-  check(fixture({ version }), { line: "", plan: minorUpdate(version), cache: nextCache(version, false), requests: [REGISTRY, CHANGELOG] });
+  check(fixture({ version }), { line: UNNAMED_UPDATE, plan: minorUpdate(version), cache: nextCache(version, false), requests: [REGISTRY, CHANGELOG] });
 });
 
-test("#1136: a fresh clean cache stays clean when its version is too long to print", () => {
+test("#1136: a fresh clean cache announces an oversized newer version without printing it", () => {
   const latest = `0.8.${"1".repeat(61)}`;
   const cache = JSON.stringify({ checkedAt: NOW, latest, unavailable: false });
-  check(fixture({ cache }), { line: "", plan: minorUpdate(latest), cache });
+  check(fixture({ cache }), { line: UNNAMED_UPDATE, plan: minorUpdate(latest), cache });
+  check(fixture({ kit: latest, cache }), { line: "", cache });
 });
 
 function failNoticeJoin(part) {
@@ -191,3 +198,17 @@ test("#1136: a non-string registry version is unconfirmed in the notice", () => 
   check(fixture({ cache, version }), { line, cache: nextCache("0.7.1", false), requests: [REGISTRY, CHANGELOG] });
   check(fixture({ cache, version: 8 }), { line, cache: nextCache("0.7.1", false), requests: [REGISTRY] });
 });
+
+for (const [description, registryBody, registryStatus] of [
+  ["an empty npm object", {}, 200],
+  ["a null npm reply", null, 200],
+  ["an invalid npm version", { version: "0.8.0-beta" }, 200],
+  ["an npm error response", {}, 503],
+]) {
+  test(`#1136: ${description} leaves the check unconfirmed and keeps the last known release`, () => {
+    const cache = { checkedAt: CHECKED, latest: "0.7.1", breaking: false };
+    check(fixture({ cache, registryBody, registryStatus }), {
+      line: `${UNKNOWN} Last known release: onRails 0.7.1.`, cache: nextCache("0.7.1", false), requests: [REGISTRY],
+    });
+  });
+}

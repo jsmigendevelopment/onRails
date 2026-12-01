@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // Is a newer onRails on npm? (#448) Used by the session-start hook and /back (`line`), the loop (`plan`) and doctor.
 //   node latest.mjs line [--report-unavailable] [--root <dir>]    one line when something is behind
-//   node latest.mjs plan --prs <file> [--issues <file>] [--root <dir>]
-//                                          JSON: what Full does about it (pr, wait, suggest or none); exit 2 if a list is unreadable
+//   node latest.mjs plan --prs <file> [--issues <file>] [--root <dir>]    the update decision as JSON
 // It reads https://registry.npmjs.org/onrails/latest at most once a day, keeps the answer in ~/.onrails/latest.json, and
 // gives up after 2 seconds. --report-unavailable also shows when the check could not confirm a release.
 // The request is a plain GET: nothing about the project, no identifiers, no headers of ours.
@@ -106,9 +105,9 @@ async function fetchLatest({ registry, changelog, timeoutMs, known }, observed) 
   const signal = AbortSignal.timeout(timeoutMs);
   try {
     const res = await fetch(`${registry}/onrails/latest`, { signal });
+    if (observed) observed.replied = true;
     if (!res.ok) return null;
     const version = (await res.json())?.version;
-    if (observed && version !== undefined && typeof version !== "string") observed.unconfirmedVersion = true;
     if (!VERSION.test(version ?? "")) return null;
     if (known?.latest === version && typeof known.breaking === "boolean") return { version, breaking: known.breaking };
     const text = await fetch(changelog, { signal }).then((r) => (r.ok ? r.text() : null)).catch(() => null);
@@ -131,7 +130,7 @@ export async function latestVersion({ home = homedir(), now = Date.now(), check 
   if (observed) observed.cache = cache;
   const age = now - Date.parse(cache?.checkedAt);
   if (age >= 0 && age < WINDOW_DAYS[check] * DAY_MS) {
-    if (observed) observed.cached = true;
+    if (observed) observed.unavailable = cache?.unavailable;
     return answer(cache);
   }
   const got = await fetchLatest({ registry, changelog, timeoutMs, known: cache }, observed);
@@ -166,16 +165,15 @@ export function kitVersion(root) {
 }
 
 /** The one line to show, or "" when nothing is behind. latest: { version, breaking }; plugins: [{ label, version }]. */
-export function updateLine({ latest, kit = null, plugins = [] }, isPrintable = () => true) {
-  const have = [
-    kit && { label: "this repo has", version: kit },
-    ...plugins.map(({ label, version }) => ({ label: `the ${label} plugin`, version })),
-  ].filter(Boolean);
-  const behind = have.filter((h) => bumpKind(latest.version, h.version));
-  if (!behind.length) return "";
+export function updateLine({ latest, kit = null, plugins = [] }, { isPrintable = () => true, unnamed = "" } = {}) {
+  const have = [kit && { label: "this repo has", version: kit },
+    ...plugins.map(({ label, version }) => ({ label: `the ${label} plugin`, version }))].filter(Boolean);
+  const bumps = have.map(({ version }) => bumpKind(latest.version, version));
+  if (!bumps.some(Boolean)) return "";
+  if (!isPrintable(latest.version)) return unnamed;
   const shown = have.filter(({ version }) => isPrintable(version)).map(({ label, version }) => `${label} ${version}`);
   const where = shown.length ? ` (${shown.join(", ")})` : "";
-  if (behind.some((h) => bumpKind(latest.version, h.version) === "major")) {
+  if (bumps.includes("major")) {
     return `onRails ${latest.version} is a major release${where}. It may break things: read ${CHANGELOG_LINK} first, then run /update.`;
   }
   if (latest.breaking) return `onRails ${latest.version} is out${where} and its changelog has a Breaking section: ${CHANGELOG_LINK}. Run /update to get it.`;
@@ -239,25 +237,19 @@ const flag = (argv, name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1]
 
 async function updateNotice(read, format) {
   const observed = {};
-  let latest;
-  try {
-    latest = await read(observed);
-  } catch {
-    // A legacy value can throw during coercion, so use the observations the check already made.
-    latest = null;
-  }
-  const { cache, cached, fetched, unconfirmedVersion } = observed;
-  const marker = cached ? cache?.unavailable : undefined;
-  const outage = marker === true || (fetched === null && !unconfirmedVersion);
-  const clean = (fetched || marker === false) && typeof latest?.version === "string";
+  // A legacy value can throw during coercion, so use the observations the check already made.
+  const latest = await read(observed).catch(() => null);
+  const { cache, unavailable, fetched, replied } = observed;
+  const unconfirmed = replied && typeof fetched?.version !== "string";
+  const outage = unavailable === true || (fetched === null && !replied);
+  const clean = (fetched || unavailable === false) && typeof latest?.version === "string";
   const note = outage ? OUTAGE : clean ? "" : UNKNOWN;
-  const version = unconfirmedVersion ? cache?.latest : latest?.version ?? cache?.latest;
-  const known = note && isPrintableVersion(version) ? `Last known release: onRails ${version}.` : "";
-  const fallback = known ? `${note} ${known}` : note;
-  if (unconfirmedVersion || !isPrintableVersion(latest?.version)) return fallback;
+  const version = unconfirmed ? cache?.latest : latest?.version ?? cache?.latest;
+  const fallback = note && isPrintableVersion(version) ? `${note} Last known release: onRails ${version}.` : note;
+  if (!latest || unconfirmed) return fallback;
   try {
     const { reportLine } = await import("./latest-report.mjs");
-    return await reportLine({ note, known, update: format(latest) });
+    return reportLine({ note, fallback, latest, format, isPrintable: isPrintableVersion, carriedForward: fetched === null });
   } catch {
     return fallback;
   }
@@ -291,14 +283,10 @@ export async function main(argv, env = process.env, log = console.log) {
     return 0;
   }
   if (argv[0] === "line") {
-    if (argv.includes("--report-unavailable") && switches.check !== "off") {
-      const text = await updateNotice(read, (latest) =>
-        updateLine({ latest, kit: kitVersion(root), plugins: pluginVersions(home, env) }, isPrintableVersion));
-      if (text) log(text);
-      return 0;
-    }
-    const latest = await read();
-    const text = latest ? updateLine({ latest, kit: kitVersion(root), plugins: pluginVersions(home, env) }) : "";
+    const format = (latest, display) => latest
+      ? updateLine({ latest, kit: kitVersion(root), plugins: pluginVersions(home, env) }, display) : "";
+    const report = argv.includes("--report-unavailable") && switches.check !== "off";
+    const text = report ? await updateNotice(read, format) : format(await read());
     if (text) log(text);
     return 0;
   }
