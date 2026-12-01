@@ -2,8 +2,8 @@
 // The numbers for /retro (#830), from code, so a model only judges them. For one scope it reads git, the saved output
 // of gh (pull requests and issues), the insights records (docs/insights/), the earlier retros (docs/retros/) and
 // optionally a session transcript, and prints merges, reviews, send-backs with their reasons, fix rounds, failed checks,
-// needs-human items and the last retro's actions. Every fact names its source. It writes no file but --owners-out, and
-// it calls no API and no model.
+// needs-human items and the last retro's actions. It fetches origin's default branch for git history and reads records
+// from the working tree. It calls no model.
 //   gh pr list --state all --limit 200 --json id,number,title,author,createdAt,closedAt,mergedAt,additions,deletions,headRefName | node .agents/skills/ask/scripts/edit-data.mjs > <tmp>/prs.json
 //   gh issue list --state all --limit 200 --json id,number,title,author,createdAt,closedAt,state,labels | node .agents/skills/ask/scripts/edit-data.mjs > <tmp>/issues.json
 //   node retro-gather.mjs --scope <name> [--since 4h|2d|1w|today|week|<ISO time>] [--until <ISO time>] [--prs <file>]
@@ -16,7 +16,7 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { minutes } from "./insights-record.mjs";
-import { flat, gitCommits, inWindow, previousRetro, readInsights, readList, readTranscript } from "./retro-sources.mjs";
+import { flat, gitHistory, inWindow, previousRetro, readInsights, readList, readTranscript } from "./retro-sources.mjs";
 
 const HOUR = 36e5;
 const USAGE = "usage: retro-gather.mjs --scope <name> [--since 4h|2d|1w|today|week|<ISO time>] [--until <ISO time>] [--prs <file>] [--issues <file>] [--transcript <file>] [--owners-out <file>] [--dir <repo>] [--now <ISO time>] [--json]";
@@ -105,11 +105,12 @@ export function gather(opts) {
   const read = (list = []) => list.map((r) => trustedText(r, trust) ? r : { ...r, title: "" });
   const prs = pullRequests(read(opts.prs ?? []), w);
   const insights = readInsights(dir, w);
-  const commits = gitCommits(dir, w);
+  const recordsNotLanded = prs.merged.filter((p) => !insights.reviewedPrs.has(p.number)).length;
+  const history = gitHistory(dir, w);
   const earlier = previousRetro(dir, new Date(opts.now).toISOString().slice(0, 10), `${new Date(opts.now).toISOString().slice(0, 10)}-${opts.scope}.md`);
   const data = {
     scope: opts.scope, from: new Date(w.from).toISOString(), to: new Date(w.to).toISOString(), read: { prs: opts.prs != null, issues: opts.issues != null },
-    commits: commits ?? [], pulls: prs, insights: fromRecords(insights.records), skippedFiles: insights.skipped, unsafeEntries: insights.unsafe + earlier.unsafe,
+    ...history, recordsNotLanded, pulls: prs, insights: fromRecords(insights.records), skippedFiles: insights.skipped, unsafeEntries: insights.unsafe + earlier.unsafe,
     needsHuman: needsHuman(read(opts.issues ?? []), w),
     transcript: opts.transcript ? { turns: opts.transcript.turns, owner: opts.transcript.owner.length, toolCalls: opts.transcript.toolCalls } : null,
     previous: previous(earlier.retro, opts.issues ?? []),
@@ -126,9 +127,11 @@ const pr = (n) => (n == null ? "no pull request" : `#${n}`);
 /** The numbers as plain lines, each fact with its source. */
 export function render(d) {
   const head = `${d.scope}, ${hm(d.from)} to ${hm(d.to)} UTC`;
-  if (d.quiet) return `nothing to retro: ${head}. No merge, pull request, commit, record, needs-human item or owner message in this window.\n`;
+  const behind = d.behind > 0 ? [`warning: checkout is behind by ${d.behind} commit${d.behind === 1 ? "" : "s"} [git]`] : [];
+  if (d.quiet) return [`nothing to retro: ${head}. No merge, pull request, commit, record, needs-human item or owner message in this window.`, ...behind, ""].join("\n");
   const p = d.pulls, i = d.insights;
-  const out = [`retro numbers · ${head}`];
+  const out = [`retro numbers · ${head}`, ...behind];
+  if (d.recordsNotLanded) out.push(`warning: records not landed: ${d.recordsNotLanded} PR${d.recordsNotLanded === 1 ? "" : "s"}`);
   out.push(`commits: ${d.commits.length} [git log]`);
   if (!d.read.prs) out.push("pull requests: not read (pass --prs <file> saved from gh pr list)");
   else {
@@ -191,6 +194,7 @@ export function main(argv) {
     if (transcript && opts["owners-out"]) writeFileSync(opts["owners-out"], transcript.owner.map((m, n) => `## ${n + 1}\n${m}\n`).join("\n"));
     const data = gather({ scope: opts.scope, window: { from, to }, dir: resolve(opts.dir ?? "."), now, transcript,
       prs: opts.prs ? readList(opts.prs) : null, issues: opts.issues ? readList(opts.issues) : null });
+    if (data.fetchFailed) process.stderr.write("warning: could not fetch the default branch from origin. Using local HEAD.\n");
     process.stdout.write(opts.json ? JSON.stringify(data, null, 2) + "\n" : render(data));
     return 0;
   } catch (err) {

@@ -1,4 +1,4 @@
-// The readers behind retro-gather.mjs (#830). Each one reads one source and makes no network call: git, the saved
+// The readers behind retro-gather.mjs (#830): git, the saved
 // output of `gh ... --json`, the insights records, the earlier retros and a session transcript. Plain Node 22.
 // Inputs are untrusted (#856): a named pipe is never opened, a link that leaves the repo is never followed, a bad
 // line is skipped, and no error echoes a file's content.
@@ -83,24 +83,51 @@ function folderIn(root, path) {
   }
 }
 
-/** The commits on HEAD in the window, as { sha, at, subject }. Null when `dir` is not a git repo. */
-export function gitCommits(dir, w) {
-  let out;
+function git(dir, args, remote = false) {
   try {
-    out = execFileSync("git", ["log", `--since=${new Date(w.from).toISOString()}`, `--until=${new Date(w.to).toISOString()}`, "--format=%H%x09%cI%x09%s"],
-      { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return execFileSync("git", args, {
+      cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1" },
+      ...(remote ? { timeout: 10000 } : {}),
+    });
   } catch {
-    return null; // Not a git repo, or no commits yet.
+    return null; // The caller can fall back without exposing git's remote URLs or errors.
   }
+}
+
+/** The commits on `ref` in the window, as { sha, at, subject }. Null when the ref cannot be read. */
+export function gitCommits(dir, w, ref = "HEAD") {
+  const out = git(dir, ["log", `--since=${new Date(w.from).toISOString()}`, `--until=${new Date(w.to).toISOString()}`, "--format=%H%x09%cI%x09%s", ref, "--"]);
+  if (out === null) return null;
   return out.split("\n").filter(Boolean).map((line) => {
     const [sha, at, ...subject] = line.split("\t");
     return { sha, at, subject: flat(subject.join("\t")) };
   }).filter((c) => inWindow(c.at, w));
 }
 
-/** Every valid insights record in the window, oldest first, each with the `file` it came from. `skipped` counts the files that were not records, `unsafe` the entries left unopened (a named pipe, or a link that leaves the repo). */
+/** Fetch the current default branch and count the commits missing from the checkout. */
+export function gitHistory(dir, w) {
+  const advertised = git(dir, ["ls-remote", "--symref", "origin", "HEAD"], true);
+  const branch = /^ref: refs\/heads\/([^\s]+)\tHEAD$/m.exec(advertised ?? "")?.[1];
+  if (branch) {
+    const ref = `refs/remotes/origin/${branch}`;
+    const fetched = git(dir, ["fetch", "--quiet", "--no-recurse-submodules", "--no-auto-maintenance", "--no-tags", "--no-write-fetch-head",
+      "origin", `+refs/heads/${branch}:${ref}`], true);
+    const tip = fetched === null ? null : git(dir, ["rev-parse", "--verify", ref])?.trim();
+    if (tip) {
+      const commits = gitCommits(dir, w, tip);
+      if (commits !== null) {
+        const behind = git(dir, ["rev-list", "--count", `HEAD..${tip}`, "--"]);
+        return { commits, behind: behind === null ? null : Number(behind), fetchFailed: false };
+      }
+    }
+  }
+  return { commits: gitCommits(dir, w) ?? [], behind: null, fetchFailed: true };
+}
+
+/** Windowed insights records, oldest first, and PRs with a valid review at any time. `skipped` counts invalid records, `unsafe` the entries left unopened. */
 export function readInsights(dir, w) {
-  const out = { records: [], skipped: 0, unsafe: 0 };
+  const out = { records: [], reviewedPrs: new Set(), skipped: 0, unsafe: 0 };
   if (!existsSync(join(dir, "docs", "insights"))) return out;
   const root = realpathSync(dir);
   const base = folderIn(root, join(dir, "docs", "insights"));
@@ -112,8 +139,12 @@ export function readInsights(dir, w) {
       if (text === null) { out.unsafe += 1; continue; }
       let record;
       try { record = JSON.parse(text); } catch { record = null; } // not JSON: skipped
-      if (!record || validate(record).length) out.skipped += 1;
-      else if (inWindow(record.at, w)) out.records.push({ ...record, file: `docs/insights/${day.name}/${name}` });
+      if (!record || validate(record).length) {
+        out.skipped += 1;
+        continue;
+      }
+      if (record.kind === "review" && record.pr != null) out.reviewedPrs.add(record.pr);
+      if (inWindow(record.at, w)) out.records.push({ ...record, file: `docs/insights/${day.name}/${name}` });
     }
   }
   out.records.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));

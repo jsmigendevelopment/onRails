@@ -384,3 +384,97 @@ test("AC-886-3: WHEN a year before 0100 is typed THEN the leap-day check uses th
   assert.equal(at("0004-02-29"), 0);
   assert.equal(at("0001-02-29"), 2, "year 1 is not");
 });
+
+function remoteFixture(branch = "main") {
+  const root = tmp("onrails-retro-origin-");
+  const origin = join(root, "origin.git");
+  const seed = join(root, "seed");
+  const dir = join(root, "checkout");
+  const settings = { ...GIT_ENV, HOME: tmp("onrails-retro-home-"), GIT_ALLOW_PROTOCOL: "file" };
+  const env = safeEnv(settings);
+  const gitIn = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const commit = (cwd, at, subject) => execFileSync("git",
+    ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", subject],
+    { cwd, env: safeEnv({ ...settings, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at }), stdio: ["ignore", "pipe", "pipe"] });
+  gitIn(root, "init", "--quiet", "-b", branch, seed);
+  commit(seed, "2026-11-27T09:00:00Z", "base");
+  gitIn(root, "clone", "--quiet", "--bare", seed, origin);
+  gitIn(root, "clone", "--quiet", origin, dir);
+  const publish = () => gitIn(origin, "fetch", "--quiet", seed, `HEAD:refs/heads/${branch}`);
+  const runGather = (...args) => spawnSync(process.execPath, [GATHER, "--scope", "run", ...WINDOW, ...args],
+    { cwd: dir, encoding: "utf8", timeout: 15000, env, stdio: ["ignore", "pipe", "pipe"] });
+  const writeRecord = (at, ...args) => execFileSync(process.execPath, [WRITER, "write", ...args],
+    { cwd: dir, env: safeEnv({ ...settings, ONRAILS_NOW: at }), stdio: ["ignore", "pipe", "pipe"] });
+  return { dir, seed, gitIn, publish, runGather, commit, writeRecord };
+}
+
+test("AC-1178-1: WHEN the local branch is behind origin's default branch THEN the gatherer counts origin's commits and reports how far behind", () => {
+  for (const branch of ["main", "release/trunk"]) {
+    const { dir, seed, gitIn, publish, runGather, commit } = remoteFixture(branch);
+    const base = gitIn(dir, "rev-parse", "HEAD");
+    commit(seed, "2026-11-27T12:00:00Z", "remote commit before the window");
+    commit(seed, "2026-11-28T09:00:00Z", "first remote commit");
+    commit(seed, "2026-11-28T10:00:00Z", "second remote commit");
+    publish();
+
+    const plain = runGather();
+    assert.equal(plain.status, 0, plain.stderr);
+    assert.equal(plain.stderr, "");
+    assert.match(plain.stdout, /^commits: 2 \[git log\]$/m);
+    assert.match(plain.stdout, /^warning: .*behind by 3\b/m);
+    const json = runGather("--json");
+    assert.equal(json.status, 0, json.stderr);
+    const data = JSON.parse(json.stdout);
+    assert.equal(data.behind, 3);
+    assert.deepEqual(data.commits.map((c) => c.subject), ["second remote commit", "first remote commit"]);
+    assert.equal(gitIn(dir, "rev-parse", "HEAD"), base);
+  }
+});
+
+test("AC-1178-2: WHEN merged PRs in the window have no review records THEN the gatherer reports how many", () => {
+  const { dir, runGather, writeRecord } = remoteFixture();
+  const opened = "2026-11-27T09:00:00Z";
+  const merged = "2026-11-28T09:00:00Z";
+  const prs = join(dir, "prs.json");
+  writeFileSync(prs, JSON.stringify([
+    pr(10, "Reviewed before the window", opened, merged),
+    pr(11, "Missing review", opened, merged),
+    pr(12, "Build record only", opened, merged),
+    pr(13, "Still open", opened, null),
+    pr(14, "Merged before the window", opened, "2026-11-27T22:00:00Z"),
+  ]));
+  writeRecord("2026-11-27T11:00:00.000Z", "review", "pr=10", `sha=${SHA}`, "round=1", "verdict=pass", "must=0", "nice=0");
+  writeRecord("2026-11-28T08:00:00.000Z", "job", "pr=12", "job=build", "outcome=finished");
+
+  const plain = runGather("--prs", prs);
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.match(plain.stdout, /^warning: records not landed: 2 PRs$/m);
+  assert.match(plain.stdout, /^reviews: 0 \(/m);
+  const json = runGather("--prs", prs, "--json");
+  assert.equal(json.status, 0, json.stderr);
+  assert.equal(JSON.parse(json.stdout).recordsNotLanded, 2);
+});
+
+test("AC-1178-3: WHEN origin is missing or unreachable THEN one warning is printed and the gatherer reports local counts", () => {
+  const { dir, seed, gitIn, publish, runGather, commit } = remoteFixture();
+  commit(seed, "2026-11-28T09:00:00Z", "cached remote commit");
+  publish();
+  gitIn(dir, "fetch", "--quiet", "origin");
+  commit(dir, "2026-11-28T10:00:00Z", "local commit");
+
+  gitIn(dir, "remote", "set-url", "origin", join(dir, "missing.git"));
+  for (const reason of ["unreachable origin", "no origin"]) {
+    const plain = runGather();
+    assert.equal(plain.status, 0, reason);
+    assert.match(plain.stderr, /^warning: .*fetch.*origin.*\n$/);
+    assert.match(plain.stdout, /^commits: 1 \[git log\]$/m);
+    assert.doesNotMatch(plain.stdout, /behind by/);
+    const json = runGather("--json");
+    assert.equal(json.status, 0, reason);
+    assert.equal(json.stderr, plain.stderr);
+    const data = JSON.parse(json.stdout);
+    assert.deepEqual(data.commits.map((c) => c.subject), ["local commit"]);
+    assert.equal(data.behind, null);
+    if (reason === "unreachable origin") gitIn(dir, "remote", "remove", "origin");
+  }
+});
