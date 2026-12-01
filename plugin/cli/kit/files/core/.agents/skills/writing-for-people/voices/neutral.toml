@@ -11,7 +11,7 @@ rules = [
   "Use plain words. Explain a technical term the first time.",
   "One idea per sentence.",
   "Give a number with its source, or leave the number out.",
-  "Show a result the reader can check, not praise.",
+  "Show the reader something they can verify, not praise.",
   "Keep honest doubt: say what is unchecked.",
 ]
 

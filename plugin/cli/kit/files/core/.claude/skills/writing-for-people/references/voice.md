@@ -6,29 +6,29 @@ A voice file is TOML. The kit ships one, `voices/neutral.toml`: rules only, no o
 
 | Table | Keys | Use |
 |---|---|---|
-| `[voice]` | `id`, `default_audience`, `language`, `rules` | Who this voice is, which audience to use when the brief names none, and the rules that hold for every reader. |
-| `[audiences.<key>]` | `reader`, `job`, `tone`, `rules` | One table per channel and reader, such as `release-notes` or `client-site`. `reader`: who they are and which words they know. `job`: what they do after reading. `tone`: how it should feel to them. `rules`: extra rules for this reader only. |
-| `[[audiences.<key>.samples]]` | `text`, `source`, `status`, `use_for` | A short passage the speaker wrote or approved for this reader. `status` says whether they wrote it, approved it or haven't reviewed it yet. `use_for` says what it shows: rhythm, humour, how much context. |
-| `[[audiences.<key>.pairs]]` | `avoid`, `prefer`, `why`, `source`, `status` | The same fact written two ways: the line the speaker changed and the line they kept, with their reason. Mark a made-up pair as made up. |
-| `[checks]` | `grade_max`, `sentence_words`, `banned_phrases`, `[checks.levels]` | Limits the project's writing checks apply: the highest reading grade, a sentence length to warn at, and house phrases to cut. `[checks.levels]` sets a rule to `block`, `warn` or `off`. An audience can set the same keys in its own `checks` table. |
+| `[voice]` | `id`, `default_audience`, `language`, `rules` | Names the voice, picks the audience table to fall back on, and lists rules that apply whatever the reader. |
+| `[audiences.<key>]` | `reader`, `job`, `tone`, `rules` | Make one per place-and-person combination, keyed like `changelog` or `support-email`. In `reader`, describe the person and the vocabulary they bring. In `job`, the task they finish after reading. In `tone`, the feel the text should have for them. In `rules`, anything that applies to them alone. |
+| `[[audiences.<key>.samples]]` | `text`, `source`, `status`, `use_for` | Each entry quotes a brief excerpt picked by the speaker. `source` points to where it came from. `status` records whether the speaker authored it, signed off on it, or hasn't looked yet. `use_for` notes the quality it demonstrates, like pacing or jokes. |
+| `[[audiences.<key>.pairs]]` | `avoid`, `prefer`, `why`, `source`, `status` | Each entry puts one fact in two forms: `avoid` is the phrasing the speaker turned down, `prefer` the one they chose, `why` their reason. Invented the example rather than taking it from a real edit? Set `status` to say so. |
+| `[checks]` | `grade_max`, `sentence_words`, `banned_phrases`, `[checks.levels]` | Numbers and lists for automated writing checks. `grade_max` caps the reading grade, `sentence_words` is the length that draws a warning, and `banned_phrases` holds house terms to remove. Under `[checks.levels]`, each rule ID gets `block`, `warn` or `off`. To vary any of these for one reader, put a `checks` table inside that audience. |
 
 ## Rules, samples or pairs
 
-- **A rule** is for what must hold every time: a source beside a number, the answer first.
-- **A sample** shows what a rule can't say: rhythm, humour, how much context a reader wants. A few short passages the speaker chose, on different topics, beat a long list of rules.
-- **A pair** shows one change the speaker cares about, with the facts held fixed.
-- One edit can be about its topic, not the voice. Ask the speaker whether it should carry to the next piece before it becomes a rule.
+- **Rules** cover what never changes from piece to piece, like citing a number or leading with the answer.
+- **Samples** carry what rules describe badly: pace, jokes, how much backstory a reader will sit through. Three or four short excerpts the speaker chose, each on a different subject, teach more than a page of rules.
+- **Pairs** pin down one specific preference, with everything but the wording held constant.
+- Before a single correction becomes a rule, check with the speaker that it was about style and should apply next time, not about that one topic.
 - **Voice stays, tone moves.** Keep `[voice]` the same for every reader. Change `tone` and `rules` per audience.
 - An unanswered guess about taste stays a guess: say so in the brief.
 
-## Review a change
+## Testing a voice change
 
-A change to a voice file changes every later draft, so test it before it lands.
+A voice file feeds every future draft, so try a change on real text first.
 
-1. Hold one of the speaker's passages out of the prompt.
-2. From the same facts, draft once with the old voice file and once with the new one.
-3. Hide which draft came from which file, and mix up the order.
-4. Ask the speaker which sounds more like them, which facts moved, and which line decided it. They may reject both.
-5. Save their answer, its reason and its scope with the change.
+1. Set aside a passage the speaker wrote, and keep it out of what the model sees.
+2. Write two drafts from one set of facts: one under the current file, one under the proposed file.
+3. Label them A and B at random, so nobody can tell which file made which.
+4. Show both to the speaker. Could either pass as theirs? Did either get a fact wrong? What single line made up their mind? "Neither" is a fine answer.
+5. Store the outcome, the reason and what it covers next to the proposed change.
 
-A lasting change lands only when the speaker, or the project's agreed reviewer, accepts it. A client's preference stays in that client's project.
+The change becomes permanent only after the speaker, or whoever the project names as voice owner, signs off. A preference learned on a client's work is kept in that client's project and nowhere else.

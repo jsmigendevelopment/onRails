@@ -1,6 +1,6 @@
 ---
 name: writing-for-people
-description: Use when writing or editing text a person reads ("write a launch post", "draft release notes", "write a blog post", "fix this README for new users", "draft the email", "rewrite the client page") - names the reader's job, loads the voice, checks each claim against its source, puts the answer first and gets a fresh read. Skills, AGENTS.md and issue bodies go to writing-for-agents.
+description: Use when writing or editing text a person reads ("write a launch post", "draft release notes", "write a blog post", "update the README for users", "write this email", "write copy for the client site") - names the reader's job, loads the voice, checks each claim against its source, puts the answer first and gets a fresh read. Skills, AGENTS.md and issue bodies go to writing-for-agents.
 ---
 
 # Writing for people
@@ -9,36 +9,42 @@ A person reads this once, often in a hurry, to do one thing. Write for that thin
 
 ## Steps
 
-1. **Name the reader and the job.** Finish the line "After reading this, the reader can ___." Write down who speaks, who reads, what they already know and the format: a post, a README, release notes, an email or a client page. Rewriting someone's text? Keep their facts and any wording they asked to keep.
+1. **Name the reader and the job.** Finish the line "After reading this, the reader can ___." Then note who is speaking, who is reading, what that reader knows already, and the format: a post, a README, release notes, an email or a client page. Revising someone else's draft? Leave its facts alone, and don't touch lines the author pinned.
 
-   **Done when** a short brief names the speaker, the reader, the format and the result the reader gets.
+   **Done when** four lines are filled in: who speaks, who reads, the format, and the completed sentence.
 
-2. **Load the voice.** Use the kit's neutral voice, `voices/neutral.toml` in this skill's folder: its `[voice]` rules, the `[audiences]` table that fits the brief, and its `[checks]` limits. The file's fields are in `references/voice.md`. A taste question the brief can't settle (how formal, how much humour)? Ask it through `grill`, and mark your guess as one until the person answers.
+2. **Load the voice.** Open `voices/neutral.toml` in this skill's folder, the kit's neutral voice. Take its `[voice]` rules, the `[audiences]` table that matches your reader, and its `[checks]` limits. `references/voice.md` explains each field. When the brief leaves a matter of taste open, such as formality or jokes, take it to `grill`, and label your choice a guess until the person replies.
 
-   **Done when** the brief names the voice file, the audience table and the rules you will follow.
+   **Done when** the voice file, the audience and the rules you'll follow are written into the brief.
 
-3. **Gather the facts.** Tie each claim to its source: a commit, a release, a test, a decision, a doc or a page. Note the source, what it covers and its date. A measured number keeps its method. A current `research` dossier can supply facts. A crucial choice that is unsettled and costly to undo needs new `research`, not a guess. No source? Cut the claim, or say what is still unchecked.
+3. **Gather the facts.** List every claim the piece will make. Beside each, write where it comes from (a commit, release, test, decision, doc or page), how far it reaches and the date you read it. A figure someone measured travels with how they measured it. Reuse a `research` dossier that is still current. Open a new `research` run only when the choice matters a lot, nobody knows the answer yet and reversing it would be costly. A claim with nothing behind it is deleted or flagged as unchecked.
 
-   **Done when** every claim traces to a source, or names its limit.
+   **Done when** the claim list has no blank row: each has a source or an "unchecked" flag.
 
 4. **Outline, then draft. Answer first.** Lead with the answer, the change or the ask. Supporting detail comes next, background last. Then by format:
    - **Release notes:** open with who needs to act, and what they do.
-   - **Launch post:** what a person can do now that they couldn't before.
-   - **README:** the first step that works, and what the reader should see.
-   - **Email:** one clear ask, near the top.
-   - **Client page:** how a customer gets the service.
+   - **Launch post:** the new thing a reader can try today, and how.
+   - **README:** a first command that runs, followed by the output it prints.
+   - **Email:** the request, in the opening lines.
+   - **Client page:** the path from interest to booking or buying.
 
-   Show a result the reader can check, not praise that would fit any product.
+   Swap a generic compliment for a concrete result the reader could verify.
 
-   **Done when** the opening answers the reader's question, and the reader can take the promised action from the text alone.
+   **Done when** someone who reads only the first paragraph has the main point, and nothing outside the text is needed to do what it promises.
 
-5. **Edit, check the facts, then read for voice.** First the structure: name who acts and what happens. Then open each source again and match every number, unit, date and limit. Then read for voice against the rules from step 2. Find the first line that sounds wrong and make the smallest fix. A voice fix that changes a fact sends that fact back through the check. Run the project's writing checks on the final copy, if it has any, and look at the rendered page, not only the source.
+5. **Edit, check the facts, then read for voice.** Three passes, in this order:
+   - **Shape.** Every sentence has someone doing something. Move or cut what slows the reader down.
+   - **Facts.** Reopen each source. Compare figures, units, dates and caveats with the draft.
+   - **Voice.** Read aloud from the top against the step 2 rules. Where it stops sounding like the voice, repair that spot with as few changed words as you can, then read on. A repair that touches a fact sends it through the facts pass again.
 
-   **Done when** each fact still matches its source after the last edit, and every hard finding from the checks is fixed.
+   Automated writing checks in the project? Point them at the finished text. Then view the page as it renders, since a template can hide or add words.
 
-6. **Get a fresh read.** Send a draft that ships in a pull request through `pr-review`. Give the editor the brief, the voice, the sources and the final copy, never your pitch for the draft: an editor who hears the pitch tends to agree with it. Ask which line sounds wrong, which claim lacks support, and what the reader would do next. Each finding comes with the line and a reason. A public web page also gets `seo` for its title and share text, and `a11y` for its headings, links and image text. A private draft? Name who read it back.
+   **Done when** no blocking finding is open, and after the last edit every figure still agrees with where it came from.
 
-   **Done when** the fixes are rechecked against their sources and the fresh read's verdict covers the final revision.
+6. **Get a fresh read.** Copy that ships in a pull request goes to `pr-review`. The editor gets four things: the brief, the voice file, the sources and the finished text. Leave out your own case for the draft: a reviewer who has heard it is more likely to nod along. Put three questions to them. Where does the voice slip? Which statement has nothing behind it? After reading, what would this reader actually do? They answer each with a quoted line and why. Copy bound for a public web page also goes past `seo` (page title, link preview text) and `a11y` (heading order, link wording, alt text). Not reviewed in a pull request? Record who read it.
+
+   **Done when** every finding is fixed or answered, changed facts went back through step 5, and the editor's verdict is about the latest version.
+
 
 ## What a check proves
 
@@ -50,4 +56,4 @@ Load a file only when its row fits.
 
 | File | Load when |
 |---|---|
-| `references/voice.md` | Reading or changing a voice file, adding an audience, or reviewing a change in taste. |
+| `references/voice.md` | Reading or editing a voice file, adding an audience, or testing a proposed voice change. |
