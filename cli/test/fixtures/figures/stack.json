@@ -1,0 +1,12 @@
+{
+  "type": "stack",
+  "id": "app-layers",
+  "question": "Which layer does what in the API?",
+  "alt": "Three layers, top first: the controller, the service and the repository.",
+  "source": "docs/architecture.md",
+  "layers": [
+    { "id": "controller", "label": "Controller", "job": "Reads the request and sends the response" },
+    { "id": "service", "label": "Service", "job": "Applies the rules" },
+    { "id": "repository", "label": "Repository", "job": "Reads and writes the database" }
+  ]
+}
