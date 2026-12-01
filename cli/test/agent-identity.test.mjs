@@ -200,17 +200,17 @@ require("node:fs").writeSync(1, ${JSON.stringify(broad)});`);
 });
 
 test("AC-932-7: the explicit project profile switch lifts the Full refusal", unixOnly, () => {
-  const profile = "[identity] # transition\r\nallow_personal_login = true # temporary\r\n";
+  const profile = '[identity] # transition\r\nallow_personal_login = true # temporary\r\nrepository = "acme/project"\r\n';
   const output = fixture({ profile }).run(["--unattended"]);
   assert.equal(output.status, 0);
   assert.match(output.stdout, /broad.*profile lifted the refusal/i);
   assert.equal(output.stdout.trim().split("\n").length, 1);
   for (const profile of [
-    "[other]\nallow_personal_login = true\n",
-    '[identity]\nallow_personal_login = "true"\n',
-    "[identity]\n# allow_personal_login = true\n",
-    'example = """\n[identity]\nallow_personal_login = true\n"""\n',
-    "[identity]\nallow_personal_login = true\nallow_personal_login = false\n",
+    '[other]\nallow_personal_login = true\nrepository = "acme/project"\n',
+    '[identity]\nallow_personal_login = "true"\nrepository = "acme/project"\n',
+    '[identity]\n# allow_personal_login = true\nrepository = "acme/project"\n',
+    'example = """\n[identity]\nallow_personal_login = true\nrepository = "acme/project"\n"""\n',
+    '[identity]\nallow_personal_login = true\nallow_personal_login = false\nrepository = "acme/project"\n',
   ]) {
     assert.equal(fixture({ profile }).run(["--unattended"]).status, 1);
   }
@@ -221,7 +221,7 @@ test("AC-932-7: a duplicate or invalid TOML key cannot lift the Full refusal", u
     '"allow_personal_login" = false', String.raw`"allow_personal_log\u0069n" = false`, "allow_personal_login = invalid",
     '"broken = false', '"allow_personal_login.extra" junk = true',
   ]) {
-    const profile = `[identity]\nallow_personal_login = true\n${key}\n`;
+    const profile = `[identity]\nallow_personal_login = true\nrepository = "acme/project"\n${key}\n`;
     const result = fixture({ profile }).run(["--unattended"]);
     assert.equal(result.status, 1, key);
     assert.match(result.stdout, /\bbroad\b.*refused/i);
@@ -230,14 +230,14 @@ test("AC-932-7: a duplicate or invalid TOML key cannot lift the Full refusal", u
 
 test("AC-932-7: a TOML comment with triple quotes does not hide the override", unixOnly, () => {
   const template = readFileSync(new URL("../../.agents/skills/idea/templates/profile.toml", import.meta.url), "utf8");
-  const profile = template + '\n# An unrelated comment with """\n[identity]\nallow_personal_login = true\n';
+  const profile = template + '\n# An unrelated comment with """\n[identity]\nallow_personal_login = true\nrepository = "acme/project"\n';
   const result = fixture({ profile }).run(["--unattended"]);
   assert.equal(result.status, 0);
   assert.match(result.stdout, /\bbroad\b.*profile lifted the refusal/i);
 });
 
 test("AC-932-7: a fractional machine budget permits a valid identity override", unixOnly, () => {
-  const profile = "[machine]\nmin_free_ram_gb = 2.5\n\n[identity]\nallow_personal_login = true\n";
+  const profile = '[machine]\nmin_free_ram_gb = 2.5\n\n[identity]\nallow_personal_login = true\nrepository = "acme/project"\n';
   const result = fixture({ profile }).run(["--unattended"]);
   assert.equal(result.status, 0);
   assert.match(result.stdout, /\bbroad\b.*profile lifted the refusal/i);
