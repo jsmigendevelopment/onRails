@@ -121,7 +121,8 @@ function coordinatorRunning(path) {
     const sessions = readSessionList(path);
     if (!Array.isArray(sessions)) return null;
     if (sessions.some((s) => s?.role === "coordinator" && s.status === "running")) return true;
-    return sessions.every((s) => typeof s?.role === "string" && typeof s.status === "string") ? false : null;
+    return sessions.every((s) => typeof s?.role === "string" && s.role.trim() !== ""
+      && typeof s.status === "string" && s.status.trim() !== "") ? false : null;
   } catch {
     return null;
   }

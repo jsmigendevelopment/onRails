@@ -14,14 +14,15 @@
 //       writes <project>.md from the events plus the JSON the coordinator already fetched
 //       (gh issue list / gh pr list --json ...). It makes no API calls of its own.
 //       --read-only prints to stdout without saving the board or GitHub snapshot.
-//   node board.mjs rows [--github <file>]...       the same board as JSON rows for a Google Sheet
+//   node board.mjs rows [--github <file>]... [--read-only]  the same board as JSON rows for a Google Sheet
+//       --read-only prints rows without saving the GitHub snapshot.
 //   node board.mjs sheet-setup [--sheet-id N] [--tabs a,b] [--create-all]
 //       prints the one-time Sheets batchUpdate requests that create and format this project's tab
 //   node board.mjs path                            prints where the board lives
 // Every command takes --project <name> (default: the git repo's folder name).
 // Dependency-free, cross-platform, Node 22+. A write that fails exits quietly with code 0.
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
@@ -110,7 +111,7 @@ function readEvents() {
 
 // Each --github file is one JSON array (gh issue list or gh pr list output) or an object
 // { issues, prs, merged }. Arrays are sorted by shape: rows with headRefName are pull requests.
-function readSnapshot(files, saveTo) {
+function readSnapshot(files, save) {
   const snap = { issues: null, prs: null, merged: [], fetchedAt: null };
   if (!files.length) {
     try { return JSON.parse(readFileSync(SNAPSHOT, "utf8")); } catch { return snap; }
@@ -128,9 +129,14 @@ function readSnapshot(files, saveTo) {
     if (!Array.isArray(data) && data.fetchedAt) snap.fetchedAt = data.fetchedAt;
   }
   snap.fetchedAt ??= now().toISOString();
-  if (saveTo) {
-    try { writeAtomic(saveTo, JSON.stringify(snap) + "\n"); } catch {
-      // A read-only cache can still render from the lists supplied this time.
+  if (save) {
+    try {
+      const destination = renderDestination(SNAPSHOT);
+      const entry = lstatSync(destination, { throwIfNoEntry: false });
+      if (entry && !entry.isFile()) throw new Error("destination must be a regular file");
+      writeAtomic(destination, JSON.stringify(snap) + "\n");
+    } catch (error) {
+      console.error(`board: skipped GitHub snapshot (${error.message.replace(/[\r\n]+/g, " ")})`);
     }
   }
   return snap;
@@ -335,7 +341,7 @@ function render(sections, snap, count) {
 function renderDestination(file) {
   if (!CHECKOUT) return file;
   const outside = localRecordPath(file, CHECKOUT);
-  if (!outside) throw Object.assign(new Error("render requires a destination outside the checkout"), { code: "BOARD_DESTINATION" });
+  if (!outside) throw Object.assign(new Error("destination must be a regular file outside the checkout"), { code: "BOARD_DESTINATION" });
   return outside;
 }
 
@@ -446,8 +452,7 @@ try {
     const files = flags("--github");
     const readOnly = argv.includes("--read-only");
     const output = readOnly ? null : renderDestination(BOARD);
-    const cache = files.length && !readOnly ? renderDestination(SNAPSHOT) : null;
-    const snap = readSnapshot(files, cache);
+    const snap = readSnapshot(files, !readOnly);
     const events = readEvents();
     const text = render(build(events, snap), snap, events.length);
     const print = readOnly || argv.includes("--print");
@@ -456,12 +461,12 @@ try {
     if (!print) console.log(BOARD);
   } else if (cmd === "rows") {
     const files = flags("--github");
-    const snap = readSnapshot(files, files.length ? renderDestination(SNAPSHOT) : null);
+    const snap = readSnapshot(files, !argv.includes("--read-only"));
     console.log(JSON.stringify(rows(build(readEvents(), snap), snap), null, 2));
   } else if (cmd === "sheet-setup") sheetSetup();
   else if (cmd === "path") console.log(JSON.stringify({ board: BOARD, events: EVENTS, snapshot: SNAPSHOT, sheet: setting("board", "sheet") || null }));
   else {
-    console.log("Usage: board.mjs event <type> key=value ... | render [--github <file>]... [--print | --read-only] | rows [--github <file>]... | sheet-setup [--sheet-id N] [--tabs a,b] [--create-all] | path");
+    console.log("Usage: board.mjs event <type> key=value ... | render [--github <file>]... [--print | --read-only] | rows [--github <file>]... [--read-only] | sheet-setup [--sheet-id N] [--tabs a,b] [--create-all] | path");
     console.log(`Types: ${TYPES.join(", ")}`);
   }
 } catch (e) {

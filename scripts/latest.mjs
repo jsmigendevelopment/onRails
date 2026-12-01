@@ -20,6 +20,7 @@ const TIMEOUT_MS = 2000;
 const DAY_MS = 24 * 3600e3;
 const WINDOW_DAYS = { daily: 1, weekly: 7 };
 const VERSION = /^\d+\.\d+\.\d+$/;
+const isVersion = (value) => typeof value === "string" && VERSION.test(value);
 // What marks an update in flight: the branch of its pull request, and the title of the issue the loop files for it.
 const UPDATE_BRANCH = /^chore\/\d+-update-onrails$/;
 const UPDATE_ISSUE = /^Update onRails to \d+\.\d+\.\d+$/;
@@ -56,7 +57,7 @@ const parts = (v) => v.split(".").map(Number);
 
 /** "major", "minor" or "patch" when `latest` is newer than `current`, else null (also for anything that isn't x.y.z). */
 export function bumpKind(latest, current) {
-  if (!VERSION.test(latest ?? "") || !VERSION.test(current ?? "")) return null;
+  if (!isVersion(latest) || !isVersion(current)) return null;
   const [a, b] = [parts(latest), parts(current)];
   const i = [0, 1, 2].find((n) => a[n] !== b[n]);
   return i === undefined || a[i] < b[i] ? null : ["major", "minor", "patch"][i];
@@ -105,7 +106,7 @@ async function fetchLatest({ registry, changelog, timeoutMs, known }) {
     const res = await fetch(`${registry}/onrails/latest`, { signal });
     if (!res.ok) return null;
     const version = (await res.json())?.version;
-    if (!VERSION.test(version ?? "")) return null;
+    if (!isVersion(version)) return null;
     if (known?.latest === version && typeof known.breaking === "boolean") return { version, breaking: known.breaking };
     const text = await fetch(changelog, { signal }).then((r) => (r.ok ? r.text() : null)).catch(() => null);
     return { version, breaking: text === null ? null : hasBreaking(text, version) };
@@ -114,7 +115,7 @@ async function fetchLatest({ registry, changelog, timeoutMs, known }) {
   }
 }
 
-const answer = (cache) => (VERSION.test(cache?.latest ?? "") ? { version: cache.latest, breaking: cache.breaking === true } : null);
+const answer = (cache) => (isVersion(cache?.latest) ? { version: cache.latest, breaking: cache.breaking === true } : null);
 
 const CHECK_NOTES = {
   unavailable: "onRails update check: could not reach npm for the latest version.",
@@ -134,7 +135,7 @@ async function checkedLatest({ home = homedir(), now = Date.now(), check = "dail
   const got = await fetchLatest({ registry, changelog, timeoutMs, known: cache });
   const next = got
     ? { checkedAt: new Date(now).toISOString(), latest: got.version, breaking: got.breaking, unavailable: false }
-    : { checkedAt: new Date(now).toISOString(), latest: cache?.latest ?? null, breaking: cache?.breaking ?? null, unavailable: true };
+    : { checkedAt: new Date(now).toISOString(), latest: isVersion(cache?.latest) ? cache.latest : null, breaking: cache?.breaking ?? null, unavailable: true };
   writeCache(home, next);
   return { latest: answer(next), outcome: got ? "ok" : "unavailable" };
 }
@@ -150,10 +151,10 @@ export function pluginVersions(home = homedir(), env = process.env) {
   const found = [];
   const claudeRoot = env.CLAUDE_CODE_PLUGIN_CACHE_DIR || join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "plugins");
   const claude = readJson(join(claudeRoot, "installed_plugins.json"))?.plugins?.["core@onrails"]?.[0]?.version;
-  if (VERSION.test(claude ?? "")) found.push({ label: "Claude Code", version: claude });
+  if (isVersion(claude)) found.push({ label: "Claude Code", version: claude });
   const codexDir = join(env.CODEX_HOME || join(home, ".codex"), "plugins", "cache", "onrails", "or");
   const folders = existsSync(codexDir) ? readdirSync(codexDir) : [];
-  const codex = folders.filter((v) => VERSION.test(v)).sort((a, b) => (bumpKind(a, b) ? -1 : 1)).at(0);
+  const codex = folders.filter(isVersion).sort((a, b) => (bumpKind(a, b) ? -1 : 1)).at(0);
   if (codex) found.push({ label: "Codex", version: codex });
   return found;
 }
@@ -261,15 +262,20 @@ export async function main(argv, env = process.env, log = console.log) {
   }
   if (argv[0] === "line") {
     const { latest, outcome } = await read();
-    let plugins = [];
+    let update = "";
     if (latest) {
+      let plugins = [];
       try {
         plugins = pluginVersions(home, env);
       } catch (error) {
         console.error(`onRails update check: can't read installed onRails plugin versions (${error.code ?? "unknown error"}).`);
       }
+      try {
+        update = updateLine({ latest, kit: kitVersion(root), plugins });
+      } catch (error) {
+        console.error(`onRails update check: can't format the update line (${error.name}).`);
+      }
     }
-    const update = latest ? updateLine({ latest, kit: kitVersion(root), plugins }) : "";
     const checkNote = argv.includes("--report-unavailable") && CHECK_NOTES[outcome];
     const known = checkNote && latest && !update ? `Last known release: onRails ${latest.version}.` : "";
     const text = [update, checkNote, known].filter(Boolean).join(" ");

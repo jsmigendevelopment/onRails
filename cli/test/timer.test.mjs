@@ -67,6 +67,18 @@ test("AC-1094-3: a partial session list can confirm a running coordinator but ca
   assert.deepEqual(s.timer(now, "loop-status", "--sessions", list), { code: 0, out: "Loop status unknown (session list unavailable, no live sweep timer)." });
 });
 
+test("AC-1094-3: a blank session role or status makes loop status unknown", () => {
+  const s = state();
+  const list = join(tmp("onrails-loop-blank-"), "sessions.json");
+  const now = "2026-11-24T10:00:00Z";
+  for (const blank of ["", " \t"]) {
+    for (const entry of [{ role: "coordinator", status: blank }, { role: blank, status: "running" }]) {
+      writeFileSync(list, JSON.stringify([entry]));
+      assert.deepEqual(s.timer(now, "loop-status", "--sessions", list), { code: 0, out: "Loop status unknown (session list unavailable, no live sweep timer)." });
+    }
+  }
+});
+
 test("AC-1094-3: loop status treats an oversized session list as unknown", () => {
   const list = join(tmp("onrails-loop-large-"), "sessions.json");
   writeFileSync(list, `${" ".repeat(1024 * 1024)}[]`);

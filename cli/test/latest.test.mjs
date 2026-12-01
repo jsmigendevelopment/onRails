@@ -153,6 +153,30 @@ test("AC-1094-5: WHEN /back cannot reach npm THEN the update line says so, inclu
   assert.equal(check(2 * DAY).stdout, "");
 });
 
+test("AC-1094-5: a malformed cached release cannot hide the npm outage", () => {
+  const dir = project({ kit: "0.7.8" });
+  const home = tmp("onrails-home-");
+  const { check, requests, registry } = offlineCheck(dir, home);
+  put(home, CACHE, JSON.stringify({ checkedAt: at(0).ONRAILS_NOW, latest: ["0.8.0"], unavailable: false }));
+  for (const ms of [2 * DAY, 2 * DAY + 3600e3]) {
+    const out = check(ms);
+    assert.deepEqual([out.status, out.stderr, out.stdout.trim()], [0, "", "onRails update check: could not reach npm for the latest version."]);
+  }
+  assert.deepEqual(requests(), [`${registry}/onrails/latest`]);
+});
+
+test("AC-1094-5: update formatting errors cannot hide the npm outage", () => {
+  const dir = project({ kit: { toString: null } });
+  const home = tmp("onrails-home-");
+  const { check, requests, registry } = offlineCheck(dir, home);
+  put(home, CACHE, JSON.stringify({ checkedAt: at(0).ONRAILS_NOW, latest: "0.8.0", unavailable: false }));
+  const out = check(2 * DAY);
+  assert.equal(out.status, 0);
+  assert.match(out.stdout, /could not reach npm/);
+  assert.match(out.stdout, /Last known release: onRails 0\.8\.0/);
+  assert.deepEqual(requests(), [`${registry}/onrails/latest`]);
+});
+
 test("AC-1094-5: /back reports an unknown npm check outcome for a fresh cache without an outage marker", () => {
   const dir = project();
   const home = tmp("onrails-home-");

@@ -140,6 +140,39 @@ test("AC-1094-1: /back prints the board and leaves a tracked app.md untouched", 
   board.unchanged();
 });
 
+test("AC-1094-1: /back's GitHub fetch leaves tracked state untouched behind a board cache link", { skip: process.platform === "win32" }, () => {
+  const root = tmp("onrails-back-fetch-");
+  const dir = join(root, "demo");
+  const cache = join(root, ".onrails", "boards");
+  const state = join(dir, "docs", "state.md");
+  put(dir, "docs/state.md", "# Tracked state\n");
+  mkdirSync(cache, { recursive: true });
+  symlinkSync(state, join(cache, "demo-issues.json"));
+  symlinkSync(join(REPO, ".agents"), join(dir, ".agents"), "dir");
+  const env = safeEnv({ HOME: root, USERPROFILE: root, TMPDIR: root, BOARD_CACHE: cache });
+  for (const args of [["init", "--quiet"], ["remote", "add", "origin", "https://github.com/acme/demo"], ["add", "docs/state.md"]]) {
+    const git = capture("git", args, dir, env);
+    assert.equal(git.status, 0, git.stderr);
+  }
+  const back = readFileSync(join(REPO, ".agents/skills/back/SKILL.md"), "utf8");
+  const board = readFileSync(join(REPO, ".agents/skills/coordinate/board.md"), "utf8");
+  const lists = back.match(/```bash\n([^`]*\bgh issue list [^`]*)```/)?.[1]
+    ?? board.match(/^gh (?:issue|pr) list .*$/gm).join("\n").replaceAll(/<cache>\/<project>(-\w+\.json)/g, '"$BOARD_CACHE/demo$1"');
+  const fetch = `gh() { printf '[]\\n'; }\n${lists}`;
+  const fetched = capture("bash", ["-ec", `${fetch}\nprintf '%s\\n' "$back_dir"`], dir, env);
+  assert.equal(fetched.status, 0, fetched.stderr);
+  assert.equal(readFileSync(state, "utf8"), "# Tracked state\n");
+  const inputs = fetched.stdout.trim();
+  assert.equal(dirname(inputs), root);
+  for (const name of ["issues.json", "prs.json"]) assert.deepEqual(JSON.parse(readFileSync(join(inputs, name), "utf8")), []);
+  assert.match(back, /rows --read-only --github "\$back_dir\/issues\.json" --github "\$back_dir\/prs\.json"/);
+  assert.match(back, /loop-status --sessions "\$back_dir\/sessions\.json"/);
+  assert.match(back, /plan --prs "\$back_dir\/update-prs\.json" --issues "\$back_dir\/update-issues\.json"/);
+  const inside = capture("bash", ["-ec", fetch], dir, { ...env, TMPDIR: dir });
+  assert.equal(inside.status, 1, inside.stderr);
+  assert.equal(readFileSync(state, "utf8"), "# Tracked state\n");
+});
+
 test("AC-1094-1: a write render refuses a directory symlink into the checkout", { skip: process.platform === "win32" }, () => {
   const board = trackedBoard((dir, home) => {
     const link = join(home, "boards");
@@ -150,6 +183,26 @@ test("AC-1094-1: a write render refuses a directory symlink into the checkout", 
   assert.notEqual(out.status, 0, out.stdout);
   assert.match(out.stderr, /board:.*outside the checkout/i);
   board.unchanged();
+});
+
+test("rows prints supplied GitHub items when the optional snapshot destination is a directory", () => {
+  const home = tmp("onrails-board-home-");
+  const snapshot = join(home, ".onrails", "boards", "app.github.json");
+  const dir = tmp("onrails-board-rows-");
+  put(dir, "issues.json", JSON.stringify([issue(42, ["status:in-progress"])]));
+  mkdirSync(snapshot, { recursive: true });
+  const env = safeEnv({ HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: dir });
+  const git = capture("git", ["init", "--quiet"], dir, env);
+  assert.equal(git.status, 0, git.stderr);
+  const args = [BOARD, "rows", "--github", "issues.json", "--project", "app"];
+  const out = capture(process.execPath, args, dir, env);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stderr, /^board: skipped GitHub snapshot[^\n]*\n$/);
+  assert.deepEqual(numbers(JSON.parse(out.stdout).rows[0].linkLabel), [42]);
+  const readOnly = capture(process.execPath, [...args, "--read-only"], dir, env);
+  assert.equal(readOnly.status, 0, readOnly.stderr);
+  assert.equal(readOnly.stderr, "");
+  assert.deepEqual(JSON.parse(readOnly.stdout).rows, JSON.parse(out.stdout).rows);
 });
 
 test("AC-112-6: WHEN the board renders the sweep's lists THEN a stale claim and a handoff with no receipt are waiting on the person, and nothing else", () => {
