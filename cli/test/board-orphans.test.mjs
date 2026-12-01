@@ -2,8 +2,8 @@
 // issue list the sweep already fetched, with its comments. A missing receipt counts only past its "check by" time.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "./child.mjs";
 import { capture } from "./agent-identity-fakes.mjs";
@@ -63,7 +63,9 @@ const numbers = (text) => [...text.matchAll(/#(\d+)\b/g)].map((m) => Number(m[1]
 
 test("AC-1094-4: WHEN no local events exist THEN render says the board is not fed", () => {
   const dir = tmp("onrails-unfed-board-");
-  const env = safeEnv({ HOME: dir, USERPROFILE: dir, CLAUDE_PROJECT_DIR: dir, ONRAILS_NOW: NOW });
+  mkdirSync(join(dir, ".onrails"));
+  const { PATH, SystemRoot } = safeEnv();
+  const env = { PATH, SystemRoot, HOME: dir, USERPROFILE: dir, GIT_CEILING_DIRECTORIES: dirname(dir) };
   const board = (...args) => {
     const out = capture(process.execPath, [BOARD, ...args, "--project", "app"], dir, env);
     assert.equal(out.status, 0, out.stderr);

@@ -3,13 +3,15 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { capture } from "./agent-identity-fakes.mjs";
-import { safeEnv, logger, tmp } from "./helpers.mjs";
-import { fakeSys, HEALTHY, project } from "./preflight-fakes.mjs";
+import { logger, put, safeEnv, tmp } from "./helpers.mjs";
+import { fakeSys, HEALTHY } from "./preflight-fakes.mjs";
 import { main } from "../../.agents/skills/ask/scripts/preflight.mjs";
 
 test("AC-1094-1: WHEN /back runs preflight on main THEN it records locally and leaves tracked files alone", async () => {
-  const dir = project({ "docs/state.md": "# State\n" });
-  const home = tmp("onrails-back-home-");
+  const root = tmp("onrails-back-preflight-");
+  const dir = join(root, "project");
+  const home = join(root, "home");
+  put(dir, "docs/state.md", "# State\n");
   const git = (...args) => {
     const result = capture("git", args, dir, safeEnv());
     assert.equal(result.status, 0, result.stderr);

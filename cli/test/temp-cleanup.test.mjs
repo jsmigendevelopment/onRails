@@ -152,7 +152,7 @@ const rm = fs.rmSync;
 fs.rmSync = (path, options) => { fs.appendFileSync(process.env.ONRAILS_RM_LOG, path + "\\n"); return rm(path, options); };
 require("module").syncBuiltinESMExports();
 `;
-const PREFLIGHT = readdirSync(HERE).filter((name) => /^preflight.*\.test\.mjs$/.test(name)).map((name) => join(HERE, name));
+const PREFLIGHT = readdirSync(HERE).filter((name) => /^(?:back-)?preflight.*\.test\.mjs$/.test(name)).map((name) => join(HERE, name));
 
 /** Runs test files the way `npm test` does, with TMPDIR set to dir and every rmSync logged to log. */
 function runCounted(dir, log, files) {
