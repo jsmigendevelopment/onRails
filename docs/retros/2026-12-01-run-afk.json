@@ -1,0 +1,366 @@
+{
+  "scope": "run-afk",
+  "from": "2026-12-01T12:22:00.000Z",
+  "to": "2026-12-01T18:29:06.628Z",
+  "read": {
+    "prs": true,
+    "issues": true
+  },
+  "commits": [
+    {
+      "sha": "b21799bb167279c4f23e873053314af08921dfd6",
+      "at": "2026-12-01T11:56:50-05:00",
+      "subject": "Notes check: stream shortcut-link matches; load-proof timing tests (#1162) (#1166)"
+    },
+    {
+      "sha": "cf690c08f3f63c9811134ee1cd4a189df0a1e7e3",
+      "at": "2026-12-01T10:56:10-05:00",
+      "subject": "writing-for-people: the blog pipeline and opener gate (#1114) (#1161)"
+    },
+    {
+      "sha": "3335ab844f5b1177b6200881a3efd9be61cc735f",
+      "at": "2026-12-01T10:50:13-05:00",
+      "subject": "figures: render light and dark SVG, registry, stale check (#1116, 2 of 2) (#1156)"
+    },
+    {
+      "sha": "cdcdb490b0394281f35ad6abfc4377dc87684baa",
+      "at": "2026-12-01T10:43:55-05:00",
+      "subject": "figures: render light and dark SVG from a registry (#1116, 1 of 2) (#1155)"
+    },
+    {
+      "sha": "7117bafe6b83b34f2a972ffb4309b70fb0df9533",
+      "at": "2026-12-01T10:37:51-05:00",
+      "subject": "writing-for-people: the notes check reads rendered HTML (#1152) (#1160)"
+    },
+    {
+      "sha": "be6475966170d24e5833e4aec2d0f378c7e34bf1",
+      "at": "2026-12-01T10:06:20-05:00",
+      "subject": "writing-for-people: the notes check for Markdown (#1151) (#1153)"
+    },
+    {
+      "sha": "3bf0dcd793b517959d537fb93273ec556bf86d7a",
+      "at": "2026-12-01T08:42:47-05:00",
+      "subject": "figures: diagrams as code, spec and safe-SVG checks (#1115, 2 of 2) (#1149)"
+    },
+    {
+      "sha": "c6a53140f58cdeaa2aacab87978e0eaa36d9340d",
+      "at": "2026-12-01T08:25:05-05:00",
+      "subject": "#1115 figures: the skill, the spec check and the text equivalent (1 of 2) (#1148)"
+    },
+    {
+      "sha": "3d67652badc2d2c15091dbb798d6d4845cdae5b9",
+      "at": "2026-12-01T07:38:51-05:00",
+      "subject": "writing-for-people: style and project-term checks (#1112) (#1141)"
+    },
+    {
+      "sha": "9c131583373f65338dc0fb4438687348f79b0fbe",
+      "at": "2026-12-01T07:29:48-05:00",
+      "subject": "State: today's merges and the /afk note (2026-12-01 12:22 UTC) (#1145)"
+    }
+  ],
+  "pulls": {
+    "merged": [
+      {
+        "number": 1166,
+        "title": "Notes check: stream shortcut-link matches; load-proof timing tests (#1162)",
+        "openedAt": "2026-12-01T16:25:45Z",
+        "mergedAt": "2026-12-01T16:56:51Z",
+        "lines": 765,
+        "hours": 0.5
+      },
+      {
+        "number": 1161,
+        "title": "writing-for-people: the blog pipeline and opener gate (#1114)",
+        "openedAt": "2026-12-01T15:29:02Z",
+        "mergedAt": "2026-12-01T15:56:11Z",
+        "lines": 2488,
+        "hours": 0.5
+      },
+      {
+        "number": 1160,
+        "title": "writing-for-people: the notes check reads rendered HTML (#1152)",
+        "openedAt": "2026-12-01T15:24:00Z",
+        "mergedAt": "2026-12-01T15:37:51Z",
+        "lines": 2000,
+        "hours": 0.2
+      },
+      {
+        "number": 1156,
+        "title": "figures: render light and dark SVG, registry, stale check (#1116, 2 of 2)",
+        "openedAt": "2026-12-01T14:13:37Z",
+        "mergedAt": "2026-12-01T15:50:14Z",
+        "lines": 976,
+        "hours": 1.6
+      },
+      {
+        "number": 1155,
+        "title": "figures: render light and dark SVG from a registry (#1116, 1 of 2)",
+        "openedAt": "2026-12-01T14:13:29Z",
+        "mergedAt": "2026-12-01T15:43:56Z",
+        "lines": 2889,
+        "hours": 1.5
+      },
+      {
+        "number": 1153,
+        "title": "writing-for-people: the notes check for Markdown (#1151)",
+        "openedAt": "2026-12-01T13:58:11Z",
+        "mergedAt": "2026-12-01T15:06:21Z",
+        "lines": 2481,
+        "hours": 1.1
+      },
+      {
+        "number": 1149,
+        "title": "figures: diagrams as code, spec and safe-SVG checks (#1115, 2 of 2)",
+        "openedAt": "2026-12-01T13:03:22Z",
+        "mergedAt": "2026-12-01T13:42:48Z",
+        "lines": 2975,
+        "hours": 0.7
+      },
+      {
+        "number": 1148,
+        "title": "figures: diagrams as code, spec and safe-SVG checks (#1115, 1 of 2)",
+        "openedAt": "2026-12-01T13:03:13Z",
+        "mergedAt": "2026-12-01T13:25:06Z",
+        "lines": 1693,
+        "hours": 0.4
+      },
+      {
+        "number": 1145,
+        "title": "State: today's merges and the /afk note",
+        "openedAt": "2026-12-01T12:24:14Z",
+        "mergedAt": "2026-12-01T12:29:49Z",
+        "lines": 39,
+        "hours": 0.1
+      },
+      {
+        "number": 1141,
+        "title": "writing-for-people: style and project-term checks (#1112)",
+        "openedAt": "2026-12-01T11:52:45Z",
+        "mergedAt": "2026-12-01T12:38:52Z",
+        "lines": 4523,
+        "hours": 0.8
+      }
+    ],
+    "medianHours": 0.6,
+    "opened": [
+      {
+        "number": 1172,
+        "title": "/back: preflight records stay local, never in tracked files (#1132, third build)",
+        "openedAt": "2026-12-01T17:58:00Z",
+        "mergedAt": null,
+        "lines": 4103,
+        "hours": null
+      },
+      {
+        "number": 1171,
+        "title": "/back: the update line follows an outcome table (#1136, third build)",
+        "openedAt": "2026-12-01T17:26:41Z",
+        "mergedAt": null,
+        "lines": 1314,
+        "hours": null
+      },
+      {
+        "number": 1170,
+        "title": "pr-review: red-on-main finds and runs Go AC tests (#1158)",
+        "openedAt": "2026-12-01T17:21:00Z",
+        "mergedAt": null,
+        "lines": 2865,
+        "hours": null
+      },
+      {
+        "number": 1169,
+        "title": "/back: preflight records stay local, never in tracked files (#1132, rebuild)",
+        "openedAt": "2026-12-01T17:08:34Z",
+        "mergedAt": null,
+        "lines": 3936,
+        "hours": null
+      },
+      {
+        "number": 1168,
+        "title": "/back: the update line says when it couldn't check npm (#1136, rebuild)",
+        "openedAt": "2026-12-01T16:35:26Z",
+        "mergedAt": null,
+        "lines": 918,
+        "hours": null
+      },
+      {
+        "number": 1164,
+        "title": "/back: preflight records stay local, never in tracked files (#1132)",
+        "openedAt": "2026-12-01T16:07:58Z",
+        "mergedAt": null,
+        "lines": 2294,
+        "hours": null
+      },
+      {
+        "number": 1163,
+        "title": "/back: the update line says when it couldn't check npm (#1136)",
+        "openedAt": "2026-12-01T15:57:18Z",
+        "mergedAt": null,
+        "lines": 693,
+        "hours": null
+      },
+      {
+        "number": 1147,
+        "title": "writing-for-people: a notes check for source titles (#1113)",
+        "openedAt": "2026-12-01T13:03:05Z",
+        "mergedAt": null,
+        "lines": 3608,
+        "hours": null
+      }
+    ],
+    "closedUnmerged": [
+      {
+        "number": 1170,
+        "title": "pr-review: red-on-main finds and runs Go AC tests (#1158)",
+        "openedAt": "2026-12-01T17:21:00Z",
+        "mergedAt": null,
+        "lines": 2865,
+        "hours": null
+      },
+      {
+        "number": 1169,
+        "title": "/back: preflight records stay local, never in tracked files (#1132, rebuild)",
+        "openedAt": "2026-12-01T17:08:34Z",
+        "mergedAt": null,
+        "lines": 3936,
+        "hours": null
+      },
+      {
+        "number": 1168,
+        "title": "/back: the update line says when it couldn't check npm (#1136, rebuild)",
+        "openedAt": "2026-12-01T16:35:26Z",
+        "mergedAt": null,
+        "lines": 918,
+        "hours": null
+      },
+      {
+        "number": 1164,
+        "title": "/back: preflight records stay local, never in tracked files (#1132)",
+        "openedAt": "2026-12-01T16:07:58Z",
+        "mergedAt": null,
+        "lines": 2294,
+        "hours": null
+      },
+      {
+        "number": 1163,
+        "title": "/back: the update line says when it couldn't check npm (#1136)",
+        "openedAt": "2026-12-01T15:57:18Z",
+        "mergedAt": null,
+        "lines": 693,
+        "hours": null
+      },
+      {
+        "number": 1147,
+        "title": "writing-for-people: a notes check for source titles (#1113)",
+        "openedAt": "2026-12-01T13:03:05Z",
+        "mergedAt": null,
+        "lines": 3608,
+        "hours": null
+      }
+    ]
+  },
+  "insights": {
+    "records": 6,
+    "reviews": {
+      "total": 0,
+      "pass": 0,
+      "changes": 0,
+      "items": []
+    },
+    "sendBacks": [],
+    "fixRounds": [],
+    "failedChecks": [],
+    "jobs": {
+      "ended": 2,
+      "byJob": {
+        "build": 2
+      },
+      "minutes": 0,
+      "timed": 0
+    },
+    "notes": []
+  },
+  "skippedFiles": 0,
+  "unsafeEntries": 0,
+  "needsHuman": {
+    "opened": [],
+    "closed": [],
+    "stillOpen": 1
+  },
+  "transcript": null,
+  "previous": {
+    "file": "docs/retros/2026-11-30-run-afk.md",
+    "actions": [
+      {
+        "finding": "---",
+        "action": "---",
+        "owner": "---",
+        "check": "---",
+        "refs": [],
+        "issues": []
+      },
+      {
+        "finding": "Guard PRs take 3-5 rounds",
+        "action": "project: keep threat lists and self-attack mandatory (now in the skills) and split each guard issue by entry point",
+        "owner": "coordinator",
+        "check": "median review rounds per risky PR is 2 or fewer",
+        "refs": [
+          993
+        ],
+        "issues": [
+          {
+            "number": 993,
+            "state": "closed"
+          }
+        ]
+      },
+      {
+        "finding": "A driver exceeded the cap and wrote fixes",
+        "action": "project: drivers run one review and stop at a reject (worker brief updated)",
+        "owner": "coordinator",
+        "check": "driver-authored fix commits: 0",
+        "refs": [
+          1071
+        ],
+        "issues": [
+          {
+            "number": 1071,
+            "state": "unknown"
+          }
+        ]
+      },
+      {
+        "finding": "The gate times out under load",
+        "action": "project: configurable step limit, and the verdict names a timeout",
+        "owner": "loop",
+        "check": "gate \"incomplete\" verdicts with no failing test: 0",
+        "refs": [
+          1068
+        ],
+        "issues": [
+          {
+            "number": 1068,
+            "state": "open"
+          }
+        ]
+      },
+      {
+        "finding": "Codex sandbox mounts .agents read-only",
+        "action": "tool: Codex leaves a patch; drivers apply it, skim it and commit",
+        "owner": "coordinator",
+        "check": "builds that left a patch and were landed: all",
+        "refs": [],
+        "issues": []
+      },
+      {
+        "finding": "~/.onrails is writable by other accounts on the PC",
+        "action": "tool: process registry skipped there; the owner fixes the folder's access",
+        "owner": "person",
+        "check": "machine report shows no \"Not read\" line",
+        "refs": [],
+        "issues": []
+      }
+    ]
+  },
+  "quiet": false
+}

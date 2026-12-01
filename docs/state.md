@@ -19,3 +19,6 @@ Updated 2026-12-01. Main head 195a103c (read `git log origin/main` for the live 
 - Since 2026-12-01 12:22 UTC, open-ended (the night). No hard stop. Automation Full. Main 195a103c at the start.
 - Queue, in order: the writing set #1112-#1116 (#1112 is PR #1141, in review); then #1132-#1136 (the #1094 split); then priority order.
 - Unattended rules: build, review and merge to main only. Never production, secrets, real data or money. No publish: releases wait for the owner. Pings only for critical blockers; everything else on #929.
+
+## Retro
+- 2026-12-01, run-afk (`docs/retros/2026-12-01-run-afk.md`): review scope not in pr-review #1177; prompt hook clears an away #1175; board keeps resolved rows #1176; gatherer counts zero in a stale checkout #1178; `~/.onrails` access (tool, the owner).
