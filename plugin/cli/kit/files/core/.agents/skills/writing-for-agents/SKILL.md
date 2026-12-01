@@ -1,6 +1,6 @@
 ---
 name: writing-for-agents
-description: Use when writing or editing anything an agent reads ("write a skill", "edit this skill", "update AGENTS.md", "this skill doesn't fire", "make this prompt shorter") - a skill, AGENTS.md, a reference file or an issue body. Blunt short sentences, a description that triggers, steps that end on a clear "done when", a skill or a reference file or neither, cutting lines that change nothing, and editing in .agents/skills, then syncing.
+description: Use when writing or editing anything an agent reads ("write a skill", "edit this skill", "update AGENTS.md", "this skill doesn't fire", "make this prompt shorter") - a skill, AGENTS.md, a reference file or an issue body. Text a person reads goes to writing-for-people. Blunt short sentences, a description that triggers, steps that end on a clear "done when", a skill or a reference file or neither, cutting lines that change nothing, and editing in .agents/skills, then syncing.
 ---
 
 # Writing for agents
