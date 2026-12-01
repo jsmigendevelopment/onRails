@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { capture } from "./agent-identity-fakes.mjs";
-import { BASELINE, cases, fixture, REPO } from "./back-update-fixtures.mjs";
+import { BASELINE, baselineBytes, cases, fixture, REPO } from "./back-update-fixtures.mjs";
 import { safeEnv } from "./helpers.mjs";
 import { SCRIPT } from "./latest-fakes.mjs";
 
@@ -14,7 +14,7 @@ const source = capture("git", ["show", `${commit}:${SCRIPT}`], REPO, safeEnv());
 assert.equal(source.status, 0, source.stderr);
 const rows = cases.map(({ name, input }) => {
   const pairs = fixture(input, source.stdout).map(({ plan, afterLine, afterPlan, requests }) => ({
-    plan, afterLine: afterLine?.toString("base64"), afterPlan: afterPlan?.toString("base64"), requests: requests?.toString("base64"),
+    plan, afterLine: baselineBytes(afterLine), afterPlan: baselineBytes(afterPlan), requests: baselineBytes(requests),
   }));
   return `    ${JSON.stringify(name)}: ${JSON.stringify(pairs)}`;
 });

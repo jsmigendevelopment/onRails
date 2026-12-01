@@ -4,23 +4,32 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { capture } from "./agent-identity-fakes.mjs";
-import { BASELINE, cases, fixture, REPO } from "./back-update-fixtures.mjs";
+import { BASELINE, baselineBytes, cases, fixture, REPO } from "./back-update-fixtures.mjs";
 import { read, safeEnv, tmp } from "./helpers.mjs";
 
 const { cases: baselineCases, commit: baselineCommit } = JSON.parse(readFileSync(BASELINE, "utf8"));
+test("#1136: baseline stores exact UTF-8 text and hashes invalid UTF-8 bytes", () => {
+  const text = "\uFEFFcafé\r\n\uFFFD";
+  assert.equal(baselineBytes(Buffer.from(text)), text);
+  assert.equal(baselineBytes(Buffer.alloc(0)), "");
+  assert.equal(baselineBytes(undefined), undefined);
+  assert.deepEqual(baselineBytes(Buffer.from([0xff, 0x0d, 0x0a])), {
+    sha256: "1320b5dc13aa91dbac6eabc346cb655592aef8244a8ed04b8c4b3bdd59b8af4c",
+  });
+});
+
 for (const { name, input, expected, requests, formatError, skip } of cases) {
   test(name, { skip }, () => {
     const baseline = baselineCases[name];
     assert.ok(baseline, `Missing main baseline for ${name}`);
     const actual = fixture(input);
     const lines = input.repeat ? expected : [expected];
-    const bytes = (base64) => base64 === undefined ? undefined : Buffer.from(base64, "base64");
     assert.equal(actual.length, baseline.length);
     for (const [index, result] of actual.entries()) {
       assert.deepEqual(result.plan, baseline[index].plan, "plan exit code, stdout and stderr");
-      assert.deepEqual(result.afterLine, bytes(baseline[index].afterLine), "cache bytes immediately after line");
-      assert.deepEqual(result.afterPlan, bytes(baseline[index].afterPlan), "cache bytes after plan");
-      assert.deepEqual(result.requests, bytes(baseline[index].requests), "requests made by line and plan");
+      assert.deepEqual(baselineBytes(result.afterLine), baseline[index].afterLine, "cache bytes immediately after line");
+      assert.deepEqual(baselineBytes(result.afterPlan), baseline[index].afterPlan, "cache bytes after plan");
+      assert.deepEqual(baselineBytes(result.requests), baseline[index].requests, "requests made by line and plan");
       assert.equal(result.requests?.toString() ?? "", requests.map((url) => `${url}\n`).join(""));
       assert.deepEqual(result.line, { status: 0, stdout: lines[index] ? `${lines[index]}\n` : "", stderr: "" });
       assert.equal(result.formatErrors?.toString(), formatError ? "failed\n" : undefined);

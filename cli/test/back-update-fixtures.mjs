@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { isUtf8 } from "node:buffer";
+import { createHash } from "node:crypto";
 import { readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +10,13 @@ import { project, SCRIPT } from "./latest-fakes.mjs";
 
 export const REPO = fileURLToPath(new URL("../..", import.meta.url));
 export const BASELINE = new URL("fixtures/back-update-main.json", import.meta.url);
+
+// Valid UTF-8 round-trips exactly, including BOMs and line endings.
+export function baselineBytes(bytes) {
+  if (bytes === undefined) return undefined;
+  return isUtf8(bytes) ? bytes.toString("utf8") : { sha256: createHash("sha256").update(bytes).digest("hex") };
+}
+
 const CACHE = ".onrails/latest.json";
 const NOW = "2026-11-30T09:00:00.000Z";
 const STALE = "2026-11-28T09:00:00.000Z";
