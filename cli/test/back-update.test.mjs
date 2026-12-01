@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { capture } from "./agent-identity-fakes.mjs";
 import { exists, put, read, safeEnv, tmp } from "./helpers.mjs";
 import { project, SCRIPT } from "./latest-fakes.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const BASE = "b21799bb";
+const BASELINE = new URL("fixtures/back-update-main.json", import.meta.url);
 const CACHE = ".onrails/latest.json";
 const NOW = "2026-11-30T09:00:00.000Z";
 const STALE = "2026-11-28T09:00:00.000Z";
@@ -23,14 +23,27 @@ const KNOWN = "Last known release: onRails 0.8.0.";
 const LIMIT = `0.8.${"1".repeat(60)}`;
 const LONG = `${LIMIT}1`;
 const REPORT = join(dirname(SCRIPT), "latest-report.mjs");
-const baselineSource = capture("git", ["show", `${BASE}:${SCRIPT}`], REPO, safeEnv());
-assert.equal(baselineSource.status, 0, baselineSource.stderr);
+// From the repo root on POSIX, regenerate every case with:
+// ONRAILS_BACK_UPDATE_BASE=b21799bb167279c4f23e873053314af08921dfd6 node --test cli/test/back-update.test.mjs
+const baselineCommit = process.env.ONRAILS_BACK_UPDATE_BASE;
+const baselineSource = baselineCommit && capture("git", ["show", `${baselineCommit}:${SCRIPT}`], REPO, safeEnv());
+const baselineCases = baselineSource ? {} : JSON.parse(readFileSync(BASELINE, "utf8")).cases;
+if (baselineSource) {
+  assert.equal(baselineSource.status, 0, baselineSource.stderr);
+  after(() => {
+    const rows = Object.entries(baselineCases).map(([name, pairs]) => `    ${JSON.stringify(name)}: ${JSON.stringify(pairs)}`);
+    writeFileSync(BASELINE, `{"commit":${JSON.stringify(baselineCommit)},"cases":{\n${rows.join(",\n")}\n}}\n`);
+  });
+}
 const fresh = (entry = {}) => ({ checkedAt: NOW, latest: "0.8.0", ...entry });
 const stale = (entry = {}) => ({ ...fresh(entry), checkedAt: STALE });
 
 function fixture({ cache, version, body = version === undefined ? undefined : JSON.stringify({ version }), status = 200,
-  hang, kit, profile, changelog = "", planOffline, beforeFetch = "", files = {}, report, repeat = false, flag = true }, baseline) {
-  const dir = project({ kit, profile, stack: "- **Level:** full\n" });
+  hang, kit, profile, changelog = "", planOffline, beforeFetch = "", files = {}, report, repeat = false, flag = true,
+  fifoManifest, rootArg }, baseline) {
+  const projectDir = project({ kit, profile, stack: "- **Level:** full\n" });
+  const dir = rootArg ? join(tmp("onrails-back-root-"), rootArg) : projectDir;
+  if (rootArg) renameSync(projectDir, dir);
   const home = tmp("onrails-back-home-");
   if (baseline) put(dir, SCRIPT, baselineSource.stdout);
   else if (report !== null && exists(REPO, "scripts/latest-report.mjs")) put(dir, REPORT, report ?? read(REPO, "scripts/latest-report.mjs"));
@@ -53,7 +66,7 @@ globalThis.fetch = async (url, { signal }) => {
     controller.enqueue(new TextEncoder().encode('{"version":'));
     signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
   } }));
-  const body = ${JSON.stringify(body)};
+  const body = ${Buffer.isBuffer(body) ? `Buffer.from(${JSON.stringify([...body])})` : JSON.stringify(body)};
   if (body === undefined || (${Boolean(planOffline)} && process.argv[2] === "plan")) throw new TypeError("simulated registry outage");
   return new Response(${status === 204 ? "null" : "body"}, { status: ${status} });
 };
@@ -63,26 +76,46 @@ globalThis.fetch = async (url, { signal }) => {
     CLAUDE_CODE_PLUGIN_CACHE_DIR: "", CLAUDE_PROJECT_DIR: dir, ONRAILS_NOW: NOW,
     ONRAILS_REGISTRY: "https://registry.invalid", ONRAILS_CHANGELOG_URL: CHANGELOG,
   });
-  const command = (...args) => capture(process.execPath, ["--import", join(home, "registry.mjs"), join(dir, SCRIPT), ...args], dir, env);
+  const command = (args, cwd = dir) => capture(process.execPath, ["--import", join(home, "registry.mjs"), join(dir, SCRIPT), ...args], cwd, env);
   const bytes = (path) => exists(home, path) ? readFileSync(join(home, path)) : undefined;
   const pair = () => {
-    const line = command("line", ...(flag ? ["--report-unavailable"] : []));
+    if (fifoManifest) {
+      const fifo = capture("mkfifo", ["manifest-pipe"], dir, env);
+      assert.equal(fifo.status, 0, fifo.stderr);
+      rmSync(join(dir, ".onrails.json"));
+      symlinkSync("manifest-pipe", join(dir, ".onrails.json"));
+    }
+    const line = command(["line", ...(flag ? ["--report-unavailable"] : []), ...(rootArg ? ["--root", rootArg] : [])], rootArg ? dirname(dir) : dir);
+    if (fifoManifest) {
+      // Plan always reads the kit version, so put back its regular manifest.
+      rmSync(join(dir, ".onrails.json"));
+      put(dir, ".onrails.json", JSON.stringify({ kitVersion: kit ?? "0.7.1" }));
+    }
     const afterLine = bytes(CACHE);
-    const plan = command("plan", "--prs", "prs.json", "--issues", "issues.json");
+    const plan = command(["plan", "--prs", "prs.json", "--issues", "issues.json"]);
     return { line, plan, afterLine, afterPlan: bytes(CACHE), requests: bytes("requests"), formatErrors: bytes("format-errors") };
   };
   return repeat ? [pair(), pair()] : [pair()];
 }
 
-function check(input, expected, requests, formatError = false) {
-  const baseline = fixture(input, true);
+function check({ name }, input, expected, requests, formatError = false) {
+  if (baselineSource) {
+    baselineCases[name] = fixture(input, true).map(({ plan, afterLine, afterPlan, requests }) => ({
+      plan, afterLine: afterLine?.toString("base64"), afterPlan: afterPlan?.toString("base64"), requests: requests?.toString("base64"),
+    }));
+    return;
+  }
+  const baseline = baselineCases[name];
+  assert.ok(baseline, `Missing main baseline for ${name}`);
   const actual = fixture(input, false);
   const lines = input.repeat ? expected : [expected];
+  const bytes = (base64) => base64 === undefined ? undefined : Buffer.from(base64, "base64");
+  assert.equal(actual.length, baseline.length);
   for (const [index, result] of actual.entries()) {
     assert.deepEqual(result.plan, baseline[index].plan, "plan exit code, stdout and stderr");
-    assert.deepEqual(result.afterLine, baseline[index].afterLine, "cache bytes immediately after line");
-    assert.deepEqual(result.afterPlan, baseline[index].afterPlan, "cache bytes after plan");
-    assert.deepEqual(result.requests, baseline[index].requests, "requests made by line and plan");
+    assert.deepEqual(result.afterLine, bytes(baseline[index].afterLine), "cache bytes immediately after line");
+    assert.deepEqual(result.afterPlan, bytes(baseline[index].afterPlan), "cache bytes after plan");
+    assert.deepEqual(result.requests, bytes(baseline[index].requests), "requests made by line and plan");
     assert.equal(result.requests?.toString() ?? "", requests.map((url) => `${url}\n`).join(""));
     assert.deepEqual(result.line, { status: 0, stdout: lines[index] ? `${lines[index]}\n` : "", stderr: "" });
     assert.equal(result.formatErrors?.toString(), formatError ? "failed\n" : undefined);
@@ -98,7 +131,7 @@ const rows = [
   ["unconfirmed reply", { cache: stale(), body: "{}" }, `${UNCONFIRMED} ${KNOWN} ${UPDATE}`, [REGISTRY]],
 ];
 for (const [name, input, line, requests] of rows) {
-  test(`${name} (#1136 table row)`, () => check(input, line, requests));
+  test(`${name} (#1136 table row)`, (t) => check(t, input, line, requests));
 }
 
 const noRequests = [];
@@ -137,7 +170,7 @@ const cacheCases = [
   ["AC-1136-1: disabled checks stay quiet", { cache: fresh({ unavailable: true }), profile: '[updates]\ncheck = "off"\n' }, ""],
 ];
 for (const [name, input, expected] of cacheCases) {
-  test(`#1136: ${name}`, () => check(input, expected, noRequests));
+  test(`#1136: ${name}`, (t) => check(t, input, expected, noRequests));
 }
 
 const failedCases = [
@@ -164,8 +197,15 @@ const failedCases = [
     .map((latest) => [`invalid cached release ${JSON.stringify(latest)}`, { cache: stale({ latest }) }, OUTAGE]),
 ];
 for (const [name, input, expected] of failedCases) {
-  test(`AC-1136-2: ${name}`, () => check(input, expected, registry));
+  test(`AC-1136-2: ${name}`, (t) => check(t, input, expected, registry));
 }
+test("AC-1136-2: outage without a usable release skips a manifest linked to a FIFO", { skip: process.platform === "win32" }, (t) => {
+  check(t, { fifoManifest: true }, OUTAGE, registry);
+});
+test("AC-1136-2: invalid UTF-8 in an HTTP 200 reply reports the failed row", (t) => {
+  const body = Buffer.concat([Buffer.from('{"version":"0.8.0","description":"'), Buffer.from([0xff]), Buffer.from('"}')]);
+  check(t, { body }, OUTAGE, both);
+});
 
 const confirmedCases = [
   ["same result bytes as a failed check", { cache: stale({ latest: older, breaking: false }), version: older }, "", registry],
@@ -183,56 +223,70 @@ const confirmedCases = [
     `onRails 0.8.0 is out (the Claude Code plugin 0.7.${"1".repeat(60)}). Run /update to get it.`, both],
 ];
 for (const [name, input, expected, requests] of confirmedCases) {
-  test(`#1136: ${name}`, () => check(input, expected, requests));
+  test(`#1136: ${name}`, (t) => check(t, input, expected, requests));
 }
+test("#1136: a confirmed reply uses the cached release after the changelog regex fails", (t) => {
+  check(t, { kit: "0.8.0", cache: stale({ latest: "0.9.0" }), version: `0.7.${"1".repeat(100_000)}` },
+    "onRails 0.9.0 is out (this repo has 0.8.0). Run /update to get it.", both);
+});
 
 for (const body of ["{}", "null", "[]", '"0.8.0"', '{"version":null}', '{"version":true}', '{"version":8}',
   '{"version":{}}', '{"version":{"toString":null}}', '{"version":"0.8.0-beta"}', '{"version":"0.8.0\\n"}']) {
-  test(`#1136: parsed body ${body} cannot confirm a release`, () => {
-    check({ cache: stale({ latest: older, breaking: false }), body }, `${UNCONFIRMED} ${lastKnown(older)}`, registry);
+  test(`#1136: parsed body ${body} cannot confirm a release`, (t) => {
+    check(t, { cache: stale({ latest: older, breaking: false }), body }, `${UNCONFIRMED} ${lastKnown(older)}`, registry);
   });
 }
 for (const changelog of ["", null]) {
-  test(`#1136: typed registry version is unconfirmed with changelog ${JSON.stringify(changelog)}`, () => {
-    check({ cache: stale({ latest: older, breaking: false }), version: ["0.8.0"], changelog },
+  test(`#1136: typed registry version is unconfirmed with changelog ${JSON.stringify(changelog)}`, (t) => {
+    check(t, { cache: stale({ latest: older, breaking: false }), version: ["0.8.0"], changelog },
       `${UNCONFIRMED} ${lastKnown(older)}`, both);
   });
 }
-test("#1136: an unconfirmed reply uses the previous oversized release for the update decision", () => {
-  check({ cache: stale({ latest: LONG }), body: "{}" }, `${UNCONFIRMED} ${UNNAMED}`, registry);
+test("#1136: an unconfirmed reply uses the previous oversized release for the update decision", (t) => {
+  check(t, { cache: stale({ latest: LONG }), body: "{}" }, `${UNCONFIRMED} ${UNNAMED}`, registry);
 });
-test("#1136: an unconfirmed reply without a usable cache still prints a notice", () => {
-  check({ cache: stale({ latest: ["0.8.0"] }), body: "{}" }, UNCONFIRMED, registry);
+test("#1136: an unconfirmed reply without a usable cache still prints a notice", (t) => {
+  check(t, { cache: stale({ latest: ["0.8.0"] }), body: "{}" }, UNCONFIRMED, registry);
 });
 
 for (const [index, [, input, , requests]] of rows.entries()) {
   const notes = [OUTAGE, UNKNOWN, "", OUTAGE, "", UNCONFIRMED];
   const part = notes[index] || UPDATE;
   const fallback = notes[index] ? `${notes[index]} ${KNOWN}` : "";
-  test(`#1136: formatting failure in table row ${index + 1} keeps its fixed line`, () => {
-    check({ ...input, beforeFetch: failNoticeJoin(part) }, fallback, requests, true);
+  test(`#1136: formatting failure in table row ${index + 1} keeps its fixed line`, (t) => {
+    check(t, { ...input, beforeFetch: failNoticeJoin(part) }, fallback, requests, true);
   });
 }
 for (const note of notices) {
-  test(`#1136: ${note} survives a formatting failure without a cached release`, () => {
+  test(`#1136: ${note} survives a formatting failure without a cached release`, (t) => {
     const input = note === UNKNOWN ? { cache: fresh({ latest: null }) } : note === OUTAGE ? {} : { body: "{}" };
-    check({ ...input, beforeFetch: failNoticeJoin(note) }, note, note === UNKNOWN ? noRequests : registry, true);
+    check(t, { ...input, beforeFetch: failNoticeJoin(note) }, note, note === UNKNOWN ? noRequests : registry, true);
   });
 }
-test("#1136: a missing formatter cannot stop a successful check from populating the cache", () => {
-  check({ version: "0.8.0", report: null, planOffline: true }, "", both);
+test("#1136: a missing formatter cannot stop a successful check from populating the cache", (t) => {
+  check(t, { version: "0.8.0", report: null, planOffline: true }, "", both);
 });
-test("#1136: a missing formatter leaves the outage visible", () => {
-  check({ report: null }, OUTAGE, registry);
+test("#1136: a missing formatter leaves the outage visible", (t) => {
+  check(t, { report: null }, OUTAGE, registry);
 });
-test("#1136: a formatter import error keeps a legacy cache's unknown notice", () => {
-  check({ cache: fresh(), report: 'throw new Error("simulated import failure");\n' }, `${UNKNOWN} ${KNOWN}`, noRequests);
+test("#1136: a formatter import error keeps a legacy cache's unknown notice", (t) => {
+  check(t, { cache: fresh(), report: 'throw new Error("simulated import failure");\n' }, `${UNKNOWN} ${KNOWN}`, noRequests);
 });
-test("#1136: a failed refresh becomes an unknown cached outcome on the next line", () => {
-  check({ cache: stale({ latest: older }), repeat: true }, [`${OUTAGE} ${lastKnown(older)}`, `${UNKNOWN} ${lastKnown(older)}`], registry);
+test("#1136: a failed refresh becomes an unknown cached outcome on the next line", (t) => {
+  check(t, { cache: stale({ latest: older }), repeat: true }, [`${OUTAGE} ${lastKnown(older)}`, `${UNKNOWN} ${lastKnown(older)}`], registry);
 });
-test("#1136: plain line stays quiet on an outage", () => {
-  check({ flag: false, repeat: true }, ["", ""], registry);
+test("#1136: plain line stays quiet on an outage", (t) => {
+  check(t, { flag: false, repeat: true }, ["", ""], registry);
+});
+test("#1136: a root directory named --report-unavailable is consumed as an option value", (t) => {
+  check(t, { flag: false, rootArg: "--report-unavailable" }, "", registry);
+});
+test("#1136: comparison tests run without the baseline commit", { skip: Boolean(baselineSource) }, () => {
+  const env = safeEnv({ GIT_DIR: join(tmp("onrails-back-no-history-"), ".git") });
+  delete env.NODE_TEST_CONTEXT;
+  const result = capture(process.execPath, ["--test-name-pattern", "fresh marked outage", fileURLToPath(import.meta.url)], REPO, env);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /fresh marked outage/);
 });
 test("#1136: /back requests the report and latest.mjs stays under 300 lines", () => {
   assert.match(read(REPO, ".agents/skills/back/SKILL.md"), /node \.agents\/skills\/update\/scripts\/latest\.mjs line --report-unavailable`/);

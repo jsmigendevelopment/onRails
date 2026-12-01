@@ -14,6 +14,7 @@ export const CHANGELOG_LINK = "https://github.com/jsmigendevelopment/onrails/blo
 const TIMEOUT_MS = 2000, DAY_MS = 24 * 3600e3;
 const WINDOW_DAYS = { daily: 1, weekly: 7 };
 const VERSION = /^\d+\.\d+\.\d+$/;
+const isVersion = (value) => typeof value === "string" && VERSION.test(value);
 const UPDATE_BRANCH = /^chore\/\d+-update-onrails$/;
 const UPDATE_ISSUE = /^Update onRails to \d+\.\d+\.\d+$/;
 
@@ -73,12 +74,10 @@ function readJson(path) {
     return null;
   }
 }
-
 const readCache = (home) => {
   const cache = readJson(cacheFile(home));
   return cache && typeof cache === "object" ? cache : null;
 };
-
 function writeCache(home, cache) {
   try {
     mkdirSync(homeDir(home), { recursive: true });
@@ -89,6 +88,15 @@ function writeCache(home, cache) {
   return true;
 }
 
+async function registryVersion(res, observed) {
+  const body = await res.arrayBuffer();
+  let text;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(body); }
+  catch { return JSON.parse(new TextDecoder().decode(body))?.version; } // Keep the cache's permissive JSON decoding.
+  const version = JSON.parse(text)?.version;
+  observed.check = isVersion(version) ? "confirmed" : "unconfirmed";
+  return version;
+}
 // Both requests share one timeout. A changelog failure only leaves its Breaking status unknown.
 async function fetchLatest({ registry, changelog, timeoutMs, known }, observed) {
   if (observed) observed.check = "failed";
@@ -96,8 +104,7 @@ async function fetchLatest({ registry, changelog, timeoutMs, known }, observed) 
   try {
     const res = await fetch(`${registry}/onrails/latest`, { signal });
     if (!res.ok) return null;
-    const version = (await res.json())?.version;
-    if (observed) Object.assign(observed, { check: "reply", version });
+    const version = observed ? await registryVersion(res, observed) : (await res.json())?.version;
     if (!VERSION.test(version ?? "")) return null;
     if (known?.latest === version && typeof known.breaking === "boolean") return { version, breaking: known.breaking };
     const text = await fetch(changelog, { signal }).then((r) => (r.ok ? r.text() : null)).catch(() => null);
@@ -222,35 +229,26 @@ async function readPlanLists(root, prs, issues) {
 }
 
 const flag = (argv, name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
-const isVersion = (value) => typeof value === "string" && VERSION.test(value);
 const printable = (value) => isVersion(value) && value.length <= 64;
 const OUTAGE = "onRails update check: could not reach npm for the latest version.";
 const UNKNOWN = "onRails update check: the cached npm check outcome is unknown.";
 const UNCONFIRMED = "onRails update check: npm did not confirm a release.";
 
 // Keep the fixed outcome available even when installed versions or the formatter cannot be loaded.
-function reportLine({ check, marker, version, cache }, latest, installed, format) {
-  const confirmed = check === "reply" && isVersion(version);
-  let note = "";
-  if (check === "failed" || (check === "not run" && marker === true)) note = OUTAGE;
-  else if (check === "reply" && !confirmed) note = UNCONFIRMED;
-  else if (check === "not run" && marker !== false) note = UNKNOWN;
-  const known = note && printable(cache?.latest) ? `Last known release: onRails ${cache.latest}.` : "";
-  const fallback = known ? `${note} ${known}` : note;
-  const release = confirmed ? { version, breaking: latest?.breaking } : { version: cache?.latest, breaking: cache?.breaking === true };
-  try { return format?.({ note, known, release, installed, printable, updateLine }) ?? fallback; }
-  catch { return fallback; } // Display errors still leave the observed outcome visible.
-}
-
 async function updateNotice(read, installed) {
   const observed = { check: "not run" };
   const latest = await read(observed).catch(() => null);
-  try {
-    const { formatReport } = await import("./latest-report.mjs");
-    return reportLine(observed, latest, installed(), formatReport);
-  } catch {
-    return reportLine(observed, latest); // A missing formatter or unreadable installed record.
-  }
+  const { check, marker, cache } = observed;
+  let note = "";
+  if (check === "failed" || (check === "not run" && marker === true)) note = OUTAGE;
+  else if (check === "unconfirmed") note = UNCONFIRMED;
+  else if (check === "not run" && marker !== false) note = UNKNOWN;
+  const known = note && printable(cache?.latest) ? `Last known release: onRails ${cache.latest}.` : "";
+  const fallback = known ? `${note} ${known}` : note;
+  const release = check === "confirmed" ? latest ?? {} : { version: cache?.latest, breaking: cache?.breaking === true };
+  const { formatReport } = await import("./latest-report.mjs").catch(() => ({}));
+  try { return formatReport?.({ note, known, release, installed: isVersion(release.version) ? installed() : {}, printable, updateLine }) ?? fallback; }
+  catch { return fallback; } // Display errors still leave the observed outcome visible.
 }
 
 /** The command line. Returns the exit code; `line` is always 0. */
@@ -282,7 +280,11 @@ export async function main(argv, env = process.env, log = console.log) {
   }
   if (argv[0] === "line") {
     const installed = () => ({ kit: kitVersion(root), plugins: pluginVersions(home, env) });
-    const report = argv.includes("--report-unavailable") && switches.check !== "off";
+    let report = false;
+    for (let i = 1; i < argv.length; i++) {
+      if (["--root", "--prs", "--issues"].includes(argv[i])) i++;
+      else if (argv[i] === "--report-unavailable") report = switches.check !== "off";
+    }
     const latest = report ? null : await read();
     const text = report ? await updateNotice(read, installed) : latest ? updateLine({ latest, ...installed() }) : "";
     if (text) log(text);
