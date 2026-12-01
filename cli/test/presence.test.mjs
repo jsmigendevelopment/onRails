@@ -3,6 +3,7 @@
 // The sheet itself goes through the connector, so these tests pass its row in as JSON.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { basename, dirname, join } from "node:path";
 import { spawnSync } from "./child.mjs";
 import { fileURLToPath } from "node:url";
 import { put, read, safeEnv, tmp } from "./helpers.mjs";
@@ -82,4 +83,55 @@ test("presence back clears a stale away and flags it for the report", () => {
   const fresh = tmp();
   presence(fresh, "afk", "lunch");
   assert.equal(presence(fresh, "back").staleAway, undefined);
+});
+
+test("AC-1175-1: active logs activity and preserves the away record", () => {
+  const until = new Date(Date.now() + 3600e3).toISOString();
+  for (const flags of [["--until", until], ["--open-ended"]]) {
+    const home = tmp();
+    const cwd = tmp();
+    presence(home, "afk", "night", ...flags, "--merge", "normal lane", "--pings", "critical only");
+    const before = read(home, ".onrails/presence.json");
+    assert.equal(JSON.parse(before).status, "away");
+    put(cwd, "docs/profile.toml", "[worklog]\nenabled = true\n");
+
+    const env = safeEnv({
+      HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: "", GIT_CEILING_DIRECTORIES: dirname(cwd),
+      GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined, GIT_COMMON_DIR: undefined,
+    });
+    const active = spawnSync(process.execPath, [WORKLOG, "active"], { cwd, env, encoding: "utf8" });
+    assert.ifError(active.error);
+    assert.equal(active.status, 0, active.stderr);
+    assert.equal(read(home, ".onrails/presence.json"), before);
+    assert.equal(JSON.parse(read(home, `.onrails/worklog/${basename(cwd)}.jsonl`)).event, "active");
+  }
+});
+
+test("AC-1175-1: active test passes with Git variables from another checkout", () => {
+  const checkout = tmp();
+  const env = safeEnv({
+    NODE_TEST_CONTEXT: undefined, GIT_DIR: join(checkout, ".git"), GIT_WORK_TREE: checkout,
+    GIT_INDEX_FILE: undefined, GIT_COMMON_DIR: undefined,
+  });
+  const init = spawnSync("git", ["init", "--quiet", "--template="], { cwd: checkout, env, encoding: "utf8", timeout: 15_000 });
+  assert.ifError(init.error);
+  assert.equal(init.status, 0, init.stderr);
+
+  const args = ["--test-reporter=tap", "--test-name-pattern=^AC-1175-1: active logs activity", fileURLToPath(import.meta.url)];
+  const result = spawnSync(process.execPath, args, { env, encoding: "utf8", timeout: 15_000 });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /^ok \d+ - AC-1175-1: active logs activity and preserves the away record$/m);
+});
+
+test("AC-1175-2: presence back records the return after an away", () => {
+  const home = tmp();
+  assert.equal(presence(home, "afk", "lunch").status, "away");
+
+  const back = presence(home, "back");
+  assert.equal(back.status, "here");
+  assert.ok(Number.isFinite(Date.parse(back.returnedAt)));
+  const saved = JSON.parse(read(home, ".onrails/presence.json"));
+  assert.equal(saved.status, "here");
+  assert.equal(saved.returnedAt, back.returnedAt);
 });
