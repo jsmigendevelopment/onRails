@@ -44,9 +44,11 @@ A person reads this once, often in a hurry, to do one thing. Write for that thin
 
    Then run `node .agents/skills/writing-for-people/scripts/check-prose.mjs <files>` from the project root on the final text, figures included: every Markdown, MDX and SVG file the reader sees. It checks hidden characters, the terms in `docs/terms.toml`, dashes, banned phrases, long sentences and reading grade, at the levels in the voice's `[checks]`. Fix each `block` finding and weigh each `warn`. `references/checks.md` has the rules and the term list's format. The project has writing checks of its own? Run them too. Then view the page as it renders, since a template can hide or add words.
 
-   **Done when** `check-prose.mjs` exits 0, no blocking finding is open, and after the last edit every figure still agrees with where it came from.
+   The piece uses footnotes? Run `node .agents/skills/writing-for-people/scripts/check-notes.mjs --footnotes <file>` on the rendered page (`.html`) when the project builds one, else on the Markdown. It fails on a broken reference, a note with no source, one note ID with two sources, a source-only link whose title sits in the reader's sentence, or note markup on a page it can't pair, and warns on a note nothing references. A project with a source list adds `--sources <file>`. Note the revision it passed on.
 
-6. **Get a fresh read.** Copy that ships in a pull request goes to `pr-review`. The editor gets four things: the brief, the voice file, the sources and the finished text. Leave out your own case for the draft: a reviewer who has heard it is more likely to nod along. Put three questions to them. Where does the voice slip? Which statement has nothing behind it? After reading, what would this reader actually do? They answer each with a quoted line and why. Copy bound for a public web page also goes past `seo` (page title, link preview text) and `a11y` (heading order, link wording, alt text). Not reviewed in a pull request? Record who read it.
+   **Done when** `check-prose.mjs` exits 0, `check-notes.mjs` exits 0 on the last revision when the piece uses footnotes, no blocking finding is open, and after the last edit every figure still agrees with where it came from.
+
+6. **Get a fresh read.** Copy that ships in a pull request goes to `pr-review`. The editor gets four things: the brief, the voice file, the sources and the finished text. A piece with footnotes also tells them that `check-notes.mjs` passed on the revision they read, so the read checks what a source proves, not whether the notes resolve. Leave out your own case for the draft: a reviewer who has heard it is more likely to nod along. Put three questions to them. Where does the voice slip? Which statement has nothing behind it? After reading, what would this reader actually do? They answer each with a quoted line and why. Copy bound for a public web page also goes past `seo` (page title, link preview text) and `a11y` (heading order, link wording, alt text). Not reviewed in a pull request? Record who read it.
 
    **Done when** every finding is fixed or answered, changed facts went back through step 5, and the editor's verdict is about the latest version.
 
@@ -62,4 +64,4 @@ Load a file only when its row fits.
 | File | Load when |
 |---|---|
 | `references/voice.md` | Reading or editing a voice file, adding an audience, or testing a proposed voice change. |
-| `references/checks.md` | A `check-prose.mjs` finding is unclear, or you're setting a rule's level or writing `docs/terms.toml`. |
+| `references/checks.md` | A `check-prose.mjs` or `check-notes.mjs` finding is unclear, or you're setting a rule's level or writing `docs/terms.toml`. |

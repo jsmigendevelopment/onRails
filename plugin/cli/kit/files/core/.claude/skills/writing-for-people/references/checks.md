@@ -51,3 +51,29 @@ List every form to avoid, plural included. No `docs/terms.toml`? The `term` rule
 ## What a finding proves
 
 A banned phrase, a dash or a grade is a house rule. It keeps copy consistent. It proves nothing about who wrote a line. The grade guesses syllables from spelling and the sentence split guesses at abbreviations, so both stay warnings unless a project chooses to block.
+
+## The notes check
+
+`scripts/check-notes.mjs` is the evidence pass for a piece with footnotes. Run it on the rendered page, or on the Markdown when there is none:
+
+```sh
+node .agents/skills/writing-for-people/scripts/check-notes.mjs [--footnotes] [--sources <file>] [--json] <file.md or file.html>...
+```
+
+It reads `.md`, `.markdown`, `.mdx`, `.html` and `.htm` and never opens a URL. Findings print like `check-prose.mjs`'s, for example `post.md:3 source-in-prose: "Rainfall" in "Most beds need water twice a week. Rainfall" -> move the source to a note and leave only the note marker in the sentence`. Exit 1 when any finding blocks, 2 on a usage error or a file it can't read, else 0.
+
+| Rule | Level | What counts |
+|---|---|---|
+| `source-in-prose` | block | With `--footnotes` only: a source-only link in a paragraph, list item, table cell, heading, caption or image alt text. A link is source-only when its destination is also in a note, sits in the `--sources` file (one URL per line, `#` starts a comment) or is a raw `<a data-source>`. Any other link is an action link and passes. |
+| `broken-ref` | block | A `[^id]` with no note of that ID. |
+| `note-no-source` | block | A note with no link out of the page and no line that starts `Source:`. |
+| `note-two-sources` | block | One note ID defined twice with different sources. Two IDs that share one source pass. |
+| `unused-note` | warn | A note no reference points at. A note that cites only itself counts as unused. |
+| `notes-unrecognised` | block | With `--footnotes`, on a page only: note markup it can't pair, such as a footnotes container with no note, a note with no id in one, a marked reference that leads to no note, or a back link outside any note. |
+
+- **Notes:** Markdown footnotes, `[^id]: ...`, with the indented and lazy lines under it. IDs match in any case.
+- **Links:** inline, reference-style (the destination may sit on the next line), collapsed and shortcut links, `<autolinks>`, bare `http://` and `www.` URLs, raw `<a>` elements, closed or not, links and URLs in image alt text, and URLs in a raw `<img>`'s `alt` or `title`.
+- **Same source:** URLs match in any case, with or without the scheme, `www.`, a default port, a trailing dot or slash, `index.html`, entities, needless `%`-escapes or `utm_` parameters. A link to any `#part` of a note's source is that source; two notes with one ID but different `#part`s point at two sources.
+- **On a page:** references and notes in the forms of GitHub (`user-content-fn-`, `data-footnotes`), pandoc (`fn1`, `fnref1`), Hugo and Goldmark (`fn:1`, `fnref:1`), markdown-it (`footnote-item`, `footnote-ref`) and the kit (`fn-<id>`). Inside a footnotes container (`role="doc-endnotes"`, `data-footnotes` or class `footnotes`) every list item is a note, and so is any element with an id that holds no other one, so an id'd wrapper is not. Outside one, an element is a note only when it holds a back link: a plain `<p id="fn-intro">` stays prose. A `[^id]` left in visible text is a reference. Roles, classes and id forms match in any case; an id itself matches exactly. Script, style, template, nav and comments are left out; links in figure captions, table cells and URLs in `alt` or `title` are read. `check-prose.mjs` doesn't use this reader, so its findings on a page don't change (decision 1152-1).
+- **Left out:** front matter, fenced and indented code, code spans, comments, `<script>` and `<style>`, each read in document order, so a comment opened inside code hides nothing. A `<pre>` block is still read, since a browser follows the links in it.
+- It can't tell whether a source proves its claim. The fresh read in step 6 checks that.
