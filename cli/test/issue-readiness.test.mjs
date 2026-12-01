@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { tmp } from "./helpers.mjs";
+import { safeEnv, tmp } from "./helpers.mjs";
 
 const skill = (name) => readFileSync(new URL(`../../.agents/skills/${name}/SKILL.md`, import.meta.url), "utf8");
 const script = fileURLToPath(new URL("../../.agents/skills/issues/scripts/check-issue-readiness.mjs", import.meta.url));
@@ -64,7 +64,9 @@ function readinessRunner() {
     const stdin = openSync(inputFile, "r");
     const stderr = openSync(errorFile, "w");
     try {
-      const result = spawnSync(process.execPath, [script, ...args], { stdio: [stdin, "ignore", stderr], timeout: 5000 });
+      const result = spawnSync(process.execPath, [script, ...args], {
+        stdio: [stdin, "ignore", stderr], env: safeEnv(), timeout: 5000,
+      });
       assert.ifError(result.error);
       return { status: result.status, stderr: readFileSync(errorFile, "utf8") };
     } finally {

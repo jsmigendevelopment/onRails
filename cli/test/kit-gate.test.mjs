@@ -5,19 +5,21 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { execFileSync, spawn, spawnSync } from "./child.mjs";
-import { fake, put, safeEnv, tmp } from "./helpers.mjs";
+import { fake, put, read, safeEnv, tmp } from "./helpers.mjs";
 
 const SCRIPTS = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts", import.meta.url));
 const LINUX = { skip: process.platform !== "linux" && "the kit gate uses Linux flock", timeout: 30_000 };
 const GIT = "/usr/bin/git";
 const MARKERS = [".git", ".agents", ".codex"];
+const GATE_OPTIONS = { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 25_000, maxBuffer: 2 * 1024 * 1024 };
 
 const CHECK = `
 import assert from "node:assert/strict";
 import { existsSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { env } from "node:process";
 export function check(step) {
-  const { HOME, TMPDIR, XDG_CACHE_HOME, TMP, TEMP, GATE_FIXTURE_TOKEN } = process.env;
+  const { HOME, TMPDIR, XDG_CACHE_HOME, TMP, TEMP, GATE_FIXTURE_TOKEN } = env;
   assert.equal(TMP, TMPDIR);
   assert.equal(TEMP, TMPDIR);
   const gate = dirname(dirname(TMPDIR));
@@ -110,12 +112,11 @@ check("head bundle"); mkdirSync("kit"); writeFileSync("kit/manifest.json", "{}")
   return { root, dir, parent, callerTemp, home, bin, lock, sha, env };
 }
 
-function command(f, umask) {
-  return ["sh", ["-c", 'umask "$1"; shift; exec "$@"', "sh", umask, process.execPath, join(f.root, "runner/run.mjs"), f.sha],
-    { cwd: f.dir, env: f.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 25_000, maxBuffer: 2 * 1024 * 1024 }];
+function gateArgs(f, umask) {
+  return ["-c", 'umask "$1"; shift; exec "$@"', "sh", umask, process.execPath, join(f.root, "runner/run.mjs"), f.sha];
 }
 
-const run = (f, umask = "022") => spawnSync(...command(f, umask));
+const run = (f, umask = "022") => spawnSync("sh", gateArgs(f, umask), { ...GATE_OPTIONS, cwd: f.dir, env: f.env });
 
 function pass(f, result) {
   assert.equal(result.stdout, `GATE PASS ${f.sha}\n`, result.stderr || result.error?.message);
@@ -219,8 +220,41 @@ test("parent", async (t) => {
   assert.match(result.stderr, /^also fails on main \(baseline\): cli\/test\/failure\.test\.mjs > parent > known example \(Documented fixture failure\)$/m);
 });
 
+function checkGateBaselines(repo) {
+  const prefixes = ["", "plugin/cli/kit/files/core/"];
+  if (existsSync(join(repo, "cli", "kit"))) prefixes.push("cli/kit/files/core/");
+  for (const prefix of prefixes) {
+    for (const skills of [".agents/skills", ".claude/skills"]) {
+      const path = `${prefix}${skills}/coordinate/references/gate-baseline.json`;
+      const entries = Object.keys(JSON.parse(read(repo, path)));
+      assert.ok(!entries.some((entry) => /\bAC-191-2\b/.test(entry)), `${path} lists AC-191-2`);
+    }
+  }
+}
+
+test("AC-1090-2", () => {
+  checkGateBaselines(fileURLToPath(new URL("../../", import.meta.url)));
+});
+
+test("AC-1090-2: a fresh checkout passes and a partial CLI kit fails", () => {
+  const repo = tmp("onrails-kit-baselines-");
+  const baseline = "coordinate/references/gate-baseline.json";
+  for (const prefix of ["", "plugin/cli/kit/files/core/"]) {
+    for (const skills of [".agents/skills", ".claude/skills"]) {
+      put(repo, `${prefix}${skills}/${baseline}`, "{}");
+    }
+  }
+  assert.doesNotThrow(() => checkGateBaselines(repo));
+
+  const core = "cli/kit/files/core";
+  put(repo, `${core}/.agents/skills/${baseline}`, "{}");
+  assert.throws(() => checkGateBaselines(repo), {
+    code: "ENOENT", path: join(repo, core, ".claude/skills", baseline),
+  });
+});
+
 function start(f, marker) {
-  const child = spawn(...command(f, "022"));
+  const child = spawn("sh", gateArgs(f, "022"), { ...GATE_OPTIONS, cwd: f.dir, env: f.env });
   let stdout = "", stderr = "";
   child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
   let ready;
