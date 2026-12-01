@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "note",
+  "at": "2026-12-01T18:29:35.140Z",
+  "issue": null,
+  "pr": null,
+  "sha": null,
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "kind_of": "went-wrong",
+  "belongs": "kit",
+  "text": "Normal-lane review scope lived in a brief, not pr-review; six PRs parked at the cap (#1177)",
+  "links": [
+    "docs/retros/2026-12-01-run-afk.md"
+  ]
+}

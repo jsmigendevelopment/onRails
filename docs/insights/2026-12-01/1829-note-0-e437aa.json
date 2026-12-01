@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "note",
+  "at": "2026-12-01T18:29:35.592Z",
+  "issue": null,
+  "pr": null,
+  "sha": null,
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "kind_of": "went-right",
+  "belongs": "project",
+  "text": "Splitting parked #1147 in two merged both halves within 2 hours",
+  "links": [
+    "docs/retros/2026-12-01-run-afk.md"
+  ]
+}
