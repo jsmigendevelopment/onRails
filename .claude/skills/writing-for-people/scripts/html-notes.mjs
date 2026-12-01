@@ -5,17 +5,20 @@
 //   Hugo, Goldmark: <a href="#fn:1" class="footnote-ref">, <li id="fn:1">, <a href="#fnref:1" class="footnote-backref">
 //   markdown-it: <sup class="footnote-ref"><a href="#fn1">, <li id="fn1" class="footnote-item">, footnote-backref
 // An element is a note only inside a footnotes container or with a back link, so a plain <p id="fn-intro"> stays prose.
+// Inside a container every element with an id is a note, whatever the id's form, and an in-page link to it is a
+// reference (prose-html.mjs pairs them once the page is read).
 
 const NOTE_ID = /^(?:user-content-)?fn(?:[-:].|\d)/i;
 const BACK_ID = /^(?:user-content-)?fnref(?:[-:].|\d)/i;
 const classes = (a) => new Set((a.get("class") ?? "").toLowerCase().split(/\s+/).filter(Boolean));
-const role = (a) => (a.get("role") ?? "").trim().toLowerCase();
+/** An element's role, in lower case. */
+export const role = (a) => (a.get("role") ?? "").trim().toLowerCase();
 
 /** A note's ID from an element id or a link's #fragment: fn-a, user-content-fn-a, fn:1 and fn1 give a, 1 and 1. */
 export const noteId = (id) => id.replace(/^(?:user-content-)?fn[-:]?/i, "");
 
-// A link marked as a note reference by its role, a data attribute or its class.
-const markedRef = (a) => role(a) === "doc-noteref" || a.has("data-footnote-ref") || classes(a).has("footnote-ref");
+/** True when a link is marked as a note reference by its role, a data attribute or its class. */
+export const markedRef = (a) => role(a) === "doc-noteref" || a.has("data-footnote-ref") || classes(a).has("footnote-ref");
 
 /** The note ID a link refers to, or null when it isn't a note reference. */
 export function refTarget(a) {
@@ -35,22 +38,14 @@ export function isBackLink(a) {
 export const isContainer = (a) => role(a) === "doc-endnotes" || a.has("data-footnotes") || classes(a).has("footnotes");
 
 /**
- * What an element says about being a note: { id, marked } when its id has a note's form or its role or class marks it
- * (marked: true), id null when it is marked but has no id. null for any other element.
+ * What an element says about being a note: { id, raw, marked } when its id has a note's form, its role or class marks
+ * it, or it sits directly in a footnotes container (`contained`) and has an id or is a list item; marked is true
+ * unless only the id's form says so. id and raw (the element id as written) are null when it has no id. A heading in a
+ * container, such as GitHub's "Footnotes" label, is not a note. null for any other element.
  */
-export function noteMark(a) {
+export function noteMark(a, name, contained) {
   const id = a.get("id") ?? "", r = role(a);
-  const marked = r === "doc-endnote" || r === "doc-footnote" || classes(a).has("footnote-item");
-  if (id && (marked || NOTE_ID.test(id))) return { id: noteId(id), marked };
-  return marked ? { id: null, marked } : null;
-}
-
-/**
- * Why a link that is no known reference still looks like one, or null: a marked link that leads out of the page, or
- * an in-page link in <sup>.
- */
-export function oddRef(a, inSup) {
-  const href = a.get("href") ?? "";
-  if (markedRef(a) && !href.startsWith("#")) return "a note reference that leads out of the page";
-  return inSup && href.startsWith("#") ? `a superscript link to ${href} in no known note form` : null;
+  const marked = r === "doc-endnote" || r === "doc-footnote" || classes(a).has("footnote-item") || (contained && name === "li");
+  if (id && (marked || NOTE_ID.test(id) || (contained && !/^h[1-6]$/.test(name)))) return { id: noteId(id), raw: id, marked };
+  return marked ? { id: null, raw: null, marked } : null;
 }

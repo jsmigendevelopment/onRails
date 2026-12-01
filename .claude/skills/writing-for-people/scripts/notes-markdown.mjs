@@ -160,20 +160,31 @@ function lineFinder(text) {
 }
 
 // The block a link on this line sits in: one that covers the line and shows the title, else the first that covers it.
-// The blocks come sorted by line.
+// One forward index from each line to the blocks that cover it, built once: blocks don't overlap but for one-line
+// extras, so it holds about one entry a line.
 function blockFinder(blocks) {
-  const spans = blocks.map((b) => ({ b, end: b.line + b.text.split("\n").length - 1 }));
-  const firstLines = spans.map((s) => s.b.line);
+  const byLine = new Map();
+  for (const b of blocks) {
+    const end = b.line + lineCount(b.text);
+    for (let l = b.line; l <= end; l++) {
+      if (!byLine.has(l)) byLine.set(l, []);
+      byLine.get(l).push(b);
+    }
+  }
   return (line, title) => {
-    let i = lastAtMost(firstLines, line);
-    const near = [];
-    for (; i >= 0 && near.length < 50; i--) if (spans[i].end >= line) near.push(spans[i].b);
-    if (near.length < 2 || !title) return near.at(-1) ?? null;
-    // Several blocks on one line (table cells, alt text): the one that shows the title. Only short blocks are
-    // searched, so a long paragraph full of links is never scanned once per link.
+    const near = byLine.get(line) ?? [];
+    if (near.length < 2 || !title) return near[0] ?? null;
+    // Several blocks on one line (table cells, alt text): the first 50 short ones are searched for the title, so a
+    // long paragraph full of links is never scanned once per link.
     const lower = title.toLowerCase();
-    return near.find((b) => b.text.length <= 2000 && b.text.toLowerCase().includes(lower)) ?? near.at(-1);
+    return near.slice(0, 50).find((b) => b.text.length <= 2000 && b.text.toLowerCase().includes(lower)) ?? near[0];
   };
+}
+
+function lineCount(text) {
+  let n = 0;
+  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) n++;
+  return n;
 }
 
 /** A Markdown or MDX source read for its notes, in the shape readHtml (prose-html.mjs) gives a page. */

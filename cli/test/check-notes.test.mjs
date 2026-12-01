@@ -204,6 +204,9 @@ const slow = {
   "a note with many blank lines": "[^a]: x\n" + "\n".repeat(n),
   "closing tags with nothing open": "</p></li>".repeat(n / 9),
   "many entities": "&#x41;&amp;".repeat(n / 11),
+  "an unclosed CDATA, repeated": "<![CDATA[".repeat(n / 9),
+  "many CDATA sections holding tags": "<![CDATA[<a>]]>".repeat(n / 15),
+  "many in-page links to no note": '<sup><a href="#x">1</a></sup>'.repeat(n / 29),
 };
 for (const [name, text] of Object.entries(slow)) {
   test(`AC-1113-9 timing: WHEN the input is ${name}, 40,000 characters, THEN HTML and Markdown each check in under 1 second`, () => {

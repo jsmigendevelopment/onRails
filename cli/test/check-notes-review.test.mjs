@@ -1,5 +1,5 @@
 // PR #1147 review round 1 (#1113): a [^id] left as text on a rendered page, check-prose reading HTML as fully as
-// main did, time on 200 KB inputs, what counts as a note, and other renderers' footnote forms.
+// main did, time on 800 KB inputs, what counts as a note, and other renderers' footnote forms.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -40,20 +40,26 @@ test("PR #1147 review 2: WHEN the notes check reads a page THEN nav is left out,
   assert.equal(readHtml(page).links.length, 1);
 });
 
-const big = 200_000;
+const big = 800_000;
 const heavy = {
   "a paragraph full of source links (Markdown)": ["x.md", `See it.[^a] ${"[a](https://e.org/x) ".repeat(big / 21)}\n\n[^a]: [x](https://e.org/x)\n`],
   "a paragraph full of source links (HTML)": ["x.html", `<p>${'<a href="https://e.org/x">a</a> '.repeat(big / 33)}</p>`],
   "one note ID repeated (HTML)": ["x.html", `<div class="footnotes">${'<li id="fn-a"><a href="https://e.org/x">x</a> <a href="#fnref-a">b</a></li>'.repeat(big / 75)}</div>`],
   "one note ID repeated (Markdown)": ["x.md", "[^a]: [x](https://e.org/x)\n\n".repeat(big / 28)],
+  "a list followed by link lines (Markdown)": ["x.md", "- a\n".repeat((big * 0.8) / 4) + "[t](https://e.org/x)\n".repeat((big * 0.2) / 21)],
+  "nested note-like spans with links (HTML)": ["x.html", '<span id="fn-a"><a href="https://e.org/x">a</a>'.repeat(big / 47)],
 };
 for (const [name, [file, text]] of Object.entries(heavy)) {
-  test(`PR #1147 review 4: WHEN the input is ${name}, 200 KB, THEN it checks in under 1 second`, () => {
-    const started = performance.now();
-    const found = checkText(file, text, { footnotes: true, sources: ["https://e.org/x"] });
-    const ms = performance.now() - started;
+  test(`PR #1147 review 4: WHEN the input is ${name}, 800 KB, THEN it checks in under 1 second`, () => {
+    // The best of three runs, so a busy machine running the other test files in parallel doesn't decide it.
+    let best = Infinity, found = [];
+    for (let run = 0; run < 3 && best >= 1000; run++) {
+      const started = performance.now();
+      found = checkText(file, text, { footnotes: true, sources: ["https://e.org/x"] });
+      best = Math.min(best, performance.now() - started);
+    }
     assert.ok(found.length > 0, "the input gives findings");
-    assert.ok(ms < 1000, `${Math.round(ms)} ms`);
+    assert.ok(best < 1000, `${Math.round(best)} ms`);
   });
 }
 
@@ -107,4 +113,36 @@ test("PR #1147 round 2 self-attack: WHEN the notes scripts are read THEN they ho
     const path = fileURLToPath(new URL(`../../.agents/skills/writing-for-people/scripts/${name}.mjs`, import.meta.url));
     assert.deepEqual(invisible(name, readFileSync(path, "utf8"), "block"), [], name);
   }
+});
+
+// Round 3 (cap round): CDATA on a page, notes in a known container whatever their id, and their references.
+test("PR #1147 round 3 (1): WHEN check-prose reads inline SVG with CDATA text THEN it reads the text, as main did", () => {
+  const r = run(project({ files: { "page.html": "<svg><text><![CDATA[Open a ticket]]></text></svg>\n" } }), ["page.html"]);
+  assert.deepEqual(only(r.findings, "term").map((f) => f.found), ["ticket"]);
+  assert.equal(r.code, 1);
+  // A < inside CDATA is text too, and the lines after it keep their numbers.
+  const later = run(project({ files: { "page.html": "<svg><text><![CDATA[a <b> c\nd]]></text></svg>\n<p>Open a ticket</p>\n" } }), ["page.html"]);
+  assert.deepEqual(only(later.findings, "term").map((f) => f.line), [3]);
+});
+
+const contained = {
+  "a list item with any id in role=doc-endnotes": ['<p>Claim.<a href="#n1">1</a></p><section role="doc-endnotes"><ol><li id="n1">We measured it once.</li></ol></section>', "note-no-source"],
+  "a role=doc-noteref wrapper and a paragraph note": ['<p>Claim.<span role="doc-noteref"><a href="#note-1">1</a></span></p><div role="doc-endnotes"><p id="note-1">We measured it once.</p></div>', "note-no-source"],
+  "a footnotes container with no note in it": ['<p>Claim.</p><div class="footnotes"><p>We measured it once.</p></div>', "notes-unrecognised"],
+  "a list item with no id in a container": ['<p>Claim.</p><section data-footnotes><ol><li>We measured it once.</li></ol></section>', "notes-unrecognised"],
+  "a superscript link to no note": ['<p>Claim.<sup><a href="#nowhere">1</a></sup></p>', "notes-unrecognised"],
+};
+for (const [name, [page, id]] of Object.entries(contained)) {
+  test(`PR #1147 round 3 (2): WHEN --footnotes reads ${name} THEN ${id} fails it`, () => {
+    const found = checkText("post.html", page, { footnotes: true });
+    assert.ok(found.some((f) => f.rule === id && f.level === "block"), JSON.stringify(found));
+  });
+}
+
+test("PR #1147 round 3 (2): WHEN a container note has any id THEN a link to it is its reference, and a heading in the container is no note", () => {
+  const page = '<p>Claim.<a href="#n1">1</a></p><section data-footnotes class="footnotes"><h2 id="footnote-label">Footnotes</h2><ol><li id="n1"><a href="https://e.org/x">x</a></li></ol></section>';
+  assert.deepEqual(checkText("post.html", page, { footnotes: true }), []);
+  assert.deepEqual(readHtml(page, { notes: true }).refs, [{ id: "n1", line: 1 }]);
+  // An in-page link to a section heading stays a plain link.
+  assert.deepEqual(checkText("post.html", `<h2 id="setup">Setup</h2><p>See <a href="#setup">setup</a>.</p>`, { footnotes: true }), []);
 });

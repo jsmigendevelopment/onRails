@@ -4,7 +4,7 @@
 // newline made a space, so an index in the cleaned text is the same place in the file. Every scan is linear: tags and
 // attributes use patterns reviewed for it, each element is pushed and popped once, and a closing tag with nothing open
 // to close costs one lookup. html-notes.mjs says which markup is a note.
-import { isBackLink, isContainer, noteMark, oddRef, refTarget } from "./html-notes.mjs";
+import { isBackLink, isContainer, markedRef, noteMark, refTarget, role } from "./html-notes.mjs";
 import { ATTRIBUTES, decode, HAS_WORD, INLINE, keep, replaceBetween, replacePairs, TAG } from "./prose-inline.mjs";
 
 const KINDS = {
@@ -38,8 +38,9 @@ export function attributes(tag) {
 }
 
 // One pass over a page's tags. The stack holds every open element; blocks, notes, links and containers hold the open
-// ones of each sort, so the innermost is always at the end. A note-like element collects its text and links as a
-// note, and is settled when it closes: a note when it sat in a footnotes container or held a back link, else prose.
+// ones of each sort, so the innermost is always at the end. A note-like element (a candidate) keeps its own text and
+// links. When it closes it only records the candidate around it; pair() decides afterwards, once per candidate, what
+// it is, so nothing is copied up the stack.
 class Reader {
   doc = { blocks: [], links: [], notes: [], refs: [], unrecognised: [] };
   stack = [];
@@ -48,12 +49,15 @@ class Reader {
   notes = [];
   links = [];
   containers = [];
+  footnotes = [];
+  candidates = [];
+  pending = [];
   line = 1;
   code = 0;
-  footnotes = 0;
+  noteref = 0;
   loose = null;
 
-  // Where text goes now: the open note, else the open block, else a loose block for text outside any block.
+  // Where text goes now: the open candidate, else the open block, else a loose block for text outside any block.
   owner() {
     return this.notes.at(-1)?.note ?? this.blocks.at(-1)?.block ?? (this.loose ??= { line: this.line, kind: "paragraph", text: "", links: [] });
   }
@@ -67,8 +71,8 @@ class Reader {
     this.loose = null;
   }
 
-  odd(what) {
-    this.doc.unrecognised.push({ line: this.line, what });
+  odd(line, what) {
+    this.doc.unrecognised.push({ line, what });
   }
 
   // Closes every element from the top of the stack down to index, that one included.
@@ -77,23 +81,21 @@ class Reader {
       const e = this.stack.pop();
       this.open.set(e.name, this.open.get(e.name) - 1);
       if (e.block) this.finish(this.blocks.pop().block);
-      if (e.note) this.settle(this.notes.pop());
+      if (e.note) {
+        this.notes.pop();
+        e.note.parent = this.notes.at(-1)?.note ?? null;
+        this.candidates.push(e.note);
+      }
       if (e.link) this.links.pop();
-      if (e.footnotes) this.footnotes--;
+      if (e.noteref) this.noteref--;
+      if (e.footnotes) this.closeContainer(this.footnotes.pop());
       if (CONTAINERS.has(e.name)) this.containers.pop();
       if (CODE.has(e.name)) this.code--;
     }
   }
 
-  // A closed note-like element: a note, or prose that goes back to whatever holds it, its links body links again.
-  settle({ name, note }) {
-    if (note.confirmed && note.id) return void this.doc.notes.push(note);
-    if (note.marked) this.doc.unrecognised.push({ line: note.line, what: `a note with no footnotes container and no back link` });
-    const into = this.notes.at(-1)?.note ?? this.blocks.at(-1)?.block ?? { line: note.line, kind: KINDS[name] ?? "paragraph", text: "", links: [] };
-    into.text += note.text;
-    into.links.push(...note.links);
-    if (!this.notes.length) for (const l of note.links) this.doc.links.push(Object.assign(l, { block: into }));
-    if (!this.notes.length && !this.blocks.length) this.finish(into);
+  closeContainer(container) {
+    if (!container.notes) this.odd(container.line, "a footnotes container with no note in it");
   }
 
   text(s) {
@@ -140,31 +142,43 @@ class Reader {
     this.open.set(name, (this.open.get(name) ?? 0) + 1);
     if (CONTAINERS.has(name)) this.containers.push(e.index);
     if (CODE.has(name)) this.code++;
-    const mark = noteMark(a);
+    this.openNote(e, name, a);
+    if (role(a) === "doc-noteref") {
+      e.noteref = true;
+      this.noteref++;
+    }
+    if (isContainer(a)) {
+      e.footnotes = true;
+      this.footnotes.push({ line: this.line, notes: 0 });
+    }
+    if (name === "a") this.openLink(e, a);
+  }
+
+  openNote(e, name, a) {
+    const container = this.notes.length ? null : this.footnotes.at(-1);
+    const mark = noteMark(a, name, Boolean(container));
     if (mark) {
-      e.note = { id: mark.id, marked: mark.marked, confirmed: this.footnotes > 0, line: this.line, text: "", links: [] };
+      e.note = { id: mark.id, raw: mark.raw, marked: mark.marked, confirmed: Boolean(container), kind: KINDS[name] ?? "paragraph", line: this.line, text: "", links: [] };
+      if (container) container.notes++;
       this.notes.push(e);
     } else if (KINDS[name] && !this.notes.length) {
       e.block = { line: this.line, kind: KINDS[name], text: "", links: [] };
       this.blocks.push(e);
     }
-    if (isContainer(a)) {
-      e.footnotes = true;
-      this.footnotes++;
-    }
-    if (name === "a") this.openLink(e, a);
   }
 
   openLink(e, a) {
+    const href = a.get("href") ?? "";
     const ref = refTarget(a);
     if (ref !== null) return void this.doc.refs.push({ id: ref, line: this.line });
     if (isBackLink(a)) {
       if (this.notes.length) this.notes.at(-1).note.confirmed = true;
-      else this.odd(`a back link to ${a.get("href")} outside any note`);
-    }
-    const odd = oddRef(a, this.open.get("sup") > 0);
-    if (odd && !isBackLink(a)) this.odd(odd);
-    e.link = { href: a.get("href") ?? "", title: "", line: this.line, source: a.has("data-source") };
+      else this.odd(this.line, `a back link to ${href} outside any note`);
+    } else if (href.startsWith("#")) {
+      // Paired once the page is read: a link to a note is a reference. A marked one that finds none is note-like.
+      this.pending.push({ target: href.slice(1), line: this.line, marked: this.noteref > 0 || this.open.get("sup") > 0 });
+    } else if (markedRef(a)) this.odd(this.line, "a note reference that leads out of the page");
+    e.link = { href, title: "", line: this.line, source: a.has("data-source") };
     this.links.push(e);
     const into = this.owner();
     into.links.push(e.link);
@@ -172,17 +186,45 @@ class Reader {
   }
 }
 
+// Settles every candidate once, outermost first: a note when it was in a container or held a back link, else what the
+// candidate around it became, or prose of its own. Its text and links move once, to that note or its own block.
+function pair(reader) {
+  const { doc, candidates } = reader;
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    const n = candidates[i];
+    n.final = n.confirmed && n.id ? n : (n.parent?.final ?? null);
+  }
+  for (const n of candidates) {
+    if (n.final === n) doc.notes.push(n);
+    else if (n.marked && !n.final) reader.odd(n.line, "a note with no footnotes container and no back link");
+    if (n.final === n) continue;
+    if (n.final) {
+      n.final.text += ` ${n.text}`;
+      n.final.links.push(...n.links);
+      continue;
+    }
+    const block = { line: n.line, kind: n.kind, text: n.text, links: n.links };
+    reader.finish(block);
+    for (const l of n.links) doc.links.push(Object.assign(l, { block }));
+  }
+  for (const b of doc.blocks) if (b.note) b.note = b.note.final;
+  const raw = new Map(doc.notes.map((n) => [n.raw, n.id]));
+  for (const p of reader.pending) {
+    if (raw.has(p.target)) doc.refs.push({ id: raw.get(p.target), line: p.line });
+    else if (p.marked) reader.odd(p.line, `a note reference to #${p.target} that matches no note`);
+  }
+}
+
 /**
  * A rendered page read for its prose: { blocks, links, notes, refs, unrecognised }. blocks: [{ line, kind, text, links }]
- * outside the notes, plus visible attributes (attribute: true, note: the note-like element they sit in, if any; they
- * belong to the notes only when that one turned out a note, note.confirmed). links: the body's
+ * outside the notes, plus visible attributes (attribute: true; note: the note they sit in, or null). links: the body's
  * links as { href, title, line, source, block }, source true when marked data-source. notes: [{ id, line, text, links }].
  * refs: [{ id, line }], each link to a note and each [^id] left in the text. unrecognised: note-like markup in no known
- * form, as { line, what }. With `notes`, for check-notes.mjs, <nav> is left out too.
+ * form, as { line, what }. With `notes`, for check-notes.mjs, <nav> is left out too. CDATA is text, as in SVG.
  */
 export function readHtml(src, { notes = false } = {}) {
   const skip = ["script", "style", "template", ...(notes ? ["nav"] : [])];
-  const text = replacePairs(replaceBetween(src, "<!--", "-->", blank).replace(/<[!?][^<>]*>/g, blank), skip, blank);
+  const text = replacePairs(cdataAsText(replaceBetween(src, "<!--", "-->", blank)).replace(/<[!?][^<>]*>/g, blank), skip, blank);
   const reader = new Reader();
   let last = 0;
   for (const m of text.matchAll(TAG)) {
@@ -193,9 +235,25 @@ export function readHtml(src, { notes = false } = {}) {
   reader.text(text.slice(last));
   reader.popThrough(0);
   reader.endLoose();
-  for (const list of [reader.doc.blocks, reader.doc.notes]) list.sort((x, y) => x.line - y.line);
+  pair(reader);
+  for (const list of Object.values(reader.doc)) list.sort((x, y) => x.line - y.line);
   return reader.doc;
 }
+
+// Each closed CDATA section as its text: the markers blanked, < > and & inside written as entities, so the tag pass
+// reads them as text and decodes them back.
+function cdataAsText(text) {
+  let out = "", last = 0;
+  for (let at = text.indexOf("<![CDATA["); at >= 0; at = text.indexOf("<![CDATA[", last)) {
+    const end = text.indexOf("]]>", at + 9);
+    if (end < 0) break;
+    const inner = text.slice(at + 9, end).replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c]);
+    out += text.slice(last, at) + " ".repeat(9) + inner + "   ";
+    last = end + 3;
+  }
+  return out + text.slice(last);
+}
+
 
 /** The visible blocks of an HTML page for check-prose.mjs: [{ file, line, text, kind }], each note as a paragraph. */
 export function extractHtml(file, src) {

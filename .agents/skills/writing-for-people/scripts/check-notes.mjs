@@ -97,7 +97,7 @@ export function checkStrays(file, doc, listed = []) {
     const external = l.href.trim() && !l.href.trim().startsWith("#");
     if (l.source || (external && keys.has(sourceKey(l.href)))) add(l.line, l.title || l.href, l.block);
   }
-  for (const b of doc.blocks.filter((x) => x.kind === "alt" && !x.note?.confirmed)) {
+  for (const b of doc.blocks.filter((x) => x.kind === "alt" && !x.note)) {
     const url = [...b.text.matchAll(URLS)].find((m) => keys.has(sourceKey(m[0])))?.[0];
     if (url) add(b.line, url, b);
   }
