@@ -48,7 +48,7 @@ Run `node .agents/skills/writing-for-people/scripts/check-outline.mjs opener <ou
 
 ## 6. The notes pass
 
-Run `node .agents/skills/writing-for-people/scripts/check-notes.mjs --footnotes <post.md>` on the post's Markdown source, with `--sources <file>` when the project keeps a source list. It reads Markdown only for now; the rendered page comes with #1152. Fix each broken reference, note with no source, note ID with two sources and source title in a sentence.
+Run `node .agents/skills/writing-for-people/scripts/check-notes.mjs --footnotes <post>` on the rendered page (`.html`) when the project builds one, else on the post's Markdown source. Add `--sources <file>` when the project keeps a source list. Fix each broken reference, note with no source, note ID with two sources and source title in a sentence.
 
 **Done when** `check-notes.mjs` exits 0 on the assembled revision.
 

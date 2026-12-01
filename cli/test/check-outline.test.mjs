@@ -125,7 +125,7 @@ test("AC-1114-10: WHEN references/blog.md is read THEN its stages run in order a
   for (const stage of stages) assert.match(stage.trim().split("\n").at(-1), /^\*\*Done when\*\* /, stage.split("\n")[0]);
   assert.match(stages[1], /check-outline\.mjs ready <outline>` from the project root, before any section is assigned/);
   assert.match(stages[4], /check-outline\.mjs opener <outline> <post>`/);
-  assert.match(stages[5], /check-notes\.mjs --footnotes <post\.md>`/);
+  assert.match(stages[5], /check-notes\.mjs --footnotes <post>` on the rendered page \(`\.html`\) when the project builds one, else on the post's Markdown source/);
   assert.match(stages[6], /check-prose\.mjs <post\.md> <figures>`/);
 });
 
