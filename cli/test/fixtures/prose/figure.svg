@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100" role="img">
+  <title>Ticket flow</title>
+  <desc>How a ticket moves from open to done.</desc>
+  <text x="10" y="20">New ticket</text>
+  <text x="10" y="60">
+    <tspan>Closed</tspan> <tspan>tickets</tspan>
+  </text>
+  <rect id="ticketBox" width="10" height="10"/>
+</svg>

@@ -28,3 +28,12 @@ rules = [
 grade_max = 8
 sentence_words = 25
 banned_phrases = []
+
+# Each check-prose.mjs rule's level: block, warn or off (../references/checks.md).
+[checks.levels]
+no-invisible = "block"
+term = "block"
+long-sentence = "warn"
+reading-grade = "warn"
+no-dash = "off"
+no-banned-phrase = "off"
