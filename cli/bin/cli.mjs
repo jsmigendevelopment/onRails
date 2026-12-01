@@ -92,11 +92,11 @@ Usage:
                                           by default). Reads local files only. Exit 0 accepted, 1 refused
   npx onrails insights [dir | --all <folder>] [--since <yyyy-mm-dd>] [--json <file>]
                                           print where onRails wastes time or quality, from docs/insights/:
-                                          review rejections, fix rounds, wasted checks, time and usage per
+                                          review rejections, fix rounds, wasted checks and time per
                                           merge. --all reads every onRails repo under a folder (3 levels)
   npx onrails insights --week [<yyyy-Www>] [dir]
                                           print a week's report from the insights records (last full
-                                          week by default): runs, send-backs, sizes, escalations, usage
+                                          week by default): runs, send-backs, sizes, escalations
   npx onrails runs --pr <n> [--brief] | --issue <n> | --day <yyyy-mm-dd> [dir]
                                           print which model did which job, oldest first: model, effort
                                           and time for each run. --brief prints one line for /back

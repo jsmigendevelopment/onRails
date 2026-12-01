@@ -1,6 +1,6 @@
-// What each run cost (#380, part of #374): the job record's usage and send-back fields, and the skills that fill them.
-// AC-380-1: WHEN a builder or reviewer run ends THEN its record has the model, effort, usage before and after (or
-// unknown), the outcome and any send-back reason. The skill commands are copied out of the skill text and run.
+// What each run cost (#380, part of #374): the job record's model, effort, outcome and send-back fields, and the skills
+// that fill them. AC-380-1: WHEN a builder or reviewer run ends THEN its record has the model, effort, the outcome and
+// any send-back reason. The skill commands are copied out of the skill text and run. #1098 retired the usage readings.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -16,10 +16,10 @@ const WRITER = join(REPO, ".agents/skills/coordinate/scripts/insights.mjs");
 const skill = (name) => readFileSync(join(REPO, ".agents/skills", name, "SKILL.md"), "utf8");
 const sizeReference = () => readFileSync(join(REPO, ".agents/skills/coordinate/references/size-send-back.md"), "utf8");
 const REASONS = ["size", "review-must", "checks", "infra", "process"];
-const COST = ["model", "effort", "usage_before", "usage_after", "usage_from", "outcome"];
+const COST = ["model", "effort", "outcome"];
 const FAKE = {
   n: "40", issue: "12", pr: "40", sha: "c".repeat(40), model: "opus", effort: "low", tool: "codex",
-  "usage-before": "41%", "usage-after": "44%", "usage-from": "status-line", started: "2026-11-27T14:20:00Z",
+  started: "2026-11-27T14:20:00Z",
 };
 
 function repo() {
@@ -58,25 +58,17 @@ const ends = () => ({
   "pr-security": commands(skill("pr-security"), lineJob)[0],
 });
 
-test("AC-380-1: WHEN a job record has usage before and after, where it was read and a send-back reason THEN the writer keeps them and it validates", () => {
+test("AC-380-1: WHEN a job record has a send-back reason THEN the writer keeps it and it validates", () => {
   const dir = repo();
-  const args = ["job", "job=review-code", "pr=40", `sha=${"a".repeat(40)}`, "outcome=fail", "model=opus", "effort=low",
-    "usage_before=41%", "usage_after=44%", "usage_from=the status line", "send_back=review-must"];
+  const args = ["job", "job=review-code", "pr=40", `sha=${"a".repeat(40)}`, "outcome=fail", "model=opus", "effort=low", "send_back=review-must"];
   for (const cmd of ["write", "line"]) {
     const record = recordOf(run(dir, [cmd, ...args]));
     assert.deepEqual(validate(record), []);
-    assert.equal(record.usage_before, "41%");
-    assert.equal(record.usage_after, "44%");
-    assert.equal(record.usage_from, "the status line");
     assert.equal(record.send_back, "review-must");
   }
   for (const reason of REASONS) {
     assert.equal(run(dir, ["line", "job", "outcome=fail", `send_back=${reason}`]).status, 0, reason);
   }
-  const unknown = recordOf(run(dir, ["line", "job", "outcome=stopped", "usage_before=unknown", "usage_after=unknown",
-    "usage_from=get_session shows no usage reading", "send_back=infra"]));
-  assert.equal(unknown.usage_before, "unknown");
-  assert.equal(unknown.usage_after, "unknown");
 });
 
 test("AC-380-1: WHEN send_back isn't one of the five reasons, or comes on a run that passed or finished THEN exit 2 names send_back", () => {
@@ -93,13 +85,23 @@ test("AC-380-1: WHEN send_back isn't one of the five reasons, or comes on a run 
   assert.deepEqual(readdirSync(dir), [".git", "README.md"]);
 });
 
-test("AC-380-1: WHEN a usage reading is given without usage_from, where it was read or looked for THEN exit 2 names usage_from", () => {
+test("AC-1098-3, AC-1097-1: WHEN a new record names a retired usage field THEN the writer refuses it and writes nothing", () => {
   const dir = repo();
-  for (const field of ["usage_before=41%", "usage_after=unknown"]) {
-    const r = run(dir, ["line", "job", "outcome=finished", field]);
-    assert.equal(r.status, 2, field);
-    assert.match(r.stderr, /\busage_from:/);
+  for (const field of ["usage_before=41%", "usage_after=unknown", "usage_from=status-line", "usage_window_before=seven_day", "usage_resets_after=unknown"]) {
+    for (const cmd of ["write", "line"]) {
+      const r = run(dir, [cmd, "job", "outcome=finished", field]);
+      assert.equal(r.status, 2, `${cmd} ${field}`);
+      assert.match(r.stderr, new RegExp(`\\b${field.split("=")[0]}: no longer written \\(decision 1098-1\\)`));
+    }
   }
+  assert.deepEqual(readdirSync(dir), [".git", "README.md"]);
+});
+
+test("AC-1098-3: WHEN a record from before #1098 holds the retired usage fields THEN it still validates", () => {
+  const old = { v: 1, kind: "job", at: "2026-11-28T10:00:00.000Z", issue: 12, pr: 40, sha: "a".repeat(40), job: "build", tool: "claude-code",
+    model: "opus", effort: "high", outcome: "finished", usage_before: "41%", usage_after: "44%", usage_from: "status-line",
+    usage_window_before: "seven_day", usage_window_after: "seven_day", usage_resets_before: "unknown", usage_resets_after: "unknown" };
+  assert.deepEqual(validate(old), []);
 });
 
 test("AC-380-1: WHEN a record from before #380 has none of the new fields THEN it still validates in the writer's exact bytes", () => {
@@ -114,13 +116,13 @@ test("AC-380-1: WHEN a record from before #380 has none of the new fields THEN i
   }
 });
 
-test("AC-380-1: WHEN a builder or reviewer run ends THEN its skill's command records the model, effort, usage before and after, where it was read and the outcome", () => {
+test("AC-380-1: WHEN a builder or reviewer run ends THEN its skill's command records the model, effort and the outcome, and no usage reading", () => {
   for (const [name, cmd] of Object.entries(ends())) {
     assert.ok(cmd, `${name}: no end-of-run job command`);
     for (const field of COST) assert.match(cmd, new RegExp(`(^| )${field}=`), `${name}: ${cmd}`);
     const record = recordOf(run(repo(), cmd.split(" ")));
     assert.deepEqual(validate(record), [], `${name}: ${cmd}`);
-    assert.deepEqual([record.usage_before, record.usage_after, record.usage_from], ["41%", "44%", "status-line"], name);
+    assert.doesNotMatch(cmd, /usage_/, name);
   }
   assert.match(skill("build"), /never estimate/i);
 });

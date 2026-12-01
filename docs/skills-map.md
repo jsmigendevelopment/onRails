@@ -11,7 +11,7 @@ The labels are an AI pick, not reviewed. The owner can change any of them. `cli/
 | Skill | Label | Reason |
 |---|---|---|
 | `a11y` | `app-only` | WCAG checks with axe on every route of a web app. |
-| `afk` | `core` | Keeps the loop going while the person is away: usage, state note, watchdog, hard stop. Nothing in it is about apps. |
+| `afk` | `core` | Keeps the loop going while the person is away: state note, watchdog, hard stop. Nothing in it is about apps. |
 | `ask` | `mixed` | The Needs you levels, handoffs and the stop rules are method. Moves to apps: `preflight` and its reference (the install, port and browser probes of a build sandbox). |
 | `automation` | `core` | The four levels and the custom switches for how much agents do alone. |
 | `back` | `core` | Rebuilds the picture from the repo and the board, reports what changed, runs the retro. Its one dev-server line is a detail. |

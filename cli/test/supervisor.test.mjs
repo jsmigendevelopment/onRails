@@ -1,5 +1,5 @@
 // Tests for the loop's supervisor (#206): on Full, an hourly scheduled task restarts the loop when its session died with
-// work left, and a one-shot at a usage reset does the same. Its state is one line in docs/state.md, kept by timer.mjs.
+// work left. Its state is one line in docs/state.md, kept by timer.mjs.
 // The script runs against a temp state file only: no real claude, codex or scheduled task. Times are written out.
 // AC-206-7 is an agent check: a session on a scratch repo arms both timers and "stop" cancels both.
 import { test } from "node:test";
@@ -196,35 +196,22 @@ test("AC-206-5: WHEN the test reads coordinate THEN step 10's None left cancels 
   assert.match(none, /`T supervisor-cancelled`/);
 });
 
-test("AC-206-5: WHEN the test reads coordinate THEN the usage-limit rule arms a one-shot at the reset time on the same account", () => {
-  const rules = section(".agents/skills/coordinate/SKILL.md", "## Rules", "\n## References");
-  const rule = rules.split("\n").find((l) => l.startsWith("- **An account at its usage limit:**"));
-  assert.ok(rule, "the usage-limit rule");
-  const arm = sentences(rule).find((s) => /one-shot/.test(s));
-  assert.ok(arm, "a sentence arms a one-shot");
-  assert.match(arm, /at the reset time/);
-  assert.match(arm, /on the same account/);
-  assert.match(arm, /the supervisor's message/);
-  assert.match(rule, /Never move or spread its work to another account/);
-});
-
 test("AC-206-6: WHEN the test reads afk THEN its hard stop cancels the supervisor", () => {
-  const hard = section(".agents/skills/afk/SKILL.md", "- **Hard stop:**", "\n## Checking usage");
+  const hard = section(".agents/skills/afk/SKILL.md", "- **Hard stop:**");
   const stop = hard.split("\n").find((l) => l.includes("stop the sweep timer"));
   assert.ok(stop, "the hard stop stops the sweep timer");
   assert.match(stop, /and the supervisor/);
   assert.match(stop, /`timer\.mjs supervisor-cancelled`/);
 });
 
-test("AC-206-6: WHEN the test reads afk THEN a usage limit waits for a one-shot on the same account, and no line moves work to another account", () => {
-  const afk = read(".agents/skills/afk/SKILL.md");
-  const step2 = section(".agents/skills/afk/SKILL.md", "2. **Check usage**", "\n3. **Confirm the safety basics**");
-  assert.match(step2, /On Full, don't ask: wait for the reset and carry on[^.]*one-shot at the reset time on the same account/);
+test("AC-206-6: WHEN the test reads afk and the account rules THEN no line moves work to another account", () => {
+  // #1098 removed afk's step 2 (a usage limit waits for a one-shot on the same account); the account half stays.
   // Every sentence that moves, switches, spreads or hands work to another account says never or don't.
   const MOVES = /\b(?:move|moves|moving|switch|switches|spread|spreads|fall back|falls back|send|sends|hand|hands|rotate|rotates)\b[^.]*\b(?:another|other|a different|the next|a second) (?:Claude )?account\b/i;
-  const moving = sentences(afk).filter((s) => MOVES.test(s));
-  assert.ok(moving.length >= 2, "afk still says where work never goes");
-  for (const s of moving) assert.match(s, /\b(?:never|don't|do not|not)\b/i, s);
+  const files = [".agents/skills/afk/SKILL.md", ".agents/skills/routing/SKILL.md", ".agents/skills/routing/references/accounts.md", "README.md"];
+  const moving = files.flatMap((file) => sentences(read(file)).filter((s) => MOVES.test(s)).map((s) => [file, s]));
+  assert.ok(moving.length >= 1, "the account rules still say where work never goes");
+  for (const [file, s] of moving) assert.match(s, /\b(?:never|don't|do not|not)\b/i, `${file}: ${s}`);
 });
 
 test("#221 must 1: the supervisor's restart never runs /back, and says why", () => {
@@ -248,15 +235,6 @@ test("#221 must 2: on Recommended, coordinate loop step 1 cancels the supervisor
   assert.match(line, /Cancel a live supervisor/);
   assert.match(line, /`T supervisor-cancelled`/);
   assert.match(line, /On Full it stays\./);
-});
-
-test("#221 nice 2: the coordinator's own account at a usage limit marks the sweep timer none, so the reset one-shot restarts the loop", () => {
-  const rules = section(".agents/skills/coordinate/SKILL.md", "## Rules", "\n## References");
-  const rule = rules.split("\n").find((l) => l.startsWith("- **An account at its usage limit:**"));
-  const own = sentences(rule).filter((s) => /own account/.test(s)).join(" ");
-  assert.match(own, /^With that one-shot armed, when this session's own account is at the limit/);
-  assert.match(own, /`T cancelled`/);
-  assert.match(own, /prints `restart` at the reset, not `alive`/);
 });
 
 test("#221 nice 4: coordinate says a repeat tied to the session, like /loop, can't be the supervisor", () => {

@@ -51,11 +51,11 @@ test("AC-513-1: WHEN a text field holds U+2028, U+2029 or U+0085 THEN write and 
   const dir = repo();
   for (const [name, sep] of Object.entries(SEPARATORS)) {
     const from = `status${sep}line`;
-    const r = writer(dir, ["line", "job", "job=qa", "pr=40", "outcome=pass", "usage_before=41%", "usage_after=44%", `usage_from=${from}`, `started=${STARTED}`]);
-    assert.equal(r.status, 0, `line usage_from ${name}: ${r.stderr}`);
+    const r = writer(dir, ["line", "job", "job=qa", "pr=40", "outcome=pass", `ended=${from}`, `started=${STARTED}`]);
+    assert.equal(r.status, 0, `line ended ${name}: ${r.stderr}`);
     const w = writer(dir, ["write", "note", "kind_of=went-right", "belongs=kit", `text=before${sep}after`]);
     assert.equal(w.status, 0, `write note text ${name}: ${w.stderr}`);
-    assert.deepEqual(validate({ ...job, usage_before: "41%", usage_after: "44%", usage_from: from }), [], `validate usage_from ${name}`);
+    assert.deepEqual(validate({ ...job, ended: from }), [], `validate ended ${name}`);
   }
 });
 
