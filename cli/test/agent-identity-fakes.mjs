@@ -31,7 +31,7 @@ export function capture(file, args, cwd, env) {
 }
 
 export function fixture({ user = broadOwner, installation, delay = 0, userCode = 0, extraError = "", remote = "https://github.com/Acme/project.git",
-  level = "full", profile, extraEnv = {} } = {}) {
+  originUrls = remote ? [remote] : [], pushUrls = originUrls, level = "full", profile, extraEnv = {} } = {}) {
   const root = tmp(), bin = join(root, "bin"), dir = join(root, "project"), here = join(root, "terminal");
   put(dir, "docs/stack.md", stack(level));
   mkdirSync(root, { recursive: true });
@@ -58,8 +58,11 @@ if (endpoint === "user" && args.includes("--include")) {
   process.exitCode = ${installation ? 0 : 1};
 } else process.exitCode = 1;
 `);
+  const urls = (values) => values.length ? `${values.join("\n")}\n` : "";
   fake(bin, "git", `#!/usr/bin/env node
-if (process.argv.slice(2).join(" ") === "remote get-url origin") require("node:fs").writeSync(1, ${JSON.stringify(remote)});
+const output = ${JSON.stringify({ "remote get-url origin": remote, "remote get-url --all origin": urls(originUrls), "remote get-url --push --all origin": urls(pushUrls) })};
+const response = output[process.argv.slice(2).join(" ")];
+if (response) require("node:fs").writeSync(1, response);
 else process.exitCode = 1;
 `);
   const path = (...bins) => [...bins, dirname(ownNode)].join(delimiter);
