@@ -111,6 +111,7 @@ The trade-offs and relative costs below are my judgments. The studies measured d
 **Evidence from human review [c55].** Across 203 JPL inspections, requirements inspections found a significantly higher density of defects than later ones, and the density fell exponentially toward coding. That shows early documents contain many defects. It does not say what catching the *same* defect later would cost: the readable abstract reports no cost-to-fix comparison, and the scanned PDF could not be checked for one. [Kelly, Sherif and Hops, abstract](https://ntrs.nasa.gov/citations/19920010193)
 
 **Judgment.** Keep the independent code review in both arms. Start a cheap plan-review trial only where a wrong assumption has already cost a build or the proposed reproducer is uncertain. Within that group, compare a builder plan alone with the same plan plus one time-boxed read-only challenge before edits. A challenge asks for one missed caller, failure or untestable assumption and the observation that would distinguish it. The builder may record that the plan stands. An additional sign-off round would confound the comparison.
+> The [follow-up dossier on plan review cost](plan-review-cost.md) examines the original inspection data, agent experiments and the break-even point for this pilot.
 
 ### What an outside reviewer could add
 

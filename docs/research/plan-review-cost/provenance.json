@@ -1,0 +1,18 @@
+{
+  "schema": "research-provenance/1",
+  "dossier": "plan-review-cost.md",
+  "stores": ["desk"],
+  "roles": [
+    {
+      "role": "author",
+      "requested": {"model": "gpt-6.2-astra", "effort": "xhigh"},
+      "model": "gpt-6.2-astra",
+      "effort": "xhigh",
+      "harness": "Codex CLI 0.172.0, coordinator's research thread",
+      "started": "2026-12-01",
+      "finished": "2026-12-01",
+      "brief": "briefs/author.md",
+      "notes": "The CLI turn context confirms the requested model and effort. This is a desk study using an existing census. The coordinator owns the commits and the fresh Claude fact-check."
+    }
+  ]
+}
