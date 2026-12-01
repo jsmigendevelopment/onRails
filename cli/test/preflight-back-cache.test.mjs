@@ -81,6 +81,28 @@ test("AC-1132-2: non-Linux cache I/O refuses folders another account can write",
   }
 });
 
+test("AC-1132-2: macOS refuses a 0700 cache with an ACL granting another account write access", {
+  skip: process.platform === "win32" && "POSIX mode fixture",
+}, async () => {
+  const { cache, run } = fixture();
+  const system = { platform: "darwin", macAcls: (paths) => new Map(paths.map((path) => [path, []])) };
+  assert.equal((await run({ system })).code, 0);
+  const [name] = readdirSync(cache);
+  chmodSync(cache, 0o700);
+  assert.equal(lstatSync(cache).mode & 0o777, 0o700);
+  const real = realpathSync.native(cache);
+  assert.match((await run({ system })).output, /Skipped the probes/);
+
+  system.macAcls = (paths) => new Map(paths.map((path) => [path, path === real ? ["user:other (entry 0)"] : []]));
+  const opened = [];
+  const result = await withFsHook("openSync", (open, path, ...args) => {
+    if (typeof path === "string" && (basename(path) === name || basename(path).startsWith(".write-"))) opened.push(path);
+    return open(path, ...args);
+  }, () => run({ system }));
+  assert.deepEqual(opened, [], "the ACL must prevent both cache reads and writes");
+  assert.ok(result.calls.length, result.output);
+});
+
 test("a cache directory swapped before the read cannot supply a hit", links, async () => {
   const example = await seeded();
   const { dir, cache, file, name, record, run } = example;

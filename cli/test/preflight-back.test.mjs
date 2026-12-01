@@ -11,9 +11,11 @@ import { findCommand } from "../src/system.mjs";
 
 const cli = fileURLToPath(new URL("../bin/cli.mjs", import.meta.url));
 
-test("/back includes other active sessions in the pull-request handoff for state.md", () => {
+test("/back records other active sessions in the step 9 state update", () => {
   const activity = /^4\. \*\*Who else is working\?\*\*.*$/m.exec(back)?.[0] ?? "";
-  assert.match(activity, /other active sessions.*`docs\/state\.md`.*pull request in step 9/);
+  const update = /^9\. \*\*Before the session ends,\*\*.*$/m.exec(back)?.[0] ?? "";
+  assert.match(activity, /other active sessions.*`docs\/state\.md` update in step 9/);
+  assert.match(update, /and update `docs\/state\.md`\. Overwrite it/);
 });
 
 test("/back clears stale session entries when no other sessions are active", () => {
@@ -104,6 +106,34 @@ test("AC-1132-1: /back keeps npm log rotation away from tracked debug logs", {
   assert.deepEqual(commands, ["config", "view"]);
   assert.equal(git(dir, "diff", "HEAD", "--name-only"), "");
   assert.deepEqual(readdirSync(join(dir, "logs")).sort(), logs);
+});
+
+test("AC-1132-1: /back probes the session's npm mirror with its registry auth", async () => {
+  const { run } = fixture();
+  const mirror = "https://npm.corp.example/";
+  const env = {
+    npm_config_registry: mirror,
+    "npm_config_@scope:registry": mirror,
+    "npm_config_//npm.corp.example/:_authToken": "fixture-token",
+  };
+  const fake = backSys({ env });
+  const probes = [];
+  const result = await run({ flags: ["--record-local", "--json"], system: {
+    ...fake,
+    run(cmd, args, opts) {
+      if (cmd !== "npm") return fake.run(cmd, args, opts);
+      const effective = { ...env, ...opts.env };
+      const registry = args.find((arg) => arg.startsWith("--registry="))?.slice("--registry=".length)
+        ?? effective.npm_config_registry ?? "https://registry.npmjs.org/";
+      probes.push([args[0], registry]);
+      if (args[0] === "config") return { ok: true, out: registry };
+      const ok = registry === mirror && Object.entries(env).every(([key, value]) => effective[key] === value);
+      return { ok, out: ok ? "12.0.0" : "npm error code ENOTFOUND" };
+    },
+  } });
+  assert.deepEqual(probes, [["config", mirror], ["view", mirror]]);
+  assert.equal(result.code, 0, result.output);
+  assert.equal(JSON.parse(result.output).results.find(({ id }) => id === "registry").detail, "npm.corp.example answered");
 });
 
 test("/back uses a fresh empty hooks folder on a marked-read main", {

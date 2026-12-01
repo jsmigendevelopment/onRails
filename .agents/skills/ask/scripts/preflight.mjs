@@ -19,10 +19,11 @@ import { pathOutside, repoLayout, tempBases, tempFolders } from "./preflight-lay
 import { aclPaths, loadWinAcls } from "./preflight-owner.mjs";
 import { CLOSED, cause, ladder, machineLines, NO_AWAY, readRecord, recordLine, render, selfFix, shown, TOOLS, UNREAD, unreadNote, warningLines, withRecord } from "./preflight-output.mjs";
 import { fingerprint, localGitProbes, localRecord, NO_LOCAL_HOOKS } from "./preflight-record.mjs";
+import { checkRegistry } from "./preflight-registry.mjs";
 import { isRead, markRead, markRefusal, realSys } from "./preflight-sys.mjs";
 import { readBudget } from "./procs-store.mjs";
 import { floorGb, freeRamGb } from "./procs-sys.mjs";
-import { checkGo, checkGoProxy, checkVersions, LOCKS, readGoMod, readManager, small } from "./preflight-versions.mjs";
+import { checkGo, checkGoProxy, checkVersions, LOCKS, readGoMod, readManager } from "./preflight-versions.mjs";
 
 export { fingerprint, readRecord, render, withRecord };
 export { satisfies } from "./preflight-versions.mjs";
@@ -89,45 +90,6 @@ async function checkGit(dir, tool, sys, safe) {
   const detail = hasCommit ? "made and deleted a temp branch"
     : safe.localGit ? "made and deleted a temp symbolic ref (no commit yet)" : "wrote and removed a temp config key (no commit yet)";
   return { status: "ok", detail };
-}
-
-// Outside the repo, pass only a plain registry URL from its .npmrc.
-const PLAIN_REGISTRY = /^registry[ \t]*=[ \t]*(https?:\/\/[\w.-]+(:\d{1,5})?(\/[\w./-]*)?)[ \t]*$/m;
-
-function localNpmEnv(env, scratch) {
-  const overrides = Object.fromEntries(Object.keys(env).filter((key) => /^npm_config_/i.test(key)).map((key) => [key, undefined]));
-  // Uppercase keys take precedence when Node deduplicates Windows environment names.
-  return {
-    ...overrides,
-    NPM_CONFIG_CACHE: join(scratch, "npm-cache"),
-    NPM_CONFIG_LOGS_DIR: join(scratch, "npm-logs"),
-    NPM_CONFIG_LOGS_MAX: "0",
-    NPM_CONFIG_USERCONFIG: join(scratch, "user.npmrc"),
-    NPM_CONFIG_GLOBALCONFIG: join(scratch, "global.npmrc"),
-    NPM_CONFIG_PREFIX: scratch,
-  };
-}
-
-async function checkRegistry(dir, tool, sys, pm, safe) {
-  if (safe.closed) return { status: "limited", detail: CLOSED };
-  const named = safe.read ? null : PLAIN_REGISTRY.exec(small(join(dir, ".npmrc")))?.[1];
-  let how = safe.read ? { cwd: dir } : safe.away;
-  if (!how) return { status: "limited", detail: NO_AWAY };
-  // Local preflight must not let an inherited path or a user npmrc redirect npm's writes.
-  if (safe.localGit) how = { ...how, env: { ...how.env, ...localNpmEnv(sys.env, how.cwd) } };
-  // Global mode reads no project .npmrc: one another user put in a shared folder above, such as /tmp, would name its
-  // registry and settings (#232). Unlike --prefix=., it leaves npm's own global npmrc where npm puts it, and passes no path.
-  const pick = [...(safe.read ? [] : ["--location=global"]), ...(named ? [`--registry=${named}`] : [])];
-  const url = await sys.run("npm", ["config", "get", "registry", ...pick], how);
-  if (!url) return safe.unread ? { status: "limited", detail: UNREAD("npm") } : { status: "blocked", detail: "npm isn't installed", ladder: ladder("versions", tool) };
-  // Node before 18.17 has no URL.canParse: then plain words, and the versions row says Node is too old.
-  const raw = url.out.trim();
-  const host = shown(URL.canParse?.(raw) ? new URL(raw).host : null, "host", "the registry in .npmrc");
-  // The metadata of one package, fresh from the registry the project's .npmrc names. npm honours the session's proxy.
-  const meta = await sys.run("npm", ["view", "npm", "dist-tags.latest", "--prefer-online", "--fetch-retries=0", "--fetch-timeout=10000", ...pick], { ...how, timeout: 30000 });
-  if (meta?.ok) return { status: "ok", detail: `${host} answered` };
-  const code = cause(meta?.out, "no answer");
-  return { status: "blocked", detail: `${host} didn't answer (${code})`, ladder: ladder("registry", tool, { host, pm, platform: sys.platform }) };
 }
 
 // Before the read, git ls-remote runs from outside the repo against the remote's URL, so no setting in the repo's
