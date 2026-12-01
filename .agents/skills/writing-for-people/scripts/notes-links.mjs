@@ -12,11 +12,14 @@ const IMAGE = new RegExp(`!${LINK_TEXT}${LINK_DEST}?`, "g");
 const SHORTCUT = new RegExp(LINK_TEXT, "g");
 const AUTOLINK = /<((?:https?|ftp|mailto):[^\s<>]*)>/gi;
 const BARE = /\b(?:https?:\/\/|ftp:\/\/|www\.)[^\s<>]*/gi;
+// A title with none of the marks visibleText reads (tags, code, images, links, emphasis, escapes, entities, URLs)
+// is already what a reader sees, so it skips that work: a span full of short links costs one test a link.
+const MARKED = /[<`![*~_\\&]|https?:\/\/|ftp:\/\/|mailto:|www\./i;
 // An attribute: its name, then a quoted, braced (MDX) or bare value, or no value at all (data-source).
 const ATTRIBUTE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*(?:"([^"]*)"|'([^']*)'|`([^`]*)`)\s*\}|([^\s"'<>`]+)))?/g;
 
 /** The span with every character but a newline made a space: same length, same lines. */
-export const blank = (s) => s.replace(/[^\n]/g, " ");
+export const blank = (s) => (s.includes("\n") ? s.replace(/[^\n]/g, " ") : " ".repeat(s.length));
 
 /** A link label or note ID as Markdown matches it: any case, any run of spaces. */
 export const label = (s) => s.trim().replace(/\s+/g, " ").toLowerCase();
@@ -48,23 +51,34 @@ function destination(dest) {
 
 /** Each run of backticks paired with the next run of the same length in its paragraph, and the span between blanked. */
 export function maskCode(text) {
-  return text.split(/(\n[ \t]*\n)/).map((chunk) => {
-    const runs = [...chunk.matchAll(/`+/g)];
-    const next = [], seen = new Map();
-    for (let i = runs.length - 1; i >= 0; i--) {
-      next[i] = seen.get(runs[i][0].length) ?? -1;
-      seen.set(runs[i][0].length, i);
-    }
-    let out = "", last = 0;
-    for (let i = 0; i < runs.length; i++) {
-      if (next[i] < 0) continue;
-      const end = runs[next[i]].index + runs[next[i]][0].length;
-      out += chunk.slice(last, runs[i].index) + blank(chunk.slice(runs[i].index, end));
-      last = end;
-      i = next[i];
-    }
-    return out + chunk.slice(last);
-  }).join("");
+  return text.includes("`") ? text.split(/(\n[ \t]*\n)/).map(maskChunk).join("") : text;
+}
+
+// One paragraph of maskCode. Runs are kept as two lists of numbers and the output as a list of pieces joined once,
+// so a paragraph of many runs makes little garbage.
+function maskChunk(chunk) {
+  if (!chunk.includes("`")) return chunk;
+  const at = [], size = [], run = /`+/g;
+  for (let m = run.exec(chunk); m; m = run.exec(chunk)) {
+    at.push(m.index);
+    size.push(m[0].length);
+  }
+  const next = new Int32Array(at.length), seen = new Map();
+  for (let i = at.length - 1; i >= 0; i--) {
+    next[i] = seen.get(size[i]) ?? -1;
+    seen.set(size[i], i);
+  }
+  const out = [];
+  let last = 0;
+  for (let i = 0; i < at.length; i++) {
+    if (next[i] < 0) continue;
+    const end = at[next[i]] + size[next[i]];
+    out.push(chunk.slice(last, at[i]), blank(chunk.slice(at[i], end)));
+    last = end;
+    i = next[i];
+  }
+  out.push(chunk.slice(last));
+  return out.join("");
 }
 
 /**
@@ -74,7 +88,8 @@ export function maskCode(text) {
 export function findLinks(text, defs) {
   const links = [];
   const add = (href, title, index, source = false) => {
-    links.push({ href, title: visibleText(title).replace(REF, "").replace(/\s+/g, " ").trim(), index, source });
+    const seen = MARKED.test(title) ? visibleText(title).replace(REF, "") : title;
+    links.push({ href, title: seen.replace(/\s+/g, " ").trim(), index, source });
   };
   let t = maskCode(text);
   const refs = [...t.matchAll(REF)].map((m) => ({ id: m[1], index: m.index }));

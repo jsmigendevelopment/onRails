@@ -92,9 +92,15 @@ export function checkStrays(file, doc, listed = []) {
   const keys = new Set(listed.map((u) => sourceKey(u)));
   for (const n of doc.notes) for (const l of sourcesOf(n)) keys.add(sourceKey(l.href));
   const out = [];
+  // Many links share one destination, so each destination's key is worked out once.
+  const listedAt = new Map();
+  const isListed = (href) => {
+    if (!listedAt.has(href)) listedAt.set(href, keys.has(sourceKey(href)));
+    return listedAt.get(href);
+  };
   for (const l of doc.links) {
     const external = l.href.trim() && !l.href.trim().startsWith("#");
-    if (!l.source && !(external && keys.has(sourceKey(l.href)))) continue;
+    if (!l.source && !(external && isListed(l.href))) continue;
     out.push({ file, line: l.line, rule: "source-in-prose", level: "block", found: `"${l.title || l.href}" in "${opening(l.block)}"`, fix: MOVE });
   }
   return out;

@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { checkText, sourceList } from "../../.agents/skills/writing-for-people/scripts/check-notes.mjs";
-import { extractMarkdown } from "../../.agents/skills/writing-for-people/scripts/prose-extract.mjs";
 import { invisible } from "../../.agents/skills/writing-for-people/scripts/prose-rules.mjs";
 
 const strays = (text, options = {}) => checkText("post.md", text, { footnotes: true, ...options }).filter((f) => f.rule === "source-in-prose");
@@ -71,39 +70,52 @@ test("AC-1151-1 self-attack: WHEN the source list has a byte order mark, Windows
   assert.deepEqual(sourceList("\uFEFFhttps://a.example.org/x  # first\r\n# a comment\r\n\r\nhttps://b.example.org/y\r\n"), ["https://a.example.org/x", "https://b.example.org/y"]);
 });
 
-const big = 400_000;
-const rep = (s) => s.repeat(Math.ceil(big / s.length));
-const shapes = {
-  "a paragraph full of source links": `See it.[^a] ${rep("[a](https://e.org/x) ")}\n\n[^a]: [x](https://e.org/x)\n`,
-  "one note ID repeated": rep("[^a]: [x](https://e.org/x)\n\n"),
-  "a list followed by link lines": "- a\n".repeat((big * 0.8) / 4) + "[t](https://e.org/x)\n".repeat((big * 0.2) / 21),
-  "a table row of link cells": `| a | b |\n|---|---|\n| ${rep("[a](https://e.org/x) | ")}\n`,
-  "many references": rep("Claim.[^a] ") + "\n\n[^a]: [x](https://e.org/x)\n",
-  "many open brackets": rep("["),
-  "many bracket-paren pairs": rep("]("),
-  "many backtick runs": rep("`` ` "),
-  "a note with many continuation lines": "[^a]: x\n" + rep("    more [x](https://e.org/x)\n"),
-  "many unclosed anchors": rep('<a href="https://e.org/x">'),
-  "many unclosed comments on one line": rep("<!--") + "\n-->\n",
-  "many shortcut links": rep("[l] ") + "\n\n[l]: https://e.org/x\n",
-  "many bare URLs": rep("www.e.org/x "),
+// Each input shape at a given size. A shape that grows by repeating a piece repeats it to about `size` characters.
+function shapes(size) {
+  const rep = (s) => s.repeat(Math.ceil(size / s.length));
+  return {
+    "a paragraph full of source links": `See it.[^a] ${rep("[a](https://e.org/x) ")}\n\n[^a]: [x](https://e.org/x)\n`,
+    "one note ID repeated": rep("[^a]: [x](https://e.org/x)\n\n"),
+    "a list followed by link lines": "- a\n".repeat(Math.ceil((size * 0.8) / 4)) + "[t](https://e.org/x)\n".repeat(Math.ceil((size * 0.2) / 21)),
+    "a table row of link cells": `| a | b |\n|---|---|\n| ${rep("[a](https://e.org/x) | ")}\n`,
+    "many references": rep("Claim.[^a] ") + "\n\n[^a]: [x](https://e.org/x)\n",
+    "many open brackets": rep("["),
+    "many bracket-paren pairs": rep("]("),
+    "many backtick runs": rep("`` ` "),
+    "a note with many continuation lines": "[^a]: x\n" + rep("    more [x](https://e.org/x)\n"),
+    "many unclosed anchors": rep('<a href="https://e.org/x">'),
+    "many unclosed comments on one line": rep("<!--") + "\n-->\n",
+    "many shortcut links": rep("[l] ") + "\n\n[l]: https://e.org/x\n",
+    "many bare URLs": rep("www.e.org/x "),
+  };
+}
+const small = shapes(400_000), large = shapes(800_000);
+// The time of one check, as the mean of `reps` checks in a row.
+const time = (text, reps) => {
+  const started = performance.now();
+  for (let i = 0; i < reps; i++) checkText("x.md", text, { footnotes: true, sources: ["https://e.org/x"] });
+  return (performance.now() - started) / reps;
 };
-for (const [name, text] of Object.entries(shapes)) {
-  test(`AC-1151-1 timing: WHEN the input is ${name}, 400 KB, THEN it checks in under 1 second, or 5 times main's own extractMarkdown on a busy machine`, () => {
-    // The best of three runs of each, so one stall on a busy machine doesn't decide it. A quadratic path at 400 KB
-    // takes many seconds, far past either bound.
-    let base = Infinity, best = Infinity;
-    for (let i = 0; i < 3; i++) {
-      let started = performance.now();
-      extractMarkdown("x.md", text);
-      base = Math.min(base, performance.now() - started);
-      started = performance.now();
-      checkText("x.md", text, { footnotes: true, sources: ["https://e.org/x"] });
-      best = Math.min(best, performance.now() - started);
+for (const name of Object.keys(small)) {
+  test(`AC-1151-1 timing: WHEN the input is ${name} THEN 800 KB takes at most 2.5 times as long as 400 KB, and under 10 seconds`, () => {
+    // A linear path doubles; a quadratic one quadruples. On a loaded machine the scheduler pauses a run that lasts
+    // longer than its time slice, so a 15 ms check is seldom paused and a 45 ms one often is. Each sample repeats
+    // the check until the 400 KB one lasts about 150 ms, so both sizes span many slices and are paused alike. The
+    // best of at least three samples of each, taken in turn, and up to nine while the ratio is over; a quadratic path
+    // stays near 4 however many it gets.
+    // The first check also compiles the code, so the fastest of three sets the count.
+    const one = Math.min(time(small[name], 1), time(small[name], 1), time(small[name], 1));
+    const reps = Math.max(1, Math.ceil(150 / one));
+    let half = Infinity, full = Infinity;
+    for (let i = 0; i < 9 && (i < 3 || (full / half > 2.5 && full < 10_000)); i++) {
+      half = Math.min(half, time(small[name], reps));
+      full = Math.min(full, time(large[name], reps));
     }
-    assert.ok(best < Math.max(1000, 5 * base), `${Math.round(best)} ms, extractMarkdown ${Math.round(base)} ms`);
+    assert.ok(full / half <= 2.5, `400 KB ${half.toFixed(1)} ms, 800 KB ${full.toFixed(1)} ms, ${reps} a sample`);
+    assert.ok(full < 10_000, `800 KB ${Math.round(full)} ms`);
   });
 }
+
 
 test("#1151 pitfall: WHEN the notes scripts and tests are read THEN they hold no hidden character", () => {
   const scripts = ["check-notes", "notes-markdown", "notes-links"].map((n) => `../../.agents/skills/writing-for-people/scripts/${n}.mjs`);
