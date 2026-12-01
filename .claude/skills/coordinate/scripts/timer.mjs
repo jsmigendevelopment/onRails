@@ -29,7 +29,7 @@
 // which you need to cancel the timer.
 // --file <path> overrides the state path. --now <ISO time> (for tests) works with every command.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -215,12 +215,40 @@ function ensureIgnored() {
   if (ignored()) return;
   // Some installs ignore only trust.local.json. Use Git's local exclude file in those checkouts.
   const tracked = git("ls-files", "--error-unmatch", "--", LOCAL_STATE);
-  const exclude = git("rev-parse", "--git-path", "info/exclude");
-  if (tracked.status !== 1 || exclude.status !== 0) throw new Error(`Can't keep ${LOCAL_STATE} out of Git.`);
-  const path = resolve(exclude.stdout.trim());
-  mkdirSync(dirname(path), { recursive: true });
-  appendFileSync(path, `\n/${LOCAL_STATE}\n`);
+  if (tracked.status !== 1) throw new Error(`Can't keep ${LOCAL_STATE} out of Git.`);
+  const common = git("rev-parse", "--git-common-dir");
+  if (common.status !== 0) return;
+  const info = resolve(realpathSync(common.stdout.trim()), "info");
+  if (!lstatSync(info, { throwIfNoEntry: false })?.isDirectory()) return;
+  const path = resolve(info, "exclude");
+  const entry = lstatSync(path, { throwIfNoEntry: false });
+  if (!entry?.isFile() || entry.nlink !== 1) return;
+
+  // Linked worktrees share this file. Verify the opened inode before appending to it.
+  const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const opened = fstatSync(fd);
+    if (!opened.isFile() || opened.nlink !== 1 || opened.dev !== entry.dev || opened.ino !== entry.ino) return;
+    appendFileSync(fd, `\n/${LOCAL_STATE}\n`);
+  } finally {
+    closeSync(fd);
+  }
   if (!ignored()) throw new Error(`Can't keep ${LOCAL_STATE} out of Git. Check the checkout's ignore rules.`);
+}
+
+function saveMigration(path, text) {
+  const fd = openSync(path, "wx");
+  try {
+    try {
+      writeFileSync(fd, text);
+    } finally {
+      closeSync(fd);
+    }
+  } catch (error) {
+    // Leave the legacy lines authoritative if only part of the migration was written.
+    unlinkSync(path);
+    throw error;
+  }
 }
 
 function main(argv) {
@@ -245,21 +273,26 @@ function main(argv) {
   let r = run(args, text, now);
   const changed = r.text !== undefined && r.text !== text;
   if (r.code !== 2 && (migrated || changed)) {
-    if (file === null) {
-      ensureIgnored();
-      mkdirSync(dirname(path), { recursive: true });
-    }
-    if (migrated) {
-      // A status check can migrate the legacy lines while another command is recording a new timer.
-      try {
-        writeFileSync(path, migrated, { flag: "wx" });
-      } catch (error) {
-        if (error.code !== "EEXIST") throw error;
-        text = readFileSync(path, "utf8");
-        r = run(args, text, now);
+    try {
+      if (file === null) {
+        ensureIgnored();
+        mkdirSync(dirname(path), { recursive: true });
       }
+      if (migrated) {
+        // A status check can migrate the legacy lines while another command is recording a new timer.
+        try {
+          saveMigration(path, migrated);
+        } catch (error) {
+          if (error.code !== "EEXIST") throw error;
+          text = readFileSync(path, "utf8");
+          r = run(args, text, now);
+        }
+      }
+      if (r.text !== undefined && r.text !== text) writeFileSync(path, r.text);
+    } catch (error) {
+      if (!migrated || args[0] !== "status") throw error;
+      // Status can report the legacy timer and retry migration on its next call.
     }
-    if (r.text !== undefined && r.text !== text) writeFileSync(path, r.text);
   }
   (r.code === 2 ? console.error : console.log)(r.code === 2 ? `Usage: timer.mjs ${r.out}` : r.out);
   return r.code;

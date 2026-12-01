@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { capture } from "./agent-identity-fakes.mjs";
 import { spawnSync } from "./child.mjs";
-import { closeSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, openSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse, run } from "../../.agents/skills/coordinate/scripts/timer.mjs";
@@ -78,6 +78,43 @@ test("AC-1094-1: WHEN timer state is migrated THEN local state takes over and ma
   assert.equal(timer(now, "supervisor-cancelled").code, 0);
   assert.deepEqual(timer(now, "status"), { code: 0, out: "none" });
   assert.deepEqual(timer(now, "supervise"), { code: 1, out: "stopped" });
+  assert.equal(git("status", "--porcelain"), "");
+});
+
+test("AC-1094-1: migration keeps timer state local when Git's exclude is symlinked", { skip: process.platform === "win32" }, () => {
+  const line = "Sweep timer: live · loop · cron_1 · every 10 min · next 2026-11-24T10:10:00Z\n";
+  const legacy = STATE + line;
+  const { dir, git, timer } = fullCheckout(legacy, "/trust.local.json\n");
+  const exclude = join(dir, ".git/info/exclude");
+  // Replace the fixture's exclude file with a symlink to its tracked state.
+  const statePath = join(dir, "docs/state.md");
+  unlinkSync(exclude);
+  symlinkSync(statePath, exclude);
+
+  assert.deepEqual(timer("2026-11-24T10:00:00Z", "status"), { code: 0, out: "live cron_1 loop 10 2026-11-24T10:10:00Z" });
+  assert.equal(readFileSync(statePath, "utf8"), legacy);
+  assert.equal(git("status", "--porcelain", "--untracked-files=no"), "");
+  assert.equal(readFileSync(join(dir, ".onrails/timer.md"), "utf8"), line);
+});
+
+test("AC-1094-1: status reports a legacy live timer when .onrails is read-only and retries migration", {
+  skip: process.platform === "win32" || process.getuid?.() === 0,
+}, () => {
+  const line = "Sweep timer: live · loop · cron_1 · every 10 min · next 2026-11-24T10:10:00Z\n";
+  const { dir, git, timer } = fullCheckout(STATE + line);
+  const folder = join(dir, ".onrails");
+  const local = join(folder, "timer.md");
+  const now = "2026-11-24T10:00:00Z";
+  const live = { code: 0, out: "live cron_1 loop 10 2026-11-24T10:10:00Z" };
+  chmodSync(folder, 0o555);
+  try {
+    assert.deepEqual(timer(now, "status"), live);
+    assert.equal(existsSync(local), false);
+  } finally {
+    chmodSync(folder, 0o755);
+  }
+  assert.deepEqual(timer(now, "status"), live);
+  assert.equal(readFileSync(local, "utf8"), line);
   assert.equal(git("status", "--porcelain"), "");
 });
 
