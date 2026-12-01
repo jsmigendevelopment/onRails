@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
 import { checkSvg, format } from "../../.agents/skills/figures/scripts/check-svg.mjs";
+import { Scanner } from "../../.agents/skills/figures/scripts/svg-scan.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const SCRIPT = join(REPO, ".agents/skills/figures/scripts/check-svg.mjs");
@@ -220,4 +221,66 @@ test("AC-1115-8: WHEN a 128 KiB input has deep or many tags, long values, many e
     assert.ok(found.length <= 101, `${label}: ${found.length} problems, at most 100 and a line that says so`);
     assert.equal(found.length > 0, !valid, `${label}: ${valid ? "passes" : "refused"}`);
   }
+});
+
+// Round 2 of review on PR #1149: each fix below has its own test.
+
+test("AC-1115-8: WHEN a shape's length has px or a junk unit THEN it is parsed once for every element, and a NaN refuses the file", () => {
+  refused(svg('<rect x="0" y="0" width="5000px" height="5000px" fill="#ff0000"/>'), /^fig\.svg:3 rect: the shape reaches \(5000, 5000\), outside the viewBox/, "5000px");
+  refused(svg('<rect x="50" y="50" width="-60px" height="1"/>'), /^fig\.svg:3 rect: a negative width or height$/, "-60px");
+  const junk = problems(svg('<rect x="0" y="0" width="5em" height="1"/>'));
+  assert.ok(junk.includes("fig.svg:3 rect: width must be a number, with px or no unit"), junk.join(" / "));
+  assert.ok(junk.includes("fig.svg:3 rect: a length that isn't a number"), junk.join(" / "));
+  refused(svg('<line x1="1" y1="1" x2="9" y2="9" stroke="#000000" stroke-width="2em"/>'), /^fig\.svg:3 line: a stroke-width that isn't a number of 0 or more$/, "stroke-width 2em");
+  // A negative width would shrink the margin and let the miter tip past the edge.
+  const negative = problems(svg('<polyline points="1,1 50,50 99,1" fill="none" stroke="#000000" stroke-width="-8"/>'));
+  assert.ok(negative.includes("fig.svg:3 polyline: stroke-width must be 0 or more"), negative.join(" / "));
+  assert.ok(negative.includes("fig.svg:3 polyline: a stroke-width that isn't a number of 0 or more"), negative.join(" / "));
+  assert.deepEqual(problems(svg('<rect x="10px" y="10" width="20px" height="20" stroke="#000000" stroke-width="2px"/>', ' width="100px" height="100"')), []);
+});
+
+test("AC-1115-8: WHEN an S or T path bends outside the viewBox through a reflected control point THEN it exits 1", () => {
+  for (const d of ["M 50 50 C 50 50 50 95 50 10 S 50 10 50 10", "M 50 50 Q 50 95 50 10 T 50 10", "M 50 50 c 0 0 0 45 0 -40 s 0 0 0 0", "M 50 50 q 0 45 0 -40 t 0 0"]) {
+    const r = run(svg(`<path d="${d}"/>`));
+    assert.equal(r.code, 1, d);
+    assert.match(r.lines.join("\n"), /^fig\.svg:3 path: the shape reaches \(50, -\d+\), outside the viewBox 0 0 100 100$/m, d);
+  }
+  assert.deepEqual(problems(svg('<path d="M 10 50 C 10 20 40 20 40 50 S 70 80 70 50 Q 80 40 90 50 T 95 50"/>')), [], "S and T inside the box");
+});
+
+test("AC-1115-6: WHEN text outside the root repeats and the scan then stops THEN the output still stops after 100 problems", () => {
+  const source = svg("") + "x<g/>".repeat(24900) + "<g";
+  assert.ok(Buffer.byteLength(source) <= 128 * 1024);
+  const r = run(source);
+  assert.equal(r.code, 1);
+  assert.ok(r.lines.length <= 101, `${r.lines.length} lines`);
+  assert.match(r.lines.at(-1), /100 problems; fix these first/);
+});
+
+test("AC-1115-7: WHEN an element or attribute is named like an Object property THEN it gets the plain not-allowed reason", () => {
+  assert.deepEqual(problems(svg("<constructor/>")), ["fig.svg:3 constructor: element not allowed (not on the allowed list)"]);
+  refused(svg("<__proto__/>"), /^fig\.svg:3 __proto__: element not allowed \(not on the allowed list\)$/, "__proto__");
+  refused(svg('<rect width="1" height="1" constructor="x"/>'), /^fig\.svg:3 rect: attribute "constructor" not allowed \(not on the allowed list\)$/, "attribute");
+  refused(svg('<rect width="1" height="1" __proto__="x"/>'), /^fig\.svg:3 rect: attribute "__proto__" not allowed/, "__proto__ attribute");
+});
+
+test("AC-1115-8: WHEN a miter join or a square cap reaches past the viewBox THEN it exits 1; a round join or cap inside it passes", () => {
+  refused(svg('<polyline points="25,90 50,5 75,90" fill="none" stroke="#000000" stroke-width="8"/>'), /^fig\.svg:3 polyline: the shape reaches/, "miter");
+  assert.deepEqual(problems(svg('<polyline points="25,90 50,5 75,90" fill="none" stroke="#000000" stroke-width="8" stroke-linejoin="round"/>')), [], "round join");
+  refused(svg('<line x1="10" y1="10" x2="95" y2="95" stroke="#000000" stroke-width="8" stroke-linecap="square"/>'), /^fig\.svg:3 line: the shape reaches/, "square cap");
+  assert.deepEqual(problems(svg('<line x1="10" y1="10" x2="95" y2="95" stroke="#000000" stroke-width="8" stroke-linecap="round"/>')), [], "round cap");
+  refused(svg('<g stroke-linecap="square" stroke="#000000" stroke-width="8"><line x1="10" y1="10" x2="95" y2="95"/></g>'), /line: the shape reaches/, "inherited cap");
+});
+
+test("AC-1115-9: WHEN text has a stroke THEN the stroke is held to 4.5:1 against the background too", () => {
+  assert.deepEqual(problems(svg('<text x="1" y="9" fill="#000000" stroke="#ffffff" stroke-width="20">a</text>')), ["fig.svg:3 text: stroke #ffffff on background #ffffff is 1.00:1, below 4.5:1"]);
+  assert.deepEqual(problems(svg('<g stroke="#777777"><text x="1" y="9">a</text></g>')), ["fig.svg:3 text: stroke #777777 on background #ffffff is 4.47:1, below 4.5:1"]);
+  assert.deepEqual(problems(svg('<text x="1" y="9" stroke="#000000" stroke-width="1">a</text>')), []);
+});
+
+test("AC-1115-7: WHEN the scanner reads an attribute THEN it keeps only its name, value and line", () => {
+  const scanner = new Scanner('<svg viewBox="0 0 1 1" id="a&amp;b"/>');
+  const [root] = scanner.scan();
+  assert.deepEqual(root.attrs.map((a) => Object.keys(a).sort()), [["line", "name", "value"], ["line", "name", "value"]]);
+  assert.equal(root.attrs[1].value, "a&b");
 });

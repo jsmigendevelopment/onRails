@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
+import { repeatedKeys } from "../../.agents/skills/figures/scripts/check-spec.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const SCRIPTS = join(REPO, ".agents/skills/figures/scripts");
@@ -191,4 +192,39 @@ test("AC-1115-11: WHEN figures/SKILL.md is read THEN its steps run from the clai
   const order = [/writing-for-people/, /references\/types\.md/, /check-spec\.mjs/, /#1116/, /check-svg\.mjs/, /check-prose\.mjs/, /fresh read/i];
   assert.equal(list.length, order.length, "one step for each stage");
   order.forEach((re, i) => assert.match(list[i], re, `step ${i + 1}`));
+});
+
+// Round 2 of review on PR #1149 (part 1's nits): each fix below has its own test.
+
+test("AC-1115-2: WHEN a flow has over 500 nodes THEN it is refused with one line, without walking the nodes", () => {
+  const spec = fixture("flow");
+  spec.nodes = Array.from({ length: 501 }, (_, i) => ({ id: `n${i}`, label: `Step ${i}` }));
+  assert.deepEqual(check(spec).lines, ['fig.json: figure: "nodes" has 501 items, over the limit of 500']);
+  // 100,000 unlinked nodes would take minutes to trace from start; refused at once instead.
+  spec.nodes = Array.from({ length: 100000 }, (_, i) => ({ id: `n${i}`, label: "x" }));
+  spec.edges = Array.from({ length: 100000 }, (_, i) => ({ id: `e${i}`, from: "n0", to: "n1", label: "go" }));
+  const started = performance.now();
+  const r = check(spec);
+  assert.ok(performance.now() - started < 5000, "under 5 seconds, including starting node");
+  assert.deepEqual(r.lines, ['fig.json: figure: "nodes" has 100000 items, over the limit of 500', 'fig.json: figure: "edges" has 100000 items, over the limit of 500']);
+});
+
+test("AC-1115-2: WHEN a key is written twice in one object THEN it is refused naming the key, found in one linear pass", () => {
+  const text = JSON.stringify(fixture("stack"), null, 2);
+  const twice = text.replace('"alt":', '"alt": "A second answer",\n  "alt":');
+  assert.deepEqual(check(twice).lines, ['fig.json: figure: the key "alt" appears twice in one object']);
+  const escaped = text.replace('"label": "Service"', '"label": "Service", "\\u006cabel": "Other"');
+  assert.deepEqual(check(escaped).lines, ['fig.json: figure: the key "label" appears twice in one object']);
+  assert.equal(check(text.replace('"job": "Applies the rules"', '"job": "a \\" \\\\ \\"job\\": b"')).code, 0, "a key inside a string value isn't a key");
+  const big = `{"type":"table","id":"t","question":"q","alt":"a","source":"s","header":["h"],"rows":[${Array.from({ length: 450 }, (_, i) => `{"id":"r${i}","cells":["${"x".repeat(2000)}"]}`).join(",")}],"source":"again"}`;
+  const started = performance.now();
+  assert.deepEqual(repeatedKeys(big), ['figure: the key "source" appears twice in one object']);
+  assert.ok(performance.now() - started < 1000, "about 1 MB in under 1 second");
+});
+
+test("AC-1115-11: WHEN step 4 points to the SVG rules THEN references/spec.md has that section and lists every allowed element", () => {
+  assert.match(steps(read(SKILL))[3], /"The SVG rules" in `references\/spec\.md`/);
+  const rules = read(".agents/skills/figures/references/spec.md").split("\n## The SVG rules\n")[1];
+  assert.ok(rules, "spec.md has a The SVG rules section");
+  for (const name of ["svg", "title", "desc", "g", "rect", "line", "polyline", "polygon", "circle", "path", "text"]) assert.match(rules, new RegExp(`\`${name}\``), name);
 });

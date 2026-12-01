@@ -21,7 +21,7 @@ A figure starts as a small JSON spec: the question it answers, its nodes and lab
 
    **Done when** `check-spec.mjs` exits 0 and the text equivalent is in the page.
 
-4. **Draw it.** Render the SVG from the spec once the renderer exists (#1116). Until then, draw it by hand with only the elements in `references/spec.md`, using the spec's labels word for word. Name it with a `<title>` and, for anything past one step, a `<desc>`, both referenced from the `<svg>` by `aria-labelledby` and `aria-describedby`. Declare the background behind text with `data-background`.
+4. **Draw it.** Render the SVG from the spec once the renderer exists (#1116). Until then, draw it by hand with only the elements and attributes under "The SVG rules" in `references/spec.md`, using the spec's labels word for word. Name it with a `<title>` and, for anything past one step, a `<desc>`, both referenced from the `<svg>` by `aria-labelledby` and `aria-describedby`. Declare the background behind text with `data-background`.
 
    **Done when** every node, edge label, row or value in the spec appears in the drawing, and nothing else does.
 

@@ -8,7 +8,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { shown } from "./check-spec.mjs";
 import { MAX_PROBLEMS, ScanError, Scanner } from "./svg-scan.mjs";
-import { contrast, isColour, num, numbers, shapePoints } from "./svg-values.mjs";
+import { contrast, isColour, length, numbers, shapePoints } from "./svg-values.mjs";
 
 export const MAX_BYTES = 128 * 1024;
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -25,11 +25,16 @@ const ALLOWED = {
   ...Object.fromEntries(Object.entries(SHAPES).map(([name, own]) => [name, [...own, ...PAINT]])),
 };
 const TEXT_HOLDERS = new Set(["title", "desc", "text"]);
-const WHY_ELEMENT = {
-  script: "it runs code", foreignObject: "it embeds HTML", image: "it loads a file or URL", use: "it copies content from a link",
-  style: "a stylesheet can load URLs and hide text", animate: "animation", set: "animation", animateMotion: "animation",
-  animateTransform: "animation", a: "a link", iframe: "it embeds a page",
-};
+// A Map, so an element named like an Object property (constructor, __proto__) finds no reason.
+const WHY_ELEMENT = new Map([
+  ["script", "it runs code"], ["foreignObject", "it embeds HTML"], ["image", "it loads a file or URL"], ["use", "it copies content from a link"],
+  ["style", "a stylesheet can load URLs and hide text"], ["animate", "animation"], ["set", "animation"], ["animateMotion", "animation"],
+  ["animateTransform", "animation"], ["a", "a link"], ["iframe", "it embeds a page"],
+]);
+// How far a stroke can reach past a point, in half stroke widths: a miter join up to the miter limit (4, the default,
+// which no file can change), a square cap by its corner (the square root of 2).
+const MITER_LIMIT = 4;
+const INHERITED = ["fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "data-background"];
 const ENUMS = {
   role: ["img"], "stroke-linecap": ["butt", "round", "square"], "stroke-linejoin": ["miter", "round", "bevel"],
   "text-anchor": ["start", "middle", "end"], "font-weight": ["normal", "bold", "100", "200", "300", "400", "500", "600", "700", "800", "900"],
@@ -61,16 +66,15 @@ function valueProblem(el, { name, value }) {
   if (name === "points") return numbers(value) ? null : "must be numbers";
   if (name === "stroke-dasharray") return value === "none" || numbers(value)?.every((n) => n >= 0) ? null : "must be numbers of 0 or more, or none";
   if (name === "d") return null; // Checked with the shape's bounds.
-  if ((el.name === "svg" && (name === "width" || name === "height")) || NUMERIC.has(name)) {
-    return Number.isNaN(num(name === "width" || name === "height" ? value.replace(/px$/, "") : value)) ? "must be a number" : null;
-  }
+  if (name === "stroke-width" && length(value) < 0) return "must be 0 or more";
+  if (NUMERIC.has(name)) return Number.isNaN(length(value)) ? "must be a number, with px or no unit" : null;
   return "has no value check";
 }
 
 /** Allow-list problems for one element and its attributes. */
 function elementProblems(el, depth, report) {
   if (!Object.hasOwn(ALLOWED, el.name)) {
-    const why = WHY_ELEMENT[el.name] ?? (el.name.includes(":") ? "a namespaced element" : "not on the allowed list");
+    const why = WHY_ELEMENT.get(el.name) ?? (el.name.includes(":") ? "a namespaced element" : "not on the allowed list");
     return report(el.line, el.name, `element not allowed (${why})`);
   }
   if (el.name === "svg" && depth > 0) report(el.line, "svg", "a nested <svg> is not allowed");
@@ -87,18 +91,21 @@ function elementProblems(el, depth, report) {
   if (!TEXT_HOLDERS.has(el.name) && /\S/.test(el.text)) report(el.textLines.find(Boolean) ?? el.line, el.name, `text outside <title>, <desc> or <text>`);
 }
 
+/** An element's attributes as a lookup with no prototype, so no attribute name reads an Object property. */
+const attributes = (el) => Object.assign(Object.create(null), Object.fromEntries(el.attrs.map((a) => [a.name, a.value])));
+
 /** Calls fn(el, depth, inherited) for every element, depth first, with the paint and background each one inherits. */
-function walk(el, fn, depth = 0, inherited = {}) {
-  const own = Object.fromEntries(el.attrs.map((a) => [a.name, a.value]));
-  const here = { ...inherited };
-  for (const key of ["fill", "stroke", "stroke-width", "data-background"]) if (Object.hasOwn(own, key)) here[key] = own[key];
+function walk(el, fn, depth = 0, inherited = Object.create(null)) {
+  const own = attributes(el);
+  const here = Object.assign(Object.create(null), inherited);
+  for (const key of INHERITED) if (key in own) here[key] = own[key];
   fn(el, depth, here, own);
   for (const child of el.children) walk(child, fn, depth + 1, here);
 }
 
 /** Problems with the root's title, description and the ARIA references to them. */
 function nameProblems(root, report) {
-  const own = Object.fromEntries(root.attrs.map((a) => [a.name, a.value]));
+  const own = attributes(root);
   const title = root.children.find((c) => c.name === "title");
   if (!title) return report(root.line, "svg", "no <title>; add one as a child of <svg>, with an id the svg names in aria-labelledby");
   if (!/\S/.test(title.text)) report(title.line, "title", "the title is empty");
@@ -121,21 +128,37 @@ function drawingProblems(root, report) {
       if (ids.has(own.id)) report(el.line, el.name, `duplicate ID "${own.id}", first on line ${ids.get(own.id)}`);
       else ids.set(own.id, el.line);
     }
-    if (box?.length === 4 && (SHAPES[el.name] || el.name === "text")) boundsProblem(el, own, paint, box, report);
+    if (box?.length === 4 && (Object.hasOwn(SHAPES, el.name) || el.name === "text")) boundsProblem(el, own, paint, box, report);
     if (el.name === "text") contrastProblem(el, paint, report);
   });
 }
 
 function boundsProblem(el, own, paint, [bx, by, bw, bh], report) {
-  const parsed = Object.fromEntries(Object.entries(own).filter(([k]) => NUMERIC.has(k)).map(([k, v]) => [k, num(v)]));
-  if (own.points !== undefined) parsed.points = numbers(own.points) ?? [];
-  if (own.d !== undefined) parsed.d = own.d;
+  const parsed = Object.create(null);
+  for (const key of SHAPES[el.name] ?? ["x", "y"]) if (key in own) parsed[key] = key === "points" ? numbers(own.points) ?? [] : key === "d" ? own.d : length(own[key]);
   const { points, problem } = shapePoints(el.name, parsed);
   if (problem) return report(el.line, el.name, problem);
-  const stroked = el.name !== "text" && paint.stroke !== undefined && paint.stroke !== "none";
-  const margin = stroked ? (num(paint["stroke-width"] ?? "1") || 0) / 2 : 0;
+  const margin = strokeMargin(el.name, paint);
+  // A negative width would shrink the margin and let a shape past the edge, so it fails closed like a NaN.
+  if (!(margin >= 0)) return report(el.line, el.name, "a stroke-width that isn't a number of 0 or more");
   const out = points.find(([x, y]) => x - margin < bx || y - margin < by || x + margin > bx + bw || y + margin > by + bh);
   if (out) report(el.line, el.name, `the shape reaches (${out[0]}, ${out[1]}), outside the viewBox ${bx} ${by} ${bw} ${bh}`);
+}
+
+/** How far the stroke reaches past the shape's points on either axis: half its width, more for miter joins on shapes
+ * with corners and for square caps on open shapes. A rect's corners stay within half the width on each axis. */
+function strokeMargin(name, paint) {
+  if (name === "text" || paint.stroke === undefined || paint.stroke === "none") return 0;
+  const half = length(paint["stroke-width"] ?? "1") / 2;
+  const join = ["polyline", "polygon", "path"].includes(name) && (paint["stroke-linejoin"] ?? "miter") === "miter" ? MITER_LIMIT : 1;
+  const cap = ["line", "polyline", "path"].includes(name) && paint["stroke-linecap"] === "square" ? Math.SQRT2 : 1;
+  return half * Math.max(join, cap);
+}
+
+/** A problem when ink is below 4.5:1 on the background, with both colours and the ratio rounded down. */
+function inkProblem(el, what, ink, background, report) {
+  const ratio = contrast(ink, background);
+  if (ratio < 4.5) report(el.line, "text", `${what} ${ink} on background ${background} is ${(Math.floor(ratio * 100) / 100).toFixed(2)}:1, below 4.5:1`);
 }
 
 function contrastProblem(el, paint, report) {
@@ -143,8 +166,9 @@ function contrastProblem(el, paint, report) {
   const background = paint["data-background"];
   if (!background) return report(el.line, "text", "no declared background; set data-background on the svg, a g or the text");
   if (fill === "none") return report(el.line, "text", "text with fill none can't be read");
-  const ratio = contrast(fill, background);
-  if (ratio < 4.5) report(el.line, "text", `fill ${fill} on background ${background} is ${(Math.floor(ratio * 100) / 100).toFixed(2)}:1, below 4.5:1`);
+  inkProblem(el, "fill", fill, background, report);
+  // A stroke draws over the letters, so it is held to the same ratio.
+  if (paint.stroke !== undefined && paint.stroke !== "none") inkProblem(el, "stroke", paint.stroke, background, report);
 }
 
 /** The source as text, or a problem: over the size limit, not UTF-8, a byte-order mark, or control characters. */

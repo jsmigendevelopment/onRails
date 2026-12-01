@@ -113,7 +113,7 @@ export class Scanner {
     if (raw.includes("<")) this.fail(`attribute "${name}" has a "<" in its value`);
     this.pos = end + 1;
     const value = this.decode(raw.replace(/[\t\n\r]/g, " "), line, element);
-    return { name, value, line, referenced: raw.includes("&") };
+    return { name, value, line };
   }
 
   /** A start tag after "<": its name, attributes, and whether it closes itself. */
@@ -148,7 +148,7 @@ export class Scanner {
     const line = this.lineAt(this.pos);
     const parent = stack.at(-1);
     if (!parent) {
-      if (/\S/.test(raw)) this.problems.push({ line, where: "svg", message: "text outside the <svg> element" });
+      if (/\S/.test(raw)) this.problem(line, "svg", "text outside the <svg> element");
       return;
     }
     parent.text += this.decode(raw, line, parent.name);

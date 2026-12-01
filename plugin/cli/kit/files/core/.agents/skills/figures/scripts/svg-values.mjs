@@ -13,6 +13,11 @@ export function num(raw) {
   return Math.abs(value) <= LIMIT ? value : NaN;
 }
 
+/** A length: a number with an optional px unit, or NaN. Every length attribute goes through this one function. */
+export function length(raw) {
+  return typeof raw === "string" && raw.endsWith("px") ? num(raw.slice(0, -2)) : num(raw);
+}
+
 /** The numbers in a list separated by spaces or commas, or null when one isn't a number. */
 export function numbers(raw) {
   const parts = raw.trim() === "" ? [] : raw.trim().split(/[\s,]+/);
@@ -64,31 +69,40 @@ function pathTokens(d) {
   return out.length > 0 && out[0][0].toUpperCase() === "M" ? { tokens: out } : { problem: "path data must start with M" };
 }
 
-/** Every end and control point a path visits, absolute; or a problem. Curves stay inside their control points. */
+/** The first control point of S/s or T/t: the last one reflected through the current point when the command before was
+ * of the same kind (C or S, Q or T), else the current point itself. */
+function reflected(prev, kinds, last, x, y) {
+  return last && kinds.includes(prev) ? [2 * x - last[0], 2 * y - last[1]] : [x, y];
+}
+
+/** Every end and control point a path visits, absolute, reflected control points of S and T included; or a problem.
+ * A curve stays inside its control points, so these bound the whole path. */
 export function pathPoints(d) {
   const { tokens, problem } = pathTokens(d);
   if (problem) return { problem };
   const points = [];
-  let [x, y, sx, sy] = [0, 0, 0, 0];
+  let [x, y, sx, sy, prev, last] = [0, 0, 0, 0, "", null];
   for (const [cmd, args] of tokens) {
     const upper = cmd.toUpperCase();
     const size = PARAMS[upper];
     if (size === 0 ? args.length > 0 : args.length === 0 || args.length % size !== 0) return { problem: `path command "${cmd}" has ${args.length} numbers` };
-    if (size === 0) {
-      [x, y] = [sx, sy];
-      continue;
-    }
+    if (size === 0) [x, y, prev, last] = [sx, sy, "Z", null];
     const rel = cmd !== upper;
     for (let i = 0; i < args.length; i += size) {
-      const group = args.slice(i, i + size);
-      if (upper === "H") x = rel ? x + group[0] : group[0];
-      else if (upper === "V") y = rel ? y + group[0] : group[0];
-      else {
-        for (let j = 0; j < size; j += 2) points.push([rel ? x + group[j] : group[j], rel ? y + group[j + 1] : group[j + 1]]);
-        [x, y] = points.at(-1);
-      }
-      if (upper === "H" || upper === "V") points.push([x, y]);
+      const g = args.slice(i, i + size);
+      const at = (j) => [rel ? x + g[j] : g[j], rel ? y + g[j + 1] : g[j + 1]];
+      let given = [];
+      if (upper === "H") given = [[rel ? x + g[0] : g[0], y]];
+      else if (upper === "V") given = [[x, rel ? y + g[0] : g[0]]];
+      else for (let j = 0; j < size; j += 2) given.push(at(j));
+      const mirror = upper === "S" ? reflected(prev, "CS", last, x, y) : upper === "T" ? reflected(prev, "QT", last, x, y) : null;
+      if (mirror) points.push(mirror);
+      points.push(...given);
+      // The control point the next S or T reflects: the last one before the end point, or the mirrored one for T.
+      last = upper === "T" ? mirror : "CSQ".includes(upper) ? given.at(-2) : null;
+      [x, y] = given.at(-1);
       if (upper === "M" && i === 0) [sx, sy] = [x, y];
+      prev = upper;
     }
   }
   return { points };
@@ -96,6 +110,8 @@ export function pathPoints(d) {
 
 /** The points a shape covers, from its resolved attributes; or a problem. Text counts by its anchor point. */
 export function shapePoints(name, a) {
+  // Fail closed: a value that didn't parse must refuse the shape, never skip a comparison.
+  if (Object.values(a).some((v) => typeof v === "number" && Number.isNaN(v))) return { problem: "a length that isn't a number" };
   if (name === "rect") {
     const [x, y, w, h] = ["x", "y", "width", "height"].map((k) => a[k] ?? 0);
     return w < 0 || h < 0 ? { problem: "a negative width or height" } : { points: [[x, y], [x + w, y + h]] };
