@@ -7,7 +7,7 @@ description: Use when a decision is crucial, uncertain and expensive to undo and
 
 AI tends to find *a* solution and run with it. For the few decisions that shape the whole app, research the options first.
 
-**Started by the person in the live thread** (the thread they talk to, rule 17 in `AGENTS.md`)? Do only the quick reads in step 1. List the questions and read the repo's own `docs/research/README.md` index. Start a research thread in the background at once as the step 1 lookup helper. Give it the named briefs, the index matches and the person's words. Say so in one line, end the turn, and pass the recommendation on when it reports back.
+**Started by the person in the live thread** (the thread they talk to, rule 17 in `AGENTS.md`)? Start a research thread in the background at once with the person's words, as the step 1 helper. Hand off before any lookup, including the repo index. Say so in one line, end the turn, and pass the recommendation on when it reports back.
 
 **Your brief came from another thread?** Never hand your own job down again: do it yourself, and start a sub-agent only where a step below says to.
 
@@ -22,9 +22,9 @@ Everything else gets three options with trade-offs and a recommendation, decided
 
 ## How
 
-1. **Check what's known.** List the questions, including ones implied by a broad request. If there is one question, keep the brief. If there are several, write one brief per question. Name the question in each brief. Keep the constraints that apply.
+1. **Check what's known.** The background research helper runs all of step 1 for a request from the live thread. If you were briefed as a step 2 research worker, start at step 2. Otherwise, do step 1 yourself. List the questions, including ones implied by a broad request. If there is one question, keep the brief. If there are several, write one brief per question. Name the question in each brief. Keep the constraints that apply.
    - **Read the repo index.** Check `docs/research/README.md` for each named question.
-   - **Finish the lookups.** The background research helper handles all other lookups, including the person's research library if they have one. If you started step 1 outside the live thread, do those lookups yourself. Look up every named question before starting any step 2 research worker. Reuse each `current` dossier and finish that question here. **Done when** each brief names one question and every lookup is complete before any step 2 research worker starts.
+   - **Finish the lookups.** Check the person's research library for each named question if they have one. Look up every named question before starting any step 2 research worker. Reuse each `current` dossier and finish that question here. **Done when** each brief names one question and every lookup is complete before any step 2 research worker starts.
    - **Run each remaining brief on its own.** Only questions without a `current` dossier go to step 2. Each research worker runs steps 2 through 10 for one brief and makes its own commits. Write one dossier per question or link to the per-question parts from a parent dossier. Apply the dossier steps to each new part. **Done when** each question has a reused `current` dossier, a new checked dossier, or a new checked part linked from the parent.
 2. **Run it in its own thread** on the strongest model at high effort (see `routing`). Commit its brief first: the question, the constraints from `docs/vision.md` and `docs/stack.md`, and what "good" means for this app. Briefed as that thread? Step 2 is you. Commit the brief, do the research here and start no second research thread.
 3. **Write the dossier** to `docs/research/<topic>.md` from the `idea` skill's `templates/research.md`, with its store in `docs/research/<topic>/` (`references/desk-research.md`): at least three options, every claim labelled, a recommendation with its confidence, and what would change the answer.
