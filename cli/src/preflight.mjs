@@ -165,7 +165,7 @@ export async function probe(dir, sys = realSys(), given = {}, { bases, recordLoc
   const manager = readManager(pkg);
   const pm = manager?.name ?? Object.entries(LOCKS).find(([file]) => existsSync(join(dir, file)))?.[1] ?? "npm";
   const read = isRead(dir);
-  // The npm registry check uses the project's configuration after the read. The other /back probes stay restricted.
+  // The registry and package manager version checks use the project's configuration after the read.
   const runInRepo = read && !recordLocal;
   const layout = repoLayout(dir);
   const temps = tempFolders(dir, sys.platform, layout, bases);
@@ -180,17 +180,17 @@ export async function probe(dir, sys = realSys(), given = {}, { bases, recordLoc
     const hooks = hooksPath ? [`core.hooksPath=${hooksPath}`] : [];
     const safe = { read: runInRepo, away, path, localGit, hooks: read || Boolean(hooksPath),
       closed: !runInRepo && !layout, unread: unread.count > 0, git: runInRepo ? {} : { config: localGit ? [] : hooks, env: path } };
-    const npm = { ...safe, read, closed: !read && !layout, unread: !read && safe.unread };
+    const packages = { ...safe, read, closed: !read && !layout, unread: !read && safe.unread };
     const loop = await sys.loopback();
     const go = goMod && await checkGo(dir, tool, sys, goMod, safe);
     const found = {
       repo: checkRepo(dir, tool, recordLocal),
       git: await checkGit(dir, tool, sys, safe),
-      registry: await checkRegistry(dir, tool, sys, pm, npm),
+      registry: await checkRegistry(dir, tool, sys, pm, packages),
       github: await checkGithub(dir, sys, safe),
       loopback: loop.ok ? { status: "ok", detail: loop.detail } : { status: "blocked", detail: `can't listen on 127.0.0.1: ${loop.detail}`, ladder: ladder("loopback", tool) },
       browser: await checkBrowser(dir, tool, sys, pkg, pm, safe),
-      versions: await checkVersions(dir, tool, sys, pkg, manager, manager?.name === "npm" ? npm : safe),
+      versions: await checkVersions(dir, tool, sys, pkg, manager, packages),
       go,
       goproxy: goMod && await checkGoProxy(dir, tool, sys, go, safe),
       model: checkModel(sys, given),

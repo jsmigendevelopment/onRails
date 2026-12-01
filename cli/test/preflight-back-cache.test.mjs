@@ -46,11 +46,26 @@ test("AC-1195-2: a cache link into main or another worktree is ignored for reads
       git(checkout, "add", "cache");
       symlinkSync(join(checkout, "cache"), cache, "dir");
 
-      const withPassingRecord = await run();
+      const attempt = async () => {
+        const accessed = [];
+        const observe = (method) => (call, path, ...args) => {
+          // Match through the symlink, through its resolved path, and through a pinned directory descriptor.
+          if (typeof path === "string" && (basename(path) === record || basename(path).startsWith(".write-"))) {
+            accessed.push({ method, path });
+          }
+          return call(path, ...args);
+        };
+        const result = await withFsHook("openSync", observe("openSync"), () =>
+          withFsHook("readFileSync", observe("readFileSync"), () =>
+            withFsHook("writeFileSync", observe("writeFileSync"), () => run())));
+        assert.deepEqual(accessed, [], "preflight opened the linked record or attempted a write through the cache link");
+        return result;
+      };
+      const withPassingRecord = await attempt();
       assert.ok(withPassingRecord.calls.length, withPassingRecord.output);
       put(checkout, `cache/${record}`, "tracked sentinel\n");
       git(checkout, "add", "cache");
-      const withStaleRecord = await run();
+      const withStaleRecord = await attempt();
       assert.ok(withStaleRecord.calls.length);
       assert.equal(git(checkout, "diff", "--name-only"), "");
       assert.equal(read(checkout, `cache/${record}`), "tracked sentinel\n");

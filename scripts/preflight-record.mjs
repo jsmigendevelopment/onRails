@@ -206,7 +206,7 @@ export function localRecord(dir, { home = homedir(), platform = process.platform
     },
     write(report) {
       const gitWriteVerified = report.results.some(({ id, status }) => id === "git" && status === "ok");
-      if (report.ok && !gitWriteVerified) return;
+      if (report.ok && (!gitWriteVerified || report.results.some(({ status }) => status === "limited"))) return;
       const line = JSON.stringify({ version: VERSION, gitWriteVerified, environment: recordLine(report) }) + "\n";
       try {
         // The probes can take a while. Recheck where the cache points before writing.

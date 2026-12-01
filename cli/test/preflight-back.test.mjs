@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { EventEmitter } from "node:events";
+import { chmodSync, existsSync, linkSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { basename, delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { realSys } from "../../.agents/skills/ask/scripts/preflight-sys.mjs";
 import { back, backSys, fixture, links, seeded } from "./preflight-back-fixture.mjs";
 import { spawnSync } from "./child.mjs";
 import { put, read, safeEnv } from "./helpers.mjs";
@@ -31,10 +33,11 @@ test("/back resumes an uninitialized kickoff in place and keeps the existing /af
   assert.match(retro, /already has a retro for this run\. Start it in a background sub-agent/);
 });
 
-test("top-level CLI help lists --record-local for preflight", () => {
+test("top-level CLI help lists --record-local and --mark-read for preflight", () => {
   const result = spawnSync(process.execPath, [cli, "--help"], { encoding: "utf8", env: safeEnv(), timeout: 5000 });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /onrails preflight[^\n]*\[--record \| --record-local\]/);
+  assert.match(result.stdout, /onrails preflight[^\n]*\[--mark-read\]/);
 });
 
 test("AC-1195-1: preflight from /back leaves main untouched and stores a reusable local record", async () => {
@@ -161,6 +164,41 @@ test("an unverified Git write cannot leave a passing local record", links, async
   assert.equal(result.code, 0, result.output);
   assert.equal(JSON.parse(result.output).results.find(({ id }) => id === "git").status, "limited");
   assert.equal(existsSync(cache), false);
+});
+
+test("/back reports fix when a marked-read checkout pins pnpm 10 and PATH has pnpm 9", async () => {
+  const { dir, cache, run } = fixture();
+  assert.equal((await run({ flags: ["--record-local", "--mark-read"] })).code, 0);
+  put(dir, "package.json", '{"packageManager":"pnpm@10"}');
+  const system = backSys({ answers: { ...HEALTHY, "pnpm --version": { ok: true, out: "9.15.0" } } });
+  const result = await run({ flags: ["--record-local", "--json"], system });
+  const report = JSON.parse(result.output);
+  const versions = report.results.find(({ id }) => id === "versions");
+  assert.equal(report.read, true);
+  assert.equal(result.code, 1, result.output);
+  assert.equal(report.results.find(({ id }) => id === "git").status, "ok");
+  assert.equal(versions.status, "fix");
+  assert.match(versions.detail, /pnpm 9\.15\.0, the project pins 10/);
+  assert.equal(system.runs.find(({ line }) => line === "pnpm --version").cwd, dir);
+  assert.match(read(cache, readdirSync(cache)[0]), /\*\*Environment:\*\* open: versions/);
+  system.calls.length = 0;
+  const retried = await run({ system });
+  assert.equal(retried.code, 1, retried.output);
+  assert.ok(retried.calls.includes("pnpm --version"));
+});
+
+test("/back saves no passing record when the package manager row is limited", async () => {
+  const { dir, cache, run } = fixture();
+  put(dir, "package.json", '{"packageManager":"pnpm@10"}');
+  const result = await run({ flags: ["--record-local", "--if-changed", "--json"] });
+  assert.equal(result.code, 0, result.output);
+  const report = JSON.parse(result.output);
+  assert.equal(report.read, false);
+  assert.equal(report.results.find(({ id }) => id === "git").status, "ok");
+  assert.equal(report.results.find(({ id }) => id === "versions").status, "limited");
+  assert.ok(!result.calls.includes("pnpm --version"));
+  assert.equal(existsSync(cache), false);
+  assert.ok((await run()).calls.length);
 });
 
 test("AC-1195-3: replacing a checkout at the same path invalidates its successful local record", async () => {
@@ -338,19 +376,35 @@ test("AC-1195-5: /back invokes npm with the same commands, arguments and environ
       const npmEnv = Object.fromEntries([
         "PATH", "HOME", "USERPROFILE", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_TEMPLATE_DIR",
       ].map((name) => [name, env[name]]));
-      npmEnv.npm_config_cache = join(root, "npm-cache");
-      npmEnv.npm_config_logs_dir = join(root, "npm-logs");
+      const scratch = realpathSync.native(root);
+      const bin = join(scratch, "bin");
+      const checkoutBin = join(dir, "bin");
+      mkdirSync(checkoutBin);
+      const npmName = process.platform === "win32" ? "npm.exe" : "npm";
+      put(bin, npmName, "");
+      const npmFile = join(bin, npmName);
+      chmodSync(npmFile, 0o755);
+      Object.assign(npmEnv, { PATH: [checkoutBin, bin].join(delimiter), npm_config_cache: join(root, "npm-cache"),
+        npm_config_logs_dir: join(root, "npm-logs"), NODE_OPTIONS: "--no-warnings", NODE_DEBUG: "test" });
       const capture = async (flag) => {
         const invocations = [];
         const fake = backSys({ env: npmEnv, answers: { ...HEALTHY, "npm --version": { ok: true, out: "10.0.0" } } });
+        const npm = realSys({ env: npmEnv, start(cmd, args, opts) {
+          assert.equal(opts.cwd === dir, marked);
+          invocations.push({ cmd, args, env: opts.env });
+          const answer = fake.run("npm", args, opts);
+          const child = new EventEmitter();
+          child.stdout = new EventEmitter();
+          queueMicrotask(() => {
+            child.stdout.emit("data", answer.out);
+            child.emit("close", answer.ok ? 0 : 1);
+          });
+          return child;
+        } });
         const result = await run({ flags: [flag, "--json"], system: {
           ...fake,
           run(cmd, args, opts) {
-            if (cmd === "npm") {
-              assert.equal(opts.cwd === dir, marked);
-              invocations.push({ cmd, args, env: JSON.stringify({ ...fake.env, ...opts.env }) });
-            }
-            return fake.run(cmd, args, opts);
+            return cmd === "npm" ? npm.run(cmd, args, opts) : fake.run(cmd, args, opts);
           },
         } });
         assert.equal(result.code, 0, result.output);
@@ -363,8 +417,15 @@ test("AC-1195-5: /back invokes npm with the same commands, arguments and environ
         ["view", "npm", "dist-tags.latest", "--prefer-online", "--fetch-retries=0", "--fetch-timeout=10000", ...pick],
         ...(marked ? [["--version"]] : []),
       ];
-      assert.deepEqual(legacy.map(({ cmd, args }) => [cmd, ...args]), expected.map((args) => ["npm", ...args]));
-      assert.deepEqual(await capture("--record-local"), legacy);
+      assert.deepEqual(legacy.map(({ cmd, args }) => [basename(cmd, ".exe"), ...args]), expected.map((args) => ["npm", ...args]));
+      // Spawn baseline from main at 97f386e6. Only the fixture's absolute paths depend on the machine.
+      const { NODE_OPTIONS, NODE_DEBUG, ...mainEnv } = npmEnv;
+      Object.assign(mainEnv, { COREPACK_ENV_FILE: "0" });
+      if (process.platform === "win32") mainEnv.NoDefaultCurrentDirectoryInExePath = "1";
+      if (!marked) Object.assign(mainEnv, { PATH: bin, GIT_CEILING_DIRECTORIES: scratch });
+      const baseline = expected.map((args) => ({ cmd: npmFile, args, env: mainEnv }));
+      assert.deepEqual(legacy, baseline);
+      assert.deepEqual(await capture("--record-local"), baseline);
     });
   }
 });
