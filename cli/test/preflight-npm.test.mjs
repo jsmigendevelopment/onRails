@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { main } from "../../.agents/skills/ask/scripts/preflight.mjs";
 import { checkRegistry } from "../../scripts/preflight-registry.mjs";
-import { commandFor } from "../../scripts/preflight-sys.mjs";
+import { commandFor, realSys } from "../../scripts/preflight-sys.mjs";
 import { findCommand } from "../src/system.mjs";
-import { spawnSync } from "./child.mjs";
-import { put, read, safePath, tmp } from "./helpers.mjs";
+import { spawn, spawnSync } from "./child.mjs";
+import { logger, put, read, safePath, tmp } from "./helpers.mjs";
+import { backSys } from "./preflight-back-fixture.mjs";
 
 // Let npm choose the URL and auth with its own config loader. Only the HTTP edge is fake.
 const INTERCEPT = `
@@ -53,25 +55,30 @@ function fixture() {
     return result.stdout.trim();
   };
   git("init", "--quiet", "--initial-branch=main");
-  const run = async ({ settings = {}, local = true, markedRead = false } = {}) => {
+  const run = async ({ settings = {}, local = true, markedRead = false, scratchName = "scratch", bases, viaBack = false } = {}) => {
     put(root, "requests.jsonl", "");
     const session = { ...env, npm_config_cache: join(root, "legacy-cache"), npm_config_logs_max: "0",
       npm_config_globalconfig: globalconfig, npm_config_update_notifier: "false", ...settings };
-    const scratch = join(root, "scratch");
+    const scratch = join(root, scratchName);
     mkdirSync(scratch, { mode: 0o700 });
     const away = { cwd: scratch, env: { GIT_CEILING_DIRECTORIES: root } };
     const calls = [];
-    const system = { env: session, platform: process.platform, run(cmd, args, opts) {
-      assert.equal(cmd, "npm");
-      calls.push({ args, ...opts });
+    const fake = backSys({ env: session });
+    const { npmWritePaths } = realSys({ env: session, start: spawn });
+    const system = { ...fake, home, npmWritePaths, run(cmd, args, opts) {
+      if (cmd !== "npm") return fake.run(cmd, args, opts);
       const result = spawnSync(process.execPath, [realpathSync(npm), ...args], { cwd: opts.cwd, timeout: 5000, encoding: "utf8",
         env: { ...session, ...opts.env, NODE_OPTIONS: `--require "${preload}"`, PREFLIGHT_NPM_REQUESTS: requests } });
       assert.notEqual(result.status, null, result.error?.message);
+      calls.push({ args, ...opts, status: result.status });
       return { ok: result.status === 0, out: (result.stdout + result.stderr).trim() };
     } };
     try {
-      const row = await checkRegistry(dir, "other", system, "npm", { read: markedRead, away, localGit: local });
-      return { calls, row, away, markedRead, requests: read(root, "requests.jsonl").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line)) };
+      const log = logger();
+      const code = viaBack ? await main([dir, "--if-changed", "--record-local", "--json"], { sys: system, log, bases: [root] }) : null;
+      const row = viaBack ? JSON.parse(log.text()).results.find(({ id }) => id === "registry")
+        : await checkRegistry(dir, "other", system, "npm", { read: markedRead, away, localGit: local, bases });
+      return { calls, code, row, away, markedRead, requests: read(root, "requests.jsonl").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line)) };
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
@@ -80,7 +87,7 @@ function fixture() {
     assert.equal(git("diff", "--name-only"), "");
     assert.equal(git("ls-files", "--others", "--exclude-standard"), "");
   };
-  return { dir, home, git, run, unchanged };
+  return { root, dir, home, git, run, unchanged };
 }
 
 function expectWriteFlags({ calls, away, markedRead }) {
@@ -88,7 +95,7 @@ function expectWriteFlags({ calls, away, markedRead }) {
   for (const { args, env } of calls) {
     assert.deepEqual(env, markedRead ? undefined : away.env, "npm inherits the main probe's environment");
     assert.ok(args.every((arg) => !/^--(?:registry|userconfig)(?:=|$)/.test(arg)), args.join(" "));
-    assert.ok(args.includes("--logs-max=0"), args.join(" "));
+    assert.ok(args.every((arg) => !arg.startsWith("--logs-max")), args.join(" "));
     const cache = args.find((arg) => arg.startsWith("--cache="))?.slice("--cache=".length);
     const logs = args.find((arg) => arg.startsWith("--logs-dir="))?.slice("--logs-dir=".length);
     assert.ok(cache && logs && cache !== logs, "separate cache and log locations");
@@ -102,27 +109,108 @@ test("AC-1132-1: /back leaves tracked npm debug logs untouched even when npm_con
   const logs = ["2026-01-01T00_00_00_000Z-debug-0.log", "2026-01-02T00_00_00_000Z-debug-0.log"];
   for (const log of logs) put(dir, `logs/${log}`, "tracked npm log\n");
   git("add", ".");
-  const settings = { npm_config_logs_dir: join(dir, "logs"), npm_config_logs_max: "1" };
+  const settings = { npm_config_cache: join(dir, "cache"), npm_config_logs_dir: join(dir, "logs"), npm_config_logs_max: "1" };
   const result = await run({ settings });
   assert.equal(result.row.status, "ok", result.row.detail);
+  assert.equal(result.calls[0].status, 0, "npm config succeeds");
   expectWriteFlags(result);
   assert.deepEqual(readdirSync(join(dir, "logs")).sort(), logs);
+  unchanged();
+
+  const entry = await run({ settings, viaBack: true });
+  assert.equal(entry.code, 0, entry.row.detail);
+  assert.deepEqual(entry.calls.map(({ args }) => args[0]), ["config", "view"]);
+  assert.equal(entry.calls[0].status, 0, "npm config succeeds through /back");
+  assert.deepEqual(readdirSync(join(dir, "logs")).sort(), logs);
+  unchanged();
+});
+
+test("AC-1132-1: /back probes the unmarked project's plain registry URL", needsNpm, async () => {
+  const { dir, git, run, unchanged } = fixture();
+  put(dir, ".npmrc", "registry=https://packages.example.invalid/npm/\n");
+  git("add", ".");
+  const result = await run();
+  assert.deepEqual(result.requests, [{ hostname: "packages.example.invalid", path: "/npm/npm" }]);
+  assert.equal(result.row.status, "ok", result.row.detail);
+  unchanged();
+});
+
+test("AC-1132-1: /back falls back from a scratch path containing ${USER}", needsNpm, async () => {
+  const { root, dir, git, run, unchanged } = fixture();
+  git("add", ".");
+  const settings = { npm_config_cache: join(dir, "cache"), USER: "fixture-user" };
+  const result = await run({ settings, scratchName: "${USER}", bases: [root] });
+  assert.equal(result.row.status, "ok", result.row.detail);
+  assert.deepEqual(result.calls.map(({ status }) => status), [0, 0]);
+  for (const { args } of result.calls) {
+    const cache = args.find((arg) => arg.startsWith("--cache="))?.slice("--cache=".length);
+    assert.ok(cache && !cache.includes("${"), args.join(" "));
+    assert.equal(dirname(dirname(cache)), realpathSync(root));
+  }
+  unchanged();
+});
+
+test("AC-1132-1: /back can use a warm cache outside the checkout while offline", needsNpm, async () => {
+  const { run, git, unchanged } = fixture();
+  git("add", ".");
+  const warmed = await run({ local: false });
+  assert.equal(warmed.row.status, "ok", warmed.row.detail);
+  assert.equal(warmed.requests.length, 1);
+  const result = await run({ settings: { npm_config_offline: "true" } });
+  assert.equal(result.row.status, "ok", result.row.detail);
+  assert.deepEqual(result.requests, []);
+  assert.deepEqual(result.calls.map(({ args }) => args), warmed.calls.map(({ args }) => args));
+  unchanged();
+});
+
+test("AC-1132-1: /back pins a symlinked log path from npmrc and keeps an outside cache warm", needsNpm, async () => {
+  const { root, dir, home, run, git, unchanged } = fixture();
+  const alias = join(root, "log-alias");
+  put(dir, "logs/2026-01-01T00_00_00_000Z-debug-0.log", "tracked npm log\n");
+  symlinkSync(join(dir, "logs"), alias, "dir");
+  put(home, ".npmrc", "logs-dir=${LOG_ALIAS}\n");
+  git("add", ".");
+  assert.equal((await run({ local: false })).row.status, "ok");
+  const settings = { LOG_ALIAS: alias, npm_config_offline: "true", npm_config_logs_max: "1" };
+  const result = await run({ settings });
+  assert.equal(result.row.status, "ok", result.row.detail);
+  assert.deepEqual(result.requests, []);
+  for (const { args } of result.calls) {
+    assert.ok(args.includes(`--logs-dir=${join(result.away.cwd, "npm-logs")}`), args.join(" "));
+    assert.ok(args.every((arg) => !arg.startsWith("--cache=")), args.join(" "));
+  }
+  unchanged();
+});
+
+test("AC-1132-1: npm requests metadata from a distinct scoped registry with its auth", needsNpm, async () => {
+  const { run, git, unchanged } = fixture();
+  git("add", ".");
+  const settings = { npm_config_scope: "@scope", npm_config_registry: "https://default.example.invalid/",
+    "npm_config_@scope:registry": "https://scoped.example.invalid/mirror/",
+    "npm_config_//scoped.example.invalid/mirror/:_authToken": "fixture-token" };
+  const baseline = await run({ settings, local: false });
+  const result = await run({ settings });
+  assert.deepEqual(result.requests, [{ hostname: "scoped.example.invalid", path: "/mirror/npm", authorization: "Bearer fixture-token" }]);
+  assert.deepEqual(result.calls.map(({ args }) => args), baseline.calls.map(({ args }) => args));
+  assert.equal(result.calls[0].status, 0, "npm config succeeds");
+  assert.equal(result.row.status, "ok", result.row.detail);
   unchanged();
 });
 
 test("AC-1132-1: /back uses the session registry over a marked-read project's .npmrc as main does", needsNpm, async () => {
   const { dir, git, run, unchanged } = fixture();
-  put(dir, ".npmrc", "registry=https://project.example.invalid/proxy/\n");
+  put(dir, ".npmrc", "registry=https://project.example.invalid/proxy/\ncache=./cache\n");
   git("add", ".");
   const withoutMirror = await run({ local: false, markedRead: true });
   assert.deepEqual(withoutMirror.requests, [{ hostname: "project.example.invalid", path: "/proxy/npm" }]);
-  const project = await run({ markedRead: true });
+  const writes = { npm_config_cache: undefined };
+  const project = await run({ markedRead: true, settings: writes });
   assert.deepEqual(project.requests, withoutMirror.requests);
   assert.deepEqual(project.row, withoutMirror.row);
   expectWriteFlags(project);
   const settings = { npm_config_registry: "https://mirror.example.invalid/mirror/" };
   const baseline = await run({ settings, local: false, markedRead: true });
-  const result = await run({ settings, markedRead: true });
+  const result = await run({ settings: { ...settings, ...writes }, markedRead: true });
   assert.deepEqual(baseline.requests, [{ hostname: "mirror.example.invalid", path: "/mirror/npm" }]);
   assert.deepEqual(result.requests, baseline.requests);
   assert.deepEqual(result.row, baseline.row);
@@ -132,11 +220,11 @@ test("AC-1132-1: /back uses the session registry over a marked-read project's .n
 });
 
 test("AC-1132-1: /back sends auth found only in ~/.npmrc as main does", needsNpm, async () => {
-  const { home, git, run, unchanged } = fixture();
+  const { dir, home, git, run, unchanged } = fixture();
   put(home, ".npmrc", "registry=https://auth.example.invalid/\n//auth.example.invalid/:_authToken=fixture-token\n");
   git("add", ".");
   const baseline = await run({ local: false });
-  const result = await run();
+  const result = await run({ settings: { npm_config_cache: join(dir, "cache") } });
   assert.deepEqual(baseline.requests, [{ hostname: "auth.example.invalid", path: "/npm", authorization: "Bearer fixture-token" }]);
   assert.deepEqual(result.requests, baseline.requests);
   assert.deepEqual(result.row, baseline.row);
@@ -152,7 +240,7 @@ test("AC-1132-1: /back preserves an inherited workspace selector as main does", 
   git("add", ".");
   const settings = { NPM_CONFIG_WORKSPACE: "child", npm_config_registry: "https://workspace.example.invalid/" };
   const baseline = await run({ settings, local: false, markedRead: true });
-  const result = await run({ settings, markedRead: true });
+  const result = await run({ settings: { ...settings, npm_config_cache: join(dir, "cache") }, markedRead: true });
   assert.deepEqual(baseline.requests, [{ hostname: "workspace.example.invalid", path: "/npm" }]);
   assert.deepEqual(result.requests, baseline.requests);
   assert.deepEqual(result.row, baseline.row);

@@ -271,14 +271,14 @@ function makeIn(base, platform) {
  * checkout of the repo, with a git that searches no folder above it; or null, also when the layout can't be read.
  * With none, the rows that need one wait for the read.
  */
-export function tempFolders(dir, platform = process.platform, layout = repoLayout(dir), bases = tempBases(platform)) {
+export function tempFolders(dir, platform = process.platform, layout = repoLayout(dir), bases = tempBases(platform), acceptOutside = () => true) {
   let hooks = null, outside = null;
   for (const base of bases) {
     if ((hooks && (outside || !layout)) || !base) continue;
     const made = makeIn(base, platform);
     if (!made) continue;
     hooks ??= made;
-    if (!outside && layout && outsideReal(made, layout)) outside = made;
+    if (!outside && layout && acceptOutside(made) && outsideReal(made, layout)) outside = made;
     if (made !== hooks && made !== outside) rmSync(made, { recursive: true, force: true });
   }
   const away = outside && { cwd: outside, env: { GIT_CEILING_DIRECTORIES: dirname(outside) } };

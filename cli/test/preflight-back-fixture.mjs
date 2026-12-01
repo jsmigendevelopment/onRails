@@ -38,7 +38,8 @@ export function fixture() {
   mkdirSync(home);
   init();
   const run = async ({ flags = backFlags, system = {}, cwd = dir, bases = [root] } = {}) => {
-    const sys = { ...backSys(), home, ...system };
+    const npmWritePaths = () => ({ ok: true, out: JSON.stringify({ cache: join(root, "npm-cache"), logs: null }) });
+    const sys = { ...backSys(), home, npmWritePaths, ...system };
     const log = logger();
     const code = await main([cwd, ...flags], { sys, log, bases });
     return { code, output: log.text(), calls: sys.calls };

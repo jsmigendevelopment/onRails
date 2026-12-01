@@ -8,10 +8,13 @@ import { accessSync, closeSync, constants, existsSync, lstatSync, openSync, read
 import { connect, createServer } from "node:net";
 import { hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, win32 } from "node:path";
+import { fileURLToPath } from "node:url";
 import { commandFor as trustedCommand } from "./command-for.mjs";
 import { windowsIdentityGh } from "./preflight-gh-path.mjs";
 import { othersCanWrite } from "./preflight-owner.mjs";
 import { cleanProbeEnv, quietSpawn, quietSpawnSync } from "./preflight-spawn.mjs";
+
+const NPM_CONFIG_PROBE = fileURLToPath(new URL("./preflight-npm-config.cjs", import.meta.url));
 
 /** True for a regular file this process may start. On POSIX a file without its run bit is passed over, as the shell does. */
 function runnable(file, win) {
@@ -64,9 +67,10 @@ export function commandFor(cmd, args, { platform = process.platform, env = proce
 }
 
 /** The environment every command starts with. */
-export function spawnEnv(platform, env) {
+export function spawnEnv(platform, env, preload) {
   // COREPACK_ENV_FILE=0: corepack's shim never reads a repo's .corepack.env, which can name its registry and turn off its key check.
   const out = { ...cleanProbeEnv(env), COREPACK_ENV_FILE: "0" };
+  if (preload) out.NODE_OPTIONS = `--require ${JSON.stringify(preload)}`;
   // A .cmd shim (pnpm, yarn) starts a bare `node`, and cmd.exe looks in the current folder first: the repo's node.cmd
   // or node.exe would run. This switch turns that search off for cmd.exe and the programs it starts.
   if (platform === "win32") out.NoDefaultCurrentDirectoryInExePath = "1";
@@ -89,7 +93,7 @@ function stopTree(child, platform, env) {
 }
 
 /** Runs one command with a timeout. Resolves { ok, out }, or null when it isn't installed. Nothing it started outlives it. */
-function runCommand(cmd, args, { cwd, timeout = 15000, config = [], env: extra = {} }, { platform, env, start }) {
+function runCommand(cmd, args, { cwd, timeout = 15000, config = [], env: extra = {} }, { platform, env, start, preload }) {
   // The command is looked up on the PATH it is given (#182), so a PATH without the repo's folders holds for the lookup too.
   const given = { ...env, ...extra };
   // Git settings from the command line outrank the repo's own .git/config.
@@ -100,8 +104,8 @@ function runCommand(cmd, args, { cwd, timeout = 15000, config = [], env: extra =
     let out = "";
     let settled = false;
     const finish = (result) => { if (!settled) { settled = true; clearTimeout(timer); done(result); } };
-    const child = quietSpawn(start, how.file, how.args, { cwd, env: spawnEnv(platform, given), shell: false, windowsVerbatimArguments: how.verbatim,
-      windowsHide: true, detached: !win, stdio: ["ignore", "pipe", "pipe"] });
+    const child = quietSpawn(start, how.file, how.args, { cwd, env: spawnEnv(platform, given, preload), shell: false, windowsVerbatimArguments: how.verbatim,
+      windowsHide: true, detached: !win, stdio: ["ignore", "pipe", preload ? "ignore" : "pipe"] });
     const timer = setTimeout(() => {
       // A version probe can start a self-install that outlives it: the whole tree goes, and the run ends now.
       stopTree(child, platform, env);
@@ -143,6 +147,8 @@ export function realSys({ platform = process.platform, env = process.env, start 
     env, node: process.versions.node, hostname: hostname(), platform, now: () => Date.now(),
     has: (cmd, extra = {}) => Boolean(onPath(cmd, platform, { ...env, ...extra })),
     run: (cmd, args = [], opts = {}) => runCommand(cmd, args, opts, { platform, env, start }),
+    // --version is a second stop before the writes if npm changes how it loads the config module.
+    npmWritePaths: (args, opts) => runCommand("npm", [...args, "--version"], opts, { platform, env, start, preload: NPM_CONFIG_PROBE }),
     identity: (cmd, args, cwd) => runIdentityProbe(cmd, args, cwd, { platform, env }),
     loopback: () => new Promise((done) => {
       const server = createServer((socket) => socket.end());

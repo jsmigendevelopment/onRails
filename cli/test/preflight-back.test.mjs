@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, linkSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { back, backSys, fixture, links, seeded } from "./preflight-back-fixture.mjs";
@@ -151,6 +151,69 @@ test("an unverified Git write cannot leave a passing local record", links, async
   const result = await run({ flags: ["--record-local", "--json"], system });
   assert.equal(result.code, 0, result.output);
   assert.equal(JSON.parse(result.output).results.find(({ id }) => id === "git").status, "limited");
+  assert.equal(existsSync(cache), false);
+});
+
+test("AC-1132-1: /back blocks and saves no passing record when npm is missing after the read", links, async () => {
+  const { root, cache, run } = fixture();
+  const unresolvedPath = join(root, "unread-path");
+  symlinkSync(unresolvedPath, unresolvedPath, "dir");
+  const marked = await run({ flags: ["--mark-read"] });
+  assert.equal(marked.code, 0, marked.output);
+  const system = backSys({ env: { PATH: [dirname(process.execPath), unresolvedPath].join(delimiter) }, missing: ["npm"] });
+  const result = await run({ flags: ["--record-local", "--json"], system });
+  const { results } = JSON.parse(result.output);
+  assert.equal(results.find(({ id }) => id === "git").status, "ok");
+  assert.equal(results.find(({ id }) => id === "registry").status, "blocked");
+  assert.equal(results.find(({ id }) => id === "registry").detail, "npm isn't installed");
+  assert.equal(result.code, 1, result.output);
+  for (const name of existsSync(cache) ? readdirSync(cache) : []) {
+    assert.doesNotMatch(JSON.parse(read(cache, name)).environment, /Environment: ok/);
+  }
+});
+
+test("AC-1132-1: /back passes the session's scoped registry and auth together to npm", async () => {
+  const { run } = fixture();
+  const registry = "https://default.example.invalid/";
+  const env = {
+    npm_config_registry: registry,
+    "npm_config_@scope:registry": "https://scoped.example.invalid/",
+    "npm_config_//scoped.example.invalid/:_authToken": "fixture-token",
+  };
+  const fake = backSys({ env });
+  const probes = [];
+  const result = await run({ system: {
+    ...fake,
+    run(cmd, args, opts) {
+      if (cmd !== "npm") return fake.run(cmd, args, opts);
+      const effective = { ...fake.env, ...opts.env };
+      assert.deepEqual(Object.fromEntries(Object.keys(env).map((key) => [key, effective[key]])), env);
+      assert.ok(args.every((arg) => !/^--(?:cache|logs-dir|registry)=/.test(arg)), args.join(" "));
+      probes.push(args[0]);
+      return { ok: true, out: args[0] === "config" ? registry : "12.0.0" };
+    },
+  } });
+  assert.deepEqual(probes, ["config", "view"]);
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /default\.example\.invalid answered/);
+});
+
+test("AC-1132-1: /back saves no passing record when an npm write path needs scratch and none is usable", async () => {
+  const { root, dir, cache, run } = fixture();
+  const base = join(root, "${USER}");
+  put(base, "keep", "");
+  const fake = backSys();
+  const result = await run({ flags: ["--record-local", "--json"], bases: [base], system: {
+    ...fake,
+    npmWritePaths: () => ({ ok: true, out: JSON.stringify({ cache: join(dir, "npm-cache"), logs: null }) }),
+    run(cmd, args, opts) {
+      assert.notEqual(cmd, "npm", "the npm commands must wait for a verified write path");
+      return fake.run(cmd, args, opts);
+    },
+  } });
+  const { results } = JSON.parse(result.output);
+  assert.equal(results.find(({ id }) => id === "git").status, "ok");
+  assert.equal(results.find(({ id }) => id === "registry").status, "limited");
   assert.equal(existsSync(cache), false);
 });
 
