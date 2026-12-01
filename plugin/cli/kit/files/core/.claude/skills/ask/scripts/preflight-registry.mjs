@@ -64,7 +64,7 @@ export async function checkRegistry(dir, tool, sys, pm, safe) {
   let writes = { args: [] };
   if (safe.localGit) {
     const resolved = await sys.npmWritePaths(config, how);
-    if (resolved === null) return missing();
+    if (resolved === null) return { ...missing(), recordable: false };
     writes = writeFlags(resolved, dir, sys, safe);
     if (!writes) return UNVERIFIED;
   }

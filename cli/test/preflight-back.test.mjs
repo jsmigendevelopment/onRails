@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, linkSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { realSys } from "../../scripts/preflight-sys.mjs";
+import { findCommand } from "../src/system.mjs";
 import { back, backSys, fixture, links, seeded } from "./preflight-back-fixture.mjs";
-import { spawnSync } from "./child.mjs";
+import { spawn, spawnSync } from "./child.mjs";
 import { put, read, safeEnv } from "./helpers.mjs";
 import { fakePowerShell, HEALTHY } from "./preflight-fakes.mjs";
 
@@ -151,6 +153,33 @@ test("an unverified Git write cannot leave a passing local record", links, async
   const result = await run({ flags: ["--record-local", "--json"], system });
   assert.equal(result.code, 0, result.output);
   assert.equal(JSON.parse(result.output).results.find(({ id }) => id === "git").status, "limited");
+  assert.equal(existsSync(cache), false);
+});
+
+test("AC-1132-1: /back keeps missing npm limited before the read and saves no passing record", links, async () => {
+  const { root, cache, env, run } = fixture();
+  const unresolvedPath = join(root, "unread-path");
+  symlinkSync(unresolvedPath, unresolvedPath, "dir");
+  const bin = join(root, "git-bin");
+  mkdirSync(bin, { mode: 0o700 });
+  symlinkSync(findCommand("git", { env }), join(bin, "git"), "file");
+  const session = { ...env, PATH: [bin, unresolvedPath].join(delimiter) };
+  const real = realSys({ env: session, start: spawn });
+  const fake = backSys({ env: session });
+  const result = await run({ flags: ["--record-local", "--json"], system: {
+    ...fake,
+    npmWritePaths: real.npmWritePaths,
+    run(cmd, args, opts) {
+      assert.notEqual(cmd, "npm", "npm config and view must follow successful discovery");
+      if (cmd === "git" && args[0] !== "ls-remote") return real.run(cmd, args, opts);
+      return fake.run(cmd, args, opts);
+    },
+  } });
+  const { read, results } = JSON.parse(result.output);
+  assert.equal(read, false);
+  assert.equal(result.code, 0, result.output);
+  assert.equal(results.find(({ id }) => id === "git").status, "ok", result.output);
+  assert.equal(results.find(({ id }) => id === "registry").status, "limited");
   assert.equal(existsSync(cache), false);
 });
 

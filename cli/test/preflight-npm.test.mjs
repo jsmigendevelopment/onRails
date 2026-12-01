@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { main } from "../../.agents/skills/ask/scripts/preflight.mjs";
@@ -7,7 +7,7 @@ import { checkRegistry } from "../../scripts/preflight-registry.mjs";
 import { commandFor, realSys } from "../../scripts/preflight-sys.mjs";
 import { findCommand } from "../src/system.mjs";
 import { spawn, spawnSync } from "./child.mjs";
-import { logger, put, read, safePath, tmp } from "./helpers.mjs";
+import { fake, logger, nodeOnly, put, read, safeEnv, safePath, tmp } from "./helpers.mjs";
 import { backSys } from "./preflight-back-fixture.mjs";
 
 // Let npm choose the URL and auth with its own config loader. Only the HTTP edge is fake.
@@ -55,7 +55,7 @@ function fixture() {
     return result.stdout.trim();
   };
   git("init", "--quiet", "--initial-branch=main");
-  const run = async ({ settings = {}, local = true, markedRead = false, scratchName = "scratch", bases, viaBack = false } = {}) => {
+  const run = async ({ settings = {}, local = true, markedRead = false, scratchName = "scratch", bases, viaBack = false, registry = checkRegistry } = {}) => {
     put(root, "requests.jsonl", "");
     const session = { ...env, npm_config_cache: join(root, "legacy-cache"), npm_config_logs_max: "0",
       npm_config_globalconfig: globalconfig, npm_config_update_notifier: "false", ...settings };
@@ -66,7 +66,8 @@ function fixture() {
     const fake = backSys({ env: session });
     const { npmWritePaths } = realSys({ env: session, start: spawn });
     const system = { ...fake, home, npmWritePaths, run(cmd, args, opts) {
-      if (cmd !== "npm") return fake.run(cmd, args, opts);
+      if (viaBack && cmd !== "npm") return fake.run(cmd, args, opts);
+      assert.equal(cmd, "npm");
       const result = spawnSync(process.execPath, [realpathSync(npm), ...args], { cwd: opts.cwd, timeout: 5000, encoding: "utf8",
         env: { ...session, ...opts.env, NODE_OPTIONS: `--require "${preload}"`, PREFLIGHT_NPM_REQUESTS: requests } });
       assert.notEqual(result.status, null, result.error?.message);
@@ -77,7 +78,7 @@ function fixture() {
       const log = logger();
       const code = viaBack ? await main([dir, "--if-changed", "--record-local", "--json"], { sys: system, log, bases: [root] }) : null;
       const row = viaBack ? JSON.parse(log.text()).results.find(({ id }) => id === "registry")
-        : await checkRegistry(dir, "other", system, "npm", { read: markedRead, away, localGit: local, bases });
+        : await registry(dir, "other", system, "npm", { read: markedRead, away, localGit: local, bases });
       return { calls, code, row, away, markedRead, requests: read(root, "requests.jsonl").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line)) };
     } finally {
       rmSync(scratch, { recursive: true, force: true });
@@ -89,6 +90,12 @@ function fixture() {
   };
   return { root, dir, home, git, run, unchanged };
 }
+
+test("direct registry fixtures reject unexpected non-npm commands", async () => {
+  const { run } = fixture();
+  const registry = (_dir, _tool, system) => system.run("git", ["status"]);
+  await assert.rejects(run({ registry }), { code: "ERR_ASSERTION", actual: "git", expected: "npm" });
+});
 
 function expectWriteFlags({ calls, away, markedRead }) {
   assert.deepEqual(calls.map(({ args }) => args[0]), ["config", "view"]);
@@ -259,4 +266,51 @@ test("npm cache and log paths pass through the Windows shim as single arguments"
   const how = commandFor("npm", ["view", "npm", cache, logs, "--logs-max=0"], { platform, env });
   assert.equal(how.args[4], `""${join(bin, "npm.cmd")}" view npm "${cache}" "${logs}" --logs-max=0"`);
   assert.throws(() => commandFor("npm", ["view", "--cache=C:\\Temp\\%PATH%"], { platform, env }), /plain words/);
+});
+
+const windows = process.platform === "win32";
+const npmInstall = windows ? join(dirname(process.execPath), "node_modules", "npm")
+  : npm && dirname(dirname(realpathSync(npm)));
+
+test("AC-1132-1: the npm config probe follows the launcher to the prefix install", {
+  skip: !(npmInstall && existsSync(join(npmInstall, "bin", "npm-prefix.js"))) && "requires npm with the prefix helper",
+}, async () => {
+  const root = tmp("onrails-npm-launcher-");
+  const bin = join(root, "node");
+  const prefix = join(root, "prefix");
+  const bundled = join(bin, "node_modules", "npm");
+  const selected = join(prefix, "node_modules", "npm");
+  const bundledCache = join(root, "bundled-cache");
+  const selectedCache = join(root, "selected-cache");
+  for (const [install, cache] of [[bundled, bundledCache], [selected, selectedCache]]) {
+    mkdirSync(install, { recursive: true });
+    for (const path of ["bin", "lib", "package.json"]) {
+      cpSync(join(npmInstall, path), join(install, path), { recursive: true });
+    }
+    symlinkSync(join(npmInstall, "node_modules"), join(install, "node_modules"), "junction");
+    put(install, "npmrc", `cache=${cache}\n`);
+  }
+  if (windows) {
+    nodeOnly(bin);
+    cpSync(join(bundled, "bin", "npm.cmd"), join(bin, "npm.cmd"));
+  } else {
+    // cmd.exe is unavailable on POSIX. Run its two Node invocations with the real npm scripts.
+    fake(bin, "npm", `#!/bin/sh
+prefix=$("$FIXTURE_NODE" "$FIXTURE_NPM/bin/npm-prefix.js")
+cli="$prefix/node_modules/npm/bin/npm-cli.js"
+[ -f "$cli" ] || cli="$FIXTURE_NPM/bin/npm-cli.js"
+exec "$FIXTURE_NODE" "$cli" "$@"
+`);
+  }
+  put(root, "user.npmrc", "");
+  put(root, "global.npmrc", "");
+  const { PATH, SystemRoot, ComSpec } = safeEnv({}, { bins: [bin] });
+  const env = { PATH, SystemRoot, ComSpec, HOME: root, USERPROFILE: root, TMPDIR: root, TEMP: root, TMP: root,
+    npm_config_prefix: prefix, npm_config_userconfig: join(root, "user.npmrc"), npm_config_globalconfig: join(root, "global.npmrc"),
+    npm_config_logs_max: "0", npm_config_update_notifier: "false", NODE_DISABLE_COMPILE_CACHE: "1",
+    FIXTURE_NODE: process.execPath, FIXTURE_NPM: bundled };
+  const sys = realSys({ env, start: spawn });
+  const args = ["config", "get", "cache"];
+  const opts = { cwd: root, timeout: 5000 };
+  assert.deepEqual(await sys.npmWritePaths(args, opts), { ok: true, out: JSON.stringify({ cache: selectedCache, logs: null }) });
 });

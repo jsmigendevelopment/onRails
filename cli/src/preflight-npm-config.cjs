@@ -6,6 +6,8 @@ const { basename } = require("node:path");
 // Resolve npmrc substitutions against the same environment as the regular probes.
 delete process.env.NODE_OPTIONS;
 const entry = realpathSync(process.argv[1]);
+// npm.cmd resolves the global install with this helper before starting the CLI.
+if (basename(entry) === "npm-prefix.js") return;
 if (basename(entry) !== "npm-cli.js") process.exit(1);
 const fromCli = createRequire(entry);
 const fromNpm = createRequire(fromCli.resolve("../lib/npm.js"));
