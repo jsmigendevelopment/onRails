@@ -14,7 +14,7 @@ const NO_GATE = "No ⏳ decision and no `needs-human`.";
 /** coordinate's step 6 paragraph after 6.5: the review cap, with its bullets, up to step 7. */
 const reviewCap = () => {
   const text = read(".agents/skills/coordinate/SKILL.md");
-  const start = text.indexOf("   A failure sends the findings back to a fresh builder.");
+  const start = text.indexOf("   **Review cap.**");
   assert.ok(start > 0, "the review-cap paragraph is there");
   return text.slice(start, text.indexOf("\n7. **Merge through one queue,**", start));
 };

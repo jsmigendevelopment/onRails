@@ -9,16 +9,66 @@ import { exists, put, read, safeEnv, tmp } from "./helpers.mjs";
 const scripts = new URL("../../.agents/skills/coordinate/scripts/", import.meta.url);
 const mainSha = "a".repeat(40);
 const headSha = "b".repeat(40);
-const name = "cli/test/example.test.mjs > suite > example";
+const testPath = "cli/test/example.test.mjs";
+const testName = "suite > example";
+const name = `${testPath} > ${testName}`;
 const check = { name, runner: "node 22 on linux", checkVersion: "v1", inputs: "fixture v1", command: "node --test" };
 const signature = "AssertionError: expected 1, got 2";
-const baseline = { ...check, source: "gate", mainSha, result: "fail", signature };
+const baseline = { ...check, source: "gate", mainSha, result: "fail", signature, testPath, testName };
 const inherited = { ...check, headSha, signature, baseline, repairIssue: "#1210" };
-const record = (...failures) => ({ mainSha, headSha, failures });
+const record = (...failures) => ({ issue: 1200, mainSha, headSha, failures });
 
 async function decide() {
   assert.ok(exists(fileURLToPath(scripts), "fix-round.mjs"), "the coordinator ships a round-charging helper");
-  return (await import(new URL("fix-round.mjs", scripts))).decideFixRound;
+  const { decideFixRound } = await import(new URL("fix-round.mjs", scripts));
+  return (record, catalog) => decideFixRound(record, catalog, { currentMainSha: mainSha });
+}
+
+function git(dir, ...args) {
+  const run = spawnSync("git", args, {
+    cwd: dir, env: safeEnv({
+      GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
+      GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.test",
+      GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.test",
+    }), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000,
+  });
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout.trim();
+}
+
+function comparisonRepo() {
+  const dir = tmp("onrails-fix-round-");
+  git(dir, "init", "--initial-branch=main");
+  git(dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+  for (const file of ["fix-round.mjs", "gate-tests.mjs"]) {
+    put(dir, `.agents/skills/coordinate/scripts/${file}`, readFileSync(new URL(file, scripts), "utf8"));
+  }
+  put(dir, ".agents/skills/coordinate/references/gate-baseline.json", JSON.stringify({ [name]: "known failure on main" }));
+  return dir;
+}
+
+function comparisonCommit(dir, message, source, ref = "refs/heads/main", parent) {
+  put(dir, testPath, source);
+  git(dir, "add", "--", testPath);
+  const sha = git(dir, "commit-tree", git(dir, "write-tree"), "-m", message, ...(parent ? ["-p", parent] : []));
+  git(dir, "update-ref", ref, sha);
+  return sha;
+}
+
+function runComparison(dir, input) {
+  put(dir, "record.json", JSON.stringify(input));
+  const output = openSync(join(dir, "comparison.json"), "w");
+  try {
+    const run = spawnSync(process.execPath, [
+      join(dir, ".agents/skills/coordinate/scripts/fix-round.mjs"), "record.json",
+    ], { cwd: dir, env: safeEnv(), stdio: ["ignore", output, "inherit"], timeout: 8000 });
+    assert.ifError(run.error);
+    assert.equal(run.status, 0);
+  } finally {
+    closeSync(output);
+  }
+  return JSON.parse(read(dir, "comparison.json"));
 }
 
 test("AC-1200-1: an inherited failure costs zero rounds and links the main repair issue", async () => {
@@ -32,15 +82,14 @@ test("AC-1200-1: an inherited failure costs zero rounds and links the main repai
     ...inherited, repairIssue: undefined, baseline: { ...baseline, source: "reviewed" },
   })), { rounds: 0, failures: [{ name, action: "open-repair" }] });
 
-  const dir = tmp("onrails-fix-round-");
-  for (const file of ["fix-round.mjs", "gate-tests.mjs"]) {
-    put(dir, `scripts/${file}`, readFileSync(new URL(file, scripts), "utf8"));
-  }
-  put(dir, "references/gate-baseline.json", JSON.stringify(Object.fromEntries(catalog)));
-  put(dir, "record.json", JSON.stringify(input));
+  const dir = comparisonRepo();
+  const observed = comparisonCommit(dir, "current main", "throw new Error('main fails');");
+  put(dir, "record.json", JSON.stringify({
+    ...input, mainSha: observed, failures: [{ ...inherited, baseline: { ...baseline, mainSha: observed } }],
+  }));
   const output = openSync(join(dir, "round.json"), "w");
   try {
-    const run = spawnSync(process.execPath, [join(dir, "scripts/fix-round.mjs"), "record.json"], {
+    const run = spawnSync(process.execPath, [join(dir, ".agents/skills/coordinate/scripts/fix-round.mjs"), "record.json"], {
       cwd: dir, env: safeEnv(), stdio: ["ignore", output, "inherit"],
     });
     assert.ifError(run.error);
@@ -49,6 +98,59 @@ test("AC-1200-1: an inherited failure costs zero rounds and links the main repai
     closeSync(output);
   }
   assert.deepEqual(JSON.parse(read(dir, "round.json")), expected);
+});
+
+test("AC-1200-1: replay after main advances from failing A to passing B requires a paired rerun", () => {
+  const dir = comparisonRepo();
+  const testSource = (actual) => `import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+describe("suite", () => it("example", () => assert.equal(${actual}, 1)));
+`;
+  const testStatus = () => spawnSync(process.execPath, [testPath], {
+    cwd: dir, env: safeEnv(), stdio: ["ignore", "ignore", "ignore"], timeout: 5000,
+  }).status;
+  const red = testSource(2);
+  const shaA = comparisonCommit(dir, "failing main", red);
+  const shaH = comparisonCommit(dir, "failing head", red, "refs/heads/pr", shaA);
+  assert.equal(testStatus(), 1);
+  const failure = { ...inherited, headSha: shaH, baseline: { ...baseline, mainSha: shaA } };
+  const old = { ...record(failure), mainSha: shaA, headSha: shaH };
+  assert.deepEqual(runComparison(dir, old), {
+    rounds: 0, failures: [{ name, action: "link-repair", repairIssue: "#1210" }],
+  });
+
+  const shaB = comparisonCommit(dir, "passing main", testSource(1), "refs/heads/main", shaA);
+  assert.notEqual(shaB, shaA);
+  assert.equal(testStatus(), 0);
+  assert.deepEqual(runComparison(dir, old), {
+    rounds: 0, failures: [{ name, action: "paired-rerun" }],
+  });
+  const passing = { ...baseline, source: "paired", mainSha: shaB, result: "pass", signature: undefined };
+  assert.deepEqual(runComparison(dir, { ...old, mainSha: shaB, failures: [{ ...failure, baseline: passing }] }), {
+    rounds: 1, failures: [{ name, action: "fix" }],
+  });
+});
+
+test("AC-1200-1: the gate catalog needs an exact test path, full name and matching main run", async () => {
+  const decideFixRound = await decide();
+  const catalog = new Map([[name, "known failure on main"]]);
+  for (const fields of [
+    { testPath: undefined, testName: undefined }, { testPath: "other.test.mjs" },
+    { testName: "example" }, { inputs: undefined },
+  ]) {
+    assert.deepEqual(decideFixRound(record({ ...inherited, baseline: { ...baseline, ...fields } }), catalog), {
+      rounds: 0, failures: [{ name, action: "paired-rerun" }],
+    });
+  }
+});
+
+test("AC-1200-1: a failed default-branch SHA lookup requires a paired rerun", () => {
+  const dir = comparisonRepo();
+  git(dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/missing");
+  comparisonCommit(dir, "other branch", "process.exitCode = 0;");
+  assert.deepEqual(runComparison(dir, record(inherited)), {
+    rounds: 0, failures: [{ name, action: "paired-rerun" }],
+  });
 });
 
 test("AC-1200-3: inconclusive comparisons cost zero rounds and allow one paired rerun", async () => {
@@ -73,6 +175,52 @@ test("AC-1200-3: inconclusive comparisons cost zero rounds and allow one paired 
   assert.deepEqual(decideFixRound(record(inherited)), { rounds: 0, failures: [{ name, action: "paired-rerun" }] });
 });
 
+test("AC-1200-3: a new head with the same unresolved failure stays in diagnosis until new evidence", () => {
+  const dir = comparisonRepo();
+  const mainSha = comparisonCommit(dir, "main", "process.exitCode = 0;");
+  const unresolved = { ...inherited, baseline: undefined };
+  const first = {
+    ...record({ ...unresolved, uncertain: true, pairedReruns: 1 }), mainSha,
+  };
+  const diagnosis = { rounds: 0, failures: [{ name, action: "diagnose" }] };
+  assert.deepEqual(runComparison(dir, first), diagnosis);
+
+  const newHead = "c".repeat(40);
+  const sameFailure = { ...first, headSha: newHead, failures: [{ ...unresolved, headSha: newHead }] };
+  assert.deepEqual(runComparison(dir, sameFailure), diagnosis);
+  assert.deepEqual(runComparison(dir, { ...sameFailure, issue: 1201 }), {
+    rounds: 0, failures: [{ name, action: "paired-rerun" }],
+  });
+  const otherName = "other check";
+  assert.deepEqual(runComparison(dir, { ...sameFailure, failures: [{ ...unresolved, name: otherName, headSha: newHead }] }), {
+    rounds: 0, failures: [{ name: otherName, action: "paired-rerun" }],
+  });
+
+  const reviewedPass = { ...check, source: "reviewed", mainSha, result: "pass" };
+  const fresh = { ...unresolved, headSha: newHead, baseline: reviewedPass };
+  const confirmedName = "confirmed check";
+  const confirmed = { ...fresh, name: confirmedName, baseline: { ...reviewedPass, name: confirmedName } };
+  assert.deepEqual(runComparison(dir, { ...sameFailure, failures: [...sameFailure.failures, confirmed] }), {
+    rounds: 1, failures: [{ name, action: "diagnose" }, { name: confirmedName, action: "fix" }],
+  });
+  assert.deepEqual(runComparison(dir, { ...sameFailure, failures: [fresh] }), {
+    rounds: 1, failures: [{ name, action: "fix" }],
+  });
+});
+
+test("AC-1200-3: requesting a paired rerun reserves it across heads and coordinator invocations", () => {
+  const dir = comparisonRepo();
+  const mainSha = comparisonCommit(dir, "main", "process.exitCode = 0;");
+  const first = { ...record({ ...inherited, baseline: undefined }), mainSha };
+  assert.deepEqual(runComparison(dir, first), {
+    rounds: 0, failures: [{ name, action: "paired-rerun" }],
+  });
+  const newHead = "c".repeat(40);
+  assert.deepEqual(runComparison(dir, {
+    ...first, headSha: newHead, failures: [{ ...first.failures[0], headSha: newHead }],
+  }), { rounds: 0, failures: [{ name, action: "diagnose" }] });
+});
+
 test("AC-1200-2: a new, worse or broken-promise failure costs one round even in a mixed batch", async () => {
   const decideFixRound = await decide();
   const catalog = new Map([[name, "known failure on main"]]);
@@ -85,6 +233,15 @@ test("AC-1200-2: a new, worse or broken-promise failure costs one round even in 
   assert.deepEqual(decideFixRound(record(newFailure, worse, brokenPromise, inherited), catalog), {
     rounds: 1, failures: [fix, fix, fix, { name, action: "link-repair", repairIssue: "#1210" }],
   });
+});
+
+test("AC-1200-3: coordinator step 6 sends only confirmed fix findings to a builder", () => {
+  const skill = readFileSync(new URL("../SKILL.md", scripts), "utf8");
+  const step6 = skill.slice(skill.indexOf("6. **Check each pull request"), skill.indexOf("7. **Merge through one queue"));
+  assert.match(step6, /Send only findings marked `fix` to a fresh builder, including in mixed batches\./);
+  assert.match(step6, /Send a failure marked `diagnose` to diagnosis only\./);
+  assert.match(step6, /Skip the blocked failure on later sweeps until diagnosis supplies new evidence\./);
+  assert.doesNotMatch(step6, /A failure sends the findings back to a fresh builder/);
 });
 
 test("AC-1200-4: the coordinator compares with main before every fix round and keeps the merge gate", () => {
