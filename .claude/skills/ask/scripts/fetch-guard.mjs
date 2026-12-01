@@ -1,8 +1,9 @@
 // PreToolUse for Bash. The proposed command is data: never execute it or print it.
 import { readSync } from "node:fs";
+import { isAbsolute, sep } from "node:path";
 import { safeFetchOutput } from "./fetch-guard-filters.mjs";
 import { readShell } from "./fetch-guard-shell.mjs";
-import { fetchesInCode, githubTextArguments, rawSources, safeSourceCommand, scpDirection, sourceType, standaloneSourceCommand, writesDownload } from "./fetch-guard-sources.mjs";
+import { couldReadCurlConfig, fetchesInCode, githubTextArguments, rawSources, safeSourceCommand, scpDirection, sourceType, standaloneSourceCommand, writesDownload } from "./fetch-guard-sources.mjs";
 import { executableIndex, program, shellOptions } from "./fetch-guard-wrappers.mjs";
 
 const COMMAND_LIMIT = 64 * 1024;
@@ -32,6 +33,7 @@ const HINTS = {
   "download-to-shell": "Download to a file and inspect it first.",
   "decode-to-shell": "Decode to a file and inspect it first.",
   "download-then-run": "Download and inspect the file before running it.",
+  "curl-startup-config": "Put -q (or --disable) first after curl to skip its startup config.",
   "git-metadata-execution": "Run a script from the working tree.",
   "cannot-parse": "Use a complete, supported shell command.",
 };
@@ -83,6 +85,37 @@ function parsedCommand(command, allowControls) {
 }
 
 const literal = (token) => !token.dynamic && !token.parts.length;
+
+const CURL_CONFIG_ASSIGNMENT = process.platform === "win32"
+  ? /^(CURL_HOME|XDG_CONFIG_HOME|HOME|USERPROFILE|APPDATA)=/
+  : /^(CURL_HOME|XDG_CONFIG_HOME|HOME)=/;
+
+function configuredCurl(list, command, text, workdir, reliableWords) {
+  const [stage, ...rest] = list;
+  if (!stage) return null;
+  const assignments = {};
+  let commandIndex = 0;
+  for (const token of stage.words) {
+    if (typeof command !== "string" || token.powershell || token.parts.length) break;
+    const raw = text.slice(token.span.start, token.span.end);
+    const match = CURL_CONFIG_ASSIGNMENT.exec(raw);
+    if (!match) break;
+    assignments[match[1]] = token.dynamic || /(?:^|:)~/.test(raw.slice(match[0].length))
+      ? null : token.text.slice(match[0].length);
+    commandIndex++;
+  }
+  const commandWords = stage.words.slice(commandIndex);
+  const [head, first, ...args] = commandWords;
+  if (head?.text !== "curl" || !literal(head)) return null;
+  const disabled = reliableWords && first && literal(first) && (first.text === "-q" || first.text === "--disable");
+  // Unresolved paths can trigger a denial, but only literal assignments can qualify for an allowance.
+  if (disabled && Object.values(assignments).includes(null)) return null;
+  const cwd = !workdir ? process.cwd() : isAbsolute(workdir) ? workdir : `${process.cwd()}${sep}${workdir}`;
+  if (!couldReadCurlConfig(cwd, assignments)) return null;
+  // Only use these words when a config is possible. In its absence, keep the original transfer policy.
+  const words = disabled ? [head, ...args] : commandWords;
+  return { list: [{ ...stage, words }, ...rest], rule: disabled ? null : "curl-startup-config" };
+}
 
 function commandWords(words) {
   const [first, second, ...rest] = words;
@@ -319,25 +352,28 @@ function rawEvidence(text, omissions) {
   return { download, decode, rawExecution, rawSink };
 }
 
-function check(command) {
+function check(command, workdir) {
   const text = checkedText(Array.isArray(command) ? command.join("\n") : command);
   // The legacy reader treats carriage returns as whitespace, but Bash can read them as part of a word.
   const allowNewSyntax = !text.includes("\r");
-  const { list, sawComment } = parsedCommand(command, allowNewSyntax);
-  if (!sawComment && safeSourceCommand(list)) return null;
+  const parsed = parsedCommand(command, allowNewSyntax);
+  const startup = configuredCurl(parsed.list, command, text, workdir, allowNewSyntax || Array.isArray(command));
+  const list = startup?.list ?? parsed.list;
+  const curlRule = startup?.rule ?? null;
+  if (!parsed.sawComment && safeSourceCommand(list)) return curlRule;
 
   const state = {
     download: false, decode: false, copy: false, sink: false, namedSink: false, unreadableNames: 0,
     writesFile: false, unreadableScript: false, control: false, gitMetadataExecution: false, gitFetch: false, gitPull: false,
     allowControls: allowNewSyntax, text, omissions: [], scriptInputs: [],
   };
-  inspectList(list, state);
+  inspectList(parsed.list, state);
   if (state.gitMetadataExecution) return "git-metadata-execution";
   // Keep the raw scan for comments and executable text outside the proven argument positions.
   const { download, decode, rawExecution, rawSink } = rawEvidence(text, allowNewSyntax ? state.omissions : []);
   // Only a proven literal pipeline can disambiguate filter code such as jq's dot.
-  if (allowNewSyntax && !sawComment && !rawExecution && typeof command === "string" && !text.trimEnd().includes("\n") &&
-      safeFetchOutput(list)) return null;
+  if (allowNewSyntax && !parsed.sawComment && !rawExecution && typeof command === "string" && !text.trimEnd().includes("\n") &&
+      safeFetchOutput(list)) return curlRule;
   const sink = rawSink || state.sink;
   if (state.control && (state.download || state.decode || state.copy || state.unreadableNames ||
       (sink && (download || decode)))) return "cannot-parse";
@@ -350,13 +386,15 @@ function check(command) {
   // Keep the existing pull denials for expanded shell script paths and Node preloads.
   if (state.gitPull && state.scriptInputs.some(riskyPullCode)) return "git-metadata-execution";
   const source = state.download ? "download" : state.decode ? "decode" : null;
-  return source && !standaloneSourceCommand(list, source) ? "cannot-parse" : null;
+  return source && !standaloneSourceCommand(list, source) ? "cannot-parse" : curlRule;
 }
 
 let rule;
 try {
   const call = readCall();
-  rule = check(readCommand(call));
+  const command = readCommand(call);
+  const workdir = [call.tool_input.workdir, call.cwd].find((value) => typeof value === "string" && value);
+  rule = check(command, workdir);
 } catch {
   rule = "cannot-parse";
 }
