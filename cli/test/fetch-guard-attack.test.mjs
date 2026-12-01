@@ -5,6 +5,7 @@ import { ALLOWED, DENIED, ORDINARY_1076 } from "./fetch-guard-attack-table.mjs";
 import { FETCH_ARGUMENTS_1087, GIT_METADATA_1087, ORDINARY_GIT_NAMES_1087, PULL_ARGUMENTS_1087 } from "./fetch-guard-attack-table.mjs";
 import { FETCH_WORKTREE_1087, SCP_UPLOAD_1087 } from "./fetch-guard-attack-table.mjs";
 import { INLINE_GIT_METADATA_1087, INTERPRETER_OPTIONS_1087 } from "./fetch-guard-attack-table.mjs";
+import { DENO_INLINE_GIT_METADATA_1087 } from "./fetch-guard-attack-table.mjs";
 import { call, GUARD, ROOT, runHook } from "./fetch-guard-test-helpers.mjs";
 import { nodeOnly, safeEnv } from "./helpers.mjs";
 
@@ -437,3 +438,11 @@ test("AC-1087-2 / AC-1087-3 / THREAT-1087-4: checks punctuation in a heredoc", (
   deniesGitMetadata(`bash <<'EOF'\nprintf "%s" "path:.git,other"\nEOF`);
   allows1076([`bash <<'EOF'\nprintf "%s" "path:.github/example,other"\nEOF`]);
 });
+
+for (const command of DENO_INLINE_GIT_METADATA_1087) {
+  test(`AC-1087-2 / AC-1087-3 / THREAT-1087-4: denies ${command}`, () => deniesGitMetadata(command));
+  for (const path of [".gitignore", ".github/example", ".gitlab-ci.sh"]) {
+    const twin = command.replace(".git/example", path);
+    test(`AC-1087-2 / THREAT-1087-2: allows ${twin}`, () => allows1076([twin]));
+  }
+}

@@ -176,6 +176,8 @@ function literalGitMetadata(args, redirects) {
 }
 
 function interpreterOptions(name, args) {
+  // Deno puts the subcommand before inline code and its options.
+  if (name === "deno") return args;
   const [first] = args;
   if (!first) return [];
   const operandIndex = first.text === "--" ? 1 : 0;

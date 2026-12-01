@@ -273,3 +273,8 @@ export const INTERPRETER_OPTIONS_1087 = [
   ["bash --rcfile", `bash --rcfile 'profile:.git,backup' run.sh`],
   ["nawk positional program", `nawk 'BEGIN { print "path .git/example" }'`],
 ];
+
+export const DENO_INLINE_GIT_METADATA_1087 = [
+  `deno eval 'void "path .git/example"'`,
+  `deno repl --eval='void "path .git/example"'`,
+];
