@@ -13,9 +13,8 @@
 // It changes nothing else: a temp file, a temp branch (or a temp git config key), a temp folder
 // outside the repo and a local port are made and removed.
 // Exit 0: nothing to fix. 1: something to fix or blocked. 2: a bad flag. No dependencies.
-// The master copy is scripts/preflight.mjs in the kit, with preflight-sys.mjs, preflight-owner.mjs, preflight-layout.mjs,
-// preflight-ci.mjs, preflight-identity.mjs, preflight-output.mjs and preflight-versions.mjs. sync-skills.mjs copies them into the ask skill and the CLI. Before the read, never start it through npx (#182): npx changes PATH
-// and which onrails runs, in ways the repo can steer.
+// sync-skills.mjs copies these scripts into the ask skill and the CLI. Before the read, never use npx (#182):
+// it changes PATH and which onrails runs, in ways the repo can steer.
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -25,7 +24,7 @@ import { preflightIdentity } from "./preflight-identity.mjs";
 import { pathOutside, repoLayout, tempBases, tempFolders } from "./preflight-layout.mjs";
 import { aclPaths, loadWinAcls } from "./preflight-owner.mjs";
 import { CLOSED, cause, ladder, machineLines, NO_AWAY, readRecord, recordLine, render, selfFix, shown, TOOLS, UNREAD, unreadNote, warningLines, withRecord } from "./preflight-output.mjs";
-import { localRecord } from "./preflight-record.mjs";
+import { localGitProbes, localRecord } from "./preflight-record.mjs";
 import { isRead, markRead, markRefusal, realSys } from "./preflight-sys.mjs";
 import { readBudget } from "./procs-store.mjs";
 import { floorGb, freeRamGb } from "./procs-sys.mjs";
@@ -70,7 +69,8 @@ function checkRepo(dir, tool) {
 
 async function checkGit(dir, tool, sys, safe) {
   if (safe.closed) return { status: "limited", detail: CLOSED };
-  if (!safe.hooks) return { status: "limited", detail: "no empty hooks folder that only this user can write could be made, so it's checked after the repo is read" };
+  if (!safe.hooks) return { status: "limited", detail: "no empty hooks folder that only this user can write could be made"
+    + (safe.local ? "" : ", so it's checked after the repo is read") };
   const git = (args) => sys.run("git", args, { cwd: dir, ...safe.git });
   const top = await git(["rev-parse", "--show-toplevel"]);
   if (!top) return safe.unread ? { status: "limited", detail: UNREAD("git") } : { status: "blocked", detail: "git isn't installed", ladder: ladder("git", tool) };
@@ -179,7 +179,7 @@ function sandboxPrint(dir, tool, sys, pkg, read) {
  * Runs every probe in dir. Returns { tool, checkedAt, fingerprint, ok, read, state, unsafe, results: [{ id, label, status, detail, ladder }] }.
  * bases: where a test lets tempFolders look.
  */
-export async function probe(dir, sys = realSys(), given = {}, { bases } = {}) {
+export async function probe(dir, sys = realSys(), given = {}, { bases, recordLocal = false } = {}) {
   const tool = given.tool ?? detectTool(sys.env);
   const pkg = readJson(join(dir, "package.json"));
   const goMod = readGoMod(dir);
@@ -194,12 +194,13 @@ export async function probe(dir, sys = realSys(), given = {}, { bases } = {}) {
   const unread = { count: 0 };
   const path = read ? {} : pathOutside(dir, sys.platform, sys.env, layout, unsafe, unread);
   const away = temps.away && { ...temps.away, env: { ...temps.away.env, ...path } };
-  // An empty hooks folder: no hook the repo ships, or names in its config, runs on the temp branch. Without one only
-  // this user can write, POSIX's /dev/null holds no hook and no one can add one; elsewhere the branch waits for the read (#232).
-  const hooksPath = temps.hooks ?? (sys.platform === "win32" ? null : "/dev/null");
-  const hooks = hooksPath ? [`core.hooksPath=${hooksPath}`] : [];
-  const safe = { read, away, path, hooks: read || Boolean(hooksPath), closed: !read && !layout, unread: unread.count > 0, git: read ? {} : { config: hooks, env: path } };
   try {
+    const localGit = recordLocal && localGitProbes(sys, temps.hooks);
+    if (localGit) sys = localGit.sys;
+    const hooksPath = localGit ? localGit.hooksPath : temps.hooks ?? (sys.platform === "win32" ? null : "/dev/null");
+    const hooks = hooksPath ? [`core.hooksPath=${hooksPath}`] : [];
+    const safe = { read, away, path, local: recordLocal, hooks: Boolean(hooksPath) || (!recordLocal && read),
+      closed: !read && !layout, unread: unread.count > 0, git: read ? {} : { config: hooks, env: path } };
     const loop = await sys.loopback();
     const go = goMod && await checkGo(dir, tool, sys, goMod, safe);
     const found = {
@@ -274,7 +275,7 @@ export async function main(argv, { sys = realSys(), log = console.log, bases } =
         : [detail, ...note, ...warningLines(warnings), ...machineLines(machine)].join("\n")), 0;
     }
   }
-  const report = await probe(dir, sys, given, { bases });
+  const report = await probe(dir, sys, given, { bases, recordLocal: Boolean(local) });
   log(flags.has("--json") ? JSON.stringify(report, null, 2) : render(report));
   if (local) local.write(recordLine(report));
   else if (flags.has("--record")) {

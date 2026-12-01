@@ -1,35 +1,91 @@
-// The per-checkout preflight record used by /back.
+// Local-record mode used by /back.
 import { createHash, randomBytes } from "node:crypto";
 import {
-  closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync,
-  realpathSync, renameSync, rmSync, writeFileSync,
+  closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync,
+  realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { checkoutKey, outsideOrUnread, repoLayout } from "./preflight-layout.mjs";
 
 const LIMIT = 4096;
+const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const entry = (path) => lstatSync(path, { bigint: true, throwIfNoEntry: false });
 const regular = (stat) => stat?.isFile() && stat.nlink === 1n;
+const sameEntry = (current, saved) => current?.dev === saved.dev && current.ino === saved.ino && saved.ino !== 0n;
+
+/** Disable hooks for every local-mode Git probe, or skip Git if no empty folder can be made. */
+export function localGitProbes(sys, base) {
+  let hooksPath = null;
+  try {
+    // Keep hooks separate from the working directory of the other probes.
+    if (base) hooksPath = mkdtempSync(join(base, "no-hooks-"));
+  } catch {
+    // No safe place for Git to look for hooks.
+  }
+  const setting = `core.hooksPath=${hooksPath}`;
+  return {
+    hooksPath,
+    sys: {
+      ...sys,
+      run: (cmd, args, opts) => cmd !== "git" ? sys.run(cmd, args, opts)
+        : hooksPath ? sys.run(cmd, args, { ...opts, config: [setting] }) : null,
+      identity: (cmd, args, cwd) => cmd !== "git" ? sys.identity?.(cmd, args, cwd)
+        : hooksPath ? sys.identity?.(cmd, ["-c", setting, ...args], cwd) : null,
+    },
+  };
+}
 
 function cacheFolder(home, layout, create) {
   try {
     let dir = realpathSync.native(home);
     if (outsideOrUnread(dir, layout) !== true) return null;
+    let stat = entry(dir);
     for (const part of [".onrails", "preflight"]) {
-      dir = join(dir, part);
-      let stat = entry(dir);
-      if (!stat && create) {
-        mkdirSync(dir, { recursive: true, mode: 0o700 });
-        stat = entry(dir);
+      const child = join(dir, part);
+      let next = entry(child);
+      if (!next && create && sameFolder({ dir, stat })) {
+        try { mkdirSync(child, { mode: 0o700 }); } catch (error) {
+          if (error.code !== "EEXIST") throw error;
+        }
+        next = entry(child);
       }
       // Use only real directories and refuse paths into any checkout of this repository.
-      if (!stat?.isDirectory() || outsideOrUnread(dir, layout) !== true) return null;
+      if (!next?.isDirectory() || realpathSync.native(child) !== child || outsideOrUnread(child, layout) !== true) return null;
+      dir = child;
+      stat = next;
     }
-    return dir;
+    return { dir, stat };
   } catch {
     // Missing or inaccessible storage is a cache miss.
     return null;
+  }
+}
+
+function sameFolder({ dir, stat }) {
+  try {
+    const current = entry(dir);
+    return Boolean(stat && current?.isDirectory() && sameEntry(current, stat) && realpathSync.native(dir) === dir);
+  } catch {
+    return false; // A directory that can't be verified is a miss.
+  }
+}
+
+function withFolder(folder, use) {
+  if (!folder || !sameFolder(folder)) return "";
+  let fd;
+  try {
+    if (process.platform !== "linux") return use(folder.dir);
+    // Keep Linux I/O on the verified directory even if its original path is redirected.
+    fd = openSync(folder.dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    const path = `/proc/self/fd/${fd}`;
+    const pinned = statSync(path, { bigint: true });
+    if (pinned.isDirectory() && sameEntry(pinned, folder.stat) && sameFolder(folder)) return use(path);
+    return "";
+  } catch {
+    return ""; // Local storage is optional.
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
 }
 
@@ -44,7 +100,7 @@ function readLine(file) {
     if (!regular(opened) || opened.dev !== before.dev || opened.ino !== before.ino || opened.size > LIMIT) return "";
     const data = Buffer.alloc(LIMIT + 1);
     const size = readSync(fd, data);
-    return size <= LIMIT ? data.toString("utf8", 0, size) : "";
+    return size <= LIMIT ? UTF8.decode(data.subarray(0, size)) : "";
   } catch {
     return "";
   } finally {
@@ -52,20 +108,27 @@ function readLine(file) {
   }
 }
 
-function writeLine(folder, name, line) {
-  const file = join(folder, name);
-  const temp = join(folder, `.write-${randomBytes(16).toString("hex")}`);
-  let created = false;
+function writeLine(folder, path, name, line) {
+  const file = join(path, name);
+  const temp = join(path, `.write-${randomBytes(16).toString("hex")}`);
+  let written;
+  let cleanup = temp;
   try {
     const before = entry(file);
-    if (before && !regular(before)) return;
+    if ((before && !regular(before)) || !sameFolder(folder)) return;
     const fd = openSync(temp, "wx", 0o600);
-    created = true;
-    try { writeFileSync(fd, line + "\n"); } finally { closeSync(fd); }
+    try {
+      written = fstatSync(fd, { bigint: true });
+      writeFileSync(fd, line + "\n");
+    } finally {
+      closeSync(fd);
+    }
+    if (!sameFolder(folder)) return;
     renameSync(temp, file);
-    created = false;
+    cleanup = sameFolder(folder) ? null : file;
   } finally {
-    if (created) rmSync(temp, { force: true });
+    // Clean up only our file, including when another writer has already replaced the record.
+    if (cleanup && written && sameEntry(entry(cleanup), written)) rmSync(cleanup, { force: true });
   }
 }
 
@@ -77,14 +140,17 @@ export function localRecord(dir, home = homedir()) {
   return {
     read() {
       const folder = name && cacheFolder(home, layout, false);
-      return folder ? readLine(join(folder, name)) : "";
+      return withFolder(folder, (path) => {
+        const line = readLine(join(path, name));
+        return sameFolder(folder) ? line : "";
+      });
     },
     write(line) {
       try {
         // The probes can take a while. Recheck where the cache points before writing.
         const current = name && checkoutKey(dir) === key && repoLayout(dir);
         const folder = current && cacheFolder(home, current, true);
-        if (folder) writeLine(folder, name, line);
+        withFolder(folder, (path) => writeLine(folder, path, name, line));
       } catch {
         // Local storage is optional. The probe has already reported its result.
       }
