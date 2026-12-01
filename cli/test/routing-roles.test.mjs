@@ -44,9 +44,9 @@ test("AC-379-1: WHEN routing is read THEN it has the escalation rule: one step p
 test("AC-379-1: WHEN routing is read THEN it has the account rule: a home account per app, never a move between Claude accounts", () => {
   const rules = section(read(".agents/skills/routing/SKILL.md"), "Rules");
   const accounts = rules.split("\n").find((l) => l.startsWith("- **Accounts")) ?? "";
-  assert.match(accounts, /Never move work between Claude accounts because of a limit/);
+  assert.match(accounts, /Never move work between Claude accounts, and never spread it across them/);
   assert.match(accounts, /Each app has a home account/);
-  assert.match(accounts, /When it's out, the app waits[^.]*or sends Codex-able work to ChatGPT/);
+  assert.match(accounts, /Codex-able work may go to ChatGPT/);
 });
 
 test("AC-379-1: WHEN the README and the cheat sheet are read THEN each shows the three roles and that the profile wins", () => {

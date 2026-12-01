@@ -4,6 +4,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Removed
+
+- onRails no longer stops, waits, asks or reports because of model usage or a subscription limit (#1098, #1097, decision 1098-1). Gone: `afk`'s usage check and limit question, `back`'s usage step, `coordinate`'s usage-limit rule and its reset one-shot, the limit lines in `routing`, the templates and the guides, the `usage` insights record with its columns in `onrails insights`, the usage readings in job records (the writer refuses them; old records stay valid) and the weekly report's usage per merged pull request. Model and effort routing and GitHub's rate limits stay. A guard test keeps usage-stopping text out.
+
 ## [0.7.8] - 2026-12-01
 
 ### Fixed

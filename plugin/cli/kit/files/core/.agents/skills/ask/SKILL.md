@@ -19,7 +19,7 @@ An interruption costs the person their focus. Silence costs the project hours. T
 |---|---|---|
 | 🛑 **Blocker** | Anything on the always-stop list in `AGENTS.md`. The MVP core is unclear (not on Full automation: auto grill guesses it and goes on). A critical security finding. Production is down. Nothing else can move. | Stop that one thing. Ping now. Keep doing other safe work. |
 | ⏳ **Decision** | A schema or API gate the risk dial asks for. Taste, scope or money. Below Full, the review cap was hit (on Full, follow `coordinate`'s review cap: nothing parks). An unclear issue. A stale claim. | Label it `needs-human`. Keep going on other work. The ping is batched: at most one every `batch_minutes` (profile, default 30). |
-| ℹ️ **FYI** | Merged and ready to try. Usage. A rate limit and when it resets. | Never interrupts. It goes on the board and shows at `/back`. |
+| ℹ️ **FYI** | Merged and ready to try. A service's rate limit and when it resets. | Never interrupts. It goes on the board and shows at `/back`. |
 
 Not sure if it's a blocker or a decision? If other work can still move, it's a decision.
 
@@ -64,7 +64,7 @@ Stopping a run throws away the work it already paid for. Restarting pays for it 
   ```text
   Needs you · <project> · <the run> is still running
 
-  <the run>, on <model and effort>, started <time>, has spent about <tokens, cost or share of the limit>.
+  <the run>, on <model and effort>, started <time>, has spent about <tokens or cost>.
   1. Let it finish. (Recommended: the spent work is kept.)
   2. Let it finish, but don't act on its result yet.
   3. Stop it now. The spent work is lost.

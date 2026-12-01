@@ -36,9 +36,9 @@ test("#851: /back delegates its Retro section to /retro", () => {
   assert.equal(retroHeadings(BACK.replace("## Retro\n", "### Retro\n\nRun the old retro here.\n\n## Retro\n")), 2);
   const paragraphs = section[1].split("\n\n");
   assert.equal(paragraphs.length, 1, "the section has only the delegation");
-  assert.match(paragraphs[0], /^Run `\/retro` \(the `retro` skill\) with the run's scope, as step 7 says\.$/);
+  assert.match(paragraphs[0], /^Run `\/retro` \(the `retro` skill\) with the run's scope, as step 6 says\.$/);
   assert.match(step("- **Still running, and free RAM:**"), /Add the machine.*`node \.agents\/skills\/ask\/scripts\/machine\.mjs report`/);
-  assert.match(step("7. **Retro, after a long run.**"), /Start it in a background sub-agent, say in the report that its findings come when it reports back, and pass them on then\./);
+  assert.match(step("6. **Retro, after a long run.**"), /Start it in a background sub-agent, say in the report that its findings come when it reports back, and pass them on then\./);
 });
 
 function assertNoDirectLanding(text) {
@@ -49,7 +49,7 @@ function assertNoDirectLanding(text) {
 test("AC-748-11: /back rejects direct landing commands anywhere in the skill", () => {
   assertNoDirectLanding(BACK);
   for (const command of ["land --now", "node .agents/skills/coordinate/scripts/insights.mjs land --repo <owner>/<repo>", `node ".agents/skills/coordinate/scripts/insights.mjs" "land" "--now" --repo acme/app`, "node .agents/skills/coordinate/scripts/insights.mjs \\\nland --repo acme/app --now"]) {
-    const earlyLanding = BACK.replace("6. **Report, sized to the time away.**", `6. **Report, sized to the time away.** Run \`${command}\`.`);
+    const earlyLanding = BACK.replace("5. **Report, sized to the time away.**", `5. **Report, sized to the time away.** Run \`${command}\`.`);
     assert.throws(() => assertNoDirectLanding(earlyLanding), /delegates landing to \/retro/);
   }
 });
@@ -58,12 +58,12 @@ test("AC-254-2: WHEN a skill line asks, waits, offers or says the person picks T
   // The lines that let /back ask on Full, as they were on main before #254.
   const asks = [
     "4. **Who else is working?** Look for claims and branches, then ask: *\"Is anyone else working on this repo right now?\"*",
-    "8. **Triage.** Offer three options with your pick first:",
+    "7. **Triage.** Offer three options with your pick first:",
     "   - **A problem in this app:** open an issue here. Don't add `status:ready`. The person picks it.",
     "   - **A flaw in the kit itself:** draft an issue. **Never file it there without their yes.**",
     "   Offer to start the dev server too, so they can try things locally.",
     "Anything that needs the person waits for them.",
-    "8. **Triage.** Offer three options. On full automation and the app has real users? Suggest Recommended.",
+    "7. **Triage.** Offer three options. On full automation and the app has real users? Suggest Recommended.",
     "- **Codex:** ask the person to check their usage page (on Full too).",
     // Missed by the first scan (#261 review, round 1): a word between "wait" and "for", "offer once", a bare "Ask,".
     "  - write the final state with its findings to `docs/state.md`, and stop. Kit drafts wait there for the person.",
@@ -72,7 +72,7 @@ test("AC-254-2: WHEN a skill line asks, waits, offers or says the person picks T
   ];
   for (const s of asks) assert.equal(unbranched(s).length, 1, s);
   // A branch in the same step passes. A branch in the parent step doesn't cover its child bullet.
-  assert.deepEqual(unbranched("8. **Triage.** Below Full, offer three options and wait. On Full, it's a report line."), []);
+  assert.deepEqual(unbranched("7. **Triage.** Below Full, offer three options and wait. On Full, it's a report line."), []);
   assert.deepEqual(unbranched("Never ask the person to free memory."), [], "a negated ask is no ask");
   const nested = "5. **Each finding.** On Full, nothing waits.\n   - **An app issue:** the person picks it.";
   assert.deepEqual(unbranched(nested).map((s) => s.line), [2]);
@@ -83,23 +83,23 @@ test("AC-254-2: WHEN the check reads back, afk and coordinate THEN every step th
 });
 
 test("AC-254-3: WHEN the level is Recommended THEN /back still offers triage and waits, as before", () => {
-  const triage = step("8. **Triage.**");
+  const triage = step("7. **Triage.**");
   assert.match(triage, /Below Full, offer three options with your pick first, and wait for their choice\./);
   assert.match(step("Below Full, offer to start the dev server too"), /On Full, put the command that starts it in the report\./);
   assert.match(step("4. **Who else is working?**"), /Below Full, then ask: \*"Is anyone else, or any other agent, working on this repo right now\?"\*/);
   assert.match(step("- **A problem in this app**", RETRO), /Below Full, don't add `status:ready`: the person picks it\./);
   assert.match(step("- **A flaw in the kit itself**", RETRO), /Below Full, .*\*\*Never file it there without their yes\.\*\* On a yes: `gh issue create/);
-  assert.match(step("11. **On Full, start the loop again.**"), /Below Full, the loop starts when the person picks it in step 8\./);
+  assert.match(step("10. **On Full, start the loop again.**"), /Below Full, the loop starts when the person picks it in step 7\./);
 });
 
 test("#254 items 1 and 2: on Full each step is a pick, and starting the loop is the last numbered step", () => {
-  assert.match(step("8. **Triage.**"), /On Full, it's a report line, not a question/);
+  assert.match(step("7. **Triage.**"), /On Full, it's a report line, not a question/);
   assert.match(step("4. **Who else is working?**"), /On Full, don't ask: state what you found in the report/);
   assert.match(step("- **A problem in this app**", RETRO), /On Full, add `status:ready` and a priority, so the loop builds it\./);
   assert.match(step("- **A flaw in the kit itself**", RETRO), /On Full, file it now with that command .*never as waiting on the person\./);
-  const loop = step("11. **On Full, start the loop again.**");
+  const loop = step("10. **On Full, start the loop again.**");
   assert.match(loop, /hasn't said pause or stop\? Start `coordinate` now, as the last thing `\/back` does/);
   assert.match(loop, /\*\*Done when\*\* the timer is armed or a live loop was found/);
   const numbered = steps(BACK.slice(0, BACK.indexOf("## Retro"))).filter((s) => /^\d+\. /.test(s.text));
-  assert.ok(numbered.at(-1).text.startsWith("11. **On Full, start the loop again.**"), "the loop is the last step");
+  assert.ok(numbered.at(-1).text.startsWith("10. **On Full, start the loop again.**"), "the loop is the last step");
 });
