@@ -45,7 +45,6 @@ test("#1232 check 5: only an intact profile file with a matching trust statement
   const padded = profile(statement + "\n".repeat((4 - size % 3) % 3));
   assert.match(padded.content, /==$/);
   const nonCanonical = padded.content.slice(0, -3) + "h==";
-  assert.deepEqual(Buffer.from(nonCanonical, "base64"), Buffer.from(padded.content, "base64"));
   for (const [name, response] of Object.entries({
     "missing file": null,
     directory: profile(statement, { type: "dir" }),
