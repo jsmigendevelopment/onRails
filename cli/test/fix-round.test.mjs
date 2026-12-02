@@ -247,6 +247,26 @@ test("AC-1200-3: a missing upstream HEAD cannot resolve to a branch or tag named
   });
 });
 
+test("AC-1200-3: a detached upstream HEAD cannot exempt a failure after main advances", () => {
+  const dir = comparisonRepo();
+  const red = "throw new Error('main fails');";
+  const shaA = comparisonCommit(dir, "failing main", red);
+  const shaH = comparisonCommit(dir, "failing head", red, "refs/heads/pr", shaA);
+  const upstream = addUpstream(dir, shaA);
+  const shaB = comparisonCommit(upstream, "passing main", "process.exitCode = 0;", "refs/heads/main", shaA);
+  git(upstream, "update-ref", "--no-deref", "HEAD", shaA);
+  assert.equal(git(upstream, "rev-parse", "HEAD"), shaA);
+  assert.equal(git(upstream, "rev-parse", "refs/heads/main"), shaB);
+  const failure = { ...inherited, headSha: shaH, baseline: { ...baseline, mainSha: shaA } };
+  const input = { ...record(failure), mainSha: shaA, headSha: shaH };
+  assert.deepEqual(runComparison(dir, input), {
+    rounds: 0, failures: [{ name, action: "paired-rerun" }],
+  });
+  assert.deepEqual(runComparison(dir, input), {
+    rounds: 0, failures: [{ name, action: "diagnose" }],
+  });
+});
+
 test("AC-1200-1: the gate catalog needs an exact test path, full name and matching main run", async () => {
   const decideFixRound = await decide();
   const catalog = new Map([[name, "known failure on main"]]);

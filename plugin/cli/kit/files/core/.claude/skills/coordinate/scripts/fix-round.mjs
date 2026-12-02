@@ -13,12 +13,27 @@ const RECORD_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constan
 const checkout = fileURLToPath(new URL("../../../../", import.meta.url));
 const hasText = (value) => typeof value === "string" && value.trim().length > 0;
 
+function advertisedBranch(trace, sha) {
+  const heads = [...trace.matchAll(/^.*\bpacket: +(?:fetch|fetch-pack)< ([0-9a-f]+) HEAD(?= |\\0|$)(.*)$/gm)];
+  if (heads.length !== 1 || heads[0][1] !== sha) return undefined;
+  const fields = heads[0][2];
+  // Protocol v2 puts the target on the HEAD row. Versions 0 and 1 append capabilities after NUL.
+  const prefix = fields.startsWith("\\0") ? "symref=HEAD:" : "symref-target:";
+  const targets = fields.replace(/^\\0/, "").split(" ").filter((field) => field.startsWith(prefix));
+  if (targets.length !== 1) return undefined;
+  const target = targets[0].slice(prefix.length);
+  if (!target.startsWith("refs/heads/")) return undefined;
+  // Git traces non-ASCII ref bytes as octal, with or without sign extension. They are legal in a ref name.
+  return target.replace(/\\(?:[23]|37777777[67])[0-7]{2}/g, "x");
+}
+
 function readMainSha() {
   // Ignore inherited Git overrides so a hook or a head's environment cannot redirect the lookup.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
   env.GIT_TERMINAL_PROMPT = "0";
-  const git = (args) => spawnSync("git", args, {
-    cwd: checkout, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, killSignal: "SIGKILL",
+  const git = (args, trace = false) => spawnSync("git", args, {
+    cwd: checkout, env: trace ? { ...env, GIT_TRACE_PACKET: "3" } : env,
+    encoding: "utf8", stdio: ["ignore", "pipe", "ignore", ...(trace ? ["pipe"] : [])], timeout: 5000, killSignal: "SIGKILL",
   });
   const remotes = git(["remote"]);
   if (remotes.status !== 0) return undefined;
@@ -27,15 +42,17 @@ function readMainSha() {
     // A private ref ties the lookup to this fetch even when other comparisons run at the same time.
     const ref = `refs/onrails/fix-round/${randomUUID()}`;
     try {
-      // Exclude branches and tags named HEAD that Git can match when the remote HEAD is missing.
+      // Use the fetch's own HEAD advertisement. The trace pipe keeps remote diagnostics out of the decision.
       const fetched = git([
         "fetch", "--no-tags", "--no-prune", "--no-prune-tags", "--no-recurse-submodules",
         "--no-auto-maintenance", "--no-write-fetch-head", "--refmap=", "origin", `+HEAD:${ref}`, "^refs/*",
-      ]);
+      ], true);
       if (fetched.error || fetched.status !== 0) return undefined;
       const tip = git(["show-ref", "--verify", "--hash", "--", ref]);
       const sha = tip.stdout?.trim();
       if (tip.status !== 0 || !SHA.test(sha)) return undefined;
+      const branch = advertisedBranch(fetched.output[3], sha);
+      if (!branch || git(["check-ref-format", branch]).status !== 0) return undefined;
       const object = git(["cat-file", "-t", sha]);
       return object.status === 0 && object.stdout.trim() === "commit" ? sha : undefined;
     } finally {
