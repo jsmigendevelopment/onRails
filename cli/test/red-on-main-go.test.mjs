@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
 
@@ -50,12 +50,22 @@ function fixture(main, head, { missing, rawPath } = {}) {
   return { dir, baseSha, headSha };
 }
 
-function run({ dir, headSha }, args = []) {
+function run({ dir, headSha }, args = [], timeout = 30_000) {
   const scratch = tmp("onrails-red-go-scratch-");
   return spawnSync(process.execPath, [...args, SCRIPT, "--head", headSha, "--base", "main"], {
-    cwd: dir, encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"],
+    cwd: dir, encoding: "utf8", timeout, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"],
     env: safeEnv({ TMPDIR: scratch, TMP: scratch, TEMP: scratch }),
   });
+}
+
+function runWithGitHook(f, params, timeout) {
+  const hook = new URL("./fixtures/red-on-main-go-trap-spawn.mjs", import.meta.url);
+  hook.search = new URLSearchParams(params).toString();
+  return run(f, ["--import", hook.href], timeout);
+}
+
+function runWithGitBuffer(f, maxBuffer) {
+  return runWithGitHook(f, { maxBuffer });
 }
 
 test("AC-1214-1: a Go test is reported as one cannot-run row", () => {
@@ -64,6 +74,20 @@ test("AC-1214-1: a Go test is reported as one cannot-run row", () => {
   assert.deepEqual(rows(result), [goRow("AC-1214-1")], result.stderr);
   assert.equal(result.status, 1);
   assert.equal(result.stderr, "");
+});
+
+test("AC-1214-1: Go discovery reads parenthesized subtest names", () => {
+  const source = `package calc
+import "testing"
+func TestSomething(t *testing.T) {
+  t.Run(("AC-1214-1"), func(t *testing.T) {})
+  t.Run(((/* name */ "AC-1214-2")), func(t *testing.T) {})
+  t.Run(("AC-1214-3" + " suffix"), func(t *testing.T) {})
+}
+`;
+  const result = run(fixture({}, { [GO_PATH]: source }));
+  assert.equal(result.status, 1, result.error?.message ?? result.stdout + result.stderr);
+  assert.deepEqual(rows(result), [goRow("AC-1214-1"), goRow("AC-1214-2")], result.stdout + result.stderr);
 });
 
 test("AC-1214-1: Go discovery reads function names and decoded subtest names", () => {
@@ -127,6 +151,25 @@ test("AC-1214-2: the JavaScript-only report equals main's output byte for byte",
     `- ${JS_PATH}: a new file, so main has no version of it; the head's copy ran against main.`,
     "",
   ].join("\n"));
+});
+
+test("AC-1214-2: a large non-Go diff stays out of the raw Go diff", () => {
+  const nonGo = Object.fromEntries(Array.from({ length: 128 }, (_, i) => [`src/${i}`, "data\n"]));
+  const f = fixture({}, { ...nonGo, ...JS, [GO_PATH]: "package calc\n// AC-1214-2\n" });
+  const result = runWithGitBuffer(f, 4096);
+  assert.equal(result.status, 1, result.error?.message ?? result.stdout + result.stderr);
+  assert.deepEqual(rows(result), [...JS_ROWS, goRow("AC-1214-2")], result.stdout + result.stderr);
+});
+
+test("Go discovery rejects raw diff records missing a NUL delimiter", () => {
+  const f = fixture({}, { [GO_PATH]: "package calc\n// AC-1214-1\n" });
+  for (const delimiter of ["header", "path"]) {
+    const result = runWithGitHook(f, { delimiter }, 5_000);
+    assert.ifError(result.error);
+    assert.equal(result.status, 2, delimiter);
+    assert.equal(result.stdout, "", delimiter);
+    assert.match(result.stderr, /^red-on-main: git diff: malformed raw Go test record\n$/, delimiter);
+  }
 });
 
 test("AC-1214-3: mixed changes keep the JavaScript rows and discover Go IDs", () => {
@@ -195,26 +238,22 @@ test("AC-9-3 reads the Go-named fixture", () => assert.equal(readFileSync("${pat
   ], result.stdout + result.stderr);
 });
 
+test("AC-1214-4: a Go fixture over the Git read limit leaves independent JavaScript rows", () => {
+  const path = "test/over-buffer_test.go";
+  const f = fixture({}, { ...JS, [path]: `package calc\n// ${"x".repeat(1024 * 1024)}\n` });
+  const result = runWithGitBuffer(f, 4096);
+  assert.equal(result.status, 1, result.error?.message ?? result.stdout + result.stderr);
+  assert.deepEqual(rows(result), [
+    ...JS_ROWS,
+    `| — | cannot-run (Go test file is too large (limit 1 MiB)) | ${path} |`,
+  ], result.stdout + result.stderr);
+});
+
 test("AC-1214-5: Go discovery starts no Go process", () => {
   const f = fixture({}, { [GO_PATH]: "package calc\n// AC-1214-5\n" });
   // Trap process launches before they happen. The discovery-only run needs only Git.
-  const trap = `
-    import child from "node:child_process";
-    import { writeSync } from "node:fs";
-    import { syncBuiltinESMExports } from "node:module";
-    for (const method of ["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"]) {
-      const start = child[method];
-      child[method] = (command, ...args) => {
-        if (command === "git") return start(command, ...args);
-        writeSync(2, "unexpected process: " + command + "\\n");
-        throw new Error("unexpected process");
-      };
-    }
-    syncBuiltinESMExports();
-  `;
-  const trapPath = join(f.dir, "trap.mjs");
-  writeFileSync(trapPath, trap);
-  const result = run(f, ["--import", pathToFileURL(trapPath).href]);
+  const trap = new URL("./fixtures/red-on-main-go-trap-noexec.mjs", import.meta.url);
+  const result = run(f, ["--import", trap.href]);
   assert.equal(result.stderr, "");
   assert.equal(result.status, 1);
   assert.deepEqual(rows(result), [goRow("AC-1214-5")]);

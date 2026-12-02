@@ -23,8 +23,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative } from "node:path";
-import { discoverTests } from "./red-on-main-go.mjs";
-import { NOT_RUN, plan, report } from "./red-on-main-plan.mjs";
+import { discoverGoTests, recordUnreadableGoFixture } from "./red-on-main-go.mjs";
+import { NOT_RUN, TEST_FILE, plan, report } from "./red-on-main-plan.mjs";
 import { GREEN, parseTap, verdict } from "./red-on-main-tap.mjs";
 
 const MIN_FREE_GB = 3;
@@ -44,10 +44,10 @@ const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([n
 /** git with no hooks and no file-system monitor; stdout, or null when it exits non-zero (`last` holds why). */
 function git(args, { cwd, buffer = false, maxBuffer = 256 * 1024 * 1024 } = {}) {
   const r = spawnSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], {
-    cwd, encoding: buffer ? "buffer" : "utf8", env: cleanEnv(), maxBuffer,
+    cwd, encoding: buffer ? "buffer" : "utf8", env: cleanEnv(), maxBuffer, stdio: ["ignore", "pipe", "pipe"],
   });
-  git.last = String(r.stderr || r.error?.message || `exit ${r.status}`).trim();
-  return r.status === 0 ? r.stdout : null;
+  git.last = r.error?.message || String(r.stderr ?? "").trim() || `exit ${r.status}`;
+  return r.status === 0 && !r.error ? r.stdout : null;
 }
 
 /** git, or a Fail that names the command. */
@@ -73,6 +73,14 @@ function parseArgs(argv) {
 }
 
 const commitOf = (ref, cwd) => mustGit(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd }).trim();
+
+/** The head's added or changed files that are tests: [path, status] from `git diff --name-status -z`. */
+function changedTests(top, mergeBase, headSha) {
+  const parts = mustGit(["diff", "--no-renames", "--diff-filter=AM", "--name-status", "-z", mergeBase, headSha], { cwd: top }).split("\0");
+  const files = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) if (TEST_FILE.test(parts[i + 1])) files.push({ path: parts[i + 1], status: parts[i] });
+  return files;
+}
 
 /** Whether `path` is below `root`, by path alone. */
 const inside = (root, path) => {
@@ -145,12 +153,16 @@ function refuseSymlinks(tree, path) {
 }
 
 /** Copies the head's version of each path into the worktree. */
-function copyIn(paths, top, headSha, tree) {
+function copyIn(paths, top, headSha, tree, go) {
   for (const path of paths) {
     const dest = join(tree, ...path.split("/"));
     if (path.split("/").includes("..") || !inside(tree, dest)) throw new Fail(`${path} is outside the worktree`);
     refuseSymlinks(tree, path);
-    const blob = mustGit(["cat-file", "blob", `${headSha}:${path}`], { cwd: top, buffer: true });
+    const blob = git(["cat-file", "blob", `${headSha}:${path}`], { cwd: top, buffer: true });
+    if (blob === null) {
+      if (recordUnreadableGoFixture(go, path)) continue;
+      throw new Fail(`git cat-file: ${git.last}`);
+    }
     try {
       mkdirSync(dirname(dest), { recursive: true });
       writeFileSync(dest, blob);
@@ -257,10 +269,11 @@ async function main(argv) {
   const baseSha = commitOf(opts.base, top);
   const mergeBase = mustGit(["merge-base", baseSha, headSha], { cwd: top }).trim();
   const show = (side, path) => mustGit(["show", `${side === "head" ? headSha : mergeBase}:${path}`], { cwd: top });
-  const diff = mustGit(["diff", "--no-renames", "--diff-filter=AMT", "--raw", "--no-abbrev", "-z", mergeBase, headSha], { cwd: top, buffer: true });
-  const { files, go } = discoverTests(diff, (args, options) => git(args, { ...options, cwd: top }));
-  const { copy, targets, notes } = plan(files, show);
-  if (!targets.length && !go.length) {
+  const { copy, targets, notes } = plan(changedTests(top, mergeBase, headSha), show);
+  const diff = mustGit(["diff", "--no-renames", "--diff-filter=AMT", "--raw", "--no-abbrev", "-z", mergeBase, headSha, "--", "*_test.go"], { cwd: top, buffer: true });
+  const go = discoverGoTests(diff, (args, options) => git(args, { ...options, cwd: top }));
+  if (!go) throw new Fail("git diff: malformed raw Go test record");
+  if (!targets.length && !go.size) {
     process.stdout.write(`Head ${headSha.slice(0, 12)} adds no AC test to a test file, so there is nothing to run on ${opts.base}.\n`);
     return 0;
   }
@@ -271,10 +284,11 @@ async function main(argv) {
     const tree = makeWorktree(top, baseSha, opts.minFreeGb, root);
     const bundled = await bundleBase(tree, made.home, base);
     if (bundled) notes.push(bundled);
-    copyIn(copy, top, headSha, tree);
+    copyIn(copy, top, headSha, tree, go);
     for (const target of runnable) rows.push(...(await runTarget(target, tree, base)));
   }
-  const { text, cannot } = report(rows.concat(go), notes, { headSha, baseSha, base, goCount: go.length });
+  const goRows = Array.from(go.values()).flat();
+  const { text, cannot } = report(rows.concat(goRows), notes, { headSha, baseSha, base, goCount: goRows.length });
   process.stdout.write(`${text}\n`);
   return cannot ? 1 : 0;
 }

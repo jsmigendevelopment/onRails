@@ -1,9 +1,7 @@
 // Bounded source inspection only. Go identifiers spell the dashes in AC IDs as underscores.
 import { isUtf8 } from "node:buffer";
-import { TEST_FILE } from "./red-on-main-plan.mjs";
 import { cannotRun } from "./red-on-main-tap.mjs";
 
-const GO_TEST_FILE = /_test\.go$/;
 const MAX_GO_BYTES = 1024 * 1024;
 const DECODE = new TextDecoder("utf-8", { fatal: true });
 const IDENTIFIER = /^[\p{L}_][\p{L}\p{Nd}_]*$/u;
@@ -50,7 +48,8 @@ function idsIn(source) {
   let packageTokens = 0;
   let declared = false;
   let end = 0;
-  let last, second, third;
+  let last, second;
+  let runName;
   for (const [token] of source.matchAll(TOKEN)) {
     end += token.length;
     if (/^[ \t\r\n]/.test(token)) continue;
@@ -71,12 +70,21 @@ function idsIn(source) {
     if (last === "func" && token.startsWith("Test")) {
       for (const [, issue, check] of token.matchAll(NAME_ID)) ids.add(`AC-${issue}-${check}`);
     }
-    if (third === "." && second === "Run" && last === "(" && (token.startsWith('"') || token.startsWith("`"))) {
-      const name = decodeString(token);
-      if (name === null) return null;
-      for (const [id] of name.matchAll(TEXT_ID)) ids.add(id);
+    if (runName) {
+      if (!runName.literal && token === "(") runName.wrappers++;
+      else if (!runName.literal && (token.startsWith('"') || token.startsWith("`"))) runName.literal = token;
+      else if (runName.literal && token === ")" && runName.wrappers > 0) runName.wrappers--;
+      else {
+        if (runName.literal && token === "," && runName.wrappers === 0) {
+          const name = decodeString(runName.literal);
+          if (name === null) return null;
+          for (const [id] of name.matchAll(TEXT_ID)) ids.add(id);
+        }
+        runName = undefined;
+      }
     }
-    [third, second, last] = [second, last, token];
+    if (second === "." && last === "Run" && token === "(") runName = { wrappers: 0, literal: null };
+    [second, last] = [last, token];
   }
   return end === source.length && packageTokens === 2 && closes.length === 0 ? ids : null;
 }
@@ -122,25 +130,30 @@ function readGo(path, mode, oid, git) {
   return blob === null ? unreadable() : goRows(path, blob);
 }
 
-/** Plans JS inputs and Go rows from Git's raw, NUL-delimited diff with renames disabled. */
-export function discoverTests(diff, git) {
-  const files = [];
-  const go = [];
+/** Records a failed JS fixture read for a Go path, reusing any existing discovery failure for that file. */
+export function recordUnreadableGoFixture(go, path) {
+  if (!path.endsWith("_test.go")) return false;
+  const bytes = Buffer.from(path);
+  const key = bytes.toString("hex");
+  const rows = go.get(key) ?? [];
+  if (!rows.some((row) => row.id === "—")) go.set(key, rows.concat(goRows(bytes, null, "could not read Go test file")));
+  return true;
+}
+
+/** Plans Go rows from Git's raw, NUL-delimited diff of Go test paths, with renames disabled. */
+export function discoverGoTests(diff, git) {
+  const go = new Map();
   for (let start = 0; start < diff.length;) {
     const headerEnd = diff.indexOf(0, start);
+    if (headerEnd <= start) return null;
     const pathEnd = diff.indexOf(0, headerEnd + 1);
-    const [, mode, , oid, status] = diff.toString("ascii", start, headerEnd).split(" ");
+    if (pathEnd <= headerEnd + 1) return null;
+    const [, mode, , oid] = diff.toString("ascii", start, headerEnd).split(" ");
     const bytes = diff.subarray(headerEnd + 1, pathEnd);
-    const path = bytes.toString("utf8");
-    const isGoTest = GO_TEST_FILE.test(path);
-    // A Go-named submodule gets a discovery row and has no blob to copy as a fixture.
-    const goSubmodule = isGoTest && mode === "160000";
-    if (!goSubmodule && status !== "T" && TEST_FILE.test(path)) files.push({ path, status });
     // The object ID is tied to this exact byte path in the diff, so it never needs to round-trip through a string.
-    if (isGoTest) {
-      for (const row of readGo(bytes, mode, oid, git)) go.push(row);
-    }
+    const rows = readGo(bytes, mode, oid, git);
+    if (rows.length) go.set(bytes.toString("hex"), rows);
     start = pathEnd + 1;
   }
-  return { files, go };
+  return go;
 }
