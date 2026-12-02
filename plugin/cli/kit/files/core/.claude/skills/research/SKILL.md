@@ -59,7 +59,7 @@ Everything else gets three options with trade-offs and a recommendation, decided
 
 A lighter kind of research, started by `grill` in the background once "who and why" and "the main flow" are done. Everyday model, medium effort (see `routing`). It doesn't stop the grill.
 
-0. **Use step 0 above.** In `private` mode, prepare the library checkout and paths before starting. Use them for all files in steps 5–6, then run the library's index, checks and pull-request steps. Only `repo` mode uses `kickoff/research/` before the repo exists. In `private` mode nothing goes under `kickoff/research/` or `docs/research/`, before or after `git init`.
+0. **Use step 0 above.** In `private` mode, prepare the library checkout and paths before starting. Use them for all files in steps 5–6, then run the library's index, checks and pull-request steps. Only `repo` mode uses `kickoff/research/` before the repo exists. In `private` mode nothing goes under `kickoff/research/`, before or after `git init`.
 1. **Find 3 to 8 competitors,** plus what people use today instead: a spreadsheet, a general tool, or nothing.
 2. **For each:** what it does well, what it does badly, its pricing and free tier, and who it's for. Check its own site and docs, and say when you couldn't.
 3. **What users complain about:** reviews, forums, app-store comments. Quote short and link.

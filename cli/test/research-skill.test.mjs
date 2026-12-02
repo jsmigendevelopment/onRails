@@ -59,7 +59,7 @@ test("AC-1289-1: the library pull request link stays out of the FYI, the board, 
 
 test("AC-1289-1: a private-mode competitor scan never uses kickoff/research/, before git init too", () => {
   const idea = readFileSync(new URL("../../.agents/skills/idea/SKILL.md", import.meta.url), "utf8");
-  assert.match(scan[0], /Only `repo` mode uses `kickoff\/research\/` before the repo exists\. In `private` mode nothing goes under `kickoff\/research\/` or `docs\/research\/`, before or after `git init`\./);
+  assert.match(scan[0], /Only `repo` mode uses `kickoff\/research\/` before the repo exists\. In `private` mode nothing goes under `kickoff\/research\/`, before or after `git init`\./);
   assert.doesNotMatch(scan[0], /keep using `kickoff\/research\/`/);
   assert.match(idea, /in `repo` mode at `kickoff\/research\/competitors\.md`, in `private` mode in the private library/);
 });
