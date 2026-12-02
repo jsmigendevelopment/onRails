@@ -22,16 +22,20 @@ test("AC-1116-4: WHEN a label is longer than its box THEN it wraps onto new line
       assert.ok(!found.some((t) => t.text === long || t.text.includes(word)), `${name}: long labels are split`);
       for (const t of found) {
         // A generous 0.55 em a character: a line that fits this can't reach past the edge at the estimate either.
-        const ink = [...t.text].length * 14 * 0.55;
+        const ink = [...t.text].length * Number(svg.match(/font-size="([\d.]+)"/)[1]) * 0.55;
         const [left, right] = t.anchor === "end" ? [t.x - ink, t.x] : [t.x, t.x + ink];
         assert.ok(left >= 0 && right <= width && t.y > 0 && t.y <= height, `${name} ${mode}: "${t.text}" at ${t.x},${t.y} in ${width}x${height}`);
       }
       assert.deepEqual(checkSvg(join(dir, "docs/figures", `${name}-${mode}.svg`)), []);
     }
   }
-  const rects = [...svgOf(dir, "long-flow", "light").matchAll(/<rect x="16" y="[^"]+" width="240" height="([^"]+)"/g)].map((m) => Number(m[1]));
+  // The text is drawn at a larger size when the figure is wide (#1157), and every coordinate scales with it.
+  const light = svgOf(dir, "long-flow", "light");
+  const k = Number(light.match(/font-size="([\d.]+)"/)[1]) / 14;
+  const rects = [...light.matchAll(/<rect x="([\d.]+)" y="[^"]+" width="240" height="([^"]+)"/g)]
+    .filter((m) => Math.abs(m[1] - 16 * k) < 0.01).map((m) => Number(m[2]));
   assert.ok(rects[0] > rects[2] && rects[1] > rects[2], `long nodes are taller than the one-line node: ${rects}`);
-  const first = texts(svgOf(dir, "long-flow", "light")).filter((t) => t.x === 28 && t.y < 200).map((t) => t.text);
+  const first = texts(svgOf(dir, "long-flow", "light")).filter((t) => Math.abs(t.x - 28 * k) < 0.01 && t.y < 200 * k).map((t) => t.text);
   assert.equal(first.join(" "), long, "the first node's lines rebuild its label");
 });
 
