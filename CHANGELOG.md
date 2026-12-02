@@ -4,6 +4,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- `red-on-main.mjs` lists literal Go acceptance IDs per changed test file and keeps the JavaScript report and exit status (#1214).
+
 ### Fixed
 
 - `/retro` counts local commits and adds commits found only on the origin tracking branch. It flags stale checkouts, missing review records, and incomplete windows (#1178).
@@ -12,7 +16,6 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Added
 
-- `red-on-main.mjs` lists literal Go acceptance IDs per changed test file and keeps the JavaScript report and exit status (#1214).
 - Agent briefs carry one question or one deliverable. Research splits briefs with several questions before starting any thread (#1192).
 - A `writing-for-people` skill for text a person reads: blog and launch posts, user READMEs, release notes, emails and client pages (#1110). Six steps, each with a **Done when**: name the reader's job, load the voice, gather the facts, draft answer first, edit and check, then a fresh read. It ships a neutral voice with rules and no samples, and `writing-for-agents` points human-facing text to it.
 - `writing-for-people` picks the voice from `[writing] default_voice` with `scripts/resolve-voice.mjs` (#1111). A project sets a voice name, `"neutral"` or `"home"`; one that sets nothing writes in the neutral voice, and voice files stay in `~/.onrails/voices/`. `profile copy` and `init` no longer copy `default_voice` into a project.
