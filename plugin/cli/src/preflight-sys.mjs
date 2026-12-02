@@ -3,8 +3,8 @@
 // which folders are the repo before the read (#182), and preflight-owner.mjs who may write a folder (#232, #246).
 // The master copy is scripts/preflight-sys.mjs in the kit; sync-skills.mjs copies it next to each preflight.mjs.
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { accessSync, constants, existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { accessSync, closeSync, constants, existsSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, win32 } from "node:path";
@@ -264,10 +264,22 @@ export function markRefusal(dir) {
 }
 
 /** Writes the marker for the checkout whose .git is next to dir, never one above it. Returns the folder it marked, or null. */
-export function markRead(dir) {
+export function markRead(dir, { atomic = false } = {}) {
   const top = existsSync(dir) ? realpathSync(dir) : null;
   const mark = top && marker(top);
   if (!mark) return null;
-  writeFileSync(mark.file, mark.text);
+  if (!atomic) writeFileSync(mark.file, mark.text);
+  else {
+    // /back may replace a marker link, but must never write through it.
+    const temp = `${mark.file}-${randomBytes(16).toString("hex")}`;
+    const fd = openSync(temp, "wx", 0o600);
+    try {
+      try { writeFileSync(fd, mark.text); } finally { closeSync(fd); }
+      renameSync(temp, mark.file);
+    } catch (error) {
+      rmSync(temp, { force: true });
+      throw error;
+    }
+  }
   return top;
 }
