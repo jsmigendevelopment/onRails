@@ -50,13 +50,16 @@ test("AC-1325-4: WHEN a mandatory stop has no category or issue THEN it counts t
 });
 
 test("Fence and prose: an exact top-level findings fence leaves Markdown prose free", () => {
+  const quoted = "> - Supporting excerpt\n>   ```md\n>   1. **must fix** decoy\n>   ```";
   const prose = [
-    "> - Supporting excerpt\n>   ```md\n>   1. **must fix** decoy\n>   ```",
+    "> - Supporting excerpt\n>   1. **must fix** decoy",
     "````md\n```\n2. **must fix** decoy\n`````",
     "Evidence for 77: free prose",
   ].join("\n\n");
   const alternative = "~~~~ findings \t\n  []\n ~~~~~ \t";
   passes(check([header("pass"), prose, alternative, footer()].join("\n")));
+  // Since round 2 of #1325 a fence inside a quote is refused: fences start at column 0.
+  fails(check([header("pass"), quoted, alternative, footer()].join("\n")), /line 5: start code fences at column 0/);
   passes(check(draft([{ ...NICE, evidence: "The literal text is <a>&thinsp;</a>." }], { nice: 1 })));
 });
 
@@ -69,7 +72,7 @@ test("AC-1325-6: WHEN the findings block is missing, repeated, unclosed, quoted 
   ];
   for (const example of wrapped) {
     for (const body of [example, `${valid}\n\n${example}`]) {
-      fails(check([header("pass"), body, footer()].join("\n")), /top-level findings/);
+      fails(check([header("pass"), body, footer()].join("\n")), /top-level findings|start code fences at column 0/);
     }
   }
   for (const body of ["", "```findings extra\n[]\n```", "```findings\n[]", "````findings\n[]\n```", "```findings\n[]\n~~~"]) {
@@ -80,7 +83,42 @@ test("AC-1325-6: WHEN the findings block is missing, repeated, unclosed, quoted 
 
 test("AC-1325-6: WHEN the only findings block sits in a list item THEN the check fails", () => {
   const nested = `- Review notes\n\n${block([]).replace(/^/gm, "  ")}`;
-  fails(check([header("pass"), nested, footer()].join("\n")), /top-level findings/);
+  fails(check([header("pass"), nested, footer()].join("\n")), /top-level findings|start code fences at column 0/);
+});
+
+const lineOf = (lines, line) => lines.indexOf(line) + 1;
+
+test("AC-1325-6: WHEN a fence opens indented or after a quote or list marker THEN the check fails and names the line", () => {
+  const hidden = [
+    ["- a", "  ```", "  x", "<div>", block([]), footer()],
+    ["- a", "  ```", "  x", "<!--", "```", block([]), "-->", footer()],
+  ];
+  for (const body of hidden) {
+    const lines = [header("pass"), ...body].join("\n").split("\n");
+    fails(check(lines.join("\n")), new RegExp(`line ${lineOf(lines, "  ```")}: start code fences at column 0`));
+  }
+  for (const opener of [" ```", "   ~~~", "> ```", "- ```", "1. ~~~", "> - ```"]) {
+    const lines = [header("pass"), opener, "x", opener.trim(), block([]), footer()].join("\n").split("\n");
+    fails(check(lines.join("\n")), new RegExp(`line ${lineOf(lines, opener)}: start code fences at column 0`));
+  }
+});
+
+test("AC-1325-8: WHEN a draft has a lone carriage return THEN the check fails and names the line", () => {
+  for (const line of ["text\r<div>", `x\r${block([])}`]) {
+    const lines = [header("pass"), block([]), line, footer()].join("\n").split("\n");
+    const message = new RegExp(`line ${lineOf(lines, line.split("\n")[0])}: a lone carriage return is not allowed`);
+    fails(check(lines.join("\n")), message);
+  }
+  passes(check(draft([]).replace(/\n/g, "\r\n")));
+});
+
+test("AC-1325-8: WHEN raw HTML follows a quote or list marker THEN the check fails and names the line", () => {
+  for (const html of ["> <div>", "- <!-- x", "1. <div>", "> - <pre>"]) {
+    const lines = [header("pass"), block([]), "Intro", html, footer()].join("\n").split("\n");
+    fails(check(lines.join("\n")), new RegExp(`line ${lineOf(lines, html)}: raw HTML`));
+  }
+  const plain = ["> quoted text", "- item", "1. step", "2) step", "> - nested item", "> > deep"].join("\n");
+  passes(check([header("pass"), plain, "", block([]), footer()].join("\n")));
 });
 
 const HTML_FORMS = ["<em>x</em>", "<pre>", "<div>", "</div>", "<!-- -->", "<!DOCTYPE html>", "<?x", "   <div>", "\t<!-- x"];

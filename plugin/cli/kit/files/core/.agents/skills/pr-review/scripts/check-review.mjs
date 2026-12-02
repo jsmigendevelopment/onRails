@@ -18,6 +18,11 @@ const INSIGHTS_COMMENT = /<!-- onrails-insights [^\r\n]*? -->/g;
 const RAW_HTML = /^\s*(?:<\/?[a-z]|<!|<\?)/i;
 // Exactly one record on the line: its body can't close the comment, so no HTML can follow it.
 const RECORD_LINE = /^<!-- onrails-insights (?:(?!-->)[^\r\n])* -->$/;
+// Leading whitespace, quote markers and list markers: a fence or HTML behind them is refused, not parsed.
+const CONTAINER = /^(?:\s|>|[-*+]|[0-9]+[.)])*/;
+const FENCE_START = /^(?:`{3,}|~{3,})/;
+// Indented code (4+ spaces or a tab) is not a fence opener.
+const CODE_INDENT = /^(?: {4,}| *\t)[ \t]*$/;
 
 function readDraft() {
   const buffer = Buffer.allocUnsafe(MAX_BYTES + 1);
@@ -36,6 +41,17 @@ function readDraft() {
   }
 }
 
+function checkOutsideFence(line, number) {
+  const container = CONTAINER.exec(line)[0];
+  const rest = line.slice(container.length);
+  if (container && FENCE_START.test(rest) && !CODE_INDENT.test(container)) {
+    throw new Error(`line ${number}: start code fences at column 0`);
+  }
+  if (RAW_HTML.test(rest) && !RECORD_LINE.test(line)) {
+    throw new Error(`line ${number}: raw HTML is not allowed; reviews are plain Markdown`);
+  }
+}
+
 function findingsBlock(lines) {
   let fence;
   let start;
@@ -43,9 +59,7 @@ function findingsBlock(lines) {
   for (const [index, line] of lines.entries()) {
     const quote = QUOTE.exec(line);
     const match = FENCE.exec(quote ? line.slice(quote[0].length) : line);
-    if (!fence && RAW_HTML.test(line) && !RECORD_LINE.test(line)) {
-      throw new Error(`line ${index + 1}: raw HTML is not allowed; reviews are plain Markdown`);
-    }
+    if (!fence) checkOutsideFence(line, index + 1);
     if (!match) continue;
     const [, indent, marker, info] = match;
     const top = !quote && /^ {0,3}$/.test(indent);
@@ -151,7 +165,11 @@ function main(args) {
     return 2;
   }
 
-  const lines = readDraft().split(/\r?\n/);
+  const text = readDraft();
+  // GitHub renders a lone CR as a line break, so it could hide a line from this check.
+  const lone = /\r(?!\n)/.exec(text);
+  if (lone) throw new Error(`line ${text.slice(0, lone.index).split("\n").length}: a lone carriage return is not allowed`);
+  const lines = text.split(/\r?\n/);
   const [, result, reviewed] = /^Code review: (approve|request changes) @ ([0-9a-f]{40})[ \t]*$/.exec(lines[0]) ?? [];
   if (reviewed !== sha) throw new Error(`the first Code review: line must name head ${sha}`);
   const block = findingsBlock(lines);
