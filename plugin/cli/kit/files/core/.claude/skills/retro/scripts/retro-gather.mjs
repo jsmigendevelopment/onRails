@@ -110,7 +110,7 @@ export function gather(opts) {
   const read = (list = []) => list.map((r) => trustedText(r, trust) ? r : { ...r, title: "" });
   const prs = pullRequests(read(opts.prs ?? []), w);
   const insights = readInsights(dir, w);
-  const history = partial ? { commits: [], commitRef: null, behind: null } : gitHistory(dir, w, fetchFailed, includeSubjects);
+  const history = gitHistory(dir, w, { fetchFailed, includeSubjects, partial });
   const recordsNotLanded = prs.merged.filter((p) => !insights.reviewedPrs.has(p.number)).length;
   const earlier = previousRetro(dir, new Date(opts.now).toISOString().slice(0, 10), `${new Date(opts.now).toISOString().slice(0, 10)}-${opts.scope}.md`);
   const data = {
@@ -133,7 +133,7 @@ function zeroCountWarnings(d) {
   if (!d.pulls.merged.length) return [];
   const warnings = [];
   if (!d.insights.reviews.total) warnings.push("warning: merged pull requests but no in-window reviews");
-  if (d.commitRef !== null && !d.commits.length) warnings.push("warning: merged pull requests but no in-window commits");
+  if (!d.incompleteHistory && !d.commits.length) warnings.push("warning: merged pull requests but no in-window commits");
   return warnings;
 }
 
@@ -142,7 +142,7 @@ export function render(d) {
   const head = `${d.scope}, ${hm(d.from)} to ${hm(d.to)} UTC`;
   const behind = d.behind > 0 ? [`warning: checkout is behind by ${d.behind} commit${d.behind === 1 ? "" : "s"} [git]`] : [];
   if (d.quiet) {
-    const empty = d.commitRef === null ? "No activity in the available sources."
+    const empty = d.incompleteHistory ? "No activity in the available sources."
       : "No merge, pull request, commit, record, needs-human item or owner message in this window.";
     return [`nothing to retro: ${head}. ${empty}`, ...behind, ""].join("\n");
   }
@@ -212,9 +212,9 @@ export function main(argv) {
     if (transcript && opts["owners-out"]) writeFileSync(opts["owners-out"], transcript.owner.map((m, n) => `## ${n + 1}\n${m}\n`).join("\n"));
     const data = gather({ scope: opts.scope, window: { from, to }, dir: resolve(opts.dir ?? "."), now, transcript, includeSubjects: opts.json === true, fetchFailed: opts["fetch-failed"],
       prs: opts.prs ? readList(opts.prs) : null, issues: opts.issues ? readList(opts.issues) : null });
-    if (data.commitRef === null) process.stderr.write("warning: Git history is unavailable in a partial clone.\n");
-    else if (data.fetchFailed) process.stderr.write("warning: git fetch origin failed. Using local HEAD.\n");
+    if (data.fetchFailed) process.stderr.write("warning: git fetch origin failed. Using local HEAD.\n");
     else if (data.commitRef === "HEAD") process.stderr.write("warning: no origin tracking ref could be read. Using local HEAD.\n");
+    if (data.incompleteHistory) process.stderr.write("warning: local Git history is incomplete. The commit count may be short.\n");
     if (opts.json) for (const warning of zeroCountWarnings(data)) process.stderr.write(warning + "\n");
     process.stdout.write(opts.json ? JSON.stringify(data, null, 2) + "\n" : render(data));
     return 0;

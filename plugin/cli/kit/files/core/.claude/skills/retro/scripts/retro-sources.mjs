@@ -102,35 +102,52 @@ export function isPartialClone(dir) {
     || / true$/m.test(git(dir, ["config", "--type=bool", "--get-regexp", "^remote\\..*\\.promisor$"]) ?? "");
 }
 
-/** The commits on `ref` in the window. Null when the ref cannot be read. */
-function gitCommits(dir, w, ref, includeSubjects) {
+/** The local commits on `ref` in the window and whether the walk hit missing commits. */
+function gitCommits(dir, w, ref, includeSubjects, partial) {
   const format = includeSubjects ? "%H%x09%cI%x09%s" : "%H%x09%cI";
+  // With no --objects or pathspec, rev-list reports missing commits without walking trees.
+  const command = partial ? ["rev-list", "--missing=print", "--no-commit-header"] : ["log"];
   const args = [`--until=${new Date(w.to).toISOString()}`, "--no-show-signature", "--no-notes", `--format=${format}`, ref, "--"];
   // Unlike --since, --since-as-filter still walks through old commits to reach parents with newer dates.
   const since = `--since-as-filter=${new Date(w.from).toISOString()}`;
-  const out = git(dir, ["log", since, ...args]) ?? git(dir, ["log", ...args]);
+  const out = git(dir, [...command, since, ...args]) ?? git(dir, [...command, ...args]);
   if (out === null) return null;
-  return out.split("\n").filter(Boolean).map((line) => {
+  const lines = out.split("\n");
+  const commits = lines.filter((line) => line && !line.startsWith("?")).map((line) => {
     const [sha, at, ...subject] = line.split("\t");
     return includeSubjects ? { sha, at, subject: flat(subject.join("\t")) } : { sha, at };
   }).filter((c) => inWindow(c.at, w));
+  // Git can date-filter missing parents out of its report. Check completeness without formatting any commits.
+  const missing = partial ? git(dir, ["rev-list", "--missing=print", "--quiet", ref, "--"]) : "";
+  return { commits, incompleteHistory: missing !== "" };
 }
 
 const ORIGIN_REFS = ["HEAD", "main", "master"].map((ref) => `refs/remotes/origin/${ref}`);
 
 /** Count the commits on the available origin tracking ref, or use local HEAD. */
-export function gitHistory(dir, w, fetchFailed, includeSubjects = true) {
+export function gitHistory(dir, w, { fetchFailed, includeSubjects, partial }) {
+  let incompleteHistory = false;
   if (!fetchFailed) {
+    // Unlike show-ref --verify, for-each-ref can report a tracking ref with a missing tip.
+    const refs = partial ? git(dir, ["for-each-ref", "--format=%(refname) %(objectname)", ...ORIGIN_REFS]) : null;
+    const tips = new Map((refs ?? "").trim().split("\n").map((line) => line.split(" ")));
     for (const commitRef of ORIGIN_REFS) {
-      const tip = git(dir, ["show-ref", "--verify", "--hash", commitRef])?.trim();
+      const tip = partial ? tips.get(commitRef) : git(dir, ["show-ref", "--verify", "--hash", commitRef])?.trim();
       if (!tip) continue;
-      const commits = gitCommits(dir, w, tip, includeSubjects);
-      if (commits === null) continue;
-      const count = git(dir, ["rev-list", "--count", `HEAD..${tip}`, "--"]);
-      return { commits, commitRef, behind: count === null ? null : Number(count) };
+      const history = gitCommits(dir, w, tip, includeSubjects, partial);
+      if (history === null) {
+        incompleteHistory ||= partial;
+        continue;
+      }
+      const missing = partial ? ["--missing=print"] : [];
+      const count = git(dir, ["rev-list", ...missing, "--count", `HEAD..${tip}`, "--"])?.trim();
+      const behind = /^\d+$/.test(count ?? "") ? Number(count) : null;
+      return { ...history, commitRef, behind, incompleteHistory: incompleteHistory || history.incompleteHistory };
     }
   }
-  return { commits: gitCommits(dir, w, "HEAD", includeSubjects) ?? [], commitRef: "HEAD", behind: null };
+  const history = gitCommits(dir, w, "HEAD", includeSubjects, partial);
+  return { commits: history?.commits ?? [], commitRef: partial && !history ? null : "HEAD", behind: null,
+    incompleteHistory: incompleteHistory || (history?.incompleteHistory ?? partial) };
 }
 
 /** Windowed insights records with their files, oldest first, and PRs with any valid review record. `skipped` counts invalid records and `unsafe` the entries left unopened. */

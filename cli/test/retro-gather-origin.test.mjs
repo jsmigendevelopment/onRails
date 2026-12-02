@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
@@ -258,6 +258,49 @@ globalThis.setTimeout = (fn, ms, ...args) => set(fn, ms === 60_000 ? 400 : ms, .
   assert.equal(out.status, 1, out.stderr);
   assert.match(readFileSync(log, "utf8"), /^0\n-o BatchMode=yes\b/m);
   assert.match(step, /`--fetch-failed`/);
+  const gathered = run(["--fetch-failed", "--json"]);
+  assert.match(gathered.stderr, /^warning: git fetch origin failed\./);
+  assert.deepEqual(subjects(json(gathered)), ["local commit"]);
+});
+
+test("AC-1178-3: an HTTPS credential challenge skips askpass and falls back to local HEAD", unixOnly, () => {
+  const { dir, env, git, base, commit, run } = fixture();
+  const origin = "https://credentials.invalid/repo";
+  git("remote", "add", "origin", origin);
+  git("update-ref", ORIGIN + "main", commit(IN_WINDOW, "cached remote commit"));
+  git("reset", "--quiet", "--hard", base);
+  commit(IN_WINDOW, "local commit");
+
+  const bin = tmp("onrails-retro-https-");
+  const askpass = join(bin, "askpass");
+  const called = join(bin, "asked");
+  const challenge = join(bin, "challenge");
+  fake(bin, "askpass", `#!/bin/sh
+printf '%s\\n' "$1" >> "$RETRO_ASKED"
+printf '%s\\n' fixture-answer
+`);
+  git("config", "core.askPass", askpass);
+  // Stand in for the HTTPS transport's 401 and let Git perform the credential lookup.
+  fake(bin, "git-remote-https", `#!/bin/sh
+{
+  printf '%s\\n' "$2" "$GIT_TERMINAL_PROMPT" "$GIT_ASKPASS" "$SSH_ASKPASS"
+  git config --get core.askPass
+  git config --get credential.interactive
+} > "$RETRO_CHALLENGE"
+printf 'url=%s\\n\\n' "$2" | git credential fill
+exit 1
+`);
+  const out = spawnSync(process.execPath, [fileURLToPath(new URL("scripts/retro-fetch.mjs", RETRO))], {
+    cwd: dir, env: env({
+      GIT_ALLOW_PROTOCOL: "https", GIT_EXEC_PATH: bin, GIT_TERMINAL_PROMPT: "1",
+      GIT_ASKPASS: askpass, SSH_ASKPASS: askpass, RETRO_ASKED: called, RETRO_CHALLENGE: challenge,
+    }), encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "pipe"],
+  });
+  assert.equal(out.error, undefined, "the credential challenge fails before the outer timeout");
+  assert.equal(out.status, 1, out.stderr);
+  assert.ok(existsSync(challenge), "Git ran the HTTPS transport");
+  assert.equal(existsSync(called), false, "Git did not start the inherited askpass command");
+  assert.equal(readFileSync(challenge, "utf8"), [origin, "0", "", "", "", "never", ""].join("\n"));
   const gathered = run(["--fetch-failed", "--json"]);
   assert.match(gathered.stderr, /^warning: git fetch origin failed\./);
   assert.deepEqual(subjects(json(gathered)), ["local commit"]);
