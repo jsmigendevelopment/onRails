@@ -90,6 +90,34 @@ test("a read-only cache cannot skip probes when a limited run cannot retire the 
     chmodSync(cache, 0o700);
     chmodSync(file, 0o600);
   }
+
+  const restored = await run({ flags: ["--record-local", "--if-changed", "--json"] });
+  assert.equal(restored.code, 0, restored.output);
+  assert.equal(JSON.parse(restored.output).skipped, undefined);
+  assert.ok(restored.calls.includes("git rev-parse --show-toplevel"));
+  const cached = await run({ flags: ["--record-local", "--if-changed", "--json"] });
+  assert.equal(JSON.parse(cached.output).skipped, true);
+});
+
+test("a read-only child probe directory cannot reuse the checkout root's record", {
+  skip: (process.platform === "win32" || process.getuid() === 0) && "requires unprivileged POSIX permissions",
+}, async () => {
+  const { dir, run } = await seeded();
+  const child = join(dir, "readonly");
+  mkdirSync(child, { mode: 0o500 });
+  const flags = ["--record-local", "--if-changed", "--json"];
+  assert.equal(JSON.parse((await run({ flags })).output).skipped, true);
+  try {
+    const result = await run({ flags, cwd: child });
+    const report = JSON.parse(result.output);
+    assert.equal(report.skipped, undefined);
+    assert.equal(result.code, 1, result.output);
+    assert.equal(report.state, false);
+    assert.equal(report.results.find(({ id }) => id === "repo").status, "blocked");
+    assert.equal(JSON.parse((await run({ flags })).output).skipped, true);
+  } finally {
+    chmodSync(child, 0o700);
+  }
 });
 
 test("AC-1195-2: a cache link into main or another worktree is ignored for reads and writes", links, async (t) => {

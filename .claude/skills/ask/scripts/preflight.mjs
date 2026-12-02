@@ -67,7 +67,7 @@ async function checkGit(dir, tool, sys, safe) {
   if (safe.localGit && !safe.localGit.ready()) return limited;
   if (safe.closed) return { status: "limited", detail: CLOSED };
   if (!safe.hooks) return { status: "limited", detail: "no empty hooks folder that only this user can write could be made, so it's checked after the repo is read" };
-  const options = { cwd: dir, ...safe.git };
+  const options = { cwd: dir, ...safe.git, ...(safe.localGit && { config: [] }) };
   const git = (args) => (safe.localGit?.sys ?? sys).run("git", args, options);
   const top = await git(["rev-parse", "--show-toplevel"]);
   if (safe.localGit && !safe.localGit.ready()) return limited;
@@ -103,9 +103,15 @@ const PLAIN_REMOTE = /^(https?:\/\/[^\s@-][^\s@]*|ssh:\/\/([\w.-]+@)?[A-Za-z0-9]
 
 async function checkGithub(dir, sys, safe) {
   if (safe.closed) return { status: "limited", detail: CLOSED };
-  const remote = await sys.run("git", ["remote", "get-url", "origin"], { cwd: dir, ...safe.git });
-  const url = remote?.ok ? remote.out.trim().split("\n")[0] : "";
   const away = safe.read ? { cwd: dir } : safe.away;
+  const options = { cwd: dir, ...safe.git };
+  if (safe.localGit && !safe.read) {
+    if (!away) return { status: "limited", detail: NO_AWAY };
+    // Reading the origin locally must not write a trace into the unmarked checkout.
+    options.env = { ...options.env, ...safe.localGit.traceOff };
+  }
+  const remote = await sys.run("git", ["remote", "get-url", "origin"], options);
+  const url = remote?.ok ? remote.out.trim().split("\n")[0] : "";
   if (!away) return { status: "limited", detail: NO_AWAY };
   // `gh api rate_limit` is free and proves the API answers. `gh auth status` can fail while the API works (a proxied token).
   const api = await sys.run("gh", ["api", "rate_limit"], away);
@@ -181,14 +187,14 @@ export async function probe(dir, sys = realSys(), given = {}, { bases, recordLoc
     const hooksPath = temps.hooks ?? (sys.platform === "win32" ? null : "/dev/null");
     const hooks = hooksPath ? [`core.hooksPath=${hooksPath}`] : [];
     const safe = { read, away, path, localGit, hooks: read || Boolean(hooksPath),
-      closed: !read && !layout, unread: unread.count > 0, git: read ? {} : { config: localGit ? [] : hooks, env: path } };
+      closed: !read && !layout, unread: unread.count > 0, git: read ? {} : { config: hooks, env: path } };
     const loop = await sys.loopback();
     const go = goMod && await checkGo(dir, tool, sys, goMod, safe);
     const found = {
       repo: checkRepo(dir, tool, recordLocal),
       git: await checkGit(dir, tool, sys, safe),
       registry: await checkRegistry(dir, tool, sys, pm, safe),
-      github: await checkGithub(dir, read ? sys : localGit?.sys ?? sys, safe),
+      github: await checkGithub(dir, sys, safe),
       loopback: loop.ok ? { status: "ok", detail: loop.detail } : { status: "blocked", detail: `can't listen on 127.0.0.1: ${loop.detail}`, ladder: ladder("loopback", tool) },
       browser: await checkBrowser(dir, tool, sys, pkg, pm, safe),
       versions: await checkVersions(dir, tool, sys, pkg, manager, safe),
@@ -228,12 +234,11 @@ export async function main(argv, { sys = realSys(), log = console.log, bases } =
   const recordLocal = flags.has("--record-local");
   if (recordLocal && flags.has("--record")) return log("Choose one of --record or --record-local."), 2;
   dir = resolve(dir);
-  // Windows: batch ACL checks before the probes (#246), and include new cache folders as they appear.
-  const refreshAcls = sys.platform === "win32" ? (folders = []) => {
+  // Windows: batch ACL checks before the probes (#246). Local cache checks use their own snapshot.
+  if (sys.platform === "win32") {
     const scratch = recordLocal && bases ? bases : tempBases("win32");
-    loadWinAcls(aclPaths(dir, sys.env, [...scratch, ...folders]), sys.winAcls);
-  } : undefined;
-  refreshAcls?.();
+    loadWinAcls(aclPaths(dir, sys.env, scratch), sys.winAcls);
+  }
   if (flags.has("--mark-read")) {
     // Only the .git next to dir: a folder under a bigger repo (a home-folder repo, say) never marks that repo.
     const marked = markRead(dir, { atomic: recordLocal });
@@ -244,7 +249,7 @@ export async function main(argv, { sys = realSys(), log = console.log, bases } =
     return log(`${what} Run it in the repo's top folder, after \`git init\` if there's none, in a folder only you can write.`), 1;
   }
   const statePath = join(dir, "docs", "state.md");
-  const local = recordLocal ? localRecord(dir, { home: sys.home, platform: sys.platform, refreshAcls, macAcls: sys.macAcls }) : null;
+  const local = recordLocal ? localRecord(dir, { home: sys.home, platform: sys.platform, winAclReader: sys.winAcls, macAcls: sys.macAcls }) : null;
   const state = existsSync(statePath) ? (local ? "" : readFileSync(statePath, "utf8")) : null;
 
   if (flags.has("--if-changed")) {

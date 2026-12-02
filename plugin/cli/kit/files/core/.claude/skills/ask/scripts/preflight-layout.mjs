@@ -97,16 +97,17 @@ function topOf(start) {
   }
 }
 
-/** The canonical checkout path and identity of its Git directory, including linked worktree admin directories. */
+/** The canonical probe and checkout paths and their identities, including the linked worktree's Git directory. */
 export function checkoutKey(dir) {
   try {
-    const top = topOf(realOf(dir));
+    const start = realOf(dir);
+    const top = topOf(start);
     const git = top && gitDirOf(top);
     if (!git) return null;
-    const stats = [top, git].map((path) => statSync(path, { bigint: true }));
+    const stats = [...new Set([start, top, git])].map((path) => statSync(path, { bigint: true }));
     if (stats.some(({ ino }) => ino === 0n)) return null;
     // Birth time also distinguishes recycled inode numbers on filesystems that report it.
-    return JSON.stringify([top, ...stats.map(({ dev, ino, birthtimeNs }) => `${dev}:${ino}:${birthtimeNs}`)]);
+    return JSON.stringify([start, top, ...stats.map(({ dev, ino, birthtimeNs }) => `${dev}:${ino}:${birthtimeNs}`)]);
   } catch (error) {
     if (error instanceof Unknown || error.code) return null;
     throw error;

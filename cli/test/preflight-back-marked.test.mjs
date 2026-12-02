@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { chmodSync, existsSync, realpathSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { realSys } from "../../.agents/skills/ask/scripts/preflight-sys.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 import { backSys, fixture } from "./preflight-back-fixture.mjs";
-import { HEALTHY, PLAYWRIGHT } from "./preflight-fakes.mjs";
+import { fakePowerShell, HEALTHY, PLAYWRIGHT } from "./preflight-fakes.mjs";
 
 // Feed a fake command's answer back through realSys's command lookup and launch.
 function childAnswer(answer) {
@@ -31,6 +31,31 @@ test("/back launches installed Playwright from the marked-read checkout", async 
   assert.equal(result.code, 0, result.output);
   assert.equal(JSON.parse(result.output).results.find(({ id }) => id === "browser").status, "ok");
   assert.ok(existsSync(join(dir, "loaded")), "Playwright loaded from the checkout");
+});
+
+test("AC-1195-5: a failed Windows cache ACL batch keeps npm in the marked checkout", async () => {
+  const { dir, cache, run } = fixture();
+  mkdirSync(cache, { recursive: true });
+  const descriptor = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    assert.equal((await run({ flags: ["--mark-read"] })).code, 0);
+    const readAcls = fakePowerShell();
+    let batches = 0;
+    const system = { ...backSys(), winAcls: (paths) => ++batches === 2 ? null : readAcls(paths) };
+    const result = await run({ flags: ["--record-local", "--if-changed", "--json"], system });
+    const report = JSON.parse(result.output);
+    assert.ok(batches >= 2, "the cache ACL request timed out");
+    assert.equal(result.code, 0, result.output);
+    assert.equal(report.read, true);
+    assert.equal(report.results.find(({ id }) => id === "registry").status, "ok");
+    assert.deepEqual(system.runs.filter(({ line }) => line.startsWith("npm ")), [
+      { line: "npm config get registry", cwd: dir },
+      { line: "npm view npm dist-tags.latest --prefer-online --fetch-retries=0 --fetch-timeout=10000", cwd: dir, timeout: 30000 },
+    ]);
+  } finally {
+    Object.defineProperty(process, "platform", descriptor);
+  }
 });
 
 test("/back warns when Actions is enabled on a marked-read checkout", async () => {
@@ -98,6 +123,34 @@ test("/back passes origin for an SSH remote through a Windows git.cmd shim", asy
   assert.equal(remote.line, "git ls-remote --heads origin");
   assert.equal(remote.cwd, dir);
   assert.equal(remote.env.GIT_SSH_COMMAND, env.GIT_SSH_COMMAND);
+});
+
+test("/back preserves GIT_SSH_COMMAND for an unmarked checkout's SSH origin", async () => {
+  const { root, dir, run } = fixture();
+  const bin = join(realpathSync.native(root), "bin");
+  put(bin, "git", "");
+  chmodSync(join(bin, "git"), 0o755);
+  const url = "git@github.com:acme/app.git";
+  const env = safeEnv({ PATH: bin, GIT_SSH_COMMAND: "fixture-ssh -F fixture-ssh-config" });
+  const fake = backSys({ env, answers: { ...HEALTHY, "git remote get-url origin": { ok: true, out: url } } });
+  const git = realSys({ platform: "linux", env, start(file, args, opts) {
+    assert.equal(file, join(bin, "git"));
+    assert.deepEqual(args, ["ls-remote", "--heads", url]);
+    assert.notEqual(opts.cwd, dir);
+    const ok = opts.env.GIT_SSH_COMMAND === env.GIT_SSH_COMMAND && opts.env.GIT_CONFIG_COUNT === undefined;
+    return childAnswer({ ok, out: ok ? "abc\trefs/heads/main" : "SSH transport unavailable" });
+  } });
+  const result = await run({ flags: ["--record-local", "--json"], system: {
+    ...fake,
+    run: (cmd, args, opts) => cmd === "git" && args[0] === "ls-remote" ? git.run(cmd, args, opts) : fake.run(cmd, args, opts),
+  } });
+  assert.equal(result.code, 0, result.output);
+  const report = JSON.parse(result.output);
+  assert.equal(report.read, false);
+  assert.equal(report.results.find(({ id }) => id === "github").status, "ok");
+  const write = fake.runs.find(({ line }) => line.startsWith("git branch "));
+  assert.equal(write.env.GIT_SSH_COMMAND, undefined);
+  assert.equal(write.env.GIT_CONFIG_KEY_0, "core.hooksPath");
 });
 
 test("/back skips Git ref writes when Git ignores the hooks override", async () => {

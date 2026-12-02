@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { checkoutKey, outsideOrUnread, repoLayout } from "./preflight-layout.mjs";
 
-import { notOwnFolder, othersCanSwapIn, othersCanWrite } from "./preflight-owner.mjs";
+import { notOwnFolder, othersCanSwapIn, othersCanWrite, readWinAcls } from "./preflight-owner.mjs";
 import { readRecord, recordLine } from "./preflight-output.mjs";
 import { above, macProblem, readAcls } from "./procs-path.mjs";
 import { realSys as registrySys } from "./procs-sys.mjs";
@@ -43,6 +43,7 @@ export function localGitProbes(sys, base) {
   };
   // A Git override can send refs or writable traces to a path outside Git's own metadata.
   const env = Object.fromEntries(Object.keys(sys.env).filter((key) => /^GIT_/i.test(key)).map((key) => [key, undefined]));
+  const traceOff = { GIT_TRACE2: "0", GIT_TRACE2_EVENT: "0", GIT_TRACE2_PERF: "0" };
   const gitSys = {
     ...sys,
     run(cmd, args, opts) {
@@ -51,13 +52,14 @@ export function localGitProbes(sys, base) {
       return sys.run(cmd, args, {
         ...opts,
         // Keep the verified path out of the plain arguments a Windows git.cmd shim accepts.
-        env: { ...env, GIT_TRACE2: "0", GIT_TRACE2_EVENT: "0", GIT_TRACE2_PERF: "0", ...opts.env,
+        env: { ...env, ...traceOff, ...opts.env,
           GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: folder.dir },
       });
     },
   };
   return {
     ready,
+    traceOff: { ...Object.fromEntries(Object.entries(env).filter(([key]) => /^GIT_TRACE/i.test(key))), ...traceOff },
     sys: gitSys,
     async verify(opts) {
       // Git before 2.31 can ignore the environment override and still succeed at writing a ref.
@@ -67,19 +69,22 @@ export function localGitProbes(sys, base) {
   };
 }
 
-function cacheFolder(home, layout, create, { platform, refreshAcls, macAcls }) {
+function cacheFolders(home, layout, create, { platform, winAclReader, macAcls }) {
+  let parent;
   try {
     let dir = realpathSync.native(home);
-    if (outsideOrUnread(dir, layout) !== true) return null;
-    const parent = join(dir, ".onrails");
-    const paths = [parent, join(parent, "preflight")];
-    refreshAcls?.([dir, ...paths]);
-    if (othersCanSwapIn(dir, { platform })) return null;
+    if (outsideOrUnread(dir, layout) !== true) return {};
+    const onrails = join(dir, ".onrails");
+    const paths = [onrails, join(onrails, "preflight")];
+    const homePaths = [...above(dir), dir];
+    const aclFolders = [...homePaths, ...paths];
+    const readCacheAcls = () => platform === "win32" ? readWinAcls(aclFolders, winAclReader) : undefined;
+    let winAcls = readCacheAcls();
+    if (othersCanSwapIn(dir, { platform, winAcls })) return {};
     const mac = platform === "darwin" && { platform, macAcls: macAcls ?? registrySys({ platform }).macAcls };
     if (mac) {
-      const homePaths = [...above(dir), dir];
-      readAcls(mac, [...homePaths, ...paths]);
-      if (homePaths.some((path) => macProblem(mac, path))) return null;
+      readAcls(mac, aclFolders);
+      if (homePaths.some((path) => macProblem(mac, path))) return {};
     }
     let stat = entry(dir);
     for (const child of paths) {
@@ -89,20 +94,21 @@ function cacheFolder(home, layout, create, { platform, refreshAcls, macAcls }) {
           if (error.code !== "EEXIST") throw error;
         }
         next = entry(child);
-        refreshAcls?.([home, ...paths]);
+        winAcls = readCacheAcls();
       }
       // Use only real directories and refuse paths into any checkout of this repository.
-      if (!next?.isDirectory() || realpathSync.native(child) !== child || outsideOrUnread(child, layout) !== true) return null;
+      if (!next?.isDirectory() || realpathSync.native(child) !== child || outsideOrUnread(child, layout) !== true) break;
       // On path-based I/O, a shared parent could redirect a record before the open.
-      if (platform === "win32" ? othersCanWrite(child, { platform })
-        : next.uid !== BigInt(process.getuid?.() ?? -1) || (next.mode & 0o022n) || (mac && macProblem(mac, child))) return null;
+      if (platform === "win32" ? othersCanWrite(child, { platform, winAcls })
+        : next.uid !== BigInt(process.getuid?.() ?? -1) || (next.mode & 0o022n) || (mac && macProblem(mac, child))) break;
       dir = child;
       stat = next;
+      if (child === onrails) parent = { dir, stat };
     }
-    return { dir, stat };
+    return { parent, folder: dir === paths[1] ? { dir, stat } : null };
   } catch {
     // Missing or inaccessible storage is a cache miss.
-    return null;
+    return { parent };
   }
 }
 
@@ -214,22 +220,24 @@ function retireLine(folder, path, name) {
 export const fingerprint = (parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 12);
 
 /** Opens the local record for this invocation. Cache I/O failure leaves preflight usable. */
-export function localRecord(dir, { home = homedir(), platform = process.platform, refreshAcls, macAcls } = {}) {
+export function localRecord(dir, { home = homedir(), platform = process.platform, winAclReader, macAcls } = {}) {
   const layout = repoLayout(dir);
   const key = layout && checkoutKey(dir);
   const name = key && createHash("sha256").update(key).digest("hex") + ".json";
-  const ownership = { platform, refreshAcls, macAcls };
+  const invalid = `${name}.invalid`;
+  const ownership = { platform, winAclReader, macAcls };
   return {
     read() {
       if (!name || checkoutKey(dir) !== key) return null;
-      const folder = cacheFolder(home, layout, false, ownership);
+      const { parent, folder } = cacheFolders(home, layout, false, ownership);
       const line = withFolder(folder, platform, (path) => {
         // A directory that cannot retire an entry is ineligible to supply a hit.
         accessSync(path, constants.W_OK);
         const text = readLine(join(path, name));
         return sameFolder(folder) ? text : "";
       });
-      if (!line || checkoutKey(dir) !== key) return null;
+      const reusable = line && withFolder(parent, platform, (path) => !entry(join(path, invalid)) && sameFolder(parent));
+      if (!reusable || !sameFolder(folder) || checkoutKey(dir) !== key) return null;
       try {
         const record = JSON.parse(line);
         return record?.version === VERSION && record.gitWriteVerified === true && typeof record.environment === "string"
@@ -245,17 +253,17 @@ export function localRecord(dir, { home = homedir(), platform = process.platform
       try {
         // The probes can take a while. Recheck where the cache points before writing.
         const current = name && checkoutKey(dir) === key && repoLayout(dir);
-        const folder = current && cacheFolder(home, current, !discard, ownership);
-        const updated = withFolder(folder, platform, (path) => {
-          if (discard) return retireLine(folder, path, name);
-          try {
-            if (writeLine(folder, path, name, line)) return true;
-          } catch {
-            // If a failure can't be recorded, try retiring the old record instead.
-          }
-          return report.ok || retireLine(folder, path, name);
-        });
-        if (folder && !updated) {
+        if (!current) return;
+        const { parent, folder } = cacheFolders(home, current, !discard, ownership);
+        if (!discard && withFolder(folder, platform, (path) => writeLine(folder, path, name, line))) {
+          withFolder(parent, platform, (path) => retireLine(parent, path, invalid));
+          return;
+        }
+        if (!discard && report.ok) return;
+        if (withFolder(folder, platform, (path) => retireLine(folder, path, name))) return;
+        // The parent can still invalidate an old pass when the record and its folder are read-only.
+        const marked = withFolder(parent, platform, (path) => writeLine(parent, path, invalid, "invalid\n"));
+        if (folder || (parent && !marked)) {
           report.warnings.push("Could not remove the previous local preflight record. Check permissions for ~/.onrails/preflight.");
         }
       } catch {
