@@ -33,18 +33,24 @@ test("AC-1134-2: WHEN the session list can't be read, is malformed or names no c
   assert.deepEqual(run([]), unknown, "no list given");
   assert.deepEqual(check("not json"), unknown, "not JSON");
   assert.deepEqual(check('{"role":"coordinator","status":"running"}'), unknown, "not an array");
-  assert.deepEqual(check(Buffer.from([0x5b, 0xff, 0x5d])), unknown, "invalid UTF-8");
-  assert.deepEqual(check(list({ role: "", status: "running" })), unknown, "blank role");
-  assert.deepEqual(check(list({ role: "coordinator", status: "  " })), unknown, "blank status");
+  // A running coordinator sits in each malformed list, so only the validation can make it `unknown`.
+  const running = '{"role":"coordinator","status":"running"}';
+  assert.deepEqual(check(Buffer.concat([Buffer.from(`[${running},{"role":"builder","status":"idle","x":"`), Buffer.from([0xff]), Buffer.from('"}]')])), unknown, "invalid UTF-8");
+  assert.deepEqual(check(`[${running},{"role":"","status":"idle"}]`), unknown, "blank role");
+  assert.deepEqual(check(`[${running},{"role":"builder","status":"  "}]`), unknown, "blank status");
   assert.deepEqual(check(list({ role: "builder", status: "running" })), unknown, "no coordinator");
   assert.deepEqual(check(list({ role: "coordinator", status: "idle" })), unknown, "coordinator not running");
   assert.deepEqual(check("[]"), unknown, "empty list");
-  assert.deepEqual(check(list({ role: "builder", status: "running" }, { role: 3, status: "x" })), unknown, "one bad entry");
+  assert.deepEqual(check(`[${running},{"role":3,"status":null}]`), unknown, "one bad entry");
+  assert.deepEqual(check(`[${running},null]`), unknown, "a null entry");
 });
 
 test("AC-1134-2: /back on Full starts the loop when nothing is known to run, and says it could not list sessions", () => {
-  assert.match(BACK, /unknown[^\n]*could not list sessions|could not list sessions[^\n]*unknown/i);
-  assert.match(BACK, /loop-status\.mjs/);
+  const step10 = BACK.split("\n").find((l) => l.startsWith("10. **On Full, start the loop again.**"));
+  assert.ok(step10, "step 10 exists");
+  assert.match(step10, /`unknown` counts as no loop here, as before: say once that you could not list sessions, and go on\. Add \*"Loop restarted"\*/);
+  assert.match(step10, /Start `coordinate` now, as the last thing `\/back` does/);
+  assert.doesNotMatch(step10, /unknown[^.]*(?:do not|don't|never) start/i);
 });
 
 test("AC-1134-3: WHEN /back's steps run in separate shells THEN the list's absolute path is passed explicitly", () => {
