@@ -28,9 +28,12 @@ function inFlightArgument(inFlight, repoLabels, candidateLabels) {
   const hasDispatchLane = (labels) => labels.some((label) => lanes.includes(label));
   let listed = inFlight;
   if (hasDispatchLane(repoLabels)) {
-    assert.ok(rule.includes("When the repo has any dispatch-lane label, keep only issues with the candidate's dispatch-lane label and issues with no dispatch-lane label."), "step 2 must specify which issues the lane filter keeps");
+    const filter = rule.match(/When the repo has any dispatch-lane label( and the candidate has a dispatch-lane label)?, keep only issues with the candidate's dispatch-lane label and issues with no dispatch-lane label\./);
+    assert.ok(filter, "step 2 must specify which issues the lane filter keeps");
     const lane = candidateLabels.find((label) => lanes.includes(label));
-    listed = inFlight.filter(({ labels }) => labels.includes(lane) || !hasDispatchLane(labels));
+    if (!filter[1] || lane) {
+      listed = inFlight.filter(({ labels }) => labels.includes(lane) || !hasDispatchLane(labels));
+    }
   } else {
     assert.ok(rule.includes("When the repo has no dispatch-lane labels, keep the full list."), "step 2 must specify the full list for repos without dispatch lanes");
   }
@@ -59,6 +62,11 @@ test("AC-RULE-2: a repo without lanes checks every claim and earlier pick", () =
   ];
   assert.equal(inFlightArgument(noLanes, riskLabels, ["lane:risky"]), "--in-flight 11,12,13,14");
   assert.equal(inFlightArgument([], [], []), '--in-flight ""');
+});
+
+test("AC-RULE-2: a candidate without a dispatch lane checks every claim", () => {
+  const repoLabels = [...dispatchLanes, "lane:normal"];
+  assert.equal(inFlightArgument([issues[2], unlabelled], repoLabels, ["lane:normal"]), "--in-flight 13,14");
 });
 
 test("AC-RULE-3: a claim without a lane counts for every lane", () => {
