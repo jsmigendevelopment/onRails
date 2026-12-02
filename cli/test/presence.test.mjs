@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { basename, dirname, join } from "node:path";
 import { spawnSync } from "./child.mjs";
 import { fileURLToPath } from "node:url";
+import { mkdirSync, symlinkSync } from "node:fs";
 import { put, read, safeEnv, tmp } from "./helpers.mjs";
 
 const WORKLOG = fileURLToPath(new URL("../../.agents/skills/afk/scripts/worklog.mjs", import.meta.url));
@@ -134,4 +135,45 @@ test("AC-1175-2: presence back records the return after an away", () => {
   const saved = JSON.parse(read(home, ".onrails/presence.json"));
   assert.equal(saved.status, "here");
   assert.equal(saved.returnedAt, back.returnedAt);
+});
+
+// Runs `worklog.mjs active` in a project with the worklog on; returns the home folder and the result.
+function activeIn(home) {
+  const cwd = tmp();
+  put(cwd, "docs/profile.toml", "[worklog]\nenabled = true\n");
+  const env = safeEnv({
+    HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: "", GIT_CEILING_DIRECTORIES: dirname(cwd),
+    GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined, GIT_COMMON_DIR: undefined,
+  });
+  const r = spawnSync(process.execPath, [WORKLOG, "active"], { cwd, env, encoding: "utf8" });
+  assert.ifError(r.error);
+  return { cwd, r };
+}
+
+test("AC-1191-1: a worklog file linked to presence.json is never written, and active exits 0 with a warning", { skip: process.platform === "win32" ? "symlinks need privileges" : false }, () => {
+  const home = tmp();
+  const cwd = tmp();
+  put(home, ".onrails/presence.json", JSON.stringify({ status: "away", since: hoursAgo(1), openEnded: true }) + "\n");
+  const before = read(home, ".onrails/presence.json");
+  mkdirSync(join(home, ".onrails/worklog"), { recursive: true });
+  symlinkSync(join(home, ".onrails/presence.json"), join(home, ".onrails/worklog", `${basename(cwd)}.jsonl`));
+  put(cwd, "docs/profile.toml", "[worklog]\nenabled = true\n");
+  const env = safeEnv({
+    HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: "", GIT_CEILING_DIRECTORIES: dirname(cwd),
+    GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined, GIT_COMMON_DIR: undefined,
+  });
+  const r = spawnSync(process.execPath, [WORKLOG, "active"], { cwd, env, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(read(home, ".onrails/presence.json"), before);
+  assert.match(r.stderr, /^worklog: not writing, .* is a link\n$/);
+});
+
+test("AC-1191-2: a regular worklog file gets the heartbeat appended as before (a guard: passes on main too)", () => {
+  const home = tmp();
+  const { cwd, r } = activeIn(home);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, "");
+  const lines = read(home, `.onrails/worklog/${basename(cwd)}.jsonl`).trim().split("\n");
+  assert.equal(lines.length, 1);
+  assert.equal(JSON.parse(lines[0]).event, "active");
 });

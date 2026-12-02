@@ -2,7 +2,7 @@
 // and local git only. Every fixture is a made-up project in a temp folder, with a made-up home folder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
@@ -271,6 +271,108 @@ test("denySet: the home folder's profile is read through a link to a dotfiles fo
   fs.symlinkSync("/dev/zero", join(devHome, ".onrails/profile.toml"));
   const { opened } = watchOpens(["/dev/zero"], () => denySet(project, { home: devHome }));
   assert.deepEqual(opened, []);
+});
+
+// A home folder whose .onrails/profile.toml links to dir/name/profile.toml, which holds a made-up [me] name (#1128).
+function linkedHome(dir, name) {
+  put(dir, `${name}/profile.toml`, `[me]\nname = "Ines Corvo"\ngithub_owner = "corvo-lab"\n`);
+  const home = tmp("onrails-home-");
+  fs.mkdirSync(join(home, ".onrails"));
+  fs.symlinkSync(join(dir, name, "profile.toml"), join(home, ".onrails/profile.toml"));
+  return { home, target: join(dir, name, "profile.toml") };
+}
+
+test("AC-1128-1: WHEN ~/.onrails/profile.toml links to a file inside a protected folder THEN it is not opened and the scan still runs without it", unixLinks, () => {
+  const project = repo({ "docs/vision.md": "# Pebble\n" });
+  const homes = [".env.d", ".envrc.d", "prod.env", "config.env.production", ".ENV.d"].map((name) => linkedHome(tmp("onrails-secret-"), name));
+  // A chain: the profile links into a dotfiles folder whose file links on into .env.d.
+  const chain = linkedHome(tmp("onrails-secret-"), ".env.d");
+  const dotfiles = tmp("onrails-dotfiles-");
+  fs.symlinkSync(chain.target, join(dotfiles, "profile.toml"));
+  fs.rmSync(join(chain.home, ".onrails/profile.toml"));
+  fs.symlinkSync(join(dotfiles, "profile.toml"), join(chain.home, ".onrails/profile.toml"));
+  // The whole onRails folder links into a protected folder, with a plain profile.toml inside.
+  const outer = tmp("onrails-secret-");
+  put(outer, ".env.d/onrails/profile.toml", `[me]\nname = "Ines Corvo"\n`);
+  const folderHome = tmp("onrails-home-");
+  fs.symlinkSync(join(outer, ".env.d/onrails"), join(folderHome, ".onrails"));
+  const cases = [...homes, chain, { home: folderHome, target: join(outer, ".env.d/onrails/profile.toml") }];
+  for (const { home, target } of cases) {
+    const { set, opened } = watchOpens([target], () => denySet(project, { home }));
+    assert.deepEqual(opened, [], target);
+    assert.equal(kindOf(set, "corvo"), null, target);
+    assert.equal(kindOf(set, "pebble"), "docs", target);
+  }
+});
+
+test("#1128 review: WHEN the home folder sits under a folder named like .env THEN its plain profile's [me] names are still denied, and a link into ~/.env.d/ is still refused", unixLinks, () => {
+  const project = repo({ "docs/vision.md": "# Pebble\n" });
+  const home = join(tmp("onrails-under-"), "x.env", "home");
+  put(home, ".onrails/profile.toml", `[me]\nname = "Ines Corvo"\ngithub_owner = "corvo-lab"\n`);
+  for (const term of ["ines", "corvo", "corvo-lab"]) assert.equal(kindOf(denySet(project, { home }), term), "profile", term);
+  const linked = join(tmp("onrails-under-"), "x.env", "home");
+  const { target } = linkedHome(linked, ".env.d");
+  fs.rmSync(join(linked, ".onrails"), { recursive: true, force: true });
+  fs.mkdirSync(join(linked, ".onrails"));
+  fs.symlinkSync(target, join(linked, ".onrails/profile.toml"));
+  const { set, opened } = watchOpens([target], () => denySet(project, { home: linked }));
+  assert.deepEqual(opened, []);
+  assert.equal(kindOf(set, "corvo"), null);
+  assert.equal(kindOf(set, "pebble"), "docs");
+});
+
+// Runs build with fs[name] replaced by wrap(real), and puts it back after.
+function withFs(name, wrap, build) {
+  const real = fs[name];
+  fs[name] = wrap(real);
+  syncBuiltinESMExports();
+  try {
+    return build();
+  } finally {
+    fs[name] = real;
+    syncBuiltinESMExports();
+  }
+}
+
+test("#1128 review: WHEN a folder on the profile's path is swapped for a link into .env.d/ after the check THEN the file inside it is never read", unixLinks, () => {
+  const project = repo({ "docs/vision.md": "# Pebble\n" });
+  // With /proc (Linux) and without it (the device and inode check elsewhere).
+  for (const noProc of [false, true]) {
+    const base = fs.realpathSync(tmp("onrails-race-"));
+    put(base, "dotfiles/onrails/profile.toml", `[me]\nname = "Ines Corvo"\n`);
+    put(base, ".env.d/profile.toml", `[me]\nname = "Secret Pell"\n`);
+    const home = tmp("onrails-home-");
+    fs.mkdirSync(join(home, ".onrails"));
+    const named = join(base, "dotfiles/onrails/profile.toml");
+    fs.symlinkSync(named, join(home, ".onrails/profile.toml"));
+    // lstat runs between the path check and the open: swap the folder there, once.
+    let swapped = false;
+    const swap = (lstat) => (path, ...rest) => {
+      if (!swapped && path === named) {
+        swapped = true;
+        fs.renameSync(join(base, "dotfiles/onrails"), join(base, "dotfiles/onrails-old"));
+        fs.symlinkSync(join(base, ".env.d"), join(base, "dotfiles/onrails"));
+      }
+      return lstat(path, ...rest);
+    };
+    const noLink = (readlink) => (path, ...rest) => {
+      if (noProc && String(path).startsWith("/proc/self/fd/")) throw Object.assign(new Error("no /proc"), { code: "ENOENT" });
+      return readlink(path, ...rest);
+    };
+    const set = withFs("readlinkSync", noLink, () => withFs("lstatSync", swap, () => denySet(project, { home })));
+    assert.ok(swapped, "the swap ran");
+    for (const term of ["secret", "pell"]) assert.equal(kindOf(set, term), null, `${noProc ? "no /proc" : "/proc"}: ${term}`);
+    assert.equal(kindOf(set, "pebble"), "docs");
+  }
+});
+
+test("AC-1128-2: WHEN it links to an ordinary file in a dotfiles folder THEN its [me] names are still denied", unixLinks, () => {
+  const project = repo({ "a.txt": "x\n" });
+  for (const name of ["dotfiles/onrails", ".dotfiles/.environment", "env-tools", "envoy.d"]) {
+    const { home } = linkedHome(tmp("onrails-dotfiles-"), name);
+    const set = denySet(project, { home });
+    for (const term of ["ines", "corvo", "corvo-lab"]) assert.equal(kindOf(set, term), "profile", `${name}: ${term}`);
+  }
 });
 
 test("denySet: a tracked link to a device is skipped at once and never opened", unixLinks, () => {
