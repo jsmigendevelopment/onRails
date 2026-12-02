@@ -22,7 +22,7 @@ Copy `templates/post-outline.md` and fill it: the promise, two or three title an
 - **Below Full,** the person approves the opener: show them the pairs, with your pick first, as a ⏳ decision through `ask`. Below Full, write `approved_by: person` only after they say yes, with the revision they saw. Your own pick, or a brief that only describes the post, is not their approval.
 - **On Full,** take your pick, write `approved_by: AI pick, not reviewed`, and list the opener in the next batched FYI.
 
-Then run `node .agents/skills/writing-for-people/scripts/check-outline.mjs ready <outline>` from the project root, before any section is assigned. It names each missing field, a research file that is missing or outside the project, and, below Full, an AI pick that still needs the person's approval. For private work, add `--library-checkout <verified checkout>` to `ready` and keep the outline and dossier out of the project. Use public sources in project briefs. Keep private FYIs to the plain recommendation. Keep the library name, paths and links in the library workflow.
+Then run `node .agents/skills/writing-for-people/scripts/check-outline.mjs ready <outline>` from the project root, before any section is assigned. It names each missing field, a research file that is missing or outside the project, and, below Full, an AI pick that still needs the person's approval. For private work, add `--library-checkout <verified checkout>` to `ready` and keep the outline and dossier out of the project. Use public sources in project briefs. Keep private FYIs to the plain recommendation. Keep the library name, paths and links inside the library and its steps.
 
 **Done when** `check-outline.mjs ready` exits 0 on the outline revision the briefs will cite.
 
