@@ -96,6 +96,22 @@ test("AC-1325-8: WHEN a raw HTML line sits outside a code fence THEN the check f
   }
 });
 
+test("AC-1325-8: WHEN a line only resembles the generated record THEN it is refused as raw HTML", () => {
+  const record = footer().trim();
+  const nearMisses = [
+    "<!-- onrails-review x -->",
+    `${record} text`,
+    ` ${record}`,
+    `${record.slice(0, -4)} --> <div> -->`,
+    `<!-- onrails-insights a --> <div> <!-- onrails-insights b -->`,
+  ];
+  for (const line of nearMisses) {
+    const lines = [header("pass"), block([]), line, footer()].join("\n").split("\n");
+    fails(check(lines.join("\n")), new RegExp(`line ${lines.indexOf(line) + 1}: raw HTML`));
+  }
+  passes(check([header("pass"), block([]), footer()].join("\n")));
+});
+
 test("AC-1325-8: WHEN the same HTML sits in a code fence or inline code THEN the check passes", () => {
   for (const html of HTML_FORMS) {
     const fenced = ["```text", "Intro", html, "```", "~~~", html, "~~~"].join("\n");

@@ -16,7 +16,8 @@ const INSIGHTS_COMMENT = /<!-- onrails-insights [^\r\n]*? -->/g;
 // Fail closed, without emulating CommonMark: raw HTML could hide or fake part of the review (#1325).
 // The only HTML line allowed is a whole-line generated record, which the footer check then parses.
 const RAW_HTML = /^\s*(?:<\/?[a-z]|<!|<\?)/i;
-const RECORD_LINE = new RegExp(`^${INSIGHTS_COMMENT.source}$`);
+// Exactly one record on the line: its body can't close the comment, so no HTML can follow it.
+const RECORD_LINE = /^<!-- onrails-insights (?:(?!-->)[^\r\n])* -->$/;
 
 function readDraft() {
   const buffer = Buffer.allocUnsafe(MAX_BYTES + 1);
