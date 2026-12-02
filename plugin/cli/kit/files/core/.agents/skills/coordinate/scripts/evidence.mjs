@@ -1,0 +1,320 @@
+#!/usr/bin/env node
+// Evidence records for a builder's claimed checks (#1349). Tripwire, not proof: agents share the owner's login, so a
+// record can't show which process wrote it. The gate still re-runs every check; this catches a false claim.
+//   evidence.mjs run --issue <n> [--artifact <path>]... -- <command>
+//     Refuses (exit 2) on a dirty worktree, so the result belongs to HEAD. Runs the command itself, measures its exit
+//     code and seconds, hashes each artifact (SHA-256) after it ends, and appends one JSON line to
+//     docs/evidence/<n>/<sha>.jsonl. Its own exit code is the command's. Prints the `Checks:` line to paste.
+//   evidence.mjs verify <pr> --repo <owner>/<name> --sha <head> [--body-file <file>] [--dir <git dir>]
+//     Reads the `Checks:` list of the pull request body (one command per `-` line, ended by a blank line). Each claim
+//     needs a record with exit code 0 at a commit on the branch, with only evidence files changed since, and each
+//     declared artifact must hash the same at the head. Reads git objects only: nothing is checked out or run.
+//     Exit 0: verified. 1: a claim with no record, a failing record, a bad hash, code changed after the record, or a
+//     record line that can't be read: each is named. 2: a usage or API error.
+//   evidence.mjs mismatch --gate <record file> --sha <head> [--dir <git dir>]
+//     For `coordinate` 6.1: the gate's own run of a command failed. Exit 1 and `send_back=claim-mismatch` when a
+//     valid record says that command exited 0. Exit 0: no mismatch.
+// --body-file reads the body from a file instead of GitHub (tests, and a gate that already has it).
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { constants } from "node:os";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { gh } from "./agent-files.mjs";
+import { git } from "./pr-size-trust.mjs";
+
+const VERSION = 1;
+const SHA = /^[0-9a-f]{40}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
+// The only files that may change between a record's commit and the head: no code can hide under docs/evidence/.
+const EVIDENCE = /^docs\/evidence\/(\d+)\/([0-9a-f]{40})\.jsonl$/;
+const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+const HAS_CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+const UNSAFE_ENV = /TOKEN|SECRET|PASSWORD|API_KEY|^GIT_|^GH_|^GITHUB_/i;
+const FILE_MODES = new Set(["100644", "100755"]);
+const SHOWN_FILES = 5;
+
+class Usage extends Error {}
+const shown = (text) => String(text).replace(CONTROL, "?");
+const norm = (command) => command.trim().replace(/\s+/g, " ");
+const quote = (arg) => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`);
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+
+function flags(argv, names, multi = []) {
+  const out = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (!names.includes(a)) {
+      if (a.startsWith("--")) throw new Usage(`unknown option ${a}`);
+      out._.push(a);
+      continue;
+    }
+    if (argv[i + 1] === undefined) throw new Usage(`${a} needs a value`);
+    const value = argv[++i];
+    if (multi.includes(a)) (out[a] ??= []).push(value);
+    else if (out[a] !== undefined) throw new Usage(`${a} given twice`);
+    else out[a] = value;
+  }
+  return out;
+}
+
+/** Paths git reports as changed (including both sides of a rename), except `ok`. -z, so no path is ever unquoted. */
+function dirtyPaths(cwd, ok) {
+  const parts = git(["status", "--porcelain=v1", "-z", "--untracked-files=all"], { cwd }).split("\0");
+  const paths = [];
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i].length < 4) continue;
+    paths.push(parts[i].slice(3));
+    if (/[RC]/.test(parts[i].slice(0, 2))) paths.push(parts[++i]);
+  }
+  return paths.filter((p) => !EVIDENCE.test(p) && !ok.has(p));
+}
+
+/** One artifact's SHA-256, from a regular file inside the worktree (never a link, or a path through one). */
+function artifactHash(root, path) {
+  if (isAbsolute(path) || path.split(/[\\/]/).includes("..") || path.includes("\0")) throw new Usage(`--artifact ${shown(path)}: must be a path inside the repository`);
+  const file = resolve(root, path);
+  let real;
+  try {
+    real = realpathSync(file);
+    if (!lstatSync(file).isFile() || relative(realpathSync(root), real) !== relative(root, file)) throw new Error();
+  } catch {
+    throw new Usage(`--artifact ${shown(path)}: not a regular file inside the repository after the command ended`);
+  }
+  return sha256(readFileSync(real));
+}
+
+function run(argv) {
+  const at = argv.indexOf("--");
+  const args = at < 0 ? [] : argv.slice(at + 1);
+  if (args.length === 0) throw new Usage("usage: evidence.mjs run --issue <n> [--artifact <path>]... -- <command>");
+  const opts = flags(argv.slice(0, at), ["--issue", "--artifact"], ["--artifact"]);
+  if (!/^[1-9]\d{0,9}$/.test(opts["--issue"] ?? "") || opts._.length) throw new Usage("--issue <n>: the issue number is required");
+  const command = norm(args.length === 1 ? args[0] : args.map(quote).join(" "));
+  if (HAS_CONTROL.test(command) || command.length > 1000) throw new Usage("the command must be one line of at most 1000 characters, with no control character");
+  const root = realpathSync(git(["rev-parse", "--show-toplevel"], { cwd: process.cwd() }).trim());
+  const sha = git(["rev-parse", "HEAD"], { cwd: root }).trim();
+  const dirty = dirtyPaths(root, new Set());
+  if (dirty.length) throw new Usage(`the worktree has uncommitted changes, so the result would not belong to HEAD: ${shown(dirty.slice(0, SHOWN_FILES).join(", "))}. Commit them first.`);
+  const started = process.hrtime.bigint();
+  const ran = spawnSync(args.length === 1 ? args[0] : command, { shell: true, cwd: root, stdio: "inherit" });
+  const seconds = Number(process.hrtime.bigint() - started) / 1e9;
+  if (ran.error) throw new Usage(`couldn't run the command: ${shown(ran.error.message)}`);
+  const exit = ran.status ?? 128 + (constants.signals[ran.signal] ?? 0);
+  const artifacts = Object.fromEntries((opts["--artifact"] ?? []).map((p) => [p.replace(/\\/g, "/"), artifactHash(root, p)]));
+  const moved = dirtyPaths(root, new Set(Object.keys(artifacts)));
+  if (moved.length || git(["rev-parse", "HEAD"], { cwd: root }).trim() !== sha) {
+    throw new Usage(`the command changed the worktree, so its result is not for ${sha.slice(0, 12)}: ${shown(moved.slice(0, SHOWN_FILES).join(", "))}. No record was written.`);
+  }
+  const dir = join(root, "docs", "evidence", opts["--issue"]);
+  mkdirSync(dir, { recursive: true });
+  const record = { v: VERSION, issue: Number(opts["--issue"]), command, exit_code: exit, seconds: Math.round(seconds * 1000) / 1000, sha, artifacts, at: new Date(process.env.ONRAILS_NOW || Date.now()).toISOString(), tool: `evidence.mjs ${VERSION}` };
+  appendFileSync(join(dir, `${sha}.jsonl`), `${JSON.stringify(record)}\n`);
+  console.log(`Recorded exit ${exit} in docs/evidence/${opts["--issue"]}/${sha}.jsonl\nChecks line: ${command}`);
+  return exit;
+}
+
+/** The `Checks:` commands of a pull request body: `-` or `*` items right under a `Checks:` line, to the first other line.
+ * HTML comments and fenced code are dropped first: the reader never sees a claim made there. */
+export function claims(body) {
+  const lines = body.replace(/<!--[\s\S]*?(?:-->|$)/g, "").split(/\r?\n/);
+  const found = [];
+  let fence = null;
+  let inList = false;
+  for (const line of lines) {
+    const f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      if (f && f[1][0] === fence[0] && f[1].length >= fence.length) fence = null;
+      continue;
+    }
+    if (f) {
+      fence = f[1];
+      inList = false;
+    } else if (/^\s*(?:[-*]\s+)?(?:\*\*)?Checks:(?:\*\*)?\s*$/i.test(line)) inList = true;
+    else if (inList && /^\s*[-*]\s+\S/.test(line)) {
+      const item = line.replace(/^\s*[-*]\s+/, "").trim();
+      found.push(norm(/^`([^`]+)`$/.exec(item)?.[1] ?? item));
+    } else inList = false;
+  }
+  return [...new Set(found)];
+}
+
+const gitEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !UNSAFE_ENV.test(k)));
+const ancestors = new Map();
+const onBranch = (dir, sha, head) => {
+  const key = `${dir}\0${sha}\0${head}`;
+  if (!ancestors.has(key)) {
+    try {
+      git(["merge-base", "--is-ancestor", sha, head], { cwd: dir });
+      ancestors.set(key, true);
+    } catch {
+      ancestors.set(key, false);
+    }
+  }
+  return ancestors.get(key);
+};
+/** Files that differ between `sha` and the head and are not evidence files. */
+const codeChanged = (dir, sha, head) => git(["diff", "--name-only", "-z", "--no-renames", sha, head], { cwd: dir }).split("\0").filter((p) => p && !EVIDENCE.test(p));
+
+/** The bytes of a regular file at the head, or null (missing, a link or a folder). */
+function blobAt(dir, head, path) {
+  const out = git(["ls-tree", "-z", head, "--", path], { cwd: dir }).split("\0").filter(Boolean);
+  const m = out.map((e) => /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]*)$/.exec(e)).find((x) => x?.[4] === path);
+  if (!m || m[2] !== "blob" || !FILE_MODES.has(m[1])) return null;
+  const r = spawnSync("git", ["-C", dir, "cat-file", "blob", m[3]], { env: gitEnv(), maxBuffer: 256 * 1024 * 1024 });
+  return r.status === 0 ? r.stdout : null;
+}
+
+const badArtifactPath = (p) => typeof p !== "string" || !p || isAbsolute(p) || p.includes("\0") || p.split("/").includes("..");
+/** Why a parsed record line is unusable, or null. */
+function shapeProblem(r, file) {
+  const [, issue, sha] = EVIDENCE.exec(file);
+  if (!r || typeof r !== "object" || Array.isArray(r)) return "not a JSON object";
+  if (typeof r.command !== "string" || !r.command) return "command: must be text";
+  if (!Number.isInteger(r.exit_code)) return "exit_code: must be a whole number";
+  if (r.sha !== sha) return `sha: must be ${sha}, the commit in the file name`;
+  if (r.issue !== Number(issue)) return `issue: must be ${issue}, the folder's number`;
+  const art = r.artifacts ?? {};
+  if (typeof art !== "object" || Array.isArray(art) || Object.entries(art).some(([p, h]) => badArtifactPath(p) || !HEX64.test(h))) return "artifacts: must map paths to SHA-256 hashes";
+  return null;
+}
+
+/** Every record line under docs/evidence/ at the head, and the lines or files it can't use. */
+function loadRecords(dir, head) {
+  const records = [];
+  const problems = [];
+  const entries = git(["ls-tree", "-r", "-z", head, "--", "docs/evidence"], { cwd: dir }).split("\0").filter(Boolean);
+  for (const entry of entries) {
+    const m = /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]*)$/.exec(entry);
+    if (!m) continue;
+    const [, mode, , oid, file] = m;
+    if (!EVIDENCE.test(file)) {
+      problems.push(`${shown(file)}: not an evidence file (only docs/evidence/<issue>/<sha>.jsonl is allowed there)`);
+      continue;
+    }
+    if (!FILE_MODES.has(mode)) {
+      problems.push(`${file}: not a regular file`);
+      continue;
+    }
+    git(["cat-file", "blob", oid], { cwd: dir }).split("\n").forEach((text, i) => {
+      if (!text.trim()) return;
+      let r;
+      try {
+        r = JSON.parse(text);
+      } catch {
+        problems.push(`${file}:${i + 1}: not valid JSON`);
+        return;
+      }
+      const why = shapeProblem(r, file);
+      if (why) problems.push(`${file}:${i + 1}: ${why}`);
+      else records.push({ ...r, command: norm(r.command), where: `${file}:${i + 1}` });
+    });
+  }
+  return { records, problems };
+}
+
+/** What stops one record from backing a claim, as lines. Empty: it does. A declared artifact the command itself
+ * changed may be committed after the record, as long as the head holds exactly the hashed bytes. */
+function recordProblems(dir, head, r, claim) {
+  const out = [];
+  if (r.exit_code !== 0) out.push(`claim "${shown(claim)}": the record says exit ${r.exit_code} (${r.where})`);
+  const same = new Set();
+  for (const [path, hash] of Object.entries(r.artifacts ?? {})) {
+    const bytes = blobAt(dir, head, path);
+    if (!bytes) out.push(`artifact ${shown(path)} of "${shown(claim)}": missing at the head (${r.where})`);
+    else if (sha256(bytes) !== hash) out.push(`artifact ${shown(path)} of "${shown(claim)}": hash at the head differs from the record (${r.where})`);
+    else same.add(path);
+  }
+  const changed = codeChanged(dir, r.sha, head).filter((p) => !same.has(p));
+  if (changed.length) {
+    const more = changed.length > SHOWN_FILES ? ` and ${changed.length - SHOWN_FILES} more` : "";
+    out.push(`claim "${shown(claim)}": changed after its record at ${r.sha.slice(0, 12)} (${r.where}): ${shown(changed.slice(0, SHOWN_FILES).join(", "))}${more}`);
+  }
+  return out;
+}
+
+function verifyClaim(dir, head, records, claim) {
+  const mine = records.filter((r) => r.command === claim && onBranch(dir, r.sha, head));
+  if (!mine.length) {
+    const off = records.some((r) => r.command === claim);
+    return [`claim "${shown(claim)}": no record${off ? " at a commit on this branch" : ""}`];
+  }
+  const tries = mine.map((r) => ({ r, out: recordProblems(dir, head, r, claim) }));
+  if (tries.some((t) => !t.out.length)) return [];
+  // The record with the fewest problems, a pass first, says what is wrong.
+  tries.sort((a, b) => a.out.length - b.out.length || (a.r.exit_code === 0 ? -1 : 1) - (b.r.exit_code === 0 ? -1 : 1));
+  return tries[0].out;
+}
+
+function gitDir(opts) {
+  const dir = realpathSync(opts["--dir"] ?? ".");
+  return git(["rev-parse", "--show-toplevel"], { cwd: dir }).trim();
+}
+
+function resolveHead(dir, opts) {
+  if (!SHA.test(opts["--sha"] ?? "")) throw new Usage("--sha <the head's full 40-character sha> is required");
+  try {
+    return git(["rev-parse", "--verify", `${opts["--sha"]}^{commit}`], { cwd: dir }).trim();
+  } catch {
+    throw new Usage(`${opts["--sha"]} is not a commit in this repository (fetch the head first)`);
+  }
+}
+
+function verify(argv) {
+  const opts = flags(argv, ["--repo", "--sha", "--body-file", "--dir"]);
+  const [pr] = opts._;
+  if (!/^[1-9]\d*$/.test(pr ?? "") || opts._.length !== 1 || !/^[\w.-]+\/[\w.-]+$/.test(opts["--repo"] ?? "")) {
+    throw new Usage("usage: evidence.mjs verify <pr> --repo <owner>/<name> --sha <head> [--body-file <file>] [--dir <git dir>]");
+  }
+  const dir = gitDir(opts);
+  const head = resolveHead(dir, opts);
+  const body = opts["--body-file"] ? readFileSync(opts["--body-file"], "utf8") : JSON.parse(gh(`repos/${opts["--repo"]}/pulls/${pr}`)).body ?? "";
+  const wanted = claims(body);
+  const { records, problems } = loadRecords(dir, head);
+  const failures = wanted.length ? [] : ["no `Checks:` list in the pull request body: nothing is claimed, so nothing can be verified"];
+  for (const claim of wanted) failures.push(...verifyClaim(dir, head, records, claim));
+  failures.push(...problems);
+  if (failures.length) {
+    console.log(`Evidence: fail @ ${head}\n${failures.map((f) => `  - ${f}`).join("\n")}`);
+    return 1;
+  }
+  console.log(`Evidence: verified ${wanted.length} claim(s) @ ${head}`);
+  return 0;
+}
+
+function mismatch(argv) {
+  const opts = flags(argv, ["--gate", "--sha", "--dir"]);
+  if (!opts["--gate"] || opts._.length) throw new Usage("usage: evidence.mjs mismatch --gate <record file> --sha <head> [--dir <git dir>]");
+  const dir = gitDir(opts);
+  const head = resolveHead(dir, opts);
+  const gate = JSON.parse(readFileSync(opts["--gate"], "utf8"));
+  if (!Array.isArray(gate?.commands)) throw new Usage("--gate: the file needs a commands list");
+  const { records } = loadRecords(dir, head);
+  const lines = [];
+  for (const c of gate.commands.filter((x) => x?.result === "fail" && typeof x.command === "string")) {
+    const liar = records.find((r) => r.command === norm(c.command) && r.exit_code === 0 && onBranch(dir, r.sha, head) && !recordProblems(dir, head, r, r.command).length);
+    if (liar) lines.push(`  - "${shown(norm(c.command))}": the record says exit 0 (${liar.where}), the gate's own run failed`);
+  }
+  if (!lines.length) {
+    console.log("Evidence: no claim mismatch");
+    return 0;
+  }
+  console.log(`send_back=claim-mismatch\n${lines.join("\n")}`);
+  return 1;
+}
+
+export function main(argv) {
+  const [cmd, ...rest] = argv;
+  try {
+    if (cmd === "run") return run(rest);
+    if (cmd === "verify") return verify(rest);
+    if (cmd === "mismatch") return mismatch(rest);
+    throw new Usage("usage: evidence.mjs run|verify|mismatch (see the header of this file)");
+  } catch (error) {
+    console.error(`evidence.mjs: ${shown(error.message)}`);
+    return 2;
+  }
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));

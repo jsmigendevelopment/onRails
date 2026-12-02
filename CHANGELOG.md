@@ -6,6 +6,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- `evidence.mjs run` records each check a builder claims (the command, the exit code it measured, the commit and the hashes of declared files) in `docs/evidence/<n>/<sha>.jsonl`, and the gate's `evidence.mjs verify` refuses a `Checks:` claim with no passing record, a wrong hash or code changed after the record; `evidence.mjs mismatch` gives `send_back=claim-mismatch` when the gate's run fails a command the record says passed (#1349)
 - `board.mjs sync --repo <owner>/<repo>` reads the PR and issue lists over REST and moves merged or closed pull requests off "In review" (a PR merged today that no event knew goes on "Merged today"), and resolves each needs-you whose linked issue or PR is closed. Needs-you events now carry an id, and `event resolved id=<id>` clears one that has no issue or PR. Calling `sync` from `coordinate` and `back` is a follow-up (#1176)
 - The figures renderer draws a wide figure at a larger text size, so every label shows at 11 px or more in a 320 px column, and `references/host.md` documents the rule (#1157)
 - The evals use subscription logins only: the API-key mode is gone, no key or auth token reaches a run, and a key in the shell is ignored with a line that says so. `node evals/run.mjs --config-dir <dir>` runs on a config folder of its own, signed in once with a subscription, and refuses with exit 2 a folder that holds a `CLAUDE.md`, `skills/`, `agents/` or `commands/`. The results' `auth` field says `login` or `login-clean` (#1348)
