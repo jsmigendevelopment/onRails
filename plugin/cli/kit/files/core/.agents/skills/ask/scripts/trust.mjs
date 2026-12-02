@@ -13,7 +13,8 @@
 // Offline bodies need edit metadata as well: lastEditedAt and editor both null for a verified unedited body,
 // or a trusted last editor. REST timestamps alone cannot prove that a body was never edited.
 // One exception (#1232): when the owner states on the default branch that every writer is trusted (trust-writers.mjs),
-// a trusted author's post passes where its edit history is missing or GitHub refused the lookup.
+// a trusted author's post with a full REST identity in that repository passes where GitHub's cloud refusal stopped the
+// edit-history lookup, or a saved record has no edit history at all.
 // The owner: `gh api repos/<repo> --jq .owner.login` (repo from --repo or the origin remote). Offline JSON allows --owner.
 // Never from the item itself. The approved list is never printed. Dependency-free, Node 22+.
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
@@ -21,9 +22,9 @@ import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { settingsSetEnv } from "./trust-settings.mjs";
-import { HOST, fetchEdits, fetchIssue, ghApi, originRepo, targetRepo } from "./trust-live.mjs";
+import { COMPLETE, HOST, fetchEdits, fetchIssue, ghApi, originRepo, targetRepo } from "./trust-live.mjs";
 import { git, readInput, utf8Decoder } from "./trust-io.mjs";
-import { writerEdit, writersTrusted } from "./trust-writers.mjs";
+import { writersWaiver } from "./trust-writers.mjs";
 
 // A GitHub login: letters, digits and single inner hyphens, at most 39, or an app's "<name>[bot]".
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}(?:\[bot\])?$/;
@@ -269,9 +270,6 @@ export function items(json) {
   return list.map(([kind, item]) => trustItem(kind, item));
 }
 
-// Any of these present is edit history, which decides the verdict even when every writer is trusted.
-const EDIT_FIELDS = ["editor", "lastEditedBy", "lastEditedAt", "last_edited_at", "includesCreatedEdit"];
-
 function trustItem(kind, item) {
   if (!isObject(item) || (item.body != null && (typeof item.body !== "string" || !item.body.isWellFormed()))) {
     throw new Error("invalid item");
@@ -282,7 +280,7 @@ function trustItem(kind, item) {
   return {
     kind, id: Number.isSafeInteger(id) ? id : null, login, type: user?.is_bot === true ? "Bot" : user?.type ?? user?.__typename, body: item.body ?? "",
     appId: item.performed_via_github_app?.id, nodeId: item.node_id, offlineEdit: offlineEdit(item),
-    noEditData: !EDIT_FIELDS.some((field) => Object.hasOwn(item, field)),
+    raw: item,
   };
 }
 
@@ -301,16 +299,16 @@ function itemVerdict(item, trust, edit, live) {
   return editorTrusted ? classifyGitHubLogin(item.login, trust, item.type, item.body, item.appId, item.kind) : "hostile";
 }
 
-// Offline edit metadata, or, with no edit history at all, the owner's statement that every writer is trusted (#1232).
-const offlineEditFor = (item, trust) =>
-  item.offlineEdit ?? (trust?.writersTrusted === true && item.noEditData ? writerEdit(item.body) : null);
+// Offline edit metadata, or, with no edit history at all, the owner's writers statement (#1232).
+const offlineEditFor = (item, trust) => item.offlineEdit ?? trust?.waiver?.edit(item) ?? null;
 
-/** The edit record for a refused GraphQL lookup: the writers statement's, or none. */
-export const refusedEdit = (trust) => (trust?.writersTrusted === true ? writerEdit : undefined);
+// The edit record for each node the cloud refusal stopped: the writers statement's, or none (#1232).
+const refusedFor = (list, trust, complete) =>
+  trust?.waiver ? (id) => trust.waiver.edit(list.find((item) => item.nodeId === id), { complete }) : undefined;
 
-/** The owner, approved accounts and writers statement for the repository `slug`, read from the checkout at `cwd`. */
-export const trustFor = (owner, slug, cwd = process.cwd(), repo) =>
-  ({ owner, accounts: approvedAccounts(process.env, cwd, repo), writersTrusted: writersTrusted(slug, cwd) });
+/** The owner, approved accounts and writers statement (read over REST only when needed) for `slug` on `host`. */
+export const trustFor = (owner, host, slug, cwd = process.cwd(), repo, repository) =>
+  ({ owner, accounts: approvedAccounts(process.env, cwd, repo), waiver: writersWaiver(host, slug, repository) });
 
 /** The author alone, for a record's fields that no one edits (a pull request's author or branch). No edit data is read. */
 export function authorTrust(record, trust) {
@@ -359,7 +357,7 @@ const editCandidates = (list, trust) => new Map(list
 export function verifiedCommentText(comments, trust, host = (process.env.GH_HOST || "github.com").toLowerCase()) {
   if (!HOST.test(host)) throw new Error("invalid host");
   const list = comments.map((comment) => trustItem("comment", comment));
-  const edits = fetchEdits(host, editCandidates(list, trust), refusedEdit(trust));
+  const edits = fetchEdits(host, editCandidates(list, trust), refusedFor(list, trust, true));
   return comments.filter((_, index) => {
     const item = list[index];
     return itemVerdict(item, trust, item.nodeId ? edits.get(item.nodeId) : offlineEditFor(item, trust), Boolean(item.nodeId)) !== "hostile";
@@ -393,9 +391,11 @@ function main(argv) {
     return 2;
   }
   try {
-    const list = items(live ? fetchIssue(repo, issue) : JSON.parse(readInput(file)));
-    const trust = trustFor(owner, (repo ?? originRepo(process.cwd()))?.slug, process.cwd(), repo);
-    const edits = live ? fetchEdits(repo.host, editCandidates(list, trust), refusedEdit(trust)) : null;
+    const json = live ? fetchIssue(repo, issue) : JSON.parse(readInput(file));
+    const list = items(json);
+    // A saved file gets the writers statement only with an explicit --repo (#1232).
+    const trust = trustFor(owner, repo?.host, repo?.slug, process.cwd(), repo);
+    const edits = live ? fetchEdits(repo.host, editCandidates(list, trust), refusedFor(list, trust, json[COMPLETE] === true)) : null;
     process.stdout.write(render(list, trust, argv.includes("--json"), edits) + "\n");
   } catch {
     // Parser and system errors can quote hostile input.

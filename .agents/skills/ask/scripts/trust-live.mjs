@@ -1,6 +1,6 @@
 // The GitHub side of trust.mjs: which repository, the issue and its comments over REST, and the edit data over GraphQL.
 // Claude cloud sessions refuse GraphQL; trust-writers.mjs says when a refused lookup may still pass (#1232).
-import { MAX_INPUT_BYTES, git, sh } from "./trust-io.mjs";
+import { MAX_INPUT_BYTES, git, sh, utf8Decoder } from "./trust-io.mjs";
 
 const isObject = (item) => item !== null && typeof item === "object" && !Array.isArray(item);
 
@@ -43,6 +43,9 @@ export function targetRepo(repo) {
 
 export const ghApi = (host, args, opts) => sh("gh", ["api", ...args, "--hostname", host], opts);
 
+/** Set on fetchIssue's result: true when every comment list is as long as the count GitHub reports (#1232). */
+export const COMPLETE = Symbol("complete");
+
 // An issue or pull request with its comments and reviews, over REST (gh api), one item per line for the lists.
 export function fetchIssue({ host, slug }, n) {
   let total = 0;
@@ -58,12 +61,27 @@ export function fetchIssue({ host, slug }, n) {
   // Use the pull request's own ID for GraphQL edit metadata.
   const json = pull ? JSON.parse(api(pull)) : issue;
   if (!isObject(json)) throw new Error("invalid pull request");
+  const [commentCount, reviewCount] = [issue.comments, json.review_comments];
   json.comments = list(`repos/${slug}/issues/${n}/comments`);
   if (pull) {
     json.reviews = list(`${pull}/reviews`);
     json.reviewComments = list(`${pull}/comments`);
   }
+  json[COMPLETE] = json.comments.length === commentCount && (!pull || json.reviewComments.length === reviewCount);
   return json;
+}
+
+const REFUSAL = "GitHub GraphQL is not available from Claude Code sessions";
+
+/** True only for the refusal a Claude cloud session's proxy sends for GraphQL: its JSON message, on gh's stdout. */
+export function isCloudRefusal(error) {
+  try {
+    const out = error?.stdout;
+    const message = JSON.parse(typeof out === "string" ? out : utf8Decoder().decode(out)).message;
+    return typeof message === "string" && message.startsWith(REFUSAL);
+  } catch {
+    return false;
+  }
 }
 
 // REST identifies the original author. Only accept edit metadata for the exact body GraphQL returned with it.
@@ -73,31 +91,29 @@ const EDIT_QUERY = `query($ids: [ID!]!) {
 
 /**
  * Edit metadata for the nodes in candidates (node ID to the body REST returned, or undefined when no body is read), only where GraphQL returns that body.
- * `onRefused(body)`, when given, makes the edit record for each node in a batch whose GraphQL call failed or returned errors (#1232).
+ * `onRefused(id)`, when given, makes the edit record (or undefined) for each node in a batch the cloud refusal stopped (#1232).
+ * Every other failure, and a response with errors, keeps the hostile verdict for its batch.
  */
 export function fetchEdits(host, candidates, onRefused) {
   const ids = [...candidates.keys()];
   const edits = new Map();
   for (let offset = 0; offset < ids.length; offset += 100) {
     const batch = ids.slice(offset, offset + 100);
-    const refused = () => {
-      for (const id of onRefused ? batch : []) edits.set(id, onRefused(candidates.get(id)));
-    };
     const input = JSON.stringify({ query: EDIT_QUERY, variables: { ids: batch } });
     let raw;
     try {
       raw = ghApi(host, ["graphql", "--input", "-"], { input });
     } catch (error) {
       if (error.code === "ENOBUFS" || error.code === "ERR_ENCODING_INVALID_ENCODED_DATA") throw error;
-      // Without verified metadata the affected items keep the hostile verdict, unless onRefused vouches for them.
-      refused();
+      // Without verified metadata the affected items keep the hostile verdict, unless the cloud refusal and onRefused vouch.
+      for (const id of onRefused && isCloudRefusal(error) ? batch : []) {
+        const edit = onRefused(id);
+        if (edit) edits.set(id, edit);
+      }
       continue;
     }
     const { data, errors } = JSON.parse(raw);
-    if (Array.isArray(errors) && errors.length) {
-      refused();
-      continue;
-    }
+    if (Array.isArray(errors) && errors.length) continue;
     if (!Array.isArray(data?.nodes)) throw new Error("invalid edit response");
     for (const node of data.nodes) {
       if (!node || typeof node.body !== "string") continue;
