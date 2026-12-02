@@ -1,6 +1,14 @@
 # Capture to the library
 
-A research library is one private repo that holds the person's research from every project. Below Full, each capture is a pull request the person merges (on Full this whole file is skipped). The library says where things go in `research-library.json` at its root (shape: `library.schema.json`, next to this file). Follow the manifest, not your memory of a layout.
+A research library is one private repo that holds the person's research from every project. The person merges each library pull request. The library says where things go in `research-library.json` at its root (shape: `library.schema.json`, next to this file). Follow the manifest, not your memory of a layout.
+
+## Write directly to the library
+
+Use this section when `destination` returns `private`, at every automation level. Use `library` and `library_path` from that result. Follow Capture steps 2–4 before the first brief. Use a separate checkout outside the project whose fetch and push URLs both name the verified library. Check that the real paths for the entry and indexes stay inside that checkout and respect `frozen`.
+
+Commit the author's brief at the resolved brief path. Give helpers and the fact-checker the library checkout and their resolved paths before they start. Write the report, store, data and provenance directly at the manifest paths. Write provenance in the library schema from the start. Use the project only to read context.
+
+Finish with Capture steps 6–8. Before any push, rerun `destination` from the project and require the same verified private library. If it fails or the destination changed, give a setup step and wait. Use the private handoff in research step 10 for new and reused dossiers.
 
 ## When
 
@@ -15,7 +23,7 @@ A quick lookup (a version, a doc link, one fact) is not captured.
 
 Run `node .agents/skills/research/scripts/research-library.mjs library .`. It reads `[research]` from the personal profile only (`~/.onrails/profile.toml`, or `~/.ai-dev-workflow/profile.toml` before the move) and prints `library` (`owner/repo`) and `library_path` (a local clone, optional). A `library` in the project's `docs/profile.toml` is ignored, and it warns: tell the person to delete it. `offered` (whether the offer was already made) is read from either profile.
 
-`library` set? Go to "Capture". Empty and `offered = false`? Go to "No library yet". Empty and `offered = true`? Skip the capture and say nothing. On Full automation, skip this whole file: no capture, no offer, `offered` left unset. The research's FYI says so.
+`library` set? Go to "Capture". Empty and `offered = false`? Go to "No library yet". Empty and `offered = true`? Skip the capture and say nothing. In `repo` mode on Full, skip capture and the offer. Leave `offered` unset. The research's FYI says so.
 
 ## Capture
 
@@ -41,7 +49,7 @@ Done when the checks pass and the pull request is open, or step 1 or 3 refused a
 
 - The library may name private projects. That's fine inside it.
 - Nothing goes from the library into another repo: no text, no names, no links.
-- A public app gets nothing about the library: no pull request link, no repo name. Tell the person the link in the conversation.
+- A public app gets nothing about the library: no pull request link, no repo name. For a `repo` mode capture, tell the person the link in the conversation.
 - `library` and `library_path` live in `~/.onrails/profile.toml` only. Never write them into a project. `profile copy` and `init` replace them with a comment, and `doctor` flags a project copy that has them.
 
 ## No library yet
