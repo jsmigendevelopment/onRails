@@ -8,19 +8,32 @@ const rule = step?.match(/^   - \*\*Check the overlap before every start\*\*.*$/
 assert.ok(rule, "the overlap rule is in step 2");
 
 const unlabelled = { number: 14, labels: ["priority:1"] };
+const riskOnly = { number: 15, labels: ["lane:normal"] };
+const dispatchLanes = ["lane:a", "lane:b", "lane:c"];
 const issues = [
   { number: 11, labels: ["lane:b", "needs-human"] }, // Parked claim.
   { number: 12, labels: ["lane:b"] }, // Earlier pick in the sweep.
   { number: 13, labels: ["lane:a"] }, // Claim with no Modules line.
   unlabelled,
+  riskOnly,
 ];
 
-function inFlightArgument(inFlight, lane) {
+function inFlightArgument(inFlight, repoLabels, candidateLabels) {
   assert.match(rule, /listing every issue in flight, parked claims included, and every issue already picked earlier in this sweep/);
-  const filter = "If the repo has `lane:*` labels, keep only issues with the candidate's lane label and issues with no `lane:*` label.";
-  const listed = lane && rule.includes(filter)
-    ? inFlight.filter(({ labels }) => labels.includes(lane) || !labels.some((label) => label.startsWith("lane:")))
-    : inFlight;
+  const definition = rule.match(/The dispatch-lane labels are (`[^`]+`, `[^`]+`, and `[^`]+`)\./);
+  assert.ok(definition, "step 2 must define the dispatch-lane labels");
+  const lanes = [...definition[1].matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+  assert.deepEqual(lanes, dispatchLanes);
+
+  const hasDispatchLane = (labels) => labels.some((label) => lanes.includes(label));
+  let listed = inFlight;
+  if (hasDispatchLane(repoLabels)) {
+    assert.ok(rule.includes("When the repo has any dispatch-lane label, keep only issues with the candidate's dispatch-lane label and issues with no dispatch-lane label."), "step 2 must specify which issues the lane filter keeps");
+    const lane = candidateLabels.find((label) => lanes.includes(label));
+    listed = inFlight.filter(({ labels }) => labels.includes(lane) || !hasDispatchLane(labels));
+  } else {
+    assert.ok(rule.includes("When the repo has no dispatch-lane labels, keep the full list."), "step 2 must specify the full list for repos without dispatch lanes");
+  }
 
   if (!listed.length) {
     assert.ok(rule.includes('Nothing in flight and nothing picked yet: pass `--in-flight ""`.'));
@@ -31,18 +44,27 @@ function inFlightArgument(inFlight, lane) {
 }
 
 test("AC-RULE-1: a lane sees its own issues and issues without a lane", () => {
-  assert.equal(inFlightArgument(issues, "lane:b"), "--in-flight 11,12,14");
-  assert.equal(inFlightArgument([issues[2]], "lane:b"), '--in-flight ""');
+  const repoLabels = [...dispatchLanes, "lane:normal", "lane:risky"];
+  assert.equal(inFlightArgument(issues, repoLabels, ["lane:b", "lane:risky"]), "--in-flight 11,12,14,15");
+  assert.equal(inFlightArgument([issues[2]], repoLabels, ["lane:b"]), '--in-flight ""');
 });
 
 test("AC-RULE-2: a repo without lanes checks every claim and earlier pick", () => {
-  const noLanes = issues.map(({ number, labels }) => ({ number, labels: labels.filter((label) => !label.startsWith("lane:")) }));
-  assert.equal(inFlightArgument(noLanes), "--in-flight 11,12,13,14");
-  assert.equal(inFlightArgument([]), '--in-flight ""');
+  const riskLabels = ["lane:normal", "lane:risky"];
+  const noLanes = [
+    { number: 11, labels: ["lane:normal", "needs-human"] },
+    { number: 12, labels: ["lane:risky"] },
+    { number: 13, labels: [] },
+    unlabelled,
+  ];
+  assert.equal(inFlightArgument(noLanes, riskLabels, ["lane:risky"]), "--in-flight 11,12,13,14");
+  assert.equal(inFlightArgument([], [], []), '--in-flight ""');
 });
 
 test("AC-RULE-3: a claim without a lane counts for every lane", () => {
-  for (const lane of ["lane:a", "lane:b", "lane:c"]) {
-    assert.equal(inFlightArgument([unlabelled], lane), "--in-flight 14");
+  for (const lane of dispatchLanes) {
+    const otherLane = dispatchLanes.find((label) => label !== lane);
+    const otherClaim = { number: 13, labels: [otherLane] };
+    assert.equal(inFlightArgument([otherClaim, unlabelled], dispatchLanes, [lane]), "--in-flight 14");
   }
 });
