@@ -6,6 +6,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- The issue size check splits an issue whose Modules line names a loop-core path (the trust, preflight, procs, coordinate and review scripts, and `cli/src`) at 500 changed lines; the `issues` skill aims those at about 200 (decision 1265-1, #1265)
+- The overlap check reads an issue's modules from `mod:<path>` labels that a trusted account added, without needing a verified issue body; the `issues` skill adds them next to the Modules line (#1234)
+- `pr-review/scripts/check-review.mjs` checks a normal-lane review draft before it is posted: one top-level findings block, each `must fix` categorized and evidenced, the footer's PR and size, and no raw HTML outside a code fence (#1325).
+- `pr-review` states the normal-lane merge rule: five `must fix` categories with their minimum evidence, plain-Markdown reviews with one `findings` block, and `check-review.mjs --pr` before posting (#1326).
 - Projects can keep new research dossiers and their evidence in a private research library (#1289)
 
 ### Fixed
@@ -13,6 +17,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The Markdown notes check and the prose check no longer hide text a reader sees: an unclosed `<!--` mid-line (its paragraph ends at a blank line, heading, list item or other block), a backtick fence with a backtick in its info string, or a `---` rule read as front matter. In MDX, a tag's `href={"..."}` or template-string link is found, relative paths too, and a `Source:` line in a fenced block in a note is not a source (#1154)
 - Research writes use one resolver for project and private-library destinations, including before Git initialization (#1315)
 - The Full identity refusal says when `repository` under [identity] is invalid, without printing it, and a mismatched origin no longer also blames the owner login (#1143).
+- `/back` hands closing the `/afk` section to the loop as a pull request instead of editing `docs/state.md` itself (#1133)
 - `/retro` counts local commits and adds commits found only on the origin tracking branch. It flags stale checkouts, missing review records, and incomplete windows (#1178).
 - Added standalone checks for the repository identity, profile statement and exact cloud refusal used by the proposed issue-body waiver (Part of #1232).
 - The coordinator can pass `--lane` to skip overlap checks for claims in other dispatch lanes when the candidate names its modules (#1270).
