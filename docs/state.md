@@ -19,12 +19,11 @@ Updated 2026-12-02. Main head ecf8731f (read `git log origin/main` for the live 
 - #1316 (#1154, round 3), #1334 (#1138), #1341 (#1128), #1347 (this refresh), #1361 (#1346), #950 (the 0.9.0 release, held).
 
 ## Parked
-- #1232: cloud-session coordinators need GraphQL for the trust checks, which cloud sessions refuse. Waits on the owner.
+- #1232: the owner dropped the writers waiver (decision 1232-2, in its own PR). Cloud coordinators use issue text the dispatcher verified on #1228.
 
 ## Waiting on you
 1. Sign Codex in again on the build box.
 2. #933 (the narrow token, your own setup step). Until then, unattended runs use your login in this repository only (decision 1121-1).
-3. #1232.
 
 ## Away (/afk)
 - Since 2026-12-01 12:22 UTC, open-ended (the night). No hard stop. Automation Full. Main 195a103c at the start.
