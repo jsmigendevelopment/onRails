@@ -47,6 +47,11 @@ test("AC-1232-2 (check 4): the response must name the requested repository and h
   assert.equal(sameRepository({ ...requested, host: "github.com\n" }, { ...canonical, host: "github.com\n" }), false);
 });
 
+test("AC-1232-2 (check 4): a redirect to the requested repository and host is refused", async () => {
+  const { sameRepository } = await import(writers);
+  assert.equal(sameRepository(requested, { ...canonical, redirected: true }), false);
+});
+
 test("AC-1232-2 (check 5): only an intact profile file with a matching trust statement qualifies", async () => {
   const { writersStatement } = await import(writers);
   assert.equal(writersStatement(profile(), requested, profileEntry()), true);
@@ -122,6 +127,16 @@ test("AC-1232-2 (check 5): equal missing or malformed blob SHAs do not qualify",
     const contents = profile(statement, { sha });
     assert.equal(writersStatement(contents, requested, profileEntry(contents)), false, String(sha));
   }
+});
+
+test("AC-1232-2 (check 5): decoded profile bytes must match the shared blob SHA", async () => {
+  const { writersStatement } = await import(writers);
+  const optedIn = `# Café\n${statement}`;
+  // The ID from git hash-object --stdin also checks that the header uses byte length.
+  const contents = profile(optedIn, { sha: "496314e56202603fa00f6ed5cad7f0acce61559b" });
+  const revoked = profile(optedIn.replace('"acme/app"', "false #off"));
+  assert.equal(writersStatement(contents, requested, profileEntry(contents)), true);
+  assert.equal(writersStatement({ ...contents, sha: revoked.sha }, requested, profileEntry(revoked)), false);
 });
 
 test("AC-1232-2 (check 6): only the exact cloud refusal body with HTTP 403 qualifies", async () => {

@@ -1,4 +1,5 @@
 // Part 1 of #1232 adds these checks. Part 2 wires them into the live issue-body waiver.
+import { createHash } from "node:crypto";
 import { readIdentityProfile, repositorySlug } from "./identity-profile.mjs";
 import { utf8Decoder } from "./trust-io.mjs";
 
@@ -16,6 +17,7 @@ const normalizeHost = (host) => typeof host === "string" && HOST.test(host) && h
 
 /** Match a requested { slug, host } against a canonical full_name and the host supplied by the response transport. */
 export function sameRepository(requested, response) {
+  if (response?.redirected) return false;
   const slug = normalizeRepo(own(requested, "slug"));
   const host = normalizeHost(own(requested, "host"));
   return Boolean(slug && host && slug === normalizeRepo(own(response, "full_name")) && host === normalizeHost(own(response, "host")));
@@ -50,6 +52,8 @@ export function writersStatement(contents, requested, treeEntry) {
       typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha) || sha !== own(contents, "sha")) return false;
   const bytes = profileBytes(contents);
   if (!bytes) return false;
+  const blobId = createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+  if (blobId !== sha) return false;
   let text;
   try {
     text = utf8Decoder().decode(bytes);
