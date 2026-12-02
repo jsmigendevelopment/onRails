@@ -2,11 +2,9 @@
 
 Every dossier records who did each part of the work. A dossier from a strong model at high effort and one from a quick pass read the same. Provenance is how a reader tells them apart.
 
-Run `research-path.mjs` before writing a brief or provenance, including a backfill. Use paths inside its returned folder.
-
 ## The file
 
-In `private` mode use the library manifest's provenance path, schema and brief path rules (`library.md`). For a repo dossier, write `docs/research/<topic>/provenance.json` using `provenance.schema.json` (next to this file):
+Run `research-path.mjs` before writing a brief or provenance, including a backfill. Use paths inside its returned folder. In `private` mode use the library manifest's provenance path, schema and brief path rules (`library.md`). For a repo dossier, write `docs/research/<topic>/provenance.json` using `provenance.schema.json` (next to this file):
 
 ```json
 {

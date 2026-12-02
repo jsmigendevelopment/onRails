@@ -27,32 +27,36 @@ const WHAT = {
 
 class UsageError extends Error {}
 
+function inside(root, real) {
+  const rel = relative(root, real);
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
 // Why the research path fails, or null. Only a regular, non-empty file inside the project passes, after links resolve.
 function researchProblem(root, path) {
   const outside = `outside the project: research ${path} (give a path inside the project, such as docs/research/<topic>.md)`;
   if (isAbsolute(path) || /^[\\/~]|^[a-z][a-z0-9+.-]*:/i.test(path) || path.split(/[\\/]/).includes("..")) return outside;
   let real;
   try {
-    real = realpathSync(resolve(root, path));
+    real = realpathSync.native(resolve(root, path));
   } catch {
     return `missing: research file ${path} (no such file)`; // ENOENT, a broken link or a name the system refuses.
   }
-  const rel = relative(realpathSync(root), real);
-  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return outside;
+  if (!inside(realpathSync.native(root), real)) return outside;
   const stat = statSync(real);
   if (!stat.isFile()) return `missing: research file ${path} (not a file)`;
   return stat.size === 0 ? `missing: research file ${path} (the file is empty)` : null;
 }
 
 /** Every problem `ready` reports for an outline's text, and the AI-pick line on Full. `stack` is docs/stack.md or null. */
-export function readyLines(text, { root, stack }) {
+export function readyLines(text, { root, stack, privateResearch = false }) {
   const { values, problems, broken } = readOutline(text);
   const lines = [...problems];
   for (const f of FIELDS) if (values[f] === "" && !broken.has(f)) lines.push(`missing: ${f} - ${WHAT[f]}`);
   const research = values.research;
   if (research) {
     const problem = researchProblem(root, research);
-    if (problem) lines.push(problem);
+    if (problem) lines.push(privateResearch ? "The research file must be a non-empty file inside the verified library checkout." : problem);
   }
   const by = values.approved_by;
   const level = stack === null ? undefined : automationLevel(stack);
@@ -104,13 +108,13 @@ export function openerLines(outlineText, postText) {
   return { ok: false, lines: [`opener: the post's opening differs from the approved opener (approved revision ${revision}${where})`, ...wordDiff(want, got), FRESH] };
 }
 
-function readInput(path) {
+function readInput(path, label = path) {
   try {
-    if (!statSync(path).isFile()) throw new UsageError(`${path}: not a file`);
+    if (!statSync(path).isFile()) throw new UsageError(`${label}: not a file`);
     return readFileSync(path, "utf8");
   } catch (error) {
     if (error instanceof UsageError) throw error;
-    throw new UsageError(`${path}: ${error.code === "ENOENT" ? "no such file" : error.code ?? error.message}`);
+    throw new UsageError(`${label}: ${error.code === "ENOENT" ? "no such file" : error.code ?? "unreadable file"}`);
   }
 }
 
@@ -131,12 +135,29 @@ function main(argv) {
   if (files.length !== want) throw new UsageError(`${mode} takes ${want === 1 ? "one file" : "two files"}`);
   const root = process.cwd();
   let researchRoot = root;
+  let outline = files[0];
   if (privateReady) {
     const dest = researchFolder(root, args[2]);
-    if (dest.location !== "private") throw new UsageError(dest.setup ?? "Set private research mode before using a library checkout.");
+    if (dest.setup) {
+      console.error(`Setup step for you · ${printable(dest.setup)}`);
+      return 1;
+    }
+    if (dest.location !== "private") throw new UsageError("Set private research mode before using a library checkout.");
     researchRoot = dest.folder;
+    try {
+      outline = realpathSync.native(outline);
+    } catch {
+      throw new UsageError("Give a readable outline file inside the verified library checkout.");
+    }
+    if (!inside(researchRoot, outline)) {
+      console.error("The outline must be inside the verified library checkout.");
+      return 1;
+    }
   }
-  const result = mode === "ready" ? readyLines(readInput(files[0]), { root: researchRoot, stack: readStack(root) }) : openerLines(readInput(files[0]), readInput(files[1]));
+  const text = readInput(outline, privateReady ? "The outline" : outline);
+  const result = mode === "ready"
+    ? readyLines(text, { root: researchRoot, stack: readStack(root), privateResearch: privateReady })
+    : openerLines(text, readInput(files[1]));
   for (const line of result.lines) console.log(printable(line));
   return result.ok ? 0 : 1;
 }

@@ -263,7 +263,7 @@ export function readLibrarySetting({ home, projectDir } = {}) {
 }
 
 /** Selects the project mode and verifies a private library before returning its settings. */
-export function researchDestination(projectDir) {
+export function researchDestination(projectDir, { hostname } = {}) {
   const profile = join(projectDir, "docs", "profile.toml");
   let toml;
   try { toml = readFileSync(profile, "utf8"); }
@@ -281,7 +281,9 @@ export function researchDestination(projectDir) {
   const { library, library_path } = readLibrarySetting();
   const instruction = "Set [research] library to an accessible private repository in your personal profile.";
   if (!library) return { setup: instruction };
-  const privacy = checkPrivate(library, { run: (cmd, args) => startTool(cmd, args, projectDir) });
+  const privacy = checkPrivate(library, {
+    run: (cmd, args) => startTool(cmd, hostname ? [...args, "--hostname", hostname] : args, projectDir),
+  });
   if (!privacy.ok) return { setup: instruction, diagnostic: privacy.reason };
   return { location, library, library_path };
 }
