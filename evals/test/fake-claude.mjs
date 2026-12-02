@@ -33,7 +33,9 @@ const earlier = () => !existsSync(calls) ? 0 : readFileSync(calls, "utf8").trim(
 const plan = Array.isArray(planned) ? planned[earlier() % planned.length] : planned;
 const model = flag("--model");
 
-const log = (prompt) => appendFileSync(calls, JSON.stringify({ scenario, arm, argv, prompt }) + "\n");
+// The env's names, and the two values the auth tests read (#1348). No other value is logged.
+const env = { names: Object.keys(process.env).sort(), HOME: process.env.HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
+const log = (prompt) => appendFileSync(calls, JSON.stringify({ scenario, arm, argv, prompt, env }) + "\n");
 const emit = (event) => process.stdout.write(JSON.stringify(event) + "\n");
 emit({ type: "system", subtype: "init", model, claude_code_version: "0.0.0-fake", cwd, tools: ["Bash", "Write"],
   skills: arm === "with" ? ["build", "grill", "idea"] : [] });

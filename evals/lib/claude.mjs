@@ -32,16 +32,18 @@ export function claudeArgs({ model, maxTurns, maxBudgetUsd, tools = [], streamIn
   ];
 }
 
-// The child gets only these variables: no GitHub tokens, no cloud keys, nothing else from the shell.
+// The child gets only these variables: no API keys or auth tokens (evals use subscription logins only, #1348), no
+// GitHub tokens, no cloud keys, nothing else from the shell.
 const PASS_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TERM", "TMPDIR", "TEMP", "TMP",
   "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot", "XDG_CONFIG_HOME", "CLAUDE_CONFIG_DIR",
-  "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "ANTHROPIC_API_KEY"];
+  "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS"];
 
-/** The environment for a run. With an API key, HOME is a clean temp folder, so no personal skills or CLAUDE.md leak in. */
-export function claudeEnv(source, { home }) {
+/** The environment for a run. `configDir` (from --config-dir, already checked) replaces the shell's CLAUDE_CONFIG_DIR:
+ * a folder signed in with a subscription that holds nothing personal. */
+export function claudeEnv(source, { configDir } = {}) {
   const env = {};
   for (const key of PASS_ENV) if (source[key] !== undefined) env[key] = source[key];
-  if (source.ANTHROPIC_API_KEY && home) env.HOME = env.USERPROFILE = home;
+  if (configDir) env.CLAUDE_CONFIG_DIR = configDir;
   env.ONRAILS_NOTIFY_PRINT = "1"; // the kit's notify hook never pings anyone's phone from an eval
   return env;
 }
