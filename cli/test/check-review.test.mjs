@@ -1,4 +1,7 @@
+import assert from "node:assert/strict";
 import { test } from "node:test";
+import { canonical } from "../../.agents/skills/coordinate/scripts/insights-land.mjs";
+import { parseLine } from "../src/insights-record.mjs";
 import { block, check, draft, fails, FIRST, footer, header, NICE, passes, SECOND, SHA, STOP } from "./check-review-fixtures.mjs";
 
 const CHANGES = { verdict: "changes", must: 2 };
@@ -53,7 +56,7 @@ test("Fence and prose: an exact top-level findings fence leaves Markdown and HTM
     "<details>\n1. **must fix** &thinsp;\n</details>",
     "Evidence for 77: free prose",
   ].join("\n\n");
-  const alternative = "   ~~~~ findings \t\n  []\n ~~~~~ \t";
+  const alternative = "~~~~ findings \t\n  []\n ~~~~~ \t";
   passes(check([header("pass"), prose, alternative, footer()].join("\n")));
   passes(check(draft([{ ...NICE, evidence: "The literal text is <a>&thinsp;</a>." }], { nice: 1 })));
 });
@@ -76,6 +79,20 @@ test("Fence and prose: missing, repeated, unclosed, quoted and nested findings f
   fails(check([header("pass"), valid, valid, footer()].join("\n")), /exactly one findings block/);
 });
 
+test("Findings placement: a fence indented under a list item fails", () => {
+  const nested = `- Review notes\n\n${block([]).replace(/^/gm, "  ")}`;
+  fails(check([header("pass"), nested, footer()].join("\n")), /top-level findings/);
+});
+
+test("Findings placement: HTML comments cannot supply or duplicate the findings block", () => {
+  const valid = block([]);
+  const commented = `<!-- Review notes\n${valid}\n-->`;
+  fails(check([header("pass"), commented, footer()].join("\n")), /top-level findings/);
+  for (const body of [`${commented}\n\n${valid}`, `${valid}\n\n${commented}`]) {
+    passes(check([header("pass"), body, footer()].join("\n")));
+  }
+});
+
 test("Footer agreement: a valid reader footer must match the SHA, verdict and both counts", () => {
   const prefix = [header("changes"), block([FIRST, SECOND])].join("\n");
   for (const values of [{ sha: "d".repeat(40) }, { verdict: "pass" }, { must: 1 }, { nice: 1 }]) {
@@ -91,6 +108,31 @@ test("Footer agreement: a valid reader footer must match the SHA, verdict and bo
   fails(check(`${prefix}\n${valid}\n${footer({ verdict: "changes", must: 1 })}\n`), /review footer/);
   fails(check(`${prefix}\n${valid}\nAnother record: ${footer({ verdict: "changes", must: 1 })}\n`), /review footer/);
   passes(check(draft([{ ...NICE, evidence: "A sample <!-- onrails-insights {example} --> appears in the file." }], { nice: 1 })));
+});
+
+test("Footer agreement: reject a review footer for another PR or without a PR", () => {
+  const prefix = [header("pass"), block([])].join("\n");
+  fails(check(`${prefix}\n${footer({ pr: 41 })}\n`), /review footer.*pr.*40/);
+  fails(check(`${prefix}\n${footer({ pr: undefined, issue: 1177 })}\n`), /review footer.*pr.*40/);
+  passes(check(`${prefix}\n${footer({ pr: 41 })}\n`, { pr: 41 }));
+});
+
+test("Footer size: accept a 16,384-byte canonical record and reject one byte over", () => {
+  const prefix = [header("pass"), block([])].join("\n");
+  const bytes = (line) => {
+    const record = parseLine(line);
+    assert.ok(record, "test footer must be accepted by the reader");
+    return Buffer.byteLength(canonical(record));
+  };
+  const categories = Array(1235).fill("tests");
+  const padding = 16384 - bytes(footer({ categories: [...categories, "é"] }));
+  const lastCategory = "é" + "x".repeat(padding);
+  const exact = footer({ categories: [...categories, lastCategory] });
+  const oversized = footer({ categories: [...categories, `${lastCategory}x`] });
+  assert.equal(bytes(exact), 16384);
+  assert.equal(bytes(oversized), 16385);
+  passes(check(`${prefix}\n${exact}\n`));
+  fails(check(`${prefix}\n${oversized}\n`), /review footer.*16384 bytes/);
 });
 
 test("Footer agreement: reject a wrong head or a verdict that contradicts its findings", () => {

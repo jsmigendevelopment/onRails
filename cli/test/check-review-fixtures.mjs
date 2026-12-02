@@ -10,6 +10,7 @@ export const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 export const SKILL = ".agents/skills/pr-review/SKILL.md";
 export const SCRIPT = ".agents/skills/pr-review/scripts/check-review.mjs";
 export const SHA = "c".repeat(40);
+export const PR = 40;
 export const LIMIT = 64 * 1024;
 
 export const FIRST = {
@@ -27,14 +28,16 @@ export const header = (verdict, sha = SHA) =>
   `Code review: ${verdict === "pass" ? "approve" : "request changes"} @ ${sha}\nNeeds the person: no.\n`;
 export const block = (findings) => ["```findings", JSON.stringify(findings, null, 2), "```"].join("\n");
 export const footer = (overrides = {}) => toLine({
-  v: 1, kind: "review", at: "2026-11-27T14:32:00.000Z", pr: 40, sha: SHA, round: 1,
+  v: 1, kind: "review", at: "2026-11-27T14:32:00.000Z", pr: PR, sha: SHA, round: 1,
   verdict: "pass", must: 0, nice: 0, model: "unknown", effort: "unknown", ...overrides,
 });
 export function draft(findings, { verdict = "pass", must = 0, nice = 0 } = {}) {
   return [header(verdict), block(findings), footer({ verdict, must, nice }), ""].join("\n");
 }
 
-export function check(input, { cwd = ROOT, path = resolve(ROOT, SCRIPT), sha = SHA, env = safeEnv(), fd } = {}) {
+export function check(input, {
+  cwd = ROOT, path = resolve(ROOT, SCRIPT), sha = SHA, pr = PR, args = ["--sha", sha, "--pr", String(pr)], env = safeEnv(), fd,
+} = {}) {
   assert.ok(existsSync(resolve(cwd, path)), `checker absent at ${resolve(cwd, path)}`);
   const dir = tmp("review-io-");
   const inputFile = join(dir, "stdin");
@@ -45,7 +48,7 @@ export function check(input, { cwd = ROOT, path = resolve(ROOT, SCRIPT), sha = S
   const stdoutFd = openSync(stdout, "w");
   const stderrFd = openSync(stderr, "w");
   try {
-    const result = spawnSync(process.execPath, [path, "--sha", sha], {
+    const result = spawnSync(process.execPath, [path, ...args], {
       cwd, env, stdio: [stdinFd, stdoutFd, stderrFd], timeout: 5000,
     });
     assert.ifError(result.error);

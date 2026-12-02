@@ -21,7 +21,7 @@ const requirements = {
   "category and issue fields": /\x60category\x60 on a \x60must fix\x60 only[\s\S]*positive integer \x60issue\x60 on a \x60nice to have\x60 only/,
   "stop count": /Count each mandatory stop in \x60must\x60/,
   "complete example": /\x60{4}md\nCode review: request changes @ [a-f0-9]{40}\n[\s\S]*\x60{3}findings\n\[[\s\S]*<!-- onrails-insights .*"kind":"review".* -->\n\x60{4}/,
-  "run command": /node \.agents\/skills\/pr-review\/scripts\/check-review\.mjs --sha FULL_HEAD_SHA < verdict\.md/,
+  "run command": /node \.agents\/skills\/pr-review\/scripts\/check-review\.mjs --sha FULL_HEAD_SHA --pr PR_NUMBER < verdict\.md/,
   "post only on pass": /Fix every error and run the check again\. Post the checked draft only after the check exits 0/,
 };
 

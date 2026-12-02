@@ -93,7 +93,7 @@ File every other finding as a new issue at the parent issue's priority. Link eac
 
 Mark every other finding **nice to have**. File a follow-up at the parent issue's priority or link an existing issue for each one. Approve when there are only follow-ups.
 
-**Normal-lane findings block.** Add exactly one top-level fenced block with the info string `findings`. Put a JSON array in it. Use zero to three leading spaces and a matching closing fence. Put the block outside blockquotes and other fences. Use `[]` for an approval with no findings. The prose is free text for the reader.
+**Normal-lane findings block.** Add exactly one top-level fenced block with the info string `findings`. Put a JSON array in it. Start the opening fence at column 0 and use a matching closing fence. Put the block outside lists, blockquotes, HTML comments and other fences. Use `[]` for an approval with no findings. The prose is free text for the reader.
 
 - `number` is a positive integer. Use unique numbers in strictly increasing order.
 - `kind` is `must fix`, `nice to have` or `mandatory stop`.
@@ -137,10 +137,10 @@ Run: review-code · unknown · unknown · 2 min · #40 @ ccccccc · unknown: ses
 <!-- onrails-insights {"v":1,"kind":"review","at":"2026-11-27T14:32:00.000Z","issue":null,"pr":40,"sha":"cccccccccccccccccccccccccccccccccccccccc","job":null,"tool":"codex","model":"unknown","effort":"unknown","round":1,"verdict":"changes","must":1,"nice":1,"categories":["bugs","tests"],"model_from":"session metadata unavailable"} -->
 ````
 
-**Normal-lane posting check.** Save the full comment, including the generated review footer with its round, to `verdict.md`. Replace `FULL_HEAD_SHA` with the full reviewed commit SHA and run this command from the kit checkout.
+**Normal-lane posting check.** Save the full comment, including the generated review footer with its round, to `verdict.md`. Replace `FULL_HEAD_SHA` with the full reviewed commit SHA and `PR_NUMBER` with the pull request's number. Run this command from the kit checkout.
 
 ```sh
-node .agents/skills/pr-review/scripts/check-review.mjs --sha FULL_HEAD_SHA < verdict.md
+node .agents/skills/pr-review/scripts/check-review.mjs --sha FULL_HEAD_SHA --pr PR_NUMBER < verdict.md
 ```
 
 Fix every error and run the check again. Post the checked draft only after the check exits 0.

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Check the normal-lane draft before posting the verdict.
 import { readSync } from "node:fs";
+import { CAP, canonical } from "../../coordinate/scripts/insights-land.mjs";
 import { parseLine } from "../../coordinate/scripts/insights-record.mjs";
 
 const MAX_BYTES = 64 * 1024;
@@ -32,16 +33,23 @@ function readDraft() {
 
 function findingsBlock(lines) {
   let fence;
+  let inComment = false;
   let start;
   let block;
   for (const [index, line] of lines.entries()) {
     const quote = QUOTE.exec(line);
     const match = FENCE.exec(quote ? line.slice(quote[0].length) : line);
+    if (inComment || (!fence && !match)) {
+      for (const [marker] of line.matchAll(/<!--|-->/g)) inComment = marker === "<!--";
+      continue;
+    }
     if (!match) continue;
     const [, indent, marker, info] = match;
     const top = !quote && /^ {0,3}$/.test(indent);
     const findings = /^[ \t]*findings[ \t]*$/.test(info);
-    if (findings && (!top || fence)) throw new Error("use a top-level findings block outside quotes and other fences");
+    if (findings && (quote || indent || fence)) {
+      throw new Error("use a top-level findings block starting at column 0 outside quotes and other fences");
+    }
     if (!top) continue;
     if (fence) {
       if (marker[0] !== fence[0] || marker.length < fence.length || !/^[ \t]*$/.test(info)) continue;
@@ -121,6 +129,7 @@ function checkReviewFooter(draft, expected) {
     if (!record) throw new Error("generated insights footer is invalid");
     // Historical board records can omit the fields of a review verdict.
     if (record.kind !== "review" || record.source === "board") continue;
+    if (Buffer.byteLength(canonical(record)) > CAP) throw new Error(`review footer exceeds ${CAP} bytes as saved by harvest`);
     if (found) throw new Error("draft must have one generated review footer");
     found = true;
     for (const [key, value] of Object.entries(expected)) {
@@ -131,9 +140,11 @@ function checkReviewFooter(draft, expected) {
 }
 
 function main(args) {
-  const [option, sha] = args;
-  if (args.length !== 2 || option !== "--sha" || !/^[0-9a-f]{40}$/.test(sha ?? "")) {
-    process.stderr.write("usage: check-review.mjs --sha <full head sha> < verdict.md\n");
+  const [shaOption, sha, prOption, prText] = args;
+  const pr = Number(prText);
+  if (args.length !== 4 || shaOption !== "--sha" || !/^[0-9a-f]{40}$/.test(sha ?? "") ||
+      prOption !== "--pr" || !/^[0-9]+$/.test(prText ?? "") || !positiveInteger(pr)) {
+    process.stderr.write("usage: check-review.mjs --sha <full head sha> --pr <n> < verdict.md\n");
     return 2;
   }
 
@@ -146,7 +157,7 @@ function main(args) {
   if (verdict === "pass" && counts.must > 0) throw new Error("cannot approve with a blocking finding");
   if (verdict === "changes" && counts.must === 0) throw new Error("request changes requires a blocking finding");
   const outsideFindings = [...lines.slice(0, block.start), ...lines.slice(block.end)].join("\n");
-  checkReviewFooter(outsideFindings, { sha, verdict, ...counts });
+  checkReviewFooter(outsideFindings, { sha, pr, verdict, ...counts });
   process.stdout.write(`Normal-lane verdict checked @ ${sha}\n`);
   return 0;
 }

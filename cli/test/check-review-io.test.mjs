@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { closeSync, existsSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { closeSync, cpSync, existsSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { spawn, spawnSync } from "./child.mjs";
 import { fake, put, safeEnv, tmp } from "./helpers.mjs";
-import { check, draft, fails, LIMIT, NICE, passes, ROOT, SCRIPT, SHA } from "./check-review-fixtures.mjs";
+import { check, draft, fails, LIMIT, NICE, passes, PR, ROOT, SCRIPT, SHA } from "./check-review-fixtures.mjs";
+
+test("Usage: --pr requires a positive safe integer", () => {
+  const draftText = draft([]);
+  for (const suffix of [[], ["--pr"], ...["0", "-1", "1.5", "1e2", "9007199254740992"].map((pr) => ["--pr", pr])]) {
+    const result = check(draftText, { args: ["--sha", SHA, ...suffix] });
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /usage: .*--pr <n>/);
+  }
+});
 
 test("OS: stdin files in spaced paths keep LF and CRLF, Windows locations and Unicode", () => {
   const file = join(tmp("review input "), "draft with spaces.md");
@@ -38,7 +47,7 @@ function pipe(errorFile) {
   assert.ok(existsSync(path), `checker absent at ${path}`);
   const fd = openSync(errorFile, "w");
   try {
-    const child = spawn(process.execPath, [path, "--sha", SHA], {
+    const child = spawn(process.execPath, [path, "--sha", SHA, "--pr", String(PR)], {
       env: safeEnv(), stdio: ["pipe", "ignore", fd], timeout: 5000,
     });
     child.stdin.on("error", () => {}); // The size guard can close stdin while the writer still has it open.
@@ -115,8 +124,10 @@ test("Worktrees: relative and absolute checker paths find the reader in a spaced
   git("init", "-q");
   git("commit", "--allow-empty", "-qm", "fixture");
   git("worktree", "add", "--detach", worktree, "HEAD");
-  for (const path of [SCRIPT, ".agents/skills/coordinate/scripts/insights-record.mjs"]) {
-    put(worktree, path, readFileSync(join(ROOT, path), "utf8"));
+  put(worktree, SCRIPT, readFileSync(join(ROOT, SCRIPT), "utf8"));
+  for (const skill of ["ask", "coordinate"]) {
+    const scripts = join(".agents", "skills", skill, "scripts");
+    cpSync(join(ROOT, scripts), join(worktree, scripts), { recursive: true });
   }
   passes(check(draft([]), { cwd: worktree, path: SCRIPT }));
   passes(check(draft([]), { cwd, path: join(worktree, SCRIPT) }));
