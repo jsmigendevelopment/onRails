@@ -38,7 +38,17 @@ if (branch) {
   if (last) out.push(`- Last commit: ${last}`);
 }
 
-if (existsSync(join(root, "docs/profile.toml"))) out.push("- Profile: docs/profile.toml (defaults to confirm, not ask)");
+// The "defaults to confirm" note is true only when the profile sets [defaults] (#1144). The strict reader refuses
+// anything it can't parse, and then the line says only that a profile exists.
+if (existsSync(join(root, "docs/profile.toml"))) {
+  let setsDefaults = false;
+  try {
+    const { parseToml } = await import(new URL("../../.agents/skills/research/scripts/prose-toml.mjs", import.meta.url).href);
+    const defaults = parseToml(read("docs/profile.toml") ?? "").defaults;
+    setsDefaults = defaults !== null && typeof defaults === "object" && Object.keys(defaults).length > 0;
+  } catch { /* a missing reader or an unreadable profile claims no defaults */ }
+  out.push(`- Profile: docs/profile.toml${setsDefaults ? " (defaults to confirm, not ask)" : ""}`);
+}
 
 const state = read("docs/state.md");
 if (state) {
