@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "ask",
+  "at": "2026-12-02T03:34:39.730Z",
+  "issue": 1232,
+  "pr": null,
+  "sha": null,
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "rule": "missing",
+  "level": "blocker",
+  "full_should_prevent": true,
+  "model_from": "notify.mjs is not told the model",
+  "title": "Coordinator B can't run: cloud sessions refuse GitHub GraphQL"
+}
