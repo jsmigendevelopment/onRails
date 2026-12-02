@@ -25,6 +25,16 @@ export const blank = (s) => (s.includes("\n") ? s.replace(/[^\n]/g, " ") : " ".r
 /** A link label or note ID as Markdown matches it: any case, any run of spaces. */
 export const label = (s) => s.trim().replace(/\s+/g, " ").toLowerCase();
 
+/** Whether a tag's first href is a plain string: double- or single-quoted, or a template literal without ${. */
+function literalHref(tag) {
+  const body = tag.replace(/^<[^\s/>]*/, "");
+  for (const m of body.matchAll(ATTRIBUTE)) {
+    if (m[1].toLowerCase() !== "href") continue;
+    return [m[2], m[3], m[4], m[5]].some((v) => v !== undefined) || (m[6] !== undefined && !m[6].includes("${"));
+  }
+  return false;
+}
+
 /** A tag's attributes as a map from lower-case name to value; the first of a name wins, as in a browser. */
 export function attributes(tag) {
   const out = new Map();
@@ -142,8 +152,9 @@ export function findLinks(text, defs, onLink, { mdx = false } = {}) {
   // An MDX component with an href leads there too, its title the text after it.
   if (mdx) {
     t = t.replace(COMPONENT, (tag, index, whole) => {
+      // Fail closed: an href that is an expression ({ok ? "u" : "/x"}, {x}) leaves the tag to the bare-URL scan.
+      if (!literalHref(text.slice(index, index + tag.length))) return tag;
       const a = attrs(tag, index);
-      if (!a.has("href")) return tag;
       add(a.get("href"), after(tag, index, whole), index, a.has("data-source"));
       return blank(tag);
     });

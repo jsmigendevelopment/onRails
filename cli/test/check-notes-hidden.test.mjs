@@ -98,6 +98,15 @@ test("AC-1154-2: WHEN plain Markdown holds href={`…`} or a URL ending in } THE
   assert.equal(listed.filter((f) => f.rule === "source-in-prose").length, 1);
 });
 
+// Fix round 3 (#1154): a component href that isn't a plain string leaves the tag to the bare-URL scan, as on main.
+test("AC-1154-2: WHEN an MDX component's href is a conditional expression THEN a URL inside it is still found (main passes)", () => {
+  assert.equal(count(`See it.[^a]\n\n<Link href={ok ? "${URL_}" : "/x"}>R</Link>${NOTE}`, "post.mdx"), 1);
+});
+
+test("AC-1154-2: WHEN an MDX component's href is a variable and another attribute holds the URL THEN the URL is still found (main passes)", () => {
+  assert.equal(count(`See it.[^a]\n\n<Link href={x} data-u="${URL_}">R</Link>${NOTE}`, "post.mdx"), 1);
+});
+
 test("AC-1154-3: WHEN a leading --- rule has a blank line under it THEN the text before the next --- stays checked", () => {
   assert.equal(count(`---\n\nNote: see [Rainfall](${URL_}).[^a]\n\n---\n${NOTE}`), 1);
   assert.equal(tickets("---\n\nNote: open a ticket here.\n\n---\n").length, 1);
