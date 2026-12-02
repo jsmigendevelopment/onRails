@@ -113,11 +113,12 @@ function coordinateSteps() {
 
 test("AC-1200-4: step 6 refreshes origin before every decision, including after a paired rerun", () => {
   const { step6 } = coordinateSteps();
-  const refresh = step6.indexOf("run `git fetch origin`");
+  const refresh = step6.indexOf("Run `git fetch origin <default>:refs/remotes/origin/<default>`");
   const decision = step6.indexOf("scripts/fix-round.mjs");
   assert.ok(refresh >= 0 && refresh < decision, "refresh precedes the helper");
   assert.match(step6, /before each fix decision, including after a paired rerun/i);
-  assert.match(step6, /If the fetch fails, set `uncertain: true` for every failure/);
+  assert.match(step6, /If the fetch fails or the refresh can't be verified, the comparison is inconclusive\. Set `uncertain: true` for every failure/);
+  assert.match(step6, /`mainBranch` naming the compared branch/);
   assert.match(step6, /on clean main and the exact head under the same conditions and fences/);
 });
 
@@ -131,4 +132,15 @@ test("AC-1200-4: step 6 dispatches only confirmed fixes and keeps inherited fail
   assert.match(step6, /Merge only on a `Checks: pass @ <sha>` comment for the exact head/);
   assert.match(step7, /gh pr merge <n> --match-head-commit <sha>/);
   assert.match(step7, /has-records --pr <n> --sha <sha>/);
+});
+
+test("AC-1200-4: step 6 uses local main for comparisons only when origin is absent", () => {
+  const { step6 } = coordinateSteps();
+  assert.match(step6, /With no `origin` remote, compare against trusted local `main` and record its branch name and commit SHA/);
+});
+
+test("AC-1200-4: step 6 compares every triggering failure with main before a fix dispatch from any step", () => {
+  const { step6 } = coordinateSteps();
+  const comparison = "**Before every fix round, check each failure against main.** Apply this before dispatching a PR fix from any step.";
+  assert.ok(step6.includes(comparison), "every triggering failure must be compared with main before any fix dispatch");
 });

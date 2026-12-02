@@ -17,24 +17,45 @@ function readMainSha() {
   // Use the coordinator's checkout even when invoked from the head or with inherited Git overrides.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
   Object.assign(env, { GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" });
-  const git = (args) => spawnSync("git", ["--no-replace-objects", "-c", "core.fsmonitor=false", ...args], {
-    cwd: checkout, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, killSignal: "SIGKILL",
+  const git = (args, encoding = "utf8") => spawnSync("git", ["--no-replace-objects", "-c", "core.fsmonitor=false", ...args], {
+    cwd: checkout, env, encoding, stdio: ["ignore", "pipe", "ignore"], timeout: 5000, killSignal: "SIGKILL",
   });
 
-  const defaultRef = "refs/remotes/origin/HEAD";
-  const origin = "refs/remotes/origin/";
-  // Only an absent ref permits fallback. A dangling or corrupt origin/HEAD is inconclusive.
-  const head = git(["show-ref", "--exists", defaultRef]);
-  if (head.error || (head.status !== 0 && head.status !== 2)) return undefined;
-  const ref = head.status === 0 ? defaultRef : origin + "main";
-  const symbolic = git(["symbolic-ref", "--quiet", ref]);
-  if (symbolic.error || (symbolic.status !== 0 && symbolic.status !== 1)) return undefined;
-  const target = symbolic.status === 0 ? symbolic.stdout.trim() : ref;
-  if (!target.startsWith(origin)) return undefined;
+  const remotes = git(["remote"]);
+  if (remotes.error || remotes.status !== 0) return undefined;
 
+  const origin = "refs/remotes/origin/";
+  const namespace = remotes.stdout.split("\n").includes("origin") ? origin : "refs/heads/";
+  let ref = namespace + "main";
+  if (namespace === origin) {
+    // Only an absent ref permits fallback. A dangling or corrupt origin/HEAD is inconclusive.
+    const defaultRef = origin + "HEAD";
+    const head = git(["show-ref", "--exists", defaultRef]);
+    if (head.error || (head.status !== 0 && head.status !== 2)) return undefined;
+    if (head.status === 0) ref = defaultRef;
+  }
+  const symbolic = git(["symbolic-ref", "-q", ref], "buffer");
+  if (symbolic.error || (symbolic.status !== 0 && symbolic.status !== 1)) return undefined;
+  let target = ref;
+  if (symbolic.status === 0) {
+    try {
+      const line = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(symbolic.stdout);
+      if (!line.endsWith("\n")) return undefined;
+      target = line.slice(0, -1);
+    } catch {
+      return undefined; // A replacement character could name a different ref.
+    }
+  }
+  if (!target.startsWith(namespace)) return undefined;
+
+  // Verify the full ref exists before rev-parse can consider a look-alike tag.
   const tip = git(["show-ref", "--verify", "--hash", "--", target]);
   const sha = tip.stdout?.trim();
   if (tip.error || tip.status !== 0 || !SHA.test(sha)) return undefined;
+  if (symbolic.status === 0) {
+    const commit = git(["rev-parse", "--verify", `${target}^{commit}`]);
+    return !commit.error && commit.status === 0 && commit.stdout.trim() === sha ? sha : undefined;
+  }
   const object = git(["cat-file", "-t", sha]);
   return !object.error && object.status === 0 && object.stdout.trim() === "commit" ? sha : undefined;
 }

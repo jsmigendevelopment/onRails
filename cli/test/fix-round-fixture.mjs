@@ -45,11 +45,12 @@ export function fixtureCommit(dir, message, parent) {
   return git(dir, "commit-tree", git(dir, "write-tree"), "-m", message, ...(parent ? ["-p", parent] : []));
 }
 
-export function comparisonRepo() {
+export function comparisonRepo({ origin = true, mainMessage = "failing main" } = {}) {
   requireHelper();
   const dir = tmp("onrails fix round ");
   git(dir, "init", "--initial-branch=main");
-  const sha = fixtureCommit(dir, "failing main");
+  if (origin) git(dir, "remote", "add", "origin", "fixture-origin");
+  const sha = fixtureCommit(dir, mainMessage);
   git(dir, "update-ref", "refs/heads/main", sha);
   for (const file of ["fix-round.mjs", "gate-tests.mjs"]) {
     put(dir, `.agents/skills/coordinate/scripts/${file}`, readFileSync(new URL(file, scripts), "utf8"));

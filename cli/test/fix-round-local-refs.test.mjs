@@ -32,6 +32,23 @@ test("No tracking ref: checked-out HEAD, local main and look-alike tags provide 
   assert.deepEqual(runComparison(dir, input), decision("diagnose"));
 });
 
+test("Local mode: a failure introduced by the head reaches fix using local main", () => {
+  const { dir, sha, input } = comparisonRepo({ origin: false, mainMessage: "passing main" });
+  const headSha = fixtureCommit(dir, "failing head", sha);
+  git(dir, "update-ref", "refs/heads/feature", headSha);
+  git(dir, "symbolic-ref", "HEAD", "refs/heads/feature");
+  const failure = input.failures[0];
+  const baseline = { ...failure.baseline, source: "paired", result: "pass", signature: undefined };
+  const compared = { ...input, headSha, failures: [{ ...failure, headSha, baseline }] };
+  assert.deepEqual(runComparison(dir, compared), decision("fix", 1));
+
+  // An old tracking ref left after removing origin cannot override local main.
+  git(dir, "update-ref", mainRef, headSha);
+  assert.deepEqual(runComparison(dir, compared), decision("fix", 1));
+  git(dir, "remote", "add", "origin", "fixture-origin");
+  assert.deepEqual(runComparison(dir, compared), decision("paired-rerun"));
+});
+
 test("Git refs and tags: origin/HEAD takes precedence and an absent one falls back to packed origin/main", () => {
   const { dir, sha, input } = comparisonRepo();
   const old = fixtureCommit(dir, "old default", sha);
@@ -47,6 +64,31 @@ test("Git refs and tags: origin/HEAD takes precedence and an absent one falls ba
     ...input.failures[0], baseline: { ...input.failures[0].baseline, mainSha: old },
   }] };
   assert.deepEqual(runComparison(dir, switched), linked);
+});
+
+test("Git refs: origin/HEAD preserves a trailing nonbreaking space in its target", () => {
+  const { dir, sha, input } = comparisonRepo();
+  const current = fixtureCommit(dir, "current default", sha);
+  const stable = "refs/remotes/origin/stable";
+  const spaced = `${stable}\u00a0`;
+  git(dir, "update-ref", stable, sha);
+  git(dir, "update-ref", spaced, current);
+  git(dir, "symbolic-ref", defaultRef, spaced);
+
+  assert.deepEqual(runComparison(dir, input), decision("paired-rerun"));
+  const failure = input.failures[0];
+  const refreshed = { ...input, mainSha: current, failures: [{
+    ...failure, baseline: { ...failure.baseline, mainSha: current },
+  }] };
+  assert.deepEqual(runComparison(dir, refreshed), linked);
+});
+
+test("Git refs: an undecodable origin/HEAD target stays inconclusive", unixOnly, () => {
+  const { dir, sha, input } = comparisonRepo();
+  const stable = "refs/remotes/origin/stable";
+  git(dir, "update-ref", `${stable}\ufffd`, sha);
+  put(dir, `.git/${defaultRef}`, Buffer.concat([Buffer.from(`ref: ${stable}`), Buffer.from([0xff, 0x0a])]));
+  assert.deepEqual(runComparison(dir, input), decision("paired-rerun"));
 });
 
 test("Git refs and tags: a broken or unusable origin/HEAD cannot be rescued by origin/main", () => {
@@ -94,6 +136,7 @@ if [ "$1" = "--no-replace-objects" ] && [ "$2" = "-c" ] && [ "$3" = "core.fsmoni
 fi
 case "$command" in
   show-ref|symbolic-ref|cat-file) exec "$FIX_ROUND_GIT" "$@" ;;
+  remote) [ "$#" -eq 4 ] && exec "$FIX_ROUND_GIT" "$@" ;;
   *) exit 99 ;;
 esac
 `);
@@ -116,7 +159,7 @@ esac
   assert.ok(calls.some(([, , , argv]) => argv.includes(`show-ref --verify --hash -- ${mainRef}`)));
   assert.ok(calls.some(([, , , argv]) => argv.includes(`cat-file -t ${sha}`)));
   for (const [allowedProtocols, noLazyFetch, prompt, argv] of calls) {
-    assert.match(argv, /^(?:--no-replace-objects -c core\.fsmonitor=false )?(?:show-ref|symbolic-ref|cat-file)(?: |$)/);
+    assert.match(argv, /^(?:--no-replace-objects -c core\.fsmonitor=false )?(?:(?:show-ref|symbolic-ref|cat-file)(?: |$)|remote$)/);
     assert.doesNotMatch(argv, /(?:^| )(?:fetch|ls-remote|upload-pack|send-pack|receive-pack)(?: |$)/);
     assert.deepEqual([allowedProtocols, noLazyFetch, prompt], ["", "1", "0"]);
   }
