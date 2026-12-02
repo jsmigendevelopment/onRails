@@ -39,8 +39,11 @@ function renderInside(specs) {
     for (const mode of ["light", "dark"]) {
       const svg = svgOf(dir, name, mode);
       const [width] = viewBox(svg);
+      // A wide figure draws its text larger (#1157): each line is measured at the root's font-size, not at FONT_SIZE.
+      const scale = Number(svg.match(/<svg [^>]*font-size="([\d.]+)"/)[1]) / FONT_SIZE;
       for (const t of texts(svg)) {
-        const [left, right] = t.anchor === "end" ? [t.x - measure(t.text), t.x] : [t.x, t.x + measure(t.text)];
+        const w = measure(t.text) * scale;
+        const [left, right] = t.anchor === "end" ? [t.x - w, t.x] : [t.x, t.x + w];
         assert.ok(left >= 0 && right <= width, `${name} ${mode}: "${t.text}" spans ${left} to ${right} in ${width}`);
       }
       assert.deepEqual(checkSvg(join(dir, "docs/figures", `${name}-${mode}.svg`)), []);

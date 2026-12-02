@@ -66,8 +66,8 @@ const arrowLeft = (x, y) => ({ name: "polygon", points: `${x + 8},${y - 5} ${x +
 const NODE_W = 240;
 const LANE_GAP = 12;
 const LABEL_W = 160;
-// A down-edge label starts 52 px into the node's column and ends at least 50 px before its right edge, so it stays
-// clear of the lanes, which start 16 px past that edge.
+// A down-edge label starts 52 px into the node's column and wraps at the column's width less EDGE_ROOM, so it ends at
+// most 2 px past the column's right edge: at least 14 px clear of the first lane, which starts 16 px past that edge.
 const EDGE_ROOM = 50;
 
 /** A flow column's width in base px at scale k: its on-screen width px divided by k, so text drawn k times larger wraps

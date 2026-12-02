@@ -10,7 +10,8 @@ const samples = readdirSync(FIXTURES).filter((f) => f.endsWith(".json")).map((f)
 
 test("AC-1157-1: WHEN any sample figure is shown in a 320 px column THEN every label's rendered size is at least 11 px", () => {
   assert.deepEqual([MIN_TEXT, COLUMN], [11, 320], "the renderer's minimum is 11 px in a 320 px column");
-  assert.ok(samples.length >= 4, `the four sample figures are found: ${samples}`);
+  const all = ["bar", "flow", "long-bar", "long-flow", "long-stack", "long-table", "stack", "table", "unicode"];
+  assert.deepEqual([...samples].sort(), all, "all nine sample figures are found, one of each type and the long and unicode ones");
   const ids = Object.fromEntries(samples.map((n) => [spec(n).id, `specs/${n}.json`]));
   const dir = project({ figures: ids, destinations: [readme(Object.keys(ids))] }, samples);
   const r = run(dir);
