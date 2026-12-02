@@ -93,7 +93,7 @@ File every other finding as a new issue at the parent issue's priority. Link eac
 
 Mark every other finding **nice to have**. File a follow-up at the parent issue's priority or link an existing issue for each one. Approve when there are only follow-ups.
 
-**Normal-lane findings block.** Add exactly one top-level fenced block with the info string `findings`. Put a JSON array in it. Start the opening fence at column 0 and use a matching closing fence. Put the block outside lists, blockquotes, HTML comments and other fences. Use `[]` for an approval with no findings. The prose is free text for the reader.
+**Normal-lane findings block.** Add exactly one top-level fenced block with the info string `findings`. Put a JSON array in it. Start the opening fence at column 0 and use a matching closing fence. Put the block outside lists, blockquotes, raw HTML blocks (including comments) and other fences. Leave a blank line after HTML prose before opening the fence. Use `[]` for an approval with no findings. The prose is free text for the reader.
 
 - `number` is a positive integer. Use unique numbers in strictly increasing order.
 - `kind` is `must fix`, `nice to have` or `mandatory stop`.

@@ -93,6 +93,24 @@ test("Findings placement: HTML comments cannot supply or duplicate the findings 
   }
 });
 
+for (const [tag, opening, ending] of [
+  ["pre", "<pre>\n", "</pre>"],
+  ["script", "   <ScRiPt type=\"text/plain\">\n", "</sCrIpT>"],
+  ["style", "<style>\n", "</style>"],
+  ["textarea", "<textarea>\n", "</textarea>"],
+  ["div", "<div>", ""],
+  ["processing instruction", "<?review\n", "?>"],
+  ["declaration", "<!DOCTYPE\n", ">"],
+  ["CDATA", "<![CDATA[\n", "]]>"],
+]) {
+  test(`Findings placement: a raw HTML ${tag} block cannot supply or duplicate the findings block`, () => {
+    const valid = block([]);
+    const raw = [opening, valid, ending].join("\n");
+    fails(check([header("pass"), raw, footer()].join("\n")), /top-level findings/);
+    passes(check([header("pass"), raw, valid, footer()].join("\n")));
+  });
+}
+
 test("Footer agreement: a valid reader footer must match the SHA, verdict and both counts", () => {
   const prefix = [header("changes"), block([FIRST, SECOND])].join("\n");
   for (const values of [{ sha: "d".repeat(40) }, { verdict: "pass" }, { must: 1 }, { nice: 1 }]) {

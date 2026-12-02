@@ -12,6 +12,13 @@ const NONPRINTING = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
 const VISIBLE = /[[\p{L}\p{N}\p{P}\p{S}]--[\p{Default_Ignorable_Code_Point}\u2800]]/v;
 const FENCE = /^([ \t]*)(`{3,}|~{3,})([^\r\n]*)$/;
 const QUOTE = /^(?:[ \t]*>)+/;
+const RAW_HTML_TAG = /^ {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)/i;
+const HTML_BLOCK_ENDS = [
+  [/^ {0,3}<\?/, /\?>/],
+  [/^ {0,3}<![a-z]/i, />/],
+  [/^ {0,3}<!\[CDATA\[/, /\]\]>/],
+  [/^ {0,3}<\/?[a-z][a-z0-9-]*(?=[ \t/>]|$)/i, /^[ \t]*$/],
+];
 const INSIGHTS_COMMENT = /<!-- onrails-insights [^\r\n]*? -->/g;
 
 function readDraft() {
@@ -31,12 +38,24 @@ function readDraft() {
   }
 }
 
+function htmlBlockEnd(line) {
+  const rawTag = RAW_HTML_TAG.exec(line);
+  if (rawTag) return new RegExp(`</${rawTag[1]}>`, "i");
+  return HTML_BLOCK_ENDS.find(([opening]) => opening.test(line))?.[1];
+}
+
 function findingsBlock(lines) {
   let fence;
   let inComment = false;
+  let htmlEnd;
   let start;
   let block;
   for (const [index, line] of lines.entries()) {
+    if (!fence && !inComment) htmlEnd ??= htmlBlockEnd(line);
+    if (htmlEnd) {
+      if (htmlEnd.test(line)) htmlEnd = undefined;
+      continue;
+    }
     const quote = QUOTE.exec(line);
     const match = FENCE.exec(quote ? line.slice(quote[0].length) : line);
     if (inComment || (!fence && !match)) {
