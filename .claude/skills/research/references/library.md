@@ -1,6 +1,6 @@
 # Capture to the library
 
-A research library is one private repo that holds the person's research from every project. Below Full, the person merges each library pull request. On Full, it stays open for the person. Give its link in the conversation only, never in an FYI, the board, an issue or a project file. The library says where things go in `research-library.json` at its root (shape: `library.schema.json`, next to this file). Follow the manifest, not your memory of a layout.
+A research library is one private repo that holds the person's research from every project. Below Full, the person merges each library pull request. On Full, it stays open for the person, who finds it in the library. In `private` mode its link goes nowhere else: not in an FYI, the board, an issue, a project file or the handoff to the CTO. The library says where things go in `research-library.json` at its root (shape: `library.schema.json`, next to this file). Follow the manifest, not your memory of a layout.
 
 ## Write directly to the library
 

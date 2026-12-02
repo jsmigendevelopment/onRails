@@ -49,8 +49,9 @@ test("AC-1289-3: repo mode keeps main's step 1 reuse wording", () => {
   ]);
 });
 
-test("AC-1289-1: the library pull request link stays out of the FYI, the board and project files", () => {
+test("AC-1289-1: the library pull request link stays out of the FYI, the board, project files and the CTO handoff", () => {
   const library = readFileSync(new URL("../../.agents/skills/research/references/library.md", import.meta.url), "utf8");
-  assert.match(library, /On Full, it stays open for the person\. Give its link in the conversation only, never in an FYI, the board, an issue or a project file\./);
+  assert.match(library, /On Full, it stays open for the person, who finds it in the library\. In `private` mode its link goes nowhere else: not in an FYI, the board, an issue, a project file or the handoff to the CTO\./);
+  assert.doesNotMatch(library, /link in the conversation only/);
   assert.doesNotMatch(library, /FYI lists it/);
 });
