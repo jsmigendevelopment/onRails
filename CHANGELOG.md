@@ -14,6 +14,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- The one-brief-one-job copy test compares raw bytes, so a copy that differs only in an invalid UTF-8 byte fails it (#1206)
 - Research writes use one resolver for project and private-library destinations, including before Git initialization (#1315)
 - The Full identity refusal says when `repository` under [identity] is invalid, without printing it, and a mismatched origin no longer also blames the owner login (#1143).
 - `/back` hands closing the `/afk` section to the loop as a pull request instead of editing `docs/state.md` itself (#1133)

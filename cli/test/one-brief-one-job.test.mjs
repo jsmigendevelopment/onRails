@@ -1,8 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmp } from "./helpers.mjs";
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+const readBytes = (path) => readFileSync(new URL(`../../${path}`, import.meta.url));
+// Compare raw bytes: two different invalid UTF-8 bytes decode to the same replacement character.
+const sameBytes = (sourcePath, copyPath) => readFileSync(sourcePath).equals(readFileSync(copyPath));
 const section = (text, title) => text.split(`## ${title}\n`)[1].split("\n## ")[0];
 const liveThread = (text) => text.split("\n").find((line) => line.startsWith("**Started by the person in the live thread**")) ?? "";
 
@@ -65,14 +70,35 @@ test("AC-1192-5: WHEN the kit is synced THEN the research and routing rules and 
   for (const [file, rule] of skillRules) {
     const source = `.agents/skills/${file}`;
     const expected = read(source);
+    const expectedBytes = readBytes(source);
     assert.match(expected, rule, `${source} must include its one-brief rule`);
     for (const root of copyRoots) {
       const copy = `${root}/${file}`;
-      assert.equal(read(copy), expected, `${copy} must match ${source}`);
+      assert.ok(readBytes(copy).equals(expectedBytes), `${copy} must match ${source} byte for byte`);
     }
   }
 
   const agents = read("AGENTS.md");
   assert.match(section(agents, "Standing rules"), /^18\. \*\*One brief, one job\.\*\*/m);
-  assert.equal(read(`${kit}/AGENTS.md`), agents, "The plugin kit AGENTS.md must match AGENTS.md");
+  assert.ok(readBytes(`${kit}/AGENTS.md`).equals(readBytes("AGENTS.md")), "The plugin kit AGENTS.md must match AGENTS.md byte for byte");
+});
+
+const withPair = (sourceTail, copyTail, run) => {
+  const dir = tmp("one-brief-");
+  const source = join(dir, "source.md");
+  const copy = join(dir, "copy.md");
+  writeFileSync(source, Buffer.concat([Buffer.from("rule\n"), Buffer.from(sourceTail)]));
+  writeFileSync(copy, Buffer.concat([Buffer.from("rule\n"), Buffer.from(copyTail)]));
+  run(source, copy);
+};
+
+test("AC-1206-1: WHEN a copy differs from its source only in an invalid UTF-8 byte THEN the test fails", () => {
+  withPair([0xff], [0xfe], (source, copy) => {
+    assert.equal(readFileSync(source, "utf8"), readFileSync(copy, "utf8"), "decoded strings hide the difference");
+    assert.equal(sameBytes(source, copy), false);
+  });
+});
+
+test("AC-1206-2: WHEN every copy matches its source byte for byte THEN the test passes", () => {
+  withPair([0xff], [0xff], (source, copy) => assert.equal(sameBytes(source, copy), true));
 });
