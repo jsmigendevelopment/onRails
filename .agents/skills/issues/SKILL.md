@@ -20,7 +20,21 @@ Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routi
 3. **One issue per step:** each row of the steps table in `docs/pyramid.md`. Copy its try line into the issue's "Try it" section, word for word. Start the issue's `Size:` line with the step's Lines cell, then add the files or modules. A step that needs more than one issue is two steps: send it back to `pyramid` to cut. No steps table (a plan from before steps)? One issue per slice. Aim for about 400 changed lines, and split at 1,000 or more, as step 6 says.
 4. **Fill in every field** of `.github/ISSUE_TEMPLATE/slice.md` (copy it from this skill's `templates/` if it's missing).
 5. **Acceptance checks.** Write each one as `AC-<issue>-<n>: WHEN <situation> THEN <result>`, numbered from 1, one result each. The test that proves it carries the ID in its title. No number until the issue exists? Create it, then add the IDs with `gh issue edit`.
-   - Write an explicit out-of-scope line. Run `node .agents/skills/issues/scripts/check-issue-readiness.mjs <body-file>` on the issue body before setting `status:ready`. **Done when** it passes.
+   - Write an explicit out-of-scope line. Add each of these labels once, at column 0 outside fenced examples. Fill in all three lines.
+     - `Callers rely on:` State what callers rely on and what must keep working.
+     - `Boundary:` Name the edge case this change must handle.
+     - `Reproduce:` Name the runner, tools, data or access needed to reproduce a failure. Write `reproduces anywhere` when it needs no special setup.
+   - Write at least one negative WHEN/THEN check on one line. Start it at column 0 with `- AC-<issue>-<n>:` and add `negative` to its final tag list, as in `(auto, negative)`. Say what must not happen in the THEN result.
+   - **Example issue fields**
+
+     ```markdown
+     Callers rely on: A saved filter stays selected when the list reloads.
+     Boundary: The list reloads with no saved filter.
+     Reproduce: reproduces anywhere
+     - AC-42-1: WHEN the list reloads with no saved filter THEN it must not apply a filter. (auto, negative)
+     ```
+
+   - Run `node .agents/skills/issues/scripts/check-issue-readiness.mjs <body-file>` and `node .agents/skills/issues/scripts/check-issue-readiness.mjs --strict <body-file>` on the final body after the acceptance checks have IDs. **Done when** both pass. Run both before setting `status:ready` and on issues that stay local or unlabelled.
    - **`auto`:** becomes an automated test that the local gate runs on every pull request (`coordinate` step 6.1). Most checks should be `auto`.
    - **`agent`:** needs judgement (layout, flow, copy). A fresh `qa` agent checks it on the preview before merge. Write the steps to click and what you should see.
    - **A number, an estimate, a price or a formula changes?** It gets an `auto` check with real expected values for several inputs, not only an `agent` check: `AC-9-2: WHEN the length is 2 minutes THEN the estimate says 2 min`.

@@ -1,0 +1,184 @@
+import assert from "node:assert/strict";
+import { closeSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "./child.mjs";
+import { safeEnv, tmp } from "./helpers.mjs";
+import { cpuMicros } from "./scan-growth.mjs";
+
+const skill = new URL("../../.agents/skills/issues/", import.meta.url);
+const script = new URL("scripts/check-issue-readiness.mjs", skill);
+const baseline = new URL("fixtures/issue-readiness-main.mjs", import.meta.url);
+const fields = [
+  "Callers rely on: Opening a list shows the caller's items.",
+  "Boundary: The list can contain zero items.",
+  "Reproduce: Run the list tests with an empty list fixture.",
+];
+const negative = "- AC-1201-1: WHEN the list is empty THEN it shows the empty state. (auto, negative)";
+const checks = "## Acceptance checks\n\n- AC-1201-3: WHEN a caller opens the list THEN it shows their items. (auto)\n";
+const scope = "## Out of scope\n\n- Editing items.\n";
+const issue = (markers, check) => `${markers.join("\n")}\n\n${checks}${check}\n\n${scope}`;
+
+function readinessRunner() {
+  const dir = tmp();
+  const inputFile = join(dir, "stdin");
+  const errorFile = join(dir, "stderr");
+  return (input, args = []) => {
+    writeFileSync(inputFile, input);
+    const stdin = openSync(inputFile, "r");
+    const stderr = openSync(errorFile, "w");
+    try {
+      const result = spawnSync(process.execPath, [fileURLToPath(script), ...args], {
+        stdio: [stdin, "ignore", stderr], env: safeEnv(), timeout: 5000,
+      });
+      assert.ifError(result.error);
+      return { status: result.status, stderr: readFileSync(errorFile, "utf8") };
+    } finally {
+      closeSync(stdin);
+      closeSync(stderr);
+    }
+  };
+}
+
+test("AC-1201-1: WHEN no AC line ends with a negative tag THEN strict readiness exits 1 and names it", () => {
+  const run = readinessRunner();
+  for (const check of [
+    "",
+    "- AC-1201-1: WHEN the list is empty THEN it does not show a spinner. (auto)",
+    "- AC-1201-1: WHEN the list is empty THEN it shows the label `No items`. (auto)",
+    negative.replace(" (auto, negative)", " (auto, non-negative)"),
+    negative.replace(" (auto, negative)", " (negative) in the status. (auto)"),
+    negative.replace(" (auto, negative)", " (auto, negative) plus a note"),
+    negative.replace("(auto, negative)", "(negative, auto))"),
+    "- AC-1201-1: WHEN the list is empty THEN (auto, negative)",
+    negative.replace(" THEN ", "\n  THEN "),
+    `\`\`\`md\n${negative}\n\`\`\``,
+    `> ${negative}`,
+    `    ${negative}`,
+    negative.replace("- AC-1201-1:", "- Note:"),
+  ]) {
+    const result = run(issue(fields, check), ["--strict"]);
+    assert.equal(result.status, 1, check);
+    assert.match(result.stderr, /^Missing negative tag on an acceptance check\./, check);
+  }
+});
+
+test("AC-1201-2: WHEN Reproduce is absent at column 0 outside fences THEN strict readiness names it", () => {
+  const run = readinessRunner();
+  const [caller, boundary, reproduce] = fields;
+  for (const line of [
+    "", "Reproduce:   ", `- **${reproduce}**`, `> ${reproduce}`, `    ${reproduce}`,
+    `- Example:\n    ~~~md\n    ${reproduce}\n    ~~~`,
+    `\`\`\`md\n${reproduce}\n\`\`\``,
+    `~~~~md\n~~~\n\`\`\`\n    ~~~~\n${reproduce}\n~~~~`,
+    `~~~\n${reproduce}`,
+  ]) {
+    const body = issue([caller, boundary], negative) + "\n" + line;
+    const result = run(body, ["--strict", "-"]);
+    assert.equal(result.status, 1, line);
+    assert.match(result.stderr, /^Missing Reproduce: line\./, line);
+    assert.doesNotMatch(result.stderr, /negative tag/, line);
+  }
+});
+
+test("AC-1201-3: WHEN the three labels and a negative-tagged AC are present THEN both modes pass", () => {
+  const run = readinessRunner();
+  const path = join(tmp(), "issue body.md");
+  for (const body of [
+    issue(fields, negative),
+    issue(fields, negative.replace("auto, negative)", "negative, agent)  ")).replaceAll("\n", "\r\n"),
+    `~~~md\n${fields.join("\n")}\n  ~~~~ \t\n\n${issue(fields, negative)}`,
+    `- Example:\n    \`\`\`md\n    ${fields[2]}\n    \`\`\`\n\n${issue(fields, negative)}`,
+  ]) {
+    writeFileSync(path, body);
+    assert.deepEqual(run("", [path]), { status: 0, stderr: "" });
+    assert.deepEqual(run("", ["--strict", path]), { status: 0, stderr: "" });
+  }
+
+  assert.deepEqual(run(`${fields.join("\n")}\n\n${negative}\n`, ["--strict"]), { status: 0, stderr: "" });
+  for (const [index, line] of fields.entries()) {
+    const label = line.slice(0, line.indexOf(":") + 1);
+    for (const markers of [fields.filter((_, i) => i !== index), [...fields, line], [...fields, label]]) {
+      const result = run(issue(markers, negative), ["--strict"]);
+      assert.equal(result.status, 1, result.stderr);
+      assert.ok(result.stderr.includes(label), result.stderr);
+    }
+  }
+});
+
+test("AC-1201-4: WHEN the issues skill is read THEN it lists the fixed form and shows one complete example", () => {
+  const issues = readFileSync(new URL("SKILL.md", skill), "utf8");
+  const [instructions, following = ""] = issues.split("**Example issue fields**");
+  const example = following.match(/```\w*\n([\s\S]*?)\n[ \t]*```/)?.[1].replace(/^ {5}/gm, "") ?? "";
+  for (const line of fields) {
+    const label = line.slice(0, line.indexOf(":") + 1);
+    assert.ok(instructions.includes(`\`${label}\``), `Missing instruction for ${label}`);
+    assert.ok(example.split("\n").some((entry) => entry.startsWith(`${label} `)), `Missing example for ${label}`);
+  }
+  assert.match(instructions, /column 0/);
+  assert.match(issues, /check-issue-readiness\.mjs --strict <body-file>/);
+  assert.match(example, /^- AC-\d+-\d+: WHEN .+ THEN .+ \(auto, negative\)$/m);
+  assert.deepEqual(readinessRunner()(example, ["--strict"]), { status: 0, stderr: "" });
+});
+
+test("AC-1201-5: WHEN an older issue lacks the markers THEN default readiness warns once and preserves its exit status", () => {
+  const run = readinessRunner();
+  const ready = run(`${checks}\n${scope}`);
+  assert.equal(ready.status, 0, ready.stderr);
+  const lines = ready.stderr.trim().split("\n");
+  assert.equal(lines.length, 1, ready.stderr);
+  assert.match(lines[0], /^Warning: .*Callers rely on:.*Boundary:.*Reproduce:.*negative tag/);
+
+  const unready = run(scope);
+  assert.equal(unready.status, 1, unready.stderr);
+  assert.equal(unready.stderr, `Missing acceptance checks. Add AC-<issue>-<n>: WHEN <situation> THEN <result>.\n${ready.stderr}`);
+});
+
+let sample = 0;
+async function timeReadiness(entry, args, path) {
+  const { argv, exitCode } = process;
+  process.argv = [process.execPath, fileURLToPath(entry), ...args, path];
+  try {
+    const start = cpuMicros();
+    // Re-run the CLI entry each time without measuring Node startup.
+    await import(`${entry.href}?sample=${sample++}`);
+    const cpu = cpuMicros() - start;
+    assert.equal(process.exitCode, 0);
+    assert.ok(cpu > 0, `Invalid CPU reading (${cpu})`);
+    return cpu;
+  } finally {
+    process.argv = argv;
+    process.exitCode = exitCode;
+  }
+}
+
+test("AC-1201-6: WHEN the input has 50,000 lines or unmatched quotes THEN both modes take at most twice main's time", async (t) => {
+  const path = join(tmp(), "issue.md");
+  const complete = issue(fields, negative);
+  // Periodic fences keep main's search for the next fence from dominating this sample.
+  const section = "List context.\n".repeat(247) + "~~~md\nExample.\n~~~\n";
+  const tail = 250 - complete.trimEnd().split("\n").length;
+  const lines = section.repeat(199) + "List context.\n".repeat(tail) + complete;
+  const quotes = issue(fields, negative.replace("shows the empty state.", `shows ${"“".repeat(50_000)}.`));
+
+  for (const [shape, body] of [["50,000 lines", lines], ["50,000 unmatched quotes", quotes]]) {
+    writeFileSync(path, body);
+    for (const args of [[], ["--strict"]]) {
+      const main = () => timeReadiness(baseline, [], path);
+      const candidate = () => timeReadiness(script, args, path);
+      await main();
+      await candidate();
+      const ratios = [];
+      for (let pair = 0; pair < 3; pair += 1) {
+        // Pair CPU readings on the same input. Alternate order to reduce warm-cache bias.
+        const [before, after] = pair % 2 ? [await candidate(), await main()].reverse() : [await main(), await candidate()];
+        ratios.push(after / before);
+      }
+      const median = ratios.toSorted((a, b) => a - b)[1];
+      const detail = `${shape}, ${args[0] ?? "default"}: ${median.toFixed(2)}× main CPU (median of three pairs)`;
+      t.diagnostic(detail);
+      assert.ok(median <= 2, detail);
+    }
+  }
+});
