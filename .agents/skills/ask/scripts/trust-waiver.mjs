@@ -8,7 +8,7 @@ const sha = (value) => typeof value === "string" && value.length === 40 && !/[^a
 const apiRoot = (host) => host === "github.com" ? "https://api.github.com/" : `https://${host}/api/v3/`;
 
 // gh --include and curl --include each frame one response with its status and headers.
-export function httpResponse(raw) {
+function httpResponse(raw) {
   const boundary = raw.startsWith("HTTP/") && /\r?\n\r?\n/.exec(raw);
   if (!boundary) return null;
   const [line, ...headers] = raw.slice(0, boundary.index).split(/\r?\n/);
@@ -19,7 +19,8 @@ export function httpResponse(raw) {
 export function issueIdentity(record, target) {
   const { host, slug, number } = target;
   if (!sameRepository(target, { host, full_name: slug }) || !positiveId(record.number) || String(record.number) !== String(number) ||
-      !positiveId(record.id) || !nodeId(record.node_id) || record.pull_request != null || record.head != null ||
+      !positiveId(record.id) || !nodeId(record.node_id) || !positiveId(record.repository?.id) ||
+      record.pull_request != null || record.head != null ||
       typeof record.body !== "string" || !record.body.isWellFormed()) return null;
   const root = `${apiRoot(host)}repos/`;
   const scoped = (url, suffix) => typeof url === "string" && url.startsWith(root) && url.endsWith(suffix) &&
@@ -27,7 +28,7 @@ export function issueIdentity(record, target) {
   const { user } = record;
   if (!scoped(record.url, `/issues/${number}`) || !scoped(record.repository_url, "") ||
       !positiveId(user?.id) || !nodeId(user.node_id) || typeof user.login !== "string" || !["User", "Bot", "Organization"].includes(user.type)) return null;
-  return JSON.stringify([record.id, record.node_id, record.body, record.comments, user.id, user.node_id, user.login,
+  return JSON.stringify([record.repository.id, record.id, record.node_id, record.body, record.comments, user.id, user.node_id, user.login,
     user.type, user.is_bot, user.__typename, record.performed_via_github_app?.id]);
 }
 
@@ -48,29 +49,31 @@ function pageLinks(headers, url, alias, page) {
   return pages;
 }
 
-function completeTimeline(read, root, repo, number, repositoryId) {
+function timelineIds(read, root, repo, number, repositoryId) {
   const route = `${repo}/issues/${number}/timeline`;
   const seen = new Set();
+  const ordered = [];
   let last;
   for (let page = 1; page <= 20; page++) {
     const { json, headers } = read(`${route}?per_page=100&page=${page}`);
-    if (!Array.isArray(json) || json.length === 0 || json.length > 100) return false;
+    if (!Array.isArray(json) || json.length === 0 || json.length > 100) return null;
     for (const entry of json) {
-      if (typeof entry?.event !== "string" || !/^[a-z][a-z_-]*(?![\s\S])/.test(entry.event) || entry.event === "transferred") return false;
+      if (typeof entry?.event !== "string" || !/^[a-z][a-z_-]*(?![\s\S])/.test(entry.event) || entry.event === "transferred") return null;
       const key = positiveId(entry.id) ? entry.id : nodeId(entry.node_id) ? entry.node_id
         : entry.event === "cross-referenced" && positiveId(entry.source?.issue?.id) ? JSON.stringify(entry)
         : entry.event === "committed" && sha(entry.sha) ? entry.sha : null;
       const ids = [key, ...(positiveId(entry.id) && nodeId(entry.node_id) ? [entry.node_id] : [])];
-      if (key === null || ids.some((id) => seen.has(id))) return false;
+      if (key === null || ids.some((id) => seen.has(id))) return null;
       for (const id of ids) seen.add(id);
+      ordered.push(key);
     }
     const links = pageLinks(headers, `${root}${route}`.toLowerCase(), `${root}repositories/${repositoryId}/issues/${number}/timeline`, page);
-    if (links.last !== undefined && last !== undefined && links.last !== last) return false;
+    if (links.last !== undefined && last !== undefined && links.last !== last) return null;
     last ??= links.last;
-    if (links.next === undefined) return last === undefined || last === page;
-    if (last !== undefined && links.next > last) return false;
+    if (links.next === undefined) return last === undefined || last === page ? ordered : null;
+    if (json.length !== 100 || (last !== undefined && links.next > last)) return null;
   }
-  return false;
+  return null;
 }
 
 export function issueBodyWaiver(record, target, owner) {
@@ -78,11 +81,13 @@ export function issueBodyWaiver(record, target, owner) {
     const { host, slug, number } = target;
     const identity = issueIdentity(record, target);
     if (!identity) return false;
+    const repositoryId = record.repository.id;
     const root = apiRoot(host);
     const repo = `repos/${slug}`;
     const deadline = Date.now() + 10000;
     const token = sh("gh", ["auth", "token", "--hostname", host], { timeout: 5000 }).trim();
     if (!/^[a-z0-9_.-]+$/i.test(token)) return false;
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(GH|GITHUB)_(ENTERPRISE_)?TOKEN$/i.test(name)));
     let total = 0;
     const read = (path) => {
       const timeout = deadline - Date.now();
@@ -90,7 +95,7 @@ export function issueBodyWaiver(record, target, owner) {
       // Skip curlrc and never enable redirects. Suppress the proxy CONNECT headers, so status is the first origin response.
       const raw = sh("curl", ["--disable", "--no-location", "--silent", "--include", "--globoff", "--suppress-connect-headers",
         "--proto", "=https", "--header", "@-", "--", root + path], {
-        timeout, input: `Authorization: Bearer ${token}\nAccept: application/vnd.github+json\nCache-Control: no-cache\n`,
+        env, timeout, input: `Authorization: Bearer ${token}\nAccept: application/vnd.github+json\nCache-Control: no-cache\n`,
         countBytes: (bytes) => { if ((total += bytes) > MAX_INPUT_BYTES) throw new Error("proof too large"); },
       });
       const response = httpResponse(raw);
@@ -100,16 +105,24 @@ export function issueBodyWaiver(record, target, owner) {
     const { json: repository } = read(repo);
     if (!sameRepository(target, { full_name: repository.full_name, host, redirected: false }) ||
         repository.owner?.login?.toLowerCase() !== slug.split("/")[0].toLowerCase() ||
-        repository.owner.login.toLowerCase() !== owner.toLowerCase() || !positiveId(repository.id)) return false;
-    if (identity !== issueIdentity(read(`${repo}/issues/${number}`).json, target) ||
-        !completeTimeline(read, root, repo, number, repository.id)) return false;
+        repository.owner.login.toLowerCase() !== owner.toLowerCase() || repository.id !== repositoryId) return false;
+    if (identity !== issueIdentity(read(`${repo}/issues/${number}`).json, target)) return false;
+    // Offset pages can shift while a timeline is being read.
+    const first = timelineIds(read, root, repo, number, repositoryId);
+    const second = first && timelineIds(read, root, repo, number, repositoryId);
+    if (!second || first.length !== second.length || first.some((id, i) => id !== second[i])) return false;
     // Read the default tip on both sides of the no-ref Contents read and pin the tree to that tip.
-    const tip = () => read(`${repo}/commits?per_page=1`).json?.[0];
+    const byId = `repositories/${repositoryId}`;
+    const tip = () => {
+      const { json } = read(byId);
+      if (json.id !== repositoryId || !sameRepository(target, { full_name: json.full_name, host })) return null;
+      return read(`${byId}/commits?per_page=1`).json?.[0];
+    };
     const before = tip();
     const treeSha = before?.commit?.tree?.sha;
     if (!sha(before?.sha) || !sha(treeSha)) return false;
-    const { json: contents } = read(`${repo}/contents/docs/profile.toml`);
-    const { json: tree } = read(`${repo}/git/trees/${treeSha}?recursive=1`);
+    const { json: contents } = read(`${byId}/contents/docs/profile.toml`);
+    const { json: tree } = read(`${byId}/git/trees/${treeSha}?recursive=1`);
     const after = tip();
     const entries = tree.tree?.filter((entry) => entry?.path === "docs/profile.toml");
     return before.sha === after?.sha && treeSha === after.commit?.tree?.sha && tree.sha === treeSha &&
