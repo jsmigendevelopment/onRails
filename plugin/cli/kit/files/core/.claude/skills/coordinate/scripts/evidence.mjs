@@ -224,12 +224,23 @@ function entryAt(dir, rev, path) {
   return found ? `${found[1]} ${found[2]}` : null;
 }
 
-/** The files still counted as changed after a catch-up merge of main (#1349): a merge head whose first parent still backs the
- * record. A file passes only when the head holds exactly the second parent's (main's) version; a file that differs from
- * both sides, as in an evil merge or a conflict fix, stays. */
+/** True when `sha` is in the history of the verifier's own checkout, main as the gate sees it. Nothing from the head says so. */
+function onMain(dir, sha) {
+  try {
+    git(["merge-base", "--is-ancestor", sha, "HEAD"], { cwd: dir });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The files still counted as changed after a catch-up merge of main (#1349): a merge head whose second parent is on main
+ * (an ancestor of the verifier's HEAD, so a side branch doesn't count) and whose first parent still backs the record. A
+ * file passes only when the head holds exactly the second parent's version; a file that differs from both sides, as in
+ * an evil merge or a conflict fix, stays. */
 function afterCatchUp(dir, head, r, claim, changed) {
   const parents = git(["rev-list", "--parents", "-n", "1", head], { cwd: dir }).trim().split(" ").slice(1);
-  if (parents.length !== 2) return changed;
+  if (parents.length !== 2 || !onMain(dir, parents[1])) return changed;
   const [branch, main] = parents;
   if (!onBranch(dir, r.sha, branch) || recordProblems(dir, branch, r, claim).length) return changed;
   return changed.filter((p) => entryAt(dir, head, p) !== entryAt(dir, main, p));

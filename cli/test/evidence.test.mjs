@@ -35,10 +35,10 @@ const ev = (cwd, ...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cw
 const run = (dir, ...cmd) => ev(dir, "run", "--issue", "7", ...cmd.slice(0, cmd.indexOf("--")), "--", ...cmd.slice(cmd.indexOf("--") + 1));
 const recordFile = (dir, sha) => join(dir, "docs/evidence/7", `${sha}.jsonl`);
 const body = (...cmds) => `## Summary\nstuff\n\nChecks:\n${cmds.map((c) => `- ${c}`).join("\n")}\n`;
-function verify(dir, text, extra = []) {
+function verify(dir, text, extra = [], sha) {
   const file = join(tmp("onrails-body-"), "body.md");
   writeFileSync(file, text);
-  const head = git(dir, "rev-parse", "HEAD").trim();
+  const head = sha ?? git(dir, "rev-parse", "HEAD").trim();
   return ev(dir, "verify", "9", "--repo", "acme/app", "--sha", head, "--body-file", file, ...extra);
 }
 /** A repo with a passing record for each command, committed. */
@@ -229,11 +229,18 @@ function behindMain() {
   return dir;
 }
 
+/** verify as the gate runs it: from a checkout of main, with the branch's head only fetched, not checked out. */
+function asGate(dir, text) {
+  const head = git(dir, "rev-parse", "HEAD").trim();
+  git(dir, "switch", "-q", "main");
+  return verify(dir, text, [], head);
+}
+
 test("T18 (catch-up merge): WHEN main is merged into a branch with a record THEN verify exits 0", unixOnly, () => {
   const dir = behindMain();
   git(dir, "merge", "-q", "--no-ff", "-m", "merge main", "main");
   assert.equal(readFileSync(join(dir, "c.txt"), "utf8"), "from main\n");
-  const r = verify(dir, body("node -e 0"));
+  const r = asGate(dir, body("node -e 0"));
   assert.equal(r.status, 0, r.stdout);
 });
 
@@ -243,7 +250,7 @@ test("T18 (catch-up merge): an evil merge that also edits code exits 1 and names
   put(dir, "src/a.js", "evil\n");
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "merge main, and more");
-  const r = verify(dir, body("node -e 0"));
+  const r = asGate(dir, body("node -e 0"));
   assert.equal(r.status, 1);
   assert.match(r.stdout, /changed after its record.*src\/a\.js/);
   assert.doesNotMatch(r.stdout, /c\.txt/);
@@ -254,9 +261,22 @@ test("T18 (catch-up merge): a code change on the branch after its record still f
   put(dir, "src/b.js", "later\n");
   commit(dir, "code after the record");
   git(dir, "merge", "-q", "--no-ff", "-m", "merge main", "main");
-  const r = verify(dir, body("node -e 0"));
+  const r = asGate(dir, body("node -e 0"));
   assert.equal(r.status, 1);
   assert.match(r.stdout, /changed after its record.*src\/b\.js/);
+});
+
+test("T18 (catch-up merge): a side branch that isn't on main, merged in, exits 1 and names the file", unixOnly, () => {
+  const dir = behindMain();
+  git(dir, "switch", "-q", "-c", "side", "main");
+  put(dir, "src/a.js", "evil\n");
+  commit(dir, "evil on a side branch");
+  git(dir, "switch", "-q", "feat");
+  git(dir, "merge", "-q", "--no-ff", "-m", "merge side", "side");
+  assert.equal(readFileSync(join(dir, "src/a.js"), "utf8"), "evil\n");
+  const r = asGate(dir, body("node -e 0"));
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /changed after its record.*src\/a\.js/);
 });
 
 test("AC-1349-6: the artifact committed exactly as hashed passes, a deleted one is named", unixOnly, () => {
