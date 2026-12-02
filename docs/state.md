@@ -1,19 +1,29 @@
 # State
 
-Updated 2026-12-01. Main head 195a103c (read `git log origin/main` for the live head).
+As of 2026-12-02 20:17 UTC · main ea8f6a81 (read `git log origin/main` for the live head).
 
 - **Automation:** Full (`docs/stack.md`). No GitHub Actions in the merge loop: checks run from the session (decision 27). Releases run only on the owner's go.
-- **Releases:** 0.7.8 is tagged; publishing waits on the owner. Small 0.7.x releases go out once or twice a day, on the owner's go only.
-- **Who runs the loop:** a project-manager session on the owner's PC under a CTO thread. Builders and reviewers are Codex and Claude agents; the reviewer is never the builder. Checks run on a build box under one gate lock. Main is protected by a ruleset: every change goes through a pull request.
+- **Releases:** 0.7.9 is tagged. Publishing waits on the owner. Small 0.7.x releases go out once or twice a day, on the owner's go only.
+- **Who runs the loop:**
+  - A CTO thread sits over three coordinator sessions, one per dispatch lane (`coord:a`, `coord:b`, `coord:c`). Coordinator A reviews, gates and merges every lane's pull requests.
+  - Claims carry `mod:<path>` labels, so the lanes don't touch the same files (#1234).
+  - Builders and reviewers are Codex and Claude agents. The reviewer is never the builder.
+  - Checks run under one gate lock on a gate machine. While Codex is signed out, a quiet build box can run one gate alongside it.
+  - Main is protected by a ruleset: every change goes through a pull request.
+- **Blocker:** Codex is signed out on the build box (token revoked, 2026-12-02 13:52 UTC). Until it's signed in again, Claude agents build and review.
 
-## Merged today (PR, issue, merge sha)
-- #1101 (#1053, 786631d7), #1104 (#1102, 26925e62), #1117 (#1110, fe221beb), #1127 (#1125, 18890c36), #1129 (#1124, 2760c8c1), #1137 (#1111, 76be4466), #1142 (#1140, 6c877fd0), #1122 (#1121, 195a103c).
+## Recent merges (PR, issue; read `git log origin/main` for the full list)
+- #1300 (#1266), #1287 (#1270), #1290 (part 1 of #1232), #1274 (#1273), #1305 (#1289), #1320 (#1143), #1317 (#1315), #1328 (#1325), #1331 (#1234), #1337 (#1326), #1327 (#1133), #1339 (#1265), #1343 (#1306), #1357 (#1255), #1361 (#1346), #1358 (#1135), #1341 (#1128), #1316 (#1154), #1366 (#1191), #1334 (#1138), #1368 (#1363), #1376 (#1348), #1372 (#1157, ea8f6a81).
+
+## Open pull requests
+- #1347 (this refresh), #1360 (#1206), #1369 (#1144), #1373 (#1176), #1374 (#1232), #950 (the 0.9.0 release, held).
 
 ## Parked
-- #1123 (#1094): closed after the cap round, branch kept. #1094 is split into #1132-#1136.
+- #1232: the owner dropped the writers waiver (decision 1232-2, added by PR #1374). Cloud coordinators use issue text the dispatcher verified on #1228.
 
 ## Waiting on you
-1. #933 (the narrow token, your own setup step). Until then, unattended runs use your login in this repository only (decision 1121-1).
+1. Sign Codex in again on the build box.
+2. #933 (the narrow token, your own setup step). Until then, unattended runs use your login in this repository only (decision 1121-1).
 
 ## Away (/afk)
 - Since 2026-12-01 12:22 UTC, open-ended (the night). No hard stop. Automation Full. Main 195a103c at the start.

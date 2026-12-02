@@ -11,7 +11,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkSpec, loadSpec, repeatedKeys, shown } from "./check-spec.mjs";
 import { checkSvg, format, MAX_BYTES } from "./check-svg.mjs";
-import { FONT_SIZE, layout } from "./draw.mjs";
+import { layout } from "./draw.mjs";
 import { equivalent } from "./equivalent.mjs";
 import { block, clean, isObject, loadRegistry, MODES, show, staleFiles } from "./registry.mjs";
 import { contrast } from "./svg-values.mjs";
@@ -99,11 +99,11 @@ function attributes(shape, colours) {
 /** One SVG of a checked spec in one mode's colours, as text. Text comes in reading order: top to bottom, then left
  * to right. */
 export function renderSvg(spec, colours, font) {
-  const { width, height, shapes, texts } = layout(spec);
+  const { width, height, shapes, texts, size } = layout(spec);
   const [w, h] = [num(width), num(height)];
   const text = (t) => `  <text x="${num(t.x)}" y="${num(t.y)}" fill="${colours[t.ink]}" data-background="${colours[t.bg]}"${t.anchor ? ` text-anchor="${t.anchor}"` : ""}${t.bold ? ' font-weight="bold"' : ""}>${esc(t.text)}</text>`;
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-labelledby="figure-title" aria-describedby="figure-desc" font-family="${esc(font)}" font-size="${FONT_SIZE}" stroke-linejoin="round" data-background="${colours.background}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-labelledby="figure-title" aria-describedby="figure-desc" font-family="${esc(font)}" font-size="${size}" stroke-linejoin="round" data-background="${colours.background}">`,
     `  <title id="figure-title">${esc(clean(spec.title ?? spec.question))}</title>`,
     `  <desc id="figure-desc">${esc(clean(spec.alt))}</desc>`,
     `  <rect x="0" y="0" width="${w}" height="${h}" fill="${colours.background}"/>`,
