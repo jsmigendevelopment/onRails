@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { commandFor } from "./command-for.mjs";
-import { approvedAccounts, authorTrust, isLogin, recordTrust, verifiedCommentText } from "./trust.mjs";
+import { approvedAccounts, authorTrust, isLogin, recordTrust, trustFor, verifiedCommentText } from "./trust.mjs";
 import { githubSlug } from "./trust-live.mjs";
 
 /** Trust for live API results. The repository response supplies the owner, never the record. */
@@ -19,26 +19,28 @@ export function repositoryOwner(repository) {
   return owner;
 }
 
-/** Trust for a repository response the caller already read. */
+/** Trust for a repository response the caller already read, with the owner's writers statement for it (#1232). */
 export function trustFromRepo(repository, cwd = process.cwd()) {
-  return { owner: repositoryOwner(repository), accounts: approvedAccounts(process.env, cwd) };
+  return trustFor(repositoryOwner(repository), repository.full_name, cwd);
 }
 
 /** Trust for offline GitHub snapshots fetched for this checkout's origin. */
 export function checkoutTrust(cwd = process.cwd()) {
   const how = commandFor("git", ["remote", "get-url", "origin"]);
   let owner;
+  let slug;
   if (!how.why) {
     try {
       const url = execFileSync(how.file, how.args, { cwd, env: how.env, windowsVerbatimArguments: how.verbatim,
         encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-      const login = githubSlug(url)?.split("/")[0];
+      slug = githubSlug(url);
+      const login = slug?.split("/")[0];
       if (isLogin(login) && login.toLowerCase() !== "ghost") owner = login;
     } catch {
       // Without an origin, only explicitly approved accounts can count.
     }
   }
-  return { owner, accounts: approvedAccounts(process.env, cwd) };
+  return owner ? trustFor(owner, slug, cwd) : { owner, accounts: approvedAccounts(process.env, cwd) };
 }
 
 /** Read text only when trust.mjs accepts the author and any edits to this record. */

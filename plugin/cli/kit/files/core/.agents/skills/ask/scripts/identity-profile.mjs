@@ -132,12 +132,17 @@ export function readIdentityProfile(source) {
       p.comment();
       if (!p.done()) p.need(/^\n/);
     }
-    const identity = root.entries.get("identity");
-    const entries = identity?.kind === "explicit" ? identity.entries : undefined;
+    const explicit = (name) => {
+      const section = root.entries.get(name);
+      return section?.kind === "explicit" ? section.entries : undefined;
+    };
+    const entries = explicit("identity");
     return {
       automation: root.entries.get("defaults")?.entries?.get("automation")?.value,
       allowPersonalLogin: entries?.get("allow_personal_login")?.value === true,
       repository: repositorySlug(entries?.get("repository")?.value),
+      // The owner's statement that every account and app with write access is trusted (#1232), for one repository.
+      writersTrusted: repositorySlug(explicit("trust")?.get("writers_trusted")?.value),
     };
   } catch {
     return null; // Invalid profile contents grant no override and never appear in output.
