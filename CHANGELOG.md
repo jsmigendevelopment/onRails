@@ -19,6 +19,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 ### Fixed
 
 - `/retro` counts commits from the origin tracking branch and flags stale checkouts, missing review records, and incomplete windows (#1178).
+- `/back` preflight records results in a local file outside the checkout and probes Git with a verified empty hooks directory (#1195).
 - The prompt hook logs activity and preserves away status and its rules until you run `/back` (#1175).
 - `/back` reports when npm could not be reached, npm gave an unconfirmed reply, or the cached check outcome is unknown. It shows the last known release when available (#1136).
 - The notes checker allocates less memory for dense shortcut links, and its Markdown timing tests use paired CPU measurements to stay reliable under build-box load (#1162).
