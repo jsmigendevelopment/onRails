@@ -1,0 +1,5 @@
+# Review records in the onRails checkout · 2026-12-01
+
+One deterministic census of tracked verdict JSON at main revision `3ca89785137a9920fba09b6e00878a4555a5231c`, using the date directories as stored. All 260 files parsed. The files cover November 27–29 UTC. One has no head SHA and still contributes its counts. The analysis excludes 80 records marked `job=carry-review` when describing fresh review work. Each remaining file counts once, including files with no job label. The 180 records span 123 PRs.
+
+The [aggregate results](../runs/2026-12-01-verdict-census/results.csv) give verdict count, requests for changes, must and nice for each group. `all` includes carried approvals. `noncarry` excludes them. Round is the stored round number. A tag group includes each verdict bearing that literal label once. A later-tag group includes only rounds above one. Untagged verdicts form their own group. Sums across tags double-count multi-tag verdicts. There are no failed measurement rows and no warm-up. [Counting specification](../runs/2026-12-01-verdict-census/manifest.json)
