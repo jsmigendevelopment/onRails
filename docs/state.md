@@ -12,7 +12,7 @@ Updated 2026-12-02. Main head eb9939c9 (read `git log origin/main` for the live 
   - Main is protected by a ruleset: every change goes through a pull request.
 - **Blocker:** Codex is signed out on the build box (token revoked, 2026-12-02 13:52 UTC). Until it's signed in again, Claude agents build and review.
 
-## Merged today (PR, issue, merge sha)
+## Recent merges (PR, issue; read `git log origin/main` for the full list)
 - #1300 (#1266), #1287 (#1270), #1290 (part 1 of #1232), #1274 (#1273), #1305 (#1289), #1320 (#1143), #1317 (#1315), #1328 (#1325), #1331 (#1234), #1337 (#1326), #1327 (#1133), #1339 (#1265, eb9939c9).
 
 ## Open pull requests
