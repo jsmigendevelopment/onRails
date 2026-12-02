@@ -5,12 +5,14 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertChangelogEntry } from "./changelog-entry.mjs";
 import { spawnSync } from "./child.mjs";
 import { safeEnv } from "./helpers.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const SKILL = ".agents/skills/writing-for-people/SKILL.md";
 const VOICE = ".agents/skills/writing-for-people/voices/neutral.toml";
+const CHANGELOG_ENTRY = /writing-for-people.*#1110/;
 const read = (path) => readFileSync(join(REPO, path), "utf8").replace(/\r\n/g, "\n");
 const description = (path) => read(path).match(/^description: (.+)$/m)?.[1] ?? "";
 const words = (text) => text.split(/\s+/).filter(Boolean).length;
@@ -81,10 +83,17 @@ test("AC-1110-4: WHEN the skill lists are read THEN writing-for-people is in the
   assert.match(read("docs/skills-map.md"), /^\| `writing-for-people` \| `core` \| .+ \|$/m);
   assert.match(read("AGENTS.md"), /`writing-for-agents`, `writing-for-people`/);
   assert.match(read("README.md"), /· `writing-for-people` ·/);
-  const unreleased = read("CHANGELOG.md").split("\n## [Unreleased]\n")[1].split("\n## [")[0];
-  assert.match(unreleased, /writing-for-people.*#1110/);
+  assertChangelogEntry(read("CHANGELOG.md"), CHANGELOG_ENTRY);
   const sync = spawnSync(process.execPath, [join(REPO, "scripts/sync-skills.mjs"), "--check"], { cwd: REPO, encoding: "utf8", env: safeEnv() });
   assert.equal(sync.status, 0, `sync-skills.mjs --check failed: ${sync.stdout}${sync.stderr}`);
+});
+
+test("AC-1245-2: WHEN no version lists the writing-for-people entry THEN the changelog assertion fails", () => {
+  const changelog = "# Changelog\n\n## [Unreleased]\n\n## [0.7.9] - 2026-12-02\n\n- A writing-for-people update (#1234)\n";
+  assert.throws(() => assertChangelogEntry(changelog, CHANGELOG_ENTRY), {
+    code: "ERR_ASSERTION",
+    message: /^CHANGELOG\.md has no version section/,
+  });
 });
 
 test("AC-1110-5: WHEN the two descriptions are read THEN each points the other's kind of text to the other skill", () => {

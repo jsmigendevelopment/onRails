@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertChangelogEntry } from "./changelog-entry.mjs";
 import { spawnSync } from "./child.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 import { repeatedKeys } from "../../.agents/skills/figures/scripts/check-spec.mjs";
@@ -13,6 +14,7 @@ import { repeatedKeys } from "../../.agents/skills/figures/scripts/check-spec.mj
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const SCRIPTS = join(REPO, ".agents/skills/figures/scripts");
 const SKILL = ".agents/skills/figures/SKILL.md";
+const CHANGELOG_ENTRY = /`figures` skill.*#1115/;
 const FIXTURES = fileURLToPath(new URL("./fixtures/figures/", import.meta.url));
 const fixture = (name) => JSON.parse(readFileSync(join(FIXTURES, `${name}.json`), "utf8"));
 const read = (path) => readFileSync(join(REPO, path), "utf8").replace(/\r\n/g, "\n");
@@ -181,10 +183,17 @@ test("AC-1115-10: WHEN cli/test runs THEN figures has its frontmatter, a Done wh
   assert.match(read("docs/skills-map.md"), /^\| `figures` \| `core` \| .+ \|$/m);
   assert.match(read("AGENTS.md"), /`writing-for-people`, `figures`/);
   assert.match(read("README.md"), /· `writing-for-people` · `figures` ·/);
-  const unreleased = read("CHANGELOG.md").split("\n## [Unreleased]\n")[1].split("\n## [")[0];
-  assert.match(unreleased, /`figures` skill.*#1115/);
+  assertChangelogEntry(read("CHANGELOG.md"), CHANGELOG_ENTRY);
   const sync = spawnSync(process.execPath, [join(REPO, "scripts/sync-skills.mjs"), "--check"], { cwd: REPO, encoding: "utf8", env: safeEnv() });
   assert.equal(sync.status, 0, `sync-skills.mjs --check failed: ${sync.stdout}${sync.stderr}`);
+});
+
+test("AC-1245-2: WHEN no version lists the figures entry THEN the changelog assertion fails", () => {
+  const changelog = "# Changelog\n\n## [Unreleased]\n\n## [0.7.9] - 2026-12-02\n\n- A `figures` skill update (#1234)\n";
+  assert.throws(() => assertChangelogEntry(changelog, CHANGELOG_ENTRY), {
+    code: "ERR_ASSERTION",
+    message: /^CHANGELOG\.md has no version section/,
+  });
 });
 
 test("AC-1115-11: WHEN figures/SKILL.md is read THEN its steps run from the claim to a fresh read, each ending on Done when", () => {
