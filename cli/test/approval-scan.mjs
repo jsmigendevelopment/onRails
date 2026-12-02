@@ -168,6 +168,10 @@ export const ALLOWED = [
   [".agents/skills/pr-review/SKILL.md", "which waits for the person at every level (rule 16)", "real data and production: always-stop"],
   ["guide/cheat-sheet.md", "**Always waits for a person, whatever the dial:**", "the always-stop list itself"],
   ["guide/principles.md", "a short list always waits for a person: production, secrets, real data and money.", "the always-stop list itself"],
+  [".agents/skills/secrets/providers/clerk.md", "Ask before creating users in an existing app.", "asks at every level until the owner decides (#1138)"],
+  [".agents/skills/secrets/providers/sentry.md", "ask before installing the CLI, ask before creating a project", "asks at every level until the owner decides (#1138)"],
+  [".agents/skills/secrets/setup/README.md", "**Ask before installing any agent tool**", "asks at every level until the owner decides (#1138)"],
+  [".agents/skills/stack-tanstack-start/references/cloudflare-agent-setup.md", "Ask before you edit a file outside the repo.", "asks at every level until the owner decides (#1138)"],
   ["stacks/tanstack-start-addons/database-supabase/ADDON.md", "otherwise stop and ask the person, because moving real data", "migrating real data: always-stop"],
 ];
 /** Every unconditional ask in these files that no ALLOWED entry names, and the entries that were used. */
