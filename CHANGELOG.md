@@ -6,6 +6,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- The issue size check splits an issue whose Modules line names a loop-core path (the trust, preflight, procs, coordinate and review scripts, and `cli/src`) at 500 changed lines; the `issues` skill aims those at about 200 (decision 1265-1, #1265)
 - The overlap check reads an issue's modules from `mod:<path>` labels that a trusted account added, without needing a verified issue body; the `issues` skill adds them next to the Modules line (#1234)
 - `pr-review/scripts/check-review.mjs` checks a normal-lane review draft before it is posted: one top-level findings block, each `must fix` categorized and evidenced, the footer's PR and size, and no raw HTML outside a code fence (#1325).
 - `pr-review` states the normal-lane merge rule: five `must fix` categories with their minimum evidence, plain-Markdown reviews with one `findings` block, and `check-review.mjs --pr` before posting (#1326).
@@ -16,6 +17,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The research location switch reads `docs/profile.toml` with the kit's TOML reader: a multiline string no longer decides `[research] location`, and a duplicate `location`, a malformed or non-UTF-8 profile, or one that isn't a regular file (a FIFO never blocks) stops research with the setup step. `research-library.mjs` is split into `research-profile.mjs` and `research-destination.mjs` (#1306).
 - Research writes use one resolver for project and private-library destinations, including before Git initialization (#1315)
 - The Full identity refusal says when `repository` under [identity] is invalid, without printing it, and a mismatched origin no longer also blames the owner login (#1143).
+- `/back` hands closing the `/afk` section to the loop as a pull request instead of editing `docs/state.md` itself (#1133)
 - `/retro` counts local commits and adds commits found only on the origin tracking branch. It flags stale checkouts, missing review records, and incomplete windows (#1178).
 - Added standalone checks for the repository identity, profile statement and exact cloud refusal used by the proposed issue-body waiver (Part of #1232).
 - The coordinator can pass `--lane` to skip overlap checks for claims in other dispatch lanes when the candidate names its modules (#1270).
