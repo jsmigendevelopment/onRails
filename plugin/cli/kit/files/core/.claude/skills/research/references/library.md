@@ -8,7 +8,7 @@ Use this section when `destination` returns `private`, at every automation level
 
 Commit the author's brief at the resolved brief path. Give helpers and the fact-checker the library checkout and their resolved paths before they start. Write the report, store, data and provenance directly at the manifest paths. Write provenance in the library schema from the start. Use the project only to read context.
 
-Finish with Capture steps 6–8. Before any push, rerun `destination` from the project and require the same verified private library. If it fails or the destination changed, give a setup step and wait. Use the private handoff in research step 10 for new and reused dossiers.
+Finish with Capture steps 6–8. Before any push, rerun `destination` from the project and require the same verified private library. If it fails or the destination changed, give the setup step and wait, as research step 0 says. Use the private handoff in research step 10 for new and reused dossiers.
 
 ## When
 

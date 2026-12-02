@@ -21,7 +21,8 @@ test("AC-1289-1: the skill resolves the destination before writes, including for
 
 test("AC-1289-2: the skill gives the setup step and waits on refusal, including on Full", () => {
   assert.match(main[0], /On failure, give the person the \*\*Setup step for you\*\* and wait\./);
-  assert.match(main[0], /On Full, give it as an ℹ️ FYI and wait\./);
+  assert.match(main[0], /On Full, send an ℹ️ FYI that says only that private research waits on a setup step in the personal profile, with no library name, and wait\./);
+  assert.match(main[0], /The setup message names the library: keep it out of FYIs, the board, project files, issues and the handoff to the CTO\. The person sees it by running the same command\./);
   assert.match(main[0], /Resume private research only after the command verifies the library\./);
 });
 
