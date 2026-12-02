@@ -2,11 +2,60 @@
 // Check one issue body from a file or stdin. Exit 1 for missing fields, or 2 for a usage or read error.
 import { readFileSync } from "node:fs";
 import { plainIssueBody, readAcs } from "./check-gate-acs.mjs";
+import { parseAcTags } from "./ac-tags.mjs";
 
-const USAGE = "Usage: node check-issue-readiness.mjs [<body-file>|-]";
+const USAGE = "Usage: node check-issue-readiness.mjs [--strict] [<body-file>|-]";
 const WHEN_THEN = /^WHEN[*_`]*\s+\S.*?\s[*_`]*THEN[*_`]*\s+\S/i;
 const SCOPE = /^(?:out[ -]of[ -]scope|not in scope|non-goals?)(?:\s*:\s*(.*))?$/i;
-const READINESS = { readiness: true };
+const READINESS = { readiness: true, includeLastLine: true };
+const LABELS = ["Callers rely on:", "Boundary:", "Reproduce:"];
+const LABEL_START = new RegExp(`^(?:${LABELS.join("|")})`);
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+
+function fieldProblems(body) {
+  const fields = new Map();
+  let fence = "";
+  // Scan the column-0 field markers in one linear pass.
+  // Top-level fences allow up to three leading spaces on either marker.
+  for (const line of body.split("\n")) {
+    const match = FENCE.exec(line);
+    if (match) {
+      const [prefix, marker] = match;
+      const rest = line.slice(prefix.length);
+      if (fence) {
+        if (marker[0] === fence[0] && marker.length >= fence.length && /^[ \t]*$/.test(rest)) fence = "";
+      } else if (marker[0] === "~" || !rest.includes("`")) {
+        fence = marker;
+      }
+      continue;
+    }
+    if (fence) continue;
+
+    const label = LABEL_START.exec(line)?.[0];
+    if (label) fields.set(label, fields.has(label) ? null : line.slice(label.length).trim());
+  }
+
+  const problems = [];
+  for (const label of LABELS) {
+    if (fields.get(label) === null) problems.push(`Duplicate ${label} line`);
+    else if (!fields.get(label)) problems.push(`Missing ${label} line`);
+  }
+  return problems;
+}
+
+function tagProblems(acs, strict) {
+  const problems = [];
+  let hasNegative = false;
+  for (const { id, text, lastLine } of acs) {
+    const tags = parseAcTags(lastLine);
+    if (strict && !tags?.tag) {
+      problems.push(tags ? `${id}: Unsupported tag list ${tags.list}` : `${id}: Missing tag list`);
+    }
+    if (tags?.negative && WHEN_THEN.test(text.slice(0, -tags.list.length).trimEnd())) hasNegative = true;
+  }
+  if (!hasNegative) problems.push("Missing negative tag on an acceptance check");
+  return problems;
+}
 
 function hasScope(body) {
   let inScope = false;
@@ -23,6 +72,8 @@ function hasScope(body) {
 }
 
 function main(args) {
+  const strict = args.includes("--strict");
+  if (strict) args = args.toSpliced(args.indexOf("--strict"), 1);
   if (args.length === 1 && args[0] === "--help") {
     process.stdout.write(`${USAGE}\n`);
     return 0;
@@ -40,12 +91,21 @@ function main(args) {
     return 2;
   }
 
+  // Both modes use the shared AC reader and incur its existing Markdown parsing cost.
+  const acs = readAcs(body, READINESS);
+  const markers = [...fieldProblems(body), ...tagProblems(acs, strict)];
+  if (strict) {
+    if (markers.length) process.stderr.write(`${markers.join(".\n")}.\n`);
+    return Number(markers.length > 0);
+  }
+
   const missing = [];
-  if (!readAcs(body, READINESS).some((ac) => WHEN_THEN.test(ac.text))) {
+  if (!acs.some((ac) => WHEN_THEN.test(ac.text))) {
     missing.push("Missing acceptance checks. Add AC-<issue>-<n>: WHEN <situation> THEN <result>.");
   }
   if (!hasScope(body)) missing.push("Missing out-of-scope line. Write what this issue excludes.");
   if (missing.length) process.stderr.write(`${missing.join("\n")}\n`);
+  if (markers.length) process.stderr.write(`Warning: ${markers.join(", ")}.\n`);
   return Number(missing.length > 0);
 }
 

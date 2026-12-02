@@ -12,6 +12,7 @@ import { readTrustedIssues } from "../../ask/scripts/github-records.mjs";
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseAcTags } from "./ac-tags.mjs";
 
 // An AC line: an optional list mark, checkbox and `auto`/`agent` tag, then AC-<id>, an optional (auto), a colon or dash,
 // then the text. An "AC-1" in the middle of a sentence, or at its start with no colon, is a mention, not an AC.
@@ -133,11 +134,19 @@ export function readAcs(body, options) {
     if (/^[ \t]*#{1,6}\s/.test(line)) skipping = (options?.readiness ? READINESS_SCOPE_HEADING : SCOPE_HEADING).test(line);
     const start = skipping ? null : line.match(AC_START);
     if (start) {
-      acs.push((current = { id: `AC-${start[2]}`, tag: (start[1] ?? start[3] ?? "").toLowerCase(), text: start[4] }));
-    } else if (current && line.trim() && !BLOCK_START.test(line)) current.text += ` ${line.trim()}`;
-    else current = null;
+      acs.push((current = { id: `AC-${start[2]}`, tag: (start[1] ?? start[3] ?? "").toLowerCase(), text: start[4], lastLine: start[4] }));
+    } else if (current && line.trim() && !BLOCK_START.test(line)) {
+      current.lastLine = line.trim();
+      current.text += ` ${current.lastLine}`;
+    } else current = null;
   }
-  return acs.map((ac) => ({ ...ac, text: ac.text.replace(/^[\s*_`]+/, "").trim() }));
+  return acs.map(({ id, tag, text, lastLine }) => {
+    text = text.replace(/^[\s*_`]+/, "").trim();
+    if (options?.includeLastLine) return { id, tag, text, lastLine };
+    const tags = parseAcTags(lastLine);
+    // Legacy prefix and post-ID tags keep their meaning for every other suffix.
+    return { id, tag: tags?.negative ? tags.tag : tag, text };
+  });
 }
 
 const BLANKS = /\s+/y;
