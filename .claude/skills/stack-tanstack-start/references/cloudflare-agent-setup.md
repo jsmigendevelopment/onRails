@@ -53,7 +53,7 @@ cf auth login
 ```
 
 - `cf` is Cloudflare's own package on npm (checked 2026-11-22: `1.0.0-rc.2`, repo `cloudflare/cf`). It is a beta and a global install: say both.
-- Cloudflare's prompt also adds a line to the person's own instructions file (`~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`): "use the cf CLI unless the project has a Wrangler configuration file". Below Full, ask before you edit a file outside the repo. In this pack there is always a `wrangler.jsonc`, so Wrangler stays the tool here.
+- Cloudflare's prompt also adds a line to the person's own instructions file (`~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`): "use the cf CLI unless the project has a Wrangler configuration file". Ask before you edit a file outside the repo. In this pack there is always a `wrangler.jsonc`, so Wrangler stays the tool here.
 
 ## What isn't verified
 

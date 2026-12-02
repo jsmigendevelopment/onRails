@@ -76,7 +76,7 @@ Clerk publishes a CLI and a setup prompt for agents. This is the part that fits 
 - **Accountless (keyless) mode doesn't apply to this pack.** `init` and the SDK can make a claimable app with temporary keys and no account. But the pack turns Clerk off unless both keys are set (`src/server/auth.ts`, read on 2026-11-23), so with no keys there's no sign-in at all, keyless or not. Local dev without a Clerk account works; sign-in is just off.
 - **Clerk's agent skills.** `npx skills add clerk/skills`. Offer them; install only on a yes.
 - **Agent rules from Clerk's prompt that the kit keeps:** never read env files or the claim files (`.clerk/keyless.json`, `.clerk/.tmp/keyless.json`); never choose an app for the person; never pull production keys without `--print`; never write your own pipe into a host's CLI.
-- Other commands: `clerk doctor` (checks the setup), `clerk config pull` and `clerk config patch --dry-run` (sign-in options), `clerk enable orgs`, and for tests in an automated browser `clerk users create --email <unique>+clerk_test@example.com --password <random> --yes` with code `424242`. Below Full, ask before creating users in an existing app.
+- Other commands: `clerk doctor` (checks the setup), `clerk config pull` and `clerk config patch --dry-run` (sign-in options), `clerk enable orgs`, and for tests in an automated browser `clerk users create --email <unique>+clerk_test@example.com --password <random> --yes` with code `424242`. Ask before creating users in an existing app.
 
 Not copied on purpose: Clerk's Next.js, Vercel and iOS steps, and anything naming one person's app.
 
