@@ -1,27 +1,13 @@
 #!/usr/bin/env node
-// What each new AC test does on main (#750): run from a checkout that holds the head commit and the base.
-//   node red-on-main.mjs --head <sha-or-ref> [--base <ref>] [--min-free-gb <n>]
-// It finds the test files the head adds or changes (against the merge base) that carry new `AC-<n>-<k>` test titles,
-// makes ONE detached worktree of the base under the caller's TMPDIR (never inside the repo), bundles the base the way
-// `npm run bundle` does (`node cli/scripts/bundle.mjs`, when the base has it), copies in the head's new test files and
-// the changed files that hold a new AC test (a changed test file with no new AC test stays as the base has it, so a fix
-// that lives in a test file cannot turn a new test green), runs each new file with `node --test` (never an install or
-// `npm`), and prints one row per AC test, then notes on which version of each file ran:
-//   red (assertion)                an assertion fails on the base: the behaviour is missing or wrong there
-//   green on base                  the test passes on the base: a guard for kept behaviour
-//   cannot-run (<why>)             the file it imports is missing on the base, or it failed with anything but an
-//                                  assertion, or it is skipped or todo: red here only means "not written yet"
-//   not run (vitest: ...)          a Vitest test of a stack pack: it needs the pack's install and its own runner
-// The worktree is removed when the script ends, also after a failure or a signal (SIGINT, SIGTERM or SIGHUP kill the
-// running test, clean up, print no table and exit 130, 143 or 129). It removes only the folder it made.
-// It writes only under TMPDIR, which it requires: unset, empty, `/`, a missing folder or a folder whose real path is the
-// filesystem root is refused (exit 2), never replaced by the shared /tmp. The head's tests run with a temp HOME.
-// Exit 0: no row is cannot-run (a Vitest row is not one). 1: a row is cannot-run. 2: a usage, git or disk problem;
-// nothing is copied when less than 3 GB is free where the worktree would go. --min-free-gb may only raise that floor.
+// Run the head's new AC tests against a detached worktree of the base (#750).
+// Usage: node red-on-main.mjs --head <sha-or-ref> [--base <ref>] [--min-free-gb <n>]
+// Exit 0 for JS results without cannot-run rows, 1 for a cannot-run JS row, and 2 for usage, Git or disk errors.
+// Go discovery only reports files. The worktree is removed on exit, including after a caught signal.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative } from "node:path";
+import { reportGoTests } from "./red-on-main-go.mjs";
 import { NOT_RUN, TEST_FILE, plan, report } from "./red-on-main-plan.mjs";
 import { GREEN, parseTap, verdict } from "./red-on-main-tap.mjs";
 
@@ -166,6 +152,7 @@ function copyIn(paths, top, headSha, tree) {
   }
 }
 
+let goContext, goChild;
 let running = null; // the run in progress, so a signal can stop it
 
 /** Stops a child and everything it started: the child leads its own process group. */
@@ -264,6 +251,7 @@ async function main(argv) {
   const mergeBase = mustGit(["merge-base", baseSha, headSha], { cwd: top }).trim();
   const show = (side, path) => mustGit(["show", `${side === "head" ? headSha : mergeBase}:${path}`], { cwd: top });
   const { copy, targets, notes } = plan(changedTests(top, mergeBase, headSha), show);
+  goContext = { top, mergeBase, headSha };
   if (!targets.length) {
     process.stdout.write(`Head ${headSha.slice(0, 12)} adds no AC test to a test file, so there is nothing to run on ${opts.base}.\n`);
     return 0;
@@ -287,6 +275,11 @@ process.on("exit", cleanup);
 // A signal stops the running test (and what it started), removes the worktree and exits without a table.
 for (const [signal, number] of Object.entries(SIGNALS)) {
   process.on(signal, () => {
+    if (goChild) {
+      goChild.once("close", () => process.exit(128 + number));
+      killTree(goChild);
+      return;
+    }
     if (running) killTree(running);
     cleanup();
     process.exit(128 + number);
@@ -299,4 +292,7 @@ try {
   process.exitCode = 2;
 } finally {
   cleanup();
+  if (goContext) await reportGoTests({
+    ...goContext, env: cleanEnv(), killTree, onChild: (child) => { goChild = child; },
+  });
 }
