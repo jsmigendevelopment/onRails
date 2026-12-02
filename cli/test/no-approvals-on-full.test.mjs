@@ -3,7 +3,7 @@
 // standing-decisions.test.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { asks, asks199, mdFiles, read, scan, unconditionalAsks } from "./approval-scan.mjs";
+import { ALLOWED, asks, asks199, mdFiles, read, scan, unconditionalAsks } from "./approval-scan.mjs";
 
 const AGENTS = ["AGENTS.md", "cli/kit/files/core/AGENTS.md", "plugin/cli/kit/files/core/AGENTS.md"];
 
@@ -167,4 +167,20 @@ test("AC-213-2: WHEN local-mode.md is read THEN a host merge passes the reviewed
   const local = read(".agents/skills/coordinate/references/local-mode.md");
   assert.match(local, /Where the tool's merge takes a sha \(GitLab's merge API takes `sha`[^)]*\), pass the reviewed sha, as GitHub's merge does, so a head that changed after the review never merges\./);
   assert.match(local, /With no signed-in tool, that FYI also has a "Setup step for you" \(`ask`\) naming the person's own sign-in command, such as `glab auth login` or `tea login add`\./);
+});
+
+test("AC-1335-1: WHEN the approval scan runs THEN no ALLOWED entry names the Clerk user ask or the Sentry project ask, and the scan flags nothing", () => {
+  const entries = ALLOWED.filter(([file]) => file.endsWith("providers/clerk.md") || file.endsWith("providers/sentry.md"));
+  assert.ok(!entries.some(([, words]) => /creating users|creating a project/.test(words)), "those two asks follow the levels");
+  assert.deepEqual(scan(["AGENTS.md", "README.md", ...mdFiles(".agents/skills"), ...mdFiles("guide"), ...mdFiles("stacks")]).found, []);
+});
+
+test("AC-1335-2: WHEN each of the four skills is read THEN it says what happens on Full", () => {
+  assert.match(read(".agents/skills/secrets/providers/clerk.md"), /Ask before creating users in an existing app \(below Full\)\. On Full, take the recommended option, record it as "AI pick, not reviewed" and add it to the FYI\./);
+  const sentry = read(".agents/skills/secrets/providers/sentry.md");
+  assert.match(sentry, /ask before creating a project \(below Full; on Full, take the recommended option, record it as "AI pick, not reviewed" and add it to the FYI\)/);
+  assert.match(sentry, /ask before installing the CLI \(at every level, Full included: the owner's decision on #1335\)/);
+  const every = /This asks at every level, Full included, by the owner's decision on #1335\./;
+  assert.match(read(".agents/skills/secrets/setup/README.md"), every);
+  assert.match(read(".agents/skills/stack-tanstack-start/references/cloudflare-agent-setup.md"), every);
 });
