@@ -27,8 +27,10 @@ export function scenarioResult(t, scenario, plan, env = {}) {
   chmodSync(join(bin, "claude"), 0o755);
   writeFileSync(join(bin, "plan.json"), JSON.stringify({ [scenario]: plan }));
   const results = join(root, "results");
-  // A fake key, so even a real claude found by mistake would fail to sign in rather than spend.
-  const runEnv = { ...process.env, ...env, PATH: `${bin}${delimiter}${process.env.PATH}`, ANTHROPIC_API_KEY: "sk-ant-fake-for-tests" };
+  // An empty config folder, so even a real claude found by mistake has no login and can't spend (#1348).
+  const noLogin = join(root, "no-login");
+  mkdirSync(noLogin);
+  const runEnv = { ...process.env, ...env, PATH: `${bin}${delimiter}${process.env.PATH}`, CLAUDE_CONFIG_DIR: noLogin };
   spawnSync(process.execPath, [RUN, "--results-dir", results, "--scenario", scenario], { encoding: "utf8", env: runEnv, timeout: 120_000 });
   const file = readdirSync(results).find((f) => f.endsWith(".json"));
   return JSON.parse(readFileSync(join(results, file), "utf8")).runs[0].scenarios[0];
