@@ -2,11 +2,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
 
-const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/overlap.mjs", import.meta.url));
+const SKILL = new URL("../../.agents/skills/coordinate/", import.meta.url);
+const SCRIPT = fileURLToPath(new URL("scripts/overlap.mjs", SKILL));
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const issue = (modules, modulesPrefix = "- **Modules:**") => ({
   user: { login: "owner" },
@@ -16,7 +17,7 @@ const issue = (modules, modulesPrefix = "- **Modules:**") => ({
 });
 const ref = (branch) => ({ ref: `refs/heads/${branch}` });
 const compare = (...files) => ({ files: files.map((filename) => ({ filename })) });
-const dispatchLanes = ["lane:a", "lane:b", "lane:c"];
+const dispatchLanes = ["coord:a", "coord:b", "coord:c"];
 
 /** overlap.mjs for candidate 7 against `inFlight` in acme/app. `issues` maps a number to its Modules line (null: none). */
 function overlap({ issues = {}, labels = {}, modulesPrefix, inFlight = "5", lane, refs = [], compares = {}, args, api = {} } = {}) {
@@ -49,13 +50,13 @@ test("AC-255-1: two issues that name the same module clash; the output names the
 });
 
 test("a ./ entry in both module lists clashes with and without --lane", unixOnly, async (t) => {
-  for (const lane of [undefined, "lane:b"]) {
+  for (const lane of [undefined, "coord:b"]) {
     await t.test(lane ? `with --lane ${lane}` : "without --lane", () => {
       const r = overlap({
         lane,
         modulesPrefix: "Modules:",
         issues: { 7: "api, ./", 5: "auth, ./" },
-        labels: { 7: ["lane:b"], 5: ["lane:b"] },
+        labels: { 7: ["coord:b"], 5: ["coord:b"] },
       });
       assert.equal(r.status, 1, r.error?.message || r.stderr || r.stdout);
       assert.match(r.stderr, /#7 and #5 both name module \.\.$/m);
@@ -148,11 +149,11 @@ test("AC-269-4: the words \"synced copies\" at the end of two Modules lines are 
   assert.doesNotMatch(real.stderr, /synced copies/);
 });
 
-test("AC-1270-1: a lane:b candidate skips a lane:a claim", unixOnly, () => {
+test("AC-1270-1: a coord:b candidate skips a coord:a claim", unixOnly, () => {
   const r = overlap({
-    lane: "lane:b",
+    lane: "coord:b",
     issues: { 7: "features/lists", 5: "features/lists" },
-    labels: { 7: ["lane:b"], 5: ["lane:a"] },
+    labels: { 7: ["coord:b"], 5: ["coord:a"] },
     refs: ["feat/5-lists"],
     compares: { "feat/5-lists": ["src/features/lists/share.ts"] },
   });
@@ -162,9 +163,9 @@ test("AC-1270-1: a lane:b candidate skips a lane:a claim", unixOnly, () => {
 
 test("AC-1270-2: a same-lane module clash exits 1 and reads the claim once", unixOnly, () => {
   const r = overlap({
-    lane: "lane:b",
+    lane: "coord:b",
     issues: { 7: "features/lists", 5: "features/lists" },
-    labels: { 7: ["lane:b"], 5: ["lane:b"] },
+    labels: { 7: ["coord:b"], 5: ["coord:b"] },
   });
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stderr, /#7 and #5 both name module features\/lists/);
@@ -224,7 +225,7 @@ test("AC-1270-5: a missing or non-dispatch --lane checks every claim", unixOnly,
       lane,
       inFlight: "5,8,9",
       issues: { 7: "lists", 5: "lists", 8: "lists", 9: "lists" },
-      labels: { 7: ["lane:b"], 5: ["lane:a"], 8: ["lane:b"], 9: ["lane:c"] },
+      labels: { 7: ["coord:b"], 5: ["coord:a"], 8: ["coord:b"], 9: ["coord:c"] },
     });
     assert.equal(r.status, 1, `${lane}: ${r.stderr}`);
     for (const claim of [5, 8, 9]) {
@@ -251,4 +252,74 @@ test("AC-1270-6: Step 2 adds only the --lane argument and the instruction to pas
   assert.equal(overlapBullet, original
     .replace(command, `${command} --lane <label>`)
     .replace("Nothing in flight", "Pass the candidate's dispatch-lane label. Nothing in flight"));
+});
+
+test("AC-1266-1: dispatch skips other coord lanes and still checks review-only claims", unixOnly, async (t) => {
+  for (const [index, lane] of dispatchLanes.entries()) {
+    await t.test(lane, () => {
+      const otherLane = dispatchLanes.at(index - 1);
+      const r = overlap({
+        lane,
+        inFlight: "5,8,9",
+        issues: { 7: "lists", 5: "lists", 8: "lists", 9: "lists" },
+        labels: { 5: [otherLane], 8: ["lane:normal"], 9: ["lane:risky"] },
+        refs: ["feat/5-lists"],
+        compares: { "feat/5-lists": ["src/lists/share.ts"] },
+      });
+      assert.equal(r.status, 1, r.stderr);
+      assert.match(r.stderr, /#7 and #8 both name module lists/);
+      assert.match(r.stderr, /#7 and #9 both name module lists/);
+      assert.doesNotMatch(r.stderr, /#5\b/);
+      assert.doesNotMatch(r.calls, /\/compare\//);
+    });
+  }
+});
+
+test("AC-1266-1: --lane coord:a checks a claim labelled only coord:d", unixOnly, () => {
+  const r = overlap({ lane: "coord:a", issues: { 7: "lists", 5: "lists" }, labels: { 5: ["coord:d"] } });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /#7 and #5 both name module lists/);
+});
+
+test("AC-1266-1: --lane coord:d checks every claim", unixOnly, () => {
+  const r = overlap({
+    lane: "coord:d",
+    inFlight: "5,8,9,10,11",
+    issues: { 7: "lists", 5: "lists", 8: "lists", 9: "lists", 10: "lists", 11: "lists" },
+    labels: { 5: ["coord:a"], 8: ["coord:b"], 9: ["coord:c"], 10: ["coord:d"] },
+  });
+  assert.equal(r.status, 1, r.stderr);
+  for (const claim of [5, 8, 9, 10, 11]) {
+    assert.ok(r.stderr.includes(`#7 and #${claim} both name module lists`), r.stderr);
+  }
+});
+
+test("AC-1266-2: coordinate skill files contain no legacy dispatch labels", () => {
+  const entries = readdirSync(SKILL, { recursive: true, withFileTypes: true });
+  const matches = entries.filter((entry) =>
+    entry.isFile() && entry.name.toLowerCase() !== "changelog.md"
+    && /\blane:[abc]\b/.test(readFileSync(`${entry.parentPath}/${entry.name}`, "utf8"))
+  );
+  assert.deepEqual(matches.map((entry) => `${entry.parentPath}/${entry.name}`), []);
+});
+
+test("AC-1266-3: review-risk selectors check claims in every dispatch lane", unixOnly, () => {
+  for (const lane of ["lane:normal", "lane:risky"]) {
+    const r = overlap({
+      lane,
+      inFlight: "5,8,9",
+      issues: { 7: "lists", 5: "lists", 8: "lists", 9: "lists" },
+      labels: { 5: ["coord:a"], 8: ["coord:b"], 9: ["coord:c"] },
+    });
+    assert.equal(r.status, 1, r.stderr);
+    for (const claim of [5, 8, 9]) {
+      assert.ok(r.stderr.includes(`#7 and #${claim} both name module lists`), `${lane}: ${r.stderr}`);
+    }
+  }
+});
+
+test("a legacy --lane lane:a selector checks every claim", unixOnly, () => {
+  const r = overlap({ lane: "lane:a", issues: { 7: "lists", 5: "lists" }, labels: { 5: ["lane:b"] } });
+  assert.equal(r.status, 1, r.stdout || r.stderr);
+  assert.match(r.stderr, /#7 and #5 both name module lists/);
 });
