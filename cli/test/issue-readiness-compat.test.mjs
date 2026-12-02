@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -107,6 +107,21 @@ test("Review corners: the gate preserves main's result for WHEN mentions and uns
   ]);
 });
 
+test("AC-1201-1: the gate preserves explicit agent checks with a conflicting negative suffix", () => {
+  compareGateCases([
+    [pair(catchAll.replace("AC-1201-2", "`agent` AC-1201-2") + " (auto, negative)"), 1],
+    [pair(catchAll.replace("AC-1201-2", "AC-1201-2 (agent)") + " (auto, negative)"), 1],
+  ]);
+});
+
+test("AC-1201-1: the gate ignores tag lists assembled by removing HTML comments", () => {
+  compareGateCases([
+    [pair(catchAll + " (agent,<!--\n--> negative)"), 0],
+    [pair(catchAll + " (agent,<!-- inline --> negative)"), 0],
+    [pair(catchAll + " (agent, negative) <!-- trailing -->"), 0],
+  ]);
+});
+
 for (const tag of ["auto", "agent"]) {
   test("Review corners: the gate classifies a canonical negative suffix as " + tag, () => {
     const cases = [" ", "\n  "].map((separator) => {
@@ -171,7 +186,19 @@ test("Package managers: the npm and plugin bundles run both mirrors with their r
   const run = runner();
   const path = join(tmp(), "1201-case.md");
   writeFileSync(path, complete);
-  for (const kit of [join(repo, "cli/kit"), join(repo, "plugin/cli/kit")]) {
+  const bundleRoot = tmp("onrails-bundle-");
+  // Stage the bundler's core inputs so a clean checkout can run this test without writing to its own kits.
+  for (const input of [
+    "AGENTS.md", "CLAUDE.md", "NOTICE", ".agents/skills", ".claude/skills", ".claude/settings.json",
+    ".claude/hooks", ".codex/config.toml", ".codex/hooks.json", ".codex/rules", ".github/ISSUE_TEMPLATE/slice.md",
+    "cli/bin/cli.mjs", "cli/src", "cli/LICENSE", "cli/package.json", "cli/scripts/bundle.mjs",
+  ]) {
+    cpSync(join(repo, input), join(bundleRoot, input), { recursive: true });
+  }
+  mkdirSync(join(bundleRoot, "stacks"));
+  const built = run(process.execPath, [join(bundleRoot, "cli/scripts/bundle.mjs")]);
+  assert.equal(built.status, 0, built.stdout + built.stderr);
+  for (const kit of [join(bundleRoot, "cli/kit"), join(repo, "plugin/cli/kit")]) {
     for (const mirror of [".agents", ".claude"]) {
       const folder = join(kit, "files/core", mirror, "skills/issues/scripts");
       for (const [checker, expected] of [[readiness, result(0)], [gate, result(0, success)]]) {

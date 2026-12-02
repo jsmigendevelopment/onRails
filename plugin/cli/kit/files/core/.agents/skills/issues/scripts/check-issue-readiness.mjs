@@ -5,20 +5,30 @@ import { plainIssueBody, readAcs } from "./check-gate-acs.mjs";
 import { parseAcTags } from "./ac-tags.mjs";
 
 const USAGE = "Usage: node check-issue-readiness.mjs [--strict] [<body-file>|-]";
-const WHEN_THEN = /^WHEN[*_`]*\s+\S.*?\s[*_`]*THEN[*_`]*\s+\S/i;
+const WHEN_THEN = /^WHEN[*_`]*\s+\S.*?\s[*_`]*THEN[*_`]*\s+(\S.*)/i;
 const SCOPE = /^(?:out[ -]of[ -]scope|not in scope|non-goals?)(?:\s*:\s*(.*))?$/i;
 const READINESS = { readiness: true, includeLastLine: true };
 const LABELS = ["Callers rely on:", "Boundary:", "Reproduce:"];
 const LABEL_START = new RegExp(`^(?:${LABELS.join("|")})`);
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+const MARKDOWN_MARKERS = /(?:^|\s)[*_\x60]+(?=\s|$)/g;
+
+function commentEndState(line, insideComment) {
+  for (const [delimiter] of line.matchAll(/<!--|-->/g)) {
+    insideComment = delimiter === "<!--";
+  }
+  return insideComment;
+}
 
 function fieldProblems(body) {
   const fields = new Map();
+  const commented = new Set();
   let fence = "";
+  let insideComment = false;
   // Scan the column-0 field markers in one linear pass.
   // Top-level fences allow up to three leading spaces on either marker.
   for (const line of body.split("\n")) {
-    const match = FENCE.exec(line);
+    const match = insideComment ? null : FENCE.exec(line);
     if (match) {
       const [prefix, marker] = match;
       const rest = line.slice(prefix.length);
@@ -32,11 +42,19 @@ function fieldProblems(body) {
     if (fence) continue;
 
     const label = LABEL_START.exec(line)?.[0];
-    if (label) fields.set(label, fields.has(label) ? null : line.slice(label.length).trim());
+    if (insideComment || line.includes("<!--")) {
+      insideComment = commentEndState(line, insideComment);
+      const hiddenLabel = label ?? LABEL_START.exec(line.replace(/^(?:<!--.*?-->)+/, ""))?.[0];
+      if (hiddenLabel) commented.add(hiddenLabel);
+    } else if (label) {
+      const value = line.slice(label.length).replace(MARKDOWN_MARKERS, "").trim();
+      fields.set(label, fields.has(label) ? null : value);
+    }
   }
 
   const problems = [];
   for (const label of LABELS) {
+    if (commented.has(label)) problems.push(`${label} line contains an HTML comment`);
     if (fields.get(label) === null) problems.push(`Duplicate ${label} line`);
     else if (!fields.get(label)) problems.push(`Missing ${label} line`);
   }
@@ -46,12 +64,24 @@ function fieldProblems(body) {
 function tagProblems(acs, strict) {
   const problems = [];
   let hasNegative = false;
-  for (const { id, text, lastLine } of acs) {
+  for (const { id, text, lastLine, explicitAgent, hasComment } of acs) {
+    if (strict && hasComment) {
+      problems.push(`${id}: Acceptance check contains an HTML comment`);
+      continue;
+    }
     const tags = parseAcTags(lastLine);
     if (strict && !tags?.tag) {
       problems.push(tags ? `${id}: Unsupported tag list ${tags.list}` : `${id}: Missing tag list`);
     }
-    if (tags?.negative && WHEN_THEN.test(text.slice(0, -tags.list.length).trimEnd())) hasNegative = true;
+    if (strict && explicitAgent && tags?.tag === "auto") {
+      problems.push(`${id}: Explicit agent label conflicts with ${tags.list}`);
+    }
+    if (tags?.tag) {
+      const result = WHEN_THEN.exec(text.slice(0, -tags.list.length).trimEnd())?.[1];
+      const visible = result && /[\p{L}\p{N}]/u.test(result.replace(MARKDOWN_MARKERS, ""));
+      if (strict && !visible) problems.push(`${id}: Missing visible THEN result`);
+      if (tags.negative && visible) hasNegative = true;
+    }
   }
   if (!hasNegative) problems.push("Missing negative tag on an acceptance check");
   return problems;

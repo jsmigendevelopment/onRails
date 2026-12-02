@@ -101,6 +101,46 @@ test("Review corners: strict takes the final physical line after joining WHEN an
   }
 });
 
+test("AC-1201-1: strict names conflicts between either explicit agent label and an auto suffix", () => {
+  const run = readinessRunner();
+  for (const label of ["`agent` AC-1201-1", "AC-1201-1 (agent)"]) {
+    const body = issue(fields, negative.replace("AC-1201-1", label));
+    const result = run(body, ["--strict"]);
+    assert.equal(result.status, 1, label);
+    assert.match(result.stderr, /AC-1201-1:.*agent.*conflicts.*auto/, label);
+  }
+});
+
+test("AC-1201-1: strict rejects and names acceptance checks with HTML comments", () => {
+  const run = readinessRunner();
+  for (const check of [
+    negative.replace("(auto, negative)", "(auto,<!--\n--> negative)"),
+    negative.replace("(auto, negative)", "(auto,<!-- note --> negative)"),
+    negative.replace(" THEN ", " <!-- note --> THEN "),
+    negative.replace(" THEN ", "\n  <!-- note --> THEN "),
+    negative + " <!-- trailing -->",
+  ]) {
+    const result = run(issue(fields, check), ["--strict"]);
+    assert.equal(result.status, 1, check);
+    assert.match(result.stderr, /AC-1201-1:.*HTML comment/, check);
+  }
+});
+
+test("AC-1201-1: strict requires a visible THEN result even with a canonical tag", () => {
+  const run = readinessRunner();
+  for (const marker of ["**", "__", "`", "** __ `"]) {
+    const check = negative.replace("it shows the empty state.", marker);
+    const result = run(issue(fields, check), ["--strict"]);
+    assert.equal(result.status, 1, check);
+    assert.match(result.stderr, /AC-1201-1:.*THEN result/, check);
+    assert.match(result.stderr, /Missing negative tag on an acceptance check/, check);
+  }
+  const result = run(issue(fields, `${negative}\n- AC-1201-2: WHEN the list loads THEN ** (auto)`), ["--strict"]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /AC-1201-2:.*THEN result/);
+  assert.doesNotMatch(result.stderr, /Missing negative tag/);
+});
+
 test("AC-1201-1: WHEN the only negative tag is under Out of scope THEN strict readiness rejects it", () => {
   const run = readinessRunner();
   for (const heading of ["Out of scope", "Not in scope", "Non-goals", "Out-of-scope:"]) {
@@ -135,6 +175,25 @@ test("AC-1201-2: fences indented zero to three spaces hide column-0 labels", () 
       const fence = " ".repeat(spaces) + marker;
       const body = issue([caller, boundary], negative) + `\n${fence}md\n${reproduce}\n${fence}\n`;
       assert.deepEqual(run(body, ["--strict"]), { status: 1, stderr: "Missing Reproduce: line.\n" });
+    }
+  }
+});
+
+test("AC-1201-2: strict rejects and names label lines with hidden or comment-bearing values", () => {
+  const run = readinessRunner();
+  for (const [index, line] of fields.entries()) {
+    const label = line.slice(0, line.indexOf(":") + 1);
+    const cases = [
+      `${label} <!-- add setup later -->`,
+      `<!--\n${line}\n-->`,
+      `${line} <!-- note -->`,
+      `<!-- note -->${line}`,
+    ];
+    for (const example of cases) {
+      const markers = fields.with(index, example);
+      const result = run(issue(markers, negative), ["--strict"]);
+      assert.equal(result.status, 1, example);
+      assert.ok(result.stderr.includes(`${label} line contains an HTML comment`), result.stderr);
     }
   }
 });

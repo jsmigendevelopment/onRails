@@ -89,7 +89,7 @@ function codeSpanEnd(text, start) {
   return -1;
 }
 // Readiness reads the issue as Markdown: fences, indented code, quotes and comments are not the issue's own words.
-function stripExamples(text) {
+function stripExamples(text, commentCuts) {
   let out = "";
   let i = 0;
   while (i < text.length) {
@@ -110,6 +110,7 @@ function stripExamples(text) {
       out += text.slice(i, next);
       i = next;
     } else if (text.startsWith("<!--", i)) {
+      commentCuts?.push(out.length);
       const end = text.indexOf("-->", i + 4);
       i = end < 0 ? text.length : end + 3;
     } else {
@@ -119,33 +120,78 @@ function stripExamples(text) {
   }
   return out;
 }
+
+// Keep each comment's position in the visible body after removing gate examples.
+function removeExamples(text, pattern, cuts) {
+  let read = 0;
+  let write = 0;
+  let removed = 0;
+  const out = text.replace(pattern, (example, ...args) => {
+    const start = args.at(-2);
+    while (cuts[read] < start) cuts[write++] = cuts[read++] - removed;
+    removed += example.length;
+    while (cuts[read] < start + example.length) read++;
+    return "";
+  });
+  while (read < cuts.length) cuts[write++] = cuts[read++] - removed;
+  cuts.length = write;
+  return out;
+}
+
 /** Issue body with hidden examples removed. Readiness also strips indented code. */
-export const plainIssueBody = (text, { readiness = false } = {}) => readiness
-  ? stripExamples(text)
-  : text.replace(COMMENT, "").replace(FENCE, "").replace(QUOTE, "");
+export function plainIssueBody(text, { readiness = false } = {}, commentCuts) {
+  if (readiness) return stripExamples(text, commentCuts);
+  if (!commentCuts) return text.replace(COMMENT, "").replace(FENCE, "").replace(QUOTE, "");
+
+  let removed = 0;
+  const visible = text.replace(COMMENT, (comment, start) => {
+    commentCuts.push(start - removed);
+    removed += comment.length;
+    return "";
+  });
+  return removeExamples(removeExamples(visible, FENCE, commentCuts), QUOTE, commentCuts);
+}
 const statusOf = (body) => plainIssueBody(body ?? "").match(STATUS)?.[1].toLowerCase() ?? null;
 
 /** The AC lines of a body, in order: { id, tag, text }. A wrapped line joins its AC; an "Out of scope" section has none. */
 export function readAcs(body, options) {
+  const commentCuts = body?.includes("<!--") ? [] : undefined;
+  const visible = plainIssueBody(body ?? "", options, commentCuts);
   const acs = [];
   let current = null;
   let skipping = false;
-  for (const line of plainIssueBody(body ?? "", options).split(/\r?\n/)) {
+  let offset = 0;
+  let nextCut = 0;
+  for (const rawLine of visible.split(commentCuts ? "\n" : /\r?\n/)) {
+    let lastCut = -1;
+    if (commentCuts) {
+      while (commentCuts[nextCut] <= offset + rawLine.length) lastCut = commentCuts[nextCut++] - offset;
+      offset += rawLine.length + 1;
+    }
+    const line = commentCuts && rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
     if (/^[ \t]*#{1,6}\s/.test(line)) skipping = (options?.readiness ? READINESS_SCOPE_HEADING : SCOPE_HEADING).test(line);
     const start = skipping ? null : line.match(AC_START);
     if (start) {
-      acs.push((current = { id: `AC-${start[2]}`, tag: (start[1] ?? start[3] ?? "").toLowerCase(), text: start[4], lastLine: start[4] }));
+      const labels = [start[1]?.toLowerCase(), start[3]?.toLowerCase()];
+      const tag = labels[0] ?? labels[1] ?? "";
+      acs.push((current = { id: `AC-${start[2]}`, tag, explicitAgent: labels.includes("agent"), text: start[4] }));
     } else if (current && line.trim() && !BLOCK_START.test(line)) {
-      current.lastLine = line.trim();
-      current.text += ` ${current.lastLine}`;
-    } else current = null;
+      current.text += ` ${line.trim()}`;
+    } else {
+      current = null;
+      continue;
+    }
+    const content = start ? start[4] : line;
+    // The final uninterrupted span ends on the source line. The comment closer is not whitespace.
+    current.lastLine = lastCut < line.length - content.length ? content : `-->${line.slice(lastCut)}`;
+    current.hasComment ||= lastCut >= 0 || Boolean(commentCuts && line.includes("<!--"));
   }
-  return acs.map(({ id, tag, text, lastLine }) => {
+  return acs.map(({ id, tag, explicitAgent, text, lastLine, hasComment }) => {
     text = text.replace(/^[\s*_`]+/, "").trim();
-    if (options?.includeLastLine) return { id, tag, text, lastLine };
+    if (options?.includeLastLine) return { id, tag, explicitAgent, text, lastLine, hasComment };
     const tags = parseAcTags(lastLine);
     // Legacy prefix and post-ID tags keep their meaning for every other suffix.
-    return { id, tag: tags?.negative ? tags.tag : tag, text };
+    return { id, tag: tags?.negative ? (explicitAgent ? "agent" : tags.tag) : tag, text };
   });
 }
 
