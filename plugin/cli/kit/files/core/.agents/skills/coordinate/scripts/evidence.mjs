@@ -37,7 +37,6 @@ const SHOWN_FILES = 5;
 
 class Usage extends Error {}
 const shown = (text) => String(text).replace(CONTROL, "?");
-const norm = (command) => command.trim().replace(/\s+/g, " ");
 const quote = (arg) => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`);
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -91,19 +90,22 @@ function run(argv) {
   if (args.length === 0) throw new Usage("usage: evidence.mjs run --issue <n> [--artifact <path>]... -- <command>");
   const opts = flags(argv.slice(0, at), ["--issue", "--artifact"], ["--artifact"]);
   if (!/^[1-9]\d{0,9}$/.test(opts["--issue"] ?? "") || opts._.length) throw new Usage("--issue <n>: the issue number is required");
-  const command = norm(args.length === 1 ? args[0] : args.map(quote).join(" "));
-  if (HAS_CONTROL.test(command) || command.length > 1000) throw new Usage("the command must be one line of at most 1000 characters, with no control character");
+  // Exactly the text that runs: the claim in the pull request must match it byte for byte.
+  const command = args.length === 1 ? args[0] : args.map(quote).join(" ");
+  if (!command.trim() || HAS_CONTROL.test(command) || command.length > 1000) throw new Usage("the command must be one line of at most 1000 characters, with no control character");
   const root = realpathSync(git(["rev-parse", "--show-toplevel"], { cwd: process.cwd() }).trim());
   const sha = git(["rev-parse", "HEAD"], { cwd: root }).trim();
   const dirty = dirtyPaths(root, new Set());
   if (dirty.length) throw new Usage(`the worktree has uncommitted changes, so the result would not belong to HEAD: ${shown(dirty.slice(0, SHOWN_FILES).join(", "))}. Commit them first.`);
+  const tracked = new Set(git(["ls-files", "-z"], { cwd: root }).split("\0"));
   const started = process.hrtime.bigint();
-  const ran = spawnSync(args.length === 1 ? args[0] : command, { shell: true, cwd: root, stdio: "inherit" });
+  const ran = spawnSync(command, { shell: true, cwd: root, stdio: "inherit" });
   const seconds = Number(process.hrtime.bigint() - started) / 1e9;
   if (ran.error) throw new Usage(`couldn't run the command: ${shown(ran.error.message)}`);
   const exit = ran.status ?? 128 + (constants.signals[ran.signal] ?? 0);
   const artifacts = Object.fromEntries((opts["--artifact"] ?? []).map((p) => [p.replace(/\\/g, "/"), artifactHash(root, p)]));
-  const moved = dirtyPaths(root, new Set(Object.keys(artifacts)));
+  // Only an output the repository doesn't track may change: a tracked file, a declared artifact too, is code.
+  const moved = dirtyPaths(root, new Set(Object.keys(artifacts).filter((p) => !tracked.has(p))));
   if (moved.length || git(["rev-parse", "HEAD"], { cwd: root }).trim() !== sha) {
     throw new Usage(`the command changed the worktree, so its result is not for ${sha.slice(0, 12)}: ${shown(moved.slice(0, SHOWN_FILES).join(", "))}. No record was written.`);
   }
@@ -133,8 +135,9 @@ export function claims(body) {
       inList = false;
     } else if (/^\s*(?:[-*]\s+)?(?:\*\*)?Checks:(?:\*\*)?\s*$/i.test(line)) inList = true;
     else if (inList && /^\s*[-*]\s+\S/.test(line)) {
-      const item = line.replace(/^\s*[-*]\s+/, "").trim();
-      found.push(norm(/^`([^`]+)`$/.exec(item)?.[1] ?? item));
+      // Only the list marker and wrapping backticks go: the rest is compared to the record exactly.
+      const item = line.replace(/^\s*[-*]\s+/, "");
+      found.push(/^`([^`]+)`$/.exec(item)?.[1] ?? item);
     } else inList = false;
   }
   return [...new Set(found)];
@@ -208,14 +211,33 @@ function loadRecords(dir, head) {
       }
       const why = shapeProblem(r, file);
       if (why) problems.push(`${file}:${i + 1}: ${why}`);
-      else records.push({ ...r, command: norm(r.command), where: `${file}:${i + 1}` });
+      else records.push({ ...r, command: r.command, where: `${file}:${i + 1}` });
     });
   }
   return { records, problems };
 }
 
-/** What stops one record from backing a claim, as lines. Empty: it does. A declared artifact the command itself
- * changed may be committed after the record, as long as the head holds exactly the hashed bytes. */
+/** `<mode> <oid>` of a path at a commit, or null when the commit has no such file. */
+function entryAt(dir, rev, path) {
+  const found = git(["ls-tree", "-z", rev, "--", path], { cwd: dir }).split("\0").filter(Boolean)
+    .map((e) => /^(\d+) \w+ ([0-9a-f]+)\t([\s\S]*)$/.exec(e)).find((m) => m?.[3] === path);
+  return found ? `${found[1]} ${found[2]}` : null;
+}
+
+/** The files still counted as changed after a catch-up merge of main (#1349): a merge head whose first parent still backs the
+ * record. A file passes only when the head holds exactly the second parent's (main's) version; a file that differs from
+ * both sides, as in an evil merge or a conflict fix, stays. */
+function afterCatchUp(dir, head, r, claim, changed) {
+  const parents = git(["rev-list", "--parents", "-n", "1", head], { cwd: dir }).trim().split(" ").slice(1);
+  if (parents.length !== 2) return changed;
+  const [branch, main] = parents;
+  if (!onBranch(dir, r.sha, branch) || recordProblems(dir, branch, r, claim).length) return changed;
+  return changed.filter((p) => entryAt(dir, head, p) !== entryAt(dir, main, p));
+}
+
+/** What stops one record from backing a claim, as lines. Empty: it does. A declared artifact may be committed after the
+ * record only when the record's commit didn't track it (a pure output) and the head holds exactly the hashed bytes: a
+ * tracked file is code, however it is declared. */
 function recordProblems(dir, head, r, claim) {
   const out = [];
   if (r.exit_code !== 0) out.push(`claim "${shown(claim)}": the record says exit ${r.exit_code} (${r.where})`);
@@ -224,9 +246,10 @@ function recordProblems(dir, head, r, claim) {
     const bytes = blobAt(dir, head, path);
     if (!bytes) out.push(`artifact ${shown(path)} of "${shown(claim)}": missing at the head (${r.where})`);
     else if (sha256(bytes) !== hash) out.push(`artifact ${shown(path)} of "${shown(claim)}": hash at the head differs from the record (${r.where})`);
-    else same.add(path);
+    else if (entryAt(dir, r.sha, path) === null) same.add(path);
   }
-  const changed = codeChanged(dir, r.sha, head).filter((p) => !same.has(p));
+  let changed = codeChanged(dir, r.sha, head).filter((p) => !same.has(p));
+  if (changed.length) changed = afterCatchUp(dir, head, r, claim, changed);
   if (changed.length) {
     const more = changed.length > SHOWN_FILES ? ` and ${changed.length - SHOWN_FILES} more` : "";
     out.push(`claim "${shown(claim)}": changed after its record at ${r.sha.slice(0, 12)} (${r.where}): ${shown(changed.slice(0, SHOWN_FILES).join(", "))}${more}`);
@@ -293,8 +316,8 @@ function mismatch(argv) {
   const { records } = loadRecords(dir, head);
   const lines = [];
   for (const c of gate.commands.filter((x) => x?.result === "fail" && typeof x.command === "string")) {
-    const liar = records.find((r) => r.command === norm(c.command) && r.exit_code === 0 && onBranch(dir, r.sha, head) && !recordProblems(dir, head, r, r.command).length);
-    if (liar) lines.push(`  - "${shown(norm(c.command))}": the record says exit 0 (${liar.where}), the gate's own run failed`);
+    const liar = records.find((r) => r.command === c.command && r.exit_code === 0 && onBranch(dir, r.sha, head) && !recordProblems(dir, head, r, r.command).length);
+    if (liar) lines.push(`  - "${shown(c.command)}": the record says exit 0 (${liar.where}), the gate's own run failed`);
   }
   if (!lines.length) {
     console.log("Evidence: no claim mismatch");

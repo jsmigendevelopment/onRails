@@ -24,6 +24,7 @@ test("AC-1349-8: build step 12 names evidence.mjs run, and coordinate 6.1 names 
   assert.match(coordinate, /Exit 0: go on\. Exit 1: post `Checks: fail @ <sha>`/);
   assert.match(coordinate, /Exit 2 \(a usage or API error\)/);
   assert.match(coordinate, /send_back=claim-mismatch/);
+  assert.match(coordinate, /A catch-up merge of main into the branch keeps the record valid/);
 });
 
 test("AC-1349-8: the synced copies carry the same text", () => {

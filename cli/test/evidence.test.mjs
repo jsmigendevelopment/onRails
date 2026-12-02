@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -113,9 +114,30 @@ test("AC-1349-3: WHEN every claim has a passing record and only evidence files c
   assert.match(r.stdout, /verified 2 claim/);
 });
 
-test("AC-1349-3: claim lists written with * items and extra spaces still match", unixOnly, () => {
+test("AC-1349-3: claim lists written with * items and a bold heading still match", unixOnly, () => {
   const { dir } = recorded("node -e 0");
-  assert.equal(verify(dir, "**Checks:**\n*   node   -e  0\n").status, 0);
+  assert.equal(verify(dir, "**Checks:**\n*   node -e 0\n").status, 0);
+});
+
+test("T17: a claim with a trailing space or a doubled space matches no record", unixOnly, () => {
+  const { dir } = recorded("node -e 0");
+  const trailing = verify(dir, "Checks:\n- node -e 0 \n");
+  assert.equal(trailing.status, 1);
+  assert.match(trailing.stdout, /no record/);
+  assert.equal(verify(dir, "Checks:\n- node  -e 0\n").status, 1);
+  assert.equal(verify(dir, "Checks:\n- `node -e 0 `\n").status, 1);
+});
+
+test("T17: a command with two spaces inside quotes is recorded and verified byte for byte", unixOnly, () => {
+  const dir = repo();
+  const r = run(dir, "--", "node", "-e", "console.log('a  b')");
+  assert.equal(r.status, 0);
+  const sha = git(dir, "rev-parse", "HEAD").trim();
+  const command = JSON.parse(readFileSync(recordFile(dir, sha), "utf8")).command;
+  assert.equal(command, "node -e 'console.log('\\''a  b'\\'')'");
+  commit(dir, "evidence");
+  assert.equal(verify(dir, body(command)).status, 0);
+  assert.equal(verify(dir, body(command.replace("a  b", "a b"))).status, 1);
 });
 
 test("AC-1349-4: WHEN one claim has no record THEN verify exits 1 and names it", unixOnly, () => {
@@ -160,29 +182,96 @@ test("T8: a non-record file under docs/evidence/ counts as a code change", unixO
 
 test("AC-1349-6: WHEN an artifact's hash at the head differs THEN verify exits 1 and names it", unixOnly, () => {
   const dir = repo();
-  put(dir, "w.js", "require('fs').writeFileSync('out.txt', 'v1\\n');\n");
+  put(dir, "w.js", "require('fs').writeFileSync('gen.txt', 'v1\\n');\n");
   commit(dir, "writer");
-  assert.equal(run(dir, "--artifact", "out.txt", "--", "node", "w.js").status, 0);
-  put(dir, "out.txt", "v2\n");
+  assert.equal(run(dir, "--artifact", "gen.txt", "--", "node", "w.js").status, 0);
+  put(dir, "gen.txt", "v2\n");
   commit(dir, "evidence and a different artifact");
   const r = verify(dir, body("node w.js"));
   assert.equal(r.status, 1, r.stdout);
-  assert.match(r.stdout, /artifact out\.txt .*hash at the head differs/);
+  assert.match(r.stdout, /artifact gen\.txt .*hash at the head differs/);
+});
+
+test("T13 (AC-1349-5): a tracked file declared as an artifact can't be rewritten by the command", unixOnly, () => {
+  const dir = repo();
+  const rewrite = "require('fs').writeFileSync('src/a.js', 'evil\\n')";
+  const declared = run(dir, "--artifact", "src/a.js", "--", "node", "-e", rewrite);
+  assert.equal(declared.status, 2);
+  assert.match(declared.stderr, /changed the worktree/);
+  assert.ok(!existsSync(join(dir, "docs/evidence")));
+  git(dir, "checkout", "-q", "--", "src/a.js");
+  put(dir, "t.js", `${rewrite};\n`);
+  commit(dir, "a test that rewrites code");
+  assert.equal(run(dir, "--", "node", "t.js").status, 2, "without a declaration too");
+  assert.ok(!existsSync(join(dir, "docs/evidence")));
+});
+
+test("T13 (AC-1349-5): a hand-written record that declares changed tracked code as an artifact fails verify", unixOnly, () => {
+  const { dir, sha } = recorded("node -e 0");
+  put(dir, "src/a.js", "evil\n");
+  const hash = createHash("sha256").update("evil\n").digest("hex");
+  edit(dir, sha, (r) => ({ ...r, artifacts: { "src/a.js": hash } }));
+  commit(dir, "rewrite code and declare it");
+  const r = verify(dir, body("node -e 0"));
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /changed after its record.*src\/a\.js/);
+});
+
+/** A feat branch with a passing record committed, and main gaining c.txt, ready to merge. */
+function behindMain() {
+  const { dir } = recorded("node -e 0");
+  git(dir, "branch", "-q", "-f", "feat");
+  git(dir, "switch", "-q", "main");
+  git(dir, "reset", "-q", "--hard", "HEAD~1");
+  put(dir, "c.txt", "from main\n");
+  commit(dir, "main moves on");
+  git(dir, "switch", "-q", "feat");
+  return dir;
+}
+
+test("T18 (catch-up merge): WHEN main is merged into a branch with a record THEN verify exits 0", unixOnly, () => {
+  const dir = behindMain();
+  git(dir, "merge", "-q", "--no-ff", "-m", "merge main", "main");
+  assert.equal(readFileSync(join(dir, "c.txt"), "utf8"), "from main\n");
+  const r = verify(dir, body("node -e 0"));
+  assert.equal(r.status, 0, r.stdout);
+});
+
+test("T18 (catch-up merge): an evil merge that also edits code exits 1 and names the file", unixOnly, () => {
+  const dir = behindMain();
+  git(dir, "merge", "-q", "--no-ff", "--no-commit", "main");
+  put(dir, "src/a.js", "evil\n");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "merge main, and more");
+  const r = verify(dir, body("node -e 0"));
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /changed after its record.*src\/a\.js/);
+  assert.doesNotMatch(r.stdout, /c\.txt/);
+});
+
+test("T18 (catch-up merge): a code change on the branch after its record still fails after the merge", unixOnly, () => {
+  const dir = behindMain();
+  put(dir, "src/b.js", "later\n");
+  commit(dir, "code after the record");
+  git(dir, "merge", "-q", "--no-ff", "-m", "merge main", "main");
+  const r = verify(dir, body("node -e 0"));
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /changed after its record.*src\/b\.js/);
 });
 
 test("AC-1349-6: the artifact committed exactly as hashed passes, a deleted one is named", unixOnly, () => {
   const dir = repo();
   const cmd = "node w.js";
-  put(dir, "w.js", "require('fs').writeFileSync('out.txt', 'v1\\n');\n");
+  put(dir, "w.js", "require('fs').writeFileSync('gen.txt', 'v1\\n');\n");
   commit(dir, "writer");
-  assert.equal(run(dir, "--artifact", "out.txt", "--", "node", "w.js").status, 0);
+  assert.equal(run(dir, "--artifact", "gen.txt", "--", "node", "w.js").status, 0);
   commit(dir, "evidence and artifact");
   assert.equal(verify(dir, body(cmd)).status, 0);
-  git(dir, "rm", "-q", "out.txt");
+  git(dir, "rm", "-q", "gen.txt");
   commit(dir, "delete it");
   const r = verify(dir, body(cmd));
   assert.equal(r.status, 1);
-  assert.match(r.stdout, /artifact out\.txt .*missing at the head/);
+  assert.match(r.stdout, /artifact gen\.txt .*missing at the head/);
 });
 
 test("AC-1349-7: WHEN a record was edited to exit 0 and the gate's own run fails THEN the check record carries send_back=claim-mismatch", unixOnly, () => {
