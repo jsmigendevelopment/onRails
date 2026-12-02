@@ -1,7 +1,7 @@
 // Safe reads for the kit lesson deny set (#322): local files only, through links only into the project, never an .env
 // file, a folder, a device or a pipe, and never more than MAX_SCAN bytes.
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
-import { basename, isAbsolute, join, relative, sep } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 
 // Rule 9: .env and its siblings are never opened: a name with `.env` or `.envrc` in it that no letter or digit follows
 // (.env.local, .env-local, .env~, `.env ` with a blank, .envrc.private, prod.env, prod.env.local, config.env.production),
@@ -25,8 +25,8 @@ const inside = (root, path) => {
 
 /**
  * Reads files under root. A link is followed only when its real path isn't an .env file and stays under root (or,
- * with `anywhere`, for the person's own profile kept in a dotfiles folder, goes anywhere); a folder, a device or a
- * pipe is never opened, and a file over MAX_SCAN gives nothing.
+ * with `anywhere`, for the person's own profile kept in a dotfiles folder, goes anywhere outside an .env folder); a
+ * folder, a device or a pipe is never opened, and a file over MAX_SCAN gives nothing.
  */
 export function reader(root, { anywhere = false } = {}) {
   let top;
@@ -34,10 +34,11 @@ export function reader(root, { anywhere = false } = {}) {
   const locate = (path) => {
     if (isEnvFile(path)) return null;
     const real = realpathSync(join(top, path));
-    // Only the part under root counts: a project that lives in a folder such as ~/prod.env/ still reads. A target
-    // outside root (the person's own profile) is judged by its own name.
-    const within = inside(top, real);
-    return (anywhere || within) && !isEnvFile(within ? relative(top, real) : basename(real)) ? real : null;
+    // In a project, only the part under root counts: a project that lives in a folder such as ~/prod.env/ still
+    // reads. The person's own profile (`anywhere`) is judged by every folder on its real path, so a link into
+    // ~/.env.d/ is never opened (#1128).
+    if (anywhere) return isEnvFile(real) ? null : real;
+    return inside(top, real) && !isEnvFile(relative(top, real)) ? real : null;
   };
   const text = (path) => {
     try {

@@ -273,6 +273,47 @@ test("denySet: the home folder's profile is read through a link to a dotfiles fo
   assert.deepEqual(opened, []);
 });
 
+// A home folder whose .onrails/profile.toml links to dir/name/profile.toml, which holds a made-up [me] name (#1128).
+function linkedHome(dir, name) {
+  put(dir, `${name}/profile.toml`, `[me]\nname = "Ines Corvo"\ngithub_owner = "corvo-lab"\n`);
+  const home = tmp("onrails-home-");
+  fs.mkdirSync(join(home, ".onrails"));
+  fs.symlinkSync(join(dir, name, "profile.toml"), join(home, ".onrails/profile.toml"));
+  return { home, target: join(dir, name, "profile.toml") };
+}
+
+test("AC-1128-1: WHEN ~/.onrails/profile.toml links to a file inside a protected folder THEN it is not opened and the scan still runs without it", unixLinks, () => {
+  const project = repo({ "docs/vision.md": "# Pebble\n" });
+  const homes = [".env.d", ".envrc.d", "prod.env", "config.env.production", ".ENV.d"].map((name) => linkedHome(tmp("onrails-secret-"), name));
+  // A chain: the profile links into a dotfiles folder whose file links on into .env.d.
+  const chain = linkedHome(tmp("onrails-secret-"), ".env.d");
+  const dotfiles = tmp("onrails-dotfiles-");
+  fs.symlinkSync(chain.target, join(dotfiles, "profile.toml"));
+  fs.rmSync(join(chain.home, ".onrails/profile.toml"));
+  fs.symlinkSync(join(dotfiles, "profile.toml"), join(chain.home, ".onrails/profile.toml"));
+  // The whole onRails folder links into a protected folder, with a plain profile.toml inside.
+  const outer = tmp("onrails-secret-");
+  put(outer, ".env.d/onrails/profile.toml", `[me]\nname = "Ines Corvo"\n`);
+  const folderHome = tmp("onrails-home-");
+  fs.symlinkSync(join(outer, ".env.d/onrails"), join(folderHome, ".onrails"));
+  const cases = [...homes, chain, { home: folderHome, target: join(outer, ".env.d/onrails/profile.toml") }];
+  for (const { home, target } of cases) {
+    const { set, opened } = watchOpens([target], () => denySet(project, { home }));
+    assert.deepEqual(opened, [], target);
+    assert.equal(kindOf(set, "corvo"), null, target);
+    assert.equal(kindOf(set, "pebble"), "docs", target);
+  }
+});
+
+test("AC-1128-2: WHEN it links to an ordinary file in a dotfiles folder THEN its [me] names are still denied", unixLinks, () => {
+  const project = repo({ "a.txt": "x\n" });
+  for (const name of ["dotfiles/onrails", ".dotfiles/.environment", "env-tools", "envoy.d"]) {
+    const { home } = linkedHome(tmp("onrails-dotfiles-"), name);
+    const set = denySet(project, { home });
+    for (const term of ["ines", "corvo", "corvo-lab"]) assert.equal(kindOf(set, term), "profile", `${name}: ${term}`);
+  }
+});
+
 test("denySet: a tracked link to a device is skipped at once and never opened", unixLinks, () => {
   const folder = tmp("onrails-lesson-");
   put(folder, "lesson.json", JSON.stringify({ lesson: "x" }));
