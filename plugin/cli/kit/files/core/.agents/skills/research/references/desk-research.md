@@ -4,7 +4,7 @@ Desk research is reading: docs, source code, registries, reviews. Each dossier k
 
 ## The store
 
-A repo dossier `docs/research/<topic>.md` has a store at `docs/research/<topic>/`. In `private` mode use the library manifest's store, brief and provenance paths (`library.md`).
+A repo dossier `docs/research/<topic>.md` has a store at `docs/research/<topic>/`. In `private` mode use the library manifest's store, brief and provenance paths (`library.md`). Run `research-path.mjs` before writing the store. The fact-checker reruns it before writing findings or corrections.
 
 | File | What | When |
 |---|---|---|
