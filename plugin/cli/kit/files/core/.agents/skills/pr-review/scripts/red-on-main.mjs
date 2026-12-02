@@ -58,12 +58,17 @@ function parseArgs(argv) {
 
 const commitOf = (ref, cwd) => mustGit(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd }).trim();
 
-/** The head's added or changed files that are tests: [path, status] from `git diff --name-status -z`. */
+/** Finds JS planning inputs and whether Go discovery is needed from the same changed-file list. */
 function changedTests(top, mergeBase, headSha) {
   const parts = mustGit(["diff", "--no-renames", "--diff-filter=AM", "--name-status", "-z", mergeBase, headSha], { cwd: top }).split("\0");
   const files = [];
-  for (let i = 0; i + 1 < parts.length; i += 2) if (TEST_FILE.test(parts[i + 1])) files.push({ path: parts[i + 1], status: parts[i] });
-  return files;
+  let hasGoTests = false;
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const path = parts[i + 1];
+    if (TEST_FILE.test(path)) files.push({ path, status: parts[i] });
+    hasGoTests ||= path.endsWith("_test.go");
+  }
+  return { files, hasGoTests };
 }
 
 /** Whether `path` is below `root`, by path alone. */
@@ -249,9 +254,10 @@ async function main(argv) {
   const headSha = commitOf(opts.head, top);
   const baseSha = commitOf(opts.base, top);
   const mergeBase = mustGit(["merge-base", baseSha, headSha], { cwd: top }).trim();
+  const { files, hasGoTests } = changedTests(top, mergeBase, headSha);
+  if (hasGoTests) goContext = { top, mergeBase, headSha };
   const show = (side, path) => mustGit(["show", `${side === "head" ? headSha : mergeBase}:${path}`], { cwd: top });
-  const { copy, targets, notes } = plan(changedTests(top, mergeBase, headSha), show);
-  goContext = { top, mergeBase, headSha };
+  const { copy, targets, notes } = plan(files, show);
   if (!targets.length) {
     process.stdout.write(`Head ${headSha.slice(0, 12)} adds no AC test to a test file, so there is nothing to run on ${opts.base}.\n`);
     return 0;

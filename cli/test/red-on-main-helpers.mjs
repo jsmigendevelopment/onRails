@@ -11,15 +11,21 @@ export const NODE_TEST = 'import { test } from "node:test";\nimport assert from 
 export const JS = { "test/check.test.mjs": NODE_TEST + 'test("AC-9-1: runs", () => {});\n' };
 export const JS_ROW = "| AC-9-1 | green on base | test/check.test.mjs |";
 export const GO_REASON = "Go AC tests aren't run yet (#1215)";
-const BASE = process.env.ONRAILS_RED_ON_MAIN_BASE;
+const REPO = fileURLToPath(new URL("../../", import.meta.url));
+const MAIN = "1b4409c54ac0424b446c773363a28f224e6e489b";
+let baseScript = process.env.ONRAILS_RED_ON_MAIN_BASE;
 const GO_HEADING = "\nGo AC discovery\n";
+const TABLE_HEADER = ["| AC | On main | Test file |", "| --- | --- | --- |"];
 
 export const goRow = (ids, path, reason = GO_REASON) => `| ${ids} | cannot-run (${reason}) | ${path} |`;
-export const goRows = (result) => result.stdout.split(GO_HEADING)[1]?.split("\n").filter((line) => line.startsWith("|") && line.includes("cannot-run")) ?? [];
+export function goRows({ stdout }) {
+  const start = stdout.indexOf(GO_HEADING);
+  if (start === -1) return [];
+  return stdout.slice(start + GO_HEADING.length).split("\n")
+    .filter((line) => line.startsWith("|") && !TABLE_HEADER.includes(line));
+}
 
-/** A Git command in a throwaway repo, with a checked child PATH and no remote. */
-export function git(cwd, args, input) {
-  const env = safeEnv({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" });
+function readGit(cwd, args, input, env = safeEnv({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" })) {
   let stdin = "ignore";
   if (input !== undefined) {
     const file = join(tmp("onrails git input-"), "input");
@@ -29,10 +35,25 @@ export function git(cwd, args, input) {
   try {
     return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
       cwd, env, encoding: "utf8", stdio: [stdin, "pipe", "pipe"], timeout: 10_000,
-    }).trim();
+    });
   } finally {
     if (stdin !== "ignore") closeSync(stdin);
   }
+}
+
+/** A Git command in a throwaway repo, with a checked child PATH and no remote. */
+export const git = (cwd, args, input) => readGit(cwd, args, input).trim();
+
+function mainEvaluator() {
+  if (baseScript) return baseScript;
+  // Pin the reviewed main revision so parity runs offline and its reference cannot change with this branch.
+  const dir = tmp("onrails main evaluator-");
+  for (const name of ["red-on-main.mjs", "red-on-main-plan.mjs", "red-on-main-tap.mjs"]) {
+    const source = readGit(REPO, ["show", `${MAIN}:.agents/skills/pr-review/scripts/${name}`], undefined, safeEnv());
+    writeFileSync(join(dir, name), source);
+  }
+  baseScript = join(dir, "red-on-main.mjs");
+  return baseScript;
 }
 
 /** Writes or deletes fixture files before the fixture's next commit. */
@@ -93,10 +114,10 @@ export function calls(log) {
 /** Runs the entry point with a finite deadline and checks its temp container was cleaned. */
 export function run(f, options) {
   const { argv, env, cwd, scratch, log } = launch(f, options);
-  const result = spawnSync(process.execPath, argv, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 20_000 });
+  const result = spawnSync(process.execPath, argv, { cwd, env, stdio: ["ignore", "pipe", "pipe"], timeout: 20_000 });
   assert.ifError(result.error);
   assert.deepEqual(readdirSync(scratch), []);
-  return { ...result, scratch, log };
+  return { ...result, stdout: result.stdout.toString("utf8"), stderr: result.stderr.toString("utf8"), stdoutBytes: result.stdout, scratch, log };
 }
 
 /** Starts the entry point for signal tests through the same checked child helper. */
@@ -110,12 +131,13 @@ export function start(f, options) {
 export function pair(f, options) {
   const shared = { scratch: tmp("onrails temp π-"), ...options };
   const head = run(f, shared);
-  const base = BASE ? run(f, { ...shared, script: BASE }) : null;
-  if (base) {
-    assert.equal(head.status, base.status, head.stderr);
-    assert.equal(head.stderr, base.stderr);
-    assert.equal(head.stdout.split(GO_HEADING)[0], base.stdout);
-    assert.deepEqual(goRows(base), []);
-  }
+  const base = run(f, { ...shared, script: mainEvaluator() });
+  assert.equal(head.status, base.status, head.stderr);
+  assert.equal(head.stderr, base.stderr);
+  const heading = head.stdoutBytes.indexOf(GO_HEADING, base.stdoutBytes.length);
+  const js = heading === -1 ? head.stdoutBytes : head.stdoutBytes.subarray(0, heading);
+  assert.equal(js.toString("utf8"), base.stdout);
+  assert.deepEqual(js, base.stdoutBytes);
+  assert.deepEqual(goRows(base), []);
   return { head, base };
 }

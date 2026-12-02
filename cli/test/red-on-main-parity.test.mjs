@@ -17,9 +17,10 @@ test("J1: JS-only banners, TAP results, exit codes and notes match main", () => 
     [missing, 1, /AC-9-3 \| cannot-run/],
     [pack, 0, /AC-9-4 \| not run \(vitest/],
   ]) {
-    const { head } = pair(fixture({ head: files }));
+    const { head, base } = pair(fixture({ head: files }));
     assert.equal(head.status, status, head.stderr);
     assert.match(head.stdout, expected);
+    assert.deepEqual(head.stdoutBytes, base.stdoutBytes);
     assert.deepEqual(goRows(head), []);
   }
 });
@@ -81,9 +82,13 @@ test("J4: checkout hook, fsmonitor and external diff stay idle with Git configur
     assert.ok(head.stdout.includes(JS_ROW));
     assert.equal(existsSync(sideEffects), false);
     const list = calls(head.log).find(({ args }) => args.includes("--name-only"));
-    assert.deepEqual(list.args.slice(0, 4), ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]);
-    assert.ok(list.args.includes("--no-renames") && list.args.includes("--no-ext-diff"));
-    assert.deepEqual(list.args.slice(-2), ["--", "*_test.go"]);
+    if ("x_test.go" in headFiles) {
+      assert.deepEqual(list.args.slice(0, 4), ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]);
+      assert.ok(list.args.includes("--no-renames") && list.args.includes("--no-ext-diff"));
+      assert.deepEqual(list.args.slice(-2), ["--", "*_test.go"]);
+    } else {
+      assert.equal(list, undefined);
+    }
   }
 });
 
@@ -118,7 +123,7 @@ test("AC-9-1: nearest package", () => assert.equal(readFileSync("bundled", "utf8
   assert.match(head.stdout, /AC-9-1 \| green on base/);
   assert.match(head.stdout, /was bundled first/);
   assert.deepEqual(goRows(head), [goRow("AC-1214-93", "nested space π/x_test.go")]);
-  for (const result of [head, base].filter(Boolean)) {
+  for (const result of [head, base]) {
     const processes = calls(result.log).filter(({ command }) => command !== "git");
     assert.equal(processes.length, 2);
     assert.match(processes[0].args[0], /cli[\\/]scripts[\\/]bundle\.mjs$/);
@@ -148,7 +153,7 @@ test("AC-9-1: temp home", () => {
     NODE_TEST_CONTEXT: "parent", FORCE_COLOR: "0", NO_COLOR: "1", HOME: home, ONRAILS_PROBE_ROOT: scratch };
   const { head, base } = pair(f, { config: {}, scratch, extra });
   assert.ok(head.stdout.includes(JS_ROW), head.stdout);
-  for (const result of [base, head].filter(Boolean)) {
+  for (const result of [base, head]) {
     for (const { keys, command } of calls(result.log)) {
       for (const key of dummyKeys) assert.ok(!keys.includes(key), key);
       if (command !== "git") for (const key of ["NODE_TEST_CONTEXT", "FORCE_COLOR", "NO_COLOR"]) assert.ok(!keys.includes(key), key);

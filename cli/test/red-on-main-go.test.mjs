@@ -6,6 +6,16 @@ import assert from "node:assert/strict";
 import { calls, fixture, git, GO_REASON, goRow, goRows, JS, JS_ROW, NODE_TEST, pair, start } from "./red-on-main-helpers.mjs";
 import { tmp, unixOnly } from "./helpers.mjs";
 
+test("AC-1214-1: Go row assertions see every result, including red and green rows", () => {
+  const rows = [
+    goRow("AC-1214-7", "sample_test.go"),
+    "| AC-1214-7 | green on base | sample_test.go |",
+    "| AC-1214-7 | red (assertion) | sample_test.go |",
+  ];
+  const stdout = [JS_ROW, "", "Go AC discovery", "", "| AC | On main | Test file |", "| --- | --- | --- |", ...rows].join("\n");
+  assert.deepEqual(goRows({ stdout }), rows);
+});
+
 test("AC-1214-1: reports literal IDs once per changed file, in source order, even in invalid Go", () => {
   const f = fixture({
     base: { "changed_test.go": "// AC-1214-11\n", "deleted_test.go": "// AC-1214-20", "unchanged_test.go": "// AC-1214-21" },
@@ -63,7 +73,30 @@ test("AC-1214-1: looks up raw path bytes and escapes them in one-line table cell
   ]);
 });
 
-test("AC-1214-2: a small Go list limit excludes the much larger non-Go diff and JS still reports", () => {
+test("AC-1214-1: a non-UTF-8 JS test path preserves main's planning error and still reports Go", () => {
+  const f = fixture({
+    head: { "sample_test.go": "AC-1214-7" },
+    stageHead(dir) {
+      const oid = git(dir, ["hash-object", "-w", "--stdin"], JS["test/check.test.mjs"]);
+      git(dir, ["update-index", "-z", "--index-info"], Buffer.from(`100644 ${oid}\ttest/bad-\xff.test.mjs\0`, "latin1"));
+    },
+  });
+  const { head } = pair(f);
+  assert.equal(head.status, 2);
+  assert.match(head.stderr, /^red-on-main: git show: .*test\/bad-�\.test\.mjs/m);
+  assert.deepEqual(goRows(head), [goRow("AC-1214-7", "sample_test.go")]);
+});
+
+test("AC-1214-2: a JS-only diff matches main even if Go listing would fail to spawn", () => {
+  const { head, base } = pair(fixture({ head: JS }), { config: { list: { missing: true } } });
+  assert.equal(head.status, 0, head.stderr || head.stdout);
+  assert.ok(head.stdout.includes(JS_ROW));
+  assert.deepEqual(head.stdoutBytes, base.stdoutBytes);
+  assert.deepEqual(goRows(head), []);
+  assert.equal(calls(head.log).some(({ args }) => args.includes("--name-only")), false);
+});
+
+test("AC-1214-4: a small Go list limit excludes the much larger non-Go diff and JS still reports", () => {
   const paths = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`a${i}`, "x"]));
   const f = fixture({ head: { ...paths, ...JS, "x_test.go": "// AC-1214-41" } });
   const { head } = pair(f, { config: { limits: { maxFiles: 1 } } });
@@ -201,7 +234,7 @@ test("AC-1214-5: Go-only and Vitest-only evaluation create no worktree and start
     assert.equal(head.status, 0);
     const headCalls = calls(head.log);
     assert.ok(headCalls.every(({ command, args }) => command === "git" && !args.includes("worktree")));
-    if (base) assert.deepEqual(headCalls.filter(({ kind }) => kind === "sync"), calls(base.log));
+    assert.deepEqual(headCalls.filter(({ kind }) => kind === "sync"), calls(base.log));
     assert.deepEqual(goRows(head), "x_test.go" in headFiles ? [goRow("AC-1214-64", "x_test.go")] : []);
   }
   const skill = readFileSync(new URL("../../.agents/skills/pr-review/SKILL.md", import.meta.url), "utf8");
