@@ -41,9 +41,13 @@ function profileBytes(contents) {
   return bytes.length === size && bytes.toString("base64") === encoded ? bytes : null;
 }
 
-/** Read the scoped opt-in from a bounded REST contents response for the project profile. */
-export function writersStatement(contents, requested) {
+/** Read the scoped opt-in using Contents and the Git tree entry from the same default-branch revision. */
+export function writersStatement(contents, requested, treeEntry) {
   if (own(contents, "type") !== "file" || own(contents, "path") !== PROFILE || own(contents, "encoding") !== "base64") return false;
+  // Contents can return a symlink's target as a file. The tree gives the mode at the requested path.
+  const sha = own(treeEntry, "sha");
+  if (own(treeEntry, "path") !== PROFILE || own(treeEntry, "type") !== "blob" || own(treeEntry, "mode") !== "100644" ||
+      typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha) || sha !== own(contents, "sha")) return false;
   const bytes = profileBytes(contents);
   if (!bytes) return false;
   let text;
