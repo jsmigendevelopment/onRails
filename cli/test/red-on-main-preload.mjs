@@ -48,7 +48,8 @@ export function spawn(command, args, options) {
   record("stream", command, args, options);
   const { env } = options;
   const [, mode, object] = args.slice(4);
-  const override = args.includes("--name-only") ? probe.list : mode === "blob" ? probe.blobs?.[object] : undefined;
+  const override = probe.legacyCatFile && args.includes("cat-file") && args.includes("-z") ? { status: 129 }
+    : args.includes("--raw") ? probe.list : mode === "blob" ? probe.blobs?.[object] : undefined;
   if (!override) return checkedSpawn(command, args, { ...options, env });
   if (override.missing) return checkedSpawn(join(options.cwd, "no-such-git"), [], { ...options, env });
   return checkedSpawn(process.execPath, [transport, JSON.stringify({ ...override, log: probe.log })], { ...options, env });

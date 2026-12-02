@@ -255,7 +255,7 @@ async function main(argv) {
   const baseSha = commitOf(opts.base, top);
   const mergeBase = mustGit(["merge-base", baseSha, headSha], { cwd: top }).trim();
   const { files, hasGoTests } = changedTests(top, mergeBase, headSha);
-  if (hasGoTests) goContext = { top, mergeBase, headSha };
+  goContext = { top, mergeBase, headSha, hasGoTests };
   const show = (side, path) => mustGit(["show", `${side === "head" ? headSha : mergeBase}:${path}`], { cwd: top });
   const { copy, targets, notes } = plan(files, show);
   if (!targets.length) {

@@ -11,9 +11,8 @@ export const NODE_TEST = 'import { test } from "node:test";\nimport assert from 
 export const JS = { "test/check.test.mjs": NODE_TEST + 'test("AC-9-1: runs", () => {});\n' };
 export const JS_ROW = "| AC-9-1 | green on base | test/check.test.mjs |";
 export const GO_REASON = "Go AC tests aren't run yet (#1215)";
-const REPO = fileURLToPath(new URL("../../", import.meta.url));
-const MAIN = "1b4409c54ac0424b446c773363a28f224e6e489b";
-let baseScript = process.env.ONRAILS_RED_ON_MAIN_BASE;
+// Byte-for-byte evaluator from main at 1b4409c5, available in depth-one checkouts.
+const BASE_SCRIPT = fileURLToPath(new URL("./fixtures/red-on-main-base/red-on-main.mjs", import.meta.url));
 const GO_HEADING = "\nGo AC discovery\n";
 const TABLE_HEADER = ["| AC | On main | Test file |", "| --- | --- | --- |"];
 
@@ -44,18 +43,6 @@ function readGit(cwd, args, input, env = safeEnv({ GIT_CONFIG_GLOBAL: "/dev/null
 /** A Git command in a throwaway repo, with a checked child PATH and no remote. */
 export const git = (cwd, args, input) => readGit(cwd, args, input).trim();
 
-function mainEvaluator() {
-  if (baseScript) return baseScript;
-  // Pin the reviewed main revision so parity runs offline and its reference cannot change with this branch.
-  const dir = tmp("onrails main evaluator-");
-  for (const name of ["red-on-main.mjs", "red-on-main-plan.mjs", "red-on-main-tap.mjs"]) {
-    const source = readGit(REPO, ["show", `${MAIN}:.agents/skills/pr-review/scripts/${name}`], undefined, safeEnv());
-    writeFileSync(join(dir, name), source);
-  }
-  baseScript = join(dir, "red-on-main.mjs");
-  return baseScript;
-}
-
 /** Writes or deletes fixture files before the fixture's next commit. */
 export function put(dir, files) {
   for (const [name, contents] of Object.entries(files)) {
@@ -69,10 +56,11 @@ export function put(dir, files) {
 }
 
 /** Branches a head from main, with an optional independent change at the tip of main. */
-export function fixture({ base = {}, head = {}, later = {}, stageHead } = {}) {
+export function fixture({ base = {}, head = {}, later = {}, stageBase, stageHead } = {}) {
   const dir = tmp("onrails repo π-");
   git(dir, ["init", "-q", "-b", "main"]);
   put(dir, { "package.json": '{"type":"module"}\n', ...base });
+  stageBase?.(dir);
   git(dir, ["add", "-A"]);
   git(dir, ["commit", "-qm", "base"]);
   git(dir, ["switch", "-qc", "head"]);
@@ -131,7 +119,7 @@ export function start(f, options) {
 export function pair(f, options) {
   const shared = { scratch: tmp("onrails temp π-"), ...options };
   const head = run(f, shared);
-  const base = run(f, { ...shared, script: mainEvaluator() });
+  const base = run(f, { ...shared, script: BASE_SCRIPT });
   assert.equal(head.status, base.status, head.stderr);
   assert.equal(head.stderr, base.stderr);
   const heading = head.stdoutBytes.indexOf(GO_HEADING, base.stdoutBytes.length);

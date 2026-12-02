@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test } from "node:test";
@@ -73,6 +73,26 @@ test("AC-1214-1: looks up raw path bytes and escapes them in one-line table cell
   ]);
 });
 
+test("AC-1214-1: discovers a symlink replaced by a regular file as the only Go change", unixOnly, () => {
+  const file = "sample_test.go";
+  const js = "check.test.mjs";
+  const f = fixture({
+    stageBase(dir) {
+      for (const path of [file, js]) symlinkSync("target", join(dir, path));
+    },
+    stageHead(dir) {
+      for (const path of [file, js]) unlinkSync(join(dir, path));
+      writeFileSync(join(dir, file), "package sample\n// AC-1214-7\n");
+      writeFileSync(join(dir, js), JS["test/check.test.mjs"]);
+      git(dir, ["add", "--", file, js]);
+    },
+  });
+  assert.deepEqual(git(f.dir, ["diff", "--name-status", "main", f.sha]).split("\n"), [`T\t${js}`, `T\t${file}`]);
+  const { head } = pair(f);
+  assert.equal(head.status, 0, head.stderr);
+  assert.deepEqual(goRows(head), [goRow("AC-1214-7", file)]);
+});
+
 test("AC-1214-1: a non-UTF-8 JS test path preserves main's planning error and still reports Go", () => {
   const f = fixture({
     head: { "sample_test.go": "AC-1214-7" },
@@ -93,7 +113,7 @@ test("AC-1214-2: a JS-only diff matches main even if Go listing would fail to sp
   assert.ok(head.stdout.includes(JS_ROW));
   assert.deepEqual(head.stdoutBytes, base.stdoutBytes);
   assert.deepEqual(goRows(head), []);
-  assert.equal(calls(head.log).some(({ args }) => args.includes("--name-only")), false);
+  assert.equal(calls(head.log).some(({ args }) => args.includes("--raw")), false);
 });
 
 test("AC-1214-4: a small Go list limit excludes the much larger non-Go diff and JS still reports", () => {
@@ -106,18 +126,25 @@ test("AC-1214-4: a small Go list limit excludes the much larger non-Go diff and 
   assert.equal(diff.length, 2);
   assert.equal(diff[0].kind, "sync");
   assert.ok(diff[0].args.includes("--name-status"));
+  assert.ok(diff[0].args.includes("--diff-filter=AM"));
   assert.equal(diff[1].kind, "stream");
-  assert.ok(diff[1].args.includes("-z") && diff[1].args.includes("--name-only"));
+  assert.ok(diff[1].args.includes("-z") && diff[1].args.includes("--raw"));
+  assert.ok(diff[1].args.includes("--no-abbrev") && diff[1].args.includes("--diff-filter=AMT"));
   assert.deepEqual(diff[1].args.slice(-2), ["--", "*_test.go"]);
 });
+
+const rawGoEntry = (name, oid) => `:000000 100644 ${"0".repeat(oid.length)} ${oid} A\0${name}\0`;
 
 test("AC-1214-4: split Go list records at the cap are read, and overflow gives one row", () => {
   const f = fixture({ head: { ...JS, "a_test.go": "AC-1214-42", "b_test.go": "AC-1214-43" } });
   const options = { limits: { maxFiles: 2 } };
-  const at = pair(f, { config: { ...options, list: { chunks: ["a_t", "est.go", "\0b_test.go\0"] } } }).head;
+  const oid = git(f.dir, ["rev-parse", `${f.sha}:a_test.go`]);
+  const a = rawGoEntry("a_test.go", oid);
+  const b = rawGoEntry("b_test.go", git(f.dir, ["rev-parse", `${f.sha}:b_test.go`]));
+  const at = pair(f, { config: { ...options, list: { chunks: [a.slice(0, -8), a.slice(-8, -1), `\0${b}`] } } }).head;
   assert.ok(at.stdout.includes(JS_ROW));
   assert.deepEqual(goRows(at), [goRow("AC-1214-42", "a_test.go"), goRow("AC-1214-43", "b_test.go")]);
-  const over = pair(f, { config: { ...options, list: { chunks: ["a_test.go\0b_test.go\0", "c_test.go\0"], stall: true } } }).head;
+  const over = pair(f, { config: { ...options, list: { chunks: [a + b, rawGoEntry("c_test.go", oid)], stall: true } } }).head;
   assert.deepEqual(goRows(over), [goRow("—", "—", "Go test file list was cut")]);
   assert.ok(over.stdout.includes(JS_ROW));
   assertReaped(over.log);
@@ -125,7 +152,8 @@ test("AC-1214-4: split Go list records at the cap are read, and overflow gives o
 
 test("AC-1214-4: the production Go list limit stops at 10,000 entries", () => {
   const f = fixture({ head: { ...JS, "x_test.go": "AC-1214-45" } });
-  const { head } = pair(f, { config: { list: { repeat: ["x_test.go\0", 10_001], stall: true } } });
+  const entry = rawGoEntry("x_test.go", git(f.dir, ["rev-parse", `${f.sha}:x_test.go`]));
+  const { head } = pair(f, { config: { list: { repeat: [entry, 10_001], stall: true } } });
   assert.ok(head.stdout.includes(JS_ROW));
   assert.deepEqual(goRows(head), [goRow("—", "—", "Go test file list was cut")]);
   assertReaped(head.log);
@@ -134,7 +162,8 @@ test("AC-1214-4: the production Go list limit stops at 10,000 entries", () => {
 test("AC-1214-4: unterminated, nonzero and failed-spawn Go lists preserve the JS exit", () => {
   const brokenJs = { "test/check.test.mjs": NODE_TEST + 'test("AC-9-1: cannot run", () => { throw new TypeError("broken"); });\n' };
   const f = fixture({ head: { ...brokenJs, "a_test.go": "AC-1214-46" } });
-  for (const list of [{ chunks: ["a_test.go"] }, { status: 1 }, { missing: true }]) {
+  const entry = rawGoEntry("a_test.go", git(f.dir, ["rev-parse", `${f.sha}:a_test.go`]));
+  for (const list of [{ chunks: [entry.slice(0, -1)] }, { status: 1 }, { missing: true }]) {
     const { head } = pair(f, { config: { list } });
     assert.equal(head.status, 1, head.stderr);
     assert.match(head.stdout, /\| AC-9-1 \| cannot-run \(TypeError: broken/);

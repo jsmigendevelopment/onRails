@@ -15,13 +15,13 @@ const LIST_FAILED = "could not list Go test files";
 const FAILED = { error: LIST_FAILED };
 const GIT_CONFIG = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
 
-function readGit(git, args, { input, maxBytes, maxRecords = Infinity }) {
+function readGit(git, args, { maxBytes, maxRecords = Infinity, allowDifference = false }) {
   const remaining = Math.min(git.commandMs, git.deadline - performance.now());
   if (remaining <= 0) return Promise.resolve(FAILED);
   return new Promise((resolve) => {
     const child = spawn("git", [...GIT_CONFIG, ...args], {
       cwd: git.top, env: git.env, detached: process.platform !== "win32",
-      stdio: [input ? "pipe" : "ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "ignore"],
     });
     git.onChild(child.pid ? child : null);
     const chunks = [];
@@ -46,44 +46,48 @@ function readGit(git, args, { input, maxBytes, maxRecords = Infinity }) {
       }
       chunks.push(chunk);
     });
-    if (input) {
-      child.stdin.on("error", () => stop(LIST_FAILED));
-      child.stdin.end(input);
-    }
     child.once("close", (code) => {
       clearTimeout(timer);
       git.onChild(null);
-      if (code !== 0 || error) resolve(error === CUT ? { error } : FAILED);
-      else resolve({ data: Buffer.concat(chunks, bytes) });
+      if (error || (code !== 0 && !(allowDifference && code === 1))) resolve(error === CUT ? { error } : FAILED);
+      else resolve({ data: Buffer.concat(chunks, bytes), code });
     });
   });
 }
 
-async function listPaths(git, mergeBase, headSha, maxFiles) {
+const goDiff = (filter, format, mergeBase, headSha) => [
+  "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", `--diff-filter=${filter}`,
+  ...format, mergeBase, headSha, "--", "*_test.go",
+];
+
+async function listFiles(git, mergeBase, headSha, maxFiles) {
   // Hold the bounded list until Git closes so a cut list cannot produce partial file results.
-  const args = ["diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--diff-filter=AMT",
-    "-z", "--name-only", mergeBase, headSha, "--", "*_test.go"];
-  const { data, error } = await readGit(git, args, { maxBytes: MAX_LIST_BYTES, maxRecords: maxFiles });
+  const args = goDiff("AMT", ["-z", "--raw", "--no-abbrev"], mergeBase, headSha);
+  // With renames disabled, each raw entry has two NUL fields: metadata and path.
+  const { data, error } = await readGit(git, args, { maxBytes: MAX_LIST_BYTES, maxRecords: maxFiles * 2 });
   if (error) return { error };
-  const paths = [];
+  const files = [];
   for (let start = 0; start < data.length;) {
-    const end = data.indexOf(0, start);
-    if (end <= start) return FAILED;
-    paths.push(data.subarray(start, end));
+    const header = data.indexOf(0, start);
+    if (header <= start) return FAILED;
+    const match = /^:[0-7]{6} ([0-7]{6}) [a-f0-9]+ ([a-f0-9]{40}|[a-f0-9]{64}) [AMT]$/.exec(data.toString("latin1", start, header));
+    const end = data.indexOf(0, header + 1);
+    if (!match || end <= header + 1) return FAILED;
+    const [, mode, oid] = match;
+    const blob = mode.startsWith("100") || mode === "120000" ? oid : null;
+    files.push({ path: data.subarray(header + 1, end), blob });
     start = end + 1;
   }
-  return { paths };
+  return { files };
 }
 
-async function readBlob(git, headSha, path) {
-  // -z takes a NUL-delimited request on stdin, preserving path bytes even across newlines and invalid UTF-8.
-  const input = Buffer.concat([Buffer.from(`${headSha}:`), path, Buffer.from([0])]);
-  const { data: header } = await readGit(git, ["cat-file", "-z", "--batch-check=%(objectname) %(objecttype) %(objectsize)"],
-    { input, maxBytes: 1024 });
-  const match = header?.toString("latin1").match(/^([a-f0-9]{40}|[a-f0-9]{64}) blob (\d+)\n$/);
-  if (!match || Number(match[2]) > MAX_BLOB_BYTES) return null;
-  const { data } = await readGit(git, ["cat-file", "blob", match[1]], { maxBytes: MAX_BLOB_BYTES });
-  return data?.length === Number(match[2]) ? data : null;
+async function readBlob(git, oid) {
+  if (!oid) return null;
+  const { data: header } = await readGit(git, ["cat-file", "-s", oid], { maxBytes: 1024 });
+  const match = header?.toString("latin1").match(/^(\d+)\n$/);
+  if (!match || Number(match[1]) > MAX_BLOB_BYTES) return null;
+  const { data } = await readGit(git, ["cat-file", "blob", oid], { maxBytes: MAX_BLOB_BYTES });
+  return data?.length === Number(match[1]) ? data : null;
 }
 
 const escapeByte = (byte) => `\\x${byte.toString(16).toUpperCase().padStart(2, "0")}`;
@@ -107,8 +111,14 @@ function rowFor(path, blob) {
 const write = (text) => new Promise((resolve) => process.stdout.write(text, resolve));
 
 /** Adds a separate Go table when there is something to report, without affecting the JS report or status. */
-export async function reportGoTests({ mergeBase, headSha, ...options }, { maxFiles = MAX_FILES, commandMs = COMMAND_MS } = {}) {
+export async function reportGoTests({ mergeBase, headSha, hasGoTests, ...options }, { maxFiles = MAX_FILES, commandMs = COMMAND_MS } = {}) {
   const git = { ...options, commandMs, deadline: performance.now() + TOTAL_MS };
+  if (!hasGoTests) {
+    // Main's JS diff filters out type changes, so check for Go type changes separately.
+    const args = goDiff("T", ["--quiet"], mergeBase, headSha);
+    const { code } = await readGit(git, args, { maxBytes: 0, allowDifference: true }).catch(() => FAILED);
+    if (code !== 1) return;
+  }
   let started = false;
   const print = async ({ ids, reason, path }) => {
     if (!started) {
@@ -117,14 +127,14 @@ export async function reportGoTests({ mergeBase, headSha, ...options }, { maxFil
     }
     await write(`| ${ids} | ${cannotRun(reason)} | ${path} |\n`);
   };
-  const { paths, error } = await listPaths(git, mergeBase, headSha, maxFiles).catch(() => FAILED);
+  const { files, error } = await listFiles(git, mergeBase, headSha, maxFiles).catch(() => FAILED);
   if (error) {
     await print({ ids: "—", reason: error, path: "—" });
     return;
   }
-  for (const path of paths) {
-    const blob = await readBlob(git, headSha, path).catch(() => null);
-    const row = rowFor(path, blob);
+  for (const { path, blob } of files) {
+    const content = await readBlob(git, blob).catch(() => null);
+    const row = rowFor(path, content);
     if (row) await print(row);
   }
 }

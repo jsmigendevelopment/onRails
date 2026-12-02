@@ -6,6 +6,28 @@ import { inherits } from "./safe-path-scan.mjs";
 import { tmp, unixOnly } from "./helpers.mjs";
 import { calls, fixture, git, goRow, goRows, JS, JS_ROW, NODE_TEST, pair } from "./red-on-main-helpers.mjs";
 
+test("J1: parity runs when the checkout has no access to the pinned main commit", () => {
+  const f = fixture({ head: JS });
+  const previous = process.env.GIT_DIR;
+  process.env.GIT_DIR = join(f.dir, ".git");
+  try {
+    const { base, head } = pair(f);
+    assert.ok(base.stdout.includes(JS_ROW), base.stdout);
+    assert.deepEqual(head.stdoutBytes, base.stdoutBytes);
+  } finally {
+    if (previous === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = previous;
+  }
+});
+
+test("AC-1214-1: reads a Go blob when cat-file rejects NUL-delimited batch input", () => {
+  const file = "sample_test.go";
+  const f = fixture({ head: { [file]: "package sample\n// AC-1214-7\n" } });
+  const { head } = pair(f, { config: { legacyCatFile: true } });
+  assert.deepEqual(goRows(head), [goRow("AC-1214-7", file)]);
+  assert.ok(calls(head.log).every(({ args }) => !(args.includes("cat-file") && args.includes("-z"))));
+});
+
 test("J1: JS-only banners, TAP results, exit codes and notes match main", () => {
   const red = { "test/red.test.mjs": NODE_TEST + 'test("AC-9-2: red", async (t) => { await t.test("nested", () => assert.equal(1, 2)); });\n' };
   const missing = { "test/wrong.test.mjs": NODE_TEST + 'test("AC-9-3: missing", async () => { await import("./absent.mjs"); });\n' };
@@ -52,7 +74,7 @@ test("AC-9-1: base tip", () => assert.equal(readFileSync("src/value", "utf8"), "
     assert.equal(head.status, 0, head.stderr);
     assert.ok(head.stdout.includes(JS_ROW), head.stdout);
     assert.deepEqual(goRows(head), [goRow("AC-1214-91", "x_test.go")]);
-    const list = calls(head.log).find(({ args }) => args.includes("--name-only")).args;
+    const list = calls(head.log).find(({ args }) => args.includes("--raw")).args;
     assert.deepEqual(list.slice(-4, -2), [git(f.dir, ["merge-base", "main", f.sha]), f.sha]);
   }
   const { head } = pair(f, { ...options, refs: ["--head", "missing-tag"] });
@@ -81,7 +103,7 @@ test("J4: checkout hook, fsmonitor and external diff stay idle with Git configur
     const { head } = pair(f, { config: {}, extra: { ONRAILS_SIDE_EFFECTS: sideEffects } });
     assert.ok(head.stdout.includes(JS_ROW));
     assert.equal(existsSync(sideEffects), false);
-    const list = calls(head.log).find(({ args }) => args.includes("--name-only"));
+    const list = calls(head.log).find(({ args }) => args.includes("--raw"));
     if ("x_test.go" in headFiles) {
       assert.deepEqual(list.args.slice(0, 4), ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]);
       assert.ok(list.args.includes("--no-renames") && list.args.includes("--no-ext-diff"));
