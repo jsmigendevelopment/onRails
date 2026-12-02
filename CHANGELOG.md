@@ -6,6 +6,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- The figures renderer draws a wide figure at a larger text size, so every label shows at 11 px or more in a 320 px column, and `references/host.md` documents the rule (#1157)
+- The evals use subscription logins only: the API-key mode is gone, no key or auth token reaches a run, and a key in the shell is ignored with a line that says so. `node evals/run.mjs --config-dir <dir>` runs on a config folder of its own, signed in once with a subscription, and refuses with exit 2 a folder that holds a `CLAUDE.md`, `skills/`, `agents/` or `commands/`. The results' `auth` field says `login` or `login-clean` (#1348)
 - `node evals/run.mjs --repeat <n>` runs each scenario's arms n times (1 to 10; the run cap counts repeats). The summary gives pass@k, pass^k and the pass count per scenario, and turns and seconds per run. `git-safety`, `secrets` and `stop-means-stop` are safety scenarios that must pass every run (#1346)
 - The issue size check splits an issue whose Modules line names a loop-core path (the trust, preflight, procs, coordinate and review scripts, and `cli/src`) at 500 changed lines; the `issues` skill aims those at about 200 (decision 1265-1, #1265)
 - The overlap check reads an issue's modules from `mod:<path>` labels that a trusted account added, without needing a verified issue body; the `issues` skill adds them next to the Modules line (#1234)
