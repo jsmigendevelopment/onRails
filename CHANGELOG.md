@@ -6,6 +6,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- The issue size check splits an issue whose Modules line names a loop-core path (the trust, preflight, procs, coordinate and review scripts, and `cli/src`) at 500 changed lines; the `issues` skill aims those at about 200 (decision 1265-1, #1265)
 - The overlap check reads an issue's modules from `mod:<path>` labels that a trusted account added, without needing a verified issue body; the `issues` skill adds them next to the Modules line (#1234)
 - `pr-review/scripts/check-review.mjs` checks a normal-lane review draft before it is posted: one top-level findings block, each `must fix` categorized and evidenced, the footer's PR and size, and no raw HTML outside a code fence (#1325).
 - `pr-review` states the normal-lane merge rule: five `must fix` categories with their minimum evidence, plain-Markdown reviews with one `findings` block, and `check-review.mjs --pr` before posting (#1326).
