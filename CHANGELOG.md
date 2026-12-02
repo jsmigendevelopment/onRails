@@ -4,6 +4,12 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- `/retro` counts local commits and adds commits found only on the origin tracking branch. It flags stale checkouts, missing review records, and incomplete windows (#1178).
+
+## [0.7.9] - 2026-12-02
+
 ### Added
 
 - Trust checks work in Claude cloud sessions, which refuse GitHub's GraphQL API (#1232). The owner can state in `docs/profile.toml` on the default branch, `[trust] writers_trusted = "<owner>/<name>"`, that every account and app with write access is trusted; read over REST from the default branch, it lets a trusted author's record with a full REST identity in that repository pass where the cloud refusal stopped the edit-history lookup or a saved record has none. Comments also need equal created and updated times; transferred issues never pass. Off by default; edit history naming an outside editor still wins.
@@ -619,7 +625,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The first kit: `AGENTS.md`, skills for the product grill, the tech grill, research, the tracer-bullet pyramid, issues, model routing, the build loop, reviews and browser tests, plus templates and a guide.
 - Skills live in `.agents/skills` for Codex and are copied to `.claude/skills` for Claude Code. CI checks the copies match.
 
-[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.8...HEAD
+[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.9...HEAD
+[0.7.9]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.8...v0.7.9
 [0.7.8]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.5...v0.7.6
