@@ -275,6 +275,25 @@ test("AC-1266-1: dispatch skips other coord lanes and still checks review-only c
   }
 });
 
+test("AC-1266-1: --lane coord:a checks a claim labelled only coord:d", unixOnly, () => {
+  const r = overlap({ lane: "coord:a", issues: { 7: "lists", 5: "lists" }, labels: { 5: ["coord:d"] } });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /#7 and #5 both name module lists/);
+});
+
+test("AC-1266-1: --lane coord:d checks every claim", unixOnly, () => {
+  const r = overlap({
+    lane: "coord:d",
+    inFlight: "5,8,9,10,11",
+    issues: { 7: "lists", 5: "lists", 8: "lists", 9: "lists", 10: "lists", 11: "lists" },
+    labels: { 5: ["coord:a"], 8: ["coord:b"], 9: ["coord:c"], 10: ["coord:d"] },
+  });
+  assert.equal(r.status, 1, r.stderr);
+  for (const claim of [5, 8, 9, 10, 11]) {
+    assert.ok(r.stderr.includes(`#7 and #${claim} both name module lists`), r.stderr);
+  }
+});
+
 test("AC-1266-2: coordinate skill files contain no legacy dispatch labels", () => {
   const entries = readdirSync(SKILL, { recursive: true, withFileTypes: true });
   const matches = entries.filter((entry) =>
