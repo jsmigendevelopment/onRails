@@ -131,10 +131,20 @@ function tableProblems(spec) {
     isObject(row) && Array.isArray(row.cells) && row.cells.length !== width ? [`${label("row", row, index)}: ${row.cells.length} cells, the header has ${width}`] : []);
 }
 
-/** Bars with no unit of their own when the figure sets none either. */
+/** Bars with no unit of their own when the figure sets none, and bars on one scale whose units differ (#1159). */
 function barProblems(spec) {
-  if (!Array.isArray(spec.bars) || isText(spec.unit)) return [];
-  return spec.bars.flatMap((bar, index) => (isObject(bar) && !Object.hasOwn(bar, "unit") ? [`${label("bar", bar, index)}: no unit; set "unit" on the bar or the figure`] : []));
+  if (!Array.isArray(spec.bars)) return [];
+  const figureUnit = isText(spec.unit) ? spec.unit.trim() : null;
+  const out = [];
+  const units = new Set();
+  spec.bars.forEach((bar, index) => {
+    if (!isObject(bar)) return;
+    const unit = isText(bar.unit) ? bar.unit.trim() : figureUnit;
+    if (unit === null && !Object.hasOwn(bar, "unit") && figureUnit === null) out.push(`${label("bar", bar, index)}: no unit; set "unit" on the bar or the figure`);
+    else if (unit !== null) units.add(unit);
+  });
+  if (units.size > 1) out.push(`figure: bars use more than one unit (${[...units].map(shown).join(", ")}); a bar chart has one unit, so make one figure for each`);
+  return out;
 }
 
 /** One line for each list over the limit, found before any item is read, so an oversized spec is never walked. */
