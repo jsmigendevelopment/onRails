@@ -247,6 +247,39 @@ test("AC-1200-3: a missing upstream HEAD cannot resolve to a branch or tag named
   });
 });
 
+test("AC-1200-3: conflicting, missing or duplicate default-branch advertisements require a paired rerun", unixOnly, () => {
+  const dir = comparisonRepo();
+  const shaA = comparisonCommit(dir, "failing main", "throw new Error('main fails');");
+  const upstream = addUpstream(dir, shaA);
+  git(upstream, "symbolic-ref", "HEAD", "refs/heads/main");
+  const shaB = comparisonCommit(upstream, "passing candidate", "process.exitCode = 0;", "refs/heads/main-extra", shaA);
+  const target = "refs/heads/main";
+  const packet = (row) => `12:00:00.000000 pkt-line.c:80           packet:        fetch< ${row}\n`;
+  fake(dir, "bin/git", `#!/bin/sh
+if [ "$1" = "fetch" ]; then
+  "$FIX_ROUND_GIT" "$@" 3>/dev/null || exit 1
+  exec cat advertisement >&3
+fi
+exec "$FIX_ROUND_GIT" "$@"
+`);
+  const env = safeEnv({ FIX_ROUND_GIT: findCommand("git") }, { bins: [join(dir, "bin")] });
+  const failure = { ...inherited, baseline: { ...baseline, mainSha: shaA } };
+  const headRow = `${shaA} HEAD symref-target:${target}`;
+  put(dir, "advertisement", [headRow, `${shaA} ${target}`].map(packet).join(""));
+  assert.deepEqual(runComparison(dir, { ...record(failure), mainSha: shaA }, env), {
+    rounds: 0, failures: [{ name, action: "link-repair", repairIssue: "#1210" }],
+  });
+  for (const [index, branchRows] of [[`${shaB} ${target}`], [], [`${shaA} ${target}`, `${shaA} ${target}`]].entries()) {
+    const rows = [headRow, `${shaB} ${target}-extra`, ...branchRows];
+    put(dir, "advertisement", rows.map(packet).join(""));
+    const input = { ...record(failure), issue: 1200 + index, mainSha: shaA };
+    assert.deepEqual(runComparison(dir, input, env), {
+      rounds: 0, failures: [{ name, action: "paired-rerun" }],
+    }, `branch rows: ${JSON.stringify(branchRows)}`);
+    assert.deepEqual(runComparison(dir, input, env), { rounds: 0, failures: [{ name, action: "diagnose" }] });
+  }
+});
+
 test("AC-1200-3: a detached upstream HEAD cannot exempt a failure after main advances", () => {
   const dir = comparisonRepo();
   const red = "throw new Error('main fails');";

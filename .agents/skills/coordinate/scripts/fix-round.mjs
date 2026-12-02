@@ -14,15 +14,20 @@ const checkout = fileURLToPath(new URL("../../../../", import.meta.url));
 const hasText = (value) => typeof value === "string" && value.trim().length > 0;
 
 function advertisedBranch(trace, sha) {
-  const heads = [...trace.matchAll(/^.*\bpacket: +(?:fetch|fetch-pack)< ([0-9a-f]+) HEAD(?= |\\0|$)(.*)$/gm)];
+  const packets = [...trace.matchAll(/^.*?\bpacket: +(\S+) (.*)$/gm)];
+  const rows = packets.filter(([, direction]) => direction === "fetch<" || direction === "fetch-pack<")
+    .map(([, , payload]) => /^(\S+) (\S+?)(?= |\\0|$)(.*)$/.exec(payload)).filter(Boolean);
+  const heads = rows.filter(([, , ref]) => ref === "HEAD");
   if (heads.length !== 1 || heads[0][1] !== sha) return undefined;
-  const fields = heads[0][2];
+  const fields = heads[0][3];
   // Protocol v2 puts the target on the HEAD row. Versions 0 and 1 append capabilities after NUL.
   const prefix = fields.startsWith("\\0") ? "symref=HEAD:" : "symref-target:";
   const targets = fields.replace(/^\\0/, "").split(" ").filter((field) => field.startsWith(prefix));
   if (targets.length !== 1) return undefined;
   const target = targets[0].slice(prefix.length);
   if (!target.startsWith("refs/heads/")) return undefined;
+  const branches = rows.filter(([, , ref]) => ref === target);
+  if (branches.length !== 1 || branches[0][1] !== sha) return undefined;
   // Git traces non-ASCII ref bytes as octal, with or without sign extension. They are legal in a ref name.
   return target.replace(/\\(?:[23]|37777777[67])[0-7]{2}/g, "x");
 }
@@ -42,10 +47,12 @@ function readMainSha() {
     // A private ref ties the lookup to this fetch even when other comparisons run at the same time.
     const ref = `refs/onrails/fix-round/${randomUUID()}`;
     try {
-      // Use the fetch's own HEAD advertisement. The trace pipe keeps remote diagnostics out of the decision.
+      // Request branch advertisements for protocol v2. The negative refspec keeps the fetch limited to HEAD.
+      // The trace pipe keeps remote diagnostics out of the decision.
       const fetched = git([
         "fetch", "--no-tags", "--no-prune", "--no-prune-tags", "--no-recurse-submodules",
-        "--no-auto-maintenance", "--no-write-fetch-head", "--refmap=", "origin", `+HEAD:${ref}`, "^refs/*",
+        "--no-auto-maintenance", "--no-write-fetch-head", "--refmap=", "origin",
+        `+HEAD:${ref}`, `refs/heads/*:${ref}/*`, "^refs/*",
       ], true);
       if (fetched.error || fetched.status !== 0) return undefined;
       const tip = git(["show-ref", "--verify", "--hash", "--", ref]);
