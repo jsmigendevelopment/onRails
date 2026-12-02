@@ -13,6 +13,8 @@
 //   node board.mjs render [--github <file>]... [--print]
 //       writes <project>.md from the events plus the JSON the coordinator already fetched
 //       (gh issue list / gh pr list --json ...). It makes no API calls of its own.
+//       --print only prints: it writes no file. A write refuses a destination inside the checkout.
+//       A --github file that is missing or not valid JSON is skipped, and the last snapshot is used instead.
 //   node board.mjs rows [--github <file>]...       the same board as JSON rows for a Google Sheet
 //   node board.mjs sheet-setup [--sheet-id N] [--tabs a,b] [--create-all]
 //       prints the one-time Sheets batchUpdate requests that create and format this project's tab
@@ -20,9 +22,9 @@
 // Every command takes --project <name> (default: the git repo's folder name).
 // Dependency-free, cross-platform, Node 22+. A write that fails exits quietly with code 0.
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
 import { findOrphans, issueFromBranch } from "./orphans.mjs";
 
@@ -48,7 +50,8 @@ function git(args, cwd) {
 // Claude Code sets CLAUDE_PROJECT_DIR; Codex runs commands in the session's folder.
 // Either way, climb to the git root.
 const START = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-const ROOT = git(["rev-parse", "--show-toplevel"], START) || START;
+const CHECKOUT = git(["rev-parse", "--show-toplevel"], START);
+const ROOT = CHECKOUT || START;
 const PROJECT = (flag("--project") || basename(ROOT)).replace(/[^\w.-]/g, "_");
 
 // Reads one key from [section], from docs/profile.toml first, then the home profile.
@@ -107,11 +110,15 @@ function readEvents() {
 
 // Each --github file is one JSON array (gh issue list or gh pr list output) or an object
 // { issues, prs, merged }. Arrays are sorted by shape: rows with headRefName are pull requests.
-function readSnapshot(files) {
+function readSnapshot(files, save) {
+  const last = () => { try { return JSON.parse(readFileSync(SNAPSHOT, "utf8")); } catch { return { issues: null, prs: null, merged: [], fetchedAt: null }; } };
+  if (!files.length) return last();
   const snap = { issues: null, prs: null, merged: [], fetchedAt: null };
   for (const f of files) {
     let data;
-    try { data = JSON.parse(readFileSync(f, "utf8")); } catch (e) { console.error(`board: skipped ${f} (${e.message})`); continue; }
+    try { data = JSON.parse(readFileSync(f, "utf8")); } catch (e) { console.error(`board: skipped ${f} (${e.message})`); }
+    // A failed or malformed fetch must never blank the board: fall back to the last snapshot whole.
+    if (!data || typeof data !== "object") { console.error("board: a GitHub list was missing or invalid, so the last snapshot is shown"); return last(); }
     const parts = Array.isArray(data) ? [data] : [data.issues, data.prs, data.pullRequests, data.merged].filter(Array.isArray);
     for (const list of parts) for (const row of list) {
       if (row.headRefName !== undefined || row.mergedAt) {
@@ -121,9 +128,9 @@ function readSnapshot(files) {
     }
     if (!Array.isArray(data) && data.fetchedAt) snap.fetchedAt = data.fetchedAt;
   }
-  if (files.length) {
-    snap.fetchedAt ??= now().toISOString();
-    try { mkdirSync(BOARD_DIR, { recursive: true }); writeFileSync(SNAPSHOT, JSON.stringify(snap) + "\n"); } catch {}
+  snap.fetchedAt ??= now().toISOString();
+  if (save) {
+    try { writeSafely(SNAPSHOT, JSON.stringify(snap) + "\n"); } catch (e) { console.error(`board: skipped the GitHub snapshot (${String(e.message).replace(/[\r\n]+/g, " ")})`); }
   }
   return snap;
 }
@@ -306,7 +313,12 @@ function line(key, it) {
 
 function render(sections, snap, count) {
   const out = [`# 📋 ${PROJECT} · board`, "", `**Presence:** ${presenceLine()}`, ""];
-  out.push(`<sub>Rendered ${when(now().toISOString())} from ${count} events${snap.fetchedAt ? ` and GitHub as of ${when(snap.fetchedAt)}` : ""}. Finished items roll off after a day.</sub>`, "");
+  if (count) out.push(`<sub>Rendered ${when(now().toISOString())} from ${count} events${snap.fetchedAt ? ` and GitHub as of ${when(snap.fetchedAt)}` : ""}. Finished items roll off after a day.</sub>`, "");
+  else {
+    out.push("**The board is not fed:** no local events have been recorded, so the sections below show only GitHub's last snapshot.");
+    if (snap.fetchedAt) out.push("", `<sub>GitHub as of ${when(snap.fetchedAt)}.</sub>`);
+    out.push("");
+  }
   for (const [key, heading] of SECTIONS) {
     const list = sections[key];
     out.push(`## ${heading}`, "");
@@ -317,11 +329,35 @@ function render(sections, snap, count) {
   return out.join("\n").replace(/\n+$/, "\n");
 }
 
-function writeAtomic(file, text) {
-  mkdirSync(BOARD_DIR, { recursive: true });
+// The real path of a file that may not exist yet: its deepest existing folder, resolved, plus the rest.
+function realTarget(file) {
+  let dir = resolve(file), rest = "";
+  while (!existsSync(dir) && dirname(dir) !== dir) { rest = join(basename(dir), rest); dir = dirname(dir); }
+  return join(realpathSync(dir), rest);
+}
+
+// Refuses a destination inside the checkout (links resolved), or a link or folder where the file goes.
+function checkDestination(file) {
+  if (CHECKOUT) {
+    const rel = relative(realpathSync(CHECKOUT), realTarget(file));
+    if (!rel.startsWith("..") && !isAbsolute(rel)) throw Object.assign(new Error("the destination is inside the checkout"), { code: "BOARD_DESTINATION" });
+  }
+  const entry = lstatSync(file, { throwIfNoEntry: false });
+  if (entry && !entry.isFile()) throw Object.assign(new Error("a link or folder is in the way"), { code: "BOARD_DESTINATION" });
+}
+
+// The temp file is made new ("wx"), so a planted link at its name can't be followed.
+function writeSafely(file, text) {
+  checkDestination(file);
+  mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
-  renameSync(tmp, file); // readers never see half a board
+  try {
+    writeFileSync(tmp, text, { flag: "wx" });
+    renameSync(tmp, file); // readers never see half a board
+  } catch (e) {
+    try { unlinkSync(tmp); } catch { /* it was never made */ }
+    throw e;
+  }
 }
 
 // ---------- rows and sheet setup (Google Sheets) ----------
@@ -422,17 +458,15 @@ try {
   if (cmd === "event") addEvent(argv[1], argv.slice(2));
   else if (cmd === "render") {
     const files = flags("--github");
-    let snap = readSnapshot(files);
-    if (!files.length) { try { snap = JSON.parse(readFileSync(SNAPSHOT, "utf8")); } catch {} } // the last snapshot it was given
+    const print = argv.includes("--print");
+    if (!print) checkDestination(BOARD); // before anything is written: a bad destination stops the whole render
+    const snap = readSnapshot(files, !print);
     const events = readEvents();
     const text = render(build(events, snap), snap, events.length);
-    writeAtomic(BOARD, text);
-    if (argv.includes("--print")) process.stdout.write(text);
-    else console.log(BOARD);
+    if (print) process.stdout.write(text);
+    else { writeSafely(BOARD, text); console.log(BOARD); }
   } else if (cmd === "rows") {
-    const files = flags("--github");
-    let snap = readSnapshot(files);
-    if (!files.length) { try { snap = JSON.parse(readFileSync(SNAPSHOT, "utf8")); } catch {} } // the last snapshot render saw
+    const snap = readSnapshot(flags("--github"), true);
     console.log(JSON.stringify(rows(build(readEvents(), snap), snap), null, 2));
   } else if (cmd === "sheet-setup") sheetSetup();
   else if (cmd === "path") console.log(JSON.stringify({ board: BOARD, events: EVENTS, snapshot: SNAPSHOT, sheet: setting("board", "sheet") || null }));
@@ -442,5 +476,5 @@ try {
   }
 } catch (e) {
   console.error(`board: ${e.message}`);
-  process.exitCode = cmd === "event" && /Unknown event type/.test(e.message) ? 2 : 0;
+  process.exitCode = e.code === "BOARD_DESTINATION" || (cmd === "event" && /Unknown event type/.test(e.message)) ? 2 : 0;
 }

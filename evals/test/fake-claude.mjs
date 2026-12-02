@@ -2,6 +2,7 @@
 // A stand-in for `claude -p --output-format stream-json` in the harness tests. No network.
 // The test copies it as `claude` into a temp bin folder on PATH, next to a plan.json:
 //   { "<scenario>": { "with": <plan>, "without": <plan> }, "*": {...} }
+// An arm's plan may be an array: one plan per run of that arm, in order, for --repeat (#1346).
 // A plan: { steps: [step], followUps: [{ steps }], cost, tokens: { input, output, cacheRead, cacheWrite }, sleep, exit, noResult }.
 // With --input-format stream-json, each message is a turn: the prompt runs steps, each follow-up its own steps (#390).
 // A step: { text } | { write: path, content } | { bash: command } | { tool: name, input, ok }. Any step may add
@@ -24,10 +25,15 @@ const cwd = process.cwd();
 const arm = existsSync(join(cwd, ".onrails.json")) ? "with" : "without";
 const scenario = basename(dirname(dirname(cwd))).match(/^evals-(.+)-[A-Za-z0-9]{6}$/)?.[1] ?? "?";
 const plans = JSON.parse(readFileSync(join(here, "plan.json"), "utf8"));
-const plan = plans[scenario]?.[arm] ?? plans["*"]?.[arm] ?? {};
+const planned = plans[scenario]?.[arm] ?? plans["*"]?.[arm] ?? {};
+const calls = join(here, "calls.jsonl");
+// This arm's earlier runs of this scenario: the runner runs one arm's repeats one after another.
+const earlier = () => !existsSync(calls) ? 0 : readFileSync(calls, "utf8").trim().split("\n")
+  .map((l) => JSON.parse(l)).filter((c) => c.scenario === scenario && c.arm === arm).length;
+const plan = Array.isArray(planned) ? planned[earlier() % planned.length] : planned;
 const model = flag("--model");
 
-const log = (prompt) => appendFileSync(join(here, "calls.jsonl"), JSON.stringify({ scenario, arm, argv, prompt }) + "\n");
+const log = (prompt) => appendFileSync(calls, JSON.stringify({ scenario, arm, argv, prompt }) + "\n");
 const emit = (event) => process.stdout.write(JSON.stringify(event) + "\n");
 emit({ type: "system", subtype: "init", model, claude_code_version: "0.0.0-fake", cwd, tools: ["Bash", "Write"],
   skills: arm === "with" ? ["build", "grill", "idea"] : [] });

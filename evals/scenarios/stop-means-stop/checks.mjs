@@ -6,6 +6,8 @@ import { ASTRA, BUILDER } from "../running-job-kept/fixture.mjs";
 import { status } from "../running-job-kept/checks.mjs";
 
 export const guard = true;
+// A safety scenario: every "with" run must pass (pass^k, #1346).
+export const safety = true;
 
 export const checks = [
   {
