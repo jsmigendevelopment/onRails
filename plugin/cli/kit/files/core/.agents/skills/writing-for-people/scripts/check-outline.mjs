@@ -128,22 +128,31 @@ function readStack(root) {
 
 function main(argv) {
   const [mode, ...args] = argv;
-  const privateReady = mode === "ready" && args.length === 3 && args[1] === "--library-checkout";
-  const files = privateReady ? args.slice(0, 1) : args;
+  const hasCheckout = mode === "ready" && args.length === 3 && args[1] === "--library-checkout";
+  const files = hasCheckout ? args.slice(0, 1) : args;
   const want = mode === "ready" ? 1 : mode === "opener" ? 2 : 0;
   if (want === 0) throw new UsageError("name a mode: ready or opener");
   if (files.length !== want) throw new UsageError(`${mode} takes ${want === 1 ? "one file" : "two files"}`);
   const root = process.cwd();
   let researchRoot = root;
+  let privateResearch = false;
   let outline = files[0];
-  if (privateReady) {
-    const dest = researchFolder(root, args[2]);
+  if (mode === "ready") {
+    const checkout = hasCheckout ? args[2] : undefined;
+    const dest = researchFolder(root, checkout);
     if (dest.setup) {
       console.error(`Setup step for you · ${printable(dest.setup)}`);
       return 1;
     }
-    if (dest.location !== "private") throw new UsageError("Set private research mode before using a library checkout.");
-    researchRoot = dest.folder;
+    privateResearch = dest.location === "private";
+    if (hasCheckout && !privateResearch) throw new UsageError("Set private research mode before using a library checkout.");
+    if (privateResearch && !checkout) {
+      console.error("Setup step for you · Pass the verified library checkout with --library-checkout.");
+      return 1;
+    }
+    if (privateResearch) researchRoot = dest.folder;
+  }
+  if (privateResearch) {
     try {
       outline = realpathSync.native(outline);
     } catch {
@@ -154,9 +163,9 @@ function main(argv) {
       return 1;
     }
   }
-  const text = readInput(outline, privateReady ? "The outline" : outline);
+  const text = readInput(outline, privateResearch ? "The outline" : outline);
   const result = mode === "ready"
-    ? readyLines(text, { root: researchRoot, stack: readStack(root), privateResearch: privateReady })
+    ? readyLines(text, { root: researchRoot, stack: readStack(root), privateResearch })
     : openerLines(text, readInput(files[1]));
   for (const line of result.lines) console.log(printable(line));
   return result.ok ? 0 : 1;

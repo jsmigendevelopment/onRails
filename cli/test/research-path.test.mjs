@@ -179,6 +179,17 @@ function privatePost() {
   return { ...f, ready: (file) => f.invoke(outlineGate, ["ready", file, "--library-checkout", f.library], f.project) };
 }
 
+test("AC-1315-2: ready requires a library checkout argument in private mode", () => {
+  const f = privatePost();
+  put(f.project, "docs/research/topic.md", "project dossier\n");
+  put(f.project, "outline.md", outline({ research: "docs/research/topic.md" }));
+  const args = ["ready", "outline.md"];
+  refused(f.invoke(outlineGate, args, f.project));
+
+  f.profile('location = "repo"');
+  assert.equal(f.invoke(outlineGate, args, f.project).status, 0);
+});
+
 test("AC-1315-2: ready refuses a project outline with a library dossier", () => {
   const f = privatePost();
   put(f.project, "outline.md", outline({ research: "index.md" }));
@@ -255,21 +266,16 @@ test("AC-1315-4: the named project controls routing before and after git init, i
 });
 
 const RESEARCH_PATH = /\b(?:(?:docs|kickoff)\/research\b(?![.-][\w-])|research\/README\.md\b)/;
-const WRITE = /\b(?:writ(?:e|es|ing|ten)|wrote|cop(?:y|ies|ying|ied)|sav(?:e|es|ing|ed)|mov(?:e|es|ing|ed)|creat(?:e|es|ing|ed)|add(?:s|ing|ed)?|updat(?:e|es|ing|ed)|mkdir|cp|mv|rsync|tee|touch)\b/i;
-const REDIRECT = />{1,2}\s*[`"']?(?:docs|kickoff)\/research\b/;
-const TARGET_ITEM = /^[ \t]*(?:\d+[.)]|[-+*])[ \t]+(?:in `repo` mode only, )?[`"']?(?:(?:docs|kickoff)\/research|research\/README\.md)\b/;
 const STEP = /^(\d+)[.)][ \t]+/;
 const RESOLVER = /\bresearch-path\.mjs\b/;
 
 function unguardedResearchWrites(text) {
   // A paragraph, numbered step or nested bullet must name the resolver or delegate to a step in its section.
   return text.split(/(?=^#{1,6}[ \t])/m).flatMap((section) => {
-    const items = section.split(/\r?\n(?=[ \t]*(?:\d+[.)]|[-+*])[ \t])|\r?\n(?:[ \t]*\r?\n)+(?![ \t]*`{3})/);
+    const items = section.split(/\r?\n(?=[ \t]*(?:\d+[.)]|[-+*])[ \t])|\r?\n(?:[ \t]*\r?\n)+(?![ \t]|\r?\n|`{3})/);
     const resolved = new Set(items.filter((item) => RESOLVER.test(item)).map((item) => STEP.exec(item)?.[1]));
     return items.filter((item) => {
-      const writes = TARGET_ITEM.test(item) || item.split(/[.!?](?=\s|$)/).some((sentence) =>
-        RESEARCH_PATH.test(sentence) && (WRITE.test(sentence) || REDIRECT.test(sentence)));
-      if (!writes || RESOLVER.test(item)) return false;
+      if (!RESEARCH_PATH.test(item) || RESOLVER.test(item)) return false;
       const step = /\bas step (\d+) says\b/i.exec(item)?.[1];
       return !step || !resolved.has(step);
     });
@@ -294,17 +300,33 @@ test("AC-1315-5: the skill check catches writes when only another item names the
   assert.deepEqual(unguardedResearchWrites(`${skill} Run \`research-path.mjs\` before the copy.`), []);
   assert.deepEqual(unguardedResearchWrites(`${skill} Use the folder as step 1 says.`), []);
   assert.deepEqual(unguardedResearchWrites(`${skill} Use the folder as step 2 says.`), [`${write} Use the folder as step 2 says.`]);
-  assert.deepEqual(unguardedResearchWrites("1. Write the result. Check the current dossier in `docs/research`."), []);
+  const check = "1. Write the result. Check the current dossier in `docs/research`.";
+  assert.deepEqual(unguardedResearchWrites(check), [check]);
+});
+
+test("AC-1315-5: the skill check requires a resolver for the destination anywhere in a step", () => {
+  const write = "1. Write the dossier. Destination: docs/research/topic.md.";
+  assert.deepEqual(unguardedResearchWrites(write), [write]);
+  assert.deepEqual(unguardedResearchWrites(`${write} Run \`research-path.mjs\` first.`), []);
+
+  const target = "   - Destination: `kickoff/research`.";
+  assert.deepEqual(unguardedResearchWrites(`1. Prepare the brief.\n${target}`), [target]);
+  const continued = "2. Run `research-path.mjs` first.\n\n   Destination: docs/research/topic.md.";
+  assert.deepEqual(unguardedResearchWrites(continued), []);
 });
 
 test("AC-1315-5: every skill that writes research uses research-path.mjs", () => {
   const readers = new Set(["idea/templates/research-index.md", "writing-for-people/templates/post-outline.md"]);
   const delegated = new Set(["research/references/library.md"]);
+  // Steps that only read or check research, word for word as on main; they write nothing (CTO call on #1315: keep them).
+  const reads = ["- List stale research:", "- `docs/` holds the vision", "The app runs locally, the commands are recorded",
+    "2. **Suggest 5–7 names**", "- **Read the repo index in `repo` mode.**", "7. **Check it:**", "**Commands.** `pnpm check` runs lint"];
+  const writes = (text) => unguardedResearchWrites(text).filter((item) => !reads.some((start) => item.trim().startsWith(start)));
   const unguarded = readdirSync(skills, { recursive: true }).map((path) => path.replaceAll("\\", "/"))
     .filter((path) => path.endsWith(".md") && !readers.has(path))
     .filter((path) => {
       const text = read(skills, path);
-      return unguardedResearchWrites(text).length || (delegated.has(path) && !text.includes("research-path.mjs"));
+      return writes(text).length || (delegated.has(path) && !text.includes("research-path.mjs"));
     });
   assert.deepEqual(unguarded.sort(), []);
 });
