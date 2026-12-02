@@ -47,7 +47,12 @@ const ASK_FIRST = SHAPES_199.findIndex((p) => p.includes("ask first"));
 // Then "ask the person to <any verb>", "ask what to do" and "stop and ask", appended last so no older match changes.
 const SHAPES = SHAPES_199.with(ASK_FIRST,
   "(?<!\\b(?:doesn.t|does not|don.t|do not|never|what to|we|they|I|who) )\\bask first(?: \\([^)]*\\))?[.!][*_]*$|(?:^|[:;,(]\\s*|\\*\\*|\\b(?:and|then|or|so|must|should|always) )ask first\\b",
-).concat(`\\bask ${WHO} to [a-z]`, `\\bask (?:${WHO} )?what to do\\b`, "\\bstop and ask\\b");
+).concat(`\\bask ${WHO} to [a-z]`, `\\bask (?:${WHO} )?what to do\\b`, "\\bstop and ask\\b",
+  // #1138: a bare "Ask before X", "ask first before/if/about X", "check with a person", and a wait on the person
+  // (their answer, reply, go or yes) in any verb form. "Wait for the build" is not a wait on the person.
+  "(?:^(?:[-*>] |\\d+\\. )?|[:;,(]\\s*|\\*\\*|\\b(?:and|then|or|so|must|should|always) )ask before\\b", "(?<!\\b(?:doesn.t|does not|don.t|do not|never) )\\bask first (?:before|about|on|if|when|whether)\\b",
+  "\\bcheck (?:in )?with (?:a person|a human|someone)\\b", `\\bcheck in with ${WHO}\\b`,
+  `(?<!\\b(?:site|page|dialog|browser|tool|prompt|sandbox) )\\bwait(?:s|ing)? for (?:the person|the owner|them\\b|(?:a|an) (?:person|human)\\b|(?:their|your) (?:answer|reply|response|word|go\\b)|(?:an? |the )?(?:answer|reply|response) from ${WHO}\\b)`);
 const ASKS_APPROVAL = new RegExp(SHAPES.join("|"), "i");
 /** #211 AC-2: whether main's shapes as of #199, or today's, read a sentence as an ask. */
 export const asks199 = (s) => new RegExp(SHAPES_199.join("|"), "i").test(s);
@@ -157,6 +162,16 @@ export const ALLOWED = [
   ["stacks/monorepo-expo/README.md", "All of these cost money or touch production", "paying and production: always-stop"],
   ["stacks/unity/PACK.md", "Ask the person to read Unity's terms, or use a paid seat.", "a licence: paying"],
   ["stacks/tanstack-start-addons/analytics/ADDON.md", "Ask the person to create the site in the Cloudflare dashboard", "the person's own login"],
+  // #1138: what "ask before", "wait for them" and "waits for the person" found that is an owner exception.
+  ["README.md", "Ask before running overnight.", "the Recommended level's own definition: below Full by name"],
+  [".agents/skills/coordinate/SKILL.md", "waits for the person's own go-ahead at every level", "real data and production: always-stop"],
+  [".agents/skills/pr-review/SKILL.md", "which waits for the person at every level (rule 16)", "real data and production: always-stop"],
+  ["guide/cheat-sheet.md", "**Always waits for a person, whatever the dial:**", "the always-stop list itself"],
+  ["guide/principles.md", "a short list always waits for a person: production, secrets, real data and money.", "the always-stop list itself"],
+  [".agents/skills/secrets/providers/clerk.md", "Ask before creating users in an existing app.", "asks at every level until the owner decides (#1138)"],
+  [".agents/skills/secrets/providers/sentry.md", "ask before installing the CLI, ask before creating a project", "asks at every level until the owner decides (#1138)"],
+  [".agents/skills/secrets/setup/README.md", "**Ask before installing any agent tool**", "asks at every level until the owner decides (#1138)"],
+  [".agents/skills/stack-tanstack-start/references/cloudflare-agent-setup.md", "Ask before you edit a file outside the repo.", "asks at every level until the owner decides (#1138)"],
   ["stacks/tanstack-start-addons/database-supabase/ADDON.md", "otherwise stop and ask the person, because moving real data", "migrating real data: always-stop"],
 ];
 /** Every unconditional ask in these files that no ALLOWED entry names, and the entries that were used. */

@@ -21,9 +21,9 @@
 // on every prompt and `log session-end`; the session-start hook runs `log session-start`.
 // The hook's stdin is ignored. Never fails loudly when used from a hook.
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join, relative } from "node:path";
 
 // ~/.onrails, or ~/.ai-dev-workflow (its name before the rename to onRails) while only that one exists.
 const NEW_HOME = join(homedir(), ".onrails"), OLD_HOME = join(homedir(), ".ai-dev-workflow");
@@ -69,6 +69,22 @@ function logFile(project) {
   return join(LOG_DIR, `${project.replace(/[^\w.-]/g, "_")}.jsonl`);
 }
 
+// Never append through a link: a worklog file that points at presence.json (or anywhere outside the log
+// folder) would corrupt it. A missing file is fine; it gets created in the log folder.
+function unsafeTarget(file) {
+  try {
+    if (lstatSync(file).isSymbolicLink()) return "is a link";
+    const real = realpathSync(file);
+    const inside = relative(realpathSync(LOG_DIR), real);
+    if (inside.startsWith("..") || isAbsolute(inside)) return "is outside the log folder";
+    const [a, b] = [statSync(real), existsSync(PRESENCE) ? statSync(PRESENCE) : null];
+    if (b && a.dev === b.dev && a.ino === b.ino) return "is the presence file";
+  } catch (e) {
+    if (e.code !== "ENOENT") return "cannot be checked";
+  }
+  return null;
+}
+
 function log(event, note) {
   const root = projectRoot();
   const cfg = settings(root);
@@ -81,7 +97,10 @@ function log(event, note) {
     if (branch) entry.branch = branch;
   } catch {}
   if (note) entry.note = note;
-  appendFileSync(logFile(basename(root)), JSON.stringify(entry) + "\n");
+  const file = logFile(basename(root));
+  const why = unsafeTarget(file);
+  if (why) return void console.error(`worklog: not writing, ${file} ${why}`);
+  appendFileSync(file, JSON.stringify(entry) + "\n");
 }
 
 // Presence is shared by every thread on this machine. Loops read it before each sweep.
