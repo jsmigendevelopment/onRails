@@ -134,10 +134,13 @@ export function readIdentityProfile(source) {
     }
     const identity = root.entries.get("identity");
     const entries = identity?.kind === "explicit" ? identity.entries : undefined;
+    const repository = repositorySlug(entries?.get("repository")?.value);
     return {
       automation: root.entries.get("defaults")?.entries?.get("automation")?.value,
       allowPersonalLogin: entries?.get("allow_personal_login")?.value === true,
-      repository: repositorySlug(entries?.get("repository")?.value),
+      repository,
+      // A flag, never the value: profile contents must not reach the output.
+      repositoryInvalid: entries?.has("repository") === true && repository === undefined,
     };
   } catch {
     return null; // Invalid profile contents grant no override and never appear in output.
