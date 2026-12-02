@@ -81,6 +81,41 @@ test("AC-1177-2: a missing category or evidence is attributed to finding 2", () 
   assert.match(rejected(check(verdict([FIRST, SECOND, FIRST_EVIDENCE]))), /finding 2:.*missing evidence/i);
 });
 
+test("AC-1177-2: numbered must-fix findings with either colon placement require evidence", () => {
+  for (const label of ["**must fix**:", "**must fix:**"]) {
+    const second = `2. ${label} The guard failed.`;
+    const error = rejected(check(verdict([FIRST, second, FIRST_EVIDENCE])));
+    assert.match(error, /finding 2:.*missing evidence/i);
+    passed(check(verdict([FIRST, second, FIRST_EVIDENCE, SECOND_EVIDENCE])));
+  }
+  const malformed = "2. **must fix**The guard failed.";
+  assert.match(rejected(check(verdict([FIRST, malformed, FIRST_EVIDENCE]))), /finding 2:.*syntax/i);
+});
+
+test("AC-1177-2: markup without visible evidence is attributed to the correct field and finding", () => {
+  const emptyEvidence = SECOND_EVIDENCE.replace(/- Evidence:.*/, "- Evidence: <!-- pending -->");
+  assert.match(rejected(check(verdict([FIRST, SECOND, FIRST_EVIDENCE, emptyEvidence]))), /finding 2:.*evidence is required/i);
+
+  const emptyFields = SECOND_EVIDENCE
+    .replace(/- Expected:.*/, '- Expected: <span title="nothing > here"></span>')
+    .replace(/- Actual:.*/, "- Actual: &nbsp; &#x200b; [](#details)")
+    .replace(/- Evidence:.*/, "- Evidence: <!-- pending\nuntil tomorrow -->");
+  const errors = rejected(check(verdict([FIRST, SECOND, FIRST_EVIDENCE, emptyFields])));
+  for (const field of ["expected", "actual", "evidence"]) {
+    assert.match(errors, new RegExp("finding 2:.*" + field + " is required", "i"));
+  }
+  assert.match(rejected(check(verdict([FIRST, SECOND, FIRST_EVIDENCE, "<!--\n" + SECOND_EVIDENCE + "\n-->"]))),
+    /finding 2:.*missing evidence/i);
+
+  const commentWithFence = "<!--\n\x60\x60\x60 -->";
+  assert.match(rejected(check(verdict([FIRST, FIRST_EVIDENCE, commentWithFence, SECOND]))), /finding 2:.*missing evidence/i);
+
+  for (const evidence of ["<!-- pending --> <em>the output shows a failure</em>", "\x60<!-- output -->\x60"]) {
+    const visible = SECOND_EVIDENCE.replace(/- Evidence:.*/, "- Evidence: " + evidence);
+    passed(check(verdict([FIRST, SECOND, FIRST_EVIDENCE, visible])));
+  }
+});
+
 test("AC-1177-2: duplicate and unmatched numbers cannot borrow evidence", () => {
   const moved = SECOND_EVIDENCE.replace("for 2:", "for 3:");
   const wrongNumber = rejected(check(verdict([SECOND, FIRST, moved, FIRST_EVIDENCE])));
@@ -124,18 +159,24 @@ function documentedCommand(root = ROOT, skill = SKILL) {
   return /^node (\S+\/check-review\.mjs) --sha FULL_HEAD_SHA < verdict\.md$/m.exec(text)?.[1];
 }
 
+function assertMinimumEvidence(rule) {
+  for (const check of [
+    /\x60regression\x60.*same input on current main and the exact head.*both revisions and show what got worse/,
+    /\x60claim-bypass\x60.*trusted title, AC or explicit requirement.*reachable counterexample on the head/,
+    /\x60ac-without-real-test\x60.*\x60auto\x60 AC.*missing test or an assertion that would pass with the promised behaviour broken/,
+    /\x60weakened-test\x60.*a value that used to fail and now passes.*raised time or CPU limit always counts as weakening unless the trusted issue changes the promised budget/,
+    /\x60broken-check\x60.*required check.*exact head.*observed failure.*establish its cause/,
+  ]) assert.match(rule, check);
+}
+
 test("AC-1177-5: the normal-lane rule requires evidence and a passing local check before posting", () => {
   const text = readFileSync(join(ROOT, SKILL), "utf8");
   const normal = text.indexOf("**Normal-lane merge rule.**");
   assert.ok(normal > text.indexOf("**Mandatory stops.**"));
   const rule = text.slice(normal);
   assert.match(rule, /^\*\*Normal-lane merge rule\.\*\* Apply mandatory stops first/);
+  assertMinimumEvidence(rule);
   for (const check of [
-    /\x60regression\x60.*same input.*exact head.*both revisions/,
-    /\x60claim-bypass\x60.*trusted title.*reachable counterexample/,
-    /\x60ac-without-real-test\x60.*auto.*missing test or an assertion/,
-    /\x60weakened-test\x60.*used to fail and now passes.*raised time or CPU limit always counts as weakening unless the trusted issue changes the promised budget/,
-    /\x60broken-check\x60.*required check.*exact head.*observed failure.*cause/,
     /category, file and line or missing AC ID, expected and actual results, and evidence/,
     /Link each follow-up on its finding/,
     /Before posting, run this command/,
@@ -144,6 +185,27 @@ test("AC-1177-5: the normal-lane rule requires evidence and a passing local chec
   const path = documentedCommand();
   assert.equal(path, SCRIPT);
   passed(check(verdict(GOOD), { path }));
+});
+
+test("AC-1177-5: removing any category's minimum evidence fails the skill rule check", () => {
+  const text = readFileSync(join(ROOT, SKILL), "utf8");
+  const rule = text.slice(text.indexOf("**Normal-lane merge rule.**"));
+  const removals = {
+    regression: ["and show what got worse", "same input", "current main", "exact head", "both revisions"],
+    "claim-bypass": ["trusted title", "AC", "explicit requirement", "reachable counterexample", "on the head"],
+    "ac-without-real-test": ["auto", "missing test", "an assertion", "would pass with the promised behaviour broken"],
+    "weakened-test": ["a value", "used to fail", "now passes", "raised time or CPU limit", "unless the trusted issue changes the promised budget"],
+    "broken-check": ["required check", "exact head", "observed failure", "establish its cause"],
+  };
+  for (const [category, phrases] of Object.entries(removals)) {
+    const line = rule.split("\n").find((entry) => entry.includes("(\x60" + category + "\x60)"));
+    assert.ok(line, category);
+    for (const phrase of phrases) {
+      assert.ok(line.includes(phrase), phrase);
+      const edited = rule.replace(line, line.replace(phrase, ""));
+      assert.throws(() => assertMinimumEvidence(edited), { code: "ERR_ASSERTION" }, category + " requires " + phrase);
+    }
+  }
 });
 
 test("AC-1177-6: a historical review without findings still validates and round-trips", () => {
@@ -284,6 +346,25 @@ function generatedFooter() {
   }
   return lines;
 }
+
+test("C7: the generated review footer must match the draft SHA, verdict and finding counts", () => {
+  const [, footer] = generatedFooter();
+  const review = parseLine(footer);
+  const parts = [FIRST, FIRST_EVIDENCE];
+  assert.match(rejected(check(verdict([...parts, footer]))), /review footer.*must/i);
+
+  const matching = { ...review, must: 1 };
+  passed(check(verdict([...parts, toLine(matching)])));
+  for (const [field, wrong] of Object.entries({ sha: "d".repeat(40), verdict: "pass", nice: 1 })) {
+    const mismatched = toLine({ ...matching, [field]: wrong });
+    const error = rejected(check(verdict([...parts, toLine(matching), mismatched])));
+    assert.match(error, new RegExp("review footer.*" + field, "i"));
+  }
+
+  const followUp = "2. **nice to have** Explain the setting (#123).";
+  passed(check(verdict([...parts, followUp, toLine({ ...matching, nice: 1 })])));
+  passed(check(verdict([toLine({ ...matching, verdict: "pass", must: 0 })], "approve")));
+});
 
 test("C7: the complete normal-lane verdict keeps the standard job, review and check footer", () => {
   const footer = generatedFooter();

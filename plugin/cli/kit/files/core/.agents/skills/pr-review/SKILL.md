@@ -114,7 +114,7 @@ For a mandatory stop, replace `Category:` with `Stop:` and name the stop. Use `c
 node .agents/skills/pr-review/scripts/check-review.mjs --sha FULL_HEAD_SHA < verdict.md
 ```
 
-Fix every error in the draft and run the check again. **Done when** the check exits 0. Post the checked draft only after the check exits 0.
+Use visible text in each evidence field. The check compares the generated review footer with the draft's SHA, verdict, and counts of must-fix and follow-up findings. Fix every error in the draft and run the check again. **Done when** the check exits 0. Post the checked draft only after the check exits 0.
 
 Post **one comment** on the pull request. Don't use GitHub's approve button: the builder and you usually share one account, and GitHub won't let an author approve their own pull request.
 - The first line is `Code review: approve @ <commit sha>` or `Code review: request changes @ <commit sha>`.
