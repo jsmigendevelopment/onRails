@@ -40,8 +40,8 @@ const WIN_SWAP = 0x40 | 0x10000 | 0x40000 | 0x80000 | 0x10000000;
 let acls = new Map();
 
 /** Windows: why another account could write the folder at (or, given child, swap child in it), or null. */
-function winRule(at, child) {
-  const acl = acls.get(at);
+function winRule(winAcls, at, child) {
+  const acl = winAcls.get(at);
   if (!acl) return `${at} can't be checked (its ACL wasn't read)`;
   // A rule that applies only to what is made inside a folder (C:\'s Modify for Authenticated Users) can't swap its child.
   const text = child ? acl.above.replace(/^Allow (\S+) (-?\d+)$/gm, (_, sid, r) => `Allow ${sid} ${(Number(r) >>> 0) & WIN_SWAP}`) : acl.text;
@@ -56,10 +56,13 @@ function winRule(at, child) {
  * How each check runs, or { why } when it can't: look (lstat), own (the folder itself), above (a folder above child),
  * base (a folder something is made in) and made (a folder made in a base).
  */
-function checker(platform, sys) {
+function checker(platform, sys, winAcls = acls) {
   const look = sys.lstat ?? lstatSync;
   // A folder made in a base that passed holds only the rules it inherits from it, for this user and the trusted accounts.
-  if (platform === "win32") return { look, own: (at) => winRule(at), above: (at, s, child) => winRule(at, child), base: (at) => winRule(at), made: () => null };
+  if (platform === "win32") {
+    const own = (at) => winRule(winAcls, at);
+    return { look, own, above: (at, s, child) => winRule(winAcls, at, child), base: own, made: () => null };
+  }
   if (!Number.isInteger(sys.uid)) return { why: "this user's id can't be read" };
   return {
     look, own: (at, s) => writers(sys, at, s), above: (at, s, child) => posixAbove(sys, at, s, child),
@@ -90,10 +93,10 @@ function swaps(how, at, child) {
  * Why another local user could write the folder at path, or swap it or a folder above it, or null when only this user
  * (or root) can. A folder that can't be checked counts as written by others. sys gives uid, gid, acl and privateGroup,
  * and a test's sys may give lstat in place of the real one. On Windows, call loadWinAcls first: every check reads the ACLs
- * it last loaded, and a folder it didn't load can't be checked.
+ * it last loaded unless given a separate winAcls snapshot. A folder it didn't load can't be checked.
  */
-export function othersCanWrite(path, { platform = process.platform, sys = mine() } = {}) {
-  const how = checker(platform, sys);
+export function othersCanWrite(path, { platform = process.platform, sys = mine(), winAcls } = {}) {
+  const how = checker(platform, sys, winAcls);
   if (how.why) return how.why;
   try {
     const real = realpathSync.native(path);
@@ -110,8 +113,8 @@ export function othersCanWrite(path, { platform = process.platform, sys = mine()
  * the folder itself too; on Windows the folder itself must be only this user's, since what is made in it inherits its
  * rules. path is never resolved: a symlink on it counts as unsafe.
  */
-export function othersCanSwapIn(path, { platform = process.platform, sys = mine() } = {}) {
-  const how = checker(platform, sys);
+export function othersCanSwapIn(path, { platform = process.platform, sys = mine(), winAcls } = {}) {
+  const how = checker(platform, sys, winAcls);
   if (how.why) return how.why;
   if (!isAbsolute(path)) return `${path} isn't a full path`;
   try {
@@ -188,10 +191,15 @@ function parseAcls(paths, out) {
   return map;
 }
 
-/** Reads the ACL of every folder in paths in one PowerShell start (#246), for the Windows checks after it. run: for tests. */
-export function loadWinAcls(paths, run = powershell) {
+/** Reads one independent Windows ACL snapshot in one PowerShell start. run: for tests. */
+export function readWinAcls(paths, run = powershell) {
   const list = [...new Set(paths)];
-  acls = parseAcls(list, list.length ? run(list) : null);
+  return parseAcls(list, list.length ? run(list) : null);
+}
+
+/** Loads the ACLs for the Windows probe checks that follow (#246). */
+export function loadWinAcls(paths, run) {
+  acls = readWinAcls(paths, run);
 }
 
 /** p and every folder above it. */
