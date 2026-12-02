@@ -204,7 +204,7 @@ test("Fixture subprocesses ignore inherited Git checkout routing", () => {
 
   let report;
   try {
-    Object.assign(process.env, routing);
+    for (const [name, value] of Object.entries(routing)) process.env[name] = value;
     trackHead(dir);
     report = json(dir);
   } finally {
