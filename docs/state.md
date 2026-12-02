@@ -1,6 +1,6 @@
 # State
 
-Updated 2026-12-02. Main head 3abb43df (read `git log origin/main` for the live head).
+As of 2026-12-02 20:17 UTC · main ea8f6a81 (read `git log origin/main` for the live head).
 
 - **Automation:** Full (`docs/stack.md`). No GitHub Actions in the merge loop: checks run from the session (decision 27). Releases run only on the owner's go.
 - **Releases:** 0.7.9 is tagged. Publishing waits on the owner. Small 0.7.x releases go out once or twice a day, on the owner's go only.
@@ -13,13 +13,13 @@ Updated 2026-12-02. Main head 3abb43df (read `git log origin/main` for the live 
 - **Blocker:** Codex is signed out on the build box (token revoked, 2026-12-02 13:52 UTC). Until it's signed in again, Claude agents build and review.
 
 ## Recent merges (PR, issue; read `git log origin/main` for the full list)
-- #1300 (#1266), #1287 (#1270), #1290 (part 1 of #1232), #1274 (#1273), #1305 (#1289), #1320 (#1143), #1317 (#1315), #1328 (#1325), #1331 (#1234), #1337 (#1326), #1327 (#1133), #1339 (#1265), #1343 (#1306), #1357 (#1255), #1361 (#1346), #1358 (#1135), #1341 (#1128, 3abb43df).
+- #1300 (#1266), #1287 (#1270), #1290 (part 1 of #1232), #1274 (#1273), #1305 (#1289), #1320 (#1143), #1317 (#1315), #1328 (#1325), #1331 (#1234), #1337 (#1326), #1327 (#1133), #1339 (#1265), #1343 (#1306), #1357 (#1255), #1361 (#1346), #1358 (#1135), #1341 (#1128), #1316 (#1154), #1366 (#1191), #1334 (#1138), #1368 (#1363), #1376 (#1348), #1372 (#1157, ea8f6a81).
 
 ## Open pull requests
-- #1316 (#1154, round 3), #1334 (#1138), #1347 (this refresh), #1360 (#1206), #950 (the 0.9.0 release, held).
+- #1347 (this refresh), #1360 (#1206), #1369 (#1144), #1373 (#1176), #1374 (#1232), #950 (the 0.9.0 release, held).
 
 ## Parked
-- #1232: the owner dropped the writers waiver (decision 1232-2, in its own PR). Cloud coordinators use issue text the dispatcher verified on #1228.
+- #1232: the owner dropped the writers waiver (decision 1232-2, added by PR #1374). Cloud coordinators use issue text the dispatcher verified on #1228.
 
 ## Waiting on you
 1. Sign Codex in again on the build box.
