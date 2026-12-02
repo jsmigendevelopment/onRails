@@ -1,13 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { deflateSync } from "node:zlib";
 import { findCommand } from "../src/system.mjs";
 import { execFileSync, spawnSync } from "./child.mjs";
 import { fake, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 
 const GATHER = fileURLToPath(new URL("../../.agents/skills/retro/scripts/retro-gather.mjs", import.meta.url));
+const RETRO = new URL("../../.agents/skills/retro/", import.meta.url);
 const WRITER = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/insights.mjs", import.meta.url));
 const WINDOW = ["--since", "1d", "--now", "2026-11-29T00:00:00Z"];
 const BASE = "2026-11-27T09:00:00Z";
@@ -41,7 +44,7 @@ function fixture() {
   const record = (at, ...args) => execFileSync(process.execPath, [WRITER, "write", ...args], {
     cwd: dir, env: env({ ONRAILS_NOW: at }), stdio: ["ignore", "pipe", "pipe"],
   });
-  return { dir, git, base, commit, run, record };
+  return { dir, env, git, base, commit, run, record };
 }
 
 const subjects = (d) => d.commits.map((c) => c.subject);
@@ -94,6 +97,58 @@ test("AC-1178-1: WHEN a newer commit has an older committer date THEN it does no
   const data = json(run(["--json"]));
   assert.equal(data.behind, 3);
   assert.deepEqual(data.commits.map((c) => c.sha), [parent]);
+});
+
+test("AC-1178-1: 600 later commits with 1 MiB subjects leave the historical count intact", () => {
+  const { dir, git, commit, run } = fixture();
+  const inWindow = commit(IN_WINDOW, "only in-window commit");
+  const tree = git("rev-parse", "HEAD^{tree}");
+  const hash = git("rev-parse", "--show-object-format");
+  const after = Date.parse("2026-11-30T09:00:00Z") / 1000;
+  const message = "x".repeat(1024 * 1024) + "\n";
+  let tip = inWindow;
+  // Write loose commit objects to avoid starting Git 600 times to build the fixture.
+  for (let i = 0; i < 600; i++) {
+    const person = `t <t@example.com> ${after} +0000`;
+    const body = `tree ${tree}\nparent ${tip}\nauthor ${person}\ncommitter ${person}\n\n${message}`;
+    const object = Buffer.from(`commit ${body.length}\0${body}`);
+    tip = createHash(hash).update(object).digest("hex");
+    const folder = join(dir, ".git", "objects", tip.slice(0, 2));
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, tip.slice(2)), deflateSync(object, { level: 1 }));
+  }
+  git("update-ref", ORIGIN + "main", tip);
+
+  const out = run(["--json"]);
+  const data = json(out);
+  assert.equal(data.commitRef, ORIGIN + "main");
+  assert.equal(data.behind, 600);
+  assert.deepEqual(subjects(data), ["only in-window commit"]);
+  const plain = run();
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.match(plain.stdout, /^commits: 1 \[git log\]$/m);
+});
+
+test("AC-1178-1: both Git log paths bound the window and omit subjects for plain counts", unixOnly, () => {
+  const { git, commit, run } = fixture();
+  git("update-ref", ORIGIN + "main", commit(IN_WINDOW, "in-window commit"));
+  const bin = tmp("onrails-retro-old-git-");
+  const log = join(bin, "calls.log");
+  const realGit = findCommand("git");
+  assert.ok(realGit);
+  fake(bin, "git", `#!/bin/sh
+if [ "$1" = log ]; then
+  printf '%s\\n' "$*" >> "$RETRO_TEST_GIT_LOG"
+  case "$2" in --since-as-filter=*) exit 129 ;; esac
+fi
+exec "$RETRO_TEST_REAL_GIT" "$@"
+`);
+  const out = run([], { bins: [bin], extra: { RETRO_TEST_GIT_LOG: log, RETRO_TEST_REAL_GIT: realGit } });
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /^commits: 1 \[git log\]$/m);
+  const calls = readFileSync(log, "utf8").trim().split("\n");
+  assert.equal(calls.length, 2);
+  for (const call of calls) assert.match(call, /--until=2026-11-29T00:00:00\.000Z .*--format=%H%x09%cI /);
 });
 
 function mergeList(dir, numbers) {
@@ -171,6 +226,41 @@ test("AC-1178-3: WHEN a fetch failed or there is no tracking ref THEN one warnin
   git("update-ref", "-d", ORIGIN + "main");
   check([], /no origin tracking ref/i);
   check(["--fetch-failed"], /fetch origin.*failed/i);
+});
+
+test("AC-1178-3: the skill times out stalled SSH and continues with local counts", unixOnly, () => {
+  const { dir, env, git, base, commit, run } = fixture();
+  git("remote", "add", "origin", "ssh://git@stalled.invalid/repo");
+  git("update-ref", ORIGIN + "main", commit(IN_WINDOW, "cached remote commit"));
+  git("reset", "--quiet", "--hard", base);
+  commit(IN_WINDOW, "local commit");
+  const bin = tmp("onrails-retro-ssh-");
+  const log = join(bin, "ssh.log");
+  fake(bin, "ssh", `#!/bin/sh
+printf '%s\n' "$GIT_TERMINAL_PROMPT" "$*" > "$RETRO_TEST_SSH_LOG"
+exec sleep 8
+`);
+  const clock = join(dir, "clock.cjs");
+  writeFileSync(clock, `const set = globalThis.setTimeout;
+globalThis.setTimeout = (fn, ms, ...args) => set(fn, ms === 60_000 ? 400 : ms, ...args);
+`);
+  const instructions = readFileSync(new URL("SKILL.md", RETRO), "utf8");
+  const step = instructions.split("\n").find((line) => /Run `(?:node .*retro-fetch\.mjs|git fetch origin)`/.test(line));
+  assert.ok(step, "step 2 names the fetch command");
+  const [cmd, ...args] = /Run `([^`]+)`/.exec(step)[1].split(" ");
+  const fetchArgs = cmd === "node" ? ["--require", clock, fileURLToPath(new URL(`../../${args[0]}`, import.meta.url))] : args;
+  const out = spawnSync(cmd === "node" ? process.execPath : cmd, fetchArgs, {
+    cwd: dir, env: env({ GIT_ALLOW_PROTOCOL: "ssh", GIT_SSH_COMMAND: undefined, GIT_SSH: undefined, GIT_SSH_VARIANT: undefined,
+      GIT_TERMINAL_PROMPT: "1", RETRO_TEST_SSH_LOG: log }, [bin]), encoding: "utf8", timeout: 5000,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  assert.equal(out.error, undefined, "the skill command exits before the outer timeout");
+  assert.equal(out.status, 1, out.stderr);
+  assert.match(readFileSync(log, "utf8"), /^0\n-o BatchMode=yes\b/m);
+  assert.match(step, /`--fetch-failed`/);
+  const gathered = run(["--fetch-failed", "--json"]);
+  assert.match(gathered.stderr, /^warning: git fetch origin failed\./);
+  assert.deepEqual(subjects(json(gathered)), ["local commit"]);
 });
 
 test("AC-1178-4: WHEN the gatherer runs THEN it starts no git fetch and writes no refs", unixOnly, () => {

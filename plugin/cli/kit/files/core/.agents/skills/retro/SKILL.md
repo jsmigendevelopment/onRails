@@ -26,7 +26,7 @@ Pick one. Name it in the file, like `thread`, `run-v0-9`, `window-4h` or `projec
 
 2. **Gather the numbers, then rebuild the outcome from the record.**
    - Save the lists: `gh pr list --state all --limit 200 --json id,number,title,author,createdAt,closedAt,mergedAt,additions,deletions,headRefName | node .agents/skills/ask/scripts/edit-data.mjs > <tmp>/prs.json` and `gh issue list --state all --limit 200 --json id,number,title,author,createdAt,closedAt,state,labels | node .agents/skills/ask/scripts/edit-data.mjs > <tmp>/issues.json`.
-   - Run `git fetch origin` in the checkout for this retro. If it fails, pass `--fetch-failed` to the gatherer so it reports local counts. Keep that flag for the JSON rerun in step 6.
+   - Run `node .agents/skills/retro/scripts/retro-fetch.mjs` in the checkout for this retro. The same command works in Windows PowerShell. It fetches origin without prompts and stops the fetch after 60 seconds. On a non-zero exit, pass `--fetch-failed` to the gatherer for local counts. Keep that flag for the JSON rerun in step 6.
    - Run `node .agents/skills/retro/scripts/retro-gather.mjs --scope <name> --prs <tmp>/prs.json --issues <tmp>/issues.json` with the scope's flags. It reads the existing origin tracking ref, the lists, `docs/insights/`, `docs/retros/` and the transcript. It calls no model.
    - Add the machine: `node .agents/skills/ask/scripts/machine.mjs report` (free RAM next to the budget, `procs.mjs list`, and what `procs.mjs stop worktrees` would stop, which it only lists). Every process it lists as left running, and free RAM under the budget, is a finding.
    - **It prints "nothing to retro":** say so in one line and skip the retro write-up.

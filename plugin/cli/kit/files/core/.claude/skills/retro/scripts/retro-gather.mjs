@@ -12,11 +12,12 @@
 // "nothing to retro" and exits 0, so a timer starts no model. Exit 2: a bad argument or file.
 // --since defaults to 7d, or to a transcript's first time. --owners-out saves the owner's messages once, to search.
 import { checkoutTrust, trustedText } from "../../ask/scripts/github-records.mjs";
+import { gitWithEnv } from "../../ask/scripts/trust-io.mjs";
 import { realpathSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { minutes } from "./insights-record.mjs";
-import { flat, gitHistory, inWindow, previousRetro, readInsights, readList, readTranscript } from "./retro-sources.mjs";
+import { flat, gitHistory, inWindow, isPartialClone, LOCAL_GIT_ENV, previousRetro, readInsights, readList, readTranscript } from "./retro-sources.mjs";
 
 const HOUR = 36e5;
 const USAGE = "usage: retro-gather.mjs --scope <name> [--since 4h|2d|1w|today|week|<ISO time>] [--until <ISO time>] [--prs <file>] [--issues <file>] [--transcript <file>] [--owners-out <file>] [--dir <repo>] [--now <ISO time>] [--fetch-failed] [--json]";
@@ -100,12 +101,16 @@ function previous(prev, issues) {
 
 /** Everything the scope holds, as data. `opts`: scope, window { from, to }, dir, prs, issues, transcript, now, fetchFailed. */
 export function gather(opts) {
-  const { window: w, dir, fetchFailed = false } = opts;
-  const trust = checkoutTrust(dir);
+  const { window: w, dir, fetchFailed = false, includeSubjects = true } = opts;
+  const partial = isPartialClone(dir);
+  const trust = checkoutTrust(dir, {
+    canReadCheckout: (checkout) => !partial && (checkout === dir || !isPartialClone(checkout)),
+    historyGit: gitWithEnv.bind(null, { ...process.env, ...LOCAL_GIT_ENV }),
+  });
   const read = (list = []) => list.map((r) => trustedText(r, trust) ? r : { ...r, title: "" });
   const prs = pullRequests(read(opts.prs ?? []), w);
   const insights = readInsights(dir, w);
-  const history = gitHistory(dir, w, fetchFailed);
+  const history = partial ? { commits: [], commitRef: null, behind: null } : gitHistory(dir, w, fetchFailed, includeSubjects);
   const recordsNotLanded = prs.merged.filter((p) => !insights.reviewedPrs.has(p.number)).length;
   const earlier = previousRetro(dir, new Date(opts.now).toISOString().slice(0, 10), `${new Date(opts.now).toISOString().slice(0, 10)}-${opts.scope}.md`);
   const data = {
@@ -128,7 +133,7 @@ function zeroCountWarnings(d) {
   if (!d.pulls.merged.length) return [];
   const warnings = [];
   if (!d.insights.reviews.total) warnings.push("warning: merged pull requests but no in-window reviews");
-  if (!d.commits.length) warnings.push("warning: merged pull requests but no in-window commits");
+  if (d.commitRef !== null && !d.commits.length) warnings.push("warning: merged pull requests but no in-window commits");
   return warnings;
 }
 
@@ -136,12 +141,16 @@ function zeroCountWarnings(d) {
 export function render(d) {
   const head = `${d.scope}, ${hm(d.from)} to ${hm(d.to)} UTC`;
   const behind = d.behind > 0 ? [`warning: checkout is behind by ${d.behind} commit${d.behind === 1 ? "" : "s"} [git]`] : [];
-  if (d.quiet) return [`nothing to retro: ${head}. No merge, pull request, commit, record, needs-human item or owner message in this window.`, ...behind, ""].join("\n");
+  if (d.quiet) {
+    const empty = d.commitRef === null ? "No activity in the available sources."
+      : "No merge, pull request, commit, record, needs-human item or owner message in this window.";
+    return [`nothing to retro: ${head}. ${empty}`, ...behind, ""].join("\n");
+  }
   const p = d.pulls, i = d.insights;
   const out = [`retro numbers · ${head}`, ...behind];
   if (d.recordsNotLanded) out.push(`warning: records not landed: ${d.recordsNotLanded} PR${d.recordsNotLanded === 1 ? "" : "s"}`);
   out.push(...zeroCountWarnings(d));
-  out.push(`commits: ${d.commits.length} [git log]`);
+  out.push(`commits: ${d.commitRef === null ? "unavailable" : d.commits.length} [git log]`);
   if (!d.read.prs) out.push("pull requests: not read (pass --prs <file> saved from gh pr list)");
   else {
     out.push(`merged pull requests: ${p.merged.length}${p.medianHours === null ? "" : `, median ${p.medianHours} h from open to merge`} [prs file]`);
@@ -201,9 +210,10 @@ export function main(argv) {
     const to = opts.until !== undefined ? parseIso(opts.until) : (transcript?.last ? Math.max(now, Date.parse(transcript.last)) : now);
     if (![now, from, to].every(Number.isFinite) || from >= to) return process.stderr.write(`${USAGE}\n(the times must be full ISO times, like 2026-11-28 or 2026-11-28T12:00:00Z, and --since before --until)\n`), 2;
     if (transcript && opts["owners-out"]) writeFileSync(opts["owners-out"], transcript.owner.map((m, n) => `## ${n + 1}\n${m}\n`).join("\n"));
-    const data = gather({ scope: opts.scope, window: { from, to }, dir: resolve(opts.dir ?? "."), now, transcript, fetchFailed: opts["fetch-failed"],
+    const data = gather({ scope: opts.scope, window: { from, to }, dir: resolve(opts.dir ?? "."), now, transcript, includeSubjects: opts.json === true, fetchFailed: opts["fetch-failed"],
       prs: opts.prs ? readList(opts.prs) : null, issues: opts.issues ? readList(opts.issues) : null });
-    if (data.fetchFailed) process.stderr.write("warning: git fetch origin failed. Using local HEAD.\n");
+    if (data.commitRef === null) process.stderr.write("warning: Git history is unavailable in a partial clone.\n");
+    else if (data.fetchFailed) process.stderr.write("warning: git fetch origin failed. Using local HEAD.\n");
     else if (data.commitRef === "HEAD") process.stderr.write("warning: no origin tracking ref could be read. Using local HEAD.\n");
     if (opts.json) for (const warning of zeroCountWarnings(data)) process.stderr.write(warning + "\n");
     process.stdout.write(opts.json ? JSON.stringify(data, null, 2) + "\n" : render(data));

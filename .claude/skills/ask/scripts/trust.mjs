@@ -130,7 +130,7 @@ function checkouts(cwd) {
 
 // A pull request can commit an approval file (`git add -f`) to make its author trusted. The file counts only when git
 // neither tracks nor stages it and no commit on any ref has ever held it. Anything else, or a git error, skips it.
-function privateSkip(dir, path) {
+function privateSkip(dir, path, historyGit) {
   try {
     // A case-insensitive file system can serve the same file at the lowercase path.
     const spec = (name) => `:(literal)${name}`;
@@ -148,7 +148,7 @@ function privateSkip(dir, path) {
     if (parents.some((parent) => lstat(join(dir, parent, ".git")))) return SKIP.nested;
     if (git(dir, "rev-parse", "--is-shallow-repository") !== "false") return SKIP.history;
     // --full-history: a side branch merged with `-s ours` still shows the commit that held the file.
-    return git(dir, "--icase-pathspecs", "log", "--all", "--full-history", "--format=%H", "--", spec(path)) === "" ? null : SKIP.held;
+    return historyGit(dir, "--icase-pathspecs", "log", "--all", "--full-history", "--format=%H", "--", spec(path)) === "" ? null : SKIP.held;
   } catch {
     return SKIP.history;
   }
@@ -170,16 +170,16 @@ function sameRepo(dir, repo) {
   return origin?.host === repo.host && origin.slug.toLowerCase() === repo.slug.toLowerCase();
 }
 
-function localAccounts(cwd, dirs, repo) {
+function localAccounts(cwd, dirs, repo, { historyGit, canReadCheckout }) {
   if (dirs === null) {
     if (lstat(join(cwd, LOCAL))) process.stderr.write(SKIP.nogit);
     return [];
   }
   return dirs.flatMap((dir) => {
     const file = join(dir, LOCAL);
-    if (!lstat(file) || !sameRepo(dir, repo)) return [];
+    if (!lstat(file) || !canReadCheckout(dir) || !sameRepo(dir, repo)) return [];
     const approval = approvedFile(file);
-    const skip = (!approval ? SKIP.link : privateSkip(dir, LOCAL)) ?? (isIgnored(dir) ? null : SKIP.unignored);
+    const skip = (!approval ? SKIP.link : privateSkip(dir, LOCAL, historyGit)) ?? (isIgnored(dir) ? null : SKIP.unignored);
     if (skip) {
       process.stderr.write(skip);
       return [];
@@ -197,7 +197,7 @@ function hasCheckoutMarker(file) {
   }
 }
 
-function homeAccounts(home, dirs, repo) {
+function homeAccounts(home, dirs, repo, { historyGit, canReadCheckout }) {
   try {
     const file = realpathSync.native(join(home, ".onrails", "trust.json"));
     const approval = approvedFile(file);
@@ -206,7 +206,7 @@ function homeAccounts(home, dirs, repo) {
     for (const dir of dirs ?? []) {
       const path = relative(dir, file);
       if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) continue;
-      if (!sameRepo(dir, repo) || privateSkip(dir, path.replaceAll(sep, "/"))) return [];
+      if (!canReadCheckout(dir) || !sameRepo(dir, repo) || privateSkip(dir, path.replaceAll(sep, "/"), historyGit)) return [];
       checked = true;
     }
     return checked || !hasCheckoutMarker(file) ? fileAccounts(approval) : [];
@@ -216,12 +216,12 @@ function homeAccounts(home, dirs, repo) {
 }
 
 /** The approved logins from the three private sources. Only real logins are kept. */
-export function approvedAccounts(env = process.env, cwd = process.cwd(), repo) {
+export function approvedAccounts(env = process.env, cwd = process.cwd(), repo, { historyGit = git, canReadCheckout = () => true } = {}) {
   const dirs = checkouts(cwd);
   const envIgnored = settingsSetEnv(cwd, dirs);
   if (envIgnored) process.stderr.write(SKIP.envset);
-  const local = localAccounts(cwd, dirs, repo);
-  const home = homeAccounts(env.HOME || homedir(), dirs, repo);
+  const local = localAccounts(cwd, dirs, repo, { historyGit, canReadCheckout });
+  const home = homeAccounts(env.HOME || homedir(), dirs, repo, { historyGit, canReadCheckout });
   const fromEnv = (envIgnored ? "" : env.ONRAILS_TRUSTED_ACCOUNTS ?? "").split(",").map((entry) => {
     const bot = /^(.+\[bot\]):([1-9]\d*)$/.exec(entry.trim());
     return bot ? { login: bot[1], appId: Number(bot[2]) } : entry.trim();

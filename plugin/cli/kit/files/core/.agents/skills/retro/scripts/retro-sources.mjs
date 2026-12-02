@@ -5,8 +5,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
-import { LOCAL_GIT_ENV } from "../../ask/scripts/trust-io.mjs";
 import { validate } from "./insights-record.mjs";
+
+// Older Git versions can ignore GIT_NO_LAZY_FETCH. Keep transport disabled as a second guard.
+export const LOCAL_GIT_ENV = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" };
 
 /** True when the ISO time `iso` falls in the window { from, to } (milliseconds; `to` is not included). */
 export const inWindow = (iso, w) => {
@@ -94,34 +96,41 @@ function git(dir, args) {
   }
 }
 
-/** The commits on `ref` in the window, as { sha, at, subject }. Null when the ref cannot be read. */
-export function gitCommits(dir, w, ref = "HEAD") {
-  const args = ["--no-show-signature", "--no-notes", "--format=%H%x09%cI%x09%s", ref, "--"];
+/** Whether a Git object read here could start a promisor fetch. Config reads need no objects. */
+export function isPartialClone(dir) {
+  return git(dir, ["config", "--get", "extensions.partialClone"]) !== null
+    || / true$/m.test(git(dir, ["config", "--type=bool", "--get-regexp", "^remote\\..*\\.promisor$"]) ?? "");
+}
+
+/** The commits on `ref` in the window. Null when the ref cannot be read. */
+function gitCommits(dir, w, ref, includeSubjects) {
+  const format = includeSubjects ? "%H%x09%cI%x09%s" : "%H%x09%cI";
+  const args = [`--until=${new Date(w.to).toISOString()}`, "--no-show-signature", "--no-notes", `--format=${format}`, ref, "--"];
   // Unlike --since, --since-as-filter still walks through old commits to reach parents with newer dates.
   const since = `--since-as-filter=${new Date(w.from).toISOString()}`;
   const out = git(dir, ["log", since, ...args]) ?? git(dir, ["log", ...args]);
   if (out === null) return null;
   return out.split("\n").filter(Boolean).map((line) => {
     const [sha, at, ...subject] = line.split("\t");
-    return { sha, at, subject: flat(subject.join("\t")) };
+    return includeSubjects ? { sha, at, subject: flat(subject.join("\t")) } : { sha, at };
   }).filter((c) => inWindow(c.at, w));
 }
 
 const ORIGIN_REFS = ["HEAD", "main", "master"].map((ref) => `refs/remotes/origin/${ref}`);
 
 /** Count the commits on the available origin tracking ref, or use local HEAD. */
-export function gitHistory(dir, w, fetchFailed) {
+export function gitHistory(dir, w, fetchFailed, includeSubjects = true) {
   if (!fetchFailed) {
     for (const commitRef of ORIGIN_REFS) {
       const tip = git(dir, ["show-ref", "--verify", "--hash", commitRef])?.trim();
       if (!tip) continue;
-      const commits = gitCommits(dir, w, tip);
+      const commits = gitCommits(dir, w, tip, includeSubjects);
       if (commits === null) continue;
       const count = git(dir, ["rev-list", "--count", `HEAD..${tip}`, "--"]);
       return { commits, commitRef, behind: count === null ? null : Number(count) };
     }
   }
-  return { commits: gitCommits(dir, w) ?? [], commitRef: "HEAD", behind: null };
+  return { commits: gitCommits(dir, w, "HEAD", includeSubjects) ?? [], commitRef: "HEAD", behind: null };
 }
 
 /** Windowed insights records with their files, oldest first, and PRs with any valid review record. `skipped` counts invalid records and `unsafe` the entries left unopened. */

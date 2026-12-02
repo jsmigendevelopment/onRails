@@ -6,9 +6,6 @@ import { outsideOrUnread, repoLayout } from "./preflight-layout.mjs";
 
 export const MAX_INPUT_BYTES = 64 * 1024 * 1024;
 export const utf8Decoder = () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-// Also block transport on Git versions that do not honor GIT_NO_LAZY_FETCH.
-export const LOCAL_GIT_ENV = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" };
-
 export function readInput(file) {
   const fd = file === "-" ? 0 : openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   try {
@@ -43,4 +40,5 @@ export function sh(cmd, args, { cwd, input, countBytes, env } = {}) {
 }
 
 // Git's path output uses an LF terminator. Spaces and other path characters before it are significant.
-export const git = (cwd, ...args) => sh("git", args, { cwd, env: { ...process.env, ...LOCAL_GIT_ENV } }).replace(/\n$/, "");
+export const gitWithEnv = (env, cwd, ...args) => sh("git", args, { cwd, env }).replace(/\n$/, "");
+export const git = (cwd, ...args) => gitWithEnv(undefined, cwd, ...args);

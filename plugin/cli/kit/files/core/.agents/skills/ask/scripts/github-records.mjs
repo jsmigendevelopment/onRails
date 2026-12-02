@@ -25,7 +25,7 @@ export function trustFromRepo(repository, cwd = process.cwd()) {
 }
 
 /** Trust for offline GitHub snapshots fetched for this checkout's origin. */
-export function checkoutTrust(cwd = process.cwd()) {
+export function checkoutTrust(cwd = process.cwd(), approvalOptions) {
   const how = commandFor("git", ["remote", "get-url", "origin"]);
   let owner;
   if (!how.why) {
@@ -38,7 +38,7 @@ export function checkoutTrust(cwd = process.cwd()) {
       // Without an origin, only explicitly approved accounts can count.
     }
   }
-  return { owner, accounts: approvedAccounts(process.env, cwd) };
+  return { owner, accounts: approvedAccounts(process.env, cwd, undefined, approvalOptions) };
 }
 
 /** Read text only when trust.mjs accepts the author and any edits to this record. */
