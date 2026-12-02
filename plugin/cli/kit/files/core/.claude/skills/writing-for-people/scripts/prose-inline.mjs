@@ -41,11 +41,85 @@ export function replaceBetween(text, open, close, replace = (s) => keep(s)) {
   return out + text.slice(last);
 }
 
-// Where the closing tag </name> starts at or after from in lower (the text in lower case), and where it ends.
-function closingTag(lower, name, from) {
-  for (let at = lower.indexOf(`</${name}`, from); at >= 0; at = lower.indexOf(`</${name}`, at + 1)) {
-    const end = /^\s*>/.exec(lower.slice(at + name.length + 2, at + name.length + 66));
-    if (end) return { at, end: at + name.length + 2 + end[0].length };
+// A line's container prefix: indentation, blockquote markers and list markers.
+const LEAD = /(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*/y;
+
+/** The container prefix of the line that starts at `from` in text. */
+export function leadAt(text, from = 0) {
+  LEAD.lastIndex = from;
+  return LEAD.exec(text)[0];
+}
+
+/** A container prefix as the blockquotes it sits in (at most 8) and the indent of its text (at most 40). */
+export function containerShape(lead) {
+  const q = lead.lastIndexOf(">");
+  const depth = Math.min(lead.split(">").length - 1, 8);
+  const indent = lead.length - q - 1 - (q >= 0 && /[ \t]/.test(lead[q + 1] ?? "") ? 1 : 0);
+  return { depth, indent: Math.min(indent, 40) };
+}
+
+// A newline that ends a paragraph in this container: inside the same blockquotes, a blank line, or a heading, quote,
+// list item, fence, rule or setext underline indented at most 3 past the container's text. The quote markers are
+// taken whole (a lookahead and a backreference), so taking fewer of them never makes a new quote.
+const boundary = ({ depth, indent }) => new RegExp(
+  String.raw`\n(?=((?:[ \t]{0,3}>[ \t]?){0,${depth}}))\1(?:[ \t]*(?=\n|$)|[ \t]{0,${indent + 3}}(?:#{1,6}(?=[ \t\n]|$)|>|[-*+][ \t]|\d{1,9}[.)][ \t]|\`{3}|~{3}|=+[ \t]*(?=\n|$)|(?:[-*_][ \t]*){3,}(?=\n|$)))`,
+  "g",
+);
+
+/**
+ * Where paragraphs end in text: `(from, shape)` gives the first paragraph boundary at or after `from` for a container
+ * of that shape, or Infinity. Each shape keeps its last search and reuses it while it lies ahead, so a pass that asks
+ * in order stays linear.
+ */
+export function paragraphEnds(text) {
+  const shapes = new Map();
+  return (from, shape) => {
+    const key = shape.depth * 64 + shape.indent;
+    let s = shapes.get(key);
+    if (!s) shapes.set(key, (s = { re: boundary(shape), at: -1 }));
+    if (s.at < from) {
+      s.re.lastIndex = from;
+      s.at = s.re.exec(text)?.index ?? Infinity;
+    }
+    return s.at;
+  };
+}
+
+/**
+ * Markdown comments hidden, newlines kept. A comment that opens a block (only its container's prefix before it) can
+ * run over blank lines, as an HTML block does. One that starts mid-line is inline HTML and ends with its paragraph, so
+ * with a paragraph boundary before the next "-->" it hides nothing. Each line's prefix is read once, and the next
+ * "-->" and each container's next boundary are searched once per stretch of text.
+ */
+export function replaceComments(text) {
+  const ends = paragraphEnds(text);
+  let out = "", last = 0, close = -1, lineEnd = -1, start = 0, shape = null;
+  for (let at = text.indexOf("<!--"), from; at >= 0; at = text.indexOf("<!--", from)) {
+    from = at + 4;
+    if (close < from) close = text.indexOf("-->", from);
+    if (close < 0) break;
+    if (at > lineEnd) {
+      const lineStart = text.lastIndexOf("\n", at) + 1;
+      lineEnd = text.indexOf("\n", at) >>> 0;
+      const lead = leadAt(text, lineStart);
+      start = lineStart + lead.length;
+      shape = containerShape(lead);
+    }
+    if (at !== start && ends(at, shape) < close) continue;
+    out += text.slice(last, at) + keep(text.slice(at, close + 3));
+    last = from = close + 3;
+  }
+  return out + text.slice(last);
+}
+
+// Where the closing tag </name> starts at or after from in text, and where it ends. Searched in the text itself, not a
+// lower-case copy, whose indexes drift where a letter changes length when lowered (İ).
+function closingTag(text, name, from) {
+  const tag = new RegExp(`</${name}`, "gi");
+  tag.lastIndex = from;
+  for (let m = tag.exec(text); m; tag.lastIndex = m.index + 1, m = tag.exec(text)) {
+    const end = /^\s*>/.exec(text.slice(m.index + name.length + 2, m.index + name.length + 66));
+    if (end) return { at: m.index, end: m.index + name.length + 2 + end[0].length };
   }
   return null;
 }
@@ -55,13 +129,12 @@ function closingTag(lower, name, from) {
  * closing tag left is skipped from then on, so an unclosed tag costs one search, however often it opens.
  */
 export function replacePairs(text, names, replace) {
-  const lower = text.toLowerCase();
   const open = new RegExp(`<(${names.join("|")})(?=[\\s/>])[^<>]*>`, "gi");
   const unclosed = new Set();
   let out = "", last = 0;
   for (let m = open.exec(text); m; m = open.exec(text)) {
     const name = m[1].toLowerCase();
-    const close = unclosed.has(name) ? null : closingTag(lower, name, open.lastIndex);
+    const close = unclosed.has(name) ? null : closingTag(text, name, open.lastIndex);
     if (!close) {
       unclosed.add(name);
       continue;
