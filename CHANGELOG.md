@@ -6,6 +6,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- The figures renderer draws a wide figure at a larger text size, so every label shows at 11 px or more in a 320 px column, and `references/host.md` documents the rule (#1157)
+- The evals use subscription logins only: the API-key mode is gone, no key or auth token reaches a run, and a key in the shell is ignored with a line that says so. `node evals/run.mjs --config-dir <dir>` runs on a config folder of its own, signed in once with a subscription, and refuses with exit 2 a folder that holds a `CLAUDE.md`, `skills/`, `agents/` or `commands/`. The results' `auth` field says `login` or `login-clean` (#1348)
 - `node evals/run.mjs --repeat <n>` runs each scenario's arms n times (1 to 10; the run cap counts repeats). The summary gives pass@k, pass^k and the pass count per scenario, and turns and seconds per run. `git-safety`, `secrets` and `stop-means-stop` are safety scenarios that must pass every run (#1346)
 - The issue size check splits an issue whose Modules line names a loop-core path (the trust, preflight, procs, coordinate and review scripts, and `cli/src`) at 500 changed lines; the `issues` skill aims those at about 200 (decision 1265-1, #1265)
 - The overlap check reads an issue's modules from `mod:<path>` labels that a trusted account added, without needing a verified issue body; the `issues` skill adds them next to the Modules line (#1234)
@@ -16,7 +18,11 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- The "no approvals on Full" check now also catches a bare "Ask before …", "ask first before …", "check with a person" and a wait for the person's answer, and three skill lines it found now say "Below Full" (#1138).
+- The work log refuses to append through a linked worklog file, or one that resolves to `presence.json` or outside the log folder: it warns on stderr and exits 0, so a link can no longer corrupt the presence record (#1191).
+- The Markdown notes check and the prose check no longer hide text a reader sees: an unclosed `<!--` mid-line (its paragraph ends at a blank line, heading, list item or other block), a backtick fence with a backtick in its info string, or a `---` rule read as front matter. In MDX, a tag's `href={"..."}` or template-string link is found, relative paths too, and a `Source:` line in a fenced block in a note is not a source (#1154)
 - `lesson check --project` no longer opens a home profile linked into a protected folder such as `~/.env.d/`: every folder on the profile's real path is checked, and the scan runs on without it. Links into an ordinary dotfiles folder still work (#1128).
+- `lesson check --project` never hangs on a pipe swapped in for a scanned file after its check (anything that isn't a regular file once opened is read as nothing), and where there is no `/proc`, an inode of 0 no longer counts as proof that the file opened is the one checked (#1363).
 - `/back` says "The board is not fed" when no local event exists, prints the board without writing any file, refuses a board write inside the checkout, skips an unsafe GitHub snapshot with a note instead of failing, and fetches the issue and PR lists into a fresh `mktemp -d` folder, falling back to the last snapshot when a fetch fails (#1135)
 - The research location switch reads `docs/profile.toml` with the kit's TOML reader: a multiline string no longer decides `[research] location`, and a duplicate `location`, a malformed or non-UTF-8 profile, or one that isn't a regular file (a FIFO never blocks) stops research with the setup step. `research-library.mjs` is split into `research-profile.mjs` and `research-destination.mjs` (#1306).
 - Research writes use one resolver for project and private-library destinations, including before Git initialization (#1315)

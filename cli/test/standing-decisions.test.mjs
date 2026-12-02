@@ -350,3 +350,22 @@ test("AC-173-5: WHEN ask and full.md describe an always-stop 🛑 on Full THEN t
   assert.equal(existsSync(join(home, "board-ran")), false, "no board script ran");
   assert.equal(notify("--critical").action, "sent", "only --critical reaches the person while they're away");
 });
+
+test("AC-1138-1: WHEN a skill line says \"Ask before X.\" with no below-Full condition THEN the #159 scan flags the sentence", () => {
+  // The line PR #1137's review found passing the scan, and the other shapes #1138 adds.
+  for (const s of ["Ask before using a personal voice.", "- **Ask before installing it.**", "Do the rest, then ask before going on.", "Ask first before you edit a file.",
+    "Check with a person before you go on.", "Check in with the person first.", "Then wait for their answer.", "It waits for the person.", "Waiting for them to reply."]) assert.deepEqual(unconditionalAsks(s), [s], s);
+  // Not an ask of the person: a wait on a build or a reset, a site that waits, "who to ask before", and a refusal to ask.
+  for (const s of ["Wait for the build to finish.", "Wait for the reset, then retry.", "A site waits for the person's permission.", "It tells you who to ask before you delete one.", "Never ask before you commit."]) assert.deepEqual(unconditionalAsks(s), [], s);
+});
+
+test("AC-1138-2: WHEN the same sentence starts with \"Below Full,\" THEN the scan passes it", () => {
+  for (const s of ["Below Full, ask before using a personal voice.", "Below Full, ask first before you edit a file.", "Below Full, check with a person before you go on.", "Below Full, wait for their answer.",
+    "**Below Full, ask before installing any agent tool** (a skill, plugin or MCP server)."]) assert.deepEqual(unconditionalAsks(s), [], s);
+});
+
+test("AC-1138-3: WHEN the scan runs over the kit on main THEN it flags nothing, and each owner exception it relies on is still in its file", () => {
+  const { found, used } = scan(["AGENTS.md", "README.md", ...mdFiles(".agents/skills"), ...mdFiles("guide"), ...mdFiles("stacks")]);
+  assert.deepEqual(found, []);
+  for (const entry of ALLOWED) assert.ok(used.has(entry), `${entry[0]}: ${entry[1]}`);
+});

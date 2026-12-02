@@ -10,6 +10,8 @@ export const REF = /(?<!\\)\[\^([^\]\s]+)\]/g;
 const LINK = new RegExp(`${LINK_TEXT}${LINK_DEST}`, "g");
 const IMAGE = new RegExp(`!${LINK_TEXT}${LINK_DEST}?`, "g");
 const AUTOLINK = /<((?:https?|ftp|mailto):[^\s<>]*)>/gi;
+// An MDX component's opening tag (<Link ...>): a capital first, as JSX tells a component from an HTML element.
+const COMPONENT = /<[A-Z][\w.]*(?=[\s/>])[^<>]*>/g;
 const BARE = /\b(?:https?:\/\/|ftp:\/\/|www\.)[^\s<>]*/gi;
 // A title with none of the marks visibleText reads (tags, code, images, links, emphasis, escapes, entities, URLs)
 // is already what a reader sees, so it skips that work: a span full of short links costs one test a link.
@@ -22,6 +24,16 @@ export const blank = (s) => (s.includes("\n") ? s.replace(/[^\n]/g, " ") : " ".r
 
 /** A link label or note ID as Markdown matches it: any case, any run of spaces. */
 export const label = (s) => s.trim().replace(/\s+/g, " ").toLowerCase();
+
+/** Whether a tag's first href is a plain string: double- or single-quoted, or a template literal without ${. */
+function literalHref(tag) {
+  const body = tag.replace(/^<[^\s/>]*/, "");
+  for (const m of body.matchAll(ATTRIBUTE)) {
+    if (m[1].toLowerCase() !== "href") continue;
+    return [m[2], m[3], m[4], m[5]].some((v) => v !== undefined) || (m[6] !== undefined && !m[6].includes("${"));
+  }
+  return false;
+}
 
 /** A tag's attributes as a map from lower-case name to value; the first of a name wins, as in a browser. */
 export function attributes(tag) {
@@ -113,27 +125,40 @@ function cleanTitle(title) {
 /**
  * The links and note references in a span of Markdown, with `defs` the reference definitions by label:
  * { links: [{ href, title, index, source }], refs: [{ id, index }] }. `source` marks a raw <a data-source>.
- * A caller that consumes links as they arrive can supply `onLink(href, title, index, source)`.
+ * A caller that consumes links as they arrive can supply `onLink(href, title, index, source)`. With `mdx`, a tag's
+ * href={"..."} or href={`...`} is read too, on <a> and on a component such as <Link>.
  */
-export function findLinks(text, defs, onLink) {
+export function findLinks(text, defs, onLink, { mdx = false } = {}) {
   const links = [];
   const collect = onLink ?? ((href, title, index, source) => links.push({ href, title, index, source }));
   const add = (href, title, index, source = false) => collect(href, cleanTitle(title), index, source);
   let t = maskCode(text);
   const refs = [];
+  // In MDX a tag's attributes are read from the text itself: a template string's backticks pair as a code span.
+  const attrs = (tag, index) => attributes(mdx ? text.slice(index, index + tag.length) : tag);
   for (const m of t.matchAll(REF)) refs.push({ id: m[1], index: m.index });
   t = replacePairs(t, ["a"], (span, inner, index) => {
-    const a = attributes(span.slice(0, span.indexOf(">") + 1));
+    const a = attrs(span.slice(0, span.indexOf(">") + 1), index);
     if (a.has("href")) add(a.get("href"), inner, index, a.has("data-source"));
     return blank(span);
   });
   // An <a> never closed still leads somewhere: its title is the text after it, to the next tag or blank line.
+  const after = (tag, index, whole) => whole.slice(index + tag.length, index + tag.length + 200).split(/<|\n[ \t]*\n/)[0];
   t = t.replace(/<a(?=[\s/>])[^<>]*>/gi, (tag, index, whole) => {
-    const a = attributes(tag);
-    const after = whole.slice(index + tag.length, index + tag.length + 200).split(/<|\n[ \t]*\n/)[0];
-    if (a.has("href")) add(a.get("href"), after, index, a.has("data-source"));
+    const a = attrs(tag, index);
+    if (a.has("href")) add(a.get("href"), after(tag, index, whole), index, a.has("data-source"));
     return blank(tag);
   });
+  // An MDX component with an href leads there too, its title the text after it.
+  if (mdx) {
+    t = t.replace(COMPONENT, (tag, index, whole) => {
+      // Fail closed: an href that is an expression ({ok ? "u" : "/x"}, {x}) leaves the tag to the bare-URL scan.
+      if (!literalHref(text.slice(index, index + tag.length))) return tag;
+      const a = attrs(tag, index);
+      add(a.get("href"), after(tag, index, whole), index, a.has("data-source"));
+      return blank(tag);
+    });
+  }
   // A URL in a raw image's alt or title prints as plain words.
   for (const m of t.matchAll(/<img(?=[\s/>])[^<>]*>/gi)) {
     const a = attributes(m[0]);
