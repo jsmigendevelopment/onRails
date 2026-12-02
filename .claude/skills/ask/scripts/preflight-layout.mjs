@@ -97,6 +97,23 @@ function topOf(start) {
   }
 }
 
+/** The canonical probe and checkout paths and their identities, including the linked worktree's Git directory. */
+export function checkoutKey(dir) {
+  try {
+    const start = realOf(dir);
+    const top = topOf(start);
+    const git = top && gitDirOf(top);
+    if (!git) return null;
+    const stats = [...new Set([start, top, git])].map((path) => statSync(path, { bigint: true }));
+    if (stats.some(({ ino }) => ino === 0n)) return null;
+    // Birth time also distinguishes recycled inode numbers on filesystems that report it.
+    return JSON.stringify([start, top, ...stats.map(({ dev, ino, birthtimeNs }) => `${dev}:${ino}:${birthtimeNs}`)]);
+  } catch (error) {
+    if (error instanceof Unknown || error.code) return null;
+    throw error;
+  }
+}
+
 /**
  * The checkout each <common>/worktrees/<id>/gitdir names, when that folder's .git names the record's folder back.
  * A record whose folder is gone names nothing, and one that isn't named back can't drop a real tools folder from PATH.
