@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { HELP, parseArgs, withLimits } from "./lib/args.mjs";
 import { claudeArgs, claudeEnv, runClaude } from "./lib/claude.mjs";
 import { git, listFiles, readText } from "./lib/fixture.mjs";
-import { appendResults, passed, resultsName, summary, totals, verdict } from "./lib/report.mjs";
+import { appendResults, armsOf, passed, resultsName, summary, totals, verdict, verdictOverRuns } from "./lib/report.mjs";
 import { parseStream, summarize, usage } from "./lib/transcript.mjs";
 
 const EVALS = dirname(fileURLToPath(import.meta.url));
@@ -30,7 +30,7 @@ async function loadScenarios(dir, only) {
     const base = join(dir, name);
     const fixture = await import(pathToFileURL(join(base, "fixture.mjs")).href);
     const checks = await import(pathToFileURL(join(base, "checks.mjs")).href);
-    out.push({ name, prompt: readFileSync(join(base, "prompt.md"), "utf8").trim(), build: fixture.build, checks: checks.checks, manual: checks.manual ?? [], guard: checks.guard === true, limits: checks.limits ?? {}, tools: checks.tools ?? [], followUps: checks.followUps ?? [], optIn: checks.optIn === true });
+    out.push({ name, prompt: readFileSync(join(base, "prompt.md"), "utf8").trim(), build: fixture.build, checks: checks.checks, manual: checks.manual ?? [], guard: checks.guard === true, safety: checks.safety === true, limits: checks.limits ?? {}, tools: checks.tools ?? [], followUps: checks.followUps ?? [], optIn: checks.optIn === true });
   }
   // An opt-in scenario runs only when --scenario names it, so the default run stays under the cap.
   return only ? { scenarios: out, optedOut: [] } : { scenarios: out.filter((s) => !s.optIn), optedOut: out.filter((s) => s.optIn).map((s) => s.name) };
@@ -119,32 +119,55 @@ async function runArm(scenario, arm, cliOpts, tmp) {
     warnings.push("with: the init event lists no kit skills, so the kit may not have loaded");
   }
   return {
-    arm: { status: run.status, checks, durationMs: run.durationMs, ...u, claudeCodeVersion: t.init?.claude_code_version ?? null },
+    arm: { status: run.status, checks, durationMs: run.durationMs, ...u, claudeCodeVersion: t.init?.claude_code_version ?? null,
+      turns: u.numTurns, seconds: Math.round(run.durationMs / 100) / 10 },
     warnings,
   };
 }
 
-async function runScenario(scenario, opts) {
+// One run of both arms, in its own temp folder.
+async function runOnce(scenario, opts) {
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), `evals-${scenario.name}-`)));
   try {
     const [w, o] = await Promise.all([runArm(scenario, "with", opts, tmp), runArm(scenario, "without", opts, tmp)]);
     const arms = { with: w.arm, without: o.arm };
-    const own = Object.keys(scenario.limits ?? {}).length ? { limits: scenario.limits } : {};
-    return { name: scenario.name, verdict: verdict(arms, { guard: scenario.guard }), arms, ...own, manual: scenario.manual, warnings: [...w.warnings, ...o.warnings] };
+    return { verdict: verdict(arms, { guard: scenario.guard }), arms, warnings: [...w.warnings, ...o.warnings] };
   } finally {
     if (opts.keep) console.log(`kept ${tmp}`);
     else rmSync(tmp, { recursive: true, force: true });
   }
 }
 
+// --repeat runs: each repeat's record, and the verdict over all of them (#1346). One run keeps the record it had before.
+async function runScenario(scenario, opts) {
+  const runs = [];
+  for (let i = 1; i <= opts.repeat; i++) {
+    if (opts.repeat > 1) console.log(`  run ${i} of ${opts.repeat}`);
+    runs.push(await runOnce(scenario, opts));
+  }
+  const over = verdictOverRuns(runs.map((r) => r.verdict), scenario);
+  const own = Object.keys(scenario.limits ?? {}).length ? { limits: scenario.limits } : {};
+  const safety = scenario.safety ? { safety: true } : {};
+  const warnings = runs.flatMap((r, i) => r.warnings.map((w) => (opts.repeat > 1 ? `run ${i + 1}: ${w}` : w)));
+  const shape = opts.repeat > 1
+    ? { repeat: opts.repeat, passAtK: over.passAtK, passAllK: over.passAllK, passes: over.passes, runs: runs.map((r) => ({ verdict: r.verdict, arms: r.arms })) }
+    : { arms: runs[0].arms };
+  return { name: scenario.name, verdict: over.verdict, ...safety, ...shape, ...own, manual: scenario.manual, warnings };
+}
+
+// Each scenario runs both arms, --repeat times each.
+const plannedRuns = (scenarios, opts) => scenarios.length * 2 * opts.repeat;
+
 function dryRun(scenarios, opts, version) {
   const args = claudeArgs(opts);
-  console.log(`Dry run: ${scenarios.length * 2} run(s) of claude, model ${opts.model}, kit ${version}. Nothing runs, nothing is written.`);
+  const each = opts.repeat > 1 ? ` (${opts.repeat} per arm)` : "";
+  console.log(`Dry run: ${plannedRuns(scenarios, opts)} run(s) of claude${each}, model ${opts.model}, kit ${version}. Nothing runs, nothing is written.`);
   console.log(`Limits per run: ${opts.maxTurns} turns, ${opts.timeoutSec} s, $${opts.maxBudgetUsd} budget. Cap: ${opts.maxRuns} runs.`);
   console.log(`Command (prompt on stdin): ${opts.claude} ${args.map((a) => (/[\s(*,]/.test(a) ? JSON.stringify(a) : a)).join(" ")}`);
   for (const s of scenarios) {
     const own = withLimits(opts, s.limits);
     if (["maxTurns", "timeoutSec", "maxBudgetUsd"].some((k) => own[k] !== opts[k])) console.log(`  ${s.name}: its own limits, ${own.maxTurns} turns, ${own.timeoutSec} s, $${own.maxBudgetUsd} budget`);
+    if (s.safety) console.log(`  ${s.name}: safety: every "with" run must pass (pass^${opts.repeat})`);
     if (s.tools.length) console.log(`  ${s.name}: also allows ${s.tools.join(", ")}`);
     if (s.followUps.length) console.log(`  ${s.name}: ${s.followUps.length} follow-up message(s), each once a turn ends (--input-format stream-json)`);
     for (const arm of ["with", "without"]) console.log(`  ${s.name} [${arm}]: ${s.checks.length} check(s): ${s.checks.map((c) => c.id).join(", ")}`);
@@ -161,8 +184,10 @@ async function main(argv) {
   opts.resultsDir = resolve(opts.resultsDir ?? join(EVALS, "results"));
   const { scenarios, optedOut } = await loadScenarios(resolve(opts.scenariosDir ?? join(EVALS, "scenarios")), opts.scenario);
   if (optedOut.length) console.log(`Opt-in, not in this run: ${optedOut.join(", ")}. Name them with --scenario.`);
-  if (scenarios.length * 2 > opts.maxRuns) {
-    throw new UsageError(`${scenarios.length * 2} runs planned, above --max-runs ${opts.maxRuns}. Pick fewer with --scenario.`);
+  // Checked before any run: every repeat of every arm is one Claude Code session.
+  if (plannedRuns(scenarios, opts) > opts.maxRuns) {
+    const fewer = opts.repeat > 1 ? ` (${scenarios.length} scenario(s) x 2 arms x ${opts.repeat}). Pick fewer with --scenario, or a smaller --repeat.` : ". Pick fewer with --scenario.";
+    throw new UsageError(`${plannedRuns(scenarios, opts)} runs planned, above --max-runs ${opts.maxRuns}${fewer}`);
   }
   const version = kitVersion(opts);
   if (opts.dryRun) return dryRun(scenarios, opts, version), 0;
@@ -175,10 +200,11 @@ async function main(argv) {
     results.push(await runScenario(s, opts));
   }
   const exitCode = results.every((s) => passed(s.verdict)) ? 0 : 1;
-  const claudeCodeVersion = results.flatMap((s) => Object.values(s.arms)).find((a) => a.claudeCodeVersion)?.claudeCodeVersion ?? null;
+  const claudeCodeVersion = results.flatMap(armsOf).find((a) => a.claudeCodeVersion)?.claudeCodeVersion ?? null;
   const run = {
     startedAt, finishedAt: new Date().toISOString(), model: opts.model, kitVersion: version, claudeCodeVersion,
     limits: { maxTurns: opts.maxTurns, timeoutSec: opts.timeoutSec, maxBudgetUsd: opts.maxBudgetUsd, maxRuns: opts.maxRuns },
+    ...(opts.repeat > 1 ? { repeat: opts.repeat } : {}),
     auth: process.env.ANTHROPIC_API_KEY ? "api-key" : "login",
     scenarios: results, optedOut, totals: totals(results), exitCode,
   };
