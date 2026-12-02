@@ -16,6 +16,15 @@ test("AC-1192-1: WHEN a research brief names several questions THEN the helper f
   assert.match(stepOne, /Only questions without a `current` dossier go to step 2\./);
 });
 
+test("AC-1192-1: WHEN a step 2 worker gets the old two-question brief THEN it runs step 1 first", () => {
+  const brief = "You're the step 2 research worker. How should the builder find failures before editing, and which findings should block a normal PR?";
+  const stepOne = section(read(".agents/skills/research/SKILL.md"), "How").split("\n2. ")[0];
+
+  assert.ok(stepOne.includes(`“${brief}” starts at step 1.`), "The old handoff must start with dossier lookup");
+  assert.match(stepOne, /Start at step 2 only if your brief names exactly one question and says step 1 ran and found no `current` dossier for that question\. Otherwise, run step 1 yourself\./);
+  assert.match(stepOne, /Tell each worker that step 1 ran and found no `current` dossier for its question\./);
+});
+
 test("AC-1192-2: WHEN the live thread gets one research question THEN it hands off at once and the helper keeps the brief", () => {
   const research = read(".agents/skills/research/SKILL.md");
   const stepOne = section(research, "How").split("\n2. ")[0];
