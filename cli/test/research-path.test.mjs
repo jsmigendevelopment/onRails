@@ -139,6 +139,15 @@ test("AC-1315-2: the GitHub privacy check and both Git remotes use the same host
   refused(f.run());
 });
 
+test("AC-1315-2: private research accepts explicit default HTTPS and SSH ports", () => {
+  const f = fixture({ realGit: true });
+  f.init(f.library, `https://github.com:443/${repo}.git`);
+  f.git(f.library, "remote", "set-url", "--push", "origin", `ssh://git@github.com:22/${repo}.git`);
+  f.profile('location = "private"');
+  f.personal(repo);
+  success(f.run(), f.library);
+});
+
 for (const [name, prepare] of [
   ["a plain folder", () => {}],
   ["a checkout without origin", (f) => f.init(f.library)],
@@ -156,6 +165,14 @@ for (const [name, prepare] of [
     f.git(f.library, "remote", "set-url", "--add", "--push", "origin", "git@github.com:fixture-owner/other");
   }],
   ["a remote on a different host", (f) => f.init(f.library, `https://github.example/${repo}`)],
+  ["an HTTPS remote with a query before the library host", (f) => f.init(f.library, `https://example.invalid?@github.com/${repo}.git`)],
+  ["an HTTPS remote with a fragment before the library host", (f) => f.init(f.library, `https://example.invalid#@github.com/${repo}.git`)],
+  ["an HTTPS remote with userinfo", (f) => f.init(f.library, `https://reader@github.com/${repo}.git`)],
+  ["an HTTPS remote on a non-default port", (f) => f.init(f.library, `https://github.com:8443/${repo}.git`)],
+  ["an SSH remote with the wrong user", (f) => f.init(f.library, `ssh://reader@github.com/${repo}.git`)],
+  ["an SSH remote on a non-default port", (f) => f.init(f.library, `ssh://git@github.com:2222/${repo}.git`)],
+  ...["?", "#", "@"].map((delimiter) => [`an scp-style remote with ${delimiter} in the path`,
+    (f) => f.init(f.library, `git@github.com:${repo}${delimiter}extra`)]),
   ["a checkout subdirectory", (f) => f.init(f.root, url)],
 ]) {
   test(`AC-1315-2: private research refuses ${name} as either checkout input`, () => {
@@ -315,18 +332,84 @@ test("AC-1315-5: the skill check requires a resolver for the destination anywher
   assert.deepEqual(unguardedResearchWrites(continued), []);
 });
 
-test("AC-1315-5: every skill that writes research uses research-path.mjs", () => {
+// Exact items that only read or check research in these skills (CTO ruling on #1315).
+const READ_ONLY_ITEMS = {
+  "back/SKILL.md": [
+    "   - List stale research: `node .agents/skills/research/scripts/check-research.mjs docs/research --stale`.",
+  ],
+  "idea/SKILL.md": [
+    "- `docs/` holds the vision, features, MVP, decisions, stack, architecture, security policy, design, wireframes, pyramid, state and, in `repo` mode, `research/README.md`.",
+  ],
+  "join/SKILL.md": [
+    "The app runs locally, the commands are recorded, every convention clash has a decision, `docs/map.md`, `docs/state.md` and, in `repo` mode, `docs/research/README.md` exist, and the person has read the new `AGENTS.md`.",
+  ],
+  "name/SKILL.md": [
+    "2. **Suggest 5–7 names** in a table: the name, what it means, why it fits this product, and any risk you know of (an existing product, a hard spelling). Check every name against the competitor scan (`docs/research/competitors.md` or `kickoff/research/competitors.md`) and drop any that's close to a competitor's. Mark your pick. Don't claim a domain or trademark is free unless you actually checked. For a private scan, use its plain handoff to check the shortlist.",
+  ],
+  "research/SKILL.md": [
+    "   - **Read the repo index in `repo` mode.** Check `docs/research/README.md` for each named question.",
+    "7. **Check it:** `node .agents/skills/research/scripts/check-research.mjs docs/research/`. Done when it passes.",
+  ],
+  "stack-tanstack-start/SKILL.md": [
+    [
+      "**Commands.** `pnpm check` runs lint, typecheck, knip, dupes, check:migrations, check:suspicious, check:install-scripts,",
+      "check:domains, test and build (about 30 s). `check:domains` fails on a web address whose host is not in",
+      "`allowed-domains.txt` (one domain a line, `*.domain` for subdomains; `localhost`, loopback and the `.invalid`, `.example`,",
+      "`.test` and example.com names need no line; the kit's own `.agents`, `.claude` and `.codex` are excluded in the script) and",
+      "names the file, line and host: a new place the code talks to is a line in that file, and `pr-rules.mjs` sends any change to",
+      "it to the risky lane (#871). `check:suspicious` fails on code that builds or runs code at run time (`eval`, the `Function`",
+      "constructor, a timer or shell given a string), a decoder next to what runs or writes its output, and a long encoded or",
+      "escaped blob; it names the file and line and never prints the text. A real use passes only with `suspicious-code-allow",
+      "<rule>: <reason> <link to the pr-security review>` in a comment on that line or the line above. Never run the code to see",
+      "what it does: decode it in a script. `check:install-scripts` reads the install scripts of every installed package (and the",
+      "files they run) as text with the same rules, never running them; an allow comment in a dependency clears nothing, so a",
+      "reviewed package is accepted with `--allow <name>@<version>` in the script line. What `check:install-scripts` cannot see:",
+      "scripts that call `python`, `make` or `sh` are read as text and not followed (the `.py` or `.sh` file a script names is",
+      "scanned, but what it runs in turn is not, and a `Makefile` is not read), and the same goes for a `require`d file, an `eval`",
+      "of a variable and a binary a package ships; the full list is in the kit's `docs/decisions/874-1.md` (#892). **Before",
+      "merge,** the agent that runs the local gate (`coordinate`; it posts the `onrails/check` commit status) runs `pnpm check` and",
+      "`pnpm test:e2e`, then this pack's `pnpm check:merge` (the bundle budgets, migrations match the tables, the audit, licences,",
+      "no Clerk files, `docs/research`, gitleaks, Semgrep and the screenshots), and the pull request rules with the kit's",
+      "`pr-rules.mjs` from its checkout of main (the rules of `pnpm pr:rules <n>`, with `feat/` and `fix/` branches only), never",
+      "the pull request's own script. `check:merge` skips what the machine can't run (no Docker, say) and names it: put every skip",
+      "in the gate's comment. Lint warnings (size, complexity) print but don't fail: split by responsibility when one appears. The",
+      "pre-commit hook lints only the staged files, with types, in a few seconds. **Short on memory** (`ask`, \"Try before you",
+      "block\"): `pnpm check:lowmem` runs the same steps, one at a time, with one Vitest worker (`--maxWorkers=1`); `pnpm test:e2e",
+      "--workers=1` runs Playwright with one worker.",
+    ].join(" "),
+  ],
+};
+
+function skillsWithoutResearchResolver(root) {
   const readers = new Set(["idea/templates/research-index.md", "writing-for-people/templates/post-outline.md"]);
   const delegated = new Set(["research/references/library.md"]);
-  // Steps that only read or check research, word for word as on main; they write nothing (CTO call on #1315: keep them).
-  const reads = ["- List stale research:", "- `docs/` holds the vision", "The app runs locally, the commands are recorded",
-    "2. **Suggest 5–7 names**", "- **Read the repo index in `repo` mode.**", "7. **Check it:**", "**Commands.** `pnpm check` runs lint"];
-  const writes = (text) => unguardedResearchWrites(text).filter((item) => !reads.some((start) => item.trim().startsWith(start)));
-  const unguarded = readdirSync(skills, { recursive: true }).map((path) => path.replaceAll("\\", "/"))
+  return readdirSync(root, { recursive: true }).map((path) => path.replaceAll("\\", "/"))
     .filter((path) => path.endsWith(".md") && !readers.has(path))
     .filter((path) => {
-      const text = read(skills, path);
-      return writes(text).length || (delegated.has(path) && !text.includes("research-path.mjs"));
+      const text = read(root, path);
+      const writes = unguardedResearchWrites(text).some((item) => !READ_ONLY_ITEMS[path]?.includes(item.replace(/\r?\n$/, "")));
+      return writes || (delegated.has(path) && !text.includes("research-path.mjs"));
     });
+}
+
+test("AC-1315-5: every skill that writes research uses research-path.mjs", () => {
+  const unguarded = skillsWithoutResearchResolver(skills);
   assert.deepEqual(unguarded.sort(), []);
+});
+
+test("AC-1315-5: the skill check catches a write appended to an exempt read-only step", () => {
+  const root = tmp();
+  const path = "back/SKILL.md";
+  const text = read(skills, path);
+  const item = text.split(/\r?\n/).find((line) => line.trimStart().startsWith("- List stale research:"));
+  assert.ok(item);
+  put(root, path, text);
+  assert.deepEqual(skillsWithoutResearchResolver(root), []);
+
+  put(root, path, text.replace(item, `${item} Copy the draft to docs/research/topic.md.`));
+  assert.deepEqual(skillsWithoutResearchResolver(root), [path]);
+
+  put(root, path, text);
+  put(root, "other/SKILL.md", `${item}\n`);
+  assert.deepEqual(skillsWithoutResearchResolver(root), ["other/SKILL.md"]);
 });

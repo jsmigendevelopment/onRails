@@ -7,7 +7,26 @@ import { commandFor } from "./command-for.mjs";
 import { researchDestination } from "./research-library.mjs";
 
 const checkoutSetup = "Set [research] library_path to the library checkout outside the project, or pass the prepared checkout.";
-const REMOTE = /^(?:(?:https:\/\/(?:[^\s/@]+@)?|ssh:\/\/(?:[\w.-]+@)?)([\w.-]+)(?::\d+)?\/|git@([\w.-]+):)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
+const SCP_REMOTE = /^git@([\w.-]+):([^@]+)$/;
+const URL_REMOTE = /^(?:https|ssh):\/\/(?:git@)?[\w.-]+(?::\d+)?\/(.+)$/i;
+const REPO_PATH = /^([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
+
+function remoteMatches(remote, hostname, library) {
+  // Even an empty query or fragment can change how a transport interprets the remote.
+  if (/[?#\s]/.test(remote)) return false;
+  const scp = SCP_REMOTE.exec(remote);
+  if (scp) {
+    return scp[1].toLowerCase() === hostname && REPO_PATH.exec(scp[2])?.[1].toLowerCase() === library;
+  }
+
+  const raw = URL_REMOTE.exec(remote);
+  if (!raw || REPO_PATH.exec(raw[1])?.[1].toLowerCase() !== library) return false;
+  const url = new URL(remote);
+  // URL parsing can normalize a path. Verify the path Git was actually given as well.
+  if (url.hostname.toLowerCase() !== hostname || url.pathname !== `/${raw[1]}`) return false;
+  const ssh = url.protocol === "ssh:";
+  return url.username === (ssh ? "git" : "") && (!url.port || url.port === (ssh ? "22" : "443"));
+}
 
 function outsideProject(project, folder) {
   const rel = relative(realpathSync.native(project), folder);
@@ -27,10 +46,8 @@ function checkoutMatches(folder, hostname, library) {
   const top = git("rev-parse", "--show-toplevel");
   if (!top || relative(folder, realpathSync.native(top)) !== "") return false;
   // Git can push to multiple URLs. Every effective origin URL must name the verified repository.
-  const matches = (urls) => urls.split(/\r?\n/).every((url) => {
-    const match = REMOTE.exec(url);
-    return match && (match[1] ?? match[2]).toLowerCase() === hostname && match[3].toLowerCase() === library.toLowerCase();
-  });
+  const expectedLibrary = library.toLowerCase();
+  const matches = (urls) => urls.split(/\r?\n/).every((url) => remoteMatches(url, hostname, expectedLibrary));
   return matches(git("remote", "get-url", "--all", "origin")) &&
     matches(git("remote", "get-url", "--push", "--all", "origin"));
 }
