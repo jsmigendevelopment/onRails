@@ -1,0 +1,96 @@
+// The personal profile's [research] settings, and the line reader that strips personal keys from a profile copied into
+// a project. Split out of research-library.mjs (#1306). The master is scripts/research-profile.mjs in the kit;
+// sync-skills copies it next to every research-library.mjs.
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+// The library's name and path are personal: they live in ~/.onrails/profile.toml only, never in a
+// project's docs/profile.toml, because a project can be public and the library names a private repo.
+export const PERSONAL_KEYS = ["library", "library_path"];
+export const PERSONAL_NOTE = "set in your personal profile only";
+
+// One part of a TOML key or table name: bare, a "basic" string (with escapes) or a 'literal' one. A dotted name joins
+// parts with dots.
+const PART = /(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|[A-Za-z0-9_-]+)/.source;
+const DOTTED = `${PART}(?:\\s*\\.\\s*${PART})*`;
+const HEADER = new RegExp(`^\\s*\\[\\[?\\s*(${DOTTED})\\s*\\]\\]?\\s*(?:#.*)?$`);
+const KEY = new RegExp(`^\\s*(${DOTTED})\\s*=`);
+const VALUE = /^\s*("((?:[^"\\]|\\.)*)"|'([^']*)'|[^#\s]*)/;
+const ESCAPES = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r", '"': '"', "\\": "\\" };
+
+// A basic string's escapes decoded, so an escaped letter in a key or table name reads as that letter (#1111).
+const decodeEscapes = (text) => text.replace(/\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)/g, (raw, c) => {
+  if (c.length === 1) return ESCAPES[c] ?? raw;
+  const point = parseInt(c.slice(1), 16);
+  return point <= 0x10ffff && (point < 0xd800 || point > 0xdfff) ? String.fromCodePoint(point) : raw;
+});
+
+/** The parts of a dotted TOML name, each unquoted and decoded. */
+function nameParts(dotted) {
+  return [...dotted.matchAll(new RegExp(PART, "g"))].map(([p]) => {
+    if (p.startsWith('"')) return decodeEscapes(p.slice(1, -1));
+    return p.startsWith("'") ? p.slice(1, -1) : p;
+  });
+}
+
+// Each line of a TOML file with the [section] it sits in, its key's parts and a flat value. Lines end in \n or \r\n:
+// the \r is set aside before any match and kept for the output, so a Windows-saved profile reads the same (#1111).
+function tomlLines(toml) {
+  let section = "";
+  return toml.split("\n").map((line) => {
+    const bare = line.endsWith("\r") ? line.slice(0, -1) : line;
+    const eol = line.slice(bare.length);
+    const header = HEADER.exec(bare);
+    if (header) section = nameParts(header[1]).join(".");
+    const kv = header ? null : KEY.exec(bare);
+    const keyPath = kv ? nameParts(kv[1]) : undefined;
+    const value = kv ? VALUE.exec(bare.slice(kv[0].length)) : null;
+    return {
+      line, eol, section, keyPath,
+      key: keyPath?.length === 1 ? keyPath[0] : undefined,
+      value: value ? (value[2] ?? value[3] ?? value[1]) : undefined,
+    };
+  });
+}
+
+/** The [research] library or library_path values set in a TOML text, as { key: value }; empty ones left out. */
+export function personalValues(toml) {
+  const found = {};
+  for (const l of tomlLines(toml)) if (l.section === "research" && PERSONAL_KEYS.includes(l.key) && l.value) found[l.key] = l.value;
+  return found;
+}
+
+// [writing] default_voice names the owner's own voice (#1111), so a copy into a project, maybe a client's, never
+// carries it. Every spelling goes: quoted or escaped table and key names, and at the top level a dotted key or an
+// inline table.
+export const VOICE_NOTE = "default_voice: not copied from your personal profile; set it per project";
+const voiceLine = (l) => l.keyPath !== undefined && ((l.section === "writing" && l.key === "default_voice")
+  || (l.section === "" && (l.key === "default_voice" || l.keyPath[0] === "writing")));
+
+/** A profile fit for a project: [research] library and library_path, [me] input (#457) and [writing] default_voice
+ * (#1111) replaced by a comment. */
+export function stripPersonal(toml) {
+  const personal = (l) => (l.section === "research" && PERSONAL_KEYS.includes(l.key)) || (l.section === "me" && l.key === "input");
+  return tomlLines(toml)
+    .map((l) => (voiceLine(l) ? `# ${VOICE_NOTE}${l.eol}` : personal(l) ? `# ${l.key}: ${PERSONAL_NOTE}${l.eol}` : l.line))
+    .join("\n");
+}
+
+/** The personal profile's path: ~/.onrails/profile.toml, or ~/.ai-dev-workflow/ while only that exists. */
+export function personalProfilePath(home = homedir()) {
+  const now = join(home, ".onrails"), old = join(home, ".ai-dev-workflow");
+  return join(!existsSync(now) && existsSync(old) ? old : now, "profile.toml");
+}
+
+/** [research] library and library_path from the personal profile. A project's own value is ignored, with a warning. */
+export function readLibrarySetting({ home, projectDir } = {}) {
+  const path = personalProfilePath(home);
+  const values = existsSync(path) ? personalValues(readFileSync(path, "utf8")) : {};
+  const warnings = [];
+  const project = projectDir && join(projectDir, "docs", "profile.toml");
+  if (project && existsSync(project) && Object.keys(personalValues(readFileSync(project, "utf8"))).length) {
+    warnings.push(`${project} sets [research] library or library_path. Ignored: they belong in ${path} only. Delete them from the project.`);
+  }
+  return { library: values.library ?? "", library_path: values.library_path ?? "", warnings };
+}
