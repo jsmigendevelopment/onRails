@@ -8,20 +8,25 @@ import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/overlap.mjs", import.meta.url));
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
-const issue = (modules) => ({ user: { login: "owner" }, editor: null, lastEditedAt: null, body: modules === null ? "## Goal\nShare a list." : `## Goal\nShare a list.\n\n- **Modules:** ${modules}\n` });
+const issue = (modules, modulesPrefix = "- **Modules:**") => ({
+  user: { login: "owner" },
+  editor: null,
+  lastEditedAt: null,
+  body: modules === null ? "## Goal\nShare a list." : `## Goal\nShare a list.\n\n${modulesPrefix} ${modules}\n`,
+});
 const ref = (branch) => ({ ref: `refs/heads/${branch}` });
 const compare = (...files) => ({ files: files.map((filename) => ({ filename })) });
 const dispatchLanes = ["lane:a", "lane:b", "lane:c"];
 
 /** overlap.mjs for candidate 7 against `inFlight` in acme/app. `issues` maps a number to its Modules line (null: none). */
-function overlap({ issues = {}, labels = {}, inFlight = "5", lane, refs = [], compares = {}, args, api = {} } = {}) {
+function overlap({ issues = {}, labels = {}, modulesPrefix, inFlight = "5", lane, refs = [], compares = {}, args, api = {} } = {}) {
   const dir = tmp("onrails-overlap-");
   const fake = fakeGh(tmp("onrails-gh-"), { // gh outside the folder it runs in (#274)
     "repos/acme/app": { default_branch: "main", owner: { login: "owner" } },
     // The exact path: the real API answers HTTP 400 to matching-refs/heads/ with a trailing slash.
     "repos/acme/app/git/matching-refs/heads": refs.map(ref),
     ...Object.fromEntries(Object.entries(issues).map(([n, modules]) => {
-      const record = issue(modules);
+      const record = issue(modules, modulesPrefix);
       if (labels[n]) record.labels = labels[n].map((name) => ({ name }));
       return [`repos/acme/app/issues/${n}`, record];
     })),
@@ -41,6 +46,21 @@ test("AC-255-1: two issues that name the same module clash; the output names the
   assert.match(r.stderr, /#7 and #5 both name module features\/lists/);
   const nested = overlap({ issues: { 7: "src/features/lists/api", 5: "features/lists" } });
   assert.equal(nested.status, 1, "a module inside another clashes");
+});
+
+test("a ./ entry in both module lists clashes with and without --lane", unixOnly, async (t) => {
+  for (const lane of [undefined, "lane:b"]) {
+    await t.test(lane ? `with --lane ${lane}` : "without --lane", () => {
+      const r = overlap({
+        lane,
+        modulesPrefix: "Modules:",
+        issues: { 7: "api, ./", 5: "auth, ./" },
+        labels: { 7: ["lane:b"], 5: ["lane:b"] },
+      });
+      assert.equal(r.status, 1, r.error?.message || r.stderr || r.stdout);
+      assert.match(r.stderr, /#7 and #5 both name module \.\.$/m);
+    });
+  }
 });
 
 test("AC-255-1: issues on different modules both start; coordinate step 2 runs the script before every start", unixOnly, () => {
@@ -175,6 +195,7 @@ test("AC-1270-4: every off-lane claim blocks an unknown-module candidate in ever
       const context = `${lane}, Modules value ${JSON.stringify(modules)}`;
       const options = {
         lane,
+        modulesPrefix: "Modules:", // Main's parser consumes the space before a standalone ./ with this spelling.
         issues: { 7: modules, 5: "auth", 8: "billing" },
         labels: { 7: [lane], 5: [first], 8: [second] },
       };
