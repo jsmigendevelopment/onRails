@@ -75,6 +75,7 @@ export function fetchIssue({ host, slug }, n, proof) {
 const EDIT_QUERY = `query($ids: [ID!]!) {
   nodes(ids: $ids) { id ... on Comment { body lastEditedAt editor { login __typename } } }
 }`;
+const MAX_GRAPH_HEADER_BYTES = 65536;
 
 /** Edit metadata for the nodes in candidates (node ID to the body REST returned, or undefined when no body is read), only where GraphQL returns that body. */
 export function fetchEdits(host, candidates, proof) {
@@ -83,23 +84,34 @@ export function fetchEdits(host, candidates, proof) {
   let refused = 0;
   for (let offset = 0; offset < ids.length; offset += 100) {
     const input = JSON.stringify({ query: EDIT_QUERY, variables: { ids: ids.slice(offset, offset + 100) } });
+    const query = ["graphql", "--input", "-"];
+    let included = Boolean(proof);
     let raw;
     try {
-      raw = ghApi(host, ["graphql", "--input", "-", ...(proof ? ["--include"] : [])],
-        { input, headerBytes: proof ? 65536 : 0, asBytes: Boolean(proof) });
+      if (included) {
+        let response;
+        try {
+          response = graphResponse(ghApi(host, [...query, "--include"], { input, headerBytes: MAX_GRAPH_HEADER_BYTES, asBytes: true }));
+        } catch (error) {
+          if (error.code !== "ENOBUFS") throw error;
+        }
+        included = Boolean(response && response.headerBytes <= MAX_GRAPH_HEADER_BYTES);
+        if (included) raw = response.body;
+      }
+      // Oversized included output can still contain a body that fits main's body-only limit.
+      if (!included) raw = ghApi(host, query, { input });
     } catch (error) {
       if (error.code === "ENOBUFS" || error.code === "ERR_ENCODING_INVALID_ENCODED_DATA") throw error;
-      if (proof && error.stdout) {
-        const { status, body } = graphResponse(error.stdout);
+      if (included && error.stdout) {
+        const { status, headerBytes, body } = graphResponse(error.stdout);
         if (body.length > MAX_INPUT_BYTES) throw error;
-        if (error.status === 1 && error.stdout.length <= 16384 && isCloudRefusal(status, body.toString("latin1"))) refused++;
+        if (error.status === 1 && headerBytes <= 16384 && isCloudRefusal(status, body.toString("latin1"))) refused++;
       }
       // Without verified metadata the affected items keep the hostile verdict.
       continue;
     }
-    const body = proof ? graphResponse(raw).body : null;
-    if (body?.length > MAX_INPUT_BYTES) throw new Error("input too large");
-    const { data, errors } = JSON.parse(body ? utf8Decoder().decode(body) : raw);
+    if (included && raw.length > MAX_INPUT_BYTES) throw new Error("input too large");
+    const { data, errors } = JSON.parse(included ? utf8Decoder().decode(raw) : raw);
     if (Array.isArray(errors) && errors.length) continue;
     if (!Array.isArray(data?.nodes)) throw new Error("invalid edit response");
     for (const node of data.nodes) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { verifiedText } from "../../.agents/skills/ask/scripts/github-records.mjs";
@@ -214,12 +214,12 @@ const repository = { id: 2, full_name: "Acme/onRails", owner, default_branch: "m
 const byId = "repositories/2";
 const credentials = ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"];
 const post = { id: 9008, number: 8, node_id: "I_8", repository_url: api + "repos/Acme/onRails",
-  url: api + "repos/Acme/onRails/issues/8", repository, user: owner, body: "Modules: app", comments: 1 };
+  url: api + "repos/Acme/onRails/issues/8", user: owner, body: "Modules: app", comments: 1 };
 const other = { ...post, id: 9009, node_id: "I_9", number: 9, url: post.url.replace(/8$/, "9") };
 const note = { id: 81, node_id: "IC_81", body: "Hidden comment", user: owner };
 const withheld = [{ kind: "issue", id: 8, login: "acme", trust: "hostile" },
   { kind: "comment", id: 81, login: "acme", trust: "hostile" }];
-const timeline = `${path}/issues/8/timeline?per_page=100&page=`;
+const timeline = `${byId}/issues/8/timeline?per_page=100&page=`;
 const sha = "1".repeat(40), tip = [{ sha, commit: { tree: { sha } } }];
 const frame = (body, status = 200, headers = "") => `HTTP/2.0 ${status}\r\n${headers}\r\n${typeof body === "string" ? body : JSON.stringify(body)}`;
 const page = [{ event: "commented", id: note.id, node_id: note.node_id }];
@@ -227,7 +227,7 @@ const firstPage = [...page, ...Array.from({ length: 99 }, (_, i) => ({ event: "l
 const link = (url, rel = "next") => `Link: <${url}>; rel="${rel}"\r\n`;
 
 function liveGh({ record = post, notes = [note], contents = liveProfile(), graph = JSON.stringify(cloudRefusal),
-  status = 403, graphHeader = "", proof = {} } = {}) {
+  status = 403, graphHeader = "", graphSize = 0, proof = {} } = {}) {
   return (dir) => {
     const calls = {
       [`${path} --jq .owner.login`]: owner.login,
@@ -240,6 +240,7 @@ function liveGh({ record = post, notes = [note], contents = liveProfile(), graph
       [path]: frame(repository),
       [byId]: frame(repository),
       [`${path}/issues/8`]: frame(record), [`${path}/issues/9`]: frame(other),
+      [`${byId}/issues/8`]: frame(record), [`${byId}/issues/9`]: frame(other),
       [`${timeline}1`]: frame(page), [`${timeline.replace("/8/", "/9/")}1`]: frame(page),
       [`${path}/commits?per_page=1`]: frame(tip),
       [`${path}/contents/docs/profile.toml`]: frame(contents),
@@ -274,7 +275,11 @@ if (process.argv[1].endsWith("/curl")) {
 }
 const idx = args.indexOf("--hostname");
 if (idx >= 0 && args.splice(idx, 2)[1] !== "github.com") process.exit(1);
-if (args.join(" ") === "auth token") { process.stdout.write("fixture-token"); process.exit(0); }
+if (args.join(" ") === "auth token") {
+  fs.writeFileSync(process.argv[1] + ".auth", "");
+  process.stdout.write("fixture-token");
+  process.exit(0);
+}
 const include = args.includes("--include");
 if (include) args.splice(args.indexOf("--include"), 1);
 const route = args.slice(1).join(" ");
@@ -283,6 +288,7 @@ if (route === "graphql --input -") {
   fs.readFileSync(0);
   if (include) process.stdout.write(Buffer.from(${JSON.stringify(frame("", status, graphHeader))}, "latin1"));
   process.stdout.write(${JSON.stringify(graph)});
+  if (${graphSize}) process.stdout.write(Buffer.alloc(${graphSize} - ${Buffer.byteLength(graph)}, 0x20));
   process.exitCode = ${status >= 400 ? 1 : 0};
 } else if (Object.hasOwn(calls, route)) process.stdout.write(calls[route]);
 else process.exitCode = 1;
@@ -305,7 +311,7 @@ function traceOpen(options) {
   return { out, urls: readFileSync(log, "utf8").trim().split("\n") };
 }
 
-test("AC-1232-1: exact cloud refusal waives only the live opening body with mixed repository casing", unixOnly, () => {
+test("AC-1232-1: trust.mjs waives a standard REST issue body with mixed repository casing", unixOnly, () => {
   assert.deepEqual(verdict(open()), ["trusted", "hostile"]);
 });
 
@@ -314,13 +320,23 @@ test("AC-1232-2: curl receives the proof token on stdin with all four credential
   assert.deepEqual(verdict(open({}, undefined, env)), ["trusted", "hostile"]);
 });
 
+test("AC-1232-3: a set NODE_DEBUG keeps main's verdict without asking for a token", unixOnly, () => {
+  for (const NODE_DEBUG of ["", "trust-fixture"]) {
+    let auth;
+    const out = open({}, repo((work) => { auth = join(work, "../bin/gh.auth"); }), { NODE_DEBUG });
+    assert.equal(existsSync(auth), false);
+    assert.deepEqual(verdict(out), ["hostile", "hostile"]);
+    assert.equal(out.stdout, JSON.stringify(withheld, null, 2) + "\n");
+  }
+});
+
 const probe = (data, args, source) => run(data, args, { gh: liveGh(), env: { GH_HOST: "github.com" }, script(dir) {
   const file = join(dir, "probe.mjs");
   writeFileSync(file, source);
   return file;
 } });
 
-test("AC-1232-1: verifiedText in overlap reads the live candidate and in-flight opening bodies", unixOnly, () => {
+test("AC-1232-1: verifiedText in overlap accepts standard REST issues for the candidate and in-flight bodies", unixOnly, () => {
   const overlap = new URL("../../coordinate/scripts/overlap.mjs", ask);
   const out = probe({}, ["8", "--in-flight", "9", "--repo", "acme/onrails"],
     `import { main } from ${JSON.stringify(overlap.href)}; process.exitCode = main(process.argv.slice(3));`);
@@ -345,8 +361,9 @@ test("AC-1232-2 checklist 6 findings 1–2: a saved body swap and a body-shaped 
 for (const [name, options] of Object.entries({
   "checklist 1: repository first hop is a redirect": { proof: { [path]: frame("", 301, `Location: ${api + path}\r\n`) } },
   "wrong canonical repository": { proof: { [path]: frame({ full_name: "acme/another", owner }) } },
-  "wrong REST issue body": { proof: { [`${path}/issues/8`]: frame({ ...post, body: "Substituted" }) } },
-  "wrong REST issue node": { proof: { [`${path}/issues/8`]: frame({ ...post, node_id: "I_9" }) } },
+  "wrong issue repository URL": { record: { ...post, repository_url: api + "repos/another/onRails" } },
+  "wrong REST issue body": { proof: { [`${byId}/issues/8`]: frame({ ...post, body: "Substituted" }) } },
+  "wrong REST issue node": { proof: { [`${byId}/issues/8`]: frame({ ...post, node_id: "I_9" }) } },
   "non-cloud 403": { graph: '{"message":"Forbidden"}' },
   "cloud body with 502": { status: 502 },
   "checklist 6 finding 2: body-shaped comment duplicates the issue identity": { notes: [{ ...post, body: "Spoofed" }] },
@@ -375,6 +392,24 @@ test("AC-1232-2: a timeline event removed between reads shifts the page boundary
   assert.deepEqual(verdict(out), ["hostile", "hostile"]);
   assert.doesNotMatch(out.stdout, /Modules:/);
 });
+
+test("AC-1232-2: a replacement repository at the original slug cannot supply timeline pages", unixOnly, () => {
+  const namedTimeline = timeline.replace(byId, path);
+  const { out, urls } = traceOpen({ proof: {
+    [`${namedTimeline}1`]: frame([{ event: "labeled", id: 301 }]),
+    [`${timeline}1`]: frame(firstPage, 200, link(api + namedTimeline + "2")),
+    [`${timeline}2`]: frame([{ event: "transferred", id: 201 }]),
+  } });
+  assert.deepEqual(verdict(out), ["hostile", "hostile"]);
+  assert.deepEqual(urls, [path, `${byId}/issues/8`, `${timeline}1`, `${timeline}2`].map((route) => api + route));
+});
+
+for (const [name, changed] of [["type", { event: "labeled" }], ["node ID", { node_id: "IC_changed" }]]) {
+  test(`AC-1232-2: a timeline event with the same ID changes ${name} between reads`, unixOnly, () => {
+    const proof = { [`${timeline}1`]: [frame(page), frame([{ ...page[0], ...changed }])] };
+    assert.deepEqual(verdict(open({ proof })), ["hostile", "hostile"]);
+  });
+}
 
 test("AC-1232-2: a replacement repository at the original slug cannot supply the profile proof", unixOnly, () => {
   const replacement = { ...repository, id: 3 };
@@ -410,6 +445,15 @@ for (const partial of [false, true]) test(`AC-1232-3 checklist 4: ${partial ? "p
   }
 });
 
+test("AC-1232-3: a GraphQL body at main's 64 MiB limit gives main's output with large headers", unixOnly, () => {
+  const graph = JSON.stringify({ data: { nodes: [{ id: post.node_id, body: post.body, lastEditedAt: null, editor: null }, null] } });
+  const graphHeader = "X-Padding: ".padEnd(65536, "x") + "\r\n";
+  const out = open({ graph, status: 200, graphHeader, graphSize: 64 * 1024 * 1024, contents: profile("") });
+  assert.deepEqual(verdict(out), ["trusted", "hostile"]);
+  const [issue, comment] = withheld;
+  assert.equal(out.stdout, JSON.stringify([{ ...issue, trust: "trusted", body: post.body }, comment], null, 2) + "\n");
+});
+
 test("AC-1232-2 checklist 7: a committed origin/HEAD opt-in stays withheld after the remote default branch revokes it", unixOnly, () => {
   const setup = repo((work) => {
     mkdirSync(join(work, "docs"));
@@ -424,7 +468,7 @@ test("AC-1232-2 checklist 7: a committed origin/HEAD opt-in stays withheld after
       cwd: work, encoding: "utf8", env: safeEnv(),
     });
     assert.equal(committed.status, 0, committed.stderr);
-    assert.equal(committed.stdout, readFileSync(join(work, "docs/profile.toml"), "utf8"));
+    assert.equal(committed.stdout, optedIn);
   });
   const outside = { id: 82, node_id: "IC_82", user: { login: "stranger", type: "User" }, body: "Outside comment" };
   const options = { record: { ...post, comments: 2 }, notes: [note, outside],

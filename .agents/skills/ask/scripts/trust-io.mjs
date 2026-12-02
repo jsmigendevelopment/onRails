@@ -52,9 +52,9 @@ export function graphResponse(raw) {
     const line = raw.toString("latin1", start, newline);
     const status = Number(/^HTTP\/\d(?:\.\d)? ([1-5]\d\d)(?: [^\r]*)?\r?$/.exec(line)?.[1]);
     start = end + separator.length;
-    if (!(status >= 100 && status < 200)) return { status, body: raw.subarray(start) };
+    if (!(status >= 100 && status < 200)) return { status, headerBytes: start, body: raw.subarray(start) };
   }
-  return { body: raw };
+  return { headerBytes: 0, body: raw };
 }
 
 // Git's path output uses an LF terminator. Spaces and other path characters before it are significant.

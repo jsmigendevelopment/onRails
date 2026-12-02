@@ -19,7 +19,7 @@ function httpResponse(raw) {
 export function issueIdentity(record, target) {
   const { host, slug, number } = target;
   if (!sameRepository(target, { host, full_name: slug }) || !positiveId(record.number) || String(record.number) !== String(number) ||
-      !positiveId(record.id) || !nodeId(record.node_id) || !positiveId(record.repository?.id) ||
+      !positiveId(record.id) || !nodeId(record.node_id) ||
       record.pull_request != null || record.head != null ||
       typeof record.body !== "string" || !record.body.isWellFormed()) return null;
   const root = `${apiRoot(host)}repos/`;
@@ -28,7 +28,7 @@ export function issueIdentity(record, target) {
   const { user } = record;
   if (!scoped(record.url, `/issues/${number}`) || !scoped(record.repository_url, "") ||
       !positiveId(user?.id) || !nodeId(user.node_id) || typeof user.login !== "string" || !["User", "Bot", "Organization"].includes(user.type)) return null;
-  return JSON.stringify([record.repository.id, record.id, record.node_id, record.body, record.comments, user.id, user.node_id, user.login,
+  return JSON.stringify([record.id, record.node_id, record.body, record.comments, user.id, user.node_id, user.login,
     user.type, user.is_bot, user.__typename, record.performed_via_github_app?.id]);
 }
 
@@ -49,8 +49,8 @@ function pageLinks(headers, url, alias, page) {
   return pages;
 }
 
-function timelineIds(read, root, repo, number, repositoryId) {
-  const route = `${repo}/issues/${number}/timeline`;
+function timelineEvents(read, root, repo, number, byId) {
+  const route = `${byId}/issues/${number}/timeline`;
   const seen = new Set();
   const ordered = [];
   let last;
@@ -65,9 +65,9 @@ function timelineIds(read, root, repo, number, repositoryId) {
       const ids = [key, ...(positiveId(entry.id) && nodeId(entry.node_id) ? [entry.node_id] : [])];
       if (key === null || ids.some((id) => seen.has(id))) return null;
       for (const id of ids) seen.add(id);
-      ordered.push(key);
+      ordered.push(JSON.stringify([key, entry.id, entry.node_id, entry.event]));
     }
-    const links = pageLinks(headers, `${root}${route}`.toLowerCase(), `${root}repositories/${repositoryId}/issues/${number}/timeline`, page);
+    const links = pageLinks(headers, `${root}${route}`, `${root}${repo}/issues/${number}/timeline`.toLowerCase(), page);
     if (links.last !== undefined && last !== undefined && links.last !== last) return null;
     last ??= links.last;
     if (links.next === undefined) return last === undefined || last === page ? ordered : null;
@@ -77,11 +77,11 @@ function timelineIds(read, root, repo, number, repositoryId) {
 }
 
 export function issueBodyWaiver(record, target, owner) {
+  if (process.env.NODE_DEBUG !== undefined) return false;
   try {
     const { host, slug, number } = target;
     const identity = issueIdentity(record, target);
     if (!identity) return false;
-    const repositoryId = record.repository.id;
     const root = apiRoot(host);
     const repo = `repos/${slug}`;
     const deadline = Date.now() + 10000;
@@ -103,16 +103,17 @@ export function issueBodyWaiver(record, target, owner) {
       return { headers: response.headers, json: JSON.parse(response.body) };
     };
     const { json: repository } = read(repo);
+    const repositoryId = repository.id;
     if (!sameRepository(target, { full_name: repository.full_name, host, redirected: false }) ||
         repository.owner?.login?.toLowerCase() !== slug.split("/")[0].toLowerCase() ||
-        repository.owner.login.toLowerCase() !== owner.toLowerCase() || repository.id !== repositoryId) return false;
-    if (identity !== issueIdentity(read(`${repo}/issues/${number}`).json, target)) return false;
-    // Offset pages can shift while a timeline is being read.
-    const first = timelineIds(read, root, repo, number, repositoryId);
-    const second = first && timelineIds(read, root, repo, number, repositoryId);
-    if (!second || first.length !== second.length || first.some((id, i) => id !== second[i])) return false;
-    // Read the default tip on both sides of the no-ref Contents read and pin the tree to that tip.
+        repository.owner.login.toLowerCase() !== owner.toLowerCase() || !positiveId(repositoryId)) return false;
     const byId = `repositories/${repositoryId}`;
+    if (identity !== issueIdentity(read(`${byId}/issues/${number}`).json, target)) return false;
+    // Offset pages can shift while a timeline is being read.
+    const first = timelineEvents(read, root, repo, number, byId);
+    const second = first && timelineEvents(read, root, repo, number, byId);
+    if (!second || first.length !== second.length || first.some((event, i) => event !== second[i])) return false;
+    // Read the default tip on both sides of the no-ref Contents read and pin the tree to that tip.
     const tip = () => {
       const { json } = read(byId);
       if (json.id !== repositoryId || !sameRepository(target, { full_name: json.full_name, host })) return null;
