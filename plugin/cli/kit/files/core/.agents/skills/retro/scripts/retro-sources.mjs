@@ -83,15 +83,38 @@ function folderIn(root, path) {
   }
 }
 
-/** The commits on HEAD in the window, as { sha, at, subject }. Null when `dir` is not a git repo. */
-export function gitCommits(dir, w) {
-  let out;
+function readGit(dir, args) {
   try {
-    out = execFileSync("git", ["log", `--since=${new Date(w.from).toISOString()}`, `--until=${new Date(w.to).toISOString()}`, "--format=%H%x09%cI%x09%s"],
-      { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
-    return null; // Not a git repo, or no commits yet.
+    return null;
   }
+}
+
+/** The first origin tracking ref that resolves to a commit. */
+export function gitTrackingTip(dir) {
+  for (const ref of ["HEAD", "main", "master"]) {
+    const name = `refs/remotes/origin/${ref}`;
+    // rev-parse can resolve a tag with the same name when the exact tracking ref is missing.
+    if (readGit(dir, ["show-ref", "--verify", "--hash", name]) === null) continue;
+    const tip = readGit(dir, ["rev-parse", "--verify", `${name}^{commit}`, "--"]);
+    if (tip) return tip.trim();
+  }
+  return null;
+}
+
+export function gitBehind(dir, tip) {
+  const count = readGit(dir, ["rev-list", "--count", `HEAD..${tip}`, "--"]);
+  return count === null ? null : Number(count);
+}
+
+/** The commits in the window from HEAD or, with a tip, the tracking commits absent from HEAD. */
+export function gitCommits(dir, w, tip) {
+  // With an unborn HEAD, every commit on the tracking tip is absent locally.
+  const revisions = tip ? ["--ignore-missing", tip, "^HEAD"] : [];
+  const out = readGit(dir, ["log", `--since=${new Date(w.from).toISOString()}`, `--until=${new Date(w.to).toISOString()}`, "--format=%H%x09%cI%x09%s",
+    ...revisions, "--"]);
+  if (out === null) return null; // Not a git repo, or no commits yet.
   return out.split("\n").filter(Boolean).map((line) => {
     const [sha, at, ...subject] = line.split("\t");
     return { sha, at, subject: flat(subject.join("\t")) };
@@ -100,7 +123,7 @@ export function gitCommits(dir, w) {
 
 /** Every valid insights record in the window, oldest first, each with the `file` it came from. `skipped` counts the files that were not records, `unsafe` the entries left unopened (a named pipe, or a link that leaves the repo). */
 export function readInsights(dir, w) {
-  const out = { records: [], skipped: 0, unsafe: 0 };
+  const out = { records: [], reviewedPrs: new Set(), skipped: 0, unsafe: 0 };
   if (!existsSync(join(dir, "docs", "insights"))) return out;
   const root = realpathSync(dir);
   const base = folderIn(root, join(dir, "docs", "insights"));
@@ -112,8 +135,12 @@ export function readInsights(dir, w) {
       if (text === null) { out.unsafe += 1; continue; }
       let record;
       try { record = JSON.parse(text); } catch { record = null; } // not JSON: skipped
-      if (!record || validate(record).length) out.skipped += 1;
-      else if (inWindow(record.at, w)) out.records.push({ ...record, file: `docs/insights/${day.name}/${name}` });
+      if (!record || validate(record).length) {
+        out.skipped += 1;
+        continue;
+      }
+      if (record.kind === "review" && record.pr != null) out.reviewedPrs.add(record.pr);
+      if (inWindow(record.at, w)) out.records.push({ ...record, file: `docs/insights/${day.name}/${name}` });
     }
   }
   out.records.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
