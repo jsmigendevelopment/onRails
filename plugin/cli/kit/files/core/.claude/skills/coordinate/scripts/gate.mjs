@@ -5,10 +5,12 @@ import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gateEnv, runCommand } from "./gate-process.mjs";
 import { readBaseline, runTests } from "./gate-tests.mjs";
+import { check as checkStop } from "./stop-switch.mjs";
 
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const SYSTEM_TEMP = "/var/tmp";
 const LOCK_SECONDS = 30 * 60;
+const PERSON_ASKED = "--person-asked";
 const log = (line) => process.stderr.write(line + "\n");
 const inspect = (path) => lstatSync(path, { throwIfNoEntry: false });
 
@@ -144,8 +146,19 @@ async function gate(sha, lockDirectory, abort) {
 }
 
 /** Run the gate and print its final verdict. Tests pass a separate lock directory for nested runs. */
-export async function main([sha, ...extra], { lockDirectory = SYSTEM_TEMP } = {}) {
+export async function main([sha, ...args], { lockDirectory = SYSTEM_TEMP } = {}) {
   const valid = SHA.test(sha);
+  const personAsked = args.includes(PERSON_ASKED);
+  const extra = args.filter((arg) => arg !== PERSON_ASKED);
+  if (valid && !extra.length) {
+    // Before the lock and the checkout (#1345). The flag lifts only the Loop switch; the marker has no override.
+    const stop = checkStop();
+    if (stop.stopped && !(personAsked && stop.kind === "loop")) {
+      process.stdout.write(`GATE STOPPED ${sha} ${stop.reason.replace(/[\r\n]/g, " ")}\n`);
+      return 3;
+    }
+    if (stop.stopped) log(`${stop.reason}: running because the person asked (${PERSON_ASKED}).`);
+  }
   const controller = new AbortController();
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
   const interrupt = (name) => controller.abort(new Error(`interrupted by ${name}`));
