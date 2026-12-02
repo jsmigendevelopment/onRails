@@ -20,6 +20,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 ### Fixed
 
 - `push-secrets.mjs` hides two more forms of a plain variable's value in echoed tool output (Python repr of a value holding both quote kinds, and a control character as `\x01`, `\u0001`, `^A` or `\^A`), and refuses a repeated `--service`, `--region` or `--project` whose last copy has no value (#675)
+- `check-spec.mjs` refuses a `bar` figure whose bars use more than one unit, naming the units, and the sample `build-times` chart now keeps one unit (#1159)
 - The session-start hook says "defaults to confirm" only when `docs/profile.toml` sets `[defaults]`; a profile with only `[identity]` gets just the profile line (#1144)
 - The "no approvals on Full" check now also catches a bare "Ask before …", "ask first before …", "check with a person" and a wait for the person's answer, and three skill lines it found now say "Below Full" (#1138).
 - The work log refuses to append through a linked worklog file, or one that resolves to `presence.json` or outside the log folder: it warns on stderr and exits 0, so a link can no longer corrupt the presence record (#1191).
@@ -35,6 +36,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - Added standalone checks for the repository identity, profile statement and exact cloud refusal used by the proposed issue-body waiver (Part of #1232).
 - The coordinator can pass `--lane` to skip overlap checks for claims in other dispatch lanes when the candidate names its modules (#1270).
 - Coordinator dispatch labels are now `coord:a`, `coord:b`, and `coord:c`, separate from the review-risk labels (#1266).
+
+### Removed
+
+- The unused writers-waiver helper `trust-writers.mjs` and its test are gone: the waiver is not built. Cloud coordinators get issue text the dispatcher verified with `trust.mjs`, and their pull requests are trust-checked on the gate machine (decision 1232-2, #1232).
 
 ## [0.7.9] - 2026-12-02
 
