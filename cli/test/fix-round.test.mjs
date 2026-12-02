@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { closeSync, openSync, readFileSync } from "node:fs";
+import { closeSync, linkSync, openSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { test } from "node:test";
 import { spawnSync } from "./child.mjs";
-import { exists, put, read, safeEnv, tmp } from "./helpers.mjs";
+import { findCommand } from "../src/system.mjs";
+import { exists, fake, put, read, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 
 const scripts = new URL("../../.agents/skills/coordinate/scripts/", import.meta.url);
 const mainSha = "a".repeat(40);
@@ -56,19 +57,12 @@ function comparisonCommit(dir, message, source, ref = "refs/heads/main", parent)
   return sha;
 }
 
-function runComparison(dir, input) {
+function runComparison(dir, input, env = safeEnv()) {
   put(dir, "record.json", JSON.stringify(input));
-  const output = openSync(join(dir, "comparison.json"), "w");
-  try {
-    const run = spawnSync(process.execPath, [
-      join(dir, ".agents/skills/coordinate/scripts/fix-round.mjs"), "record.json",
-    ], { cwd: dir, env: safeEnv(), stdio: ["ignore", output, "inherit"], timeout: 8000 });
-    assert.ifError(run.error);
-    assert.equal(run.status, 0);
-  } finally {
-    closeSync(output);
-  }
-  return JSON.parse(read(dir, "comparison.json"));
+  const run = runRecordFile(dir, "record.json", env);
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
 }
 
 test("AC-1200-1: an inherited failure costs zero rounds and links the main repair issue", async () => {
@@ -140,6 +134,36 @@ function addUpstream(dir, mainSha) {
   return upstream;
 }
 
+test("AC-1200-1/2: a default branch switch before fetch uses the upstream HEAD from that fetch", unixOnly, () => {
+  const dir = comparisonRepo();
+  const shaA = comparisonCommit(dir, "failing main", "throw new Error('main fails');");
+  const upstream = addUpstream(dir, shaA);
+  const shaB = comparisonCommit(upstream, "passing replacement", "process.exitCode = 0;", "refs/heads/replacement", shaA);
+  const failure = { ...inherited, baseline: { ...baseline, mainSha: shaA } };
+  const old = { ...record(failure), mainSha: shaA };
+  assert.deepEqual(runComparison(dir, old), {
+    rounds: 0, failures: [{ name, action: "link-repair", repairIssue: "#1210" }],
+  });
+
+  // Switch after any discovery command would have returned and before the real local fetch starts.
+  fake(dir, "bin/git", `#!/bin/sh
+if [ "$1" = "fetch" ]; then
+  "$FIX_ROUND_GIT" -C "$FIX_ROUND_UPSTREAM" symbolic-ref HEAD refs/heads/replacement || exit 1
+fi
+exec "$FIX_ROUND_GIT" "$@"
+`);
+  const env = safeEnv({ FIX_ROUND_GIT: findCommand("git"), FIX_ROUND_UPSTREAM: upstream }, { bins: [join(dir, "bin")] });
+  assert.deepEqual(runComparison(dir, old, env), {
+    rounds: 0, failures: [{ name, action: "paired-rerun" }],
+  });
+  assert.equal(git(upstream, "rev-parse", "HEAD"), shaB);
+  assert.equal(git(upstream, "rev-parse", "refs/heads/stable"), shaA);
+  const passing = { ...baseline, source: "paired", mainSha: shaB, result: "pass", signature: undefined };
+  assert.deepEqual(runComparison(dir, { ...old, mainSha: shaB, failures: [{ ...failure, baseline: passing }] }), {
+    rounds: 1, failures: [{ name, action: "fix" }],
+  });
+});
+
 test("AC-1200-1/2: a stale local main cannot exempt a failure after the upstream default branch advances", () => {
   const dir = comparisonRepo();
   const shaA = comparisonCommit(dir, "failing main", "throw new Error('main fails');");
@@ -148,6 +172,7 @@ test("AC-1200-1/2: a stale local main cannot exempt a failure after the upstream
   git(dir, "config", "fetch.pruneTags", "true");
   git(dir, "config", "--add", "remote.origin.fetch", "+refs/heads/stable:refs/remotes/origin/also-stable");
   git(dir, "update-ref", "refs/remotes/origin/main", shaA);
+  git(dir, "update-ref", "refs/remotes/origin/stable", shaA);
   git(dir, "update-ref", "refs/remotes/origin/retired", shaA);
   git(dir, "update-ref", "refs/tags/local-only", shaA);
 
@@ -167,7 +192,8 @@ test("AC-1200-1/2: a stale local main cannot exempt a failure after the upstream
     rounds: 1, failures: [{ name, action: "fix" }],
   });
   assert.equal(git(dir, "rev-parse", "refs/heads/main"), shaA);
-  assert.equal(git(dir, "rev-parse", "refs/remotes/origin/stable"), shaB);
+  assert.equal(git(dir, "rev-parse", "refs/remotes/origin/stable"), shaA);
+  assert.equal(git(dir, "for-each-ref", "--format=%(refname)", "refs/onrails/fix-round"), "");
   assert.equal(git(dir, "for-each-ref", "--format=%(refname)", "refs/remotes/origin", "refs/tags"), [
     "refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/retired",
     "refs/remotes/origin/stable", "refs/tags/local-only",
@@ -179,15 +205,45 @@ test("AC-1200-3: a failed upstream fetch keeps a matching stale baseline inconcl
   const shaA = comparisonCommit(dir, "failing main", "throw new Error('main fails');");
   const upstream = addUpstream(dir, shaA);
   git(dir, "update-ref", "refs/remotes/origin/stable", shaA);
-  comparisonCommit(upstream, "passing upstream", "process.exitCode = 0;", "refs/heads/stable", shaA);
-  put(dir, ".git/refs/remotes/origin/stable.lock", "");
   const input = { ...record({ ...inherited, baseline: { ...baseline, mainSha: shaA } }), mainSha: shaA };
+  assert.deepEqual(runComparison(dir, input), {
+    rounds: 0, failures: [{ name, action: "link-repair", repairIssue: "#1210" }],
+  });
+  const shaB = comparisonCommit(upstream, "passing upstream", "process.exitCode = 0;", "refs/heads/stable", shaA);
+  // A ref at the namespace root makes Git reject any child ref the helper tries to fetch into.
+  git(dir, "update-ref", "refs/onrails/fix-round", shaA);
 
   assert.deepEqual(runComparison(dir, input), {
     rounds: 0, failures: [{ name, action: "paired-rerun" }],
   });
   assert.deepEqual(runComparison(dir, input), {
     rounds: 0, failures: [{ name, action: "diagnose" }],
+  });
+  const current = {
+    ...input, issue: 1201, mainSha: shaB,
+    failures: [{ ...inherited, baseline: { ...baseline, mainSha: shaB } }],
+  };
+  assert.deepEqual(runComparison(dir, current), {
+    rounds: 0, failures: [{ name, action: "paired-rerun" }],
+  });
+  assert.equal(git(dir, "rev-parse", "refs/onrails/fix-round"), shaA);
+});
+
+test("AC-1200-3: a missing upstream HEAD cannot resolve to a branch or tag named HEAD", () => {
+  const dir = comparisonRepo();
+  const sha = comparisonCommit(dir, "failing main", "throw new Error('main fails');");
+  const upstream = addUpstream(dir, sha);
+  git(upstream, "update-ref", "refs/heads/HEAD", sha);
+  git(upstream, "update-ref", "refs/tags/HEAD", sha);
+  const failure = { ...inherited, baseline: { ...baseline, mainSha: sha } };
+  const input = { ...record(failure), mainSha: sha };
+  assert.deepEqual(runComparison(dir, input), {
+    rounds: 0, failures: [{ name, action: "link-repair", repairIssue: "#1210" }],
+  });
+
+  git(upstream, "symbolic-ref", "HEAD", "refs/heads/missing");
+  assert.deepEqual(runComparison(dir, input), {
+    rounds: 0, failures: [{ name, action: "paired-rerun" }],
   });
 });
 
@@ -207,10 +263,85 @@ test("AC-1200-1: the gate catalog needs an exact test path, full name and matchi
 test("AC-1200-1: a failed default-branch SHA lookup requires a paired rerun", () => {
   const dir = comparisonRepo();
   git(dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/missing");
-  comparisonCommit(dir, "other branch", "process.exitCode = 0;");
-  assert.deepEqual(runComparison(dir, record(inherited)), {
+  const sha = comparisonCommit(dir, "other branch", "process.exitCode = 0;", "refs/heads/other");
+  const failure = { ...inherited, baseline: { ...baseline, mainSha: sha } };
+  assert.deepEqual(runComparison(dir, { ...record(failure), mainSha: sha }), {
     rounds: 0, failures: [{ name, action: "paired-rerun" }],
   });
+});
+
+function runRecordFile(dir, file, env = safeEnv()) {
+  const output = openSync(join(dir, "comparison.json"), "w");
+  const errors = openSync(join(dir, "comparison.stderr"), "w");
+  try {
+    const run = spawnSync(process.execPath, [join(dir, ".agents/skills/coordinate/scripts/fix-round.mjs"), file], {
+      cwd: dir, env, stdio: ["ignore", output, errors], timeout: 8000, killSignal: "SIGKILL",
+    });
+    return { ...run, stdout: read(dir, "comparison.json"), stderr: read(dir, "comparison.stderr") };
+  } finally {
+    closeSync(errors);
+    closeSync(output);
+  }
+}
+
+function assertRecordUsageError(dir, file) {
+  const run = runRecordFile(dir, file);
+  assert.ifError(run.error);
+  assert.equal(run.status, 2, run.stdout || run.stderr);
+  assert.equal(run.stdout, "");
+  assert.ok(run.stderr);
+  assert.ok(!exists(dir, ".onrails/fix-rounds"));
+}
+
+test("AC-1200-1: invalid UTF-8 signature bytes cannot become a matching failure", () => {
+  const dir = comparisonRepo();
+  const sha = comparisonCommit(dir, "failing main", "throw new Error('main fails');");
+  const failure = {
+    ...inherited, signature: "head byte", baseline: { ...baseline, mainSha: sha, signature: "main byte" },
+  };
+  const json = JSON.stringify({ ...record(failure), mainSha: sha });
+  const [before, afterHead] = json.split("head byte");
+  const [between, after] = afterHead.split("main byte");
+  writeFileSync(join(dir, "record.json"), Buffer.concat([
+    Buffer.from(before), Buffer.of(0xff), Buffer.from(between), Buffer.of(0xfe), Buffer.from(after),
+  ]));
+  assertRecordUsageError(dir, "record.json");
+});
+
+test("AC-1200-3: a FIFO and a link to it are rejected without waiting for a writer", unixOnly, () => {
+  const dir = comparisonRepo();
+  const fifo = spawnSync("mkfifo", ["record.fifo"], {
+    cwd: dir, env: safeEnv(), encoding: "utf8", stdio: ["ignore", "ignore", "pipe"], timeout: 2000,
+  });
+  assert.ifError(fifo.error);
+  assert.equal(fifo.status, 0, fifo.stderr);
+  symlinkSync("record.fifo", join(dir, "record.json"));
+  assertRecordUsageError(dir, "record.json");
+  assertRecordUsageError(dir, "record.fifo");
+});
+
+test("AC-1200-3: a link to a regular comparison record is rejected", unixOnly, () => {
+  const dir = comparisonRepo();
+  put(dir, "regular.json", JSON.stringify(record(inherited)));
+  symlinkSync("regular.json", join(dir, "record.json"));
+  assertRecordUsageError(dir, "record.json");
+  linkSync(join(dir, "regular.json"), join(dir, "hard.json"));
+  assertRecordUsageError(dir, "hard.json");
+});
+
+test("AC-1200-3: the record limit is 1 MiB of bytes", () => {
+  const dir = comparisonRepo();
+  const json = JSON.stringify({ ...record(), note: "é" });
+  const file = "record.json";
+  // Pad valid JSON up to the limit with whitespace and then add one byte.
+  const atLimit = json + " ".repeat(2 ** 20 - Buffer.byteLength(json));
+  put(dir, file, atLimit);
+  const run = runRecordFile(dir, file);
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), { rounds: 0, failures: [] });
+  put(dir, file, atLimit + " ");
+  assertRecordUsageError(dir, file);
 });
 
 test("AC-1200-3: inconclusive comparisons cost zero rounds and allow one paired rerun", async () => {
