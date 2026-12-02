@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { chmodSync, existsSync, mkdirSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { realSys } from "../../.agents/skills/ask/scripts/preflight-sys.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
@@ -127,14 +127,19 @@ test("/back passes origin for an SSH remote through a Windows git.cmd shim", asy
 
 test("/back preserves GIT_SSH_COMMAND for an unmarked checkout's SSH origin", async () => {
   const { root, dir, run } = fixture();
-  const bin = join(realpathSync.native(root), "bin");
-  put(bin, "git", "");
-  chmodSync(join(bin, "git"), 0o755);
+  const scratch = realpathSync.native(root);
+  const empty = join(scratch, "empty");
+  const bin = join(scratch, "bin");
+  const name = process.platform === "win32" ? "git.exe" : "git";
+  const executable = join(bin, name);
+  mkdirSync(empty);
+  put(bin, name, "");
+  chmodSync(executable, 0o755);
   const url = "git@github.com:acme/app.git";
-  const env = safeEnv({ PATH: bin, GIT_SSH_COMMAND: "fixture-ssh -F fixture-ssh-config" });
+  const env = safeEnv({ PATH: [empty, bin].join(delimiter), PATHEXT: ".EXE", GIT_SSH_COMMAND: "fixture-ssh -F fixture-ssh-config" });
   const fake = backSys({ env, answers: { ...HEALTHY, "git remote get-url origin": { ok: true, out: url } } });
-  const git = realSys({ platform: "linux", env, start(file, args, opts) {
-    assert.equal(file, join(bin, "git"));
+  const git = realSys({ env, start(file, args, opts) {
+    assert.equal(file, executable);
     assert.deepEqual(args, ["ls-remote", "--heads", url]);
     assert.notEqual(opts.cwd, dir);
     const ok = opts.env.GIT_SSH_COMMAND === env.GIT_SSH_COMMAND && opts.env.GIT_CONFIG_COUNT === undefined;

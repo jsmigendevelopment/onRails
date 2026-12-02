@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import fs, { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, symlinkSync } from "node:fs";
+import fs, { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
@@ -97,6 +97,69 @@ test("a read-only cache cannot skip probes when a limited run cannot retire the 
   assert.ok(restored.calls.includes("git rev-parse --show-toplevel"));
   const cached = await run({ flags: ["--record-local", "--if-changed", "--json"] });
   assert.equal(JSON.parse(cached.output).skipped, true);
+});
+
+test("a limited run invalidates a pass when both cache directories are read-only", {
+  skip: (process.platform === "win32" || process.getuid() === 0) && "requires unprivileged POSIX permissions",
+}, async () => {
+  const { cache, file, name, record, run } = await seeded();
+  const flags = ["--record-local", "--if-changed", "--json"];
+  assert.equal(JSON.parse((await run({ flags })).output).skipped, true);
+
+  chmodSync(file, 0o400);
+  chmodSync(cache, 0o500);
+  chmodSync(dirname(cache), 0o500);
+  try {
+    const limited = await run({ flags: ["--record-local", "--json"], bases: [] });
+    assert.equal(limited.code, 0, limited.output);
+    assert.equal(JSON.parse(limited.output).results.find(({ id }) => id === "git").status, "limited");
+    assert.equal(read(cache, name), record);
+  } finally {
+    chmodSync(dirname(cache), 0o700);
+    chmodSync(cache, 0o700);
+    chmodSync(file, 0o600);
+  }
+
+  const retried = await run({ flags });
+  assert.equal(retried.code, 0, retried.output);
+  assert.equal(JSON.parse(retried.output).skipped, undefined);
+  assert.ok(retried.calls.includes("git rev-parse --show-toplevel"));
+  assert.equal(JSON.parse((await run({ flags })).output).skipped, true);
+});
+
+test("a limited run fails when the cache and fallback state cannot be written", {
+  skip: (process.platform === "win32" || process.getuid() === 0) && "requires unprivileged POSIX permissions",
+}, async () => {
+  const { cache, file, name, record, run } = await seeded();
+  const state = join(dirname(cache), "state");
+  mkdirSync(state, { recursive: true, mode: 0o700 });
+  chmodSync(file, 0o400);
+  for (const folder of [cache, state, dirname(cache)]) chmodSync(folder, 0o500);
+  try {
+    const flags = ["--record-local"];
+    const limited = await run({ flags: [...flags, "--json"], bases: [] });
+    assert.equal(limited.code, 1, limited.output);
+    const report = JSON.parse(limited.output);
+    assert.equal(report.ok, false);
+    assert.equal(report.results.find(({ id }) => id === "git").status, "limited");
+    assert.ok(report.results.some(({ detail }) => detail.includes(file) && /delete/i.test(detail)));
+    const rendered = await run({ flags, bases: [] });
+    assert.equal(rendered.code, 1, rendered.output);
+    assert.doesNotMatch(rendered.output, /Environment: ok/);
+    assert.ok(rendered.output.includes(file));
+    assert.equal(read(cache, name), record);
+  } finally {
+    for (const folder of [dirname(cache), state, cache]) chmodSync(folder, 0o700);
+    chmodSync(file, 0o600);
+  }
+
+  rmSync(file);
+  const flags = ["--record-local", "--if-changed", "--json"];
+  const retried = await run({ flags });
+  assert.equal(retried.code, 0, retried.output);
+  assert.equal(JSON.parse(retried.output).skipped, undefined);
+  assert.ok(retried.calls.includes("git rev-parse --show-toplevel"));
+  assert.equal(JSON.parse((await run({ flags })).output).skipped, true);
 });
 
 test("a read-only child probe directory cannot reuse the checkout root's record", {

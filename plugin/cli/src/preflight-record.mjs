@@ -69,15 +69,15 @@ export function localGitProbes(sys, base) {
   };
 }
 
-function cacheFolders(home, layout, create, { platform, winAclReader, macAcls }) {
-  let parent;
+function recordFolders(home, layout, { platform, winAclReader, macAcls }, { createCache = false, prepareState = false } = {}) {
   try {
-    let dir = realpathSync.native(home);
+    const dir = realpathSync.native(home);
     if (outsideOrUnread(dir, layout) !== true) return {};
     const onrails = join(dir, ".onrails");
-    const paths = [onrails, join(onrails, "preflight")];
+    const cachePath = join(onrails, "preflight");
+    const statePath = join(onrails, "state");
     const homePaths = [...above(dir), dir];
-    const aclFolders = [...homePaths, ...paths];
+    const aclFolders = [...homePaths, onrails, cachePath, statePath];
     const readCacheAcls = () => platform === "win32" ? readWinAcls(aclFolders, winAclReader) : undefined;
     let winAcls = readCacheAcls();
     if (othersCanSwapIn(dir, { platform, winAcls })) return {};
@@ -86,29 +86,36 @@ function cacheFolders(home, layout, create, { platform, winAclReader, macAcls })
       readAcls(mac, aclFolders);
       if (homePaths.some((path) => macProblem(mac, path))) return {};
     }
-    let stat = entry(dir);
-    for (const child of paths) {
-      let next = entry(child);
-      if (!next && create && sameFolder({ dir, stat })) {
-        try { mkdirSync(child, { mode: 0o700 }); } catch (error) {
-          if (error.code !== "EEXIST") throw error;
+    const checked = (base, child, make) => {
+      try {
+        if (!sameFolder(base)) return;
+        let stat = entry(child);
+        if (!stat && make) {
+          try { mkdirSync(child, { mode: 0o700 }); } catch (error) {
+            if (error.code !== "EEXIST") throw error;
+          }
+          stat = entry(child);
+          winAcls = readCacheAcls();
         }
-        next = entry(child);
-        winAcls = readCacheAcls();
+        if (!stat) return null;
+        if (!stat.isDirectory() || realpathSync.native(child) !== child || outsideOrUnread(child, layout) !== true) return;
+        // On path-based I/O, a shared parent could redirect a record before the open.
+        if (platform === "win32" ? othersCanWrite(child, { platform, winAcls })
+          : stat.uid !== BigInt(process.getuid?.() ?? -1) || (stat.mode & 0o022n) || (mac && macProblem(mac, child))) return;
+        return { dir: child, stat };
+      } catch {
+        // Undefined means the path could not be checked, unlike a known missing directory.
+        return undefined;
       }
-      // Use only real directories and refuse paths into any checkout of this repository.
-      if (!next?.isDirectory() || realpathSync.native(child) !== child || outsideOrUnread(child, layout) !== true) break;
-      // On path-based I/O, a shared parent could redirect a record before the open.
-      if (platform === "win32" ? othersCanWrite(child, { platform, winAcls })
-        : next.uid !== BigInt(process.getuid?.() ?? -1) || (next.mode & 0o022n) || (mac && macProblem(mac, child))) break;
-      dir = child;
-      stat = next;
-      if (child === onrails) parent = { dir, stat };
-    }
-    return { parent, folder: dir === paths[1] ? { dir, stat } : null };
+    };
+    const parent = checked({ dir, stat: entry(dir) }, onrails, createCache);
+    if (!parent) return { folder: parent };
+    const folder = checked(parent, cachePath, createCache);
+    // Prepare the separate state folder before a cache pass can outlive a read-only parent.
+    const state = checked(parent, statePath, prepareState && folder !== null);
+    return { parent, folder, state };
   } catch {
-    // Missing or inaccessible storage is a cache miss.
-    return { parent };
+    return {}; // Inaccessible storage is a cache miss.
   }
 }
 
@@ -208,18 +215,28 @@ function retireLine(folder, path, name) {
     const fd = openSync(file, O_WRONLY | O_NOFOLLOW | O_NONBLOCK);
     try {
       const opened = fstatSync(fd, { bigint: true });
-      if (regular(opened) && sameEntry(opened, before) && sameEntry(entry(file), opened) && sameFolder(folder)) ftruncateSync(fd, 0);
+      if (!regular(opened) || !sameEntry(opened, before) || !sameEntry(entry(file), opened) || !sameFolder(folder)) return false;
+      ftruncateSync(fd, 0);
+      return "cleared";
     } finally {
       closeSync(fd);
     }
-    return false;
   }
+}
+
+function stateInvalidation(state, platform, name) {
+  if (state === null) return null;
+  return withFolder(state, platform, (path) => {
+    const file = join(path, name);
+    const token = entry(file) ? readLine(file) : null;
+    return sameFolder(state) ? token : "";
+  });
 }
 
 /** A short hash of what makes this sandbox this sandbox. It moves when the machine, the tool, Node, the project's install settings or its read mark change. */
 export const fingerprint = (parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 12);
 
-/** Opens the local record for this invocation. Cache I/O failure leaves preflight usable. */
+/** Opens the local record for this invocation. Write returns an error if a stale pass could not be invalidated. */
 export function localRecord(dir, { home = homedir(), platform = process.platform, winAclReader, macAcls } = {}) {
   const layout = repoLayout(dir);
   const key = layout && checkoutKey(dir);
@@ -229,7 +246,9 @@ export function localRecord(dir, { home = homedir(), platform = process.platform
   return {
     read() {
       if (!name || checkoutKey(dir) !== key) return null;
-      const { parent, folder } = cacheFolders(home, layout, false, ownership);
+      const { parent, folder, state } = recordFolders(home, layout, ownership);
+      const invalidation = stateInvalidation(state, platform, invalid);
+      if (invalidation === "") return null;
       const line = withFolder(folder, platform, (path) => {
         // A directory that cannot retire an entry is ineligible to supply a hit.
         accessSync(path, constants.W_OK);
@@ -241,6 +260,7 @@ export function localRecord(dir, { home = homedir(), platform = process.platform
       try {
         const record = JSON.parse(line);
         return record?.version === VERSION && record.gitWriteVerified === true && typeof record.environment === "string"
+          && (record.invalidation ?? null) === invalidation
           ? readRecord(record.environment) : null;
       } catch {
         return null; // A malformed or incomplete record is a cache miss.
@@ -249,26 +269,30 @@ export function localRecord(dir, { home = homedir(), platform = process.platform
     write(report) {
       const gitWriteVerified = report.results.some(({ id, status }) => id === "git" && status === "ok");
       const discard = report.ok && (!gitWriteVerified || report.results.some(({ status }) => status === "limited"));
-      const line = JSON.stringify({ version: VERSION, gitWriteVerified, environment: recordLine(report) }) + "\n";
-      try {
-        // The probes can take a while. Recheck where the cache points before writing.
-        const current = name && checkoutKey(dir) === key && repoLayout(dir);
-        if (!current) return;
-        const { parent, folder } = cacheFolders(home, current, !discard, ownership);
-        if (!discard && withFolder(folder, platform, (path) => writeLine(folder, path, name, line))) {
+      // The probes can take a while. Recheck where the cache points before writing.
+      const current = name && checkoutKey(dir) === key && repoLayout(dir);
+      if (!current) return;
+      const { parent, folder, state } = recordFolders(home, current, ownership, { createCache: !discard, prepareState: true });
+      if (!discard) {
+        // Keep state markers in place so publishing a pass cannot remove a concurrent invalidation.
+        const token = stateInvalidation(state, platform, invalid);
+        const line = JSON.stringify({ version: VERSION, gitWriteVerified, environment: recordLine(report),
+          ...(token && { invalidation: token }) }) + "\n";
+        if (withFolder(folder, platform, (path) => writeLine(folder, path, name, line))) {
           withFolder(parent, platform, (path) => retireLine(parent, path, invalid));
           return;
         }
-        if (!discard && report.ok) return;
-        if (withFolder(folder, platform, (path) => retireLine(folder, path, name))) return;
-        // The parent can still invalidate an old pass when the record and its folder are read-only.
-        const marked = withFolder(parent, platform, (path) => writeLine(parent, path, invalid, "invalid\n"));
-        if (folder || (parent && !marked)) {
-          report.warnings.push("Could not remove the previous local preflight record. Check permissions for ~/.onrails/preflight.");
-        }
-      } catch {
-        // Local storage is optional. The probe has already reported its result.
+        if (report.ok) return;
       }
+      if (folder === null) return;
+      const retired = withFolder(folder, platform, (path) => retireLine(folder, path, name));
+      if (retired === true) return;
+      // Either marker prevents reuse after the cache permissions return.
+      if (!retired && !withFolder(parent, platform, (path) => writeLine(parent, path, invalid, "invalid\n"))
+        && !withFolder(state, platform, (path) => writeLine(state, path, invalid, randomBytes(16).toString("hex")))) {
+        return `Could not invalidate the previous local preflight record. Delete ${join(home, ".onrails", "preflight", name)} before retrying.`;
+      }
+      report.warnings.push("Could not remove the previous local preflight record. Check permissions for ~/.onrails/preflight.");
     },
   };
 }

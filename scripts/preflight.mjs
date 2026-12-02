@@ -267,7 +267,11 @@ export async function main(argv, { sys = realSys(), log = console.log, bases } =
     }
   }
   const report = await probe(dir, sys, given, { bases, recordLocal });
-  if (local) local.write(report);
+  const recordError = local?.write(report);
+  if (recordError) {
+    report.ok = false;
+    report.results.push({ id: "local-record", label: "Local preflight record", status: "fix", detail: recordError, ladder: [] });
+  }
   log(flags.has("--json") ? JSON.stringify(report, null, 2) : render(report));
   if (flags.has("--record")) {
     if (state === null) flags.has("--json") || log("No docs/state.md yet: not recorded. Run it with --record again once the state file exists.");
