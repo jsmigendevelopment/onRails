@@ -47,12 +47,17 @@ cli/README.md linguist-generated
 .agents/skills/research/scripts/check-research.mjs linguist-generated
 .agents/skills/research/scripts/command-for.mjs linguist-generated
 .agents/skills/research/scripts/research-library.mjs linguist-generated
+.agents/skills/research/scripts/prose-toml.mjs linguist-generated
+.agents/skills/research/scripts/research-destination.mjs linguist-generated
+.agents/skills/research/scripts/research-profile.mjs linguist-generated
 .agents/skills/retro/scripts/insights-record.mjs linguist-generated
 .agents/skills/update/scripts/latest.mjs linguist-generated
 .agents/skills/update/scripts/latest-report.mjs linguist-generated
 .agents/skills/writing-for-people/scripts/automation-level.mjs linguist-generated
 .agents/skills/writing-for-people/scripts/command-for.mjs linguist-generated
 .agents/skills/writing-for-people/scripts/research-library.mjs linguist-generated
+.agents/skills/writing-for-people/scripts/research-destination.mjs linguist-generated
+.agents/skills/writing-for-people/scripts/research-profile.mjs linguist-generated
 cli/src/check-research.mjs linguist-generated
 cli/src/automation-level.mjs linguist-generated
 cli/src/command-for.mjs linguist-generated
@@ -83,7 +88,11 @@ cli/src/procs-sys.mjs linguist-generated
 cli/src/procs-winacl.mjs linguist-generated
 cli/src/procs.mjs linguist-generated
 cli/src/research-library.mjs linguist-generated
+cli/src/prose-toml.mjs linguist-generated
+cli/src/research-destination.mjs linguist-generated
+cli/src/research-profile.mjs linguist-generated
 scripts/command-for.mjs linguist-generated
+scripts/prose-toml.mjs linguist-generated
 stacks/astro/scripts/check-install-scripts.ts linguist-generated
 stacks/astro/scripts/check-suspicious.ts linguist-generated
 stacks/astro/scripts/suspicious/*.ts linguist-generated
@@ -96,6 +105,9 @@ templates/research-library/schemas/provenance.schema.json linguist-generated
 templates/research-library/scripts/check-research.mjs linguist-generated
 templates/research-library/scripts/command-for.mjs linguist-generated
 templates/research-library/scripts/research-library.mjs linguist-generated
+templates/research-library/scripts/prose-toml.mjs linguist-generated
+templates/research-library/scripts/research-destination.mjs linguist-generated
+templates/research-library/scripts/research-profile.mjs linguist-generated
 # Insights records, written only by insights.mjs and mark-check.mjs (#332). A records pull request's review is
 # `insights.mjs land --verify`, which also caps each file's size (decision 332-2). Only a record's own path counts as
 # generated: any other file under docs/insights/ counts toward the size, and the merge gate fails it (#408).
