@@ -8,7 +8,11 @@ The stages run in this order. Each ends on its **Done when**.
 
 ## 1. Research
 
+Run `research-path.mjs <project dir> [<library checkout>]` before writing. Use the returned folder for new research and the manifest for private research. The project-folder instruction below applies in repo mode. In private mode use the research skill to write or reuse the dossier and keep the outline local in the verified library checkout, with its research field relative to that checkout.
+
 Do the skill's steps 1 to 3 for the whole post: the reader and their job, the voice, and the claim list. Reuse a current `research` dossier, or write one in `docs/research/`: the leads you weighed, the order of the sections and why, and what readers of similar posts used or questioned. Turn the claim list into the evidence list in `templates/post-outline.md`: one row per claim, with its allowed wording, label, source passage, version or date and limit. A post that claims an outcome gets a fresh run of that outcome, or says it has none.
+
+For private work, the dossier in the verified library checkout satisfies the research file check below.
 
 **Done when** the research file exists in the project, the strongest claim has a source, and every gap has narrower wording or a row in the open list.
 
@@ -18,7 +22,7 @@ Copy `templates/post-outline.md` and fill it: the promise, two or three title an
 - **Below Full,** the person approves the opener: show them the pairs, with your pick first, as a ⏳ decision through `ask`. Below Full, write `approved_by: person` only after they say yes, with the revision they saw. Your own pick, or a brief that only describes the post, is not their approval.
 - **On Full,** take your pick, write `approved_by: AI pick, not reviewed`, and list the opener in the next batched FYI.
 
-Then run `node .agents/skills/writing-for-people/scripts/check-outline.mjs ready <outline>` from the project root, before any section is assigned. It names each missing field, a research file that is missing or outside the project, and, below Full, an AI pick that still needs the person's approval.
+Then run `node .agents/skills/writing-for-people/scripts/check-outline.mjs ready <outline>` from the project root, before any section is assigned. It names each missing field, a research file that is missing or outside the project, and, below Full, an AI pick that still needs the person's approval. For private work, add `--library-checkout <verified checkout>` to `ready` and keep the outline and dossier out of the project. Use public sources in project briefs. Keep private FYIs to the plain recommendation. Keep the library name, paths and links in the library workflow.
 
 **Done when** `check-outline.mjs ready` exits 0 on the outline revision the briefs will cite.
 

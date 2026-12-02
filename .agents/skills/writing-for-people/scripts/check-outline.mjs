@@ -1,6 +1,6 @@
 // The outline gate for a long post (#1114, from #1107): no section is assigned before the outline names its research
 // and holds an approved opener, and the assembled post opens with exactly the approved words.
-//   node .agents/skills/writing-for-people/scripts/check-outline.mjs ready <outline.md>
+//   node .agents/skills/writing-for-people/scripts/check-outline.mjs ready <outline.md> [--library-checkout <dir>]
 //   node .agents/skills/writing-for-people/scripts/check-outline.mjs opener <outline.md> <post.md>
 // Run from the project root: the research path is read from there, and so is the automation level in docs/stack.md.
 // ready prints each problem on its own line; opener prints the removed words with "-" and the added words with "+".
@@ -9,11 +9,12 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { researchFolder } from "../../research/scripts/research-path.mjs";
 import { automationLevel } from "./automation-level.mjs";
 import { FIELDS, postOpening, readOutline, textLines } from "./outline-read.mjs";
 import { printable } from "./prose-rules.mjs";
 
-const USAGE = "Usage: check-outline.mjs ready <outline.md> | opener <outline.md> <post.md>";
+const USAGE = "Usage: check-outline.mjs ready <outline.md> [--library-checkout <dir>] | opener <outline.md> <post.md>";
 export const AI_PICK = "AI pick, not reviewed";
 export const FRESH = `ask for a fresh decision on the opener: below Full, the person makes it; on Full, pick again, record "${AI_PICK}" and put it in the FYI`;
 const MOST_WORDS = 60;
@@ -122,12 +123,20 @@ function readStack(root) {
 }
 
 function main(argv) {
-  const [mode, ...files] = argv;
+  const [mode, ...args] = argv;
+  const privateReady = mode === "ready" && args.length === 3 && args[1] === "--library-checkout";
+  const files = privateReady ? args.slice(0, 1) : args;
   const want = mode === "ready" ? 1 : mode === "opener" ? 2 : 0;
   if (want === 0) throw new UsageError("name a mode: ready or opener");
   if (files.length !== want) throw new UsageError(`${mode} takes ${want === 1 ? "one file" : "two files"}`);
   const root = process.cwd();
-  const result = mode === "ready" ? readyLines(readInput(files[0]), { root, stack: readStack(root) }) : openerLines(readInput(files[0]), readInput(files[1]));
+  let researchRoot = root;
+  if (privateReady) {
+    const dest = researchFolder(root, args[2]);
+    if (dest.location !== "private") throw new UsageError(dest.setup ?? "Set private research mode before using a library checkout.");
+    researchRoot = dest.folder;
+  }
+  const result = mode === "ready" ? readyLines(readInput(files[0]), { root: researchRoot, stack: readStack(root) }) : openerLines(readInput(files[0]), readInput(files[1]));
   for (const line of result.lines) console.log(printable(line));
   return result.ok ? 0 : 1;
 }

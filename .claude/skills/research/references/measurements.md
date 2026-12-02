@@ -2,6 +2,8 @@
 
 Load this when a dossier rests on numbers you produce yourself: speed, size, cost per request, memory. A number nobody can rerun is an anecdote.
 
+Run `research-path.mjs` before writing the manifest, runs or summaries. Use paths inside its returned folder.
+
 ## The store
 
 Set `"stores": ["measurements"]` in `provenance.json` (with `"desk"` too when the dossier also reads sources). In `private` mode use the library schema and write `runs/` under the resolved data path and `summaries/` under the store. In repo mode use this layout:
