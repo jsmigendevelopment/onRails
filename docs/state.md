@@ -1,6 +1,6 @@
 # State
 
-Updated 2026-12-02. Main head 659ebe9a (read `git log origin/main` for the live head).
+Updated 2026-12-02. Main head ecf8731f (read `git log origin/main` for the live head).
 
 - **Automation:** Full (`docs/stack.md`). No GitHub Actions in the merge loop: checks run from the session (decision 27). Releases run only on the owner's go.
 - **Releases:** 0.7.9 is tagged. Publishing waits on the owner. Small 0.7.x releases go out once or twice a day, on the owner's go only.
@@ -13,10 +13,10 @@ Updated 2026-12-02. Main head 659ebe9a (read `git log origin/main` for the live 
 - **Blocker:** Codex is signed out on the build box (token revoked, 2026-12-02 13:52 UTC). Until it's signed in again, Claude agents build and review.
 
 ## Recent merges (PR, issue; read `git log origin/main` for the full list)
-- #1300 (#1266), #1287 (#1270), #1290 (part 1 of #1232), #1274 (#1273), #1305 (#1289), #1320 (#1143), #1317 (#1315), #1328 (#1325), #1331 (#1234), #1337 (#1326), #1327 (#1133), #1339 (#1265), #1343 (#1306, 659ebe9a).
+- #1300 (#1266), #1287 (#1270), #1290 (part 1 of #1232), #1274 (#1273), #1305 (#1289), #1320 (#1143), #1317 (#1315), #1328 (#1325), #1331 (#1234), #1337 (#1326), #1327 (#1133), #1339 (#1265), #1343 (#1306), #1357 (#1255, ecf8731f).
 
 ## Open pull requests
-- #1316 (#1154, round 3), #1334 (#1138), #1341 (#1128), #950 (the 0.9.0 release, held).
+- #1316 (#1154, round 3), #1334 (#1138), #1341 (#1128), #1347 (this refresh), #1361 (#1346), #950 (the 0.9.0 release, held).
 
 ## Parked
 - #1232: cloud-session coordinators need GraphQL for the trust checks, which cloud sessions refuse. Waits on the owner.
