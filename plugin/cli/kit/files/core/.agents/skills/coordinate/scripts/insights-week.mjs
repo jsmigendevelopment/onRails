@@ -13,7 +13,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SIZE_LIMIT, validate } from "./insights-record.mjs";
+import { SIZE_LIMIT, supersededReviews, validate } from "./insights-record.mjs";
 
 const USAGE = "usage: insights-week.mjs [--week [<yyyy-Www>]] [--skip <yyyy-Www>] [dir]";
 const REASONS = ["size", "review-must", "checks", "infra", "process"];
@@ -69,7 +69,7 @@ function readRecords(root, start, end) {
 }
 
 /** Why a record sent work back: its send_back, or checks for the local gate's red run (decision 380-1). */
-const reason = (r) => r.send_back ?? (r.kind === "check" && r.state === "failure" ? "checks" : undefined);
+const sendBackReason = (r) => r.send_back ?? (r.kind === "check" && r.state === "failure" ? "checks" : undefined);
 const ends = (r) => r.kind === "job" && r.outcome !== "started" && r.outcome !== "pr-opened";
 const isUnknown = (r) => r.model === "unknown" || r.effort === "unknown";
 const who = (r) => `${r.model} · ${r.effort}`;
@@ -96,6 +96,7 @@ function runs(week) {
 }
 
 function sendBacks(ctx) {
+  const { reason } = ctx;
   const builds = ctx.week.filter((r) => ends(r) && r.job === "build");
   const rows = new Map();
   const at = (model, effort) => {
@@ -127,7 +128,7 @@ const sizeOf = (week, pr) => week.filter((r) => r.pr === pr && r.lines !== undef
 
 function sizes(ctx) {
   const prs = [...new Set(ctx.week.filter((r) => r.pr != null).map((r) => r.pr))];
-  const back = new Set(ctx.week.filter((r) => reason(r) && r.pr != null).map((r) => r.pr));
+  const back = new Set(ctx.week.filter((r) => ctx.reason(r) && r.pr != null).map((r) => r.pr));
   const big = [...new Set(ctx.week.filter((r) => r.send_back === "size" && r.pr != null).map((r) => r.pr))].sort((a, b) => a - b);
   const counted = new Map(prs.map((pr) => [pr, sizeOf(ctx.week, pr)]));
   const known = [...counted.values()].some((n) => n !== undefined);
@@ -155,8 +156,8 @@ function fixedIt(ctx, b) {
   const next = ctx.builds.find((n) => n.issue === b.issue && Date.parse(n.at) > Date.parse(b.at)
     && (who(n) !== who(b) || isUnknown(b) || isUnknown(n)));
   if (next && (isUnknown(b) || isUnknown(next))) return "unknown";
-  const last = ctx.all.filter((r) => ctx.issueOf(r) === b.issue && Date.parse(r.at) > Date.parse(b.at)
-    && (!next || Date.parse(r.at) < Date.parse(next.at)) && (FAILURES.has(reason(r)) || passed(r))).at(-1);
+  const last = ctx.all.filter((r) => !ctx.superseded.has(r) && ctx.issueOf(r) === b.issue && Date.parse(r.at) > Date.parse(b.at)
+    && (!next || Date.parse(r.at) < Date.parse(next.at)) && (FAILURES.has(ctx.reason(r)) || passed(r))).at(-1);
   return !last ? "unknown" : passed(last) ? "yes" : "no";
 }
 
@@ -165,7 +166,7 @@ function escalations(ctx) {
   const rows = [];
   for (const b of ctx.week.filter((r) => ends(r) && r.job === "build" && r.issue != null)) {
     const prev = ctx.builds.filter((p) => p.issue === b.issue && Date.parse(p.at) < Date.parse(b.at)).at(-1);
-    const failed = prev && ctx.all.some((s) => FAILURES.has(reason(s)) && ctx.issueOf(s) === b.issue
+    const failed = prev && ctx.all.some((s) => FAILURES.has(ctx.reason(s)) && ctx.issueOf(s) === b.issue
       && Date.parse(s.at) >= Date.parse(prev.at) && Date.parse(s.at) < Date.parse(b.at));
     if (!failed) continue;
     const escalated = isUnknown(prev) || isUnknown(b) ? "unknown" : who(prev) === who(b) ? "no" : "yes";
@@ -190,7 +191,9 @@ function weeklyReport(records, skipped, label, start) {
   const issueOf = (r) => r.issue ?? prIssue.get(r.pr) ?? null;
   const lastBuild = (s) => builds.filter((b) => Date.parse(b.at) <= Date.parse(s.at)
     && ((s.pr != null && b.pr === s.pr) || (issueOf(s) != null && b.issue === issueOf(s)))).at(-1);
-  const ctx = { all: records, week, builds, issueOf, lastBuild };
+  const superseded = supersededReviews(records);
+  const reason = (r) => superseded.has(r) ? undefined : sendBackReason(r);
+  const ctx = { all: records, week, builds, issueOf, lastBuild, reason, superseded };
   const day = (ms) => new Date(ms).toISOString().slice(0, 10);
   const skip = skipped ? ` ${skipped} ${skipped === 1 ? "file" : "files"} skipped: not a valid record.` : "";
   return [`# Weekly report · ${label}`, "", `${day(start)} to ${day(end - DAY)} (UTC). ${week.length} records this week.${skip}`, "",

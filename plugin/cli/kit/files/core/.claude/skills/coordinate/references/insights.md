@@ -51,7 +51,9 @@ Numbers (#411):
 | `gate` | **pass**, **issues_done**, **hours_to_ready** |
 | `note` | **kind_of** (`went-right`, `went-wrong`, `look-again`), **belongs** (`project`, `kit`, `tool`), **text**, links (record file names; required unless `went-right`) |
 
-Normal-lane review records carry a `findings` array in comment order. Each entry follows the format in `pr-review`, "Normal-lane merge rule". The writer and readers validate every entry when the field is present. Earlier records without the field still parse. Use `check-review --sha <sha>` with the full verdict comment on stdin to require the field and match the entries to the numbered verdict findings on that head.
+Normal-lane review records carry a `findings` array. Each entry's `number` matches its numbered finding in the verdict. An older entry without a number uses its one-based position. Use `check-review --sha <sha>` with the full verdict comment on stdin to check that each finding outside Markdown code fences has one matching entry.
+
+`return-review --pr <n> --sha <sha>` reads the exact trusted comment the coordinator is returning. It writes a `review-return` record with the PR, head and SHA-256 IDs of the superseded code review records. The weekly report skips their send-backs. Carry uses the active reviews and jobs for that head. The original records stay in the run log. Harvest can run before or after the return.
 
 ## Stops, waits and asks (#334)
 

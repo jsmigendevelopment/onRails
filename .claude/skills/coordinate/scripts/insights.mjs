@@ -29,6 +29,7 @@
 // Before acting on a normal-lane verdict (#1177):
 //   check-review --sha <sha>   reads the trusted verdict comment from stdin, checks its findings and exact head.
 //       Exit 1 returns the verdict to the reviewer. Exit 2 is a usage error.
+//   return-review --pr <n> --sha <sha>   reads the returned trusted verdict, then marks its exact records superseded.
 //
 // The merge step's records (#333), after a harvest, in the same checkout:
 //   has-records --pr <n> --sha <sha>   exit 0 when docs/insights/ holds a job, a check and a review record whose pr
@@ -50,9 +51,9 @@ import { join } from "node:path";
 import { gh, pages } from "./agent-files.mjs";
 import { carry, heldRecords, kindsAt, save } from "./insights-carry.mjs";
 import { CAP, LAND_USAGE, canonical, checkoutAt, land, ownAccount, parseLand, recordProblem } from "./insights-land.mjs";
-import { ASK_FILE, KINDS, LINE_START, VERSION, coerce, dayFolder, fileName, parseLine, runLine, toLine, validate, writeProblems } from "./insights-record.mjs";
+import { ASK_FILE, KINDS, LINE_START, VERSION, codeReviewRecord, coerce, dayFolder, fileName, parseLine, reviewRecordId, runLine, supersededReviews, toLine, validate, writeProblems } from "./insights-record.mjs";
 
-const USAGE = "usage: insights.mjs write|line <kind> key=value ... | harvest --pr <n> --repo <owner>/<name> | land [--now] [--repo <owner>/<name>] | land --verify <pr> [--repo <owner>/<name>] | has-records --pr <n> --sha <sha> | has-records --issue <n> --sha <sha> | check-review --sha <sha> < <verdict file> | carry --pr <n> --from <sha> --to <sha>";
+const USAGE = "usage: insights.mjs write|line <kind> key=value ... | harvest --pr <n> --repo <owner>/<name> | land [--now] [--repo <owner>/<name>] | land --verify <pr> [--repo <owner>/<name>] | has-records --pr <n> --sha <sha> | has-records --issue <n> --sha <sha> | check-review --sha <sha> < <verdict file> | return-review --pr <n> --sha <sha> < <verdict file> | carry --pr <n> --from <sha> --to <sha>";
 // [^\r\n], not ".": a dot stops at U+2028 and U+2029, so a valid line holding one was skipped without a word (#424).
 const LINE = /<!-- onrails-insights ([^\r\n]*?) -->/g;
 
@@ -233,6 +234,63 @@ function checkProblem(body, record) {
   return record.state === state ? null : `Checks: ${verdict[1]} doesn't match the record's state ${record.state}`;
 }
 
+/** Markdown evidence can quote an entire numbered finding or record. */
+function outsideCodeFences(body) {
+  const lines = [];
+  const listIndents = [];
+  const fenceLine = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)$/;
+  let fence;
+  for (const line of body.split(/\r?\n/)) {
+    const indent = /^ */.exec(line)[0].length;
+    if (fence && (indent >= fence.indent || !line.trim())) {
+      const [, marker, rest] = fenceLine.exec(line.slice(fence.indent)) ?? [];
+      if (marker?.[0] === fence.marker[0] && marker.length >= fence.marker.length && /^[ \t]*$/.test(rest)) fence = undefined;
+      continue;
+    }
+    // A fence inside a list item ends when the next nonblank line leaves the item.
+    fence = undefined;
+    if (line.trim()) while (listIndents.at(-1) > indent) listIndents.pop();
+    const item = /^ {0,3}(?:[-+*]|\d{1,9}[.)]) {1,4}(?=\S)/.exec(line)?.[0];
+    if (item) listIndents.push(item.length);
+    const contentIndent = listIndents.at(-1) ?? 0;
+    const [, marker, rest] = fenceLine.exec(line.slice(contentIndent)) ?? [];
+    if (marker && (marker[0] === "~" || !rest.includes("`"))) fence = { marker, indent: contentIndent };
+    else lines.push(line);
+  }
+  return lines.join("\n");
+}
+
+/** Match each written finding to exactly one evidence record with the same number. */
+function findingProblems(body, findings) {
+  const errors = [];
+  const summaries = new Map();
+  const entries = new Map();
+  const evidence = new Map();
+  for (const [, number, severity] of body.matchAll(/^ {0,3}(\d{1,9})[.)][ \t]+\*\*(must fix|nice to have):?\*\*/gim)) {
+    const n = Number(number);
+    if (summaries.has(n)) errors.push(`finding ${n}: duplicates a finding number in the verdict`);
+    else summaries.set(n, severity.toLowerCase());
+  }
+  for (const [index, finding] of findings.entries()) {
+    const n = finding.number ?? index + 1;
+    if (entries.has(n)) errors.push(`finding ${n}: duplicates a finding number in the review record`);
+    else entries.set(n, finding.severity);
+    if (finding.severity !== "must fix") continue;
+    const { category, stop, location, expected, actual, evidence: proof } = finding;
+    const key = JSON.stringify([stop ?? category, location, expected.trim(), actual.trim(), proof.trim()]);
+    if (evidence.has(key)) errors.push(`finding ${n}: evidence record duplicates finding ${evidence.get(key)}`);
+    else evidence.set(key, n);
+  }
+  for (const [n, severity] of summaries) {
+    if (!entries.has(n)) errors.push(`finding ${n}: missing from the review record`);
+    else if (entries.get(n) !== severity) errors.push(`finding ${n}: the numbered finding and review record must match in severity`);
+  }
+  for (const n of entries.keys()) {
+    if (!summaries.has(n)) errors.push(`finding ${n}: review record has no numbered finding`);
+  }
+  return errors;
+}
+
 /** Why a normal-lane verdict and its review record disagree, or null. */
 function reviewCommentProblem(body, record) {
   const first = body.split(/\r?\n/, 1)[0];
@@ -240,15 +298,7 @@ function reviewCommentProblem(body, record) {
   if (!verdict || verdict[1] !== record.sha) return "the Code review: line must name the reviewed head";
   const result = first.startsWith("Code review: approve ") ? "pass" : "changes";
   if (result !== record.verdict) return "the Code review: line and review record disagree";
-  const summaries = [...body.matchAll(/^(\d+)\. \*\*(must fix|nice to have)\*\*(?:[ \t]|$)/gm)];
-  for (const [index, finding] of record.findings.entries()) {
-    const summary = summaries[index];
-    if (summary?.[1] !== String(index + 1) || summary[2] !== finding.severity) {
-      return `finding ${index + 1}: the numbered finding and review record must match`;
-    }
-  }
-  if (summaries.length > record.findings.length) return `finding ${record.findings.length + 1}: missing from the review record`;
-  return null;
+  return findingProblems(outsideCodeFences(body), record.findings).join("; ") || null;
 }
 
 function checkReview(args) {
@@ -259,7 +309,7 @@ function checkReview(args) {
   const body = readFileSync(0, "utf8");
   let reviews;
   try {
-    reviews = [...body.matchAll(LINE)].map(([, json]) => JSON.parse(json)).filter((r) => r?.kind === "review");
+    reviews = [...outsideCodeFences(body).matchAll(LINE)].map(([, json]) => JSON.parse(json)).filter((r) => r?.kind === "review");
   } catch {
     fail(1, "the verdict has an insights line that isn't JSON");
   }
@@ -276,9 +326,32 @@ function checkReview(args) {
   process.stdout.write(`Normal-lane verdict checked @ ${sha}\n`);
 }
 
+function returnReview(args) {
+  const [pr, sha] = [Number(flag(args, "--pr")), flag(args, "--sha")];
+  if (args.length !== 4 || !Number.isSafeInteger(pr) || pr < 1 || !/^[0-9a-f]{40}$/.test(sha ?? "")) {
+    fail(2, "usage: insights.mjs return-review --pr <n> --sha <sha> < <verdict file>");
+  }
+  const body = readFileSync(0, "utf8");
+  if (REVIEWED.exec(body.split(/\r?\n/, 1)[0])?.[1] !== sha) fail(1, `the returned Code review: line must name head ${sha}`);
+  const targets = [...outsideCodeFences(body).matchAll(LINE)].map(([line]) => parseLine(line))
+    .filter((r) => r && r.pr === pr && r.sha === sha && codeReviewRecord(r));
+  const root = gitRoot(2);
+  const superseded = supersededReviews([...heldRecords(root), ...targets]);
+  const supersedes = [...new Set(targets.filter((r) => !superseded.has(r)).map(reviewRecordId))];
+  if (!supersedes.length) {
+    process.stdout.write(`#${pr} @ ${sha}: no review records to supersede\n`);
+    return;
+  }
+  const at = new Date(process.env.ONRAILS_NOW || Date.now()).toISOString();
+  const kept = keep(root, { v: VERSION, kind: "review-return", at, pr, sha, model: "unknown", effort: "unknown", supersedes });
+  if (kept.why) fail(1, kept.why);
+  if (kept.path) process.stdout.write(`${kept.path}\n`);
+}
+
 /** Why a parsed, valid record from #pr's comment `body` can't be kept, or what keep() says. */
 function harvestOne(root, record, pr, body) {
   if (record.pr != null && record.pr !== Number(pr)) return { why: `pr: ${record.pr} isn't #${pr}` };
+  if (record.kind === "review-return") return { why: "use return-review in the coordinator's checkout" };
   if (record.kind === "review" && record.findings !== undefined) {
     const problem = reviewCommentProblem(body, record);
     if (problem) return { why: `review line: ${problem}` };
@@ -303,8 +376,9 @@ function harvest(args) {
       continue;
     }
     const body = String(c.body ?? "");
-    const lines = [...body.matchAll(LINE)];
-    const opened = body.split(LINE_START).length - 1;
+    const text = REVIEWED.test(body.split(/\r?\n/, 1)[0]) ? outsideCodeFences(body) : body;
+    const lines = [...text.matchAll(LINE)];
+    const opened = text.split(LINE_START).length - 1;
     const login = String(c.user?.login ?? "");
     if (!opened) continue;
     const untrusted = distrust(accounts, login, c.user?.id);
@@ -350,7 +424,9 @@ function hasRecords(args) {
     fail(2, `couldn't read docs/insights/ (${e.code || e.message}), so nothing was checked. Fix the checkout and run this again.`);
   }
   const target = pr === undefined ? `issue #${issue}` : `#${pr}`;
-  const found = kindsAt(held.filter((r) => (pr === undefined ? r.issue === Number(issue) : r.pr === Number(pr))), sha);
+  const records = held.filter((r) => pr === undefined ? r.issue === Number(issue) : r.pr === Number(pr));
+  const superseded = supersededReviews(records);
+  const found = kindsAt(records.filter((r) => !superseded.has(r)), sha);
   const missing = Object.keys(NEEDED).filter((kind) => !found.has(kind));
   if (!missing.length) return process.stdout.write(`${target} @ ${sha}: job, check and review records found\n`);
   for (const kind of missing) warn(`${target} @ ${sha}: no ${kind} record. ${pr === undefined ? `${NEEDED[kind]}.` : PR_HINT[kind] ?? `${NEEDED[kind]}. Then harvest.`}`);
@@ -362,10 +438,11 @@ if (cmd === "write" || cmd === "line") writeOrLine(cmd, rest[0], rest.slice(1));
 else if (cmd === "has-records") hasRecords(rest);
 else if (cmd === "check-review") checkReview(rest);
 else if (cmd === "land" && !parseLand(rest)) fail(2, LAND_USAGE);
-else if (cmd === "harvest" || cmd === "land" || cmd === "carry") {
+else if (cmd === "harvest" || cmd === "land" || cmd === "carry" || cmd === "return-review") {
   try {
     if (cmd === "harvest") harvest(rest);
     else if (cmd === "carry") carry(rest);
+    else if (cmd === "return-review") returnReview(rest);
     else land(gitRoot(), rest);
   } catch (e) {
     fail(2, String(e.stderr || e.message).trim());

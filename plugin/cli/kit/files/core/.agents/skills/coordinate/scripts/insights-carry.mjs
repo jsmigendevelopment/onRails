@@ -22,7 +22,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAP, canonical, recordProblem } from "./insights-land.mjs";
 import { trustedRoot } from "./pr-size.mjs";
-import { VERSION, dayFolder, fileName, validate } from "./insights-record.mjs";
+import { VERSION, dayFolder, fileName, supersededReviews, validate } from "./insights-record.mjs";
 
 const SHA = /^[0-9a-f]{40}$/;
 const MAIN = "refs/remotes/origin/main";
@@ -225,12 +225,14 @@ export function carry(args) {
   fetchMain(root);
   const why = notCleanMerge(root, from, to);
   if (why) refuse(why);
-  const held = heldRecords(root).filter((r) => r.pr === Number(pr));
+  const records = heldRecords(root).filter((r) => r.pr === Number(pr));
+  const superseded = supersededReviews(records);
+  const held = records.filter((r) => !superseded.has(r));
   const kinds = (sha) => kindsAt(held, sha);
   const atFrom = held.filter((r) => r.sha === from);
   const reviews = atFrom.filter((r) => r.kind === "review").sort((a, b) => a.at.localeCompare(b.at));
   if (!kinds(from).has("job") || !reviews.length) refuse(`#${pr} has no job and review records at the reviewed ${from} here: harvest first`);
-  // Every review at that sha counts, not only the latest: a second review the dial added can't be outvoted.
+  // Every active review at that sha counts: a second review the dial added still stands.
   const failed = notPassed(atFrom);
   if (failed) refuse(`the reviewed sha's review didn't pass (${failed})`);
   // A fresh review of the merge commit itself that asked for changes stands: carry never papers over it.

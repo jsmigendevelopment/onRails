@@ -2,7 +2,7 @@
 // This is the master copy. scripts/sync-skills.mjs copies it to the coordinate skill (next to insights.mjs, the writer)
 // and to cli/src, because skill scripts can't import each other. Plain Node 22, no dependencies.
 // Format and kinds: .agents/skills/coordinate/references/insights.md.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 export const VERSION = 1;
 export const TEXT_CAP = 200;
@@ -64,6 +64,7 @@ export const KINDS = {
   review: { round: int(), verdict: str(true, ["pass", "changes"]), must: int(), nice: int(), categories: list(false),
     findings: list(false, "object"),
   },
+  "review-return": { supersedes: list() },
   "fix-round": { round: int(), fixed: int() },
   ask: {
     rule: { type: "str", req: true, pattern: RULE, hint: "<path>:<line>, hook:<event> or missing" },
@@ -248,14 +249,46 @@ function reviewProblems(record) {
   let must = 0;
   let nice = 0;
   for (const [index, finding] of record.findings.entries()) {
+    const numbered = Number.isSafeInteger(finding?.number) && finding.number > 0;
+    if (finding?.number !== undefined && !numbered) {
+      errors.push(`finding ${index + 1}: number must be a positive whole number`);
+    }
     const problem = findingProblem(finding);
-    if (problem) errors.push(`finding ${index + 1}: ${problem}`);
+    if (problem) errors.push(`finding ${numbered ? finding.number : index + 1}: ${problem}`);
     if (finding?.severity === "must fix") must++;
     if (finding?.severity === "nice to have") nice++;
   }
   if (record.must !== must || record.nice !== nice) errors.push("findings: counts must match must and nice");
   if (record.verdict !== (must ? "changes" : "pass")) errors.push("verdict: request changes exactly when there is a must-fix finding");
   return errors;
+}
+
+function reviewReturnProblems(record) {
+  const errors = [];
+  if (!Number.isSafeInteger(record.pr) || record.pr < 1) errors.push("pr: required for a returned verdict");
+  if (typeof record.sha !== "string") errors.push("sha: required for a returned verdict");
+  if (record.source !== undefined) errors.push("source: the coordinator records verdict returns");
+  if (!Array.isArray(record.supersedes) || !record.supersedes.length
+    || record.supersedes.some((id) => typeof id !== "string" || !/^[0-9a-f]{64}$/.test(id))) {
+    errors.push("supersedes: requires the SHA-256 IDs of the returned verdict's records");
+  }
+  return errors;
+}
+
+/** Only the code review records on a returned verdict can be superseded. */
+export const codeReviewRecord = (r) => r.source !== "board" && (
+  (r.kind === "job" && r.job === "review-code") || (r.kind === "review" && (r.job == null || r.job === "review-code"))
+);
+
+/** Identifies the exact writer output so a second verdict on the same head stays independent. */
+export const reviewRecordId = (record) => createHash("sha256").update(JSON.stringify(record)).digest("hex");
+
+/** Returns the record objects superseded by a coordinator return on their own PR and head. */
+export function supersededReviews(records) {
+  const key = (r) => `${r.pr}:${r.sha}:`;
+  const ids = new Set(records.filter((r) => r.kind === "review-return").flatMap((r) => r.supersedes.map((id) => key(r) + id)));
+  if (!ids.size) return new Set();
+  return new Set(records.filter((r) => codeReviewRecord(r) && ids.has(key(r) + reviewRecordId(r))));
 }
 
 /** The problems with a record, each starting with the field's name. An empty list means it is valid. */
@@ -293,6 +326,7 @@ export function validate(record) {
   if (record.kind === "job" && record.lines !== undefined) errors.push(...sizeProblems(record));
   if (record.kind === "ask") errors.push(...askProblems(record));
   if (record.kind === "review" && Array.isArray(record.findings)) errors.push(...reviewProblems(record));
+  if (record.kind === "review-return") errors.push(...reviewReturnProblems(record));
   if (record.kind === "note" && !board && record.kind_of !== "went-right" && !(Array.isArray(record.links) && record.links.length)) {
     errors.push("links: required unless kind_of is went-right");
   }
@@ -311,6 +345,7 @@ export function writeProblems(record) {
   if (!record || typeof record !== "object" || record.source === "board") return [];
   const errors = RETIRED.filter((name) => record[name] !== undefined).map((name) => `${name}: no longer written (decision 1098-1)`);
   if (record.kind === "usage") errors.push("kind: usage is no longer written (decision 1098-1)");
+  if (record.kind === "review-return") errors.push("kind: use return-review to record a returned verdict");
   const review = record.kind === "job" && typeof record.job === "string" && REVIEW_JOB.test(record.job);
   if ((record.kind === "review" || record.kind === "check" || review) && typeof record.sha !== "string") {
     errors.push(`sha: required on a ${review ? "review job" : record.kind} record (sha=<the full 40-character sha of the commit you ${record.kind === "check" ? "checked" : "reviewed"}>); the merge step finds the record by it`);

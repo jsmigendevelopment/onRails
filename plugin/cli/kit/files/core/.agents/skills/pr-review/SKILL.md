@@ -93,7 +93,7 @@ File every other finding as a new issue at the parent issue's priority. Link eac
 
 Give each **must fix** its category, file and line or missing AC ID, expected and actual results, and evidence. For a mandatory stop, name the stop in place of a category. Mark every other finding **nice to have**. File a follow-up at the parent issue's priority or link an existing issue for each one. Approve when there are only follow-ups.
 
-In the normal lane, start each numbered finding with `1. **must fix**` or `1. **nice to have**`, using its number in order. Link each follow-up on its finding. Add `findings=<JSON array>` to the `line review` command below, in that same order. Use `[]` when there are no findings.
+In the normal lane, start each numbered finding with `1. **must fix**` or `1. **nice to have**`, using its number in order. Link each follow-up on its finding. Add `findings=<JSON array>` to the `line review` command below. Set `number` on each entry to the matching finding's number. Use `[]` when there are no findings.
 
 - A must-fix entry has `severity: "must fix"`, `category` from the list above, `location` as `path:line` or an AC ID, and `expected`, `actual` and `evidence` as text.
 - For a mandatory stop, use `stop` in place of `category`. Use `critical-finding`, `failed-required-guard`, `unreadable-hidden-code`, `invalid-suspicious-code-allow-review`, `sandbox-violation` or `always-stop-item`.

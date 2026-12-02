@@ -117,3 +117,56 @@ test("AC-1177-6: old review records without per-finding categories still parse",
   assert.notEqual(checked.status, 0);
   assert.match(checked.stderr, /findings.*required/);
 });
+
+test("AC-1177-2: an omitted evidence record names the must-fix finding with a colon", () => {
+  const record = { ...review, must: 1, findings: [regression] };
+  const verdict = comment(record, [
+    "1. **must fix** Restore the second page",
+    "2. **must fix**: Rename the Save button",
+  ]);
+  const checked = check(verdict);
+  assert.equal(checked.status, 1);
+  assert.match(checked.stderr, /finding 2: missing from the review record/);
+});
+
+test("AC-1177-2: evidence for one finding cannot stand in for another finding", () => {
+  const summaries = ["1. **must fix** Restore the second page", "2. **must fix** Test the saved name"];
+  const first = { ...regression, number: 1 };
+  const second = { ...missingTest, number: 3 };
+  const mismatched = check(comment({ ...review, findings: [first, second] }, summaries));
+  assert.equal(mismatched.status, 1);
+  assert.match(mismatched.stderr, /finding 2: missing from the review record/);
+  assert.match(mismatched.stderr, /finding 3: review record has no numbered finding/);
+  for (const findings of [[first, first], [regression, regression], [first, { ...first, number: 2 }]]) {
+    const copied = check(comment({ ...review, findings }, summaries));
+    assert.equal(copied.status, 1);
+    assert.match(copied.stderr, /finding \d+: .*duplicates/);
+  }
+  assert.equal(check(comment({ ...review, findings: [{ ...second, number: 2 }, first] }, summaries)).status, 0);
+});
+
+test("AC-1177-1: quoted finding lines inside fenced evidence do not count", () => {
+  const record = { ...review, findings: [regression, missingTest] };
+  const verdict = comment(record, [
+    "1. **must fix** Restore the second page",
+    "   ```markdown",
+    "   2. **must fix** A line quoted inside the first finding",
+    "   ```",
+    "",
+    "````markdown",
+    "2. **must fix** A line quoted as evidence",
+    "```",
+    "2. **must fix** Still inside the longer fence",
+    "````",
+    "",
+    "~~~markdown",
+    "2. **must fix** A line quoted inside tildes",
+    "~~~~",
+    "",
+    "- ```markdown",
+    "  2. **must fix** A line quoted in a list item",
+    "2. **must fix** Test the saved name",
+  ]);
+  const checked = check(verdict);
+  assert.equal(checked.status, 0, checked.stderr);
+});
