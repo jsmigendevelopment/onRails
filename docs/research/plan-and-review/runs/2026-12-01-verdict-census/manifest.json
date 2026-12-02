@@ -1,0 +1,17 @@
+{
+  "run": "2026-12-01-verdict-census",
+  "created": "2026-12-01",
+  "question": "Where do recorded reviews, requests for changes and findings occur across rounds and checklist categories?",
+  "machine": "checkout",
+  "command": "From the repo root: node docs/research/plan-and-review/runs/2026-12-01-verdict-census/count-reviews.mjs 3ca89785137a9920fba09b6e00878a4555a5231c, which prints the CSV to stdout (added by the fact-check; it reproduces this run's results.csv byte for byte, line endings aside. The author's original script was private.)",
+  "cases": ["Every tracked docs/insights/<date>/*-review-*.json at the pinned main revision", "All records and the subset excluding job=carry-review", "Recorded round", "Each distinct literal category per verdict, or (untagged)"],
+  "metrics": [
+    {"name": "records", "unit": "verdicts"},
+    {"name": "changes", "unit": "verdicts"},
+    {"name": "must", "unit": "findings on matching verdicts"},
+    {"name": "nice", "unit": "findings on matching verdicts"}
+  ],
+  "warmup": 0,
+  "iterations": 1,
+  "versions": {"input": "3ca89785137a9920fba09b6e00878a4555a5231c", "method": "deterministic historical census; no model invocation"}
+}
