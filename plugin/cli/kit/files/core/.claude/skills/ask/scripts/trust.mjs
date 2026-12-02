@@ -299,16 +299,21 @@ function itemVerdict(item, trust, edit, live) {
   return editorTrusted ? classifyGitHubLogin(item.login, trust, item.type, item.body, item.appId, item.kind) : "hostile";
 }
 
-// Offline edit metadata, or, with no edit history at all, the owner's writers statement (#1232).
+// Offline edit metadata, or, with no edit history at all, the owner's writers statement (#1232). A saved comment list's
+// length can't be checked, so only saved issue and pull request bodies can pass this way.
 const offlineEditFor = (item, trust) => item.offlineEdit ?? trust?.waiver?.edit(item) ?? null;
 
-// The edit record for each node the cloud refusal stopped: the writers statement's, or none (#1232).
-const refusedFor = (list, trust, complete) =>
-  trust?.waiver ? (id) => trust.waiver.edit(list.find((item) => item.nodeId === id), { complete }) : undefined;
+// The edit record for each node the cloud refusal stopped: the writers statement's, or none (#1232). `complete` says
+// whether the comment list holds as many comments as GitHub reports (a boolean, or a function read only when needed).
+function refusedFor(list, trust, complete) {
+  if (!trust?.waiver) return undefined;
+  const byNode = new Map(list.map((item) => [item.nodeId, item]));
+  return (id) => trust.waiver.edit(byNode.get(id), { complete });
+}
 
 /** The owner, approved accounts and writers statement (read over REST only when needed) for `slug` on `host`. */
 export const trustFor = (owner, host, slug, cwd = process.cwd(), repo, repository) =>
-  ({ owner, accounts: approvedAccounts(process.env, cwd, repo), waiver: writersWaiver(host, slug, repository) });
+  ({ owner, accounts: approvedAccounts(process.env, cwd, repo), waiver: writersWaiver({ host, slug, owner, repository, cwd }) });
 
 /** The author alone, for a record's fields that no one edits (a pull request's author or branch). No edit data is read. */
 export function authorTrust(record, trust) {
@@ -353,11 +358,15 @@ const editCandidates = (list, trust) => new Map(list
   .filter((i) => typeof i.nodeId === "string" && classifyGitHubLogin(i.login, trust, i.type, "", i.appId) === "trusted")
   .map((i) => [i.nodeId, i.body]));
 
-/** Verify the exact bodies of live comment candidates against GitHub's edit metadata. */
-export function verifiedCommentText(comments, trust, host = (process.env.GH_HOST || "github.com").toLowerCase()) {
+/**
+ * Verify the exact bodies of live comment candidates against GitHub's edit metadata. `complete` (default: the list's
+ * COMPLETE mark, from markComplete) says whether the whole comment list was read; only then can comments use the
+ * writers statement (#1232).
+ */
+export function verifiedCommentText(comments, trust, host = (process.env.GH_HOST || "github.com").toLowerCase(), complete = comments[COMPLETE]) {
   if (!HOST.test(host)) throw new Error("invalid host");
   const list = comments.map((comment) => trustItem("comment", comment));
-  const edits = fetchEdits(host, editCandidates(list, trust), refusedFor(list, trust, true));
+  const edits = fetchEdits(host, editCandidates(list, trust), refusedFor(list, trust, complete));
   return comments.filter((_, index) => {
     const item = list[index];
     return itemVerdict(item, trust, item.nodeId ? edits.get(item.nodeId) : offlineEditFor(item, trust), Boolean(item.nodeId)) !== "hostile";

@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { commandFor } from "./command-for.mjs";
 import { authorTrust, isLogin, recordTrust, trustFor, verifiedCommentText } from "./trust.mjs";
-import { githubSlug } from "./trust-live.mjs";
+import { COMPLETE, githubSlug } from "./trust-live.mjs";
 
 /** Trust for live API results. The repository response supplies the owner, never the record. */
 export function repoTrust(repo, gh, cwd = process.cwd()) {
@@ -55,10 +55,19 @@ export const verifiedRecords = (records, trust) => new Set(verifiedCommentText(r
 /** An author check for metadata outside a post's editable text, such as a pull request's branch. */
 export const trustedAuthor = (record, trust) => authorTrust({ user: record?.user ?? record?.author }, trust) !== "hostile";
 
+/**
+ * Mark a comment list fetched from the API with whether it is whole: `count` (a function, called only if the writers
+ * statement is needed) returns the number of comments GitHub reports for the issue or pull request (#1232).
+ */
+export function markComplete(records, count) {
+  records[COMPLETE] = () => records.length === count();
+  return records;
+}
+
 /** Divide live gate comments from trusted authors by whether their current text can be verified. */
 export function gateComments(records, trust, matches) {
   const candidates = records.filter((record) => trustedAuthor(record, trust) && matches(record.body ?? ""));
-  const comments = verifiedCommentText(candidates, trust);
+  const comments = verifiedCommentText(candidates, trust, undefined, records[COMPLETE]);
   const accepted = new Set(comments);
   return { comments, withheld: candidates.filter((record) => !accepted.has(record)) };
 }

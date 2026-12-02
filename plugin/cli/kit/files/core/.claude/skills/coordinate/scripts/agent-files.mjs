@@ -26,7 +26,7 @@
 //        (--packages maps each package.json path to { "base": text, "head": text }; null is a side without the file)
 //        verify-run --runs <json> [the flags above, for the live decision]
 // Exit 0 passes, 1 fails. No dependencies.
-import { gateComments, repoTrust } from "../../ask/scripts/github-records.mjs";
+import { gateComments, markComplete, repoTrust } from "../../ask/scripts/github-records.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
@@ -355,7 +355,7 @@ function fromApi(repo, pr, expected, stackText) {
   const stack = stackText ?? (existsSync("docs/stack.md") ? readFileSync("docs/stack.md", "utf8") : "");
   const deleted = deletedTests(files);
   const watched = modules.length || deleted.length || changed.some(isProtected) || packageChanges(changed, packages).length;
-  const fetched = watched ? pages(`repos/${repo}/issues/${pr}/comments`) : [];
+  const fetched = watched ? markComplete(pages(`repos/${repo}/issues/${pr}/comments`), () => pull.comments) : [];
   const { comments, withheld } = gateComments(fetched, fetched.length ? repoTrust(repo, gh) : null,
     (body) => body.search(PASS_LINE) >= 0 || body.search(FAIL_LINE) >= 0);
   const labels = pages(`repos/${repo}/issues/${pr}/labels`).map((l) => l.name);

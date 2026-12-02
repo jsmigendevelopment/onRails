@@ -71,14 +71,20 @@ export function fetchIssue({ host, slug }, n) {
   return json;
 }
 
-const REFUSAL = "GitHub GraphQL is not available from Claude Code sessions";
+// The exact body a Claude cloud session's proxy sends for GraphQL (HTTP 403, which gh reports only on stderr).
+export const CLOUD_REFUSAL = {
+  message: "GitHub GraphQL is not available from Claude Code sessions; use the REST API (gh api repos/{owner}/{repo}/...). To open a pull request, where this session may: push the branch, then gh api repos/<owner>/<repo>/pulls -f title='<title>' -f head='<branch>' -f base='<base branch>' -f body='<text>' (a draft: add -F draft=true). For review threads, auto-merge, and draft/ready-for-review use the CCR routes on api.github.com: GET /repos/{owner}/{repo}/pulls/{n}/ccr/review_threads, POST /repos/{owner}/{repo}/pulls/{n}/ccr/comments/{comment_id}/resolve (or /unresolve), PUT or DELETE /repos/{owner}/{repo}/pulls/{n}/ccr/auto_merge, POST /repos/{owner}/{repo}/pulls/{n}/ccr/ready_for_review, POST /repos/{owner}/{repo}/pulls/{n}/ccr/convert_to_draft.",
+  documentation_url: "https://docs.anthropic.com/en/docs/claude-code/github-actions",
+};
 
-/** True only for the refusal a Claude cloud session's proxy sends for GraphQL: its JSON message, on gh's stdout. */
+/** True only when gh exited 1 with exactly the proxy's refusal on stdout: both fields equal, nothing else. */
 export function isCloudRefusal(error) {
   try {
-    const out = error?.stdout;
-    const message = JSON.parse(typeof out === "string" ? out : utf8Decoder().decode(out)).message;
-    return typeof message === "string" && message.startsWith(REFUSAL);
+    if (error?.status !== 1) return false;
+    const out = error.stdout;
+    const body = JSON.parse(typeof out === "string" ? out : utf8Decoder().decode(out));
+    return isObject(body) && Object.keys(body).length === 2 &&
+      body.message === CLOUD_REFUSAL.message && body.documentation_url === CLOUD_REFUSAL.documentation_url;
   } catch {
     return false;
   }

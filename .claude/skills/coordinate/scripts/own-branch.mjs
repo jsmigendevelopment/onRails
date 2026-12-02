@@ -18,7 +18,7 @@
 // is checked through the repo's `permissions` instead.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { gateComments, repoTrust, trustedAuthor } from "../../ask/scripts/github-records.mjs";
+import { gateComments, markComplete, repoTrust, trustedAuthor } from "../../ask/scripts/github-records.mjs";
 import { AccessUnknown, access, gh, pages, prArgs } from "./agent-files.mjs";
 import { DEPENDABOT, Unsettled, dependabotBump } from "./dependabot-bump.mjs";
 
@@ -95,7 +95,8 @@ export function main(argv) {
   let r;
   try {
     const pull = JSON.parse(gh(`repos/${repo}/pulls/${pr}`));
-    r = ownBranch(repo, pull, (issue) => pages(`repos/${repo}/issues/${issue}/comments`), (logins) => access(repo, logins), bumpReads(repo, pr, pull), () => repoTrust(repo, gh));
+    const commentsOf = (issue) => markComplete(pages(`repos/${repo}/issues/${issue}/comments`), () => JSON.parse(gh(`repos/${repo}/issues/${issue}`)).comments);
+    r = ownBranch(repo, pull, commentsOf, (logins) => access(repo, logins), bumpReads(repo, pr, pull), () => repoTrust(repo, gh));
   } catch (error) {
     // An access check with no answer is an API error, never "no write access": exit 2, so the next sweep retries.
     const why = error instanceof AccessUnknown || error instanceof Unsettled ? error.message : `Couldn't read #${pr} from the API: ${String(error.stderr || error.message).trim()}`;

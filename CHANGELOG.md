@@ -6,7 +6,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Added
 
-- Trust checks work in Claude cloud sessions, which refuse GitHub's GraphQL API (#1232). The owner can state in `docs/profile.toml` on the default branch, `[trust] writers_trusted = "<owner>/<name>"`, that every account and app with write access is trusted; read over REST from the default branch, it lets a trusted author's record with a full REST identity in that repository pass where the cloud refusal stopped the edit-history lookup or a saved record has none. Comments also need equal created and updated times; transferred issues never pass. Off by default; edit history naming an outside editor still wins.
+- Trust checks work in Claude cloud sessions, which refuse GitHub's GraphQL API (#1232). The owner can state in `docs/profile.toml` on the default branch, `[trust] writers_trusted = "<owner>/<name>"`, that every account and app that has had write access is trusted. Read over REST, only for the checkout's own repository, it lets a trusted author's record with its own REST identity pass where the cloud's exact refusal stopped the edit-history lookup or a saved record has none. Comments also need equal times and a whole list; nothing from a transferred issue passes. Off by default; edit history naming an outside editor still wins.
 
 ### Fixed
 
