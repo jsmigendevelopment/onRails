@@ -1,8 +1,12 @@
 #!/usr/bin/env node
-// Timing baseline from main at 3c0a7cf6. Only the shared reader import is relocated.
+// Timing baseline from main at 3c0a7cf6. The original comparison shares the candidate reader.
+// The unfenced comparison pins the reader to the same revision.
 // Check one issue body from a file or stdin. Exit 1 for missing fields, or 2 for a usage or read error.
 import { readFileSync } from "node:fs";
-import { plainIssueBody, readAcs } from "../../../.agents/skills/issues/scripts/check-gate-acs.mjs";
+const pinned = new URL(import.meta.url).searchParams.has("pinned");
+const { plainIssueBody, readAcs } = pinned
+  ? await import("./issue-readiness-main-reader.mjs")
+  : await import("../../../.agents/skills/issues/scripts/check-gate-acs.mjs");
 
 const USAGE = "Usage: node check-issue-readiness.mjs [<body-file>|-]";
 const WHEN_THEN = /^WHEN[*_`]*\s+\S.*?\s[*_`]*THEN[*_`]*\s+\S/i;

@@ -35,6 +35,7 @@ Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routi
      ```
 
    - Run `node .agents/skills/issues/scripts/check-issue-readiness.mjs <body-file>` and `node .agents/skills/issues/scripts/check-issue-readiness.mjs --strict <body-file>` on the final body after the acceptance checks have IDs. **Done when** both pass. Run both before setting `status:ready` and on issues that stay local or unlabelled.
+   - With `--strict`, the column-0 field marker scan makes one linear pass. The shared reader parses acceptance checks at its existing cost.
    - **`auto`:** becomes an automated test that the local gate runs on every pull request (`coordinate` step 6.1). Most checks should be `auto`.
    - **`agent`:** needs judgement (layout, flow, copy). A fresh `qa` agent checks it on the preview before merge. Write the steps to click and what you should see.
    - **A number, an estimate, a price or a formula changes?** It gets an `auto` check with real expected values for several inputs, not only an `agent` check: `AC-9-2: WHEN the length is 2 minutes THEN the estimate says 2 min`.

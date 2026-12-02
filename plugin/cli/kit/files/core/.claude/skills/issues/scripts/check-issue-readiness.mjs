@@ -26,6 +26,7 @@ function hasNegativeTag(line) {
 function markerProblems(body, acs) {
   const fields = new Map();
   let fence = "";
+  // Scan the column-0 field markers in one linear pass.
   // Top-level fences allow up to three leading spaces on either marker.
   for (const line of body.split("\n")) {
     const match = FENCE.exec(line);
@@ -88,6 +89,7 @@ function main(args) {
     return 2;
   }
 
+  // Both modes use the shared AC reader and incur its existing Markdown parsing cost.
   const acs = readAcs(body, READINESS);
   const markers = markerProblems(body, acs);
   if (strict) {

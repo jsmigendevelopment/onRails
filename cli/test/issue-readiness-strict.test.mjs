@@ -10,6 +10,7 @@ import { cpuMicros } from "./scan-growth.mjs";
 const skill = new URL("../../.agents/skills/issues/", import.meta.url);
 const script = new URL("scripts/check-issue-readiness.mjs", skill);
 const baseline = new URL("fixtures/issue-readiness-main.mjs", import.meta.url);
+const pinnedBaseline = new URL("?pinned", baseline);
 const fields = [
   "Callers rely on: Opening a list shows the caller's items.",
   "Boundary: The list can contain zero items.",
@@ -137,6 +138,12 @@ test("AC-1201-4: WHEN the issues skill is read THEN it lists the fixed form and 
   assert.deepEqual(readinessRunner()(example, ["--strict"]), { status: 0, stderr: "" });
 });
 
+test("strict readiness documents the linear field scan and the shared reader's existing cost", () => {
+  const issues = readFileSync(new URL("SKILL.md", skill), "utf8");
+  assert.match(issues, /column-0 field marker scan makes one linear pass/i);
+  assert.match(issues, /shared reader parses acceptance checks at its existing cost/i);
+});
+
 test("AC-1201-5: WHEN an older issue lacks the markers THEN default readiness warns once and preserves its exit status", () => {
   const run = readinessRunner();
   const ready = run(`${checks}\n${scope}`);
@@ -152,12 +159,14 @@ test("AC-1201-5: WHEN an older issue lacks the markers THEN default readiness wa
 
 let sample = 0;
 async function timeReadiness(entry, args, path) {
+  const sampleUrl = new URL(entry);
+  sampleUrl.searchParams.set("sample", String(sample++));
   const { argv, exitCode } = process;
   process.argv = [process.execPath, fileURLToPath(entry), ...args, path];
   try {
     const start = cpuMicros();
     // Re-run the CLI entry each time without measuring Node startup.
-    await import(`${entry.href}?sample=${sample++}`);
+    await import(sampleUrl.href);
     const cpu = cpuMicros() - start;
     assert.equal(process.exitCode, 0);
     assert.ok(cpu > 0, `Invalid CPU reading (${cpu})`);
@@ -168,10 +177,40 @@ async function timeReadiness(entry, args, path) {
   }
 }
 
+async function medianReadinessRatio(mainEntry, path, args, pairs) {
+  const main = () => timeReadiness(mainEntry, [], path);
+  const candidate = () => timeReadiness(script, args, path);
+  await main();
+  await candidate();
+  const ratios = [];
+  for (let pair = 0; pair < pairs; pair += 1) {
+    // Pair CPU readings on the same input. Alternate order to reduce warm-cache bias.
+    if (pair % 2) {
+      const after = await candidate();
+      ratios.push(after / await main());
+    } else {
+      const before = await main();
+      ratios.push(await candidate() / before);
+    }
+  }
+  return ratios.toSorted((a, b) => a - b)[Math.floor(pairs / 2)];
+}
+
+test("AC-1201-6: WHEN an issue has thousands of unfenced context lines THEN strict readiness uses at most 1.5× main's default CPU time", async (t) => {
+  const path = join(tmp(), "issue.md");
+  for (const count of [2_000, 4_000, 8_000]) {
+    writeFileSync(path, "List context.\n".repeat(count) + issue(fields, negative));
+    const median = await medianReadinessRatio(pinnedBaseline, path, ["--strict"], 5);
+    const detail = `${count} unfenced lines, --strict: ${median.toFixed(2)}× main default CPU (median of five pairs)`;
+    t.diagnostic(detail);
+    assert.ok(median <= 1.5, detail);
+  }
+});
+
 test("both readiness modes use at most twice main's CPU time on large inputs", async (t) => {
   const path = join(tmp(), "issue.md");
   const complete = issue(fields, negative);
-  // Periodic fences keep main's search for the next fence from dominating this sample.
+  // This large-input case exercises a body with many fenced examples.
   const section = "List context.\n".repeat(247) + "~~~md\nExample.\n~~~\n";
   const tail = 250 - complete.trimEnd().split("\n").length;
   const lines = section.repeat(199) + "List context.\n".repeat(tail) + complete;
@@ -180,17 +219,7 @@ test("both readiness modes use at most twice main's CPU time on large inputs", a
   for (const [shape, body] of [["50,000 lines", lines], ["50,000 unmatched quotes", quotes]]) {
     writeFileSync(path, body);
     for (const args of [[], ["--strict"]]) {
-      const main = () => timeReadiness(baseline, [], path);
-      const candidate = () => timeReadiness(script, args, path);
-      await main();
-      await candidate();
-      const ratios = [];
-      for (let pair = 0; pair < 3; pair += 1) {
-        // Pair CPU readings on the same input. Alternate order to reduce warm-cache bias.
-        const [before, after] = pair % 2 ? [await candidate(), await main()].reverse() : [await main(), await candidate()];
-        ratios.push(after / before);
-      }
-      const median = ratios.toSorted((a, b) => a - b)[1];
+      const median = await medianReadinessRatio(baseline, path, args, 3);
       const detail = `${shape}, ${args[0] ?? "default"}: ${median.toFixed(2)}× main CPU (median of three pairs)`;
       t.diagnostic(detail);
       assert.ok(median <= 2, detail);
