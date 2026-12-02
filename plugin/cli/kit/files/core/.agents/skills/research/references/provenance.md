@@ -4,7 +4,7 @@ Every dossier records who did each part of the work. A dossier from a strong mod
 
 ## The file
 
-`docs/research/<topic>/provenance.json`, shaped by `provenance.schema.json` (next to this file):
+In `private` mode use the library manifest's provenance path, schema and brief path rules (`library.md`). For a repo dossier, write `docs/research/<topic>/provenance.json` using `provenance.schema.json` (next to this file):
 
 ```json
 {
