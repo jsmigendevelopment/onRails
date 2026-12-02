@@ -6,6 +6,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- The overlap check reads an issue's modules from `mod:<path>` labels that a trusted account added, without needing a verified issue body; the `issues` skill adds them next to the Modules line (#1234)
 - Projects can keep new research dossiers and their evidence in a private research library (#1289)
 
 ### Fixed

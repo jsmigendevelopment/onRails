@@ -4,14 +4,16 @@
 //   node overlap.mjs <issue> --in-flight <n,n,...> --repo owner/name [--lane <label>]
 // --in-flight is required: pass "" when nothing is in flight, so a forgotten flag is an error, never a pass.
 // It reads each issue's "Modules" (or "Modules touched") line, as the `issues` skill writes it, and the files each
-// in-flight issue's branch (feat/<n>-name or fix/<n>-name) changes so far against the default branch. A clash is a
+// in-flight issue's branch (feat/<n>-name or fix/<n>-name) changes so far against the default branch. An issue with
+// `mod:<path>` labels takes its modules from them instead, when trusted accounts added them, and its body is not read;
+// a label it can't prove makes the issue unknown (#1234). A clash is a
 // module both issues name, or a file an in-flight branch changes inside one of the candidate's modules. An issue
 // with no Modules line is "unknown": it starts only when nothing else is in flight, and nothing starts beside it.
 // Shared hot spots (HOT_SPOTS below, lockfiles and files main marks `linguist-generated`) never clash on their own.
 // Exit 0: the candidate can start. 1: it waits, and stderr names each clash. 2: a usage or API error. Never a pass.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { trustFromRepo, verifiedText } from "../../ask/scripts/github-records.mjs";
+import { trustedAuthor, trustFromRepo, verifiedText } from "../../ask/scripts/github-records.mjs";
 import { gh, pages } from "./agent-files.mjs";
 import { LOCKFILES, generated } from "./pr-size.mjs";
 
@@ -30,6 +32,10 @@ const MODULES = /^\s*(?:[-*]\s+)?(?:\*\*)?modules(?: touched)?(?:\*\*)?\s*:\s*(?
 const DISPATCH_LANES = new Set(["coord:a", "coord:b", "coord:c"]);
 // GitHub's compare lists at most 300 files; a branch at the cap may change more than it shows.
 const COMPARE_CAP = 300;
+const MOD = "mod:";
+// GitHub REST docs, Issues > Events, "List issue events for an issue": `per_page` is "max 100", and no event order
+// or total is documented. One page is read; a full one may hide more, so it proves no label.
+const EVENTS_PAGE = 100;
 
 const hot = (path, isGenerated) => HOT_SPOTS.some(([pattern]) => pattern.test(path)) || isGenerated.has(path);
 // Words a Modules line may end with that name no path, such as "and synced copies" (#269).
@@ -87,10 +93,39 @@ function inFlightArg(value, candidate) {
   return [...new Set(parts)].filter((s) => s !== candidate);
 }
 
+/**
+ * The paths an issue's `mod:<path>` labels name (#1234): undefined when it has none, null (unknown) when one can't be
+ * proven. A label is proven when it has a labeled event, every labeled event for that exact name has a trusted actor,
+ * and no unlabeled event names it, so neither an untrusted add, a removal nor a re-add counts, in any event order.
+ */
+function labelModules(repo, n, labels, trust) {
+  const names = (labels ?? []).map((label) => label?.name).filter((name) => typeof name === "string" && name.startsWith(MOD));
+  if (!names.length) return undefined;
+  let events;
+  try {
+    events = JSON.parse(gh(`repos/${repo}/issues/${n}/events?per_page=${EVENTS_PAGE}`));
+  } catch {
+    return null; // Events that can't be read prove nothing: the issue is unknown.
+  }
+  // A full page may hide later events on the next one, so it proves nothing either.
+  if (!Array.isArray(events) || events.length >= EVENTS_PAGE) return null;
+  const proven = (name) => {
+    const mine = events.filter((event) => event?.label?.name === name);
+    const added = mine.filter((event) => event.event === "labeled");
+    return added.length > 0 && !mine.some((event) => event.event === "unlabeled") &&
+      added.every((event) => trustedAuthor({ user: event.actor }, trust));
+  };
+  const paths = names.map((name) => clean(name.slice(MOD.length)));
+  return names.every(proven) && paths.every(Boolean) ? paths : null;
+}
+
+/** An issue's record and modules: its proven mod: labels, else its verified body's Modules line, as before #1234. */
 function readIssue(repo, n, trust) {
   const record = JSON.parse(gh(`repos/${repo}/issues/${n}`));
+  const fromLabels = labelModules(repo, n, record.labels, trust);
+  if (fromLabels !== undefined) return { record, modules: fromLabels };
   if (!verifiedText(record, trust)) throw new Error(`issue #${n} has an unverified author or editor`);
-  return record;
+  return { record, modules: modulesOf(record.body) };
 }
 
 /** Each in-flight issue as clashes() reads it, from the API. */
@@ -104,12 +139,11 @@ function readInFlight(repo, numbers, base, trust, lane) {
   }
   const inFlight = [];
   for (const n of numbers) {
-    const record = readIssue(repo, n, trust);
+    const { record, modules } = readIssue(repo, n, trust);
     if (lane) {
       const lanes = (record.labels ?? []).map((label) => label?.name).filter((name) => DISPATCH_LANES.has(name));
       if (lanes.length && !lanes.includes(lane)) continue;
     }
-    const modules = modulesOf(record.body);
     const files = [];
     let capped = false;
     for (const branch of branches.get(n) ?? []) {
@@ -139,7 +173,7 @@ export function main(argv) {
   try {
     const repository = JSON.parse(gh(`repos/${repo}`));
     const trust = trustFromRepo(repository);
-    candidate = { n, modules: modulesOf(readIssue(repo, n, trust).body) };
+    candidate = { n, modules: readIssue(repo, n, trust).modules };
     const dispatchLane = candidate.modules && DISPATCH_LANES.has(lane) ? lane : undefined;
     inFlight = readInFlight(repo, numbers, repository.default_branch, trust, dispatchLane);
     const paths = [...(candidate.modules ?? []), ...inFlight.flatMap((i) => [...(i.modules ?? []), ...i.files])];
