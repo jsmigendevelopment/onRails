@@ -4,9 +4,3 @@
 [identity]
 allow_personal_login = true
 repository = "jsmigendevelopment/onRails"
-
-# Decision 1232-1: every account and app with write access to this repository is trusted, so a trusted author's post
-# passes where GitHub refuses the edit-history lookup (Claude cloud sessions refuse GraphQL). Read over REST from the
-# default branch on each run. Take it out before giving write access to anyone not trusted.
-[trust]
-writers_trusted = "jsmigendevelopment/onrails"
