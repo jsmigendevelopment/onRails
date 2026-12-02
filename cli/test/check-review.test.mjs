@@ -29,6 +29,17 @@ function verdict(parts = [], result = "request changes", sha = SHA) {
   return [`Code review: ${result} @ ${sha}`, "Needs the person: no.", ...parts].join("\n\n") + "\n";
 }
 
+function reviewRecord(must, nice, result = "request changes", sha = SHA) {
+  return {
+    v: 1, kind: "review", at: "2026-11-27T14:32:00.000Z", pr: 40, sha, model: "unknown", effort: "unknown",
+    round: 1, verdict: result === "approve" ? "pass" : "changes", must, nice,
+  };
+}
+
+function reviewedVerdict(parts, must, nice = 0, result = "request changes", sha = SHA) {
+  return verdict([...parts, toLine(reviewRecord(must, nice, result, sha))], result, sha);
+}
+
 function runNode(args, { cwd, env, input, stdin }) {
   const dir = tmp("review-io-");
   const output = join(dir, "stdout");
@@ -67,91 +78,133 @@ function rejected(result) {
 }
 
 test("AC-1177-1: two must-fix findings pass with their numbered evidence, in either order", () => {
-  passed(check(verdict(GOOD)));
-  passed(check(verdict([SECOND, FIRST, FIRST_EVIDENCE, SECOND_EVIDENCE])));
+  passed(check(reviewedVerdict(GOOD, 2)));
+  passed(check(reviewedVerdict([SECOND, FIRST, FIRST_EVIDENCE, SECOND_EVIDENCE], 2)));
 });
 
 test("AC-1177-2: a missing category or evidence is attributed to finding 2", () => {
   for (const field of ["Category", "Evidence"]) {
     const broken = SECOND_EVIDENCE.replace(new RegExp(`^- ${field}:.*\\n?`, "m"), "");
-    const error = rejected(check(verdict([SECOND, FIRST, FIRST_EVIDENCE, broken])));
+    const error = rejected(check(reviewedVerdict([SECOND, FIRST, FIRST_EVIDENCE, broken], 2)));
     assert.match(error, new RegExp(`finding 2:.*${field}`, "i"));
     assert.doesNotMatch(error, /finding 1:/);
   }
-  assert.match(rejected(check(verdict([FIRST, SECOND, FIRST_EVIDENCE]))), /finding 2:.*missing evidence/i);
+  assert.match(rejected(check(reviewedVerdict([FIRST, SECOND, FIRST_EVIDENCE], 2))), /finding 2:.*missing evidence/i);
 });
 
 test("AC-1177-2: numbered must-fix findings with either colon placement require evidence", () => {
   for (const label of ["**must fix**:", "**must fix:**"]) {
     const second = `2. ${label} The guard failed.`;
-    const error = rejected(check(verdict([FIRST, second, FIRST_EVIDENCE])));
+    const error = rejected(check(reviewedVerdict([FIRST, second, FIRST_EVIDENCE], 2)));
     assert.match(error, /finding 2:.*missing evidence/i);
-    passed(check(verdict([FIRST, second, FIRST_EVIDENCE, SECOND_EVIDENCE])));
+    passed(check(reviewedVerdict([FIRST, second, FIRST_EVIDENCE, SECOND_EVIDENCE], 2)));
   }
   const malformed = "2. **must fix**The guard failed.";
-  assert.match(rejected(check(verdict([FIRST, malformed, FIRST_EVIDENCE]))), /finding 2:.*syntax/i);
+  assert.match(rejected(check(reviewedVerdict([FIRST, malformed, FIRST_EVIDENCE], 1))), /finding 2:.*syntax/i);
+});
+
+test("AC-1177-2: a character reference in the label names finding 2", () => {
+  const second = "2. **must&nbsp;fix** The guard failed.";
+  const error = rejected(check(reviewedVerdict([FIRST, FIRST_EVIDENCE, second], 1)));
+  assert.match(error, /finding 2:.*plain text/i);
+});
+
+test("AC-1177-2: a quoted comment cannot hide the next finding", () => {
+  const error = rejected(check(reviewedVerdict([FIRST, FIRST_EVIDENCE, "> <!-- note", SECOND], 1)));
+  assert.match(error, /finding 2:.*missing evidence/i);
+});
+
+test("AC-1177-2: an invisible character reference cannot supply evidence", () => {
+  const evidence = SECOND_EVIDENCE.replace(/- Evidence:.*/, "- Evidence: &NoBreak;");
+  const error = rejected(check(reviewedVerdict([FIRST, SECOND, FIRST_EVIDENCE, evidence], 2)));
+  assert.match(error, /finding 2:.*evidence.*plain text/i);
+});
+
+test("AC-1177-2: plain finding syntax requires exact labels and printable evidence", () => {
+  for (const label of ["**Must fix**", "**must fix**", "**must\tfix**"]) {
+    const draft = reviewedVerdict([FIRST, `2. ${label} The guard failed.`, FIRST_EVIDENCE, SECOND_EVIDENCE], 2);
+    assert.match(rejected(check(draft)), /finding 2:.*syntax/i);
+  }
+  for (const value of ["\u0007", "\u3164", "visible\u2060 text", "\ufeffvisible text"]) {
+    const evidence = SECOND_EVIDENCE.replace(/- Evidence:.*/, "- Evidence: " + value);
+    const draft = reviewedVerdict([FIRST, SECOND, FIRST_EVIDENCE, evidence], 2);
+    assert.match(rejected(check(draft)), /finding 2:.*evidence/i);
+  }
 });
 
 test("AC-1177-2: markup without visible evidence is attributed to the correct field and finding", () => {
   const emptyEvidence = SECOND_EVIDENCE.replace(/- Evidence:.*/, "- Evidence: <!-- pending -->");
-  assert.match(rejected(check(verdict([FIRST, SECOND, FIRST_EVIDENCE, emptyEvidence]))), /finding 2:.*evidence is required/i);
+  assert.match(rejected(check(reviewedVerdict([FIRST, SECOND, FIRST_EVIDENCE, emptyEvidence], 2))), /finding 2:.*evidence is required/i);
 
   const emptyFields = SECOND_EVIDENCE
     .replace(/- Expected:.*/, '- Expected: <span title="nothing > here"></span>')
     .replace(/- Actual:.*/, "- Actual: &nbsp; &#x200b; [](#details)")
     .replace(/- Evidence:.*/, "- Evidence: <!-- pending\nuntil tomorrow -->");
-  const errors = rejected(check(verdict([FIRST, SECOND, FIRST_EVIDENCE, emptyFields])));
+  const errors = rejected(check(reviewedVerdict([FIRST, SECOND, FIRST_EVIDENCE, emptyFields], 2)));
   for (const field of ["expected", "actual", "evidence"]) {
     assert.match(errors, new RegExp("finding 2:.*" + field + " is required", "i"));
   }
-  assert.match(rejected(check(verdict([FIRST, SECOND, FIRST_EVIDENCE, "<!--\n" + SECOND_EVIDENCE + "\n-->"]))),
+  assert.match(rejected(check(reviewedVerdict([FIRST, SECOND, FIRST_EVIDENCE, "<!--\n" + SECOND_EVIDENCE + "\n-->"], 2))),
     /finding 2:.*missing evidence/i);
 
   const commentWithFence = "<!--\n\x60\x60\x60 -->";
-  assert.match(rejected(check(verdict([FIRST, FIRST_EVIDENCE, commentWithFence, SECOND]))), /finding 2:.*missing evidence/i);
+  assert.match(rejected(check(reviewedVerdict([FIRST, FIRST_EVIDENCE, commentWithFence, SECOND], 2))), /finding 2:.*missing evidence/i);
 
   for (const evidence of ["<!-- pending --> <em>the output shows a failure</em>", "\x60<!-- output -->\x60"]) {
-    const visible = SECOND_EVIDENCE.replace(/- Evidence:.*/, "- Evidence: " + evidence);
-    passed(check(verdict([FIRST, SECOND, FIRST_EVIDENCE, visible])));
+    const markup = SECOND_EVIDENCE.replace(/- Evidence:.*/, "- Evidence: " + evidence);
+    assert.match(rejected(check(reviewedVerdict([FIRST, SECOND, FIRST_EVIDENCE, markup], 2))), /finding 2:.*evidence.*plain text/i);
   }
+  const visible = SECOND_EVIDENCE.replace(/- Evidence:.*/, "- Evidence: `status=500` in the output");
+  passed(check(reviewedVerdict([FIRST, SECOND, FIRST_EVIDENCE, visible], 2)));
+  const extraField = SECOND_EVIDENCE + "\n- Eviden&#99;e: another result";
+  assert.match(rejected(check(reviewedVerdict([FIRST, SECOND, FIRST_EVIDENCE, extraField], 2))), /finding 2:.*evidence.*plain text/i);
 });
 
 test("AC-1177-2: duplicate and unmatched numbers cannot borrow evidence", () => {
   const moved = SECOND_EVIDENCE.replace("for 2:", "for 3:");
-  const wrongNumber = rejected(check(verdict([SECOND, FIRST, moved, FIRST_EVIDENCE])));
+  const wrongNumber = rejected(check(reviewedVerdict([SECOND, FIRST, moved, FIRST_EVIDENCE], 2)));
   assert.match(wrongNumber, /finding 2:.*missing evidence/i);
   assert.match(wrongNumber, /finding 3:.*no numbered finding/i);
 
   const borrowed = FIRST_EVIDENCE.replace("for 1:", "for 2:");
-  assert.match(rejected(check(verdict([FIRST, SECOND, FIRST_EVIDENCE, borrowed]))), /finding 2:.*duplicates finding 1/i);
-  assert.match(rejected(check(verdict([...GOOD, SECOND]))), /finding 2:.*duplicates/i);
-  assert.match(rejected(check(verdict([...GOOD, SECOND_EVIDENCE]))), /finding 2:.*duplicates/i);
-  assert.match(rejected(check(verdict([...GOOD, FIRST_EVIDENCE.replace("for 1:", "for 0:")]))), /finding 0:.*positive/i);
+  assert.match(rejected(check(reviewedVerdict([FIRST, SECOND, FIRST_EVIDENCE, borrowed], 2))), /finding 2:.*duplicates finding 1/i);
+  assert.match(rejected(check(reviewedVerdict([...GOOD, SECOND], 2))), /finding 2:.*duplicates/i);
+  assert.match(rejected(check(reviewedVerdict([...GOOD, SECOND_EVIDENCE], 2))), /finding 2:.*duplicates/i);
+  assert.match(rejected(check(reviewedVerdict([...GOOD, FIRST_EVIDENCE.replace("for 1:", "for 0:")], 2))), /finding 0:.*positive/i);
 });
 
 test("AC-1177-2: every malformed finding is named in a single run", () => {
   const first = FIRST_EVIDENCE.replace("- Location: app.mjs:14\n", "");
   const second = SECOND_EVIDENCE.replace("- Actual: it still passes\n", "");
-  const error = rejected(check(verdict([SECOND, FIRST, second, first])));
+  const error = rejected(check(reviewedVerdict([SECOND, FIRST, second, first], 2)));
   assert.match(error, /finding 1:.*location/i);
   assert.match(error, /finding 2:.*actual/i);
 });
 
 test("AC-1177-3: linked follow-ups, or zero findings, allow approval", () => {
-  passed(check(verdict([], "approve")));
-  passed(check(verdict([
+  passed(check(reviewedVerdict([], 0, 0, "approve")));
+  passed(check(reviewedVerdict([
     "1. **nice to have** Explain the setting (#123).",
     "2. **nice to have** [Add an example](https://github.com/org/repo/issues/456).",
-  ], "approve")));
-  assert.match(rejected(check(verdict(["1. **nice to have** Link needed."], "approve"))), /finding 1:.*link/i);
+  ], 0, 2, "approve")));
+  assert.match(rejected(check(reviewedVerdict(["1. **nice to have** Link needed."], 0, 1, "approve"))), /finding 1:.*link/i);
+});
+
+test("AC-1177-3: follow-up references only count outside code spans", () => {
+  for (const reference of ["`see #123 for an example`", "``https://github.com/org/repo/issues/456 `example```"]) {
+    const followUp = `1. **nice to have** Explain ${reference}.`;
+    assert.match(rejected(check(reviewedVerdict([followUp], 0, 1, "approve"))), /finding 1:.*link/i);
+  }
+  const linked = "1. **nice to have** Explain `the setting` in #123.";
+  passed(check(reviewedVerdict([linked], 0, 1, "approve")));
 });
 
 test("AC-1177-4: a mandatory stop uses its stop name instead of a category", () => {
   const stop = FIRST_EVIDENCE.replace("Category: regression", "Stop: failed-required-guard");
-  passed(check(verdict([FIRST, stop])));
+  passed(check(reviewedVerdict([FIRST, stop], 1)));
   const followUp = "1. **nice to have** Address the failed guard (#123).";
-  assert.match(rejected(check(verdict([followUp, stop], "approve"))), /finding 1:.*mandatory stop/i);
-  assert.match(rejected(check(verdict([FIRST, stop.replace("failed-required-guard", "unknown")]))), /finding 1:.*stop/i);
+  assert.match(rejected(check(reviewedVerdict([followUp, stop], 0, 1, "approve"))), /finding 1:.*mandatory stop/i);
+  assert.match(rejected(check(reviewedVerdict([FIRST, stop.replace("failed-required-guard", "unknown")], 1))), /finding 1:.*stop/i);
 });
 
 function documentedCommand(root = ROOT, skill = SKILL) {
@@ -184,7 +237,7 @@ test("AC-1177-5: the normal-lane rule requires evidence and a passing local chec
   ]) assert.match(rule, check);
   const path = documentedCommand();
   assert.equal(path, SCRIPT);
-  passed(check(verdict(GOOD), { path }));
+  passed(check(reviewedVerdict(GOOD, 2), { path }));
 });
 
 test("AC-1177-5: removing any category's minimum evidence fails the skill rule check", () => {
@@ -229,20 +282,20 @@ test("N1: code fences hide decoy findings and their contents, including in Markd
     "> -\t~~~~md\n>\t  2. **must fix** decoy\n>\t  ~~~~",
     "- \x60\x60\x60md\n  1. **must fix** decoy",
   ];
-  for (const example of fenced) passed(check(verdict([example, ...GOOD])));
+  for (const example of fenced) passed(check(reviewedVerdict([example, ...GOOD], 2)));
   const onlyFenced = `> - Snippet\n>   ~~~~md\n${SECOND_EVIDENCE.replace(/^/gm, ">   ")}\n>   ~~~~`;
-  assert.match(rejected(check(verdict([FIRST, FIRST_EVIDENCE, onlyFenced, SECOND]))), /finding 2:.*missing evidence/i);
+  assert.match(rejected(check(reviewedVerdict([FIRST, FIRST_EVIDENCE, onlyFenced, SECOND], 2))), /finding 2:.*missing evidence/i);
 
   const fields = SECOND_EVIDENCE.replace(/^Evidence for 2:\n/, "");
   const onlyFencedFields = `Evidence for 2:\n\x60\x60\x60md\n${fields}\n\x60\x60\x60`;
-  assert.match(rejected(check(verdict([FIRST, SECOND, FIRST_EVIDENCE, onlyFencedFields]))), /finding 2:.*evidence is required/i);
+  assert.match(rejected(check(reviewedVerdict([FIRST, SECOND, FIRST_EVIDENCE, onlyFencedFields], 2))), /finding 2:.*evidence is required/i);
 });
 
 test("N2: LF and CRLF drafts keep Unicode evidence and Windows locations from stdin files", () => {
   const dir = tmp("review input ");
   const file = join(dir, "draft with spaces.md");
   const unicode = FIRST_EVIDENCE.replace("app.mjs:14", "C:\\Program Files\\texte.mjs:14").replace("same input", "même entrée 🧪");
-  const draft = verdict([FIRST, unicode]);
+  const draft = reviewedVerdict([FIRST, unicode], 1);
   for (const text of [draft, draft.replaceAll("\n", "\r\n")]) {
     writeFileSync(file, text);
     const fd = openSync(file, "r");
@@ -255,7 +308,7 @@ test("N2: LF and CRLF drafts keep Unicode evidence and Windows locations from st
 });
 
 test("N3: invalid or truncated UTF-8 and an oversized multibyte draft have distinct errors", () => {
-  const header = Buffer.from(verdict([], "approve"));
+  const header = Buffer.from(reviewedVerdict([], 0, 0, "approve"));
   for (const bytes of [[0xc3, 0x28], [0xf0, 0x9f]]) {
     assert.match(rejected(check(Buffer.concat([header, Buffer.from(bytes)]))), /UTF-8/);
   }
@@ -285,7 +338,7 @@ test("N3: UTF-8 can span writes and the byte limit rejects a pipe before EOF", {
   const oversized = pipe(sizeError);
   try {
     const closed = once(split, "close");
-    const stream = Buffer.from(verdict(["🧪"], "approve"));
+    const stream = Buffer.from(reviewedVerdict(["🧪"], 0, 0, "approve"));
     const cut = stream.indexOf(0xf0) + 2;
     const writing = new Promise((done, fail) => split.stdin.write(stream.subarray(0, cut), (error) => error ? fail(error) : done()));
     await writing;
@@ -304,9 +357,9 @@ test("N3: UTF-8 can span writes and the byte limit rejects a pipe before EOF", {
 });
 
 test("N4: the checker rejects a wrong head or a verdict that contradicts its findings", () => {
-  assert.match(rejected(check(verdict(GOOD, "request changes", "d".repeat(40)))), new RegExp(`head ${SHA}`));
-  assert.match(rejected(check(verdict(GOOD, "approve"))), /finding 1:.*request changes/i);
-  assert.match(rejected(check(verdict([]))), /request changes.*must fix/i);
+  assert.match(rejected(check(reviewedVerdict(GOOD, 2, 0, "request changes", "d".repeat(40)))), new RegExp(`head ${SHA}`));
+  assert.match(rejected(check(reviewedVerdict(GOOD, 2, 0, "approve"))), /finding 1:.*request changes/i);
+  assert.match(rejected(check(reviewedVerdict([], 0))), /request changes.*must fix/i);
 });
 
 test("N4: a draft needs no Git checkout, clock, npm or record writer", () => {
@@ -320,14 +373,14 @@ test("N4: a draft needs no Git checkout, clock, npm or record writer", () => {
     CLAUDE_PROJECT_DIR: join(cwd, "absent"), GIT_DIR: join(cwd, "no-git"),
     ONRAILS_NOW: "bad clock", npm_config_prefix: join(cwd, "no-npm"),
   }, { bins: [bin], cwd });
-  passed(check(verdict(GOOD), { cwd, env }));
+  passed(check(reviewedVerdict(GOOD, 2), { cwd, env }));
   assert.deepEqual(readdirSync(cwd), []);
 });
 
 test("N5: a corrected draft passes for the same reviewed SHA", () => {
-  const error = rejected(check(verdict([FIRST, SECOND, FIRST_EVIDENCE])));
+  const error = rejected(check(reviewedVerdict([FIRST, SECOND, FIRST_EVIDENCE], 2)));
   assert.match(error, /finding 2:/);
-  passed(check(verdict(GOOD)));
+  passed(check(reviewedVerdict(GOOD, 2)));
 });
 
 function generatedFooter() {
@@ -366,6 +419,18 @@ test("C7: the generated review footer must match the draft SHA, verdict and find
   passed(check(verdict([toLine({ ...matching, verdict: "pass", must: 0 })], "approve")));
 });
 
+test("C7: an approval requires a generated review footer", () => {
+  assert.match(rejected(check(verdict([], "approve"))), /review footer.*required/i);
+});
+
+test("C7: a review footer without round fails the insights reader and the checker", () => {
+  const { round, ...missingRound } = reviewRecord(0, 0, "approve");
+  assert.equal(round, 1);
+  const footer = toLine(missingRound);
+  assert.equal(parseLine(footer), null);
+  assert.match(rejected(check(verdict([footer], "approve"))), /review footer/i);
+});
+
 test("C7: the complete normal-lane verdict keeps the standard job, review and check footer", () => {
   const footer = generatedFooter();
   const body = verdict([...GOOD, `Checks: pass @ ${SHA}`, footer.join("\n")]);
@@ -396,9 +461,9 @@ test("C6: the npm and plugin manifests ship and run the reviewer command from bo
       } else {
         assert.ok(core[script], `${kit}: ${script}`);
         assert.equal(documentedCommand(root, skill), SCRIPT);
-        passed(check(verdict(GOOD), { root, path: script }));
+        passed(check(reviewedVerdict(GOOD, 2), { root, path: script }));
       }
     }
-    if (!isBase) passed(check(verdict(GOOD), { root, path: documentedCommand(root) }));
+    if (!isBase) passed(check(reviewedVerdict(GOOD, 2), { root, path: documentedCommand(root) }));
   }
 });

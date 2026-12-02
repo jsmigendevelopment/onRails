@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Check the normal-lane draft before it becomes a posted verdict.
 import { readSync } from "node:fs";
+import { parseLine } from "../../coordinate/scripts/insights-record.mjs";
 
 const MAX_BYTES = 64 * 1024;
 const CATEGORIES = ["regression", "claim-bypass", "ac-without-real-test", "weakened-test", "broken-check"];
@@ -11,13 +12,14 @@ const STOPS = [
 const LOCATION = /^(?:AC-[1-9]\d*-[1-9]\d*|[^\r\n]+:[1-9]\d*)$/;
 const ISSUE = /(?:^|[\s(])#[1-9]\d*(?=$|[\s),.!?;:])|https:\/\/[^/\s]+\/[^/\s]+\/[^/\s]+\/issues\/[1-9]\d*(?=$|[\s)>,.!?;:#])/;
 const NUMBERED = /^ {0,3}(\d{1,9})[.)][ \t]+(.*)$/s;
-const FINDING = /^\*\*(must fix|nice to have):?\*\*(?=[ \t:]|$):?(.*)$/is;
-const FINDING_LABEL = /^(?:[*_]+[ \t]*)?(?:must[ \t]+fix|nice[ \t]+to[ \t]+have)\b/i;
+const FINDING = /^\*\*(must fix|nice to have)(?:\*\*:|:?\*\*(?=[ \t]|$))(.*)$/s;
 const EVIDENCE = /^ {0,3}Evidence for (\d{1,9}):[ \t]*$/i;
 const FIELD = /^ {0,3}- [ \t]*(Category|Stop|Location|Expected|Actual|Evidence):[ \t]*(.*)$/is;
 const INSIGHTS_LINE = /<!-- onrails-insights ([^\r\n]*?) -->/g;
+const MARKUP = /<|&(?:[a-z][a-z\d]*|#(?:\d+|x[\da-f]+));/i;
+const FORMAT = /\p{Cf}/u;
+const PRINTABLE = /[[\p{L}\p{N}\p{P}\p{S}]--\p{Default_Ignorable_Code_Point}]/v;
 const CODE_SPAN = /(?<!`)(`+)(?!`)[^\r\n]*?(?<!`)\1(?!`)/g;
-const COMMENT_OR_CODE = new RegExp(`${CODE_SPAN.source}|<!--[^\\r\\n]*?(?:(-->)|$)`, "g");
 
 function readDraft() {
   const buffer = Buffer.allocUnsafe(MAX_BYTES + 1);
@@ -44,7 +46,7 @@ function expandTabs(line) {
   });
 }
 
-// Track Markdown containers so fences and comments in quoted examples cannot supply findings or evidence.
+// Track Markdown containers so fenced examples cannot supply findings or evidence.
 function* draftLines(lines, errors) {
   const containers = [];
   const quote = /^ {0,3}> ?/;
@@ -53,14 +55,15 @@ function* draftLines(lines, errors) {
   let fence;
   let inComment = false;
   for (const raw of lines) {
-    let line = raw;
     if (inComment) {
       const close = raw.indexOf("-->");
-      if (close === -1) continue;
-      line = raw.slice(close + 3);
-      inComment = false;
+      if (close !== -1) {
+        if (raw.slice(close + 3).trim()) errors.push("text after a standalone HTML comment is ambiguous");
+        inComment = false;
+      }
+      continue;
     }
-    let content = expandTabs(line);
+    let content = expandTabs(raw);
     let depth = 0;
     for (const indent of containers) {
       const prefix = indent === 0 ? quote.exec(content)?.[0].length : indent;
@@ -88,12 +91,14 @@ function* draftLines(lines, errors) {
       continue;
     }
 
-    const visible = line.replace(COMMENT_OR_CODE, (markup, codeDelimiter, close) => {
-      if (codeDelimiter) return markup;
-      inComment = !close;
-      return "";
-    });
-    if (visible.trim() || visible === raw) yield visible;
+    // Skip standalone top-level comments as opaque blocks. A comment in a quote, finding or field cannot hide later lines.
+    if (depth === 0 && /^ {0,3}<!--/.test(raw)) {
+      const close = raw.indexOf("-->");
+      inComment = close === -1;
+      if (!inComment && raw.slice(close + 3).trim()) errors.push("text after a standalone HTML comment is ambiguous");
+      continue;
+    }
+    yield raw;
   }
   if (inComment) errors.push("unclosed HTML comment in draft");
 }
@@ -104,9 +109,14 @@ function collectFindings(lines, problem, errors) {
   let current;
   for (const line of draftLines(lines, errors)) {
     const field = current && FIELD.exec(line);
+    if (current && /^ {0,3}- /.test(line) && MARKUP.test(line)) {
+      const name = field?.[1].toLowerCase() ?? "evidence field";
+      problem(current.number, `${name} is required to use plain text without HTML or character references`);
+    }
     if (field) {
       const [, label, value] = field;
       const name = label.toLowerCase();
+      if (FORMAT.test(value)) problem(current.number, `${name} contains a Unicode format character`);
       if (current.fields.has(name)) problem(current.number, `duplicates the ${name} field`);
       else current.fields.set(name, value.trim());
       continue;
@@ -115,14 +125,15 @@ function collectFindings(lines, problem, errors) {
     current = undefined;
     const numbered = NUMBERED.exec(line);
     const heading = EVIDENCE.exec(line);
-    if (numbered && FINDING_LABEL.test(numbered[2])) {
+    if (numbered) {
       const [, digits, text] = numbered;
       const number = Number(digits);
       const finding = FINDING.exec(text);
+      if (MARKUP.test(text)) problem(number, "use plain text without HTML or character references");
       if (!finding) problem(number, "invalid finding syntax (use **must fix** or **nice to have**)");
       else if (number === 0) problem(number, "number must be positive");
       else if (findings.has(number)) problem(number, "duplicates a numbered finding");
-      else findings.set(number, { severity: finding[1].toLowerCase(), summary: finding[2] });
+      else findings.set(number, { severity: finding[1], summary: finding[2] });
     } else if (heading) {
       const number = Number(heading[1]);
       current = { number, fields: new Map() };
@@ -136,16 +147,15 @@ function collectFindings(lines, problem, errors) {
 
 function hasVisibleText(value) {
   const text = value
-    .replace(CODE_SPAN, (code, delimiter) => code.slice(delimiter.length, -delimiter.length).trim() ? "x" : "")
-    .replace(/<(script|style|template)(?=[\s>])[^>]*>.*?(?:<\/\1\s*>|$)/gis, "")
-    .replace(/<\/?[a-z][\w-]*(?:\s+(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>|<![a-z][^>]*>/gi, "")
-    .replace(/&(?:nbsp|ensp|emsp|thinsp|ZeroWidthSpace|zwnj|zwj|lrm|rlm|Tab|NewLine);/gi, "")
-    .replace(/&#(?:x([\da-f]+)|(\d+));/gi, (entity, hex, decimal) => {
-      const code = hex ? Number.parseInt(hex, 16) : Number(decimal);
-      return code <= 0x10ffff && /^[\s\p{Cf}]$/u.test(String.fromCodePoint(code)) ? "" : entity;
-    })
-    .replace(/(?<!!)\[[\s\p{Cf}]*\]\([^()]*\)/gu, "");
-  return /[^\s\p{Cf}]/u.test(text);
+    .replace(CODE_SPAN, (code, delimiter) => PRINTABLE.test(code.slice(delimiter.length, -delimiter.length)) ? "x" : "")
+    .replace(/(?<!!)\[\s*\]\([^()]*\)/g, "");
+  return PRINTABLE.test(text);
+}
+
+function hasFollowUp(summary) {
+  const prose = summary.replace(CODE_SPAN, " ");
+  // An open code span can continue on the next line. Escaped delimiters can change where a span starts.
+  return !prose.includes("`") && !summary.includes("\\`") && ISSUE.test(prose);
 }
 
 function mustFixProblems(fields = new Map()) {
@@ -175,7 +185,7 @@ function checkFindings(lines, result, errors) {
     if (severity === "nice to have") {
       counts.nice += 1;
       if (fields?.has("stop")) problem(number, "a mandatory stop must be marked must fix");
-      if (!ISSUE.test(summary)) problem(number, "link a follow-up issue on the finding");
+      if (!hasFollowUp(summary)) problem(number, "link a follow-up issue outside code spans on the finding");
       continue;
     }
 
@@ -202,19 +212,21 @@ function checkFindings(lines, result, errors) {
 
 function checkReviewFooter(draft, expected, errors) {
   // Harvest can pick up a record anywhere in the comment, including inside a code fence.
-  for (const [, json] of draft.matchAll(INSIGHTS_LINE)) {
-    let record;
-    try {
-      record = JSON.parse(json);
-    } catch {
-      errors.push("generated insights footer has invalid JSON");
+  let hasReview = false;
+  for (const [line] of draft.matchAll(INSIGHTS_LINE)) {
+    const record = parseLine(line);
+    if (!record) {
+      errors.push("generated insights footer is invalid");
       continue;
     }
-    if (record?.kind !== "review") continue;
+    // Board records use a historical schema that can omit the review fields.
+    if (record.kind !== "review" || record.source === "board") continue;
+    hasReview = true;
     for (const [field, value] of Object.entries(expected)) {
       if (record[field] !== value) errors.push(`review footer: ${field} must match the draft (expected ${value})`);
     }
   }
+  if (!hasReview) errors.push("a valid generated review footer is required");
 }
 
 function main(args) {

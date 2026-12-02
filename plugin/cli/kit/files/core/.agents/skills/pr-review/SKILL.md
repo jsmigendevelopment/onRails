@@ -93,7 +93,7 @@ File every other finding as a new issue at the parent issue's priority. Link eac
 
 Give each **must fix** its category, file and line or missing AC ID, expected and actual results, and evidence. For a mandatory stop, name the stop in place of a category. Mark every other finding **nice to have**. File a follow-up at the parent issue's priority or link an existing issue for each one. Approve when there are only follow-ups.
 
-In the normal lane, start each finding with its own number and `**must fix**` or `**nice to have**`. Link each follow-up on its finding with an issue number (`#123`) or an issue URL. For each must fix, write a separate `Evidence for N:` heading with the same number. Put the labeled lines together, outside code fences.
+In the normal lane, start each finding with its own number and the exact label `**must fix**` or `**nice to have**`. Link each follow-up on its finding with an issue number (`#123`) or an issue URL outside code spans. For each must fix, write a separate `Evidence for N:` heading with the same number. Put the labeled lines together, outside code fences.
 
 ```md
 1. **must fix** The response status regressed.
@@ -103,7 +103,7 @@ Evidence for 1:
 - Location: src/api.mjs:42
 - Expected: Main returns 200 for this request.
 - Actual: The reviewed head returns 500.
-- Evidence: The same test request returned 200 on <main sha> and 500 on <head sha>.
+- Evidence: The same test request returned 200 on the named main SHA and 500 on the named head SHA.
 ```
 
 For a mandatory stop, replace `Category:` with `Stop:` and name the stop. Use `critical-finding`, `failed-required-guard`, `unreadable-hidden-code`, `invalid-suspicious-code-allow-review`, `sandbox-violation` or `always-stop-item`.
@@ -114,7 +114,7 @@ For a mandatory stop, replace `Category:` with `Stop:` and name the stop. Use `c
 node .agents/skills/pr-review/scripts/check-review.mjs --sha FULL_HEAD_SHA < verdict.md
 ```
 
-Use visible text in each evidence field. The check compares the generated review footer with the draft's SHA, verdict, and counts of must-fix and follow-up findings. Fix every error in the draft and run the check again. **Done when** the check exits 0. Post the checked draft only after the check exits 0.
+Use plain text in findings and their fields. Spell out raw HTML and character references in words. Use visible, printable text in each evidence field, free of Unicode format characters. Include the generated review footer with its round. The check reads that footer and compares its SHA, verdict, and counts of must-fix and follow-up findings with the draft. Fix every error in the draft and run the check again. **Done when** the check exits 0. Post the checked draft only after the check exits 0.
 
 Post **one comment** on the pull request. Don't use GitHub's approve button: the builder and you usually share one account, and GitHub won't let an author approve their own pull request.
 - The first line is `Code review: approve @ <commit sha>` or `Code review: request changes @ <commit sha>`.
