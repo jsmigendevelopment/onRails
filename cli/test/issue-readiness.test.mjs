@@ -192,6 +192,53 @@ test("AC-1201-1: WHEN an issue lacks a negative WHEN/THEN check THEN strict read
   }
 });
 
+test("AC-1201-1: WHEN a field follows a wrapped check THEN strict readiness ends the check at the field", () => {
+  const run = readinessRunner();
+  for (const label of ["Reproduction", "Callers rely on", "Boundary", "**Skills**", "<!-- setup\n-->Reproduction"]) {
+    const fields = label.endsWith("Reproduction") ? edgeFields.slice(0, 2) : edgeFields;
+    const acs = `- AC-1201-1: WHEN the list is empty\n  THEN it shows the empty state.\n${label}: Run tests with no items.\n`;
+    const body = edgeIssue(fields, acs);
+    assert.deepEqual(run(body, ["--strict"]), {
+      status: 1, stderr: "Missing negative WHEN/THEN check. Say what must not happen in the THEN result.\n",
+    }, label);
+    assert.deepEqual(run(body), { status: 0, stderr: "Warning: Missing negative WHEN/THEN check.\n" }, label);
+    const wrappedNegative = body.replace("THEN it shows the empty state.", "THEN it shows the empty state and\n  never shows a loading spinner.");
+    assert.deepEqual(run(wrappedNegative, ["--strict"]), { status: 0, stderr: "" }, label);
+  }
+});
+
+test("AC-1201-1: WHEN a THEN result quotes a negation THEN strict readiness requires a negative check", () => {
+  const run = readinessRunner();
+  for (const result of [
+    "the status is 'Not started'.",
+    "the caller's status is ‘Not started’.",
+    'the status is "Not started".',
+    'the status is “Not started”.',
+    "the status is ``No `items``.",
+  ]) {
+    const body = edgeIssue(edgeFields, `- AC-1201-1: WHEN the list is empty THEN ${result}\n`);
+    const checked = run(body, ["--strict"]);
+    assert.equal(checked.status, 1, result);
+    assert.match(checked.stderr, /^Missing negative WHEN\/THEN check\./m, result);
+  }
+});
+
+test("AC-1201-3: WHEN a THEN result contains unquoted negation THEN strict readiness passes", () => {
+  const run = readinessRunner();
+  for (const result of [
+    "the list renders without a loading spinner.",
+    "none of the items render.",
+    "nothing is written.",
+    "the list doesn't show a spinner.",
+    "the list isn’t loading.",
+    "the list can't show a spinner, and the status is 'Ready'.",
+    "the user's list never shows 'Loading'.",
+  ]) {
+    const body = edgeIssue(edgeFields, `- AC-1201-3: WHEN the list is empty THEN ${result}\n`);
+    assert.deepEqual(run(body, ["--strict"]), { status: 0, stderr: "" }, result);
+  }
+});
+
 test("AC-1201-2: WHEN an issue lacks the reproduction line THEN strict readiness exits 1 and names it", () => {
   const run = readinessRunner();
   const [caller, boundary, reproduction] = edgeFields;
@@ -200,6 +247,25 @@ test("AC-1201-2: WHEN an issue lacks the reproduction line THEN strict readiness
     assert.equal(result.status, 1, result.stderr);
     assert.match(result.stderr, /^Missing reproduction line\./m);
     assert.doesNotMatch(result.stderr, /Missing negative WHEN\/THEN check/);
+  }
+});
+
+test("AC-1201-2: WHEN a fenced example is nested in a list THEN its fields do not count", () => {
+  const run = readinessRunner();
+  const [caller, boundary, reproduction] = edgeFields;
+  for (const example of [
+    "- Example:\n    ```md\n    Reproduction: reproduces anywhere\n    ```",
+    "- Example:\n      ~~~md\n      Reproduction: reproduces anywhere\n      <!-- ignored inside the fence\n      ~~~",
+    "  - ```md\n    Reproduction: reproduces anywhere\n    ```",
+    "<!--\n    ```md\n-->\n- Example:\n    ```md\n    Reproduction: reproduces anywhere\n    ```",
+    "```md\n    ```\nReproduction: reproduces anywhere\n```",
+  ]) {
+    const body = edgeIssue([caller, boundary], negativeCheck) + example + "\n";
+    assert.deepEqual(run(body, ["--strict"]), {
+      status: 1, stderr: "Missing reproduction line. Name the runner, tools, data or access needed, or say 'reproduces anywhere'.\n",
+    }, example);
+    assert.deepEqual(run(body), { status: 0, stderr: "Warning: Missing reproduction line.\n" }, example);
+    assert.deepEqual(run(body + reproduction + "\n", ["--strict"]), { status: 0, stderr: "" }, example);
   }
 });
 

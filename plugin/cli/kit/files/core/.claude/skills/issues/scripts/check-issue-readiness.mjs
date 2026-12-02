@@ -7,9 +7,54 @@ const USAGE = "Usage: node check-issue-readiness.mjs [--strict] [<body-file>|-]"
 const WHEN_THEN = /^WHEN[*_`]*\s+\S.*?\s[*_`]*THEN[*_`]*\s+(\S.*)/i;
 const SCOPE = /^(?:out[ -]of[ -]scope|not in scope|non-goals?)(?:\s*:\s*(.*))?$/i;
 const READINESS = { readiness: true };
-const NEGATIVE = /\b(?:not(?!\s+only\b)|never|no|cannot|[a-z]+n['’]t)\b/i;
-const QUOTED_RESULT = /`[^`]*`|"[^"]*"|“[^“”]*”/g;
+const NEGATIVE = /\b(?:not(?!\s+only\b)|never|no|without|none|nothing|cannot|[a-z]+n['’]t)\b/i;
+const QUOTED_RESULT = new RegExp([
+  "(?<!`)(`+)(?!`).*?(?<!`)\\1(?!`)",
+  String.raw`"(?:\\.|[^"\\])*"|“[^”]*”`,
+  // An apostrophe within a word can belong to a contraction or a possessive.
+  String.raw`(?<![\p{L}\p{N}])'(?:\\.|'(?=[\p{L}\p{N}])|[^'\\])*'(?![\p{L}\p{N}])`,
+  String.raw`‘(?:’(?=[\p{L}\p{N}])|[^’])*’(?![\p{L}\p{N}])`,
+].join("|"), "gu");
 const EDGE_FIELD = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?[*_]*(caller behaviou?r|boundary|reproduction)[*_]*[ \t]*:[*_]*[ \t]*(.*)$/i;
+
+const ISSUE_FIELDS = [
+  "caller behaviou?r", "callers rely on", "boundary", "reproduction",
+  "goal", "try it", "why", "pyramid", "slice", "role", "pass", "step", "acceptance checks",
+  "out[ -]of[ -]scope", "not in scope", "non-goals?", "dependencies", "depends on", "blocks",
+  "touches", "modules", "decoupled", "risk flags", "lane", "merged by", "routing",
+  "complexity", "size", "override", "priority", "skills", "recipes", "status", "labels", "comments",
+];
+const ISSUE_FIELD_START = new RegExp(
+  "(^|-->)([ \\t]*)(?=[*_`]*(?:" + ISSUE_FIELDS.join("|") + ")[*_`]*[ \\t]*:)", "gim",
+);
+
+// Bare fields end a check just as bulleted fields do. Keep the indentation for Markdown code detection.
+const endChecksAtFields = (body) => body.replace(ISSUE_FIELD_START, "$1$2- ");
+
+const NESTED_FENCE = /^(?: {4,}[ \t]*| {0,3}\t[ \t]*|[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)+)(?:`{3,}|~{3,})/m;
+const MARKDOWN_SPAN = /^(?<prefix>[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*)(?<fence>`{3,}|~{3,})[^\n]*|<!--[\s\S]*?(?:-->|(?![\s\S]))|(?<!`)(?<ticks>`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\k<ticks>(?!`)/gm;
+
+// The shared Markdown reader handles top-level fences. When there are nested fences, honor
+// the opening margin so a deeper example cannot close an outer fence.
+function stripFencedExamples(body) {
+  if (!NESTED_FENCE.test(body)) return body;
+
+  let result = "";
+  let from = 0;
+  const spans = new RegExp(MARKDOWN_SPAN);
+  for (let span = spans.exec(body); span; span = spans.exec(body)) {
+    const { prefix, fence } = span.groups;
+    if (!fence) continue;
+
+    const maxIndent = /^ {0,3}$/.test(prefix) ? 3 : prefix.length + 3;
+    const closer = new RegExp(`^[ \\t]{0,${maxIndent}}${fence}${fence[0]}*[ \\t]*$`, "gm");
+    closer.lastIndex = spans.lastIndex;
+    result += body.slice(from, span.index);
+    from = closer.test(body) ? closer.lastIndex : body.length;
+    spans.lastIndex = from;
+  }
+  return result + body.slice(from);
+}
 
 function edgeFieldNames(body) {
   const labels = new Set();
@@ -64,13 +109,15 @@ function main(args) {
   }
 
   const missing = [];
-  const checks = readAcs(body, READINESS);
+  const fieldBody = stripFencedExamples(body);
+  const checkBody = endChecksAtFields(fieldBody);
+  const checks = readAcs(strict ? checkBody : body, READINESS);
   if (!checks.some((ac) => WHEN_THEN.test(ac.text))) {
     missing.push("Missing acceptance checks. Add AC-<issue>-<n>: WHEN <situation> THEN <result>.");
   }
-  if (!hasScope(body)) missing.push("Missing out-of-scope line. Write what this issue excludes.");
+  if (!hasScope(strict ? fieldBody : body)) missing.push("Missing out-of-scope line. Write what this issue excludes.");
 
-  const fields = edgeFieldNames(body);
+  const fields = edgeFieldNames(fieldBody);
   const edges = [];
   if (!fields.has("caller behaviour")) {
     edges.push(["caller behaviour", "State what callers rely on and what must keep working."]);
@@ -78,7 +125,8 @@ function main(args) {
   if (!fields.has("boundary")) {
     edges.push(["boundary", "Name the edge case that matters for this change."]);
   }
-  if (!hasNegativeCheck(checks)) {
+  const edgeChecks = !strict && checkBody !== body ? readAcs(checkBody, READINESS) : checks;
+  if (!hasNegativeCheck(edgeChecks)) {
     edges.push(["negative WHEN/THEN check", "Say what must not happen in the THEN result."]);
   }
   if (!fields.has("reproduction")) {
