@@ -262,7 +262,8 @@ export function readLibrarySetting({ home, projectDir } = {}) {
   return { library: values.library ?? "", library_path: values.library_path ?? "", warnings };
 }
 
-function researchDestination(projectDir) {
+/** Selects the project mode and verifies a private library before returning its settings. */
+export function researchDestination(projectDir, { hostname } = {}) {
   const profile = join(projectDir, "docs", "profile.toml");
   let toml;
   try { toml = readFileSync(profile, "utf8"); }
@@ -280,8 +281,10 @@ function researchDestination(projectDir) {
   const { library, library_path } = readLibrarySetting();
   const instruction = "Set [research] library to an accessible private repository in your personal profile.";
   if (!library) return { setup: instruction };
-  const privacy = checkPrivate(library, { run: (cmd, args) => startTool(cmd, args, projectDir) });
-  if (!privacy.ok) return { setup: `${privacy.reason} ${instruction}` };
+  const privacy = checkPrivate(library, {
+    run: (cmd, args) => startTool(cmd, hostname ? [...args, "--hostname", hostname] : args, projectDir),
+  });
+  if (!privacy.ok) return { setup: instruction, diagnostic: privacy.reason };
   return { location, library, library_path };
 }
 
@@ -291,7 +294,8 @@ function main(argv) {
   if (command === "destination") {
     const result = researchDestination(resolve(target ?? "."));
     if (result.setup) {
-      process.stderr.write(`Setup step for you · ${result.setup}\n`);
+      const detail = result.diagnostic ? `${result.diagnostic} ${result.setup}` : result.setup;
+      process.stderr.write(`Setup step for you · ${detail}\n`);
       return 1;
     }
     process.stdout.write(`${JSON.stringify(result)}\n`);
