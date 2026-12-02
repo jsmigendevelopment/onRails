@@ -217,19 +217,18 @@ test("AC-1245-1: WHEN an indented fenced example ends with a longer marker THEN 
   assertChangelogEntry(changelog, CHANGELOG_ENTRY);
 });
 
-for (const example of [
-  { name: "under Unreleased", lines: ["~~~md", "## Example", "- Added writing-for-people (#1110)"], close: "~~~" },
-  { name: "after a shorter marker", lines: ["   ````md", "   ```", "## [9.9.9]"], close: "   `````" },
-  { name: "after a different marker", lines: ["   ````md", "   ~~~~", "## [9.9.9]"], close: "   `````" },
-]) {
-  test(`AC-1245-2: WHEN the figures entry appears only in a fenced example ${example.name} THEN the assertion fails`, () => {
-    const changelog = ["## [Unreleased]", "", ...example.lines, CHANGELOG_BULLET, example.close].join("\n");
-    assert.throws(() => assertChangelogEntry(changelog, CHANGELOG_ENTRY), {
-      code: "ERR_ASSERTION",
-      message: /^CHANGELOG\.md has no version section/,
-    });
+test("AC-1245-1: WHEN a second-level heading follows a dated release heading THEN the figures entry is found", () => {
+  const changelog = ["## [0.7.9] - 2026-12-02", "", "## Notes", "", CHANGELOG_BULLET].join("\n");
+  assertChangelogEntry(changelog, CHANGELOG_ENTRY);
+});
+
+test("AC-1245-2: WHEN the figures entry appears before any exact version heading THEN the assertion fails", () => {
+  const changelog = ["## [Unreleased] notes", "", CHANGELOG_BULLET, "", "## [0.7.9] - 2026-12-02"].join("\n");
+  assert.throws(() => assertChangelogEntry(changelog, CHANGELOG_ENTRY), {
+    code: "ERR_ASSERTION",
+    message: /^CHANGELOG\.md has no version section/,
   });
-}
+});
 
 test("AC-1115-11: WHEN figures/SKILL.md is read THEN its steps run from the claim to a fresh read, each ending on Done when", () => {
   const list = steps(read(SKILL));

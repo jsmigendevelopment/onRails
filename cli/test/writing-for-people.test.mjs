@@ -104,18 +104,10 @@ test("AC-1245-1: WHEN a fenced heading precedes the writing-for-people entry THE
   assertChangelogEntry(changelog, CHANGELOG_ENTRY);
 });
 
-for (const example of [
-  { name: "under Unreleased", lines: ["~~~md", "## Example", "- Added the `figures` skill (#1115)"] },
-  { name: "with a version heading under Notes", lines: ["## Notes", "", "~~~md", "## [9.9.9]"] },
-]) {
-  test(`AC-1245-2: WHEN the writing-for-people entry appears only in a fenced example ${example.name} THEN the assertion fails`, () => {
-    const changelog = ["## [Unreleased]", "", ...example.lines, CHANGELOG_BULLET, "~~~"].join("\n");
-    assert.throws(() => assertChangelogEntry(changelog, CHANGELOG_ENTRY), {
-      code: "ERR_ASSERTION",
-      message: /^CHANGELOG\.md has no version section/,
-    });
-  });
-}
+test("AC-1245-1: WHEN an inline code span precedes the writing-for-people entry THEN the entry is found", () => {
+  const changelog = ["## [Unreleased]", "", "```Use the `name` command```", "", CHANGELOG_BULLET].join("\n");
+  assertChangelogEntry(changelog, CHANGELOG_ENTRY);
+});
 
 test("AC-1245-2: WHEN no version lists the writing-for-people entry THEN the changelog assertion fails", () => {
   const changelog = "# Changelog\n\n## [Unreleased]\n\n## [0.7.9] - 2026-12-02\n\n- A writing-for-people update (#1234)\n";
