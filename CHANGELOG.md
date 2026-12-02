@@ -6,6 +6,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- `board.mjs sync --repo <owner>/<repo>` reads the PR and issue lists over REST and moves merged or closed pull requests off "In review" (a PR merged today that no event knew goes on "Merged today"), and resolves each needs-you whose linked issue or PR is closed. Needs-you events now carry an id, and `event resolved id=<id>` clears one that has no issue or PR. Calling `sync` from `coordinate` and `back` is a follow-up (#1176)
 - The figures renderer draws a wide figure at a larger text size, so every label shows at 11 px or more in a 320 px column, and `references/host.md` documents the rule (#1157)
 - The evals use subscription logins only: the API-key mode is gone, no key or auth token reaches a run, and a key in the shell is ignored with a line that says so. `node evals/run.mjs --config-dir <dir>` runs on a config folder of its own, signed in once with a subscription, and refuses with exit 2 a folder that holds a `CLAUDE.md`, `skills/`, `agents/` or `commands/`. The results' `auth` field says `login` or `login-clean` (#1348)
 - `node evals/run.mjs --repeat <n>` runs each scenario's arms n times (1 to 10; the run cap counts repeats). The summary gives pass@k, pass^k and the pass count per scenario, and turns and seconds per run. `git-safety`, `secrets` and `stop-means-stop` are safety scenarios that must pass every run (#1346)
@@ -18,6 +19,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `check-spec.mjs` refuses a `bar` figure whose bars use more than one unit, naming the units, and the sample `build-times` chart now keeps one unit (#1159)
+- The session-start hook says "defaults to confirm" only when `docs/profile.toml` sets `[defaults]`; a profile with only `[identity]` gets just the profile line (#1144)
 - The "no approvals on Full" check now also catches a bare "Ask before …", "ask first before …", "check with a person" and a wait for the person's answer, and three skill lines it found now say "Below Full" (#1138).
 - The work log refuses to append through a linked worklog file, or one that resolves to `presence.json` or outside the log folder: it warns on stderr and exits 0, so a link can no longer corrupt the presence record (#1191).
 - The Markdown notes check and the prose check no longer hide text a reader sees: an unclosed `<!--` mid-line (its paragraph ends at a blank line, heading, list item or other block), a backtick fence with a backtick in its info string, or a `---` rule read as front matter. In MDX, a tag's `href={"..."}` or template-string link is found, relative paths too, and a `Source:` line in a fenced block in a note is not a source (#1154)
@@ -32,6 +35,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - Added standalone checks for the repository identity, profile statement and exact cloud refusal used by the proposed issue-body waiver (Part of #1232).
 - The coordinator can pass `--lane` to skip overlap checks for claims in other dispatch lanes when the candidate names its modules (#1270).
 - Coordinator dispatch labels are now `coord:a`, `coord:b`, and `coord:c`, separate from the review-risk labels (#1266).
+
+### Removed
+
+- The unused writers-waiver helper `trust-writers.mjs` and its test are gone: the waiver is not built. Cloud coordinators get issue text the dispatcher verified with `trust.mjs`, and their pull requests are trust-checked on the gate machine (decision 1232-2, #1232).
 
 ## [0.7.9] - 2026-12-02
 

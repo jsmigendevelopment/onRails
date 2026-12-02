@@ -8,6 +8,6 @@
   "bars": [
     { "id": "lint", "label": "Lint", "value": 4 },
     { "id": "test", "label": "Test", "value": 21 },
-    { "id": "size", "label": "Bundle size", "value": 182.5, "unit": "KiB" }
+    { "id": "typecheck", "label": "Typecheck", "value": 9 }
   ]
 }
