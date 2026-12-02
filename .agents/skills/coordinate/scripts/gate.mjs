@@ -152,7 +152,7 @@ export async function main([sha, ...args], { lockDirectory = SYSTEM_TEMP } = {})
   const extra = args.filter((arg) => arg !== PERSON_ASKED);
   if (valid && !extra.length) {
     // Before the lock and the checkout (#1345). The flag lifts only the Loop switch; the marker has no override.
-    const stop = checkStop();
+    const stop = checkStop(process.cwd()); // The checkout the gate runs from, the same one it fetches the head from.
     if (stop.stopped && !(personAsked && stop.kind === "loop")) {
       process.stdout.write(`GATE STOPPED ${sha} ${stop.reason.replace(/[\r\n]/g, " ")}\n`);
       return 3;
