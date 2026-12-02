@@ -48,3 +48,9 @@ test("AC-1289-3: repo mode keeps main's step 1 reuse wording", () => {
     "its handoff follows step 10.",
   ]);
 });
+
+test("AC-1289-1: the library pull request link stays out of the FYI, the board and project files", () => {
+  const library = readFileSync(new URL("../../.agents/skills/research/references/library.md", import.meta.url), "utf8");
+  assert.match(library, /On Full, it stays open for the person\. Give its link in the conversation only, never in an FYI, the board, an issue or a project file\./);
+  assert.doesNotMatch(library, /FYI lists it/);
+});
