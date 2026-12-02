@@ -143,7 +143,7 @@ export function parseProfileMe(text) {
 // Read the project's [me] terms first and keep the home terms too, so an override cannot expose a private name.
 function profileTerms(read, home, add) {
   const project = read.text("docs/profile.toml");
-  const personal = reader(homeDir(home), { anywhere: true }).text("profile.toml");
+  const personal = reader(homeDir(home), { home }).text("profile.toml");
   for (const text of [project, personal]) {
     const values = parseProfileMe(text);
     for (const key of ["name", "github_owner"]) {
