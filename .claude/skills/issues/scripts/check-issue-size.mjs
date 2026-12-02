@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Checks each issue's Size: line (the issues skill, #375): an estimate under 1,000 changed lines, a stated
-// exception, or a split parent that names its open children. Read only: it writes nothing. The consistency check runs it.
+// exception, or a split parent that names its open children; a loop-core issue splits at 500. Read only: it writes nothing. The consistency check runs it.
 // Usage:  gh issue list --limit 200 --json id,number,title,author,body,labels | node .agents/skills/ask/scripts/edit-data.mjs | node check-issue-size.mjs --github    issues on stdin
 //         node check-issue-size.mjs docs/issues/*.md     issue files, before GitHub; a `Status: done` file is skipped
 // Exit 0: every issue passes. Exit 1: one line per issue with a gap. Exit 2: the input can't be read, holds no issue,
@@ -12,6 +12,14 @@ import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const LIMIT = 1000; // changed lines; at this or over, the issue is split
+export const LOOP_CORE_LIMIT = 500; // the same, for an issue whose Modules line names a loop-core path (decision 1265-1)
+// The loop core: the trust, preflight and procs scripts, the coordinate (gate included) and review scripts, and
+// cli/src. A path matches from its start, with or without ".agents/skills/"; prose or a near miss never does.
+export const LOOP_CORE = [
+  /^(?:\.agents\/skills\/)?ask\/scripts\/(?:trust|preflight|procs)(?:[-.][^/]*)?$/,
+  /^(?:\.agents\/skills\/)?(?:coordinate|pr-review)\/scripts(?:\/|$)/,
+  /^cli\/src(?:\/|$)/,
+];
 
 // A Size: value starts a line (after a list dash or bold) or follows a "·". Any case; "**Size:**" or "**Size**:".
 const SIZE = /^\**size\**[ \t]*:\**[ \t]*/i;
@@ -79,11 +87,19 @@ const MENTION = /(?<!\p{L})size(?!\p{L})(?:\s+(?:estimate|est\.?)(?!\p{L}))?(?:\
 // CommonMark: up to 3 spaces of indent, closed by a run of the same character at least as long.
 const FENCE = /^ {0,3}((`|~)\2{2,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1\2*[ \t]*$|(?![\s\S]))/gm;
 const QUOTE = /^[ \t]*>.*$/gm;
+const MODULES = /^[ \t]*(?:[-*+][ \t]+)?\**modules(?: touched)?\**[ \t]*:(.*)$/im;
 const STATUS = /^[ \t]*(?:[-*+][ \t]+)?\**status\**[ \t]*:\**[ \t]*([a-z-]+)/im;
 
 // What the issue says itself: comments, fenced blocks and quotes are examples or someone else's words.
 const plain = (text) => text.replace(/<!--[\s\S]*?-->/g, "").replace(FENCE, "").replace(QUOTE, "");
 const statusOf = (body) => plain(body ?? "").match(STATUS)?.[1].toLowerCase() ?? null;
+
+/** The first loop-core path on the issue's first Modules line, or null: no line, or no path on it is loop core. */
+export function loopCorePath(body) {
+  const line = plain(body ?? "").match(MODULES)?.[1] ?? "";
+  const paths = line.replace(/[`*]/g, "").split(/[\s,;]+/).map((p) => p.replace(/^\(*(?:\.\/)?|[).:]+$/g, "").replace(/\/+$/, ""));
+  return paths.find((p) => LOOP_CORE.some((core) => core.test(p))) ?? null;
+}
 
 // Every Size: value in the body, each up to the next Size: or the end of its line, and each line that mentions a
 // size in lines but holds no value the reader takes.
@@ -180,9 +196,11 @@ function sizeProblem(issue, open) {
   if (size.exception !== null) return noReason(size.exception) ? "the Size: exception has no reason. Write `Size: exception: <reason>`." : null;
   if (size.split) return splitProblem(issue, size.split, open);
   if (size.estimate === null) return "the Size: line has no estimate. Write `Size: <estimate> lines · <files or modules>`.";
-  if (size.estimate >= LIMIT) {
+  const core = loopCorePath(issue.body);
+  if (size.estimate >= (core ? LOOP_CORE_LIMIT : LIMIT)) {
     const hint = size.limit ? " Write your estimate, not the limit." : "";
-    return `the estimate is ${comma(size.estimate)} lines, 1,000 or more. Split it into child issues, or write \`Size: exception: <reason>\`.${hint}`;
+    const over = core ? `500 or more for a loop-core issue (its Modules line names \`${core}\`)` : "1,000 or more";
+    return `the estimate is ${comma(size.estimate)} lines, ${over}. Split it into child issues, or write \`Size: exception: <reason>\`.${hint}`;
   }
   return null;
 }
