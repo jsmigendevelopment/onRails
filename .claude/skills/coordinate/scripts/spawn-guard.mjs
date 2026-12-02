@@ -5,11 +5,17 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const REASON = "blocked builder-spawn: builders don't start builders or sub-agents (ONRAILS_BUILDER=1).";
-const SUBAGENT_TOOLS = new Set(["task", "agent", "spawn_agent", "subagent", "sub-agent"]);
+// Tools that start another agent or hand it work. Compared in lower case; the matcher in both hook files is `*`.
+export const SUBAGENT_TOOLS = new Set(["task", "agent", "workflow", "skill", "sendmessage", "spawn_agent", "subagent", "sub-agent"]);
+const SESSION_TOOLS = /^mcp__.*__(create_session|send_message|create_trigger|fire_trigger)$/i;
 const SPAWN = new Set(["claude", "codex", "claude-code"]);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "csh", "tcsh"]);
 const WRAPPERS = new Set(["env", "command", "exec", "builtin", "nohup", "time", "timeout", "sudo", "doas", "nice", "ionice",
-  "setsid", "stdbuf", "xargs", "unbuffer", "watch", "script", "su", "runuser", "flock", "taskset", "chroot", "parallel", "busybox"]);
+  "setsid", "stdbuf", "xargs", "unbuffer", "watch", "script", "su", "runuser", "flock", "taskset", "chroot", "parallel", "busybox",
+  "tmux", "screen", "strace", "ltrace", "unshare", "nsenter", "firejail", "bwrap", "systemd-run"]);
+const RUNTIMES = new Set(["node", "bun", "deno"]);
+const AGENT_PACKAGE_PATH = /@anthropic-ai\/claude-code|@openai\/codex/i;
+const FIND_EXEC = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 const FETCHERS = new Set(["npx", "pnpx", "bunx"]);
 const PACKAGE_TOOLS = new Set(["npm", "pnpm", "yarn", "bun"]);
 const EVALUATORS = new Set(["node", "deno", "bun", "python", "python3", "ruby", "perl", "php"]);
@@ -65,7 +71,7 @@ function lex(src, depth) {
   let skip = false;
   let heredoc = null;
   const add = (text, quoted = false) => {
-    word ??= { text: "", dyn: false, quoted: false, brace: false };
+    word ??= { text: "", dyn: false, sub: false, quoted: false, brace: false };
     word.text += text;
     word.quoted ||= quoted;
   };
@@ -79,7 +85,7 @@ function lex(src, depth) {
     else segments.at(-1).push(done);
   };
   const cut = () => { flush(); skip = false; if (segments.at(-1).length) segments.push([]); };
-  const dynamic = () => { add(""); word.dyn = true; };
+  const dynamic = (sub = false) => { add(""); word.dyn = true; word.sub ||= sub; }; // sub: a $(...) or backtick value
   const quoted = (i) => { // the inside of a "..." that starts after i; returns where it ends
     add("", true);
     for (let k = i; k < src.length; k++) {
@@ -87,7 +93,7 @@ function lex(src, depth) {
       const found = substitution(src, k);
       if (ch === '"') return k + 1;
       if (ch === "\\") add(src[++k] ?? "", true);
-      else if (found) { scan(found[0], depth + 1); dynamic(); k = found[1] - 1; }
+      else if (found) { scan(found[0], depth + 1); dynamic(true); k = found[1] - 1; }
       else { if (ch === "$" && NAME_CHAR.test(src[k + 1] ?? "")) dynamic(); add(ch, true); }
     }
     return fail("unterminated quote");
@@ -111,7 +117,7 @@ function lex(src, depth) {
       add(text, true);
       if (text.includes("\\")) word.dyn = true;
       i = end + 1;
-    } else if (found) { scan(found[0], depth + 1); dynamic(); i = found[1]; }
+    } else if (found) { scan(found[0], depth + 1); dynamic(true); i = found[1]; }
     else if (c === "$") { if (NAME_CHAR.test(src[i + 1] ?? "")) dynamic(); add(c); i++; }
     else if (c === " " || c === "\t" || c === "\r") { flush(); i++; }
     else if (c === "\n") {
@@ -152,9 +158,11 @@ const baseName = (text) => text.split(/[\\/]/).pop().toLowerCase().replace(/\.(e
 // `onrails@latest` and `@scope/pkg@1` reduce to the package's own name.
 const packageName = (text) => baseName(text).replace(/(?<=.)@[^@]*$/, "");
 const isOption = (word) => word.text.startsWith("-");
+// A verb that runs agents, or `--start` on any verb (`onrails init --start` starts the loop).
+const isRunVerb = (word) => VERBS.has(word.text) || /^--start(=|$)/.test(word.text);
 const verbAfterOnrails = (rest) => {
   const at = rest.findIndex((word) => /^onrails(\.m?js)?$/.test(packageName(word.text)));
-  return at >= 0 && rest.slice(at + 1).some((word) => VERBS.has(word.text));
+  return at >= 0 && rest.slice(at + 1).some(isRunVerb);
 };
 
 function checkShell(rest, depth) {
@@ -172,6 +180,29 @@ function checkWrapper(rest, depth) {
   }
 }
 
+// `procs.mjs start ... -- <command>` runs the command in the background: scan it like a wrapper's tail.
+function checkProcs(rest, depth) {
+  const at = rest.findIndex((word) => word.text === "--");
+  if (rest.some((word) => word.text === "start") && at >= 0) checkWrapper(rest.slice(at + 1), depth);
+}
+
+function checkRuntime(rest, depth) {
+  const operands = rest.filter((word) => !isOption(word));
+  // The first two operands, so `deno run $(...)` and `bun run $(...)` count as well as `node $(...)`.
+  if (operands.slice(0, 2).some((word) => word.sub)) fail("a script path it can't read");
+  if (rest.some((word) => AGENT_PACKAGE_PATH.test(word.text))) fail("an agent package run directly");
+  if (/^procs(\.m?js)?$/.test(baseName(operands[0]?.text ?? ""))) checkProcs(rest, depth);
+}
+
+// A git alias or config value that starts with `!` is a shell command; `-c key=value` can name a program too.
+function checkGit(rest, depth) {
+  rest.forEach((word, i) => {
+    const configured = word.text === "-c" ? (rest[i + 1]?.text ?? "").replace(/^[^=]*=/, "") : "";
+    const shell = /(?:^|=)!(.+)$/s.exec(word.text)?.[1];
+    for (const text of [configured, shell]) if (text) scan(text, depth + 1);
+  });
+}
+
 function analyse(words, depth) {
   let i = 0;
   while (i < words.length && (KEYWORDS.has(words[i].text) || /^[A-Za-z_]\w*\+?=/.test(words[i].text))) i++;
@@ -181,12 +212,16 @@ function analyse(words, depth) {
   const rest = words.slice(i + 1);
   if (SPAWN.has(name)) fail("an agent run");
   if (name === "eval") fail("eval");
-  if (name === "onrails" && rest.some((word) => VERBS.has(word.text))) fail("an onrails run");
+  if (name === "onrails" && rest.some(isRunVerb)) fail("an onrails run");
   if (SHELLS.has(name)) checkShell(rest, depth);
   if (WRAPPERS.has(name)) checkWrapper(rest, depth);
+  if (name === "git") checkGit(rest, depth);
+  if (RUNTIMES.has(name)) checkRuntime(rest, depth);
+  if (/^procs(\.m?js)?$/.test(name)) checkProcs(rest, depth);
+  rest.forEach((word, i) => { if (name === "find" && FIND_EXEC.has(word.text)) checkWrapper(rest.slice(i + 1), depth); });
   const fetches = FETCHERS.has(name) || (PACKAGE_TOOLS.has(name) && rest.some((word) => ["exec", "dlx", "x"].includes(word.text)));
   if (fetches && rest.some((word) => SPAWN.has(packageName(word.text)))) fail("an agent run");
-  const runsOnrails = fetches || name === "node" || name === "bun" || name === "deno";
+  const runsOnrails = fetches || RUNTIMES.has(name);
   if (runsOnrails && verbAfterOnrails(rest)) fail("an onrails run");
   if (EVALUATORS.has(name)) {
     const at = rest.findIndex((word) => /^(-[a-zA-Z]*[ecpE]|--eval|--print)$/.test(word.text));
@@ -209,7 +244,7 @@ export function verdict(input, env) {
     return REASON;
   }
   const tool = typeof data?.tool_name === "string" ? data.tool_name.toLowerCase() : null;
-  if (tool === null || SUBAGENT_TOOLS.has(tool)) return REASON;
+  if (tool === null || SUBAGENT_TOOLS.has(tool) || SESSION_TOOLS.test(tool)) return REASON;
   if (tool !== "bash") return null;
   const command = data.tool_input?.command;
   if (typeof command !== "string") return REASON;

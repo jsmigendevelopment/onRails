@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { call, ROOT, runHook } from "./fetch-guard-test-helpers.mjs";
-import { safeEnv } from "./helpers.mjs";
-import { verdict } from "../../.agents/skills/coordinate/scripts/spawn-guard.mjs";
+import { nodeOnly, safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { SUBAGENT_TOOLS, verdict } from "../../.agents/skills/coordinate/scripts/spawn-guard.mjs";
 
 const GUARD = ".agents/skills/coordinate/scripts/spawn-guard.mjs";
 const guardPath = new URL(GUARD, ROOT).pathname;
@@ -24,9 +25,18 @@ test("AC-1350-5: WHEN ONRAILS_BUILDER=1 and the command starts an agent THEN the
   for (const command of AC5) refused(run(call(command), BUILDER), command);
 });
 
+const MCP_TOOLS = ["mcp__x__create_session", "mcp__claude_ai_Y__send_message", "mcp__z__create_trigger", "mcp__z__fire_trigger"];
+
 test("AC-1350-6: WHEN ONRAILS_BUILDER=1 and the tool is the sub-agent tool THEN the guard exits 2", () => {
-  for (const tool of ["Task", "Agent", "task", "spawn_agent"]) {
+  const names = ["Task", "Agent", "Workflow", "Skill", "SendMessage", "spawn_agent", ...SUBAGENT_TOOLS, ...MCP_TOOLS];
+  for (const tool of names) {
     refused(run(JSON.stringify({ tool_name: tool, tool_input: { prompt: "x" } }), BUILDER), tool);
+  }
+});
+
+test("AC-1350-6: other tools, including other MCP tools, still pass while the flag is set", () => {
+  for (const tool of ["Read", "Edit", "Grep", "mcp__x__list_sessions", "mcp__x__create_session_note"]) {
+    assert.equal(run(JSON.stringify({ tool_name: tool, tool_input: {} }), BUILDER).status, 0, tool);
   }
 });
 
@@ -106,6 +116,28 @@ const ATTACKS = [
   ["2>&1 claude", "fd redirect before the program"],
   ["claude>out", "redirect glued to the program"],
   ["node -e \"require('child_process').spawn('claude')\"", "interpreter one-liner"],
+  // Round 2 (security cross-review of #1402).
+  ["node .agents/skills/ask/scripts/procs.mjs start --why x --until y -- claude -p hi", "procs.mjs start runs its tail"],
+  ["find /dev/null -exec claude -p hi \\;", "find -exec"],
+  ["find /dev/null -execdir claude -p hi \\;", "find -execdir"],
+  ["tmux new-session -d 'claude -p hi'", "tmux"],
+  ["screen -dmS x claude -p hi", "screen"],
+  ["strace -f claude -p hi", "strace"],
+  ["ltrace claude -p hi", "ltrace"],
+  ["unshare -r claude -p hi", "unshare"],
+  ["nsenter -t 1 claude -p hi", "nsenter"],
+  ["firejail claude -p hi", "firejail"],
+  ["bwrap --ro-bind / / claude -p hi", "bwrap"],
+  ["git -c alias.x='!claude -p hi' x", "git alias run by the shell"],
+  ["git config alias.x '!codex exec y'", "git alias written first"],
+  ["node $(which claude) -p hi", "node on a computed path"],
+  ["bun `which codex` exec y", "bun on a backtick path"],
+  ["deno run $(which claude)", "deno on a computed path"],
+  ["node node_modules/@anthropic-ai/claude-code/cli.js -p hi", "the claude package run directly"],
+  ["node node_modules/@openai/codex/bin/codex.js exec y", "the codex package run directly"],
+  ["npx onrails init --start", "--start on init"],
+  ["onrails update --start", "--start on any verb, direct"],
+  ["node cli/bin/onrails.mjs doctor --start", "--start through node"],
 ];
 
 const ALLOWED = [
@@ -113,6 +145,8 @@ const ALLOWED = [
   "node --test cli/test/x.test.mjs", "npx onrails doctor", 'node -e "console.log(1)"', 'echo "claude"',
   "git commit -F - <<EOF\nclaude and codex notes\nEOF", "bash scripts/run.sh", "bash -lc 'npm test'",
   "node scripts/sync-skills.mjs --check", "cd cli && npm run build",
+  "node --test cli/test/*.test.mjs", "git -c user.name=x commit -m \"fix!: breaking\"", "find . -name '*.mjs'",
+  "node .agents/skills/ask/scripts/procs.mjs start --why x --until y -- pnpm dev", "npx onrails doctor",
 ];
 
 test("AC-1350-5: every known and likely attack on the threat list is refused", () => {
@@ -129,7 +163,7 @@ test("AC-1350-7: the pure check allows everything while the flag is unset", () =
   for (const [command] of ATTACKS) assert.equal(verdict(call(command), {}), null, command);
 });
 
-test("wiring: both hook files run the guard on Bash, Task and Agent, and keep the Bash guards first", () => {
+test("wiring: both hook files run the guard on every tool, and keep the Bash guards first", () => {
   for (const prefix of ["", "cli/kit/files/core/", "plugin/cli/kit/files/core/"]) {
     for (const config of [".claude/settings.json", ".codex/hooks.json"]) {
       const path = prefix + config;
@@ -143,11 +177,93 @@ test("wiring: both hook files run the guard on Bash, Task and Agent, and keep th
       const entries = json.hooks.PreToolUse;
       const entry = entries.find(({ hooks }) => hooks.some(({ command }) => command.includes("spawn-guard.mjs")));
       assert.ok(entry, path);
-      for (const tool of ["Bash", "Task", "Agent"]) assert.ok(entry.matcher.split("|").includes(tool), `${path} ${tool}`);
+      assert.equal(entry.matcher, "*", path); // every tool, so a sub-agent tool can't be missed by a name list
       assert.ok(entry.hooks.every(({ async: isAsync }) => isAsync !== true), path);
       assert.match(entries.find(({ matcher }) => matcher === "Bash").hooks[0].command, /procs\.mjs" guard$/, path);
     }
   }
+});
+
+// The hook command strings, run the way a hook runs them: through sh, from a temp dir, with a chosen env.
+function launchers() {
+  return ["", "cli/kit/files/core/", "plugin/cli/kit/files/core/"].flatMap((prefix) =>
+    [".claude/settings.json", ".codex/hooks.json"].flatMap((config) => {
+      const path = prefix + config;
+      let json;
+      try {
+        json = JSON.parse(readFileSync(new URL(path, ROOT), "utf8"));
+      } catch (error) {
+        if (error.code === "ENOENT" && prefix) return [];
+        throw error;
+      }
+      const hook = json.hooks.PreToolUse.flatMap(({ hooks }) => hooks).find(({ command }) => command.includes("spawn-guard.mjs"));
+      return [{ path, command: hook?.command ?? "", claude: config.startsWith(".claude") }];
+    }));
+}
+
+function project(guardSource) {
+  const dir = tmp("onrails-spawn-project-");
+  mkdirSync(join(dir, ".agents/skills/coordinate/scripts"), { recursive: true });
+  if (guardSource !== null) writeFileSync(join(dir, ".agents/skills/coordinate/scripts/spawn-guard.mjs"), guardSource ?? readFileSync(guardPath));
+  return dir;
+}
+
+function launch({ command, claude }, { dir, flag = "1", input = call("npm test"), path = nodeOnly(), projectDir = dir }) {
+  const env = { PATH: path, ONRAILS_BUILDER: flag ?? undefined,...(claude ? { CLAUDE_PROJECT_DIR: projectDir } : {}) };
+  return runHook("/bin/sh", ["-c", command], input, { cwd: dir, env: safeEnv(env, { cwd: dir }) });
+}
+
+// Runs a check for every hook command and fails once, listing each hook that broke it.
+function forEachHook(check) {
+  const problems = [];
+  for (const hook of launchers()) {
+    try {
+      check(hook);
+    } catch (error) {
+      problems.push(`${hook.path}: ${error.message.split("\n")[0]}`);
+    }
+  }
+  assert.deepEqual(problems, []);
+}
+
+test("AC-1350-5: the hook command, run as a hook runs it, refuses an agent run and lets npm test through", unixOnly, () => {
+  const dir = project();
+  forEachHook((hook) => {
+    refused(launch(hook, { dir, input: call("claude -p x") }), "agent run");
+    refused(launch(hook, { dir, input: JSON.stringify({ tool_name: "Workflow", tool_input: {} }) }), "Workflow");
+    const ok = launch(hook, { dir });
+    assert.deepEqual([ok.status, ok.stdout, ok.stderr], [0, "", ""], "npm test");
+  });
+});
+
+test("AC-1350-7: WHEN the flag is set and the guard file is missing, or throws on import, THEN the hook command exits 2", unixOnly, () => {
+  for (const [label, dir] of [["missing", project(null)], ["throws", project("throw new Error('boom');")], ["no verdict", project("export const x = 1;")]]) {
+    forEachHook((hook) => {
+      const result = launch(hook, { dir });
+      assert.equal(result.status, 2, label);
+      assert.match(result.stderr, /^blocked builder-spawn:/, label);
+    });
+  }
+});
+
+test("AC-1350-7: WHEN the flag is set and the project dir is empty or node is missing THEN the hook command exits 2", unixOnly, () => {
+  const dir = project();
+  forEachHook((hook) => {
+    if (hook.claude) assert.equal(launch(hook, { dir, projectDir: "" }).status, 2, "empty project dir");
+    assert.equal(launch(hook, { dir, path: tmp("onrails-no-node-") }).status, 2, "no node");
+  });
+});
+
+test("AC-1350-7: WHEN the flag is unset or empty and the guard is missing or node is missing THEN the hook command exits 0 with no output", unixOnly, () => {
+  const empty = project(null);
+  forEachHook((hook) => {
+    for (const flag of [null, ""]) { // null: the variable is not set at all
+      for (const options of [{ dir: empty }, { dir: empty, path: tmp("onrails-no-node-") }, { dir: empty, projectDir: "" }]) {
+        const result = launch(hook, { ...options, flag });
+        assert.deepEqual([result.status, result.stdout, result.stderr], [0, "", ""], `flag=${JSON.stringify(flag)}`);
+      }
+    }
+  });
 });
 
 test("AC-1350-8: coordinate step 4 gives builders ONRAILS_BUILDER=1 and a brief that says start no builder or sub-agent", () => {
