@@ -18,6 +18,17 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "Bash|Task|Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.agents/skills/coordinate/scripts/spawn-guard.mjs\"",
+            "commandWindows": "node .agents/skills/coordinate/scripts/spawn-guard.mjs",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "SessionStart": [

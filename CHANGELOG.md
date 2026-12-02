@@ -6,6 +6,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- `spawn-guard.mjs`, a PreToolUse hook: while `ONRAILS_BUILDER=1` it refuses a command that starts `claude`, `codex` or `npx onrails` with a build or coordinate verb (also behind `env`, `sh -c` or a path) and any sub-agent tool call; `coordinate` step 4 sets the flag for builders. The Codex hook is wired; the `.claude/settings.json` entry waits on the owner (#1350)
 - `board.mjs sync --repo <owner>/<repo>` reads the PR and issue lists over REST and moves merged or closed pull requests off "In review" (a PR merged today that no event knew goes on "Merged today"), and resolves each needs-you whose linked issue or PR is closed. Needs-you events now carry an id, and `event resolved id=<id>` clears one that has no issue or PR. Calling `sync` from `coordinate` and `back` is a follow-up (#1176)
 - The figures renderer draws a wide figure at a larger text size, so every label shows at 11 px or more in a 320 px column, and `references/host.md` documents the rule (#1157)
 - The evals use subscription logins only: the API-key mode is gone, no key or auth token reaches a run, and a key in the shell is ignored with a line that says so. `node evals/run.mjs --config-dir <dir>` runs on a config folder of its own, signed in once with a subscription, and refuses with exit 2 a folder that holds a `CLAUDE.md`, `skills/`, `agents/` or `commands/`. The results' `auth` field says `login` or `login-clean` (#1348)
