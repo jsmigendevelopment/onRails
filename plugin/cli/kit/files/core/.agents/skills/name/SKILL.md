@@ -13,7 +13,7 @@ Naming waits until now because you can't name something before you know what it 
 
 1. **Ask about style first.** Does the person have a naming convention, a theme, or names they like? Does the domain or app-store name need to be free?
 
-2. **Suggest 5–7 names** in a table: the name, what it means, why it fits this product, and any risk you know of (an existing product, a hard spelling). Check every name against the competitor scan (`docs/research/competitors.md` or `kickoff/research/competitors.md`) and drop any that's close to a competitor's. Mark your pick. Don't claim a domain or trademark is free unless you actually checked.
+2. **Suggest 5–7 names** in a table: the name, what it means, why it fits this product, and any risk you know of (an existing product, a hard spelling). Check every name against the competitor scan (`docs/research/competitors.md` or `kickoff/research/competitors.md`) and drop any that's close to a competitor's. Mark your pick. Don't claim a domain or trademark is free unless you actually checked. For a private scan, use its plain handoff to check the shortlist.
 
 3. **Once a name is picked, ask:**
    - Public or private repo? **Default: private.**
@@ -21,7 +21,7 @@ Naming waits until now because you can't name something before you know what it 
    - Personal account or an organisation?
    - Does your school or employer have rules about where code lives?
 
-4. **Make it a git repo now.** Run `git init` in this folder if it isn't one already. Add a `.gitignore` that covers `.env*`, secrets and build output. Move `kickoff/` into `docs/` (wireframes still drawing? Let them finish first). Write a short `README.md`: the name and one line on what it does. Then run `npx onrails signature --write README.md` to end it with the person's signature. Exit 3: the profile has no `[me.signature]`, so skip quietly. Any other failure: tell the person what it printed. Never write a signature by hand. Then make the first commit.
+4. **Make it a git repo now.** Run `git init` in this folder if it isn't one already. Add a `.gitignore` that covers `.env*`, secrets and build output. Move `kickoff/` into `docs/` (wireframes still drawing? Let them finish first). Handle the research folder separately. Run `research-path.mjs <project dir>` after init, then move kickoff research only if it returns the project research folder. Keep any new files already written there and apply the index rows once. Write a short `README.md`: the name and one line on what it does. Then run `npx onrails signature --write README.md` to end it with the person's signature. Exit 3: the profile has no `[me.signature]`, so skip quietly. Any other failure: tell the person what it printed. Never write a signature by hand. Then make the first commit.
 
 5. **Create the GitHub repo for them.** Ask: *"Create a private repo `<owner>/<name>` and push to it?"* (the owner comes from `docs/profile.toml` or the question in step 3). On a yes, run:
    ```bash

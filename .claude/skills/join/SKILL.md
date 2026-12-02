@@ -53,7 +53,7 @@ Never remove an existing CI workflow in this step: tell the person what you foun
    - For an area the repo doesn't cover yet (forms, data grids, charts, Markdown, code highlighting, long lists, keyboard shortcuts), the kit's TanStack default (the `stack` skill's table) is the pick to confirm, not a question. A library the repo already uses for that area is a clash row like any other.
    - **Never silently switch a repo to the kit's conventions.** "Adopt ours" means an issue for the move, not a quiet rewrite.
 
-5. **Offer a competitor scan** (optional, once): *"Want me to check what competitors do, in the background?"* On a yes, run the `research` skill's "Competitor scan" while you grill.
+5. **Offer a competitor scan** (optional, once): *"Want me to check what competitors do, in the background?"* On a yes, run the `research` skill's "Competitor scan" while you grill. Have the scan run `research-path.mjs` before it writes.
 
 6. **Grill the person.** Open `grill` and run its existing-project topics. Ask only what the code can't tell you:
    - the purpose and users, and what's live versus experimental;
@@ -69,7 +69,7 @@ Never remove an existing CI workflow in this step: tell the person what you foun
    - `docs/architecture.md` (as the code *is*, plus the rules the person wants going forward, with "Conventions this repo keeps" from step 4);
    - `docs/security-policy.md`;
    - `docs/decisions.md`;
-   - in `repo` mode only, `docs/research/README.md`, from `templates/research-index.md`, with a row for the competitor scan if it wrote a dossier in the project;
+   - in `repo` mode only, `docs/research/README.md`, from `templates/research-index.md`, with a row for the competitor scan if it wrote a dossier in the project. Run `research-path.mjs <project dir>` before writing the index or its row. Use the project template only when the command returns the project research folder. Private scan rows follow the library manifest.
    - `docs/state.md`.
 
    Then, if the repo has a `README.md`, run `npx onrails signature --write README.md` to end it with the person's signature. Never create a README for it. Other people share the repo (step 6)? Below Full, ask the person first. On Full, skip it and put the command in the FYI. Exit 3: the profile has no `[me.signature]`, so skip quietly. Any other failure: tell the person what it printed. Never write a signature by hand.
