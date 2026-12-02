@@ -48,10 +48,12 @@ test("AC-1134-2: /back on Full starts the loop when nothing is known to run, and
 });
 
 test("AC-1134-3: WHEN /back's steps run in separate shells THEN the list's absolute path is passed explicitly", () => {
-  const first = spawnSync("sh", ["-c", `C=$(mktemp -d) && printf '%s' '[{"role":"coordinator","status":"running"}]' > "$C/sessions.json" && printf '%s' "$C/sessions.json"`], { encoding: "utf8", env: safeEnv() });
-  const path = first.stdout.trim();
+  // Two separate processes, as two shells would be: the first makes the folder, the second gets only the path.
+  const first = spawnSync("mktemp", ["-d"], { encoding: "utf8", env: safeEnv() });
+  const path = join(first.stdout.trim(), "sessions.json");
+  writeFileSync(path, '[{"role":"coordinator","status":"running"}]');
   assert.match(path, /^\//, "an absolute path");
-  const second = spawnSync("sh", ["-c", `node "${SCRIPT}" --sessions "${path}"`], { encoding: "utf8", env: safeEnv() });
+  const second = spawnSync(process.execPath, [SCRIPT, "--sessions", path], { encoding: "utf8", env: safeEnv() });
   assert.equal(second.stdout.trim(), "running");
   assert.deepEqual(run(["--sessions", "sessions.json"]), { code: 0, out: "unknown" }, "a relative path is never trusted");
   const line = BACK.split("\n").find((l) => l.includes("loop-status.mjs"));
