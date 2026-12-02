@@ -10,5 +10,6 @@
 
 - **One question per figure.** A second question gets its own figure.
 - **Cut what costs nothing.** Remove each item in turn. If the reader loses nothing, leave it out.
+- **One unit per bar chart.** Bars on one scale share one unit, and `check-spec.mjs` refuses a `bar` spec that mixes them. Seconds and KiB go in two figures. Don't convert units to make them fit.
 - **Exact comparisons:** a bar or a table. Area, 3D and two scales make values hard to compare.
 - **Other forms** (tree, timeline, line, scatter, comparison grid) have no type yet. Use a table for them until one exists.
