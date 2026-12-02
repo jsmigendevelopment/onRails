@@ -1,13 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { tmp } from "./helpers.mjs";
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
-const readBytes = (path) => readFileSync(new URL(`../../${path}`, import.meta.url));
+const root = fileURLToPath(new URL("../../", import.meta.url));
 // Compare raw bytes: two different invalid UTF-8 bytes decode to the same replacement character.
-const sameBytes = (sourcePath, copyPath) => readFileSync(sourcePath).equals(readFileSync(copyPath));
+// Paths are repo-relative or absolute.
+const sameBytes = (sourcePath, copyPath) => readFileSync(resolve(root, sourcePath)).equals(readFileSync(resolve(root, copyPath)));
 const section = (text, title) => text.split(`## ${title}\n`)[1].split("\n## ")[0];
 const liveThread = (text) => text.split("\n").find((line) => line.startsWith("**Started by the person in the live thread**")) ?? "";
 
@@ -70,17 +72,16 @@ test("AC-1192-5: WHEN the kit is synced THEN the research and routing rules and 
   for (const [file, rule] of skillRules) {
     const source = `.agents/skills/${file}`;
     const expected = read(source);
-    const expectedBytes = readBytes(source);
     assert.match(expected, rule, `${source} must include its one-brief rule`);
     for (const root of copyRoots) {
       const copy = `${root}/${file}`;
-      assert.ok(readBytes(copy).equals(expectedBytes), `${copy} must match ${source} byte for byte`);
+      assert.ok(sameBytes(source, copy), `${copy} must match ${source} byte for byte`);
     }
   }
 
   const agents = read("AGENTS.md");
   assert.match(section(agents, "Standing rules"), /^18\. \*\*One brief, one job\.\*\*/m);
-  assert.ok(readBytes(`${kit}/AGENTS.md`).equals(readBytes("AGENTS.md")), "The plugin kit AGENTS.md must match AGENTS.md byte for byte");
+  assert.ok(sameBytes("AGENTS.md", `${kit}/AGENTS.md`), "The plugin kit AGENTS.md must match AGENTS.md byte for byte");
 });
 
 const withPair = (sourceTail, copyTail, run) => {
