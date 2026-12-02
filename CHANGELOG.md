@@ -14,6 +14,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `/back` says "The board is not fed" when no local event exists, prints the board without writing any file, refuses a board write inside the checkout, skips an unsafe GitHub snapshot with a note instead of failing, and fetches the issue and PR lists into a fresh `mktemp -d` folder, falling back to the last snapshot when a fetch fails (#1135)
 - Research writes use one resolver for project and private-library destinations, including before Git initialization (#1315)
 - The Full identity refusal says when `repository` under [identity] is invalid, without printing it, and a mismatched origin no longer also blames the owner login (#1143).
 - `/back` hands closing the `/afk` section to the loop as a pull request instead of editing `docs/state.md` itself (#1133)
