@@ -74,7 +74,9 @@ export function reader(root, { home } = {}) {
  * byte is read, else "".
  */
 export function readCapped(path, { input = false, opened } = {}) {
-  const fd = openSync(path, constants.O_RDONLY | (input ? 0 : constants.O_NOFOLLOW ?? 0));
+  // A scanned name never waits on a pipe swapped in after the lstat (#1363); the person's own lesson file may be one.
+  const flags = input ? 0 : (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+  const fd = openSync(path, constants.O_RDONLY | flags);
   try {
     const info = fstatSync(fd);
     if (!info.isFile() && !(input && info.isFIFO())) {
@@ -95,7 +97,8 @@ export function readCapped(path, { input = false, opened } = {}) {
 }
 
 // The real path of the file an open fd points to (#1128): /proc on Linux; elsewhere the name resolved again, only
-// while it is still the same file (device and inode), else null.
+// while it is still the same file (device and inode), else null. Inode 0, which some file systems give every file,
+// proves nothing (#1363).
 function openedPath(fd, path) {
   try {
     return readlinkSync(`/proc/self/fd/${fd}`);
@@ -104,7 +107,8 @@ function openedPath(fd, path) {
   }
   const again = realpathSync(path);
   const [named, open] = [statSync(again, { bigint: true }), fstatSync(fd, { bigint: true })];
-  return named.dev === open.dev && named.ino === open.ino ? again : null;
+  const same = named.ino !== 0n && open.ino !== 0n && named.dev === open.dev && named.ino === open.ino;
+  return same ? again : null;
 }
 
 // Reads an open file or pipe in chunks of at most `chunk` bytes until it ends; null once it passes MAX_SCAN. It never
