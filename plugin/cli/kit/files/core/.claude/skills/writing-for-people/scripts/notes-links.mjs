@@ -10,6 +10,8 @@ export const REF = /(?<!\\)\[\^([^\]\s]+)\]/g;
 const LINK = new RegExp(`${LINK_TEXT}${LINK_DEST}`, "g");
 const IMAGE = new RegExp(`!${LINK_TEXT}${LINK_DEST}?`, "g");
 const AUTOLINK = /<((?:https?|ftp|mailto):[^\s<>]*)>/gi;
+// MDX's href={`url`}: the backticks pair as a code span, so it is read from the unmasked text.
+const TEMPLATE_ATTR = /=\s*\{\s*`([^`\n]*)`\s*\}/g;
 const BARE = /\b(?:https?:\/\/|ftp:\/\/|www\.)[^\s<>]*/gi;
 // A title with none of the marks visibleText reads (tags, code, images, links, emphasis, escapes, entities, URLs)
 // is already what a reader sees, so it skips that work: a span full of short links costs one test a link.
@@ -37,7 +39,7 @@ export function attributes(tag) {
 // A URL without the punctuation that ends the sentence around it.
 function trimUrl(s) {
   let end = s.length;
-  while (end > 0 && `.,;:!?'")]`.includes(s[end - 1])) end--;
+  while (end > 0 && `.,;:!?'")]}`.includes(s[end - 1])) end--;
   return s.slice(0, end);
 }
 
@@ -121,6 +123,11 @@ export function findLinks(text, defs, onLink) {
   const add = (href, title, index, source = false) => collect(href, cleanTitle(title), index, source);
   let t = maskCode(text);
   const refs = [];
+  if (text.includes("`")) {
+    for (const m of text.matchAll(TEMPLATE_ATTR)) {
+      if (t[m.index] === "=") for (const u of m[1].matchAll(BARE)) add(trimUrl(u[0]), trimUrl(u[0]), m.index);
+    }
+  }
   for (const m of t.matchAll(REF)) refs.push({ id: m[1], index: m.index });
   t = replacePairs(t, ["a"], (span, inner, index) => {
     const a = attributes(span.slice(0, span.indexOf(">") + 1));

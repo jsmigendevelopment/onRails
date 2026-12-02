@@ -10,6 +10,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- The Markdown notes check and the prose check no longer hide text a reader sees: an unclosed `<!--` mid-line, a backtick fence with a backtick in its info string, or a `---` rule read as front matter. MDX `href={"..."}` links are found, and a `Source:` line in a fenced block in a note is not a source (#1154)
 - `/retro` counts local commits and adds commits found only on the origin tracking branch. It flags stale checkouts, missing review records, and incomplete windows (#1178).
 - Added standalone checks for the repository identity, profile statement and exact cloud refusal used by the proposed issue-body waiver (Part of #1232).
 - The coordinator can pass `--lane` to skip overlap checks for claims in other dispatch lanes when the candidate names its modules (#1270).

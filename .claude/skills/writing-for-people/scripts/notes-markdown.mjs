@@ -5,27 +5,41 @@
 // hides nothing. Every step is linear: notes-links.mjs finds the links, a block is found from a link's line through
 // one index built once, and nothing walks back.
 import { blank, findLinks, label, maskCode } from "./notes-links.mjs";
-import { extractMarkdown } from "./prose-extract.mjs";
+import { extractMarkdown, FENCE, frontMatterClose } from "./prose-extract.mjs";
 
 const NOTE = /^ {0,3}\[\^([^\]\s]+)\]:[ \t]?(.*)$/;
 // A link reference definition: a label, then a destination and an optional title, alone on the rest of the line or
 // on the next. Anything else after the label makes the line prose, as in CommonMark.
 const DEFINITION = /^ {0,3}\[((?:[^\[\]\\\n]|\\.)+)\]:(.*)$/;
 const DESTINATION = /^[ \t]*(?:<([^<>\n]*)>|(\S+))(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*$/;
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const INDENTED = /^(?: {4}|\t)/;
 const ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])\s/;
 // A line that starts a block of its own, so it can't continue a note's paragraph.
 const STARTS = /^ {0,3}(?:#{1,6}(?:\s|$)|>|[-*+]\s|\d{1,9}[.)]\s|\[\^[^\]\s]+\]:|`{3}|~{3})/;
-// What hides text from a reader until it closes: a comment, a script or a style.
+// What hides text from a reader until it closes: a comment, a script or a style. One that starts a line can run over
+// blank lines; one that starts mid-line is inline HTML and closes within its paragraph, or hides nothing.
 const HIDDEN = /<!--|<(script|style)(?=[\s/>])/gi;
 
 // Blanks what HIDDEN opens, line by line. One left open hides the lines after it up to its close; one that never
-// closes hides nothing, as in check-prose.mjs. Each line costs one search per kind of close, so the pass is linear.
+// closes, or a mid-line one with a blank line before its close, hides nothing, as in check-prose.mjs. The next close
+// and the next blank line are each searched once per stretch of text, so the pass is linear.
 function hider(text) {
   const lower = text.toLowerCase();
-  const last = { "-->": lower.lastIndexOf("-->"), "</script": lower.lastIndexOf("</script"), "</style": lower.lastIndexOf("</style") };
-  const dead = new Set();
+  const next = new Map(), dead = new Set();
+  const blanks = /\n[ \t]*\n/g;
+  let blankAt = -1;
+  // The first close at or after `from`, reusing the last search while it still lies ahead.
+  const closeAfter = (close, from) => {
+    if (!(next.get(close) >= from)) next.set(close, lower.indexOf(close, from));
+    return next.get(close);
+  };
+  const paragraphHolds = (from, to) => {
+    if (blankAt < from) {
+      blanks.lastIndex = from;
+      blankAt = blanks.exec(text)?.index ?? Infinity;
+    }
+    return blankAt >= to;
+  };
   let open = null;
   const stop = (lowerLine, at, close) => (close === "-->" ? at + 3 : (lowerLine.indexOf(">", at) + 1 || lowerLine.length));
   const clean = (line, offset) => {
@@ -49,10 +63,14 @@ function hider(text) {
         const end = stop(lowerLine, at, close);
         out += line.slice(from, m.index) + blank(line.slice(m.index, end));
         from = HIDDEN.lastIndex = end;
-      } else if (last[close] > offset + m.index) {
-        open = close;
-        return out + line.slice(from, m.index) + blank(line.slice(m.index));
-      } else dead.add(close);
+      } else {
+        const far = closeAfter(close, offset + m.index + m[0].length);
+        if (far < 0) dead.add(close);
+        else if (/^ {0,3}$/.test(masked.slice(0, m.index)) || paragraphHolds(offset + m.index, far)) {
+          open = close;
+          return out + line.slice(from, m.index) + blank(line.slice(m.index));
+        }
+      }
     }
     return out + line.slice(from);
   };
@@ -60,16 +78,15 @@ function hider(text) {
 }
 
 // The line after YAML front matter, or 0 when there is none. Front matter is metadata, not the reader's sentence.
-function frontMatterEnd(lines) {
-  if (lines[0]?.trim() !== "---") return 0;
-  const end = lines.findIndex((l, i) => i > 0 && /^(?:---|\.\.\.)\s*$/.test(l));
-  return end < 0 ? 0 : end + 1;
-}
+const frontMatterEnd = (lines) => frontMatterClose(lines) + 1;
+
+// The pattern that closes a fence its opening line starts.
+const closer = (open) => new RegExp(`^ {0,3}${open[1][0]}{${open[1].length},}\\s*$`);
 
 // The body with everything hidden, notes and reference definitions blanked; the notes; the definitions by label.
 function scan(text) {
   const lines = text.split("\n"), notes = [], defs = new Map(), hide = hider(text);
-  let fence = null, note = null, code = false, list = false, prevBlank = true, at = 0;
+  let fence = null, noteFence = null, note = null, code = false, list = false, prevBlank = true, at = 0;
   const front = frontMatterEnd(lines);
   for (let i = 0; i < lines.length; at += lines[i].length + 1, i++) {
     const line = lines[i], empty = !line.trim();
@@ -83,23 +100,38 @@ function scan(text) {
       lines[i] = blank(line);
       // A note runs on over indented lines, blank lines between them, and lines that continue its paragraph.
     } else if (note && (empty || INDENTED.test(line) || (!prevBlank && !STARTS.test(line)))) {
-      note.parts.push(hide.clean(line, at).trim());
+      note.parts.push(noteLine(line, at));
       lines[i] = blank(line);
     } else {
-      note = null;
+      note = noteFence = null;
       lines[i] = readLine(i, at);
     }
     prevBlank = empty;
   }
   return { body: lines.join("\n"), defs, notes: notes.map((n) => ({ id: n.id, key: label(n.id), line: n.line, text: n.parts.join("\n").trim() })) };
 
+  // A line that continues a note. A fenced block in a note is code: its text is left out, so a Source: line or a
+  // link in it counts for nothing.
+  function noteLine(line, offset) {
+    if (noteFence) {
+      if (noteFence.test(line.trim())) noteFence = null;
+      return "";
+    }
+    const open = FENCE.exec(line.trim());
+    if (open) noteFence = closer(open);
+    return open ? "" : hide.clean(line, offset).trim();
+  }
+
   // One line outside fences, notes and hidden text: a note, a definition, a fence or code is blanked, prose kept.
   function readLine(i, offset) {
     const line = lines[i], empty = !line.trim();
     const def = NOTE.exec(line), ref = DEFINITION.exec(line), open = FENCE.exec(line);
     const own = ref && !ref[1].startsWith("^") ? (ref[2].trim() ? DESTINATION.exec(ref[2]) : DESTINATION.exec(lines[i + 1] ?? "")) : null;
-    if (open) fence = new RegExp(`^ {0,3}${open[1][0]}{${open[1].length},}\\s*$`);
-    else if (def) notes.push((note = { id: def[1], line: i + 1, parts: [hide.clean(def[2], offset).trim()] }));
+    if (open) fence = closer(open);
+    else if (def) {
+      notes.push((note = { id: def[1], line: i + 1, parts: [] }));
+      note.parts.push(noteLine(def[2], offset));
+    }
     else if (own) {
       // A destination on the next line makes that line part of the definition.
       if (!ref[2].trim()) lines[i + 1] = blank(lines[i + 1]);

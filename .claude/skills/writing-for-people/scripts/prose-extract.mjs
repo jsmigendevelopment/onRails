@@ -3,7 +3,10 @@
 // <desc> and aria-label. Code, URLs, link destinations, MDX imports and attributed quotes are left out. No parser
 // library: a line reader for blocks, then prose-inline.mjs for the inline parts. Every replacement keeps the newlines
 // it removes, so a line counted in a cleaned block is the same line in the file.
-import { decode, HAS_WORD, keep, lineOffset, replaceBetween, replacePairs, visibleText } from "./prose-inline.mjs";
+import { decode, HAS_WORD, keep, lineOffset, replaceBetween, replaceComments, replacePairs, visibleText } from "./prose-inline.mjs";
+
+// A code fence opens a line. A backtick fence's info string holds no backtick, so "```a`b" is text.
+export const FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/;
 
 // The blocks' text: inline parts cleaned, each line trimmed, the newlines kept. Empty blocks are dropped.
 function toBlocks(file, raw, mdx) {
@@ -18,9 +21,18 @@ function toBlocks(file, raw, mdx) {
 }
 
 // YAML front matter's visible fields: the title and the description a page shows.
-function frontMatter(lines, raw) {
-  if (lines[0]?.trim() !== "---") return 0;
+// A line YAML front matter can hold: blank, a comment, a key, a list item or an indented continuation.
+const YAML_LINE = /^(?:\s*(?:#.*)?|[^\s:#-][^:]*:(?:\s.*)?|-(?:\s.*)?|\s+\S.*)$/;
+
+/** The index of the line that closes YAML front matter, or -1 when the page has none. A rule with prose below it is no front matter. */
+export function frontMatterClose(lines) {
+  if (lines[0]?.trim() !== "---") return -1;
   const end = lines.findIndex((l, i) => i > 0 && /^(?:---|\.\.\.)\s*$/.test(l));
+  return end > 0 && lines.slice(1, end).every((l) => YAML_LINE.test(l)) ? end : -1;
+}
+
+function frontMatter(lines, raw) {
+  const end = frontMatterClose(lines);
   if (end < 0) return 0;
   for (let i = 1; i < end; i++) {
     const key = /^(title|description|summary)[ \t]*:/.exec(lines[i]);
@@ -95,7 +107,7 @@ function attribution(parts) {
 /** The visible blocks of a Markdown or MDX file's text: [{ file, line, text, kind }]. */
 export function extractMarkdown(file, src, { mdx = false } = {}) {
   // Comments and preformatted HTML can span lines: blank them first, newlines kept.
-  const lines = replacePairs(replaceBetween(src, "<!--", "-->"), ["pre", "script", "style"], (s) => keep(s)).split("\n");
+  const lines = replacePairs(replaceComments(src), ["pre", "script", "style"], (s) => keep(s)).split("\n");
   const raw = [];
   let cur = null, fence = null, table = false, skipToBlank = false;
   const flush = () => {
@@ -115,7 +127,7 @@ export function extractMarkdown(file, src, { mdx = false } = {}) {
       if (new RegExp(`^ {0,3}${fence[0]}{${fence.length},}\\s*$`).test(line)) fence = null;
       continue;
     }
-    const open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    const open = FENCE.exec(line);
     if (open || !line.trim() || (mdx && /^(?:import|export)\s/.test(line)) || /^ {0,3}\[[^\]]+\]:\s*\S/.test(line)) {
       flush();
       fence = open ? open[1] : null;

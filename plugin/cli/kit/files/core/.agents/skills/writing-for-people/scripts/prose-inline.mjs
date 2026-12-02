@@ -41,6 +41,33 @@ export function replaceBetween(text, open, close, replace = (s) => keep(s)) {
   return out + text.slice(last);
 }
 
+/**
+ * Markdown comments hidden, newlines kept. A comment that starts a line can run over blank lines, as an HTML block
+ * does. One that starts mid-line is inline HTML and ends with its paragraph, so with a blank line before the next
+ * "-->" it hides nothing. The next "-->" and the next blank line are each searched once per stretch of text.
+ */
+export function replaceComments(text) {
+  let out = "", last = 0, close = -1, blankAt = -1;
+  const blanks = /\n[ \t]*\n/g;
+  for (let at = text.indexOf("<!--"), from; at >= 0; at = text.indexOf("<!--", from)) {
+    from = at + 4;
+    if (close < from) close = text.indexOf("-->", from);
+    if (close < 0) break;
+    let k = at;
+    while (k > 0 && at - k < 4 && text[k - 1] === " ") k--;
+    if (!(k === 0 || text[k - 1] === "\n") || at - k > 3) {
+      if (blankAt < at) {
+        blanks.lastIndex = at;
+        blankAt = blanks.exec(text)?.index ?? Infinity;
+      }
+      if (blankAt < close) continue;
+    }
+    out += text.slice(last, at) + keep(text.slice(at, close + 3));
+    last = from = close + 3;
+  }
+  return out + text.slice(last);
+}
+
 // Where the closing tag </name> starts at or after from in lower (the text in lower case), and where it ends.
 function closingTag(lower, name, from) {
   for (let at = lower.indexOf(`</${name}`, from); at >= 0; at = lower.indexOf(`</${name}`, at + 1)) {
