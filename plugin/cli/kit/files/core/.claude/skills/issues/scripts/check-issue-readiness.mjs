@@ -12,22 +12,33 @@ const LABELS = ["Callers rely on:", "Boundary:", "Reproduce:"];
 const LABEL_START = new RegExp(`^(?:${LABELS.join("|")})`);
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const MARKDOWN_MARKERS = /(?:^|\s)[*_\x60]+(?=\s|$)/g;
+const BLOCK_COMMENT = /^ {0,3}<!--/;
+const ENTITY = /&(?:[a-z][a-z0-9]*|#(?:\d+|x[0-9a-f]+));/i;
 
-function commentEndState(line, insideComment) {
-  for (const [delimiter] of line.matchAll(/<!--|-->/g)) {
-    insideComment = delimiter === "<!--";
-  }
-  return insideComment;
+function markupProblem(text) {
+  if (text.includes("<!--")) return "an HTML comment";
+  if (text.includes("<")) return "a < character";
+  if (ENTITY.test(text)) return "an HTML entity";
+  return null;
 }
 
-function fieldProblems(body) {
+function hasVisibleWords(text) {
+  const visible = text.replace(MARKDOWN_MARKERS, "").trim().replace(/\p{Default_Ignorable_Code_Point}/gu, "");
+  return /[\p{L}\p{N}]/u.test(visible);
+}
+
+function fieldProblems(body, strict) {
   const fields = new Map();
-  const commented = new Set();
+  const markup = new Map();
+  const lastCommentEnd = body.lastIndexOf("-->");
   let fence = "";
   let insideComment = false;
+  let offset = 0;
   // Scan the column-0 field markers in one linear pass.
   // Top-level fences allow up to three leading spaces on either marker.
   for (const line of body.split("\n")) {
+    const lineStart = offset;
+    offset += line.length + 1;
     const match = insideComment ? null : FENCE.exec(line);
     if (match) {
       const [prefix, marker] = match;
@@ -42,19 +53,23 @@ function fieldProblems(body) {
     if (fence) continue;
 
     const label = LABEL_START.exec(line)?.[0];
-    if (insideComment || line.includes("<!--")) {
-      insideComment = commentEndState(line, insideComment);
-      const hiddenLabel = label ?? LABEL_START.exec(line.replace(/^(?:<!--.*?-->)+/, ""))?.[0];
-      if (hiddenLabel) commented.add(hiddenLabel);
+    // Only a block comment can enclose a field on a later physical line.
+    if (insideComment || (lineStart < lastCommentEnd && BLOCK_COMMENT.test(line))) {
+      const hiddenLabel = label ?? LABEL_START.exec(line.replace(/^ {0,3}(?:<!--.*?-->)+/, ""))?.[0];
+      if (hiddenLabel) markup.set(hiddenLabel, "an HTML comment");
+      insideComment = !line.includes("-->");
     } else if (label) {
-      const value = line.slice(label.length).replace(MARKDOWN_MARKERS, "").trim();
-      fields.set(label, fields.has(label) ? null : value);
+      const value = line.slice(label.length);
+      const problem = strict ? markupProblem(value) : value.includes("<!--") ? "an HTML comment" : null;
+      if (problem) markup.set(label, problem);
+      const visible = strict ? hasVisibleWords(value) : Boolean(value.replace(MARKDOWN_MARKERS, "").trim());
+      fields.set(label, fields.has(label) ? null : visible);
     }
   }
 
   const problems = [];
   for (const label of LABELS) {
-    if (commented.has(label)) problems.push(`${label} line contains an HTML comment`);
+    if (markup.has(label)) problems.push(`${label} line contains ${markup.get(label)}`);
     if (fields.get(label) === null) problems.push(`Duplicate ${label} line`);
     else if (!fields.get(label)) problems.push(`Missing ${label} line`);
   }
@@ -65,8 +80,9 @@ function tagProblems(acs, strict) {
   const problems = [];
   let hasNegative = false;
   for (const { id, text, lastLine, explicitAgent, hasComment } of acs) {
-    if (strict && hasComment) {
-      problems.push(`${id}: Acceptance check contains an HTML comment`);
+    const markup = strict && (hasComment ? "an HTML comment" : markupProblem(text));
+    if (markup) {
+      problems.push(`${id}: Acceptance check contains ${markup}`);
       continue;
     }
     const tags = parseAcTags(lastLine);
@@ -78,7 +94,7 @@ function tagProblems(acs, strict) {
     }
     if (tags?.tag) {
       const result = WHEN_THEN.exec(text.slice(0, -tags.list.length).trimEnd())?.[1];
-      const visible = result && /[\p{L}\p{N}]/u.test(result.replace(MARKDOWN_MARKERS, ""));
+      const visible = result && hasVisibleWords(result);
       if (strict && !visible) problems.push(`${id}: Missing visible THEN result`);
       if (tags.negative && visible) hasNegative = true;
     }
@@ -122,8 +138,8 @@ function main(args) {
   }
 
   // Both modes use the shared AC reader and incur its existing Markdown parsing cost.
-  const acs = readAcs(body, READINESS);
-  const markers = [...fieldProblems(body), ...tagProblems(acs, strict)];
+  const acs = readAcs(body, { ...READINESS, strict });
+  const markers = [...fieldProblems(body, strict), ...tagProblems(acs, strict)];
   if (strict) {
     if (markers.length) process.stderr.write(`${markers.join(".\n")}.\n`);
     return Number(markers.length > 0);

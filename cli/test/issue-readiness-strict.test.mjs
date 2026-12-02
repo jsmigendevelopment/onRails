@@ -119,6 +119,7 @@ test("AC-1201-1: strict rejects and names acceptance checks with HTML comments",
     negative.replace(" THEN ", " <!-- note --> THEN "),
     negative.replace(" THEN ", "\n  <!-- note --> THEN "),
     negative + " <!-- trailing -->",
+    negative + "\r<!-- trailing -->",
   ]) {
     const result = run(issue(fields, check), ["--strict"]);
     assert.equal(result.status, 1, check);
@@ -220,6 +221,39 @@ test("AC-1201-3: WHEN the three labels and a negative-tagged AC are present THEN
       assert.equal(result.status, 1, result.stderr);
       assert.ok(result.stderr.includes(label), result.stderr);
     }
+  }
+});
+
+test("AC-1201-3: strict ignores comment markers and markup in unrelated prose", () => {
+  const run = readinessRunner();
+  for (const context of [
+    "The literal `<!--` starts a comment.",
+    "The literal <!-- starts a comment.",
+    "The example uses <span> and &nbsp;.",
+  ]) {
+    assert.deepEqual(run(context + "\n\n" + issue(fields, negative), ["--strict"]), { status: 0, stderr: "" }, context);
+  }
+});
+
+test("AC-1201-2: strict names label values with markup or without visible words", () => {
+  const run = readinessRunner();
+  for (const value of ["&nbsp;", "Use &#160; in the fixture.", "Setup <span>", "<span></span>", "** __ ` !!!"]) {
+    const body = issue(fields.with(2, "Reproduce: " + value), negative);
+    const result = run(body, ["--strict"]);
+    assert.equal(result.status, 1, value);
+    assert.match(result.stderr, /Reproduce: line/, value);
+    assert.doesNotMatch(result.stderr, /Missing negative tag/, value);
+  }
+});
+
+test("AC-1201-1: strict names a THEN containing an angle bracket or an entity", () => {
+  const run = readinessRunner();
+  for (const resultText of ["it shows the empty state. <span>", "<span></span>", "it stays empty &nbsp;", "the count is < 1", "&#160;"]) {
+    const check = negative.replace("it shows the empty state.", resultText);
+    const result = run(issue(fields, check), ["--strict"]);
+    assert.equal(result.status, 1, check);
+    assert.match(result.stderr, /AC-1201-1:.*(?:<|entity|HTML)/, check);
+    assert.match(result.stderr, /Missing negative tag on an acceptance check/, check);
   }
 });
 

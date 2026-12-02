@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
@@ -120,6 +120,21 @@ test("AC-1201-1: the gate ignores tag lists assembled by removing HTML comments"
     [pair(catchAll + " (agent,<!-- inline --> negative)"), 0],
     [pair(catchAll + " (agent, negative) <!-- trailing -->"), 0],
   ]);
+});
+
+test("Gate compatibility preserves main's lone carriage return at EOF after a comment", () => {
+  compareGateCases([["<!-- note -->\n" + pair(catchAll + " (auto)\r"), 1]]);
+});
+
+test("Gate compatibility preserves main's unclosed comment holding a negative tag at EOF", () => {
+  compareGateCases([[pair(catchAll + " <!-- (agent, negative)"), 0]]);
+});
+
+test("The gate reads a negative suffix after a comment marker quoted in prose", () => {
+  const body = "The literal `<!--` starts a comment.\n\n" + pair(catchAll + " (agent, negative)");
+  const expected = baseReadAcs(body);
+  expected[1].tag = "agent";
+  compareGateCases([[body, 1, expected]]);
 });
 
 for (const tag of ["auto", "agent"]) {
