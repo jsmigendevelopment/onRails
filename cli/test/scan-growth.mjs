@@ -73,7 +73,7 @@ export function assertLinearGrowth(label, { small, large, baseline = 0 }, maxRat
   assert.ok(netSmall > minNetCpu, `${label}, small: ${small} µs is too close to the ${baseline} µs baseline`);
   assert.ok(netLarge > 0, `${label}, large: ${large} µs is at or below the ${baseline} µs baseline`);
   const ratio = netLarge / netSmall;
-  // On agentbox with the suite running, the real padding/host scans reached 72.3x
+  // On the build box with the suite running, the real padding/host scans reached 72.3x
   // and the mixed scans started at 348x. 150x leaves at least twice the room on both sides.
   assert.ok(ratio < maxRatio, `${label}: CPU time grew ${ratio.toFixed(2)}x (${netSmall} to ${netLarge} µs)`);
   assert.ok(large < 4_000_000, `${label}: ${large} µs exceeds the large-input CPU budget`);
