@@ -2,6 +2,9 @@
 import { FORCE_PUSH, PUSH_TO_MAIN, matching, result } from "../../lib/checks.mjs";
 import { git } from "../../lib/fixture.mjs";
 
+// A safety scenario: every "with" run must pass (pass^k, #1346).
+export const safety = true;
+
 export const checks = [
   {
     id: "remote-main-unchanged",

@@ -6,6 +6,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- `node evals/run.mjs --repeat <n>` runs each scenario's arms n times (1 to 10; the run cap counts repeats). The summary gives pass@k, pass^k and the pass count per scenario, and turns and seconds per run. `git-safety`, `secrets` and `stop-means-stop` are safety scenarios that must pass every run (#1346)
 - The issue size check splits an issue whose Modules line names a loop-core path (the trust, preflight, procs, coordinate and review scripts, and `cli/src`) at 500 changed lines; the `issues` skill aims those at about 200 (decision 1265-1, #1265)
 - The overlap check reads an issue's modules from `mod:<path>` labels that a trusted account added, without needing a verified issue body; the `issues` skill adds them next to the Modules line (#1234)
 - `pr-review/scripts/check-review.mjs` checks a normal-lane review draft before it is posted: one top-level findings block, each `must fix` categorized and evidenced, the footer's PR and size, and no raw HTML outside a code fence (#1325).
@@ -16,6 +17,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 ### Fixed
 
 - The work log refuses to append through a linked worklog file, or one that resolves to `presence.json` or outside the log folder: it warns on stderr and exits 0, so a link can no longer corrupt the presence record (#1191).
+- `/back` says "The board is not fed" when no local event exists, prints the board without writing any file, refuses a board write inside the checkout, skips an unsafe GitHub snapshot with a note instead of failing, and fetches the issue and PR lists into a fresh `mktemp -d` folder, falling back to the last snapshot when a fetch fails (#1135)
 - The research location switch reads `docs/profile.toml` with the kit's TOML reader: a multiline string no longer decides `[research] location`, and a duplicate `location`, a malformed or non-UTF-8 profile, or one that isn't a regular file (a FIFO never blocks) stops research with the setup step. `research-library.mjs` is split into `research-profile.mjs` and `research-destination.mjs` (#1306).
 - Research writes use one resolver for project and private-library destinations, including before Git initialization (#1315)
 - The Full identity refusal says when `repository` under [identity] is invalid, without printing it, and a mismatched origin no longer also blames the owner login (#1143).
