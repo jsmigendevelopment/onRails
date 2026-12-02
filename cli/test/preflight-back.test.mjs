@@ -11,7 +11,6 @@ import { put, read, safeEnv } from "./helpers.mjs";
 import { fakePowerShell, HEALTHY } from "./preflight-fakes.mjs";
 
 const cli = fileURLToPath(new URL("../bin/cli.mjs", import.meta.url));
-
 test("/back records other active sessions in the step 9 state update", () => {
   const activity = /^4\. \*\*Who else is working\?\*\*.*$/m.exec(back)?.[0] ?? "";
   const update = /^9\. \*\*Before the session ends,\*\*.*$/m.exec(back)?.[0] ?? "";
@@ -47,7 +46,7 @@ test("AC-1195-1: preflight from /back leaves main untouched and stores a reusabl
   const runFake = system.run;
   system.run = (cmd, args, opts) => {
     const answer = runFake(cmd, args, opts);
-    if (cmd !== "git" || !["rev-parse", "branch"].includes(args[0])) return answer;
+    if (cmd !== "git" || !["rev-parse", "config", "branch"].includes(args[0])) return answer;
     const result = spawnSync("git", args, { cwd: opts.cwd, env: { ...env, ...opts.env }, encoding: "utf8", timeout: 5000 });
     assert.equal(result.status, 0, result.stderr);
     return { ok: true, out: result.stdout.trim() };
@@ -117,11 +116,11 @@ test("/back uses a fresh empty hooks folder on a marked-read main", {
   assert.match(first.output, /made and deleted a temp branch/);
   assert.equal(read(dir, "docs/state.md"), "# State\n");
   assert.equal(git(dir, "diff", "HEAD", "--name-only"), "");
-  assert.equal(configSeen.length, 6, "the Git and GitHub probes ran");
   const [setting] = configSeen[0];
   assert.match(setting, /^core\.hooksPath=.+/);
   assert.ok(!existsSync(setting.slice("core.hooksPath=".length)), "the hooks folder was removed");
-  assert.deepEqual(configSeen, Array.from({ length: 6 }, () => [setting]));
+  assert.deepEqual(configSeen, [...Array.from({ length: 5 }, () => [setting]), undefined, undefined, undefined],
+    "the Git write probe uses the hooks override and the GitHub and Actions checks run normally");
   configSeen.length = 0;
   await run({ flags: ["--record-local"], system });
   assert.notEqual(configSeen[0][0], setting, "each run gets a new empty folder");
@@ -140,6 +139,7 @@ test("/back runs a Windows git.cmd shim with backslashes only in the hooks envir
   put(bin, "git.cmd", "");
   assert.equal((await run({ flags: ["--mark-read", "--record-local"] })).code, 0);
   const fake = backSys({ env: { PATH: bin, PATHEXT: ".CMD", ComSpec: "C:\\Windows\\System32\\cmd.exe" } });
+  const overrides = [], lookups = [];
   const git = realSys({ platform: "win32", env: fake.env, start(file, args, opts) {
     assert.equal(file, fake.env.ComSpec);
     const prefix = '""' + shim + '" ';
@@ -147,10 +147,14 @@ test("/back runs a Windows git.cmd shim with backslashes only in the hooks envir
     const words = args[4].slice(prefix.length, -1).split(" ");
     assert.ok(words.every((word) => !word.includes("\\")), "the shim rejects backslashes in arguments");
     assert.ok(!words.includes("-c"));
-    assert.equal(opts.env.GIT_CONFIG_COUNT, "1");
-    assert.equal(opts.env.GIT_CONFIG_KEY_0, "core.hooksPath");
-    assert.match(opts.env.GIT_CONFIG_VALUE_0, /\\/);
-    assert.deepEqual(readdirSync(opts.env.GIT_CONFIG_VALUE_0), []);
+    if (opts.env.GIT_CONFIG_COUNT === undefined) lookups.push(words.join(" "));
+    else {
+      assert.equal(opts.env.GIT_CONFIG_COUNT, "1");
+      assert.equal(opts.env.GIT_CONFIG_KEY_0, "core.hooksPath");
+      assert.match(opts.env.GIT_CONFIG_VALUE_0, /\\/);
+      assert.deepEqual(readdirSync(opts.env.GIT_CONFIG_VALUE_0), []);
+      overrides.push(words[0]);
+    }
     const answer = fake.run("git", words, opts);
     const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
     queueMicrotask(() => {
@@ -165,6 +169,8 @@ test("/back runs a Windows git.cmd shim with backslashes only in the hooks envir
   } });
   assert.equal(result.code, 0, result.output);
   assert.equal(JSON.parse(result.output).results.find(({ id }) => id === "git").status, "ok");
+  assert.deepEqual(overrides, ["rev-parse", "config", "rev-parse", "branch", "branch"]);
+  assert.deepEqual(lookups, ["remote get-url origin", "ls-remote --heads origin", "remote get-url origin"]);
   assert.ok(fake.calls.some((call) => call.startsWith("npm view ")));
 });
 
@@ -334,7 +340,7 @@ test("/back reports a browser fix when Chromium is missing from a marked-read ch
   assert.equal(system.runs.find(({ line }) => line.startsWith("node -e ")).cwd, dir);
 });
 
-test("/back defers a file remote in a marked-read checkout to build preflight", async () => {
+test("/back checks a file remote as origin in a marked-read checkout, like legacy preflight", async () => {
   const { run } = fixture();
   assert.equal((await run({ flags: ["--mark-read", "--record-local"] })).code, 0);
   const system = backSys({ answers: {
@@ -343,9 +349,8 @@ test("/back defers a file remote in a marked-read checkout to build preflight", 
   const local = await run({ flags: ["--record-local", "--json"], system });
   const report = JSON.parse(local.output);
   assert.equal(report.read, true);
-  assert.match(report.results.find(({ id }) => id === "github").detail, /checked during build preflight/);
-  assert.equal(local.calls.some((call) => call.startsWith("git ls-remote")), false);
-
+  assert.equal(report.results.find(({ id }) => id === "github").status, "ok");
+  assert.deepEqual(local.calls.filter((call) => call.startsWith("git ls-remote")), ["git ls-remote --heads origin"]);
   system.calls.length = 0;
   await run({ flags: ["--json"], system });
   assert.ok(system.calls.includes("git ls-remote --heads origin"));

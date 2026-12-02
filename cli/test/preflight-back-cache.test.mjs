@@ -49,6 +49,49 @@ test("a limited /back rerun invalidates the checkout's passing local record", as
   assert.equal(JSON.parse(retried.output).results.find(({ id }) => id === "git").status, "ok");
 });
 
+test("a failed removal warns and a limited /back rerun leaves no usable record", async () => {
+  const { cache, name, run } = await seeded();
+  let attempted = false;
+  const limited = await withFsHook("rmSync", (remove, path, ...args) => {
+    if (basename(path) !== name) return remove(path, ...args);
+    attempted = true;
+    throw Object.assign(new Error("read-only cache directory"), { code: "EACCES" });
+  }, () => run({ flags: ["--record-local", "--json"], bases: [] }));
+  assert.equal(attempted, true);
+  assert.equal(limited.code, 0, limited.output);
+  assert.match(JSON.parse(limited.output).warnings.join("\n"), /could not remove the previous local preflight record/i);
+  assert.equal(read(cache, name), "", "the record was retired even though it could not be unlinked");
+
+  const retried = await run({ flags: ["--record-local", "--if-changed", "--json"] });
+  assert.equal(retried.code, 0, retried.output);
+  assert.ok(retried.calls.includes("git rev-parse --show-toplevel"));
+  assert.equal(JSON.parse(read(cache, name)).gitWriteVerified, true);
+});
+
+test("a read-only cache cannot skip probes when a limited run cannot retire the record", {
+  skip: (process.platform === "win32" || process.getuid() === 0) && "requires unprivileged POSIX permissions",
+}, async () => {
+  const { cache, file, record, run } = await seeded();
+  chmodSync(file, 0o400);
+  chmodSync(cache, 0o500);
+  try {
+    const refuse = (original, path, ...args) => {
+      if (basename(path) !== basename(file)) return original(path, ...args);
+      throw Object.assign(new Error("read-only cache"), { code: "EACCES" });
+    };
+    const limited = await withFsHook("rmSync", refuse, () =>
+      withFsHook("openSync", refuse, () => run({ flags: ["--record-local", "--json"], bases: [] })));
+    assert.match(JSON.parse(limited.output).warnings.join("\n"), /could not remove the previous local preflight record/i);
+    assert.equal(read(cache, basename(file)), record);
+    const retried = await run({ flags: ["--record-local", "--if-changed", "--json"] });
+    assert.ok(retried.calls.includes("git rev-parse --show-toplevel"));
+    assert.equal(JSON.parse(retried.output).skipped, undefined);
+  } finally {
+    chmodSync(cache, 0o700);
+    chmodSync(file, 0o600);
+  }
+});
+
 test("AC-1195-2: a cache link into main or another worktree is ignored for reads and writes", links, async (t) => {
   for (const linked of [false, true]) {
     await t.test(linked ? "another worktree" : "the current checkout", async () => {

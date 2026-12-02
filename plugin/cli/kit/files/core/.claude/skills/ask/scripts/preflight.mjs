@@ -67,7 +67,8 @@ async function checkGit(dir, tool, sys, safe) {
   if (safe.localGit && !safe.localGit.ready()) return limited;
   if (safe.closed) return { status: "limited", detail: CLOSED };
   if (!safe.hooks) return { status: "limited", detail: "no empty hooks folder that only this user can write could be made, so it's checked after the repo is read" };
-  const git = (args) => sys.run("git", args, { cwd: dir, ...safe.git });
+  const options = { cwd: dir, ...safe.git };
+  const git = (args) => (safe.localGit?.sys ?? sys).run("git", args, options);
   const top = await git(["rev-parse", "--show-toplevel"]);
   if (safe.localGit && !safe.localGit.ready()) return limited;
   if (!top) return safe.unread ? { status: "limited", detail: UNREAD("git") } : { status: "blocked", detail: "git isn't installed", ladder: ladder("git", tool) };
@@ -76,6 +77,9 @@ async function checkGit(dir, tool, sys, safe) {
       ladder: selfFix("run `git status` and fix what it says (a `.git` file that points nowhere, or `safe.directory` for dubious ownership), then run preflight again.") };
   }
   if (!top.ok) return { status: "fix", detail: "no git repo here yet", ladder: selfFix("`git init`, then run preflight again.") };
+  if (safe.localGit && !await safe.localGit.verify(options)) {
+    return { status: "limited", detail: "Git did not confirm the empty hooks folder override" };
+  }
   const name = `onrails-preflight-${randomBytes(4).toString("hex")}`;
   const hasCommit = (await git(["rev-parse", "--verify", "HEAD"]))?.ok;
   const ref = `refs/heads/${name}`;
@@ -108,9 +112,8 @@ async function checkGithub(dir, sys, safe) {
   const plain = safe.read || PLAIN_REMOTE.test(url);
   const push = url && plain ? await sys.run("git", ["ls-remote", "--heads", safe.read ? "origin" : url], { ...away, timeout: 20000 }) : null;
   if (api?.ok && (!url || push?.ok)) return { status: "ok", detail: url ? "the remote and the API answer" : "the API answers; no remote yet" };
-  const when = safe.localGit ? "during build preflight" : "after the repo is read";
   const why = !api ? (safe.unread ? UNREAD("gh") : "gh isn't installed") : !api.ok ? "gh isn't signed in, or the API is limited"
-    : plain ? "the remote didn't answer" : `the remote's URL isn't a plain https or ssh one, so it's checked ${when}`;
+    : plain ? "the remote didn't answer" : "the remote's URL isn't a plain https or ssh one, so it's checked after the repo is read";
   const mode = url && push?.ok ? "pushes work, so the loop queues the API steps (local mode)" : "the loop runs in local mode, with issues as files";
   return { status: "limited", detail: `${why}: ${mode}. \`gh auth login\` is the person's step, when they want GitHub` };
 }
@@ -164,32 +167,31 @@ export async function probe(dir, sys = realSys(), given = {}, { bases, recordLoc
   const manager = readManager(pkg);
   const pm = manager?.name ?? Object.entries(LOCKS).find(([file]) => existsSync(join(dir, file)))?.[1] ?? "npm";
   const read = isRead(dir);
-  // The registry and package manager version checks use the project's configuration after the read.
-  const runInRepo = read && !recordLocal;
+  // Before the read, every command is found on, and given, a PATH with no folder inside any checkout of the repo (#182).
+  // When the repo's layout can't be read, that PATH is empty and the rows that need a command wait for the read.
   const layout = repoLayout(dir);
   const temps = tempFolders(dir, sys.platform, layout, bases);
   const unsafe = [];
   const unread = { count: 0 };
-  const path = runInRepo ? {} : pathOutside(dir, sys.platform, sys.env, layout, unsafe, unread);
+  const path = read ? {} : pathOutside(dir, sys.platform, sys.env, layout, unsafe, unread);
   const away = temps.away && { ...temps.away, env: { ...temps.away.env, ...path } };
   try {
     const localGit = recordLocal && localGitProbes(sys, temps.away?.cwd);
-    if (localGit) sys = localGit.sys;
+    // The legacy probe can use /dev/null before the read on POSIX. Local-record mode requires a verified directory.
     const hooksPath = temps.hooks ?? (sys.platform === "win32" ? null : "/dev/null");
     const hooks = hooksPath ? [`core.hooksPath=${hooksPath}`] : [];
-    const safe = { read: runInRepo, away, path, localGit, hooks: read || Boolean(hooksPath),
-      closed: !runInRepo && !layout, unread: unread.count > 0, git: runInRepo ? {} : { config: localGit ? [] : hooks, env: path } };
-    const packages = { ...safe, read, closed: !read && !layout, unread: !read && safe.unread };
+    const safe = { read, away, path, localGit, hooks: read || Boolean(hooksPath),
+      closed: !read && !layout, unread: unread.count > 0, git: read ? {} : { config: localGit ? [] : hooks, env: path } };
     const loop = await sys.loopback();
     const go = goMod && await checkGo(dir, tool, sys, goMod, safe);
     const found = {
       repo: checkRepo(dir, tool, recordLocal),
       git: await checkGit(dir, tool, sys, safe),
-      registry: await checkRegistry(dir, tool, sys, pm, packages),
-      github: await checkGithub(dir, sys, safe),
+      registry: await checkRegistry(dir, tool, sys, pm, safe),
+      github: await checkGithub(dir, read ? sys : localGit?.sys ?? sys, safe),
       loopback: loop.ok ? { status: "ok", detail: loop.detail } : { status: "blocked", detail: `can't listen on 127.0.0.1: ${loop.detail}`, ladder: ladder("loopback", tool) },
-      browser: await checkBrowser(dir, tool, sys, pkg, pm, packages),
-      versions: await checkVersions(dir, tool, sys, pkg, manager, packages),
+      browser: await checkBrowser(dir, tool, sys, pkg, pm, safe),
+      versions: await checkVersions(dir, tool, sys, pkg, manager, safe),
       go,
       goproxy: goMod && await checkGoProxy(dir, tool, sys, go, safe),
       model: checkModel(sys, given),
@@ -197,9 +199,11 @@ export async function probe(dir, sys = realSys(), given = {}, { bases, recordLoc
     const results = rows(goMod).map((id) => ({ id, label: LABELS[id], ladder: [], ...found[id] }));
     const at = new Date(sys.now()).toISOString().replace(/:\d\d\.\d{3}Z$/, "Z");
     const ok = results.every((r) => r.status !== "fix" && r.status !== "blocked");
-    const warnings = await ciWarnings(dir, sys, runInRepo);
-    const identity = runInRepo ? preflightIdentity(dir, sys) : "unknown";
-    return { tool, checkedAt: at, fingerprint: sandboxPrint(dir, tool, sys, pkg, read), ok, read, away: !runInRepo && Boolean(away),
+    // Workflow files on ci = "local", or Actions on (#133): a warning with its fix, never a failed row. Before the read, files only.
+    const warnings = await ciWarnings(dir, sys, read);
+    // Checking the login from the repo uses its authentication context. Before the read, run no new command there.
+    const identity = read ? preflightIdentity(dir, sys) : "unknown";
+    return { tool, checkedAt: at, fingerprint: sandboxPrint(dir, tool, sys, pkg, read), ok, read, away: !read && Boolean(away),
       state: existsSync(join(dir, "docs", "state.md")), unsafe: [...new Set(unsafe)], results, warnings, identity, machine: checkMachine(dir, sys) };
   } finally {
     temps.remove();
@@ -258,9 +262,9 @@ export async function main(argv, { sys = realSys(), log = console.log, bases } =
     }
   }
   const report = await probe(dir, sys, given, { bases, recordLocal });
-  log(flags.has("--json") ? JSON.stringify(report, null, 2) : render(report));
   if (local) local.write(report);
-  else if (flags.has("--record")) {
+  log(flags.has("--json") ? JSON.stringify(report, null, 2) : render(report));
+  if (flags.has("--record")) {
     if (state === null) flags.has("--json") || log("No docs/state.md yet: not recorded. Run it with --record again once the state file exists.");
     else writeFileSync(statePath, withRecord(state, recordLine(report)));
   }

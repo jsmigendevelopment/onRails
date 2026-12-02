@@ -1,7 +1,7 @@
 // Preflight fingerprints and local-record mode used by /back.
 import { createHash, randomBytes } from "node:crypto";
 import {
-  closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync,
+  accessSync, closeSync, constants, fstatSync, ftruncateSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync,
   realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -43,20 +43,26 @@ export function localGitProbes(sys, base) {
   };
   // A Git override can send refs or writable traces to a path outside Git's own metadata.
   const env = Object.fromEntries(Object.keys(sys.env).filter((key) => /^GIT_/i.test(key)).map((key) => [key, undefined]));
+  const gitSys = {
+    ...sys,
+    run(cmd, args, opts) {
+      if (cmd !== "git") return sys.run(cmd, args, opts);
+      if (!ready()) return null;
+      return sys.run(cmd, args, {
+        ...opts,
+        // Keep the verified path out of the plain arguments a Windows git.cmd shim accepts.
+        env: { ...env, GIT_TRACE2: "0", GIT_TRACE2_EVENT: "0", GIT_TRACE2_PERF: "0", ...opts.env,
+          GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: folder.dir },
+      });
+    },
+  };
   return {
     ready,
-    sys: {
-      ...sys,
-      run(cmd, args, opts) {
-        if (cmd !== "git") return sys.run(cmd, args, opts);
-        if (!ready()) return null;
-        return sys.run(cmd, args, {
-          ...opts,
-          // Keep the verified path out of the plain arguments a Windows git.cmd shim accepts.
-          env: { ...env, GIT_TRACE2: "0", GIT_TRACE2_EVENT: "0", GIT_TRACE2_PERF: "0", ...opts.env,
-            GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: folder.dir },
-        });
-      },
+    sys: gitSys,
+    async verify(opts) {
+      // Git before 2.31 can ignore the environment override and still succeed at writing a ref.
+      const found = await gitSys.run("git", ["config", "--get", "core.hooksPath"], opts);
+      return found?.ok && found.out.trim() === folder.dir && ready();
     },
   };
 }
@@ -132,6 +138,7 @@ function readLine(file) {
   try {
     const before = entry(file);
     if (!regular(before)) return "";
+    accessSync(file, constants.W_OK);
     const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = constants;
     fd = openSync(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     const opened = fstatSync(fd, { bigint: true });
@@ -174,9 +181,32 @@ function writeLine(folder, path, name, line) {
     if (!sameFolder(folder)) return;
     renameSync(temp, file);
     cleanup = sameFolder(folder) ? null : file;
+    return cleanup === null;
   } finally {
     // Clean up only our file, including when another writer has already replaced the record.
     if (cleanup && written && sameEntry(entry(cleanup), written)) rmSync(cleanup, { force: true });
+  }
+}
+
+function retireLine(folder, path, name) {
+  const file = join(path, name);
+  const before = entry(file);
+  if (!regular(before)) return true;
+  if (!sameFolder(folder)) return false;
+  try {
+    rmSync(file, { force: true });
+    return true;
+  } catch {
+    // A read-only directory can still contain a writable record. Clear only the verified file.
+    const { O_WRONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = constants;
+    const fd = openSync(file, O_WRONLY | O_NOFOLLOW | O_NONBLOCK);
+    try {
+      const opened = fstatSync(fd, { bigint: true });
+      if (regular(opened) && sameEntry(opened, before) && sameEntry(entry(file), opened) && sameFolder(folder)) ftruncateSync(fd, 0);
+    } finally {
+      closeSync(fd);
+    }
+    return false;
   }
 }
 
@@ -194,6 +224,8 @@ export function localRecord(dir, { home = homedir(), platform = process.platform
       if (!name || checkoutKey(dir) !== key) return null;
       const folder = cacheFolder(home, layout, false, ownership);
       const line = withFolder(folder, platform, (path) => {
+        // A directory that cannot retire an entry is ineligible to supply a hit.
+        accessSync(path, constants.W_OK);
         const text = readLine(join(path, name));
         return sameFolder(folder) ? text : "";
       });
@@ -214,12 +246,18 @@ export function localRecord(dir, { home = homedir(), platform = process.platform
         // The probes can take a while. Recheck where the cache points before writing.
         const current = name && checkoutKey(dir) === key && repoLayout(dir);
         const folder = current && cacheFolder(home, current, !discard, ownership);
-        withFolder(folder, platform, (path) => {
-          if (!discard) return writeLine(folder, path, name, line);
-          // A limited rerun must also retire any previous passing record.
-          const file = join(path, name);
-          if (regular(entry(file)) && sameFolder(folder)) rmSync(file, { force: true });
+        const updated = withFolder(folder, platform, (path) => {
+          if (discard) return retireLine(folder, path, name);
+          try {
+            if (writeLine(folder, path, name, line)) return true;
+          } catch {
+            // If a failure can't be recorded, try retiring the old record instead.
+          }
+          return report.ok || retireLine(folder, path, name);
         });
+        if (folder && !updated) {
+          report.warnings.push("Could not remove the previous local preflight record. Check permissions for ~/.onrails/preflight.");
+        }
       } catch {
         // Local storage is optional. The probe has already reported its result.
       }

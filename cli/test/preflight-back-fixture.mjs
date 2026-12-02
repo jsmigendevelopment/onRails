@@ -15,7 +15,15 @@ export const links = { skip: process.platform === "win32" && "requires permissio
 
 /** Uses the host platform while supplying the ACL answers a Windows fixture needs. */
 export function backSys(options) {
-  return { ...fakeSys({ answers: HEALTHY, ...options }), platform: process.platform, winAcls: fakePowerShell() };
+  const fake = fakeSys({ answers: HEALTHY, ...options });
+  return { ...fake, platform: process.platform, winAcls: fakePowerShell(), run(cmd, args, opts) {
+    const answer = fake.run(cmd, args, opts);
+    if (answer?.ok && cmd === "git" && args.join(" ") === "config --get core.hooksPath"
+      && opts.env?.GIT_CONFIG_COUNT === "1" && opts.env.GIT_CONFIG_KEY_0 === "core.hooksPath") {
+      return { ...answer, out: opts.env.GIT_CONFIG_VALUE_0 };
+    }
+    return answer;
+  } };
 }
 
 export function fixture() {
