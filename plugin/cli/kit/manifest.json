@@ -519,7 +519,7 @@
     ".claude/skills/writing-for-people/templates/post-outline.md": "64d2c6830f9b76f5d1f26c579c5a1bd0d605340b78728ebcc747e05ab222fc9b",
     ".claude/skills/writing-for-people/templates/section-brief.md": "c2d028959ea544fd3433374e2ed101a7332a090cdde631019594b890d62bb34d",
     ".claude/skills/writing-for-people/voices/neutral.toml": "c51d4def1e1b88f99e0989b9d1628ffb3701563992036cd834368f1c2335f738",
-    ".claude/settings.json": "1eb74ceb2d575f750647397bba49821141f04d271971f9c2063ce50141650b5a",
+    ".claude/settings.json": "7dcb1e56c19138b0b9364f24435c35104c662a7b258c762bac7d049e57a204ed",
     ".claude/hooks/notify.mjs": "4816fe3a08ef4455194120bf2ff624a258f6e0319b1aedd138358ec9a58572cc",
     ".claude/hooks/session-start.mjs": "0160ec3c49d481528171daf4aaed97d2fb536cfc9258583f14049210c36b83c3",
     ".codex/config.toml": "fb34df3fc196ff7ba6dec5bd6c686b4712bf16ee16ededfbe16a4366ea67d8c7",
