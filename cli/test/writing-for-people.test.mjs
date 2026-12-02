@@ -13,6 +13,7 @@ const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const SKILL = ".agents/skills/writing-for-people/SKILL.md";
 const VOICE = ".agents/skills/writing-for-people/voices/neutral.toml";
 const CHANGELOG_ENTRY = /writing-for-people.*#1110/;
+const CHANGELOG_BULLET = "- Added writing-for-people (#1110)";
 const read = (path) => readFileSync(join(REPO, path), "utf8").replace(/\r\n/g, "\n");
 const description = (path) => read(path).match(/^description: (.+)$/m)?.[1] ?? "";
 const words = (text) => text.split(/\s+/).filter(Boolean).length;
@@ -87,6 +88,34 @@ test("AC-1110-4: WHEN the skill lists are read THEN writing-for-people is in the
   const sync = spawnSync(process.execPath, [join(REPO, "scripts/sync-skills.mjs"), "--check"], { cwd: REPO, encoding: "utf8", env: safeEnv() });
   assert.equal(sync.status, 0, `sync-skills.mjs --check failed: ${sync.stdout}${sync.stderr}`);
 });
+
+const versions = ["[Unreleased]", "[0.7.9]", "[0.7.8]"];
+for (const version of versions) {
+  test(`AC-1245-1: WHEN the writing-for-people entry appears only under ${version} THEN the entry is found`, () => {
+    const changelog = versions.map((heading) => `## ${heading}\n\n${heading === version ? CHANGELOG_BULLET : "- Other changes"}`).join("\n\n");
+    assertChangelogEntry(changelog, CHANGELOG_ENTRY);
+  });
+}
+
+test("AC-1245-1: WHEN a fenced heading precedes the writing-for-people entry THEN the entry is found", () => {
+  const changelog = [
+    "## [Unreleased]", "", "~~~md", "## Example", "~~~", "", CHANGELOG_BULLET, "- Added the `figures` skill (#1115)",
+  ].join("\n");
+  assertChangelogEntry(changelog, CHANGELOG_ENTRY);
+});
+
+for (const example of [
+  { name: "under Unreleased", lines: ["~~~md", "## Example", "- Added the `figures` skill (#1115)"] },
+  { name: "with a version heading under Notes", lines: ["## Notes", "", "~~~md", "## [9.9.9]"] },
+]) {
+  test(`AC-1245-2: WHEN the writing-for-people entry appears only in a fenced example ${example.name} THEN the assertion fails`, () => {
+    const changelog = ["## [Unreleased]", "", ...example.lines, CHANGELOG_BULLET, "~~~"].join("\n");
+    assert.throws(() => assertChangelogEntry(changelog, CHANGELOG_ENTRY), {
+      code: "ERR_ASSERTION",
+      message: /^CHANGELOG\.md has no version section/,
+    });
+  });
+}
 
 test("AC-1245-2: WHEN no version lists the writing-for-people entry THEN the changelog assertion fails", () => {
   const changelog = "# Changelog\n\n## [Unreleased]\n\n## [0.7.9] - 2026-12-02\n\n- A writing-for-people update (#1234)\n";

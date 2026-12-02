@@ -15,6 +15,7 @@ const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const SCRIPTS = join(REPO, ".agents/skills/figures/scripts");
 const SKILL = ".agents/skills/figures/SKILL.md";
 const CHANGELOG_ENTRY = /`figures` skill.*#1115/;
+const CHANGELOG_BULLET = "- Added the `figures` skill (#1115)";
 const FIXTURES = fileURLToPath(new URL("./fixtures/figures/", import.meta.url));
 const fixture = (name) => JSON.parse(readFileSync(join(FIXTURES, `${name}.json`), "utf8"));
 const read = (path) => readFileSync(join(REPO, path), "utf8").replace(/\r\n/g, "\n");
@@ -195,6 +196,40 @@ test("AC-1245-2: WHEN no version lists the figures entry THEN the changelog asse
     message: /^CHANGELOG\.md has no version section/,
   });
 });
+
+const versions = ["[Unreleased]", "[0.7.9]", "[0.7.8]"];
+for (const version of versions) {
+  test(`AC-1245-1: WHEN the figures entry appears only under ${version} THEN the entry is found`, () => {
+    const changelog = versions.map((heading) => `## ${heading}\n\n${heading === version ? CHANGELOG_BULLET : "- Other changes"}`).join("\n\n");
+    assertChangelogEntry(changelog, CHANGELOG_ENTRY);
+  });
+}
+
+test("AC-1245-1: WHEN a fenced heading precedes the figures entry THEN the entry is found", () => {
+  const changelog = [
+    "## [Unreleased]", "", "~~~md", "## Example", "~~~", "", "- Added writing-for-people (#1110)", CHANGELOG_BULLET,
+  ].join("\n");
+  assertChangelogEntry(changelog, CHANGELOG_ENTRY);
+});
+
+test("AC-1245-1: WHEN an indented fenced example ends with a longer marker THEN the figures entry below it is found", () => {
+  const changelog = ["## [Unreleased]", "", "   ````md", "## Example", "   `````", "", CHANGELOG_BULLET].join("\n");
+  assertChangelogEntry(changelog, CHANGELOG_ENTRY);
+});
+
+for (const example of [
+  { name: "under Unreleased", lines: ["~~~md", "## Example", "- Added writing-for-people (#1110)"], close: "~~~" },
+  { name: "after a shorter marker", lines: ["   ````md", "   ```", "## [9.9.9]"], close: "   `````" },
+  { name: "after a different marker", lines: ["   ````md", "   ~~~~", "## [9.9.9]"], close: "   `````" },
+]) {
+  test(`AC-1245-2: WHEN the figures entry appears only in a fenced example ${example.name} THEN the assertion fails`, () => {
+    const changelog = ["## [Unreleased]", "", ...example.lines, CHANGELOG_BULLET, example.close].join("\n");
+    assert.throws(() => assertChangelogEntry(changelog, CHANGELOG_ENTRY), {
+      code: "ERR_ASSERTION",
+      message: /^CHANGELOG\.md has no version section/,
+    });
+  });
+}
 
 test("AC-1115-11: WHEN figures/SKILL.md is read THEN its steps run from the claim to a fresh read, each ending on Done when", () => {
   const list = steps(read(SKILL));
