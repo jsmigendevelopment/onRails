@@ -4,6 +4,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- Normal-lane PR reviews use a JSON findings block and a draft checker that verifies the findings and review footer before posting (#1177).
+
 ### Fixed
 
 - `/retro` counts local commits and adds commits found only on the origin tracking branch. It flags stale checkouts, missing review records, and incomplete windows (#1178).
@@ -11,8 +15,6 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 ## [0.7.9] - 2026-12-02
 
 ### Added
-
-- Normal-lane PR reviews use a JSON findings block and a draft checker that verifies the findings and review footer before posting (#1177).
 
 - Agent briefs carry one question or one deliverable. Research splits briefs with several questions before starting any thread (#1192).
 - A `writing-for-people` skill for text a person reads: blog and launch posts, user READMEs, release notes, emails and client pages (#1110). Six steps, each with a **Done when**: name the reader's job, load the voice, gather the facts, draft answer first, edit and check, then a fresh read. It ships a neutral voice with rules and no samples, and `writing-for-agents` points human-facing text to it.
