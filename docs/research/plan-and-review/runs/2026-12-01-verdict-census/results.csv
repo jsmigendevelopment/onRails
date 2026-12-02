@@ -1,0 +1,297 @@
+run,machine,case,metric,unit,iteration,phase,value,status
+2026-12-01-verdict-census,checkout,all,records,verdicts,1,measure,260,ok
+2026-12-01-verdict-census,checkout,all,changes,verdicts,1,measure,38,ok
+2026-12-01-verdict-census,checkout,all,must,findings on matching verdicts,1,measure,50,ok
+2026-12-01-verdict-census,checkout,all,nice,findings on matching verdicts,1,measure,568,ok
+2026-12-01-verdict-census,checkout,all/round/1,records,verdicts,1,measure,183,ok
+2026-12-01-verdict-census,checkout,all/round/1,changes,verdicts,1,measure,29,ok
+2026-12-01-verdict-census,checkout,all/round/1,must,findings on matching verdicts,1,measure,40,ok
+2026-12-01-verdict-census,checkout,all/round/1,nice,findings on matching verdicts,1,measure,440,ok
+2026-12-01-verdict-census,checkout,all/round/2,records,verdicts,1,measure,60,ok
+2026-12-01-verdict-census,checkout,all/round/2,changes,verdicts,1,measure,5,ok
+2026-12-01-verdict-census,checkout,all/round/2,must,findings on matching verdicts,1,measure,5,ok
+2026-12-01-verdict-census,checkout,all/round/2,nice,findings on matching verdicts,1,measure,86,ok
+2026-12-01-verdict-census,checkout,all/round/3,records,verdicts,1,measure,10,ok
+2026-12-01-verdict-census,checkout,all/round/3,changes,verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,all/round/3,must,findings on matching verdicts,1,measure,4,ok
+2026-12-01-verdict-census,checkout,all/round/3,nice,findings on matching verdicts,1,measure,18,ok
+2026-12-01-verdict-census,checkout,all/round/4,records,verdicts,1,measure,5,ok
+2026-12-01-verdict-census,checkout,all/round/4,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,all/round/4,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,all/round/4,nice,findings on matching verdicts,1,measure,14,ok
+2026-12-01-verdict-census,checkout,all/round/5,records,verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,all/round/5,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,all/round/5,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,all/round/5,nice,findings on matching verdicts,1,measure,10,ok
+2026-12-01-verdict-census,checkout,carry,records,verdicts,1,measure,80,ok
+2026-12-01-verdict-census,checkout,carry,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,carry,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,carry,nice,findings on matching verdicts,1,measure,159,ok
+2026-12-01-verdict-census,checkout,noncarry,records,verdicts,1,measure,180,ok
+2026-12-01-verdict-census,checkout,noncarry,changes,verdicts,1,measure,38,ok
+2026-12-01-verdict-census,checkout,noncarry,must,findings on matching verdicts,1,measure,50,ok
+2026-12-01-verdict-census,checkout,noncarry,nice,findings on matching verdicts,1,measure,409,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/(untagged),records,verdicts,1,measure,13,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/(untagged),changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/(untagged),must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/(untagged),nice,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/bugs,records,verdicts,1,measure,19,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/bugs,changes,verdicts,1,measure,5,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/bugs,must,findings on matching verdicts,1,measure,6,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/bugs,nice,findings on matching verdicts,1,measure,45,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/ci-local-clause,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/ci-local-clause,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/ci-local-clause,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/ci-local-clause,nice,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/ci-quoted-value,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/ci-quoted-value,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/ci-quoted-value,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/ci-quoted-value,nice,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/code-rules,records,verdicts,1,measure,9,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/code-rules,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/code-rules,must,findings on matching verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/code-rules,nice,findings on matching verdicts,1,measure,19,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/config-read-error,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/config-read-error,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/config-read-error,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/config-read-error,nice,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/conventions,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/conventions,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/conventions,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/conventions,nice,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/coverage,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/coverage,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/coverage,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/coverage,nice,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/docs,records,verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/docs,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/docs,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/docs,nice,findings on matching verdicts,1,measure,6,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/docs-fidelity,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/docs-fidelity,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/docs-fidelity,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/docs-fidelity,nice,findings on matching verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/hang,records,verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/hang,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/hang,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/hang,nice,findings on matching verdicts,1,measure,12,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/instructions,records,verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/instructions,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/instructions,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/instructions,nice,findings on matching verdicts,1,measure,5,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/kit-actions-red,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/kit-actions-red,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/kit-actions-red,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/kit-actions-red,nice,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/names,records,verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/names,changes,verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/names,must,findings on matching verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/names,nice,findings on matching verdicts,1,measure,16,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/parser-fails-open,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/parser-fails-open,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/parser-fails-open,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/parser-fails-open,nice,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/performance,records,verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/performance,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/performance,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/performance,nice,findings on matching verdicts,1,measure,4,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/regression,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/regression,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/regression,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/regression,nice,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/robustness,records,verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/robustness,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/robustness,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/robustness,nice,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/secret-safety,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/secret-safety,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/secret-safety,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/secret-safety,nice,findings on matching verdicts,1,measure,4,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/test-gaps,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/test-gaps,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/test-gaps,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/test-gaps,nice,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/tests,records,verdicts,1,measure,16,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/tests,changes,verdicts,1,measure,4,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/tests,must,findings on matching verdicts,1,measure,4,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/tests,nice,findings on matching verdicts,1,measure,34,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/urls,records,verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/urls,changes,verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/urls,must,findings on matching verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/later-tag/urls,nice,findings on matching verdicts,1,measure,16,ok
+2026-12-01-verdict-census,checkout,noncarry/round/1,records,verdicts,1,measure,125,ok
+2026-12-01-verdict-census,checkout,noncarry/round/1,changes,verdicts,1,measure,29,ok
+2026-12-01-verdict-census,checkout,noncarry/round/1,must,findings on matching verdicts,1,measure,40,ok
+2026-12-01-verdict-census,checkout,noncarry/round/1,nice,findings on matching verdicts,1,measure,314,ok
+2026-12-01-verdict-census,checkout,noncarry/round/2,records,verdicts,1,measure,41,ok
+2026-12-01-verdict-census,checkout,noncarry/round/2,changes,verdicts,1,measure,5,ok
+2026-12-01-verdict-census,checkout,noncarry/round/2,must,findings on matching verdicts,1,measure,5,ok
+2026-12-01-verdict-census,checkout,noncarry/round/2,nice,findings on matching verdicts,1,measure,60,ok
+2026-12-01-verdict-census,checkout,noncarry/round/3,records,verdicts,1,measure,9,ok
+2026-12-01-verdict-census,checkout,noncarry/round/3,changes,verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/round/3,must,findings on matching verdicts,1,measure,4,ok
+2026-12-01-verdict-census,checkout,noncarry/round/3,nice,findings on matching verdicts,1,measure,18,ok
+2026-12-01-verdict-census,checkout,noncarry/round/4,records,verdicts,1,measure,4,ok
+2026-12-01-verdict-census,checkout,noncarry/round/4,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/round/4,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/round/4,nice,findings on matching verdicts,1,measure,12,ok
+2026-12-01-verdict-census,checkout,noncarry/round/5,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/round/5,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/round/5,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/round/5,nice,findings on matching verdicts,1,measure,5,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/(untagged),records,verdicts,1,measure,20,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/(untagged),changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/(untagged),must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/(untagged),nice,findings on matching verdicts,1,measure,5,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/architecture,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/architecture,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/architecture,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/architecture,nice,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/bugs,records,verdicts,1,measure,64,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/bugs,changes,verdicts,1,measure,25,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/bugs,must,findings on matching verdicts,1,measure,34,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/bugs,nice,findings on matching verdicts,1,measure,187,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/changelog,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/changelog,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/changelog,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/changelog,nice,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/ci-local-clause,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/ci-local-clause,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/ci-local-clause,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/ci-local-clause,nice,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/ci-quoted-value,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/ci-quoted-value,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/ci-quoted-value,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/ci-quoted-value,nice,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/code-rules,records,verdicts,1,measure,44,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/code-rules,changes,verdicts,1,measure,9,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/code-rules,must,findings on matching verdicts,1,measure,11,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/code-rules,nice,findings on matching verdicts,1,measure,112,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/config-read-error,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/config-read-error,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/config-read-error,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/config-read-error,nice,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/conventions,records,verdicts,1,measure,17,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/conventions,changes,verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/conventions,must,findings on matching verdicts,1,measure,5,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/conventions,nice,findings on matching verdicts,1,measure,50,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/correctness,records,verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/correctness,changes,verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/correctness,must,findings on matching verdicts,1,measure,5,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/correctness,nice,findings on matching verdicts,1,measure,10,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/coverage,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/coverage,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/coverage,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/coverage,nice,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/docs,records,verdicts,1,measure,24,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/docs,changes,verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/docs,must,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/docs,nice,findings on matching verdicts,1,measure,57,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/docs-fidelity,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/docs-fidelity,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/docs-fidelity,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/docs-fidelity,nice,findings on matching verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/duplication,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/duplication,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/duplication,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/duplication,nice,findings on matching verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/env-files,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/env-files,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/env-files,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/env-files,nice,findings on matching verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/false-rejections,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/false-rejections,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/false-rejections,must,findings on matching verdicts,1,measure,4,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/false-rejections,nice,findings on matching verdicts,1,measure,6,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/fence,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/fence,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/fence,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/fence,nice,findings on matching verdicts,1,measure,5,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/hang,records,verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/hang,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/hang,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/hang,nice,findings on matching verdicts,1,measure,12,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/instructions,records,verdicts,1,measure,13,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/instructions,changes,verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/instructions,must,findings on matching verdicts,1,measure,6,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/instructions,nice,findings on matching verdicts,1,measure,38,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/kit-actions-red,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/kit-actions-red,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/kit-actions-red,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/kit-actions-red,nice,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/names,records,verdicts,1,measure,4,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/names,changes,verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/names,must,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/names,nice,findings on matching verdicts,1,measure,22,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/naming,records,verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/naming,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/naming,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/naming,nice,findings on matching verdicts,1,measure,9,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/number-words,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/number-words,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/number-words,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/number-words,nice,findings on matching verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/parser-fails-open,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/parser-fails-open,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/parser-fails-open,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/parser-fails-open,nice,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/performance,records,verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/performance,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/performance,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/performance,nice,findings on matching verdicts,1,measure,4,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/process,records,verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/process,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/process,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/process,nice,findings on matching verdicts,1,measure,7,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/readability,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/readability,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/readability,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/readability,nice,findings on matching verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/regression,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/regression,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/regression,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/regression,nice,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/research,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/research,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/research,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/research,nice,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/robustness,records,verdicts,1,measure,4,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/robustness,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/robustness,must,findings on matching verdicts,1,measure,4,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/robustness,nice,findings on matching verdicts,1,measure,11,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/scope,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/scope,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/scope,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/scope,nice,findings on matching verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/secret-safety,records,verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/secret-safety,changes,verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/secret-safety,must,findings on matching verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/secret-safety,nice,findings on matching verdicts,1,measure,10,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/secrets,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/secrets,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/secrets,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/secrets,nice,findings on matching verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/test-gaps,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/test-gaps,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/test-gaps,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/test-gaps,nice,findings on matching verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/tests,records,verdicts,1,measure,71,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/tests,changes,verdicts,1,measure,21,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/tests,must,findings on matching verdicts,1,measure,24,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/tests,nice,findings on matching verdicts,1,measure,181,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/toml,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/toml,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/toml,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/toml,nice,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/urls,records,verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/urls,changes,verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/urls,must,findings on matching verdicts,1,measure,2,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/urls,nice,findings on matching verdicts,1,measure,16,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/weakened,records,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/weakened,changes,verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/weakened,must,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/weakened,nice,findings on matching verdicts,1,measure,1,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/wording,records,verdicts,1,measure,3,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/wording,changes,verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/wording,must,findings on matching verdicts,1,measure,0,ok
+2026-12-01-verdict-census,checkout,noncarry/tag/wording,nice,findings on matching verdicts,1,measure,6,ok
