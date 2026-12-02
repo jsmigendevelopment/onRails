@@ -11,6 +11,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - `pr-review/scripts/check-review.mjs` checks a normal-lane review draft before it is posted: one top-level findings block, each `must fix` categorized and evidenced, the footer's PR and size, and no raw HTML outside a code fence (#1325).
 - `pr-review` states the normal-lane merge rule: five `must fix` categories with their minimum evidence, plain-Markdown reviews with one `findings` block, and `check-review.mjs --pr` before posting (#1326).
 - Projects can keep new research dossiers and their evidence in a private research library (#1289)
+- The default-deny gate (`check-gate-acs.mjs`) reads an AC ending in exactly `(auto, negative)` or `(agent, negative)` as `(auto)` or `(agent)`, so a catch-all tagged `(agent, negative)` no longer covers; every other input reads as before (#1255)
 
 ### Fixed
 
