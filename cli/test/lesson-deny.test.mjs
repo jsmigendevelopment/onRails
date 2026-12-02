@@ -305,6 +305,22 @@ test("AC-1128-1: WHEN ~/.onrails/profile.toml links to a file inside a protected
   }
 });
 
+test("#1128 review: WHEN the home folder sits under a folder named like .env THEN its plain profile's [me] names are still denied, and a link into ~/.env.d/ is still refused", unixLinks, () => {
+  const project = repo({ "docs/vision.md": "# Pebble\n" });
+  const home = join(tmp("onrails-under-"), "x.env", "home");
+  put(home, ".onrails/profile.toml", `[me]\nname = "Ines Corvo"\ngithub_owner = "corvo-lab"\n`);
+  for (const term of ["ines", "corvo", "corvo-lab"]) assert.equal(kindOf(denySet(project, { home }), term), "profile", term);
+  const linked = join(tmp("onrails-under-"), "x.env", "home");
+  const { target } = linkedHome(linked, ".env.d");
+  fs.rmSync(join(linked, ".onrails"), { recursive: true, force: true });
+  fs.mkdirSync(join(linked, ".onrails"));
+  fs.symlinkSync(target, join(linked, ".onrails/profile.toml"));
+  const { set, opened } = watchOpens([target], () => denySet(project, { home: linked }));
+  assert.deepEqual(opened, []);
+  assert.equal(kindOf(set, "corvo"), null);
+  assert.equal(kindOf(set, "pebble"), "docs");
+});
+
 test("AC-1128-2: WHEN it links to an ordinary file in a dotfiles folder THEN its [me] names are still denied", unixLinks, () => {
   const project = repo({ "a.txt": "x\n" });
   for (const name of ["dotfiles/onrails", ".dotfiles/.environment", "env-tools", "envoy.d"]) {

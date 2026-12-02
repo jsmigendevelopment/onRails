@@ -25,20 +25,28 @@ const inside = (root, path) => {
 
 /**
  * Reads files under root. A link is followed only when its real path isn't an .env file and stays under root (or,
- * with `anywhere`, for the person's own profile kept in a dotfiles folder, goes anywhere outside an .env folder); a
+ * with `home`, for the person's own profile kept in a dotfiles folder, goes anywhere outside an .env folder); a
  * folder, a device or a pipe is never opened, and a file over MAX_SCAN gives nothing.
  */
-export function reader(root, { anywhere = false } = {}) {
+export function reader(root, { home } = {}) {
   let top;
-  try { top = realpathSync(root); } catch { return { text: () => "", folder: () => null }; } // No such folder: nothing to read.
+  let realHome;
+  try {
+    top = realpathSync(root);
+    if (home) realHome = realpathSync(home);
+  } catch {
+    return { text: () => "", folder: () => null }; // No such folder: nothing to read.
+  }
+  // Only the part below base counts, so a project or a home folder that lives in a folder such as /srv/prod.env/
+  // still reads.
+  const below = (base, real) => (inside(base, real) ? relative(base, real) : null);
   const locate = (path) => {
     if (isEnvFile(path)) return null;
     const real = realpathSync(join(top, path));
-    // In a project, only the part under root counts: a project that lives in a folder such as ~/prod.env/ still
-    // reads. The person's own profile (`anywhere`) is judged by every folder on its real path, so a link into
-    // ~/.env.d/ is never opened (#1128).
-    if (anywhere) return isEnvFile(real) ? null : real;
-    return inside(top, real) && !isEnvFile(relative(top, real)) ? real : null;
+    // The person's own profile: a target outside the home folder is judged by every folder on its real path, so a
+    // link into ~/.env.d/ or /etc/app.env/ is never opened (#1128).
+    const judged = home ? below(realHome, real) ?? real : below(top, real);
+    return judged !== null && !isEnvFile(judged) ? real : null;
   };
   const text = (path) => {
     try {
