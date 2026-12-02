@@ -11,19 +11,25 @@ const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta
 const issue = (modules) => ({ user: { login: "owner" }, editor: null, lastEditedAt: null, body: modules === null ? "## Goal\nShare a list." : `## Goal\nShare a list.\n\n- **Modules:** ${modules}\n` });
 const ref = (branch) => ({ ref: `refs/heads/${branch}` });
 const compare = (...files) => ({ files: files.map((filename) => ({ filename })) });
+const dispatchLanes = ["lane:a", "lane:b", "lane:c"];
 
 /** overlap.mjs for candidate 7 against `inFlight` in acme/app. `issues` maps a number to its Modules line (null: none). */
-function overlap({ issues = {}, inFlight = "5", refs = [], compares = {}, args, api = {} } = {}) {
+function overlap({ issues = {}, labels = {}, inFlight = "5", lane, refs = [], compares = {}, args, api = {} } = {}) {
   const dir = tmp("onrails-overlap-");
   const fake = fakeGh(tmp("onrails-gh-"), { // gh outside the folder it runs in (#274)
     "repos/acme/app": { default_branch: "main", owner: { login: "owner" } },
     // The exact path: the real API answers HTTP 400 to matching-refs/heads/ with a trailing slash.
     "repos/acme/app/git/matching-refs/heads": refs.map(ref),
-    ...Object.fromEntries(Object.entries(issues).map(([n, modules]) => [`repos/acme/app/issues/${n}`, issue(modules)])),
+    ...Object.fromEntries(Object.entries(issues).map(([n, modules]) => {
+      const record = issue(modules);
+      if (labels[n]) record.labels = labels[n].map((name) => ({ name }));
+      return [`repos/acme/app/issues/${n}`, record];
+    })),
     ...Object.fromEntries(Object.entries(compares).map(([branch, files]) => [`repos/acme/app/compare/main...${branch}`, compare(...files)])),
     ...api,
   });
-  const argv = args ?? ["7", "--in-flight", inFlight, "--repo", "acme/app"];
+  const laneArgs = lane === undefined ? [] : ["--lane", lane];
+  const argv = args ?? ["7", "--in-flight", inFlight, "--repo", "acme/app", ...laneArgs];
   return { ...spawnSync(process.execPath, [SCRIPT, ...argv], { cwd: dir, encoding: "utf8", env: fake.env }), calls: fake.calls() };
 }
 
@@ -120,4 +126,108 @@ test("AC-269-4: the words \"synced copies\" at the end of two Modules lines are 
   const real = overlap({ issues: { 7: "`.agents/skills/qa/SKILL.md`, synced copies", 5: "`.agents/skills/qa` and synced copies" } });
   assert.equal(real.status, 1, "the real paths still clash");
   assert.doesNotMatch(real.stderr, /synced copies/);
+});
+
+test("AC-1270-1: a lane:b candidate skips a lane:a claim", unixOnly, () => {
+  const r = overlap({
+    lane: "lane:b",
+    issues: { 7: "features/lists", 5: "features/lists" },
+    labels: { 7: ["lane:b"], 5: ["lane:a"] },
+    refs: ["feat/5-lists"],
+    compares: { "feat/5-lists": ["src/features/lists/share.ts"] },
+  });
+  assert.equal(r.status, 0, `stderr:\n${r.stderr}calls:\n${r.calls}`);
+  assert.doesNotMatch(r.calls, /\/compare\//);
+});
+
+test("AC-1270-2: a same-lane module clash exits 1 and reads the claim once", unixOnly, () => {
+  const r = overlap({
+    lane: "lane:b",
+    issues: { 7: "features/lists", 5: "features/lists" },
+    labels: { 7: ["lane:b"], 5: ["lane:b"] },
+  });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /#7 and #5 both name module features\/lists/);
+  assert.equal(r.calls.match(/^api repos\/acme\/app\/issues\/5$/gm)?.length, 1, r.calls);
+});
+
+test("AC-1270-3: claims without a dispatch lane are checked in every lane", unixOnly, () => {
+  for (const lane of dispatchLanes) {
+    const r = overlap({
+      lane,
+      inFlight: "5,6,8,9",
+      issues: { 7: "lists", 5: "lists", 6: "lists", 8: "lists", 9: "lists" },
+      labels: { 7: [lane], 5: [], 8: ["lane:normal"], 9: ["lane:risky"] },
+    });
+    assert.equal(r.status, 1, `${lane}: ${r.stderr}`);
+    for (const claim of [5, 6, 8, 9]) {
+      assert.ok(r.stderr.includes(`#7 and #${claim} both name module lists`), `${lane}: ${r.stderr}`);
+    }
+  }
+});
+
+test("AC-1270-4: every off-lane claim blocks an unknown-module candidate in every lane", unixOnly, () => {
+  const actual = {};
+  const expected = {};
+  for (const lane of dispatchLanes) {
+    const [first, second] = dispatchLanes.filter((other) => other !== lane);
+    for (const modules of [null, "", "<!-- e.g. features/lists -->", "./", "/"]) {
+      const context = `${lane}, Modules value ${JSON.stringify(modules)}`;
+      const options = {
+        lane,
+        issues: { 7: modules, 5: "auth", 8: "billing" },
+        labels: { 7: [lane], 5: [first], 8: [second] },
+      };
+      const crowded = overlap({ ...options, inFlight: "5,8" });
+      const alone = overlap({ ...options, inFlight: "" });
+      actual[context] = {
+        crowded: crowded.status,
+        reason: crowded.stderr.match(/#7 has no Modules line \(unknown\).*in flight: #5, #8\./)?.[0] ?? crowded.stdout.trim(),
+        alone: alone.status,
+        startsAlone: alone.stdout.includes("unknown modules, alone"),
+      };
+      expected[context] = {
+        crowded: 1,
+        reason: "#7 has no Modules line (unknown), so it starts only when nothing else is in flight; in flight: #5, #8.",
+        alone: 0,
+        startsAlone: true,
+      };
+    }
+  }
+  assert.deepEqual(actual, expected);
+});
+
+test("AC-1270-5: a missing or non-dispatch --lane checks every claim", unixOnly, () => {
+  for (const lane of [undefined, "lane:normal", "lane:risky", "other"]) {
+    const r = overlap({
+      lane,
+      inFlight: "5,8,9",
+      issues: { 7: "lists", 5: "lists", 8: "lists", 9: "lists" },
+      labels: { 7: ["lane:b"], 5: ["lane:a"], 8: ["lane:b"], 9: ["lane:c"] },
+    });
+    assert.equal(r.status, 1, `${lane}: ${r.stderr}`);
+    for (const claim of [5, 8, 9]) {
+      assert.ok(r.stderr.includes(`#7 and #${claim} both name module lists`), `${lane}: ${r.stderr}`);
+    }
+  }
+});
+
+test("AC-1270-6: Step 2 adds only the --lane argument and the instruction to pass the dispatch lane", () => {
+  const skill = read(".agents/skills/coordinate/SKILL.md").replaceAll("\r\n", "\n");
+  const step2 = skill.match(/^2\. \*\*Pick work\.\*\*[\s\S]*?(?=^3\. \*\*Claim it\.\*\*)/m)?.[0];
+  assert.ok(step2, "Step 2 exists");
+  const overlapBullet = step2.match(/^   - \*\*Check the overlap before every start\*\*.*(?:\n {5,}\S.*)*/m)?.[0];
+  const command = "node .agents/skills/coordinate/scripts/overlap.mjs <n> --in-flight <n,n,...> --repo <owner>/<repo>";
+  const original = [
+    "   - **Check the overlap before every start** (#255). From your checkout of main, run",
+    `\`${command}\`, listing every issue in flight, parked claims included, and every issue already picked earlier in this sweep,`,
+    "so two ready issues are checked against each other too. Nothing in flight and nothing picked yet: pass `--in-flight \"\"`.",
+    "It compares the issues' Modules lines and the files each in-flight branch already changes.",
+    "Exit 1 is a clash: the candidate waits, and you try the next ready issue. An issue with no Modules line starts only alone.",
+    "Shared hot spots (`AGENTS.md`, `docs/decisions.md`, `CHANGELOG.md`, lockfiles, generated files) never clash on their own.",
+    "Exit 2: start nothing on that check, and retry on the next sweep.",
+  ].join(" ");
+  assert.equal(overlapBullet, original
+    .replace(command, `${command} --lane <label>`)
+    .replace("Nothing in flight", "Pass the candidate's dispatch-lane label. Nothing in flight"));
 });

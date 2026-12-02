@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// No two issues in flight share a module (#255). `coordinate` step 2 runs it from your checkout of main before
+// Check in-flight issues for module overlap (#255). `coordinate` step 2 runs it from your checkout of main before
 // every start:
-//   node overlap.mjs <issue> --in-flight <n,n,...> --repo owner/name
+//   node overlap.mjs <issue> --in-flight <n,n,...> --repo owner/name [--lane <label>]
 // --in-flight is required: pass "" when nothing is in flight, so a forgotten flag is an error, never a pass.
 // It reads each issue's "Modules" (or "Modules touched") line, as the `issues` skill writes it, and the files each
 // in-flight issue's branch (feat/<n>-name or fix/<n>-name) changes so far against the default branch. A clash is a
@@ -27,13 +27,14 @@ export const HOT_SPOTS = [
 ];
 const BRANCH = /^refs\/heads\/((?:feat|fix)\/(\d+)-[A-Za-z0-9._-]+)$/;
 const MODULES = /^\s*(?:[-*]\s+)?(?:\*\*)?modules(?: touched)?(?:\*\*)?\s*:\s*(?:\*\*)?(.*)$/i;
+const DISPATCH_LANES = new Set(["lane:a", "lane:b", "lane:c"]);
 // GitHub's compare lists at most 300 files; a branch at the cap may change more than it shows.
 const COMPARE_CAP = 300;
 
 const hot = (path, isGenerated) => HOT_SPOTS.some(([pattern]) => pattern.test(path)) || isGenerated.has(path);
 // Words a Modules line may end with that name no path, such as "and synced copies" (#269).
 const NOT_A_PATH = /(?:^|\s+)(?:and\s+)?(?:its\s+|the\s+)?synced copies$/i;
-const clean = (name) => name.replace(/[`*]/g, "").replace(NOT_A_PATH, "").replace(/^\.\//, "").replace(/\/+$/, "").trim();
+const clean = (name) => name.replace(/[`*]/g, "").replace(NOT_A_PATH, "").trim().replace(/^\.\//, "").replace(/\/+$/, "").trim();
 
 /** The modules an issue's body names, or null when it has no Modules line or the line is empty (unknown). */
 export function modulesOf(body) {
@@ -86,14 +87,14 @@ function inFlightArg(value, candidate) {
   return [...new Set(parts)].filter((s) => s !== candidate);
 }
 
-function readModules(repo, n, trust) {
+function readIssue(repo, n, trust) {
   const record = JSON.parse(gh(`repos/${repo}/issues/${n}`));
   if (!verifiedText(record, trust)) throw new Error(`issue #${n} has an unverified author or editor`);
-  return modulesOf(record.body);
+  return record;
 }
 
 /** Each in-flight issue as clashes() reads it, from the API. */
-function readInFlight(repo, numbers, base, trust) {
+function readInFlight(repo, numbers, base, trust, lane) {
   if (!numbers.length) return [];
   if (!base) throw new Error(`GitHub gave no default branch for ${repo}`);
   const branches = new Map();
@@ -101,8 +102,14 @@ function readInFlight(repo, numbers, base, trust) {
     const [, branch, n] = BRANCH.exec(ref ?? "") ?? [];
     if (n && numbers.includes(n)) branches.set(n, [...(branches.get(n) ?? []), branch]);
   }
-  return numbers.map((n) => {
-    const modules = readModules(repo, n, trust);
+  const inFlight = [];
+  for (const n of numbers) {
+    const record = readIssue(repo, n, trust);
+    if (lane) {
+      const lanes = (record.labels ?? []).map((label) => label?.name).filter((name) => DISPATCH_LANES.has(name));
+      if (lanes.length && !lanes.includes(lane)) continue;
+    }
+    const modules = modulesOf(record.body);
     const files = [];
     let capped = false;
     for (const branch of branches.get(n) ?? []) {
@@ -110,27 +117,31 @@ function readInFlight(repo, numbers, base, trust) {
       capped ||= listed.length >= COMPARE_CAP;
       for (const f of listed) files.push(f.filename, ...(f.previous_filename ? [f.previous_filename] : []));
     }
-    return { n, modules, branch: (branches.get(n) ?? []).join(", ") || "(none yet)", files, capped };
-  });
+    inFlight.push({ n, modules, branch: (branches.get(n) ?? []).join(", ") || "(none yet)", files, capped });
+  }
+  return inFlight;
 }
 
 export function main(argv) {
   const flag = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const n = /^\d+$/.test(argv[0] ?? "") ? argv[0] : null;
   const repo = flag("--repo");
+  const lane = flag("--lane");
   const listed = flag("--in-flight");
   const numbers = listed === undefined ? null : inFlightArg(listed, n);
   if (!n || !repo || !numbers) {
-    console.error("Usage: overlap.mjs <issue> --in-flight <n,n,...> --repo <owner>/<name>");
+    console.error("Usage: overlap.mjs <issue> --in-flight <n,n,...> --repo <owner>/<name> [--lane <label>]");
     return 2;
   }
   let found;
   let candidate;
+  let inFlight;
   try {
     const repository = JSON.parse(gh(`repos/${repo}`));
     const trust = trustFromRepo(repository);
-    candidate = { n, modules: readModules(repo, n, trust) };
-    const inFlight = readInFlight(repo, numbers, repository.default_branch, trust);
+    candidate = { n, modules: modulesOf(readIssue(repo, n, trust).body) };
+    const dispatchLane = candidate.modules && DISPATCH_LANES.has(lane) ? lane : undefined;
+    inFlight = readInFlight(repo, numbers, repository.default_branch, trust, dispatchLane);
     const paths = [...(candidate.modules ?? []), ...inFlight.flatMap((i) => [...(i.modules ?? []), ...i.files])];
     found = clashes(candidate, inFlight, generated([...new Set(paths)]));
   } catch (error) {
@@ -142,7 +153,9 @@ export function main(argv) {
     return 1;
   }
   const what = candidate.modules ? `modules ${candidate.modules.join(", ")}` : "unknown modules, alone";
-  console.log(`#${n} can start (${what}): no overlap with ${numbers.length ? numbers.map((i) => `#${i}`).join(", ") : "anything, nothing is in flight"}.`);
+  const checked = inFlight.map(({ n }) => `#${n}`).join(", ");
+  const noClaims = numbers.length ? "any checked claim" : "anything, nothing is in flight";
+  console.log(`#${n} can start (${what}): no overlap with ${checked || noClaims}.`);
   return 0;
 }
 
