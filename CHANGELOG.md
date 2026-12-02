@@ -16,6 +16,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- The work log refuses to append through a linked worklog file, or one that resolves to `presence.json` or outside the log folder: it warns on stderr and exits 0, so a link can no longer corrupt the presence record (#1191).
 - The Markdown notes check and the prose check no longer hide text a reader sees: an unclosed `<!--` mid-line (its paragraph ends at a blank line, heading, list item or other block), a backtick fence with a backtick in its info string, or a `---` rule read as front matter. In MDX, a tag's `href={"..."}` or template-string link is found, relative paths too, and a `Source:` line in a fenced block in a note is not a source (#1154)
 - `lesson check --project` no longer opens a home profile linked into a protected folder such as `~/.env.d/`: every folder on the profile's real path is checked, and the scan runs on without it. Links into an ordinary dotfiles folder still work (#1128).
 - `/back` says "The board is not fed" when no local event exists, prints the board without writing any file, refuses a board write inside the checkout, skips an unsafe GitHub snapshot with a note instead of failing, and fetches the issue and PR lists into a fresh `mktemp -d` folder, falling back to the last snapshot when a fetch fails (#1135)
