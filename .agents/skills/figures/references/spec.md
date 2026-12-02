@@ -22,7 +22,7 @@ Each type adds its own fields. Every item has an `id` of the same form, unique a
 | `stack` | `layers`, top first | layer: `id`, `label`, `job` |
 | `bar` | `unit` (optional); `bars` | bar: `id`, `label`, `value` (a finite number), `unit` (needed when the figure has none) |
 
-`check-spec.mjs` prints one line per problem, as `<file>: <item> <id>: <problem>`, for example `fig.json: edge e2: unknown node "deploy"`. It finds unknown and missing fields, values of the wrong kind, duplicate IDs, edges to missing nodes, nodes no path reaches from `start`, rows with the wrong number of cells, and bars with no unit.
+`check-spec.mjs` prints one line per problem, as `<file>: <item> <id>: <problem>`, for example `fig.json: edge e2: unknown node "deploy"`. It finds unknown and missing fields, values of the wrong kind, duplicate IDs, edges to missing nodes, nodes no path reaches from `start`, rows with the wrong number of cells, bars with no unit, and a `bar` figure whose bars use more than one unit.
 
 `equivalent.mjs` prints the text equivalent in Markdown:
 - **flow:** an ordered list in reading order (from `start`, breadth first, edges in the order listed). Under each step, its edges as `- <label>: step <n>, <target>`.
