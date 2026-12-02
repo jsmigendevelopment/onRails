@@ -1,6 +1,6 @@
 ---
 name: research
-description: Use when a decision is crucial, uncertain and expensive to undo and nobody knows the best answer ("we need to research this", "deep research", "research this properly", "dig into X", "which library should we use", "is this even possible") - runs a focused research thread on the strongest model, compares at least three options against evidence, fact-checks it in a fresh session, writes a dated dossier with its sources, provenance and a re-check date into docs/research/, and captures it to the person's private research library as a pull request.
+description: Use when a decision is crucial, uncertain and expensive to undo and nobody knows the best answer ("we need to research this", "deep research", "research this properly", "dig into X", "which library should we use", "is this even possible") - compares at least three options on the strongest model, fact-checks in a fresh session, writes a dated dossier with sources, provenance and a re-check date, and follows the project's setting for repo or private library storage.
 ---
 
 # Research: don't guess on the decisions that matter
@@ -22,15 +22,17 @@ Everything else gets three options with trade-offs and a recommendation, decided
 
 ## How
 
+0. **Choose where it goes.** Run `node .agents/skills/research/scripts/research-library.mjs destination <project dir>` before any research writes. Run this even if your brief starts at step 2. The project profile's `[research] location` defaults to `repo`. On failure, give the person the **Setup step for you** and wait. On Full, send an ℹ️ FYI that says only that private research waits on a setup step in the personal profile, with no library name, and wait. Resume private research only after the command verifies the library. The setup message names the library: keep it out of FYIs, the board, project files, issues and the handoff to the CTO. The person sees it by running the same command. **Done when** the command returns `repo` or verifies a `private` library.
 1. **Check what's known.** The background research helper runs all of step 1 for a request from the live thread. Start at step 2 only if your brief names exactly one question and says step 1 ran and found no `current` dossier for that question. Otherwise, run step 1 yourself.
    For example, “You're the step 2 research worker. How should the builder find failures before editing, and which findings should block a normal PR?” starts at step 1.
    List the questions, including ones implied by a broad request. If there is one question, keep the brief. If there are several, write one brief per question. Name the question in each brief. Keep the constraints that apply.
-   - **Read the repo index.** Check `docs/research/README.md` for each named question.
-   - **Finish the lookups.** Check the person's research library for each named question if they have one. Look up every named question before starting any step 2 research worker. Reuse each `current` dossier and finish that question here. **Done when** each brief names one question and every lookup is complete before any step 2 research worker starts.
+   - **Read the repo index in `repo` mode.** Check `docs/research/README.md` for each named question.
+   - **Finish the lookups.** Check the person's research library for each named question if they have one. In `private` mode check only the verified library. Look up every named question before starting any step 2 research worker. Reuse each `current` dossier and finish that question here. In `private` mode, its handoff follows step 10. **Done when** each brief names one question and every lookup is complete before any step 2 research worker starts.
    - **Run each remaining brief on its own.** Only questions without a `current` dossier go to step 2. Tell each worker that step 1 ran and found no `current` dossier for its question. Each research worker runs steps 2 through 10 for one brief and makes its own commits. Write one dossier per question or link to the per-question parts from a parent dossier. Apply the dossier steps to each new part. **Done when** each question has a reused `current` dossier, a new checked dossier, or a new checked part linked from the parent.
-2. **Run it in its own thread** on the strongest model at high effort (see `routing`). Commit its brief first: the question, the constraints from `docs/vision.md` and `docs/stack.md`, and what "good" means for this app. Briefed as that thread? Step 2 is you. Commit the brief, do the research here and start no second research thread.
-3. **Write the dossier** to `docs/research/<topic>.md` from the `idea` skill's `templates/research.md`, with its store in `docs/research/<topic>/` (`references/desk-research.md`): at least three options, every claim labelled, a recommendation with its confidence, and what would change the answer.
-4. **Record provenance** in `docs/research/<topic>/provenance.json`: the exact model ID, effort, harness, dates and brief for every role (`references/provenance.md`). `unknown` when the session doesn't show it. Never guess.
+2. **Run it in its own thread** on the strongest model at high effort (see `routing`). On Full, use the current model with no ask. In `private` mode, follow "Write directly to the library" in `references/library.md` before committing the brief or starting any helper. Commit its brief first: the question, the constraints from `docs/vision.md` and `docs/stack.md`, and what "good" means for this app. Briefed as that thread? Step 2 is you. Commit the brief, do the research here and start no second research thread.
+   - In `private` mode use the library's resolved paths in steps 3–5 and its index, checks and pull request in steps 6–8. Leave the project's research files and index as they are. Go straight to step 10 after the library pull request.
+3. **Write the dossier** from the `idea` skill's `templates/research.md`. Include at least three options, a label for every claim, a recommendation with its confidence, and what would change the answer. In `repo` mode write to `docs/research/<topic>.md` with its store in `docs/research/<topic>/` (`references/desk-research.md`).
+4. **Record provenance.** Use `docs/research/<topic>/provenance.json` in `repo` mode. Record the exact model ID, effort, harness, dates and brief for every role (`references/provenance.md`). Use `unknown` when the session doesn't show it. Never guess.
 5. **Fact-check before anyone acts on it.** A fresh session, on another model if you have one, checks every claim and writes `fact-check.csv`. Each finding gets fixed, disputed or accepted, with a reason. Until then the dossier is `draft`.
 6. **Add its row to the index:** the question, the decision it fed, the date, the status, the re-check date and the author's model and effort.
 7. **Check it:** `node .agents/skills/research/scripts/check-research.mjs docs/research/`. Done when it passes.
@@ -41,8 +43,9 @@ Everything else gets three options with trade-offs and a recommendation, decided
    - **On Full automation, skip this step:** no offer, no capture, `offered` left unset. Step 10's FYI says the dossier wasn't saved to a library.
 
    Done when the library's checks pass and the pull request is open, or the refusal or the "no" is recorded.
-10. **Bring back the recommendation, not the whole dossier.** The person decides. The decision goes into `docs/decisions.md` with a link to the dossier.
-   - **On Full automation,** step 2 runs on the current model, with no ask. The CTO decides from the dossier, records it as "AI pick, not reviewed" with the link, and sends an ℹ️ FYI: the decision, the dossier's path, and that it wasn't saved to a library.
+10. **Bring back the recommendation.** The person decides below Full. In `repo` mode record the decision in `docs/decisions.md` with a link to the dossier.
+   - **In `private` mode, including on Full and when reusing a dossier,** give the CTO the recommendation in plain words. Share only what to change. Keep evidence, links, paths and library names in the library. On Full, the FYI carries the same plain recommendation and any decision recorded in the project uses that wording with "AI pick, not reviewed".
+   - **In `repo` mode on Full,** the CTO decides from the dossier, records it as "AI pick, not reviewed" with the link, and sends an ℹ️ FYI: the decision, the dossier's path, and that it wasn't saved to a library.
 
 ## Rules
 
@@ -56,13 +59,14 @@ Everything else gets three options with trade-offs and a recommendation, decided
 
 A lighter kind of research, started by `grill` in the background once "who and why" and "the main flow" are done. Everyday model, medium effort (see `routing`). It doesn't stop the grill.
 
+0. **Use step 0 above.** In `private` mode, prepare the library checkout and paths before starting. Use them for all files in steps 5–6, then run the library's index, checks and pull-request steps. Only `repo` mode uses `kickoff/research/` before the repo exists. In `private` mode nothing goes under `kickoff/research/`, before or after `git init`.
 1. **Find 3 to 8 competitors,** plus what people use today instead: a spreadsheet, a general tool, or nothing.
 2. **For each:** what it does well, what it does badly, its pricing and free tier, and who it's for. Check its own site and docs, and say when you couldn't.
 3. **What users complain about:** reviews, forums, app-store comments. Quote short and link.
 4. **The gaps:** what nobody does well, and where this app could stand out.
-5. **Write it** to `docs/research/competitors.md` (`kickoff/research/competitors.md` before the repo exists) from the template, with its store, its `provenance.json` and its index row. Label every claim. Keep it under 2 pages.
+5. **Write it** from the template, with its store, its `provenance.json` and its index row. In `repo` mode use `docs/research/competitors.md` (`kickoff/research/competitors.md` before the repo exists). Label every claim. Keep it under 2 pages.
 6. **Fact-check it in the background,** the same way as above. Until then it's `draft`.
-7. **Bring back five lines** for the MVP topic: what exists, the top complaints, and the gaps. Say it's a draft until the fact-check is done.
+7. **Bring back five lines** for the MVP topic: what exists, the top complaints, and the gaps. Say it's a draft until the fact-check is done. In `private` mode use step 10's handoff instead.
 
 In `/join`, offer it once as an optional step. Re-run it before a big new feature or a pricing decision.
 
@@ -76,5 +80,5 @@ Load a file only when its row fits.
 | `references/provenance.md` | Writing `provenance.json`, starting a helper or fact-checker, or backfilling an old dossier. |
 | `references/measurements.md` | The dossier rests on numbers you measure yourself. |
 | `references/provenance.schema.json` | You need the exact shape of `provenance.json`. |
-| `references/library.md` | Step 9: capturing to the research library, or offering to make one. |
+| `references/library.md` | Writing directly to the private library, capturing a finished dossier, or offering to make a library. |
 | `references/library.schema.json` | You need the exact shape of `research-library.json`. |

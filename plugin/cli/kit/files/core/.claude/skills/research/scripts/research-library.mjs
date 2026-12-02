@@ -9,6 +9,7 @@
 //         node research-library.mjs paths <library dir> <vars.json>   print every resolved path as JSON
 //         node research-library.mjs index <library dir> <vars.json>   add the entry to every index file
 //         node research-library.mjs library [project dir]      print [research] library from the personal profile
+//         node research-library.mjs destination [project dir]  select and verify the destination before writing
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -154,8 +155,8 @@ export function insertEntry(text, index, vars) {
 }
 
 // A tool by its full path on PATH, never one in the current folder or the repo (#274). Throws when it can't start or fails.
-function startTool(cmd, args) {
-  const how = commandFor(cmd, args);
+function startTool(cmd, args, cwd) {
+  const how = commandFor(cmd, args, { cwd });
   if (how.why) throw new Error(how.why);
   return execFileSync(how.file, how.args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: how.env, windowsVerbatimArguments: how.verbatim });
 }
@@ -261,9 +262,41 @@ export function readLibrarySetting({ home, projectDir } = {}) {
   return { library: values.library ?? "", library_path: values.library_path ?? "", warnings };
 }
 
+function researchDestination(projectDir) {
+  const profile = join(projectDir, "docs", "profile.toml");
+  let toml;
+  try { toml = readFileSync(profile, "utf8"); }
+  catch (err) {
+    if (err.code === "ENOENT") return { location: "repo" };
+    return { setup: `Make docs/profile.toml readable before starting research (${err.code}).` };
+  }
+  const setting = tomlLines(toml).findLast((l) =>
+    (l.section === "research" && l.key === "location") ||
+    (l.section === "" && l.keyPath?.length === 2 && l.keyPath[0] === "research" && l.keyPath[1] === "location"));
+  const location = setting ? setting.value : "repo";
+  if (location === "repo") return { location };
+  if (location !== "private") return { setup: 'Set [research] location to "repo" or "private" in docs/profile.toml.' };
+
+  const { library, library_path } = readLibrarySetting();
+  const instruction = "Set [research] library to an accessible private repository in your personal profile.";
+  if (!library) return { setup: instruction };
+  const privacy = checkPrivate(library, { run: (cmd, args) => startTool(cmd, args, projectDir) });
+  if (!privacy.ok) return { setup: `${privacy.reason} ${instruction}` };
+  return { location, library, library_path };
+}
+
 function main(argv) {
   const [command, target, varsFile] = argv.slice(2);
-  const usage = "Usage: node research-library.mjs check <dir> | private <owner/repo> | paths <dir> <vars.json> | index <dir> <vars.json> | library [project dir]";
+  const usage = "Usage: node research-library.mjs check <dir> | private <owner/repo> | paths <dir> <vars.json> | index <dir> <vars.json> | library [project dir] | destination [project dir]";
+  if (command === "destination") {
+    const result = researchDestination(resolve(target ?? "."));
+    if (result.setup) {
+      process.stderr.write(`Setup step for you · ${result.setup}\n`);
+      return 1;
+    }
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    return 0;
+  }
   if (command === "library") {
     const r = readLibrarySetting({ projectDir: resolve(target ?? ".") });
     for (const w of r.warnings) console.error(`warn: ${w}`);

@@ -103,11 +103,11 @@ test("AC-882-4: WHEN each new rule's fixture is repeated into one line of 100 KB
 });
 
 const SHELL_RUNS = { blanks: " ", newlines: "\n", tabs: "\t", "carriage-returns": "\r\n", "dots-and-blanks": "a. ", "pipes-and-blanks": "| ", "slashes-and-blanks": "/* ", "parens-and-blanks": "( ", "pipes-to-a-shell": "|sh", "download-pipes": "curl |sh", "object-and-blanks": "module ", "name-and-slash": "require /" };
-// Agentbox's 32 KiB CLI samples sometimes landed on the baseline's CPU tick. At 64 KiB
+// The build box's 32 KiB CLI samples sometimes landed on the baseline's CPU tick. At 64 KiB
 // the adjusted pilot floor was 1.5 ms. Batched timings resolve about 42 µs per invocation.
 const SHELL_SMALL_BYTES = 64 * 1024;
 const SHELL_CPU_NOISE_FLOOR = 400;
-// With the baseline removed, the agentbox loaded runs peaked at 75.4x for real scans.
+// With the baseline removed, the build box's loaded runs peaked at 75.4x for real scans.
 // The pilot measured 342x mixed and 971x quadratic. A 160x limit leaves over 2x on each side.
 const SHELL_GROWTH_LIMIT = 160;
 

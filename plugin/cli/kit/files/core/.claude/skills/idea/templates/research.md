@@ -1,6 +1,6 @@
 # <Topic>: research dossier
 
-<!-- From the research skill. The store lives in docs/research/<topic>/ (references/desk-research.md).
+<!-- From the research skill. Use the selected store path (references/desk-research.md).
      Mark each claim with its ID from claims.csv, or its label: measured, read-in-source,
      vendor-claim, anecdote, summary-only. Opinion says "I think". -->
 

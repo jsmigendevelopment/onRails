@@ -173,9 +173,13 @@ export function main(argv, { dir = process.cwd(), sys = realSys(), write = (line
       line = `${label}. The profile lifted the refusal ([identity] allow_personal_login = true). Verified repository owner login. ${see}`;
       code = 0;
     } else if (verdict !== "narrow") {
-      let detail = allowOwner && !repository ? 'Add `repository = "<owner>/<name>"` under [identity] to scope the lift. ' : "";
+      let detail = "";
+      if (allowOwner && !repository) {
+        detail = profile.repositoryInvalid ? "`repository` under [identity] must be a GitHub `owner/name`. " : 'Add `repository = "<owner>/<name>"` under [identity] to scope the lift. ';
+      }
+      // A mismatched origin is the whole reason: the login was never checked against the configured owner.
       if (repositoryMismatch) detail += "Origin must have one fetch URL and one push URL for the configured GitHub repository. ";
-      if (repository && (!repositoryMismatch || !ownership)) {
+      else if (repository) {
         detail += ownership === "other" ? "The login belongs to a different GitHub account. " : "Could not verify the repository owner login. ";
         if (ownership === "other" && verdict === "unknown") detail += "No broad scopes were reported. ";
       }

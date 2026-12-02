@@ -4,3 +4,6 @@
 [identity]
 allow_personal_login = true
 repository = "jsmigendevelopment/onRails"
+
+[research]
+location = "private" # "repo" is the default. Library settings belong in your personal profile.

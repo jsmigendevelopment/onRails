@@ -13,5 +13,5 @@
   "level": "blocker",
   "full_should_prevent": true,
   "model_from": "notify.mjs is not told the model",
-  "title": "onRails crunch paused: agentbox needs a Tailscale sign-in check"
+  "title": "onRails crunch paused: the build box needs a network sign-in check"
 }

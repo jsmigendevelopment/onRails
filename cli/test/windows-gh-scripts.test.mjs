@@ -62,6 +62,19 @@ test("AC-2: WHEN research-library.mjs runs on a fake win32 with a gh.exe in the 
   assert.deepEqual(r.starts, [{ file: gh, args: ["api", "repos/acme/library", "--jq", ".private"], noCurrentFolder: "1" }]);
 });
 
+test("AC-1289-1: private research uses the installed Windows gh.cmd shim", () => {
+  const { dir, path } = ghRepo();
+  const shim = tmp("onrails gh cmd ");
+  const personalDir = tmp("onrails-personal-");
+  put(shim, "gh.cmd", "installed\n");
+  put(dir, "docs/profile.toml", '[research]\r\nlocation = "private"\r\n');
+  put(personalDir, ".onrails/profile.toml", '[research]\r\nlibrary = "acme/library"\r\n');
+  const ComSpec = "C:\\Windows\\System32\\cmd.exe";
+  const r = onWindows([LIBRARY, "destination", dir], dir, [...path.slice(0, 2), shim], { HOME: personalDir, USERPROFILE: personalDir, ComSpec });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.starts, [{ file: ComSpec, args: ["/d", "/v:off", "/s", "/c", `""${join(shim, "gh.cmd")}" api repos/acme/library --jq .private"`], noCurrentFolder: "1" }]);
+});
+
 test("AC-3: WHEN command-for.mjs runs on a fake win32 from a non-repo folder under home, with a git repo at home whose path differs from home only in case THEN a tool under home is not refused as inside the repo", () => {
   const parent = tmp("onrails-home-");
   const home = join(parent, "Home");

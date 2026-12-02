@@ -72,8 +72,6 @@ test("AC-1124-4: an unset lift preserves every Full verdict and exit status", un
 for (const [id, name, options] of [
   ["02", "a non-200 API answer", { user: auth({ login: "acme" }, "X-OAuth-Scopes: repo\r\n", "401 Unauthorized") }],
   ["03", "an invalid API login", { user: classic("acme!", "repo") }],
-  ["04", "a missing origin remote", { user: classic("acme", "repo"), remote: "" }],
-  ["05", "a remote with no owner", { user: classic("acme", "repo"), remote: "https://github.com/project.git" }],
   ["09", "a login with trailing space", { user: classic("acme ", "repo") }],
   ["10", "a Unicode look-alike login", { user: classic("аcme", "repo") }],
 ]) {
@@ -81,6 +79,19 @@ for (const [id, name, options] of [
     const result = unattended(fixture({ profile: lift, ...options }));
     assertRefused(result);
     assert.match(result.stdout, /Could not verify the repository owner login/);
+  });
+}
+
+// #1143: an origin that does not match names the origin, not the login it never compared.
+for (const [id, name, options] of [
+  ["04", "a missing origin remote", { user: classic("acme", "repo"), remote: "" }],
+  ["05", "a remote with no owner", { user: classic("acme", "repo"), remote: "https://github.com/project.git" }],
+]) {
+  test(`TL-1124-${id}: Full refuses ${name}`, unixOnly, () => {
+    const result = unattended(fixture({ profile: lift, ...options }));
+    assertRefused(result);
+    assert.match(result.stdout, /Origin must have one fetch URL and one push URL/);
+    assert.doesNotMatch(result.stdout, /owner login/);
   });
 }
 
