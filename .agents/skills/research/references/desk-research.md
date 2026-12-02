@@ -54,6 +54,8 @@ In the dossier's prose, mark each claim with its ID or its label. Opinion stays 
 
 ## Steps
 
+Before you start, check the brief in step 1 of [`research`](../SKILL.md).
+
 1. **Write the brief and the hypotheses** before the first search. Commit them.
 2. **Read.** Log every source in `sources.csv` as you open it, even the useless ones. "Not found in 6 searches" is a finding: log the searches as sources too.
 3. **Write claims** to `claims.csv` as you go, then the dossier from the claims. Fill the coverage matrix. A `gap` cell is fine. Say it in the dossier.
