@@ -14,18 +14,28 @@ const hasText = (value) => typeof value === "string" && value.trim().length > 0;
 function readMainSha() {
   // Ignore inherited Git overrides so a hook or a head's environment cannot redirect the lookup.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
+  env.GIT_TERMINAL_PROMPT = "0";
   const git = (args) => spawnSync("git", args, {
-    cwd: checkout, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000,
+    cwd: checkout, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, killSignal: "SIGKILL",
   });
-  const remote = git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
-  const prefix = "refs/remotes/origin/";
-  let branch = "main";
-  if (remote.status === 0 && remote.stdout.trim().startsWith(prefix)) {
-    branch = remote.stdout.trim().slice(prefix.length);
-  } else if (remote.status !== 1) {
-    return undefined;
+  const remotes = git(["remote"]);
+  if (remotes.status !== 0) return undefined;
+
+  let ref = "refs/heads/main";
+  if (remotes.stdout.split(/\r?\n/).includes("origin")) {
+    // The cached origin/HEAD can still point at the previous default branch.
+    const upstream = git(["ls-remote", "--symref", "--exit-code", "origin", "HEAD"]);
+    if (upstream.status !== 0) return undefined;
+    const source = /^ref: (refs\/heads\/[^\t\r\n]+)\tHEAD$/m.exec(upstream.stdout)?.[1];
+    if (!source || git(["check-ref-format", source]).status !== 0) return undefined;
+    ref = `refs/remotes/origin/${source.slice("refs/heads/".length)}`;
+    const fetched = git([
+      "fetch", "--no-tags", "--no-prune", "--no-prune-tags", "--no-recurse-submodules",
+      "--no-auto-maintenance", "--no-write-fetch-head", "--refmap=", "origin", `+${source}:${ref}`,
+    ]);
+    if (fetched.status !== 0) return undefined;
   }
-  const tip = git(["rev-parse", "--verify", "--end-of-options", `refs/heads/${branch}^{commit}`]);
+  const tip = git(["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`]);
   const sha = tip.stdout?.trim();
   return tip.status === 0 && SHA.test(sha) ? sha : undefined;
 }

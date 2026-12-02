@@ -131,6 +131,66 @@ describe("suite", () => it("example", () => assert.equal(${actual}, 1)));
   });
 });
 
+function addUpstream(dir, mainSha) {
+  const upstream = tmp("onrails-fix-round-upstream-");
+  git(upstream, "init", "--initial-branch=stable");
+  git(upstream, "fetch", "--no-tags", dir, "refs/heads/main:refs/heads/main");
+  git(upstream, "update-ref", "refs/heads/stable", mainSha);
+  git(dir, "remote", "add", "origin", upstream);
+  return upstream;
+}
+
+test("AC-1200-1/2: a stale local main cannot exempt a failure after the upstream default branch advances", () => {
+  const dir = comparisonRepo();
+  const shaA = comparisonCommit(dir, "failing main", "throw new Error('main fails');");
+  const upstream = addUpstream(dir, shaA);
+  git(dir, "config", "fetch.prune", "true");
+  git(dir, "config", "fetch.pruneTags", "true");
+  git(dir, "config", "--add", "remote.origin.fetch", "+refs/heads/stable:refs/remotes/origin/also-stable");
+  git(dir, "update-ref", "refs/remotes/origin/main", shaA);
+  git(dir, "update-ref", "refs/remotes/origin/retired", shaA);
+  git(dir, "update-ref", "refs/tags/local-only", shaA);
+
+  const failure = { ...inherited, baseline: { ...baseline, mainSha: shaA } };
+  const old = { ...record(failure), mainSha: shaA };
+  assert.deepEqual(runComparison(dir, old), {
+    rounds: 0, failures: [{ name, action: "link-repair", repairIssue: "#1210" }],
+  });
+
+  const shaB = comparisonCommit(upstream, "passing upstream", "process.exitCode = 0;", "refs/heads/stable", shaA);
+  git(upstream, "update-ref", "refs/tags/upstream-only", shaB);
+  assert.deepEqual(runComparison(dir, old), {
+    rounds: 0, failures: [{ name, action: "paired-rerun" }],
+  });
+  const passing = { ...baseline, source: "paired", mainSha: shaB, result: "pass", signature: undefined };
+  assert.deepEqual(runComparison(dir, { ...old, mainSha: shaB, failures: [{ ...failure, baseline: passing }] }), {
+    rounds: 1, failures: [{ name, action: "fix" }],
+  });
+  assert.equal(git(dir, "rev-parse", "refs/heads/main"), shaA);
+  assert.equal(git(dir, "rev-parse", "refs/remotes/origin/stable"), shaB);
+  assert.equal(git(dir, "for-each-ref", "--format=%(refname)", "refs/remotes/origin", "refs/tags"), [
+    "refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/retired",
+    "refs/remotes/origin/stable", "refs/tags/local-only",
+  ].join("\n"));
+});
+
+test("AC-1200-3: a failed upstream fetch keeps a matching stale baseline inconclusive", () => {
+  const dir = comparisonRepo();
+  const shaA = comparisonCommit(dir, "failing main", "throw new Error('main fails');");
+  const upstream = addUpstream(dir, shaA);
+  git(dir, "update-ref", "refs/remotes/origin/stable", shaA);
+  comparisonCommit(upstream, "passing upstream", "process.exitCode = 0;", "refs/heads/stable", shaA);
+  put(dir, ".git/refs/remotes/origin/stable.lock", "");
+  const input = { ...record({ ...inherited, baseline: { ...baseline, mainSha: shaA } }), mainSha: shaA };
+
+  assert.deepEqual(runComparison(dir, input), {
+    rounds: 0, failures: [{ name, action: "paired-rerun" }],
+  });
+  assert.deepEqual(runComparison(dir, input), {
+    rounds: 0, failures: [{ name, action: "diagnose" }],
+  });
+});
+
 test("AC-1200-1: the gate catalog needs an exact test path, full name and matching main run", async () => {
   const decideFixRound = await decide();
   const catalog = new Map([[name, "known failure on main"]]);
