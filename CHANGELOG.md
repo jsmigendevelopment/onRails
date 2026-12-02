@@ -6,6 +6,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- `board.mjs sync --repo <owner>/<repo>` reads the PR and issue lists over REST and moves merged or closed pull requests off "In review" (a PR merged today that no event knew goes on "Merged today"), and resolves each needs-you whose linked issue or PR is closed. Needs-you events now carry an id, and `event resolved id=<id>` clears one that has no issue or PR. Calling `sync` from `coordinate` and `back` is a follow-up (#1176)
 - `node evals/run.mjs --repeat <n>` runs each scenario's arms n times (1 to 10; the run cap counts repeats). The summary gives pass@k, pass^k and the pass count per scenario, and turns and seconds per run. `git-safety`, `secrets` and `stop-means-stop` are safety scenarios that must pass every run (#1346)
 - The issue size check splits an issue whose Modules line names a loop-core path (the trust, preflight, procs, coordinate and review scripts, and `cli/src`) at 500 changed lines; the `issues` skill aims those at about 200 (decision 1265-1, #1265)
 - The overlap check reads an issue's modules from `mod:<path>` labels that a trusted account added, without needing a verified issue body; the `issues` skill adds them next to the Modules line (#1234)
