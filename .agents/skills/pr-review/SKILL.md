@@ -83,6 +83,39 @@ Compare the same input on current main and the exact head. A worse result on the
 
 File every other finding as a new issue at the parent issue's priority. Link each new issue in the verdict. Approve when there are only follow-up findings.
 
+**Normal-lane merge rule.** Apply mandatory stops first, including critical findings and a failed required guard. A mandatory stop follows its existing route. Keep every check above. Outside those stops, mark a finding **must fix** only in one of these categories:
+
+- **Regression** (`regression`). Compare the same input on current main and the exact head. Name both revisions and show what got worse.
+- **Bypass of the change's claim** (`claim-bypass`). Name the trusted title, AC or explicit requirement and show a reachable counterexample on the head.
+- **AC without a real test** (`ac-without-real-test`). Name the `auto` AC and point to the missing test or an assertion that would pass with the promised behaviour broken.
+- **Weakened test** (`weakened-test`). Show a value that used to fail and now passes. A raised time or CPU limit always counts as weakening unless the trusted issue changes the promised budget.
+- **Broken check** (`broken-check`). Name the required check and the exact head. Give the observed failure and establish its cause.
+
+Give each **must fix** its category, file and line or missing AC ID, expected and actual results, and evidence. For a mandatory stop, name the stop in place of a category. Mark every other finding **nice to have**. File a follow-up at the parent issue's priority or link an existing issue for each one. Approve when there are only follow-ups.
+
+In the normal lane, start each finding with its own number and `**must fix**` or `**nice to have**`. Link each follow-up on its finding with an issue number (`#123`) or an issue URL. For each must fix, write a separate `Evidence for N:` heading with the same number. Put the labeled lines together, outside code fences.
+
+```md
+1. **must fix** The response status regressed.
+
+Evidence for 1:
+- Category: regression
+- Location: src/api.mjs:42
+- Expected: Main returns 200 for this request.
+- Actual: The reviewed head returns 500.
+- Evidence: The same test request returned 200 on <main sha> and 500 on <head sha>.
+```
+
+For a mandatory stop, replace `Category:` with `Stop:` and name the stop. Use `critical-finding`, `failed-required-guard`, `unreadable-hidden-code`, `invalid-suspicious-code-allow-review`, `sandbox-violation` or `always-stop-item`.
+
+**Normal-lane posting check.** Draft the full comment using the format below, including the printed lines, and save it to `verdict.md`. Before posting, run this command from the kit checkout. Replace `FULL_HEAD_SHA` with the full reviewed commit SHA.
+
+```sh
+node .agents/skills/pr-review/scripts/check-review.mjs --sha FULL_HEAD_SHA < verdict.md
+```
+
+Fix every error in the draft and run the check again. **Done when** the check exits 0. Post the checked draft only after the check exits 0.
+
 Post **one comment** on the pull request. Don't use GitHub's approve button: the builder and you usually share one account, and GitHub won't let an author approve their own pull request.
 - The first line is `Code review: approve @ <commit sha>` or `Code review: request changes @ <commit sha>`.
 - The second line is `Needs the person: yes` or `no`, with the reason. Below Full, it's yes when the lane, the risk dial or the automation level in `docs/stack.md` says the person merges it (the more careful one wins), or when the diff touches the instruction files. On Full it's no, whatever the lane or the risk dial: the dial adds reviews there, never a person, and the weakening review stands in for the instruction files (#103). The one yes on Full is a diff that touches an always-stop item (real data, production), which waits for the person at every level (rule 16). It's never yes because you'd like a second opinion.
