@@ -23,8 +23,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative } from "node:path";
-import { GO_TEST_FILE, MAX_GO_BYTES, goRows } from "./red-on-main-go.mjs";
-import { NOT_RUN, TEST_FILE, plan, report } from "./red-on-main-plan.mjs";
+import { discoverTests } from "./red-on-main-go.mjs";
+import { NOT_RUN, plan, report } from "./red-on-main-plan.mjs";
 import { GREEN, parseTap, verdict } from "./red-on-main-tap.mjs";
 
 const MIN_FREE_GB = 3;
@@ -73,25 +73,6 @@ function parseArgs(argv) {
 }
 
 const commitOf = (ref, cwd) => mustGit(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd }).trim();
-
-/** The head's added or changed files that are tests: [path, status] from `git diff --name-status -z`. */
-function changedTests(top, mergeBase, headSha) {
-  const parts = mustGit(["diff", "--no-renames", "--diff-filter=AMT", "--name-status", "-z", mergeBase, headSha], { cwd: top }).split("\0");
-  const files = [];
-  for (let i = 0; i + 1 < parts.length; i += 2) {
-    const [status, path] = [parts[i], parts[i + 1]];
-    if (GO_TEST_FILE.test(path) || (status !== "T" && TEST_FILE.test(path))) files.push({ path, status });
-  }
-  return files;
-}
-
-function readGo(top, headSha, path) {
-  const entry = git(["ls-tree", "-l", "-z", "--full-tree", headSha, "--", `:(literal)${path}`], { cwd: top, maxBuffer: 8192 });
-  const match = entry?.match(/^100(?:644|755) blob ([0-9a-f]+) +([0-9]+)\t/);
-  if (match && Number(match[2]) > MAX_GO_BYTES) return { error: "Go test file is too large (limit 1 MiB)" };
-  const blob = match ? git(["cat-file", "blob", match[1]], { cwd: top, buffer: true, maxBuffer: MAX_GO_BYTES }) : null;
-  return blob === null ? { error: "could not read Go test file" } : { blob };
-}
 
 /** Whether `path` is below `root`, by path alone. */
 const inside = (root, path) => {
@@ -164,12 +145,12 @@ function refuseSymlinks(tree, path) {
 }
 
 /** Copies the head's version of each path into the worktree. */
-function copyIn(paths, top, headSha, tree, goFixtures) {
+function copyIn(paths, top, headSha, tree) {
   for (const path of paths) {
     const dest = join(tree, ...path.split("/"));
     if (path.split("/").includes("..") || !inside(tree, dest)) throw new Fail(`${path} is outside the worktree`);
     refuseSymlinks(tree, path);
-    const blob = goFixtures.get(path) ?? mustGit(["cat-file", "blob", `${headSha}:${path}`], { cwd: top, buffer: true });
+    const blob = mustGit(["cat-file", "blob", `${headSha}:${path}`], { cwd: top, buffer: true });
     try {
       mkdirSync(dirname(dest), { recursive: true });
       writeFileSync(dest, blob);
@@ -276,16 +257,9 @@ async function main(argv) {
   const baseSha = commitOf(opts.base, top);
   const mergeBase = mustGit(["merge-base", baseSha, headSha], { cwd: top }).trim();
   const show = (side, path) => mustGit(["show", `${side === "head" ? headSha : mergeBase}:${path}`], { cwd: top });
-  const files = changedTests(top, mergeBase, headSha);
-  const go = [];
-  const goFixtures = new Map();
-  for (const { path } of files.filter(({ path }) => GO_TEST_FILE.test(path))) {
-    const { blob, error } = readGo(top, headSha, path);
-    for (const row of goRows(path, blob, error)) go.push(row);
-    // Test directories already treat these paths as fixtures for JS. Reuse the bounded read.
-    if (blob && TEST_FILE.test(path)) goFixtures.set(path, blob);
-  }
-  const { copy, targets, notes } = plan(files.filter(({ path, status }) => status !== "T" && TEST_FILE.test(path)), show);
+  const diff = mustGit(["diff", "--no-renames", "--diff-filter=AMT", "--raw", "--no-abbrev", "-z", mergeBase, headSha], { cwd: top, buffer: true });
+  const { files, go } = discoverTests(diff, (args, options) => git(args, { ...options, cwd: top }));
+  const { copy, targets, notes } = plan(files, show);
   if (!targets.length && !go.length) {
     process.stdout.write(`Head ${headSha.slice(0, 12)} adds no AC test to a test file, so there is nothing to run on ${opts.base}.\n`);
     return 0;
@@ -297,7 +271,7 @@ async function main(argv) {
     const tree = makeWorktree(top, baseSha, opts.minFreeGb, root);
     const bundled = await bundleBase(tree, made.home, base);
     if (bundled) notes.push(bundled);
-    copyIn(copy.filter((path) => !GO_TEST_FILE.test(path) || goFixtures.has(path)), top, headSha, tree, goFixtures);
+    copyIn(copy, top, headSha, tree);
     for (const target of runnable) rows.push(...(await runTarget(target, tree, base)));
   }
   const { text, cannot } = report(rows.concat(go), notes, { headSha, baseSha, base, goCount: go.length });
