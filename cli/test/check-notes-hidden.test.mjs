@@ -54,6 +54,73 @@ test("AC-1154-3: WHEN a Source: line sits in a fenced block inside a note THEN i
   assert.ok(!rules("A.[^a]\n\n[^a]: Rain\n\n    Source: x\n").includes("note-no-source"));
 });
 
+// Fix round 2 (#1154): the round-1 review's blockers. "Main passes" marks a case main got right and 842f3a6 broke.
+const rules = (text, file = "post.md") => checkText(file, text, { footnotes: true }).map((f) => f.rule);
+const count = (text, file) => strays(text, file).length;
+
+test("AC-1154-1: WHEN a heading follows the line of an unclosed mid-line <!-- THEN it ends the paragraph and stays checked", () => {
+  assert.equal(count(`Start <!-- oops\n# See [Rainfall](${URL_}).[^a]\nEnd. -->${NOTE}`), 1);
+  assert.equal(tickets("Start <!-- oops\n# A ticket here\nEnd. -->\n").length, 1);
+  assert.equal(tickets("Start <!-- oops\n- a ticket here\nEnd. -->\n").length, 1);
+});
+
+test("AC-1154-1: WHEN a comment opens a block in a list item or continues in its container THEN it still hides its text (main passes)", () => {
+  assert.equal(count(`Intro.[^a]\n\n- <!-- hidden\n\n  See [Rainfall](${URL_}). -->${NOTE}`), 0);
+  assert.equal(count(`Intro.[^a]\n\n1. Item\n\n    <!-- hidden\n\n    See [Rainfall](${URL_}). -->${NOTE}`), 0);
+  assert.equal(count(`Intro.[^a]\n\n> a <!-- x\n> See [Rainfall](${URL_}). -->${NOTE}`), 0);
+  assert.equal(tickets("Intro.\n\n- <!-- hidden\n\n  a ticket -->\n").length, 0);
+  assert.equal(tickets("> a <!-- x\n> a ticket -->\n").length, 0);
+  assert.equal(tickets("- a <!-- x\n  a ticket -->\n").length, 0);
+});
+
+test("AC-1154-1: WHEN a letter changes length in lower case (İ) THEN comment offsets still come from the text (main passes)", () => {
+  const dotted = "İ".repeat(10);
+  assert.equal(count(`${dotted}\n\nA <!-- hidden [Rainfall](${URL_})\nstill --> b[^a]\n\nnext${NOTE}`), 0);
+  assert.equal(tickets(`${dotted}\n\nA <!-- hidden ticket\nstill --> b.\n\nNext.\n`).length, 0);
+});
+
+test("AC-1154-1: WHEN a letter changes length in lower case (İ) THEN a closed <script> before a link hides only itself", () => {
+  assert.equal(count(`${"İ".repeat(10)} <script>x</script> See [Rainfall](${URL_}).[^a]${NOTE}`), 1);
+});
+
+test("AC-1154-2: WHEN an MDX tag's href is a relative path in quotes or a template string THEN the link is found", () => {
+  const relative = "/reports/rainfall";
+  const note = `\n\n[^a]: [Rainfall](${relative})\n`;
+  assert.equal(count(`See it.[^a]\n\n<Link href={"${relative}"}>Rainfall</Link>${note}`, "post.mdx"), 1);
+  assert.equal(count(`See it.[^a]\n\n<Link href={\`${relative}\`}>Rainfall</Link>${note}`, "post.mdx"), 1);
+  assert.equal(count(`See it.[^a]\n\n<a href={\`${relative}\`}>Rainfall</a>${note}`, "post.mdx"), 1);
+});
+
+test("AC-1154-2: WHEN plain Markdown holds href={`…`} or a URL ending in } THEN it reads as main reads it (main passes)", () => {
+  assert.equal(count(`See it.[^a]\n\n<Link href={\`${URL_}\`}>Rainfall</Link>${NOTE}`), 0);
+  assert.ok(rules(`A.[^a]\n\n[^a]: href={\`${URL_}\`}\n`).includes("note-no-source"));
+  const listed = checkText("post.md", "See https://e.org/x}.", { footnotes: true, sources: ["https://e.org/x}"] });
+  assert.equal(listed.filter((f) => f.rule === "source-in-prose").length, 1);
+});
+
+test("AC-1154-3: WHEN a leading --- rule has a blank line under it THEN the text before the next --- stays checked", () => {
+  assert.equal(count(`---\n\nNote: see [Rainfall](${URL_}).[^a]\n\n---\n${NOTE}`), 1);
+  assert.equal(tickets("---\n\nNote: open a ticket here.\n\n---\n").length, 1);
+});
+
+test("AC-1154-3: WHEN front matter holds a complex key (? key, : value) THEN it is still front matter (main passes)", () => {
+  assert.equal(tickets("---\n? ticket\n: value\n---\nHello.\n").length, 0);
+  assert.equal(count(`---\n? key\n: ${URL_}\n---\nHello.${NOTE}`), 0);
+});
+
+test("AC-1154-3: WHEN a backtick line's info string holds a backtick inside a comment THEN it is no fence and the text after it stays checked", () => {
+  assert.equal(tickets("```lang <!-- `x` -->\nOpen a ticket here.\n").length, 1);
+  assert.equal(count(`See it.[^a]\n\n\`\`\`lang <!-- \`x\` -->\nSee [Rainfall](${URL_}).\n${NOTE}`), 1);
+});
+
+test("AC-1154-3: WHEN a line in a note is indented past the note's own indent THEN it neither opens nor closes a fence", () => {
+  assert.ok(rules("A.[^a]\n\n[^a]: Rain\n\n    ```\n        ```\n    Source: x\n    ```\n").includes("note-no-source"));
+});
+
+test("AC-1154-3: WHEN an 8-space backtick line sits in a note THEN a later Source: line still counts (main passes)", () => {
+  assert.ok(!rules("A.[^a]\n\n[^a]: Rain\n\n        ```\n\n    Source: x\n").includes("note-no-source"));
+});
+
 // Each shape at a size. The time is the best of several runs in CPU time, so a slow machine or a pause is no fault.
 const shapes = (size) => {
   const rep = (s) => s.repeat(Math.ceil(size / s.length));
@@ -63,6 +130,8 @@ const shapes = (size) => {
     "paragraphs full of source links": rep("[a](https://e.org/x) ") + "\n",
     "notes with fenced blocks": rep("[^a]: x\n\n    ```\n    Source: y\n    ```\n\n"),
     "many fences with a backtick in the info string": rep("```a`b\n"),
+    "many <!-- openers on one long line": `a ${rep("x <!-- ")}\n\n-->\n`,
+    "many <script> openers on one long line": `a ${rep("x <script> ")}\n\n</script>\n`,
   };
 };
 const cpu = () => cpuMicros(process.threadCpuUsage ?? process.cpuUsage);

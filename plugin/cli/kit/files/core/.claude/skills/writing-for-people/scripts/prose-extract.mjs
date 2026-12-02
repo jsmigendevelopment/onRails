@@ -21,12 +21,17 @@ function toBlocks(file, raw, mdx) {
 }
 
 // YAML front matter's visible fields: the title and the description a page shows.
-// A line YAML front matter can hold: blank, a comment, a key, a list item or an indented continuation.
-const YAML_LINE = /^(?:\s*(?:#.*)?|[^\s:#-][^:]*:(?:\s.*)?|-(?:\s.*)?|\s+\S.*)$/;
+// A line YAML front matter can hold: blank, a comment, a plain or quoted key, a list item, a complex key ("? ") or its
+// value (": "), or an indented continuation.
+const YAML_LINE = /^(?:\s*(?:#.*)?|(?:[^\s:#?"'-][^:]*|"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')[ \t]*:(?:\s.*)?|[-?:](?:\s.*)?|\s+\S.*)$/;
 
-/** The index of the line that closes YAML front matter, or -1 when the page has none. A rule with prose below it is no front matter. */
+/**
+ * The index of the line that closes YAML front matter, or -1 when the page has none. Front matter opens at line 1 with
+ * a key on the next line, as Pandoc reads it, and holds only YAML lines: a rule with a blank line or prose below it is
+ * no front matter.
+ */
 export function frontMatterClose(lines) {
-  if (lines[0]?.trim() !== "---") return -1;
+  if (lines[0]?.trim() !== "---" || !lines[1]?.trim()) return -1;
   const end = lines.findIndex((l, i) => i > 0 && /^(?:---|\.\.\.)\s*$/.test(l));
   return end > 0 && lines.slice(1, end).every((l) => YAML_LINE.test(l)) ? end : -1;
 }
@@ -104,10 +109,15 @@ function attribution(parts) {
   return /^\p{Lu}[^.!?;:`*\[\]()<>]*$/u.test(name) && name.split(/\s+/).length <= 8 ? { index, name } : null;
 }
 
-/** The visible blocks of a Markdown or MDX file's text: [{ file, line, text, kind }]. */
-export function extractMarkdown(file, src, { mdx = false } = {}) {
-  // Comments and preformatted HTML can span lines: blank them first, newlines kept.
+/**
+ * The visible blocks of a Markdown or MDX file's text: [{ file, line, text, kind }]. `original` is the text before any
+ * caller cleaned it, line for line, so a fence is judged by the line as written.
+ */
+export function extractMarkdown(file, src, { mdx = false, original = src } = {}) {
+  // Comments and preformatted HTML can span lines: blank them first, newlines kept. A fence opens only where the line
+  // as written opens one: "```js <!-- `x` -->" has a backtick in its info string before the comment is blanked.
   const lines = replacePairs(replaceComments(src), ["pre", "script", "style"], (s) => keep(s)).split("\n");
+  const written = original.split("\n");
   const raw = [];
   let cur = null, fence = null, table = false, skipToBlank = false;
   const flush = () => {
@@ -127,7 +137,7 @@ export function extractMarkdown(file, src, { mdx = false } = {}) {
       if (new RegExp(`^ {0,3}${fence[0]}{${fence.length},}\\s*$`).test(line)) fence = null;
       continue;
     }
-    const open = FENCE.exec(line);
+    const open = FENCE.test(written[i] ?? "") ? FENCE.exec(line) : null;
     if (open || !line.trim() || (mdx && /^(?:import|export)\s/.test(line)) || /^ {0,3}\[[^\]]+\]:\s*\S/.test(line)) {
       flush();
       fence = open ? open[1] : null;
