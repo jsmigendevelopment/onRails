@@ -1,6 +1,6 @@
 // Safe reads for the kit lesson deny set (#322): local files only, through links only into the project, never an .env
 // file, a folder, a device or a pipe, and never more than MAX_SCAN bytes.
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 
 // Rule 9: .env and its siblings are never opened: a name with `.env` or `.envrc` in it that no letter or digit follows
@@ -40,18 +40,22 @@ export function reader(root, { home } = {}) {
   // Only the part below base counts, so a project or a home folder that lives in a folder such as /srv/prod.env/
   // still reads.
   const below = (base, real) => (inside(base, real) ? relative(base, real) : null);
+  // The person's own profile: a target outside the home folder is judged by every folder on its real path, so a
+  // link into ~/.env.d/ or /etc/app.env/ is never read (#1128).
+  const clean = (real) => {
+    const judged = home ? below(realHome, real) ?? real : below(top, real);
+    return judged !== null && !isEnvFile(judged);
+  };
   const locate = (path) => {
     if (isEnvFile(path)) return null;
     const real = realpathSync(join(top, path));
-    // The person's own profile: a target outside the home folder is judged by every folder on its real path, so a
-    // link into ~/.env.d/ or /etc/app.env/ is never opened (#1128).
-    const judged = home ? below(realHome, real) ?? real : below(top, real);
-    return judged !== null && !isEnvFile(judged) ? real : null;
+    return clean(real) ? real : null;
   };
   const text = (path) => {
     try {
       const real = locate(path);
-      return real && lstatSync(real).isFile() ? readCapped(real) : "";
+      // The file opened is judged again: a folder on its path swapped for a link after the check is caught.
+      return real && lstatSync(real).isFile() ? readCapped(real, { opened: clean }) : "";
     } catch {
       // A missing or unreadable file adds nothing.
       return "";
@@ -66,15 +70,20 @@ export function reader(root, { home } = {}) {
 /**
  * A regular file of at most MAX_SCAN bytes, as text; anything else, a bigger file or a NUL byte gives "". With
  * `input` (the lesson file the person names), a link is followed, a pipe is read too, a bigger one gives
- * null, and anything else throws.
+ * null, and anything else throws. With `opened`, the real path of the file actually opened must pass it before a
+ * byte is read, else "".
  */
-export function readCapped(path, { input = false } = {}) {
+export function readCapped(path, { input = false, opened } = {}) {
   const fd = openSync(path, constants.O_RDONLY | (input ? 0 : constants.O_NOFOLLOW ?? 0));
   try {
     const info = fstatSync(fd);
     if (!info.isFile() && !(input && info.isFIFO())) {
       if (input) throw new Error("not a file or a pipe");
       return "";
+    }
+    if (opened) {
+      const real = openedPath(fd, path);
+      if (real === null || !opened(real)) return "";
     }
     const bytes = readUpTo(fd, info.isFile() ? Math.min(info.size, MAX_SCAN) + 1 : 64 * 1024);
     if (!bytes) return input ? null : "";
@@ -83,6 +92,19 @@ export function readCapped(path, { input = false } = {}) {
   } finally {
     closeSync(fd);
   }
+}
+
+// The real path of the file an open fd points to (#1128): /proc on Linux; elsewhere the name resolved again, only
+// while it is still the same file (device and inode), else null.
+function openedPath(fd, path) {
+  try {
+    return readlinkSync(`/proc/self/fd/${fd}`);
+  } catch {
+    // No /proc here: resolve the name again below.
+  }
+  const again = realpathSync(path);
+  const [named, open] = [statSync(again, { bigint: true }), fstatSync(fd, { bigint: true })];
+  return named.dev === open.dev && named.ino === open.ino ? again : null;
 }
 
 // Reads an open file or pipe in chunks of at most `chunk` bytes until it ends; null once it passes MAX_SCAN. It never

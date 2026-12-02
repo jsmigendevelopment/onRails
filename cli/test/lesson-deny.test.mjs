@@ -2,7 +2,7 @@
 // and local git only. Every fixture is a made-up project in a temp folder, with a made-up home folder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
@@ -319,6 +319,51 @@ test("#1128 review: WHEN the home folder sits under a folder named like .env THE
   assert.deepEqual(opened, []);
   assert.equal(kindOf(set, "corvo"), null);
   assert.equal(kindOf(set, "pebble"), "docs");
+});
+
+// Runs build with fs[name] replaced by wrap(real), and puts it back after.
+function withFs(name, wrap, build) {
+  const real = fs[name];
+  fs[name] = wrap(real);
+  syncBuiltinESMExports();
+  try {
+    return build();
+  } finally {
+    fs[name] = real;
+    syncBuiltinESMExports();
+  }
+}
+
+test("#1128 review: WHEN a folder on the profile's path is swapped for a link into .env.d/ after the check THEN the file inside it is never read", unixLinks, () => {
+  const project = repo({ "docs/vision.md": "# Pebble\n" });
+  // With /proc (Linux) and without it (the device and inode check elsewhere).
+  for (const noProc of [false, true]) {
+    const base = fs.realpathSync(tmp("onrails-race-"));
+    put(base, "dotfiles/onrails/profile.toml", `[me]\nname = "Ines Corvo"\n`);
+    put(base, ".env.d/profile.toml", `[me]\nname = "Secret Pell"\n`);
+    const home = tmp("onrails-home-");
+    fs.mkdirSync(join(home, ".onrails"));
+    const named = join(base, "dotfiles/onrails/profile.toml");
+    fs.symlinkSync(named, join(home, ".onrails/profile.toml"));
+    // lstat runs between the path check and the open: swap the folder there, once.
+    let swapped = false;
+    const swap = (lstat) => (path, ...rest) => {
+      if (!swapped && path === named) {
+        swapped = true;
+        fs.renameSync(join(base, "dotfiles/onrails"), join(base, "dotfiles/onrails-old"));
+        fs.symlinkSync(join(base, ".env.d"), join(base, "dotfiles/onrails"));
+      }
+      return lstat(path, ...rest);
+    };
+    const noLink = (readlink) => (path, ...rest) => {
+      if (noProc && String(path).startsWith("/proc/self/fd/")) throw Object.assign(new Error("no /proc"), { code: "ENOENT" });
+      return readlink(path, ...rest);
+    };
+    const set = withFs("readlinkSync", noLink, () => withFs("lstatSync", swap, () => denySet(project, { home })));
+    assert.ok(swapped, "the swap ran");
+    for (const term of ["secret", "pell"]) assert.equal(kindOf(set, term), null, `${noProc ? "no /proc" : "/proc"}: ${term}`);
+    assert.equal(kindOf(set, "pebble"), "docs");
+  }
 });
 
 test("AC-1128-2: WHEN it links to an ordinary file in a dotfiles folder THEN its [me] names are still denied", unixLinks, () => {
