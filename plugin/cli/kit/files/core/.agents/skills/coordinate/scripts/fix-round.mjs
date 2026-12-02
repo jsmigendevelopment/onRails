@@ -1,0 +1,147 @@
+#!/usr/bin/env node
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { readBaseline } from "./gate-tests.mjs";
+
+const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const CHECK = ["name", "runner", "checkVersion", "inputs", "command"];
+const MAX_RECORD_BYTES = 1 << 20;
+const RECORD_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+const checkout = fileURLToPath(new URL("../../../../", import.meta.url));
+const hasText = (value) => typeof value === "string" && value.trim().length > 0;
+
+function readMainSha() {
+  // Use the coordinator's checkout even when invoked from the head or with inherited Git overrides.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
+  Object.assign(env, { GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" });
+  const git = (args) => spawnSync("git", ["--no-replace-objects", "-c", "core.fsmonitor=false", ...args], {
+    cwd: checkout, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, killSignal: "SIGKILL",
+  });
+
+  const defaultRef = "refs/remotes/origin/HEAD";
+  const origin = "refs/remotes/origin/";
+  // Only an absent ref permits fallback. A dangling or corrupt origin/HEAD is inconclusive.
+  const head = git(["show-ref", "--exists", defaultRef]);
+  if (head.error || (head.status !== 0 && head.status !== 2)) return undefined;
+  const ref = head.status === 0 ? defaultRef : origin + "main";
+  const symbolic = git(["symbolic-ref", "--quiet", ref]);
+  if (symbolic.error || (symbolic.status !== 0 && symbolic.status !== 1)) return undefined;
+  const target = symbolic.status === 0 ? symbolic.stdout.trim() : ref;
+  if (!target.startsWith(origin)) return undefined;
+
+  const tip = git(["show-ref", "--verify", "--hash", "--", target]);
+  const sha = tip.stdout?.trim();
+  if (tip.error || tip.status !== 0 || !SHA.test(sha)) return undefined;
+  const object = git(["cat-file", "-t", sha]);
+  return !object.error && object.status === 0 && object.stdout.trim() === "commit" ? sha : undefined;
+}
+
+function readRecord(file) {
+  const entry = lstatSync(file);
+  if (!entry.isFile() || entry.nlink !== 1) throw new Error("expected a regular record file with no links");
+  const fd = openSync(file, RECORD_FLAGS);
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.nlink !== 1 || stat.dev !== entry.dev || stat.ino !== entry.ino) {
+      throw new Error("expected a regular record file with no links");
+    }
+    if (stat.size > MAX_RECORD_BYTES) throw new Error("comparison record exceeds 1 MiB");
+    // Read one extra byte so a file that grows after fstat still has a strict limit.
+    const bytes = Buffer.alloc(MAX_RECORD_BYTES + 1);
+    let length = 0;
+    while (length < bytes.length) {
+      const count = readSync(fd, bytes, length, bytes.length - length, null);
+      if (count === 0) break;
+      length += count;
+    }
+    if (length > MAX_RECORD_BYTES) throw new Error("comparison record exceeds 1 MiB");
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, length)));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function matchesGate(failure, gateBaseline) {
+  const { name, baseline } = failure;
+  const { testPath, testName, result } = baseline;
+  return result === "fail" && hasText(testPath) && hasText(testName) &&
+    name === `${testPath} > ${testName}` && Boolean(gateBaseline.get(name));
+}
+
+function matchesBaseline({ mainSha, headSha }, failure, gateBaseline) {
+  const { baseline, signature } = failure;
+  if (failure.uncertain || !baseline || !hasText(signature)) return false;
+  if (baseline.mainSha !== mainSha || failure.headSha !== headSha) return false;
+  if (!CHECK.every((key) => hasText(failure[key]) && failure[key] === baseline[key])) return false;
+  return baseline.source === "reviewed" || baseline.source === "paired" ||
+    (baseline.source === "gate" && matchesGate(failure, gateBaseline));
+}
+
+function compare(record, failure, gateBaseline, { currentMainSha, reserveRerun }) {
+  const { baseline, name, signature, repairIssue } = failure;
+  if (record.mainSha === currentMainSha && matchesBaseline(record, failure, gateBaseline)) {
+    if (baseline.result === "pass") return { name, action: "fix" };
+    if (baseline.result === "fail" && hasText(baseline.signature)) {
+      if (["introduced", "worse", "broken-promise"].includes(failure.finding)) return { name, action: "fix" };
+      if (baseline.signature === signature) {
+        return hasText(repairIssue) ? { name, action: "link-repair", repairIssue } : { name, action: "open-repair" };
+      }
+    }
+  }
+  const firstAttempt = reserveRerun(name);
+  return { name, action: firstAttempt && (failure.pairedReruns ?? 0) === 0 ? "paired-rerun" : "diagnose" };
+}
+
+function reserveIssueRerun(issue, name) {
+  const dir = join(checkout, ".onrails", "fix-rounds", String(issue));
+  const key = createHash("sha256").update(name).digest("hex");
+  mkdirSync(dir, { recursive: true });
+  try {
+    // Reserve before returning so simultaneous sweeps cannot both dispatch a rerun.
+    writeFileSync(join(dir, key), "", { flag: "wx" });
+    return true;
+  } catch (error) {
+    if (error.code === "EEXIST") return false;
+    throw error;
+  }
+}
+
+function requireExactShas(record) {
+  if (![record.mainSha, record.headSha].every((sha) => typeof sha === "string" && SHA.test(sha))) {
+    throw new Error("expected exact main and head SHAs");
+  }
+}
+
+/** Decide how many rounds to charge from a recorded comparison with main. */
+export function decideFixRound(record, gateBaseline = new Map(), options = {}) {
+  requireExactShas(record);
+  const { currentMainSha = readMainSha(), reserveRerun = () => true } = options;
+  const failures = record.failures.map((failure) => compare(record, failure, gateBaseline, { currentMainSha, reserveRerun }));
+  if (failures.some(({ action }) => action === "fix")) return { rounds: 1, failures };
+  const pending = failures.some(({ action }) => action === "paired-rerun" || action === "diagnose");
+  return { rounds: pending ? null : 0, failures };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  let errorCode = 2;
+  try {
+    const [file, ...extra] = process.argv.slice(2);
+    if (!file || extra.length) throw new Error("usage: fix-round.mjs <record.json>");
+    const record = readRecord(file);
+    if (!Number.isSafeInteger(record.issue) || record.issue < 1) throw new Error("expected a positive issue number");
+    if (!Array.isArray(record.failures) || !record.failures.every((failure) => hasText(failure?.name))) {
+      throw new Error("expected failures with stable names");
+    }
+    requireExactShas(record);
+    errorCode = 1;
+    const gateBaseline = record.failures.some(({ baseline }) => baseline?.source === "gate") ? readBaseline() : undefined;
+    const result = decideFixRound(record, gateBaseline, { reserveRerun: (name) => reserveIssueRerun(record.issue, name) });
+    process.stdout.write(JSON.stringify(result) + "\n");
+  } catch (error) {
+    process.stderr.write(error.message + "\n");
+    process.exitCode = errorCode;
+  }
+}
