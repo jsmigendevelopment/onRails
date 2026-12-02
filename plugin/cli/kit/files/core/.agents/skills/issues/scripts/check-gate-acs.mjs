@@ -124,11 +124,20 @@ export const plainIssueBody = (text, { readiness = false } = {}) => readiness
   : text.replace(COMMENT, "").replace(FENCE, "").replace(QUOTE, "");
 const statusOf = (body) => plainIssueBody(body ?? "").match(STATUS)?.[1].toLowerCase() ?? null;
 
+// #1255: an AC whose last line ends in exactly `(auto, negative)` or `(agent, negative)` reads as `(auto)` or `(agent)`, an
+// explicit agent label kept. That line is as written, with no `<!--`, so comment removal never makes or hides a tag.
+const NEGATIVE_TAG = /(?<!\S)\((auto|agent), negative\)$/;
+const negativeTag = (tag, last, written) => {
+  const tagged = written?.has(last) && !last.includes("<!--") && NEGATIVE_TAG.exec(last.trimEnd())?.[1];
+  return tagged === "agent" ? "agent" : tagged ? tag || "auto" : tag;
+};
+
 /** The AC lines of a body, in order: { id, tag, text }. A wrapped line joins its AC; an "Out of scope" section has none. */
 export function readAcs(body, options) {
   const acs = [];
   let current = null;
   let skipping = false;
+  const written = !options?.readiness && body?.includes(", negative)") ? new Set(body.split(/\r?\n/)) : null;
   for (const line of plainIssueBody(body ?? "", options).split(/\r?\n/)) {
     if (/^[ \t]*#{1,6}\s/.test(line)) skipping = (options?.readiness ? READINESS_SCOPE_HEADING : SCOPE_HEADING).test(line);
     const start = skipping ? null : line.match(AC_START);
@@ -136,8 +145,9 @@ export function readAcs(body, options) {
       acs.push((current = { id: `AC-${start[2]}`, tag: (start[1] ?? start[3] ?? "").toLowerCase(), text: start[4] }));
     } else if (current && line.trim() && !BLOCK_START.test(line)) current.text += ` ${line.trim()}`;
     else current = null;
+    if (current) current.last = line;
   }
-  return acs.map((ac) => ({ ...ac, text: ac.text.replace(/^[\s*_`]+/, "").trim() }));
+  return acs.map(({ last, ...ac }) => ({ ...ac, tag: negativeTag(ac.tag, last, written), text: ac.text.replace(/^[\s*_`]+/, "").trim() }));
 }
 
 const BLANKS = /\s+/y;

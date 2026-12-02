@@ -12,9 +12,11 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - `pr-review/scripts/check-review.mjs` checks a normal-lane review draft before it is posted: one top-level findings block, each `must fix` categorized and evidenced, the footer's PR and size, and no raw HTML outside a code fence (#1325).
 - `pr-review` states the normal-lane merge rule: five `must fix` categories with their minimum evidence, plain-Markdown reviews with one `findings` block, and `check-review.mjs --pr` before posting (#1326).
 - Projects can keep new research dossiers and their evidence in a private research library (#1289)
+- The default-deny gate (`check-gate-acs.mjs`) reads an AC ending in exactly `(auto, negative)` or `(agent, negative)` as `(auto)` or `(agent)`, so a catch-all tagged `(agent, negative)` no longer covers; every other input reads as before (#1255)
 
 ### Fixed
 
+- The research location switch reads `docs/profile.toml` with the kit's TOML reader: a multiline string no longer decides `[research] location`, and a duplicate `location`, a malformed or non-UTF-8 profile, or one that isn't a regular file (a FIFO never blocks) stops research with the setup step. `research-library.mjs` is split into `research-profile.mjs` and `research-destination.mjs` (#1306).
 - Research writes use one resolver for project and private-library destinations, including before Git initialization (#1315)
 - The Full identity refusal says when `repository` under [identity] is invalid, without printing it, and a mismatched origin no longer also blames the owner login (#1143).
 - `/back` hands closing the `/afk` section to the loop as a pull request instead of editing `docs/state.md` itself (#1133)
