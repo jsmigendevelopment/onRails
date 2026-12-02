@@ -43,6 +43,14 @@ test("AC-1200-1: gate inheritance requires an exact test path, suite-qualified n
   assert.deepEqual(compare(record(inherited), new Map()), decision("paired-rerun"));
 });
 
+test("AC-1200-2: one gate baseline failure covers only one matching head occurrence", async () => {
+  const compare = await decide();
+  const input = record(inherited, { ...inherited, baseline: { ...baseline } });
+  const expected = { rounds: 1, failures: [...linked.failures, { name, action: "fix" }] };
+  assert.deepEqual(compare(input), expected);
+  assert.deepEqual(compare(input), expected, "consuming a match is local to each batch");
+});
+
 test("AC-1200-2: passing main, introduced, worse and broken promises charge one round per batch", async () => {
   const compare = await decide();
   const paired = { ...baseline, source: "paired" };

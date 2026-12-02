@@ -25,16 +25,19 @@ function readMainSha() {
   if (remotes.error || remotes.status !== 0) return undefined;
 
   const origin = "refs/remotes/origin/";
-  const namespace = remotes.stdout.split("\n").includes("origin") ? origin : "refs/heads/";
-  let ref = namespace + "main";
-  if (namespace === origin) {
-    // Only an absent ref permits fallback. A dangling or corrupt origin/HEAD is inconclusive.
-    const defaultRef = origin + "HEAD";
-    const head = git(["show-ref", "--exists", defaultRef]);
-    if (head.error || (head.status !== 0 && head.status !== 2)) return undefined;
-    if (head.status === 0) ref = defaultRef;
+  const hasOrigin = remotes.stdout.split("\n").includes("origin");
+  const namespace = hasOrigin ? origin : "refs/heads/";
+  let ref = namespace + (hasOrigin ? "HEAD" : "main");
+  let symbolic = git(["symbolic-ref", "-q", ref], "buffer");
+  if (hasOrigin && !symbolic.error && symbolic.status === 1) {
+    // A non-symbolic origin/HEAD can be absent or a direct ref. Only absence permits fallback.
+    const head = git(["show-ref", "--verify", "--quiet", "--", ref]);
+    if (head.error || (head.status !== 0 && head.status !== 1)) return undefined;
+    if (head.status === 1) {
+      ref = origin + "main";
+      symbolic = git(["symbolic-ref", "-q", ref], "buffer");
+    }
   }
-  const symbolic = git(["symbolic-ref", "-q", ref], "buffer");
   if (symbolic.error || (symbolic.status !== 0 && symbolic.status !== 1)) return undefined;
   let target = ref;
   if (symbolic.status === 0) {
@@ -101,13 +104,18 @@ function matchesBaseline({ mainSha, headSha }, failure, gateBaseline) {
     (baseline.source === "gate" && matchesGate(failure, gateBaseline));
 }
 
-function compare(record, failure, gateBaseline, { currentMainSha, reserveRerun }) {
+function compare(record, failure, { gateBaseline, matchedGateFailures, currentMainSha, reserveRerun }) {
   const { baseline, name, signature, repairIssue } = failure;
   if (record.mainSha === currentMainSha && matchesBaseline(record, failure, gateBaseline)) {
     if (baseline.result === "pass") return { name, action: "fix" };
     if (baseline.result === "fail" && hasText(baseline.signature)) {
       if (["introduced", "worse", "broken-promise"].includes(failure.finding)) return { name, action: "fix" };
       if (baseline.signature === signature) {
+        if (baseline.source === "gate") {
+          // The gate can account for only one occurrence of each failure.
+          if (matchedGateFailures.has(name)) return { name, action: "fix" };
+          matchedGateFailures.add(name);
+        }
         return hasText(repairIssue) ? { name, action: "link-repair", repairIssue } : { name, action: "open-repair" };
       }
     }
@@ -140,7 +148,8 @@ function requireExactShas(record) {
 export function decideFixRound(record, gateBaseline = new Map(), options = {}) {
   requireExactShas(record);
   const { currentMainSha = readMainSha(), reserveRerun = () => true } = options;
-  const failures = record.failures.map((failure) => compare(record, failure, gateBaseline, { currentMainSha, reserveRerun }));
+  const comparison = { gateBaseline, matchedGateFailures: new Set(), currentMainSha, reserveRerun };
+  const failures = record.failures.map((failure) => compare(record, failure, comparison));
   if (failures.some(({ action }) => action === "fix")) return { rounds: 1, failures };
   const pending = failures.some(({ action }) => action === "paired-rerun" || action === "diagnose");
   return { rounds: pending ? null : 0, failures };

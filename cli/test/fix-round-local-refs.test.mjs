@@ -66,6 +66,42 @@ test("Git refs and tags: origin/HEAD takes precedence and an absent one falls ba
   assert.deepEqual(runComparison(dir, switched), linked);
 });
 
+test("Older Git: packed origin/main is used only when origin/HEAD is absent", unixOnly, () => {
+  const { dir, sha, input } = comparisonRepo();
+  git(dir, "update-ref", mainRef, sha);
+  git(dir, "pack-refs", "--all");
+  fake(dir, "bin/git", `#!/bin/sh
+for arg do
+  [ "$arg" = "--exists" ] && exit 129
+done
+exec "$FIX_ROUND_GIT" "$@"
+`);
+  const env = safeEnv({ FIX_ROUND_GIT: findCommand("git") }, { bins: [join(dir, "bin")] });
+  assert.deepEqual(runComparison(dir, input, { env }), linked);
+
+  const alternate = "refs/remotes/origin/stable";
+  const current = fixtureCommit(dir, "current default", sha);
+  git(dir, "update-ref", alternate, current);
+  git(dir, "symbolic-ref", defaultRef, alternate);
+  const failure = input.failures[0];
+  const onDefault = { ...input, mainSha: current, failures: [{
+    ...failure, baseline: { ...failure.baseline, mainSha: current },
+  }] };
+  assert.deepEqual(runComparison(dir, onDefault, { env }), linked);
+
+  git(dir, "update-ref", "--no-deref", defaultRef, current);
+  assert.deepEqual(runComparison(dir, onDefault, { env }), linked);
+
+  git(dir, "symbolic-ref", defaultRef, "refs/remotes/origin/missing");
+  assert.deepEqual(runComparison(dir, input, { env }), decision("paired-rerun"));
+
+  put(dir, `.git/${defaultRef}`, "invalid ref\n");
+  assert.deepEqual(runComparison(dir, { ...input, issue: 1201 }, { env }), decision("paired-rerun"));
+
+  put(dir, `.git/${defaultRef}`, "d".repeat(sha.length) + "\n");
+  assert.deepEqual(runComparison(dir, { ...input, issue: 1202 }, { env }), decision("paired-rerun"));
+});
+
 test("Git refs: origin/HEAD preserves a trailing nonbreaking space in its target", () => {
   const { dir, sha, input } = comparisonRepo();
   const current = fixtureCommit(dir, "current default", sha);
