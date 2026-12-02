@@ -5,6 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
+import { LOCAL_GIT_ENV } from "../../ask/scripts/trust-io.mjs";
 import { validate } from "./insights-record.mjs";
 
 /** True when the ISO time `iso` falls in the window { from, to } (milliseconds; `to` is not included). */
@@ -83,24 +84,49 @@ function folderIn(root, path) {
   }
 }
 
-/** The commits on HEAD in the window, as { sha, at, subject }. Null when `dir` is not a git repo. */
-export function gitCommits(dir, w) {
-  let out;
+function git(dir, args) {
   try {
-    out = execFileSync("git", ["log", `--since=${new Date(w.from).toISOString()}`, `--until=${new Date(w.to).toISOString()}`, "--format=%H%x09%cI%x09%s"],
-      { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return execFileSync("git", args, {
+      cwd: dir, env: { ...process.env, ...LOCAL_GIT_ENV }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: Infinity,
+    });
   } catch {
-    return null; // Not a git repo, or no commits yet.
+    return null; // The caller can fall back when the ref or its history cannot be read.
   }
+}
+
+/** The commits on `ref` in the window, as { sha, at, subject }. Null when the ref cannot be read. */
+export function gitCommits(dir, w, ref = "HEAD") {
+  const args = ["--no-show-signature", "--no-notes", "--format=%H%x09%cI%x09%s", ref, "--"];
+  // Unlike --since, --since-as-filter still walks through old commits to reach parents with newer dates.
+  const since = `--since-as-filter=${new Date(w.from).toISOString()}`;
+  const out = git(dir, ["log", since, ...args]) ?? git(dir, ["log", ...args]);
+  if (out === null) return null;
   return out.split("\n").filter(Boolean).map((line) => {
     const [sha, at, ...subject] = line.split("\t");
     return { sha, at, subject: flat(subject.join("\t")) };
   }).filter((c) => inWindow(c.at, w));
 }
 
-/** Every valid insights record in the window, oldest first, each with the `file` it came from. `skipped` counts the files that were not records, `unsafe` the entries left unopened (a named pipe, or a link that leaves the repo). */
+const ORIGIN_REFS = ["HEAD", "main", "master"].map((ref) => `refs/remotes/origin/${ref}`);
+
+/** Count the commits on the available origin tracking ref, or use local HEAD. */
+export function gitHistory(dir, w, fetchFailed) {
+  if (!fetchFailed) {
+    for (const commitRef of ORIGIN_REFS) {
+      const tip = git(dir, ["show-ref", "--verify", "--hash", commitRef])?.trim();
+      if (!tip) continue;
+      const commits = gitCommits(dir, w, tip);
+      if (commits === null) continue;
+      const count = git(dir, ["rev-list", "--count", `HEAD..${tip}`, "--"]);
+      return { commits, commitRef, behind: count === null ? null : Number(count) };
+    }
+  }
+  return { commits: gitCommits(dir, w) ?? [], commitRef: "HEAD", behind: null };
+}
+
+/** Windowed insights records with their files, oldest first, and PRs with any valid review record. `skipped` counts invalid records and `unsafe` the entries left unopened. */
 export function readInsights(dir, w) {
-  const out = { records: [], skipped: 0, unsafe: 0 };
+  const out = { records: [], reviewedPrs: new Set(), skipped: 0, unsafe: 0 };
   if (!existsSync(join(dir, "docs", "insights"))) return out;
   const root = realpathSync(dir);
   const base = folderIn(root, join(dir, "docs", "insights"));
@@ -112,8 +138,12 @@ export function readInsights(dir, w) {
       if (text === null) { out.unsafe += 1; continue; }
       let record;
       try { record = JSON.parse(text); } catch { record = null; } // not JSON: skipped
-      if (!record || validate(record).length) out.skipped += 1;
-      else if (inWindow(record.at, w)) out.records.push({ ...record, file: `docs/insights/${day.name}/${name}` });
+      if (!record || validate(record).length) {
+        out.skipped += 1;
+        continue;
+      }
+      if (record.kind === "review" && record.pr != null) out.reviewedPrs.add(record.pr);
+      if (inWindow(record.at, w)) out.records.push({ ...record, file: `docs/insights/${day.name}/${name}` });
     }
   }
   out.records.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));

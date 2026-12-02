@@ -26,7 +26,8 @@ Pick one. Name it in the file, like `thread`, `run-v0-9`, `window-4h` or `projec
 
 2. **Gather the numbers, then rebuild the outcome from the record.**
    - Save the lists: `gh pr list --state all --limit 200 --json id,number,title,author,createdAt,closedAt,mergedAt,additions,deletions,headRefName | node .agents/skills/ask/scripts/edit-data.mjs > <tmp>/prs.json` and `gh issue list --state all --limit 200 --json id,number,title,author,createdAt,closedAt,state,labels | node .agents/skills/ask/scripts/edit-data.mjs > <tmp>/issues.json`.
-   - Run `node .agents/skills/retro/scripts/retro-gather.mjs --scope <name> --prs <tmp>/prs.json --issues <tmp>/issues.json` with the scope's flags. It reads git, the lists, `docs/insights/`, `docs/retros/` and the transcript, and calls no model.
+   - Run `git fetch origin` in the checkout for this retro. If it fails, pass `--fetch-failed` to the gatherer so it reports local counts. Keep that flag for the JSON rerun in step 6.
+   - Run `node .agents/skills/retro/scripts/retro-gather.mjs --scope <name> --prs <tmp>/prs.json --issues <tmp>/issues.json` with the scope's flags. It reads the existing origin tracking ref, the lists, `docs/insights/`, `docs/retros/` and the transcript. It calls no model.
    - Add the machine: `node .agents/skills/ask/scripts/machine.mjs report` (free RAM next to the budget, `procs.mjs list`, and what `procs.mjs stop worktrees` would stop, which it only lists). Every process it lists as left running, and free RAM under the budget, is a finding.
    - **It prints "nothing to retro":** say so in one line and skip the retro write-up.
      - If `/back` called this skill and the machine report has findings, follow Routing for each machine finding. Add a "Retro" section to `docs/state.md` with the date and one line per finding with its issue link or "draft for the kit". Then go to step 7.

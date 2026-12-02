@@ -1,0 +1,218 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { findCommand } from "../src/system.mjs";
+import { execFileSync, spawnSync } from "./child.mjs";
+import { fake, safeEnv, tmp, unixOnly } from "./helpers.mjs";
+
+const GATHER = fileURLToPath(new URL("../../.agents/skills/retro/scripts/retro-gather.mjs", import.meta.url));
+const WRITER = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/insights.mjs", import.meta.url));
+const WINDOW = ["--since", "1d", "--now", "2026-11-29T00:00:00Z"];
+const BASE = "2026-11-27T09:00:00Z";
+const IN_WINDOW = "2026-11-28T09:00:00Z";
+const ORIGIN = "refs/remotes/origin/";
+
+function fixture() {
+  const dir = tmp("onrails-retro-tracking-");
+  const config = join(dir, "empty.gitconfig");
+  writeFileSync(config, "");
+  const env = (extra, bins = []) => {
+    const isolated = safeEnv({}, { bins });
+    for (const name of Object.keys(isolated)) {
+      if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|CONFIG(_.*)?)$/i.test(name)) delete isolated[name];
+    }
+    return { ...isolated, HOME: dir, GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: "1", GIT_ALLOW_PROTOCOL: "", ...extra };
+  };
+  const gitAt = (args, extra) => execFileSync("git", args, { cwd: dir, env: env(extra), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const git = (...args) => gitAt(args);
+  const commit = (at, subject) => {
+    gitAt(["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", subject],
+      { GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at });
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "--quiet", "--template=", "-b", "main");
+  const base = commit(BASE, "base");
+
+  const run = (args = [], { extra, bins } = {}) => spawnSync(process.execPath, [GATHER, "--scope", "run", ...WINDOW, ...args], {
+    cwd: dir, env: env(extra, bins), encoding: "utf8", timeout: 15000, stdio: ["ignore", "pipe", "pipe"],
+  });
+  const record = (at, ...args) => execFileSync(process.execPath, [WRITER, "write", ...args], {
+    cwd: dir, env: env({ ONRAILS_NOW: at }), stdio: ["ignore", "pipe", "pipe"],
+  });
+  return { dir, git, base, commit, run, record };
+}
+
+const subjects = (d) => d.commits.map((c) => c.subject);
+const json = (out) => {
+  assert.equal(out.status, 0, out.stderr);
+  return JSON.parse(out.stdout);
+};
+
+test("AC-1178-1: WHEN local main is behind the origin tracking ref THEN counts use origin and show how far behind", () => {
+  const { git, base, commit, run } = fixture();
+  git("switch", "--quiet", "-c", "release/trunk");
+  commit("2026-11-27T12:00:00Z", "remote commit before the window");
+  commit(IN_WINDOW, "first remote commit");
+  git("update-ref", ORIGIN + "release/trunk", commit("2026-11-28T10:00:00Z", "second remote commit"));
+  git("symbolic-ref", ORIGIN + "HEAD", ORIGIN + "release/trunk");
+  git("update-ref", ORIGIN + "main", base);
+  git("switch", "--quiet", "main");
+
+  const plain = run();
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.equal(plain.stderr, "");
+  assert.match(plain.stdout, /^commits: 2 \[git log\]$/m);
+  assert.match(plain.stdout, /^warning: .*behind by 3\b/m);
+  const data = json(run(["--json"]));
+  assert.equal(data.behind, 3);
+  assert.deepEqual(subjects(data), ["second remote commit", "first remote commit"]);
+  assert.equal(git("rev-parse", "HEAD"), base);
+});
+
+test("AC-1178-1: WHEN origin HEAD is missing or dangling THEN origin main precedes origin master", () => {
+  const { git, base, commit, run } = fixture();
+  const master = commit(IN_WINDOW, "from master");
+  git("update-ref", ORIGIN + "master", master);
+  git("update-ref", ORIGIN + "main", commit(IN_WINDOW, "from main"));
+  git("symbolic-ref", ORIGIN + "HEAD", ORIGIN + "gone");
+  git("reset", "--quiet", "--hard", base);
+  assert.deepEqual(subjects(json(run(["--json"]))), ["from main", "from master"]);
+  git("update-ref", "refs/heads/" + ORIGIN + "main", base);
+  git("update-ref", "-d", ORIGIN + "main");
+  assert.deepEqual(subjects(json(run(["--json"]))), ["from master"]);
+});
+
+test("AC-1178-1: WHEN a newer commit has an older committer date THEN it does not hide its in-window parent", () => {
+  const { git, base, commit, run } = fixture();
+  const parent = commit(IN_WINDOW, "in-window parent");
+  commit(BASE, "older child");
+  git("update-ref", ORIGIN + "main", commit("2026-11-29T00:00:00Z", "at the exclusive end"));
+  git("reset", "--quiet", "--hard", base);
+
+  const data = json(run(["--json"]));
+  assert.equal(data.behind, 3);
+  assert.deepEqual(data.commits.map((c) => c.sha), [parent]);
+});
+
+function mergeList(dir, numbers) {
+  const prs = join(dir, "prs.json");
+  const pull = (number, mergedAt) => ({ number, createdAt: BASE, mergedAt });
+  writeFileSync(prs, JSON.stringify([...numbers.map((n) => pull(n, IN_WINDOW)), pull(96, null), pull(97, BASE)]));
+  return prs;
+}
+
+function review(record, at) {
+  record(at, "review", "pr=10", `sha=${"a".repeat(40)}`, "round=1", "verdict=pass", "must=0", "nice=0");
+}
+
+test("AC-1178-2: WHEN merged PRs in the window have no review records THEN reports how many", () => {
+  const { dir, git, commit, run, record } = fixture();
+  git("update-ref", ORIGIN + "main", commit(IN_WINDOW, "merge"));
+  const prs = mergeList(dir, [10, 11, 12]);
+  review(record, BASE);
+  record(IN_WINDOW, "job", "pr=12", "job=build", "outcome=finished");
+
+  const plain = run(["--prs", prs]);
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.match(plain.stdout, /^warning: records not landed: 2 PRs$/m);
+  assert.match(plain.stdout, /^reviews: 0 \(/m);
+  assert.equal(json(run(["--prs", prs, "--json"])).recordsNotLanded, 2);
+});
+
+for (const missing of ["reviews", "commits"]) {
+  test(`AC-1178-2: warns when a merge has zero in-window ${missing} and no other warning applies`, () => {
+    const { dir, git, base, commit, run, record } = fixture();
+    git("update-ref", ORIGIN + "main", missing === "commits" ? base : commit(IN_WINDOW, "merge"));
+    const prs = mergeList(dir, [10]);
+    review(record, missing === "reviews" ? BASE : IN_WINDOW);
+
+    const plain = run(["--prs", prs]);
+    const warning = `warning: merged pull requests but no in-window ${missing}`;
+    assert.equal(plain.status, 0, plain.stderr);
+    assert.equal(plain.stderr, "");
+    assert.match(plain.stdout, /^merged pull requests: 1\b/m);
+    assert.match(plain.stdout, new RegExp(`^${missing}: 0\\b`, "m"));
+    assert.deepEqual(plain.stdout.split("\n").filter((line) => line.startsWith("warning:")), [warning]);
+
+    const out = run(["--prs", prs, "--json"]);
+    const data = json(out);
+    assert.equal(data.behind, 0);
+    assert.equal(data.recordsNotLanded, 0);
+    assert.equal(data.commits.length, missing === "commits" ? 0 : 1);
+    assert.equal(data.insights.reviews.total, missing === "reviews" ? 0 : 1);
+    assert.equal(out.stderr, warning + "\n");
+  });
+}
+
+test("AC-1178-3: WHEN a fetch failed or there is no tracking ref THEN one warning accompanies local counts", () => {
+  const { git, base, commit, run } = fixture();
+  git("update-ref", ORIGIN + "main", commit(IN_WINDOW, "cached remote commit"));
+  git("reset", "--quiet", "--hard", base);
+  commit(IN_WINDOW, "local commit");
+
+  const check = (args, reason) => {
+    const plain = run(args);
+    assert.equal(plain.status, 0, plain.stderr);
+    assert.match(plain.stderr, /^warning: [^\n]+\n$/);
+    assert.match(plain.stderr, reason);
+    assert.match(plain.stdout, /^commits: 1 \[git log\]$/m);
+    assert.doesNotMatch(plain.stdout, /behind by/);
+    const out = run([...args, "--json"]);
+    assert.equal(out.stderr, plain.stderr);
+    const data = json(out);
+    assert.equal(data.fetchFailed, args.includes("--fetch-failed"));
+    assert.equal(data.commitRef, "HEAD");
+    assert.equal(data.behind, null);
+    assert.deepEqual(subjects(data), ["local commit"]);
+  };
+  check(["--fetch-failed"], /fetch origin.*failed/i);
+  git("update-ref", "-d", ORIGIN + "main");
+  check([], /no origin tracking ref/i);
+  check(["--fetch-failed"], /fetch origin.*failed/i);
+});
+
+test("AC-1178-4: WHEN the gatherer runs THEN it starts no git fetch and writes no refs", unixOnly, () => {
+  const { dir, git, commit, run } = fixture();
+  const tip = commit(IN_WINDOW, "local commit");
+  const bin = tmp("onrails-retro-git-bin-");
+  const log = join(bin, "calls.log");
+  const realGit = findCommand("git");
+  assert.ok(realGit);
+  fake(bin, "git", `#!/bin/sh
+printf '%s\n' "$*" >> "$RETRO_TEST_GIT_LOG"
+for arg in "$@"; do
+  case "$arg" in fetch|update-ref|ls-remote) exit 99 ;; esac
+done
+exec "$RETRO_TEST_REAL_GIT" "$@"
+`);
+  const opts = { bins: [bin], extra: { RETRO_TEST_GIT_LOG: log, RETRO_TEST_REAL_GIT: realGit } };
+  const refs = () => git("for-each-ref", "--format=%(refname) %(objectname) %(symref)");
+  git("init", "--quiet", "--template=", "--bare", join(dir, "origin"));
+  git("remote", "add", "origin", join(dir, "origin"));
+  git("update-ref", ORIGIN + "main", tip);
+  git("symbolic-ref", ORIGIN + "HEAD", ORIGIN + "main");
+  const before = refs();
+  assert.equal(json(run(["--json"], opts)).behind, 0);
+  assert.equal(refs(), before);
+
+  git("remote", "remove", "origin");
+  const local = refs();
+  assert.deepEqual(subjects(json(run(["--json"], opts))), ["local commit"]);
+  assert.equal(refs(), local);
+  const calls = readFileSync(log, "utf8");
+  assert.match(calls, /^log\b/m);
+  assert.doesNotMatch(calls, /\b(?:fetch|update-ref|ls-remote)\b/);
+});
+
+test("AC-1178-4: --dir sets the working directory and Git still resolves an inherited relative GIT_DIR", () => {
+  const caller = fixture();
+  const workdir = fixture();
+  const selected = fixture();
+  workdir.commit(IN_WINDOW, "from the working directory");
+  selected.commit(IN_WINDOW, "from GIT_DIR");
+  const extra = { GIT_DIR: relative(workdir.dir, join(selected.dir, ".git")) };
+  const data = json(caller.run(["--dir", workdir.dir, "--json"], { extra }));
+  assert.deepEqual(subjects(data), ["from GIT_DIR"]);
+});

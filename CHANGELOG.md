@@ -17,6 +17,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `/retro` counts commits on the existing origin tracking ref and warns about a lagging checkout or missing review records. It falls back to local commits when the fetch fails or the tracking ref is missing (#1178).
 - The prompt hook logs activity and preserves away status and its rules until you run `/back` (#1175).
 - `/back` reports when npm could not be reached, npm gave an unconfirmed reply, or the cached check outcome is unknown. It shows the last known release when available (#1136).
 - The notes checker allocates less memory for dense shortcut links, and its Markdown timing tests use paired CPU measurements to stay reliable under build-box load (#1162).

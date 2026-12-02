@@ -6,6 +6,8 @@ import { outsideOrUnread, repoLayout } from "./preflight-layout.mjs";
 
 export const MAX_INPUT_BYTES = 64 * 1024 * 1024;
 export const utf8Decoder = () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+// Also block transport on Git versions that do not honor GIT_NO_LAZY_FETCH.
+export const LOCAL_GIT_ENV = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" };
 
 export function readInput(file) {
   const fd = file === "-" ? 0 : openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
@@ -26,11 +28,11 @@ export function readInput(file) {
   }
 }
 
-export function sh(cmd, args, { cwd, input, countBytes } = {}) {
+export function sh(cmd, args, { cwd, input, countBytes, env } = {}) {
   // A secondary check may run in the main checkout. Resolve tools against the invoking checkout too.
   const layout = repoLayout(process.cwd());
   const allowDir = (dir) => layout !== null && outsideOrUnread(dir, layout) === true;
-  const how = commandFor(cmd, args, { cwd, includeHomeCheckout: true, allowDir });
+  const how = commandFor(cmd, args, { cwd, env, includeHomeCheckout: true, allowDir });
   if (how.why) throw new Error(how.why);
   const raw = execFileSync(how.file, how.args, {
     cwd, input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
@@ -41,4 +43,4 @@ export function sh(cmd, args, { cwd, input, countBytes } = {}) {
 }
 
 // Git's path output uses an LF terminator. Spaces and other path characters before it are significant.
-export const git = (cwd, ...args) => sh("git", args, { cwd }).replace(/\n$/, "");
+export const git = (cwd, ...args) => sh("git", args, { cwd, env: { ...process.env, ...LOCAL_GIT_ENV } }).replace(/\n$/, "");
