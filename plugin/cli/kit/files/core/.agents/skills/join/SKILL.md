@@ -69,7 +69,7 @@ Never remove an existing CI workflow in this step: tell the person what you foun
    - `docs/architecture.md` (as the code *is*, plus the rules the person wants going forward, with "Conventions this repo keeps" from step 4);
    - `docs/security-policy.md`;
    - `docs/decisions.md`;
-   - `docs/research/README.md`, from `templates/research-index.md`, with a row for the competitor scan if it wrote a dossier in the project;
+   - in `repo` mode only, `docs/research/README.md`, from `templates/research-index.md`, with a row for the competitor scan if it wrote a dossier in the project;
    - `docs/state.md`.
 
    Then, if the repo has a `README.md`, run `npx onrails signature --write README.md` to end it with the person's signature. Never create a README for it. Other people share the repo (step 6)? Below Full, ask the person first. On Full, skip it and put the command in the FYI. Exit 3: the profile has no `[me.signature]`, so skip quietly. Any other failure: tell the person what it printed. Never write a signature by hand.
@@ -88,4 +88,4 @@ Never remove an existing CI workflow in this step: tell the person what you foun
 
 ## Done when
 
-The app runs locally, the commands are recorded, every convention clash has a decision, `docs/map.md`, `docs/state.md` and `docs/research/README.md` exist, and the person has read the new `AGENTS.md`.
+The app runs locally, the commands are recorded, every convention clash has a decision, `docs/map.md`, `docs/state.md` and, in `repo` mode, `docs/research/README.md` exist, and the person has read the new `AGENTS.md`.

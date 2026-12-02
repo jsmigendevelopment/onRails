@@ -63,3 +63,12 @@ test("AC-1289-1: a private-mode competitor scan never uses kickoff/research/, be
   assert.doesNotMatch(scan[0], /keep using `kickoff\/research\/`/);
   assert.match(idea, /in `repo` mode at `kickoff\/research\/competitors\.md`, in `private` mode in the private library/);
 });
+
+test("AC-1289-1: /idea and /join create a project research index only in repo mode", () => {
+  const idea = readFileSync(new URL("../../.agents/skills/idea/SKILL.md", import.meta.url), "utf8");
+  const join = readFileSync(new URL("../../.agents/skills/join/SKILL.md", import.meta.url), "utf8");
+  assert.match(idea, /plus, in `repo` mode, `kickoff\/research\/README\.md` from `templates\/research-index\.md`, so the first dossier has a home\. With `\[research\] location = "private"` there is no project research index\./);
+  assert.match(idea, /pyramid, state and, in `repo` mode, `research\/README\.md`\./);
+  assert.match(join, /- in `repo` mode only, `docs\/research\/README\.md`, from `templates\/research-index\.md`/);
+  assert.match(join, /`docs\/map\.md`, `docs\/state\.md` and, in `repo` mode, `docs\/research\/README\.md` exist/);
+});
