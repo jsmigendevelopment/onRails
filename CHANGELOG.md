@@ -31,6 +31,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The coordinator can pass `--lane` to skip overlap checks for claims in other dispatch lanes when the candidate names its modules (#1270).
 - Coordinator dispatch labels are now `coord:a`, `coord:b`, and `coord:c`, separate from the review-risk labels (#1266).
 
+### Removed
+
+- The unused writers-waiver helper `trust-writers.mjs` and its test are gone: the waiver is not built. Cloud coordinators get issue text the dispatcher verified with `trust.mjs`, and their pull requests are trust-checked on the gate machine (decision 1232-2, #1232).
+
 ## [0.7.9] - 2026-12-02
 
 ### Added
