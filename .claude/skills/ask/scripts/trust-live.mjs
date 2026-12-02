@@ -1,5 +1,7 @@
 // The GitHub side of trust.mjs: which repository, the issue and its comments over REST, and the edit data over GraphQL.
 import { MAX_INPUT_BYTES, git, sh } from "./trust-io.mjs";
+import { httpResponse } from "./trust-waiver.mjs";
+import { isCloudRefusal } from "./trust-writers.mjs";
 
 const isObject = (item) => item !== null && typeof item === "object" && !Array.isArray(item);
 
@@ -43,7 +45,7 @@ export function targetRepo(repo) {
 export const ghApi = (host, args, opts) => sh("gh", ["api", ...args, "--hostname", host], opts);
 
 // An issue or pull request with its comments and reviews, over REST (gh api), one item per line for the lists.
-export function fetchIssue({ host, slug }, n) {
+export function fetchIssue({ host, slug }, n, proof) {
   let total = 0;
   const countBytes = (size) => {
     total += size;
@@ -57,7 +59,12 @@ export function fetchIssue({ host, slug }, n) {
   // Use the pull request's own ID for GraphQL edit metadata.
   const json = pull ? JSON.parse(api(pull)) : issue;
   if (!isObject(json)) throw new Error("invalid pull request");
+  const count = issue.comments;
   json.comments = list(`repos/${slug}/issues/${n}/comments`);
+  if (proof && !pull && count === json.comments.length && ["id", "node_id"].every((field) => {
+    const ids = [json, ...json.comments].map((item) => item?.[field]);
+    return ids.every(Boolean) && new Set(ids).size === ids.length;
+  })) proof.record = { ...issue, comments: count };
   if (pull) {
     json.reviews = list(`${pull}/reviews`);
     json.reviewComments = list(`${pull}/comments`);
@@ -71,19 +78,29 @@ const EDIT_QUERY = `query($ids: [ID!]!) {
 }`;
 
 /** Edit metadata for the nodes in candidates (node ID to the body REST returned, or undefined when no body is read), only where GraphQL returns that body. */
-export function fetchEdits(host, candidates) {
+export function fetchEdits(host, candidates, proof) {
   const ids = [...candidates.keys()];
   const edits = new Map();
+  let refused = 0;
   for (let offset = 0; offset < ids.length; offset += 100) {
     const input = JSON.stringify({ query: EDIT_QUERY, variables: { ids: ids.slice(offset, offset + 100) } });
     let raw;
     try {
-      raw = ghApi(host, ["graphql", "--input", "-"], { input });
+      raw = ghApi(host, ["graphql", "--input", "-", ...(proof ? ["--include"] : [])], { input, headerBytes: proof ? 65536 : 0 });
+      if (proof) raw = httpResponse(raw)?.body ?? raw;
     } catch (error) {
       if (error.code === "ENOBUFS" || error.code === "ERR_ENCODING_INVALID_ENCODED_DATA") throw error;
+      if (proof && error.status === 1 && error.stdout?.length <= 16384) {
+        // The refusal is ASCII. Decode its bytes without replacing any with ASCII.
+        const out = httpResponse(error.stdout.toString("latin1"));
+        if (isCloudRefusal(out?.status, out?.body)) refused++;
+      }
+      if (proof && error.stdout?.length > MAX_INPUT_BYTES &&
+          (httpResponse(error.stdout.toString("latin1"))?.body.length ?? error.stdout.length) > MAX_INPUT_BYTES) throw error;
       // Without verified metadata the affected items keep the hostile verdict.
       continue;
     }
+    if (proof && Buffer.byteLength(raw) > MAX_INPUT_BYTES) throw new Error("input too large");
     const { data, errors } = JSON.parse(raw);
     if (Array.isArray(errors) && errors.length) continue;
     if (!Array.isArray(data?.nodes)) throw new Error("invalid edit response");
@@ -95,5 +112,6 @@ export function fetchEdits(host, candidates) {
       edits.set(node.id, { body: node.body, edited: node.lastEditedAt !== null || node.editor !== null, lastEditedAt: node.lastEditedAt, editor: node.editor });
     }
   }
+  if (proof) proof.refused = refused > 0 && refused === Math.ceil(ids.length / 100);
   return edits;
 }

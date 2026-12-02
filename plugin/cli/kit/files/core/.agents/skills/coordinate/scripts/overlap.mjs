@@ -89,7 +89,8 @@ function inFlightArg(value, candidate) {
 
 function readIssue(repo, n, trust) {
   const record = JSON.parse(gh(`repos/${repo}/issues/${n}`));
-  if (!verifiedText(record, trust)) throw new Error(`issue #${n} has an unverified author or editor`);
+  const host = (process.env.GH_HOST || "github.com").toLowerCase();
+  if (!verifiedText(record, trust, { host, slug: repo, number: n })) throw new Error(`issue #${n} has an unverified author or editor`);
   return record;
 }
 

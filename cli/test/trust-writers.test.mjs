@@ -175,11 +175,29 @@ test("AC-1232-2 (check 7): repository and host casing alone can differ", async (
   assert.equal(writersStatement(optsIn, extraSlash, profileEntry(optsIn)), false);
 });
 
-test("#1232 part 1: the trust and overlap entry points do not import the new module", () => {
-  for (const path of ["trust.mjs", "trust-live.mjs", "github-records.mjs", "../../coordinate/scripts/overlap.mjs"]) {
-    const entry = new URL(path, ask);
-    assert.doesNotMatch(readFileSync(entry, "utf8"), /trust-writers\.mjs/, entry.pathname);
+test("AC-1232-2 checklist 2: only an omitted redirect marker or false qualifies", async () => {
+  const { sameRepository } = await import(writers);
+  assert.equal(sameRepository(requested, { ...canonical, redirected: false }), true);
+  for (const redirected of [null, 0, "", undefined, "false", {}, []])
+    assert.equal(sameRepository(requested, { ...canonical, redirected }), false);
+});
+
+test("AC-1232-2 checklist 3: host labels are 1–63 bytes and the host is at most 253", async () => {
+  const { sameRepository } = await import(writers);
+  const label = "x".repeat(63);
+  for (const [host, valid] of [["x", true], [label, true], [label + "x", false], ["a..b", false],
+    [[label, label, label, "x".repeat(61)].join("."), true], [[label, label, label, "x".repeat(62)].join("."), false]]) {
+    assert.equal(sameRepository({ ...requested, host }, { ...canonical, host }), valid, host);
   }
+});
+
+test("AC-1232-2 checklist 5: a 57-byte profile advertised as 56 still has the right base64 length", async () => {
+  const { writersStatement } = await import(writers);
+  const contents = profile(statement.padEnd(57, "\n"));
+  assert.equal(contents.size, 57);
+  assert.equal(contents.content.length, 4 * Math.ceil(56 / 3));
+  assert.equal(writersStatement(contents, requested, profileEntry(contents)), true);
+  assert.equal(writersStatement({ ...contents, size: 56 }, requested, profileEntry(contents)), false);
 });
 
 test("AC-1232-2 (main compatibility): verifiedText refuses an owner record without identity", () => {
@@ -188,58 +206,157 @@ test("AC-1232-2 (main compatibility): verifiedText refuses an owner record witho
   assert.equal(verifiedText(noId, trust), false);
 });
 
-function revokedProfileGh(dir) {
-  const api = "https://api.github.com/repos/acme/app";
-  const owner = { login: "acme-owner", type: "User" };
-  const at = "2026-12-02T03:00:00Z";
-  const post = { number: 8, id: 9008, node_id: "I_8", url: `${api}/issues/8`, user: owner,
-    body: "Owner's issue body", comments: 2, created_at: at, updated_at: "2026-12-02T04:00:00Z" };
-  const note = (id, user, body) => ({ id, node_id: `IC_${id}`, url: `${api}/issues/comments/${id}`,
-    user, body, created_at: at, updated_at: at });
-  const comments = [note(81, owner, "Claimed by coordinator B"), note(82, { login: "stranger", type: "User" }, "Outside comment")];
-  const outputs = {
-    "api repos/acme/app --jq .owner.login": owner.login,
-    "api repos/acme/app/issues/8": JSON.stringify(post),
-    "api --paginate repos/acme/app/issues/8/comments --jq .[]": comments.map((item) => JSON.stringify(item)).join("\n"),
-    "api repos/acme/app": JSON.stringify({ full_name: "acme/app", default_branch: "main", owner }),
-    "api repos/acme/app/contents/docs/profile.toml?ref=main": JSON.stringify(profile("")),
-    "api --paginate repos/acme/app/issues/8/timeline?per_page=100 --jq .[].event": "labeled\ncommented",
-  };
-  fake(dir, "gh", `#!/usr/bin/env node
-const argv = process.argv.slice(2);
-const host = argv.indexOf("--hostname");
-if (host >= 0 && argv.splice(host, 2)[1] !== "github.com") process.exit(1);
-const args = argv.join(" ");
-const outputs = ${JSON.stringify(outputs)};
-if (args === "api graphql --input -") {
-  process.stdout.write(${JSON.stringify(JSON.stringify(cloudRefusal))});
-  process.stderr.write("gh: HTTP 403\\n");
-  process.exitCode = 1;
-} else if (Object.hasOwn(outputs, args)) process.stdout.write(outputs[args]);
+const path = "repos/acme/onrails";
+const liveProfile = () => profile(statement.replace("acme/app", "acme/onRails"));
+const api = "https://api.github.com/";
+const owner = { login: "acme", type: "User", id: 1, node_id: "U_1" };
+const post = { id: 9008, number: 8, node_id: "I_8", repository_url: api + "repos/Acme/onRails",
+  url: api + "repos/Acme/onRails/issues/8", user: owner, body: "Modules: app", comments: 1 };
+const other = { ...post, id: 9009, node_id: "I_9", number: 9, url: post.url.replace(/8$/, "9") };
+const note = { id: 81, node_id: "IC_81", body: "Hidden comment", user: owner };
+const timeline = `${path}/issues/8/timeline?per_page=100&page=`;
+const sha = "1".repeat(40), tip = [{ sha, commit: { tree: { sha } } }];
+const frame = (body, status = 200, headers = "") => `HTTP/2.0 ${status}\r\n${headers}\r\n${typeof body === "string" ? body : JSON.stringify(body)}`;
+const page = [{ event: "commented", id: note.id, node_id: note.node_id }];
+const link = (url, rel = "next") => `Link: <${url}>; rel="${rel}"\r\n`;
+
+function liveGh({ record = post, notes = [note], contents = liveProfile(), graph = JSON.stringify(cloudRefusal), status = 403, proof = {} } = {}) {
+  return (dir) => {
+    const repository = { id: 2, full_name: "Acme/onRails", owner, default_branch: "main" };
+    const calls = {
+      [`${path} --jq .owner.login`]: owner.login,
+      [path]: JSON.stringify(repository),
+      [`${path}/issues/8`]: JSON.stringify(record), [`${path}/issues/9`]: JSON.stringify(other),
+      [`--paginate ${path}/issues/8/comments --jq .[]`]: notes.map((item) => JSON.stringify(item)).join("\n"),
+      [`--paginate --slurp ${path}/git/matching-refs/heads`]: "[[]]",
+    };
+    const rest = {
+      [path]: frame(repository),
+      [`${path}/issues/8`]: frame(record), [`${path}/issues/9`]: frame(other),
+      [`${timeline}1`]: frame(page), [`${timeline.replace("/8/", "/9/")}1`]: frame(page),
+      [`${path}/commits?per_page=1`]: frame(tip),
+      [`${path}/contents/docs/profile.toml`]: frame(contents),
+      [`${path}/git/trees/${sha}?recursive=1`]: frame({ sha, truncated: false, tree: [profileEntry(contents)] }),
+      ...proof,
+    };
+    const tool = `#!/usr/bin/env node
+const fs = process.getBuiltinModule("node:fs");
+const args = process.argv.slice(2);
+if (process.argv[1].endsWith("/curl")) {
+  const url = args.at(-1);
+  const rest = ${JSON.stringify(rest)};
+  if (args[0] !== "--disable" || args.includes("--location") || !url.startsWith(${JSON.stringify(api)}) ||
+      !fs.readFileSync(0, "utf8").includes("Bearer fixture-token")) process.exit(1);
+  process.stdout.write(rest[url.slice(${api.length})] ?? "");
+  process.exit(0);
+}
+const idx = args.indexOf("--hostname");
+if (idx >= 0 && args.splice(idx, 2)[1] !== "github.com") process.exit(1);
+if (args.join(" ") === "auth token") { process.stdout.write("fixture-token"); process.exit(0); }
+const include = args.includes("--include");
+if (include) args.splice(args.indexOf("--include"), 1);
+const route = args.slice(1).join(" ");
+const calls = ${JSON.stringify(calls)};
+if (route === "graphql --input -") {
+  fs.readFileSync(0);
+  process.stdout.write(include ? ${JSON.stringify(frame(graph, status))} : ${JSON.stringify(graph)});
+  process.exitCode = ${status >= 400 ? 1 : 0};
+} else if (Object.hasOwn(calls, route)) process.stdout.write(calls[route]);
 else process.exitCode = 1;
-`);
+`;
+    fake(dir, "gh", tool);
+    fake(dir, "curl", tool);
+  };
 }
 
-test("AC-1232-2: a committed origin/HEAD opt-in stays withheld after the remote default branch revokes it", unixOnly, () => {
+const open = (options, setup) => run({}, ["--issue", "8", "--repo", "github.com/acme/onrails", "--json"],
+  { gh: liveGh(options), setup, env: { GH_HOST: "elsewhere.example", GH_REPO: "elsewhere/repo" } });
+function verdict(out) {
+  assert.deepEqual([out.status, out.stderr], [0, ""]);
+  return JSON.parse(out.stdout).map(({ trust }) => trust);
+}
+
+test("AC-1232-1: exact cloud refusal waives only the live opening body with mixed repository casing", unixOnly, () => {
+  assert.deepEqual(verdict(open()), ["trusted", "hostile"]);
+});
+
+const probe = (data, args, source) => run(data, args, { gh: liveGh(), env: { GH_HOST: "github.com" }, script(dir) {
+  const file = join(dir, "probe.mjs");
+  writeFileSync(file, source);
+  return file;
+} });
+
+test("AC-1232-1: verifiedText in overlap reads the live candidate and in-flight opening bodies", unixOnly, () => {
+  const overlap = new URL("../../coordinate/scripts/overlap.mjs", ask);
+  const out = probe({}, ["8", "--in-flight", "9", "--repo", "acme/onrails"],
+    `import { main } from ${JSON.stringify(overlap.href)}; process.exitCode = main(process.argv.slice(3));`);
+  assert.equal(out.status, 1, out.stderr);
+  assert.match(out.stderr, /#8 and #9 both name module app/);
+});
+
+test("AC-1232-2 checklist 6 findings 1–2: a saved body swap and a body-shaped gate comment stay hostile", unixOnly, () => {
+  const out = probe({ ...post, body: "Substituted" }, [], `
+    import { readFileSync } from "node:fs";
+    import { verifiedText, trustedText, gateComments } from ${JSON.stringify(new URL("github-records.mjs", ask).href)};
+    const record = JSON.parse(readFileSync(process.argv[2], "utf8"));
+    const trust = { owner: "acme", accounts: [] };
+    const live = { host: "github.com", slug: "acme/onrails", number: "8" };
+    const gate = gateComments([record], trust, () => true);
+    console.log(JSON.stringify([trustedText(record, trust), verifiedText(record, trust),
+      verifiedText(record, trust, live), gate.comments.length, gate.withheld.length]));
+  `);
+  assert.deepEqual([out.status, out.stdout, out.stderr], [0, "[false,false,false,0,1]\n", ""]);
+});
+
+for (const [name, options] of Object.entries({
+  "checklist 1: repository first hop is a redirect": { proof: { [path]: frame("", 301, `Location: ${api + path}\r\n`) } },
+  "wrong canonical repository": { proof: { [path]: frame({ full_name: "acme/another", owner }) } },
+  "wrong REST issue body": { proof: { [`${path}/issues/8`]: frame({ ...post, body: "Substituted" }) } },
+  "wrong REST issue node": { proof: { [`${path}/issues/8`]: frame({ ...post, node_id: "I_9" }) } },
+  "non-cloud 403": { graph: '{"message":"Forbidden"}' },
+  "cloud body with 502": { status: 502 },
+  "checklist 6 finding 2: body-shaped comment duplicates the issue identity": { notes: [{ ...post, body: "Spoofed" }] },
+  "checklist 6 finding 3: short comment list": { notes: [] },
+  "checklist 6 finding 3: duplicate comment IDs": { record: { ...post, comments: 2 }, notes: [note, note] },
+  "checklist 6 finding 3: empty timeline": { proof: { [`${timeline}1`]: frame([]) } },
+  "checklist 6 finding 3: malformed timeline": { proof: { [`${timeline}1`]: frame([{}]) } },
+  "checklist 6 finding 3: missing timeline page": { proof: { [`${timeline}1`]: frame(page, 200, link(api + timeline + "2")) } },
+  "checklist 6 finding 3: transfer on last page": { proof: { [`${timeline}1`]: frame(page, 200, link(api + timeline + "2")),
+    [`${timeline}2`]: frame([{ event: "transferred", id: 82 }]) } },
+})) test(`AC-1232-2 ${name}`, unixOnly, () => {
+  const out = open(options);
+  assert.ok(verdict(out).every((value) => value === "hostile"));
+  assert.doesNotMatch(out.stdout, /Modules:|Hidden comment|Spoofed/);
+});
+
+for (const partial of [false, true]) test(`AC-1232-3 checklist 4: ${partial ? "partial" : "clean"} GraphQL bytes match main with either statement`, unixOnly, () => {
+  const graph = JSON.stringify({ data: { nodes: [{ id: post.node_id, body: post.body, lastEditedAt: null, editor: null }, null] },
+    ...(partial ? { errors: [{ message: "Partial result" }] } : {}) });
+  const main = [{ kind: "issue", id: 8, login: "acme", trust: partial ? "hostile" : "trusted", ...(!partial && { body: post.body }) },
+    { kind: "comment", id: 81, login: "acme", trust: "hostile" }];
+  for (const contents of [liveProfile(), profile("")]) {
+    const out = open({ graph, status: 200, contents });
+    assert.deepEqual([out.status, Buffer.from(out.stdout), Buffer.from(out.stderr)],
+      [0, Buffer.from(JSON.stringify(main, null, 2) + "\n"), Buffer.alloc(0)]);
+  }
+});
+
+test("AC-1232-2 checklist 7: a committed origin/HEAD opt-in stays withheld after the remote default branch revokes it", unixOnly, () => {
   const setup = repo((work) => {
     mkdirSync(join(work, "docs"));
-    writeFileSync(join(work, "docs/profile.toml"), statement);
+    const optedIn = statement.replace("acme/app", "acme/onRails");
+    writeFileSync(join(work, "docs/profile.toml"), optedIn);
     git(work, "add", "docs/profile.toml");
     git(work, "commit", "-q", "-m", "profile");
-    git(work, "remote", "add", "origin", "https://github.com/acme/app.git");
+    git(work, "remote", "add", "origin", "https://github.com/acme/onRails.git");
     git(work, "update-ref", "refs/remotes/origin/main", "HEAD");
     git(work, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
     const committed = spawnSync("git", ["show", "origin/HEAD:docs/profile.toml"], {
       cwd: work, encoding: "utf8", env: safeEnv(),
     });
     assert.equal(committed.status, 0, committed.stderr);
-    assert.equal(committed.stdout, statement);
+    assert.equal(committed.stdout, readFileSync(join(work, "docs/profile.toml"), "utf8"));
   });
-  const out = run({}, ["--issue", "8", "--repo", "acme/app", "--json"], { gh: revokedProfileGh, setup });
-  assert.equal(out.status, 0, out.stderr);
-  assert.equal(out.stdout, JSON.stringify([
-    { kind: "issue", id: 8, login: "acme-owner", trust: "hostile" },
-    { kind: "comment", id: 81, login: "acme-owner", trust: "hostile" },
-    { kind: "comment", id: 82, login: "stranger", trust: "hostile" },
-  ], null, 2) + "\n");
+  const out = open({ contents: profile("") }, setup);
+  assert.deepEqual(verdict(out), ["hostile", "hostile"]);
 });

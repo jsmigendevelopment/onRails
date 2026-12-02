@@ -13,11 +13,11 @@ const BLANK = /^[ \t]*(?:#[^\r\n]*)?$/;
 
 const own = (record, key) => record != null && Object.hasOwn(record, key) ? record[key] : undefined;
 const normalizeRepo = (slug) => typeof slug === "string" && !/[^A-Za-z0-9_./-]/.test(slug) && repositorySlug(slug);
-const normalizeHost = (host) => typeof host === "string" && HOST.test(host) && host.toLowerCase();
+const normalizeHost = (host) => typeof host === "string" && host.length <= 253 && HOST.test(host) && host.split(".").every((label) => label.length <= 63) && host.toLowerCase();
 
 /** Match a requested { slug, host } against a canonical full_name and the host supplied by the response transport. */
 export function sameRepository(requested, response) {
-  if (response?.redirected) return false;
+  if ("redirected" in Object(response) && response.redirected !== false) return false;
   const slug = normalizeRepo(own(requested, "slug"));
   const host = normalizeHost(own(requested, "host"));
   return Boolean(slug && host && slug === normalizeRepo(own(response, "full_name")) && host === normalizeHost(own(response, "host")));

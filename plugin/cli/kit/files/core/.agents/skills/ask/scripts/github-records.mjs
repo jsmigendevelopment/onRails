@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { commandFor } from "./command-for.mjs";
-import { approvedAccounts, authorTrust, isLogin, recordTrust, verifiedCommentText } from "./trust.mjs";
+import { approvedAccounts, authorTrust, isLogin, recordTrust, verifiedCommentText, verifiedIssueText } from "./trust.mjs";
 import { githubSlug } from "./trust-live.mjs";
 
 /** Trust for live API results. The repository response supplies the owner, never the record. */
@@ -45,7 +45,9 @@ export function checkoutTrust(cwd = process.cwd()) {
 export const trustedText = (record, trust) => recordTrust(record, trust) !== "hostile";
 
 /** Like trustedText, for a record fetched from the API just now: its node ID gets it checked against GitHub's edit data. */
-export const verifiedText = (record, trust) => verifiedRecords([record], trust).has(record);
+export const verifiedText = (record, trust, liveIssue) => liveIssue
+  ? verifiedIssueText(record, trust, liveIssue)
+  : verifiedRecords([record], trust).has(record);
 
 /** The records among these, fetched from the API just now, whose text GitHub's edit data confirms. */
 export const verifiedRecords = (records, trust) => new Set(verifiedCommentText(records, trust));

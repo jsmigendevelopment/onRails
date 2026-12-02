@@ -20,6 +20,7 @@ import { basename, delimiter, dirname, isAbsolute, join, posix, relative, resolv
 import { fileURLToPath } from "node:url";
 import { settingsSetEnv } from "./trust-settings.mjs";
 import { HOST, fetchEdits, fetchIssue, ghApi, originRepo, targetRepo } from "./trust-live.mjs";
+import { issueBodyWaiver, issueIdentity } from "./trust-waiver.mjs";
 import { git, readInput, utf8Decoder } from "./trust-io.mjs";
 
 // A GitHub login: letters, digits and single inner hyphens, at most 39, or an app's "<name>[bot]".
@@ -314,9 +315,10 @@ export function recordTrust(record, trust) {
   }
 }
 
-function render(list, trust, asJson, liveEdits) {
-  const marked = list.map((i) => {
-    const verdict = itemVerdict(i, trust, liveEdits ? liveEdits.get(i.nodeId) : i.offlineEdit, Boolean(liveEdits));
+function render(list, trust, asJson, liveEdits, waived) {
+  const marked = list.map((i, index) => {
+    const edit = index === 0 && waived ? { body: i.body, edited: false } : liveEdits ? liveEdits.get(i.nodeId) : i.offlineEdit;
+    const verdict = itemVerdict(i, trust, edit, Boolean(liveEdits));
     const login = isLogin(i.login) ? i.login : null;
     return verdict === "hostile" ? { kind: i.kind, id: i.id, login, trust: verdict } : { kind: i.kind, id: i.id, login, trust: verdict, body: i.body };
   });
@@ -348,6 +350,17 @@ export function verifiedCommentText(comments, trust, host = (process.env.GH_HOST
   });
 }
 
+/** Verify a caller-held issue body, re-reading its exact identity over REST if GraphQL was refused. */
+export function verifiedIssueText(record, trust, target) {
+  if (!HOST.test(target.host)) throw new Error("invalid host");
+  const item = trustItem("comment", record);
+  const candidates = editCandidates([item], trust);
+  const proof = candidates.size && issueIdentity(record, target) ? {} : null;
+  const edits = fetchEdits(target.host, candidates, proof);
+  return itemVerdict(item, trust, item.nodeId ? edits.get(item.nodeId) : item.offlineEdit, Boolean(item.nodeId)) !== "hostile" ||
+    Boolean(proof?.refused && issueBodyWaiver(record, target, trust.owner));
+}
+
 function main(argv) {
   const flag = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const file = argv.find((a, i) => !a.startsWith("--") && !["--owner", "--repo", "--issue", "--pr"].includes(argv[i - 1]));
@@ -375,10 +388,16 @@ function main(argv) {
     return 2;
   }
   try {
-    const list = items(live ? fetchIssue(repo, issue) : JSON.parse(readInput(file)));
+    const proof = live && !argv.includes("--pr") ? {} : null;
+    const record = live ? fetchIssue(repo, issue, proof) : JSON.parse(readInput(file));
+    const list = items(record);
     const trust = { owner, accounts: approvedAccounts(process.env, process.cwd(), repo) };
-    const edits = live ? fetchEdits(repo.host, editCandidates(list, trust)) : null;
-    process.stdout.write(render(list, trust, argv.includes("--json"), edits) + "\n");
+    const target = { ...repo, number: issue };
+    const candidates = live ? editCandidates(list, trust) : null;
+    const eligible = proof?.record && candidates.has(list[0].nodeId) && issueIdentity(proof.record, target);
+    const edits = live ? fetchEdits(repo.host, candidates, eligible ? proof : null) : null;
+    const waived = proof?.refused && issueBodyWaiver(proof.record, target, owner);
+    process.stdout.write(render(list, trust, argv.includes("--json"), edits, waived) + "\n");
   } catch {
     // Parser and system errors can quote hostile input.
     process.stderr.write("trust: could not read the issue or pull request. Nothing was read.\n");
