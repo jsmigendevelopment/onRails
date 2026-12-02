@@ -28,7 +28,7 @@ test("/back resumes an uninitialized kickoff in place and keeps the existing /af
   const closure = back.split("\n").find((line) => line.includes("**Close the `/afk` section**"));
   const retro = back.split("\n").find((line) => line.startsWith("6. **Retro, after a long run.**"));
   assert.match(resume, /Resume `\/idea` at the first line its coverage map hasn't ticked/);
-  assert.match(closure, /before triage: add `Ended by \/back at <time, UTC>` to it/);
+  assert.match(closure, /before triage, but never edit `docs\/state\.md` here[^\n]*adds `Ended by \/back at <time, UTC>` to that section/); // #1133: the loop adds the line by pull request
   assert.match(retro, /already has a retro for this run\. Start it in a background sub-agent/);
 });
 

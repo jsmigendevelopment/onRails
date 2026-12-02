@@ -88,3 +88,5 @@ description: Use when the person is stepping away and wants the build loop to ke
   - stop everything this session started: `node .agents/skills/ask/scripts/procs.mjs stop mine`. Its list must say nothing is running;
   - report what is left and the machine: `node .agents/skills/ask/scripts/machine.mjs report` (free RAM next to the budget, `procs.mjs list`, and what `procs.mjs stop worktrees` would stop, which it only lists). A leftover is a finding for `/retro` (the `retro` skill), and goes in the final state;
   - write the final state with its findings to `docs/state.md`, and stop. Below Full, kit drafts wait there for the person. On Full, the retro filed them (`retro`, Routing).
+
+When the person returns, `back` closes this section: the live thread never edits `docs/state.md`, it hands the closure to the loop as a pull request and reports "Asked the loop to close /afk by PR" with the link.

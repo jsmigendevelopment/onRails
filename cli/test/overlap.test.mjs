@@ -323,3 +323,79 @@ test("a legacy --lane lane:a selector checks every claim", unixOnly, () => {
   assert.equal(r.status, 1, r.stdout || r.stderr);
   assert.match(r.stderr, /#7 and #5 both name module lists/);
 });
+
+// #1234: an issue's modules from mod: labels, each proven by the actors of its labeled events.
+const EVENTS = (n) => `repos/acme/app/issues/${n}/events?per_page=100`;
+const labelEvent = (name, login = "owner", event = "labeled") =>
+  ({ event, label: { name }, actor: login === null ? null : { login }, created_at: "2026-12-01T10:00:00Z" });
+const labelled = (n, ...names) => ({
+  [`repos/acme/app/issues/${n}`]: { ...issue(null), labels: names.map((name) => ({ name })) },
+  [EVENTS(n)]: names.map((name) => labelEvent(name)),
+});
+const unverifiable = { user: { login: "owner" }, editor: { login: "stranger" }, body: "## Goal\nShare a list." };
+
+test("AC-MOD-1: WHEN an issue has mod: labels added by a trusted account THEN overlap uses those paths, and an unverifiable body doesn't stop the check", unixOnly, () => {
+  const api = {
+    "repos/acme/app/issues/7": { ...unverifiable, labels: [{ name: "mod:features/lists" }, { name: "coord:a" }] },
+    [EVENTS(7)]: [labelEvent("coord:a", "stranger"), labelEvent("mod:features/lists", "OWNER")],
+  };
+  const r = overlap({ issues: { 5: "features/auth" }, api });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /#7 can start \(modules features\/lists\): no overlap with #5/);
+  const clash = overlap({ issues: { 5: "src/features/lists" }, api });
+  assert.equal(clash.status, 1, clash.stderr);
+  assert.match(clash.stderr, /#7 and #5 both name module features\/lists/);
+});
+
+test("AC-MOD-2: WHEN a mod: label was added by an untrusted account, or its events can't be read THEN the issue is unknown", unixOnly, async (t) => {
+  const label = "mod:features/lists";
+  const cases = {
+    "an untrusted actor": [labelEvent(label, "stranger")],
+    "a missing actor": [labelEvent(label, null)],
+    "a trusted add beside an untrusted one": [labelEvent(label, "stranger"), labelEvent(label)],
+    "a label removed after being added": [labelEvent(label), labelEvent(label, "owner", "unlabeled")],
+    "an unlabeled-then-relabeled history": [labelEvent(label), labelEvent(label, "owner", "unlabeled"), labelEvent(label)],
+    "no labeled event for the label": [labelEvent("mod:other")],
+    "a full page that may be truncated": [labelEvent(label), ...Array.from({ length: 99 }, () => ({ event: "subscribed", actor: { login: "owner" } }))],
+    "events that can't be read": { ghError: "gh: Forbidden (HTTP 403)" },
+    "an answer that isn't a list": { message: "not a list" },
+    "a mod: label with no path": null,
+  };
+  for (const [name, events] of Object.entries(cases)) {
+    await t.test(name, () => {
+      const api = events === null
+        ? { "repos/acme/app/issues/7": { ...issue("features/lists"), labels: [{ name: "mod:" }] }, [EVENTS(7)]: [labelEvent("mod:")] }
+        : { "repos/acme/app/issues/7": { ...issue("features/lists"), labels: [{ name: label }] }, [EVENTS(7)]: events };
+      const crowded = overlap({ issues: { 5: "features/auth" }, api });
+      assert.equal(crowded.status, 1, crowded.stderr);
+      assert.match(crowded.stderr, /#7 has no Modules line \(unknown\)/);
+      const alone = overlap({ inFlight: "", api });
+      assert.equal(alone.status, 0, alone.stderr);
+      assert.match(alone.stdout, /unknown modules, alone/);
+    });
+  }
+  const inFlight = overlap({ issues: { 7: "features/auth" }, api: {
+    "repos/acme/app/issues/5": { ...issue("features/auth"), labels: [{ name: label }] }, [EVENTS(5)]: [labelEvent(label, "stranger")] } });
+  assert.equal(inFlight.status, 1, inFlight.stderr);
+  assert.match(inFlight.stderr, /#5 is in flight with no Modules line \(unknown\)/);
+});
+
+test("AC-MOD-3: WHEN an issue has no mod: labels THEN overlap behaves exactly as on main", unixOnly, () => {
+  const r = overlap({ issues: { 7: "features/lists", 5: "features/auth" }, labels: { 7: ["coord:a", "model:other"] } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /#7 can start \(modules features\/lists\): no overlap with #5/);
+  assert.doesNotMatch(r.calls, /\/events/);
+  const unverified = overlap({ issues: { 5: "features/auth" }, api: { "repos/acme/app/issues/7": { ...unverifiable, body: "- **Modules:** features/lists" } } });
+  assert.equal(unverified.status, 2, "a body that can't be verified still stops the check");
+  assert.match(unverified.stderr, /issue #7 has an unverified author or editor/);
+});
+
+test("AC-MOD-4: WHEN two issues' mod: paths cover each other THEN they clash, as two Modules lines would", unixOnly, () => {
+  const r = overlap({ api: { ...labelled(7, "mod:retro/scripts/retro-gather.mjs"), ...labelled(5, "mod:retro/scripts") } });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /#7 and #5 both name module retro\/scripts\/retro-gather\.mjs \/ retro\/scripts/);
+  const line = overlap({ issues: { 5: ".agents/skills/retro/scripts/retro-gather.mjs" }, api: labelled(7, "mod:retro/scripts/retro-gather.mjs") });
+  assert.equal(line.status, 1, "a mod: path clashes with a Modules line path that holds it");
+  const apart = overlap({ api: { ...labelled(7, "mod:retro/scripts"), ...labelled(5, "mod:qa/scripts") } });
+  assert.equal(apart.status, 0, apart.stderr);
+});
