@@ -4,6 +4,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- `push-secrets.mjs` hides two more forms of a plain variable's value in echoed tool output (Python repr of a value holding both quote kinds, and a control character as `\x01`, `\u0001`, `^A` or `\^A`), and refuses a repeated `--service`, `--region` or `--project` whose last copy has no value (#675)
+
 ## [0.8.0] - 2026-12-02
 
 ### Added
@@ -21,7 +25,6 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
-- `push-secrets.mjs` hides two more forms of a plain variable's value in echoed tool output (Python repr of a value holding both quote kinds, and a control character as `\x01`, `\u0001`, `^A` or `\^A`), and refuses a repeated `--service`, `--region` or `--project` whose last copy has no value (#675)
 - `check-spec.mjs` refuses a `bar` figure whose bars use more than one unit, naming the units, and the sample `build-times` chart now keeps one unit (#1159)
 - The session-start hook says "defaults to confirm" only when `docs/profile.toml` sets `[defaults]`; a profile with only `[identity]` gets just the profile line (#1144)
 - The "no approvals on Full" check now also catches a bare "Ask before …", "ask first before …", "check with a person" and a wait for the person's answer, and three skill lines it found now say "Below Full" (#1138).
