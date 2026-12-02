@@ -1,6 +1,6 @@
 # Capture to the library
 
-A research library is one private repo that holds the person's research from every project. The person merges each library pull request. The library says where things go in `research-library.json` at its root (shape: `library.schema.json`, next to this file). Follow the manifest, not your memory of a layout.
+A research library is one private repo that holds the person's research from every project. Below Full, the person merges each library pull request. On Full, it stays open for the person and the FYI lists it. The library says where things go in `research-library.json` at its root (shape: `library.schema.json`, next to this file). Follow the manifest, not your memory of a layout.
 
 ## Write directly to the library
 
