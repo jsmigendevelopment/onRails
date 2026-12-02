@@ -91,10 +91,13 @@ function readGit(dir, args) {
   }
 }
 
-/** The first usable origin tracking tip. Verify the full ref name so a tag cannot stand in for it. */
+/** The first origin tracking ref that resolves to a commit. */
 export function gitTrackingTip(dir) {
   for (const ref of ["HEAD", "main", "master"]) {
-    const tip = readGit(dir, ["show-ref", "--verify", "--hash", `refs/remotes/origin/${ref}`]);
+    const name = `refs/remotes/origin/${ref}`;
+    // rev-parse can resolve a tag with the same name when the exact tracking ref is missing.
+    if (readGit(dir, ["show-ref", "--verify", "--hash", name]) === null) continue;
+    const tip = readGit(dir, ["rev-parse", "--verify", `${name}^{commit}`]);
     if (tip) return tip.trim();
   }
   return null;
@@ -105,10 +108,12 @@ export function gitBehind(dir, tip) {
   return count === null ? null : Number(count);
 }
 
-/** The commits on the tracking tip or HEAD in the window, as { sha, at, subject }. */
+/** The commits in the window from HEAD or, with a tip, the tracking commits absent from HEAD. */
 export function gitCommits(dir, w, tip) {
+  // With an unborn HEAD, every commit on the tracking tip is absent locally.
+  const revisions = tip ? ["--ignore-missing", tip, "^HEAD", "--"] : [];
   const out = readGit(dir, ["log", `--since=${new Date(w.from).toISOString()}`, `--until=${new Date(w.to).toISOString()}`, "--format=%H%x09%cI%x09%s",
-    ...(tip ? [tip, "--"] : [])]);
+    ...revisions]);
   if (out === null) return null; // Not a git repo, or no commits yet.
   return out.split("\n").filter(Boolean).map((line) => {
     const [sha, at, ...subject] = line.split("\t");

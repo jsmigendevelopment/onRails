@@ -1,63 +1,12 @@
 import assert from "node:assert/strict";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { findCommand } from "../src/system.mjs";
-import { execFileSync, spawnSync } from "./child.mjs";
-import { fake, put, safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { fake, put, tmp, unixOnly } from "./helpers.mjs";
+import { AFTER, BEFORE, END, IN, SKILL, START, commit, git, json, repo, run, shas } from "./retro-gather-1178-fixtures.mjs";
 
-const SKILL = fileURLToPath(new URL("../../.agents/skills/retro/", import.meta.url));
-const BEFORE = "2026-11-27T23:00:00Z";
-const START = "2026-11-28T00:00:00Z";
-const IN = "2026-11-28T12:00:00Z";
-const END = "2026-11-29T00:00:00Z";
-const AFTER = "2026-11-29T01:00:00Z";
-const WINDOW = ["--since", START, "--until", END, "--now", END];
-const PROCESS_LIMIT = 15_000;
 const LOCAL_WARNING = /^warning: .*counting local commits/im;
-
-function git(dir, args, at) {
-  return execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args], {
-    cwd: dir, encoding: "utf8", timeout: PROCESS_LIMIT, stdio: ["ignore", "pipe", "pipe"],
-    env: safeEnv({
-      GIT_CONFIG_GLOBAL: join(dir, "unused-git-config"), GIT_CONFIG_NOSYSTEM: "1",
-      GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at,
-    }),
-  }).trim();
-}
-
-function repo() {
-  const dir = tmp("onrails retro repo ");
-  git(dir, ["init", "-q", "-b", "main"]);
-  return dir;
-}
-
-function commit(dir, at, subject) {
-  git(dir, ["commit", "-q", "--allow-empty", "-m", subject], at);
-  return git(dir, ["rev-parse", "HEAD"]);
-}
-
-function run(dir, args = [], { cwd = dir, bins = [], env = {} } = {}) {
-  // Redirect as a caller can from the shell, including on runners where Node cannot write to socket-backed pipes.
-  const output = tmp("onrails retro output ");
-  const [stdout, stderr] = ["stdout", "stderr"].map((name) => join(output, name));
-  const fds = [openSync(stdout, "w"), openSync(stderr, "w")];
-  try {
-    const result = spawnSync(process.execPath, [join(SKILL, "scripts/retro-gather.mjs"), "--scope", "window", ...WINDOW, "--dir", dir, ...args], {
-      cwd, timeout: PROCESS_LIMIT, stdio: ["ignore", ...fds], env: safeEnv(env, { bins }),
-    });
-    const err = readFileSync(stderr, "utf8");
-    assert.ifError(result.error);
-    assert.equal(result.status, 0, err);
-    return { stdout: readFileSync(stdout, "utf8"), stderr: err };
-  } finally {
-    for (const fd of fds) closeSync(fd);
-  }
-}
-
-const json = (dir, args = [], options) => JSON.parse(run(dir, [...args, "--json"], options).stdout);
-const shas = (report) => report.commits.map(({ sha }) => sha);
 
 function tracking(dir) {
   const local = commit(dir, START, "local");
@@ -100,6 +49,35 @@ test("AC-1178-1: WHEN local main is behind THEN retro counts the tracking tip's 
     assert.match(out.stdout, /^commits: 1 \[git log\]$/m);
     assert.doesNotMatch(out.stdout + out.stderr, /behind by/);
   });
+});
+
+test("AC-1178-1: WHEN HEAD is two commits ahead of origin/main THEN retro counts both local commits", () => {
+  const dir = repo();
+  commit(dir, BEFORE, "origin main");
+  trackHead(dir);
+  const first = commit(dir, START, "first local commit");
+  const second = commit(dir, IN, "second local commit");
+
+  const report = json(dir);
+  assert.deepEqual(shas(report), [second, first]);
+  assert.equal(report.behind, 0);
+  assert.equal(report.quiet, false);
+});
+
+test("AC-1178-1: WHEN origin/HEAD points to a tree THEN retro uses the commit at origin/main", () => {
+  const dir = repo();
+  const local = commit(dir, START, "local commit");
+  const upstream = commit(dir, IN, "upstream commit");
+  trackHead(dir);
+  const tree = git(dir, ["rev-parse", "HEAD^{tree}"]);
+  git(dir, ["update-ref", "refs/remotes/origin/HEAD", tree]);
+  git(dir, ["reset", "--hard", "-q", local]);
+
+  const report = json(dir);
+  assert.deepEqual(shas(report), [upstream, local]);
+  assert.equal(report.behind, 1);
+  assert.deepEqual(report.warnings, []);
+  assert.match(run(dir).stdout, /^behind by 1$/m);
 });
 
 function pullList(dir, ...entries) {
@@ -184,6 +162,7 @@ printf '%s|%s|%s\\n' "$*" "$GIT_DIR" "$GIT_WORK_TREE" >> "$RETRO_CALLS"
 case "$*" in
   "remote get-url origin"|"rev-parse --git-common-dir"|"rev-parse --show-toplevel") ;;
   "show-ref --verify --hash refs/remotes/origin/HEAD"|"show-ref --verify --hash refs/remotes/origin/main"|"show-ref --verify --hash refs/remotes/origin/master") ;;
+  "rev-parse --verify refs/remotes/origin/HEAD^{commit}"|"rev-parse --verify refs/remotes/origin/main^{commit}"|"rev-parse --verify refs/remotes/origin/master^{commit}") ;;
   "rev-list --count HEAD.."*) ;;
   "log --since="*" --until="*" --format=%H%x09%cI%x09%s"*) ;;
   *) printf 'blocked: %s\\n' "$*" >> "$RETRO_CALLS"; exit 1 ;;
@@ -271,6 +250,7 @@ test("Git tags with a tracking branch's abbreviated name are ignored", () => {
   const local = commit(dir, START, "local");
   commit(dir, IN, "tagged commit");
   git(dir, ["tag", "origin/main"]);
+  git(dir, ["tag", "refs/remotes/origin/main"]);
   git(dir, ["reset", "--hard", "-q", local]);
   assert.deepEqual(shas(json(dir)), [local]);
   assert.match(run(dir).stderr, /^warning: no origin tracking ref[^\n]+\n$/);

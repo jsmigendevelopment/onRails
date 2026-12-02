@@ -106,8 +106,11 @@ export function gather(opts) {
   const prs = pullRequests(read(opts.prs ?? []), w);
   const insights = readInsights(dir, w);
   const trackingTip = opts.fetchFailed ? null : gitTrackingTip(dir);
-  const commits = gitCommits(dir, w, trackingTip) ?? [];
+  const localCommits = gitCommits(dir, w) ?? [];
   const behind = trackingTip ? gitBehind(dir, trackingTip) : null;
+  // Keep the standalone HEAD walk so the tracking tip cannot change Git's date pruning on local history.
+  const upstreamCommits = trackingTip && behind !== 0 ? gitCommits(dir, w, trackingTip) ?? [] : [];
+  const commits = [...upstreamCommits, ...localCommits];
   const recordsNotLanded = prs.merged.filter((p) => !insights.reviewedPrs.has(p.number)).length;
   const recordCounts = fromRecords(insights.records);
   const warnings = [];
