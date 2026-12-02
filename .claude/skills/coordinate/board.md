@@ -1,6 +1,6 @@
 # The board
 
-One page per project that the person can keep open instead of watching threads. `scripts/board.mjs` builds it. It needs no packages and makes no API calls.
+One page per project that the person can keep open instead of watching threads. `scripts/board.mjs` builds it. It needs no packages. Only `sync` (below) makes API calls, over REST.
 
 ## Where it lives
 
@@ -25,9 +25,15 @@ node .agents/skills/coordinate/scripts/board.mjs event started issue=12 title="N
 | `needs-you` | `notify.mjs` adds it for you when you use the `ask` skill |
 | `decision` | the coordinator, when the person answers |
 | `merged` | the coordinator, after each merge |
+| `closed` | `sync`, for a pull request closed without a merge |
+| `resolved` | `sync`, or anyone: `resolved id=<id>` clears the `needs-you` that has that id (printed when it was added) |
 | `finished` | `build`, when its run ends |
 | `failed` | the coordinator, when it parks an issue |
 | `fyi` | `notify.mjs --level fyi`, or anyone with a heads-up |
+
+## Sync
+
+`node .agents/skills/coordinate/scripts/board.mjs sync --repo <owner>/<repo>` reads the pull request and issue lists over REST (`gh api`) and adds the events a thread in another checkout never sent: `merged` for a pull request merged on GitHub (also one merged in the last day that no event knew), `closed` for one closed unmerged, and `resolved` for each `needs-you` whose linked issue or pull request is closed. It writes numbers and ids only, never a title from GitHub. Run it twice and the second run writes nothing.
 
 JSON works too: `event started '{"issue":12,"title":"Notes list"}'`. If the home folder can't be written (a cloud thread), the event is skipped. GitHub labels carry the news instead.
 

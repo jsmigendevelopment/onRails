@@ -8,13 +8,17 @@
 // The profile can move it: [board] dir = "<folder>" (for example a Google Drive folder).
 //
 //   node board.mjs event <type> key=value ...      or   node board.mjs event <type> '<json>'
-//       types: started pr-opened review needs-you decision merged finished fyi failed
-//       keys (all optional): issue, pr, title, link, thread, level (blocker|decision), verdict, note
+//       types: started pr-opened review needs-you decision merged closed resolved finished fyi failed
+//       keys (all optional): issue, pr, title, link, thread, level (blocker|decision), verdict, note, id
+//       a needs-you event gets an id (printed); `event resolved id=<id>` clears it, even with no issue or PR
 //   node board.mjs render [--github <file>]... [--print]
 //       writes <project>.md from the events plus the JSON the coordinator already fetched
 //       (gh issue list / gh pr list --json ...). It makes no API calls of its own.
 //       --print only prints: it writes no file. A write refuses a destination inside the checkout.
 //       A --github file that is missing or not valid JSON is skipped, and the last snapshot is used instead.
+//   node board.mjs sync --repo <owner>/<repo>
+//       reads the PR and issue lists over REST (gh api), appends merged, closed and resolved events (idempotent);
+//       --prs-file and --issues-file read saved lists instead, for tests
 //   node board.mjs rows [--github <file>]...       the same board as JSON rows for a Google Sheet
 //   node board.mjs sheet-setup [--sheet-id N] [--tabs a,b] [--create-all]
 //       prints the one-time Sheets batchUpdate requests that create and format this project's tab
@@ -26,9 +30,10 @@ import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpat
 import { homedir, hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
+import { askId, planSync } from "./board-sync.mjs";
 import { findOrphans, issueFromBranch } from "./orphans.mjs";
 
-const TYPES = ["started", "pr-opened", "review", "needs-you", "decision", "merged", "finished", "fyi", "failed"];
+const TYPES = ["started", "pr-opened", "review", "needs-you", "decision", "merged", "closed", "resolved", "finished", "fyi", "failed"];
 // ~/.onrails, or ~/.ai-dev-workflow (its name before the rename to onRails) while only that one exists.
 const NEW_HOME = join(homedir(), ".onrails"), OLD_HOME = join(homedir(), ".ai-dev-workflow");
 const HOME_DIR = !existsSync(NEW_HOME) && existsSync(OLD_HOME) ? OLD_HOME : NEW_HOME;
@@ -95,8 +100,9 @@ function addEvent(type, rest) {
   for (const k of ["issue", "pr"]) if (fields[k] !== undefined) fields[k] = Number(String(fields[k]).replace("#", "")) || undefined;
   const entry = { ts: now().toISOString(), type, host: hostname(), thread: process.env.ONRAILS_THREAD || process.env.ADW_THREAD || undefined, ...fields };
   mkdirSync(BOARD_DIR, { recursive: true });
+  if (type === "needs-you") entry.id = askId(entry);
   appendFileSync(EVENTS, JSON.stringify(entry) + "\n"); // one small append per event: safe across threads
-  console.log(JSON.stringify({ ok: true, file: EVENTS }));
+  console.log(JSON.stringify({ ok: true, file: EVENTS, id: entry.id }));
 }
 
 function readEvents() {
@@ -157,10 +163,11 @@ function build(events, snap) {
   const fyi = [];
   const prToIssue = new Map();
   const base = repoUrl();
+  const askKeys = new Map(); // needs-you id -> item key, so a `resolved` event finds its item
   const keyOf = (e) => {
     if (e.issue && e.pr) prToIssue.set(e.pr, e.issue);
     const issue = e.issue || (e.pr && prToIssue.get(e.pr));
-    return issue ? `i${issue}` : e.pr ? `p${e.pr}` : e.title ? `t${e.title}` : null;
+    return issue ? `i${issue}` : e.pr ? `p${e.pr}` : e.title ? `t${e.title}` : e.type === "needs-you" ? `n${askId(e)}` : null;
   };
   const item = (k, e) => {
     if (!items.has(k)) items.set(k, { key: k });
@@ -174,6 +181,11 @@ function build(events, snap) {
   };
 
   for (const e of events) {
+    if (e.type === "resolved") { // clears only the ask it names, so a newer ask on the same item stays
+      const asked = items.get(askKeys.get(e.id));
+      if (asked?.askId === e.id) asked.ask = null;
+      continue;
+    }
     const k = keyOf(e);
     if (e.type === "fyi" || !k) { // a heads-up, or an event about no issue (e.g. "the queue is empty")
       fyi.push({ ts: e.ts, title: e.title || e.type, note: e.note, link: e.link, thread: e.thread });
@@ -185,10 +197,11 @@ function build(events, snap) {
       case "started": if (it.stage !== "build") it.since = e.ts; it.stage = "build"; break;
       case "pr-opened": it.stage = "review"; it.reviewSince = e.ts; if (e.link) it.prLink = e.link; break;
       case "review": if (it.stage !== "merged") it.stage = "review"; it.reviewSince ??= e.ts; it.verdict = e.verdict || e.note; break;
-      case "needs-you": it.ask = e.level === "blocker" ? "blocker" : "decision"; it.askAt = e.ts; it.askTitle = e.title; it.askNote = e.note; it.askLink = e.link; break;
+      case "needs-you": it.ask = e.level === "blocker" ? "blocker" : "decision"; it.askAt = e.ts; it.askTitle = e.title; it.askNote = e.note; it.askLink = e.link; it.askId = askId(e); askKeys.set(it.askId, k); break;
       case "decision": it.ask = null; fyi.push({ ts: e.ts, title: `Decided: ${e.title || it.askTitle || it.title || k}`, note: e.note, link: e.link }); break;
       case "merged": it.stage = "merged"; it.doneAt = e.ts; it.ask = null; break;
       case "finished": if (it.stage === "build" || !it.stage) { it.stage = "done"; it.doneAt = e.ts; } it.note = e.note || it.note; break;
+      case "closed": it.stage = "closed"; it.doneAt = e.ts; break;
       case "failed": it.stage = "failed"; it.doneAt = e.ts; it.note = e.note; break;
     }
   }
@@ -452,6 +465,12 @@ function sheetSetup() {
   console.log(JSON.stringify({ sheetId, tab: tabName(), allProjectsSheetId: allId, tabs, requests }, null, 2));
 }
 
+function sync() { // the events that bring the board in line with GitHub (board-sync.mjs)
+  const append = (text) => { mkdirSync(BOARD_DIR, { recursive: true }); appendFileSync(EVENTS, text); };
+  const written = planSync({ repo: flag("--repo"), prsFile: flag("--prs-file"), issuesFile: flag("--issues-file"), sections: build(readEvents(), { issues: null, prs: null, merged: [] }), trust: checkoutTrust(ROOT), now: now(), append });
+  console.log(JSON.stringify({ ok: true, written: written.map(({ type, pr, id }) => ({ type, pr, id })) }));
+}
+
 // ---------- main ----------
 
 try {
@@ -469,9 +488,10 @@ try {
     const snap = readSnapshot(flags("--github"), true);
     console.log(JSON.stringify(rows(build(readEvents(), snap), snap), null, 2));
   } else if (cmd === "sheet-setup") sheetSetup();
+  else if (cmd === "sync") sync();
   else if (cmd === "path") console.log(JSON.stringify({ board: BOARD, events: EVENTS, snapshot: SNAPSHOT, sheet: setting("board", "sheet") || null }));
   else {
-    console.log("Usage: board.mjs event <type> key=value ... | render [--github <file>]... [--print] | rows [--github <file>]... | sheet-setup [--sheet-id N] [--tabs a,b] [--create-all] | path");
+    console.log("Usage: board.mjs event <type> key=value ... | render [--github <file>]... [--print] | sync --repo <owner>/<repo> | rows [--github <file>]... | sheet-setup [--sheet-id N] [--tabs a,b] [--create-all] | path");
     console.log(`Types: ${TYPES.join(", ")}`);
   }
 } catch (e) {
