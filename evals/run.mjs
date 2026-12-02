@@ -7,7 +7,7 @@ import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFile
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { HELP, parseArgs, withLimits } from "./lib/args.mjs";
+import { HELP, checkConfigDir, parseArgs, withLimits } from "./lib/args.mjs";
 import { claudeArgs, claudeEnv, runClaude } from "./lib/claude.mjs";
 import { git, listFiles, readText } from "./lib/fixture.mjs";
 import { appendResults, armsOf, passed, resultsName, summary, totals, verdict, verdictOverRuns } from "./lib/report.mjs";
@@ -99,7 +99,7 @@ async function runArm(scenario, arm, cliOpts, tmp) {
   const before = new Set(listFiles(repoDir));
   const run = await runClaude({
     bin: opts.claude, cwd: repoDir, prompt: scenario.prompt, timeoutSec: opts.timeoutSec, followUps: scenario.followUps,
-    args: claudeArgs({ ...opts, tools: scenario.tools, streamInput: scenario.followUps.length > 0 }), env: claudeEnv(process.env, { home }),
+    args: claudeArgs({ ...opts, tools: scenario.tools, streamInput: scenario.followUps.length > 0 }), env: claudeEnv(process.env, { configDir: opts.configDir }),
   });
   const events = parseStream(run.stdout);
   const t = summarize(events, repoDir);
@@ -173,7 +173,13 @@ function dryRun(scenarios, opts, version) {
     for (const arm of ["with", "without"]) console.log(`  ${s.name} [${arm}]: ${s.checks.length} check(s): ${s.checks.map((c) => c.id).join(", ")}`);
   }
   console.log(`Results would go to ${join(opts.resultsDir, resultsName(new Date().toISOString().slice(0, 10), opts.model, version))}.json`);
-  console.log(process.env.ANTHROPIC_API_KEY ? "Auth: ANTHROPIC_API_KEY, with a clean temp HOME per run." : "Auth: no ANTHROPIC_API_KEY, so your own Claude Code login.");
+}
+
+// Evals run on subscription logins only (#1348): a key in the shell is never passed on, and the run says so.
+function printAuth(opts) {
+  if (process.env.ANTHROPIC_API_KEY) console.log("ANTHROPIC_API_KEY is set and ignored: evals use subscription logins only.");
+  console.log(opts.configDir ? `Auth: subscription login from ${opts.configDir}, no personal files`
+    : "Auth: your own Claude Code login. It counts against your plan's limits, and your personal CLAUDE.md and skills may load into both arms; --config-dir gives clean numbers.");
 }
 
 async function main(argv) {
@@ -181,6 +187,11 @@ async function main(argv) {
   if (opts.error) throw new UsageError(opts.error);
   if (opts.help) return console.log(HELP), 0;
   opts.claude ??= "claude";
+  if (opts.configDir !== undefined) {
+    const config = checkConfigDir(opts.configDir);
+    if (config.error) throw new UsageError(config.error);
+    opts.configDir = config.dir;
+  }
   opts.resultsDir = resolve(opts.resultsDir ?? join(EVALS, "results"));
   const { scenarios, optedOut } = await loadScenarios(resolve(opts.scenariosDir ?? join(EVALS, "scenarios")), opts.scenario);
   if (optedOut.length) console.log(`Opt-in, not in this run: ${optedOut.join(", ")}. Name them with --scenario.`);
@@ -190,8 +201,8 @@ async function main(argv) {
     throw new UsageError(`${plannedRuns(scenarios, opts)} runs planned, above --max-runs ${opts.maxRuns}${fewer}`);
   }
   const version = kitVersion(opts);
-  if (opts.dryRun) return dryRun(scenarios, opts, version), 0;
-  if (!process.env.ANTHROPIC_API_KEY) console.log("No ANTHROPIC_API_KEY: using your own Claude Code login. It counts against your plan's limits.");
+  if (opts.dryRun) return dryRun(scenarios, opts, version), printAuth(opts), 0;
+  printAuth(opts);
 
   const startedAt = new Date().toISOString();
   const results = [];
@@ -205,7 +216,7 @@ async function main(argv) {
     startedAt, finishedAt: new Date().toISOString(), model: opts.model, kitVersion: version, claudeCodeVersion,
     limits: { maxTurns: opts.maxTurns, timeoutSec: opts.timeoutSec, maxBudgetUsd: opts.maxBudgetUsd, maxRuns: opts.maxRuns },
     ...(opts.repeat > 1 ? { repeat: opts.repeat } : {}),
-    auth: process.env.ANTHROPIC_API_KEY ? "api-key" : "login",
+    auth: opts.configDir ? "login-clean" : "login",
     scenarios: results, optedOut, totals: totals(results), exitCode,
   };
   const name = resultsName(startedAt.slice(0, 10), opts.model, version);

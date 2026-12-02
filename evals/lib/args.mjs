@@ -1,4 +1,7 @@
 // Command-line flags for evals/run.mjs.
+import { readdirSync, realpathSync } from "node:fs";
+import { resolve } from "node:path";
+
 export const DEFAULTS = {
   model: "claude-haiku-5-5",
   maxTurns: 12,
@@ -28,6 +31,8 @@ Runs each scenario twice, with the onRails kit installed and without, and compar
   --results-dir <dir>    where results go (default: evals/results)
   --scenarios-dir <dir>  where scenarios live (default: evals/scenarios)
   --claude <path>        the claude binary (default: claude on PATH)
+  --config-dir <dir>     a Claude Code config folder signed in with your subscription that holds nothing personal,
+                         for clean numbers ("Clean run" in evals/README.md)
   --keep                 keep the temp folders, and print where they are
 
 Exit: 0 every scenario passed, 1 a "with" check failed or a scenario showed no difference (a guard scenario may), 2 a usage error.
@@ -38,7 +43,7 @@ const NUMBER = { "--max-turns": "maxTurns", "--timeout": "timeoutSec", "--max-bu
 // Whole numbers from 1 to the max: flag -> [option, max].
 const INTEGER = { "--repeat": ["repeat", MAX_REPEAT] };
 const STRING = { "--scenario": "scenario", "--model": "model", "--summary": "summary", "--results-dir": "resultsDir",
-  "--scenarios-dir": "scenariosDir", "--claude": "claude" };
+  "--scenarios-dir": "scenariosDir", "--claude": "claude", "--config-dir": "configDir" };
 const BOOL = { "--dry-run": "dryRun", "--keep": "keep", "--help": "help", "-h": "help" };
 
 // The limits a scenario may set for itself, in its checks.mjs: `export const limits = { maxTurns: 40 }`.
@@ -80,4 +85,23 @@ export function parseArgs(argv) {
   if (!/^[A-Za-z0-9._-]+$/.test(opts.model)) return { error: `--model "${opts.model}" doesn't look like a model id` };
   if (opts.maxRuns > HARD_CAP) return { error: `--max-runs ${opts.maxRuns} is above the hard cap of ${HARD_CAP}` };
   return opts;
+}
+
+// What would load into both arms from a config folder: personal rules, skills, agents and commands (#1348).
+const PERSONAL = ["claude.md", "skills", "agents", "commands"];
+
+/** Checks a --config-dir folder. Returns { dir } with its real path, or { error }. Fails closed: a folder it can't
+ * list, or one holding a personal entry in any letter case, is refused. A link is followed and its target checked. */
+export function checkConfigDir(dir) {
+  let real;
+  let names;
+  try {
+    real = realpathSync(resolve(dir));
+    names = readdirSync(real);
+  } catch (error) {
+    return { error: `--config-dir ${dir} can't be listed (${error.code ?? error.message}). Make the folder and sign in once: CLAUDE_CONFIG_DIR=<dir> claude` };
+  }
+  const found = names.filter((n) => PERSONAL.includes(n.toLowerCase()));
+  if (found.length) return { error: `--config-dir ${dir} holds ${found.join(", ")}, which would load into both arms. Use a folder that holds only the login.` };
+  return { dir: real };
 }

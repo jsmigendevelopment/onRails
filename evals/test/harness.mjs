@@ -23,7 +23,7 @@ after(() => {
 });
 
 /** A temp bin folder holding the fake as `claude`, plus its plan. Returns a runner. */
-export function setup(plan) {
+export function setup(plan, extraEnv = {}) {
   const root = mkdtempSync(join(tmpdir(), "evals-test-"));
   made.push(root);
   const bin = join(root, "bin");
@@ -32,9 +32,11 @@ export function setup(plan) {
   chmodSync(join(bin, "claude"), 0o755);
   writeFileSync(join(bin, "plan.json"), JSON.stringify(plan));
   const results = join(root, "results");
+  const noLogin = join(root, "no-login");
+  mkdirSync(noLogin);
   const run = (...args) => {
-    // A fake key, so even a real claude found by mistake would fail to sign in rather than spend.
-    const env = { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, ANTHROPIC_API_KEY: "sk-ant-fake-for-tests" };
+    // An empty config folder, so even a real claude found by mistake has no login and can't spend (#1348).
+    const env = { ...process.env, ...extraEnv, PATH: `${bin}${delimiter}${process.env.PATH}`, CLAUDE_CONFIG_DIR: noLogin };
     return spawnSync(process.execPath, [RUN, "--results-dir", results, ...args], { encoding: "utf8", env, timeout: 120_000 });
   };
   const resultsFile = () => {
@@ -46,8 +48,8 @@ export function setup(plan) {
 }
 
 /** setup, with its temp folder removed as soon as the test ends, not the file. The tests that loop over many runs use it. */
-export function cleanSetup(t, plan) {
-  const s = setup(plan);
+export function cleanSetup(t, plan, extraEnv) {
+  const s = setup(plan, extraEnv);
   t.after(() => rmSync(s.root, { recursive: true, force: true }));
   return s;
 }

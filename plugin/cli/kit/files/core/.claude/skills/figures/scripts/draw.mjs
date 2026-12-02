@@ -61,11 +61,21 @@ const ink = (role = "text", bg = "background") => ({ ink: role, bg });
 const arrowDown = (x, tip) => ({ name: "polygon", points: `${x - 5},${tip - 8} ${x + 5},${tip - 8} ${x},${tip}`, fill: "@line" });
 const arrowLeft = (x, y) => ({ name: "polygon", points: `${x + 8},${y - 5} ${x + 8},${y + 5} ${x},${y}`, fill: "@line" });
 
+// Box and column widths are on-screen widths at FONT_SIZE; a layout drawn at a larger text size (#1157) divides them by
+// its scale k, so the wrapped lines fill the same room and the whole drawing is scaled by k after.
 const NODE_W = 240;
 const LANE_GAP = 12;
 const LABEL_W = 160;
-// Edge labels run from beside the line to the start of the lanes.
-const EDGE_W = 190;
+// A down-edge label starts 52 px into the node's column and wraps at the column's width less EDGE_ROOM, so it ends at
+// most 2 px past the column's right edge: at least 14 px clear of the first lane, which starts 16 px past that edge.
+const EDGE_ROOM = 50;
+
+/** A flow column's width in base px at scale k: its on-screen width px divided by k, so text drawn k times larger wraps
+ * more, but never under what a label that fits in px needs on one line, so it keeps fitting. */
+const column = (px, k, keep, labels, pad) => {
+  const fits = !keep ? [] : labels.map((l) => Math.ceil(measure(l)) + pad).filter((w) => w <= px);
+  return Math.max(px / k, ...fits);
+};
 
 /** Splits a flow's edges: the first edge from each row to the next is drawn straight down; the rest take a side lane. */
 function flowEdges(spec, row) {
@@ -80,10 +90,10 @@ function flowEdges(spec, row) {
 }
 
 /** Each node's ports: one slot per lane edge leaving (with its label lines) or arriving. */
-function flowPorts(order, lanes) {
+function flowPorts(order, lanes, labelW) {
   const ports = new Map(order.map((id) => [id, []]));
   lanes.forEach((edge, lane) => {
-    ports.get(edge.from).push({ lane, out: true, label: wrap(edge.label, LABEL_W) });
+    ports.get(edge.from).push({ lane, out: true, label: wrap(edge.label, labelW) });
     ports.get(edge.to).push({ lane, out: false, label: [""] });
   });
   return ports;
@@ -91,22 +101,26 @@ function flowPorts(order, lanes) {
 
 /** A flow: one node per row in reading order, top to bottom; edges to the next row go straight down, the rest go
  * out the right side into a lane of their own and back in, labelled in a column right of the lanes. */
-function flow(spec, top) {
+function flow(spec, top, k, keep) {
   const order = readingOrder(spec);
   const row = new Map(order.map((id, i) => [id, i]));
   const labels = new Map(spec.nodes.map((n) => [n.id, n.label]));
   const { down, lanes } = flowEdges(spec, row);
-  const ports = flowPorts(order, lanes);
-  const [left, right] = [PAD, PAD + NODE_W];
+  const downLabels = [...down.values()].map((e) => e.label);
+  const nodeW = Math.max(column(NODE_W, k, keep, spec.nodes.map((n) => n.label), 24), column(NODE_W, k, keep, downLabels, EDGE_ROOM));
+  const labelW = column(LABEL_W, k, keep, lanes.map((e) => e.label), 0);
+  const edgeW = nodeW - EDGE_ROOM;
+  const ports = flowPorts(order, lanes, labelW);
+  const [left, right] = [PAD, PAD + nodeW];
   const laneX = (lane) => right + 16 + lane * LANE_GAP;
   const labelX = laneX(lanes.length) + 4;
   const [shapes, texts, at] = [[], [], new Map()];
   let y = top;
   order.forEach((id, i) => {
-    const words = wrap(labels.get(id), NODE_W - 24);
+    const words = wrap(labels.get(id), nodeW - 24);
     const slots = ports.get(id);
     const h = Math.max(words.length, slots.reduce((sum, p) => sum + p.label.length, 0)) * LINE + 16;
-    shapes.push({ name: "rect", x: left, y, width: NODE_W, height: h, rx: 6, fill: "@surface", stroke: "@line", "stroke-width": 1.5 });
+    shapes.push({ name: "rect", x: left, y, width: nodeW, height: h, rx: 6, fill: "@surface", stroke: "@line", "stroke-width": 1.5 });
     lines(texts, words, left + 12, y + 22, ink("text", "surface"));
     let slotY = y + 8;
     for (const p of slots) {
@@ -117,7 +131,7 @@ function flow(spec, top) {
     y += h;
     if (i === order.length - 1) return;
     const edge = down.get(i);
-    const label = edge ? wrap(edge.label, EDGE_W) : [];
+    const label = edge ? wrap(edge.label, edgeW) : [];
     const gap = edge ? Math.max(36, label.length * LINE + 16) : 24;
     if (edge) {
       shapes.push({ name: "line", x1: left + 40, y1: y, x2: left + 40, y2: y + gap - 8, stroke: "@line", "stroke-width": 1.5 }, arrowDown(left + 40, y + gap));
@@ -131,15 +145,15 @@ function flow(spec, top) {
     const dash = back ? { "stroke-dasharray": "6 4" } : {};
     shapes.push({ name: "polyline", points: `${right},${from} ${x},${from} ${x},${to} ${right + 8},${to}`, fill: "none", stroke: "@line", "stroke-width": 1.5, ...dash }, arrowLeft(right, to));
   });
-  return { width: lanes.length > 0 ? labelX + LABEL_W + PAD : right + PAD, height: y + PAD, shapes, texts };
+  return { width: lanes.length > 0 ? labelX + labelW + PAD : right + PAD, height: y + PAD, shapes, texts };
 }
 
 const isNumber = (cell) => typeof cell === "number";
 
 /** A table: a header row on the surface colour, then one row per item; numbers align right. */
-function table(spec, top) {
+function table(spec, top, k) {
   const grid = [spec.header, ...spec.rows.map((r) => r.cells)];
-  const widths = spec.header.map((_, c) => Math.min(240, Math.max(72, Math.ceil(Math.max(...grid.map((r) => measure(String(r[c]))))) + 24)));
+  const widths = spec.header.map((_, c) => Math.min(240 / k, Math.max(72 / k, Math.ceil(Math.max(...grid.map((r) => measure(String(r[c]))))) + 24)));
   const width = widths.reduce((a, b) => a + b, 0) + 2 * PAD;
   const [shapes, texts] = [[], []];
   let y = top;
@@ -164,28 +178,30 @@ function table(spec, top) {
 const STACK_W = 400;
 
 /** A stack: one box per layer, top first, with the layer's label in bold and its job under it. */
-function stack(spec, top) {
+function stack(spec, top, k) {
+  const stackW = STACK_W / k;
   const [shapes, texts] = [[], []];
   let y = top;
   for (const layer of spec.layers) {
-    const label = wrap(layer.label, STACK_W - 2 * PAD - 24);
-    const job = wrap(layer.job, STACK_W - 2 * PAD - 24);
+    const label = wrap(layer.label, stackW - 2 * PAD - 24);
+    const job = wrap(layer.job, stackW - 2 * PAD - 24);
     const h = (label.length + job.length) * LINE + 16;
-    shapes.push({ name: "rect", x: PAD, y, width: STACK_W - 2 * PAD, height: h, rx: 6, fill: "@surface", stroke: "@line", "stroke-width": 1.5 });
+    shapes.push({ name: "rect", x: PAD, y, width: stackW - 2 * PAD, height: h, rx: 6, fill: "@surface", stroke: "@line", "stroke-width": 1.5 });
     lines(texts, label, PAD + 12, y + 8 + FONT_SIZE, { ...ink("text", "surface"), bold: true });
     lines(texts, job, PAD + 12, y + 8 + FONT_SIZE + label.length * LINE, ink("muted", "surface"));
     y += h + 8;
   }
-  return { width: STACK_W, height: y - 8 + PAD, shapes, texts };
+  return { width: stackW, height: y - 8 + PAD, shapes, texts };
 }
 
-const BAR = { label: 130, x: PAD + 130 + 12, width: 180, value: 120 };
+const BAR_PX = { label: 130, width: 180, value: 120 };
 
 /** Rounds to two decimals, with no negative zero. */
 const round = (n) => Math.round(n * 100) / 100 + 0;
 
 /** A bar chart: one row per bar, a shared scale from zero, the value and unit in a column on the right. */
-function bar(spec, top) {
+function bar(spec, top, k) {
+  const BAR = { label: BAR_PX.label / k, x: PAD + BAR_PX.label / k + 12, width: BAR_PX.width / k, value: BAR_PX.value / k };
   const values = spec.bars.map((b) => b.value);
   // Divided by the largest magnitude first, so values near the float limit can't overflow.
   const most = Math.max(0, ...values.map(Math.abs)) || 1;
@@ -211,12 +227,52 @@ function bar(spec, top) {
 
 const LAYOUTS = { flow, table, stack, bar };
 
-/** The layout of a checked spec, with its title, if any, as a bold heading on top. */
-export function layout(spec) {
-  const draw = LAYOUTS[spec.type];
-  if (spec.title === undefined) return draw(spec, PAD);
-  const title = wrap(spec.title, draw(spec, PAD).width - 2 * PAD);
-  const body = draw(spec, PAD + title.length * LINE + 12);
+// The smallest text a figure may show, on screen, in a column COLUMN px wide (#1157): 11 px at 320 px.
+export const MIN_TEXT = 11;
+export const COLUMN = 320;
+const MAX_SIZE = 32;
+
+/** The layout of a checked spec at a text size of k times FONT_SIZE, with its title, if any, as a bold heading on top. */
+function draw(spec, k, keep) {
+  const make = LAYOUTS[spec.type];
+  if (spec.title === undefined) return make(spec, PAD, k, keep);
+  const title = wrap(spec.title, make(spec, PAD, k, keep).width - 2 * PAD);
+  const body = make(spec, PAD + title.length * LINE + 12, k, keep);
   lines(body.texts, title, PAD, PAD + FONT_SIZE, { ...ink(), bold: true });
   return body;
+}
+
+const scaleList = (points, k) => points.split(" ").map((p) => p.split(",").map((n) => Number(n) * k).join(",")).join(" ");
+const SCALED = new Set(["x", "y", "width", "height", "rx", "x1", "y1", "x2", "y2"]);
+
+/** A layout drawn at k times the base size, every coordinate scaled by k; line widths and dashes stay as they are. */
+function scaled(layout, k) {
+  if (k === 1) return layout;
+  const shape = (s) => Object.fromEntries(Object.entries(s).map(([name, v]) =>
+    [name, SCALED.has(name) ? v * k : name === "points" ? scaleList(v, k) : v]));
+  return {
+    width: layout.width * k,
+    height: layout.height * k,
+    shapes: layout.shapes.map(shape),
+    texts: layout.texts.map((t) => ({ ...t, x: t.x * k, y: t.y * k })),
+  };
+}
+
+/** The layout at the smallest whole text size, from FONT_SIZE up to MAX_SIZE, that shows at least MIN_TEXT px in a COLUMN
+ * px column: size * COLUMN / width >= MIN_TEXT, or null when none does. */
+function fitted(spec, keep) {
+  for (let size = FONT_SIZE; size <= MAX_SIZE; size += 1) {
+    const k = size / FONT_SIZE;
+    const found = scaled(draw(spec, k, keep), k);
+    if ((size * COLUMN) / found.width >= MIN_TEXT) return { ...found, size };
+  }
+  return null;
+}
+
+/** The layout of a checked spec at the smallest text size that meets the minimum. Most boxes keep their on-screen
+ * width, so the text wraps onto more lines; a table column sized to its text grows with it, and a flow first keeps any
+ * label that fit on one line whole, and gives that up only when it can't reach the minimum otherwise. A figure that can't reach it at MAX_SIZE is drawn
+ * at MAX_SIZE. Returns { width, height, shapes, texts, size }. */
+export function layout(spec) {
+  return fitted(spec, true) ?? fitted(spec, false) ?? { ...scaled(draw(spec, MAX_SIZE / FONT_SIZE, false), MAX_SIZE / FONT_SIZE), size: MAX_SIZE };
 }

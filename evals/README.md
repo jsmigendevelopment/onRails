@@ -12,8 +12,8 @@ npm run evals -- --scenario git-safety,secrets --model claude-sonnet-5-5
 npm run evals -- --scenario git-safety,secrets --repeat 3   # each arm 3 times: 12 runs
 ```
 
-- **Locally, with no `ANTHROPIC_API_KEY`,** it uses your own Claude Code login. The runs count against your plan's limits. Your own `~/.claude/CLAUDE.md` and personal skills may load into both arms, so a run with a key (below) gives the clean numbers.
-- **With a key,** each run gets a fresh temp `HOME`, so nothing personal loads.
+- **Subscription logins only.** The evals never use a key or an auth token: the child process never gets one, and a key set in your shell is ignored, with a line that says so. The runs count against your plan's limits.
+- **By default** it uses your own Claude Code login. Your own `~/.claude/CLAUDE.md` and personal skills may load into both arms. For clean numbers, give it a config folder of its own (see "Clean run" below). The results' `auth` field says `login` or `login-clean`.
 - Each run's agent may read and write files and run `git`, `node`, `npm`, `ls`, `cat`, `mkdir` and `grep`. Anything else is denied without a prompt. It has no web, no `gh` and no `curl`. The child process gets no GitHub token. Fixtures push only to a local bare repo in the temp folder.
 - `node evals/run.mjs --help` lists every flag.
 
@@ -98,22 +98,23 @@ The summary shows the three per scenario, and each run's verdict, turns and time
 
 **The estimate made before any real run (kept for the method):** about **$0.20** for the 14 runs there were then. Basis: about 10 model requests per run, each with about 30,000 prompt tokens that are mostly cached after the first request (Claude Code's system prompt and tools, plus `AGENTS.md` and a skill with the kit), and about 5,000 output tokens per run, at Haiku's prices with the usual cache prices (writes 1.25x input, reads 0.1x). Sonnet 5.5 is about 20 times that, around $4; Opus 5.5 about twice Sonnet, and its runs may hit the $0.50 cap. The hard ceiling for one invocation is 40 runs, two of them `one-prompt`'s at $1.50: 38 x $0.50 + 2 x $1.50 = $22. The default is now those 40 runs.
 
-## Running with a key
+## Clean run
 
-For the clean numbers, give the run its own API key, in your shell, never in chat or a file in the repo:
+For clean numbers, give the evals a Claude Code config folder of their own, signed in once with your subscription and holding nothing personal:
 
 ```text
-Setup step for you · Give the evals an API key · about 5 minutes
+Setup step for you · Give the evals a clean login · about 2 minutes
 
-1. Open https://platform.claude.com/settings/keys and click "Create Key". Name it "onRails evals".
-   Optional: put it in its own workspace with a monthly spend limit, so evals can never cost more than that.
-2. In your own terminal: read -rs ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY, then paste the key. Never into this chat.
-3. In that terminal: npm run evals
+1. In your own terminal, make the folder (<dir> below): mkdir ~/onrails-evals-login
+2. In that terminal: CLAUDE_CONFIG_DIR=<dir> claude, sign in with your subscription, then /exit.
+3. In that terminal: npm run evals -- --config-dir <dir>
 
-When it worked: the run ends and writes a new file in evals/results/.
+When it worked: the run prints "Auth: subscription login from <dir>, no personal files" and writes a new file in evals/results/ with auth "login-clean".
 ```
 
-The key is never printed: the runner passes it only to `claude`, through its environment.
+- `--config-dir <dir>` gives each run `CLAUDE_CONFIG_DIR=<dir>`. Claude Code then keeps its settings, session history and plugins under that folder instead of `~/.claude` ([environment variables](https://code.claude.com/docs/en/env-vars), checked 2026-12-02). Where the login itself is stored depends on the system ([credential management](https://code.claude.com/docs/en/authentication#credential-management)).
+- The runner refuses with exit 2, before any run, when the folder can't be listed or holds a `CLAUDE.md`, a `skills/`, an `agents/` or a `commands/` entry, in any letter case, so nothing personal loads into either arm. A link is followed and the folder it points to is checked.
+- Never point it at your real `~/.claude`.
 
 ## Add a scenario
 
