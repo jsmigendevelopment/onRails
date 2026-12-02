@@ -12,6 +12,7 @@
 //   cannot-run (<why>)             the file it imports is missing on the base, or it failed with anything but an
 //                                  assertion, or it is skipped or todo: red here only means "not written yet"
 //   not run (vitest: ...)          a Vitest test of a stack pack: it needs the pack's install and its own runner
+// Added or changed Go test files are read for AC IDs. They produce cannot-run rows without starting Go.
 // The worktree is removed when the script ends, also after a failure or a signal (SIGINT, SIGTERM or SIGHUP kill the
 // running test, clean up, print no table and exit 130, 143 or 129). It removes only the folder it made.
 // It writes only under TMPDIR, which it requires: unset, empty, `/`, a missing folder or a folder whose real path is the
@@ -22,6 +23,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative } from "node:path";
+import { GO_TEST_FILE, MAX_GO_BYTES, goRows } from "./red-on-main-go.mjs";
 import { NOT_RUN, TEST_FILE, plan, report } from "./red-on-main-plan.mjs";
 import { GREEN, parseTap, verdict } from "./red-on-main-tap.mjs";
 
@@ -40,9 +42,9 @@ class Fail extends Error {}
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !UNSAFE_ENV.test(name)));
 
 /** git with no hooks and no file-system monitor; stdout, or null when it exits non-zero (`last` holds why). */
-function git(args, { cwd, buffer = false } = {}) {
+function git(args, { cwd, buffer = false, maxBuffer = 256 * 1024 * 1024 } = {}) {
   const r = spawnSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], {
-    cwd, encoding: buffer ? "buffer" : "utf8", env: cleanEnv(), maxBuffer: 256 * 1024 * 1024,
+    cwd, encoding: buffer ? "buffer" : "utf8", env: cleanEnv(), maxBuffer,
   });
   git.last = String(r.stderr || r.error?.message || `exit ${r.status}`).trim();
   return r.status === 0 ? r.stdout : null;
@@ -74,10 +76,21 @@ const commitOf = (ref, cwd) => mustGit(["rev-parse", "--verify", "--quiet", `${r
 
 /** The head's added or changed files that are tests: [path, status] from `git diff --name-status -z`. */
 function changedTests(top, mergeBase, headSha) {
-  const parts = mustGit(["diff", "--no-renames", "--diff-filter=AM", "--name-status", "-z", mergeBase, headSha], { cwd: top }).split("\0");
+  const parts = mustGit(["diff", "--no-renames", "--diff-filter=AMT", "--name-status", "-z", mergeBase, headSha], { cwd: top }).split("\0");
   const files = [];
-  for (let i = 0; i + 1 < parts.length; i += 2) if (TEST_FILE.test(parts[i + 1])) files.push({ path: parts[i + 1], status: parts[i] });
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const [status, path] = [parts[i], parts[i + 1]];
+    if (GO_TEST_FILE.test(path) || (status !== "T" && TEST_FILE.test(path))) files.push({ path, status });
+  }
   return files;
+}
+
+function readGo(top, headSha, path) {
+  const entry = git(["ls-tree", "-l", "-z", "--full-tree", headSha, "--", `:(literal)${path}`], { cwd: top, maxBuffer: 8192 });
+  const match = entry?.match(/^100(?:644|755) blob ([0-9a-f]+) +([0-9]+)\t/);
+  if (match && Number(match[2]) > MAX_GO_BYTES) return { error: "Go test file is too large (limit 1 MiB)" };
+  const blob = match ? git(["cat-file", "blob", match[1]], { cwd: top, buffer: true, maxBuffer: MAX_GO_BYTES }) : null;
+  return blob === null ? { error: "could not read Go test file" } : { blob };
 }
 
 /** Whether `path` is below `root`, by path alone. */
@@ -151,12 +164,12 @@ function refuseSymlinks(tree, path) {
 }
 
 /** Copies the head's version of each path into the worktree. */
-function copyIn(paths, top, headSha, tree) {
+function copyIn(paths, top, headSha, tree, goFixtures) {
   for (const path of paths) {
     const dest = join(tree, ...path.split("/"));
     if (path.split("/").includes("..") || !inside(tree, dest)) throw new Fail(`${path} is outside the worktree`);
     refuseSymlinks(tree, path);
-    const blob = mustGit(["cat-file", "blob", `${headSha}:${path}`], { cwd: top, buffer: true });
+    const blob = goFixtures.get(path) ?? mustGit(["cat-file", "blob", `${headSha}:${path}`], { cwd: top, buffer: true });
     try {
       mkdirSync(dirname(dest), { recursive: true });
       writeFileSync(dest, blob);
@@ -263,8 +276,17 @@ async function main(argv) {
   const baseSha = commitOf(opts.base, top);
   const mergeBase = mustGit(["merge-base", baseSha, headSha], { cwd: top }).trim();
   const show = (side, path) => mustGit(["show", `${side === "head" ? headSha : mergeBase}:${path}`], { cwd: top });
-  const { copy, targets, notes } = plan(changedTests(top, mergeBase, headSha), show);
-  if (!targets.length) {
+  const files = changedTests(top, mergeBase, headSha);
+  const go = [];
+  const goFixtures = new Map();
+  for (const { path } of files.filter(({ path }) => GO_TEST_FILE.test(path))) {
+    const { blob, error } = readGo(top, headSha, path);
+    for (const row of goRows(path, blob, error)) go.push(row);
+    // Test directories already treat these paths as fixtures for JS. Reuse the bounded read.
+    if (blob && TEST_FILE.test(path)) goFixtures.set(path, blob);
+  }
+  const { copy, targets, notes } = plan(files.filter(({ path, status }) => status !== "T" && TEST_FILE.test(path)), show);
+  if (!targets.length && !go.length) {
     process.stdout.write(`Head ${headSha.slice(0, 12)} adds no AC test to a test file, so there is nothing to run on ${opts.base}.\n`);
     return 0;
   }
@@ -275,10 +297,10 @@ async function main(argv) {
     const tree = makeWorktree(top, baseSha, opts.minFreeGb, root);
     const bundled = await bundleBase(tree, made.home, base);
     if (bundled) notes.push(bundled);
-    copyIn(copy, top, headSha, tree);
+    copyIn(copy.filter((path) => !GO_TEST_FILE.test(path) || goFixtures.has(path)), top, headSha, tree, goFixtures);
     for (const target of runnable) rows.push(...(await runTarget(target, tree, base)));
   }
-  const { text, cannot } = report(rows, notes, { headSha, baseSha, base });
+  const { text, cannot } = report(rows.concat(go), notes, { headSha, baseSha, base, goCount: go.length });
   process.stdout.write(`${text}\n`);
   return cannot ? 1 : 0;
 }

@@ -181,8 +181,11 @@ export function plan(files, show) {
 const cell = (text) => text.replaceAll("|", "\\|").replaceAll("\n", " ");
 
 /** The table, the counts and the notes. `cannot` is how many rows are cannot-run, which decides the exit code. */
-export function report(rows, notes, { headSha, baseSha, base }) {
-  const out = [`Head ${headSha.slice(0, 12)} against ${base} ${baseSha.slice(0, 12)}: ${rows.length} new AC test${rows.length === 1 ? "" : "s"}, run in one detached worktree of the base.`, ""];
+export function report(rows, notes, { headSha, baseSha, base, goCount = 0 }) {
+  const heading = `Head ${headSha.slice(0, 12)} against ${base} ${baseSha.slice(0, 12)}:`;
+  const out = [goCount
+    ? `${heading} ${rows.length} report row${rows.length === 1 ? "" : "s"}, ${goCount} from Go test discovery.`
+    : `${heading} ${rows.length} new AC test${rows.length === 1 ? "" : "s"}, run in one detached worktree of the base.`, ""];
   out.push("| AC | On main | Test file |", "| --- | --- | --- |");
   for (const row of rows) out.push(`| ${row.id} | ${cell(row.result)} | ${row.path} |`);
   const count = (pred) => rows.filter((r) => pred(r.result)).length;
@@ -190,7 +193,7 @@ export function report(rows, notes, { headSha, baseSha, base }) {
   const notRun = count((r) => r === NOT_RUN);
   out.push("", `${count((r) => r === RED)} ${RED}, ${count((r) => r.startsWith(GREEN))} ${GREEN}, ${cannot} cannot-run.`);
   if (notRun) out.push(`${notRun} ${NOT_RUN}: it is not a cannot-run, and not proof of red either.`);
-  if (cannot) out.push("A cannot-run row has not failed by assertion on main: it only shows the code under test is not written yet.");
+  if (cannot > goCount) out.push("A cannot-run row has not failed by assertion on main: it only shows the code under test is not written yet.");
   if (notes.length) out.push("", "Notes:", ...notes.map((note) => `- ${note}`));
   return { text: out.join("\n"), cannot };
 }

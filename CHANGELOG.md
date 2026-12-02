@@ -17,6 +17,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `red-on-main` reports the AC IDs it discovers in added and changed Go test files as `cannot-run` (#1214).
+
 - The prompt hook logs activity and preserves away status and its rules until you run `/back` (#1175).
 - `/back` reports when npm could not be reached, npm gave an unconfirmed reply, or the cached check outcome is unknown. It shows the last known release when available (#1136).
 - The notes checker allocates less memory for dense shortcut links, and its Markdown timing tests use paired CPU measurements to stay reliable under build-box load (#1162).
