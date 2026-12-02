@@ -83,6 +83,68 @@ Compare the same input on current main and the exact head. A worse result on the
 
 File every other finding as a new issue at the parent issue's priority. Link each new issue in the verdict. Approve when there are only follow-up findings.
 
+**Normal-lane merge rule.** Apply mandatory stops first, including critical findings and a failed required guard. A mandatory stop follows its existing route. Keep every check above. Outside those stops, mark a finding **must fix** only in one of these categories.
+
+- **Regression** (`regression`). Compare the same input on current main and the exact head. Name both revisions and show what got worse.
+- **Bypass of the change's claim** (`bypass`). Name the trusted title, AC or explicit requirement and show a reachable counterexample on the head.
+- **AC without a real test** (`ac-without-test`). Name the `auto` AC and point to the missing test or an assertion that would pass with the promised behaviour broken.
+- **Weakened test** (`weakened-test`). Show a value that used to fail and now passes. A raised time or CPU limit always counts as weakening unless the trusted issue changes the promised budget.
+- **Broken check** (`broken-check`). Name the required check and the exact head. Give the observed failure and establish its cause.
+
+Mark every other finding **nice to have**. File a follow-up at the parent issue's priority or link an existing issue for each one. Approve when there are only follow-ups.
+
+**Normal-lane findings block.** Add exactly one top-level fenced block with the info string `findings`. Put a JSON array in it. Use zero to three leading spaces and a matching closing fence. Put the block outside blockquotes and other fences. Use `[]` for an approval with no findings. The prose is free text for the reader.
+
+- `number` is a positive integer. Use unique numbers in strictly increasing order.
+- `kind` is `must fix`, `nice to have` or `mandatory stop`.
+- `location`, `expected`, `actual` and `evidence` are strings with visible, printable text and no control or format characters. Name the file and line or the missing AC ID in `location`. For a mandatory stop, name the stop in `evidence`.
+- Include `category` on a `must fix` only. Use one of the five codes above. Include a positive integer `issue` on a `nice to have` only. Link that issue in the verdict's prose.
+- Use only the keys listed here. Count each mandatory stop in `must` in the review footer.
+
+````md
+Code review: request changes @ cccccccccccccccccccccccccccccccccccccccc
+Needs the person: no
+Weakening review: pass @ cccccccccccccccccccccccccccccccccccccccc
+
+1. **must fix** Restore the successful health response.
+2. **nice to have** Document that response in #123.
+
+```findings
+[
+  {
+    "number": 1,
+    "kind": "must fix",
+    "category": "regression",
+    "location": "src/api.mjs:42",
+    "expected": "GET /health returns 200.",
+    "actual": "GET /health returns 500.",
+    "evidence": "GET /health returned 200 on main at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa and 500 on the head cccccccccccccccccccccccccccccccccccccccc."
+  },
+  {
+    "number": 2,
+    "kind": "nice to have",
+    "location": "README.md:18",
+    "expected": "The health response is documented.",
+    "actual": "The response status is absent.",
+    "evidence": "The Health section gives the URL only.",
+    "issue": 123
+  }
+]
+```
+
+<!-- onrails-insights {"v":1,"kind":"job","at":"2026-11-27T14:32:00.000Z","issue":null,"pr":40,"sha":"cccccccccccccccccccccccccccccccccccccccc","job":"review-code","tool":"codex","model":"unknown","effort":"unknown","outcome":"fail","send_back":"review-must","model_from":"session metadata unavailable","started":"2026-11-27T14:30:00Z"} -->
+Run: review-code · unknown · unknown · 2 min · #40 @ ccccccc · unknown: session metadata unavailable
+<!-- onrails-insights {"v":1,"kind":"review","at":"2026-11-27T14:32:00.000Z","issue":null,"pr":40,"sha":"cccccccccccccccccccccccccccccccccccccccc","job":null,"tool":"codex","model":"unknown","effort":"unknown","round":1,"verdict":"changes","must":1,"nice":1,"categories":["bugs","tests"],"model_from":"session metadata unavailable"} -->
+````
+
+**Normal-lane posting check.** Save the full comment, including the generated review footer with its round, to `verdict.md`. Replace `FULL_HEAD_SHA` with the full reviewed commit SHA and run this command from the kit checkout.
+
+```sh
+node .agents/skills/pr-review/scripts/check-review.mjs --sha FULL_HEAD_SHA < verdict.md
+```
+
+Fix every error and run the check again. Post the checked draft only after the check exits 0.
+
 Post **one comment** on the pull request. Don't use GitHub's approve button: the builder and you usually share one account, and GitHub won't let an author approve their own pull request.
 - The first line is `Code review: approve @ <commit sha>` or `Code review: request changes @ <commit sha>`.
 - The second line is `Needs the person: yes` or `no`, with the reason. Below Full, it's yes when the lane, the risk dial or the automation level in `docs/stack.md` says the person merges it (the more careful one wins), or when the diff touches the instruction files. On Full it's no, whatever the lane or the risk dial: the dial adds reviews there, never a person, and the weakening review stands in for the instruction files (#103). The one yes on Full is a diff that touches an always-stop item (real data, production), which waits for the person at every level (rule 16). It's never yes because you'd like a second opinion.
