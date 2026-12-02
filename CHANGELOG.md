@@ -19,6 +19,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `push-secrets.mjs` hides two more forms of a plain variable's value in echoed tool output (Python repr of a value holding both quote kinds, and a control character as `\x01`, `\u0001`, `^A` or `\^A`), and refuses a repeated `--service`, `--region` or `--project` whose last copy has no value (#675)
 - The session-start hook says "defaults to confirm" only when `docs/profile.toml` sets `[defaults]`; a profile with only `[identity]` gets just the profile line (#1144)
 - The "no approvals on Full" check now also catches a bare "Ask before …", "ask first before …", "check with a person" and a wait for the person's answer, and three skill lines it found now say "Below Full" (#1138).
 - The work log refuses to append through a linked worklog file, or one that resolves to `presence.json` or outside the log folder: it warns on stderr and exits 0, so a link can no longer corrupt the presence record (#1191).
