@@ -10,7 +10,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
-- The "no approvals on Full" check now also catches a bare "Ask before …", "ask first before …", "check with a person" and a wait for the person's answer, and seven skill lines it found now say "Below Full" (#1138).
+- The "no approvals on Full" check now also catches a bare "Ask before …", "ask first before …", "check with a person" and a wait for the person's answer, and three skill lines it found now say "Below Full" (#1138).
 - Research writes use one resolver for project and private-library destinations, including before Git initialization (#1315)
 - The Full identity refusal says when `repository` under [identity] is invalid, without printing it, and a mismatched origin no longer also blames the owner login (#1143).
 - `/retro` counts local commits and adds commits found only on the origin tracking branch. It flags stale checkouts, missing review records, and incomplete windows (#1178).
