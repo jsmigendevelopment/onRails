@@ -14,11 +14,17 @@ export const AFTER = "2026-11-29T01:00:00Z";
 const WINDOW = ["--since", START, "--until", END, "--now", END];
 const PROCESS_LIMIT = 15_000;
 
+// Keep setup and the gatherer inside their fixtures even when the shell points Git elsewhere.
+function fixtureEnv(extra, options) {
+  const shell = Object.entries(safeEnv({}, options)).filter(([name]) => !/^GIT_/i.test(name));
+  return { ...Object.fromEntries(shell), ...extra };
+}
+
 /** Runs Git in the isolated fixture checkout. */
 export function git(dir, args, at) {
   return execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args], {
     cwd: dir, encoding: "utf8", timeout: PROCESS_LIMIT, stdio: ["ignore", "pipe", "pipe"],
-    env: safeEnv({
+    env: fixtureEnv({
       GIT_CONFIG_GLOBAL: join(dir, "unused-git-config"), GIT_CONFIG_NOSYSTEM: "1",
       GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at,
     }),
@@ -35,7 +41,7 @@ export function repo() {
 /** Adds a fixture commit with a fixed date and returns its SHA. */
 export function commit(dir, at, subject) {
   git(dir, ["commit", "-q", "--allow-empty", "-m", subject], at);
-  return git(dir, ["rev-parse", "HEAD"]);
+  return git(dir, ["rev-parse", "--verify", "HEAD", "--"]);
 }
 
 /** Runs the retro CLI for the fixed window and returns its output. */
@@ -46,7 +52,7 @@ export function run(dir, args = [], { cwd = dir, bins = [], env = {} } = {}) {
   const fds = [openSync(stdout, "w"), openSync(stderr, "w")];
   try {
     const result = spawnSync(process.execPath, [join(SKILL, "scripts/retro-gather.mjs"), "--scope", "window", ...WINDOW, "--dir", dir, ...args], {
-      cwd, timeout: PROCESS_LIMIT, stdio: ["ignore", ...fds], env: safeEnv(env, { bins }),
+      cwd, timeout: PROCESS_LIMIT, stdio: ["ignore", ...fds], env: fixtureEnv(env, { bins }),
     });
     const err = readFileSync(stderr, "utf8");
     assert.ifError(result.error);

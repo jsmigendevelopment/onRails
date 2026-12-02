@@ -37,6 +37,13 @@ test("AC-1178-1: WHEN local main is behind THEN retro counts the tracking tip's 
     git(dir, ["symbolic-ref", "--delete", "refs/remotes/origin/HEAD"]);
     assert.deepEqual(shas(json(dir)), [main, local]);
   });
+  await t.test("an untracked file named like the range still reports behind by 1", () => {
+    put(dir, `HEAD..${main}`, "");
+    assert.match(run(dir).stdout, /^behind by 1$/m);
+    const report = json(dir);
+    assert.deepEqual(shas(report), [main, local]);
+    assert.equal(report.behind, 1);
+  });
   await t.test("origin/master is the last fallback", () => {
     git(dir, ["update-ref", "-d", "refs/remotes/origin/main"]);
     const report = json(dir);
@@ -69,7 +76,7 @@ test("AC-1178-1: WHEN origin/HEAD points to a tree THEN retro uses the commit at
   const local = commit(dir, START, "local commit");
   const upstream = commit(dir, IN, "upstream commit");
   trackHead(dir);
-  const tree = git(dir, ["rev-parse", "HEAD^{tree}"]);
+  const tree = git(dir, ["rev-parse", "--verify", "HEAD^{tree}", "--"]);
   git(dir, ["update-ref", "refs/remotes/origin/HEAD", tree]);
   git(dir, ["reset", "--hard", "-q", local]);
 
@@ -162,7 +169,7 @@ printf '%s|%s|%s\\n' "$*" "$GIT_DIR" "$GIT_WORK_TREE" >> "$RETRO_CALLS"
 case "$*" in
   "remote get-url origin"|"rev-parse --git-common-dir"|"rev-parse --show-toplevel") ;;
   "show-ref --verify --hash refs/remotes/origin/HEAD"|"show-ref --verify --hash refs/remotes/origin/main"|"show-ref --verify --hash refs/remotes/origin/master") ;;
-  "rev-parse --verify refs/remotes/origin/HEAD^{commit}"|"rev-parse --verify refs/remotes/origin/main^{commit}"|"rev-parse --verify refs/remotes/origin/master^{commit}") ;;
+  "rev-parse --verify refs/remotes/origin/HEAD^{commit} --"|"rev-parse --verify refs/remotes/origin/main^{commit} --"|"rev-parse --verify refs/remotes/origin/master^{commit} --") ;;
   "rev-list --count HEAD.."*) ;;
   "log --since="*" --until="*" --format=%H%x09%cI%x09%s"*) ;;
   *) printf 'blocked: %s\\n' "$*" >> "$RETRO_CALLS"; exit 1 ;;
@@ -182,7 +189,34 @@ function gitCalls(watch) {
   return raw.trimEnd().split("\n").map((line) => line.split("|"));
 }
 
-const refs = (dir) => [git(dir, ["rev-parse", "HEAD"]), git(dir, ["show-ref"])];
+const refs = (dir) => [git(dir, ["rev-parse", "--verify", "HEAD", "--"]), git(dir, ["show-ref"])];
+
+test("Fixture subprocesses ignore inherited Git checkout routing", () => {
+  const caller = repo();
+  commit(caller, BEFORE, "caller tracking tip");
+  trackHead(caller);
+  commit(caller, IN, "caller local commit");
+  const before = refs(caller);
+  const dir = repo();
+  const local = commit(dir, IN, "fixture commit");
+  const routing = { GIT_DIR: join(caller, ".git"), GIT_WORK_TREE: caller };
+  const previous = Object.keys(routing).map((name) => [name, process.env[name]]);
+
+  let report;
+  try {
+    Object.assign(process.env, routing);
+    trackHead(dir);
+    report = json(dir);
+  } finally {
+    for (const [name, value] of previous) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+  assert.deepEqual(refs(caller), before);
+  assert.deepEqual(shas(report), [local]);
+  assert.equal(report.behind, 0);
+});
 
 test("AC-1178-4: WHEN retro runs in a linked worktree THEN Git only reads local data and leaves refs and hooks alone", unixOnly, () => {
   const dir = repo();
