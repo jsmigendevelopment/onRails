@@ -1,7 +1,7 @@
 // The personal profile's [research] settings, and the line reader that strips personal keys from a profile copied into
 // a project. Split out of research-library.mjs (#1306). The master is scripts/research-profile.mjs in the kit;
 // sync-skills copies it next to every research-library.mjs.
-import { existsSync, readFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -83,14 +83,43 @@ export function personalProfilePath(home = homedir()) {
   return join(!existsSync(now) && existsSync(old) ? old : now, "profile.toml");
 }
 
-/** [research] library and library_path from the personal profile. A project's own value is ignored, with a warning. */
+const notRegular = "Make docs/profile.toml a regular file before starting research.";
+
+/** A project's docs/profile.toml as { bytes }, { absent } or { setup }. A FIFO or device could block a plain read
+ * forever (#1306): only a regular file is read, checked before opening (lstat) and on the opened handle (fstat), and
+ * the open never waits for a writer. */
+export function profileBytes(path) {
+  try {
+    const link = lstatSync(path);
+    if (!link.isFile() && !link.isSymbolicLink()) return { setup: notRegular };
+  } catch (err) {
+    if (err.code === "ENOENT") return { absent: true };
+    return { setup: `Make docs/profile.toml readable before starting research (${err.code}).` };
+  }
+  let fd;
+  try {
+    fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    if (!fstatSync(fd).isFile()) return { setup: notRegular };
+    return { bytes: readFileSync(fd) };
+  } catch (err) {
+    if (err.code === "ENOENT") return { absent: true };
+    return { setup: `Make docs/profile.toml readable before starting research (${err.code}).` };
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/** [research] library and library_path from the personal profile. A project's own value is ignored, with a warning.
+ * A project profile that can't be read safely adds { setup }. */
 export function readLibrarySetting({ home, projectDir } = {}) {
   const path = personalProfilePath(home);
   const values = existsSync(path) ? personalValues(readFileSync(path, "utf8")) : {};
-  const warnings = [];
+  const result = { library: values.library ?? "", library_path: values.library_path ?? "", warnings: [] };
   const project = projectDir && join(projectDir, "docs", "profile.toml");
-  if (project && existsSync(project) && Object.keys(personalValues(readFileSync(project, "utf8"))).length) {
-    warnings.push(`${project} sets [research] library or library_path. Ignored: they belong in ${path} only. Delete them from the project.`);
+  const read = project ? profileBytes(project) : { absent: true };
+  if (read.setup) return { ...result, setup: read.setup };
+  if (read.bytes && Object.keys(personalValues(read.bytes.toString("utf8"))).length) {
+    result.warnings.push(`${project} sets [research] library or library_path. Ignored: they belong in ${path} only. Delete them from the project.`);
   }
-  return { library: values.library ?? "", library_path: values.library_path ?? "", warnings };
+  return result;
 }

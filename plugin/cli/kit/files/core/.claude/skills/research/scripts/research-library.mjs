@@ -171,6 +171,10 @@ function main(argv) {
   }
   if (command === "library") {
     const r = readLibrarySetting({ projectDir: resolve(target ?? ".") });
+    if (r.setup) {
+      process.stderr.write(`Setup step for you · ${r.setup}\n`);
+      return 1;
+    }
     for (const w of r.warnings) console.error(`warn: ${w}`);
     console.log(JSON.stringify({ library: r.library, library_path: r.library_path }));
     return 0;

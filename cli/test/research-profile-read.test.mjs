@@ -102,3 +102,15 @@ test("AC-1306-5: WHEN docs/profile.toml is a FIFO with no writer THEN research r
   assert.equal(folder.status, 1);
   assert.match(folder.stderr, /^Setup step for you · .*docs\/profile\.toml/);
 });
+
+test("AC-1306-5: WHEN the library command meets a FIFO docs/profile.toml THEN it refuses it at once and never blocks", linuxOnly, () => {
+  const project = tmp("onrails-profile-fifo-");
+  mkdirSync(join(project, "docs"));
+  const made = spawnSync("mkfifo", [join(project, "docs", "profile.toml")], { env: safeEnv(), encoding: "utf8" });
+  assert.equal(made.status, 0, made.stderr);
+  const home = tmp("onrails-personal-");
+  const r = spawnSync(process.execPath, [join(SCRIPTS, "research-library.mjs"), "library", project],
+    { env: safeEnv({ HOME: home, USERPROFILE: home }), cwd: home, encoding: "utf8", timeout: 5000 });
+  assert.equal(r.error, undefined);
+  refused(r);
+});

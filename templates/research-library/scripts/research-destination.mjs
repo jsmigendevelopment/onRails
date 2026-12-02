@@ -2,11 +2,10 @@
 // out of research-library.mjs (#1306). The master is scripts/research-destination.mjs in the kit; sync-skills copies it
 // next to every research-library.mjs, with prose-toml.mjs, the kit's TOML reader, beside it.
 import { execFileSync } from "node:child_process";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { commandFor } from "./command-for.mjs";
 import { parseToml, TomlError } from "./prose-toml.mjs";
-import { readLibrarySetting } from "./research-profile.mjs";
+import { profileBytes, readLibrarySetting } from "./research-profile.mjs";
 
 const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 
@@ -26,31 +25,6 @@ export function checkPrivate(repo, { run = startTool } = {}) {
   if (answer === "true") return { ok: true, reason: `${repo} is private` };
   if (answer === "false") return { ok: false, reason: `${repo} is public. A research library must be private: research can name private projects. Nothing was captured.` };
   return { ok: false, reason: `GitHub gave "${answer}" for ${repo}.private, not true. Nothing was captured.` };
-}
-
-const notRegular = "Make docs/profile.toml a regular file before starting research.";
-
-// The file's bytes, or { setup }. A FIFO or device could block a plain read forever (#1306): only a regular file is
-// read, checked before opening (lstat) and on the opened handle (fstat), and the open never waits for a writer.
-function profileBytes(path) {
-  try {
-    const link = lstatSync(path);
-    if (!link.isFile() && !link.isSymbolicLink()) return { setup: notRegular };
-  } catch (err) {
-    if (err.code === "ENOENT") return { absent: true };
-    return { setup: `Make docs/profile.toml readable before starting research (${err.code}).` };
-  }
-  let fd;
-  try {
-    fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-    if (!fstatSync(fd).isFile()) return { setup: notRegular };
-    return { bytes: readFileSync(fd) };
-  } catch (err) {
-    if (err.code === "ENOENT") return { absent: true };
-    return { setup: `Make docs/profile.toml readable before starting research (${err.code}).` };
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
 }
 
 // [research] location from <project>/docs/profile.toml as { location } (undefined when truly unset), or { setup }.
