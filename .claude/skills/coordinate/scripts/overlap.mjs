@@ -34,7 +34,7 @@ const COMPARE_CAP = 300;
 const hot = (path, isGenerated) => HOT_SPOTS.some(([pattern]) => pattern.test(path)) || isGenerated.has(path);
 // Words a Modules line may end with that name no path, such as "and synced copies" (#269).
 const NOT_A_PATH = /(?:^|\s+)(?:and\s+)?(?:its\s+|the\s+)?synced copies$/i;
-const clean = (name) => name.replace(/[`*]/g, "").replace(NOT_A_PATH, "").trim().replace(/^\.\//, "").replace(/\/+$/, "").trim();
+const clean = (name) => name.replace(/[`*]/g, "").replace(NOT_A_PATH, "").replace(/^\.\//, "").replace(/\/+$/, "").trim();
 
 /** The modules an issue's body names, or null when it has no Modules line or the line is empty (unknown). */
 export function modulesOf(body) {
