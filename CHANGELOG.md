@@ -4,6 +4,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- `/retro` counts local commits and adds commits found only on the origin tracking branch. It flags stale checkouts, missing review records, and incomplete windows (#1178).
+
 ## [0.7.9] - 2026-12-02
 
 ### Added
@@ -20,7 +24,6 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
-- `/retro` counts local commits and adds commits found only on the origin tracking branch. It flags stale checkouts, missing review records, and incomplete windows (#1178).
 - `/back` preflight records results in a local file outside the checkout and probes Git with a verified empty hooks directory (#1195).
 - The prompt hook logs activity and preserves away status and its rules until you run `/back` (#1175).
 - `/back` reports when npm could not be reached, npm gave an unconfirmed reply, or the cached check outcome is unknown. It shows the last known release when available (#1136).
