@@ -66,8 +66,9 @@ const arrowLeft = (x, y) => ({ name: "polygon", points: `${x + 8},${y - 5} ${x +
 const NODE_W = 240;
 const LANE_GAP = 12;
 const LABEL_W = 160;
-// Edge labels run from beside the line to the start of the lanes.
-const EDGE_W = 190;
+// A down-edge label starts 52 px into the node's column and ends at least 50 px before its right edge, so it stays
+// clear of the lanes, which start 16 px past that edge.
+const EDGE_ROOM = 50;
 
 /** A flow column's width in base px at scale k: its on-screen width px divided by k, so text drawn k times larger wraps
  * more, but never under what a label that fits in px needs on one line, so it keeps fitting. */
@@ -105,9 +106,10 @@ function flow(spec, top, k, keep) {
   const row = new Map(order.map((id, i) => [id, i]));
   const labels = new Map(spec.nodes.map((n) => [n.id, n.label]));
   const { down, lanes } = flowEdges(spec, row);
-  const nodeW = column(NODE_W, k, keep, spec.nodes.map((n) => n.label), 24);
+  const downLabels = [...down.values()].map((e) => e.label);
+  const nodeW = Math.max(column(NODE_W, k, keep, spec.nodes.map((n) => n.label), 24), column(NODE_W, k, keep, downLabels, EDGE_ROOM));
   const labelW = column(LABEL_W, k, keep, lanes.map((e) => e.label), 0);
-  const edgeW = column(EDGE_W, k, keep, spec.edges.map((e) => e.label), 0);
+  const edgeW = nodeW - EDGE_ROOM;
   const ports = flowPorts(order, lanes, labelW);
   const [left, right] = [PAD, PAD + nodeW];
   const laneX = (lane) => right + 16 + lane * LANE_GAP;
@@ -267,9 +269,9 @@ function fitted(spec, keep) {
   return null;
 }
 
-/** The layout of a checked spec at the smallest text size that meets the minimum. Box widths stay as they were, so the
- * text wraps onto more lines instead of the boxes growing; a flow first keeps any label that fit on one line whole,
- * and gives that up only when it can't reach the minimum otherwise. A figure that can't reach it at MAX_SIZE is drawn
+/** The layout of a checked spec at the smallest text size that meets the minimum. Most boxes keep their on-screen
+ * width, so the text wraps onto more lines; a table column sized to its text grows with it, and a flow first keeps any
+ * label that fit on one line whole, and gives that up only when it can't reach the minimum otherwise. A figure that can't reach it at MAX_SIZE is drawn
  * at MAX_SIZE. Returns { width, height, shapes, texts, size }. */
 export function layout(spec) {
   return fitted(spec, true) ?? fitted(spec, false) ?? { ...scaled(draw(spec, MAX_SIZE / FONT_SIZE, false), MAX_SIZE / FONT_SIZE), size: MAX_SIZE };

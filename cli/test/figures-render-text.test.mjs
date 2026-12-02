@@ -32,8 +32,8 @@ test("AC-1116-4: WHEN a label is longer than its box THEN it wraps onto new line
   // The text is drawn at a larger size when the figure is wide (#1157), and every coordinate scales with it.
   const light = svgOf(dir, "long-flow", "light");
   const k = Number(light.match(/font-size="([\d.]+)"/)[1]) / 14;
-  const rects = [...light.matchAll(/<rect x="([\d.]+)" y="[^"]+" width="([\d.]+)" height="([^"]+)"/g)]
-    .filter((m) => Math.abs(m[1] - 16 * k) < 0.01 && m[2] > 100).map((m) => Number(m[3]));
+  const rects = [...light.matchAll(/<rect x="([\d.]+)" y="[^"]+" width="240" height="([^"]+)"/g)]
+    .filter((m) => Math.abs(m[1] - 16 * k) < 0.01).map((m) => Number(m[2]));
   assert.ok(rects[0] > rects[2] && rects[1] > rects[2], `long nodes are taller than the one-line node: ${rects}`);
   const first = texts(svgOf(dir, "long-flow", "light")).filter((t) => Math.abs(t.x - 28 * k) < 0.01 && t.y < 200 * k).map((t) => t.text);
   assert.equal(first.join(" "), long, "the first node's lines rebuild its label");
