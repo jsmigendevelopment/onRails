@@ -60,6 +60,7 @@ Rules for every agent in this repo: planner, builder, reviewer or coordinator.
     - **The rest goes to a background sub-agent or sub-thread,** so the turn ends at once: any other action that changes a repo, any command over about 30 seconds and any such wait. No background tool? Do it here, and say once that you can't react while it runs.
     - **Quick reads are fine** when the answer needs them: a file, an issue, `gh api`, a status. A long read goes to a sub-agent; say when it will report back.
     - **Never block the person.** When they speak while a sub-agent works, answer right away, and pass their words down when they touch that work (`coordinate`, "Where this runs").
+18. **One brief, one job.** Split every agent job into small, single-purpose tasks before it runs. Give each task one question or one deliverable. See `routing`.
 
 ## Code
 
