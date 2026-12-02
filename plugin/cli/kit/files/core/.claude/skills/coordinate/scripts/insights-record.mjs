@@ -2,7 +2,10 @@
 // This is the master copy. scripts/sync-skills.mjs copies it to the coordinate skill (next to insights.mjs, the writer)
 // and to cli/src, because skill scripts can't import each other. Plain Node 22, no dependencies.
 // Format and kinds: .agents/skills/coordinate/references/insights.md.
+import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
 
 export const VERSION = 1;
 export const TEXT_CAP = 200;
@@ -62,9 +65,9 @@ export const KINDS = {
     state: str(false, ["success", "failure"]), fence: str(false),
   },
   review: { round: int(), verdict: str(true, ["pass", "changes"]), must: int(), nice: int(), categories: list(false),
-    findings: list(false, "object"),
+    findings: list(false, "object"), review_jobs: list(false),
   },
-  "review-return": { supersedes: list() },
+  "review-return": { supersedes: list(), review_jobs: list(false) },
   "fix-round": { round: int(), fixed: int() },
   ask: {
     rule: { type: "str", req: true, pattern: RULE, hint: "<path>:<line>, hook:<event> or missing" },
@@ -270,7 +273,7 @@ function reviewReturnProblems(record) {
   if (record.source !== undefined) errors.push("source: the coordinator records verdict returns");
   if (!Array.isArray(record.supersedes) || !record.supersedes.length
     || record.supersedes.some((id) => typeof id !== "string" || !/^[0-9a-f]{64}$/.test(id))) {
-    errors.push("supersedes: requires the SHA-256 IDs of the returned verdict's records");
+    errors.push("supersedes: requires the SHA-256 IDs of the returned review records");
   }
   return errors;
 }
@@ -280,15 +283,64 @@ export const codeReviewRecord = (r) => r.source !== "board" && (
   (r.kind === "job" && r.job === "review-code") || (r.kind === "review" && (r.job == null || r.job === "review-code"))
 );
 
-/** Identifies the exact writer output so a second verdict on the same head stays independent. */
-export const reviewRecordId = (record) => createHash("sha256").update(JSON.stringify(record)).digest("hex");
+/** Identifies the writer's verdict before harvest adds its job associations. */
+export function reviewRecordId(record) {
+  const { review_jobs, ...original } = record;
+  return createHash("sha256").update(JSON.stringify(record.kind === "review" ? original : record)).digest("hex");
+}
+
+function returnReceiptPath(root, record) {
+  // A pull request can supply record bytes but cannot write the coordinator's Git metadata.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(PATH|HOME|USERPROFILE|SYSTEMROOT)$/i.test(name)));
+  const git = spawnSync("git", ["rev-parse", "--absolute-git-dir"], {
+    cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+  });
+  const dir = git.stdout?.trim();
+  return git.status === 0 && isAbsolute(dir) ? join(dir, "onrails", "review-returns", reviewRecordId(record)) : null;
+}
+
+/** The coordinator's local receipt for these exact bytes: 0 for a return, the PR number after land, or null. */
+export function reviewReturnReceipt(root, record) {
+  const path = returnReceiptPath(root, record);
+  if (!path) return null;
+  try {
+    const value = readFileSync(path, "utf8");
+    return /^\d+\n$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/** Attest a return, then bind it to the records PR that land published from this checkout. */
+export function rememberReviewReturn(root, record, pr = 0) {
+  const path = returnReceiptPath(root, record);
+  if (!path) throw new Error("couldn't find the coordinator's Git directory for the review return");
+  mkdirSync(dirname(path), { recursive: true });
+  try {
+    writeFileSync(path, `${pr}\n`, { flag: pr ? "w" : "wx" });
+  } catch (error) {
+    if (pr || error.code !== "EEXIST") throw error;
+  }
+}
 
 /** Returns the record objects superseded by a coordinator return on their own PR and head. */
 export function supersededReviews(records) {
-  const key = (r) => `${r.pr}:${r.sha}:`;
-  const ids = new Set(records.filter((r) => r.kind === "review-return").flatMap((r) => r.supersedes.map((id) => key(r) + id)));
-  if (!ids.size) return new Set();
-  return new Set(records.filter((r) => codeReviewRecord(r) && ids.has(key(r) + reviewRecordId(r))));
+  const returns = records.filter((r) => r.kind === "review-return");
+  if (!returns.length) return new Set();
+  const key = (r, id) => `${r.pr}:${r.sha}:${id}`;
+  const ids = new Set(returns.flatMap((r) => r.supersedes.map((id) => key(r, id))));
+  const reviews = records.filter((r) => r.kind === "review" && codeReviewRecord(r));
+  const superseded = new Set(reviews.filter((r) => ids.has(key(r, reviewRecordId(r)))));
+  const jobKeys = (r) => (r.review_jobs ?? []).map((id) => key(r, id));
+  const returnedJobs = new Set(returns.flatMap(jobKeys));
+  const activeJobs = new Set(reviews.filter((r) => !superseded.has(r)).flatMap(jobKeys));
+  for (const r of records) {
+    if (r.kind !== "job" || !codeReviewRecord(r)) continue;
+    const id = key(r, reviewRecordId(r));
+    if (returnedJobs.has(id) && !activeJobs.has(id)) superseded.add(r);
+  }
+  return superseded;
 }
 
 /** The problems with a record, each starting with the field's name. An empty list means it is valid. */
@@ -327,6 +379,9 @@ export function validate(record) {
   if (record.kind === "ask") errors.push(...askProblems(record));
   if (record.kind === "review" && Array.isArray(record.findings)) errors.push(...reviewProblems(record));
   if (record.kind === "review-return") errors.push(...reviewReturnProblems(record));
+  if (Array.isArray(record.review_jobs) && record.review_jobs.some((id) => !/^[0-9a-f]{64}$/.test(id))) {
+    errors.push("review_jobs: requires SHA-256 IDs of code review job records");
+  }
   if (record.kind === "note" && !board && record.kind_of !== "went-right" && !(Array.isArray(record.links) && record.links.length)) {
     errors.push("links: required unless kind_of is went-right");
   }

@@ -170,3 +170,27 @@ test("AC-1177-1: quoted finding lines inside fenced evidence do not count", () =
   const checked = check(verdict);
   assert.equal(checked.status, 0, checked.stderr);
 });
+
+test("AC-1177-1: records inside blockquote fences do not count", () => {
+  const record = { ...review, findings: [regression, missingTest] };
+  const checked = check(comment(record, [
+    "1. **must fix** Restore the second page",
+    "> ```markdown",
+    `> ${toLine(record)}`,
+    "> ```",
+    "2. **must fix** Test the saved name",
+  ]));
+  assert.equal(checked.status, 0, checked.stderr);
+});
+
+test("AC-1177-1: tab-indented evidence in a list fence leaves the real record visible", () => {
+  const record = { ...review, findings: [regression, missingTest] };
+  const checked = check(comment(record, [
+    "1. **must fix** Restore the second page",
+    "   ```markdown",
+    "\t2. **must fix** An example inside the first finding",
+    "   ```",
+    "2. **must fix** Test the saved name",
+  ]));
+  assert.equal(checked.status, 0, checked.stderr);
+});

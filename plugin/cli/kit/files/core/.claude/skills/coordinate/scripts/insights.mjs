@@ -29,15 +29,15 @@
 // Before acting on a normal-lane verdict (#1177):
 //   check-review --sha <sha>   reads the trusted verdict comment from stdin, checks its findings and exact head.
 //       Exit 1 returns the verdict to the reviewer. Exit 2 is a usage error.
-//   return-review --pr <n> --sha <sha>   reads the returned trusted verdict, then marks its exact records superseded.
+//   return-review --pr <n> --sha <sha>   records the coordinator's return of this exact trusted verdict.
 //
 // The merge step's records (#333), after a harvest, in the same checkout:
 //   has-records --pr <n> --sha <sha>   exit 0 when docs/insights/ holds a job, a check and a review record whose pr
 //       is <n> and whose sha is <sha>, each a file land would land as it is; board records and the size check's own job (#427) don't count. Presence, not
 //       pass: the verdicts are the Checks: comment's and the review's. Exit 1 names each missing kind and the job
 //       that makes it (a missing job or review: then harvest; a missing check: the gate, or harvest when a comment
-//       at that sha carries the check line, #551). Exit 2: a usage error, or a checkout it can't read. It writes nothing and calls no API; its
-//       only git call finds the checkout. Not `land --verify`, which checks a records-only pull request.
+//       at that sha carries the check line, #551). Exit 2: a usage error, or a checkout it can't read. It writes nothing
+//       and calls no API. `land --verify` checks a records-only pull request.
 //   has-records --issue <n> --sha <sha>   local mode's form (#415): no pull request, so the records match on their
 //       issue and sha instead of pr. Same rule, same exits; its hints don't send you to harvest.
 //   carry --pr <n> --from <reviewed sha> --to <merge sha>   carries a review across a clean merge of main:
@@ -51,7 +51,7 @@ import { join } from "node:path";
 import { gh, pages } from "./agent-files.mjs";
 import { carry, heldRecords, kindsAt, save } from "./insights-carry.mjs";
 import { CAP, LAND_USAGE, canonical, checkoutAt, land, ownAccount, parseLand, recordProblem } from "./insights-land.mjs";
-import { ASK_FILE, KINDS, LINE_START, VERSION, codeReviewRecord, coerce, dayFolder, fileName, parseLine, reviewRecordId, runLine, supersededReviews, toLine, validate, writeProblems } from "./insights-record.mjs";
+import { ASK_FILE, KINDS, LINE_START, VERSION, codeReviewRecord, coerce, dayFolder, fileName, parseLine, rememberReviewReturn, reviewRecordId, runLine, supersededReviews, toLine, validate, writeProblems } from "./insights-record.mjs";
 
 const USAGE = "usage: insights.mjs write|line <kind> key=value ... | harvest --pr <n> --repo <owner>/<name> | land [--now] [--repo <owner>/<name>] | land --verify <pr> [--repo <owner>/<name>] | has-records --pr <n> --sha <sha> | has-records --issue <n> --sha <sha> | check-review --sha <sha> < <verdict file> | return-review --pr <n> --sha <sha> < <verdict file> | carry --pr <n> --from <sha> --to <sha>";
 // [^\r\n], not ".": a dot stops at U+2028 and U+2029, so a valid line holding one was skipped without a word (#424).
@@ -237,24 +237,41 @@ function checkProblem(body, record) {
 /** Markdown evidence can quote an entire numbered finding or record. */
 function outsideCodeFences(body) {
   const lines = [];
-  const listIndents = [];
+  const containers = [];
+  const quote = /^ {0,3}> ?/;
+  const item = /^ {0,3}(?:[-+*]|\d{1,9}[.)]) {1,4}(?=\S)/;
   const fenceLine = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)$/;
   let fence;
   for (const line of body.split(/\r?\n/)) {
-    const indent = /^ */.exec(line)[0].length;
-    if (fence && (indent >= fence.indent || !line.trim())) {
-      const [, marker, rest] = fenceLine.exec(line.slice(fence.indent)) ?? [];
-      if (marker?.[0] === fence.marker[0] && marker.length >= fence.marker.length && /^[ \t]*$/.test(rest)) fence = undefined;
+    // Markdown tabs advance to the next four-column stop. Keep the original text for records and findings.
+    let extra = 0;
+    let content = line.replace(/\t/g, (_, i) => {
+      const width = 4 - (i + extra) % 4;
+      extra += width - 1;
+      return " ".repeat(width);
+    });
+    let depth = 0;
+    for (const indent of containers) {
+      const prefix = indent === 0 ? quote.exec(content)?.[0].length : indent;
+      if (prefix === undefined || (indent && content.trim() && content.slice(0, prefix) !== " ".repeat(prefix))) break;
+      content = content.slice(prefix);
+      depth += 1;
+    }
+    if (fence && depth === containers.length) {
+      const [, marker, rest] = fenceLine.exec(content) ?? [];
+      if (marker?.[0] === fence[0] && marker.length >= fence.length && !rest.trim()) fence = undefined;
       continue;
     }
-    // A fence inside a list item ends when the next nonblank line leaves the item.
+    // A container's fence ends when the next line leaves that container.
     fence = undefined;
-    if (line.trim()) while (listIndents.at(-1) > indent) listIndents.pop();
-    const item = /^ {0,3}(?:[-+*]|\d{1,9}[.)]) {1,4}(?=\S)/.exec(line)?.[0];
-    if (item) listIndents.push(item.length);
-    const contentIndent = listIndents.at(-1) ?? 0;
-    const [, marker, rest] = fenceLine.exec(line.slice(contentIndent)) ?? [];
-    if (marker && (marker[0] === "~" || !rest.includes("`"))) fence = { marker, indent: contentIndent };
+    containers.length = depth;
+    let prefix;
+    while ((prefix = quote.exec(content)?.[0] ?? item.exec(content)?.[0])) {
+      containers.push(quote.test(prefix) ? 0 : prefix.length);
+      content = content.slice(prefix.length);
+    }
+    const [, marker, rest] = fenceLine.exec(content) ?? [];
+    if (marker && (marker[0] === "~" || !rest.includes("`"))) fence = marker;
     else lines.push(line);
   }
   return lines.join("\n");
@@ -292,13 +309,13 @@ function findingProblems(body, findings) {
 }
 
 /** Why a normal-lane verdict and its review record disagree, or null. */
-function reviewCommentProblem(body, record) {
+function reviewCommentProblem(body, text, record) {
   const first = body.split(/\r?\n/, 1)[0];
   const verdict = REVIEWED.exec(first);
   if (!verdict || verdict[1] !== record.sha) return "the Code review: line must name the reviewed head";
   const result = first.startsWith("Code review: approve ") ? "pass" : "changes";
   if (result !== record.verdict) return "the Code review: line and review record disagree";
-  return findingProblems(outsideCodeFences(body), record.findings).join("; ") || null;
+  return findingProblems(text, record.findings).join("; ") || null;
 }
 
 function checkReview(args) {
@@ -307,9 +324,10 @@ function checkReview(args) {
     fail(2, "usage: insights.mjs check-review --sha <full head sha> < <verdict file>");
   }
   const body = readFileSync(0, "utf8");
+  const text = outsideCodeFences(body);
   let reviews;
   try {
-    reviews = [...outsideCodeFences(body).matchAll(LINE)].map(([, json]) => JSON.parse(json)).filter((r) => r?.kind === "review");
+    reviews = [...text.matchAll(LINE)].map(([, json]) => JSON.parse(json)).filter((r) => r?.kind === "review");
   } catch {
     fail(1, "the verdict has an insights line that isn't JSON");
   }
@@ -321,7 +339,7 @@ function checkReview(args) {
   if (record.source === "board") errors.push("source: a board record cannot stand in for the verdict");
   if (Buffer.byteLength(canonical(record)) > CAP) errors.push(`review record exceeds ${CAP} bytes`);
   if (errors.length) fail(1, errors.join("\ninsights: "));
-  const problem = reviewCommentProblem(body, record);
+  const problem = reviewCommentProblem(body, text, record);
   if (problem) fail(1, problem);
   process.stdout.write(`Normal-lane verdict checked @ ${sha}\n`);
 }
@@ -333,29 +351,43 @@ function returnReview(args) {
   }
   const body = readFileSync(0, "utf8");
   if (REVIEWED.exec(body.split(/\r?\n/, 1)[0])?.[1] !== sha) fail(1, `the returned Code review: line must name head ${sha}`);
-  const targets = [...outsideCodeFences(body).matchAll(LINE)].map(([line]) => parseLine(line))
-    .filter((r) => r && r.pr === pr && r.sha === sha && codeReviewRecord(r));
+  const lines = [...body.matchAll(LINE)];
+  const reviews = lines.flatMap(([, json]) => {
+    try {
+      const r = JSON.parse(json);
+      // A missing finding field can be the reason for returning this exact verdict.
+      return r?.kind === "review" && r.pr === pr && r.sha === sha && codeReviewRecord(r) ? [reviewRecordId(r)] : [];
+    } catch {
+      return []; // An unreadable record has no verdict ID to return.
+    }
+  });
   const root = gitRoot(2);
-  const superseded = supersededReviews([...heldRecords(root), ...targets]);
-  const supersedes = [...new Set(targets.filter((r) => !superseded.has(r)).map(reviewRecordId))];
+  const already = new Set(heldRecords(root)
+    .filter((r) => r.kind === "review-return" && r.pr === pr && r.sha === sha).flatMap((r) => r.supersedes));
+  const supersedes = [...new Set(reviews)].filter((id) => !already.has(id));
   if (!supersedes.length) {
     process.stdout.write(`#${pr} @ ${sha}: no review records to supersede\n`);
     return;
   }
   const at = new Date(process.env.ONRAILS_NOW || Date.now()).toISOString();
-  const kept = keep(root, { v: VERSION, kind: "review-return", at, pr, sha, model: "unknown", effort: "unknown", supersedes });
+  const record = { v: VERSION, kind: "review-return", at, pr, sha, model: "unknown", effort: "unknown", supersedes };
+  const jobs = reviewJobIds(lines.map(([line]) => parseLine(line)), record);
+  if (jobs.length) record.review_jobs = jobs;
+  const kept = keep(root, record);
   if (kept.why) fail(1, kept.why);
+  rememberReviewReturn(root, record);
   if (kept.path) process.stdout.write(`${kept.path}\n`);
+}
+
+/** A review job is associated only with the verdict for its PR and head in the same comment. */
+function reviewJobIds(records, verdict) {
+  return [...new Set(records.filter((r) => r?.kind === "job" && codeReviewRecord(r) && r.pr === verdict.pr && r.sha === verdict.sha).map(reviewRecordId))];
 }
 
 /** Why a parsed, valid record from #pr's comment `body` can't be kept, or what keep() says. */
 function harvestOne(root, record, pr, body) {
   if (record.pr != null && record.pr !== Number(pr)) return { why: `pr: ${record.pr} isn't #${pr}` };
   if (record.kind === "review-return") return { why: "use return-review in the coordinator's checkout" };
-  if (record.kind === "review" && record.findings !== undefined) {
-    const problem = reviewCommentProblem(body, record);
-    if (problem) return { why: `review line: ${problem}` };
-  }
   const problem = record.kind === "check" ? checkProblem(body, record) : null;
   return problem ? { why: `check line: ${problem}` } : keep(root, record);
 }
@@ -376,9 +408,8 @@ function harvest(args) {
       continue;
     }
     const body = String(c.body ?? "");
-    const text = REVIEWED.test(body.split(/\r?\n/, 1)[0]) ? outsideCodeFences(body) : body;
-    const lines = [...text.matchAll(LINE)];
-    const opened = text.split(LINE_START).length - 1;
+    const lines = [...body.matchAll(LINE)];
+    const opened = body.split(LINE_START).length - 1;
     const login = String(c.user?.login ?? "");
     if (!opened) continue;
     const untrusted = distrust(accounts, login, c.user?.id);
@@ -387,8 +418,13 @@ function harvest(args) {
       continue;
     }
     if (opened > lines.length) warn(`skipped ${opened - lines.length} insights line(s) in comment ${c.id} by ${login}: opened but never closed with --> on the same line`);
-    for (const [line, json] of lines) {
-      const record = parseLine(line);
+    const parsed = lines.map(([line]) => parseLine(line));
+    for (const [i, [, json]] of lines.entries()) {
+      let record = parsed[i];
+      if (record?.kind === "review" && record.findings && codeReviewRecord(record) && REVIEWED.exec(body.split(/\r?\n/, 1)[0])?.[1] === record.sha) {
+        const jobs = reviewJobIds(parsed, record);
+        if (jobs.length) record = { ...record, review_jobs: jobs };
+      }
       const kept = record ? harvestOne(root, record, pr, body) : { why: lineProblem(json) };
       if (kept.why) warn(`skipped a line in comment ${c.id} by ${login}: ${kept.why}`);
       if (kept.path) process.stdout.write(`${kept.path}\n`);

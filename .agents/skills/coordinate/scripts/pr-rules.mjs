@@ -20,9 +20,11 @@
 // request (it lists at most 3000 files) on two reads in a row. 2: a usage or API error, or counts that don't add up
 // on two reads in a row. Never a pass.
 import { realpathSync } from "node:fs";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAX_FILES, changedPaths, gh, pages, prArgs } from "./agent-files.mjs";
-import { CAP, recordProblem } from "./insights-land.mjs";
+import { CAP, REVIEW_RETURN_PATH, recordProblem, recordsBranch } from "./insights-land.mjs";
+import { reviewReturnReceipt } from "./insights-record.mjs";
 import { SHA, localMergeBase, readablePatch, unreadReason } from "./lane-evidence.mjs";
 import { generated, markBinaries, measure, sizeProblem } from "./pr-size.mjs";
 import { trustedPullText } from "./pr-size-trust.mjs";
@@ -122,8 +124,9 @@ export function linkProblems({ body, branch, labels, author }) {
 
 /** Each file the pull request leaves under docs/insights/ that isn't a record exactly as the writer writes it, as
  * "path: why". A removed file leaves nothing to check. Throws when GitHub can't give a file's content at the head. */
-function insightsProblems(repo, head, files) {
+function insightsProblems(repo, head, files, pull) {
   const problems = [];
+  const recordsOnly = recordsBranch(pull) && files.every((file) => file.status === "added" && INSIGHTS.test(file.filename));
   for (const { filename, status } of files) {
     if (!INSIGHTS.test(filename) || status === "removed") continue;
     let file;
@@ -136,7 +139,14 @@ function insightsProblems(repo, head, files) {
     if (file.type !== "file") why = "not a plain file";
     else if (file.size > CAP) why = `over ${CAP} bytes`;
     else if (file.encoding !== "base64" || typeof file.content !== "string") throw new Error(`GitHub didn't send ${filename}'s content.`);
-    else why = recordProblem(filename, Buffer.from(file.content, "base64"));
+    else {
+      const bytes = Buffer.from(file.content, "base64");
+      why = recordProblem(filename, bytes);
+      if (!why && REVIEW_RETURN_PATH.test(filename) &&
+          (!recordsOnly || reviewReturnReceipt(dirname(fileURLToPath(import.meta.url)), JSON.parse(bytes)) !== pull.number)) {
+        why = "only the coordinator's records-only pull request may publish a review return";
+      }
+    }
     if (why) problems.push(`${filename}: ${why}. A file under docs/insights/ must be a record insights.mjs wrote, as \`land --verify\` checks it.`);
   }
   return problems;
@@ -212,7 +222,7 @@ export function main(argv) {
   const tooBig = sizeProblem(lines, { labels, body });
   if (tooBig) problems.push(tooBig);
   try {
-    problems.push(...insightsProblems(repo, head, files));
+    problems.push(...insightsProblems(repo, head, files, pull));
   } catch (error) {
     console.error(`Couldn't read a file #${pr} changes under docs/insights/ at ${head}, so it can't pass. ${error.message}`);
     return 2;

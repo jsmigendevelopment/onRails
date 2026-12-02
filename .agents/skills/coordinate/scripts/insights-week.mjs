@@ -13,7 +13,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SIZE_LIMIT, supersededReviews, validate } from "./insights-record.mjs";
+import { SIZE_LIMIT, reviewReturnReceipt, supersededReviews, validate } from "./insights-record.mjs";
 
 const USAGE = "usage: insights-week.mjs [--week [<yyyy-Www>]] [--skip <yyyy-Www>] [dir]";
 const REASONS = ["size", "review-must", "checks", "infra", "process"];
@@ -61,7 +61,9 @@ function readRecords(root, start, end) {
     else for (const name of readdirSync(join(base, day)).filter((n) => n.endsWith(".json"))) {
       let record;
       try { record = JSON.parse(readFileSync(join(base, day, name), "utf8")); } catch { record = null; } // not JSON: skipped
-      if (record && validate(record).length === 0) records.push(record);
+      if (record && validate(record).length === 0) {
+        if (record.kind !== "review-return" || reviewReturnReceipt(root, record) !== null) records.push(record);
+      }
       else if (inWeek) skipped += 1;
     }
   }

@@ -14,6 +14,7 @@
 //       and the head sha only if gh's own login opened it from a chore/insights- branch of this repo (same repo id)
 //       against main, and every changed file is an added plain file under docs/insights/, at most CAP bytes, in the
 //       writer's exact bytes, a valid record, with the name the writer gives it. Exit 1 names each file that isn't.
+//       A review return also needs the coordinator's receipt for the record and this pull request.
 // Any other flag, a repeated one, a flag without or with an empty value, or --verify with --now: exit 2 with LAND_USAGE, before any
 // git or API call (#748).
 // Main is always refs/remotes/origin/main, fetched with an explicit refspec, never the short name origin/main, which a
@@ -24,7 +25,7 @@ import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gh, pages } from "./agent-files.mjs";
-import { RECORDS_TITLE, dayFolder, fileName, validate } from "./insights-record.mjs";
+import { RECORDS_TITLE, dayFolder, fileName, rememberReviewReturn, reviewReturnReceipt, validate } from "./insights-record.mjs";
 import { exceptionReason } from "./pr-size.mjs";
 import { trustedPullText } from "./pr-size-trust.mjs";
 
@@ -38,6 +39,8 @@ const MAIN = "refs/remotes/origin/main";
 /** The most bytes a record file may have: the writer's biggest real record is under 2 KB. */
 export const CAP = 16384;
 const RECORD_PATH = /^docs\/insights\/\d{4}-\d{2}-\d{2}\/[^/]+\.json$/;
+/** Matches the writer's review-return file names after recordProblem has checked them. */
+export const REVIEW_RETURN_PATH = /\/\d{4}-review-return-/;
 const CHORE = /^chore\/insights-\d{4}-\d{2}-\d{2}-\d{4}$/;
 const OPTS = { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] };
 
@@ -103,6 +106,8 @@ export function ownAccount() {
 
 /** The head is a branch of the base repo itself, by id, which survives a rename or a change of case. */
 const sameRepo = (pull) => Number.isInteger(pull.head?.repo?.id) && pull.head.repo.id === pull.base?.repo?.id;
+/** Whether this is a records branch of the base repo itself targeting main. */
+export const recordsBranch = (pull) => CHORE.test(String(pull.head?.ref)) && sameRepo(pull) && pull.base?.ref === BASE;
 /** Why `pull` isn't a records pull request that `me` opened, or null. */
 function notRecordsPull(pull, me) {
   if (String(pull.user?.login).toLowerCase() !== me.toLowerCase()) return `${pull.user?.login} opened it, not ${me}`;
@@ -129,9 +134,12 @@ function pending(root) {
       const path = `docs/insights/${day}/${name}`;
       const stat = lstatSync(join(root, path));
       if (onMain.has(path) || !stat.isFile()) continue;
-      const problem = stat.size > CAP ? `over ${CAP} bytes` : recordProblem(path, readFileSync(join(root, path)));
+      const bytes = stat.size > CAP ? null : readFileSync(join(root, path));
+      const problem = bytes === null ? `over ${CAP} bytes` : recordProblem(path, bytes);
       if (problem) warn(`left out ${path}: ${problem}`);
-      else files.push(path);
+      else if (REVIEW_RETURN_PATH.test(path) && reviewReturnReceipt(root, JSON.parse(bytes)) === null) {
+        warn(`left out ${path}: no coordinator return receipt`);
+      } else files.push(path);
     }
   }
   return files;
@@ -158,13 +166,17 @@ function grow(root, pull, files) {
   const sha = fetchHead(root, pull);
   const has = new Set(git(root, ["ls-tree", "-r", "--name-only", sha, "--", "docs/insights"]).split("\n"));
   const missing = files.filter((f) => !has.has(f));
-  if (missing.length) git(root, ["push", "-q", "--no-follow-tags", "origin", `${commitOn(root, sha, missing)}:refs/heads/${pull.head.ref}`]);
+  if (!missing.length) return sha;
+  const head = commitOn(root, sha, missing);
+  git(root, ["push", "-q", "--no-follow-tags", "origin", `${head}:refs/heads/${pull.head.ref}`]);
+  return head;
 }
 
 function openNew(root, repo, files) {
   const iso = new Date(process.env.ONRAILS_NOW || Date.now()).toISOString();
   const branch = `chore/insights-${iso.slice(0, 10)}-${iso.slice(11, 13)}${iso.slice(14, 16)}`;
-  git(root, ["push", "-q", "--no-follow-tags", "origin", `${commitOn(root, MAIN, files)}:refs/heads/${branch}`]);
+  const head = commitOn(root, MAIN, files);
+  git(root, ["push", "-q", "--no-follow-tags", "origin", `${head}:refs/heads/${branch}`]);
   const body = [
     `Records only, from \`insights.mjs land\`: ${files.length} file(s) under docs/insights/. Its review is \`insights.mjs land --verify\` (decision 332-1).`,
     "",
@@ -173,7 +185,7 @@ function openNew(root, repo, files) {
     ...files.map((f) => `- ${f}`),
   ].join("\n");
   const pull = JSON.parse(gh("-X", "POST", "-f", `title=${RECORDS_TITLE}`, "-f", `body=${body}`, "-f", `head=${branch}`, "-f", `base=${BASE}`, `repos/${repo}/pulls`));
-  return { ...pull, body, labels: [] };
+  return { pull: { ...pull, body, labels: [] }, head };
 }
 
 /** Puts back any of LABELS and the size line the pull request lacks. A failed write here is redone next sweep. */
@@ -219,8 +231,17 @@ function open(root, repo, now) {
   }
   const mine = openRecordsPulls(repo);
   for (const extra of mine.slice(1)) warn(`#${extra.number} is another open records pull request: close it and delete its branch`);
-  if (mine.length) grow(root, mine[0], files);
-  const pull = mine.length ? mine[0] : openNew(root, repo, files);
+  const { pull, head } = mine.length ? { pull: mine[0], head: grow(root, mine[0], files) } : openNew(root, repo, files);
+  for (const path of files.filter((path) => REVIEW_RETURN_PATH.test(path))) {
+    const bytes = git(root, ["show", `${head}:${path}`], { bytes: true });
+    if (!bytes.equals(readFileSync(join(root, path))) || recordProblem(path, bytes)) {
+      throw new Error(`#${pull.number} does not hold the coordinator's exact review return at ${path}`);
+    }
+    const record = JSON.parse(bytes);
+    if (reviewReturnReceipt(root, record) === null) throw new Error(`#${pull.number} has no coordinator return receipt for ${path}`);
+    if (!Number.isSafeInteger(pull.number) || pull.number <= 0) throw new Error("GitHub gave no records pull request number");
+    rememberReviewReturn(root, record, pull.number);
+  }
   // Staged, an identical file the merge brings in doesn't stop `git pull --ff-only`; untracked, it would.
   git(root, ["add", "--", ...files]);
   process.stdout.write(`${pull.number}\n`);
@@ -228,7 +249,7 @@ function open(root, repo, now) {
 }
 
 /** Each changed file between main and sha as [path, why it isn't an added record]. Empty: all good. */
-function badFiles(root, sha) {
+function badFiles(root, sha, pr) {
   const parts = git(root, ["diff", "--raw", "-z", "--no-renames", "--no-abbrev", `${MAIN}...${sha}`]).split("\0").filter(Boolean);
   if (!parts.length) return [["(none)", "it changes no file"]];
   const bad = [];
@@ -241,7 +262,13 @@ function badFiles(root, sha) {
     else if (mode !== "100644") why = "not a plain file";
     // The size first: a big blob is refused, never read (a read over 1 MB would fail as an error, not a refusal).
     else if (Number(git(root, ["cat-file", "-s", blob])) > CAP) why = `over ${CAP} bytes`;
-    else why = recordProblem(path, git(root, ["cat-file", "blob", blob], { bytes: true }));
+    else {
+      const bytes = git(root, ["cat-file", "blob", blob], { bytes: true });
+      why = recordProblem(path, bytes);
+      if (!why && REVIEW_RETURN_PATH.test(path) && reviewReturnReceipt(root, JSON.parse(bytes)) !== Number(pr)) {
+        why = "no coordinator receipt from land for this records pull request";
+      }
+    }
     if (why) bad.push([path, why]);
   }
   return bad;
@@ -257,7 +284,7 @@ function verify(root, repo, pr) {
   if (why) refuse(why);
   if (!trustedPullText(repo, pull)) refuse("its author is outside the trusted list");
   const sha = fetchHead(root, pull);
-  const bad = badFiles(root, sha);
+  const bad = badFiles(root, sha, pr);
   for (const [path, reason] of bad) warn(`${path}: ${reason}`);
   if (bad.length) refuse(`${bad.length} file(s) above`);
   process.stdout.write(`${sha}\n`);

@@ -53,7 +53,9 @@ Numbers (#411):
 
 Normal-lane review records carry a `findings` array. Each entry's `number` matches its numbered finding in the verdict. An older entry without a number uses its one-based position. Use `check-review --sha <sha>` with the full verdict comment on stdin to check that each finding outside Markdown code fences has one matching entry.
 
-`return-review --pr <n> --sha <sha>` reads the exact trusted comment the coordinator is returning. It writes a `review-return` record with the PR, head and SHA-256 IDs of the superseded code review records. The weekly report skips their send-backs. Carry uses the active reviews and jobs for that head. The original records stay in the run log. Harvest can run before or after the return.
+`return-review --pr <n> --sha <sha>` reads the exact trusted comment the coordinator is returning. It writes a `review-return` record with the PR, head and IDs of the returned reviews. Harvest can run before or after the return. The original records stay in the run log. A job stays active when a corrected verdict reuses its job line.
+
+Keep using the coordinator's checkout. Its Git directory holds the receipt for the exact return record. `has-records` and the weekly report use that receipt. Carry requires the receipt from `land`, which binds the return to the records pull request it published.
 
 ## Stops, waits and asks (#334)
 

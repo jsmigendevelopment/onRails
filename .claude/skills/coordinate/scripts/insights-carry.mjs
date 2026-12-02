@@ -5,8 +5,9 @@
 //       the second is on refs/remotes/origin/main (fetched first, never read by its short name, which a tag or a
 //       local branch can shadow), a merge of the two with main's merge attributes, never the branch's, has no
 //       conflict and gives exactly <to>'s tree, <from> has its job
-//       and review records here, every review passed and every review job passed, and no review or review job at <to>
-//       failed. The merge is `git merge-tree --write-tree`; a git before 2.38 has no --write-tree, so it merges in a
+//       and review records here, every active review and review job passed, and no active review or review job at <to>
+//       failed. Only a published coordinator return supersedes a verdict. The merge is `git merge-tree --write-tree`;
+//       a git before 2.38 has no --write-tree, so it merges in a
 //       throwaway clone in TMPDIR that borrows this checkout's objects and changes none of its refs, index or files;
 //       its .git/info/attributes holds `* merge=text` and then this checkout's .gitattributes, which outrank the
 //       branch's files, as merge-tree reads this checkout's. Every git call is isolated (see SAFE_GIT), and the temp folder goes on exit and on SIGHUP, SIGINT or SIGTERM.
@@ -22,7 +23,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAP, canonical, recordProblem } from "./insights-land.mjs";
 import { trustedRoot } from "./pr-size.mjs";
-import { VERSION, dayFolder, fileName, supersededReviews, validate } from "./insights-record.mjs";
+import { VERSION, dayFolder, fileName, reviewReturnReceipt, supersededReviews, validate } from "./insights-record.mjs";
 
 const SHA = /^[0-9a-f]{40}$/;
 const MAIN = "refs/remotes/origin/main";
@@ -34,7 +35,7 @@ const USAGE = "usage: insights.mjs carry --pr <n> --from <reviewed sha> --to <me
  * Every record under root's docs/insights/<day>/ that land would land as it is (recordProblem), except board records,
  * which a script wrote for the board, not for this job. Throws when the folder can't be read.
  */
-export function heldRecords(root) {
+export function heldRecords(root, { publishedReturns = false } = {}) {
   const top = join(root, "docs", "insights");
   if (!existsSync(top)) return [];
   const held = [];
@@ -47,6 +48,10 @@ export function heldRecords(root) {
       const bytes = readFileSync(join(root, rel));
       if (recordProblem(rel, bytes)) continue;
       const record = JSON.parse(bytes.toString("utf8"));
+      if (record.kind === "review-return") {
+        const receipt = reviewReturnReceipt(root, record);
+        if (receipt === null || (publishedReturns && receipt === 0)) continue;
+      }
       if (record.source !== "board") held.push(record);
     }
   }
@@ -225,7 +230,7 @@ export function carry(args) {
   fetchMain(root);
   const why = notCleanMerge(root, from, to);
   if (why) refuse(why);
-  const records = heldRecords(root).filter((r) => r.pr === Number(pr));
+  const records = heldRecords(root, { publishedReturns: true }).filter((r) => r.pr === Number(pr));
   const superseded = supersededReviews(records);
   const held = records.filter((r) => !superseded.has(r));
   const kinds = (sha) => kindsAt(held, sha);
@@ -238,7 +243,7 @@ export function carry(args) {
   // A fresh review of the merge commit itself that asked for changes stands: carry never papers over it.
   const own = notPassed(held.filter((r) => r.sha === to));
   if (own) refuse(`the merge commit's own review didn't pass (${own})`);
-  const review = reviews.at(-1);
+  const { review_jobs, ...review } = reviews.at(-1);
   const at = new Date(process.env.ONRAILS_NOW || Date.now()).toISOString();
   const made = {
     job: { v: VERSION, kind: "job", at, issue: review.issue, pr: Number(pr), sha: to, job: "carry-review", tool: null, model: "unknown", effort: "unknown", outcome: "pass" },

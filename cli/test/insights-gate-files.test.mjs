@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, unixOnly } from "./helpers.mjs";
 import { HEAD, rules } from "./pr-rules-fakes.mjs";
-import { OLD, REPO, json, pathOf } from "./insights-land-fakes.mjs";
+import { OLD, REPO, json, pathOf, record } from "./insights-land-fakes.mjs";
 import { recordProblem } from "../../.agents/skills/coordinate/scripts/insights-land.mjs";
 
 const GOOD = pathOf(OLD);
@@ -27,6 +27,18 @@ test("AC-408-1: WHEN a normal pull request adds a non-record file under docs/ins
 test("AC-408-1: WHEN a normal pull request adds a record the writer wrote THEN the gate passes it", unixOnly, () => {
   const r = rules({ files: [["src/a.ts", 10, 5], [GOOD, 14, 0]], api: content(GOOD, json(OLD)), attributes });
   assert.equal(r.status, 0, r.stderr);
+});
+
+test("AC-1177: a regular pull request cannot add or modify a review-return record", unixOnly, () => {
+  const returned = record("review-return", { supersedes: ["a".repeat(64)] });
+  const path = pathOf(returned);
+  assert.equal(recordProblem(path, Buffer.from(json(returned))), null);
+  for (const status of ["added", "modified"]) {
+    const r = rules({ files: [[path, 14, 0, undefined, status]], api: content(path, json(returned)) });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.ok(r.stderr.includes(path));
+    assert.match(r.stderr, /records-only pull request/);
+  }
 });
 
 test("AC-408-1: a record that isn't the writer's exact bytes, or sits under another name, is named; the good file beside it is not", unixOnly, () => {

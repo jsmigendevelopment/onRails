@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { closeSync, openSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { toLine } from "../src/insights-record.mjs";
+import { reviewRecordId, toLine } from "../src/insights-record.mjs";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, unixOnly } from "./helpers.mjs";
 import { at, carry, mergeMain, reviewed } from "./insights-carry-fakes.mjs";
-import { JOB, ME, ME_ID, REVIEW, SCRIPTS, put, records, run } from "./insights-land-fakes.mjs";
+import { JOB, ME, ME_ID, REVIEW, SCRIPTS, branch, git, json, pathOf, pullOf, put, record, records, run } from "./insights-land-fakes.mjs";
+import { rules } from "./pr-rules-fakes.mjs";
 
 function verdict(sha, job, review) {
   const action = job.outcome === "pass" ? "approve" : "request changes";
@@ -43,6 +44,85 @@ function returnReview(dir, sha, body, env) {
   }
 }
 
+function publishReturns(dir) {
+  const ref = "chore/insights-2026-11-27-1432";
+  const api = "repos/acme/app";
+  const opened = run(dir, ["land", "--repo", "acme/app"], {
+    [`${api}/pulls?state=open&per_page=100`]: [],
+    [`${api}/pulls`]: { number: 77 },
+    [`${api}/issues/77/labels`]: [],
+  });
+  assert.equal(opened.status, 0, opened.stderr);
+  assert.equal(opened.stdout, "77\n");
+  const head = git(dir, "rev-parse", `refs/remotes/origin/${ref}`);
+  const verified = run(dir, ["land", "--verify", "77", "--repo", "acme/app"], {
+    [`${api}/pulls/77`]: pullOf(77, ref, head),
+  });
+  assert.equal(verified.status, 0, verified.stderr);
+  assert.equal(verified.stdout.trim(), head);
+
+  const changed = git(dir, "diff", "--name-only", `refs/remotes/origin/main...${head}`).split("\n");
+  const files = changed.map((filename) => ({ filename, additions: 14, deletions: 0, status: "added" }));
+  const pull = pullOf(77, ref, head, { labels: ["no-issue"] });
+  const gated = rules({
+    dir, args: ["77", "--repo", "acme/app", "--head", head],
+    api: {
+      [api]: { owner: { login: ME } },
+      [`${api}/pulls/77`]: { ...pull, changed_files: files.length, additions: files.length * 14, deletions: 0 },
+      [`${api}/pulls/77/files`]: files,
+      ...Object.fromEntries(changed.map((path) => {
+        const bytes = Buffer.from(json(records(dir)[path]));
+        return [`${api}/contents/${path}?ref=${head}`, { type: "file", size: bytes.length, encoding: "base64", content: bytes.toString("base64") }];
+      })),
+    },
+  });
+  assert.equal(gated.status, 0, gated.stderr);
+}
+
+test("AC-1177: a fenced legacy rejection still blocks risky-lane carry", unixOnly, () => {
+  const fx = reviewed({ held: [] });
+  const { dir, from } = fx;
+  const rejection = [
+    `Code review: request changes @ ${from}`,
+    "```",
+    toLine({ ...JOB, sha: from, outcome: "fail", send_back: "review-must" }),
+    toLine({ ...REVIEW, sha: from, verdict: "changes", must: 1, nice: 0 }),
+    "```",
+  ].join("\n");
+  const approval = [
+    `Code review: approve @ ${from}`,
+    toLine({ ...JOB, sha: from, at: "2026-11-27T15:00:00.000Z" }),
+    toLine({ ...REVIEW, sha: from, at: "2026-11-27T15:00:00.000Z", nice: 0 }),
+  ].join("\n");
+  harvest(dir, rejection, approval);
+  assert.ok(at(dir, from).some((r) => r.kind === "review" && r.verdict === "pass"), "the independent approval was also harvested");
+  const refused = carry(dir, from, mergeMain(fx));
+  assert.equal(refused.status, 1, refused.stdout);
+  assert.match(refused.stderr, /review round 1: changes/);
+  assert.match(refused.stderr, /review-code job: fail/);
+});
+
+test("AC-1177: carry ignores a return file committed through a regular pull request", unixOnly, () => {
+  const fx = reviewed();
+  const { dir, seed, from } = fx;
+  const job = { ...JOB, sha: from, outcome: "fail", send_back: "review-must" };
+  const review = { ...REVIEW, sha: from, verdict: "changes", must: 1, nice: 0 };
+  put(dir, pathOf(job), json(job));
+  put(dir, pathOf(review, "b1b2b3"), json(review));
+  const returned = record("review-return", {
+    sha: from, supersedes: [reviewRecordId(review)], review_jobs: [reviewRecordId(job)],
+  });
+  branch(seed, "main", { [pathOf(returned)]: json(returned) });
+  git(seed, "checkout", "-q", "feat/40-share");
+  git(seed, "fetch", "-q", "origin");
+  git(dir, "pull", "-q", "--ff-only");
+  weekly(dir, 1);
+  const refused = carry(dir, from, mergeMain(fx));
+  assert.equal(refused.status, 1, refused.stdout);
+  assert.match(refused.stderr, /review round 1: changes/);
+  assert.match(refused.stderr, /review-code job: fail/);
+});
+
 test("AC-1177: a returned verdict costs zero builder rounds and its same-head correction carries", unixOnly, () => {
   const { dir, from, seed } = reviewed({ held: [] });
   const rejectedJob = { ...JOB, outcome: "fail", send_back: "review-must" };
@@ -75,6 +155,10 @@ test("AC-1177: a returned verdict costs zero builder rounds and its same-head co
     { ...REVIEW, at: "2026-11-27T15:00:00.000Z", nice: 0, findings: [] });
   harvest(dir, returned, corrected);
   weekly(dir, 0);
+  const unpublished = carry(dir, from, to);
+  assert.equal(unpublished.status, 1, unpublished.stdout);
+  assert.match(unpublished.stderr, /review round 1: changes/);
+  publishReturns(dir);
   const carried = carry(dir, from, to);
   assert.equal(carried.status, 0, carried.stderr);
   assert.ok(at(dir, to).some((r) => r.kind === "review" && r.verdict === "pass" && r.job === "carry-review"));
@@ -89,4 +173,27 @@ test("AC-1177: a returned verdict costs zero builder rounds and its same-head co
   assert.match(refused.stderr, /review round 2: changes/);
   assert.match(refused.stderr, /review-code job: fail/);
   assert.doesNotMatch(refused.stderr, /review round 1: changes/);
+});
+
+test("AC-1177: a corrected approval reusing the returned verdict's exact job line can carry", unixOnly, () => {
+  const fx = reviewed({ held: [] });
+  const { dir, from } = fx;
+  const approval = { ...REVIEW, at: "2026-11-27T14:11:00.000Z", nice: 1, findings: [{ severity: "nice to have" }] };
+  const returned = verdict(from, JOB, approval);
+  harvest(dir, returned);
+  const receipt = returnReview(dir, from, returned);
+  assert.equal(receipt.status, 0, receipt.stderr);
+  publishReturns(dir);
+
+  const corrected = verdict(from, JOB, { ...approval, findings: [{ severity: "nice to have", follow_up: "#41" }] });
+  harvest(dir, returned, corrected);
+  const check = record("check", {
+    sha: from, job: null, tool: null, state: "success", fence: "Fence: bubblewrap",
+    commands: [{ name: "pnpm check", result: "pass", seconds: 42 }], failed_step: null, flaky_rerun: false,
+  });
+  put(dir, pathOf(check), json(check));
+  const held = run(dir, ["has-records", "--pr", "40", "--sha", from]);
+  assert.equal(held.status, 0, held.stderr);
+  const carried = carry(dir, from, mergeMain(fx));
+  assert.equal(carried.status, 0, carried.stderr);
 });
