@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 // An AC line: an optional list mark, checkbox and `auto`/`agent` tag, then AC-<id>, an optional (auto), a colon or dash,
 // then the text. An "AC-1" in the middle of a sentence, or at its start with no colon, is a mention, not an AC.
 const AC_START = /^[ \t]*(?:[-*+][ \t]+|\d+[.)][ \t]+)?(?:\[[ xX]\][ \t]*)?(?:[`*_]*(auto|agent)[`*_]*[ \t:·-]*)?[*_`]*AC-([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)(?![A-Za-z0-9])[*_`]*[ \t]*(?:[(\[](auto|agent)[)\]][*_`]*[ \t]*)?(?:[:：.—–-][ \t]*|(?=when\b))(.*)$/i;
+const AC_END_TAG = /[ \t]\([ \t]*(?:negative[ \t]*,[ \t]*)?(auto|agent)(?:[ \t]*,[ \t]*negative)?[ \t]*\)[ \t]*$/i;
 const BLOCK_START = /^[ \t]*(?:#|[-*+][ \t]|\d+[.)][ \t])/;
 const WHEN_THEN = /^when\b(.*?)\bthen\b(.*)$/is;
 
@@ -124,7 +125,7 @@ export const plainIssueBody = (text, { readiness = false } = {}) => readiness
   : text.replace(COMMENT, "").replace(FENCE, "").replace(QUOTE, "");
 const statusOf = (body) => plainIssueBody(body ?? "").match(STATUS)?.[1].toLowerCase() ?? null;
 
-/** The AC lines of a body, in order: { id, tag, text }. A wrapped line joins its AC; an "Out of scope" section has none. */
+/** The ACs of a body in order, excluding scope sections. `includeStartLine` also returns the first line before joining wraps. */
 export function readAcs(body, options) {
   const acs = [];
   let current = null;
@@ -133,7 +134,10 @@ export function readAcs(body, options) {
     if (/^[ \t]*#{1,6}\s/.test(line)) skipping = (options?.readiness ? READINESS_SCOPE_HEADING : SCOPE_HEADING).test(line);
     const start = skipping ? null : line.match(AC_START);
     if (start) {
-      acs.push((current = { id: `AC-${start[2]}`, tag: (start[1] ?? start[3] ?? "").toLowerCase(), text: start[4] }));
+      const tag = start[1] ?? start[3] ?? AC_END_TAG.exec(start[4])?.[1] ?? "";
+      current = { id: `AC-${start[2]}`, tag: tag.toLowerCase(), text: start[4] };
+      if (options?.includeStartLine) current.startLine = line;
+      acs.push(current);
     } else if (current && line.trim() && !BLOCK_START.test(line)) current.text += ` ${line.trim()}`;
     else current = null;
   }

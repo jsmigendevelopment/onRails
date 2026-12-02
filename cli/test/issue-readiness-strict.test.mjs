@@ -64,6 +64,14 @@ test("AC-1201-1: WHEN no AC line ends with a negative tag THEN strict readiness 
   }
 });
 
+test("AC-1201-1: WHEN the only negative tag is under Out of scope THEN strict readiness rejects it", () => {
+  const run = readinessRunner();
+  for (const heading of ["Out of scope", "Not in scope", "Non-goals", "Out-of-scope:"]) {
+    const body = `${fields.join("\n")}\n\n${checks}\n## ${heading}\n\n${negative}\n`;
+    assert.deepEqual(run(body, ["--strict"]), { status: 1, stderr: "Missing negative tag on an acceptance check.\n" }, heading);
+  }
+});
+
 test("AC-1201-2: WHEN Reproduce is absent at column 0 outside fences THEN strict readiness names it", () => {
   const run = readinessRunner();
   const [caller, boundary, reproduce] = fields;
@@ -80,6 +88,12 @@ test("AC-1201-2: WHEN Reproduce is absent at column 0 outside fences THEN strict
     assert.match(result.stderr, /^Missing Reproduce: line\./, line);
     assert.doesNotMatch(result.stderr, /negative tag/, line);
   }
+});
+
+test("AC-1201-2: WHEN Reproduce appears only inside a one-space tilde fence THEN strict readiness names it", () => {
+  const [caller, boundary, reproduce] = fields;
+  const body = issue([caller, boundary], negative) + `\n ~~~md\n${reproduce}\n ~~~\n`;
+  assert.deepEqual(readinessRunner()(body, ["--strict"]), { status: 1, stderr: "Missing Reproduce: line.\n" });
 });
 
 test("AC-1201-3: WHEN the three labels and a negative-tagged AC are present THEN both modes pass", () => {
@@ -117,6 +131,7 @@ test("AC-1201-4: WHEN the issues skill is read THEN it lists the fixed form and 
     assert.ok(example.split("\n").some((entry) => entry.startsWith(`${label} `)), `Missing example for ${label}`);
   }
   assert.match(instructions, /column 0/);
+  assert.match(instructions, /^[ \t]*- Write at least one negative WHEN\/THEN check\b/m, "Missing required negative check instruction");
   assert.match(issues, /check-issue-readiness\.mjs --strict <body-file>/);
   assert.match(example, /^- AC-\d+-\d+: WHEN .+ THEN .+ \(auto, negative\)$/m);
   assert.deepEqual(readinessRunner()(example, ["--strict"]), { status: 0, stderr: "" });
@@ -153,7 +168,7 @@ async function timeReadiness(entry, args, path) {
   }
 }
 
-test("AC-1201-6: WHEN the input has 50,000 lines or unmatched quotes THEN both modes take at most twice main's time", async (t) => {
+test("both readiness modes use at most twice main's CPU time on large inputs", async (t) => {
   const path = join(tmp(), "issue.md");
   const complete = issue(fields, negative);
   // Periodic fences keep main's search for the next fence from dominating this sample.

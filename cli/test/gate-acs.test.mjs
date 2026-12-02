@@ -164,6 +164,22 @@ test("AC-747-2: WHEN a covering AC wraps over two lines THEN it still counts", (
   assert.equal(gateGap(`## Acceptance checks\n\n- [ ] \`auto\` ${REFUSE_ONLY}\n- [ ] \`auto\` AC-2: WHEN the flag is not on the\n  allowed list THEN it is refused\n`), null);
 });
 
+test("a negative tag preserves the gate's distinction between agent and auto catch-alls", () => {
+  const refusing = "- AC-42-1: WHEN empty input is sent THEN it is refused. (auto)";
+  const catchAll = "- AC-42-2: WHEN any other input is sent THEN it is refused.";
+  for (const { tags, role, gap } of [
+    { tags: "agent, negative", role: "agent", gap: "AC-42-1" },
+    { tags: "agent", role: "agent", gap: "AC-42-1" },
+    { tags: "negative, agent", role: "agent", gap: "AC-42-1" },
+    { tags: "auto, negative", role: "auto", gap: null },
+    { tags: "auto", role: "auto", gap: null },
+  ]) {
+    const body = `## Acceptance checks\n\n${refusing}\n${catchAll} (${tags})\n`;
+    assert.equal(gateGap(body)?.id ?? null, gap, tags);
+    assert.deepEqual(readAcs(body).map((ac) => ac.tag), ["auto", role]);
+  }
+});
+
 test("AC-747-3: WHEN an issue has no refusing AC THEN it exits 0 (shapes of #709 and #712)", () => {
   for (const [number, acs] of [[709, AC_709], [712, AC_712]]) {
     const r = run([], stdin(issue(number, withAcs(...acs))));

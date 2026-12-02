@@ -6,10 +6,10 @@ import { plainIssueBody, readAcs } from "./check-gate-acs.mjs";
 const USAGE = "Usage: node check-issue-readiness.mjs [--strict] [<body-file>|-]";
 const WHEN_THEN = /^WHEN[*_`]*\s+\S.*?\s[*_`]*THEN[*_`]*\s+\S/i;
 const SCOPE = /^(?:out[ -]of[ -]scope|not in scope|non-goals?)(?:\s*:\s*(.*))?$/i;
-const READINESS = { readiness: true };
+const READINESS = { readiness: true, includeStartLine: true };
 const LABELS = ["Callers rely on:", "Boundary:", "Reproduce:"];
 const LABEL_START = new RegExp(`^(?:${LABELS.join("|")})`);
-const FENCE = /^( {0,3})(`{3,}|~{3,})/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const AC_LINE = /^- AC-\d+-\d+: WHEN \S.*? THEN \S/;
 
 function hasNegativeTag(line) {
@@ -23,19 +23,18 @@ function hasNegativeTag(line) {
     && AC_LINE.test(text.slice(0, start - 1));
 }
 
-function markerProblems(body) {
+function markerProblems(body, acs) {
   const fields = new Map();
-  let negative = false;
   let fence = "";
-  // A column-0 opener can have a closer indented by up to three spaces.
+  // Top-level fences allow up to three leading spaces on either marker.
   for (const line of body.split("\n")) {
     const match = FENCE.exec(line);
     if (match) {
-      const [prefix, indent, marker] = match;
+      const [prefix, marker] = match;
       const rest = line.slice(prefix.length);
       if (fence) {
         if (marker[0] === fence[0] && marker.length >= fence.length && /^[ \t]*$/.test(rest)) fence = "";
-      } else if (!indent && (marker[0] === "~" || !rest.includes("`"))) {
+      } else if (marker[0] === "~" || !rest.includes("`")) {
         fence = marker;
       }
       continue;
@@ -44,7 +43,6 @@ function markerProblems(body) {
 
     const label = LABEL_START.exec(line)?.[0];
     if (label) fields.set(label, fields.has(label) ? null : line.slice(label.length).trim());
-    if (!negative && hasNegativeTag(line)) negative = true;
   }
 
   const problems = [];
@@ -52,7 +50,7 @@ function markerProblems(body) {
     if (fields.get(label) === null) problems.push(`Duplicate ${label} line`);
     else if (!fields.get(label)) problems.push(`Missing ${label} line`);
   }
-  if (!negative) problems.push("Missing negative tag on an acceptance check");
+  if (!acs.some((ac) => hasNegativeTag(ac.startLine))) problems.push("Missing negative tag on an acceptance check");
   return problems;
 }
 
@@ -90,14 +88,15 @@ function main(args) {
     return 2;
   }
 
-  const markers = markerProblems(body);
+  const acs = readAcs(body, READINESS);
+  const markers = markerProblems(body, acs);
   if (strict) {
     if (markers.length) process.stderr.write(`${markers.join(".\n")}.\n`);
     return Number(markers.length > 0);
   }
 
   const missing = [];
-  if (!readAcs(body, READINESS).some((ac) => WHEN_THEN.test(ac.text))) {
+  if (!acs.some((ac) => WHEN_THEN.test(ac.text))) {
     missing.push("Missing acceptance checks. Add AC-<issue>-<n>: WHEN <situation> THEN <result>.");
   }
   if (!hasScope(body)) missing.push("Missing out-of-scope line. Write what this issue excludes.");
