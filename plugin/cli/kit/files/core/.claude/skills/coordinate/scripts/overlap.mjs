@@ -27,7 +27,7 @@ export const HOT_SPOTS = [
 ];
 const BRANCH = /^refs\/heads\/((?:feat|fix)\/(\d+)-[A-Za-z0-9._-]+)$/;
 const MODULES = /^\s*(?:[-*]\s+)?(?:\*\*)?modules(?: touched)?(?:\*\*)?\s*:\s*(?:\*\*)?(.*)$/i;
-const DISPATCH_LANES = new Set(["lane:a", "lane:b", "lane:c"]);
+const DISPATCH_LANES = new Set(["coord:a", "coord:b", "coord:c"]);
 // GitHub's compare lists at most 300 files; a branch at the cap may change more than it shows.
 const COMPARE_CAP = 300;
 
