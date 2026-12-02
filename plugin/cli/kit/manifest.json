@@ -517,7 +517,7 @@
     ".claude/skills/writing-for-people/voices/neutral.toml": "c51d4def1e1b88f99e0989b9d1628ffb3701563992036cd834368f1c2335f738",
     ".claude/settings.json": "ee17cad1ad6c283b2a2b6111896e258c5bb17e1de901091d9ea7593c57401c5c",
     ".claude/hooks/notify.mjs": "4816fe3a08ef4455194120bf2ff624a258f6e0319b1aedd138358ec9a58572cc",
-    ".claude/hooks/session-start.mjs": "f4a7562afae1cc908d3da387e423cfaed658888da2064921037fc4043533180d",
+    ".claude/hooks/session-start.mjs": "0160ec3c49d481528171daf4aaed97d2fb536cfc9258583f14049210c36b83c3",
     ".codex/config.toml": "fb34df3fc196ff7ba6dec5bd6c686b4712bf16ee16ededfbe16a4366ea67d8c7",
     ".codex/hooks.json": "4eb445b15375d76079a5d367741fa0dfa6256fd0050e136867c804bd5fdf1d3b",
     ".codex/rules/git-safety.rules": "fb45121fbcc1bb6cfec12a1fe26bc8d46bee87606c59eec5848f35a1f3689d33",
