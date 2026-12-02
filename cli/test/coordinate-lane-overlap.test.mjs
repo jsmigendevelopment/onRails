@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { clashes } from "../../.agents/skills/coordinate/scripts/overlap.mjs";
+import { clashes, modulesOf } from "../../.agents/skills/coordinate/scripts/overlap.mjs";
 
 const skill = readFileSync(new URL("../../.agents/skills/coordinate/SKILL.md", import.meta.url), "utf8");
 const step = skill.match(/^2\. \*\*Pick work\.\*\*[\s\S]*?(?=^3\. )/m)?.[0];
@@ -11,7 +11,7 @@ assert.ok(rule, "the overlap rule is in step 2");
 const unlabelled = { number: 14, labels: ["priority:1"] };
 const riskOnly = { number: 15, labels: ["lane:normal"] };
 const dispatchLanes = ["lane:a", "lane:b", "lane:c"];
-const noModulesRule = "For a candidate with no Modules line, skip the lane filter and pass the full list.";
+const unknownModulesRule = "For a candidate whose modules are unknown (no Modules line, or one that names no path), skip the lane filter and pass the full list.";
 const filterRule = "When the repo has any dispatch-lane label and the candidate has a dispatch-lane label, keep only issues with the candidate's dispatch-lane label and issues with no dispatch-lane label.";
 const reviewRiskRule = "An issue with only review-risk labels such as `lane:normal` or `lane:risky` counts for every dispatch lane.";
 const issues = [
@@ -26,7 +26,7 @@ function hasRuleSentence(bullet, sentence) {
   return bullet.split(/(?<=\.) /).includes(sentence);
 }
 
-function inFlightIssues(inFlight, repoLabels, candidateLabels, { hasModules = true, bullet = rule } = {}) {
+function inFlightIssues(inFlight, repoLabels, candidateLabels, { modulesKnown = true, bullet = rule } = {}) {
   assert.match(bullet, /listing every issue in flight, parked claims included, and every issue already picked earlier in this sweep/);
   const definition = bullet.match(/(?:^|\. )The dispatch-lane labels are (`[^`]+`, `[^`]+`, and `[^`]+`)\.(?= |$)/);
   assert.ok(definition, "step 2 must define the dispatch-lane labels");
@@ -40,7 +40,7 @@ function inFlightIssues(inFlight, repoLabels, candidateLabels, { hasModules = tr
   }
 
   assert.ok(hasRuleSentence(bullet, filterRule), "step 2 must specify which issues the lane filter keeps");
-  if (!hasModules && hasRuleSentence(bullet, noModulesRule)) return inFlight;
+  if (!modulesKnown && hasRuleSentence(bullet, unknownModulesRule)) return inFlight;
   const lane = candidateLabels.find((label) => lanes.includes(label));
   if (!lane) return inFlight;
   return inFlight.filter(({ labels }) => labels.includes(lane) || !hasDispatchLane(labels));
@@ -79,14 +79,25 @@ test("AC-RULE-2: a candidate without a dispatch lane checks every claim", () => 
   assert.equal(inFlightArgument([issues[2], unlabelled], repoLabels, ["lane:normal"]), "--in-flight 13,14");
 });
 
+const issueBody = "## Try\n\nQueue the ready issue.\n\n";
+const unknownModuleBodies = [
+  ["no Modules line", issueBody],
+  ["an empty Modules line", `${issueBody}- **Modules:**\n`],
+  ["a comment-only Modules line", `${issueBody}- **Modules:** <!-- Add module paths here. -->\n`],
+];
+
 for (const lane of dispatchLanes) {
-  test(`AC-RULE-1: a ${lane} candidate with no Modules line waits for a claim in another dispatch lane`, () => {
-    const candidate = { n: 7, modules: null };
-    const claim = { number: 13, labels: [lane === "lane:a" ? "lane:b" : "lane:a"] };
-    const listed = inFlightIssues([claim], dispatchLanes, [lane], { hasModules: false });
-    const inFlight = listed.map(({ number }) => ({ n: number, modules: ["docs"] }));
-    assert.match(clashes(candidate, inFlight).join("\n"), /has no Modules line \(unknown\), so it starts only when nothing else is in flight/);
-  });
+  for (const [description, body] of unknownModuleBodies) {
+    test(`AC-RULE-1: a ${lane} candidate with ${description} waits for a claim in another dispatch lane`, () => {
+      const candidate = { n: 7, modules: modulesOf(body) };
+      assert.equal(candidate.modules, null);
+      const claims = [{ number: 13, labels: [lane === "lane:a" ? "lane:b" : "lane:a"] }];
+      const listed = inFlightIssues(claims, dispatchLanes, [lane], { modulesKnown: candidate.modules !== null });
+      assert.deepEqual(listed, claims, "step 2 must pass the full list for unknown modules");
+      const inFlight = listed.map(({ number }) => ({ n: number, modules: ["docs"] }));
+      assert.match(clashes(candidate, inFlight).join("\n"), /has no Modules line \(unknown\), so it starts only when nothing else is in flight/);
+    });
+  }
 }
 
 function assertReviewRiskRule(bullet) {
