@@ -4,6 +4,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-02
+
 ### Added
 
 - `board.mjs sync --repo <owner>/<repo>` reads the PR and issue lists over REST and moves merged or closed pull requests off "In review" (a PR merged today that no event knew goes on "Merged today"), and resolves each needs-you whose linked issue or PR is closed. Needs-you events now carry an id, and `event resolved id=<id>` clears one that has no issue or PR. Calling `sync` from `coordinate` and `back` is a follow-up (#1176)
@@ -656,7 +658,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The first kit: `AGENTS.md`, skills for the product grill, the tech grill, research, the tracer-bullet pyramid, issues, model routing, the build loop, reviews and browser tests, plus templates and a guide.
 - Skills live in `.agents/skills` for Codex and are copied to `.claude/skills` for Claude Code. CI checks the copies match.
 
-[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.9...HEAD
+[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.9...v0.8.0
 [0.7.9]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.8...v0.7.9
 [0.7.8]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.6...v0.7.7
