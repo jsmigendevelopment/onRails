@@ -16,6 +16,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `/back` says "The board is not fed" when no local event exists, prints the board without writing any file, refuses a board write inside the checkout, skips an unsafe GitHub snapshot with a note instead of failing, and fetches the issue and PR lists into a fresh `mktemp -d` folder, falling back to the last snapshot when a fetch fails (#1135)
 - The research location switch reads `docs/profile.toml` with the kit's TOML reader: a multiline string no longer decides `[research] location`, and a duplicate `location`, a malformed or non-UTF-8 profile, or one that isn't a regular file (a FIFO never blocks) stops research with the setup step. `research-library.mjs` is split into `research-profile.mjs` and `research-destination.mjs` (#1306).
 - Research writes use one resolver for project and private-library destinations, including before Git initialization (#1315)
 - The Full identity refusal says when `repository` under [identity] is invalid, without printing it, and a mismatched origin no longer also blames the owner login (#1143).
