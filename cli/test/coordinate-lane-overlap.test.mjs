@@ -62,9 +62,19 @@ test("AC-RULE-2: a repo without lanes checks every claim and earlier pick", () =
 });
 
 test("AC-RULE-3: a claim without a lane counts for every lane", () => {
+  assert.ok(
+    rule.includes("An issue with only review-risk labels such as `lane:normal` or `lane:risky` counts for every dispatch lane."),
+    "step 2 must include review-risk-only claims for every dispatch lane",
+  );
+  const riskyOnly = { number: 16, labels: ["lane:risky"] };
   for (const lane of dispatchLanes) {
     const otherLane = dispatchLanes.find((label) => label !== lane);
     const otherClaim = { number: 13, labels: [otherLane] };
     assert.equal(inFlightArgument([otherClaim, unlabelled], dispatchLanes, [lane]), "--in-flight 14");
+    assert.equal(
+      inFlightArgument([otherClaim, unlabelled, riskOnly, riskyOnly], dispatchLanes, [lane]),
+      "--in-flight 14,15,16",
+      `${lane} must include claims labelled only lane:normal or lane:risky`,
+    );
   }
 });
