@@ -18,6 +18,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- The session-start hook says "defaults to confirm" only when `docs/profile.toml` sets `[defaults]`; a profile with only `[identity]` gets just the profile line (#1144)
 - The "no approvals on Full" check now also catches a bare "Ask before …", "ask first before …", "check with a person" and a wait for the person's answer, and three skill lines it found now say "Below Full" (#1138).
 - The work log refuses to append through a linked worklog file, or one that resolves to `presence.json` or outside the log folder: it warns on stderr and exits 0, so a link can no longer corrupt the presence record (#1191).
 - The Markdown notes check and the prose check no longer hide text a reader sees: an unclosed `<!--` mid-line (its paragraph ends at a blank line, heading, list item or other block), a backtick fence with a backtick in its info string, or a `---` rule read as front matter. In MDX, a tag's `href={"..."}` or template-string link is found, relative paths too, and a `Source:` line in a fenced block in a note is not a source (#1154)
