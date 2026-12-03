@@ -23,6 +23,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- Preflight finds npm where Node puts it: an npm next to the running Node but off PATH is named with its folder and how to put it on PATH, and an npm on PATH in a folder left off before the read says so; neither is called "not installed" any more. A missing npm's ladder names npm and why the project needs it, never a Node install. A blocked registry row no longer prints the "Installs are blocked" stop over a project whose package.json declares no dependencies and has no lockfile (#983)
 - The evals' fake `claude` skips a `calls.jsonl` line that doesn't parse when it counts its arm's earlier runs, so a line the other arm is still appending no longer kills the run with no result and turns a 2/3 into a 1/3 (#1465)
 - The lesson scanner's home-profile read refuses a file in `~/.onrails` that has more than one hard link, so a hard link to a protected file (such as one under `~/.env.d/`) is never read; a file with one link reads as before (#1464)
 - Eval results read every repeat: `toCsvRows()` in `evals/lib/report.mjs` turns a results file into research CSV lines, reading each scenario's runs through `runsOf()`, so a `--repeat` file gives one iteration per repeat, and new run folders call it (decision 1362-1); an arm's record keeps only `turns`, not also `numTurns`; a repeated `--repeat` flag keeps the last value, pinned by a test; and the fake `claude` reports its own `duration_ms`, far from the measured `seconds` (#1362)
