@@ -4,10 +4,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "./child.mjs";
-import { chmodSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { safeEnv, tmp } from "./helpers.mjs";
+import { fake, safeEnv, tmp } from "./helpers.mjs";
 
 const script = (path) => fileURLToPath(new URL(`../../.agents/skills/${path}`, import.meta.url));
 const PUSH = script("secrets/scripts/push-secrets.mjs");
@@ -36,8 +36,7 @@ const bins = new Map();
 function repo() {
   const dir = tmp("onrails-secrets-");
   bins.set(dir, tmp("onrails-fake-bin-"));
-  writeFileSync(join(bins.get(dir), "gh"), FAKE_GH);
-  chmodSync(join(bins.get(dir), "gh"), 0o755);
+  fake(bins.get(dir), "gh", FAKE_GH);
   execFileSync("git", ["init", "-q", dir], { env: safeEnv() });
   execFileSync("git", ["-C", dir, "remote", "add", "origin", "https://github.com/acme/app.git"], { env: safeEnv() });
   writeFileSync(join(dir, ".env.example"), "# scope: test,production\nAPI_TOKEN=\n# scope: production, secret: no\nSITE_URL=\n");

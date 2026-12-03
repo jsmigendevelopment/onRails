@@ -62,13 +62,13 @@ test("AC-1176-2: WHEN a needs-you event has no issue AND a resolved event names 
   assert.doesNotMatch(section(board(s), "🛑 Needs you now"), /Build box sign-in/);
 });
 
-test("AC-1176-2: WHEN a needs-you event links an issue that is closed AND sync runs THEN sync resolves it by id", () => {
+test("AC-1176-2 / AC-1438-6: WHEN an ask with no ID links an issue that is closed AND sync runs THEN it stays open as legacy, ambiguous, with a discrepancy line, and nothing is resolved", () => {
   const s = setup([], [issue(12, { state: "closed" })]);
   assert.equal(run(s, ["event", "needs-you", "level=blocker", "title=Stuck", "link=https://github.com/acme/app/issues/12"]).status, 0);
   assert.match(section(board(s), "🛑 Needs you now"), /Stuck/);
   assert.equal(sync(s).status, 0);
-  assert.doesNotMatch(section(board(s), "🛑 Needs you now"), /Stuck/);
+  assert.match(section(board(s), "🛑 Needs you now"), /Stuck.*legacy, ambiguous/);
+  assert.match(section(board(s), "🛑 Needs you now"), /Stuck.*discrepancy: issue #12 is closed on GitHub\. Still open/);
   const log = readFileSync(join(s.home, ".onrails", "boards", "app.events.jsonl"), "utf8");
-  const resolved = log.split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((e) => e.type === "resolved");
-  assert.match(resolved.id, /^[0-9a-f]{8}$/);
+  assert.equal(log.split("\n").filter(Boolean).map((l) => JSON.parse(l)).some((e) => e.type === "resolved"), false);
 });
