@@ -41,8 +41,9 @@ if (equalsForm) {
 // A flag that takes a value but ends the line, or is followed by another flag, has none: without this a push meant for one
 // project would go to gcloud's active one (#583). The message names the flag and never a word from the line.
 for (const name of ["--service", "--region", "--project"]) {
-  const at = args.indexOf(name);
-  if (at !== -1 && (args[at + 1] === undefined || args[at + 1].startsWith("--"))) {
+  // Every copy is checked, not the first only: `--project a --project` ends the line with no value.
+  const bare = args.some((a, at) => a === name && (args[at + 1] === undefined || args[at + 1].startsWith("--")));
+  if (bare) {
     console.error(`${name} needs a value: write the flag and its value as two words (for example ${name} <name>). Nothing was sent.`);
     process.exit(1);
   }
@@ -224,8 +225,15 @@ for (const env of envs) {
   const values = parseEnv(file);
   // A tool's error can echo what it was given: every value in the file is hidden before a line prints, as connect does (#161).
   // gcloud may echo a value in its JSON-escaped form (a quote or backslash in it), or in Python repr form (a backslash
-  // doubled, quotes kept: gcloud is Python), so those forms are hidden too, longest first (#583).
-  const forms = (v) => [v, JSON.stringify(v).slice(1, -1), v.replaceAll("\\", "\\\\")];
+  // doubled, quotes kept: gcloud is Python), so those forms are hidden too, longest first (#583). Python also escapes
+  // a single quote when the value holds both kinds, and prints a control character as \x01 (JSON: \u0001, cat -v: ^A,
+  // and a backslash before that caret) (#675).
+  const pyEscape = (v) => v.replaceAll("\\", "\\\\").replaceAll("'", "\\'");
+  const control = (v, show) => v.replace(/[\x00-\x1f\x7f]/g, (c) => show(c.charCodeAt(0)));
+  const caret = (code) => `^${code === 127 ? "?" : String.fromCharCode(code + 64)}`;
+  const hex = (code) => `\\x${code.toString(16).padStart(2, "0")}`;
+  const forms = (v) => [v, JSON.stringify(v).slice(1, -1), v.replaceAll("\\", "\\\\"), pyEscape(v),
+    control(pyEscape(v), hex), control(v, caret), control(v, (c) => `\\${caret(c)}`)];
   const secretsToHide = [...new Set(Object.values(values).filter(Boolean).flatMap(forms))].sort((a, b) => b.length - a.length);
   const hide = (text) => secretsToHide.reduce((t, v) => t.replaceAll(v, "<hidden>"), String(text));
   for (const [name, m] of Object.entries(meta)) {
