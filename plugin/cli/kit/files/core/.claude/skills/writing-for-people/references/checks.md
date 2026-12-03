@@ -69,7 +69,7 @@ It reads `.md`, `.markdown`, `.mdx`, `.html` and `.htm` and never opens a URL. F
 | `note-no-source` | block | A note with no link out of the page and no line that starts `Source:`. |
 | `note-two-sources` | block | One note ID defined twice with different sources. Two IDs that share one source pass. |
 | `unused-note` | warn | A note no reference points at. A note that cites only itself counts as unused. |
-| `notes-unrecognised` | block | With `--footnotes`, on a page only: note markup it can't pair, such as a footnotes container with no note or never closed, CDATA outside SVG and MathML, a note with no id in one, a marked reference that leads to no note, or a back link outside any note. |
+| `notes-unrecognised` | block | With `--footnotes`, on a page only: note markup it can't pair, such as a footnotes container with no note or never closed, CDATA outside SVG and MathML or holding markup, a link or a URL anywhere, a note with no id in one, a marked reference that leads to no note, or a back link outside any note. |
 
 - **Notes:** Markdown footnotes, `[^id]: ...`, with the indented and lazy lines under it. IDs match in any case.
 - **Links:** inline, reference-style (the destination may sit on the next line), collapsed and shortcut links, `<autolinks>`, bare `http://` and `www.` URLs, raw `<a>` elements, closed or not, links and URLs in image alt text, and URLs in a raw `<img>`'s `alt` or `title`.

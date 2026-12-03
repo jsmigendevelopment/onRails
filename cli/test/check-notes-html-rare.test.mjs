@@ -40,8 +40,17 @@ test("AC-1150-3: WHEN an upper-case <![CDATA[ sits in the HTML body, where a bro
   const stray = ["notes-unrecognised", "a CDATA section outside SVG or MathML, which a browser ends at the first >"];
   assert.deepEqual(shown(`<p>Claim.${REF} <![CDATA[ x > See <a href="${S}">Review lanes</a>. ]]></p>${NOTE}`), [stray]);
   assert.deepEqual(shown(`<p>Claim.${REF}</p><svg/><![CDATA[ x > <a href="${S}">Review lanes</a> ]]>${NOTE}`), [stray]);
-  // Inside SVG or MathML it is a CDATA section, and hides its text (main passes).
-  for (const root of ["svg", "math"]) assert.deepEqual(shown(`<p>Claim.${REF}</p><${root}><![CDATA[ x > <a href="${S}">Review lanes</a> ]]></${root}>${NOTE}`), [], root);
+  // Inside SVG or MathML it is a CDATA section, and plain text there stays silent (main passes). One that holds markup,
+  // a link or a URL is flagged wherever it sits: SVG is read from the raw text, so it can be wrong (B's review).
+  const markup = ["notes-unrecognised", "a CDATA section that holds markup, a link or a URL, which may be shown"];
+  for (const root of ["svg", "math"]) {
+    assert.deepEqual(shown(`<p>Claim.${REF}</p><${root}><![CDATA[ a > b ]]></${root}>${NOTE}`), [], root);
+    assert.deepEqual(shown(`<p>Claim.${REF}</p><${root}><![CDATA[ x > <a href="${S}">Review lanes</a> ]]></${root}>${NOTE}`), [markup], root);
+  }
+  const body = `<p><![CDATA[ x > See <a href="${S}">Review lanes</a>. ]]></p>`;
+  for (const fake of [`<p title="<svg>">Claim.${REF}</p>`, `<p>Claim.${REF}</p><textarea><svg></textarea>`, `<p>Claim.${REF}</p><svg><p>breakout</p>`]) {
+    assert.deepEqual(shown(fake + body + NOTE), [markup], fake);
+  }
 });
 
 test("AC-1150-4: WHEN an SVG link uses xlink:href THEN its title is read as a link", () => {

@@ -8,7 +8,7 @@ const blank = (s) => s.replace(/[^\n]/g, " ");
 /**
  * The page with what a browser doesn't show blanked, in document order, so a <!-- inside a script hides nothing after
  * it. A CDATA section is text in an x-cdata element, its < > & written as entities, marked stray outside SVG and
- * MathML. Something left open hides nothing, and its kind isn't searched for again.
+ * MathML, and markup where it holds markup, a link or a URL. Something left open hides nothing, and its kind isn't searched for again.
  */
 export function hideHidden(src) {
   const lower = src.toLowerCase(), dead = new Set();
@@ -30,9 +30,12 @@ export function hideHidden(src) {
     }
     const end = close.startsWith("</") ? (lower.indexOf(">", at) + 1 || src.length) : at + close.length;
     // Only inside SVG or MathML is it a CDATA section: elsewhere a browser ends it at the first >, so what it hides
-    // here may be shown. It is marked stray, for the reader to flag (#1150).
-    const mark = foreign > 0 ? "" : " stray";
-    const inner = cdata ? `<x-cdata${mark}>${src.slice(m.index + 9, at).replace(/[<>&]/g, (c) => ENCODE[c])}</x-cdata>` : blank(src.slice(m.index, end));
+    // here may be shown. It is marked stray, for the reader to flag (#1150). SVG is read from the raw text, so an <svg>
+    // in an attribute or a <textarea>, or an HTML element that ends the SVG, can make body CDATA look like SVG's: one
+    // that holds markup, a link or a URL is marked too, wherever it sits, so a hidden title fails closed.
+    const text = cdata ? src.slice(m.index + 9, at) : "";
+    const mark = foreign === 0 ? " stray" : /<|href|:\/\//i.test(text) ? " markup" : "";
+    const inner = cdata ? `<x-cdata${mark}>${text.replace(/[<>&]/g, (c) => ENCODE[c])}</x-cdata>` : blank(src.slice(m.index, end));
     out += src.slice(last, m.index) + inner;
     last = HIDE.lastIndex = end;
   }

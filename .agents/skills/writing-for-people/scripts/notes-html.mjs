@@ -155,6 +155,7 @@ class Reader {
     if (a.get("id")) this.ids.add(a.get("id"));
     if (a.get("id") && this.footnotes.length) this.inContainer.add(a.get("id"));
     if (name === "x-cdata" && a.has("stray")) this.odd(this.line, "a CDATA section outside SVG or MathML, which a browser ends at the first >");
+    if (name === "x-cdata" && a.has("markup")) this.odd(this.line, "a CDATA section that holds markup, a link or a URL, which may be shown");
     // An image map's area is a link a reader follows, named by its alt (#1150).
     if (name === "area" && a.has("href")) {
       const alt = a.get("alt") ?? "";
