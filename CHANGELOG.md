@@ -14,6 +14,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The one-brief-one-job copy test compares raw bytes, so a copy that differs only in an invalid UTF-8 byte fails it (#1206)
 - `board.mjs` refuses a `[board] dir` inside the checkout whose name starts with `..` (like `..boards`), with exit 2 and nothing written. A snapshot destination that is a link to a file outside the checkout now has a test that proves it is skipped (#1383)
 - `/back`'s loop check counts a running coordinator session as a running loop: `back/scripts/loop-status.mjs --sessions <absolute path>` prints `running`, or `unknown` for an unreadable or malformed list or one with no coordinator. On Full `/back` still starts the loop on `unknown` and says it could not list sessions, and every command gets the list's absolute path (#1134)
+- `check-notes.mjs --footnotes` fails closed on rare page shapes: a source title in an inline note amid a paragraph's words is `source-in-prose`; `.endnotes` and `.noteref` pair like the other known forms; an upper-case `<![CDATA[` outside SVG and MathML, which a browser ends at the first `>`, is `notes-unrecognised`; SVG `xlink:href` and image-map `<area href>` links are read; a footnotes container never closed is `notes-unrecognised`; and a relative body link matches an absolute source by the end of its path (#1150)
 
 ## [0.8.0] - 2026-12-02
 

@@ -1,12 +1,12 @@
 // A rendered page read for its notes (#1152, from #1113), for check-notes.mjs only: the body's links with the block
 // each sits in, the notes, the references and the note-like markup it can't pair. check-prose.mjs never reads this
-// file, so its findings on a page stay main's. Comments, script, style, template and nav are blanked first, in
-// document order, each character but a newline made a space. Then one pass over the tags with a stack, no parser
-// library. Every step is linear: each element is pushed and popped once, a closing tag with nothing open to close
-// costs one lookup, a candidate note's text and links move once, to its note or its own block, and nothing is spread
-// into a call. notes-html-forms.mjs says which markup is a note.
+// file, so its findings on a page stay main's. What a browser doesn't show is blanked first (notes-html-hide.mjs).
+// Then one pass over the tags with a stack, no parser library. Every step is linear: each element is pushed and
+// popped once, a closing tag with nothing open to close costs one lookup, a candidate note's text and links move once,
+// to its note or its own block, and nothing is spread into a call. notes-html-forms.mjs says which markup is a note.
 import { attributes } from "./notes-links.mjs";
-import { fragment, isBackLink, isContainer, markedRef, noteForm, noteId, noteMark } from "./notes-html-forms.mjs";
+import { fragment, hrefOf, isBackLink, isContainer, markedRef, noteForm, noteId, noteMark } from "./notes-html-forms.mjs";
+import { hideHidden } from "./notes-html-hide.mjs";
 import { decode, HAS_WORD, INLINE, keep, TAG } from "./prose-inline.mjs";
 
 const KINDS = {
@@ -24,9 +24,7 @@ const LISTS = new Set(["ul", "ol", "dl", "table", "tr", "menu"]);
 const LITERAL_REF = /\[\^([^\]\s]+)\]/g;
 const BARE = /\b(?:https?:\/\/|ftp:\/\/|www\.)[^\s<>"]*/gi;
 const SHOWN = ["alt", "title", "aria-label"];
-const HIDE = /<!--|<!\[CDATA\[|<[!?]|<(script|style|template|nav)(?=[\s/>])/gi;
 
-const blank = (s) => s.replace(/[^\n]/g, " ");
 const newlines = (s) => keep(s, "").length;
 // Each match of re in s with the line it starts on, counted forward from the last match, so a long span costs one pass.
 function* withLines(s, re, line) {
@@ -40,30 +38,6 @@ function* withLines(s, re, line) {
 const trimUrl = (s) => s.replace(/[.,;:!?'")\]]+$/, "");
 // A tag's attributes, values decoded.
 const attrs = (tag) => new Map([...attributes(tag)].map(([k, v]) => [k, decode(v)]));
-const ENCODE = { "<": "&lt;", ">": "&gt;", "&": "&amp;" };
-
-// What a browser doesn't show, blanked in document order, so a <!-- inside a script hides nothing after it. A CDATA
-// section is text in an x-cdata element, its < > & written as entities. Something left open hides nothing, and its
-// kind isn't searched for again.
-export function hideHidden(src) {
-  const lower = src.toLowerCase(), dead = new Set();
-  let out = "", last = 0;
-  HIDE.lastIndex = 0;
-  for (let m = HIDE.exec(src); m; m = HIDE.exec(src)) {
-    // <!--> and <!---> are whole comments. CDATA is upper case only: any other <! runs to the next >, as in a browser.
-    const close = m[1] ? `</${m[1].toLowerCase()}` : { "<!--": "-->", "<![CDATA[": "]]>" }[m[0]] ?? ">";
-    const at = dead.has(close) ? -1 : lower.indexOf(close, m.index + (m[0] === "<!--" ? 2 : m[0].length));
-    if (at < 0) {
-      dead.add(close);
-      continue;
-    }
-    const end = close.startsWith("</") ? (lower.indexOf(">", at) + 1 || src.length) : at + close.length;
-    const inner = m[0] === "<![CDATA[" ? `<x-cdata>${src.slice(m.index + 9, at).replace(/[<>&]/g, (c) => ENCODE[c])}</x-cdata>` : blank(src.slice(m.index, end));
-    out += src.slice(last, m.index) + inner;
-    last = HIDE.lastIndex = end;
-  }
-  return out + src.slice(last);
-}
 
 class Reader {
   doc = { blocks: [], links: [], notes: [], refs: [], unrecognised: [] };
@@ -136,8 +110,9 @@ class Reader {
     this.line += newlines(tag);
   }
 
-  // Closes every element from the top of the stack down to index, that one included.
-  popThrough(index) {
+  // Closes every element from the top of the stack down to index, that one included. Those above index, and all of
+  // them at the end of the page (`eof`), were never closed by their own end tag.
+  popThrough(index, eof = false) {
     while (this.stack.length > index) {
       const e = this.stack.pop();
       this.open.set(e.name, this.open.get(e.name) - 1);
@@ -145,6 +120,8 @@ class Reader {
       if (e.cand) this.closeCand(e);
       if (e.link) this.link = null;
       if (e.noteref) this.noteref--;
+      // A container left open takes in every <p id> after it as a note, so its links would leave the body (#1150).
+      if (e.footnotes && (eof || e.index > index)) this.odd(e.line, "a footnotes container that is never closed");
       if (e.footnotes && !this.footnotes.pop().notes) this.odd(e.line, "a footnotes container with no note in it");
       if (LISTS.has(e.name)) this.lists.pop();
       if (CODE.has(e.name)) this.code--;
@@ -177,6 +154,12 @@ class Reader {
     for (const k of SHOWN) if (a.has(k)) this.urls(a.get(k), this.line, { line: this.line, kind: "alt", text: a.get(k), links: [] });
     if (a.get("id")) this.ids.add(a.get("id"));
     if (a.get("id") && this.footnotes.length) this.inContainer.add(a.get("id"));
+    if (name === "x-cdata" && a.has("stray")) this.odd(this.line, "a CDATA section outside SVG or MathML, which a browser ends at the first >");
+    // An image map's area is a link a reader follows, named by its alt (#1150).
+    if (name === "area" && a.has("href")) {
+      const alt = a.get("alt") ?? "";
+      this.addLink({ href: a.get("href"), title: alt, line: this.line, source: a.has("data-source") }, { line: this.line, kind: "alt", text: alt, links: [] });
+    }
     if (VOID.has(name) || /\/>$/.test(tag)) return;
     const e = { name, index: this.stack.length, line: this.line };
     this.stack.push(e);
@@ -197,6 +180,8 @@ class Reader {
     const mark = noteMark(a, name, { contained, inItem: this.items > 0 });
     if (mark) {
       e.cand = { ...mark, contained, confirmed: false, idInside: false, parent: this.cands.at(-1)?.cand ?? null, kind: KINDS[name] ?? "paragraph", line: this.line, text: "", links: [] };
+      // Outside a container, a note that opens inside a block may sit in that block's running text (#1150).
+      if (!contained && !this.cands.length) e.cand.host = this.blocks.at(-1)?.block;
       if (contained) this.footnotes.at(-1).notes++;
       if (contained && name === "li") e.item = Boolean(++this.items);
       this.cands.push(e);
@@ -214,7 +199,7 @@ class Reader {
     } else if (to !== null && markedRef(a)) return void this.doc.refs.push({ id: noteId(to), key: to, line: this.line });
     else if (to !== null) this.pending.push({ to, line: this.line, marked: this.noteref > 0 });
     else if (markedRef(a)) this.odd(this.line, "a note reference that leads out of the page");
-    e.link = this.link = { href: decode(a.get("href") ?? ""), title: "", line: this.line, source: a.has("data-source") };
+    e.link = this.link = { href: decode(hrefOf(a) ?? ""), title: "", line: this.line, source: a.has("data-source") };
     this.addLink(e.link);
   }
 }
@@ -231,6 +216,9 @@ function settle(reader) {
   for (const c of closed) {
     if (c.final === c) {
       doc.notes.push({ id: noteId(c.raw), key: c.raw, line: c.line, text: c.text, links: c.links });
+      // A note amid a paragraph's own words is still printed in the reader's sentence, so its links count as prose too.
+      const { host } = c;
+      if (host && (HAS_WORD.test(host.text) || host.links.length)) for (const l of c.links) doc.links.push(Object.assign(l, { block: host }));
       continue;
     }
     if (!c.final && c.contained && !c.raw && !c.idInside) reader.odd(c.line, "a note with no id in a footnotes container");
@@ -276,7 +264,7 @@ export function readHtml(src) {
     last = m.index + m[0].length;
   }
   reader.text(text.slice(last));
-  reader.popThrough(0);
+  reader.popThrough(0, true);
   reader.endLoose();
   settle(reader);
   pair(reader);
