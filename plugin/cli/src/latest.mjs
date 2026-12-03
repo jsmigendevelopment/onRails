@@ -68,7 +68,11 @@ export function hasBreaking(changelog, version) {
 const cacheFile = (home) => join(homeDir(home), "latest.json");
 // A JSON file's value, or null when it is missing or unreadable: callers treat both as "nothing there".
 function readJson(path) {
-  try { return JSON.parse(readFileSync(path, "utf8")); } catch { return null; }
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
 }
 const readCache = (home) => {
   const cache = readJson(cacheFile(home));
@@ -78,12 +82,15 @@ function writeCache(home, cache) {
   try {
     mkdirSync(homeDir(home), { recursive: true });
     writeFileSync(cacheFile(home), `${JSON.stringify(cache)}\n`);
-    return true;
-  } catch { return false; } // a read-only home only costs another check
+  } catch {
+    return false; // a read-only home only costs another check
+  }
+  return true;
 }
 
 async function hasValidUtf8(res) {
-  try { new TextDecoder("utf-8", { fatal: true }).decode(await res.clone().arrayBuffer()); return true; } catch { return false; }
+  try { new TextDecoder("utf-8", { fatal: true }).decode(await res.clone().arrayBuffer()); return true; }
+  catch { return false; }
 }
 // Both requests share one timeout. A changelog failure only leaves its Breaking status unknown.
 async function fetchLatest({ registry, changelog, timeoutMs, known }, observed) {
@@ -219,20 +226,7 @@ async function readPlanLists(root, prs, issues) {
     unresolved: !trust.owner && verified.length < prs.length };
 }
 
-// One pass over the arguments (#1173): --root takes the next one whatever it looks like, --prs and --issues too unless it is --root.
-function parseOptions(argv) {
-  const rootAt = argv.indexOf("--root"), values = {};
-  let report = false;
-  for (let i = 1; i < argv.length; i++) {
-    const name = argv[i], takes = name === "--root" || i + 1 !== rootAt;
-    if (name === "--report-unavailable") report = true;
-    else if (["--root", "--prs", "--issues"].includes(name)) {
-      values[name] ??= takes ? argv[i + 1] : undefined;
-      i += takes ? 1 : 0;
-    }
-  }
-  return { values, report };
-}
+const flag = (argv, name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
 const printable = (value) => isVersion(value) && value.length <= 64;
 const OUTAGE = "onRails update check: could not reach npm for the latest version.";
 const UNKNOWN = "onRails update check: the cached npm check outcome is unknown.";
@@ -258,8 +252,8 @@ async function updateNotice(read, installed) {
 
 /** The command line. Returns the exit code; `line` is always 0. */
 export async function main(argv, env = process.env, log = console.log) {
-  const { values, report: reportAsked } = parseOptions(argv);
-  const root = values["--root"] ?? env.CLAUDE_PROJECT_DIR ?? process.cwd();
+  const rootValueIndex = argv.indexOf("--root") + 1;
+  const root = (rootValueIndex ? argv[rootValueIndex] : undefined) ?? env.CLAUDE_PROJECT_DIR ?? process.cwd();
   const home = homedir();
   const clock = Date.parse(env.ONRAILS_NOW ?? "");
   const switches = settings(root, home);
@@ -268,10 +262,12 @@ export async function main(argv, env = process.env, log = console.log) {
     registry: (env.ONRAILS_REGISTRY ?? REGISTRY).replace(/\/$/, ""), changelog: env.ONRAILS_CHANGELOG_URL ?? CHANGELOG_URL,
   }, observed);
   if (argv[0] === "plan") {
-    let prs, unresolved, issues = [];
+    let prs;
+    let issues = [];
+    let unresolved;
     try {
-      prs = readList(values["--prs"]);
-      if ("--issues" in values) issues = readList(values["--issues"]);
+      prs = readList(flag(argv, "--prs"));
+      if (argv.includes("--issues")) issues = readList(flag(argv, "--issues"));
       ({ prs, issues, unresolved } = await readPlanLists(root, prs, issues));
     } catch (error) {
       // Never guess: without the lists we can't tell that no update is already open, so a second one could follow.
@@ -284,7 +280,11 @@ export async function main(argv, env = process.env, log = console.log) {
   }
   if (argv[0] === "line") {
     const installed = () => ({ kit: kitVersion(root), plugins: pluginVersions(home, env) });
-    const report = reportAsked && switches.check !== "off";
+    let report = false;
+    for (let i = 1; i < argv.length; i++) { // one scan (#1173): an option takes the next argument, but --prs/--issues never take --root
+      if (argv[i] === "--root" || (["--prs", "--issues"].includes(argv[i]) && argv[i + 1] !== "--root")) i++;
+      else if (argv[i] === "--report-unavailable") report = switches.check !== "off";
+    }
     const latest = report ? null : await read();
     const text = report ? await updateNotice(read, installed) : latest ? updateLine({ latest, ...installed() }) : "";
     if (text) log(text);
