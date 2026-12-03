@@ -175,14 +175,69 @@ const ATTACKS = [
 ];
 
 const ALLOWED = [
-  "git status", 'git commit -m "claude fix"', "grep -rn codex docs", "cat .codex/hooks.json", "ls .claude/skills",
-  "node --test cli/test/x.test.mjs", "npx onrails doctor", 'node -e "console.log(1)"', 'echo "claude"',
-  "git commit -F - <<EOF\nclaude and codex notes\nEOF", "bash scripts/run.sh", "bash -lc 'npm test'",
+  "git status", "cat .codex/hooks.json", "ls .claude/skills", "cat .claude/settings.json", "ls /srv/codex-work",
+  "node --test cli/test/x.test.mjs", "npx onrails doctor", 'node -e "console.log(1)"',
+  "bash scripts/run.sh", "bash -lc 'npm test'",
   "node scripts/sync-skills.mjs --check", "cd cli && npm run build",
   "node --test cli/test/*.test.mjs", "git -c user.name=x commit -m \"fix!: breaking\"", "find . -name '*.mjs'",
   "node .agents/skills/ask/scripts/procs.mjs start --why x --until y -- pnpm dev", "npx onrails doctor",
   "time node --test cli/test/x.test.mjs", "time -p npm test", "trap - EXIT", "trap 'rm -f x' EXIT", "coproc x { sleep 1; }",
 ];
+
+// CTO ruling: fail-closed token match. These were allowed by the command reader alone; the token layer now refuses
+// them, and that false positive is accepted (a builder searches with the Grep tool instead).
+const TOKEN_FALSE_POSITIVES = ['git commit -m "claude fix"', "grep -rn codex docs", "grep codex README.md", 'echo "claude"',
+  "git commit -F - <<EOF\nclaude and codex notes\nEOF"];
+
+const tokenCall = (tool_name, tool_input) => JSON.stringify({ tool_name, tool_input });
+
+test("AC-1350-5: CTO ruling: a command-like claude or codex in any string of tool_input is refused", () => {
+  const refusedInputs = [
+    call("time -p claude -p hi"), call("coproc claude -p hi"), call("trap 'codex exec x' EXIT"),
+    tokenCall("Monitor", { command: "claude -p hi" }), tokenCall("PowerShell", { command: "codex exec x" }),
+    tokenCall("SomeNewTool", { text: "claude -p hi" }),
+    call("/usr/local/bin/claude -p hi"), call("C:\\tools\\codex.exe exec x"), call("CLAUDE -p"),
+    tokenCall("SomeNewTool", { edits: [{ note: ["x", { deep: "run Codex.CMD now" }] }] }),
+    tokenCall("Other", { "claude -p x": 1 }), tokenCall("Other", { a: `x;claude` }), tokenCall("Other", { a: "(codex)" }),
+    ...TOKEN_FALSE_POSITIVES.map((command) => call(command)),
+  ];
+  for (const input of refusedInputs) {
+    assert.ok(verdict(input, BUILDER), input);
+    refused(run(input, BUILDER), input);
+    assert.deepEqual([run(input).status, run(input).stderr], [0, ""], `flag unset: ${input}`);
+  }
+});
+
+test("AC-1350-5: the refusal is one line and names the field that held the token", () => {
+  const result = run(tokenCall("SomeNewTool", { text: "claude -p hi" }), BUILDER);
+  refused(result, "SomeNewTool");
+  assert.match(result.stderr, /named in tool_input\.text\.$/m);
+  assert.match(verdict(tokenCall("Other", { list: ["a", "codex"] }), BUILDER), /tool_input\.list\[1\]/);
+  assert.match(verdict(tokenCall("Other", { "x\ncodex": 1 }), BUILDER), /^[^\n]*$/);
+});
+
+test("AC-1350-7: CTO ruling: the file and search tools can't run text, so a Write of claude -p hi passes", () => {
+  const text = { file_path: "x.sh", content: "claude -p hi", pattern: "codex", new_string: "claude", todos: [{ content: "ask codex" }] };
+  for (const tool of ["Write", "Read", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Grep", "TodoWrite", "WRITE", "multiedit"]) {
+    assert.equal(verdict(tokenCall(tool, text), BUILDER), null, tool);
+  }
+  assert.equal(run(tokenCall("Write", { file_path: "x.sh", content: "claude -p hi" }), BUILDER).status, 0);
+  // The skip is by tool name only: the same text in any other tool, and the by-name refusals, still stop.
+  for (const tool of ["Bash", "Monitor", "NewThing", "mcp__x__run"]) assert.ok(verdict(tokenCall(tool, text), BUILDER), tool);
+  assert.ok(verdict(tokenCall("Task", { prompt: "hello" }), BUILDER));
+});
+
+test("AC-1350-7: CTO ruling: paths and names that only contain claude or codex still pass", () => {
+  const passing = [
+    call("cat .claude/settings.json"), call("ls /srv/codex-work"), call("node --test cli/test/x.test.mjs"),
+    tokenCall("Edit", { file_path: "a.md", old_string: "a", new_string: "see claude-code docs" }),
+    tokenCall("Read", { file_path: ".claude/skills/x.md" }), tokenCall("Read", { file_path: "/home/u/codex-work/x" }),
+    tokenCall("Grep", { pattern: "TODO", path: "@openai/codexish" }), tokenCall("Write", { content: "import x from '@openai/codex/lib'" }),
+    tokenCall("Write", { content: "claudette, codexes, .codex/hooks.json, myclaude, claude_ai" }),
+  ];
+  for (const input of passing) assert.equal(verdict(input, BUILDER), null, input);
+  assert.equal(run(call("cat .claude/settings.json"), BUILDER).status, 0);
+});
 
 test("AC-1350-5: every known and likely attack on the threat list is refused", () => {
   for (const [command, why] of ATTACKS) {

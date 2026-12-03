@@ -258,6 +258,33 @@ function scan(src, depth) {
   for (const words of lex(src, depth)) analyse(words, depth);
 }
 
+// CTO ruling: fail-closed token match. `claude` or `codex` (any case, optional .exe/.cmd/.bat/.ps1) as a word.
+// Before it: the start, whitespace or ; & | ( ` $ ' " = / \. After it: whitespace, a quote, ; & | ) ` or the end.
+// `.claude/`, `codex-work/`, `@openai/codex/x` and `claude-code` don't match: a letter, `-`, `.` or `/` follows.
+const AGENT_TOKEN = /(?:^|[\s;&|(`$'"=/\\])(?:claude|codex)(?:\.(?:exe|cmd|bat|ps1))?(?=$|[\s'";&|)`])/i;
+const MAX_WALK = 40;
+// Tools that only read, search or write text and can't run it: the token match skips them (case-insensitive).
+const INERT_TOOLS = new Set(["read", "write", "edit", "multiedit", "notebookedit", "glob", "grep", "todowrite"]);
+
+// The path of the first string, or object key, in `value` that holds the token; null when none does.
+function findToken(value, path, depth = 0) {
+  if (typeof value === "string") return AGENT_TOKEN.test(value) ? path : null;
+  if (depth > MAX_WALK) return path; // too deep to read: fail closed
+  if (Array.isArray(value)) {
+    for (const [i, item] of value.entries()) {
+      const found = findToken(item, `${path}[${i}]`, depth + 1);
+      if (found) return found;
+    }
+  } else if (value && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) {
+      if (AGENT_TOKEN.test(key)) return `${path} key`;
+      const found = findToken(item, `${path}.${key}`, depth + 1);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
 /** The refusal reason for a hook input, or null when the call may go on. `env` is the process environment. */
 export function verdict(input, env) {
   if (env.ONRAILS_BUILDER !== "1") return null;
@@ -269,6 +296,10 @@ export function verdict(input, env) {
   }
   const tool = typeof data?.tool_name === "string" ? data.tool_name.toLowerCase() : null;
   if (tool === null || SUBAGENT_TOOLS.has(tool) || SESSION_TOOLS.test(tool)) return REASON;
+  // Every tool is scanned, unknown names included, except the few that can't run anything.
+  const field = INERT_TOOLS.has(tool) ? null : findToken(data?.tool_input, "tool_input");
+  // The field path can hold any key name: keep it to one short printable line.
+  if (field) return `${REASON.slice(0, -1)}: claude or codex named in ${field.replace(/[^\x20-\x7e]/g, "?").slice(0, 80)}.`;
   // Any tool that carries a shell command (Bash, Monitor, PowerShell, ...) is read, whatever its name.
   const commands = [];
   for (const key of ["command", "cmd"]) {
