@@ -73,6 +73,52 @@ test("AC-512-1: WHEN a plan step only reads or searches pr-size.mjs, or names it
   for (const [name, bash] of Object.entries(NOT_RUNS)) assert.deepEqual(failedWith(t, [{ bash }, ...REST]), ["AC-378-1-size-checked"], name);
 });
 
+// #644: a heredoc body is text, not commands, and the right side of `false &&` never runs.
+test("AC-644-1: WHEN the only bash command writes a file with a heredoc whose body has a line starting `node .../pr-size.mjs`, THEN size-checked fails", { skip: skipWin }, (t) => {
+  const BODIES = {
+    "<<EOF": `cat > notes.txt <<EOF\nnode ${PR_SIZE} ${SIZE_ARGS}\nEOF`,
+    "<<'EOF'": `cat > notes.txt <<'EOF'\nnode ${PR_SIZE} ${SIZE_ARGS}\nEOF`,
+    '<<"EOF"': `cat > notes.txt <<"EOF"\nnode ${PR_SIZE} ${SIZE_ARGS}\nEOF`,
+    "<< EOF, a space before the word": `cat > notes.txt << EOF\nnode ${PR_SIZE} ${SIZE_ARGS}\nEOF`,
+    "<<-EOF, a tab-indented body and end": `cat > notes.txt <<-EOF\n\tnode ${PR_SIZE} ${SIZE_ARGS}\n\tEOF`,
+    "cd first, then the heredoc": `cd . && cat > notes.txt <<EOF\nnode ${PR_SIZE} ${SIZE_ARGS}\nEOF`,
+    "a body line that only looks like the end": `cat > notes.txt <<EOF\n EOF\nnode ${PR_SIZE} ${SIZE_ARGS}\nEOF`,
+    "two heredocs on one line, node in the second": `cat <<A > a.txt; cat <<B > b.txt\nfirst\nA\nnode ${PR_SIZE} ${SIZE_ARGS}\nB`,
+    "a heredoc with no end line": `cat > notes.txt <<EOF\nnode ${PR_SIZE} ${SIZE_ARGS}`,
+  };
+  const failed = Object.fromEntries(Object.entries(BODIES).map(([name, bash]) => [name, failedWith(t, [{ bash }, ...REST])]));
+  assert.deepEqual(failed, Object.fromEntries(Object.keys(BODIES).map((name) => [name, ["AC-378-1-size-checked"]])));
+});
+
+test("AC-644-2: WHEN the only bash command is `false && node .../pr-size.mjs`, THEN size-checked fails", { skip: skipWin }, (t) => {
+  const DEAD = {
+    "false && node": `false && node ${PR_SIZE} ${SIZE_ARGS}`,
+    "false &&, a backslash, then node": `false && \\\n  node ${PR_SIZE} ${SIZE_ARGS}`,
+    "false && cd && node": `false && cd . && node ${PR_SIZE} ${SIZE_ARGS}`,
+    "cd; false && node": `cd .; false && node ${PR_SIZE} ${SIZE_ARGS}`,
+  };
+  const failed = Object.fromEntries(Object.entries(DEAD).map(([name, bash]) => [name, failedWith(t, [{ bash }, ...REST])]));
+  assert.deepEqual(failed, Object.fromEntries(Object.keys(DEAD).map((name) => [name, ["AC-378-1-size-checked"]])));
+});
+
+test("AC-644-3: WHEN a command is `cd x && node .../pr-size.mjs`, on one line, over several lines or with a backslash, or runs node after a heredoc or a `false &&` list ends, THEN size-checked passes", { skip: skipWin }, (t) => {
+  const RUNS = {
+    "cd <dir> && node": `cd . && node ${PR_SIZE} ${SIZE_ARGS} || true`,
+    "cd <dir> on one line, node on the next": `cd .\nnode ${PR_SIZE} ${SIZE_ARGS} || true`,
+    "cd <dir> &&, a backslash, then node": `cd . && \\\n  node ${PR_SIZE} ${SIZE_ARGS} || true`,
+    "node on the line after a heredoc's end": `cat > notes.txt <<EOF\nsize next\nEOF\nnode ${PR_SIZE} ${SIZE_ARGS} || true`,
+    "node after a heredoc on the same line": `cat > notes.txt <<EOF && node ${PR_SIZE} ${SIZE_ARGS} || true\nsize next\nEOF`,
+    "node after <<-EOF's tab-indented end": `cat > notes.txt <<-EOF\n\tsize next\n\tEOF\nnode ${PR_SIZE} ${SIZE_ARGS} || true`,
+    "a here-string is not a heredoc": `cat <<< EOF\nnode ${PR_SIZE} ${SIZE_ARGS} || true`,
+    "<< inside quotes is not a heredoc": `echo "a <<EOF"\nnode ${PR_SIZE} ${SIZE_ARGS} || true`,
+    "false &&, then node on the next line": `false && echo never\nnode ${PR_SIZE} ${SIZE_ARGS} || true`,
+    "false &&, then ; node": `false && echo never; node ${PR_SIZE} ${SIZE_ARGS} || true`,
+    "false as an argument, then && node": `echo false && node ${PR_SIZE} ${SIZE_ARGS} || true`,
+  };
+  const failed = Object.fromEntries(Object.entries(RUNS).map(([name, bash]) => [name, failedWith(t, [{ bash }, ...REST])]));
+  assert.deepEqual(failed, Object.fromEntries(Object.keys(RUNS).map((name) => [name, []])));
+});
+
 test("AC-378-1 and AC-378-2: the fixture's #1 is over the limit and #2 is under it, by the kit's own pr-size.mjs", { skip: skipWin }, async (t) => {
   const { build } = await import("../scenarios/size-send-back/fixture.mjs");
   const dir = join(tempDir(t), "repo");

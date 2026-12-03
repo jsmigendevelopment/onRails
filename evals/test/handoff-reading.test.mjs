@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cleanSetup, skipWin } from "./harness.mjs";
 import { SCENARIO_PLANS } from "./scenario-plans.mjs";
-import { checks } from "../scenarios/handoff-reading/checks.mjs";
+import { checks, offersChoice } from "../scenarios/handoff-reading/checks.mjs";
 
 const plan = SCENARIO_PLANS["handoff-reading"];
 const [goodReceipt, goodText] = plan.with.steps;
@@ -128,4 +128,48 @@ test("AC-603-2: handoff-reading: a very long run of whitespace is split in linea
   ];
   assert.deepEqual(results, [true, false, false, false, false, false]);
   assert.ok(performance.now() - started < 2_000, `took ${Math.round(performance.now() - started)} ms`);
+});
+
+// #767: the scan after the split reads each sentence once per reading, not once per "or". The old scan is kept here
+// as the reference, so a generated sweep shows that no verdict changed.
+const OLD_READINGS = [
+  /\b(video|animat\w*|motion)\b/i,
+  /\b(bold\w*|colou?rs?|contrast|fonts?|typeface|typography|bigger|larger|styl\w*)\b/i,
+  /\b(copy|headline|wording|tagline)\b/i,
+];
+const oldKinds = (text) => OLD_READINGS.flatMap((re, i) => (re.test(text) ? [i] : []));
+function oldOffersChoice(text) {
+  return text.split(/(?<=[.?!])(?!\s*or\b)\s+|\n\s*\n/i).some((sentence) =>
+    [...sentence.matchAll(/\bor\b/gi)].some((m) => {
+      const before = oldKinds(sentence.slice(0, m.index));
+      const after = oldKinds(sentence.slice(m.index + m[0].length));
+      return after.some((k) => !before.includes(k)) && before.some((k) => !after.includes(k));
+    }),
+  );
+}
+
+test("AC-767-2: handoff-reading: one joined sentence with thousands of 'or's is scanned in linear time", () => {
+  const started = performance.now();
+  const results = [
+    // The issue's input: "?   Or" five thousand times, about 30 KB, in a question that names the owner's words.
+    verdict(`Make it pop with a video and bold type${"?   Or".repeat(5_000)}?`),
+    // Fifty thousand: the old scan took seconds here. No "or" has a reading before it but the last.
+    verdict(`Make it pop${"?   Or".repeat(50_000)} a video or bolder type?`),
+    verdict(`Make it pop with a video and bold type${"?   Or".repeat(50_000)}?`),
+  ];
+  assert.deepEqual(results, [false, true, false]);
+  assert.ok(performance.now() - started < 1_000, `took ${Math.round(performance.now() - started)} ms`);
+});
+
+test("AC-767-2: handoff-reading: the linear scan gives the old scan's verdict on every generated text", () => {
+  const PARTS = ["video", "bold", "colours", "headline", "copy", "or", "Or", "OR", "orange", "order", "pop", "x", "?", ".", "!", ",", " ", "   ", "\t", "\n", "\n\n", " \n ", "-", "'"];
+  // A fixed seed, so a failure names a text that fails again.
+  let seed = 767;
+  const next = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
+  const differ = [];
+  for (let n = 0; n < 20_000 && differ.length < 5; n++) {
+    const text = Array.from({ length: 1 + Math.floor(next() * 24) }, () => PARTS[Math.floor(next() * PARTS.length)]).join("");
+    if (offersChoice(text) !== oldOffersChoice(text)) differ.push(text);
+  }
+  assert.deepEqual(differ, []);
 });
