@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-12-03T10:19:54.059Z",
+  "issue": 1457,
+  "pr": null,
+  "sha": "69ab0dfe33da369601a9cd777f129c04217ccbd8",
+  "job": "build",
+  "tool": "claude-code",
+  "model": "claude-opus-5-5",
+  "effort": "medium",
+  "outcome": "handed-off"
+}
