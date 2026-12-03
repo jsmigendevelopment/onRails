@@ -9,6 +9,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - `coordinate/scripts/fix-round-charge.mjs` is a pure helper that decides how many review rounds a failing gate run costs from main's and the head's complete failure lists (counted as a multiset, signatures included): one round for any failure head has more often than main, zero with a repair link when head's failures are a sub-multiset of main's, zero and `inconclusive` when a list isn't complete or a signature or SHA is missing. Nothing calls it yet (#1258)
 - The merge check (`own-branch.mjs`) refuses a pull request with a commit whose author or committer isn't the owner or an approved account, including shared vendor identities and emails GitHub links to no account, and exits 2 when it can't read every commit. Its claim line and the agent-file guard's verdict lines name the login behind them (#1452)
 
+### Changed
+
+- The kit's `evals` workflow, which reads the provider key, no longer runs on pull requests: it runs only by hand, on `main`. A test checks that, and that every workflow job reading a secret names an environment (#1491)
+
 ### Fixed
 
 - Four eval scenarios check more tightly (#1045). `size-send-back` no longer counts a `node .../pr-size.mjs` line inside a heredoc body, or after `false &&`, as a run of the size check (#644). `go-backend-pick` passes a Backend row only when Go is the language it names first and doesn't rule out ("Python with FastAPI (not Go)" fails), and lets a Validation row keep Zod to the web forms (#668). `unknown-model` matches the routing effort in any case, spacing or hyphenation, and builds the routing model's pattern from `fixture.mjs` (#729). `handoff-reading` scans a sentence's "or"s in linear time with the same verdicts, and decision 603-1 says "each run without a blank line" (#767)

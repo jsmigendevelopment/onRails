@@ -1,0 +1,85 @@
+// #1491: a job that reads a secret names an environment, and the evals key is reachable only from a run by hand on main.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", ".github", "workflows");
+const READS_SECRET = /\bsecrets\s*[.[]|\(\s*secrets\s*\)|^\s*secrets:\s*inherit\b/im;
+
+/** The lines under each key at `indent` spaces. No YAML package here, so any other shape at that depth throws. */
+function blocks(lines, indent) {
+  const found = new Map();
+  let body;
+  for (const line of lines) {
+    const depth = line.search(/\S/);
+    if (depth < 0 || line[depth] === "#") body?.push(line);
+    else if (depth > indent && body) body.push(line);
+    else {
+      const key = depth === indent && /^([A-Za-z_][\w-]*):(\s.*)?$/.exec(line.slice(indent));
+      assert.ok(key && !found.has(key[1]), `unreadable line: ${line}`);
+      found.set(key[1], (body = [line]));
+    }
+  }
+  return found;
+}
+
+function read(text) {
+  // A YAML comment reads nothing. Deeper ones stay: Actions expands expressions inside a run script's comments.
+  const lines = text.split(/\r?\n/).filter((line) => !/^ {0,4}#/.test(line));
+  assert.ok(!lines.some((line) => /^\s*(- )?([\w-]+:\s+|<<:\s*)?[&*][\w-]+\s*$/.test(line)), "anchors and aliases are not read");
+  const top = blocks(lines, 0);
+  assert.equal(top.get("jobs")?.[0].trim(), "jobs:", "jobs must be a block");
+  return { top, jobs: blocks(top.get("jobs").slice(1), 2) };
+}
+
+/** The jobs that read a secret, their own or one set for the whole workflow. */
+function secretJobs(text) {
+  const { top, jobs } = read(text);
+  const shared = [...top].some(([key, body]) => key !== "jobs" && READS_SECRET.test(body.join("\n")));
+  return [...jobs].filter(([, body]) => shared || READS_SECRET.test(body.join("\n")));
+}
+
+const namesEnvironment = (body) => /^ {4}environment:([ \t]+[^\s#].*|[ \t]*\n {6}name:[ \t]+[^\s#].*)$/m.test(body.join("\n"));
+const unguarded = (text) => secretJobs(text).filter(([, body]) => !namesEnvironment(body)).map(([name]) => name);
+
+test("AC-1491-1: WHEN evals.yml is read THEN its only trigger is workflow_dispatch and the keyed job's if requires refs/heads/main", () => {
+  const text = readFileSync(join(DIR, "evals.yml"), "utf8");
+  const on = read(text).top.get("on");
+  assert.equal(on?.[0].trim(), "on:");
+  assert.deepEqual([...blocks(on.slice(1), 2).keys()], ["workflow_dispatch"]);
+  const keyed = secretJobs(text);
+  assert.deepEqual(keyed.map(([name]) => name), ["evals"]);
+  // The whole condition: an `||` beside the ref check would let another branch through.
+  assert.deepEqual(keyed[0][1].filter((line) => /^ {4}if:/.test(line)), ["    if: github.ref == 'refs/heads/main'"]);
+});
+
+test("AC-1491-2: WHEN a workflow job reads secrets THEN it names an environment", () => {
+  const files = readdirSync(DIR, { recursive: true }).filter((file) => /\.ya?ml$/.test(file));
+  assert.ok(files.includes("evals.yml"));
+  for (const file of files) assert.deepEqual(unguarded(readFileSync(join(DIR, file), "utf8")), [], file);
+});
+
+const job = (...lines) => `on: push\njobs:\n  a:\n${lines.map((line) => `    ${line}\n`).join("")}`;
+const READ = "env:\n      KEY: ${{ secrets.KEY }}";
+
+test("AC-1491-2: WHEN a job reads a secret with no environment THEN the check reports it", () => {
+  for (const text of [
+    job("runs-on: x", READ),
+    job("env:\n      KEY: ${{ secrets['KEY'] }}"),
+    job("env:\n      ALL: ${{ toJSON(secrets) }}"),
+    job("uses: ./.github/workflows/b.yml", "secrets: inherit"),
+    job("steps:\n      - environment: prod", READ),
+    job("environment: # none", READ),
+    `env:\n  KEY: \${{ secrets.KEY }}\n${job("runs-on: x")}`,
+  ]) assert.deepEqual(unguarded(text), ["a"], text);
+  assert.deepEqual(unguarded(`${job("environment: prod", READ)}  b:\n    ${READ}\n`), ["b"], "one job's environment covers no other");
+});
+
+test("AC-1491-2: WHEN a job is guarded or reads no secret THEN it passes, and a shape the reader can't read throws", () => {
+  for (const text of [job("environment: prod", READ), job("environment:\n      name: prod", READ), job("runs-on: x")])
+    assert.deepEqual(unguarded(text), [], text);
+  for (const text of ["jobs: { a: { env: { K: x } } }\n", "jobs:\n    a:\n      runs-on: x\n", job("env: *shared")])
+    assert.throws(() => unguarded(text), assert.AssertionError, text);
+});

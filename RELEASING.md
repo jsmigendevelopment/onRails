@@ -75,3 +75,7 @@ Once a CI release has worked: **Settings** → **Publishing access** → **Requi
 The workflow stops if the tag isn't exactly `v` plus the version in `cli/package.json`. It runs the same checks as CI, checks the package holds only `bin/`, `src/`, `kit/`, `package.json`, `README.md` and `LICENSE`, then publishes with provenance (a signed record of which commit and workflow built it).
 
 A wrong tag? Delete it (`git push origin :refs/tags/v0.5.0`) and tag again. A version on npm can't be reused, so if a bad one went out, bump to the next one.
+
+## The keyed evals
+
+The `evals` workflow, which reads the provider key, runs only by hand on `main`. Pull requests run the evals from the session, without the key (#1348).

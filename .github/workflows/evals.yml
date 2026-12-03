@@ -4,12 +4,6 @@
 # The key lives in the `evals` environment only. evals/README.md has the owner's setup.
 name: evals
 on:
-  pull_request:
-    paths:
-      - ".agents/skills/**"
-      - "AGENTS.md"
-      - "plugin/**"
-      - "scripts/**"
   workflow_dispatch:
     inputs:
       model:
@@ -33,7 +27,7 @@ concurrency:
 jobs:
   evals:
     # Pull requests from forks never get the key, so they don't run at all.
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     environment: evals
