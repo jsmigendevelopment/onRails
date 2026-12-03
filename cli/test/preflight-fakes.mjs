@@ -8,7 +8,7 @@ import { tempBases } from "../src/preflight-layout.mjs";
 import { aclPaths, loadWinAcls } from "../src/preflight-owner.mjs";
 import { markRead } from "../src/preflight-sys.mjs";
 import { findCommand } from "../src/system.mjs";
-import { checkPath, put, safeEnv, tmp } from "./helpers.mjs";
+import { checkPath, fake, put, safeEnv, tmp } from "./helpers.mjs";
 
 export const NOW = Date.parse("2026-11-25T22:10:00Z");
 
@@ -129,11 +129,16 @@ export const PLAYWRIGHT = {
 };
 
 /** Fakes that each write the PATH they were given to a file named after them in mark, then fail (#182). */
-export function fakes(dir, names, mark) {
+export function fakes(dir, names, mark, options) {
   mkdirSync(dir, { recursive: true });
   for (const name of names) {
-    put(dir, name, `#!/bin/sh\necho "$PATH" > '${join(mark, name)}'\nexit 1\n`);
-    chmodSync(join(dir, name), 0o755);
+    const body = `#!/bin/sh\necho "$PATH" > '${join(mark, name)}'\nexit 1\n`;
+    // Only gh goes through fake() (#1479): it would also pass a claude or codex as safe.
+    if (name === "gh") fake(dir, name, body, options);
+    else {
+      put(dir, name, body);
+      chmodSync(join(dir, name), 0o755);
+    }
   }
 }
 /** The names of the fakes that ran. */

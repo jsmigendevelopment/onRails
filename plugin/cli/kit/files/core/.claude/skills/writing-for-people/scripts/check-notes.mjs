@@ -90,14 +90,27 @@ export function checkNotes(file, doc) {
   return out;
 }
 
+// A relative link's page is unknown, so it matches a source by the end of its path (#1150): the source
+// docs.example.org/guide/lanes ends in guide/lanes and in lanes. Only the last TAIL segments count, so a long path
+// costs a bounded number of keys.
+const TAIL = 8;
+const ABSOLUTE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+const tail = (href) => sourceKey(href).replace(/^(?:\.{1,2}\/|\/)+/, "").split("/").slice(-TAIL).join("/");
+function addTails(key, into) {
+  const parts = key.split("/").slice(1);
+  for (let i = Math.max(0, parts.length - TAIL); i < parts.length; i++) into.add(parts.slice(i).join("/"));
+}
+
 // The source set and repeated finding text can be reused while a document's links pass through.
 function strayFinder(file, notes, listed, out) {
   const keys = new Set(listed.map((u) => sourceKey(u)));
   for (const n of notes) for (const l of sourcesOf(n)) keys.add(sourceKey(l.href));
+  const tails = new Set();
+  for (const k of keys) addTails(k, tails);
   // Many links share one destination, so each destination's key is worked out once.
   const listedAt = new Map();
   const isListed = (href) => {
-    if (!listedAt.has(href)) listedAt.set(href, keys.has(sourceKey(href)));
+    if (!listedAt.has(href)) listedAt.set(href, keys.has(sourceKey(href)) || (!ABSOLUTE.test(href.trim()) && tails.has(tail(href))));
     return listedAt.get(href);
   };
   let lastTitle, lastBlock, found;
