@@ -17,7 +17,7 @@ A handoff is work one session passes to another: a builder brief, a prompt for a
 
    - One record, one ID, one recipient. Two receivers get two records.
    - **The question changed?** `request-id.mjs bump <handoff-id>`, and post a new record with the new revision and "check by". A receipt for an older revision no longer counts. A receipt came late or from another session? Bump too.
-   - A headline with no ID (`Handoff · <from session> → …`) is listed as "legacy, ambiguous": no receipt answers it. Mint an ID, add it to that headline and ask for a new receipt.
+   - A headline with no ID is listed as "legacy, ambiguous": no receipt answers it. Mint an ID, add it to that headline and ask for a new receipt.
    - Copy the owner's words. Never paraphrase them. Your summary goes next to them, never in their place.
    - Dictated words stay as typed. Your reading goes beside them when it differs: `Owner's words: "…10 stack start…" (read as: TanStack Start)` (`voice.md`).
    - No owner's words (the loop picked a ready issue)? The issue is the record. Write `Owner's words: the issue body`.

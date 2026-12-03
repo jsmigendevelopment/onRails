@@ -93,7 +93,7 @@ test("AC-112-5: WHEN a handoff is a comment on an issue with no handoff label TH
   assert.deepEqual(unlabelled.labels, []);
   assert.ok(JSON.parse(run(dir, ORPHANS, [...lists, "--json"])).some((o) => o.issue === 10));
   // A receipt after the record answers it.
-  writeFileSync(join(dir, "issues.json"), JSON.stringify([{ ...unlabelled, comments: [...unlabelled.comments, comment("2026-11-27T11:00:00Z", "Got it · handoff-000000010-00000@r1 · docs thread · My reading: build the issue as written.")] }]));
+  writeFileSync(join(dir, "issues.json"), JSON.stringify([{ ...unlabelled, comments: [...unlabelled.comments, comment("2026-11-27T09:30:00Z", "Got it · handoff-000000010-00000@r1 · docs thread · My reading: build the issue as written.")] }]));
   assert.deepEqual(JSON.parse(run(dir, ORPHANS, ["--github", "issues.json", "--json"])), []);
 });
 
