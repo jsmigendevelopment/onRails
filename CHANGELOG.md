@@ -7,6 +7,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 ### Added
 
 - `coordinate/scripts/fix-round-charge.mjs` is a pure helper that decides how many review rounds a failing gate run costs from main's and the head's complete failure lists (counted as a multiset, signatures included): one round for any failure head has more often than main, zero with a repair link when head's failures are a sub-multiset of main's, zero and `inconclusive` when a list isn't complete or a signature or SHA is missing. Nothing calls it yet (#1258)
+- The merge check (`own-branch.mjs`) refuses a pull request with a commit whose author or committer isn't the owner or an approved account, including shared vendor identities and emails GitHub links to no account, and exits 2 when it can't read every commit. Its claim line and the agent-file guard's verdict lines name the login behind them (#1452)
 
 ### Fixed
 
