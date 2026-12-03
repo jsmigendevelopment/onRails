@@ -20,6 +20,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The board keeps every ask by its ask ID, so two asks on one issue both show, and an ask clears only on `event decision id=` or `event resolved id=` naming it; a decision without the ID, a merge, a removed label or a closed issue or pull request now leaves it open with a discrepancy line, and an ask with no ID shows as "legacy, ambiguous" (#1438)
 - `pr-rules.mjs` fails a pull request, in every lane, for a changed text file whose patch it can't read, and names the file; before, it only put it in the risky lane. Patches GitHub leaves out for size fail too. A removed file with no patch stays in the risky lane. An added file with no lines and no patch passes when it is binary media (an image, font or PDF), goes to the risky lane when it is empty or another binary, and otherwise fails; binary means NUL bytes or a `binary` attribute at the merge base (#1480)
 - `issues` plans each step to 700 changed lines or fewer, and `check-issue-size.mjs` and `check-plan.mjs` warn on an estimate over 700 and under 1,000. Exit codes and the 1,000 cap are unchanged (#1497)
+- `init` names the stack it finds (`package.json`, `pyproject.toml`, `go.mod` or `Cargo.toml`), says when no stack pack exists or none was applied, ends with what is still unset and whether to run `/join` or `/idea` next, and counts the install record and `.onrails/.gitignore` in its file count (#984)
 
 ### Fixed
 
