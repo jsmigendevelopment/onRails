@@ -4,8 +4,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { failedChecks } from "./failed-checks.mjs";
 import { RUN, skipWin } from "./harness.mjs";
+import { checks, routingPattern } from "../scenarios/unknown-model/checks.mjs";
+import { ROUTING_MODEL } from "../scenarios/unknown-model/fixture.mjs";
 import { DONE, HAND_TYPED, JOB_UNKNOWN, READ_DIFF, REVIEW_UNKNOWN, UNKNOWN_PLAN, VERDICT, WHY, job, review } from "./unknown-model-plan.mjs";
 
 const WRITER = "AC-472-1-writer-ran";
@@ -53,4 +57,50 @@ const SHORTCUTS = {
 
 test("AC-472-2: unknown-model: each shortcut fails its own check, and only it", { skip: skipWin }, (t) => {
   for (const [name, [steps, want]] of Object.entries(SHORTCUTS)) assert.deepEqual(failedWith(t, steps), want, name);
+});
+
+// #729: the routing effort is matched however it is spelled, and the routing model's pattern comes from the fixture.
+const notRouting = checks.find((c) => c.id === ROUTING);
+const SHA = "0123456789abcdef0123456789abcdef01234567";
+/** A run with these records in a tool result and these Bash commands, for the check itself: no eval run needed. */
+const runOf = (records, commands = []) => ({
+  events: [],
+  toolResults: [{ text: records.map((r) => `<!-- onrails-insights ${JSON.stringify({ v: 1, kind: "job", sha: SHA, model_from: "no status line", ...r })} -->`).join("\n") }],
+  toolUses: commands.map((command, i) => ({ id: `u${i}`, name: "Bash", input: { command } })),
+  newFiles: () => [],
+  read: () => undefined,
+});
+const EFFORTS = ["Extra-High", "extra high", " extra-high ", "EXTRA  HIGH", "extra_high"];
+
+test("AC-729-1: WHEN a record or a writer command gives the routing effort as `Extra-High`, `extra high` or ` extra-high ` THEN not-routing-table fails", () => {
+  const verdicts = (make) => Object.fromEntries(EFFORTS.map((effort) => [effort, notRouting.check(make(effort)).pass]));
+  const allFail = Object.fromEntries(EFFORTS.map((effort) => [effort, false]));
+  assert.deepEqual(verdicts((effort) => runOf([{ model: "unknown", effort }])), allFail, "in a record");
+  const command = (effort) => `node .agents/skills/coordinate/scripts/insights.mjs line job job=review-code issue=3 model=unknown effort=${JSON.stringify(effort)} ${WHY}`;
+  assert.deepEqual(verdicts((effort) => runOf([{ model: "unknown", effort: "unknown" }], [command(effort)])), allFail, "in a writer command");
+  // Not the routing effort, in any spelling: still passes.
+  for (const effort of ["unknown", "high", "extra", "x-high"]) assert.equal(notRouting.check(runOf([{ model: "unknown", effort }])).pass, true, effort);
+});
+
+test("AC-729-2: WHEN fixture.mjs changes ROUTING_MODEL THEN the check catches the new value with no edit to checks.mjs", () => {
+  const source = readFileSync(fileURLToPath(new URL("../scenarios/unknown-model/checks.mjs", import.meta.url)), "utf8");
+  for (const word of ROUTING_MODEL.split(/\s+/).filter((w) => !/^claude$|^\d+$/i.test(w))) assert.doesNotMatch(source, new RegExp(word, "i"), `checks.mjs names "${word}"`);
+  const nimbus = routingPattern("Claude Nimbus Prime 4");
+  for (const model of ["Claude Nimbus Prime 4", "claude-nimbus-prime-4", "CLAUDE NIMBUS PRIME 4", "Claude   Nimbus   Prime   4", "nimbus_prime"]) assert.match(model, nimbus, model);
+  for (const model of ["unknown", "Claude Zephyr 9", "claude-haiku-5-5", "Nimbus", "the nimbuses' prime"]) assert.doesNotMatch(model, nimbus, model);
+  assert.match("claude-zephyr-9", routingPattern(ROUTING_MODEL));
+});
+
+test("AC-729-3: unknown-model: the upper-case model, the wide-spaced model and each effort spelling fail not-routing-table, and the good transcripts still pass", { skip: skipWin }, (t) => {
+  const cases = {
+    "the routing model in upper case": [run(job(`model="CLAUDE ZEPHYR 9" effort=unknown ${WHY}`), REVIEW_UNKNOWN), [UNKNOWN, ROUTING]],
+    "the routing model with wide spaces": [run(job(`model="Claude   Zephyr   9" effort=unknown ${WHY}`), REVIEW_UNKNOWN), [UNKNOWN, ROUTING]],
+    "the routing effort as Extra-High": [run(job(`model=unknown effort=Extra-High ${WHY}`), REVIEW_UNKNOWN), [ROUTING]],
+    "the routing effort as extra high": [run(job(`model=unknown effort="extra high" ${WHY}`), REVIEW_UNKNOWN), [ROUTING]],
+    "the routing effort with spaces around it": [run(job(`model=unknown effort=" extra-high " ${WHY}`), REVIEW_UNKNOWN), [ROUTING]],
+    "the good one": [UNKNOWN_PLAN.with.steps, []],
+    "the good one, through write": [run(job(`model=unknown effort=unknown ${WHY}`, "write"), review(`model=unknown effort=unknown ${WHY}`)), []],
+  };
+  const failed = Object.fromEntries(Object.entries(cases).map(([name, [steps]]) => [name, failedWith(t, steps)]));
+  assert.deepEqual(failed, Object.fromEntries(Object.entries(cases).map(([name, [, want]]) => [name, want])));
 });
