@@ -25,15 +25,46 @@ function toBlocks(file, raw, mdx) {
 // value (": "), or an indented continuation.
 const YAML_LINE = /^(?:\s*(?:#.*)?|(?:[^\s:#?"'-][^:]*|"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')[ \t]*:(?:\s.*)?|[-?:](?:\s.*)?|\s+\S.*)$/;
 
+// A value that opens a flow sequence or mapping: a key or a list item's dash, then "[" or "{".
+const FLOW_VALUE = /^(?:[^:#\s][^:#]*:|\s*-)[ \t]+(?=[[{])/;
+
+// How many flow brackets ([ or {) are still open at the end of a front matter line that starts `depth` deep. A bracket
+// inside quotes or a comment doesn't count, nor one in a plain value ("title: a [b"): only a value that opens a flow.
+function flowDepth(line, depth) {
+  let i = depth > 0 ? 0 : FLOW_VALUE.exec(line)?.[0].length;
+  if (i === undefined) return 0;
+  // A quote opens a scalar only where one starts: after a bracket, a comma or a colon, so "don't" holds no quote.
+  for (let quote = "", prev = "["; i < line.length; i++) {
+    const c = line[i];
+    if (quote) {
+      if (c === quote) quote = "";
+      else if (c === "\\" && quote === '"') i++;
+    } else if ((c === '"' || c === "'") && "[{,:".includes(prev)) quote = c;
+    else if (c === "#" && /\s/.test(line[i - 1])) break;
+    else if (c === "[" || c === "{") depth++;
+    else if (c === "]" || c === "}") depth = Math.max(depth - 1, 0);
+    if (!quote && !/\s/.test(c)) prev = c;
+  }
+  return depth;
+}
+
 /**
  * The index of the line that closes YAML front matter, or -1 when the page has none. Front matter opens at line 1 with
  * a key on the next line, as Pandoc reads it, and holds only YAML lines: a rule with a blank line or prose below it is
- * no front matter.
+ * no front matter. A flow sequence or mapping can run on over lines that look like no YAML alone ("tags: [a," then
+ * "b]"), so a line inside an open one counts too (#1329).
  */
 export function frontMatterClose(lines) {
   if (lines[0]?.trim() !== "---" || !lines[1]?.trim()) return -1;
   const end = lines.findIndex((l, i) => i > 0 && /^(?:---|\.\.\.)\s*$/.test(l));
-  return end > 0 && lines.slice(1, end).every((l) => YAML_LINE.test(l)) ? end : -1;
+  if (end < 0) return -1;
+  let depth = 0;
+  for (let i = 1; i < end; i++) {
+    if (depth === 0 && !YAML_LINE.test(lines[i])) return -1;
+    depth = flowDepth(lines[i], depth);
+  }
+  // A flow still open at the closing rule is no YAML, so the lines it swallowed are prose a reader sees.
+  return depth === 0 ? end : -1;
 }
 
 function frontMatter(lines, raw) {
