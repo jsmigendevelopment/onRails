@@ -379,6 +379,52 @@ test("T20 (catch-up merge): a conflict resolved with --theirs exits 1", unixOnly
   assert.match(r.stdout, /changed after its record.*src\/a\.js/);
 });
 
+/** Both sides edit `file` after the base commit: the branch before its record, main after. The loop's own `git merge main`
+ * must be clean. Returns the repo on the branch, at the merge. */
+function bothEdited(file, base, branchEdit, mainEdit, attributes = "") {
+  const dir = repo();
+  if (attributes) put(dir, ".gitattributes", attributes);
+  put(dir, file, base);
+  commit(dir, "base with the file");
+  git(dir, "switch", "-q", "-c", "feat");
+  put(dir, file, branchEdit);
+  commit(dir, "branch edit");
+  assert.equal(run(dir, "--", "node", "-e", "0").status, 0);
+  commit(dir, "evidence");
+  git(dir, "switch", "-q", "main");
+  put(dir, file, mainEdit);
+  commit(dir, "main edit");
+  git(dir, "switch", "-q", "feat");
+  git(dir, "merge", "-q", "--no-ff", "-m", "merge main", "main");
+  return dir;
+}
+const CHANGELOG = (...lines) => `# Changelog\n## Unreleased\n${lines.map((l) => `- ${l}\n`).join("")}\n## 1.0\n- old\n`;
+
+test("T18 (catch-up merge): a CHANGELOG both sides added a line to, merged by merge=union, exits 0", unixOnly, () => {
+  const dir = bothEdited("CHANGELOG.md", CHANGELOG(), CHANGELOG("branch line"), CHANGELOG("main line"), "CHANGELOG.md merge=union\n");
+  const merged = readFileSync(join(dir, "CHANGELOG.md"), "utf8");
+  assert.ok(merged.includes("branch line") && merged.includes("main line"), "the union kept both lines");
+  const r = asGate(dir, body("node -e 0"));
+  assert.equal(r.status, 0, r.stdout);
+});
+
+test("T18 (catch-up merge): both sides editing different lines of one file, merged clean, exits 0", unixOnly, () => {
+  const lines = (a, b) => `{\n  "a": ${a},\n  "x": 0,\n  "y": 0,\n  "z": 0,\n  "b": ${b}\n}\n`;
+  const dir = bothEdited("m.json", lines(1, 1), lines(2, 1), lines(1, 2));
+  assert.equal(readFileSync(join(dir, "m.json"), "utf8"), lines(2, 2));
+  const r = asGate(dir, body("node -e 0"));
+  assert.equal(r.status, 0, r.stdout);
+});
+
+test("T18 (catch-up merge): the CHANGELOG edited after the union merge exits 1 and names it", unixOnly, () => {
+  const dir = bothEdited("CHANGELOG.md", CHANGELOG(), CHANGELOG("branch line"), CHANGELOG("main line"), "CHANGELOG.md merge=union\n");
+  put(dir, "CHANGELOG.md", `${readFileSync(join(dir, "CHANGELOG.md"), "utf8")}- sneaked in\n`);
+  commit(dir, "edit after the merge");
+  const r = asGate(dir, body("node -e 0"));
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /changed after its record.*CHANGELOG\.md/);
+});
+
 test("T20 (catch-up merge): two real catch-up merges in a row exit 0", unixOnly, () => {
   const dir = behindMain();
   git(dir, "merge", "-q", "--no-ff", "-m", "merge main", "main");
