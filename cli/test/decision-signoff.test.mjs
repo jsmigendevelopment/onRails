@@ -180,7 +180,7 @@ test("AC-1506-2: WHEN an unsigned row hides as a header, under an added delimite
   const r = signoff(repo({ "docs/decisions.md": table }));
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stderr, /docs\/decisions\.md row 2: its last cell doesn't end with/, "a row followed by an added delimiter row");
-  assert.match(r.stderr, /docs\/decisions\.md row ---: its last cell doesn't end with/, "a delimiter row in the middle of a table");
+  assert.match(r.stderr, /docs\/decisions\.md row "\|---\|---\|---\|---\|---\|---\|": its last cell doesn't end with/, "a delimiter row in the middle of a table");
   assert.match(r.stderr, /docs\/decisions\.md row 3: its last cell doesn't end with/, "a row with no leading pipe");
   assert.match(r.stderr, /docs\/decisions\.md row 4: it isn't under a table header/, "a two-line table with no # header");
 });
@@ -228,4 +228,24 @@ test("AC-1506-2: WHEN a decision has no Originator line, or an uppercase BUILD s
   assert.match(r.stderr, /docs\/decisions\/9-1\.md: no `- \*\*Originator:\*\*` line before the sign-off/);
   assert.match(r.stderr, /docs\/decisions\/9-2\.md: the sign-off names a builder's session \(REBUILD-9\)/);
   assert.match(r.stderr, /docs\/decisions\.md row 5: it isn't under a table header/);
+});
+
+test("AC-1506-2: WHEN an unsigned row is added in a table with no outer pipes, or a table in a blockquote THEN the check fails and names it", () => {
+  const bare = "Date | Decision | Originator\n--- | --- | ---\n2026-12-03 | Builder picked X. | AI pick, not reviewed\n";
+  const quoted = "> | # | Date | Originator |\n> |---|---|---|\n> | 2 | x | AI pick, not reviewed |\n\n> > | # | Date | Originator |\n> > |---|---|---|\n> > | 3 | y | AI pick, not reviewed |\n";
+  const r = signoff(repo({ "docs/decisions.md": `${TABLE_HEAD}${OLD_ROW}\n${bare}\n${quoted}` }));
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /docs\/decisions\.md row 2026-12-03: it isn't under a table header/, "a table with no outer pipes");
+  assert.match(r.stderr, /docs\/decisions\.md row "> \| 2 \| x \| AI pick, not reviewed \|": it isn't under a table header/, "a table in a blockquote");
+  assert.match(r.stderr, /docs\/decisions\.md row "> > \| 3 \| y \| AI pick, not reviewed \|": it isn't under a table header/, "a table in a nested blockquote");
+});
+
+test("AC-1506-2: WHEN an added prose line holds an unescaped pipe THEN the check fails, and a line with only escaped pipes doesn't count", () => {
+  const r = signoff(repo({ "docs/decisions.md": `${TABLE_HEAD}${OLD_ROW}\nBuilder picked X | AI pick, not reviewed\n\nA \\| B \\| C stays prose.\n` }));
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /docs\/decisions\.md row Builder picked X: it isn't under a table header/);
+  assert.doesNotMatch(r.stderr, /row A \\\| B/, "an escaped pipe isn't a row");
+  const escaped = signoff(repo({ "docs/decisions.md": `${TABLE_HEAD}${OLD_ROW}\nA \\| B \\| C stays prose.\n` }));
+  assert.equal(escaped.status, 0, escaped.stderr);
+  assert.match(escaped.stdout, /0 added rows/);
 });

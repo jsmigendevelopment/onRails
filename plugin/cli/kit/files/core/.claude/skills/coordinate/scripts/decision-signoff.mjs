@@ -11,8 +11,8 @@
 // - A row passes when it has its table header's number of cells and its last cell (Originator) ends with
 //   `· Signed off: PM <session>` or `· Signed off: CTO <session>`. A row is a line GFM renders as one at <head>, whose
 //   exact text isn't at the merge base, so an edited row counts as added. A table starts at a `#` header, and every
-//   line after its delimiter row up to a blank line is a row; a line starting with a pipe outside a table is a row
-//   with no header, and fails.
+//   line after its delimiter row up to a blank line is a row; any other added line with an unescaped pipe (a table
+//   with no outer pipes, one in a blockquote, prose) is a row with no header, and fails.
 // - `docs` or `docs/decisions` turned into a symlink or anything but a folder fails.
 // The role is exactly `PM` or `CTO`. The session is one token, with no spaces, that doesn't name a builder (no "build" in
 // it, any case). Spaces between the parts and one trailing period are allowed. Anything else fails.
@@ -72,12 +72,15 @@ const isBlank = (line) => !line.trim();
 const isSeparator = (line) => line.includes("|") && line.includes("-") && /^[\s:|-]+$/.test(line);
 // A decisions table's header: its first cell is `#`, as in both formats, and a delimiter row follows it.
 const isHeader = (line, next) => /^\s*\|?\s*#\s*\|/.test(line) && next !== undefined && isSeparator(next);
+// A pipe no backslash escapes. Outside a `#` table, any line with one may render as a row (a table with no outer pipes,
+// one in a blockquote), so it's judged as a row with no header, and fails.
+const PIPE = /(?<!\\)\|/;
 // A cell ends at a pipe that no backslash escapes.
 const cells = (line) => line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim());
 
 /** The rows in `lines`, as GFM renders them: { i, columns }. A table starts at a `#` header and its delimiter row
  * outside a table, and runs to the next blank line: every line in it is a row, a later delimiter row or a line with no
- * leading pipe included. A line that starts with a pipe outside a table is a row with no header (columns 0). */
+ * leading pipe included. Any other line with an unescaped pipe is a row with no header (columns 0). */
 function rowsOf(lines) {
   const rows = [];
   let columns = 0;
@@ -86,7 +89,7 @@ function rowsOf(lines) {
     if (isBlank(line)) columns = 0;
     else if (columns) rows.push({ i, columns });
     else if (isHeader(line, lines[i + 1])) (columns = cells(line).length), i++;
-    else if (/^\s*\|/.test(line)) rows.push({ i, columns: 0 });
+    else if (PIPE.test(line)) rows.push({ i, columns: 0 });
   }
   return rows;
 }
@@ -104,6 +107,12 @@ export function addedRows(base, head) {
   });
   return rowsOf(lines).filter(({ i }) => fresh[i]).map(({ i, columns }) => ({ line: lines[i], columns }));
 }
+
+/** A row's first cell when it holds a letter or digit, else the start of the line, quoted. */
+const rowName = (line) => {
+  const first = cells(line)[0];
+  return /[\p{L}\p{N}]/u.test(first) ? first : JSON.stringify(line.slice(0, 60));
+};
 
 /** Null when a table row has its header's cells and its last cell ends with a PM or CTO sign-off; otherwise why not. */
 export function rowProblem({ line, columns }) {
@@ -173,7 +182,7 @@ export function check(base, head) {
     rows += added.length;
     for (const row of added) {
       const why = rowProblem(row);
-      if (why) problems.push(`${path} row ${cells(row.line)[0] || JSON.stringify(row.line.slice(0, 60))}: ${why}`);
+      if (why) problems.push(`${path} row ${rowName(row.line)}: ${why}`);
     }
   }
   return { problems, files: files.length, rows };
