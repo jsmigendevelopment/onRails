@@ -8,6 +8,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 - `coordinate/scripts/fix-round-charge.mjs` is a pure helper that decides how many review rounds a failing gate run costs from main's and the head's complete failure lists (counted as a multiset, signatures included): one round for any failure head has more often than main, zero with a repair link when head's failures are a sub-multiset of main's, zero and `inconclusive` when a list isn't complete or a signature or SHA is missing. Nothing calls it yet (#1258)
 
+### Fixed
+
+- `push-secrets.mjs` hides two more forms of a plain variable's value in echoed tool output (Python repr of a value holding both quote kinds, and a control character as `\x01`, `\u0001`, `^A` or `\^A`), and refuses a repeated `--service`, `--region` or `--project` whose last copy has no value (#675)
+
 ## [0.8.0] - 2026-12-02
 
 ### Added
