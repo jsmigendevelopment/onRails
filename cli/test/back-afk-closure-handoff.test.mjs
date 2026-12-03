@@ -41,7 +41,7 @@ test("AC-1332-1: WHEN /back finds an open closure pull request THEN it reports t
 
 test("AC-1332-2: WHEN back is read THEN the hard stop holds until the closure merges and it says who acts when no loop runs", () => {
   assert.match(closeStep(), /Until that pull request merges[^.]*hard stop still holds/);
-  assert.match(closeStep(), /No loop or coordinator running\?[^.]*builder opens the pull request, and the person merges it/);
+  assert.match(closeStep(), /No loop or coordinator running\?[^.]*builder opens the pull request\. Below Full the person merges it; on Full[^.]*loop/);
 });
 
 test("AC-1332-3: WHEN the open-section condition is dropped from the step THEN the test fails", () => {
