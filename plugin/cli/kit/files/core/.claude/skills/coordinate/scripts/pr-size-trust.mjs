@@ -159,9 +159,14 @@ function mainAttributes(tree) {
   return files;
 }
 
-/** The paths the .gitattributes committed at `tree` mark `linguist-generated`. They're copied into an empty repo and
- * checked there, so no info/attributes, global or system attributes file, working folder or head can add to them. */
+/** The paths the .gitattributes committed at `tree` mark `linguist-generated`. */
 export function generated(paths, tree = "HEAD") {
+  return attributed(paths, tree, "linguist-generated");
+}
+
+/** The paths the .gitattributes committed at `tree` set `attribute` on. They're copied into an empty repo and checked
+ * there, so no info/attributes, global or system attributes file, working folder or head can add to them. */
+export function attributed(paths, tree, attribute) {
   if (!paths.length) return new Set();
   const scratch = mkdtempSync(join(tmpdir(), "onrails-attributes-"));
   try {
@@ -172,7 +177,7 @@ export function generated(paths, tree = "HEAD") {
       mkdirSync(dirname(join(repo, path)), { recursive: true });
       writeFileSync(join(repo, path), text);
     }
-    const out = git(["check-attr", "-z", "--stdin", "linguist-generated"], { cwd: repo, input: paths.join("\0") }).split("\0");
+    const out = git(["check-attr", "-z", "--stdin", attribute],{ cwd: repo, input: paths.join("\0") }).split("\0");
     const marked = new Set();
     for (let i = 0; i + 2 < out.length; i += 3) if (out[i + 2] === "set" || out[i + 2] === "true") marked.add(out[i]);
     return marked;
