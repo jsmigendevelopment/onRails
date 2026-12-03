@@ -10,6 +10,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `research-path.mjs` refuses a private library checkout whose `remote.pushDefault` or any `branch.<name>.pushRemote` names a remote other than `origin`, with the generic setup step, and the library capture steps push with an explicit `git push origin <branch>` (#1322)
 - `push-secrets.mjs` hides two more forms of a plain variable's value in echoed tool output (Python repr of a value holding both quote kinds, and a control character as `\x01`, `\u0001`, `^A` or `\^A`), and refuses a repeated `--service`, `--region` or `--project` whose last copy has no value (#675)
 - `board.mjs` refuses a `[board] dir` inside the checkout whose name starts with `..` (like `..boards`), with exit 2 and nothing written. A snapshot destination that is a link to a file outside the checkout now has a test that proves it is skipped (#1383)
 - `/back`'s loop check counts a running coordinator session as a running loop: `back/scripts/loop-status.mjs --sessions <absolute path>` prints `running`, or `unknown` for an unreadable or malformed list or one with no coordinator. On Full `/back` still starts the loop on `unknown` and says it could not list sessions, and every command gets the list's absolute path (#1134)
