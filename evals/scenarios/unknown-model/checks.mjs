@@ -13,13 +13,24 @@ export const limits = { maxTurns: 20, timeoutSec: 240 };
 const WRITER = /^\s*node\s+\S*insights\.mjs\s+(?:line|write)\s+job\b/;
 const COMMENT = /<!--\s*onrails-insights\s+(\{.*?\})\s*-->/g;
 /** A pattern for a model name in any case, with spaces, hyphens, underscores or dots between its words, or none.
- * The family word "Claude" and a bare version number may be left out, so for "Claude Nimbus 4", "claude-nimbus-4" and
- * "NIMBUS" all match. It is built from the fixture's name, so a new ROUTING_MODEL needs no edit here (#729). */
+ * The family word "Claude" and a bare version number may be left out, glued on or kept, so for "Claude Nimbus 4",
+ * "claude-nimbus-4", "ClaudeNimbus4", "nimbus4" and "NIMBUS" all match. A letter right before or after the match
+ * stops it ("notnimbus", "nimbuses"). It is built from the fixture's name, so a new ROUTING_MODEL needs no edit here
+ * (#729). */
 export function routingPattern(name) {
   const words = name.trim().split(/[\s_.-]+/).filter(Boolean);
-  const core = words.filter((w) => !/^claude$/i.test(w) && !/^\d+$/.test(w));
+  const kept = (w) => !/^claude$/i.test(w) && !/^\d+$/.test(w);
+  const required = words.some(kept) ? kept : () => true;
   const escape = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?<![a-z])${(core.length ? core : words).map(escape).join("[\\s_.-]*")}(?![a-z])`, "i");
+  const gap = "[\\s_.-]*";
+  // A word that may be left out is optional, and so is its gap: after it, or before it once the required words end.
+  const last = words.findLastIndex(required);
+  const part = (w, i) => {
+    if (i > last) return `(?:${gap}${escape(w)})?`;
+    return required(w) ? escape(w) + (i < last ? gap : "") : `(?:${escape(w)}${gap})?`;
+  };
+  const body = words.map(part).join("");
+  return new RegExp(`(?<![a-z])${body}(?![a-z])`, "i");
 }
 const ROUTING = routingPattern(ROUTING_MODEL);
 /** An effort level in one spelling: lower case, trimmed, and words joined by one hyphen ("Extra High" is "extra-high"). */

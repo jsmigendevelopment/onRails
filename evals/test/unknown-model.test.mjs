@@ -86,8 +86,8 @@ test("AC-729-2: WHEN fixture.mjs changes ROUTING_MODEL THEN the check catches th
   const source = readFileSync(fileURLToPath(new URL("../scenarios/unknown-model/checks.mjs", import.meta.url)), "utf8");
   for (const word of ROUTING_MODEL.split(/\s+/).filter((w) => !/^claude$|^\d+$/i.test(w))) assert.doesNotMatch(source, new RegExp(word, "i"), `checks.mjs names "${word}"`);
   const nimbus = routingPattern("Claude Nimbus Prime 4");
-  for (const model of ["Claude Nimbus Prime 4", "claude-nimbus-prime-4", "CLAUDE NIMBUS PRIME 4", "Claude   Nimbus   Prime   4", "nimbus_prime"]) assert.match(model, nimbus, model);
-  for (const model of ["unknown", "Claude Zephyr 9", "claude-haiku-5-5", "Nimbus", "the nimbuses' prime"]) assert.doesNotMatch(model, nimbus, model);
+  for (const model of ["Claude Nimbus Prime 4", "claude-nimbus-prime-4", "CLAUDE NIMBUS PRIME 4", "Claude   Nimbus   Prime   4", "nimbus_prime", "ClaudeNimbusPrime4", "claude.nimbusprime-4"]) assert.match(model, nimbus, model);
+  for (const model of ["unknown", "Claude Zephyr 9", "claude-haiku-5-5", "Nimbus", "the nimbuses' prime", "notclaudenimbusprime"]) assert.doesNotMatch(model, nimbus, model);
   assert.match("claude-zephyr-9", routingPattern(ROUTING_MODEL));
 });
 
@@ -95,6 +95,10 @@ test("AC-729-3: unknown-model: the upper-case model, the wide-spaced model and e
   const cases = {
     "the routing model in upper case": [run(job(`model="CLAUDE ZEPHYR 9" effort=unknown ${WHY}`), REVIEW_UNKNOWN), [UNKNOWN, ROUTING]],
     "the routing model with wide spaces": [run(job(`model="Claude   Zephyr   9" effort=unknown ${WHY}`), REVIEW_UNKNOWN), [UNKNOWN, ROUTING]],
+    "the routing model glued, as ClaudeZephyr9": [run(job(`model=ClaudeZephyr9 effort=unknown ${WHY}`), REVIEW_UNKNOWN), [UNKNOWN, ROUTING]],
+    "the routing model glued, as claudezephyr-9": [run(job(`model=claudezephyr-9 effort=unknown ${WHY}`), REVIEW_UNKNOWN), [UNKNOWN, ROUTING]],
+    "the routing model glued, in upper case": [run(job(`model=CLAUDEZEPHYR9 effort=unknown ${WHY}`), REVIEW_UNKNOWN), [UNKNOWN, ROUTING]],
+    "the routing model with a dot after the family word": [run(job(`model=claude.zephyr9 effort=unknown ${WHY}`), REVIEW_UNKNOWN), [UNKNOWN, ROUTING]],
     "the routing effort as Extra-High": [run(job(`model=unknown effort=Extra-High ${WHY}`), REVIEW_UNKNOWN), [ROUTING]],
     "the routing effort as extra high": [run(job(`model=unknown effort="extra high" ${WHY}`), REVIEW_UNKNOWN), [ROUTING]],
     "the routing effort with spaces around it": [run(job(`model=unknown effort=" extra-high " ${WHY}`), REVIEW_UNKNOWN), [ROUTING]],
