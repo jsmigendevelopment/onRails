@@ -158,7 +158,13 @@ test("AC-1345-8: ask names set, coordinate names clear, and exit 3 is described 
   assert.match(stopRow, /stop-switch\.mjs set/);
   const restart = coordinate.split("\n").find((line) => line.includes("**After a restart**"));
   assert.match(restart, /stop-switch\.mjs clear/);
-  assert.match(restart, /before you pick new work, run `node [^`]*stop-switch\.mjs clear`/);
+  // clear is tied to the person's own go only; a supervisor restart never runs it and is cancelled on exit 3.
+  assert.equal(restart.split("stop-switch.mjs clear").length - 1, 1, "clear is named once");
+  assert.match(restart, /stop-switch\.mjs clear` runs only on the person's own go, in their own words in chat/);
+  assert.match(restart, /Never run it on a supervisor `restart`: a restart has no person in it/);
+  assert.doesNotMatch(restart, /before you pick new work, run/, "no clear before the resume note");
+  assert.match(restart, /supervisor `restart` while the marker is set gets exit 3 from `overlap\.mjs`: report it, arm nothing, and cancel that supervisor/);
+  assert.match(coordinate, /a supervisor `restart` never clears it: cancel that supervisor/);
   assert.match(coordinate, /\*\*Exit 3 is a stop\*\*[^\n]*overlap\.mjs[^\n]*exits 3/);
   assert.match(coordinate, /GATE STOPPED[^\n]*exit 3|exit 3[^\n]*GATE STOPPED/);
   assert.match(coordinate, /Start nothing, merge nothing/);
