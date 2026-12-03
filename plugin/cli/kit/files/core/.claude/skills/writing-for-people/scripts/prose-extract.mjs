@@ -123,10 +123,27 @@ function cells(line, n) {
 
 /**
  * True when a blockquote quotes someone, so its text is not the writer's prose: after at least one quoted line, its
- * last line is <cite>, or "--" and a space, an em or en dash, or "~", then a name: a capital letter first, at most 8 words and no sentence punctuation.
- * A list item ("- "), an option ("--dry-run") or a GitHub alert ("[!NOTE]") never counts.
+ * last line is <cite>, or "--" and a space, an em or en dash, or "~", then a name or a source (#1146): before any comma,
+ * one to four capitalised words ("Ada Lovelace") or "A", "An" or "The" and one to three words ("A team"), then a title
+ * or a work ("Grace Hopper, Navy"); at most 8 words and no sentence punctuation. A first word in SENTENCE_WORDS, a list
+ * item ("- "), an option ("--dry-run") or a GitHub alert ("[!NOTE]") never counts. Anything else is read: fail closed.
  */
 export const attributed = (parts) => attribution(parts) !== null;
+
+// First words that open a sentence or an instruction, never a name: "— Then link it" is the writer's own text.
+const SENTENCE_WORDS = new Set(["then", "and", "but", "so", "or", "now", "next", "also", "just", "please", "if", "when",
+  "see", "read", "open", "run", "use", "add", "make", "do", "don't", "click", "go", "try", "check", "link", "keep", "set"]);
+// Lower-case words a name can hold after its first word: "Ludwig van Beethoven", "Catherine of Aragon".
+const PARTICLES = new Set(["de", "van", "von", "der", "den", "da", "di", "du", "le", "la", "of", "y"]);
+
+// True when a dash line's text names who said the quote, as attributed() describes.
+function isSource(name) {
+  if (!/^\p{Lu}[^.!?;:`*\[\]()<>]*$/u.test(name) || name.split(/\s+/).length > 8) return false;
+  const words = name.split(",")[0].trim().split(/\s+/);
+  if (SENTENCE_WORDS.has(words[0].toLowerCase())) return false;
+  if (/^(?:A|An|The)$/.test(words[0])) return words.length >= 2 && words.length <= 4;
+  return words.length <= 4 && words.every((w, i) => /^\p{Lu}/u.test(w) || (i > 0 && PARTICLES.has(w)));
+}
 
 // The attribution line of a quote, as { index, name }: index in parts, and the name the reader still sees, which is
 // checked like any other text. null when the quote is not attributed.
@@ -137,7 +154,7 @@ function attribution(parts) {
   const index = parts.findLastIndex((p) => p.trim());
   if (/^<cite\b/i.test(last)) return { index, name: last };
   const name = /^(?:--\s+|[\u2014\u2013~]\s*)(.+)$/.exec(last)?.[1] ?? "";
-  return /^\p{Lu}[^.!?;:`*\[\]()<>]*$/u.test(name) && name.split(/\s+/).length <= 8 ? { index, name } : null;
+  return isSource(name) ? { index, name } : null;
 }
 
 /**
@@ -205,20 +222,23 @@ export function extractMarkdown(file, src, { mdx = false, original = src } = {})
   }
 }
 
-/** The visible text of an SVG figure: <text>, <title>, <desc> and aria-label, each as an svg-label block. */
+/** The visible text of an SVG figure: <text>, <title>, <desc> and aria-label, each as an svg-label block. A block
+ * whose placed tspans may only kern one line also has `joined`: that reading with them joined with no space (#1146). */
 export function extractSvg(file, src) {
   const text = replacePairs(replaceBetween(src, "<!--", "-->"), ["style", "script"], (s) => keep(s));
   const out = [];
-  const push = (value, index) => {
-    const clean = svgText(value).split("\n").map((s) => s.trim()).join("\n");
+  const push = (value, index, open = "") => {
+    const [clean, joined] = svgText(value, open).map((t) => t.split("\n").map((s) => s.trim()).join("\n"));
     const lead = /^\n*/.exec(clean)[0].length;
-    if (HAS_WORD.test(clean)) out.push({ file, line: lineOffset(text, index) + lead + 1, text: clean.slice(lead), kind: "svg-label" });
+    if (!HAS_WORD.test(clean)) return;
+    const block = { file, line: lineOffset(text, index) + lead + 1, text: clean.slice(lead), kind: "svg-label" };
+    out.push(joined === clean ? block : { ...block, joined: joined.slice(lead) });
   };
   // Elements are paired on a copy with each CDATA section's < and > hidden, so "</text>" inside CDATA is text, not the
   // element's end. The copy has the same length, so its indexes read the inner text from the real file.
   replacePairs(maskCdata(text), ["text", "title", "desc"], (span, inner, index) => {
     const at = index + span.indexOf(">") + 1;
-    push(text.slice(at, at + inner.length), at);
+    push(text.slice(at, at + inner.length), at, span.slice(0, span.indexOf(">") + 1));
     return span;
   });
   for (const m of text.matchAll(/\baria-label\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) push(m[1] ?? m[2], m.index);
@@ -239,20 +259,37 @@ function maskCdata(text) {
 
 // A <tspan> placed with x, y or dy starts a new line of the label.
 const PLACED = /^<tspan\b[^<>]*\s(?:x|y|dy)\s*=/i;
+// A dy that keeps the line (0, 0em, 0px, +0, 0.0), and a quoted attribute's trimmed value in a tag, or undefined.
+const ZERO = /^[+-]?(?:0+(?:\.0*)?|\.0+)(?:[a-z]+|%)?$/i;
+const attr = (tag, name) => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(tag)?.slice(1).find((v) => v !== undefined)?.trim();
 
-// The text inside an SVG text element. A CDATA section is text as it stands. Elsewhere an inline tag such as <tspan>
-// goes without a space, since "tic<tspan>ket</tspan>" renders as one word, unless it is placed on a line of its own;
-// entities are decoded.
-function svgText(value) {
-  let out = "", last = 0;
-  const markup = (s) => decode(s.replace(/<[^<>]*>/g, (tag) => keep(tag, PLACED.test(tag) ? " " : "")));
+// The text inside an SVG text element, as [spaced, joined]. CDATA is text as it stands; elsewhere entities are decoded and
+// an inline tag goes without a space ("tic<tspan>ket</tspan>" is one word) unless placed. A placed tspan that keeps the
+// line (no y or the line's y, no dy or a dy of 0) may kern a word, as some editors export it: joined, it has no space.
+function svgText(value, open) {
+  const out = ["", ""];
+  let last = 0, y = attr(open, "y");
+  const keepsLine = (tag) => {
+    const ty = attr(tag, "y"), dy = attr(tag, "dy"), flat = dy === undefined || ZERO.test(dy);
+    const same = flat && (ty === undefined || (y !== undefined && (ty === y || Number(ty) === Number(y))));
+    y = flat ? ty ?? y : undefined;
+    return same;
+  };
+  // The split's odd parts are the tags.
+  const markup = (s) => s.split(/(<[^<>]*>)/).forEach((part, i) => {
+    const placed = i % 2 === 1 && PLACED.test(part), joins = placed && keepsLine(part);
+    out[0] += i % 2 ? keep(part, placed ? " " : "") : decode(part);
+    out[1] += i % 2 ? keep(part, placed && !joins ? " " : "") : decode(part);
+  });
   for (let at = value.indexOf("<![CDATA["); at >= 0; at = value.indexOf("<![CDATA[", last)) {
     const end = value.indexOf("]]>", at + 9);
     if (end < 0) break;
-    out += markup(value.slice(last, at)) + value.slice(at + 9, end);
+    markup(value.slice(last, at));
+    for (const i of [0, 1]) out[i] += value.slice(at + 9, end);
     last = end + 3;
   }
-  return out + markup(value.slice(last));
+  markup(value.slice(last));
+  return out;
 }
 
 /** The visible blocks of a file, by its extension: SVG, or Markdown (MDX with .mdx). */

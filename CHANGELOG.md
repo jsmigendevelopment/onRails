@@ -22,6 +22,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - Four asks that sat in the approval scan's exception list now say what Full does. Creating users in an existing Clerk app and creating a Sentry project follow the levels ("Below Full"; on Full take the recommended option, record it, add it to the FYI). Installing the Sentry CLI, installing an agent tool and editing a file outside the repo ask at every level by the owner's decision, and their exceptions now cite it (#1335)
 - The Markdown notes check and the prose check skip front matter whose flow sequence or mapping runs over lines (`tags: [a,` then `b]`) again, as before #1154, and the paragraph-boundary cache searches again when asked about an earlier offset instead of giving a stale answer (#1329)
 - `pr-review/scripts/check-review.mjs` refuses raw HTML that starts in the middle of a line (`text <!-- x`, `see <em>this</em>`, `[^1]: <div>`) and names the line. Inline code still passes; an escaped or unclosed backtick run is not code, and after a run left open the rest of the paragraph gets no code spans (#1330)
+- `check-prose.mjs` reads a quote whose dash line isn't a name or a source (`> — Then link it in the pull request`), and also checks terms and banned phrases in SVG text with a word split across tspans placed with `x` on one line joined (`tic` `ket` reads `ticket`); a `y` that changes or a non-zero `dy` still breaks it (#1146)
 
 ## [0.8.0] - 2026-12-02
 
