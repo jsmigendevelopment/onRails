@@ -7,17 +7,17 @@ import { repoTrust, verifiedText } from "../../ask/scripts/github-records.mjs";
 import { localMergeBase } from "./lane-evidence.mjs";
 import { checkoutRoot, git } from "./pr-size-trust.mjs";
 
-const PROSE = /\.(?:md|mdx|txt|rst)$/i;
+const PROSE = /\.(?:md|txt|rst)$/i;
 const IGNORE_FILE = /(?:^|\/)\.(?:git|docker|npm|prettier|eslint)ignore$/;
 // Comments and strings are read with JavaScript's rules in these.
-const C_LIKE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|go)$/i;
-const CODE = /(?:\.(?:[cm]?[jt]sx?|vue|svelte|astro|go|py|rb|sh|bash|zsh|ps1|ya?ml|toml)|(?:^|\/)Dockerfile)$/i;
+const C_LIKE = /\.(?:[cm]?[jt]sx?|mdx|vue|svelte|astro|go)$/i;
+const CODE = /(?:\.(?:[cm]?[jt]sx?|mdx|vue|svelte|astro|go|py|rb|sh|bash|zsh|ps1|ya?ml|toml)|(?:^|\/)Dockerfile)$/i;
 // What main reads only here proves nothing about what the app reads.
 const NOT_BASE = /^cli\/test\/|(?:^|\/)(?:fixtures|__fixtures__)\/|\.test\.[^/]*$|_test\.go$/;
 const LOCAL_ONLY = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_NO_REPLACE_OBJECTS: "1" };
 
 const SENSITIVE = /TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL|AUTH/i;
-const ENV_OBJECT = /(?<![\w$])(?:process\s*\??\.\s*env|process\s*\[\s*["'`]env["'`]\s*\]|(?:import\.meta|Bun|Deno)\s*\??\.\s*env)(?![\w$])/g;
+const ENV_OBJECT = /(?<![\w$])(?:process\s*\??\.\s*env|process\s*(?:\?\.\s*)?\[\s*["'`]env["'`]\s*\]|(?:import\.meta|Bun|Deno)\s*\??\.\s*env)(?![\w$])/g;
 const MEMBER = /^(?:\s*\??\.\s*get\(\s*["'`]([A-Za-z_]\w*)["'`]|\s*\??\.\s*([A-Za-z_]\w*)(?![\w$(\\]|[^\x00-\x7f])|\s*(?:\?\.\s*)?\[\s*["'`]([A-Za-z_]\w*)["'`]\s*\])/;
 // `env` taken from process under a bare name.
 const ENV_TAKEN = /\{[^{}]{0,200}(?<![\w$])env(?![\w$])[^{}]{0,200}\}\s*(?:=\s*process(?![\w$.[])|from\s*["'](?:node:)?process["'])/g;
@@ -25,6 +25,15 @@ const ENV_TAKEN = /\{[^{}]{0,200}(?<![\w$])env(?![\w$])[^{}]{0,200}\}\s*(?:=\s*p
 const CHILD_CALLS = new Set(["exec", "execSync", "execFile", "execFileSync", "execa", "execaSync", "execaCommand", "execaCommandSync", "fork", "spawn", "spawnSync"]);
 const SPAWN_WRAPPER = /Spawn(?:Sync)?$/;
 const ENV_KEY = /[{,]\s*env\s*:\s*$/;
+// Importing the real child calls binds their names too, so those statements are taken out before the binding check.
+const REAL_IMPORT = /\bimport\s*[^;'"`]{0,300}?\bfrom\s*["'](?:(?:node:)?child_process|execa)["']|\b(?:const|let|var)\s*\{[^{}]{0,300}\}\s*=\s*require\(\s*["'](?:(?:node:)?child_process|execa)["']\s*\)/g;
+/** A test for where an added line declares, assigns, imports, destructures or defines a method named `name`. */
+const binding = (name) => {
+  const n = name.replaceAll("$", "\\$");
+  return new RegExp(String.raw`(?:\bfunction\s*\*?\s*|\b(?:const|let|var|class|import|as)\s+)${n}(?![\w$])` +
+    String.raw`|(?<![\w$])${n}\s*(?:=(?![=>])|\([^()]{0,300}\)\s*\{|:\s*(?:async\b|function\b|\(|[\w$]+\s*=>))` +
+    String.raw`|[{,:]\s*${n}\s*[,}=]`);
+};
 // Each captures the name it reads.
 const NAMES = [
   /(?<!["'`/\s]\.)(?<![\w$])env\??\.([A-Z][A-Z0-9_]*)(?![\w$(])/g,
@@ -113,8 +122,9 @@ function brackets(code) {
 
 const tail = (code, end) => code.slice(Math.max(0, end - 200), end);
 
-/** True only when the whole environment at [at, end) is a child's `env`, or spread into one. */
-function childEnv(code, inside, at, end) {
+/** True only when the whole environment at [at, end) is a child's `env`, or spread into one. A call whose name
+ * the pull request binds itself (`rebound`) is the pull request's own function, so it gets no exemption. */
+function childEnv(code, inside, at, end, rebound) {
   if (!/^\s*[,}]/.test(code.slice(end, end + 200))) return false;
   let value = at;
   if (/\.\.\.\s*$/.test(tail(code, at))) value = inside[at];
@@ -123,7 +133,7 @@ function childEnv(code, inside, at, end) {
   const call = inside[options];
   if (code[call] !== "(" || !/[(,]\s*$/.test(tail(code, options))) return false;
   const callee = /(?<![\w$])[\w$]+(?=\s*$)/.exec(tail(code, call))?.[0] ?? "";
-  return CHILD_CALLS.has(callee) || SPAWN_WRAPPER.test(callee);
+  return (CHILD_CALLS.has(callee) || SPAWN_WRAPPER.test(callee)) && !rebound(callee);
 }
 
 /** The names a `{ A, B: b } =` before `process.env` reads, with where each is; null when it can't be listed. */
@@ -144,7 +154,7 @@ function destructured(code, at) {
 
 /** Every secret read in one piece of source: { from, to, thing, name?, write? }. `name` marks an environment name,
  * which counts only when sensitive or new to main. */
-function reads(text, path) {
+function reads(text, path, rebound = () => false) {
   const cLike = C_LIKE.test(path);
   const code = cLike ? blank(text, true) : text;
   const inside = brackets(code);
@@ -160,7 +170,7 @@ function reads(text, path) {
     const list = member ? null : destructured(code, m.index);
     if (member) named(m.index, end + member[0].length - 1, member[1] ?? member[2] ?? member[3]);
     else if (list) for (const { name, from } of list) named(from, end - 1, name);
-    else if (!childEnv(code, inside, m.index, end)) add(m, "process.env");
+    else if (!childEnv(code, inside, m.index, end, rebound)) add(m, "process.env");
   }
   for (const m of text.matchAll(ENV_TAKEN)) add(m, "process.env");
   for (const pattern of NAMES) for (const m of text.matchAll(pattern)) named(m.index, m.index + m[0].length - 1, m[1]);
@@ -203,10 +213,18 @@ const printable = (path) => path.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "?");
 export function findings(files, known) {
   let old;
   const found = new Map();
-  for (const { filename, patch } of files) {
-    if (typeof patch !== "string" || PROSE.test(filename) || IGNORE_FILE.test(filename)) continue;
+  const read = files.filter(({ filename, patch }) => typeof patch === "string" && !PROSE.test(filename) && !IGNORE_FILE.test(filename));
+  const parts = read.map(({ patch }) => hunks(patch));
+  // Every added line of the pull request, in any file, for the binding check.
+  const addedText = parts.flat().flatMap(({ text, added }) => text.split("\n").filter((_, i) => added.has(i))).join("\n").replace(REAL_IMPORT, " ");
+  const bound = new Map();
+  const rebound = (name) => {
+    if (!bound.has(name)) bound.set(name, binding(name).test(addedText));
+    return bound.get(name);
+  };
+  for (const [index, { filename }] of read.entries()) {
     const file = printable(filename);
-    for (const { start, text, added } of hunks(patch)) {
+    for (const { start, text, added } of parts[index]) {
       const breaks = [...text.matchAll(/\n/g)].map((m) => m.index);
       const lineOf = (index) => {
         let low = 0, high = breaks.length;
@@ -217,7 +235,7 @@ export function findings(files, known) {
         }
         return low;
       };
-      for (const { from, to, thing, name } of reads(text, filename)) {
+      for (const { from, to, thing, name } of reads(text, filename, rebound)) {
         let at = lineOf(from);
         const last = lineOf(to);
         while (at <= last && !added.has(at)) at++;
