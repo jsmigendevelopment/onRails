@@ -125,8 +125,8 @@ function cells(line, n) {
  * True when a blockquote quotes someone, so its text is not the writer's prose: after at least one quoted line, its
  * last line is <cite>, or "--" and a space, an em or en dash, or "~", then a name or a source (#1146): before any comma,
  * one to four capitalised words ("Ada Lovelace") or "A", "An" or "The" and one or two words ("A team"), then a title
- * or a work ("Grace Hopper, Navy"); at most 8 words and no sentence punctuation. A first word in SENTENCE_WORDS, a
- * helping verb in VERBS ("The ticket is done"), a list item ("- "), an option ("--dry-run") or a GitHub alert
+ * or a work ("Grace Hopper, Navy"); at most 8 words and no sentence punctuation. A first word of any part in
+ * SENTENCE_WORDS, a helping verb in VERBS anywhere ("The ticket is done"), a list item ("- "), an option ("--dry-run") or a GitHub alert
  * ("[!NOTE]") never counts. Anything else is read: fail closed.
  */
 export const attributed = (parts) => attribution(parts) !== null;
@@ -143,9 +143,11 @@ const VERBS = new Set(["is", "are", "was", "were", "be", "been", "has", "have", 
 // True when a dash line's text names who said the quote, as attributed() describes.
 function isSource(name) {
   if (!/^\p{Lu}[^.!?;:`*\[\]()<>]*$/u.test(name) || name.split(/\s+/).length > 8) return false;
-  const words = name.split(",")[0].trim().split(/\s+/);
-  const first = words[0].toLowerCase().replace(/\u2019/g, "'");
-  if (SENTENCE_WORDS.has(first) || words.some((w) => VERBS.has(w.toLowerCase()))) return false;
+  // Each part between commas is checked, so "Ada Lovelace, then link it" or "Grace Hopper, it was done" is read.
+  const parts = name.split(",").map((p) => p.trim().split(/\s+/).filter(Boolean)).filter((p) => p.length);
+  const opens = (p) => SENTENCE_WORDS.has(p[0].toLowerCase().replace(/\u2019/g, "'"));
+  if (parts.some(opens) || parts.flat().some((w) => VERBS.has(w.toLowerCase()))) return false;
+  const words = parts[0];
   if (/^(?:A|An|The)$/.test(words[0]) && words.length >= 2 && words.length <= 3) return true;
   return words.length <= 4 && words.every((w, i) => /^\p{Lu}/u.test(w) || (i > 0 && PARTICLES.has(w)));
 }
