@@ -24,6 +24,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- The process registry accepts init's `.onrails/.gitignore` when git itself checked it out with CRLF line endings (`core.autocrlf=true` on Windows, or an `eol=crlf` attribute), so it no longer refuses to start there. It accepts those bytes only when no filter attribute applies, `git diff` sees no change and git's own checkout of the blob gives the same bytes; a CRLF copy written by hand where git writes LF, and every other difference, still refuses (#1025).
 - The evals' fake `claude` skips a `calls.jsonl` line that doesn't parse when it counts its arm's earlier runs, so a line the other arm is still appending no longer kills the run with no result and turns a 2/3 into a 1/3 (#1465)
 - The lesson scanner's home-profile read refuses a file in `~/.onrails` that has more than one hard link, so a hard link to a protected file (such as one under `~/.env.d/`) is never read; a file with one link reads as before (#1464)
 - Eval results read every repeat: `toCsvRows()` in `evals/lib/report.mjs` turns a results file into research CSV lines, reading each scenario's runs through `runsOf()`, so a `--repeat` file gives one iteration per repeat, and new run folders call it (decision 1362-1); an arm's record keeps only `turns`, not also `numTurns`; a repeated `--repeat` flag keeps the last value, pinned by a test; and the fake `claude` reports its own `duration_ms`, far from the measured `seconds` (#1362)
