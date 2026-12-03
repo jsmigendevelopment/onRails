@@ -18,7 +18,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath } from "node:url";
 import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
 import { match, mint, parse, read } from "../../ask/scripts/request-id.mjs";
-import { readLists, utc } from "./orphans.mjs";
+import { HANDOFF, RECEIPT, comments, headed, madeAt, readLists, utc } from "./orphans.mjs";
 
 const KINDS = ["builder", "session", "remote", "agent", "owner-ask"];
 const WHERE = ["visible", "detached"];
@@ -42,9 +42,6 @@ function git(args, cwd) {
 const newest = (times, since) => times.filter((t) => t > since).reduce((a, b) => Math.max(a ?? b, b), null);
 /** Commit times in ms from `git log --format=%ct`. */
 const commitTimes = (out) => out.split("\n").filter(Boolean).map((s) => Number(s) * 1000);
-const madeAt = (x) => Date.parse(x.createdAt ?? x.created_at) || 0;
-const headed = (record, start) => String(record.body || "").trimStart().startsWith(start);
-const trustedComments = (issue, trust) => (issue.comments || []).filter((c) => trustedText(c, trust));
 
 /** `<kind>:<value>` as { type, ... }, or a refusal: a proof nothing could ever match must not enter the ledger. */
 function parseProof(text) {
@@ -63,14 +60,14 @@ function parseProof(text) {
 function receiptTimes(proof, { issues, trust }) {
   const times = [];
   for (const issue of issues) {
-    const replies = trustedComments(issue, trust);
-    const records = [issue, ...replies].filter((r) => trustedText(r, trust) && headed(r, "Handoff ·"))
+    const replies = comments(issue, trust);
+    const records = [issue, ...replies].filter((r) => trustedText(r, trust) && headed(r, HANDOFF))
       .map((r) => ({ ...parse(r.body), at: madeAt(r) })).filter((r) => r.id === proof.id);
     if (!records.length) continue;
     const rev = Math.max(proof.rev, ...records.map((r) => r.rev));
     // `check_by` is the ledger's time limit, so a receipt late for the handoff still proves the job started.
     const current = records.filter((r) => r.rev === rev).map((r) => ({ ...r, due: Infinity }));
-    for (const reply of replies.filter((c) => headed(c, "Got it ·"))) {
+    for (const reply of replies.filter((c) => headed(c, RECEIPT))) {
       const receipt = { ...parse(reply.body), at: madeAt(reply) };
       if (receipt.id === proof.id && current.some((record) => match(record, receipt) === null)) times.push(receipt.at);
     }
@@ -96,7 +93,7 @@ const EVIDENCE = {
   file: ({ value }, { root }) => git(["cat-file", "-t", `refs/remotes/origin/main:${value}`], root) !== "blob" ? []
     : commitTimes(git(["--literal-pathspecs", "log", "--first-parent", "-1", "--format=%ct", "refs/remotes/origin/main", "--", value], root)),
   comment: ({ issue, headline }, { issues, trust }) => issues.filter((i) => i.number === issue)
-    .flatMap((i) => trustedComments(i, trust)).filter((c) => headed(c, headline)).map(madeAt),
+    .flatMap((i) => comments(i, trust)).filter((c) => String(c.body || "").trimStart().startsWith(headline)).map(madeAt),
   receipt: receiptTimes,
 };
 
@@ -129,7 +126,8 @@ function ledgerFile(project) {
   return resolve(dirname(events), `${basename(events, ".events.jsonl")}.ledger.jsonl`);
 }
 
-/** The real path of a file that may not exist yet: its deepest existing folder, resolved, plus the rest. */
+/** The real path of a file that may not exist yet: its deepest existing folder, resolved, plus the rest.
+ * A copy of board.mjs's own check, kept here until #1494 shares it (board.mjs is changing under #1438). */
 function realTarget(file) {
   let dir = file, rest = "";
   while (!existsSync(dir) && dirname(dir) !== dir) { rest = join(basename(dir), rest); dir = dirname(dir); }
