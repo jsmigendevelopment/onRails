@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "./child.mjs";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { fake, fakeGh, put, safeEnv, tmp, unixOnly } from "./helpers.mjs";
@@ -16,8 +16,7 @@ const url = (path) => JSON.stringify(new URL(path, import.meta.url).href);
 function sentinel() {
   const bin = tmp("onrails-real-gh-");
   const marker = join(bin, "ran");
-  put(bin, "gh", `#!/bin/sh\necho ran >> '${marker}'\necho '{"from":"real"}'\n`);
-  chmodSync(join(bin, "gh"), 0o755);
+  fake(bin, "gh", `#!/bin/sh\necho ran >> '${marker}'\necho '{"from":"real"}'\n`, { decoy: true });
   return { bin, ran: () => existsSync(marker) };
 }
 
@@ -164,6 +163,9 @@ function importer(module) {
     // The fake is lost after the parent's checks, before the preload runs here.
     `if (process.env.LOSE === "remove") rmSync(process.env.LOSE_FILE);`,
     `if (process.env.LOSE === "chmod") chmodSync(process.env.LOSE_FILE, 0o644);`,
+    // What the preload finds, set here so the parent's checks don't answer for it.
+    `if (process.env.POINT) process.env.ONRAILS_TEST_FAKE_GH = process.env.POINT;`,
+    `if (process.env.PLANT) process.env.PATH = process.env.PLANT;`,
     `const { spawnSync } = await import(${url("./child.mjs")});`,
     `await import(${url(module)});`,
     `const how = commandFor("gh", ["api", "repos/acme/app"]);`,
@@ -185,13 +187,62 @@ function assertAnswered(r, real) {
   assert.equal(real.ran(), false, "the real gh ran");
 }
 
-test("AC-1479-1: WHEN the marker naming the fake is missing THEN the child loses the fake and the sentinel runs", unixOnly, () => {
+test("AC-1479-1: WHEN the marker naming the fake is deleted THEN the child knows the fake by its proof and it answers", unixOnly, () => {
   const real = sentinel();
   const dir = tmp();
   const { ONRAILS_TEST_FAKE_GH: _, ...env } = fakeGh(dir, API).env;
-  const r = runImporter(env, join(dir, "bin"), real);
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(real.ran(), true);
+  assertAnswered(runImporter(env, join(dir, "bin"), real), real);
+});
+
+test("AC-1479-1: WHEN a hand-built env without the marker holds a fake() stand-in THEN the stand-in answers", unixOnly, () => {
+  const real = sentinel();
+  const bin = tmp();
+  fake(bin, "gh", `#!/bin/sh\necho '{"from":"fake"}'\n`);
+  // The shell's variables and the safe PATH, put together by hand: safeEnv() with no bins sets no marker.
+  const env = { ...safeEnv(), PATH: bin + delimiter + safeEnv().PATH };
+  assertAnswered(runImporter(env, bin, real), real);
+});
+
+test("AC-1479-1: WHEN the marker is emptied THEN the fake answers", unixOnly, () => {
+  const real = sentinel();
+  const dir = tmp();
+  const env = { ...fakeGh(dir, API).env, ONRAILS_TEST_FAKE_GH: "" };
+  assertAnswered(runImporter(env, join(dir, "bin"), real), real);
+});
+
+test("AC-1479-1: WHEN the marker points elsewhere THEN the child, or a spawn with such an env, fails naming the fake", unixOnly, () => {
+  const real = sentinel();
+  const dir = tmp();
+  const bin = join(dir, "bin");
+  const { env } = fakeGh(dir, API);
+  const named = `"${bin}" on the child's PATH is ahead of the fake gh`;
+  const r = runImporter({ ...env, POINT: tmp() }, bin, real);
+  assert.notEqual(r.status, 0);
+  assert.ok(r.stderr.includes(named), r.stderr);
+  assert.throws(() => runImporter({ ...env, ONRAILS_TEST_FAKE_GH: tmp() }, bin, real), (error) => error.message === named);
+  assert.equal(real.ran(), false);
+});
+
+test("AC-1479-1: WHEN the marker names a folder whose gh has no matching proof THEN the child fails, naming it", unixOnly, () => {
+  for (const proof of [null, "forged"]) {
+    const [other, real] = [sentinel(), sentinel()];
+    if (proof) put(other.bin, ".onrails-fake-gh", proof);
+    else rmSync(join(other.bin, ".onrails-fake-gh"));
+    const r = runImporter({ ...safeEnv(), PLANT: other.bin + delimiter + safeEnv().PATH, POINT: other.bin }, other.bin, real);
+    assert.notEqual(r.status, 0);
+    assert.ok(r.stderr.includes(`fake gh is lost: ${other.bin}`), r.stderr);
+    assert.deepEqual([other.ran(), real.ran()], [false, false]);
+  }
+});
+
+test("AC-1479-4: WHEN extra names the marker, even empty, THEN fakeGh throws", unixOnly, () => {
+  const real = sentinel();
+  for (const value of [undefined, ""]) {
+    const dir = tmp();
+    const PATH = [real.bin, join(dir, "bin"), safeEnv().PATH].join(delimiter);
+    assert.throws(() => fakeGh(dir, API, { ONRAILS_TEST_FAKE_GH: value, PATH }), /extra can't name it/, JSON.stringify(value));
+  }
+  assert.equal(real.ran(), false);
 });
 
 test("AC-1479-1: WHEN a child that imports child.mjs or helpers.mjs calls gh with a fake on its parent's PATH THEN the fake answers", unixOnly, () => {
@@ -245,18 +296,19 @@ const DIRECT = [
 const writesGh = (text) => DIRECT.some((pattern) => pattern.test(text));
 // The files that write a gh without fake(), each with its reason.
 const EXCEPTIONS = {
-  "helpers-fake-gh.test.mjs": "the sentinel, which plays the real gh",
+  "helpers-fake-gh.test.mjs": "a gh with no proof, for the spawn check to refuse",
   "helpers.mjs": "fakeGh() itself, which runs the check",
-  "preflight-read-gate.test.mjs": "a gh the repo ships, there to be skipped",
 };
 // How many gh calls in each file plant one where scripts must skip it.
 const DECOYS = {
   "agent-identity-lift.test.mjs": 1,
-  "agent-identity.test.mjs": 2,
-  "helpers-fake-gh.test.mjs": 2,
+  "agent-identity.test.mjs": 2, // One is also what that file's outside symlink points to.
+  "helpers-fake-gh.test.mjs": 4,
   "preflight-checkouts.test.mjs": 1,
   "preflight-layout.test.mjs": 1,
   "preflight-path.test.mjs": 2,
+  "preflight-read-gate.test.mjs": 1,
+  "trust.test.mjs": 1, // The checkout's own git or gh, which a PATH symlink points to.
 };
 
 test("AC-1479-2: WHEN a test file writes its own gh THEN it goes through fake(), or is listed here with its reason", () => {
@@ -279,6 +331,30 @@ test("AC-1479-2: WHEN a gh is written without fake() THEN the scan sees it", () 
     `const dir = gitRepo("", { ${"gh"}: body });`,
   ]) assert.equal(writesGh(line), true, line);
   assert.equal(writesGh(`fake(bin, ${q}, body);`), false);
+});
+
+test("AC-1479-2: WHEN a gh made by copyFileSync or symlinkSync is on a spawn's PATH THEN the spawn throws, naming it", unixOnly, () => {
+  const source = tmp();
+  const marker = join(source, "ran");
+  put(source, "gh", `#!/bin/sh\necho ran >> '${marker}'\n`);
+  chmodSync(join(source, "gh"), 0o755);
+  for (const make of [copyFileSync, symlinkSync]) {
+    const bin = tmp();
+    make(join(source, "gh"), join(bin, "gh"));
+    const env = safeEnv({ PATH: bin + delimiter + safeEnv().PATH });
+    assert.throws(() => spawnSync(process.execPath, ["-e", ""], { env }), (error) => error.message.startsWith(`${join(bin, "gh")} on the child's PATH`), make.name);
+  }
+  assert.equal(existsSync(marker), false);
+});
+
+test("AC-1479-2: WHEN a decoy's gh is replaced by another THEN the spawn throws, naming it", unixOnly, () => {
+  const bin = tmp();
+  fake(bin, "gh", "#!/bin/sh\nexit 0\n", { decoy: true });
+  const env = safeEnv({ PATH: bin + delimiter + safeEnv().PATH });
+  const start = () => spawnSync(process.execPath, ["-e", ""], { env, timeout: 10_000 });
+  assert.equal(start().status, 0, "the decoy itself is allowed");
+  put(bin, "gh", "#!/bin/sh\nexit 1\n");
+  assert.throws(start, (error) => error.message.startsWith(`${join(bin, "gh")} on the child's PATH`));
 });
 
 test("AC-1479-3: WHEN the child's working folder holds the fake THEN fakeGh throws, naming the folder", unixOnly, () => {

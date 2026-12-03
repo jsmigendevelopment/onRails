@@ -5,7 +5,8 @@
 // file's process, so a file that never imports helpers.mjs, and code that spawns while a file loads, run with the
 // safe PATH too. `--require`, not `--import`: Node 22's runner skips `--import` in its own process, and that process
 // makes the run's one copy of node. helpers.mjs imports this file, so a test file run alone gets it as well.
-import { accessSync, constants, copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { accessSync, constants, copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { findCommand } from "../src/system.mjs";
@@ -59,6 +60,36 @@ export function checkPath(env, cwd) {
 
 /** Names the folder of a child's fake gh, in the child's env. safeEnv() sets it (#1479). */
 export const GH_FAKE = "ONRAILS_TEST_FAKE_GH";
+/** The real paths of the gh files fakeGh() and fake() made in this process. */
+export const ghFakes = new Set();
+// Beside each, a file that holds its gh's hash, so another process knows it too (#1479).
+const PROOF = ".onrails-fake-gh";
+const hashOf = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
+
+// Before the hash in a decoy's proof: a gh planted to be skipped, allowed on a PATH but never kept as a fake.
+const DECOY = "decoy:";
+
+/** Records the gh in a file as this test's fake, or as a decoy. */
+export function recordGhFake(file, decoy = false) {
+  if (!decoy) ghFakes.add(realpathSync(file));
+  writeFileSync(join(dirname(file), PROOF), (decoy ? DECOY : "") + hashOf(file));
+}
+
+/** Throws if a PATH of env holds, under the run's temp folder, a gh that no helper made (#1479). */
+export function checkProofs(env, cwd) {
+  const temp = realpathSync(dirname(dirname(ownNode)));
+  for (const [key, value] of Object.entries(env)) {
+    if (!PATH_KEY.test(key) || typeof value !== "string") continue;
+    for (const entry of value.split(delimiter)) {
+      const file = resolve(cwd, entry, "gh");
+      if (!existsSync(file) || !statSync(file).isFile() || relative(temp, realpathSync(dirname(file))).split(sep)[0] === "..") continue;
+      // Where the gh really is, so a link to a helper's gh is that gh.
+      const real = realpathSync(file);
+      const proof = proofIn(dirname(real));
+      if (proof?.replace(DECOY, "") !== hashOf(real)) throw new Error(`${file} on the child's ${key} is a gh that no fake() or fakeGh() made`);
+    }
+  }
+}
 
 // command-for.mjs skips a gh that is in the child's working folder, as written or by real path.
 function holds(cwd, fakeDir) {
@@ -89,19 +120,29 @@ export function checkFakeGh(env, cwd) {
   return env;
 }
 
-// A fake gh the parent put on this process's PATH stays on it, or the process would start the machine's own (#1479).
-function parentsFake() {
-  const dir = process.env[GH_FAKE];
-  const listed = Object.entries(process.env).some(([key, value]) => PATH_KEY.test(key) && value.split(delimiter).some((entry) => isAbsolute(entry) && resolve(entry) === dir));
-  if (!dir || !listed) return [];
+const proofIn = (dir) => (existsSync(join(dir, PROOF)) ? readFileSync(join(dir, PROOF), "utf8") : null);
+
+// Whether dir's gh can run and is the one its proof was written for.
+function proven(dir) {
   const file = join(dir, "gh");
   try {
     accessSync(file, constants.X_OK);
-    if (statSync(file).isFile()) return [dir];
+    return statSync(file).isFile() && proofIn(dir) === hashOf(file);
   } catch {
-    // Missing or not executable: lost, as below.
+    return false; // Missing or not executable.
   }
-  throw new Error(`this test's fake gh is lost: ${dir} is on the PATH but holds no gh that can run`);
+}
+
+// A fake gh on the parent's PATH stays first on this process's, or the process would start the machine's own (#1479).
+// Its proof file says it is one, whatever the marker says. The marker alone never makes a folder one.
+function parentsFakes() {
+  const marked = process.env[GH_FAKE];
+  const entries = Object.entries(process.env).flatMap(([key, value]) => (PATH_KEY.test(key) ? value.split(delimiter) : []));
+  return entries.filter((dir) => {
+    if (!isAbsolute(dir) || ((proofIn(dir)?.startsWith(DECOY) ?? true) && resolve(dir) !== marked)) return false;
+    if (proven(dir)) return true;
+    throw new Error(`this test's fake gh is lost: ${dir} is on the PATH but holds no fake gh that can run`);
+  });
 }
 
 // A new copy of node, with npm and npx next to it, removed when this process exits. npm's own scripts are found on
@@ -138,7 +179,7 @@ export function safePath(...dirs) {
 // This process's own PATH is safe too, so code it runs in-process (doctor's probes) and a child that inherits the env
 // never find the real tools. A throw here ends the process before any `after()` runs; the `exit` handler copyNode()
 // set still runs then, and removes the copy (#197, AC-197-2).
-const path = safePath(...parentsFake());
+const path = safePath(...parentsFakes());
 for (const name of Object.keys(process.env).filter((key) => PATH_KEY.test(key))) delete process.env[name];
 process.env.PATH = path;
 process.env[SHARED] = ownNode;

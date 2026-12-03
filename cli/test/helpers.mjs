@@ -1,6 +1,6 @@
 // Test helpers: temp folders, captured output, small fake kits for update tests, and a safe PATH for every child.
 // First, so this file's process has the safe PATH before anything else loads (#191, #197).
-import { GH_FAKE, PATH_KEY, checkFakeGh, checkPath, fakes, ownNode, removeOwnNode, safePath } from "./safe-path-preload.mjs";
+import { GH_FAKE, PATH_KEY, checkFakeGh, checkPath, fakes, ghFakes, ownNode, recordGhFake, removeOwnNode, safePath } from "./safe-path-preload.mjs";
 import { after, beforeEach } from "node:test";
 import { chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,7 +51,7 @@ export function fake(dir, name, body, { decoy = false } = {}) {
   put(dir, name, body);
   chmodSync(file, 0o755);
   fakes.add(realpathSync(file));
-  if (gh) ghFakes.add(realpathSync(file));
+  if (basename(file) === "gh") recordGhFake(file, decoy);
 }
 
 /** Puts a copy of node in dir (a new temp folder by default) and returns dir, so `#!/usr/bin/env node` fakes start. */
@@ -66,8 +66,6 @@ export function nodeOnly(dir = tmp("onrails-node-")) {
   return dir;
 }
 
-// The real paths of the gh files fakeGh() and fake() made.
-const ghFakes = new Set();
 const isGhFake = (dir) => existsSync(join(dir, "gh")) && ghFakes.has(realpathSync(join(dir, "gh")));
 
 // command-for.mjs skips a gh inside the checkout of the child's folder and starts the next gh on PATH: the real one
@@ -80,9 +78,11 @@ function checkNoCheckout(bin) {
 
 /** The env for a child: the shell's variables without any PATH key, a safePath() of `bins`, then `extra`, checked. */
 export function safeEnv(extra = {}, { bins = [], cwd } = {}) {
+  // The marker is this function's alone: a caller's value, even an empty one, would switch the checks off (#1479).
+  if (GH_FAKE in extra) throw new Error(`safeEnv sets ${GH_FAKE} itself; extra can't name it`);
   const shell = Object.fromEntries(Object.entries(process.env).filter(([name]) => !PATH_KEY.test(name) && name !== GH_FAKE));
   const gh = bins.find(isGhFake);
-  const env = checkPath({ ...shell, PATH: safePath(...bins), ...(gh && { [GH_FAKE]: resolve(gh) }), ...extra }, cwd);
+  const env = checkPath({ ...shell, PATH: safePath(...bins), ...extra, ...(gh && { [GH_FAKE]: resolve(gh) }) }, cwd);
   return checkFakeGh(env, cwd);
 }
 
@@ -170,7 +170,7 @@ export function fakeGh(dir, api, env = {}, { cwd } = {}) {
   checkNoCheckout(bin);
   writeFileSync(join(bin, "gh"), FAKE_GH);
   chmodSync(join(bin, "gh"), 0o755);
-  ghFakes.add(realpathSync(join(bin, "gh")));
+  recordGhFake(join(bin, "gh"));
   writeFileSync(join(dir, "api.json"), JSON.stringify(Object.fromEntries(Object.entries(api).map(([path, answer]) => [path, unedited(answer)]))));
   const log = join(dir, "calls.log");
   return {

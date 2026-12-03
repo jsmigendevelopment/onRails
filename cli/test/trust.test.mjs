@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync,readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { classify } from "../../.agents/skills/ask/scripts/trust.mjs";
@@ -497,8 +497,7 @@ test("AC-955-8: an external PATH symlink into the checkout cannot start git or g
         const link = join(work, "..", "bin", name);
         if (name === "gh") rmSync(link);
         const result = name === "git" ? "https://github.com/acme/app.git" : "acme-owner";
-        writeFileSync(target, `#!/bin/sh\necho started > "${marker}"\necho "${result}"\n`);
-        chmodSync(target, 0o755);
+        fake(work, name, `#!/bin/sh\necho started > "${marker}"\necho "${result}"\n`, { decoy: true });
         symlinkSync(target, link, "file");
       }),
     });
