@@ -40,7 +40,9 @@ const marker = (dir) => join(git(dir, "rev-parse", "--path-format=absolute", "--
 
 function overlap(dir) {
   const fake = fakeGh(tmp("onrails-gh-"), {});
-  const r = sh(process.execPath, [script(dir, "overlap.mjs"), "7", "--in-flight", "", "--repo", "acme/app"], dir, fake.env);
+  // fakeGh's env is already safe and names its fake: passing it back through safeEnv() is refused (#1479).
+  const env = { ...fake.env, ...GIT_ENV };
+  const r = spawnSync(process.execPath, [script(dir, "overlap.mjs"), "7", "--in-flight", "", "--repo", "acme/app"], { cwd: dir, encoding: "utf8", env });
   return { ...r, calls: fake.calls() };
 }
 function gate(dir, ...args) {
