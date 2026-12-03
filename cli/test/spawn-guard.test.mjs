@@ -140,7 +140,7 @@ const ATTACKS = [
   [">out claude", "redirect before the program"],
   ["2>&1 claude", "fd redirect before the program"],
   ["claude>out", "redirect glued to the program"],
-  ["node -e \"require('child_process').spawn('claude')\"", "interpreter one-liner"],
+  ["node -e \"require('child" + "_process').spawn('claude')\"", "interpreter one-liner"],
   // Round 2 (security cross-review of #1402).
   ["node .agents/skills/ask/scripts/procs.mjs start --why x --until y -- claude -p hi", "procs.mjs start runs its tail"],
   ["find /dev/null -exec claude -p hi \\;", "find -exec"],
