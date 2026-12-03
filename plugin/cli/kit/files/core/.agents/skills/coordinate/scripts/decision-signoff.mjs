@@ -9,8 +9,11 @@
 //   `- **Signed off:** PM <session>` or `- **Signed off:** CTO <session>` line after its `- **Originator:**` line. A
 //   line in an HTML comment or a fenced code block doesn't count: a reader can't see it.
 // - A row passes when it has its table header's number of cells and its last cell (Originator) ends with
-//   `· Signed off: PM <session>` or `· Signed off: CTO <session>`. A row is a table line at <head>, not a header or
-//   separator, whose exact text isn't at the merge base, so an edited row counts as added.
+//   `· Signed off: PM <session>` or `· Signed off: CTO <session>`. A row is a line GFM renders as one at <head>, whose
+//   exact text isn't at the merge base, so an edited row counts as added. A table starts at a `#` header, and every
+//   line after its delimiter row up to a blank line is a row; a line starting with a pipe outside a table is a row
+//   with no header, and fails.
+// - `docs` or `docs/decisions` turned into a symlink or anything but a folder fails.
 // The role is exactly `PM` or `CTO`. The session is one token, with no spaces, that doesn't name a builder (no "build" in
 // it, any case). Spaces between the parts and one trailing period are allowed. Anything else fails.
 // It reads only through git, with no hooks, textconv or attributes, and runs nothing from the range.
@@ -25,6 +28,7 @@ const USAGE = "Usage: decision-signoff.mjs <base> <head>, two commits in this ch
 const TABLE = /^docs\/decisions\.md$/i;
 const DECISION_DIR = /^docs\/decisions\//i;
 const MARKDOWN = /\.md$/i;
+const FOLDERS = /^docs(?:\/decisions)?$/i;
 const ORIGINATOR = /^- \*\*Originator:\*\*/;
 const SIGN_OFF_LINE = /^- \*\*Signed off:\*\*(.*)$/;
 // The cell's own text, or the end of it after " · ".
@@ -63,27 +67,42 @@ export function fileProblem(text) {
   return signerProblem(signed[0].m[1]);
 }
 
-const isTableLine = (line) => /^\s*\|/.test(line);
-const isSeparator = (line) => /^\s*\|[\s:|-]*$/.test(line) && line.includes("-");
+const isBlank = (line) => !line.trim();
+// A delimiter row, with or without outer pipes, as GFM reads one.
+const isSeparator = (line) => line.includes("|") && line.includes("-") && /^[\s:|-]+$/.test(line);
+// A decisions table's header: its first cell is `#`, as in both formats, and a delimiter row follows it.
+const isHeader = (line, next) => /^\s*\|?\s*#\s*\|/.test(line) && next !== undefined && isSeparator(next);
 // A cell ends at a pipe that no backslash escapes.
 const cells = (line) => line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim());
 
-/** { line, columns } for each table row in `head` text that isn't in `base` text, counted line by line, so a repeated
- * row counts each time. `columns` is its table's header count, or 0 when no header and separator come before it. */
+/** The rows in `lines`, as GFM renders them: { i, columns }. A table starts at a `#` header and its delimiter row
+ * outside a table, and runs to the next blank line: every line in it is a row, a later delimiter row or a line with no
+ * leading pipe included. A line that starts with a pipe outside a table is a row with no header (columns 0). */
+function rowsOf(lines) {
+  const rows = [];
+  let columns = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (isBlank(line)) columns = 0;
+    else if (columns) rows.push({ i, columns });
+    else if (isHeader(line, lines[i + 1])) (columns = cells(line).length), i++;
+    else if (/^\s*\|/.test(line)) rows.push({ i, columns: 0 });
+  }
+  return rows;
+}
+
+/** { line, columns } for each row in `head` text whose exact line isn't in `base` text, counted line by line, so a
+ * repeated row counts each time. `columns` is its table's header count, or 0 when it has no header. */
 export function addedRows(base, head) {
   const seen = new Map();
   for (const line of String(base).split(/\r?\n/)) seen.set(line, (seen.get(line) ?? 0) + 1);
   const lines = String(head).split(/\r?\n/);
-  const added = [];
-  let columns = 0;
-  lines.forEach((line, i) => {
-    if (!isTableLine(line)) columns = 0;
-    else if (isSeparator(line)) columns = i > 0 && isTableLine(lines[i - 1]) ? cells(lines[i - 1]).length : 0;
+  const fresh = lines.map((line) => {
     const left = seen.get(line) ?? 0;
     if (left > 0) seen.set(line, left - 1);
-    else if (isTableLine(line) && !isSeparator(line) && !(i + 1 < lines.length && isSeparator(lines[i + 1]))) added.push({ line, columns });
+    return left === 0;
   });
-  return added;
+  return rowsOf(lines).filter(({ i }) => fresh[i]).map(({ i, columns }) => ({ line: lines[i], columns }));
 }
 
 /** Null when a table row has its header's cells and its last cell ends with a PM or CTO sign-off; otherwise why not. */
@@ -132,6 +151,11 @@ export function check(base, head) {
   }
   const problems = [];
   const changed = changes(from, h);
+  // A link or submodule at docs or docs/decisions would land files git lists under another path. Trees never show
+  // in --raw, so any add or type change at those paths is one.
+  for (const { path, mode } of changed.filter((c) => ["A", "T"].includes(c.status) && FOLDERS.test(c.path))) {
+    problems.push(`${path}: ${mode === "120000" ? "a symlink" : `not a folder (mode ${mode})`} where the decisions folder goes`);
+  }
   // A type change (T) to a new kind of file under docs/decisions/ lands a new file too.
   const files = changed.filter((c) => ["A", "T"].includes(c.status) && DECISION_DIR.test(c.path));
   for (const { path, mode, sha } of files) {

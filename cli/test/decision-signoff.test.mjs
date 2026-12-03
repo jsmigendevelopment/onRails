@@ -164,3 +164,68 @@ test("AC-1506-6: WHEN the skills are synced THEN the copies match and the full g
   const sync = spawnSync(process.execPath, [join(REPO, "scripts/sync-skills.mjs"), "--check"], { cwd: REPO, encoding: "utf8", env: safeEnv() });
   assert.equal(sync.status, 0, `sync-skills.mjs --check failed: ${sync.stdout}${sync.stderr}`);
 });
+
+/** The repo from `repo(files)`, then `change(dir)` run on the branch and committed. */
+function changed(files, change) {
+  const dir = repo(files);
+  change(dir);
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "change");
+  return dir;
+}
+
+test("AC-1506-2: WHEN an unsigned row hides as a header, under an added delimiter row, or with no leading pipe THEN the check fails and names it", () => {
+  const unsigned = (id) => `| ${id} | 2026-12-03 | Builder picked X. | a; b | Why. | AI pick, not reviewed |`;
+  const table = `${TABLE_HEAD}${OLD_ROW}${unsigned(2)}\n|---|---|---|---|---|---|\n${unsigned(3).slice(2)}\n\n${unsigned(4)}\n|---|---|---|---|---|---|\n`;
+  const r = signoff(repo({ "docs/decisions.md": table }));
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /docs\/decisions\.md row 2: its last cell doesn't end with/, "a row followed by an added delimiter row");
+  assert.match(r.stderr, /docs\/decisions\.md row ---: its last cell doesn't end with/, "a delimiter row in the middle of a table");
+  assert.match(r.stderr, /docs\/decisions\.md row 3: its last cell doesn't end with/, "a row with no leading pipe");
+  assert.match(r.stderr, /docs\/decisions\.md row 4: it isn't under a table header/, "a two-line table with no # header");
+});
+
+test("AC-1506-2: WHEN docs or docs/decisions becomes a symlink to a folder of unsigned decisions THEN the check fails and names it", () => {
+  const folder = signoff(changed({ "notes/9-1.md": decision("9-1", null) }, (dir) => {
+    rmSync(join(dir, "docs/decisions"), { recursive: true });
+    symlinkSync("../notes", join(dir, "docs/decisions"));
+  }));
+  assert.equal(folder.status, 1, folder.stdout);
+  assert.match(folder.stderr, /docs\/decisions: a symlink where the decisions folder goes/);
+  const docs = signoff(changed({ "d2/decisions/9-1.md": decision("9-1", null), "d2/decisions.md": `${TABLE_HEAD}| 2 | x | y | z | w | person |\n` }, (dir) => {
+    rmSync(join(dir, "docs"), { recursive: true });
+    symlinkSync("d2", join(dir, "Docs"));
+  }));
+  assert.equal(docs.status, 1, docs.stdout);
+  assert.match(docs.stderr, /Docs: a symlink where the decisions folder goes/);
+});
+
+test("AC-1506-2: WHEN an existing decision file turns into a symlink THEN the check fails and names it", () => {
+  const r = signoff(changed({}, (dir) => {
+    rmSync(join(dir, "docs/decisions/7-1.md"));
+    symlinkSync("../decisions.md", join(dir, "docs/decisions/7-1.md"));
+  }));
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /docs\/decisions\/7-1\.md: a symlink/);
+});
+
+test("AC-1506-2: WHEN docs/decisions.md becomes a symlink THEN the check fails and names it", () => {
+  const r = signoff(changed({ "notes.md": `${TABLE_HEAD}| 2 | x | y | z | w | person |\n` }, (dir) => {
+    rmSync(join(dir, "docs/decisions.md"));
+    symlinkSync("../notes.md", join(dir, "docs/decisions.md"));
+  }));
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /docs\/decisions\.md: not a regular file \(mode 120000\)/);
+});
+
+test("AC-1506-2: WHEN a decision has no Originator line, or an uppercase BUILD session, or a row has no header THEN the check fails and names each", () => {
+  const r = signoff(repo({
+    "docs/decisions/9-1.md": decision("9-1", "- **Signed off:** PM session_01").replace(/^- \*\*Originator:\*\*.*\n/m, ""),
+    "docs/decisions/9-2.md": decision("9-2", "- **Signed off:** CTO REBUILD-9"),
+    "docs/decisions.md": `${TABLE_HEAD}${OLD_ROW}\n| 5 | 2026-12-03 | New. | a; b | Why. | person · Signed off: PM session_5 |\n`,
+  }));
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /docs\/decisions\/9-1\.md: no `- \*\*Originator:\*\*` line before the sign-off/);
+  assert.match(r.stderr, /docs\/decisions\/9-2\.md: the sign-off names a builder's session \(REBUILD-9\)/);
+  assert.match(r.stderr, /docs\/decisions\.md row 5: it isn't under a table header/);
+});
