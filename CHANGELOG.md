@@ -4,6 +4,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-02
+
 ### Added
 
 - `coordinate/scripts/fix-round-charge.mjs` is a pure helper that decides how many review rounds a failing gate run costs from main's and the head's complete failure lists (counted as a multiset, signatures included): one round for any failure head has more often than main, zero with a repair link when head's failures are a sub-multiset of main's, zero and `inconclusive` when a list isn't complete or a signature or SHA is missing. Nothing calls it yet (#1258)
@@ -20,6 +22,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `check-spec.mjs` refuses a `bar` figure whose bars use more than one unit, naming the units, and the sample `build-times` chart now keeps one unit (#1159)
 - The session-start hook says "defaults to confirm" only when `docs/profile.toml` sets `[defaults]`; a profile with only `[identity]` gets just the profile line (#1144)
 - The "no approvals on Full" check now also catches a bare "Ask before …", "ask first before …", "check with a person" and a wait for the person's answer, and three skill lines it found now say "Below Full" (#1138).
 - The work log refuses to append through a linked worklog file, or one that resolves to `presence.json` or outside the log folder: it warns on stderr and exits 0, so a link can no longer corrupt the presence record (#1191).
@@ -35,6 +38,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - Added standalone checks for the repository identity, profile statement and exact cloud refusal used by the proposed issue-body waiver (Part of #1232).
 - The coordinator can pass `--lane` to skip overlap checks for claims in other dispatch lanes when the candidate names its modules (#1270).
 - Coordinator dispatch labels are now `coord:a`, `coord:b`, and `coord:c`, separate from the review-risk labels (#1266).
+
+### Removed
+
+- The unused writers-waiver helper `trust-writers.mjs` and its test are gone: the waiver is not built. Cloud coordinators get issue text the dispatcher verified with `trust.mjs`, and their pull requests are trust-checked on the gate machine (decision 1232-2, #1232).
 
 ## [0.7.9] - 2026-12-02
 
@@ -652,7 +659,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The first kit: `AGENTS.md`, skills for the product grill, the tech grill, research, the tracer-bullet pyramid, issues, model routing, the build loop, reviews and browser tests, plus templates and a guide.
 - Skills live in `.agents/skills` for Codex and are copied to `.claude/skills` for Claude Code. CI checks the copies match.
 
-[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.9...HEAD
+[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.9...v0.8.0
 [0.7.9]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.8...v0.7.9
 [0.7.8]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.6...v0.7.7
