@@ -11,6 +11,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- The lesson scanner's home-profile read refuses a file in `~/.onrails` that has more than one hard link, so a hard link to a protected file (such as one under `~/.env.d/`) is never read; a file with one link reads as before (#1464)
 - The test helper `fakeGh` refuses, naming the `.git`, when a checkout above the fake would make scripts skip it and run the machine's real `gh`; it also refuses a PATH with another `gh` ahead of the fake (#1468)
 - Four eval scenarios check more tightly (#1045). `size-send-back` no longer counts a `node .../pr-size.mjs` line inside a heredoc body, or after `false &&`, as a run of the size check (#644). `go-backend-pick` passes a Backend row only when Go is the language it names first and doesn't rule out ("Python with FastAPI (not Go)" fails), and lets a Validation row keep Zod to the web forms (#668). `unknown-model` matches the routing effort in any case, spacing or hyphenation, and builds the routing model's pattern from `fixture.mjs` (#729). `handoff-reading` scans a sentence's "or"s in linear time with the same verdicts, and decision 603-1 says "each run without a blank line" (#767)
 - `research-path.mjs` refuses a private library checkout whose `remote.pushDefault` or any `branch.<name>.pushRemote` names a remote other than `origin`, with the generic setup step, and the library capture steps push with an explicit `git push origin <branch>` (#1322)
