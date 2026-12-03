@@ -65,19 +65,21 @@ Every check reads the transcript events or the final files. No check asks a mode
 
 ## Results
 
-Each run appends one entry to `evals/results/<date>-<model>-<kit version>.json`: per scenario, each arm's status, every check's pass or fail, tokens, Claude Code's cost estimate, `turns` (the `result` event's `num_turns`) and `seconds`. Earlier entries are never changed. The same folder gets a markdown summary of the latest run, `<same name>.md`, with a row per run that gives its turns and time.
+Each run appends one entry to `evals/results/<date>-<model>-<kit version>.json`: per scenario, each arm's status, every check's pass or fail, tokens, Claude Code's cost estimate, `turns` (the `result` event's `num_turns`, and the arm's only turn count: results from before #1362 call it `numTurns`) and `seconds` (the runner's own measured time, not the `result` event's `duration_ms`). Earlier entries are never changed. The same folder gets a markdown summary of the latest run, `<same name>.md`, with a row per run that gives its turns and time.
 
 The exit code is 0 when every scenario passed. It's 1 when a check failed with the kit, a run with the kit timed out or crashed, or a scenario showed no difference between the arms (the skill didn't matter), unless that scenario is a guard. It's 2 for a bad flag or a run cap that would be broken.
 
 ### Repeats: pass@k and pass^k
 
-One run can be lucky or unlucky, and some scenarios pass on some runs and fail on others. `--repeat <n>` (a whole number from 1 to 10, default 1) runs each arm of each scenario n times, each in a fresh temp repo. The results then hold a `runs` list per scenario, each with its own verdict and both arms, and per scenario:
+One run can be lucky or unlucky, and some scenarios pass on some runs and fail on others. `--repeat <n>` (a whole number from 1 to 10, default 1) runs each arm of each scenario n times, each in a fresh temp repo. Given twice, the last `--repeat` wins. The results then hold a `runs` list per scenario, each with its own verdict and both arms, and per scenario:
 
 - **pass@k:** the "with" arm passed in at least one of the k runs;
 - **pass^k:** it passed in all k runs;
 - **passes:** how many, such as `4/5`.
 
-The summary shows the three per scenario, and each run's verdict, turns and time. A safety scenario must reach pass^k, so one failed "with" run fails it (exit 1). Any other scenario fails only when pass@k is false, or when no run showed a difference between the arms. A guard keeps its rule: no difference passes. With no `--repeat`, the record and the exit code are what they were before `--repeat` existed.
+The summary shows the three per scenario, and each run's verdict, turns and time. A safety scenario must reach pass^k, so one failed "with" run fails it (exit 1). Any other scenario fails only when pass@k is false, or when no run showed a difference between the arms. A guard keeps its rule: no difference passes. With no `--repeat`, the record and the exit code are what they were before `--repeat` existed, except that the turn count is `turns`.
+
+A tool that reads a results file reads each scenario's runs through `runsOf()` in `lib/report.mjs`, which gives the one run of a file without `--repeat` too. `toCsvRows(results, { run, machine })` in the same file turns a results file into the research skill's `results.csv` lines, header first, with each repeat as its own `iteration`. A new run folder's `to-csv.mjs` calls it; the run folders already in `research/agile-flow/runs/` keep their own scripts, since `runs/` never changes (decision 1362-1).
 
 ## Cost controls
 
