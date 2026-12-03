@@ -42,6 +42,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - `/back`'s close step looks for an open closure pull request first and reports its link instead of handing down a second one, says the hard stop holds until the closure merges, and says who acts when no loop runs. The test pins the open-section condition (#1332)
 - `pr-review/scripts/check-review.mjs` refuses raw HTML that starts in the middle of a line (`text <!-- x`, `see <em>this</em>`, `[^1]: <div>`) and names the line. Inline code still passes; an escaped or unclosed backtick run is not code, and after a run left open the rest of the paragraph gets no code spans (#1330)
 - `check-prose.mjs` reads a quote whose dash line isn't a name or a source (`> — Then link it in the pull request`), and also checks terms and banned phrases in SVG text with a word split across tspans placed with `x` on one line joined (`tic` `ket` reads `ticket`); a `y` that changes or a non-zero `dy` still breaks it (#1146)
+- `CONTRIBUTING.md` now says to run `npm test` in `cli/` with `ONRAILS_PRETTIER_INSTALL=1` or `ONRAILS_PRETTIER_DIR` after a pack change, as the `stack` skill does, so the AC-421-2 Prettier tests run instead of skipping (#647).
 
 ## [0.8.0] - 2026-12-02
 
