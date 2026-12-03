@@ -234,32 +234,47 @@ function onMain(dir, sha) {
   }
 }
 
-/** The files still counted as changed after a catch-up merge of main (#1349): a merge head whose second parent is on main
- * (an ancestor of the verifier's HEAD, so a side branch doesn't count) and whose first parent still backs the record. A
- * file passes only when the head holds exactly the second parent's version; a file that differs from both sides, as in
- * an evil merge or a conflict fix, stays. */
-function afterCatchUp(dir, head, r, claim, changed) {
-  const parents = git(["rev-list", "--parents", "-n", "1", head], { cwd: dir }).trim().split(" ").slice(1);
-  if (parents.length !== 2 || !onMain(dir, parents[1])) return changed;
-  const [branch, main] = parents;
-  if (!onBranch(dir, r.sha, branch) || recordProblems(dir, branch, r, claim).length) return changed;
-  return changed.filter((p) => entryAt(dir, head, p) !== entryAt(dir, main, p));
+/** The tree of git's own clean merge of the two commits, or null: exit 1 (a conflict), 2 or more (an old git, an error)
+ * and any other failure give null, so there is no catch-up. */
+function cleanMergeTree(dir, p1, p2) {
+  try {
+    return git(["merge-tree", "--write-tree", p1, p2], { cwd: dir }).split("\n")[0].trim() || null;
+  } catch {
+    return null;
+  }
 }
 
-/** What stops one record from backing a claim, as lines. Empty: it does. A declared artifact may be committed after the
- * record only when the record's commit didn't track it (a pure output) and the head holds exactly the hashed bytes: a
- * tracked file is code, however it is declared. */
+/** The files still counted as changed after a catch-up merge of main (#1349). A head counts as one only when it has two
+ * parents, the second is on main (an ancestor of the verifier's HEAD) and not already in the first, git's clean merge of
+ * the two has exactly the head's tree, and the first parent still backs the record. Then nothing is counted as changed:
+ * a path left differs from the record as the first parent already did (that parent passes, an earlier catch-up
+ * included) or because the clean merge brought it in. An evil merge, a conflict fix, a file reset to an older main
+ * version and a side branch fail on one of those; a head whose tree is not the merge's names the paths that differ. */
+function afterCatchUp(dir, head, r, claim, changed) {
+  const parents = git(["rev-list", "--parents", "-n", "1", head], { cwd: dir }).trim().split(" ").slice(1);
+  if (parents.length !== 2) return changed;
+  const [branch, main] = parents;
+  if (!onMain(dir, main) || onBranch(dir, main, branch)) return changed;
+  const merged = cleanMergeTree(dir, branch, main);
+  if (!merged || !onBranch(dir, r.sha, branch) || recordProblems(dir, branch, r, claim).length) return changed;
+  if (merged === git(["rev-parse", `${head}^{tree}`], { cwd: dir }).trim()) return [];
+  const off = changed.filter((p) => entryAt(dir, head, p) !== entryAt(dir, merged, p));
+  return off.length ? off : changed;
+}
+
+/** What stops one record from backing a claim, as lines. Empty: it does. Any file outside docs/evidence/ that differs
+ * between the record's commit and the head counts as changed after the record, a declared artifact included. A
+ * declared artifact the head holds must still hash as recorded; one the head lacks (an uncommitted output) is fine. */
 function recordProblems(dir, head, r, claim) {
   const out = [];
   if (r.exit_code !== 0) out.push(`claim "${shown(claim)}": the record says exit ${r.exit_code} (${r.where})`);
-  const same = new Set();
   for (const [path, hash] of Object.entries(r.artifacts ?? {})) {
+    if (entryAt(dir, head, path) === null) continue;
     const bytes = blobAt(dir, head, path);
-    if (!bytes) out.push(`artifact ${shown(path)} of "${shown(claim)}": missing at the head (${r.where})`);
+    if (!bytes) out.push(`artifact ${shown(path)} of "${shown(claim)}": not a regular file at the head (${r.where})`);
     else if (sha256(bytes) !== hash) out.push(`artifact ${shown(path)} of "${shown(claim)}": hash at the head differs from the record (${r.where})`);
-    else if (entryAt(dir, r.sha, path) === null) same.add(path);
   }
-  let changed = codeChanged(dir, r.sha, head).filter((p) => !same.has(p));
+  let changed = codeChanged(dir, r.sha, head);
   if (changed.length) changed = afterCatchUp(dir, head, r, claim, changed);
   if (changed.length) {
     const more = changed.length > SHOWN_FILES ? ` and ${changed.length - SHOWN_FILES} more` : "";

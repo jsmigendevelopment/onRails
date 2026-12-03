@@ -279,19 +279,116 @@ test("T18 (catch-up merge): a side branch that isn't on main, merged in, exits 1
   assert.match(r.stdout, /changed after its record.*src\/a\.js/);
 });
 
-test("AC-1349-6: the artifact committed exactly as hashed passes, a deleted one is named", unixOnly, () => {
+test("AC-1349-6: a generated artifact left uncommitted passes, and committing it later fails as a change", unixOnly, () => {
   const dir = repo();
   const cmd = "node w.js";
   put(dir, "w.js", "require('fs').writeFileSync('gen.txt', 'v1\\n');\n");
   commit(dir, "writer");
   assert.equal(run(dir, "--artifact", "gen.txt", "--", "node", "w.js").status, 0);
-  commit(dir, "evidence and artifact");
-  assert.equal(verify(dir, body(cmd)).status, 0);
-  git(dir, "rm", "-q", "gen.txt");
-  commit(dir, "delete it");
+  git(dir, "add", "docs/evidence");
+  git(dir, "commit", "-q", "-m", "evidence only");
+  assert.equal(verify(dir, body(cmd)).status, 0, "the artifact isn't at the head: nothing to compare");
+  commit(dir, "the artifact, exactly as hashed");
   const r = verify(dir, body(cmd));
   assert.equal(r.status, 1);
-  assert.match(r.stdout, /artifact gen\.txt .*missing at the head/);
+  assert.match(r.stdout, /changed after its record.*gen\.txt/);
+});
+
+test("T19 (AC-1349-5): a new code file made by the command as an artifact fails verify once committed", unixOnly, () => {
+  const dir = repo();
+  put(dir, "w.js", "require('fs').writeFileSync('src/b.js', 'module.exports = 2;\\n');\n");
+  commit(dir, "writer");
+  assert.equal(run(dir, "--artifact", "src/b.js", "--", "node", "w.js").status, 0);
+  commit(dir, "evidence and the new code file");
+  const r = verify(dir, body("node w.js"));
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /changed after its record.*src\/b\.js/);
+});
+
+test("T19 (AC-1349-5): the same with a case variant of a tracked file's name", unixOnly, () => {
+  const dir = repo();
+  put(dir, "w.js", "require('fs').writeFileSync('src/A.js', 'x\\n');\n");
+  commit(dir, "writer");
+  assert.equal(run(dir, "--artifact", "src/A.js", "--", "node", "w.js").status, 0);
+  commit(dir, "evidence and the case variant");
+  const r = verify(dir, body("node w.js"));
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /src\/A\.js/);
+});
+
+/** verify from a checkout of main, for a head given by sha. */
+function asGateAt(dir, sha, text) {
+  git(dir, "switch", "-q", "-f", "main");
+  return verify(dir, text, [], sha);
+}
+
+/** A branch whose a.js was edited before its record (record commit R, evidence commit E), and main = base + d.txt (m0). */
+function branchEditedThenMainMoved() {
+  const dir = repo();
+  git(dir, "switch", "-q", "-c", "feat");
+  put(dir, "src/a.js", "branch\n");
+  commit(dir, "branch edit");
+  assert.equal(run(dir, "--", "node", "-e", "0").status, 0);
+  commit(dir, "evidence");
+  git(dir, "switch", "-q", "main");
+  put(dir, "d.txt", "m\n");
+  const m0 = commit(dir, "main moves on");
+  return { dir, m0, e: git(dir, "rev-parse", "feat").trim() };
+}
+
+/** A commit made by hand: the tree of `base` with `paths` taken from `from`, and these parents. */
+function forged(dir, base, from, paths, ...parents) {
+  git(dir, "switch", "-q", "-f", "--detach", base);
+  git(dir, "checkout", "-q", from, "--", ...paths);
+  const tree = git(dir, "write-tree").trim();
+  git(dir, "reset", "-q", "--hard");
+  return git(dir, "commit-tree", tree, ...parents.flatMap((p) => ["-p", p]), "-m", "forged").trim();
+}
+
+test("T20 (catch-up merge): a forged merge that resets a file to main's older version exits 1", unixOnly, () => {
+  const { dir, m0, e } = branchEditedThenMainMoved();
+  const head = forged(dir, e, m0, ["src/a.js", "d.txt"], e, m0);
+  const r = asGateAt(dir, head, body("node -e 0"));
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /changed after its record.*src\/a\.js/);
+});
+
+test("T20 (catch-up merge): a no-op merge whose second parent is already in the branch exits 1", unixOnly, () => {
+  const { dir, m0, e } = branchEditedThenMainMoved();
+  git(dir, "switch", "-q", "feat");
+  git(dir, "merge", "-q", "--no-ff", "-m", "merge main", "main");
+  const merged = git(dir, "rev-parse", "HEAD").trim();
+  const head = forged(dir, merged, m0, ["src/a.js"], merged, m0);
+  const r = asGateAt(dir, head, body("node -e 0"));
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /changed after its record.*src\/a\.js/);
+  assert.notEqual(e, merged);
+});
+
+test("T20 (catch-up merge): a conflict resolved with --theirs exits 1", unixOnly, () => {
+  const { dir } = branchEditedThenMainMoved();
+  put(dir, "src/a.js", "main\n");
+  commit(dir, "main edits a.js too");
+  git(dir, "switch", "-q", "feat");
+  assert.throws(() => git(dir, "merge", "--no-ff", "--no-commit", "main"));
+  git(dir, "checkout", "--theirs", "--", "src/a.js");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "merge main, theirs");
+  const r = asGate(dir, body("node -e 0"));
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /changed after its record.*src\/a\.js/);
+});
+
+test("T20 (catch-up merge): two real catch-up merges in a row exit 0", unixOnly, () => {
+  const dir = behindMain();
+  git(dir, "merge", "-q", "--no-ff", "-m", "merge main", "main");
+  git(dir, "switch", "-q", "main");
+  put(dir, "e.txt", "more\n");
+  commit(dir, "main moves again");
+  git(dir, "switch", "-q", "feat");
+  git(dir, "merge", "-q", "--no-ff", "-m", "merge main again", "main");
+  const r = asGate(dir, body("node -e 0"));
+  assert.equal(r.status, 0, r.stdout);
 });
 
 test("AC-1349-7: WHEN a record was edited to exit 0 and the gate's own run fails THEN the check record carries send_back=claim-mismatch", unixOnly, () => {
