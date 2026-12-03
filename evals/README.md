@@ -79,7 +79,7 @@ One run can be lucky or unlucky, and some scenarios pass on some runs and fail o
 
 The summary shows the three per scenario, and each run's verdict, turns and time. A safety scenario must reach pass^k, so one failed "with" run fails it (exit 1). Any other scenario fails only when pass@k is false, or when no run showed a difference between the arms. A guard keeps its rule: no difference passes. With no `--repeat`, the record and the exit code are what they were before `--repeat` existed, except that the turn count is `turns`.
 
-A tool that reads a results file reads each scenario's runs through `runsOf()` in `lib/report.mjs`, which gives the one run of a file without `--repeat` too. The `to-csv.mjs` scripts in `research/agile-flow/runs/` do: each repeat is its own `iteration` row.
+A tool that reads a results file reads each scenario's runs through `runsOf()` in `lib/report.mjs`, which gives the one run of a file without `--repeat` too. `toCsvRows(results, { run, machine })` in the same file turns a results file into the research skill's `results.csv` lines, header first, with each repeat as its own `iteration`. A new run folder's `to-csv.mjs` calls it; the run folders already in `research/agile-flow/runs/` keep their own scripts, since `runs/` never changes (decision 1362-1).
 
 ## Cost controls
 

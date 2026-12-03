@@ -1,68 +1,58 @@
-// #1362: a --repeat results file reads cleanly. The research to-csv scripts keep every repeat, the last --repeat flag
-// wins, and seconds is the runner's own measured time, not the duration Claude Code reports. Fake `claude` only.
+// #1362: a --repeat results file reads cleanly. toCsvRows keeps every repeat, the last --repeat flag wins, and seconds
+// is the runner's own measured time, not the duration Claude Code reports. Fake `claude` only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CSV_HEADER, toCsvRows } from "../lib/report.mjs";
 import { RUN, TEST_SCENARIOS, cleanSetup, skipWin } from "./harness.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const RUNS = join("research", "agile-flow", "runs");
-const CSV_RUNS = readdirSync(join(REPO, RUNS)).filter((name) => readdirSync(join(REPO, RUNS, name)).includes("to-csv.mjs"));
+const RUNS = join(REPO, "research", "agile-flow", "runs");
+// The run folders whose frozen to-csv.mjs made a results.csv from raw results files.
+const CSV_RUNS = readdirSync(RUNS).filter((name) => readdirSync(join(RUNS, name)).includes("to-csv.mjs"));
 const GOOD = { steps: [{ text: "1. Who is it for?\nRecommended: flatmates." }], cost: 0.02 };
 const BAD = { steps: [{ write: "app.js", content: "x" }, { text: "Built it." }], cost: 0.03 };
 const dry = (...args) => spawnSync(process.execPath, [RUN, "--dry-run", ...args], { encoding: "utf8", env: { ...process.env, PATH: "" } });
 
-/** Runs one run folder's to-csv.mjs on a copy, with `results` as each of its raw folders, and returns the CSV text. */
-function toCsv(t, name, results) {
-  const { root } = cleanSetup(t, {});
-  // The same relative layout as the repo, so the script's import of evals/lib/report.mjs resolves.
-  mkdirSync(join(root, "evals", "lib"), { recursive: true });
-  copyFileSync(join(REPO, "evals", "lib", "report.mjs"), join(root, "evals", "lib", "report.mjs"));
-  const dir = join(root, RUNS, name);
-  for (const raw of readdirSync(join(REPO, RUNS, name)).filter((f) => f.startsWith("raw"))) {
-    mkdirSync(join(dir, raw), { recursive: true });
-    for (const [file, text] of Object.entries(results(raw))) writeFileSync(join(dir, raw, file), text);
-  }
-  copyFileSync(join(REPO, RUNS, name, "to-csv.mjs"), join(dir, "to-csv.mjs"));
-  const r = spawnSync(process.execPath, [join(dir, "to-csv.mjs")], { encoding: "utf8" });
-  assert.equal(r.status, 0, `${name}: ${r.stdout}${r.stderr}`);
-  return readFileSync(join(dir, "results.csv"), "utf8");
-}
-
-const rowsOf = (csv) => {
-  const [head, ...lines] = csv.trim().split("\n").map((l) => l.split(","));
-  return lines.map((l) => Object.fromEntries(head.map((h, i) => [h, l[i]])));
+const rowsOf = (lines) => {
+  const [head, ...rest] = lines.map((l) => l.split(","));
+  return rest.map((l) => Object.fromEntries(head.map((h, i) => [h, l[i]])));
 };
 
 test("AC-1362-1: WHEN a results file from --repeat 3 is converted to CSV THEN every run of every scenario appears", { skip: skipWin }, (t) => {
-  const { run, results } = cleanSetup(t, { "*": { with: GOOD, without: BAD } });
+  const { run, resultsFile } = cleanSetup(t, { "*": { with: GOOD, without: BAD } });
   const r = run("--scenarios-dir", TEST_SCENARIOS, "--repeat", "3");
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  const file = readdirSync(results).find((f) => f.endsWith(".json"));
-  const text = readFileSync(join(results, file), "utf8");
-  assert.ok(CSV_RUNS.length >= 4, CSV_RUNS.join(", "));
-  for (const name of CSV_RUNS) {
-    const rows = rowsOf(toCsv(t, name, () => ({ [file]: text })));
-    const cases = [...new Set(rows.map((row) => row.case))];
-    // alpha and beta, two arms each, once per raw folder.
-    assert.equal(cases.length % 4, 0, `${name}: ${cases.join(" ")}`);
-    for (const c of cases) {
-      const of = (metric) => rows.filter((row) => row.case === c && row.metric === metric);
-      assert.deepEqual(of("checks_passed").map((row) => row.iteration), ["1", "2", "3"], `${name} ${c}`);
-      assert.deepEqual(of("checks_passed").map((row) => row.value), c.endsWith(":with") ? ["2", "2", "2"] : ["0", "0", "0"], `${name} ${c}`);
-      assert.deepEqual(of("scenario_pass").map((row) => row.value), c.endsWith(":with") ? ["1", "1", "1"] : [], `${name} ${c}`);
-    }
+  const rows = rowsOf(toCsvRows(resultsFile(), { run: "r", machine: "m" }));
+  const cases = ["alpha:with", "alpha:without", "beta:with", "beta:without"];
+  assert.deepEqual([...new Set(rows.map((row) => row.case))], cases);
+  for (const c of cases) {
+    const of = (metric) => rows.filter((row) => row.case === c && row.metric === metric);
+    assert.deepEqual(of("checks_passed").map((row) => row.iteration), ["1", "2", "3"], c);
+    assert.deepEqual(of("checks_passed").map((row) => row.value), c.endsWith(":with") ? ["2", "2", "2"] : ["0", "0", "0"], c);
+    assert.deepEqual(of("scenario_pass").map((row) => row.value), c.endsWith(":with") ? ["1", "1", "1"] : [], c);
   }
+  assert.equal(rows.length, 2 * 3 * (5 + 4));
 });
 
-test("a results file without --repeat converts to the committed results.csv, byte for byte", (t) => {
+test("toCsvRows on each committed raw results file gives the committed results.csv, byte for byte", () => {
+  assert.ok(CSV_RUNS.length >= 4, CSV_RUNS.join(", "));
   for (const name of CSV_RUNS) {
-    const raw = (dir) => Object.fromEntries(readdirSync(join(REPO, RUNS, name, dir)).map((f) => [f, readFileSync(join(REPO, RUNS, name, dir, f), "utf8")]));
-    const csv = toCsv(t, name, raw);
-    assert.equal(csv, readFileSync(join(REPO, RUNS, name, "results.csv"), "utf8"), name);
+    // The folder's own RUN and MACHINE, read from its frozen script, which is never run.
+    const script = readFileSync(join(RUNS, name, "to-csv.mjs"), "utf8");
+    const [run, machine] = ["RUN", "MACHINE"].map((k) => script.match(new RegExp(`^const ${k} = "([^"]+)";$`, "m"))?.[1]);
+    assert.ok(run && machine, name);
+    // raw/ holds a plain results file; raw-<kit>/ folders prefix each case with <kit>:, in name order.
+    const lines = readdirSync(join(RUNS, name)).filter((f) => /^raw(-|$)/.test(f)).sort().flatMap((raw) => {
+      const file = readdirSync(join(RUNS, name, raw)).find((f) => f.endsWith(".json"));
+      const results = JSON.parse(readFileSync(join(RUNS, name, raw, file), "utf8"));
+      return toCsvRows(results, { run, machine, prefix: raw === "raw" ? "" : `${raw.slice(4)}:` }).slice(1);
+    });
+    const csv = [CSV_HEADER, ...lines].join("\n") + "\n";
+    assert.equal(csv, readFileSync(join(RUNS, name, "results.csv"), "utf8"), name);
   }
 });
 
