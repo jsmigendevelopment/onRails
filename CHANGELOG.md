@@ -38,6 +38,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - `check-notes.mjs --footnotes` fails closed on rare page shapes: a source title in an inline note amid a paragraph's words is `source-in-prose`; `.endnotes` and `.noteref` pair like the other known forms; an upper-case `<![CDATA[` outside SVG and MathML, which a browser ends at the first `>`, is `notes-unrecognised`; SVG `xlink:href` and image-map `<area href>` links are read; a footnotes container never closed is `notes-unrecognised`; and a relative body link matches an absolute source by the end of its path (#1150)
 - `/back`'s close step looks for an open closure pull request first and reports its link instead of handing down a second one, says the hard stop holds until the closure merges, and says who acts when no loop runs. The test pins the open-section condition (#1332)
 - `pr-review/scripts/check-review.mjs` refuses raw HTML that starts in the middle of a line (`text <!-- x`, `see <em>this</em>`, `[^1]: <div>`) and names the line. Inline code still passes; an escaped or unclosed backtick run is not code, and after a run left open the rest of the paragraph gets no code spans (#1330)
+- `check-prose.mjs` reads a quote whose dash line isn't a name or a source (`> — Then link it in the pull request`), and also checks terms and banned phrases in SVG text with a word split across tspans placed with `x` on one line joined (`tic` `ket` reads `ticket`); a `y` that changes or a non-zero `dy` still breaks it (#1146)
 
 ## [0.8.0] - 2026-12-02
 
