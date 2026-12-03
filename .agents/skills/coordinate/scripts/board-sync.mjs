@@ -1,16 +1,12 @@
 // `board.mjs sync`: the events that bring the board in line with GitHub (#1176). Pure planning plus the REST reads.
 // It writes ids and numbers only, never a title or any text from GitHub, so a hostile title can't reach the board.
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { trustedAuthor } from "../../ask/scripts/github-records.mjs";
 import { issueFromBranch } from "./orphans.mjs";
 
 const DAY = 864e5;
-
-/** The id of a needs-you event: its own `id`, else a hash of what identifies it (so older events have one too). */
-export const askId = (e) => e.id || createHash("sha256").update([e.ts, e.issue, e.pr, e.title, e.link].join("|")).digest("hex").slice(0, 8);
 
 /** One list from `gh api` (REST only), newest first, at most 5 pages of 100. */
 export function fetchList(repo, kind) {
@@ -56,7 +52,8 @@ export function planSync({ repo = "", prsFile, issuesFile, sections, trust, now,
   for (const row of [...sections.now, ...sections.waiting]) {
     const t = row.askId && target(row, repo);
     const found = t && (t.kind === "pull" ? prBy : issueBy).get(t.number);
-    if (found?.state === "closed") plan.push({ ts: now.toISOString(), type: "resolved", id: row.askId });
+    // A closure answers nothing (#1438): the ask stays, with a discrepancy written once.
+    if (found?.state === "closed" && !row.askClosed) plan.push({ ts: now.toISOString(), type: "discrepancy", id: row.askId, target: t.kind, number: t.number });
   }
   if (plan.length) append(plan.map((e) => JSON.stringify({ host: hostname(), thread: process.env.ONRAILS_THREAD || process.env.ADW_THREAD, ...e })).join("\n") + "\n");
   return plan;
