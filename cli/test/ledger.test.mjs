@@ -214,3 +214,99 @@ test("AC-1419-11: WHEN add is given a destination inside the checkout THEN it re
   }
   rmSync(join(p.dir, "docs"), { recursive: true });
 });
+
+test("AC-1535-1: WHEN a pr: row's pull request merged after the launch THEN close closes it, and a pull request from before the launch never does", () => {
+  const p = project();
+  const id = p.add({ proof: "pr:feat/5-x" });
+  const merged = (opened, ended, more = {}) => pull(opened, { state: "MERGED", mergedAt: at(ended), ...more });
+  const near = [
+    merged("09:00", "09:30"), // merged before the launch
+    merged("09:00", "10:30"), // opened before it: another job's work, whenever it merges
+    merged("10:30", "11:00", { isCrossRepository: true }),
+    merged("10:30", "11:00", { author: { login: "stranger" } }),
+  ];
+  const refused = p.run(["close", id, ...p.lists([], near)], at("11:30"));
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  const flags = p.lists([], [merged("10:30", "11:00")]);
+  assert.deepEqual(p.check(flags, at("12:01")), []);
+  const closed = p.run(["close", id, ...flags], at("12:02"));
+  assert.equal(closed.status, 0, closed.stdout + closed.stderr);
+});
+
+test("AC-1535-2: WHEN one ledger line is malformed THEN check reports it as damaged and still reports every other row", () => {
+  const p = project();
+  const id = p.add({ proof: "pr:feat/5-x" });
+  const good = JSON.parse(readFileSync(p.file, "utf8"));
+  const other = { ...good, id: "handoff-000000014-00000@r1" };
+  const bad = [
+    { ...other, proof: undefined },
+    { ...other, proof: "nothing" },
+    { ...other, proof: "commit:a..b" },
+    { ...other, alive: "nothing" },
+    { ...other, job: undefined },
+    { ...other, launched: undefined },
+    { ...other, alive_by: "soon" },
+    { ...other, check_by: undefined },
+    { ...other, every: null },
+    { op: "close" },
+    null,
+  ];
+  writeFileSync(p.file, `${readFileSync(p.file, "utf8")}${bad.map((line) => JSON.stringify(line)).join("\n")}\n`);
+  assert.deepEqual(p.check(p.lists(), at("12:01")), [[id, "overdue"], ...bad.map((_, i) => [`ledger line ${i + 2}`, "damaged"])]);
+});
+
+/** Runs add with these fields over a good row's, and asserts it refuses, names the field and writes nothing. */
+function refusedAdd(p, field, fields) {
+  const row = { job: "x", kind: "owner-ask", where: "visible", proof: "pr:a", check_by: at("12:00"), ...fields };
+  const r = p.run(["add", ...Object.entries(row).map(([k, v]) => `${k}=${v}`)]);
+  const why = JSON.stringify(fields);
+  assert.equal(r.status, 2, why + r.stdout + r.stderr);
+  assert.match(r.stderr, new RegExp(`^ledger: ${field}\\b`), why);
+  assert.equal(r.stderr.trimEnd().split("\n").length, 1, why);
+  assert.equal(existsSync(p.file), false, why);
+}
+
+test("AC-1535-3: WHEN add gets a time that doesn't exist THEN it refuses, naming the field", () => {
+  const p = project();
+  for (const field of ["check_by", "alive_by", "launched"]) {
+    for (const time of ["2026-02-30T12:00Z", "2026-04-31 12:00 UTC", "2027-02-29T12:00+01:00", "2026-11-27T24:00Z"]) refusedAdd(p, field, { [field]: time });
+  }
+  p.add({ proof: "pr:a", check_by: "2028-02-29T23:30-05:00" });
+});
+
+test("AC-1535-3: WHEN add gets a deadline before the launch THEN it refuses, naming the field", () => {
+  const p = project();
+  for (const field of ["check_by", "alive_by"]) refusedAdd(p, field, { [field]: at("09:59") });
+  p.add({ proof: "pr:a", check_by: LAUNCH, alive_by: LAUNCH });
+});
+
+test("AC-1535-3: WHEN add gets a non-finite every THEN it refuses, naming the field", () => {
+  const p = project();
+  for (const every of ["Infinity", "1e999"]) refusedAdd(p, "every", { every });
+});
+
+test("AC-1535-3: WHEN add gets a commit: with .. or a character a ref can't hold THEN it refuses, naming the field", () => {
+  const p = project();
+  for (const name of ["a..b", "a...b", "..", "a b", "a~1", "a^", "a:b", "a?", "a*", "a[0]", "a\\b", "a@{1}", "a\tb"]) {
+    refusedAdd(p, "proof", { proof: `commit:${name}` });
+  }
+  refusedAdd(p, "alive", { alive: "commit:a..b" });
+  p.add({ proof: "commit:release/1.2" });
+});
+
+test("AC-1535-3: WHEN add gets a pr: or file: with a newline THEN it refuses on one line, naming the field", () => {
+  const p = project();
+  for (const proof of ["pr:a\nb", "pr:a\rb", "file:a\nb"]) {
+    refusedAdd(p, "proof", { proof });
+    refusedAdd(p, "alive", { alive: proof });
+  }
+});
+
+test("AC-1535-4: WHEN a receipt is after its record but before the launch THEN it isn't proof", () => {
+  const p = project();
+  p.add({ proof: `receipt:${REF}` });
+  const record = comment("09:00", `Handoff · ${REF} · main → builder · check by 2026-11-27 11:00 UTC`);
+  const close = (hhmm) => p.run(["close", REF, ...p.lists([issue(5, [record, comment(hhmm, `Got it · ${REF} · builder · My reading: build it.`)])])], at("10:10")).status;
+  assert.equal(close("09:30"), 1);
+  assert.equal(close("10:05"), 0, "the same record and receipt prove it once the receipt is after the launch");
+});
