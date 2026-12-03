@@ -202,7 +202,7 @@ Steps 2 and 3 happen in the same turn you find the problem. A blocker said only 
   - check it answers the ask's current revision, then add `Reply: <link to the answer>` under the ask. A login alone proves nothing: sessions share one;
   - write it down as `docs/decisions/<issue>-<n>.md`;
   - remove `needs-human`;
-  - add a `decision` board event (`board.mjs event decision issue=14 title="..."`);
+  - add a `decision` board event (`board.mjs event decision id=<ask-id> issue=14 title="..."`). `<ask-id>` is the ask's current revision. Only an answer that names it clears the ask: with no ID, or another revision's, the ask stays open (#1438);
   - write the answered record, if the ask's record exists: `node .agents/skills/coordinate/scripts/insights.mjs write ask answered=<the ask record's file name>`. It counts the minutes waited. The agent that acts on the answer writes it;
   - pick the work back up.
 
