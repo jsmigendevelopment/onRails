@@ -4,10 +4,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "./child.mjs";
-import { chmodSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { safeEnv, tmp } from "./helpers.mjs";
+import { fake, safeEnv, tmp } from "./helpers.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const read = (path) => readFileSync(join(REPO, path), "utf8");
@@ -99,8 +99,7 @@ function setupGithub(env = {}, extra = []) {
   const dir = tmp("onrails-rules-");
   // Outside the repo, as an installed gh is: setup-github never starts a gh from a folder inside the repo (#238).
   const bin = tmp("onrails-fake-bin-");
-  writeFileSync(join(bin, "gh"), FAKE_GH);
-  chmodSync(join(bin, "gh"), 0o755);
+  fake(bin, "gh", FAKE_GH);
   execFileSync("git", ["init", "-q", dir], { env: safeEnv() });
   execFileSync("git", ["-C", dir, "remote", "add", "origin", "https://github.com/acme/app.git"], { env: safeEnv() });
   const r = spawnSync(process.execPath, [join(REPO, ".agents/skills/name/scripts/setup-github.mjs"), "--plan", "team", ...extra], {
