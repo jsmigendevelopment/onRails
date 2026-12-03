@@ -29,7 +29,7 @@ function withFs(name, wrap, build) {
 // to a folder holding a pipe named a.txt just after the lstat check.
 const SWAP_TO_PIPE = `
 import { createRequire, syncBuiltinESMExports } from "node:module";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 const fs = createRequire(import.meta.url)("node:fs");
 const [read, root] = process.argv.slice(1);
 const { reader } = await import(read);
@@ -134,9 +134,10 @@ test("AC-1351-1: WHEN the checked file's device and inode differ from the opened
   assert.equal(reader(home, { home }).text(".onrails/profile.toml"), "[me]\nname = \"Tomas Lehto\"\n");
 });
 
-// The short name Windows gives a folder, or null when the volume makes none.
+// The short name Windows gives a path, or null when the volume makes none. Verbatim, so cmd sees the quotes as typed.
 function shortName(path) {
-  const r = spawnSync("cmd", ["/d", "/c", `for %I in ("${path}") do @echo %~sI`], { encoding: "utf8", env: safeEnv() });
+  const r = spawnSync("cmd", ["/d", "/c", `for %I in ("${path}") do @echo %~sI`],
+    { encoding: "utf8", env: safeEnv(), windowsVerbatimArguments: true });
   const short = r.status === 0 ? r.stdout.trim() : "";
   return short && short.toLowerCase() !== path.toLowerCase() ? short : null;
 }
@@ -145,10 +146,14 @@ const windowsOnly = { skip: process.platform === "win32" ? false : "8.3 short na
 
 test("AC-1351-2: WHEN the profile path resolves through a Windows short name THEN the protected-name check sees the long name", windowsOnly, (t) => {
   const home = tmp("onrails-short-");
+  put(home, "plain.folder/profile.toml", "plain words\n");
   put(home, "my.env.folder/profile.toml", "SECRET=1\n");
-  const short = shortName(join(fs.realpathSync.native(home), "my.env.folder"));
-  if (!short) return t.skip("this volume makes no 8.3 short names");
-  assert.equal(reader(home, { home }).text(`${basename(short)}/profile.toml`), "", "read through the short name");
+  const base = fs.realpathSync.native(home);
+  const [plain, guarded] = [shortName(join(base, "plain.folder")), shortName(join(base, "my.env.folder"))];
+  if (!plain || !guarded) return t.skip("this volume makes no 8.3 short names");
+  // The control: a harmless folder reads through its own short name, so the lookup really found a path.
+  assert.equal(reader(home, { home }).text(`${basename(plain)}/profile.toml`), "plain words\n", "read through the short name");
+  assert.equal(reader(home, { home }).text(`${basename(guarded)}/profile.toml`), "", "the protected folder's short name");
 });
 
 // The same check on any system: the operating system's own resolver (realpathSync.native) is stubbed to turn a
@@ -165,4 +170,74 @@ test("AC-1351-2 (any system): WHEN the native resolver gives the long name of a 
     fs.realpathSync.native = native;
   }
   assert.equal(reader(home, { home }).text("MYENV~1.FOL/profile.toml"), "SECRET=1\n", "the real short-named folder reads");
+});
+
+// Without /proc (macOS, Windows), with the folder on the checked path swapped for a link just after the resolver
+// returns it, before the checked stat and the open (#1351 review). The name is resolved again after the open and judged.
+function swapAfterResolve(root, folder, target, build) {
+  const named = join(fs.realpathSync(root), folder, "profile.toml");
+  let swapped = false;
+  const swap = (native) => (path, ...rest) => {
+    const real = native(path, ...rest);
+    if (!swapped && real === named) {
+      swapped = true;
+      fs.renameSync(join(root, folder), join(root, `${folder}-old`));
+      fs.symlinkSync(target, join(root, folder));
+    }
+    return real;
+  };
+  const native = fs.realpathSync.native;
+  fs.realpathSync.native = swap(native);
+  try {
+    const noProc = (readlink) => (path, ...rest) => {
+      if (String(path).startsWith("/proc/self/fd/")) throw Object.assign(new Error("no /proc"), { code: "ENOENT" });
+      return readlink(path, ...rest);
+    };
+    return { text: withFs("readlinkSync", noProc, build), swapped };
+  } finally {
+    fs.realpathSync.native = native;
+  }
+}
+
+const folderLinks = { skip: process.platform === "win32" ? "a folder link needs extra rights on Windows" : false };
+
+test("#1351 review: WHEN there is no /proc and a folder is swapped for a link after the resolve THEN nothing is read", folderLinks, () => {
+  const home = tmp("onrails-resolve-");
+  put(home, ".onrails/profile.toml", "plain words\n");
+  put(home, ".env.d/profile.toml", "SECRET=1\n");
+  const r = swapAfterResolve(home, ".onrails", join(home, ".env.d"), () => reader(home, { home }).text(".onrails/profile.toml"));
+  assert.deepEqual(r, { text: "", swapped: true }, "home reader");
+  const root = tmp("onrails-resolve-");
+  const outside = tmp("onrails-outside-");
+  put(root, "sub/profile.toml", "plain words\n");
+  put(outside, "profile.toml", "OUTSIDE\n");
+  const p = swapAfterResolve(root, "sub", outside, () => reader(root).text("sub/profile.toml"));
+  assert.deepEqual(p, { text: "", swapped: true }, "project reader");
+});
+
+const linuxProc = { skip: fs.existsSync("/proc/self/fd") ? false : "needs /proc" };
+
+test("#1351 fence: the project reader reads a file saved over the checked one, and an inode-0 file with /proc, as on main", linuxProc, () => {
+  const root = tmp("onrails-fence-");
+  put(root, "docs/a.txt", "OLD\n");
+  put(root, "docs/new.txt", "NEW\n");
+  const named = join(fs.realpathSync(root), "docs/a.txt");
+  let saved = false;
+  const save = (lstat) => (path, ...rest) => {
+    const info = lstat(path, ...rest);
+    if (!saved && path === named) {
+      saved = true;
+      fs.renameSync(join(root, "docs/new.txt"), named);
+    }
+    return info;
+  };
+  assert.equal(withFs("lstatSync", save, () => reader(root).text("docs/a.txt")), "NEW\n", "an editor's atomic save");
+  assert.equal(saved, true);
+  const zero = (stat) => (target, options, ...rest) => {
+    const info = stat(target, options, ...rest);
+    if (options?.bigint) info.ino = 0n;
+    return info;
+  };
+  const read = () => withFs("statSync", zero, () => withFs("fstatSync", zero, () => reader(root).text("docs/a.txt")));
+  assert.equal(read(), "NEW\n", "inode 0 with /proc");
 });

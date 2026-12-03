@@ -1,6 +1,6 @@
 // Safe reads for the kit lesson deny set (#322): local files only, through links only into the project (or, for the
-// person's own profile, anywhere outside an .env folder), never an .env file, a folder, a device or a pipe, only the
-// very file that was checked, and never more than MAX_SCAN bytes.
+// person's own profile, anywhere outside an .env folder, and only the very file that was checked), never an .env file,
+// a folder, a device or a pipe, and never more than MAX_SCAN bytes.
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 
@@ -32,6 +32,8 @@ const inside = (root, path) => {
 export function reader(root, { home } = {}) {
   let top;
   let realHome;
+  // The operating system's resolver gives Windows long names and resolved mount points, which the JavaScript one may
+  // not, so a protected folder never hides behind a short name such as MYENV~1 (#1351).
   try {
     top = realpathSync.native(root);
     if (home) realHome = realpathSync.native(home);
@@ -41,8 +43,6 @@ export function reader(root, { home } = {}) {
   // Only the part below base counts, so a project or a home folder that lives in a folder such as /srv/prod.env/
   // still reads.
   const below = (base, real) => (inside(base, real) ? relative(base, real) : null);
-  // The operating system's resolver gives Windows long names and resolved mount points, which the JavaScript one may
-  // not, so a protected folder never hides behind a short name such as MYENV~1 (#1351).
   // The person's own profile: a target outside the home folder is judged by every folder on its real path, so a
   // link into ~/.env.d/ or /etc/app.env/ is never read (#1128).
   const clean = (real) => {
@@ -58,9 +58,9 @@ export function reader(root, { home } = {}) {
     try {
       const real = locate(path);
       if (!real) return "";
-      // The checked file's device and inode, taken before the open: a file or a folder on its path swapped after the
-      // check is caught, since the opened file must be this one (#1351).
-      const checked = statSync(real, { bigint: true });
+      // The person's profile: the checked file's device and inode, taken before the open, so a file swapped in after
+      // the check is never read (#1351). The project reader keeps reading a file an editor saved over it.
+      const checked = home ? statSync(real, { bigint: true }) : undefined;
       return lstatSync(real).isFile() ? readCapped(real, { opened: clean, checked }) : "";
     } catch {
       // A missing or unreadable file adds nothing.
@@ -91,9 +91,8 @@ export function readCapped(path, { input = false, opened, checked } = {}) {
     }
     if (checked && !sameFile(checked, fstatSync(fd, { bigint: true }))) return "";
     if (opened) {
-      const real = procPath(fd);
-      // Without /proc, the device and inode match above is the only proof of which file is open.
-      if (real === null ? !checked : !opened(real)) return "";
+      const real = openedPath(fd, path);
+      if (real === null || !opened(real)) return "";
     }
     const bytes = readUpTo(fd, info.isFile() ? Math.min(info.size, MAX_SCAN) + 1 : 64 * 1024);
     if (!bytes) return input ? null : "";
@@ -104,13 +103,16 @@ export function readCapped(path, { input = false, opened, checked } = {}) {
   }
 }
 
-// The real path of the file an open fd points to, from /proc on Linux (#1128); null where there is no /proc.
-function procPath(fd) {
+// The real path of the file an open fd points to (#1128): /proc on Linux; elsewhere the name resolved again, only
+// while it is still the same file, else null. A folder swapped for a link after the check is judged here too.
+function openedPath(fd, path) {
   try {
     return readlinkSync(`/proc/self/fd/${fd}`);
   } catch {
-    return null; // No /proc here: the caller relies on the device and inode match.
+    // No /proc here: resolve the name again below.
   }
+  const again = realpathSync.native(path);
+  return sameFile(statSync(again, { bigint: true }), fstatSync(fd, { bigint: true })) ? again : null;
 }
 
 // Two bigint stats are the same file when device and inode match. Inode 0, which some file systems give every file,
