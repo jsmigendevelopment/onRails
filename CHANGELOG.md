@@ -50,6 +50,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - `pr-review/scripts/check-review.mjs` refuses raw HTML that starts in the middle of a line (`text <!-- x`, `see <em>this</em>`, `[^1]: <div>`) and names the line. Inline code still passes; an escaped or unclosed backtick run is not code, and after a run left open the rest of the paragraph gets no code spans (#1330)
 - The full gate on main has no known failures left, and `coordinate/references/gate-baseline.json` is `{}`. AC-156-4's another-user case shows the folders above its home folder as root's, so it passes under a TMPDIR the user owns, as in the gate's private step folders; a new test runs the procs-store tests in a copy of the gate's step environment (#1523)
 - `check-prose.mjs` reads a quote whose dash line isn't a name or a source (`> — Then link it in the pull request`), and also checks terms and banned phrases in SVG text with a word split across tspans placed with `x` on one line joined (`tic` `ket` reads `ticket`); a `y` that changes or a non-zero `dy` still breaks it (#1146)
+- The figures docs say their edge-label sizes are at 14 px text and scale with it. The figure tests check that each label ends inside its own box or column (#1548)
 
 ## [0.8.0] - 2026-12-02
 
