@@ -8,7 +8,7 @@
 //         node check-plan.mjs <file> --per-slice 3   ask for more steps per slice (default 2)
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { LIMIT, checkSizes, readSize } from "../../issues/scripts/check-issue-size.mjs";
+import { LIMIT, checkSizes, readSize, sizeWarnings } from "../../issues/scripts/check-issue-size.mjs";
 
 export const COLUMNS = ["#", "step", "slice", "try it", "size", "after"]; // and "lines", checked on its own
 const ASKED = [...COLUMNS.slice(0, 5), "lines", "after"]; // what a plan with no steps table is asked for, Lines after Size
@@ -177,6 +177,12 @@ function linesProblem(cell) {
   return `the Lines cell fails the issue's Size check: ${gap.replace(/^#0 step: /, "")}`;
 }
 
+// The issues skill's warning for a step over its planning target, read from the same cell.
+function linesWarning(cell) {
+  const [gap] = sizeWarnings([{ number: 0, title: "step", body: `Size: ${cell.trim()}` }]);
+  return gap?.replace(/^#0 step: /, "") ?? null;
+}
+
 function checkStep(step, seen, position, problem, warn) {
   const where = `step ${step.id || "?"} (line ${step.line})`;
   if (!step.id) problem(where, "has no number in the # column");
@@ -194,6 +200,8 @@ function checkStep(step, seen, position, problem, warn) {
   else if (step.size > THIN && !step.reason) problem(where, `size ${step.size} is above ${THIN} with no reason. Cut it thinner, or write why it can't be cut: "${step.size} · <reason>"`);
   const lines = step.lines === null ? null : linesProblem(step.lines);
   if (lines) problem(where, lines);
+  const over = step.lines === null ? null : linesWarning(step.lines);
+  if (over) warn(where, over);
   for (const id of step.after) {
     if (id === step.id) problem(where, "comes after itself");
     else if (!position.has(id)) problem(where, `comes after step ${id}, which isn't in the table`);
