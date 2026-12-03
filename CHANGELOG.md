@@ -4,6 +4,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- `latest.mjs line` reads its arguments once, so a root folder named like an option (`--issues`, `--prs`, `--report-unavailable`) in any argument order no longer hides `--report-unavailable`; `plan` reads the same options as before (#1173).
+
 ## [0.8.0] - 2026-12-02
 
 ### Added
