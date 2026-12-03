@@ -7,7 +7,7 @@ import { spawnSync } from "./child.mjs";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { fakeGh, nodeOnly, safeEnv, tmp, unixOnly } from "./helpers.mjs";
-import { HEAD, rules } from "./pr-rules-fakes.mjs";
+import { HEAD, patched, rules } from "./pr-rules-fakes.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const script = (name) => fileURLToPath(new URL(`../../.agents/skills/coordinate/scripts/${name}`, import.meta.url));
@@ -200,15 +200,15 @@ test("AC-225-4: WHEN a project has no pr:rules THEN pr-rules.mjs still checks th
 });
 
 test("AC-225-4: WHEN a project has no pr:rules THEN pr-rules.mjs still checks the size, without lockfiles or files main marks generated", unixOnly, () => {
-  const big = [["src/a.ts", 700, 350]];
+  const big = patched([["src/a.ts", 700, 350]]);
   const over = rules({ files: big });
   assert.equal(over.status, 1);
   assert.match(over.stderr, /1050 changed lines \(the limit is under 1000; lockfiles, generated files and test fixtures not counted\)\. Split the pull request, or add the size-exception label/);
   assert.equal(rules({ files: big, labels: ["size-exception"], body: "Closes #5\n\nSize exception: a mechanical rename" }).status, 0, "the size-exception label and a reason (#377)");
   assert.equal(rules({ files: big, labels: ["large-pr"] }).status, 1, "the old large-pr label no longer skips it (#377)");
-  assert.equal(rules({ files: [["src/a.ts", 500, 499]] }).status, 0, "999 is fine");
+  assert.equal(rules({ files: patched([["src/a.ts", 500, 499]]) }).status, 0, "999 is fine");
   const skipped = rules({
-    files: [["src/a.ts", 10, 5], ["pnpm-lock.yaml", 900, 800], ["app/package-lock.json", 500, 0], ["yarn.lock", 1, 1], ["plugin/skills/a.md", 600, 0], ["docs/b.md", 3, 0]],
+    files: patched([["src/a.ts", 10, 5], ["pnpm-lock.yaml", 900, 800], ["app/package-lock.json", 500, 0], ["yarn.lock", 1, 1], ["plugin/skills/a.md", 600, 0], ["docs/b.md", 3, 0]]),
     attributes: "plugin/** linguist-generated\n",
   });
   assert.equal(skipped.status, 0, skipped.stderr);
@@ -223,7 +223,7 @@ test("AC-225-4: a renamed file is skipped only when its old and new names are bo
   const locked = rules({ files: [["pnpm-lock.yaml", 1200, 0, "src/data.json"]], attributes });
   assert.equal(locked.status, 1, "a rename to pnpm-lock.yaml counts");
   assert.match(locked.stderr, /1200 changed lines \(the limit is under 1000/);
-  const both = rules({ files: [["plugin/b.md", 900, 0, "plugin/a.md"], ["pnpm-lock.yaml", 800, 0, "app/pnpm-lock.yaml"], ["src/a.ts", 3, 0]], attributes });
+  const both = rules({ files: patched([["plugin/b.md", 900, 0, "plugin/a.md"], ["pnpm-lock.yaml", 800, 0, "app/pnpm-lock.yaml"], ["src/a.ts", 3, 0]]), attributes });
   assert.equal(both.status, 0, both.stderr);
   assert.match(both.stdout, /3 changed lines/);
 });
@@ -236,7 +236,7 @@ test("AC-225-4: WHEN GitHub lists fewer files than the pull request changes on t
   assert.equal(cut.stdout, "");
   assert.equal(cut.calls.split("\n").filter((l) => l.endsWith("repos/acme/app/pulls/9/files")).length, 2, "read twice, then decided");
   // A list cut short once and whole on the second read is counted as usual.
-  const once = rules({ files, changed: 3500, again: { pull: { changed_files: 1, additions: 10, deletions: 5 }, files: [["src/a.ts", 10, 5]] } });
+  const once = rules({ files, changed: 3500, again: { pull: { changed_files: 1, additions: 10, deletions: 5 }, files: patched([["src/a.ts", 10, 5]]) } });
   assert.equal(once.status, 0, once.stderr);
   assert.match(once.stdout, /15 changed lines/);
   const unknown = rules({ changed: null });
@@ -251,7 +251,7 @@ test("#225: the kit repo's .gitattributes counts the two plugin manifests people
   assert.equal(kit.status, 1);
   assert.match(kit.stderr, /1000 changed lines \(the limit is under 1000/);
   const pack = rules({
-    files: [["src/routeTree.gen.ts", 500, 0], ["migrations/meta/0001_snapshot.json", 2000, 0], ["e2e/visual.spec.ts-snapshots/home.txt", 700, 0], ["worker-configuration.d.ts", 4000, 0], ["src/a.ts", 10, 5]],
+    files: patched([["src/routeTree.gen.ts", 500, 0], ["migrations/meta/0001_snapshot.json", 2000, 0], ["e2e/visual.spec.ts-snapshots/home.txt", 700, 0], ["worker-configuration.d.ts", 4000, 0], ["src/a.ts", 10, 5]]),
     attributes: read("stacks/tanstack-start/.gitattributes"),
   });
   assert.equal(pack.status, 0, pack.stderr);

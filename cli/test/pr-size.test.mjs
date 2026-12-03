@@ -7,7 +7,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFile
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fakeGh, safeEnv, tmp, unixOnly } from "./helpers.mjs";
-import { HEAD, SCRIPTS, checkout, git, rules } from "./pr-rules-fakes.mjs";
+import { HEAD, SCRIPTS, checkout, git, patched, rules } from "./pr-rules-fakes.mjs";
 
 const read = (path) => readFileSync(fileURLToPath(new URL(`../../${path}`, import.meta.url)), "utf8");
 const KIT_ATTRIBUTES = read(".gitattributes");
@@ -256,7 +256,9 @@ test("#377 round 2, must 1: a source file git or GitHub shows as binary is exit 
   const gate = rules({ files: [["src/a.ts", 0, 0], ["src/b.ts", 10, 5]], api: contents("src/a.ts", nulCode) });
   assert.equal(gate.status, 2, gate.stdout);
   assert.match(gate.stderr, /src\/a\.ts is source code that shows as binary/);
-  assert.equal(rules({ files: [["src/a.ts", 0, 0], ["src/b.ts", 10, 5]], api: contents("src/a.ts", "") }).status, 0, "an empty file at the gate");
+  const blank = rules({ files: patched([["src/a.ts", 0, 0], ["src/b.ts", 10, 5]]), api: contents("src/a.ts", "") });
+  assert.equal(blank.status, 1, "an empty file at the gate");
+  assert.equal(blank.stderr, "src/a.ts: changed text with no patch to read. A change that can't be read fails.\n");
 });
 
 test("#377 round 2, must 2: a code block closes only on its own fence character, as long or longer, with nothing after it", unixOnly, () => {

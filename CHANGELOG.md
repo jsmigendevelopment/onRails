@@ -8,6 +8,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 - `coordinate/scripts/fix-round-charge.mjs` is a pure helper that decides how many review rounds a failing gate run costs from main's and the head's complete failure lists (counted as a multiset, signatures included): one round for any failure head has more often than main, zero with a repair link when head's failures are a sub-multiset of main's, zero and `inconclusive` when a list isn't complete or a signature or SHA is missing. Nothing calls it yet (#1258)
 
+### Changed
+
+- `pr-rules.mjs` fails a pull request, in every lane, for a changed text file whose patch it can't read, and names the file; before, it only put it in the risky lane. Removed binary files, added empty files and patches GitHub leaves out for size fail too (#1480)
+
 ### Fixed
 
 - `research-path.mjs` refuses a private library checkout whose `remote.pushDefault` or any `branch.<name>.pushRemote` names a remote other than `origin`, with the generic setup step, and the library capture steps push with an explicit `git push origin <branch>` (#1322)
