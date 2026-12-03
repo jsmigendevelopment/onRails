@@ -68,17 +68,20 @@ const boundary = ({ depth, indent }) => new RegExp(
 
 /**
  * Where paragraphs end in text: `(from, shape)` gives the first paragraph boundary at or after `from` for a container
- * of that shape, or Infinity. Each shape keeps its last search and reuses it while it lies ahead, so a pass that asks
- * in order stays linear.
+ * of that shape, or Infinity. Each shape keeps its last search: where it searched from and what it found. Asked about
+ * an offset from there up to the boundary found, it answers from the cache; asked about an earlier offset, it searches
+ * again, so the answer is always right (#1329).
  */
 export function paragraphEnds(text) {
+  // Both callers (replaceComments, notes-markdown.mjs) ask in order, so the cache answers almost every call and a pass
+  // stays linear. A caller that asks out of order still gets the right answer, at the cost of a fresh search each time.
   const shapes = new Map();
   return (from, shape) => {
     const key = shape.depth * 64 + shape.indent;
     let s = shapes.get(key);
-    if (!s) shapes.set(key, (s = { re: boundary(shape), at: -1 }));
-    if (s.at < from) {
-      s.re.lastIndex = from;
+    if (!s) shapes.set(key, (s = { re: boundary(shape), from: -1, at: -1 }));
+    if (from < s.from || s.at < from) {
+      s.re.lastIndex = s.from = from;
       s.at = s.re.exec(text)?.index ?? Infinity;
     }
     return s.at;

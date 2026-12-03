@@ -62,7 +62,7 @@ Stopping a run throws away the work it already paid for. Restarting pays for it 
 - **Could the message mean stop a strongest-tier run?** Touch nothing. Ask, as a ⏳ decision, and recommend letting it finish:
 
   ```text
-  Needs you · <project> · <the run> is still running
+  Needs you · <ask-id> · <project> · <the run> is still running
 
   <the run>, on <model and effort>, started <time>, has spent about <tokens or cost>.
   1. Let it finish. (Recommended: the spent work is kept.)
@@ -102,7 +102,7 @@ Back from a pause: `P resume`. **Done when** the proof shows only paused items (
 ## The message
 
 ```text
-Needs you · <project> · <what, in under 8 words>
+Needs you · <ask-id> · <project> · <what, in under 8 words>
 Why it waits: <the rule that made the loop wait, and what lifts it>.
 
 1. <question>
@@ -113,8 +113,12 @@ Why it waits: <the rule that made the loop wait, and what lifts it>.
 Tried: <each route from the ladder, and why it didn't clear this>. (Blockers only.)
 
 If you don't answer: <what happens meanwhile, e.g. "#14 stays parked. The loop keeps building #15 and #16.">
+For: <who answers: the person, or a session or lane> · check by <time, UTC>
 <link to the issue or pull request>
 ```
+
+- **Mint the ID before you send anything:** `node .agents/skills/ask/scripts/request-id.mjs ask` prints `<ask-id>`, revision included (`ask-…@r1`). The comment, any direct message and `notify.mjs --id` carry that same value.
+- **The question changed?** `request-id.mjs bump <ask-id>`, and post a new message with the new revision. An answer to an older one doesn't carry over.
 
 - **`Why it waits:` is required for every 🛑 and ⏳, and never for an ℹ️.** Pick the form that fits:
   - an always-stop item: `Why it waits: the always-stop list in AGENTS.md (<the item>). Only your own go-ahead lifts it, each time (rule 16).`
@@ -169,7 +173,7 @@ Steps 2 and 3 happen in the same turn you find the problem. A blocker said only 
 2. **Comment the message** on the issue or pull request. No issue to comment on? Open one. For a blocker or a decision, add the `needs-human` label. For a blocker, add `blocker` too, and the "Setup step for you" when the person must act outside the repo.
 3. **Ping and record it:**
    ```bash
-   node .claude/hooks/notify.mjs --level decision --issue 14 --title "Public links or invite only?" --message "<the questions>" --link <issue url> --rule <file>:<line>
+   node .claude/hooks/notify.mjs --level decision --id <ask-id> --issue 14 --title "Public links or invite only?" --message "<the questions>" --link <issue url> --rule <file>:<line>
    ```
    It adds the board event for you (don't add a second one) and prints what it did: `sent`, `batched`, `held` or `recorded`. It works from Codex and scripts too. The path is in the repo.
    - **`--rule <file>:<line>`** names what made you stop: the gate's rule, the always-stop item or the skill step, for example `--rule AGENTS.md:12`. Add `--always-stop` for an always-stop item. notify.mjs writes an `ask` insights record with them (#334) and prints its path under `record`. Commit it with your work.
@@ -195,6 +199,7 @@ Steps 2 and 3 happen in the same turn you find the problem. A blocker said only 
 - Read replies through `node .agents/skills/ask/scripts/trust.mjs --issue <n>` (#925). Only a `trusted` line counts: the repo owner's own words or an approved account's. `agent output` and outside comments never answer an ask.
 - A reply counts only if it comes from the person. Agents share their account, so skip comments that start with an agent headline (`Needs you ·`, `Code review:`, `QA:`, `Security review:`, `Claimed by`, `Handoff ·`, `Got it ·`).
 - On an answer:
+  - check it answers the ask's current revision, then add `Reply: <link to the answer>` under the ask. A login alone proves nothing: sessions share one;
   - write it down as `docs/decisions/<issue>-<n>.md`;
   - remove `needs-human`;
   - add a `decision` board event (`board.mjs event decision issue=14 title="..."`);

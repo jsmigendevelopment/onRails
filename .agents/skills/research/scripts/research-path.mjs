@@ -10,6 +10,7 @@ const checkoutSetup = "Set [research] library_path to the library checkout outsi
 const SCP_REMOTE = /^git@([\w.-]+):([^@]+)$/;
 const URL_REMOTE = /^(?:https|ssh):\/\/(?:git@)?[\w.-]+(?::\d+)?\/(.+)$/i;
 const REPO_PATH = /^([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
+const PUSH_KEY = /^(?:remote\.pushdefault|branch\..+\.pushremote)$/;
 
 function remoteMatches(remote, hostname, library) {
   // Even an empty query or fragment can change how a transport interprets the remote.
@@ -49,7 +50,27 @@ function checkoutMatches(folder, hostname, library) {
   const expectedLibrary = library.toLowerCase();
   const matches = (urls) => urls.split(/\r?\n/).every((url) => remoteMatches(url, hostname, expectedLibrary));
   return matches(git("remote", "get-url", "--all", "origin")) &&
-    matches(git("remote", "get-url", "--push", "--all", "origin"));
+    matches(git("remote", "get-url", "--push", "--all", "origin")) && pushesOnlyToOrigin(git);
+}
+
+// A push default or a branch's push remote sends a bare `git push` past the origin checks above. Read the effective
+// config, as `git push` does, and accept only the exact remote name `origin`, which is case-sensitive.
+function pushesOnlyToOrigin(git) {
+  let found;
+  try {
+    // A plain-word pattern, so a Windows git.cmd shim can still run it. The exact keys are picked out below.
+    found = git("config", "-z", "--get-regexp", "push");
+  } catch (error) {
+    // Exit 1 means no such key is set. Any other failure stays a refusal.
+    if (error.status === 1) return true;
+    throw error;
+  }
+  // Each -z record is the key (section and name lower-cased by Git), a newline and the value. A key without a value
+  // has no newline, so its value is null and it is refused.
+  return found.split("\0").filter(Boolean).map((record) => {
+    const cut = record.indexOf("\n");
+    return cut < 0 ? [record, null] : [record.slice(0, cut), record.slice(cut + 1)];
+  }).filter(([key]) => PUSH_KEY.test(key)).every(([, value]) => value === "origin");
 }
 
 /** Returns the only folder for new research, or a setup message safe to share. */

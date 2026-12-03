@@ -15,7 +15,10 @@ const QUOTE = /^(?:[ \t]*>)+/;
 const INSIGHTS_COMMENT = /<!-- onrails-insights [^\r\n]*? -->/g;
 // Fail closed, without emulating CommonMark: raw HTML could hide or fake part of the review (#1325).
 // The only HTML line allowed is a whole-line generated record, which the footer check then parses.
-const RAW_HTML = /^\s*(?:<\/?[a-z]|<!|<\?)/i;
+// Anywhere in a line, after inline code is taken out (#1330).
+const RAW_HTML = /<(?:\/?[a-z]|!|\?)/i;
+// A run of N backticks up to the next run of exactly N. An escaped or unclosed run is not code (fail closed).
+const CODE_SPAN = /(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)/g;
 // Exactly one record on the line: its body can't close the comment, so no HTML can follow it.
 const RECORD_LINE = /^<!-- onrails-insights (?:(?!-->)[^\r\n])* -->$/;
 // Leading whitespace, quote markers and list markers: a fence or HTML behind them is refused, not parsed.
@@ -41,25 +44,31 @@ function readDraft() {
   }
 }
 
-function checkOutsideFence(line, number) {
+// Returns whether the next line may hold code spans: a run left open could close there and shift its pairs.
+function checkOutsideFence(line, number, spans) {
   const container = CONTAINER.exec(line)[0];
   const rest = line.slice(container.length);
   if (container && FENCE_START.test(rest) && !CODE_INDENT.test(container)) {
     throw new Error(`line ${number}: start code fences at column 0`);
   }
-  if (RAW_HTML.test(rest) && !RECORD_LINE.test(line)) {
+  const prose = spans ? line.replace(CODE_SPAN, "") : line;
+  if (RAW_HTML.test(prose) && !RECORD_LINE.test(line)) {
     throw new Error(`line ${number}: raw HTML is not allowed; reviews are plain Markdown`);
   }
+  // A blank line ends the paragraph, and with it any open span.
+  return !/\S/.test(line) || (spans && !prose.includes("`"));
 }
 
 function findingsBlock(lines) {
   let fence;
   let start;
   let block;
+  let spans = true;
   for (const [index, line] of lines.entries()) {
     const quote = QUOTE.exec(line);
     const match = FENCE.exec(quote ? line.slice(quote[0].length) : line);
-    if (!fence) checkOutsideFence(line, index + 1);
+    // A fence ends the paragraph, so no span stays open across it.
+    spans = fence ? true : checkOutsideFence(line, index + 1, spans);
     if (!match) continue;
     const [, indent, marker, info] = match;
     const top = !quote && /^ {0,3}$/.test(indent);
