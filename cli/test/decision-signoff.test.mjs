@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { safeEnv } from "./helpers.mjs";
@@ -47,11 +47,11 @@ test("AC-1506-1: WHEN a pull request adds a decision file with a PM or CTO sign-
   const dir = repo({
     "docs/decisions/9-1.md": decision("9-1", "- **Signed off:** PM session_01ABCdef"),
     "docs/decisions/9-2.md": decision("9-2", "- **Signed off:**   CTO   session_02xyz ."),
-    "docs/decisions.md": TABLE_HEAD + OLD_ROW + "| 2 | 2026-12-03 | New. | a; b | Why. | person · Signed off: PM session_03 |\n",
+    "docs/decisions.md": TABLE_HEAD + OLD_ROW + "| 2 | 2026-12-03 | New. | a; b | Why. | person · Signed off: PM session_03 |\n| 3 | 2026-12-03 | A \\| pipe. | a; b | Why. | Signed off: CTO s_9. |\n",
   });
   const r = signoff(dir);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /2 added decision files and 1 added rows, each signed off by a PM or CTO/);
+  assert.match(r.stdout, /2 added decision files and 2 added rows, each signed off by a PM or CTO/);
 });
 
 test("AC-1506-2: WHEN a pull request adds a decision file or row with no sign-off line, or a builder's sign-off THEN the check fails and names the file or row", () => {
@@ -67,9 +67,14 @@ test("AC-1506-2: WHEN a pull request adds a decision file or row with no sign-of
     "docs/decisions/9-9.md": [decision("9-9", "<!--\n- **Signed off:** PM session_09\n-->"), /no `- \*\*Signed off:\*\* PM <session>`/],
     "docs/decisions/9-10.md": [decision("9-10", "```\n- **Signed off:** PM session_10\n```"), /no `- \*\*Signed off:\*\* PM <session>`/],
     "docs/decisions/sub/9-11.md": [decision("9-11", null), /no `- \*\*Signed off:\*\*/],
+    "docs/decisions/9-12.md": [decision("9-12", "- **signed off:** PM session_12"), /no `- \*\*Signed off:\*\*/],
+    "docs/Decisions/9-13.md": [decision("9-13", null), /no `- \*\*Signed off:\*\*/],
+    "docs/decisions/9-14.txt": [decision("9-14", "- **Signed off:** PM session_14"), /not a \.md file/],
   };
   const files = Object.fromEntries(Object.entries(cases).map(([path, [text]]) => [path, text]));
-  const rows = "| 2 | 2026-12-03 | New. | a; b | Why. | person |\n| 3 | 2026-12-03 | New. | a; b | Why. | person · Signed off: PM build-7 |\n";
+  const rows = ["| 2 | 2026-12-03 | New. | a; b | Why. | person |", "| 3 | 2026-12-03 | New. | a; b | Why. | person · Signed off: PM build-7 |",
+    "| 4 | 2026-12-03 | New. | Why. | person · Signed off: PM session_4 |", "| 6 | 2026-12-03 | New. | a; b | Signed off: PM session_6 | person |",
+    "| 7 | 2026-12-03 | New. | a; b | Why. | person Signed off: PM session_7 |"].join("\n") + "\n";
   const r = signoff(repo({ ...files, "docs/decisions.md": TABLE_HEAD + OLD_ROW + rows }));
   assert.equal(r.status, 1, r.stdout);
   for (const [path, [, why]] of Object.entries(cases)) {
@@ -77,14 +82,27 @@ test("AC-1506-2: WHEN a pull request adds a decision file or row with no sign-of
     assert.ok(line, `${path} is named`);
     assert.match(line, why, path);
   }
-  assert.match(r.stderr, /docs\/decisions\.md row 2: its last cell has no `Signed off: PM <session>`/);
+  assert.match(r.stderr, /docs\/decisions\.md row 2: its last cell doesn't end with `· Signed off: PM <session>`/);
   assert.match(r.stderr, /docs\/decisions\.md row 3: the sign-off names a builder's session \(build-7\)/);
+  assert.match(r.stderr, /docs\/decisions\.md row 4: it has 5 cells, and its header has 6/);
+  assert.match(r.stderr, /docs\/decisions\.md row 6: its last cell doesn't end with/);
+  assert.match(r.stderr, /docs\/decisions\.md row 7: its last cell doesn't end with/);
+});
+
+test("AC-1506-2: WHEN a symlink lands under docs/decisions THEN the check fails and names it", () => {
+  const dir = repo({});
+  symlinkSync("7-1.md", join(dir, "docs/decisions/9-1.md"));
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "link");
+  const r = signoff(dir);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /docs\/decisions\/9-1\.md: a symlink/);
 });
 
 test("AC-1506-2: WHEN a row is added to a docs/decisions.md spelled in another case THEN the check fails and names the row", () => {
   const r = signoff(repo({ "Docs/Decisions.md": `${TABLE_HEAD}| 5 | 2026-12-03 | New. | a; b | Why. | person |\n` }));
   assert.equal(r.status, 1, r.stdout);
-  assert.match(r.stderr, /Docs\/Decisions\.md row 5: its last cell has no `Signed off: PM <session>`/);
+  assert.match(r.stderr, /Docs\/Decisions\.md row 5: its last cell doesn't end with `· Signed off: PM <session>`/);
 });
 
 test("AC-1506-2: WHEN a rename or copy lands a new decision file with no sign-off THEN the check fails and names it", () => {
@@ -103,6 +121,8 @@ test("AC-1506-7: WHEN a pull request changes only existing decision files' other
   }));
   assert.equal(edited.status, 0, edited.stderr);
   assert.match(edited.stdout, /0 added decision files and 0 added rows/);
+  const deleted = signoff(repo({ "docs/decisions/7-1.md": null }));
+  assert.equal(deleted.status, 0, deleted.stderr);
   const none = signoff(repo({ "src/a.mjs": "export const a = 1;\n" }));
   assert.equal(none.status, 0, none.stderr);
 });

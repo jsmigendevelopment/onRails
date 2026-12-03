@@ -8,7 +8,7 @@ A file starts with `# Decision <id>`, then one line each for **Date**, **Decisio
 
 Originator is **person** (the owner said it, with the source), or **AI pick, not reviewed** (the PM or CTO session chose it; the owner hasn't looked yet).
 
-**Signed off** names the PM or CTO session that made the decision: `- **Signed off:** PM <session>` or `- **Signed off:** CTO <session>`. The PM is the session that dispatched the builder: the loop coordinator, or the project's PM thread. A builder never decides: it asks the PM and waits. `coordinate/scripts/decision-signoff.mjs <base> <head>` fails a range that adds a decision without that line, or with a builder's.
+**Signed off** names the PM or CTO session that made the decision: `- **Signed off:** PM <session>` or `- **Signed off:** CTO <session>`. The PM is the session that dispatched the builder: the loop coordinator, or the project's PM thread. A builder never decides: it asks the PM and waits. A row in a decisions table (an app's kickoff rows) ends its last cell, Originator, with ` · Signed off: PM <session>` or ` · Signed off: CTO <session>`. `coordinate/scripts/decision-signoff.mjs <base> <head>` fails a range that adds a decision file or row without one, or with a builder's (decision 1506-1).
 
 | # | Date | Decision | Options considered | Why | Originator |
 |---|---|---|---|---|---|

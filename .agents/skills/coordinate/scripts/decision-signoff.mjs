@@ -2,13 +2,15 @@
 // The decision sign-off check (#1506): a builder never decides. Every decision a range adds names the PM or CTO session
 // that made it.
 //   node decision-signoff.mjs <base> <head>
-// It reads this checkout's git between the merge base of <base> and <head>, and <head>. It checks every
-// `docs/decisions/*.md` the range adds (a rename or copy that lands a new path counts as added) and every table row it
-// adds to `docs/decisions.md` (any case, as a case-insensitive disk sees it). Existing files and rows are never checked.
-// - A file passes with one `- **Signed off:** PM <session>` or `- **Signed off:** CTO <session>` line after its
-//   `- **Originator:**` line. A line in an HTML comment or a fenced code block doesn't count: a reader can't see it.
-// - A row passes when its last cell ends with `Signed off: PM <session>` or `Signed off: CTO <session>`. A row is a
-//   table line at <head> whose exact text isn't at the merge base, so an edited row counts as added.
+// It reads this checkout's git between the merge base of <base> and <head>, and <head>. It checks every file the range
+// adds under `docs/decisions/` (any case; a rename or copy that lands a new path counts as added) and every table row
+// it adds to `docs/decisions.md` (any case). A deleted or changed existing file, and an existing row, are never judged.
+// - A file passes when it's a regular `.md` file (a symlink or any other file fails) with one
+//   `- **Signed off:** PM <session>` or `- **Signed off:** CTO <session>` line after its `- **Originator:**` line. A
+//   line in an HTML comment or a fenced code block doesn't count: a reader can't see it.
+// - A row passes when it has its table header's number of cells and its last cell (Originator) ends with
+//   `· Signed off: PM <session>` or `· Signed off: CTO <session>`. A row is a table line at <head>, not a header or
+//   separator, whose exact text isn't at the merge base, so an edited row counts as added.
 // The role is exactly `PM` or `CTO`. The session is one token, with no spaces, that doesn't name a builder (no "build" in
 // it, any case). Spaces between the parts and one trailing period are allowed. Anything else fails.
 // It reads only through git, with no hooks, textconv or attributes, and runs nothing from the range.
@@ -21,10 +23,12 @@ import { checkoutRoot, git } from "./pr-size-trust.mjs";
 const SAFE_REF = /^(?!-)[\w./@^~-]+$/;
 const USAGE = "Usage: decision-signoff.mjs <base> <head>, two commits in this checkout, such as origin/main HEAD";
 const TABLE = /^docs\/decisions\.md$/i;
-const DECISION_FILE = /^docs\/decisions\/.+\.md$/i;
+const DECISION_DIR = /^docs\/decisions\//i;
+const MARKDOWN = /\.md$/i;
 const ORIGINATOR = /^- \*\*Originator:\*\*/;
-const SIGN_OFF_LINE = /^-[ \t]+\*\*Signed off:\*\*(.*)$/i;
-const SIGN_OFF_CELL = /Signed off:([^|]*)$/i;
+const SIGN_OFF_LINE = /^- \*\*Signed off:\*\*(.*)$/;
+// The cell's own text, or the end of it after " · ".
+const SIGN_OFF_CELL = /(?:^|·)[ \t]*Signed off:(.*)$/;
 // The part after "Signed off:": the role, one session token, then at most one period.
 const SIGNER = /^[ \t]*(\S+)(?:[ \t]+(\S+?))?[ \t]*\.?[ \t]*$/;
 const ROLES = new Set(["PM", "CTO"]);
@@ -59,27 +63,36 @@ export function fileProblem(text) {
   return signerProblem(signed[0].m[1]);
 }
 
-const isRow = (line) => /^\s*\|/.test(line) && !/^\s*\|[\s:|-]*$/.test(line);
-const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+const isTableLine = (line) => /^\s*\|/.test(line);
+const isSeparator = (line) => /^\s*\|[\s:|-]*$/.test(line) && line.includes("-");
+// A cell ends at a pipe that no backslash escapes.
+const cells = (line) => line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim());
 
-/** The table rows in `head` text that aren't in `base` text, counted line by line, so a repeated row counts each time. */
+/** { line, columns } for each table row in `head` text that isn't in `base` text, counted line by line, so a repeated
+ * row counts each time. `columns` is its table's header count, or 0 when no header and separator come before it. */
 export function addedRows(base, head) {
   const seen = new Map();
   for (const line of String(base).split(/\r?\n/)) seen.set(line, (seen.get(line) ?? 0) + 1);
+  const lines = String(head).split(/\r?\n/);
   const added = [];
-  for (const line of String(head).split(/\r?\n/)) {
+  let columns = 0;
+  lines.forEach((line, i) => {
+    if (!isTableLine(line)) columns = 0;
+    else if (isSeparator(line)) columns = i > 0 && isTableLine(lines[i - 1]) ? cells(lines[i - 1]).length : 0;
     const left = seen.get(line) ?? 0;
     if (left > 0) seen.set(line, left - 1);
-    else if (isRow(line) && cells(line)[0] !== "#") added.push(line);
-  }
+    else if (isTableLine(line) && !isSeparator(line) && !(i + 1 < lines.length && isSeparator(lines[i + 1]))) added.push({ line, columns });
+  });
   return added;
 }
 
-/** Null when a table row's last cell ends with a PM or CTO sign-off; otherwise why not. */
-export function rowProblem(line) {
-  const last = cells(line).filter(Boolean).at(-1) ?? "";
-  const m = SIGN_OFF_CELL.exec(last);
-  if (!m) return "its last cell has no `Signed off: PM <session>` or `CTO <session>`";
+/** Null when a table row has its header's cells and its last cell ends with a PM or CTO sign-off; otherwise why not. */
+export function rowProblem({ line, columns }) {
+  const row = cells(line);
+  if (!columns) return "it isn't under a table header";
+  if (row.length !== columns) return `it has ${row.length} cells, and its header has ${columns}`;
+  const m = SIGN_OFF_CELL.exec(row.at(-1));
+  if (!m) return "its last cell doesn't end with `· Signed off: PM <session>` or `· Signed off: CTO <session>`";
   return signerProblem(m[1]);
 }
 
@@ -93,20 +106,18 @@ function commit(ref) {
   }
 }
 
-/** { mode, sha } of `path` at `rev`, or null when it isn't there. */
-function entry(rev, path) {
-  const out = run(["ls-tree", "-z", "--full-tree", rev, "--", path]);
-  const [, mode, sha] = /^(\d+) \w+ ([0-9a-f]+)\t/.exec(out) ?? [];
-  return mode ? { mode, sha } : null;
-}
-
 const blob = (sha) => run(["cat-file", "blob", sha]);
 
-/** { status, path } for each path `from`..`head` changes. Renames and copies aren't paired, so a new name is an add. */
+/** { status, path, oldMode, mode, oldSha, sha } for each path `from`..`head` changes, from `git diff --raw`. Renames
+ * and copies aren't paired, so a new name is an add. */
 function changes(from, head) {
-  const parts = run(["diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", from, head, "--"]).split("\0");
+  const parts = run(["diff", "--raw", "-z", "--no-abbrev", "--no-renames", "--no-ext-diff", "--no-textconv", from, head, "--"]).split("\0");
   const list = [];
-  for (let i = 0; i + 1 < parts.length; i += 2) list.push({ status: parts[i], path: parts[i + 1] });
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const [, oldMode, mode, oldSha, sha, status] = /^:(\d{6}) (\d{6}) ([0-9a-f]+) ([0-9a-f]+) ([A-Z])$/.exec(parts[i]) ?? [];
+    if (!status) throw new Error(`git diff --raw gave a line it can't read: ${JSON.stringify(parts[i])}`);
+    list.push({ status, path: parts[i + 1], oldMode, mode, oldSha, sha });
+  }
   return list;
 }
 
@@ -121,26 +132,24 @@ export function check(base, head) {
   }
   const problems = [];
   const changed = changes(from, h);
-  const files = changed.filter((c) => c.status === "A" && DECISION_FILE.test(c.path)).map((c) => c.path);
-  for (const path of files) {
-    const at = entry(h, path);
-    if (!at) throw new Error(`${path} is listed as added but isn't at ${head}.`);
-    const why = REGULAR.test(at.mode) ? fileProblem(blob(at.sha)) : `not a regular file (mode ${at.mode})`;
+  // A type change (T) to a new kind of file under docs/decisions/ lands a new file too.
+  const files = changed.filter((c) => ["A", "T"].includes(c.status) && DECISION_DIR.test(c.path));
+  for (const { path, mode, sha } of files) {
+    const why = mode === "120000" ? "a symlink" : !REGULAR.test(mode) ? `not a regular file (mode ${mode})`
+      : !MARKDOWN.test(path) ? "not a .md file" : fileProblem(blob(sha));
     if (why) problems.push(`${path}: ${why}`);
   }
   let rows = 0;
-  for (const { path } of changed.filter((c) => c.status !== "D" && TABLE.test(c.path))) {
-    const [was, now] = [entry(from, path), entry(h, path)];
-    if (!now) throw new Error(`${path} is listed as changed but isn't at ${head}.`);
-    if (!REGULAR.test(now.mode)) {
-      problems.push(`${path}: not a regular file (mode ${now.mode})`);
+  for (const { path, status, oldMode, mode, oldSha, sha } of changed.filter((c) => c.status !== "D" && TABLE.test(c.path))) {
+    if (!REGULAR.test(mode)) {
+      problems.push(`${path}: not a regular file (mode ${mode})`);
       continue;
     }
-    const added = addedRows(was && REGULAR.test(was.mode) ? blob(was.sha) : "", blob(now.sha));
+    const added = addedRows(status === "M" && REGULAR.test(oldMode) ? blob(oldSha) : "", blob(sha));
     rows += added.length;
     for (const row of added) {
       const why = rowProblem(row);
-      if (why) problems.push(`${path} row ${cells(row)[0] || JSON.stringify(row.slice(0, 60))}: ${why}`);
+      if (why) problems.push(`${path} row ${cells(row.line)[0] || JSON.stringify(row.line.slice(0, 60))}: ${why}`);
     }
   }
   return { problems, files: files.length, rows };
