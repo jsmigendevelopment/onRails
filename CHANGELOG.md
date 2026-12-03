@@ -4,6 +4,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- Four asks that sat in the approval scan's exception list now say what Full does. Creating users in an existing Clerk app and creating a Sentry project follow the levels ("Below Full"; on Full take the recommended option, record it, add it to the FYI). Installing the Sentry CLI, installing an agent tool and editing a file outside the repo ask at every level by the owner's decision, and their exceptions now cite it (#1335)
+
 ## [0.8.0] - 2026-12-02
 
 ### Added
@@ -21,7 +25,6 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
-- Four asks that sat in the approval scan's exception list now say what Full does. Creating users in an existing Clerk app and creating a Sentry project follow the levels ("Below Full"; on Full take the recommended option, record it, add it to the FYI). Installing the Sentry CLI, installing an agent tool and editing a file outside the repo ask at every level by the owner's decision, and their exceptions now cite it (#1335)
 - `check-spec.mjs` refuses a `bar` figure whose bars use more than one unit, naming the units, and the sample `build-times` chart now keeps one unit (#1159)
 - The session-start hook says "defaults to confirm" only when `docs/profile.toml` sets `[defaults]`; a profile with only `[identity]` gets just the profile line (#1144)
 - The "no approvals on Full" check now also catches a bare "Ask before …", "ask first before …", "check with a person" and a wait for the person's answer, and three skill lines it found now say "Below Full" (#1138).

@@ -179,8 +179,8 @@ test("AC-1335-2: WHEN each of the four skills is read THEN it says what happens 
   assert.match(read(".agents/skills/secrets/providers/clerk.md"), /Ask before creating users in an existing app \(below Full\)\. On Full, take the recommended option, record it as "AI pick, not reviewed" and add it to the FYI\./);
   const sentry = read(".agents/skills/secrets/providers/sentry.md");
   assert.match(sentry, /ask before creating a project \(below Full; on Full, take the recommended option, record it as "AI pick, not reviewed" and add it to the FYI\)/);
-  assert.match(sentry, /ask before installing the CLI \(at every level, Full included: the owner's decision on #1335\)/);
-  const every = /This asks at every level, Full included, by the owner's decision on #1335\./;
+  assert.match(sentry, /ask before installing the CLI \(at every level, Full included, as an always-stop item, like those on the always-stop list in `AGENTS\.md`: the owner's decision on #1335\)/);
+  const every = /This asks at every level, Full included, as an always-stop item, like those on the always-stop list in `AGENTS\.md`, by the owner's decision on #1335\./;
   assert.match(read(".agents/skills/secrets/setup/README.md"), every);
   assert.match(read(".agents/skills/stack-tanstack-start/references/cloudflare-agent-setup.md"), every);
 });

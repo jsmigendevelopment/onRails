@@ -169,9 +169,9 @@ export const ALLOWED = [
   ["guide/cheat-sheet.md", "**Always waits for a person, whatever the dial:**", "the always-stop list itself"],
   ["guide/principles.md", "a short list always waits for a person: production, secrets, real data and money.", "the always-stop list itself"],
   // #1335: the owner's split. These three ask at every level, Full included. The scan has no other route for them.
-  [".agents/skills/secrets/providers/sentry.md", "ask before installing the CLI", "asks at every level by the owner's decision (#1335)"],
-  [".agents/skills/secrets/setup/README.md", "**Ask before installing any agent tool**", "asks at every level by the owner's decision (#1335)"],
-  [".agents/skills/stack-tanstack-start/references/cloudflare-agent-setup.md", "Ask before you edit a file outside the repo.", "asks at every level by the owner's decision (#1335)"],
+  [".agents/skills/secrets/providers/sentry.md", "ask before installing the CLI", "installing the Sentry CLI: always-stop, by the owner's decision (#1335)"],
+  [".agents/skills/secrets/setup/README.md", "**Ask before installing any agent tool**", "installing an agent tool: always-stop, by the owner's decision (#1335)"],
+  [".agents/skills/stack-tanstack-start/references/cloudflare-agent-setup.md", "Ask before you edit a file outside the repo.", "editing a file outside the repo: always-stop, by the owner's decision (#1335)"],
   ["stacks/tanstack-start-addons/database-supabase/ADDON.md", "otherwise stop and ask the person, because moving real data", "migrating real data: always-stop"],
 ];
 /** Every unconditional ask in these files that no ALLOWED entry names, and the entries that were used. */
