@@ -6,6 +6,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `push-secrets.mjs` hides two more forms of a plain variable's value in echoed tool output (Python repr of a value holding both quote kinds, and a control character as `\x01`, `\u0001`, `^A` or `\^A`), and refuses a repeated `--service`, `--region` or `--project` whose last copy has no value (#675)
 - The Markdown notes check and the prose check skip front matter whose flow sequence or mapping runs over lines (`tags: [a,` then `b]`) again, as before #1154, and the paragraph-boundary cache searches again when asked about an earlier offset instead of giving a stale answer (#1329)
 
 ## [0.8.0] - 2026-12-02
