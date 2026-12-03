@@ -26,8 +26,9 @@ function own({ from = "acme/app", ref = "feat/5-share", author = "builder", comm
   const fake = fakeGh(tmp("onrails-gh-"), { // gh outside the folder it runs in (#274)
     ...PERMISSIONS,
     "repos/acme/app": { owner: { login: "owner" } },
+    "repos/acme/app/pulls/7/commits": [{ sha: HEAD, author: { login: "builder" }, committer: { login: "builder" }, commit: { verification: { verified: false } } }],
     ...api,
-    "repos/acme/app/pulls/7": { number: 7, user: author && { login: author }, head: { sha: HEAD, ref, repo: from && { full_name: from } } },
+    "repos/acme/app/pulls/7": { number: 7, commits: 1, user: author && { login: author }, head: { sha: HEAD, ref, repo: from && { full_name: from } } },
     "repos/acme/app/issues/5/comments": comments,
   }, { HOME: dir, USERPROFILE: dir, ONRAILS_TRUSTED_ACCOUNTS: "builder,keeper", ...env });
   return { ...spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: "utf8", env: fake.env }), calls: fake.calls() };
@@ -46,7 +47,7 @@ test("AC-131-1: a fork's pull request is refused, even on a claimed branch name:
 test("AC-131-1: the loop's own branch passes and prints the head's full sha", unixOnly, () => {
   const r = own();
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout, `${HEAD}: feat/5-share is this loop's branch for #5\n`);
+  assert.equal(r.stdout, `${HEAD}: feat/5-share is this loop's branch for #5, claimed by builder\n`);
   assert.equal(own({ ref: "fix/5-share", comments: [CLAIM("`fix/5-share`")] }).status, 0, "a fix branch, in backticks");
   assert.equal(own({ from: "Acme/App" }).status, 0, "GitHub names ignore case");
 });
@@ -233,7 +234,7 @@ test("AC-131-1: a 5xx, a rate limit or a network error on any access check exits
 test("AC-131-1: where the permission path is refused, the token's own user passes on the repo's push permission", unixOnly, () => {
   const r = own({ api: { [PERM("builder")]: REFUSED, ...ME("Builder", true) } });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout, `${HEAD}: feat/5-share is this loop's branch for #5\n`);
+  assert.equal(r.stdout, `${HEAD}: feat/5-share is this loop's branch for #5, claimed by builder\n`);
   assert.equal(r.calls.split("\n").filter((c) => c === "api user").length, 1, "gh api user is read once, for the author and the claim");
 });
 
@@ -267,7 +268,7 @@ test("AC-131-1: only a real read, triage or none, or a 404 for the user, is no w
 test("AC-158-1: an unchecked login's claim beside a checked writer's claim exits 0", unixOnly, () => {
   const r = own({ comments: [CLAIM("feat/5-share", "keeper"), CLAIM("feat/5-share")], api: { [PERM("keeper")]: REFUSED } });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout, `${HEAD}: feat/5-share is this loop's branch for #5\n`);
+  assert.equal(r.stdout, `${HEAD}: feat/5-share is this loop's branch for #5, claimed by builder\n`);
   const alone = own({ comments: [CLAIM("feat/5-share", "keeper")], api: { [PERM("keeper")]: REFUSED } });
   assert.equal(alone.status, 2, "no checked writer claims it, and one claimer couldn't be checked");
   assert.equal(alone.stdout, "");

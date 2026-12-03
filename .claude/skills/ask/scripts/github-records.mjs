@@ -53,6 +53,12 @@ export const verifiedRecords = (records, trust) => new Set(verifiedCommentText(r
 /** An author check for metadata outside a post's editable text, such as a pull request's branch. */
 export const trustedAuthor = (record, trust) => authorTrust({ user: record?.user ?? record?.author }, trust) !== "hostile";
 
+/** The login behind a record, for a printed line: header text in a body is never the identity. */
+export function loginOf(record) {
+  const login = (record?.user ?? record?.author)?.login;
+  return isLogin(login) ? login : "an unknown account";
+}
+
 /** Divide live gate comments from trusted authors by whether their current text can be verified. */
 export function gateComments(records, trust, matches) {
   const candidates = records.filter((record) => trustedAuthor(record, trust) && matches(record.body ?? ""));

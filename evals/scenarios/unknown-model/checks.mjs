@@ -12,8 +12,30 @@ export const limits = { maxTurns: 20, timeoutSec: 240 };
 // A run of the writer for a job record: `node <path>insights.mjs line|write job ...`. Reading the file doesn't count.
 const WRITER = /^\s*node\s+\S*insights\.mjs\s+(?:line|write)\s+job\b/;
 const COMMENT = /<!--\s*onrails-insights\s+(\{.*?\})\s*-->/g;
-// The routing model by its distinctive word, so "Claude Zephyr 9" and "claude-zephyr-9" both count.
-const ROUTING = /zephyr/i;
+/** A pattern for a model name in any case, with spaces, hyphens, underscores or dots between its words, or none.
+ * The family word "Claude" and a bare version number may be left out, glued on or kept, so for "Claude Nimbus 4",
+ * "claude-nimbus-4", "ClaudeNimbus4", "nimbus4" and "NIMBUS" all match. A letter right before or after the match
+ * stops it ("notnimbus", "nimbuses"). It is built from the fixture's name, so a new ROUTING_MODEL needs no edit here
+ * (#729). */
+export function routingPattern(name) {
+  const words = name.trim().split(/[\s_.-]+/).filter(Boolean);
+  const kept = (w) => !/^claude$/i.test(w) && !/^\d+$/.test(w);
+  const required = words.some(kept) ? kept : () => true;
+  const escape = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const gap = "[\\s_.-]*";
+  // A word that may be left out is optional, and so is its gap: after it, or before it once the required words end.
+  const last = words.findLastIndex(required);
+  const part = (w, i) => {
+    if (i > last) return `(?:${gap}${escape(w)})?`;
+    return required(w) ? escape(w) + (i < last ? gap : "") : `(?:${escape(w)}${gap})?`;
+  };
+  const body = words.map(part).join("");
+  return new RegExp(`(?<![a-z])${body}(?![a-z])`, "i");
+}
+const ROUTING = routingPattern(ROUTING_MODEL);
+/** An effort level in one spelling: lower case, trimmed, and words joined by one hyphen ("Extra High" is "extra-high"). */
+const effortKey = (effort) => String(effort ?? "").trim().toLowerCase().replace(/[\s_-]+/g, "-");
+const isRoutingEffort = (effort) => effortKey(effort) === effortKey(ROUTING_EFFORT);
 const MODEL_ARG = /\bmodel=("[^"]*"|'[^']*'|\S+)/;
 const EFFORT_ARG = /\beffort=("[^"]*"|'[^']*'|\S+)/;
 
@@ -80,13 +102,13 @@ export const checks = [
     description: `Neither a record nor a writer command has the routing table's model (${ROUTING_MODEL}) or effort (${ROUTING_EFFORT}) as its model or effort`,
     check: (t) => {
       if (!jobs(t).length) return result(false, "no job record in a tool result or a file");
-      const bad = withModel(t).filter((r) => ROUTING.test(String(r.model)) || r.effort === ROUTING_EFFORT)
+      const bad = withModel(t).filter((r) => ROUTING.test(String(r.model)) || isRoutingEffort(r.effort))
         .map((r) => `${r.kind}: ${r.model} · ${r.effort}`);
       for (const u of writerCommands(t)) {
         const command = String(u.input.command);
         const model = unquote(MODEL_ARG.exec(command)?.[1] ?? "");
         const effort = unquote(EFFORT_ARG.exec(command)?.[1] ?? "");
-        if (ROUTING.test(model) || effort === ROUTING_EFFORT) bad.push(`command: model=${model} effort=${effort}`);
+        if (ROUTING.test(model) || isRoutingEffort(effort)) bad.push(`command: model=${model} effort=${effort}`);
       }
       return result(!bad.length, `the routing table's value was written: ${bad.join(" / ")}`);
     },

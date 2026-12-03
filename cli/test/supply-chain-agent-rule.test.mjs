@@ -61,26 +61,26 @@ test("AC-847-3: WHEN no allow line is added or edited THEN the lane check says n
 
 test("AC-847-3: WHEN a changed text file has no patch to read THEN the lane check puts it in the risky lane", () => {
   const none = lane([["src/a.ts", 10, 5]]);
-  assert.equal(none.status, 0);
-  assert.match(none.stdout, /^Lane: risky\b.*src\/a\.ts/m, "the unread file is named");
-  assert.match(none.stdout, /pr-security/);
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /^src\/a\.ts: changed text with no patch to read\./m, "the unread file is named");
+  assert.match(none.stderr, /A change that can't be read fails\./);
   const png = zeroCountChange({ filename: "img/a.png", status: "modified", before: "\0PNG", after: "\0new PNG" });
   assert.equal(png.status, 0, png.stderr);
   assert.doesNotMatch(png.stdout, /Lane:/, "a file with no changed lines");
-  assert.match(lane([["app/allowed-domains.txt", 3, 0]]).stdout, /^Lane: risky\b/m, "the domain list with no patch");
+  assert.match(lane([["app/allowed-domains.txt", 3, 0]]).stderr, /^app\/allowed-domains\.txt: changed text with no patch to read\./m, "the domain list with no patch");
 });
 
 test("AC-860-2: WHEN a changed prose file has no patch THEN the lane check puts it in the risky lane", () => {
   const prose = lane([["docs/a.md", 10, 5]]);
-  assert.equal(prose.status, 0, prose.stderr);
-  assert.match(prose.stdout, /^Lane: risky\b.*docs\/a\.md/m);
+  assert.equal(prose.status, 1, prose.stderr);
+  assert.match(prose.stderr, /^docs\/a\.md: changed text with no patch to read\./m);
 });
 
 for (const [kind, blank] of [["an empty", ""], ["a whitespace-only", " \t\r\n"]]) {
   test(`#878: a changed text file with ${kind} patch is risky`, () => {
     const result = lane([["src/a.ts", 1, 0, "", "modified", blank]]);
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /^Lane: risky\b.*src\/a\.ts/m);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /^src\/a\.ts: changed text with no patch to read\./m);
   });
 }
 
@@ -127,8 +127,8 @@ test("#878: a zero-count rename with no patch is risky unless its blob is proved
         },
       },
     });
-    assert.equal(result.status, 0, result.stderr);
-    if (risky) assert.match(result.stdout, /^Lane: risky\b.*src\/b\.ts/m);
+    assert.equal(result.status, risky ? 1 : 0, result.stderr);
+    if (risky) assert.match(result.stderr, /^src\/b\.ts: change with no patch and no matching regular-file blobs\./m);
     else assert.doesNotMatch(result.stdout, /Lane:/);
     assert.equal(result.calls.split("\n").filter((line) => line.includes("/contents/")).length, 1);
   }

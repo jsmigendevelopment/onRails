@@ -155,7 +155,7 @@ test("AC-932-6: the identity check skips a checkout gh and an outside symlink to
   const path = join(project.dir, "gh-ran");
   fake(projectBin, "gh", `#!/usr/bin/env node
 require("node:fs").writeFileSync(${JSON.stringify(path)}, "");
-require("node:fs").writeSync(1, ${JSON.stringify(auth(person))});`);
+require("node:fs").writeSync(1, ${JSON.stringify(auth(person))});`, { decoy: true });
   put(outside, ".keep", "");
   symlinkSync(join(projectBin, "gh"), join(outside, "gh"));
   const trusted = project.run(["--unattended"]);
@@ -178,7 +178,7 @@ test("AC-932-6: a checkout gh ahead of the trusted narrow gh makes the loop iden
   const marker = join(project.dir, "gh-ran");
   fake(projectBin, "gh", `#!/usr/bin/env node
 require("node:fs").writeFileSync(${JSON.stringify(marker)}, "");
-require("node:fs").writeSync(1, ${JSON.stringify(broad)});`);
+require("node:fs").writeSync(1, ${JSON.stringify(broad)});`, { decoy: true });
   const link = join(project.root, "link");
   mkdirSync(join(projectBin, "child"));
   symlinkSync(join(projectBin, "child"), link, "dir");

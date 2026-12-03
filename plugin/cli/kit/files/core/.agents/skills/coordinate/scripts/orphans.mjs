@@ -4,9 +4,12 @@
 // The issue list needs `comments,body,createdAt,author` (board.md, "Render"), in gh's camelCase or REST's snake_case.
 // Only issues and comments by the repo owner or an approved account count. It finds:
 //   - no-receipt: a handoff record (a `Handoff ·` comment, an issue labelled `handoff` or whose body starts
-//     with `Handoff ·`, or a `Claimed by` comment) with no `Got it ·`
-//     receipt after it, once past its "check by" time (UTC, Z, GMT or an offset such as +01:00), or 2 hours after
-//     it when it names none, or one this can't read;
+//     with `Handoff ·`, or a `Claimed by` comment) with no receipt that answers it, once past its "check by" time
+//     (UTC, Z, GMT or an offset such as +01:00), or 2 hours after it when it names none, or one this can't read.
+//     A `Handoff ·` record is answered only by a `Got it ·` that names its ID and current revision, from its
+//     recipient, after it and by that time (../../ask/scripts/request-id.mjs, #1423). A `Claimed by` claim is
+//     answered by any later `Got it ·` (#1490);
+//   - legacy: a `Handoff ·` record with no ID. It is ambiguous, so no receipt answers it;
 //   - stale-claim: a `status:in-progress` issue with no open pull request from this repo whose claimed branch has
 //     had no commit and no claim for 2 hours. It reads the branch from local git, so run `git fetch origin --prune`;
 //   - unknown-branch: a claim 2 hours old whose branch has no local or `origin/` ref, or a name this can't check.
@@ -16,33 +19,36 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
+import { match, parse } from "../../ask/scripts/request-id.mjs";
 
 const HOURS_2 = 2 * 3600e3;
-const HANDOFF = /^Handoff ·/;
+export const HANDOFF = /^Handoff ·/;
 const CLAIM = /^Claimed by /;
-const RECEIPT = /^Got it ·/;
+export const RECEIPT = /^Got it ·/;
 const CHECK_BY = /check by (\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::\d{2})?\s*([^\s·]*)/i;
 const BRANCH = /· branch `?([^\s`]+)`?/;
 
 const labelsOf = (row) => (row.labels || []).map((l) => (typeof l === "string" ? l : l.name));
 const time = (ts) => Date.parse(ts) || 0;
 /** When a comment or an issue was made: gh's createdAt, or REST's created_at. */
-const madeAt = (x) => time(x.createdAt ?? x.created_at);
+export const madeAt = (x) => time(x.createdAt ?? x.created_at);
 /** "2026-11-27 09:00 UTC" for a time in ms. */
 export const utc = (ms) => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 /** The issue a `feat/<n>-...` or `fix/<n>-...` branch is for, as the board reads it. */
 export const issueFromBranch = (ref) => Number(String(ref || "").match(/^[\w-]+\/(\d+)[-_]/)?.[1]) || undefined;
 
 /** The issue's comments by the repo owner or an approved account. */
-const comments = (row, trust) => (row.comments || []).filter((c) => trustedText(c, trust));
+export const comments = (row, trust) => (row.comments || []).filter((c) => trustedText(c, trust));
 /** One rule for every headline: the comment's first text, after any leading space. */
-const headed = (c, re) => re.test(String(c.body || "").trimStart());
+export const headed = (c, re) => re.test(String(c.body || "").trimStart());
 
 /** The handoff records on one issue: its trusted body when it is one, and each record comment. */
 function records(row, trust, replies) {
-  const isRecord = trustedText(row, trust) && (labelsOf(row).includes("handoff") || headed(row, HANDOFF));
+  // The `handoff` label makes the body the record only when no comment is one: the sender may have commented instead.
+  const labelled = labelsOf(row).includes("handoff") && !replies.some((c) => headed(c, HANDOFF));
+  const isRecord = trustedText(row, trust) && (labelled || headed(row, HANDOFF));
   const out = isRecord ? [{ at: madeAt(row) || time(row.updatedAt ?? row.updated_at), text: String(row.body || "") }] : [];
-  for (const c of replies) if (headed(c, HANDOFF) || headed(c, CLAIM)) out.push({ at: madeAt(c), text: c.body });
+  for (const c of replies) if (headed(c, HANDOFF) || headed(c, CLAIM)) out.push({ at: madeAt(c), text: c.body, claim: headed(c, CLAIM) });
   return out;
 }
 
@@ -90,12 +96,47 @@ function lastCommit(branch, cwd) {
   return null;
 }
 
+/** The handoff records with an ID that no receipt answers, each at its latest revision, and why replies were refused. */
+function unanswered(identified, receipts) {
+  const latest = new Map();
+  for (const r of identified) latest.set(r.id, Math.max(r.rev, latest.get(r.id) ?? 0));
+  return identified.filter((r) => r.rev === latest.get(r.id)).flatMap((record) => {
+    const refused = new Set();
+    for (const receipt of receipts) {
+      // A receipt with no ID is worth naming only when it is this recipient's, after the record.
+      const ours = receipt.id ? receipt.id === record.id : receipt.at > record.at && receipt.from === record.to;
+      if (!ours) continue;
+      const why = match(record, receipt);
+      if (why === null) return [];
+      refused.add(why);
+    }
+    return [{ id: record.ref, to: record.to ?? "no recipient named", due: record.due, refused: [...refused] }];
+  });
+}
+
+/** The issue's overdue handoffs and claims as one orphan, and its records with no ID as another. */
 function noReceipt(row, trust, replies, now) {
-  const receipts = replies.filter((c) => headed(c, RECEIPT)).map(madeAt);
-  const due = records(row, trust, replies).filter((r) => !receipts.some((t) => t > r.at)).map((r) => checkBy(r.text) ?? r.at + HOURS_2).filter((d) => now > d);
-  if (!due.length) return null;
-  const since = Math.min(...due);
-  return { issue: row.number, kind: "no-receipt", since, note: `no \`Got it ·\` receipt · past its check by, ${utc(since)}` };
+  const receipts = replies.filter((c) => headed(c, RECEIPT)).map((c) => ({ ...parse(c.body), at: madeAt(c) }));
+  const all = records(row, trust, replies).map((r) => ({ ...r, due: checkBy(r.text) ?? r.at + HOURS_2 }));
+  const handoffs = all.filter((r) => !r.claim).map((r) => ({ ...r, ...parse(r.text) }));
+  const identified = handoffs.filter((r) => r.kind === "handoff");
+  const legacy = handoffs.filter((r) => r.kind !== "handoff");
+  // Claims keep the time-only rule until they carry IDs (#1490).
+  const claims = all.filter((r) => r.claim && !receipts.some((c) => c.at > r.at));
+  const silent = unanswered(identified, receipts).filter((r) => now > r.due);
+  const due = [...claims, ...silent].map((r) => r.due).filter((d) => now > d);
+  const out = [];
+  if (due.length) {
+    const since = Math.min(...due);
+    const who = silent.map((s) => ` · waiting on ${s.to} (${s.id})${s.refused.length ? ` refused: ${s.refused.join(", ")}` : ""}`).join("");
+    out.push({ issue: row.number, kind: "no-receipt", since, note: `no \`Got it ·\` receipt · past its check by, ${utc(since)}${who}`, ...(silent.length && { silent: silent.map(({ id, to, refused }) => ({ id, to, refused })) }) });
+  }
+  if (legacy.length) {
+    const to = legacy.map((r) => r.to).filter(Boolean).join(", ");
+    const note = `legacy, ambiguous · ${legacy.length} handoff record(s) with no ID${to ? `, to ${to}` : ""} · no receipt can answer`;
+    out.push({ issue: row.number, kind: "legacy", since: Math.min(...legacy.map((r) => r.at)), note });
+  }
+  return out;
 }
 
 function claimOrphan(row, replies, review, now, cwd) {
@@ -123,7 +164,7 @@ export function findOrphans({ issues = [], prs = [], now = Date.now(), cwd = pro
   const out = [];
   for (const row of issues) {
     const replies = comments(row, trust);
-    out.push(...[noReceipt(row, trust, replies, now), claimOrphan(row, replies, review, now, cwd)].filter(Boolean));
+    out.push(...[...noReceipt(row, trust, replies, now), claimOrphan(row, replies, review, now, cwd)].filter(Boolean));
   }
   return out.sort((a, b) => a.issue - b.issue);
 }
