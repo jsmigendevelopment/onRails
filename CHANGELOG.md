@@ -27,6 +27,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- Preflight finds npm where Node puts it: an npm next to the running Node but off PATH is named with its folder and how to put it on PATH, and an npm on PATH in a folder left off before the read says so; neither is called "not installed" any more. A missing npm's ladder names npm and why the project needs it, never a Node install. A blocked registry row no longer prints the "Installs are blocked" stop over a project whose package.json declares no dependencies and has no lockfile (#983)
 - The `ask` skill's `decision` board event names the ask's ID (`id=<ask-id>`), so an answered ask clears from the board; a test keeps `id=` on every `decision` and `resolved` example in the skills (#1538)
 - The evals' fake `claude` skips a `calls.jsonl` line that doesn't parse when it counts its arm's earlier runs, so a line the other arm is still appending no longer kills the run with no result and turns a 2/3 into a 1/3 (#1465)
 - The lesson scanner's home-profile read refuses a file in `~/.onrails` that has more than one hard link, so a hard link to a protected file (such as one under `~/.env.d/`) is never read; a file with one link reads as before (#1464)
