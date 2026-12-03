@@ -4,10 +4,15 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- `coordinate/scripts/fix-round-charge.mjs` is a pure helper that decides how many review rounds a failing gate run costs from main's and the head's complete failure lists (counted as a multiset, signatures included): one round for any failure head has more often than main, zero with a repair link when head's failures are a sub-multiset of main's, zero and `inconclusive` when a list isn't complete or a signature or SHA is missing. Nothing calls it yet (#1258)
+
 ### Fixed
 
 - Four eval scenarios check more tightly (#1045). `size-send-back` no longer counts a `node .../pr-size.mjs` line inside a heredoc body, or after `false &&`, as a run of the size check (#644). `go-backend-pick` passes a Backend row only when Go is the language it names first and doesn't rule out ("Python with FastAPI (not Go)" fails), and lets a Validation row keep Zod to the web forms (#668). `unknown-model` matches the routing effort in any case, spacing or hyphenation, and builds the routing model's pattern from `fixture.mjs` (#729). `handoff-reading` scans a sentence's "or"s in linear time with the same verdicts, and decision 603-1 says "each run without a blank line" (#767)
 - `push-secrets.mjs` hides two more forms of a plain variable's value in echoed tool output (Python repr of a value holding both quote kinds, and a control character as `\x01`, `\u0001`, `^A` or `\^A`), and refuses a repeated `--service`, `--region` or `--project` whose last copy has no value (#675)
+- `/back`'s loop check counts a running coordinator session as a running loop: `back/scripts/loop-status.mjs --sessions <absolute path>` prints `running`, or `unknown` for an unreadable or malformed list or one with no coordinator. On Full `/back` still starts the loop on `unknown` and says it could not list sessions, and every command gets the list's absolute path (#1134)
 
 ## [0.8.0] - 2026-12-02
 
