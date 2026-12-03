@@ -281,9 +281,9 @@ export async function main(argv, env = process.env, log = console.log) {
   if (argv[0] === "line") {
     const installed = () => ({ kit: kitVersion(root), plugins: pluginVersions(home, env) });
     let report = false;
-    for (let i = 1; i < argv.length; i++) {
-      if (["--root", "--prs", "--issues"].includes(argv[i])) i++;
-      else if (i !== rootValueIndex && argv[i] === "--report-unavailable") report = switches.check !== "off";
+    for (let i = 1; i < argv.length; i++) { // one scan (#1173): an option takes the next argument, but --prs/--issues never take --root
+      if (argv[i] === "--root" || (["--prs", "--issues"].includes(argv[i]) && argv[i + 1] !== "--root")) i++;
+      else if (argv[i] === "--report-unavailable") report = switches.check !== "off";
     }
     const latest = report ? null : await read();
     const text = report ? await updateNotice(read, installed) : latest ? updateLine({ latest, ...installed() }) : "";
