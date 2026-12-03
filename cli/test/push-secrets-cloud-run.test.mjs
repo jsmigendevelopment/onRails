@@ -255,3 +255,45 @@ test("AC-583-2: WHEN gcloud echoes a plain variable's value in Python repr form 
   assert.match(r.stdout, /^production: FAILED SITE_URL as a Cloud Run variable \(service api-production\): invalid value: '<hidden>'$/m);
   for (const form of [tricky, JSON.stringify(tricky).slice(1, -1), pythonRepr]) assert.ok(!seen(r).includes(form), `no ${form}`);
 });
+
+// #675: more forms of a plain variable's value that a tool may echo, and a repeated flag whose last copy has no value.
+/** Runs a failing gcloud that says `text`, with SITE_URL set to `value`; returns the run. */
+function echoRun(value, text) {
+  const dir = goRepo();
+  writeFileSync(join(dir, ".env.production.local"), `API_TOKEN=${LIVE_VALUE}\nSITE_URL=${value}\n`);
+  return run(PUSH, dir, ["--cloud-run", "--env", "production"], undefined, { FAKE_FAIL: "gcloud run services update", FAKE_ECHO_TEXT: text });
+}
+
+test("AC-675-1: WHEN a value holds both quote kinds THEN its Python repr (the single quote escaped) is hidden in echoed output", UNIX, () => {
+  const tricky = `https://example.com/it's"x`;
+  const pythonRepr = `'https://example.com/it\\'s"x'`; // what python3 -c "print(repr(value))" prints
+  const r = echoRun(tricky, `invalid value: ${pythonRepr}`);
+  assert.equal(r.status, 1, seen(r));
+  assert.match(r.stdout, /^production: FAILED SITE_URL as a Cloud Run variable \(service api-production\): invalid value: '<hidden>'$/m);
+  assert.ok(!seen(r).includes("example.com"), "the value is in no form");
+});
+
+test("AC-675-2: WHEN a value holds a control character THEN its Python \\x01, JSON \\u0001 and caret ^A forms are hidden", UNIX, () => {
+  const ctrl = "https://example.com/a\u0001b";
+  const forms = { python: "https://example.com/a\\x01b", json: "https://example.com/a\\u0001b", caret: "https://example.com/a^Ab", escapedCaret: "https://example.com/a\\^Ab" };
+  for (const [kind, form] of Object.entries(forms)) {
+    const r = echoRun(ctrl, `invalid value: ${form}`);
+    assert.equal(r.status, 1, seen(r));
+    assert.match(r.stdout, /FAILED SITE_URL as a Cloud Run variable \(service api-production\): invalid value: <hidden>$/m, kind);
+    assert.ok(!seen(r).includes("example.com"), `${kind} form is hidden`);
+  }
+});
+
+for (const flagName of ["--service", "--region", "--project"]) {
+  test(`AC-675-3: WHEN the last copy of ${flagName} has no value THEN it exits 1 before any gcloud call, naming the flag`, UNIX, () => {
+    const r = run(PUSH, goRepo(), ["--cloud-run", flagName, "a", flagName]);
+    assert.equal(r.status, 1, seen(r));
+    assert.deepEqual(r.calls, [], "no tool started");
+    assert.match(r.stderr, new RegExp(`${flagName} needs a value`));
+  });
+}
+
+test("AC-675-3: WHEN a repeated flag has a value in every copy THEN the run goes on", UNIX, () => {
+  const r = run(PUSH, goRepo(), ["--dry-run", "--cloud-run", "--project", "a", "--project", "b"]);
+  assert.equal(r.status, 0, seen(r));
+});
