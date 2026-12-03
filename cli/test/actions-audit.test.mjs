@@ -95,6 +95,18 @@ test("AC-1451-2: WHEN a fixture job checks out the PR head and reads a secret TH
   assert.match(guarded.stdout, /ci\.yml:13: pr-code-with-secrets: job test/);
 });
 
+test("AC-1451-2: WHEN a pull_request job's if: only looks main-only THEN pr-code-with-secrets is still reported", UNIX, () => {
+  const withIf = (guard) => SAFE.replace("  test:\n    runs-on:", `  test:\n    if: ${guard}\n    runs-on:`).replace("      - run: npm test", "      - run: npm test\n        env:\n          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}");
+  for (const guard of ["github.ref == 'refs/heads/main' == false", "github.ref != 'refs/heads/main'", "${{ !(github.ref == 'refs/heads/main') }}"]) {
+    const r = audit(fixture({ ".github/workflows/ci.yml": withIf(guard) }));
+    assert.equal(r.status, 1, `${guard}\n${r.stdout}${r.stderr}`);
+    assert.match(r.stdout, /ci\.yml:13: pr-code-with-secrets: job test/, guard);
+  }
+  // The exact comparison, bare or in ${{ }}, single or double quotes, keeps the job off pull requests.
+  for (const guard of ["github.ref == 'refs/heads/main'", '${{ github.ref == "refs/heads/main" }}'])
+    assert.doesNotMatch(audit(fixture({ ".github/workflows/ci.yml": withIf(guard) })).stdout, /pr-code-with-secrets/, guard);
+});
+
 test("AC-1451-3: WHEN a workflow has no top-level permissions: or grants more than contents: read THEN the audit reports token-permissions", UNIX, () => {
   const none = audit(fixture({ ".github/workflows/ci.yml": SAFE.replace("permissions:\n  contents: read\njobs:", "jobs:") }));
   assert.equal(none.status, 1, none.stdout + none.stderr);

@@ -34,7 +34,9 @@ const CLOUD_KEYS = [
 const SECRET_READ = /\bsecrets\s*\.\s*([A-Za-z_][\w-]*)|\bsecrets\s*\[\s*['"]([^'"]+)['"]\s*\]|\btoJSON\(\s*(secrets)\s*\)|^\s*(?:-\s+)?secrets:\s*(inherit)\b/gi;
 const PR_HEAD = /github\.event\.pull_request\.head\b|github\.head_ref\b|github\.event\.workflow_run\.head_(?:sha|branch)\b|refs\/pull\//;
 const PR_EVENTS = ["pull_request", "pull_request_target", "workflow_run"];
-const MAIN_IF = /github\.ref\s*==\s*['"]refs\/heads\/main['"]|github\.ref_name\s*==\s*['"]main['"]/;
+// The whole `if:` is exactly `github.ref == 'refs/heads/main'`, single or double quotes, once wrapped in `${{ }}` or
+// not. Any other operator, a negation or a second term fails closed: the job counts as not guarded.
+const MAIN_IF = /^github\.ref\s*==\s*(['"])refs\/heads\/main\1$/;
 const PINNED = /@[0-9a-f]{40}$/;
 const DIGEST = /@sha256:[0-9a-f]{64}$/;
 
@@ -85,8 +87,9 @@ function prCheckout(job, lines, events) {
  * branch, so there the guard proves nothing.
  */
 function mainGuard(job) {
-  const guard = field(job, "if")?.value ?? "";
-  return MAIN_IF.test(guard) && !/\|\||!(?!=)/.test(guard);
+  const guard = (field(job, "if")?.value ?? "").trim();
+  const inner = /^\$\{\{([\s\S]*)\}\}$/.exec(guard)?.[1] ?? guard;
+  return MAIN_IF.test(inner.trim());
 }
 
 /** Whether the job can run only from main: a main-only `if:`, or only push-to-main and schedule triggers. */
