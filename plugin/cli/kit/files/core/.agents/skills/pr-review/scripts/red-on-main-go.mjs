@@ -153,12 +153,15 @@ function hasUnclearName(code) {
   });
 }
 
-/** The row for a file's bytes, or null when it names no AC. IDs are only the literal bytes, never worked out. */
+/**
+ * The row for a file's bytes, or null. IDs are only the literal bytes, never worked out. An unclear name counts only in
+ * a file that holds `AC-<n>-<n>` or `AC_<n>_<n>` somewhere, so ordinary table-driven suites aren't flagged.
+ */
 function scan(data) {
   const text = data.toString("latin1");
   const ids = [...new Set(text.match(/AC-\d+-\d+/g))].join(", ") || "—";
   const { found, broken } = tokens(text);
-  if (hasUnclearName(found)) return { ids, reason: NOT_PLAIN };
+  if (/AC-\d+-\d+|AC_\d+_\d+/.test(text) && hasUnclearName(found)) return { ids, reason: NOT_PLAIN };
   if (ids !== "—") return { ids, reason: REASON };
   return broken ? { ids, reason: "Go file could not be parsed" } : null;
 }

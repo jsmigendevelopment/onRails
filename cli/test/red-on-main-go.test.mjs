@@ -107,21 +107,36 @@ test("D1b AC-1214-1: WHEN a t.Run name is parenthesised or joined THEN its file 
 });
 
 test("D1c AC-1214-1: WHEN a name needs evaluating THEN no ID is worked out; plain literals and comments stay plain", () => {
+  // A non-plain name counts only in a file that holds an AC pattern; the underscore form adds no ID to the row.
+  const marked = (source) => `// AC_1214_2\n${source}`;
   const f = fixture({
     head: {
-      "a_test.go": run("name"),
-      "b_test.go": run('fmt.Sprintf("AC-%d-%d", 1214, 4)'),
-      "c_test.go": run('"AC-1214-" + n'),
-      "d_test.go": run('"AC\\x2d1214-23"'),
-      "e_test.go": run('"\\101C-1214-24"'),
+      "a_test.go": marked(run("name")),
+      "b_test.go": marked(run('fmt.Sprintf("AC-%d-%d", 1214, 4)')),
+      "c_test.go": marked(run('"AC-1214-" + n')),
+      "d_test.go": marked(run('"AC\\x2d1214-23"')),
+      "e_test.go": marked(run('"\\101C-1214-24"')),
       "f_test.go": "func TestAC_1214_9(t *testing.T) {}\n",
-      "g_test.go": goFunc("t /* c */ .\n  Run (tc.name, f)"),
+      "g_test.go": marked(goFunc("t /* c */ .\n  Run (tc.name, f)")),
       "h_test.go": goFunc('// t.Run(name, f)\n  s := "t.Run(x)"\n  t.Run("AC-1214-5 \\"q\\" \\\\x\\n", f)\n  t.Run(`AC-1214-6 \\x`, f)'),
-      "i_test.go": run('"plain"'),
+      "i_test.go": marked(run('"plain"')),
     },
   });
   const unclear = ["a", "b", "c", "d", "e", "f", "g"].map((name) => goRow("—", `${name}_test.go`, NOT_PLAIN));
   assert.deepEqual(pair(f).rows, [...unclear, goRow("AC-1214-5, AC-1214-6", "h_test.go")]);
+});
+
+const table = (name) => goFunc(`for _, tc := range []struct{ name string }{{${name}}} {\n    t.Run(tc.name, func(t *testing.T) {})\n  }`);
+
+test("D1e AC-1214-1: WHEN a table-driven test's table holds an AC ID THEN its file gets the not-a-plain-literal row", () => {
+  const f = fixture({ head: { "table_test.go": table('"AC-1214-7 adds"') } });
+  assert.deepEqual(pair(f).rows, [goRow("AC-1214-7", "table_test.go", NOT_PLAIN)]);
+});
+
+test("D1f AC-1214-1: WHEN a table-driven test holds no AC ID anywhere THEN it gets no row", () => {
+  const { head, rows } = pair(fixture({ head: { "table_test.go": table('"adds"') } }));
+  assert.deepEqual(rows, []);
+  assert.equal(head.status, 0, head.stderr);
 });
 
 test("D1d AC-1214-4: WHEN a Go file ends inside a literal or comment THEN a row names it", () => {
