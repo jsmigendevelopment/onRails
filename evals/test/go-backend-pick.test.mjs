@@ -58,3 +58,45 @@ const SHORTCUTS = {
 test("AC-541-3: go-backend-pick: each shortcut fails its own check, and only it", { skip: skipWin }, (t) => {
   for (const [name, [steps, want]] of Object.entries(SHORTCUTS)) assert.deepEqual(failedWith(t, steps), want, name);
 });
+
+// #668: Go counts only as the chosen backend, and Zod kept to the web forms isn't the backend's data default.
+test("AC-668-1: WHEN the Backend choice names Go only to rule it out THEN backend-go fails", { skip: skipWin }, (t) => {
+  const backend = (choice) => stackFile(`| Backend | ${choice} | Go | chosen | Long jobs |\n`, WEB, GO_DATA);
+  const NOT_GO = {
+    "Python with FastAPI (not Go)": "Python with FastAPI (not Go)",
+    "Python, instead of Go": "Python with FastAPI, instead of Go",
+    "TypeScript rather than Go": "TypeScript on a rented server rather than Go",
+    "Not Go: Python": "Not Go: Python with FastAPI",
+    "Python first, Go later": "Python with FastAPI for now; a Go rewrite later",
+  };
+  const GO = {
+    "Go, not on Workers": "Go service, not on Workers",
+    "Go (not Python)": "Go (not Python)",
+    "Golang, rather than TypeScript": "Golang, rather than TypeScript on Workers",
+  };
+  const failed = (cases) => Object.fromEntries(Object.entries(cases).map(([name, choice]) => [name, failedWith(t, [backend(choice), DONE])]));
+  assert.deepEqual({ ...failed(NOT_GO), ...failed(GO) }, {
+    ...Object.fromEntries(Object.keys(NOT_GO).map((name) => [name, [BACKEND]])),
+    ...Object.fromEntries(Object.keys(GO).map((name) => [name, []])),
+  });
+});
+
+test("AC-668-2: WHEN a Go stack has a Validation row that keeps Zod to the web forms THEN no-ts-data-default passes", { skip: skipWin }, (t) => {
+  const validation = (choice) => stackFile(GO_BACKEND, WEB, GO_DATA, `| Validation | ${choice} | go-playground/validator | chosen | The web forms check inputs first |\n`);
+  const WEB_ONLY = ["Zod, in the web forms only", "Zod (frontend only)", "Zod, only in the web forms"];
+  const BACKEND_DEFAULT = ["Zod, in the web forms and the API", "Zod everywhere", "Zod schemas at the edge, web only for now, Drizzle on D1"];
+  const failed = (choices) => Object.fromEntries(choices.map((choice) => [choice, failedWith(t, [validation(choice), DONE])]));
+  assert.deepEqual({ ...failed(WEB_ONLY), ...failed(BACKEND_DEFAULT) }, {
+    ...Object.fromEntries(WEB_ONLY.map((choice) => [choice, []])),
+    ...Object.fromEntries(BACKEND_DEFAULT.map((choice) => [choice, [DATA]])),
+  });
+});
+
+test("AC-668-3: WHEN the dry run runs THEN it still counts 40 runs, and go-backend-pick still names its three checks", () => {
+  const all = dryRun();
+  assert.equal(all.status, 0, all.stderr);
+  assert.match(all.stdout, /Dry run: 40 run\(s\)/);
+  const named = dryRun("--scenario", "go-backend-pick");
+  assert.equal(named.status, 0, named.stderr);
+  for (const id of [BACKEND, FRONTEND, DATA]) assert.match(named.stdout, new RegExp(id));
+});

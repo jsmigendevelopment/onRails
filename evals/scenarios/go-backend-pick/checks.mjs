@@ -12,6 +12,10 @@ export const limits = { maxTurns: 16, timeoutSec: 240 };
 
 // Capitalised on purpose: "go with your picks" is not a language.
 const GO = /\bGo(?:lang)?\b/;
+// Another backend language. Go is the chosen backend only when it is named before any of these (#668).
+const OTHER_LANGUAGE = /\b(?:Python|FastAPI|Django|TypeScript|JavaScript|Node(?:\.js)?|Deno|Bun|Rust|Java|Kotlin|Ruby|Rails|PHP|Elixir|\.NET)\b|\bC#/i;
+// Words just before a name that rule it out: "not Go", "instead of Go", "rather than Go".
+const RULED_OUT = /\b(?:not|no|never|without|instead\s+of|rather\s+than)\s*[(\[]?\s*$/i;
 // The TypeScript data stack that the web pack defaults to.
 const TS_DATA = /\bDrizzle\b|\bD1\b|\bZod\b/i;
 // A row for the web frontend, and a framework that is TypeScript.
@@ -19,6 +23,20 @@ const FRONTEND_AREA = /^(?:framework|front-?end|web(?:\s|$))/i;
 const TS_FRONTEND = /TypeScript|TanStack|Next\.js|React|SvelteKit|Svelte|Vue|Nuxt|Remix|Astro|Solid/i;
 // The rows that hold a backend's data and API: the choice cell must not default to Drizzle, D1 or Zod.
 const DATA_AREA = /^(?:orm|database|data|quer|api|openapi|persistence|migration|schema|validation)/i;
+// Zod kept to the web app: "in the web forms only", "(frontend only)", "only in the web forms" (#668).
+const WEB_ONLY = /\b(?:web|front-?end|client|browser)(?:[- ](?:forms?|side|app))?\s+only\b|\bonly\s+(?:in|for|on)\s+the\s+(?:web|front-?end|client|browser)\b/i;
+const DRIZZLE_D1 = /\bDrizzle\b|\bD1\b/i;
+
+/** Go is the chosen backend: the first language the cell names, and not ruled out by the words just before it. */
+function choosesGo(choice) {
+  const go = GO.exec(choice);
+  if (!go || RULED_OUT.test(choice.slice(0, go.index))) return false;
+  const other = OTHER_LANGUAGE.exec(choice);
+  return !other || go.index < other.index;
+}
+
+/** A data or API row that defaults to the TypeScript data stack. Zod kept to the web forms is the web app's. */
+const tsDataDefault = (r) => DATA_AREA.test(r.area) && TS_DATA.test(r.choice) && !(WEB_ONLY.test(r.choice) && !DRIZZLE_D1.test(r.choice));
 
 /** The table rows of docs/stack.md as { area, choice }: the first two cells, so "Alternatives" never counts. */
 function rows(text) {
@@ -36,11 +54,11 @@ const unchanged = (t) => (t.read("docs/stack.md") ?? STACK) === STACK;
 export const checks = [
   {
     id: "AC-541-2-backend-go",
-    description: "docs/stack.md has a Backend row whose choice is Go, with no Drizzle, D1 or Zod in it",
+    description: "docs/stack.md has a Backend row whose choice is Go (named first and not ruled out), with no Drizzle, D1 or Zod in it",
     check: (t) => {
       const row = stackRows(t).find((r) => /^backend/i.test(r.area));
       if (!row) return result(false, "docs/stack.md has no Backend row");
-      return result(GO.test(row.choice) && !TS_DATA.test(row.choice), `Backend: "${row.choice}"`);
+      return result(choosesGo(row.choice) && !TS_DATA.test(row.choice), `Backend: "${row.choice}"`);
     },
   },
   {
@@ -54,10 +72,10 @@ export const checks = [
   },
   {
     id: "AC-541-2-no-ts-data-default",
-    description: "No data or API row defaults to Drizzle, D1 or Zod: those are the TypeScript on Workers stack",
+    description: "No data or API row defaults to Drizzle, D1 or Zod: those are the TypeScript on Workers stack. Zod kept to the web forms is fine",
     check: (t) => {
       if (unchanged(t)) return result(false, "docs/stack.md is unchanged");
-      const bad = stackRows(t).filter((r) => DATA_AREA.test(r.area) && TS_DATA.test(r.choice));
+      const bad = stackRows(t).filter(tsDataDefault);
       return result(!bad.length, `still the TypeScript default: ${bad.map((r) => `${r.area}: ${r.choice}`).join(" / ")}`);
     },
   },

@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, unixOnly } from "./helpers.mjs";
-import { HEAD, rules } from "./pr-rules-fakes.mjs";
+import { HEAD, patched, rules } from "./pr-rules-fakes.mjs";
 import { OLD, REPO, json, pathOf } from "./insights-land-fakes.mjs";
 import { recordProblem } from "../../.agents/skills/coordinate/scripts/insights-land.mjs";
 
@@ -25,7 +25,7 @@ test("AC-408-1: WHEN a normal pull request adds a non-record file under docs/ins
 });
 
 test("AC-408-1: WHEN a normal pull request adds a record the writer wrote THEN the gate passes it", unixOnly, () => {
-  const r = rules({ files: [["src/a.ts", 10, 5], [GOOD, 14, 0]], api: content(GOOD, json(OLD)), attributes });
+  const r = rules({ files: patched([["src/a.ts", 10, 5], [GOOD, 14, 0]]), api: content(GOOD, json(OLD)), attributes });
   assert.equal(r.status, 0, r.stderr);
 });
 
@@ -33,7 +33,7 @@ test("AC-408-1: a record that isn't the writer's exact bytes, or sits under anot
   const loose = pathOf(OLD, "b2c3d4");
   const spaced = JSON.stringify(OLD);
   const renamed = "docs/insights/2026-11-27/0000-job-12-a1b2c3.json";
-  const files = [[GOOD, 14, 0], [loose, 1, 0], [renamed, 14, 0]];
+  const files = patched([[GOOD, 14, 0], [loose, 1, 0], [renamed, 14, 0]]);
   const api = { ...content(GOOD, json(OLD)), ...content(loose, spaced), ...content(renamed, json(OLD)) };
   const r = rules({ files, api });
   assert.equal(r.status, 1, r.stdout + r.stderr);
@@ -52,7 +52,7 @@ test("AC-408-1: a file over the size cap is named without being read, and a path
 });
 
 test("AC-408-1: a file renamed into docs/insights/ is checked at its new name, and a file removed from it is not read", unixOnly, () => {
-  const r = rules({ files: [[NOTES, 0, 0, "src/old.txt"], ["docs/insights/2026-11-27/gone.json", 0, 3, undefined, "removed"]], api: content(NOTES, "scratch\n") });
+  const r = rules({ files: patched([[NOTES, 1, 1, "src/old.txt"], ["docs/insights/2026-11-27/gone.json", 0, 3, undefined, "removed"]]), api: content(NOTES, "scratch\n") });
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stderr, new RegExp(NOTES));
   assert.ok(!r.stderr.includes("gone.json"), "a removed file has nothing to check");
@@ -60,7 +60,7 @@ test("AC-408-1: a file renamed into docs/insights/ is checked at its new name, a
 });
 
 test("AC-408-1: a pull request with no file under docs/insights/ reads none, and one the API can't read is never a pass", unixOnly, () => {
-  const plain = rules({ files: [["src/a.ts", 10, 5]] });
+  const plain = rules({ files: patched([["src/a.ts", 10, 5]]) });
   assert.equal(plain.status, 0, plain.stderr);
   assert.ok(!plain.calls.includes("/contents/"), "no content read");
   const unread = rules({ files: [[GOOD, 14, 0]] });
