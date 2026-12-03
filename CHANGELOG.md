@@ -4,10 +4,6 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
-### Changed
-
-- `issues` plans each step to 700 changed lines or fewer, and `check-issue-size.mjs` and `check-plan.mjs` warn on an estimate over 700 and under 1,000. Exit codes and the 1,000 cap are unchanged (#1497)
-
 ### Added
 
 - An issue's `## Decisions` section lists each choice it needs as `- <the decision> · source: <source>`. `check-issue-readiness.mjs` fails an `open` decision, one with no source, and a source that isn't `docs/<path>`, `library:<path>` or `dossier:docs/research/<file>.md`, and names each; a `docs/` or `dossier:` file must exist in the checkout. An issue with no section passes as before. The slice template has the section, the consistency check reports a planning issue that names a choice without one, and a research dossier ends with the line to paste (#1507)
@@ -20,6 +16,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 - The board keeps every ask by its ask ID, so two asks on one issue both show, and an ask clears only on `event decision id=` or `event resolved id=` naming it; a decision without the ID, a merge, a removed label or a closed issue or pull request now leaves it open with a discrepancy line, and an ask with no ID shows as "legacy, ambiguous" (#1438)
 - `pr-rules.mjs` fails a pull request, in every lane, for a changed text file whose patch it can't read, and names the file; before, it only put it in the risky lane. Patches GitHub leaves out for size fail too. A removed file with no patch stays in the risky lane. An added file with no lines and no patch passes when it is binary media (an image, font or PDF), goes to the risky lane when it is empty or another binary, and otherwise fails; binary means NUL bytes or a `binary` attribute at the merge base (#1480)
+- `issues` plans each step to 700 changed lines or fewer, and `check-issue-size.mjs` and `check-plan.mjs` warn on an estimate over 700 and under 1,000. Exit codes and the 1,000 cap are unchanged (#1497)
 
 ### Fixed
 
