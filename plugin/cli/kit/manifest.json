@@ -1,7 +1,7 @@
 {
   "kitVersion": "0.8.0",
   "core": {
-    "AGENTS.md": "3625b618a1daab3b1f948258c1979cfb60ec3388e93f5fdbb80ef4cb3fb5f511",
+    "AGENTS.md": "420b9d324ed89ca21d895cfaeec38c475d994d878603e393f3b8ff4c6f5e9158",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
     ".agents/skills/a11y/SKILL.md": "82e2839f247c52c89165cd90ac9239d90f441b32e6b337783dc8919b9853e15d",
     ".agents/skills/afk/SKILL.md": "7d6488e53b6eaea44d660ffe6fe7fdda5b377f6e3613488e5c315df18ab258d6",
@@ -155,6 +155,7 @@
     ".agents/skills/name/scripts/required-checks.mjs": "5df7cc86fcad4803e6e7a91aacc82b88c5486d52036e5802ce6316a742370644",
     ".agents/skills/name/scripts/setup-github.mjs": "bb2b070171b44fe2997b05a9248ebec232ae7bdce29f55ba534eb47905af12cb",
     ".agents/skills/name/scripts/workflow-read.mjs": "b029a77c24a31949fea7d6ae4d5d54d654e7374799b55d82545b959aa9799895",
+    ".agents/skills/new/SKILL.md": "46de1a5bce7923c1d5ee8da4fd51529c61d98e6f1a005e82c0feaafd059f2bc9",
     ".agents/skills/pr-review/SKILL.md": "2215b96000b2495ae318a06a840e781e392c72a22ecc68bf86b18a4f59d1d5bf",
     ".agents/skills/pr-review/scripts/check-review.mjs": "4c0188eaeb6bcb895211d71c9050095ae3e71a38ec635d3b86877d51670f623c",
     ".agents/skills/pr-review/scripts/red-on-main-plan.mjs": "4d445d97d225e2e35ef54ef133620d54505251f033c0da32eb3375e44aabf97c",
@@ -425,6 +426,7 @@
     ".claude/skills/name/scripts/required-checks.mjs": "5df7cc86fcad4803e6e7a91aacc82b88c5486d52036e5802ce6316a742370644",
     ".claude/skills/name/scripts/setup-github.mjs": "bb2b070171b44fe2997b05a9248ebec232ae7bdce29f55ba534eb47905af12cb",
     ".claude/skills/name/scripts/workflow-read.mjs": "b029a77c24a31949fea7d6ae4d5d54d654e7374799b55d82545b959aa9799895",
+    ".claude/skills/new/SKILL.md": "46de1a5bce7923c1d5ee8da4fd51529c61d98e6f1a005e82c0feaafd059f2bc9",
     ".claude/skills/pr-review/SKILL.md": "2215b96000b2495ae318a06a840e781e392c72a22ecc68bf86b18a4f59d1d5bf",
     ".claude/skills/pr-review/scripts/check-review.mjs": "4c0188eaeb6bcb895211d71c9050095ae3e71a38ec635d3b86877d51670f623c",
     ".claude/skills/pr-review/scripts/red-on-main-plan.mjs": "4d445d97d225e2e35ef54ef133620d54505251f033c0da32eb3375e44aabf97c",
