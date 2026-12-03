@@ -86,6 +86,30 @@ test("AC-1135-3: WHEN the snapshot's destination is a directory or a link THEN i
   }
 });
 
+test("AC-1383-1: WHEN [board] dir is a folder inside the checkout whose name starts with `..` THEN a render that writes refuses it with exit 2 and writes nothing", () => {
+  const s = setup();
+  profile(s, join(s.checkout, "..boards"));
+  const r = run(s, ["render", ...lists(s)]);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /inside the checkout/);
+  assert.deepEqual(readdirSync(s.checkout).filter((f) => f !== ".git"), [], "nothing was written into the checkout");
+});
+
+test("AC-1383-2: WHEN the snapshot's destination is a link to a file outside the checkout THEN it is skipped with a note on stderr, link and target untouched, rows print with exit 0", () => {
+  const s = setup();
+  mkdirSync(s.boards, { recursive: true });
+  const outside = join(tmp("onrails-out-"), "elsewhere.json");
+  writeFileSync(outside, "keep\n");
+  const target = join(s.boards, "app.github.json");
+  symlinkSync(outside, target);
+  const r = run(s, ["rows", ...lists(s)]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /skipped the GitHub snapshot/);
+  assert.match(r.stdout, /issues\/4\b/);
+  assert.equal(readFileSync(outside, "utf8"), "keep\n", "the link's target is untouched");
+  assert.equal(lstatSync(target).isSymbolicLink(), true, "the link is still a link");
+});
+
 test("AC-1135-4: WHEN a fetched list is invalid JSON or missing THEN the last snapshot is used and the rows are never cleared", () => {
   const s = setup();
   assert.equal(run(s, ["rows", ...lists(s)]).status, 0);
