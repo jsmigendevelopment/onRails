@@ -10,6 +10,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `research-path.mjs` refuses a private library checkout whose `remote.pushDefault` or any `branch.<name>.pushRemote` names a remote other than `origin`, with the generic setup step, and the library capture steps push with an explicit `git push origin <branch>` (#1322)
 - `push-secrets.mjs` hides two more forms of a plain variable's value in echoed tool output (Python repr of a value holding both quote kinds, and a control character as `\x01`, `\u0001`, `^A` or `\^A`), and refuses a repeated `--service`, `--region` or `--project` whose last copy has no value (#675)
 - `latest.mjs line` reads its arguments once, so a root folder named like an option (`--issues`, `--prs`, `--report-unavailable`) in any argument order no longer hides `--report-unavailable`; `plan` reads the same options as before (#1173).
 - The one-brief-one-job copy test compares raw bytes, so a copy that differs only in an invalid UTF-8 byte fails it (#1206)
