@@ -5,9 +5,9 @@
 // file's process, so a file that never imports helpers.mjs, and code that spawns while a file loads, run with the
 // safe PATH too. `--require`, not `--import`: Node 22's runner skips `--import` in its own process, and that process
 // makes the run's one copy of node. helpers.mjs imports this file, so a test file run alone gets it as well.
-import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { accessSync, constants, copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { findCommand } from "../src/system.mjs";
 
 /** Matches every casing of the PATH key (PATH, Path, path). */
@@ -57,6 +57,53 @@ export function checkPath(env, cwd) {
   return env;
 }
 
+/** Names the folder of a child's fake gh, in the child's env. safeEnv() sets it (#1479). */
+export const GH_FAKE = "ONRAILS_TEST_FAKE_GH";
+
+// command-for.mjs skips a gh that is in the child's working folder, as written or by real path.
+function holds(cwd, fakeDir) {
+  const top = realpathSync(cwd);
+  if (dirname(top) === top) return false;
+  return [resolve(fakeDir), realpathSync(fakeDir), realpathSync(join(fakeDir, "gh"))].some((path) => {
+    const rel = relative(top, path);
+    return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+  });
+}
+
+/**
+ * For an env with a fake gh: throws if the first PATH entry that can supply a gh isn't the fake's folder, or if cwd, the
+ * child's working folder, holds the fake. Either way a script under test would start another gh, such as the real one
+ * (#1468, #1479). A relative entry can supply one from whatever folder the child runs in. Returns env.
+ */
+export function checkFakeGh(env, cwd) {
+  const fakeDir = env[GH_FAKE];
+  if (!fakeDir) return env;
+  const real = existsSync(fakeDir) ? realpathSync(fakeDir) : fakeDir;
+  for (const [key, value] of Object.entries(env)) {
+    if (!PATH_KEY.test(key) || typeof value !== "string") continue;
+    const first = value.split(delimiter).find((entry) => !isAbsolute(entry) || existsSync(join(entry, "gh")));
+    if (first === undefined) continue;
+    if (!isAbsolute(first) || realpathSync(first) !== real) throw new Error(`${JSON.stringify(first)} on the child's ${key} is ahead of the fake gh`);
+    if (cwd !== undefined && holds(cwd, first)) throw new Error(`the child's working folder ${cwd} holds the fake gh in ${first}, which would be skipped`);
+  }
+  return env;
+}
+
+// A fake gh the parent put on this process's PATH stays on it, or the process would start the machine's own (#1479).
+function parentsFake() {
+  const dir = process.env[GH_FAKE];
+  const listed = Object.entries(process.env).some(([key, value]) => PATH_KEY.test(key) && value.split(delimiter).some((entry) => isAbsolute(entry) && resolve(entry) === dir));
+  if (!dir || !listed) return [];
+  const file = join(dir, "gh");
+  try {
+    accessSync(file, constants.X_OK);
+    if (statSync(file).isFile()) return [dir];
+  } catch {
+    // Missing or not executable: lost, as below.
+  }
+  throw new Error(`this test's fake gh is lost: ${dir} is on the PATH but holds no gh that can run`);
+}
+
 // A new copy of node, with npm and npx next to it, removed when this process exits. npm's own scripts are found on
 // the shell's PATH, so their `#!/usr/bin/env node` starts the copy (#182's real runs start npm). Never a folder of
 // them: claude can sit there too.
@@ -91,7 +138,7 @@ export function safePath(...dirs) {
 // This process's own PATH is safe too, so code it runs in-process (doctor's probes) and a child that inherits the env
 // never find the real tools. A throw here ends the process before any `after()` runs; the `exit` handler copyNode()
 // set still runs then, and removes the copy (#197, AC-197-2).
-const path = safePath();
+const path = safePath(...parentsFake());
 for (const name of Object.keys(process.env).filter((key) => PATH_KEY.test(key))) delete process.env[name];
 process.env.PATH = path;
 process.env[SHARED] = ownNode;
