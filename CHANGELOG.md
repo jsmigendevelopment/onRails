@@ -6,6 +6,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- Coordinator lanes that wait on each other get a nudge: `coordinate/scripts/waits.mjs` reads the new `Waiting ·` records on the coordination issue (`[lanes] coordination_issue`) and prints one nudge per wait cycle, long wait on an idle lane or idle lane with a claim. The loop's brief says to stay awake with a self-paced loop while it holds work (#1434)
 - `coordinate/scripts/fix-round-charge.mjs` is a pure helper that decides how many review rounds a failing gate run costs from main's and the head's complete failure lists (counted as a multiset, signatures included): one round for any failure head has more often than main, zero with a repair link when head's failures are a sub-multiset of main's, zero and `inconclusive` when a list isn't complete or a signature or SHA is missing. Nothing calls it yet (#1258)
 
 ### Fixed
