@@ -4,6 +4,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- `/back`'s loop check counts a running coordinator session as a running loop: `back/scripts/loop-status.mjs --sessions <absolute path>` prints `running`, or `unknown` for an unreadable or malformed list or one with no coordinator. On Full `/back` still starts the loop on `unknown` and says it could not list sessions, and every command gets the list's absolute path (#1134)
+
 ## [0.8.0] - 2026-12-02
 
 ### Added
@@ -21,7 +25,6 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
-- `/back`'s loop check counts a running coordinator session as a running loop: `back/scripts/loop-status.mjs --sessions <absolute path>` prints `running`, or `unknown` for an unreadable or malformed list or one with no coordinator. On Full `/back` still starts the loop on `unknown` and says it could not list sessions, and every command gets the list's absolute path (#1134)
 - `check-spec.mjs` refuses a `bar` figure whose bars use more than one unit, naming the units, and the sample `build-times` chart now keeps one unit (#1159)
 - The session-start hook says "defaults to confirm" only when `docs/profile.toml` sets `[defaults]`; a profile with only `[identity]` gets just the profile line (#1144)
 - The "no approvals on Full" check now also catches a bare "Ask before …", "ask first before …", "check with a person" and a wait for the person's answer, and three skill lines it found now say "Below Full" (#1138).
