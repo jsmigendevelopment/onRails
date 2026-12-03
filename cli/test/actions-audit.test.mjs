@@ -179,6 +179,17 @@ test("AC-1451-1: WHEN an anchor, alias or tag sits inside a flow value THEN the 
   }
 });
 
+test("AC-1451-1: WHEN a key uses the explicit ? form THEN the audit exits 2, never losing the key", UNIX, () => {
+  for (const on of ["on: {? pull_request_target: null}\n", "on: {? pull_request_target : null}\n"]) {
+    const r = audit(fixture({ ".github/workflows/ci.yml": SAFE.replace(ON_BLOCK, on) }));
+    assert.equal(r.status, 2, `${on}${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /ci\.yml:2: can't parse: an explicit key \(\? or :\)/, on);
+  }
+  const step = audit(fixture({ ".github/workflows/ci.yml": SAFE.replace("      - run: npm test", "      - ? uses\n        : actions/checkout@v4") }));
+  assert.equal(step.status, 2, step.stdout + step.stderr);
+  assert.match(step.stderr, /ci\.yml:13: can't parse: an explicit key \(\? or :\)/);
+});
+
 test("AC-1451-5: WHEN a quoted run: value holds an escaped quote or a # THEN the secret read is still seen, and a quote that runs past its line exits 2", UNIX, () => {
   for (const run of [
     '      - run: "echo \\"x # ${{ secrets.AWS_SECRET_ACCESS_KEY }}"',

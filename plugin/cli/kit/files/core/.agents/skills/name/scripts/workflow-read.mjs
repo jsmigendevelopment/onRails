@@ -46,6 +46,7 @@ function stripComment(text, n) {
 function refuseUnsafe(n, text) {
   if (/^[&*!]/.test(text) || /(?:^|\s)[&*][\w-]+\s*$/.test(text)) throw new ParseError(n, "an anchor, alias or tag");
   if (/^<<\s*:/.test(text)) throw new ParseError(n, "a merge key (<<)");
+  if (/^[?:](?:\s|$)/.test(text)) throw new ParseError(n, "an explicit key (? or :)");
 }
 
 /**
@@ -149,6 +150,7 @@ export function flow(value, line) {
   if (!closes || /[[\]{}]/.test(inner)) throw new ParseError(line, "a nested or unclosed flow value");
   const element = (text) => {
     if (/^[&*!]/.test(text)) throw new ParseError(line, "an anchor, alias or tag");
+    if (/^[?:](?:\s|$)/.test(text)) throw new ParseError(line, "an explicit key (? or :)");
     return unquote(text);
   };
   const parts = inner.split(",").map((s) => s.trim()).filter(Boolean);
