@@ -301,3 +301,43 @@ test("AC-400-1: WHEN the estimate says lines changed THEN it reads as the number
   assert.deepEqual(checkSizes([issue(7, "about 300 lines changed · cli/src")]), []);
   assert.match(checkSizes([issue(12, "1,500 lines changed", "Big step")])[0], /^#12 Big step: the estimate is 1,500 lines, 1,000 or more\./);
 });
+
+const over = (n, title, estimate) =>
+  `warn:  #${n} ${title}: the estimate is ${estimate} lines, over the 700 target. Cut it to 700 or fewer to leave room under the 1,000 cap.`;
+const warned = (stdout) => stdout.split("\n").filter((line) => line.startsWith("warn:"));
+
+test("AC-1497-1: WHEN an issue's estimate is 701 to 999 lines THEN the check exits 0 and prints one warning naming it and the 700 target", () => {
+  for (const [size, estimate] of [["701 lines", "701"], ["999 lines", "999"], ["about 600-800 lines", "800"]]) {
+    const r = run([], JSON.stringify([issue(7, "about 150 lines"), issue(12, `${size} · cli/test`, "Big step")]));
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(warned(r.stdout), [over(12, "Big step", estimate)], size);
+  }
+});
+
+test("AC-1497-2: WHEN the estimate is 700 or less, or a stated exception or split THEN no warning prints", () => {
+  for (const size of ["700 lines", "about 400 lines", "600-700 lines", "800 lines · exception: a mechanical rename", "800 lines · split into #7"]) {
+    const parent = { ...issue(12, size, "Big step"), labels: [] };
+    const r = run([], JSON.stringify([issue(7, "about 150 lines"), parent]));
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(warned(r.stdout), [], size);
+  }
+});
+
+test("AC-1497-2: WHEN the check fails an estimate THEN it fails as before with no warning", () => {
+  // Its own body: the template already has a Modules line, and only the first one is read.
+  const core = { ...issue(12, "600 lines", "Core step"), body: "Modules: cli/src\nSize: 600 lines\n" };
+  for (const [failing, message] of [
+    [issue(12, "1,000 lines", "Big step"), /the estimate is 1,000 lines, 1,000 or more\./],
+    [issue(12, "about 600-800", "Big step"), /can't read this estimate/],
+    [core, /the estimate is 600 lines, 500 or more for a loop-core issue/],
+  ]) {
+    const r = run([], JSON.stringify([failing]));
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, message);
+    assert.deepEqual(warned(r.stdout), []);
+  }
+});
+
+test("AC-1497-4: WHEN issues/SKILL.md is read THEN it says to plan steps to 700 lines, with 1,000 as the hard cap", () => {
+  assert.match(skill, /Plan each step to 700 changed lines or fewer: 1,000 is the hard cap/);
+});

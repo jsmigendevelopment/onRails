@@ -3,6 +3,7 @@
 // first with --dry-run, shows the result, and runs it for real only after the person says yes.
 //   node .agents/skills/name/scripts/setup-github.mjs --dry-run [--plan free|team|enterprise]
 //   node .agents/skills/name/scripts/setup-github.mjs [--plan free|team|enterprise]
+//   node .agents/skills/name/scripts/setup-github.mjs --actions   on ci = "actions" only: audit, then print steps (#1451)
 // Needs the GitHub CLI (`gh`) signed in as a repo admin. Run it again any time: it skips what's done.
 // The plan comes from --plan, else `github_plan` in docs/profile.toml or ~/.onrails/profile.toml
 // (~/.ai-dev-workflow/, its name before the rename, works too),
@@ -30,6 +31,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { printActionsSteps } from "./actions-steps.mjs";
 import { commandFor } from "./command-for.mjs";
 import { LOCAL_CHECK, PROBE_CHECK, localChecks, requiredChecks } from "./required-checks.mjs";
 
@@ -62,6 +64,18 @@ function repoRoot() {
   } catch {
     return ".";
   }
+}
+
+// --actions (#1451): on ci = "actions" only, actions-audit.mjs and the person's steps. It reads files and the git
+// remote, never calls gh and changes no setting, so it runs before the plan and the repo are looked up.
+if (args.includes("--actions")) {
+  let origin = "";
+  try {
+    origin = git(["remote", "get-url", "origin"]);
+  } catch {
+    origin = ""; // no origin remote: the CODEOWNERS step names <your-login>
+  }
+  process.exit(printActionsSteps(repoRoot(), origin));
 }
 
 // --- Which plan? --plan, then the profile, then ask. ---

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { main, probe } from "../src/preflight.mjs";
 import { tempFolders } from "../src/preflight-layout.mjs";
 import { commandFor, isRead, markRead } from "../src/preflight-sys.mjs";
-import { logger, put } from "./helpers.mjs";
+import { fake as standIn, logger, put } from "./helpers.mjs";
 import { fakeSys, gitRepo, HEALTHY, pathWith, PLAYWRIGHT, project, runScript, sh, status, temp } from "./preflight-fakes.mjs";
 
 const posixOnly = { skip: process.platform === "win32" ? "the fakes are POSIX shell scripts and symlinks" : false };
@@ -72,7 +72,8 @@ test("AC-169-5: a .git file counts only when the folder it names points back at 
 test("AC-169-3, AC-182-4: WHEN PATH has entries that aren't full paths THEN preflight, run from the repo, starts every command by a full path it found", posixOnly, () => {
   const mark = join(temp("onrails-read-mark-"), "ran");
   const fake = `#!/bin/sh\necho x > '${mark}'\nexit 1\n`;
-  const dir = gitRepo("", { git: fake, "tools/git": fake, gh: fake, npm: fake });
+  const dir = gitRepo("", { git: fake, "tools/git": fake, npm: fake });
+  standIn(dir, "gh", fake, { decoy: true });
   for (const name of ["git", "tools/git", "gh", "npm"]) chmodSync(join(dir, name), 0o755);
   const bin = pathWith("git");
   // runScript starts it from the repo, so a relative entry is the repo (#182). Once the repo is read, PATH is no

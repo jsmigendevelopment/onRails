@@ -2,8 +2,8 @@
 // or a broken git could have written is never read for a signal, and no symlink is followed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, chownSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { chmodSync, chownSync, lstatSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
 import { put, tmp } from "./helpers.mjs";
 import { homeRegistry, untrusted, update } from "../src/procs-store.mjs";
 import { NOW, fakeSys, inRepo, run, signals, stamp, startDev } from "./procs-fake.mjs";
@@ -75,7 +75,14 @@ test("AC-156-4: WHEN git ls-files fails, or the registry isn't owned by the user
   if (process.platform === "win32") return t.skip("Windows has no POSIX owner or mode");
   const cases = {
     "git ls-files fails": () => { const sys = fakeSys({ procs: { 4000: {} }, git: inRepo(null) }); return [sys, join(sys.cwd, ".onrails", "procs.json")]; },
-    "another user owns it": () => { const sys = fakeSys({ procs: { 4000: {} } }); sys.uid += 1; return [sys, join(sys.home, ".onrails", "procs.json")]; },
+    // The folders above the home show as root's, as /tmp's do: under a TMPDIR of this user's own (the gate's), the
+    // walk would name that folder first, not the home folder this case is about (#1523).
+    "another user owns it": () => {
+      const home = tmp("procs-home-"), real = realpathSync(home);
+      const sys = fakeSys({ procs: { 4000: {} }, home, lstat: (p) => Object.assign(lstatSync(p), real.startsWith(p + sep) || p === sep ? { uid: 0 } : {}) });
+      sys.uid += 1;
+      return [sys, join(sys.home, ".onrails", "procs.json")];
+    },
     "group-writable": () => { const sys = fakeSys({ procs: { 4000: {} } }); return [sys, join(sys.home, ".onrails", "procs.json"), 0o620]; },
     "world-writable": () => { const sys = fakeSys({ procs: { 4000: {} } }); return [sys, join(sys.home, ".onrails", "procs.json"), 0o602]; },
   };
@@ -89,6 +96,18 @@ test("AC-156-4: WHEN git ls-files fails, or the registry isn't owned by the user
     assert.deepEqual(signals(sys), [], name);
     assert.ok(sys.live.has(4000), name);
   }
+});
+
+test("AC-1523-3: WHEN AC-156-4's registry is group-writable under a TMPDIR of this user's own THEN it is still refused", posix, async () => {
+  const home = join(tmp("procs-above-"), "home"); // its parent is this user's, as under the gate's TMPDIR
+  mkdirSync(home, { mode: 0o700 });
+  const sys = fakeSys({ procs: { 4000: {} }, home });
+  const path = join(sys.home, ".onrails", "procs.json");
+  const { listed, codes } = await tryAll(sys, path, 0o620);
+  assert.equal(listed, skippedFor(path, "600"));
+  assert.deepEqual(codes, [1, 1], "the reaper and the watcher refuse it");
+  assert.deepEqual(signals(sys), []);
+  assert.ok(sys.live.has(4000));
 });
 
 test("AC-156-4: an entry in procs-index.json is read only when it is the registry of a git repo the user owns", async () => {
