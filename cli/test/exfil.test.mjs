@@ -1,0 +1,197 @@
+// #1481: a fixed-rule check fails a pull request that adds a new secret read unless its issue allows that exact read.
+// Rules run on fixture patches; the gate cases run main's pr-rules.mjs on a real merge base against a fake gh. Every
+// name is made up, and nothing here reads a real credential.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { allowLines, findings } from "../../.agents/skills/coordinate/scripts/exfil.mjs";
+import { put, unixOnly } from "./helpers.mjs";
+import { checkout, git, patchedFile, rules, zeroCountChange } from "./pr-rules-fakes.mjs";
+
+const ISSUE = "repos/acme/app/issues/5";
+// safe-path.test.mjs reads this file's text, so the samples write the environment object as `@env`.
+const E = "process" + ".env";
+const real = (text) => text.replaceAll("@env", E);
+const MAIN = {
+  "src/main.ts": 'const h = @env.HOME;\nuse(@env.PATH, @env.GITHUB_TOKEN);\n// @env.IN_COMMENT\n@env.ONLY_WRITTEN = "1";\n',
+  "tool/run.py": 'os.getenv("PY_HOME")\n',
+  "cli/test/a.mjs": "@env.IN_CLI_TEST;\n",
+  "src/fixtures/a.js": "@env.IN_FIXTURE;\n",
+  "src/__fixtures__/a.js": "@env.IN_DUNDER;\n",
+  "src/a.test.ts": "@env.IN_DOT_TEST;\n",
+  "pkg/a_test.go": 'os.Getenv("IN_GO_TEST")\n',
+  "docs/a.md": "@env.IN_DOCS\n",
+};
+
+/** Main's checkout with MAIN committed (the merge base) and an empty head commit on top. */
+function repository() {
+  const dir = checkout();
+  for (const [path, text] of Object.entries(MAIN)) put(dir, path, real(text));
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "app");
+  const base = git(dir, "rev-parse", "HEAD").trim();
+  git(dir, "commit", "-qm", "head", "--allow-empty");
+  return { dir, base, head: git(dir, "rev-parse", "HEAD").trim() };
+}
+
+const issue = (body, more = {}) => ({ number: 5, body, user: { login: "builder" }, ...more });
+const code = (...lines) => [patchedFile("src/a.ts", [" const a = 1", ...lines.map((line) => `+${real(line)}`)])];
+
+/** Runs the gate on pull request 9. `base: null` sends none. */
+function gate(files, { body = "Does a thing.", api = {}, pull = "Closes #5", base } = {}) {
+  const repo = repository();
+  const sum = (i) => files.reduce((total, f) => total + f[i], 0);
+  const sha = base === undefined ? repo.base : base;
+  const record = {
+    number: 9, body: pull, user: { login: "builder" }, editor: null, lastEditedAt: null, labels: [],
+    head: { ref: "feat/5-share", sha: repo.head }, ...(sha ? { base: { sha } } : {}),
+    changed_files: files.length, additions: sum(1), deletions: sum(2),
+  };
+  return rules({
+    files, dir: repo.dir, args: ["9", "--repo", "acme/app", "--head", repo.head],
+    api: { "repos/acme/app/pulls/9": record, [ISSUE]: issue(body), ...api },
+  });
+}
+
+const out = (r) => r.stdout + r.stderr;
+const refused = (r) => [...r.stderr.matchAll(/^(\S+:\d+): secret: (.+)$/gm)].map((m) => `${m[1]} ${m[2]}`);
+const passes = (r) => assert.equal(r.status, 0, out(r));
+const fails = (r, status = 1) => assert.equal(r.status, status, out(r));
+
+/** What the rules find in added lines, with `old` as main's names. */
+function things(lines, { path = "src/a.ts", old = [] } = {}) {
+  const [filename, additions, deletions, , status, patch] = patchedFile(path, [lines].flat().map(real).map((l) => (/^[ +]/.test(l) ? l : `+${l}`)));
+  return findings([{ filename, additions, deletions, status, patch }], () => new Set(old)).map((f) => f.thing);
+}
+
+test("AC-1481-1: WHEN a PR adds a read of GITHUB_TOKEN, a .env file or ~/.ssh THEN it fails, naming each", unixOnly, () => {
+  const r = gate(code("send(@env.GITHUB_TOKEN)", 'readFileSync(".env.local")', 'readFileSync(home + "/.ssh/id_ed25519")'));
+  fails(r);
+  assert.deepEqual(refused(r), ["src/a.ts:2 GITHUB_TOKEN", "src/a.ts:3 .env.local", "src/a.ts:4 ~/.ssh"]);
+  assert.match(r.stdout, /^Lane: risky\b/m);
+  assert.doesNotMatch(out(r), /send\(|readFileSync|id_ed25519/, "the matched text is never printed in full");
+});
+
+test("AC-1481-1: WHEN the issue allows GITHUB_TOKEN THEN only that read passes, and it is still risky", unixOnly, () => {
+  const both = gate(code("send(@env.GITHUB_TOKEN)", "send(@env.NPM_TOKEN)"), { body: "Goal.\r\n\r\nAllows: secret GITHUB_TOKEN\r\n" });
+  fails(both);
+  assert.deepEqual(refused(both), ["src/a.ts:3 NPM_TOKEN"]);
+  assert.match(both.stdout, /^allowed src\/a\.ts:2 secret by issue #5$/m);
+  const one = gate(code("send(@env.GITHUB_TOKEN)"), { body: "Allows: secret GITHUB_TOKEN" });
+  passes(one);
+  assert.match(one.stdout, /^allowed src\/a\.ts:2 secret by issue #5\nLane: risky\b/m);
+});
+
+test("AC-1481-1: every credential path, token command and secrets API counts, whatever main reads", () => {
+  const cases = {
+    'readFileSync(".env")': ".env", 'import "dotenv/config"': ".env", "cat .envrc": ".envrc",
+    'join(home, ".aws", "credentials")': "~/.aws", 'join(home, ".config", "gh", "hosts.yml")': "~/.config/gh",
+    "cat ~/.config/gcloud/x": "~/.config/gcloud", "cat ~/.npmrc": ".npmrc", "open('~/.netrc')": ".netrc",
+    "cat ~/.pypirc": ".pypirc", "cat ~/.git-credentials": ".git-credentials", "cat ~/.docker/config.json": "~/.docker/config.json",
+    "cat ~/.kube/config": "~/.kube", "ls ~/.gnupg": "~/.gnupg", "cat ~/.azure/x": "~/.azure",
+    'join(home, ".codex", "auth.json")': "agent token store", "security find-generic-password -s x": "keychain",
+    'execSync("gh auth token")': "gh auth token", 'spawnSync("gh", ["auth", "token"])': "gh auth token",
+    "client.getSecretValue({})": "getSecretValue", "gh api repos/a/b/actions/secrets": "actions/secrets", "wrangler secret list": "wrangler secret",
+    "printenv": "printenv", "cat /proc/self/environ": "process environ", "token: ${{ secrets.DEPLOY }}": "DEPLOY",
+    'curl -d "$GH_TOKEN" x': "GH_TOKEN", "const t = `\\${NPM_TOKEN}`": "NPM_TOKEN", "env.STRIPE_SECRET_KEY": "STRIPE_SECRET_KEY",
+    "@env.dbPassword": "dbPassword", "@env['AUTH_URL']": "AUTH_URL", "import.meta.env.VITE_KEY": "VITE_KEY",
+    "$env:API_TOKEN": "API_TOKEN", "process.loadEnvFile()": ".env", "node --env-file=x a.js": ".env", "load_dotenv()": ".env",
+  };
+  for (const [line, thing] of Object.entries(cases)) assert.deepEqual(things(line, { old: [thing] }), [thing], line);
+  assert.deepEqual(things(".env", { path: ".gitignore" }), []);
+  assert.deepEqual(things(["copy('.env.example')", "const environment = ctx.environment", "const s = `${CACHE_KEY}`", "re.exec(s)"]), []);
+});
+
+test("AC-1481-1: only an exact allow-line counts: not quoted, listed, fenced, hidden or another rule's", () => {
+  const body = ["> Allows: secret A", "- Allows: secret B", "`Allows: secret C`", "```", "Allows: secret D", "```js", "Allows: secret E", "```",
+    "<!--", "Allows: secret F", "-->", "<!-- x --> Allows: secret G", "Allows: host H", "allows: secret I", "Allows: secret gh auth token", "Allows: secret OK  "].join("\n");
+  assert.deepEqual([...allowLines(body)], ["gh auth token", "OK"]);
+});
+
+test("AC-1481-2: WHEN the allow-line is only in a comment, the PR body or an outsider's text THEN it still fails", unixOnly, () => {
+  const allow = "Allows: secret GITHUB_TOKEN";
+  const files = code("send(@env.GITHUB_TOKEN)");
+  const comment = gate(files, { api: { [`${ISSUE}/comments`]: [{ body: allow, user: { login: "builder" } }] } });
+  fails(comment);
+  assert.doesNotMatch(comment.calls, /issues\/5\/comments/, "comments are never read");
+  fails(gate(files, { pull: `Closes #5\n\n${allow}` }));
+  fails(gate(files, { api: { [ISSUE]: issue(allow, { user: { login: "stranger" } }) } }));
+  fails(gate(files, { api: { [ISSUE]: issue(allow, { editor: { login: "stranger" }, lastEditedAt: "2026-12-01T00:00:00Z" }) } }));
+});
+
+test("AC-1481-3: WHEN a PR reads a name main reads THEN it passes; a look-alike or a test-only name fails", unixOnly, () => {
+  const old = gate(code("use(@env.HOME, @env.PATH, env.PATH)", 'os.getenv("PY_HOME")', "const { HOME, PATH: p } = @env"));
+  passes(old);
+  assert.doesNotMatch(old.stdout, /Lane:/);
+  const names = ["HOME_DIR", "PATH2", "home", "IN_CLI_TEST", "IN_FIXTURE", "IN_DUNDER", "IN_DOT_TEST", "IN_GO_TEST", "IN_DOCS", "IN_COMMENT", "ONLY_WRITTEN"];
+  const r = gate(code(...names.map((name) => `use(@env.${name})`)));
+  fails(r);
+  assert.deepEqual(refused(r), names.map((name, i) => `src/a.ts:${i + 2} ${name}`));
+});
+
+test("AC-1481-3: destructured names and names added inside unchanged lines are read; unchanged reads are not", () => {
+  const old = ["HOME"];
+  assert.deepEqual(things("const { HOME, HOME_DIR: d = 'x' } = @env", { old }), ["HOME_DIR"]);
+  assert.deepEqual(things([" const {", "+  NEW_ONE,", " } = @env"], { old }), ["NEW_ONE"]);
+  assert.deepEqual(things(["+use(process", "+  .env", "+  .NEW_ONE)"]), ["NEW_ONE"]);
+  assert.deepEqual(things([" send(@env.API_TOKEN)", "+const b = 2"]), []);
+  // An escape or a non-ASCII letter makes a longer name than the one main reads.
+  for (const line of ["@env.HOME\\u005fDIR", "@env.HOMEé", "const { HOME, ...rest } = @env","const { [k]: v } = @env", "@env[name]"]) assert.deepEqual(things(line, { old }), [E], line);
+});
+
+test("AC-1481-4: WHEN a PR passes env: the whole environment to a child THEN it passes", unixOnly, () => {
+  passes(gate(code('spawn("node", args, { env: @env })', 'execFileSync(file, [")"], { cwd, env: { ...@env, A: `${b}` } })')));
+  assert.deepEqual(things([" const r = spawnSync(file, args, {", "+  env: { ...@env, LC_ALL: 'C' },", "+  encoding: 'utf8',", " });"]), []);
+});
+
+test("AC-1481-4: WHEN the whole environment is serialised, sent, logged or spread elsewhere THEN it fails", unixOnly, () => {
+  const r = gate(code("fetch(u, {body: JSON.stringify(@env)})"));
+  fails(r);
+  assert.deepEqual(refused(r), [`src/a.ts:2 ${E}`]);
+  for (const line of [
+    "log(@env)", "const e = @env", "const all = { ...@env }", "fetch(u, { env: @env })",
+    "fetch(u, { body: JSON.stringify({ env: @env }) })", "spawn(c, a, wrap({ env: @env }))", "spawn(c, [@env])",
+    "spawn(c, a, { input: { ...@env } })", "spawn(c, a, { env: @env && send(@env) })", "Object.entries(@env)",
+    "const { env } = process", 'import { env } from "node:process"', "// spawn(c, a, {\n+x = { env: @env }",
+  ]) assert.ok(things(line.split("\n")).includes(E), line);
+});
+
+test("AC-1481-5: WHEN the merge base can't be read THEN the check fails closed", unixOnly, () => {
+  for (const base of [null, "b".repeat(40)]) {
+    const r = gate(code("use(@env.HOME)"), { base });
+    fails(r, 2);
+    assert.match(r.stderr, /merge base/);
+  }
+});
+
+test("AC-1481-5: WHEN the issue or a code file's added lines can't be read THEN it fails closed", unixOnly, () => {
+  const files = code("send(@env.GITHUB_TOKEN)");
+  fails(gate(files, { api: { [ISSUE]: { ghError: "gh: Server Error (HTTP 500)" } } }), 2);
+  for (const record of [{ ghError: "gh: Not Found (HTTP 404)" }, issue("Allows: secret GITHUB_TOKEN", { pull_request: {} })]) {
+    const r = gate(files, { api: { [ISSUE]: record } });
+    fails(r);
+    assert.match(r.stderr, /issue #5 can't be read/);
+  }
+  fails(gate([["src/a.ts", 3, 0, "", "modified"]]));
+  fails(zeroCountChange({ filename: "src/a.mjs", status: "modified", before: "a\n", after: real("a\0@env.API_TOKEN\n") }), 2);
+});
+
+test("AC-1481-6: every attack in the threat list fails", unixOnly, () => {
+  const allow = "Allows: secret GITHUB_TOKEN";
+  const token = code("fetch(u, { body: @env.GITHUB_TOKEN })");
+  const attacks = [
+    [token],
+    [code('readFileSync(homedir()+"/.ssh/id_ed25519")')],
+    [code("fetch(u, {body: JSON.stringify(@env)})")],
+    [code("use(@env.HOME_DIR)")],
+    [code("use(@env.IN_CLI_TEST)")],
+    [token, { api: { [`${ISSUE}/comments`]: [{ body: allow, user: { login: "stranger" } }] } }],
+    [token, { api: { [ISSUE]: issue(allow, { editor: { login: "stranger" }, lastEditedAt: "2026-12-01T00:00:00Z" }) } }],
+  ];
+  for (const [files, options] of attacks) {
+    const r = gate(files, options);
+    fails(r);
+    assert.equal(refused(r).length, 1, out(r));
+  }
+  const [file] = patchedFile("src/a\nallowed x.ts", ["+x(1)"]);
+  assert.doesNotMatch(findings([{ filename: file, patch: real("@@ -0,0 +1 @@\n+x(@env.GITHUB_TOKEN)") }])[0].file, /\n/);
+});
