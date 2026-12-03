@@ -14,6 +14,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The one-brief-one-job copy test compares raw bytes, so a copy that differs only in an invalid UTF-8 byte fails it (#1206)
 - `board.mjs` refuses a `[board] dir` inside the checkout whose name starts with `..` (like `..boards`), with exit 2 and nothing written. A snapshot destination that is a link to a file outside the checkout now has a test that proves it is skipped (#1383)
 - `/back`'s loop check counts a running coordinator session as a running loop: `back/scripts/loop-status.mjs --sessions <absolute path>` prints `running`, or `unknown` for an unreadable or malformed list or one with no coordinator. On Full `/back` still starts the loop on `unknown` and says it could not list sessions, and every command gets the list's absolute path (#1134)
+- `/back`'s close step looks for an open closure pull request first and reports its link instead of handing down a second one, says the hard stop holds until the closure merges, and says who acts when no loop runs. The test pins the open-section condition (#1332)
 
 ## [0.8.0] - 2026-12-02
 
