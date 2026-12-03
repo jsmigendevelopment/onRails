@@ -23,17 +23,26 @@ node .agents/skills/coordinate/scripts/board.mjs event started issue=12 title="N
 | `pr-opened` | `build`, with `issue=` and `pr=` |
 | `review` | `pr-review`, `qa`, `pr-security`, with `pr=` and `verdict="..."` |
 | `needs-you` | `notify.mjs` adds it for you when you use the `ask` skill |
-| `decision` | the coordinator, when the person answers |
+| `decision` | the coordinator, when the person answers: `decision id=<ask id> issue=12`. Without the ID it clears nothing (below) |
 | `merged` | the coordinator, after each merge |
 | `closed` | `sync`, for a pull request closed without a merge |
-| `resolved` | `sync`, or anyone: `resolved id=<id>` clears the `needs-you` that has that id (printed when it was added) |
+| `resolved` | anyone, to withdraw an ask: `resolved id=<ask id>` clears the `needs-you` that has that id |
+| `discrepancy` | `sync` only: the issue or pull request an ask points at closed |
 | `finished` | `build`, when its run ends |
 | `failed` | the coordinator, when it parks an issue |
 | `fyi` | `notify.mjs --level fyi`, or anyone with a heads-up |
 
+## Asks
+
+- **The key is the ask ID** (`ask/scripts/request-id.mjs`, passed as `notify.mjs --id`). Two asks on one issue are two lines. The same ID at a higher revision replaces the question.
+- **An ask clears only** on an answer (`event decision id=<ask id>`), a withdrawal (`event resolved id=<ask id>`) or a superseding decision, recorded the same way as an answer. The ID includes its revision: another revision's ID clears nothing.
+- **Anything else keeps it open,** and its line says `⚠️ discrepancy: <what happened>. Still open`: a decision without its ID, a merge event, a merged GitHub row, a newer issue row without `needs-human`, or `sync` finding the linked issue or pull request closed. A decision that names one ask says nothing about its siblings.
+- **No ask ID** (an event written before #1423, or added without `--id`): the line says `legacy, ambiguous` and shows a local `id`. Name that id to clear it.
+- **`needs-human`:** keep the label while a sibling ask on the issue is open. A label that stays on after every ask is cleared shows as its own "labelled needs-human" line. It never reopens a cleared ask.
+
 ## Sync
 
-`node .agents/skills/coordinate/scripts/board.mjs sync --repo <owner>/<repo>` reads the pull request and issue lists over REST (`gh api`) and adds the events a thread in another checkout never sent: `merged` for a pull request merged on GitHub (also one merged in the last day that no event knew), `closed` for one closed unmerged, and `resolved` for each `needs-you` whose linked issue or pull request is closed. It writes numbers and ids only, never a title from GitHub. Run it twice and the second run writes nothing.
+`node .agents/skills/coordinate/scripts/board.mjs sync --repo <owner>/<repo>` reads the pull request and issue lists over REST (`gh api`) and adds the events a thread in another checkout never sent: `merged` for a pull request merged on GitHub (also one merged in the last day that no event knew), `closed` for one closed unmerged, and `discrepancy` once for each open ask whose linked issue or pull request is closed (the ask stays). It writes numbers and ids only, never a title from GitHub. Run it twice and the second run writes nothing.
 
 JSON works too: `event started '{"issue":12,"title":"Notes list"}'`. If the home folder can't be written (a cloud thread), the event is skipped. GitHub labels carry the news instead.
 
