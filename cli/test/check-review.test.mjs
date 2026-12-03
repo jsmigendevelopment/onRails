@@ -158,6 +158,30 @@ test("AC-1325-8: WHEN the same HTML sits in a code fence or inline code THEN the
   }
 });
 
+test("AC-1330-1: WHEN a prose line holds raw HTML after other text THEN the check fails and names the line", () => {
+  const record = footer().trim();
+  const mid = [
+    "text <!-- x", "see <em>this</em>", "[^1]: <div>", "a </b>", "x <!DOCTYPE html>", "y <?php", `Record: ${record}`,
+    "a `b` and <em>", "an unclosed `` run <em>", "escaped \\`<em>\\`",
+  ];
+  for (const line of mid) {
+    const lines = [header("pass"), block([]), "Intro", line, footer()].join("\n").split("\n");
+    fails(check(lines.join("\n")), new RegExp(`line ${lineOf(lines, line)}: raw HTML .*plain Markdown`));
+  }
+  // A span left open may close on the next line of the paragraph, which shifts the pairs there.
+  const across = [header("pass"), block([]), "x `y", "z` <em> `w`", footer()].join("\n").split("\n");
+  fails(check(across.join("\n")), new RegExp(`line ${lineOf(across, "z` <em> `w`")}: raw HTML`));
+});
+
+test("AC-1330-2: WHEN the same text sits in inline code, or a < b appears in prose THEN the check passes", () => {
+  const prose = [
+    "Intro `text <!-- x` and `see <em>this</em>`", "Note `[^1]: <div>`, `a </b>`, `x <!DOCTYPE html>` and `y <?php`",
+    "A span with a backtick: ``a ` <div>``", "a < b", "x <3", "a <- b",
+  ];
+  for (const line of prose) passes(check([header("pass"), line, "", block([]), footer()].join("\n")));
+  passes(check([header("pass"), "Open `x", "", "Then `<em>` again", "", block([]), footer()].join("\n")));
+});
+
 test("Footer agreement: a valid reader footer must match the SHA, verdict and both counts", () => {
   const prefix = [header("changes"), block([FIRST, SECOND])].join("\n");
   for (const values of [{ sha: "d".repeat(40) }, { verdict: "pass" }, { must: 1 }, { nice: 1 }]) {
@@ -171,7 +195,8 @@ test("Footer agreement: a valid reader footer must match the SHA, verdict and bo
   fails(check(`${prefix}\n<!-- onrails-insights {broken} -->\n`), /footer.*invalid/);
   const valid = footer({ verdict: "changes", must: 2 });
   fails(check(`${prefix}\n${valid}\n${footer({ verdict: "changes", must: 1 })}\n`), /review footer/);
-  fails(check(`${prefix}\n${valid}\nAnother record: ${footer({ verdict: "changes", must: 1 })}\n`), /review footer/);
+  // Since #1330 a bare record after text is raw HTML; in inline code harvest still reads it.
+  fails(check(`${prefix}\n${valid}\nAnother record: \`${footer({ verdict: "changes", must: 1 })}\`\n`), /review footer/);
   passes(check(draft([{ ...NICE, evidence: "A sample <!-- onrails-insights {example} --> appears in the file." }], { nice: 1 })));
 });
 

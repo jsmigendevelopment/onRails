@@ -15,6 +15,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - `board.mjs` refuses a `[board] dir` inside the checkout whose name starts with `..` (like `..boards`), with exit 2 and nothing written. A snapshot destination that is a link to a file outside the checkout now has a test that proves it is skipped (#1383)
 - `/back`'s loop check counts a running coordinator session as a running loop: `back/scripts/loop-status.mjs --sessions <absolute path>` prints `running`, or `unknown` for an unreadable or malformed list or one with no coordinator. On Full `/back` still starts the loop on `unknown` and says it could not list sessions, and every command gets the list's absolute path (#1134)
 - The Markdown notes check and the prose check skip front matter whose flow sequence or mapping runs over lines (`tags: [a,` then `b]`) again, as before #1154, and the paragraph-boundary cache searches again when asked about an earlier offset instead of giving a stale answer (#1329)
+- `pr-review/scripts/check-review.mjs` refuses raw HTML that starts in the middle of a line (`text <!-- x`, `see <em>this</em>`, `[^1]: <div>`) and names the line. Inline code still passes; an escaped or unclosed backtick run is not code, and after a run left open the rest of the paragraph gets no code spans (#1330)
 
 ## [0.8.0] - 2026-12-02
 
