@@ -105,8 +105,8 @@ for (const name of Object.keys(small)) {
 }
 
 test("#1152 pitfall: WHEN the HTML notes scripts and tests are read THEN they hold no hidden character", () => {
-  const scripts = ["check-notes", "notes-html", "notes-html-forms"].map((n) => `../../.agents/skills/writing-for-people/scripts/${n}.mjs`);
-  for (const path of [...scripts, "./check-notes-html.test.mjs", "./check-notes-html-attack.test.mjs", "./notes-html-corpus.mjs"]) {
+  const scripts = ["check-notes", "notes-html", "notes-html-forms", "notes-html-hide"].map((n) => `../../.agents/skills/writing-for-people/scripts/${n}.mjs`);
+  for (const path of [...scripts, "./check-notes-html.test.mjs", "./check-notes-html-attack.test.mjs", "./check-notes-html-rare.test.mjs", "./notes-html-corpus.mjs"]) {
     const text = readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
     assert.deepEqual(invisible(path, text, "block"), [], path);
   }

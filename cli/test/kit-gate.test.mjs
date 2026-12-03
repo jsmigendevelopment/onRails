@@ -72,13 +72,14 @@ function fixture({ files = {}, baseline = {}, lock } = {}) {
   if (!existsSync(lock)) mkdirSync(lock);
   const scripts = join(root, "runner", "scripts");
   mkdirSync(scripts, { recursive: true });
-  for (const name of ["gate.mjs", "gate-tests.mjs", "gate-process.mjs"]) cpSync(join(SCRIPTS, name), join(scripts, name));
+  for (const name of ["gate.mjs", "gate-tests.mjs", "gate-process.mjs", "stop-switch.mjs"]) cpSync(join(SCRIPTS, name), join(scripts, name));
   put(root, "runner/references/gate-baseline.json", JSON.stringify(baseline));
   put(root, "runner/run.mjs", `import { main } from "./scripts/gate.mjs";
 process.exitCode = await main(process.argv.slice(2), { lockDirectory: ${JSON.stringify(lock)} });`);
   git(dir, "init", "-q", "-b", "main");
   const baseFiles = {
     ".gitignore": "cli/kit/\nignored.txt\n",
+    "docs/stack.md": "- **Loop:** on\n",
     "package.json": '{"type":"module"}',
     "cli/package.json": JSON.stringify({ type: "module", scripts: {
       bundle: "node bundle.mjs", "bundle:check": "node ../scripts/check.mjs bundle-check",

@@ -112,7 +112,8 @@ async function runArm(scenario, arm, cliOpts, tmp) {
     newFiles: () => listFiles(repoDir).filter((p) => !before.has(p)),
   };
   const checks = await runChecks(scenario, ctx);
-  const u = usage(events);
+  // `turns` is the arm's one turn count (#1362); usage() names it numTurns.
+  const { numTurns, ...u } = usage(events);
   const warnings = [];
   if (run.status !== "ok") warnings.push(`${arm}: claude ${run.status}${run.error ? `: ${run.error}` : ""}${run.stderr ? `: ${run.stderr.trim().split("\n").at(-1)}` : ""}`);
   if (arm === "with" && Array.isArray(t.init?.skills) && !t.init.skills.some((s) => /(^|:)build$/.test(s))) {
@@ -120,7 +121,7 @@ async function runArm(scenario, arm, cliOpts, tmp) {
   }
   return {
     arm: { status: run.status, checks, durationMs: run.durationMs, ...u, claudeCodeVersion: t.init?.claude_code_version ?? null,
-      turns: u.numTurns, seconds: Math.round(run.durationMs / 100) / 10 },
+      turns: numTurns, seconds: Math.round(run.durationMs / 100) / 10 },
     warnings,
   };
 }
