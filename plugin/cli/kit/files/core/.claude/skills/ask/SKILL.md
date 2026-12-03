@@ -83,7 +83,7 @@ The person's two words do different things. `P` is `node .agents/skills/ask/scri
 | They say | It means | Right away |
 |---|---|---|
 | "pause", "hold on", "brb", "pause all" | Back soon | Stop agent work, runs, loops, polling and timers, and start nothing new. Keep only what makes coming back instant, like the session and the dev server: `P stop <id>` for the rest, then `P pause` marks what's left paused. They stop on their own after `[workflow] pause_hours` (2) or at session end. |
-| "stop", "stop everything", "shut it down", "kill it", "go to sleep", "I'm done for the day" | Go to sleep | Stop everything this session owns: `P stop mine`, then cancel the sweep timer (`coordinate`, "Start", step 1) and every loop, monitor and scheduled task you made, with the tool that made it. Nothing of yours may use CPU, memory or network. |
+| "stop", "stop everything", "shut it down", "kill it", "go to sleep", "I'm done for the day" | Go to sleep | Stop everything this session owns: `P stop mine`, then cancel the sweep timer (`coordinate`, "Start", step 1) and every loop, monitor and scheduled task you made, with the tool that made it. Nothing of yours may use CPU, memory or network. Also run `node .agents/skills/coordinate/scripts/stop-switch.mjs set "<why>"`: its marker makes `overlap.mjs` and `gate.mjs` refuse (exit 3) in every worktree of this repo until `clear`. |
 
 Unclear which? Take the lighter one, pause, and say that "stop" also frees the resources.
 
@@ -202,7 +202,7 @@ Steps 2 and 3 happen in the same turn you find the problem. A blocker said only 
   - check it answers the ask's current revision, then add `Reply: <link to the answer>` under the ask. A login alone proves nothing: sessions share one;
   - write it down as `docs/decisions/<issue>-<n>.md`;
   - remove `needs-human`;
-  - add a `decision` board event (`board.mjs event decision issue=14 title="..."`);
+  - add a `decision` board event (`board.mjs event decision id=<ask-id> issue=14 title="..."`). `<ask-id>` is the ask's current revision. Only an answer that names it clears the ask: with no ID, or another revision's, the ask stays open (#1438);
   - write the answered record, if the ask's record exists: `node .agents/skills/coordinate/scripts/insights.mjs write ask answered=<the ask record's file name>`. It counts the minutes waited. The agent that acts on the answer writes it;
   - pick the work back up.
 

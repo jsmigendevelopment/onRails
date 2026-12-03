@@ -11,17 +11,20 @@
 // with no Modules line is "unknown": it starts only when nothing else is in flight, and nothing starts beside it.
 // Shared hot spots (HOT_SPOTS below, lockfiles and files main marks `linguist-generated`) never clash on their own.
 // Exit 0: the candidate can start. 1: it waits, and stderr names each clash. 2: a usage or API error. Never a pass.
+// Exit 3: the loop is stopped (stop-switch.mjs, #1345), checked before anything else. Start nothing.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { trustedAuthor, trustFromRepo, verifiedText } from "../../ask/scripts/github-records.mjs";
 import { gh, pages } from "./agent-files.mjs";
 import { LOCKFILES, generated } from "./pr-size.mjs";
+import { check } from "./stop-switch.mjs";
 
 // Files most changes touch on purpose and that merge cleanly, each with why it's expected to merge.
 export const HOT_SPOTS = [
   [/(?:^|\/)(?:AGENTS|CLAUDE)\.md$/, "agent rules: changes add or edit separate lines"],
   [/^docs\/decisions\.md$/, "one appended row per decision"],
   [/^docs\/decisions(?:\/|$)/, "one new file per decision since #165"],
+  [/^docs\/evidence(?:\/|$)/, "one new record file per commit since #1349"],
   [/^docs\/state\.md$/, "the loop's own notes, rewritten each sweep"],
   [/(?:^|\/)CHANGELOG\.md$/, "one line per change under Unreleased"],
   [LOCKFILES, "a lockfile: the package manager regenerates it"],
@@ -157,6 +160,11 @@ function readInFlight(repo, numbers, base, trust, lane) {
 }
 
 export function main(argv) {
+  const stop = check(); // Before any usage check or GitHub call: a stopped loop starts nothing (#1345).
+  if (stop.stopped) {
+    console.error(`Loop stopped: ${stop.reason}. Start nothing.`);
+    return 3;
+  }
   const flag = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const n = /^\d+$/.test(argv[0] ?? "") ? argv[0] : null;
   const repo = flag("--repo");
