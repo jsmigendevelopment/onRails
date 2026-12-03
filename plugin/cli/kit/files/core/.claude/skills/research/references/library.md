@@ -4,7 +4,7 @@ A research library is one private repo that holds the person's research from eve
 
 ## Write directly to the library
 
-Use this section when `destination` returns `private`, at every automation level. Use `library` and `library_path` from that result. Follow Capture steps 2–4 before the first brief. Use a separate checkout outside the project whose fetch and push URLs both name the verified library. Check that the real paths for the entry and indexes stay inside that checkout and respect `frozen`. Before writing, run `research-path.mjs <project dir> <library checkout>` and use the returned folder as the manifest root.
+Use this section when `destination` returns `private`, at every automation level. Use `library` and `library_path` from that result. Follow Capture steps 2–4 before the first brief. Use a separate checkout outside the project whose fetch and push URLs both name the verified library, and whose push defaults name no remote but `origin`. Check that the real paths for the entry and indexes stay inside that checkout and respect `frozen`. Before writing, run `research-path.mjs <project dir> <library checkout>` and use the returned folder as the manifest root.
 
 Commit the author's brief at the resolved brief path. Give helpers and the fact-checker the library checkout and their resolved paths before they start. Write the report, store, data and provenance directly at the manifest paths. Write provenance in the library schema from the start. Use the project only to read context. Each writer runs `research-path.mjs` with the verified worktree before writing its files.
 
@@ -40,8 +40,8 @@ The helper script is `node .agents/skills/research/scripts/research-library.mjs`
    - the briefs: every role's brief, verbatim. Never rewrite or summarise one;
    - the provenance record, in the format of the schema file at `provenance.schema`. Map each role from the app's `provenance.json`: the exact model ID and effort as each session reported them, the harness and its version, the dates. A value the app's record doesn't have is `unknown`. Never guess one. Brief paths are relative to the store or the root, as `provenance.paths` says.
 6. **Add the index entries:** put `date`, `title`, `summary` (two or three sentences), `question`, `decision`, `status`, `recheck`, `model`, `effort` and `project` in the vars file. Run `research-path.mjs` again before the index write. In private mode require the same returned root as in step 4. Run `rl index <library> <vars.json>`. Never touch a file listed in `frozen`.
-7. **Run every command in `checks`,** from the library root. A fail: fix the entry and run them again. Still failing after two fixes? Push the branch and open the pull request as a draft that names the failing check.
-8. **Commit and open the pull request.** Commit trailers: `Research-Model:` and `Research-Effort:`, as for the dossier. Then `gh pr create --repo <owner/repo> --base main --head research/<slug>`. The body: the project, the question, the recommendation and the check results. Never merge it.
+7. **Run every command in `checks`,** from the library root. A fail: fix the entry and run them again. Still failing after two fixes? Push the branch with `git push origin research/<slug>` and open the pull request as a draft that names the failing check.
+8. **Commit, push and open the pull request.** Commit trailers: `Research-Model:` and `Research-Effort:`, as for the dossier. Push with `git push origin research/<slug>`. Always name `origin`: the checkout may set another push remote. Then `gh pr create --repo <owner/repo> --base main --head research/<slug>`. The body: the project, the question, the recommendation and the check results. Never merge it.
 
 Done when the checks pass and the pull request is open, or step 1 or 3 refused and the person has the reason.
 
