@@ -5,7 +5,8 @@ import { after, beforeEach } from "node:test";
 import { chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { basename, join } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { repoRoot } from "../../.agents/skills/ask/scripts/command-for.mjs";
 import { hash, toNative, writeFile } from "../src/files.mjs";
 import { storedName } from "../src/kit.mjs";
 
@@ -58,10 +59,26 @@ export function nodeOnly(dir = tmp("onrails-node-")) {
   return dir;
 }
 
+// The real paths of the gh files fakeGh() made.
+const ghFakes = new Set();
+const isGhFake = (dir) => existsSync(join(dir, "gh")) && ghFakes.has(realpathSync(join(dir, "gh")));
+
+// With fakeGh()'s gh in `bins`, the first PATH entry that can supply a gh must hold it (#1468). A relative entry can
+// supply one from whatever folder the child runs in.
+function checkGhFirst(env, bins) {
+  if (!bins.some(isGhFake)) return env;
+  for (const [key, value] of Object.entries(env)) {
+    if (!PATH_KEY.test(key) || typeof value !== "string") continue;
+    const first = value.split(delimiter).find((entry) => !isAbsolute(entry) || existsSync(join(entry, "gh")));
+    if (first !== undefined && !(isAbsolute(first) && isGhFake(first))) throw new Error(`${JSON.stringify(first)} on the child's ${key} is ahead of the fake gh`);
+  }
+  return env;
+}
+
 /** The env for a child: the shell's variables without any PATH key, a safePath() of `bins`, then `extra`, checked. */
 export function safeEnv(extra = {}, { bins = [], cwd } = {}) {
   const shell = Object.fromEntries(Object.entries(process.env).filter(([name]) => !PATH_KEY.test(name)));
-  return checkPath({ ...shell, PATH: safePath(...bins), ...extra }, cwd);
+  return checkGhFirst(checkPath({ ...shell, PATH: safePath(...bins), ...extra }, cwd), bins);
 }
 
 export function logger() {
@@ -143,13 +160,19 @@ const unedited = (answer) => Array.isArray(answer) ? answer.map(unedited)
 // path, b on the second, and the last one from then on. The env to spawn with drops the shell's
 // REPO and HEAD_SHA, so a test never depends on them; `env` adds variables. `calls()` is the log so far.
 export function fakeGh(dir, api, env = {}) {
-  mkdirSync(join(dir, "bin"), { recursive: true });
-  writeFileSync(join(dir, "bin", "gh"), FAKE_GH);
-  chmodSync(join(dir, "bin", "gh"), 0o755);
+  const bin = join(dir, "bin");
+  mkdirSync(bin, { recursive: true });
+  // command-for.mjs skips a gh inside the checkout of the child's folder and starts the next gh on PATH: the real one
+  // (#1468). Any such checkout that holds the fake is at or above it, as written or by real path.
+  const checkout = [resolve(bin), realpathSync(bin)].map(repoRoot).find((root) => root && dirname(root) !== root);
+  if (checkout) throw new Error(`fakeGh: the temp folder is inside a git checkout at ${checkout} (it holds ${join(checkout, ".git")}); the fake gh would be skipped`);
+  writeFileSync(join(bin, "gh"), FAKE_GH);
+  chmodSync(join(bin, "gh"), 0o755);
+  ghFakes.add(realpathSync(join(bin, "gh")));
   writeFileSync(join(dir, "api.json"), JSON.stringify(Object.fromEntries(Object.entries(api).map(([path, answer]) => [path, unedited(answer)]))));
   const log = join(dir, "calls.log");
   return {
-    env: safeEnv({ REPO: undefined, HEAD_SHA: undefined, FAKE_API: join(dir, "api.json"), FAKE_LOG: log, ...env }, { bins: [join(dir, "bin")] }),
+    env: safeEnv({ REPO: undefined, HEAD_SHA: undefined, FAKE_API: join(dir, "api.json"), FAKE_LOG: log, ...env }, { bins: [bin] }),
     calls: () => (existsSync(log) ? readFileSync(log, "utf8") : ""),
   };
 }
