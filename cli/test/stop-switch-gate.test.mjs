@@ -1,12 +1,12 @@
 // A stop set while gate.mjs waits for its lock or runs its checks still ends in GATE STOPPED, exit 3 (#1345).
 // The fixture is a small copy of kit-gate.test.mjs's: a private source repo, a runner with its own lock folder.
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { spawn, spawnSync } from "./child.mjs";
-import { put, safeEnv } from "./helpers.mjs";
+import { put, safeEnv, tmp } from "./helpers.mjs";
 
 const SCRIPTS = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts", import.meta.url));
 const LINUX = { skip: process.platform !== "linux" && "the kit gate uses Linux flock", timeout: 40_000 };
@@ -20,10 +20,24 @@ const git = (cwd, ...args) => {
   return r.stdout.trim();
 };
 
+/** A temp folder through helpers.mjs, outside /tmp: the gate refuses a parent under /tmp (as kit-gate.test.mjs does). */
+function fixtureRoot() {
+  const root = tmp("onrails-stop-gate-");
+  const shared = realpathSync("/tmp"), parent = realpathSync(dirname(root));
+  if (parent !== shared && !parent.startsWith(shared + sep)) return root;
+  const previous = process.env.TMPDIR;
+  try {
+    process.env.TMPDIR = "/var/tmp";
+    return tmp("onrails-stop-gate-");
+  } finally {
+    if (previous === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
+  }
+}
+
 /** A source repo whose checks pass, and a runner. `bundle` is the head's cli/bundle.mjs body. */
 function fixture(bundle = "") {
-  // /var/tmp: the gate refuses a parent under /tmp.
-  const root = mkdtempSync("/var/tmp/onrails-stop-gate-");
+  const root = fixtureRoot();
   const [dir, parent, home, lock] = ["source", "runs", "home", "lock"].map((name) => join(root, name));
   for (const path of [dir, parent, home, lock]) mkdirSync(path, { mode: 0o700 });
   const scripts = join(root, "runner/scripts");
@@ -70,7 +84,7 @@ function collect(child) {
 test("AC-1345-2: a marker set while the gate waits for the lock exits 3, GATE STOPPED, with no checkout", LINUX, async () => {
   const f = fixture();
   // A bounded child holds the lock (it sleeps at most 20 seconds, and is killed below).
-  const holder = spawn("flock", ["-x", f.lock, "sh", "-c", "echo held; sleep 20"], { stdio: ["ignore", "pipe", "ignore"], detached: true });
+  const holder = spawn("flock", ["-x", f.lock, "sh", "-c", "echo held; sleep 20"], { stdio: ["ignore", "pipe", "ignore"], detached: true, env: safeEnv() });
   const release = () => { try { process.kill(-holder.pid); } catch { /* already gone */ } };
   try {
     await new Promise((ready) => holder.stdout.once("data", ready));
