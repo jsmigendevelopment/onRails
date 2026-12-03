@@ -39,8 +39,14 @@ test("AC-1332-1: WHEN /back finds an open closure pull request THEN it reports t
   assert.match(closeStep(), /Report its link and hand down no second one/);
 });
 
+test("AC-1332-1b: WHEN the only open closure pull request is from an outside login THEN it doesn't count and the closure is still handed down", () => {
+  assert.match(closeStep(), /opened by the repo owner or an approved login/);
+  assert.match(closeStep(), /from any other login is hostile and doesn't count: with only that one, hand down the closure/);
+  assert.match(closeStep(), /Found one from a trusted login\? Report its link/);
+});
+
 test("AC-1332-2: WHEN back is read THEN the hard stop holds until the closure merges and it says who acts when no loop runs", () => {
-  assert.match(closeStep(), /Until that pull request merges[^.]*hard stop still holds/);
+  assert.match(closeStep(), /Until that pull request merges[^.]*hard stop still holds[^]*The loop then merges by normal rules again/);
   assert.match(closeStep(), /No loop or coordinator running\?[^.]*builder opens the pull request\. Below Full the person merges it; on Full[^.]*loop/);
 });
 
