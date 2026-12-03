@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire, syncBuiltinESMExports } from "node:module";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { spawnSync } from "./child.mjs";
 import { reader } from "../src/lesson-read.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
@@ -29,7 +29,7 @@ function withFs(name, wrap, build) {
 // to a folder holding a pipe named a.txt just after the lstat check.
 const SWAP_TO_PIPE = `
 import { createRequire, syncBuiltinESMExports } from "node:module";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 const fs = createRequire(import.meta.url)("node:fs");
 const [read, root] = process.argv.slice(1);
 const { reader } = await import(read);
@@ -109,4 +109,60 @@ test("AC-1363-3: WHEN the file is an ordinary regular file THEN it is read as on
   assert.equal(read.text("docs/max.txt"), big.slice(1), "a file of exactly the cap is read");
   assert.equal(read.text("docs/big.txt"), "", "a file past the cap gives nothing");
   assert.equal(read.text("docs/nul.txt"), "", "a NUL byte gives nothing");
+});
+
+// Swaps docs/a.txt for another regular file (a new inode) just after the type check, as a link or a rename could
+// between the check and the open (#1351).
+test("AC-1351-1: WHEN the checked file's device and inode differ from the opened file's THEN nothing is read", () => {
+  const home = tmp("onrails-swap-");
+  put(home, ".onrails/profile.toml", "[me]\nname = \"Ines Corvo\"\n");
+  put(home, ".onrails/other.toml", "[me]\nname = \"Tomas Lehto\"\n");
+  const named = join(fs.realpathSync(home), ".onrails/profile.toml");
+  let swapped = false;
+  const swap = (lstat) => (path, ...rest) => {
+    const info = lstat(path, ...rest);
+    if (!swapped && path === named) {
+      swapped = true;
+      fs.renameSync(join(home, ".onrails/other.toml"), named);
+    }
+    return info;
+  };
+  const text = withFs("lstatSync", swap, () => reader(home, { home }).text(".onrails/profile.toml"));
+  assert.equal(swapped, true, "the file was swapped between the check and the open");
+  assert.equal(text, "", "the swapped-in file is not read");
+  // The same file, unswapped, is still read.
+  assert.equal(reader(home, { home }).text(".onrails/profile.toml"), "[me]\nname = \"Tomas Lehto\"\n");
+});
+
+// The short name Windows gives a folder, or null when the volume makes none.
+function shortName(path) {
+  const r = spawnSync("cmd", ["/d", "/c", `for %I in ("${path}") do @echo %~sI`], { encoding: "utf8", env: safeEnv() });
+  const short = r.status === 0 ? r.stdout.trim() : "";
+  return short && short.toLowerCase() !== path.toLowerCase() ? short : null;
+}
+
+const windowsOnly = { skip: process.platform === "win32" ? false : "8.3 short names exist only on Windows" };
+
+test("AC-1351-2: WHEN the profile path resolves through a Windows short name THEN the protected-name check sees the long name", windowsOnly, (t) => {
+  const home = tmp("onrails-short-");
+  put(home, "my.env.folder/profile.toml", "SECRET=1\n");
+  const short = shortName(join(fs.realpathSync.native(home), "my.env.folder"));
+  if (!short) return t.skip("this volume makes no 8.3 short names");
+  assert.equal(reader(home, { home }).text(`${basename(short)}/profile.toml`), "", "read through the short name");
+});
+
+// The same check on any system: the operating system's own resolver (realpathSync.native) is stubbed to turn a
+// short folder name into its long one, as Windows does.
+test("AC-1351-2 (any system): WHEN the native resolver gives the long name of a short one THEN the protected-name check sees it", () => {
+  const home = tmp("onrails-short-");
+  put(home, "MYENV~1.FOL/profile.toml", "SECRET=1\n");
+  put(home, "my.env.folder/profile.toml", "SECRET=1\n");
+  const native = fs.realpathSync.native;
+  fs.realpathSync.native = (path, ...rest) => native(String(path).replace("MYENV~1.FOL", "my.env.folder"), ...rest);
+  try {
+    assert.equal(reader(home, { home }).text("MYENV~1.FOL/profile.toml"), "");
+  } finally {
+    fs.realpathSync.native = native;
+  }
+  assert.equal(reader(home, { home }).text("MYENV~1.FOL/profile.toml"), "SECRET=1\n", "the real short-named folder reads");
 });
