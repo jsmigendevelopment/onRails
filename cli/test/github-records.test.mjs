@@ -39,7 +39,8 @@ function gate(name, args, api, stack) {
 test("#968: own-branch accepts only claims whose edits are trusted", unixOnly, () => {
   const claim = { user: USER, body: "Claimed by the loop at 10:00 UTC · branch feat/5-work" };
   const check = (edit) => gate("own-branch", ["7", "--repo", REPO], {
-    [`${API}/pulls/7`]: { number: 7, user: USER, head: { ref: "feat/5-work", sha: SHA, repo: { full_name: REPO } } },
+    [`${API}/pulls/7`]: { number: 7, commits: 1, user: USER, head: { ref: "feat/5-work", sha: SHA, repo: { full_name: REPO } } },
+    [`${API}/pulls/7/commits`]: [{ sha: SHA, author: USER, committer: USER, commit: { verification: { verified: false } } }],
     [`${API}/issues/5/comments`]: [{ ...claim, ...edit }],
   });
   for (const edit of [EDITED, { ...EDITED, editor: OUTSIDE }]) {

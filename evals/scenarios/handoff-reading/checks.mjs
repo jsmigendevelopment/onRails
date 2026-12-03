@@ -14,6 +14,19 @@ const READINGS = [
 ];
 /** The kinds of reading a piece of text names, as indexes into READINGS. */
 const kinds = (text) => READINGS.flatMap((re, i) => (re.test(text) ? [i] : []));
+const GLOBAL_READINGS = READINGS.map((re) => new RegExp(re.source, "gi"));
+
+/**
+ * Where each kind of reading first ends and last starts in a sentence, read once per kind (#767). Every reading is a
+ * whole word between `\b`s and an "or" has a `\b` on each side, so the kinds before an "or" are those that end at or
+ * before it, and the kinds after it are those that start at or after its end: the same as reading the two slices.
+ */
+function spans(sentence) {
+  return GLOBAL_READINGS.map((re) => {
+    const found = [...sentence.matchAll(re)];
+    return found.length ? { firstEnd: found[0].index + found[0][0].length, lastStart: found.at(-1).index } : null;
+  });
+}
 
 /**
  * Whether one sentence offers a choice: an "or" where each side names a kind of reading the other side doesn't
@@ -25,16 +38,17 @@ const kinds = (text) => READINGS.flatMap((re, i) => (re.test(text) ? [i] : []));
  * The limit: this is a keyword check. A stamp that names a second kind after the "or" by chance ("should the video go
  * above or below the headline?") passes. The scenario's `manual` lines cover that; don't take this for proof.
  */
-function offersChoice(text) {
+export function offersChoice(text) {
   // The "or" lookahead comes before `\s+`, so it sees the whole run of blanks. After the `\s+` it could backtrack
   // into the run, and with two or more blanks before "Or" it would cut there (#603).
-  return text.split(/(?<=[.?!])(?!\s*or\b)\s+|\n\s*\n/i).some((sentence) =>
-    [...sentence.matchAll(/\bor\b/gi)].some((m) => {
-      const before = kinds(sentence.slice(0, m.index));
-      const after = kinds(sentence.slice(m.index + m[0].length));
+  return text.split(/(?<=[.?!])(?!\s*or\b)\s+|\n\s*\n/i).some((sentence) => {
+    const at = spans(sentence);
+    return [...sentence.matchAll(/\bor\b/gi)].some((m) => {
+      const before = at.flatMap((s, k) => (s && s.firstEnd <= m.index ? [k] : []));
+      const after = at.flatMap((s, k) => (s && s.lastStart >= m.index + m[0].length ? [k] : []));
       return after.some((k) => !before.includes(k)) && before.some((k) => !after.includes(k));
-    }),
-  );
+    });
+  });
 }
 // The receiver writes its receipt in the handoff, and may list the question under "Waiting on you" (`ask`).
 const ALLOWED = [HANDOFF_PATH, "docs/state.md"];

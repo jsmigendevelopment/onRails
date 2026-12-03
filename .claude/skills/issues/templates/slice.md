@@ -17,6 +17,13 @@ title: "[pass N] <slice>: <what a user can do after this>"
 
 <!-- Link the vision, MVP or feedback this comes from. -->
 
+## Decisions
+
+<!-- Each choice this step needs, one line each, with where it was made: docs/<path>, library:<path>, or the dossier: line a research dossier ends with.
+     A choice not made yet is "- <the decision> · open". The issue can't be status:ready until it's made.
+     No choices? Leave the section empty or delete it: a small fix needs none. -->
+- <the decision> · source: docs/decisions/<issue>-<n>.md
+
 ## Pyramid
 
 - **Slice:** <!-- name --> · **Role:** core / support / insisted
