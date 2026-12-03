@@ -10,6 +10,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- Research names the type of a `[research] location` that isn't a string ("location must be a string, not a number") instead of the generic "repo" or "private" step, and refuses a `docs/profile.toml` that is a symlink to a missing file instead of using the repo default. New tests pin a symlink to a FIFO (Linux), a symlink to a regular file, and every name #1306 moved out of `research-library.mjs` against its behaviour before the split (#1352)
 - `push-secrets.mjs` hides two more forms of a plain variable's value in echoed tool output (Python repr of a value holding both quote kinds, and a control character as `\x01`, `\u0001`, `^A` or `\^A`), and refuses a repeated `--service`, `--region` or `--project` whose last copy has no value (#675)
 - `latest.mjs line` reads its arguments once, so a root folder named like an option (`--issues`, `--prs`, `--report-unavailable`) in any argument order no longer hides `--report-unavailable`; `plan` reads the same options as before (#1173).
 - The one-brief-one-job copy test compares raw bytes, so a copy that differs only in an invalid UTF-8 byte fails it (#1206)
