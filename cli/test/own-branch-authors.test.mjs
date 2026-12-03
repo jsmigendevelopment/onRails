@@ -108,6 +108,14 @@ test("AC-1452-4: WHEN the commit list can't be read in full THEN own-branch.mjs 
   assert.equal(own(full).status, 0, "250 of 250 is a whole list");
 });
 
+test("AC-1452-4: WHEN the API has no commit count and no commit list THEN own-branch.mjs exits 2 with no pass line", unixOnly, () => {
+  // The fixture shape from before #1452: it must fail closed.
+  const old = { number: 7, user: { login: "builder" }, head: { sha: HEAD, ref: "feat/5-share", repo: { full_name: "acme/app" } } };
+  const r = own(history(), { api: { [PULL]: old, [`${PULL}/commits`]: undefined } });
+  unread(r, "the old shape");
+  assert.match(r.stderr, /Couldn't read #7's commits/);
+});
+
 test("AC-1452-5: WHEN the gate reads a claim THEN its pass line names the claimer's login", unixOnly, () => {
   const r = own(history(), { claim: "owner", api: { "repos/acme/app/collaborators/owner/permission": { permission: "admin" } } });
   assert.equal(r.status, 0, r.stderr);
