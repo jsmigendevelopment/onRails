@@ -8,6 +8,7 @@ import { localMergeBase } from "./lane-evidence.mjs";
 import { checkoutRoot, git } from "./pr-size-trust.mjs";
 
 const PROSE = /\.(?:md|txt|rst)$/i;
+const MDX = /\.mdx$/i;
 const IGNORE_FILE = /(?:^|\/)\.(?:git|docker|npm|prettier|eslint)ignore$/;
 // Comments and strings are read with JavaScript's rules in these.
 const C_LIKE = /\.(?:[cm]?[jt]sx?|mdx|vue|svelte|astro|go)$/i;
@@ -17,16 +18,38 @@ const NOT_BASE = /^cli\/test\/|(?:^|\/)(?:fixtures|__fixtures__)\/|\.test\.[^/]*
 const LOCAL_ONLY = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_NO_REPLACE_OBJECTS: "1" };
 
 const SENSITIVE = /TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL|AUTH/i;
-const ENV_OBJECT = /(?<![\w$])(?:process\s*\??\.\s*env|process\s*(?:\?\.\s*)?\[\s*["'`]env["'`]\s*\]|(?:import\.meta|Bun|Deno)\s*\??\.\s*env)(?![\w$])/g;
+// Space and comments, which may sit between the parts of a read.
+const GAP = String.raw`(?:\s|\/\*(?:[^*]|\*(?!\/)){0,300}\*\/|\/\/[^\n]{0,300}\n)*`;
+const PROCESS_MODULE = String.raw`["'\`](?:node:)?process["'\`]`;
+const ENV_OBJECT = new RegExp(String.raw`(?<![\w$])(?:(?:process|require${GAP}\(${GAP}${PROCESS_MODULE}${GAP}\))${GAP}(?:\??\.${GAP}env|(?:\?\.${GAP})?\[${GAP}["'\`]env["'\`]${GAP}\])|(?:import\.meta|Bun|Deno)\s*\??\.\s*env)(?![\w$])`, "g");
+// `process` itself handed on: a default or namespace import, a required module, or the bare name as a value.
+const PROCESS_TAKEN = new RegExp(String.raw`\bimport${GAP}(?:\*${GAP}as${GAP})?[\w$]+${GAP}(?:,${GAP}\{[^{}]{0,500}\}${GAP})?from${GAP}${PROCESS_MODULE}|(?<![\w$.])(?:require|import)${GAP}\(${GAP}${PROCESS_MODULE}${GAP}\)(?!${GAP}\??\.${GAP}[\w$])`, "g");
+const PROCESS_VALUE = /(?<![\w$])(?<!\btypeof\s+)process(?![\w$])(?!\s*(?:\??\.|\[|\())/g;
 const MEMBER = /^(?:\s*\??\.\s*get\(\s*["'`]([A-Za-z_]\w*)["'`]|\s*\??\.\s*([A-Za-z_]\w*)(?![\w$(\\]|[^\x00-\x7f])|\s*(?:\?\.\s*)?\[\s*["'`]([A-Za-z_]\w*)["'`]\s*\])/;
 // `env` taken from process under a bare name.
 const ENV_TAKEN = /\{[^{}]{0,200}(?<![\w$])env(?![\w$])[^{}]{0,200}\}\s*(?:=\s*process(?![\w$.[])|from\s*["'](?:node:)?process["'])/g;
-// A child gets its environment: `env:` in the options of one of these calls, or of any `...spawn` wrapper.
+// A child gets its environment: `env:` in the options of one of these calls, imported in the same file from the real
+// module, by name or through its namespace. Anything else may be the pull request's own function (#1481).
 const CHILD_CALLS = new Set(["exec", "execSync", "execFile", "execFileSync", "execa", "execaSync", "execaCommand", "execaCommandSync", "fork", "spawn", "spawnSync"]);
-const SPAWN_WRAPPER = /Spawn(?:Sync)?$/;
 const ENV_KEY = /[{,]\s*env\s*:\s*$/;
-// Importing the real child calls binds their names too, so those statements are taken out before the binding check.
-const REAL_IMPORT = /\bimport\s*[^;'"`]{0,300}?\bfrom\s*["'](?:(?:node:)?child_process|execa)["']|\b(?:const|let|var)\s*\{[^{}]{0,300}\}\s*=\s*require\(\s*["'](?:(?:node:)?child_process|execa)["']\s*\)/g;
+const CHILD_MODULE = String.raw`["'](?:(?:node:)?child_process|execa)["']`;
+const CHILD_NAMES = new RegExp(String.raw`\bimport\s*\{([^{}]{0,500})\}\s*from\s*${CHILD_MODULE}|\b(?:const|let|var)\s*\{([^{}]{0,500})\}\s*=\s*require\(\s*${CHILD_MODULE}\s*\)`, "g");
+const CHILD_SPACE = new RegExp(String.raw`\bimport\s*(?:\*\s*as\s+)?([\w$]+)\s*from\s*${CHILD_MODULE}|\b(?:const|let|var)\s+([\w$]+)\s*=\s*require\(\s*${CHILD_MODULE}\s*\)`, "g");
+
+/** The child calls `text` (comments blanked) imports by name, and the names it binds the modules to. `code`, the same
+ * text with strings blanked too, shows which statements are code and not text inside a string. */
+function childImports(text, code = text) {
+  const names = new Set(), spaces = new Set();
+  for (const m of text.matchAll(CHILD_NAMES)) {
+    if (code[m.index] === " ") continue;
+    for (const part of (m[1] ?? m[2]).split(",")) {
+      const [, from, as] = /^\s*([\w$]+)(?:\s*(?:as\s|:)\s*([\w$]+))?\s*$/.exec(part) ?? [];
+      if (CHILD_CALLS.has(from)) names.add(as ?? from);
+    }
+  }
+  for (const m of text.matchAll(CHILD_SPACE)) if (code[m.index] !== " ") spaces.add(m[1] ?? m[2]);
+  return { names, spaces };
+}
 /** A test for where an added line declares, assigns, imports, destructures or defines a method named `name`. */
 const binding = (name) => {
   const n = name.replaceAll("$", "\\$");
@@ -122,9 +145,9 @@ function brackets(code) {
 
 const tail = (code, end) => code.slice(Math.max(0, end - 200), end);
 
-/** True only when the whole environment at [at, end) is a child's `env`, or spread into one. A call whose name
- * the pull request binds itself (`rebound`) is the pull request's own function, so it gets no exemption. */
-function childEnv(code, inside, at, end, rebound) {
+/** True only when the whole environment at [at, end) is the `env` of a call `children` lists, or spread into one.
+ * A name the pull request binds itself (`rebound`) gets no exemption. */
+function childEnv(code, inside, at, end, rebound, children) {
   if (!/^\s*[,}]/.test(code.slice(end, end + 200))) return false;
   let value = at;
   if (/\.\.\.\s*$/.test(tail(code, at))) value = inside[at];
@@ -132,8 +155,16 @@ function childEnv(code, inside, at, end, rebound) {
   if (options < 0 || !ENV_KEY.test(tail(code, value)) || code[options] !== "{") return false;
   const call = inside[options];
   if (code[call] !== "(" || !/[(,]\s*$/.test(tail(code, options))) return false;
-  const callee = /(?<![\w$])[\w$]+(?=\s*$)/.exec(tail(code, call))?.[0] ?? "";
-  return (CHILD_CALLS.has(callee) || SPAWN_WRAPPER.test(callee)) && !rebound(callee);
+  const [, space, callee] = /(?:(?<![\w$.])([\w$]+)\s*\??\.\s*|(?<![\w$.]\s*))([\w$]+)\s*$/.exec(tail(code, call)) ?? [];
+  if (!callee || rebound(callee) || (space && rebound(space))) return false;
+  return space ? children.spaces.has(space) && CHILD_CALLS.has(callee) : children.names.has(callee);
+}
+
+/** True when the `{…}` around `at` is a destructuring pattern: its closing brace is followed by `=`. */
+function pattern(code, inside, at) {
+  const open = inside[at];
+  for (let i = at; i < Math.min(code.length, at + 1000); i++) if (code[i] === "}" && inside[i] === open) return /^\s*=(?![=>])/.test(code.slice(i + 1, i + 40));
+  return true;
 }
 
 /** The names a `{ A, B: b } =` before `process.env` reads, with where each is; null when it can't be listed. */
@@ -154,7 +185,7 @@ function destructured(code, at) {
 
 /** Every secret read in one piece of source: { from, to, thing, name?, write? }. `name` marks an environment name,
  * which counts only when sensitive or new to main. */
-function reads(text, path, rebound = () => false) {
+function reads(text, path, rebound = () => false, children = childImports("")) {
   const cLike = C_LIKE.test(path);
   const code = cLike ? blank(text, true) : text;
   const inside = brackets(code);
@@ -170,9 +201,19 @@ function reads(text, path, rebound = () => false) {
     const list = member ? null : destructured(code, m.index);
     if (member) named(m.index, end + member[0].length - 1, member[1] ?? member[2] ?? member[3]);
     else if (list) for (const { name, from } of list) named(from, end - 1, name);
-    else if (!childEnv(code, inside, m.index, end, rebound)) add(m, "process.env");
+    else if (!childEnv(code, inside, m.index, end, rebound, children)) add(m, "process.env");
   }
   for (const m of text.matchAll(ENV_TAKEN)) add(m, "process.env");
+  for (const m of text.matchAll(PROCESS_TAKEN)) add(m, "process.env");
+  for (const m of cLike ? code.matchAll(PROCESS_VALUE) : []) {
+    const before = tail(code, m.index);
+    // A member `x.process` or a key `{ process: … }` is not node's process; `globalThis.process` is.
+    if (/\.\s*$/.test(before) && !/(?<![\w$])(?:globalThis|global|window|self)\s*\??\.\s*$/.test(before)) continue;
+    if (/[{,]\s*$/.test(before) && /^\s*:/.test(code.slice(m.index + 7, m.index + 200)) && !pattern(code, inside, m.index)) continue;
+    // MDX prose is not code: only its import and export lines and its `{…}` expressions are.
+    if (MDX.test(path) && inside[m.index] < 0 && !/^\s*(?:import|export)\b/.test(code.slice(code.lastIndexOf("\n", m.index) + 1))) continue;
+    add(m, "process.env");
+  }
   for (const pattern of NAMES) for (const m of text.matchAll(pattern)) named(m.index, m.index + m[0].length - 1, m[1]);
   for (const m of text.matchAll(WORKFLOW_SECRET)) add(m, m[1].slice(0, 100));
   for (const m of text.matchAll(SHELL)) {
@@ -215,8 +256,10 @@ export function findings(files, known) {
   const found = new Map();
   const read = files.filter(({ filename, patch }) => typeof patch === "string" && !PROSE.test(filename) && !IGNORE_FILE.test(filename));
   const parts = read.map(({ patch }) => hunks(patch));
-  // Every added line of the pull request, in any file, for the binding check.
-  const addedText = parts.flat().flatMap(({ text, added }) => text.split("\n").filter((_, i) => added.has(i))).join("\n").replace(REAL_IMPORT, " ");
+  const blanked = read.map(({ filename }, i) => parts[i].map(({ text }) => (C_LIKE.test(filename) ? blank(text, false) : text)));
+  // Every added line of the pull request, in any file, comments blanked and real child imports taken out.
+  const addedText = parts.flatMap((hunk, i) => hunk.flatMap(({ added }, j) => blanked[i][j].split("\n").filter((_, k) => added.has(k))))
+    .join("\n").replace(CHILD_NAMES, " ").replace(CHILD_SPACE, " ");
   const bound = new Map();
   const rebound = (name) => {
     if (!bound.has(name)) bound.set(name, binding(name).test(addedText));
@@ -224,6 +267,7 @@ export function findings(files, known) {
   };
   for (const [index, { filename }] of read.entries()) {
     const file = printable(filename);
+    const children = C_LIKE.test(filename) ? childImports(blanked[index].join("\n"), parts[index].map(({ text }) => blank(text, true)).join("\n")) : childImports("");
     for (const { start, text, added } of parts[index]) {
       const breaks = [...text.matchAll(/\n/g)].map((m) => m.index);
       const lineOf = (index) => {
@@ -235,7 +279,7 @@ export function findings(files, known) {
         }
         return low;
       };
-      for (const { from, to, thing, name } of reads(text, filename, rebound)) {
+      for (const { from, to, thing, name } of reads(text, filename, rebound, children)) {
         let at = lineOf(from);
         const last = lineOf(to);
         while (at <= last && !added.has(at)) at++;
