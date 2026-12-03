@@ -23,7 +23,7 @@ test("AC-1146-1: WHEN a dash line starts with a sentence word, runs past four ca
   const r = check(files);
   assert.deepEqual(terms(r), [["but.md", 1, "ticket"], ["then.md", 1, "ticket"], ["five.md", 1, "ticket"]]);
   assert.equal(r.code, 1);
-  for (const last of ["— Run It", "-- Open Source", "~ So Be It", "— Ada wrote this", "— The ticket queue fills up"]) {
+  for (const last of ["— Run It", "-- Open Source", "~ So Be It", "— Ada wrote this", "— The ticket queue fills up", "— The ticket is done", "— The Team Has Spoken", "— A ticket queue grows", "\u2014 Don\u2019t Skip It"]) {
     assert.equal(attributed(["Said here.", last]), false, last);
   }
 });

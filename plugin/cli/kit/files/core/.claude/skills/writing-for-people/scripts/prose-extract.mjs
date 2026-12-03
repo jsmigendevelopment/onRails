@@ -124,9 +124,10 @@ function cells(line, n) {
 /**
  * True when a blockquote quotes someone, so its text is not the writer's prose: after at least one quoted line, its
  * last line is <cite>, or "--" and a space, an em or en dash, or "~", then a name or a source (#1146): before any comma,
- * one to four capitalised words ("Ada Lovelace") or "A", "An" or "The" and one to three words ("A team"), then a title
- * or a work ("Grace Hopper, Navy"); at most 8 words and no sentence punctuation. A first word in SENTENCE_WORDS, a list
- * item ("- "), an option ("--dry-run") or a GitHub alert ("[!NOTE]") never counts. Anything else is read: fail closed.
+ * one to four capitalised words ("Ada Lovelace") or "A", "An" or "The" and one or two words ("A team"), then a title
+ * or a work ("Grace Hopper, Navy"); at most 8 words and no sentence punctuation. A first word in SENTENCE_WORDS, a
+ * helping verb in VERBS ("The ticket is done"), a list item ("- "), an option ("--dry-run") or a GitHub alert
+ * ("[!NOTE]") never counts. Anything else is read: fail closed.
  */
 export const attributed = (parts) => attribution(parts) !== null;
 
@@ -135,13 +136,17 @@ const SENTENCE_WORDS = new Set(["then", "and", "but", "so", "or", "now", "next",
   "see", "read", "open", "run", "use", "add", "make", "do", "don't", "click", "go", "try", "check", "link", "keep", "set"]);
 // Lower-case words a name can hold after its first word: "Ludwig van Beethoven", "Catherine of Aragon".
 const PARTICLES = new Set(["de", "van", "von", "der", "den", "da", "di", "du", "le", "la", "of", "y"]);
+// Helping verbs: a dash line that holds one is a clause ("The ticket is done"), not a name.
+const VERBS = new Set(["is", "are", "was", "were", "be", "been", "has", "have", "had", "will", "would", "can", "could",
+  "should", "must", "does", "did"]);
 
 // True when a dash line's text names who said the quote, as attributed() describes.
 function isSource(name) {
   if (!/^\p{Lu}[^.!?;:`*\[\]()<>]*$/u.test(name) || name.split(/\s+/).length > 8) return false;
   const words = name.split(",")[0].trim().split(/\s+/);
-  if (SENTENCE_WORDS.has(words[0].toLowerCase())) return false;
-  if (/^(?:A|An|The)$/.test(words[0])) return words.length >= 2 && words.length <= 4;
+  const first = words[0].toLowerCase().replace(/\u2019/g, "'");
+  if (SENTENCE_WORDS.has(first) || words.some((w) => VERBS.has(w.toLowerCase()))) return false;
+  if (/^(?:A|An|The)$/.test(words[0]) && words.length >= 2 && words.length <= 3) return true;
   return words.length <= 4 && words.every((w, i) => /^\p{Lu}/u.test(w) || (i > 0 && PARTICLES.has(w)));
 }
 
