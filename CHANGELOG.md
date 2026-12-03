@@ -4,6 +4,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-02
+
 ### Added
 
 - `board.mjs sync --repo <owner>/<repo>` reads the PR and issue lists over REST and moves merged or closed pull requests off "In review" (a PR merged today that no event knew goes on "Merged today"), and resolves each needs-you whose linked issue or PR is closed. Needs-you events now carry an id, and `event resolved id=<id>` clears one that has no issue or PR. Calling `sync` from `coordinate` and `back` is a follow-up (#1176)
@@ -20,6 +22,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 ### Fixed
 
 - `/back`'s loop check counts a running coordinator session as a running loop: `back/scripts/loop-status.mjs --sessions <absolute path>` prints `running`, or `unknown` for an unreadable or malformed list or one with no coordinator. On Full `/back` still starts the loop on `unknown` and says it could not list sessions, and every command gets the list's absolute path (#1134)
+- `check-spec.mjs` refuses a `bar` figure whose bars use more than one unit, naming the units, and the sample `build-times` chart now keeps one unit (#1159)
 - The session-start hook says "defaults to confirm" only when `docs/profile.toml` sets `[defaults]`; a profile with only `[identity]` gets just the profile line (#1144)
 - The "no approvals on Full" check now also catches a bare "Ask before …", "ask first before …", "check with a person" and a wait for the person's answer, and three skill lines it found now say "Below Full" (#1138).
 - The work log refuses to append through a linked worklog file, or one that resolves to `presence.json` or outside the log folder: it warns on stderr and exits 0, so a link can no longer corrupt the presence record (#1191).
@@ -35,6 +38,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - Added standalone checks for the repository identity, profile statement and exact cloud refusal used by the proposed issue-body waiver (Part of #1232).
 - The coordinator can pass `--lane` to skip overlap checks for claims in other dispatch lanes when the candidate names its modules (#1270).
 - Coordinator dispatch labels are now `coord:a`, `coord:b`, and `coord:c`, separate from the review-risk labels (#1266).
+
+### Removed
+
+- The unused writers-waiver helper `trust-writers.mjs` and its test are gone: the waiver is not built. Cloud coordinators get issue text the dispatcher verified with `trust.mjs`, and their pull requests are trust-checked on the gate machine (decision 1232-2, #1232).
 
 ## [0.7.9] - 2026-12-02
 
@@ -652,7 +659,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The first kit: `AGENTS.md`, skills for the product grill, the tech grill, research, the tracer-bullet pyramid, issues, model routing, the build loop, reviews and browser tests, plus templates and a guide.
 - Skills live in `.agents/skills` for Codex and are copied to `.claude/skills` for Claude Code. CI checks the copies match.
 
-[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.9...HEAD
+[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.9...v0.8.0
 [0.7.9]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.8...v0.7.9
 [0.7.8]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.6...v0.7.7
