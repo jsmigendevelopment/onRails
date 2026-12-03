@@ -6,6 +6,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- Every owner ask and handoff gets a stable ID from `ask/scripts/request-id.mjs`, in its headline and in `notify.mjs --id`; `orphans.mjs` counts a handoff receipt only when it names that ID and current revision, comes from the recipient and arrives by the check-by time, and lists a `Handoff ·` record with no ID as "legacy, ambiguous". Claims are unchanged (#1423)
 - `coordinate/scripts/fix-round-charge.mjs` is a pure helper that decides how many review rounds a failing gate run costs from main's and the head's complete failure lists (counted as a multiset, signatures included): one round for any failure head has more often than main, zero with a repair link when head's failures are a sub-multiset of main's, zero and `inconclusive` when a list isn't complete or a signature or SHA is missing. Nothing calls it yet (#1258)
 
 ### Fixed
