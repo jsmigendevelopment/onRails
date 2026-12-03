@@ -11,6 +11,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 ### Fixed
 
 - `push-secrets.mjs` hides two more forms of a plain variable's value in echoed tool output (Python repr of a value holding both quote kinds, and a control character as `\x01`, `\u0001`, `^A` or `\^A`), and refuses a repeated `--service`, `--region` or `--project` whose last copy has no value (#675)
+- The one-brief-one-job copy test compares raw bytes, so a copy that differs only in an invalid UTF-8 byte fails it (#1206)
 
 ## [0.8.0] - 2026-12-02
 
