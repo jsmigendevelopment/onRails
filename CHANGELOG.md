@@ -14,6 +14,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 ### Changed
 
 - `pr-rules.mjs` fails a pull request, in every lane, for a changed text file whose patch it can't read, and names the file; before, it only put it in the risky lane. Patches GitHub leaves out for size fail too. A removed file with no patch stays in the risky lane. An added file with no lines and no patch passes when it is binary media (an image, font or PDF), goes to the risky lane when it is empty or another binary, and otherwise fails; binary means NUL bytes or a `binary` attribute at the merge base (#1480)
+- An added media file with no lines and no patch now passes `pr-rules.mjs` only when it starts with its own extension's signature (PNG, JPEG, ICO or TTF), whatever its NUL bytes or `binary` attribute; every other media file goes to the risky lane, GIF, BMP, WebP, WOFF, WOFF2, OTF and PDF always. This replaces the media rule in the #1480 line above; other files keep it (#1511)
 
 ### Fixed
 

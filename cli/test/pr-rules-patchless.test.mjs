@@ -78,22 +78,80 @@ function assertPasses(r, why) {
   assert.doesNotMatch(r.stdout, /Lane:/, why);
 }
 
-test("AC-1480-2: WHEN an added 0/0 media file holds NUL bytes THEN it passes with no lane line", unixOnly, () => {
+test("AC-1480-2: WHEN an added 0/0 media file holds NUL bytes but no leading signature THEN it goes to the risky lane", unixOnly, () => {
+  // Written as UTF-8, so the file starts C2 89, not with the PNG signature's 89.
   const png = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
   for (const name of ["img/a.png", "img/B.JPG", "img/c.jpeg", "img/d.gif", "img/e.webp", "img/f.ico", "img/g.bmp", "f/a.woff", "f/b.woff2", "f/c.ttf", "f/d.otf", "docs/a.pdf"]) {
-    assertPasses(addition(name, png), name);
+    assertRisky(addition(name, png), name);
   }
 });
 
-test("AC-1480-2: WHEN the merge base's .gitattributes mark an added media file binary THEN it passes with no NUL byte", unixOnly, () => {
-  assertPasses(addition("docs/a.pdf", "%PDF-1.4\n", { at: "*.pdf binary\n" }), "base attribute");
+test("AC-1480-2: WHEN the merge base's .gitattributes mark an added media file binary THEN a PDF still goes to the risky lane", unixOnly, () => {
+  assertRisky(addition("docs/a.pdf", "%PDF-1.4\n", { at: "*.pdf binary\n" }), "docs/a.pdf");
 });
 
-test("AC-1480-1: WHEN binary evidence for media comes only from the head or the target branch's tip THEN the gate fails", unixOnly, () => {
-  for (const [why, where] of [["head", { head: "*.png binary\n" }], ["tip", { tip: "*.png binary\n" }]]) {
-    const r = addition("img/a.png", "text\n", where);
+test("AC-1511-1: WHEN an added media file holds text and only the base attribute marks it binary THEN it goes to the risky lane", unixOnly, () => {
+  for (const name of ["docs/a.pdf", "img/a.png", "f/a.woff2"]) {
+    for (const at of [`*.${name.split(".")[1]} binary\n`, "* binary\n"]) assertRisky(addition(name, "plain text\n", { at }), name);
+  }
+  assertRisky(addition("docs/a.pdf", "#!/bin/sh\necho hi\n", { at: "*.pdf binary\n" }), "docs/a.pdf");
+});
+
+// Bytes, not strings: a string above \x7f would be written as UTF-8.
+const bytes = (text) => Buffer.from(text, "latin1");
+
+test("AC-1511-2: WHEN an added media file starts with its own extension's signature THEN it passes, with or without the attribute", unixOnly, () => {
+  for (const [name, signature] of [
+    ["img/a.png", "\x89PNG"], ["img/b.jpg", "\xff\xd8\xff"], ["img/C.JPG", "\xff\xd8\xff"], ["img/d.jpeg", "\xff\xd8\xff"],
+    ["img/e.ico", "\0\0\x01\0"], ["f/a.ttf", "\0\x01\0\0"],
+  ]) {
+    // The long tail proves the read of the first bytes also works on a blob bigger than that read.
+    for (const tail of ["", "text\n".repeat(40000)]) {
+      for (const at of ["", "* binary\n"]) assertPasses(addition(name, bytes(signature + tail), { at }), `${name} ${tail.length} ${at}`);
+    }
+  }
+});
+
+test("AC-1511-1: WHEN an added media file's magic bytes are ASCII THEN it goes to the risky lane, whatever its attribute or NUL bytes", unixOnly, () => {
+  for (const [name, magic] of [
+    ["img/a.gif", "GIF87a"], ["img/b.gif", "GIF89a"], ["img/a.bmp", "BM"], ["img/a.webp", "RIFF\x24\x11\x11\x11WEBPVP8 "],
+    ["f/a.woff", "wOFF"], ["f/a.woff2", "wOF2"], ["f/a.otf", "OTTO"], ["f/a.ttf", "true"], ["docs/a.pdf", "%PDF-1.7"],
+  ]) {
+    for (const content of [magic, `${magic}\0\0`]) assertRisky(addition(name, bytes(content), { at: "* binary\n" }), name);
+  }
+});
+
+test("AC-1511-1: WHEN an added media file holds text or lacks its own leading signature THEN it goes to the risky lane", unixOnly, () => {
+  // The text is built here, so this file holds none of the scanner's patterns itself.
+  const script = ["requ", "ire(x)//\0"].join("");
+  for (const [name, content] of [
+    ["img/a.png", script], ["img/a.jpg", "\x89PNG\r\n\x1a\n\0"], ["img/a.ico", "\0\x01\0\0"], ["f/a.ttf", "\0\0\x01\0"],
+    ["img/b.png", "\x89PN"], ["img/c.png", "\n\x89PNG"], ["img/d.png", "\x80PNG\0"], ["img/b.jpg", "\xfe\xd8\xff"],
+    ["docs/a.pdf", "\x89PNG\r\n\x1a\n"], [".png", "text\n"],
+  ]) {
+    for (const at of ["", "* binary\n"]) assertRisky(addition(name, bytes(content), { at }), name);
+  }
+});
+
+test("AC-1511-1: WHEN an added media file's blob can't be read THEN the gate fails", unixOnly, () => {
+  for (const name of ["img/gone.png", "docs/gone.pdf"]) {
+    const r = rules({ files: [[name, 0, 0, "", "added"]], api: { [`repos/acme/app/contents/${name}?ref=${HEAD}`]: { type: "file", size: 0 } } });
+    assert.equal(r.status, 1, `${name}: ${r.stdout}`);
+    assert.equal(r.stderr, unread(name), name);
+  }
+});
+
+test("AC-1480-1: WHEN binary evidence for media comes only from the head or the target branch's tip THEN it goes to the risky lane", unixOnly, () => {
+  for (const where of [{ head: "*.png binary\n" }, { tip: "*.png binary\n" }]) {
+    assertRisky(addition("img/a.png", "text\n", where), "img/a.png");
+  }
+});
+
+test("AC-1480-1: WHEN binary evidence for a non-media file comes only from the head or the target branch's tip THEN the gate fails", unixOnly, () => {
+  for (const [why, where] of [["head", { head: "*.wasm binary\n" }], ["tip", { tip: "*.wasm binary\n" }]]) {
+    const r = addition("lib/a.wasm", "text\n", where);
     assert.equal(r.status, 1, `${why}: ${r.stdout}`);
-    assert.equal(r.stderr, unread("img/a.png"), why);
+    assert.equal(r.stderr, unread("lib/a.wasm"), why);
   }
 });
 
@@ -118,8 +176,9 @@ test("AC-1480-1: WHEN an added file is empty at the head THEN it passes in the r
   for (const name of [".gitkeep", "img/empty.png"]) assertRisky(addition(name, ""), name);
 });
 
-test("AC-1480-1: WHEN an added 0/0 file holds bytes and Git shows no binary evidence THEN the gate fails", unixOnly, () => {
-  for (const [name, content] of [["img/text.png", "text\n"], ["fonts/a.woff2", "wOF2\n"], ["lib/a.wasm", "(module)\n"]]) {
+test("AC-1480-1: WHEN an added 0/0 file holds bytes and Git shows no binary evidence THEN media goes to the risky lane and the gate fails the rest", unixOnly, () => {
+  for (const [name, content] of [["img/text.png", "text\n"], ["fonts/a.woff2", "wOF2\n"]]) assertRisky(addition(name, content), name);
+  for (const [name, content] of [["lib/a.wasm", "(module)\n"]]) {
     const r = addition(name, content);
     assert.equal(r.status, 1, `${name}: ${r.stdout}`);
     assert.equal(r.stderr, unread(name), name);
