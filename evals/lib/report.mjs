@@ -36,6 +36,37 @@ export const runsOf = (s) => s.runs ?? [{ verdict: s.verdict, arms: s.arms }];
 /** Every arm record of a scenario, over all its runs. */
 export const armsOf = (s) => runsOf(s).flatMap((r) => Object.values(r.arms));
 
+/** The research skill's results.csv columns, in order. */
+export const CSV_HEADER = "run,machine,case,metric,unit,iteration,phase,value,status";
+
+/**
+ * A results file ({ runs }) as research CSV lines, the header first (#1362). Every scenario is read through runsOf(),
+ * and each repeat is its own iteration, counted through the file, so a file without --repeat gives one per run.
+ * `prefix` goes before each case name, for a folder that holds several results files.
+ */
+export function toCsvRows({ runs }, { run, machine, prefix = "" }) {
+  const rows = [CSV_HEADER];
+  let iteration = 0;
+  for (const entry of runs) {
+    for (const s of entry.scenarios) {
+      runsOf(s).forEach((one, r) => {
+        for (const [arm, a] of Object.entries(one.arms)) {
+          const status = a.status === "ok" ? "ok" : "failed";
+          const add = (metric, unit, value) => rows.push([run, machine, `${prefix}${s.name}:${arm}`, metric, unit, iteration + r + 1, "measure",
+            value ?? "", value === null || value === undefined ? "failed" : status].join(","));
+          add("checks_passed", "count", a.checks.filter((c) => c.pass).length);
+          add("checks_total", "count", a.checks.length);
+          if (arm === "with") add("scenario_pass", "flag", one.verdict === "pass" ? 1 : 0);
+          add("cost_usd", "usd", a.costUsd);
+          add("duration_s", "s", Math.round(a.durationMs / 1000));
+        }
+      });
+    }
+    iteration += entry.repeat ?? 1;
+  }
+  return rows;
+}
+
 export function totals(scenarios) {
   const t = { runs: 0, costUsd: 0, costUnknown: 0, durationMs: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
   for (const s of scenarios) {
