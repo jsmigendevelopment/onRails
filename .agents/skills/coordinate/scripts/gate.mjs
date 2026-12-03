@@ -5,10 +5,12 @@ import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gateEnv, runCommand } from "./gate-process.mjs";
 import { readBaseline, runTests } from "./gate-tests.mjs";
+import { check as checkStop } from "./stop-switch.mjs";
 
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const SYSTEM_TEMP = "/var/tmp";
 const LOCK_SECONDS = 30 * 60;
+const PERSON_ASKED = "--person-asked";
 const log = (line) => process.stderr.write(line + "\n");
 const inspect = (path) => lstatSync(path, { throwIfNoEntry: false });
 
@@ -109,7 +111,21 @@ async function check(tree, run, sha, gitEnvironment, baseline, abort) {
   }
 }
 
-async function gate(sha, lockDirectory, abort) {
+/** Thrown when the stop switch says stop. main prints GATE STOPPED for it, never GATE FAIL or GATE PASS. */
+class GateStopped extends Error {}
+
+/**
+ * The stop check (#1345), run before the lock, again once the lock is held, and again before GATE PASS, so a stop set
+ * while the gate waits or runs still wins. --person-asked lifts the Loop switch only; the marker has no override.
+ */
+function requireRunning(personAsked, announce = false) {
+  const stop = checkStop(process.cwd()); // The checkout the gate runs from, the same one it fetches the head from.
+  if (!stop.stopped) return;
+  if (!(personAsked && stop.kind === "loop")) throw new GateStopped(stop.reason);
+  if (announce) log(`${stop.reason}: running because the person asked (${PERSON_ASKED}).`);
+}
+
+async function gate(sha, lockDirectory, abort, personAsked) {
   const { parent, info } = gateParent();
   const source = process.cwd(), env = gateEnv(), baseline = readBaseline();
   // flock on a stable system directory holds a machine-wide lock without creating a lock file.
@@ -122,11 +138,13 @@ async function gate(sha, lockDirectory, abort) {
     });
     if (held.problem) throw new Error(`could not acquire gate lock (${held.problem})`);
     log("Acquired gate lock");
+    requireRunning(personAsked); // The lock may have waited up to 30 minutes: no checkout for a stop set meanwhile.
     await requireClean(source, env, "before checkout", { abort });
     run = mkdtempSync(join(parent, "onrails-gate-"));
     const isolated = gateEnv(join(run, "git"));
     const tree = await checkout(run, source, sha, isolated, abort);
     await check(tree, run, sha, isolated, baseline, abort);
+    requireRunning(personAsked); // A stop set during the run: no GATE PASS.
   } finally {
     try {
       if (run) {
@@ -144,21 +162,29 @@ async function gate(sha, lockDirectory, abort) {
 }
 
 /** Run the gate and print its final verdict. Tests pass a separate lock directory for nested runs. */
-export async function main([sha, ...extra], { lockDirectory = SYSTEM_TEMP } = {}) {
+export async function main([sha, ...args], { lockDirectory = SYSTEM_TEMP } = {}) {
   const valid = SHA.test(sha);
+  const personAsked = args.includes(PERSON_ASKED);
+  const extra = args.filter((arg) => arg !== PERSON_ASKED);
   const controller = new AbortController();
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
   const interrupt = (name) => controller.abort(new Error(`interrupted by ${name}`));
   for (const name of signals) process.on(name, interrupt);
-  let reason;
+  let reason, stopped;
   try {
     if (!valid || extra.length) throw new Error("usage: gate.mjs <sha>");
+    requireRunning(personAsked, true); // Before the lock and the checkout.
     process.umask(0o022);
-    await gate(sha, lockDirectory, controller.signal);
+    await gate(sha, lockDirectory, controller.signal, personAsked);
   } catch (error) {
-    reason = error.message;
+    if (error instanceof GateStopped) stopped = error.message;
+    else reason = error.message;
   } finally {
     for (const name of signals) process.removeListener(name, interrupt);
+  }
+  if (stopped !== undefined) {
+    process.stdout.write(`GATE STOPPED ${sha} ${stopped.replace(/[\r\n]/g, " ")}\n`);
+    return 3;
   }
   reason = controller.signal.reason?.message ?? reason;
   process.stdout.write(reason ? `GATE FAIL ${valid ? sha : "-"} ${reason.replace(/[\r\n]/g, " ")}\n` : `GATE PASS ${sha}\n`);

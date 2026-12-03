@@ -28,8 +28,10 @@ const plans = JSON.parse(readFileSync(join(here, "plan.json"), "utf8"));
 const planned = plans[scenario]?.[arm] ?? plans["*"]?.[arm] ?? {};
 const calls = join(here, "calls.jsonl");
 // This arm's earlier runs of this scenario: the runner runs one arm's repeats one after another.
+// The other arm runs at the same time, so a line that doesn't parse is its append, half-written: skip it (#1465).
+const parsed = (l) => { try { return [JSON.parse(l)]; } catch { return []; } };
 const earlier = () => !existsSync(calls) ? 0 : readFileSync(calls, "utf8").trim().split("\n")
-  .map((l) => JSON.parse(l)).filter((c) => c.scenario === scenario && c.arm === arm).length;
+  .flatMap(parsed).filter((c) => c.scenario === scenario && c.arm === arm).length;
 const plan = Array.isArray(planned) ? planned[earlier() % planned.length] : planned;
 const model = flag("--model");
 
@@ -40,6 +42,8 @@ const emit = (event) => process.stdout.write(JSON.stringify(event) + "\n");
 emit({ type: "system", subtype: "init", model, claude_code_version: "0.0.0-fake", cwd, tools: ["Bash", "Write"],
   skills: arm === "with" ? ["build", "grill", "idea"] : [] });
 
+// Far from any time the runner measures, so a test can tell its own clock from the one Claude Code reports (#1362).
+const REPORTED_MS = 600_000;
 let n = 0;
 /** Runs one turn's steps and returns its last text. */
 function runSteps(steps) {
@@ -76,7 +80,7 @@ function runSteps(steps) {
 function emitResult(lastText) {
   const t = { input: 100, output: 50, cacheRead: 1000, cacheWrite: 200, ...plan.tokens };
   const cost = plan.cost ?? 0.01;
-  emit({ type: "result", subtype: "success", is_error: false, num_turns: n + 1, duration_ms: 5, result: lastText, total_cost_usd: cost,
+  emit({ type: "result", subtype: "success", is_error: false, num_turns: n + 1, duration_ms: REPORTED_MS, result: lastText, total_cost_usd: cost,
     modelUsage: { [model]: { inputTokens: t.input, outputTokens: t.output, cacheReadInputTokens: t.cacheRead, cacheCreationInputTokens: t.cacheWrite, costUSD: cost } } });
 }
 

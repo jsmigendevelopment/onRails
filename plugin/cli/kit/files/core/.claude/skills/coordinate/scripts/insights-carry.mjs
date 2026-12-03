@@ -146,7 +146,7 @@ function mergeInClone(root, from, second) {
 }
 
 /** The clean merge of `second` into `from`: merge-tree where this git has --write-tree, else mergeInClone. */
-function merge(root, from, second) {
+export function merge(root, from, second) {
   const tree = ask(root, ["merge-tree", "--write-tree", "--end-of-options", from, second]);
   if (tree.status === 0) return { tree: tree.out.split("\n")[0] };
   if (tree.status === 1) return { conflict: true };
