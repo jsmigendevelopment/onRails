@@ -25,6 +25,31 @@ test("AC-1350-5: WHEN ONRAILS_BUILDER=1 and the command starts an agent THEN the
   for (const command of AC5) refused(run(call(command), BUILDER), command);
 });
 
+// Other tools run shell commands too: Monitor takes `command`, PowerShell takes `command`, some take `cmd` or an array.
+const shellTool = (tool_name, tool_input) => JSON.stringify({ tool_name, tool_input });
+
+test("AC-1350-5: WHEN the tool is Monitor or PowerShell, or the command sits in cmd or an array, THEN a spawn is refused too", () => {
+  const monitor = { command: "claude -p hi", description: "x", timeout_ms: 60000 };
+  const inputs = [
+    shellTool("Monitor", monitor),
+    shellTool("PowerShell", { command: "claude -p hi" }),
+    shellTool("PowerShell", { command: "env FOO=1 codex exec y" }),
+    shellTool("SomeOtherTool", { cmd: "claude -p hi" }),
+    shellTool("SomeOtherTool", { command: ["bash", "-c", "claude -p hi"] }),
+    shellTool("Bash", { command: "npm test", cmd: "claude" }),
+  ];
+  for (const input of inputs) refused(run(input, BUILDER), input);
+  for (const input of inputs) assert.equal(run(input).status, 0, `flag unset: ${input}`);
+});
+
+test("AC-1350-7: WHEN the tool is Monitor and the command is ordinary THEN the guard exits 0", () => {
+  for (const input of [shellTool("Monitor", { command: "npm test" }), shellTool("PowerShell", { command: "Get-ChildItem" }),
+    shellTool("Monitor", { description: "no command" }), shellTool("Other", { command: ["npm", "test"] })]) {
+    assert.equal(run(input, BUILDER).status, 0, input);
+  }
+  assert.equal(run(shellTool("Bash", { command: 5 }), BUILDER).status, 2, "Bash with an unreadable command still refuses");
+});
+
 const MCP_TOOLS = ["mcp__x__create_session", "mcp__claude_ai_Y__send_message", "mcp__z__create_trigger", "mcp__z__fire_trigger"];
 
 test("AC-1350-6: WHEN ONRAILS_BUILDER=1 and the tool is the sub-agent tool THEN the guard exits 2", () => {
@@ -138,6 +163,15 @@ const ATTACKS = [
   ["npx onrails init --start", "--start on init"],
   ["onrails update --start", "--start on any verb, direct"],
   ["node cli/bin/onrails.mjs doctor --start", "--start through node"],
+  // Round 3: keywords and builtins that hide the program.
+  ["time -p claude -p hi", "time -p"],
+  ["time -- claude", "time --"],
+  ["if time -p claude; then :; fi", "time -p inside if"],
+  ["time claude", "time"],
+  ["coproc claude -p hi", "coproc"],
+  ["coproc x { claude -p hi; }", "coproc with a name and a group"],
+  ["trap 'codex exec x' EXIT", "trap runs its string"],
+  ["trap \"$CLEANUP\" EXIT", "trap with a computed string"],
 ];
 
 const ALLOWED = [
@@ -147,6 +181,7 @@ const ALLOWED = [
   "node scripts/sync-skills.mjs --check", "cd cli && npm run build",
   "node --test cli/test/*.test.mjs", "git -c user.name=x commit -m \"fix!: breaking\"", "find . -name '*.mjs'",
   "node .agents/skills/ask/scripts/procs.mjs start --why x --until y -- pnpm dev", "npx onrails doctor",
+  "time node --test cli/test/x.test.mjs", "time -p npm test", "trap - EXIT", "trap 'rm -f x' EXIT", "coproc x { sleep 1; }",
 ];
 
 test("AC-1350-5: every known and likely attack on the threat list is refused", () => {
@@ -231,6 +266,7 @@ test("AC-1350-5: the hook command, run as a hook runs it, refuses an agent run a
   forEachHook((hook) => {
     refused(launch(hook, { dir, input: call("claude -p x") }), "agent run");
     refused(launch(hook, { dir, input: JSON.stringify({ tool_name: "Workflow", tool_input: {} }) }), "Workflow");
+    refused(launch(hook, { dir, input: shellTool("Monitor", { command: "claude -p hi", description: "x", timeout_ms: 60000 }) }), "Monitor");
     const ok = launch(hook, { dir });
     assert.deepEqual([ok.status, ok.stdout, ok.stderr], [0, "", ""], "npm test");
   });

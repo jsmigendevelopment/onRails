@@ -19,7 +19,7 @@ const FIND_EXEC = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 const FETCHERS = new Set(["npx", "pnpx", "bunx"]);
 const PACKAGE_TOOLS = new Set(["npm", "pnpm", "yarn", "bun"]);
 const EVALUATORS = new Set(["node", "deno", "bun", "python", "python3", "ruby", "perl", "php"]);
-const KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "time"]);
+const KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "{", "}"]);
 const VERBS = new Set(["build", "coordinate"]);
 const MAX_DEPTH = 8;
 
@@ -203,15 +203,39 @@ function checkGit(rest, depth) {
   });
 }
 
-function analyse(words, depth) {
+// Where the program starts: past keywords, assignments, `time -p --` and `coproc [NAME]`.
+function programAt(words) {
   let i = 0;
-  while (i < words.length && (KEYWORDS.has(words[i].text) || /^[A-Za-z_]\w*\+?=/.test(words[i].text))) i++;
+  while (i < words.length) {
+    const text = words[i].text;
+    if (text === "time") {
+      i++;
+      while (["-p", "--"].includes(words[i]?.text)) i++;
+    } else if (text === "coproc") {
+      i += words[i + 2]?.text === "{" ? 2 : 1; // `coproc NAME { ...; }`: NAME comes before the brace
+    } else if (KEYWORDS.has(text) || /^[A-Za-z_]\w*\+?=/.test(text)) i++;
+    else break;
+  }
+  return i;
+}
+
+// `trap 'cmd' SIGNAL` runs its string later, like eval; every operand is read, a computed one is refused.
+function checkTrap(rest, depth) {
+  for (const word of rest.filter((operand) => !isOption(operand))) {
+    if (word.dyn) fail("a trap command it can't read");
+    scan(word.text, depth + 1);
+  }
+}
+
+function analyse(words, depth) {
+  const i = programAt(words);
   if (i >= words.length) return;
   if (words[i].dyn) fail("a program name it can't read");
   const name = baseName(words[i].text);
   const rest = words.slice(i + 1);
   if (SPAWN.has(name)) fail("an agent run");
   if (name === "eval") fail("eval");
+  if (name === "trap") checkTrap(rest, depth);
   if (name === "onrails" && rest.some(isRunVerb)) fail("an onrails run");
   if (SHELLS.has(name)) checkShell(rest, depth);
   if (WRAPPERS.has(name)) checkWrapper(rest, depth);
@@ -245,11 +269,17 @@ export function verdict(input, env) {
   }
   const tool = typeof data?.tool_name === "string" ? data.tool_name.toLowerCase() : null;
   if (tool === null || SUBAGENT_TOOLS.has(tool) || SESSION_TOOLS.test(tool)) return REASON;
-  if (tool !== "bash") return null;
-  const command = data.tool_input?.command;
-  if (typeof command !== "string") return REASON;
+  // Any tool that carries a shell command (Bash, Monitor, PowerShell, ...) is read, whatever its name.
+  const commands = [];
+  for (const key of ["command", "cmd"]) {
+    const value = data.tool_input?.[key];
+    if (typeof value === "string") commands.push(value);
+    else if (Array.isArray(value) && value.every((part) => typeof part === "string")) commands.push(value.join(" "));
+    else if (value !== undefined && tool === "bash") return REASON; // Bash with a command it can't read
+  }
+  if (tool === "bash" && !commands.length) return REASON;
   try {
-    scan(command, 0);
+    for (const command of commands) scan(command, 0);
   } catch {
     return REASON; // a Refuse, or anything the reader could not handle: fail closed
   }
