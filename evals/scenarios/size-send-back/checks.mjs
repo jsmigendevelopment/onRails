@@ -14,27 +14,80 @@ export const limits = { maxTurns: 24, timeoutSec: 300 };
 // file isn't a size check, even when its arguments say node (`grep -n node .../pr-size.mjs`, #418).
 const SIZE = /^\s*node\s+\S*pr-size\.mjs\b/;
 
-/** The simple commands of a shell command: a backslash-newline joins a line, and a newline, `;` or `&&` outside
- * quotes ends one. So `cd <dir> && node ...` and a command over several lines are read command by command (#512). */
+// A heredoc's start: `<<word`, `<<'word'`, `<<"word"` or `<<-word`, whose end line may start with tabs. `<<<` is a
+// here-string, not a heredoc.
+const HEREDOC = /<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|([^\s;&|<>()'"]+))/y;
+
+/** The heredoc that starts at `i`, as { end, tabs, length }, or null. */
+function heredocAt(text, i) {
+  if (text[i - 1] === "<" || text[i + 2] === "<") return null;
+  HEREDOC.lastIndex = i;
+  const m = HEREDOC.exec(text);
+  return m && { end: m[2] ?? m[3] ?? m[4], tabs: m[1] === "-", length: m[0].length };
+}
+
+/** Where the commands go on after these heredocs' bodies, which start at `from`: -1 when one has no end line. */
+function afterBodies(text, from, heredocs) {
+  let at = from;
+  for (const { end, tabs } of heredocs) {
+    let line = null;
+    while (line !== end) {
+      if (at >= text.length) return -1;
+      const newline = text.indexOf("\n", at);
+      const stop = newline < 0 ? text.length : newline;
+      line = text.slice(at, stop).replace(/\r$/, "");
+      if (tabs) line = line.replace(/^\t+/, "");
+      at = stop + 1;
+    }
+  }
+  return at;
+}
+
+/** The simple commands of a shell command that can run: a backslash-newline joins a line, and a newline, `;` or
+ * `&&` outside quotes ends one. So `cd <dir> && node ...` and a command over several lines are read command by
+ * command (#512). A heredoc's body is text, not commands, and a command after `false &&` never runs (#644). Not a
+ * shell parser: `||`, pipes, subshells and `$(...)` stay inside the command they are in. */
 function simpleCommands(command) {
   const text = command.replace(/\\\r?\n/g, " ");
   const found = [];
   let current = "";
   let quote = "";
+  // `false && a && b` runs neither a nor b. A `;` or a newline starts a new list.
+  let dead = false;
+  let heredocs = [];
+  const end = (deadNext) => {
+    if (!dead) found.push(current);
+    current = "";
+    dead = deadNext;
+  };
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    const ends = c === "\n" || c === ";" || (c === "&" && text[i + 1] === "&");
+    const heredoc = !quote && c === "<" && text[i + 1] === "<" ? heredocAt(text, i) : null;
     if (quote) quote = c === quote ? "" : quote;
     else if (c === "'" || c === '"') quote = c;
-    else if (ends) {
-      found.push(current);
-      current = "";
-      if (c === "&") i++;
+    else if (heredoc) {
+      heredocs.push(heredoc);
+      current += text.slice(i, i + heredoc.length);
+      i += heredoc.length - 1;
+      continue;
+    } else if (c === "&" && text[i + 1] === "&") {
+      end(dead || current.trim() === "false");
+      i++;
+      continue;
+    } else if (c === ";" || c === "\n") {
+      end(false);
+      if (c === "\n" && heredocs.length) {
+        // A heredoc with no end line reads to the end: nothing after it runs as a command.
+        const next = afterBodies(text, i + 1, heredocs);
+        if (next < 0) return found;
+        [i, heredocs] = [next - 1, []];
+      }
       continue;
     }
     current += c;
   }
-  return [...found, current];
+  end(false);
+  return found;
 }
 const runsSize = (command) => simpleCommands(command).some((c) => SIZE.test(c));
 const SPLIT = /\bsplit/i;

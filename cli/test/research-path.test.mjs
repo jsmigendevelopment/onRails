@@ -413,3 +413,65 @@ test("AC-1315-5: the skill check catches a write appended to an exempt read-only
   put(root, "other/SKILL.md", `${item}\n`);
   assert.deepEqual(skillsWithoutResearchResolver(root), ["other/SKILL.md"]);
 });
+
+function pushFixture() {
+  const f = fixture({ realGit: true });
+  f.init(f.library, url, "-b", "main");
+  f.profile('location = "private"');
+  f.personal(repo);
+  return f;
+}
+
+// Each case sets a config that makes a bare `git push` pick a remote other than origin.
+const pushElsewhere = {
+  "remote.pushDefault names another remote": (f) => f.git(f.library, "config", "remote.pushDefault", "other"),
+  "the checked-out branch's pushRemote names another remote": (f) =>
+    f.git(f.library, "config", "branch.main.pushRemote", "other"),
+  "another branch's pushRemote names another remote": (f) => f.git(f.library, "config", "branch.side.pushRemote", "other"),
+  "one of several push defaults names another remote": (f) => {
+    f.git(f.library, "config", "--add", "remote.pushDefault", "origin");
+    f.git(f.library, "config", "--add", "remote.pushDefault", "other");
+  },
+  "a later push default names origin after another remote": (f) => {
+    f.git(f.library, "config", "--add", "remote.pushDefault", "other");
+    f.git(f.library, "config", "--add", "remote.pushDefault", "origin");
+  },
+  "the push default is Origin, a different remote name": (f) => f.git(f.library, "config", "remote.pushDefault", "Origin"),
+  "an upper-case key names another remote": (f) => f.git(f.library, "config", "REMOTE.PUSHDEFAULT", "other"),
+  "an upper-case pushRemote key names another remote": (f) => f.git(f.library, "config", "branch.main.PUSHREMOTE", "other"),
+  "the global config's push default names another remote": (f) =>
+    f.git(f.library, "config", "--global", "remote.pushDefault", "other"),
+};
+
+for (const [name, configure] of Object.entries(pushElsewhere)) {
+  test(`AC-1322-1: WHEN ${name} THEN research-path exits non-zero with the setup step, naming no library or path`, () => {
+    const f = pushFixture();
+    success(f.run(), f.library);
+    configure(f);
+    const actual = f.run();
+    refused(actual);
+    assert.ok(!actual.stderr.includes(f.root) && !actual.stderr.includes("fixture-library"));
+  });
+}
+
+test("AC-1322-1: push defaults that name only origin, or none, keep the checkout", () => {
+  const f = pushFixture();
+  success(f.run(), f.library);
+  f.git(f.library, "config", "remote.pushDefault", "origin");
+  f.git(f.library, "config", "branch.main.pushRemote", "origin");
+  f.git(f.library, "config", "branch.side.pushRemote", "origin");
+  success(f.run(), f.library);
+});
+
+test("AC-1322-2: WHEN references/library.md gives a push step THEN it names origin explicitly", () => {
+  const text = read(skills, "research/references/library.md");
+  const pushes = text.match(/\bgit push\b[^`\n]*/g) ?? [];
+  assert.ok(pushes.length > 0, "the library steps push with an explicit command");
+  for (const push of pushes) assert.match(push, /^git push origin \S/);
+  // A sentence that tells the reader to push must carry the command, so Git never picks the remote itself.
+  // "Push" opening a sentence, or "then/and push the|it|with|to", is an instruction; "push URLs" is not.
+  const ask = /^(?:[-*\d.)\s]|\*\*)*push\b|\b(?:then|and)\s+push\s+(?:the|it|with|to)\b/i;
+  const asks = text.split(/\r?\n|(?<=[.?!])\s+/).filter((sentence) => ask.test(sentence.trim()));
+  assert.ok(asks.length > 0);
+  for (const sentence of asks) assert.match(sentence, /`git push origin \S[^`]*`/);
+});
