@@ -10,7 +10,7 @@
 //      node .claude/hooks/notify.mjs --level blocker|decision|fyi --title "<what>"
 //           [--message "<questions, and what happens if you don't answer>"] [--link <url>]
 //           [--issue N] [--critical] [--project <name>] [--print]
-//           [--rule <path>:<line>] [--always-stop]
+//           [--rule <path>:<line>] [--always-stop] [--id <ask-id>]   (--id: from ask/scripts/request-id.mjs, #1423)
 //      node .claude/hooks/notify.mjs --flush   send held pings whose time has come (each sweep)
 //      node .claude/hooks/notify.mjs --clear   drop held pings (after /back has shown them)
 //    It prints what it did as JSON: sent, batched, held or recorded.
@@ -144,7 +144,7 @@ function compose(items) {
   if (items.length === 1) {
     const it = items[0];
     return {
-      title: `Needs you · ${it.project} · ${it.title}`,
+      title: `Needs you · ${it.id ? `${it.id} · ` : ""}${it.project} · ${it.title}`,
       body: [it.critical ? "🛑 Critical." : ICON[it.level], it.message, it.link].filter(Boolean).join("\n"),
       link: it.link,
       priority: it.critical ? 5 : it.level === "blocker" ? 4 : 3,
@@ -155,7 +155,7 @@ function compose(items) {
   const blockers = items.filter((i) => i.level === "blocker").length;
   return {
     title: `Needs you · ${projects.length === 1 ? projects[0] : `${projects.length} projects`} · ${items.length} things waiting`,
-    body: items.map((i) => `${ICON[i.level]} ${projects.length > 1 ? `${i.project}: ` : ""}${i.title}${i.link ? ` ${i.link}` : ""}`).join("\n"),
+    body: items.map((i) => `${ICON[i.level]} ${i.id ? `${i.id} · ` : ""}${projects.length > 1 ? `${i.project}: ` : ""}${i.title}${i.link ? ` ${i.link}` : ""}`).join("\n"),
     link: items.find((i) => i.link)?.link,
     priority: blockers ? 4 : 3,
     tags: blockers ? "octagonal_sign" : "hourglass",
@@ -254,12 +254,15 @@ function askRecord(root, item, { rule, alwaysStop = false, title: fullTitle = it
 function boardEvent(root, item) {
   const script = join(root, ".agents", "skills", "coordinate", "scripts", "board.mjs");
   if (!existsSync(script)) return;
-  const fields = { title: item.title, level: item.level === "fyi" ? undefined : item.level, link: item.link || undefined, issue: item.issue, note: item.message?.split("\n")[0] || undefined };
+  const fields = { id: item.id, title: item.title, level: item.level === "fyi" ? undefined : item.level, link: item.link || undefined, issue: item.issue, note: item.message?.split("\n")[0] || undefined };
   const args = [script, "event", item.level === "fyi" ? "fyi" : "needs-you", JSON.stringify(fields), "--project", item.project];
   try { spawnSync(process.execPath, args, { cwd: root, stdio: "ignore", timeout: 5000, killSignal: "SIGKILL" }); } catch {}
 }
 
 // ---------- main ----------
+
+// Imported only when asked for, so a repo without the ask skill still pings.
+const askRef = async (value) => { try { return (await import("../../.agents/skills/ask/scripts/request-id.mjs")).askRef(value); } catch { return undefined; } };
 
 async function cli() {
   const root = rootOf(process.env.CLAUDE_PROJECT_DIR || process.cwd());
@@ -280,9 +283,11 @@ async function cli() {
   }
   const level = flag("--level");
   if (!["blocker", "decision", "fyi"].includes(level) || !flag("--title")) {
-    return console.log("Usage: notify.mjs --level blocker|decision|fyi --title <what> [--message <text>] [--link <url>] [--issue N] [--critical] [--rule <path>:<line>] [--always-stop] [--print] | --flush | --clear");
+    return console.log("Usage: notify.mjs --level blocker|decision|fyi --title <what> [--message <text>] [--link <url>] [--issue N] [--critical] [--rule <path>:<line>] [--always-stop] [--id <ask-id>] [--print] | --flush | --clear");
   }
+  const id = has("--id") ? await askRef(flag("--id")) : undefined;
   const item = {
+    id,
     level,
     critical: has("--critical") && level === "blocker",
     project: flag("--project") || basename(root),
@@ -295,7 +300,8 @@ async function cli() {
   if (!has("--no-board")) boardEvent(root, item);
   const out = await handle(item, cfg);
   const record = askRecord(root, item, { rule: flag("--rule"), alwaysStop: has("--always-stop"), title: flag("--title") });
-  console.log(JSON.stringify({ level: item.level, ...out, record }));
+  const dropped = has("--id") && !id ? { id_warning: "--id is not an ask ID from request-id.mjs: left out" } : {};
+  console.log(JSON.stringify({ level: item.level, ...out, ...dropped, record }));
 }
 
 // Reads either tool's hook JSON. Both send cwd and hook_event_name.
