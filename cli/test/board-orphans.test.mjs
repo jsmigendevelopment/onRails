@@ -18,7 +18,7 @@ const comment = (createdAt, body, authorAssociation = "MEMBER") => ({ author: { 
 const claim = (n, at, extra = "") => comment(at, `Claimed by builder-${n} at ${at.slice(0, 16).replace("T", " ")} UTC · branch feat/${n}-work${extra}`);
 const gotIt = (at) => comment(at, "Got it · builder · My reading: build the issue as written.");
 const issue = (number, labels, comments, more = {}) => ({ number, title: `Issue ${number}`, url: `https://github.com/acme/app/issues/${number}`, labels: labels.map((name) => ({ name })), updatedAt: NOW, body: "", comments, editor: null, lastEditedAt: null, ...more });
-const HANDOFF_10 = "Handoff · main thread → docs thread · check by 2026-11-27 10:00 UTC\n\nOwner's words: \"Tidy the README.\"";
+const HANDOFF_10 = "Handoff · handoff-000000010-00000@r1 · main thread → docs thread · check by 2026-11-27 10:00 UTC\n\nOwner's words: \"Tidy the README.\"";
 
 // What the sweep fetched. #7 is a stale claim, #10 a handoff comment with no receipt past its check-by time.
 // The rest are fine: #8 has a fresh commit, #9 and #13 are inside their grace period, #11 has its receipt,
@@ -28,7 +28,7 @@ const ISSUES = [
   issue(8, ["status:in-progress"], [claim(8, "2026-11-27T08:00:00Z"), gotIt("2026-11-27T08:05:00Z")]),
   issue(9, ["status:in-progress"], [claim(9, "2026-11-27T11:00:00Z", " · check by 2026-11-27 13:00 UTC")]),
   issue(10, [], [comment("2026-11-27T09:00:00Z", HANDOFF_10)]),
-  issue(11, ["handoff"], [gotIt("2026-11-27T10:10:00Z")], { author: { login: "acme" }, createdAt: "2026-11-27T10:00:00Z", body: "Handoff · main → design · check by 2026-11-27 11:00 UTC\n\nOwner's words: \"Darker.\"" }),
+  issue(11, ["handoff"], [comment("2026-11-27T10:10:00Z", "Got it · handoff-000000011-00000@r1 · design · My reading: build the issue as written.")], { author: { login: "acme" }, createdAt: "2026-11-27T10:00:00Z", body: "Handoff · handoff-000000011-00000@r1 · main → design · check by 2026-11-27 11:00 UTC\n\nOwner's words: \"Darker.\"" }),
   issue(12, ["status:in-progress"], [claim(12, "2026-11-27T06:00:00Z"), gotIt("2026-11-27T06:05:00Z")]),
   issue(13, ["status:in-progress"], [claim(13, "2026-11-27T11:00:00Z")]),
 ];
@@ -93,7 +93,7 @@ test("AC-112-5: WHEN a handoff is a comment on an issue with no handoff label TH
   assert.deepEqual(unlabelled.labels, []);
   assert.ok(JSON.parse(run(dir, ORPHANS, [...lists, "--json"])).some((o) => o.issue === 10));
   // A receipt after the record answers it.
-  writeFileSync(join(dir, "issues.json"), JSON.stringify([{ ...unlabelled, comments: [...unlabelled.comments, gotIt("2026-11-27T11:00:00Z")] }]));
+  writeFileSync(join(dir, "issues.json"), JSON.stringify([{ ...unlabelled, comments: [...unlabelled.comments, comment("2026-11-27T09:30:00Z", "Got it · handoff-000000010-00000@r1 · docs thread · My reading: build the issue as written.")] }]));
   assert.deepEqual(JSON.parse(run(dir, ORPHANS, ["--github", "issues.json", "--json"])), []);
 });
 
@@ -124,7 +124,7 @@ test("AC-112-6: WHEN a claimed branch has no local or origin ref THEN it is unkn
 
 test("AC-112-3: WHEN a check-by time isn't a real time or isn't UTC THEN the record gets the 2-hour default; an offset is read", () => {
   const dir = project();
-  const handoff = (n, when) => issue(n, [], [comment("2026-11-27T09:00:00Z", `Handoff · a → b · check by ${when}\n\nOwner's words: "x"`)]);
+  const handoff = (n, when) => issue(n, [], [comment("2026-11-27T09:00:00Z", `Handoff · handoff-0000000${n}-00000@r1 · a → b · check by ${when}\n\nOwner's words: "x"`)]);
   const at = (now, ...issues) => orphansOf(dir, issues, { now }).map((o) => o.issue);
   // A bad time, or a zone it can't read: due at 11:00, 2 hours after the record.
   for (const when of ["2026-11-27 25:00 UTC", "2026-13-27 10:00 UTC", "2026-02-30 10:00 UTC", "2026-11-27 10:00 PST", "2026-11-27 10:00"]) {
@@ -147,14 +147,14 @@ test("AC-112-6: WHEN a claim's pull request is on another branch for the same is
 test("AC-112-5: WHEN someone outside the repo posts a receipt, a claim or a handoff THEN the sweep ignores it", () => {
   const dir = project();
   const outsider = (at, body) => comment(at, body, "NONE");
-  const unanswered = issue(10, [], [comment("2026-11-27T09:00:00Z", HANDOFF_10), outsider("2026-11-27T09:30:00Z", "Got it · me · My reading: done.")]);
+  const unanswered = issue(10, [], [comment("2026-11-27T09:00:00Z", HANDOFF_10), outsider("2026-11-27T09:30:00Z", "Got it · handoff-000000010-00000@r1 · docs thread · My reading: done.")]);
   const hidden = issue(7, ["status:in-progress"], [claimOn("feat/7-work", "2026-11-27T08:00:00Z"), gotIt("2026-11-27T08:05:00Z"), outsider("2026-11-27T11:50:00Z", "Claimed by me at 2026-11-27 11:50 UTC · branch feat/8-work")]);
-  const fake = issue(15, [], [outsider("2026-11-27T06:00:00Z", "Handoff · x → y · check by 2026-11-27 07:00 UTC")]);
+  const fake = issue(15, [], [outsider("2026-11-27T06:00:00Z", "Handoff · handoff-000000015-00000@r1 · x → y · check by 2026-11-27 07:00 UTC")]);
   assert.deepEqual(kinds(orphansOf(dir, [unanswered, hidden, fake])), [[7, "stale-claim"], [10, "no-receipt"]]);
 });
 
 // #397, from round 2 of the review on #395.
-const HANDOFF_BODY = "Handoff · main thread → docs thread · check by 2026-11-27 10:00 UTC\n\nOwner's words: \"Tidy the README.\"";
+const HANDOFF_BODY = "Handoff · handoff-000000016-00000@r1 · main thread → docs thread · check by 2026-11-27 10:00 UTC\n\nOwner's words: \"Tidy the README.\"";
 const bodyHandoff = (n, login, more = {}) => issue(n, [], [], { author: { login }, createdAt: "2026-11-27T09:00:00Z", body: HANDOFF_BODY, ...more });
 
 test("AC-397-2: WHEN an open issue's body starts with `Handoff ·` and has no label THEN the sweep lists it once past its check-by time", () => {
@@ -163,7 +163,7 @@ test("AC-397-2: WHEN an open issue's body starts with `Handoff ·` and has no la
   const issues = [bodyHandoff(16, "me"), claimed(8, "feat/8-work"), bodyHandoff(17, "stranger")];
   assert.deepEqual(kinds(orphansOf(dir, issues, { now: "2026-11-27T09:30:00Z" })), [], "before its check-by time");
   assert.deepEqual(kinds(orphansOf(dir, issues)), [[16, "no-receipt"]], "once, and not the stranger's");
-  const answered = bodyHandoff(16, "me", { comments: [gotIt("2026-11-27T09:30:00Z")] });
+  const answered = bodyHandoff(16, "me", { comments: [comment("2026-11-27T09:30:00Z", "Got it · handoff-000000016-00000@r1 · docs thread · My reading: build the issue as written.")] });
   assert.deepEqual(kinds(orphansOf(dir, [answered, claimed(8, "feat/8-work")])), [], "a receipt answers it");
 });
 
@@ -188,12 +188,12 @@ test("AC-397-3: WHEN comments come from REST with `created_at` THEN a real recei
   const dir = project();
   const rest = (created_at, body) => ({ user: { login: "me" }, author_association: "MEMBER", created_at, body, editor: null, lastEditedAt: null });
   const handoff = rest("2026-11-27T09:00:00Z", HANDOFF_10);
-  assert.deepEqual(orphansOf(dir, [issue(18, [], [handoff, rest("2026-11-27T09:30:00Z", "Got it · docs thread · My reading: tidy it.")])]), [], "the receipt is after the record");
+  assert.deepEqual(orphansOf(dir, [issue(18, [], [handoff, rest("2026-11-27T09:30:00Z", "Got it · handoff-000000010-00000@r1 · docs thread · My reading: tidy it.")])]), [], "the receipt is after the record");
   const found = orphansOf(dir, [issue(18, [], [handoff])]);
   assert.deepEqual(kinds(found), [[18, "no-receipt"]]);
   assert.equal(found[0].since, Date.parse("2026-11-27T10:00:00Z"));
   // A labelled issue from REST with no check-by: due 2 hours after its created_at, not its updatedAt.
-  const labelled = issue(19, ["handoff"], [], { user: { login: "acme" }, created_at: "2026-11-27T09:00:00Z", body: "Handoff · a → b\n\nOwner's words: \"x\"" });
+  const labelled = issue(19, ["handoff"], [], { user: { login: "acme" }, created_at: "2026-11-27T09:00:00Z", body: "Handoff · handoff-000000019-00000@r1 · a → b\n\nOwner's words: \"x\"" });
   assert.deepEqual(kinds(orphansOf(dir, [labelled])), [[19, "no-receipt"]]);
 });
 
@@ -220,7 +220,7 @@ test("#397 item 5: WHEN a fork's pull request is on a `feat/<n>-` branch THEN is
 test("AC-954-1: an unapproved collaborator's receipt leaves the owner handoff waiting on the sweep and board", () => {
   const dir = project();
   const handoff = { ...comment("2026-11-27T09:00:00Z", HANDOFF_10, "OWNER"), author: { login: "acme" } };
-  const receipt = { ...gotIt("2026-11-27T09:30:00Z"), authorAssociation: "COLLABORATOR", author: { login: "outside-writer" } };
+  const receipt = { ...comment("2026-11-27T09:30:00Z", "Got it · handoff-000000010-00000@r1 · docs thread · My reading: build the issue as written."), authorAssociation: "COLLABORATOR", author: { login: "outside-writer" } };
   const row = issue(954, [], [handoff, receipt]);
   const found = orphansOf(dir, [row]);
   const board = run(dir, BOARD, ["render", "--project", "app", "--github", "case-issues.json", "--print"]);
@@ -238,7 +238,7 @@ test("AC-954-2: an outside issue opener cannot make a handoff by getting the han
 test("#968: an outside or unverified edit cannot turn a comment into an orphan receipt", () => {
   const dir = project();
   const handoff = comment("2026-11-27T09:00:00Z", HANDOFF_10);
-  const receipt = gotIt("2026-11-27T09:30:00Z");
+  const receipt = comment("2026-11-27T09:30:00Z", "Got it · handoff-000000010-00000@r1 · docs thread · My reading: build the issue as written.");
   const edit = { lastEditedAt: "2026-11-27T10:00:00Z" };
   for (const editor of [undefined, { login: "outside-writer" }]) {
     const row = issue(954, [], [handoff, { ...receipt, ...edit, editor: undefined, lastEditedBy: editor }]);
@@ -263,4 +263,83 @@ test("#968: the board associates an approved fork PR with its issue", () => {
   writeFileSync(join(dir, "prs.json"), JSON.stringify([{ ...PRS[0], isCrossRepository: true }]));
   const board = run(dir, BOARD, ["render", "--project", "app", ...lists, "--print"]);
   assert.match(section(board, "🔍 In review"), /#12\b[^\n]*#40\b/);
+});
+
+// #1423: a `Handoff ·` record with an ID answers only to a receipt that names it. Claims keep the rule above (#1490).
+const ID_A = "handoff-0000000aa-00000";
+const ID_B = "handoff-0000000bb-00000";
+const ask = (at, ref, to) => comment(at, `Handoff · ${ref} · main → ${to} · check by 2026-11-27 11:00 UTC\n\nOwner's words: "x"`);
+const reply = (at, ref, from) => comment(at, `Got it · ${ref} · ${from} · My reading: x.`);
+const two = () => [ask("2026-11-27T09:00:00Z", `${ID_A}@r1`, "coord:a"), ask("2026-11-27T09:00:00Z", `${ID_B}@r1`, "coord:b")];
+const silent = (found) => found.flatMap((o) => (o.silent || []).map((s) => [s.to, s.id, s.refused]));
+
+test("AC-1423-1: WHEN one of two handoffs on an issue is receipted THEN the other stays open through an edit, a label removal, a merge and a new conversation", () => {
+  const dir = project();
+  const thread = [...two(), reply("2026-11-27T09:30:00Z", `${ID_A}@r1`, "coord:a")];
+  const open = [["coord:b", `${ID_B}@r1`, []]];
+  assert.deepEqual(silent(orphansOf(dir, [issue(50, ["handoff"], thread)])), open);
+  const merged = { ...PRS[0], headRefName: "feat/50-work", state: "MERGED", mergedAt: NOW };
+  const later = [...thread, comment("2026-11-27T11:30:00Z", "A new conversation about something else."), comment("2026-11-27T11:40:00Z", "Got it · builder · My reading: another job.")];
+  assert.deepEqual(silent(orphansOf(dir, [issue(50, [], later, { body: "Edited since.", title: "Renamed" })], { prs: [merged] })), open);
+});
+
+test("AC-1423-2: WHEN two coordinators are asked and one replies THEN one receipt attaches and the overdue view names the silent one", () => {
+  const dir = project();
+  const found = orphansOf(dir, [issue(51, [], [...two(), reply("2026-11-27T09:30:00Z", `${ID_A}@r1`, "coord:a")])]);
+  assert.deepEqual(silent(found), [["coord:b", `${ID_B}@r1`, []]]);
+  assert.match(found[0].note, new RegExp(`waiting on coord:b \\(${ID_B}@r1\\)`));
+  assert.doesNotMatch(found[0].note, /coord:a/);
+  const both = orphansOf(dir, [issue(51, [], two())]);
+  assert.match(both[0].note, /waiting on coord:a .*waiting on coord:b /, "each silent recipient is named");
+});
+
+test("AC-1423-3: WHEN a receipt is late, from the wrong actor, for a superseded revision or before the record THEN the handoff stays open and says why", () => {
+  const dir = project();
+  const record = ask("2026-11-27T09:00:00Z", `${ID_A}@r1`, "coord:a");
+  const cases = [
+    ["late", [record, reply("2026-11-27T11:01:00Z", `${ID_A}@r1`, "coord:a")], "r1"],
+    ["wrong actor", [record, reply("2026-11-27T09:30:00Z", `${ID_A}@r1`, "coord:b")], "r1"],
+    ["superseded revision", [record, ask("2026-11-27T09:10:00Z", `${ID_A}@r2`, "coord:a"), reply("2026-11-27T09:30:00Z", `${ID_A}@r1`, "coord:a")], "r2"],
+    ["earlier than the record", [reply("2026-11-27T08:30:00Z", `${ID_A}@r1`, "coord:a"), record], "r1"],
+    ["no ID", [record, comment("2026-11-27T09:30:00Z", "Got it · coord:a · My reading: x.")], "r1"],
+  ];
+  for (const [why, thread, rev] of cases) {
+    const found = orphansOf(dir, [issue(52, [], thread)]);
+    assert.deepEqual(silent(found), [["coord:a", `${ID_A}@${rev}`, [why]]], why);
+    assert.match(found[0].note, new RegExp(`refused: ${why}`));
+  }
+  assert.deepEqual(orphansOf(dir, [issue(52, [], [record, reply("2026-11-27T11:00:00Z", `${ID_A}@r1`, "Coord:A")])]), [], "at the check-by time, in any case");
+});
+
+test("AC-1423-4: WHEN a Handoff record has no ID THEN it is legacy, ambiguous, and no receipt satisfies it", () => {
+  const dir = project();
+  const record = comment("2026-11-27T09:00:00Z", "Handoff · main → coord:a · check by 2026-11-27 11:00 UTC");
+  const receipts = [comment("2026-11-27T09:30:00Z", "Got it · coord:a · My reading: x."), reply("2026-11-27T09:40:00Z", `${ID_A}@r1`, "coord:a")];
+  for (const thread of [[record], [record, receipts[0]], [record, ...receipts]]) {
+    const found = orphansOf(dir, [issue(53, [], thread)]);
+    assert.deepEqual(kinds(found), [[53, "legacy"]]);
+    assert.match(found[0].note, /legacy, ambiguous.*coord:a/);
+  }
+  assert.match(run(dir, ORPHANS, ["--github", "case-issues.json"]), /#53 · legacy, ambiguous/);
+  // A claim has no ID either, and keeps today's rule (#1490): a later ID-less receipt answers it.
+  assert.deepEqual(orphansOf(dir, [claimed(8, "feat/8-work")], { now: "2026-11-27T09:00:00Z" }), []);
+});
+
+test("AC-1423-4: WHEN a labelled issue's record is a `Handoff ·` comment THEN its plain body is not a second, legacy record", () => {
+  const dir = project();
+  const comments = [ask("2026-11-27T09:00:00Z", `${ID_A}@r1`, "coord:a"), reply("2026-11-27T09:30:00Z", `${ID_A}@r1`, "coord:a")];
+  const row = issue(54, ["handoff"], comments, { author: { login: "me" }, body: "Add the export button." });
+  assert.deepEqual(orphansOf(dir, [row]), []);
+});
+
+test("AC-1423-7: WHEN an edit changes the question THEN a receipt for the old revision no longer satisfies it, and one for the new revision does", () => {
+  const dir = project();
+  const old = [ask("2026-11-27T09:00:00Z", `${ID_A}@r1`, "coord:a"), reply("2026-11-27T09:10:00Z", `${ID_A}@r1`, "coord:a")];
+  assert.deepEqual(orphansOf(dir, [issue(55, [], old)]), []);
+  const posted = [...old, ask("2026-11-27T09:20:00Z", `${ID_A}@r2`, "coord:a")];
+  const edited = [ask("2026-11-27T09:00:00Z", `${ID_A}@r2`, "coord:a"), old[1]];
+  for (const thread of [posted, edited]) {
+    assert.deepEqual(silent(orphansOf(dir, [issue(55, [], thread)])), [["coord:a", `${ID_A}@r2`, ["superseded revision"]]]);
+    assert.deepEqual(orphansOf(dir, [issue(55, [], [...thread, reply("2026-11-27T09:30:00Z", `${ID_A}@r2`, "coord:a")])]), []);
+  }
 });
