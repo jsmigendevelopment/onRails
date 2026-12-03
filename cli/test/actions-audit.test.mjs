@@ -2,13 +2,15 @@
 // list, and setup-github --actions prints the person's steps. Neither writes a file under .github/ or calls gh.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "./child.mjs";
+import { execFileSync, spawnSync } from "./child.mjs";
 import { mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gh, repo, run, script, SETUP, UNIX } from "./secrets-fakes.mjs";
 import { safeEnv } from "./helpers.mjs";
 
 const AUDIT = script("name/scripts/actions-audit.mjs");
+const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1";
 
 // A file that follows every rule: the base each case changes one thing in.
@@ -87,6 +89,10 @@ test("AC-1451-2: WHEN a fixture job checks out the PR head and reads a secret TH
   assert.match(audit(fixture({ ".github/workflows/ci.yml": oidc })).stdout, /ci\.yml:14: pr-code-with-secrets: job test .* with id-token: write in scope/);
   // The same checkout with no secret in scope is fine.
   assert.doesNotMatch(audit(fixture({ ".github/workflows/ci.yml": head.replace(/\n {8}env:\n.*NPM_TOKEN.*/, "") })).stdout, /pr-code-with-secrets/);
+  // On workflow_run, github.ref is always the default branch: a main-only if: doesn't keep the pull request's code out.
+  const guarded = audit(fixture({ ".github/workflows/ci.yml": head.replace("  test:\n    runs-on:", "  test:\n    if: github.ref == 'refs/heads/main'\n    runs-on:") }));
+  assert.equal(guarded.status, 1, guarded.stdout + guarded.stderr);
+  assert.match(guarded.stdout, /ci\.yml:13: pr-code-with-secrets: job test/);
 });
 
 test("AC-1451-3: WHEN a workflow has no top-level permissions: or grants more than contents: read THEN the audit reports token-permissions", UNIX, () => {
@@ -139,6 +145,53 @@ test("AC-1451-6: WHEN every workflow in a fixture follows the list THEN the audi
   const bad = audit(fixture({ ".github/workflows/ci.yml": SAFE.replace(`@${SHA} # v7.0.1\n      - run`, "@v4\n      - run") }), ["--json"]);
   assert.equal(bad.status, 1);
   assert.deepEqual(JSON.parse(bad.stdout).findings.map((f) => [f.file, f.line, f.rule]), [[".github/workflows/ci.yml", 12, "unpinned-action"]]);
+});
+
+const ON_BLOCK = "on:\n  pull_request:\n  push:\n    branches: [main]\n";
+
+test("AC-1451-1: WHEN the trigger is a flow map THEN pull_request_target is still reported, and a nested one exits 2", UNIX, () => {
+  for (const on of ["on: {pull_request_target: null}\n", "on: { push: null, pull_request_target: null }\n"]) {
+    const r = audit(fixture({ ".github/workflows/ci.yml": SAFE.replace(ON_BLOCK, on) }));
+    assert.equal(r.status, 1, `${on}${r.stdout}${r.stderr}`);
+    assert.match(r.stdout, /^\.github\/workflows\/ci\.yml:2: pull-request-target/m, on);
+  }
+  const nested = audit(fixture({ ".github/workflows/ci.yml": SAFE.replace(ON_BLOCK, "on: {pull_request_target: {types: [opened]}}\n") }));
+  assert.equal(nested.status, 2, nested.stdout + nested.stderr);
+  assert.match(nested.stderr, /ci\.yml:2: can't parse: a nested or unclosed flow value/);
+});
+
+test("AC-1451-1: WHEN a step is written as a flow map THEN the audit exits 2, never hiding its uses:", UNIX, () => {
+  const item = audit(fixture({ ".github/workflows/ci.yml": SAFE.replace("      - run: npm test", "      - {uses: actions/checkout@v4}") }));
+  assert.equal(item.status, 2, item.stdout + item.stderr);
+  assert.match(item.stderr, /ci\.yml:13: can't parse: a flow map as a list item/);
+  const list = SAFE.replace(`    steps:\n      - uses: actions/checkout@${SHA} # v7.0.1\n      - run: npm test\n`, "    steps: [{uses: actions/checkout@v4}, {run: npm test}]\n");
+  const r = audit(fixture({ ".github/workflows/ci.yml": list }));
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /ci\.yml:11: can't parse: a nested or unclosed flow value/);
+});
+
+test("AC-1451-1: WHEN an anchor, alias or tag sits inside a flow value THEN the audit exits 2", UNIX, () => {
+  for (const [on, line] of [["env: {T: &t pull_request_target}\non: [*t]\n", 2], ["on: [!!str pull_request_target]\n", 2]]) {
+    const r = audit(fixture({ ".github/workflows/ci.yml": SAFE.replace(ON_BLOCK, on) }));
+    assert.equal(r.status, 2, `${on}${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /can't parse: an anchor, alias or tag/, on);
+    assert.match(r.stderr, new RegExp(`ci\\.yml:(?:${line}|${line - 1}):`), on);
+  }
+});
+
+test("AC-1451-5: WHEN a quoted run: value holds an escaped quote or a # THEN the secret read is still seen, and a quote that runs past its line exits 2", UNIX, () => {
+  for (const run of [
+    '      - run: "echo \\"x # ${{ secrets.AWS_SECRET_ACCESS_KEY }}"',
+    "      - run: 'it''s # ${{ secrets.AWS_SECRET_ACCESS_KEY }}'",
+  ]) {
+    const r = audit(fixture({ ".github/workflows/ci.yml": SAFE.replace("      - run: npm test", run) }));
+    assert.equal(r.status, 1, `${run}\n${r.stdout}${r.stderr}`);
+    assert.match(r.stdout, /ci\.yml:13: long-lived-cloud-key: secrets\.AWS_SECRET_ACCESS_KEY/, run);
+  }
+  const wrapped = SAFE.replace("      - run: npm test", '      - run: "echo x\n          # ${{ secrets.AWS_SECRET_ACCESS_KEY }}"');
+  const r = audit(fixture({ ".github/workflows/ci.yml": wrapped }));
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /ci\.yml:13: can't parse: a quoted value that doesn't close on its line/);
 });
 
 test("#1451: a file the reader can't parse or read exits 2, never a silent pass", UNIX, () => {
@@ -219,4 +272,13 @@ test("AC-1451-8: WHEN the audit or setup-github --actions runs THEN no file unde
   assert.match(setup.stdout, /S2\. Move deploy secrets into it/);
   assert.match(setup.stdout, /S3\. .*"Workflow permissions" by picking "Read repository contents and packages permissions"/);
   assert.match(setup.stdout, /S4\. .*`\/\.github\/ @acme` to \.github\/CODEOWNERS.*"Require review from Code Owners"/);
+});
+
+test("AC-1451-9: WHEN the skills are synced THEN the copies match, and stack step 11 names setup-github --actions", () => {
+  const sync = spawnSync(process.execPath, ["scripts/sync-skills.mjs", "--check"], { cwd: REPO, encoding: "utf8", env: safeEnv() });
+  assert.equal(sync.status, 0, sync.stdout + sync.stderr);
+  const sentence = 'With `ci = "actions"`, run `node .agents/skills/name/scripts/setup-github.mjs --actions` and give the person its steps';
+  for (const dir of [".agents", ".claude"]) assert.ok(readFileSync(join(REPO, dir, "skills/stack/SKILL.md"), "utf8").includes(sentence), dir);
+  for (const name of ["actions-audit.mjs", "actions-steps.mjs", "workflow-read.mjs", "setup-github.mjs"])
+    assert.equal(readFileSync(join(REPO, ".claude/skills/name/scripts", name), "utf8"), readFileSync(join(REPO, ".agents/skills/name/scripts", name), "utf8"), name);
 });

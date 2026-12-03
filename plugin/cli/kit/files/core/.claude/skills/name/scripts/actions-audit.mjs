@@ -48,7 +48,7 @@ function secretReads(lines, from, to) {
 
 /** The trigger names, each with its node and line. */
 function triggersOf(on) {
-  if (on.value.startsWith("[")) return flow(on.value, on.line).map((p) => ({ name: p.value, node: null, line: on.line }));
+  if (/^[[{]/.test(on.value)) return flow(on.value, on.line).map((p) => ({ name: p.key ?? p.value, node: null, line: on.line }));
   if (on.value) return [{ name: unquote(on.value), node: null, line: on.line }];
   return on.children.map((c) => (c.item ? { name: unquote(c.value), node: null, line: c.line } : { name: c.key, node: c, line: c.line }));
 }
@@ -79,7 +79,10 @@ function prCheckout(job, lines, events) {
   return 0;
 }
 
-/** The job's `if:` lets it run only on main's ref, so never on a pull request's. */
+/**
+ * The job's `if:` lets it run only on main's ref, so never on a pull request's. Only pull_request sets github.ref to
+ * the pull request's ref: on workflow_run and pull_request_target it is the default branch, so the guard proves nothing.
+ */
 function mainGuard(job) {
   const guard = field(job, "if")?.value ?? "";
   return MAIN_IF.test(guard) && !/\|\||!(?!=)/.test(guard);
@@ -131,7 +134,8 @@ function auditJob(name, job, ctx, add) {
   const perms = jobPerms ? permissionsOf(jobPerms) : topPerms;
   // GITHUB_TOKEN is the job's own token: the permissions rule bounds it, and no environment holds it.
   const secrets = [...topSecrets, ...secretReads(lines, job.line, job.end)].filter((s) => s.name !== "GITHUB_TOKEN");
-  const checkout = events.some((e) => PR_EVENTS.includes(e)) && !mainGuard(job) ? prCheckout(job, lines, events) : 0;
+  const guarded = mainGuard(job) && !events.some((e) => e === "workflow_run" || e === "pull_request_target");
+  const checkout = events.some((e) => PR_EVENTS.includes(e)) && !guarded ? prCheckout(job, lines, events) : 0;
   if (checkout && (secrets.length || writesIdToken(perms)))
     add(checkout, "pr-code-with-secrets", `job ${name} checks out the pull request's code with ${secrets.length ? `secrets.${secrets[0].name}` : "id-token: write"} in scope; ${RULES["pr-code-with-secrets"]}`);
   const env = field(job, "environment");

@@ -17,17 +17,29 @@ const BLOCK = /^[|>][-+0-9]*$/;
 export const unquote = (s) => (/^(["']).*\1$/.test(s) ? s.slice(1, -1) : s);
 const indentOf = (line) => /^ */.exec(line)[0].length;
 
-/** The line without its comment: a `#` at its start or after a space, outside quotes. */
-function stripComment(text) {
+// A quote opens a quoted value only where a value starts: the line's start, after `- ` or `: `, or after a flow `[`,
+// `{` or `,`. Inside a plain value a quote is just a character, so `echo 'a # b'` ends at the `#`, as YAML reads it.
+const opensValue = (text, i) => /(?:^|(?:^|\s)-\s+|:\s+|[[{,]\s*)$/.test(text.slice(0, i));
+
+/**
+ * The line without its comment: a `#` at its start or after a space, outside a quoted value. `\"` escapes inside double
+ * quotes and `''` inside single quotes. A quoted value that runs past its line throws: this reader reads one line at a
+ * time, and a cut there would hide what GitHub evaluates.
+ */
+function stripComment(text, n) {
   let quote = null;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (quote) {
-      if (c === quote) quote = null;
-    } else if (c === '"' || c === "'") {
-      if (i === 0 || /[\s:[{,]/.test(text[i - 1])) quote = c;
-    } else if (c === "#" && (i === 0 || /\s/.test(text[i - 1]))) return text.slice(0, i);
+    if (quote === '"') {
+      if (c === "\\") i++;
+      else if (c === '"') quote = null;
+    } else if (quote === "'") {
+      if (c === "'" && text[i + 1] === "'") i++;
+      else if (c === "'") quote = null;
+    } else if ((c === '"' || c === "'") && opensValue(text, i)) quote = c;
+    else if (c === "#" && (i === 0 || /\s/.test(text[i - 1]))) return text.slice(0, i);
   }
+  if (quote) throw new ParseError(n, "a quoted value that doesn't close on its line");
   return text;
 }
 
@@ -66,7 +78,7 @@ export function readYaml(text) {
       block = null;
     }
     const lead = /^[ \t]*/.exec(raw[i])[0];
-    const body = stripComment(raw[i].slice(lead.length)).trimEnd();
+    const body = stripComment(raw[i].slice(lead.length), n).trimEnd();
     lines[i] = body;
     if (!body) continue;
     if (lead.includes("\t")) throw new ParseError(n, "a tab in the indent");
@@ -96,12 +108,16 @@ export function readYaml(text) {
       while (stack.at(-1).indent >= col) stack.pop();
       const value = (key[2] ?? "").trim();
       refuseUnsafe(n, value);
+      if (/^[[{]/.test(value)) flow(value, n);
       const node = { key: unquote(key[1].trim()), value: BLOCK.test(value) ? "" : value, line: n, end: n, indent: col, item: false, children: [] };
       attach(node);
       if (BLOCK.test(value)) block = Object.assign(node, { block: [] });
     } else {
       const top = stack.at(-1);
-      // An item's plain value, or a plain value wrapped onto a deeper line.
+      // An item's plain value, or a plain value wrapped onto a deeper line. A flow map item (`- {uses: x}`) would keep
+      // its keys out of the tree, so it throws.
+      if (top.item && rest.startsWith("{")) throw new ParseError(n, "a flow map as a list item");
+      if (top.item && rest.startsWith("[")) flow(rest, n);
       if (top.item && top.line === n && !top.children.length) top.value = rest;
       else if (top.indent < col && top !== root && top.value !== "") top.value += ` ${rest}`;
       else throw new ParseError(n, "a line this reader can't place");
@@ -123,16 +139,24 @@ export function field(node, key) {
   return null;
 }
 
-/** A flow list `[a, b]` as [{ value }], or a flow map `{ a: b }` as [{ key, value }]. Nesting throws. */
+/**
+ * A flow list `[a, b]` as [{ value }], or a flow map `{ a: b }` as [{ key, value }]. Nesting, an unclosed value and an
+ * anchor, alias or tag at the start of an element throw.
+ */
 export function flow(value, line) {
   const inner = value.slice(1, -1);
-  if (!/^[[{].*[\]}]$/.test(value) || /[[\]{}]/.test(inner)) throw new ParseError(line, "a nested or unclosed flow value");
+  const closes = { "[": "]", "{": "}" }[value[0]] === value.at(-1);
+  if (!closes || /[[\]{}]/.test(inner)) throw new ParseError(line, "a nested or unclosed flow value");
+  const element = (text) => {
+    if (/^[&*!]/.test(text)) throw new ParseError(line, "an anchor, alias or tag");
+    return unquote(text);
+  };
   const parts = inner.split(",").map((s) => s.trim()).filter(Boolean);
-  if (value.startsWith("[")) return parts.map((p) => ({ key: null, value: unquote(p) }));
+  if (value.startsWith("[")) return parts.map((p) => ({ key: null, value: element(p) }));
   return parts.map((p) => {
     const at = p.search(/:(?:\s|$)/);
     if (at < 0) throw new ParseError(line, "a flow map entry with no colon");
-    return { key: unquote(p.slice(0, at).trim()), value: unquote(p.slice(at + 1).trim()) };
+    return { key: element(p.slice(0, at).trim()), value: element(p.slice(at + 1).trim()) };
   });
 }
 
