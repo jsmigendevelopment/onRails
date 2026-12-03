@@ -16,7 +16,7 @@ const inside = (path, top) => !relative(native(top), native(path)).startsWith(".
 /** A repo whose committed bin2 holds fake git, npm and gh, and a linked worktree of it outside it. Nothing is marked read. */
 function repoWithTree(mark) {
   const main = gitRepo("");
-  fakes(join(main, "bin2"), ["git", "npm", "gh"], mark);
+  fakes(join(main, "bin2"), ["git", "npm", "gh"], mark, { decoy: true });
   sh(main, "add", "bin2");
   sh(main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "bin2");
   const tree = join(temp("onrails-checkouts-tree-"), "wt");

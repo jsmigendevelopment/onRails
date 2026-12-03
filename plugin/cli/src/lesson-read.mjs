@@ -76,8 +76,8 @@ export function reader(root, { home } = {}) {
 /**
  * A regular file of at most MAX_SCAN bytes, as text; anything else, a bigger file or a NUL byte gives "". With
  * `input` (the lesson file the person names), a link is followed, a pipe is read too, a bigger one gives
- * null, and anything else throws. With `checked` (bigint stats), the opened file must have its device and inode, and
- * with `opened`, the real path of the file actually opened must pass it, before a byte is read, else "".
+ * null, and anything else throws. With `checked` (bigint stats), the opened file must have its device and inode and
+ * no other hard link, and with `opened`, the real path of the file actually opened must pass it, before a byte is read, else "".
  */
 export function readCapped(path, { input = false, opened, checked } = {}) {
   // A scanned name never waits on a pipe swapped in after the lstat (#1363); the person's own lesson file may be one.
@@ -89,7 +89,12 @@ export function readCapped(path, { input = false, opened, checked } = {}) {
       if (input) throw new Error("not a file or a pipe");
       return "";
     }
-    if (checked && !sameFile(checked, fstatSync(fd, { bigint: true }))) return "";
+    if (checked) {
+      const open = fstatSync(fd, { bigint: true });
+      // A hard link shares the checked path's inode and passes every link check, so a profile file that has another
+      // name (such as one under ~/.env.d/) is refused (#1464).
+      if (!sameFile(checked, open) || open.nlink > 1n) return "";
+    }
     if (opened) {
       const real = openedPath(fd, path);
       if (real === null || !opened(real)) return "";
