@@ -1,15 +1,9 @@
 # Skill evals: runs each scenario in evals/scenarios/ twice with Claude Code, with the kit
 # and without, and fails when a "with" check fails or the kit made no difference.
-# It spends money on the Anthropic API, so it runs only when skills or rules change, or by hand.
+# It spends money on the Anthropic API, so it runs only by hand, on main (#1491).
 # The key lives in the `evals` environment only. evals/README.md has the owner's setup.
 name: evals
 on:
-  pull_request:
-    paths:
-      - ".agents/skills/**"
-      - "AGENTS.md"
-      - "plugin/**"
-      - "scripts/**"
   workflow_dispatch:
     inputs:
       model:
@@ -28,12 +22,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: evals-${{ github.event.pull_request.number || github.ref }}
+  group: evals-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   evals:
-    # Pull requests from forks never get the key, so they don't run at all.
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    # Only a run by hand on main reaches the key: no pull request, fork or other branch (#1491).
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     environment: evals

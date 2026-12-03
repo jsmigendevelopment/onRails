@@ -14,6 +14,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Changed
 
+- The kit's `evals` workflow, which reads the provider key, no longer runs on pull requests: it runs only by hand, on `main`. A test checks that, and that every workflow job reading a secret names an environment (#1491)
 - `pr-rules.mjs` fails a pull request, in every lane, for a changed text file whose patch it can't read, and names the file; before, it only put it in the risky lane. Patches GitHub leaves out for size fail too. A removed file with no patch stays in the risky lane. An added file with no lines and no patch passes when it is binary media (an image, font or PDF), goes to the risky lane when it is empty or another binary, and otherwise fails; binary means NUL bytes or a `binary` attribute at the merge base (#1480)
 
 ### Fixed
