@@ -4,9 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "./child.mjs";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { fake, fakeGh, put, safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { fake, fakeGh, nodeOnly, put,safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { fakes } from "./preflight-fakes.mjs";
 
 const API = { "repos/acme/app": { from: "fake" } };
@@ -395,6 +395,54 @@ test("AC-1479-4: WHEN another gh is put ahead of the fake after fakeGh returns T
     }
   }
   assert.equal(real.ran(), false);
+});
+
+// Spawns script() from a driver whose run temp folder, set by its copy of node, is base/run: base/outside is outside it.
+function spawnOutside({ marker, decoy, fakeless } = {}) {
+  const base = tmp();
+  const outside = folder(base, "outside");
+  const ran = join(outside, "ran");
+  put(outside, "gh", `#!/bin/sh\necho ran >> '${ran}'\necho '{"from":"real"}'\n`);
+  chmodSync(join(outside, "gh"), 0o755);
+  const { env } = fakeless ? { env: safeEnv() } : fakeGh(tmp(), API);
+  const cwd = decoy ? sentinel().bin : tmp(); // sentinel() is a decoy; in the child's cwd, scripts skip it.
+  const PATH = [...(decoy ? [cwd] : []), outside, env.PATH].join(delimiter);
+  const ONRAILS_TEST_NODE = join(nodeOnly(folder(base, "run", "node")), basename(process.execPath));
+  const child = { ...env, PATH, GIVEN_PATH: PATH, ONRAILS_TEST_NODE };
+  marker?.(child, outside);
+  put(base, "driver.mjs", [
+    `const { spawnSync } = await import(${url("./child.mjs")});`,
+    `const [args, { env, ...options }] = JSON.parse(process.env.SPAWN);`,
+    `try { console.log(spawnSync(process.execPath, args, { ...options, env }).status); } catch (error) { console.log(error.message); }`,
+  ].join("\n"));
+  const SPAWN = JSON.stringify([[script(), "api", "repos/acme/app"], { cwd, env: child, timeout: 10_000 }]);
+  const r = spawnSync(process.execPath, [join(base, "driver.mjs")], { env: { ...safeEnv(), ONRAILS_TEST_NODE, SPAWN }, encoding: "utf8", timeout: 20_000 });
+  return { said: r.stdout.trim(), refusal: `"${outside}" on the child's PATH is ahead of the fake gh`, ran: existsSync(ran) };
+}
+
+const MARKERS = {
+  "R4c, deleted": (env) => delete env.ONRAILS_TEST_FAKE_GH,
+  "R4d, pointed at the other gh": (env, outside) => (env.ONRAILS_TEST_FAKE_GH = outside),
+  "R4e, emptied": (env) => (env.ONRAILS_TEST_FAKE_GH = ""),
+};
+
+for (const [name, marker] of Object.entries(MARKERS)) {
+  test(`AC-1479-4: WHEN a gh outside temp is ahead of the fake and the marker is ${name} THEN the spawn throws`, unixOnly, () => {
+    const { said, refusal, ran } = spawnOutside({ marker });
+    assert.deepEqual([said, ran], [refusal, false]);
+  });
+}
+
+test("AC-1479-4: WHEN a decoy is ahead of a gh outside temp and the fake THEN the spawn throws, naming the outside gh", unixOnly, () => {
+  for (const [name, marker] of Object.entries(MARKERS)) {
+    const { said, refusal, ran } = spawnOutside({ marker, decoy: true });
+    assert.deepEqual([said, ran], [refusal, false], name);
+  }
+});
+
+test("AC-1479-4: WHEN the env holds no fake THEN a gh outside temp is spawned as before", unixOnly, () => {
+  const { said, ran } = spawnOutside({ fakeless: true });
+  assert.deepEqual([said, ran], ["0", true]);
 });
 
 test("AC-1479-4: WHEN a folder without gh is put ahead of the fake, or no gh is left on PATH THEN the spawn goes ahead", unixOnly, () => {

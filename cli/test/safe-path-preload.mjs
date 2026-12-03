@@ -83,12 +83,29 @@ export function checkProofs(env, cwd) {
     for (const entry of value.split(delimiter)) {
       const file = resolve(cwd, entry, "gh");
       if (!existsSync(file) || !statSync(file).isFile() || relative(temp, realpathSync(dirname(file))).split(sep)[0] === "..") continue;
-      // Where the gh really is, so a link to a helper's gh is that gh.
-      const real = realpathSync(file);
-      const proof = proofIn(dirname(real));
-      if (proof?.replace(DECOY, "") !== hashOf(real)) throw new Error(`${file} on the child's ${key} is a gh that no fake() or fakeGh() made`);
+      if (!madeBy(file)) throw new Error(`${file} on the child's ${key} is a gh that no fake() or fakeGh() made`);
     }
   }
+}
+
+// What a helper made the gh at file: "fake", "decoy" or null. Judged where it really is, so a link to one is that one.
+function madeBy(file) {
+  const real = realpathSync.native(file);
+  const proof = proofIn(dirname(real));
+  if (proof === null) return null;
+  const hash = hashOf(real);
+  return proof === hash ? "fake" : proof === DECOY + hash ? "decoy" : null;
+}
+
+// With a proven fake on PATH, its first gh that isn't a decoy must be a fake: scripts skip a decoy (#1479).
+function checkProvenFirst(key, value, cwd) {
+  const found = value.split(delimiter).flatMap((entry) => {
+    // Joined as text, so the system reads `link/..` as the child would.
+    const file = `${isAbsolute(entry) ? entry : `${cwd}${sep}${entry || "."}`}${sep}gh`;
+    return existsSync(file) && statSync(file).isFile() ? [{ entry, made: madeBy(file) }] : [];
+  });
+  const first = found.find(({ made }) => made !== "decoy");
+  if (found.some(({ made }) => made === "fake") && first.made !== "fake") throw new Error(`${JSON.stringify(first.entry)} on the child's ${key} is ahead of the fake gh`);
 }
 
 // command-for.mjs skips a gh that is in the child's working folder, as written or by real path.
@@ -102,11 +119,13 @@ function holds(cwd, fakeDir) {
 }
 
 /**
- * For an env with a fake gh: throws if the first PATH entry that can supply a gh isn't the fake's folder, or if cwd, the
- * child's working folder, holds the fake. Either way a script under test would start another gh, such as the real one
- * (#1468, #1479). A relative entry can supply one from whatever folder the child runs in. Returns env.
+ * Throws if another gh is ahead of a fake, found by proof or marker, or if cwd holds a marked fake: a script under test
+ * would start another gh (#1468, #1479). With a marker, any relative entry counts as one. Returns env.
  */
 export function checkFakeGh(env, cwd) {
+  for (const [key, value] of Object.entries(env)) {
+    if (PATH_KEY.test(key) && typeof value === "string") checkProvenFirst(key, value, cwd ?? process.cwd());
+  }
   const fakeDir = env[GH_FAKE];
   if (!fakeDir) return env;
   const real = existsSync(fakeDir) ? realpathSync(fakeDir) : fakeDir;
