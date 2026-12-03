@@ -26,7 +26,7 @@
 //        (--packages maps each package.json path to { "base": text, "head": text }; null is a side without the file)
 //        verify-run --runs <json> [the flags above, for the live decision]
 // Exit 0 passes, 1 fails. No dependencies.
-import { gateComments, repoTrust } from "../../ask/scripts/github-records.mjs";
+import { gateComments, loginOf, repoTrust } from "../../ask/scripts/github-records.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
@@ -160,6 +160,9 @@ export function headVerdict(comments, head, trusted) {
   return verdicts.includes("fail") ? "fail" : verdicts.includes("pass") ? "pass" : null;
 }
 
+// Who posted a verdict at this commit, for the printed line (#1452).
+const byWhom = (comments, head, want) => [...new Set(comments.filter((c) => verdictOf(c.body, head) === want).map(loginOf))].join(", ");
+
 /** Pass or fail, and why. `unchecked` maps a voter whose access got no answer to why. */
 export function decide({ changed = [], labels = [], stack = "", comments = [], withheld = [], head = "", trusted = new Set(), unchecked = new Map(), expected = null, total = null, modules = [], packages = {}, deleted = [] }) {
   if (expected && head && expected !== head) return { pass: false, why: `The pull request's head moved from ${expected} to ${head}. The run for the new head decides.` };
@@ -170,17 +173,19 @@ export function decide({ changed = [], labels = [], stack = "", comments = [], w
   if (odd.length) return { pass: false, why: `A file name has a control character or a line break: ${odd.map((p) => JSON.stringify(p)).join(", ")}. Rename it.` };
   const rules = [...new Set([...changed.filter(isProtected), ...modules.map((p) => `${p} (a submodule)`), ...packageChanges(changed, packages), ...deleted])];
   if (!rules.length) return { pass: true, why: "no agent rule, check or level files changed" };
-  if (withheld.some((c) => verdictOf(c.body, head))) {
-    return { pass: false, why: `Can't verify an edited verdict at ${head}. The guard will need a verified editor for the Weakening review: pass or fail line.` };
+  const edited = withheld.filter((c) => verdictOf(c.body, head));
+  if (edited.length) {
+    return { pass: false, why: `Can't verify an edited verdict at ${head} from ${[...new Set(edited.map(loginOf))].join(", ")}. The guard will need a verified editor for the Weakening review: pass or fail line.` };
   }
   const full = level(stack) === "full";
   const blocked = comments.find((c) => unchecked.has(c.user?.login) && verdictOf(c.body, head) === "fail");
   if (blocked) return { pass: false, why: `${unchecked.get(blocked.user.login)}. The guard fails until GitHub answers: a fail is never dropped.` };
   const verdict = headVerdict(comments, head, trusted);
+  const voted = comments.filter((c) => trusted.has(c.user?.login));
   if (verdict === "fail") {
-    return { pass: false, why: `The weakening review failed at ${head}. A fail refuses on every level, whatever the labels say:\n${rules.join("\n")}` };
+    return { pass: false, why: `The weakening review failed at ${head}, by ${byWhom(voted, head, "fail")}. A fail refuses on every level, whatever the labels say:\n${rules.join("\n")}` };
   }
-  if (full && verdict === "pass") return { pass: true, why: `the weakening review passed at ${head}` };
+  if (full && verdict === "pass") return { pass: true, why: `the weakening review passed at ${head}, by ${byWhom(voted, head, "pass")}` };
   if (!full && labels.includes("human-approved")) return { pass: true, why: "the human-approved label" };
   const need = full ? `a "Weakening review: pass @ ${head || "<head sha>"}" comment from a trusted account with write access (Full automation: the label doesn't count)`
     : "the human-approved label";
@@ -438,7 +443,7 @@ async function carried(repo, live, need) {
       const r = decide({ ...live, head: sha, expected: null, trusted, unchecked });
       if (r.need) continue;
       if (!r.pass) return { pass: false, why: `${r.why}\nThe head is only clean merges of main on top of ${sha}, so that verdict stands.` };
-      return { pass: true, why: `the weakening review passed at ${sha}, carried across ${merges} clean merge(s) of origin/main` };
+      return { pass: true, why: `${r.why}, carried across ${merges} clean merge(s) of origin/main` };
     }
     return refuse(`no writer's verdict within ${MAX_CARRY} clean merges of main back from the head, where the carry stops`);
   } catch (error) {
