@@ -4,6 +4,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- The Markdown notes check and the prose check skip front matter whose flow sequence or mapping runs over lines (`tags: [a,` then `b]`) again, as before #1154, and the paragraph-boundary cache searches again when asked about an earlier offset instead of giving a stale answer (#1329)
+
 ## [0.8.0] - 2026-12-02
 
 ### Added
