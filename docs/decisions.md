@@ -4,9 +4,11 @@ The kit's own decisions, added the moment something is decided. An app made with
 
 **A new decision is its own file,** `docs/decisions/<issue>-<n>.md`: `<issue>` is the issue it was made for, `<n>` counts from 1 within that issue. Its id is the file name: cite it as `decision 165-1`. Parallel pull requests then add different files and never clash on a number (decision 165-1). The table below is frozen at row 118: never add a row, and never renumber one. The marker just after its last row (`<!-- decisions-table-end -->`) ends the file. A test fails unless the table's ids are exactly 1 to 118, so a row added anywhere fails, and its message says to write the file instead. Old cites (`decision 43`) stay valid.
 
-A file starts with `# Decision <id>`, then one line each for **Date**, **Decision**, **Options considered**, **Why** and **Originator**, as in `docs/decisions/165-1.md`. Never delete a row or a file. If a decision changes, write a new one that says `Replaces decision <id>`, and leave the old one as it is.
+A file starts with `# Decision <id>`, then one line each for **Date**, **Decision**, **Options considered**, **Why** and **Originator**, as in `docs/decisions/165-1.md`, then **Signed off** (#1506). Never delete a row or a file. If a decision changes, write a new one that says `Replaces decision <id>`, and leave the old one as it is.
 
-Originator is **person** (the owner said it, with the source), or **AI pick, not reviewed** (an agent chose it while building; the owner hasn't looked yet).
+Originator is **person** (the owner said it, with the source), or **AI pick, not reviewed** (the PM or CTO session chose it; the owner hasn't looked yet).
+
+**Signed off** names the PM or CTO session that made the decision: `- **Signed off:** PM <session>` or `- **Signed off:** CTO <session>`. The PM is the session that dispatched the builder: the loop coordinator, or the project's PM thread. A builder never decides: it asks the PM and waits. `coordinate/scripts/decision-signoff.mjs <base> <head>` fails a range that adds a decision without that line, or with a builder's.
 
 | # | Date | Decision | Options considered | Why | Originator |
 |---|---|---|---|---|---|
