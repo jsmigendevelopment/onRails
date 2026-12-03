@@ -6,14 +6,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "./child.mjs";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync,mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ciLocal } from "../src/ci-local.mjs";
 import { findCommand } from "../src/system.mjs";
 import { FULL, git, realGit, realRepo, worktrees } from "./ci-local-real-fixtures.mjs";
-import { fakeGh, logger, put, tmp, unixOnly } from "./helpers.mjs";
+import { fake, fakeGh, logger, put, tmp, unixOnly } from "./helpers.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "bin", "cli.mjs");
 
@@ -84,8 +84,7 @@ function cliRun(issueWait, extraFiles = {}) {
   const extra = { REAL_GIT: findCommand("git"), WAITING: waiting, CALLS: calls, ISSUE_WAIT: String(issueWait), TMPDIR: temp, HOME: tmp("onrails-home-") };
   const { env } = fakeGh(base, {}, extra);
   for (const [name, script] of [["gh", GH], ["git", GIT_SHIM]]) {
-    writeFileSync(join(base, "bin", name), script);
-    chmodSync(join(base, "bin", name), 0o755);
+    fake(join(base, "bin"), name, script);
   }
   return { dir, origin, temp, waiting, calls, env };
 }
