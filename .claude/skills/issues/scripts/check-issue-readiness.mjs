@@ -1,17 +1,24 @@
 #!/usr/bin/env node
-// Check one issue body from a file or stdin. Exit 1 for missing fields, or 2 for a usage or read error.
-import { readFileSync } from "node:fs";
+// Check one issue body from a file or stdin. Exit 1 for missing fields or a decision that isn't made and sourced (#1507),
+// or 2 for a usage or read error. A `docs/` or `dossier:` source must be a file in the checkout this runs from.
+import { readFileSync, statSync } from "node:fs";
+import { resolve } from "node:path";
 import { plainIssueBody, readAcs } from "./check-gate-acs.mjs";
 
 const USAGE = "Usage: node check-issue-readiness.mjs [<body-file>|-]";
 const WHEN_THEN = /^WHEN[*_`]*\s+\S.*?\s[*_`]*THEN[*_`]*\s+\S/i;
 const SCOPE = /^(?:out[ -]of[ -]scope|not in scope|non-goals?)(?:\s*:\s*(.*))?$/i;
 const READINESS = { readiness: true };
+const HEADING = /^\s{0,3}#{1,6}[ \t]+(.*)$/;
+const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?(.*\S)/;
+const OPEN = /\s·\s*open\s*$/i;
+const SOURCE = /\s·\s*source:(.*)$/i;
+const SOURCE_HELP = "Cite docs/<path>, library:<path> or dossier:docs/research/<file>.md.";
 
 function hasScope(body) {
   let inScope = false;
   for (const line of plainIssueBody(body, READINESS).split(/\r?\n/)) {
-    const heading = /^\s{0,3}#{1,6}[ \t]+(.*)$/.exec(line);
+    const heading = HEADING.exec(line);
     const text = (heading ? heading[1].replace(/[ \t]+#+[ \t]*$/, "") : line).trim()
       .replace(/^(?:[-*+]|\d+[.)])(?:\s+|$)/, "").replace(/^\[[ xX]\](?:\s+|$)/, "").replace(/[*_`]/g, "").trim();
     const scope = SCOPE.exec(text);
@@ -20,6 +27,45 @@ function hasScope(body) {
     else if (inScope && /[^\s-]/.test(text)) return true;
   }
   return false;
+}
+
+// The list items under every `Decisions` heading, up to the next heading. Other text in the section is ignored.
+function decisionLines(body) {
+  const items = [];
+  let inDecisions = false;
+  for (const line of plainIssueBody(body, READINESS).split(/\r?\n/)) {
+    const heading = HEADING.exec(line);
+    if (heading) inDecisions = /^decisions$/i.test(heading[1].replace(/[ \t]+#+[ \t]*$/, "").replace(/[*_`]/g, "").trim());
+    const item = inDecisions && !heading && LIST_ITEM.exec(line);
+    if (item) items.push(item[1].trim());
+  }
+  return items;
+}
+
+// A repo path that stays inside docs/: no `..` segment, no backslash, no leading slash.
+const docsPath = (path) => /^docs\/[^/]/.test(path) && !path.includes("\\") && !path.split("/").includes("..");
+
+function isFile(path) {
+  try {
+    return Boolean(statSync(resolve(process.cwd(), path), { throwIfNoEntry: false })?.isFile());
+  } catch {
+    return false; // A path through a file (ENOTDIR) or an unreadable folder isn't a source this checkout has.
+  }
+}
+
+// What is wrong with one decision line, as the message to print, or null when it is made and sourced.
+function decisionProblem(line) {
+  const decision = line.split(/\s+·/)[0];
+  if (OPEN.test(line)) return `Open decision: "${decision}". Make it and cite its source (docs/, library: or dossier:).`;
+  const source = SOURCE.exec(line)?.[1].trim().replace(/^`+|`+$/g, "").trim();
+  if (!source) return `Decision without a source: "${decision}". Add " · source: " and a docs/, library: or dossier: path.`;
+  if (/^library:\s*\S/i.test(source)) return null;
+  const dossier = /^dossier:(.*)$/i.exec(source)?.[1];
+  const path = dossier ?? source;
+  const known = docsPath(path) && (dossier === undefined || /^docs\/research\/.+\.md$/.test(path));
+  if (!known) return `Unknown decision source: "${decision}" cites "${source}". ${SOURCE_HELP}`;
+  if (isFile(path)) return null;
+  return `Decision source not found: "${decision}" cites ${path}, which this checkout doesn't have. Commit the file or fix the path.`;
 }
 
 function main(args) {
@@ -45,6 +91,7 @@ function main(args) {
     missing.push("Missing acceptance checks. Add AC-<issue>-<n>: WHEN <situation> THEN <result>.");
   }
   if (!hasScope(body)) missing.push("Missing out-of-scope line. Write what this issue excludes.");
+  for (const problem of decisionLines(body).map(decisionProblem)) if (problem) missing.push(problem);
   if (missing.length) process.stderr.write(`${missing.join("\n")}\n`);
   return Number(missing.length > 0);
 }

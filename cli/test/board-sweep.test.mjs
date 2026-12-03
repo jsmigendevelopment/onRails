@@ -68,7 +68,7 @@ test("AC-112-5: WHEN setup-github runs on a new repo THEN it creates the handoff
 test("#397 item 2: WHEN a sender files a handoff issue THEN it makes the label first, and the sweeps name an issue labelled `handoff`", () => {
   const sender = between(read("ask/references/handoffs.md"), "## The sender", "## The receiver");
   const make = sender.indexOf("gh label create handoff --force");
-  assert.ok(make >= 0 && make < sender.indexOf("Handoff · <from session>"), "the label is made before the record");
+  assert.ok(make >= 0 && make < sender.indexOf("Handoff · <handoff-id> · <from session>"), "the label is made before the record");
   for (const [name, text] of [["coordinate step 10", STEP_10], ["back step 3", BACK_3], ["handoffs.md", SWEEP]]) {
     assert.match(text, /an issue labelled `handoff`/, name);
   }
