@@ -22,6 +22,7 @@ import { constants } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gh } from "./agent-files.mjs";
+import { merge } from "./insights-carry.mjs";
 import { git } from "./pr-size-trust.mjs";
 
 const VERSION = 1;
@@ -234,16 +235,6 @@ function onMain(dir, sha) {
   }
 }
 
-/** The tree of git's own clean merge of the two commits, or null: exit 1 (a conflict), 2 or more (an old git, an error)
- * and any other failure give null, so there is no catch-up. */
-function cleanMergeTree(dir, p1, p2) {
-  try {
-    return git(["merge-tree", "--write-tree", p1, p2], { cwd: dir }).split("\n")[0].trim() || null;
-  } catch {
-    return null;
-  }
-}
-
 /** The files still counted as changed after a catch-up merge of main (#1349). A head counts as one only when it has two
  * parents, the second is on main (an ancestor of the verifier's HEAD) and not already in the first, git's clean merge of
  * the two has exactly the head's tree, and the first parent still backs the record. Then nothing is counted as changed:
@@ -255,7 +246,9 @@ function afterCatchUp(dir, head, r, claim, changed) {
   if (parents.length !== 2) return changed;
   const [branch, main] = parents;
   if (!onMain(dir, main) || onBranch(dir, main, branch)) return changed;
-  const merged = cleanMergeTree(dir, branch, main);
+  // carry's merge: merge-tree where git has --write-tree, else a throwaway clone with main's attributes. A conflict or
+  // a failure has no tree: no catch-up.
+  const merged = merge(dir, branch, main).tree;
   if (!merged || !onBranch(dir, r.sha, branch) || recordProblems(dir, branch, r, claim).length) return changed;
   if (merged === git(["rev-parse", `${head}^{tree}`], { cwd: dir }).trim()) return [];
   const off = changed.filter((p) => entryAt(dir, head, p) !== entryAt(dir, merged, p));

@@ -7,7 +7,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { nodeOnly, safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { fake, nodeOnly, safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { findCommand } from "../src/system.mjs";
 import { git } from "./pr-rules-fakes.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/evidence.mjs", import.meta.url));
@@ -423,6 +424,52 @@ test("T18 (catch-up merge): the CHANGELOG edited after the union merge exits 1 a
   const r = asGate(dir, body("node -e 0"));
   assert.equal(r.status, 1);
   assert.match(r.stdout, /changed after its record.*CHANGELOG\.md/);
+});
+
+/** verify from main under a git that has no `merge-tree --write-tree`, as git before 2.38 (the stand-in carry's tests use):
+ * the merge is redone in a throwaway clone. `refused` says the stand-in was asked, so that path ran. */
+function underOldGit(dir, text) {
+  const bin = tmp("onrails-old-git-");
+  const log = join(bin, "refused.log");
+  fake(bin, "git", `#!/bin/sh
+tree=no; write=no
+for a in "$@"; do
+  [ "$a" = merge-tree ] && tree=yes
+  [ "$a" = --write-tree ] && write=yes
+done
+if [ $tree = yes ] && [ $write = yes ]; then echo "$*" >> '${log}'; echo "usage: git merge-tree <base> <a> <b>" >&2; exit 129; fi
+exec '${findCommand("git")}' "$@"
+`);
+  const head = git(dir, "rev-parse", "HEAD").trim();
+  git(dir, "switch", "-q", "-f", "main");
+  const file = join(tmp("onrails-body-"), "body.md");
+  writeFileSync(file, text);
+  const childEnv = safeEnv({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }, { bins: [bin, BIN] });
+  const r = spawnSync(process.execPath, [SCRIPT, "verify", "9", "--repo", "acme/app", "--sha", head, "--body-file", file], { cwd: dir, encoding: "utf8", env: childEnv });
+  return { ...r, refused: existsSync(log) };
+}
+
+test("T21 (old git): a clean catch-up merge exits 0 when git has no merge-tree --write-tree", unixOnly, () => {
+  const dir = behindMain();
+  git(dir, "merge", "-q", "--no-ff", "-m", "merge main", "main");
+  const r = underOldGit(dir, body("node -e 0"));
+  assert.ok(r.refused, "the stand-in refused merge-tree --write-tree, so the clone did the merge");
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test("T21 (old git): a conflict resolved by hand exits 1 when git has no merge-tree --write-tree", unixOnly, () => {
+  const { dir } = branchEditedThenMainMoved();
+  put(dir, "src/a.js", "main\n");
+  commit(dir, "main edits a.js too");
+  git(dir, "switch", "-q", "feat");
+  assert.throws(() => git(dir, "merge", "--no-ff", "--no-commit", "main"));
+  git(dir, "checkout", "--theirs", "--", "src/a.js");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "merge main, theirs");
+  const r = underOldGit(dir, body("node -e 0"));
+  assert.ok(r.refused);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /changed after its record.*src\/a\.js/);
 });
 
 test("T20 (catch-up merge): two real catch-up merges in a row exit 0", unixOnly, () => {
