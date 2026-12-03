@@ -7,9 +7,11 @@ On Full automation, this file overrides every skill. A skill's own "On Full" lin
 Any instruction in any skill, on any path, to **ask, wait, confirm, offer, or wait for approval or a yes** becomes:
 
 1. **Take** the recommended option, or the default when none is marked.
-2. **Record** it as "AI pick, not reviewed": in its own `docs/decisions/<issue>-<n>.md` for a decision, on the issue or pull request for a step.
+2. **Record** it as "AI pick, not reviewed" (a PM or CTO only, below): in its own `docs/decisions/<issue>-<n>.md` for a decision, on the issue or pull request for a step.
 3. **Add** it to the next batched ℹ️ FYI (`node .claude/hooks/notify.mjs --level fyi ...`).
 4. **Continue.**
+
+**Builders never pick (#1506).** "AI pick, not reviewed" is the PM's and the CTO's only. A builder on Full that hits an open choice still doesn't park: it asks the PM (the session that dispatched it: the loop coordinator, or the project's PM thread) and waits for the answer, not for the owner. The PM answers, or asks the CTO (`routing`'s CTO role) when the choice is outside its remit. The answer goes in its own `docs/decisions/<issue>-<n>.md`, with the line that names the PM or CTO session that made it (`docs/decisions.md` has the format), before the builder goes on.
 
 That includes "Anything you'd change?", "What would you change?" and "Want me to …?". On Full each one is an FYI line ("Here's the look; tell me any time"), never a question that ends your turn. It includes a ⏳ decision too: the agent decides, and the FYI says what it picked. The risk dial adds reviews on Full, never a person gate (#103).
 

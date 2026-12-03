@@ -7,6 +7,8 @@ description: Use when the person is new to a repository that already exists and 
 
 Already set up (there's a `docs/state.md`)? Use `/back` instead.
 
+**After `onrails init`:** init only installs the kit. Its summary names the stack it found from `package.json`, `pyproject.toml`, `go.mod` or `Cargo.toml`, and says whether a stack pack exists for it. It applies no pack. The grill, the check contract, the stack pack and the risk dial are still unset: this skill sets each one. No pack for the stack? Write the check contract from the repo's own tools.
+
 **This is the live thread** (rule 17 in `AGENTS.md`): the questions, the answers and the reports stay here. Hand each long step to a background sub-agent and answer the person at once: the map (step 2), every install, build, test or check (steps 1 and 3) and the convention check (step 4). Pass each result on when it reports back.
 
 **Your brief came from another thread?** Never hand your own job down again: do it yourself, and start a sub-agent only where a step below says to.
