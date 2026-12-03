@@ -7,6 +7,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 ### Added
 
 - `coordinate/scripts/fix-round-charge.mjs` is a pure helper that decides how many review rounds a failing gate run costs from main's and the head's complete failure lists (counted as a multiset, signatures included): one round for any failure head has more often than main, zero with a repair link when head's failures are a sub-multiset of main's, zero and `inconclusive` when a list isn't complete or a signature or SHA is missing. Nothing calls it yet (#1258)
+- `name/scripts/actions-audit.mjs` audits a repo's Actions files when main's `docs/stack.md` says `ci = "actions"`: seven rules (`pull-request-target`, `pr-code-with-secrets`, `unpinned-action`, `token-permissions`, `secret-outside-environment`, `deploy-off-main`, `long-lived-cloud-key`), one `file:line: <rule>: <fix>` line per gap, `--json`, exit 0, 1 or 2 for a file it can't read or parse. `setup-github.mjs --actions` prints the person's step for each gap and the settings it can't read; both write no file and call no API, and on `ci = "local"` the audit says there is nothing to audit and `--actions` refuses (#1451)
 
 ### Fixed
 
