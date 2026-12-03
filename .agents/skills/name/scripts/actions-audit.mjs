@@ -81,7 +81,8 @@ function prCheckout(job, lines, events) {
 
 /**
  * The job's `if:` lets it run only on main's ref, so never on a pull request's. Only pull_request sets github.ref to
- * the pull request's ref: on workflow_run and pull_request_target it is the default branch, so the guard proves nothing.
+ * the pull request's ref. For ci = "actions" files on workflow_run or pull_request_target it is always the default
+ * branch, so there the guard proves nothing.
  */
 function mainGuard(job) {
   const guard = field(job, "if")?.value ?? "";
