@@ -149,6 +149,9 @@ review_ports = "4211-4254"      # the pool a reviewer takes its preview port fro
 prefer = "cloud"                # cloud | local. Unattended work (overnight, research, reviews, builders) starts in a cloud session.
                                 # Work that needs this machine (simulators, a signed-in browser, local files, hardware) runs here anyway.
 
+[lanes]
+# coordination_issue = 123      # the issue where coordinator lanes post `Waiting ·` records. Unset: no wait check
+
 [accounts]
 # More than one subscription account? Each one owns its projects and jobs: a fixed split you set.
 # Work never moves to another account: providers' terms can treat that as account rotation, and
