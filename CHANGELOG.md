@@ -30,6 +30,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The Markdown notes check and the prose check skip front matter whose flow sequence or mapping runs over lines (`tags: [a,` then `b]`) again, as before #1154, and the paragraph-boundary cache searches again when asked about an earlier offset instead of giving a stale answer (#1329)
 - `/back`'s close step looks for an open closure pull request first and reports its link instead of handing down a second one, says the hard stop holds until the closure merges, and says who acts when no loop runs. The test pins the open-section condition (#1332)
 - `pr-review/scripts/check-review.mjs` refuses raw HTML that starts in the middle of a line (`text <!-- x`, `see <em>this</em>`, `[^1]: <div>`) and names the line. Inline code still passes; an escaped or unclosed backtick run is not code, and after a run left open the rest of the paragraph gets no code spans (#1330)
+- The full gate on main has no known failures left, and `coordinate/references/gate-baseline.json` is `{}`. AC-156-4's another-user case shows the folders above its home folder as root's, so it passes under a TMPDIR the user owns, as in the gate's private step folders; a new test runs the procs-store tests in a copy of the gate's step environment (#1523)
 
 ## [0.8.0] - 2026-12-02
 
