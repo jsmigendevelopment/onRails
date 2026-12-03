@@ -34,9 +34,9 @@ const CLOUD_KEYS = [
 const SECRET_READ = /\bsecrets\s*\.\s*([A-Za-z_][\w-]*)|\bsecrets\s*\[\s*['"]([^'"]+)['"]\s*\]|\btoJSON\(\s*(secrets)\s*\)|^\s*(?:-\s+)?secrets:\s*(inherit)\b/gi;
 const PR_HEAD = /github\.event\.pull_request\.head\b|github\.head_ref\b|github\.event\.workflow_run\.head_(?:sha|branch)\b|refs\/pull\//;
 const PR_EVENTS = ["pull_request", "pull_request_target", "workflow_run"];
-// The whole `if:` is exactly `github.ref == 'refs/heads/main'` or `github.ref_name == 'main'`, single or double quotes,
-// once wrapped in `${{ }}` or not. Any other operator, a negation or a second term fails closed: not guarded.
-const MAIN_IF = /^github\.(?:ref\s*==\s*(['"])refs\/heads\/main\1|ref_name\s*==\s*(['"])main\2)$/;
+// The whole `if:` is exactly `github.ref == 'refs/heads/main'`, single or double quotes, once wrapped in `${{ }}` or
+// not. Any other operator, a negation or a second term fails closed: the job counts as not guarded.
+const MAIN_IF = /^github\.ref\s*==\s*(['"])refs\/heads\/main\1$/;
 const PINNED = /@[0-9a-f]{40}$/;
 const DIGEST = /@sha256:[0-9a-f]{64}$/;
 
