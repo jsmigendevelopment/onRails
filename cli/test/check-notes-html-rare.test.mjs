@@ -50,6 +50,8 @@ test("AC-1150-3: WHEN an upper-case <![CDATA[ sits in the HTML body, where a bro
   const body = `<p><![CDATA[ x > See <a href="${S}">Review lanes</a>. ]]></p>`;
   for (const fake of [`<p title="<svg>">Claim.${REF}</p>`, `<p>Claim.${REF}</p><textarea><svg></textarea>`, `<p>Claim.${REF}</p><svg><p>breakout</p>`]) {
     assert.deepEqual(shown(fake + body + NOTE), [markup], fake);
+    // A bare www. URL, which the reader also takes as a link, is flagged too (B's round-2 review).
+    assert.deepEqual(shown(`${fake}<p><![CDATA[ See www.docs.example.org/guide/lanes for more. ]]></p>${NOTE}`), [markup], `www ${fake}`);
   }
 });
 

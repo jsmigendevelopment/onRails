@@ -32,9 +32,10 @@ export function hideHidden(src) {
     // Only inside SVG or MathML is it a CDATA section: elsewhere a browser ends it at the first >, so what it hides
     // here may be shown. It is marked stray, for the reader to flag (#1150). SVG is read from the raw text, so an <svg>
     // in an attribute or a <textarea>, or an HTML element that ends the SVG, can make body CDATA look like SVG's: one
-    // that holds markup, a link or a URL is marked too, wherever it sits, so a hidden title fails closed.
+    // that holds markup, a link or a URL (a scheme, or a bare www. as notes-html.mjs reads one) is marked too,
+    // wherever it sits, so a hidden title fails closed.
     const text = cdata ? src.slice(m.index + 9, at) : "";
-    const mark = foreign === 0 ? " stray" : /<|href|:\/\//i.test(text) ? " markup" : "";
+    const mark = foreign === 0 ? " stray" : /<|href|:\/\/|\bwww\./i.test(text) ? " markup" : "";
     const inner = cdata ? `<x-cdata${mark}>${text.replace(/[<>&]/g, (c) => ENCODE[c])}</x-cdata>` : blank(src.slice(m.index, end));
     out += src.slice(last, m.index) + inner;
     last = HIDE.lastIndex = end;
