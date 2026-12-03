@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { unixOnly } from "./helpers.mjs";
-import { patched, patchedFile, rules, zeroCountChange } from "./pr-rules-fakes.mjs";
+import { HEAD, committed, git, patched, patchedFile, rules, zeroCountChange } from "./pr-rules-fakes.mjs";
 
 const unread = (name, why = "changed text with no patch to read") => `${name}: ${why}. A change that can't be read fails.\n`;
 const bare = (name, patch, status = "modified") => [name, 2, 1, "", status, patch];
@@ -35,11 +35,60 @@ test("AC-1480-1: WHEN a patch is empty, blank or cut short THEN the gate fails, 
   }
 });
 
-test("AC-1480-1: WHEN an added, removed or renamed file has no patch THEN the gate fails and names it", unixOnly, () => {
-  for (const status of ["added", "removed"]) {
-    const r = rules({ files: [bare("src/run.mjs", undefined, status)] });
-    assert.equal(r.status, 1, `${status}: ${r.stdout}`);
-    assert.equal(r.stderr, unread("src/run.mjs"), status);
+/** The gate passed, and its lane line sends the unread file to pr-security. */
+function assertRisky(r, name) {
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, "");
+  assert.ok(r.stdout.includes(`Lane: risky, needs \`pr-security\` (1): ${name}: changed text with no patch to read.\n`), r.stdout);
+}
+
+/** The gate on a real head that adds `name`, listed by GitHub as 0/0 with no patch, with its base and blob sha. */
+function addition(name, content) {
+  const at = committed(name, content);
+  const rev = (spec) => git(at.dir, "rev-parse", spec).trim();
+  return rules({
+    ...at,
+    api: {
+      "repos/acme/app/pulls/9": { user: { login: "builder" }, body: "Closes #5", head: { ref: "fix/5-add", sha: at.sha }, base: { sha: rev(`${at.sha}^`) }, changed_files: 1, additions: 0, deletions: 0 },
+      "repos/acme/app/pulls/9/files": [{ filename: name, status: "added", additions: 0, deletions: 0, sha: rev(`${at.sha}:${name}`) }],
+      [`repos/acme/app/contents/${name}?ref=${at.sha}`]: { type: "file", size: content.length, encoding: "base64", content: Buffer.from(content).toString("base64") },
+    },
+  });
+}
+
+test("AC-1480-1: WHEN an added file is empty at the head THEN it passes in the risky lane", unixOnly, () => {
+  for (const name of [".gitkeep", "img/empty.png"]) assertRisky(addition(name, ""), name);
+});
+
+test("AC-1480-1: WHEN an added 0/0 file with no patch holds bytes THEN the gate fails, binary or not", unixOnly, () => {
+  for (const [name, content] of [["img/a.png", "\0PNG"], ["fonts/a.woff2", "\0wOF2"], ["img/text.png", "text\n"]]) {
+    const r = addition(name, content);
+    assert.equal(r.status, 1, `${name}: ${r.stdout}`);
+    assert.equal(r.stderr, unread(name), name);
+  }
+});
+
+test("AC-1480-1: WHEN an added 0/0 file's blob can't be read THEN the gate fails, whatever GitHub says its size is", unixOnly, () => {
+  const name = "src/gone.mjs";
+  const r = rules({ files: [[name, 0, 0, "", "added"]], api: { [`repos/acme/app/contents/${name}?ref=${HEAD}`]: { type: "file", size: 0 } } });
+  assert.equal(r.status, 1, r.stdout);
+  assert.equal(r.stderr, unread(name));
+});
+
+test("AC-1480-1: WHEN a removed text file has no patch THEN it passes in the risky lane", unixOnly, () => {
+  assertRisky(rules({ files: [["src/run.mjs", 0, 0, "", "removed"]] }), "src/run.mjs");
+  assertRisky(rules({ files: [["docs/big.md", 0, 9000, "", "removed"]], labels: ["size-exception"], body: "Closes #5\n\nSize exception: removes one file" }), "docs/big.md");
+});
+
+test("AC-1480-2: WHEN a removed binary file has no patch THEN it passes in the risky lane", unixOnly, () => {
+  assertRisky(rules({ files: [["img/a.png", 0, 0, "", "removed"]] }), "img/a.png");
+});
+
+test("AC-1480-1: WHEN an added or renamed file reports lines with no patch, or a removed one a broken patch, THEN the gate fails", unixOnly, () => {
+  for (const [why, patch, status] of [["added", undefined, "added"], ["removed, broken patch", "Binary files differ", "removed"]]) {
+    const r = rules({ files: [bare("src/run.mjs", patch, status)] });
+    assert.equal(r.status, 1, `${why}: ${r.stdout}`);
+    assert.equal(r.stderr, unread("src/run.mjs"), why);
   }
   const renamed = rules({ files: [["src/b.mjs", 2, 1, "src/a.mjs"]] });
   assert.equal(renamed.status, 1, renamed.stdout);

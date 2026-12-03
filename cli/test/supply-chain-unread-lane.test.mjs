@@ -1,7 +1,7 @@
 // #878: unread PR file entries must keep the lane check's existing protections.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HEAD, rules, zeroCountChange } from "./pr-rules-fakes.mjs";
+import { HEAD, committed, rules, zeroCountChange } from "./pr-rules-fakes.mjs";
 
 const RISKY = /^Lane: risky\b/m;
 const ALLOW = "// Suspicious-Code-Allow dynamic-exec: reviewed";
@@ -12,10 +12,14 @@ const identical = (previous, filename) => () => zeroCountChange({ previous, file
 const binaryRename = (previous) => () => zeroCountChange({ previous, filename: "img/b.png", status: "renamed", before: "\0PNG" });
 const mode = () => zeroCountChange({ filename: "src/a.ts", status: "modified" });
 const truncate = () => zeroCountChange({ filename: "src/a.ts", status: "modified", after: "" });
-const zeroByteAddition = () => rules({
-  files: [["src/empty.ts", 0, 0, "", "added"]],
-  api: { [`repos/acme/app/contents/src/empty.ts?ref=${HEAD}`]: { type: "file", size: 0 } },
-});
+const zeroByteAddition = () => {
+  const at = committed("src/empty.ts");
+  return rules({
+    ...at,
+    files: [["src/empty.ts", 0, 0, "", "added"]],
+    api: { [`repos/acme/app/contents/src/empty.ts?ref=${at.sha}`]: { type: "file", size: 0 } },
+  });
+};
 
 // Each row ends in [baseRisky, newlyRisky], then true when the change can't be read, so the gate fails (#1480). The
 // base column records the result of 0d35eb18 (PR #944's merge base), so the test also works in shallow checkouts.
@@ -35,9 +39,9 @@ const cases = [
   ["text with a whitespace-only patch", "src/a.ts", entry("src/a.ts", 1, 0, "", "modified", " \t\r\n"), false, true, true],
   ["reported text edit with patch data but no hunk", "src/a.ts", entry("src/a.ts", 1, 0, "", "modified", "Binary files differ"), false, true, true],
   ["reported text edit with only a hunk header", "src/a.ts", entry("src/a.ts", 1, 0, "", "modified", "@@ -0,0 +1 @@\n"), false, true, true],
-  ["patchless 0/0 text removal", "src/a.ts", entry("src/a.ts", 0, 0, "", "removed"), false, true, true],
+  ["patchless 0/0 text removal", "src/a.ts", entry("src/a.ts", 0, 0, "", "removed"), false, true],
   ["patchless 0/0 text truncation", "src/a.ts", truncate, false, true, true],
-  ["patchless addition of an empty text file", "src/empty.ts", zeroByteAddition, false, true, true],
+  ["patchless addition of an empty text file", "src/empty.ts", zeroByteAddition, false, true],
   ["patchless 0/0 text mode change with matching blobs", "src/a.ts", mode, false, false],
   ["patchless text rename without a verifiable base", "src/b.ts", () => rules({
     files: [["src/b.ts", 0, 0, "src/a.ts"]],
@@ -63,12 +67,11 @@ for (const [description, filename, run, baseRisky, newlyRisky, unread] of cases)
   });
 }
 
-/** The gate failed and named the file as unread. Returns that line. */
+/** The gate failed and named the file as unread. */
 function assertUnread(result, filename) {
   assert.equal(result.status, 1, result.stdout + result.stderr);
   const line = result.stderr.split("\n").find((l) => l.startsWith(`${filename}: `));
   assert.match(line ?? "", /A change that can't be read fails\.$/, result.stderr);
-  return line;
 }
 
 function assertRisky(result, filename) {
@@ -82,6 +85,7 @@ test("AC-953-1: patchless files named as binaries need Git content evidence", ()
   const filename = "img/banner.png";
   const text = zeroCountChange({ filename, status: "modified", after: "new text\n", attributes: "*.png binary\n" });
   assertUnread(text, filename);
+  assert.equal(text.stderr, `${filename}: change with no patch and no matching regular-file blobs. A change that can't be read fails.\n`);
   assertUnread(entry(filename, 0, 0, "", "added")(), filename);
   assertUnread(zeroCountChange({ filename, status: "modified", before: "old text", after: "\0PNG" }), filename);
 
@@ -96,7 +100,8 @@ test("AC-953-2: a hunk body must account for the reported additions and deletion
   assertUnread(entry(filename, 2, 2, "", "modified", "@@ -1,2 +1,2 @@\n-old\n+new")(), filename);
   assertUnread(entry(filename, 2, 1, "", "modified", "@@ -1 +1 @@\n-old\n+new")(), filename);
   const withAllow = entry(filename, 2, 1, "", "modified", `@@ -1 +1,2 @@\n-old\n+${ALLOW}`)();
-  assert.match(assertUnread(withAllow, filename), /changed text with no patch to read/);
+  assertUnread(withAllow, filename);
+  assert.equal(withAllow.stderr, `${filename}: changed text with no patch to read. A change that can't be read fails.\n`);
   const complete = "@@ -1 +1 @@\n-old\n+new\n@@ -20 +20 @@\n-last\n\\ No newline at end of file\n+end\n\\ No newline at end of file";
   const result = entry(filename, 2, 2, "", "modified", complete)();
   assert.equal(result.status, 0, result.stderr);

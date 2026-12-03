@@ -62,6 +62,16 @@ export const patched = (files) => files.map((file) => {
   return patchedFile(filename, [...Array(deletions).fill("-old"), ...Array(additions).fill("+new")], { previous, status });
 });
 
+/** `rules` options for a real head commit that adds `path` with `content`, for the checks that read the head's blobs. */
+export function committed(path, content = "") {
+  const dir = checkout();
+  put(dir, path, content);
+  git(dir, "add", path);
+  git(dir, "commit", "-qm", "add file");
+  const sha = git(dir, "rev-parse", "HEAD").trim();
+  return { dir, sha, args: ["9", "--repo", "acme/app", "--head", sha] };
+}
+
 /** Runs main's pr-rules.mjs on pull request 9: from `branch`, with `body`, `labels` and the files changed ([name,
  * additions, deletions, old name of a rename, status, patch]). `changed`, `additions` and `deletions` are GitHub's totals, from the
  * list by default. `again` changes the answers from the second read on ({ pull, files }). `env` adds variables, and

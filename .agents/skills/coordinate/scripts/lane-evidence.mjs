@@ -59,6 +59,15 @@ function regularBlob(rev, path) {
   return /^100(?:644|755) blob ([0-9a-f]{40})\0$/.exec(treeEntries(rev, [path]))?.[1];
 }
 
+/** True only when local Git shows the file at `rev` is 0 bytes (#1480). */
+export function emptyBlob(rev, path) {
+  try {
+    return localGit(["cat-file", "-s", `${rev}:${path}`]).trim() === "0";
+  } catch {
+    return false; // A blob that can't be read proves nothing.
+  }
+}
+
 function scanSkipped(rev, path) {
   const dirs = path.split("/");
   if (skipsFile(dirs.pop())) return true;

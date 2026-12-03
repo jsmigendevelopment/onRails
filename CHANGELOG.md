@@ -10,7 +10,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Changed
 
-- `pr-rules.mjs` fails a pull request, in every lane, for a changed text file whose patch it can't read, and names the file; before, it only put it in the risky lane. Removed binary files, added empty files and patches GitHub leaves out for size fail too (#1480)
+- `pr-rules.mjs` fails a pull request, in every lane, for a changed text file whose patch it can't read, and names the file; before, it only put it in the risky lane. An added file GitHub lists with no lines and no patch, a binary one included, fails unless Git shows it is empty, and patches GitHub leaves out for size fail too. A removed file or an added empty one with no patch stays in the risky lane (#1480)
 
 ### Fixed
 

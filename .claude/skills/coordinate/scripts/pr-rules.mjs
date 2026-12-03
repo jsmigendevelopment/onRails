@@ -11,8 +11,9 @@
 // docs/insights/ must be a record as `insights.mjs land --verify` takes it (its own recordProblem), read from GitHub
 // at the head (#408). A `suspicious-code-allow` line the pull request adds or removes, or a line it changes within
 // REACH lines above or below one, puts it in the risky lane (#847), and so does a change to allowed-domains.txt
-// (#871), including moving that list. A changed file with no complete patch fails in every lane, unless Git shows
-// binary contents or an unchanged regular-file blob, and a rename keeps its role in the code scan (#953, #1480).
+// (#871), including moving that list. A changed file with no complete patch fails in every lane (#1480). A modified or
+// renamed one passes when Git shows binary contents or an unchanged regular-file blob, and a rename keeps its role in
+// the code scan (#953). A removed file, or an added one Git shows is empty, with no patch is only risky.
 // The allow token in a readable prose patch (.md, .mdx, .txt, .rst: #869) is exempt. A `Lane: risky` line sends the
 // pull request to `pr-security`.
 // The pull request comes from the API as data; none of its code runs.
@@ -23,7 +24,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { MAX_FILES, changedPaths, gh, pages, prArgs } from "./agent-files.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
-import { SHA, localMergeBase, readablePatch, unreadReason } from "./lane-evidence.mjs";
+import { SHA, emptyBlob, localMergeBase, readablePatch, unreadReason } from "./lane-evidence.mjs";
 import { generated, markBinaries, measure, sizeProblem } from "./pr-size.mjs";
 import { trustedPullText } from "./pr-size-trust.mjs";
 
@@ -71,18 +72,26 @@ export function allowTouches(files) {
   return touches;
 }
 
-/** Each change that can't be read, as "file: why". Git evidence is required when GitHub gives no complete patch. */
+/** Changes with no complete patch and no evidence that excuses them, as "file: why". `unread` ones fail the gate;
+ * `risky` ones, a removed file or an added empty one with no patch, go to `pr-security`. */
 function unreadFiles(files, { base, head }) {
   const unread = [];
+  const risky = [];
   let from;
   for (const file of files) {
-    const { filename, previous_filename: was, patch, status, binary, additions, deletions } = file;
+    const { filename, previous_filename: was, patch, status, additions, deletions } = file;
     const lines = typeof patch === "string" ? patch.split("\n") : [];
     // Only a complete patch proves how many lines changed, whatever a truncated one shows.
     if (readablePatch(lines, additions, deletions)) continue;
-    const canProve = ["modified", "changed", "renamed"].includes(status) || (status === "added" && binary);
+    const noPatch = `${filename}: changed text with no patch to read`;
+    // GitHub reports an added binary as 0/0 with no patch too, so only the blob's size proves an added file empty.
+    if (!patch && (status === "removed" || (status === "added" && additions === 0 && deletions === 0 && emptyBlob(head, filename)))) {
+      risky.push(noPatch);
+      continue;
+    }
+    const canProve = ["modified", "changed", "renamed"].includes(status);
     if (additions !== 0 || deletions !== 0 || lines.some((line) => line.trim()) || !canProve) {
-      unread.push(`${filename}: changed text with no patch to read`);
+      unread.push(noPatch);
       continue;
     }
     from ??= localMergeBase(base, head);
@@ -90,7 +99,7 @@ function unreadFiles(files, { base, head }) {
     const why = unreadReason(file, { from, head, crossesProse });
     if (why) unread.push(`${filename}: ${why}`);
   }
-  return unread;
+  return { unread, risky };
 }
 
 /** True when a prose file's patch names the allow token, so the lane check can say it saw it and let it pass (#869). */
@@ -223,7 +232,8 @@ export function main(argv) {
   if (tooBig) problems.push(tooBig);
   // A base that moved between the two reads proves nothing about the old entry.
   const base = got.first.base?.sha === pull.base?.sha ? pull.base?.sha : undefined;
-  for (const unread of unreadFiles(marked, { base, head })) problems.push(`${unread}. A change that can't be read fails.`);
+  const { unread, risky } = unreadFiles(marked, { base, head });
+  problems.push(...unread.map((why) => `${why}. A change that can't be read fails.`));
   try {
     problems.push(...insightsProblems(repo, head, files));
   } catch (error) {
@@ -234,7 +244,7 @@ export function main(argv) {
   if (problems.length) return 1;
   const closes = CLOSES.exec(body)?.[1];
   console.log(`#${pr} @ ${head}: ${closes ? `closes #${closes} from ${branch}` : "needs no issue link"}, ${lines} changed lines.`);
-  const touches = allowTouches(marked);
+  const touches = [...allowTouches(marked), ...risky];
   if (touches.length) console.log(`Lane: risky, needs \`pr-security\` (${touches.length}): ${touches.slice(0, 5).join("; ")}${touches.length > 5 ? "; and more" : ""}.`);
   else if (allowInProse(files)) console.log("Lane: standard (allow token in prose only)");
   return 0;
