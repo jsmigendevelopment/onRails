@@ -13,7 +13,8 @@
 // REACH lines above or below one, puts it in the risky lane (#847), and so does a change to allowed-domains.txt
 // (#871), including moving that list. A changed file with no complete patch fails in every lane (#1480). A modified or
 // renamed one passes when Git shows binary contents or an unchanged regular-file blob, and a rename keeps its role in
-// the code scan (#953). A removed file, or an added one Git shows is empty, with no patch is only risky.
+// the code scan (#953). With no patch, a removed file is only risky. So is an added 0/0 file Git shows is empty or
+// binary, except binary media, which passes; binary is NUL bytes or a `binary` attribute at the merge base.
 // The allow token in a readable prose patch (.md, .mdx, .txt, .rst: #869) is exempt. A `Lane: risky` line sends the
 // pull request to `pr-security`.
 // The pull request comes from the API as data; none of its code runs.
@@ -24,7 +25,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { MAX_FILES, changedPaths, gh, pages, prArgs } from "./agent-files.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
-import { SHA, emptyBlob, localMergeBase, readablePatch, unreadReason } from "./lane-evidence.mjs";
+import { SHA, addedEvidence, localMergeBase,readablePatch, unreadReason } from "./lane-evidence.mjs";
 import { generated, markBinaries, measure, sizeProblem } from "./pr-size.mjs";
 import { trustedPullText } from "./pr-size-trust.mjs";
 
@@ -40,6 +41,8 @@ const REACH = 12;
 // A changelog or a doc that names the token isn't an allow (#869).
 // Only these extensions count. Any other file, an unknown or no extension, or a code file under docs/, is read as code.
 const PROSE = /\.(?:md|mdx|txt|rst)$/i;
+// Media nothing runs, by its last extension: the only added binaries that pass with no patch (#1480).
+const MEDIA = /\.(?:png|jpe?g|gif|webp|ico|bmp|woff2?|ttf|otf|pdf)$/i;
 // The project's list of outbound domains (#871): a line added to it clears a domain like an allow clears a hit.
 const DOMAIN_LIST = /(?:^|\/)allowed-domains\.txt$/i;
 
@@ -73,7 +76,8 @@ export function allowTouches(files) {
 }
 
 /** Changes with no complete patch and no evidence that excuses them, as "file: why". `unread` ones fail the gate;
- * `risky` ones, a removed file or an added empty one with no patch, go to `pr-security`. */
+ * `risky` ones, with no patch (a removed file, an added empty one, an added binary that isn't media), go to
+ * `pr-security`. */
 function unreadFiles(files, { base, head }) {
   const unread = [];
   const risky = [];
@@ -84,9 +88,14 @@ function unreadFiles(files, { base, head }) {
     // Only a complete patch proves how many lines changed, whatever a truncated one shows.
     if (readablePatch(lines, additions, deletions)) continue;
     const noPatch = `${filename}: changed text with no patch to read`;
-    // GitHub reports an added binary as 0/0 with no patch too, so only the blob's size proves an added file empty.
-    if (!patch && (status === "removed" || (status === "added" && additions === 0 && deletions === 0 && emptyBlob(head, filename)))) {
+    if (!patch && status === "removed") {
       risky.push(noPatch);
+      continue;
+    }
+    // GitHub reports an added binary and an added empty file alike, as 0/0 with no patch, so local Git decides.
+    if (!patch && status === "added" && additions === 0 && deletions === 0) {
+      const evidence = addedEvidence(filename, { base, head });
+      if (evidence !== "binary" || !MEDIA.test(filename)) (evidence ? risky : unread).push(noPatch);
       continue;
     }
     const canProve = ["modified", "changed", "renamed"].includes(status);

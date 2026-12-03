@@ -2,8 +2,8 @@
 // request; the Git evidence cases use real commits in a temp checkout.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { unixOnly } from "./helpers.mjs";
-import { HEAD, committed, git, patched, patchedFile, rules, zeroCountChange } from "./pr-rules-fakes.mjs";
+import { put, unixOnly } from "./helpers.mjs";
+import { HEAD, checkout, git, patched, patchedFile, rules, zeroCountChange } from "./pr-rules-fakes.mjs";
 
 const unread = (name, why = "changed text with no patch to read") => `${name}: ${why}. A change that can't be read fails.\n`;
 const bare = (name, patch, status = "modified") => [name, 2, 1, "", status, patch];
@@ -42,26 +42,84 @@ function assertRisky(r, name) {
   assert.ok(r.stdout.includes(`Lane: risky, needs \`pr-security\` (1): ${name}: changed text with no patch to read.\n`), r.stdout);
 }
 
-/** The gate on a real head that adds `name`, listed by GitHub as 0/0 with no patch, with its base and blob sha. */
-function addition(name, content) {
-  const at = committed(name, content);
-  const rev = (spec) => git(at.dir, "rev-parse", spec).trim();
+/** The gate on a real head that adds `name`, listed by GitHub as 0/0 with no patch, with its base and blob sha.
+ * `at` is the .gitattributes at the merge base, `head` one the pull request writes, and `tip` one the target branch
+ * gets after the pull request forked from it. */
+function addition(name, content, { at = "", head, tip } = {}) {
+  const dir = checkout(at);
+  const commit = (path, text) => {
+    put(dir, path, text);
+    git(dir, "add", "-A");
+    git(dir, "commit", "-qm", "change");
+    return git(dir, "rev-parse", "HEAD").trim();
+  };
+  const fork = git(dir, "rev-parse", "HEAD").trim();
+  const base = tip === undefined ? fork : commit(".gitattributes", tip);
+  git(dir, "switch", "--detach", "-q", fork);
+  put(dir, name, content);
+  const sha = head === undefined ? commit(name, content) : commit(".gitattributes", head);
+  const entry = { filename: name, status: "added", additions: 0, deletions: 0, sha: git(dir, "rev-parse", `${sha}:${name}`).trim() };
+  const attributes = head === undefined ? [] : [{ filename: ".gitattributes", status: "modified", additions: 1, deletions: 0, patch: `@@ -0,0 +1 @@\n+${head.trim()}` }];
   return rules({
-    ...at,
+    dir,
+    args: ["9", "--repo", "acme/app", "--head", sha],
     api: {
-      "repos/acme/app/pulls/9": { user: { login: "builder" }, body: "Closes #5", head: { ref: "fix/5-add", sha: at.sha }, base: { sha: rev(`${at.sha}^`) }, changed_files: 1, additions: 0, deletions: 0 },
-      "repos/acme/app/pulls/9/files": [{ filename: name, status: "added", additions: 0, deletions: 0, sha: rev(`${at.sha}:${name}`) }],
-      [`repos/acme/app/contents/${name}?ref=${at.sha}`]: { type: "file", size: content.length, encoding: "base64", content: Buffer.from(content).toString("base64") },
+      "repos/acme/app/pulls/9": { user: { login: "builder" }, body: "Closes #5", head: { ref: "fix/5-add", sha }, base: { sha: base }, changed_files: 1 + attributes.length, additions: attributes.length, deletions: 0 },
+      "repos/acme/app/pulls/9/files": [entry, ...attributes],
+      [`repos/acme/app/contents/${name}?ref=${sha}`]: { type: "file", size: content.length, encoding: "base64", content: Buffer.from(content).toString("base64") },
     },
   });
 }
+
+/** The gate passed with no problem and no lane line. */
+function assertPasses(r, why) {
+  assert.equal(r.status, 0, `${why}: ${r.stderr}`);
+  assert.equal(r.stderr, "", why);
+  assert.doesNotMatch(r.stdout, /Lane:/, why);
+}
+
+test("AC-1480-2: WHEN an added 0/0 media file holds NUL bytes THEN it passes with no lane line", unixOnly, () => {
+  const png = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+  for (const name of ["img/a.png", "img/B.JPG", "img/c.jpeg", "img/d.gif", "img/e.webp", "img/f.ico", "img/g.bmp", "f/a.woff", "f/b.woff2", "f/c.ttf", "f/d.otf", "docs/a.pdf"]) {
+    assertPasses(addition(name, png), name);
+  }
+});
+
+test("AC-1480-2: WHEN the merge base's .gitattributes mark an added media file binary THEN it passes with no NUL byte", unixOnly, () => {
+  assertPasses(addition("docs/a.pdf", "%PDF-1.4\n", { at: "*.pdf binary\n" }), "base attribute");
+});
+
+test("AC-1480-1: WHEN binary evidence for media comes only from the head or the target branch's tip THEN the gate fails", unixOnly, () => {
+  for (const [why, where] of [["head", { head: "*.png binary\n" }], ["tip", { tip: "*.png binary\n" }]]) {
+    const r = addition("img/a.png", "text\n", where);
+    assert.equal(r.status, 1, `${why}: ${r.stdout}`);
+    assert.equal(r.stderr, unread("img/a.png"), why);
+  }
+});
+
+test("AC-1480-1: WHEN an added binary isn't media THEN it goes to the risky lane", unixOnly, () => {
+  for (const name of ["lib/a.wasm", "lib/b.node", "lib/c.so", "lib/d.dll", "bin/e.exe", "img/a.png.wasm"]) {
+    assertRisky(addition(name, "\0asm"), name);
+  }
+  assertRisky(addition("lib/a.wasm", "text\n", { at: "*.wasm binary\n" }), "lib/a.wasm");
+});
+
+// The size check already refuses a file of no known binary type that GitHub lists as 0/0, before this rule reads it.
+test("AC-1480-1: WHEN a pull request marks its own added .js binary, or adds an unknown binary, THEN it never passes", unixOnly, () => {
+  for (const content of ["run();\n", "\0run();\n"]) {
+    const r = addition("src/x.js", content, { head: "*.js binary\n" });
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.match(r.stderr, /src\/x\.js/);
+  }
+  for (const name of ["data/blob", "data/a.bin", "src/x.mjs"]) assert.equal(addition(name, "\0data").status, 2, name);
+});
 
 test("AC-1480-1: WHEN an added file is empty at the head THEN it passes in the risky lane", unixOnly, () => {
   for (const name of [".gitkeep", "img/empty.png"]) assertRisky(addition(name, ""), name);
 });
 
-test("AC-1480-1: WHEN an added 0/0 file with no patch holds bytes THEN the gate fails, binary or not", unixOnly, () => {
-  for (const [name, content] of [["img/a.png", "\0PNG"], ["fonts/a.woff2", "\0wOF2"], ["img/text.png", "text\n"]]) {
+test("AC-1480-1: WHEN an added 0/0 file holds bytes and Git shows no binary evidence THEN the gate fails", unixOnly, () => {
+  for (const [name, content] of [["img/text.png", "text\n"], ["fonts/a.woff2", "wOF2\n"], ["lib/a.wasm", "(module)\n"]]) {
     const r = addition(name, content);
     assert.equal(r.status, 1, `${name}: ${r.stdout}`);
     assert.equal(r.stderr, unread(name), name);
