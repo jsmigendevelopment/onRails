@@ -13,6 +13,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Changed
 
+- The board keeps every ask by its ask ID, so two asks on one issue both show, and an ask clears only on `event decision id=` or `event resolved id=` naming it; a decision without the ID, a merge, a removed label or a closed issue or pull request now leaves it open with a discrepancy line, and an ask with no ID shows as "legacy, ambiguous" (#1438)
 - `pr-rules.mjs` fails a pull request, in every lane, for a changed text file whose patch it can't read, and names the file; before, it only put it in the risky lane. Patches GitHub leaves out for size fail too. A removed file with no patch stays in the risky lane. An added file with no lines and no patch passes when it is binary media (an image, font or PDF), goes to the risky lane when it is empty or another binary, and otherwise fails; binary means NUL bytes or a `binary` attribute at the merge base (#1480)
 
 ### Fixed
