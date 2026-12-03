@@ -37,7 +37,7 @@ test("AC-182-2: WHEN a PATH entry's real path is inside the repo and the repo is
   const dir = gitRepo("", PLAYWRIGHT);
   // A folder inside the repo first on PATH, and a folder outside the repo that is a symlink to it.
   const bin = join(dir, "node_modules", ".bin");
-  fakes(bin, ["git", "gh", "npm", "pnpm"], mark);
+  fakes(bin, ["git", "gh", "npm", "pnpm"], mark, { decoy: true });
   const link = join(temp("onrails-path-link-"), "bin");
   symlinkSync(bin, link);
   const real = pathWith("git");
@@ -114,7 +114,7 @@ test("AC-182-2: WHEN a PATH folder is the repo mounted at another path THEN pref
   const mark = temp("onrails-path-mark-");
   // With the real mount, the repo is the mount's source folder, so its other path is the mount point, as in the unshare run.
   const dir = bound ? repoInMount(bound, gitRepo("", PLAYWRIGHT), t) : gitRepo("", PLAYWRIGHT);
-  fakes(join(dir, "bin"), ["git", "gh", "npm"], mark);
+  fakes(join(dir, "bin"), ["git", "gh", "npm"], mark, { decoy: true });
   const at = bound ? bound.mnt : temp("onrails-path-mnt-");
   const real = pathWith("git");
   const script = fileURLToPath(new URL("../src/preflight.mjs", import.meta.url));
