@@ -5,6 +5,7 @@ import { setImmediate } from "node:timers/promises";
 import { checkText } from "../../.agents/skills/writing-for-people/scripts/check-notes.mjs";
 import { checkFiles } from "../../.agents/skills/writing-for-people/scripts/check-prose.mjs";
 import { checksFrom } from "../../.agents/skills/writing-for-people/scripts/prose-config.mjs";
+import { paragraphEnds } from "../../.agents/skills/writing-for-people/scripts/prose-inline.mjs";
 import { cpuMicros } from "./scan-growth.mjs";
 
 const URL_ = "https://weather.example.org/rainfall";
@@ -128,6 +129,33 @@ test("AC-1154-3: WHEN a line in a note is indented past the note's own indent TH
 
 test("AC-1154-3: WHEN an 8-space backtick line sits in a note THEN a later Source: line still counts (main passes)", () => {
   assert.ok(!rules("A.[^a]\n\n[^a]: Rain\n\n        ```\n\n    Source: x\n").includes("note-no-source"));
+});
+
+// #1329, from the round-2 review of PR #1316: a flow value over lines, and the scan cache asked out of order.
+test("AC-1329-1: WHEN front matter has tags: [a, then b] on the next line and a URL in a value THEN it is skipped (main before #1154 passes)", () => {
+  assert.equal(count(`---\ntitle: Rain\ntags: [a,\nb]\ncanonical: ${URL_}\n---\nHello.${NOTE}`), 0);
+  assert.equal(count(`---\nmeta: {a: "x]",\nb: 'y'}\nlinks:\n  - ${URL_}\n---\nHello.${NOTE}`), 0);
+  assert.equal(tickets("---\ntags: [a,\nticket]\n---\nHello.\n").length, 0);
+});
+
+test("AC-1329-1: WHEN a bracket sits in a plain value or a flow closes THEN a later prose line still makes it no front matter", () => {
+  assert.equal(tickets("---\ntitle: a [b\nOpen a ticket here.\n---\n").length, 1);
+  assert.equal(tickets("---\ntags: [a,\nb]\nOpen a ticket here.\n---\n").length, 1);
+});
+
+test("AC-1329-1: WHEN a flow never closes before the closing rule THEN it is no front matter and its lines are checked as on main", () => {
+  assert.equal(tickets("---\ntags: [a\nOpen a ticket here.\n---\n").length, 1);
+  assert.equal(count(`---\ntitle: Rain\ntags: [a,\n${URL_}\n---\nHello.${NOTE}`), 1);
+});
+
+test("AC-1329-2: WHEN a cached scan is asked about an earlier offset THEN it answers the earlier boundary, never a stale one", () => {
+  const shape = { depth: 0, indent: 0 };
+  const ends = paragraphEnds("a\n\nb\n\nc");
+  assert.equal(ends(3, shape), 4);
+  assert.equal(ends(0, shape), 1);
+  assert.equal(ends(2, shape), 4);
+  assert.equal(ends(5, shape), Infinity);
+  assert.equal(ends(0, shape), 1);
 });
 
 // Each shape at a size. The time is the best of several runs in CPU time, so a slow machine or a pause is no fault.
