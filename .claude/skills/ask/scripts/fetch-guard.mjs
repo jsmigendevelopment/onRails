@@ -3,7 +3,7 @@ import { readSync } from "node:fs";
 import { isAbsolute, sep } from "node:path";
 import { safeFetchOutput } from "./fetch-guard-filters.mjs";
 import { readShell } from "./fetch-guard-shell.mjs";
-import { couldReadCurlConfig, fetchesInCode, githubTextArguments, rawSources, safeSourceCommand, scpDirection, sourceType, standaloneSourceCommand, writesDownload } from "./fetch-guard-sources.mjs";
+import { cloneTarget, couldReadCurlConfig, fetchesInCode, githubTextArguments, rawSources, runsClone, safeSourceCommand, scpDirection, sourceType, standaloneSourceCommand, writesDownload } from "./fetch-guard-sources.mjs";
 import { executableIndex, program, shellOptions } from "./fetch-guard-wrappers.mjs";
 
 const COMMAND_LIMIT = 64 * 1024;
@@ -184,14 +184,15 @@ function riskyPullCode({ name, args, script }) {
   return false;
 }
 
-function gitUpdate(args) {
+// The index of Git's subcommand word after its global options, or -1 when it can't be read.
+function gitSubcommand(args) {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if ((arg.text === "fetch" || arg.text === "pull") && literal(arg)) return arg;
     if (GIT_VALUE_OPTION.test(arg.text)) {
       if (!arg.text.includes("=")) i++;
-    } else if (!GIT_GLOBAL_FLAG.test(arg.text) || !literal(arg)) return;
+    } else if (!GIT_GLOBAL_FLAG.test(arg.text) || !literal(arg)) return literal(arg) ? i : -1;
   }
+  return -1;
 }
 
 const gitMetadataOperand = (text) => GIT_METADATA_PATH.test(text) || GIT_HEAD_TEXT.test(text) || GIT_METADATA_STRING.test(text);
@@ -284,7 +285,9 @@ function inspect(command, state, depth, standalone) {
   const texts = args.map(({ text }) => text);
   // Git metadata can contain fetched data even when this command does not fetch.
   state.gitMetadataExecution ||= GIT_METADATA_PATH.test(head?.text ?? "");
-  const update = name === "git" && literal(head) ? gitUpdate(args) : undefined;
+  const at = name === "git" && literal(head) ? gitSubcommand(args) : -1;
+  const update = /^(?:fetch|pull)$/.test(args[at]?.text) ? args[at] : undefined;
+  if (args[at]?.text === "clone") state.clones.push(cloneTarget(args.slice(at + 1)));
   state.gitFetch ||= update?.text === "fetch";
   state.gitPull ||= update?.text === "pull";
   // Only omit the parsed Git subcommand. A separate fetch command or quoted script still needs the raw scan.
@@ -296,9 +299,10 @@ function inspect(command, state, depth, standalone) {
   const copy = inspectTransfer(head, name, args, texts, command, state, standalone);
   const interpreter = INTERPRETERS.test(name);
   if (copy) state.copy = true;
-  else if (source === "download" || (interpreter && fetchesInCode(texts))) state.download = true;
+  else if (source === "download" || source === "run" || (interpreter && fetchesInCode(texts))) state.download = true;
   if (source === "decode") state.decode = true;
-  const namedSink = SHELLS.test(name) || interpreter || EXPRESSIONS.test(name) ||
+  if (source === "fetch") state.fetch = true;
+  const namedSink = SHELLS.test(name) || interpreter || EXPRESSIONS.test(name) || source === "run" ||
     [head, ...wrappers].some((token) => token && (SINKS.test(program(token.text)) || /[\\/]/.test(token.text))) ||
     (!words[0]?.quoted && words[0]?.text === "&");
   // A program name built at run time could be a downloader or decoder.
@@ -346,10 +350,11 @@ function rawEvidence(text, omissions) {
   const found = views.map(rawSources);
   const download = found.some((view) => view.download);
   const decode = found.some((view) => view.decode);
-  const rawExecution = found.some((view) => view.encoded) ||
+  const fetch = found.some((view) => view.fetch || view.runs);
+  const rawExecution = found.some((view) => view.encoded || view.runs) ||
     views.some((view) => RAW_SINK.test(view) || ENV_SINK.test(view));
   const rawSink = rawExecution || views.some((view) => DOT_SINK.test(view));
-  return { download, decode, rawExecution, rawSink };
+  return { download, decode, fetch, rawExecution, rawSink, views };
 }
 
 function check(command, workdir) {
@@ -363,14 +368,14 @@ function check(command, workdir) {
   if (!parsed.sawComment && safeSourceCommand(list)) return curlRule;
 
   const state = {
-    download: false, decode: false, copy: false, sink: false, namedSink: false, unreadableNames: 0,
+    download: false, decode: false, fetch: false, copy: false, sink: false, namedSink: false, unreadableNames: 0,
     writesFile: false, unreadableScript: false, control: false, gitMetadataExecution: false, gitFetch: false, gitPull: false,
-    allowControls: allowNewSyntax, text, omissions: [], scriptInputs: [],
+    allowControls: allowNewSyntax, text, omissions: [], scriptInputs: [], clones: [],
   };
   inspectList(parsed.list, state);
   if (state.gitMetadataExecution) return "git-metadata-execution";
   // Keep the raw scan for comments and executable text outside the proven argument positions.
-  const { download, decode, rawExecution, rawSink } = rawEvidence(text, allowNewSyntax ? state.omissions : []);
+  const { download, decode, fetch, rawExecution, rawSink, views } = rawEvidence(text, allowNewSyntax ? state.omissions : []);
   // Only a proven literal pipeline can disambiguate filter code such as jq's dot.
   if (allowNewSyntax && !parsed.sawComment && !rawExecution && typeof command === "string" && !text.trimEnd().includes("\n") &&
       safeFetchOutput(list)) return curlRule;
@@ -381,6 +386,9 @@ function check(command, workdir) {
   if (state.unreadableNames > 1 || (state.unreadableNames && (rawSink || state.namedSink))) return "download-to-shell";
   if (sink && (download || state.download)) return state.writesFile ? "download-then-run" : "download-to-shell";
   if (sink && (decode || state.decode)) return "decode-to-shell";
+  // Checked after the older sources, so a line they already deny keeps its rule.
+  if (sink && (fetch || state.fetch)) return state.writesFile ? "download-then-run" : "download-to-shell";
+  if (runsClone(views, state.clones, state.sink)) return "download-then-run";
   if (state.unreadableScript) return "cannot-parse";
   if (state.gitFetch && state.scriptInputs.some(riskyScriptExpansion)) return "git-metadata-execution";
   // Keep the existing pull denials for expanded shell script paths and Node preloads.

@@ -18,6 +18,11 @@ const RAW_ENCODED_SWITCH = new RegExp(`(?<![\\w-])${SWITCH_LEAD}(?:${ENCODED_STA
 const ENCODED_SWITCH = new RegExp(`^${SWITCH_LEAD}(?:${ENCODED_STARTS})(?::|$)`, "i");
 const INLINE_INTERPRETER = /(?<![\w-])(?:python(?:[23](?:\.\d+)?)?|node(?:js)?|ruby|perl)(?:\.(?:exe|cmd))?\s+(?:-[\w-]+\s+)*?(?:-[a-z]*[ecp][a-z]*|--(?:eval|print))(?=[\s='"`]|$)/i;
 const REMOTE = /^(?![a-z]:[\\/])(?:[a-z][\w+.-]*:\/\/|[^/\\:]*:)/i;
+// ssh outside a path or URL, and GET or httpie before an address. Their other spellings are read from the parsed words.
+const RAW_FETCH = /(?<![\w./\\-])ssh(?:\.exe)?(?![\w./\\:-])|(?<![\w./\\-])(?:get|https?)(?:\.exe)?\s+(?:-\S*\s+)*[a-z][\w+.-]*:\/\//i;
+// These Windows tools run what they fetch, so one before an address on the same line is a source and its own sink.
+const RAW_FETCH_RUN = /(?<![\w-])(?:mshta|regsvr32|msiexec)(?![\w-])[^\r\n]*?(?:\/\/|\\\\)/i;
+const ADDRESS = /\/\/|\\\\/;
 const FETCH_CODE = /https?:\/\/|\b(?:fetch|urlopen|urlretrieve|Net::HTTP|URI\.open|LWP::UserAgent|HTTP::Tiny|aiohttp|httpx|requests\.|axios\.|https?\.(?:get|request|client))\b/i;
 
 const abbreviated = (arg, ...long) => arg.length > 2 && long.some((option) => option.startsWith(arg));
@@ -34,6 +39,8 @@ export function rawSources(text) {
       (INLINE_INTERPRETER.test(text) && FETCH_CODE.test(text)),
     decode: encoded || RAW_DECODE.test(text),
     encoded,
+    fetch: RAW_FETCH.test(text),
+    runs: RAW_FETCH_RUN.test(text),
   };
 }
 
@@ -45,9 +52,15 @@ function options(args) {
   return end < 0 ? args : args.slice(0, end);
 }
 
-/** Identify network and decoder commands, including supported abbreviated decode switches. */
+/**
+ * Identify network and decoder commands, including supported abbreviated decode switches. A "fetch" source counts
+ * only beside a sink, and a "run" source runs what it fetches.
+ */
 export function sourceType(name, args) {
   const flags = options(args);
+  // Without a command, ssh runs the remote login shell, so its output is remote data too.
+  if (name === "ssh" || (/^(?:get|https?)$/.test(name) && args.some((arg) => !arg.startsWith("-")))) return "fetch";
+  if (/^(?:mshta|regsvr32|msiexec)$/.test(name) && args.some((arg) => ADDRESS.test(arg))) return "run";
   if (DOWNLOAD_PROGRAM.test(name) || name === "sftp" ||
       (/^(?:scp|rsync)$/.test(name) && args.some((arg) => REMOTE.test(arg))) ||
       (name === "certutil" && flags.some((arg) => /^[-/]urlcache$/i.test(arg)))) return "download";
@@ -65,6 +78,59 @@ export function fetchesInCode(args) {
   const flags = options(args);
   return flags.some((arg) => /^-(?:[a-z]*[ecp][a-z]*|[ecp].+)$|^--(?:eval|print)(?:=|$)/i.test(arg)) &&
     flags.some((arg) => FETCH_CODE.test(arg));
+}
+
+const CLONE_FLAG = /^-(?:[lsqvn]+|-(?:local|no-hardlinks|shared|dissociate|quiet|verbose|progress|no-checkout|bare|mirror|(?:no-)?single-branch|(?:no-)?tags|(?:no-)?shallow-submodules|(?:no-)?remote-submodules|sparse|also-filter-submodules|(?:no-)?reject-shallow|recursive|recurse-submodules(?:=.*)?))$/;
+const CLONE_VALUE = /^-(?:[lsqvn]*[obucj](.*)|-(?:origin|branch|upload-pack|reference(?:-if-able)?|separate-git-dir|depth|shallow-since|shallow-exclude|config|server-option|jobs|filter|template|bundle-uri|ref-format|revision)(=.*)?)$/;
+const CLONE_WORD = /(?<![\w.-])clone(?![\w-])/gi;
+const HOOKS_PATH = /hookspath/i;
+const UNREAD_PATH = /[$`%*?]/;
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Name the folder a git clone's words write, or null when they can't be read or the folder may be the current one. */
+export function cloneTarget(words) {
+  const operands = [];
+  let options = true;
+  for (let i = 0; i < words.length; i++) {
+    const { text } = words[i];
+    if (!literal(words[i]) || words[i].tilde) return null;
+    if (options && text === "--") options = false;
+    else if (!options || !text.startsWith("-") || text === "-") operands.push(text);
+    else if (!CLONE_FLAG.test(text)) {
+      const value = CLONE_VALUE.exec(text);
+      if (!value || (!value[1] && value[2] === undefined && !literal(words[++i]))) return null;
+    }
+  }
+  if (!operands.length || operands.length > 2) return null;
+  const [repo, dir] = operands;
+  // Git names the folder after the repository's last path part, without a trailing .git or .bundle.
+  const name = dir === undefined
+    ? repo.replace(/[\\/]+$/, "").replace(/[\\/]\.git$|\.(?:git|bundle)$/i, "").split(/[\\/:]/).at(-1)
+    : dir.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1);
+  return name && name !== "." && name !== ".." ? { name, repo, explicit: dir !== undefined } : null;
+}
+
+function namesClone(view, clones) {
+  return clones.some(({ name }) => {
+    const given = clones.filter((clone) => clone.explicit && clone.name.toLowerCase() === name.toLowerCase()).length;
+    return (view.match(new RegExp(`(?<![\\w.-])${escaped(name)}(?![\\w.-])`, "gi"))?.length ?? 0) > given;
+  });
+}
+
+/**
+ * True when a line that clones may run a file from the clone: a hooks path, or beside a sink any other word that
+ * names the clone's folder, a clone the guard can't read, or a path built at run time or from a pattern.
+ */
+export function runsClone(views, clones, sink) {
+  return views.some((view) => {
+    // The repository address is the clone's own word, so it never counts as a later use of the folder.
+    const rest = clones.reduce((text, clone) => clone ? text.split(clone.repo).join(" ") : text, view);
+    const mentions = rest.match(CLONE_WORD)?.length ?? 0;
+    if (!clones.length && !mentions) return false;
+    if (HOOKS_PATH.test(rest)) return true;
+    if (!sink) return false;
+    return clones.includes(null) || mentions > clones.length || UNREAD_PATH.test(rest) || namesClone(rest, clones);
+  });
 }
 
 const FILE = /^(?![-~])(?:[\w./\\-]|[ :])+$/;
