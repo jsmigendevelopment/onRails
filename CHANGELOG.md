@@ -4,9 +4,15 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- `coordinate/scripts/fix-round-charge.mjs` is a pure helper that decides how many review rounds a failing gate run costs from main's and the head's complete failure lists (counted as a multiset, signatures included): one round for any failure head has more often than main, zero with a repair link when head's failures are a sub-multiset of main's, zero and `inconclusive` when a list isn't complete or a signature or SHA is missing. Nothing calls it yet (#1258)
+
 ### Fixed
 
 - `push-secrets.mjs` hides two more forms of a plain variable's value in echoed tool output (Python repr of a value holding both quote kinds, and a control character as `\x01`, `\u0001`, `^A` or `\^A`), and refuses a repeated `--service`, `--region` or `--project` whose last copy has no value (#675)
+- `board.mjs` refuses a `[board] dir` inside the checkout whose name starts with `..` (like `..boards`), with exit 2 and nothing written. A snapshot destination that is a link to a file outside the checkout now has a test that proves it is skipped (#1383)
+- `/back`'s loop check counts a running coordinator session as a running loop: `back/scripts/loop-status.mjs --sessions <absolute path>` prints `running`, or `unknown` for an unreadable or malformed list or one with no coordinator. On Full `/back` still starts the loop on `unknown` and says it could not list sessions, and every command gets the list's absolute path (#1134)
 - The Markdown notes check and the prose check skip front matter whose flow sequence or mapping runs over lines (`tags: [a,` then `b]`) again, as before #1154, and the paragraph-boundary cache searches again when asked about an earlier offset instead of giving a stale answer (#1329)
 
 ## [0.8.0] - 2026-12-02

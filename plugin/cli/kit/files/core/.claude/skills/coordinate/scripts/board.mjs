@@ -28,7 +28,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
 import { askId, planSync } from "./board-sync.mjs";
 import { findOrphans, issueFromBranch } from "./orphans.mjs";
@@ -353,7 +353,7 @@ function realTarget(file) {
 function checkDestination(file) {
   if (CHECKOUT) {
     const rel = relative(realpathSync(CHECKOUT), realTarget(file));
-    if (!rel.startsWith("..") && !isAbsolute(rel)) throw Object.assign(new Error("the destination is inside the checkout"), { code: "BOARD_DESTINATION" });
+    if (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) throw Object.assign(new Error("the destination is inside the checkout"), { code: "BOARD_DESTINATION" });
   }
   const entry = lstatSync(file, { throwIfNoEntry: false });
   if (entry && !entry.isFile()) throw Object.assign(new Error("a link or folder is in the way"), { code: "BOARD_DESTINATION" });
