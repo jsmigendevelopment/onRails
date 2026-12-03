@@ -24,6 +24,7 @@ export const HOT_SPOTS = [
   [/(?:^|\/)(?:AGENTS|CLAUDE)\.md$/, "agent rules: changes add or edit separate lines"],
   [/^docs\/decisions\.md$/, "one appended row per decision"],
   [/^docs\/decisions(?:\/|$)/, "one new file per decision since #165"],
+  [/^docs\/evidence(?:\/|$)/, "one new record file per commit since #1349"],
   [/^docs\/state\.md$/, "the loop's own notes, rewritten each sweep"],
   [/(?:^|\/)CHANGELOG\.md$/, "one line per change under Unreleased"],
   [LOCKFILES, "a lockfile: the package manager regenerates it"],
