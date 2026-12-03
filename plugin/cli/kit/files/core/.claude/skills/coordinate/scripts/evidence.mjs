@@ -100,7 +100,7 @@ function run(argv) {
   if (dirty.length) throw new Usage(`the worktree has uncommitted changes, so the result would not belong to HEAD: ${shown(dirty.slice(0, SHOWN_FILES).join(", "))}. Commit them first.`);
   const tracked = new Set(git(["ls-files", "-z"], { cwd: root }).split("\0"));
   const started = process.hrtime.bigint();
-  // suspicious-code-allow dynamic-exec: the person names the check to run; it is one line with no control character, run in the clean checkout, and the shell is the point (pr-security review) https://github.com/jsmigendevelopment/onRails/pull/1401#issuecomment-7364597670
+  // suspicious-code-allow dynamic-exec: the caller (builder or person) names the check; no PR body, record or GitHub text reaches it; one line with no control character, run in the clean checkout; the shell is the point https://github.com/jsmigendevelopment/onRails/issues/1544
   const ran = spawnSync(command, { shell: true, cwd: root, stdio: "inherit" });
   const seconds = Number(process.hrtime.bigint() - started) / 1e9;
   if (ran.error) throw new Usage(`couldn't run the command: ${shown(ran.error.message)}`);
