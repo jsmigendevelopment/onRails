@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkoutRoot, git } from "./pr-size-trust.mjs";
+import { attributed, checkoutRoot, git } from "./pr-size-trust.mjs";
 import { MANIFESTS, skipsDirectory, skipsFile } from "./scan-paths.mjs";
 
 export const SHA = /^[0-9a-f]{40}$/;
@@ -92,7 +92,22 @@ function gitBinaries(blobs) {
   }
 }
 
-/** The reason an unread zero-count change is risky, or null when the local evidence permits an exemption. */
+/** What local Git shows about the file a pull request adds at `head` (#1480): "binary" for NUL bytes in its blob, or a
+ * `binary` attribute at the merge base, never at the head; else "empty" for 0 bytes; else null, a failed read included. */
+export function addedEvidence(path, { base, head }) {
+  try {
+    const blob = regularBlob(head, path);
+    if (!blob) return null;
+    if (gitBinaries([blob])) return "binary";
+    const from = localMergeBase(base, head);
+    if (from && attributed([path], from, "binary").has(path)) return "binary";
+    return localGit(["cat-file", "-s", blob]).trim() === "0" ? "empty" : null;
+  } catch {
+    return null; // A blob or tree that can't be read proves nothing.
+  }
+}
+
+/** The reason an unread zero-count change is risky,or null when the local evidence permits an exemption. */
 export function unreadReason(file, { from, head, crossesProse }) {
   const { filename, previous_filename: was, status, sha, binary } = file;
   const previous = status === "renamed" ? was : filename;

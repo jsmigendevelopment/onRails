@@ -6,8 +6,14 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- Every owner ask and handoff gets a stable ID from `ask/scripts/request-id.mjs`, in its headline and in `notify.mjs --id`; `orphans.mjs` counts a handoff receipt only when it names that ID and current revision, comes from the recipient and arrives by the check-by time, and lists a `Handoff ·` record with no ID as "legacy, ambiguous". Claims are unchanged (#1423)
+- Coordinator lanes that wait on each other get a nudge: `coordinate/scripts/waits.mjs` reads the new `Waiting ·` records on the coordination issue (`[lanes] coordination_issue`) and prints one nudge per wait cycle, long wait on an idle lane or idle lane with a claim. The loop's brief says to stay awake with a self-paced loop while it holds work (#1434)
 - `coordinate/scripts/fix-round-charge.mjs` is a pure helper that decides how many review rounds a failing gate run costs from main's and the head's complete failure lists (counted as a multiset, signatures included): one round for any failure head has more often than main, zero with a repair link when head's failures are a sub-multiset of main's, zero and `inconclusive` when a list isn't complete or a signature or SHA is missing. Nothing calls it yet (#1258)
 - The merge check (`own-branch.mjs`) refuses a pull request with a commit whose author or committer isn't the owner or an approved account, including shared vendor identities and emails GitHub links to no account, and exits 2 when it can't read every commit. Its claim line and the agent-file guard's verdict lines name the login behind them (#1452)
+
+### Changed
+
+- `pr-rules.mjs` fails a pull request, in every lane, for a changed text file whose patch it can't read, and names the file; before, it only put it in the risky lane. Patches GitHub leaves out for size fail too. A removed file with no patch stays in the risky lane. An added file with no lines and no patch passes when it is binary media (an image, font or PDF), goes to the risky lane when it is empty or another binary, and otherwise fails; binary means NUL bytes or a `binary` attribute at the merge base (#1480)
 
 ### Fixed
 

@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { safeEnv, tmp, unixOnly } from "./helpers.mjs";
-import { checkout, git, rules } from "./pr-rules-fakes.mjs";
+import { checkout, git, patched, rules } from "./pr-rules-fakes.mjs";
 
 const coordinate = () => readFileSync(fileURLToPath(new URL("../../.agents/skills/coordinate/SKILL.md", import.meta.url)), "utf8");
 /** Step 6.1 of coordinate, the local checks, up to the code review. */
@@ -48,7 +48,7 @@ test("#225 round 2, must 1: every command in the head's clone runs with an empty
 });
 
 test("#225 round 2, must 1: pr-rules.mjs starts every git with no token, no hooks, no fsmonitor and no global or system config", unixOnly, () => {
-  const r = rules({ files: [["plugin/a.md", 900, 0], ["src/a.ts", 10, 5]], attributes: "plugin/** linguist-generated\n", logGit: true, env: { GH_TOKEN: "fake-coordinator-token", GITHUB_TOKEN: "fake-coordinator-token", GIT_DIR: "/nowhere" } });
+  const r = rules({ files: patched([["plugin/a.md", 900, 0], ["src/a.ts", 10, 5]]), attributes: "plugin/** linguist-generated\n", logGit: true, env: { GH_TOKEN: "fake-coordinator-token", GITHUB_TOKEN: "fake-coordinator-token", GIT_DIR: "/nowhere" } });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /15 changed lines/);
   const calls = r.gitCalls();
@@ -109,7 +109,7 @@ test("#225 round 2, must 2: pr-rules.mjs counts linguist-generated only from mai
   writeFileSync(join(nested, "app", ".gitattributes"), "gen/** linguist-generated\n");
   git(nested, "add", "-A");
   git(nested, "commit", "-q", "-m", "nested");
-  const ok = rules({ dir: nested, files: [["plugin/a.md", 900, 0], ["app/gen/b.ts", 900, 0], ["src/a.ts", 10, 5]] });
+  const ok = rules({ dir: nested, files: patched([["plugin/a.md", 900, 0], ["app/gen/b.ts", 900, 0], ["src/a.ts", 10, 5]]) });
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /15 changed lines/);
 });
@@ -117,7 +117,7 @@ test("#225 round 2, must 2: pr-rules.mjs counts linguist-generated only from mai
 test("#225 round 2, nice item 5: pr-rules.mjs reads main's checkout, wherever it is started from", unixOnly, () => {
   const dir = checkout("plugin/** linguist-generated\n");
   mkdirSync(join(dir, "src"));
-  const files = [["plugin/a.md", 900, 0], ["src/a.ts", 10, 5]];
+  const files = patched([["plugin/a.md", 900, 0], ["src/a.ts", 10, 5]]);
   const sub = rules({ dir, cwd: join(dir, "src"), files });
   assert.equal(sub.status, 0, sub.stderr);
   assert.match(sub.stdout, /15 changed lines/);
@@ -140,7 +140,7 @@ test("#225 round 2, nice item 3: a file listed twice counts once, and can't stan
   assert.equal(hidden.status, 2, hidden.stderr);
   assert.match(hidden.stderr, /GitHub listed 1 different files, but #9 changes 2, so the size can't be counted\. That's never a pass: try again next sweep\./);
   assert.equal(reads(hidden.calls, "repos/acme/app/pulls/9/files"), 2, "read twice, then decided");
-  const twice = rules({ files: [["src/a.ts", 300, 0], ["src/a.ts", 300, 0], ["src/b.ts", 1, 0]], changed: 2, additions: 301, deletions: 0 });
+  const twice = rules({ files: patched([["src/a.ts", 300, 0], ["src/a.ts", 300, 0], ["src/b.ts", 1, 0]]), changed: 2, additions: 301, deletions: 0 });
   assert.equal(twice.status, 0, twice.stderr);
   assert.match(twice.stdout, /301 changed lines/);
 });
