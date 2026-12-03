@@ -54,12 +54,30 @@ export function patchedFile(filename, lines, { previous = "", status = "modified
   return [filename, additions, deletions, previous, status, patch];
 }
 
+/** Placeholder [name, additions, deletions, old name, status] entries, each with a complete patch of that size, so the
+ * gate can read them. An entry with no changed lines stays as it is. */
+export const patched = (files) => files.map((file) => {
+  const [filename, additions, deletions, previous, status] = file;
+  if (!additions && !deletions) return file;
+  return patchedFile(filename, [...Array(deletions).fill("-old"), ...Array(additions).fill("+new")], { previous, status });
+});
+
+/** `rules` options for a real head commit that adds `path` with `content`, for the checks that read the head's blobs. */
+export function committed(path, content = "") {
+  const dir = checkout();
+  put(dir, path, content);
+  git(dir, "add", path);
+  git(dir, "commit", "-qm", "add file");
+  const sha = git(dir, "rev-parse", "HEAD").trim();
+  return { dir, sha, args: ["9", "--repo", "acme/app", "--head", sha] };
+}
+
 /** Runs main's pr-rules.mjs on pull request 9: from `branch`, with `body`, `labels` and the files changed ([name,
  * additions, deletions, old name of a rename, status, patch]). `changed`, `additions` and `deletions` are GitHub's totals, from the
  * list by default. `again` changes the answers from the second read on ({ pull, files }). `env` adds variables, and
  * `api` adds fake gh answers. `logGit` puts the fake git first on PATH; `gitCalls()` reads its log. `ignorecase` puts it there too, and makes its
  * `init` set core.ignorecase=true. */
-export function rules({ body = "Adds sharing.\n\nCloses #5", branch = "feat/5-share", labels = [], author = "builder", files = [["src/a.ts", 10, 5]], changed, additions, deletions, sha = HEAD, attributes = "", args = ["9", "--repo", "acme/app", "--head", HEAD], again, dir = checkout(attributes), cwd = dir, env = {}, logGit = false, ignorecase = false, api = {} } = {}) {
+export function rules({ body = "Adds sharing.\n\nCloses #5", branch = "feat/5-share", labels = [], author = "builder", files = patched([["src/a.ts", 10, 5]]), changed, additions, deletions, sha = HEAD, attributes = "", args = ["9", "--repo", "acme/app", "--head", HEAD], again, dir = checkout(attributes), cwd = dir, env = {}, logGit = false, ignorecase = false, api = {} } = {}) {
   const pull = {
     number: 9, body, user: { login: author }, editor: null, lastEditedAt: null, labels: labels.map((name) => ({ name })), head: { ref: branch, sha },
     changed_files: changed === undefined ? files.length : changed,

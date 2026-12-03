@@ -46,6 +46,7 @@ Everything else gets three options with trade-offs and a recommendation, decided
 
    Done when the library's checks pass and the pull request is open, or the refusal or the "no" is recorded.
 10. **Bring back the recommendation.** The person decides below Full. In `repo` mode record the decision in `docs/decisions.md` with a link to the dossier.
+   - **End with the line for the issue's `## Decisions` section.** In `repo` mode, with the folder from `research-path.mjs`: `- <the decision> · source: dossier:docs/research/<topic>.md`. In `private` mode the issue cites the project's own record instead: `- <the decision> · source: docs/decisions/<issue>-<n>.md`.
    - **In `private` mode, including on Full and when reusing a dossier,** give the CTO the recommendation in plain words. Share only what to change. Keep evidence, links, paths and library names in the library. On Full, the FYI carries the same plain recommendation and any decision recorded in the project uses that wording with "AI pick, not reviewed".
    - **In `repo` mode on Full,** the CTO decides from the dossier, records it as "AI pick, not reviewed" with the link, and sends an ℹ️ FYI: the decision, the dossier's path, and that it wasn't saved to a library.
    - Use the destination mode and the folder from `research-path.mjs` for the index and FYI. Include a dossier path only for repo research. Keep private checkout paths, library names and links inside the library and its steps.
