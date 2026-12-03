@@ -202,9 +202,13 @@ test("AC-842-1: both tools run the guard before every Bash call, from the same s
   const claude = JSON.parse(repoFile(".claude/settings.json")).hooks.PreToolUse;
   const codex = JSON.parse(repoFile(".codex/hooks.json")).hooks.PreToolUse;
   for (const groups of [claude, codex]) {
-    assert.equal(groups.length, 1);
+    assert.equal(groups.length, 2);
     assert.equal(groups[0].matcher, "Bash");
     assert.match(groups[0].hooks[0].command, /\.agents\/skills\/ask\/scripts\/procs\.mjs" guard$/);
+    // #1350 adds exactly one group after it: the spawn guard, which sees every tool.
+    assert.equal(groups[1].matcher, "*");
+    assert.equal(groups[1].hooks.length, 1);
+    assert.match(groups[1].hooks[0].command, /\.agents\/skills\/coordinate\/scripts\/spawn-guard\.mjs/);
   }
   assert.equal(codex[0].hooks[0].commandWindows, "node .agents/skills/ask/scripts/procs.mjs guard");
   assert.ok(codex[0].hooks[0].timeout <= 10, "a hook that runs before every call is quick");
