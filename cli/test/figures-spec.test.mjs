@@ -100,12 +100,45 @@ test("AC-1115-2: WHEN a bar value has no unit or isn't a finite number THEN it e
   delete spec.unit;
   const noUnit = check(spec);
   assert.equal(noUnit.code, 1);
-  assert.deepEqual(noUnit.lines, ['fig.json: bar lint: no unit; set "unit" on the bar or the figure', 'fig.json: bar test: no unit; set "unit" on the bar or the figure']);
+  assert.deepEqual(noUnit.lines, ['fig.json: bar lint: no unit; set "unit" on the bar or the figure', 'fig.json: bar test: no unit; set "unit" on the bar or the figure', 'fig.json: bar typecheck: no unit; set "unit" on the bar or the figure']);
   // JSON reads 1e999 as Infinity; a string or null is no number at all.
   const text = JSON.stringify(fixture("bar")).replace('"value":4', '"value":1e999').replace('"value":21', '"value":"21"');
   const bad = check(text);
   assert.equal(bad.code, 1);
   assert.deepEqual(bad.lines, ['fig.json: bar lint: "value" must be a finite number', 'fig.json: bar test: "value" must be a finite number']);
+});
+
+test("AC-1159-1: WHEN a bar spec has bars in seconds and KiB THEN check-spec.mjs exits 1 naming both units", () => {
+  const spec = fixture("bar");
+  spec.bars.push({ id: "size", label: "Bundle size", value: 182.5, unit: "KiB" });
+  const r = check(spec);
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.lines, ["fig.json: figure: bars use more than one unit (seconds, KiB); a bar chart has one unit, so make one figure for each"]);
+  const own = fixture("bar");
+  delete own.unit;
+  own.bars.forEach((bar, i) => Object.assign(bar, { unit: i === 0 ? "seconds" : "KiB" }));
+  assert.match(check(own).out, /more than one unit \(seconds, KiB\)/);
+});
+
+test("AC-1159-2: WHEN every bar has the same unit THEN it passes", () => {
+  assert.equal(check(fixture("bar")).code, 0);
+  const own = fixture("bar");
+  delete own.unit;
+  own.bars.forEach((bar) => Object.assign(bar, { unit: "KiB" }));
+  assert.equal(check(own).code, 0);
+  const same = fixture("bar");
+  same.bars[0].unit = "seconds"; // The figure's unit written again on a bar is still one unit.
+  assert.equal(check(same).code, 0);
+});
+
+test("AC-1159-3: WHEN any sample spec or fixture in the kit is a bar chart THEN it has one unit", () => {
+  const listed = spawnSync("git", ["ls-files", "*.json"], { cwd: REPO, encoding: "utf8", env: safeEnv() });
+  const bars = listed.stdout.split("\n").filter((f) => f && /"bars"\s*:/.test(read(f)));
+  assert.ok(bars.length >= 2, `found ${bars.join(", ")}`);
+  for (const file of bars) {
+    const r = spawnSync(process.execPath, [join(SCRIPTS, "check-spec.mjs"), join(REPO, file)], { encoding: "utf8", env: safeEnv() });
+    assert.doesNotMatch(r.stdout, /more than one unit/, file);
+  }
 });
 
 test("AC-1115-3: WHEN question, alt or source is missing THEN it exits 1 naming the field", () => {
@@ -151,7 +184,7 @@ test("AC-1115-4: WHEN equivalent.mjs runs on a table or a bar THEN it prints a M
     "| test | Unit tests | 21 |", "| build | The production build | 35 |", "",
   ].join("\n"));
   assert.equal(run("equivalent.mjs", fixture("bar")).out, [
-    "| Label | Value | Unit |", "|---|---|---|", "| Lint | 4 | seconds |", "| Test | 21 | seconds |", "| Bundle size | 182.5 | KiB |", "",
+    "| Label | Value | Unit |", "|---|---|---|", "| Lint | 4 | seconds |", "| Test | 21 | seconds |", "| Typecheck | 9 | seconds |", "",
   ].join("\n"));
   assert.match(run("equivalent.mjs", fixture("stack")).out, /^\| Layer, top first \| Job \|\n\|---\|---\|\n\| Controller \| Reads the request/);
 });
