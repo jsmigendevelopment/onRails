@@ -58,11 +58,13 @@ export function frontMatterClose(lines) {
   if (lines[0]?.trim() !== "---" || !lines[1]?.trim()) return -1;
   const end = lines.findIndex((l, i) => i > 0 && /^(?:---|\.\.\.)\s*$/.test(l));
   if (end < 0) return -1;
-  for (let i = 1, depth = 0; i < end; i++) {
+  let depth = 0;
+  for (let i = 1; i < end; i++) {
     if (depth === 0 && !YAML_LINE.test(lines[i])) return -1;
     depth = flowDepth(lines[i], depth);
   }
-  return end;
+  // A flow still open at the closing rule is no YAML, so the lines it swallowed are prose a reader sees.
+  return depth === 0 ? end : -1;
 }
 
 function frontMatter(lines, raw) {

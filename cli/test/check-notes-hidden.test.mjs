@@ -143,6 +143,11 @@ test("AC-1329-1: WHEN a bracket sits in a plain value or a flow closes THEN a la
   assert.equal(tickets("---\ntags: [a,\nb]\nOpen a ticket here.\n---\n").length, 1);
 });
 
+test("AC-1329-1: WHEN a flow never closes before the closing rule THEN it is no front matter and its lines are checked as on main", () => {
+  assert.equal(tickets("---\ntags: [a\nOpen a ticket here.\n---\n").length, 1);
+  assert.equal(count(`---\ntitle: Rain\ntags: [a,\n${URL_}\n---\nHello.${NOTE}`), 1);
+});
+
 test("AC-1329-2: WHEN a cached scan is asked about an earlier offset THEN it answers the earlier boundary, never a stale one", () => {
   const shape = { depth: 0, indent: 0 };
   const ends = paragraphEnds("a\n\nb\n\nc");
