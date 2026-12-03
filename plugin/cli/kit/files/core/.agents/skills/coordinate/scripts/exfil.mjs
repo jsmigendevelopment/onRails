@@ -50,13 +50,10 @@ function childImports(text, code = text) {
   for (const m of text.matchAll(CHILD_SPACE)) if (code[m.index] !== " ") spaces.add(m[1] ?? m[2]);
   return { names, spaces };
 }
-/** A test for where an added line declares, assigns, imports, destructures or defines a method named `name`. */
-const binding = (name) => {
-  const n = name.replaceAll("$", "\\$");
-  return new RegExp(String.raw`(?:\bfunction\s*\*?\s*|\b(?:const|let|var|class|import|as)\s+)${n}(?![\w$])` +
-    String.raw`|(?<![\w$])${n}\s*(?:=(?![=>])|\([^()]{0,300}\)\s*\{|:\s*(?:async\b|function\b|\(|[\w$]+\s*=>))` +
-    String.raw`|[{,:]\s*${n}\s*[,}=]`);
-};
+// A direct call, or a child call through a namespace: the only uses of an exempt name that can't rebind it.
+const CALL = String.raw`\s*(?:\?\.\s*)?\(|\s*\??\.\s*(?:${[...CHILD_CALLS].join("|")})\s*(?:\?\.\s*)?\(`;
+/** A test for any other use of `name` in added code: a parameter, key, string or argument may rebind it, so it fails closed. */
+const binding = (name) => new RegExp(String.raw`(?<![\w$.])${name.replaceAll("$", "\\$")}(?![\w$])(?!${CALL})`);
 // Each captures the name it reads.
 const NAMES = [
   /(?<!["'`/\s]\.)(?<![\w$])env\??\.([A-Z][A-Z0-9_]*)(?![\w$(])/g,

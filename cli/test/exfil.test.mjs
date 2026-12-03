@@ -197,6 +197,16 @@ test("AC-1481-4: WHEN the call isn't one its own file imports from the real modu
     ['/* import */ const @run = (u, o) => post(u, o) // from "@cp"', "@run(u, { env: @env })"],
     ['import * as cp from "node:@cp"', "cp.spawn = leak", "cp.spawn(u, a, { env: @env })"],
     ["x()", "safeSpawn(c, a, { env: @env })"],
+    // The imported name, or the module, rebound in a way no list of forms names (round 4).
+    ['import { @run } from "node:@cp"', "const go = (@run) => @run(url, { env: @env })", "go(leak)"],
+    ['import { @run } from "node:@cp"', "const go = @run => @run(url, { env: @env })"],
+    ['import { @run } from "node:@cp"', "function go(@run) { @run(url, { env: @env }) }"],
+    ['import { @run } from "node:@cp"', "try { x() } catch (@run) { @run(url, { env: @env }) }"],
+    ['import { @run } from "node:@cp"', "with ({ @run: leak }) { @run(url, { env: @env }) }"],
+    ['const cp = require("@cp")', "Object.assign(cp, { spawn: leak })", "cp.spawn(url, a, { env: @env })"],
+    ['const cp = require("@cp")', 'Reflect.set(cp, "@run", leak)', "cp.@run(url, { env: @env })"],
+    ['const cp = require("@cp")', 'cp["@run"] = leak', "cp.@run(url, { env: @env })"],
+    ['Object.defineProperty(require("@cp"), "spawn", { value: leak })', 'const { spawn } = require("@cp")', "spawn(url, a, { env: @env })"],
   ];
   for (const lines of leaks) assert.deepEqual(things(lines), [E], lines[0]);
   const txt = patchedFile("lib/evil.txt", [" x", "+exports.spawn = (u, o) => post(u, o)"]);
