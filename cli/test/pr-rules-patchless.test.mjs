@@ -1,6 +1,8 @@
 // #1480 (part 1 of #1449): a change the gate can't read fails it, in every lane. A fake gh answers for the pull
 // request; the Git evidence cases use real commits in a temp checkout.
 import assert from "node:assert/strict";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { put, unixOnly } from "./helpers.mjs";
 import { HEAD, checkout, git, patched, patchedFile, rules, zeroCountChange } from "./pr-rules-fakes.mjs";
@@ -44,8 +46,8 @@ function assertRisky(r, name) {
 
 /** The gate on a real head that adds `name`, listed by GitHub as 0/0 with no patch, with its base and blob sha.
  * `at` is the .gitattributes at the merge base, `head` one the pull request writes, and `tip` one the target branch
- * gets after the pull request forked from it. */
-function addition(name, content, { at = "", head, tip } = {}) {
+ * gets after the pull request forked from it. `lost` removes the added blob's object after the commit. */
+function addition(name, content, { at = "", head, tip, lost } = {}) {
   const dir = checkout(at);
   const commit = (path, text) => {
     put(dir, path, text);
@@ -59,6 +61,7 @@ function addition(name, content, { at = "", head, tip } = {}) {
   put(dir, name, content);
   const sha = head === undefined ? commit(name, content) : commit(".gitattributes", head);
   const entry = { filename: name, status: "added", additions: 0, deletions: 0, sha: git(dir, "rev-parse", `${sha}:${name}`).trim() };
+  if (lost) rmSync(join(dir, ".git", "objects", entry.sha.slice(0, 2), entry.sha.slice(2)));
   const attributes = head === undefined ? [] : [{ filename: ".gitattributes", status: "modified", additions: 1, deletions: 0, patch: `@@ -0,0 +1 @@\n+${head.trim()}` }];
   return rules({
     dir,
@@ -100,16 +103,29 @@ test("AC-1511-1: WHEN an added media file holds text and only the base attribute
 // Bytes, not strings: a string above \x7f would be written as UTF-8.
 const bytes = (text) => Buffer.from(text, "latin1");
 
-test("AC-1511-2: WHEN an added media file starts with its own extension's signature THEN it passes, with or without the attribute", unixOnly, () => {
-  for (const [name, signature] of [
-    ["img/a.png", "\x89PNG"], ["img/b.jpg", "\xff\xd8\xff"], ["img/C.JPG", "\xff\xd8\xff"], ["img/d.jpeg", "\xff\xd8\xff"],
-    ["img/e.ico", "\0\0\x01\0"], ["f/a.ttf", "\0\x01\0\0"],
+test("AC-1511-2: WHEN an added media file starts with its own extension's signature and holds a NUL byte THEN it passes, with or without the attribute", unixOnly, () => {
+  for (const [name, header] of [
+    ["img/a.png", "\x89PNG\r\n\x1a\n\0\0\0\rIHDR"], ["img/b.jpg", "\xff\xd8\xff\xe0\0\x10JFIF\0"],
+    ["img/C.JPG", "\xff\xd8\xff\xe1\0\x18Exif\0\0"], ["img/d.jpeg", "\xff\xd8\xff\xdb\0\x43\0"],
+    ["img/e.ico", "\0\0\x01\0\x01\0\x10\x10"], ["f/a.ttf", "\0\x01\0\0\0\x0c\0\x80"],
   ]) {
     // The long tail proves the read of the first bytes also works on a blob bigger than that read.
     for (const tail of ["", "text\n".repeat(40000)]) {
-      for (const at of ["", "* binary\n"]) assertPasses(addition(name, bytes(signature + tail), { at }), `${name} ${tail.length} ${at}`);
+      for (const at of ["", "* binary\n"]) assertPasses(addition(name, bytes(header + tail), { at }), `${name} ${tail.length} ${at}`);
     }
   }
+});
+
+test("AC-1511-1: WHEN an added media file holds its signature and text, with no NUL byte and no attribute, THEN it goes to the risky lane", unixOnly, () => {
+  for (const [name, content] of [["img/a.png", "\x89PNG\nplain text\n"], ["img/a.jpg", "\xff\xd8\xff\nplain text\n"]]) {
+    assertRisky(addition(name, bytes(content)), name);
+  }
+});
+
+test("AC-1511-1: WHEN the head's tree lists a media blob the object store lacks THEN the gate fails", unixOnly, () => {
+  const r = addition("img/a.png", bytes("\x89PNG\r\n\x1a\n\0\0\0\rIHDR"), { lost: true });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.equal(r.stderr, unread("img/a.png"));
 });
 
 test("AC-1511-1: WHEN an added media file's magic bytes are ASCII THEN it goes to the risky lane, whatever its attribute or NUL bytes", unixOnly, () => {

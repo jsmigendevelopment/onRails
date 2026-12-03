@@ -12,8 +12,8 @@ const HUNK = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@(?:\s|$)/;
 const NO_BLOB = "change with no patch and no matching regular-file blobs";
 const CROSS_SCAN = "moves text into or out of the code scan with no patch to read";
 const localGit = (args) => git(args, { cwd: checkoutRoot(), env: LOCAL_ONLY });
-// pr-rules.mjs's media types, each with the leading bytes (one latin1 character a byte) that let an added file pass
-// unread (#1511). Only a signature whose first byte can't start a JS file counts. JS takes any byte in a comment or a
+// pr-rules.mjs's media types, each with the leading bytes (one latin1 character a byte) an added file needs, beside
+// binary evidence, to pass unread (#1511). Only a signature whose first byte can't start a JS file counts. JS takes any byte in a comment or a
 // string, so a NUL or non-ASCII byte further in proves nothing. null: no such signature, always the risky lane.
 const SIGNATURES = new Map(Object.entries({
   png: "\x89PNG", jpg: "\xff\xd8\xff", jpeg: "\xff\xd8\xff", ico: "\0\0\x01\0", ttf: "\0\x01\0\0",
@@ -105,7 +105,8 @@ function gitBinaries(blobs) {
 function firstBytes(blob) {
   const trust = trustedRoot();
   const r = spawnSync("git", [...(trust ? ["-c", `safe.directory=${trust}`] : []), "cat-file", "blob", blob], {
-    cwd: checkoutRoot(), maxBuffer: 16,
+    // stderr is ignored: maxBuffer covers it too, and a long error message would pass for the early stop.
+    cwd: checkoutRoot(), maxBuffer: 16, stdio: ["ignore", "pipe", "ignore"],
     // Only these variables: no token, no inherited GIT_*, no global or system config.
     env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1", ...LOCAL_ONLY },
   });
@@ -114,23 +115,27 @@ function firstBytes(blob) {
   return r.stdout.toString("latin1");
 }
 
-/** What local Git shows about the file a pull request adds at `head`. "binary", the one answer pr-rules.mjs passes, is
- * for a media file that starts with its own extension's signature; any other media file is "risky" (#1511). A non-media
- * file is "risky" for NUL bytes in its blob or a `binary` attribute at the merge base, never at the head, else "empty"
- * for 0 bytes (#1480). null means no evidence, a failed read included. */
+/** What local Git shows about the file a pull request adds at `head`. Binary evidence is NUL bytes in its blob, or a
+ * `binary` attribute at the merge base, never at the head (#1480). "binary", the one answer pr-rules.mjs passes, is for
+ * a media file that has that evidence and starts with its own extension's signature; any other media file is "risky"
+ * (#1511). A non-media file is "risky" with the evidence, else "empty" for 0 bytes (#1480). null means no evidence, a
+ * failed read included. */
 export function addedEvidence(path, { base, head }) {
   try {
     const blob = regularBlob(head, path);
     if (!blob) return null;
+    const binary = () => {
+      if (gitBinaries([blob])) return true;
+      const from = localMergeBase(base, head);
+      return Boolean(from) && attributed([path], from, "binary").has(path);
+    };
     const type = /\.([^./]+)$/.exec(path)?.[1].toLowerCase();
     if (SIGNATURES.has(type)) {
       const start = firstBytes(blob);
       const signature = SIGNATURES.get(type);
-      return signature && start.startsWith(signature) ? "binary" : "risky";
+      return signature && start.startsWith(signature) && binary() ? "binary" : "risky";
     }
-    if (gitBinaries([blob])) return "risky";
-    const from = localMergeBase(base, head);
-    if (from && attributed([path], from, "binary").has(path)) return "risky";
+    if (binary()) return "risky";
     return localGit(["cat-file", "-s", blob]).trim() === "0" ? "empty" : null;
   } catch {
     return null; // A blob or tree that can't be read proves nothing.
