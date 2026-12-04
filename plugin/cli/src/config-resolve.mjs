@@ -108,15 +108,17 @@ function readLayer(path) {
   }
 }
 
-/** Every setting the three layers give: a Map of section.key to { value, layer }, the first layer with a non-blank value winning (value null: set in a form this doesn't read). */
-export function resolveSettings(dir = ".", { home = homedir(), kitDir } = {}) {
+/** Every setting the three layers give: a Map of section.key to { value, layer }, the first layer with a non-blank value winning (value null: set in a form this doesn't read). With `only`, layers are read until that key has a value, so a later layer that can't be read never stops an earlier answer. */
+export function resolveSettings(dir = ".", { home = homedir(), kitDir, only } = {}) {
   const layers = [
-    ["project", readLayer(toNative(resolve(dir), "docs/profile.toml"))],
-    ["personal", readLayer(profilePath(home))],
-    ["kit default", loadKit(kitDir).readCore(TEMPLATE).toString("utf8")],
+    ["project", () => readLayer(toNative(resolve(dir), "docs/profile.toml"))],
+    ["personal", () => readLayer(profilePath(home))],
+    ["kit default", () => loadKit(kitDir).readCore(TEMPLATE).toString("utf8")],
   ];
   const settings = new Map();
-  for (const [layer, toml] of layers) {
+  for (const [layer, read] of layers) {
+    if (only !== undefined && settings.has(only)) break;
+    const toml = read();
     for (const [name, value] of toml === null ? [] : entries(toml)) {
       if (value !== "" && !settings.has(name)) settings.set(name, { value, layer });
     }

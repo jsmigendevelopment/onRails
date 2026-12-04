@@ -11,7 +11,7 @@ const NAME = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 export function configGet(name, dir = ".", { home, kitDir, log = console.log, error = console.error } = {}) {
   if (!NAME.test(name ?? "")) return error(`Name the setting as section.key, e.g. defaults.risk_dial (got "${name ?? ""}"). Run: npx onrails --help`), 2;
   if (looksSecret(name)) return error(`${name} looks like a token, key or secret, so config get prints nothing for it. Read the profile file yourself.`), 1;
-  const found = resolveSettings(dir, { home, kitDir }).get(name);
+  const found = resolveSettings(dir, { home, kitDir, only: name }).get(name);
   if (found) {
     const { value, layer } = found;
     if (typeof value === "string" && value.length > MAX_VALUE_LENGTH) return error(`${name} holds a value over ${MAX_VALUE_LENGTH.toLocaleString("en-US")} characters, which can hide a secret and is slow to check, so config get prints nothing for it. Read the ${layer} profile file yourself.`), 1;

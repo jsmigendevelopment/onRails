@@ -3,6 +3,8 @@
 // each resolved value with its layer. Every fixture is a temp HOME and a temp project, so the real ~/.onrails/ is never read.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
@@ -46,6 +48,15 @@ test("AC-1457-2: WHEN a project sets the same key THEN the project value wins, a
   assert.deepEqual(linesFor(cli(["config", "show", "--resolved", s.dir], s).stdout, "defaults.risk_dial"), ["defaults.risk_dial = strict  # project"]);
   const blank = setup({ personal: '[defaults]\nrisk_dial = "careful"\n', project: '[defaults]\nrisk_dial = ""\n' });
   assert.equal(cli(["config", "get", "defaults.risk_dial", blank.dir], blank).stdout, "careful (personal)\n", "a blank project value counts as not set");
+});
+
+test("AC-1457-2: WHEN the personal profile is a folder and the project sets the key THEN config get still prints the project value", () => {
+  const s = setup({ project: '[defaults]\nrisk_dial = "low"\n' });
+  mkdirSync(join(s.home, ".onrails", "profile.toml"), { recursive: true });
+  const get = cli(["config", "get", "defaults.risk_dial", s.dir], s);
+  assert.equal(get.stderr, "");
+  assert.equal(get.stdout, "low (project)\n");
+  assert.equal(get.status, 0);
 });
 
 test("AC-1457-3: WHEN config show --resolved runs THEN each key prints once with its value and layer, and a key set only in the template shows kit default", () => {
