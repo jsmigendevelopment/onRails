@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { outline } from "./check-outline-helpers.mjs";
+import { findCommand } from "../src/system.mjs";
 import { spawnSync } from "./child.mjs";
 import { exists, fake, put, read, safeEnv, tmp } from "./helpers.mjs";
 
@@ -22,7 +23,8 @@ function snapshot(dir) {
   });
 }
 
-function fixture({ initialized = true, legacy = false, realGit = false, host = "github.com" } = {}) {
+// gitBins: folders put first on the PATH of the fixture's own setup git calls only, never the script's.
+function fixture({ initialized = true, legacy = false, realGit = false, host = "github.com", gitBins = [] } = {}) {
   const root = tmp("onrails routing ");
   const foreign = join(root, "parent");
   const project = join(foreign, "project with spaces");
@@ -36,9 +38,10 @@ function fixture({ initialized = true, legacy = false, realGit = false, host = "
   put(library, "index.md", "library index\n");
   put(worktree, "index.md", "worktree index\n");
   const gitSettings = { HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
-  const gitEnv = safeEnv(gitSettings);
+  const gitEnv = safeEnv(gitSettings, { bins: gitBins });
+  // Setup git has no timeout of its own: one call can take over 5 s on a loaded machine (#1553).
   const git = (dir, ...args) => {
-    const result = spawnSync("git", ["-C", dir, ...args], { env: gitEnv, encoding: "utf8", timeout: 5000 });
+    const result = spawnSync("git", ["-C", dir, ...args], { env: gitEnv, encoding: "utf8" });
     assert.equal(result.status, 0, result.error?.message ?? result.stderr);
   };
   const init = (dir, remote, ...flags) => {
@@ -414,8 +417,8 @@ test("AC-1315-5: the skill check catches a write appended to an exempt read-only
   assert.deepEqual(skillsWithoutResearchResolver(root), ["other/SKILL.md"]);
 });
 
-function pushFixture() {
-  const f = fixture({ realGit: true });
+function pushFixture(options = {}) {
+  const f = fixture({ realGit: true, ...options });
   f.init(f.library, url, "-b", "main");
   f.profile('location = "private"');
   f.personal(repo);
@@ -461,6 +464,19 @@ test("AC-1322-1: push defaults that name only origin, or none, keep the checkout
   f.git(f.library, "config", "branch.main.pushRemote", "origin");
   f.git(f.library, "config", "branch.side.pushRemote", "origin");
   success(f.run(), f.library);
+});
+
+test("AC-1553-1: WHEN a fixture git call takes longer than 5 s THEN the AC-1322-1 checks still pass", {
+  skip: win && "the slow git stand-in is a shell script",
+}, () => {
+  const slow = tmp("onrails slow git ");
+  // Only `git init` waits, so the test adds one delay, not one per setup call.
+  fake(slow, "git", `#!/bin/sh\nif [ "$3" = init ]; then sleep 6; printf slept > '${join(slow, "slept")}'; fi\nexec '${findCommand("git")}' "$@"\n`);
+  const f = pushFixture({ gitBins: [slow] });
+  assert.ok(exists(slow, "slept"), "the setup git went through the slow stand-in");
+  success(f.run(), f.library);
+  pushElsewhere["remote.pushDefault names another remote"](f);
+  refused(f.run());
 });
 
 test("AC-1322-2: WHEN references/library.md gives a push step THEN it names origin explicitly", () => {

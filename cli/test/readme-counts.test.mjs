@@ -172,7 +172,7 @@ test("AC-521-4: a README count that drifts from the tree is reported, whichever 
   assert.match(one(`The ${principles} ideas`, `The ${principles + 1} ideas`).join("\n"), /principles/);
   assert.match(one(`the other ${skills.length - tree().entry} skills`, `the other ${skills.length} skills`).join("\n"), /skills you can run/);
   assert.match(one(`the ${skills.length} skills, master copy`, `the ${skills.length - 1} skills, master copy`).join("\n"), /folder tree/);
-  assert.match(one("**You type** (5)", "**You type** (4)").join("\n"), /skills table row says 4/);
+  assert.match(one("**You type** (6)", "**You type** (5)").join("\n"), /skills table row says 5/);
   assert.match(one("`idea` · `join`", "`idea`").join("\n"), /skills table/);
   assert.match(one("the same six commands", "the same seven commands").join("\n"), /check contract/);
 });
