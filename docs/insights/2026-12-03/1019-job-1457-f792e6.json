@@ -7,7 +7,8 @@
   "sha": "69ab0dfe33da369601a9cd777f129c04217ccbd8",
   "job": "build",
   "tool": "claude-code",
-  "model": "claude-opus-5-5",
+  "model": "unknown",
   "effort": "medium",
+  "model_from": "left out of the repo by the lane's no-model-ID rule",
   "outcome": "handed-off"
 }
