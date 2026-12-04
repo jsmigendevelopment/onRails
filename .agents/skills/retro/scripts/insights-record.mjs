@@ -46,7 +46,7 @@ export const ENVELOPE = {
 export const RETIRED = ["usage_before", "usage_after", "usage_from", "usage_window_before", "usage_window_after", "usage_resets_before", "usage_resets_after"];
 
 /** Why a run's work went back (#380): too big, a must-fix finding, a red check, the machine, or a process rule. */
-const SEND_BACKS = ["size", "review-must", "checks", "infra", "process"];
+const SEND_BACKS = ["size", "review-must", "checks", "infra", "process", "claim-mismatch"];
 /** The outcomes a send-back may come with: a run that passed or finished sent nothing back. */
 const SENT_BACK = ["fail", "failed", "stopped", "handed-off"];
 

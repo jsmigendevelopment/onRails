@@ -105,6 +105,7 @@ When a step names a skill, open it. If it doesn't load by name, read `.agents/sk
 | `/idea` | Starting a new app from an idea |
 | `/join` | New to an existing repo that isn't set up yet |
 | `/back` | Starting or returning to work |
+| `/new` | Wanting something new or different in a project: a fix, a change or a feature, sorted for you |
 | `/afk` | Stepping away while the loop keeps going |
 | `/automation` | Changing how much agents do on their own |
 | `/update` | Bringing onRails to its latest: plugin, global skills and the project's kit |
