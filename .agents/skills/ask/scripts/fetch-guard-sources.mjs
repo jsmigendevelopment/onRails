@@ -113,8 +113,9 @@ export function cloneTarget(words) {
 function namesClone(view, clones) {
   return clones.some(({ name }) => {
     const given = clones.filter((clone) => clone.explicit && clone.name.toLowerCase() === name.toLowerCase()).length;
-    // A name right after short options (python3 -mr, python3 -Bmr, perl -Ir) still names the clone.
-    return (view.match(new RegExp(`(?:(?<![\\w.-])|(?<=(?<![\\w-])-[a-z]+))${escaped(name)}(?![\\w-])`, "gi"))?.length ?? 0) > given;
+    // A name right after short options (python3 -mr, python3 -Bmr, perl -Ir) still names the clone. The options are
+    // matched forward, not in a lookbehind, so a try starts only where a word starts and the time stays linear (#1029).
+    return (view.match(new RegExp(`(?<![\\w.-])(?:-[a-z]+)?${escaped(name)}(?![\\w-])`, "gi"))?.length ?? 0) > given;
   });
 }
 
