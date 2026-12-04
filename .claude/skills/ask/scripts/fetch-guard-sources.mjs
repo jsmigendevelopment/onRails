@@ -113,7 +113,8 @@ export function cloneTarget(words) {
 function namesClone(view, clones) {
   return clones.some(({ name }) => {
     const given = clones.filter((clone) => clone.explicit && clone.name.toLowerCase() === name.toLowerCase()).length;
-    return (view.match(new RegExp(`(?<![\\w.-])${escaped(name)}(?![\\w-])`, "gi"))?.length ?? 0) > given;
+    // A name right after a one-letter option (python3 -mr, perl -Ir) still names the clone.
+    return (view.match(new RegExp(`(?:(?<![\\w.-])|(?<=(?<![\\w-])-[a-z]))${escaped(name)}(?![\\w-])`, "gi"))?.length ?? 0) > given;
   });
 }
 
