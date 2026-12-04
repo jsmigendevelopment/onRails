@@ -157,10 +157,23 @@ function isInitIgnore(sys, root, dir, tracked) {
   const entry = /^100644 ([0-9a-f]{40}|[0-9a-f]{64}) 0\t\.onrails\/\.gitignore\0$/.exec(tracked);
   if (entry?.[0] !== tracked) return false;
   const file = join(dir, ".gitignore");
-  if (kind(file) !== "file" || readChecked(sys, file, false, false).text !== INIT_IGNORE) return false;
+  if (kind(file) !== "file" || !initBytes(sys, root, entry[1], readChecked(sys, file, false, false).text)) return false;
   // Match HEAD across the whole folder so a staged deletion cannot hide another committed entry.
   if (git(sys, root, ["diff-index", "--cached", "--quiet", "--no-ext-diff", "--ignore-submodules=none", "HEAD", "--", ".onrails"], { icasePaths: true, noReplaceObjects: true }) !== "") return false;
   return git(sys, root, ["cat-file", "blob", entry[1]], { raw: true, noReplaceObjects: true }) === INIT_IGNORE;
+}
+
+// init's bytes, or the same with CRLF line endings when git wrote them itself: a Windows clone with core.autocrlf (#1025).
+// Then no filter may apply, so the check never runs a command a branch's .gitattributes names; git must see no change
+// against the index; and git's own checkout of the blob must be these exact bytes, since git diff also calls a hand-written
+// CRLF copy unchanged under core.autocrlf=input or a text attribute, where git writes LF.
+function initBytes(sys, root, blob, text) {
+  if (text === INIT_IGNORE) return true;
+  if (text !== INIT_IGNORE.replaceAll("\n", "\r\n")) return false;
+  const path = ".onrails/.gitignore", options = { noReplaceObjects: true };
+  if (git(sys, root, ["check-attr", "filter", "--", path], options) !== `${path}: filter: unspecified`) return false;
+  if (git(sys, root, ["diff", "--quiet", "--no-ext-diff", "--no-textconv", "--", path], options) !== "") return false;
+  return git(sys, root, ["cat-file", "--filters", `--path=${path}`, blob], { ...options, raw: true }) === text;
 }
 
 // The folder that holds .onrails and every folder on the way to it (procs-path.mjs, #231). On Windows the home

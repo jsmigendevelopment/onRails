@@ -51,11 +51,15 @@ function projectLocation(projectDir) {
   return { location: research.location };
 }
 
+// A parsed TOML value's type in words (#1352). The kit's reader gives a date as text, so a date reads as a string.
+const typeName = (value) => (typeof value === "number" ? "a number" : typeof value === "boolean" ? "a boolean" : Array.isArray(value) ? "an array" : "a table");
+
 /** Selects the project mode and verifies a private library before returning its settings. */
 export function researchDestination(projectDir, { hostname } = {}) {
   const setting = projectLocation(projectDir);
   if (setting.setup) return setting;
   const location = setting.location ?? "repo";
+  if (typeof location !== "string") return { setup: `Set [research] location to "repo" or "private" in docs/profile.toml: location must be a string, not ${typeName(location)}.` };
   if (location === "repo") return { location };
   if (location !== "private") return { setup: 'Set [research] location to "repo" or "private" in docs/profile.toml.' };
 
