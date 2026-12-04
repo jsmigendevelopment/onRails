@@ -19,7 +19,7 @@ import { pathOutside, repoLayout, tempBases, tempFolders } from "./preflight-lay
 import { aclPaths, loadWinAcls } from "./preflight-owner.mjs";
 import { CLOSED, cause, ladder, machineLines, NO_AWAY, readRecord, recordLine, render, selfFix, shown, TOOLS, UNREAD, unreadNote, warningLines, withRecord } from "./preflight-output.mjs";
 import { fingerprint, localGitProbes, localRecord, NO_LOCAL_HOOKS } from "./preflight-record.mjs";
-import { checkRegistry } from "./preflight-registry.mjs";
+import { checkRegistry, installNeed } from "./preflight-registry.mjs";
 import { isRead, markRead, markRefusal, realSys } from "./preflight-sys.mjs";
 import { readBudget } from "./procs-store.mjs";
 import { floorGb, freeRamGb } from "./procs-sys.mjs";
@@ -172,6 +172,7 @@ export async function probe(dir, sys = realSys(), given = {}, { bases, recordLoc
   const goMod = readGoMod(dir);
   const manager = readManager(pkg);
   const pm = manager?.name ?? Object.entries(LOCKS).find(([file]) => existsSync(join(dir, file)))?.[1] ?? "npm";
+  const install = installNeed(dir, pkg);
   const read = isRead(dir);
   // Before the read, every command is found on, and given, a PATH with no folder inside any checkout of the repo (#182).
   // When the repo's layout can't be read, that PATH is empty and the rows that need a command wait for the read.
@@ -193,7 +194,7 @@ export async function probe(dir, sys = realSys(), given = {}, { bases, recordLoc
     const found = {
       repo: checkRepo(dir, tool, recordLocal),
       git: await checkGit(dir, tool, sys, safe),
-      registry: await checkRegistry(dir, tool, sys, pm, safe),
+      registry: await checkRegistry(dir, tool, sys, pm, safe, install),
       github: await checkGithub(dir, sys, safe),
       loopback: loop.ok ? { status: "ok", detail: loop.detail } : { status: "blocked", detail: `can't listen on 127.0.0.1: ${loop.detail}`, ladder: ladder("loopback", tool) },
       browser: await checkBrowser(dir, tool, sys, pkg, pm, safe),
@@ -209,7 +210,7 @@ export async function probe(dir, sys = realSys(), given = {}, { bases, recordLoc
     const warnings = await ciWarnings(dir, sys, read);
     // Checking the login from the repo uses its authentication context. Before the read, run no new command there.
     const identity = read ? preflightIdentity(dir, sys) : "unknown";
-    return { tool, checkedAt: at, fingerprint: sandboxPrint(dir, tool, sys, pkg, read), ok, read, away: !read && Boolean(away),
+    return { tool, checkedAt: at, fingerprint: sandboxPrint(dir, tool, sys, pkg, read), ok, read, away: !read && Boolean(away), install: Boolean(install),
       state: existsSync(join(dir, "docs", "state.md")), unsafe: [...new Set(unsafe)], results, warnings, identity, machine: checkMachine(dir, sys) };
   } finally {
     temps.remove();

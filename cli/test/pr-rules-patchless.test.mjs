@@ -1,6 +1,8 @@
 // #1480 (part 1 of #1449): a change the gate can't read fails it, in every lane. A fake gh answers for the pull
 // request; the Git evidence cases use real commits in a temp checkout.
 import assert from "node:assert/strict";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { put, unixOnly } from "./helpers.mjs";
 import { HEAD, checkout, git, patched, patchedFile, rules, zeroCountChange } from "./pr-rules-fakes.mjs";
@@ -44,8 +46,8 @@ function assertRisky(r, name) {
 
 /** The gate on a real head that adds `name`, listed by GitHub as 0/0 with no patch, with its base and blob sha.
  * `at` is the .gitattributes at the merge base, `head` one the pull request writes, and `tip` one the target branch
- * gets after the pull request forked from it. */
-function addition(name, content, { at = "", head, tip } = {}) {
+ * gets after the pull request forked from it. `lost` removes the added blob's object after the commit. */
+function addition(name, content, { at = "", head, tip, lost } = {}) {
   const dir = checkout(at);
   const commit = (path, text) => {
     put(dir, path, text);
@@ -59,6 +61,7 @@ function addition(name, content, { at = "", head, tip } = {}) {
   put(dir, name, content);
   const sha = head === undefined ? commit(name, content) : commit(".gitattributes", head);
   const entry = { filename: name, status: "added", additions: 0, deletions: 0, sha: git(dir, "rev-parse", `${sha}:${name}`).trim() };
+  if (lost) rmSync(join(dir, ".git", "objects", entry.sha.slice(0, 2), entry.sha.slice(2)));
   const attributes = head === undefined ? [] : [{ filename: ".gitattributes", status: "modified", additions: 1, deletions: 0, patch: `@@ -0,0 +1 @@\n+${head.trim()}` }];
   return rules({
     dir,
@@ -78,15 +81,99 @@ function assertPasses(r, why) {
   assert.doesNotMatch(r.stdout, /Lane:/, why);
 }
 
-test("AC-1480-2: WHEN an added 0/0 media file holds NUL bytes THEN it passes with no lane line", unixOnly, () => {
+test("AC-1480-2: WHEN an added 0/0 media file holds NUL bytes but no leading signature THEN it goes to the risky lane", unixOnly, () => {
+  // Written as UTF-8, so the file starts C2 89, not with the PNG signature's 89.
   const png = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
   for (const name of ["img/a.png", "img/B.JPG", "img/c.jpeg", "img/d.gif", "img/e.webp", "img/f.ico", "img/g.bmp", "f/a.woff", "f/b.woff2", "f/c.ttf", "f/d.otf", "docs/a.pdf"]) {
-    assertPasses(addition(name, png), name);
+    assertRisky(addition(name, png), name);
   }
 });
 
-test("AC-1480-2: WHEN the merge base's .gitattributes mark an added media file binary THEN it passes with no NUL byte", unixOnly, () => {
-  assertPasses(addition("docs/a.pdf", "%PDF-1.4\n", { at: "*.pdf binary\n" }), "base attribute");
+test("AC-1480-2: WHEN the merge base's .gitattributes mark an added media file binary THEN a PDF still goes to the risky lane", unixOnly, () => {
+  assertRisky(addition("docs/a.pdf", "%PDF-1.4\n", { at: "*.pdf binary\n" }), "docs/a.pdf");
+});
+
+test("AC-1511-1: WHEN an added media file holds text and only the base attribute marks it binary THEN it goes to the risky lane", unixOnly, () => {
+  for (const name of ["docs/a.pdf", "img/a.png", "f/a.woff2"]) {
+    for (const at of [`*.${name.split(".")[1]} binary\n`, "* binary\n"]) assertRisky(addition(name, "plain text\n", { at }), name);
+  }
+  assertRisky(addition("docs/a.pdf", "#!/bin/sh\necho hi\n", { at: "*.pdf binary\n" }), "docs/a.pdf");
+});
+
+// Bytes, not strings: a string above \x7f would be written as UTF-8.
+const bytes = (text) => Buffer.from(text, "latin1");
+
+test("AC-1511-2: WHEN an added media file starts with its own extension's signature and holds a NUL byte THEN it passes, with or without the attribute", unixOnly, () => {
+  for (const [name, header] of [
+    ["img/a.png", "\x89PNG\r\n\x1a\n\0\0\0\rIHDR"], ["img/b.jpg", "\xff\xd8\xff\xe0\0\x10JFIF\0"],
+    ["img/C.JPG", "\xff\xd8\xff\xe1\0\x18Exif\0\0"], ["img/d.jpeg", "\xff\xd8\xff\xdb\0\x43\0"],
+    ["img/e.ico", "\0\0\x01\0\x01\0\x10\x10"], ["f/a.ttf", "\0\x01\0\0\0\x0c\0\x80"],
+  ]) {
+    // The long tail proves the read of the first bytes also works on a blob bigger than that read.
+    for (const tail of ["", "text\n".repeat(40000)]) {
+      for (const at of ["", "* binary\n"]) assertPasses(addition(name, bytes(header + tail), { at }), `${name} ${tail.length} ${at}`);
+    }
+  }
+});
+
+/** The gate failed and named the one file it can't read. */
+function assertUnread(r, name) {
+  assert.equal(r.status, 1, `${name}: ${r.stdout}`);
+  assert.equal(r.stderr, unread(name), name);
+}
+
+test("AC-1511-1: WHEN an added media file holds its signature and text, with no NUL byte and no attribute, THEN the gate fails", unixOnly, () => {
+  for (const [name, content] of [["img/a.png", "\x89PNG\nplain text\n"], ["img/a.jpg", "\xff\xd8\xff\nplain text\n"]]) {
+    assertUnread(addition(name, bytes(content)), name);
+  }
+});
+
+test("AC-1511-1: WHEN a text file has a signature and only the head marks it binary THEN the gate fails", unixOnly, () => {
+  assertUnread(addition("img/a.png", bytes("\x89PNG\nplain text\n"), { head: "*.png binary\n" }), "img/a.png");
+});
+
+test("AC-1511-1: WHEN the head's tree lists a media blob the object store lacks THEN the gate fails", unixOnly, () => {
+  const r = addition("img/a.png", bytes("\x89PNG\r\n\x1a\n\0\0\0\rIHDR"), { lost: true });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.equal(r.stderr, unread("img/a.png"));
+});
+
+test("AC-1511-1: WHEN an added media file's magic bytes are ASCII and the base marks it binary THEN it goes to the risky lane, with or without NUL bytes", unixOnly, () => {
+  for (const [name, magic] of [
+    ["img/a.gif", "GIF87a"], ["img/b.gif", "GIF89a"], ["img/a.bmp", "BM"], ["img/a.webp", "RIFF\x24\x11\x11\x11WEBPVP8 "],
+    ["f/a.woff", "wOFF"], ["f/a.woff2", "wOF2"], ["f/a.otf", "OTTO"], ["f/a.ttf", "true"], ["docs/a.pdf", "%PDF-1.7"],
+  ]) {
+    for (const content of [magic, `${magic}\0\0`]) assertRisky(addition(name, bytes(content), { at: "* binary\n" }), name);
+  }
+});
+
+test("AC-1511-1: WHEN an added media file holds NUL bytes but lacks its own leading signature THEN it goes to the risky lane", unixOnly, () => {
+  // The text is built here, so this file holds none of the scanner's patterns itself.
+  const script = ["requ", "ire(x)//\0"].join("");
+  for (const [name, content] of [
+    ["img/a.png", script], ["img/a.jpg", "\x89PNG\r\n\x1a\n\0"], ["img/a.ico", "\0\x01\0\0"], ["f/a.ttf", "\0\0\x01\0"],
+    ["img/d.png", "\x80PNG\0"],
+  ]) {
+    for (const at of ["", "* binary\n"]) assertRisky(addition(name, bytes(content), { at }), name);
+  }
+});
+
+test("AC-1511-1: WHEN an added media file lacks its signature and any NUL byte THEN the gate fails, or with the base attribute goes to the risky lane", unixOnly, () => {
+  for (const [name, content] of [
+    ["img/b.png", "\x89PN"], ["img/c.png", "\n\x89PNG"], ["img/b.jpg", "\xfe\xd8\xff"], ["docs/a.pdf", "\x89PNG\r\n\x1a\n"],
+    [".png", "text\n"],
+  ]) {
+    assertUnread(addition(name, bytes(content)), name);
+    assertRisky(addition(name, bytes(content), { at: "* binary\n" }), name);
+  }
+});
+
+test("AC-1511-1: WHEN an added media file's blob can't be read THEN the gate fails", unixOnly, () => {
+  for (const name of ["img/gone.png", "docs/gone.pdf"]) {
+    const r = rules({ files: [[name, 0, 0, "", "added"]], api: { [`repos/acme/app/contents/${name}?ref=${HEAD}`]: { type: "file", size: 0 } } });
+    assert.equal(r.status, 1, `${name}: ${r.stdout}`);
+    assert.equal(r.stderr, unread(name), name);
+  }
 });
 
 test("AC-1480-1: WHEN binary evidence for media comes only from the head or the target branch's tip THEN the gate fails", unixOnly, () => {
@@ -94,6 +181,14 @@ test("AC-1480-1: WHEN binary evidence for media comes only from the head or the 
     const r = addition("img/a.png", "text\n", where);
     assert.equal(r.status, 1, `${why}: ${r.stdout}`);
     assert.equal(r.stderr, unread("img/a.png"), why);
+  }
+});
+
+test("AC-1480-1: WHEN binary evidence for a non-media file comes only from the head or the target branch's tip THEN the gate fails", unixOnly, () => {
+  for (const [why, where] of [["head", { head: "*.wasm binary\n" }], ["tip", { tip: "*.wasm binary\n" }]]) {
+    const r = addition("lib/a.wasm", "text\n", where);
+    assert.equal(r.status, 1, `${why}: ${r.stdout}`);
+    assert.equal(r.stderr, unread("lib/a.wasm"), why);
   }
 });
 
