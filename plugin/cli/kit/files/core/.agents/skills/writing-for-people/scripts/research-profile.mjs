@@ -102,8 +102,9 @@ export function profileBytes(path) {
     if (!fstatSync(fd).isFile()) return { setup: notRegular };
     return { bytes: readFileSync(fd) };
   } catch (err) {
-    if (err.code === "ENOENT") return { absent: true };
-    return { setup: `Make docs/profile.toml readable before starting research (${err.code}).` };
+    // lstat found the path, so ENOENT here is a symlink to nothing: a profile that is there but can't be read (#1352).
+    const why = err.code === "ENOENT" ? "it links to a file that isn't there" : err.code;
+    return { setup: `Make docs/profile.toml readable before starting research (${why}).` };
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
