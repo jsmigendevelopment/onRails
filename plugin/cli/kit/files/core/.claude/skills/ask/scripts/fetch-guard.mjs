@@ -288,6 +288,8 @@ function inspect(command, state, depth, standalone) {
   const at = name === "git" && literal(head) ? gitSubcommand(args) : -1;
   const update = /^(?:fetch|pull)$/.test(args[at]?.text) ? args[at] : undefined;
   if (args[at]?.text === "clone") state.clones.push(cloneTarget(args.slice(at + 1)));
+  // A subcommand set at run time may be clone, so fail closed beside a run step.
+  else if (name === "git" && at < 0 && args.some((arg) => !literal(arg))) state.clones.push(null);
   state.gitFetch ||= update?.text === "fetch";
   state.gitPull ||= update?.text === "pull";
   // Only omit the parsed Git subcommand. A separate fetch command or quoted script still needs the raw scan.
@@ -388,7 +390,7 @@ function check(command, workdir) {
   if (sink && (decode || state.decode)) return "decode-to-shell";
   // Checked after the older sources, so a line they already deny keeps its rule.
   if (sink && (fetch || state.fetch)) return state.writesFile ? "download-then-run" : "download-to-shell";
-  if (runsClone(views, state.clones, state.sink)) return "download-then-run";
+  if (runsClone(views, state.clones, sink)) return "download-then-run";
   if (state.unreadableScript) return "cannot-parse";
   if (state.gitFetch && state.scriptInputs.some(riskyScriptExpansion)) return "git-metadata-execution";
   // Keep the existing pull denials for expanded shell script paths and Node preloads.
