@@ -1,0 +1,58 @@
+{
+  "v": 1,
+  "kind": "check",
+  "at": "2026-12-05T07:10:42.159Z",
+  "issue": null,
+  "pr": 1590,
+  "sha": "8a569a6146e022de71a492415ab39b36a9241403",
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "state": "success",
+  "fence": "Fence: bubblewrap (checked: writes reach only the clone and <home>; your checkout of main, your stored logins and the runtime folder can't be read)",
+  "commands": [
+    {
+      "name": "npm run bundle",
+      "result": "pass",
+      "seconds": 1
+    },
+    {
+      "name": "CLI tests",
+      "result": "pass",
+      "seconds": 307
+    },
+    {
+      "name": "CLI timing tests",
+      "result": "pass",
+      "seconds": 397
+    },
+    {
+      "name": "eval tests",
+      "result": "pass",
+      "seconds": 353
+    },
+    {
+      "name": "node scripts/sync-skills.mjs --check",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "name": "npm run bundle:check",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "name": "npm run versions:check",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "name": "npm run readme:check",
+      "result": "pass",
+      "seconds": 0
+    }
+  ],
+  "failed_step": null,
+  "flaky_rerun": false
+}
