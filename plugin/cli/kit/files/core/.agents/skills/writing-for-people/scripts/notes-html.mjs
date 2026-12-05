@@ -181,8 +181,10 @@ class Reader {
     const mark = noteMark(a, name, { contained, inItem: this.items > 0 });
     if (mark) {
       e.cand = { ...mark, contained, confirmed: false, idInside: false, parent: this.cands.at(-1)?.cand ?? null, kind: KINDS[name] ?? "paragraph", line: this.line, text: "", links: [] };
-      // Outside a container, a note that opens inside a block may sit in that block's running text (#1150).
-      if (!contained && !this.cands.length) e.cand.host = this.blocks.at(-1)?.block;
+      // Outside a container, a note that opens inside a block may sit in that block's running text (#1150): a nested
+      // one in its outer note's, and one with no block open in the loose text around it, such as a <div>'s (#1500).
+      // A block-level tag ends the loose text first, so a <p id> note's loose host is new and stays empty.
+      if (!contained) e.cand.host = this.cands.length ? e.cand.parent.host : (this.blocks.at(-1)?.block ?? this.owner());
       if (contained) this.footnotes.at(-1).notes++;
       if (contained && name === "li") e.item = Boolean(++this.items);
       this.cands.push(e);
