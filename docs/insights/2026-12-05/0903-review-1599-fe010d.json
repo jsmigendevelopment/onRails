@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-05T09:03:16.976Z",
+  "issue": null,
+  "pr": 1599,
+  "sha": "fd3d108bda585c3e294f88238785c84382334ffe",
+  "job": "carry-review",
+  "tool": "claude",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 1,
+  "categories": [
+    "conventions"
+  ],
+  "model_from": "not printed in public review text"
+}
