@@ -127,7 +127,9 @@ function cells(line, n) {
  * one to four capitalised words ("Ada Lovelace") or "A", "An" or "The" and one or two words ("A team"), then a title
  * or a work ("Grace Hopper, Navy"); at most 8 words and no sentence punctuation. A first word of any part in
  * SENTENCE_WORDS, a helping verb in VERBS anywhere ("The ticket is done"), a list item ("- "), an option ("--dry-run") or a GitHub alert
- * ("[!NOTE]") never counts. Anything else is read: fail closed.
+ * ("[!NOTE]") never counts. Nor does an order (#1518): two or more words in capitals ("SHIP IT"), a pronoun or adverb
+ * in ORDER_WORDS after the first word ("Ship It Now"), or a part after a comma that opens lower-case with no particle
+ * ("Ada Lovelace, ship it today"). Anything else is read: fail closed.
  */
 export const attributed = (parts) => attribution(parts) !== null;
 
@@ -140,6 +142,10 @@ const PARTICLES = new Set(["de", "van", "von", "der", "den", "da", "di", "du", "
 const VERBS = new Set(["is", "are", "was", "were", "be", "been", "has", "have", "had", "will", "would", "can", "could",
   "should", "must", "does", "did"]);
 
+// Pronouns and adverbs an order holds after its verb ("Ship It Now", "Write Tests First"), never a name's words (#1518).
+const ORDER_WORDS = new Set(["it", "its", "they", "them", "we", "us", "you", "your", "our", "me", "my", "this", "that",
+  "these", "those", "now", "every", "first", "all", "each", "here", "there", "today", "always", "never", "again"]);
+
 // True when a dash line's text names who said the quote, as attributed() describes.
 function isSource(name) {
   if (!/^\p{Lu}[^.!?;:`*\[\]()<>]*$/u.test(name) || name.split(/\s+/).length > 8) return false;
@@ -147,7 +153,12 @@ function isSource(name) {
   const parts = name.split(",").map((p) => p.trim().split(/\s+/).filter(Boolean)).filter((p) => p.length);
   const opens = (p) => SENTENCE_WORDS.has(p[0].toLowerCase().replace(/\u2019/g, "'"));
   if (parts.some(opens) || parts.flat().some((w) => VERBS.has(w.toLowerCase()))) return false;
+  // An order: two or more words in capitals ("SHIP IT"), an order word after the first ("Ship It Now"), or a part
+  // after a comma that opens lower-case with no particle ("Ada Lovelace, ship it today"). A lone acronym is a source.
   const words = parts[0];
+  if (words.length > 1 && words.every((w) => /\p{L}/u.test(w) && w === w.toUpperCase())) return false;
+  if (parts.flat().slice(1).some((w) => ORDER_WORDS.has(w.toLowerCase()))) return false;
+  if (parts.slice(1).some((p) => /^\p{Ll}/u.test(p[0]) && !PARTICLES.has(p[0]))) return false;
   if (/^(?:A|An|The)$/.test(words[0]) && words.length >= 2 && words.length <= 3) return true;
   return words.length <= 4 && words.every((w, i) => /^\p{Lu}/u.test(w) || (i > 0 && PARTICLES.has(w)));
 }
