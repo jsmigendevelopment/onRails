@@ -1,12 +1,12 @@
 // #1431: pull requests add changelog.d/<issue>.<type>.md instead of editing CHANGELOG.md, the release bump folds the
 // fragments into the new version section, and pr-rules.mjs enforces it where main has changelog.d/README.md.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "./child.mjs";
+import { existsSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { bump } from "../scripts/versions.mjs";
-import { put, read, tmp, unixOnly } from "./helpers.mjs";
+import { put, read, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { checkout, git, patchedFile, rules } from "./pr-rules-fakes.mjs";
 
 const CHANGELOG = `# Changelog
@@ -99,7 +99,7 @@ test("AC-1431-2: WHEN a fragment has an unknown type, a bad name or text that is
 
 test("AC-1431-2: WHEN changelog.d/ holds a link or a folder THEN the bump refuses it, unfollowed, and changes nothing", unixOnly, () => {
   const root = tree({ "3.added.md": "- Fine (#3)\n" });
-  execFileSync("ln", ["-s", "../AGENTS.md", join(root, "changelog.d", "4.added.md")]);
+  symlinkSync("../AGENTS.md", join(root, "changelog.d", "4.added.md"));
   const before = snapshot(root);
   assert.throws(() => bump("0.8.2", { root, bundle: false }), /changelog\.d\/4\.added\.md: not a plain file/);
   assert.deepEqual(snapshot(root), before);
@@ -171,8 +171,8 @@ test("AC-1431-5: WHEN main gains a new version section and a branch with a fragm
 
 test("AC-1431-7: WHEN the skills are synced THEN the copies match", () => {
   const repo = join(import.meta.dirname, "..", "..");
-  execFileSync(process.execPath, [join(repo, "scripts", "sync-skills.mjs"), "--check"], { cwd: repo, stdio: "pipe" });
-  execFileSync(process.execPath, [join(repo, "cli", "scripts", "bundle.mjs"), "--check"], { cwd: repo, stdio: "pipe" });
+  execFileSync(process.execPath, [join(repo, "scripts", "sync-skills.mjs"), "--check"], { cwd: repo, stdio: "pipe", env: safeEnv() });
+  execFileSync(process.execPath, [join(repo, "cli", "scripts", "bundle.mjs"), "--check"], { cwd: repo, stdio: "pipe", env: safeEnv() });
   const path = ".agents/skills/coordinate/scripts/changelog-fragments.mjs";
   assert.equal(readFileSync(join(repo, path.replace(".agents", ".claude")), "utf8"), readFileSync(join(repo, path), "utf8"));
 });
