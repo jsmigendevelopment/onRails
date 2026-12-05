@@ -46,9 +46,14 @@ test("AC-1437-3: step 10 and the sweep commands run ledger.mjs check with the ca
     const line = text.split("\n").find((l) => LEDGER_CHECK.test(l));
     assert.ok(line, "no ledger.mjs check line");
     assert.match(line, /--github <cache>\/<project>-issues\.json/);
-    assert.match(line, /--github <cache>\/<project>-prs\.json/);
+    // The ledger's pull request list holds merged ones too (decision 1535-1), or a merged pr: row never closes.
+    assert.match(line, /--github <cache>\/<project>-prs-all\.json/);
   }
   assert.match(step10(), /next to the orphan check/);
+  const all = render().split("\n").find((l) => l.startsWith("gh pr list --state all"));
+  assert.ok(all, "no gh pr list --state all line");
+  assert.match(all, /> <cache>\/<project>-prs-all\.json$/);
+  assert.match(all.match(/--json (\S+)/)[1], /(^|,)mergedAt(,|$)/);
 });
 
 test("AC-1437-4: /back lists overdue and stuck rows under Waiting on you and open rows under the FYIs", () => {
