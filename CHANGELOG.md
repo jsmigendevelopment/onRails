@@ -4,6 +4,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-05
+
 ### Added
 
 - `spawn-guard.mjs`, a PreToolUse hook: while `ONRAILS_BUILDER=1` it refuses a command that starts `claude`, `codex` or `npx onrails` with a build or coordinate verb (also behind `env`, `sh -c` or a path) and any sub-agent tool call; `coordinate` step 4 sets the flag for builders. The Codex hook is wired; the `.claude/settings.json` entry waits on the owner (#1350)
@@ -30,6 +32,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- The command guard counts `ssh`, libwww `GET`, httpie `http`/`https`, and `mshta`, `regsvr32` and `msiexec` given an address as fetch sources: their output next to a shell, interpreter, eval or source is denied, and the three Windows tools are denied on their own since they run what they fetch. A line that runs `git clone` and then runs, sources or names a path inside the clone beside a sink, or sets `core.hooksPath`, is denied. Without a sink the tools still pass (#1029)
 - The process registry accepts init's `.onrails/.gitignore` when git itself checked it out with CRLF line endings (`core.autocrlf=true` on Windows, or an `eol=crlf` attribute), so it no longer refuses to start there. It accepts those bytes only when no filter attribute applies, `git diff` sees no change and git's own checkout of the blob gives the same bytes; a CRLF copy written by hand where git writes LF, and every other difference, still refuses (#1025).
 - Preflight finds npm where Node puts it: an npm next to the running Node but off PATH is named with its folder and how to put it on PATH, and an npm on PATH in a folder left off before the read says so; neither is called "not installed" any more. A missing npm's ladder names npm and why the project needs it, never a Node install. A blocked registry row no longer prints the "Installs are blocked" stop over a project whose package.json declares no dependencies and has no lockfile (#983)
 - The `ask` skill's `decision` board event names the ask's ID (`id=<ask-id>`), so an answered ask clears from the board; a test keeps `id=` on every `decision` and `resolved` example in the skills (#1538)
@@ -56,6 +59,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The full gate on main has no known failures left, and `coordinate/references/gate-baseline.json` is `{}`. AC-156-4's another-user case shows the folders above its home folder as root's, so it passes under a TMPDIR the user owns, as in the gate's private step folders; a new test runs the procs-store tests in a copy of the gate's step environment (#1523)
 - `check-prose.mjs` reads a quote whose dash line isn't a name or a source (`> — Then link it in the pull request`), and also checks terms and banned phrases in SVG text with a word split across tspans placed with `x` on one line joined (`tic` `ket` reads `ticket`); a `y` that changes or a non-zero `dy` still breaks it (#1146)
 - The figures docs say their edge-label sizes are at 14 px text and scale with it. The figure tests check that each label ends inside its own box or column (#1548)
+- `check-prose.mjs` reads a quote whose dash line is an order, such as `— SHIP IT`, `— Ship It Now` or `— Ada Lovelace, ship it today` (#1518)
+- `CONTRIBUTING.md` now says to run `npm test` in `cli/` with `ONRAILS_PRETTIER_INSTALL=1` or `ONRAILS_PRETTIER_DIR` after a pack change, as the `stack` skill does, so the AC-421-2 Prettier tests run instead of skipping (#647).
 - `check-notes.mjs --footnotes` reports `source-in-prose` for an inline note amid a `<div>`'s words or the page's loose text, and for one nested in another inline note (#1500)
 - The approval scan also reports "you ask before X" or "agents ask before X" mid-sentence, "wait until the person replies", a wait on the person's answer and "hold until they reply", unless a negation says none happens. A bare "waiting on the person" that names a state, "who to ask before" and "wait until the build ends" stay out, and AC-1138-3's kit scan is folded into the #159 one (#1336)
 
@@ -713,7 +718,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The first kit: `AGENTS.md`, skills for the product grill, the tech grill, research, the tracer-bullet pyramid, issues, model routing, the build loop, reviews and browser tests, plus templates and a guide.
 - Skills live in `.agents/skills` for Codex and are copied to `.claude/skills` for Claude Code. CI checks the copies match.
 
-[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.9...v0.8.0
 [0.7.9]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.8...v0.7.9
 [0.7.8]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.7...v0.7.8
