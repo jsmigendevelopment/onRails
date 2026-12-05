@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-05T07:29:26.888Z",
+  "issue": null,
+  "pr": 1593,
+  "sha": "918e13af8418cf80d34dd22a9e7ac56f9fcbc391",
+  "job": "carry-review",
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 0,
+  "model_from": "left out on purpose: the brief asks for no model id"
+}
