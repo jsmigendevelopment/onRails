@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-12-03T10:19:54.059Z",
+  "issue": 1457,
+  "pr": null,
+  "sha": "69ab0dfe33da369601a9cd777f129c04217ccbd8",
+  "job": "build",
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "medium",
+  "model_from": "left out of the repo by the lane's no-model-ID rule",
+  "outcome": "handed-off"
+}
