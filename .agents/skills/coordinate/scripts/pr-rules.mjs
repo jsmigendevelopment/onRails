@@ -16,7 +16,8 @@
 // the code scan (#953). With no patch, a removed file is only risky. So is an added 0/0 file Git shows is empty or
 // binary, except binary media, which passes; binary is NUL bytes or a `binary` attribute at the merge base.
 // The allow token in a readable prose patch (.md, .mdx, .txt, .rst: #869) is exempt. A `Lane: risky` line sends the
-// pull request to `pr-security`.
+// pull request to `pr-security`. exfil.mjs (#1481) fails a new secret read the closing issue doesn't allow, and every
+// new read, allowed or not, is a `Lane: risky` too.
 // The pull request comes from the API as data; none of its code runs.
 // Exit 0: every rule holds. 1: a rule is broken, the head moved, or GitHub's file list stops short of the pull
 // request (it lists at most 3000 files) on two reads in a row. 2: a usage or API error, or counts that don't add up
@@ -24,6 +25,7 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { MAX_FILES, changedPaths, gh, pages, prArgs } from "./agent-files.mjs";
+import { exfil } from "./exfil.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
 import { SHA, addedEvidence, localMergeBase,readablePatch, unreadReason } from "./lane-evidence.mjs";
 import { generated, markBinaries, measure, sizeProblem } from "./pr-size.mjs";
@@ -249,14 +251,24 @@ export function main(argv) {
     console.error(`Couldn't read a file #${pr} changes under docs/insights/ at ${head}, so it can't pass. ${error.message}`);
     return 2;
   }
-  for (const problem of problems) console.error(problem);
-  if (problems.length) return 1;
   const closes = CLOSES.exec(body)?.[1];
-  console.log(`#${pr} @ ${head}: ${closes ? `closes #${closes} from ${branch}` : "needs no issue link"}, ${lines} changed lines.`);
-  const touches = [...allowTouches(marked), ...risky];
+  let secrets;
+  try {
+    secrets = exfil({ repo, files: marked, base, head, closes, gh });
+  } catch (error) {
+    for (const problem of problems) console.error(problem);
+    console.error(`Couldn't check #${pr} for new secret reads, so it can't pass: ${String(error.stderr || error.message).trim()}`);
+    return 2;
+  }
+  problems.push(...secrets.problems);
+  for (const problem of problems) console.error(problem);
+  const failed = problems.length > 0;
+  if (!failed) console.log(`#${pr} @ ${head}: ${closes ? `closes #${closes} from ${branch}` : "needs no issue link"}, ${lines} changed lines.`);
+  for (const line of secrets.allowed) console.log(line);
+  const touches = [...secrets.risky, ...(failed ? [] : [...allowTouches(marked), ...risky])];
   if (touches.length) console.log(`Lane: risky, needs \`pr-security\` (${touches.length}): ${touches.slice(0, 5).join("; ")}${touches.length > 5 ? "; and more" : ""}.`);
-  else if (allowInProse(files)) console.log("Lane: standard (allow token in prose only)");
-  return 0;
+  else if (!failed && allowInProse(files)) console.log("Lane: standard (allow token in prose only)");
+  return failed ? 1 : 0;
 }
 
 /** True when node started this file, also through a symlinked file or folder: import.meta.url is the real path, so

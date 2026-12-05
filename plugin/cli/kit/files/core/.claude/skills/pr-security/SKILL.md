@@ -26,6 +26,7 @@ Read the issue and comments through `node .agents/skills/ask/scripts/trust.mjs -
     - **Decode it statically.** Unescape (`\x`, `\u`, octal), decode (base64, hex, ROT13) and inflate (gzip, zlib) in a script that prints the result as text, then read the text. Never run what it decodes to, and never `eval` it "to see what it does". Decode again until nothing encoded is left.
     - **It must run to be understood?** Run it only in a network-off sandbox with no keys, tokens or files that matter (a Relay gVisor job). No such sandbox? Don't run it: that is a `critical` finding, "can't be read", and the verdict is request changes. On Full, nothing waits: send it back with request changes.
     - **Open every `suspicious-code-allow` link** the diff adds or sits under, and check it is a real security review of that line: a pull request or issue that names this file and line, that says what the code does and why it is safe, and whose rule matches the allow's. A link to a pull request that only mentions the file, to another repo's unrelated thread or to the change itself is no review: it's a `high` finding.
+11. **Allowed secret reads** (#1481): address each `allowed <file>:<line> secret by issue #<n>` line `pr-rules.mjs` prints: read the code there and say where the value goes, and whether the issue needs that.
 
 ## Verdict
 
