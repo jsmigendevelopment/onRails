@@ -4,6 +4,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+
+- No `status:ready` while the decision check fails: `issues` step 5 has issues from `/idea`, `/join` and big features list their decisions with sources and run `check-issue-readiness.mjs` before `status:ready`, and `coordinate` takes `status:ready` off, and never claims, an issue whose body fails it (#1522)
+
 ## [0.8.1] - 2026-12-05
 
 ### Added
