@@ -4,6 +4,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+
+- The "no approvals on Full" scan passes the three asks the owner kept always-stop on #1335 by a named always-stop route (`ALWAYS_STOP` in `cli/test/approval-scan.mjs`), not by `ALLOWED` entries. It takes only those three, and only while their line cites the always-stop list in `AGENTS.md` and the owner's decision on #1335; decision 1417-1 (#1417)
+
 ## [0.8.1] - 2026-12-05
 
 ### Added
