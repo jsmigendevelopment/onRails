@@ -77,3 +77,28 @@ test("AC-1150-7: WHEN a body link is relative and a note's source is absolute TH
   }
   for (const href of ["/guide/other", "/lanes/more", "#lanes"]) assert.deepEqual(strays(`<p>Claim.${REF} See <a href="${href}">Other</a>.</p>${NOTE}`), [], href);
 });
+
+// #1500, from PR #1483's review: an inline note amid any block's words, and one nested in another inline note.
+const INLINE = (id = "a", title = "Review lanes") =>
+  `<span id="fn-${id}"><a href="https://example.com/${id}">${title}</a> <a href="#fnref-${id}">back</a></span>`;
+
+test("AC-1500-1: WHEN an inline note with a back link sits in a <div>'s running text THEN its source title is source-in-prose", () => {
+  assert.deepEqual(strays(`<div>Risky changes get more review.${REF} ${INLINE()}</div>`), ['"Review lanes" in "Risky changes get more review.1"']);
+  // The note before the words counts too, as in a <p>, and so does a page's bare text outside any element.
+  assert.deepEqual(strays(`<div>${INLINE()} Risky changes get more review.${REF}</div>`).length, 1);
+  assert.deepEqual(strays(`Risky changes get more review.${REF} ${INLINE()}`).length, 1);
+  // A <div> holding only notes, and notes that are their own blocks with no container, stay notes (main passes).
+  assert.deepEqual(shown(`<p>Claim.${REF}</p><div>${INLINE()}</div>`), []);
+  assert.deepEqual(shown(`<p>Claim.${REF}</p><div><p id="fn-a"><a href="${S}">L</a> <a href="#fnref-a">back</a></p></div>`), []);
+});
+
+test("AC-1500-2: WHEN an inline note nested in another inline note sits in a paragraph's words THEN the inner note's source title is source-in-prose", () => {
+  const ref2 = '<sup id="fnref-b"><a href="#fn-b">2</a></sup>';
+  const outer = `<span id="fn-a"><a href="https://example.com/a">Outer source</a> ${INLINE("b", "Inner source")} <a href="#fnref-a">back</a></span>`;
+  const found = strays(`<p>Risky changes get more review.${REF}${ref2} ${outer}</p>`);
+  assert.ok(found.some((f) => f.startsWith('"Inner source" in ')), found.join("\n"));
+  assert.ok(found.some((f) => f.startsWith('"Outer source" in ')), found.join("\n"));
+  // The same nesting in a <div>, and on its own as the whole of a paragraph, as for one note.
+  assert.ok(strays(`<div>Risky changes get more review.${REF}${ref2} ${outer}</div>`).some((f) => f.startsWith('"Inner source" in ')));
+  assert.deepEqual(strays(`<p>Claim.${REF}${ref2}</p><p>${outer}</p>`), []);
+});

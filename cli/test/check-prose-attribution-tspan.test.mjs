@@ -67,3 +67,23 @@ test("AC-1146-4: WHEN the second tspan has dy=\"1.2em\" THEN the words stay sepa
   assert.equal(r.code, 0);
   assert.deepEqual(extractBlocks("dy.svg", files["dy.svg"]).map((b) => [b.text, b.joined]), [["tic ket", undefined]]);
 });
+
+// #1518, from PR #1515's review: a title-case or all-caps order, or a lower-case clause after a comma, is the writer's text.
+const ORDERS = ["— Ship It Now", "— SHIP IT", "— MOVE FAST", "— Ada Lovelace, ship it today", "— Write Tests First", "— Merge Every Change",
+  "— Because It Works", "— Grace Hopper, nobody listened", "— Grace Hopper, Navy, ship it"];
+
+test("AC-1518-1: WHEN the quote ends with `> — Ship It Now`, `> — SHIP IT` or `> — Ada Lovelace, ship it today` THEN the ticket above it is reported", () => {
+  const files = Object.fromEntries(ORDERS.map((last, i) => [`o${i}.md`, `> Open a ticket for every change\n> ${last}\n`]));
+  const r = check(files);
+  assert.deepEqual(terms(r), ORDERS.map((_, i) => [`o${i}.md`, 1, "ticket"]));
+  assert.equal(r.code, 1);
+});
+
+test("AC-1518-2: WHEN it ends with `> — Ada Lovelace`, `> — Grace Hopper, Navy` or `> — The New York Times` THEN the quote is still skipped", () => {
+  const names = ["— Ada Lovelace", "— Grace Hopper, Navy", "— The New York Times", "— NASA", "— Catherine of Aragon",
+    "— Ludwig van Beethoven", "— Grace Hopper, of the Navy"];
+  const r = check(Object.fromEntries(names.map((last, i) => [`n${i}.md`, `> Open a ticket for every change\n> ${last}\n`])));
+  assert.deepEqual(terms(r), []);
+  assert.equal(r.code, 0);
+  for (const last of names) assert.equal(attributed(["Said here.", last]), true, last);
+});
