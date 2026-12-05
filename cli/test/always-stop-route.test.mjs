@@ -26,6 +26,10 @@ test("AC-1417-1: WHEN another unconditional ask copies the same citation THEN it
   assert.equal(found("guide/other.md", `Ask before you edit a file outside the repo. ${CITE}`).length, 1);
   assert.equal(found(README, `Ask before deleting a branch. ${CITE}`).length, 1);
   assert.equal(found(CLOUDFLARE, `**Ask before installing any agent tool** (a skill). ${CITE}`).length, 1);
+  // Another ask in each file that starts as its entry's words do, so widening any entry's words turns this red.
+  assert.equal(found(SENTRY, `Then ask before deleting the DSN. ${CITE}`).length, 1);
+  assert.equal(found(CLOUDFLARE, `Ask before you delete production. ${CITE}`).length, 1);
+  assert.equal(found(README, `**Ask before installing anything else**. ${CITE}`).length, 1);
   // A second ask on the same line, before or after the citation.
   assert.equal(found(CLOUDFLARE, `Ask before you edit a file outside the repo. Ask before deleting a branch. ${CITE}`).length, 1);
   assert.equal(found(SENTRY, `Kit rules on top: ask before installing the CLI. ${CITE} Ask before deleting a branch.`).length, 1);
