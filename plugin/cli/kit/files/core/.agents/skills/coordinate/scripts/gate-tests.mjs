@@ -1,5 +1,7 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
+import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
 const PRINT = ["tests", "passed", "failed", "cancelled", "skipped", "todo"];
@@ -60,13 +62,14 @@ function show(value) {
   return JSON.stringify(value).slice(1, -1);
 }
 
-async function suite(tree, step, [name, folder, tests, files, concurrency]) {
+/** One suite's run. Its TAP goes to the log as it runs, or, with `tap`, to that file for the caller to log whole. */
+async function suite(tree, step, [name, folder, tests, files, concurrency], tap) {
   const failures = [];
   let counts, summaries = 0, invalid = false;
   const result = await step(name, "node", [
     "--test", `--test-concurrency=${concurrency}`,
     ...(folder === "cli" ? ["--require", "./test/safe-path-preload.mjs"] : []),
-    "--test-reporter=tap", "--test-reporter-destination=stderr",
+    "--test-reporter=tap", `--test-reporter-destination=${tap ?? "stderr"}`,
     `--test-reporter=${fileURLToPath(import.meta.url)}`, "--test-reporter-destination=stdout",
     ...files.map((file) => `./${tests}/${file}`),
   ], folder, (line) => {
@@ -90,12 +93,61 @@ async function suite(tree, step, [name, folder, tests, files, concurrency]) {
   return { name, counts: hasCounts ? counts : {}, failures, complete };
 }
 
+/**
+ * #1524: the evals suite runs beside the CLI suite, and the timing suite runs alone once both have closed, so its
+ * limits see the same quiet machine as before. The evals TAP goes to a private file and into the log whole, after the
+ * CLI suite's, so the log keeps one order (CLI, evals, timing) and no suite's lines mix. Each suite keeps its files and
+ * concurrency, and the JSON channel stays one per suite.
+ */
+async function runAll(tree, step, log, now) {
+  const all = plans(tree);
+  const alone = all.filter(([name]) => name === "CLI timing tests");
+  const together = all.filter((plan) => !alone.includes(plan));
+  const timed = async (plan, tap) => {
+    const start = now();
+    const result = await suite(tree, step, plan, tap);
+    return { result, seconds: Math.round((now() - start) / 1000) };
+  };
+  const done = ({ result, seconds }) => log(`[${result.name}] done in ${seconds} s`);
+  const folder = mkdtempSync(join(tmpdir(), "onrails-gate-tap-"));
+  try {
+    const taps = together.map((plan, i) => (i === 0 ? undefined : join(folder, `${i}.tap`)));
+    // Settle both before going on: a step that throws must not leave the other running unseen.
+    const settled = await Promise.allSettled(together.map((plan, i) => timed(plan, taps[i]).then((run) => {
+      if (!taps[i]) done(run);
+      return run;
+    })));
+    const failed = settled.find(({ status }) => status === "rejected");
+    if (failed) throw failed.reason;
+    const runs = settled.map(({ value }) => value);
+    runs.forEach((run, i) => {
+      if (!taps[i]) return;
+      let text = "";
+      try {
+        text = readFileSync(taps[i], "utf8");
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+      if (text) log(text.replace(/\n$/, ""));
+      done(run);
+    });
+    for (const plan of alone) {
+      const run = await timed(plan);
+      done(run);
+      runs.push(run);
+    }
+    return runs;
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
 /** Report each failure and return reasons for failing the gate. */
-export async function runTests(tree, step, baseline, log) {
+export async function runTests(tree, step, baseline, log, { now = () => performance.now() } = {}) {
   const problems = [];
   const total = Object.fromEntries(PRINT.map((key) => [key, 0]));
-  for (const plan of plans(tree)) {
-    const result = await suite(tree, step, plan);
+  const runs = await runAll(tree, step, log, now);
+  for (const { result } of runs) {
     for (const key of PRINT) total[key] += result.counts[key] ?? 0;
     if (!result.complete) problems.push(`${result.name} gave incomplete results`);
     for (const { name, testFailure, aggregate } of result.failures) {
@@ -111,5 +163,6 @@ export async function runTests(tree, step, baseline, log) {
     }
   }
   log("Totals: " + PRINT.map((key) => `${total[key]} ${key}`).join(", "));
+  log("Step times: " + runs.map(({ result, seconds }) => `${result.name} ${seconds} s`).join(", "));
   return problems;
 }
