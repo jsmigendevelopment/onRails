@@ -7,6 +7,8 @@ description: Use when the person is new to a repository that already exists and 
 
 Already set up (there's a `docs/state.md`)? Use `/back` instead.
 
+**After `onrails init`:** init only installs the kit. Its summary names the stack it found from `package.json`, `pyproject.toml`, `go.mod` or `Cargo.toml`, and says whether a stack pack exists for it. It applies no pack. The grill, the check contract, the stack pack and the risk dial are still unset: this skill sets each one. No pack for the stack? Write the check contract from the repo's own tools.
+
 **This is the live thread** (rule 17 in `AGENTS.md`): the questions, the answers and the reports stay here. Hand each long step to a background sub-agent and answer the person at once: the map (step 2), every install, build, test or check (steps 1 and 3) and the convention check (step 4). Pass each result on when it reports back.
 
 **Your brief came from another thread?** Never hand your own job down again: do it yourself, and start a sub-agent only where a step below says to.
@@ -18,6 +20,7 @@ Already set up (there's a `docs/state.md`)? Use `/back` instead.
 Never remove an existing CI workflow in this step: tell the person what you found. onRails checks run locally alongside them, and removing them is the owner's optional choice, separate from adoption.
 
 0. **Ask the automation level first** (see `automation`). Show this table, and say in one line how it differs from the risk dial: *the automation level is how much agents do without you; the risk dial is how careful each merge is.* The profile's `[defaults] automation` is the suggested pick. For a repo other people already ship from, recommend Hands-on or Recommended, never Full. Write it into `docs/stack.md` in step 7.
+   - **Full chosen? Put it on main first** (#1008). The merge guard reads the level only from main, so a pull request can't set the level it is checked on. Before any other pull request, open one tiny pull request that holds only two things: the "Automation level" section of `docs/stack.md` (from the `idea` skill's `templates/stack.md`, every switch as `automation`'s table sets it for Full) and a row in `docs/decisions.md` with the person's exact words in quotes and originator `person`. Main is still below Full, so that one pull request takes the person's `human-approved` label: quote their answer in it. Once it merges, every later pull request runs on Full, and step 7 keeps the section as it is.
 
 | Level | Agents do | You do |
 |---|---|---|
