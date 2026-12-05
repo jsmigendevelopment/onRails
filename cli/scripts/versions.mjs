@@ -58,7 +58,7 @@ function bump(to) {
   const bundle = spawnSync(process.execPath, [join(CLI, "scripts", "bundle.mjs")], { stdio: "inherit" });
   if (bundle.status !== 0) return 1;
   console.log(`bumped ${from} -> ${to}: ${JSON_FILES.join(", ")}, AGENTS.md footer, CHANGELOG.md, plugin/cli/`);
-  const pinned = readdirSync(join(CLI, "test")).filter((f) => readFileSync(join(CLI, "test", f), "utf8").includes(`"${from}"`));
+  const pinned = readdirSync(join(CLI, "test"), { withFileTypes: true }).filter((e) => e.isFile() && readFileSync(join(CLI, "test", e.name), "utf8").includes(`"${from}"`)).map((e) => e.name);
   if (pinned.length) console.log(`These tests name ${from}. Update the ones that mean the package version: ${pinned.join(", ")}`);
   return check();
 }
