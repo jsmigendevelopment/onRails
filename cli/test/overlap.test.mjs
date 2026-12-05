@@ -104,15 +104,28 @@ test("AC-255-2: a file an in-flight branch changes inside the candidate's module
 
 test("AC-255-3: when the only overlap is a shared hot spot, both start", unixOnly, () => {
   const r = overlap({
-    issues: { 7: "features/lists, CHANGELOG.md", 5: "features/auth, CHANGELOG.md" },
+    issues: { 7: "features/lists, changelog.d", 5: "features/auth, changelog.d" },
     refs: ["feat/5-sign-in"],
-    compares: { "feat/5-sign-in": ["AGENTS.md", "docs/decisions.md", "CHANGELOG.md", "pnpm-lock.yaml", "src/routeTree.gen.ts", ".claude/skills/coordinate/SKILL.md", "src/features/auth/login.ts"] },
+    compares: { "feat/5-sign-in": ["AGENTS.md", "docs/decisions.md", "changelog.d/5.added.md", "pnpm-lock.yaml", "src/routeTree.gen.ts", ".claude/skills/coordinate/SKILL.md", "src/features/auth/login.ts"] },
   });
   assert.equal(r.status, 0, r.stderr);
   const hot = overlap({ issues: { 7: "docs", 5: "features/auth" }, refs: ["feat/5-sign-in"], compares: { "feat/5-sign-in": ["docs/decisions.md"] } });
   assert.equal(hot.status, 0, "a hot spot inside the candidate's module doesn't clash");
   const real = overlap({ issues: { 7: "docs", 5: "features/auth" }, refs: ["feat/5-sign-in"], compares: { "feat/5-sign-in": ["docs/decisions.md", "docs/design.md"] } });
   assert.equal(real.status, 1, "a real file next to the hot spot still clashes");
+});
+
+test("AC-1431-6: WHEN two issues each add a changelog fragment THEN overlap reports no clash for those files", unixOnly, () => {
+  const r = overlap({
+    issues: { 7: "features/lists, changelog.d/7.added.md", 5: "features/auth, changelog.d/5.fixed.md" },
+    refs: ["feat/5-sign-in"],
+    compares: { "feat/5-sign-in": ["changelog.d/5.fixed.md", "src/features/auth/login.ts"] },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const all = overlap({ issues: { 7: "changelog.d", 5: "features/auth" }, refs: ["feat/5-sign-in"], compares: { "feat/5-sign-in": ["changelog.d/5.fixed.md"] } });
+  assert.equal(all.status, 0, "a fragment inside the candidate's changelog.d module doesn't clash");
+  const changelog = overlap({ issues: { 7: "features/lists, CHANGELOG.md", 5: "features/auth, CHANGELOG.md" } });
+  assert.equal(changelog.status, 1, "CHANGELOG.md is no longer a hot spot");
 });
 
 test("a usage or API error exits 2 and passes nothing", unixOnly, () => {

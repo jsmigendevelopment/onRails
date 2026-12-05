@@ -1,0 +1,161 @@
+// Changelog fragments (#1431): each pull request adds `changelog.d/<issue>.<type>.md` instead of editing CHANGELOG.md,
+// and the release bump (cli/scripts/versions.mjs) folds them into the new version section. Two pull requests never
+// share a file, so catching a branch up with main can't conflict or drift. A repo opts in by committing
+// `changelog.d/README.md`; without it, pr-rules.mjs checks nothing here.
+// A fragment's name and text are data from a pull request: the name must parse whole, the file must be a plain file,
+// and the text must be Markdown list items only, so it can't add a heading, a link reference or a control character.
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+export const FRAGMENT_DIR = "changelog.d";
+export const FRAGMENT_README = `${FRAGMENT_DIR}/README.md`;
+export const NO_CHANGELOG = "no-changelog";
+// Keep a Changelog's sub-headings, in the order the new section lists them.
+export const HEADINGS = { added: "Added", changed: "Changed", fixed: "Fixed", removed: "Removed" };
+const NAME = /^([1-9]\d{0,6})\.([a-z]+)\.md$/;
+const ITEM = /^- \S/;
+const MORE = /^ {2,}\S/;
+// Any control character but the newline: a tab, a carriage return or an escape never belongs in the changelog.
+const CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f]/;
+const ISSUE_AT_END = /\(#(\d+)\)\.?$/;
+
+/** `{ issue, type }` for a fragment's file name, or a reason it doesn't parse. */
+export function parseName(name) {
+  const m = NAME.exec(name);
+  if (!m) return { why: "the name isn't <issue>.<type>.md" };
+  if (!HEADINGS[m[2]]) return { why: `unknown type "${m[2]}" (use ${Object.keys(HEADINGS).join(", ")})` };
+  return { issue: Number(m[1]), type: m[2] };
+}
+
+/** The fragment's list items, each one string (an item and its indented lines), or a reason the text isn't only
+ * list items. */
+export function parseItems(text) {
+  if (CONTROL.test(text)) return { why: "it holds a control character" };
+  const lines = text.replace(/\n$/, "").split("\n");
+  const items = [];
+  for (const line of lines) {
+    if (ITEM.test(line)) items.push(line.trimEnd());
+    else if (items.length && MORE.test(line)) items[items.length - 1] += `\n${line.trimEnd()}`;
+    else return { why: line.trim() ? `"${line.slice(0, 40)}" isn't a list item ("- ...")` : "it has a blank line or no text" };
+  }
+  return { items };
+}
+
+/** One fragment checked whole: `{ issue, type, items }`, or `{ why }` naming the file. */
+export function checkFragment(name, text) {
+  const parsed = parseName(name);
+  const body = parsed.why ? parsed : parseItems(text);
+  if (body.why) return { why: `${FRAGMENT_DIR}/${name}: ${body.why}` };
+  return { ...parsed, items: body.items };
+}
+
+/** Every file in `root`'s changelog.d/ but the README, as `{ name, text }`. A missing folder is none. A folder, link
+ * or other non-file is a problem, never followed. */
+export function readFragments(root) {
+  const dir = join(root, FRAGMENT_DIR);
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch (error) {
+    if (error.code === "ENOENT") return { fragments: [], problems: [] };
+    throw error;
+  }
+  const fragments = [];
+  const problems = [];
+  for (const name of names.sort()) {
+    if (name === "README.md") continue;
+    if (!lstatSync(join(dir, name)).isFile()) problems.push(`${FRAGMENT_DIR}/${name}: not a plain file`);
+    else fragments.push({ name, text: readFileSync(join(dir, name), "utf8") });
+  }
+  return { fragments, problems };
+}
+
+/** The items under [Unreleased], by type, so the switch-over keeps lines written before fragments. */
+function unreleasedItems(lines) {
+  const byType = {};
+  let type = null;
+  for (const line of lines) {
+    const heading = /^### (.+)$/.exec(line);
+    if (heading) {
+      type = Object.keys(HEADINGS).find((key) => HEADINGS[key] === heading[1].trim());
+      if (!type) throw new Error(`CHANGELOG.md: [Unreleased] has "### ${heading[1]}", which the bump can't sort`);
+    } else if (ITEM.test(line)) {
+      if (!type) throw new Error(`CHANGELOG.md: "${line.slice(0, 40)}" under [Unreleased] has no ### heading`);
+      (byType[type] ??= []).push({ issue: Number(ISSUE_AT_END.exec(line)?.[1] ?? Infinity), text: line });
+    } else if (type && MORE.test(line) && byType[type]?.length) {
+      byType[type].at(-1).text += `\n${line}`;
+    } else if (line.trim()) {
+      throw new Error(`CHANGELOG.md: "${line.slice(0, 40)}" under [Unreleased] isn't a list item`);
+    }
+  }
+  return byType;
+}
+
+/** CHANGELOG.md's text with a new `## [<to>] - <date>` section holding the [Unreleased] lines and every fragment,
+ * by sub-heading and issue number. Throws, naming every bad fragment, before anything is built. */
+export function foldFragments(changelog, fragments, { to, date }) {
+  const checked = fragments.map(({ name, text }) => checkFragment(name, text));
+  const bad = checked.filter((f) => f.why).map((f) => f.why);
+  if (bad.length) throw new Error(`The bump refuses these fragments and changed nothing:\n  ${bad.join("\n  ")}`);
+  const start = changelog.indexOf("## [Unreleased]\n");
+  if (start === -1) throw new Error("CHANGELOG.md has no ## [Unreleased] heading");
+  if (changelog.includes(`## [${to}]`)) throw new Error(`CHANGELOG.md already has ## [${to}]`);
+  const after = start + "## [Unreleased]\n".length;
+  const rest = changelog.slice(after);
+  const end = rest.search(/^(?:## |\[[^\]]+\]: )/m);
+  const body = end === -1 ? rest : rest.slice(0, end);
+  const byType = unreleasedItems(body.split("\n"));
+  for (const f of checked) for (const text of f.items) (byType[f.type] ??= []).push({ issue: f.issue, text });
+  const groups = Object.keys(HEADINGS).filter((type) => byType[type]?.length).map((type) => {
+    const items = byType[type].map((item, at) => ({ ...item, at })).sort((a, b) => a.issue - b.issue || a.at - b.at);
+    return `\n### ${HEADINGS[type]}\n\n${items.map((item) => item.text).join("\n")}\n`;
+  });
+  const section = `## [Unreleased]\n\n## [${to}] - ${date}\n${groups.join("")}\n`;
+  return changelog.slice(0, start) + section + (end === -1 ? "" : rest.slice(end));
+}
+
+const DOCS = /^docs\//;
+const CHANGELOG = /^CHANGELOG\.md$/i;
+const VERSION_LINE = /^[-+]\s*"version"\s*:/;
+
+/** True when the pull request changes the `version` field of cli/package.json: the release bump (RELEASING.md). */
+export function isReleaseBump(files) {
+  const manifest = files.find((f) => f.filename === "cli/package.json");
+  const lines = typeof manifest?.patch === "string" ? manifest.patch.split("\n") : [];
+  return ["-", "+"].every((mark) => lines.some((line) => line[0] === mark && VERSION_LINE.test(line)));
+}
+
+/** The text a fragment's complete patch adds, or null when the patch isn't one hunk of added lines. */
+function addedText(patch) {
+  const lines = typeof patch === "string" ? patch.split("\n") : [];
+  if (!/^@@ -0,0 \+1(?:,\d+)? @@/.test(lines[0] ?? "")) return null;
+  const body = lines.slice(1).filter((line) => line !== "\\ No newline at end of file");
+  return body.every((line) => line[0] === "+") ? `${body.map((line) => line.slice(1)).join("\n")}\n` : null;
+}
+
+/** The changelog rules for a repo that opted in (#1431), as messages. Only the release bump edits CHANGELOG.md. Every
+ * fragment the pull request adds or changes must parse whole, and a pull request needs one unless it is the bump, has
+ * the `no-changelog` label or changes only files under docs/. */
+export function changelogProblems(files, labels) {
+  const bump = isReleaseBump(files);
+  const problems = [];
+  const paths = (f) => [f.filename, f.previous_filename].filter(Boolean);
+  if (!bump && files.some((f) => paths(f).some((p) => CHANGELOG.test(p)))) {
+    problems.push(`CHANGELOG.md: only the release bump edits it. Add your line as a fragment, ${FRAGMENT_DIR}/<issue>.<type>.md (${FRAGMENT_README} has the format).`);
+  }
+  let fragments = 0;
+  for (const file of files) {
+    if (file.status === "removed" || !paths(file).some((p) => p.startsWith(`${FRAGMENT_DIR}/`))) continue;
+    if (file.filename === FRAGMENT_README) continue;
+    const name = file.filename.slice(FRAGMENT_DIR.length + 1);
+    const text = file.filename.startsWith(`${FRAGMENT_DIR}/`) && !name.includes("/") && file.status === "added" ? addedText(file.patch) : null;
+    const result = text === null ? { why: `${file.filename}: a fragment must be a new file in ${FRAGMENT_DIR}/, added whole` } : checkFragment(name, text);
+    if (result.why) problems.push(`${result.why}. ${FRAGMENT_README} has the format.`);
+    else fragments++;
+  }
+  const docsOnly = files.every((f) => paths(f).every((p) => DOCS.test(p)));
+  if (!bump && !fragments && !labels.includes(NO_CHANGELOG) && !docsOnly) {
+    problems.push(`No changelog fragment: add ${FRAGMENT_DIR}/<issue>.<type>.md (type ${Object.keys(HEADINGS).join(", ")}), or label the pull request \`${NO_CHANGELOG}\`.`);
+  }
+  return problems;
+}
