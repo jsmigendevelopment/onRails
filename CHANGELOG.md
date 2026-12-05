@@ -8,6 +8,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- `ledger.mjs` input checks: a `pr:` row also closes on a merged pull request opened after the launch; a malformed ledger line shows as `damaged` and no longer hides the other rows; `add` refuses times that don't exist, deadlines before the launch, a non-finite `every`, `..` in `commit:` and a newline in a proof (#1535)
 - `spawn-guard.mjs`, a PreToolUse hook: while `ONRAILS_BUILDER=1` it refuses a command that starts `claude`, `codex` or `npx onrails` with a build or coordinate verb (also behind `env`, `sh -c` or a path) and any sub-agent tool call; `coordinate` step 4 sets the flag for builders. The Codex hook is wired; the `.claude/settings.json` entry waits on the owner (#1350)
 - Builders never decide: a decision file carries a `- **Signed off:** PM <session>` or `CTO <session>` line after **Originator**, and the new `coordinate/scripts/decision-signoff.mjs <base> <head>` fails (exit 1) a range that adds a decision file or `docs/decisions.md` row without one, or with a builder's, and exits 2 when it can't read the range. On Full, "AI pick, not reviewed" names the PM and CTO only: a builder asks the PM and waits for the answer (#1506)
 - `pr-rules.mjs` fails a pull request that adds a new secret read (a token, key or password variable, a credential file or store, a secrets API, the whole environment, or an env name main doesn't read) unless the closing issue's body, from a trusted author, has `Allows: secret <name or path>` (#1481)
