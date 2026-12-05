@@ -4,6 +4,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-05
+
 ### Added
 
 - `spawn-guard.mjs`, a PreToolUse hook: while `ONRAILS_BUILDER=1` it refuses a command that starts `claude`, `codex` or `npx onrails` with a build or coordinate verb (also behind `env`, `sh -c` or a path) and any sub-agent tool call; `coordinate` step 4 sets the flag for builders. The Codex hook is wired; the `.claude/settings.json` entry waits on the owner (#1350)
@@ -714,7 +716,8 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - The first kit: `AGENTS.md`, skills for the product grill, the tech grill, research, the tracer-bullet pyramid, issues, model routing, the build loop, reviews and browser tests, plus templates and a guide.
 - Skills live in `.agents/skills` for Codex and are copied to `.claude/skills` for Claude Code. CI checks the copies match.
 
-[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.9...v0.8.0
 [0.7.9]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.8...v0.7.9
 [0.7.8]: https://github.com/jsmigendevelopment/onRails/compare/v0.7.7...v0.7.8
