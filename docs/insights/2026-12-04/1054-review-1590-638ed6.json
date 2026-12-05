@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-04T10:54:12.327Z",
+  "issue": null,
+  "pr": 1590,
+  "sha": "b521811b2b6f3fe922dd56d9bdc4748ad27ac8af",
+  "job": null,
+  "tool": "claude",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 0,
+  "model_from": "not named in public text, per coordinator B"
+}
