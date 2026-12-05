@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-05T21:54:01.702Z",
+  "issue": null,
+  "pr": 1610,
+  "sha": "eef4224f1806a041078d0796c575900304b8dd5a",
+  "job": null,
+  "tool": "claude",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 2,
+  "categories": [
+    "instructions",
+    "conventions"
+  ],
+  "model_from": "session metadata not read for public records"
+}
