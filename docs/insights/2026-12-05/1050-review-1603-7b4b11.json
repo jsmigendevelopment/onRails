@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-05T10:50:23.078Z",
+  "issue": null,
+  "pr": 1603,
+  "sha": "279d6083c87f5eb8d7dc9ce78f41b6176dc74729",
+  "job": null,
+  "tool": "claude",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 2,
+  "categories": [
+    "tests",
+    "bugs"
+  ],
+  "model_from": "session metadata not shown to the reviewer"
+}
