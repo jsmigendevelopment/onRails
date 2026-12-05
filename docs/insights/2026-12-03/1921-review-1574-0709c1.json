@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-03T19:21:52.181Z",
+  "issue": null,
+  "pr": 1574,
+  "sha": "103f3d17b40d0e67a9d261991abcad1138626cfa",
+  "job": null,
+  "tool": "claude",
+  "model": "claude-opus-5-5",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "changes",
+  "must": 1,
+  "nice": 0,
+  "categories": [
+    "instructions"
+  ],
+  "model_from": "session system prompt; effort not shown"
+}
