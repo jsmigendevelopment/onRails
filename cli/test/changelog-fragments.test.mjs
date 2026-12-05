@@ -27,6 +27,10 @@ const CHANGELOG = `# Changelog
 [0.8.1]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.0...v0.8.1
 `;
 const README = "One file per change: <issue>.<type>.md\n";
+// Link reference definitions behind list, quote and nested-list markers: CommonMark applies each to the whole changelog.
+const PROBES = ["- [Unreleased]: https://example.com/evil\n", "- > [0.8.1]: https://example.com/q\n", "- Real (#5)\n  - [Unreleased]: https://example.com/nested\n"];
+// Brackets and colons that aren't a definition, and this pull request's own fragment.
+const PROSE = ["- [Docs] were moved (#5)\n", "- See [the guide](x): it moved (#5)\n", readFileSync(join(import.meta.dirname, "..", "..", "changelog.d", "1431.added.md"), "utf8")];
 
 /** A repo root with everything versions.mjs bumps, at 0.8.1, and `fragments` ({ name: text }) in changelog.d/. */
 function tree(fragments = {}) {
@@ -87,7 +91,8 @@ test("AC-1431-2: WHEN a fragment has an unknown type, a bad name or text that is
     ["5.added.txt", "- A fix (#5)\n", /changelog\.d\/5\.added\.txt: the name isn't/],
     ["5.added.md", "## [9.9.9] - 2099-01-01\n", /changelog\.d\/5\.added\.md: "## \[9\.9\.9\] - 2099-01-01" isn't a list item/],
     ["5.fixed.md", "- One (#5)\n\n- Two (#5)\n", /changelog\.d\/5\.fixed\.md: it has a blank line or no text/],
-    ["5.fixed.md", "- One (#5)\n[Unreleased]: https://evil.example\n", /changelog\.d\/5\.fixed\.md: "\[Unreleased\]: https:\/\/evil\.example" isn't a list item/],
+    ["5.fixed.md", "- One (#5)\n[Unreleased]: https://evil.example\n", /changelog\.d\/5\.fixed\.md: "\[Unreleased\]: https:\/\/evil\.example" is a link reference definition/],
+    ...PROBES.map((text) => ["5.fixed.md", text, /changelog\.d\/5\.fixed\.md: ".*" is a link reference definition/]),
     ["5.fixed.md", "- One \u001b[2J (#5)\n", /changelog\.d\/5\.fixed\.md: it holds a control character/],
   ]) {
     const root = tree({ "3.added.md": "- Fine (#3)\n", [name]: text });
@@ -103,6 +108,22 @@ test("AC-1431-2: WHEN changelog.d/ holds a link or a folder THEN the bump refuse
   const before = snapshot(root);
   assert.throws(() => bump("0.8.2", { root, bundle: false }), /changelog\.d\/4\.added\.md: not a plain file/);
   assert.deepEqual(snapshot(root), before);
+});
+
+test("AC-1431-2: WHEN a fragment hides a link reference definition behind a list, quote or nested-list marker THEN the bump and the check refuse it; brackets in prose pass", unixOnly, () => {
+  for (const text of PROBES) {
+    const lines = text.trimEnd().split("\n").map((line) => `+${line}`);
+    const r = rules({ dir: fragmentsCheckout(), files: [code, fragment("5.fixed.md", lines)] });
+    assert.equal(r.status, 1, text);
+    assert.match(r.stderr, /changelog\.d\/5\.fixed\.md: ".*" is a link reference definition/, text);
+  }
+  PROSE.forEach((text, at) => {
+    const lines = text.trimEnd().split("\n").map((line) => `+${line}`);
+    const r = rules({ dir: fragmentsCheckout(), files: [code, fragment(`${at + 5}.added.md`, lines)] });
+    assert.equal(r.status, 0, `${text}: ${r.stderr}`);
+  });
+  const root = tree(Object.fromEntries(PROSE.map((text, at) => [`${at + 5}.added.md`, text])));
+  assert.equal(quiet(() => bump("0.8.2", { root, bundle: false })), 0, "the bump folds them");
 });
 
 /** Main's checkout with changelog.d/README.md committed, so pr-rules.mjs applies the changelog rules. */
@@ -144,6 +165,50 @@ test("AC-1431-4: WHEN a code change adds no fragment and has no no-changelog lab
   assert.match(hostile.stderr, /changelog\.d\/5\.notes\.md: unknown type "notes"/);
   assert.ok(hostile.stderr.endsWith(`${MISSING}\n`), hostile.stderr);
   assert.equal(rules({ files: [code] }).status, 0, "a repo without changelog.d/README.md isn't checked");
+});
+
+/** Main's checkout, with changelog.d/README.md at HEAD, and a pull request branch forked before or after the README
+ * landed. Returns `rules` options for a pull request whose base is main's HEAD. */
+function switchOver({ readmeAtFork }) {
+  const dir = checkout();
+  const addReadme = () => {
+    put(dir, "changelog.d/README.md", README);
+    git(dir, "add", "-A");
+    git(dir, "commit", "-qm", "use fragments");
+  };
+  if (readmeAtFork) addReadme();
+  const main = git(dir, "rev-parse", "--abbrev-ref", "HEAD").trim();
+  git(dir, "checkout", "-qb", "feat/5-share");
+  put(dir, "test/a.test.mjs", "");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "#5 share");
+  const head = git(dir, "rev-parse", "HEAD").trim();
+  git(dir, "checkout", "-q", main);
+  if (!readmeAtFork) addReadme();
+  return { dir, head, base: git(dir, "rev-parse", "HEAD").trim() };
+}
+// #1612's shape: a CHANGELOG.md hunk adding a sub-heading and an item under [Unreleased], and a test file.
+const BEFORE_SWITCH = [patchedFile("CHANGELOG.md", [" ## [Unreleased]", "+", "+### Changed", "+", "+- Shares a list (#5)"]), patchedFile("test/a.test.mjs", ["+test"])];
+function onBase({ dir, head, base }) {
+  const sum = (i) => BEFORE_SWITCH.reduce((total, f) => total + f[i], 0);
+  return rules({ dir, files: BEFORE_SWITCH, args: ["9", "--repo", "acme/app", "--head", head], api: { "repos/acme/app/pulls/9": {
+    number: 9, body: "Closes #5", user: { login: "builder" }, labels: [], head: { ref: "feat/5-share", sha: head }, base: { sha: base },
+    changed_files: BEFORE_SWITCH.length, additions: sum(1), deletions: sum(2),
+  } } });
+}
+
+test("AC-1431-3: WHEN a pull request's merge base predates changelog.d/README.md THEN it keeps its CHANGELOG.md line; on a later base both rules apply", unixOnly, () => {
+  const before = onBase(switchOver({ readmeAtFork: false }));
+  assert.equal(before.status, 0, before.stderr);
+  const after = onBase(switchOver({ readmeAtFork: true }));
+  assert.equal(after.status, 1, after.stdout);
+  assert.equal(after.stderr, `${POINTER}\n${MISSING}\n`);
+});
+
+test("AC-1431-3: WHEN the merge base can't be read THEN both CHANGELOG.md rules apply", unixOnly, () => {
+  const r = onBase({ ...switchOver({ readmeAtFork: false }), base: "e".repeat(40) });
+  assert.equal(r.status, 1, r.stdout);
+  assert.equal(r.stderr, `${POINTER}\n${MISSING}\n`);
 });
 
 test("AC-1431-5: WHEN main gains a new version section and a branch with a fragment merges main THEN there's no conflict and the branch's diff is unchanged", unixOnly, () => {

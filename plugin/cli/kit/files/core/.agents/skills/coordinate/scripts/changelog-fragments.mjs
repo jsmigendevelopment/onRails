@@ -18,6 +18,9 @@ const MORE = /^ {2,}\S/;
 // Any control character but the newline: a tab, a carriage return or an escape never belongs in the changelog.
 const CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f]/;
 const ISSUE_AT_END = /\(#(\d+)\)\.?$/;
+// A link reference definition, also behind list, number or quote markers: CommonMark applies one inside a list item
+// or a quote to the whole document, and the first wins, so a fragment's could repoint the changelog's own links.
+const LINK_DEFINITION = /^ *(?:(?:[-+*]|\d{1,9}[.)]|>) *)*\[[^\]]+\]:/;
 
 /** `{ issue, type }` for a fragment's file name, or a reason it doesn't parse. */
 export function parseName(name) {
@@ -34,6 +37,7 @@ export function parseItems(text) {
   const lines = text.replace(/\n$/, "").split("\n");
   const items = [];
   for (const line of lines) {
+    if (LINK_DEFINITION.test(line)) return { why: `"${line.slice(0, 40)}" is a link reference definition` };
     if (ITEM.test(line)) items.push(line.trimEnd());
     else if (items.length && MORE.test(line)) items[items.length - 1] += `\n${line.trimEnd()}`;
     else return { why: line.trim() ? `"${line.slice(0, 40)}" isn't a list item ("- ...")` : "it has a blank line or no text" };
@@ -133,11 +137,12 @@ function addedText(patch) {
   return body.every((line) => line[0] === "+") ? `${body.map((line) => line.slice(1)).join("\n")}\n` : null;
 }
 
-/** The changelog rules for a repo that opted in (#1431), as messages. Only the release bump edits CHANGELOG.md. Every
- * fragment the pull request adds or changes must parse whole, and a pull request needs one unless it is the bump, has
- * the `no-changelog` label or changes only files under docs/. */
-export function changelogProblems(files, labels) {
-  const bump = isReleaseBump(files);
+/** The changelog rules for a repo that opted in (#1431), as messages. Every fragment the pull request adds or changes
+ * must parse whole. Once its merge base has the README (`switched`), only the release bump edits CHANGELOG.md, and a
+ * pull request needs a fragment unless it is the bump, has the `no-changelog` label or changes only files under docs/.
+ * A pull request opened before the switch keeps its CHANGELOG.md line (the issue's switch-over). */
+export function changelogProblems(files, labels, { switched = true } = {}) {
+  const bump = isReleaseBump(files) || !switched;
   const problems = [];
   const paths = (f) => [f.filename, f.previous_filename].filter(Boolean);
   if (!bump && files.some((f) => paths(f).some((p) => CHANGELOG.test(p)))) {

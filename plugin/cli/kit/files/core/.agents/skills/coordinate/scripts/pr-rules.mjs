@@ -174,10 +174,11 @@ function insightsProblems(repo, head, files) {
   return problems;
 }
 
-/** True when main, the checkout that holds this script, has committed changelog.d/README.md: the repo uses fragments. */
-function usesFragments() {
+/** True when `rev` in the checkout that holds this script (main's HEAD by default) has committed
+ * changelog.d/README.md: the repo uses fragments. */
+function usesFragments(rev = "HEAD") {
   try {
-    git(["cat-file", "-e", `HEAD:${FRAGMENT_README}`], { cwd: checkoutRoot() });
+    git(["cat-file", "-e", `${rev}:${FRAGMENT_README}`], { cwd: checkoutRoot() });
     return true;
   } catch {
     return false; // cat-file -e says only yes or no: no README at HEAD is its no.
@@ -263,7 +264,12 @@ export function main(argv) {
     console.error(`Couldn't read a file #${pr} changes under docs/insights/ at ${head}, so it can't pass. ${error.message}`);
     return 2;
   }
-  if (usesFragments()) problems.push(...changelogProblems(files, labels));
+  if (usesFragments()) {
+    // A merge base without the README means the pull request predates the switch. One this checkout can't find applies
+    // the rules: never a pass on what can't be read.
+    const from = localMergeBase(base, head);
+    problems.push(...changelogProblems(files, labels, { switched: !from || usesFragments(from) }));
+  }
   const closes = CLOSES.exec(body)?.[1];
   let secrets;
   try {
