@@ -7,6 +7,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 ### Changed
 
 - No `status:ready` while the decision check fails: `issues` step 5 has issues from `/idea`, `/join` and big features list their decisions with sources and run `check-issue-readiness.mjs` before `status:ready`, and `coordinate` takes `status:ready` off, and never claims, an issue whose body fails it (#1522)
+- Tests that fake `gh` no longer reach the real one through a `.git` made after `fakeGh` returns, a PATH that names the fake through a link, or a `bin/gh` link that `fakeGh` would write through: each spawn checks the disk again, and `fakeGh` replaces an existing `bin/gh` (#1492)
 
 ## [0.8.1] - 2026-12-05
 
