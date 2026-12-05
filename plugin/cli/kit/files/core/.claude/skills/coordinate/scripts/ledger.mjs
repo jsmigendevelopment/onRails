@@ -9,7 +9,8 @@
 //   node ledger.mjs close <id> [--github <file>]...             only when the proof is seen now
 //   node ledger.mjs withdraw <id> --words "<owner's words>"     a row the owner called off
 // Proofs, each only for evidence newer than the launch: pr:<branch> · commit:<branch> · merge:<n> · file:<path> ·
-// comment:<issue>:<headline> · receipt:<handoff ID>.
+// comment:<issue>:<headline> · receipt:<handoff ID>. pr: counts a pull request opened after the launch, open or merged
+// (decision 1535-1), so the --github list needs merged ones too: gh pr list --state all.
 // Rows are appended to <project>.ledger.jsonl in the board's folder (`board.mjs path`). Every command takes
 // --project <name>. Exit 2: a usage error or a refusal to write. ONRAILS_NOW sets the clock, for tests.
 import { execFileSync } from "node:child_process";
@@ -45,9 +46,11 @@ const commitTimes = (out) => out.split("\n").filter(Boolean).map((s) => Number(s
 
 /** `<kind>:<value>` as { type, ... }, or a refusal: a proof nothing could ever match must not enter the ledger. */
 function parseProof(text) {
-  const [, type, value] = String(text).match(/^(pr|commit|merge|file|comment|receipt):(.+)$/s) ?? [];
+  if (/[\r\n]/.test(text)) throw refuse("a proof is one line");
+  const [, type, value] = String(text).match(/^(pr|commit|merge|file|comment|receipt):(.+)$/) ?? [];
   if (type === "pr" || type === "file") return { type, value };
-  if (type === "commit" && /^[\p{L}\p{N}_][\p{L}\p{N}_./-]*$/u.test(value)) return { type, value };
+  // The characters git check-ref-format forbids are all outside this list; `..` would turn the name into a range.
+  if (type === "commit" && /^[\p{L}\p{N}_][\p{L}\p{N}_./-]*$/u.test(value) && !value.includes("..")) return { type, value };
   if (type === "merge" && /^[1-9]\d*$/.test(value)) return { type, value };
   if (type === "receipt" && read(value)?.kind === "handoff") return { type, ...read(value) };
   const [, issue, headline] = (type === "comment" && value.match(/^([1-9]\d*):(.*\S.*)$/)) || [];
@@ -78,9 +81,10 @@ function receiptTimes(proof, { issues, trust }) {
 /** Every time the proof's evidence was made, newer or not. */
 const EVIDENCE = {
   // As in orphans.mjs, a fork's branch can carry any name, so only this repo's trusted pull requests count.
+  // Merged counts as open does, by when it was opened: a merge after the launch can't make older work this job's.
   pr: ({ value }, { prs, trust }) => prs
     .filter((p) => p.headRefName === value && !p.isCrossRepository && trustedAuthor(p, trust))
-    .filter((p) => !p.mergedAt && String(p.state ?? "open").toLowerCase() === "open")
+    .filter((p) => p.mergedAt || ["open", "merged"].includes(String(p.state ?? "open").toLowerCase()))
     .map(madeAt),
   // A branch just cut from main holds main's new commits too: they are not this job's.
   commit: ({ value }, { root }) => commitTimes(git(["log", "--format=%ct", "--end-of-options", `refs/remotes/origin/${value}`,
@@ -146,6 +150,13 @@ function append({ file, checkout }, entry) {
   appendFileSync(file, `${JSON.stringify(entry)}\n`); // one small append per entry: safe across threads
 }
 
+/** True when check can judge a stored row. False, or a refused proof, makes its line damaged. */
+function judgeable({ job, proof, alive, launched, alive_by, check_by, every }) {
+  if (typeof job !== "string" || ![launched, alive_by, check_by].every((t) => Number.isFinite(Date.parse(t)))) return false;
+  if (every !== undefined && !(Number.isFinite(every) && every > 0)) return false;
+  return Boolean(parseProof(proof) && (!alive || parseProof(alive)));
+}
+
 /** The open rows by ID, and the numbers of the lines that can't be read. */
 function replay(file) {
   const open = new Map(), damaged = [];
@@ -154,7 +165,8 @@ function replay(file) {
     if (!line) return;
     try {
       const { op, ...entry } = JSON.parse(line);
-      if (op === "add" && read(entry.id)) open.set(entry.id, entry);
+      if (!read(entry.id)) damaged.push(i + 1);
+      else if (op === "add" && judgeable(entry)) open.set(entry.id, entry);
       else if (op === "close" || op === "withdraw") open.delete(entry.id);
       else damaged.push(i + 1);
     } catch {
@@ -175,7 +187,19 @@ function isoTime(name, text) {
   const iso = String(text).replace(/\s*(UTC|GMT)$/i, "Z");
   const at = ISO.test(iso) ? Date.parse(iso) : NaN;
   if (Number.isNaN(at)) throw refuse(`${name} needs a time with its zone, such as 2026-11-27T12:00Z, not ${text}`);
+  // Date.parse rolls 30 February into March: the date and hour must come back as written.
+  const wall = iso.slice(0, 16).replace(" ", "T");
+  if (new Date(`${wall}Z`).toISOString().slice(0, 16) !== wall) throw refuse(`${name} is a time that doesn't exist: ${text}`);
   return new Date(at).toISOString();
+}
+
+/** parseProof, with the field it came from named in a refusal. */
+function fieldProof(name, text) {
+  try {
+    return parseProof(text);
+  } catch (e) {
+    throw refuse(`${name}: ${e.message}`);
+  }
 }
 
 /** The row `add`'s field=value arguments describe, or a refusal that names what is wrong. */
@@ -190,8 +214,9 @@ function newRow(pairs, now) {
   if (/[\r\n]/.test(given.job)) throw refuse("job is one line");
   if (!KINDS.includes(given.kind)) throw refuse(`kind is one of ${KINDS.join(", ")}`);
   if (!WHERE.includes(given.where)) throw refuse(`where is one of ${WHERE.join(", ")}`);
-  if (given.every !== undefined && (given.kind !== "owner-ask" || !(Number(given.every) > 0))) throw refuse("every= is a number of hours, on an owner-ask row only");
-  const proofs = [given.proof, given.alive].filter(Boolean).map(parseProof);
+  const hours = Number(given.every);
+  if (given.every !== undefined && (given.kind !== "owner-ask" || !(Number.isFinite(hours) && hours > 0))) throw refuse("every= is a number of hours, on an owner-ask row only");
+  const proofs = ["proof", "alive"].filter((key) => given[key]).map((key) => fieldProof(key, given[key]));
   // The launch's own #1423 ID is the row's ID: named, or carried by a receipt proof.
   const receipt = proofs.find((p) => p.type === "receipt");
   const id = given.id ?? receipt?.ref ?? mint(given.kind === "owner-ask" ? "ask" : "handoff");
@@ -200,7 +225,11 @@ function newRow(pairs, now) {
   const launched = given.launched ? isoTime("launched", given.launched) : new Date(now).toISOString();
   if (Date.parse(launched) > now) throw refuse("launched is in the future");
   const aliveBy = given.alive_by ? isoTime("alive_by", given.alive_by) : new Date(Date.parse(launched) + ALIVE_AFTER).toISOString();
-  return { ...given, id, launched, alive_by: aliveBy, check_by: isoTime("check_by", given.check_by), ...(given.every && { every: Number(given.every) }) };
+  const checkBy = isoTime("check_by", given.check_by);
+  for (const [name, due] of [["check_by", checkBy], ["alive_by", aliveBy]]) {
+    if (Date.parse(due) < Date.parse(launched)) throw refuse(`${name} is before the launch, ${utc(Date.parse(launched))}`);
+  }
+  return { ...given, id, launched, alive_by: aliveBy, check_by: checkBy, ...(given.every && { every: hours }) };
 }
 
 function add(at, pairs, now) {
