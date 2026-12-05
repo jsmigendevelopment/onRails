@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "ask",
+  "at": "2026-12-05T07:48:29.308Z",
+  "issue": 1597,
+  "pr": null,
+  "sha": null,
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "rule": "missing",
+  "level": "fyi",
+  "full_should_prevent": true,
+  "model_from": "notify.mjs is not told the model",
+  "title": "Cloud desk: merging works, dispatch held (issue text can't be verified over REST)"
+}

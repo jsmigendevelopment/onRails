@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-12-04T12:54:11.997Z",
+  "issue": null,
+  "pr": 1591,
+  "sha": "bd3cdadb76bb40b9db1b14eb6e9eff62ea06bc02",
+  "job": "review-code",
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "outcome": "fail",
+  "send_back": "review-must",
+  "model_from": "not recorded in public text by this lane"
+}
