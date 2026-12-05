@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "ask",
+  "at": "2026-12-05T19:03:04.875Z",
+  "issue": 1597,
+  "pr": null,
+  "sha": null,
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "rule": "missing",
+  "level": "blocker",
+  "full_should_prevent": true,
+  "model_from": "notify.mjs is not told the model",
+  "title": "onRails loop idle: needs a local session to verify issue text"
+}
