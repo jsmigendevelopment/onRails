@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-05T08:45:15.693Z",
+  "issue": null,
+  "pr": 1594,
+  "sha": "95a32f10a073e030ba1462f0b8071eb167a284d5",
+  "job": "carry-review",
+  "tool": "claude",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 2,
+  "categories": [
+    "code-rules",
+    "conventions"
+  ],
+  "model_from": "session metadata not read"
+}
