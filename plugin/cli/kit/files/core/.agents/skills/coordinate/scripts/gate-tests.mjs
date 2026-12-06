@@ -1,10 +1,13 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
 const PRINT = ["tests", "passed", "failed", "cancelled", "skipped", "todo"];
+// #1257: up to this many new failures, each failing file runs again alone, for the record only. More means the run
+// itself was noisy, so the gate asks for a whole quiet re-run and clears nothing file by file.
+const MAX_ALONE = 5;
 const TIMING = new Set([
   "addon-lint-guards", "config-get-generic", "gate-acs", "insights-ask-record", "issue-size-loosening",
   "kit-gate", "latest", "lesson-deny", "lesson-forms", "map", "preflight-read", "procs-longrun", "procs-swap",
@@ -142,15 +145,33 @@ async function runAll(tree, step, log, now) {
   }
 }
 
+/**
+ * #1257: each file with a new failure runs again alone, in its own suite's folder, one at a time. Its result is only
+ * logged: a file that passes alone still fails the gate, as the baseline is the one way a failure is excused.
+ */
+async function rerunAlone(tree, step, log, failed) {
+  const byPlan = new Map(plans(tree).map((plan) => [plan[0], plan]));
+  for (const [suiteName, files] of failed) {
+    const [, folder, tests, planned] = byPlan.get(suiteName);
+    // Only a file the suite itself ran goes again: a name from the reporter never picks what runs.
+    for (const file of [...files].filter((name) => planned.includes(name))) {
+      const { complete, failures } = await suite(tree, step, [suiteName, folder, tests, [file], 1]);
+      log(`${complete && !failures.length ? "passed alone" : "failed alone"}: ${show(join(folder, tests, file))}`);
+    }
+  }
+}
+
 /** Report each failure and return reasons for failing the gate. */
 export async function runTests(tree, step, baseline, log, { now = () => performance.now() } = {}) {
   const problems = [];
   const total = Object.fromEntries(PRINT.map((key) => [key, 0]));
   const runs = await runAll(tree, step, log, now);
+  const failed = new Map();
+  let fresh = 0;
   for (const { result } of runs) {
     for (const key of PRINT) total[key] += result.counts[key] ?? 0;
     if (!result.complete) problems.push(`${result.name} gave incomplete results`);
-    for (const { name, testFailure, aggregate } of result.failures) {
+    for (const { name, file, testFailure, aggregate } of result.failures) {
       if (aggregate) continue;
       const why = testFailure && baseline.get(name);
       if (why) {
@@ -159,10 +180,20 @@ export async function runTests(tree, step, baseline, log, { now = () => performa
       } else {
         log(`new: ${show(name)}`);
         problems.push(show(name));
+        fresh++;
+        if (!failed.has(result.name)) failed.set(result.name, new Set());
+        failed.get(result.name).add(basename(file));
       }
     }
   }
   log("Totals: " + PRINT.map((key) => `${total[key]} ${key}`).join(", "));
   log("Step times: " + runs.map(({ result, seconds }) => `${result.name} ${seconds} s`).join(", "));
+  if (fresh > MAX_ALONE) {
+    log(`Failures: ${fresh} new, more than ${MAX_ALONE}: no file runs again alone; a whole quiet re-run is needed.`);
+    problems.push(`more than ${MAX_ALONE} failures: a whole quiet re-run is needed`);
+  } else if (fresh) {
+    log(`Failures: ${fresh} new: each failing file runs again alone, for the record. The gate still fails.`);
+    await rerunAlone(tree, step, log, failed);
+  }
   return problems;
 }
