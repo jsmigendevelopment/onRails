@@ -13,7 +13,8 @@
 // REACH lines above or below one, puts it in the risky lane (#847), and so does a change to allowed-domains.txt
 // (#871), including moving that list. A changed file with no complete patch fails in every lane (#1480). A modified or
 // renamed one passes when Git shows binary contents or an unchanged regular-file blob, and a rename keeps its role in
-// the code scan (#953). With no patch, a removed file is only risky. So is an added 0/0 file Git shows is empty or
+// the code scan (#953). A modified binary media file passes only with its own signature at the head, else it's risky
+// (#1540). With no patch, a removed file is only risky. So is an added 0/0 file Git shows is empty or
 // binary, except binary media, which passes; binary is NUL bytes or a `binary` attribute at the merge base.
 // The allow token in a readable prose patch (.md, .mdx, .txt, .rst: #869) is exempt. A `Lane: risky` line sends the
 // pull request to `pr-security`. exfil.mjs (#1481) fails a new secret read the closing issue doesn't allow, and every
@@ -78,8 +79,8 @@ export function allowTouches(files) {
 }
 
 /** Changes with no complete patch and no evidence that excuses them, as "file: why". `unread` ones fail the gate;
- * `risky` ones, with no patch (a removed file, an added empty one, an added binary that isn't media), go to
- * `pr-security`. */
+ * `risky` ones, with no patch (a removed file, an added empty one, an added binary that isn't media, a media file
+ * changed to one without its signature), go to `pr-security`. */
 function unreadFiles(files, { base, head }) {
   const unread = [];
   const risky = [];
@@ -108,7 +109,8 @@ function unreadFiles(files, { base, head }) {
     from ??= localMergeBase(base, head);
     const crossesProse = status === "renamed" && was && PROSE.test(filename) !== PROSE.test(was);
     const why = unreadReason(file, { from, head, crossesProse });
-    if (why) unread.push(`${filename}: ${why}`);
+    if (why === "risky") risky.push(noPatch);
+    else if (why) unread.push(`${filename}: ${why}`);
   }
   return { unread, risky };
 }

@@ -9,6 +9,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 - Every launch goes in the ledger: `coordinate` adds a `ledger.mjs` row when it starts the loop, a builder, a session, a remote run or an agent, probes each for a stuck start right away and about 5 minutes later, and runs `ledger.mjs check` on each sweep next to the orphan check; the sweep's pull request list carries `createdAt` and a list of recently closed issues; `ask` records owner asks as rows, a `Got it ·` receipt is proof only by its handoff ID, and `/back` lists overdue and stuck rows under "Waiting on you" and open rows under the FYIs (#1437)
 - No `status:ready` while the decision check fails: `issues` step 5 has issues from `/idea`, `/join` and big features list their decisions with sources and run `check-issue-readiness.mjs` before `status:ready`, and `coordinate` takes `status:ready` off, and never claims, an issue whose body fails it (#1522)
 
+### Fixed
+
+- A modified media file with no readable patch passes the lane check unread only when its new contents start with its own signature, as an added one does; any other modified media file goes to the risky lane, so a real image can't later be swapped for a script (#1540)
+
 ## [0.8.1] - 2026-12-05
 
 ### Added
