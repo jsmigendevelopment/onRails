@@ -6,6 +6,7 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ### Changed
 
+- The "no approvals on Full" scan passes the three asks the owner kept always-stop on #1335 by a named always-stop route (`ALWAYS_STOP` in `cli/test/approval-scan.mjs`), not by `ALLOWED` entries. It takes only those three, and only while their line cites the always-stop list in `AGENTS.md` and the owner's decision on #1335; decision 1417-1 (#1417)
 - Every launch goes in the ledger: `coordinate` adds a `ledger.mjs` row when it starts the loop, a builder, a session, a remote run or an agent, probes each for a stuck start right away and about 5 minutes later, and runs `ledger.mjs check` on each sweep next to the orphan check; the sweep's pull request list carries `createdAt` and a list of recently closed issues; `ask` records owner asks as rows, a `Got it ·` receipt is proof only by its handoff ID, and `/back` lists overdue and stuck rows under "Waiting on you" and open rows under the FYIs (#1437)
 - No `status:ready` while the decision check fails: `issues` step 5 has issues from `/idea`, `/join` and big features list their decisions with sources and run `check-issue-readiness.mjs` before `status:ready`, and `coordinate` takes `status:ready` off, and never claims, an issue whose body fails it (#1522)
 
