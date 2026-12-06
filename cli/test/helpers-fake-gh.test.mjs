@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "./child.mjs";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { fake, fakeGh, nodeOnly, put,safeEnv, tmp, unixOnly } from "./helpers.mjs";
@@ -453,4 +453,39 @@ test("AC-1479-4: WHEN a folder without gh is put ahead of the fake, or no gh is 
   assertAnswered(run({ ...env, PATH }, tmp(), "repos/acme/app"), real);
   const none = spawnSync(process.execPath, ["-e", ""], { env: { ...env, PATH: tmp() }, timeout: 10_000 });
   assert.equal(none.status, 0);
+});
+
+test("AC-1492-1: WHEN a .git is made above the fake after fakeGh returns THEN the spawn throws, naming it, and the sentinel never runs", unixOnly, () => {
+  const outer = tmp();
+  const real = sentinel();
+  const { env } = fakeGh(folder(outer, "fake"), API);
+  folder(outer, ".git");
+  const named = (error) => error.message.includes(join(outer, ".git")) && /fake gh would be skipped/.test(error.message);
+  assert.throws(() => callGh(env, real, folder(outer, "work")), named);
+  assert.equal(real.ran(), false);
+});
+
+test("AC-1492-2: WHEN PATH names the fake through a link inside the child's checkout THEN the spawn throws and the sentinel never runs", unixOnly, () => {
+  const checkout = tmp();
+  folder(checkout, ".git");
+  const real = sentinel();
+  const { env } = fakeGh(tmp(), API);
+  const [bin, ...rest] = env.PATH.split(delimiter);
+  symlinkSync(bin, join(checkout, "tools"));
+  const PATH = [join(checkout, "tools"), ...rest].join(delimiter);
+  assert.throws(() => callGh({ ...env, PATH }, real, folder(checkout, "work")), /names the fake gh by another path/);
+  assert.equal(real.ran(), false);
+});
+
+test("AC-1492-3: WHEN bin/gh is already a link into a checkout THEN fakeGh replaces it, the fake answers and the sentinel never runs", unixOnly, () => {
+  const checkout = tmp();
+  folder(checkout, ".git");
+  put(checkout, "gh", "#!/bin/sh\nexit 9\n");
+  const dir = tmp();
+  symlinkSync(join(checkout, "gh"), join(folder(dir, "bin"), "gh"));
+  const real = sentinel();
+  const { env } = fakeGh(dir, API);
+  assert.equal(lstatSync(join(dir, "bin", "gh")).isSymbolicLink(), false);
+  assert.equal(readFileSync(join(checkout, "gh"), "utf8"), "#!/bin/sh\nexit 9\n", "nothing is written through the link");
+  assertAnswered(callGh(env, real, folder(checkout, "work")), real);
 });

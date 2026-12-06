@@ -165,9 +165,14 @@ const unedited = (answer) => Array.isArray(answer) ? answer.map(unedited)
 // path, b on the second, and the last one from then on. The env to spawn with drops the shell's
 // REPO and HEAD_SHA, so a test never depends on them; `env` adds variables. `calls()` is the log so far. `cwd` is the
 // folder the child will run in, if the test knows it here; child.mjs checks it again at each spawn.
+// Throws when a script under test would skip the fake and start another gh: dir is inside a git checkout, cwd holds the
+// fake, a PATH in `env` puts another gh ahead of it, or bin/gh is a folder. An existing bin/gh file or link is
+// replaced, never written through. Each spawn through child.mjs checks again, against the disk as it is then: a .git
+// made later, or a PATH that names the fake through a link, throws there (#1468, #1479, #1492).
 export function fakeGh(dir, api, env = {}, { cwd } = {}) {
   const bin = join(dir, "bin");
   checkNoCheckout(bin);
+  rmSync(join(bin, "gh"), { force: true });
   writeFileSync(join(bin, "gh"), FAKE_GH);
   chmodSync(join(bin, "gh"), 0o755);
   recordGhFake(join(bin, "gh"));
