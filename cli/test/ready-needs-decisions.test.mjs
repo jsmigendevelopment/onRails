@@ -76,3 +76,53 @@ test("#1522: an /idea issue from the template with a decision still open fails t
   const made = run("- Lists are stored in D1 · source: docs/decisions/7-1.md");
   assert.equal(made.status, 0, made.stdout + made.stderr);
 });
+
+// #1611: one instruction for each failing ready issue. Step 2 skips a decision failure, and any failure it doesn't name,
+// so a later message fails closed. Step 3 repairs only the two missing-field failures, then checks again before it claims.
+const DECISION = ["Open decision", "Decision without a source", "Unknown decision source", "Decision source not found"];
+const FIELD = ["Missing acceptance checks", "Missing out-of-scope line"];
+const skipLine = () => bullet(step(read(".agents/skills/coordinate/SKILL.md"), "Pick work."), `${CHECK}\` (#1522)`);
+
+test("AC-1611-1: WHEN steps 2 and 3 are read THEN a missing-field body and an open-decision body each get one instruction", () => {
+  const skip = skipLine();
+  assert.match(skip, /on a decision: an `Open decision`/);
+  for (const head of DECISION) assert.ok(skip.includes(`\`${head}\``), `step 2 names ${head}`);
+  // A missing field keeps the pick and goes to step 3, never back to issues.
+  assert.match(skip, /A body whose only failures are `Missing acceptance checks` or `Missing out-of-scope line` stays picked: step 3 writes the field \(#1611\)/);
+  assert.doesNotMatch(skip, /or a missing field/);
+  // Fail closed: a failure line step 2 doesn't name, now or from a later script, is skipped like a decision.
+  assert.match(skip, /Any other failure line counts as a decision failure, even one a later version of the check adds/);
+  const repair = bullet(step(read(".agents/skills/coordinate/SKILL.md"), "Claim it."), "Write the missing acceptance checks or out-of-scope line");
+  assert.match(repair, /These are the only failures step 3 repairs: step 2 has already skipped any other \(#1611\)/);
+  // Step 3 still checks again before the claim, so a failing issue is never claimed.
+  assert.match(repair, /run the check again after saving the edits/);
+});
+
+test("AC-1611-1: WHEN the readiness check can fail THEN each message it prints is one step 2 names, as a decision or a missing field", () => {
+  const script = read(`.agents/skills/issues/scripts/${CHECK}`);
+  const heads = [...script.matchAll(/(?:return |push\()[`"]([A-Z][^:.`"]*)[:.]/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(heads)].sort(), [...DECISION, ...FIELD].sort());
+  // The running script prints exactly those six: one body that hits each of them.
+  const dir = tmp("onrails-ready-1611-");
+  mkdirSync(join(dir, "docs"), { recursive: true });
+  const body = ["## Goal", "", "Save a list.", "", "## Decisions", "", "- Where lists are stored · open", "- Lists use D1",
+    "- Lists sync · source: elsewhere/x.md", "- Lists expire · source: docs/missing.md", ""].join("\n");
+  const r = spawnSync(process.execPath, [join(root, `.agents/skills/issues/scripts/${CHECK}`)],
+    { cwd: dir, input: body, encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  const printed = r.stderr.trim().split("\n").map((line) => line.split(/[:.]/)[0]);
+  assert.deepEqual(printed.sort(), [...DECISION, ...FIELD].sort());
+});
+
+test("AC-1611-2: WHEN the check runs on a local issue file THEN step 2, which runs it first, says its ## Comments section is left out", () => {
+  const skip = skipLine();
+  assert.match(skip, /For an issue kept in a local file, leave its `## Comments` section out\./);
+  assert.ok(skip.indexOf("## Comments") > skip.indexOf("Run it on the verified body"), "said where the check runs");
+});
+
+test("AC-1611-3: WHEN sync-skills.mjs --check and bundle.mjs --check run THEN both are in sync", () => {
+  for (const script of ["scripts/sync-skills.mjs", "cli/scripts/bundle.mjs"]) {
+    const r = spawnSync(process.execPath, [join(root, script), "--check"], { cwd: root, encoding: "utf8", env: safeEnv() });
+    assert.equal(r.status, 0, `${script}: ${r.stdout}${r.stderr}`);
+  }
+});
