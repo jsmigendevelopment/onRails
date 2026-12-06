@@ -78,7 +78,7 @@ Writing or editing a skill or `AGENTS.md`? Follow the [`writing-for-agents`](.ag
 
 - One change per pull request. Say what changed and how you checked it.
 - Fill in the pull request template.
-- Add a line to `CHANGELOG.md` under **Unreleased**.
+- Add a changelog fragment, `changelog.d/<issue>.<type>.md`, and leave `CHANGELOG.md` alone. `changelog.d/README.md` has the format. A docs-only change, or one labelled `no-changelog`, needs none.
 
 By contributing, you agree your work is released under the [MIT licence](LICENSE). Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md).
 
