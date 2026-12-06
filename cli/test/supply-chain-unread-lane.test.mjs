@@ -89,7 +89,7 @@ test("AC-953-1: patchless files named as binaries need Git content evidence", ()
   assertUnread(entry(filename, 0, 0, "", "added")(), filename);
   assertUnread(zeroCountChange({ filename, status: "modified", before: "old text", after: "\0PNG" }), filename);
 
-  const binary = zeroCountChange({ filename, status: "modified", before: "\0PNG", after: "\0new PNG" });
+  const binary = zeroCountChange({ filename, status: "modified", before: "\0PNG", after: Buffer.from("\x89PNG\0new", "latin1") });
   assert.equal(binary.status, 0, binary.stderr);
   assert.doesNotMatch(binary.stdout, /Lane:/);
   assert.match(binary.stdout, /, 0 changed lines\./);
