@@ -44,8 +44,9 @@ function fixture(bundle = "") {
   mkdirSync(scripts, { recursive: true });
   for (const name of ["gate.mjs", "gate-tests.mjs", "gate-process.mjs", "stop-switch.mjs"]) cpSync(join(SCRIPTS, name), join(scripts, name));
   put(root, "runner/references/gate-baseline.json", "{}");
+  // #1257: the gate under test sees no other loop job; in the gate's own full run the evals suite runs beside this one.
   put(root, "runner/run.mjs", `import { main } from "./scripts/gate.mjs";
-process.exitCode = await main(process.argv.slice(2), { lockDirectory: ${JSON.stringify(lock)} });`);
+process.exitCode = await main(process.argv.slice(2), { lockDirectory: ${JSON.stringify(lock)}, quiet: { list: async () => [] } });`);
   git(dir, "init", "-q", "-b", "main");
   const marker = join(dir, ".git/onrails-stop");
   const files = {

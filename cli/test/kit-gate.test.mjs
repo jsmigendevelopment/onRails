@@ -4,6 +4,7 @@ import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { loopJobs } from "../../.agents/skills/coordinate/scripts/gate.mjs";
 import { execFileSync, spawn, spawnSync } from "./child.mjs";
 import { fake, put, read, safeEnv, tmp } from "./helpers.mjs";
 
@@ -63,7 +64,10 @@ function fixtureRoot() {
   }
 }
 
-function fixture({ files = {}, baseline = {}, lock } = {}) {
+// #1257: by default a fixture's gate sees no other loop job, as the real test run around it would count as one.
+const QUIET = "{ list: async () => [] }";
+
+function fixture({ files = {}, baseline = {}, lock, quiet = QUIET } = {}) {
   const root = fixtureRoot();
   const dir = join(root, "source"), parent = join(root, "runs"), callerTemp = join(root, "caller-temp");
   const home = join(root, "caller-home"), bin = join(root, "bin");
@@ -75,7 +79,7 @@ function fixture({ files = {}, baseline = {}, lock } = {}) {
   for (const name of ["gate.mjs", "gate-tests.mjs", "gate-process.mjs", "stop-switch.mjs"]) cpSync(join(SCRIPTS, name), join(scripts, name));
   put(root, "runner/references/gate-baseline.json", JSON.stringify(baseline));
   put(root, "runner/run.mjs", `import { main } from "./scripts/gate.mjs";
-process.exitCode = await main(process.argv.slice(2), { lockDirectory: ${JSON.stringify(lock)} });`);
+process.exitCode = await main(process.argv.slice(2), { lockDirectory: ${JSON.stringify(lock)}, quiet: ${quiet} });`);
   git(dir, "init", "-q", "-b", "main");
   const baseFiles = {
     ".gitignore": "cli/kit/\nignored.txt\n",
@@ -295,4 +299,105 @@ while (!existsSync(${JSON.stringify(release)})) await delay(25);` } });
   }
   pass(first, await running.done);
   pass(second, await waiting.done);
+});
+
+test("AC-1257-1: a busy machine gives GATE NOT QUIET with the jobs it saw, exit 3 and no test run", LINUX, () => {
+  const busy = fixture({ quiet: '{ list: async () => ["101 claude", "202 test run"], seconds: 0 }' });
+  let result = run(busy);
+  assert.equal(result.stdout, `GATE NOT QUIET ${busy.sha} machine not quiet: 2 loop jobs (101 claude, 202 test run)\n`);
+  assert.equal(result.status, 3, result.stderr);
+  assert.match(result.stderr, /^Load average at start: \S+ \S+ \S+$/m);
+  assert.match(result.stderr, /^Loop jobs running: 101 claude, 202 test run\. Waiting up to 0 s for them to end\.$/m);
+  assert.doesNotMatch(result.stderr, /fixture|\[CLI tests\]/);
+  assert.deepEqual(readdirSync(busy.parent), []);
+
+  const unlisted = fixture({ quiet: "{ list: async () => null, seconds: 0 }" });
+  result = run(unlisted);
+  assert.equal(result.stdout, `GATE NOT QUIET ${unlisted.sha} machine not quiet: its processes can't be listed\n`);
+  assert.equal(result.status, 3, result.stderr);
+});
+
+test("AC-1257-1: the gate waits for loop jobs to end, then runs", LINUX, () => {
+  const f = fixture({ quiet: '{ list: async () => (globalThis.polls = (globalThis.polls ?? 0) + 1) < 3 ? ["7 codex"] : [], seconds: 20, pollMs: 10 }' });
+  const result = run(f);
+  pass(f, result);
+  assert.equal(result.stderr.match(/^Loop jobs running: 7 codex\./gm).length, 1);
+  assert.match(result.stderr, /^No other loop job is running\.$/m);
+});
+
+test("AC-1257-2: a quiet machine runs the gate and logs the load average at the start", LINUX, () => {
+  const f = fixture();
+  const result = run(f);
+  pass(f, result);
+  assert.match(result.stderr, /^Load average at start: \d+\.\d\d \d+\.\d\d \d+\.\d\d$/m);
+  assert.ok(result.stderr.indexOf("Load average at start") < result.stderr.indexOf("fixture head bundle"));
+});
+
+const failing = (count) => `import { test } from "node:test";
+${Array.from({ length: count }, (_, i) => `test("broken ${i}", () => { throw new Error("broken"); });`).join("\n")}`;
+
+test("AC-1257-3: more than 5 new failures ask for a whole quiet re-run and run no file alone", LINUX, () => {
+  const f = fixture({ files: { "cli/test/failure.test.mjs": failing(6) } });
+  const result = run(f);
+  fail(f, result, /more than 5 failures: a whole quiet re-run is needed/);
+  assert.match(result.stderr, /^Failures: 6 new, more than 5: no file runs again alone; a whole quiet re-run is needed\.$/m);
+  assert.doesNotMatch(result.stderr, /alone:/);
+});
+
+test("AC-1257-3: up to 5 new failures run each failing file alone, and passing alone never clears a failure", LINUX, () => {
+  // Fails in the full run only: the first run leaves a mark in the gate's private run folder, which every step shares.
+  // Each step's HOME is <run>/step-<n>/home, so the run folder is two levels up.
+  const flaky = `import { existsSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+test("flaky example", () => {
+  const seen = join(dirname(dirname(homedir())), "flaky-seen");
+  if (existsSync(seen)) return;
+  writeFileSync(seen, "");
+  throw new Error("first run only");
+});`;
+  const f = fixture({ files: { "cli/test/failure.test.mjs": failing(2), "evals/test/flaky.test.mjs": flaky } });
+  const result = run(f);
+  fail(f, result, /broken 0, .*broken 1, .*flaky example$/m);
+  assert.doesNotMatch(result.stdout, /re-run/);
+  assert.match(result.stderr, /^Failures: 3 new: each failing file runs again alone, for the record\. The gate still fails\.$/m);
+  assert.match(result.stderr, /^failed alone: cli\/test\/failure\.test\.mjs$/m);
+  assert.match(result.stderr, /^passed alone: evals\/test\/flaky\.test\.mjs$/m);
+  assert.equal(result.stderr.match(/^(?:passed|failed) alone: /gm).length, 2, "each file once, however many of its tests failed");
+});
+
+test("loopJobs names agents and test runs by kind, and skips the gate's own ancestors and descendants", () => {
+  const rows = [
+    { pid: 1, ppid: 0, args: "/sbin/init" },
+    { pid: 10, ppid: 1, args: "/usr/local/bin/claude --print secret prompt" },
+    { pid: 11, ppid: 10, args: "node /home/u/gate.mjs abc" },
+    { pid: 12, ppid: 11, args: "node --test cli/test/a.test.mjs" },
+    { pid: 20, ppid: 1, args: "node /opt/codex.js exec" },
+    { pid: 21, ppid: 1, args: "node --require ./x.mjs --test test/a.test.mjs" },
+    { pid: 22, ppid: 1, args: "npm run test" },
+    { pid: 23, ppid: 1, args: "/usr/bin/pnpm check" },
+    { pid: 24, ppid: 1, args: "vim notes-about-claude.txt" },
+    { pid: 25, ppid: 1, args: "node server.mjs --testing" },
+  ];
+  assert.deepEqual(loopJobs(rows, 11), ["20 codex.js", "21 test run", "22 test run", "23 test run"]);
+  assert.deepEqual(loopJobs(rows, 12), ["20 codex.js", "21 test run", "22 test run", "23 test run"]);
+  assert.deepEqual(loopJobs(rows, 99), ["10 claude", "12 test run", "20 codex.js", "21 test run", "22 test run", "23 test run"]);
+  assert.ok(loopJobs(rows, 99).every((job) => !/secret|prompt|\//.test(job)));
+});
+
+test("AC-1257-4: coordinate step 6.1 says the gate runs on a quiet machine and caps the loop's jobs", () => {
+  const skill = read(fileURLToPath(new URL("../../", import.meta.url)), ".agents/skills/coordinate/SKILL.md");
+  const kitGate = skill.split("\n").find((line) => line.includes("**On a kit gate machine approved for unfenced checks,**"));
+  assert.ok(kitGate, "step 6.1.3 names the kit gate machine");
+  assert.match(kitGate, /The gate runs on a quiet machine/);
+  assert.match(kitGate, /waits up to 30 minutes for every other loop job/);
+  assert.match(kitGate, /While the gate holds the lock, the loop starts no job on this machine: before starting one, `flock -n \/var\/tmp true` must exit 0/);
+  assert.match(kitGate, /the machine holds at most 4 jobs at once/);
+  assert.match(kitGate, /a failure stays a failure, and only the baseline excuses one/);
+  const notQuiet = skill.split("\n").find((line) => line.includes("**`GATE NOT QUIET <sha>"));
+  assert.ok(notQuiet, "step 6.1.1 names the GATE NOT QUIET verdict");
+  assert.match(notQuiet, /exit 3\*\* \(#1257\)/);
+  assert.match(notQuiet, /post no `Checks:` line/);
+  assert.match(notQuiet, /run the gate again next sweep/);
 });

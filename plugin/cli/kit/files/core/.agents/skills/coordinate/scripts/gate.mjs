@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { closeSync, constants, lstatSync, mkdtempSync, openSync, realpathSync, rmSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, loadavg } from "node:os";
 import { join, resolve, sep } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { gateEnv, runCommand } from "./gate-process.mjs";
 import { readBaseline, runTests } from "./gate-tests.mjs";
@@ -10,6 +11,8 @@ import { check as checkStop } from "./stop-switch.mjs";
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const SYSTEM_TEMP = "/var/tmp";
 const LOCK_SECONDS = 30 * 60;
+const QUIET_SECONDS = 30 * 60; // #1257: how long the gate waits for the machine to go quiet; coordinate step 6.1 says it.
+const QUIET_POLL_MS = 15_000;
 const PERSON_ASKED = "--person-asked";
 const log = (line) => process.stderr.write(line + "\n");
 const inspect = (path) => lstatSync(path, { throwIfNoEntry: false });
@@ -111,6 +114,68 @@ async function check(tree, run, sha, gitEnvironment, baseline, abort) {
   }
 }
 
+// A loop job (#1257): a claude or codex process, or a test run (node --test, npm or pnpm test or check).
+const AGENT = /^(claude|codex)(\.exe|\.c?js|\.mjs)?$/i;
+const TEST_RUN = /(?:^|\s)--test(?:\s|$)|(?:^|[\s/])p?npm(?:\s+run)?\s+(?:test|check)\b/;
+const program = (token) => token.replace(/"/g, "").split("/").pop();
+const agentOf = (args) => args.split(/\s+/).slice(0, 2).map(program).find((name) => AGENT.test(name));
+
+/**
+ * The loop jobs among `rows` ({ pid, ppid, args }), as "<pid> <kind>": a kind, never the command line, which may hold
+ * a prompt or a path. The gate's own ancestors (the coordinator that runs it) and descendants never count.
+ */
+export function loopJobs(rows, self = process.pid) {
+  const parent = new Map(rows.map((row) => [row.pid, row.ppid]));
+  const chain = (pid) => {
+    const seen = [];
+    for (let at = pid; at && !seen.includes(at); at = parent.get(at)) seen.push(at);
+    return seen;
+  };
+  const ancestors = chain(self);
+  return rows.filter((row) => !ancestors.includes(row.pid) && !chain(row.pid).includes(self))
+    .flatMap(({ pid, args }) => {
+      const agent = agentOf(args);
+      return agent ? [`${pid} ${agent}`] : TEST_RUN.test(args) ? [`${pid} test run`] : [];
+    });
+}
+
+/** This user's processes as { pid, ppid, args }, or null when ps can't list them. */
+async function processRows(abort) {
+  const rows = [];
+  const listed = await runCommand("ps", ["-o", "pid=,ppid=,args=", "-u", String(process.getuid())], {
+    env: gateEnv(), abort, timeout: 30_000, onLine(line) {
+      const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+      if (match) rows.push({ pid: Number(match[1]), ppid: Number(match[2]), args: match[3] });
+    },
+  });
+  return listed.problem || !rows.length ? null : rows;
+}
+
+/** Thrown when other loop jobs still run when the quiet wait ends. main prints GATE NOT QUIET, never GATE FAIL. */
+class GateNotQuiet extends Error {}
+
+/**
+ * #1257: a full gate runs on a quiet machine. Logs the load average and each loop job it finds, waits up to `seconds`
+ * for them to end, and throws GateNotQuiet if any still runs, or if the processes can't be listed.
+ */
+async function requireQuiet({ list = async (abort) => {
+  const rows = await processRows(abort);
+  return rows && loopJobs(rows);
+}, seconds = QUIET_SECONDS, pollMs = QUIET_POLL_MS } = {}, abort) {
+  log(`Load average at start: ${loadavg().map((n) => n.toFixed(2)).join(" ")}`);
+  const deadline = Date.now() + seconds * 1000;
+  let shown = "";
+  for (;;) {
+    const jobs = await list(abort);
+    if (!jobs) throw new GateNotQuiet("machine not quiet: its processes can't be listed");
+    if (!jobs.length) return log("No other loop job is running.");
+    const now = jobs.join(", ");
+    if (now !== shown) log(`Loop jobs running: ${(shown = now)}. Waiting up to ${seconds} s for them to end.`);
+    if (Date.now() >= deadline) throw new GateNotQuiet(`machine not quiet: ${jobs.length} loop jobs (${now})`);
+    await sleep(Math.max(0, Math.min(pollMs, deadline - Date.now())), undefined, { signal: abort });
+  }
+}
+
 /** Thrown when the stop switch says stop. main prints GATE STOPPED for it, never GATE FAIL or GATE PASS. */
 class GateStopped extends Error {}
 
@@ -125,7 +190,7 @@ function requireRunning(personAsked, announce = false) {
   if (announce) log(`${stop.reason}: running because the person asked (${PERSON_ASKED}).`);
 }
 
-async function gate(sha, lockDirectory, abort, personAsked) {
+async function gate(sha, lockDirectory, abort, personAsked, quiet) {
   const { parent, info } = gateParent();
   const source = process.cwd(), env = gateEnv(), baseline = readBaseline();
   // flock on a stable system directory holds a machine-wide lock without creating a lock file.
@@ -139,6 +204,8 @@ async function gate(sha, lockDirectory, abort, personAsked) {
     if (held.problem) throw new Error(`could not acquire gate lock (${held.problem})`);
     log("Acquired gate lock");
     requireRunning(personAsked); // The lock may have waited up to 30 minutes: no checkout for a stop set meanwhile.
+    await requireQuiet(quiet, abort); // While it holds the lock, the loop starts no new job here (step 6.1).
+    requireRunning(personAsked);
     await requireClean(source, env, "before checkout", { abort });
     run = mkdtempSync(join(parent, "onrails-gate-"));
     const isolated = gateEnv(join(run, "git"));
@@ -161,8 +228,11 @@ async function gate(sha, lockDirectory, abort, personAsked) {
   }
 }
 
-/** Run the gate and print its final verdict. Tests pass a separate lock directory for nested runs. */
-export async function main([sha, ...args], { lockDirectory = SYSTEM_TEMP } = {}) {
+/**
+ * Run the gate and print its final verdict. Tests pass a separate lock directory for nested runs, and `quiet`
+ * ({ list, seconds, pollMs }) in place of the machine's own process list and wait.
+ */
+export async function main([sha, ...args], { lockDirectory = SYSTEM_TEMP, quiet } = {}) {
   const valid = SHA.test(sha);
   const personAsked = args.includes(PERSON_ASKED);
   const extra = args.filter((arg) => arg !== PERSON_ASKED);
@@ -170,20 +240,26 @@ export async function main([sha, ...args], { lockDirectory = SYSTEM_TEMP } = {})
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
   const interrupt = (name) => controller.abort(new Error(`interrupted by ${name}`));
   for (const name of signals) process.on(name, interrupt);
-  let reason, stopped;
+  let reason, stopped, busy;
   try {
     if (!valid || extra.length) throw new Error("usage: gate.mjs <sha>");
     requireRunning(personAsked, true); // Before the lock and the checkout.
     process.umask(0o022);
-    await gate(sha, lockDirectory, controller.signal, personAsked);
+    await gate(sha, lockDirectory, controller.signal, personAsked, quiet);
   } catch (error) {
     if (error instanceof GateStopped) stopped = error.message;
+    else if (error instanceof GateNotQuiet && !controller.signal.aborted) busy = error.message;
     else reason = error.message;
   } finally {
     for (const name of signals) process.removeListener(name, interrupt);
   }
   if (stopped !== undefined) {
     process.stdout.write(`GATE STOPPED ${sha} ${stopped.replace(/[\r\n]/g, " ")}\n`);
+    return 3;
+  }
+  if (busy !== undefined) {
+    // A busy machine says nothing about the head: no GATE FAIL, so no Checks: fail (#1257).
+    process.stdout.write(`GATE NOT QUIET ${sha} ${busy.replace(/[\r\n]/g, " ")}\n`);
     return 3;
   }
   reason = controller.signal.reason?.message ?? reason;
