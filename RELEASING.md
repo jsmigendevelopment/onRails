@@ -50,18 +50,18 @@ Once a CI release has worked: **Settings** → **Publishing access** → **Requi
 
 ## When to release
 
-**Only when the owner asks.** Agents never cut a version on their own: no version bump, no tag and no publish after a merge, a pass, or a batch of features. Merged changes collect under **Unreleased** in `CHANGELOG.md` until the owner says to release. This holds at every automation level, Full included.
+**Only when the owner asks.** Agents never cut a version on their own: no version bump, no tag and no publish after a merge, a pass, or a batch of features. Merged changes collect as fragments in `changelog.d/` until the owner says to release. This holds at every automation level, Full included.
 
 ## Every release
 
-1. Make sure everything you want is merged, and `CHANGELOG.md` has it under **Unreleased**.
+1. Make sure everything you want is merged, with its fragment in `changelog.d/`.
 2. On a branch, bump the version:
 
    ```bash
    cd cli && npm run release:bump 0.5.0
    ```
 
-   It sets the version in `cli/package.json` and both plugin manifests, updates the `AGENTS.md` footer, moves **Unreleased** in `CHANGELOG.md` under a new `## [0.5.0]` heading, and rebuilds `plugin/cli/`. It lists the tests that name the old version. Update the ones that check the package version.
+   It sets the version in `cli/package.json` and both plugin manifests, updates the `AGENTS.md` footer, and rebuilds `plugin/cli/`. It folds every fragment in `changelog.d/`, plus any lines still under **Unreleased**, into a new `## [0.5.0]` section in `CHANGELOG.md`: Added, Changed, Fixed, Removed, each sorted by issue number. Then it deletes those fragments. A fragment with a bad name, an unknown type or text that isn't a list item stops it before it changes anything: fix the fragment and run it again. This pull request is the only one that edits `CHANGELOG.md`. It lists the tests that name the old version. Update the ones that check the package version.
 3. Run `npm test`, then open a pull request and merge it.
 4. Tag the merge on `main` and push the tag:
 

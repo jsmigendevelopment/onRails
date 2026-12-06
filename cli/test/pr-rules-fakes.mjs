@@ -20,7 +20,7 @@ export function checkout(attributes = "") {
   const dir = tmp("onrails-rules-");
   git(dir, "init", "-q");
   mkdirSync(join(dir, SCRIPTS), { recursive: true });
-  for (const name of ["pr-rules.mjs", "exfil.mjs","lane-evidence.mjs", "scan-paths.mjs", "pr-size.mjs", "pr-size-trust.mjs", "agent-files.mjs", "automation-level.mjs", "command-for.mjs", "insights-land.mjs", "insights-record.mjs"]) copyFileSync(source(name), join(dir, SCRIPTS, name));
+  for (const name of ["pr-rules.mjs", "changelog-fragments.mjs", "exfil.mjs","lane-evidence.mjs", "scan-paths.mjs", "pr-size.mjs", "pr-size-trust.mjs", "agent-files.mjs", "automation-level.mjs", "command-for.mjs", "insights-land.mjs", "insights-record.mjs"]) copyFileSync(source(name), join(dir, SCRIPTS, name));
   copyGitHubTrust(dir);
   writeFileSync(join(dir, ".gitattributes"), attributes);
   git(dir, "add", "-A");
