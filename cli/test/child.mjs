@@ -39,7 +39,8 @@ function checked(args, options) {
   const opts = Array.isArray(args) || args == null ? options : args;
   // A URL cwd, which node:child_process takes too, is checked as the folder it names.
   const cwd = opts?.cwd === undefined ? process.cwd() : opts.cwd instanceof URL ? fileURLToPath(opts.cwd) : String(opts.cwd);
-  const env = checkFakeGhNow(checkFakeGh(checkPath(opts?.env ?? process.env, cwd), cwd));
+  const env = checkFakeGh(checkPath(opts?.env ?? process.env, cwd), cwd);
+  checkFakeGhNow(env);
   checkProofs(env, cwd);
 }
 
