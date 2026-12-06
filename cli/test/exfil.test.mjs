@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { allowLines, findings, guarded } from "../../.agents/skills/coordinate/scripts/exfil.mjs";
+import { allowLines, findings } from "../../.agents/skills/coordinate/scripts/exfil.mjs";
+import { guarded } from "../../.agents/skills/coordinate/scripts/exfil-guarded.mjs";
 import { put, unixOnly } from "./helpers.mjs";
 import { checkout, git, patchedFile, rules, zeroCountChange } from "./pr-rules-fakes.mjs";
 
@@ -300,6 +301,37 @@ test("AC-1470-1: WHEN a PR adds a 200-character base64 literal THEN it fails; 19
   assert.deepEqual(caught([entry("src/a.ts", [` const p = "${B64.slice(0, 200)}"`, "+x()"])]), [], "an unchanged line isn't read");
 });
 
+test("AC-1470-1: WHEN the base64 literal is padded or wrapped THEN it still fails", unixOnly, () => {
+  const bytes = (n) => Buffer.from(Array.from({ length: n }, (_, i) => (i * 53 + 7) % 256)).toString("base64");
+  const padded = bytes(148);
+  assert.equal(padded.length, 200);
+  assert.ok(padded.endsWith("=="));
+  const r = gate(code(`const p = "${padded}"`));
+  fails(r);
+  assert.deepEqual(families(r), ["src/a.ts:2 encoded base64 run"]);
+  assert.ok(bytes(149).endsWith("=") && !bytes(149).endsWith("=="));
+  assert.deepEqual(js(`const p = "${bytes(149)}"`), ["src/a.ts:2 encoded base64 run"]);
+  assert.deepEqual(js(`const p = "${bytes(150).slice(0, 199)}"`), []);
+  // An 800-character blob wrapped at 76, the MIME default, in each form C's review found.
+  const pieces = bytes(600).match(/.{1,76}/g);
+  assert.equal(pieces.length, 11);
+  const wrapped = {
+    "a template literal over 11 lines": [`const p = \`${pieces[0]}`, ...pieces.slice(1, -1), `${pieces.at(-1)}\``],
+    "one string with \\n escapes": [`const p = "${pieces.join("\\n")}"`],
+    "pieces joined with +": pieces.map((p, i) => `${i ? "  " : "const p = "}"${p}"${i < 10 ? " +" : ";"}`),
+    "an array of strings": ["const p = [", ...pieces.map((p) => `  "${p}",`), "];"],
+  };
+  // The finding names the line of the blob's first piece.
+  for (const [form, lines] of Object.entries(wrapped)) assert.deepEqual(js(...lines), [`src/a.ts:${form.startsWith("an array") ? 3 : 2} encoded base64 run`], form);
+  const half = bytes(150).slice(0, 100);
+  assert.deepEqual(js(`const p = "${half}" +`, `  "${half}"`), ["src/a.ts:2 encoded base64 run"], "100 + 100 on two lines");
+  assert.deepEqual(js(`const p = "${half}" +`, `  "${half.slice(1)}"`), [], "100 + 99");
+  assert.deepEqual(js(`const p = ["${half}",`, "", `  "${half}"]`), [], "a blank line ends the blob");
+  assert.deepEqual(js(`const p = ["${half}",`, "x()", `  "${half}"]`), [], "other text ends the blob");
+  assert.deepEqual(js("const ids = [", ...pieces.map((p) => `  "${p.slice(0, 47)}",`), "];"), [], "pieces under 48 don't add up");
+  assert.deepEqual(caught([entry("src/a.ts", [` const p = ["${half}",`, `+  "${half}"]`])]), [], "an unchanged piece isn't added");
+});
+
 test("AC-1470-2: WHEN a PR adds, changes or deletes a pipeline, hook or install script THEN it fails, naming the path", unixOnly, () => {
   const changes = [
     [entry(".github/workflows/x.yml", ["+on: push"], { status: "added" }), ".github/workflows/x.yml"],
@@ -394,15 +426,16 @@ test("AC-1470-4: WHEN the issue has Allows: encoded or Allows: ci <path> THEN on
 });
 
 test("AC-1470-5: WHEN the skills are synced THEN the copies match and each holds the encoded and ci rules", async () => {
-  const master = readFileSync(new URL("../../.agents/skills/coordinate/scripts/exfil.mjs", import.meta.url), "utf8");
+  const text = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  const SCRIPTS_AT = ".agents/skills/coordinate/scripts";
   // Each copy is imported by a literal, the form the check itself lets a test use.
   const copies = {
-    ".claude/skills/coordinate/scripts/exfil.mjs": () => import(new URL("../../.claude/skills/coordinate/scripts/exfil.mjs", import.meta.url)),
-    "plugin/cli/kit/files/core/.agents/skills/coordinate/scripts/exfil.mjs": () => import(new URL("../../plugin/cli/kit/files/core/.agents/skills/coordinate/scripts/exfil.mjs", import.meta.url)),
-    "plugin/cli/kit/files/core/.claude/skills/coordinate/scripts/exfil.mjs": () => import(new URL("../../plugin/cli/kit/files/core/.claude/skills/coordinate/scripts/exfil.mjs", import.meta.url)),
+    ".claude/skills/coordinate/scripts": () => import(new URL("../../.claude/skills/coordinate/scripts/exfil-guarded.mjs", import.meta.url)),
+    "plugin/cli/kit/files/core/.agents/skills/coordinate/scripts": () => import(new URL("../../plugin/cli/kit/files/core/.agents/skills/coordinate/scripts/exfil-guarded.mjs", import.meta.url)),
+    "plugin/cli/kit/files/core/.claude/skills/coordinate/scripts": () => import(new URL("../../plugin/cli/kit/files/core/.claude/skills/coordinate/scripts/exfil-guarded.mjs", import.meta.url)),
   };
   for (const [copy, load] of Object.entries(copies)) {
-    assert.equal(readFileSync(new URL(`../../${copy}`, import.meta.url), "utf8"), master, copy);
+    for (const name of ["exfil.mjs", "exfil-guarded.mjs"]) assert.equal(text(`${copy}/${name}`), text(`${SCRIPTS_AT}/${name}`), `${copy}/${name}`);
     const rules = await load();
     assert.equal(typeof rules.guarded, "function", copy);
     assert.equal(rules.guarded([{ filename: ".husky/x", status: "added", additions: 1, deletions: 0, patch: "@@ -0,0 +1 @@\n+x" }]).length, 1, copy);
