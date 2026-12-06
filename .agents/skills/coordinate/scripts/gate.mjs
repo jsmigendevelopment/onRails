@@ -14,6 +14,8 @@ const LOCK_SECONDS = 30 * 60;
 const QUIET_SECONDS = 30 * 60; // #1257: how long the gate waits for the machine to go quiet; coordinate step 6.1 says it.
 const QUIET_POLL_MS = 15_000;
 const PERSON_ASKED = "--person-asked";
+const CALLER = "--caller"; // #1627: the coordinator that started a detached gate.
+const USAGE = `usage: gate.mjs <sha> [${PERSON_ASKED}] [${CALLER} <pid>]`;
 const log = (line) => process.stderr.write(line + "\n");
 const inspect = (path) => lstatSync(path, { throwIfNoEntry: false });
 
@@ -122,16 +124,18 @@ const agentOf = (args) => args.split(/\s+/).slice(0, 2).map(program).find((name)
 
 /**
  * The loop jobs among `rows` ({ pid, ppid, args }), as "<pid> <kind>": a kind, never the command line, which may hold
- * a prompt or a path. The gate's own ancestors (the coordinator that runs it) and descendants never count.
+ * a prompt or a path. The gate's own ancestors (the coordinator that runs it) and descendants never count. Nor do a
+ * listed `caller` and its ancestors: a detached gate's parent is PID 1, so it names the coordinator that started it
+ * (#1627). The caller's descendants still count, since a test run or builder it started keeps the machine busy.
  */
-export function loopJobs(rows, self = process.pid) {
+export function loopJobs(rows, self = process.pid, caller) {
   const parent = new Map(rows.map((row) => [row.pid, row.ppid]));
   const chain = (pid) => {
     const seen = [];
     for (let at = pid; at && !seen.includes(at); at = parent.get(at)) seen.push(at);
     return seen;
   };
-  const ancestors = chain(self);
+  const ancestors = [...chain(self), ...(caller && parent.has(caller) ? chain(caller) : [])];
   return rows.filter((row) => !ancestors.includes(row.pid) && !chain(row.pid).includes(self))
     .flatMap(({ pid, args }) => {
       const agent = agentOf(args);
@@ -158,10 +162,16 @@ class GateNotQuiet extends Error {}
  * #1257: a full gate runs on a quiet machine. Logs the load average and each loop job it finds, waits up to `seconds`
  * for them to end, and throws GateNotQuiet if any still runs, or if the processes can't be listed.
  */
-async function requireQuiet({ list = async (abort) => {
-  const rows = await processRows(abort);
-  return rows && loopJobs(rows);
-}, seconds = QUIET_SECONDS, pollMs = QUIET_POLL_MS } = {}, abort) {
+async function requireQuiet({ rows = processRows, caller, list, seconds = QUIET_SECONDS, pollMs = QUIET_POLL_MS } = {}, abort) {
+  let told = false;
+  list ??= async (signal) => {
+    const all = await rows(signal);
+    if (all && caller && !told && !all.some((row) => row.pid === caller)) {
+      told = true; // Fails closed: a caller that isn't running leaves nothing out.
+      log(`Caller ${caller} isn't running, so the gate leaves nothing out for it.`);
+    }
+    return all && loopJobs(all, process.pid, caller);
+  };
   log(`Load average at start: ${loadavg().map((n) => n.toFixed(2)).join(" ")}`);
   const deadline = Date.now() + seconds * 1000;
   let shown = "";
@@ -190,7 +200,7 @@ function requireRunning(personAsked, announce = false) {
   if (announce) log(`${stop.reason}: running because the person asked (${PERSON_ASKED}).`);
 }
 
-async function gate(sha, lockDirectory, abort, personAsked, quiet) {
+async function gate(sha, lockDirectory, abort, personAsked, quiet, caller) {
   const { parent, info } = gateParent();
   const source = process.cwd(), env = gateEnv(), baseline = readBaseline();
   // flock on a stable system directory holds a machine-wide lock without creating a lock file.
@@ -204,7 +214,7 @@ async function gate(sha, lockDirectory, abort, personAsked, quiet) {
     if (held.problem) throw new Error(`could not acquire gate lock (${held.problem})`);
     log("Acquired gate lock");
     requireRunning(personAsked); // The lock may have waited up to 30 minutes: no checkout for a stop set meanwhile.
-    await requireQuiet(quiet, abort); // While it holds the lock, the loop starts no new job here (step 6.1).
+    await requireQuiet({ ...quiet, caller }, abort); // While it holds the lock, the loop starts no new job here (step 6.1).
     requireRunning(personAsked);
     await requireClean(source, env, "before checkout", { abort });
     run = mkdtempSync(join(parent, "onrails-gate-"));
@@ -230,12 +240,19 @@ async function gate(sha, lockDirectory, abort, personAsked, quiet) {
 
 /**
  * Run the gate and print its final verdict. Tests pass a separate lock directory for nested runs, and `quiet`
- * ({ list, seconds, pollMs }) in place of the machine's own process list and wait.
+ * ({ rows, list, seconds, pollMs }) in place of the machine's own process rows, job list and wait. A `--caller` that
+ * isn't a decimal pid above 1 prints the usage and exits 2, with no verdict.
  */
 export async function main([sha, ...args], { lockDirectory = SYSTEM_TEMP, quiet } = {}) {
   const valid = SHA.test(sha);
   const personAsked = args.includes(PERSON_ASKED);
-  const extra = args.filter((arg) => arg !== PERSON_ASKED);
+  const at = args.indexOf(CALLER), given = at < 0 ? undefined : args[at + 1];
+  const caller = given === undefined ? undefined : /^[1-9]\d{0,9}$/.test(given) ? Number(given) : NaN;
+  if (at >= 0 && !(caller > 1 && args.lastIndexOf(CALLER) === at)) {
+    process.stderr.write(`${USAGE}\n`);
+    return 2;
+  }
+  const extra = args.filter((arg, i) => arg !== PERSON_ASKED && !(at >= 0 && (i === at || i === at + 1)));
   const controller = new AbortController();
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
   const interrupt = (name) => controller.abort(new Error(`interrupted by ${name}`));
@@ -245,7 +262,7 @@ export async function main([sha, ...args], { lockDirectory = SYSTEM_TEMP, quiet 
     if (!valid || extra.length) throw new Error("usage: gate.mjs <sha>");
     requireRunning(personAsked, true); // Before the lock and the checkout.
     process.umask(0o022);
-    await gate(sha, lockDirectory, controller.signal, personAsked, quiet);
+    await gate(sha, lockDirectory, controller.signal, personAsked, quiet, caller);
   } catch (error) {
     if (error instanceof GateStopped) stopped = error.message;
     else if (error instanceof GateNotQuiet && !controller.signal.aborted) busy = error.message;
