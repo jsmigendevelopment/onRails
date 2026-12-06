@@ -268,8 +268,9 @@ test("AC-1480-1: WHEN a text file is only named like a binary one and Git shows 
 });
 
 test("AC-1480-2: WHEN a binary file has Git evidence of binary contents THEN it passes with no lane line, as before", unixOnly, () => {
+  // #1540: a modified media file also needs its signature at the head, so the unsigned one goes to the risky lane.
+  assertRisky(zeroCountChange({ filename: "img/a.png", status: "modified", before: "\0PNG", after: "\0new PNG" }), "img/a.png");
   for (const change of [
-    { filename: "img/a.png", status: "modified", before: "\0PNG", after: "\0new PNG" },
     { filename: "img/b.png", previous: "img/a.png", status: "renamed", before: "\0PNG" },
   ]) {
     const r = zeroCountChange(change);
@@ -289,4 +290,34 @@ test("AC-1480-2: WHEN a patchless text change keeps the same blob THEN a mode ch
     assert.equal(r.stderr, "");
     assert.doesNotMatch(r.stdout, /Lane:/, change.status);
   }
+});
+
+// #1540: a modified media file passes unread only when its new blob starts with its own signature, as an added one does.
+const modified = (filename, after, before = bytes("\x89PNG\r\n\x1a\n\0\0\0\rIHDR")) =>
+  zeroCountChange({ filename, status: "modified", before, after });
+
+test("AC-1540-1: WHEN a PR changes an existing media file to binary content with no leading signature THEN it goes to the risky lane", unixOnly, () => {
+  const script = ["requ", "ire(x)//\0"].join("");
+  for (const [name, after] of [
+    ["img/a.png", script], ["img/b.png", "\0new PNG"], ["img/c.jpg", "\x89PNG\r\n\x1a\n\0"], ["img/d.gif", "GIF89a\0\0"],
+    ["f/a.ttf", "\0\0\x01\0"],
+  ]) {
+    assertRisky(modified(name, bytes(after)), name);
+  }
+});
+
+test("AC-1540-2: WHEN a PR changes an existing media file to another file with its own signature THEN it passes with no lane", unixOnly, () => {
+  for (const [name, after] of [
+    ["img/a.png", "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\x01"], ["img/b.JPG", "\xff\xd8\xff\xe0\0\x10JFIF\0"],
+    ["img/c.ico", "\0\0\x01\0\x01\0\x10\x10"], ["f/a.ttf", "\0\x01\0\0\0\x0c\0\x80"],
+  ]) {
+    assertPasses(modified(name, bytes(after)), name);
+  }
+});
+
+test("AC-1540-3: guard: WHEN a PR changes a non-media binary THEN the result is as today", unixOnly, () => {
+  for (const name of ["lib/a.wasm", "lib/b.so", "img/a.png.wasm"]) assertPasses(modified(name, bytes("\0asm\x02")), name);
+  const text = zeroCountChange({ filename: "lib/a.wasm", status: "modified", before: "\0asm", after: "(module)\n" });
+  assert.equal(text.status, 1, text.stdout);
+  assert.equal(text.stderr, unread("lib/a.wasm", "change with no patch and no matching regular-file blobs"));
 });
