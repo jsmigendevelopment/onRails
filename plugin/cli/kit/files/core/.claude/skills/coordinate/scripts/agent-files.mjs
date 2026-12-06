@@ -23,6 +23,7 @@
 //                                          runs are real and green, and the guard still passes on the live comments
 //                                          and labels. --head pins the sha; it fails if the pull request moved.
 // Tests: --files <json> --packages <json> --stack <file> --comments <json> --labels a,b --head <sha> --trusted a,b
+//        --decisions <json> (main's decision files, path to text: Full needs the person's row in them, #1607)
 //        (--packages maps each package.json path to { "base": text, "head": text }; null is a side without the file)
 //        verify-run --runs <json> [the flags above, for the live decision]
 // Exit 0 passes, 1 fails. No dependencies.
@@ -33,6 +34,8 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { automationLevel } from "./automation-level.mjs";
 import { commandFor } from "./command-for.mjs";
+import { FIX, STACK, fullRow } from "./full-row.mjs";
+import { fullRowOnMain } from "./full-row-main.mjs";
 
 /** Paths that change the agents' rules, the checks, or the automation level the guard reads. */
 // Any case: a case-insensitive checkout (macOS, Windows) puts `.Claude/x` in `.claude/` and opens
@@ -164,7 +167,7 @@ export function headVerdict(comments, head, trusted) {
 const byWhom = (comments, head, want) => [...new Set(comments.filter((c) => verdictOf(c.body, head) === want).map(loginOf))].join(", ");
 
 /** Pass or fail, and why. `unchecked` maps a voter whose access got no answer to why. */
-export function decide({ changed = [], labels = [], stack = "", comments = [], withheld = [], head = "", trusted = new Set(), unchecked = new Map(), expected = null, total = null, modules = [], packages = {}, deleted = [] }) {
+export function decide({ changed = [], labels = [], stack = "", comments = [], withheld = [], head = "", trusted = new Set(), unchecked = new Map(), expected = null, total = null, modules = [], packages = {}, deleted = [], personRow = null }) {
   if (expected && head && expected !== head) return { pass: false, why: `The pull request's head moved from ${expected} to ${head}. The run for the new head decides.` };
   if (total !== null && (total > MAX_FILES || total > changed.length)) {
     return { pass: false, why: `The pull request changes ${total} files, and the API listed ${changed.length} (it stops at ${MAX_FILES}). The guard can't see them all, so it fails. Split the pull request.` };
@@ -177,7 +180,8 @@ export function decide({ changed = [], labels = [], stack = "", comments = [], w
   if (edited.length) {
     return { pass: false, why: `Can't verify an edited verdict at ${head} from ${[...new Set(edited.map(loginOf))].join(", ")}. The guard will need a verified editor for the Weakening review: pass or fail line.` };
   }
-  const full = level(stack) === "full";
+  const said = level(stack) === "full"; // and Full needs the person's own row on main too (#1607)
+  const full = said && personRow?.ok === true;
   const blocked = comments.find((c) => unchecked.has(c.user?.login) && verdictOf(c.body, head) === "fail");
   if (blocked) return { pass: false, why: `${unchecked.get(blocked.user.login)}. The guard fails until GitHub answers: a fail is never dropped.` };
   const verdict = headVerdict(comments, head, trusted);
@@ -188,7 +192,7 @@ export function decide({ changed = [], labels = [], stack = "", comments = [], w
   if (full && verdict === "pass") return { pass: true, why: `the weakening review passed at ${head}, by ${byWhom(voted, head, "pass")}` };
   if (!full && labels.includes("human-approved")) return { pass: true, why: "the human-approved label" };
   const need = full ? `a "Weakening review: pass @ ${head || "<head sha>"}" comment from a trusted account with write access (Full automation: the label doesn't count)`
-    : "the human-approved label";
+    : `the human-approved label${said ? ` (${STACK} says Full, but ${personRow?.why ?? "main's decision rows weren't read"}, so this is below Full until you ${FIX}, #1607)` : ""}`;
   // `need` marks the one refusal a carried pass can lift (#478): Full, and no verdict at this commit.
   return { pass: false, need: full, why: `These files change the agents' rules or checks, or delete tests, and need ${need}:\n${rules.join("\n")}` };
 }
@@ -350,7 +354,7 @@ function packagesFromApi(repo, pull, files) {
   return Object.fromEntries([...wanted].map(([path, missing]) => [path, { base: side(path, mergeBase, missing.base), head: side(path, pull.head.sha, missing.head) }]));
 }
 
-function fromApi(repo, pr, expected, stackText) {
+async function fromApi(repo, pr, expected, stackText) {
   const pull = JSON.parse(gh(`repos/${repo}/pulls/${pr}`));
   const head = pull.head.sha;
   const files = pages(`repos/${repo}/pulls/${pr}/files`);
@@ -366,7 +370,8 @@ function fromApi(repo, pr, expected, stackText) {
   const labels = pages(`repos/${repo}/issues/${pr}/labels`).map((l) => l.name);
   const voters = [...new Set(comments.filter((c) => verdictOf(c.body, head)).map((c) => c.user?.login).filter(Boolean))];
   const { writers: trusted, unchecked } = access(repo, voters);
-  return { changed, modules, packages, deleted, stack, comments, withheld, head, labels, trusted, unchecked, expected: expected || null, total: pull.changed_files };
+  const personRow = level(stack) === "full" ? await fullRowOnMain(repo, gh) : null;
+  return { changed, modules, packages, deleted, stack, comments, withheld, head, labels, trusted, unchecked, expected: expected || null, total: pull.changed_files, personRow };
 }
 
 /** The head's agent-files check runs, each with the .yml file and event that made it. */
@@ -390,6 +395,7 @@ function fromFlags(argv) {
     deleted: deletedTests(files),
     packages: JSON.parse(read("--packages", "{}")),
     stack: read("--stack", ""),
+    personRow: fullRow(new Map([[STACK, read("--stack", "")], ...Object.entries(JSON.parse(read("--decisions", "{}")))])),
     comments: JSON.parse(read("--comments", "[]")),
     labels: list("--labels"),
     head: flag("--head") ?? "",
@@ -410,7 +416,7 @@ async function gate(argv) {
   const { pr, repo, head } = prArgs(argv.slice(1));
   if (!pr || !repo || !head) return { pass: false, why: "Usage: agent-files.mjs gate <n> --repo <owner>/<name> --head <sha>" };
   // As in a workflow not yet removed, the level comes from the default branch, so a pull request can't change it.
-  const live = fromApi(repo, pr, head, defaultStack(repo));
+  const live = await fromApi(repo, pr, head, defaultStack(repo));
   const r = decide({ ...live, expected: head });
   const final = r.need ? await carried(repo, live, r) : r;
   return { ...final, why: `${head}: ${final.why}` };
@@ -476,14 +482,14 @@ async function run(argv, env) {
     } else {
       const { pr, repo, head: pinned } = prArgs(argv.slice(1), env);
       // The guard's checkout reads docs/stack.md from the default branch; here, read it from there too.
-      const live = fromApi(repo, pr, pinned, defaultStack(repo));
+      const live = await fromApi(repo, pr, pinned, defaultStack(repo));
       const sha = pinned || live.head;
       r = verifyMerge(runsFromApi(repo, pr, sha), decide({ ...live, expected: sha }));
       r.why = `${sha}: ${r.why}`;
     }
   } else {
     const pr = argv.includes("--pr") ? argv[argv.indexOf("--pr") + 1] : null;
-    r = decide(pr ? fromApi(env.REPO, pr, env.HEAD_SHA) : fromFlags(argv));
+    r = decide(pr ? await fromApi(env.REPO, pr, env.HEAD_SHA) : fromFlags(argv));
   }
   return r;
 }
