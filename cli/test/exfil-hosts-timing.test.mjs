@@ -28,10 +28,10 @@ test("AC-1482-6: WHEN a 2 MB patch is full of URL-like text THEN the host reader
     "unclosed regex classes": [`"https://${"[a-z".repeat(big / 4)}`],
     "percent escapes": [`"https://${"%2e".repeat(big / 3)}`],
     "net calls with no closing": Array(20000).fill('net.connect("a.b.c'),
-    "host keys": Array(20000).fill('host: "a.b.c.d.e.f.g.h"'),
+    "host keys": Array(20000).fill('host: "a.b.c.d.e.f.g.test"'),
     "a key-like run with no key": [`${"a_".repeat(big / 2)}=x`],
     "shell commands": Array(20000).fill(`curl ${"a.b ".repeat(30)}`),
-    "dotted quads": [Array(big / 8).fill("1.2.3.4").join(" ")],
+    "dotted quads": [Array(big / 8).fill("127.0.0.1").join(" ")],
     "a one-megabyte host": [`fetch("https://${"a".repeat(big / 2)}.test/")`],
   };
   for (const [input, lines] of Object.entries(hostile)) timed(input, () => hostCandidates([added("src/a.ts", lines)]), 3000);

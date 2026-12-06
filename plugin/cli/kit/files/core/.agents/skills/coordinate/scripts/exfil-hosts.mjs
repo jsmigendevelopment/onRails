@@ -88,7 +88,7 @@ export function hostsIn(text) {
     // so skipping values would let `curl -i <host>` through. Only an option, a path and curl's `@file` are skipped.
     let at = m.index + m[0].length - m[1].length;
     for (const word of m[1].split(/(\s+)/)) {
-      const token = word.replace(/^["']|["']$/g, "");
+      const token = word.replace(/^["'`(]+|["'`).,:;!?]+$/g, ""); // Quotes, and a sentence's end in prose.
       if (/^[^-@./~$\s]/.test(token) && !/^[a-z][\w+.-]*:\/\//i.test(token)) add(at, at + word.length - 1, argumentHosts(token));
       at += word.length;
     }
