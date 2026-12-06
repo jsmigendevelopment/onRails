@@ -109,3 +109,19 @@ test("#1524: WHEN one of the two side-by-side steps throws THEN the gate waits f
   await assert.rejects(runTests(root, fake.step, new Map(), () => {}, { now: () => clock.t }), /removed or replaced/);
   assert.deepEqual(fake.events, ["start CLI tests", "close CLI tests"], "the CLI suite closed first, and timing never started");
 });
+
+// #1617: files whose tests hold a CPU-ratio or wall-time limit run in the timing suite, alone, on a quiet machine.
+const TIMED = ["check-notes-attack", "check-notes-hidden", "check-notes-html-attack", "check-outline-attack", "supply-chain-2b-hosts",
+  "fetch-guard-filters", "check-prose-review", "exfil", "fetch-guard-fetchers", "figures-spec", "figures-render-text"];
+
+test("AC-1617-1: WHEN the gate runs THEN check-notes-attack and the other speed-limited files run in the CLI timing suite, not the CLI suite", async () => {
+  const { calls } = await run(REPO);
+  const byName = Object.fromEntries(calls.map((c) => [c.name, c]));
+  assert.equal(byName["CLI timing tests"].concurrency, "--test-concurrency=1");
+  for (const name of TIMED) {
+    const file = `./test/${name}.test.mjs`;
+    assert.ok(existsSync(join(REPO, "cli", file)), `${file} exists`);
+    assert.ok(byName["CLI timing tests"].files.includes(file), `${file} runs in the CLI timing suite`);
+    assert.ok(!byName["CLI tests"].files.includes(file), `${file} does not run in the CLI suite`);
+  }
+});
