@@ -47,6 +47,9 @@ export const COPIES = [
   [join("scripts", "automation-level.mjs"), join(SRC, "coordinate", "scripts", "automation-level.mjs")],
   // The outline gate reads the level the same way (#1114).
   [join("scripts", "automation-level.mjs"), join(SRC, "writing-for-people", "scripts", "automation-level.mjs")],
+  // Full needs the person's own row (#1607): the merge guard reads it at main's commit, doctor and update in the checkout.
+  [join("scripts", "full-row.mjs"), join(SRC, "coordinate", "scripts", "full-row.mjs")],
+  [join("scripts", "full-row.mjs"), join("cli", "src", "full-row.mjs")],
   ...PROCS.flatMap((name) => [[join("scripts", name), join(SRC, "ask", "scripts", name)], [join("scripts", name), join("cli", "src", name)]]),
   // The insights record format (#329): next to the coordinate skill's writer, and in the CLI for the readers.
   [join("scripts", "insights-record.mjs"), join(SRC, "coordinate", "scripts", "insights-record.mjs")],

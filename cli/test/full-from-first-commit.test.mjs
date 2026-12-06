@@ -9,8 +9,8 @@ import { decide, level } from "../../.agents/skills/coordinate/scripts/agent-fil
 import { automationLevel } from "../../.agents/skills/coordinate/scripts/automation-level.mjs";
 import { spawnSync } from "./child.mjs";
 import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
+import { guardCheckout, onMain } from "./full-row-fakes.mjs";
 
-const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/agent-files.mjs", import.meta.url));
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const HEAD = "a".repeat(40);
 const TEMPLATE = read(".agents/skills/idea/templates/stack.md");
@@ -26,8 +26,9 @@ const content = (text, path) => ({ type: "file", encoding: "base64", path, conte
 
 /** `agent-files.mjs gate` on pull request 7 through a fake gh. `stack` is main's docs/stack.md, or a gh error. */
 function gate({ stack = FULL, files = PLAN, comments = [PASS], labels = [], api = {} } = {}) {
+  const guard = guardCheckout(); // main's commit, with the person's row naming Full (#1607)
   const fake = fakeGh(tmp("onrails-gh-"), {
-    [P]: { owner: { login: "owner" } },
+    ...onMain(P, guard.sha),
     [`${P}/pulls/7`]: { head: { sha: HEAD }, base: { sha: "e".repeat(40), ref: "main" }, changed_files: files.length },
     [`${P}/pulls/7/files`]: files,
     [`${P}/issues/7/comments`]: comments,
@@ -36,7 +37,7 @@ function gate({ stack = FULL, files = PLAN, comments = [PASS], labels = [], api 
     [`${P}/contents/docs/stack.md`]: typeof stack === "string" ? content(stack, "docs/stack.md") : stack,
     ...api,
   });
-  const r = spawnSync(process.execPath, [SCRIPT, "gate", "7", "--repo", "acme/app", "--head", HEAD], { cwd: tmp("onrails-gate-1008-"), encoding: "utf8", env: fake.env });
+  const r = spawnSync(process.execPath, [guard.script, "gate", "7", "--repo", "acme/app", "--head", HEAD], { cwd: tmp("onrails-gate-1008-"), encoding: "utf8", env: fake.env });
   return { ...r, calls: fake.calls() };
 }
 
@@ -75,7 +76,7 @@ test("AC-1008-2: WHEN the first plan pull request touches agent files on such a 
   assert.match(r.calls, /repos\/acme\/app\/contents\/docs\/stack\.md(?!\?)/);
   assert.doesNotMatch(r.calls, /contents\/docs\/stack\.md\?ref=/);
   // With no verdict yet, what it waits for is the agents' weakening review, never the person's label.
-  const waiting = decide({ changed: PLAN.map((f) => f.filename), stack: FULL, head: HEAD, trusted: new Set(["owner"]) });
+  const waiting = decide({ changed: PLAN.map((f) => f.filename), stack: FULL, personRow: { ok: true, id: "1" }, head: HEAD, trusted: new Set(["owner"]) });
   assert.equal(waiting.pass, false);
   assert.match(waiting.why, /Weakening review: pass @ a{40}" comment .*\(Full automation: the label doesn't count\)/);
   // An existing repo (`join`): one tiny pull request lands the level first, with the person's answer quoted.

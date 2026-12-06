@@ -7,8 +7,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
+import { guardCheckout, onMain } from "./full-row-fakes.mjs";
 
-const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/agent-files.mjs", import.meta.url));
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -33,8 +33,9 @@ function gate(args, { comments = [PASS()], stack = FULL, local = null, env = {},
     writeFileSync(join(dir, "docs", "stack.md"), local);
   }
   const p = "repos/acme/app";
+  const guard = guardCheckout(); // main's commit, with the person's row naming Full (#1607)
   const fake = fakeGh(tmp("onrails-gh-"), { // gh outside the folder it runs in (#274)
-    [p]: { owner: { login: "owner" } },
+    ...onMain(p, guard.sha),
     [`${p}/pulls/7`]: { head: { sha: HEAD }, changed_files: 1 },
     [`${p}/pulls/7/files`]: [{ filename: "AGENTS.md" }],
     [`${p}/issues/7/comments`]: comments,
@@ -43,7 +44,7 @@ function gate(args, { comments = [PASS()], stack = FULL, local = null, env = {},
     [`${p}/contents/docs/stack.md`]: { content: Buffer.from(stack).toString("base64") },
     ...api,
   }, { HOME: dir, USERPROFILE: dir, ONRAILS_TRUSTED_ACCOUNTS: "keeper", ...env });
-  const r = spawnSync(process.execPath, [SCRIPT, "gate", ...args], { cwd: dir, encoding: "utf8", env: fake.env });
+  const r = spawnSync(process.execPath, [guard.script, "gate", ...args], { cwd: dir, encoding: "utf8", env: fake.env });
   return { ...r, calls: fake.calls() };
 }
 
@@ -87,7 +88,7 @@ test("#131 item 3: an access check with no answer fails the gate, even when it w
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stderr, /Couldn't check keeper's access to acme\/app: .*not permitted through this proxy\. \(HTTP 403\).*The guard fails/);
   const own = gate(["7", "--repo", "acme/app", "--head", HEAD], {
-    api: { "repos/acme/app/collaborators/owner/permission": refused, user: { login: "owner" }, "repos/acme/app": { owner: { login: "owner" }, permissions: { push: true } } },
+    api: { "repos/acme/app/collaborators/owner/permission": refused, user: { login: "owner" }, "repos/acme/app": { owner: { login: "owner" }, permissions: { push: true }, default_branch: "main" } },
   });
   assert.equal(own.status, 0, `the token's own login passes on the repo's permissions: ${own.stderr}`);
 });
