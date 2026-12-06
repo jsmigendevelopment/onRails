@@ -3,7 +3,9 @@
 // automation. A Full line an agent wrote alone doesn't lift the agent-files gate. doctor and update read the same rows
 // from the checkout, to warn before the guard treats a repo as below Full.
 // A row counts when all three hold (rule 16 of AGENTS.md):
-//   - its originator starts with `person` and names no other originator ("AI pick", "default", "person / AI": no);
+//   - its originator is `person` alone, or `person` and one note in parentheses that names no other originator, such
+//     as `person (the owner, 2026-11-26)`. Anything else after `person` is a mixed row and fails closed ("person / AI",
+//     "person and agent", "person, CTO pick": no);
 //   - its Decision text holds "Full automation", in any case;
 //   - no decision on main says `Replaces decision <its id>`.
 // Rows are the decisions table's rows in docs/decisions.md (id: the # cell) and docs/decisions/<id>.md files (id: the
@@ -22,13 +24,16 @@ export const FIX = "add a decision row in your own words that names Full automat
 export const isDecisionPath = (path) => path === TABLE || (path.startsWith(FOLDER) && /^[^/]+\.md$/.test(path.slice(FOLDER.length)));
 
 const FULL = /\bfull\s+automation\b/i;
-// Another originator anywhere in the cell: the template's "person / default / AI" choices, or an AI pick.
-const OTHER = /\bai\b|\bdefault\b|\bchosen\b|\bat review\b|\bnot reviewed\b|(?:^|\s)\/|\/(?:\s|$)|^person\s*\//i;
+// The one shape that counts: `person`, then at most one parenthetical source note with no parentheses inside it (#1607
+// review: a list of words that fail let "person and agent" through). The note still mustn't name another originator.
+const SHAPE = /^person(?:\s*\(([^()]*)\))?$/i;
+const OTHER = /\bai\b|\bdefault\b|\bchosen\b|\bat review\b|\bnot reviewed\b|(?:^|\s)\/|\/(?:\s|$)/i;
 
 /** True when an Originator cell or line names the person alone. Its " · Signed off: …" tail isn't an originator. */
 export function personOnly(originator) {
   const said = originator.replace(/\s*·\s*signed off:.*$/i, "").trim();
-  return /^person\b/i.test(said) && !OTHER.test(said);
+  const shape = SHAPE.exec(said);
+  return shape !== null && !OTHER.test(shape[1] ?? "");
 }
 
 // A table line's cells, split on pipes that aren't escaped.

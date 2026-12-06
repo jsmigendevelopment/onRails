@@ -95,11 +95,15 @@ test("AC-1607-3: WHEN the row is added by the same PR, or replaced, or only on a
 });
 
 test("#1607: a mixed, AI-picked or default originator, or a row naming only another full, doesn't count", () => {
-  for (const originator of ["AI pick, not reviewed", "default", "person / AI", "person/default", "AI pick, approved at review", "changed at review", "personal", ""]) {
+  for (const originator of ["AI pick, not reviewed", "default", "person / AI", "person/default", "AI pick, approved at review", "changed at review", "personal", "",
+    // B's round-1 probes: a mixed originator worded without the listed words.
+    "person and agent", "person + CTO", "person, CTO pick", "person; Claude", "person with organizer", "person — coordinator B",
+    "person (the owner) and agent", "person (a) (b)", "person (the owner, AI pick)", "person (an (inner) note)", "person."]) {
     assert.equal(personOnly(originator), false, originator);
     assert.equal(counts({ "docs/decisions.md": table([["1", "Full automation.", originator]]) }), false, originator);
   }
-  for (const originator of ["person", "Person (the owner, 2026-11-26)", "person · Signed off: PM s1", "person (https://github.com/acme/app/issues/3)"]) {
+  for (const originator of ["person", "Person (the owner, 2026-11-26)", "person · Signed off: PM s1", "person (https://github.com/acme/app/issues/3)", "person(#1232)",
+    "person (the owner, 2026-11-26, in the coordinator session) · Signed off: CTO s1"]) {
     assert.equal(personOnly(originator), true, originator);
   }
   for (const decision of ["Run the full suite.", "Full stack app.", "Automation level: full", "fullautomation"]) {
