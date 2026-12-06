@@ -115,7 +115,7 @@ test("AC-1482-5: WHEN a PR adds a new host in a .md file THEN it fails", unixOnl
     fails(r);
     assert.deepEqual(refused(r), [`.agents/skills/x/SKILL.md:2 ${ATTACKER}`], line);
   }
-  passes(gate(skill(`Read https://${DOCS}/guide and README.md, then run \`curl http://localhost:3000\`.`)));
+  passes(gate(skill(`Read https://${DOCS}/guide and README.md, then run curl http://localhost:3000 to check.`)));
 });
 
 test("AC-1482-6: WHEN every attack in the threat list runs THEN each one fails", unixOnly, () => {
