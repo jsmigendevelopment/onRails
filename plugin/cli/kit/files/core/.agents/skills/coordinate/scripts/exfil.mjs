@@ -3,7 +3,9 @@
 // Only the closing issue's body, from a trusted author and editor, can allow one: `Allows: secret <name or path>`.
 // pr-rules.mjs runs it from main. It reads the pull request as data and runs none of it. Names built at run time,
 // non-secret `$VAR` shell names and binary non-code files are not seen: the security review is the check for those.
+// exfil-guarded.mjs holds the `encoded` and pipeline families (#1470), and exfil() joins them with this one.
 import { repoTrust, verifiedText } from "../../ask/scripts/github-records.mjs";
+import { guarded } from "./exfil-guarded.mjs";
 import { localMergeBase } from "./lane-evidence.mjs";
 import { checkoutRoot, git } from "./pr-size-trust.mjs";
 
@@ -11,7 +13,7 @@ const PROSE = /\.(?:md|txt|rst)$/i;
 const MDX = /\.mdx$/i;
 const IGNORE_FILE = /(?:^|\/)\.(?:git|docker|npm|prettier|eslint)ignore$/;
 // Comments and strings are read with JavaScript's rules in these.
-const C_LIKE = /\.(?:[cm]?[jt]sx?|mdx|vue|svelte|astro|go)$/i;
+export const C_LIKE = /\.(?:[cm]?[jt]sx?|mdx|vue|svelte|astro|go)$/i;
 const CODE = /(?:\.(?:[cm]?[jt]sx?|mdx|vue|svelte|astro|go|py|rb|sh|bash|zsh|ps1|ya?ml|toml)|(?:^|\/)Dockerfile)$/i;
 // What main reads only here proves nothing about what the app reads.
 const NOT_BASE = /^cli\/test\/|(?:^|\/)(?:fixtures|__fixtures__)\/|\.test\.[^/]*$|_test\.go$/;
@@ -91,7 +93,7 @@ const TEMPLATE = /(?:[^`\\$]|\\[\s\S]|\$(?!\{))*(`|\$\{)?/y;
 const BEFORE_REGEX = /(?:^|[(,=:[!&|?{};+*%~^-]|\b(?:return|typeof|case))\s*$/;
 
 /** The text, same length, with comments blanked, and with `strings` the insides of strings and regexes too. */
-function blank(text, strings) {
+export function blank(text, strings) {
   const out = text.split("");
   const erase = (from, to) => {
     for (let i = from; i < to; i++) if (out[i] !== "\n") out[i] = " ";
@@ -140,7 +142,7 @@ function brackets(code) {
   return inside;
 }
 
-const tail = (code, end) => code.slice(Math.max(0, end - 200), end);
+export const tail = (code, end) => code.slice(Math.max(0, end - 200), end);
 
 /** True only when the whole environment at [at, end) is the `env` of a call `children` lists, or spread into one.
  * A name the pull request binds itself (`rebound`) gets no exemption. */
@@ -228,23 +230,45 @@ function reads(text, path, rebound = () => false, children = childImports("")) {
   return found;
 }
 
-/** A patch's hunks as the new file shows them: { start, text, added }, `added` the indexes of the added lines. */
-function hunks(patch) {
+/** A patch's hunks as the new file shows them: { start, text, added }, `added` the indexes of the added lines. With
+ * `side` "-", as the old file shows them, `added` the removed lines. */
+export function hunks(patch, side = "+") {
   const all = [];
   for (const line of patch.split("\n")) {
-    const header = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(line);
-    if (header) all.push({ start: Number(header[1]), lines: [], added: new Set() });
-    else if (all.length && (line[0] === "+" || line[0] === " ")) {
+    const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line);
+    if (header) all.push({ start: Number(header[side === "+" ? 2 : 1]), lines: [], added: new Set() });
+    else if (all.length && (line[0] === side || line[0] === " ")) {
       const hunk = all.at(-1);
-      if (line[0] === "+") hunk.added.add(hunk.lines.length);
+      if (line[0] === side) hunk.added.add(hunk.lines.length);
       hunk.lines.push(line.slice(1));
     }
   }
   return all.map(({ start, lines, added }) => ({ start, added, text: lines.join("\n") }));
 }
 
+/** For a hunk's text: given a span [from, to], the index of its first line in `added`, or -1. */
+export function locate(text, added) {
+  const breaks = [...text.matchAll(/\n/g)].map((m) => m.index);
+  const lineOf = (index) => {
+    let low = 0, high = breaks.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (breaks[mid] < index) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  };
+  // The first added line at or after each line, so a span is answered at once, not walked line by line (#1470).
+  const next = new Int32Array(breaks.length + 2).fill(-1);
+  for (let line = breaks.length; line >= 0; line--) next[line] = added.has(line) ? line : next[line + 1];
+  return (from, to) => {
+    const at = next[lineOf(from)];
+    return at >= 0 && at <= lineOf(to) ? at : -1; // Only added lines count; the context shows the structure.
+  };
+}
+
 /** A path as printed: no character that could start a new line or hide text in the gate's output. */
-const printable = (path) => path.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "?");
+export const printable = (path) => path.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "?");
 
 /** Every finding in the API's file list, as { file, line, thing }: `thing` is what an allow-line must name. `known` gives
  * the env names main reads; it is called only when one decides a finding. */
@@ -266,21 +290,10 @@ export function findings(files, known) {
     const file = printable(filename);
     const children = C_LIKE.test(filename) ? childImports(blanked[index].join("\n"), parts[index].map(({ text }) => blank(text, true)).join("\n")) : childImports("");
     for (const { start, text, added } of parts[index]) {
-      const breaks = [...text.matchAll(/\n/g)].map((m) => m.index);
-      const lineOf = (index) => {
-        let low = 0, high = breaks.length;
-        while (low < high) {
-          const mid = (low + high) >> 1;
-          if (breaks[mid] < index) low = mid + 1;
-          else high = mid;
-        }
-        return low;
-      };
+      const first = locate(text, added);
       for (const { from, to, thing, name } of reads(text, filename, rebound, children)) {
-        let at = lineOf(from);
-        const last = lineOf(to);
-        while (at <= last && !added.has(at)) at++;
-        if (at > last) continue; // Only added lines count; the context shows the structure.
+        const at = first(from, to);
+        if (at < 0) continue;
         if (name && !SENSITIVE.test(name) && (old ??= known()).has(name)) continue;
         found.set(JSON.stringify([file, start + at, thing]), { file, line: start + at, thing });
       }
@@ -312,9 +325,9 @@ export function baseNames(base, head) {
   return names;
 }
 
-/** The exact `Allows: secret <thing>` lines of an issue body. A line in a code fence or an HTML comment is an example,
- * or hidden from the person who reads the issue, so it allows nothing. */
-export function allowLines(body) {
+/** The exact `Allows: <family> <thing>` lines of an issue body, `secret` by default. A line in a code fence or an HTML
+ * comment is an example, or hidden from the person who reads the issue, so it allows nothing. */
+export function allowLines(body, family = "secret") {
   const shown = (body ?? "").replace(/<!--[\s\S]*?(?:-->|$)/g, (hidden) => (hidden.includes("\n") ? "<!\n>" : "<!>"));
   const allows = new Set();
   let fence = null;
@@ -324,15 +337,15 @@ export function allowLines(body) {
       if (mark?.[1].startsWith(fence) && !mark[2].trim()) fence = null;
     } else if (mark) fence = mark[1];
     else {
-      const thing = /^Allows: secret (\S(?:.*\S)?)[ \t]*$/.exec(line)?.[1];
-      if (thing) allows.add(thing);
+      const [, named, thing] = /^Allows: (secret|encoded|ci) (\S(?:.*\S)?)[ \t]*$/.exec(line) ?? [];
+      if (named === family) allows.add(thing);
     }
   }
   return allows;
 }
 
-/** The closing issue's allow-lines, from its body alone and only when trust.mjs's rules accept it. Null when the
- * number names no issue. Comments are never read. Throws when GitHub can't give it. */
+/** The closing issue's allow-lines for each family, from its body alone and only when trust.mjs's rules accept it.
+ * Null when the number names no issue. Comments are never read. Throws when GitHub can't give it. */
 function issueAllows(repo, number, gh) {
   let record;
   try {
@@ -342,7 +355,8 @@ function issueAllows(repo, number, gh) {
     throw error;
   }
   if (record.number !== Number(number) || record.pull_request) return null;
-  return verifiedText(record, repoTrust(repo, gh, checkoutRoot())) ? allowLines(record.body) : new Set();
+  const body = verifiedText(record, repoTrust(repo, gh, checkoutRoot())) ? record.body : "";
+  return Object.fromEntries(["secret", "encoded", "ci"].map((family) => [family, allowLines(body, family)]));
 }
 
 /**
@@ -353,17 +367,19 @@ function issueAllows(repo, number, gh) {
  */
 export function exfil({ repo, files, base, head, closes, gh }) {
   const problems = [];
-  const all = findings(files, () => baseNames(base, head));
-  let allows = new Set();
+  const secrets = findings(files, () => baseNames(base, head)).map((f) => ({ ...f, family: "secret", allow: f.thing }));
+  const all = [...secrets, ...guarded(files)];
+  let allows = {};
   if (all.length && closes) {
     const read = issueAllows(repo, closes, gh);
     if (read) allows = read;
     else problems.push(`The closing issue #${closes} can't be read as an issue, so nothing can be allowed.`);
   }
   const allowed = new Set();
-  for (const { file, line, thing } of all) {
-    if (allows.has(thing)) allowed.add(`allowed ${file}:${line} secret by issue #${closes}`);
-    else problems.push(`${file}:${line}: secret: ${thing}`);
+  const where = (f) => (f.line ? `${f.file}:${f.line}` : f.file);
+  for (const f of all) {
+    if (allows[f.family]?.has(f.allow)) allowed.add(`allowed ${where(f)} ${f.family} by issue #${closes}`);
+    else problems.push(`${where(f)}: ${f.family}: ${f.thing}`);
   }
-  return { problems, allowed: [...allowed], risky: all.map((f) => `${f.file}:${f.line} secret`) };
+  return { problems, allowed: [...allowed], risky: all.map((f) => `${where(f)} ${f.family}`) };
 }
