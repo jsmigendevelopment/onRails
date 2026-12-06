@@ -1,0 +1,4 @@
+# Files the kit's scripts write under the repo's .onrails/ (the process registry, its logs). The tracked
+# .onrails/.gitignore must keep init's exact bytes, or procs.mjs refuses the registry (#1598).
+/.onrails/*
+!/.onrails/.gitignore
