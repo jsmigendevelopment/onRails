@@ -3,6 +3,9 @@
 // Only the closing issue's body, from a trusted author and editor, can allow one: `Allows: secret <name or path>`.
 // pr-rules.mjs runs it from main. It reads the pull request as data and runs none of it. Names built at run time,
 // non-secret `$VAR` shell names and binary non-code files are not seen: the security review is the check for those.
+// The `encoded` family (#1470) fails an added encoded run, code that runs a string or a load of a computed name. The
+// pipeline family fails any change to a pipeline, a hook or a package.json install script. An allow-line with the
+// family's name and a file's exact path clears that one file.
 import { repoTrust, verifiedText } from "../../ask/scripts/github-records.mjs";
 import { localMergeBase } from "./lane-evidence.mjs";
 import { checkoutRoot, git } from "./pr-size-trust.mjs";
@@ -228,19 +231,38 @@ function reads(text, path, rebound = () => false, children = childImports("")) {
   return found;
 }
 
-/** A patch's hunks as the new file shows them: { start, text, added }, `added` the indexes of the added lines. */
-function hunks(patch) {
+/** A patch's hunks as the new file shows them: { start, text, added }, `added` the indexes of the added lines. With
+ * `side` "-", as the old file shows them, `added` the removed lines. */
+function hunks(patch, side = "+") {
   const all = [];
   for (const line of patch.split("\n")) {
-    const header = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(line);
-    if (header) all.push({ start: Number(header[1]), lines: [], added: new Set() });
-    else if (all.length && (line[0] === "+" || line[0] === " ")) {
+    const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line);
+    if (header) all.push({ start: Number(header[side === "+" ? 2 : 1]), lines: [], added: new Set() });
+    else if (all.length && (line[0] === side || line[0] === " ")) {
       const hunk = all.at(-1);
-      if (line[0] === "+") hunk.added.add(hunk.lines.length);
+      if (line[0] === side) hunk.added.add(hunk.lines.length);
       hunk.lines.push(line.slice(1));
     }
   }
   return all.map(({ start, lines, added }) => ({ start, added, text: lines.join("\n") }));
+}
+
+/** For a hunk's text: given a span [from, to], the index of its first line in `added`, or -1. */
+function locate(text, added) {
+  const breaks = [...text.matchAll(/\n/g)].map((m) => m.index);
+  const lineOf = (index) => {
+    let low = 0, high = breaks.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (breaks[mid] < index) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  };
+  return (from, to) => {
+    for (let at = lineOf(from), last = lineOf(to); at <= last; at++) if (added.has(at)) return at;
+    return -1; // Only added lines count; the context shows the structure.
+  };
 }
 
 /** A path as printed: no character that could start a new line or hide text in the gate's output. */
@@ -266,27 +288,131 @@ export function findings(files, known) {
     const file = printable(filename);
     const children = C_LIKE.test(filename) ? childImports(blanked[index].join("\n"), parts[index].map(({ text }) => blank(text, true)).join("\n")) : childImports("");
     for (const { start, text, added } of parts[index]) {
-      const breaks = [...text.matchAll(/\n/g)].map((m) => m.index);
-      const lineOf = (index) => {
-        let low = 0, high = breaks.length;
-        while (low < high) {
-          const mid = (low + high) >> 1;
-          if (breaks[mid] < index) low = mid + 1;
-          else high = mid;
-        }
-        return low;
-      };
+      const first = locate(text, added);
       for (const { from, to, thing, name } of reads(text, filename, rebound, children)) {
-        let at = lineOf(from);
-        const last = lineOf(to);
-        while (at <= last && !added.has(at)) at++;
-        if (at > last) continue; // Only added lines count; the context shows the structure.
+        const at = first(from, to);
+        if (at < 0) continue;
         if (name && !SENSITIVE.test(name) && (old ??= known()).has(name)) continue;
         found.set(JSON.stringify([file, start + at, thing]), { file, line: start + at, thing });
       }
     }
   }
   return [...found.values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+}
+
+// The `encoded` and `ci` families (#1470). Each finding's allow-line names its file's exact path.
+const RUN = /[A-Za-z0-9+/_-]{200,}/g;
+const ESCAPES = /(?:\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}))+/g;
+const SCRIPT_LANG = /\.(?:py|rb|sh|bash|zsh)$/i;
+// Code that runs a string, read with comments and strings blanked, then the names a string can hide.
+const RUNS_TEXT = [
+  [/(?<![\w$])eval(?![\w$])/g, "eval"],
+  [/(?<![\w$])Function(?![\w$])|\.\s*constructor\s*\(/g, "Function"],
+  [/\b(?:runInThisContext|runInNewContext|runInContext|compileFunction)\b|\bnew\s+(?:[\w$]+\s*\.\s*)?Script\s*\(/g, "vm"],
+];
+const BY_NAME = /\[\s*(["'`])(eval|Function|constructor)\1\s*\]|(["'`])(?:node:)?vm\3/g;
+const LOAD = /(?<![\w$])(?:import|require|getBuiltinModule)\s*\(/g;
+const SPECIFIER = /(?:\bfrom|\bimport|(?:\brequire|\bimport|\bgetBuiltinModule)\s*\()\s*$/;
+// A specifier that names a fixed module: a plain literal with no scheme but node:, or a relative file next to this one.
+const LITERAL = /^\s*(?:"[^"\\\n]*"|'[^'\\\n]*'|`[^`\\$]*`)\s*$/;
+const SCHEME = /^\s*["'`](?!node:)[a-z][a-z\d+.-]*:/i;
+const NEAR = /^\s*new\s+URL\s*\(\s*(["'])\.\.?\/[^"'\\\n]*\1\s*,\s*import\.meta\.url\s*\)(?:\s*\.\s*href)?\s*$/;
+const META_WRITE = /\bimport\s*\.\s*meta\b(?!\s*\.\s*(?:url|dirname|filename|resolve)\b)|\bimport\s*\.\s*meta\s*\.\s*url\s*[^\s=!<>]{0,3}=(?!=)/;
+const CI_PATH = /(?:^|\/)(?:\.(?:github|husky|githooks|codex|circleci|buildkite|gitea|forgejo|woodpecker|lefthook(?:-local)?)\/|\.claude\/hooks\/|(?:\.?lefthook(?:-local)?\.(?:ya?ml|json[c5]?|toml)|\.pre-commit-(?:config|hooks)\.ya?ml|\.gitlab-ci\.ya?ml|\.travis\.ya?ml|azure-pipelines\.ya?ml|bitbucket-pipelines\.ya?ml|appveyor\.ya?ml|\.drone\.ya?ml|\.woodpecker\.ya?ml|Jenkinsfile|cloudbuild\.ya?ml)$)/i;
+const PACKAGE = /(?:^|\/)package\.json$/i;
+// Install scripts npm runs, and `scripts` itself, whose key a rename could turn on.
+const INSTALL = new Set(["install", "preinstall", "postinstall", "prepare"]);
+
+/** The first argument of the call whose `(` ends at `at`, as `bare` (comments blanked) shows it. */
+function argument(bare, plain, at) {
+  let depth = 0, i = at;
+  for (; i < plain.length; i++) {
+    if ("([{".includes(plain[i])) depth++;
+    else if (")]}".includes(plain[i]) && depth-- === 0) break;
+    else if (plain[i] === "," && depth === 0) break;
+  }
+  return bare.slice(at, i);
+}
+
+/** True when a hunk of a package.json adds or removes a line of an install script, or of a key it can't name. */
+function installChange(patch) {
+  const name = (string) => {
+    try {
+      return JSON.parse(string);
+    } catch {
+      return "install"; // Not valid JSON, so it can't be shown to be another key.
+    }
+  };
+  for (const side of ["+", "-"]) for (const { text, added } of hunks(patch, side)) {
+    const at = locate(text, added);
+    const tokens = [...text.matchAll(/"(?:[^"\\\n]|\\.)*"|:/g)];
+    const keyed = (i) => tokens[i + 1]?.[0] === ":" && !text.slice(tokens[i].index + tokens[i][0].length, tokens[i + 1].index).trim();
+    if (tokens[0]?.[0].startsWith('"') && !keyed(0) && at(tokens[0].index, tokens[0].index) >= 0) return true;
+    for (const [i, token] of tokens.entries()) {
+      if (token[0] !== ":") continue;
+      const key = i > 0 && keyed(i - 1) ? name(tokens[i - 1][0]) : null;
+      const from = key === null ? 0 : tokens[i - 1].index;
+      if (key === "scripts" && at(from, token.index) >= 0) return true;
+      if (key !== null && !INSTALL.has(key)) continue;
+      const value = tokens[i + 1];
+      if (at(from, value && value[0] !== ":" ? value.index + value[0].length - 1 : text.length - 1) >= 0) return true;
+    }
+  }
+  return false;
+}
+
+/** Every `encoded` and `ci` finding in the API's file list, as { file, line?, family, thing, allow }. */
+export function guarded(files) {
+  const found = new Map();
+  const add = (path, family, thing, line) => {
+    const file = printable(path);
+    found.set(JSON.stringify([file, line, family, thing]), { file, line, family, thing, allow: path });
+  };
+  const withPatch = files.filter(({ patch }) => typeof patch === "string");
+  let safe;
+  // `new URL` names a fixed file only while the pull request doesn't touch URL or import.meta.
+  const urlSafe = () => safe ??= withPatch.every(({ filename, patch }) => !C_LIKE.test(filename) || hunks(patch).every(({ text, added }) => {
+    const bare = blank(text, false).split("\n").filter((_, i) => added.has(i)).join("\n");
+    const plain = blank(bare, true);
+    const uses = plain.match(/(?<![\w$])URL(?![\w$])/g)?.length ?? 0;
+    return uses === (plain.match(/(?<![\w$.])new\s+URL\s*\(/g)?.length ?? 0) && !/["'`]URL["'`]/.test(bare) && !META_WRITE.test(plain);
+  }));
+  for (const { filename, previous_filename: was, patch } of files) {
+    const names = was && was !== filename ? [filename, was] : [filename];
+    for (const path of names) {
+      if (CI_PATH.test(path) || (PACKAGE.test(path) && (names.length > 1 || typeof patch !== "string"))) add(path, "ci", printable(path));
+    }
+    if (typeof patch !== "string") continue;
+    if (PACKAGE.test(filename) && installChange(patch)) add(filename, "ci", printable(filename));
+    for (const { start, text, added } of hunks(patch)) {
+      const at = locate(text, added);
+      const hit = (from, length, thing) => {
+        const line = at(from, from + Math.max(length, 1) - 1);
+        if (line >= 0) add(filename, "encoded", thing, start + line);
+      };
+      for (const m of text.matchAll(RUN)) if (/[A-Za-z0-9]/.test(m[0])) hit(m.index, m[0].length, /^[\da-f]+$/i.test(m[0]) ? "hex run" : "base64 run");
+      for (const m of text.matchAll(ESCAPES)) if (m[0].length >= 200) hit(m.index, m[0].length, "hex run");
+      if (SCRIPT_LANG.test(filename)) {
+        const script = /\.py$/i.test(filename) ? /(?<![\w$])(?:eval|exec\s*\()/g : /(?<![\w$])eval(?![\w$])/g;
+        for (const m of text.replace(/^[ \t]*#.*$/gm, "").matchAll(script)) hit(m.index, m[0].length, "eval");
+      }
+      if (!C_LIKE.test(filename)) continue;
+      const bare = blank(text, false), plain = blank(text, true);
+      for (const [pattern, thing] of RUNS_TEXT) for (const m of plain.matchAll(pattern)) {
+        if (!(m[0] === "Function" && /instanceof\s*$/.test(tail(plain, m.index)))) hit(m.index, m[0].length, thing);
+      }
+      // Only a bracket in code, or a module name, counts: the same text inside a string is data.
+      for (const m of bare.matchAll(BY_NAME)) {
+        if (m[2] ? plain[m.index] === "[" : SPECIFIER.test(tail(plain, m.index))) hit(m.index, m[0].length, m[2] === "eval" ? "eval" : m[2] ? "Function" : "vm");
+      }
+      for (const m of plain.matchAll(LOAD)) {
+        const end = m.index + m[0].length, spec = argument(bare, plain, end);
+        const fixed = LITERAL.test(spec) ? !SCHEME.test(spec) : NEAR.test(spec) && urlSafe();
+        if (!fixed) hit(m.index, end - m.index + spec.length, "computed import");
+      }
+    }
+  }
+  return [...found.values()].sort((a, b) => a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0));
 }
 
 /** The env names main reads at the pull request's merge base, from this checkout. Throws when it can't be read. */
@@ -312,9 +438,9 @@ export function baseNames(base, head) {
   return names;
 }
 
-/** The exact `Allows: secret <thing>` lines of an issue body. A line in a code fence or an HTML comment is an example,
- * or hidden from the person who reads the issue, so it allows nothing. */
-export function allowLines(body) {
+/** The exact `Allows: <family> <thing>` lines of an issue body, `secret` by default. A line in a code fence or an HTML
+ * comment is an example, or hidden from the person who reads the issue, so it allows nothing. */
+export function allowLines(body, family = "secret") {
   const shown = (body ?? "").replace(/<!--[\s\S]*?(?:-->|$)/g, (hidden) => (hidden.includes("\n") ? "<!\n>" : "<!>"));
   const allows = new Set();
   let fence = null;
@@ -324,15 +450,15 @@ export function allowLines(body) {
       if (mark?.[1].startsWith(fence) && !mark[2].trim()) fence = null;
     } else if (mark) fence = mark[1];
     else {
-      const thing = /^Allows: secret (\S(?:.*\S)?)[ \t]*$/.exec(line)?.[1];
-      if (thing) allows.add(thing);
+      const [, named, thing] = /^Allows: (secret|encoded|ci) (\S(?:.*\S)?)[ \t]*$/.exec(line) ?? [];
+      if (named === family) allows.add(thing);
     }
   }
   return allows;
 }
 
-/** The closing issue's allow-lines, from its body alone and only when trust.mjs's rules accept it. Null when the
- * number names no issue. Comments are never read. Throws when GitHub can't give it. */
+/** The closing issue's allow-lines for each family, from its body alone and only when trust.mjs's rules accept it.
+ * Null when the number names no issue. Comments are never read. Throws when GitHub can't give it. */
 function issueAllows(repo, number, gh) {
   let record;
   try {
@@ -342,7 +468,8 @@ function issueAllows(repo, number, gh) {
     throw error;
   }
   if (record.number !== Number(number) || record.pull_request) return null;
-  return verifiedText(record, repoTrust(repo, gh, checkoutRoot())) ? allowLines(record.body) : new Set();
+  const body = verifiedText(record, repoTrust(repo, gh, checkoutRoot())) ? record.body : "";
+  return Object.fromEntries(["secret", "encoded", "ci"].map((family) => [family, allowLines(body, family)]));
 }
 
 /**
@@ -353,17 +480,19 @@ function issueAllows(repo, number, gh) {
  */
 export function exfil({ repo, files, base, head, closes, gh }) {
   const problems = [];
-  const all = findings(files, () => baseNames(base, head));
-  let allows = new Set();
+  const secrets = findings(files, () => baseNames(base, head)).map((f) => ({ ...f, family: "secret", allow: f.thing }));
+  const all = [...secrets, ...guarded(files)];
+  let allows = {};
   if (all.length && closes) {
     const read = issueAllows(repo, closes, gh);
     if (read) allows = read;
     else problems.push(`The closing issue #${closes} can't be read as an issue, so nothing can be allowed.`);
   }
   const allowed = new Set();
-  for (const { file, line, thing } of all) {
-    if (allows.has(thing)) allowed.add(`allowed ${file}:${line} secret by issue #${closes}`);
-    else problems.push(`${file}:${line}: secret: ${thing}`);
+  const where = (f) => (f.line ? `${f.file}:${f.line}` : f.file);
+  for (const f of all) {
+    if (allows[f.family]?.has(f.allow)) allowed.add(`allowed ${where(f)} ${f.family} by issue #${closes}`);
+    else problems.push(`${where(f)}: ${f.family}: ${f.thing}`);
   }
-  return { problems, allowed: [...allowed], risky: all.map((f) => `${f.file}:${f.line} secret`) };
+  return { problems, allowed: [...allowed], risky: all.map((f) => `${where(f)} ${f.family}`) };
 }

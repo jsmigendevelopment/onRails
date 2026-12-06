@@ -4,6 +4,10 @@ All notable changes to the kit are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- The exfil check fails two more kinds of change unless the closing issue allows that exact file: an added base64 or hex run of 200 or more characters, an `eval`, `Function` or `vm` call, or a load of a computed module name (`Allows: encoded <path>`); and any change to a pipeline, a hook folder or a `package.json` install script (`Allows: ci <path>`) (#1470)
+
 ### Changed
 
 - Every launch goes in the ledger: `coordinate` adds a `ledger.mjs` row when it starts the loop, a builder, a session, a remote run or an agent, probes each for a stuck start right away and about 5 minutes later, and runs `ledger.mjs check` on each sweep next to the orphan check; the sweep's pull request list carries `createdAt` and a list of recently closed issues; `ask` records owner asks as rows, a `Got it ·` receipt is proof only by its handoff ID, and `/back` lists overdue and stuck rows under "Waiting on you" and open rows under the FYIs (#1437)
