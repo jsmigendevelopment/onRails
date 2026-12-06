@@ -18,4 +18,4 @@ Closes #
 - [ ] No test weakened or skipped to make it pass.
 - [ ] No secrets, tokens or `.env` files.
 - [ ] Follows the voice in `CONTRIBUTING.md`: blunt, short sentences, plain words, no hype.
-- [ ] A line in `CHANGELOG.md` under **Unreleased**.
+- [ ] A fragment in `changelog.d/` (`<issue>.<type>.md`), and no edit to `CHANGELOG.md`. Docs only? Not needed.

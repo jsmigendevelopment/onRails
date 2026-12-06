@@ -101,7 +101,8 @@ test("#968 round 2: a valid claim cannot hide a claim with an unverified editor"
 
 test("#968 round 2: a status update preserves a trusted PR's issue link", unixOnly, () => {
   const r = gate("pr-rules", ["7", "--repo", REPO, "--head", SHA], {
-    [`${API}/pulls/7`]: { number: 7, node_id: "PR_7", user: USER, body: "Closes #5", labels: [{ name: "status:in-progress" }],
+    // This repo has changelog.d/README.md, so #1431's fragment rule applies: the label opts this code-only change out.
+    [`${API}/pulls/7`]: { number: 7, node_id: "PR_7", user: USER, body: "Closes #5", labels: [{ name: "status:in-progress" }, { name: "no-changelog" }],
       head: { sha: SHA, ref: "feat/5-work" }, changed_files: 1, additions: 1, deletions: 1, ...STATUS_UPDATE },
     "-": { data: { nodes: [{ id: "PR_7", body: "Closes #5", lastEditedAt: null, editor: null }] } },
     [`${API}/pulls/7/files`]: [{ filename: "src/check.mjs", status: "modified", additions: 1, deletions: 1, patch: "@@ -1 +1 @@\n-before\n+after" }],
