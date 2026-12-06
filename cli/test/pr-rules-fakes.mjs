@@ -20,7 +20,7 @@ export function checkout(attributes = "") {
   const dir = tmp("onrails-rules-");
   git(dir, "init", "-q");
   mkdirSync(join(dir, SCRIPTS), { recursive: true });
-  for (const name of ["pr-rules.mjs", "changelog-fragments.mjs", "exfil.mjs", "exfil-guarded.mjs","lane-evidence.mjs", "scan-paths.mjs", "pr-size.mjs", "pr-size-trust.mjs", "agent-files.mjs", "full-row.mjs", "full-row-main.mjs", "automation-level.mjs", "command-for.mjs", "insights-land.mjs", "insights-record.mjs"]) copyFileSync(source(name), join(dir, SCRIPTS, name));
+  for (const name of ["pr-rules.mjs", "changelog-fragments.mjs", "exfil.mjs", "exfil-guarded.mjs", "exfil-hosts.mjs", "exfil-hosts-read.mjs", "lane-evidence.mjs", "scan-paths.mjs", "pr-size.mjs", "pr-size-trust.mjs", "agent-files.mjs", "full-row.mjs", "full-row-main.mjs", "automation-level.mjs", "command-for.mjs", "insights-land.mjs", "insights-record.mjs"]) copyFileSync(source(name), join(dir, SCRIPTS, name));
   copyGitHubTrust(dir);
   writeFileSync(join(dir, ".gitattributes"), attributes);
   git(dir, "add", "-A");
@@ -77,9 +77,22 @@ export function committed(path, content = "") {
  * list by default. `again` changes the answers from the second read on ({ pull, files }). `env` adds variables, and
  * `api` adds fake gh answers. `logGit` puts the fake git first on PATH; `gitCalls()` reads its log. `ignorecase` puts it there too, and makes its
  * `init` set core.ignorecase=true. */
-export function rules({ body = "Adds sharing.\n\nCloses #5", branch = "feat/5-share", labels = [], author = "builder", files = patched([["src/a.ts", 10, 5]]), changed, additions, deletions, sha = HEAD, attributes = "", args = ["9", "--repo", "acme/app", "--head", HEAD], again, dir = checkout(attributes), cwd = dir, env = {}, logGit = false, ignorecase = false, api = {} } = {}) {
+export function rules(options = {}) {
+  // A run that names only its files (and the description's fields) gets a real head on top of main's commit, its merge
+  // base, as the real gate has: the exfil host check reads the merge base (#1482). A run that names its head, checkout,
+  // API answers or a second read keeps the fake HEAD with no base, which other cases rely on.
+  const plain = options.files && ["sha", "args", "dir", "cwd", "api", "again", "env", "logGit", "ignorecase"].every((key) => options[key] === undefined);
+  if (!plain) return run(options);
+  const dir = checkout(options.attributes ?? "");
+  const base = git(dir, "rev-parse", "HEAD").trim();
+  git(dir, "commit", "-qm", "head", "--allow-empty");
+  const head = git(dir, "rev-parse", "HEAD").trim();
+  return run({ ...options, dir, sha: head, args: ["9", "--repo", "acme/app", "--head", head], base });
+}
+
+function run({ body = "Adds sharing.\n\nCloses #5", branch = "feat/5-share", labels = [], author = "builder", files = patched([["src/a.ts", 10, 5]]), changed, additions, deletions, sha = HEAD, base, attributes = "", args = ["9", "--repo", "acme/app", "--head", HEAD], again, dir = checkout(attributes), cwd = dir, env = {}, logGit = false, ignorecase = false, api = {} } = {}) {
   const pull = {
-    number: 9, body, user: { login: author }, editor: null, lastEditedAt: null, labels: labels.map((name) => ({ name })), head: { ref: branch, sha },
+    number: 9, body, user: { login: author }, editor: null, lastEditedAt: null, labels: labels.map((name) => ({ name })), head: { ref: branch, sha }, ...(base ? { base: { sha: base } } : {}),
     changed_files: changed === undefined ? files.length : changed,
     additions: additions === undefined ? total(files, 1) : additions,
     deletions: deletions === undefined ? total(files, 2) : deletions,
