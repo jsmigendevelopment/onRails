@@ -9,6 +9,7 @@ import { spawnSync } from "./child.mjs";
 import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
 import { CLASH, FEAT, conflictFix, handEdit, mergeMain, push, reviewed } from "./insights-carry-fakes.mjs";
 import { SCRIPTS, branch, git, put } from "./insights-land-fakes.mjs";
+import { mainCommit, onMain } from "./full-row-fakes.mjs";
 
 const P = "repos/acme/app";
 const FULL = "## Automation level\n\n- **Level:** full\n";
@@ -23,7 +24,7 @@ const ACCESS = { writer: "write", reader: "read" };
  */
 function gate(fx, head, comments, { cwd = fx.dir, stack = FULL } = {}) {
   const fake = fakeGh(tmp("onrails-gh-"), {
-    [P]: { owner: { login: "owner" } },
+    ...onMain(P, mainCommit(fx.dir)), // main's commit, with the person's row naming Full (#1607)
     [`${P}/pulls/40`]: { head: { sha: head }, base: { sha: "e".repeat(40), ref: "main" }, changed_files: 1 },
     [`${P}/pulls/40/files`]: [{ filename: ".agents/skills/build/SKILL.md", status: "modified" }],
     [`${P}/issues/40/comments`]: comments,

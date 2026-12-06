@@ -40,6 +40,7 @@ cli/README.md linguist-generated
 .agents/skills/build/references/testing.md linguist-generated
 .agents/skills/coordinate/scripts/command-for.mjs linguist-generated
 .agents/skills/coordinate/scripts/automation-level.mjs linguist-generated
+.agents/skills/coordinate/scripts/full-row.mjs linguist-generated
 .agents/skills/coordinate/scripts/insights-record.mjs linguist-generated
 .agents/skills/coordinate/scripts/insights-runs.mjs linguist-generated
 .agents/skills/coordinate/scripts/insights-week.mjs linguist-generated
@@ -60,6 +61,7 @@ cli/README.md linguist-generated
 .agents/skills/writing-for-people/scripts/research-profile.mjs linguist-generated
 cli/src/check-research.mjs linguist-generated
 cli/src/automation-level.mjs linguist-generated
+cli/src/full-row.mjs linguist-generated
 cli/src/command-for.mjs linguist-generated
 cli/src/identity-profile.mjs linguist-generated
 cli/src/insights-record.mjs linguist-generated
