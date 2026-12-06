@@ -258,9 +258,12 @@ export function locate(text, added) {
     }
     return low;
   };
+  // The first added line at or after each line, so a span is answered at once, not walked line by line (#1470).
+  const next = new Int32Array(breaks.length + 2).fill(-1);
+  for (let line = breaks.length; line >= 0; line--) next[line] = added.has(line) ? line : next[line + 1];
   return (from, to) => {
-    for (let at = lineOf(from), last = lineOf(to); at <= last; at++) if (added.has(at)) return at;
-    return -1; // Only added lines count; the context shows the structure.
+    const at = next[lineOf(from)];
+    return at >= 0 && at <= lineOf(to) ? at : -1; // Only added lines count; the context shows the structure.
   };
 }
 

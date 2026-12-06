@@ -31,15 +31,18 @@ const PACKAGE = /(?:^|\/)package\.json$/i;
 // Install scripts npm runs, and `scripts` itself, whose key a rename could turn on.
 const INSTALL = new Set(["install", "preinstall", "postinstall", "prepare"]);
 
-/** The first argument of the call whose `(` ends at `at`, as `bare` (comments blanked) shows it. */
+// How far a load's argument is read. A bound keeps a patch of unclosed calls linear (#1470 security review), and is
+// long enough for a literal path or `new URL(…)` wrapped over a few lines.
+const ARG_CAP = 300;
+
+/** The first argument of the call whose `(` ends at `at`, as `bare` (comments blanked) shows it, or null. */
 function argument(bare, plain, at) {
-  let depth = 0, i = at;
-  for (; i < plain.length; i++) {
+  let depth = 0;
+  for (let i = at; i < Math.min(plain.length, at + ARG_CAP); i++) {
     if ("([{".includes(plain[i])) depth++;
-    else if (")]}".includes(plain[i]) && depth-- === 0) break;
-    else if (plain[i] === "," && depth === 0) break;
+    else if ((")]}".includes(plain[i]) && depth-- === 0) || (plain[i] === "," && depth === 0)) return bare.slice(at, i);
   }
-  return bare.slice(at, i);
+  return null; // Not closed within the cap or the hunk, so it can't be shown to be fixed: a computed load.
 }
 
 /** True when a hunk of a package.json adds or removes a line of an install script, or of a key it can't name. */
@@ -137,8 +140,8 @@ export function guarded(files) {
       }
       for (const m of plain.matchAll(LOAD)) {
         const end = m.index + m[0].length, spec = argument(bare, plain, end);
-        const fixed = LITERAL.test(spec) ? !SCHEME.test(spec) : NEAR.test(spec) && urlSafe();
-        if (!fixed) hit(m.index, end - m.index + spec.length, "computed import");
+        const fixed = spec !== null && (LITERAL.test(spec) ? !SCHEME.test(spec) : NEAR.test(spec) && urlSafe());
+        if (!fixed) hit(m.index, end - m.index + (spec?.length ?? 0), "computed import");
       }
     }
   }

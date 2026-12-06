@@ -403,6 +403,27 @@ test("AC-1470-3: the loop's own tests import by a literal or new URL, with no al
   }
 });
 
+test("AC-1470-3: WHEN a load's argument isn't closed within the cap THEN it is a computed import, and the check stays linear", () => {
+  assert.deepEqual(js("const m = await import(", '  "./x.mjs"', ")"), [], "a literal wrapped over lines, within the cap");
+  assert.deepEqual(js(`await import("./${"a.".repeat(160)}mjs")`), ["src/a.ts:2 encoded computed import"], "a literal past the cap");
+  assert.deepEqual(js("await import(", ...Array(40).fill("  a,"), ")"), ["src/a.ts:2 encoded computed import"]);
+  assert.deepEqual(js('await import("./x.mjs"'), ["src/a.ts:2 encoded computed import"], "unclosed at the hunk's end");
+  // C's security review inputs: each took a minute or more when every unclosed call was read to the hunk's end. Linear
+  // now, in well under half a second here; 2 s leaves room for a slow or busy machine.
+  const added = (lines) => ({ filename: "src/a.ts", status: "added", patch: `@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => `+${l}`).join("\n")}` });
+  const spread = Array.from({ length: 32000 }, (_, i) => (i % 7 ? " : 1," : '-"x": 1,'));
+  const hostile = {
+    "import(a on 32,000 lines": [added(Array(32000).fill("import(a"))],
+    "import( 32,000 times on one line": [added(["import(".repeat(32000)])],
+    "a package.json hunk with no added line": [{ filename: "package.json", status: "modified", patch: `@@ -1,32000 +1,27428 @@\n${spread.join("\n")}` }],
+  };
+  for (const [input, files] of Object.entries(hostile)) {
+    const started = performance.now();
+    assert.ok(guarded(files).length > 0, input);
+    assert.ok(performance.now() - started < 2000, `${input}: ${Math.round(performance.now() - started)} ms`);
+  }
+});
+
 test("AC-1470-4: WHEN the issue has Allows: encoded or Allows: ci <path> THEN only that file's finding passes", unixOnly, () => {
   const payload = `const p = "${B64.slice(0, 200)}"`;
   const two = [...code(payload), entry("src/b.ts", [" x()", `+${payload}`])];
