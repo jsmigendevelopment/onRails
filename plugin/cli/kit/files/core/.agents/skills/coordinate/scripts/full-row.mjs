@@ -31,7 +31,9 @@ const OTHER = /\bai\b|\bdefault\b|\bchosen\b|\bat review\b|\bnot reviewed\b|(?:^
 
 /** True when an Originator cell or line names the person alone. Its " · Signed off: …" tail isn't an originator. */
 export function personOnly(originator) {
-  const said = originator.replace(/\s*·\s*signed off:.*$/i, "").trim();
+  // No \s* before the ·: tried from every space, it took quadratic time on a long run of them (#1642 round 2). trim()
+  // takes those spaces instead.
+  const said = originator.replace(/·\s*signed off:.*$/i, "").trim();
   const shape = SHAPE.exec(said);
   return shape !== null && !OTHER.test(shape[1] ?? "");
 }

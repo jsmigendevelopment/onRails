@@ -30,12 +30,18 @@ test("#1607: WHEN docs/decisions.md is 5 MB of hostile table text THEN the row r
     "replace words with no id": `${"replaces decision ".repeat(big / 18)}\n`,
     "an originator of slashes": `${HEADER}| 1 | d | Full automation | a | b | person ${"/ ".repeat(big / 2)}|\n`,
     "a decision of spaces": `${HEADER}| 1 | d | full${" ".repeat(big)}automatio |  person |\n`,
+    // #1642 round 2 (B): a run of spaces in the originator, before a missing or present sign-off, and before a note.
+    "an originator of spaces": `${HEADER}| 1 | d | Full automation | a | b | person ${" ".repeat(big)}x |\n`,
+    "a sign-off of spaces": `${HEADER}| 1 | d | Full automation | a | b | person ·${" ".repeat(big)}x |\n`,
+    "spaces before a note": `${HEADER}| 1 | d | Full automation | a | b | person${" ".repeat(big)}(x |\n`,
   };
   for (const [input, text] of Object.entries(hostile)) {
     timed(input, () => fullRow(new Map([["docs/stack.md", FULL_STACK], ["docs/decisions.md", text]])), 3000);
   }
   const file = `${"- **Decision:** Full automation\n".repeat(100_000)}- **Originator:** person\n`;
   assert.equal(timed("a file with 100,000 Decision lines", () => fullRow(new Map([["docs/stack.md", FULL_STACK], ["docs/decisions/1-1.md", file]])), 3000).ok, false);
+  const spaces = `- **Decision:** Full automation\n- **Originator:** person ${" ".repeat(big)}x\n`;
+  assert.equal(timed("a file whose originator is 5 MB of spaces", () => fullRow(new Map([["docs/stack.md", FULL_STACK], ["docs/decisions/1-1.md", spaces]])), 3000).ok, false);
 });
 
 test("#1607: WHEN main's commit holds 2,000 decision files THEN the git read stays linear", unixOnly, async () => {
