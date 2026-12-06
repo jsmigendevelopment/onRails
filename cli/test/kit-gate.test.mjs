@@ -346,12 +346,13 @@ test("AC-1257-3: more than 5 new failures ask for a whole quiet re-run and run n
 
 test("AC-1257-3: up to 5 new failures run each failing file alone, and passing alone never clears a failure", LINUX, () => {
   // Fails in the full run only: the first run leaves a mark in the gate's private run folder, which every step shares.
+  // Each step's HOME is <run>/step-<n>/home, so the run folder is two levels up.
   const flaky = `import { existsSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { env } from "node:process";
 import { test } from "node:test";
 test("flaky example", () => {
-  const seen = join(dirname(dirname(env.TMPDIR)), "flaky-seen");
+  const seen = join(dirname(dirname(homedir())), "flaky-seen");
   if (existsSync(seen)) return;
   writeFileSync(seen, "");
   throw new Error("first run only");
