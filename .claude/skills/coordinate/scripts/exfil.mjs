@@ -3,9 +3,11 @@
 // Only the closing issue's body, from a trusted author and editor, can allow one: `Allows: secret <name or path>`.
 // pr-rules.mjs runs it from main. It reads the pull request as data and runs none of it. Names built at run time,
 // non-secret `$VAR` shell names and binary non-code files are not seen: the security review is the check for those.
-// exfil-guarded.mjs holds the `encoded` and pipeline families (#1470), and exfil() joins them with this one.
+// exfil-guarded.mjs holds the `encoded` and pipeline families (#1470), exfil-hosts.mjs the `host` family (#1482), and
+// exfil() joins them with this one.
 import { repoTrust, verifiedText } from "../../ask/scripts/github-records.mjs";
 import { guarded } from "./exfil-guarded.mjs";
+import { covers, hostFindings } from "./exfil-hosts.mjs";
 import { localMergeBase } from "./lane-evidence.mjs";
 import { checkoutRoot, git } from "./pr-size-trust.mjs";
 
@@ -16,8 +18,8 @@ const IGNORE_FILE = /(?:^|\/)\.(?:git|docker|npm|prettier|eslint)ignore$/;
 export const C_LIKE = /\.(?:[cm]?[jt]sx?|mdx|vue|svelte|astro|go)$/i;
 const CODE = /(?:\.(?:[cm]?[jt]sx?|mdx|vue|svelte|astro|go|py|rb|sh|bash|zsh|ps1|ya?ml|toml)|(?:^|\/)Dockerfile)$/i;
 // What main reads only here proves nothing about what the app reads.
-const NOT_BASE = /^cli\/test\/|(?:^|\/)(?:fixtures|__fixtures__)\/|\.test\.[^/]*$|_test\.go$/;
-const LOCAL_ONLY = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_NO_REPLACE_OBJECTS: "1" };
+export const NOT_BASE = /^cli\/test\/|(?:^|\/)(?:fixtures|__fixtures__)\/|\.test\.[^/]*$|_test\.go$/;
+export const LOCAL_ONLY = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_NO_REPLACE_OBJECTS: "1" };
 
 const SENSITIVE = /TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL|AUTH/i;
 // Space and comments, which may sit between the parts of a read.
@@ -337,7 +339,7 @@ export function allowLines(body, family = "secret") {
       if (mark?.[1].startsWith(fence) && !mark[2].trim()) fence = null;
     } else if (mark) fence = mark[1];
     else {
-      const [, named, thing] = /^Allows: (secret|encoded|ci) (\S(?:.*\S)?)[ \t]*$/.exec(line) ?? [];
+      const [, named, thing] = /^Allows: (secret|encoded|ci|host) (\S(?:.*\S)?)[ \t]*$/.exec(line) ?? [];
       if (named === family) allows.add(thing);
     }
   }
@@ -356,7 +358,7 @@ function issueAllows(repo, number, gh) {
   }
   if (record.number !== Number(number) || record.pull_request) return null;
   const body = verifiedText(record, repoTrust(repo, gh, checkoutRoot())) ? record.body : "";
-  return Object.fromEntries(["secret", "encoded", "ci"].map((family) => [family, allowLines(body, family)]));
+  return Object.fromEntries(["secret", "encoded", "ci", "host"].map((family) => [family, allowLines(body, family)]));
 }
 
 /**
@@ -368,7 +370,7 @@ function issueAllows(repo, number, gh) {
 export function exfil({ repo, files, base, head, closes, gh }) {
   const problems = [];
   const secrets = findings(files, () => baseNames(base, head)).map((f) => ({ ...f, family: "secret", allow: f.thing }));
-  const all = [...secrets, ...guarded(files)];
+  const all = [...secrets, ...guarded(files), ...hostFindings(files, base, head)];
   let allows = {};
   if (all.length && closes) {
     const read = issueAllows(repo, closes, gh);
@@ -378,7 +380,8 @@ export function exfil({ repo, files, base, head, closes, gh }) {
   const allowed = new Set();
   const where = (f) => (f.line ? `${f.file}:${f.line}` : f.file);
   for (const f of all) {
-    if (allows[f.family]?.has(f.allow)) allowed.add(`allowed ${where(f)} ${f.family} by issue #${closes}`);
+    const named = f.family === "host" ? [...(allows.host ?? [])].some((name) => covers(name, f.host, f.dynamic)) : allows[f.family]?.has(f.allow);
+    if (named) allowed.add(`allowed ${where(f)} ${f.family} by issue #${closes}`);
     else problems.push(`${where(f)}: ${f.family}: ${f.thing}`);
   }
   return { problems, allowed: [...allowed], risky: all.map((f) => `${where(f)} ${f.family}`) };
