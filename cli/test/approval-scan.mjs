@@ -179,26 +179,41 @@ export const ALLOWED = [
   [".agents/skills/pr-review/SKILL.md", "which waits for the person at every level (rule 16)", "real data and production: always-stop"],
   ["guide/cheat-sheet.md", "**Always waits for a person, whatever the dial:**", "the always-stop list itself"],
   ["guide/principles.md", "a short list always waits for a person: production, secrets, real data and money.", "the always-stop list itself"],
-  // #1335: the owner's split. These three ask at every level, Full included. The scan has no other route for them.
-  [".agents/skills/secrets/providers/sentry.md", "ask before installing the CLI", "installing the Sentry CLI: always-stop, by the owner's decision (#1335)"],
-  [".agents/skills/secrets/setup/README.md", "**Ask before installing any agent tool**", "installing an agent tool: always-stop, by the owner's decision (#1335)"],
-  [".agents/skills/stack-tanstack-start/references/cloudflare-agent-setup.md", "Ask before you edit a file outside the repo.", "editing a file outside the repo: always-stop, by the owner's decision (#1335)"],
   ["stacks/tanstack-start-addons/database-supabase/ADDON.md", "otherwise stop and ask the person, because moving real data", "migrating real data: always-stop"],
 ];
-/** Every unconditional ask in these files that no ALLOWED entry names, and the entries that were used. */
+/**
+ * #1417 (decision 1417-1): the owner's always-stop route. The owner kept these three asks always-stop on #1335
+ * (7360703541): they ask at every level, Full included, and cite the always-stop list. They pass by this route, never by
+ * ALLOWED, and only while their own line cites the list and names the owner's decision. Each is one sentence, found by
+ * its words in its own file, so copying the citation lets no other ask through.
+ */
+export const ALWAYS_STOP = [
+  [".agents/skills/secrets/setup/README.md", "**Ask before installing any agent tool**", "installing an agent tool"],
+  [".agents/skills/secrets/providers/sentry.md", "ask before installing the CLI", "installing the Sentry CLI"],
+  [".agents/skills/stack-tanstack-start/references/cloudflare-agent-setup.md", "Ask before you edit a file outside the repo.", "editing a file outside the repo"],
+];
+const CITES_LIST = "the always-stop list in `AGENTS.md`";
+const NAMES_DECISION = /\bthe owner's decision on #1335\b/;
+/** The ALWAYS_STOP entry that sentence `s` of this file's `line` passes by, if any. */
+export const alwaysStop = (file, line, s) => ALWAYS_STOP.find(([f, words]) => f === file && s.includes(words) &&
+  line.includes(CITES_LIST) && NAMES_DECISION.test(line));
+/** Every unconditional ask in this file's text that no ALLOWED or ALWAYS_STOP entry names. Adds to `found` and `used`. */
+export const scanText = (file, text, found = [], used = new Set()) => {
+  text.split("\n").forEach((line, i) => {
+    for (const s of unconditionalAsks(line)) {
+      // #159 round 4 nice 2: a named exception is one sentence, found by its words, so it can't hide a second ask on its line.
+      const allowed = ALLOWED.find(([f, words]) => f === file && s.includes(words)) ?? alwaysStop(file, line, s);
+      if (allowed) used.add(allowed);
+      else found.push(`${file}:${i + 1}: ${s.slice(0, 120)}`);
+    }
+  });
+  return { found, used };
+};
+/** Every unconditional ask in these files that no ALLOWED or ALWAYS_STOP entry names, and the entries that were used. */
 export const scan = (files) => {
   const found = [];
   const used = new Set();
-  for (const file of files) {
-    read(file).split("\n").forEach((line, i) => {
-      for (const s of unconditionalAsks(line)) {
-        // #159 round 4 nice 2: a named exception is one sentence, found by its words, so it can't hide a second ask on its line.
-        const allowed = ALLOWED.find(([f, words]) => f === file && s.includes(words));
-        if (allowed) used.add(allowed);
-        else found.push(`${file}:${i + 1}: ${s.slice(0, 120)}`);
-      }
-    });
-  }
+  for (const file of files) scanText(file, read(file), found, used);
   return { found, used };
 };
 export const mdFiles = (dir) => readdirSync(fileURLToPath(new URL(`../../${dir}`, import.meta.url)), { recursive: true }).filter((f) => f.endsWith(".md")).map((f) => `${dir}/${f.replaceAll("\\", "/")}`);
