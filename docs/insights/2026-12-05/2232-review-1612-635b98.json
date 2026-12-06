@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-05T22:32:55.816Z",
+  "issue": null,
+  "pr": 1612,
+  "sha": "9ffa5d4d3d1c7bf7572570d9e29477c4e85c5cb4",
+  "job": null,
+  "tool": "claude",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "changes",
+  "must": 1,
+  "nice": 3,
+  "categories": [
+    "tests",
+    "bugs"
+  ],
+  "model_from": "brief"
+}

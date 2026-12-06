@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-06T00:53:45.854Z",
+  "issue": null,
+  "pr": 1612,
+  "sha": "9ab5839504c8310eb17501c1786e9a6fad106fdd",
+  "job": "carry-review",
+  "tool": "claude",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 2,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 0,
+  "model_from": "brief"
+}
