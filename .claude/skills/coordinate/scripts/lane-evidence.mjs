@@ -115,6 +115,14 @@ function firstBytes(blob) {
   return r.stdout.toString("latin1");
 }
 
+const extension = (path) => /\.([^./]+)$/.exec(path)?.[1].toLowerCase();
+
+/** True when the blob starts with its media extension's own signature (#1511); throws when it can't be read. */
+function signed(path, blob) {
+  const signature = SIGNATURES.get(extension(path));
+  return Boolean(signature) && firstBytes(blob).startsWith(signature);
+}
+
 /** What local Git shows about the file a pull request adds at `head`. Binary evidence is NUL bytes in its blob, or a
  * `binary` attribute at the merge base, never at the head (#1480). With it, "binary", the one answer pr-rules.mjs
  * passes, is for a media file that starts with its own extension's signature, and every other file is "risky" (#1511).
@@ -129,14 +137,15 @@ export function addedEvidence(path, { base, head }) {
       binary = Boolean(from) && attributed([path], from, "binary").has(path);
     }
     if (!binary) return localGit(["cat-file", "-s", blob]).trim() === "0" ? "empty" : null;
-    const signature = SIGNATURES.get(/\.([^./]+)$/.exec(path)?.[1].toLowerCase());
-    return signature && firstBytes(blob).startsWith(signature) ? "binary" : "risky";
+    return signed(path, blob) ? "binary" : "risky";
   } catch {
     return null; // A blob or tree that can't be read proves nothing.
   }
 }
 
-/** The reason an unread zero-count change is risky,or null when the local evidence permits an exemption. */
+/** The reason an unread zero-count change fails, "risky" for one that goes to the risky lane, or null when the local
+ * evidence permits an exemption. Binary evidence excuses a modified media file only when its new blob starts with its
+ * own signature, as for an added one (#1540): else a later change could swap a real image for a script Node runs. */
 export function unreadReason(file, { from, head, crossesProse }) {
   const { filename, previous_filename: was, status, sha, binary } = file;
   const previous = status === "renamed" ? was : filename;
@@ -151,7 +160,10 @@ export function unreadReason(file, { from, head, crossesProse }) {
     if (current !== sha) return NO_BLOB;
     const prior = status === "added" ? undefined : regularBlob(from, previous);
     if (!crossesProse && current === prior) return null;
-    if (binary && (prior || status === "added") && gitBinaries(prior ? [prior, current] : [current])) return null;
+    if (binary && (prior || status === "added") && gitBinaries(prior ? [prior, current] : [current])) {
+      const media = status !== "renamed" && SIGNATURES.has(extension(filename));
+      return !media || signed(filename, current) ? null : "risky";
+    }
     return crossesProse ? CROSS_SCAN : NO_BLOB;
   } catch {
     return NO_BLOB; // Unreadable trees or blobs are missing evidence.
