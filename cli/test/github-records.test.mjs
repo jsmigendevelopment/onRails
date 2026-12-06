@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { fakeGh, put, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { JOB, ME, ME_ID, OLD, records, run, setup } from "./insights-land-fakes.mjs";
 import { toLine } from "../src/insights-record.mjs";
+import { guardCheckout, onMain } from "./full-row-fakes.mjs";
 
 const script = (path) => fileURLToPath(new URL(`../../.agents/skills/${path}`, import.meta.url));
 const SHA = "c".repeat(40);
@@ -28,12 +29,14 @@ function gate(name, args, api, stack) {
   const created = spawnSync("git", ["init", "-q"], { cwd, encoding: "utf8", env: safeEnv() });
   assert.equal(created.status, 0, created.stderr);
   if (stack) put(cwd, "docs/stack.md", stack);
+  const guard = stack ? guardCheckout() : null; // main's commit, with the person's row naming Full (#1607)
   const gh = fakeGh(tmp(), {
-    [API]: { owner: USER },
+    ...(guard && onMain(API, guard.sha)),
+    [API]: { owner: USER, default_branch: "main" },
     [`${API}/collaborators/owner/permission`]: { permission: "admin" },
     ...api,
   }, { HOME: cwd, USERPROFILE: cwd, ONRAILS_TRUSTED_ACCOUNTS: "", REPO });
-  return spawnSync(process.execPath, [script(`coordinate/scripts/${name}.mjs`), ...args], { cwd, env: gh.env, encoding: "utf8" });
+  return spawnSync(process.execPath, [guard ? join(dirname(guard.script), `${name}.mjs`) : script(`coordinate/scripts/${name}.mjs`), ...args], { cwd, env: gh.env, encoding: "utf8" });
 }
 
 test("#968: own-branch accepts only claims whose edits are trusted", unixOnly, () => {

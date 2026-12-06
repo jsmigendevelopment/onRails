@@ -2,7 +2,7 @@
 // the checkout its script sits in. These fakes give a test that runs the guard against a fake gh such a commit: a
 // checkout with a copy of the coordinate scripts, and a commit object (on no branch) holding docs/stack.md and the rows.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./child.mjs";
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { copyGitHubTrust, safeEnv, tmp } from "./helpers.mjs";

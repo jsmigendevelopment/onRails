@@ -124,7 +124,7 @@ test("AC-1452-5: WHEN the gate reads a claim THEN its pass line names the claime
 
 test("AC-1452-5: WHEN the agent-file guard reads a verdict THEN its line names the login, not the header's name", () => {
   const say = (verdict, login) => ({ body: `Coordinator A\nWeakening review: ${verdict} @ ${HEAD}`, user: { login } });
-  const at = { changed: ["AGENTS.md"], stack: "- **Level:** full", head: HEAD, trusted: new Set(["builder", "keeper"]) };
+  const at = { changed: ["AGENTS.md"], stack: "- **Level:** full", personRow: { ok: true, id: "1" }, head: HEAD, trusted: new Set(["builder", "keeper"]) };
   assert.equal(decide({ ...at, comments: [say("pass", "builder"), say("pass", "stranger")] }).why, `the weakening review passed at ${HEAD}, by builder`);
   assert.ok(decide({ ...at, comments: [say("pass", "builder"), say("fail", "keeper")] }).why.startsWith(`The weakening review failed at ${HEAD}, by keeper.`));
   assert.match(decide({ ...at, withheld: [say("pass", "keeper")] }).why, new RegExp(`edited verdict at ${HEAD} from keeper\\.`));

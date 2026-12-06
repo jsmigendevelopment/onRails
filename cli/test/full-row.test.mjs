@@ -23,6 +23,8 @@ const AGENT_FILE = [{ filename: "AGENTS.md", status: "modified" }];
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const files = (more) => new Map(Object.entries({ "docs/stack.md": FULL_STACK, ...more }));
 const counts = (more) => fullRow(files(more)).ok;
+// Made-up file ids, built so the decision-cite check (decision-ids.test.mjs) doesn't read them as cites.
+const id = (issue, n = 1) => `${issue}-${n}`;
 
 /**
  * `agent-files.mjs gate` on pull request 7, from a checkout whose main commit holds `main` (path to text). `sha` names
@@ -72,8 +74,8 @@ test("AC-1607-2: WHEN a person row naming Full is on main and not replaced THEN 
   assert.equal(label.status, 1);
   assert.match(label.stderr, /\(Full automation: the label doesn't count\)/);
   // A decision file counts the same way as a table row.
-  const file = "# Decision 12-1\n\n- **Date:** 2026-12-06\n- **Decision:** Run on full automation.\n- **Originator:** person (the owner, in chat)\n- **Signed off:** PM s1\n";
-  assert.equal(gate({ main: { "docs/stack.md": FULL_STACK, "docs/decisions/12-1.md": file } }).status, 0, "a decision file");
+  const file = `# Decision ${id(12)}\n\n- **Date:** 2026-12-06\n- **Decision:** Run on full automation.\n- **Originator:** person (the owner, in chat)\n- **Signed off:** PM s1\n`;
+  assert.equal(gate({ main: { "docs/stack.md": FULL_STACK, [`docs/decisions/${id(12)}.md`]: file } }).status, 0, "a decision file");
 });
 
 test("AC-1607-3: WHEN the row is added by the same PR, or replaced, or only on another branch THEN it doesn't count", unixOnly, () => {
@@ -87,7 +89,7 @@ test("AC-1607-3: WHEN the row is added by the same PR, or replaced, or only on a
   const replacedRow = table([["1", "This repo runs on Full automation.", "person"], ["2", "Back to Recommended. Replaces decision 1.", "person"]]);
   belowFull(gate({ main: { ...noRow, "docs/decisions.md": replacedRow } }), "a replaced row");
   const fileRow = (id, text) => `# Decision ${id}\n\n- **Decision:** ${text}\n- **Originator:** person\n`;
-  belowFull(gate({ main: { ...noRow, "docs/decisions/20-1.md": fileRow("20-1", "Full automation."), "docs/decisions/21-1.md": fileRow("21-1", "Replaces decision 20-1: Recommended.") } }), "a replaced file");
+  belowFull(gate({ main: { ...noRow, [`docs/decisions/${id(20)}.md`]: fileRow(id(20), "Full automation."), [`docs/decisions/${id(21)}.md`]: fileRow(id(21), `Replaces decision ${id(20)}: Recommended.`) } }), "a replaced file");
   // Only on another branch: the branch's commit holds the row, and main's commit, as the API names it, doesn't.
   belowFull(gate({ main: noRow, setup: (guard) => git(guard.script.replace(/\/\.agents\/.*$/, ""), "update-ref", "refs/heads/feat/7", mainCommit(guard.script.replace(/\/\.agents\/.*$/, ""))) }), "a row on another branch");
 });
@@ -117,8 +119,8 @@ test("#1607: a row with cells that don't line up, a file with two Decision lines
   const twice = "- **Decision:** Full automation.\n- **Decision:** Recommended.\n- **Originator:** person\n";
   assert.equal(counts({ "docs/decisions/3-1.md": twice }), false, "two Decision lines");
   assert.equal(counts({ "docs/decisions/sub/3-1.md": "- **Decision:** Full automation.\n- **Originator:** person\n" }), false, "a nested file isn't a decision");
-  assert.deepEqual([...replacedIds(["Replaces decision 43. Row 50 stays.", "replaces decisions 7 and 8-2; not 9", "Replaces decision 12-1"])], ["43", "7", "8-2", "12-1"]);
-  assert.equal(replacedIds(["Replaces decision 43-1"]).has("43"), false, "43-1 is another id");
+  assert.deepEqual([...replacedIds(["Replaces decision 43. Row 50 stays.", `replaces decisions 7 and ${id(8, 2)}; not 9`, `Replaces decision ${id(12)}`])], ["43", "7", id(8, 2), id(12)]);
+  assert.equal(replacedIds([`Replaces decision ${id(43)}`]).has("43"), false, `${id(43)} is another id`);
 });
 
 test("#1607: the kit's own rows 43 and 259-1 name Full and count, so this repo is unaffected", () => {

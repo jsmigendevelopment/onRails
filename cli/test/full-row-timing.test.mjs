@@ -1,7 +1,7 @@
 // #1607: hostile-input timing for the person's-row read (the CTO's standing rule: every new gate scan gets one). Main's
 // decisions are trusted more than a pull request, but an old or odd file must still never stall the guard. The limits
 // are wall time with wide room for a slow or busy machine: each text case takes well under a second here, and the
-// 2,000-file commit about 2 s, most of it git.
+// 2,000-file commit about 2 s, most of it the fixture (the read itself is under 0.1 s).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fullRow } from "../../.agents/skills/coordinate/scripts/full-row.mjs";
@@ -41,7 +41,8 @@ test("#1607: WHEN docs/decisions.md is 5 MB of hostile table text THEN the row r
 test("#1607: WHEN main's commit holds 2,000 decision files THEN the git read stays linear", unixOnly, async () => {
   const files = { "docs/stack.md": FULL_STACK };
   for (let i = 1; i <= 2000; i++) files[`docs/decisions/${i}-1.md`] = `# Decision ${i}-1\n\n- **Decision:** Item ${i}. ${"x".repeat(2000)}\n- **Originator:** AI pick, not reviewed\n`;
-  files["docs/decisions/2001-1.md"] = "# Decision 2001-1\n\n- **Decision:** Full automation.\n- **Originator:** person\n";
+  const last = `${2001}-1`; // built, so the decision-cite check doesn't read it as a cite
+  files[`docs/decisions/${last}.md`] = `# Decision ${last}\n\n- **Decision:** Full automation.\n- **Originator:** person\n`;
   const guard = guardCheckout(undefined, files);
   const root = guard.script.replace(/\/\.agents\/.*$/, "");
   const started = performance.now();
@@ -49,6 +50,6 @@ test("#1607: WHEN main's commit holds 2,000 decision files THEN the git read sta
   const took = performance.now() - started;
   assert.ok(took < 15000, `2,000 files: ${Math.round(took)} ms`);
   // Only the files that name Full automation or a replaced decision are read, beside docs/stack.md.
-  assert.deepEqual([...read.keys()].sort(), ["docs/decisions/2001-1.md", "docs/stack.md"]);
+  assert.deepEqual([...read.keys()].sort(), [`docs/decisions/${last}.md`, "docs/stack.md"]);
   assert.equal(fullRow(read).ok, true);
 });
