@@ -446,6 +446,54 @@ test("AC-1470-4: WHEN the issue has Allows: encoded or Allows: ci <path> THEN on
   assert.deepEqual([...allowLines("Allows: ci a.yml\nAllows: secret C")], ["C"]);
 });
 
+// #1472: an agent settings file can wire up hooks and commands, so it counts under `ci` like the hooks themselves.
+const SETTINGS = [".claude/settings.json", ".claude/settings.local.json", ".codex/hooks.json"];
+const settingsChanges = (path) => [
+  entry(path, ["+{", '+  "hooks": {}', "+}"], { status: "added" }),
+  entry(path, [" {", '-  "permissions": {}', '+  "hooks": { "Stop": [] }', " }"]),
+  entry(path, ["-{", "-}"], { status: "removed" }),
+];
+
+test("AC-1472-1: WHEN a PR changes .claude/settings.json and the issue has no Allows: ci line THEN the check fails, naming the path", unixOnly, () => {
+  const r = gate([entry(".claude/settings.json", [" {", '+  "hooks": { "Stop": [] },', '   "permissions": {}', " }"])]);
+  fails(r);
+  assert.deepEqual(families(r), [".claude/settings.json ci .claude/settings.json"]);
+  assert.match(r.stdout, /^Lane: risky\b/m);
+  // Each settings file, added, changed or deleted, with or without an allow-line for another path.
+  for (const path of SETTINGS) {
+    for (const file of settingsChanges(path)) assert.deepEqual(caught([file]), [`${path} ci ${path}`], `${path} ${file[4]}`);
+    fails(gate([settingsChanges(path)[1]], { body: "Allows: ci .claude/settings.other.json" }));
+  }
+  assert.deepEqual(caught([[".claude/settings.local.json", 0, 0, "", "modified"]]), [".claude/settings.local.json ci .claude/settings.local.json"], "no patch is needed");
+  // Files beside them that no agent reads as settings stay out.
+  assert.deepEqual(caught([entry(".claude/settings.json.md", [" x", "+y"]), entry("docs/claude-settings.json", [" x", "+y"]), entry(".claude/skills/a/settings.md", [" x", "+y"])]), []);
+});
+
+test("AC-1472-2: WHEN the issue has Allows: ci .claude/settings.json THEN the finding passes, printed as an allowed finding", unixOnly, () => {
+  const change = [entry(".claude/settings.json", [" {", '+  "hooks": { "Stop": [] },', '   "permissions": {}', " }"])];
+  const r = gate(change, { body: "Goal.\n\nAllows: ci .claude/settings.json\n" });
+  passes(r);
+  assert.match(r.stdout, /^allowed \.claude\/settings\.json ci by issue #5$/m);
+  assert.match(r.stdout, /^Lane: risky\b/m);
+  for (const body of ["Allows: encoded .claude/settings.json", "Allows: secret .claude/settings.json", "Allows: ci .claude", "Allows: ci .claude/settings.local.json"]) {
+    const r2 = gate(change, { body });
+    assert.equal(r2.status, 1, body);
+  }
+  passes(gate([settingsChanges(".claude/settings.local.json")[0]], { body: "Allows: ci .claude/settings.local.json" }));
+  passes(gate([settingsChanges(".codex/hooks.json")[1]], { body: "Allows: ci .codex/hooks.json" }));
+});
+
+test("AC-1472-3: WHEN a PR renames a file into .claude/settings.json THEN the check fails", unixOnly, () => {
+  const renamed = entry(".claude/settings.json", [" {", '+  "hooks": {}', " }"], { previous: "docs/settings-example.json" });
+  const r = gate([renamed], { body: "Allows: ci docs/settings-example.json" });
+  fails(r);
+  assert.deepEqual(families(r), [".claude/settings.json ci .claude/settings.json"]);
+  // A pure rename, with no patch, counts too.
+  assert.deepEqual(caught([[".claude/settings.json", 0, 0, "docs/settings-example.json", "renamed"]]), [".claude/settings.json ci .claude/settings.json"]);
+  // Renamed away, the old name still counts.
+  assert.deepEqual(caught([["docs/old-settings.json", 0, 0, ".claude/settings.json", "renamed"]]), [".claude/settings.json ci .claude/settings.json"]);
+});
+
 test("AC-1470-5: WHEN the skills are synced THEN the copies match and each holds the encoded and ci rules", async () => {
   const text = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
   const SCRIPTS_AT = ".agents/skills/coordinate/scripts";
