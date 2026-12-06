@@ -304,10 +304,11 @@ export function findings(files, known) {
 const RUN = /[A-Za-z0-9+/_-]{200,}/g;
 const ESCAPES = /(?:\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}))+/g;
 const SCRIPT_LANG = /\.(?:py|rb|sh|bash|zsh)$/i;
+const PY_RUNS = /(?<![\w$])(?:eval|exec\s*\()/g; // suspicious-code-allow dynamic-exec: #1470 rule regex, matched against patch text, never run https://github.com/jsmigendevelopment/onRails/issues/1470#issuecomment-7448994683
 // Code that runs a string, read with comments and strings blanked, then the names a string can hide.
 const RUNS_TEXT = [
-  [/(?<![\w$])eval(?![\w$])/g, "eval"],
-  [/(?<![\w$])Function(?![\w$])|\.\s*constructor\s*\(/g, "Function"],
+  [/(?<![\w$])eval(?![\w$])/g, "eval"], // suspicious-code-allow dynamic-exec: #1470 rule regex, matched against patch text, never run https://github.com/jsmigendevelopment/onRails/issues/1470#issuecomment-7448994683
+  [/(?<![\w$])Function(?![\w$])|\.\s*constructor\s*\(/g, "Function"], // suspicious-code-allow dynamic-exec: #1470 rule regex, matched against patch text, never run https://github.com/jsmigendevelopment/onRails/issues/1470#issuecomment-7448994683
   [/\b(?:runInThisContext|runInNewContext|runInContext|compileFunction)\b|\bnew\s+(?:[\w$]+\s*\.\s*)?Script\s*\(/g, "vm"],
 ];
 const BY_NAME = /\[\s*(["'`])(eval|Function|constructor)\1\s*\]|(["'`])(?:node:)?vm\3/g;
@@ -393,7 +394,7 @@ export function guarded(files) {
       for (const m of text.matchAll(RUN)) if (/[A-Za-z0-9]/.test(m[0])) hit(m.index, m[0].length, /^[\da-f]+$/i.test(m[0]) ? "hex run" : "base64 run");
       for (const m of text.matchAll(ESCAPES)) if (m[0].length >= 200) hit(m.index, m[0].length, "hex run");
       if (SCRIPT_LANG.test(filename)) {
-        const script = /\.py$/i.test(filename) ? /(?<![\w$])(?:eval|exec\s*\()/g : /(?<![\w$])eval(?![\w$])/g;
+        const script = /\.py$/i.test(filename) ? PY_RUNS : RUNS_TEXT[0][0];
         for (const m of text.replace(/^[ \t]*#.*$/gm, "").matchAll(script)) hit(m.index, m[0].length, "eval");
       }
       if (!C_LIKE.test(filename)) continue;
@@ -403,7 +404,7 @@ export function guarded(files) {
       }
       // Only a bracket in code, or a module name, counts: the same text inside a string is data.
       for (const m of bare.matchAll(BY_NAME)) {
-        if (m[2] ? plain[m.index] === "[" : SPECIFIER.test(tail(plain, m.index))) hit(m.index, m[0].length, m[2] === "eval" ? "eval" : m[2] ? "Function" : "vm");
+        if (m[2] ? plain[m.index] === "[" : SPECIFIER.test(tail(plain, m.index))) hit(m.index, m[0].length, m[2] === "constructor" ? "Function" : m[2] ?? "vm");
       }
       for (const m of plain.matchAll(LOAD)) {
         const end = m.index + m[0].length, spec = argument(bare, plain, end);
