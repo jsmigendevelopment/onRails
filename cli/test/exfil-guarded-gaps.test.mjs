@@ -16,13 +16,21 @@ const bytes = (n) => Buffer.from(Array.from({ length: n }, (_, i) => (i * 53 + 7
 const hex = (n, seed = 1) => Array.from({ length: n }, (_, i) => ((i * 7 + seed * 13) % 16).toString(16)).join("");
 
 test("AC-1626-1: WHEN a PR adds an optional-chained require, require.call or .apply, or an optional-chained constructor call THEN it fails encoded", () => {
-  const forms = {
-    "const m = require?.(name)": "computed import", "const m = require.call(null, name)": "computed import", // suspicious-code-allow dynamic-exec: #1626 threat-list samples, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1470#issuecomment-7448994683
-    "const m = require.apply(null, [name])": "computed import", "const m = require?.call(null, name)": "computed import", // suspicious-code-allow dynamic-exec: #1626 threat-list samples, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1470#issuecomment-7448994683
-    "const r = require.bind(null)": "computed import", "f.constructor?.(s)()": "Function", "f.constructor.call(null, s)()": "Function",
-    'require?.("node:vm")': "vm",
-  };
-  for (const [line, thing] of Object.entries(forms)) assert.deepEqual(js(line), [`src/a.ts:2 encoded ${thing}`], line);
+  const loads = [
+    "const m = require?.(name)", // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1626#issuecomment-7453646021
+    "const m = require.call(null, name)", // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1626#issuecomment-7453646021
+    "const m = require.apply(null, [name])", // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1626#issuecomment-7453646021
+    "const m = require?.call(null, name)",
+    "const r = require.bind(null)",
+  ];
+  for (const line of loads) assert.deepEqual(js(line), ["src/a.ts:2 encoded computed import"], line);
+  const constructors = [
+    "f.constructor?.(s)()",
+    "f.constructor.call(null, s)()",
+  ];
+  for (const line of constructors) assert.deepEqual(js(line), ["src/a.ts:2 encoded Function"], line);
+  const vm = 'require?.("node:vm")';
+  assert.deepEqual(js(vm), ["src/a.ts:2 encoded vm"]);
   assert.deepEqual(js('const fs = require?.("node:fs")', "const n = x.constructor.name", "class A { constructor(a) {} }"), []);
 });
 
@@ -59,7 +67,8 @@ test("AC-1626-4: WHEN a PR adds eval to an extensionless file starting #! with a
   // Line 1 isn't shown: it can't be shown not to be a shell script, so it fails closed (Q2).
   assert.deepEqual(caught(file("bin/run", [run], { first: ["set -e"], at: 20 })), ["bin/run:21 encoded eval"]);
   // A `#!` for another language reads with that language's rules (Q1).
-  assert.deepEqual(caught(file("bin/run", ["#!/usr/bin/env node", "eval(s)"])), ["bin/run:2 encoded eval"]); // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1470#issuecomment-7448994683
+  const nodeRun = "eval(s)"; // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1626#issuecomment-7453646021
+  assert.deepEqual(caught(file("bin/run", ["#!/usr/bin/env node", nodeRun])), ["bin/run:2 encoded eval"]);
   assert.deepEqual(caught(file("bin/run", ["#!/usr/bin/python3", "__import__(n)"])), ["bin/run:2 encoded computed import"]);
   // A file whose line 1 is shown and isn't a `#!` line is not a script, and dotfiles and named files keep their rules.
   assert.deepEqual(caught(file("Makefile", ["all:", "\t$(eval X := 1)"])), []);
@@ -69,17 +78,46 @@ test("AC-1626-4: WHEN a PR adds eval to an extensionless file starting #! with a
 
 test("AC-1626-5: WHEN a PR adds eval or a computed import() inside an .html file's <script> THEN it fails encoded", () => {
   const page = (...lines) => caught(file("web/index.html", lines, { first: ["<!doctype html>"] }));
-  assert.deepEqual(page("<script>eval(s)</script>"), ["web/index.html:2 encoded eval"]); // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1470#issuecomment-7448994683
-  assert.deepEqual(page('<script type="module">', "  await import(name)", "</script>"), ["web/index.html:3 encoded computed import"]);
-  assert.deepEqual(page("<p>Don't</p><script>eval(s)</script>"), ["web/index.html:2 encoded eval"], "an apostrophe outside can't hide it"); // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1470#issuecomment-7448994683
-  assert.deepEqual(page("  eval(s)", "</script>"), ["web/index.html:2 encoded eval"], "a hunk that opens inside a script"); // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1470#issuecomment-7448994683
-  assert.deepEqual(page("<p>Use eval with care. A Function key.</p>", '<script src="./app.js"></script>', "<script>import('./x.mjs')</script>"), []);
+  const inline = "<script>eval(s)</script>"; // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1626#issuecomment-7453646021
+  assert.deepEqual(page(inline), ["web/index.html:2 encoded eval"]);
+  const module = "  await import(name)";
+  assert.deepEqual(page('<script type="module">', module, "</script>"), ["web/index.html:3 encoded computed import"]);
+  const afterProse = "<p>Don't</p><script>eval(s)</script>"; // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1626#issuecomment-7453646021
+  assert.deepEqual(page(afterProse), ["web/index.html:2 encoded eval"], "an apostrophe outside can't hide it");
+  const insideOnly = "  eval(s)"; // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1626#issuecomment-7453646021
+  assert.deepEqual(page(insideOnly, "</script>"), ["web/index.html:2 encoded eval"], "a hunk that opens inside a script");
+  assert.deepEqual(page('<script src="./app.js"></script>', "<script>import('./x.mjs')</script>"), []);
+  // The CTO's ruling (#1626, comment 7453646021): an .html hunk is also read whole, so prose that names eval or Function
+  // fails too, and takes `Allows: encoded <path>`.
+  assert.deepEqual(page("<p>Use eval with care. A Function key.</p>"), ["web/index.html:2 encoded eval", "web/index.html:2 encoded Function"]);
+});
+
+test("AC-1626-5: WHEN a <script> tag sits in a JS string and the real tag isn't in the hunk THEN eval or import() still fails", () => {
+  // C's probes (PR #1629): an .html hunk at line 40 with plain context lines.
+  const at40 = (...lines) => caught(file("web/a.html", lines, { first: ["<div>", "<p>x</p>", "<span>y</span>"], at: 40 }));
+  const doubleQuoted = 'const t = "<script>"; eval(s)'; // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1626#issuecomment-7453646021
+  assert.deepEqual(at40(doubleQuoted), ["web/a.html:43 encoded eval"]);
+  const singleQuoted = "var t = '<script >'; eval(s)"; // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1626#issuecomment-7453646021
+  assert.deepEqual(at40(singleQuoted), ["web/a.html:43 encoded eval"]);
+  const backtick = "const t = `<script>`;";
+  const load = "await import(name)";
+  assert.deepEqual(at40(backtick, load, "`"), ["web/a.html:44 encoded computed import"]);
+  const bare = "eval(s)"; // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1626#issuecomment-7453646021
+  assert.deepEqual(at40(bare), ["web/a.html:43 encoded eval"], "the control");
+  assert.deepEqual(caught(file("web/a.html", [doubleQuoted], { first: ["<div>", "<p>x</p>", "<script>"], at: 40 })), ["web/a.html:43 encoded eval"], "the real tag shown");
+  // Both readings at once: a fake tag in a template, then prose with one backtick before the next script. The whole hunk
+  // and a guessed start each miss it; the hunk's scripts read from either start find it.
+  const later = "eval(s)"; // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1626#issuecomment-7453646021
+  assert.deepEqual(at40("x = `<script>`;", "</script>", "<p>a ` b</p>", "<script>", later, "y = `q`;"), ["web/a.html:47 encoded eval"]);
 });
 
 test("AC-1626-5: WHEN a PR adds a Worker of a data: URL THEN it fails encoded", () => {
-  for (const line of ['new Worker("data:text/javascript,postMessage(1)")', "new SharedWorker(`data:text/javascript,${s}`)", "new Worker(URL.createObjectURL(blob))"]) { // suspicious-code-allow dynamic-exec: #1626 threat-list samples, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1470#issuecomment-7448994683
-    assert.deepEqual(js(line), ["src/a.ts:2 encoded computed import"], line);
-  }
+  const workers = [
+    'new Worker("data:text/javascript,postMessage(1)")', // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1626#issuecomment-7453646021
+    "new SharedWorker(`data:text/javascript,${s}`)", // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1626#issuecomment-7453646021
+    "new Worker(URL.createObjectURL(blob))",
+  ];
+  for (const line of workers) assert.deepEqual(js(line), ["src/a.ts:2 encoded computed import"], line);
   assert.deepEqual(js('new Worker("./w.js")', 'new Worker(new URL("./w.js", import.meta.url), { type: "module" })'), []);
 });
 
@@ -126,11 +164,13 @@ const fill = (unit, size) => unit.repeat(Math.ceil(size / unit.length));
 const lines = (unit, size) => fill(`${unit}\n`, size).split("\n").filter(Boolean);
 const added = (path, rows) => [{ filename: path, status: "added", patch: `@@ -0,0 +1,${rows.length} @@\n${rows.map((r) => `+${r}`).join("\n")}` }];
 // Each scan #1626 adds or widens, on its worst case. A linear scan grows about 4x from 400 KB to 1.6 MB.
+const LOADERS = "require?.(new Worker("; // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1626#issuecomment-7453646021
+const HANDED = "require.call;x.constructor?.y";
 const HOSTILE = {
   "unclosed \\u{ escapes": (n) => added("src/a.ts", [fill("\\u{fff", n)]),
   "one run of octal escapes": (n) => added("src/a.ts", [fill("\\141", n)]),
-  "require?.( and new Worker( unclosed": (n) => added("src/a.ts", [fill("require?.(new Worker(", n)]), // suspicious-code-allow dynamic-exec: #1626 threat-list sample, passed only to guarded() as patch text https://github.com/jsmigendevelopment/onRails/issues/1470#issuecomment-7448994683
-  "require.call and .constructor?. with no call": (n) => added("src/a.ts", lines("require.call;x.constructor?.y", n)),
+  "unclosed optional-chained require and new Worker calls": (n) => added("src/a.ts", [fill(LOADERS, n)]),
+  "require.call and .constructor?. with no call": (n) => added("src/a.ts", lines(HANDED, n)),
   "__import__ on every line of a .py file": (n) => added("tool/a.py", lines("__import__ import_module", n)),
   "a #! line of 1.6 MB": (n) => added("bin/run", [`#!/usr/bin/env ${fill("-x ", n)}`, "eval"]),
   "unclosed and alternating script tags": (n) => added("web/a.html", lines("<script <script></script>", n)),

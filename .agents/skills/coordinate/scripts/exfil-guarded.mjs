@@ -129,19 +129,24 @@ function language(filename, patch) {
   return "sh";
 }
 
-/** The text JavaScript's rules read in a hunk: an HTML file's `<script>` bodies, the rest blanked to the same length.
- * A hunk with no tag, or one that opens on a closing tag, starts inside a script. Other files, and a `#!` line, as is. */
-function scriptText(filename, start, text) {
-  if (!HTML.test(filename)) return start === 1 ? text.replace(/^#![^\n]*/, (line) => " ".repeat(line.length)) : text;
+/** A hunk's `<script>` bodies when it starts `inside` one or not, the rest blanked to the same length. As a browser reads
+ * it, only `</script` ends a script and only `<script` starts one, so a tag inside a script's string changes nothing. */
+function regions(text, inside) {
   const out = (part, keep) => (keep ? part : part.replace(/[^\n]/g, " "));
-  const tags = [...text.matchAll(SCRIPT_TAG)];
-  let inside = !tags.length || tags[0][1] === "/", from = 0, read = "";
-  for (const m of tags) {
+  let from = 0, read = "";
+  for (const m of text.matchAll(SCRIPT_TAG)) {
     read += out(text.slice(from, m.index), inside) + out(m[0], false);
     inside = !m[1];
     from = m.index + m[0].length;
   }
   return read + out(text.slice(from), inside);
+}
+
+/** The texts JavaScript's rules read in a hunk: a `#!` line blanked; for HTML, since a hunk can't show whether it starts
+ * inside a script, the whole hunk and its scripts read from either start, each finding kept (fail closed, #1626). */
+function scriptTexts(filename, start, text) {
+  if (HTML.test(filename)) return [text, regions(text, true), regions(text, false)];
+  return [start === 1 ? text.replace(/^#![^\n]*/, (line) => " ".repeat(line.length)) : text];
 }
 
 /** Every `encoded` and `ci` finding in the API's file list, as { file, line?, family, thing, allow }. */
@@ -155,12 +160,12 @@ export function guarded(files) {
   const withPatch = files.filter(({ patch }) => typeof patch === "string");
   let safe;
   // `new URL` names a fixed file only while the pull request doesn't touch URL or import.meta.
-  const urlSafe = () => safe ??= withPatch.every(({ filename, patch }) => languages.get(filename) !== "js" || hunks(patch).every(({ start, text, added }) => {
-    const bare = blank(scriptText(filename, start, text), false).split("\n").filter((_, i) => added.has(i)).join("\n");
+  const urlSafe = () => safe ??= withPatch.every(({ filename, patch }) => languages.get(filename) !== "js" || hunks(patch).every(({ start, text, added }) => scriptTexts(filename, start, text).every((script) => {
+    const bare = blank(script, false).split("\n").filter((_, i) => added.has(i)).join("\n");
     const plain = blank(bare, true);
     const uses = plain.match(/(?<![\w$])URL(?![\w$])/g)?.length ?? 0;
     return uses === (plain.match(/(?<![\w$.])new\s+URL\s*\(/g)?.length ?? 0) && !/["'`]URL["'`]/.test(bare) && !META_WRITE.test(plain);
-  }));
+  })));
   for (const { filename, previous_filename: was, patch } of files) {
     const names = was && was !== filename ? [filename, was] : [filename];
     for (const path of names) {
@@ -184,21 +189,22 @@ export function guarded(files) {
         if (lang === "py") for (const m of code.matchAll(PY_LOADS)) hit(m.index, m[0].length, "computed import");
       }
       if (lang !== "js") continue;
-      const script = scriptText(filename, start, text);
-      const bare = blank(script, false), plain = blank(script, true);
-      for (const [pattern, thing] of RUNS_TEXT) for (const m of plain.matchAll(pattern)) {
-        if (!(m[0] === "Function" && /instanceof\s*$/.test(tail(plain, m.index)))) hit(m.index, m[0].length, thing);
+      for (const script of scriptTexts(filename, start, text)) {
+        const bare = blank(script, false), plain = blank(script, true);
+        for (const [pattern, thing] of RUNS_TEXT) for (const m of plain.matchAll(pattern)) {
+          if (!(m[0] === "Function" && /instanceof\s*$/.test(tail(plain, m.index)))) hit(m.index, m[0].length, thing);
+        }
+        // Only a bracket in code, or a module name, counts: the same text inside a string is data.
+        for (const m of bare.matchAll(BY_NAME)) {
+          if (m[2] ? plain[m.index] === "[" : SPECIFIER.test(tail(plain, m.index))) hit(m.index, m[0].length, m[2] === "constructor" ? "Function" : m[2] ?? "vm");
+        }
+        for (const m of plain.matchAll(LOAD)) {
+          const end = m.index + m[0].length, spec = argument(bare, plain, end);
+          const fixed = spec !== null && (LITERAL.test(spec) ? !SCHEME.test(spec) : NEAR.test(spec) && urlSafe());
+          if (!fixed) hit(m.index, end - m.index + (spec?.length ?? 0), "computed import");
+        }
+        for (const m of plain.matchAll(CALLED)) hit(m.index, m[0].length, "computed import");
       }
-      // Only a bracket in code, or a module name, counts: the same text inside a string is data.
-      for (const m of bare.matchAll(BY_NAME)) {
-        if (m[2] ? plain[m.index] === "[" : SPECIFIER.test(tail(plain, m.index))) hit(m.index, m[0].length, m[2] === "constructor" ? "Function" : m[2] ?? "vm");
-      }
-      for (const m of plain.matchAll(LOAD)) {
-        const end = m.index + m[0].length, spec = argument(bare, plain, end);
-        const fixed = spec !== null && (LITERAL.test(spec) ? !SCHEME.test(spec) : NEAR.test(spec) && urlSafe());
-        if (!fixed) hit(m.index, end - m.index + (spec?.length ?? 0), "computed import");
-      }
-      for (const m of plain.matchAll(CALLED)) hit(m.index, m[0].length, "computed import");
     }
   }
   return [...found.values()].sort((a, b) => a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0));
