@@ -122,6 +122,7 @@ function gateArgs(f, umask) {
 }
 
 const run = (f, umask = "022") => spawnSync("sh", gateArgs(f, umask), { ...GATE_OPTIONS, cwd: f.dir, env: f.env });
+const runWith = (f, ...args) => spawnSync("sh", [...gateArgs(f, "022"), ...args], { ...GATE_OPTIONS, cwd: f.dir, env: f.env });
 
 function pass(f, result) {
   assert.equal(result.stdout, `GATE PASS ${f.sha}\n`, result.stderr || result.error?.message);
@@ -384,6 +385,73 @@ test("loopJobs names agents and test runs by kind, and skips the gate's own ance
   assert.deepEqual(loopJobs(rows, 12), ["20 codex.js", "21 test run", "22 test run", "23 test run"]);
   assert.deepEqual(loopJobs(rows, 99), ["10 claude", "12 test run", "20 codex.js", "21 test run", "22 test run", "23 test run"]);
   assert.ok(loopJobs(rows, 99).every((job) => !/secret|prompt|\//.test(job)));
+});
+
+// #1627: a detached gate's parent is PID 1, so it can't walk up to the coordinator that started it. --caller names it.
+const DETACHED = [
+  { pid: 1, ppid: 0, args: "/sbin/init" },
+  { pid: 50, ppid: 1, args: "/usr/local/bin/codex" },
+  { pid: 100, ppid: 50, args: "/usr/local/bin/claude --print secret prompt" },
+  { pid: 101, ppid: 100, args: "/bin/bash -c node procs.mjs start" },
+  { pid: 200, ppid: 1, args: "node /home/u/gate.mjs abc --caller 100" },
+];
+const table = (rows) => `{ rows: async () => (${JSON.stringify(rows)}), seconds: 0 }`;
+
+test("AC-1627-1: loopJobs leaves out a detached gate's caller and the caller's ancestors", () => {
+  assert.deepEqual(loopJobs(DETACHED, 200), ["50 codex", "100 claude"], "without a caller, the coordinator counts");
+  assert.deepEqual(loopJobs(DETACHED, 200, 100), []);
+  assert.deepEqual(loopJobs(DETACHED, 200, 777), ["50 codex", "100 claude"], "a caller that isn't running leaves nothing out");
+});
+
+test("AC-1627-2: with a caller, another session's agent and the caller's own test run still count", () => {
+  const other = [...DETACHED, { pid: 300, ppid: 1, args: "/usr/local/bin/claude" }];
+  assert.deepEqual(loopJobs(other, 200, 100), ["300 claude"]);
+  const child = [...DETACHED, { pid: 102, ppid: 101, args: "node --test cli/test/a.test.mjs" }];
+  assert.deepEqual(loopJobs(child, 200, 100), ["102 test run"], "the caller's descendants are not left out");
+});
+
+test("AC-1627-1: a detached gate given --caller runs while the coordinator that started it is still running", LINUX, () => {
+  const f = fixture({ quiet: table(DETACHED) });
+  pass(f, runWith(f, "--caller", "100"));
+});
+
+test("AC-1627-2: with --caller, another session's agent or the caller's own test run keeps the gate from going quiet", LINUX, () => {
+  const other = fixture({ quiet: table([...DETACHED, { pid: 300, ppid: 1, args: "claude" }]) });
+  let result = runWith(other, "--caller", "100");
+  assert.equal(result.stdout, `GATE NOT QUIET ${other.sha} machine not quiet: 1 loop jobs (300 claude)\n`);
+  assert.equal(result.status, 3, result.stderr);
+  const child = fixture({ quiet: table([...DETACHED, { pid: 102, ppid: 100, args: "npm test" }]) });
+  result = runWith(child, "--caller", "100");
+  assert.equal(result.stdout, `GATE NOT QUIET ${child.sha} machine not quiet: 1 loop jobs (102 test run)\n`);
+  assert.equal(result.status, 3, result.stderr);
+});
+
+test("#1627: a --caller that isn't running leaves nothing out, and the gate says so", LINUX, () => {
+  const f = fixture({ quiet: table(DETACHED) });
+  const result = runWith(f, "--caller", "777");
+  assert.equal(result.stdout, `GATE NOT QUIET ${f.sha} machine not quiet: 2 loop jobs (50 codex, 100 claude)\n`);
+  assert.equal(result.status, 3, result.stderr);
+  assert.equal(result.stderr.match(/^Caller 777 isn't running, so the gate leaves nothing out for it\.$/gm)?.length, 1);
+});
+
+test("#1627: a --caller that isn't a decimal pid above 1 prints the usage, exits 2 and gives no verdict", LINUX, () => {
+  const f = fixture();
+  for (const args of [["--caller"], ["--caller", "abc"], ["--caller", "1"], ["--caller", "0"], ["--caller", "-5"], ["--caller", "12x"],
+    ["--caller", "100", "--caller", "100"]]) {
+    const result = runWith(f, ...args);
+    assert.equal(result.status, 2, `${args.join(" ")}: ${result.stderr}`);
+    assert.equal(result.stdout, "", args.join(" "));
+    assert.equal(result.stderr, "usage: gate.mjs <sha> [--person-asked] [--caller <pid>]\n", args.join(" "));
+  }
+  assert.deepEqual(readdirSync(f.parent), []);
+});
+
+test("#1627: coordinate step 6.1 says to run the gate attached, and a detached run passes --caller $PPID", () => {
+  const skill = read(fileURLToPath(new URL("../../", import.meta.url)), ".agents/skills/coordinate/SKILL.md");
+  const kitGate = skill.split("\n").find((line) => line.includes("**On a kit gate machine approved for unfenced checks,**"));
+  assert.match(kitGate, /Run it in the foreground, or in the shell tool's own background\./);
+  assert.match(kitGate, /A detached run \(`procs\.mjs start`, `setsid -f` or `nohup … &`\) adds `--caller \$PPID`/);
+  assert.match(kitGate, /anything the caller started still counts/);
 });
 
 test("AC-1257-4: coordinate step 6.1 says the gate runs on a quiet machine and caps the loop's jobs", () => {
