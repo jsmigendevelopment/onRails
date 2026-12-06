@@ -76,6 +76,10 @@ Stopping a run throws away the work it already paid for. Restarting pays for it 
 
 **Done when** no strongest-tier run was stopped or restarted without the person's words, and your reply says what keeps running.
 
+## A job the owner asks for
+
+An owner ask is a launch too (#1437). "Start X" gets a ledger row the moment you start it, as `coordinate` step 4 says: `node .agents/skills/coordinate/scripts/ledger.mjs add --project <project> job="<the owner's words>" kind=owner-ask where=visible|detached proof=<proof> check_by=<UTC time>`. "Keep X going" gets a row with a standing proof: add `every=<hours>`, for example `proof=commit:main every=4` for a merge to main every 4 hours. A silent stall counts as a missed check: `ledger.mjs check` lists it as standing-missed. A standing row never closes on proof: when the owner calls it off, `node .agents/skills/coordinate/scripts/ledger.mjs withdraw <id> --project <project> --words "<the owner's words>"`. Never call the job started without its alive proof, or done without its proof.
+
 ## Pause and stop
 
 The person's two words do different things. `P` is `node .agents/skills/ask/scripts/procs.mjs`, the process registry. Neither word waits for the current step to finish.
