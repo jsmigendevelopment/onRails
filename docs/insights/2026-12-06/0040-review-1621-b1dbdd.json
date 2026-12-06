@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-06T00:40:08.028Z",
+  "issue": null,
+  "pr": 1621,
+  "sha": "6269a3aeddde8f912ce4ff266a6954fd491860f3",
+  "job": null,
+  "tool": "claude",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 0,
+  "model_from": "the brief asks for unknown"
+}

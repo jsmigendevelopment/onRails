@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-12-06T01:27:06.022Z",
+  "issue": null,
+  "pr": 1621,
+  "sha": "1961c546a154b45fc42f3b7d8ca6bd78147a7ef3",
+  "job": "review-code",
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "outcome": "pass",
+  "started": "2026-12-06T01:25:40Z",
+  "model_from": "coordinator-carry-check"
+}
