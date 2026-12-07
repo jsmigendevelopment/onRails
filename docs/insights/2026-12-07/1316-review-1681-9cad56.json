@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-07T13:16:01.579Z",
+  "issue": null,
+  "pr": 1681,
+  "sha": "df45eed711de8b70b4b84611ee3bf66767d21322",
+  "job": null,
+  "tool": "claude",
+  "model": "claude-opus-5-5",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 2,
+  "categories": [
+    "code-rules",
+    "bugs"
+  ],
+  "model_from": "session shows the model, not the effort"
+}
