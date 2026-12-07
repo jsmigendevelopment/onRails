@@ -1,0 +1,58 @@
+{
+  "v": 1,
+  "kind": "check",
+  "at": "2026-12-07T07:19:35.026Z",
+  "issue": null,
+  "pr": 1660,
+  "sha": "1e768104b2f8dd03bbc432879ae96de15afff669",
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "state": "success",
+  "fence": "Fence: bubblewrap (checked: writes reach only the clone and <home>; your checkout of main, your stored logins and the runtime folder can't be read)",
+  "commands": [
+    {
+      "name": "npm run bundle",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "name": "CLI tests",
+      "result": "pass",
+      "seconds": 399
+    },
+    {
+      "name": "evals",
+      "result": "pass",
+      "seconds": 421
+    },
+    {
+      "name": "CLI timing tests",
+      "result": "pass",
+      "seconds": 595
+    },
+    {
+      "name": "skills sync",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "name": "bundle:check",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "name": "versions:check",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "name": "readme:check",
+      "result": "pass",
+      "seconds": 0
+    }
+  ],
+  "failed_step": null,
+  "flaky_rerun": false
+}
