@@ -55,7 +55,7 @@ test("AC-1196-3: WHEN npm is selected through `corepack enable npm` on a marked-
   put(dir, "package.json", '{"packageManager":"npm@10.0.0"}');
   const bin = join(root, "bin");
   mkdirSync(bin);
-  const made = spawnSync(process.execPath, [corepack, "enable", "npm", "--install-directory", bin], { env, encoding: "utf8", timeout: 20000 });
+  const made = spawnSync(process.execPath, [corepack, "enable", "npm", "--install-directory", bin], { env: { ...env, NODE_DISABLE_COMPILE_CACHE: "1" }, encoding: "utf8", timeout: 20000 });
   assert.equal(made.status, 0, made.stderr);
   // corepack's own cache, filled ahead so it reuses npm 10.0.0 and never downloads one.
   const home = join(root, "corepack");
@@ -64,7 +64,9 @@ test("AC-1196-3: WHEN npm is selected through `corepack enable npm` on a marked-
   recordingCli(join(version, "bin", "npm-cli.js"), rec, "corepack's npm 10.0.0");
   put(version, "package.json", '{"name":"npm","version":"10.0.0"}');
   put(version, ".corepack", JSON.stringify({ locator: { name: "npm", reference: "10.0.0" }, bin: { npm: "./bin/npm-cli.js" }, hash: "sha512.fixture" }));
-  const npmEnv = { ...env, PATH: safePath(bin), COREPACK_HOME: home, COREPACK_ENABLE_NETWORK: "0", COREPACK_ENABLE_DOWNLOAD_PROMPT: "0" };
+  const npmEnv = { ...env, PATH: safePath(bin), COREPACK_HOME: home, COREPACK_ENABLE_NETWORK: "0", COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
+    // corepack turns on Node's compile cache, which would leave a folder in the shared temp folder.
+    NODE_DISABLE_COMPILE_CACHE: "1" };
   const { row, issued, ran } = await backWith(fixed, npmEnv, rec);
   assert.deepEqual([row.status, row.detail], ["ok", "registry.example.invalid answered"]);
   assert.equal(row.recordable, undefined);
@@ -95,7 +97,8 @@ test("AC-1196-4: WHEN a second npm install sits under the configured global pref
   const rec = join(root, "npm-calls");
   recordingCli(join(prefix, "node_modules", "npm", "bin", "npm-cli.js"), rec, "the prefix npm");
   // A registry nothing listens on: if the bundled npm ran instead, its view fails here rather than going out.
-  const npmEnv = { ...env, PATH: safePath(nodeDir), npm_config_prefix: prefix, npm_config_registry: "http://127.0.0.1:9/" };
+  const npmEnv = { ...env, PATH: safePath(nodeDir), npm_config_prefix: prefix, npm_config_registry: "http://127.0.0.1:9/",
+    NODE_DISABLE_COMPILE_CACHE: "1" };
   const { row, issued, ran } = await backWith(fixed, npmEnv, rec);
   assert.equal(row.status, "ok", row.detail);
   assert.deepEqual(issued.slice(0, 3), [DISCOVER, ["config", "get", "registry"], VIEW]);

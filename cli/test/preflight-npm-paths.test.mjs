@@ -18,12 +18,16 @@ const VIEW = ["view", "npm", "dist-tags.latest", "--prefer-online", "--fetch-ret
 const row = (output) => JSON.parse(output).results.find(({ id }) => id === "registry");
 const under = (path, folder) => !relative(folder, path).startsWith("..");
 
-/** A fake npm that writes a debug log into its logs-dir on every run but --version and --logs-max=0, as npm 10 does. */
+/**
+ * A fake npm that writes a debug log into its logs-dir on every run but --version and --logs-max=0, as npm 10 does. It
+ * records its arguments, the two paths it uses, and every npm_config_* variable it got, in any casing.
+ */
 function npmScript(bin, rec) {
   put(bin, "npm", `#!/bin/sh
 cache="\${npm_config_cache:-$HOME/.npm}"
 logs="\${npm_config_logs_dir:-$cache/_logs}"
-printf '%s|%s|%s\\n' "$*" "\${npm_config_cache-}" "\${npm_config_logs_dir-}" >> "${rec}"
+vars=$(env | LC_ALL=C sort | while IFS= read -r line; do case "$line" in [Nn][Pp][Mm]_[Cc][Oo][Nn][Ff][Ii][Gg]_*) printf '%s;' "$line";; esac; done)
+printf '%s|%s|%s|%s\\n' "$*" "\${npm_config_cache-}" "\${npm_config_logs_dir-}" "$vars" >> "${rec}"
 case " $* " in " --version "|*" --logs-max=0 "*) ;; *) mkdir -p "$logs" && : > "$logs/debug-0.log";; esac
 case "$1" in
   config) case "$3" in cache) printf 'cache=%s\\nlogs-dir=%s\\n' "$cache" "$logs";; *) echo https://registry.example.invalid/;; esac;;
@@ -49,16 +53,22 @@ test("AC-1196-1: WHEN npm's logs-dir resolves inside the checkout (npm_config_lo
       const rec = join(root, "npm-calls");
       npmScript(bin, rec);
       const inside = join(dir, "npm-logs");
-      const result = await run({ flags: ["--record-local", "--json"], system: realNpm({ ...env, PATH: safePath(bin), npm_config_logs_dir: inside }) });
+      // No npm_config_* from the shell, so the only ones npm sees are the test's. Another casing of the same key goes too.
+      const shell = Object.fromEntries(Object.entries(env).filter(([name]) => !name.toLowerCase().startsWith("npm_config_")));
+      const npmEnv = { ...shell, PATH: safePath(bin), npm_config_logs_dir: inside, NPM_CONFIG_LOGS_DIR: inside };
+      const result = await run({ flags: ["--record-local", "--json"], system: realNpm(npmEnv) });
       assert.equal(result.code, 0, result.output);
       assert.equal(row(result.output).status, "ok", row(result.output).detail);
       assert.equal(existsSync(inside), false, "no log was written into the checkout");
       assert.equal(git(dir, "status", "--porcelain", "--untracked-files=all"), "");
       const calls = readFileSync(rec, "utf8").trim().split("\n").map((line) => line.split("|"));
-      assert.deepEqual(calls[0], [DISCOVER.join(" ") + (marked ? "" : " --location=global"), "", inside]);
+      const given = `NPM_CONFIG_LOGS_DIR=${inside};npm_config_logs_dir=${inside};`;
+      assert.deepEqual(calls[0], [DISCOVER.join(" ") + (marked ? "" : " --location=global"), "", inside, given]);
       const moved = calls.slice(1).filter(([args]) => args.startsWith("config get registry") || args.startsWith("view "));
       assert.equal(moved.length, 2);
-      for (const [args, cache, logs] of moved) {
+      for (const [args, cache, logs, vars] of moved) {
+        // The exact environment npm got: one key, set to the scratch folder, and no other casing of it.
+        assert.equal(vars, `npm_config_logs_dir=${logs};`, args);
         assert.equal(cache, "", `${args}: the cache outside the repo stays as it was`);
         assert.equal(logs.endsWith("logs-dir"), true, args);
         assert.ok(under(logs, root) && !under(logs, dir), `${args}: ${logs} is outside the checkout`);
