@@ -11,6 +11,7 @@ import { fake, nodeOnly, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { findCommand } from "../src/system.mjs";
 import { git } from "./pr-rules-fakes.mjs";
 import * as evidence from "../../.agents/skills/coordinate/scripts/evidence.mjs";
+import { KINDS, dayFolder, fileName } from "../../.agents/skills/coordinate/scripts/insights-record.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/evidence.mjs", import.meta.url));
 const BIN = nodeOnly();
@@ -697,6 +698,15 @@ test("AC-1638-3: WHEN a record is over 16 KiB THEN verify exits 1 and names the 
     put(dir, FINISH, big);
     commit(dir, "big");
   }), FINISH);
+});
+
+test("AC-1638-1: WHEN the writer names a record of any kind THEN the name check accepts it", () => {
+  for (const kind of Object.keys(KINDS)) {
+    for (const record of [{ kind, at: "2026-12-07T00:05:00.000Z", pr: 9 }, { kind, at: "2026-12-31T23:59:59.999Z", issue: 1638 }, { kind, at: "2026-01-01T12:00:00Z" }]) {
+      const path = `${dayFolder(record)}/${fileName(record)}`;
+      assert.ok(evidence.INSIGHTS.test(path), path);
+    }
+  }
 });
 
 test("AC-1638-3: the record-name check is linear on hostile names", () => {
