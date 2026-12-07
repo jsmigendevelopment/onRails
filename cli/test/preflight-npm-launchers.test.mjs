@@ -19,14 +19,14 @@ const DISCOVER = ["config", "get", "cache", "logs-dir", "--logs-max=0"];
 const VIEW = ["view", "npm", "dist-tags.latest", "--prefer-online", "--fetch-retries=0", "--fetch-timeout=10000"];
 const skip = (what, found) => (process.platform === "win32" ? `${what} is started here as a POSIX launcher` : !found && `no ${what} next to this Node`);
 
-/** A recording npm-cli.js: each start appends its argv and npm_config_* paths to rec, and answers like npm. */
+/** A recording npm-cli.js: each start appends its argv to rec, and answers like npm, with npm's default folders. */
 function recordingCli(file, rec, name) {
   put(dirname(file), "npm-cli.js", `#!/usr/bin/env node
 const args = process.argv.slice(2);
 require("fs").appendFileSync(${JSON.stringify(rec)}, JSON.stringify({ npm: ${JSON.stringify(name)}, args }) + "\\n");
-const cache = process.env.npm_config_cache || require("path").join(require("os").homedir(), ".npm");
+const cache = require("path").join(require("os").homedir(), ".npm");
 if (args[0] === "--version") console.log("10.0.0");
-else if (args[2] === "cache") console.log("cache=" + cache + "\\nlogs-dir=" + (process.env.npm_config_logs_dir || cache + "/_logs"));
+else if (args[2] === "cache") console.log("cache=" + cache + "\\nlogs-dir=" + cache + "/_logs");
 else if (args[0] === "config") console.log("https://registry.example.invalid/");
 else console.log("11.0.0");
 `);

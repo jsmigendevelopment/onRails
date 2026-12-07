@@ -51,8 +51,8 @@ export async function checkRegistry(dir, tool, sys, pm, safe, need = null) {
   return { status: "blocked", detail: `${host} didn't answer (${code})`, ladder: ladder("registry", tool, { host, pm, platform: sys.platform }) };
 }
 
-// Local mode (/back, #1196): npm's cache and logs folder can resolve inside a checkout, from the repo's .npmrc or an
-// npm_config_* variable, and every npm command writes a log there. So npm's own launcher says where they are first, and
+// Local mode (/back, #1196): npm's cache and logs folder can resolve inside a checkout, from the repo's npm settings or
+// an npm_config_* variable, and every npm command writes a log there. So npm's own launcher says where they are first, and
 // only a folder inside the repo moves to a scratch folder. Never a wrapper around the launcher: that broke corepack and
 // npm.cmd's prefix helper (#1172). The move goes in the environment, as cmd.exe takes only plain words in arguments.
 const WRITES = [["cache", "npm_config_cache"], ["logs-dir", "npm_config_logs_dir"]];
