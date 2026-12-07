@@ -14,6 +14,7 @@
 // Exit 3: the loop is stopped (stop-switch.mjs, #1345), checked before anything else. Start nothing.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { recordHint } from "../../ask/scripts/body-record.mjs";
 import { trustedAuthor, trustFromRepo, verifiedText } from "../../ask/scripts/github-records.mjs";
 import { gh, pages } from "./agent-files.mjs";
 import { LOCKFILES, generated } from "./pr-size.mjs";
@@ -128,7 +129,10 @@ function readIssue(repo, n, trust) {
   const record = JSON.parse(gh(`repos/${repo}/issues/${n}`));
   const fromLabels = labelModules(repo, n, record.labels, trust);
   if (fromLabels !== undefined) return { record, modules: fromLabels };
-  if (!verifiedText(record, trust)) throw new Error(`issue #${n} has an unverified author or editor`);
+  if (!verifiedText(record, trust, repo)) {
+    const hint = recordHint(n);
+    throw new Error(`issue #${n} has an unverified author or editor${hint ? `. ${hint}` : ""}`);
+  }
   return { record, modules: modulesOf(record.body) };
 }
 
