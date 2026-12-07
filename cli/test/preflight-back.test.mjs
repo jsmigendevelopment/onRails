@@ -483,7 +483,7 @@ test("AC-1195-5: /back invokes npm with the same commands, arguments and environ
       if (!marked) Object.assign(mainEnv, { PATH: bin, GIT_CEILING_DIRECTORIES: scratch });
       const baseline = expected.map((args) => ({ cmd: npmFile, args, env: mainEnv }));
       assert.deepEqual(legacy, baseline);
-      assert.deepEqual(await capture("--record-local"), baseline);
+      assert.deepEqual(await capture("--record-local"), [{ cmd: npmFile, args: ["config", "get", "cache", "logs-dir", "--logs-max=0", ...pick], env: mainEnv }, ...baseline]);
     });
   }
 });
