@@ -1,0 +1,186 @@
+// Which Go AC checks a later Go run could prove (#1677), from tokens alone: it runs no `go` and evaluates nothing. Each AC
+// ID gets the first reason in this list that applies. Every pattern is linear in the bytes it reads (AC-1677-14 times them).
+
+export const REASONS = [
+  "t.Run used as a value in this test function",
+  "AC name not a plain literal",
+  "AC name not unique under its parent",
+  "t.Run in a loop, a closure, a helper or a function with a label or goto",
+  "a test file in this folder sets up TestMain or testing.Main",
+  "a test file in this folder could not be read",
+  "Go may leave this file out (a build line or an OS or architecture name)",
+  "the same Test name is in two test files of this folder",
+  "Go AC tests aren't run yet (#1678)",
+];
+const [VALUE, NAME, TWICE, FLOW, HARNESS, UNREAD, LEFT_OUT, TOP, LATER] = REASONS.keys();
+const MAX_DEPTH = 1_000;
+export const AC_PATTERN = /AC-\d+-\d+|AC_\d+_\d+/;
+
+// Comments, string and rune literals, words, then any other character. An opener with no end matches alone.
+const TOKEN = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|\/\*|"[^"\\\n]*(?:\\.[^"\\\n]*)*"|`[^`]*`|'[^'\\\n]*(?:\\.[^'\\\n]*)*'|[\w\x80-\xff]+|\S/g;
+const UNENDED = new Set(["/*", '"', "`", "'"]);
+const WORD = /^[A-Za-z_\x80-\xff][\w\x80-\xff]*$/;
+const HEADERS = new Set(["if", "for", "switch", "select", "else"]);
+const OS = new Set("aix android darwin dragonfly freebsd hurd illumos ios js linux nacl netbsd openbsd plan9 solaris wasip1 windows zos".split(" "));
+const ARCH = new Set(("386 amd64 amd64p32 arm armbe arm64 arm64be loong64 mips mipsle mips64 mips64le mips64p32 mips64p32le ppc ppc64 "
+  + "ppc64le riscv riscv64 s390 s390x sparc sparc64 wasm").split(" "));
+const ESCAPES = { a: "\x07", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v" };
+
+/** The code's tokens and their offsets, and the comments apart. It stops at an unended comment or literal and says so. */
+function tokens(text) {
+  const [code, at, notes] = [[], [], []];
+  for (const { 0: token, index } of text.matchAll(TOKEN)) {
+    if (UNENDED.has(token)) return { code, at, notes, broken: true };
+    if (token.startsWith("//") || token.startsWith("/*")) notes.push(token);
+    else code.push(token), at.push(index);
+  }
+  return { code, at, notes, broken: false };
+}
+
+// A numeric escape (\x, \u, \U, octal) could spell an ID that the byte scan can't see.
+const plain = (token = "") => token.startsWith("`") || (token.startsWith('"') && !(token.match(/\\./g) ?? []).some((e) => /[xuU0-7]/.test(e[1])));
+
+/** A plain name as the test runner spells it: the literal's bytes as UTF-8, each space as `_`. */
+function goName(token) {
+  const raw = token.slice(1, -1);
+  const body = token.startsWith("`") ? raw.replaceAll("\r", "") : raw.replace(/\\(.)/g, (_, c) => ESCAPES[c] ?? c);
+  return Buffer.from(body, "latin1").toString("utf8").replace(/[\s\u0085]/gu, "_");
+}
+
+/** Go's rule for a top-level test: `Test`, or `Test` and a character that isn't lower case. */
+const isTest = (name = "") => name.startsWith("Test") && (name.length === 4 || /[A-Z0-9_]/.test(name[4]));
+
+/** Whether Go may leave the file out by its name: a leading `_` or `.`, or an OS or architecture after the first `_`. */
+export function leftOut(path) {
+  const file = path.slice(path.lastIndexOf("/") + 1);
+  if (file.startsWith("_") || file.startsWith(".")) return true;
+  const stem = file.split(".")[0];
+  const parts = stem.slice(stem.indexOf("_") + 1).split("_");
+  if (parts.at(-1) === "test") parts.pop();
+  const [last, before] = [parts.at(-1), parts.at(-2)];
+  return stem.includes("_") && (OS.has(last) || ARCH.has(last) || (OS.has(before) && ARCH.has(last)));
+}
+
+/** The names this file gives the testing package; "." is a dot import. */
+function testingNames(code) {
+  const names = new Set();
+  for (let i = 0; i < code.length; i++) {
+    if (code[i] !== "import") continue;
+    let end = code[i + 1] === "(" ? code.indexOf(")", i) : i + 3;
+    if (end === -1) end = code.length;
+    for (let j = i + 1; j < end; j++) {
+      if (code[j] !== '"testing"' && code[j] !== "`testing`") continue;
+      const alias = code[j - 1];
+      names.add(alias === "." || (WORD.test(alias) && alias !== "import") ? alias : "testing");
+    }
+    i = Math.max(i, end - 1);
+  }
+  return names;
+}
+
+/** What a brace opens, from the token before it: a type body, a composite literal or a block of statements. */
+function kindOf(prev, frame, closed, fresh) {
+  if (prev === "struct" || prev === "interface") return "type";
+  if (prev === "}") return closed === "type" ? "composite" : "block";
+  if (prev === ")" || prev === ";") return "block";
+  if (WORD.test(prev)) return frame.header ? "block" : "composite";
+  if (prev === "{" || fresh) return frame.kind;
+  return "composite";
+}
+
+/**
+ * One pass over the code with a stack of open braces. Each token's context is the top-level function and the
+ * innermost `t.Run` call around it; reasons land on the function, the call or the whole file.
+ */
+function analyse(text) {
+  const { code, at, notes, broken } = tokens(text);
+  const testing = testingNames(code);
+  const file = { rank: LATER, names: new Map(), named: false, harness: false, tops: [], broken, notes };
+  const frames = [{ kind: "block", parens: 0, funcs: [], unsafe: false }];
+  const [calls, active, ctxs] = [[], [], []]; // active: the t.Run calls whose parentheses are open
+  let [fn, parens, closed, ctx] = [null, 0, null, { fn: null, call: null }];
+  const mark = (rank, owner) => ([owner.rank, file.named] = [Math.min(owner.rank, rank), file.named || rank === NAME]);
+  for (let i = 0; i < code.length; i++) {
+    const [token, prev, frame, call] = [code[i], code[i - 1], frames.at(-1), active.at(-1)?.call ?? null];
+    ctxs.push(ctx.fn === fn && ctx.call === call ? ctx : (ctx = { fn, call }));
+    const fresh = i > 0 && text.slice(at[i - 1] + prev.length, at[i]).includes("\n");
+    if (fresh) while (frame.funcs.at(-1)?.parens === parens) frame.funcs.pop(); // a func type, not a literal
+    if (token === "(") parens++;
+    else if (token === ")") {
+      parens--;
+      while (frame.funcs.at(-1)?.parens > parens) frame.funcs.pop();
+      while (active.at(-1)?.parens >= parens) active.pop();
+    } else if (token === "{") {
+      if (frames.length > MAX_DEPTH) break; // marked after the loop
+      let head = null;
+      if (prev !== "struct" && prev !== "interface") while (frame.funcs.at(-1)?.parens === parens) head = frame.funcs.pop();
+      const kind = head ? "block" : kindOf(prev, frame, closed, fresh);
+      const unsafe = frame.unsafe || frame.loop || Boolean(head && !head.top && !head.callback);
+      if (kind === "block" && !head) frame.header = frame.loop = false;
+      frames.push({ kind, parens, funcs: [], unsafe, body: head?.top });
+    } else if (token === "}" && frames.length > 1) {
+      const gone = frames.pop();
+      [closed, parens] = [gone.kind, gone.parens];
+      while (active.at(-1)?.parens >= parens) active.pop();
+      if (gone.body) fn = null;
+    } else if (HEADERS.has(token)) [frame.header, frame.loop] = [true, frame.loop || token === "for"];
+    else if (token === "goto") mark(FLOW, fn ?? file);
+    else if (token === "func") {
+      const top = frames.length === 1 && parens === 0;
+      if (top) {
+        fn = { rank: LATER, names: new Map(), name: code[i + 1], test: isTest(code[i + 1]) && code[i + 2] === "(" };
+        if (fn.test) file.tops.push(fn.name);
+        if (fn.test && fn.name === "TestMain") file.harness = true;
+      }
+      const callback = Boolean(call) && prev === "," && code[i - 3] === "(" && code[i - 4] === "Run" && code[i - 5] === "." && code[i - 6] === "t";
+      frame.funcs.push({ parens, top, callback });
+    }
+    if (token === "Run" && !(prev === "." && code[i - 2] === "t" && code[i + 1] === "(")) mark(VALUE, fn ?? file);
+    if ((token === "Main" || token === "MainStart") && (prev === "." ? testing.has(code[i - 2]) : testing.has("."))) file.harness = true;
+    if (/^(?:Test|Fuzz)[\w\x80-\xff]*?AC_?\d+_\d+/.test(token)) mark(NAME, fn ?? file);
+    const label = code[i + 1] === ":" && code[i + 2] !== "=" && WORD.test(token) && token !== "default";
+    if (label && frames.length > 1 && frame.kind === "block" && (fresh || prev === "{" || prev === "}" || prev === ";")) mark(FLOW, fn ?? file);
+    if (token === "t" && code[i + 1] === "." && code[i + 2] === "Run" && code[i + 3] === "(") {
+      const run = { rank: fn?.test && !frame.unsafe ? LATER : FLOW, parent: call, names: new Map() };
+      const name = code[i + 4];
+      if (!plain(name) || (code[i + 5] !== "," && code[i + 5] !== ")")) mark(NAME, fn ?? file);
+      else {
+        const siblings = (call ?? fn ?? file).names;
+        const first = siblings.get(goName(name));
+        if (first) mark(TWICE, first), mark(TWICE, run);
+        else siblings.set(goName(name), run);
+      }
+      calls.push(run);
+      active.push({ call: run, parens });
+    }
+  }
+  if (frames.length > MAX_DEPTH) mark(FLOW, file);
+  for (const run of calls) run.best = Math.min(run.rank, run.parent?.best ?? LATER); // parents come first
+  return { at, ctxs, file };
+}
+
+/** What one test file tells about its folder: whether it sets up a harness, and its top-level test names. */
+export const facts = (text) => analyse(text).file;
+
+/**
+ * The rows for one changed test file: `[{ ids, reason }]`, IDs in source order. IDs are only the literal bytes, never
+ * worked out. `folder` holds what every test file of its folder at the head says: { harness, unread, tops }.
+ */
+export function scan(text, path, folder) {
+  const { at, ctxs, file } = analyse(text);
+  const build = file.notes.some((note) => note.startsWith("//go:build") || /^\/\/ *\+build/.test(note));
+  const base = Math.min(file.rank, folder.harness ? HARNESS : LATER, folder.unread ? UNREAD : LATER, build || leftOut(path) ? LEFT_OUT : LATER);
+  const rankOf = ({ fn, call } = {}) => Math.min(base, fn?.rank ?? LATER, fn?.test && folder.tops.get(fn.name) > 1 ? TOP : LATER, call?.best ?? LATER);
+  const ranks = new Map();
+  let t = 0;
+  for (const { 0: id, index } of text.matchAll(/AC-\d+-\d+/g)) {
+    while (t + 1 < ctxs.length && at[t + 1] <= index) t++;
+    ranks.set(id, Math.min(rankOf(ctxs[t]), ranks.get(id) ?? LATER));
+  }
+  const groups = new Map();
+  for (const [id, rank] of ranks) (groups.get(rank) ?? groups.set(rank, []).get(rank)).push(id);
+  const rows = [...groups].map(([rank, ids]) => ({ ids: ids.join(", "), reason: REASONS[rank] }));
+  if (file.named && !groups.has(NAME) && AC_PATTERN.test(text)) rows.push({ ids: "—", reason: REASONS[NAME] });
+  if (!rows.length && file.broken) rows.push({ ids: "—", reason: "Go file could not be parsed" });
+  return rows;
+}

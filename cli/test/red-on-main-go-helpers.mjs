@@ -13,7 +13,7 @@ export const baseData = (name) => fileURLToPath(new URL(`./fixtures/red-on-main-
 export const NODE_TEST = 'import { test } from "node:test";\nimport assert from "node:assert/strict";\n';
 export const JS = { "test/check.test.mjs": NODE_TEST + 'test("AC-9-1: runs", () => {});\n' };
 export const JS_ROW = "| AC-9-1 | green on base | test/check.test.mjs |";
-export const REASON = "Go AC tests aren't run yet (#1215)";
+export const REASON = "Go AC tests aren't run yet (#1678)";
 const HEADING = "\nGo AC discovery\n\n| AC | On main | Test file |\n| --- | --- | --- |\n";
 
 export const goRow = (ids, path, reason = REASON) => `| ${ids} | cannot-run (${reason}) | ${path} |`;
