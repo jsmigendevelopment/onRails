@@ -33,8 +33,10 @@ function nodeId(prefix, databaseId, repoId = REPO_ID) {
 }
 
 const REFUSAL = JSON.stringify({ message: "GraphQL is not available here", documentation_url: "https://docs.example/graphql" });
-// What `gh api --include graphql` prints for each way GraphQL can fail. gh exits 1 on every one.
+// What `gh api --include graphql` prints for each way GraphQL can fail. gh exits 1 on every one but `answered`: the plain
+// call failed, then the probe got a 200, so the two disagree.
 const PROBES = {
+  answered: `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ data: { nodes: [] } })}`,
   refused: `HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\n\r\n${REFUSAL}`,
   rateLimited: `HTTP/1.1 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nContent-Type: application/json\r\n\r\n${REFUSAL}`,
   retryAfter: `HTTP/1.1 403 Forbidden\r\nRetry-After: 60\r\n\r\n${REFUSAL}`,
@@ -52,8 +54,9 @@ if (host >= 0) argv.splice(host, 2);
 fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(argv) + "\\n");
 const cfg = JSON.parse(fs.readFileSync(require("path").join(__dirname, "..", "gh-cfg.json"), "utf8"));
 if (argv.includes("graphql")) {
-  process.stdout.write(argv.includes("--include") ? cfg.probe : cfg.body);
-  process.exit(1);
+  const probe = argv.includes("--include");
+  process.stdout.write(probe ? cfg.probe : cfg.body);
+  process.exit(probe && cfg.probe.startsWith("HTTP/1.1 200") ? 0 : 1);
 }
 const valued = ["--jq", "--input"];
 const paths = argv.filter((a, i) => a !== "api" && !a.startsWith("--") && !valued.includes(argv[i - 1]));
@@ -216,7 +219,7 @@ test("AC-1597-5: WHEN a node ID is over 100 characters, isn't base64url, or deco
 });
 
 test("AC-1597-6: WHEN GraphQL fails with anything but a 403 refusal THEN no REST fallback runs", unixOnly, () => {
-  for (const graphql of ["rateLimited", "retryAfter", "serverError", "timeout"]) {
+  for (const graphql of ["answered", "rateLimited", "retryAfter", "serverError", "timeout"]) {
     const r = trustIssue({ comments: [issueComment(79, "acme-owner", "Unedited")], graphql });
     assert.equal(r.status, 0, `${graphql}: ${r.stderr}`);
     assert.equal(verdict(r.items, "comment", 79), "hostile", graphql);
