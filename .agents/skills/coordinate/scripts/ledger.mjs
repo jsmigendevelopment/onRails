@@ -7,6 +7,7 @@
 //   node ledger.mjs check --github <issues.json> [--github <prs.json>] [--json]
 //       one line per open row that is stuck-start, overdue or standing-missed; exit 1 when there is one
 //   node ledger.mjs close <id> [--github <file>]...             only when the proof is seen now
+//   node ledger.mjs list [--json]                               every open row, and each line it can't read (#1620)
 //   node ledger.mjs withdraw <id> --words "<owner's words>"     a row the owner called off
 // Proofs, each only for evidence newer than the launch: pr:<branch> · commit:<branch> · merge:<n> · file:<path> ·
 // comment:<issue>:<headline> · receipt:<handoff ID>. pr: counts a pull request opened after the launch, open or merged
@@ -258,6 +259,25 @@ function check(at, files, json, now) {
   return found.length ? 1 : 0;
 }
 
+/** Every open row, with its kind, check-by and alive-by times, so nobody replays the log by hand (#1620). A line it
+ * can't read is listed too, as check lists it: a job must never drop out of sight. */
+function list(at, json) {
+  const { open, damaged } = replay(at.file);
+  const rows = [...open.values()].map(({ id, job, kind, where, launched, check_by, alive_by, every }) => ({
+    id, job, kind, where, launched, check_by, alive_by, ...(every !== undefined && { every }),
+  }));
+  const unread = damaged.map((n) => ({ status: "damaged", id: `ledger line ${n}`, job: at.file }));
+  if (json) console.log(JSON.stringify([...rows, ...unread]));
+  else {
+    for (const r of rows) {
+      const times = `check by ${utc(Date.parse(r.check_by))} · alive by ${utc(Date.parse(r.alive_by))}`;
+      console.log(`${r.id} · ${r.kind} · ${r.job} · ${times}${r.every ? ` · every ${r.every} h` : ""}`);
+    }
+    for (const u of unread) console.log(`damaged · ${u.id} · ${u.job} · can't be read`);
+  }
+  return 0;
+}
+
 function close(at, id, files, now) {
   const row = find(replay(at.file).open, id);
   if (row.every) throw refuse(`${row.id} stands every ${row.every} h and never closes on proof: withdraw it when the owner calls it off`, 1);
@@ -291,8 +311,8 @@ function parseArgs(argv) {
 
 function main(argv) {
   const { command, rest, github, project, words, json } = parseArgs(argv);
-  if (!["add", "check", "close", "withdraw"].includes(command)) {
-    console.log("Usage: ledger.mjs add <field>=<value>... | check --github <file>... [--json] | close <id> [--github <file>]... | withdraw <id> --words \"...\"");
+  if (!["add", "check", "list", "close", "withdraw"].includes(command)) {
+    console.log("Usage: ledger.mjs add <field>=<value>... | check --github <file>... [--json] | list [--json] | close <id> [--github <file>]... | withdraw <id> --words \"...\"");
     return 2;
   }
   const now = process.env.ONRAILS_NOW ? Date.parse(process.env.ONRAILS_NOW) : Date.now();
@@ -302,6 +322,7 @@ function main(argv) {
   const at = { file: ledgerFile(project), checkout, root: checkout || start };
   if (command === "add") return add(at, rest, now);
   if (command === "check") return check(at, github, json, now);
+  if (command === "list") return list(at, json);
   if (command === "close") return close(at, rest[0], github, now);
   return withdraw(at, rest[0], words, now);
 }
