@@ -105,32 +105,47 @@ const askStarts = (s) => {
   return starts;
 };
 /**
- * True when the ask that starts at i fits in the clause [a, b]. Round 4: it judges the match the scan makes on the whole
- * sentence, so a shorter ask from the same word ("ask the person before") can't hold one that runs across a cut.
+ * The ask the scan matches at i, as [start, end]. Round 4: it is the match the scan makes on the whole sentence, so a
+ * shorter ask from the same word ("ask the person before") can't hold one that runs across a cut. #1418: a lead `;`,
+ * `:`, `,` or `(` and its spaces ("; ask before") aren't the ask, so an ask after a semicolon starts in its own clause.
  */
-const heldBy = (s, i, [a, b]) => {
-  if (i < a || i >= b) return false;
+const askAt = (s, i) => {
   ASK_HERE.lastIndex = i;
   const m = ASK_HERE.exec(s);
-  return !!m && i + m[0].length <= b;
+  return m ? [i + (/^[:;,(]\s*/.exec(m[0])?.[0].length ?? 0), i + m[0].length] : [i, i];
 };
+/** True when the ask [start, end] fits in the clause [a, b]. */
+const heldBy = ([start, end], [a, b]) => start >= a && start < b && end <= b;
 /**
+ * #1418: the parts of a sentence that ask with no below-Full condition of their own, as [start, end] spans. Each is
+ * judged alone, so a named exception can cover one without the others (`scanText`).
  * #173: a condition counts only in the asking clause, and every asking clause needs its own. Round 3: every ask is
  * checked. One that no single clause holds (its words run across a cut) keeps main's rule at that ask: a condition
- * earlier in the sentence, and no "(on Full too)" in it.
+ * earlier in the sentence, and no "(on Full too)" in it. Its unit is every clause it touches.
  */
-const governed = (s) => {
+const openUnits = (s) => {
   const spans = clauses(s);
   const cond = s.search(BELOW_FULL);
+  const open = [];
+  // Asks come in order, so one walk finds each one's first clause: a long line stays linear.
+  let k = 0;
   for (const i of askStarts(s)) {
-    if (!spans.some((span) => heldBy(s, i, span)) && (cond === -1 || cond > i || AGAINST.test(s))) return false;
+    const at = askAt(s, i);
+    while (k < spans.length - 1 && spans[k][1] <= at[0]) k++;
+    if (heldBy(at, spans[k]) || (cond !== -1 && cond <= i && !AGAINST.test(s))) continue;
+    let j = k;
+    while (j < spans.length - 1 && spans[j + 1][0] < at[1]) j++;
+    open.push([Math.min(spans[k][0], at[0]), Math.max(spans[j][1], at[1])]);
   }
   const label = LABEL.test(s);
-  const asking = spans.map(([a, b]) => s.slice(a, b)).filter((c) => ASKS_APPROVAL.test(c));
-  return asking.every((c) => !AGAINST.test(c) && (BELOW_FULL.test(c) || (label && !namesFull(c))));
+  for (const [a, b] of spans) {
+    const c = s.slice(a, b);
+    if (ASKS_APPROVAL.test(c) && (AGAINST.test(c) || !(BELOW_FULL.test(c) || (label && !namesFull(c))))) open.push([a, b]);
+  }
+  return open;
 };
 /** The sentences of a line that ask for an approval with no below-Full condition governing the ask. */
-export const unconditionalAsks = (line) => line.split(/(?<=[.!?]["'’)\]*_`]*)\s+/).map((s) => s.trim()).filter((s) => ASKS_APPROVAL.test(s) && !governed(s));
+export const unconditionalAsks = (line) => line.split(/(?<=[.!?]["'’)\]*_`]*)\s+/).map((s) => s.trim()).filter((s) => ASKS_APPROVAL.test(s) && openUnits(s).length > 0);
 export const ALLOWED = [
   ["AGENTS.md", "An instruction to ask, wait, confirm, offer or wait for a yes becomes:", "the Full override itself"],
   [".agents/skills/automation/SKILL.md", "a skill says to ask, wait, confirm, offer or wait for a yes", "points to the Full override"],
@@ -194,17 +209,34 @@ export const ALWAYS_STOP = [
 ];
 const CITES_LIST = "the always-stop list in `AGENTS.md`";
 const NAMES_DECISION = /\bthe owner's decision on #1335\b/;
-/** The ALWAYS_STOP entry that sentence `s` of this file's `line` passes by, if any. */
-export const alwaysStop = (file, line, s) => ALWAYS_STOP.find(([f, words]) => f === file && s.includes(words) &&
-  line.includes(CITES_LIST) && NAMES_DECISION.test(line));
+/** The ALWAYS_STOP entries this file's `line` may pass by: only while it cites the list and names the decision. */
+const alwaysStop = (file, line) => ALWAYS_STOP.filter(([f]) => f === file && line.includes(CITES_LIST) && NAMES_DECISION.test(line));
+/** Where an entry's words sit in sentence s, in order, and a test of whether they touch the unit [a, b]. */
+const sits = (s, words) => {
+  const at = [];
+  for (let w = s.indexOf(words); w !== -1; w = s.indexOf(words, w + 1)) at.push(w);
+  return ([a, b]) => {
+    let lo = 0;
+    let hi = at.length; // the first place whose words end after a
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (at[mid] + words.length > a) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo < at.length && at[lo] < b;
+  };
+};
 /** Every unconditional ask in this file's text that no ALLOWED or ALWAYS_STOP entry names. Adds to `found` and `used`. */
 export const scanText = (file, text, found = [], used = new Set()) => {
   text.split("\n").forEach((line, i) => {
     for (const s of unconditionalAsks(line)) {
       // #159 round 4 nice 2: a named exception is one sentence, found by its words, so it can't hide a second ask on its line.
-      const allowed = ALLOWED.find(([f, words]) => f === file && s.includes(words)) ?? alwaysStop(file, line, s);
-      if (allowed) used.add(allowed);
-      else found.push(`${file}:${i + 1}: ${s.slice(0, 120)}`);
+      // #1418: inside that sentence it covers only the open units its words touch, so it can't hide a second ask there either.
+      const units = openUnits(s);
+      const entries = [...ALLOWED.filter(([f]) => f === file), ...alwaysStop(file, line)].map((entry) => [entry, sits(s, entry[1])])
+        .filter(([, touches]) => units.some(touches));
+      for (const [entry] of entries) used.add(entry);
+      if (!units.every((u) => entries.some(([, touches]) => touches(u)))) found.push(`${file}:${i + 1}: ${s.slice(0, 120)}`);
     }
   });
   return { found, used };
