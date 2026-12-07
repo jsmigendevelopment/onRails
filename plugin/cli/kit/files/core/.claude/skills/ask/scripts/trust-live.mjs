@@ -1,4 +1,8 @@
 // The GitHub side of trust.mjs: which repository, the issue and its comments over REST, and the edit data over GraphQL.
+// Where GitHub refuses GraphQL with HTTP 403 (a cloud session), the edit data falls back to REST (#1597), which can prove
+// only that an issue comment or a pull request review comment is unedited: its live record has the candidate's node ID
+// and body, and updated_at equal to created_at. Known gap: an edit in the same second as the post leaves the two equal,
+// and REST can't show it; only an account with write access could do it, inside that second. Everything else stays hostile.
 import { MAX_INPUT_BYTES, git, sh } from "./trust-io.mjs";
 
 const isObject = (item) => item !== null && typeof item === "object" && !Array.isArray(item);
@@ -70,18 +74,118 @@ const EDIT_QUERY = `query($ids: [ID!]!) {
   nodes(ids: $ids) { id ... on Comment { body lastEditedAt editor { login __typename } } }
 }`;
 
-/** Edit metadata for the nodes in candidates (node ID to the body REST returned, or undefined when no body is read), only where GraphQL returns that body. */
-export function fetchEdits(host, candidates) {
+// The node kinds REST can prove unedited, and the path of each one's record.
+const REST_KINDS = { IC_: "issues/comments", PRRC_: "pulls/comments" };
+const MAX_NODE_ID = 100;
+
+// A msgpack unsigned integer at bytes[at], as [value, next], or null. Only exact safe integers count.
+function readUint(bytes, at) {
+  const tag = bytes[at];
+  if (tag === undefined) return null;
+  if (tag <= 0x7f) return [tag, at + 1];
+  const size = { 0xcc: 1, 0xcd: 2, 0xce: 4, 0xcf: 8 }[tag];
+  if (!size || at + 1 + size > bytes.length) return null;
+  let value = 0n;
+  for (let i = 1; i <= size; i += 1) value = (value << 8n) | BigInt(bytes[at + i]);
+  return value <= BigInt(Number.MAX_SAFE_INTEGER) ? [Number(value), at + 1 + size] : null;
+}
+
+/** { kind, repoId, databaseId } for an IC_ or PRRC_ node ID: base64url msgpack of [0, repoId, databaseId]. Anything else is null. */
+export function decodeCommentId(id) {
+  if (typeof id !== "string" || id.length > MAX_NODE_ID) return null;
+  const kind = Object.keys(REST_KINDS).find((prefix) => id.startsWith(prefix));
+  const packed = kind && id.slice(kind.length);
+  if (!packed) return null;
+  const bytes = Buffer.from(packed, "base64url");
+  // Only canonical base64url decodes back to the same text: a stray character, padding or loose bits can't slip by.
+  if (bytes.toString("base64url") !== packed || bytes[0] !== 0x93 || bytes[1] !== 0x00) return null;
+  const repo = readUint(bytes, 2);
+  const comment = repo && readUint(bytes, repo[1]);
+  if (!comment || comment[1] !== bytes.length || repo[0] < 1 || comment[0] < 1) return null;
+  return { kind, repoId: repo[0], databaseId: comment[0] };
+}
+
+// gh's output for a call that failed, or "" when it printed none.
+const outputOf = (error) => (error?.stdout ? String(error.stdout) : "");
+
+/** True only when GitHub refused GraphQL itself: a 403 status line with no rate-limit header. */
+export function refusedGraphql(host, input) {
+  let out;
+  try {
+    out = ghApi(host, ["--include", "graphql", "--input", "-"], { input });
+  } catch (error) {
+    out = outputOf(error);
+  }
+  const text = out.replaceAll("\r", "");
+  const end = text.indexOf("\n\n");
+  const [status = "", ...lines] = text.slice(0, end < 0 ? text.length : end).split("\n");
+  const [protocol, code] = status.split(" ");
+  if (!protocol?.startsWith("HTTP/") || code !== "403") return false;
+  const headers = lines.map((line) => [line.slice(0, line.indexOf(":")).trim().toLowerCase(), line.slice(line.indexOf(":") + 1).trim()]);
+  return !headers.some(([name, value]) => name === "retry-after" || (name === "x-ratelimit-remaining" && value === "0"));
+}
+
+// The ID of the target repository, read live, or null.
+function liveRepoId(repo) {
+  try {
+    const id = Number(ghApi(repo.host, [`repos/${repo.slug}`, "--jq", ".id"]).trim());
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  } catch {
+    return null; // No repository ID: nothing can be proved, so every item stays hostile.
+  }
+}
+
+/** Edit data for a candidate comment REST proves unedited, read live in this process, or null. */
+function restUnedited(repo, repoId, id, expected) {
+  const decoded = decodeCommentId(id);
+  if (!decoded || decoded.repoId !== repoId || typeof expected !== "string") return null;
+  let record;
+  try {
+    record = JSON.parse(ghApi(repo.host, [`repos/${repo.slug}/${REST_KINDS[decoded.kind]}/${decoded.databaseId}`]));
+  } catch {
+    return null; // A failed or unreadable read proves nothing.
+  }
+  if (!isObject(record) || record.node_id !== id || record.body !== expected) return null;
+  const { created_at: created, updated_at: updated } = record;
+  if (typeof created !== "string" || !created || created !== updated) return null;
+  return { body: expected, edited: false, lastEditedAt: null, editor: null };
+}
+
+let route = "no edit check ran";
+/** The route the last fetchEdits call took, for a "can't verify" message. */
+export const editRoute = () => route;
+const VIA_REST = "GraphQL refused with HTTP 403, then REST, which proves only unedited comments";
+
+/**
+ * Edit metadata for the nodes in candidates (node ID to the body REST returned, or undefined when no body is read), only
+ * where GraphQL returns that body. A batch GraphQL refuses with HTTP 403 falls back to REST in `repo` (by default the
+ * target repository from the origin or GH_HOST), only on the same host.
+ */
+export function fetchEdits(host, candidates, repo) {
   const ids = [...candidates.keys()];
   const edits = new Map();
+  let target;
+  let repoId;
+  route = "GraphQL";
   for (let offset = 0; offset < ids.length; offset += 100) {
-    const input = JSON.stringify({ query: EDIT_QUERY, variables: { ids: ids.slice(offset, offset + 100) } });
+    const batch = ids.slice(offset, offset + 100);
+    const input = JSON.stringify({ query: EDIT_QUERY, variables: { ids: batch } });
     let raw;
     try {
       raw = ghApi(host, ["graphql", "--input", "-"], { input });
     } catch (error) {
       if (error.code === "ENOBUFS" || error.code === "ERR_ENCODING_INVALID_ENCODED_DATA") throw error;
-      // Without verified metadata the affected items keep the hostile verdict.
+      // Without verified metadata the affected items keep the hostile verdict, unless REST proves one unedited.
+      if (!refusedGraphql(host, input)) continue;
+      route = "GraphQL refused with HTTP 403, and no target repository on this host for REST";
+      target ??= repo ?? targetRepo();
+      if (target?.host !== host) continue;
+      route = VIA_REST;
+      if (repoId === undefined) repoId = liveRepoId(target);
+      for (const id of repoId ? batch : []) {
+        const edit = restUnedited(target, repoId, id, candidates.get(id));
+        if (edit) edits.set(id, edit);
+      }
       continue;
     }
     const { data, errors } = JSON.parse(raw);

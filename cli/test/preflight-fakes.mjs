@@ -60,6 +60,7 @@ export const HEALTHY = {
   "git rev-parse --show-toplevel": { ok: true, out: "/repo" },
   "git rev-parse --verify HEAD": { ok: true, out: "abc" },
   "npm config get registry": { ok: true, out: "https://registry.npmjs.org/" },
+  "npm config get cache logs-dir": { ok: true, out: "cache=/npm-home/.npm\nlogs-dir=/npm-home/.npm/_logs" },
   "npm view": { ok: true, out: "12.0.0" },
   "git remote get-url origin": { ok: true, out: "https://github.com/acme/app.git" },
   "git ls-remote": { ok: true, out: "abc\trefs/heads/main" },
