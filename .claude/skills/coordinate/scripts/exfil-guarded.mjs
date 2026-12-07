@@ -41,8 +41,9 @@ const BY_NAME = /\[\s*(["'`])(eval|Function|constructor)\1\s*\]|(["'`])(?:node:)
 const LOAD = /(?<![\w$])(?:import|require|getBuiltinModule)\s*(?:\?\.\s*)?\(|(?<![\w$.])new\s+(?:[\w$]+\s*\??\.\s*){0,8}(?:Shared)?Worker\s*\(/g;
 // A loader handed on with call, apply or bind: its name can't be read, so it counts as computed (#1626).
 const CALLED = /(?<![\w$])(?:require|getBuiltinModule)\s*\??\.\s*(?:call|apply|bind)(?![\w$])/g;
-// A loader neither called by name nor read for a member, as `require["call"](…)` or `(0, require)(n)`, is handed on (#1630).
-const BARE = /(?<![\w$])(?:require|getBuiltinModule)(?![\w$])(?!\s*(?:\?\.\s*)?\(|\s*\??\.\s*[\w$])/g;
+// A loader read through a bracket, `require["call"](…)`, or closing parentheses, `(0, require)(n)`, is handed on
+// (#1630). Aliasing it to a variable stays out of scope, as #1470 left it.
+const BARE = /(?<![\w$])(?:require|getBuiltinModule)\s*(?:(?:\?\.\s*)?\[|\))/g;
 // Interpreters a `#!` line names that read with one language's rules; any other reads with all of them (#1630).
 const JS_BANG = /^(?:node(?:js)?|deno|bun|tsx|ts-node)$/, PY_BANG = /^python[\d.]*$/, SH_BANG = /^(?:sh|bash|zsh|dash|ksh|mksh|ash)$/;
 const PY_LOADS = /(?<!\w)(?:__import__|import_module)(?!\w)/g;

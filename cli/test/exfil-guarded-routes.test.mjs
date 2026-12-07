@@ -36,6 +36,8 @@ test("AC-1: WHEN a PR adds new globalThis.Worker(<data: URL>), require[\"call\"]
     'const s = "require";',
   ];
   assert.deepEqual(js(...fine), []);
+  // The fence: aliasing a loader to a variable is out of scope (#1470), so it and a type check still pass.
+  assert.deepEqual(js("const r = require", 'if (typeof require === "function") go()'), []);
 });
 
 test("AC-2: WHEN a PR adds require(name) below a #! whose interpreter isn't in the known list THEN it fails encoded", () => {
