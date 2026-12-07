@@ -303,6 +303,14 @@ test("#225 (#1691): WHEN the record route runs in pr-rules.mjs THEN a planted fs
   assert.equal(proved.leaked(), false, "nothing started on a proof");
 });
 
+test("AC-1691-19: WHEN pr-rules.mjs proves both texts by records, with Closes and a secret read, in a checkout with a planted fsmonitor and hooks THEN nothing planted starts, and the issue's Allows: line still counts", unixOnly, () => {
+  const both = planted();
+  const r = gate(both);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^allowed src\/a\.ts:2 secret by issue #5$/m);
+  assert.equal(both.leaked(), false, "the closing issue's check starts nothing planted");
+});
+
 test("AC-1691-4: WHEN pr-rules.mjs reads a description set back to an older record's text, and an approved login's newer record carries another hash THEN it is refused", unixOnly, () => {
   const r = gate({ prRecords: [comment(91, line(9, PR_BODY)), comment(92, line(9, "Another text"), "helper-dev")] });
   assert.equal(r.status, 1, r.stdout + r.stderr);

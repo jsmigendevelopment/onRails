@@ -40,7 +40,8 @@ function gitHelperEnv() {
 // The approved logins, read in a child with the trust.mjs check's isolated git (#225): approvedAccounts reads the
 // checkout's index and history, and git in this process would obey the checkout's config and get the token. The list
 // comes back on stdout alone.
-function isolatedAccounts() {
+/** The approved logins, read through trust.mjs in a child with the gate's isolated git. */
+export function isolatedAccounts() {
   const trust = new URL("../../ask/scripts/trust.mjs", import.meta.url).href;
   const code = `import { approvedAccounts } from ${JSON.stringify(trust)};\nprocess.stdout.write(JSON.stringify(approvedAccounts(process.env, process.cwd())));`;
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", code], {

@@ -5,11 +5,11 @@
 // non-secret `$VAR` shell names and binary non-code files are not seen: the security review is the check for those.
 // exfil-guarded.mjs holds the `encoded` and pipeline families (#1470), exfil-hosts.mjs the `host` family (#1482), and
 // exfil() joins them with this one.
-import { repoTrust, verifiedText } from "../../ask/scripts/github-records.mjs";
+import { repositoryOwner, verifiedText } from "../../ask/scripts/github-records.mjs";
 import { guarded } from "./exfil-guarded.mjs";
 import { covers, hostFindings } from "./exfil-hosts.mjs";
 import { localMergeBase } from "./lane-evidence.mjs";
-import { checkoutRoot, git } from "./pr-size-trust.mjs";
+import { checkoutRoot, git, isolatedAccounts } from "./pr-size-trust.mjs";
 
 const PROSE = /\.(?:md|txt|rst)$/i;
 const MDX = /\.mdx$/i;
@@ -357,7 +357,7 @@ function issueAllows(repo, number, gh) {
     throw error;
   }
   if (record.number !== Number(number) || record.pull_request) return null;
-  const body = verifiedText(record, repoTrust(repo, gh, checkoutRoot())) ? record.body : "";
+  const body = verifiedText(record, { owner: repositoryOwner(JSON.parse(gh(`repos/${repo}`))), accounts: isolatedAccounts() }) ? record.body : "";
   return Object.fromEntries(["secret", "encoded", "ci", "host"].map((family) => [family, allowLines(body, family)]));
 }
 
