@@ -202,6 +202,8 @@ test("AC-1691-11: WHEN a page of comments fails to load, or the thread has more 
 
 test("AC-1691-12: WHEN the record's comment ID decodes to another repository's ID THEN the item is not accepted", unixOnly, () => {
   assert.equal(verify({ comments: [{ ...comment(72, line(8, BODY)), node_id: nodeId("IC_", 72, 4343) }] }).ok, false);
+  // A newer trusted record whose ID can't be read isn't skipped for an older match.
+  assert.equal(verify({ comments: [comment(72, line(8, BODY)), { ...comment(73, line(8, "Another text")), id: null }] }).ok, false);
 });
 
 test("AC-1691-15: WHEN a comment over 64 KiB starts with a valid record line THEN it is not a record", unixOnly, () => {

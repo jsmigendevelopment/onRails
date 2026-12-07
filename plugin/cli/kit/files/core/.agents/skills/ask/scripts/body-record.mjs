@@ -72,9 +72,9 @@ export function recordedBody(item, trust, repo) {
     const n = item?.number;
     if (!repo || !Number.isSafeInteger(n) || n < 1 || typeof item.body !== "string" || !item.body) return false;
     if (!sameThread(item, repo, n) || authorTrust(item, trust) === "hostile") return false;
-    const records = threadComments(repo, n)
-      .filter((c) => isObject(c) && Number.isSafeInteger(c.id) && recordedHash(c.body, n) && authorTrust(c, trust) !== "hostile");
-    if (!records.length) return false;
+    const records = threadComments(repo, n).filter((c) => isObject(c) && recordedHash(c.body, n) && authorTrust(c, trust) !== "hostile");
+    // A trusted record with no usable ID could be the newest one: never fall back past it.
+    if (!records.length || !records.every((c) => Number.isSafeInteger(c.id) && c.id > 0)) return false;
     const newest = records.reduce((a, b) => (b.id > a.id ? b : a));
     const edit = fetchEdits(repo.host, new Map([[newest.node_id, newest.body]]), repo).get(newest.node_id);
     if (!edit || edit.edited !== false || edit.body !== newest.body) return false;
