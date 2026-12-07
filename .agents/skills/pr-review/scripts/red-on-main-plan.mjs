@@ -132,6 +132,22 @@ const importsOf = (path, text, stayed) => {
   return [...new Set(found.flatMap((file) => EXTENSIONS.map((ext) => file + ext).filter((name) => stayed.includes(name))))];
 };
 
+/** The changed helpers (`modified`) that `start` reaches by relative imports, directly or through other copied files. */
+function reached(start, text, copied, modified, show) {
+  const seen = new Set([start]);
+  const queue = [[start, text]];
+  const found = [];
+  while (queue.length) {
+    const [path, body] = queue.shift();
+    for (const next of importsOf(path, body, copied).filter((p) => !seen.has(p))) {
+      seen.add(next);
+      if (modified.includes(next)) found.push(next);
+      queue.push([next, show("head", next)]);
+    }
+  }
+  return found;
+}
+
 /**
  * What to do with each changed file `{ path, status }`, with `show(side, path)` giving its text on "head" or "base":
  * `copy` (paths to put in the base's worktree), `targets` ({ path, status, ids, vitest, caveat } to report; `caveat` is
@@ -142,10 +158,12 @@ const importsOf = (path, text, stayed) => {
 export function plan(files, show) {
   const out = { copy: [], targets: [], notes: [] };
   const stayed = [];
+  const modified = [];
   const texts = new Map();
   for (const { path, status } of files) {
     if (!TEST_NAMED.test(path)) {
       out.copy.push(path); // a helper or fixture the new tests need
+      if (status !== "A") modified.push(path);
       continue;
     }
     const text = show("head", path);
@@ -167,13 +185,22 @@ export function plan(files, show) {
     else out.notes.push(`${path}: main has this file, but the new test is only in the head's copy, so that ran against main. A "green on base" row from it may be carried by the file's own changes.`);
     if (!vitest) out.copy.push(path);
   }
-  // A new test may import a changed test file as a helper: it then runs against main's version of that helper.
+  // A new test may import a helper the head modified: the head's copy of it ran, and may hold the fix (#1656). Or it may
+  // import a changed test file as a helper: it then runs against main's version of that helper.
   for (const target of out.targets.filter((t) => !t.vitest)) {
+    const changed = modified.length ? reached(target.path, texts.get(target.path), out.copy, modified, show) : [];
     const helpers = importsOf(target.path, texts.get(target.path), stayed);
-    if (!helpers.length) continue;
-    const parts = [...(target.caveat ? [COPY_CAVEAT] : []), `it imports ${helpers.join(", ")}, which ran as main has it, not as the head changed it`];
+    if (!changed.length && !helpers.length) continue;
+    const parts = target.caveat ? [COPY_CAVEAT] : [];
+    if (changed.length) {
+      parts.push(`it imports ${changed.join(", ")}, which ran as the head changed it, so green may be carried by its changes`);
+      out.notes.push(`${target.path}: imports ${changed.join(", ")}, a helper the head changed; the head's copy of it ran against main, so a "green on base" row from it may be carried by the helper's changes.`);
+    }
+    if (helpers.length) {
+      parts.push(`it imports ${helpers.join(", ")}, which ran as main has it, not as the head changed it`);
+      out.notes.push(`${target.path}: imports ${helpers.join(", ")}, a test file the head changed; main's own version of it ran, so a "green on base" row from it may not see the head's change to it.`);
+    }
     target.caveat = `${GREEN} (${parts.join("; ")})`;
-    out.notes.push(`${target.path}: imports ${helpers.join(", ")}, a test file the head changed; main's own version of it ran, so a "green on base" row from it may not see the head's change to it.`);
   }
   return out;
 }
