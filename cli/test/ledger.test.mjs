@@ -310,3 +310,35 @@ test("AC-1535-4: WHEN a receipt is after its record but before the launch THEN i
   assert.equal(close("09:30"), 1);
   assert.equal(close("10:05"), 0, "the same record and receipt prove it once the receipt is after the launch");
 });
+
+test("AC-1620-1: WHEN the ledger holds rows that were added, closed and withdrawn THEN ledger.mjs list prints only the open ones", () => {
+  const p = project();
+  assert.deepEqual([p.run(["list"]).status, p.run(["list"]).stdout, p.run(["list", "--json"]).stdout], [0, "", "[]\n"], "no ledger yet");
+  const done = p.add({ proof: "pr:feat/5-x", job: "build #5" });
+  const called = p.add({ proof: "pr:feat/6-y", job: "build #6" });
+  const open = p.add({ proof: "pr:feat/7-z", job: "build #7", check_by: at("13:00") });
+  const ask = p.add({ proof: "comment:9:Answered", job: "ask the owner", kind: "owner-ask", every: "3" });
+  const closed = p.run(["close", done, ...p.lists([], [pull("10:30")])], at("11:00"));
+  assert.equal(closed.status, 0, closed.stdout + closed.stderr);
+  assert.equal(p.run(["withdraw", called, "--words", "Not that one."], at("11:00")).status, 0);
+
+  const text = p.run(["list"], at("11:30"));
+  assert.equal(text.status, 0, text.stderr);
+  assert.deepEqual(text.stdout.trim().split("\n"), [
+    `${open} · builder · build #7 · check by 2026-11-27 13:00 UTC · alive by 2026-11-27 10:05 UTC`,
+    `${ask} · owner-ask · ask the owner · check by 2026-11-27 12:00 UTC · alive by 2026-11-27 10:05 UTC · every 3 h`,
+  ]);
+  const rows = JSON.parse(p.run(["list", "--json"], at("11:30")).stdout);
+  assert.deepEqual(rows.map((r) => [r.id, r.job, r.kind, r.where, r.launched, r.check_by, r.alive_by, r.every]), [
+    [open, "build #7", "builder", "visible", "2026-11-27T10:00:00.000Z", "2026-11-27T13:00:00.000Z", "2026-11-27T10:05:00.000Z", undefined],
+    [ask, "ask the owner", "owner-ask", "visible", "2026-11-27T10:00:00.000Z", "2026-11-27T12:00:00.000Z", "2026-11-27T10:05:00.000Z", 3],
+  ]);
+  assert.ok(!text.stdout.includes(done) && !text.stdout.includes(called), "closed and withdrawn rows are gone");
+
+  // A line it can't read is listed, as check lists it, so no job drops out of sight.
+  writeFileSync(p.file, `${readFileSync(p.file, "utf8")}{"op":"add",\n`);
+  const damaged = p.run(["list"], at("11:30"));
+  assert.equal(damaged.status, 0, damaged.stderr);
+  assert.match(damaged.stdout, /^damaged · ledger line 7 · .*app\.ledger\.jsonl · can't be read$/m);
+  assert.deepEqual(JSON.parse(p.run(["list", "--json"], at("11:30")).stdout).at(-1).id, "ledger line 7");
+});
