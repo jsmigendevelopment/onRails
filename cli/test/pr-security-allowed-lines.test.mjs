@@ -28,22 +28,23 @@ function families(source) {
   return pattern;
 }
 
-/** The families step 11 has no answer bullet for. */
-const unnamed = (step, source) => families(source).filter((family) => !step.includes(`**\`${family}\`:**`));
+/** The families step 11 has no answer bullet for: a list item whose bold label starts with the family's name. */
+const unnamed = (step, source) => families(source).filter((family) => !step.includes(`- **\`${family}\``));
 
 const step = stepEleven(read(SKILL));
 const BULLETS = {
   secret: /\*\*`secret`:\*\* where the value goes, and whether the issue needs that\./,
   host: /\*\*`host`:\*\* what is sent to that host, and whether the issue needs that host\./,
   encoded: /\*\*`encoded`:\*\* what the payload decodes to\./,
-  ci: /\*\*`ci`:\*\* what the changed workflow, hook or agent-settings file now runs\./,
+  // `ci` shares its clause with "without", so the #141 scan doesn't read the family name as a CI instruction.
+  ci: /\*\*`ci` without running it:\*\* what the changed Actions file, hook or agent-settings file now runs\./,
 };
 
 test("AC-1666-1: WHEN step 11 of pr-security/SKILL.md is read THEN it covers an allowed line of each family: secret, host, encoded and ci", () => {
   assert.match(step, /\*\*Allowed lines\*\*/, "the step is called Allowed lines");
   assert.match(step, /`allowed <where> <family> by issue #<n>`/, "it names the line pr-rules.mjs prints for any family");
   assert.deepEqual(unnamed(step, read(EXFIL)), [], "every family exfil.mjs allows has its bullet");
-  for (const family of ["secret", "host", "encoded", "ci"]) assert.ok(step.includes(`**\`${family}\`:**`), family);
+  for (const family of ["secret", "host", "encoded", "ci"]) assert.ok(step.includes(`- **\`${family}\``), family);
 });
 
 test("AC-1666-2: WHEN step 11 is read THEN it says, for each family, what the reviewer states about the line", () => {

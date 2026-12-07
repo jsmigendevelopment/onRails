@@ -30,7 +30,7 @@ Read the issue and comments through `node .agents/skills/ask/scripts/trust.mjs -
     - **`secret`:** where the value goes, and whether the issue needs that.
     - **`host`:** what is sent to that host, and whether the issue needs that host.
     - **`encoded`:** what the payload decodes to. Decode it as in step 10.
-    - **`ci`:** what the changed workflow, hook or agent-settings file now runs.
+    - **`ci` without running it:** what the changed Actions file, hook or agent-settings file now runs.
     The verdict lists each allowed line with its answer.
 
 ## Verdict
