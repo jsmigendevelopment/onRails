@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-07T08:29:55.833Z",
+  "issue": null,
+  "pr": 1672,
+  "sha": "38cc9adfe0240309d8f5a84f904dd03189f9ef40",
+  "job": "carry-review",
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 2,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 1,
+  "model_from": "not recorded in public text by this lane"
+}
