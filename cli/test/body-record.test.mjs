@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
@@ -224,8 +224,9 @@ const ALLOWS_LINE = "An `Allows:` line in the closing issue counts here only whe
 // pr-rules.mjs on pull request 9, closing #5, adding a GITHUB_TOKEN read #5 allows, with GraphQL refused. `prRecords` and
 // `issueRecords` are each thread's comments, `author` the pull request's, `live` overrides a comment's own record, and
 // helper-dev is an approved login.
-function gate({ prRecords = [comment(91, line(9, PR_BODY))], issueRecords = [comment(51, line(5, ALLOW))], author = OWNER, live = {}, answer } = {}) {
+function gate({ prRecords = [comment(91, line(9, PR_BODY))], issueRecords = [comment(51, line(5, ALLOW))], author = OWNER, live = {}, answer, prBody = PR_BODY, setup, arm, env = {} } = {}) {
   const dir = checkout();
+  setup?.(dir);
   // exfil.mjs reads the closing issue's record route in the origin's repository, as main's checkout has it.
   git(dir, "remote", "add", "origin", "https://github.com/acme/app.git");
   put(dir, "src/main.ts", "export const a = 1;\n");
@@ -235,15 +236,16 @@ function gate({ prRecords = [comment(91, line(9, PR_BODY))], issueRecords = [com
   git(dir, "commit", "-qm", "head", "--allow-empty");
   const head = git(dir, "rev-parse", "HEAD").trim();
   const files = [patchedFile("src/a.ts", [" const a = 1", `+send(process.${"env"}.GITHUB_TOKEN)`])];
-  const pull = { ...issue(9, PR_BODY, { user: author }), node_id: nodeId("PR_", 9), url: `https://api.github.com/${API}/pulls/9`, labels: [],
+  const pull = { ...issue(9, prBody, { user: author }), node_id: nodeId("PR_", 9), url: `https://api.github.com/${API}/pulls/9`, labels: [],
     head: { ref: "feat/5-share", sha: head }, base: { sha: base }, changed_files: 1, additions: 1, deletions: 0 };
   const listed = files.map(([filename, additions, deletions, , status, patch]) => ({ filename, additions, deletions, status, patch }));
   const gh = fakeGh({
     [API]: { id: REPO_ID, owner: { login: "acme-owner" } }, [`${API}/pulls/9`]: pull, [`${API}/pulls/9/files`]: listed,
     [`${API}/issues/5`]: issue(5, ALLOW), ...thread(9, prRecords), ...thread(5, issueRecords), ...live,
   }, { answer });
+  arm?.(dir);
   return spawnSync(process.execPath, [join(dir, SCRIPTS, "pr-rules.mjs"), "9", "--repo", "acme/app", "--head", head],
-    { cwd: dir, encoding: "utf8", env: safeEnv({ GH_HOST: undefined, ONRAILS_TRUSTED_ACCOUNTS: "helper-dev", ...gh.env }, { bins: [gh.bin] }) });
+    { cwd: dir, encoding: "utf8", env: safeEnv({ GH_HOST: undefined, ONRAILS_TRUSTED_ACCOUNTS: "helper-dev", ...env, ...gh.env }, { bins: [gh.bin] }) });
 }
 
 const closesRead = (r) => /^#9 @ [0-9a-f]{40}: closes #5 from feat\/5-share/m.test(r.stdout);
@@ -269,6 +271,36 @@ test("AC-1691-9: WHEN GraphQL answers that a stranger edited the description THE
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stderr, /needs `Closes #<issue>`/, "the description reads as empty");
   assert.doesNotMatch(r.stderr, /no body record matches/);
+});
+
+// #225: main's checkout sets core.fsmonitor and hooks, and approves helper-dev only in its gitignored trust.local.json.
+// The fixture's own commits run first (`setup`); the script and hooks are armed just before pr-rules.mjs starts (`arm`).
+function planted() {
+  const leak = join(tmp("onrails-leak-"), "leak");
+  const setup = (dir) => {
+    put(dir, ".gitignore", ".onrails/trust.local.json\n");
+    put(dir, ".onrails/trust.local.json", JSON.stringify({ accounts: ["helper-dev"] }));
+  };
+  const arm = (dir) => {
+    for (const name of ["planted.sh", "post-index-change", "reference-transaction"]) put(dir, name, `#!/bin/sh\nenv >> ${leak}\n`), chmodSync(join(dir, name), 0o755);
+    git(dir, "config", "core.fsmonitor", join(dir, "planted.sh"));
+    git(dir, "config", "core.hooksPath", dir);
+  };
+  return { setup, arm, env: { GH_TOKEN: "fake-coordinator-token", ONRAILS_TRUSTED_ACCOUNTS: "" }, leaked: () => existsSync(leak) };
+}
+
+test("#225 (#1691): WHEN the record route runs in pr-rules.mjs THEN a planted fsmonitor or hook never starts, and the local trust file still counts", unixOnly, () => {
+  const none = planted();
+  const r = gate({ prRecords: [], issueRecords: [], ...none });
+  assert.match(r.stderr, /no body record matches/, "the 403 route ran");
+  assert.equal(none.leaked(), false, "nothing started with no record");
+  // No Closes, so exfil.mjs reads no issue: only the record route runs, and it proves the text with helper-dev's record.
+  const body = "Adds sharing.";
+  const proved = planted();
+  const p = gate({ prBody: body, prRecords: [comment(92, line(9, body), "helper-dev")], ...proved });
+  assert.match(p.stderr, /needs `Closes #<issue>`/);
+  assert.doesNotMatch(p.stderr, /no body record matches/, "helper-dev's record counts through trust.local.json");
+  assert.equal(proved.leaked(), false, "nothing started on a proof");
 });
 
 test("AC-1691-4: WHEN pr-rules.mjs reads a description set back to an older record's text, and an approved login's newer record carries another hash THEN it is refused", unixOnly, () => {
