@@ -204,6 +204,8 @@ test("AC-1691-12: WHEN the record's comment ID decodes to another repository's I
   assert.equal(verify({ comments: [{ ...comment(72, line(8, BODY)), node_id: nodeId("IC_", 72, 4343) }] }).ok, false);
   // An item from another repository's thread #8 gets no proof from this thread's records.
   assert.equal(verify({ item: issue(8, BODY, { url: "https://api.github.com/repos/other/app/issues/8" }), comments: [comment(72, line(8, BODY))] }).ok, false);
+  // Nor one whose url names another number.
+  assert.equal(verify({ item: issue(8, BODY, { url: `https://api.github.com/${API}/issues/9` }), comments: [comment(72, line(8, BODY))] }).ok, false);
   // A newer trusted record whose ID can't be read isn't skipped for an older match.
   assert.equal(verify({ comments: [comment(72, line(8, BODY)), { ...comment(73, line(8, "Another text")), id: null }] }).ok, false);
 });
@@ -215,8 +217,14 @@ test("AC-1691-15: WHEN a comment over 64 KiB starts with a valid record line THE
   assert.equal(verify({ comments: [comment(72, big)] }).ok, false);
 });
 
-// pr-rules.mjs on pull request 9, closing #5, adding a GITHUB_TOKEN read #5 allows, with GraphQL refused.
-function gate({ records = true } = {}) {
+const PR_BODY = "Adds sharing.\n\nCloses #5";
+const ALLOW = "Goal: share.\n\nAllows: secret GITHUB_TOKEN";
+const ALLOWS_LINE = "An `Allows:` line in the closing issue counts here only when that issue's body has a body record (#1691).";
+
+// pr-rules.mjs on pull request 9, closing #5, adding a GITHUB_TOKEN read #5 allows, with GraphQL refused. `prRecords` and
+// `issueRecords` are each thread's comments, `author` the pull request's, `live` overrides a comment's own record, and
+// helper-dev is an approved login.
+function gate({ prRecords = [comment(91, line(9, PR_BODY))], issueRecords = [comment(51, line(5, ALLOW))], author = OWNER, live = {}, answer } = {}) {
   const dir = checkout();
   // exfil.mjs reads the closing issue's record route in the origin's repository, as main's checkout has it.
   git(dir, "remote", "add", "origin", "https://github.com/acme/app.git");
@@ -226,33 +234,68 @@ function gate({ records = true } = {}) {
   const base = git(dir, "rev-parse", "HEAD").trim();
   git(dir, "commit", "-qm", "head", "--allow-empty");
   const head = git(dir, "rev-parse", "HEAD").trim();
-  const prBody = "Adds sharing.\n\nCloses #5";
-  const allow = "Goal: share.\n\nAllows: secret GITHUB_TOKEN";
   const files = [patchedFile("src/a.ts", [" const a = 1", `+send(process.${"env"}.GITHUB_TOKEN)`])];
-  const pull = { ...issue(9, prBody), node_id: nodeId("PR_", 9), url: `https://api.github.com/${API}/pulls/9`, labels: [],
+  const pull = { ...issue(9, PR_BODY, { user: author }), node_id: nodeId("PR_", 9), url: `https://api.github.com/${API}/pulls/9`, labels: [],
     head: { ref: "feat/5-share", sha: head }, base: { sha: base }, changed_files: 1, additions: 1, deletions: 0 };
   const listed = files.map(([filename, additions, deletions, , status, patch]) => ({ filename, additions, deletions, status, patch }));
   const gh = fakeGh({
     [API]: { id: REPO_ID, owner: { login: "acme-owner" } }, [`${API}/pulls/9`]: pull, [`${API}/pulls/9/files`]: listed,
-    [`${API}/issues/5`]: issue(5, allow),
-    ...thread(9, records ? [comment(91, line(9, prBody))] : []), ...thread(5, records ? [comment(51, line(5, allow))] : []),
-  });
+    [`${API}/issues/5`]: issue(5, ALLOW), ...thread(9, prRecords), ...thread(5, issueRecords), ...live,
+  }, { answer });
   return spawnSync(process.execPath, [join(dir, SCRIPTS, "pr-rules.mjs"), "9", "--repo", "acme/app", "--head", head],
-    { cwd: dir, encoding: "utf8", env: safeEnv({ GH_HOST: undefined, ...gh.env }, { bins: [gh.bin] }) });
+    { cwd: dir, encoding: "utf8", env: safeEnv({ GH_HOST: undefined, ONRAILS_TRUSTED_ACCOUNTS: "helper-dev", ...gh.env }, { bins: [gh.bin] }) });
 }
+
+const closesRead = (r) => /^#9 @ [0-9a-f]{40}: closes #5 from feat\/5-share/m.test(r.stdout);
 
 test("AC-1691-13: WHEN pr-rules.mjs runs with GraphQL refused and both texts have matching records THEN it reads Closes and the issue's Allows lines", unixOnly, () => {
   const r = gate();
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /^#9 @ [0-9a-f]{40}: closes #5 from feat\/5-share/m);
   assert.match(r.stdout, /^allowed src\/a\.ts:2 secret by issue #5$/m);
+  // An approved login's record counts as the owner's does, and so does a pull request by an approved login.
+  const approved = gate({ prRecords: [comment(92, line(9, PR_BODY), "helper-dev")] });
+  assert.equal(approved.status, 0, approved.stdout + approved.stderr);
+  const byApproved = gate({ author: { login: "helper-dev", type: "User" } });
+  assert.equal(byApproved.status, 0, byApproved.stdout + byApproved.stderr);
+  assert.ok(closesRead(byApproved));
+});
+
+test("AC-1691-9: WHEN GraphQL answers that a stranger edited the description THEN pr-rules.mjs refuses it, whatever a record says", unixOnly, () => {
+  const record = comment(91, line(9, PR_BODY));
+  const nodes = [{ id: nodeId("PR_", 9), body: PR_BODY, lastEditedAt: "2026-12-05T11:00:00Z", editor: { login: "stranger", __typename: "User" } },
+    { id: record.node_id, body: record.body, lastEditedAt: null, editor: null }];
+  const r = gate({ prRecords: [record], answer: { data: { nodes } } });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /needs `Closes #<issue>`/, "the description reads as empty");
+  assert.doesNotMatch(r.stderr, /no body record matches/);
+});
+
+test("AC-1691-4: WHEN pr-rules.mjs reads a description set back to an older record's text, and an approved login's newer record carries another hash THEN it is refused", unixOnly, () => {
+  const r = gate({ prRecords: [comment(91, line(9, PR_BODY)), comment(92, line(9, "Another text"), "helper-dev")] });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /needs `Closes #<issue>`/);
+});
+
+test("AC-1691-5: WHEN pr-rules.mjs finds an approved login's newest record edited THEN it is refused, though the owner's older record matches", unixOnly, () => {
+  const newest = comment(92, line(9, PR_BODY), "helper-dev");
+  const r = gate({ prRecords: [comment(91, line(9, PR_BODY)), newest], live: { [`${API}/issues/comments/92`]: { ...newest, ...EDITED } } });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /needs `Closes #<issue>`/);
 });
 
 test("AC-1691-14: WHEN the same run has no matching record THEN the message names the fix", unixOnly, () => {
-  const r = gate({ records: false });
+  const r = gate({ prRecords: [], issueRecords: [] });
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stderr, /needs `Closes #<issue>`/);
   assert.match(r.stderr, /GraphQL is refused here, and no body record matches\. The session that wrote this text posts the line from `body-record\.mjs line` as a comment on #9\./);
+  assert.ok(r.stderr.includes(ALLOWS_LINE), "the secret read names the issue's record");
+  // The description is proved; the closing issue's body has no record, so its Allows: line doesn't count.
+  const issueOnly = gate({ issueRecords: [] });
+  assert.equal(issueOnly.status, 1, issueOnly.stdout + issueOnly.stderr);
+  assert.match(issueOnly.stderr, /^src\/a\.ts:2: secret: GITHUB_TOKEN$/m);
+  assert.ok(issueOnly.stderr.includes(ALLOWS_LINE));
+  assert.doesNotMatch(issueOnly.stderr, /no body record matches/, "the description itself is proved");
 });
 
 test("AC-1691-14: WHEN overlap.mjs can't verify an issue on the 403 route THEN its error names the fix", unixOnly, () => {
