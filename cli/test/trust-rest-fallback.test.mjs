@@ -50,7 +50,7 @@ const argv = process.argv.slice(2);
 const host = argv.indexOf("--hostname");
 if (host >= 0) argv.splice(host, 2);
 fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(argv) + "\\n");
-const cfg = JSON.parse(fs.readFileSync(process.env.FAKE_API, "utf8"));
+const cfg = JSON.parse(fs.readFileSync(require("path").join(__dirname, "..", "gh-cfg.json"), "utf8"));
 if (argv.includes("graphql")) {
   process.stdout.write(argv.includes("--include") ? cfg.probe : cfg.body);
   process.exit(1);
@@ -73,7 +73,7 @@ function fakeGh(bin, api, graphql = "refused", env = {}) {
   const cfg = join(dirname(bin), "gh-cfg.json");
   const log = join(dirname(bin), "gh-calls.log");
   writeFileSync(cfg, JSON.stringify({ api, probe: PROBES[graphql], body: graphql === "timeout" ? "" : REFUSAL }));
-  return { env: { FAKE_API: cfg, FAKE_LOG: log, ...env }, calls: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []) };
+  return { env: { FAKE_LOG: log, ...env }, calls: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []) };
 }
 
 const restReads = (calls) => calls.filter((argv) => argv.length === 2 && /\/(issues|pulls)\/comments\/\d+$/.test(argv[1])).map((argv) => argv[1]);
