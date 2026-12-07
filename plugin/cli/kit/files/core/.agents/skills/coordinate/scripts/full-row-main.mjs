@@ -32,25 +32,50 @@ export async function filesAt(sha, root = checkoutRoot()) {
     }
     if (!present(root, sha)) throw new Error(`main's commit ${sha} isn't in this checkout, even after fetching main`);
   }
-  const local = (args) => git(args, { cwd: root, env: LOCAL_ONLY });
+  const local = (args, input) => git(args, { cwd: root, env: LOCAL_ONLY, input });
   // "<mode> <type> <oid>\t<path>". A link or a submodule isn't read: only a plain file's own text counts.
   const blobs = local(["ls-tree", "-r", "-z", "--full-tree", "--end-of-options", sha, "--", STACK, TABLE, FOLDER]).split("\0").filter(Boolean).map((entry) => {
     const tab = entry.indexOf("\t");
     const [mode, type, oid] = entry.slice(0, tab).split(" ");
     return { mode, type, oid, path: entry.slice(tab + 1) };
   }).filter((b) => b.type === "blob" && /^1006[0-7]{2}$/.test(b.mode) && (b.path === STACK || isDecisionPath(b.path)));
-  // Only a file that names Full automation or a replaced decision can change the answer, so only those are read. Binary
-  // files are searched too: one that says `Replaces decision <id>` must not be skipped.
+  // Only a file that names Full automation or holds the word `replaces` can change the answer, so only those are read.
+  // The replaces search is one word, not the phrase: full-row.mjs's parser decides what a replacement is, and it reads a
+  // line break or a non-breaking space between the words too (#1643). The search only widens, so it never skips a file
+  // the parser would honour. Binary files are searched too.
   let named = "";
   try {
-    named = local(["grep", "-z", "-l", "-i", "-E", "-e", "full[[:space:]]+automation", "-e", "replaces[[:space:]]+decision", sha, "--", TABLE, FOLDER]);
+    named = local(["grep", "-z", "-l", "-i", "-E", "-e", "full[[:space:]]+automation", "-e", "replaces", sha, "--", TABLE, FOLDER]);
   } catch (error) {
     if (error.status !== 1) throw error; // 1 is no match.
   }
   const wanted = new Set(named.split("\0").filter(Boolean).map((entry) => entry.slice(entry.indexOf(":") + 1)));
-  const files = new Map();
-  for (const b of blobs) if (b.path === STACK || wanted.has(b.path)) files.set(b.path, local(["cat-file", "blob", b.oid]));
-  return files;
+  const read = blobs.filter((b) => b.path === STACK || wanted.has(b.path));
+  const texts = batch(local, read.map((b) => b.oid)) ?? read.map((b) => local(["cat-file", "blob", b.oid]));
+  return new Map(read.map((b, i) => [b.path, texts[i]]));
+}
+
+/**
+ * Every blob's text from one `cat-file --batch`, in order: with every file holding `replaces` read, a spawn per file took
+ * seconds for 2,000 files (#1643). Null when the reply can't be split exactly, as when a file isn't valid UTF-8 (its
+ * U+FFFD hides how many bytes it had): the caller then reads each file alone.
+ */
+function batch(local, oids) {
+  const out = local(["cat-file", "--batch"], oids.map((oid) => `${oid}\n`).join(""));
+  if (out.includes("\uFFFD")) return null;
+  const raw = Buffer.from(out, "utf8"); // The same bytes git wrote: the text decoded with nothing replaced.
+  const texts = [];
+  let at = 0;
+  for (const oid of oids) {
+    const eol = raw.indexOf(10, at);
+    const header = /^([0-9a-f]+) blob (\d+)$/.exec(raw.toString("latin1", at, eol < 0 ? at : eol));
+    if (!header || header[1] !== oid) return null;
+    const end = eol + 1 + Number(header[2]);
+    if (raw[end] !== 10) return null;
+    texts.push(raw.toString("utf8", eol + 1, end));
+    at = end + 1;
+  }
+  return at === raw.length ? texts : null;
 }
 
 /** The counting row at a commit: { ok: true, id } or { ok: false, why }. Never throws: any error is below Full. */

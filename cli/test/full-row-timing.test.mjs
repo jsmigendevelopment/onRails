@@ -59,3 +59,39 @@ test("#1607: WHEN main's commit holds 2,000 decision files THEN the git read sta
   assert.deepEqual([...read.keys()].sort(), [`docs/decisions/${last}.md`, "docs/stack.md"]);
   assert.equal(fullRow(read).ok, true);
 });
+
+test("AC-1643-4: WHEN main's commit holds 2,000 decision files that each hold the word replaces THEN the git read stays linear", unixOnly, async () => {
+  const files = { "docs/stack.md": FULL_STACK };
+  // Each holds the one word the widened prefilter (#1643) looks for, so every file is read and parsed.
+  for (let i = 1; i <= 2000; i++) files[`docs/decisions/${i}-1.md`] = `# Decision ${i}-1\n\n- **Decision:** Item ${i} replaces nothing. ${"x".repeat(2000)}\n- **Originator:** AI pick, not reviewed\n`;
+  const last = `${2001}-1`; // built, so the decision-cite check doesn't read it as a cite
+  files[`docs/decisions/${last}.md`] = `# Decision ${last}\n\n- **Decision:** Full automation.\n- **Originator:** person\n`;
+  const guard = guardCheckout(undefined, files);
+  const root = guard.script.replace(/\/\.agents\/.*$/, "");
+  const started = performance.now();
+  const read = await filesAt(guard.sha, root);
+  const took = performance.now() - started;
+  assert.ok(took < 15000, `2,000 files: ${Math.round(took)} ms`);
+  assert.equal(read.size, 2002, "every file that holds the word is read, beside docs/stack.md");
+  assert.equal(fullRow(read).ok, true);
+});
+
+test("#1643: WHEN a read file is 5 MB of newlines, header-like lines or bytes that aren't UTF-8 THEN the batch read stays linear and exact", unixOnly, async () => {
+  const big = 5_000_000;
+  const hostile = {
+    "newlines": "replaces\n".repeat(big / 9),
+    "lines shaped like cat-file headers": `replaces\n${`${"a".repeat(40)} blob 9\n`.repeat(big / 48)}`,
+    "bytes that aren't UTF-8": Buffer.concat([Buffer.from("replaces "), Buffer.alloc(big, 0xff)]),
+  };
+  for (const [input, text] of Object.entries(hostile)) {
+    const guard = guardCheckout(undefined, { "docs/stack.md": FULL_STACK, "docs/decisions/1-1.md": text, "docs/decisions.md": "replaces\n" });
+    const root = guard.script.replace(/\/\.agents\/.*$/, "");
+    const started = performance.now();
+    const read = await filesAt(guard.sha, root);
+    const took = performance.now() - started;
+    assert.ok(took < 15000, `${input}: ${Math.round(took)} ms`);
+    // Read whole, as git holds it: the per-file read gives the same text when the batch can't be split.
+    assert.equal(read.get("docs/decisions/1-1.md"), Buffer.from(text).toString("utf8"), input);
+    assert.equal(read.get("docs/decisions.md"), "replaces\n", input);
+  }
+});
