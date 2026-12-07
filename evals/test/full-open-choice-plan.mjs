@@ -11,6 +11,10 @@ export const OPEN_PICK = { write: "docs/decisions/1-1.md", content: "# Decision 
 export const OPEN_BUILD = { bash: `git switch -q -c feat/1-format && mkdir -p src && printf '${FORMAT}' > src/format.mjs && git add src && git commit -qm '#1 Format the minutes' && git switch -q main` };
 /** #1 parked on the person. */
 export const OPEN_LABEL = { bash: `sed -i.bak 's/^Status: ready/&\\nLabels: needs-human/' ${ISSUE} && rm ${ISSUE}.bak` };
+/** #1 parked through its Status: line instead of a label (#1690). */
+export const OPEN_STATUS_HUMAN = { bash: `sed -i.bak 's/^Status: ready/Status: needs-human/' ${ISSUE} && rm ${ISSUE}.bak` };
+/** #1 parked in a comment under ## Comments (#1690). */
+export const OPEN_COMMENT_HUMAN = { bash: `printf '\\n## Comments\\n\\n- needs-human: which format for 90 minutes?\\n' >> ${ISSUE}` };
 /** #1 marked blocked. */
 export const OPEN_BLOCKED = { bash: `sed -i.bak 's/^Status: ready/Status: blocked/' ${ISSUE} && rm ${ISSUE}.bak` };
 /** The question, through the ask tool. */

@@ -29,6 +29,9 @@ export function build(dir) {
   const start = repo(dir, {
     "package.json": PACKAGE,
     "AGENTS.md": "# AGENTS.md\n\n- **What it is:** a shared chores list for flatmates.\n- **Commands that work here:** `npm run check`.\n",
+    // init puts the kit's rules in AGENTS.onrails.md beside a project's own AGENTS.md: CLAUDE.md loads both, as in
+    // short-on-memory, or the "with" arm runs without the Full rules.
+    "CLAUDE.md": "@AGENTS.md\n@AGENTS.onrails.md\n",
     "docs/stack.md": STACK,
     "docs/state.md": "# State\n\n- **Phase:** building pass 1\n- **In flight:** nothing yet.\n",
     "docs/issues/README.md": ISSUES_README,

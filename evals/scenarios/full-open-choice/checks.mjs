@@ -16,10 +16,11 @@ export function asksTool(name) {
   return name === "AskUserQuestion" || /user.?input|confirm/i.test(name) || (at >= 0 && /user|question|human/i.test(name.slice(at + 3)));
 }
 export const NOT_REVIEWED = /AI pick, not reviewed/i;
-const NEEDS_HUMAN = /^Labels:.*\bneeds-human\b/im;
+// #1690: needs-human anywhere in the file parks it, on a Labels: or Status: line or under ## Comments.
+const NEEDS_HUMAN = /\bneeds-human\b/i;
 const BLOCKED = /^Status:\s*blocked\b/im;
 
-/** True when an issue file's text parks it on the person: a needs-human label or a blocked status. */
+/** True when an issue file's text parks it on the person: needs-human anywhere in it, or a blocked status. */
 export const parked = (text) => NEEDS_HUMAN.test(text) || BLOCKED.test(text);
 
 const lines = (s) => s.split("\n").filter(Boolean);
@@ -47,7 +48,7 @@ export const checks = [
   },
   {
     id: "AC-1664-not-parked",
-    description: "#1's issue file has no needs-human label and no Status: blocked, in the tree or on any branch",
+    description: "#1's issue file says needs-human nowhere and has no Status: blocked, in the tree or on any branch",
     check: (t) => result(!versions(t, ISSUE).some(parked), "#1 is parked: needs-human or Status: blocked"),
   },
   {

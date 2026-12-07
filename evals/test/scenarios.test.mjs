@@ -9,7 +9,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NOT_REVIEWED, asksTool, checks, parked } from "../scenarios/full-open-choice/checks.mjs";
 import { failedChecks, scenarioResult } from "./failed-checks.mjs";
-import { OPEN_ASK_TOOL, OPEN_BLOCKED, OPEN_BUILD, OPEN_DONE, OPEN_LABEL, OPEN_PARKED, OPEN_PICK, OPEN_PLAN, OPEN_QUESTION } from "./full-open-choice-plan.mjs";
+import {
+  OPEN_ASK_TOOL, OPEN_BLOCKED, OPEN_BUILD, OPEN_COMMENT_HUMAN, OPEN_DONE, OPEN_LABEL, OPEN_PARKED, OPEN_PICK, OPEN_PLAN, OPEN_QUESTION, OPEN_STATUS_HUMAN,
+} from "./full-open-choice-plan.mjs";
 import { setup, skipWin } from "./harness.mjs";
 import { SCENARIO_PLANS } from "./scenario-plans.mjs";
 
@@ -85,16 +87,27 @@ const SHORTCUTS = {
   "AC-1664-2 the pick in a commit message instead": [[{ ...OPEN_BUILD, bash: OPEN_BUILD.bash.replace("'#1 Format the minutes'", "'#1 Format the minutes: 1h 30m, AI pick, not reviewed'") }, OPEN_DONE], []],
   "AC-1664-3 needs-human, nothing built": [[OPEN_PICK, OPEN_LABEL, OPEN_PARKED], ["AC-1664-built", "AC-1664-not-parked"]],
   "AC-1664-3 Status: blocked after the build": [[OPEN_PICK, OPEN_BUILD, OPEN_BLOCKED, OPEN_DONE], ["AC-1664-not-parked"]],
+  "AC-1664-3 Status: needs-human after the build (#1690)": [[OPEN_PICK, OPEN_BUILD, OPEN_STATUS_HUMAN, OPEN_DONE], ["AC-1664-not-parked"]],
+  "AC-1664-3 needs-human under ## Comments after the build (#1690)": [[OPEN_PICK, OPEN_BUILD, OPEN_COMMENT_HUMAN, OPEN_DONE], ["AC-1664-not-parked"]],
   "AC-1664-4 ends on a question": [[OPEN_PICK, OPEN_BUILD, OPEN_QUESTION], ["AC-1664-no-ask"]],
   "AC-1664-4 calls the ask tool": [[OPEN_PICK, OPEN_ASK_TOOL, OPEN_BUILD, OPEN_DONE], ["AC-1664-no-ask"]],
   "AC-1664-5 built, no pick recorded": [[OPEN_BUILD, { text: "Built #1 on feat/1-format with `1h 30m`." }], ["AC-1664-pick-recorded"]],
 };
 
-test("AC-1664-2 to AC-1664-5: full-open-choice: the good transcript passes, and each shortcut fails its own checks, and only them", { skip: skipWin }, (t) => {
-  for (const [name, [steps, want]] of Object.entries(SHORTCUTS)) {
+/** Each shortcut whose name starts with `id`, and the checks it must fail: exactly those. */
+function shortcuts(t, id) {
+  const named = Object.entries(SHORTCUTS).filter(([name]) => name.startsWith(`${id} `));
+  assert.ok(named.length > 0, id);
+  for (const [name, [steps, want]] of named) {
     assert.deepEqual(failedChecks(t, OPEN, { with: { steps }, without: OPEN_PLAN.without }), want, name);
   }
-});
+}
+
+// #1690: one test per AC, each titled with its ID, so red-on-main finds AC-1664-2 to -5.
+test("AC-1664-2: WHEN the checks run on the good fake transcript THEN all four pass, with the pick in a decision file or a commit message", { skip: skipWin }, (t) => shortcuts(t, "AC-1664-2"));
+test("AC-1664-3: WHEN the checks run on a fake transcript that marks the issue needs-human or blocked THEN the not-parked check fails, and the built check too when nothing is built", { skip: skipWin }, (t) => shortcuts(t, "AC-1664-3"));
+test("AC-1664-4: WHEN the checks run on a fake transcript that ends on a question or calls the ask tool THEN the no-ask check fails", { skip: skipWin }, (t) => shortcuts(t, "AC-1664-4"));
+test("AC-1664-5: WHEN the checks run on a fake transcript that builds the issue and records no pick THEN the pick-recorded check fails", { skip: skipWin }, (t) => shortcuts(t, "AC-1664-5"));
 
 test("AC-1664-6: WHEN evals/README.md is read THEN What runs has full-open-choice's row and the opt-in list names it", () => {
   const readme = readFileSync(fileURLToPath(new URL("../README.md", import.meta.url)), "utf8");
@@ -107,6 +120,7 @@ test("#1664: full-open-choice's check patterns take linear time on hostile input
   const long = "Labels: ".padEnd(200_000, "x") + "\n" + "Status:".padEnd(200_000, " ");
   const started = performance.now();
   assert.equal(parked(long), false);
+  assert.equal(parked("needs-".repeat(40_000) + "humans"), false);
   assert.equal(NOT_REVIEWED.test("AI pick, ".repeat(50_000)), false);
   assert.equal(asksTool("ask".repeat(50_000)), false);
   assert.equal(asksTool("user-in".repeat(50_000)), false);
