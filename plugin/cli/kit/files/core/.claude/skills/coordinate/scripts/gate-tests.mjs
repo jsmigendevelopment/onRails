@@ -12,8 +12,8 @@ const MAX_ALONE = 5;
 const TIMING = new Set([
   "addon-lint-guards", "check-notes-attack", "check-notes-hidden", "check-notes-html-attack", "check-outline-attack",
   "check-prose-review", "config-get-generic", "exfil", "fetch-guard-fetchers", "fetch-guard-filters", "figures-render-text",
-  "figures-spec", "gate-acs", "insights-ask-record", "issue-size-loosening", "kit-gate", "latest", "lesson-deny",
-  "lesson-forms", "map", "preflight-read", "procs-longrun", "procs-swap", "procs-trust", "red-on-main-base",
+  "figures-spec", "gate-acs", "insights-ask-record", "issue-size-loosening", "kit-gate", "kit-gate-quiet", "latest",
+  "lesson-deny", "lesson-forms", "map", "preflight-read", "procs-longrun", "procs-swap", "procs-trust", "red-on-main-base",
   "retro-gather", "supply-chain-2b", "supply-chain-2b-hosts", "suspicious-code", "suspicious-shell-rules",
 ].map((name) => name + ".test.mjs"));
 
