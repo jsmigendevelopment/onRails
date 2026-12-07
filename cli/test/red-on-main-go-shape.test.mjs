@@ -113,7 +113,7 @@ test("AC-1677-12: WHEN the CLI starts through a symlinked folder, or with --pres
   const [dir, preload] = [tmp("onrails link-"), join(tmp("onrails preload-"), "fail.mjs")];
   symlinkSync(SCRIPTS, join(dir, "scripts"));
   // An unexpected error prints its stack, the one output that holds the script's own path.
-  writeFileSync(preload, 'import fs from "node:fs";\nimport { syncBuiltinESMExports } from "node:module";\nfs.mkdtempSync = () => { throw new Error("forced"); };\nsyncBuiltinESMExports();\n');
+  writeFileSync(preload, 'import fs from "node:fs";\nimport { syncBuiltinESMExports } from "node:module";\nfs.statfsSync = () => { throw new Error("forced"); };\nsyncBuiltinESMExports();\n');
   const start = (script, ...flags) => {
     const scratch = tmp("onrails temp-");
     const r = spawnSync(process.execPath, [...flags, "--import", preload, script, "--head", f.sha, "--base", "main"], { cwd: f.dir, encoding: "utf8", env: safeEnv({ TMPDIR: scratch }) });
