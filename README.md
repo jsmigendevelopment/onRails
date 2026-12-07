@@ -94,7 +94,7 @@ AI agents follow your instructions. Where you leave a gap, they guess. They can 
 - **You stay in charge.** You set the direction. Below Full, you confirm the core and the stack. On Full, the agent picks from your pitch and the defaults. The always-stop list applies at every level.
 - **Review and QA are independent.** One fresh agent builds an issue. Other fresh agents review it and test it.
 
-onRails includes 18 standing rules, 36 skills, 33 eval scenarios and 5 always-stop actions. Read about the kit's [principles](guide/principles.md) and [evidence](guide/evidence.md).
+onRails includes 18 standing rules, 36 skills, 34 eval scenarios and 5 always-stop actions. Read about the kit's [principles](guide/principles.md) and [evidence](guide/evidence.md).
 
 ## 🧰 Opinionated defaults
 
@@ -241,7 +241,7 @@ The [`secrets`](.agents/skills/secrets/SKILL.md) skill lists each variable and c
 
 ### Tests that the skills change behaviour
 
-[`evals/`](evals/README.md) contains 33 scenarios. The runner schedules 20 by default and lists 13 opt-in scenarios. It runs the same task in Claude Code with and without onRails. A pass means every check succeeds with the kit and at least one fails without it. The paid run, `npm run evals`, is your own call: you run it by hand when you choose to. The build loop never runs it: it runs only `npm run test:evals` (a fake `claude`, no model) and `node evals/run.mjs --dry-run`. See cost controls and model results in [the evals README](evals/README.md#cost-controls).
+[`evals/`](evals/README.md) contains 34 scenarios. The runner schedules 20 by default and lists 14 opt-in scenarios. It runs the same task in Claude Code with and without onRails. A pass means every check succeeds with the kit and at least one fails without it. The paid run, `npm run evals`, is your own call: you run it by hand when you choose to. The build loop never runs it: it runs only `npm run test:evals` (a fake `claude`, no model) and `node evals/run.mjs --dry-run`. See cost controls and model results in [the evals README](evals/README.md#cost-controls).
 
 ### And the rest
 
