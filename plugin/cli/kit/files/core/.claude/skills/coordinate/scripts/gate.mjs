@@ -144,7 +144,7 @@ export function loopJobs(rows, self = process.pid, caller) {
 }
 
 /** This user's processes as { pid, ppid, args }, or null when ps can't list them. */
-async function processRows(abort) {
+export async function processRows(abort) {
   const rows = [];
   const listed = await runCommand("ps", ["-o", "pid=,ppid=,args=", "-u", String(process.getuid())], {
     env: gateEnv(), abort, timeout: 30_000, onLine(line) {
