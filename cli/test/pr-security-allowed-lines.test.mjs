@@ -3,9 +3,10 @@
 // read as text and never imported, so a new family can't be left out of the step.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { spawnSync } from "./child.mjs";
+import { safeEnv } from "./helpers.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const read = (p) => readFileSync(`${ROOT}${p}`, "utf8");
@@ -70,7 +71,8 @@ test("AC-1666-4: WHEN exfil.mjs has a family that step 11 doesn't name THEN the 
 });
 
 test("AC-1666-5: WHEN the skills are synced THEN the copies match", () => {
-  execFileSync(process.execPath, ["scripts/sync-skills.mjs", "--check"], { cwd: ROOT, stdio: "pipe" });
+  const sync = spawnSync(process.execPath, ["scripts/sync-skills.mjs", "--check"], { cwd: ROOT, encoding: "utf8", env: safeEnv() });
+  assert.equal(sync.status, 0, sync.stdout + sync.stderr);
   const master = read(SKILL);
   for (const copy of [
     ".claude/skills/pr-security/SKILL.md",
