@@ -203,10 +203,11 @@ done
 test("AC-1633-1: a scan run detached through setsid -f leaves out its --caller on the real process table, and counts it without one", LINUX, () => {
   const dir = tmp("onrails-kit-gate-detached-");
   put(dir, "scan.mjs", SCAN(new URL("../../.agents/skills/coordinate/scripts/gate.mjs", import.meta.url).href));
+  const coordinator = join(dir, "claude"); // a stand-in in the test's own temp folder, never the claude next to node
   put(dir, "claude", COORDINATOR);
   const scan = (name, ...caller) => {
     const out = join(dir, name);
-    const result = spawnSync("/bin/sh", [join(dir, "claude"), process.execPath, join(dir, "scan.mjs"), out, ...caller], {
+    const result = spawnSync("/bin/sh", [coordinator, process.execPath, join(dir, "scan.mjs"), out, ...caller], {
       encoding: "utf8", env: safeEnv(), timeout: 25_000,
     });
     assert.equal(result.status, 0, result.stderr || result.error?.message);
