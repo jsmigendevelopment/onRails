@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { bump } from "../scripts/versions.mjs";
 import { changelogProblems, checkFragment } from "../../.agents/skills/coordinate/scripts/changelog-fragments.mjs";
+import { hasBreaking } from "../../.agents/skills/update/scripts/latest.mjs";
 import { put, read, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { checkout, git, patchedFile, rules } from "./pr-rules-fakes.mjs";
 
@@ -87,7 +88,7 @@ test("AC-1431-1: WHEN the bump runs with fragments of two types and one line und
 
 test("AC-1431-2: WHEN a fragment has an unknown type, a bad name or text that isn't a list item THEN the bump refuses, names the file and changes nothing", () => {
   for (const [name, text, why] of [
-    ["5.security.md", "- A fix (#5)\n", /changelog\.d\/5\.security\.md: unknown type "security"/],
+    ["5.misc.md", "- A fix (#5)\n", /changelog\.d\/5\.misc\.md: unknown type "misc"/],
     ["five.added.md", "- A fix (#5)\n", /changelog\.d\/five\.added\.md: the name isn't <issue>\.<type>\.md/],
     ["5.added.txt", "- A fix (#5)\n", /changelog\.d\/5\.added\.txt: the name isn't/],
     ["5.added.md", "## [9.9.9] - 2099-01-01\n", /changelog\.d\/5\.added\.md: "## \[9\.9\.9\] - 2099-01-01" isn't a list item/],
@@ -138,7 +139,7 @@ function fragmentsCheckout() {
 const code = patchedFile("src/a.ts", ["+new"]);
 const fragment = (name, lines = ["+- Shares a list (#5)"]) => patchedFile(`changelog.d/${name}`, lines, { status: "added" });
 const POINTER = "CHANGELOG.md: only the release bump edits it. Add your line as a fragment, changelog.d/<issue>.<type>.md (changelog.d/README.md has the format).";
-const MISSING = "No changelog fragment: add changelog.d/<issue>.<type>.md (type added, changed, fixed, removed), or label the pull request `no-changelog`.";
+const MISSING = "No changelog fragment: add changelog.d/<issue>.<type>.md (type breaking, added, changed, fixed, removed, deprecated, security), or label the pull request `no-changelog`.";
 
 test("AC-1431-3: WHEN a pull request that isn't the release bump changes CHANGELOG.md THEN the check fails, pointing to changelog.d/", unixOnly, () => {
   const r = rules({ dir: fragmentsCheckout(), files: [code, fragment("5.added.md"), patchedFile("CHANGELOG.md", [" ## [Unreleased]", "+- Shares a list (#5)"])] });
@@ -330,4 +331,47 @@ test("AC-1618-4: WHEN the real release bump runs THEN it still passes", () => {
     assert.ok(files.some((f) => f.filename === "CHANGELOG.md") && files.some((f) => f.status === "removed"), "the bump changed CHANGELOG.md and deleted fragments");
     assert.deepEqual(changelogProblems(files, []), []);
   }
+});
+
+/** The new version's section of a bumped tree: from `## [0.8.2]` up to the next version heading. */
+const section = (root) => read(root, "CHANGELOG.md").match(/^## \[0\.8\.2\][^\n]*\n([\s\S]*?)(?=^## \[)/m)[1];
+const bumped = (fragments, changelog = CHANGELOG) => {
+  const root = tree(fragments);
+  put(root, "CHANGELOG.md", changelog);
+  assert.equal(quiet(() => bump("0.8.2", { root, bundle: false, today: "2026-12-07" })), 0);
+  return root;
+};
+
+test("AC-1619-3: WHEN the bump folds a security fragment and a leftover ### Security line THEN both land under ### Security, sorted by issue number", () => {
+  const leftover = CHANGELOG.replace("### Fixed\n\n- A line written before fragments (#20)\n", "### Security\n\n- A leftover security line (#21)\n");
+  const root = bumped({ "40.security.md": "- A security fix (#40)\n", "3.fixed.md": "- Three (#3)\n" }, leftover);
+  assert.equal(section(root), "\n### Fixed\n\n- Three (#3)\n\n### Security\n\n- A leftover security line (#21)\n- A security fix (#40)\n\n");
+  assert.deepEqual(readdirSync(join(root, "changelog.d")), ["README.md"]);
+});
+
+test("AC-1619-4: WHEN the bump folds a breaking fragment THEN the new section starts with ### Breaking, and hasBreaking returns true for that version", () => {
+  const root = bumped({ "50.added.md": "- Fifty (#50)\n", "51.breaking.md": "- Settings moved to a new file (#51)\n" });
+  assert.ok(section(root).startsWith("\n### Breaking\n\n- Settings moved to a new file (#51)\n\n### Added\n"), section(root));
+  const text = read(root, "CHANGELOG.md");
+  assert.equal(hasBreaking(text, "0.8.2"), true);
+  assert.equal(hasBreaking(text, "0.8.1"), false, "the older release has no Breaking section");
+  assert.equal(hasBreaking(read(bumped({ "50.added.md": "- Fifty (#50)\n" }), "CHANGELOG.md"), "0.8.2"), false, "no breaking fragment, no warning");
+  // A leftover ### Breaking line folds too.
+  const leftover = CHANGELOG.replace("### Fixed\n\n- A line written before fragments (#20)\n", "### Breaking\n\n- A leftover breaking line (#22)\n");
+  assert.ok(section(bumped({}, leftover)).startsWith("\n### Breaking\n\n- A leftover breaking line (#22)\n"));
+});
+
+test("AC-1619-5: WHEN the bump folds a deprecated fragment THEN it lands under ### Deprecated, in the seven types' order", () => {
+  const all = { "7.security.md": "- S (#7)\n", "6.deprecated.md": "- D (#6)\n", "5.removed.md": "- R (#5)\n", "4.fixed.md": "- F (#4)\n", "3.changed.md": "- C (#3)\n", "2.added.md": "- A (#2)\n", "1.breaking.md": "- B (#1)\n" };
+  const headings = [...section(bumped(all)).matchAll(/^### (.+)$/gm)].map((m) => m[1]);
+  assert.deepEqual(headings, ["Breaking", "Added", "Changed", "Fixed", "Removed", "Deprecated", "Security"]);
+  const leftover = CHANGELOG.replace("### Fixed\n\n- A line written before fragments (#20)\n", "### Deprecated\n\n- A leftover deprecated line (#23)\n");
+  assert.equal(section(bumped({ "60.deprecated.md": "- The old flag (#60)\n" }, leftover)), "\n### Deprecated\n\n- A leftover deprecated line (#23)\n- The old flag (#60)\n\n");
+  for (const type of ["breaking", "deprecated", "security"]) assert.equal(checkFragment(`9.${type}.md`, "- Nine (#9)\n").why, undefined, type);
+});
+
+test("AC-1619-6: WHEN the bump folds only added, changed, fixed and removed fragments THEN the new section is the same as on main", () => {
+  const root = bumped({ "9.removed.md": "- Nine (#9)\n", "8.changed.md": "- Eight (#8)\n", "12.added.md": "- Twelve (#12)\n", "2.added.md": "- Two (#2)\n", "4.fixed.md": "- Four (#4)\n" });
+  // Pinned from main's changelog-fragments.mjs at 2f7cf1f2.
+  assert.equal(section(root), "\n### Added\n\n- Two (#2)\n- Twelve (#12)\n\n### Changed\n\n- Eight (#8)\n\n### Fixed\n\n- Four (#4)\n- A line written before fragments (#20)\n\n### Removed\n\n- Nine (#9)\n\n");
 });
