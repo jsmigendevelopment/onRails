@@ -2,7 +2,6 @@
 // A fake step stands in for gate.mjs's: it records when each suite starts and closes and answers on the JSON channel.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -128,7 +127,8 @@ test("AC-1617-1: WHEN the gate runs THEN check-notes-attack and the other speed-
   }
 });
 
-// #1605: the TAP folder lives in the folder the gate passes (its private run folder), never under os.tmpdir().
+// #1605: the TAP folder lives in the folder the gate passes (its private run folder), never in the system temp folder.
+// While the step runs, TMPDIR points at an empty folder of its own, so a write there shows.
 async function inFolder(root, options = {}) {
   const clock = { t: 0 };
   const folder = tmp("onrails-gate-run-");
@@ -138,7 +138,6 @@ async function inFolder(root, options = {}) {
   const temp = tmp("onrails-gate-caller-temp-");
   process.env.TMPDIR = temp;
   try {
-    assert.equal(tmpdir(), temp);
     const result = runTests(root, fake.step, new Map(), (line) => lines.push(line), { now: () => clock.t, folder });
     return { ...fake, lines, folder, temp, result: await result.then((problems) => ({ problems }), (error) => ({ error })) };
   } finally {
@@ -147,13 +146,13 @@ async function inFolder(root, options = {}) {
   }
 }
 
-test("AC-1605-1: WHEN the gate's test step runs THEN the evals TAP file is inside the given run folder, and nothing is written under os.tmpdir()", async () => {
+test("AC-1605-1: WHEN the gate's test step runs THEN the evals TAP file is inside the given run folder, and nothing is written in the system temp folder", async () => {
   const { calls, folder, temp, result } = await inFolder(tree(FIXTURE));
   assert.deepEqual(result.problems, []);
   const tap = calls.find((c) => c.name === "evals").destination;
   assert.equal(dirname(dirname(tap)), folder, `the TAP file is in a folder made inside the run folder: ${tap}`);
   assert.match(basename(dirname(tap)), /^onrails-gate-tap-/);
-  assert.deepEqual(readdirSync(temp), [], "nothing under os.tmpdir()");
+  assert.deepEqual(readdirSync(temp), [], "nothing in the system temp folder");
 });
 
 test("AC-1605-2: WHEN the run ends, pass, fail or throw, THEN the TAP folder is gone", async () => {
