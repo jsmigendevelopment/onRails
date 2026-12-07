@@ -44,6 +44,31 @@ test("check Git config environment", () => {
   pass(f, run(f));
 });
 
+// #1605: the evals suite's runner writes its TAP to a file. The test it runs reads the runner's command line and
+// checks the file is inside the gate's run folder (the parent of each step's private TMPDIR), not the caller's temp.
+test("AC-1605-1: the gate writes the evals TAP file inside its run folder and nothing under the caller's temp", LINUX, () => {
+  const f = fixture({ files: {
+    "evals/test/basic.test.mjs": `import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, sep } from "node:path";
+import { test } from "node:test";
+test("TAP file in the gate's run folder", () => {
+  const args = readFileSync("/proc/" + process.ppid + "/cmdline", "utf8").split("\\0");
+  const taps = args.filter((arg) => arg.startsWith("--test-reporter-destination=") && arg.endsWith(".tap"));
+  assert.equal(taps.length, 1, args.join(" "));
+  const tap = taps[0].slice("--test-reporter-destination=".length);
+  const run = dirname(dirname(process.env.TMPDIR));
+  assert.match(run, /[\\\\/]onrails-gate-[^/]+$/);
+  assert.ok(tap.startsWith(run + sep + "onrails-gate-tap-"), "the TAP file " + tap + " should be inside " + run);
+  assert.ok(existsSync(tap), tap);
+});`,
+  } });
+  const result = run(f);
+  pass(f, result);
+  assert.match(result.stderr, /# Subtest: TAP file in the gate's run folder\nok 1/);
+  assert.deepEqual(readdirSync(f.callerTemp), [], "nothing under the caller's temp");
+});
+
 test("AC-996-3: dirty worktrees before or after the checks fail and name each file", LINUX, () => {
   const before = fixture();
   put(before.dir, "untracked/a", "first");

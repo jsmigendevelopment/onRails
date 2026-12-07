@@ -2,7 +2,8 @@
 // A fake step stands in for gate.mjs's: it records when each suite starts and closes and answers on the JSON channel.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { runTests } from "../../.agents/skills/coordinate/scripts/gate-tests.mjs";
@@ -22,7 +23,7 @@ function tree(files) {
 }
 
 /** A fake gate step: one record per suite, the evals TAP written to its file, totals on the JSON channel. */
-function fakeStep({ root, clock, fail = {}, throwOn } = {}) {
+function fakeStep({ root, clock, fail = {}, throwOn, writeTap = true } = {}) {
   const calls = [];
   const events = [];
   const step = (name, file, args, folder, onLine) => {
@@ -33,7 +34,7 @@ function fakeStep({ root, clock, fail = {}, throwOn } = {}) {
     events.push(`start ${name}`);
     const [at, delay] = CLOSE[name];
     return new Promise((done) => setTimeout(() => {
-      if (destination !== "stderr") writeFileSync(destination, `TAP version 13\n# Subtest: ${name} whole\nok 1 - ${name} whole\n`);
+      if (destination !== "stderr" && writeTap) writeFileSync(destination, `TAP version 13\n# Subtest: ${name} whole\nok 1 - ${name} whole\n`);
       const failed = fail[name] ? 1 : 0;
       if (failed) onLine(JSON.stringify({ file: join(root, folder, files[0]), names: [fail[name]], aggregate: false, testFailure: true }));
       onLine(JSON.stringify({ counts: { tests: 2, passed: 2 - failed, failed, cancelled: 0, skipped: 0, todo: 0 } }));
@@ -125,4 +126,47 @@ test("AC-1617-1: WHEN the gate runs THEN check-notes-attack and the other speed-
     assert.ok(byName["CLI timing tests"].files.includes(file), `${file} runs in the CLI timing suite`);
     assert.ok(!byName["CLI tests"].files.includes(file), `${file} does not run in the CLI suite`);
   }
+});
+
+// #1605: the TAP folder lives in the folder the gate passes (its private run folder), never under os.tmpdir().
+async function inFolder(root, options = {}) {
+  const clock = { t: 0 };
+  const folder = tmp("onrails-gate-run-");
+  const fake = fakeStep({ root, clock, ...options });
+  const lines = [];
+  const previous = process.env.TMPDIR;
+  const temp = tmp("onrails-gate-caller-temp-");
+  process.env.TMPDIR = temp;
+  try {
+    assert.equal(tmpdir(), temp);
+    const result = runTests(root, fake.step, new Map(), (line) => lines.push(line), { now: () => clock.t, folder });
+    return { ...fake, lines, folder, temp, result: await result.then((problems) => ({ problems }), (error) => ({ error })) };
+  } finally {
+    if (previous === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
+  }
+}
+
+test("AC-1605-1: WHEN the gate's test step runs THEN the evals TAP file is inside the given run folder, and nothing is written under os.tmpdir()", async () => {
+  const { calls, folder, temp, result } = await inFolder(tree(FIXTURE));
+  assert.deepEqual(result.problems, []);
+  const tap = calls.find((c) => c.name === "evals").destination;
+  assert.equal(dirname(dirname(tap)), folder, `the TAP file is in a folder made inside the run folder: ${tap}`);
+  assert.match(basename(dirname(tap)), /^onrails-gate-tap-/);
+  assert.deepEqual(readdirSync(temp), [], "nothing under os.tmpdir()");
+});
+
+test("AC-1605-2: WHEN the run ends, pass, fail or throw, THEN the TAP folder is gone", async () => {
+  for (const options of [{}, { fail: { evals: "breaks" } }, { throwOn: "evals" }]) {
+    const { folder, result } = await inFolder(tree(FIXTURE), options);
+    assert.equal(Boolean(result.error), Boolean(options.throwOn), JSON.stringify(options));
+    assert.deepEqual(readdirSync(folder), [], `the run folder holds no TAP folder after ${JSON.stringify(options)}`);
+  }
+});
+
+test("AC-1605-4: WHEN the evals TAP file is missing at the end of the step THEN the evals suite is reported incomplete, and the gate fails", async () => {
+  const { lines, result } = await inFolder(tree(FIXTURE), { writeTap: false });
+  assert.deepEqual(result.problems, ["evals gave incomplete results"]);
+  assert.ok(lines.includes("[evals] TAP file missing: its output was lost"), lines.join("\n"));
+  assert.ok(lines.includes("[evals] done in 184 s"), lines.join("\n"));
 });
