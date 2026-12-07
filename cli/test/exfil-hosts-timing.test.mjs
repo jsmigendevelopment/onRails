@@ -67,7 +67,8 @@ test("AC-1482-6: WHEN every file of a 2,000-file merge base names the pull reque
 // file kind that turns it on. Each case takes a few milliseconds here.
 test("AC-1584-10: WHEN each new secret regex reads a 100,000-character hostile line THEN it finishes inside the limit", () => {
   const n = 100_000;
-  const runs = ["$(", "${", " ", "\t", "env", "env ", "|env", " env\t", "export ", "export\t-", "([", "( [ 'env'", "env::", "env!", "env::var(", "env :: vars", "run:", "RUN", "- "];
+  const runs = ["$(", "${", " ", "\t", "env", "env ", "|env", " env\t", "export ", "export\t-", "([", "( [ 'env'", "env::", "env!", "env::var(", "env :: vars", "run:", "RUN", "- ",
+    "then ", "do ", "else", "time ", "{", "{ env;", "`", "`env", "! ", "$(shell ", "shell env", "then env ", "${env"];
   for (const run of runs) {
     const line = run.repeat(Math.ceil(n / run.length)).slice(0, n);
     for (const path of ["Makefile", "a.mk", "a.sh", "a.yml", "Dockerfile", "src/a.rs", "a.py"]) {
