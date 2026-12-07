@@ -2,11 +2,11 @@
 // and broke dispatch). Both tests start a real launcher: corepack's npm shim, and npm's own prefix-helper launcher. The
 // npm-cli.js each one ends up starting is a recording fake, so nothing reaches a registry.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { realSys } from "../../.agents/skills/ask/scripts/preflight-sys.mjs";
+import { spawnSync } from "./child.mjs";
 import { put, safePath } from "./helpers.mjs";
 import { backSys, fixture } from "./preflight-back-fixture.mjs";
 
@@ -55,7 +55,7 @@ test("AC-1196-3: WHEN npm is selected through `corepack enable npm` on a marked-
   put(dir, "package.json", '{"packageManager":"npm@10.0.0"}');
   const bin = join(root, "bin");
   mkdirSync(bin);
-  const made = spawnSync(process.execPath, [corepack, "enable", "npm", "--install-directory", bin], { encoding: "utf8", timeout: 20000 });
+  const made = spawnSync(process.execPath, [corepack, "enable", "npm", "--install-directory", bin], { env, encoding: "utf8", timeout: 20000 });
   assert.equal(made.status, 0, made.stderr);
   // corepack's own cache, filled ahead so it reuses npm 10.0.0 and never downloads one.
   const home = join(root, "corepack");
