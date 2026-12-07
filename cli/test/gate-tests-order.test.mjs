@@ -113,7 +113,7 @@ test("#1524: WHEN one of the two side-by-side steps throws THEN the gate waits f
 // #1617: files whose tests hold a CPU-ratio or wall-time limit run in the timing suite, alone, on a quiet machine.
 const TIMED = ["check-notes-attack", "check-notes-hidden", "check-notes-html-attack", "check-outline-attack", "supply-chain-2b-hosts",
   "fetch-guard-filters", "check-prose-review", "exfil", "fetch-guard-fetchers", "figures-spec", "figures-render-text",
-  "kit-gate-quiet"];
+  "figures-svg", "exfil-hosts-timing", "full-row-timing", "kit-gate-quiet"];
 
 test("AC-1617-1: WHEN the gate runs THEN check-notes-attack and the other speed-limited files run in the CLI timing suite, not the CLI suite", async () => {
   const { calls } = await run(REPO);
