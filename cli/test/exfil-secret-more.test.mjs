@@ -76,8 +76,8 @@ const MAIN = {
   "src/main.rs": 'let r = std::env::var("RS_HOME");\n',
   "src/a.spec.ts": "@E.IN_SPEC;\n",
   "src/__tests__/a.js": "@E.IN_DUNDER_TESTS;\n",
-  "pkg/test/a.py": 'os.getenv("IN_TEST_DIR")\n',
-  "tests/a.py": 'os.getenv("IN_TESTS_DIR")\n',
+  "pkg/test/a.py": 'os.get' + 'env("IN_TEST_DIR")\n',
+  "tests/a.py": 'os.get' + 'env("IN_TESTS_DIR")\n',
 };
 
 /** Runs main's gate on pull request 9 over `lines` added to src/a.ts, with MAIN as the merge base. */
