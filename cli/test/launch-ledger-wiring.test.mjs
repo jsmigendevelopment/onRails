@@ -82,7 +82,7 @@ test("AC-1437-9: every ledger.mjs command in the changed skill text passes --pro
   let count = 0;
   for (const file of Object.values(SKILLS)) {
     // A command is the full `node …/ledger.mjs <verb>` line; a bare "`ledger.mjs check` lists it" is prose.
-    for (const [command] of read(file).matchAll(/node \S*ledger\.mjs (add|check|close|withdraw)\b[^`\n]*/g)) {
+    for (const [command] of read(file).matchAll(/node \S*ledger\.mjs (add|check|list|close|withdraw)\b[^`\n]*/g)) {
       count++;
       assert.match(command, /--project <project>/, `${file}: ${command}`);
     }
@@ -108,4 +108,16 @@ test("AC-1437-7: the synced copies carry the same skill text", () => {
     assert.match(source, /ledger/, file);
     assert.equal(read(file.replace(".agents/", ".claude/")), source, `${file} copy differs`);
   }
+});
+
+test("AC-1620-2: /back's FYI runs ledger.mjs list, and step 3's closed-issue line names ../coordinate/board.md", () => {
+  const back = read(SKILLS.back);
+  const step3 = between(back, "\n3. **Check GitHub**", "\n4. **");
+  assert.match(step3, /`gh issue list --state closed` and `gh pr list --state all` lines in "Render" in `\.\.\/coordinate\/board\.md`/);
+  const step5 = between(back, "\n5. **Report", "\n6. **");
+  const fyi = step5.split("\n").find((line) => line.includes("**FYI:**"));
+  assert.ok(fyi, "step 5 has an FYI line");
+  assert.match(fyi, /run `node \.agents\/skills\/coordinate\/scripts\/ledger\.mjs list --project <project>`/);
+  assert.match(fyi, /each row it prints that step 3's `ledger\.mjs check` didn't/);
+  assert.doesNotMatch(fyi, /ledger\.jsonl/, "no replaying the log by hand");
 });
