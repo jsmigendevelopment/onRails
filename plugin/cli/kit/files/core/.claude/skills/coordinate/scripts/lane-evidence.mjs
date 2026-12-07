@@ -145,7 +145,8 @@ export function addedEvidence(path, { base, head }) {
 
 /** The reason an unread zero-count change fails, "risky" for one that goes to the risky lane, or null when the local
  * evidence permits an exemption. Binary evidence excuses a modified media file only when its new blob starts with its
- * own signature, as for an added one (#1540): else a later change could swap a real image for a script Node runs. */
+ * own signature, as for an added one (#1540): else a later change could swap a real image for a script Node runs. A
+ * renamed one whose blob changed needs it too (#1623); a pure rename keeps its blob, so it passes as before. */
 export function unreadReason(file, { from, head, crossesProse }) {
   const { filename, previous_filename: was, status, sha, binary } = file;
   const previous = status === "renamed" ? was : filename;
@@ -161,7 +162,7 @@ export function unreadReason(file, { from, head, crossesProse }) {
     const prior = status === "added" ? undefined : regularBlob(from, previous);
     if (!crossesProse && current === prior) return null;
     if (binary && (prior || status === "added") && gitBinaries(prior ? [prior, current] : [current])) {
-      const media = status !== "renamed" && SIGNATURES.has(extension(filename));
+      const media = (status !== "renamed" || current !== prior) && SIGNATURES.has(extension(filename));
       return !media || signed(filename, current) ? null : "risky";
     }
     return crossesProse ? CROSS_SCAN : NO_BLOB;

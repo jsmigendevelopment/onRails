@@ -13,9 +13,9 @@ const TIMING = new Set([
   "addon-lint-guards", "check-notes-attack", "check-notes-hidden", "check-notes-html-attack", "check-outline-attack",
   "check-prose-review", "config-get-generic", "exfil", "exfil-hosts-timing", "fetch-guard-fetchers", "fetch-guard-filters",
   "figures-render-text", "figures-spec", "figures-svg", "full-row-timing", "gate-acs", "insights-ask-record",
-  "issue-size-loosening", "kit-gate", "latest", "lesson-deny", "lesson-forms", "map", "preflight-read", "procs-longrun",
-  "procs-swap", "procs-trust", "red-on-main-base", "retro-gather", "supply-chain-2b", "supply-chain-2b-hosts",
-  "suspicious-code", "suspicious-shell-rules",
+  "issue-size-loosening", "kit-gate", "kit-gate-quiet", "latest", "lesson-deny", "lesson-forms", "map", "preflight-read",
+  "procs-longrun", "procs-swap", "procs-trust", "red-on-main-base", "retro-gather", "supply-chain-2b",
+  "supply-chain-2b-hosts", "suspicious-code", "suspicious-shell-rules",
 ].map((name) => name + ".test.mjs"));
 
 /** Send failure identities and totals over a pipe while Node's TAP reporter streams the full output. */
