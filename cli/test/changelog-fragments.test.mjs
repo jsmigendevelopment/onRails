@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { bump } from "../scripts/versions.mjs";
+import { changelogProblems, checkFragment } from "../../.agents/skills/coordinate/scripts/changelog-fragments.mjs";
 import { put, read, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { checkout, git, patchedFile, rules } from "./pr-rules-fakes.mjs";
 
@@ -240,4 +241,93 @@ test("AC-1431-7: WHEN the skills are synced THEN the copies match", () => {
   execFileSync(process.execPath, [join(repo, "cli", "scripts", "bundle.mjs"), "--check"], { cwd: repo, stdio: "pipe", env: safeEnv() });
   const path = ".agents/skills/coordinate/scripts/changelog-fragments.mjs";
   assert.equal(readFileSync(join(repo, path.replace(".agents", ".claude")), "utf8"), readFileSync(join(repo, path), "utf8"));
+});
+
+// #1618: the bump's CHANGELOG.md diff, the README that turns the rules on, and the issue number each item ends with.
+const VERSION = patchedFile("cli/package.json", ['-  "version": "0.8.1",', '+  "version": "0.8.2",']);
+const REWRITE = /^CHANGELOG\.md: the release bump only adds the new version's section under \[Unreleased\] and moves the compare links, so it can't change "(.*)"\. A released section stays as it was\.$/;
+/** changelogProblems for a release bump whose CHANGELOG.md patch is `lines`, as GitHub lists the files. */
+const bumpWith = (lines) => changelogProblems(listed([VERSION, patchedFile("CHANGELOG.md", lines)]), []);
+const listed = (files) => files.map(([filename, additions, deletions, previous_filename, status, patch]) =>
+  ({ filename, additions, deletions, status: previous_filename ? "renamed" : status, ...(previous_filename && { previous_filename }), patch }));
+
+test("AC-1618-1: WHEN a pull request changes the version line and rewrites a released CHANGELOG.md section THEN the check fails", () => {
+  for (const [lines, line] of [
+    [[" ## [0.8.1] - 2026-12-05", " ", " ### Added", " ", "-- Old (#1)", "+- Old, reworded (#1)"], "-- Old (#1)"],
+    [[" ## [0.8.1] - 2026-12-05", "+", "+- Slipped into a release (#9)"], "+"],
+    [[" - Old (#1)", "+- No marker in this hunk (#9)"], "+- No marker in this hunk (#9)"],
+    [["-## [Unreleased]", "+## [0.8.2] - 2026-12-06"], "-## [Unreleased]"],
+    [[" ## [Unreleased]", "+## [0.8.2] - 2026-12-06", "+## [0.8.1] - 2026-12-05"], "+## [0.8.1] - 2026-12-05"],
+    [[" ## [Unreleased]", "+## [0.8.2] - 2026-12-06", "+## [0.8.2] - 2026-12-07"], "+## [0.8.2] - 2026-12-07"],
+    [[" ## [Unreleased]", "+## [0.9.0] - 2026-12-06"], "+## [0.9.0] - 2026-12-06"],
+    [[" ## [Unreleased]", "+[0.8.1]: https://example.com/evil"], "+[0.8.1]: https://example.com/evil"],
+    [[" [Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.1...HEAD", "-[0.8.1]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.0...v0.8.1", "+[0.8.1]: https://example.com/evil"], "-[0.8.1]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.0...v0.8.1"],
+    [["-[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.1...HEAD", "+[0.7.0]: https://example.com/evil"], "+[0.7.0]: https://example.com/evil"],
+  ]) {
+    const problems = bumpWith(lines);
+    assert.equal(problems.length, 1, lines.join("\n"));
+    assert.equal(REWRITE.exec(problems[0])?.[1], line.slice(0, 60), problems[0]);
+  }
+  // A CHANGELOG.md with no patch to read, or renamed, fails too.
+  assert.match(changelogProblems(listed([VERSION, ["CHANGELOG.md", 900, 0, "", "modified", undefined]]), [])[0], REWRITE);
+  assert.match(changelogProblems(listed([VERSION, patchedFile("CHANGELOG.md", ["+x"], { previous: "OLD.md" })]), [])[0], REWRITE);
+  // What versions.mjs writes passes: the new section, a moved line and the compare links.
+  assert.deepEqual(bumpWith([" ## [Unreleased]", " ", "+## [0.8.2] - 2026-12-06", "+", " ### Fixed", " ", "-- A line written before fragments (#20)", "+- Ten (#10)", "+- A line written before fragments (#20)", " ", " ## [0.8.1] - 2026-12-05",
+    "@@ -20,2 +22,3 @@", "-[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.1...HEAD", "+[Unreleased]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.2...HEAD", "+[0.8.2]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.1...v0.8.2", " [0.8.1]: https://github.com/jsmigendevelopment/onRails/compare/v0.8.0...v0.8.1"]), []);
+});
+
+test("AC-1618-2: WHEN a pull request that isn't the bump removes or renames changelog.d/README.md THEN the check fails", unixOnly, () => {
+  const OFF = "changelog.d/README.md: it turns the changelog rules on for the whole repo, so a pull request can't remove or rename it.";
+  const removed = rules({ dir: fragmentsCheckout(), files: [code, fragment("5.added.md"), ["changelog.d/README.md", 0, 1, "", "removed", "@@ -1 +0,0 @@\n-One file per change: <issue>.<type>.md"]] });
+  assert.equal(removed.status, 1, removed.stdout);
+  assert.equal(removed.stderr, `${OFF}\n`);
+  // A rename also fails the older rules (a file moved out of changelog.d/, a patch with no lines); this one is named too.
+  const renamed = rules({ dir: fragmentsCheckout(), files: [code, fragment("5.added.md"), patchedFile("docs/README.md", [" One file per change: <issue>.<type>.md"], { previous: "changelog.d/README.md" })] });
+  assert.equal(renamed.status, 1, renamed.stdout);
+  assert.ok(renamed.stderr.split("\n").includes(OFF), renamed.stderr);
+  assert.equal(rules({ dir: fragmentsCheckout(), files: [code, fragment("5.added.md"), patchedFile("changelog.d/README.md", ["+More words."])] }).status, 0, "editing it passes");
+  assert.ok(!changelogProblems(listed([VERSION, ["changelog.d/README.md", 0, 1, "", "removed", "@@ -1 +0,0 @@\n-x"]]), []).includes(OFF), "the bump is left to keep it");
+});
+
+test("AC-1618-3: WHEN a fragment item doesn't end with (#<n>) THEN the bump and the check refuse it and name the file", unixOnly, () => {
+  assert.deepEqual(checkFragment("5.added.md", "- No number\n"), { why: "changelog.d/5.added.md: \"- No number\" doesn't end with (#<issue>)" });
+  assert.match(checkFragment("5.added.md", "- One (#5)\n- Two, with its number first (#5) then words\n").why, /"- Two, with its number first \(#5\) then w" doesn't end with/);
+  assert.match(checkFragment("5.added.md", "- One (#5)\n  and a second line\n").why, /"  and a second line" doesn't end with/);
+  for (const text of ["- One (#5)\n", "- One (#5).\n", "- One,\n  and its second line (#5)\n"]) assert.ok(!checkFragment("5.added.md", text).why, text);
+  const root = tree({ "3.added.md": "- Fine (#3)\n", "5.fixed.md": "- No number\n" });
+  const before = snapshot(root);
+  assert.throws(() => bump("0.8.2", { root, bundle: false }), /changelog\.d\/5\.fixed\.md: "- No number" doesn't end with \(#<issue>\)/);
+  assert.deepEqual(snapshot(root), before, "nothing changed");
+  const r = rules({ dir: fragmentsCheckout(), files: [code, fragment("5.added.md", ["+- No number"])] });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /changelog\.d\/5\.added\.md: "- No number" doesn't end with \(#<issue>\)/);
+});
+
+/** The file list GitHub would give for the staged changes in `root`. */
+function staged(root) {
+  return git(root, "diff", "--cached", "--name-status", "--no-renames").trim().split("\n").map((row) => {
+    const [code, filename] = row.split("\t");
+    const raw = git(root, "diff", "--cached", "--no-renames", "--", filename);
+    const at = raw.indexOf("\n@@");
+    return { filename, status: { A: "added", D: "removed", M: "modified" }[code], patch: at === -1 ? undefined : raw.slice(at + 1).replace(/\n$/, "") };
+  });
+}
+
+test("AC-1618-4: WHEN the real release bump runs THEN it still passes", () => {
+  const repo = join(import.meta.dirname, "..", "..");
+  const real = Object.fromEntries(readdirSync(join(repo, "changelog.d")).filter((n) => n !== "README.md").map((n) => [n, readFileSync(join(repo, "changelog.d", n), "utf8")]));
+  // The test changelog with three fragments, and this repo's own CHANGELOG.md with every fragment on this branch.
+  for (const [fragments, changelog] of [[{ "31.added.md": "- Thirty-one (#31)\n", "4.fixed.md": "- Four,\n  second line (#4)\n", "12.added.md": "- Twelve (#12)" }, CHANGELOG], [real, readFileSync(join(repo, "CHANGELOG.md"), "utf8")]]) {
+    const root = tree(fragments);
+    put(root, "CHANGELOG.md", changelog);
+    put(root, "cli/package.json", `{\n  "version": "${changelog === CHANGELOG ? "0.8.1" : JSON.parse(readFileSync(join(repo, "cli", "package.json"), "utf8")).version}"\n}\n`);
+    git(root, "init", "-q", "-b", "main");
+    git(root, "add", "-A");
+    git(root, "commit", "-qm", "main");
+    assert.equal(quiet(() => bump("9.9.9", { root, bundle: false, today: "2026-12-07" })), 0);
+    git(root, "add", "-A");
+    const files = staged(root);
+    assert.ok(files.some((f) => f.filename === "CHANGELOG.md") && files.some((f) => f.status === "removed"), "the bump changed CHANGELOG.md and deleted fragments");
+    assert.deepEqual(changelogProblems(files, []), []);
+  }
 });
