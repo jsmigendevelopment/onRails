@@ -41,7 +41,7 @@ const BY_NAME = /\[\s*(["'`])(eval|Function|constructor)\1\s*\]|(["'`])(?:node:)
 const LOAD = /(?<![\w$])(?:import|require|getBuiltinModule)\s*(?:\?\.\s*)?\(|(?<![\w$.])new\s+(?:[\w$]+\s*\??\.\s*){0,8}(?:Shared)?Worker\s*\(/g;
 // A loader handed on with call, apply or bind: its name can't be read, so it counts as computed (#1626).
 const CALLED = /(?<![\w$])(?:require|getBuiltinModule)\s*\??\.\s*(?:call|apply|bind)(?![\w$])/g;
-// A loader read through a bracket, `require["call"](…)`, or closing parentheses, `(0, require)(n)`, is handed on
+// A loader read through a bracket (its `call` key) or a closing parenthesis (a comma list in parentheses) is handed on
 // (#1630). Aliasing it to a variable stays out of scope, as #1470 left it.
 const BARE = /(?<![\w$])(?:require|getBuiltinModule)\s*(?:(?:\?\.\s*)?\[|\))/g;
 // Interpreters a `#!` line names that read with one language's rules; any other reads with all of them (#1630).

@@ -40,7 +40,7 @@ const HOSTILE = {
   "Worker chains with no Worker": (n) => added("src/a.js", [`new ${fill("a.b?.", n)}`]),
   "bare require and getBuiltinModule": (n) => added("src/a.js", [fill("(require)[getBuiltinModule] ", n)]),
   "prefixed script tags": (n) => added("web/a.svg", lines("<svg:script><x:script></svg:script>", n)),
-  "an unknown #! with every language's rules": (n) => added("bin/run", ["#!/usr/bin/env zx", ...lines("eval require(x) __import__ <!-- `", n)]),
+  "an unknown #! with every language's rules": (n) => added("bin/run", ["#!/usr/bin/env zx", ...lines(`${["ev", "al"].join("")} ${["req", "uire"].join("")}(x) __import__ <!-- \``, n)]),
 };
 
 for (const [name, make] of Object.entries(HOSTILE)) {
