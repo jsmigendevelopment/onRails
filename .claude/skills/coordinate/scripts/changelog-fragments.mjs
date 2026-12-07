@@ -42,6 +42,9 @@ export function parseItems(text) {
     else if (items.length && MORE.test(line)) items[items.length - 1] += `\n${line.trimEnd()}`;
     else return { why: line.trim() ? `"${line.slice(0, 40)}" isn't a list item ("- ...")` : "it has a blank line or no text" };
   }
+  // #1618: README.md and the bump's sort both need the issue number at the end of each item.
+  const bare = items.find((item) => !ISSUE_AT_END.test(item));
+  if (bare) return { why: `"${bare.split("\n").at(-1).slice(0, 40)}" doesn't end with (#<issue>)` };
   return { items };
 }
 
@@ -121,6 +124,11 @@ export function foldFragments(changelog, fragments, { to, date }) {
 const DOCS = /^docs\//;
 const CHANGELOG = /^CHANGELOG\.md$/i;
 const VERSION_LINE = /^[-+]\s*"version"\s*:/;
+const NEW_VERSION = /^\+\s*"version"\s*:\s*"([^"]*)"/;
+const UNRELEASED = /^## \[Unreleased\]\s*$/;
+const RELEASED = /^## \[/;
+const LINK = /^\[[^\]]+\]: /;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** True when the pull request changes the `version` field of cli/package.json: the release bump (RELEASING.md). */
 export function isReleaseBump(files) {
@@ -128,6 +136,45 @@ export function isReleaseBump(files) {
   const lines = typeof manifest?.patch === "string" ? manifest.patch.split("\n") : [];
   return ["-", "+"].every((mark) => lines.some((line) => line[0] === mark && VERSION_LINE.test(line)));
 }
+
+/** The version a release bump moves cli/package.json to, or undefined. */
+const newVersion = (files) => files.find((f) => f.filename === "cli/package.json")?.patch?.split("\n")
+  .map((line) => NEW_VERSION.exec(line)?.[1]).find((v) => v !== undefined);
+
+/**
+ * The first line of a release bump's CHANGELOG.md patch that changes more than versions.mjs does, or null (#1618). The
+ * bump only adds the new version's section under [Unreleased], may move lines left there, and moves the compare links.
+ * The old side's lines (context and removed) say where each hunk is: after `## [Unreleased]`, at a version heading or
+ * in the link block. A change before any of them, or under a version heading, is a rewrite: it fails closed.
+ */
+export function bumpRewrite(patch, to) {
+  if (typeof patch !== "string") return "(no patch to read)";
+  let zone = null;
+  let headings = 0;
+  for (const line of patch.split("\n")) {
+    if (line.startsWith("@@")) {
+      zone = null; // A new hunk starts somewhere the patch doesn't show.
+      continue;
+    }
+    if (line.startsWith("\\")) continue; // "\ No newline at end of file"
+    const [mark, text] = [line[0], line.slice(1)];
+    if (mark !== "+") {
+      if (UNRELEASED.test(text)) zone = mark === "-" ? null : "unreleased";
+      else if (RELEASED.test(text)) zone = "released";
+      else if (LINK.test(text)) zone = "links";
+    }
+    if (mark === " ") continue;
+    const ok = mark !== "+" && mark !== "-" ? false
+      : zone === "unreleased" ? mark === "-" || (!LINK_DEFINITION.test(text) && (!RELEASED.test(text) || (newHeading(text, to) && ++headings === 1)))
+      : zone === "links" ? text.startsWith("[Unreleased]: ") || (mark === "+" && to !== undefined && text.startsWith(`[${to}]: `))
+      : false;
+    if (!ok) return line;
+  }
+  return null;
+}
+
+/** True for `## [<to>] - <yyyy-mm-dd>`, the heading versions.mjs adds. */
+const newHeading = (text, to) => to !== undefined && text.startsWith(`## [${to}] - `) && DATE.test(text.slice(`## [${to}] - `.length));
 
 /** The text a fragment's complete patch adds, or null when the patch isn't one hunk of added lines. */
 function addedText(patch) {
@@ -142,11 +189,24 @@ function addedText(patch) {
  * pull request needs a fragment unless it is the bump, has the `no-changelog` label or changes only files under docs/.
  * A pull request opened before the switch keeps its CHANGELOG.md line (the issue's switch-over). */
 export function changelogProblems(files, labels, { switched = true } = {}) {
-  const bump = isReleaseBump(files) || !switched;
+  const release = isReleaseBump(files);
+  const bump = release || !switched;
   const problems = [];
   const paths = (f) => [f.filename, f.previous_filename].filter(Boolean);
-  if (!bump && files.some((f) => paths(f).some((p) => CHANGELOG.test(p)))) {
+  const changelogs = files.filter((f) => paths(f).some((p) => CHANGELOG.test(p)));
+  if (!bump && changelogs.length) {
     problems.push(`CHANGELOG.md: only the release bump edits it. Add your line as a fragment, ${FRAGMENT_DIR}/<issue>.<type>.md (${FRAGMENT_README} has the format).`);
+  }
+  // #1618: the bump writes only the new section and the compare links, so a released section can't change with it.
+  for (const f of release ? changelogs : []) {
+    const rewrite = f.filename === "CHANGELOG.md" && f.status === "modified" ? bumpRewrite(f.patch, newVersion(files)) : `(${f.status} ${f.filename})`;
+    if (rewrite !== null) {
+      problems.push(`CHANGELOG.md: the release bump only adds the new version's section under [Unreleased] and moves the compare links, so it can't change "${rewrite.slice(0, 60)}". A released section stays as it was.`);
+    }
+  }
+  // #1618: the README turns these rules on for the whole repo, so only the bump may touch its presence, and it keeps it.
+  if (!release && files.some((f) => (f.status === "removed" && f.filename === FRAGMENT_README) || (f.status === "renamed" && f.previous_filename === FRAGMENT_README))) {
+    problems.push(`${FRAGMENT_README}: it turns the changelog rules on for the whole repo, so a pull request can't remove or rename it.`);
   }
   let fragments = 0;
   for (const file of files) {
