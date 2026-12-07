@@ -4,6 +4,7 @@
 //   node .agents/skills/name/scripts/setup-github.mjs --dry-run [--plan free|team|enterprise]
 //   node .agents/skills/name/scripts/setup-github.mjs [--plan free|team|enterprise]
 //   node .agents/skills/name/scripts/setup-github.mjs --actions   on ci = "actions" only: audit, then print steps (#1451)
+//   node .agents/skills/name/scripts/setup-github.mjs --signing   print the steps for signed commits, change nothing (#1455)
 // Needs the GitHub CLI (`gh`) signed in as a repo admin. Run it again any time: it skips what's done.
 // The plan comes from --plan, else `github_plan` in docs/profile.toml or ~/.onrails/profile.toml
 // (~/.ai-dev-workflow/, its name before the rename, works too),
@@ -76,6 +77,24 @@ if (args.includes("--actions")) {
     origin = ""; // no origin remote: the CODEOWNERS step names <your-login>
   }
   process.exit(printActionsSteps(repoRoot(), origin));
+}
+
+// --signing (#1455): the person's steps for signed commits, printed only. It calls no API and changes no setting:
+// "Require signed commits" on main is the person's call, so the kit prints that step and never takes it.
+if (args.includes("--signing")) {
+  console.log(`Signed commits: the merge gate then checks each commit's SSH signature against your signing keys.
+On each machine or agent seat that commits:
+  1. Make a signing key: ssh-keygen -t ed25519 -f ~/.ssh/onrails_signing -C "<this seat>"
+  2. Add ~/.ssh/onrails_signing.pub to the account that seat commits as, at https://github.com/settings/ssh/new
+     with "Key type: Signing Key". Only the owner's and approved accounts' keys count.
+  3. In this repo: git config gpg.format ssh
+                   git config user.signingkey ~/.ssh/onrails_signing.pub
+                   git config commit.gpgsign true
+Then, once:
+  4. In docs/profile.toml, under [identity]: require_signed_commits = true
+  5. Your call, where your plan allows branch rules: in the repo's Settings > Rules (or Branches), on main,
+     turn on "Require signed commits". This script never changes it.`);
+  process.exit(0);
 }
 
 // --- Which plan? --plan, then the profile, then ask. ---
