@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
-import { ownBranch, signatureKey, signingSwitch, trustedKey } from "../../.agents/skills/coordinate/scripts/own-branch.mjs";
+import { ownBranch, readSwitch, signatureKey, signingSwitch, trustedKey } from "../../.agents/skills/coordinate/scripts/own-branch.mjs";
 
 const ROOT = new URL("../../", import.meta.url);
 const SCRIPT = fileURLToPath(new URL(".agents/skills/coordinate/scripts/own-branch.mjs", ROOT));
@@ -42,18 +42,22 @@ const commit = (id, verification, author = "builder") => ({
 const good = (id, fill = BUILDER_KEY, author = "builder") => commit(id, { verified: true, reason: "valid", signature: signed(fill) }, author);
 const keys = { "users/owner/ssh_signing_keys": [{ id: 1, key: keyLine(OWNER_KEY) }], "users/builder/ssh_signing_keys": [{ id: 2, key: keyLine(BUILDER_KEY) }] };
 
-/** own-branch.mjs on pull request 7, run in a folder whose docs/profile.toml is `profile` (none when null). */
-function own(commits, { profile = "[identity]\nrequire_signed_commits = true\n", api = keys } = {}) {
+const PROFILE = "repos/acme/app/contents/docs/profile.toml";
+
+/** own-branch.mjs on pull request 7. Main's committed docs/profile.toml is `profile` (a 404 when null); the folder it
+ * runs in holds `local` as its own docs/profile.toml, as a pull request's checkout could. */
+function own(commits, { profile = "[identity]\nrequire_signed_commits = true\n", local = null, api = keys } = {}) {
   const dir = tmp("onrails-signing-");
   mkdirSync(join(dir, ".onrails"));
-  if (profile !== null) {
+  if (local !== null) {
     mkdirSync(join(dir, "docs"));
-    writeFileSync(join(dir, "docs", "profile.toml"), profile);
+    writeFileSync(join(dir, "docs", "profile.toml"), local);
   }
   const body = "Claimed by the loop at 2026-12-07T09:10Z · branch feat/5-share";
   const fake = fakeGh(tmp("onrails-gh-"), {
     "repos/acme/app/collaborators/builder/permission": { permission: "write", role_name: "write" },
     "repos/acme/app": { owner: { login: "owner" } },
+    ...(profile === null ? {} : { [PROFILE]: { raw: profile } }),
     [PULL]: { number: 7, commits: commits.length, user: { login: "builder" }, head: { sha: HEAD, ref: "feat/5-share", repo: { full_name: "acme/app" } } },
     [`${PULL}/commits`]: commits,
     "repos/acme/app/issues/5/comments": [{ body, user: { login: "builder" } }],
@@ -165,13 +169,33 @@ test("#1455 attack: a GPG or damaged signature never counts as a trusted SSH key
   assert.equal(trustedKey({ key: `ssh-rsa ${blob(1).toString("base64")}` }), null, "the blob names another type");
 });
 
-test("#1455 attack: a switch written any other way is exit 2, never off", unixOnly, () => {
-  const dir = tmp("onrails-switch-");
-  mkdirSync(join(dir, "docs"));
-  const at = (text) => {
-    writeFileSync(join(dir, "docs", "profile.toml"), text);
-    return () => signingSwitch(dir);
+test("#1455 attack: a pull request's own profile can't turn the switch off for itself", unixOnly, () => {
+  const unsigned = [commit(HEAD, { verified: false, reason: "unsigned", signature: null })];
+  const r = own(unsigned, { local: "[identity]\nrequire_signed_commits = false\n" });
+  refused(r, "cccccccc signature: unsigned");
+  assert.ok(r.calls.split("\n").some((line) => line.endsWith(" repos/acme/app/contents/docs/profile.toml")), r.calls);
+  const on = own(unsigned, { profile: null, local: "[identity]\nrequire_signed_commits = true\n" });
+  assert.equal(on.status, 0, "main's profile decides, not the checkout's, either way");
+});
+
+test("#1455 attack: main's profile that can't be read is exit 2, never off", unixOnly, () => {
+  unread(own([good(HEAD)], { api: { ...keys, [PROFILE]: { ghError: "gh: Server Error (HTTP 500)" } } }), "a 500 on the profile");
+  unread(own([good(HEAD)], { api: { ...keys, [PROFILE]: { ghError: "gh: Forbidden (HTTP 403)" } } }), "a proxy's 403 on the profile");
+  const read = (answers) => (...args) => {
+    const answer = answers[args.at(-1)];
+    if (answer instanceof Error) throw answer;
+    return answer;
   };
+  const missing = Object.assign(new Error("gh failed"), { stderr: "gh: Not Found (HTTP 404)\n" });
+  assert.equal(signingSwitch("acme/app", read({ [PROFILE]: missing })), false, "no file on main is off");
+  assert.equal(signingSwitch("acme/app", read({ [PROFILE]: "[identity]\nrequire_signed_commits = true\n" })), true);
+  assert.throws(() => signingSwitch("acme/app", read({ [PROFILE]: undefined })), /no text/);
+  const quoted = Object.assign(new Error("gh failed"), { stderr: "gh: Not Found (HTTP 404) said the proxy (HTTP 502)\n" });
+  assert.throws(() => signingSwitch("acme/app", read({ [PROFILE]: quoted })), /Couldn't read docs\/profile.toml/, "only a trailing 404 is a missing file");
+});
+
+test("#1455 attack: a switch written any other way is exit 2, never off", unixOnly, () => {
+  const at = (text) => () => readSwitch(text);
   assert.equal(at("[ identity ]\r\nrequire_signed_commits = true # on\r\n")(), true);
   assert.equal(at("[identity]\nallow_personal_login = true\n# require_signed_commits = true\n")(), false);
   for (const text of ['[identity]\nrequire_signed_commits = "true"\n', "identity.require_signed_commits = true\n", "[other]\nrequire_signed_commits = false\n",
@@ -179,9 +203,6 @@ test("#1455 attack: a switch written any other way is exit 2, never off", unixOn
     "[identity]\nrequire_signed_commits\n", "[identity.require_signed_commits]\non = true\n"]) {
     assert.throws(at(text), /form the gate can't read for sure/, JSON.stringify(text));
   }
-  const folder = tmp("onrails-switch-folder-");
-  mkdirSync(join(folder, "docs", "profile.toml"), { recursive: true });
-  assert.throws(() => signingSwitch(folder), /Couldn't read docs\/profile.toml \(EISDIR\)/, "a profile that can't be read");
   unread(own([good(HEAD)], { profile: "[identity]\nrequire_signed_commits = yes\n" }), "a value that isn't true or false");
 });
 
@@ -190,9 +211,6 @@ test("#1455 timing: hostile signatures and profiles are read in linear time", ()
   assert.equal(signatureKey(`-----BEGIN SSH SIGNATURE-----\n${"-".repeat(65000)}\n-----END SSH SIGNATURE-----`), null);
   assert.equal(signatureKey("-----BEGIN SSH SIGNATURE-----\n".repeat(1 << 16)), null, "over the cap");
   assert.equal(signatureKey(`-----BEGIN SSH SIGNATURE-----\n${"A\n".repeat(32000)}-----END SSH SIGNATURE-----`), null);
-  const dir = tmp("onrails-switch-time-");
-  mkdirSync(join(dir, "docs"));
-  writeFileSync(join(dir, "docs", "profile.toml"), `${"[[[[ # require_signed ====\n".repeat(200000)}[identity]\nrequire_signed_commits = true\n`);
-  assert.equal(signingSwitch(dir), true);
+  assert.equal(readSwitch(`${"[[[[ # require_signed ====\n".repeat(200000)}[identity]\nrequire_signed_commits = true\n`), true);
   assert.ok(performance.now() - started < 3000, `took ${Math.round(performance.now() - started)} ms`);
 });

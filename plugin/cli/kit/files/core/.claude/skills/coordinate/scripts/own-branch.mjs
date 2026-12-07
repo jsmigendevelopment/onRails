@@ -12,19 +12,19 @@
 // Every other pull request also needs each of its commits authored and committed by the owner or an approved account
 // (#1452). A shared vendor or bot identity and an email with no linked account are refused. GitHub's web-flow passes as
 // committer only on a verified commit. These are GitHub's links from emails, not signatures.
-// With `require_signed_commits = true` under [identity] in docs/profile.toml (read from this folder), every commit of
+// With `require_signed_commits = true` under [identity] in docs/profile.toml as main has it committed (read through the
+// API from the default branch, never from this folder, so a pull request can't turn it off for itself), every commit of
 // such a pull request also needs GitHub's `verified` and an SSH signature whose public key is byte for byte one of the
 // owner's or an approved person's signing keys (GET users/<login>/ssh_signing_keys), never a name (#1455). With it off,
 // no signature is read. A key list that can't be read, or a switch written any other way, is exit 2.
-// On a pass it prints the head's full sha. It reads the API and that switch only, and runs nothing from the pull request.
+// On a pass it prints the head's full sha. It reads the API only, and runs nothing from the pull request.
 // Exit 0: the loop's own branch. 1: not, so never check it out or run it. 2: a usage or API error, including an
 // access check with no answer (a proxy's 403, a 5xx, a rate limit, the network), or a bump's file list that doesn't
 // match its pull request, whose head moved while it was read, or a commit list that can't be read in full. Only a real read, triage or none,
 // or a 404 for the user, is "no write access". A claim from a login that can't be checked is dropped: exit 2 only
 // when no checked writer claims the branch and some claimer couldn't be checked (#158). Where a proxy refuses the permission path, the token's own login
 // is checked through the repo's `permissions` instead.
-import { readFileSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { gateComments, loginOf, repoTrust, trustedAuthor } from "../../ask/scripts/github-records.mjs";
 import { editRoute } from "../../ask/scripts/trust-live.mjs";
@@ -96,16 +96,25 @@ function refusedCommits(pull, commits, trust) {
   });
 }
 
-/** The signing switch in `dir`'s docs/profile.toml: false with no file. Unsettled when it can't be read for sure. A line
- * scan, no TOML parser: the name anywhere but once as a bare key under [identity], set to true or false, is exit 2. */
-export function signingSwitch(dir = process.cwd()) {
+/** The signing switch as main has it: docs/profile.toml committed on `repo`'s default branch, read through `read` (gh
+ * api), never this folder's copy, which may be the pull request's own. False when main has no such file (a 404).
+ * Unsettled when it can't be read for sure. */
+export function signingSwitch(repo, read = gh) {
   let text;
   try {
-    text = readFileSync(join(dir, "docs", "profile.toml"), "utf8");
+    // With no ref, the contents API reads the default branch: never the pull request's base, which its opener picks.
+    text = read("-H", "Accept: application/vnd.github.raw+json", `repos/${repo}/contents/docs/profile.toml`);
   } catch (error) {
-    if (error.code === "ENOENT") return false;
-    throw new Unsettled(`Couldn't read docs/profile.toml (${error.code ?? "unreadable"}), so the signing switch is unknown`);
+    if (String(error.stderr ?? "").trim().endsWith("(HTTP 404)")) return false;
+    throw new Unsettled(`Couldn't read docs/profile.toml on ${repo}'s default branch, so the signing switch is unknown: ${String(error.stderr || error.message).trim()}`);
   }
+  if (typeof text !== "string") throw new Unsettled("GitHub gave no text for docs/profile.toml, so the signing switch is unknown");
+  return readSwitch(text);
+}
+
+/** The switch in a profile's text. A line scan, no TOML parser: the name anywhere but once as a bare key under
+ * [identity], set to true or false, is Unsettled (exit 2). */
+export function readSwitch(text) {
   let table = "";
   let on = null;
   for (const line of text.split("\n")) {
@@ -262,7 +271,7 @@ export function main(argv) {
   try {
     const pull = JSON.parse(gh(`repos/${repo}/pulls/${pr}`));
     r = ownBranch(repo, pull, (issue) => pages(`repos/${repo}/issues/${issue}/comments`), (logins) => access(repo, logins), bumpReads(repo, pr, pull), () => repoTrust(repo, gh), () => commitsAt(repo, pr, pull),
-      { on: () => signingSwitch(), keysOf: (login) => pages(`users/${encodeURIComponent(login)}/ssh_signing_keys`) });
+      { on: () => signingSwitch(repo), keysOf: (login) => pages(`users/${encodeURIComponent(login)}/ssh_signing_keys`) });
   } catch (error) {
     // An access check with no answer is an API error, never "no write access": exit 2, so the next sweep retries.
     const why = error instanceof AccessUnknown || error instanceof Unsettled ? error.message : `Couldn't read #${pr} from the API: ${String(error.stderr || error.message).trim()}`;
