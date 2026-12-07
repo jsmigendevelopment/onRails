@@ -146,11 +146,12 @@ const NO_FOLDER = { harness: false, unread: false, tops: new Map() };
 const folderOf = (path) => path.toString("latin1").slice(0, Math.max(0, path.lastIndexOf(0x2f)));
 
 /** What the test files of one folder at the head say: { harness, unread, tops }. One it can't read leaves `unread`. */
-async function readFolder(git, head, dir, known, read) {
+async function readFolder(git, head, dir, { known, read, deadline }) {
   const folder = { ...NO_FOLDER, tops: new Map() };
   const name = Buffer.from(dir, "latin1");
   const args = ["--literal-pathspecs", "ls-tree", "-z", "--full-tree", head, ...(dir ? ["--", `${name.toString("utf8")}/`] : [])];
-  const { data, error } = isUtf8(name) ? await readGit(git, args, { maxBytes: MAX_LIST_BYTES, maxNuls: MAX_FILES }) : { error: "failed" };
+  const limits = { maxBytes: MAX_LIST_BYTES, maxNuls: MAX_FILES, ms: Math.min(COMMAND_MS, deadline - performance.now()) };
+  const { data, error } = isUtf8(name) ? await readGit(git, args, limits) : { error: "failed" };
   if (error) return { ...folder, unread: true };
   for (let start = 0, end = data.indexOf(0); end !== -1; start = end + 1, end = data.indexOf(0, start)) {
     const record = data.subarray(start, end);
@@ -183,7 +184,7 @@ export async function reportGoTests({ git, range, files, scope }, { cap = MAX_RE
   const folders = new Map();
   for (const { file, data } of heads) {
     const dir = folderOf(file.path);
-    if (data && !budget.over && !folders.has(dir) && AC_PATTERN.test(data.toString("latin1"))) folders.set(dir, await readFolder(git, range[1], dir, known, read));
+    if (data && !budget.over && !folders.has(dir) && AC_PATTERN.test(data.toString("latin1"))) folders.set(dir, await readFolder(git, range[1], dir, { known, read, deadline }));
   }
   for (const { file, data, reason } of budget.over ? [] : heads) {
     const found = data ? scan(data.toString("latin1"), file.path.toString("latin1"), folders.get(folderOf(file.path)) ?? NO_FOLDER) : [{ ids: "—", reason }];
