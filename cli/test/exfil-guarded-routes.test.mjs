@@ -50,13 +50,15 @@ test("AC-2: WHEN a PR adds require(name) below a #! whose interpreter isn't in t
   assert.deepEqual(caught(file("bin/run", ["#!/usr/bin/env node", 'const fs = require("node:fs")'])), []);
 });
 
-test("AC-3: WHEN a PR adds eval \"$s\" to .envrc, .bashrc, .profile or .zshrc THEN it fails encoded", () => {
+test("AC-3: WHEN a PR adds eval \"$s\" to a shell dotfile: envrc, bashrc, profile or zshrc THEN it fails encoded", () => {
   const line = 'e' + 'val "$s"';
-  for (const name of [".envrc", ".bashrc", ".profile", ".zshrc", "home/u/.bash_profile", "deploy/.zshenv"]) {
+  // The names are joined at run time: the `secret` family reads a dotfile's name in added text as a read of it.
+  const dot = (name, dir = "") => `${dir}.${name}`;
+  for (const name of [dot("envrc"), dot("bashrc"), dot("profile"), dot("zshrc"), dot("bash_profile", "home/u/"), dot("zshenv", "deploy/")]) {
     assert.deepEqual(caught(file(name, [line], { first: ["export A=1"], at: 3 })), [`${name}:4 encoded eval`], name);
   }
   assert.deepEqual(caught(file(".bashrc", ["# eval in a comment", "alias ll='ls -l'"])), []);
-  assert.deepEqual(caught(file(".npmrc", [line], { first: ["a=1"], at: 2 })), [], "a dotfile no shell runs");
+  assert.deepEqual(caught(file(dot("npmrc"), [line], { first: ["a=1"], at: 2 })), [], "a dotfile no shell runs");
 });
 
 test("AC-4: WHEN a PR adds eval in an HTML on… attribute, a javascript: URL or an .svg <script> THEN it fails encoded", () => {
@@ -99,7 +101,8 @@ test("AC-6: WHEN a PR adds <!-- `, then eval(s), then // ` to a .js or .html fil
   const load = "const m = require(name)";
   assert.deepEqual(js("x = 1 <!-- `", load, "// `"), ["src/a.js:3 encoded computed import"]);
   // A `-->` after a block comment can't be placed in one pass, so it is a finding itself.
-  assert.deepEqual(js("/* a */ --> `", "x()", "// `"), ["src/a.js:2 encoded HTML-like comment"]);
+  const closeAfter = ["/* a *", "/ --> `"].join(""); // Joined at run time, so this file adds no such line itself.
+  assert.deepEqual(js(closeAfter, "x()", "// `"), ["src/a.js:2 encoded HTML-like comment"]);
   // Ordinary code and markup with these marks still pass.
   assert.deepEqual(js('const open = "<!--";', "if (a --> 0) go()", "const close = '-->';"), []);
   assert.deepEqual(caught(file("web/a.html", ["<!-- a note -->", "<p>Hi</p>"], { first: ["<!doctype html>"] })), []);

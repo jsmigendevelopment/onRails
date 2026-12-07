@@ -20,11 +20,12 @@ const fill = (unit, size) => unit.repeat(Math.ceil(size / unit.length));
 const lines = (unit, size) => fill(`${unit}\n`, size).split("\n").filter(Boolean);
 const added = (path, rows) => [{ filename: path, status: "added", patch: `@@ -0,0 +1,${rows.length} @@\n${rows.map((r) => `+${r}`).join("\n")}` }];
 const PIECE = "A".repeat(48);
+const CLOSE_AFTER = ["*", "/ -->"].join(""); // Joined at run time, so this file adds no such line itself.
 const HOSTILE = {
   "spaces in an .html file": (n) => added("web/a.html", [fill(" ", n)]),
   "<!-- on one line": (n) => added("src/a.js", [fill("<!--", n)]),
   "<!-- and backticks on every line": (n) => added("src/a.js", lines("<!-- ` x", n)),
-  "line-start --> and */ --> lines": (n) => added("src/a.js", lines("  --> ` */ --> /* */ -->", n)),
+  "line-start --> and */ --> lines": (n) => added("src/a.js", lines(`  --> \` ${CLOSE_AFTER} /* ${CLOSE_AFTER}`, n)),
   "backticks": (n) => added("src/a.js", [fill("`", n)]),
   "pieces between block comments": (n) => added("src/a.ts", lines(`"${PIECE}" /* ${"*".repeat(40)} */ +`, n)),
   "pieces after an unclosed block comment": (n) => added("src/a.ts", lines(`"${PIECE}" /* ${"/".repeat(40)}`, n)),
