@@ -4,6 +4,7 @@
 // under a second here, and the 35 MB base about 5 s, most of it git and the gate's own start.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { findings } from "../../.agents/skills/coordinate/scripts/exfil.mjs";
 import { hostCandidates } from "../../.agents/skills/coordinate/scripts/exfil-hosts.mjs";
 import { put, unixOnly } from "./helpers.mjs";
 import { checkout, git, rules } from "./pr-rules-fakes.mjs";
@@ -60,4 +61,17 @@ test("AC-1482-6: WHEN every file of a 2,000-file merge base names the pull reque
   }), 20000);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.doesNotMatch(r.stdout, /host/, "each host is old: the base names it");
+});
+
+// #1584: the secret family's command-dump, Make and Rust readers, each over a 100,000-character hostile line in every
+// file kind that turns it on. Each case takes a few milliseconds here.
+test("AC-1584-10: WHEN each new secret regex reads a 100,000-character hostile line THEN it finishes inside the limit", () => {
+  const n = 100_000;
+  const runs = ["$(", "${", " ", "\t", "env", "env ", "|env", " env\t", "export ", "export\t-", "([", "( [ 'env'", "env::", "env!", "env::var(", "env :: vars", "run:", "RUN", "- "];
+  for (const run of runs) {
+    const line = run.repeat(Math.ceil(n / run.length)).slice(0, n);
+    for (const path of ["Makefile", "a.mk", "a.sh", "a.yml", "Dockerfile", "src/a.rs", "a.py"]) {
+      timed(`${JSON.stringify(run)} in ${path}`, () => findings([added(path, [line])], () => new Set()), 3000);
+    }
+  }
 });

@@ -16,9 +16,12 @@ const MDX = /\.mdx$/i;
 const IGNORE_FILE = /(?:^|\/)\.(?:git|docker|npm|prettier|eslint)ignore$/;
 // Comments and strings are read with JavaScript's rules in these.
 export const C_LIKE = /\.(?:[cm]?[jt]sx?|mdx|vue|svelte|astro|go)$/i;
-const CODE = /(?:\.(?:[cm]?[jt]sx?|mdx|vue|svelte|astro|go|py|rb|sh|bash|zsh|ps1|ya?ml|toml)|(?:^|\/)Dockerfile)$/i;
-// What main reads only here proves nothing about what the app reads.
-export const NOT_BASE = /^cli\/test\/|(?:^|\/)(?:fixtures|__fixtures__)\/|\.test\.[^/]*$|_test\.go$/;
+const CODE = /(?:\.(?:[cm]?[jt]sx?|mdx|vue|svelte|astro|go|py|rb|rs|sh|bash|zsh|ps1|ya?ml|toml|mk)|(?:^|\/)(?:Dockerfile|(?:GNU)?[Mm]akefile))$/i;
+// Make reads `$(NAME)` and `${NAME}`; these files, and the shell's, can dump the whole environment with a command.
+const MAKE = /(?:\.mk|(?:^|\/)(?:GNU)?[Mm]akefile)$/;
+const SHELLISH = /(?:\.(?:sh|bash|zsh|ya?ml|mk)|(?:^|\/)(?:Dockerfile|(?:GNU)?[Mm]akefile))$/i;
+// What main reads only here, in a test, proves nothing about what the app reads (#1584).
+export const NOT_BASE = /^cli\/test\/|(?:^|\/)(?:fixtures|__fixtures__|__tests__|tests?)\/|\.(?:test|spec)\.[^/]*$|_test\.go$/;
 export const LOCAL_ONLY = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_NO_REPLACE_OBJECTS: "1" };
 
 const SENSITIVE = /TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL|AUTH/i;
@@ -66,6 +69,15 @@ const NAMES = [
 ];
 const WORKFLOW_SECRET = /\bsecrets\.([A-Za-z_]\w*)\s*\}\}/g;
 const SHELL = /\$(\{?)([A-Z_][A-Z0-9_]*)/g;
+const MAKE_NAME = /\$[({]([A-Za-z_]\w{0,200})[)}:]/g;
+// The whole environment through a command (#1584): bare `env` where a command starts, `export -p`, or a child call
+// whose argument list is only `env`. `env NAME=value cmd`, `env -i cmd` and `#!/usr/bin/env node` are not dumps.
+const ENV_DUMP = /(?:^|[|;&(`]|\brun:|\bRUN\b|^[ \t]*-)[ \t]*env[ \t]*(?=$|[|<>;&)])/gm;
+const EXPORT_ALL = /(?<![\w$.-])export[ \t]+-p(?![\w-])/g;
+const CHILD_DUMP = /\(\s*\[\s*(["'`])env\1\s*\]\s*[,)]/g;
+// Rust: a named read, as getenv is, and the whole environment.
+const RUST_NAME = /\b(?:env\s*::\s*var(?:_os)?\s*\(|(?:option_)?env!\s*[([{])\s*"([A-Za-z_]\w*)"/g;
+const RUST_ALL = /\benv\s*::\s*vars(?:_os)?\s*\(/g;
 const ENV_FILE = /(?<![\w$?.\])])\.env(?:rc\b|((?:\.[\w-]+)*)(?![\w(-]))/g;
 // Credential files, token stores, keychains: what an allow-line names, then what shows it.
 const PLACES = [
@@ -226,6 +238,14 @@ function reads(text, path, rebound = () => false, children = childImports("")) {
     if (/(?:\bprocess|\bimport\.meta|\bBun|\bDeno)\??[ \t]*\n\s*$/.test(tail(text, m.index))) continue;
     const thing = m[0] === ".envrc" ? m[0] : `.env${m[1]}`;
     if (!/\.(?:example|sample|template)$/.test(thing)) add(m, thing.slice(0, 100));
+  }
+  // In a shell file `$(NAME)` runs a command, so only Make reads it; any Make variable that isn't sensitive is left out.
+  for (const m of MAKE.test(path) ? text.matchAll(MAKE_NAME) : []) if (SENSITIVE.test(m[1])) add(m, m[1].slice(0, 100));
+  if (SHELLISH.test(path)) for (const [pattern, thing] of [[ENV_DUMP, "env"], [EXPORT_ALL, "export -p"]]) for (const m of text.matchAll(pattern)) add(m, thing);
+  for (const m of text.matchAll(CHILD_DUMP)) add(m, "env");
+  if (/\.rs$/i.test(path)) {
+    for (const m of text.matchAll(RUST_NAME)) named(m.index, m.index + m[0].length - 1, m[1]);
+    for (const m of text.matchAll(RUST_ALL)) add(m, "env::vars");
   }
   for (const [thing, pattern] of PLACES) for (const m of text.matchAll(pattern)) add(m, thing);
   for (const m of text.matchAll(SECRET_API)) add(m, m[1].replace(/\s+/g, " ").replace(/\(\s*/, "("));
