@@ -41,3 +41,13 @@ test("AC-955-8: a PATH entry linked into the checkout is still refused", posix, 
   assert.equal(start.file, undefined);
   assert.match(start.why, /inside this repo/);
 });
+
+test("AC-997-1: WHEN a PATH entry is a link inside the checkout to a real tool folder outside it THEN the resolver refuses the tool, and its reason says the entry is inside the repo", posix, () => {
+  const { real, repo } = folders();
+  writeFileSync(join(real, "uname"), "#!/bin/sh\necho outside\n");
+  chmodSync(join(real, "uname"), 0o755);
+  symlinkSync(real, join(repo, "tools"), "dir");
+  const start = commandFor("uname", [], { env: { PATH: join(repo, "tools") }, cwd: repo });
+  assert.equal(start.file, undefined);
+  assert.match(start.why, /inside this repo/);
+});
