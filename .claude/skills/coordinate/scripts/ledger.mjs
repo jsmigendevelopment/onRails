@@ -3,12 +3,16 @@
 // API calls: it reads the sweep's cached lists (--github, as orphans.mjs does) and local git, so fetch first.
 //   node ledger.mjs add job="<one line>" kind=builder|session|remote|agent|owner-ask where=visible|detached
 //       proof=<proof> check_by=<UTC time> [alive=<proof>] [alive_by=<UTC time>] [id=<#1423 ID>] [every=<hours>]
-//       [launched=<UTC time>]                                  appends the row and prints its ID
+//       [or=<proof>] [launched=<UTC time>]                     appends the row and prints its ID
 //   node ledger.mjs check --github <issues.json> [--github <prs.json>] [--json]
 //       one line per open row that is stuck-start, overdue or standing-missed; exit 1 when there is one
 //   node ledger.mjs close <id> [--github <file>]...             only when the proof is seen now
 //   node ledger.mjs list [--json]                               every open row, and each line it can't read (#1620)
 //   node ledger.mjs withdraw <id> --words "<owner's words>"     a row the owner called off
+//   node ledger.mjs end <id> --why "<one line>"                 a loop's row, when the loop stopped on purpose
+// every=<hours> makes a row stand: an owner-ask, or a loop's agent, session or remote row (#1662), whose newest proof
+// must be fresher than that. or=<proof> is a second proof, only with every=: the newer of the two counts. A receipt
+// proves a start, once, so on a loop's row it goes in alive=, never in proof= or or=.
 // Proofs, each only for evidence newer than the launch: pr:<branch> · commit:<branch> · merge:<n> · file:<path> ·
 // comment:<issue>:<headline> · receipt:<handoff ID>. pr: counts a pull request opened after the launch, open or merged
 // (decision 1535-1), so the --github list needs merged ones too: gh pr list --state all.
@@ -24,7 +28,11 @@ import { HANDOFF, RECEIPT, comments, headed, madeAt, readLists, utc } from "./or
 
 const KINDS = ["builder", "session", "remote", "agent", "owner-ask"];
 const WHERE = ["visible", "detached"];
-const FIELDS = ["id", "job", "kind", "launched", "where", "alive", "alive_by", "proof", "check_by", "every"];
+const FIELDS = ["id", "job", "kind", "launched", "where", "alive", "alive_by", "proof", "check_by", "every", "or"];
+// The kinds whose row may stand with every=, and the loop kinds among them, where a receipt is no standing proof.
+const STANDING = ["owner-ask", "agent", "session", "remote"];
+const LOOPS = ["agent", "session", "remote"];
+const ONCE = "a receipt proves a start, once, so it goes in alive=";
 const ALIVE_AFTER = 5 * 60e3;
 const HOUR = 3600e3;
 const ISO = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
@@ -110,10 +118,12 @@ function seen(spec, row, world) {
 
 /** Why an open row needs action now, as { status, detail }, or null while it is inside its times. */
 function judge(row, world, now) {
-  const proofAt = seen(row.proof, row, world);
+  // A second proof counts as the first does: the row's newest proof is the newer of the two.
+  const proofAt = newest([row.proof, row.or].filter(Boolean).map((spec) => seen(spec, row, world)).filter((t) => t !== null), -Infinity);
   if (row.every) {
     const last = proofAt ?? Date.parse(row.launched);
-    if (now - last > row.every * HOUR) return { status: "standing-missed", detail: `no proof ${row.proof} in ${row.every} h, since ${utc(last)}` };
+    const proofs = row.or ? `${row.proof} or ${row.or}` : row.proof;
+    if (now - last > row.every * HOUR) return { status: "standing-missed", detail: `no proof ${proofs} in ${row.every} h, since ${utc(last)}` };
   }
   if (proofAt !== null) return null; // the job ran, so it also started
   const due = Date.parse(row.check_by);
@@ -152,9 +162,10 @@ function append({ file, checkout }, entry) {
 }
 
 /** True when check can judge a stored row. False, or a refused proof, makes its line damaged. */
-function judgeable({ job, proof, alive, launched, alive_by, check_by, every }) {
+function judgeable({ job, proof, alive, launched, alive_by, check_by, every, or }) {
   if (typeof job !== "string" || ![launched, alive_by, check_by].every((t) => Number.isFinite(Date.parse(t)))) return false;
   if (every !== undefined && !(Number.isFinite(every) && every > 0)) return false;
+  if (or !== undefined && (every === undefined || parseProof(or).type === "receipt")) return false;
   return Boolean(parseProof(proof) && (!alive || parseProof(alive)));
 }
 
@@ -168,7 +179,7 @@ function replay(file) {
       const { op, ...entry } = JSON.parse(line);
       if (!read(entry.id)) damaged.push(i + 1);
       else if (op === "add" && judgeable(entry)) open.set(entry.id, entry);
-      else if (op === "close" || op === "withdraw") open.delete(entry.id);
+      else if (op === "close" || op === "withdraw" || op === "end") open.delete(entry.id);
       else damaged.push(i + 1);
     } catch {
       damaged.push(i + 1); // reported by check: a job must never drop out of sight
@@ -216,8 +227,14 @@ function newRow(pairs, now) {
   if (!KINDS.includes(given.kind)) throw refuse(`kind is one of ${KINDS.join(", ")}`);
   if (!WHERE.includes(given.where)) throw refuse(`where is one of ${WHERE.join(", ")}`);
   const hours = Number(given.every);
-  if (given.every !== undefined && (given.kind !== "owner-ask" || !(Number.isFinite(hours) && hours > 0))) throw refuse("every= is a number of hours, on an owner-ask row only");
-  const proofs = ["proof", "alive"].filter((key) => given[key]).map((key) => fieldProof(key, given[key]));
+  if (given.every !== undefined && (!STANDING.includes(given.kind) || !(Number.isFinite(hours) && hours > 0))) {
+    throw refuse("every= is a number of hours, on an owner-ask, agent, session or remote row");
+  }
+  if (given.or !== undefined && given.every === undefined) throw refuse("or= is a second proof for a row that stands: it needs every=");
+  const [proof, alive, or] = ["proof", "alive", "or"].map((key) => given[key] && fieldProof(key, given[key]));
+  if (or?.type === "receipt") throw refuse(`or=: ${ONCE}`);
+  if (proof.type === "receipt" && given.every !== undefined && LOOPS.includes(given.kind)) throw refuse(`proof=: ${ONCE}`);
+  const proofs = [proof, alive].filter(Boolean);
   // The launch's own #1423 ID is the row's ID: named, or carried by a receipt proof.
   const receipt = proofs.find((p) => p.type === "receipt");
   const id = given.id ?? receipt?.ref ?? mint(given.kind === "owner-ask" ? "ask" : "handoff");
@@ -263,15 +280,15 @@ function check(at, files, json, now) {
  * can't read is listed too, as check lists it: a job must never drop out of sight. */
 function list(at, json) {
   const { open, damaged } = replay(at.file);
-  const rows = [...open.values()].map(({ id, job, kind, where, launched, check_by, alive_by, every }) => ({
-    id, job, kind, where, launched, check_by, alive_by, ...(every !== undefined && { every }),
+  const rows = [...open.values()].map(({ id, job, kind, where, launched, check_by, alive_by, every, or }) => ({
+    id, job, kind, where, launched, check_by, alive_by, ...(every !== undefined && { every }), ...(or !== undefined && { or }),
   }));
   const unread = damaged.map((n) => ({ status: "damaged", id: `ledger line ${n}`, job: at.file }));
   if (json) console.log(JSON.stringify([...rows, ...unread]));
   else {
     for (const r of rows) {
       const times = `check by ${utc(Date.parse(r.check_by))} · alive by ${utc(Date.parse(r.alive_by))}`;
-      console.log(`${r.id} · ${r.kind} · ${r.job} · ${times}${r.every ? ` · every ${r.every} h` : ""}`);
+      console.log(`${r.id} · ${r.kind} · ${r.job} · ${times}${r.every ? ` · every ${r.every} h` : ""}${r.or ? ` · or ${r.or}` : ""}`);
     }
     for (const u of unread) console.log(`damaged · ${u.id} · ${u.job} · can't be read`);
   }
@@ -280,7 +297,10 @@ function list(at, json) {
 
 function close(at, id, files, now) {
   const row = find(replay(at.file).open, id);
-  if (row.every) throw refuse(`${row.id} stands every ${row.every} h and never closes on proof: withdraw it when the owner calls it off`, 1);
+  if (row.every) {
+    const how = row.kind === "owner-ask" ? "withdraw it when the owner calls it off" : 'end it with --why "<reason>" when the loop stops on purpose';
+    throw refuse(`${row.id} stands every ${row.every} h and never closes on proof: ${how}`, 1);
+  }
   if (seen(row.proof, row, world(files, at.root)) === null) throw refuse(`not closed: no proof ${row.proof} newer than ${utc(Date.parse(row.launched))} is seen`, 1);
   append(at, { op: "close", id: row.id, at: new Date(now).toISOString() });
   console.log(`closed ${row.id}`);
@@ -295,12 +315,23 @@ function withdraw(at, id, words, now) {
   return 0;
 }
 
+/** Ends a loop's standing row: the loop stopped on purpose, with no work left or by the person's stop (#1662). */
+function end(at, id, why, now) {
+  if (!why?.trim() || /[\r\n]/.test(why)) throw refuse('end needs --why "<one line>": why the loop stopped');
+  const row = find(replay(at.file).open, id);
+  if (row.kind === "owner-ask") throw refuse(`${row.id} is an owner-ask row: only withdraw, with the owner's words, ends it`);
+  if (!row.every) throw refuse(`${row.id} doesn't stand: it closes on its proof, with close`);
+  append(at, { op: "end", id: row.id, at: new Date(now).toISOString(), why: why.trim() });
+  console.log(`ended ${row.id}`);
+  return 0;
+}
+
 /** The command, its plain arguments and its flags. */
 function parseArgs(argv) {
   const out = { rest: [], github: [] };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--github") out.github.push(argv[++i]);
-    else if (argv[i] === "--project" || argv[i] === "--words") out[argv[i].slice(2)] = argv[++i];
+    else if (argv[i] === "--project" || argv[i] === "--words" || argv[i] === "--why") out[argv[i].slice(2)] = argv[++i];
     else if (argv[i] === "--json") out.json = true;
     else if (out.command) out.rest.push(argv[i]);
     else out.command = argv[i];
@@ -310,9 +341,9 @@ function parseArgs(argv) {
 }
 
 function main(argv) {
-  const { command, rest, github, project, words, json } = parseArgs(argv);
-  if (!["add", "check", "list", "close", "withdraw"].includes(command)) {
-    console.log("Usage: ledger.mjs add <field>=<value>... | check --github <file>... [--json] | list [--json] | close <id> [--github <file>]... | withdraw <id> --words \"...\"");
+  const { command, rest, github, project, words, why, json } = parseArgs(argv);
+  if (!["add", "check", "list", "close", "withdraw", "end"].includes(command)) {
+    console.log("Usage: ledger.mjs add <field>=<value>... [every=<hours> [or=<proof>]] | check --github <file>... [--json] | list [--json] | close <id> [--github <file>]... | withdraw <id> --words \"...\" | end <id> --why \"...\"");
     return 2;
   }
   const now = process.env.ONRAILS_NOW ? Date.parse(process.env.ONRAILS_NOW) : Date.now();
@@ -324,6 +355,7 @@ function main(argv) {
   if (command === "check") return check(at, github, json, now);
   if (command === "list") return list(at, json);
   if (command === "close") return close(at, rest[0], github, now);
+  if (command === "end") return end(at, rest[0], why, now);
   return withdraw(at, rest[0], words, now);
 }
 
