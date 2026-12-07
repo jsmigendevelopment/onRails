@@ -84,11 +84,11 @@ if (args.includes("--actions")) {
 if (args.includes("--signing")) {
   console.log(`Signed commits: the merge gate then checks each commit's SSH signature against your signing keys.
 On each machine or agent seat that commits:
-  1. Make a signing key: ssh-keygen -t ed25519 -f ~/.ssh/onrails_signing -C "<this seat>"
-  2. Add ~/.ssh/onrails_signing.pub to the account that seat commits as, at https://github.com/settings/ssh/new
+  1. Make a signing key, with a passphrase, in a file of your choice: ssh-keygen -t ed25519 -f <key file> -C "<this seat>"
+  2. Add <key file>.pub to the account that seat commits as, at https://github.com/settings/ssh/new
      with "Key type: Signing Key". Only the owner's and approved accounts' keys count.
   3. In this repo: git config gpg.format ssh
-                   git config user.signingkey ~/.ssh/onrails_signing.pub
+                   git config user.signingkey <key file>.pub
                    git config commit.gpgsign true
 Then, once:
   4. In docs/profile.toml, under [identity]: require_signed_commits = true
