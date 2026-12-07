@@ -54,7 +54,8 @@ const SCHEME = /^\s*["'`](?!node:)[a-z][a-z\d+.-]*:/i;
 const NEAR = /^\s*new\s+URL\s*\(\s*(["'])\.\.?\/[^"'\\\n]*\1\s*,\s*import\.meta\.url\s*\)(?:\s*\.\s*href)?\s*$/;
 const META_WRITE = /\bimport\s*\.\s*meta\b(?!\s*\.\s*(?:url|dirname|filename|resolve)\b)|\bimport\s*\.\s*meta\s*\.\s*url\s*[^\s=!<>]{0,3}=(?!=)/;
 // An agent settings file can define hooks and commands, so it counts like a hook (#1472); `.codex/` holds hooks.json.
-const CI_PATH = /(?:^|\/)(?:\.(?:github|husky|githooks|codex|circleci|buildkite|gitea|forgejo|woodpecker|lefthook(?:-local)?)\/|\.claude\/hooks\/|(?:\.claude\/settings(?:\.local)?\.json|\.?lefthook(?:-local)?\.(?:ya?ml|json[c5]?|toml)|\.pre-commit-(?:config|hooks)\.ya?ml|\.gitlab-ci\.ya?ml|\.travis\.ya?ml|azure-pipelines\.ya?ml|bitbucket-pipelines\.ya?ml|appveyor\.ya?ml|\.drone\.ya?ml|\.woodpecker\.ya?ml|Jenkinsfile|cloudbuild\.ya?ml)$)/i;
+// MCP, other agents' settings and folder-open tasks start commands too, and a file named `.claude` can be a link (#1636).
+const CI_PATH = /(?:^|\/)(?:\.(?:github|husky|githooks|codex|circleci|buildkite|gitea|forgejo|woodpecker|lefthook(?:-local)?)\/|\.claude\/hooks\/|(?:\.claude\/settings(?:\.local)?\.json|\.mcp\.json|\.gemini\/settings\.json|\.cursor\/mcp\.json|\.vscode\/tasks\.json|\.(?:claude|codex|github)|\.?lefthook(?:-local)?\.(?:ya?ml|json[c5]?|toml)|\.pre-commit-(?:config|hooks)\.ya?ml|\.gitlab-ci\.ya?ml|\.travis\.ya?ml|azure-pipelines\.ya?ml|bitbucket-pipelines\.ya?ml|appveyor\.ya?ml|\.drone\.ya?ml|\.woodpecker\.ya?ml|Jenkinsfile|cloudbuild\.ya?ml)$)/i;
 const PACKAGE = /(?:^|\/)package\.json$/i;
 // Install scripts npm runs, and `scripts` itself, whose key a rename could turn on.
 const INSTALL = new Set(["install", "preinstall", "postinstall", "prepare", "prepublish", "preprepare", "postprepare"]);
