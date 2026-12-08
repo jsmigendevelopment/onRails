@@ -1,0 +1,4 @@
+{"v":1,"issue":1691,"command":"node scripts/sync-skills.mjs --check","exit_code":0,"seconds":0.057,"sha":"b2b9169bef77155eca6e1f18b86cadd631888be5","artifacts":{},"at":"2026-12-07T14:37:16.676Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1691,"command":"npm --prefix cli run bundle:check","exit_code":0,"seconds":0.219,"sha":"b2b9169bef77155eca6e1f18b86cadd631888be5","artifacts":{},"at":"2026-12-07T14:37:17.015Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1691,"command":"node --require ./cli/test/safe-path-preload.mjs --test cli/test/body-record.test.mjs","exit_code":0,"seconds":8.253,"sha":"b2b9169bef77155eca6e1f18b86cadd631888be5","artifacts":{},"at":"2026-12-07T14:37:25.379Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1691,"command":"node --check .agents/skills/ask/scripts/body-record.mjs","exit_code":0,"seconds":0.051,"sha":"b2b9169bef77155eca6e1f18b86cadd631888be5","artifacts":{},"at":"2026-12-07T14:37:25.540Z","tool":"evidence.mjs 1"}

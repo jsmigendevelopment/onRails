@@ -28,6 +28,7 @@
 //        verify-run --runs <json> [the flags above, for the live decision]
 // Exit 0 passes, 1 fails. No dependencies.
 import { gateComments, loginOf, repoTrust } from "../../ask/scripts/github-records.mjs";
+import { editRoute } from "../../ask/scripts/trust-live.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
@@ -178,7 +179,7 @@ export function decide({ changed = [], labels = [], stack = "", comments = [], w
   if (!rules.length) return { pass: true, why: "no agent rule, check or level files changed" };
   const edited = withheld.filter((c) => verdictOf(c.body, head));
   if (edited.length) {
-    return { pass: false, why: `Can't verify an edited verdict at ${head} from ${[...new Set(edited.map(loginOf))].join(", ")}. The guard will need a verified editor for the Weakening review: pass or fail line.` };
+    return { pass: false, why: `Can't verify an edited verdict at ${head} from ${[...new Set(edited.map(loginOf))].join(", ")}. Route tried: ${editRoute()}. The guard will need a verified editor for the Weakening review: pass or fail line.` };
   }
   const said = level(stack) === "full"; // and Full needs the person's own row on main too (#1607)
   const full = said && personRow?.ok === true;

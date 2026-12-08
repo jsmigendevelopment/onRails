@@ -1,6 +1,6 @@
 {
   "name": "onrails",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Install and update onRails in your project: agent rules, skills, guardrails and stack packs for Claude Code and Codex.",
   "license": "MIT",
   "type": "module",
