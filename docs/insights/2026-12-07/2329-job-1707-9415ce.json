@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-12-07T23:29:04.735Z",
+  "issue": 1691,
+  "pr": 1707,
+  "sha": "10d7b0bf9bc74cfcc06649b1caf8538058cb00e2",
+  "job": "review-security",
+  "tool": "claude-code",
+  "model": "claude-opus-5-5",
+  "effort": "xhigh",
+  "outcome": "fail",
+  "send_back": "review-must",
+  "started": "2026-12-07T23:22:39Z"
+}
