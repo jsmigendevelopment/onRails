@@ -24,7 +24,7 @@ test("AC-1748-1: WHEN idea/SKILL.md step 0 is read THEN a profile-only Full gets
   // The row below is the one with the person's exact words and originator `person`.
   assert.match(ZERO, /Write the answer to `kickoff\/decisions\.md` as a row: the level, the person's exact words in quotes, originator `person`/);
   // The person named Full themselves? Their words are quoted, and nothing is asked.
-  assert.match(LEVEL, /The person named Full in their own words \(in the pitch, or earlier in the chat\)\? Don't ask: quote those words\./);
+  assert.match(LEVEL, /On Full in the person's own words \(in the pitch, or earlier in the chat\), don't ask: quote those words\./);
 });
 
 test("#1748 threat 1: WHEN only the profile says Full THEN the step never takes the profile as the person's answer", () => {
