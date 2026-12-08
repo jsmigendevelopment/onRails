@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { checkText, sourceList } from "../../.agents/skills/writing-for-people/scripts/check-notes.mjs";
 import { cpuMicros } from "./scan-growth.mjs";
+import { repsFor } from "./timing-reps.mjs";
 import { invisible } from "../../.agents/skills/writing-for-people/scripts/prose-rules.mjs";
 
 const expectedCases = [];
@@ -121,8 +122,7 @@ async function time(text, reps) {
 async function measureGrowth(name, limit) {
   // Warm the small input before calibration. Each leg checks the same total bytes,
   // so both sizes generate a comparable amount of garbage per sample.
-  const one = Math.min((await time(small[name], 1)).cpu, (await time(small[name], 1)).cpu, (await time(small[name], 1)).cpu);
-  const largeReps = Math.max(1, Math.ceil(150 / (4 * one)));
+  const largeReps = await repsFor(async (n) => (await time(small[name], n)).cpu, 150 / 4);
   const smallReps = 4 * largeReps;
   const smallSample = () => time(small[name], smallReps);
   const largeSample = () => time(large[name], largeReps);

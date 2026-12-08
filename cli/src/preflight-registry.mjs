@@ -1,7 +1,9 @@
 // Preflight's npm registry probe, shared by build preflight and /back.
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, lstatSync, mkdtempSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
+import { outsideOrUnread } from "./preflight-layout.mjs";
 import { CLOSED, cause, ladder, NO_AWAY, selfFix, shown, UNREAD } from "./preflight-output.mjs";
+import { notOwnFolder } from "./preflight-owner.mjs";
 import { small } from "./preflight-versions.mjs";
 
 // What makes a project need an install (#983): with none, a failing registry row doesn't stop the build. No package.json
@@ -32,16 +34,91 @@ export async function checkRegistry(dir, tool, sys, pm, safe, need = null) {
   // Global mode reads no project .npmrc: one another user put in a shared folder above, such as /tmp, would name its
   // registry and settings (#232). Unlike --prefix=., it leaves npm's own global npmrc where npm puts it, and passes no path.
   const pick = [...(safe.read ? [] : ["--location=global"]), ...(named ? [`--registry=${named}`] : [])];
-  const url = await sys.run("npm", ["config", "get", "registry", ...pick], how);
-  if (!url) return noNpm(sys, safe, need);
+  const npm = safe.local ? await localNpm(sys, how, pick, safe) : { run: (args, opts) => sys.run("npm", args, opts) };
+  if (npm.row) return npm.row;
+  const url = await npm.run(["config", "get", "registry", ...pick], how);
+  if (url === MOVED) return unrecorded(SCRATCH_MOVED);
+  if (!url) return safe.local ? unrecorded(GONE) : noNpm(sys, safe, need);
   // Node before 18.17 has no URL.canParse: then plain words, and the versions row says Node is too old.
   const raw = url.out.trim();
   const host = shown(URL.canParse?.(raw) ? new URL(raw).host : null, "host", "the registry in .npmrc");
   // The metadata of one package, fresh from the registry the project's .npmrc names. npm honours the session's proxy.
-  const meta = await sys.run("npm", ["view", "npm", "dist-tags.latest", "--prefer-online", "--fetch-retries=0", "--fetch-timeout=10000", ...pick], { ...how, timeout: 30000 });
+  const meta = await npm.run(["view", "npm", "dist-tags.latest", "--prefer-online", "--fetch-retries=0", "--fetch-timeout=10000", ...pick], { ...how, timeout: 30000 });
+  if (meta === MOVED) return unrecorded(SCRATCH_MOVED);
+  if (!meta && safe.local) return unrecorded(GONE);
   if (meta?.ok) return { status: "ok", detail: `${host} answered` };
   const code = cause(meta?.out, "no answer");
   return { status: "blocked", detail: `${host} didn't answer (${code})`, ladder: ladder("registry", tool, { host, pm, platform: sys.platform }) };
+}
+
+// Local mode (/back, #1196): npm's cache and logs folder can resolve inside a checkout, from the repo's npm settings or
+// an npm_config_* variable, and every npm command writes a log there. So npm's own launcher says where they are first, and
+// only a folder inside the repo moves to a scratch folder. Never a wrapper around the launcher: that broke corepack and
+// npm.cmd's prefix helper (#1172). The move goes in the environment, as cmd.exe takes only plain words in arguments.
+const WRITES = [["cache", "npm_config_cache"], ["logs-dir", "npm_config_logs_dir"]];
+const MOVED = Symbol("scratch folder moved");
+const GONE = "npm went missing partway through the check, so the registry wasn't checked: run preflight again";
+const NO_SCRATCH = "npm's cache or logs folder is inside the repo, and no scratch folder outside it that only this user can write could be made";
+const SCRATCH_MOVED = "npm's scratch folder changed during the check, so the registry wasn't checked: run preflight again";
+// A row that leaves no passing local record, whatever the other rows say.
+const unrecorded = (detail) => ({ status: "limited", detail, recordable: false });
+
+/** How the registry commands start in local mode: { run } like sys.run, or { row } when they can't start. */
+async function localNpm(sys, how, pick, safe) {
+  // --logs-max=0: this read writes no log, wherever logs-dir points. It changes no path npm reads.
+  const got = await sys.run("npm", ["config", "get", ...WRITES.map(([key]) => key), "--logs-max=0", ...pick], how);
+  if (!got) return { row: unrecorded(`${noNpm(sys, safe, null).detail}, so the registry wasn't checked`) };
+  const lines = got.ok ? got.out.split("\n").map((line) => line.trim()) : [];
+  // A value npm didn't print, or one that can't be shown to be outside every checkout, counts as inside.
+  const inside = WRITES.filter(([key]) => {
+    const value = lines.find((line) => line.startsWith(`${key}=`))?.slice(key.length + 1);
+    const real = value && isAbsolute(value) ? nearestReal(value) : null;
+    return !real || !safe.layout || outsideOrUnread(real, safe.layout) !== true;
+  });
+  if (!inside.length) return { run: (args, opts) => sys.run("npm", args, opts) };
+  const scratch = safe.away?.cwd && scratchFolder(safe.away.cwd, safe.layout, sys.platform);
+  if (!scratch) return { row: unrecorded(NO_SCRATCH) };
+  // Every spelling npm reads of the same setting goes, so the one set here is the one npm uses.
+  const given = { ...sys.env, ...how.env };
+  const same = (name, key) => name.toLowerCase().startsWith("npm_config_") && name.slice(11).replaceAll("_", "-").toLowerCase() === key;
+  const env = Object.fromEntries(Object.keys(given).filter((name) => inside.some(([key]) => same(name, key))).map((name) => [name, undefined]));
+  for (const [key, name] of inside) env[name] = join(scratch.dir, key);
+  return { run: (args, opts) => (scratch.ready() ? sys.run("npm", args, { ...opts, env: { ...opts.env, ...env } }) : MOVED) };
+}
+
+/**
+ * The real path of the nearest folder that is there, at or above a folder npm names: npm makes the rest under it, and
+ * a path under a folder outside every checkout is outside too. Null when it can't be read.
+ */
+function nearestReal(path) {
+  for (let at = path; ; at = dirname(at)) {
+    try {
+      return realpathSync.native(at);
+    } catch (error) {
+      if ((error.code !== "ENOENT" && error.code !== "ENOTDIR") || dirname(at) === at) return null;
+    }
+  }
+}
+
+/** A new folder in base, checked before each use: the same entry, this user's alone, and outside every checkout. */
+function scratchFolder(base, layout, platform) {
+  let dir, made;
+  try {
+    dir = mkdtempSync(join(base, "npm-"));
+    made = lstatSync(dir, { bigint: true });
+  } catch {
+    // No folder can be made in base: the row stays limited. Base and anything in it go when the probes end.
+    return null;
+  }
+  const ready = () => {
+    try {
+      const now = lstatSync(dir, { bigint: true });
+      return now.dev === made.dev && now.ino === made.ino && !notOwnFolder(dir, { platform }) && outsideOrUnread(realpathSync.native(dir), layout) === true;
+    } catch {
+      return false;
+    }
+  };
+  return layout && ready() ? { dir, ready } : null;
 }
 
 // No npm on the PATH the probe used (#983). Node ships npm in its own folder, so that folder is looked in too, and a PATH

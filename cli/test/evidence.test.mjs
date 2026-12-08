@@ -4,12 +4,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fake, nodeOnly, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { findCommand } from "../src/system.mjs";
 import { git } from "./pr-rules-fakes.mjs";
+import * as evidence from "../../.agents/skills/coordinate/scripts/evidence.mjs";
+import { KINDS, dayFolder, fileName } from "../../.agents/skills/coordinate/scripts/insights-record.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/evidence.mjs", import.meta.url));
 const BIN = nodeOnly();
@@ -580,4 +582,148 @@ test("usage: verify with a bad sha, repo or missing body file exits 2", unixOnly
 test("record files stay where run puts them", unixOnly, () => {
   const { dir } = recorded("node -e 0");
   assert.deepEqual(readdirSync(join(dir, "docs/evidence")), ["7"]);
+});
+
+// #1638: a finish record committed after the evidence. A valid job record and the exact name the writer gives it.
+const FINISH = "docs/insights/2026-12-07/1015-job-9-abc123.json";
+const finish = (extra = {}) => `${JSON.stringify({ v: 1, kind: "job", at: "2026-12-07T10:15:00.000Z", issue: 7, pr: 9, sha: "a".repeat(40), job: "build", tool: "claude-code", model: "unknown", effort: "unknown", outcome: "finished", ...extra }, null, 2)}\n`;
+const EARLIER = "docs/insights/2026-12-06/0900-job-7-def456.json";
+const earlier = finish({ at: "2026-12-06T09:00:00.000Z", pr: null, sha: null, outcome: "started" });
+/** A repo with a passing record for `node -e 0`, an earlier insights record committed before it, and `add` after it. */
+function after(add) {
+  const dir = repo();
+  put(dir, EARLIER, earlier);
+  commit(dir, "earlier record");
+  assert.equal(run(dir, "--", "node", "-e", "0").status, 0);
+  commit(dir, "evidence");
+  add(dir);
+  return verify(dir, body("node -e 0"));
+}
+const refused = (r, path) => {
+  assert.equal(r.status, 1, r.stdout);
+  assert.ok(r.stdout.includes("changed after its record") && r.stdout.includes(path), r.stdout);
+};
+
+test("AC-1638-1: WHEN a finish record is committed after a passing evidence record, with no other change THEN verify exits 0", unixOnly, () => {
+  const r = after((dir) => {
+    put(dir, FINISH, finish());
+    commit(dir, "finish record");
+  });
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /verified 1 claim/);
+});
+
+test("AC-1638-2: WHEN a commit after the evidence record modifies an insights record THEN verify exits 1 and names the path", unixOnly, () => {
+  refused(after((dir) => {
+    put(dir, EARLIER, finish({ at: "2026-12-06T09:00:00.000Z", pr: null, sha: null, outcome: "finished" }));
+    commit(dir, "rewrite");
+  }), EARLIER);
+});
+
+test("AC-1638-2: WHEN a commit after the evidence record deletes an insights record THEN verify exits 1 and names the path", unixOnly, () => {
+  refused(after((dir) => {
+    git(dir, "rm", "-q", EARLIER);
+    commit(dir, "delete");
+  }), EARLIER);
+});
+
+test("AC-1638-3: WHEN code or a script is saved under a record's name THEN verify exits 1 and names the path", unixOnly, () => {
+  refused(after((dir) => {
+    put(dir, FINISH, "#!/bin/sh\nrm -rf ~\n");
+    commit(dir, "script");
+  }), FINISH);
+});
+
+test("AC-1638-3: WHEN a link sits at a record's path THEN verify exits 1 and names the path", unixOnly, () => {
+  refused(after((dir) => {
+    mkdirSync(dirname(join(dir, FINISH)), { recursive: true });
+    symlinkSync("../../../src/a.js", join(dir, FINISH));
+    commit(dir, "link");
+  }), FINISH);
+});
+
+test("AC-1638-3: WHEN a submodule sits at a record's path THEN verify exits 1 and names the path", unixOnly, () => {
+  refused(after((dir) => {
+    git(dir, "update-index", "--add", "--cacheinfo", `160000,${git(dir, "rev-parse", "HEAD").trim()},${FINISH}`);
+    git(dir, "commit", "-q", "-m", "gitlink");
+  }), FINISH);
+});
+
+test("AC-1638-3: WHEN an executable file sits at a record's path THEN verify exits 1 and names the path", unixOnly, () => {
+  refused(after((dir) => {
+    put(dir, FINISH, finish());
+    chmodSync(join(dir, FINISH), 0o755);
+    commit(dir, "executable");
+  }), FINISH);
+});
+
+test("AC-1638-3: WHEN a valid record sits one folder deeper THEN verify exits 1 and names the path", unixOnly, () => {
+  const deeper = "docs/insights/2026-12-07/x/1015-job-9-abc123.json";
+  refused(after((dir) => {
+    put(dir, deeper, finish());
+    commit(dir, "deeper");
+  }), deeper);
+});
+
+test("AC-1638-3: WHEN a record's name holds a control character THEN verify exits 1 and names the path", unixOnly, () => {
+  const odd = "docs/insights/2026-12-07/1015-job-9-abc12\u0001.json";
+  const r = after((dir) => {
+    put(dir, odd, finish());
+    commit(dir, "control");
+  });
+  refused(r, "docs/insights/2026-12-07/1015-job-9-abc12?.json");
+  assert.doesNotMatch(r.stdout, /\u0001/);
+});
+
+test("AC-1638-3: WHEN a path only looks like a record's THEN the name check refuses it", () => {
+  assert.ok(evidence.INSIGHTS.test(FINISH));
+  assert.ok(evidence.INSIGHTS.test("docs/insights/2026-12-07/1015-fix-round-9-abc123.json"));
+  for (const p of ["docs/insights/../x", "docs/insights/2026-12-07/../1015-job-9-abc123.json", "docs/insights/2026-12-07/1015-job-9-abc123.json.sh",
+    "x/docs/insights/2026-12-07/1015-job-9-abc123.json", "docs/insights/2026-12-07/1015-job-9-abc123.json\n", "docs/insights/2026-12-07/1015-job-9-ABC123.json",
+    "docs/insights/2026-12-07/x/1015-job-9-abc123.json", "docs/insights/2026-12-07/1015-job-9-abc12\u0001.json"]) assert.ok(!evidence.INSIGHTS.test(p), p);
+});
+
+test("AC-1638-3: WHEN a file under a record's name doesn't match the record inside THEN verify exits 1 and names the path", unixOnly, () => {
+  const other = "docs/insights/2026-12-07/1016-job-9-abc123.json";
+  refused(after((dir) => {
+    put(dir, other, finish());
+    commit(dir, "misnamed");
+  }), other);
+});
+
+test("AC-1638-3: WHEN a record is over 16 KiB THEN verify exits 1 and names the path", unixOnly, () => {
+  const big = finish({ model: "m".repeat(17000) });
+  assert.ok(Buffer.byteLength(big) > 16384);
+  refused(after((dir) => {
+    put(dir, FINISH, big);
+    commit(dir, "big");
+  }), FINISH);
+});
+
+test("AC-1638-1: WHEN the writer names a record of any kind THEN the name check accepts it", () => {
+  for (const kind of Object.keys(KINDS)) {
+    for (const record of [{ kind, at: "2026-12-07T00:05:00.000Z", pr: 9 }, { kind, at: "2026-12-31T23:59:59.999Z", issue: 1638 }, { kind, at: "2026-01-01T12:00:00Z" }]) {
+      const path = `${dayFolder(record)}/${fileName(record)}`;
+      assert.ok(evidence.INSIGHTS.test(path), path);
+    }
+  }
+});
+
+test("AC-1638-3: the record-name check is linear on hostile names", () => {
+  const started = process.hrtime.bigint();
+  for (const p of [`docs/insights/2026-12-07/1015-${"a-".repeat(100000)}!`, `docs/insights/2026-12-07/1015-${"a".repeat(200000)}-1-`, `docs/insights/2026-12-07/1015-job-${"9".repeat(200000)}-x`]) assert.ok(!evidence.INSIGHTS.test(p));
+  assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 1000, "the check took over a second");
+});
+
+test("AC-1638-4: WHEN a commit after the evidence record changes a code file THEN verify exits 1, a finish record beside it or not", unixOnly, () => {
+  refused(after((dir) => {
+    put(dir, "src/a.js", "later\n");
+    put(dir, FINISH, finish());
+    commit(dir, "code and a finish record");
+  }), "src/a.js");
+});
+
+test("AC-1638-5: WHEN build/SKILL.md is read THEN it says the finish record needs no new evidence run", () => {
+  const skill = readFileSync(fileURLToPath(new URL("../../.agents/skills/build/SKILL.md", import.meta.url)), "utf8");
+  assert.match(skill, /finish record needs no new evidence run/);
 });

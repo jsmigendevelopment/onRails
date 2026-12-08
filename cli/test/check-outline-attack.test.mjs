@@ -9,6 +9,7 @@ import { openerLines, readyLines } from "../../.agents/skills/writing-for-people
 import { invisible } from "../../.agents/skills/writing-for-people/scripts/prose-rules.mjs";
 import { POST, outline } from "./check-outline-helpers.mjs";
 import { tmp } from "./helpers.mjs";
+import { repsFor } from "./timing-reps.mjs";
 
 const changed = {
   "a Cyrillic look-alike letter": POST.replace("Plain", "Pl\u0430in"),
@@ -144,13 +145,12 @@ const time = ([text, post], reps) => {
   return (performance.now() - started) / reps;
 };
 for (const name of Object.keys(small)) {
-  test(`AC-1114-5 timing: WHEN the input is ${name} THEN 1.6 MB takes at most 8 times as long as 400 KB, and under 10 seconds`, () => {
+  test(`AC-1114-5 timing: WHEN the input is ${name} THEN 1.6 MB takes at most 8 times as long as 400 KB, and under 10 seconds`, async () => {
     // As in check-notes-attack.test.mjs: four times the input takes about 4 times as long on a linear path and 16 on a
     // quadratic one. Each sample repeats the check until the 400 KB one lasts about 150 ms, so both sizes span many of
     // the scheduler's time slices; the best of at least three samples of each, taken in turn, and up to nine while the
     // ratio is over.
-    const one = Math.min(time(small[name], 1), time(small[name], 1), time(small[name], 1));
-    const reps = Math.max(1, Math.ceil(150 / one));
+    const reps = await repsFor((n) => time(small[name], n), 150);
     let base = Infinity, grown = Infinity;
     for (let i = 0; i < 9 && (i < 3 || (grown / base > 8 && grown < 10_000)); i++) {
       base = Math.min(base, time(small[name], reps));
