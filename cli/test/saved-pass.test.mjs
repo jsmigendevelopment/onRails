@@ -184,6 +184,7 @@ test("AC-1725-7: WHEN a record file is a symlink, bad JSON, holds an unknown fie
       symlinkSync(folder, join(dir, day), "dir");
     },
     "bad JSON": () => save(dir, good, "{\"kind\": \"check\",\n"),
+    "a repeated key": () => save(dir, good, json(good).replace("\"state\": \"success\"", "\"state\": \"failure\",\n  \"state\": \"success\"")),
     "an unknown field": () => save(dir, { ...good, tree: tree(dir, base) }),
     "a zero-width space in a command": () => save(dir, { ...good, commands: [{ name: "npm​test", result: "pass", seconds: 1 }] }),
     "a byte order mark": () => save(dir, good, `﻿${json(good)}`),
