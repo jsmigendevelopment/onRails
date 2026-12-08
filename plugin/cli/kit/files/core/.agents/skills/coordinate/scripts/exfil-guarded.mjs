@@ -29,11 +29,11 @@ const SHEBANG = /^#![ \t]*(\S+)((?:[ \t]+\S+)*)/;
 // SVG runs its scripts and handlers too (#1630), and XML may name the tag with a prefix.
 const HTML = /\.(?:x?html?|svg)$/i;
 const SCRIPT_TAG = /<(\/?)(?:[\w-]{1,40}:)?script\b[^>]*>?/gi;
-const PY_RUNS = /(?<![\w$])(?:eval|exec\s*\()/g; // suspicious-code-allow dynamic-exec: #1470 rule regex, matched against patch text, never run https://github.com/jsmigendevelopment/onRails/issues/1470#issuecomment-7448994683
+const PY_RUNS = /(?<![\w$])(?:eval|exec\s*\()/g; // suspicious-code-allow dynamic-exec: #1470 rule regex, matched against patch text, never run https://github.com/jsmigendevelopment/onRails/issues/1470#issuecomment-7522009774
 // Code that runs a string, read with comments and strings blanked, then the names a string can hide.
 const RUNS_TEXT = [
-  [/(?<![\w$])eval(?![\w$])/g, "eval"], // suspicious-code-allow dynamic-exec: #1470 rule regex, matched against patch text, never run https://github.com/jsmigendevelopment/onRails/issues/1470#issuecomment-7448994683
-  [/(?<![\w$])Function(?![\w$])|\.\s*constructor\s*(?:\??\.\s*(?:call|apply|bind)(?![\w$])|(?:\?\.\s*)?\()/g, "Function"], // suspicious-code-allow dynamic-exec: #1470 rule regex, matched against patch text, never run https://github.com/jsmigendevelopment/onRails/issues/1470#issuecomment-7448994683
+  [/(?<![\w$])eval(?![\w$])/g, "eval"], // suspicious-code-allow dynamic-exec: #1470 rule regex, matched against patch text, never run https://github.com/jsmigendevelopment/onRails/issues/1470#issuecomment-7522009774
+  [/(?<![\w$])Function(?![\w$])|\.\s*constructor\s*(?:\??\.\s*(?:call|apply|bind)(?![\w$])|(?:\?\.\s*)?\()/g, "Function"], // suspicious-code-allow dynamic-exec: #1470 rule regex, matched against patch text, never run https://github.com/jsmigendevelopment/onRails/issues/1470#issuecomment-7522009774
   [/\b(?:runInThisContext|runInNewContext|runInContext|compileFunction)\b|\bnew\s+(?:[\w$]+\s*\.\s*)?Script\s*\(/g, "vm"],
 ];
 const BY_NAME = /\[\s*(["'`])(eval|Function|constructor)\1\s*\]|(["'`])(?:node:)?vm\3/g;
