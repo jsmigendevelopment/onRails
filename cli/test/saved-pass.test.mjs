@@ -3,6 +3,7 @@
 // scripts, and starts the copy, as the loop starts main's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -308,14 +309,28 @@ test("AC-1725-11: WHEN the script runs THEN it writes no file and calls no API",
   assert.deepEqual([readdirSync(scratch), readdirSync(home)], [[], []], "nothing in TMPDIR or HOME");
 });
 
-const SKILL = readFileSync(join(REPO, ".agents/skills/coordinate/SKILL.md"), "utf8");
+const SKILL_PATH = ".agents/skills/coordinate/SKILL.md";
+const SKILL = readFileSync(join(REPO, SKILL_PATH), "utf8");
+const CHECK_MAIN = SKILL.split("\n").find((l) => l.includes("**Check main.**")) ?? "";
+const FIRST = "First run `node .agents/skills/coordinate/scripts/saved-pass.mjs <sha>`. Exit 0: the gate already passed this tree. Make no worktree and run nothing: the line it prints is the result, and it goes where the result is written below. Any other exit: go on.";
 
 test("AC-1725-12: WHEN Check main is read THEN it runs saved-pass.mjs first, and on exit 0 makes no worktree, runs nothing and writes the printed line", () => {
-  const line = SKILL.split("\n").find((l) => l.includes("**Check main.**")) ?? "";
-  const at = (text) => (assert.ok(line.includes(text), text), line.indexOf(text));
-  const first = "First run `node .agents/skills/coordinate/scripts/saved-pass.mjs <sha>`. Exit 0: the gate already passed this tree. Make no worktree and run nothing: the line it prints is the result, and it goes where the result is written below. Any other exit: go on.";
-  assert.ok(at("that's `<sha>` here.") < at(first));
-  assert.ok(at(first) < at("`mktemp -d`"), "before the worktree");
+  const at = (text) => (assert.ok(CHECK_MAIN.includes(text), text), CHECK_MAIN.indexOf(text));
+  assert.ok(at("that's `<sha>` here.") < at(FIRST));
+  assert.ok(at(FIRST) < at("`mktemp -d`"), "before the worktree");
+});
+
+test("AC-1725-13: WHEN own-branch.test.mjs reads Check main THEN the new sentences hold neither `check` nor `Main's checks:`, and its phrases keep their order", () => {
+  const [after, before] = ["that's `<sha>` here.", "Run `mktemp -d`"].map((text) => CHECK_MAIN.indexOf(text));
+  const added = CHECK_MAIN.slice(after, before);
+  assert.ok(after > -1 && added.includes("saved-pass.mjs <sha>"), "the new sentences sit between the sha and the worktree");
+  for (const phrase of ["`check`", "`Main's checks:`", "Main's checks"]) assert.equal(added.includes(phrase), false, phrase);
+  // own-branch.test.mjs orders these by the first place each one appears in the Check main line.
+  const order = ["`git fetch origin main`", "`git rev-parse origin/main`", "`mktemp -d`", "`git worktree add --detach <dir> <sha>`",
+    "`git -C <dir> rev-parse HEAD` must print `<sha>`", "`check`", "`Main's checks:` line of `docs/state.md`",
+    "`git worktree remove --force <dir>`, then `git worktree prune`"];
+  const at = order.map((phrase) => (assert.ok(CHECK_MAIN.includes(phrase), phrase), CHECK_MAIN.indexOf(phrase)));
+  for (let i = 1; i < order.length; i++) assert.ok(at[i - 1] < at[i], `${order[i - 1]} comes before ${order[i]}`);
 });
 
 test("AC-1725-14: WHEN step 6.1.3 is read THEN a failed gate runs again on the same head once at most, for the two reasons named in the Checks: comment", () => {
@@ -326,4 +341,17 @@ test("AC-1725-14: WHEN step 6.1.3 is read THEN a failed gate runs again on the s
 test("AC-1725-15: WHEN coordinate's Rules are read THEN the One full pass per tree bullet comes right after the first", () => {
   const rules = SKILL.slice(SKILL.indexOf("## Rules")).split("\n").filter((l) => l.startsWith("- "));
   assert.equal(rules[1], "- **One full pass per tree.** Once a tree has a full pass from an agent other than its builder, no step runs the full checks on that tree again. Later steps read the pass (`saved-pass.mjs`) and run only the tests a finding needs. A second full run on the same tree needs a reason, written where its result is posted: the environment differs in a way that matters (another Node version, another operating system, a machine the gate said was noisy), or it is the one rerun of a failure that an open issue names as flaky. Only the agent that ran the gate records a pass, through `mark-check.mjs` or its `Checks:` comment. The builder never does.");
+});
+
+test("AC-1725-17: WHEN the skills are synced and the CLI is bundled THEN every copy matches and the kit manifest lists saved-pass.mjs", () => {
+  const manifest = JSON.parse(readFileSync(join(REPO, "plugin/cli/kit/manifest.json"), "utf8"));
+  for (const path of [`${SCRIPTS}/saved-pass.mjs`, SKILL_PATH]) {
+    const master = readFileSync(join(REPO, path));
+    const synced = path.replace(".agents/", ".claude/");
+    for (const copy of [synced, `plugin/cli/kit/files/core/${path}`, `plugin/cli/kit/files/core/${synced}`]) {
+      assert.ok(readFileSync(join(REPO, copy)).equals(master), `${copy} matches ${path}`);
+    }
+  }
+  const hash = createHash("sha256").update(readFileSync(join(REPO, SCRIPTS, "saved-pass.mjs"))).digest("hex");
+  for (const path of [`${SCRIPTS}/saved-pass.mjs`, `.claude/skills/coordinate/scripts/saved-pass.mjs`]) assert.equal(manifest.core[path], hash, path);
 });
