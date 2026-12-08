@@ -10,8 +10,11 @@ import { join } from "node:path";
 export const FRAGMENT_DIR = "changelog.d";
 export const FRAGMENT_README = `${FRAGMENT_DIR}/README.md`;
 export const NO_CHANGELOG = "no-changelog";
-// Keep a Changelog's sub-headings, in the order the new section lists them.
-export const HEADINGS = { added: "Added", changed: "Changed", fixed: "Fixed", removed: "Removed" };
+// Keep a Changelog's sub-headings, in the order the new section lists them. A breaking change comes first, under the
+// heading `update`'s hasBreaking reads (#1619).
+export const HEADINGS = {
+  breaking: "Breaking", added: "Added", changed: "Changed", fixed: "Fixed", removed: "Removed", deprecated: "Deprecated", security: "Security",
+};
 const NAME = /^([1-9]\d{0,6})\.([a-z]+)\.md$/;
 const ITEM = /^- \S/;
 const MORE = /^ {2,}\S/;

@@ -23,6 +23,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gh } from "./agent-files.mjs";
 import { merge } from "./insights-carry.mjs";
+import { CAP, recordProblem } from "./insights-land.mjs";
 import { git } from "./pr-size-trust.mjs";
 
 const VERSION = 1;
@@ -30,6 +31,9 @@ const SHA = /^[0-9a-f]{40}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 // The only files that may change between a record's commit and the head: no code can hide under docs/evidence/.
 const EVIDENCE = /^docs\/evidence\/(\d+)\/([0-9a-f]{40})\.jsonl$/;
+// An insights record's whole path, <day>/<hhmm>-<kind>-<n>-<id>.json (kinds may hold a hyphen: fix-round). Linear: a
+// `-` is followed by a letter in the kind group and by a digit after it, so no part can match two ways (#1638).
+export const INSIGHTS = /^docs\/insights\/\d{4}-\d{2}-\d{2}\/\d{4}-[a-z]+(?:-[a-z]+)*-\d+-[0-9a-f]{6}\.json$/;
 const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 const HAS_CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const UNSAFE_ENV = /TOKEN|SECRET|PASSWORD|API_KEY|^GIT_|^GH_|^GITHUB_/i;
@@ -159,8 +163,27 @@ const onBranch = (dir, sha, head) => {
   }
   return ancestors.get(key);
 };
-/** Files that differ between `sha` and the head and are not evidence files. */
-const codeChanged = (dir, sha, head) => git(["diff", "--name-only", "-z", "--no-renames", sha, head], { cwd: dir }).split("\0").filter((p) => p && !EVIDENCE.test(p));
+/** True for a finish record a builder adds after its evidence (#1638): a path the record's commit lacks, with a record's
+ * exact name, a plain 100644 file at the head, at most CAP bytes (sized before it is read) and a valid record. A
+ * modified or deleted record, a link, a submodule, an executable or any other name stays a change. */
+function addedRecord(dir, sha, { status, mode, oid, path }) {
+  if (!INSIGHTS.test(path) || status !== "A" || mode !== "100644" || entryAt(dir, sha, path) !== null) return false;
+  if (Number(git(["cat-file", "-s", oid], { cwd: dir }).trim()) > CAP) return false;
+  const r = spawnSync("git", ["-C", dir, "cat-file", "blob", oid], { env: gitEnv(), maxBuffer: 2 * CAP });
+  return r.status === 0 && recordProblem(path, r.stdout) === null;
+}
+
+/** Files that differ between `sha` and the head and are neither evidence files nor insights records added since. */
+function codeChanged(dir, sha, head) {
+  const parts = git(["diff", "--raw", "-z", "--no-renames", "--no-abbrev", sha, head], { cwd: dir }).split("\0");
+  const out = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const [, mode, , oid, status] = parts[i].slice(1).split(" ");
+    const path = parts[i + 1];
+    if (!EVIDENCE.test(path) && !addedRecord(dir, sha, { status, mode, oid, path })) out.push(path);
+  }
+  return out;
+}
 
 /** The bytes of a regular file at the head, or null (missing, a link or a folder). */
 function blobAt(dir, head, path) {
