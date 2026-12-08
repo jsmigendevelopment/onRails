@@ -2,7 +2,7 @@
 import { isUtf8 } from "node:buffer";
 import { spawn } from "node:child_process";
 import { performance } from "node:perf_hooks";
-import { AC_PATTERN, facts, scan } from "./red-on-main-go-shape.mjs";
+import { AC_PATTERN, addFacts, facts, scan } from "./red-on-main-go-shape.mjs";
 import { cannotRun } from "./red-on-main-tap.mjs";
 
 const MAX_FILES = 10_000;
@@ -145,9 +145,9 @@ function displayPath(path) {
 const NO_FOLDER = { harness: false, unread: false, tops: new Map() };
 const folderOf = (path) => path.toString("latin1").slice(0, Math.max(0, path.lastIndexOf(0x2f)));
 
-/** What the test files of one folder at the head say: { harness, unread, tops }. One it can't read leaves `unread`. */
+/** What the test files of one folder at the head say: { harness, unread, tops, hidden }. One it can't read leaves `unread`. */
 async function readFolder(git, head, dir, { known, read, deadline }) {
-  const folder = { ...NO_FOLDER, tops: new Map() };
+  const folder = { ...NO_FOLDER, tops: new Map(), refs: new Set(), marked: new Set() };
   const name = Buffer.from(dir, "latin1");
   const args = ["--literal-pathspecs", "ls-tree", "-z", "--full-tree", head, ...(dir ? ["--", `${name.toString("utf8")}/`] : [])];
   const limits = { maxBytes: MAX_LIST_BYTES, maxNuls: MAX_FILES, ms: Math.min(COMMAND_MS, deadline - performance.now()) };
@@ -161,10 +161,7 @@ async function readFolder(git, head, dir, { known, read, deadline }) {
     if (!meta) return { ...folder, unread: true };
     if (meta[2] !== "blob" || !path.toString("latin1").endsWith("_test.go")) continue;
     const got = known.get(path.toString("latin1")) ?? (await read({ path, mode: meta[1], oid: meta[3] }));
-    const found = got.data ? facts(got.data.toString("latin1")) : { unread: true, tops: [] };
-    folder.unread ||= Boolean(found.unread);
-    folder.harness ||= found.harness;
-    for (const top of found.tops) folder.tops.set(top, (folder.tops.get(top) ?? 0) + 1);
+    addFacts(folder, got.data ? facts(got.data.toString("latin1")) : { unread: true, tops: [] });
   }
   return folder;
 }
