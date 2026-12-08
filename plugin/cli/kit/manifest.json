@@ -1,12 +1,12 @@
 {
   "kitVersion": "0.8.1",
   "core": {
-    "AGENTS.md": "d4f6d99a91b03c7bc606a180df9511f60c1db46e79233af4b8a364837759ddcc",
+    "AGENTS.md": "ec7fa932033084165665228df54134f95a990d82ea19809fd32df8e0498eda0a",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
     ".agents/skills/a11y/SKILL.md": "82e2839f247c52c89165cd90ac9239d90f441b32e6b337783dc8919b9853e15d",
     ".agents/skills/afk/SKILL.md": "7d6488e53b6eaea44d660ffe6fe7fdda5b377f6e3613488e5c315df18ab258d6",
     ".agents/skills/afk/scripts/worklog.mjs": "803322ee06ab4b51dad4ce78ebe77202f41b32504337942690a3aa4736a8d759",
-    ".agents/skills/ask/SKILL.md": "f1cbb8e168b73e503188c62f81b19963876b146ece3dec5034c65d0ea86c0302",
+    ".agents/skills/ask/SKILL.md": "a8960e519a9eebd43f1a69f3d0d2e3b854e1cc7e5909a7d003236401ccd15a8d",
     ".agents/skills/ask/references/handoffs.md": "fb05ed47aad4816ccb0902d69fc7bf678a3880fbf12bd8505873487ea6bbfb72",
     ".agents/skills/ask/references/preflight.md": "25883c85aef8c403021f02e3d8d8d4629b7469e1f059a5d636e991c8de8ce946",
     ".agents/skills/ask/references/voice.md": "fa0ab67079fd722c5ff2f3f370a99e9d402405cded69f942756330acefa2d1c8",
@@ -286,7 +286,7 @@
     ".claude/skills/a11y/SKILL.md": "82e2839f247c52c89165cd90ac9239d90f441b32e6b337783dc8919b9853e15d",
     ".claude/skills/afk/SKILL.md": "7d6488e53b6eaea44d660ffe6fe7fdda5b377f6e3613488e5c315df18ab258d6",
     ".claude/skills/afk/scripts/worklog.mjs": "803322ee06ab4b51dad4ce78ebe77202f41b32504337942690a3aa4736a8d759",
-    ".claude/skills/ask/SKILL.md": "f1cbb8e168b73e503188c62f81b19963876b146ece3dec5034c65d0ea86c0302",
+    ".claude/skills/ask/SKILL.md": "a8960e519a9eebd43f1a69f3d0d2e3b854e1cc7e5909a7d003236401ccd15a8d",
     ".claude/skills/ask/references/handoffs.md": "fb05ed47aad4816ccb0902d69fc7bf678a3880fbf12bd8505873487ea6bbfb72",
     ".claude/skills/ask/references/preflight.md": "25883c85aef8c403021f02e3d8d8d4629b7469e1f059a5d636e991c8de8ce946",
     ".claude/skills/ask/references/voice.md": "fa0ab67079fd722c5ff2f3f370a99e9d402405cded69f942756330acefa2d1c8",

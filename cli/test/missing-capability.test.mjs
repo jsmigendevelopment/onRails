@@ -54,12 +54,12 @@ test("AC-1661-7: the synced copies match", () => {
 test("AC-1661-9: after a permission check's no, stop and ask the person, take no other tool or session, on Full too", () => {
   assert.match(paragraph, /After a permission check's no, stop and ask the person/);
   assert.match(paragraph, /Don't take another tool or another session to the same action, and don't try it another way/);
-  assert.match(paragraph, /On Full too/);
+  assert.match(paragraph, /On Full, the same: the action is parked, never waited on, and other work goes on/);
   assert.match(paragraph, /never written as the person's rule/);
 });
 
 test("AC-1661-10: rule 11 and the only exceptions each name a permission check's no as a limit that is asked", () => {
-  assert.match(rule11, /A permission check's no is a limit: stop that action and ask the person, on Full too, with no retry \(decision 1669-1\)\./);
+  assert.match(rule11, /A permission check's no is a limit: stop that action and ask the person, with no retry \(decision 1669-1\); on Full the same, parked and never waited on\./);
   assert.match(exceptions, /- \*\*A permission check's no:\*\* that action is parked and the person is asked \(decision 1669-1\)\. Other work goes on\./);
 });
 
@@ -111,3 +111,17 @@ for (const [id, ac] of [["1669-1", "AC-1661-11"], ["1669-2", "AC-1661-15"]]) {
     assert.equal(fileProblem(read(path)), null);
   });
 }
+
+test("AC-1661-16: the approval scan uses the new entry and flags nothing", async () => {
+  const { ALLOWED, scan, mdFiles } = await import("./approval-scan.mjs");
+  const entry = ALLOWED.find(([file, words]) => file === ".agents/skills/ask/SKILL.md" && words === "After a permission check's no, stop and ask the person");
+  assert.ok(entry, "the entry is in ALLOWED");
+  const { found, used } = scan(["AGENTS.md", ...mdFiles(".agents/skills")]);
+  assert.deepEqual(found, []);
+  assert.ok(used.has(entry));
+});
+
+test("AC-1661-17: the line that holds the entry's words also names decision 1669-1", () => {
+  const line = skill.split("\n").find((l) => l.includes("After a permission check's no, stop and ask the person"));
+  assert.match(line, /decision 1669-1/);
+});
