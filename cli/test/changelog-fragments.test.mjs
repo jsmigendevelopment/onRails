@@ -31,13 +31,16 @@ const CHANGELOG = `# Changelog
 const README = "One file per change: <issue>.<type>.md\n";
 // Link reference definitions behind list, quote and nested-list markers: CommonMark applies each to the whole changelog.
 const PROBES = ["- [Unreleased]: https://example.com/evil\n", "- > [0.8.1]: https://example.com/q\n", "- Real (#5)\n  - [Unreleased]: https://example.com/nested\n"];
-// Brackets and colons that aren't a definition, and this pull request's own fragment.
-const PROSE = ["- [Docs] were moved (#5)\n", "- See [the guide](x): it moved (#5)\n", readFileSync(join(import.meta.dirname, "..", "..", "changelog.d", "1431.added.md"), "utf8")];
+// Brackets and colons that aren't a definition, and #1431's own fragment, pinned here: the release bump deletes the file (#1717).
+const PROSE = ["- [Docs] were moved (#5)\n", "- See [the guide](x): it moved (#5)\n", "- Changelog fragments: a pull request adds `changelog.d/<issue>.<type>.md` instead of editing `CHANGELOG.md`, and `release:bump` folds the fragments, plus any lines left under Unreleased, into the new version section, sorted by type and issue number, then deletes them. It refuses a fragment with a bad name, an unknown type, a link instead of a file, or text that isn't a list item, and changes nothing. Where main has `changelog.d/README.md`, `pr-rules.mjs` fails a pull request that edits `CHANGELOG.md` and isn't the bump, a fragment that doesn't parse, and a change with no fragment, unless it has the `no-changelog` label or touches only `docs/`. `overlap.mjs` treats `changelog.d/` as a hot spot instead of `CHANGELOG.md` (#1431)\n"];
+
+/** The files that hold the version, which versions.mjs wants equal. */
+const VERSION_FILES = ["cli/package.json", "plugin/.claude-plugin/plugin.json", "plugin/.codex-plugin/plugin.json"];
 
 /** A repo root with everything versions.mjs bumps, at 0.8.1, and `fragments` ({ name: text }) in changelog.d/. */
 function tree(fragments = {}) {
   const root = tmp("onrails-versions-");
-  for (const path of ["cli/package.json", "plugin/.claude-plugin/plugin.json", "plugin/.codex-plugin/plugin.json"]) put(root, path, `{\n  "version": "0.8.1"\n}\n`);
+  for (const path of VERSION_FILES) put(root, path, `{\n  "version": "0.8.1"\n}\n`);
   put(root, "AGENTS.md", "<sub>onRails · v0.8 · 2026-12</sub>\n");
   put(root, "cli/test/a.test.mjs", "");
   put(root, "CHANGELOG.md", CHANGELOG);
@@ -317,11 +320,14 @@ function staged(root) {
 test("AC-1618-4: WHEN the real release bump runs THEN it still passes", () => {
   const repo = join(import.meta.dirname, "..", "..");
   const real = Object.fromEntries(readdirSync(join(repo, "changelog.d")).filter((n) => n !== "README.md").map((n) => [n, readFileSync(join(repo, "changelog.d", n), "utf8")]));
+  // Right after a release the repo has no fragments, so the real case always has one of its own (#1717).
+  const own = { "999999999.fixed.md": "- This test's own fragment (#999999999)\n" };
   // The test changelog with three fragments, and this repo's own CHANGELOG.md with every fragment on this branch.
-  for (const [fragments, changelog] of [[{ "31.added.md": "- Thirty-one (#31)\n", "4.fixed.md": "- Four,\n  second line (#4)\n", "12.added.md": "- Twelve (#12)" }, CHANGELOG], [real, readFileSync(join(repo, "CHANGELOG.md"), "utf8")]]) {
+  for (const [fragments, changelog] of [[{ "31.added.md": "- Thirty-one (#31)\n", "4.fixed.md": "- Four,\n  second line (#4)\n", "12.added.md": "- Twelve (#12)" }, CHANGELOG], [{ ...real, ...own }, readFileSync(join(repo, "CHANGELOG.md"), "utf8")]]) {
     const root = tree(fragments);
     put(root, "CHANGELOG.md", changelog);
-    put(root, "cli/package.json", `{\n  "version": "${changelog === CHANGELOG ? "0.8.1" : JSON.parse(readFileSync(join(repo, "cli", "package.json"), "utf8")).version}"\n}\n`);
+    const version = changelog === CHANGELOG ? "0.8.1" : JSON.parse(readFileSync(join(repo, "cli", "package.json"), "utf8")).version;
+    for (const path of VERSION_FILES) put(root, path, `{\n  "version": "${version}"\n}\n`);
     git(root, "init", "-q", "-b", "main");
     git(root, "add", "-A");
     git(root, "commit", "-qm", "main");
