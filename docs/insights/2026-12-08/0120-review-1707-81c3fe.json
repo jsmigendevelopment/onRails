@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-08T01:20:41.574Z",
+  "issue": null,
+  "pr": 1707,
+  "sha": "f3e1effd818c7097aebdf3035ed7cfcc93713bfd",
+  "job": null,
+  "tool": "claude-code",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "round": 4,
+  "verdict": "changes",
+  "must": 1,
+  "nice": 0,
+  "categories": [
+    "bugs"
+  ]
+}

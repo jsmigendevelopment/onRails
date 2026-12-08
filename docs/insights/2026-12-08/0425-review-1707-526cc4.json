@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-08T04:25:42.495Z",
+  "issue": null,
+  "pr": 1707,
+  "sha": "b02aa702b09efc625cc9749de13594b2844ede1a",
+  "job": null,
+  "tool": "claude-code",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "round": 5,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 0
+}
