@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./child.mjs";
+import { safeEnv } from "./helpers.mjs";
 import { fileProblem } from "../../.agents/skills/coordinate/scripts/decision-signoff.mjs";
 
 const root = new URL("../../", import.meta.url);
@@ -47,7 +48,7 @@ test("AC-1661-6: the ⏳ row says who answers an unclear issue on Full", () => {
 });
 
 test("AC-1661-7: the synced copies match", () => {
-  const sync = spawnSync(process.execPath, [new URL("scripts/sync-skills.mjs", root).pathname, "--check"], { cwd: new URL(root).pathname, encoding: "utf8" });
+  const sync = spawnSync(process.execPath, [new URL("scripts/sync-skills.mjs", root).pathname, "--check"], { cwd: new URL(root).pathname, encoding: "utf8", env: safeEnv() });
   assert.equal(sync.status, 0, sync.stdout + sync.stderr);
 });
 
