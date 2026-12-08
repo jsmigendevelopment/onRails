@@ -41,7 +41,7 @@ export function trustedPullText(repo, pull) {
   const user = pull.user;
   if (!isLogin(user?.login)) return false;
   const owner = repositoryOwner(JSON.parse(gh(`repos/${repo}`)));
-  if (verifiedText(pull, { owner, accounts: [] })) return true;
+  if (verifiedText(pull, { owner, accounts: [] }, repo)) return true;
   const script = fileURLToPath(new URL("../../ask/scripts/trust.mjs", import.meta.url));
   const result = spawnSync(process.execPath, [script, "-", "--owner", owner, "--json"], {
     cwd: checkoutRoot(), env: gitHelperEnv(), encoding: "utf8", input: JSON.stringify(attachEdits(structuredClone(pull), (process.env.GH_HOST || "github.com").toLowerCase())),
