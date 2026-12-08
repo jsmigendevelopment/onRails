@@ -321,7 +321,7 @@ test("AC-1618-4: WHEN the real release bump runs THEN it still passes", () => {
   const repo = join(import.meta.dirname, "..", "..");
   const real = Object.fromEntries(readdirSync(join(repo, "changelog.d")).filter((n) => n !== "README.md").map((n) => [n, readFileSync(join(repo, "changelog.d", n), "utf8")]));
   // Right after a release the repo has no fragments, so the real case always has one of its own (#1717).
-  const own = { "999999999.fixed.md": "- This test's own fragment (#999999999)\n" };
+  const own = { "9999999.fixed.md": "- This test's own fragment (#9999999)\n" };
   // The test changelog with three fragments, and this repo's own CHANGELOG.md with every fragment on this branch.
   for (const [fragments, changelog] of [[{ "31.added.md": "- Thirty-one (#31)\n", "4.fixed.md": "- Four,\n  second line (#4)\n", "12.added.md": "- Twelve (#12)" }, CHANGELOG], [{ ...real, ...own }, readFileSync(join(repo, "CHANGELOG.md"), "utf8")]]) {
     const root = tree(fragments);
