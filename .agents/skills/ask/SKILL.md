@@ -18,7 +18,7 @@ An interruption costs the person their focus. Silence costs the project hours. T
 | Level | When | What you do |
 |---|---|---|
 | 🛑 **Blocker** | Anything on the always-stop list in `AGENTS.md`. The MVP core is unclear (not on Full automation: auto grill guesses it and goes on). A critical security finding. Production is down. Nothing else can move. | Stop that one thing. Ping now. Keep doing other safe work. |
-| ⏳ **Decision** | A schema or API gate the risk dial asks for. Taste, scope or money. Below Full, the review cap was hit (on Full, follow `coordinate`'s review cap: nothing parks). An unclear issue. A stale claim. | Label it `needs-human`. Keep going on other work. The ping is batched: at most one every `batch_minutes` (profile, default 30). |
+| ⏳ **Decision** | A schema or API gate the risk dial asks for. Taste, scope or money. Below Full, the review cap was hit (on Full, follow `coordinate`'s review cap: nothing parks). An unclear issue (on Full, the PM or CTO answers it: `automation`'s `references/full.md`). A stale claim. | Label it `needs-human`. Keep going on other work. The ping is batched: at most one every `batch_minutes` (profile, default 30). |
 | ℹ️ **FYI** | Merged and ready to try. A service's rate limit and when it resets. | Never interrupts. It goes on the board and shows at `/back`. |
 
 Not sure if it's a blocker or a decision? If other work can still move, it's a decision.
@@ -29,12 +29,23 @@ Not sure if it's a blocker or a decision? If other work can still move, it's a d
 
 A blocker parks one item. It never stops the loop. Before you park anything on the person, try every route you're allowed, in this order:
 
-1. the session's environment and setup tools. A command was denied? Run it again as one plain command, or use another tool, before you call it blocked;
+1. the session's environment and setup tools. A command failed on a tool fault (a timeout, a network error, a service's error)? Run it again once as one plain command, or with another tool, before you call it blocked. A command that a permission check refused is neither run again nor tried with another tool (below);
 2. a connected browser;
 3. the setup docs: your tool's documentation pages (`read_documentation` in a Claude Code cloud session), the stack pack, `docs/`;
 4. another account or tool that the `routing` table already gives this job.
 
 Only what's left goes to the person. Note each route you tried and why it didn't clear the block. The message lists them.
+
+**A missing capability is a tool problem** (#1661). It is never the owner's rule and never a hold.
+- **What counts:** an API this session can't call (GraphQL answering 403), a missing tool or binary, a service that is down.
+- **What doesn't count:** a permission check's no, a hook's block, an open permission or trust prompt. Those are limits. Stop that action, post the exact message in the same turn, and go on with other work. Never reword or disguise a command to get it past a check. The one exception is a hook whose own message says how to do the step safely (below).
+- **After a permission check's no, stop and ask the person** (decision 1669-1, the owner on #1669). Don't take another tool or another session to the same action, and don't try it another way. Record it with `needs-human` and the exact message: one ⏳, or one 🛑 when nothing else can move. On Full too. The refusal is the tool's, with its date. It is never written as the person's rule, and a later, different occasion may ask again.
+- **A hook that says the safe way** (decision 1669-2, the owner on #1669). When a safety hook's own message says how to do the step safely, do exactly that, and report it in the same turn: the command, the hook's message and what you did. A hook that prints the line to run is the plain case: run that line, as rule 15 says, and nothing else. This covers a hook's own message only. A permission check's no, and a prompt that is denied or closes unanswered, still stop and go to the person.
+- **Once per step.** A second refusal of the same step stops that step and goes to the person. Never drop the refused part and run the rest, switch tools or sessions to get past a refusal, or change or turn off a hook.
+- **Do, for a missing capability:** use another API (REST where GraphQL is refused) or another tool that reaches the same end.
+- **Report it** as a tool problem, in the same turn: one comment on the issue or pull request, with the exact message and the route you took. If the kit could have handled it, open an issue for the kit.
+- **Never record it as the person's rule.** No decision row or file, no hold, and no line in a brief or `docs/state.md` that says the person forbids it. Only the person's own words make a rule (rule 16).
+- **No route left?** Then it is a blocker, as this section already says: one `needs-human` record that names the tool problem and each route tried.
 
 **Sandbox blockers** (a blocked install, a read-only `.git`, a closed port, a missing browser): find them all at once with preflight, at the start, and send ONE message for whatever its ladder doesn't clear. `references/preflight.md` has the steps.
 
