@@ -195,6 +195,7 @@ export const ALLOWED = [
   ["guide/cheat-sheet.md", "**Always waits for a person, whatever the dial:**", "the always-stop list itself"],
   ["guide/principles.md", "a short list always waits for a person: production, secrets, real data and money.", "the always-stop list itself"],
   ["stacks/tanstack-start-addons/database-supabase/ADDON.md", "otherwise stop and ask the person, because moving real data", "migrating real data: always-stop"],
+  [".agents/skills/ask/SKILL.md", "After a permission check's no, stop and ask the person", "the owner's decision 1669-1: a permission check's no is asked on Full too"],
 ];
 /**
  * #1417 (decision 1417-1): the owner's always-stop route. The owner kept these three asks always-stop on #1335

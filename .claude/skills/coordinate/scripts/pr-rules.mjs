@@ -26,6 +26,7 @@
 // on two reads in a row. Never a pass.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { graphqlRefused, recordHint } from "../../ask/scripts/body-record.mjs";
 import { MAX_FILES, changedPaths, gh, pages, prArgs } from "./agent-files.mjs";
 import { FRAGMENT_README, changelogProblems } from "./changelog-fragments.mjs";
 import { exfil } from "./exfil.mjs";
@@ -245,8 +246,12 @@ export function main(argv) {
   let body;
   let marked;
   let lines;
+  let hint = "";
   try {
-    body = trustedPullText(repo, pull) ? pull.body ?? "" : "";
+    const proved = trustedPullText(repo, pull);
+    body = proved ? pull.body ?? "" : "";
+    // Read now: a later edit check, such as the closing issue's, sets a route of its own.
+    if (!proved) hint = recordHint(pr);
     marked = markBinaries(repo, head, files);
     lines = measure(marked, generated(changedPaths(files))).total;
   } catch (error) {
@@ -283,6 +288,8 @@ export function main(argv) {
   }
   problems.push(...secrets.problems);
   for (const problem of problems) console.error(problem);
+  if (hint) console.error(`The description can't be verified. ${hint}`);
+  if (secrets.problems.length && graphqlRefused()) console.error("An `Allows:` line in the closing issue counts here only when that issue's body has a body record (#1691).");
   const failed = problems.length > 0;
   if (!failed) console.log(`#${pr} @ ${head}: ${closes ? `closes #${closes} from ${branch}` : "needs no issue link"}, ${lines} changed lines.`);
   for (const line of secrets.allowed) console.log(line);

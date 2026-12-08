@@ -22,6 +22,7 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { gateComments, loginOf, repoTrust, trustedAuthor } from "../../ask/scripts/github-records.mjs";
+import { editRoute } from "../../ask/scripts/trust-live.mjs";
 import { AccessUnknown, access, gh, pages, prArgs } from "./agent-files.mjs";
 import { DEPENDABOT, Unsettled, dependabotBump } from "./dependabot-bump.mjs";
 
@@ -123,7 +124,7 @@ export function ownBranch(repo, pull, commentsOf, sort, bump, loadTrust, commits
   const claim = new RegExp(`^Claimed by \\S.* at \\S.* · branch (?:${escape(ref)}|\`${escape(ref)}\`)$`);
   const { comments, withheld } = gateComments(commentsOf(issue), trust, (body) => body.split(/\r?\n/).some((line) => claim.test(line)));
   if (withheld.length) {
-    return { pass: false, why: `No claim comment can establish ${ref} while the gate can't verify an edited claim on #${issue}. ${ONLY}` };
+    return { pass: false, why: `No claim comment can establish ${ref} while the gate can't verify an edited claim on #${issue}. Route tried: ${editRoute()}. ${ONLY}` };
   }
   const claimers = comments.map((c) => c.user?.login).filter(Boolean);
   const { writers, unchecked } = sort([...new Set(claimers)]);
