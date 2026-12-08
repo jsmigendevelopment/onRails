@@ -45,6 +45,18 @@ test("AC-1748-2: WHEN line 10 is read THEN the one-prompt run counts as Full onl
   assert.doesNotMatch(ONE_PROMPT, /or the profile's `\[defaults\] automation = "full"`\)/);
 });
 
+// The runner's own context would make the nested `node --test` skip its files and exit 0 with nothing run.
+const NESTED = { NODE_TEST_CONTEXT: undefined, FORCE_COLOR: undefined, NO_COLOR: undefined };
+
+test("AC-1748-3: WHEN full-from-first-commit.test.mjs runs THEN it passes", () => {
+  const file = join(root, "cli/test/full-from-first-commit.test.mjs");
+  const args = ["--require", join(root, "cli/test/safe-path-preload.mjs"), "--test", "--test-reporter=tap", file];
+  const r = spawnSync(process.execPath, args, { cwd: join(root, "cli"), encoding: "utf8", env: safeEnv(NESTED), timeout: 120_000 });
+  assert.equal(r.status, 0, r.stdout.slice(-4000) + r.stderr);
+  assert.match(r.stdout, /^# pass [1-9]/m, "its tests ran");
+  assert.match(r.stdout, /^# fail 0$/m);
+});
+
 test("AC-1748-5: WHEN the skills are synced and the bundle is checked THEN every copy matches", () => {
   for (const script of ["scripts/sync-skills.mjs", "cli/scripts/bundle.mjs"]) {
     const r = spawnSync(process.execPath, [join(root, script), "--check"], { cwd: root, encoding: "utf8", env: safeEnv() });
