@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-08T08:10:24.712Z",
+  "issue": null,
+  "pr": 1724,
+  "sha": "21cfa8083ad6daf5e700c0f69b42b01cad9a55ba",
+  "job": null,
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 0,
+  "model_from": "the brief allows no model credit in this repo (#1714)"
+}

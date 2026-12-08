@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "ask",
+  "at": "2026-12-08T08:43:25.880Z",
+  "issue": null,
+  "pr": null,
+  "sha": null,
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "rule": "hook:Notification",
+  "level": "blocker",
+  "full_should_prevent": true,
+  "model_from": "notify.mjs is not told the model",
+  "title": "Claude needs your permission to use AskUserQuestion"
+}
