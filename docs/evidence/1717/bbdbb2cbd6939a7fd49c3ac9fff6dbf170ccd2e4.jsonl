@@ -1,0 +1,5 @@
+{"v":1,"issue":1717,"command":"node scripts/sync-skills.mjs --check","exit_code":0,"seconds":0.056,"sha":"bbdbb2cbd6939a7fd49c3ac9fff6dbf170ccd2e4","artifacts":{},"at":"2026-12-08T05:56:46.649Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1717,"command":"node scripts/check-research.mjs research/","exit_code":0,"seconds":0.062,"sha":"bbdbb2cbd6939a7fd49c3ac9fff6dbf170ccd2e4","artifacts":{},"at":"2026-12-08T05:56:46.821Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1717,"command":"npm --prefix cli run bundle","exit_code":0,"seconds":0.389,"sha":"bbdbb2cbd6939a7fd49c3ac9fff6dbf170ccd2e4","artifacts":{},"at":"2026-12-08T05:56:47.347Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1717,"command":"npm --prefix cli run bundle:check","exit_code":0,"seconds":0.19,"sha":"bbdbb2cbd6939a7fd49c3ac9fff6dbf170ccd2e4","artifacts":{},"at":"2026-12-08T05:56:47.693Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1717,"command":"cd cli && node --require ./test/safe-path-preload.mjs --test test/changelog-fragments.test.mjs","exit_code":0,"seconds":7.556,"sha":"bbdbb2cbd6939a7fd49c3ac9fff6dbf170ccd2e4","artifacts":{},"at":"2026-12-08T05:56:56.258Z","tool":"evidence.mjs 1"}
