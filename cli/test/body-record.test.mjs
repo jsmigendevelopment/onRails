@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
@@ -399,12 +399,17 @@ test("AC-1691-17: WHEN docs/decisions/1691-1.md is read THEN it holds change 5's
     "- **Decision:** Where GitHub refuses GraphQL, an issue's or a pull request's text is proved by a body record:"]) assert.ok(text.includes(expected), expected);
   const dir = checkout();
   git(dir, "branch", "-M", "main");
+  // decision-signoff.mjs reads the checkout that holds it, so main gets its own copy, as in decision-signoff.test.mjs.
+  copyFileSync(join(ROOT, SCRIPTS, "decision-signoff.mjs"), join(dir, SCRIPTS, "decision-signoff.mjs"));
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "main scripts");
   git(dir, "switch", "-q", "-c", "feat/1691-x");
   put(dir, "docs/decisions/1691-1.md", text);
   git(dir, "add", "-A");
   git(dir, "commit", "-qm", "decision");
-  const r = spawnSync(process.execPath, [join(ROOT, SCRIPTS, "decision-signoff.mjs"), "main", "HEAD"], { cwd: dir, encoding: "utf8", env: safeEnv() });
+  const r = spawnSync(process.execPath, [join(dir, SCRIPTS, "decision-signoff.mjs"), "main", "HEAD"], { cwd: dir, encoding: "utf8", env: safeEnv() });
   assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Decision sign-off: 1 added decision files and 0 added rows/);
 });
 
 test("AC-1691-18: WHEN the skills are synced and the CLI is bundled THEN the copies match and the kit manifest lists the new file", () => {
