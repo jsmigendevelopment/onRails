@@ -1,5 +1,6 @@
 // Which Go AC checks a later Go run could prove (#1677), from tokens alone: it runs no `go` and evaluates nothing. Each AC
 // ID gets the first reason in this list that applies. Every pattern is linear in the bytes it reads (AC-1677-14 times them).
+import { isUtf8 } from "node:buffer";
 
 export const REASONS = [
   "t.Run used as a value in this test function",
@@ -25,6 +26,11 @@ const OS = new Set("aix android darwin dragonfly freebsd hurd illumos ios js lin
 const ARCH = new Set(("386 amd64 amd64p32 arm armbe arm64 arm64be loong64 mips mipsle mips64 mips64le mips64p32 mips64p32le ppc ppc64 "
   + "ppc64le riscv riscv64 s390 s390x sparc sparc64 wasm").split(" "));
 const ESCAPES = { a: "\x07", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v" };
+const SPACE = /[\t\n\v\f\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/u; // the testing package's isSpace
+const [OPS, COMPARE, DECLARE] = [new Set(":+-*/%&|^"), new Set("=!<>"), new Set(["var", "const", "type"])];
+const hex = (n, width) => n.toString(16).padStart(width, "0");
+/** A rune as strconv.QuoteRune writes it between the quotes. */
+const quote = (n) => (n === 7 ? "\\a" : n === 8 ? "\\b" : n < 0x80 ? `\\x${hex(n, 2)}` : n < 0x10000 ? `\\u${hex(n, 4)}` : `\\U${hex(n, 8)}`);
 
 /** The code's tokens and their offsets, and the comments apart. It stops at an unended comment or literal and says so. */
 function tokens(text) {
@@ -40,11 +46,15 @@ function tokens(text) {
 // A numeric escape (\x, \u, \U, octal) could spell an ID that the byte scan can't see.
 const plain = (token = "") => token.startsWith("`") || (token.startsWith('"') && !(token.match(/\\./g) ?? []).some((e) => /[xuU0-7]/.test(e[1])));
 
-/** A plain name as the test runner spells it: the literal's bytes as UTF-8, each space as `_`. */
+/**
+ * A plain name as the test runner spells it (Go's `rewrite`): each Go space as `_`, a control character escaped as Go
+ * escapes it. Any other rune past ASCII is escaped too, printable or not, so two names Go spells alike always match
+ * whatever Unicode version Go has. Null for bytes that aren't UTF-8.
+ */
 function goName(token) {
   const raw = token.slice(1, -1);
-  const body = token.startsWith("`") ? raw.replaceAll("\r", "") : raw.replace(/\\(.)/g, (_, c) => ESCAPES[c] ?? c);
-  return Buffer.from(body, "latin1").toString("utf8").replace(/[\s\u0085]/gu, "_");
+  const body = Buffer.from(token.startsWith("`") ? raw.replaceAll("\r", "") : raw.replace(/\\(.)/g, (_, c) => ESCAPES[c] ?? c), "latin1");
+  return isUtf8(body) ? body.toString("utf8").replace(/[^!-~]/gu, (c) => (SPACE.test(c) ? "_" : quote(c.codePointAt(0)))) : null;
 }
 
 /** Go's rule for a top-level test: `Test`, or `Test` and a character that isn't lower case. */
@@ -78,6 +88,20 @@ function testingNames(code) {
   return names;
 }
 
+/** Whether token `i` declares or assigns `t`: `var t`, `a, t :=`, `t =`, `t op=`, or any `t` inside a `var (` group. */
+function rebinds(code, i, inGroup) {
+  const [token, prev] = [code[i], code[i - 1]];
+  if (token === "t") return inGroup && prev !== ".";
+  const keyword = DECLARE.has(token);
+  if (!keyword && (token !== "=" || COMPARE.has(prev) || code[i + 1] === "=")) return false;
+  const step = keyword ? 2 : -2; // a declaration's names follow it; an assignment's come before
+  for (let j = keyword ? i + 1 : i - (OPS.has(prev) ? 2 : 1); WORD.test(code[j] ?? "") && code[j - 1] !== "."; j += step) {
+    if (code[j] === "t") return true;
+    if (code[j + step / 2] !== ",") return false;
+  }
+  return false;
+}
+
 /** What a brace opens, from the token before it: a type body, a composite literal or a block of statements. */
 function kindOf(prev, frame, closed, fresh) {
   if (prev === "struct" || prev === "interface") return "type";
@@ -95,14 +119,21 @@ function kindOf(prev, frame, closed, fresh) {
 function analyse(text) {
   const { code, at, notes, broken } = tokens(text);
   const testing = testingNames(code);
-  const file = { rank: LATER, names: new Map(), named: false, harness: false, tops: [], broken, notes };
+  const file = { rank: LATER, names: new Map(), named: false, hidden: false, harness: false, tops: [], broken, notes };
   const frames = [{ kind: "block", parens: 0, funcs: [], unsafe: false }];
-  const [calls, active, ctxs] = [[], [], []]; // active: the t.Run calls whose parentheses are open
-  let [fn, parens, closed, ctx] = [null, 0, null, { fn: null, call: null }];
-  const mark = (rank, owner) => ([owner.rank, file.named] = [Math.min(owner.rank, rank), file.named || rank === NAME]);
+  const [calls, active, ctxs, literals] = [[], [], [], new Set()]; // active: the t.Run calls whose parentheses are open
+  let [fn, parens, closed, ctx, group] = [null, 0, null, { fn: null, call: null, inner: false }, Infinity];
+  const mark = (rank, owner) => {
+    [owner.rank, file.named] = [Math.min(owner.rank, rank), file.named || rank === NAME];
+    file.hidden ||= rank <= NAME; // a name registered where no literal shows it
+  };
+  // A `t.Run(` whose `t` is the parameter of the function around it. In a loop or a plain closure it is refused anyway.
+  const runs = (k, frame) => code[k] === "t" && code[k - 1] !== "." && code[k + 1] === "." && code[k + 2] === "Run" && code[k + 3] === "("
+    && (frame.unsafe || frame.param === "t");
   for (let i = 0; i < code.length; i++) {
     const [token, prev, frame, call] = [code[i], code[i - 1], frames.at(-1), active.at(-1)?.call ?? null];
-    ctxs.push(ctx.fn === fn && ctx.call === call ? ctx : (ctx = { fn, call }));
+    const inner = fn !== null || frames.length > 1;
+    ctxs.push(ctx.fn === fn && ctx.call === call && ctx.inner === inner ? ctx : (ctx = { fn, call, inner }));
     const fresh = i > 0 && text.slice(at[i - 1] + prev.length, at[i]).includes("\n");
     if (fresh) while (frame.funcs.at(-1)?.parens === parens) frame.funcs.pop(); // a func type, not a literal
     if (token === "(") parens++;
@@ -110,6 +141,7 @@ function analyse(text) {
       parens--;
       while (frame.funcs.at(-1)?.parens > parens) frame.funcs.pop();
       while (active.at(-1)?.parens >= parens) active.pop();
+      if (parens < group) group = Infinity;
     } else if (token === "{") {
       if (frames.length > MAX_DEPTH) break; // marked after the loop
       let head = null;
@@ -117,7 +149,7 @@ function analyse(text) {
       const kind = head ? "block" : kindOf(prev, frame, closed, fresh);
       const unsafe = frame.unsafe || frame.loop || Boolean(head && !head.top && !head.callback);
       if (kind === "block" && !head) frame.header = frame.loop = false;
-      frames.push({ kind, parens, funcs: [], unsafe, body: head?.top });
+      frames.push({ kind, parens, funcs: [], unsafe, body: head?.top, param: head ? head.param : frame.param });
     } else if (token === "}" && frames.length > 1) {
       const gone = frames.pop();
       [closed, parens] = [gone.kind, gone.parens];
@@ -133,22 +165,28 @@ function analyse(text) {
         if (fn.test && fn.name === "TestMain") file.harness = true;
       }
       const callback = Boolean(call) && prev === "," && code[i - 3] === "(" && code[i - 4] === "Run" && code[i - 5] === "." && code[i - 6] === "t";
-      frame.funcs.push({ parens, top, callback });
+      frame.funcs.push({ parens, top, callback, param: code[i + (code[i + 1] === "(" ? 2 : 3)] }); // its first parameter's name
     }
-    if (token === "Run" && !(prev === "." && code[i - 2] === "t" && code[i + 1] === "(")) mark(VALUE, fn ?? file);
+    if (fn && DECLARE.has(token) && code[i + 1] === "(") group = parens + 1;
+    if (fn && rebinds(code, i, parens >= group)) mark(VALUE, fn);
+    if (token === "Run" && !runs(i - 2, frame)) mark(VALUE, fn ?? file);
     if ((token === "Main" || token === "MainStart") && (prev === "." ? testing.has(code[i - 2]) : testing.has("."))) file.harness = true;
     if (/^(?:Test|Fuzz)[\w\x80-\xff]*?AC_?\d+_\d+/.test(token)) mark(NAME, fn ?? file);
     const label = code[i + 1] === ":" && code[i + 2] !== "=" && WORD.test(token) && token !== "default";
     if (label && frames.length > 1 && frame.kind === "block" && (fresh || prev === "{" || prev === "}" || prev === ";")) mark(FLOW, fn ?? file);
-    if (token === "t" && code[i + 1] === "." && code[i + 2] === "Run" && code[i + 3] === "(") {
+    if (runs(i, frame)) {
       const run = { rank: fn?.test && !frame.unsafe ? LATER : FLOW, parent: call, names: new Map() };
       const name = code[i + 4];
-      if (!plain(name) || (code[i + 5] !== "," && code[i + 5] !== ")")) mark(NAME, fn ?? file);
+      const key = plain(name) && (code[i + 5] === "," || code[i + 5] === ")") ? goName(name) : null;
+      if (key === null) mark(NAME, fn ?? file);
       else {
-        const siblings = (call ?? fn ?? file).names;
-        const first = siblings.get(goName(name));
+        // Go splits a full name on `/`, so a name holding one may meet a nested subtest: compare its first part, refuse it.
+        const [siblings, part] = [(call ?? fn ?? file).names, key.split("/")[0]];
+        const first = siblings.get(part);
         if (first) mark(TWICE, first), mark(TWICE, run);
-        else siblings.set(goName(name), run);
+        else siblings.set(part, run);
+        if (part !== key) mark(TWICE, run);
+        literals.add(i + 4);
       }
       calls.push(run);
       active.push({ call: run, parens });
@@ -156,7 +194,7 @@ function analyse(text) {
   }
   if (frames.length > MAX_DEPTH) mark(FLOW, file);
   for (const run of calls) run.best = Math.min(run.rank, run.parent?.best ?? LATER); // parents come first
-  return { at, ctxs, file };
+  return { at, code, ctxs, file, literals };
 }
 
 /** What one test file tells about its folder: whether it sets up a harness, and its top-level test names. */
@@ -167,15 +205,20 @@ export const facts = (text) => analyse(text).file;
  * worked out. `folder` holds what every test file of its folder at the head says: { harness, unread, tops }.
  */
 export function scan(text, path, folder) {
-  const { at, ctxs, file } = analyse(text);
+  const { at, code, ctxs, file, literals } = analyse(text);
   const build = file.notes.some((note) => note.startsWith("//go:build") || /^\/\/ *\+build/.test(note));
   const base = Math.min(file.rank, folder.harness ? HARNESS : LATER, folder.unread ? UNREAD : LATER, build || leftOut(path) ? LEFT_OUT : LATER);
   const rankOf = ({ fn, call } = {}) => Math.min(base, fn?.rank ?? LATER, fn?.test && folder.tops.get(fn.name) > 1 ? TOP : LATER, call?.best ?? LATER);
+  // Only an ID in the plain name of an accepted t.Run can be "not run yet". In code anywhere else (a helper's argument, a
+  // table, a variable) it is refused; in a comment, or outside any function, it gets main's verdict for the file.
+  const loose = file.hidden ? NAME : LATER;
   const ranks = new Map();
   let t = 0;
   for (const { 0: id, index } of text.matchAll(/AC-\d+-\d+/g)) {
     while (t + 1 < ctxs.length && at[t + 1] <= index) t++;
-    ranks.set(id, Math.min(rankOf(ctxs[t]), ranks.get(id) ?? LATER));
+    const inCode = at[t] <= index && index < at[t] + code[t].length;
+    const own = !inCode ? loose : literals.has(t) ? LATER : ctxs[t].inner ? NAME : loose;
+    ranks.set(id, Math.min(rankOf(ctxs[t]), own, ranks.get(id) ?? LATER));
   }
   const groups = new Map();
   for (const [id, rank] of ranks) (groups.get(rank) ?? groups.set(rank, []).get(rank)).push(id);

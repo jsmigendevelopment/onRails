@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { findGoTests, reportGoTests } from "../../.agents/skills/pr-review/scripts/red-on-main-go.mjs";
+import { scan } from "../../.agents/skills/pr-review/scripts/red-on-main-go-shape.mjs";
 import { fixture, git, goRow, goRows, JS, JS_ROW, pair, REASON } from "./red-on-main-go-helpers.mjs";
 
 const SCRIPTS = fileURLToPath(new URL("../../.agents/skills/pr-review/scripts/", import.meta.url));
@@ -25,6 +26,25 @@ test("AC-1677-1: WHEN Run is assigned, copied, passed or returned, in one step o
     fn("TestC", 'helper(t.Run)\nt.Run("AC-1677-14", nil)'), fn("TestD", 'get := func() any { return t.Run }\nt.Run("AC-1677-15", nil)\n_ = get'),
     fn("TestE", 't.Run("AC-1677-16", nil)'));
   assert.deepEqual(rows({ "a_test.go": file }), [goRow("AC-1677-11, AC-1677-12, AC-1677-13, AC-1677-14, AC-1677-15", "a_test.go", VALUE), goRow("AC-1677-16", "a_test.go")]);
+});
+
+test("AC-1677-1: WHEN t.Run's t is not the test's *testing.T (declared again, a package-level t, an outer t in a callback) THEN every AC in that function is cannot-run with the value reason", () => {
+  const head = { "a/a_test.go": go(fn("TestA", 't := fake()\nt.Run("AC-1-4", f)')), "b/b_test.go": go("var t = fake{}\n", 'func TestA(x *testing.T) { t.Run("AC-1-1", f) }\n'),
+    "c/c_test.go": go(fn("TestA", 't.Run("AC-1-8", f)\nt.Run("AC-1-7", func(u *testing.T) { t.Run("AC-1-8", g) })')) };
+  assert.deepEqual(rows(head), [goRow("AC-1-4", "a/a_test.go", VALUE), goRow("AC-1-1", "b/b_test.go", VALUE), goRow("AC-1-8, AC-1-7", "c/c_test.go", VALUE)]);
+});
+
+test("AC-1677-2: WHEN an AC ID reaches t.Run through a helper with a computed name THEN its row is cannot-run with the name reason, as on main", () => {
+  const file = go('func TestA(t *testing.T) { run(t, "AC-1-1", f) }\n', "func run(t *testing.T, name string, f func(*testing.T)) { t.Run(name, f) }\n");
+  assert.deepEqual(rows({ "a_test.go": file }), [goRow("AC-1-1", "a_test.go", NAME)]);
+});
+
+test("AC-1677-3: WHEN two names under one parent are the same in Go's spelling (an escaped rune, or a / path) THEN both are cannot-run with the name reason", () => {
+  const head = { "a/a_test.go": go(fn("TestA", 't.Run("AC-1-2 x\u200B", f)\nt.Run(`AC-1-2 x\\u200b`, f)')),
+    "b/b_test.go": go(fn("TestA", 't.Run("AC-1-3/x", f)\nt.Run("AC-1-3", func(t *testing.T) { t.Run("x", g) })')) };
+  assert.deepEqual(rows(head), [goRow("AC-1-2", "a/a_test.go", TWICE), goRow("AC-1-3", "b/b_test.go", TWICE)]);
+  const soft = Buffer.from(go(fn("TestA", 't.Run("AC-1-2 x\u00AD", f)\nt.Run(`AC-1-2 x\\u00ad`, f)')), "utf8").toString("latin1");
+  assert.deepEqual(scan(soft, "a_test.go", { harness: false, unread: false, tops: new Map() }), [{ ids: "AC-1-2", reason: TWICE }]);
 });
 
 test("AC-1677-2: WHEN a t.Run name is computed, joined, or repeated under one parent THEN its row is cannot-run with the name reason", () => {
