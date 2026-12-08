@@ -3,10 +3,9 @@
 // the strict GIT_CONFIG_COUNT test below. insights-carry.mjs's checkoutOf() trusts the same folder on the same terms
 // (#544), through pr-size.mjs's re-export of trustedRoot(). This is a security gate: it may trust less, never more.
 import { spawnSync } from "node:child_process";
-import { graphqlRefused, recordedBody } from "../../ask/scripts/body-record.mjs";
-import { repositoryOwner } from "../../ask/scripts/github-records.mjs";
+import { repositoryOwner, verifiedText } from "../../ask/scripts/github-records.mjs";
 import { attachEdits } from "../../ask/scripts/edit-data.mjs";
-import { isLogin, verifiedCommentText } from "../../ask/scripts/trust.mjs";
+import { isLogin } from "../../ask/scripts/trust.mjs";
 import { gh } from "./agent-files.mjs";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,40 +36,19 @@ function gitHelperEnv() {
   return { ...safeGitEnv(), GIT_CONFIG_COUNT: String(safe.length), ...Object.fromEntries(config) };
 }
 
-// The approved logins, read in a child with the trust.mjs check's isolated git (#225): approvedAccounts reads the
-// checkout's index and history, and git in this process would obey the checkout's config and get the token. The list
-// comes back on stdout alone.
-/** The approved logins, read through trust.mjs in a child with the gate's isolated git. */
-export function isolatedAccounts() {
-  const trust = new URL("../../ask/scripts/trust.mjs", import.meta.url).href;
-  const code = `import { approvedAccounts } from ${JSON.stringify(trust)};\nprocess.stdout.write(JSON.stringify(approvedAccounts(process.env, process.cwd())));`;
-  const result = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
-    cwd: checkoutRoot(), env: gitHelperEnv(), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-  });
-  const accounts = result.status === 0 ? JSON.parse(result.stdout) : null;
-  if (!Array.isArray(accounts)) throw new Error("Could not read the approved accounts through trust.mjs");
-  return accounts;
-}
-
 /** Check the PR text while keeping the gate's Git reads isolated. */
 export function trustedPullText(repo, pull) {
   const user = pull.user;
   if (!isLogin(user?.login)) return false;
   const owner = repositoryOwner(JSON.parse(gh(`repos/${repo}`)));
-  // The owner-only edit check, with no body record: a record needs every approved login, or a newer one is missed.
-  if (verifiedCommentText([pull], { owner, accounts: [] }).length) return true;
+  if (verifiedText(pull, { owner, accounts: [] }, repo)) return true;
   const script = fileURLToPath(new URL("../../ask/scripts/trust.mjs", import.meta.url));
   const result = spawnSync(process.execPath, [script, "-", "--owner", owner, "--json"], {
     cwd: checkoutRoot(), env: gitHelperEnv(), encoding: "utf8", input: JSON.stringify(attachEdits(structuredClone(pull), (process.env.GH_HOST || "github.com").toLowerCase())),
   });
   if (result.status !== 0) throw new Error("Could not check the pull request text through trust.mjs");
   const [record] = JSON.parse(result.stdout);
-  if (record?.trust === "trusted" || record?.trust === "agent") return true;
-  // attachEdits ran the edit check for every author, so the route is set. Where GraphQL was refused with HTTP 403, the
-  // newest record from any trusted login in this repository can prove the text (#1691).
-  if (!graphqlRefused()) return false;
-  const trust = { owner, accounts: isolatedAccounts() };
-  return recordedBody(pull, trust, { host: (process.env.GH_HOST || "github.com").toLowerCase(), slug: repo });
+  return record?.trust === "trusted" || record?.trust === "agent";
 }
 
 /** git with SAFE_GIT, no token, and no global or system config or attributes. Its output as text; throws when it fails

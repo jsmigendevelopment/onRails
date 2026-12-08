@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Body records (#1691). Where GitHub refuses GraphQL with HTTP 403, REST can't say who edited an issue's or a pull
-// request's body. So a trusted login vouches for the exact text instead: a comment on the same thread whose first line is
-// `Body record for #<n>: sha256 <hex>`, the SHA-256 of the REST body's UTF-8 bytes. Only the newest trusted record counts,
+// request's body. So the repository owner's login vouches for the exact text instead: a comment on the same thread whose first line is
+// `Body record for #<n>: sha256 <hex>`, the SHA-256 of the REST body's UTF-8 bytes. Only the owner's newest record counts,
 // and only while #1597's REST proof shows it unedited. Every doubt leaves the text unproved, as it was before.
 // No pattern runs over a comment or a body: the first line is cut at the first newline and compared as a string.
 //   node body-record.mjs line <file> <n>   prints the record line for the text in <file>, and reads no network.
@@ -29,10 +29,20 @@ export const bodyHash = (text) => createHash("sha256").update(text).digest("hex"
 /** True when the last edit check found GraphQL refused with HTTP 403: the only route that reads body records. */
 export const graphqlRefused = () => editRoute().startsWith(REFUSED);
 
+/**
+ * True when GitHub refuses GraphQL for this item in repo ("owner/name" on the gh host). It asks about the item itself, so
+ * the answer holds where an earlier check had no trusted author and asked nothing. No approved login is read.
+ */
+export function refusedFor(item, repo) {
+  const host = (process.env.GH_HOST || "github.com").toLowerCase();
+  fetchEdits(host, new Map([[String(item?.node_id), undefined]]), { host, slug: repo });
+  return graphqlRefused();
+}
+
 /** The fix to print where text can't be verified on the 403 route, else "". */
 export function recordHint(n) {
   if (!graphqlRefused()) return "";
-  return `GraphQL is refused here, and no body record matches. The session that wrote this text posts the line from \`body-record.mjs line\` as a comment on #${n}.`;
+  return `GraphQL is refused here, and no body record matches. The session that wrote this text posts the line from \`body-record.mjs line\` as a comment on #${n}, under the repository owner's login.`;
 }
 
 /** The hash a comment's first line records for thread n, or null when it is no record. */
@@ -66,14 +76,16 @@ function sameThread(item, { slug }, n) {
   return [`/repos/${slug.toLowerCase()}/issues/${n}`, `/repos/${slug.toLowerCase()}/pulls/${n}`].some((tail) => url.endsWith(tail));
 }
 
-/** True when a trusted login's newest record on the item's thread, never edited, carries the hash of its live body. */
+/** True when the repository owner's newest record on the item's thread, never edited, carries the hash of its live body. */
 export function recordedBody(item, trust, repo) {
   try {
     const n = item?.number;
     if (!repo || !Number.isSafeInteger(n) || n < 1 || typeof item.body !== "string" || !item.body) return false;
     if (!sameThread(item, repo, n) || authorTrust(item, trust) === "hostile") return false;
-    const records = threadComments(repo, n).filter((c) => isObject(c) && recordedHash(c.body, n) && authorTrust(c, trust) !== "hostile");
-    // A trusted record with no usable ID could be the newest one: never fall back past it.
+    // Only the owner's records count: every session reads the owner from the repository, while approved lists differ.
+    const owner = { owner: trust?.owner, accounts: [] };
+    const records = threadComments(repo, n).filter((c) => isObject(c) && recordedHash(c.body, n) && authorTrust(c, owner) !== "hostile");
+    // An owner's record with no usable ID could be the newest one: never fall back past it.
     if (!records.length || !records.every((c) => Number.isSafeInteger(c.id) && c.id > 0)) return false;
     const newest = records.reduce((a, b) => (b.id > a.id ? b : a));
     const edit = fetchEdits(repo.host, new Map([[newest.node_id, newest.body]]), repo).get(newest.node_id);

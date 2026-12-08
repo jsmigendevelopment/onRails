@@ -1,5 +1,5 @@
-// #1691: where GitHub refuses GraphQL with HTTP 403, an issue's or a pull request's text counts when the newest trusted,
-// never-edited record comment on its thread carries the SHA-256 of its live body. A fake gh answers: GraphQL refuses
+// #1691: where GitHub refuses GraphQL with HTTP 403, an issue's or a pull request's text counts when the repository
+// owner's newest never-edited record comment on its thread carries the SHA-256 of its live body. A fake gh answers: GraphQL refuses
 // (or answers, or fails another way), REST answers by path from a table. Logins and links are made up.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -89,14 +89,14 @@ function thread(n, comments, live = {}) {
 }
 
 /** verifiedRecords on issue 8 of acme/app (after `before`, records checked in the same batch) in a child process: { ok, hint, calls }. */
-function verify({ item = issue(8), before = [], comments = [], live = {}, api = {}, graphql, answer } = {}) {
+function verify({ item = issue(8), before = [], comments = [], live = {}, api = {}, graphql, answer, accounts = ["helper-dev"] } = {}) {
   const gh = fakeGh({ [API]: { id: REPO_ID }, ...thread(item.number, comments, live), ...api }, { graphql, answer });
   const code = `import { verifiedRecords } from ${JSON.stringify(join(ASK, "github-records.mjs"))};
 import { recordHint } from ${JSON.stringify(join(ASK, "body-record.mjs"))};
-const [item, ...before] = JSON.parse(process.argv[1]);
-const ok = verifiedRecords([...before, item], { owner: "acme-owner", accounts: ["helper-dev"] }, "acme/app").has(item);
+const [accounts, item, ...before] = JSON.parse(process.argv[1]);
+const ok = verifiedRecords([...before, item], { owner: "acme-owner", accounts }, "acme/app").has(item);
 process.stdout.write(JSON.stringify({ ok, hint: recordHint(item.number) }));`;
-  const r = spawnSync(process.execPath, ["--input-type=module", "-e", code, JSON.stringify([item, ...before])],
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", code, JSON.stringify([accounts, item, ...before])],
     { cwd: gh.work, encoding: "utf8", env: safeEnv({ GH_HOST: undefined, ...gh.env }, { bins: [gh.bin] }) });
   assert.equal(r.status, 0, r.stderr);
   return { ...JSON.parse(r.stdout), calls: gh.calls() };
@@ -113,10 +113,10 @@ test("AC-1691-1: WHEN body-record.mjs line gets a file and a number THEN it prin
   assert.equal(r.stdout, "Body record for #12: sha256 5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03\n");
 });
 
-test("AC-1691-2: WHEN GraphQL is refused with 403 and the newest trusted record is unedited and carries the live body's hash THEN verifiedText accepts the item", unixOnly, () => {
-  const r = verify({ comments: [comment(71, "Unrelated note"), comment(72, `${line(8, BODY)}\nPosted by the writer.`, "helper-dev")] });
+test("AC-1691-2: WHEN GraphQL is refused with 403 and the owner's newest record is unedited and carries the live body's hash THEN verifiedText accepts the item", unixOnly, () => {
+  const r = verify({ comments: [comment(71, "Unrelated note"), comment(72, `${line(8, BODY)}\nPosted by the writer.`)] });
   assert.equal(r.ok, true);
-  assert.equal(r.hint, "GraphQL is refused here, and no body record matches. The session that wrote this text posts the line from `body-record.mjs line` as a comment on #8.");
+  assert.equal(r.hint, "GraphQL is refused here, and no body record matches. The session that wrote this text posts the line from `body-record.mjs line` as a comment on #8, under the repository owner's login.");
 });
 
 test("AC-1691-3: WHEN the body changed after that record THEN the item is not accepted", unixOnly, () => {
@@ -125,19 +125,30 @@ test("AC-1691-3: WHEN the body changed after that record THEN the item is not ac
   assert.equal(listReads(r.calls).length, 1, "the record route ran");
 });
 
-test("AC-1691-4: WHEN the body equals an older record's hash and a newer trusted record carries another hash THEN the item is not accepted", unixOnly, () => {
+test("AC-1691-4: WHEN the body equals an older record's hash and a newer record from the owner carries another hash THEN the item is not accepted", unixOnly, () => {
   assert.equal(verify({ comments: [comment(72, line(8, BODY)), comment(73, line(8, "Another text"))] }).ok, false);
 });
 
-test("AC-1691-5: WHEN the newest trusted record was edited THEN the item is not accepted, though an older record matches", unixOnly, () => {
+test("AC-1691-5: WHEN the owner's newest record was edited THEN the item is not accepted, though an older record matches", unixOnly, () => {
   const newest = comment(73, line(8, BODY));
   assert.equal(verify({ comments: [comment(72, line(8, BODY)), newest], live: { [`${API}/issues/comments/73`]: { ...newest, ...EDITED } } }).ok, false);
 });
 
-test("AC-1691-6: WHEN the only matching record is from an untrusted account THEN the item is not accepted, and it doesn't hide an older trusted record", unixOnly, () => {
-  assert.equal(verify({ comments: [comment(72, line(8, BODY), "stranger")] }).ok, false);
-  const r = verify({ comments: [comment(72, line(8, BODY)), comment(73, line(8, "Another text"), "stranger")] });
-  assert.equal(r.ok, true, "the stranger's newer record is skipped, so the owner's older one is the newest trusted record");
+test("AC-1691-6: WHEN the only matching record is from a login that isn't the owner THEN the item is not accepted, and it doesn't hide an older record from the owner", unixOnly, () => {
+  for (const login of ["helper-dev", "stranger"]) {
+    assert.equal(verify({ comments: [comment(72, line(8, BODY), login)] }).ok, false, login);
+    const r = verify({ comments: [comment(72, line(8, BODY)), comment(73, line(8, "Another text"), login)] });
+    assert.equal(r.ok, true, `${login}'s newer record is skipped, so the owner's older one decides`);
+  }
+});
+
+test("AC-1691-20: WHEN one thread is checked with no approved login and with a list naming a newer record's author THEN both pick the same record and verdict", unixOnly, () => {
+  const newer = (text) => [comment(72, line(8, BODY)), comment(73, line(8, text), "helper-dev")];
+  for (const [text, ok] of [["Another text", true], [BODY, true]]) {
+    for (const accounts of [[], ["helper-dev"]]) assert.equal(verify({ comments: newer(text), accounts }).ok, ok, `${text}, ${accounts}`);
+  }
+  const older = [comment(72, line(8, "Another text")), comment(73, line(8, BODY), "helper-dev")];
+  for (const accounts of [[], ["helper-dev"]]) assert.equal(verify({ comments: older, accounts }).ok, false, String(accounts));
 });
 
 test("AC-1691-7: WHEN the record line isn't first, is quoted or fenced, names another number, or its hash is short, uppercase or followed by more THEN it is not a record", unixOnly, () => {
@@ -255,12 +266,12 @@ test("AC-1691-13: WHEN pr-rules.mjs runs with GraphQL refused and both texts hav
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /^#9 @ [0-9a-f]{40}: closes #5 from feat\/5-share/m);
   assert.match(r.stdout, /^allowed src\/a\.ts:2 secret by issue #5$/m);
-  // An approved login's record counts as the owner's does, and so does a pull request by an approved login.
+  // An approved login's record counts for nothing, and on this route the pull request's author must be the owner.
   const approved = gate({ prRecords: [comment(92, line(9, PR_BODY), "helper-dev")] });
-  assert.equal(approved.status, 0, approved.stdout + approved.stderr);
+  assert.equal(approved.status, 1, approved.stdout + approved.stderr);
   const byApproved = gate({ author: { login: "helper-dev", type: "User" } });
-  assert.equal(byApproved.status, 0, byApproved.stdout + byApproved.stderr);
-  assert.ok(closesRead(byApproved));
+  assert.equal(byApproved.status, 1, byApproved.stdout + byApproved.stderr);
+  assert.equal(closesRead(byApproved), false);
 });
 
 test("AC-1691-9: WHEN GraphQL answers that a stranger edited the description THEN pr-rules.mjs refuses it, whatever a record says", unixOnly, () => {
@@ -289,17 +300,17 @@ function planted() {
   return { setup, arm, env: { GH_TOKEN: "fake-coordinator-token", ONRAILS_TRUSTED_ACCOUNTS: "" }, leaked: () => existsSync(leak) };
 }
 
-test("#225 (#1691): WHEN the record route runs in pr-rules.mjs THEN a planted fsmonitor or hook never starts, and the local trust file still counts", unixOnly, () => {
+test("#225 (#1691): WHEN the record route runs in pr-rules.mjs THEN a planted fsmonitor or hook never starts", unixOnly, () => {
   const none = planted();
   const r = gate({ prRecords: [], issueRecords: [], ...none });
   assert.match(r.stderr, /no body record matches/, "the 403 route ran");
   assert.equal(none.leaked(), false, "nothing started with no record");
-  // No Closes, so exfil.mjs reads no issue: only the record route runs, and it proves the text with helper-dev's record.
+  // No Closes, so exfil.mjs reads no issue: only the record route runs, and the owner's record proves the text.
   const body = "Adds sharing.";
   const proved = planted();
-  const p = gate({ prBody: body, prRecords: [comment(92, line(9, body), "helper-dev")], ...proved });
+  const p = gate({ prBody: body, prRecords: [comment(92, line(9, body))], ...proved });
   assert.match(p.stderr, /needs `Closes #<issue>`/);
-  assert.doesNotMatch(p.stderr, /no body record matches/, "helper-dev's record counts through trust.local.json");
+  assert.doesNotMatch(p.stderr, /no body record matches/, "the owner's record counts");
   assert.equal(proved.leaked(), false, "nothing started on a proof");
 });
 
@@ -311,14 +322,43 @@ test("AC-1691-19: WHEN pr-rules.mjs proves both texts by records, with Closes an
   assert.equal(both.leaked(), false, "the closing issue's check starts nothing planted");
 });
 
-test("AC-1691-4: WHEN pr-rules.mjs reads a description set back to an older record's text, and an approved login's newer record carries another hash THEN it is refused", unixOnly, () => {
-  const r = gate({ prRecords: [comment(91, line(9, PR_BODY)), comment(92, line(9, "Another text"), "helper-dev")] });
+// The code review's setup (7501761940): #5 is helper-dev's, approved only in a trust.local.json that only the user's
+// global core.excludesFile ignores. Written after the fixture's commits, so it is never in the index or history.
+function globallyIgnored(keep = true) {
+  const home = tmp("onrails-global-");
+  put(home, "ignore", ".onrails/trust.local.json\n");
+  put(home, "gitconfig", `[core]\n\texcludesFile = ${join(home, "ignore")}\n`);
+  const arm = (dir) => keep && put(dir, ".onrails/trust.local.json", JSON.stringify({ accounts: ["helper-dev"] }));
+  return { arm, env: { GIT_CONFIG_GLOBAL: join(home, "gitconfig"), ONRAILS_TRUSTED_ACCOUNTS: "" } };
+}
+const byHelper = (records) => ({ [`${API}/issues/5`]: issue(5, ALLOW, { user: { login: "helper-dev", type: "User" } }), ...thread(5, records) });
+
+test("AC-1691-21: WHEN GraphQL answers and the closing issue's author is approved only in a trust file the global excludesFile ignores THEN its Allows: line counts", unixOnly, () => {
+  const nodes = [{ id: nodeId("PR_", 9), body: PR_BODY, lastEditedAt: null, editor: null }, { id: nodeId("I_", 5), body: ALLOW, lastEditedAt: null, editor: null }];
+  const r = gate({ ...globallyIgnored(), live: byHelper([]), answer: { data: { nodes } } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^allowed src\/a\.ts:2 secret by issue #5$/m);
+});
+
+test("AC-1691-22: WHEN GraphQL is refused in that setup, the owner's older record matches and helper-dev's newer line differs THEN the result is the same without the trust file", unixOnly, () => {
+  const newer = (n, text) => [comment(n * 10 + 1, line(n, text)), comment(n * 10 + 2, line(n, "Another text"), "helper-dev")];
+  const run = (keep) => gate({ ...globallyIgnored(keep), prRecords: newer(9, PR_BODY), live: byHelper(newer(5, ALLOW)) });
+  const shown = (r) => [r.status, (r.stdout + r.stderr).replace(/[0-9a-f]{40}/g, "<sha>")];
+  const [withFile, without] = [run(true), run(false)];
+  assert.deepEqual(shown(withFile), shown(without));
+  // The owner's older record proves the description; helper-dev's issue gets no Allows: line on this route.
+  assert.doesNotMatch(withFile.stderr, /no body record matches/);
+  assert.match(withFile.stderr, /^src\/a\.ts:2: secret: GITHUB_TOKEN$/m);
+});
+
+test("AC-1691-4: WHEN pr-rules.mjs reads a description set back to an older record's text, and the owner's newer record carries another hash THEN it is refused", unixOnly, () => {
+  const r = gate({ prRecords: [comment(91, line(9, PR_BODY)), comment(92, line(9, "Another text"))] });
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stderr, /needs `Closes #<issue>`/);
 });
 
-test("AC-1691-5: WHEN pr-rules.mjs finds an approved login's newest record edited THEN it is refused, though the owner's older record matches", unixOnly, () => {
-  const newest = comment(92, line(9, PR_BODY), "helper-dev");
+test("AC-1691-5: WHEN pr-rules.mjs finds the owner's newest record edited THEN it is refused, though an older record matches", unixOnly, () => {
+  const newest = comment(92, line(9, PR_BODY));
   const r = gate({ prRecords: [comment(91, line(9, PR_BODY)), newest], live: { [`${API}/issues/comments/92`]: { ...newest, ...EDITED } } });
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stderr, /needs `Closes #<issue>`/);
@@ -328,7 +368,7 @@ test("AC-1691-14: WHEN the same run has no matching record THEN the message name
   const r = gate({ prRecords: [], issueRecords: [] });
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stderr, /needs `Closes #<issue>`/);
-  assert.match(r.stderr, /GraphQL is refused here, and no body record matches\. The session that wrote this text posts the line from `body-record\.mjs line` as a comment on #9\./);
+  assert.match(r.stderr, /GraphQL is refused here, and no body record matches\. The session that wrote this text posts the line from `body-record\.mjs line` as a comment on #9, under the repository owner's login\./);
   assert.ok(r.stderr.includes(ALLOWS_LINE), "the secret read names the issue's record");
   // The description is proved; the closing issue's body has no record, so its Allows: line doesn't count.
   const issueOnly = gate({ issueRecords: [] });
@@ -343,7 +383,7 @@ test("AC-1691-14: WHEN overlap.mjs can't verify an issue on the 403 route THEN i
   const r = spawnSync(process.execPath, [join(ROOT, SCRIPTS, "overlap.mjs"), "5", "--in-flight", "", "--repo", "acme/app"],
     { cwd: gh.work, encoding: "utf8", env: safeEnv({ GH_HOST: undefined, ...gh.env }, { bins: [gh.bin] }) });
   assert.equal(r.status, 2, r.stdout + r.stderr);
-  assert.match(r.stderr, /issue #5 has an unverified author or editor\. GraphQL is refused here, and no body record matches\. .* as a comment on #5\./);
+  assert.match(r.stderr, /issue #5 has an unverified author or editor\. GraphQL is refused here, and no body record matches\. .* as a comment on #5, under the repository owner's login\./);
 });
 
 test("AC-1691-16: WHEN #1597's tests and the existing trust tests run THEN each passes", () => {
