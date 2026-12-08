@@ -59,6 +59,30 @@ test("AC-1677-3: WHEN two names under one parent differ only by a space and an u
   assert.deepEqual(rows({ "a_test.go": file }), [goRow("AC-1677-31, AC-1677-33", "a_test.go", TWICE), goRow("AC-1677-32", "a_test.go")]);
 });
 
+// Go registers a helper's computed name first, so `-run` selects the helper's body and the literal becomes `AC-1-1#01`.
+test("AC-1677-2: WHEN a test calls a helper, a method, another Test or a hook whose t.Run name is computed or a value THEN its literal AC is cannot-run with the name reason", () => {
+  const literal = (first) => fn("TestA", `${first}\nt.Run("AC-1-1", f)`);
+  const head = {
+    "a/a_test.go": go("type suite struct{ name string }\n", "func (s suite) check(t *testing.T) { t.Run(s.name, h) }\n", literal("suite{}.check(t)")),
+    "b/b_test.go": go('func helper(t *testing.T) { t.Run("AC-" + "1-1", h) }\n', literal("helper(t)")),
+    "c/c_test.go": go(fn("TestB", 't.Run("AC-" + "1-1", h)'), literal("TestB(t)")),
+    "d/d_test.go": go("var hook func(*testing.T)\n", "func init() { hook = func(t *testing.T) { t.Run(name, h) } }\n", literal("hook(t)")),
+    "e/e_test.go": go("var hook func(*testing.T)\n", fn("TestSet", "hook = func(t *testing.T) { t.Run(name, h) }"), literal("hook(t)")),
+  };
+  assert.deepEqual(rows(head), ["a", "b", "c", "d", "e"].map((dir) => goRow("AC-1-1", `${dir}/${dir}_test.go`, NAME)));
+});
+
+test("AC-1677-2: WHEN another test file in the folder holds a helper or a called Test with a computed t.Run name THEN the folder's literal ACs are cannot-run with the name reason", () => {
+  const base = { "a/b_test.go": go('func siblingHelper(t *testing.T) { t.Run("AC-"+"1-5", h) }\n'), "b/b_test.go": go(fn("TestB", 't.Run("AC-"+"1-6", h)')) };
+  const head = { "a/c_test.go": go(fn("TestSibling", 'siblingHelper(t)\nt.Run("AC-1-5", f)')), "b/c_test.go": go(fn("TestSibling", 'TestB(t)\nt.Run("AC-1-6", f)')) };
+  assert.deepEqual(rows(head, base), [goRow("AC-1-5", "a/c_test.go", NAME), goRow("AC-1-6", "b/c_test.go", NAME)]);
+});
+
+test("AC-1677-2: WHEN a t.Run sits in another t.Run's arguments, outside its callback THEN it counts under the test, so a second name like it is not unique", () => {
+  const file = go("func wrap(ok bool) func(*testing.T) { return nil }\n", fn("TestArg", 't.Run("AC-1-1", wrap(t.Run("AC-1-2", h)))\nt.Run("AC-1-2", f)'));
+  assert.deepEqual(rows({ "a_test.go": file }), [goRow("AC-1-1", "a_test.go"), goRow("AC-1-2", "a_test.go", TWICE)]);
+});
+
 test("AC-1677-4: WHEN the function has a label or goto, or the call sits in a loop or a plain closure THEN the row is cannot-run with the control-flow reason", () => {
   const file = go(fn("TestA", 'L:\n  t.Run("AC-1677-41", nil)'), fn("TestB", 't.Run("AC-1677-42", nil)\ngoto done\ndone:'),
     fn("TestC", 'for _, tc := range []struct{ name string }{{"x"}} {\n  t.Run("AC-1677-43", nil)\n}'), fn("TestD", 'go func() {\n  t.Run("AC-1677-44", nil)\n}()'),
