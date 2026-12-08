@@ -51,8 +51,8 @@ test("AC-1008-1: WHEN /idea makes a new repo with Full chosen THEN its first com
   assert.match(zero, /Write the answer to `kickoff\/decisions\.md` as a row: the level, the person's exact words in quotes, originator `person`/);
   assert.match(zero, /\*\*The level reaches main before any pull request\*\* \(#1008\)\. `name` writes it to `docs\/stack\.md` in the repo's first commit/);
   assert.match(zero, /a pull request can't set the level it is checked on/);
-  // The one-prompt path takes the person's own profile line as their answer, never an AI pick for the level.
-  assert.match(zero, /don't ask: take it, and quote that profile line as their answer\. They set it themselves\./);
+  // A profile-only Full gets one yes-or-no question, and only the person's yes is their answer, never an AI pick (#1748).
+  assert.match(zero, /Only the profile's `\[defaults\] automation` is `full`\? Ask exactly this, and nothing else: \*"Your profile suggests Full automation\. Use Full for this project\? \(yes\/no\)"\* A yes is "their exact words" for the row below\. A no, or no answer, goes to the table and the normal question\. The profile alone is never the person's answer\./);
   assert.doesNotMatch(zero, /`full`\), don't ask: take it and record it as "AI pick, not reviewed"/);
   const four = step("name", "4. **Make it a git repo now.**", "5. **Create the GitHub repo");
   const put = four.indexOf("**Put the automation level in the first commit** (#1008)");
