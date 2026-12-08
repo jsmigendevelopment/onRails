@@ -5,9 +5,12 @@ import { spawnSync } from "./child.mjs";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
+import { HOT_SPOTS } from "../../.agents/skills/coordinate/scripts/overlap.mjs";
 
 const SKILL = new URL("../../.agents/skills/coordinate/", import.meta.url);
 const SCRIPT = fileURLToPath(new URL("scripts/overlap.mjs", SKILL));
+// #1619: the shared hot spots step 2 of coordinate names, as overlap.mjs's HOT_SPOTS holds them.
+const HOT_LIST = "`AGENTS.md` and `CLAUDE.md`, `docs/decisions.md` and `docs/decisions/`, `docs/evidence/`, `docs/state.md`, `CHANGELOG.md` and `changelog.d/`, lockfiles, `*.gen.*` files, and files main marks `linguist-generated`";
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const issue = (modules, modulesPrefix = "- **Modules:**") => ({
   user: { login: "owner" },
@@ -125,7 +128,7 @@ test("AC-1431-6: WHEN two issues each add a changelog fragment THEN overlap repo
   const all = overlap({ issues: { 7: "changelog.d", 5: "features/auth" }, refs: ["feat/5-sign-in"], compares: { "feat/5-sign-in": ["changelog.d/5.fixed.md"] } });
   assert.equal(all.status, 0, "a fragment inside the candidate's changelog.d module doesn't clash");
   const changelog = overlap({ issues: { 7: "features/lists, CHANGELOG.md", 5: "features/auth, CHANGELOG.md" } });
-  assert.equal(changelog.status, 1, "CHANGELOG.md is no longer a hot spot");
+  assert.equal(changelog.status, 0, "CHANGELOG.md is a hot spot again (#1619)");
 });
 
 test("a usage or API error exits 2 and passes nothing", unixOnly, () => {
@@ -264,7 +267,9 @@ test("AC-1270-6: Step 2 adds only the --lane argument and the instruction to pas
   ].join(" ");
   assert.equal(overlapBullet, original
     .replace(command, `${command} --lane <label>`)
-    .replace("Nothing in flight", "Pass the candidate's dispatch-lane label. Nothing in flight"));
+    .replace("Nothing in flight", "Pass the candidate's dispatch-lane label. Nothing in flight")
+    // #1619: the hot-spot list names what overlap.mjs's HOT_SPOTS holds.
+    .replace("(`AGENTS.md`, `docs/decisions.md`, `CHANGELOG.md`, lockfiles, generated files)", `(${HOT_LIST})`));
 });
 
 test("AC-1266-1: dispatch skips other coord lanes and still checks review-only claims", unixOnly, async (t) => {
@@ -411,4 +416,27 @@ test("AC-MOD-4: WHEN two issues' mod: paths cover each other THEN they clash, as
   assert.equal(line.status, 1, "a mod: path clashes with a Modules line path that holds it");
   const apart = overlap({ api: { ...labelled(7, "mod:retro/scripts"), ...labelled(5, "mod:qa/scripts") } });
   assert.equal(apart.status, 0, apart.stderr);
+});
+
+test("AC-1619-1: WHEN two in-flight issues both name CHANGELOG.md in a repo without changelog.d/README.md THEN overlap reports no clash for that file", unixOnly, () => {
+  const r = overlap({ issues: { 7: "features/lists, CHANGELOG.md", 5: "features/auth, CHANGELOG.md" }, refs: ["feat/5-sign-in"], compares: { "feat/5-sign-in": ["CHANGELOG.md", "src/features/auth/login.ts"] } });
+  assert.equal(r.status, 0, r.stderr);
+  const real = overlap({ issues: { 7: "features/lists, CHANGELOG.md", 5: "features/lists, CHANGELOG.md" } });
+  assert.equal(real.status, 1, "a real module beside it still clashes");
+  assert.doesNotMatch(real.stderr, /CHANGELOG/);
+  assert.equal(overlap({ issues: { 7: "docs/CHANGELOG.md", 5: "docs/CHANGELOG.md" } }).status, 1, "only the root CHANGELOG.md is a hot spot");
+});
+
+test("AC-1619-2: WHEN coordinate/SKILL.md is read THEN its hot-spot list matches overlap.mjs", () => {
+  const list = read(".agents/skills/coordinate/SKILL.md").match(/Shared hot spots \((.+?)\) never clash on their own\./)?.[1];
+  assert.equal(list, HOT_LIST);
+  // A path for each code span: a trailing / holds a file, and * stands for a name.
+  const named = [...list.matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((name) => name !== "linguist-generated")
+    .map((name) => name.replaceAll("*", "x").replace(/\/$/, "/x.md"));
+  for (const path of named) assert.ok(HOT_SPOTS.some(([pattern]) => pattern.test(path)), `${path} is a hot spot in overlap.mjs`);
+  for (const [pattern, why] of HOT_SPOTS) {
+    if (why.startsWith("a lockfile")) assert.match(list, /lockfiles/);
+    else assert.ok(named.some((path) => pattern.test(path)), `the skill names a path for ${pattern}`);
+  }
+  assert.match(list, /`linguist-generated`/, "and the files main marks generated, which overlap.mjs reads from .gitattributes");
 });
