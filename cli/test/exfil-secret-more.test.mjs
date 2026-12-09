@@ -154,3 +154,49 @@ test("AC-1584-9: WHEN main reads a name only in a *.spec.* file or under __tests
   const refused = [...r.stderr.matchAll(/^(\S+:\d+): secret: (.+)$/gm)].map((m) => `${m[1]} ${m[2]}`);
   assert.deepEqual(refused, names.map((name, i) => `src/a.ts:${i + 2} ${name}`));
 });
+
+/** Runs main's gate on pull request 9 over `use(@E.<name>)` added to src/a.ts, with only `main` as the merge base. */
+function gateOn(main, name) {
+  const dir = checkout();
+  for (const [path, text] of Object.entries(main)) put(dir, path, real(text));
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "app");
+  const base = git(dir, "rev-parse", "HEAD").trim();
+  git(dir, "commit", "-qm", "head", "--allow-empty");
+  const head = git(dir, "rev-parse", "HEAD").trim();
+  const record = {
+    number: 9, body: "Closes #5", user: { login: "builder" }, editor: null, lastEditedAt: null, labels: [],
+    head: { ref: "fix/5-read", sha: head }, base: { sha: base }, changed_files: 1, additions: 1, deletions: 0,
+  };
+  return rules({
+    files: [patchedFile("src/a.ts", [" const a = 1", `+${real(`use(@E.${name})`)}`])], dir, args: ["9", "--repo", "acme/app", "--head", head],
+    api: { "repos/acme/app/pulls/9": record, "repos/acme/app/issues/5": { number: 5, body: "Goal.", user: { login: "builder" } } },
+  });
+}
+
+/** Asserts the gate fails on `name`, as main's does, when main only mentions it in `main`. */
+function stillNew(main, name) {
+  const r = gateOn(main, name);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, new RegExp(`^src/a\\.ts:2: secret: ${name}$`, "m"));
+}
+
+// reviewer-1682-4's must-fix on PR #1682 (input A): main's Rust comment is not a read, so it doesn't make the name old.
+test("AC-1584-9: WHEN main mentions a name only in a Rust comment, and a pull request reads it in app code THEN it fails and names it", unixOnly, () => {
+  stillNew({ "src/lib.rs": '// see env::var("IN_RS_COMMENT")\n' }, "IN_RS_COMMENT");
+  stillNew({ "src/lib.rs": '/* see /* env::var("IN_RS_BLOCK") */ env::var("IN_RS_BLOCK") */\nfn main() {}\n' }, "IN_RS_BLOCK");
+  // A real Rust read on main still makes the name old.
+  const old = gateOn({ "src/lib.rs": 'let r = std::env::var("IN_RS_READ"); // a note\n' }, "IN_RS_READ");
+  assert.equal(old.status, 0, old.stdout + old.stderr);
+});
+
+// The same must-fix: in a .rs file only Rust's own reads count, so text such as a string makes no name old.
+test("AC-1584-9: WHEN main mentions a name only in Rust text that isn't a Rust read, and a pull request reads it in app code THEN it fails and names it", unixOnly, () => {
+  stillNew({ "src/lib.rs": 'let s = "env.IN_RS_TEXT";\n' }, "IN_RS_TEXT");
+});
+
+// reviewer-1682-4's must-fix on PR #1682 (input B): main doesn't read Make files, so their text makes no name old.
+test("AC-1584-9: WHEN main mentions a name only in a Makefile, and a pull request reads it in app code THEN it fails and names it", unixOnly, () => {
+  stillNew({ Makefile: "dist:\n\tcp config/env.IN_MAKE_TEXT dist/\n" }, "IN_MAKE_TEXT");
+  stillNew({ "build/rules.mk": "\tcp config/env.IN_MK_TEXT dist/\n" }, "IN_MK_TEXT");
+});

@@ -17,7 +17,8 @@ const MDX = /\.mdx$/i;
 const IGNORE_FILE = /(?:^|\/)\.(?:git|docker|npm|prettier|eslint)ignore$/;
 // Comments and strings are read with JavaScript's rules in these.
 export const C_LIKE = /\.(?:[cm]?[jt]sx?|mdx|vue|svelte|astro|go)$/i;
-const CODE = /(?:\.(?:[cm]?[jt]sx?|mdx|vue|svelte|astro|go|py|rb|rs|sh|bash|zsh|ps1|ya?ml|toml|mk)|(?:^|\/)(?:Dockerfile|(?:GNU)?[Mm]akefile))$/i;
+// Main's files whose names count as read. Make files stay out: their reads count only as a pull request's added lines.
+const CODE = /(?:\.(?:[cm]?[jt]sx?|mdx|vue|svelte|astro|go|py|rb|rs|sh|bash|zsh|ps1|ya?ml|toml)|(?:^|\/)Dockerfile)$/i;
 // Make reads `$(NAME)` and `${NAME}`; these files, and the shell's, can dump the whole environment with a command.
 const MAKE = /(?:\.mk|(?:^|\/)(?:GNU)?[Mm]akefile)$/;
 const SHELLISH = /(?:\.(?:sh|bash|zsh|ya?ml|mk)|(?:^|\/)(?:Dockerfile|(?:GNU)?[Mm]akefile))$/i;
@@ -328,6 +329,27 @@ export function findings(files, known) {
   return [...found.values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 }
 
+// Rust source without its line comments and its block comments, which nest. A comment start inside a string, or a block
+// left open, takes out more text than Rust would: that only drops a name main reads, so it fails closed.
+function rustCode(source) {
+  let code = "", depth = 0, from = 0;
+  for (let i = 0; i < source.length; i++) {
+    if (!depth && source.startsWith("//", i)) {
+      const end = source.indexOf("\n", i);
+      code += `${source.slice(from, i)} `;
+      from = i = end < 0 ? source.length : end;
+    } else if (source.startsWith("/*", i)) {
+      if (!depth) code += `${source.slice(from, i)} `;
+      depth++;
+      i++;
+    } else if (depth && source.startsWith("*/", i)) {
+      depth--;
+      from = ++i + 1;
+    }
+  }
+  return depth ? code : code + source.slice(from);
+}
+
 /** The env names main reads at the pull request's merge base, from this checkout. Throws when it can't be read. */
 export function baseNames(base, head) {
   const from = localMergeBase(base, head);
@@ -344,6 +366,11 @@ export function baseNames(base, head) {
     const path = entry.slice(entry.indexOf(":") + 1);
     if (!CODE.test(path) || NOT_BASE.test(path)) continue;
     const source = local(["cat-file", "blob", `${from}:${path}`]);
+    // In Rust only its own reads count, outside comments: other text, such as a string, is not a read.
+    if (/\.rs$/i.test(path)) {
+      for (const m of rustCode(source).matchAll(RUST_NAME)) names.add(m[1]);
+      continue;
+    }
     // A name in a comment, or only written, is not read.
     const text = C_LIKE.test(path) ? blank(source, false) : source.replace(/^[ \t]*#.*$/gm, "");
     for (const { name, write } of reads(text, path)) if (name && !write) names.add(name);
