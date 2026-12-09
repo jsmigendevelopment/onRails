@@ -78,6 +78,17 @@ test("AC-1677-2: WHEN another test file in the folder holds a helper or a called
   assert.deepEqual(rows(head, base), [goRow("AC-1-5", "a/c_test.go", NAME), goRow("AC-1-6", "b/c_test.go", NAME)]);
 });
 
+// Main gives these files one row for a name it can't read; Go runs each one's computed name as TestA/AC_1_2.
+test("AC-1677-2: WHEN a variable or const AC name runs through a t that isn't the function's own (an outer t in a callback, a package-level t, t := x) THEN the file keeps main's row, cannot-run with the name reason", () => {
+  const head = {
+    "a/a_test.go": go("func f(t *testing.T) {}\n", fn("TestA", 'name := "AC_1_2"\nt.Run("x", func(u *testing.T) { t.Run(name, f) })')),
+    "b/b_test.go": go('const AC_1_2 = "AC_1_2"\n', "func f(t *testing.T) {}\n", fn("TestA", 't.Run("x", func(u *testing.T) { t.Run(AC_1_2, f) })')),
+    "c/c_test.go": go("var t *testing.T\n", "func f(x *testing.T) {}\n", 'func TestA(x *testing.T) {\nname := "AC_1_2"\nt.Run(name, f)\n}\n'),
+    "d/d_test.go": go("func f(t *testing.T) {}\n", 'func TestA(x *testing.T) {\nname := "AC_1_2"\nt := x\nt.Run(name, f)\n}\n'),
+  };
+  assert.deepEqual(rows(head), ["a", "b", "c", "d"].map((dir) => goRow("—", `${dir}/${dir}_test.go`, NAME)));
+});
+
 test("AC-1677-2: WHEN a t.Run sits in another t.Run's arguments, outside its callback THEN it counts under the test, so a second name like it is not unique", () => {
   const file = go("func wrap(ok bool) func(*testing.T) { return nil }\n", fn("TestArg", 't.Run("AC-1-1", wrap(t.Run("AC-1-2", h)))\nt.Run("AC-1-2", f)'));
   assert.deepEqual(rows({ "a_test.go": file }), [goRow("AC-1-1", "a_test.go"), goRow("AC-1-2", "a_test.go", TWICE)]);
