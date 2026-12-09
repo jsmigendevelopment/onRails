@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -42,6 +42,33 @@ test("check Git config environment", () => {
 });`,
   } });
   pass(f, run(f));
+});
+
+// #1605: the evals suite's runner writes its TAP to a file. The test it runs reads the runner's command line and
+// prints the file's path; the gate must have put it in a folder inside its run folder, under the gate parent.
+test("AC-1605-1: the gate writes the evals TAP file inside its run folder and nothing under the caller's temp", LINUX, () => {
+  const f = fixture({ files: {
+    "evals/test/basic.test.mjs": `import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+test("TAP destination", () => {
+  const args = readFileSync("/proc/" + process.ppid + "/cmdline", "utf8").split("\\0");
+  const taps = args.filter((arg) => arg.startsWith("--test-reporter-destination=") && arg.endsWith(".tap"));
+  assert.equal(taps.length, 1, args.join(" "));
+  const tap = taps[0].slice("--test-reporter-destination=".length);
+  assert.ok(existsSync(tap), tap);
+  process.stdout.write("TAP destination: " + tap + "\\n");
+});`,
+  } });
+  const result = run(f);
+  pass(f, result);
+  const tap = result.stderr.match(/^# TAP destination: (.+)$/m)?.[1];
+  assert.ok(tap, result.stderr);
+  const [run_, tapFolder] = [dirname(dirname(tap)), dirname(tap)];
+  assert.equal(dirname(run_), f.parent, `the TAP file ${tap} is in the gate's run folder under ${f.parent}`);
+  assert.match(basename(run_), /^onrails-gate-/);
+  assert.match(basename(tapFolder), /^onrails-gate-tap-/);
+  assert.deepEqual(readdirSync(f.callerTemp), [], "nothing under the caller's temp");
 });
 
 test("AC-996-3: dirty worktrees before or after the checks fail and name each file", LINUX, () => {

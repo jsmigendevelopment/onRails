@@ -95,7 +95,7 @@ async function check(tree, run, sha, gitEnvironment, baseline, abort) {
     const bundle = await step("bundle", "npm", ["run", "bundle"], "cli");
     if (bundle.problem) throw new Error(`bundle failed (${bundle.problem})`);
     bundled = true;
-    const problems = await runTests(tree, step, baseline, log);
+    const problems = await runTests(tree, step, baseline, log, { folder: run });
     for (const [name, file, args, folder] of [
       ["skills sync", "node", ["scripts/sync-skills.mjs", "--check"], "."],
       ...["bundle:check", "versions:check", "readme:check"].map((name) => [name, "npm", ["run", name], "cli"]),
