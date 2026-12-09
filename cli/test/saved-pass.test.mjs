@@ -14,8 +14,11 @@ import { dayFolder, fileName, validate } from "../src/insights-record.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const SCRIPTS = ".agents/skills/coordinate/scripts";
+// None of the caller's GIT_* variables reaches the fixture's git or the script: the gate's run sets
+// GIT_NO_REPLACE_OBJECTS, which would hide AC-1725-10's replace ref from both, so that test could no longer fail (#1725).
+const NO_SHELL_GIT = Object.fromEntries(Object.keys(safeEnv()).filter((name) => /^GIT_/i.test(name)).map((name) => [name, undefined]));
 const GIT_ENV = {
-  GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
+  ...NO_SHELL_GIT, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
   GIT_AUTHOR_NAME: "loop", GIT_AUTHOR_EMAIL: "loop@example.invalid", GIT_COMMITTER_NAME: "loop", GIT_COMMITTER_EMAIL: "loop@example.invalid",
 };
 
@@ -76,7 +79,7 @@ function savedPass(dir, args, { cwd = dir, env = {} } = {}) {
   const gitLog = join(ghDir, "git.log");
   fake(join(ghDir, "bin"), "git", `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a"; done >> '${gitLog}'\necho >> '${gitLog}'\nexec '${findCommand("git")}' "$@"\n`);
   fake(join(ghDir, "bin"), "curl", `#!/bin/sh\necho "curl $*" >> '${join(ghDir, "calls.log")}'\n`);
-  const gh = fakeGh(ghDir, {}, env);
+  const gh = fakeGh(ghDir, {}, { ...NO_SHELL_GIT, ...env });
   const r = spawnSync(process.execPath, [join(dir, SCRIPTS, "saved-pass.mjs"), ...args], { cwd, encoding: "utf8", env: gh.env });
   return { ...r, out: `${r.stdout}${r.stderr}`, calls: gh.calls(), git: existsSync(gitLog) ? readFileSync(gitLog, "utf8") : "" };
 }
@@ -297,7 +300,7 @@ test("AC-1725-11: WHEN the script runs THEN it writes no file and calls no API",
   const changed = commit(dir, { "app.js": "changed\n" });
   save(dir, check(base));
   save(dir, check("b".repeat(40), { pr: 42 }));
-  const [scratch, home] = [tmp("onrails-tmpdir-"), tmp("onrails-home-")];
+  const [scratch, home] = [tmp("onrails-scratch-"), tmp("onrails-home-")];
   const before = snapshot(dir);
   const runs = { 0: base, 1: changed, 2: "f".repeat(40) };
   for (const [status, sha] of Object.entries(runs)) {
