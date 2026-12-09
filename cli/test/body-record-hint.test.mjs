@@ -33,12 +33,13 @@ function nodeId(prefix, databaseId) {
 const PROBE = `HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ message: "GraphQL is not available here" })}`;
 
 // GraphQL is refused with 403. REST answers by path; `--jq .id` prints the id, `--template {{.body}}` prints the body as it is.
-const FAKE = `#!/usr/bin/env node
+// The table's path is written into the script, so the fake reads no environment name.
+const fakeScript = (cfgFile) => `#!/usr/bin/env node
 const fs = require("fs");
 const argv = process.argv.slice(2);
 const host = argv.indexOf("--hostname");
 if (host >= 0) argv.splice(host, 2);
-const cfg = JSON.parse(fs.readFileSync(process.env.FAKE_CFG, "utf8"));
+const cfg = JSON.parse(fs.readFileSync(${JSON.stringify(cfgFile)}, "utf8"));
 if (argv.includes("graphql")) {
   if (argv.includes("--include")) process.stdout.write(cfg.probe);
   process.exit(1);
@@ -60,7 +61,7 @@ const comment = (id, body) => ({ id, node_id: nodeId("IC_", id), user: OWNER, bo
 function fakeGh(comments = []) {
   const dir = tmp("onrails-body-hint-");
   const bin = join(dir, "bin");
-  fake(bin, "gh", FAKE);
+  fake(bin, "gh", fakeScript(join(dir, "cfg.json")));
   const api = {
     [API]: { id: REPO_ID },
     [`${API}/issues/9`]: pr(LIVE),
@@ -70,7 +71,7 @@ function fakeGh(comments = []) {
   writeFileSync(join(dir, "cfg.json"), JSON.stringify({ api, probe: PROBE }));
   // The child runs in its own folder: a gh under the working folder is skipped.
   mkdirSync(join(dir, "work"));
-  return { dir, work: join(dir, "work"), env: safeEnv({ GH_HOST: undefined, FAKE_CFG: join(dir, "cfg.json") }, { bins: [bin] }) };
+  return { dir, work: join(dir, "work"), env: safeEnv({ GH_HOST: undefined }, { bins: [bin] }) };
 }
 
 /** Runs module code in a child against the fake gh and returns what it printed, parsed. */
