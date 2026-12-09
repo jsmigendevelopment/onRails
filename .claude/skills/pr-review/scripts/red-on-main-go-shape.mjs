@@ -260,7 +260,9 @@ export function scan(text, path, folder) {
   const groups = new Map();
   for (const [id, rank] of ranks) (groups.get(rank) ?? groups.set(rank, []).get(rank)).push(id);
   const rows = [...groups].map(([rank, ids]) => ({ ids: ids.join(", "), reason: REASONS[rank] }));
-  if (file.named && !groups.has(NAME) && AC_PATTERN.test(text)) rows.push({ ids: "—", reason: REASONS[NAME] });
+  // A name no literal shows (a computed one, or one behind a value mark) keeps main's row unless a row already refuses as hard.
+  const unnamed = file.named || (file.hidden && !groups.has(VALUE));
+  if (unnamed && !groups.has(NAME) && AC_PATTERN.test(text)) rows.push({ ids: "—", reason: REASONS[NAME] });
   if (!rows.length && file.broken) rows.push({ ids: "—", reason: "Go file could not be parsed" });
   return rows;
 }
