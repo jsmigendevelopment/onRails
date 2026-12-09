@@ -39,10 +39,14 @@ export function refusedFor(item, repo) {
   return graphqlRefused();
 }
 
-/** The fix to print where text can't be verified on the 403 route, else "". */
-export function recordHint(n) {
+/**
+ * The fix to print where text can't be verified on the 403 route, else "". repo ("owner/name") fills in the save command;
+ * without it the placeholder stays. The issues route serves a pull request's description too, and GitHub's own copy is
+ * the one to hash: it may add a blank line above `---` and drop the final newline.
+ */
+export function recordHint(n, repo = "<owner>/<repo>") {
   if (!graphqlRefused()) return "";
-  return `GraphQL is refused here, and no body record matches. The session that wrote this text posts the line from \`body-record.mjs line\` as a comment on #${n}, under the repository owner's login.`;
+  return `GraphQL is refused here, and no body record matches. If this session wrote the text: save the live text with \`gh api repos/${repo}/issues/${n} --template '{{.body}}' > <live.md>\`, check that it is the text you sent (GitHub may add a blank line above \`---\` and drop the final newline), then post the first line \`node .agents/skills/ask/scripts/body-record.mjs line <live.md> ${n}\` prints, as a comment on #${n}, under the repository owner's login. If it didn't, post nothing: a session where GraphQL answers checks the text with \`trust.mjs\` first (#1733).`;
 }
 
 /** The hash a comment's first line records for thread n, or null when it is no record. */
