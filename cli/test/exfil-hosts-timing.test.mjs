@@ -76,3 +76,16 @@ test("AC-1584-10: WHEN each new secret regex reads a 100,000-character hostile l
     }
   }
 });
+
+// reviewer-1682-2's must-fix on PR #1682: the dump reader's wider command starts and ends, each over the same lines.
+test("AC-1584-10: WHEN the dump reader's wider command starts read a 100,000-character hostile line THEN it finishes inside the limit", () => {
+  const n = 100_000;
+  const runs = ["if ", "elif ", "while ", "until ", "@", "+", "@-", "\t@", "2>", "env 2", "env 2>", "a=b ", "a=", "a=b", "a=b=", "x=1 env", "_=\"",
+    "*) ", ")", "a)", "$(a", "$(a)", "$(a) env", "CMD ", "ENTRYPOINT ", "script: ", "command:", "#", " #", "env #", "env\t"];
+  for (const run of runs) {
+    const line = run.repeat(Math.ceil(n / run.length)).slice(0, n);
+    for (const path of ["Makefile", "a.mk", "a.sh", "a.yml", "Dockerfile"]) {
+      timed(`${JSON.stringify(run)} in ${path}`, () => findings([added(path, [line])], () => new Set()), 3000);
+    }
+  }
+});

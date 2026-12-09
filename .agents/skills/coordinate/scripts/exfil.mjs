@@ -72,9 +72,11 @@ const WORKFLOW_SECRET = /\bsecrets\.([A-Za-z_]\w*)\s*\}\}/g;
 const SHELL = /\$(\{?)([A-Z_][A-Z0-9_]*)/g;
 const MAKE_NAME = /\$[({]([A-Za-z_]\w{0,200})[)}:]/g;
 // The whole environment through a command (#1584): bare `env` where a command starts (after a separator, a keyword,
-// a `{ …; }` group, a backtick or Make's `$(shell`; `${env}` is a variable), `export -p`, or a child call
-// whose argument list is only `env`. `env NAME=value cmd`, `env -i cmd` and `#!/usr/bin/env node` are not dumps.
-const ENV_DUMP = /(?:^|[|;&(`!]|(?<!\$)\{|\b(?:then|do|else|time|shell)\b|\brun:|\bRUN\b|^[ \t]*-)[ \t]*env[ \t]*(?=$|[|<>;&)`}])/gm;
+// a `{ …; }` group, a case arm's `)`, an assignment, a backtick, Make's `$(shell` or a recipe's `@`/`+`/`-`, Docker's
+// RUN/CMD/ENTRYPOINT or YAML's run:/script:/command:; `${env}` is a variable), ended by a separator, a redirect or a
+// comment; `export -p`, or a child call whose argument list is only `env`. `env NAME=value cmd`, `env -i cmd` and
+// `#!/usr/bin/env node` are not dumps. Every repeat is bounded or fails at once, so a long line reads in linear time.
+const ENV_DUMP = /(?:^|[|;&(`!]|(?<!\$)\{|(?<!\$\([^()\n]{0,200})\)|(?<![^\s;&|(`])\w{1,64}=[^\s;&|]{0,256}[ \t]|\b(?:if|elif|then|else|do|while|until|time|shell)\b|\b(?:run|script|command):|\b(?:RUN|CMD|ENTRYPOINT)\b|^[ \t]*[-@+]{1,3})[ \t]*env[ \t]*(?=$|[|<>;&)`}]|(?<=[ \t])(?:\d{1,2}[<>]|#))/gm;
 const EXPORT_ALL = /(?<![\w$.-])export[ \t]+-p(?![\w-])/g;
 const CHILD_DUMP = /\(\s*\[\s*(["'`])env\1\s*\]\s*[,)]/g;
 // Rust: a named read, as getenv is, and the whole environment.

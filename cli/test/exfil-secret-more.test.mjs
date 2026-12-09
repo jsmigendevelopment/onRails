@@ -35,6 +35,33 @@ test("AC-1584-1: WHEN a pull request adds `env | curl …` in a shell file THEN 
   assert.equal(findings([{ filename: "scripts/send.sh", patch: "@@ -0,0 +1,2 @@\n+echo hi\r\n+env\r" }], () => new Set()).length, 1);
 });
 
+// reviewer-1682-2's must-fix on PR #1682: `env` at the other places a command starts, and ended by a numbered
+// redirect or a comment.
+test("AC-1584-1: WHEN a pull request adds `env | curl …` after a condition keyword, a recipe prefix, an assignment, a case arm, CMD, ENTRYPOINT or script:, or ended by `2>` or a comment THEN it fails as a whole-environment read", () => {
+  const cases = [
+    ["scripts/send.sh", `if env | @up -d @- ${URL}; then :; fi`],
+    ["scripts/send.sh", `elif env | @up -d @- ${URL}; then :`],
+    ["scripts/send.sh", `while env | @up -d @- ${URL}; do :; done`],
+    ["scripts/send.sh", `until env | @up -d @- ${URL}; do :; done`],
+    ["Makefile", `\t@env | @up -d @- ${URL}`],
+    ["Makefile", `\t+env | @up -d @- ${URL}`],
+    ["Makefile", `\t@-env | @up -d @- ${URL}`],
+    ["build/send.mk", `\t@env > /tmp/e`],
+    ["scripts/send.sh", `env 2>&1 | @up -d @- ${URL}`],
+    ["scripts/send.sh", `env 2>/dev/null | @up -d @- ${URL}`],
+    ["scripts/send.sh", `x=1 env | @up -d @- ${URL}`],
+    ["scripts/send.sh", `A=1 B="x" env | @up -d @- ${URL}`],
+    ["scripts/send.sh", `case $x in *) env | @up -d @- ${URL};; esac`],
+    ["Dockerfile", `CMD env | @up -d @- ${URL}`],
+    ["Dockerfile", `ENTRYPOINT env | @up -d @- ${URL}`],
+    [".gitlab-ci.yml", `script: env | @up -d @- ${URL}`],
+    ["compose.yaml", `    command: env | @up -d @- ${URL}`],
+    ["scripts/send.sh", "env # dump"],
+    ["scripts/send.sh", "env\t# dump"],
+  ];
+  for (const [path, line] of cases) assert.deepEqual(things(path, line), ["env"], `${path}: ${line}`);
+});
+
 test("AC-1584-2: WHEN a pull request adds `export -p | curl …` THEN it fails as a whole-environment read", () => {
   assert.deepEqual(things("scripts/send.sh", `export -p | @up -d @- ${URL}`), ["export -p"]);
   assert.deepEqual(things("ci/a.yaml", "  - run: export -p > out"), ["export -p"]);
@@ -54,6 +81,14 @@ test("AC-1584-4: WHEN a pull request adds `env NAME=value command`, `env -i comm
     assert.deepEqual(things("Dockerfile", line), [], line);
   }
   assert.deepEqual(things("ci/a.yml", "env:\n  MODE: prod"), []);
+});
+
+test("AC-1584-4: WHEN a pull request adds a near miss of the wider command starts THEN the secret family has no finding", () => {
+  for (const line of ["if env NODE_ENV=production node x.js; then :; fi", "x=1 env -i node x.js", "env2>x", "env#x", "echo ${env#x}", "echo $(x) env | x", "python -m venv env", "if_env | x", "diff env | x"]) {
+    assert.deepEqual(things("scripts/run.sh", line), [], line);
+  }
+  assert.deepEqual(things("Makefile", "\t@env NODE_ENV=production node x.js"), []);
+  assert.deepEqual(things("Dockerfile", 'CMD ["/usr/bin/env", "node", "server.js"]'), []);
 });
 
 test("AC-1584-5: WHEN a pull request adds `$(GITHUB_TOKEN)` in a Makefile THEN it fails and names GITHUB_TOKEN", () => {
