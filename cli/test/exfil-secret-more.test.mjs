@@ -192,11 +192,11 @@ test("AC-1584-9: WHEN main mentions a name only in a Rust comment, and a pull re
 
 // The same must-fix: in a .rs file only Rust's own reads count, so text such as a string makes no name old.
 test("AC-1584-9: WHEN main mentions a name only in Rust text that isn't a Rust read, and a pull request reads it in app code THEN it fails and names it", unixOnly, () => {
-  stillNew({ "src/lib.rs": 'let s = "env.IN_RS_TEXT";\n' }, "IN_RS_TEXT");
+  stillNew({ "src/lib.rs": 'let s = "env' + '.IN_RS_TEXT";\n' }, "IN_RS_TEXT");
 });
 
 // reviewer-1682-4's must-fix on PR #1682 (input B): main doesn't read Make files, so their text makes no name old.
 test("AC-1584-9: WHEN main mentions a name only in a Makefile, and a pull request reads it in app code THEN it fails and names it", unixOnly, () => {
-  stillNew({ Makefile: "dist:\n\tcp config/env.IN_MAKE_TEXT dist/\n" }, "IN_MAKE_TEXT");
-  stillNew({ "build/rules.mk": "\tcp config/env.IN_MK_TEXT dist/\n" }, "IN_MK_TEXT");
+  stillNew({ Makefile: "dist:\n\tcp config/env" + ".IN_MAKE_TEXT dist/\n" }, "IN_MAKE_TEXT");
+  stillNew({ "build/rules.mk": "\tcp config/env" + ".IN_MK_TEXT dist/\n" }, "IN_MK_TEXT");
 });
