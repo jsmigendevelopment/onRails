@@ -221,6 +221,23 @@ function analyse(text) {
   return { at, code, ctxs, file, literals };
 }
 
+/** Main's rule (#1214), unchanged: whether a name is not one plain literal, `t.Run`'s first argument or a test function's. */
+function hasUnclearName(code) {
+  return code.some((token, i) => {
+    if (/^(?:Test|Fuzz)[\w\x80-\xff]*?AC_?\d+_\d+/.test(token)) return true;
+    if (token !== "t" || code[i + 1] !== "." || code[i + 2] !== "Run" || code[i + 3] !== "(") return false;
+    return !plain(code[i + 4]) || (code[i + 5] !== "," && code[i + 5] !== ")");
+  });
+}
+
+/** Main's row for the file, by main's own scan over all its tokens. Its generic reason is AC-1677-9's, naming #1678. */
+function mainRow(text, code, broken) {
+  const ids = [...new Set(text.match(/AC-\d+-\d+/g))].join(", ") || "—";
+  if (AC_PATTERN.test(text) && hasUnclearName(code)) return { ids, reason: REASONS[NAME] };
+  if (ids !== "—") return { ids, reason: REASONS[LATER] };
+  return broken ? { ids, reason: "Go file could not be parsed" } : null;
+}
+
 /** What one test file tells about its folder: a harness, its top-level test names, and a name it may hide (`settle`). */
 export const facts = (text) => analyse(text).file;
 
@@ -264,5 +281,9 @@ export function scan(text, path, folder) {
   const unnamed = file.named || (file.hidden && !groups.has(VALUE));
   if (unnamed && !groups.has(NAME) && AC_PATTERN.test(text)) rows.push({ ids: "—", reason: REASONS[NAME] });
   if (!rows.length && file.broken) rows.push({ ids: "—", reason: "Go file could not be parsed" });
+  // Main's row is the floor (change 5). Its generic row is met already: each of its IDs has a row above, at that reason or
+  // a refusal before it. Any other row of main's is kept as main prints it, whatever the shape rules found.
+  const floor = mainRow(text, code, file.broken);
+  if (floor && floor.reason !== REASONS[LATER] && !rows.some((row) => row.ids === floor.ids && row.reason === floor.reason)) rows.push(floor);
   return rows;
 }

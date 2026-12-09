@@ -51,7 +51,7 @@ test("AC-1677-2: WHEN a t.Run name is computed, joined, or repeated under one pa
   const nested = (name) => `t.Run("${name}", func(t *testing.T) { t.Run("AC-1677-25", nil) })`;
   const file = go(fn("TestA", 'name := "AC-1677-21"\nt.Run(name, nil)'), fn("TestB", 't.Run("AC-1677-22 " + s, nil)'),
     fn("TestC", 't.Run("AC-1677-23", nil)\nt.Run("AC-1677-23", nil)\nt.Run("AC-1677-24", nil)'), fn("TestD", `${nested("x")}\n${nested("y")}`));
-  assert.deepEqual(rows({ "a_test.go": file }), [goRow("AC-1677-21, AC-1677-22", "a_test.go", NAME), goRow("AC-1677-23", "a_test.go", TWICE), goRow("AC-1677-24, AC-1677-25", "a_test.go")]);
+  assert.deepEqual(rows({ "a_test.go": file }), [goRow("AC-1677-21, AC-1677-22", "a_test.go", NAME), goRow("AC-1677-23", "a_test.go", TWICE), goRow("AC-1677-24, AC-1677-25", "a_test.go"), goRow("AC-1677-21, AC-1677-22, AC-1677-23, AC-1677-24, AC-1677-25", "a_test.go", NAME)]);
 });
 
 test("AC-1677-3: WHEN two names under one parent differ only by a space and an underscore THEN both are cannot-run", () => {
@@ -191,6 +191,97 @@ test("AC-1677-13: WHEN any Go path runs THEN no go and no package manager starts
   assert.ok(run.calls.every((c) => !c.command || c.command === "git"), JSON.stringify(run.calls.map((c) => c.command)));
   assert.ok(run.calls.some((c) => c.args?.includes("ls-tree")), "the folder's other test files were read");
   assert.deepEqual(readdirSync(log), []);
+});
+
+// Every input in PR #1687's seven review verdicts, one folder each: [folder, head files, base files]. v7a is the MAX_DEPTH case.
+const ff = "func f(t *testing.T) {}\n";
+const deep = (n) => `var deep = ${"[]".repeat(n)}int${"{".repeat(n)}${"}".repeat(n)}\n`;
+const [one, loop] = [(body) => ({ "a_test.go": go(fn("TestA", body)) }), (body) => ({ "a_test.go": go(fn("TestLoop", body)) })];
+const sibling = (head, base) => [{ "c_test.go": go(head) }, { "b_test.go": go(base) }];
+const tx = (name) => `func TestA(x *testing.T) {\nname := "${name}"\nt := x\nt.Run(name, f)\n`;
+const [chanA, chanB] = ['func TestA(x *testing.T) {\nt := <-ch\nt.Run("AC-" + "1-1", h)\n}\n', fn("TestB", 'ch <- t\nt.Parallel()\nt.Run("AC-1-1", f)')];
+const FLOOR_INPUTS = [
+  // reviewer-1687, 7524220608
+  ["v1a", { "a_test.go": go('func TestA(t *testing.T) { run(t, "AC-1-1", f) }\n', "func run(t *testing.T, name string, f func(*testing.T)) { t.Run(name, f) }\n") }],
+  ["v1b", { "a_test.go": go('func TestA(t *testing.T) { run(t, "AC-1-1", f) }\n') }, { "b_test.go": go("func run(t *testing.T, name string, f func(*testing.T)) { t.Run(name, f) }\n") }],
+  ["v1c", one('t.Run("AC-1-2 x​", f)\nt.Run(`AC-1-2 x\\u200b`, f)')], ["v1d", one('t.Run("AC-1-2 x­", f)\nt.Run(`AC-1-2 x\\u00ad`, f)')],
+  ["v1e", one('t.Run("AC-1-3/x", f)\nt.Run("AC-1-3", func(t *testing.T) { t.Run("x", g) })')], ["v1f", one('t.Run("AC-1-8", f)\nt.Run("AC-1-7", func(u *testing.T) { t.Run("AC-1-8", g) })')],
+  ["v1g", one('t := fake()\nt.Run("AC-1-4", f)')], ["v1h", { "a_test.go": go("var t = fake{}\n", 'func TestA(x *testing.T) { t.Run("AC-1-1", f) }\n') }],
+  ["v1i", one('go t.Run("AC-1-1", f)')], ["v1j", one('defer t.Run("AC-1-1", f)')],
+  // reviewer-1687-2, 7532757582
+  ["v2a", { "a_test.go": go("type suite struct{ name string }\n", "func (s suite) check(t *testing.T) { t.Run(s.name, h) }\n", fn("TestA", 'suite{}.check(t)\nt.Run("AC-1-1", f)')) }],
+  ["v2b", { "a_test.go": go('func helper(t *testing.T) { t.Run("AC-" + "1-1", h) }\n', fn("TestA", 'helper(t)\nt.Run("AC-1-1", f)')) }],
+  ["v2c", { "a_test.go": go(fn("TestB", 't.Run("AC-" + "1-1", h)'), fn("TestA", 'TestB(t)\nt.Run("AC-1-1", f)')) }],
+  ["v2d", { "a_test.go": go("var hook func(*testing.T)\n", "func init() { hook = func(t *testing.T) { t.Run(name, h) } }\n", fn("TestA", 'hook(t)\nt.Run("AC-1-1", f)')) }],
+  ["v2e", ...sibling(fn("TestSibling", 'siblingHelper(t)\nt.Run("AC-1-5", f)'), 'func siblingHelper(t *testing.T) { t.Run("AC-"+"1-5", h) }\n')],
+  ["v2f", { "a_test.go": go("func wrap(ok bool) func(*testing.T) { return nil }\n", fn("TestArg", 't.Run("AC-1-1", wrap(t.Run("AC-1-2", h)))\nt.Run("AC-1-2", f)')) }],
+  ["v2g", one('p := &t\n*p = saved\nt.Run("AC-1-4", f)')], ["v2h", one('swap(&t)\nt.Run("AC-1-4", f)')],
+  // reviewer-1687-3, 7534632848
+  ["v3a", { "a_test.go": go(fn("TestB", 't.Run("AC-1-6", h)'), fn("TestA", 'TestB(t)\nt.Run("AC-1-6", f)')) }],
+  ["v3b", { "a_test.go": go(fn("TestB", 't.Run("AC-1-2", h)'), fn("TestA", 't.Run("AC-1-1", func(t *testing.T) { TestB(t); t.Run("AC-1-2", f) })')) }],
+  ["v3c", { "a_test.go": go('func helper(t *testing.T) { t.Run("AC-1-5", h) }\n', fn("TestA", 'helper(t)\nt.Run("AC-1-5", f)')) }],
+  ["v3d", ...sibling(fn("TestSibling", 'siblingHelper(t)\nt.Run("AC-1-5", f)'), 'func siblingHelper(t *testing.T) { t.Run("AC-1-5", h) }\n')],
+  ["v3e", ...sibling(fn("TestSibling", 't.Run("AC-1-4", func(t *testing.T) { siblingHelper(t); t.Run("AC-1-5", f) })'), 'func siblingHelper(t *testing.T) { t.Run("AC-1-5", h) }\n')],
+  ["v3f", { "b_test.go": go('func siblingHelper(t *testing.T) { t.Run("AC-1-5", h) }\n'), "c_test.go": go(fn("TestSibling", 'siblingHelper(t)\nt.Run("AC-1-5", f)')) }],
+  ["v3g", ...sibling(fn("TestSibling", 'TestB(t)\nt.Run("AC-1-6", f)'), fn("TestB", 't.Run("AC-1-6", h)'))],
+  ["v3h", one('t.Run("AC-1-7", f)'), { "b_test.go": 'package p\n\nimport (\n\t"os/exec"\n\t"testing"\n)\n\nfunc build(t *testing.T) { _ = exec.Command("true").Run() }\n' }],
+  // reviewer-1687-4, 7535993736
+  ["v4a", loop('for _, x := range []int{1, 2} { t.Run("AC-1-1", f) }')], ["v4b", loop('for range [3]int{} { t.Run("AC-1-1", f) }')],
+  ["v4c", loop('for k := range map[string]int{"a": 1, "b": 2} { t.Run("AC-1-1", f) }')], ["v4d", loop('for i := len([]int{1}); i < 3; i++ { t.Run("AC-1-1", f) }')],
+  ["v4e", loop('for _, x := range []int{1, 2} {\nswitch x {\ncase 1:\n}\nt.Run("AC-1-1", f)\n}')], ["v4f", loop('bodies := []func(*testing.T){h, f}\nfor i := range []int{0, 1} { t.Run("AC-1-1", bodies[i]) }')],
+  ["v4g", one('t.Run("AC-1-1", func(t *testing.T) func(*testing.T) { t.Run("AC-1-2", h); return f }(t))\nt.Run("AC-1-2", f)')],
+  // reviewer-1687-5, 7536813094
+  ["v5a", one('reg := func\n(body func(*testing.T)) { t.Run("AC-1-1", body) }\nreg(h)\nreg(f)')], ["v5b", one('reg := func // c\n(body func(*testing.T)) { t.Run("AC-1-1", body) }\nreg(h)\nreg(f)')],
+  ["v5c", one('reg := func(body func(*testing.T)) *\nint { t.Run("AC-1-1", body); return nil }\nreg(h)\nreg(f)')], ["v5d", one('done := make(chan bool)\ngo func\n() { t.Run("AC-1-1", f); done <- true }()\n<-done')],
+  ["v5e", { "a_test.go": "//\t+build ignore\n\n" + go(fn("TestA", 't.Run("AC-1-1", f)')) }],
+  ["v5f", one('t.Run("AC-1-1", f)'), { "b_test.go": 'package p\n\nimport tt "t\\x65sting"\n\nfunc hiddenA(t *tt.T) { t.Log("hidden harness body") }\n\nfunc init() {\n\ttt.Main(func(pat, str string) (bool, error) { return true, nil }, []tt.InternalTest{{Name: "TestA", F: hiddenA}}, nil, nil)\n}\n' }],
+  ["v5g", one('t.Run("AC-1-1", f)'), { "b_test.go": 'package p\n\nimport "t\\x65sting"\n\nvar _ = testing.MainStart\n' }],
+  ["v5h", one('run := reflect.ValueOf(t).MethodByName("R" + "un")\nrun.Call([]reflect.Value{reflect.ValueOf("AC-" + "1-1"), reflect.ValueOf(h)})\nt.Run("AC-1-1", f)')],
+  // reviewer-1687-6, 7538055270
+  ["v6a", { "a_test.go": go(ff, fn("TestA", 'name := "AC_1_2"\nt.Run("x", func(u *testing.T) { t.Run(name, f) })')) }], ["v6b", { "a_test.go": go(ff, `${tx("AC_1_2")}}\n`) }],
+  ["v6c", { "a_test.go": go("var t *testing.T\n", "func f(x *testing.T) {}\n", 'func TestA(x *testing.T) {\nname := "AC_1_2"\nt.Run(name, f)\n}\n') }],
+  ["v6d", { "a_test.go": go('const AC_1_2 = "AC_1_2"\n', ff, fn("TestA", 't.Run("x", func(u *testing.T) { t.Run(AC_1_2, f) })')) }],
+  ["v6e", { "a_test.go": go(ff, fn("TestA", 'name := "AC_1_2"\nt.Run(name, f)')) }], ["v6f", { "a_test.go": go(ff, 'func helper(x *testing.T) {\nname := "AC_1_2"\nt := x\nt.Run(name, f)\n}\n') }],
+  ["v6g", { "a_test.go": go("var ch = make(chan *testing.T, 1)\n", ff, chanB, chanA) }], ["v6h", { "a_test.go": go("var ch = make(chan *testing.T, 1)\n", ff, chanB) }, { "b_test.go": go(chanA) }],
+  ["v6i", { "a_test.go": go(ff, `${tx("AC_1_2")}}\n`, fn("TestB", 't.Run("AC-1-1", f)')) }],
+  // reviewer-1687-7, 7540772452
+  ["v7a", { "a_test.go": go(ff, deep(1001), fn("TestA", '_ = deep\nname := "AC_1_2"\nt.Run(name, f)')) }],
+  ["v7b", { "a_test.go": go(ff, fn("TestA", `${"{".repeat(1001)}${"}".repeat(1001)}\nname := "AC_1_2"\nt.Run(name, f)`)) }],
+  ["v7c", { "a_test.go": go(ff, deep(1001), "func TestAC_1_2(t *testing.T) {}\n") }], ["v7d", { "a_test.go": go(ff, deep(998), fn("TestA", '_ = deep\nname := "AC_1_2"\nt.Run(name, f)')) }],
+  ["v7e", { "a_test.go": go(ff, deep(1001), fn("TestA", '_ = deep\nt.Run("AC-1-1", f)')) }], ["v7f", { "a_test.go": go(ff, fn("TestA", 'name := "AC_1_2"\nv.t.Run(name, f)')) }],
+  ["v7g", { "a_test.go": go(ff, `${tx("AC_1_3")}t.Run("AC-1-1", f)\n}\n`, fn("TestB", 't.Run("AC-1-2", f)')) }],
+];
+// Main's rows for FLOOR_INPUTS, fixed: printed by main fdb1f5c1's findGoTests and reportGoTests on the same fixture.
+const MAIN = "Go AC tests aren't run yet (#1215)";
+const mainRows = (reason, ids, dirs) => dirs.split(" ").map((dir) => goRow(ids, dir.includes("/") ? dir : `${dir}/a_test.go`, reason));
+const MAIN_ROWS = [
+  ...mainRows(NAME, "AC-1-1", "v1a v2a v2b v2c v2d v6g v6i"), ...mainRows(NAME, "—", "v6a v6b v6c v6d v6e v6f v7a v7b v7c v7d v7f"), ...mainRows(NAME, "AC-1-1, AC-1-2", "v7g"),
+  ...mainRows(MAIN, "AC-1-1", "v1b v1h v1i v1j v4a v4b v4c v4d v4e v4f v5a v5b v5c v5d v5e v5f v5g v5h v6h v7e"), ...mainRows(MAIN, "AC-1-2", "v1c v1d"),
+  ...mainRows(MAIN, "AC-1-3", "v1e"), ...mainRows(MAIN, "AC-1-8, AC-1-7", "v1f"), ...mainRows(MAIN, "AC-1-4", "v1g v2g v2h"), ...mainRows(MAIN, "AC-1-1, AC-1-2", "v2f v4g"),
+  ...mainRows(MAIN, "AC-1-5", "v2e/c_test.go v3c v3d/c_test.go v3f/b_test.go v3f/c_test.go"), ...mainRows(MAIN, "AC-1-6", "v3a v3g/c_test.go"),
+  ...mainRows(MAIN, "AC-1-2, AC-1-1", "v3b"), ...mainRows(MAIN, "AC-1-4, AC-1-5", "v3e/c_test.go"), ...mainRows(MAIN, "AC-1-7", "v3h"),
+];
+
+test("AC-1677-16: WHEN any input from PR #1687's seven review verdicts runs, as well as a file past MAX_DEPTH with a computed name after it THEN every cannot-run row main gives is in the head's output, with main's reason, and the head exits 1 wherever main does", async () => {
+  const [base, head] = [{}, {}];
+  for (const [dir, h, b = {}] of FLOOR_INPUTS) for (const [files, into] of [[h, head], [b, base]]) for (const [name, text] of Object.entries(files)) into[`${dir}/${name}`] = text;
+  const f = fixture({ base, head });
+  const env = safeEnv({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" });
+  const found = await findGoTests({ top: f.dir, env, mergeBase: git(f.dir, ["rev-parse", "main"]), headSha: f.sha });
+  const [write, printed] = [process.stdout.write, []];
+  process.stdout.write = (text) => printed.push(text);
+  await reportGoTests(found).finally(() => (process.stdout.write = write));
+  const got = goRows({ stdout: printed.join("") });
+  const cells = (row) => row.slice(2, -2).split(" | ");
+  // Main's refusal is kept as main prints it. Its generic row, renamed #1678 by AC-1677-9, is met by a row for each of its
+  // IDs in that file, at that reason or a refusal above it. Each input's file gets a row, so each one exits 1, as on main.
+  for (const row of MAIN_ROWS) {
+    const [ids, reason, path] = cells(row);
+    if (reason !== `cannot-run (${MAIN})`) assert.ok(got.includes(row), row);
+    else for (const id of ids.split(", ")) assert.ok(got.some((r) => cells(r)[2] === path && cells(r)[0].split(", ").includes(id)), `${id} in ${path}`);
+  }
+  const cli = pair(fixture({ head: { ...JS, "a/a_test.go": head["v7a/a_test.go"] } }));
+  assert.deepEqual([cli.head.status, cli.rows], [1, [goRow("—", "a/a_test.go", NAME)]], "the CLI exits 1 with main's row, a JS test beside it");
 });
 
 test("AC-1677-15: WHEN the skills are synced THEN the copies match", () => {
