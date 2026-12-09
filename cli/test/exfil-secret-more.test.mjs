@@ -146,8 +146,10 @@ function gate(lines) {
 }
 
 test("AC-1584-9: WHEN main reads a name only in a *.spec.* file or under __tests__/, test/ or tests/, and a pull request reads it in app code THEN it fails and names it", unixOnly, () => {
-  const old = gate(["use(@E.HOME, @E.RS_HOME)"]);
+  const old = gate(["use(@E.HOME)"]);
   assert.equal(old.status, 0, old.stdout + old.stderr);
+  // Main reads no Rust (the CTO's ruling 7541391403 §3), so its real Rust read makes no name old, as on main.
+  stillNew(MAIN, "RS_HOME");
   const names = ["IN_SPEC", "IN_DUNDER_TESTS", "IN_TEST_DIR", "IN_TESTS_DIR"];
   const r = gate(names.map((name) => `use(@E.${name})`));
   assert.equal(r.status, 1, r.stdout + r.stderr);
@@ -185,9 +187,14 @@ function stillNew(main, name) {
 test("AC-1584-9: WHEN main mentions a name only in a Rust comment, and a pull request reads it in app code THEN it fails and names it", unixOnly, () => {
   stillNew({ "src/lib.rs": '// see env::var("IN_RS_COMMENT")\n' }, "IN_RS_COMMENT");
   stillNew({ "src/lib.rs": '/* see /* env::var("IN_RS_BLOCK") */ env::var("IN_RS_BLOCK") */\nfn main() {}\n' }, "IN_RS_BLOCK");
-  // A real Rust read on main still makes the name old.
-  const old = gateOn({ "src/lib.rs": 'let r = std::env::var("IN_RS_READ"); // a note\n' }, "IN_RS_READ");
-  assert.equal(old.status, 0, old.stdout + old.stderr);
+  // Main reads no Rust (the CTO's ruling 7541391403 §3), so a real Rust read on main makes no name old either, as on main.
+  stillNew({ "src/lib.rs": 'let r = std::env::var("IN_RS_READ"); // a note\n' }, "IN_RS_READ");
+});
+
+// reviewer-1682-5's must-fix on PR #1682: a comment start inside a Rust string on main can't join text into a read.
+test("AC-1584-9: WHEN main spells a name only across a comment start inside a Rust string, and a pull request reads it in app code THEN it fails and names it", unixOnly, () => {
+  stillNew({ "src/lib.rs": 'const A: &str = "env' + '::var(/*"; // */"RS_SPLICE")\n' }, "RS_SPLICE");
+  stillNew({ "src/lib.rs": 'const A: &str = concat!("env' + '::var(//",\n    "RS_SPLICE2", ")");\n' }, "RS_SPLICE2");
 });
 
 // The same must-fix: in a .rs file only Rust's own reads count, so text such as a string makes no name old.
