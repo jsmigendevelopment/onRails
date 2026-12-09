@@ -174,7 +174,7 @@ test("AC-521-4: a README count that drifts from the tree is reported, whichever 
   assert.match(one(`the ${skills.length} skills, master copy`, `the ${skills.length - 1} skills, master copy`).join("\n"), /folder tree/);
   assert.match(one("**You type** (6)", "**You type** (5)").join("\n"), /skills table row says 5/);
   assert.match(one("`idea` · `join`", "`idea`").join("\n"), /skills table/);
-  assert.match(one("the same six commands", "the same seven commands").join("\n"), /check contract/);
+  assert.match(one("the same seven commands", "the same eight commands").join("\n"), /check contract/);
 });
 
 test("AC-521-5: a README that stops stating a count is reported, so a rewording cannot hide a drift", () => {
