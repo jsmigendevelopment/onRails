@@ -161,6 +161,24 @@ for (const name of Object.keys(small)) {
   });
 }
 
+// The time of openerLines alone, as the mean of `reps` checks in a row.
+const timeOpener = ([text, post], reps) => {
+  const started = performance.now();
+  for (let i = 0; i < reps; i++) openerLines(text, post);
+  return (performance.now() - started) / reps;
+};
+test("AC-1770-2 timing: WHEN openerLines alone runs on a long opener with one change THEN 1.6 MB takes at most 5 times as long as 400 KB", async () => {
+  // #1770: the AC-1114-5 sampling, on the opener check only, so the "differs" path has no ready time to hide behind.
+  const name = "a long opener with one change";
+  const reps = await repsFor((n) => timeOpener(small[name], n), 150);
+  let base = Infinity, grown = Infinity;
+  for (let i = 0; i < 9 && (i < 3 || grown / base > 5); i++) {
+    base = Math.min(base, timeOpener(small[name], reps));
+    grown = Math.min(grown, timeOpener(large[name], reps));
+  }
+  assert.ok(grown / base <= 5, `400 KB ${base.toFixed(1)} ms, 1.6 MB ${grown.toFixed(1)} ms, ${reps} a sample`);
+});
+
 test("#1114 pitfall: WHEN the outline scripts, templates and tests are read THEN they hold no hidden character", () => {
   const skill = "../../.agents/skills/writing-for-people/";
   const paths = ["scripts/check-outline.mjs", "scripts/outline-read.mjs", "references/blog.md", "templates/post-outline.md", "templates/section-brief.md", "templates/figure-brief.md"]
