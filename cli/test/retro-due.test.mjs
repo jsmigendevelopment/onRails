@@ -230,7 +230,9 @@ test("AC-930-4 and AC-930-5: WHEN the skills are read THEN the sweep, /back and 
 });
 
 test("AC-930-6: WHEN the skills are synced and bundled THEN every copy of retro-due.mjs matches its master", () => {
-  const master = read(".agents/skills/retro/scripts/retro-due.mjs");
+  const masterPath = ".agents/skills/retro/scripts/retro-due.mjs";
+  assert.ok(existsSync(join(REPO, masterPath)), "the master exists");
+  const master = read(masterPath);
   const plugin = "plugin/cli/kit/files/core";
   for (const copy of [".claude/skills/retro/scripts/retro-due.mjs", `${plugin}/.agents/skills/retro/scripts/retro-due.mjs`, `${plugin}/.claude/skills/retro/scripts/retro-due.mjs`]) {
     assert.equal(read(copy), master, copy);
