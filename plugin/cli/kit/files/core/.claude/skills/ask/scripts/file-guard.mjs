@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // PreToolUse hook for Claude Code and Codex (#1796). It blocks a tool call that reads a .env file or a known token file,
-// or that creates or changes a file under .github/workflows/. The call is data: nothing in it runs. Exit 2 blocks.
+// and no call may write a file under .github/workflows/, new or changed. The call is data: nothing in it runs. Exit 2
+// blocks.
 // Only what the call names is checked, so a kit script that tests whether .env exists, in its own code, runs as before.
 // A shell command is split on ; && || | & and newlines. A segment that names a .env or token file passes only when it
 // can't print the contents: test, [, ls, stat, rm, touch, chmod, find (no -exec), git check-ignore or ls-files, cp
 // with the file last (no -t), or the kit's documented `clerk env pull --file .env...` step, which writes and prints
-// nothing. A segment that names .github/workflows passes only when it reads (cat, grep, git diff, ...) and writes no
-// file. Once a segment names either, a later xargs or parallel must run such a command too, and a later shell is
-// refused: a pipe hands the names on. A token folder (~/.ssh, ~/.aws, ...) named whole or with a glob is a read of
-// every file in it, and so is a Grep tool search of a folder that holds one (the home folder included).
+// nothing. A segment that names .github/workflows is not blocked when it only reads (cat, grep, git diff, ...) and
+// writes no file. Once a segment names either, a later xargs or parallel must run such a command too, and a later
+// shell is refused: a pipe hands the names on. A token folder (~/.ssh, ~/.aws, ...) named whole or with a glob is a
+// read of every file in it, and so is a Grep tool search of a folder that holds one (the home folder included).
 import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -60,7 +61,9 @@ const FILE_TOOLS = { read: ["Read", "Grep"], write: ["Edit", "MultiEdit", "Write
 const PATCH_PATHS = /^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$/gm;
 
 const SECRET_WHY = "Agents never open .env files or token files (AGENTS.md rule 9): refer to a value by its name. To check that a file exists, use `test -f <file>`. Searching code for the text .env? Escape the dot: '\\.env'.";
-const WORKFLOW_WHY = "Agents never create or change a GitHub Actions workflow (AGENTS.md, \"No GitHub Actions\"): checks run from the session. A workflow change is the person's.";
+const WORKFLOW_WHY = "Checks run from the session (AGENTS.md, \"No GitHub Actions\"), and no agent makes a workflow change: that is the person's call.";
+// The block's kind, as the message's first word after "blocked". A name, so the no-Actions scan reads it as code (#387).
+const WORKFLOW_KIND = "workflow-write";
 
 /** `text` with the home folder, as a path or as $HOME, written as `~/`. */
 function tilde(text, home) {
@@ -106,7 +109,7 @@ function listsOnly(inner) {
   return name === "find" ? !FIND_ACTS.test(inner) : NAMES_ONLY.has(name);
 }
 
-/** True when a segment that names .github/workflows only reads. */
+/** True when a segment only reads, so it can't change .github/workflows. */
 function readsOnly(segment) {
   if (WRITES_FILE(segment)) return false;
   const { name, sub, words } = program(segment);
@@ -134,7 +137,7 @@ function secretMentions(text, home) {
 }
 
 const secretWhy = (name) => `blocked secret-read: the command names ${name}. ${SECRET_WHY}`;
-const WORKFLOW_BLOCK = `blocked workflow-write: the command may change .github/workflows/. ${WORKFLOW_WHY}`;
+const WORKFLOW_BLOCK = `blocked ${WORKFLOW_KIND}: agents never write under .github/workflows/, and this command may. ${WORKFLOW_WHY}`;
 
 /** Why a shell command is blocked, or null. A name in one segment counts for every later one: a pipe hands it on. */
 function commandVerdict(command, home) {
@@ -170,7 +173,7 @@ function pathVerdict(path, { home, cwd, writes, searches = false }) {
   const full = tilde(absolute, home);
   const secret = (ENV_NAME.test(basename(full)) && !EXAMPLE.test(full)) || TOKEN.test(full) || STORE_IN_TEXT.test(full);
   if (secret || (searches && holdsStore(absolute, home))) return `blocked secret-read: ${path} is or holds a .env or token file. ${SECRET_WHY}`;
-  if (writes && WORKFLOW_PATH.test(full)) return `blocked workflow-write: ${path} is under .github/workflows/. ${WORKFLOW_WHY}`;
+  if (writes && WORKFLOW_PATH.test(full)) return `blocked ${WORKFLOW_KIND}: agents never write under .github/workflows/, and ${path} is there. ${WORKFLOW_WHY}`;
   return null;
 }
 

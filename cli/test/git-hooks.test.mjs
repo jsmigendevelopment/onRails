@@ -192,7 +192,8 @@ test("AC-1796-1: WHEN git runs a hook where node isn't on PATH THEN the commit g
   const dir = repo();
   hook(dir, ["install"]);
   const bin = tmp("onrails-git-only-");
-  const real = process.env.PATH.split(delimiter).map((d) => join(d, "git")).find((file) => existsSync(file));
+  // The real git, found on the safe PATH (the system folders), never the shell's (#191). The child gets only `bin`.
+  const real = safeEnv().PATH.split(delimiter).map((d) => join(d, "git")).find((file) => existsSync(file));
   symlinkSync(real, join(bin, "git"));
   put(dir, "a.txt", "a\n");
   git(dir, "add", "a.txt");
