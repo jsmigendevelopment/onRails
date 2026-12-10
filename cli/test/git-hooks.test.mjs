@@ -1,0 +1,134 @@
+// #1796: the kit's commit-msg and pre-push hooks. Each rule gets a seeded violation the hook must stop and a clean
+// case it must let through, run the way git runs it, from a checkout that holds the kit's scripts.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { copyFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "./child.mjs";
+import { commitProblems } from "../../.agents/skills/coordinate/scripts/git-hooks.mjs";
+import { put, safeEnv, unixOnly } from "./helpers.mjs";
+import { SCRIPTS, checkout, git } from "./pr-rules-fakes.mjs";
+
+const HOOKS = `${SCRIPTS}/git-hooks.mjs`;
+const AGENT = { CLAUDECODE: "1", ONRAILS_AGENT: "" };
+const PERSON = { CLAUDECODE: "", ONRAILS_AGENT: "" };
+const TRAILERS = "\n\nAgent-Model: unknown\nAgent-Effort: unknown\n";
+const ZERO = "0".repeat(40);
+const gitEnv = (extra = {}) => safeEnv({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", ...extra });
+
+/** Main's checkout with the hooks script, on `main`, with origin/main at its one commit. */
+function repo() {
+  const dir = checkout();
+  copyFileSync(fileURLToPath(new URL(`../../${HOOKS}`, import.meta.url)), join(dir, HOOKS));
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "hooks");
+  git(dir, "branch", "-M", "main");
+  git(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
+  return dir;
+}
+
+const hook = (dir, args, { input = "", env = {} } = {}) =>
+  spawnSync(process.execPath, [join(dir, HOOKS), ...args], { cwd: dir, input, encoding: "utf8", env: gitEnv(env) });
+
+/** A commit on a new branch that adds `lines` lines. Returns its sha. */
+function branch(dir, name, lines) {
+  git(dir, "switch", "-q", "-c", name, "main");
+  put(dir, `src/${name.replace(/\W/g, "-")}.mjs`, Array.from({ length: lines }, (_, i) => `export const row${i} = ${i};`).join("\n") + "\n");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "work");
+  return git(dir, "rev-parse", "HEAD").trim();
+}
+
+const push = (dir, name, sha, remote = ZERO, env = {}) =>
+  hook(dir, ["pre-push", "origin", "git@example.invalid:a/b.git"], { input: `refs/heads/${name} ${sha} refs/heads/${name} ${remote}\n`, env });
+
+test("AC-1796-1: commit-msg: WHEN an agent's message lacks the trailers THEN it's refused, and any value, unknown included, passes", () => {
+  assert.match(commitProblems("12: add the report\n", AGENT).join("\n"), /Agent-Model: and Agent-Effort: trailers/);
+  assert.match(commitProblems("12: add the report\n\nAgent-Model: unknown\n", AGENT).join("\n"), /the Agent-Effort: trailer/);
+  assert.deepEqual(commitProblems(`12: add the report${TRAILERS}`, AGENT), []);
+  assert.deepEqual(commitProblems("12: add the report\n\nagent-model: x\nAgent-Effort: high\n", { ONRAILS_AGENT: "1" }), []);
+  assert.deepEqual(commitProblems("Merge remote-tracking branch 'origin/main' into feat/12-report\n", AGENT), []);
+  assert.deepEqual(commitProblems("12: add the report\n", PERSON), [], "a person's own commit needs no agent trailers");
+  // An empty value isn't a trailer, and a comment line git drops doesn't count.
+  assert.match(commitProblems("12: x\n\nAgent-Model:\nAgent-Effort: low\n", AGENT).join("\n"), /Agent-Model:/);
+  assert.match(commitProblems("12: x\n\n# Agent-Model: unknown\nAgent-Effort: low\n", AGENT).join("\n"), /Agent-Model:/);
+});
+
+test("AC-1796-1: commit-msg: WHEN a message has an AI credit line THEN it's refused for anyone, and no credit line is ever asked for", () => {
+  for (const line of ["Co-Authored-By: Claude <noreply@anthropic.com>", "Co-authored-by: Codex <codex@openai.com>",
+    "Generated with [Claude Code](https://claude.com/claude-code)", "Claude-Session: https://claude.ai/code/session_x"]) {
+    for (const env of [AGENT, PERSON]) assert.match(commitProblems(`12: x\n\n${line}${TRAILERS}`, env).join("\n"), /Remove the AI credit line/, line);
+  }
+  assert.deepEqual(commitProblems(`12: x\n\nCo-authored-by: Sam Lee <sam@example.com>${TRAILERS}`, AGENT), []);
+  assert.doesNotMatch(commitProblems("12: x\n", AGENT).join("\n"), /co-authored|credit/i);
+});
+
+test("AC-1796-1: pre-push: WHEN the branch names no issue THEN the push stops; an issue branch, a data branch and a new main pass", unixOnly, () => {
+  const dir = repo();
+  const sha = branch(dir, "feat/12-report", 5);
+  assert.equal(push(dir, "feat/12-report", sha).status, 0);
+  for (const name of ["my-work", "feature/12-report", "feat/report", "fix/12_Report"]) {
+    const r = push(dir, name, sha);
+    assert.equal(r.status, 1, name);
+    assert.match(r.stderr, /must look like feat\/<issue>-short-name or fix\/<issue>-short-name/, name);
+  }
+  for (const name of ["screenshots/pr-4", "research/auth-options", "claims", "chore/insights-2026-12-10-1200"]) assert.equal(push(dir, name, sha).status, 0, name);
+  assert.equal(push(dir, "main", sha).status, 0, "creating main on a new remote");
+  const onMain = push(dir, "main", sha, "a".repeat(40));
+  assert.equal(onMain.status, 1);
+  assert.match(onMain.stderr, /Never push straight to main/);
+  const gone = hook(dir, ["pre-push", "origin", "x"], { input: `(delete) ${ZERO} refs/heads/feat/12-report ${sha}\n` });
+  assert.equal(gone.status, 0, "a delete has nothing to check");
+});
+
+test("AC-1796-1: pre-push: WHEN the branch is at or over pr-size.mjs's limit THEN the push stops, unless ONRAILS_SIZE_EXCEPTION gives a reason", unixOnly, () => {
+  const dir = repo();
+  const big = branch(dir, "feat/13-big", 1200);
+  const over = push(dir, "feat/13-big", big);
+  assert.equal(over.status, 1);
+  assert.match(over.stdout, /1200 changed lines counted/);
+  assert.match(over.stderr, /Over the size limit/);
+  const excepted = push(dir, "feat/13-big", big, ZERO, { ONRAILS_SIZE_EXCEPTION: "one mechanical rename" });
+  assert.equal(excepted.status, 0, excepted.stderr);
+  assert.match(excepted.stderr, /size-exception label/);
+  git(dir, "update-ref", "-d", "refs/remotes/origin/main");
+  const unknown = push(dir, "feat/13-big", big);
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.stderr, /git fetch origin main/);
+});
+
+test("AC-1796-1: install writes both hooks once, keeps a person's own hook, and git then runs the checks", unixOnly, () => {
+  const dir = repo();
+  const first = hook(dir, ["install"]);
+  assert.equal(first.stdout, "Git hooks: installed commit-msg.\nGit hooks: installed pre-push.\n");
+  for (const name of ["commit-msg", "pre-push"]) assert.ok(statSync(join(dir, ".git/hooks", name)).mode & 0o100, name);
+  assert.equal(hook(dir, ["install"]).stdout, "", "a second run changes nothing");
+  // Through git itself: an agent's commit without the trailers fails, with them it passes.
+  put(dir, "a.txt", "a\n");
+  git(dir, "add", "a.txt");
+  const commit = (message, env) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", message], { cwd: dir, encoding: "utf8", env: gitEnv(env) });
+  const refused = commit("12: add a", AGENT);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /Agent-Model: and Agent-Effort: trailers/);
+  assert.equal(commit(`12: add a${TRAILERS}`, AGENT).status, 0);
+
+  const own = repo();
+  writeFileSync(join(own, ".git/hooks/pre-push"), "#!/bin/sh\nexit 0\n");
+  assert.match(hook(own, ["install"]).stdout, /kept your own pre-push hook/);
+  assert.equal(readFileSync(join(own, ".git/hooks/pre-push"), "utf8"), "#!/bin/sh\nexit 0\n");
+  const managed = repo();
+  git(managed, "config", "core.hooksPath", ".husky");
+  assert.match(hook(managed, ["install"]).stdout, /not installed, because core\.hooksPath is set/);
+  assert.equal(existsSync(join(managed, ".git/hooks/commit-msg")), false);
+});
+
+test("AC-1796-2: Claude Code and Codex both run the session-start hook, which installs the git hooks", () => {
+  const read = (path) => readFileSync(fileURLToPath(new URL(`../../${path}`, import.meta.url)), "utf8");
+  for (const path of [".claude/settings.json", ".codex/hooks.json"]) {
+    const hooks = JSON.parse(read(path)).hooks.SessionStart.flatMap((group) => group.hooks);
+    assert.ok(hooks.some(({ command }) => command.includes(".claude/hooks/session-start.mjs")), path);
+  }
+  assert.match(read(".claude/hooks/session-start.mjs"), /git-hooks\.mjs[\s\S]{0,200}\[gitHooks, "install"\]/);
+  assert.match(read(".codex/config.toml"), /^\[shell_environment_policy\]\nset = \{ ONRAILS_AGENT = "1" \}$/m);
+});

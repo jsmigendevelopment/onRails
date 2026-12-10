@@ -29,6 +29,17 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.agents/skills/ask/scripts/file-guard.mjs\"",
+            "commandWindows": "node .agents/skills/ask/scripts/file-guard.mjs",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "SessionStart": [
