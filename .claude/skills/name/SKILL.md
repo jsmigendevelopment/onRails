@@ -1,6 +1,6 @@
 ---
 name: name
-description: Use to name a new app and set up its repo ("help me name this", "what should we call it", the intermission in /idea after the product grill). Suggests names, asks about visibility and licence, runs git init, connects GitHub if the person wants it, and moves the kickoff notes into docs/.
+description: Use to name a new app and set up its repo ("help me name this", "what should we call it", the intermission in /idea after the product grill).
 ---
 
 # Name: the intermission

@@ -1,6 +1,6 @@
 ---
 name: join
-description: Use when the person is new to a repository that already exists and hasn't been set up with this workflow yet - no docs/state.md ("help me get set up in this repo", "I just joined this project", "adopt this repo", "onboard me") - maps and runs the code first, grills the person on what the code can't say, then writes a short AGENTS.md and the docs folder so every later session starts informed.
+description: Use when the person is new to a repo with no docs/state.md yet ("help me get set up in this repo", "I just joined this project", "onboard me").
 ---
 
 # /join: understand the app before touching it

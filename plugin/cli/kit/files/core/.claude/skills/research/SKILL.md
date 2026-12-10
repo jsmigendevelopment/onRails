@@ -1,6 +1,6 @@
 ---
 name: research
-description: Use when a decision is crucial, uncertain and expensive to undo and nobody knows the best answer ("we need to research this", "deep research", "research this properly", "dig into X", "which library should we use", "is this even possible") - compares at least three options on the strongest model, fact-checks in a fresh session, writes a dated dossier with sources, provenance and a re-check date, and follows the project's setting for repo or private library storage.
+description: Use when a crucial decision is uncertain and costly to undo ("we need to research this", "deep research", "dig into X", "is this even possible").
 ---
 
 # Research: don't guess on the decisions that matter

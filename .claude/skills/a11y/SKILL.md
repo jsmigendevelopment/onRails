@@ -1,6 +1,6 @@
 ---
 name: a11y
-description: Use when a site must work for everyone ("make it accessible", "a11y", "WCAG", "screen reader", "keyboard navigation", "contrast is too low", "Lighthouse accessibility score") - WCAG 2.2 AA, axe with Playwright on every route, theme and state, colour contrast including hover and focus, keyboard and focus, form errors, live regions, reduced motion, zoom and reflow, and target size.
+description: Use when a site must work for everyone ("make it accessible", "a11y", "WCAG", "screen reader", "keyboard navigation", "contrast is too low").
 ---
 
 # Accessibility: WCAG 2.2 AA, tested in states, not just at rest
