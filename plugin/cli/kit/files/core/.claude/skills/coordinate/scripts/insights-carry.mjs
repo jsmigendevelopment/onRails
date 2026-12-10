@@ -4,7 +4,8 @@
 //       (`coordinate` step 7, decision 333-2): exit 0 only when <to> has exactly two parents, the first is <from>,
 //       the second is on refs/remotes/origin/main (fetched first, never read by its short name, which a tag or a
 //       local branch can shadow), a merge of the two with main's merge attributes, never the branch's, has no
-//       conflict and gives exactly <to>'s tree, <from> has its job
+//       conflict and gives exactly <to>'s tree (or conflicts only in plugin/cli/kit/manifest.json and gives exactly
+//       <to>'s tree once manifest-merge.mjs's merge replaces that one file, #1741), <from> has its job
 //       and review records here, every review passed and every review job passed, and no review or review job at <to>
 //       failed. The merge is `git merge-tree --write-tree`; a git before 2.38 has no --write-tree, so it merges in a
 //       throwaway clone in TMPDIR that borrows this checkout's objects and changes none of its refs, index or files;
@@ -21,6 +22,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAP, canonical, recordProblem } from "./insights-land.mjs";
+import { MANIFEST, manifestConflict, mergeManifests } from "./manifest-merge.mjs";
 import { trustedRoot } from "./pr-size.mjs";
 import { VERSION, dayFolder, fileName, validate } from "./insights-record.mjs";
 
@@ -145,13 +147,75 @@ function mergeInClone(root, from, second) {
   }
 }
 
-/** The clean merge of `second` into `from`: merge-tree where this git has --write-tree, else mergeInClone. */
+/** Isolated git in cwd, for output read as bytes: { status, out: Buffer }. Throws when git can't start. */
+function bytes(cwd, args) {
+  const safe = checkoutRoot ? ["-c", `safe.directory=${checkoutRoot}`] : [];
+  const r = spawnSync("git", [...SAFE_GIT, ...safe, ...args], { cwd, env: isolated(), stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+  if (r.error) throw r.error;
+  return { status: r.status, out: r.stdout };
+}
+
+/**
+ * The bytes of `path` at commit `sha` when it is a regular file there (mode 100644, the exact path), else null. Throws
+ * when `sha` isn't a commit in root.
+ */
+export function regularFileAt(root, sha, path) {
+  checkoutRoot = root;
+  git(root, ["cat-file", "-e", "--end-of-options", `${sha}^{commit}`]);
+  const entry = bytes(root, ["ls-tree", "-z", "--full-tree", "--end-of-options", sha, "--", path]).out.toString("utf8").split("\0")
+    .map((e) => /^(\d{6}) blob ([0-9a-f]+)\t([\s\S]*)$/.exec(e)).find((m) => m?.[3] === path && m[1] === "100644");
+  return entry ? bytes(root, ["cat-file", "blob", entry[2]]).out : null;
+}
+
+/**
+ * When git's merge conflicts in plugin/cli/kit/manifest.json and nowhere else (#1741): git's merged tree with only that
+ * path's blob replaced by manifest-merge.mjs's merge of its three stages, mode 100644. Null for anything else: another
+ * conflict, a manifest the rule can't merge, or output it can't read. The tree is built in a temp index, so root's own
+ * index, files and refs stay as they are.
+ */
+function manifestMerged(root, from, second) {
+  const r = bytes(root, ["merge-tree", "--write-tree", "-z", "--end-of-options", from, second]);
+  const found = r.status === 1 ? manifestConflict(r.out.toString("utf8")) : null;
+  if (!found) return null;
+  const merged = mergeManifests(...found.stages.map((oid) => bytes(root, ["cat-file", "blob", oid]).out.toString("utf8")));
+  if (!merged.text) return null;
+  const dir = mkdtempSync(join(workDir(), "manifest-"));
+  try {
+    writeFileSync(join(dir, "manifest.json"), merged.text);
+    const blob = git(root, ["hash-object", "-w", "--no-filters", "--", join(dir, "manifest.json")]);
+    const env = { ...isolated(), GIT_INDEX_FILE: join(dir, "index") };
+    git(root, ["read-tree", "--end-of-options", found.tree], env);
+    git(root, ["update-index", "--add", "--cacheinfo", `100644,${blob},${MANIFEST}`], env);
+    return git(root, ["write-tree"], env);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The merge of `second` into `from` that a catch-up must match: merge-tree where this git has --write-tree, else
+ * mergeInClone. A clean merge's tree, or, when the only conflict is the manifest, manifestMerged's tree.
+ */
 export function merge(root, from, second) {
   const tree = ask(root, ["merge-tree", "--write-tree", "--end-of-options", from, second]);
   if (tree.status === 0) return { tree: tree.out.split("\n")[0] };
-  if (tree.status === 1) return { conflict: true };
+  if (tree.status === 1) {
+    try {
+      const manifest = manifestMerged(root, from, second);
+      return manifest ? { tree: manifest } : { conflict: true };
+    } catch (e) {
+      return { why: String(e.stderr || e.message).trim().split("\n")[0] };
+    }
+  }
   // Any other status: no --write-tree here (git before 2.38), or it failed. A plain merge works on any git.
   return mergeInClone(root, from, second);
+}
+
+/** The paths whose entries differ between two trees, for a refusal: at most 10, control characters shown as "?". */
+function differing(root, a, b) {
+  const paths = bytes(root, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", "--end-of-options", a, b]).out.toString("utf8").split("\0").filter(Boolean);
+  const shown = paths.slice(0, 10).map((p) => p.replace(/\p{Cc}/gu, "?")).join(", ");
+  return paths.length > 10 ? `${shown} and ${paths.length - 10} more` : shown;
 }
 
 /** Why `to` isn't exactly a clean merge of origin/main into `from`, or null. */
@@ -171,7 +235,8 @@ function notCleanMerge(root, from, to) {
   if (merged.conflict) return "merging main into the reviewed sha conflicts, so the merge commit holds a conflict fix";
   if (merged.why) return `git couldn't redo the merge to prove it (${merged.why})`;
   const tree = git(root, ["rev-parse", "--verify", "--end-of-options", `${to}^{tree}`]);
-  return merged.tree === tree ? null : `${to}'s tree isn't the clean merge of main: it holds a change of its own`;
+  if (merged.tree === tree) return null;
+  return `${to}'s tree isn't the clean merge of main: it holds a change of its own in ${differing(root, merged.tree, tree)}`;
 }
 
 /**
