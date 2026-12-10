@@ -116,7 +116,7 @@ test("AC-1691-1: WHEN body-record.mjs line gets a file and a number THEN it prin
 test("AC-1691-2: WHEN GraphQL is refused with 403 and the owner's newest record is unedited and carries the live body's hash THEN verifiedText accepts the item", unixOnly, () => {
   const r = verify({ comments: [comment(71, "Unrelated note"), comment(72, `${line(8, BODY)}\nPosted by the writer.`)] });
   assert.equal(r.ok, true);
-  assert.equal(r.hint, "GraphQL is refused here, and no body record matches. The session that wrote this text posts the line from `body-record.mjs line` as a comment on #8, under the repository owner's login.");
+  assert.equal(r.hint, "GraphQL is refused here, and no body record matches. If this session wrote the text: save the live text with `gh api repos/<owner>/<repo>/issues/8 --template '{{.body}}' > <live.md>`, check that it is the text you sent (GitHub may add a blank line above `---` and drop the final newline), then post the first line `node .agents/skills/ask/scripts/body-record.mjs line <live.md> 8` prints, as a comment on #8, under the repository owner's login. If it didn't, post nothing: a session where GraphQL answers checks the text with `trust.mjs` first (#1733).");
 });
 
 test("AC-1691-3: WHEN the body changed after that record THEN the item is not accepted", unixOnly, () => {
@@ -368,7 +368,7 @@ test("AC-1691-14: WHEN the same run has no matching record THEN the message name
   const r = gate({ prRecords: [], issueRecords: [] });
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stderr, /needs `Closes #<issue>`/);
-  assert.match(r.stderr, /GraphQL is refused here, and no body record matches\. The session that wrote this text posts the line from `body-record\.mjs line` as a comment on #9, under the repository owner's login\./);
+  assert.match(r.stderr, /GraphQL is refused here, and no body record matches\. If this session wrote the text: save the live text with `gh api repos\/<owner>\/<repo>\/issues\/9 --template '\{\{\.body\}\}' > <live\.md>`, check that it is the text you sent \(GitHub may add a blank line above `---` and drop the final newline\), then post the first line `node \.agents\/skills\/ask\/scripts\/body-record\.mjs line <live\.md> 9` prints, as a comment on #9, under the repository owner's login\./);
   assert.ok(r.stderr.includes(ALLOWS_LINE), "the secret read names the issue's record");
   // The description is proved; the closing issue's body has no record, so its Allows: line doesn't count.
   const issueOnly = gate({ issueRecords: [] });
