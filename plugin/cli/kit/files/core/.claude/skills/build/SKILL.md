@@ -1,6 +1,6 @@
 ---
 name: build
-description: Use when implementing one issue ("implement issue 12", "build this issue", "work on issue 7", or a brief that says use the build skill) - reads the issue and the design, works inside its fence on its own branch, turns every auto acceptance check into a test first, follows the architecture, runs every check, and opens a pull request that closes the issue. One issue per fresh session.
+description: Use when implementing one issue ("implement issue 12", "build this issue", "work on issue 7", or a brief that says use the build skill).
 ---
 
 # Build: one issue, one fresh session, inside the fence

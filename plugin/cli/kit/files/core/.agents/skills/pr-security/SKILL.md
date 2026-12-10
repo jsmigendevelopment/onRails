@@ -1,6 +1,6 @@
 ---
 name: pr-security
-description: Use to check a pull request or branch for security problems ("check this for security issues", "security review", "is this safe to merge", or a brief that says use pr-security) - a fresh audit of the diff against docs/security-policy.md for access control, input validation, secrets, injection, data exposure, dependencies, abuse and money; for risky-lane changes only; posts one verdict that names the commit.
+description: Use to check a risky-lane pull request for security problems ("security review", "is this safe to merge", or a brief that says use pr-security).
 ---
 
 # PR security: the gate for risky changes

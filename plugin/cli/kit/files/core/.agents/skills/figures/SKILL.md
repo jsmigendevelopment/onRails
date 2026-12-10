@@ -1,6 +1,6 @@
 ---
 name: figures
-description: Use when a post, README or page needs a diagram, chart or table figure ("draw a diagram of this", "add a flowchart", "chart these numbers", "make a figure for the README", "check this SVG") - picks the form by the reader's question, writes the figure as a JSON spec, checks its logic, prints a text equivalent, checks any SVG against a safe allow-list and checks the labels' wording.
+description: Use when a post, README or page needs a diagram, chart or table figure ("draw a diagram of this", "add a flowchart", "chart these numbers", "check this SVG").
 ---
 
 # Figures
