@@ -175,12 +175,12 @@ const cpu = () => cpuMicros(process.threadCpuUsage ?? process.cpuUsage);
 // #1773: the thread clock can move in 4 ms ticks, so one 6 to 12 ms call reads 4, 8, 12 or 16 ms. Each sample
 // times a batch of at least 50 ms (within 8% on that tick), sized on warmed runs as warmedSample in scan-growth.mjs.
 const MIN_SAMPLE_CPU = 50_000, MAX_BATCH = 4_096, WARMUP_RUNS = 3;
-/** Returns best(text, runs): the lowest CPU time per scan over that many batched samples. */
-function sampler(scan) {
+/** Returns best(text, runs): the lowest CPU time per call over that many samples. batch(text, count) makes count calls. */
+function sampler(batch) {
   const batches = new Map();
   const run = (text, count) => {
     const start = cpu();
-    for (let i = 0; i < count; i++) scan(text);
+    batch(text, count);
     return cpu() - start;
   };
   // Grows the batch until one sample reaches the floor; the count is kept for this text's later samples.
@@ -207,9 +207,11 @@ function sampler(scan) {
     return low;
   };
 }
-const best = sampler((text) => {
-  checkText("x.md", text, { footnotes: true, sources: ["https://e.org/x"] });
-  checkFiles(["x.md"], checksFrom({}), [], () => text);
+const best = sampler((text, count) => {
+  for (let i = 0; i < count; i++) {
+    checkText("x.md", text, { footnotes: true, sources: ["https://e.org/x"] });
+    checkFiles(["x.md"], checksFrom({}), [], () => text);
+  }
 });
 const half = shapes(400_000), full = shapes(800_000);
 for (const name of Object.keys(half)) {
@@ -223,27 +225,36 @@ for (const name of Object.keys(half)) {
 }
 
 // #1773: stand-in scans prove the measuring code above still tells linear from quadratic growth. Each call
-// stays short (about 1 ms or less), so only a batched sample reads it on a coarse clock.
+// stays short (about 3 ms or less), so only a batched sample reads it on a coarse clock. They do arithmetic on the
+// text's length and never read the text: reading it made 800 KB cost twice as much per character as 400 KB.
 let sink = 0;
-const linear = (text) => {
-  let h = 0;
-  for (let i = 0; i < text.length; i++) h = (h + text.charCodeAt(i)) | 0;
-  sink ^= h;
+// size steps: 400,000 at 400 KB and 800,000 at 800 KB.
+const linear = (text, count) => {
+  for (let k = 0; k < count; k++) {
+    let h = 0;
+    for (let i = 0; i < text.length; i++) h = (h * 31 + i) | 0;
+    sink ^= h;
+  }
 };
 // (size / 1,000)² steps: 160,000 at 400 KB and 640,000 at 800 KB.
-const quadratic = (text) => {
+const quadratic = (text, count) => {
   const side = text.length / 1_000;
-  let h = 0;
-  for (let i = 0; i < side; i++) for (let j = 0; j < side; j++) h = (h + text.charCodeAt(i + j)) | 0;
-  sink ^= h;
+  for (let k = 0; k < count; k++) {
+    let h = 0;
+    for (let i = 0; i < side; i++) for (let j = 0; j < side; j++) h = (h * 31 + i + j) | 0;
+    sink ^= h;
+  }
 };
 // The same warm-up, best of 5 and up to three tries as AC-1154-4, through the same sampler.
-async function growth(scan) {
-  const measure = sampler(scan), small = "x".repeat(400_000), large = "x".repeat(800_000);
+async function growth(batch) {
+  const measure = sampler(batch);
+  const small = "x".repeat(400_000), large = "x".repeat(800_000);
   await measure(small, 1);
   let ratio = Infinity;
   for (let i = 0; i < 3 && ratio > 2.5; i++) ratio = (await measure(large, 5)) / (await measure(small, 5));
   assert.ok(Number.isInteger(sink));
+  // A sample that reads 0 gives Infinity or NaN, which is no reading of growth.
+  assert.ok(Number.isFinite(ratio), `the stand-in's ratio read ${ratio}`);
   return ratio;
 }
 
