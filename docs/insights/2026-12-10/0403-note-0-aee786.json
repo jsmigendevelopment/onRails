@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "note",
+  "at": "2026-12-10T04:03:01.191Z",
+  "issue": null,
+  "pr": null,
+  "sha": null,
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "kind_of": "went-wrong",
+  "belongs": "kit",
+  "text": "Long-lived lane and CTO threads stopped without notice and were relaunched by hand (#1665)",
+  "links": [
+    "docs/retros/2026-12-10-run-since-12-01.md"
+  ]
+}
