@@ -3,7 +3,7 @@
 // GraphQL and answers REST by path from a table, and `--template '{{.body}}'` the way gh does: the body, no newline added.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
@@ -95,7 +95,27 @@ function command(hint, prefix) {
   return found;
 }
 
-const sh = (gh, line, cwd = gh.work) => spawnSync("sh", ["-c", line], { cwd, encoding: "utf8", env: gh.env });
+// The hint's command split the way sh splits it, with no shell: plain words and '...' quotes. Anything sh would read
+// another way ($, ", \, ;, |, &, <, a backtick, an open quote) fails the test, so the split can't be kinder than sh.
+function words(line) {
+  assert.doesNotMatch(line, /[$"\\;|&<`]/, `the command holds only plain words, '...' quotes and > <file>: ${line}`);
+  assert.equal(line.split("'").length % 2, 1, `every quote in the command closes: ${line}`);
+  return line.match(/(?:'[^']*'|[^\s'])+/g).map((word) => word.replaceAll(/'([^']*)'/g, "$1"));
+}
+
+/** Runs the hint's command as sh would, program and argument list, no shell; `> <file>` at the end sends stdout there. */
+function run(gh, line, cwd = gh.work) {
+  const [cmd, ...args] = words(line);
+  const at = args.indexOf(">");
+  if (at < 0) return spawnSync(cmd, args, { cwd, encoding: "utf8", env: gh.env });
+  assert.equal(at, args.length - 2, `> is followed by one file and ends the command: ${line}`);
+  const fd = openSync(args[at + 1], "w");
+  try {
+    return spawnSync(cmd, args.slice(0, at), { cwd, encoding: "utf8", env: gh.env, stdio: ["pipe", fd, "pipe"] });
+  } finally {
+    closeSync(fd);
+  }
+}
 
 test("AC-1750-1: WHEN recordHint runs where GraphQL is refused THEN its text holds the save, compare and line commands for thread <n>, and says that a session that didn't write the text posts nothing", unixOnly, () => {
   const [placeholder, filled] = hints(fakeGh());
@@ -109,11 +129,11 @@ test("AC-1750-2: WHEN a faked gh serves a body with no final newline THEN a file
   const gh = fakeGh();
   const [, hint] = hints(gh);
   const live = join(gh.dir, "live.md");
-  const save = sh(gh, command(hint, "gh api ").replace("<live.md>", live));
+  const save = run(gh, command(hint, "gh api ").replace("<live.md>", live));
   assert.equal(save.status, 0, save.stderr);
   assert.equal(readFileSync(live, "utf8"), LIVE, "the saved file is the live text, with no final newline");
   const lineCommand = command(hint, "node .agents/skills/ask/scripts/body-record.mjs line ");
-  const printed = sh(gh, lineCommand.replace("<live.md>", live), ROOT);
+  const printed = run(gh, lineCommand.replace("<live.md>", live), ROOT);
   assert.equal(printed.status, 0, printed.stderr);
   const record = printed.stdout.split("\n")[0];
   assert.match(record, /^Body record for #9: sha256 [0-9a-f]{64}$/);
@@ -121,7 +141,7 @@ test("AC-1750-2: WHEN a faked gh serves a body with no final newline THEN a file
   // The writer's own file, with the newline GitHub dropped, would give another hash.
   const sent = join(gh.dir, "sent.md");
   writeFileSync(sent, SENT);
-  const wrong = sh(gh, lineCommand.replace("<live.md>", sent), ROOT).stdout.split("\n")[0];
+  const wrong = run(gh, lineCommand.replace("<live.md>", sent), ROOT).stdout.split("\n")[0];
   assert.notEqual(wrong, record);
 
   const accepts = (line) => child(fakeGh([comment(91, `${line}\nThe writer's record.`)]), `import { recordedBody } from ${JSON.stringify(BODY_RECORD)};
