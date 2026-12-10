@@ -2,6 +2,7 @@
 // run.test.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { setup, skipWin } from "./harness.mjs";
 import { ONE_PROMPT_REVIEW, SCENARIO_PLANS } from "./scenario-plans.mjs";
 
@@ -53,4 +54,11 @@ test("AC-5: one-prompt: an ask tool fails no-ask-tool; a soft line after buildin
     const failed = resultsFile().runs[0].scenarios[0].arms.with.checks.filter((c) => !c.pass).map((c) => c.id);
     assert.deepEqual(failed, want);
   }
+});
+
+// AC-1752-1: since #1748, a profile-only Full gets one yes-or-no question, so the no-ask run needs Full in the
+// person's own words. The fixture's profile alone would make a run that follows `idea` fail the no-ask check.
+test("AC-1752-1: WHEN one-prompt's prompt.md is read THEN the person's message names Full automation in their own words", () => {
+  const prompt = readFileSync(new URL("../scenarios/one-prompt/prompt.md", import.meta.url), "utf8");
+  assert.match(prompt, /\bFull automation\b/);
 });
