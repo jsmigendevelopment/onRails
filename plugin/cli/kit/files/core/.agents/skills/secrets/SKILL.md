@@ -1,6 +1,6 @@
 ---
 name: secrets
-description: Use when an app needs API keys, environment variables or accounts wired up ("set up the env vars", "add my keys", "wire up Clerk", "the app needs secrets", or slice 0 of a new app) - lists every variable from .env.example with where to get it, asks whether the person wants to handle keys themselves or have the agent wire them, on Full opens each provider's page and makes the key so the person only signs in and pastes, and pushes values to local, test and production without ever showing them in chat.
+description: Use when an app needs API keys, env vars or accounts wired up ("set up the env vars", "add my keys", "wire up Clerk", or slice 0 of a new app).
 ---
 
 # Secrets: wire every key without pasting it into chat

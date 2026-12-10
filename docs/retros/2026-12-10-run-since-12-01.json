@@ -1,0 +1,2039 @@
+{
+  "scope": "run-since-12-01",
+  "from": "2026-12-01T18:24:00.000Z",
+  "to": "2026-12-10T03:48:00.000Z",
+  "read": {
+    "prs": true,
+    "issues": true
+  },
+  "commits": [
+    {
+      "sha": "fdb1f5c1305e95756c05f00c23f8c64ceba5f2de",
+      "at": "2026-12-09T02:54:39+00:00",
+      "subject": "pr-security: answer for every allowed line, in each exfil family (#1666) (#1684)"
+    },
+    {
+      "sha": "caf01007c50545b73a1f66bb593d1eaf939d4683",
+      "at": "2026-12-09T02:04:49+00:00",
+      "subject": "fix(gate): keep the evals TAP file in the run folder; a missing one fails the gate (#1605) (#1694)"
+    },
+    {
+      "sha": "8ce269e2eccf4d77abc3d2ec9e0113415e9ed30e",
+      "at": "2026-12-08T22:44:28+00:00",
+      "subject": "fix(evidence): a finish record added after the evidence doesn't count as a change (#1638) (#1692)"
+    },
+    {
+      "sha": "565ed72e9d1c9f83b2ef9e691d0136dee34ed86d",
+      "at": "2026-12-08T22:23:41+00:00",
+      "subject": "#1748: a profile-only Full asks one yes-or-no question (#1749)"
+    },
+    {
+      "sha": "18ebb4623863a76c3307ead22355cfa2cfa878c0",
+      "at": "2026-12-08T18:32:30+00:00",
+      "subject": "#1739: cite the #1470 verdict on exfil-guarded's allow lines (#1746)"
+    },
+    {
+      "sha": "2ebceaf9fa12abc51a9d66b30b6d3fb03ba6519b",
+      "at": "2026-12-08T15:03:14+00:00",
+      "subject": "1661: a missing capability is a tool problem; a permission check's no gets no retry (#1719)"
+    },
+    {
+      "sha": "63687f3212988f20bcd884c1374bae58dfa2cea4",
+      "at": "2026-12-08T14:27:49+00:00",
+      "subject": "1356: timing tests take a bounded repeat count when the clock reads 0 (#1723)"
+    },
+    {
+      "sha": "26ed6350dfadc6793ee0a1612cd582303037a381",
+      "at": "2026-12-08T08:43:43+00:00",
+      "subject": "Release 0.8.2 (#1716) (#1724)"
+    },
+    {
+      "sha": "1fb632caee3f704b04421ee955f04d4a49de2b0a",
+      "at": "2026-12-08T07:22:42+00:00",
+      "subject": "test(cli): the changelog tests pass on a release commit, and seven 0.8.2 fragments (#1717) (#1720)"
+    },
+    {
+      "sha": "8a3ba44ede9dc67814ddb76912053d00f2e81211",
+      "at": "2026-12-08T05:37:24+00:00",
+      "subject": "Body records prove an issue's or a pull request's text where GraphQL is refused (#1691) (#1707)"
+    },
+    {
+      "sha": "98aa6d866df404b1230b27e669636fa315b0f495",
+      "at": "2026-12-07T13:52:47+00:00",
+      "subject": "fix(coordinate): CHANGELOG.md is a hot spot again, and three more fragment types (#1619) (#1681)"
+    },
+    {
+      "sha": "a7cb2247005ac0e54c4d771abdb21866febf7371",
+      "at": "2026-12-07T10:15:31+00:00",
+      "subject": "/back preflight: npm write paths stay out of checkouts, through the user's own npm launcher (#1196) (#1673)"
+    },
+    {
+      "sha": "55f3d21e60f89c9d7f1a95832ffa0303017735f8",
+      "at": "2026-12-07T09:05:09+00:00",
+      "subject": "test(command-for): pin the refusal of a PATH link inside the checkout (#997) (#1679)"
+    },
+    {
+      "sha": "04639907f2d9f10a99ad02ee72ca46ec23d7502e",
+      "at": "2026-12-07T08:47:27+00:00",
+      "subject": "fix: prove unedited comments over REST when GraphQL is refused (#1597) (#1671)"
+    },
+    {
+      "sha": "e81a980e8f52e1706175fb4cc548a4eaed6fdddb",
+      "at": "2026-12-07T08:30:04+00:00",
+      "subject": "fix(coordinate): a loop's ledger row stands, and a receipt never proves the loop still runs (#1662) (#1672)"
+    },
+    {
+      "sha": "1cbb832b6b139fd0a86405bb5ab59584987d85d3",
+      "at": "2026-12-07T07:19:39+00:00",
+      "subject": "#1636: exfil ci family counts other agents' MCP and settings files, folder-open tasks and folder links (#1660)"
+    },
+    {
+      "sha": "2f7cf1f28884e2cca357b343fdd34272d8f24df6",
+      "at": "2026-12-07T07:01:35+00:00",
+      "subject": "lane-evidence: a renamed media file with a changed blob needs its signature to pass unread (#1623) (#1652)"
+    },
+    {
+      "sha": "cbc5bb26bd88cd81ee1ff9767334cf00ada86d39",
+      "at": "2026-12-07T06:44:58+00:00",
+      "subject": "fix(coordinate): changelog rules hold on the release bump, README and item numbers (#1618) (#1658)"
+    },
+    {
+      "sha": "da5b683cb722ec60e6af98457cbfb2e274411e3f",
+      "at": "2026-12-07T06:27:21+00:00",
+      "subject": "kit-gate tests: quiet-wait tests in their own timing-suite file, and a real-process-table detached --caller test (#1633) (#1649)"
+    },
+    {
+      "sha": "aafd32b99e4aa57d7d9d5f20121bcefb44bdb0d6",
+      "at": "2026-12-07T06:10:53+00:00",
+      "subject": "approval scan: an exception covers only its own clause, and a condition after a ; counts (#1418) (#1655)"
+    },
+    {
+      "sha": "4036feb4a6023934f6c79b2c07f06cb79ca6669e",
+      "at": "2026-12-07T05:37:18+00:00",
+      "subject": "#1630: guarded() reads Worker via property, handed-on loaders, unknown #!, shell dotfiles, HTML routes, HTML-like comments, wrapped blobs (#1650)"
+    },
+    {
+      "sha": "30d038a62a9731a6dfcb093180453f202c641621",
+      "at": "2026-12-07T05:21:33+00:00",
+      "subject": "skills: Full kickoff rows name \"Full automation\", so the merge guard counts them (#1641) (#1654)"
+    },
+    {
+      "sha": "f7b5dfc035beed9984d462aaa30e8bd9d716f11e",
+      "at": "2026-12-07T05:05:22+00:00",
+      "subject": "ledger: add `ledger.mjs list`, and /back's FYI runs it instead of replaying the log (#1620) (#1653)"
+    },
+    {
+      "sha": "79dd5eff175a8bc6b3eb100e9d816156861bc86d",
+      "at": "2026-12-07T03:12:38+00:00",
+      "subject": "coordinate: figures-svg, exfil-hosts-timing and full-row-timing run in the timing suite (#1634) (#1648)"
+    },
+    {
+      "sha": "44d84375cf0ee5ee9550248406e01b77c837ae63",
+      "at": "2026-12-06T14:39:33+00:00",
+      "subject": "coordinate: Full needs the person's own row on main (#1607) (#1642)"
+    },
+    {
+      "sha": "488abddae6cbe542cf829fa301be0926939fa32d",
+      "at": "2026-12-06T12:43:58+00:00",
+      "subject": "#1482: exfil check: the host family (#1639)"
+    },
+    {
+      "sha": "36a07f00f7244a448ccc231bc470946661a0d443",
+      "at": "2026-12-06T10:51:51+00:00",
+      "subject": "coordinate: one instruction for a failing ready issue (#1611) (#1637)"
+    },
+    {
+      "sha": "cbfd6864f4316161c6bf0d2421b6f14414ff4783",
+      "at": "2026-12-06T10:34:14+00:00",
+      "subject": "#1617: run check-notes-attack and the other speed-limited CLI test files in the timing suite, alone (#1631)"
+    },
+    {
+      "sha": "fdd80077f6b732897411d2921d0ca0d2aa7d6a29",
+      "at": "2026-12-06T10:19:35+00:00",
+      "subject": "#1472: exfil check: agent settings files that can define hooks count under ci (#1635)"
+    },
+    {
+      "sha": "65f67d7ff47fa21d3a27fa9c32e7ae0c19a551c4",
+      "at": "2026-12-06T08:47:09+00:00",
+      "subject": "Gate: --caller leaves out the coordinator that started a detached run (#1627) (#1632)"
+    },
+    {
+      "sha": "428be338e4f0eb7e82b01d31f2db695ac60d85c5",
+      "at": "2026-12-06T08:33:38+00:00",
+      "subject": "#1626: exfil check: close the encoded and ci gaps after #1470 (#1629)"
+    },
+    {
+      "sha": "7339d797a4de51e4015edd76d22a9380b648288e",
+      "at": "2026-12-06T06:56:00+00:00",
+      "subject": "#1598: the kit repo's .onrails/.gitignore holds init's bytes, so procs can start (#1628)"
+    },
+    {
+      "sha": "352cd8116315e492cb47cd338b1975861383c565",
+      "at": "2026-12-06T06:24:49+00:00",
+      "subject": "#1470: exfil check: the encoded and ci rule families (#1624)"
+    },
+    {
+      "sha": "df3266fe13eac31a09b26e3fb894181b9a52a827",
+      "at": "2026-12-06T06:10:25+00:00",
+      "subject": "Quiet gate: wait for other loop jobs, re-run new failures alone (#1257) (#1625)"
+    },
+    {
+      "sha": "ac8cd291f0a7f3c554236f90b4a90224d27d82fd",
+      "at": "2026-12-06T04:59:05+00:00",
+      "subject": "Test helpers: each spawn re-checks the fake gh; fakeGh replaces an existing bin/gh (#1492) (#1621)"
+    },
+    {
+      "sha": "0272f5d947356ad9039adad3445c4f219e76784c",
+      "at": "2026-12-06T02:34:19+00:00",
+      "subject": "#1540: a modified media file passes unread only with its leading signature (#1622)"
+    },
+    {
+      "sha": "00af00e6660693bcf06ff77bec663dc5c039a1cf",
+      "at": "2026-12-06T01:07:44+00:00",
+      "subject": "#1431: changelog fragments; the release bump folds them (#1615)"
+    },
+    {
+      "sha": "580bba36e8b0e1d4c25a1145d9521baadde037f3",
+      "at": "2026-12-06T00:53:53+00:00",
+      "subject": "#1417: a named always-stop route for the owner's three #1335 asks; decision 1417-1 (#1612)"
+    },
+    {
+      "sha": "dcef623a6e57dbe9c3d723e9dcaf44bcf811282e",
+      "at": "2026-12-06T00:03:32+00:00",
+      "subject": "#1437: coordinate records and probes every launch; the sweep and /back check the ledger (#1616)"
+    },
+    {
+      "sha": "58c600ea82bd2b5881d464344220995d68aa814e",
+      "at": "2026-12-05T22:38:53+00:00",
+      "subject": "#1522: no status:ready while the decision check fails (#1610)"
+    },
+    {
+      "sha": "589ea4588550f18d6ecfb9e29e49cfe617b3c4a3",
+      "at": "2026-12-05T18:50:24+00:00",
+      "subject": "#1214 red-on-main: list changed Go AC tests as cannot-run (v3) (#1488)"
+    },
+    {
+      "sha": "9e113142a6bfcef125faff56d92f5d5f22a19366",
+      "at": "2026-12-05T17:33:07+00:00",
+      "subject": "exfil: a fixed-rule check fails a new secret read unless the issue allows it (#1481, round 2) (#1585)"
+    },
+    {
+      "sha": "9a4f4b975cd9554dc7a247a70831fbeb524cbc79",
+      "at": "2026-12-05T17:18:12+00:00",
+      "subject": "ledger: check inputs and let a merged pull request close its row (#1535) (#1574)"
+    },
+    {
+      "sha": "ad6053b363575e85611079c9346965fc7044f27e",
+      "at": "2026-12-05T15:18:28+00:00",
+      "subject": "fix: a project chosen as Full is Full from its first commit (#1008) (#1608)"
+    },
+    {
+      "sha": "a2f8865a416fb5915d55a2850ee8b671bb6a8aff",
+      "at": "2026-12-05T14:28:55+00:00",
+      "subject": "#1524: the gate runs evals beside the CLI suite, then timing alone; decision 1508-1 (#1603)"
+    },
+    {
+      "sha": "0bc143c9d2bca6916c2196397f0d93c6eda6cb63",
+      "at": "2026-12-05T09:20:29+00:00",
+      "subject": "#1548: figures sizes are at 14 px text; labels stay inside their own box (#1599)"
+    },
+    {
+      "sha": "bf7b269f8c63e935f5c3a2fe645af4a50b53e8bf",
+      "at": "2026-12-05T09:02:48+00:00",
+      "subject": "#1518: a dash line that is an order is read, not taken as the quote's source (#1594)"
+    },
+    {
+      "sha": "a9988155feb2636ab9fef15ae4ad80b02a0b3df2",
+      "at": "2026-12-05T03:09:35-05:00",
+      "subject": "Release 0.8.1 (#1601) (#1602)"
+    },
+    {
+      "sha": "bf4ec968a1e078bee46d3492b70b30d43a7505e3",
+      "at": "2026-12-05T08:05:14+00:00",
+      "subject": "Command guard: ssh, git clone, GET, httpie and Windows fetch-and-run tools count as fetch sources (#1029) (#1591)"
+    },
+    {
+      "sha": "e4a2fc6bfbf76cbcfa24d0b875869efbc2ce7397",
+      "at": "2026-12-05T07:46:49+00:00",
+      "subject": "docs: CONTRIBUTING.md names the Prettier test run after a pack change (#647) (#1593)"
+    },
+    {
+      "sha": "fe7d12f99d667714c1c978301b726719de08bf7b",
+      "at": "2026-12-05T07:29:01+00:00",
+      "subject": "#1457: resolve settings one key at a time across three layers, and show them (#1586)"
+    },
+    {
+      "sha": "5f0e0b353443be2d753dc38d9bfab5103d03464c",
+      "at": "2026-12-05T07:10:59+00:00",
+      "subject": "#1500: an inline note amid a div's words, or nested in another, is prose (#1590)"
+    },
+    {
+      "sha": "17c6ab4cc875f0ee2e12e372daf65e2a8477e10b",
+      "at": "2026-12-04T06:08:53-05:00",
+      "subject": "Process registry: accept init's ignore file when git itself wrote it with CRLF (#1025) (#1576)"
+    },
+    {
+      "sha": "475809634869d1ba03026f04c7a532276c056bd3",
+      "at": "2026-12-04T05:31:03-05:00",
+      "subject": "#1352: research names a non-string location's type; tests pin the moved exports and a symlinked FIFO (#1476)"
+    },
+    {
+      "sha": "3817723f007c25da30ef1189aa5a3794c98bd7f3",
+      "at": "2026-12-04T05:10:10-05:00",
+      "subject": "#1336: the approval scan catches mid-sentence asks and waits on the person (#1587)"
+    },
+    {
+      "sha": "ce64b95d0efbd672de5102a03622f0dadefd3aca",
+      "at": "2026-12-04T04:12:14-05:00",
+      "subject": "#1267: /new, one front door for a fix, a change or a feature (#1577)"
+    },
+    {
+      "sha": "95edb42b5a45ab258e461253ed68ae50cbb7effb",
+      "at": "2026-12-04T03:52:09-05:00",
+      "subject": "pr-rules: added media passes unread only with its own leading signature (#1511) (#1565)"
+    }
+  ],
+  "behind": 0,
+  "recordsNotLanded": 137,
+  "warnings": [
+    "warning: merges in window with zero reviews"
+  ],
+  "pulls": {
+    "merged": [
+      {
+        "number": 1749,
+        "title": "",
+        "openedAt": "2026-12-08T19:05:49Z",
+        "mergedAt": "2026-12-08T22:23:42Z",
+        "lines": null,
+        "hours": 3.3
+      },
+      {
+        "number": 1746,
+        "title": "",
+        "openedAt": "2026-12-08T17:03:47Z",
+        "mergedAt": "2026-12-08T18:32:31Z",
+        "lines": null,
+        "hours": 1.5
+      },
+      {
+        "number": 1724,
+        "title": "",
+        "openedAt": "2026-12-08T07:39:29Z",
+        "mergedAt": "2026-12-08T08:43:43Z",
+        "lines": null,
+        "hours": 1.1
+      },
+      {
+        "number": 1723,
+        "title": "",
+        "openedAt": "2026-12-08T07:08:20Z",
+        "mergedAt": "2026-12-08T14:27:49Z",
+        "lines": null,
+        "hours": 7.3
+      },
+      {
+        "number": 1720,
+        "title": "",
+        "openedAt": "2026-12-08T05:46:29Z",
+        "mergedAt": "2026-12-08T07:22:42Z",
+        "lines": null,
+        "hours": 1.6
+      },
+      {
+        "number": 1719,
+        "title": "",
+        "openedAt": "2026-12-08T05:24:21Z",
+        "mergedAt": "2026-12-08T15:03:15Z",
+        "lines": null,
+        "hours": 9.6
+      },
+      {
+        "number": 1707,
+        "title": "",
+        "openedAt": "2026-12-07T15:19:38Z",
+        "mergedAt": "2026-12-08T05:37:25Z",
+        "lines": null,
+        "hours": 14.3
+      },
+      {
+        "number": 1694,
+        "title": "",
+        "openedAt": "2026-12-07T09:32:15Z",
+        "mergedAt": "2026-12-09T02:04:50Z",
+        "lines": null,
+        "hours": 40.5
+      },
+      {
+        "number": 1692,
+        "title": "",
+        "openedAt": "2026-12-07T09:04:37Z",
+        "mergedAt": "2026-12-08T22:44:28Z",
+        "lines": null,
+        "hours": 37.7
+      },
+      {
+        "number": 1684,
+        "title": "",
+        "openedAt": "2026-12-07T08:01:12Z",
+        "mergedAt": "2026-12-09T02:54:40Z",
+        "lines": null,
+        "hours": 42.9
+      },
+      {
+        "number": 1681,
+        "title": "",
+        "openedAt": "2026-12-07T07:13:46Z",
+        "mergedAt": "2026-12-07T13:52:47Z",
+        "lines": null,
+        "hours": 6.7
+      },
+      {
+        "number": 1679,
+        "title": "",
+        "openedAt": "2026-12-07T06:53:55Z",
+        "mergedAt": "2026-12-07T09:05:10Z",
+        "lines": null,
+        "hours": 2.2
+      },
+      {
+        "number": 1673,
+        "title": "",
+        "openedAt": "2026-12-07T06:49:33Z",
+        "mergedAt": "2026-12-07T10:15:32Z",
+        "lines": null,
+        "hours": 3.4
+      },
+      {
+        "number": 1672,
+        "title": "",
+        "openedAt": "2026-12-07T06:49:27Z",
+        "mergedAt": "2026-12-07T08:30:04Z",
+        "lines": null,
+        "hours": 1.7
+      },
+      {
+        "number": 1671,
+        "title": "",
+        "openedAt": "2026-12-07T06:45:30Z",
+        "mergedAt": "2026-12-07T08:47:28Z",
+        "lines": null,
+        "hours": 2
+      },
+      {
+        "number": 1660,
+        "title": "",
+        "openedAt": "2026-12-07T05:44:49Z",
+        "mergedAt": "2026-12-07T07:19:40Z",
+        "lines": null,
+        "hours": 1.6
+      },
+      {
+        "number": 1658,
+        "title": "",
+        "openedAt": "2026-12-07T05:14:30Z",
+        "mergedAt": "2026-12-07T06:44:59Z",
+        "lines": null,
+        "hours": 1.5
+      },
+      {
+        "number": 1655,
+        "title": "",
+        "openedAt": "2026-12-07T04:25:21Z",
+        "mergedAt": "2026-12-07T06:10:54Z",
+        "lines": null,
+        "hours": 1.8
+      },
+      {
+        "number": 1654,
+        "title": "",
+        "openedAt": "2026-12-07T04:18:34Z",
+        "mergedAt": "2026-12-07T05:21:33Z",
+        "lines": null,
+        "hours": 1
+      },
+      {
+        "number": 1653,
+        "title": "",
+        "openedAt": "2026-12-07T04:13:39Z",
+        "mergedAt": "2026-12-07T05:05:23Z",
+        "lines": null,
+        "hours": 0.9
+      },
+      {
+        "number": 1652,
+        "title": "",
+        "openedAt": "2026-12-07T04:11:41Z",
+        "mergedAt": "2026-12-07T07:01:36Z",
+        "lines": null,
+        "hours": 2.8
+      },
+      {
+        "number": 1650,
+        "title": "",
+        "openedAt": "2026-12-07T03:34:04Z",
+        "mergedAt": "2026-12-07T05:37:19Z",
+        "lines": null,
+        "hours": 2.1
+      },
+      {
+        "number": 1649,
+        "title": "",
+        "openedAt": "2026-12-07T03:08:27Z",
+        "mergedAt": "2026-12-07T06:27:21Z",
+        "lines": null,
+        "hours": 3.3
+      },
+      {
+        "number": 1648,
+        "title": "",
+        "openedAt": "2026-12-07T01:45:41Z",
+        "mergedAt": "2026-12-07T03:12:39Z",
+        "lines": null,
+        "hours": 1.4
+      },
+      {
+        "number": 1642,
+        "title": "",
+        "openedAt": "2026-12-06T12:16:36Z",
+        "mergedAt": "2026-12-06T14:39:34Z",
+        "lines": null,
+        "hours": 2.4
+      },
+      {
+        "number": 1639,
+        "title": "",
+        "openedAt": "2026-12-06T11:04:24Z",
+        "mergedAt": "2026-12-06T12:43:59Z",
+        "lines": null,
+        "hours": 1.7
+      },
+      {
+        "number": 1637,
+        "title": "",
+        "openedAt": "2026-12-06T09:45:46Z",
+        "mergedAt": "2026-12-06T10:51:51Z",
+        "lines": null,
+        "hours": 1.1
+      },
+      {
+        "number": 1635,
+        "title": "",
+        "openedAt": "2026-12-06T09:07:46Z",
+        "mergedAt": "2026-12-06T10:19:36Z",
+        "lines": null,
+        "hours": 1.2
+      },
+      {
+        "number": 1632,
+        "title": "",
+        "openedAt": "2026-12-06T07:49:00Z",
+        "mergedAt": "2026-12-06T08:47:09Z",
+        "lines": null,
+        "hours": 1
+      },
+      {
+        "number": 1631,
+        "title": "",
+        "openedAt": "2026-12-06T07:20:13Z",
+        "mergedAt": "2026-12-06T10:34:14Z",
+        "lines": null,
+        "hours": 3.2
+      },
+      {
+        "number": 1629,
+        "title": "",
+        "openedAt": "2026-12-06T07:03:45Z",
+        "mergedAt": "2026-12-06T08:33:39Z",
+        "lines": null,
+        "hours": 1.5
+      },
+      {
+        "number": 1628,
+        "title": "",
+        "openedAt": "2026-12-06T05:35:02Z",
+        "mergedAt": "2026-12-06T06:56:01Z",
+        "lines": null,
+        "hours": 1.3
+      },
+      {
+        "number": 1625,
+        "title": "",
+        "openedAt": "2026-12-06T01:56:18Z",
+        "mergedAt": "2026-12-06T06:10:25Z",
+        "lines": null,
+        "hours": 4.2
+      },
+      {
+        "number": 1624,
+        "title": "",
+        "openedAt": "2026-12-06T01:47:37Z",
+        "mergedAt": "2026-12-06T06:24:50Z",
+        "lines": null,
+        "hours": 4.6
+      },
+      {
+        "number": 1622,
+        "title": "",
+        "openedAt": "2026-12-06T00:14:34Z",
+        "mergedAt": "2026-12-06T02:34:20Z",
+        "lines": null,
+        "hours": 2.3
+      },
+      {
+        "number": 1621,
+        "title": "",
+        "openedAt": "2026-12-05T23:39:49Z",
+        "mergedAt": "2026-12-06T04:59:05Z",
+        "lines": null,
+        "hours": 5.3
+      },
+      {
+        "number": 1616,
+        "title": "",
+        "openedAt": "2026-12-05T22:56:27Z",
+        "mergedAt": "2026-12-06T00:03:33Z",
+        "lines": null,
+        "hours": 1.1
+      },
+      {
+        "number": 1615,
+        "title": "",
+        "openedAt": "2026-12-05T22:41:08Z",
+        "mergedAt": "2026-12-06T01:07:45Z",
+        "lines": null,
+        "hours": 2.4
+      },
+      {
+        "number": 1612,
+        "title": "",
+        "openedAt": "2026-12-05T22:21:57Z",
+        "mergedAt": "2026-12-06T00:53:53Z",
+        "lines": null,
+        "hours": 2.5
+      },
+      {
+        "number": 1610,
+        "title": "",
+        "openedAt": "2026-12-05T21:31:22Z",
+        "mergedAt": "2026-12-05T22:38:54Z",
+        "lines": null,
+        "hours": 1.1
+      },
+      {
+        "number": 1608,
+        "title": "",
+        "openedAt": "2026-12-05T14:30:01Z",
+        "mergedAt": "2026-12-05T15:18:29Z",
+        "lines": null,
+        "hours": 0.8
+      },
+      {
+        "number": 1603,
+        "title": "",
+        "openedAt": "2026-12-05T10:40:43Z",
+        "mergedAt": "2026-12-05T14:28:56Z",
+        "lines": null,
+        "hours": 3.8
+      },
+      {
+        "number": 1602,
+        "title": "",
+        "openedAt": "2026-12-05T07:56:58Z",
+        "mergedAt": "2026-12-05T08:09:36Z",
+        "lines": null,
+        "hours": 0.2
+      },
+      {
+        "number": 1599,
+        "title": "",
+        "openedAt": "2026-12-05T07:38:06Z",
+        "mergedAt": "2026-12-05T09:20:30Z",
+        "lines": null,
+        "hours": 1.7
+      },
+      {
+        "number": 1594,
+        "title": "",
+        "openedAt": "2026-12-04T23:01:40Z",
+        "mergedAt": "2026-12-05T09:02:49Z",
+        "lines": null,
+        "hours": 10
+      },
+      {
+        "number": 1593,
+        "title": "",
+        "openedAt": "2026-12-04T11:31:18Z",
+        "mergedAt": "2026-12-05T07:46:50Z",
+        "lines": null,
+        "hours": 20.3
+      },
+      {
+        "number": 1591,
+        "title": "",
+        "openedAt": "2026-12-04T11:13:49Z",
+        "mergedAt": "2026-12-05T08:05:15Z",
+        "lines": null,
+        "hours": 20.9
+      },
+      {
+        "number": 1590,
+        "title": "",
+        "openedAt": "2026-12-04T10:46:19Z",
+        "mergedAt": "2026-12-05T07:11:00Z",
+        "lines": null,
+        "hours": 20.4
+      },
+      {
+        "number": 1587,
+        "title": "",
+        "openedAt": "2026-12-04T09:24:43Z",
+        "mergedAt": "2026-12-04T10:10:11Z",
+        "lines": null,
+        "hours": 0.8
+      },
+      {
+        "number": 1586,
+        "title": "",
+        "openedAt": "2026-12-04T09:22:45Z",
+        "mergedAt": "2026-12-05T07:29:02Z",
+        "lines": null,
+        "hours": 22.1
+      },
+      {
+        "number": 1585,
+        "title": "",
+        "openedAt": "2026-12-03T19:34:33Z",
+        "mergedAt": "2026-12-05T17:33:07Z",
+        "lines": null,
+        "hours": 46
+      },
+      {
+        "number": 1577,
+        "title": "",
+        "openedAt": "2026-12-03T11:45:59Z",
+        "mergedAt": "2026-12-04T09:12:15Z",
+        "lines": null,
+        "hours": 21.4
+      },
+      {
+        "number": 1576,
+        "title": "",
+        "openedAt": "2026-12-03T11:24:54Z",
+        "mergedAt": "2026-12-04T11:08:55Z",
+        "lines": null,
+        "hours": 23.7
+      },
+      {
+        "number": 1574,
+        "title": "",
+        "openedAt": "2026-12-03T11:10:25Z",
+        "mergedAt": "2026-12-05T17:18:13Z",
+        "lines": null,
+        "hours": 54.1
+      },
+      {
+        "number": 1573,
+        "title": "",
+        "openedAt": "2026-12-03T10:57:30Z",
+        "mergedAt": "2026-12-03T11:37:14Z",
+        "lines": null,
+        "hours": 0.7
+      },
+      {
+        "number": 1569,
+        "title": "",
+        "openedAt": "2026-12-03T10:34:02Z",
+        "mergedAt": "2026-12-03T11:09:32Z",
+        "lines": null,
+        "hours": 0.6
+      },
+      {
+        "number": 1568,
+        "title": "",
+        "openedAt": "2026-12-03T10:10:58Z",
+        "mergedAt": "2026-12-03T11:51:17Z",
+        "lines": null,
+        "hours": 1.7
+      },
+      {
+        "number": 1567,
+        "title": "",
+        "openedAt": "2026-12-03T10:10:41Z",
+        "mergedAt": "2026-12-03T11:23:15Z",
+        "lines": null,
+        "hours": 1.2
+      },
+      {
+        "number": 1565,
+        "title": "",
+        "openedAt": "2026-12-03T09:47:55Z",
+        "mergedAt": "2026-12-04T08:52:10Z",
+        "lines": null,
+        "hours": 23.1
+      },
+      {
+        "number": 1564,
+        "title": "",
+        "openedAt": "2026-12-03T09:38:20Z",
+        "mergedAt": "2026-12-03T10:00:06Z",
+        "lines": null,
+        "hours": 0.4
+      },
+      {
+        "number": 1537,
+        "title": "",
+        "openedAt": "2026-12-03T06:51:36Z",
+        "mergedAt": "2026-12-03T07:46:39Z",
+        "lines": null,
+        "hours": 0.9
+      },
+      {
+        "number": 1534,
+        "title": "",
+        "openedAt": "2026-12-03T06:42:13Z",
+        "mergedAt": "2026-12-03T10:15:11Z",
+        "lines": null,
+        "hours": 3.5
+      },
+      {
+        "number": 1533,
+        "title": "",
+        "openedAt": "2026-12-03T06:40:29Z",
+        "mergedAt": "2026-12-03T08:43:04Z",
+        "lines": null,
+        "hours": 2
+      },
+      {
+        "number": 1532,
+        "title": "",
+        "openedAt": "2026-12-03T06:40:22Z",
+        "mergedAt": "2026-12-03T10:42:24Z",
+        "lines": null,
+        "hours": 4
+      },
+      {
+        "number": 1530,
+        "title": "",
+        "openedAt": "2026-12-03T06:32:20Z",
+        "mergedAt": "2026-12-03T08:29:32Z",
+        "lines": null,
+        "hours": 2
+      },
+      {
+        "number": 1527,
+        "title": "",
+        "openedAt": "2026-12-03T06:12:12Z",
+        "mergedAt": "2026-12-03T06:47:16Z",
+        "lines": null,
+        "hours": 0.6
+      },
+      {
+        "number": 1517,
+        "title": "",
+        "openedAt": "2026-12-03T05:43:47Z",
+        "mergedAt": "2026-12-03T08:01:14Z",
+        "lines": null,
+        "hours": 2.3
+      },
+      {
+        "number": 1516,
+        "title": "",
+        "openedAt": "2026-12-03T05:43:00Z",
+        "mergedAt": "2026-12-03T09:27:58Z",
+        "lines": null,
+        "hours": 3.7
+      },
+      {
+        "number": 1515,
+        "title": "",
+        "openedAt": "2026-12-03T05:40:50Z",
+        "mergedAt": "2026-12-03T09:00:12Z",
+        "lines": null,
+        "hours": 3.3
+      },
+      {
+        "number": 1501,
+        "title": "",
+        "openedAt": "2026-12-03T05:29:50Z",
+        "mergedAt": "2026-12-03T07:32:47Z",
+        "lines": null,
+        "hours": 2
+      },
+      {
+        "number": 1496,
+        "title": "",
+        "openedAt": "2026-12-03T05:15:00Z",
+        "mergedAt": "2026-12-03T06:21:25Z",
+        "lines": null,
+        "hours": 1.1
+      },
+      {
+        "number": 1495,
+        "title": "",
+        "openedAt": "2026-12-03T05:09:52Z",
+        "mergedAt": "2026-12-03T06:08:38Z",
+        "lines": null,
+        "hours": 1
+      },
+      {
+        "number": 1489,
+        "title": "",
+        "openedAt": "2026-12-03T04:32:56Z",
+        "mergedAt": "2026-12-03T05:55:34Z",
+        "lines": null,
+        "hours": 1.4
+      },
+      {
+        "number": 1488,
+        "title": "",
+        "openedAt": "2026-12-03T04:29:04Z",
+        "mergedAt": "2026-12-05T18:50:25Z",
+        "lines": null,
+        "hours": 62.4
+      },
+      {
+        "number": 1487,
+        "title": "",
+        "openedAt": "2026-12-03T04:27:56Z",
+        "mergedAt": "2026-12-03T09:41:44Z",
+        "lines": null,
+        "hours": 5.2
+      },
+      {
+        "number": 1483,
+        "title": "",
+        "openedAt": "2026-12-03T04:19:51Z",
+        "mergedAt": "2026-12-03T08:15:17Z",
+        "lines": null,
+        "hours": 3.9
+      },
+      {
+        "number": 1477,
+        "title": "",
+        "openedAt": "2026-12-03T04:13:14Z",
+        "mergedAt": "2026-12-03T05:28:58Z",
+        "lines": null,
+        "hours": 1.3
+      },
+      {
+        "number": 1476,
+        "title": "",
+        "openedAt": "2026-12-03T04:10:51Z",
+        "mergedAt": "2026-12-04T10:31:04Z",
+        "lines": null,
+        "hours": 30.3
+      },
+      {
+        "number": 1469,
+        "title": "",
+        "openedAt": "2026-12-03T03:54:02Z",
+        "mergedAt": "2026-12-03T04:48:41Z",
+        "lines": null,
+        "hours": 0.9
+      },
+      {
+        "number": 1467,
+        "title": "",
+        "openedAt": "2026-12-03T03:17:57Z",
+        "mergedAt": "2026-12-03T05:02:33Z",
+        "lines": null,
+        "hours": 1.7
+      },
+      {
+        "number": 1466,
+        "title": "",
+        "openedAt": "2026-12-03T03:15:05Z",
+        "mergedAt": "2026-12-03T05:41:55Z",
+        "lines": null,
+        "hours": 2.4
+      },
+      {
+        "number": 1453,
+        "title": "",
+        "openedAt": "2026-12-03T02:43:22Z",
+        "mergedAt": "2026-12-03T04:22:45Z",
+        "lines": null,
+        "hours": 1.7
+      },
+      {
+        "number": 1443,
+        "title": "",
+        "openedAt": "2026-12-03T01:56:29Z",
+        "mergedAt": "2026-12-03T05:15:45Z",
+        "lines": null,
+        "hours": 3.3
+      },
+      {
+        "number": 1442,
+        "title": "",
+        "openedAt": "2026-12-03T01:50:11Z",
+        "mergedAt": "2026-12-03T04:35:53Z",
+        "lines": null,
+        "hours": 2.8
+      },
+      {
+        "number": 1440,
+        "title": "",
+        "openedAt": "2026-12-03T01:36:37Z",
+        "mergedAt": "2026-12-03T02:18:56Z",
+        "lines": null,
+        "hours": 0.7
+      },
+      {
+        "number": 1421,
+        "title": "",
+        "openedAt": "2026-12-03T00:23:38Z",
+        "mergedAt": "2026-12-03T03:33:43Z",
+        "lines": null,
+        "hours": 3.2
+      },
+      {
+        "number": 1420,
+        "title": "",
+        "openedAt": "2026-12-03T00:03:23Z",
+        "mergedAt": "2026-12-03T02:39:58Z",
+        "lines": null,
+        "hours": 2.6
+      },
+      {
+        "number": 1412,
+        "title": "",
+        "openedAt": "2026-12-02T23:22:09Z",
+        "mergedAt": "2026-12-02T23:40:26Z",
+        "lines": null,
+        "hours": 0.3
+      },
+      {
+        "number": 1410,
+        "title": "",
+        "openedAt": "2026-12-02T23:16:02Z",
+        "mergedAt": "2026-12-03T03:16:15Z",
+        "lines": null,
+        "hours": 4
+      },
+      {
+        "number": 1403,
+        "title": "",
+        "openedAt": "2026-12-02T23:04:55Z",
+        "mergedAt": "2026-12-03T09:14:18Z",
+        "lines": null,
+        "hours": 10.2
+      },
+      {
+        "number": 1402,
+        "title": "",
+        "openedAt": "2026-12-02T22:50:25Z",
+        "mergedAt": "2026-12-03T10:55:55Z",
+        "lines": null,
+        "hours": 12.1
+      },
+      {
+        "number": 1401,
+        "title": "",
+        "openedAt": "2026-12-02T22:41:35Z",
+        "mergedAt": "2026-12-03T10:28:35Z",
+        "lines": null,
+        "hours": 11.8
+      },
+      {
+        "number": 1400,
+        "title": "",
+        "openedAt": "2026-12-02T22:40:43Z",
+        "mergedAt": "2026-12-03T01:54:04Z",
+        "lines": null,
+        "hours": 3.2
+      },
+      {
+        "number": 1399,
+        "title": "",
+        "openedAt": "2026-12-02T22:30:58Z",
+        "mergedAt": "2026-12-03T01:28:40Z",
+        "lines": null,
+        "hours": 3
+      },
+      {
+        "number": 1397,
+        "title": "",
+        "openedAt": "2026-12-02T22:26:15Z",
+        "mergedAt": "2026-12-03T00:28:21Z",
+        "lines": null,
+        "hours": 2
+      },
+      {
+        "number": 1392,
+        "title": "",
+        "openedAt": "2026-12-02T21:09:31Z",
+        "mergedAt": "2026-12-03T01:41:23Z",
+        "lines": null,
+        "hours": 4.5
+      },
+      {
+        "number": 1389,
+        "title": "",
+        "openedAt": "2026-12-02T20:29:28Z",
+        "mergedAt": "2026-12-02T22:58:49Z",
+        "lines": null,
+        "hours": 2.5
+      },
+      {
+        "number": 1387,
+        "title": "",
+        "openedAt": "2026-12-02T20:19:53Z",
+        "mergedAt": "2026-12-02T22:34:40Z",
+        "lines": null,
+        "hours": 2.2
+      },
+      {
+        "number": 1376,
+        "title": "",
+        "openedAt": "2026-12-02T18:40:05Z",
+        "mergedAt": "2026-12-02T19:18:13Z",
+        "lines": null,
+        "hours": 0.6
+      },
+      {
+        "number": 1374,
+        "title": "",
+        "openedAt": "2026-12-02T18:21:32Z",
+        "mergedAt": "2026-12-02T22:46:47Z",
+        "lines": null,
+        "hours": 4.4
+      },
+      {
+        "number": 1373,
+        "title": "",
+        "openedAt": "2026-12-02T18:19:06Z",
+        "mergedAt": "2026-12-02T22:02:33Z",
+        "lines": null,
+        "hours": 3.7
+      },
+      {
+        "number": 1372,
+        "title": "",
+        "openedAt": "2026-12-02T18:10:53Z",
+        "mergedAt": "2026-12-02T19:58:37Z",
+        "lines": null,
+        "hours": 1.8
+      },
+      {
+        "number": 1369,
+        "title": "",
+        "openedAt": "2026-12-02T17:51:40Z",
+        "mergedAt": "2026-12-02T21:29:45Z",
+        "lines": null,
+        "hours": 3.6
+      },
+      {
+        "number": 1368,
+        "title": "",
+        "openedAt": "2026-12-02T17:27:07Z",
+        "mergedAt": "2026-12-02T17:59:41Z",
+        "lines": null,
+        "hours": 0.5
+      },
+      {
+        "number": 1366,
+        "title": "",
+        "openedAt": "2026-12-02T16:34:40Z",
+        "mergedAt": "2026-12-02T17:26:45Z",
+        "lines": null,
+        "hours": 0.9
+      },
+      {
+        "number": 1361,
+        "title": "",
+        "openedAt": "2026-12-02T16:12:00Z",
+        "mergedAt": "2026-12-02T16:38:20Z",
+        "lines": null,
+        "hours": 0.4
+      },
+      {
+        "number": 1358,
+        "title": "",
+        "openedAt": "2026-12-02T16:00:22Z",
+        "mergedAt": "2026-12-02T16:50:07Z",
+        "lines": null,
+        "hours": 0.8
+      },
+      {
+        "number": 1357,
+        "title": "",
+        "openedAt": "2026-12-02T15:58:45Z",
+        "mergedAt": "2026-12-02T16:16:01Z",
+        "lines": null,
+        "hours": 0.3
+      },
+      {
+        "number": 1343,
+        "title": "",
+        "openedAt": "2026-12-02T15:40:52Z",
+        "mergedAt": "2026-12-02T15:57:42Z",
+        "lines": null,
+        "hours": 0.3
+      },
+      {
+        "number": 1341,
+        "title": "",
+        "openedAt": "2026-12-02T15:29:56Z",
+        "mergedAt": "2026-12-02T17:02:11Z",
+        "lines": null,
+        "hours": 1.5
+      },
+      {
+        "number": 1339,
+        "title": "",
+        "openedAt": "2026-12-02T15:18:21Z",
+        "mergedAt": "2026-12-02T15:42:57Z",
+        "lines": null,
+        "hours": 0.4
+      },
+      {
+        "number": 1337,
+        "title": "",
+        "openedAt": "2026-12-02T14:42:30Z",
+        "mergedAt": "2026-12-02T15:18:48Z",
+        "lines": null,
+        "hours": 0.6
+      },
+      {
+        "number": 1334,
+        "title": "",
+        "openedAt": "2026-12-02T14:35:03Z",
+        "mergedAt": "2026-12-02T17:48:02Z",
+        "lines": null,
+        "hours": 3.2
+      },
+      {
+        "number": 1331,
+        "title": "",
+        "openedAt": "2026-12-02T14:26:24Z",
+        "mergedAt": "2026-12-02T15:06:42Z",
+        "lines": null,
+        "hours": 0.7
+      },
+      {
+        "number": 1328,
+        "title": "",
+        "openedAt": "2026-12-02T14:22:48Z",
+        "mergedAt": "2026-12-02T14:39:21Z",
+        "lines": null,
+        "hours": 0.3
+      },
+      {
+        "number": 1327,
+        "title": "",
+        "openedAt": "2026-12-02T14:21:44Z",
+        "mergedAt": "2026-12-02T15:30:01Z",
+        "lines": null,
+        "hours": 1.1
+      },
+      {
+        "number": 1320,
+        "title": "",
+        "openedAt": "2026-12-02T13:53:19Z",
+        "mergedAt": "2026-12-02T14:06:01Z",
+        "lines": null,
+        "hours": 0.2
+      },
+      {
+        "number": 1317,
+        "title": "",
+        "openedAt": "2026-12-02T12:59:55Z",
+        "mergedAt": "2026-12-02T14:18:43Z",
+        "lines": null,
+        "hours": 1.3
+      },
+      {
+        "number": 1316,
+        "title": "",
+        "openedAt": "2026-12-02T12:42:39Z",
+        "mergedAt": "2026-12-02T17:14:09Z",
+        "lines": null,
+        "hours": 4.5
+      },
+      {
+        "number": 1305,
+        "title": "",
+        "openedAt": "2026-12-02T11:40:09Z",
+        "mergedAt": "2026-12-02T12:25:58Z",
+        "lines": null,
+        "hours": 0.8
+      },
+      {
+        "number": 1300,
+        "title": "",
+        "openedAt": "2026-12-02T09:42:04Z",
+        "mergedAt": "2026-12-02T10:15:03Z",
+        "lines": null,
+        "hours": 0.5
+      },
+      {
+        "number": 1290,
+        "title": "",
+        "openedAt": "2026-12-02T09:00:37Z",
+        "mergedAt": "2026-12-02T09:47:29Z",
+        "lines": null,
+        "hours": 0.8
+      },
+      {
+        "number": 1287,
+        "title": "",
+        "openedAt": "2026-12-02T08:45:40Z",
+        "mergedAt": "2026-12-02T09:18:36Z",
+        "lines": null,
+        "hours": 0.5
+      },
+      {
+        "number": 1274,
+        "title": "",
+        "openedAt": "2026-12-02T08:27:55Z",
+        "mergedAt": "2026-12-02T10:21:12Z",
+        "lines": null,
+        "hours": 1.9
+      },
+      {
+        "number": 1247,
+        "title": "",
+        "openedAt": "2026-12-02T05:11:03Z",
+        "mergedAt": "2026-12-02T06:03:42Z",
+        "lines": null,
+        "hours": 0.9
+      },
+      {
+        "number": 1244,
+        "title": "",
+        "openedAt": "2026-12-02T04:52:51Z",
+        "mergedAt": "2026-12-02T06:50:19Z",
+        "lines": null,
+        "hours": 2
+      },
+      {
+        "number": 1237,
+        "title": "",
+        "openedAt": "2026-12-02T04:02:31Z",
+        "mergedAt": "2026-12-02T06:26:56Z",
+        "lines": null,
+        "hours": 2.4
+      },
+      {
+        "number": 1225,
+        "title": "",
+        "openedAt": "2026-12-02T00:24:48Z",
+        "mergedAt": "2026-12-02T04:41:07Z",
+        "lines": null,
+        "hours": 4.3
+      },
+      {
+        "number": 1218,
+        "title": "",
+        "openedAt": "2026-12-01T20:15:58Z",
+        "mergedAt": "2026-12-02T00:26:38Z",
+        "lines": null,
+        "hours": 4.2
+      },
+      {
+        "number": 1212,
+        "title": "",
+        "openedAt": "2026-12-01T19:58:04Z",
+        "mergedAt": "2026-12-02T00:13:01Z",
+        "lines": null,
+        "hours": 4.2
+      },
+      {
+        "number": 1203,
+        "title": "",
+        "openedAt": "2026-12-01T19:19:16Z",
+        "mergedAt": "2026-12-01T19:57:23Z",
+        "lines": null,
+        "hours": 0.6
+      },
+      {
+        "number": 1199,
+        "title": "",
+        "openedAt": "2026-12-01T19:15:26Z",
+        "mergedAt": "2026-12-01T19:57:09Z",
+        "lines": null,
+        "hours": 0.7
+      },
+      {
+        "number": 1193,
+        "title": "",
+        "openedAt": "2026-12-01T19:06:29Z",
+        "mergedAt": "2026-12-01T19:26:19Z",
+        "lines": null,
+        "hours": 0.3
+      },
+      {
+        "number": 1190,
+        "title": "",
+        "openedAt": "2026-12-01T18:49:29Z",
+        "mergedAt": "2026-12-01T19:15:07Z",
+        "lines": null,
+        "hours": 0.4
+      },
+      {
+        "number": 1185,
+        "title": "",
+        "openedAt": "2026-12-01T18:34:42Z",
+        "mergedAt": "2026-12-01T18:41:32Z",
+        "lines": null,
+        "hours": 0.1
+      },
+      {
+        "number": 1179,
+        "title": "",
+        "openedAt": "2026-12-01T18:29:52Z",
+        "mergedAt": "2026-12-01T18:57:54Z",
+        "lines": null,
+        "hours": 0.5
+      },
+      {
+        "number": 1171,
+        "title": "",
+        "openedAt": "2026-12-01T17:26:41Z",
+        "mergedAt": "2026-12-01T18:31:02Z",
+        "lines": null,
+        "hours": 1.1
+      }
+    ],
+    "medianHours": 2,
+    "opened": [
+      {
+        "number": 1771,
+        "title": "",
+        "openedAt": "2026-12-09T20:59:34Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1766,
+        "title": "",
+        "openedAt": "2026-12-09T02:43:12Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1730,
+        "title": "",
+        "openedAt": "2026-12-08T13:04:29Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1693,
+        "title": "",
+        "openedAt": "2026-12-07T09:20:26Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1687,
+        "title": "",
+        "openedAt": "2026-12-07T08:24:01Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1686,
+        "title": "",
+        "openedAt": "2026-12-07T08:22:47Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1682,
+        "title": "",
+        "openedAt": "2026-12-07T07:43:52Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1589,
+        "title": "",
+        "openedAt": "2026-12-04T10:33:54Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1578,
+        "title": "",
+        "openedAt": "2026-12-03T11:54:27Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1570,
+        "title": "",
+        "openedAt": "2026-12-03T10:42:38Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1499,
+        "title": "",
+        "openedAt": "2026-12-03T05:20:11Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1386,
+        "title": "",
+        "openedAt": "2026-12-02T20:19:15Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1360,
+        "title": "",
+        "openedAt": "2026-12-02T16:04:54Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1347,
+        "title": "",
+        "openedAt": "2026-12-02T15:43:21Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1301,
+        "title": "",
+        "openedAt": "2026-12-02T10:28:18Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1268,
+        "title": "",
+        "openedAt": "2026-12-02T07:51:49Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1264,
+        "title": "",
+        "openedAt": "2026-12-02T07:13:03Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1261,
+        "title": "",
+        "openedAt": "2026-12-02T06:56:04Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1250,
+        "title": "",
+        "openedAt": "2026-12-02T05:19:42Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1249,
+        "title": "",
+        "openedAt": "2026-12-02T05:19:40Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1248,
+        "title": "",
+        "openedAt": "2026-12-02T05:12:08Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1243,
+        "title": "",
+        "openedAt": "2026-12-02T04:48:18Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1239,
+        "title": "",
+        "openedAt": "2026-12-02T04:13:18Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1229,
+        "title": "",
+        "openedAt": "2026-12-02T03:26:04Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1226,
+        "title": "",
+        "openedAt": "2026-12-02T00:29:40Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1224,
+        "title": "",
+        "openedAt": "2026-12-02T00:14:19Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1222,
+        "title": "",
+        "openedAt": "2026-12-02T00:10:22Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1219,
+        "title": "",
+        "openedAt": "2026-12-01T20:16:00Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1211,
+        "title": "",
+        "openedAt": "2026-12-01T19:55:17Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1210,
+        "title": "",
+        "openedAt": "2026-12-01T19:44:14Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1205,
+        "title": "",
+        "openedAt": "2026-12-01T19:25:08Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1204,
+        "title": "",
+        "openedAt": "2026-12-01T19:21:51Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1194,
+        "title": "",
+        "openedAt": "2026-12-01T19:07:24Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1180,
+        "title": "",
+        "openedAt": "2026-12-01T18:31:57Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      }
+    ],
+    "closedUnmerged": [
+      {
+        "number": 1589,
+        "title": "",
+        "openedAt": "2026-12-04T10:33:54Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1578,
+        "title": "",
+        "openedAt": "2026-12-03T11:54:27Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1570,
+        "title": "",
+        "openedAt": "2026-12-03T10:42:38Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1386,
+        "title": "",
+        "openedAt": "2026-12-02T20:19:15Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1360,
+        "title": "",
+        "openedAt": "2026-12-02T16:04:54Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1347,
+        "title": "",
+        "openedAt": "2026-12-02T15:43:21Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1301,
+        "title": "",
+        "openedAt": "2026-12-02T10:28:18Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1268,
+        "title": "",
+        "openedAt": "2026-12-02T07:51:49Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1264,
+        "title": "",
+        "openedAt": "2026-12-02T07:13:03Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1261,
+        "title": "",
+        "openedAt": "2026-12-02T06:56:04Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1250,
+        "title": "",
+        "openedAt": "2026-12-02T05:19:42Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1249,
+        "title": "",
+        "openedAt": "2026-12-02T05:19:40Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1248,
+        "title": "",
+        "openedAt": "2026-12-02T05:12:08Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1243,
+        "title": "",
+        "openedAt": "2026-12-02T04:48:18Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1239,
+        "title": "",
+        "openedAt": "2026-12-02T04:13:18Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1229,
+        "title": "",
+        "openedAt": "2026-12-02T03:26:04Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1226,
+        "title": "",
+        "openedAt": "2026-12-02T00:29:40Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1224,
+        "title": "",
+        "openedAt": "2026-12-02T00:14:19Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1222,
+        "title": "",
+        "openedAt": "2026-12-02T00:10:22Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1219,
+        "title": "",
+        "openedAt": "2026-12-01T20:16:00Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1211,
+        "title": "",
+        "openedAt": "2026-12-01T19:55:17Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1210,
+        "title": "",
+        "openedAt": "2026-12-01T19:44:14Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1205,
+        "title": "",
+        "openedAt": "2026-12-01T19:25:08Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1204,
+        "title": "",
+        "openedAt": "2026-12-01T19:21:51Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1194,
+        "title": "",
+        "openedAt": "2026-12-01T19:07:24Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1180,
+        "title": "",
+        "openedAt": "2026-12-01T18:31:57Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 1172,
+        "title": "",
+        "openedAt": "2026-12-01T17:58:00Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      },
+      {
+        "number": 950,
+        "title": "",
+        "openedAt": "2026-11-30T00:51:37Z",
+        "mergedAt": null,
+        "lines": null,
+        "hours": null
+      }
+    ]
+  },
+  "insights": {
+    "records": 30,
+    "reviews": {
+      "total": 0,
+      "pass": 0,
+      "changes": 0,
+      "items": []
+    },
+    "sendBacks": [],
+    "fixRounds": [],
+    "failedChecks": [],
+    "jobs": {
+      "ended": 9,
+      "byJob": {
+        "build": 9
+      },
+      "minutes": 0,
+      "timed": 0
+    },
+    "notes": [
+      {
+        "kind": "went-wrong",
+        "belongs": "kit",
+        "text": "Normal-lane review scope lived in a brief, not pr-review; six PRs parked at the cap (#1177)",
+        "file": "docs/insights/2026-12-01/1829-note-0-fc8372.json"
+      },
+      {
+        "kind": "went-wrong",
+        "belongs": "kit",
+        "text": "Prompt hook cleared the /afk away 5 seconds after it was set (#1175)",
+        "file": "docs/insights/2026-12-01/1829-note-0-880076.json"
+      },
+      {
+        "kind": "went-wrong",
+        "belongs": "kit",
+        "text": "Board kept resolved blockers and merged PRs; the loop fed it nothing (#1176)",
+        "file": "docs/insights/2026-12-01/1829-note-0-c0e177.json"
+      },
+      {
+        "kind": "went-wrong",
+        "belongs": "kit",
+        "text": "retro-gather printed zero commits in a checkout behind origin (#1178)",
+        "file": "docs/insights/2026-12-01/1829-note-0-cb49e6.json"
+      },
+      {
+        "kind": "went-right",
+        "belongs": "project",
+        "text": "Splitting parked #1147 in two merged both halves within 2 hours",
+        "file": "docs/insights/2026-12-01/1829-note-0-e437aa.json"
+      }
+    ]
+  },
+  "skippedFiles": 0,
+  "unsafeEntries": 0,
+  "needsHuman": {
+    "opened": [
+      {
+        "number": 1725,
+        "title": "",
+        "state": "open"
+      },
+      {
+        "number": 1228,
+        "title": "",
+        "state": "open"
+      }
+    ],
+    "closed": [],
+    "stillOpen": 2
+  },
+  "transcript": null,
+  "previous": {
+    "file": "docs/retros/2026-12-01-run-afk.md",
+    "actions": [
+      {
+        "finding": "Normal-lane reviews park PRs on edge cases",
+        "action": "kit: write the normal-lane blocker rule into `pr-review`; a must-fix names its category or the verdict check fails",
+        "owner": "pr-review",
+        "check": "normal-lane PRs parked at the cap: 0",
+        "refs": [
+          1177
+        ],
+        "issues": [
+          {
+            "number": 1177,
+            "state": "closed"
+          }
+        ]
+      },
+      {
+        "finding": "A prompt hook clears an away 5 s after /afk",
+        "action": "kit: only `/back` clears an away; the prompt hook only logs",
+        "owner": "afk",
+        "check": "`returnedAt` minus `awaySince` never under 10 min",
+        "refs": [
+          1175
+        ],
+        "issues": [
+          {
+            "number": 1175,
+            "state": "closed"
+          }
+        ]
+      },
+      {
+        "finding": "Board keeps resolved blockers and merged PRs",
+        "action": "kit: `board.mjs sync` from GitHub each sweep and at `/back`; resolvable needs-you ids",
+        "owner": "coordinate",
+        "check": "stale \"Needs you now\" rows: 0",
+        "refs": [
+          1176
+        ],
+        "issues": [
+          {
+            "number": 1176,
+            "state": "closed"
+          }
+        ]
+      },
+      {
+        "finding": "The gatherer counts zero in a stale checkout",
+        "action": "kit: fetch origin, warn when behind or records aren't landed",
+        "owner": "retro",
+        "check": "no run retro prints `commits: 0` with merges in the window",
+        "refs": [
+          1178
+        ],
+        "issues": [
+          {
+            "number": 1178,
+            "state": "closed"
+          }
+        ]
+      }
+    ]
+  },
+  "quiet": false
+}

@@ -10,6 +10,7 @@ import { BASE_FILES, baseData, fixture, git, goRow, JS, JS_ROW, NODE_TEST, pair,
 
 const NOT_PLAIN = "AC name not a plain literal";
 const NO_ENTRY = "could not read the Go file's Git entry";
+const UNREAD = "a test file in this folder could not be read"; // #1677: a sibling it can't read may hold a TestMain
 const MIB = 1024 * 1024;
 const goFunc = (body) => `package sample\nfunc TestNames(t *testing.T) {\n  ${body}\n}\n`;
 const run = (name) => goFunc(`t.Run(${name}, func(t *testing.T) {})`);
@@ -70,7 +71,7 @@ test("AC-9-1: runs", () => {
   });
   const { head, rows } = pair(f);
   assert.ok(head.stdout.includes(JS_ROW), head.stdout);
-  assert.deepEqual(rows, [goRow("—", "test/data/added_test.go", "Go file is over 1 MiB"), goRow("AC-1214-60", "test/data/edited_test.go")]);
+  assert.deepEqual(rows, [goRow("—", "test/data/added_test.go", "Go file is over 1 MiB"), goRow("AC-1214-60", "test/data/edited_test.go", UNREAD)]);
 });
 
 test("D1a AC-1214-1: WHEN Go tests name AC IDs THEN each file gets one cannot-run row with its literal IDs, in source order", () => {
@@ -118,7 +119,7 @@ test("D1c AC-1214-1: WHEN a name needs evaluating THEN no ID is worked out; plai
       "e_test.go": marked(run('"\\101C-1214-24"')),
       "f_test.go": "func TestAC_1214_9(t *testing.T) {}\n",
       "g_test.go": marked(goFunc("t /* c */ .\n  Run (tc.name, f)")),
-      "h_test.go": goFunc('// t.Run(name, f)\n  s := "t.Run(x)"\n  t.Run("AC-1214-5 \\"q\\" \\\\x\\n", f)\n  t.Run(`AC-1214-6 \\x`, f)'),
+      "h_test.go": goFunc('// t.Run(name, f)\n  s := "t.Run(x)"\n  t.Run("AC-1214-5 \\"q\\" \\\\x\\n", f)\n  t.Run(`AC-1214-6 \\x`, f)').replace("TestNames", "TestPlain"),
       "i_test.go": marked(run('"plain"')),
     },
   });
@@ -184,7 +185,7 @@ test("D3 AC-1214-4: WHEN a Go listing is split, cut, broken or fails THEN known 
     ["names fail, metadata whole", [names({ chunks: ["a_test.go\0"], status: 1 })], both],
     ["metadata truncated", [raw({ chunks: [a.slice(0, -1)] })], noEntry],
     ["metadata malformed", [raw({ chunks: ["garbage\0a_test.go\0"] })], noEntry],
-    ["metadata nonzero after a record", [raw({ chunks: [a], status: 1 })], [both[0], noEntry[1]]],
+    ["metadata nonzero after a record", [raw({ chunks: [a], status: 1 })], [goRow("AC-1214-41", "a_test.go", UNREAD), noEntry[1]]],
     ["metadata spawn failure", [raw({ missing: true })], noEntry],
     ["both spawn failures", [names({ missing: true }), raw({ missing: true })], [scope(failed)]],
     ["both nonzero with a record", [names({ chunks: ["a_test.go\0"], status: 1 }), raw({ status: 1 })], [scope(failed), noEntry[0]]],
@@ -231,7 +232,7 @@ test("D4 AC-1214-4: WHEN sizing or reading one Go file fails THEN one row names 
   ]) {
     const { head, rows } = pair(f, { probe: { rules: [rule], shortMs: 700 } });
     assert.ok(head.stdout.includes(JS_ROW));
-    assert.deepEqual(rows, [goRow("—", "a_test.go", reason), goRow("AC-1214-52", "b_test.go")], JSON.stringify(rule));
+    assert.deepEqual(rows, [goRow("—", "a_test.go", reason), goRow("AC-1214-52", "b_test.go", UNREAD)], JSON.stringify(rule));
   }
 });
 
@@ -247,11 +248,11 @@ test("D4 AC-1214-4: the 1 MiB limit is inclusive; oversized files, submodules an
   });
   const { head, rows } = pair(f, { probe: {} });
   assert.deepEqual(rows, [
-    goRow(id, "a_test.go"),
+    goRow(id, "a_test.go", UNREAD),
     goRow("—", "b_test.go", "Go file is over 1 MiB"),
     goRow("—", "c_test.go", "Go test path is not a regular file"),
     goRow("—", "d_test.go", "Go test file is a symlink"),
-    goRow("AC-1214-54", "e_test.go"),
+    goRow("AC-1214-54", "e_test.go", UNREAD),
   ]);
   const link = oidOf(f, "d_test.go");
   assert.ok(head.calls.every((c) => !c.args?.includes(link)), "the symlink's target is never read");

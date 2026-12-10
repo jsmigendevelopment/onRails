@@ -1,6 +1,6 @@
 ---
 name: stack
-description: Use to decide how an app gets built ("what stack should we use", "pick the tech", the tech grill in /idea after naming) - platform, framework, UI kit, architecture and folders, API pattern, database, auth, hosting, test and production environments, the local checks (no GitHub Actions), and the risk dial. Recommends a pick with alternatives for each area so beginners can accept and experts can override.
+description: Use to decide how an app gets built ("what stack should we use", "pick the tech", the tech grill in /idea after naming).
 ---
 
 # Stack: short, opinionated, overridable

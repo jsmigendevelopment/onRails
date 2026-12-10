@@ -1,6 +1,6 @@
 ---
 name: report-abuse
-description: Use when there is evidence of abuse ("report this malware lure", "report abuse", "report this phishing comment", "report this account", "report-abuse") - a download-and-run lure, malware link, phishing or spam. Quarantine it, save private evidence, check the spread, prepare reports, hand them to the owner, and record the outcome.
+description: Use when there is evidence of abuse, such as a malware lure, phishing or spam ("report this malware lure", "report abuse", "report this account").
 ---
 
 # Report abuse
