@@ -136,6 +136,7 @@ Every project provides these commands, whatever the stack. Skills, CI and the lo
 | Command | Runs |
 |---|---|
 | `check` | lint, typecheck, test and build, in order |
+| `check:related` | optional: `check` with only the tests related to the change, for the builder. Without it, the builder runs `check` |
 | `lint` | the linter, including the boundary check |
 | `typecheck` | the type checker |
 | `test` | unit tests for every slice so far |

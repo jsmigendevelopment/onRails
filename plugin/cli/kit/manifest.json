@@ -1,7 +1,7 @@
 {
   "kitVersion": "0.8.2",
   "core": {
-    "AGENTS.md": "9cbb6ff6a3c87593a3a8e84592dd1a3e72392702f48da9b92dbdaac00b258c45",
+    "AGENTS.md": "c9a3ed10865b51bc543a92edf09a590874098f27c2db4a4b2b5b3a4d5b453ed8",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
     ".agents/skills/a11y/SKILL.md": "99848caa0e7b3b9d12078cd9224592a451e5de29ad8843082a355e106e8e06fb",
     ".agents/skills/afk/SKILL.md": "0214907475e200e1bb36ab14ef631589761e64784e63c941f72f95aba2d104a0",
@@ -54,7 +54,7 @@
     ".agents/skills/automation/references/full.md": "6f6f858c13ba60c80dd45cc803d07dd15ae36587116792382f44d75979b41266",
     ".agents/skills/back/SKILL.md": "a3605d9328e2cdaf59b052404a876c21804d10bb1fffee2ad5a9ca9ed3430722",
     ".agents/skills/back/scripts/loop-status.mjs": "0bb9afb9b1db6e24ed2f884b8fb90175361de50ce031907a72367104a3bbcc6d",
-    ".agents/skills/build/SKILL.md": "4dcd574e146e1f3543a0d2faaef485d091b6efe8150e631b09a27b4ffbdf5a23",
+    ".agents/skills/build/SKILL.md": "f0f8d6b10790a69d6fb695a43ed8b937a7f974972ef7360757f49d4978c970dc",
     ".agents/skills/build/references/app-conventions-go.md": "25ac3d4f146dfad6ec10307d32d9c667aaef566f4be61fd9f42c763f113cb617",
     ".agents/skills/build/references/app-conventions.md": "ee61a8211e60f4efe82cd444620cdb6b0b5ad5e22e9e62c1cb23a8c1d1d40b36",
     ".agents/skills/build/references/code-style-go.md": "2e0f691b607f3e38c45ab04a143601c29075d395678d57fdb990a5332034cc46",
@@ -339,7 +339,7 @@
     ".claude/skills/automation/references/full.md": "6f6f858c13ba60c80dd45cc803d07dd15ae36587116792382f44d75979b41266",
     ".claude/skills/back/SKILL.md": "a3605d9328e2cdaf59b052404a876c21804d10bb1fffee2ad5a9ca9ed3430722",
     ".claude/skills/back/scripts/loop-status.mjs": "0bb9afb9b1db6e24ed2f884b8fb90175361de50ce031907a72367104a3bbcc6d",
-    ".claude/skills/build/SKILL.md": "4dcd574e146e1f3543a0d2faaef485d091b6efe8150e631b09a27b4ffbdf5a23",
+    ".claude/skills/build/SKILL.md": "f0f8d6b10790a69d6fb695a43ed8b937a7f974972ef7360757f49d4978c970dc",
     ".claude/skills/build/references/app-conventions-go.md": "25ac3d4f146dfad6ec10307d32d9c667aaef566f4be61fd9f42c763f113cb617",
     ".claude/skills/build/references/app-conventions.md": "ee61a8211e60f4efe82cd444620cdb6b0b5ad5e22e9e62c1cb23a8c1d1d40b36",
     ".claude/skills/build/references/code-style-go.md": "2e0f691b607f3e38c45ab04a143601c29075d395678d57fdb990a5332034cc46",

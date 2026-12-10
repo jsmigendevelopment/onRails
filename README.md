@@ -311,7 +311,7 @@ The `tanstack-start` pack has 7 optional **add-ons**. The tech grill offers them
 | [`r2-uploads`](stacks/tanstack-start-addons/r2-uploads/ADDON.md) | File uploads to Cloudflare R2, scoped to the owner | risky |
 | [`database-supabase`](stacks/tanstack-start-addons/database-supabase/ADDON.md) | A move from D1 to Supabase Postgres | risky |
 
-**The check contract:** every project has the same six commands, whatever the stack: `check`, `lint`, `typecheck`, `test`, `test:e2e`, `build`. The local gate runs `check`, adds `test:e2e` and the pack's merge checks where provided, and checks the pull request rules.
+**The check contract:** skills and the loop call the same seven commands, whatever the stack: `check`, `check:related`, `lint`, `typecheck`, `test`, `test:e2e`, `build`. `check:related` is optional: the builder runs it where the project has it, and `check` where it doesn't. The local gate runs `check`, adds `test:e2e` and the pack's merge checks where provided, and checks the pull request rules.
 
 ## 🧠 Model routing
 
