@@ -5,7 +5,8 @@
 // non-secret `$VAR` shell names and binary non-code files are not seen: the security review is the check for those.
 // exfil-guarded.mjs holds the `encoded` and pipeline families (#1470), exfil-hosts.mjs the `host` family (#1482), and
 // exfil() joins them with this one.
-import { repoTrust, verifiedText } from "../../ask/scripts/github-records.mjs";
+import { refusedFor } from "../../ask/scripts/body-record.mjs";
+import { repoTrust, repositoryOwner, verifiedText } from "../../ask/scripts/github-records.mjs";
 import { guarded } from "./exfil-guarded.mjs";
 import { covers, hostFindings } from "./exfil-hosts.mjs";
 import { localMergeBase } from "./lane-evidence.mjs";
@@ -16,9 +17,13 @@ const MDX = /\.mdx$/i;
 const IGNORE_FILE = /(?:^|\/)\.(?:git|docker|npm|prettier|eslint)ignore$/;
 // Comments and strings are read with JavaScript's rules in these.
 export const C_LIKE = /\.(?:[cm]?[jt]sx?|mdx|vue|svelte|astro|go)$/i;
+// Main's files whose names count as read. Make and Rust files stay out: their reads count only as a pull request's added lines.
 const CODE = /(?:\.(?:[cm]?[jt]sx?|mdx|vue|svelte|astro|go|py|rb|sh|bash|zsh|ps1|ya?ml|toml)|(?:^|\/)Dockerfile)$/i;
-// What main reads only here proves nothing about what the app reads.
-export const NOT_BASE = /^cli\/test\/|(?:^|\/)(?:fixtures|__fixtures__)\/|\.test\.[^/]*$|_test\.go$/;
+// Make reads `$(NAME)` and `${NAME}`; these files, and the shell's, can dump the whole environment with a command.
+const MAKE = /(?:\.mk|(?:^|\/)(?:GNU)?[Mm]akefile)$/;
+const SHELLISH = /(?:\.(?:sh|bash|zsh|ya?ml|mk)|(?:^|\/)(?:Dockerfile|(?:GNU)?[Mm]akefile))$/i;
+// What main reads only here, in a test, proves nothing about what the app reads (#1584).
+export const NOT_BASE = /^cli\/test\/|(?:^|\/)(?:fixtures|__fixtures__|__tests__|tests?)\/|\.(?:test|spec)\.[^/]*$|_test\.go$/;
 export const LOCAL_ONLY = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_NO_REPLACE_OBJECTS: "1" };
 
 const SENSITIVE = /TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL|AUTH/i;
@@ -66,6 +71,18 @@ const NAMES = [
 ];
 const WORKFLOW_SECRET = /\bsecrets\.([A-Za-z_]\w*)\s*\}\}/g;
 const SHELL = /\$(\{?)([A-Z_][A-Z0-9_]*)/g;
+const MAKE_NAME = /\$[({]([A-Za-z_]\w{0,200})[)}:]/g;
+// The whole environment through a command (#1584): bare `env` where a command starts (after a separator, a keyword,
+// a `{ …; }` group, a case arm's `)`, an assignment, a backtick, Make's `$(shell` or a recipe's `@`/`+`/`-`, Docker's
+// RUN/CMD/ENTRYPOINT or YAML's run:/script:/command:; `${env}` is a variable), ended by a separator, a redirect or a
+// comment; `export -p`, or a child call whose argument list is only `env`. `env NAME=value cmd`, `env -i cmd` and
+// `#!/usr/bin/env node` are not dumps. Every repeat is bounded or fails at once, so a long line reads in linear time.
+const ENV_DUMP = /(?:^|[|;&(`!]|(?<!\$)\{|(?<!\$\([^()\n]{0,200})\)|(?<![^\s;&|(`])\w{1,64}=[^\s;&|]{0,256}[ \t]|\b(?:if|elif|then|else|do|while|until|time|shell)\b|\b(?:run|script|command):|\b(?:RUN|CMD|ENTRYPOINT)\b|^[ \t]*[-@+]{1,3})[ \t]*env[ \t]*(?=$|[|<>;&)`}]|(?<=[ \t])(?:\d{1,2}[<>]|#))/gm;
+const EXPORT_ALL = /(?<![\w$.-])export[ \t]+-p(?![\w-])/g;
+const CHILD_DUMP = /\(\s*\[\s*(["'`])env\1\s*\]\s*[,)]/g;
+// Rust: a named read, as getenv is, and the whole environment.
+const RUST_NAME = /\b(?:env\s*::\s*var(?:_os)?\s*\(|(?:option_)?env!\s*[([{])\s*"([A-Za-z_]\w*)"/g;
+const RUST_ALL = /\benv\s*::\s*vars(?:_os)?\s*\(/g;
 const ENV_FILE = /(?<![\w$?.\])])\.env(?:rc\b|((?:\.[\w-]+)*)(?![\w(-]))/g;
 // Credential files, token stores, keychains: what an allow-line names, then what shows it.
 const PLACES = [
@@ -227,6 +244,14 @@ function reads(text, path, rebound = () => false, children = childImports("")) {
     const thing = m[0] === ".envrc" ? m[0] : `.env${m[1]}`;
     if (!/\.(?:example|sample|template)$/.test(thing)) add(m, thing.slice(0, 100));
   }
+  // In a shell file `$(NAME)` runs a command, so only Make reads it; any Make variable that isn't sensitive is left out.
+  for (const m of MAKE.test(path) ? text.matchAll(MAKE_NAME) : []) if (SENSITIVE.test(m[1])) add(m, m[1].slice(0, 100));
+  if (SHELLISH.test(path)) for (const [pattern, thing] of [[ENV_DUMP, "env"], [EXPORT_ALL, "export -p"]]) for (const m of text.matchAll(pattern)) add(m, thing);
+  for (const m of text.matchAll(CHILD_DUMP)) add(m, "env");
+  if (/\.rs$/i.test(path)) {
+    for (const m of text.matchAll(RUST_NAME)) named(m.index, m.index + m[0].length - 1, m[1]);
+    for (const m of text.matchAll(RUST_ALL)) add(m, "env::vars");
+  }
   for (const [thing, pattern] of PLACES) for (const m of text.matchAll(pattern)) add(m, thing);
   for (const m of text.matchAll(SECRET_API)) add(m, m[1].replace(/\s+/g, " ").replace(/\(\s*/, "("));
   return found;
@@ -357,7 +382,10 @@ function issueAllows(repo, number, gh) {
     throw error;
   }
   if (record.number !== Number(number) || record.pull_request) return null;
-  const body = verifiedText(record, repoTrust(repo, gh, checkoutRoot())) ? record.body : "";
+  // The owner alone first. Where GraphQL was refused, no approved login is read at all (#1691); else main's check.
+  const owner = { owner: repositoryOwner(JSON.parse(gh(`repos/${repo}`))), accounts: [] };
+  const proved = verifiedText(record, owner, repo) || (!refusedFor(record, repo) && verifiedText(record, repoTrust(repo, gh, checkoutRoot())));
+  const body = proved ? record.body : "";
   return Object.fromEntries(["secret", "encoded", "ci", "host"].map((family) => [family, allowLines(body, family)]));
 }
 

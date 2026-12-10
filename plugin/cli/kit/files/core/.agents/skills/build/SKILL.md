@@ -1,6 +1,6 @@
 ---
 name: build
-description: Use when implementing one issue ("implement issue 12", "build this issue", "work on issue 7", or a brief that says use the build skill) - reads the issue and the design, works inside its fence on its own branch, turns every auto acceptance check into a test first, follows the architecture, runs every check, and opens a pull request that closes the issue. One issue per fresh session.
+description: Use when implementing one issue ("implement issue 12", "build this issue", "work on issue 7", or a brief that says use the build skill).
 ---
 
 # Build: one issue, one fresh session, inside the fence
@@ -23,7 +23,8 @@ description: Use when implementing one issue ("implement issue 12", "build this 
      - If you discover the work is risky during build, stop and apply this gate before continuing.
 2. **Unclear? Ask, don't guess.** An unclear issue, one with a `[NEEDS CLARIFICATION]` marker, or a brief your reading doesn't match, is a ⏳ decision. Use the `ask` skill: comment up to three questions, each with your recommended answer, label it `needs-human`, ping, and stop work on this issue. Run alone? Start the next ready issue (step 14, "Run alone"); there's no branch of this one to take on. If the work would hit the always-stop list, it's a 🛑 blocker instead.
    - **Blocked by setup** (no environment, key, account or access)? Climb "Try before you block" in `ask`. What's left gets a `needs-human` record with the "Setup step for you" and a ping, in this turn. Then build every part that doesn't need it. Never end on "the person will have to fix it" in chat alone.
-3. **Branch from a fresh main,** never from your checkout: your session's copy can be older. Run `git fetch origin main` and branch from `origin/main`: `feat/<n>-<short-name>`, or `fix/<n>-<short-name>` for a bug. In the loop, use the branch your brief names. Before you push, `git fetch origin main` again and merge main into your branch. No issue, no branch: ask for one. Start each commit message with the issue number, and end it with the trailers `Agent-Model: <model>` and `Agent-Effort: <effort>`, as in your start record (#129).
+3. **Branch from a fresh main,** never from your checkout: your session's copy can be older. Run `git fetch origin main` and branch from `origin/main` (`fix/` for a bug). In the loop, use the branch your brief names. Before you push, `git fetch origin main` again and merge main into your branch. No issue, no branch: ask for one. Start each commit message with the issue number.
+   - **The hooks block** (`git-hooks.mjs`, `file-guard.mjs`): a commit without the `Agent-Model: <model>` and `Agent-Effort: <effort>` trailers of your start record (`unknown` is fine) or with an AI credit line; a push from a branch that isn't `feat/<n>-<short-name>` or `fix/<n>-<short-name>` (`ONRAILS_NO_ISSUE="<reason>"` for a `no-issue` pull request), or at 1,000 changed lines or more; and reading `.env*` or token files. Agents never edit under `.github/workflows/`, and the hooks block it.
    - **Run alone, and no claim on the issue names your branch?** Comment one, as `coordinate` step 3 writes it: `Claimed by <session> at <time> · branch <your branch>`. The loop's local checks run only a branch a claim names.
 4. **Copy the nearest example.** Find the closest module, route or test the repo already has, and match its naming, error handling, layout and test style. If a generator exists (`pnpm new:module` or similar, listed in "Commands that work here"), use it. Never free-write a module a generator makes.
 5. **Tests first: red, green, refactor.** Turn every `auto` acceptance check into a test whose title starts with the check's ID: `AC-12-2: WHEN a visitor is signed out THEN the list answers 401`. One check per test. Take one check at a time:
@@ -62,6 +63,7 @@ description: Use when implementing one issue ("implement issue 12", "build this 
    - **No pull request** when your brief says "Local mode", or there's no GitHub remote or API: commit on the branch, push it if there's a remote, and give its head commit. `coordinate`'s local mode reviews and merges it (`../coordinate/references/local-mode.md`).
 14. **Finish:** `node .agents/skills/coordinate/scripts/board.mjs event finished issue=<n>`.
     - **Write the finish record** on the branch, commit and push it: `node .agents/skills/coordinate/scripts/insights.mjs write job job=build issue=<n> pr=<pr> sha=<sha> outcome=<finished|handed-off|stopped> model=<model> effort=<effort> tool=<tool>`. `<sha>` is the last commit you pushed before this one; `<pr>` is `null` with no pull request. Same model, effort and tool rules as the start record. Stopped or handed off by an infrastructure error or a process block? Add `send_back=infra` or `send_back=process`.
+    - **The finish record needs no new evidence run** (#1638): `evidence.mjs verify` accepts a valid insights record added after the evidence; any other change still means running the checks again.
     - **Stop what you started for this issue:** `procs.mjs stop <id>` for each, then `procs.mjs list --mine`. Only what the person keeps may be left: the dev server, when you built alone and they're still here.
     - **Done with a worktree** the loop made for you? Before it is removed: `procs.mjs stop worktrees --in <worktree>`. On Full, add `--yes`. Below Full, it lists first and stops nothing until the person says yes. It says it can't tell where processes run (macOS, Windows)? Say so and go on with the removal.
     - **In the loop** (your brief came from a coordinator, or you are the coordinator building it yourself in local mode): exit, or go back to the coordinator's step. Don't wait for the review, and don't reopen `coordinate`.
@@ -133,7 +135,7 @@ The shape is in `docs/architecture.md`. The how for the server-side rules below 
 - Change the schema or an API contract unless the issue says to.
 - Read, print or commit `.env` files, tokens or keys. Refer to secrets by name. Need a value? Use the `secrets` checklist, never chat.
 - Touch another issue's work.
-- Add, enable or depend on a GitHub Actions workflow. A tool's docs say "add this workflow"? Run the command it would run from your session instead.
+- Enable or depend on a GitHub Actions workflow. A tool's docs say "add this workflow"? Run the command it would run from your session instead.
 
 ## References
 

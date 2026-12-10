@@ -1,6 +1,6 @@
 ---
 name: writing-for-people
-description: Use when writing or editing text a person reads ("write a launch post", "draft release notes", "write a blog post", "update the README for users", "write this email", "write copy for the client site") - names the reader's job, loads the voice, checks each claim against its source, puts the answer first and gets a fresh read. Skills, AGENTS.md and issue bodies go to writing-for-agents.
+description: Use when writing text a person reads ("write a launch post", "draft release notes", "write this email"). Skills, AGENTS.md and issue bodies go to writing-for-agents.
 ---
 
 # Writing for people

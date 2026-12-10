@@ -1,6 +1,6 @@
 ---
 name: web-security
-description: Use when protecting a web app from bots, spam, abuse or surprise bills ("stop the spam", "bots are hitting the form", "add rate limiting", "block AI crawlers", "security headers", "what if we get flooded") - cost of each request path, edge blocks, rate limits, form spam, AI crawlers, webhooks, closed input schemas, uniform 401s, one error envelope, safe logs, and deploy tokens.
+description: Use when protecting a web app from bots, spam, abuse or surprise bills ("stop the spam", "add rate limiting", "block AI crawlers", "security headers").
 ---
 
 # Web security: bound the damage, fail closed at every boundary

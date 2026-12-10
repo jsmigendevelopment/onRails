@@ -187,7 +187,7 @@ export async function probe(dir, sys = realSys(), given = {}, { bases, recordLoc
     // The legacy probe can use /dev/null before the read on POSIX. Local-record mode requires a verified directory.
     const hooksPath = temps.hooks ?? (sys.platform === "win32" ? null : "/dev/null");
     const hooks = hooksPath ? [`core.hooksPath=${hooksPath}`] : [];
-    const safe = { read, away, path, localGit, hooks: read || Boolean(hooksPath),
+    const safe = { read, away, path, localGit, local: recordLocal, layout, hooks: read || Boolean(hooksPath),
       closed: !read && !layout, unread: unread.count > 0, git: read ? {} : { config: hooks, env: path } };
     const loop = await sys.loopback();
     const go = goMod && await checkGo(dir, tool, sys, goMod, safe);

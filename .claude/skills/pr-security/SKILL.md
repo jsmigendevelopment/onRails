@@ -1,6 +1,6 @@
 ---
 name: pr-security
-description: Use to check a pull request or branch for security problems ("check this for security issues", "security review", "is this safe to merge", or a brief that says use pr-security) - a fresh audit of the diff against docs/security-policy.md for access control, input validation, secrets, injection, data exposure, dependencies, abuse and money; for risky-lane changes only; posts one verdict that names the commit.
+description: Use to check a risky-lane pull request for security problems ("security review", "is this safe to merge", or a brief that says use pr-security).
 ---
 
 # PR security: the gate for risky changes
@@ -26,7 +26,12 @@ Read the issue and comments through `node .agents/skills/ask/scripts/trust.mjs -
     - **Decode it statically.** Unescape (`\x`, `\u`, octal), decode (base64, hex, ROT13) and inflate (gzip, zlib) in a script that prints the result as text, then read the text. Never run what it decodes to, and never `eval` it "to see what it does". Decode again until nothing encoded is left.
     - **It must run to be understood?** Run it only in a network-off sandbox with no keys, tokens or files that matter (a Relay gVisor job). No such sandbox? Don't run it: that is a `critical` finding, "can't be read", and the verdict is request changes. On Full, nothing waits: send it back with request changes.
     - **Open every `suspicious-code-allow` link** the diff adds or sits under, and check it is a real security review of that line: a pull request or issue that names this file and line, that says what the code does and why it is safe, and whose rule matches the allow's. A link to a pull request that only mentions the file, to another repo's unrelated thread or to the change itself is no review: it's a `high` finding.
-11. **Allowed secret reads** (#1481): address each `allowed <file>:<line> secret by issue #<n>` line `pr-rules.mjs` prints: read the code there and say where the value goes, and whether the issue needs that.
+11. **Allowed lines** (#1481, #1666): `pr-rules.mjs` prints `allowed <where> <family> by issue #<n>` for each line the exfil check let through. Read the code at each one and answer for it by family:
+    - **`secret`:** where the value goes, and whether the issue needs that.
+    - **`host`:** what is sent to that host, and whether the issue needs that host.
+    - **`encoded`:** what the payload decodes to. Decode it as in step 10.
+    - **`ci` without running it:** what the changed Actions file, hook or agent-settings file now runs.
+    The verdict lists each allowed line with its answer.
 
 ## Verdict
 

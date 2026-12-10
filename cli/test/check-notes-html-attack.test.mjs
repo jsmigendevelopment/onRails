@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { checkText } from "../../.agents/skills/writing-for-people/scripts/check-notes.mjs";
 import { invisible } from "../../.agents/skills/writing-for-people/scripts/prose-rules.mjs";
+import { repsFor } from "./timing-reps.mjs";
 
 const S = "https://docs.example.org/lanes";
 const REF = '<sup><a href="#fn-a">1</a></sup>';
@@ -88,12 +89,11 @@ const time = (text, reps) => {
   return (performance.now() - started) / reps;
 };
 for (const name of Object.keys(small)) {
-  test(`AC-1152-7: WHEN the page is ${name} THEN 1.6 MB takes at most 8 times as long as 400 KB, and under 10 seconds`, () => {
+  test(`AC-1152-7: WHEN the page is ${name} THEN 1.6 MB takes at most 8 times as long as 400 KB, and under 10 seconds`, async () => {
     // As in check-notes-attack.test.mjs: four times the input takes about 4 times as long on a linear path and about
     // 16 on a quadratic one. Each sample repeats the check until the 400 KB one lasts about 150 ms, so load pauses
     // both sizes alike; the best of at least three samples each, and up to nine while the ratio is over 8.
-    const one = Math.min(time(small[name], 1), time(small[name], 1), time(small[name], 1));
-    const reps = Math.max(1, Math.ceil(150 / one));
+    const reps = await repsFor((n) => time(small[name], n), 150);
     let base = Infinity, grown = Infinity;
     for (let i = 0; i < 9 && (i < 3 || (grown / base > 8 && grown < 10_000)); i++) {
       base = Math.min(base, time(small[name], reps));
