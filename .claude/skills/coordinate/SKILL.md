@@ -1,6 +1,6 @@
 ---
 name: coordinate
-description: Use when the person says to start the build loop, run the coordinator, or build the ready issues ("start the loop", "build the ready issues", "run the coordinator", "keep building") - called in the thread the person talks to, starts the loop as a background sub-agent or session and stays free to relay; as the loop, claims ready issues by priority, dependencies and conflicts, keeps only a few in flight, starts one fresh builder per issue, runs the checks on each pull request's exact head itself and never waits on a workflow, sends it through review, an acceptance check on the preview and, for risky changes, a security review, merges the exact checked commit, smoke-tests the test environment, tells the person what to try, keeps going at a pass gate, and reports.
+description: Use when the person says to start the build loop ("start the loop", "build the ready issues", "run the coordinator", "keep building").
 ---
 
 # Coordinate: the build → check → merge loop

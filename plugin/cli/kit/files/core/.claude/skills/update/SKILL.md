@@ -1,6 +1,6 @@
 ---
 name: update
-description: Use when the person wants onRails brought to its latest version ("/update", "update onRails", "get the latest onRails", "update the plugin", "is onRails up to date") - runs `npx onrails@latest update --all` from a temp folder outside the project, which updates the Claude Code and Codex plugins, the global entry skills and this project's kit, runs doctor and prints each part's version before and after, then tells the person to run `/reload-plugins`.
+description: Use when the person wants onRails brought to its latest version ("/update", "update onRails", "update the plugin", "is onRails up to date"): runs npx onrails@latest update --all.
 ---
 
 # /update: bring onRails to its latest
