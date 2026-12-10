@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { copyGitHubTrust, fake, fakeGh, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { dayFolder, fileName } from "../src/insights-record.mjs";
+import { NOT_READERS, READERS, TEMP_ONLY, namesRecords, unlisted } from "./saved-pass-records-guard.mjs";
 
 // Loaded this way so a script without the list fails these tests by assertion, not by a missing export (red-on-main).
 const { RECORD_TESTS = [] } = await import("../../.agents/skills/coordinate/scripts/saved-pass.mjs");
@@ -226,54 +227,27 @@ test("AC-1728-3: WHEN the checkout sets diff drivers, textconv, an fsmonitor and
   assert.equal(existsSync(marker), true, "fixture: plain git diff runs the driver");
 });
 
-/**
- * Whether a test file's source reads the kit's own docs/insights or docs/evidence: a join or resolve on a name bound to
- * the repository root (new URL("../..", import.meta.url), or REPO or ROOT imported from a helper), with that path or a
- * constant that holds it; a template or a + on that name; or a URL two folders up.
- */
-function readsRecords(source) {
-  const roots = [...source.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*(?:fileURLToPath\(\s*)?new URL\(\s*["'`]\.\.\/\.\.\/?["'`]\s*,\s*import\.meta\.url/g)].map((m) => m[1]);
-  for (const m of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["']\.\/[^"']+["']/g)) roots.push(...m[1].split(",").map((s) => s.trim()).filter((s) => /^(?:REPO|ROOT)$/.test(s)));
-  const path = String.raw`["'\x60]docs\/(?:insights|evidence)\b|["'\x60]docs["'\x60]\s*,\s*["'\x60](?:insights|evidence)["'\x60]`;
-  const consts = [...source.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s+([\w$]+)\s*=\s*(?:${path})`, "g"))].map((m) => m[1]);
-  const esc = (name) => name.replaceAll("$", "\\$");
-  const args = [path, ...consts.map((name) => String.raw`${esc(name)}\b`)].join("|");
-  const rooted = roots.some((root) => new RegExp(String.raw`\b(?:join|resolve)\(\s*${esc(root)}\s*,\s*(?:${args})|\$\{${esc(root)}\}\/docs\/(?:insights|evidence)|\b${esc(root)}\s*\+\s*["'\x60]\/docs\/(?:insights|evidence)`).test(source));
-  return rooted || /new URL\(\s*["'`]\.\.\/\.\.\/docs\/(?:insights|evidence)/.test(source);
-}
+const CODE = /\.(?:mjs|cjs|js|ts)$/;
+/** Every code file under cli/test/ and evals/test/, helpers and fixtures included, as { path: source }. */
+const codeFiles = () => Object.fromEntries(["cli/test", "evals/test"].flatMap((folder) => readdirSync(join(REPO, folder), { recursive: true })
+  .filter((name) => CODE.test(name)).map((name) => `${folder}/${name}`).map((path) => [path, readFileSync(join(REPO, path), "utf8")])));
 
-const testFiles = () => ["cli/test", "evals/test"].flatMap((folder) => readdirSync(join(REPO, folder), { recursive: true })
-  .filter((name) => name.endsWith(".test.mjs") && !name.split("/").includes("fixtures")).map((name) => `${folder}/${name}`));
-
-test("AC-1728-6: WHEN a test file under cli/test/ or evals/test/ reads main's docs/insights and isn't on the list THEN the guard test fails", () => {
-  const readers = testFiles().filter((file) => readsRecords(readFileSync(join(REPO, file), "utf8"))).sort();
-  assert.deepEqual(readers.filter((file) => !RECORD_TESTS.includes(file)), [], "every test that reads main's records is on saved-pass.mjs's list");
-  assert.deepEqual(RECORD_TESTS.filter((file) => !readers.includes(file)), [], "every listed file is a test that reads them");
+test("AC-1728-6: WHEN a file under cli/test/ or evals/test/ names docs/insights or docs/evidence and is on neither list THEN the guard test fails", () => {
+  const files = codeFiles();
+  assert.deepEqual(unlisted(files, RECORD_TESTS), [], "each file that names the record folders is a record test or on TEMP_ONLY with a reason");
+  for (const path of [...RECORD_TESTS, ...Object.keys(TEMP_ONLY)]) assert.ok(namesRecords(files[path] ?? ""), `${path} exists and names the record folders`);
+  assert.deepEqual(RECORD_TESTS.filter((path) => Object.hasOwn(TEMP_ONLY, path)), [], "no record test is also on TEMP_ONLY");
   assert.deepEqual(RECORD_TESTS, LISTED);
   for (const name of NAMED) assert.ok(RECORD_TESTS.includes(name), name);
 });
 
-test("AC-1728-6: WHEN a new test reads the records in any of the forms the kit uses THEN the guard sees it", () => {
-  const head = "import { join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n";
-  // Written with @D for docs, so this file's own source never reads as one that reads the records.
-  const source = (body) => `${head}${body}`.replaceAll("@D", "docs");
-  const repo = "const REPO = fileURLToPath(new URL(\"../..\", import.meta.url));\n";
-  const reads = {
-    "a joined path": `${repo}readdirSync(join(REPO, "@D/insights"));`,
-    "joined parts": `const KIT = fileURLToPath(new URL("../../", import.meta.url));\nreaddirSync(join(KIT, "@D", "evidence"));`,
-    "a constant": `${repo}const ARCHIVE = "@D/insights/2026-11-27/x.json";\nreadFileSync(join(REPO, ARCHIVE));`,
-    "an imported root": "import { REPO, git } from \"./insights-land-fakes.mjs\";\nreaddirSync(join(REPO, '@D', 'insights'));",
-    "resolve": `${repo}readdirSync(resolve(REPO, "@D/evidence/7"));`,
-    "a template": `${repo}readdirSync(\`\${REPO}/@D/insights\`);`,
-    "a +": `${repo}readdirSync(REPO + "/@D/evidence");`,
-    "a URL": "readdirSync(new URL(\"../../@D/insights\", import.meta.url));",
-  };
-  for (const [name, body] of Object.entries(reads)) assert.equal(readsRecords(source(body)), true, name);
-  const fixtures = {
-    "a temp folder": `${repo}put(dir, "@D/insights/2026-11-27/x.json", "{}");\nreaddirSync(join(dir, "@D/insights"));`,
-    "the decisions": `${repo}readFileSync(join(REPO, "@D", "decisions", "1-1.md"));`,
-  };
-  for (const [name, body] of Object.entries(fixtures)) assert.equal(readsRecords(source(body)), false, name);
+test("AC-1728-6: WHEN a new test reads the records in any form the kit uses, the review's three bypasses included, THEN the guard fails naming it", () => {
+  const path = "cli/test/zz-new.test.mjs";
+  for (const [name, source] of Object.entries(READERS)) {
+    assert.deepEqual(unlisted({ ...codeFiles(), [path]: source }, RECORD_TESTS), [path], name);
+    assert.deepEqual(unlisted({ [path]: source }, [...RECORD_TESTS, path]), [], `${name}: listed, it passes`);
+  }
+  for (const [name, source] of Object.entries(NOT_READERS)) assert.deepEqual(unlisted({ [path]: source }, RECORD_TESTS), [], name);
 });
 
 const SKILL_PATH = ".agents/skills/coordinate/SKILL.md";
