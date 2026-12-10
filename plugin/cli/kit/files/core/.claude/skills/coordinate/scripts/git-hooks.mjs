@@ -4,12 +4,17 @@
 //   node git-hooks.mjs install                  write the two hooks; an existing hook that isn't the kit's is kept
 //   node git-hooks.mjs commit-msg <file>        git runs it with the message file
 //   node git-hooks.mjs pre-push <remote> <url>  git runs it with the refs on stdin
-// commit-msg: no AI credit line (a Co-authored-by naming an AI, "Generated with ..."), ever. In an agent session
-// (CLAUDECODE=1, which Claude Code sets, or ONRAILS_AGENT=1, which .codex/config.toml sets) the message also ends with
-// `Agent-Model:` and `Agent-Effort:` trailers, any value, `unknown` included. A merge, fixup or squash needs none.
+// commit-msg: no AI credit line (a co-author at an AI vendor's or agent bot's address, a tool's own footer), ever. In an
+// agent session (CLAUDECODE=1, which Claude Code sets, or ONRAILS_AGENT=1, which .codex/config.toml sets) the message
+// also ends with `Agent-Model:` and `Agent-Effort:` trailers, any value, `unknown` included. A merge (MERGE_HEAD), a
+// squash (SQUASH_MSG), a fixup or a default merge message needs none.
 // pre-push, for each branch pushed: a feat/<n>-name or fix/<n>-name branch (pr-rules.mjs's rule, so it names its
-// issue), under pr-size.mjs's limit against <remote>/main. The kit's data branches pass, and so does creating main.
-// ONRAILS_SIZE_EXCEPTION="<reason>" lets an oversized push through; the pull request still needs the label and line.
+// issue) or a chore/<n>-name one (the kit's update flow), under pr-size.mjs's limit against <remote>/main. The kit's
+// data branches pass, and so does creating main. ONRAILS_NO_ISSUE="<reason>" lets a branch for a `no-issue` pull request
+// through, and ONRAILS_SIZE_EXCEPTION="<reason>" an oversized one; the pull request still needs the label (and the
+// size line). A push that adds only docs/insights/ records to a branch the remote has isn't counted again.
+// The hook git runs (shim below) skips, with a notice, where node isn't on PATH or where the hook scripts in the work
+// tree differ from HEAD: a merge, pull, cherry-pick or am puts the incoming code there before anyone has run it.
 // Exit 0 lets git go on; 1 stops it, with why on stderr.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -21,18 +26,25 @@ import { main as countSize } from "./pr-size.mjs";
 export const TRAILERS = ["Agent-Model", "Agent-Effort"];
 const MARK = "onRails git hook (#1796)";
 const HOOKS = ["commit-msg", "pre-push"];
-const AI = String.raw`\b(?:claude|anthropic|codex|openai|chatgpt|copilot|gemini|cursor|devin|aider|gpt|ai)\b`;
+// Only real AI-credit lines: a co-author at an AI vendor's address or an agent bot's GitHub address, and the tools' own
+// footers. A person named Devin, Claude or Gemini, an .ai address, or prose about AI is a person's own words: never refused.
+const AI_BOTS = String.raw`Copilot|copilot-swe-agent\[bot\]|devin-ai-integration\[bot\]|claude\[bot\]|chatgpt-codex-connector\[bot\]|google-labs-jules\[bot\]|cursor\[bot\]`;
+const AI_ADDRESS = String.raw`<[^>]*@(?:[\w-]+\.)*(?:anthropic|openai|cursor)\.com>|<(?:\d+\+)?(?:${AI_BOTS})@users\.noreply\.github\.com>`;
 const AI_CREDIT = [
-  new RegExp(String.raw`^\s*co-authored-by:.*(?:${AI}|noreply@(?:anthropic|openai)\.com)`, "i"),
-  new RegExp(String.raw`generated (?:with|by)\b.*${AI}`, "i"),
+  new RegExp(String.raw`^\s*co-authored-by:.*(?:${AI_ADDRESS})`, "i"),
+  /generated with \[claude code\]/i,
   /^\s*(?:claude|codex)-session:/i,
-  /\u{1F916}/u,
 ];
 const NO_TRAILERS = /^(?:Merge |fixup! |squash! |amend! )/;
 const TRAILER = /^([A-Za-z0-9][A-Za-z0-9-]*)[ \t]*:[ \t]*(\S.*)$/;
 const SCISSORS = /^# -+ >8 -+$/m;
 // Branches the kit pushes that never close an issue: screenshots, research, the loop's data and the records branch.
 const DATA_BRANCHES = /^(?:screenshots\/|research\/|chore\/insights-|dependabot\/)|^(?:claims|loop-status)$/;
+// The kit's update flow names its issue on a chore branch (update/SKILL.md step 1).
+const CHORE_BRANCH = /^chore\/\d+-[a-z0-9][a-z0-9-]*$/;
+const RECORDS = /^docs\/insights\//;
+// What git-hooks.mjs loads: the shim runs it only when these match HEAD.
+const SCRIPT_DIRS = ".agents/skills/coordinate/scripts .agents/skills/ask/scripts";
 const ZERO = /^0+$/;
 
 /** True in a session an agent runs: its commits carry the run's trailers. */
@@ -50,12 +62,12 @@ function trailerKeys(text) {
   return new Set(last.split("\n").map((line) => TRAILER.exec(line)?.[1]?.toLowerCase()).filter(Boolean));
 }
 
-/** Every reason the commit message is refused. Empty when it passes. */
-export function commitProblems(message, env = {}) {
+/** Every reason the commit message is refused. Empty when it passes. `merging`: git is making a merge or squash commit. */
+export function commitProblems(message, env = {}, { merging = false } = {}) {
   const text = cleaned(message);
   const problems = text.split("\n").filter((line) => AI_CREDIT.some((re) => re.test(line)))
     .map((line) => `Remove the AI credit line "${line.trim()}": commits carry no AI credit.`);
-  if (!isAgent(env) || NO_TRAILERS.test(text)) return problems;
+  if (!isAgent(env) || merging || NO_TRAILERS.test(text)) return problems;
   const keys = trailerKeys(text);
   const missing = TRAILERS.filter((key) => !keys.has(key.toLowerCase()));
   if (missing.length) {
@@ -64,8 +76,9 @@ export function commitProblems(message, env = {}) {
   return problems;
 }
 
-/** Every reason the push is refused. `count(base, sha)` is pr-size.mjs's exit code for the commit against base. */
-export function pushProblems(remote, input, { env = {}, base = null, count }) {
+/** Every reason the push is refused. `count(base, sha)` is pr-size.mjs's exit code for the commit against base;
+ * `recordsOnly(from, to)` is true when the commits between change only docs/insights/. */
+export function pushProblems(remote, input, { env = {}, base = null, count, recordsOnly = () => false }) {
   const problems = [];
   for (const line of input.split("\n").filter((l) => l.trim())) {
     const [, local, ref, remoteSha] = line.trim().split(/\s+/);
@@ -74,8 +87,14 @@ export function pushProblems(remote, input, { env = {}, base = null, count }) {
     if (branch === "main") {
       if (!ZERO.test(remoteSha ?? "")) problems.push("Never push straight to main: push a feat/<issue>- or fix/<issue>- branch and open a pull request.");
     } else if (!DATA_BRANCHES.test(branch)) {
-      if (!BRANCH.test(branch)) problems.push(`The branch "${branch}" must look like feat/<issue>-short-name or fix/<issue>-short-name: every change has an issue.`);
-      else problems.push(...sizeProblems(remote, local, { env, base, count }));
+      const issue = BRANCH.test(branch) || CHORE_BRANCH.test(branch);
+      if (!issue && !/\p{L}/u.test(env.ONRAILS_NO_ISSUE ?? "")) {
+        problems.push(`The branch "${branch}" must look like feat/<issue>-short-name or fix/<issue>-short-name (chore/<issue>-short-name for the kit's update): every change has an issue. A pull request with the no-issue label pushes with ONRAILS_NO_ISSUE="<reason>".`);
+        continue;
+      }
+      if (!issue) process.stderr.write(`No issue: ${env.ONRAILS_NO_ISSUE}. The pull request still needs the no-issue label.\n`);
+      if (!ZERO.test(remoteSha ?? "0") && recordsOnly(remoteSha, local)) continue;
+      problems.push(...sizeProblems(remote, local, { env, base, count }));
     }
   }
   return problems;
@@ -101,6 +120,13 @@ const shim = (name) => `#!/bin/sh
 # ${MARK}: the session-start hook wrote it. Delete this file to turn it off.
 script="$(git rev-parse --show-toplevel)/.agents/skills/coordinate/scripts/git-hooks.mjs"
 [ -f "$script" ] || exit 0
+# No node on git's PATH (a GUI client, say): skip; the merge gate checks again.
+command -v node >/dev/null 2>&1 || exit 0
+# Run only the scripts HEAD holds: a merge, pull, cherry-pick or am puts incoming code in the work tree first.
+if ! git diff --quiet HEAD -- ${SCRIPT_DIRS} 2>/dev/null; then
+  echo "onRails git hooks skipped: the hook scripts differ from HEAD, so they aren't run." >&2
+  exit 0
+fi
 exec node "$script" ${name} "$@"
 `;
 
@@ -139,12 +165,23 @@ function remoteMain(remote, root) {
   return git(["rev-parse", "--verify", "-q", ref], root).status === 0 ? ref : null;
 }
 
-/** Only the variables the hooks read: who commits, and a push's size exception. */
+/** Only the variables the hooks read: who commits, and a push's no-issue and size exceptions. */
 const hookEnv = () => ({
   CLAUDECODE: process.env.CLAUDECODE,
   ONRAILS_AGENT: process.env.ONRAILS_AGENT,
+  ONRAILS_NO_ISSUE: process.env.ONRAILS_NO_ISSUE,
   ONRAILS_SIZE_EXCEPTION: process.env.ONRAILS_SIZE_EXCEPTION,
 });
+
+/** True while git makes a merge or squash commit: its message is the person's or git's, not a build step's. */
+const merging = (root) => ["MERGE_HEAD", "SQUASH_MSG"].some((name) => existsSync(resolve(root, git(["rev-parse", "--git-path", name], root).stdout.trim())));
+
+/** True when the commits from..to change only docs/insights/ records. False when git can't tell. */
+function recordsOnly(from, to, root) {
+  const r = git(["diff", "--name-only", from, to], root);
+  const paths = r.status === 0 ? r.stdout.split("\n").filter(Boolean) : [];
+  return paths.length > 0 && paths.every((path) => RECORDS.test(path));
+}
 
 function report(problems) {
   for (const problem of problems) process.stderr.write(`${problem}\n`);
@@ -157,11 +194,12 @@ export function main([command, ...args]) {
     for (const line of install(root)) process.stdout.write(`${line}\n`);
     return 0;
   }
-  if (command === "commit-msg" && args[0]) return report(commitProblems(readFileSync(args[0], "utf8"), hookEnv()));
+  if (command === "commit-msg" && args[0]) return report(commitProblems(readFileSync(args[0], "utf8"), hookEnv(), { merging: merging(root) }));
   if (command === "pre-push") {
     const remote = args[0] ?? "origin";
     const count = (base, sha) => countSize(["--base", base, "--head", sha]);
-    return report(pushProblems(remote, readFileSync(0, "utf8"), { env: hookEnv(), base: remoteMain(remote, root), count }));
+    const records = (from, to) => recordsOnly(from, to, root);
+    return report(pushProblems(remote, readFileSync(0, "utf8"), { env: hookEnv(), base: remoteMain(remote, root), count, recordsOnly: records }));
   }
   process.stderr.write("Usage: git-hooks.mjs install | commit-msg <file> | pre-push <remote> <url>\n");
   return 2;

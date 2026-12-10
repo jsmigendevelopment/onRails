@@ -35,8 +35,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.agents/skills/ask/scripts/file-guard.mjs\"",
-            "commandWindows": "node .agents/skills/ask/scripts/file-guard.mjs",
+            "command": "if root=$(git rev-parse --show-toplevel 2>/dev/null || pwd) && [ -n \"$root\" ] && command -v node >/dev/null 2>&1; then NODE_OPTIONS= NODE_PATH= node --input-type=module -e \"import{realpathSync,statSync,readFileSync}from'node:fs';import{join}from'node:path';import{pathToFileURL}from'node:url';try{const entry=join(realpathSync(process.argv[1]),process.argv[2]);if(realpathSync(entry)!==entry||!statSync(entry).isFile())throw Error();const{verdict}=await import(pathToFileURL(entry));const why=verdict(JSON.parse(readFileSync(0,'utf8')));if(why){process.stderr.write(why+'\\n');process.exitCode=2}}catch{process.stderr.write('blocked file-guard: the file guard could not start or read the call.\\n');process.exitCode=2}\" -- \"$root\" \"/.agents/skills/ask/scripts/file-guard.mjs\" && exit 0; [ \"$?\" -ne 2 ] || exit 2; fi; printf '%s\\n' 'blocked file-guard: the file guard could not start.' >&2; exit 2",
+            "commandWindows": "node .agents/skills/ask/scripts/file-guard.mjs || exit /b 2",
             "timeout": 5
           }
         ]
