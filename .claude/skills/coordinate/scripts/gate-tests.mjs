@@ -4,9 +4,12 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
 const PRINT = ["tests", "passed", "failed", "cancelled", "skipped", "todo"];
-// #1257: up to this many new failures, each failing file runs again alone, for the record only. More means the run
-// itself was noisy, so the gate asks for a whole quiet re-run and clears nothing file by file.
+// #1257: up to this many new failures, each failing file runs again alone. More means the run itself was noisy, so the
+// gate asks for a whole quiet re-run and clears nothing file by file. #1727: a pass alone clears only timing files.
 const MAX_ALONE = 5;
+// #1727: a pass alone clears failures in at most this many timing files. More means a noisy run, so nothing is cleared.
+const MAX_CLEARED = 2;
+const TIMING_SUITE = "CLI timing tests";
 // #1617: a file whose tests hold a CPU-ratio or wall-time limit belongs here, as that limit assumes a quiet machine.
 const TIMING = new Set([
   "addon-lint-guards", "check-notes-attack", "check-notes-hidden", "check-notes-html-attack", "check-outline-attack",
@@ -107,7 +110,7 @@ async function suite(tree, step, [name, folder, tests, files, concurrency], tap)
  */
 async function runAll(tree, step, log, now, folder) {
   const all = plans(tree);
-  const alone = all.filter(([name]) => name === "CLI timing tests");
+  const alone = all.filter(([name]) => name === TIMING_SUITE);
   const together = all.filter((plan) => !alone.includes(plan));
   const timed = async (plan, tap) => {
     const start = now();
@@ -151,31 +154,53 @@ async function runAll(tree, step, log, now, folder) {
 }
 
 /**
- * #1257: each file with a new failure runs again alone, in its own suite's folder, one at a time. Its result is only
- * logged: a file that passes alone still fails the gate, as the baseline is the one way a failure is excused.
+ * #1257: each file with a new failure runs again alone, in its own suite's folder, one at a time, and its result is
+ * logged. #1727: returns the files that passed alone, complete, with at least one test and no failure or cancel, as
+ * "<suite>\0<file>". runTests counts them only under the timing rule; anywhere else a failure stays a failure.
  */
 async function rerunAlone(tree, step, log, failed) {
   const byPlan = new Map(plans(tree).map((plan) => [plan[0], plan]));
+  const passed = new Set();
   for (const [suiteName, files] of failed) {
     const [, folder, tests, planned] = byPlan.get(suiteName);
     // Only a file the suite itself ran goes again: a name from the reporter never picks what runs.
     for (const file of [...files].filter((name) => planned.includes(name))) {
-      const { complete, failures } = await suite(tree, step, [suiteName, folder, tests, [file], 1]);
+      const { complete, counts, failures } = await suite(tree, step, [suiteName, folder, tests, [file], 1]);
       log(`${complete && !failures.length ? "passed alone" : "failed alone"}: ${show(join(folder, tests, file))}`);
+      if (complete && !failures.length && counts.tests > 0) passed.add(`${suiteName}\0${file}`);
     }
   }
+  return passed;
+}
+
+/**
+ * #1727: the timing files a pass alone may clear, or null when the rule doesn't hold: every new failure is in a file on
+ * main's TIMING list, at its own path in the timing suite, at most MAX_CLEARED files fail, and no suite was incomplete.
+ * The list is this runner's, never the head's, so a pull request can't add its own file. Anything unclear clears nothing.
+ */
+function timingOnly(tree, fresh, incomplete) {
+  if (incomplete) return null;
+  const files = new Set();
+  for (const { suiteName, file } of fresh) {
+    const name = basename(file);
+    if (suiteName !== TIMING_SUITE || !TIMING.has(name) || relative(tree, file) !== join("cli", "test", name)) return null;
+    files.add(name);
+  }
+  return files.size <= MAX_CLEARED ? files : null;
 }
 
 /**
  * Report each failure and return reasons for failing the gate. `folder` holds the run's private files: the gate passes
- * its run folder, which is also the checkout's parent, the default.
+ * its run folder, which is also the checkout's parent, the default. `onCleared` gets the timing files cleared (#1727).
  */
-export async function runTests(tree, step, baseline, log, { now = () => performance.now(), folder = dirname(tree) } = {}) {
+export async function runTests(tree, step, baseline, log, {
+  now = () => performance.now(), folder = dirname(tree), onCleared = () => {},
+} = {}) {
   const problems = [];
   const total = Object.fromEntries(PRINT.map((key) => [key, 0]));
   const runs = await runAll(tree, step, log, now, folder);
   const failed = new Map();
-  let fresh = 0;
+  const fresh = [];
   for (const { result } of runs) {
     for (const key of PRINT) total[key] += result.counts[key] ?? 0;
     if (!result.complete) problems.push(`${result.name} gave incomplete results`);
@@ -188,7 +213,7 @@ export async function runTests(tree, step, baseline, log, { now = () => performa
       } else {
         log(`new: ${show(name)}`);
         problems.push(show(name));
-        fresh++;
+        fresh.push({ suiteName: result.name, file });
         if (!failed.has(result.name)) failed.set(result.name, new Set());
         failed.get(result.name).add(basename(file));
       }
@@ -196,12 +221,29 @@ export async function runTests(tree, step, baseline, log, { now = () => performa
   }
   log("Totals: " + PRINT.map((key) => `${total[key]} ${key}`).join(", "));
   log("Step times: " + runs.map(({ result, seconds }) => `${result.name} ${seconds} s`).join(", "));
-  if (fresh > MAX_ALONE) {
-    log(`Failures: ${fresh} new, more than ${MAX_ALONE}: no file runs again alone; a whole quiet re-run is needed.`);
+  const recordOnly = `Failures: ${fresh.length} new: each failing file runs again alone, for the record. The gate still fails.`;
+  if (fresh.length > MAX_ALONE) {
+    log(`Failures: ${fresh.length} new, more than ${MAX_ALONE}: no file runs again alone; a whole quiet re-run is needed.`);
     problems.push(`more than ${MAX_ALONE} failures: a whole quiet re-run is needed`);
-  } else if (fresh) {
-    log(`Failures: ${fresh} new: each failing file runs again alone, for the record. The gate still fails.`);
-    await rerunAlone(tree, step, log, failed);
+    return problems;
   }
-  return problems;
+  if (!fresh.length) return problems;
+  const timing = timingOnly(tree, fresh, runs.some(({ result }) => !result.complete));
+  if (!timing) {
+    log(recordOnly);
+    await rerunAlone(tree, step, log, failed);
+    return problems;
+  }
+  // The outcome decides the summary line, so the lines of the runs alone wait for it and keep today's order when nothing clears.
+  const held = [];
+  const passed = await rerunAlone(tree, step, (line) => held.push(line), failed);
+  const paths = [...timing].map((name) => show(join("cli", "test", name)));
+  if (![...timing].every((name) => passed.has(`${TIMING_SUITE}\0${name}`))) {
+    for (const line of [recordOnly, ...held]) log(line);
+    return problems;
+  }
+  for (const line of [...held, ...paths.map((path) => `cleared, passed alone (timing file): ${path}`)]) log(line);
+  log(`Failures: ${fresh.length} new, all in timing files, all passed alone: cleared.`);
+  onCleared(paths);
+  return [];
 }
