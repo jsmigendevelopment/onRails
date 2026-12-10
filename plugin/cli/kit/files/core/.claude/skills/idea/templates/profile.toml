@@ -45,6 +45,9 @@ grill = "full"                  # full | auto. Full: the grill asks you, topic b
 package_manager = "pnpm"
 preset = ""                     # a preset from the idea skill's presets/ folder, e.g. "saas"
 
+# [identity]
+# require_signed_commits = false  # true: the merge gate refuses a commit not signed by a trusted account's SSH signing key. setup-github.mjs --signing prints the steps
+
 [web]
 framework = "TanStack Start"
 ui = "shadcn/ui + Tailwind"
