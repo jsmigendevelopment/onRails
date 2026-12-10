@@ -1,0 +1,28 @@
+{
+  "v": 1,
+  "kind": "check",
+  "at": "2026-12-10T21:51:03.251Z",
+  "issue": null,
+  "pr": 1827,
+  "sha": "a4986e21ae1b31160d34424063474fe1929839ca",
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "state": "success",
+  "fence": "none (gate.mjs, unfenced kit gate; no bubblewrap on this machine)",
+  "commands": [
+    {
+      "name": "node .agents/skills/coordinate/scripts/gate.mjs a4986e21ae1b31160d34424063474fe1929839ca",
+      "result": "pass",
+      "seconds": 972
+    },
+    {
+      "name": "node .agents/skills/coordinate/scripts/pr-rules.mjs 1827",
+      "result": "pass",
+      "seconds": 3
+    }
+  ],
+  "failed_step": null,
+  "flaky_rerun": false
+}
