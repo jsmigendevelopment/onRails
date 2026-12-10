@@ -1,6 +1,6 @@
 ---
 name: pr-review
-description: Use to review a pull request or branch as an independent reviewer ("review this PR", "review the change on branch X", "is this ready to merge", or a brief that says use pr-review) - reads only the diff, the issue and the check results, never the author's description; checks every acceptance check ID has a real test, no test was weakened, the fence and architecture were kept, and the code is readable; posts one verdict that names the commit.
+description: Use to review a pull request or branch as an independent reviewer ("review this PR", "is this ready to merge", or a brief that says use pr-review).
 ---
 
 # PR review: fresh eyes on the diff

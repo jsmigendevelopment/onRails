@@ -1,6 +1,6 @@
 ---
 name: ask
-description: Use when an agent needs the person, or isn't sure it should interrupt them ("ping me", "tell me when it's ready", "don't wake me", a blocker, a decision to park, a heads-up), or hands work to another session or picks one up ("hand this to the other thread"), or a message touches a run already going ("we won't start it yet", "stop it") - tries every route before blocking, never stops a strongest-tier run on its own call, picks the level, writes the Needs you message with recommended answers, records it and pings through notify.mjs in the same turn, and keeps handoffs quoted, receipted and followed up.
+description: Use when an agent needs the person ("ping me", a blocker), hands work on ("hand this to the other thread"), or a message touches a running job ("we won't start it yet", "stop it").
 ---
 
 # Ask: get the person's attention the right way

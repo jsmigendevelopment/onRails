@@ -1,6 +1,6 @@
 ---
 name: automation
-description: Use when the person wants to change how much the agents do on their own ("/automation", "switch to recommended", "go full auto", "hands-on mode", "stop merging without me", "let the agents merge", "turn off the overnight loop") - shows the four levels in one short table, takes the pick, sets the custom switches for the loop, merges per lane, pull requests, overnight runs and the ping level, and writes the choice to docs/stack.md.
+description: Use when the person changes how much agents do alone ("/automation", "go full auto", "hands-on mode", "stop merging without me", "turn off the overnight loop").
 ---
 
 # Automation: how much the agents do on their own

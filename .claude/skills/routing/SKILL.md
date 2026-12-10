@@ -1,6 +1,6 @@
 ---
 name: routing
-description: Use when choosing which model, provider and effort level runs a job ("which model should do this", "what effort", "route this issue", "which account runs this") - planning, grilling, research, design, writing issues, building, reviewing, security review, coordinating, browser checks and art. Three roles (CTO, coordinator, builder) with defaults the profile can override; one table maps each job to a tier and an effort; escalates one step per verified failure, two at most. Another table says where each job runs, cloud first; accounts are a fixed split by job or project, set by the person.
+description: Use when choosing the model, effort or account for a job ("which model should do this", "what effort", "route this issue", "which account runs this"); accounts are a fixed split by job or project.
 ---
 
 # Routing: the right brain for each job
