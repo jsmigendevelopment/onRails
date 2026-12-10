@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp, unixOnly } from "./helpers.mjs";
-import { manifestConflict } from "../../.agents/skills/coordinate/scripts/manifest-merge.mjs";
+import { manifestConflict } from "../../.agents/skills/coordinate/scripts/insights-carry.mjs";
 import { BASE, MANIFEST, MERGED, OURS, THEIRS, checkIn, h, manifestBranch, mergeTexts, mm, ruleMerge, text } from "./manifest-merge-fakes.mjs";
 import { git, put } from "./insights-land-fakes.mjs";
 

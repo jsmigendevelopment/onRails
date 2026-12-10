@@ -14,13 +14,10 @@ import { readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** The one path the rule covers, exactly: another folder, another case or a symlink there isn't the manifest. */
-export const MANIFEST = "plugin/cli/kit/manifest.json";
 const SECTIONS = ["packs", "addons", "templates"];
 /** The top-level keys, in the order bundle.mjs writes them. */
 const KEYS = ["kitVersion", "core", ...SECTIONS];
 const HASH = /^[0-9a-f]{64}$/;
-const OID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 const SHA = /^[0-9a-f]{40}$/;
 const USAGE = "usage: manifest-merge.mjs <base> <ours> <theirs> | --check <base-sha> <ours-sha> <theirs-sha> <merge-sha>";
 
@@ -135,41 +132,11 @@ export function mergeManifests(baseText, oursText, theirsText) {
   return { text: `${JSON.stringify({ kitVersion, core: core.map, packs, addons, templates }, null, 2)}\n` };
 }
 
-/**
- * Reads `git merge-tree --write-tree -z` output that exited 1. Returns { tree, stages: [base, ours, theirs] blob ids }
- * only when the manifest is the one conflicted path, a regular file (mode 100644) at all three stages, and every
- * message is git's "Auto-merging" note or the manifest's own content conflict. Anything else, or output it can't
- * read, is null: the merge stays a conflict.
- */
-export function manifestConflict(out) {
-  const parts = out.split("\0");
-  if (!OID.test(parts[0])) return null;
-  const stages = {};
-  let i = 1;
-  for (; i < parts.length && parts[i] !== ""; i++) {
-    const entry = /^(\d{6}) ([0-9a-f]+) ([123])\t([\s\S]*)$/.exec(parts[i]);
-    if (!entry || !OID.test(entry[2]) || entry[1] !== "100644" || entry[4] !== MANIFEST || stages[entry[3]]) return null;
-    stages[entry[3]] = entry[2];
-  }
-  if (i >= parts.length || !stages[1] || !stages[2] || !stages[3]) return null;
-  for (i++; i < parts.length && !(i === parts.length - 1 && parts[i] === ""); ) {
-    if (!/^\d+$/.test(parts[i])) return null;
-    const n = Number(parts[i]);
-    const paths = parts.slice(i + 1, i + 1 + n);
-    const type = parts[i + 1 + n];
-    if (paths.length !== n || i + 2 + n >= parts.length) return null;
-    const ownConflict = type === "CONFLICT (contents)" && n === 1 && paths[0] === MANIFEST;
-    if (type !== "Auto-merging" && !ownConflict) return null;
-    i += 3 + n;
-  }
-  return { tree: parts[0], stages: [stages[1], stages[2], stages[3]] };
-}
-
 /** `--check`: 0 when the merge's file is the rule's merge of the other three, 1 when not, 2 on a usage or git error. */
 async function check(shas) {
   if (shas.length !== 4 || !shas.every((s) => SHA.test(s))) throw new Error(USAGE);
-  // Loaded only here: insights-carry.mjs loads this file for its merge proof.
-  const { checkoutOf, regularFileAt } = await import("./insights-carry.mjs");
+  // Loaded only here, so the three-file form loads no git code. insights-carry.mjs runs this file for its merge proof.
+  const { MANIFEST, checkoutOf, regularFileAt } = await import("./insights-carry.mjs");
   const root = checkoutOf(dirname(fileURLToPath(import.meta.url)));
   const files = shas.map((sha) => regularFileAt(root, sha, MANIFEST));
   const missing = shas.find((_, n) => files[n] === null);
@@ -201,7 +168,6 @@ export async function main(args) {
   }
 }
 
-// No top-level await: --check loads insights-carry.mjs, which loads this file, and that must have finished loading.
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => {
     process.exitCode = code;

@@ -22,7 +22,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAP, canonical, recordProblem } from "./insights-land.mjs";
-import { MANIFEST, manifestConflict, mergeManifests } from "./manifest-merge.mjs";
 import { trustedRoot } from "./pr-size.mjs";
 import { VERSION, dayFolder, fileName, validate } from "./insights-record.mjs";
 
@@ -167,21 +166,58 @@ export function regularFileAt(root, sha, path) {
   return entry ? bytes(root, ["cat-file", "blob", entry[2]]).out : null;
 }
 
+/** The one path a catch-up may conflict in and still carry, exactly (#1741): another folder or case isn't it. */
+export const MANIFEST = "plugin/cli/kit/manifest.json";
+const OID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+
 /**
- * When git's merge conflicts in plugin/cli/kit/manifest.json and nowhere else (#1741): git's merged tree with only that
- * path's blob replaced by manifest-merge.mjs's merge of its three stages, mode 100644. Null for anything else: another
- * conflict, a manifest the rule can't merge, or output it can't read. The tree is built in a temp index, so root's own
- * index, files and refs stay as they are.
+ * Reads `git merge-tree --write-tree -z` output that exited 1. Returns { tree, stages: [base, ours, theirs] blob ids }
+ * only when the manifest is the one conflicted path, a regular file (mode 100644) at all three stages, and every
+ * message is git's "Auto-merging" note or the manifest's own content conflict. Anything else, or output it can't
+ * read, is null: the merge stays a conflict.
+ */
+export function manifestConflict(out) {
+  const parts = out.split("\0");
+  if (!OID.test(parts[0])) return null;
+  const stages = {};
+  let i = 1;
+  for (; i < parts.length && parts[i] !== ""; i++) {
+    const entry = /^(\d{6}) ([0-9a-f]+) ([123])\t([\s\S]*)$/.exec(parts[i]);
+    if (!entry || !OID.test(entry[2]) || entry[1] !== "100644" || entry[4] !== MANIFEST || stages[entry[3]]) return null;
+    stages[entry[3]] = entry[2];
+  }
+  if (i >= parts.length || !stages[1] || !stages[2] || !stages[3]) return null;
+  for (i++; i < parts.length && !(i === parts.length - 1 && parts[i] === ""); i += 3 + Number(parts[i])) {
+    const n = /^\d+$/.test(parts[i]) ? Number(parts[i]) : -1;
+    if (n < 0 || i + 2 + n >= parts.length) return null;
+    const type = parts[i + 1 + n];
+    const own = type === "CONFLICT (contents)" && n === 1 && parts[i + 1] === MANIFEST;
+    if (type !== "Auto-merging" && !own) return null;
+  }
+  return { tree: parts[0], stages: [stages[1], stages[2], stages[3]] };
+}
+
+/**
+ * When git's merge conflicts in the manifest and nowhere else: git's merged tree with only that path's blob replaced
+ * by manifest-merge.mjs's merge of its three stages (the script beside this one, so step 7's resolution and this proof
+ * are one program), mode 100644. Null for anything else: another conflict, a manifest the rule can't merge, or output
+ * it can't read. The tree is built in a temp index, so root's own index, files and refs stay as they are.
  */
 function manifestMerged(root, from, second) {
   const r = bytes(root, ["merge-tree", "--write-tree", "-z", "--end-of-options", from, second]);
   const found = r.status === 1 ? manifestConflict(r.out.toString("utf8")) : null;
   if (!found) return null;
-  const merged = mergeManifests(...found.stages.map((oid) => bytes(root, ["cat-file", "blob", oid]).out.toString("utf8")));
-  if (!merged.text) return null;
   const dir = mkdtempSync(join(workDir(), "manifest-"));
   try {
-    writeFileSync(join(dir, "manifest.json"), merged.text);
+    const files = found.stages.map((oid, n) => {
+      writeFileSync(join(dir, `stage-${n + 1}`), bytes(root, ["cat-file", "blob", oid]).out);
+      return join(dir, `stage-${n + 1}`);
+    });
+    const script = join(dirname(fileURLToPath(import.meta.url)), "manifest-merge.mjs");
+    const merged = spawnSync(process.execPath, [script, ...files], { cwd: dir, env: isolated(), stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+    if (merged.error) throw merged.error;
+    if (merged.status !== 0) return null;
+    writeFileSync(join(dir, "manifest.json"), merged.stdout);
     const blob = git(root, ["hash-object", "-w", "--no-filters", "--", join(dir, "manifest.json")]);
     const env = { ...isolated(), GIT_INDEX_FILE: join(dir, "index") };
     git(root, ["read-tree", "--end-of-options", found.tree], env);
