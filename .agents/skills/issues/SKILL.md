@@ -1,6 +1,6 @@
 ---
 name: issues
-description: Use to turn a plan, the current pyramid pass, feedback or a bug into issues an agent can build alone ("write the issues", "turn this into tickets", "I tried the app, here's my feedback", "file a bug") - one issue per step, each with a try line, WHEN/THEN acceptance checks that carry IDs, tagged auto or agent, an out-of-scope fence, dependencies, modules touched, risk flags and lane, a complexity score, a size under 1,000 changed lines, priority and the skills to load, then a read-only consistency check. Written by `routing`'s CTO role, from its own plan.
+description: Use to turn a plan, feedback or a bug into issues ("write the issues", "turn this into tickets", "here's my feedback", "file a bug"). Written by `routing`'s CTO role.
 ---
 
 # Issues: the contract between the plan and every agent after it

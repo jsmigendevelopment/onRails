@@ -1,6 +1,6 @@
 ---
 name: new
-description: Use when the person wants something new or different in a project ("/new", "I want to change X", "add a way to Y", "this should work differently", "something's off with Z", "I have a new idea for this app") - the one front door for a fix, a change or a feature. Asks one open question, sorts the answer itself against the record (ACs, decisions, design, MVP), says which it picked and why, and hands off to issues, grill, wireframes and pyramid. Never makes the person class it.
+description: Use when the person wants something new or different ("/new", "I want to change X", "add a way to Y", "something's off with Z") - a fix, a change or a feature.
 ---
 
 # /new: one front door for "I want something new or different"
