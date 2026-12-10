@@ -30,9 +30,9 @@ const COUNTS = (tests, failed, cancelled = 0) => ({ tests, passed: tests - faile
 /**
  * A fake gate step. `full` maps a file's name to the tests that fail in the full run, and `report` optionally to the
  * path the reporter gives for them. `alone` maps a file's name to its run alone: pass, fail, cancelled, incomplete,
- * none (no tests), or timeout. A file not in `alone` passes alone.
+ * none (no tests), or timeout. A file not in `alone` passes alone. `lostTap` loses the evals TAP file.
  */
-function fakeStep(root, { full = {}, report = {}, alone = {} }) {
+function fakeStep(root, { full = {}, report = {}, alone = {}, lostTap = false }) {
   const calls = [];
   const seen = new Set();
   const step = async (name, file, args, folder, onLine) => {
@@ -41,7 +41,7 @@ function fakeStep(root, { full = {}, report = {}, alone = {} }) {
     const first = !seen.has(name);
     seen.add(name);
     calls.push({ name, files, first });
-    if (destination !== "stderr") writeFileSync(destination, `TAP version 13\nok 1 - ${name}\n`);
+    if (destination !== "stderr" && !lostTap) writeFileSync(destination, `TAP version 13\nok 1 - ${name}\n`);
     const line = (test, path, testFailure = true) => onLine(JSON.stringify({ file: path, names: [test], aggregate: false, testFailure }));
     if (first) {
       let failed = 0;
@@ -142,6 +142,13 @@ test("AC-1727-5: WHEN the run alone is incomplete, cancelled, times out or repor
     assert.ok(!lines.some((l) => l.startsWith("cleared")), `${outcome}: ${lines.join("\n")}`);
     assert.ok(lines.includes("Failures: 1 new: each failing file runs again alone, for the record. The gate still fails."), outcome);
   }
+});
+
+test("#1727: WHEN a suite gives incomplete results THEN a timing failure that passes alone is not cleared", async () => {
+  const { problems, lines } = await run({ full: { "kit-gate.test.mjs": ["ratio"] }, lostTap: true });
+  assert.deepEqual(problems, ["evals gave incomplete results", "cli/test/kit-gate.test.mjs > ratio"]);
+  assert.ok(lines.includes("passed alone: cli/test/kit-gate.test.mjs"), lines.join("\n"));
+  assert.ok(!lines.some((l) => l.startsWith("cleared")), lines.join("\n"));
 });
 
 test("AC-1727-6: WHEN the head's tree adds a test file that isn't on main's timing list THEN a failure in it is never cleared", async () => {
