@@ -34,4 +34,4 @@ As of 2026-12-02 20:17 UTC · main ea8f6a81 (read `git log origin/main` for the 
 ## Retro
 - 2026-12-01, run-afk (`docs/retros/2026-12-01-run-afk.md`): review scope not in pr-review #1177; prompt hook clears an away #1175; board keeps resolved rows #1176; gatherer counts zero in a stale checkout #1178.
 - Tool finding, no issue: on 2026-11-30, `~/.onrails` was writable by other accounts on this PC. Carried forward without a recheck on 2026-12-01. Workaround: the process registry skips it, and the owner fixes its access (`docs/retros/2026-11-30-run-afk.md`, Actions).
-- 2026-12-10, run-since-12-01 (`docs/retros/2026-12-10-run-since-12-01.md`): timing tests stop the gate #1727; threads stop without notice #1665; no retro outside /back and /afk #930; retro step 2 needs GraphQL (draft for Coordinator E); gatherer counts 0 reviews #1355.
+- 2026-12-10, run-since-12-01 (`docs/retros/2026-12-10-run-since-12-01.md`): timing tests stop the gate #1727; threads stop without notice #1665; no retro outside /back and /afk #930; retro step 2 needs GraphQL #1779; gatherer counts 0 reviews #1355.
