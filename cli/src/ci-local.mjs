@@ -54,6 +54,10 @@ const COMMIT = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const REMOVE_WORKFLOWS = "--remove-workflows";
 const REMOVE_COMMAND = `${CI_FIX} ${REMOVE_WORKFLOWS}`;
 
+/** The message of the commit that removes the workflows, with the trailers the kit's commit-msg hook asks of an agent (#1796). */
+export const removeWorkflowsMessage = (issue) =>
+  `#${issue} Move off GitHub Actions: remove .github/workflows/, ci = "local"\n\nAgent-Model: unknown\nAgent-Effort: unknown`;
+
 function workflowTreeArgs(ref) {
   return ["ls-tree", "-r", "-z", ref, "--", ".github/workflows"];
 }
@@ -264,7 +268,7 @@ async function commitAndOpen(tree, repo, base, { step, log, made }) {
   if (!Number.isInteger(issue)) return log(`Couldn't open the issue on ${repo} (${firstLine(opened)}), so no pull request was opened.`), 1;
   const branch = `fix/${issue}-no-actions`;
   for (const args of [["switch", "-c", branch], ["add", "-A"],
-    ["commit", "-q", "-m", `#${issue} Move off GitHub Actions: remove .github/workflows/, ci = "local"`], ["push", "-u", "origin", branch]]) {
+    ["commit", "-q", "-m", removeWorkflowsMessage(issue)], ["push", "-u", "origin", branch]]) {
     const r = await step("git", args, { cwd: tree });
     if (!r.ok) return log(`git ${args[0]} failed: ${firstLine(r)}. Issue #${issue} is open; Actions is off.`), 1;
     if (args[0] === "switch") made.branch = branch;

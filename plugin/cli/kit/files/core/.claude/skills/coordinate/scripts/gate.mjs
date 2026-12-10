@@ -90,12 +90,13 @@ async function check(tree, run, sha, gitEnvironment, baseline, abort) {
     log(`[${name}] ${file} ${args.join(" ")}`);
     return runCommand(file, args, { cwd, env: gateEnv(join(run, `step-${++steps}`), { checks: true }), abort, onLine });
   };
-  let bundled = false;
+  let bundled = false, cleared = 0;
   try {
     const bundle = await step("bundle", "npm", ["run", "bundle"], "cli");
     if (bundle.problem) throw new Error(`bundle failed (${bundle.problem})`);
     bundled = true;
-    const problems = await runTests(tree, step, baseline, log, { folder: run });
+    const onCleared = (files) => { cleared = files.length; };
+    const problems = await runTests(tree, step, baseline, log, { folder: run, onCleared });
     for (const [name, file, args, folder] of [
       ["skills sync", "node", ["scripts/sync-skills.mjs", "--check"], "."],
       ...["bundle:check", "versions:check", "readme:check"].map((name) => [name, "npm", ["run", name], "cli"]),
@@ -114,6 +115,7 @@ async function check(tree, run, sha, gitEnvironment, baseline, abort) {
       await requireHead(tree, sha, gitEnvironment, abort);
     }
   }
+  return cleared;
 }
 
 // A loop job (#1257): a claude or codex process, or a test run (node --test, npm or pnpm test or check).
@@ -205,7 +207,7 @@ async function gate(sha, lockDirectory, abort, personAsked, quiet, caller) {
   const source = process.cwd(), env = gateEnv(), baseline = readBaseline();
   // flock on a stable system directory holds a machine-wide lock without creating a lock file.
   const lock = openSync(lockDirectory, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-  let run;
+  let run, cleared;
   try {
     log("Waiting for gate lock");
     const held = await runCommand("flock", ["-x", "-w", String(LOCK_SECONDS), "3"], {
@@ -220,7 +222,7 @@ async function gate(sha, lockDirectory, abort, personAsked, quiet, caller) {
     run = mkdtempSync(join(parent, "onrails-gate-"));
     const isolated = gateEnv(join(run, "git"));
     const tree = await checkout(run, source, sha, isolated, abort);
-    await check(tree, run, sha, isolated, baseline, abort);
+    cleared = await check(tree, run, sha, isolated, baseline, abort);
     requireRunning(personAsked); // A stop set during the run: no GATE PASS.
   } finally {
     try {
@@ -236,6 +238,7 @@ async function gate(sha, lockDirectory, abort, personAsked, quiet, caller) {
       closeSync(lock);
     }
   }
+  return cleared;
 }
 
 /**
@@ -257,12 +260,12 @@ export async function main([sha, ...args], { lockDirectory = SYSTEM_TEMP, quiet 
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
   const interrupt = (name) => controller.abort(new Error(`interrupted by ${name}`));
   for (const name of signals) process.on(name, interrupt);
-  let reason, stopped, busy;
+  let reason, stopped, busy, cleared;
   try {
     if (!valid || extra.length) throw new Error("usage: gate.mjs <sha>");
     requireRunning(personAsked, true); // Before the lock and the checkout.
     process.umask(0o022);
-    await gate(sha, lockDirectory, controller.signal, personAsked, quiet, caller);
+    cleared = await gate(sha, lockDirectory, controller.signal, personAsked, quiet, caller);
   } catch (error) {
     if (error instanceof GateStopped) stopped = error.message;
     else if (error instanceof GateNotQuiet && !controller.signal.aborted) busy = error.message;
@@ -280,6 +283,8 @@ export async function main([sha, ...args], { lockDirectory = SYSTEM_TEMP, quiet 
     return 3;
   }
   reason = controller.signal.reason?.message ?? reason;
+  // #1727: a pass that cleared timing files alone says so, so 6.1.4's record gets "rerun": true.
+  if (!reason && cleared) process.stdout.write(`rerun: true (cleared ${cleared} timing files alone)\n`);
   process.stdout.write(reason ? `GATE FAIL ${valid ? sha : "-"} ${reason.replace(/[\r\n]/g, " ")}\n` : `GATE PASS ${sha}\n`);
   return reason ? 1 : 0;
 }

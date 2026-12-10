@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Use when the person wants a look back at a thread, a run, a time window or a project ("retro", "retro this thread", "retro the last 4 hours", "what went wrong tonight", "after-action review", "what did we learn"), or when /back, /afk or a timed layer calls it - gathers the numbers with code, rebuilds the outcome from the record, explains the one moment that matters, gives each finding one fix, and checks the last retro's fixes. A quiet scope costs no model call.
+description: Use for a look back at a thread, run, time window or project ("retro", "what went wrong tonight"), or when /back or /afk calls it.
 ---
 
 # /retro: an after-action review

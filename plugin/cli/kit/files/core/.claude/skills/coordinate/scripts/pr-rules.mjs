@@ -36,7 +36,8 @@ import { generated, markBinaries, measure, sizeProblem } from "./pr-size.mjs";
 import { checkoutRoot, git, trustedPullText } from "./pr-size-trust.mjs";
 
 const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/i;
-const BRANCH = /^(?:feat|fix)\/(\d+)-[a-z0-9][a-z0-9-]*$/;
+/** A branch tied to an issue: feat/<n>-name or fix/<n>-name. The pre-push hook (git-hooks.mjs) uses it too. */
+export const BRANCH = /^(?:feat|fix)\/(\d+)-[a-z0-9][a-z0-9-]*$/;
 // Any case: a path a case-insensitive disk folds onto docs/insights/ is checked too, and recordProblem refuses it.
 const INSIGHTS = /^docs\/insights\//i;
 // The allow comment of the suspicious-code scan (#838). It clears its own line and the next, and a decoder beside a
