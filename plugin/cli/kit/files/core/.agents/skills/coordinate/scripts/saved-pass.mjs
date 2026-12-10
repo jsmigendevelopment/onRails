@@ -7,7 +7,10 @@
 // tree is read from a record's text. Its git calls are isolated: no hooks, no fsmonitor, no global or system config,
 // no replace objects, no lazy fetch. It writes nothing, calls no API, and never checks out or runs anything.
 // Exit 0: the newest `check` record whose commit has this tree has state success; it prints the `Checks: pass` line.
-// Exit 1: no saved pass, and why. Exit 2: a usage or git error. A caller treats every exit but 0 as "run the checks".
+// Exit 3 (#1728): no record has this tree, but the newest record for a commit C's tree passed, and `git diff-tree` from C
+// to <sha> lists only record changes: an added or modified regular file at docs/insights/<day>/<record>.json or
+// docs/evidence/<issue>/<sha>.jsonl. It prints `Records only since <C>` and the record tests to run with pr-rules.mjs.
+// Exit 1: no saved pass, and why. Exit 2: a usage or git error. A caller treats exit 1 and 2 as "run the checks".
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
@@ -15,7 +18,22 @@ import { fileURLToPath } from "node:url";
 import { heldRecords } from "./insights-carry.mjs";
 
 const USAGE = "Usage: saved-pass.mjs <sha> (a full 40-character lower-case commit sha)";
+/**
+ * The tests that read the kit's own docs/insights/ records (#1728): a records-only head runs these and pr-rules.mjs.
+ * saved-pass-records.test.mjs fails when a test that reads them is missing here.
+ */
+export const RECORD_TESTS = ["check-review-compat", "insights-command-names", "insights-gate-files", "insights-line-required",
+  "insights-printed-separators", "insights-run-cost", "insights-size-record", "insights-strict", "insights-usage-window"]
+  .map((name) => `cli/test/${name}.test.mjs`);
 const SHA = /^[0-9a-f]{40}$/;
+// A record change's whole path, as evidence.mjs names the two kinds (#1638, #1349); no `..`, backslash or control
+// character fits either. Anything else in the diff, or any other mode or status, means the full gate.
+const RECORD_PATHS = [
+  /^docs\/insights\/\d{4}-\d{2}-\d{2}\/\d{4}-[a-z]+(?:-[a-z]+)*-\d+-[0-9a-f]{6}\.json$/,
+  /^docs\/evidence\/\d+\/[0-9a-f]{40}\.jsonl$/,
+];
+// `git diff-tree --raw` for an added (A, from no file) or modified (M, regular to regular) file: the only two kinds.
+const RECORD_CHANGE = /^:(?:000000 100644 0{40,64} [0-9a-f]{40,64} A|100644 100644 [0-9a-f]{40,64} [0-9a-f]{40,64} M)$/;
 // The checkout this script sits in (<root>/.agents/skills/coordinate/scripts/), found without git, as mark-check.mjs
 // finds it: no variable or folder it is started from can move it.
 const ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
@@ -52,17 +70,52 @@ function treesOf(shas) {
   return trees;
 }
 
+/** The records for tree, newest first, and those written at the newest moment: all of them decide. */
+function newestFor(tree, records, trees) {
+  const same = records.filter((r) => trees.get(r.sha) === tree).sort((a, b) => b.at.localeCompare(a.at));
+  return { same, newest: same.filter((r) => r.at === same[0]?.at) };
+}
+
+/**
+ * True when the diff from commit `from` to commit `to` holds at least one change and only record changes. One isolated
+ * `git diff-tree`: raw, so no diff driver or textconv runs, with no rename or copy pairing, and NUL-separated paths.
+ */
+function onlyRecords(from, to) {
+  const r = spawnSync("git", [...SAFE_GIT, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", from, to], {
+    cwd: ROOT, env: isolated(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024,
+  });
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(`git diff-tree: ${r.stderr.trim() || `exit ${r.status}`}`);
+  const parts = r.stdout.split("\0");
+  if (parts.pop() !== "" || !parts.length || parts.length % 2) return false;
+  for (let i = 0; i < parts.length; i += 2) {
+    if (!RECORD_CHANGE.test(parts[i]) || !RECORD_PATHS.some((path) => path.test(parts[i + 1]))) return false;
+  }
+  return true;
+}
+
+/** The commit whose tree passed, newest pass first, from which sha differs only by records; else null. */
+function recordsOnlySince(sha, records, trees) {
+  const passed = [...new Set(records.filter((r) => trees.has(r.sha)).map((r) => trees.get(r.sha)))]
+    .map((tree) => newestFor(tree, records, trees).newest)
+    .filter((newest) => newest.every((r) => r.state === "success"))
+    .map((newest) => newest[0])
+    .sort((a, b) => b.at.localeCompare(a.at));
+  return passed.find((r) => onlyRecords(r.sha, sha))?.sha ?? null;
+}
+
 /** The answer for sha among `records` (this checkout's check records): { status, text }. */
 function answer(sha, records, trees) {
   const tree = trees.get(sha);
-  const same = records.filter((r) => trees.get(r.sha) === tree).sort((a, b) => b.at.localeCompare(a.at));
+  const { same, newest } = newestFor(tree, records, trees);
   if (!same.length) {
+    const since = recordsOnlySince(sha, records, trees);
+    if (since) return { status: 3, text: [`Records only since ${since}: run pr-rules.mjs and the record tests`, ...RECORD_TESTS].join("\n") };
     const unproved = records.filter((r) => r.state === "success" && !trees.has(r.sha));
     const fetch = unproved.map((r) => `A success record names ${r.sha}, which isn't a commit in this checkout, so it doesn't count: run git fetch origin ${r.pr ? `pull/${r.pr}/head` : r.sha}, then run this again.`);
     return { status: 1, text: [`No saved pass for ${sha}: no check record's commit here has its tree ${tree}. Run the checks.`, ...fetch].join("\n") };
   }
   // Records written at the same moment all decide: one that isn't a success is enough to refuse.
-  const newest = same.filter((r) => r.at === same[0].at);
   const bad = newest.find((r) => r.state !== "success");
   if (bad) {
     return { status: 1, text: `No saved pass for ${sha}: the newest check record for its tree (${bad.sha}, ${bad.at}) has state: ${bad.state ?? "none"}. Run the checks.` };
