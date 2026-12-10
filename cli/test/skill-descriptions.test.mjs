@@ -43,21 +43,26 @@ test("AC-1790-1: WHEN the kit's core skills are read THEN every description is o
   assert.equal(sync.status, 0, sync.stdout + sync.stderr);
 });
 
-test("AC-1790-1: WHEN a description is missing or a block scalar THEN the check names the skill", () => {
+test("AC-1790-1: WHEN a description is missing, a block scalar, carried past its line or given twice THEN the check names the skill", () => {
   const dir = tmp("onrails-descriptions-");
-  cpSync(join(SKILLS, "name"), join(dir, "plain"), { recursive: true });
-  cpSync(join(SKILLS, "name"), join(dir, "folded"), { recursive: true });
-  cpSync(join(SKILLS, "name"), join(dir, "missing"), { recursive: true });
+  const cases = ["plain", "folded", "missing", "continued", "blank-gap", "quoted", "wrapped-quote", "twice"];
+  for (const name of cases) cpSync(join(SKILLS, "name"), join(dir, name), { recursive: true });
   const edit = (name, line) => {
     const file = join(dir, name, "SKILL.md");
     writeFileSync(file, readFileSync(file, "utf8").replace(/^description: .*$/m, line));
   };
   edit("folded", "description: >\n  Use when naming an app.");
   edit("missing", "title: Name");
-  assert.deepEqual(descriptionProblems(dir), [
-    `no one-line description: ${join(dir, "folded", "SKILL.md")}`,
-    `no one-line description: ${join(dir, "missing", "SKILL.md")}`,
-  ]);
+  // YAML reads each of these as one value longer than its first line: 325 bytes for "continued".
+  edit("continued", `description: Use when a thing happens\n  ${"x".repeat(300)}`);
+  edit("blank-gap", `description: Use when a thing happens\n\n  ${"x".repeat(300)}`);
+  edit("quoted", `description: "Use when naming an app,\n  ${"x".repeat(300)}"`);
+  edit("wrapped-quote", `description: "Use when naming an app,\n${"x".repeat(300)}"`);
+  edit("twice", `description: Use when naming an app.\ndescription: ${"x".repeat(300)}`);
+  assert.deepEqual(
+    descriptionProblems(dir),
+    cases.filter((name) => name !== "plain").sort().map((name) => `no one-line description: ${join(dir, name, "SKILL.md")}`),
+  );
 });
 
 test("AC-1790-2: WHEN every core skill's description is added up THEN the total is at most 6 KB", () => {

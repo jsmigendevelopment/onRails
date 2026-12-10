@@ -12,9 +12,17 @@ export const MAX_DESCRIPTION_BYTES = 250;
 /** The description's value from a SKILL.md's frontmatter, or null when it has none on one line. */
 export function description(text) {
   const front = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
-  const value = front && /^description:[ \t]*(.*?)[ \t]*\r?$/m.exec(front[1])?.[1];
-  // A block scalar (`>` or `|`) spreads the value over lines this check doesn't measure.
-  return value && !/^[>|]/.test(value) ? value : null;
+  const lines = front ? front[1].split(/\r?\n/) : [];
+  const at = lines.flatMap((line, i) => (/^description:/.test(line) ? [i] : []));
+  // YAML keeps the last of two keys, so a second one would go unmeasured.
+  if (at.length !== 1) return null;
+  const value = /^description:[ \t]*(.*?)[ \t]*$/.exec(lines[at[0]])[1];
+  // A block scalar (`>` or `|`), a quote left open, or an indented next line carries the value past this line.
+  if (!value || /^[>|]/.test(value)) return null;
+  if (/^"/.test(value) && !/^"(?:[^"\\]|\\.)*"$/.test(value)) return null;
+  if (/^'/.test(value) && !/^'(?:[^']|'')*'$/.test(value)) return null;
+  const next = lines.slice(at[0] + 1).find((line) => line.trim() !== "");
+  return next !== undefined && /^\s/.test(next) ? null : value;
 }
 
 /** Each skill under `dir` as { file, bytes }, bytes null when its description is missing or not on one line. */
