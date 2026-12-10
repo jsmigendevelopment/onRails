@@ -227,15 +227,16 @@ test("AC-1728-3: WHEN the checkout sets diff drivers, textconv, an fsmonitor and
 /**
  * Whether a test file's source reads the kit's own docs/insights or docs/evidence: a join or resolve on a name bound to
  * the repository root (new URL("../..", import.meta.url), or REPO or ROOT imported from a helper), with that path or a
- * constant that holds it; a template on that name; or a URL two folders up.
+ * constant that holds it; a template or a + on that name; or a URL two folders up.
  */
 function readsRecords(source) {
   const roots = [...source.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*(?:fileURLToPath\(\s*)?new URL\(\s*["'`]\.\.\/\.\.\/?["'`]\s*,\s*import\.meta\.url/g)].map((m) => m[1]);
   for (const m of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["']\.\/[^"']+["']/g)) roots.push(...m[1].split(",").map((s) => s.trim()).filter((s) => /^(?:REPO|ROOT)$/.test(s)));
   const path = String.raw`["'\x60]docs\/(?:insights|evidence)\b|["'\x60]docs["'\x60]\s*,\s*["'\x60](?:insights|evidence)["'\x60]`;
   const consts = [...source.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s+([\w$]+)\s*=\s*(?:${path})`, "g"))].map((m) => m[1]);
-  const args = [path, ...consts.map((name) => String.raw`${name}\b`)].join("|");
-  const rooted = roots.some((root) => new RegExp(String.raw`\b(?:join|resolve)\(\s*${root}\s*,\s*(?:${args})|\$\{${root}\}\/docs\/(?:insights|evidence)`).test(source));
+  const esc = (name) => name.replaceAll("$", "\\$");
+  const args = [path, ...consts.map((name) => String.raw`${esc(name)}\b`)].join("|");
+  const rooted = roots.some((root) => new RegExp(String.raw`\b(?:join|resolve)\(\s*${esc(root)}\s*,\s*(?:${args})|\$\{${esc(root)}\}\/docs\/(?:insights|evidence)|\b${esc(root)}\s*\+\s*["'\x60]\/docs\/(?:insights|evidence)`).test(source));
   return rooted || /new URL\(\s*["'`]\.\.\/\.\.\/docs\/(?:insights|evidence)/.test(source);
 }
 
@@ -262,6 +263,7 @@ test("AC-1728-6: WHEN a new test reads the records in any of the forms the kit u
     "an imported root": "import { REPO, git } from \"./insights-land-fakes.mjs\";\nreaddirSync(join(REPO, '@D', 'insights'));",
     "resolve": `${repo}readdirSync(resolve(REPO, "@D/evidence/7"));`,
     "a template": `${repo}readdirSync(\`\${REPO}/@D/insights\`);`,
+    "a +": `${repo}readdirSync(REPO + "/@D/evidence");`,
     "a URL": "readdirSync(new URL(\"../../@D/insights\", import.meta.url));",
   };
   for (const [name, body] of Object.entries(reads)) assert.equal(readsRecords(source(body)), true, name);
