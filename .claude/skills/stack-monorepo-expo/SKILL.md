@@ -1,6 +1,6 @@
 ---
 name: stack-monorepo-expo
-description: Use when slice 0 sets up one repo with a web app and an Expo mobile app, or when building in one: a shared contract, a mobile screen, EAS builds.
+description: Use when slice 0 sets up one repo with a web app and an Expo mobile app, or when building in one - a shared contract, a mobile screen, EAS builds.
 ---
 
 # Stack pack: monorepo with web and Expo

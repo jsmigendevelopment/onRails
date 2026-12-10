@@ -1,6 +1,6 @@
 ---
 name: new
-description: Use when the person wants something new or different ("/new", "I want to change X", "add a way to Y", "something's off with Z"): a fix, a change or a feature.
+description: Use when the person wants something new or different ("/new", "I want to change X", "add a way to Y", "something's off with Z") - a fix, a change or a feature.
 ---
 
 # /new: one front door for "I want something new or different"

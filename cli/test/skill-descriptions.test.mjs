@@ -65,6 +65,51 @@ test("AC-1790-1: WHEN a description is missing, a block scalar, carried past its
   );
 });
 
+// Each line replaces the name skill's description line. PyYAML 6.0.3 reads every "fails" case as a description over
+// 250 bytes, or cannot parse it; each "passes" case it reads as the bytes given.
+const LONG = "x".repeat(300);
+const FAILS = {
+  "key-spaced": `description: Use when naming.\ndescription : ${LONG}`,
+  "key-double-quoted": `description: Use when naming.\n"description": ${LONG}`,
+  "key-single-quoted": `description: Use when naming.\n'description': ${LONG}`,
+  "key-explicit": `description: Use when naming.\n? description\n: ${LONG}`,
+  "key-alias": `description: Use when naming.\nlong: &k description\n*k : ${LONG}`,
+  "key-escaped": `description: Use when naming.\n"descr\\x69ption": ${LONG}`,
+  "alias": `long: &a ${LONG}\ndescription: *a`,
+  "escape-l": `description: "${"\\L".repeat(124)}"`,
+  "escape-p": `description: "${"\\P".repeat(124)}"`,
+  "flow-list": `description: [Use when,\n${LONG}]`,
+  "flow-map": `description: {Use when: naming,\nmore: ${LONG}}`,
+  "lone-cr": `description: Use when naming.\nlong: x\rdescription: ${LONG}`,
+  "lone-cr-continued": `description: Use when naming.\r  ${LONG}`,
+  "line-separator": `description: Use when naming.\nlong: x description: ${LONG}`,
+  "next-line": `description: Use when naming.\nlong: x\u0085description: ${LONG}`,
+  "plain-colon": "description: Use when naming: an app.",
+  "plain-ends-colon": "description: Use when naming an app:",
+  "second-block": `description: Use when naming.\n---\ndescription: ${LONG}`,
+};
+const PASSES = {
+  "plain": ["description: Use when naming an app.", 23],
+  "single-quoted": ["description: 'It''s for naming: an app.'", 24],
+  "double-quoted": [`description: "Use when naming: an app #1."`, 27],
+};
+
+test("AC-1790-1: WHEN a description is keyed, aliased, escaped, in a flow, split by a line break YAML sees or not plain THEN the check names the skill; plain and quoted values pass at the bytes YAML reads", () => {
+  const dir = tmp("onrails-descriptions-");
+  const cases = { ...FAILS, ...Object.fromEntries(Object.entries(PASSES).map(([name, [line]]) => [name, line])) };
+  for (const [name, line] of Object.entries(cases)) {
+    cpSync(join(SKILLS, "name"), join(dir, name), { recursive: true });
+    const file = join(dir, name, "SKILL.md");
+    writeFileSync(file, readFileSync(file, "utf8").replace(/^description: .*$/m, () => line));
+  }
+  assert.deepEqual(
+    descriptionProblems(dir),
+    Object.keys(FAILS).map((name) => join(dir, name, "SKILL.md")).sort().map((file) => `no one-line description: ${file}`),
+  );
+  const bytes = Object.fromEntries(measure(dir).map(({ file, bytes }) => [file, bytes]));
+  for (const [name, [, expected]] of Object.entries(PASSES)) assert.equal(bytes[join(dir, name, "SKILL.md")], expected, name);
+});
+
 test("AC-1790-2: WHEN every core skill's description is added up THEN the total is at most 6 KB", () => {
   const skills = measure(SKILLS);
   assert.ok(skills.length > 30, `${skills.length} core skills read`);
