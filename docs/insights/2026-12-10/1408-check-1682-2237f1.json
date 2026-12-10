@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "kind": "check",
+  "at": "2026-12-10T14:08:47.447Z",
+  "issue": null,
+  "pr": 1682,
+  "sha": "c748876549c733ee3119522ee427eb0200af23ef",
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "commands": [
+    {
+      "name": "node scripts/sync-skills.mjs --check",
+      "result": "pass",
+      "seconds": 0.06
+    },
+    {
+      "name": "node cli/scripts/bundle.mjs --check",
+      "result": "pass",
+      "seconds": 0.09
+    },
+    {
+      "name": "node --require ./cli/test/safe-path-preload.mjs --test cli/test/exfil-secret-more.test.mjs cli/test/exfil.test.mjs",
+      "result": "pass",
+      "seconds": 34
+    },
+    {
+      "name": "node --test cli/test/file-guard.test.mjs cli/test/git-hooks.test.mjs",
+      "result": "pass",
+      "seconds": 5.1
+    },
+    {
+      "name": "node .agents/skills/coordinate/scripts/evidence.mjs verify 1682",
+      "result": "pass",
+      "seconds": 9.9
+    }
+  ],
+  "state": "success",
+  "failed_step": null,
+  "flaky_rerun": false
+}
