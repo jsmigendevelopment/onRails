@@ -214,7 +214,7 @@ function manifestMerged(root, from, second) {
       return join(dir, `stage-${n + 1}`);
     });
     const script = join(dirname(fileURLToPath(import.meta.url)), "manifest-merge.mjs");
-    const merged = spawnSync(process.execPath, [script, ...files], { cwd: dir, env: isolated(), stdio: ["ignore", "pipe", "pipe"] });
+    const merged = spawnSync(process.execPath, [script, ...files], { cwd: dir, env: isolated(), stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
     if (merged.error) throw merged.error;
     if (merged.status !== 0) return null;
     writeFileSync(join(dir, "manifest.json"), merged.stdout);
