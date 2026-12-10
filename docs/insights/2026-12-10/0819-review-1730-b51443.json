@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-10T08:19:19.707Z",
+  "issue": null,
+  "pr": 1730,
+  "sha": "bf0de4732306f1d3a327687edb3e3bd8b3f08e51",
+  "job": "carry-review",
+  "tool": "claude-code",
+  "model": "claude-opus-5-5",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 1,
+  "categories": [
+    "code-rules"
+  ],
+  "model_from": "effort not shown in session"
+}
