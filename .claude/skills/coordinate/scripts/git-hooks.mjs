@@ -139,6 +139,13 @@ function remoteMain(remote, root) {
   return git(["rev-parse", "--verify", "-q", ref], root).status === 0 ? ref : null;
 }
 
+/** Only the variables the hooks read: who commits, and a push's size exception. */
+const hookEnv = () => ({
+  CLAUDECODE: process.env.CLAUDECODE,
+  ONRAILS_AGENT: process.env.ONRAILS_AGENT,
+  ONRAILS_SIZE_EXCEPTION: process.env.ONRAILS_SIZE_EXCEPTION,
+});
+
 function report(problems) {
   for (const problem of problems) process.stderr.write(`${problem}\n`);
   return problems.length ? 1 : 0;
@@ -150,11 +157,11 @@ export function main([command, ...args]) {
     for (const line of install(root)) process.stdout.write(`${line}\n`);
     return 0;
   }
-  if (command === "commit-msg" && args[0]) return report(commitProblems(readFileSync(args[0], "utf8"), process.env));
+  if (command === "commit-msg" && args[0]) return report(commitProblems(readFileSync(args[0], "utf8"), hookEnv()));
   if (command === "pre-push") {
     const remote = args[0] ?? "origin";
     const count = (base, sha) => countSize(["--base", base, "--head", sha]);
-    return report(pushProblems(remote, readFileSync(0, "utf8"), { env: process.env, base: remoteMain(remote, root), count }));
+    return report(pushProblems(remote, readFileSync(0, "utf8"), { env: hookEnv(), base: remoteMain(remote, root), count }));
   }
   process.stderr.write("Usage: git-hooks.mjs install | commit-msg <file> | pre-push <remote> <url>\n");
   return 2;
