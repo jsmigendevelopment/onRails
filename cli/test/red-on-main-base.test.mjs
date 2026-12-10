@@ -288,3 +288,50 @@ test("AC-846-4:WHEN a new test requires the changed helper without its extension
     assert.match(odd.stdout, new RegExp(`test/new\\.test\\.mjs: imports test/${name.replace(/[.?]/g, "\\$&")}, a test file the head changed`), name + odd.stdout);
   }
 });
+
+// #1677: AC-815-2's bound is 100 ms for 40,000 bytes, so a 1 MiB file gets the same rate: 2,621 ms.
+test("AC-1677-14: WHEN a 1 MiB file is one hostile repeat THEN the Go shape scan ends inside the bound AC-815-2 uses for its size", async () => {
+  const { facts, scan } = await import("../../.agents/skills/pr-review/scripts/red-on-main-go-shape.mjs");
+  const MIB = 1024 * 1024;
+  const fill = (head, unit, tail = "") => (head + unit.repeat(Math.ceil(MIB / unit.length))).slice(0, MIB - tail.length) + tail;
+  const fn = "package p\nimport t2 \"testing\"\nfunc TestA(t *t2.T) {\n";
+  const cases = {
+    "unclosed quote": fill('"', "ab\\"), "unclosed rune": fill("'", "a\\b"), "unclosed raw string": fill("`", "x"),
+    "unclosed comment": fill("/*", "/* "), "nested braces": fill(fn, "{"), "nested parentheses": fill(fn, "("),
+    "40,000 spaces before a name": fill(fn, `t.Run(${" ".repeat(40000)}"AC-1-1 a b", nil)\n`), "one Run word": fill(fn, "Run"),
+    "Run tokens": fill(fn, "Run "), "t.Run calls": fill(fn, 't.Run("AC-1-1", func(t *t2.T) {'), "ID digits": fill("// AC-", "1"),
+    "ID prefixes": fill("// ", "AC-1-"), "underscore IDs": fill("// ", "AC_1_"), "test name word": fill("func TestAC_", "1"),
+    "labels": fill(fn, "a:"), "newlines and labels": fill(fn, "\na:"), "imports": fill("", "import ("), "build comment": fill("//", " "),
+    "escaped name": fill(fn, 't.Run("AC-1-2 \\\\ \\t', '", nil)\n}\n'), "loops": fill(fn, "for {"), "closures": fill(fn, "go func() {"),
+    "func types": fill(fn, "var f func()\n"), "Main calls": fill(fn, "t2.Main"),
+  };
+  for (const [label, text] of Object.entries(cases)) {
+    const start = performance.now();
+    scan(text, `x_${"linux_".repeat(10)}test.go`, { harness: false, unread: false, tops: new Map() });
+    facts(text);
+    const took = performance.now() - start;
+    assert.ok(took < 2621, `${label}: took ${Math.round(took)} ms`);
+  }
+});
+
+// #1687's review: the receiver, rebinding, Go-spelling and helper-argument rules read the same bytes, so each gets a case.
+test("AC-1677-14: WHEN a 1 MiB file repeats what the receiver, rebinding and Go-spelling rules read THEN the scan ends inside the same bound", async () => {
+  const { facts, scan } = await import("../../.agents/skills/pr-review/scripts/red-on-main-go-shape.mjs");
+  const MIB = 1024 * 1024;
+  const fill = (head, unit, tail = "") => (head + unit.repeat(Math.ceil(MIB / unit.length))).slice(0, MIB - tail.length) + tail;
+  const fn = "package p\nimport t2 \"testing\"\nfunc TestA(t *t2.T) {\n";
+  const invisible = Buffer.from("e2808bc2ade3808020", "hex").toString("latin1"); // U+200B, U+00AD, U+3000 and a space, as UTF-8
+  const cases = {
+    "assignment lists": fill(fn, "a, ", "t = nil\n}\n"), "assignments": fill(fn, "t = "), "short declarations": fill(fn, "t := "),
+    "var groups": fill(fn, "var ( t "), "var lists": fill(fn, "var t, "), "field receivers": fill(fn, "x.t.Run("),
+    "callback params": fill(fn, 't.Run("a", func(u *t2.T) {'), "helper arguments": fill(fn, 'run(t, "AC-1-1", f)\n'),
+    "rewritten names": fill(fn, `t.Run("AC-1-5 ${invisible.repeat(5000)}/x", nil)\n`), "slash names": fill(fn, 't.Run("AC-1-6/x", nil)\n'),
+  };
+  for (const [label, text] of Object.entries(cases)) {
+    const start = performance.now();
+    scan(text, "x_test.go", { harness: false, unread: false, tops: new Map() });
+    facts(text);
+    const took = performance.now() - start;
+    assert.ok(took < 2621, `${label}: took ${Math.round(took)} ms`);
+  }
+});

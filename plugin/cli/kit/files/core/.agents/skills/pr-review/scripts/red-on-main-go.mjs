@@ -2,6 +2,7 @@
 import { isUtf8 } from "node:buffer";
 import { spawn } from "node:child_process";
 import { performance } from "node:perf_hooks";
+import { AC_PATTERN, addFacts, facts, scan } from "./red-on-main-go-shape.mjs";
 import { cannotRun } from "./red-on-main-tap.mjs";
 
 const MAX_FILES = 10_000;
@@ -9,8 +10,7 @@ const MAX_LIST_BYTES = 16 * 1024 * 1024;
 const MAX_BLOB_BYTES = 1024 * 1024;
 const COMMAND_MS = 5_000;
 const TOTAL_MS = 60_000;
-const REASON = "Go AC tests aren't run yet (#1215)";
-const NOT_PLAIN = "AC name not a plain literal";
+export const MAX_READ_BYTES = 64 * 1024 * 1024; // all blobs read together: the changed files and their folders' tests
 const LIST_ERRORS = { timeout: "timed out listing Go test files", cut: "Go test file list was cut", failed: "could not list Go test files" };
 
 let running = null; // the Git child in progress, so a signal can stop it
@@ -109,61 +109,26 @@ export async function findGoTests({ top, env, mergeBase, headSha }) {
   return found.files.length || found.scope ? found : null;
 }
 
-/** The file's bytes, or why they can't be had. A symlink or submodule is never read. */
-async function readFile(git, { mode, oid }, deadline) {
+/** The file's bytes, or why they can't be had. A symlink or submodule is never read, nor anything past the budget. */
+async function readFile(git, { mode, oid }, deadline, budget) {
   const late = "timed out reading the Go file";
   const large = "Go file is over 1 MiB";
   if (!mode) return { reason: "could not read the Go file's Git entry" };
   if (mode === "120000") return { reason: "Go test file is a symlink" };
   if (!mode.startsWith("100")) return { reason: "Go test path is not a regular file" };
+  if (budget.over) return { reason: "over the read cap" };
   const ms = () => Math.min(COMMAND_MS, deadline - performance.now());
   const size = await readGit(git, ["cat-file", "-s", oid], { maxBytes: 64, ms: ms() });
   const digits = /^(\d+)\n$/.exec(size.data.toString("latin1"))?.[1];
   if (size.error || !digits) return { reason: size.error === "timeout" ? late : "could not size the Go file" };
   if (Number(digits) > MAX_BLOB_BYTES) return { reason: large };
+  budget.over ||= Number(digits) > budget.left;
+  if (budget.over) return { reason: "over the read cap" };
+  budget.left -= Number(digits);
   const { data, error } = await readGit(git, ["cat-file", "blob", oid], { maxBytes: MAX_BLOB_BYTES, ms: ms() });
   if (error === "cut") return { reason: large };
   if (error || data.length !== Number(digits)) return { reason: error === "timeout" ? late : "could not read the Go file" };
   return { data };
-}
-
-// Comments, string and rune literals, words, then any other character. An opener with no end matches alone.
-const TOKEN = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|\/\*|"[^"\\\n]*(?:\\.[^"\\\n]*)*"|`[^`]*`|'[^'\\\n]*(?:\\.[^'\\\n]*)*'|[\w\x80-\xff]+|\S/g;
-const UNENDED = new Set(["/*", '"', "`", "'"]);
-
-/** The code's tokens without comments. It stops at an unended comment or literal and says so. */
-function tokens(text) {
-  const found = [];
-  for (const [token] of text.matchAll(TOKEN)) {
-    if (UNENDED.has(token)) return { found, broken: true };
-    if (!token.startsWith("//") && !token.startsWith("/*")) found.push(token);
-  }
-  return { found, broken: false };
-}
-
-// A numeric escape (\x, \u, \U, octal) could spell an ID that the byte scan can't see.
-const plain = (token = "") => token.startsWith("`") || (token.startsWith('"') && !(token.match(/\\./g) ?? []).some((e) => /[xuU0-7]/.test(e[1])));
-
-/** Whether a name is not one plain literal: `t.Run`'s first argument, or a test function that spells an AC itself. */
-function hasUnclearName(code) {
-  return code.some((token, i) => {
-    if (/^(?:Test|Fuzz)[\w\x80-\xff]*?AC_?\d+_\d+/.test(token)) return true;
-    if (token !== "t" || code[i + 1] !== "." || code[i + 2] !== "Run" || code[i + 3] !== "(") return false;
-    return !plain(code[i + 4]) || (code[i + 5] !== "," && code[i + 5] !== ")");
-  });
-}
-
-/**
- * The row for a file's bytes, or null. IDs are only the literal bytes, never worked out. An unclear name counts only in
- * a file that holds `AC-<n>-<n>` or `AC_<n>_<n>` somewhere, so ordinary table-driven suites aren't flagged.
- */
-function scan(data) {
-  const text = data.toString("latin1");
-  const ids = [...new Set(text.match(/AC-\d+-\d+/g))].join(", ") || "—";
-  const { found, broken } = tokens(text);
-  if (/AC-\d+-\d+|AC_\d+_\d+/.test(text) && hasUnclearName(found)) return { ids, reason: NOT_PLAIN };
-  if (ids !== "—") return { ids, reason: REASON };
-  return broken ? { ids, reason: "Go file could not be parsed" } : null;
 }
 
 /** A Git path as one table cell: control and invalid bytes show as \xHH, so no two paths look alike. */
@@ -177,22 +142,52 @@ function displayPath(path) {
   });
 }
 
-/** Prints the Go table after the JS output, and says whether it had a row. Every row is cannot-run. */
-export async function reportGoTests({ git, range, files, scope }) {
+const NO_FOLDER = { harness: false, unread: false, tops: new Map() };
+const folderOf = (path) => path.toString("latin1").slice(0, Math.max(0, path.lastIndexOf(0x2f)));
+
+/** What the test files of one folder at the head say: { harness, unread, tops, hidden }. One it can't read leaves `unread`. */
+async function readFolder(git, head, dir, { known, read, deadline }) {
+  const folder = { ...NO_FOLDER, tops: new Map(), refs: new Set(), marked: new Set() };
+  const name = Buffer.from(dir, "latin1");
+  const args = ["--literal-pathspecs", "ls-tree", "-z", "--full-tree", head, ...(dir ? ["--", `${name.toString("utf8")}/`] : [])];
+  const limits = { maxBytes: MAX_LIST_BYTES, maxNuls: MAX_FILES, ms: Math.min(COMMAND_MS, deadline - performance.now()) };
+  const { data, error } = isUtf8(name) ? await readGit(git, args, limits) : { error: "failed" };
+  if (error) return { ...folder, unread: true };
+  for (let start = 0, end = data.indexOf(0); end !== -1; start = end + 1, end = data.indexOf(0, start)) {
+    const record = data.subarray(start, end);
+    const tab = record.indexOf(9);
+    const meta = /^(\d{6}) (blob|tree|commit) ([a-f0-9]{40,64})$/.exec(record.subarray(0, tab).toString("latin1"));
+    const path = record.subarray(tab + 1);
+    if (!meta) return { ...folder, unread: true };
+    if (meta[2] !== "blob" || !path.toString("latin1").endsWith("_test.go")) continue;
+    const got = known.get(path.toString("latin1")) ?? (await read({ path, mode: meta[1], oid: meta[3] }));
+    addFacts(folder, got.data ? facts(got.data.toString("latin1")) : { unread: true, tops: [] });
+  }
+  return folder;
+}
+
+/** Prints the Go table after the JS output; true when it had a row. Past `cap`, reading stops and it is one row. */
+export async function reportGoTests({ git, range, files, scope }, { cap = MAX_READ_BYTES } = {}) {
   const deadline = performance.now() + TOTAL_MS;
+  const budget = { left: cap, over: false };
+  const read = (file) => readFile(git, file, deadline, budget).catch(() => ({ reason: "could not read the Go file" }));
   const rows = [];
   const add = (ids, reason, path) => rows.push(`| ${ids} | ${cannotRun(reason)} | ${path} |`);
-  if (scope) add("—", scope, `*_test.go in ${range.map((sha) => sha.slice(0, 12)).join("..")}`);
-  for (const file of files) {
-    let row;
-    try {
-      const { data, reason } = await readFile(git, file, deadline);
-      row = data ? scan(data) : { ids: "—", reason };
-    } catch {
-      row = { ids: "—", reason: "could not read the Go file" };
-    }
-    if (row) add(row.ids, row.reason, displayPath(file.path));
+  const where = `*_test.go in ${range.map((sha) => sha.slice(0, 12)).join("..")}`;
+  if (scope) add("—", scope, where);
+  const heads = [];
+  for (const file of files) heads.push({ file, ...(await read(file)) });
+  const known = new Map(heads.map((h) => [h.file.path.toString("latin1"), h]));
+  const folders = new Map();
+  for (const { file, data } of heads) {
+    const dir = folderOf(file.path);
+    if (data && !budget.over && !folders.has(dir) && AC_PATTERN.test(data.toString("latin1"))) folders.set(dir, await readFolder(git, range[1], dir, { known, read, deadline }));
   }
+  for (const { file, data, reason } of budget.over ? [] : heads) {
+    const found = data ? scan(data.toString("latin1"), file.path.toString("latin1"), folders.get(folderOf(file.path)) ?? NO_FOLDER) : [{ ids: "—", reason }];
+    for (const row of found) add(row.ids, row.reason, displayPath(file.path));
+  }
+  if (budget.over) rows.splice(0, rows.length, `| — | ${cannotRun(`Go files to read pass the ${cap}-byte read cap`)} | ${where} |`);
   if (!rows.length) return false;
   process.stdout.write(`\nGo AC discovery\n\n| AC | On main | Test file |\n| --- | --- | --- |\n${rows.join("\n")}\n`);
   return true;

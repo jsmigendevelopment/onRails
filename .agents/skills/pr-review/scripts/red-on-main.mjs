@@ -14,6 +14,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { findGoTests, reportGoTests, stopGo } from "./red-on-main-go.mjs";
 import { NOT_RUN, TEST_FILE, plan, report } from "./red-on-main-plan.mjs";
 import { GREEN, parseTap, verdict } from "./red-on-main-tap.mjs";
@@ -25,6 +26,9 @@ const PREFIX = "red-on-main-";
 const RUN_MS = 300_000;
 const MAX_OUTPUT = 64 * 1024 * 1024;
 const SIGNALS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 };
+// Started through a symlinked folder with --preserve-symlinks-main, a stack names the real file, as from its real path (#1677).
+const HERE = new URL(".", import.meta.url).href;
+const REAL = pathToFileURL(`${realpathSync(fileURLToPath(HERE))}/`).href;
 // A command the head's tests start gets no tokens, and no git variable that could point it at another repo.
 const UNSAFE_ENV = /TOKEN|SECRET|PASSWORD|API_KEY|^GIT_|^GH_|^GITHUB_/i;
 
@@ -291,7 +295,7 @@ for (const [signal, number] of Object.entries(SIGNALS)) {
 try {
   process.exitCode = await main(process.argv.slice(2));
 } catch (error) {
-  process.stderr.write(`red-on-main: ${error instanceof Fail ? error.message : error.stack}\n`);
+  process.stderr.write(`red-on-main: ${error instanceof Fail ? error.message : String(error.stack).replaceAll(HERE, REAL)}\n`);
   process.exitCode = 2;
 } finally {
   cleanup();
