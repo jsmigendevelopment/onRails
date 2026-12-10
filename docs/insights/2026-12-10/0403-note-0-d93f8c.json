@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "note",
+  "at": "2026-12-10T04:03:01.527Z",
+  "issue": null,
+  "pr": null,
+  "sha": null,
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "kind_of": "went-wrong",
+  "belongs": "kit",
+  "text": "retro step 2 needs GraphQL for its lists, refused in cloud sessions; lists built over REST by hand (draft for Coordinator E)",
+  "links": [
+    "docs/retros/2026-12-10-run-since-12-01.md"
+  ]
+}
