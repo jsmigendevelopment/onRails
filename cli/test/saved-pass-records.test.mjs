@@ -11,7 +11,9 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { copyGitHubTrust, fake, fakeGh, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { dayFolder, fileName } from "../src/insights-record.mjs";
-import { RECORD_TESTS } from "../../.agents/skills/coordinate/scripts/saved-pass.mjs";
+
+// Loaded this way so a script without the list fails these tests by assertion, not by a missing export (red-on-main).
+const { RECORD_TESTS = [] } = await import("../../.agents/skills/coordinate/scripts/saved-pass.mjs");
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const SCRIPTS = ".agents/skills/coordinate/scripts";
