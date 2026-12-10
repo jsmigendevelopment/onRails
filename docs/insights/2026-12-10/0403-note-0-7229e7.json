@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "note",
+  "at": "2026-12-10T04:03:01.822Z",
+  "issue": null,
+  "pr": null,
+  "sha": null,
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "kind_of": "went-right",
+  "belongs": "kit",
+  "text": "One probe on the gate machine found AC-1154-4's cause, a 4 ms CPU clock tick, without rerunning the test",
+  "links": [
+    "docs/retros/2026-12-10-run-since-12-01.md"
+  ]
+}
