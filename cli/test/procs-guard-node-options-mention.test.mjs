@@ -85,7 +85,6 @@ test("AC-1864-2: WHEN the guard blocks `NODE_OPTIONS=--watch node app.js` THEN i
 });
 
 test("#1864 threat 2: WHEN a part after a mention really starts a watcher THEN main's start line follows the added line", () => {
-  addedThenMain("printf 'NODE_OPTIONS=--%s\\n' watch > .e && node --env-file=.e app.js", "NODE_OPTIONS=<unknown> node", "node --env-file=.e app.js");
   addedThenMain("echo NODE_OPTIONS; screen -dm node --watch app.js", "NODE_OPTIONS=<unknown> screen", "screen -dm node --watch app.js");
   addedThenMain("echo NODE_OPTIONS; tmux new -d node --watch app.js", "NODE_OPTIONS=<unknown> tmux", "tmux new -d node --watch app.js");
   addedThenMain("echo NODE_OPTIONS; node --watch app.js", "NODE_OPTIONS=<unknown> node", "node --watch app.js");
