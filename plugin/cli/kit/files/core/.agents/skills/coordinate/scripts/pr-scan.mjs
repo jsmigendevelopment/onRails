@@ -21,15 +21,18 @@ export const KIT_SCAN = {
 };
 // The whole kit scans in seconds, and AC-882-4 holds a 100 KB line to 5, so a scan this long is stuck.
 const TIMEOUT_MS = 120_000;
-const FINDING = /^\S+:\d+: \S+: /m;
+// A finding as the scanner prints it, file:line: rule: why. A file name may hold blanks.
+const FINDING = /^.+:\d+: \S+: /m;
 const REGULAR = /^100(?:644|755)$/;
 
 /** The head's entries for `paths`, as path -> [mode, object]. Throws when its tree can't be read. */
 function headEntries(head, paths) {
-  const listed = git(["--literal-pathspecs", "ls-tree", "--full-tree", "-z", "--format=%(objectmode) %(objectname)\t%(path)", head, "--", ...paths], { cwd: checkoutRoot(), env: LOCAL_ONLY });
+  // The default format, not --format: %(path) quotes a name with a tab or a quote in it even with -z.
+  const listed = git(["--literal-pathspecs", "ls-tree", "--full-tree", "-z", head, "--", ...paths], { cwd: checkoutRoot(), env: LOCAL_ONLY });
   return new Map(listed.split("\0").filter(Boolean).map((entry) => {
     const tab = entry.indexOf("\t");
-    return [entry.slice(tab + 1), entry.slice(0, tab).split(" ")];
+    const [mode, , object] = entry.slice(0, tab).split(" ");
+    return [entry.slice(tab + 1), [mode, object]];
   }));
 }
 

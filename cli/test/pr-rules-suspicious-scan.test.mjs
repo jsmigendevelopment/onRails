@@ -68,6 +68,14 @@ test("AC-1867-1: WHEN a pull request adds four hash values on lines in a row THE
   assert.equal(r.stdout, "", "no pass line beside a fail");
 });
 
+test("AC-1867-1: WHEN a flagged file's name holds a tab or a quote THEN pr-rules still reads it and names it", unixOnly, () => {
+  for (const path of ["src/a\tb.js", 'src/say "hi".js']) {
+    const r = pullRequest({ [path]: HASHES });
+    assert.equal(r.status, 1, `${JSON.stringify(path)}: ${r.stdout}${r.stderr}`);
+    assert.ok(r.stderr.includes(`${path}:1: encoded-blob: `), r.stderr);
+  }
+});
+
 test("AC-1867-1: WHEN a pull request adds code that runs a string THEN pr-rules fails on the same dynamic-exec hit as the gate's scan", unixOnly, () => {
   const added = { "src/run.js": `// a helper\n${RUNS}` };
   const r = pullRequest(added);
