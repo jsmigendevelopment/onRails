@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-12-11T18:59:28.066Z",
+  "issue": 1883,
+  "pr": 1893,
+  "sha": "0259bef41e0f6b51fc4f19e6665061049d438425",
+  "job": "build",
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "outcome": "finished",
+  "model_from": "brief-says-unknown"
+}
