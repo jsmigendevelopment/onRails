@@ -226,4 +226,7 @@ test("AC-1785-6: WHEN `coordinate/SKILL.md` 6.1 is read THEN it names `procs.mjs
   const named = lines.slice(from, to).filter((l) => l.includes("procs.mjs wait") && l.includes("procs.mjs quiet"));
   assert.equal(named.length, 1, "one line names both");
   assert.match(named[0], /Monitor/, "and says not to idle on a Monitor");
+  assert.match(named[0], /procs\.mjs wait <id> --for '\^GATE ' --final/, "the gate's verdict is its last line (fix round 1)");
+  assert.match(named[0], /full sha/, "and counts only with the head's full sha");
+  assert.ok(named[0].indexOf("procs.mjs quiet") < named[0].indexOf("procs.mjs wait"), "quiet comes before the gate");
 });

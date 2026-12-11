@@ -16,8 +16,8 @@
 //   node procs.mjs resume                           back from a pause
 //   node procs.mjs session-start | session-end      the hooks: warn about orphans; stop this session's records
 //   node procs.mjs ps [dir] [--stop <x>] [--yes]    list and stop, for npx onrails ps
-//   node procs.mjs wait <id> --for <regex> [--max <s>] | quiet [--minutes <n>] [--max <s>]   block until its log has a matching line,
-//                                                   or until the gate's quiet rule held for n minutes, across calls (procs-wait.mjs)
+//   node procs.mjs wait <id> --for <regex> [--final] [--max <s>] | quiet [--minutes <n>] [--max <s>]   block until its log has a matching
+//                                                   line (--final: its last line, once it exited), or the gate's quiet rule held (procs-wait.mjs)
 // list, ps and doctor only read. stop and the session hooks also drop the records of processes that have exited.
 // A record's owner is the session (CLAUDE_CODE_SESSION_ID, the hook's session_id, or --owner) and the
 // agent's own process (claude or codex) with its start time. Stale: it still runs, but its owner is gone,
@@ -26,7 +26,7 @@
 // time, or a PID whose start time changed, is left alone.
 // Exit 0: done. 1: something was refused or can't be read. 2: a bad flag.
 // The master copy is scripts/procs.mjs in the kit; sync-skills.mjs copies it into the ask skill and the CLI.
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureWatcher, printable, readGuard, reap, sessionEnd, sessionStart, stopWorktrees, watch } from "./procs-hooks.mjs";
@@ -94,6 +94,7 @@ function start(sys, log, { path, me, flags, command }) {
   if (why) return fail(log, `Nothing started: the registry can't be used (${why}). ${afterRefusal(why, dirname(path))}`, 1);
   const id = newId(sys, path);
   const logFile = logFor(sys, path, id);
+  rmSync(logFile, { force: true }); // a reused id's old log goes, so wait reads this run alone (#1785); a link goes, never its target
   const pid = sys.spawn(command, { cwd: sys.cwd, log: logFile });
   if (!pid) return fail(log, `Couldn't start ${command[0]}. Is it installed and on PATH?`, 1);
   // A record with no start time could later match any process with that PID, so it is never written.
@@ -205,7 +206,7 @@ function resume(sys, log, { dir, me }) {
 }
 
 const VALUE = new Set(["--why", "--until", "--for", "--owner", "--grace", "--registry", "--stop", "--guard", "--in", "--older", "--max", "--minutes"]);
-const BOOL = new Set(["--mine", "--json", "--yes"]);
+const BOOL = new Set(["--mine", "--json", "--yes", "--final"]);
 
 // A value flag given twice is refused, never overwritten: a later copy must not replace --guard, --registry or --grace.
 // Everything after -- is a command (start) or ids (reap), never an option.
@@ -225,7 +226,7 @@ function parse(argv) {
   return { flags, rest, command: [] };
 }
 
-const USAGE = "Usage: procs.mjs start --why \"...\" --until \"...\" [--for <min>] -- <command> | list [--mine] [--json] | stop <id|mine|stale|all|pid> [--yes] | stop worktrees [--in <folder>] [--older <hours>] [--yes] | pause [<id>...] | resume | wait <id> --for <regex> [--max <s>] | quiet [--minutes <n>] [--max <s>] | session-start | session-end | guard";
+const USAGE = "Usage: procs.mjs start --why \"...\" --until \"...\" [--for <min>] -- <command> | list [--mine] [--json] | stop <id|mine|stale|all|pid> [--yes] | stop worktrees [--in <folder>] [--older <hours>] [--yes] | pause [<id>...] | resume | wait <id> --for <regex> [--final] [--max <s>] | quiet [--minutes <n>] [--max <s>] | session-start | session-end | guard";
 
 // The PreToolUse hook of Claude Code and Codex (#842): reads the tool call on stdin and blocks a long-running command
 // that isn't started through the registry (exit 2, the reason on stderr, which the agent reads). Check registry trust

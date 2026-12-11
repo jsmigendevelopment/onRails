@@ -2,6 +2,8 @@
 // of under 10 minutes, never a hand-written loop or a Monitor it then idles on.
 //   wait <id> --for <regex> [--max <s>]    until the registered process's log has a line that matches. Exit 0 prints the line,
 //                                           2 is `not yet: <last line>` (or a refusal), 3 means it exited without a match
+//        --final                            only the last non-empty line counts, once the process has exited: a gate's verdict,
+//                                           which an earlier line its checks print can't stand for (#1785, fix round 1)
 //   quiet [--minutes <n>] [--max <s>]      until the gate's quiet rule (requireQuiet in coordinate/scripts/gate.mjs) has held
 //                                           for n minutes. The streak is kept beside the registry, so the next call continues it.
 //                                           Only the ask skill's copy can run it: procs-quiet-rule.mjs is there alone
@@ -26,7 +28,8 @@ const fail = (log, message, code = 2) => (log(message), code);
 const shown = (line) => printable(line, { bare: true, max: Infinity, none: "" });
 const positive = (text, fallback) => (text === undefined ? fallback : /^\d+(\.\d+)?$/.test(text) && Number(text) > 0 ? Number(text) : null);
 
-// A log file, from offset on, opened without following a link and never waiting on a FIFO. Its inode must stay the one first read.
+// A log file, from offset on (-1: its last CHUNK bytes), opened without following a link and never waiting on a FIFO. Its
+// inode must stay the one first read.
 function readLog(sys, file, offset, ino) {
   let fd;
   try {
@@ -38,8 +41,9 @@ function readLog(sys, file, offset, ino) {
     if (!s.isFile()) return { why: "it isn't a file" };
     if (ino !== undefined && s.ino !== ino) return { why: "it was replaced" };
     if (s.size < offset) return { why: "it was cut short" };
-    const buf = Buffer.alloc(Math.min(s.size - offset, CHUNK));
-    const got = readSync(fd, buf, 0, buf.length, offset);
+    const from = offset < 0 ? Math.max(0, s.size - CHUNK) : offset;
+    const buf = Buffer.alloc(Math.min(s.size - from, CHUNK));
+    const got = readSync(fd, buf, 0, buf.length, from);
     return { buf: buf.subarray(0, got), ino: s.ino };
   } catch (error) { return { why: error.code ?? error.message }; } finally { closeSync(fd); }
 }
@@ -93,7 +97,8 @@ export async function waitFor(sys, log, { dir, target, flags }) {
   if (!found) return fail(log, `No record ${target} in a registry that can be trusted.`);
   if (!found.file) return fail(log, `Not read: the log of ${target} isn't in its registry's logs folder.`);
   const matching = matcher(flags.for);
-  try { return await follow(sys, log, found, target, matching, max); } finally { await matching.close(); }
+  const how = flags.final ? settle : follow;
+  try { return await how(sys, log, found, target, matching, max); } finally { await matching.close(); }
 }
 
 // Reads the log as it grows, one poll a second, until a line matches, the process exits or --max passes.
@@ -115,6 +120,25 @@ async function follow(sys, log, found, target, matching, max) {
     const said = last ? shown(last) : "no output yet";
     if (gone) return fail(log, `exited without a match: ${said}`, 3);
     if (hit === false || sys.now() >= end) return fail(log, `not yet: ${said}`);
+    await sys.sleep(Math.min(WAIT_POLL_MS, end - sys.now()));
+  }
+}
+
+// --final: polls until the process has exited, then reads the log's last non-empty line. Only that line can match.
+async function settle(sys, log, found, target, matching, max) {
+  const end = sys.now() + max * 1000;
+  for (;;) {
+    const gone = exited(sys, found.rec);
+    if (gone || sys.now() >= end) {
+      const got = readLog(sys, found.file, -1);
+      if (got.why) return fail(log, `Not read: the log of ${target} can't be read (${got.why}).`);
+      const last = got.buf.toString("utf8").split("\n").map((l) => l.replace(/\r$/, "")).filter((l) => l.trim()).at(-1) ?? "";
+      const said = last ? shown(last) : "no output";
+      if (!gone) return fail(log, `not yet: ${said}`);
+      const hit = last ? await matching.match([last], end - sys.now()) : null;
+      if (typeof hit === "string") return log(said), 0;
+      return hit === false ? fail(log, `not yet: ${said}`) : fail(log, `exited without a match: ${said}`, 3);
+    }
     await sys.sleep(Math.min(WAIT_POLL_MS, end - sys.now()));
   }
 }
