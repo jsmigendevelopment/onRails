@@ -7,8 +7,9 @@ import { appendFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFile
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
+import { main as askMain } from "../../.agents/skills/ask/scripts/procs.mjs";
 import { registryPath } from "../src/procs-store.mjs";
-import { safePath, tmp, unixOnly } from "./helpers.mjs";
+import { logger, safePath, tmp, unixOnly } from "./helpers.mjs";
 import { MIN, SCRIPT, fakeSys, records, repoFile, run, stamp, startDev } from "./procs-fake.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -131,10 +132,18 @@ test("threat 6: the printed line has its control characters escaped: a CR, a VT 
 // A process table with one harmless shell in it: no loop job. busy adds another agent's claude process.
 const calm = async () => [{ pid: 4242, ppid: 1, args: "bash" }];
 const busy = async () => [{ pid: 4242, ppid: 1, args: "bash" }, { pid: 4343, ppid: 1, args: "claude --print" }];
-const quiet = (sys, rows, ...more) => run(sys, ["quiet", ...more], { rows });
+// quiet runs from the ask skill's copy, the one that has the gate's rule beside it.
+async function quiet(sys, rows, ...more) {
+  const log = logger();
+  const code = await askMain(["quiet", ...more], { sys, log, rows });
+  return { code, out: log.text() };
+}
 
 test("AC-1785-4: WHEN `quiet` is called twice with a quiet machine THEN the second call continues the first call's streak", async () => {
   const sys = fakeSys();
+  const copy = await run(sys, ["quiet", "--max", "1"], { rows: calm });
+  assert.equal(copy.code, 2, "the CLI's copy has no gate beside it");
+  assert.match(copy.out, /ask skill's copy/);
   const first = await quiet(sys, calm, "--minutes", "10", "--max", "300");
   assert.equal(first.code, 2, first.out);
   assert.match(first.out, /^not yet: quiet for 300 of 600 s/);

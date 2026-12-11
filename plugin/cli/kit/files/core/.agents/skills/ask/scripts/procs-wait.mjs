@@ -3,16 +3,17 @@
 //   wait <id> --for <regex> [--max <s>]    until the registered process's log has a line that matches. Exit 0 prints the line,
 //                                           2 is `not yet: <last line>` (or a refusal), 3 means it exited without a match
 //   quiet [--minutes <n>] [--max <s>]      until the gate's quiet rule (requireQuiet in coordinate/scripts/gate.mjs) has held
-//                                           for n minutes. The streak is kept beside the registry, so the next call continues it
+//                                           for n minutes. The streak is kept beside the registry, so the next call continues it.
+//                                           Only the ask skill's copy can run it: procs-quiet-rule.mjs is there alone
 // Fail-closed: a wait that can't prove its match never exits 0, and a streak it can't prove starts over.
 // The master copy is scripts/procs-wait.mjs in the kit; sync-skills.mjs copies it next to procs.mjs.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { Worker } from "node:worker_threads";
 import { printable } from "./procs-hooks.mjs";
-import { MINUTE, inspect, isId } from "./procs-records.mjs";
+import { MINUTE, SCRIPT, inspect, isId } from "./procs-records.mjs";
 import { load, logFor, registries } from "./procs-store.mjs";
 
 const MAX_S = 540; // under the shell tool's 10-minute foreground limit
@@ -118,12 +119,12 @@ async function follow(sys, log, found, target, matching, max) {
   }
 }
 
-// The gate's quiet rule, from the coordinate skill beside this one: the ask skill's copy, the kit's CLI and its scripts.
+// The gate's quiet rule, through procs-quiet-rule.mjs, which only the ask skill's copy has beside it. null anywhere else.
 async function gateRule() {
-  const urls = ["../../coordinate/scripts/gate.mjs", "../../.agents/skills/coordinate/scripts/gate.mjs", "../.agents/skills/coordinate/scripts/gate.mjs"]
-    .map((p) => new URL(p, import.meta.url));
-  const url = urls.find((u) => existsSync(u));
-  return url ? (await import(url.href)).requireQuiet : null;
+  try { return (await import("./procs-quiet-rule.mjs")).requireQuiet; } catch (error) {
+    if (error.code === "ERR_MODULE_NOT_FOUND") return null;
+    throw error;
+  }
 }
 
 // One check of the rule: null when no other loop job runs, else why not. Any throw (busy, or a process list it can't read) is not quiet.
@@ -180,7 +181,7 @@ export async function quiet(sys, log, { path, me, flags, rows }) {
   const minutes = positive(flags.minutes, QUIET_MINUTES), max = positive(flags.max, MAX_S);
   if (!minutes || !max) return fail(log, "--minutes takes minutes and --max seconds, each more than 0");
   const requireQuiet = await gateRule();
-  if (!requireQuiet) return fail(log, "quiet needs the coordinate skill's gate.mjs beside the ask skill: run it from the kit's .agents/skills/ask/scripts.");
+  if (!requireQuiet) return fail(log, `quiet needs the gate's rule beside it: run ${SCRIPT} quiet, the ask skill's copy.`);
   let store;
   try { store = streakStore(sys, path); } catch (error) { return fail(log, `The streak can't be kept: ${error.message}`, 1); }
   const who = me.session || me.agent ? JSON.stringify([me.session, me.agent?.pid ?? null, me.agent?.start ?? null]) : null;
