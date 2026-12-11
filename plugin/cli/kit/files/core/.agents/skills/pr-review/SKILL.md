@@ -16,7 +16,7 @@ You did not write this code. Judge only the **issue, the diff and the check resu
 
 ## Check
 
-1. **Every `auto` acceptance check has a test whose title carries its ID.** Search the diff for each `AC-<issue>-<n>`. A missing ID, or a test that doesn't prove its check, is a must fix. Each test would fail without the change. The local checks passed on the head commit (`coordinate`, step 6.1). Workflow results don't count.
+1. **Every `auto` acceptance check has a test whose title carries its ID.** Search the diff for each `AC-<issue>-<n>`. A missing ID, or a test that doesn't prove its check, is a must fix. Each test would fail without the change. The local checks passed on the head commit (`coordinate`, step 6.1). Workflow results don't count. **Never run the full checks to review.** The gate's pass on this head is the result: read its `Checks:` comment. Run only the tests a finding needs, by file, and name each one in the verdict.
    - A bug fix comes with a test that reproduces the bug.
    - Tests go through the public interface and mock only the edges (network, clock, randomness).
    - No snapshot test stands in for a logic test.
