@@ -206,6 +206,19 @@ test("#1740 threat 4: WHEN a check floods its output THEN the list shows 60 line
   assert.match(r.stdout.trimEnd().split("\n").at(-1), /^Missing: 1 of 6 checks failed \(pr-size\.mjs\)/);
 });
 
+test("#1740 fix round 1: WHEN several checks flood a pipe, well over 64 KiB in all THEN every heading and the summary arrive, and the run exits 1", () => {
+  const flood = `${Array.from({ length: 80 }, (_, i) => `${i} ${"z".repeat(1200)}`).join("\n")}\n`;
+  const plan = Object.fromEntries(["own-branch.mjs", "pr-size.mjs", "pr-rules.mjs"].map((name) => [name, { status: 1, err: flood }]));
+  const r = missing(fakes(plan), ARGS);
+  assert.ok(Buffer.byteLength(r.stdout) > 3 * 64 * 1024 / 2, `the list is well over 64 KiB: ${Buffer.byteLength(r.stdout)} bytes`);
+  assert.equal(r.status, 1, r.stderr);
+  for (const name of ["own-branch.mjs", "pr-size.mjs", "pr-rules.mjs"]) assert.equal(heading(r.stdout, name), `- ${name}: FAIL (exit 1)`);
+  for (const name of ["evidence.mjs verify", "agent-files.mjs gate", "insights.mjs has-records"]) {
+    assert.equal(heading(r.stdout, name), `- ${name}: pass (exit 0)`);
+  }
+  assert.equal(r.stdout.trimEnd().split("\n").at(-1), "Missing: 3 of 6 checks failed (own-branch.mjs, pr-size.mjs, pr-rules.mjs). Fix every one in one round, then run this again.");
+});
+
 /** The text of numbered step `n` (at `indent` spaces) up to the next step at that indent. */
 function step(text, indent, n) {
   const pad = " ".repeat(indent);

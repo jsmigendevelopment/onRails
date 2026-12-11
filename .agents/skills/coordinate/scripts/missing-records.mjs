@@ -129,4 +129,5 @@ if (failed.length) {
   lines.push(`Nothing missing${gate}. Still run each check and the gate as written: this list is never a check's pass.`);
 }
 process.stdout.write(`${lines.join("\n")}\n`);
-process.exit(failed.length ? 1 : 0);
+// exitCode, not exit(): a write to a pipe is asynchronous, and exit() would drop what is still queued past 64 KiB.
+process.exitCode = failed.length ? 1 : 0;
