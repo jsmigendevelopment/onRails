@@ -1,7 +1,7 @@
 // #1661: a missing capability is a tool problem, and a permission check's no is a limit (decisions 1669-1, 1669-2).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "./child.mjs";
 import { safeEnv } from "./helpers.mjs";
 import { fileProblem } from "../../.agents/skills/coordinate/scripts/decision-signoff.mjs";
@@ -125,4 +125,38 @@ test("AC-1661-16: the approval scan uses the new entry and flags nothing", async
 test("AC-1661-17: the line that holds the entry's words also names decision 1669-1", () => {
   const line = skill.split("\n").find((l) => l.includes("After a permission check's no, stop and ask the person"));
   assert.match(line, /decision 1669-1/);
+});
+
+// #1894: three more refusals an agent handles itself, once, and reports (decision 1894-1).
+test("AC-1894-1: WHEN rule 11 is read THEN one added sentence cites decision 1894-1 and names the cannot-parse retry, the file-tool edit and the write-to-a-file-once case", () => {
+  const sentence = rule11.split("(decision 1669-2). ")[1] ?? "";
+  assert.match(sentence, /\(decision 1894-1\)/);
+  assert.doesNotMatch(sentence.slice(0, -1), /\. /, "one sentence");
+  assert.ok(sentence.endsWith("."), "the sentence ends rule 11");
+  assert.match(sentence, /`cannot-parse`/);
+  assert.match(sentence, /with the file tool/);
+  assert.match(sentence, /into a file first/);
+  // The sentence carries the decision's limits itself, so an agent reading only AGENTS.md acts no wider.
+  assert.match(sentence, /each once and reported/);
+  assert.match(sentence, /stop at a second refusal of the same step/);
+  assert.match(sentence, /a `cannot-parse` refusal of a read-only command or of the project's own lint, typecheck or tests/);
+  assert.doesNotMatch(sentence, /project check|\bbuild\b/, "the retry covers lint, typecheck and tests, not every check");
+  assert.match(sentence, /a script that edits only the project's own files, never hook or permission files/);
+  assert.match(sentence, /only for a script or file text typed into a command/);
+  assert.match(sentence, /for an ordinary command, such as a search, stop that step and ask the person/);
+});
+
+test("AC-1894-2: WHEN docs/decisions/1894-1.md is read THEN its originator is the person, it quotes \"Yes to all twelve\" and the three items, and it names what stays excluded", () => {
+  const path = "docs/decisions/1894-1.md";
+  assert.ok(existsSync(new URL(path, root)), `${path} exists`);
+  const text = read(path);
+  assert.ok(text.split("\n").includes("- **Originator:** person"));
+  assert.match(text, /"Yes to all twelve"/);
+  assert.match(text, /comment 7631375355 on #1228/);
+  assert.match(text, /\(1\) After a `cannot-parse` refusal of a read-only command, or of the project's own lint, typecheck or tests, retry that step once in a simpler form\./);
+  assert.match(text, /\(2\) When a hook refuses a script that only edits the project's own files, make the same edit with the file tool instead; hook and permission files are excluded\./);
+  assert.match(text, /\(3\) When a hook says to put something in a file first, do that once for a script or file text typed into a command; for an ordinary command, such as a search, stop and ask the owner\./);
+  assert.match(text, /Still excluded: a second refusal of the same step stops; a permission check's no goes to the owner; installs, files outside the checkout, hook and permission files, and anything that sends data out\./);
+  assert.match(text, /This narrows decision 1669-2 and doesn't replace decision 1669-1\./);
+  assert.equal(fileProblem(text), null);
 });
