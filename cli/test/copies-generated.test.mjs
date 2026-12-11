@@ -237,6 +237,21 @@ test("AC-1883-2: WHEN .gitattributes marks a pending script path with a leading 
   // A pattern set through a chained macro is named as a line.
   const chained = `${KIT_ATTRIBUTES}${CHAINED}cli/src/[n]ot-a-copy.mjs gen2\n`;
   assert.deepEqual(await orphans(chained), [".gitattributes: cli/src/[n]ot-a-copy.mjs gen2"]);
+  // Every value pr-size.mjs counts sets the mark on a pattern line: git prints `set` for `=set` too, and `true` for `=true`.
+  for (const line of ["cli/src/*.new.mjs linguist-generated=set", "cli/src/?x.mjs linguist-generated=set", ".agents/skills/ask/scripts/*.new.mjs linguist-generated=set", "cli/src/[x].mjs linguist-generated=set", "cli/src/*.new.mjs linguist-generated=true"]) {
+    assert.deepEqual(await orphans(`${KIT_ATTRIBUTES}${line}\n`), [`.gitattributes: ${line}`], line);
+  }
+  assert.deepEqual(await orphans(`${KIT_ATTRIBUTES}[attr]gen linguist-generated=set\ncli/src/*.new.mjs gen\n`), [".gitattributes: cli/src/*.new.mjs gen"]);
+  const nested = await orphans({ ...KIT, "cli/src/.gitattributes": "*.new.mjs linguist-generated=set\n" });
+  assert.deepEqual(nested, ["cli/src/.gitattributes: *.new.mjs linguist-generated=set"]);
+  // git reads a quoted macro name as a macro too.
+  const quoted = await orphans(`${KIT_ATTRIBUTES}"[attr]gen" linguist-generated=set\ncli/src/*.new.mjs gen\n`);
+  assert.ok(quoted.includes(".gitattributes: cli/src/*.new.mjs gen"), quoted.join(", "));
+  // A value pr-size.mjs doesn't count marks nothing, and a macro given a value doesn't expand.
+  for (const attrs of ["linguist-generated=1", "linguist-generated=yes", "linguist-generated=SET", "-linguist-generated", "!linguist-generated"]) {
+    assert.deepEqual(await orphans(`${KIT_ATTRIBUTES}cli/src/*.new.mjs ${attrs}\n`), [], attrs);
+  }
+  assert.deepEqual(await orphans(`${KIT_ATTRIBUTES}[attr]gen linguist-generated\ncli/src/*.new.mjs gen=x\n`), []);
 });
 
 test("AC-1883-3: WHEN copies-generated.test.mjs runs on main THEN it reads every committed .gitattributes and finds no orphan mark", async () => {
