@@ -244,3 +244,128 @@ test("#1892: --coordination without --after-gate, or with a value that isn't a n
     assert.equal(gh.calls(), "", `${JSON.stringify(args)}: no read`);
   }
 });
+
+// #1904: hold words are matched on the comment as GitHub shows it. Escapes keep each odd character visible here.
+/** A trusted comment `body`, posted alone, holds #40 by comment 7040. */
+const holds40 = (name, body) => [name, [comment(7040, "acme", "2026-12-11T18:40:00Z", body)], 1, (out) => assert.match(out, /#40 is held by comment 7040\./)];
+// Each character JavaScript's \s matches except the zero-width U+FEFF, and NEL: each one between "please" and "hold".
+const SPACES = ["0009", "000A", "000B", "000C", "000D", "0085", "00A0", "1680", "2000", "2001", "2002", "2003", "2004", "2005", "2006", "2007", "2008", "2009", "200A", "2028", "2029", "202F", "205F", "3000"];
+
+test("AC-1904-1: WHEN a trusted hold on PR n is split by line breaks or repeated spaces, or carries Markdown emphasis inside the phrase THEN missing-records.mjs n --after-gate exits 1 and names it", unixOnly, async (t) => {
+  const liftThenHold = comment(7010, "acme", LATER, "PR #40: the hold is lifted (7001).\n\nActually, do **not** merge yet.");
+  await cases(t, [
+    holds40("please LF hold", "PR #40: please\nhold until the docs land."),
+    holds40("please CRLF hold", "PR #40: please\r\nhold until the docs land."),
+    holds40("please, two spaces, hold", "PR #40: please  hold until the docs land."),
+    holds40("hold, two spaces, its merge", "PR #40: we need to hold  its merge."),
+    holds40("hold the LF merge", "PR #40: we need to hold the\nmerge."),
+    holds40("hold the CRLF merge", "PR #40: we need to hold the\r\nmerge."),
+    holds40("don't LF merge", "PR #40: don't\nmerge yet."),
+    holds40("do not LF merge", "PR #40: do not\nmerge yet."),
+    holds40("do, LF and spaces, not merge", "PR #40: do \n  not merge yet."),
+    holds40("hold off, CRLF, merging", "PR #40: hold off\r\nmerging."),
+    ...SPACES.map((hex) => holds40(`please U+${hex} hold`, `PR #40: please${String.fromCodePoint(parseInt(hex, 16))}hold until the docs land.`)),
+    holds40("a zero-width space beside a line break", "PR #40: please\u200b\nhold until the docs land."),
+    holds40("do **not** merge", "PR #40: do **not** merge yet."),
+    holds40("**don't** merge", "PR #40: **don't** merge yet."),
+    holds40("please **hold** its merge", "PR #40: please **hold** its merge."),
+    holds40("do _not_ merge", "PR #40: do _not_ merge."),
+    holds40("please *hold*", "PR #40: please *hold* until the docs land."),
+    holds40("do __not__ merge", "PR #40: do __not__ merge."),
+    holds40("please ***hold*** its merge", "PR #40: please ***hold*** its merge."),
+    holds40("do ~~not~~ merge", "PR #40: do ~~not~~ merge."),
+    holds40("do ~not~ merge", "PR #40: do ~not~ merge."),
+    holds40("please hold *its* merge", "PR #40: please hold *its* merge."),
+    holds40("emphasis inside a word: h*o*ld its merge", "PR #40: we need to h*o*ld its merge."),
+    holds40("emphasis and a line break: do **not**\\nmerge", "PR #40: do **not**\nmerge yet."),
+    ["a lift whose body says Actually, do **not** merge yet.", [HOLD, liftThenHold], 1, (out) => {
+      assert.doesNotMatch(out, /lifted: comment 7010/);
+      assert.match(out, /#40 is held by comment 7001, comment 7010\./);
+    }],
+  ]);
+});
+
+test("AC-1904-2: WHEN a hold is edited after a valid lift THEN the check exits 1 and names the hold", unixOnly, async (t) => {
+  const lift = comment(7010, "acme", LATER, "PR #40: the hold is lifted (7001).");
+  const holdEdited = (edited) => comment(7001, "acme", HOLD.created_at, HOLD.body, edited);
+  const stands = (out) => {
+    assert.doesNotMatch(out, /lifted: comment 7010/);
+    assert.match(out, /- comment 7010 from acme would end the hold in comment 7001 on #40, but that hold was edited after it/);
+    assert.match(out, /#40 is held by comment 7001\./);
+  };
+  await cases(t, [
+    ["edited half an hour after the lift", [holdEdited("2026-12-11T19:30:00Z"), lift], 1, stands],
+    ["edited one second after the lift", [holdEdited("2026-12-11T19:00:01Z"), lift], 1, stands],
+    ["an edit time that can't be read", [holdEdited("soon"), lift], 1, stands],
+    ["no edit time", [holdEdited(null), lift], 1, stands],
+  ]);
+});
+
+/** Each look-alike letter, as `[script, code point, the phrase with it]`: the phrase holds #40 once it is folded. */
+const LOOKALIKES = [
+  ["Cyrillic a", "0430", "ple\u0430se hold"], ["Cyrillic A", "0410", "PLE\u0410SE HOLD"],
+  ["Cyrillic e", "0435", "don't m\u0435rge"], ["Cyrillic E", "0415", "PL\u0415ASE HOLD"],
+  ["Cyrillic shha (h)", "04BB", "please \u04bbold"], ["Cyrillic EN (H)", "041D", "PLEASE \u041dOLD"],
+  ["Cyrillic i", "0456", "hold \u0456ts merge"], ["Cyrillic I", "0406", "HOLD \u0406TS MERGE"],
+  ["Cyrillic palochka (l)", "04CF", "please ho\u04cfd"], ["Cyrillic PALOCHKA (l)", "04C0", "please ho\u04c0d"],
+  ["Cyrillic komi de (d)", "0501", "\u0501o not merge"], ["Cyrillic EM (M)", "041C", "DON'T \u041cERGE"],
+  ["Cyrillic o", "043E", "please h\u043eld"], ["Cyrillic O", "041E", "PLEASE H\u041eLD"],
+  ["Cyrillic er (p)", "0440", "\u0440lease hold"], ["Cyrillic ER (P)", "0420", "\u0420LEASE HOLD"],
+  ["Cyrillic dze (s)", "0455", "plea\u0455e hold"], ["Cyrillic DZE (S)", "0405", "PLEA\u0405E HOLD"],
+  ["Cyrillic TE (T)", "0422", "DO NO\u0422 MERGE"],
+  ["Greek alpha (a)", "03B1", "ple\u03b1se hold"], ["Greek ALPHA (A)", "0391", "PLE\u0391SE HOLD"],
+  ["Greek EPSILON (E)", "0395", "DON'T M\u0395RGE"], ["Greek ETA (H)", "0397", "PLEASE \u0397OLD"],
+  ["Greek iota (i)", "03B9", "hold \u03b9ts merge"], ["Greek IOTA (I)", "0399", "HOLD \u0399TS MERGE"],
+  ["Greek MU (M)", "039C", "DON'T \u039cERGE"], ["Greek NU (N)", "039D", "DO \u039dOT MERGE"],
+  ["Greek omicron (o)", "03BF", "please h\u03bfld"], ["Greek OMICRON (O)", "039F", "PLEASE H\u039fLD"],
+  ["Greek rho (p)", "03C1", "\u03c1lease hold"], ["Greek RHO (P)", "03A1", "\u03a1LEASE HOLD"],
+  ["Greek TAU (T)", "03A4", "DO NO\u03a4 MERGE"],
+];
+
+test("AC-1904-3: WHEN a trusted comment says dont merge, uses U+02BC or U+2019 in don't, uses a Cyrillic or Greek look-alike letter in a hold word, or says hold off merging, naming PR n THEN it holds PR n", unixOnly, async (t) => {
+  await cases(t, [
+    holds40("dont merge", "PR #40: dont merge yet."),
+    holds40("U+02BC in don't", "PR #40: don\u02bct merge yet."),
+    holds40("U+2019 in don't", "PR #40: don\u2019t merge yet."),
+    holds40("hold off merging", "PR #40: hold off merging until the docs land."),
+    holds40("Hold off on merging", "PR #40: Hold off on merging until the docs land."),
+    holds40("hold off the merge", "PR #40: hold off the merge."),
+    ...LOOKALIKES.map(([name, hex, phrase]) => holds40(`${name} U+${hex}`, `PR #40: ${phrase} until the docs land.`)),
+    holds40("every look-alike at once", "PR #40: \u0440l\u0435\u0430\u0455\u0435 \u04bb\u043e\u04cf\u0501."),
+  ]);
+});
+
+/** The lift line the check prints for the first hold in `stdout`. */
+const printedLift = (stdout) => /To end the hold in comment \d+, a trusted login posts a new comment on #1228 whose first line is exactly: (.+)$/m.exec(stdout)?.[1];
+
+test("AC-1904-4: WHEN the exact lift line the check prints is posted after an unedited hold THEN the check passes", unixOnly, async (t) => {
+  const root = checkout();
+  const shapes = [
+    ["an unedited hold", HOLD],
+    ["a hold edited before the lift", comment(7001, "acme", HOLD.created_at, HOLD.body, "2026-12-11T18:50:00Z")],
+    ["a hold edited in the lift's second", comment(7001, "acme", HOLD.created_at, HOLD.body, LATER)],
+    ["a hold split by a line break and emphasis", comment(7001, "acme", HOLD.created_at, "PR #40: do **not**\nmerge yet.")],
+  ];
+  for (const [name, hold] of shapes) {
+    await t.test(name, () => {
+      const held = afterGate(api([hold]), { root });
+      assert.equal(held.status, 1, held.stdout + held.stderr);
+      const line = printedLift(held.stdout);
+      assert.equal(line, "PR #40: the hold is lifted (7001).", held.stdout);
+      const r = afterGate(api([hold, comment(7010, "acme", LATER, line)]), { root });
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.ok(r.stdout.includes("    | lifted: comment 7010 from acme ends the hold in comment 7001 on #40."), r.stdout);
+    });
+  }
+});
+
+test("#1904: hold words are folded, lifts are not: a lift line with a look-alike, extra spaces, a line break or emphasis lifts nothing", unixOnly, async (t) => {
+  await cases(t, [
+    stillHeld("Cyrillic o in hold", "PR #40: the h\u043eld is lifted (7001)."),
+    stillHeld("Greek rho for P", "\u03a1R #40: the hold is lifted (7001)."),
+    stillHeld("two spaces", "PR #40: the hold  is lifted (7001)."),
+    stillHeld("a line break inside", "PR #40: the hold\nis lifted (7001)."),
+    stillHeld("emphasis inside", "PR #40: the *hold* is lifted (7001)."),
+    stillHeld("NBSP inside", "PR #40: the hold\u00a0is lifted (7001)."),
+  ]);
+});
