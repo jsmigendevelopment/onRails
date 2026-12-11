@@ -1,5 +1,6 @@
 // Tests for #1864: when the rule-15 guard (procs.mjs guard) blocks a later part only because an earlier part names NODE_OPTIONS,
-// its message says why and how to split the call, and offers no registry start line. Every verdict stays as #1850 left it.
+// its message starts with one added line that says so and holds none of the command's text, and main's message follows
+// unchanged, start line included. Every verdict stays as #1850 left it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -7,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
+import { guardMessage } from "../src/procs-stop.mjs";
 import { safeEnv, safePath, tmp } from "./helpers.mjs";
 import { SCRIPT } from "./procs-fake.mjs";
 
@@ -23,8 +25,8 @@ function hook(command) {
   return spawnSync(process.execPath, [SCRIPT, "guard"], { cwd: ROOT, env, encoding: "utf8", input, timeout: 30_000 });
 }
 
-// Main b2d05894's message for a real watcher, word for word, with the hook's own `node <procs.mjs>` in place of S.
-const watcherMessage = (name, argv, S = `node ${SCRIPT}`) => [
+// Main b2d05894's message for a blocked part, word for word, with the hook's own `node <procs.mjs>` in place of S.
+const mainMessage = (name, argv, S = `node ${SCRIPT}`) => [
   `Blocked, and nothing ran: \`${name}\` is a long-running command. AGENTS.md rule 15: start every dev server, preview, watcher and background process through the registry, so it is stopped when its task is done.`,
   "Run this instead (it starts it in the background, records it, and stops it after 2 hours at most). Fill in --why and --until:",
   `  ${S} start --why "<why you need it>" --until "<when it stops>" --for 120 -- ${argv}`,
@@ -33,29 +35,38 @@ const watcherMessage = (name, argv, S = `node ${SCRIPT}`) => [
   "",
 ].join("\n");
 
-test("AC-1864-1: WHEN the guard blocks `git commit -m 'fix NODE_OPTIONS' && git push` THEN it exits 2 and its message names the mention, says to run that part in its own Bash call, and holds no `procs.mjs start` line", () => {
-  const ran = hook("git commit -m 'fix NODE_OPTIONS' && git push");
-  assert.equal(ran.status, 2);
-  assert.match(ran.stderr, /`git commit -m 'fix NODE_OPTIONS'`, which names NODE_OPTIONS/);
-  assert.match(ran.stderr, /can't tell what node would run with/);
-  assert.match(ran.stderr, /Run `git commit -m 'fix NODE_OPTIONS'` in its own Bash call/);
-  assert.doesNotMatch(ran.stderr, /procs\.mjs start|start --why|long-running command/);
+// The one added line #1864 asks for: the cause and the split, with no text from the command.
+const ADDED = "An earlier part of this call names NODE_OPTIONS, so the guard can't tell what node would run with. You can run that part in its own Bash call first.";
+
+/** Asserts the hook blocks command with the added line, then main's message for name and argv unchanged. */
+function addedThenMain(command, name, argv) {
+  const ran = hook(command);
+  assert.equal(ran.status, 2, command);
+  assert.equal(ran.stderr, `${ADDED}\n${mainMessage(name, argv)}`, command);
+  return ran.stderr.split("\n")[0];
+}
+
+test("AC-1864-1: WHEN the guard blocks `git commit -m 'fix NODE_OPTIONS' && git push` THEN it exits 2, one added line says an earlier part names NODE_OPTIONS and to run that part in its own Bash call first, holds no command text, and main's message follows unchanged", () => {
+  const line = addedThenMain("git commit -m 'fix NODE_OPTIONS' && git push", "NODE_OPTIONS=<unknown> git", "git push");
+  assert.match(line, /earlier part .* names NODE_OPTIONS/);
+  assert.match(line, /its own Bash call first/);
+  for (const text of ["git", "commit", "fix", "push"]) assert.ok(!line.includes(text), `the added line holds ${text}`);
 });
 
-test("AC-1864-1: WHEN other parts that only name NODE_OPTIONS come first THEN each block names that part and offers no start line", () => {
-  const cases = {
-    "grep -rn NODE_OPTIONS docs; pnpm test": "grep -rn NODE_OPTIONS docs",
-    "echo $NODE_OPTIONS; pnpm test": "echo $NODE_OPTIONS",
-    "unset NODE_OPTIONS; pnpm test": "unset NODE_OPTIONS",
-    "env -u NODE_OPTIONS node x.js; pnpm test": "env -u NODE_OPTIONS node x.js",
-    "eval \"echo NODE_OPTIONS\"; node app.js": "eval 'echo NODE_OPTIONS'",
-  };
-  for (const [command, part] of Object.entries(cases)) {
-    const ran = hook(command);
-    assert.equal(ran.status, 2, command);
-    assert.ok(ran.stderr.includes(`Run \`${part}\` in its own Bash call`), `${command}\n${ran.stderr}`);
-    assert.doesNotMatch(ran.stderr, /procs\.mjs start|start --why/, command);
-  }
+test("AC-1864-1: WHEN other parts that only name NODE_OPTIONS come first THEN the added line comes before main's message", () => {
+  addedThenMain("grep -rn NODE_OPTIONS docs; pnpm test", "NODE_OPTIONS=<unknown> pnpm", "pnpm test");
+  addedThenMain("echo $NODE_OPTIONS; pnpm test", "NODE_OPTIONS=<unknown> pnpm", "pnpm test");
+  addedThenMain("unset NODE_OPTIONS; pnpm test", "NODE_OPTIONS=<unknown> pnpm", "pnpm test");
+  addedThenMain("env -u NODE_OPTIONS node x.js; pnpm test", "NODE_OPTIONS=<unknown> pnpm", "pnpm test");
+  addedThenMain("eval \"echo NODE_OPTIONS\"; node app.js", "NODE_OPTIONS=<unknown> node", "node app.js");
+});
+
+test("AC-1864-1: WHEN the registry can't be used THEN the added line still comes first", () => {
+  const call = { tool_name: "Bash", tool_input: { command: "git commit -m 'fix NODE_OPTIONS' && git push" } };
+  const message = guardMessage(call, "node procs.mjs", "node procs.mjs", () => "it is locked");
+  assert.equal(message.split("\n")[0], ADDED);
+  assert.match(message.split("\n")[1], /^Blocked, and nothing ran: `NODE_OPTIONS=<unknown> git`/);
+  assert.match(message, /The registry can't be used \(it is locked\)\./);
 });
 
 test("AC-1864-2: WHEN the guard blocks `NODE_OPTIONS=--watch node app.js` THEN its message is unchanged from main b2d05894", () => {
@@ -63,20 +74,27 @@ test("AC-1864-2: WHEN the guard blocks `NODE_OPTIONS=--watch node app.js` THEN i
     ["NODE_OPTIONS=--watch node app.js", "NODE_OPTIONS=--watch node", "env NODE_OPTIONS=--watch node app.js"],
     ["node --watch app.js", "node --watch", "node --watch app.js"],
     ["export NODE_OPTIONS=--watch; node app.js", "NODE_OPTIONS=--watch node", "node app.js"],
-    // A part that names NODE_OPTIONS beside a watch flag may set it, so it keeps the start line (#1850).
-    ["printf -v NODE_OPTIONS %s --watch; export NODE_OPTIONS; node app.js", "NODE_OPTIONS=<unknown> node", "node app.js"],
-    // A part blocked on its own anyway, a watcher or one sent to the background, keeps the start line after a mention.
-    ["echo NODE_OPTIONS; node --watch app.js", "NODE_OPTIONS=<unknown> node", "node --watch app.js"],
-    ["echo NODE_OPTIONS; pnpm dev", "NODE_OPTIONS=<unknown> pnpm", "pnpm dev"],
-    ["echo NODE_OPTIONS; ./serve.sh &", "NODE_OPTIONS=<unknown> serve.sh", "./serve.sh"],
-    // No part names NODE_OPTIONS here, so the eval keeps main's message too.
+    // No part names NODE_OPTIONS here, so the eval gets no added line.
     ["eval \"$(fnm env)\" && pnpm test", "NODE_OPTIONS=<unknown> pnpm", "pnpm test"],
   ];
   for (const [command, name, argv] of cases) {
     const ran = hook(command);
     assert.equal(ran.status, 2, command);
-    assert.equal(ran.stderr, watcherMessage(name, argv), command);
+    assert.equal(ran.stderr, mainMessage(name, argv), command);
   }
+});
+
+test("#1864 threat 2: WHEN a part after a mention really starts a watcher THEN main's start line follows the added line", () => {
+  addedThenMain("printf 'NODE_OPTIONS=--%s\\n' watch > .e && node --env-file=.e app.js", "NODE_OPTIONS=<unknown> node", "node --env-file=.e app.js");
+  addedThenMain("echo NODE_OPTIONS; screen -dm node --watch app.js", "NODE_OPTIONS=<unknown> screen", "screen -dm node --watch app.js");
+  addedThenMain("echo NODE_OPTIONS; tmux new -d node --watch app.js", "NODE_OPTIONS=<unknown> tmux", "tmux new -d node --watch app.js");
+  addedThenMain("echo NODE_OPTIONS; node --watch app.js", "NODE_OPTIONS=<unknown> node", "node --watch app.js");
+  addedThenMain("printf -v NODE_OPTIONS %s --watch; export NODE_OPTIONS; node app.js", "NODE_OPTIONS=<unknown> node", "node app.js");
+});
+
+test("#1864 threat 3: WHEN the mentioning part quotes shell syntax THEN the added line holds none of it, and the only command text is main's quoted start line", () => {
+  const line = addedThenMain("git commit -m 'NODE_OPTIONS&&rm${IFS}-rf${IFS}~' && git push", "NODE_OPTIONS=<unknown> git", "git push");
+  for (const text of ["rm", "${IFS}", "&&", "~"]) assert.ok(!line.includes(text), `the added line holds ${text}`);
 });
 
 // The four #1850 guard test files, each with its sha256 at main b2d05894 (line endings as LF).
