@@ -19,7 +19,8 @@
 // The allow token in a readable prose patch (.md, .mdx, .txt, .rst: #869) is exempt. A `Lane: risky` line sends the
 // pull request to `pr-security`. exfil.mjs (#1481) fails a new secret read the closing issue doesn't allow, and every
 // new read, allowed or not, is a `Lane: risky` too. Where main has changelog.d/README.md, changelog-fragments.mjs's
-// rules apply (#1431): only the release bump edits CHANGELOG.md, and a change adds a fragment.
+// rules apply (#1431): only the release bump edits CHANGELOG.md, and a change adds a fragment. In the kit's own repo,
+// pr-scan.mjs runs the gate's suspicious-code scan on the head's version of each file the pull request leaves (#1867).
 // The pull request comes from the API as data; none of its code runs.
 // Exit 0: every rule holds. 1: a rule is broken, the head moved, or GitHub's file list stops short of the pull
 // request (it lists at most 3000 files) on two reads in a row. 2: a usage or API error, or counts that don't add up
@@ -32,6 +33,7 @@ import { FRAGMENT_README, changelogProblems } from "./changelog-fragments.mjs";
 import { exfil } from "./exfil.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
 import { SHA, addedEvidence, localMergeBase,readablePatch, unreadReason } from "./lane-evidence.mjs";
+import { scanProblems } from "./pr-scan.mjs";
 import { generated, markBinaries, measure, sizeProblem } from "./pr-size.mjs";
 import { checkoutRoot, git, trustedPullText } from "./pr-size-trust.mjs";
 
@@ -272,6 +274,15 @@ export function main(argv) {
     console.error(`Couldn't read a file #${pr} changes under docs/insights/ at ${head}, so it can't pass. ${error.message}`);
     return 2;
   }
+  let scanned;
+  try {
+    scanned = scanProblems(files, head);
+  } catch (error) {
+    for (const problem of problems) console.error(problem);
+    console.error(`Couldn't run the suspicious-code scan on #${pr}'s files at ${head}, so it can't pass: ${error.message}`);
+    return 2;
+  }
+  problems.push(...scanned.problems);
   if (usesFragments()) {
     // A merge base without the README means the pull request predates the switch. One this checkout can't find applies
     // the rules: never a pass on what can't be read.
@@ -290,6 +301,7 @@ export function main(argv) {
   problems.push(...secrets.problems);
   for (const problem of problems) console.error(problem);
   if (hint) console.error(`The description can't be verified. ${hint}`);
+  if (scanned.skipped) console.error(`The suspicious-code scan didn't run: ${scanned.skipped}. Fetch it into this checkout to see what the gate's scan will say.`);
   if (secrets.problems.length && graphqlRefused()) console.error("An `Allows:` line in the closing issue counts here only when that issue's body has a body record (#1691).");
   const failed = problems.length > 0;
   if (!failed) console.log(`#${pr} @ ${head}: ${closes ? `closes #${closes} from ${branch}` : "needs no issue link"}, ${lines} changed lines.`);
