@@ -4,19 +4,21 @@
 //                                           2 is `not yet: <last line>` (or a refusal), 3 means it exited without a match
 //        --final                            only the last non-empty line counts, once the process has exited (#1785, fix round 1).
 //                                           Progress only: any process can write to a log, so exit 0 is never a gate's verdict
-//   quiet [--minutes <n>] [--max <s>]      until the gate's quiet rule (requireQuiet in coordinate/scripts/gate.mjs) has held
+//   quiet [--minutes <n>] [--max <s>]      until the gate's quiet rule (loopJobs in coordinate/scripts/gate.mjs) has held
 //                                           for n minutes. The streak is kept beside the registry, so the next call continues it.
+//                                           Exit 2 is `not yet:` (call it again), 1 a refusal a retry can't change (#1871). One
+//                                           stderr line each time the loop-job list changes.
 //                                           Only the ask skill's copy can run it: procs-quiet-rule.mjs is there alone
 // Fail-closed: a wait that can't prove its match never exits 0, and a streak it can't prove starts over.
 // The master copy is scripts/procs-wait.mjs in the kit; sync-skills.mjs copies it next to procs.mjs.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { Worker } from "node:worker_threads";
 import { printable } from "./procs-hooks.mjs";
 import { MINUTE, SCRIPT, inspect, isId } from "./procs-records.mjs";
-import { load, logFor, registries } from "./procs-store.mjs";
+import { load, logFor, registries, replace } from "./procs-store.mjs";
 
 const MAX_S = 540; // under the shell tool's 10-minute foreground limit
 const WAIT_POLL_MS = 1000;
@@ -149,17 +151,28 @@ async function settle(sys, log, found, target, matching, max) {
   }
 }
 
-// The gate's quiet rule, through procs-quiet-rule.mjs, which only the ask skill's copy has beside it. null anywhere else.
+// The gate's quiet rule, its process list and loop-job filter, through procs-quiet-rule.mjs, which only the ask skill's copy
+// has beside it. null anywhere else.
 async function gateRule() {
-  try { return (await import("./procs-quiet-rule.mjs")).requireQuiet; } catch (error) {
+  try {
+    const { loopJobs, processRows } = await import("./procs-quiet-rule.mjs");
+    return { loopJobs, processRows };
+  } catch (error) {
     if (error.code === "ERR_MODULE_NOT_FOUND") return null;
     throw error;
   }
 }
 
-// One check of the rule: null when no other loop job runs, else why not. Any throw (busy, or a process list it can't read) is not quiet.
-async function busyWhy(requireQuiet, rows) {
-  try { await requireQuiet({ rows, seconds: 0 }); return null; } catch (error) { return error.message || "not quiet"; }
+// One sample of the rule, silent, as the gate's own wait would log twice a sample (#1871): null when no other loop job
+// runs, else why not, in the gate's words. A process list that can't be read, or a throw, is not quiet.
+async function busyWhy({ loopJobs, processRows }, rows) {
+  let jobs;
+  try {
+    const all = await (rows ?? processRows)();
+    jobs = all && loopJobs(all);
+  } catch (error) { return `machine not quiet: ${error.message || "its processes can't be listed"}`; }
+  if (!jobs) return "machine not quiet: its processes can't be listed";
+  return jobs.length ? `machine not quiet: ${jobs.length} loop jobs (${jobs.join(", ")})` : null;
 }
 
 // An owner-only file in the registry's logs folder, read without following a link: null when it is anything else. Owner and
@@ -171,19 +184,13 @@ function readPrivate(sys, file) {
   return (sys.uid === null || s.uid === sys.uid) && (sys.platform === "win32" || !(s.mode & 0o077)) ? got.buf : null;
 }
 
-function writePrivate(file, data) {
-  const tmp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-  rmSync(tmp, { force: true });
-  writeFileSync(tmp, data, { flag: "wx", mode: 0o600 });
-  renameSync(tmp, file); // replaces the name itself, even a link planted there
-}
-
-// The streak's file and its key, beside the registry's logs. Only quiet writes the key, so an entry it can prove is quiet's own.
+// The streak's file and its key, beside the registry's logs, each written owner-only by the store's own writer (#1871).
+// Only quiet writes the key, so an entry it can prove is quiet's own.
 function streakStore(sys, path) {
   const dir = dirname(logFor(sys, path, "quiet")); // the logs folder, checked and made ready the way every log is
   const file = join(dir, "quiet-streak.json"), keyFile = join(dir, "quiet-streak.key");
   let key = readPrivate(sys, keyFile);
-  if (key?.length !== 32) writePrivate(keyFile, (key = randomBytes(32)));
+  if (key?.length !== 32) replace(keyFile, () => (key = randomBytes(32)));
   const mac = (e) => createHmac("sha256", key).update(JSON.stringify([e.who, e.since, e.checked])).digest("hex");
   const entries = () => {
     try { const list = JSON.parse(readPrivate(sys, file)?.toString("utf8") ?? "{}").entries; return Array.isArray(list) ? list : []; } catch { return []; }
@@ -194,7 +201,7 @@ function streakStore(sys, path) {
     put(who, entry, now) {
       const kept = entries().filter((e) => e?.who !== who && Number(e?.checked) > now - 60 * MINUTE);
       const mine = entry && who ? [{ who, ...entry, mac: mac({ who, ...entry }) }] : [];
-      writePrivate(file, JSON.stringify({ version: 1, entries: [...kept, ...mine] }) + "\n");
+      replace(file, () => JSON.stringify({ version: 1, entries: [...kept, ...mine] }) + "\n");
     },
   };
 }
@@ -207,19 +214,24 @@ function resumed(store, who, now) {
   return ok ? e.since : null;
 }
 
-/** quiet [--minutes <n>] [--max <s>]: 0 once the gate's rule has held for n minutes, 2 when --max passes first. */
-export async function quiet(sys, log, { path, me, flags, rows }) {
+/**
+ * quiet [--minutes <n>] [--max <s>]: 0 once the gate's rule has held for n minutes, 2 when --max passes first (call it
+ * again), 1 for a refusal a retry can't change. err gets one line each time the loop-job list changes.
+ */
+export async function quiet(sys, log, { path, me, flags, rows, err = log }) {
   const minutes = positive(flags.minutes, QUIET_MINUTES), max = seconds(flags.max);
-  if (!minutes || !max) return fail(log, `--minutes takes minutes and --max seconds, each more than 0, and --max at most ${MAX_S}`);
-  const requireQuiet = await gateRule();
-  if (!requireQuiet) return fail(log, `quiet needs the gate's rule beside it: run ${SCRIPT} quiet, the ask skill's copy.`);
+  if (!minutes || !max) return fail(log, `--minutes takes minutes and --max seconds, each more than 0, and --max at most ${MAX_S}`, 1);
+  const rule = await gateRule();
+  if (!rule) return fail(log, `quiet needs the gate's rule beside it: run ${SCRIPT} quiet, the ask skill's copy.`, 1);
   let store;
   try { store = streakStore(sys, path); } catch (error) { return fail(log, `The streak can't be kept: ${error.message}`, 1); }
   const who = me.session || me.agent ? JSON.stringify([me.session, me.agent?.pid ?? null, me.agent?.start ?? null]) : null;
   const begin = sys.now(), end = begin + max * 1000, need = minutes * MINUTE;
-  let since = resumed(store, who, begin);
+  let since = resumed(store, who, begin), said = null;
   for (;;) {
-    const busy = await busyWhy(requireQuiet, rows);
+    const busy = await busyWhy(rule, rows);
+    const state = busy ?? "No other loop job is running.";
+    if (state !== said) err((said = state)); // a line a change, never one a sample (#1871)
     const now = sys.now();
     since = busy ? null : since ?? now;
     const done = since !== null && now - since >= need;

@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-12-11T15:55:26.575Z",
+  "issue": 1871,
+  "pr": 1880,
+  "sha": "7a04488c9845032d8fa04bfdc8cc7c6234b12ee7",
+  "job": "build",
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "outcome": "finished",
+  "model_from": "brief: records unknown; session status line shows no model"
+}
