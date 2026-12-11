@@ -6,7 +6,8 @@ import { CLOSED, cause, ladder, NO_AWAY, SAFE, selfFix, shown, UNREAD } from "./
 
 // Only a small regular file is read: a symlink to a device, or a huge file, could stall preflight.
 export const small = (path) => (existsSync(path) && statSync(path).isFile() && statSync(path).size < 65536 ? readFileSync(path, "utf8") : "");
-const firstLine = (text = "") => text.split("\n").find((l) => l.trim())?.trim().slice(0, 140) ?? "";
+/** The first line of text that isn't blank, trimmed, at most max characters. `onrails versions` imports it too (#1861). */
+export const firstLine = (text = "", max = 140) => text.split("\n").find((l) => l.trim())?.trim().slice(0, max) ?? "";
 
 /** True when a version fits a simple range (>=22, ^22, 22.x, "22.x || >= 24"). Range syntax it can't read never blocks. */
 export function satisfies(version, range) {
