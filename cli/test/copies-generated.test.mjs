@@ -1,6 +1,7 @@
 // #430: every copy sync-skills.mjs makes (its COPIES list) is marked `linguist-generated` in the kit's .gitattributes,
 // so pr-size.mjs counts a shared script once, in its master, however many copies it has. And `--check`, which keeps
-// each copy equal to its master, still fails on a copy out of sync however the script is started.
+// each copy equal to its master, still fails on a copy out of sync however the script is started. And every marked
+// script path is a COPIES target or a listed exception (#1875).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
@@ -91,4 +92,32 @@ test("AC-430-2: WHEN a COPIES target has no linguist-generated line THEN a kit t
   // The masters still count.
   const masters = await marked(KIT_ATTRIBUTES, MASTERS);
   assert.deepEqual([...masters], [], "a master is marked linguist-generated, so its lines wouldn't count");
+});
+
+// #1875, the other direction: a marked script path that no COPIES entry writes would leave a hand-written file there
+// out of pr-size.mjs. A mark may go in ahead of the pull request that adds its copy (#1873) only with an entry here:
+// the path, then the issue that adds the copy and why. Empty: every marked script path on main is a COPIES target.
+const NOT_COPIES = new Map();
+
+/** The script paths `attributes` marks `linguist-generated` that no COPIES entry writes and `allowed` doesn't list. */
+async function orphans() {
+  return [];
+}
+
+test("AC-1875-2: WHEN copies-generated.test.mjs runs on main THEN every marked script path is a COPIES target or a listed exception", async () => {
+  const found = await orphans(KIT_ATTRIBUTES);
+  assert.deepEqual(found, [], `.gitattributes marks these script paths linguist-generated, but no COPIES entry writes them: ${found.join(", ")}`);
+  for (const [path, why] of NOT_COPIES) assert.match(why, /#\d+/, `${path}: an exception names the issue that adds its copy`);
+});
+
+test("AC-1875-1: WHEN .gitattributes marks a script path that is no COPIES target and no exception THEN the kit test names it", async () => {
+  const extra = ["cli/src/not-a-copy.mjs", ".agents/skills/ask/scripts/not-a-copy.mjs"];
+  const withExtra = KIT_ATTRIBUTES + extra.map((path) => `${path} linguist-generated\n`).join("");
+  assert.deepEqual(await orphans(withExtra), extra);
+  // A pattern over the whole folder names each hand-written script it covers.
+  const found = await orphans(`${KIT_ATTRIBUTES}cli/** linguist-generated\n`);
+  assert.ok(found.includes("cli/src/doctor.mjs"), found.join(", "));
+  assert.ok(!found.some((path) => TARGETS.includes(path)), "a COPIES target is named");
+  // An exception lets a pending copy's mark through, and only that one.
+  assert.deepEqual(await orphans(withExtra, new Map([[extra[0], "#1: its copy lands in an open pull request"]])), [extra[1]]);
 });
