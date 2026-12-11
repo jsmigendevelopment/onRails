@@ -204,7 +204,7 @@ const ownProcs = (rest, kit, relative) => {
 };
 
 // The script `node --run <script>` runs from package.json, or null when node runs a file (#1850). Only node's own flags count: the
-// scan stops at the script node runs. A word right after a flag may be that flag's value (--env-file .env), so it doesn't stop there.
+// scan stops at the script node runs. A word right after a flag may be that flag's value (--env-file <file>), so it doesn't stop there.
 function nodeRun(rest) {
   for (let i = 0; i < rest.length && rest[i] !== "--"; i++) {
     const run = /^--run(?:=([\s\S]*))?$/.exec(rest[i]);

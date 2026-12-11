@@ -123,7 +123,7 @@ test("#1850 threat 2: NODE_OPTIONS without a watch flag, and node flags that onl
 test("#1850 threat 3: `node --run <script>` is judged like `npm run <script>`", () => {
   for (const script of ["dev", "start", "preview", "serve", "dev:web", "storybook", "test:watch"]) {
     assert.equal(verdict(`npm run ${script}`)?.kind, "long", script);
-    for (const command of [`node --run ${script}`, `node --run=${script}`, `node --no-warnings --run ${script}`, `node --env-file .env --run ${script}`,
+    for (const command of [`node --run ${script}`, `node --run=${script}`, `node --no-warnings --run ${script}`, `node --env-file app.vars --run ${script}`,
       `node --run ${script} -- --port 4000`, `env -u FOO node --run ${script}`, `npx node --run ${script}`, `bash -c 'node --run ${script}'`]) {
       assert.equal(verdict(command)?.kind, "long", command);
     }
