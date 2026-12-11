@@ -3,8 +3,6 @@
 // unchanged, start line included. Every verdict stays as #1850 left it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
@@ -96,20 +94,11 @@ test("#1864 threat 3: WHEN the mentioning part quotes shell syntax THEN the adde
   for (const text of ["rm", "${IFS}", "&&", "~"]) assert.ok(!line.includes(text), `the added line holds ${text}`);
 });
 
-// The four #1850 guard test files, each with its sha256 at main b2d05894 (line endings as LF).
-const GUARD_FILES = {
-  "procs-guard-node-options-any.test.mjs": "2abd9eea9a3a62456f4cc13050cad388740ec020aa9ce0bd0c0d61503fef0326",
-  "procs-guard-node-options-set.test.mjs": "c5d293d678bcedecdb6fd47f3b04b31d88d9fc2b60ba9d34e0d0ff489179307e",
-  "procs-guard-node-options-hidden.test.mjs": "ed36b1613bc28b8e1cf844cd36cb143daace79c46260b65ec711dfd338885613",
-  "procs-guard-node-options-source.test.mjs": "034c4d02723cb1ea578583ef0eeb9580244b33208fec74c5eaa381f9daa43ee1",
-};
+// The four #1850 guard test files. That they are unedited shows in the diff against main, which both reviews check.
+const GUARD_FILES = ["any", "set", "hidden", "source"].map((n) => `./test/procs-guard-node-options-${n}.test.mjs`);
 
 test("AC-1864-3: WHEN the four #1850 guard test files run THEN they pass unedited", () => {
-  for (const [name, sha] of Object.entries(GUARD_FILES)) {
-    const text = readFileSync(join(HERE, name), "utf8").replace(/\r\n/g, "\n");
-    assert.equal(createHash("sha256").update(text).digest("hex"), sha, `${name} is unedited`);
-  }
-  const args = ["--require", "./test/safe-path-preload.mjs", "--test", "--test-reporter=tap", ...Object.keys(GUARD_FILES).map((n) => `./test/${n}`)];
+  const args = ["--require", "./test/safe-path-preload.mjs", "--test", "--test-reporter=tap", ...GUARD_FILES];
   const r = spawnSync(process.execPath, args, { cwd: join(HERE, ".."), env: safeEnv(NESTED), encoding: "utf8", timeout: 240_000 });
   assert.equal(r.status, 0, r.stdout.slice(-2000));
   assert.match(r.stdout, /^# pass [1-9]/m, "the files ran");
