@@ -98,10 +98,16 @@ test("AC-430-2: WHEN a COPIES target has no linguist-generated line THEN a kit t
 // out of pr-size.mjs. A mark may go in ahead of the pull request that adds its copy (#1873) only with an entry here:
 // the path, then the issue that adds the copy and why. Empty: every marked script path on main is a COPIES target.
 const NOT_COPIES = new Map();
+const SCRIPT_DIRS = /^(?:cli\/src|\.agents\/skills\/[^/]+\/scripts)\//;
 
-/** The script paths `attributes` marks `linguist-generated` that no COPIES entry writes and `allowed` doesn't list. */
-async function orphans() {
-  return [];
+/** The script paths `attributes` marks `linguist-generated` that no COPIES entry writes and `allowed` doesn't list.
+ * It asks git about each path a line names, so a mark with no file yet counts, and each tracked file, for a pattern. */
+async function orphans(attributes, allowed = NOT_COPIES) {
+  const named = attributes.split(/\r?\n/).map((line) => line.trim().split(/\s+/)[0]);
+  const tracked = git(REPO, "ls-files", "-z", "cli/src", ".agents/skills").split("\0");
+  const paths = [...new Set([...named, ...tracked])].filter((path) => SCRIPT_DIRS.test(path));
+  const set = await marked(attributes, paths);
+  return paths.filter((path) => set.has(path) && !TARGETS.includes(path) && !allowed.has(path));
 }
 
 test("AC-1875-2: WHEN copies-generated.test.mjs runs on main THEN every marked script path is a COPIES target or a listed exception", async () => {
