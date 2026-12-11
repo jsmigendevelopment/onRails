@@ -4,7 +4,7 @@
 // fake gh answers the REST reads, so no test calls GitHub.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync } from "node:fs";
+import { cpSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "./child.mjs";
 import { copyGitHubTrust, fakeGh, put, tmp, unixOnly } from "./helpers.mjs";
@@ -232,6 +232,14 @@ test("#1892: --coordination <n> names the issue where the profile doesn't, and w
   assert.equal(unset.status, 0, unset.stdout + unset.stderr);
   assert.match(unset.stdout, /    \| merge-hold: no coordination issue is set \(\[lanes\] coordination_issue in docs\/profile\.toml, or --coordination <n>\), so no hold was read\./);
   assert.doesNotMatch(unset.calls, /issues\/1228/);
+});
+
+test("AC-1900-1: WHEN missing-records.mjs <n> --after-gate runs on this repo with no --coordination flag THEN its hold check reads #1228", unixOnly, () => {
+  const r = afterGate(api([HOLD]), { profile: readFileSync(join(REPO, "docs", "profile.toml"), "utf8") });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.ok(r.stdout.includes(`    | merge-hold: comments on coordination issue #1228, since #40 opened (${OPENED}).`), r.stdout);
+  assert.match(r.stdout, /HOLD: comment 7001 from acme/);
+  assert.match(r.calls, /repos\/acme\/app\/issues\/1228\/comments/);
 });
 
 test("#1892: --coordination without --after-gate, or with a value that isn't a number, is a usage error and reads nothing", unixOnly, () => {

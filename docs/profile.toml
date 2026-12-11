@@ -7,3 +7,7 @@ repository = "jsmigendevelopment/onRails"
 
 [research]
 location = "private" # "repo" is the default. Library settings belong in your personal profile.
+
+# #1900: the hold check (merge-hold.mjs) and the wait check (waits.mjs) read this issue without a --coordination flag.
+[lanes]
+coordination_issue = 1228      # the issue where coordinator lanes post `Waiting ·` records. Unset: no wait check
