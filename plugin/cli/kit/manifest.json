@@ -1,7 +1,7 @@
 {
   "kitVersion": "0.8.2",
   "core": {
-    "AGENTS.md": "18ddabb390291f7eaa095b1cd323cec512a3c79ed8f73ff7b047f147b0eef5dc",
+    "AGENTS.md": "466404ff460f2a2b24c5726150bf9b729d00894c67d0924030aea0eeb78fbd20",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
     ".agents/skills/a11y/SKILL.md": "99848caa0e7b3b9d12078cd9224592a451e5de29ad8843082a355e106e8e06fb",
     ".agents/skills/afk/SKILL.md": "0214907475e200e1bb36ab14ef631589761e64784e63c941f72f95aba2d104a0",
@@ -594,7 +594,7 @@
     ".claude/settings.json": "c5506f595e7bb6a568baf0bb9c9c2bd91f7459d39372c9487e3ddb9ae6a8dc79",
     ".claude/hooks/notify.mjs": "60b216f5cf76bdf7857bfa8019d9fe6c86cd6c1ccc05715d538fe496b235d720",
     ".claude/hooks/session-start.mjs": "667c39de6ace69fde442bf524bf0aedc34d1d4bd4afd1a78cbcf2d47b53c3ffc",
-    ".codex/config.toml": "040ae521b825d16b020472587c903c920fbe9f3c156cb1b370ee477ec48cd9cd",
+    ".codex/config.toml": "fb34df3fc196ff7ba6dec5bd6c686b4712bf16ee16ededfbe16a4366ea67d8c7",
     ".codex/hooks.json": "7ee6c7e5314b982bc7d693fbb1a9fbbc0fe329f63efa27003010956969edb014",
     ".codex/rules/git-safety.rules": "fb45121fbcc1bb6cfec12a1fe26bc8d46bee87606c59eec5848f35a1f3689d33",
     ".github/ISSUE_TEMPLATE/slice.md": "91c342577d1443792b25c0749c2e6142aa082b008badc58c02d48a083f0e5bc3"

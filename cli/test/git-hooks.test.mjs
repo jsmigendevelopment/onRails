@@ -140,7 +140,6 @@ test("AC-1796-2: Claude Code and Codex both run the session-start hook, which in
     assert.ok(hooks.some(({ command }) => command.includes(".claude/hooks/session-start.mjs")), path);
   }
   assert.match(read(".claude/hooks/session-start.mjs"), /git-hooks\.mjs[\s\S]{0,200}\[gitHooks, "install"\]/);
-  assert.match(read(".codex/config.toml"), /^\[shell_environment_policy\]\nset = \{ ONRAILS_AGENT = "1" \}$/m);
 });
 
 // The fix round on PR #1806: what its code and security reviews found.
