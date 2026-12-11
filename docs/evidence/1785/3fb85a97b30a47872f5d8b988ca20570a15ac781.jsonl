@@ -1,0 +1,4 @@
+{"v":1,"issue":1785,"command":"node scripts/sync-skills.mjs --check","exit_code":0,"seconds":0.072,"sha":"3fb85a97b30a47872f5d8b988ca20570a15ac781","artifacts":{},"at":"2026-12-11T12:39:39.435Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1785,"command":"npm --prefix cli run bundle:check","exit_code":0,"seconds":0.23,"sha":"3fb85a97b30a47872f5d8b988ca20570a15ac781","artifacts":{},"at":"2026-12-11T12:39:39.789Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1785,"command":"npm --prefix cli run versions:check","exit_code":0,"seconds":0.158,"sha":"3fb85a97b30a47872f5d8b988ca20570a15ac781","artifacts":{},"at":"2026-12-11T12:39:40.081Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1785,"command":"npm --prefix cli run readme:check","exit_code":0,"seconds":0.185,"sha":"3fb85a97b30a47872f5d8b988ca20570a15ac781","artifacts":{},"at":"2026-12-11T12:39:40.397Z","tool":"evidence.mjs 1"}
