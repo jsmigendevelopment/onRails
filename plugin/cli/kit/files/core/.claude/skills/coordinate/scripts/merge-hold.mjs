@@ -7,11 +7,15 @@
 // this one's hold, and hold shapes that were missed):
 // - A trusted comment holds the pull request when a hold word is anywhere in it and its number is anywhere in it as its
 //   own digits (`#40`, `PR 40`, `PR40`, `PR-40`, `PR#40`, `/pull/40`, `/pulls/40`, `/issues/40`, a bare 40), read after
-//   NFKC (fullwidth digits and `＃` become ASCII) with zero-width characters dropped. Digits it can't read as ASCII
-//   count as the number: fail-closed. A comment that holds is a hold, whatever its first line says.
+//   NFKC (fullwidth digits and `＃` become ASCII) with zero-width and format characters dropped. Digits it can't read as
+//   ASCII count as the number: fail-closed. A comment that holds is a hold, whatever its first line says.
+// - Hold words are matched on the comment as GitHub shows it (#1904): Cyrillic and Greek look-alike letters folded to
+//   Latin, every apostrophe as `'`, the emphasis marks `*`, `_` and `~` and code-span backticks dropped, each whitespace
+//   run one space.
 // - A hold ends only when a later trusted, unedited comment's first line is exactly `PR #<pr>: the hold is lifted (<id>).`
-//   (letter case aside; the period and trailing spaces are optional), <id> a hold still standing on this pull request.
-//   Nothing else on the line, so no other number can sneak in. It ends only this pull request's part of that hold.
+//   (letter case aside; the period and trailing spaces are optional), <id> a hold still standing on this pull request
+//   and not edited after the lift was posted. The line is read raw, never folded, so no other number can sneak in.
+//   It ends only this pull request's part of that hold.
 // A hold stands until it is lifted, even when the gate's `Checks: pass` came after it: on #1886 the hold came two
 // minutes before the gate's comment. Trusted is the author alone (trust.mjs's list and the repo owner, read from REST's
 // `user.login`); a lift must also be unedited, the one thing REST can prove about its text. Any other author's comment
@@ -27,8 +31,25 @@ const USAGE = "usage: merge-hold.mjs <pr> --repo <owner>/<name> [--coordination 
 const NUMBER = /^[1-9]\d{0,9}$/;
 const REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.\.?$)[A-Za-z0-9._][A-Za-z0-9._-]*$/;
 const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
-// "It doesn't hold the merge" asks for nothing.
-const HOLD = /(?<!(?:n['’]t|not|never) )\bhold (?:its|the) merge\b|\bplease hold\b|\bdon['’]t merge\b|\bdo not merge\b/i;
+// Hold words, matched on holdText's form. "It doesn't hold the merge" and "never hold off merging" ask for nothing.
+const NOT = "(?<!(?:n't|not|never) )";
+const HOLD = new RegExp([
+  `${NOT}\\bhold (?:its|the) merge\\b`,
+  `${NOT}\\bhold off (?:on )?(?:its |the )?merg(?:e|ing)\\b`,
+  "\\bplease hold\\b",
+  "\\bdon'?t merge\\b",
+  "\\bdo not merge\\b",
+].join("|"), "i");
+// Cyrillic and Greek letters that look like the Latin letters of the hold words, by the letter each folds to. A fixed
+// table, not a confusables dependency: a hold only needs its own few words read.
+const LOOKALIKE = new Map(Object.entries({
+  a: [0x430, 0x3b1], A: [0x410, 0x391], d: [0x501], e: [0x435], E: [0x415, 0x395], h: [0x4bb], H: [0x41d, 0x397],
+  i: [0x456, 0x3b9], I: [0x406, 0x399], l: [0x4cf, 0x4c0], M: [0x41c, 0x39c], N: [0x39d], o: [0x43e, 0x3bf],
+  O: [0x41e, 0x39f], p: [0x440, 0x3c1], P: [0x420, 0x3a1], s: [0x455], S: [0x405], T: [0x422, 0x3a4],
+  // Apostrophes NFKC leaves as they are: right and left single quotes, modifier letters prime, apostrophe and turned
+  // comma, and the prime. NFKC already makes the fullwidth one ASCII.
+  "'": [0x2019, 0x2018, 0x2bc, 0x2b9, 0x2bb, 0x2032],
+}).flatMap(([latin, codes]) => codes.map((code) => [String.fromCodePoint(code), latin])));
 // Words that say a hold ends: a first line with them that isn't the lift form gets a note, so a person sees why.
 const ENDS = /\bhold ends\b|\bhold (?:is )?lifted\b/i;
 // The one first line that lifts: `PR #<pr>: the hold is lifted (<hold comment id>).` ASCII digits only.
@@ -36,8 +57,16 @@ const LIFT = /^PR #([0-9]+): the hold is lifted \(([0-9]+)\)\.?[ \t]*$/i;
 // A decimal digit outside 0-9 that NFKC leaves as it is (Arabic-Indic, Devanagari...): its number can't be read here.
 const OTHER_DIGIT = /(?![0-9])\p{Nd}/u;
 
-/** A comment as the hold rule reads it: NFKC (fullwidth to ASCII), without format characters such as zero-width spaces. */
-const readable = (body) => body.normalize("NFKC").replace(/\p{Cf}/gu, "");
+/** A comment as the hold rule reads it: NFKC (fullwidth to ASCII), without zero-width, format or ignorable characters. */
+const readable = (body) => body.normalize("NFKC").replace(/[\p{Cf}\p{DI}]/gu, "");
+/**
+ * A comment as hold words are matched on it: `readable`, look-alikes and apostrophes folded, no emphasis marks or code
+ * span backticks (so "do `not` merge" and "don`t merge" read as GitHub shows them), each whitespace run one space.
+ */
+const holdText = (body) => readable(body)
+  .replace(/[^\x20-\x7e]/gu, (c) => LOOKALIKE.get(c) ?? c)
+  .replace(/[*_~`]/g, "")
+  .replace(/[\s\p{Cc}]+/gu, " ");
 /** Whether `text` names `pr` in any form: its number as its own digits, or digits that can't be read. */
 const mentions = (text, pr) => new RegExp(`(?<![0-9])${pr}(?![0-9])`).test(text) || OTHER_DIGIT.test(text);
 /** The exact first line that ends hold `id` on `pr`. */
@@ -119,12 +148,15 @@ function holds(list, { pr }, trust, after) {
     const text = readable(body);
     const lift = liftOf(first, pr, standing);
     const who = `comment ${c.id} from ${loginOf(c)}`;
-    if (HOLD.test(text) && mentions(text, pr)) {
+    if (HOLD.test(holdText(body)) && mentions(text, pr)) {
       standing.push(c);
       lines.push(`HOLD: ${who}: ${first}`);
       if (lift) lines.push(`- ${who} says a hold ends, but it also holds #${pr}: it counts as a hold.`);
     } else if (lift?.hold && c.updated_at !== c.created_at) {
       lines.push(`- ${who} would end the hold in comment ${lift.hold.id} on #${pr}, but it was edited, and REST can't show who edited it: not counted. Post the lift again.`);
+    } else if (lift?.hold && !(Date.parse(lift.hold.updated_at) <= Date.parse(c.created_at))) {
+      // The hold as it reads now is newer than the lift, so no lift has read it. A time it can't read counts as newer.
+      lines.push(`- ${who} would end the hold in comment ${lift.hold.id} on #${pr}, but that hold was edited after it (updated_at ${lift.hold.updated_at ?? "missing"}): not counted. Post the lift again.`);
     } else if (lift?.hold) {
       standing = standing.filter((h) => h !== lift.hold);
       lines.push(`lifted: ${who} ends the hold in comment ${lift.hold.id} on #${pr}.`);

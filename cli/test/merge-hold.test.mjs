@@ -278,6 +278,7 @@ test("AC-1904-1: WHEN a trusted hold on PR n is split by line breaks or repeated
     holds40("please hold *its* merge", "PR #40: please hold *its* merge."),
     holds40("emphasis inside a word: h*o*ld its merge", "PR #40: we need to h*o*ld its merge."),
     holds40("emphasis and a line break: do **not**\\nmerge", "PR #40: do **not**\nmerge yet."),
+    holds40("a code span: do `not` merge", "PR #40: do `not` merge yet."),
     ["a lift whose body says Actually, do **not** merge yet.", [HOLD, liftThenHold], 1, (out) => {
       assert.doesNotMatch(out, /lifted: comment 7010/);
       assert.match(out, /#40 is held by comment 7001, comment 7010\./);
@@ -327,6 +328,12 @@ test("AC-1904-3: WHEN a trusted comment says dont merge, uses U+02BC or U+2019 i
     holds40("dont merge", "PR #40: dont merge yet."),
     holds40("U+02BC in don't", "PR #40: don\u02bct merge yet."),
     holds40("U+2019 in don't", "PR #40: don\u2019t merge yet."),
+    holds40("U+2018 in don't", "PR #40: don\u2018t merge yet."),
+    holds40("U+02B9 in don't", "PR #40: don\u02b9t merge yet."),
+    holds40("U+02BB in don't", "PR #40: don\u02bbt merge yet."),
+    holds40("U+2032 in don't", "PR #40: don\u2032t merge yet."),
+    holds40("U+FF07 in don't", "PR #40: don\uff07t merge yet."),
+    holds40("a backtick in don't", "PR #40: don`t merge yet."),
     holds40("hold off merging", "PR #40: hold off merging until the docs land."),
     holds40("Hold off on merging", "PR #40: Hold off on merging until the docs land."),
     holds40("hold off the merge", "PR #40: hold off the merge."),
@@ -367,5 +374,14 @@ test("#1904: hold words are folded, lifts are not: a lift line with a look-alike
     stillHeld("a line break inside", "PR #40: the hold\nis lifted (7001)."),
     stillHeld("emphasis inside", "PR #40: the *hold* is lifted (7001)."),
     stillHeld("NBSP inside", "PR #40: the hold\u00a0is lifted (7001)."),
+  ]);
+});
+
+test("#1904: a negated hold word, split, emphasised or with another apostrophe, still holds nothing", unixOnly, async (t) => {
+  const free = (name, body) => [name, [comment(7041, "acme", "2026-12-11T18:40:00Z", body)], 0, (out) => assert.match(out, /No hold on #40's merge\./)];
+  await cases(t, [
+    free("doesn't LF hold the merge", "PR #40: the probe is optional. It doesn't\nhold the merge."),
+    free("doesn't **hold** the merge, U+2019", "PR #40: the probe is optional. It doesn\u2019t **hold** the merge."),
+    free("never hold off merging", "PR #40: never hold off merging for a probe."),
   ]);
 });
