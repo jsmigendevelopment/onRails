@@ -182,7 +182,7 @@ test("threat 5: an edited streak, a stale one and another caller's each restart 
   const data = JSON.parse(readFileSync(file, "utf8"));
   writeFileSync(file, JSON.stringify({ ...data, entries: data.entries.map((e) => ({ ...e, since: e.since - 60 * MIN })) }), { mode: 0o600 });
   assert.equal((await quiet(edited, calm, "--minutes", "10", "--max", "300")).code, 2, "an edited streak starts over");
-  // Stale: its last check is older than --max plus a minute.
+  // Stale: its last check is older than the fixed gap, a poll plus a minute (#1870).
   const stale = await half();
   stale.advance((300 + 61) * 1000);
   assert.equal((await quiet(stale, calm, "--minutes", "10", "--max", "300")).code, 2, "a stale streak starts over");
