@@ -5,7 +5,7 @@ description: Use for a look back at a thread, run, time window or project ("retr
 
 # /retro: an after-action review
 
-A short look back at one scope, so the next run goes better. Run it any time. `/back` and `/afk` call it with their scope. **Read the record, not memory.** Code gathers the numbers. You judge them.
+A short look back at one scope, so the next run goes better. Run it any time. `/back`, `/afk` and the loop's sweep (when one is due) call it with their scope. **Read the record, not memory.** Code gathers the numbers. You judge them.
 
 **On Full automation, ask nothing here:** every step that asks has its own On Full branch. Take it, mark the pick "AI pick, not reviewed", add it to the next batched ℹ️ FYI, and go on.
 
@@ -64,7 +64,8 @@ A finding goes where it belongs (`belongs: project | kit | tool`, #323, #338). W
 
 ## Callers
 
-- `/back` calls it with the run's scope after a night away or 5 or more issues since the last retro, and `/afk` at the hard stop. A timed layer (#829) calls it with `--since 1h` or `4h`.
+- `/back` calls it every time with the run's scope, `--since` the last retro (`retro-due.mjs since`), and `/afk` at the hard stop. A timed layer (#829) calls it with `--since 1h` or `4h`.
+- The loop's sweep (`coordinate` step 10) starts it in a background sub-agent when `scripts/retro-due.mjs sweep` prints `due --since <time>`: the last retro on main is over 24 hours old, or 5 or more pull requests merged since. It starts none while a retro pull request is open, one is in flight, or today's retro is on main.
 - `/back` uses step 7. `/afk` lands its records after `/retro` returns.
 - For a timed `/retro --since <window>` with findings, the caller lands the records after `/retro` returns. Use the landing, verification and squash-merge instructions in step 7.
 - Any other caller that gets records from `/retro` lands them after it returns, with the same landing, verification and squash-merge. `/back` and `/afk` land once, as above.
