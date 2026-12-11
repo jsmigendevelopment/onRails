@@ -1,10 +1,10 @@
 {
   "v": 1,
   "kind": "job",
-  "at": "2026-12-11T09:40:06.736Z",
+  "at": "2026-12-11T09:44:49.959Z",
   "issue": 1864,
   "pr": 1865,
-  "sha": "19e4c7f59632767003b575d6e66d6fe9af1de846",
+  "sha": "6a4a85e8f8efdf7d83ee7dfaa9d9bd0c96f50ec9",
   "job": "build",
   "tool": "claude-code",
   "model": "unknown",
