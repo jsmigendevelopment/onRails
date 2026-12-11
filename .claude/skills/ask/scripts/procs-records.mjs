@@ -103,13 +103,16 @@ export function age(ms) {
 
 // The shell reader of the PreToolUse guard (#842): the words of a Bash command and its command words, found the way a shell
 // finds them, so the classifier in procs-stop.mjs never mistakes an argument for a command.
-/** The shell words of text, as { words, op } segments: op is what ended the segment ("&" means it was backgrounded). */
+/**
+ * The shell words of text, as { words, op } segments: op is what ended the segment ("&" means it was backgrounded). A segment that
+ * opens a heredoc also has heredoc: true.
+ */
 export function segments(text) {
   const out = [];
   // What the word being read needs, kept as it grows: reading it back with a regex on `cur` would flatten the string
   // each time, and one long word (`x<<x<<x<<...`) would take quadratic time (#844): lead is its first character, digits
   // whether it is all digits so far (a file descriptor such as the 2 of `2>`), last its last character.
-  let words = [], cur = "", size = 0, lead = "", digits = true, last = "", has = false, heredocs = [], waiting = null;
+  let words = [], cur = "", size = 0, lead = "", digits = true, last = "", has = false, heredocs = [], waiting = null, here = false;
   const add = (s) => {
     if (s) {
       if (!size) lead = s[0];
@@ -127,10 +130,15 @@ export function segments(text) {
     cur = "";
     [size, lead, digits, last, has] = [0, "", true, "", false];
     if (waiting) { heredocs.push({ mark: word, strip: waiting.strip }); waiting = null; } else if (open && !word.includes("<<<")) {
+      here = true;
       if (open[2]) heredocs.push({ mark: open[2], strip: open[1] === "-" }); else waiting = { strip: open[1] === "-" };
     } else words.push(word);
   };
-  const end = (op) => { push(); out.push({ words, op }); words = []; };
+  const end = (op) => {
+    push();
+    out.push(here ? { words, op, heredoc: true } : { words, op });
+    [words, here] = [[], false];
+  };
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (c === "\\") {
@@ -194,14 +202,56 @@ function dropRedirects(words) {
 }
 
 export const isFlag = (w) => w?.startsWith("-");
-const isAssign = (w) => /^[A-Za-z_]\w*=/.test(w ?? "");
+// NAME+=value appends, and is an assignment too (#1850).
+const isAssign = (w) => /^[A-Za-z_]\w*\+?=/.test(w ?? "");
 export const base = (w = "") => w.replace(/\\/g, "/").split("/").pop().replace(/\.(?:cmd|exe|ps1)$/i, "");
 const MAX_TIMEOUT_S = 3600;
+// timeout's flags that take the next word as their value: -k and -s, alone or ending a cluster (-vk 5), and --kill-after and
+// --signal, also abbreviated (--k, --si), so the duration after them is found (#1850).
+const TIMEOUT_VALUE = { test: (w) => /^-[A-Za-z]*[sk]$/.test(w) || ["kill-after", "signal"].some((n) => /^--[^=]+$/.test(w) && n.startsWith(w.slice(2))) };
 // Words that open or close a compound command, so `do vite preview` and `then pnpm dev` start at the command (#843).
 const RESERVED = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "{", "fi", "done", "esac", "}"]);
 // Wrappers that run what follows, each with the flags that take the next word as their value (`sudo -u bob`, `nice -n 5`).
 const WRAPPERS = { sudo: /^-[ughprCDRTU]$/, doas: /^-[uC]$/, nice: /^-n$/, ionice: /^-[cnpPu]$/, stdbuf: /^-[ioe]$/ };
 const seconds = (t) => parseFloat(t) * ({ s: 1, m: 60, h: 3600 }[t.slice(-1)] ?? 1);
+// env's flags that take a value (#1850): GNU -u -C -S -a, BSD -P -L -U, and the long ones, which getopt also takes abbreviated.
+const ENV_SHORT = "uCSaPLU";
+const ENV_LONG = { unset: "u", chdir: "C", "split-string": "S", argv0: "a" };
+
+// One env flag: { letter, value } for a flag that takes a value, the value set when it is joined to the flag; null for one that doesn't.
+function envFlag(word) {
+  const long = /^--([^=]+)(?:=([\s\S]*))?$/.exec(word);
+  if (long) {
+    const name = Object.keys(ENV_LONG).find((n) => n.startsWith(long[1]));
+    return name ? { letter: ENV_LONG[name], value: long[2] } : null;
+  }
+  const at = [...word.slice(1)].findIndex((c) => ENV_SHORT.includes(c));
+  return word.startsWith("--") || at < 0 ? null : { letter: word[at + 1], value: word.slice(at + 2) || undefined };
+}
+
+/**
+ * env's own words from at: its flags, their values and its NAME=value words (pushed to assign). -S splits its value into more of
+ * env's words, read the same way. Returns the words with -S's in place, where the command starts, and whether a flag took the next
+ * word as its value or -S split one: main read that value as the command, so the caller keeps main's verdict for what ends by itself.
+ */
+function envWords(all, at, assign) {
+  let misread = false;
+  while (isFlag(all[at]) || isAssign(all[at])) {
+    const x = all[at++];
+    if (isAssign(x)) { assign.push(x); continue; }
+    const flag = envFlag(x);
+    if (!flag) continue;
+    let value = flag.value;
+    if (value === undefined) { value = all[at++]; misread = true; }
+    if (flag.letter === "S" && value !== undefined) {
+      // In -S's value, `\_` separates words too.
+      const split = segments(value.replace(/\\_/g, " ")).flatMap((s) => s.words);
+      all = [...all.slice(0, at), ...dropRedirects(split), ...all.slice(at)];
+      misread = true;
+    }
+  }
+  return { all, at, misread };
+}
 
 /**
  * A command's real words: no leading VAR=value (kept as assign), no wrapper such as nohup, env, time or sudo, and no `if`, `do`, `{`. A `timeout`
@@ -212,26 +262,119 @@ const seconds = (t) => parseFloat(t) * ({ s: 1, m: 60, h: 3600 }[t.slice(-1)] ??
  * wrappers it strips: it walks the words by index, so a long run of them costs a straight pass (#843).
  */
 export function commandWords(raw) {
-  const all = dropRedirects(raw), assign = [];
-  let at = 0, timeout = false, masked = null;
+  const assign = [];
+  let all = dropRedirects(raw), at = 0, timeout = false, masked = null;
   const skipFlags = (takesValue) => { while (isFlag(all[at])) { const x = all[at++]; if (takesValue?.test(x)) at++; } };
   const mask = () => { masked ??= { argv: all.slice(at), assign: assign.slice() }; };
   while (at < all.length) {
     const w = base(all[at]);
-    if (isAssign(all[at])) assign.push(all[at++]);
+    // Main read a NAME+=value word as the command, which isn't known to end: masked keeps that verdict for one that ends by itself.
+    if (isAssign(all[at])) { if (/^\w+\+=/.test(all[at])) mask(); assign.push(all[at++]); }
     else if (RESERVED.has(all[at])) { mask(); at++; } else if (Object.hasOwn(WRAPPERS, w)) {
       mask();
       at++;
       skipFlags(WRAPPERS[w]);
     } else if (["nohup", "setsid", "exec", "time", "command", "builtin"].includes(w)) { at++; skipFlags(); } else if (w === "env") {
-      at++;
-      while (isFlag(all[at]) || isAssign(all[at])) { const x = all[at++]; if (isAssign(x)) assign.push(x); }
+      const from = { argv: all.slice(at), assign: assign.slice() }, read = envWords(all, at + 1, assign);
+      ({ all, at } = read);
+      if (read.misread) masked ??= from;
     } else if (w === "timeout") {
       at++;
-      skipFlags(/^-[sk]$/);
+      skipFlags(TIMEOUT_VALUE);
       const duration = /^\d/.test(all[at] ?? "") ? all[at++] : "";
       timeout = /^\d+(?:\.\d+)?[smh]?$/.test(duration) && seconds(duration) <= MAX_TIMEOUT_S;
     } else break;
   }
   return { words: all.slice(at), timeout, assign, masked };
+}
+
+// NODE_OPTIONS, for the guard in procs-stop.mjs (#1850). Its flags that turn node's watch mode on, for every node process started.
+const NODE_WATCH = /^(?:--watch(?:=(?!(?:false|0|no)$).*)?|--watch[-_]path(?:=.*)?)$/;
+export const UNREAD = "<unknown>";
+const DECLARE = new Set(["export", "declare", "typeset", "local", "readonly"]);
+// Builtins that set a variable they name; the value flags of read and mapfile, which are never the target.
+const SETTERS = { printf: null, read: /^-[A-Za-z]*[pdtunNi]$/, mapfile: /^-[A-Za-z]*[dnOsuCc]$/, readarray: /^-[A-Za-z]*[dnOsuCc]$/ };
+const DOLLAR = /[$`]/;
+const MENTION = /NODE_OPTIONS/gi;
+// Fix round 3's closed list: a target name the shell builds (`$n`, `NODE_OPTION{S,X}`, a glob), a part that runs text the
+// guard can't see (eval; source or . only of unseen text: unseenSource), and an indirect expansion (`${!n:=--watch}` assigns to the variable n names).
+const BUILT = /[$`{*?[]/;
+const SOURCE = new Set(["source", "."]);
+const INDIRECT = /\$\{!/;
+
+/** What sets variables in a command's words: "assign" (NAME=value alone), "declare" (export and the like), "builtin" or null. */
+export const setterOf = (rest) =>
+  rest.length === 0 ? "assign" : DECLARE.has(base(rest[0])) ? "declare" : Object.hasOwn(SETTERS, base(rest[0])) ? "builtin" : null;
+
+/**
+ * The watch flag a NODE_OPTIONS=... or NODE_OPTIONS+=... word among words carries, or null. node reads NODE_OPTIONS like its own flags,
+ * with double quotes; the name is read in any case, as Windows does. UNREAD when the value comes from an expansion, `$'...'` or a
+ * command substitution, which the guard can't read.
+ */
+export function nodeWatch(words) {
+  for (const w of words) {
+    const value = /^NODE_OPTIONS\+?=([\s\S]*)$/i.exec(w)?.[1];
+    if (value === undefined) continue;
+    // Its own old value adds no flag the command didn't already have; any other `$` or backtick is a value it can't read.
+    if (DOLLAR.test(value.replace(/\$(?:\{NODE_OPTIONS\}|NODE_OPTIONS(?!\w))/g, ""))) return UNREAD;
+    const flag = value.replace(/["\\]/g, "").split(/\s+/).find((f) => NODE_WATCH.test(f));
+    if (flag) return flag;
+  }
+  return null;
+}
+
+const mentions = (words) => words.reduce((n, w) => n + (w.match(MENTION)?.length ?? 0), 0);
+
+/**
+ * Whether a setter names the variable it sets through `$`, a backtick, a brace or a glob, so the guard can't know it isn't
+ * NODE_OPTIONS: `export $n=...`, `export NODE_OPTION{S,X}=...`, `printf -v "$n"`, `read $n`. A name reference (`declare -n`) names
+ * its target through its value, or through the first assignment after it, so it counts too.
+ */
+function builtTarget(rest, setter) {
+  const tool = base(rest[0]), args = rest.slice(1);
+  if (setter === "declare") {
+    if (tool !== "export" && args.some((w) => /^-[A-Za-z]*n/.test(w))) return true;
+    return args.some((w) => !isFlag(w) && BUILT.test(w.replace(/\+?=[\s\S]*$/, "")));
+  }
+  if (tool === "printf") {
+    const at = args.findIndex((w) => w.startsWith("-v"));
+    return at >= 0 && BUILT.test(args[at] === "-v" ? args[at + 1] ?? "" : args[at]);
+  }
+  for (let i = 0; i < args.length; i++) {
+    if (!isFlag(args[i])) { if (BUILT.test(args[i])) return true; } else if (SETTERS[tool].test(args[i])) i++;
+  }
+  return false;
+}
+
+/**
+ * Whether a part sources text the guard can't see (the CTO's ruling on PR 1853's regression fix): a process substitution `<(...)`,
+ * /dev/stdin or /dev/fd/*, a here-string or heredoc, or a path built with `$` or a backtick. A plain file path keeps main's verdict,
+ * so the sentry add-on's deploy line (`set -a; . ./<its vars file>; set +a; pnpm deploy:test`) is not blocked.
+ */
+function unseenSource({ raw, words: rest, op, heredoc }) {
+  if (!SOURCE.has(base(rest[0]))) return false;
+  const path = rest[1] === "--" ? rest[2] : rest[1];
+  if (path === undefined || (op === "(" && /<$/.test(raw.at(-1)))) return true;
+  return heredoc === true || raw.some((w) => w.includes("<<<")) || /^\/dev\/(?:stdin$|fd\/)/.test(path) || DOLLAR.test(path);
+}
+
+/**
+ * The CTO's rule on PR 1853 (#1850): the index of the first part of text after which NODE_OPTIONS may hold a value the guard can't
+ * read, or Infinity. That is a part that names NODE_OPTIONS anywhere (quoted, in an eval string, as a loop variable, an expansion
+ * or an export with no value) other than in a plain NODE_OPTIONS= or += word it reads in full with no watch flag, a setter that
+ * names its target through `$`, a brace or a glob, an eval part, a source or . part of text it can't see, or a `${!...}` expansion. A mention or `${!` outside
+ * every part's words (a comment, a heredoc) counts from the first part.
+ */
+export function unreadFrom(text, parts) {
+  let seen = 0;
+  for (const [i, part] of parts.entries()) {
+    const { raw, words: rest, assign } = part;
+    const setter = setterOf(rest), all = mentions(raw);
+    const named = setter === "declare" ? [...assign, ...rest.slice(1)] : assign;
+    const plain = mentions(named.filter((w) => /^NODE_OPTIONS\+?=/i.test(w) && nodeWatch([w]) === null));
+    if (all > plain || base(rest[0]) === "eval" || unseenSource(part) || raw.some((w) => INDIRECT.test(w))) return i;
+    if ((setter === "declare" || setter === "builtin") && builtTarget(rest, setter)) return i;
+    seen += all;
+  }
+  return mentions([text]) > seen || INDIRECT.test(text) ? 0 : Infinity;
 }

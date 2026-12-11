@@ -5,7 +5,7 @@
 // The master copy is scripts/procs-stop.mjs in the kit; sync-skills.mjs copies it next to procs.mjs.
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { base, commandWords, findAgent, isFlag, sameStart, segments } from "./procs-records.mjs";
+import { base, commandWords, findAgent, isFlag, nodeWatch, sameStart, segments, setterOf, UNREAD, unreadFrom } from "./procs-records.mjs";
 import { update } from "./procs-store.mjs";
 
 export const GRACE_S = 5;
@@ -133,7 +133,8 @@ const ONE_SHOT = /^(?:deploy|publish|release|upload|rollback|promote|build|check
 const SHORT_SCRIPT = /^(?:test|build|check|lint|typecheck|type-check|format|fmt|ci|knip|dupes|icons|e2e|lhci|bundle|sync|generate|migrate|seed|clean|prepare|prepack|install|i|add|remove|rm|update|up|upgrade|audit|outdated|why|list|ls|pack|version|deploy|new)(?::\S+)?$/;
 const PM = new Set(["pnpm", "npm", "yarn", "bun", "deno"]);
 const VALUE_FLAGS = new Set(["--filter", "-F", "--dir", "-C", "--prefix", "--workspace", "--cwd", "-p", "--package", "-c"]);
-const LONG_FLAG = /^(?:--watch(?:All)?(?:=(?!(?:false|0|no)$).*)?|--hot|--serve(?:=.*)?|--ui)$/;
+// node's --watch-path turns watch mode on by itself, and node takes `_` for `-` in its flags (#1850).
+const LONG_FLAG = /^(?:--watch(?:All)?(?:=(?!(?:false|0|no)$).*)?|--watch[-_]path(?:=.*)?|--hot|--serve(?:=.*)?|--ui)$/;
 // -w is watch for these tools; for jest it is --maxWorkers and for prettier --write.
 const W_TOOLS = new Set(["tsc", "vitest", "rollup", "webpack", "tailwindcss"]);
 const FLAG_TOOLS = new Set(["tsc", "tsx", "node", "ts-node", "bun", "deno", "vitest", "jest", "tailwindcss", "sass", "rollup", "esbuild", "webpack", "parcel", "playwright"]);
@@ -182,6 +183,8 @@ export function classify(words, depth = 0, own = {}) {
     if (c >= 0 && rest[c + 1] !== undefined) return worst(commands(rest[c + 1], depth + 1, kit).map((s) => (s.timeout ? { kind: "short" } : s.found)));
   }
   if (tool === "node" && ownProcs(rest, kit, own.relative)) return { kind: "short", name: "procs" };
+  const run = tool === "node" ? nodeRun(rest) : null;
+  if (run !== null) return worst([packageScript(run, depth, kit), serverOrWatcher(tool, rest) ?? { kind: "short" }]);
   // A package manager can run its command from another folder (-C, --prefix), so a relative path after it is never the kit's.
   if (PM.has(tool)) return packageManager(tool, rest, depth, { kit });
   if (["npx", "pnpx", "bunx"].includes(tool)) return classify(afterFlags(rest), depth, { kit });
@@ -197,6 +200,23 @@ const ownProcs = (rest, kit, relative) => {
   const at = rest[0] === "--no-warnings" ? 1 : 0;
   return rest.length > at && kit(rest[at], relative === true);
 };
+
+// The script `node --run <script>` runs from package.json, or null when node runs a file (#1850). Only node's own flags count: the
+// scan stops at the script node runs. A word right after a flag may be that flag's value (--env-file <file>), so it doesn't stop there.
+function nodeRun(rest) {
+  for (let i = 0; i < rest.length && rest[i] !== "--"; i++) {
+    const run = /^--run(?:=([\s\S]*))?$/.exec(rest[i]);
+    if (run) return run[1] ?? rest[i + 1] ?? "";
+    if (!isFlag(rest[i]) && !(isFlag(rest[i - 1]) && !rest[i - 1].includes("="))) return null;
+  }
+  return null;
+}
+
+// `node --run <script>` judged as `npm run <script>` judges it, by the script's name.
+function packageScript(script, depth, kit) {
+  const found = packageManager("node", ["run", script], depth, { kit });
+  return found.kind === "short" ? found : { ...found, name: `node --run ${script}` };
+}
 
 // Only the `dev` subcommand (or `pages dev`) serves: `dev` as a value (`deploy --env dev`, `versions upload --tag dev`) does not.
 const WRANGLER_VALUE_FLAGS = new Set(["-c", "--config", "-e", "--env", "--cwd"]);
@@ -297,18 +317,27 @@ const worst = (all) => all.reduce((a, b) => (RANK[b.kind] > RANK[a.kind] ? b : a
  * they stay unknown, and argv is the command as it stood at the first stripped word (#843, review of PR 850).
  */
 export function commands(text, depth = 0, kit = NOT_KIT) {
-  return segments(text).map(({ words, op }, i) => {
-    const { words: rest, timeout, assign, masked } = commandWords(words);
+  const parts = segments(text).map(({ words, op, heredoc }) => ({ raw: words, op, heredoc, ...commandWords(words) }));
+  const from = unreadFrom(text, parts);
+  let exported = null;
+  return parts.map(({ raw, op, words: rest, timeout, assign, masked }, i) => {
     // A relative path is read from the folder the command starts in, so it can name the kit's script only where nothing ran
     // before it that could have moved: no cd or other command first, no wrapper such as env --chdir, and no shell inside (#1848).
-    const relative = depth === 0 && i === 0 && rest.length > 0 && words.find((w) => !ASSIGN.test(w)) === rest[0];
-    const found = classify(rest, depth, { kit, relative });
+    const relative = depth === 0 && i === 0 && rest.length > 0 && raw.find((w) => !ASSIGN.test(w)) === rest[0];
+    // NODE_OPTIONS with a watch flag keeps every node process the command starts running (#1850). Set on its own or by export, it
+    // holds for every later part of the text. So does a value the guard can't read (unreadFrom: every part after `from`).
+    const setter = setterOf(rest);
+    const watch = nodeWatch(setter ? [...assign, ...rest.slice(1)] : assign);
+    if (watch && setter) exported = watch;
+    const on = setter ? null : watch ?? exported ?? (i > from ? UNREAD : null);
+    const found = on ? { kind: "long", name: `NODE_OPTIONS=${on} ${base(rest[0])}` } : classify(rest, depth, { kit, relative });
     if (masked && found.kind === "short") return { found: { kind: "unknown", name: base(masked.argv[0]) }, argv: masked.argv, assign: masked.assign, op, timeout };
     return { found, argv: rest, assign, op, timeout };
   });
 }
 
-const ASSIGN = /^[A-Za-z_]\w*=/;
+const ASSIGN = /^[A-Za-z_]\w*\+?=/;
+
 const SCRIPT_RUNNERS = new Set(["node", "bun", "deno", "tsx", "ts-node"]);
 
 /**
