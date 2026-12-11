@@ -99,6 +99,40 @@ test("#1892: a lift counts only in the first line, so a condition further down d
   assert.doesNotMatch(r.stdout, /lifted: comment 7009/);
 });
 
+test("#1892: a lift whose first line also names another pull request leaves #40 held, as a desk status line does", unixOnly, () => {
+  for (const line of ["merged PR #41 now that the hold is lifted. Next: PR #40.", "PR #41: the hold is lifted; #40 stays as it is."]) {
+    const r = afterGate(api([HOLD, comment(7010, "acme", "2026-12-11T19:00:00Z", line)]));
+    assert.equal(r.status, 1, `${line}: ${r.stdout}${r.stderr}`);
+    assert.doesNotMatch(r.stdout, /lifted: comment 7010/, line);
+    assert.ok(r.stdout.includes("    | - comment 7010 from acme says a hold ends, but its first line also names #41: not counted for #40."), r.stdout);
+  }
+});
+
+test("#1892: a lift ends #40's hold when its first line names only #40, or cites the hold's comment id", unixOnly, () => {
+  const only = afterGate(api([HOLD, comment(7011, "acme", "2026-12-11T19:00:00Z", "#40: hold ends.")]));
+  assert.equal(only.status, 0, only.stdout + only.stderr);
+  assert.ok(only.stdout.includes("    | lifted: comment 7011 from acme ends the hold on #40."), only.stdout);
+  const cited = afterGate(api([HOLD, comment(7012, "acme", "2026-12-11T19:00:00Z", "PR #40 (#39): the hold is lifted (7001).")]));
+  assert.equal(cited.status, 0, cited.stdout + cited.stderr);
+  assert.ok(cited.stdout.includes("    | lifted: comment 7012 from acme ends the hold in comment 7001 on #40."), cited.stdout);
+});
+
+test("#1892: a lift that cites one hold's comment id ends only that hold", unixOnly, () => {
+  const second = comment(7013, "acme", "2026-12-11T18:40:00Z", "PR #40: don't merge until the docs land.");
+  const r = afterGate(api([HOLD, second, comment(7014, "acme", "2026-12-11T19:00:00Z", "The hold is lifted: 7001.")]));
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.ok(r.stdout.includes("    | lifted: comment 7014 from acme ends the hold in comment 7001 on #40."), r.stdout);
+  assert.match(r.stdout, /#40 is held by comment 7013\./);
+});
+
+test("#1892: \"do not merge\" holds the merge, in any case", unixOnly, () => {
+  for (const line of ["PR #40: do not merge yet.", "PR #40: Do not merge yet.", "PR #40: DO NOT MERGE."]) {
+    const r = afterGate(api([comment(7015, "acme", "2026-12-11T18:40:00Z", line)]));
+    assert.equal(r.status, 1, `${line}: ${r.stdout}${r.stderr}`);
+    assert.ok(r.stdout.includes(`    | HOLD: comment 7015 from acme: ${line}`), r.stdout);
+  }
+});
+
 test("#1892: a comment from before the pull request opened, a lift that was edited, or a hold on another number doesn't count the wrong way", unixOnly, () => {
   const older = comment(7004, "acme", "2026-12-11T16:59:59Z", "PR #40: please hold its merge.", "2026-12-11T18:05:00Z");
   const other = comment(7005, "acme", "2026-12-11T18:10:00Z", "PR #400: don't merge.");
