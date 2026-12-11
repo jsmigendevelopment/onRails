@@ -53,11 +53,12 @@ export function trustedPullText(repo, pull) {
 
 /** git with SAFE_GIT, no token, and no global or system config or attributes. Its output as text; throws when it fails
  * (the error's `status` is git's exit code). `env` adds variables after the unsafe ones are dropped. `trust` is the
- * one folder the call names safe.directory (#432), `trustedRoot()` unless the caller passes `false`. */
-export function git(args, { cwd, input, env: extra = {}, trust = trustedRoot() } = {}) {
+ * one folder the call names safe.directory (#432), `trustedRoot()` unless the caller passes `false`. `encoding: "buffer"`
+ * gives the bytes as they are, as a blob's content needs (#1867). */
+export function git(args, { cwd, input, env: extra = {}, trust = trustedRoot(), encoding = "utf8" } = {}) {
   const safe = trust ? ["-c", `safe.directory=${trust}`] : [];
   const r = spawnSync("git", [...SAFE_GIT, ...safe, ...args], {
-    cwd, input, encoding: "utf8", maxBuffer: 256 * 1024 * 1024,
+    cwd, input, encoding, maxBuffer: 256 * 1024 * 1024,
     // GIT_CONFIG_NOSYSTEM doesn't cover $(prefix)/etc/gitattributes, which the user owns under Homebrew.
     env: { ...safeGitEnv(), ...extra },
   });
