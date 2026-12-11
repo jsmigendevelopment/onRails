@@ -50,6 +50,12 @@ A major release is never opened this way: it stays a suggestion and an FYI.
 - `node .agents/skills/update/scripts/latest.mjs plan --prs <file> [--issues <file>]` says what Full does: `pr`, `wait`, `suggest` or `none`. The files are the open pull requests and issues, saved with `gh api "repos/<owner>/<repo>/pulls?state=open&per_page=100" --paginate --slurp | node .agents/skills/ask/scripts/edit-data.mjs > <file>` and the same with `issues?state=open&per_page=100`. A list it can't read exits 2, and it never says `pr` then.
 - The switches are in the profile: `[updates] check = "daily" | "weekly" | "off"` (default `daily`) and `on_full = "pr" | "suggest"` (default `pr`).
 
+## After a release: which apps are behind
+
+The coordinator runs this once per release, from a new temp folder outside any project: `npx --yes onrails@latest versions --min <new version>` (#1786). It reads each app's `.onrails.json` on its default branch over `gh api`, and prints `ok`, `behind` or `unknown (<why>)` per repo. The list comes from `--repos owner/a,owner/b`, else from `[family] repos` in `~/.onrails/config.toml`, never from this repo. Its output names private apps: keep it out of issues, comments and commits.
+
+File nothing per app. Each app's own `/back` already offers its update pull request.
+
 **No kit here** (no `ask` skill, as outside an onRails project)? A blocker goes at the top of your report instead, as a "Setup step for you": the one command to run, where to run it, and the error it gave. The project kit was skipped, so nothing needs a pull request.
 
 **Done when** the summary is shown and you've told the person the last step.
