@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { copyFileSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
@@ -64,6 +64,7 @@ test("#1733 threat 6: WHEN the description changed between the save before trust
 });
 
 test("AC-1733-7: WHEN docs/decisions/1733-1.md is read THEN it records the ruling with its originator, and decision-signoff.mjs accepts it", () => {
+  assert.ok(existsSync(join(ROOT, "docs/decisions/1733-1.md")), "the decision file is there");
   const text = read("docs/decisions/1733-1.md");
   for (const expected of ["# Decision 1733-1", "- **Date:** 2026-12-08", "- **Originator:** AI pick, not reviewed", "- **Signed off:** CTO takeover-3",
     "- **Decision:** When a pull request's description has no matching body record and its author's session has ended, another session may post one, narrowly.",
@@ -87,8 +88,11 @@ test("AC-1733-7: WHEN docs/decisions/1733-1.md is read THEN it records the rulin
 
 test("AC-1733-9: WHEN the skills are synced and the bundle is checked THEN every copy matches", () => {
   const manifest = JSON.stringify(JSON.parse(read("plugin/cli/kit/manifest.json")));
-  for (const master of [".agents/skills/ask/scripts/body-record.mjs", ".agents/skills/build/SKILL.md", ".agents/skills/coordinate/SKILL.md"]) {
+  // Each master holds #1733's change, so the copies compared below carry it too.
+  const changed = { ".agents/skills/ask/scripts/body-record.mjs": "line --json <saved.json> <n> [--expect <file>]", ".agents/skills/build/SKILL.md": CHANGE_2, ".agents/skills/coordinate/SKILL.md": CHANGE_3 };
+  for (const [master, change] of Object.entries(changed)) {
     const bytes = readFileSync(join(ROOT, master));
+    assert.ok(bytes.toString("utf8").includes(change), `${master} holds the change`);
     const copy = master.replace(".agents/", ".claude/");
     for (const path of [copy, `plugin/cli/kit/files/core/${master}`, `plugin/cli/kit/files/core/${copy}`]) {
       assert.ok(readFileSync(join(ROOT, path)).equals(bytes), path);

@@ -111,6 +111,8 @@ test("AC-1733-4: WHEN the JSON's number isn't <n>, its body isn't a string, or t
     "not UTF-8": file(Buffer.from([0x7b, 0x22, 0xff, 0x22, 0x7d])),
     "a file that doesn't exist": join(tmp("onrails-body-json-"), "missing.json"),
   };
+  // The control: the response for #9 with a string body prints its line, so each exit 2 below is the check's.
+  assert.equal(json(saved("x"), "9").status, 0);
   for (const [name, path] of Object.entries(cases)) {
     const r = json(path, "9");
     assert.equal(r.status, 2, name);
@@ -123,6 +125,7 @@ test("AC-1733-4: WHEN the arguments or the --expect file are wrong THEN it exits
   const missing = join(tmp("onrails-body-json-"), "missing.md");
   const cases = [[ok], [ok, "0"], [ok, "9x"], [ok, "9", "--expect"], [ok, "9", "--expect", ""], [ok, "9", "extra"], [ok, "9", "--expect", missing],
     [ok, "9", "--expect", file(Buffer.from([0x78, 0xff]))], [ok, "9", "--expect", file("x"), "--expect", file("x")]];
+  assert.equal(json(ok, "9", "--expect", file("x")).status, 0, "the control: the right arguments and a readable file");
   for (const args of cases) {
     const r = json(...args);
     assert.equal(r.status, 2, JSON.stringify(args));
