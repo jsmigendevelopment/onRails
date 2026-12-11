@@ -280,8 +280,8 @@ function writeNew(path, make) {
   try { writeFileSync(fd, make(String(fstatSync(fd, { bigint: true }).ino))); } finally { closeSync(fd); }
 }
 
-// A new file beside it, then a rename, which replaces the name itself, even a link planted there, and keeps the inode.
-function replace(path, make) {
+/** An owner-only file written beside path, then renamed over it: the name itself is replaced, even a link planted there, and the inode is kept. */
+export function replace(path, make) {
   const tmp = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   writeNew(tmp, make);
   renameSync(tmp, path);

@@ -142,7 +142,7 @@ async function quiet(sys, rows, ...more) {
 test("AC-1785-4: WHEN `quiet` is called twice with a quiet machine THEN the second call continues the first call's streak", async () => {
   const sys = fakeSys();
   const copy = await run(sys, ["quiet", "--max", "1"], { rows: calm });
-  assert.equal(copy.code, 2, "the CLI's copy has no gate beside it");
+  assert.equal(copy.code, 1, "the CLI's copy has no gate beside it: a refusal, exit 1 (#1871)");
   assert.match(copy.out, /ask skill's copy/);
   const first = await quiet(sys, calm, "--minutes", "10", "--max", "300");
   assert.equal(first.code, 2, first.out);
@@ -182,7 +182,7 @@ test("threat 5: an edited streak, a stale one and another caller's each restart 
   const data = JSON.parse(readFileSync(file, "utf8"));
   writeFileSync(file, JSON.stringify({ ...data, entries: data.entries.map((e) => ({ ...e, since: e.since - 60 * MIN })) }), { mode: 0o600 });
   assert.equal((await quiet(edited, calm, "--minutes", "10", "--max", "300")).code, 2, "an edited streak starts over");
-  // Stale: its last check is older than --max plus a minute.
+  // Stale: its last check is older than the fixed gap, a poll plus a minute (#1870).
   const stale = await half();
   stale.advance((300 + 61) * 1000);
   assert.equal((await quiet(stale, calm, "--minutes", "10", "--max", "300")).code, 2, "a stale streak starts over");
@@ -193,12 +193,12 @@ test("threat 5: an edited streak, a stale one and another caller's each restart 
   assert.equal((await quiet(shared, calm, "--minutes", "10", "--max", "300")).code, 0, "while this caller's own streak still counts");
 });
 
-test("bad flags exit 2: wait without --for, a --max that isn't a positive number, quiet with --minutes 0", async () => {
+test("bad flags: wait exits 2, quiet exits 1 (a refusal, #1871): wait without --for, a --max that isn't a positive number, quiet with --minutes 0", async () => {
   const { sys, rec } = await started("x\n");
   assert.equal((await run(sys, ["wait", rec.id, "--for", "x", "--max", "1"])).code, 0, "the same call with good flags matches");
   for (const argv of [["wait", rec.id], ["wait", rec.id, "--for", "x", "--max", "0"], ["wait", rec.id, "--for", "x", "--max", "soon"],
     ["quiet", "--minutes", "0"], ["quiet", "--max", "-1"], ["wait", rec.id, "--for", "x", "--max", "1", "--max", "2"]]) {
-    assert.equal((await run(sys, argv, { rows: calm })).code, 2, argv.join(" "));
+    assert.equal((await run(sys, argv, { rows: calm })).code, argv[0] === "quiet" ? 1 : 2, argv.join(" "));
   }
 });
 

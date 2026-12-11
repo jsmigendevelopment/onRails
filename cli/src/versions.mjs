@@ -1,13 +1,13 @@
 // `onrails versions` (#1786): each repo's kit version from the .onrails.json on its default branch, read over REST,
 // against a minimum. Prints to stdout only: the repo names can be private, so nothing is written anywhere else.
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { commandFor } from "./command-for.mjs";
 import { homeDir } from "./home.mjs";
 import { bumpKind } from "./latest.mjs";
+import { firstLine } from "./preflight-versions.mjs";
 import { parseToml } from "./prose-toml.mjs";
+import { realSystem } from "./system.mjs";
 
 const USAGE = `Usage: npx onrails versions --min <x.y.z> [--repos owner/a,owner/b]
 Without --repos, the list comes from [family] repos in ~/.onrails/config.toml.`;
@@ -58,15 +58,14 @@ const split = (list) => list.split(",").map((r) => r.trim()).filter(Boolean);
 
 // The file's raw text from the default branch, or { why } when gh can't read it.
 function readManifest(repo, cwd) {
-  const how = commandFor("gh", ["api", "-H", "Accept: application/vnd.github.raw+json", `repos/${repo}/contents/.onrails.json`], { cwd });
-  if (how.why) return { why: how.why };
-  const r = spawnSync(how.file, how.args, { cwd, encoding: "utf8", env: how.env, timeout: GH_TIMEOUT_MS, windowsVerbatimArguments: how.verbatim });
+  const args = ["api", "-H", "Accept: application/vnd.github.raw+json", `repos/${repo}/contents/.onrails.json`];
+  const r = realSystem({ projectDir: cwd }).runTool("gh", args, { cwd, encoding: "utf8", timeout: GH_TIMEOUT_MS });
+  // When runTool won't start gh, it answers only { error: "gh not run: <why>" }, with no status: that why is the reason.
+  if (!("status" in r)) return { why: r.error.message.replace(/^gh not run: /, "") };
   if (r.error) return { why: `gh didn't finish: ${r.error.message}` };
-  if (r.status !== 0) return { why: `no .onrails.json, or no access: ${firstLine(r.stderr) || `gh exited ${r.status}`}` };
+  if (r.status !== 0) return { why: `no .onrails.json, or no access: ${firstLine(r.stderr, 160) || `gh exited ${r.status}`}` };
   return { text: r.stdout };
 }
-
-const firstLine = (text = "") => text.split("\n").find((l) => l.trim())?.trim().slice(0, 160) ?? "";
 
 /** One repo's line and whether it passes: `<repo> <version> ok`, `<repo> <version> behind` or `<repo> unknown (<why>)`. */
 export function checkRepo(repo, min, { read = readManifest, cwd = process.cwd() } = {}) {
