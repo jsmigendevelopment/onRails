@@ -143,7 +143,7 @@ test("AC-1894-1: WHEN rule 11 is read THEN one added sentence cites decision 189
   assert.doesNotMatch(sentence, /project check|\bbuild\b/, "the retry covers lint, typecheck and tests, not every check");
   assert.match(sentence, /a script that edits only the project's own files, never hook or permission files/);
   assert.match(sentence, /only for a script or file text typed into a command/);
-  assert.match(sentence, /for an ordinary command, such as a search, you stop and ask the person/);
+  assert.match(sentence, /for an ordinary command, such as a search, stop that step and ask the person/);
 });
 
 test("AC-1894-2: WHEN docs/decisions/1894-1.md is read THEN its originator is the person, it quotes \"Yes to all twelve\" and the three items, and it names what stays excluded", () => {
