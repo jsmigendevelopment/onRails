@@ -54,11 +54,12 @@ test("AC-1870-1: WHEN a streak entry was last checked longer ago than the fixed 
   assert.match(unwatched.out, /^not yet: quiet for 540 of 600 s/);
 });
 
-test("AC-1870-2: WHEN `--max` is over 540 THEN `wait` and `quiet` exit 2 with a usage message", async () => {
+test("AC-1870-2: WHEN `--max` is over 540 THEN `wait` exits 2 and `quiet` exits 1 (a refusal, #1871), each with a usage message", async () => {
   const { sys, rec } = await started("GATE PASS 1\n");
   assert.equal((await wait(sys, rec, "--max", "540")).code, 0, "540 itself is allowed");
-  for (const r of [await wait(sys, rec, "--max", "541"), await wait(sys, rec, "--max", "20000"), await quiet(sys, "--minutes", "1", "--max", "541")]) {
-    assert.equal(r.code, 2, r.out);
+  for (const [r, code] of [[await wait(sys, rec, "--max", "541"), 2], [await wait(sys, rec, "--max", "20000"), 2],
+    [await quiet(sys, "--minutes", "1", "--max", "541"), 1]]) {
+    assert.equal(r.code, code, r.out);
     assert.match(r.out, /--max/);
     assert.match(r.out, /540/);
   }
