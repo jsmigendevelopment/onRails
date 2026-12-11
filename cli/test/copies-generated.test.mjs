@@ -109,6 +109,8 @@ test("AC-430-2: WHEN a COPIES target has no linguist-generated line THEN a kit t
 const NOT_COPIES = new Map();
 const SCRIPT_DIRS = /^(?:cli\/src|\.agents\/skills\/[^/]+\/scripts)\//;
 
+/** Two macros, the second set only through the first: `gen2` marks a path `linguist-generated`, as git expands it. */
+const CHAINED = "[attr]gen linguist-generated\n[attr]gen2 gen\n";
 const ESCAPES = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, "\\": 92 };
 
 /** A line's pattern and attributes. A pattern that starts with `"` is C-quoted, as git reads it; null if that fails. */
@@ -194,6 +196,8 @@ test("AC-1875-1: WHEN .gitattributes marks a script path that is no COPIES targe
   assert.ok(!found.some((path) => TARGETS.includes(path)), "a COPIES target is named");
   // An exception lets a pending copy's mark through, and only that one.
   assert.deepEqual(await orphans(withExtra, new Map([[extra[0], "#1: its copy lands in an open pull request"]])), [extra[1]]);
+  // A mark set through a macro that names another macro is named too: git expands macros all the way through (#1883).
+  assert.deepEqual(await orphans(`${KIT_ATTRIBUTES}${CHAINED}cli/src/not-a-copy.mjs gen2\n`), ["cli/src/not-a-copy.mjs"]);
 });
 
 test("AC-1883-1: WHEN a nested .gitattributes marks a script path that is no COPIES target and no exception THEN the kit test names it", async () => {
@@ -220,6 +224,9 @@ test("AC-1883-2: WHEN .gitattributes marks a pending script path with a leading 
   }
   // A pattern that can't reach the script folders names nothing.
   assert.deepEqual(await orphans(`${KIT_ATTRIBUTES}plugin/*/scripts/[x].mjs linguist-generated\n`), []);
+  // A pattern set through a chained macro is named as a line.
+  const chained = `${KIT_ATTRIBUTES}${CHAINED}cli/src/[n]ot-a-copy.mjs gen2\n`;
+  assert.deepEqual(await orphans(chained), [".gitattributes: cli/src/[n]ot-a-copy.mjs gen2"]);
 });
 
 test("AC-1883-3: WHEN copies-generated.test.mjs runs on main THEN it reads every committed .gitattributes and finds no orphan mark", async () => {
