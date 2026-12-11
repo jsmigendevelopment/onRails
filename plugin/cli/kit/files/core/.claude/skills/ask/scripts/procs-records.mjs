@@ -349,7 +349,7 @@ function builtTarget(rest, setter) {
 /**
  * Whether a part sources text the guard can't see (the CTO's ruling on PR 1853's regression fix): a process substitution `<(...)`,
  * /dev/stdin or /dev/fd/*, a here-string or heredoc, or a path built with `$` or a backtick. A plain file path keeps main's verdict,
- * so `set -a; . ./.env.sentry.local; set +a; pnpm deploy:test` is not blocked.
+ * so the sentry add-on's deploy line (`set -a; . ./<its vars file>; set +a; pnpm deploy:test`) is not blocked.
  */
 function unseenSource({ raw, words: rest, op, heredoc }) {
   if (!SOURCE.has(base(rest[0]))) return false;
