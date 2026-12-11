@@ -26,6 +26,7 @@ import { entryCommand, offerStart } from "../src/start.mjs";
 import { realSystem } from "../src/system.mjs";
 import { update } from "../src/update.mjs";
 import { updateAll } from "../src/update-all.mjs";
+import { versions } from "../src/versions.mjs";
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
@@ -103,6 +104,11 @@ Usage:
   npx onrails runs --pr <n> [--brief] | --issue <n> | --day <yyyy-mm-dd> [dir]
                                           print which model did which job, oldest first: model, effort
                                           and time for each run. --brief prints one line for /back
+  npx onrails versions --min <x.y.z> [--repos owner/a,owner/b]
+                                          print each repo's kit version from the .onrails.json on its
+                                          default branch (over gh api) and say ok, behind or unknown.
+                                          Without --repos, reads [family] repos in ~/.onrails/config.toml.
+                                          Exit 1 when any repo is behind or unknown
   npx onrails --version | --help
 
 Your own files are never overwritten: the kit's copy goes next to yours as <file>.onrails-new.
@@ -121,6 +127,8 @@ async function main(argv) {
   if (argv[0] === "insights" && !argv.includes("--help") && !argv.includes("-h")) return (argv.includes("--week") ? weekly : insights)(argv.slice(1));
   // runs reads its own flags (#129). It only reads the records.
   if (argv[0] === "runs" && !argv.includes("--help") && !argv.includes("-h")) return runs(argv.slice(1));
+  // versions reads its own flags (--min and --repos take values) and only reads GitHub (#1786).
+  if (argv[0] === "versions" && !argv.includes("--help") && !argv.includes("-h")) return versions(argv.slice(1));
   // ps reads its own flags (--stop takes a value), and asks on the terminal before it stops a PID it didn't record.
   if (argv[0] === "ps" && !argv.includes("--help") && !argv.includes("-h")) {
     const ask = terminalAsk();
