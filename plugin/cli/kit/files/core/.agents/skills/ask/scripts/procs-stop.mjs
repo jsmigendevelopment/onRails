@@ -190,12 +190,13 @@ export function classify(words, depth = 0, own = {}) {
   return SHORT_TOOLS.has(tool) ? { kind: "short" } : { kind: "unknown", name: tool };
 }
 
-// The kit's own procs.mjs ends by itself, and the words after it are its own (start's command). Only the script node runs counts,
-// with no node flag before it that is long-running by itself, such as --watch (#1848).
-function ownProcs(rest, kit, relative) {
-  const at = rest.findIndex((w) => !isFlag(w));
-  return at >= 0 && kit(rest[at], relative === true) && !serverOrWatcher("node", rest.slice(0, at));
-}
+// The kit's own procs.mjs ends by itself, and the words after it are its own (start's command). It counts only as the word right
+// after node: a flag before it may take it as its value (--import, -r, --env-file) and run something else, or be --watch (#1848).
+// The one exception is --no-warnings, exactly: it takes no value and changes neither the script nor how long it runs.
+const ownProcs = (rest, kit, relative) => {
+  const at = rest[0] === "--no-warnings" ? 1 : 0;
+  return rest.length > at && kit(rest[at], relative === true);
+};
 
 // Only the `dev` subcommand (or `pages dev`) serves: `dev` as a value (`deploy --env dev`, `versions upload --tag dev`) does not.
 const WRANGLER_VALUE_FLAGS = new Set(["-c", "--config", "-e", "--env", "--cwd"]);

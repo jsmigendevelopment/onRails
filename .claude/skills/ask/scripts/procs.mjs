@@ -226,8 +226,8 @@ const USAGE = "Usage: procs.mjs start --why \"...\" --until \"...\" [--for <min>
 
 // The PreToolUse hook of Claude Code and Codex (#842): reads the tool call on stdin and blocks a long-running command
 // that isn't started through the registry (exit 2, the reason on stderr, which the agent reads). Check registry trust
-// only for a call the hook blocks. After a `cd` the hint uses the script's absolute path (#844). Only this file is the kit's own
-// procs.mjs, read from the folder the call says it runs in (#1848).
+// only for a call the hook blocks. The hint names the script by its absolute path (#844), from any folder (#1848). Only this file is
+// the kit's own procs.mjs, read from the folder the call says it runs in (#1848).
 async function guard(sys, err) {
   const registryProblem = (cd) => {
     try {
@@ -241,7 +241,9 @@ async function guard(sys, err) {
   try {
     const call = JSON.parse((await sys.stdin()) || "{}");
     const kit = ownScript(SELF, typeof call?.cwd === "string" && isAbsolute(call.cwd) ? call.cwd : sys.cwd);
-    const message = guardMessage(call, SCRIPT, `node ${quote(SELF.replace(/\\/g, "/"))}`, registryProblem, kit);
+    // The line it prints names this file by its absolute path, from any folder: a relative one may name another checkout's copy.
+    const anchored = `node ${quote(SELF.replace(/\\/g, "/"))}`;
+    const message = guardMessage(call, anchored, anchored, registryProblem, kit);
     if (message) return err(message), 2;
   } catch { /* an unreadable call is not this hook's to refuse */ }
   return 0;
