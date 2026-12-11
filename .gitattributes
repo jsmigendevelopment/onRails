@@ -24,6 +24,8 @@ cli/README.md linguist-generated
 .agents/skills/ask/scripts/preflight-versions.mjs linguist-generated
 .agents/skills/ask/scripts/preflight.mjs linguist-generated
 .agents/skills/ask/scripts/procs-hooks.mjs linguist-generated
+.agents/skills/ask/scripts/procs-wait.mjs linguist-generated
+.agents/skills/ask/scripts/procs-match.mjs linguist-generated
 .agents/skills/ask/scripts/procs-path.mjs linguist-generated
 .agents/skills/ask/scripts/procs-records.mjs linguist-generated
 .agents/skills/ask/scripts/procs-stop.mjs linguist-generated
@@ -82,6 +84,8 @@ cli/src/preflight-sys.mjs linguist-generated
 cli/src/preflight-versions.mjs linguist-generated
 cli/src/preflight.mjs linguist-generated
 cli/src/procs-hooks.mjs linguist-generated
+cli/src/procs-wait.mjs linguist-generated
+cli/src/procs-match.mjs linguist-generated
 cli/src/procs-path.mjs linguist-generated
 cli/src/procs-records.mjs linguist-generated
 cli/src/procs-stop.mjs linguist-generated

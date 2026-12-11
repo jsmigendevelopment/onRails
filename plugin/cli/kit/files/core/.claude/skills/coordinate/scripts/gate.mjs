@@ -164,7 +164,7 @@ class GateNotQuiet extends Error {}
  * #1257: a full gate runs on a quiet machine. Logs the load average and each loop job it finds, waits up to `seconds`
  * for them to end, and throws GateNotQuiet if any still runs, or if the processes can't be listed.
  */
-async function requireQuiet({ rows = processRows, caller, list, seconds = QUIET_SECONDS, pollMs = QUIET_POLL_MS } = {}, abort) {
+export async function requireQuiet({ rows = processRows, caller, list, seconds = QUIET_SECONDS, pollMs = QUIET_POLL_MS } = {}, abort) {
   let told = false;
   list ??= async (signal) => {
     const all = await rows(signal);

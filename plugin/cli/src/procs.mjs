@@ -16,6 +16,8 @@
 //   node procs.mjs resume                           back from a pause
 //   node procs.mjs session-start | session-end      the hooks: warn about orphans; stop this session's records
 //   node procs.mjs ps [dir] [--stop <x>] [--yes]    list and stop, for npx onrails ps
+//   node procs.mjs wait <id> --for <regex> [--max <s>] | quiet [--minutes <n>] [--max <s>]   block until its log has a matching line,
+//                                                   or until the gate's quiet rule held for n minutes, across calls (procs-wait.mjs)
 // list, ps and doctor only read. stop and the session hooks also drop the records of processes that have exited.
 // A record's owner is the session (CLAUDE_CODE_SESSION_ID, the hook's session_id, or --owner) and the
 // agent's own process (claude or codex) with its start time. Stale: it still runs, but its owner is gone,
@@ -32,6 +34,7 @@ import { MINUTE, SCRIPT, age, iso, newId, newRecord, survey, whoAmI } from "./pr
 import { FIX, askAgain, fixable, homeDir, logFor, registryPath, untrusted, update } from "./procs-store.mjs";
 import { GRACE_S, NO_LIST, floor, forget, guardMessage, guarded, ownScript, quote, stopRecords } from "./procs-stop.mjs";
 import { realSys } from "./procs-sys.mjs";
+import { quiet, waitFor } from "./procs-wait.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const PAUSE_HOURS = 2;
@@ -201,7 +204,7 @@ function resume(sys, log, { dir, me }) {
   return 0;
 }
 
-const VALUE = new Set(["--why", "--until", "--for", "--owner", "--grace", "--registry", "--stop", "--guard", "--in", "--older"]);
+const VALUE = new Set(["--why", "--until", "--for", "--owner", "--grace", "--registry", "--stop", "--guard", "--in", "--older", "--max", "--minutes"]);
 const BOOL = new Set(["--mine", "--json", "--yes"]);
 
 // A value flag given twice is refused, never overwritten: a later copy must not replace --guard, --registry or --grace.
@@ -222,7 +225,7 @@ function parse(argv) {
   return { flags, rest, command: [] };
 }
 
-const USAGE = "Usage: procs.mjs start --why \"...\" --until \"...\" [--for <min>] -- <command> | list [--mine] [--json] | stop <id|mine|stale|all|pid> [--yes] | stop worktrees [--in <folder>] [--older <hours>] [--yes] | pause [<id>...] | resume | session-start | session-end | guard";
+const USAGE = "Usage: procs.mjs start --why \"...\" --until \"...\" [--for <min>] -- <command> | list [--mine] [--json] | stop <id|mine|stale|all|pid> [--yes] | stop worktrees [--in <folder>] [--older <hours>] [--yes] | pause [<id>...] | resume | wait <id> --for <regex> [--max <s>] | quiet [--minutes <n>] [--max <s>] | session-start | session-end | guard";
 
 // The PreToolUse hook of Claude Code and Codex (#842): reads the tool call on stdin and blocks a long-running command
 // that isn't started through the registry (exit 2, the reason on stderr, which the agent reads). Check registry trust
@@ -249,8 +252,8 @@ async function guard(sys, err) {
   return 0;
 }
 
-/** Runs one command. sys is the machine, log prints a line, ask(question) asks the person (the CLI passes a terminal). */
-export async function main(argv, { sys = realSys(), log = console.log, err = console.error, ask } = {}) {
+/** Runs one command. sys is the machine, log prints a line, ask(question) asks the person (the CLI passes a terminal), rows quiet's process rows (tests). */
+export async function main(argv, { sys = realSys(), log = console.log, err = console.error, ask, rows } = {}) {
   const { error, flags, rest, command } = parse(argv);
   if (error) return fail(log, `${error}\n${USAGE}`);
   if (rest[0] === "guard") return guard(sys, err);
@@ -273,6 +276,8 @@ export async function main(argv, { sys = realSys(), log = console.log, err = con
     case "stop": return stop(sys, log, ctx);
     case "pause": return pause(sys, log, ctx);
     case "resume": return resume(sys, log, ctx);
+    case "wait": return waitFor(sys, log, ctx);
+    case "quiet": return quiet(sys, log, { ...ctx, rows });
     case "session-start": return sessionStart(sys, log, ctx);
     case "session-end": return sessionEnd(sys, log, ctx);
     case "watch": return watch(sys, path, readGuard(flags.guard));
