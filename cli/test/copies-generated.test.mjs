@@ -146,21 +146,32 @@ function reaches(prefix) {
 }
 
 /** What one line of the .gitattributes at `file` marks, as git reads it: `paths`, each a path it names relative to the
- * repo, and `lines`, the line itself when it is no one path and could mark a script that isn't there yet (fail-closed). */
+ * repo, whatever its attributes, so git decides; and `lines`, the line itself when it is no one path, sets the mark and
+ * could mark a script that isn't there yet (fail-closed). */
 function named(file, line, sets) {
   const text = line.trim();
   if (!text || text.startsWith("#") || text.startsWith("[attr]")) return { paths: [], lines: [] };
   const parsed = parse(text);
   if (!parsed) return { paths: [], lines: [`${file}: ${text}`] };
-  if (!sets(parsed.attrs)) return { paths: [], lines: [] };
   // A pattern with no slash, or only a trailing one, matches at any depth below its file's folder; any other is anchored there.
   const base = file.slice(0, file.lastIndexOf("/") + 1);
   const anchored = parsed.pattern.replace(/^\//, "");
   const floating = !parsed.pattern.replace(/\/$/, "").includes("/");
   const glob = anchored.search(/[*?[\\]/);
   const prefix = floating ? base : base + (glob < 0 ? anchored : anchored.slice(0, glob));
-  const lines = (floating || glob >= 0) && reaches(prefix) ? [`${file}: ${text}`] : [];
+  const lines = (floating || glob >= 0) && sets(parsed.attrs) && reaches(prefix) ? [`${file}: ${text}`] : [];
   return { paths: glob < 0 ? [base + anchored] : [], lines };
+}
+
+/** The macros in `files` that set `mark`, directly or through other macros: git expands them all the way through. */
+function macrosSetting(files, mark) {
+  const defs = files.flatMap(([, lines]) => lines).map((line) => line.trim().split(/\s+/)).filter(([name]) => name.startsWith("[attr]"));
+  const macros = new Set();
+  for (let size = -1; size !== macros.size; ) {
+    size = macros.size;
+    for (const [name, ...attrs] of defs) if (attrs.some((attr) => mark.test(attr) || macros.has(attr))) macros.add(name.slice(6));
+  }
+  return macros;
 }
 
 /** The script paths `attributes` marks `linguist-generated` that no COPIES entry writes and `allowed` doesn't list,
@@ -169,8 +180,7 @@ function named(file, line, sets) {
 async function orphans(attributes, allowed = NOT_COPIES) {
   const files = Object.entries(asFiles(attributes)).map(([file, text]) => [file, text.split(/\r?\n/)]);
   const mark = /^linguist-generated(?:=true)?$/;
-  const macros = new Set(files.flatMap(([, lines]) => lines).map((line) => line.trim().split(/\s+/))
-    .filter(([name, ...attrs]) => name.startsWith("[attr]") && attrs.some((attr) => mark.test(attr))).map(([name]) => name.slice(6)));
+  const macros = macrosSetting(files, mark);
   const sets = (attrs) => attrs.some((attr) => mark.test(attr) || macros.has(attr));
   const read = files.flatMap(([file, lines]) => lines.map((line) => named(file, line, sets)));
   const tracked = git(REPO, "ls-files", "-z", "cli/src", ".agents/skills").split("\0");
