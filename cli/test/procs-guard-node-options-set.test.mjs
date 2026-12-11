@@ -55,6 +55,9 @@ test("#1850 round 1, finding 2: NODE_OPTIONS set in a way the guard can't read c
     "NODE_OPTIONS=$'--watch' node app.js", "NODE_OPTIONS=$'--wat\\x63h' node app.js", "export NODE_OPTIONS=$'--watch'; node app.js",
     "NODE_OPTIONS=$W node app.js", "NODE_OPTIONS=${W} node app.js", "NODE_OPTIONS=\"$(cat opts.txt)\" node app.js", "NODE_OPTIONS=`cat opts.txt` node app.js",
     "declare -n ref=NODE_OPTIONS; ref=--watch; node app.js", "env NODE_OPTIONS=$'--watch' node app.js",
+    // Moved here from the list below by the CTO's ruling on PR 1853 round 2 (option 1): any mention of NODE_OPTIONS but a plain
+    // readable assignment makes every later part a watcher. Stricter than before; these two exist only on this PR's branch.
+    "export NODE_OPTIONS; node x.js", "export X=NODE_OPTIONS; node x.js",
   ]);
   for (const command of ["printf -v NODE_OPTIONS %s --watch; export NODE_OPTIONS; node app.js", "NODE_OPTIONS=$'--watch' node app.js"]) {
     assert.equal(hook(command).status, 2, command);
@@ -64,9 +67,8 @@ test("#1850 round 1, finding 2: NODE_OPTIONS set in a way the guard can't read c
 test("#1850 round 1, finding 2: NODE_OPTIONS the guard can read, and builtins that set other names, stay as they were", () => {
   for (const command of [
     "NODE_OPTIONS=--max-old-space-size=4096 node app.js", "NODE_OPTIONS=\"$NODE_OPTIONS --max-old-space-size=4096\" node app.js",
-    "NODE_OPTIONS=\"${NODE_OPTIONS} --no-warnings\" node app.js", "export NODE_OPTIONS; node x.js", "read -r line; node x.js",
+    "NODE_OPTIONS=\"${NODE_OPTIONS} --no-warnings\" node app.js", "read -r line; node x.js",
     "printf -v out %s x; node x.js", "mapfile -t lines < notes.txt; node x.js", "echo $NODE_OPTIONS", "printf '%s' \"$NODE_OPTIONS\"",
-    "export X=NODE_OPTIONS; node x.js",
   ]) {
     assert.equal(verdict(command), null, command);
   }

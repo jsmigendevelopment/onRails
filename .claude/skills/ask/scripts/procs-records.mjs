@@ -279,3 +279,74 @@ export function commandWords(raw) {
   }
   return { words: all.slice(at), timeout, assign, masked };
 }
+
+// NODE_OPTIONS, for the guard in procs-stop.mjs (#1850). Its flags that turn node's watch mode on, for every node process started.
+const NODE_WATCH = /^(?:--watch(?:=(?!(?:false|0|no)$).*)?|--watch[-_]path(?:=.*)?)$/;
+export const UNREAD = "<unknown>";
+const DECLARE = new Set(["export", "declare", "typeset", "local", "readonly"]);
+// Builtins that set a variable they name; the value flags of read and mapfile, which are never the target.
+const SETTERS = { printf: null, read: /^-[A-Za-z]*[pdtunNi]$/, mapfile: /^-[A-Za-z]*[dnOsuCc]$/, readarray: /^-[A-Za-z]*[dnOsuCc]$/ };
+const DOLLAR = /[$`]/;
+const MENTION = /NODE_OPTIONS/gi;
+
+/** What sets variables in a command's words: "assign" (NAME=value alone), "declare" (export and the like), "builtin" or null. */
+export const setterOf = (rest) =>
+  rest.length === 0 ? "assign" : DECLARE.has(base(rest[0])) ? "declare" : Object.hasOwn(SETTERS, base(rest[0])) ? "builtin" : null;
+
+/**
+ * The watch flag a NODE_OPTIONS=... or NODE_OPTIONS+=... word among words carries, or null. node reads NODE_OPTIONS like its own flags,
+ * with double quotes; the name is read in any case, as Windows does. UNREAD when the value comes from an expansion, `$'...'` or a
+ * command substitution, which the guard can't read.
+ */
+export function nodeWatch(words) {
+  for (const w of words) {
+    const value = /^NODE_OPTIONS\+?=([\s\S]*)$/i.exec(w)?.[1];
+    if (value === undefined) continue;
+    // Its own old value adds no flag the command didn't already have; any other `$` or backtick is a value it can't read.
+    if (DOLLAR.test(value.replace(/\$(?:\{NODE_OPTIONS\}|NODE_OPTIONS(?!\w))/g, ""))) return UNREAD;
+    const flag = value.replace(/["\\]/g, "").split(/\s+/).find((f) => NODE_WATCH.test(f));
+    if (flag) return flag;
+  }
+  return null;
+}
+
+const mentions = (words) => words.reduce((n, w) => n + (w.match(MENTION)?.length ?? 0), 0);
+
+/**
+ * Whether a setter names the variable it sets through `$` or a backtick, so the guard can't know it isn't NODE_OPTIONS:
+ * `export $n=...`, `printf -v "$n"`, `read $n`. A name reference (`declare -n`) names its target through its value, or through
+ * the first assignment after it, so it counts too.
+ */
+function dollarTarget(rest, setter) {
+  const tool = base(rest[0]), args = rest.slice(1);
+  if (setter === "declare") {
+    if (tool !== "export" && args.some((w) => /^-[A-Za-z]*n/.test(w))) return true;
+    return args.some((w) => !isFlag(w) && DOLLAR.test(w.replace(/\+?=[\s\S]*$/, "")));
+  }
+  if (tool === "printf") {
+    const at = args.findIndex((w) => w.startsWith("-v"));
+    return at >= 0 && DOLLAR.test(args[at] === "-v" ? args[at + 1] ?? "" : args[at]);
+  }
+  for (let i = 0; i < args.length; i++) {
+    if (!isFlag(args[i])) { if (DOLLAR.test(args[i])) return true; } else if (SETTERS[tool].test(args[i])) i++;
+  }
+  return false;
+}
+
+/**
+ * The CTO's rule on PR 1853 (#1850): the index of the first part of text after which NODE_OPTIONS may hold a value the guard can't
+ * read, or Infinity. That is a part that names NODE_OPTIONS anywhere (quoted, in an eval string, as a loop variable, an expansion
+ * or an export with no value) other than in a plain NODE_OPTIONS= or += word it reads in full with no watch flag, or a setter that
+ * names its target through `$`. A mention outside every part's words (a comment, a heredoc) counts from the first part.
+ */
+export function unreadFrom(text, parts) {
+  let seen = 0;
+  for (const [i, { raw, words: rest, assign }] of parts.entries()) {
+    const setter = setterOf(rest), all = mentions(raw);
+    const named = setter === "declare" ? [...assign, ...rest.slice(1)] : assign;
+    const plain = mentions(named.filter((w) => /^NODE_OPTIONS\+?=/i.test(w) && nodeWatch([w]) === null));
+    if (all > plain || ((setter === "declare" || setter === "builtin") && dollarTarget(rest, setter))) return i;
+    seen += all;
+  }
+  return mentions([text]) > seen ? 0 : Infinity;
+}

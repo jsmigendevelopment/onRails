@@ -5,7 +5,7 @@
 // The master copy is scripts/procs-stop.mjs in the kit; sync-skills.mjs copies it next to procs.mjs.
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { base, commandWords, findAgent, isFlag, sameStart, segments } from "./procs-records.mjs";
+import { base, commandWords, findAgent, isFlag, nodeWatch, sameStart, segments, setterOf, UNREAD, unreadFrom } from "./procs-records.mjs";
 import { update } from "./procs-store.mjs";
 
 export const GRACE_S = 5;
@@ -135,8 +135,6 @@ const PM = new Set(["pnpm", "npm", "yarn", "bun", "deno"]);
 const VALUE_FLAGS = new Set(["--filter", "-F", "--dir", "-C", "--prefix", "--workspace", "--cwd", "-p", "--package", "-c"]);
 // node's --watch-path turns watch mode on by itself, and node takes `_` for `-` in its flags (#1850).
 const LONG_FLAG = /^(?:--watch(?:All)?(?:=(?!(?:false|0|no)$).*)?|--watch[-_]path(?:=.*)?|--hot|--serve(?:=.*)?|--ui)$/;
-// The NODE_OPTIONS flags that turn node's watch mode on, for every node process the command starts (#1850).
-const NODE_WATCH = /^(?:--watch(?:=(?!(?:false|0|no)$).*)?|--watch[-_]path(?:=.*)?)$/;
 // -w is watch for these tools; for jest it is --maxWorkers and for prettier --write.
 const W_TOOLS = new Set(["tsc", "vitest", "rollup", "webpack", "tailwindcss"]);
 const FLAG_TOOLS = new Set(["tsc", "tsx", "node", "ts-node", "bun", "deno", "vitest", "jest", "tailwindcss", "sass", "rollup", "esbuild", "webpack", "parcel", "playwright"]);
@@ -319,18 +317,19 @@ const worst = (all) => all.reduce((a, b) => (RANK[b.kind] > RANK[a.kind] ? b : a
  * they stay unknown, and argv is the command as it stood at the first stripped word (#843, review of PR 850).
  */
 export function commands(text, depth = 0, kit = NOT_KIT) {
+  const parts = segments(text).map(({ words, op }) => ({ raw: words, op, ...commandWords(words) }));
+  const from = unreadFrom(text, parts);
   let exported = null;
-  return segments(text).map(({ words, op }, i) => {
-    const { words: rest, timeout, assign, masked } = commandWords(words);
+  return parts.map(({ raw, op, words: rest, timeout, assign, masked }, i) => {
     // A relative path is read from the folder the command starts in, so it can name the kit's script only where nothing ran
     // before it that could have moved: no cd or other command first, no wrapper such as env --chdir, and no shell inside (#1848).
-    const relative = depth === 0 && i === 0 && rest.length > 0 && words.find((w) => !ASSIGN.test(w)) === rest[0];
+    const relative = depth === 0 && i === 0 && rest.length > 0 && raw.find((w) => !ASSIGN.test(w)) === rest[0];
     // NODE_OPTIONS with a watch flag keeps every node process the command starts running (#1850). Set on its own or by export, it
-    // holds for every later part of the text. So does a value it can't read, set by a builtin such as `printf -v` or by an expansion.
-    const setter = rest.length === 0 ? "assign" : DECLARE.has(base(rest[0])) ? "declare" : SETTERS.has(base(rest[0])) ? "builtin" : null;
-    const watch = nodeWatch(setter ? [...assign, ...rest.slice(1)] : assign, setter);
+    // holds for every later part of the text. So does a value the guard can't read (unreadFrom: every part after `from`).
+    const setter = setterOf(rest);
+    const watch = nodeWatch(setter ? [...assign, ...rest.slice(1)] : assign);
     if (watch && setter) exported = watch;
-    const on = setter ? null : watch ?? exported;
+    const on = setter ? null : watch ?? exported ?? (i > from ? UNREAD : null);
     const found = on ? { kind: "long", name: `NODE_OPTIONS=${on} ${base(rest[0])}` } : classify(rest, depth, { kit, relative });
     if (masked && found.kind === "short") return { found: { kind: "unknown", name: base(masked.argv[0]) }, argv: masked.argv, assign: masked.assign, op, timeout };
     return { found, argv: rest, assign, op, timeout };
@@ -338,32 +337,6 @@ export function commands(text, depth = 0, kit = NOT_KIT) {
 }
 
 const ASSIGN = /^[A-Za-z_]\w*\+?=/;
-const DECLARE = new Set(["export", "declare", "typeset", "local", "readonly"]);
-// Builtins that set a variable they name to a value the guard can't read.
-const SETTERS = new Set(["printf", "read", "mapfile", "readarray"]);
-const UNREAD = "<unknown>";
-
-/**
- * The watch flag a NODE_OPTIONS=... or NODE_OPTIONS+=... word among words carries, or null. node reads NODE_OPTIONS like its own flags,
- * with double quotes; the name is read in any case, as Windows does. Fail-closed (#1850): UNREAD when NODE_OPTIONS gets a value the
- * guard can't read, from an expansion, `$'...'` or a command substitution, from a builtin setter naming it (setter "builtin":
- * `printf -v`, `read`, `mapfile`), or through a name reference (setter "declare": `declare -n ref=NODE_OPTIONS`).
- */
-function nodeWatch(words, setter = null) {
-  for (const w of words) {
-    const value = /^NODE_OPTIONS\+?=([\s\S]*)$/i.exec(w)?.[1];
-    if (value === undefined) {
-      if (setter === "builtin" && /^(?:-[A-Za-z]*)?NODE_OPTIONS$/i.test(w)) return UNREAD;
-      if (setter === "declare" && /^[A-Za-z_]\w*=NODE_OPTIONS$/i.test(w) && words.some((f) => /^-[A-Za-z]*n/.test(f))) return UNREAD;
-      continue;
-    }
-    // Its own old value adds no flag the command didn't already have; any other `$` or backtick is a value it can't read.
-    if (/[$`]/.test(value.replace(/\$(?:\{NODE_OPTIONS\}|NODE_OPTIONS(?!\w))/g, ""))) return UNREAD;
-    const flag = value.replace(/["\\]/g, "").split(/\s+/).find((f) => NODE_WATCH.test(f));
-    if (flag) return flag;
-  }
-  return null;
-}
 
 const SCRIPT_RUNNERS = new Set(["node", "bun", "deno", "tsx", "ts-node"]);
 
