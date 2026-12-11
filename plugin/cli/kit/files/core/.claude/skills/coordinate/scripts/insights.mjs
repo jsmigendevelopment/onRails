@@ -36,7 +36,7 @@
 //   has-records --issue <n> --sha <sha>   local mode's form (#415): no pull request, so the records match on their
 //       issue and sha instead of pr. Same rule, same exits; its hints don't send you to harvest.
 //   carry --pr <n> --from <reviewed sha> --to <merge sha>   carries a review across a clean merge of main:
-//       insights-carry.mjs says how.
+//       insights-carry.mjs says how. It also reads the records in the checkout harvest writes to (#1890).
 // Format and kinds: references/insights.md. Plain Node 22, no dependencies.
 import { isLogin } from "../../ask/scripts/trust.mjs";
 import { repoTrust, verifiedRecords } from "../../ask/scripts/github-records.mjs";
@@ -62,14 +62,14 @@ const flag = (args, name) => (args.includes(name) ? args[args.indexOf(name) + 1]
 /**
  * The checkout's root, from CLAUDE_PROJECT_DIR or the current folder, found without GIT_DIR or GIT_WORK_TREE (#450): a
  * hook's exported GIT_DIR can't point a command at another clone. Not in one: exit `code` (2 for a command that only
- * reads, as no record can be missing).
+ * reads, as no record can be missing; null returns null, for carry, which also reads where harvest writes, #1890).
  */
 function gitRoot(code = 1) {
   const start = process.env.CLAUDE_PROJECT_DIR || process.cwd();
   try {
     return checkoutAt(start);
   } catch {
-    return fail(code, `${start} isn't in a git repo, so there's no docs/insights/ here`);
+    return code === null ? null : fail(code, `${start} isn't in a git repo, so there's no docs/insights/ here`);
   }
 }
 
@@ -313,7 +313,7 @@ else if (cmd === "land" && !parseLand(rest)) fail(2, LAND_USAGE);
 else if (cmd === "harvest" || cmd === "land" || cmd === "carry") {
   try {
     if (cmd === "harvest") harvest(rest);
-    else if (cmd === "carry") carry(rest);
+    else if (cmd === "carry") carry(rest, () => gitRoot(null));
     else land(gitRoot(), rest);
   } catch (e) {
     fail(2, String(e.stderr || e.message).trim());
