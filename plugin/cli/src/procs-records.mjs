@@ -358,21 +358,47 @@ function unseenSource({ raw, words: rest, op, heredoc }) {
   return heredoc === true || raw.some((w) => w.includes("<<<")) || /^\/dev\/(?:stdin$|fd\/)/.test(path) || DOLLAR.test(path);
 }
 
+// Programs that run as a child process, so they set nothing in the shell, whose plain arguments may name NODE_OPTIONS (#1858).
+const CHILD_TOOLS = new Set(["git", "grep", "egrep", "fgrep", "rg"]);
+// A shell or a source can run text the same command wrote (a commit message, grep's output): then no mention is harmless.
+const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "mksh", "fish", "busybox"]);
+
+/**
+ * The mentions of NODE_OPTIONS in a part that can't set it (#1858): the arguments with no `$` or backtick of git or grep run
+ * directly, with no wrapper, and the exact name an env -u or --unset removes for its command. 0 for any other part.
+ */
+function harmless({ raw, words: rest, masked }) {
+  const at = raw.findIndex((w) => !isAssign(w));
+  if (!masked && raw[at] === rest[0] && CHILD_TOOLS.has(base(rest[0]))) return mentions(rest.slice(1).filter((w) => !DOLLAR.test(w)));
+  if (base(raw[at]) !== "env") return 0;
+  let unset = 0;
+  // env's flags as envWords reads them. -S splits text into more words and `--` ends them, so the count stops there.
+  for (let i = at + 1; (isFlag(raw[i]) && raw[i] !== "--") || isAssign(raw[i]); i++) {
+    const flag = isFlag(raw[i]) ? envFlag(raw[i]) : null;
+    if (flag?.letter === "S") break;
+    const value = flag && (flag.value ?? raw[++i]);
+    if (flag?.letter === "u" && /^NODE_OPTIONS$/i.test(value ?? "")) unset++;
+  }
+  return unset;
+}
+
 /**
  * The CTO's rule on PR 1853 (#1850): the index of the first part of text after which NODE_OPTIONS may hold a value the guard can't
  * read, or Infinity. That is a part that names NODE_OPTIONS anywhere (quoted, in an eval string, as a loop variable, an expansion
- * or an export with no value) other than in a plain NODE_OPTIONS= or += word it reads in full with no watch flag, a setter that
- * names its target through `$`, a brace or a glob, an eval part, a source or . part of text it can't see, or a `${!...}` expansion. A mention or `${!` outside
- * every part's words (a comment, a heredoc) counts from the first part.
+ * or an export with no value) other than in a plain NODE_OPTIONS= or += word it reads in full with no watch flag or a mention that
+ * can't set it (harmless, when the text runs no shell or source), a setter that names its target through `$`, a brace or a glob, an
+ * eval part, a source or . part of text it can't see, or a `${!...}` expansion. A mention or `${!` outside every part's words (a
+ * comment, a heredoc) counts from the first part.
  */
 export function unreadFrom(text, parts) {
   let seen = 0;
+  const runsText = parts.some(({ raw, words }) => SOURCE.has(base(words[0])) || raw.some((w) => SHELLS.has(base(w))));
   for (const [i, part] of parts.entries()) {
     const { raw, words: rest, assign } = part;
     const setter = setterOf(rest), all = mentions(raw);
     const named = setter === "declare" ? [...assign, ...rest.slice(1)] : assign;
     const plain = mentions(named.filter((w) => /^NODE_OPTIONS\+?=/i.test(w) && nodeWatch([w]) === null));
-    if (all > plain || base(rest[0]) === "eval" || unseenSource(part) || raw.some((w) => INDIRECT.test(w))) return i;
+    if (all > plain + (runsText ? 0 : harmless(part)) || base(rest[0]) === "eval" || unseenSource(part) || raw.some((w) => INDIRECT.test(w))) return i;
     if ((setter === "declare" || setter === "builtin") && builtTarget(rest, setter)) return i;
     seen += all;
   }
