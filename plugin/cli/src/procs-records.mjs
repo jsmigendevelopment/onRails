@@ -103,13 +103,16 @@ export function age(ms) {
 
 // The shell reader of the PreToolUse guard (#842): the words of a Bash command and its command words, found the way a shell
 // finds them, so the classifier in procs-stop.mjs never mistakes an argument for a command.
-/** The shell words of text, as { words, op } segments: op is what ended the segment ("&" means it was backgrounded). */
+/**
+ * The shell words of text, as { words, op } segments: op is what ended the segment ("&" means it was backgrounded). A segment that
+ * opens a heredoc also has heredoc: true.
+ */
 export function segments(text) {
   const out = [];
   // What the word being read needs, kept as it grows: reading it back with a regex on `cur` would flatten the string
   // each time, and one long word (`x<<x<<x<<...`) would take quadratic time (#844): lead is its first character, digits
   // whether it is all digits so far (a file descriptor such as the 2 of `2>`), last its last character.
-  let words = [], cur = "", size = 0, lead = "", digits = true, last = "", has = false, heredocs = [], waiting = null;
+  let words = [], cur = "", size = 0, lead = "", digits = true, last = "", has = false, heredocs = [], waiting = null, here = false;
   const add = (s) => {
     if (s) {
       if (!size) lead = s[0];
@@ -127,10 +130,15 @@ export function segments(text) {
     cur = "";
     [size, lead, digits, last, has] = [0, "", true, "", false];
     if (waiting) { heredocs.push({ mark: word, strip: waiting.strip }); waiting = null; } else if (open && !word.includes("<<<")) {
+      here = true;
       if (open[2]) heredocs.push({ mark: open[2], strip: open[1] === "-" }); else waiting = { strip: open[1] === "-" };
     } else words.push(word);
   };
-  const end = (op) => { push(); out.push({ words, op }); words = []; };
+  const end = (op) => {
+    push();
+    out.push(here ? { words, op, heredoc: true } : { words, op });
+    [words, here] = [[], false];
+  };
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (c === "\\") {
@@ -289,9 +297,9 @@ const SETTERS = { printf: null, read: /^-[A-Za-z]*[pdtunNi]$/, mapfile: /^-[A-Za
 const DOLLAR = /[$`]/;
 const MENTION = /NODE_OPTIONS/gi;
 // Fix round 3's closed list: a target name the shell builds (`$n`, `NODE_OPTION{S,X}`, a glob), a part that runs text the
-// guard can't see (eval, source, .), and an indirect expansion (`${!n:=--watch}` assigns to the variable n names).
+// guard can't see (eval; source or . only of unseen text: unseenSource), and an indirect expansion (`${!n:=--watch}` assigns to the variable n names).
 const BUILT = /[$`{*?[]/;
-const RUNS_TEXT = new Set(["eval", "source", "."]);
+const SOURCE = new Set(["source", "."]);
 const INDIRECT = /\$\{!/;
 
 /** What sets variables in a command's words: "assign" (NAME=value alone), "declare" (export and the like), "builtin" or null. */
@@ -339,19 +347,32 @@ function builtTarget(rest, setter) {
 }
 
 /**
+ * Whether a part sources text the guard can't see (the CTO's ruling on PR 1853's regression fix): a process substitution `<(...)`,
+ * /dev/stdin or /dev/fd/*, a here-string or heredoc, or a path built with `$` or a backtick. A plain file path keeps main's verdict,
+ * so `set -a; . ./.env.sentry.local; set +a; pnpm deploy:test` is not blocked.
+ */
+function unseenSource({ raw, words: rest, op, heredoc }) {
+  if (!SOURCE.has(base(rest[0]))) return false;
+  const path = rest[1] === "--" ? rest[2] : rest[1];
+  if (path === undefined || (op === "(" && /<$/.test(raw.at(-1)))) return true;
+  return heredoc === true || raw.some((w) => w.includes("<<<")) || /^\/dev\/(?:stdin$|fd\/)/.test(path) || DOLLAR.test(path);
+}
+
+/**
  * The CTO's rule on PR 1853 (#1850): the index of the first part of text after which NODE_OPTIONS may hold a value the guard can't
  * read, or Infinity. That is a part that names NODE_OPTIONS anywhere (quoted, in an eval string, as a loop variable, an expansion
  * or an export with no value) other than in a plain NODE_OPTIONS= or += word it reads in full with no watch flag, a setter that
- * names its target through `$`, a brace or a glob, an eval, source or . part, or a `${!...}` expansion. A mention or `${!` outside
+ * names its target through `$`, a brace or a glob, an eval part, a source or . part of text it can't see, or a `${!...}` expansion. A mention or `${!` outside
  * every part's words (a comment, a heredoc) counts from the first part.
  */
 export function unreadFrom(text, parts) {
   let seen = 0;
-  for (const [i, { raw, words: rest, assign }] of parts.entries()) {
+  for (const [i, part] of parts.entries()) {
+    const { raw, words: rest, assign } = part;
     const setter = setterOf(rest), all = mentions(raw);
     const named = setter === "declare" ? [...assign, ...rest.slice(1)] : assign;
     const plain = mentions(named.filter((w) => /^NODE_OPTIONS\+?=/i.test(w) && nodeWatch([w]) === null));
-    if (all > plain || RUNS_TEXT.has(base(rest[0])) || raw.some((w) => INDIRECT.test(w))) return i;
+    if (all > plain || base(rest[0]) === "eval" || unseenSource(part) || raw.some((w) => INDIRECT.test(w))) return i;
     if ((setter === "declare" || setter === "builtin") && builtTarget(rest, setter)) return i;
     seen += all;
   }

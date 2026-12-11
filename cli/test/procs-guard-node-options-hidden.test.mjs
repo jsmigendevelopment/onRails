@@ -1,5 +1,6 @@
 // Tests for #1850, security review round 3 of PR 1853, and the CTO's ruling on it: a closed list of forms where the name
-// NODE_OPTIONS never appears in full. Every later part counts as watch mode on when the text has an eval, source or . part,
+// NODE_OPTIONS never appears in full. Every later part counts as watch mode on when the text has an eval part, a source or .
+// part of text the guard can't see (narrowed by the CTO's ruling on the regression fix; plain paths: the source test file),
 // any ${!...} expansion, or a setter target (export family, printf -v, read, mapfile, readarray) that contains {, *, ? or [.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -27,13 +28,14 @@ const blocked = (commands) => {
   }
 };
 
-test("#1850 round 3: an eval, source or . part makes every later part a watcher", () => {
+test("#1850 round 3: an eval part, or a source or . part of unseen text, makes every later part a watcher", () => {
   blocked([
     "a=NODE_; b=OPTIONS; eval \"export $a$b=--watch\"; node app.js &", "eval \"export NODE_\\OPTIONS=--watch\"; node app.js &",
     "eval \"export NODE_OP''TIONS=--watch\"; node app.js &", "eval \"$cmd\"; node app.js", ". <(printf 'export NODE_%s=--watch' OPTIONS); node app.js &",
-    ". ./o.sh; node app.js", "source ./o.sh && node app.js", "builtin source o.sh; node app.js", "command eval x; node app.js",
+    // Narrowed by the CTO's ruling on PR 1853's regression fix: these sourced plain paths (./o.sh, o.sh) before, now unseen text.
+    ". /dev/stdin <<< x; node app.js", "source <(cat o.sh) && node app.js", "builtin source $f; node app.js", "command eval x; node app.js",
   ]);
-  assert.equal(verdict(". ./o.sh; node app.js").name, "NODE_OPTIONS=<unknown> node");
+  assert.equal(verdict(". /dev/stdin <<< x; node app.js").name, "NODE_OPTIONS=<unknown> node");
   for (const command of ["a=NODE_; b=OPTIONS; eval \"export $a$b=--watch\"; node app.js &", ". <(printf 'export NODE_%s=--watch' OPTIONS); node app.js &"]) {
     assert.equal(hook(command).status, 2, command);
   }
