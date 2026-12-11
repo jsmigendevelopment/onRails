@@ -5,7 +5,7 @@
 // The master copy is scripts/procs-stop.mjs in the kit; sync-skills.mjs copies it next to procs.mjs.
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { base, commandWords, findAgent, isFlag, nodeWatch, sameStart, segments, setterOf, UNREAD, unreadFrom } from "./procs-records.mjs";
+import { base, commandWords, findAgent, isFlag, namesOptions, nodeWatch, sameStart, segments, setterOf, UNREAD, unreadFrom } from "./procs-records.mjs";
 import { update } from "./procs-store.mjs";
 
 export const GRACE_S = 5;
@@ -330,7 +330,9 @@ export function commands(text, depth = 0, kit = NOT_KIT) {
     const watch = nodeWatch(setter ? [...assign, ...rest.slice(1)] : assign);
     if (watch && setter) exported = watch;
     const on = setter ? null : watch ?? exported ?? (i > from ? UNREAD : null);
-    const found = on ? { kind: "long", name: `NODE_OPTIONS=${on} ${base(rest[0])}` } : classify(rest, depth, { kit, relative });
+    // Only an earlier part that names NODE_OPTIONS put this one under watch: the message says so first (#1864).
+    const mention = on && !watch && !exported && namesOptions(parts[from]);
+    const found = on ? { kind: "long", name: `NODE_OPTIONS=${on} ${base(rest[0])}`, ...(mention && { mention }) } : classify(rest, depth, { kit, relative });
     if (masked && found.kind === "short") return { found: { kind: "unknown", name: base(masked.argv[0]) }, argv: masked.argv, assign: masked.assign, op, timeout };
     return { found, argv: rest, assign, op, timeout };
   });
@@ -366,9 +368,9 @@ export function longRunning(command, { background = false, kit = NOT_KIT } = {})
   let dir = null;
   for (const s of commands(String(command ?? ""), 0, kit)) {
     if (base(s.argv[0]) === "cd") { dir = s.argv.find((w, i) => i > 0 && !isFlag(w)) ?? null; continue; }
-    const { kind, name } = s.found;
+    const { kind, name, mention } = s.found;
     if (!s.timeout && (kind === "long" || (kind === "unknown" && (s.op === "&" || background)))) {
-      return { kind, name: name ?? base(s.argv[0]), argv: s.argv, assign: s.assign, dir };
+      return { kind, name: name ?? base(s.argv[0]), argv: s.argv, assign: s.assign, dir, ...(mention && { mention }) };
     }
   }
   return null;
@@ -395,6 +397,10 @@ function callCommand(input) {
   return typeof c === "string" ? c : null;
 }
 
+// The line put before the block message when only an earlier part that names NODE_OPTIONS made the guard block (#1864). It
+// holds none of the command's text: outside text in a quoted argument must never come back as a line to run.
+const MENTION_LINE = "An earlier part of this call names NODE_OPTIONS, so the guard can't tell what node would run with. You can run that part in its own Bash call first.";
+
 /**
  * The PreToolUse hook's answer for one tool call (the hook's JSON): the reason to block it, or null to let it run.
  * Only shell tools are looked at. script is `node <path to procs.mjs>`, anchored the same with an absolute path. kit says
@@ -410,8 +416,9 @@ export function guardMessage(call, script, anchored = script, registryProblem, k
   const blocked = `Blocked, and nothing ran: ${why}. AGENTS.md rule 15: start every dev server, preview, watcher and background process through the registry, so it is stopped when its task is done.`;
   const limit = "It ends by itself? Run it in the foreground, without & or run_in_background, or limit it: timeout 300 <command>";
   const problem = registryProblem?.(found.dir);
-  if (problem) return [blocked, `The registry can't be used (${problem}).`, limit].join("\n");
-  return [blocked,
+  const first = found.mention ? [MENTION_LINE, blocked] : [blocked];
+  if (problem) return [...first, `The registry can't be used (${problem}).`, limit].join("\n");
+  return [...first,
     "Run this instead (it starts it in the background, records it, and stops it after 2 hours at most). Fill in --why and --until:",
     `  ${registryCommand(found, script, anchored)}`,
     `Its first line names the id. When you are done with it, stop it: ${found.dir ? anchored : script} stop <id>`,

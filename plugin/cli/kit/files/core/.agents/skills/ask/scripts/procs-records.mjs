@@ -326,6 +326,15 @@ export function nodeWatch(words) {
 const mentions = (words) => words.reduce((n, w) => n + (w.match(MENTION)?.length ?? 0), 0);
 
 /**
+ * Whether a part names NODE_OPTIONS other than in a plain NODE_OPTIONS= or += word the guard reads in full with no watch flag:
+ * unreadFrom's first test, and the guard message's cue that this part alone made a later part look like a watcher (#1864).
+ */
+export function namesOptions({ raw, words: rest, assign }) {
+  const named = setterOf(rest) === "declare" ? [...assign, ...rest.slice(1)] : assign;
+  return mentions(raw) > mentions(named.filter((w) => /^NODE_OPTIONS\+?=/i.test(w) && nodeWatch([w]) === null));
+}
+
+/**
  * Whether a setter names the variable it sets through `$`, a backtick, a brace or a glob, so the guard can't know it isn't
  * NODE_OPTIONS: `export $n=...`, `export NODE_OPTION{S,X}=...`, `printf -v "$n"`, `read $n`. A name reference (`declare -n`) names
  * its target through its value, or through the first assignment after it, so it counts too.
@@ -368,11 +377,9 @@ function unseenSource({ raw, words: rest, op, heredoc }) {
 export function unreadFrom(text, parts) {
   let seen = 0;
   for (const [i, part] of parts.entries()) {
-    const { raw, words: rest, assign } = part;
+    const { raw, words: rest } = part;
     const setter = setterOf(rest), all = mentions(raw);
-    const named = setter === "declare" ? [...assign, ...rest.slice(1)] : assign;
-    const plain = mentions(named.filter((w) => /^NODE_OPTIONS\+?=/i.test(w) && nodeWatch([w]) === null));
-    if (all > plain || base(rest[0]) === "eval" || unseenSource(part) || raw.some((w) => INDIRECT.test(w))) return i;
+    if (namesOptions(part) || base(rest[0]) === "eval" || unseenSource(part) || raw.some((w) => INDIRECT.test(w))) return i;
     if ((setter === "declare" || setter === "builtin") && builtTarget(rest, setter)) return i;
     seen += all;
   }
