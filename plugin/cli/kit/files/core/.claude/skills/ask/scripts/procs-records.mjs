@@ -288,6 +288,11 @@ const DECLARE = new Set(["export", "declare", "typeset", "local", "readonly"]);
 const SETTERS = { printf: null, read: /^-[A-Za-z]*[pdtunNi]$/, mapfile: /^-[A-Za-z]*[dnOsuCc]$/, readarray: /^-[A-Za-z]*[dnOsuCc]$/ };
 const DOLLAR = /[$`]/;
 const MENTION = /NODE_OPTIONS/gi;
+// Fix round 3's closed list: a target name the shell builds (`$n`, `NODE_OPTION{S,X}`, a glob), a part that runs text the
+// guard can't see (eval, source, .), and an indirect expansion (`${!n:=--watch}` assigns to the variable n names).
+const BUILT = /[$`{*?[]/;
+const RUNS_TEXT = new Set(["eval", "source", "."]);
+const INDIRECT = /\$\{!/;
 
 /** What sets variables in a command's words: "assign" (NAME=value alone), "declare" (export and the like), "builtin" or null. */
 export const setterOf = (rest) =>
@@ -313,22 +318,22 @@ export function nodeWatch(words) {
 const mentions = (words) => words.reduce((n, w) => n + (w.match(MENTION)?.length ?? 0), 0);
 
 /**
- * Whether a setter names the variable it sets through `$` or a backtick, so the guard can't know it isn't NODE_OPTIONS:
- * `export $n=...`, `printf -v "$n"`, `read $n`. A name reference (`declare -n`) names its target through its value, or through
- * the first assignment after it, so it counts too.
+ * Whether a setter names the variable it sets through `$`, a backtick, a brace or a glob, so the guard can't know it isn't
+ * NODE_OPTIONS: `export $n=...`, `export NODE_OPTION{S,X}=...`, `printf -v "$n"`, `read $n`. A name reference (`declare -n`) names
+ * its target through its value, or through the first assignment after it, so it counts too.
  */
-function dollarTarget(rest, setter) {
+function builtTarget(rest, setter) {
   const tool = base(rest[0]), args = rest.slice(1);
   if (setter === "declare") {
     if (tool !== "export" && args.some((w) => /^-[A-Za-z]*n/.test(w))) return true;
-    return args.some((w) => !isFlag(w) && DOLLAR.test(w.replace(/\+?=[\s\S]*$/, "")));
+    return args.some((w) => !isFlag(w) && BUILT.test(w.replace(/\+?=[\s\S]*$/, "")));
   }
   if (tool === "printf") {
     const at = args.findIndex((w) => w.startsWith("-v"));
-    return at >= 0 && DOLLAR.test(args[at] === "-v" ? args[at + 1] ?? "" : args[at]);
+    return at >= 0 && BUILT.test(args[at] === "-v" ? args[at + 1] ?? "" : args[at]);
   }
   for (let i = 0; i < args.length; i++) {
-    if (!isFlag(args[i])) { if (DOLLAR.test(args[i])) return true; } else if (SETTERS[tool].test(args[i])) i++;
+    if (!isFlag(args[i])) { if (BUILT.test(args[i])) return true; } else if (SETTERS[tool].test(args[i])) i++;
   }
   return false;
 }
@@ -336,8 +341,9 @@ function dollarTarget(rest, setter) {
 /**
  * The CTO's rule on PR 1853 (#1850): the index of the first part of text after which NODE_OPTIONS may hold a value the guard can't
  * read, or Infinity. That is a part that names NODE_OPTIONS anywhere (quoted, in an eval string, as a loop variable, an expansion
- * or an export with no value) other than in a plain NODE_OPTIONS= or += word it reads in full with no watch flag, or a setter that
- * names its target through `$`. A mention outside every part's words (a comment, a heredoc) counts from the first part.
+ * or an export with no value) other than in a plain NODE_OPTIONS= or += word it reads in full with no watch flag, a setter that
+ * names its target through `$`, a brace or a glob, an eval, source or . part, or a `${!...}` expansion. A mention or `${!` outside
+ * every part's words (a comment, a heredoc) counts from the first part.
  */
 export function unreadFrom(text, parts) {
   let seen = 0;
@@ -345,8 +351,9 @@ export function unreadFrom(text, parts) {
     const setter = setterOf(rest), all = mentions(raw);
     const named = setter === "declare" ? [...assign, ...rest.slice(1)] : assign;
     const plain = mentions(named.filter((w) => /^NODE_OPTIONS\+?=/i.test(w) && nodeWatch([w]) === null));
-    if (all > plain || ((setter === "declare" || setter === "builtin") && dollarTarget(rest, setter))) return i;
+    if (all > plain || RUNS_TEXT.has(base(rest[0])) || raw.some((w) => INDIRECT.test(w))) return i;
+    if ((setter === "declare" || setter === "builtin") && builtTarget(rest, setter)) return i;
     seen += all;
   }
-  return mentions([text]) > seen ? 0 : Infinity;
+  return mentions([text]) > seen || INDIRECT.test(text) ? 0 : Infinity;
 }
