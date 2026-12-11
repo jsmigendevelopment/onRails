@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Every record a pull request still lacks, in one run (#1740), so a missing record never shows up one check at a time.
-//   node missing-records.mjs <pr> --repo <owner>/<name> --sha <sha> [--after-gate]
+//   node missing-records.mjs <pr> --repo <owner>/<name> --sha <sha> [--after-gate [--coordination <n>]]
 // From your checkout of main, it runs main's own record checks as child processes, each with the arguments `coordinate`
 // gives it: own-branch.mjs, pr-size.mjs (without --record), evidence.mjs verify, pr-rules.mjs, agent-files.mjs gate and
 // insights.mjs has-records. It runs every one, even after a failure, and prints one list: each check, its exit code and
@@ -11,6 +11,8 @@
 // Before the gate (the default), a missing `check` record is the gate's to write: has-records missing only that shows
 // as "comes from the gate" and doesn't fail the run. --after-gate counts it like any other. has-records reads only this
 // checkout, so each missing job or review record it names carries the harvest note.
+// --after-gate also runs merge-hold.mjs (#1892), with --coordination if given: a hold on the coordination issue that no
+// later comment lifted fails the run. Its lines show even when it passes, so a comment it didn't read is listed.
 // Fail-closed: a check that is missing, can't start, crashes, is killed or times out counts as failed.
 // Exit 0: every check exited 0. 1: any check didn't. 2: a usage error, and no check ran.
 import { spawnSync } from "node:child_process";
@@ -19,7 +21,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const USAGE = "usage: missing-records.mjs <pr> --repo <owner>/<name> --sha <40-character lower-case sha> [--after-gate]";
+const USAGE = "usage: missing-records.mjs <pr> --repo <owner>/<name> --sha <40-character lower-case sha> [--after-gate [--coordination <n>]]";
 const PR = /^[1-9]\d{0,9}$/;
 const SHA = /^[0-9a-f]{40}$/;
 // Neither part may start with "-", so no value reaches a child as an option.
@@ -39,15 +41,19 @@ function parse(argv) {
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i];
     if (arg === "--after-gate" && !opts.afterGate) opts.afterGate = true;
-    else if ((arg === "--repo" || arg === "--sha") && !(arg in opts) && i + 1 < rest.length) opts[arg] = rest[++i];
+    else if (["--repo", "--sha", "--coordination"].includes(arg) && !(arg in opts) && i + 1 < rest.length) opts[arg] = rest[++i];
     else return null;
   }
   if (!PR.test(pr ?? "") || !REPO.test(opts["--repo"] ?? "") || !SHA.test(opts["--sha"] ?? "")) return null;
-  return { pr, repo: opts["--repo"], sha: opts["--sha"], afterGate: opts.afterGate };
+  const coordination = opts["--coordination"];
+  if (coordination !== undefined && (!opts.afterGate || !PR.test(coordination))) return null;
+  return { pr, repo: opts["--repo"], sha: opts["--sha"], afterGate: opts.afterGate, coordination };
 }
 
 /** The checks, in `coordinate`'s order, each with the arguments its step gives it. */
-function checks({ pr, repo, sha }) {
+function checks({ pr, repo, sha, afterGate, coordination }) {
+  const hold = { name: "merge-hold.mjs", script: "merge-hold.mjs", always: true,
+    args: [pr, "--repo", repo, ...(coordination ? ["--coordination", coordination] : [])] };
   return [
     { name: "own-branch.mjs", script: "own-branch.mjs", args: [pr, "--repo", repo] },
     { name: "pr-size.mjs", script: "pr-size.mjs", args: [pr, "--repo", repo] },
@@ -55,6 +61,7 @@ function checks({ pr, repo, sha }) {
     { name: "pr-rules.mjs", script: "pr-rules.mjs", args: [pr, "--repo", repo, "--head", sha] },
     { name: "agent-files.mjs gate", script: "agent-files.mjs", args: ["gate", pr, "--repo", repo, "--head", sha] },
     { name: "insights.mjs has-records", script: "insights.mjs", args: ["has-records", "--pr", pr, "--sha", sha] },
+    ...(afterGate ? [hold] : []),
   ];
 }
 
@@ -90,7 +97,7 @@ function report(check, result, state, opts) {
   const code = result.status === null ? "no exit code" : `exit ${result.status}`;
   const head = { pass: "pass", gate: "comes from the gate: the gate writes the check record", fail: "FAIL" }[state];
   const out = [`- ${check.name}: ${head} (${code}${result.why ? `, ${result.why}` : ""})`];
-  if (state === "pass") return out;
+  if (state === "pass" && !check.always) return out;
   const harvest = `insights.mjs harvest --pr ${opts.pr} --repo ${opts.repo}`;
   for (const line of result.lines.slice(0, MAX_LINES)) {
     const cut = line.length > MAX_CHARS ? ` [cut: ${line.length - MAX_CHARS} more characters]` : "";

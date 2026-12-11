@@ -1,5 +1,5 @@
 // #1892: `missing-records.mjs <pr> --after-gate` also runs merge-hold.mjs, which reads the coordination issue's comments
-// over REST and fails while a trusted comment holds the pull request's merge, newer than its last `Checks: pass @ <sha>`.
+// over REST and fails while a trusted comment holds the pull request's merge and no later trusted comment lifts it.
 // A temp checkout of main holds the real coordinate scripts, with the six record checks swapped for fakes that pass; a
 // fake gh answers the REST reads, so no test calls GitHub.
 import { test } from "node:test";
@@ -11,18 +11,20 @@ import { copyGitHubTrust, fakeGh, put, tmp, unixOnly } from "./helpers.mjs";
 import { REPO, SCRIPTS, SHA, git } from "./insights-land-fakes.mjs";
 
 const CHECKS = ["own-branch.mjs", "pr-size.mjs", "evidence.mjs", "pr-rules.mjs", "agent-files.mjs", "insights.mjs"];
-const GATE_AT = "2026-12-11T18:00:00Z";
-const PR_COMMENTS = "repos/acme/app/issues/40/comments?per_page=100";
-const HOLDS = `repos/acme/app/issues/1228/comments?per_page=100&since=${GATE_AT}`;
+const OPENED = "2026-12-11T17:00:00Z";
+const HOLDS = `repos/acme/app/issues/1228/comments?per_page=100&since=${OPENED}`;
 
 /** A comment as REST gives it: `login` wrote `body` at `at`, unedited unless `edited` is given. */
 const comment = (id, login, at, body, edited = at) => ({ id, user: { login, type: "User" }, created_at: at, updated_at: edited, body });
 const HOLD = comment(7001, "acme", "2026-12-11T18:27:09Z", "**PR #40 (#39): please hold its merge.** (organizer)\n\nMore after the first line.");
+// The gate's verdict on #40, after its last Checks: pass: AC-1892-1's hold comes later.
+const GATE = comment(11, "acme", "2026-12-11T18:00:00Z", `Checks: pass @ ${SHA}\nFence: ok`);
 
-/** The REST answers for a run: the repo, the pull request's gate comment, and `holds` on coordination issue #1228. */
-const api = (holds) => ({
+/** The REST answers for a run: the repo, pull request #40 and its gate comment, and `holds` on coordination issue #1228. */
+const api = (holds, gate = GATE) => ({
   "repos/acme/app": { owner: { login: "acme" } },
-  [PR_COMMENTS]: [comment(11, "acme", GATE_AT, `Checks: pass @ ${SHA}\nFence: ok`)],
+  "repos/acme/app/pulls/40": { number: 40, created_at: OPENED },
+  "repos/acme/app/issues/40/comments?per_page=100": [gate],
   ...(holds && { [HOLDS]: holds }),
 });
 
@@ -82,8 +84,23 @@ test("AC-1892-4: WHEN the coordination issue can't be read THEN the check fails 
   }
 });
 
-test("#1892: a hold from before the last Checks: pass, a lift that was edited, or a hold on another number doesn't count the wrong way", unixOnly, () => {
-  const older = comment(7004, "acme", "2026-12-11T17:59:59Z", "PR #40: please hold its merge.", "2026-12-11T18:05:00Z");
+test("#1892: a hold stands until it is lifted, even when the gate's Checks: pass came after it, as on #1886", unixOnly, () => {
+  const r = afterGate(api([HOLD], comment(12, "acme", "2026-12-11T18:28:57Z", `Checks: pass @ ${SHA}`)));
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /HOLD: comment 7001 from acme/);
+});
+
+test("#1892: a lift counts only in the first line, so a condition further down doesn't end the hold; \"doesn't hold the merge\" holds nothing", unixOnly, () => {
+  const optional = comment(7008, "acme", "2026-12-11T18:10:00Z", "**PR #40: the probe is optional**\n\nIt doesn't hold the merge by itself.");
+  assert.equal(afterGate(api([optional])).status, 0, "a negated hold word is no hold");
+  const fresh = "**PR #40 (#39): it needs a fresh code review at the current head**\n\n- **The fresh review approves:** the hold ends.";
+  const r = afterGate(api([HOLD, comment(7009, "acme", "2026-12-11T18:27:50Z", fresh)]));
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout, /lifted: comment 7009/);
+});
+
+test("#1892: a comment from before the pull request opened, a lift that was edited, or a hold on another number doesn't count the wrong way", unixOnly, () => {
+  const older = comment(7004, "acme", "2026-12-11T16:59:59Z", "PR #40: please hold its merge.", "2026-12-11T18:05:00Z");
   const other = comment(7005, "acme", "2026-12-11T18:10:00Z", "PR #400: don't merge.");
   assert.equal(afterGate(api([older, other])).status, 0, "neither holds #40");
   const edited = comment(7006, "acme", "2026-12-11T19:00:00Z", "#40: hold ends.", "2026-12-11T19:05:00Z");
@@ -100,4 +117,15 @@ test("#1892: --coordination <n> names the issue where the profile doesn't, and w
   assert.equal(unset.status, 0, unset.stdout + unset.stderr);
   assert.match(unset.stdout, /    \| merge-hold: no coordination issue is set \(\[lanes\] coordination_issue in docs\/profile\.toml, or --coordination <n>\), so no hold was read\./);
   assert.doesNotMatch(unset.calls, /issues\/1228/);
+});
+
+test("#1892: --coordination without --after-gate, or with a value that isn't a number, is a usage error and reads nothing", unixOnly, () => {
+  const root = checkout();
+  for (const args of [["--coordination", "1228"], ["--after-gate", "--coordination", "-1"], ["--after-gate", "--coordination"]]) {
+    const gh = fakeGh(tmp("onrails-merge-hold-gh-"), api([HOLD]), {}, { cwd: root });
+    const argv = [join(root, SCRIPTS, "missing-records.mjs"), "40", "--repo", "acme/app", "--sha", SHA, ...args];
+    const r = spawnSync(process.execPath, argv, { cwd: root, encoding: "utf8", env: gh.env });
+    assert.equal(r.status, 2, `${JSON.stringify(args)}: ${r.stdout}${r.stderr}`);
+    assert.equal(gh.calls(), "", `${JSON.stringify(args)}: no read`);
+  }
 });
