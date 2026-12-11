@@ -31,7 +31,8 @@ test("AC-1661-2: a missing capability is never a decision row, a hold or the per
 test("AC-1661-3: a permission check's no, a hook's block and an open prompt are limits; the message is posted", () => {
   assert.match(paragraph, /a permission check's no, a hook's block, an open permission or trust prompt/);
   assert.match(paragraph, /Stop that action, post the exact message in the same turn/);
-  assert.match(paragraph, /The one exception is a hook whose own message says how to do the step safely/);
+  // #1903 replaced "The one exception is ..." with the exceptions of decisions 1669-2 and 1894-1 (AC-1903-1).
+  assert.match(paragraph, /The exceptions, each once and reported: a hook whose own message says how to do the step safely \(decision 1669-2, below\)/);
 });
 
 test("AC-1661-4: a command is never reworded or disguised to get past a check", () => {
@@ -159,4 +160,36 @@ test("AC-1894-2: WHEN docs/decisions/1894-1.md is read THEN its originator is th
   assert.match(text, /Still excluded: a second refusal of the same step stops; a permission check's no goes to the owner; installs, files outside the checkout, hook and permission files, and anything that sends data out\./);
   assert.match(text, /This narrows decision 1669-2 and doesn't replace decision 1669-1\./);
   assert.equal(fileProblem(text), null);
+});
+
+// #1903: `ask`'s "Try before you block" agrees with decision 1894-1.
+const bullet = (label) => paragraph.split("\n").find((l) => l.startsWith(`- **${label}`)) ?? "";
+
+test("AC-1903-1: WHEN ask/SKILL.md \"Try before you block\" is read THEN it cites decision 1894-1 and no longer says \"the one exception\"", () => {
+  const line = bullet("What doesn't count:**");
+  assert.match(line, /\(decision 1669-2, below\), and decision 1894-1's three:/);
+  assert.match(line, /retry a `cannot-parse` refusal of a read-only command or of the project's own lint, typecheck or tests in a simpler form/);
+  assert.match(line, /make a hook-refused edit of the project's own files with the file tool/);
+  assert.match(line, /put a script or file text typed into a command into a file first when a hook says so/);
+  assert.doesNotMatch(paragraph, /the one exception/i);
+});
+
+test("AC-1903-2: WHEN its hook-safe-way line is read THEN it says an ordinary command, such as a search, stops and goes to the person", () => {
+  const line = bullet("A hook that says the safe way**");
+  assert.match(line, /When a hook says to put something in a file first, do that only for a script or file text typed into a command; for an ordinary command, such as a search, stop that step and ask the person, as after a permission check's no \(decision 1894-1\)\./);
+});
+
+test("AC-1903-3: WHEN its \"Once per step\" line is read THEN a second refusal still stops, and the file-tool edit is the only allowed switch, never for hook or permission files", () => {
+  const line = bullet("Once per step.**");
+  assert.match(line, /A second refusal of the same step stops that step and goes to the person/);
+  assert.match(line, /The one allowed switch is decision 1894-1's file-tool edit: when a hook refuses a script that only edits the project's own files, make that edit with the file tool, never for hook or permission files\./);
+});
+
+test("AC-1903-4: WHEN the approval scan reads the changed lines THEN none of them asks, and the scan flags nothing", async () => {
+  const { scan, mdFiles, unconditionalAsks } = await import("./approval-scan.mjs");
+  for (const label of ["What doesn't count:**", "A hook that says the safe way**", "Once per step.**"]) {
+    assert.match(bullet(label), /decision 1894-1/, `${label} is the changed line`);
+    assert.deepEqual(unconditionalAsks(bullet(label)), [], label);
+  }
+  assert.deepEqual(scan(["AGENTS.md", ...mdFiles(".agents/skills")]).found, []);
 });
