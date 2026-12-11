@@ -5,7 +5,7 @@
 // The master copy is scripts/procs-stop.mjs in the kit; sync-skills.mjs copies it next to procs.mjs.
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { base, commandWords, findAgent, isFlag, nodeWatch, sameStart, segments, setterOf, UNREAD, unreadFrom } from "./procs-records.mjs";
+import { base, commandWords, findAgent, isFlag, namesOptions, nodeWatch, sameStart, segments, setterOf, UNREAD, unreadFrom } from "./procs-records.mjs";
 import { update } from "./procs-store.mjs";
 
 export const GRACE_S = 5;
@@ -330,13 +330,22 @@ export function commands(text, depth = 0, kit = NOT_KIT) {
     const watch = nodeWatch(setter ? [...assign, ...rest.slice(1)] : assign);
     if (watch && setter) exported = watch;
     const on = setter ? null : watch ?? exported ?? (i > from ? UNREAD : null);
-    const found = on ? { kind: "long", name: `NODE_OPTIONS=${on} ${base(rest[0])}` } : classify(rest, depth, { kit, relative });
+    // An earlier part that names NODE_OPTIONS, with no watch flag in sight, put this one under watch: the message may name that
+    // part (#1864), with what this one would be on its own, so longRunning keeps the start line for a part blocked anyway.
+    // A part such as `printf -v NODE_OPTIONS %s --watch` may set the flag, so it keeps the start line too (#1850).
+    const cause = parts[from];
+    const named = on && !watch && !exported && namesOptions(cause) && !cause.raw.some((w) => WATCH_TEXT.test(w));
+    const alone = named ? classify(rest, depth, { kit, relative }).kind : null;
+    const mention = named ? { mention: label(cause.raw), alone: masked && alone === "short" ? "unknown" : alone } : {};
+    const found = on ? { kind: "long", name: `NODE_OPTIONS=${on} ${base(rest[0])}`, ...mention } : classify(rest, depth, { kit, relative });
     if (masked && found.kind === "short") return { found: { kind: "unknown", name: base(masked.argv[0]) }, argv: masked.argv, assign: masked.assign, op, timeout };
     return { found, argv: rest, assign, op, timeout };
   });
 }
 
 const ASSIGN = /^[A-Za-z_]\w*\+?=/;
+// Any word that could hold node's watch flag, read loosely: --watch, --watch=..., --watch-path, --watch_path.
+const WATCH_TEXT = /--watch/i;
 
 const SCRIPT_RUNNERS = new Set(["node", "bun", "deno", "tsx", "ts-node"]);
 
@@ -366,9 +375,11 @@ export function longRunning(command, { background = false, kit = NOT_KIT } = {})
   let dir = null;
   for (const s of commands(String(command ?? ""), 0, kit)) {
     if (base(s.argv[0]) === "cd") { dir = s.argv.find((w, i) => i > 0 && !isFlag(w)) ?? null; continue; }
-    const { kind, name } = s.found;
+    const { kind, name, mention, alone } = s.found;
     if (!s.timeout && (kind === "long" || (kind === "unknown" && (s.op === "&" || background)))) {
-      return { kind, name: name ?? base(s.argv[0]), argv: s.argv, assign: s.assign, dir };
+      // Blocked only because of the mention (#1864): on its own it would end by itself and run in the foreground.
+      const only = mention && (alone === "short" || (alone === "unknown" && s.op !== "&" && !background));
+      return { kind, name: name ?? base(s.argv[0]), argv: s.argv, assign: s.assign, dir, ...(only && { mention }) };
     }
   }
   return null;
@@ -376,6 +387,11 @@ export function longRunning(command, { background = false, kit = NOT_KIT } = {})
 
 // A word safe to paste into a shell as it is, else single-quoted.
 export const quote = (w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
+// A part's words to name it in a message, not to paste: a word with a blank is quoted, the rest shown as they are, cut at 80.
+const label = (words) => {
+  const text = words.map((w) => (/\s/.test(w) ? quote(w) : w)).join(" ");
+  return text.length > 80 ? `${text.slice(0, 79)}…` : text;
+};
 
 /**
  * The exact registry command for a command longRunning found, ready to paste. script is `node <path to procs.mjs>`. After a
@@ -396,6 +412,15 @@ function callCommand(input) {
 }
 
 /**
+ * The block message when a part is blocked only because an earlier part names NODE_OPTIONS (#1864). The verdict stays: the guard
+ * can't read what that part leaves in NODE_OPTIONS. The fix is to split the call, not the registry, so no start line is offered.
+ */
+function mentionMessage(found) {
+  return [`Blocked, and nothing ran: \`${label(found.argv)}\` comes after \`${found.mention}\`, which names NODE_OPTIONS, so the guard can't tell what node would run with (AGENTS.md rule 15).`,
+    `Run \`${found.mention}\` in its own Bash call first, then the rest in another. If the rest starts a server or watcher, the guard then says how to start it through the registry.`].join("\n");
+}
+
+/**
  * The PreToolUse hook's answer for one tool call (the hook's JSON): the reason to block it, or null to let it run.
  * Only shell tools are looked at. script is `node <path to procs.mjs>`, anchored the same with an absolute path. kit says
  * which words name the kit's own procs.mjs (ownScript), none by default.
@@ -405,6 +430,7 @@ export function guardMessage(call, script, anchored = script, registryProblem, k
   if (command === null || (call.tool_name && !/^(?:bash|shell|local_shell|exec_command)$/i.test(call.tool_name))) return null;
   const found = longRunning(command, { background: input.run_in_background === true, kit });
   if (!found) return null;
+  if (found.mention) return mentionMessage(found);
   const why = found.kind === "long" ? `\`${found.name}\` is a long-running command`
     : `\`${found.name}\` is started in the background and isn't known to end by itself`;
   const blocked = `Blocked, and nothing ran: ${why}. AGENTS.md rule 15: start every dev server, preview, watcher and background process through the registry, so it is stopped when its task is done.`;
