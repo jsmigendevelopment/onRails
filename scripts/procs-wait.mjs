@@ -2,8 +2,8 @@
 // of under 10 minutes, never a hand-written loop or a Monitor it then idles on.
 //   wait <id> --for <regex> [--max <s>]    until the registered process's log has a line that matches. Exit 0 prints the line,
 //                                           2 is `not yet: <last line>` (or a refusal), 3 means it exited without a match
-//        --final                            only the last non-empty line counts, once the process has exited: a gate's verdict,
-//                                           which an earlier line its checks print can't stand for (#1785, fix round 1)
+//        --final                            only the last non-empty line counts, once the process has exited (#1785, fix round 1).
+//                                           Progress only: any process can write to a log, so exit 0 is never a gate's verdict
 //   quiet [--minutes <n>] [--max <s>]      until the gate's quiet rule (requireQuiet in coordinate/scripts/gate.mjs) has held
 //                                           for n minutes. The streak is kept beside the registry, so the next call continues it.
 //                                           Only the ask skill's copy can run it: procs-quiet-rule.mjs is there alone

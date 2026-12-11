@@ -218,7 +218,7 @@ test("AC-1785-5: WHEN the guard hook sees `procs.mjs wait` or `procs.mjs quiet` 
   }
 });
 
-test("AC-1785-6: WHEN `coordinate/SKILL.md` 6.1 is read THEN it names `procs.mjs wait` and `procs.mjs quiet` in one line", () => {
+test("AC-1785-6: WHEN `coordinate/SKILL.md` 6.1 is read THEN it names `procs.mjs wait` and `procs.mjs quiet` in one line, and the verdict is the gate's exit code", () => {
   const lines = repoFile(".agents/skills/coordinate/SKILL.md").split("\n");
   const from = lines.findIndex((l) => l.startsWith("   1. **Local checks**"));
   const to = lines.findIndex((l, i) => i > from && /^ {3}2\. \*\*/.test(l));
@@ -226,7 +226,11 @@ test("AC-1785-6: WHEN `coordinate/SKILL.md` 6.1 is read THEN it names `procs.mjs
   const named = lines.slice(from, to).filter((l) => l.includes("procs.mjs wait") && l.includes("procs.mjs quiet"));
   assert.equal(named.length, 1, "one line names both");
   assert.match(named[0], /Monitor/, "and says not to idle on a Monitor");
-  assert.match(named[0], /procs\.mjs wait <id> --for '\^GATE ' --final/, "the gate's verdict is its last line (fix round 1)");
-  assert.match(named[0], /full sha/, "and counts only with the head's full sha");
-  assert.ok(named[0].indexOf("procs.mjs quiet") < named[0].indexOf("procs.mjs wait"), "quiet comes before the gate");
+  // Fix round 2: a step of the head can write any line to a log, so only the gate's own exit code is a verdict.
+  assert.match(named[0], /never a verdict/, "wait's exit 0 is never a verdict");
+  assert.match(named[0], /--final` included/, "not even with --final");
+  assert.match(named[0], /the gate's own exit code/, "the verdict is the gate's exit code");
+  assert.match(named[0], /foreground run or the shell tool's own background run/, "read where the agent's shell sees it");
+  assert.doesNotMatch(named[0], /--for '\^GATE '|Exit 0 prints that line|Only `GATE PASS`/, "no line read from a log stands for a pass");
+  assert.ok(named[0].indexOf("procs.mjs quiet") < named[0].indexOf("exit code"), "quiet comes before the gate");
 });

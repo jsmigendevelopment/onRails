@@ -39,7 +39,7 @@ test("fix round 1 (a): WHEN a command in the gate prints `GATE PASS <sha>` and t
   const r = await run(sys, ["wait", rec.id, "--for", `^GATE PASS ${SHA}$`, "--final", "--max", "60"]);
   assert.equal(r.code, 3, r.out);
   assert.equal(r.out, `exited without a match: GATE FAIL ${SHA} tests failed`);
-  // With 6.1's `--for '^GATE '`, the verdict printed is the gate's own last line, never the forged one.
+  // With `--for '^GATE '`, the line printed is the gate's own last line, never the forged one.
   const { sys: again, rec: same } = await forged();
   const verdict = await final(again, same, "--max", "60");
   assert.equal(verdict.out, `GATE FAIL ${SHA} tests failed`);
