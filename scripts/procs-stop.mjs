@@ -3,6 +3,8 @@
 // as written: it never signals anything it didn't start. It also says which Bash commands must start through the
 // registry (the PreToolUse guard, #842). No dependencies.
 // The master copy is scripts/procs-stop.mjs in the kit; sync-skills.mjs copies it next to procs.mjs.
+import { realpathSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
 import { base, commandWords, findAgent, isFlag, sameStart, segments } from "./procs-records.mjs";
 import { update } from "./procs-store.mjs";
 
@@ -151,21 +153,50 @@ function afterFlags(words) {
   return rest;
 }
 
-/** What a command's words are: { kind: "long", name } for a server or watcher, "short" when known to end, else "unknown". */
-export function classify(words, depth = 0) {
+// With no way to tell which file is the kit's own procs.mjs, none is (#1848).
+const NOT_KIT = () => false;
+
+/**
+ * Whether a word names the kit's own procs.mjs, the script self (#1848): the same file once links are resolved. A relative word
+ * counts only when relative is true, read from cwd, the folder the command starts in. Fail-closed: a path that can't be resolved isn't it.
+ */
+export function ownScript(self, cwd) {
+  const real = (path) => { try { return realpathSync(path); } catch { return null; } };
+  const me = real(self);
+  return (word, relative = false) => {
+    if (!me || typeof word !== "string" || base(word) !== "procs.mjs") return false;
+    if (!isAbsolute(word) && !(relative && typeof cwd === "string" && isAbsolute(cwd))) return false;
+    return real(isAbsolute(word) ? word : resolve(cwd, word)) === me;
+  };
+}
+
+/**
+ * What a command's words are: { kind: "long", name } for a server or watcher, "short" when known to end, else "unknown".
+ * own.kit(word, relative) says whether a word names the kit's own procs.mjs; own.relative, whether a relative path can (#1848).
+ */
+export function classify(words, depth = 0, own = {}) {
   if (!words.length) return { kind: "short" };
-  const tool = base(words[0]), rest = words.slice(1);
+  const tool = base(words[0]), rest = words.slice(1), kit = own.kit ?? NOT_KIT;
   if (["bash", "sh", "zsh", "dash", "ksh"].includes(tool) && depth < 3) {
     const c = rest.findIndex((w) => /^-[a-z]*c$/.test(w));
-    if (c >= 0 && rest[c + 1] !== undefined) return worst(commands(rest[c + 1], depth + 1).map((s) => (s.timeout ? { kind: "short" } : s.found)));
+    if (c >= 0 && rest[c + 1] !== undefined) return worst(commands(rest[c + 1], depth + 1, kit).map((s) => (s.timeout ? { kind: "short" } : s.found)));
   }
-  if (tool === "node" && rest.some((w) => /(?:^|[\\/])procs\.mjs$/.test(w))) return { kind: "short", name: "procs" };
-  if (PM.has(tool)) return packageManager(tool, rest, depth);
-  if (["npx", "pnpx", "bunx"].includes(tool)) return classify(afterFlags(rest), depth);
+  if (tool === "node" && ownProcs(rest, kit, own.relative)) return { kind: "short", name: "procs" };
+  // A package manager can run its command from another folder (-C, --prefix), so a relative path after it is never the kit's.
+  if (PM.has(tool)) return packageManager(tool, rest, depth, { kit });
+  if (["npx", "pnpx", "bunx"].includes(tool)) return classify(afterFlags(rest), depth, { kit });
   const found = serverOrWatcher(tool, rest);
   if (found) return found;
   return SHORT_TOOLS.has(tool) ? { kind: "short" } : { kind: "unknown", name: tool };
 }
+
+// The kit's own procs.mjs ends by itself, and the words after it are its own (start's command). It counts only as the word right
+// after node: a flag before it may take it as its value (--import, -r, --env-file) and run something else, or be --watch (#1848).
+// The one exception is --no-warnings, exactly: it takes no value and changes neither the script nor how long it runs.
+const ownProcs = (rest, kit, relative) => {
+  const at = rest[0] === "--no-warnings" ? 1 : 0;
+  return rest.length > at && kit(rest[at], relative === true);
+};
 
 // Only the `dev` subcommand (or `pages dev`) serves: `dev` as a value (`deploy --env dev`, `versions upload --tag dev`) does not.
 const WRANGLER_VALUE_FLAGS = new Set(["-c", "--config", "-e", "--env", "--cwd"]);
@@ -238,7 +269,7 @@ function serverOrWatcher(tool, rest) {
   return flag && FLAG_TOOLS.has(tool) ? long(`${tool} ${flag}`) : null;
 }
 
-function packageManager(tool, rest, depth) {
+function packageManager(tool, rest, depth, own) {
   const args = [];
   for (let i = 0; i < rest.length; i++) {
     if (VALUE_FLAGS.has(rest[i])) i++;
@@ -246,7 +277,7 @@ function packageManager(tool, rest, depth) {
   }
   let [first, ...more] = args;
   if (["run", "run-script", "task"].includes(first)) [first, ...more] = more;
-  else if (["exec", "dlx", "x"].includes(first)) return classify(afterFlags(rest.slice(rest.indexOf(first) + 1)), depth);
+  else if (["exec", "dlx", "x"].includes(first)) return classify(afterFlags(rest.slice(rest.indexOf(first) + 1)), depth, own);
   if (!first) return { kind: "short" };
   if (ONE_SHOT.test(first) && !/(?:^|:)watch$/.test(first)) return { kind: "short" };
   if (LONG_SCRIPT.test(first)) return { kind: "long", name: `${tool} ${first}` };
@@ -265,15 +296,19 @@ const worst = (all) => all.reduce((a, b) => (RANK[b.kind] > RANK[a.kind] ? b : a
  * that ends a loop with a trailing `&` leave a tool that ends by itself, or nothing, but the whole may not. Main judged them unknown, so
  * they stay unknown, and argv is the command as it stood at the first stripped word (#843, review of PR 850).
  */
-export function commands(text, depth = 0) {
-  return segments(text).map(({ words, op }) => {
+export function commands(text, depth = 0, kit = NOT_KIT) {
+  return segments(text).map(({ words, op }, i) => {
     const { words: rest, timeout, assign, masked } = commandWords(words);
-    const found = classify(rest, depth);
+    // A relative path is read from the folder the command starts in, so it can name the kit's script only where nothing ran
+    // before it that could have moved: no cd or other command first, no wrapper such as env --chdir, and no shell inside (#1848).
+    const relative = depth === 0 && i === 0 && rest.length > 0 && words.find((w) => !ASSIGN.test(w)) === rest[0];
+    const found = classify(rest, depth, { kit, relative });
     if (masked && found.kind === "short") return { found: { kind: "unknown", name: base(masked.argv[0]) }, argv: masked.argv, assign: masked.assign, op, timeout };
     return { found, argv: rest, assign, op, timeout };
   });
 }
 
+const ASSIGN = /^[A-Za-z_]\w*=/;
 const SCRIPT_RUNNERS = new Set(["node", "bun", "deno", "tsx", "ts-node"]);
 
 /**
@@ -298,9 +333,9 @@ export function isLongProcess(args) {
  * that must. It blocks a server or watcher (unless a timeout of an hour or less limits it), anything not known to end
  * that has a trailing `&`, and, for run_in_background, anything not known to end. dir is the last `cd` before it.
  */
-export function longRunning(command, { background = false } = {}) {
+export function longRunning(command, { background = false, kit = NOT_KIT } = {}) {
   let dir = null;
-  for (const s of commands(String(command ?? ""))) {
+  for (const s of commands(String(command ?? ""), 0, kit)) {
     if (base(s.argv[0]) === "cd") { dir = s.argv.find((w, i) => i > 0 && !isFlag(w)) ?? null; continue; }
     const { kind, name } = s.found;
     if (!s.timeout && (kind === "long" || (kind === "unknown" && (s.op === "&" || background)))) {
@@ -333,12 +368,13 @@ function callCommand(input) {
 
 /**
  * The PreToolUse hook's answer for one tool call (the hook's JSON): the reason to block it, or null to let it run.
- * Only shell tools are looked at. script is `node <path to procs.mjs>`, anchored the same with an absolute path.
+ * Only shell tools are looked at. script is `node <path to procs.mjs>`, anchored the same with an absolute path. kit says
+ * which words name the kit's own procs.mjs (ownScript), none by default.
  */
-export function guardMessage(call, script, anchored = script, registryProblem) {
+export function guardMessage(call, script, anchored = script, registryProblem, kit = NOT_KIT) {
   const input = call?.tool_input, command = callCommand(input);
   if (command === null || (call.tool_name && !/^(?:bash|shell|local_shell|exec_command)$/i.test(call.tool_name))) return null;
-  const found = longRunning(command, { background: input.run_in_background === true });
+  const found = longRunning(command, { background: input.run_in_background === true, kit });
   if (!found) return null;
   const why = found.kind === "long" ? `\`${found.name}\` is a long-running command`
     : `\`${found.name}\` is started in the background and isn't known to end by itself`;

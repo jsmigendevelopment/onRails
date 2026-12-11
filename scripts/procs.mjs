@@ -25,12 +25,12 @@
 // Exit 0: done. 1: something was refused or can't be read. 2: a bad flag.
 // The master copy is scripts/procs.mjs in the kit; sync-skills.mjs copies it into the ask skill and the CLI.
 import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureWatcher, printable, readGuard, reap, sessionEnd, sessionStart, stopWorktrees, watch } from "./procs-hooks.mjs";
 import { MINUTE, SCRIPT, age, iso, newId, newRecord, survey, whoAmI } from "./procs-records.mjs";
 import { FIX, askAgain, fixable, homeDir, logFor, registryPath, untrusted, update } from "./procs-store.mjs";
-import { GRACE_S, NO_LIST, floor, forget, guardMessage, guarded, quote, stopRecords } from "./procs-stop.mjs";
+import { GRACE_S, NO_LIST, floor, forget, guardMessage, guarded, ownScript, quote, stopRecords } from "./procs-stop.mjs";
 import { realSys } from "./procs-sys.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
@@ -226,7 +226,8 @@ const USAGE = "Usage: procs.mjs start --why \"...\" --until \"...\" [--for <min>
 
 // The PreToolUse hook of Claude Code and Codex (#842): reads the tool call on stdin and blocks a long-running command
 // that isn't started through the registry (exit 2, the reason on stderr, which the agent reads). Check registry trust
-// only for a call the hook blocks. After a `cd` the hint uses the script's absolute path (#844).
+// only for a call the hook blocks. The hint names the script by its absolute path (#844), from any folder (#1848). Only this file is
+// the kit's own procs.mjs, read from the folder the call says it runs in (#1848).
 async function guard(sys, err) {
   const registryProblem = (cd) => {
     try {
@@ -238,7 +239,11 @@ async function guard(sys, err) {
     }
   };
   try {
-    const message = guardMessage(JSON.parse((await sys.stdin()) || "{}"), SCRIPT, `node ${quote(SELF.replace(/\\/g, "/"))}`, registryProblem);
+    const call = JSON.parse((await sys.stdin()) || "{}");
+    const kit = ownScript(SELF, typeof call?.cwd === "string" && isAbsolute(call.cwd) ? call.cwd : sys.cwd);
+    // The line it prints names this file by its absolute path, from any folder: a relative one may name another checkout's copy.
+    const anchored = `node ${quote(SELF.replace(/\\/g, "/"))}`;
+    const message = guardMessage(call, anchored, anchored, registryProblem, kit);
     if (message) return err(message), 2;
   } catch { /* an unreadable call is not this hook's to refuse */ }
   return 0;
