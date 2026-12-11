@@ -7,7 +7,7 @@ import { attributed, checkoutRoot, git, trustedRoot } from "./pr-size-trust.mjs"
 import { MANIFESTS, skipsDirectory, skipsFile } from "./scan-paths.mjs";
 
 export const SHA = /^[0-9a-f]{40}$/;
-const LOCAL_ONLY = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_NO_REPLACE_OBJECTS: "1" };
+export const LOCAL_ONLY = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_NO_REPLACE_OBJECTS: "1" };
 const HUNK = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@(?:\s|$)/;
 const NO_BLOB = "change with no patch and no matching regular-file blobs";
 const CROSS_SCAN = "moves text into or out of the code scan with no patch to read";
@@ -67,7 +67,9 @@ function regularBlob(rev, path) {
   return /^100(?:644|755) blob ([0-9a-f]{40})\0$/.exec(treeEntries(rev, [path]))?.[1];
 }
 
-function scanSkipped(rev, path) {
+/** True when the suspicious-code scan's walk skips `path` at `rev`, false when it reads it, undefined when a manifest
+ * there is a link it can't judge. Throws when the tree can't be read. */
+export function scanSkipped(rev, path) {
   const dirs = path.split("/");
   if (skipsFile(dirs.pop())) return true;
   for (const [i, dir] of dirs.entries()) {
