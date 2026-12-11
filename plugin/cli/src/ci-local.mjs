@@ -54,9 +54,8 @@ const COMMIT = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const REMOVE_WORKFLOWS = "--remove-workflows";
 const REMOVE_COMMAND = `${CI_FIX} ${REMOVE_WORKFLOWS}`;
 
-/** The message of the commit that removes the workflows, with the trailers the kit's commit-msg hook asks of an agent (#1796). */
-export const removeWorkflowsMessage = (issue) =>
-  `#${issue} Move off GitHub Actions: remove .github/workflows/, ci = "local"\n\nAgent-Model: unknown\nAgent-Effort: unknown`;
+/** The message of the commit that removes the workflows. */
+export const removeWorkflowsMessage = (issue) => `#${issue} Move off GitHub Actions: remove .github/workflows/, ci = "local"`;
 
 function workflowTreeArgs(ref) {
   return ["ls-tree", "-r", "-z", ref, "--", ".github/workflows"];

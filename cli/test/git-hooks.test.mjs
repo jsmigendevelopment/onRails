@@ -44,16 +44,24 @@ function branch(dir, name, lines) {
 const push = (dir, name, sha, remote = ZERO, env = {}) =>
   hook(dir, ["pre-push", "origin", "git@example.invalid:a/b.git"], { input: `refs/heads/${name} ${sha} refs/heads/${name} ${remote}\n`, env });
 
-test("AC-1796-1: commit-msg: WHEN an agent's message lacks the trailers THEN it's refused, and any value, unknown included, passes", () => {
-  assert.match(commitProblems("12: add the report\n", AGENT).join("\n"), /Agent-Model: and Agent-Effort: trailers/);
-  assert.match(commitProblems("12: add the report\n\nAgent-Model: unknown\n", AGENT).join("\n"), /the Agent-Effort: trailer/);
-  assert.deepEqual(commitProblems(`12: add the report${TRAILERS}`, AGENT), []);
-  assert.deepEqual(commitProblems("12: add the report\n\nagent-model: x\nAgent-Effort: high\n", { ONRAILS_AGENT: "1" }), []);
-  assert.deepEqual(commitProblems("Merge remote-tracking branch 'origin/main' into feat/12-report\n", AGENT), []);
-  assert.deepEqual(commitProblems("12: add the report\n", PERSON), [], "a person's own commit needs no agent trailers");
-  // An empty value isn't a trailer, and a comment line git drops doesn't count.
-  assert.match(commitProblems("12: x\n\nAgent-Model:\nAgent-Effort: low\n", AGENT).join("\n"), /Agent-Model:/);
-  assert.match(commitProblems("12: x\n\n# Agent-Model: unknown\nAgent-Effort: low\n", AGENT).join("\n"), /Agent-Model:/);
+// #1879: the owner dropped the trailer rule (12-11, item 9): "stop its commit hook requiring the AI model and effort
+// lines. The check that blocks AI credit lines stays." This replaces #1796's test that an agent's commit without them fails.
+test("AC-1879-1: commit-msg: WHEN an agent commit has no Agent-Model: or Agent-Effort: trailer THEN the hook accepts it", () => {
+  for (const env of [AGENT, { ONRAILS_AGENT: "1" }, PERSON]) {
+    for (const message of ["12: add the report\n", "12: add the report\n\nAgent-Model: unknown\n", "12: x\n\nAgent-Model:\nAgent-Effort: low\n",
+      "12: x\n\n# Agent-Model: unknown\nAgent-Effort: low\n", `12: add the report${TRAILERS}`, "Merge remote-tracking branch 'origin/main' into feat/12-report\n"]) {
+      assert.deepEqual(commitProblems(message, env), [], message);
+    }
+  }
+});
+
+test("AC-1879-2: commit-msg: WHEN an agent commit has an AI credit line THEN the hook still refuses it, with or without trailers", () => {
+  for (const line of ["Co-Authored-By: Claude <noreply@anthropic.com>", "Claude-Session: https://claude.ai/code/session_x",
+    "Generated with [Claude Code](https://claude.com/claude-code)"]) {
+    for (const env of [AGENT, { ONRAILS_AGENT: "1" }]) {
+      for (const tail of ["\n", TRAILERS]) assert.match(commitProblems(`12: x\n\n${line}${tail}`, env).join("\n"), /Remove the AI credit line/, line);
+    }
+  }
 });
 
 test("AC-1796-1: commit-msg: WHEN a message has an AI credit line THEN it's refused for anyone, and no credit line is ever asked for", () => {
@@ -105,14 +113,15 @@ test("AC-1796-1: install writes both hooks once, keeps a person's own hook, and 
   assert.equal(first.stdout, "Git hooks: installed commit-msg.\nGit hooks: installed pre-push.\n");
   for (const name of ["commit-msg", "pre-push"]) assert.ok(statSync(join(dir, ".git/hooks", name)).mode & 0o100, name);
   assert.equal(hook(dir, ["install"]).stdout, "", "a second run changes nothing");
-  // Through git itself: an agent's commit without the trailers fails, with them it passes.
+  // Through git itself: an agent's commit with an AI credit line fails (AC-1879-2); without trailers it passes (AC-1879-1).
   put(dir, "a.txt", "a\n");
   git(dir, "add", "a.txt");
   const commit = (message, env) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", message], { cwd: dir, encoding: "utf8", env: gitEnv(env) });
-  const refused = commit("12: add a", AGENT);
+  const refused = commit("12: add a\n\nClaude-Session: https://claude.ai/code/session_x", AGENT);
   assert.notEqual(refused.status, 0);
-  assert.match(refused.stderr, /Agent-Model: and Agent-Effort: trailers/);
-  assert.equal(commit(`12: add a${TRAILERS}`, AGENT).status, 0);
+  assert.match(refused.stderr, /Remove the AI credit line/);
+  const passed = commit("12: add a", AGENT);
+  assert.equal(passed.status, 0, passed.stderr);
 
   const own = repo();
   writeFileSync(join(own, ".git/hooks/pre-push"), "#!/bin/sh\nexit 0\n");
@@ -158,7 +167,7 @@ test("AC-1796-1: commit-msg: WHEN a message credits a person or mentions AI in p
   }
 });
 
-test("AC-1796-1: commit-msg: WHEN an agent commits a merge or a squash with its own message THEN no trailers are asked, and ci local's commit has them", unixOnly, () => {
+test("AC-1796-1: commit-msg: WHEN an agent commits a merge or a squash with its own message THEN it passes, and so does ci local's commit", unixOnly, () => {
   const dir = repo();
   hook(dir, ["install"]);
   git(dir, "switch", "-q", "-c", "side");

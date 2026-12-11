@@ -55,8 +55,13 @@ test("AC-129-1: WHEN a builder opens a pull request THEN the body's last line, f
   assert.equal(r.status, 0, r.stderr);
   assert.equal(lastLine(r.stdout), "Run: build · opus · low · 12 min · issue #12");
   assert.equal(parseLine(r.stdout).outcome, "pr-opened");
-  assert.match(text, /`Agent-Model: <model>`/);
-  assert.match(text, /`Agent-Effort: <effort>`/);
+});
+
+// #1879: the owner dropped the commit trailers (12-11, item 9); the model and effort stay in the insights records.
+test("AC-1879-4: WHEN the build skill and the insights reference are read THEN neither asks for the trailers, and the reference says where the model and effort are recorded", () => {
+  const reference = readFileSync(join(REPO, ".agents/skills/coordinate/references/insights.md"), "utf8");
+  for (const [name, text] of [["build", skill("build")], ["insights.md", reference]]) assert.doesNotMatch(text, /Agent-Model|Agent-Effort/i, name);
+  assert.match(reference, /model and effort are recorded in the pull request's insights records/);
 });
 
 test("AC-129-2: WHEN a review, security review or QA verdict is posted THEN its job line ends with the model, effort, duration and the commit judged", () => {

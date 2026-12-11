@@ -269,3 +269,13 @@ test("#200 round 1: WHEN git worktree remove fails THEN ci local runs git worktr
   assert.equal(await ciLocal(dir, { removeWorkflows: true, log: logger(), run: ok.run }), 0);
   assert.ok(!ok.calls.includes("git worktree prune"), "only after a failed remove");
 });
+
+// #1879: the owner dropped the hook's trailer rule (12-11, item 9), so ci local's commit carries no model or effort lines.
+test("AC-1879-3: WHEN ci local writes its commit THEN the message has no Agent-Model: or Agent-Effort: line", async () => {
+  const dir = repo();
+  const fake = fakeRun(dir);
+  assert.equal(await ciLocal(dir, { removeWorkflows: true, log: logger(), run: fake.run }), 0);
+  const commit = fake.calls.find((c) => c.startsWith("git commit"));
+  assert.match(commit, /Move off GitHub Actions/);
+  assert.doesNotMatch(commit, /Agent-Model|Agent-Effort/i);
+});

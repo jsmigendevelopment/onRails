@@ -4,10 +4,8 @@
 //   node git-hooks.mjs install                  write the two hooks; an existing hook that isn't the kit's is kept
 //   node git-hooks.mjs commit-msg <file>        git runs it with the message file
 //   node git-hooks.mjs pre-push <remote> <url>  git runs it with the refs on stdin
-// commit-msg: no AI credit line (a co-author at an AI vendor's or agent bot's address, a tool's own footer), ever. In an
-// agent session (CLAUDECODE=1, which Claude Code sets, or ONRAILS_AGENT=1, which .codex/config.toml sets) the message
-// also ends with `Agent-Model:` and `Agent-Effort:` trailers, any value, `unknown` included. A merge (MERGE_HEAD), a
-// squash (SQUASH_MSG), a fixup or a default merge message needs none.
+// commit-msg: no AI credit line (a co-author at an AI vendor's or agent bot's address, a tool's own footer), ever. It
+// asks for no model or effort lines: those live in the insights records (#1879).
 // pre-push, for each branch pushed: a feat/<n>-name or fix/<n>-name branch (pr-rules.mjs's rule, so it names its
 // issue) or a chore/<n>-name one (the kit's update flow), under pr-size.mjs's limit against <remote>/main. The kit's
 // data branches pass, and so does creating main. ONRAILS_NO_ISSUE="<reason>" lets a branch for a `no-issue` pull request
@@ -23,7 +21,6 @@ import { fileURLToPath } from "node:url";
 import { BRANCH } from "./pr-rules.mjs";
 import { main as countSize } from "./pr-size.mjs";
 
-export const TRAILERS = ["Agent-Model", "Agent-Effort"];
 const MARK = "onRails git hook (#1796)";
 const HOOKS = ["commit-msg", "pre-push"];
 // Only real AI-credit lines: a co-author at an AI vendor's address or an agent bot's GitHub address, and the tools' own
@@ -35,8 +32,6 @@ const AI_CREDIT = [
   /generated with \[claude code\]/i,
   /^\s*(?:claude|codex)-session:/i,
 ];
-const NO_TRAILERS = /^(?:Merge |fixup! |squash! |amend! )/;
-const TRAILER = /^([A-Za-z0-9][A-Za-z0-9-]*)[ \t]*:[ \t]*(\S.*)$/;
 const SCISSORS = /^# -+ >8 -+$/m;
 // Branches the kit pushes that never close an issue: screenshots, research, the loop's data and the records branch.
 const DATA_BRANCHES = /^(?:screenshots\/|research\/|chore\/insights-|dependabot\/)|^(?:claims|loop-status)$/;
@@ -47,33 +42,17 @@ const RECORDS = /^docs\/insights\//;
 const SCRIPT_DIRS = ".agents/skills/coordinate/scripts .agents/skills/ask/scripts";
 const ZERO = /^0+$/;
 
-/** True in a session an agent runs: its commits carry the run's trailers. */
-export const isAgent = (env) => env.CLAUDECODE === "1" || env.ONRAILS_AGENT === "1";
-
 /** The message as git keeps it: no comment lines, nothing after the scissors line. */
 function cleaned(message) {
   const cut = SCISSORS.exec(message);
   return (cut ? message.slice(0, cut.index) : message).split("\n").filter((line) => !line.startsWith("#")).join("\n").trim();
 }
 
-/** The trailer keys, in lower case, of the message's last paragraph. */
-function trailerKeys(text) {
-  const last = text.split(/\n[ \t]*\n/).at(-1) ?? "";
-  return new Set(last.split("\n").map((line) => TRAILER.exec(line)?.[1]?.toLowerCase()).filter(Boolean));
-}
-
-/** Every reason the commit message is refused. Empty when it passes. `merging`: git is making a merge or squash commit. */
-export function commitProblems(message, env = {}, { merging = false } = {}) {
+/** Every reason the commit message is refused. Empty when it passes. */
+export function commitProblems(message) {
   const text = cleaned(message);
-  const problems = text.split("\n").filter((line) => AI_CREDIT.some((re) => re.test(line)))
+  return text.split("\n").filter((line) => AI_CREDIT.some((re) => re.test(line)))
     .map((line) => `Remove the AI credit line "${line.trim()}": commits carry no AI credit.`);
-  if (!isAgent(env) || merging || NO_TRAILERS.test(text)) return problems;
-  const keys = trailerKeys(text);
-  const missing = TRAILERS.filter((key) => !keys.has(key.toLowerCase()));
-  if (missing.length) {
-    problems.push(`End the message with the ${missing.map((k) => `${k}:`).join(" and ")} trailer${missing.length > 1 ? "s" : ""}, after a blank line. Any value works; write \`unknown\` when your session doesn't show it.`);
-  }
-  return problems;
 }
 
 /** Every reason the push is refused. `count(base, sha)` is pr-size.mjs's exit code for the commit against base;
@@ -165,16 +144,11 @@ function remoteMain(remote, root) {
   return git(["rev-parse", "--verify", "-q", ref], root).status === 0 ? ref : null;
 }
 
-/** Only the variables the hooks read: who commits, and a push's no-issue and size exceptions. */
+/** Only the variables the hooks read: a push's no-issue and size exceptions. */
 const hookEnv = () => ({
-  CLAUDECODE: process.env.CLAUDECODE,
-  ONRAILS_AGENT: process.env.ONRAILS_AGENT,
   ONRAILS_NO_ISSUE: process.env.ONRAILS_NO_ISSUE,
   ONRAILS_SIZE_EXCEPTION: process.env.ONRAILS_SIZE_EXCEPTION,
 });
-
-/** True while git makes a merge or squash commit: its message is the person's or git's, not a build step's. */
-const merging = (root) => ["MERGE_HEAD", "SQUASH_MSG"].some((name) => existsSync(resolve(root, git(["rev-parse", "--git-path", name], root).stdout.trim())));
 
 /** True when the commits from..to change only docs/insights/ records. False when git can't tell. */
 function recordsOnly(from, to, root) {
@@ -194,7 +168,7 @@ export function main([command, ...args]) {
     for (const line of install(root)) process.stdout.write(`${line}\n`);
     return 0;
   }
-  if (command === "commit-msg" && args[0]) return report(commitProblems(readFileSync(args[0], "utf8"), hookEnv(), { merging: merging(root) }));
+  if (command === "commit-msg" && args[0]) return report(commitProblems(readFileSync(args[0], "utf8")));
   if (command === "pre-push") {
     const remote = args[0] ?? "origin";
     const count = (base, sha) => countSize(["--base", base, "--head", sha]);
