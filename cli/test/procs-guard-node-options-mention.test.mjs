@@ -3,6 +3,7 @@
 // unchanged, start line included. Every verdict stays as #1850 left it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
@@ -97,10 +98,22 @@ test("#1864 threat 3: WHEN the mentioning part quotes shell syntax THEN the adde
 // The four #1850 guard test files. That they are unedited shows in the diff against main, which both reviews check.
 const GUARD_FILES = ["any", "set", "hidden", "source"].map((n) => `./test/procs-guard-node-options-${n}.test.mjs`);
 
-test("AC-1864-3: WHEN the four #1850 guard test files run THEN they pass unedited", () => {
-  const args = ["--require", "./test/safe-path-preload.mjs", "--test", "--test-reporter=tap", ...GUARD_FILES];
+/** Asserts that files, run in one nested `node --test` from cli/, all exist and pass. */
+function runPasses(files) {
+  // Node 22 reads each --test path as a glob and skips one that matches nothing, so the run alone can't show a missing file.
+  for (const f of files) assert.ok(statSync(join(HERE, "..", f), { throwIfNoEntry: false })?.isFile(), `${f} names no file`);
+  const args = ["--require", "./test/safe-path-preload.mjs", "--test", "--test-reporter=tap", ...files];
   const r = spawnSync(process.execPath, args, { cwd: join(HERE, ".."), env: safeEnv(NESTED), encoding: "utf8", timeout: 240_000 });
   assert.equal(r.status, 0, r.stdout.slice(-2000));
   assert.match(r.stdout, /^# pass [1-9]/m, "the files ran");
   assert.match(r.stdout, /^# fail 0$/m);
+}
+
+test("AC-1864-3, AC-1868-2: WHEN the four #1850 guard test files exist and run THEN they pass unedited", () => runPasses(GUARD_FILES));
+
+test("AC-1868-1: WHEN one of the four #1850 file names names no file THEN AC-1864-3's run fails", () => {
+  for (const missing of GUARD_FILES) {
+    const files = GUARD_FILES.map((f) => (f === missing ? f.replace(".test.mjs", "-gone.test.mjs") : f));
+    assert.throws(() => runPasses(files), /names no file/, `${missing} renamed`);
+  }
 });
