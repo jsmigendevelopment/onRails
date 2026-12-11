@@ -1,0 +1,1 @@
+{"v":1,"issue":1887,"command":"node --require ./cli/test/safe-path-preload.mjs --test cli/test/versions.test.mjs cli/test/changelog-fragments.test.mjs","exit_code":0,"seconds":9.41,"sha":"d4dfe71152252b311c4366332371ab136f3c0f5e","artifacts":{},"at":"2026-12-11T21:16:58.276Z","tool":"evidence.mjs 1"}
