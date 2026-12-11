@@ -163,13 +163,24 @@ function named(file, line, sets) {
   return { paths: glob < 0 ? [base + anchored] : [], lines };
 }
 
-/** The macros in `files` that set `mark`, directly or through other macros: git expands them all the way through. */
-function macrosSetting(files, mark) {
-  const defs = files.flatMap(([, lines]) => lines).map((line) => line.trim().split(/\s+/)).filter(([name]) => name.startsWith("[attr]"));
+/** Each line of `files` read as a pattern and its attributes; a macro's pattern is `[attr]<name>`, quoted or not. */
+const parsedLines = (files) => files.flatMap(([, lines]) => lines.map((line) => parse(line.trim())).filter(Boolean));
+
+/** The attributes in `files` that mark a path by themselves, as pr-size.mjs decides: each goes on its own line through
+ * its generated(), so every value it counts (`set`, `true`) counts here, with no list of its own to fall behind. */
+async function marking(files) {
+  const attrs = [...new Set(parsedLines(files).flatMap(({ attrs }) => attrs))];
+  const set = await marked(attrs.map((attr, i) => `probe/${i} ${attr}\n`).join(""), attrs.map((_, i) => `probe/${i}`));
+  return new Set(attrs.filter((_, i) => set.has(`probe/${i}`)));
+}
+
+/** The macros in `files` that set the mark, directly or through other macros: git expands them all the way through. */
+function macrosSetting(files, direct) {
+  const defs = parsedLines(files).filter(({ pattern }) => pattern.startsWith("[attr]"));
   const macros = new Set();
   for (let size = -1; size !== macros.size; ) {
     size = macros.size;
-    for (const [name, ...attrs] of defs) if (attrs.some((attr) => mark.test(attr) || macros.has(attr))) macros.add(name.slice(6));
+    for (const { pattern, attrs } of defs) if (attrs.some((attr) => direct.has(attr) || macros.has(attr))) macros.add(pattern.slice(6));
   }
   return macros;
 }
@@ -179,9 +190,9 @@ function macrosSetting(files, mark) {
  * does, and asks git about each path a line names, so a mark with no file yet counts, and each tracked file. */
 async function orphans(attributes, allowed = NOT_COPIES) {
   const files = Object.entries(asFiles(attributes)).map(([file, text]) => [file, text.split(/\r?\n/)]);
-  const mark = /^linguist-generated(?:=true)?$/;
-  const macros = macrosSetting(files, mark);
-  const sets = (attrs) => attrs.some((attr) => mark.test(attr) || macros.has(attr));
+  const direct = await marking(files);
+  const macros = macrosSetting(files, direct);
+  const sets = (attrs) => attrs.some((attr) => direct.has(attr) || macros.has(attr));
   const read = files.flatMap(([file, lines]) => lines.map((line) => named(file, line, sets)));
   const tracked = git(REPO, "ls-files", "-z", "cli/src", ".agents/skills").split("\0");
   const paths = [...new Set([...read.flatMap((r) => r.paths), ...tracked])].filter((path) => SCRIPT_DIRS.test(path));
