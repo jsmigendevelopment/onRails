@@ -6,14 +6,15 @@
 //       local branch can shadow), a merge of the two with main's merge attributes, never the branch's, has no
 //       conflict and gives exactly <to>'s tree (or conflicts only in plugin/cli/kit/manifest.json and gives exactly
 //       <to>'s tree once manifest-merge.mjs's merge replaces that one file, #1741), <from> has its job
-//       and review records here, every review passed and every review job passed, and no review or review job at <to>
-//       failed. The merge is `git merge-tree --write-tree`; a git before 2.38 has no --write-tree, so it merges in a
-//       throwaway clone in TMPDIR that borrows this checkout's objects and changes none of its refs, index or files;
-//       its .git/info/attributes holds `* merge=text` and then this checkout's .gitattributes, which outrank the
+//       and review records here or in the checkout harvest writes to (#1890), every review passed and every review
+//       job passed, and no review or review job at <to> failed. The merge is `git merge-tree --write-tree`; a git
+//       before 2.38 has no --write-tree, so it merges in a throwaway clone in TMPDIR that borrows this checkout's
+//       objects and changes none of its refs, index or files; its .git/info/attributes holds `* merge=text` and then this checkout's .gitattributes, which outrank the
 //       branch's files, as merge-tree reads this checkout's. Every git call is isolated (see SAFE_GIT), and the temp folder goes on exit and on SIGHUP, SIGINT or SIGTERM.
 //       Then it writes a job record (job=carry-review, outcome=pass) and a copy of <from>'s latest review, both at
-//       <to>, through the writer. A rerun writes nothing new. Exit 1 says why, and the merge commit goes to a fresh
-//       pr-review. Exit 2: a usage or git error, or a sha that isn't a commit in this checkout.
+//       <to>, through the writer: in this checkout when it holds <from>'s records, else where harvest writes. A rerun
+//       writes nothing new. Exit 1 says why, and the merge commit goes to a fresh pr-review. Exit 2: a usage or git
+//       error, or a sha that isn't a commit in this checkout.
 // heldRecords() is what has-records and carry count: a file only when `land` would land it as it is.
 // checkoutOf(), fetchMain() and mergedFrom() are carry's proof of a clean merge; agent-files.mjs gate follows it too (#478).
 import { spawnSync } from "node:child_process";
@@ -313,12 +314,18 @@ function notPassed(records) {
   return bad.map((r) => (r.kind === "review" ? `review round ${r.round}: ${r.verdict}` : `${r.job} job: ${r.outcome}`)).join(", ");
 }
 
+/** Whether `records` hold a job and a review record at `sha`: what carry needs before it carries a review. */
+const reviewedAt = (records, sha) => kindsAt(records, sha).has("job") && records.some((r) => r.sha === sha && r.kind === "review");
+
 /**
  * `carry`, in the checkout this script sits in (#490): main's, where the loop runs it, never the folder it was started
  * in or the one CLAUDE_PROJECT_DIR or GIT_DIR names. A pull request clone's own .gitattributes would otherwise decide
- * what merges cleanly. agent-files.mjs gate finds its checkout the same way (#478).
+ * what merges cleanly. agent-files.mjs gate finds its checkout the same way (#478). The records are another matter
+ * (#1890): `harvestRoot()` gives the checkout harvest writes to, or null, looked up only once the merge is proved. It
+ * may be another checkout, so carry reads both, with the same checks, and writes its own records in this checkout when
+ * it holds the reviewed ones, else in harvest's, where has-records then finds them.
  */
-export function carry(args) {
+export function carry(args, harvestRoot = () => null) {
   const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
   const [pr, from, to] = ["--pr", "--from", "--to"].map(flag);
   if (args.length !== 6 || !/^\d+$/.test(pr ?? "") || !SHA.test(from ?? "") || !SHA.test(to ?? "")) throw new Error(USAGE);
@@ -326,11 +333,16 @@ export function carry(args) {
   fetchMain(root);
   const why = notCleanMerge(root, from, to);
   if (why) refuse(why);
-  const held = heldRecords(root).filter((r) => r.pr === Number(pr));
+  const harvested = harvestRoot();
+  const ofPr = (dir) => heldRecords(dir).filter((r) => r.pr === Number(pr));
+  const mine = ofPr(root);
+  const other = harvested && harvested !== root ? ofPr(harvested) : [];
+  const into = reviewedAt(mine, from) || !other.length ? root : harvested;
+  const held = [...mine, ...other];
   const kinds = (sha) => kindsAt(held, sha);
   const atFrom = held.filter((r) => r.sha === from);
   const reviews = atFrom.filter((r) => r.kind === "review").sort((a, b) => a.at.localeCompare(b.at));
-  if (!kinds(from).has("job") || !reviews.length) refuse(`#${pr} has no job and review records at the reviewed ${from} here: harvest first`);
+  if (!reviewedAt(held, from)) refuse(`#${pr} has no job and review records at the reviewed ${from} here: harvest first`);
   // Every review at that sha counts, not only the latest: a second review the dial added can't be outvoted.
   const failed = notPassed(atFrom);
   if (failed) refuse(`the reviewed sha's review didn't pass (${failed})`);
@@ -347,7 +359,7 @@ export function carry(args) {
   for (const [kind, record] of Object.entries(made)) {
     const errors = validate(record);
     if (errors.length) throw new Error(`the ${kind} record isn't valid: ${errors.join("; ")}`);
-    if (!has.has(kind)) process.stdout.write(`${save(root, record)}\n`);
+    if (!has.has(kind)) process.stdout.write(`${save(into, record)}\n`);
   }
   process.stdout.write(`#${pr}: carried the review of ${from} to the merge commit ${to}\n`);
 }
