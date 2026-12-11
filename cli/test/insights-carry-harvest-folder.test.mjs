@@ -7,19 +7,22 @@ import assert from "node:assert/strict";
 import { unixOnly } from "./helpers.mjs";
 import { toLine } from "../src/insights-record.mjs";
 import { CLASH, at, mergeMain, reviewed } from "./insights-carry-fakes.mjs";
-import { JOB, ME, ME_ID, REVIEW, records, run } from "./insights-land-fakes.mjs";
+import { JOB, ME, ME_ID, REVIEW, json, pathOf, put, record, records, run } from "./insights-land-fakes.mjs";
 
 const COMMENTS = "repos/acme/app/issues/40/comments";
 const BRANCH_UNION = { ...CLASH, feature: { "README.md": "feature\n", ".gitattributes": "*.md merge=union\n" } };
 
-/** The reviewer's verdict comment for `from`, harvested by main's scripts with CLAUDE_PROJECT_DIR at the other checkout. */
-function harvestInto(fx) {
+/**
+ * The reviewer's verdict comment for `from`, harvested by main's scripts with CLAUDE_PROJECT_DIR at the other checkout.
+ * `mainHolds`: main's checkout already holds the same two records, as `land` puts them on main.
+ */
+function harvestInto(fx, { mainHolds = false } = {}) {
   const body = `Code review: approve @ ${fx.from}\n\n${toLine({ ...JOB, sha: fx.from })}\n${toLine({ ...REVIEW, sha: fx.from })}`;
   const api = { [COMMENTS]: [{ id: 1, user: { login: ME, id: ME_ID }, body }] };
   const r = run(fx.dir, ["harvest", "--pr", "40", "--repo", "acme/app"], api, { env: { CLAUDE_PROJECT_DIR: fx.seed } });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(at(fx.seed, fx.from).map((m) => m.kind).sort(), ["job", "review"], "harvest wrote in the CLAUDE_PROJECT_DIR checkout");
-  assert.deepEqual(at(fx.dir, fx.from), [], "and nothing in main's checkout");
+  assert.equal(at(fx.dir, fx.from).length, mainHolds ? 2 : 0, "and nothing new in main's checkout");
 }
 
 const carryWith = (fx, to) => run(fx.dir, ["carry", "--pr", "40", "--from", fx.from, "--to", to], {}, { env: { CLAUDE_PROJECT_DIR: fx.seed } });
@@ -36,6 +39,20 @@ test("AC-1890-1: WHEN harvest --pr runs with CLAUDE_PROJECT_DIR set to checkout 
   const again = carryWith(fx, to);
   assert.equal(again.status, 0, again.stderr);
   assert.equal(at(fx.seed, to).length, 2, "a rerun writes nothing new");
+});
+
+test("AC-1890-1: WHEN both checkouts hold the reviewed sha's job and review records THEN carry exits 0 and writes the merge commit's records where has-records with the same CLAUDE_PROJECT_DIR finds them", unixOnly, () => {
+  const fx = reviewed();
+  const to = mergeMain(fx);
+  harvestInto(fx, { mainHolds: true });
+  const r = carryWith(fx, to);
+  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.deepEqual(at(fx.seed, to).map((m) => m.kind).sort(), ["job", "review"], "the merge commit's records are where harvest writes");
+  // The gate re-runs on the merge commit and writes its own check record where harvest writes; carry never makes one.
+  const check = record("check", { sha: to, job: null, tool: null, commands: [{ name: "pnpm check", result: "pass", seconds: 9 }], failed_step: null, flaky_rerun: false });
+  put(fx.seed, pathOf(check, "c00001"), json(check));
+  const has = run(fx.dir, ["has-records", "--pr", "40", "--sha", to], {}, { env: { CLAUDE_PROJECT_DIR: fx.seed } });
+  assert.equal(has.status, 0, `${has.stdout}${has.stderr}`);
 });
 
 test("AC-1890-2: WHEN the reviewed sha has no records in either folder THEN carry still exits 1 with its current message", unixOnly, () => {

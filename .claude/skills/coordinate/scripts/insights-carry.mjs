@@ -12,7 +12,7 @@
 //       objects and changes none of its refs, index or files; its .git/info/attributes holds `* merge=text` and then this checkout's .gitattributes, which outrank the
 //       branch's files, as merge-tree reads this checkout's. Every git call is isolated (see SAFE_GIT), and the temp folder goes on exit and on SIGHUP, SIGINT or SIGTERM.
 //       Then it writes a job record (job=carry-review, outcome=pass) and a copy of <from>'s latest review, both at
-//       <to>, through the writer: in this checkout when it holds <from>'s records, else where harvest writes. A rerun
+//       <to>, through the writer: where harvest writes when that holds records at <from>, else here. A rerun
 //       writes nothing new. Exit 1 says why, and the merge commit goes to a fresh pr-review. Exit 2: a usage or git
 //       error, or a sha that isn't a commit in this checkout.
 // heldRecords() is what has-records and carry count: a file only when `land` would land it as it is.
@@ -322,8 +322,8 @@ const reviewedAt = (records, sha) => kindsAt(records, sha).has("job") && records
  * in or the one CLAUDE_PROJECT_DIR or GIT_DIR names. A pull request clone's own .gitattributes would otherwise decide
  * what merges cleanly. agent-files.mjs gate finds its checkout the same way (#478). The records are another matter
  * (#1890): `harvestRoot()` gives the checkout harvest writes to, or null, looked up only once the merge is proved. It
- * may be another checkout, so carry reads both, with the same checks, and writes its own records in this checkout when
- * it holds the reviewed ones, else in harvest's, where has-records then finds them.
+ * may be another checkout, so carry reads both, with the same checks, and writes its own records in harvest's whenever
+ * that holds records at the reviewed sha, where has-records then finds them, else in this checkout.
  */
 export function carry(args, harvestRoot = () => null) {
   const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
@@ -337,7 +337,7 @@ export function carry(args, harvestRoot = () => null) {
   const ofPr = (dir) => heldRecords(dir).filter((r) => r.pr === Number(pr));
   const mine = ofPr(root);
   const other = harvested && harvested !== root ? ofPr(harvested) : [];
-  const into = reviewedAt(mine, from) || !other.length ? root : harvested;
+  const into = other.some((r) => r.sha === from) ? harvested : root;
   const held = [...mine, ...other];
   const kinds = (sha) => kindsAt(held, sha);
   const atFrom = held.filter((r) => r.sha === from);
