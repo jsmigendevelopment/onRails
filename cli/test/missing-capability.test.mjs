@@ -169,7 +169,7 @@ test("AC-1903-1: WHEN ask/SKILL.md \"Try before you block\" is read THEN it cite
   const line = bullet("What doesn't count:**");
   assert.match(line, /\(decision 1669-2, below\), and decision 1894-1's three:/);
   assert.match(line, /retry a `cannot-parse` refusal of a read-only command or of the project's own lint, typecheck or tests in a simpler form/);
-  assert.match(line, /make a hook-refused edit of the project's own files with the file tool/);
+  assert.match(line, /; make the edit with the file tool when a hook refuses a script that only edits the project's own files, never for hook or permission files;/);
   assert.match(line, /put a script or file text typed into a command into a file first when a hook says so/);
   assert.doesNotMatch(paragraph, /the one exception/i);
 });
