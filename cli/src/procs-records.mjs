@@ -202,6 +202,44 @@ const RESERVED = new Set(["if", "then", "else", "elif", "do", "while", "until", 
 // Wrappers that run what follows, each with the flags that take the next word as their value (`sudo -u bob`, `nice -n 5`).
 const WRAPPERS = { sudo: /^-[ughprCDRTU]$/, doas: /^-[uC]$/, nice: /^-n$/, ionice: /^-[cnpPu]$/, stdbuf: /^-[ioe]$/ };
 const seconds = (t) => parseFloat(t) * ({ s: 1, m: 60, h: 3600 }[t.slice(-1)] ?? 1);
+// env's flags that take a value (#1850): GNU -u -C -S -a, BSD -P -L -U, and the long ones, which getopt also takes abbreviated.
+const ENV_SHORT = "uCSaPLU";
+const ENV_LONG = { unset: "u", chdir: "C", "split-string": "S", argv0: "a" };
+
+// One env flag: { letter, value } for a flag that takes a value, the value set when it is joined to the flag; null for one that doesn't.
+function envFlag(word) {
+  const long = /^--([^=]+)(?:=([\s\S]*))?$/.exec(word);
+  if (long) {
+    const name = Object.keys(ENV_LONG).find((n) => n.startsWith(long[1]));
+    return name ? { letter: ENV_LONG[name], value: long[2] } : null;
+  }
+  const at = [...word.slice(1)].findIndex((c) => ENV_SHORT.includes(c));
+  return word.startsWith("--") || at < 0 ? null : { letter: word[at + 1], value: word.slice(at + 2) || undefined };
+}
+
+/**
+ * env's own words from at: its flags, their values and its NAME=value words (pushed to assign). -S splits its value into more of
+ * env's words, read the same way. Returns the words with -S's in place, where the command starts, and whether a flag took the next
+ * word as its value or -S split one: main read that value as the command, so the caller keeps main's verdict for what ends by itself.
+ */
+function envWords(all, at, assign) {
+  let misread = false;
+  while (isFlag(all[at]) || isAssign(all[at])) {
+    const x = all[at++];
+    if (isAssign(x)) { assign.push(x); continue; }
+    const flag = envFlag(x);
+    if (!flag) continue;
+    let value = flag.value;
+    if (value === undefined) { value = all[at++]; misread = true; }
+    if (flag.letter === "S" && value !== undefined) {
+      // In -S's value, `\_` separates words too.
+      const split = segments(value.replace(/\\_/g, " ")).flatMap((s) => s.words);
+      all = [...all.slice(0, at), ...dropRedirects(split), ...all.slice(at)];
+      misread = true;
+    }
+  }
+  return { all, at, misread };
+}
 
 /**
  * A command's real words: no leading VAR=value (kept as assign), no wrapper such as nohup, env, time or sudo, and no `if`, `do`, `{`. A `timeout`
@@ -212,8 +250,8 @@ const seconds = (t) => parseFloat(t) * ({ s: 1, m: 60, h: 3600 }[t.slice(-1)] ??
  * wrappers it strips: it walks the words by index, so a long run of them costs a straight pass (#843).
  */
 export function commandWords(raw) {
-  const all = dropRedirects(raw), assign = [];
-  let at = 0, timeout = false, masked = null;
+  const assign = [];
+  let all = dropRedirects(raw), at = 0, timeout = false, masked = null;
   const skipFlags = (takesValue) => { while (isFlag(all[at])) { const x = all[at++]; if (takesValue?.test(x)) at++; } };
   const mask = () => { masked ??= { argv: all.slice(at), assign: assign.slice() }; };
   while (at < all.length) {
@@ -224,8 +262,9 @@ export function commandWords(raw) {
       at++;
       skipFlags(WRAPPERS[w]);
     } else if (["nohup", "setsid", "exec", "time", "command", "builtin"].includes(w)) { at++; skipFlags(); } else if (w === "env") {
-      at++;
-      while (isFlag(all[at]) || isAssign(all[at])) { const x = all[at++]; if (isAssign(x)) assign.push(x); }
+      const from = { argv: all.slice(at), assign: assign.slice() }, read = envWords(all, at + 1, assign);
+      ({ all, at } = read);
+      if (read.misread) masked ??= from;
     } else if (w === "timeout") {
       at++;
       skipFlags(/^-[sk]$/);
