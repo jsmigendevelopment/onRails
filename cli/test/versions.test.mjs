@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { fakeGh, put, tmp, unixOnly } from "./helpers.mjs";
+import { fakeGh, put, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 
 const CLI = fileURLToPath(new URL("../bin/cli.mjs", import.meta.url));
 const file = (repo) => `repos/${repo}/contents/.onrails.json`;
@@ -45,6 +45,17 @@ test("AC-1786-3: WHEN a repo has no .onrails.json or can't be read THEN it print
   assert.match(lines[1], /^owner\/c unknown \(no \.onrails\.json, or no access: gh: Not Found \(HTTP 404\)\)$/);
   assert.equal(lines[2], "owner/d unknown (.onrails.json is not JSON)");
   assert.equal(lines[3], "owner/e unknown (.onrails.json has no x.y.z kitVersion)");
+});
+
+// The CLI starts from this run's node by its absolute path, so an empty PATH can hide gh and still start it.
+test("AC-1887-1: WHEN `onrails versions --repos owner/a,bad --min 0.8.2` runs with no gh on PATH THEN it prints unknown with the reason and exits 1", unixOnly, () => {
+  const home = tmp("onrails-home-");
+  const cwd = tmp("onrails-cwd-");
+  const env = safeEnv({ HOME: home, USERPROFILE: home, PATH: tmp("onrails-empty-") }, { cwd });
+  const r = spawnSync(process.execPath, [CLI, "versions", "--repos", "owner/a,bad", "--min", "0.8.2"], { encoding: "utf8", env, cwd });
+  assert.equal(r.status, 1, r.stderr);
+  assert.equal(r.stdout, "owner/a unknown (gh isn't on your PATH)\nbad unknown (not owner/repo)\n");
+  assert.equal(r.stderr, "");
 });
 
 test("AC-1786-4: WHEN no repo list is given and no [family] repos is set THEN it exits 2 with usage", unixOnly, () => {
