@@ -8,13 +8,17 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { commandWords, segments } from "../src/procs-records.mjs";
-import { classify, guardMessage, longRunning, ownScript, quote } from "../src/procs-stop.mjs";
+import * as stop from "../src/procs-stop.mjs";
 import { safePath, tmp, unixOnly } from "./helpers.mjs";
 import { SCRIPT } from "./procs-fake.mjs";
 
+const { classify, guardMessage, longRunning, quote } = stop;
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const REL = ".agents/skills/ask/scripts/procs.mjs";
 const ABS = quote(join(ROOT, REL));
+// Looked up, not imported, so red-on-main runs these tests on main and reads its verdicts by assertion (#750). Here, without
+// it the kit's own procs.mjs loses the shortcut and AC-1848-4 fails.
+const ownScript = (self, cwd) => stop.ownScript?.(self, cwd);
 const kit = ownScript(SCRIPT, ROOT);
 // The words of a command's last part, as the guard reads them.
 const words = (command) => commandWords(segments(command).at(-1).words).words;
