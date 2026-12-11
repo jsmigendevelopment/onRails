@@ -13,16 +13,20 @@ import { safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { SCRIPTS, checkout, git } from "./pr-rules-fakes.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const KIT_ATTRIBUTES = readFileSync(join(REPO, ".gitattributes"), "utf8");
+/** Every committed .gitattributes in the kit, by its path: pr-size.mjs reads them all, nested ones too (#1883). */
+const KIT = Object.fromEntries(git(REPO, "ls-files", "-z").split("\0").filter((path) => /(?:^|\/)\.gitattributes$/.test(path)).map((path) => [path, readFileSync(join(REPO, path), "utf8")]));
+const KIT_ATTRIBUTES = KIT[".gitattributes"];
+/** .gitattributes files by their path; a string is the root one's text. */
+const asFiles = (attributes) => (typeof attributes === "string" ? { ".gitattributes": attributes } : attributes);
 const posix = (path) => path.split(sep).join("/");
 const PAIRS = COPIES.map(([master, copy]) => [posix(master), posix(copy)]);
 const MASTERS = [...new Set(PAIRS.map(([master]) => master))];
 const TARGETS = PAIRS.map(([, copy]) => copy);
 const lines = (n) => Array.from({ length: n }, (_, i) => `// line ${i}`).join("\n") + "\n";
 
-/** The paths `attributes`, committed as main's .gitattributes, mark `linguist-generated`, as pr-size.mjs reads them. */
+/** The paths `attributes`, committed as main's .gitattributes files, mark `linguist-generated`, as pr-size.mjs reads them. */
 async function marked(attributes, paths) {
-  const dir = checkout(attributes);
+  const dir = checkout(asFiles(attributes)[".gitattributes"] ?? "");
   const { generated } = await import(pathToFileURL(join(dir, SCRIPTS, "pr-size.mjs")).href);
   return generated(paths, "HEAD");
 }
@@ -103,7 +107,7 @@ const SCRIPT_DIRS = /^(?:cli\/src|\.agents\/skills\/[^/]+\/scripts)\//;
 /** The script paths `attributes` marks `linguist-generated` that no COPIES entry writes and `allowed` doesn't list.
  * It asks git about each path a line names, so a mark with no file yet counts, and each tracked file, for a pattern. */
 async function orphans(attributes, allowed = NOT_COPIES) {
-  const named = attributes.split(/\r?\n/).map((line) => line.trim().split(/\s+/)[0]);
+  const named = (asFiles(attributes)[".gitattributes"] ?? "").split(/\r?\n/).map((line) => line.trim().split(/\s+/)[0]);
   const tracked = git(REPO, "ls-files", "-z", "cli/src", ".agents/skills").split("\0");
   const paths = [...new Set([...named, ...tracked])].filter((path) => SCRIPT_DIRS.test(path));
   const set = await marked(attributes, paths);
@@ -126,4 +130,35 @@ test("AC-1875-1: WHEN .gitattributes marks a script path that is no COPIES targe
   assert.ok(!found.some((path) => TARGETS.includes(path)), "a COPIES target is named");
   // An exception lets a pending copy's mark through, and only that one.
   assert.deepEqual(await orphans(withExtra, new Map([[extra[0], "#1: its copy lands in an open pull request"]])), [extra[1]]);
+});
+
+test("AC-1883-1: WHEN a nested .gitattributes marks a script path that is no COPIES target and no exception THEN the kit test names it", async () => {
+  const found = await orphans({
+    ...KIT,
+    "cli/src/.gitattributes": "doctor.mjs linguist-generated\n",
+    ".agents/skills/ask/scripts/.gitattributes": "/not-a-copy.mjs linguist-generated\n",
+  });
+  assert.ok(found.includes("cli/src/doctor.mjs"), `a tracked hand-written script: ${found.join(", ")}`);
+  assert.ok(found.includes(".agents/skills/ask/scripts/not-a-copy.mjs"), `a pending mark: ${found.join(", ")}`);
+});
+
+test("AC-1883-2: WHEN .gitattributes marks a pending script path with a leading slash, in quotes or as a pattern THEN the kit test names it", async () => {
+  const forms = {
+    "/cli/src/not-a-copy.mjs": "cli/src/not-a-copy.mjs",
+    '"cli/src/not a copy.mjs"': "cli/src/not a copy.mjs",
+    '"cli/src/\\303\\251.mjs"': "cli/src/é.mjs",
+    "cli/src/[n]ot-a-copy.mjs": ".gitattributes: cli/src/[n]ot-a-copy.mjs linguist-generated",
+    ".agents/skills/*/scripts/not-a-copy.mjs": ".gitattributes: .agents/skills/*/scripts/not-a-copy.mjs linguist-generated",
+    '"cli/src/unclosed.mjs': '.gitattributes: "cli/src/unclosed.mjs linguist-generated',
+  };
+  for (const [pattern, name] of Object.entries(forms)) {
+    assert.deepEqual(await orphans(`${KIT_ATTRIBUTES}${pattern} linguist-generated\n`), [name], pattern);
+  }
+  // A pattern that can't reach the script folders names nothing.
+  assert.deepEqual(await orphans(`${KIT_ATTRIBUTES}plugin/*/scripts/[x].mjs linguist-generated\n`), []);
+});
+
+test("AC-1883-3: WHEN copies-generated.test.mjs runs on main THEN it reads every committed .gitattributes and finds no orphan mark", async () => {
+  assert.ok("stacks/tanstack-start/.gitattributes" in KIT, Object.keys(KIT).join(", "));
+  assert.deepEqual(await orphans(KIT), []);
 });
