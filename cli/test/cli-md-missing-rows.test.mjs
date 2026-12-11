@@ -26,7 +26,7 @@ function assertRow(command, usage, words) {
 
 test("AC-1885-1: WHEN cli/CLI.md is read THEN the command table has a `runs` row matching --help", () => {
   assertRow("npx onrails runs", "npx onrails runs --pr <n> [--brief] | --issue <n> | --day <yyyy-mm-dd> [dir]",
-    ["`docs/insights/`", "oldest first", "`--brief`", "`/back`", "`unknown`", "Exit 2"]);
+    ["which model did which job", "job records", "oldest first", "`--brief`", "`/back`", "`unknown`", "Exit 2"]);
 });
 
 test("AC-1885-2: WHEN cli/CLI.md is read THEN it has a `config show --resolved` row matching --help", () => {
