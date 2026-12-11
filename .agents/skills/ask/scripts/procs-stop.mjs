@@ -326,25 +326,40 @@ export function commands(text, depth = 0, kit = NOT_KIT) {
     // before it that could have moved: no cd or other command first, no wrapper such as env --chdir, and no shell inside (#1848).
     const relative = depth === 0 && i === 0 && rest.length > 0 && words.find((w) => !ASSIGN.test(w)) === rest[0];
     // NODE_OPTIONS with a watch flag keeps every node process the command starts running (#1850). Set on its own or by export, it
-    // holds for every later part of the text.
-    const declares = rest.length === 0 || DECLARE.has(base(rest[0])), watch = nodeWatch(declares ? [...assign, ...rest] : assign);
-    if (watch && declares) exported = watch;
-    const on = declares ? null : watch ?? exported;
+    // holds for every later part of the text. So does a value it can't read, set by a builtin such as `printf -v` or by an expansion.
+    const setter = rest.length === 0 ? "assign" : DECLARE.has(base(rest[0])) ? "declare" : SETTERS.has(base(rest[0])) ? "builtin" : null;
+    const watch = nodeWatch(setter ? [...assign, ...rest.slice(1)] : assign, setter);
+    if (watch && setter) exported = watch;
+    const on = setter ? null : watch ?? exported;
     const found = on ? { kind: "long", name: `NODE_OPTIONS=${on} ${base(rest[0])}` } : classify(rest, depth, { kit, relative });
     if (masked && found.kind === "short") return { found: { kind: "unknown", name: base(masked.argv[0]) }, argv: masked.argv, assign: masked.assign, op, timeout };
     return { found, argv: rest, assign, op, timeout };
   });
 }
 
-const ASSIGN = /^[A-Za-z_]\w*=/;
+const ASSIGN = /^[A-Za-z_]\w*\+?=/;
 const DECLARE = new Set(["export", "declare", "typeset", "local", "readonly"]);
+// Builtins that set a variable they name to a value the guard can't read.
+const SETTERS = new Set(["printf", "read", "mapfile", "readarray"]);
+const UNREAD = "<unknown>";
 
-// The watch flag a NODE_OPTIONS=... word among words carries, or null. node reads NODE_OPTIONS like its own flags, with double
-// quotes; the name is read in any case, as Windows does.
-function nodeWatch(words) {
+/**
+ * The watch flag a NODE_OPTIONS=... or NODE_OPTIONS+=... word among words carries, or null. node reads NODE_OPTIONS like its own flags,
+ * with double quotes; the name is read in any case, as Windows does. Fail-closed (#1850): UNREAD when NODE_OPTIONS gets a value the
+ * guard can't read, from an expansion, `$'...'` or a command substitution, from a builtin setter naming it (setter "builtin":
+ * `printf -v`, `read`, `mapfile`), or through a name reference (setter "declare": `declare -n ref=NODE_OPTIONS`).
+ */
+function nodeWatch(words, setter = null) {
   for (const w of words) {
-    const value = /^NODE_OPTIONS=([\s\S]*)$/i.exec(w)?.[1];
-    const flag = value?.replace(/["\\]/g, "").split(/\s+/).find((f) => NODE_WATCH.test(f));
+    const value = /^NODE_OPTIONS\+?=([\s\S]*)$/i.exec(w)?.[1];
+    if (value === undefined) {
+      if (setter === "builtin" && /^(?:-[A-Za-z]*)?NODE_OPTIONS$/i.test(w)) return UNREAD;
+      if (setter === "declare" && /^[A-Za-z_]\w*=NODE_OPTIONS$/i.test(w) && words.some((f) => /^-[A-Za-z]*n/.test(f))) return UNREAD;
+      continue;
+    }
+    // Its own old value adds no flag the command didn't already have; any other `$` or backtick is a value it can't read.
+    if (/[$`]/.test(value.replace(/\$(?:\{NODE_OPTIONS\}|NODE_OPTIONS(?!\w))/g, ""))) return UNREAD;
+    const flag = value.replace(/["\\]/g, "").split(/\s+/).find((f) => NODE_WATCH.test(f));
     if (flag) return flag;
   }
   return null;

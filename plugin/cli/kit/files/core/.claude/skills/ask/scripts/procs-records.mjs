@@ -194,9 +194,13 @@ function dropRedirects(words) {
 }
 
 export const isFlag = (w) => w?.startsWith("-");
-const isAssign = (w) => /^[A-Za-z_]\w*=/.test(w ?? "");
+// NAME+=value appends, and is an assignment too (#1850).
+const isAssign = (w) => /^[A-Za-z_]\w*\+?=/.test(w ?? "");
 export const base = (w = "") => w.replace(/\\/g, "/").split("/").pop().replace(/\.(?:cmd|exe|ps1)$/i, "");
 const MAX_TIMEOUT_S = 3600;
+// timeout's flags that take the next word as their value: -k and -s, alone or ending a cluster (-vk 5), and --kill-after and
+// --signal, also abbreviated (--k, --si), so the duration after them is found (#1850).
+const TIMEOUT_VALUE = { test: (w) => /^-[A-Za-z]*[sk]$/.test(w) || ["kill-after", "signal"].some((n) => /^--[^=]+$/.test(w) && n.startsWith(w.slice(2))) };
 // Words that open or close a compound command, so `do vite preview` and `then pnpm dev` start at the command (#843).
 const RESERVED = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "{", "fi", "done", "esac", "}"]);
 // Wrappers that run what follows, each with the flags that take the next word as their value (`sudo -u bob`, `nice -n 5`).
@@ -256,7 +260,8 @@ export function commandWords(raw) {
   const mask = () => { masked ??= { argv: all.slice(at), assign: assign.slice() }; };
   while (at < all.length) {
     const w = base(all[at]);
-    if (isAssign(all[at])) assign.push(all[at++]);
+    // Main read a NAME+=value word as the command, which isn't known to end: masked keeps that verdict for one that ends by itself.
+    if (isAssign(all[at])) { if (/^\w+\+=/.test(all[at])) mask(); assign.push(all[at++]); }
     else if (RESERVED.has(all[at])) { mask(); at++; } else if (Object.hasOwn(WRAPPERS, w)) {
       mask();
       at++;
@@ -267,7 +272,7 @@ export function commandWords(raw) {
       if (read.misread) masked ??= from;
     } else if (w === "timeout") {
       at++;
-      skipFlags(/^-[sk]$/);
+      skipFlags(TIMEOUT_VALUE);
       const duration = /^\d/.test(all[at] ?? "") ? all[at++] : "";
       timeout = /^\d+(?:\.\d+)?[smh]?$/.test(duration) && seconds(duration) <= MAX_TIMEOUT_S;
     } else break;
