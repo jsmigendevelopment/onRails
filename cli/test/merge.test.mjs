@@ -109,10 +109,15 @@ test("AC-1902-3: WHEN the merge call fails, or main's tree after it differs from
 
 test("AC-1902-4: WHEN coordinate/SKILL.md's merge step is read THEN it runs merge.mjs and no longer gives gh pr merge or the raw merge call", () => {
   const text = readFileSync(join(REPO, ".agents/skills/coordinate/SKILL.md"), "utf8");
-  const line = text.split("\n").find((l) => l.startsWith("   - Merge exactly the commit that was checked"));
-  assert.ok(line, "the merge step is there");
-  assert.ok(line.includes("`node .agents/skills/coordinate/scripts/merge.mjs <n> --repo <owner>/<repo> --sha <sha>`"), line);
-  assert.doesNotMatch(text, /gh pr merge|--match-head-commit|pulls\/<n>\/merge/);
+  const lines = text.split("\n");
+  const start = lines.findIndex((l) => l.startsWith("7. **Merge through one queue,**"));
+  const end = lines.findIndex((l, i) => i > start && /^\d+\. /.test(l));
+  assert.ok(start >= 0 && end > start, "step 7, the merge step, is there");
+  const merging = lines.slice(start, end).join("\n");
+  const line = lines.slice(start, end).find((l) => l.startsWith("   - Merge exactly the commit that was checked"));
+  assert.ok(line?.includes("`node .agents/skills/coordinate/scripts/merge.mjs <n> --repo <owner>/<repo> --sha <sha>`"), line);
+  assert.doesNotMatch(merging, /gh pr merge|--match-head-commit|pulls\/<n>\/merge/);
+  assert.doesNotMatch(text, /gh pr merge/);
 });
 
 test("#1902: WHEN the arguments are wrong THEN it exits 2 and runs nothing", unixOnly, () => {
