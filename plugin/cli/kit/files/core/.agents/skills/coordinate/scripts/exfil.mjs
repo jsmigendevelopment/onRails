@@ -352,10 +352,65 @@ export function baseNames(base, head) {
   return names;
 }
 
+// The end of a code span: the next run of exactly as many backticks on the same line, or -1.
+function spanEnd(text, from, length) {
+  const runs = /`+/g;
+  runs.lastIndex = from;
+  for (let run = runs.exec(text); run; run = runs.exec(text)) if (run[0].length === length) return runs.lastIndex;
+  return -1;
+}
+
+/** One line outside any fence: where GitHub may read markup that can hide text (a `<` outside a code span), or -1.
+ * `loose` says a backtick here may pair with one on a later line, so no code span counts until a blank line. */
+function markupAt(text, state) {
+  for (let i = 0; i < text.length; ) {
+    if (text[i] === "<") return i;
+    if (text[i] !== "`") i += 1;
+    else {
+      let length = 1;
+      while (text[i + length] === "`") length += 1;
+      const end = state.loose || text[i - 1] === "\\" ? -1 : spanEnd(text, i + length, length);
+      if (end < 0) state.loose = true;
+      i = end < 0 ? i + length : end;
+    }
+  }
+  return -1;
+}
+
+/** How far into the body every `<!--` is surely code: in a code span on one line, or in a fence that opens at the start
+ * of a line and closes as GitHub closes it. It stops at the first `<` outside code, at a fence it can't line up with
+ * GitHub's, and at a lone carriage return: past that point GitHub may read markup or code it doesn't, so every `<!--`
+ * from there on hides what follows, as before #1925. */
+function codeUntil(body) {
+  if (/\r(?!\n)/.test(body)) return 0;
+  const state = { loose: false };
+  let at = 0;
+  let fence = null;
+  for (const line of body.split("\n")) {
+    const text = line.replace(/\r$/, "");
+    const open = /^(?:(`{3,})[^`]*|(~{3,}).*)$/.exec(text);
+    if (fence) {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(text);
+      if (close?.[1].startsWith(fence)) fence = null;
+    } else if (/^[ \t]*$/.test(text)) state.loose = false;
+    else if (open) [fence, state.loose] = [open[1] ?? open[2], false];
+    else if (/```|~~~/.test(text)) return at;
+    else {
+      const markup = markupAt(text, state);
+      if (markup >= 0) return at + markup;
+    }
+    at += line.length + 1;
+  }
+  return body.length;
+}
+
 /** The exact `Allows: <family> <thing>` lines of an issue body, `secret` by default. A line in a code fence or an HTML
- * comment is an example, or hidden from the person who reads the issue, so it allows nothing. */
+ * comment is an example, or hidden from the person who reads the issue, so it allows nothing. A `<!--` that is surely
+ * code doesn't start a comment (#1925); any other hides to the next `-->` or the end. */
 export function allowLines(body, family = "secret") {
-  const shown = (body ?? "").replace(/<!--[\s\S]*?(?:-->|$)/g, (hidden) => (hidden.includes("\n") ? "<!\n>" : "<!>"));
+  const text = body ?? "";
+  const code = codeUntil(text);
+  const shown = text.slice(0, code) + text.slice(code).replace(/<!--[\s\S]*?(?:-->|$)/g, (hidden) => (hidden.includes("\n") ? "<!\n>" : "<!>"));
   const allows = new Set();
   let fence = null;
   for (const line of shown.split(/\r?\n/)) {
