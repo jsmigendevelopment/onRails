@@ -15,8 +15,3 @@ network_access = true
 # ~/.ai-dev-workflow is the same folder's name before the rename to onRails: the scripts
 # use it until you move it (any onrails command offers to).
 writable_roots = ["~/.onrails", "~/.ai-dev-workflow"]
-
-# Marks the session's commands as an agent's, so the kit's commit-msg hook asks for the
-# Agent-Model and Agent-Effort trailers (#1796). Claude Code sets CLAUDECODE=1 itself.
-[shell_environment_policy]
-set = { ONRAILS_AGENT = "1" }
