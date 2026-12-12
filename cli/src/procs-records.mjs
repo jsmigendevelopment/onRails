@@ -190,15 +190,60 @@ function skipHeredocs(text, from, heredocs) {
 }
 
 const REDIRECT = /^(?:\d+|&)?(?:>>?|<)(.*)$/s;
-// Redirect words (`2>&1`, `> log`) are never a command or an argument. A bare one takes the next word, its target, along.
-function dropRedirects(words) {
-  const out = [];
+// A whole `<<<`, `<>`, `<&` or `>&` word: bash takes the next word as its target, though REDIRECT reads more after the `<` or `>`.
+const SPACED = /^(?:\d+|&)?(?:<<<|<>|<&|>&)$/;
+// What the reader leaves of `3<>`, `2>>` or `3<<-` after it splits off the fd's `3<` or `2>`: the rest of the operator, not its target.
+const SPLIT_REST = /^(?:[<>]|<-)$/;
+// A `>&-` or `<&-` with more in the same word (`>&--r`): bash closes the fd at the `-`, and the rest is a new word node gets, maybe
+// a flag that takes the word after it as its value (`>&--r app.js` gives node `-r app.js`).
+const CLOSE_REST = /^\d*[<>]&-./s;
+// Redirect words (`2>&1`, `> log`) are never a command or an argument. A bare one takes the next word, its target, along: these are
+// main's words, and every other part of the guard reads them. Those of them the node --run scan must read past (readPast) go in
+// targets (#1961). Each place is counted from the end of the words (after: how many words follow these), which taking wrappers,
+// flags or the command off the front leaves as it was. By place, not by text: a real word with a target's spelling is still one node
+// gets (pr-security 7653849260).
+function dropRedirects(words, targets, after = 0) {
+  const kept = [], past = readPast(words);
   for (let i = 0; i < words.length; i++) {
     const m = REDIRECT.exec(words[i]);
-    if (!m) out.push(words[i]);
+    if (!m) kept.push(i);
     else if (m[1] === "" && !/[<>]&(?:\d+|-)$/.test(words[i])) i++;
   }
-  return out;
+  kept.forEach((at, n) => { if (past.has(at)) targets.add(kept.length - n + after); });
+  return kept.map((at) => words[at]);
+}
+
+// The indexes of the words the node --run scan must read past, read closer to bash than main's words are (pr-security 7656156614).
+// - Node never gets a redirect's target that stays a word: after a SPACED word, or after the SPLIT_REST of a bare one.
+// - A bare one takes no word that is itself a redirect: the reader splits `0<<< x 2> y` into `0<`, a here-doc opener that takes x,
+//   `2>` and y, and bash takes y as the target of `2>`.
+// - Some words node gets are missing from main's words: a CLOSE_REST's rest, and the word a bare fd input (`0<`) takes, which,
+//   after an fd here-string (`0<<< x y`), is y (#1968). Either may be a flag that takes the next word, or `--run` itself, so the
+//   scan reads past every word after it (fail-closed).
+function readPast(words) {
+  const past = new Set();
+  let hidden = false;
+  // words[j] is the target unless it is a redirect itself. Returns whether it is the target.
+  const target = (j) => {
+    if (j >= words.length || REDIRECT.test(words[j])) return false;
+    past.add(j);
+    return true;
+  };
+  for (let i = 0; i < words.length; i++) {
+    const m = REDIRECT.exec(words[i]);
+    if (!m) {
+      if (hidden) past.add(i);
+    } else if (m[1] === "" && SPLIT_REST.test(words[i + 1] ?? "")) {
+      i++;
+      if (target(i + 1)) i++;
+    } else if (m[1] === "" || SPACED.test(words[i])) {
+      if (target(i + 1)) {
+        if (/^\d+<$/.test(words[i])) hidden = true;
+        i++;
+      }
+    } else if (CLOSE_REST.test(words[i])) hidden = true;
+  }
+  return past;
 }
 
 export const isFlag = (w) => w?.startsWith("-");
@@ -231,10 +276,11 @@ function envFlag(word) {
 
 /**
  * env's own words from at: its flags, their values and its NAME=value words (pushed to assign). -S splits its value into more of
- * env's words, read the same way. Returns the words with -S's in place, where the command starts, and whether a flag took the next
- * word as its value or -S split one: main read that value as the command, so the caller keeps main's verdict for what ends by itself.
+ * env's words, read the same way (redirect targets go in targets). Returns the words with -S's in place, where the command starts, and
+ * whether a flag took the next word as its value or -S split one: main read that value as the command, so the caller keeps main's
+ * verdict for what ends by itself.
  */
-function envWords(all, at, assign) {
+function envWords(all, at, assign, targets) {
   let misread = false;
   while (isFlag(all[at]) || isAssign(all[at])) {
     const x = all[at++];
@@ -245,8 +291,10 @@ function envWords(all, at, assign) {
     if (value === undefined) { value = all[at++]; misread = true; }
     if (flag.letter === "S" && value !== undefined) {
       // In -S's value, `\_` separates words too.
-      const split = segments(value.replace(/\\_/g, " ")).flatMap((s) => s.words);
-      all = [...all.slice(0, at), ...dropRedirects(split), ...all.slice(at)];
+      const split = segments(value.replace(/\\_/g, " ")).flatMap((s) => s.words), after = all.length - at;
+      // A place before at is a word the command is past, and the split words would move its count onto another word.
+      for (const t of targets) if (t > after) targets.delete(t);
+      all = [...all.slice(0, at), ...dropRedirects(split, targets, after), ...all.slice(at)];
       misread = true;
     }
   }
@@ -259,11 +307,13 @@ function envWords(all, at, assign) {
  * masked is set when a wrapper (sudo, nice, ...) or a reserved word was dropped: the words that were left may end by themselves where the
  * whole does not (`done` of a loop that ends in `&`, `sudo make &`), and main's guard had judged those unknown. masked holds the command
  * as it stood at the first such word ({ argv, assign }), so the caller can still name and rebuild it. There is no cap on how many
- * wrappers it strips: it walks the words by index, so a long run of them costs a straight pass (#843).
+ * wrappers it strips: it walks the words by index, so a long run of them costs a straight pass (#843). targets holds the place of each
+ * word that stayed though bash takes it as a redirect's target (`<<< x`, `>& 2`), or that a closed fd's rest may take as its value
+ * (`>&--r app.js`), counted from the end of words (1 is the last): the words are main's, and only the node --run scan reads it.
  */
 export function commandWords(raw) {
-  const assign = [];
-  let all = dropRedirects(raw), at = 0, timeout = false, masked = null;
+  const assign = [], targets = new Set();
+  let all = dropRedirects(raw, targets), at = 0, timeout = false, masked = null;
   const skipFlags = (takesValue) => { while (isFlag(all[at])) { const x = all[at++]; if (takesValue?.test(x)) at++; } };
   const mask = () => { masked ??= { argv: all.slice(at), assign: assign.slice() }; };
   while (at < all.length) {
@@ -275,7 +325,7 @@ export function commandWords(raw) {
       at++;
       skipFlags(WRAPPERS[w]);
     } else if (["nohup", "setsid", "exec", "time", "command", "builtin"].includes(w)) { at++; skipFlags(); } else if (w === "env") {
-      const from = { argv: all.slice(at), assign: assign.slice() }, read = envWords(all, at + 1, assign);
+      const from = { argv: all.slice(at), assign: assign.slice() }, read = envWords(all, at + 1, assign, targets);
       ({ all, at } = read);
       if (read.misread) masked ??= from;
     } else if (w === "timeout") {
@@ -285,7 +335,7 @@ export function commandWords(raw) {
       timeout = /^\d+(?:\.\d+)?[smh]?$/.test(duration) && seconds(duration) <= MAX_TIMEOUT_S;
     } else break;
   }
-  return { words: all.slice(at), timeout, assign, masked };
+  return { words: all.slice(at), timeout, assign, masked, targets };
 }
 
 // NODE_OPTIONS, for the guard in procs-stop.mjs (#1850). Its flags that turn node's watch mode on, for every node process started.
