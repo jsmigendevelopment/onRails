@@ -44,11 +44,12 @@ import { isLogin } from "../../ask/scripts/trust.mjs";
 import { repoTrust, verifiedRecords } from "../../ask/scripts/github-records.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gh, pages } from "./agent-files.mjs";
 import { carry, heldRecords, kindsAt, save } from "./insights-carry.mjs";
 import { LAND_USAGE, canonical, checkoutAt, land, ownAccount, parseLand, recordProblem } from "./insights-land.mjs";
-import { ASK_FILE, KINDS, LINE_START, MODEL_FROM_PROFILE, VERSION, coerce, dayFolder, fileName, forbidsModelNames, parseLine, runLine, toLine, validate, writeProblems } from "./insights-record.mjs";
+import { ASK_FILE, KINDS, LINE_START, MODEL_FROM_PROFILE, VERSION, checkoutRootAbove, coerce, dayFolder, fileName, forbidsModelNames, parseLine, runLine, toLine, validate, writeProblems } from "./insights-record.mjs";
 
 const USAGE = "usage: insights.mjs write|line <kind> key=value ... | harvest --pr <n> --repo <owner>/<name> | land [--now] [--repo <owner>/<name>] | land --verify <pr> [--repo <owner>/<name>] | has-records --pr <n> --sha <sha> | has-records --issue <n> --sha <sha> | carry --pr <n> --from <sha> --to <sha>";
 // [^\r\n], not ".": a dot stops at U+2028 and U+2029, so a valid line holding one was skipped without a word (#424).
@@ -75,8 +76,12 @@ function gitRoot(code = 1) {
   }
 }
 
-/** Whether the checkout at `root` (null: none) turns the model switch on (#1935). Exit 2 on a form it can't read. */
-function modelForbidden(root) {
+/**
+ * Whether docs/profile.toml turns the model switch on (#1935): the caller's checkout's, else, outside any checkout, the
+ * one this script lives in. Exit 2 on a form it can't read.
+ */
+function modelForbidden() {
+  const root = gitRoot(null) ?? checkoutRootAbove(dirname(fileURLToPath(import.meta.url)));
   if (root === null) return false;
   try {
     return forbidsModelNames(readFileSync(join(root, "docs", "profile.toml"), "utf8"));
@@ -141,7 +146,7 @@ function answer(record, passed) {
 
 function writeOrLine(cmd, kind, pairs) {
   if (!kind) fail(2, `kind: missing. ${USAGE}`);
-  const record = build(kind, pairs, modelForbidden(gitRoot(null)));
+  const record = build(kind, pairs, modelForbidden());
   // A job's line ends with the run line people read on GitHub (#129); the comment above it is what harvest reads.
   if (cmd === "line") return process.stdout.write(`${toLine(record)}\n${kind === "job" ? `Run: ${runLine(record)}\n` : ""}`);
   const root = gitRoot();

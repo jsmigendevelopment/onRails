@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
-import { parseLine } from "../src/insights-record.mjs";
+import { checkoutRootAbove, parseLine } from "../src/insights-record.mjs";
 import { block, check, fails, footer, header, passes, ROOT, SCRIPT } from "./check-review-fixtures.mjs";
 import { REPO, SCRIPTS, git } from "./insights-land-fakes.mjs";
 
@@ -43,7 +43,17 @@ function writer(dir, args) {
 
 const JOB = ["job", "job=review-code", "pr=40", `sha=${"a".repeat(40)}`, "outcome=pass", `model=${ID}`, "effort=high", "tool=claude-code"];
 const review = (text, record = {}) => [header("pass"), text, block([]), footer(record), ""].join("\n");
-const reviewIn = (dir, draft) => check(draft, { cwd: dir, path: resolve(ROOT, SCRIPT) });
+function reviewIn(dir, draft) {
+  const env = safeEnv();
+  delete env.CLAUDE_PROJECT_DIR;
+  return check(draft, { cwd: dir, path: resolve(ROOT, SCRIPT), env });
+}
+/** A folder in no git checkout. */
+function scratch() {
+  const dir = tmp("model-names-scratch-");
+  assert.equal(checkoutRootAbove(dir), null, `${dir} is in a checkout`);
+  return dir;
+}
 
 test("AC-1935-1: WHEN the switch is on and the writer is given a model ID THEN the record says unknown and the Run: line says unknown", () => {
   const dir = project(ON);
@@ -104,3 +114,46 @@ test("#1935: onRails' own docs/profile.toml turns the switch on", () => {
   assert.equal(parseLine(r.stdout.split("\n")[0]).model, "unknown");
   fails(check(review(`Reviewed with ${ID}.`)), SWITCH);
 });
+
+test("#1935: WHEN the switch is on and check-review runs from a subfolder or a scratch folder THEN a draft holding a model ID exits 1", () => {
+  const sub = join(project(ON), "a", "b");
+  mkdirSync(sub, { recursive: true });
+  // The scratch folder is in no checkout, so the checker's own checkout decides: onRails', with the switch on.
+  for (const dir of [sub, join(ROOT, "docs"), join(ROOT, ".agents", "skills", "pr-review"), scratch()]) {
+    fails(reviewIn(dir, review(`Reviewed with ${ID}.`)), SWITCH);
+    passes(reviewIn(dir, review("Reviewed in claude-code.")));
+  }
+});
+
+test("#1935: WHEN the writer runs from a subfolder or outside any checkout THEN its line says unknown", () => {
+  const sub = join(project(ON), "a");
+  mkdirSync(sub);
+  for (const dir of [sub, scratch()]) {
+    const r = writer(dir, ["line", ...JOB]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(parseLine(r.stdout.split("\n")[0]).model, "unknown");
+    assert.doesNotMatch(r.stdout, new RegExp(ID));
+  }
+});
+
+// TOML spellings of the switch: the same table and key read as on, and the forms the reader doesn't parse fail closed.
+for (const profile of ['[ insights ]\nmodel = "unknown"\n', '  [insights]\n  model = "unknown"\n', '[insights]\n"model" = "unknown"\n']) {
+  test(`#1935: WHEN the profile is ${JSON.stringify(profile)} THEN the switch is on`, () => {
+    const dir = project(profile);
+    const r = writer(dir, ["line", ...JOB]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(parseLine(r.stdout.split("\n")[0]).model, "unknown");
+    fails(reviewIn(dir, review(`Reviewed with ${ID}.`)), SWITCH);
+  });
+}
+
+for (const profile of ['insights.model = "unknown"\n', 'insights = { model = "unknown" }\n']) {
+  test(`#1935: WHEN the profile is ${JSON.stringify(profile)} THEN the writer exits 2 and check-review exits 1, saying how to write it`, () => {
+    const dir = project(profile);
+    const r = writer(dir, ["line", ...JOB]);
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.equal(r.stdout, "");
+    assert.match(r.stderr, SWITCH);
+    fails(reviewIn(dir, review("Reviewed.")), SWITCH);
+  });
+}
