@@ -56,9 +56,7 @@ test("AC-1935-1: WHEN the switch is on and the writer is given a model ID THEN t
 
   const w = writer(dir, ["write", "job", "job=build", "issue=5", "outcome=started", `model=${ID}`]);
   assert.equal(w.status, 0, w.stderr);
-  const day = join(dir, "docs/insights/2026-12-12");
-  const [file] = readdirSync(day);
-  const saved = JSON.parse(readFileSync(join(day, file), "utf8"));
+  const saved = JSON.parse(readFileSync(w.stdout.trim(), "utf8"));
   assert.equal(saved.model, "unknown");
   assert.equal(saved.model_from, "profile-forbids-model-names");
 });
