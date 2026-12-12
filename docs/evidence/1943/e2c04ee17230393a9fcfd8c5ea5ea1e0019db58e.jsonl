@@ -1,0 +1,1 @@
+{"v":1,"issue":1943,"command":"node --require ./cli/test/safe-path-preload.mjs --test cli/test/trust-body-record.test.mjs","exit_code":0,"seconds":7.882,"sha":"e2c04ee17230393a9fcfd8c5ea5ea1e0019db58e","artifacts":{},"at":"2026-12-12T08:13:39.553Z","tool":"evidence.mjs 1"}
