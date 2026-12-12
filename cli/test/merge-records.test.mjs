@@ -116,8 +116,8 @@ test("AC-1962-2: WHEN the PR also changes, renames or deletes a file outside the
   const { dir, seed } = real();
   const cases = [
     ["adds README.md", { ...GOOD, "README.md": "changed\n" }],
-    ["renames a record out of docs/insights/", GOOD, (s) => git(s, "mv", pathOf(OLD), "docs/old-job.json")],
-    ["renames a file into docs/insights/", {}, (s) => git(s, "mv", "README.md", pathOf(OLD, "999999"))],
+    ["renames a record out of the records folder", GOOD, (s) => git(s, "mv", pathOf(OLD), "docs/old-job.json")],
+    ["renames a file into the records folder", {}, (s) => git(s, "mv", "README.md", pathOf(OLD, "999999"))],
     ["deletes a record", GOOD, (s) => git(s, "rm", "-q", pathOf(OLD))],
   ];
   for (const [i, [name, files, change]] of cases.entries()) {
