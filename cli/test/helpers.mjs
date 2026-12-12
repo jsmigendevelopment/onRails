@@ -2,7 +2,7 @@
 // First, so this file's process has the safe PATH before anything else loads (#191, #197).
 import { GH_FAKE, PATH_KEY, checkFakeGh, checkPath, fakes, ghFakes, ownNode, recordGhFake, removeOwnNode, safePath } from "./safe-path-preload.mjs";
 import { after, beforeEach } from "node:test";
-import { chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, join, resolve } from "node:path";
@@ -192,4 +192,18 @@ export function copyGitHubTrust(dir) {
     const source = new URL(`../../${path}/${name}`, import.meta.url);
     put(dir, `${path}/${name}`, readFileSync(fileURLToPath(source), "utf8"));
   }
+}
+
+let switchOff;
+/**
+ * A folder holding a copy of the kit's skills, in no checkout, cached per test file (#1941). The insights writer and
+ * check-review.mjs also read the switch in their own checkout, which for the repo's own scripts is onRails', with it on.
+ * A test that expects the writer to keep a model name runs the copy's script, so only the folder it works in decides.
+ */
+export function switchOffKit() {
+  if (switchOff) return switchOff;
+  const dir = tmp("switch-off-kit-");
+  cpSync(fileURLToPath(new URL("../../.agents", import.meta.url)), join(dir, ".agents"), { recursive: true });
+  switchOff = dir;
+  return dir;
 }

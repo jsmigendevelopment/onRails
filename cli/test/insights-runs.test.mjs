@@ -7,12 +7,13 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { safeEnv, tmp } from "./helpers.mjs";
+import { safeEnv, switchOffKit, tmp } from "./helpers.mjs";
 import { dayFolder, fileName, parseLine, validate } from "../src/insights-record.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const SCRIPTS = join(REPO, ".agents/skills/coordinate/scripts");
-const WRITER = join(SCRIPTS, "insights.mjs");
+const WRITER_SCRIPTS = join(switchOffKit(), ".agents/skills/coordinate/scripts");
+const WRITER = join(WRITER_SCRIPTS, "insights.mjs");
 const RUNS = join(SCRIPTS, "insights-runs.mjs");
 const CLI = fileURLToPath(new URL("../bin/cli.mjs", import.meta.url));
 const skill = (name) => readFileSync(join(REPO, ".agents/skills", name, "SKILL.md"), "utf8");

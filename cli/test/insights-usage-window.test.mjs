@@ -7,12 +7,12 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { safeEnv, tmp } from "./helpers.mjs";
+import { safeEnv, switchOffKit, tmp } from "./helpers.mjs";
 import { dayFolder, fileName, validate } from "../src/insights-record.mjs";
 import { recordProblem } from "../../.agents/skills/coordinate/scripts/insights-land.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const WRITER = join(REPO, ".agents/skills/coordinate/scripts/insights.mjs");
+const WRITER = join(switchOffKit(), ".agents/skills/coordinate/scripts/insights.mjs");
 const REPORT = join(REPO, ".agents/skills/coordinate/scripts/insights-week.mjs");
 const AT = "2026-11-24T11:00:00.000Z";
 const NOW = "2026-12-01T09:00:00Z";
