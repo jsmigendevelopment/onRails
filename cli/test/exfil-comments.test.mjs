@@ -72,3 +72,48 @@ test("#1925 threat list: WHEN a backtick isn't a code span GitHub surely shows T
   };
   for (const [name, lines] of Object.entries(hidden)) assert.equal(allows(...lines), false, name);
 });
+
+test("#1925 threat list: WHEN an autolink, GitHub math or a fence or span the scan can't line up comes before a code-span `<!--` THEN Allows: secret FOO stays hidden", () => {
+  const hidden = {
+    // cmark-gfm ends an autolink at a space, tab, LF, FF, CR or `<`, not at U+000B, so it uses up the backtick.
+    "an https autolink, then a vertical tab": ["https://example.com/\v` <!-- `", ALLOW, "-->"],
+    "an https autolink, then a vertical tab, no space": ["https://example.com/\v`<!--`", ALLOW, "-->"],
+    "a www autolink, then a vertical tab": ["www.example.com/\v` <!-- `", ALLOW, "-->"],
+    "a www autolink, then a vertical tab, no space": ["www.example.com/\v`<!--`", ALLOW, "-->"],
+    "an AC line's autolink, then a vertical tab": ["`AC-1` (auto): see https://example.com/\v` <!-- `", ALLOW, "-->"],
+    // GitHub math is outside the GFM spec, so it may use up the backtick before code spans are read.
+    M1: ["$a`$ <!-- `", ALLOW, "-->"],
+    M2: ["$`a$ <!-- `", ALLOW, "-->"],
+    M3: ["$$ ` $$ <!-- `", ALLOW, "-->"],
+    M4: ["$$", "`$$ <!-- `", ALLOW, "-->"],
+    M5: ["- $a`$ <!-- `", ALLOW, "-->"],
+    M6: ["> $a`$ <!-- `", ALLOW, "-->"],
+    M7: ["`x` $a`$ <!-- `", ALLOW, "-->"],
+    M8: ["$a``$ <!-- ``", ALLOW, "-->"],
+    M9: ["$a`$<!-- `", ALLOW, "-->"],
+    "a fence closer indented by two spaces": ["```", "x", "  ```", "<!--", ALLOW, "-->"],
+    "a form feed line, which doesn't end the paragraph": ["` a", "\f", "b ` <!-- `", ALLOW, "-->"],
+    "a longer backtick run, which doesn't close the span": ["` <!-- ``", ALLOW, "-->"],
+    "a longer backtick run, no spaces": ["`<!--``", ALLOW, "-->"],
+  };
+  for (const [name, lines] of Object.entries(hidden)) assert.equal(allows(...lines), false, name);
+});
+
+// The safe set, from #1925's fix round 2: the only characters the scan passes outside a code span.
+const SAFE = new Set([..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 \t.,;?'\"()-_/"]);
+const ascii = Array.from({ length: 128 }, (_, code) => String.fromCharCode(code)).filter((c) => c !== "\n");
+const nonAscii = ["\u0085", "\u00a0", "\u00e9", "\u200b", "\u2028", "\u3000", "\ufeff", "\uff1c", "\uff3b", "\u{1f600}"];
+
+test("#1925 allow-list: WHEN a character comes before a code-span `<!--` THEN Allows: secret FOO counts only for the safe set", () => {
+  for (const c of [...ascii, ...nonAscii]) {
+    const name = `U+${c.codePointAt(0).toString(16).padStart(4, "0")}`;
+    assert.equal(allows(`a${c}b \`<!--\``, ALLOW, "-->"), SAFE.has(c), `${name} before the code span`);
+    if (c !== "`" && c !== "\r") assert.equal(allows(`\`a${c}b <!--\``, ALLOW, "-->"), true, `${name} inside the code span`);
+  }
+  assert.equal(allows("a: `<!--`", ALLOW, "-->"), true, "a colon, then a space");
+  assert.equal(allows("a:\t`<!--`", ALLOW, "-->"), true, "a colon, then a tab");
+  assert.equal(allows("Note:", "`<!--`", ALLOW, "-->"), true, "a colon at the end of a line");
+  assert.equal(allows("a:/ `<!--`", ALLOW, "-->"), false, "a colon, then a slash");
+  assert.equal(allows("www `<!--`", ALLOW, "-->"), true, "www with no dot");
+  assert.equal(allows("aWwW.b `<!--`", ALLOW, "-->"), false, "www. in any case, anywhere");
+});

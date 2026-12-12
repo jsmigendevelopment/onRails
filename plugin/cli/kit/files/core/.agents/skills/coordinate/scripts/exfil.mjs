@@ -360,38 +360,37 @@ function spanEnd(text, from, length) {
   return -1;
 }
 
-/** One line outside any fence: where GitHub may read markup that can hide text, or -1. That is a `<` or a `[` outside
- * a code span: a link, image, reference or reference definition after a `[` can use up a backtick in its label,
- * destination or title before code spans are read. `loose` says a backtick here may pair with one on a later line, so
- * no code span counts until a blank line. A backtick in a word with a `:` or `www.` is loose too: a GFM autolink may
- * use it up. */
-function markupAt(text, state) {
-  let autolink = false;
+// The characters the scan passes outside a code span (#1925): none starts a GitHub inline construct that can use up a
+// backtick before code spans are read. Letters and digits, space and tab, and `. , ; ? ' " ( ) - _ /`: emphasis with
+// `_` is resolved after code spans, quotes and parentheses mean something only after a `[`, and `-` and `.` start
+// only block markers. Anything else, every control and every non-ASCII character too, ends the scan.
+const SAFE = /^[A-Za-z0-9 \t.,;?'"()\-_/]$/;
+
+/** One line outside any fence: where the scan stops, or -1 when every character is in a code span matched on this line
+ * or is safe. It stops at a backtick run with no closer of the same length on the line (it may pair across lines), at
+ * `www.` (a GFM autolink), at a `:` with anything but a space, a tab or the line's end after it (an autolink scheme), and
+ * at any other character outside the safe set. */
+function markupAt(text) {
   for (let i = 0; i < text.length; ) {
-    if (text[i] === "<" || text[i] === "[") return i;
-    if (text[i] !== "`") {
-      // cmark-gfm ends an autolink only at ASCII whitespace or `<`.
-      const start = text[i] === ":" || /^www\./i.test(text.slice(i, i + 4));
-      autolink = !/[ \t\v\f]/.test(text[i]) && (autolink || start);
-      i += 1;
-    } else {
+    if (text[i] === "`") {
       let length = 1;
       while (text[i + length] === "`") length += 1;
-      const end = state.loose || autolink || text[i - 1] === "\\" ? -1 : spanEnd(text, i + length, length);
-      if (end < 0) state.loose = true;
-      i = end < 0 ? i + length : end;
-    }
+      const end = spanEnd(text, i + length, length);
+      if (end < 0) return i;
+      i = end;
+    } else if (/^www\./i.test(text.slice(i, i + 4))) return i;
+    else if (text[i] === ":" ? !/^[ \t]?$/.test(text[i + 1] ?? "") : !SAFE.test(text[i])) return i;
+    else i += 1;
   }
   return -1;
 }
 
 /** How far into the body every `<!--` is surely code: in a code span on one line, or in a fence that opens at the start
- * of a line and closes as GitHub closes it. It stops at the first `<` or `[` outside code, at a fence it can't line up
- * with GitHub's, and at a lone carriage return: past that point GitHub may read markup or code it doesn't, so every
- * `<!--` from there on hides what follows, as before #1925. */
+ * of a line and closes as GitHub closes it. It stops where `markupAt` stops, at a fence it can't line up with GitHub's,
+ * and at a lone carriage return: past that point GitHub may read markup or code it doesn't, so every `<!--` from there on
+ * hides what follows, as before #1925. */
 function codeUntil(body) {
   if (/\r(?!\n)/.test(body)) return 0;
-  const state = { loose: false };
   let at = 0;
   let fence = null;
   for (const line of body.split("\n")) {
@@ -400,11 +399,10 @@ function codeUntil(body) {
     if (fence) {
       const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(text);
       if (close?.[1].startsWith(fence)) fence = null;
-    } else if (/^[ \t]*$/.test(text)) state.loose = false;
-    else if (open) [fence, state.loose] = [open[1] ?? open[2], false];
+    } else if (open) fence = open[1] ?? open[2];
     else if (/```|~~~/.test(text)) return at;
     else {
-      const markup = markupAt(text, state);
+      const markup = markupAt(text);
       if (markup >= 0) return at + markup;
     }
     at += line.length + 1;
