@@ -49,7 +49,7 @@ import { fileURLToPath } from "node:url";
 import { gh, pages } from "./agent-files.mjs";
 import { carry, heldRecords, kindsAt, save } from "./insights-carry.mjs";
 import { LAND_USAGE, canonical, checkoutAt, land, ownAccount, parseLand, recordProblem } from "./insights-land.mjs";
-import { ASK_FILE, KINDS, LINE_START, MODEL_FROM_PROFILE, VERSION, checkoutRootAbove, coerce, dayFolder, fileName, forbidsModelNames, parseLine, runLine, toLine, validate, writeProblems } from "./insights-record.mjs";
+import { ASK_FILE, KINDS, LINE_START, MODEL_FROM_PROFILE, VERSION, checkoutRootAbove, coerce, dayFolder, fileName, forbidsModelNamesAt, parseLine, runLine, toLine, validate, writeProblems } from "./insights-record.mjs";
 
 const USAGE = "usage: insights.mjs write|line <kind> key=value ... | harvest --pr <n> --repo <owner>/<name> | land [--now] [--repo <owner>/<name>] | land --verify <pr> [--repo <owner>/<name>] | has-records --pr <n> --sha <sha> | has-records --issue <n> --sha <sha> | carry --pr <n> --from <sha> --to <sha>";
 // [^\r\n], not ".": a dot stops at U+2028 and U+2029, so a valid line holding one was skipped without a word (#424).
@@ -77,16 +77,15 @@ function gitRoot(code = 1) {
 }
 
 /**
- * Whether docs/profile.toml turns the model switch on (#1935): the caller's checkout's, else, outside any checkout, the
- * one this script lives in. Exit 2 on a form it can't read.
+ * Whether docs/profile.toml turns the model switch on (#1935), in the caller's checkout or in the one this script lives
+ * in (#1941): either with it on keeps model IDs out. Exit 2 on a form it can't read.
  */
 function modelForbidden() {
-  const root = gitRoot(null) ?? checkoutRootAbove(dirname(fileURLToPath(import.meta.url)));
-  if (root === null) return false;
+  const roots = [gitRoot(null), checkoutRootAbove(dirname(fileURLToPath(import.meta.url)))].filter((root) => root !== null);
   try {
-    return forbidsModelNames(readFileSync(join(root, "docs", "profile.toml"), "utf8"));
+    return [...new Set(roots)].map(forbidsModelNamesAt).some(Boolean);
   } catch (e) {
-    return e.code === "ENOENT" ? false : fail(2, e.code ? `can't read docs/profile.toml (${e.code})` : e.message);
+    return fail(2, e.message);
   }
 }
 

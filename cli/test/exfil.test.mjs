@@ -494,7 +494,7 @@ test("AC-1472-3: WHEN a PR renames a file into .claude/settings.json THEN the ch
   assert.deepEqual(caught([["docs/old-settings.json", 0, 0, ".claude/settings.json", "renamed"]]), [".claude/settings.json ci .claude/settings.json"]);
 });
 
-test("AC-1470-5: WHEN the skills are synced THEN the copies match and each holds the encoded and ci rules", async () => {
+test("AC-1470-5, AC-1932-4: WHEN the skills are synced THEN the copies match and each holds the encoded and ci rules", async () => {
   const text = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
   const SCRIPTS_AT = ".agents/skills/coordinate/scripts";
   // Each copy is imported by a literal, the form the check itself lets a test use.
@@ -504,7 +504,7 @@ test("AC-1470-5: WHEN the skills are synced THEN the copies match and each holds
     "plugin/cli/kit/files/core/.claude/skills/coordinate/scripts": () => import(new URL("../../plugin/cli/kit/files/core/.claude/skills/coordinate/scripts/exfil-guarded.mjs", import.meta.url)),
   };
   for (const [copy, load] of Object.entries(copies)) {
-    for (const name of ["exfil.mjs", "exfil-guarded.mjs"]) assert.equal(text(`${copy}/${name}`), text(`${SCRIPTS_AT}/${name}`), `${copy}/${name}`);
+    for (const name of ["exfil.mjs", "exfil-guarded.mjs", "html-comments.mjs"]) assert.equal(text(`${copy}/${name}`), text(`${SCRIPTS_AT}/${name}`), `${copy}/${name}`);
     const rules = await load();
     assert.equal(typeof rules.guarded, "function", copy);
     assert.equal(rules.guarded([{ filename: ".husky/x", status: "added", additions: 1, deletions: 0, patch: "@@ -0,0 +1 @@\n+x" }]).length, 1, copy);

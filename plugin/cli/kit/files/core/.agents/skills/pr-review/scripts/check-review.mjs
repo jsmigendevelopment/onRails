@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Check the normal-lane draft before posting the verdict.
-import { readFileSync, readSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readSync } from "node:fs";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAP, canonical } from "../../coordinate/scripts/insights-land.mjs";
-import { MODEL_ID, MODEL_SWITCH, checkoutRootAbove, forbidsModelNames, parseLine } from "../../coordinate/scripts/insights-record.mjs";
+import { MODEL_ID, MODEL_SWITCH, checkoutRootAbove, forbidsModelNamesAt, parseLine } from "../../coordinate/scripts/insights-record.mjs";
 
 const MAX_BYTES = 64 * 1024;
 const CATEGORIES = ["regression", "bypass", "ac-without-test", "weakened-test", "broken-check"];
@@ -169,21 +169,13 @@ function checkReviewFooter(draft, expected) {
 
 /**
  * Whether docs/profile.toml turns the model switch on (#1935), in the checkout the caller works in (CLAUDE_PROJECT_DIR,
- * else the current folder, at any depth), else, outside any checkout, the one this checker lives in. Found without
- * git: the checker needs no checkout.
+ * else the current folder, at any depth) or in the one this checker lives in (#1941): either with it on refuses a model
+ * ID. Found without git: the checker needs no checkout.
  */
 function modelForbidden() {
-  const root = checkoutRootAbove(process.env.CLAUDE_PROJECT_DIR || process.cwd())
-    ?? checkoutRootAbove(dirname(fileURLToPath(import.meta.url)));
-  if (root === null) return false;
-  let profile;
-  try {
-    profile = readFileSync(join(root, "docs", "profile.toml"), "utf8");
-  } catch (error) {
-    if (error.code === "ENOENT") return false;
-    throw new Error(`can't read docs/profile.toml (${error.code ?? error.message})`);
-  }
-  return forbidsModelNames(profile);
+  const roots = [process.env.CLAUDE_PROJECT_DIR || process.cwd(), dirname(fileURLToPath(import.meta.url))]
+    .map(checkoutRootAbove).filter((root) => root !== null);
+  return [...new Set(roots)].map(forbidsModelNamesAt).some(Boolean);
 }
 
 // Names the line, never the ID: the refusal shouldn't carry it on.

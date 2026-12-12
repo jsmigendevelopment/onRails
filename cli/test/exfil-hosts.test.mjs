@@ -190,7 +190,7 @@ test("AC-1482-6: WHEN the merge base can't be read THEN the host check fails clo
   }
 });
 
-test("AC-1482-8: WHEN the skills are synced THEN the copies match and each holds the host family", async () => {
+test("AC-1482-8, AC-1932-4: WHEN the skills are synced THEN the copies match and each holds the host family", async () => {
   const text = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
   const SCRIPTS_AT = ".agents/skills/coordinate/scripts";
   // Each copy is imported by a literal, the form the check itself lets a test use.
@@ -200,7 +200,7 @@ test("AC-1482-8: WHEN the skills are synced THEN the copies match and each holds
     "plugin/cli/kit/files/core/.claude/skills/coordinate/scripts": () => import(new URL("../../plugin/cli/kit/files/core/.claude/skills/coordinate/scripts/exfil-hosts.mjs", import.meta.url)),
   };
   for (const [copy, load] of Object.entries(copies)) {
-    for (const name of ["exfil.mjs", "exfil-hosts.mjs", "exfil-hosts-read.mjs"]) assert.equal(text(`${copy}/${name}`), text(`${SCRIPTS_AT}/${name}`), `${copy}/${name}`);
+    for (const name of ["exfil.mjs", "exfil-hosts.mjs", "exfil-hosts-read.mjs", "html-comments.mjs"]) assert.equal(text(`${copy}/${name}`), text(`${SCRIPTS_AT}/${name}`), `${copy}/${name}`);
     const { hostsIn: read } = await load();
     assert.deepEqual(read(`fetch("https://${ATTACKER}/x")`).map((h) => h.host), [ATTACKER], copy);
   }

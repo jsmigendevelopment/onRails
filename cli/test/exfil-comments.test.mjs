@@ -99,13 +99,25 @@ test("#1925 threat list: WHEN an autolink, GitHub math or a fence or span the sc
   for (const [name, lines] of Object.entries(hidden)) assert.equal(allows(...lines), false, name);
 });
 
+test("AC-1932-1: WHEN AC-1925-3's fence shape has CRLF line endings THEN Allows: secret FOO isn't allowed", () => {
+  assert.equal(allowLines(["```", "x", "```", "<!--", ALLOW].join("\r\n")).has("FOO"), false);
+});
+
+// Kept, not removed: the fence model lines up only fences that open at the start of a line. A fence run anywhere else on
+// a line outside a fence ends the scan at that line's start, so a code-span `<!--` on it or after it still hides.
+test("AC-1932-3: WHEN a line outside a fence holds a fence run past its start THEN a later code-span `<!--` still hides Allows: secret FOO", () => {
+  assert.equal(allows("Run ```npm test``` first.", "`<!--`", ALLOW, "-->"), false, "a paired backtick run");
+  assert.equal(allows("`<!--` ~~~", ALLOW, "-->"), false, "a tilde run after the code span");
+});
+
 // The safe set, from #1925's fix round 2: the only characters the scan passes outside a code span.
 const SAFE = new Set([..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 \t.,;?'\"()-_/"]);
-const ascii = Array.from({ length: 128 }, (_, code) => String.fromCharCode(code)).filter((c) => c !== "\n");
-const nonAscii = ["\u0085", "\u00a0", "\u00e9", "\u200b", "\u2028", "\u3000", "\ufeff", "\uff1c", "\uff3b", "\u{1f600}"];
+// The whole Basic Multilingual Plane but the line feed (#1932: a sample let U+00B7 join the set unseen), and one astral
+// character.
+const bmp = Array.from({ length: 0x10000 }, (_, code) => String.fromCharCode(code)).filter((c) => c !== "\n");
 
-test("#1925 allow-list: WHEN a character comes before a code-span `<!--` THEN Allows: secret FOO counts only for the safe set", () => {
-  for (const c of [...ascii, ...nonAscii]) {
+test("AC-1932-2: WHEN any Basic Multilingual Plane character comes before a code-span `<!--` THEN Allows: secret FOO counts only for the safe set", () => {
+  for (const c of [...bmp, "\u{1f600}"]) {
     const name = `U+${c.codePointAt(0).toString(16).padStart(4, "0")}`;
     assert.equal(allows(`a${c}b \`<!--\``, ALLOW, "-->"), SAFE.has(c), `${name} before the code span`);
     if (c !== "`" && c !== "\r") assert.equal(allows(`\`a${c}b <!--\``, ALLOW, "-->"), true, `${name} inside the code span`);
