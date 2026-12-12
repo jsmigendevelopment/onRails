@@ -79,8 +79,8 @@ const NO_VALUE_FLAGS = ["--enable-source-maps", "--no-warnings", "--no-deprecati
 const inspectForms = (flags) => flags.flatMap((f) => [`node ${f}inspect --run dev`, `node ${f}inspect --run=dev`]);
 
 /** Asserts each command, through each wrapper, is blocked as `node --run dev` in the foreground and in the background. */
-function blocksEverywhere(commands) {
-  for (const command of WRAPPERS.flatMap((wrap) => commands.map(wrap))) {
+function blocksEverywhere(commands, wrappers = WRAPPERS) {
+  for (const command of wrappers.flatMap((wrap) => commands.map(wrap))) {
     assert.deepEqual(pick(verdict(command)), { kind: "long", name: "node --run dev" }, command);
     assert.equal(verdict(command, { background: true })?.kind, "long", `${command} (run_in_background)`);
     assert.equal(verdict(`${command} &`)?.kind, "long", `${command} &`);
@@ -98,6 +98,34 @@ test("#1961 threat 2: `inspect` after a no-value flag never ends the scan (`node
 test("#1965: `inspect` right after node never ends the scan either (`node inspect --run dev` is blocked)", () => {
   blocksEverywhere(inspectForms([""]));
   assert.equal(verdict("node inspect app.js --run dev"), null);
+});
+
+// Bash takes the word after a redirect operator as its target and gives node neither: `node --no-warnings <<< x --run dev`
+// runs `node --no-warnings --run dev`, the package script (pr-security 7651903774). The shell reader drops the operator but
+// keeps a spaced target after `<<<`, `<>`, `<&` and `>&` as a word, as on main, and after the `3<>`, `2>>` and `3<<` it splits
+// after the fd, so the scan must never end there. The targets it already drops (`> x`) stay blocked too. Each form after each
+// no-value flag, through each wrapper, in the foreground, as run_in_background and with a trailing &.
+const KEPT_TARGETS = ["<<< x", "<> x", "3<> x", "<& 0", ">& 2", "2>& 1", "2>> x", "3<< x", "3<<- x"];
+const DROPPED_TARGETS = ["< x", "> x", ">> x", "2> x", "&> x", "&>> x", "<< x", "<<- x"];
+const REDIRECT_WRAPPERS = [...WRAPPERS, (c) => `nohup ${c}`, (c) => `timeout 7200 ${c}`, (c) => c.replace(/^node /, "/usr/local/bin/node ")];
+
+test("#1961 threat 2: a spaced redirect target after a no-value flag never ends the scan (`node --no-warnings <<< x --run dev` stays blocked)", () => {
+  const forms = NO_VALUE_FLAGS.flatMap((f) => [...KEPT_TARGETS, ...DROPPED_TARGETS].flatMap((r) => [`node ${f} ${r} --run dev`, `node ${f} ${r} --run=dev`]));
+  blocksEverywhere(forms, REDIRECT_WRAPPERS);
+  // env -S splits its value with the same shell reader, which drops the operator there too: main blocks these, and so does the guard.
+  blocksEverywhere(forms.map((c) => `env -S '${c}'`), [(c) => c]);
+  // The file after the target is still the file node runs, and a target joined to its operator is no word at all.
+  for (const command of ["node --no-warnings <<< x app.js --run dev", "node --trace-warnings 2>& 1 app.js --run dev", "node --no-warnings 3<> x app.js --run dev",
+    "node --no-warnings <<<x app.js --run dev", "node --no-warnings app.js --run dev <<< x", "node --no-warnings app.js <> x --run dev"]) {
+    assert.equal(verdict(command), null, command);
+  }
+});
+
+// The same forms right after node are #1969's: main reads the target as the file node runs and allows them. The scan reads past
+// a target wherever it stands, so they are blocked too (fail-closed).
+test("#1969: a spaced redirect target right after node never ends the scan either (`node <<< x --run dev` is blocked)", () => {
+  blocksEverywhere(KEPT_TARGETS.flatMap((r) => [`node ${r} --run dev`, `node ${r} --run=dev`]), REDIRECT_WRAPPERS);
+  assert.equal(verdict("node <<< x app.js --run dev"), null);
 });
 
 test("#1854 threat 1: node's own flags and their values never hide `--run dev`", () => {

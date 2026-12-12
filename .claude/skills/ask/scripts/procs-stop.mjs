@@ -173,7 +173,8 @@ export function ownScript(self, cwd) {
 
 /**
  * What a command's words are: { kind: "long", name } for a server or watcher, "short" when known to end, else "unknown".
- * own.kit(word, relative) says whether a word names the kit's own procs.mjs; own.relative, whether a relative path can (#1848).
+ * own.kit(word, relative) says whether a word names the kit's own procs.mjs; own.relative, whether a relative path can (#1848);
+ * own.targets, the words bash takes as a redirect's target (commandWords), which node never gets (#1961).
  */
 export function classify(words, depth = 0, own = {}) {
   if (!words.length) return { kind: "short" };
@@ -183,11 +184,11 @@ export function classify(words, depth = 0, own = {}) {
     if (c >= 0 && rest[c + 1] !== undefined) return worst(commands(rest[c + 1], depth + 1, kit).map((s) => (s.timeout ? { kind: "short" } : s.found)));
   }
   if (tool === "node" && ownProcs(rest, kit, own.relative)) return { kind: "short", name: "procs" };
-  const run = tool === "node" ? nodeRun(rest) : null;
+  const run = tool === "node" ? nodeRun(rest, own.targets) : null;
   if (run !== null) return worst([packageScript(run, depth, kit), serverOrWatcher(tool, rest) ?? { kind: "short" }]);
   // A package manager can run its command from another folder (-C, --prefix), so a relative path after it is never the kit's.
-  if (PM.has(tool)) return packageManager(tool, rest, depth, { kit });
-  if (["npx", "pnpx", "bunx"].includes(tool)) return classify(afterFlags(rest), depth, { kit });
+  if (PM.has(tool)) return packageManager(tool, rest, depth, { kit, targets: own.targets });
+  if (["npx", "pnpx", "bunx"].includes(tool)) return classify(afterFlags(rest), depth, { kit, targets: own.targets });
   const found = serverOrWatcher(tool, rest);
   if (found) return found;
   return SHORT_TOOLS.has(tool) ? { kind: "short" } : { kind: "unknown", name: tool };
@@ -219,12 +220,14 @@ const SHELL_EXPANDS = /^~|[$`*?[{]/;
 // The script `node --run <script>` runs from package.json, or null when node runs a file (#1850). Only node's own flags count: the
 // scan stops at the file node runs, the first word that is neither a flag nor a flag's value (#1854). A word the shell may drop
 // never ends the scan: fail-closed, it reads on. Nor does `inspect`, node's only subcommand on Node 22 and 24 (`node --help`): its
-// debugger starts a child node with the words after it, which are node's own options again (#1961, #1965).
-function nodeRun(rest) {
+// debugger starts a child node with the words after it, which are node's own options again (#1961, #1965). Nor does a word in
+// targets, a redirect's target (`<<< x`, `2>& 1`), which bash takes and node never sees (pr-security 7651903774).
+function nodeRun(rest, targets = new Set()) {
   for (let i = 0; i < rest.length && rest[i] !== "--"; i++) {
     const run = /^--run(?:=([\s\S]*))?$/.exec(rest[i]);
     if (run) return run[1] ?? rest[i + 1] ?? "";
-    if (!isFlag(rest[i]) && !SHELL_EXPANDS.test(rest[i]) && rest[i] !== "inspect" && !nodeTakesValue(rest[i - 1])) return null;
+    const file = !isFlag(rest[i]) && !SHELL_EXPANDS.test(rest[i]) && rest[i] !== "inspect" && !targets.has(rest[i]);
+    if (file && !nodeTakesValue(rest[i - 1])) return null;
   }
   return null;
 }
@@ -337,7 +340,7 @@ export function commands(text, depth = 0, kit = NOT_KIT) {
   const parts = segments(text).map(({ words, op, heredoc }) => ({ raw: words, op, heredoc, ...commandWords(words) }));
   const from = unreadFrom(text, parts);
   let exported = null;
-  return parts.map(({ raw, op, words: rest, timeout, assign, masked }, i) => {
+  return parts.map(({ raw, op, words: rest, timeout, assign, masked, targets }, i) => {
     // A relative path is read from the folder the command starts in, so it can name the kit's script only where nothing ran
     // before it that could have moved: no cd or other command first, no wrapper such as env --chdir, and no shell inside (#1848).
     const relative = depth === 0 && i === 0 && rest.length > 0 && raw.find((w) => !ASSIGN.test(w)) === rest[0];
@@ -349,7 +352,7 @@ export function commands(text, depth = 0, kit = NOT_KIT) {
     const on = setter ? null : watch ?? exported ?? (i > from ? UNREAD : null);
     // Only an earlier part that names NODE_OPTIONS put this one under watch: the message says so first (#1864).
     const mention = on && !watch && !exported && namesOptions(parts[from]);
-    const found = on ? { kind: "long", name: `NODE_OPTIONS=${on} ${base(rest[0])}`, ...(mention && { mention }) } : classify(rest, depth, { kit, relative });
+    const found = on ? { kind: "long", name: `NODE_OPTIONS=${on} ${base(rest[0])}`, ...(mention && { mention }) } : classify(rest, depth, { kit, relative, targets });
     if (masked && found.kind === "short") return { found: { kind: "unknown", name: base(masked.argv[0]) }, argv: masked.argv, assign: masked.assign, op, timeout };
     return { found, argv: rest, assign, op, timeout };
   });
