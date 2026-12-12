@@ -194,24 +194,56 @@ const REDIRECT = /^(?:\d+|&)?(?:>>?|<)(.*)$/s;
 const SPACED = /^(?:\d+|&)?(?:<<<|<>|<&|>&)$/;
 // What the reader leaves of `3<>`, `2>>` or `3<<-` after it splits off the fd's `3<` or `2>`: the rest of the operator, not its target.
 const SPLIT_REST = /^(?:[<>]|<-)$/;
-// Redirect words (`2>&1`, `> log`) are never a command or an argument. A bare one takes the next word, its target, along. A target
-// that still stays a word (after a SPACED word, or after a SPLIT_REST taken as the target) stays, as before, and its place goes in
-// targets: node is never given it, so the node --run scan reads past it (#1961). The place is counted from the end of the words
-// (after: how many words follow these), which taking wrappers, flags or the command off the front leaves as it was. By place, not
-// by text: a real word with a target's spelling is still one node gets (pr-security 7653849260).
+// A `>&-` or `<&-` with more in the same word (`>&--r`): bash closes the fd at the `-`, and the rest is a new word node gets, maybe
+// a flag that takes the word after it as its value (`>&--r app.js` gives node `-r app.js`).
+const CLOSE_REST = /^\d*[<>]&-./s;
+// Redirect words (`2>&1`, `> log`) are never a command or an argument. A bare one takes the next word, its target, along: these are
+// main's words, and every other part of the guard reads them. Those of them the node --run scan must read past (readPast) go in
+// targets (#1961). Each place is counted from the end of the words (after: how many words follow these), which taking wrappers,
+// flags or the command off the front leaves as it was. By place, not by text: a real word with a target's spelling is still one node
+// gets (pr-security 7653849260).
 function dropRedirects(words, targets, after = 0) {
-  const out = [], kept = [];
-  // The target words[j] stays a word unless it is a redirect too. If it stays, it is the next word out gets.
-  const keep = (j) => { if (j < words.length && !REDIRECT.test(words[j])) kept.push(out.length); };
+  const kept = [], past = readPast(words);
   for (let i = 0; i < words.length; i++) {
     const m = REDIRECT.exec(words[i]);
-    if (!m) out.push(words[i]);
-    else if (m[1] === "" && !/[<>]&(?:\d+|-)$/.test(words[i])) {
-      if (SPLIT_REST.test(words[++i] ?? "")) keep(i + 1);
-    } else if (SPACED.test(words[i])) keep(i + 1);
+    if (!m) kept.push(i);
+    else if (m[1] === "" && !/[<>]&(?:\d+|-)$/.test(words[i])) i++;
   }
-  for (const at of kept) targets.add(out.length - at + after);
-  return out;
+  kept.forEach((at, n) => { if (past.has(at)) targets.add(kept.length - n + after); });
+  return kept.map((at) => words[at]);
+}
+
+// The indexes of the words the node --run scan must read past, read closer to bash than main's words are (pr-security 7656156614).
+// - Node never gets a redirect's target that stays a word: after a SPACED word, or after the SPLIT_REST of a bare one.
+// - A bare one takes no word that is itself a redirect: the reader splits `0<<< x 2> y` into `0<`, a here-doc opener that takes x,
+//   `2>` and y, and bash takes y as the target of `2>`.
+// - Some words node gets are missing from main's words: a CLOSE_REST's rest, and the word a bare fd input (`0<`) takes, which,
+//   after an fd here-string (`0<<< x y`), is y (#1968). Either may be a flag that takes the next word, or `--run` itself, so the
+//   scan reads past every word after it (fail-closed).
+function readPast(words) {
+  const past = new Set();
+  let hidden = false;
+  // words[j] is the target unless it is a redirect itself. Returns whether it is the target.
+  const target = (j) => {
+    if (j >= words.length || REDIRECT.test(words[j])) return false;
+    past.add(j);
+    return true;
+  };
+  for (let i = 0; i < words.length; i++) {
+    const m = REDIRECT.exec(words[i]);
+    if (!m) {
+      if (hidden) past.add(i);
+    } else if (m[1] === "" && SPLIT_REST.test(words[i + 1] ?? "")) {
+      i++;
+      if (target(i + 1)) i++;
+    } else if (m[1] === "" || SPACED.test(words[i])) {
+      if (target(i + 1)) {
+        if (/^\d+<$/.test(words[i])) hidden = true;
+        i++;
+      }
+    } else if (CLOSE_REST.test(words[i])) hidden = true;
+  }
+  return past;
 }
 
 export const isFlag = (w) => w?.startsWith("-");
@@ -276,8 +308,8 @@ function envWords(all, at, assign, targets) {
  * whole does not (`done` of a loop that ends in `&`, `sudo make &`), and main's guard had judged those unknown. masked holds the command
  * as it stood at the first such word ({ argv, assign }), so the caller can still name and rebuild it. There is no cap on how many
  * wrappers it strips: it walks the words by index, so a long run of them costs a straight pass (#843). targets holds the place of each
- * word that stayed though bash takes it as a redirect's target (`<<< x`, `>& 2`), counted from the end of words (1 is the last): the
- * words are main's, and only the node --run scan reads it.
+ * word that stayed though bash takes it as a redirect's target (`<<< x`, `>& 2`), or that a closed fd's rest may take as its value
+ * (`>&--r app.js`), counted from the end of words (1 is the last): the words are main's, and only the node --run scan reads it.
  */
 export function commandWords(raw) {
   const assign = [], targets = new Set();

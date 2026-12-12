@@ -179,6 +179,43 @@ test("#1969: a value flag before a kept redirect target still takes the word aft
   blocksEverywhere([...values, ...spelled], REDIRECT_WRAPPERS);
 });
 
+// Bash reads `>&-` and `<&-` (with or without an fd) as a finished operator, and the rest of that same word is a new word node
+// gets: `node --no-warnings >&--r app.js --run dev` runs `node --no-warnings -r app.js --run dev`, `-r` takes `app.js`, and the
+// `dev` script runs (pr-security 7656156614, finding 1). Each close operator joined to each value flag's spelling, after each
+// no-value flag, through every wrapper that review names, in the foreground, as run_in_background and with a trailing &.
+const CLOSE_OPS = ["", "0", "1", "2", "10"].flatMap((fd) => [`${fd}>&-`, `${fd}<&-`]);
+
+test("#1961 threat 2: a value flag joined to a close-redirect is a word node gets (`node --no-warnings >&--r app.js --run dev` stays blocked)", () => {
+  const forms = CLOSE_OPS.flatMap((op) => VALUE_FILES.flatMap(([flag, file]) => NO_VALUE_FLAGS.map((f) => `node ${f} ${op}${flag} ${file} --run dev`)));
+  blocksEverywhere(forms, REVIEW_WRAPPERS);
+  // Another redirect before it or between it and the file changes nothing: the first word node gets after it may be its value.
+  blocksEverywhere(CLOSE_OPS.flatMap((op) => [`node --no-warnings 0<<< x ${op}-r ./x.cjs --run dev`, `node --no-warnings ${op}-r <<< x ./x.cjs --run dev`,
+    `node --no-warnings ${op}-r 2> y ./x.cjs --run dev`]), [(c) => c]);
+  // The rest may be `--run` itself: node gets `--run x` here, so the scan never ends after it (main blocks this too).
+  blocksEverywhere(["node --no-warnings <&---run x --no-warnings app.js --run dev"], REVIEW_WRAPPERS);
+});
+
+// The reader splits an fd here-string (`0<<< x`, `3<<<x`) into `0<` and a here-doc opener that takes the here-string's word, so
+// the bare `0<` took the next redirect operator as its target, and that operator's own target stayed a word node gets:
+// `node --no-warnings 0<<< x <<< x --run dev` runs `node --no-warnings --run dev` (pr-security 7656156614, finding 2). Each fd
+// here-string, spaced and joined, before each redirect operator, with and without an fd, in the review's four shapes, through
+// every wrapper it names, in the three modes. `>|` (read as a pipe) and `<<` or `<<-` with no fd (whose word the reader takes
+// as a here-doc's end) are #1968's and #1969's: main allows those too.
+const HERE_STRINGS = ["0", "1", "2", "3", "10"].flatMap((fd) => [`${fd}<<< x`, `${fd}<<<x`]);
+const NEXT_OPS = ["<<<", "<>", "<&", ">&", ">", ">>", "<", "<<", "<<-"].flatMap((op) => ["", "0", "1", "2", "3", "10"].map((fd) => `${fd}${op}`))
+  .filter((op) => op !== "<<" && op !== "<<-").concat(["&>", "&>>"]);
+
+test("#1961 threat 2: an fd here-string never hands the next redirect's target to node (`node --no-warnings 0<<< x <<< x --run dev` stays blocked)", () => {
+  const forms = HERE_STRINGS.flatMap((hs) => NEXT_OPS.flatMap((op) => [`node --no-warnings ${hs} ${op} x --run dev`, `node --no-warnings ${hs} ${op} x --run=dev`,
+    `node --title ${hs} ${op} \\--no-warnings app.js --run dev`, `node --no-warnings --title ${hs} ${op} \\--no-warnings app.js --run dev`]));
+  blocksEverywhere(forms, REVIEW_WRAPPERS);
+  // With no redirect after it, the bare `0<` takes a word node gets (#1968's split), maybe `--run=dev` or a value flag, so the scan
+  // never ends after it either: main blocks these, and bash gives node `--run=dev --title x ...` and `--no-warnings --import app.js ...`.
+  blocksEverywhere(["node 10<<< -r --run=dev --title x --no-warnings app.js --run dev", "node --no-warnings 2<<< - --import app.js --run dev"], REVIEW_WRAPPERS);
+  // The file after the next redirect's target is still the file node runs, as on main.
+  assert.equal(verdict("node --no-warnings 0<<< x 2> y app.js --run dev"), null);
+});
+
 test("#1854 threat 1: node's own flags and their values never hide `--run dev`", () => {
   for (const command of ["node --run=dev", "node --env_file app.vars --run dev", "node -e 1 --run dev", "node -p 1 --run dev", "node --import ./x.mjs --run dev",
     "node --title app.js --run dev", "node --no-warnings --env-file app.vars -r ./x.cjs --run dev", "node --stack-size=2000 --run dev"]) {
