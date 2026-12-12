@@ -174,7 +174,8 @@ export function ownScript(self, cwd) {
 /**
  * What a command's words are: { kind: "long", name } for a server or watcher, "short" when known to end, else "unknown".
  * own.kit(word, relative) says whether a word names the kit's own procs.mjs; own.relative, whether a relative path can (#1848);
- * own.targets, the words bash takes as a redirect's target (commandWords), which node never gets (#1961).
+ * own.targets, the places of the words bash takes as a redirect's target, counted from the end of words (commandWords), which node
+ * never gets (#1961).
  */
 export function classify(words, depth = 0, own = {}) {
   if (!words.length) return { kind: "short" };
@@ -184,8 +185,8 @@ export function classify(words, depth = 0, own = {}) {
     if (c >= 0 && rest[c + 1] !== undefined) return worst(commands(rest[c + 1], depth + 1, kit).map((s) => (s.timeout ? { kind: "short" } : s.found)));
   }
   if (tool === "node" && ownProcs(rest, kit, own.relative)) return { kind: "short", name: "procs" };
-  const run = tool === "node" ? nodeRun(rest, own.targets) : null;
-  if (run !== null) return worst([packageScript(run, depth, kit), serverOrWatcher(tool, rest) ?? { kind: "short" }]);
+  const runs = tool === "node" ? nodeRun(rest, own.targets) : [];
+  if (runs.length) return worst([...runs.map((run) => packageScript(run, depth, kit)), serverOrWatcher(tool, rest) ?? { kind: "short" }]);
   // A package manager can run its command from another folder (-C, --prefix), so a relative path after it is never the kit's.
   if (PM.has(tool)) return packageManager(tool, rest, depth, { kit, targets: own.targets });
   if (["npx", "pnpx", "bunx"].includes(tool)) return classify(afterFlags(rest), depth, { kit, targets: own.targets });
@@ -217,19 +218,30 @@ const nodeTakesValue = (word) => isFlag(word) && !word.includes("=") && !NODE_NO
 // drops `~` when HOME is empty). The splitter has already removed quotes, so a quoted `"$x"` counts too (#1854, #1961).
 const SHELL_EXPANDS = /^~|[$`*?[{]/;
 
-// The script `node --run <script>` runs from package.json, or null when node runs a file (#1850). Only node's own flags count: the
+// The scripts `node --run <script>` may run from package.json, none when node runs a file (#1850). Only node's own flags count: the
 // scan stops at the file node runs, the first word that is neither a flag nor a flag's value (#1854). A word the shell may drop
 // never ends the scan: fail-closed, it reads on. Nor does `inspect`, node's only subcommand on Node 22 and 24 (`node --help`): its
-// debugger starts a child node with the words after it, which are node's own options again (#1961, #1965). Nor does a word in
-// targets, a redirect's target (`<<< x`, `2>& 1`), which bash takes and node never sees (pr-security 7651903774).
+// debugger starts a child node with the words after it, which are node's own options again (#1961, #1965). A redirect's target, at
+// its place in targets (`<<< x`, `2>& 1`), is read both ways, so the scan ends only where both readings end it (pr-security
+// 7651903774, 7653849260). As bash reads it, node never sees it: it never ends the scan, and the word before the file is the last
+// one node sees. As main reads it, a `--run` there names a script too, and a flag there may take the next word as its value, as any
+// flag did on main: after `>&` or `<&`, bash even gives node a target that starts with `-`, less that dash (`>& --r` gives `-r`).
 function nodeRun(rest, targets = new Set()) {
-  for (let i = 0; i < rest.length && rest[i] !== "--"; i++) {
+  const runs = [];
+  // Whether a word node may get before this one may take this one as its value.
+  let value = false;
+  for (let i = 0; i < rest.length; i++) {
     const run = /^--run(?:=([\s\S]*))?$/.exec(rest[i]);
-    if (run) return run[1] ?? rest[i + 1] ?? "";
-    const file = !isFlag(rest[i]) && !SHELL_EXPANDS.test(rest[i]) && rest[i] !== "inspect" && !targets.has(rest[i]);
-    if (file && !nodeTakesValue(rest[i - 1])) return null;
+    if (run) runs.push(run[1] ?? rest[i + 1] ?? "");
+    if (targets.has(rest.length - i)) {
+      value ||= isFlag(rest[i]) && !rest[i].includes("=");
+      continue;
+    }
+    if (run || rest[i] === "--") break;
+    if (!isFlag(rest[i]) && !SHELL_EXPANDS.test(rest[i]) && rest[i] !== "inspect" && !value) break;
+    value = nodeTakesValue(rest[i]);
   }
-  return null;
+  return runs;
 }
 
 // `node --run <script>` judged as `npm run <script>` judges it, by the script's name.

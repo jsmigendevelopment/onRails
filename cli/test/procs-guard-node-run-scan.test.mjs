@@ -128,6 +128,57 @@ test("#1969: a spaced redirect target right after node never ends the scan eithe
   assert.equal(verdict("node <<< x app.js --run dev"), null);
 });
 
+// A kept target spelled like a no-value flag, right after a value flag, stood in for the word before the file: bash takes it, so
+// `node --title <<< --no-warnings app.js --run dev` runs `node --title app.js --run dev`, and `--title` takes `app.js` (pr-security
+// 7653849260). Each operator that keeps a spaced target, with and without an fd, before each no-value flag, after each value flag,
+// through every wrapper that review names, in the foreground, as run_in_background and with a trailing &.
+const VALUE_FILES = [["--title", "app.js"], ["--env-file", "app.js"], ["-r", "./x.cjs"], ["--require", "./x.cjs"], ["--import", "./x.mjs"]];
+const FLAG_TARGET_OPS = ["<<<", "0<<<", "3<<<", "<>", "0<>", "3<>", ">&", "1>&", "2>&", "1>>", "2>>", "0<<", "3<<", "0<<-", "3<<-"];
+const REVIEW_WRAPPERS = [...REDIRECT_WRAPPERS, ...["env -i", "nice -n 5", "command", "exec", "time", "sudo"].map((w) => (c) => `${w} ${c}`),
+  (c) => `sh -c "${c}"`, (c) => c.replace(/^node /, "/opt/node24/bin/node "), (c) => c.replace(/^node (\S+)/, "env -S 'node $1'")];
+
+test("#1961 threat 2: a redirect target spelled like a no-value flag never stands for the word before the file (`node --title <<< --no-warnings app.js --run dev` stays blocked)", () => {
+  const forms = VALUE_FILES.flatMap(([flag, file]) => FLAG_TARGET_OPS.flatMap((op) => NO_VALUE_FLAGS.map((t) => `node ${flag} ${op} ${t} ${file} --run dev`)));
+  const afterNoValue = FLAG_TARGET_OPS.flatMap((op) => NO_VALUE_FLAGS.map((t) => `node --no-warnings --title ${op} ${t} app.js --run dev`));
+  blocksEverywhere([...forms, ...afterNoValue], REVIEW_WRAPPERS);
+  // Quoted, the target is the same word once the shell has read the quotes.
+  blocksEverywhere(FLAG_TARGET_OPS.flatMap((op) => [`node --title ${op} '--no-warnings' app.js --run dev`, `node --env-file ${op} "--trace-warnings" app.js --run dev`]), [(c) => c]);
+  // A target is known by its place, not its text: each real value flag here has a later target's spelling, and still takes `x`.
+  blocksEverywhere(["node --no-warnings --title x --run dev <<< --title", "node --no-warnings --title x --run dev 2>> --title", "node --no-warnings -r x --run dev <> -r"], [(c) => c]);
+});
+
+// A target spelled like a flag keeps main's verdict: as any flag on main, it may take the next word node gets as its value. After
+// `>&` or `<&` bash even gives node such a target, less its first dash (`printf '[%s]' --no-warnings >& --r <<< x app.js 1>&2`
+// prints `[--no-warnings][-r][app.js]`), so the scan never ends at a file after it.
+test("#1961 threat 2: a redirect target spelled like a flag may take the next word node gets (`node >& --no-warnings app.js --run dev` is blocked, as on main)", () => {
+  const ops = ["<<<", "<>", "3<>", ">&", "2>&", "<&", "2>>", "3<<"];
+  const forms = ops.flatMap((op) => [...NO_VALUE_FLAGS, "---title", "--r"].flatMap((t) => [`node ${op} ${t} app.js --run dev`, `node --no-warnings ${op} ${t} app.js --run dev`]));
+  blocksEverywhere(forms, REDIRECT_WRAPPERS);
+  // Main lets these through: bash gives node `--no-warnings -r app.js --run dev` and `--no-warnings -require ./x.cjs --run dev`.
+  blocksEverywhere(["node --no-warnings >& --r <<< x app.js --run dev", "node --no-warnings <& --require <<< x ./x.cjs --run dev"], REDIRECT_WRAPPERS);
+});
+
+// The same reading by place: a word with a target's spelling, somewhere else, is still a word node gets (pr-security 7653849260,
+// finding 2). Main allows the first four, where node runs the file; the last is AC-1961-1's form with such a target after it.
+test("#1961 threat 2: a word spelled like a redirect target, at another place, is still the file node runs (`node app.js --run dev <<< app.js` is allowed, as on main)", () => {
+  for (const command of ["node app.js --run dev <<< app.js", "node app.js <<< app.js --run dev", "node app.js --run dev <> app.js", "node x --run dev 2>> x",
+    "node --no-warnings app.js --run dev <<< app.js"]) {
+    assert.equal(verdict(command), null, command);
+    assert.equal(verdict(command, { background: true }), null, `${command} (run_in_background)`);
+    assert.equal(verdict(`${command} &`), null, `${command} &`);
+  }
+});
+
+// #1969's forms that main allows too, closed by the same reading (fail-closed): a value flag before a kept target takes the word
+// after the target, as node does (`node --env-file <<< x app.js --run dev` runs `node --env-file app.js --run dev`), and a target
+// spelled `--run` or `--` is not node's (`node --no-warnings <> --run --run dev` runs `node --no-warnings --run dev`).
+test("#1969: a value flag before a kept redirect target still takes the word after it, and a target spelled `--run` or `--` is not node's", () => {
+  const values = ["<<< x", "<> x", "3<> x", "2>> x", ">& 2", "2>& 1", "3<< x"].flatMap((r) => [`node --env-file ${r} app.js --run dev`,
+    `node --title ${r} app.js --run dev`, `node -r ${r} ./x.cjs --run dev`]);
+  const spelled = ["<<<", "<>", "3<>", "2>>"].flatMap((op) => [`node ${op} --run --run dev`, `node --no-warnings ${op} --run --run dev`, `node --no-warnings ${op} -- --run dev`]);
+  blocksEverywhere([...values, ...spelled], REDIRECT_WRAPPERS);
+});
+
 test("#1854 threat 1: node's own flags and their values never hide `--run dev`", () => {
   for (const command of ["node --run=dev", "node --env_file app.vars --run dev", "node -e 1 --run dev", "node -p 1 --run dev", "node --import ./x.mjs --run dev",
     "node --title app.js --run dev", "node --no-warnings --env-file app.vars -r ./x.cjs --run dev", "node --stack-size=2000 --run dev"]) {

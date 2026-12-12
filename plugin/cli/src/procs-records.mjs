@@ -195,17 +195,22 @@ const SPACED = /^(?:\d+|&)?(?:<<<|<>|<&|>&)$/;
 // What the reader leaves of `3<>`, `2>>` or `3<<-` after it splits off the fd's `3<` or `2>`: the rest of the operator, not its target.
 const SPLIT_REST = /^(?:[<>]|<-)$/;
 // Redirect words (`2>&1`, `> log`) are never a command or an argument. A bare one takes the next word, its target, along. A target
-// that still stays a word (after a SPACED word, or after a SPLIT_REST taken as the target) stays, as before, and goes in targets:
-// node is never given it, so the node --run scan reads past it (#1961).
-function dropRedirects(words, targets) {
-  const out = [];
+// that still stays a word (after a SPACED word, or after a SPLIT_REST taken as the target) stays, as before, and its place goes in
+// targets: node is never given it, so the node --run scan reads past it (#1961). The place is counted from the end of the words
+// (after: how many words follow these), which taking wrappers, flags or the command off the front leaves as it was. By place, not
+// by text: a real word with a target's spelling is still one node gets (pr-security 7653849260).
+function dropRedirects(words, targets, after = 0) {
+  const out = [], kept = [];
+  // The target words[j] stays a word unless it is a redirect too. If it stays, it is the next word out gets.
+  const keep = (j) => { if (j < words.length && !REDIRECT.test(words[j])) kept.push(out.length); };
   for (let i = 0; i < words.length; i++) {
     const m = REDIRECT.exec(words[i]);
     if (!m) out.push(words[i]);
     else if (m[1] === "" && !/[<>]&(?:\d+|-)$/.test(words[i])) {
-      if (SPLIT_REST.test(words[++i] ?? "") && i + 1 < words.length) targets.add(words[i + 1]);
-    } else if (SPACED.test(words[i]) && i + 1 < words.length) targets.add(words[i + 1]);
+      if (SPLIT_REST.test(words[++i] ?? "")) keep(i + 1);
+    } else if (SPACED.test(words[i])) keep(i + 1);
   }
+  for (const at of kept) targets.add(out.length - at + after);
   return out;
 }
 
@@ -254,8 +259,10 @@ function envWords(all, at, assign, targets) {
     if (value === undefined) { value = all[at++]; misread = true; }
     if (flag.letter === "S" && value !== undefined) {
       // In -S's value, `\_` separates words too.
-      const split = segments(value.replace(/\\_/g, " ")).flatMap((s) => s.words);
-      all = [...all.slice(0, at), ...dropRedirects(split, targets), ...all.slice(at)];
+      const split = segments(value.replace(/\\_/g, " ")).flatMap((s) => s.words), after = all.length - at;
+      // A place before at is a word the command is past, and the split words would move its count onto another word.
+      for (const t of targets) if (t > after) targets.delete(t);
+      all = [...all.slice(0, at), ...dropRedirects(split, targets, after), ...all.slice(at)];
       misread = true;
     }
   }
@@ -268,8 +275,9 @@ function envWords(all, at, assign, targets) {
  * masked is set when a wrapper (sudo, nice, ...) or a reserved word was dropped: the words that were left may end by themselves where the
  * whole does not (`done` of a loop that ends in `&`, `sudo make &`), and main's guard had judged those unknown. masked holds the command
  * as it stood at the first such word ({ argv, assign }), so the caller can still name and rebuild it. There is no cap on how many
- * wrappers it strips: it walks the words by index, so a long run of them costs a straight pass (#843). targets holds each word that
- * stayed though bash takes it as a redirect's target (`<<< x`, `>& 2`): the words are main's, and only the node --run scan reads it.
+ * wrappers it strips: it walks the words by index, so a long run of them costs a straight pass (#843). targets holds the place of each
+ * word that stayed though bash takes it as a redirect's target (`<<< x`, `>& 2`), counted from the end of words (1 is the last): the
+ * words are main's, and only the node --run scan reads it.
  */
 export function commandWords(raw) {
   const assign = [], targets = new Set();
