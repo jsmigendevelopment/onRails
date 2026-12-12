@@ -128,7 +128,7 @@ function retire(root, a) {
 
 /** Run one end check. True only on exit 0; a timeout, a signal or a missing shell is a fail. */
 function passes(command, root, limit) {
-  // suspicious-code-allow dynamic-exec: the command is a row of the tracked docs/stopgaps.md, written by `add` from the coordinator's own call and reviewed on main; no issue, PR or comment text reaches it; the shell is the point https://github.com/jsmigendevelopment/onRails/issues/1781
+  // suspicious-code-allow dynamic-exec: runs a row of docs/stopgaps.md only when check found the table committed at HEAD; rows come from `add`, which refuses control characters; no GitHub text reaches it; time-limited https://github.com/jsmigendevelopment/onRails/issues/1781#issuecomment-7652718898
   const r = spawnSync(command, { cwd: root, shell: true, stdio: "ignore", timeout: limit });
   return r.status === 0 && !r.error;
 }
