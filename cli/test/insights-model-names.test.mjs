@@ -1,8 +1,10 @@
 // #1935: `[insights] model = "unknown"` in docs/profile.toml keeps model IDs out of what agents post and commit. The
 // writer records `unknown` whatever it is given, and check-review.mjs refuses a draft verdict that holds a model ID.
+// AC-1935-4 is the existing insights-* and check-review* suites themselves: they run under onRails' own profile, which
+// turns the switch on.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
@@ -101,19 +103,4 @@ test("#1935: onRails' own docs/profile.toml turns the switch on", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(parseLine(r.stdout.split("\n")[0]).model, "unknown");
   fails(check(review(`Reviewed with ${ID}.`)), SWITCH);
-});
-
-// The suites that ran the writer and the checker before #1935, now under onRails' own profile with the switch on.
-const EXISTING = readdirSync(join(REPO, "cli/test"))
-  .filter((f) => /^(?:insights-|check-review).*\.test\.mjs$/.test(f) && f !== "insights-model-names.test.mjs")
-  .map((f) => join("cli/test", f));
-
-test("AC-1935-4: WHEN the existing insights and check-review tests run THEN they pass", { timeout: 300000 }, () => {
-  assert.ok(EXISTING.length > 30, `found ${EXISTING.length} suites`);
-  const env = safeEnv();
-  // Set by the outer runner: left in, the inner one would report to it instead of printing TAP.
-  delete env.NODE_TEST_CONTEXT;
-  const r = spawnSync(process.execPath, ["--test", "--test-reporter=tap", ...EXISTING], { cwd: REPO, encoding: "utf8", env, timeout: 280000 });
-  assert.equal(r.status, 0, r.stdout.split("\n").filter((l) => /^not ok|^# (?:pass|fail)/.test(l)).join("\n"));
-  assert.match(r.stdout, /^# fail 0$/m);
 });
