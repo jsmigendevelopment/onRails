@@ -226,3 +226,37 @@ test("#1941: WHEN check-review runs in a linked worktree with CLAUDE_PROJECT_DIR
   fails(reviewIn(linked, review(`Reviewed with ${ID}.`), undefined, linked), SWITCH);
   passes(reviewIn(linked, review("Reviewed in claude-code."), undefined, linked));
 });
+
+// Display names built from parts too (#1940): a family word directly followed by a version number.
+const word = (...parts) => parts.join("");
+const NAMES = [
+  word("Opus", " 9"), word("Claude ", "Sonnet", " 9.9"), word("haiku", "-9"), word("Fable", " v9"), word("SONNET", "  9"), word("opus", "9"),
+];
+
+test("AC-1940-1: WHEN the switch is on and a draft holds a family word followed by a version number THEN check-review exits non-zero and names the switch, not the name", () => {
+  const dir = project(ON);
+  for (const name of NAMES) {
+    fails(reviewIn(dir, review(`Reviewed with ${name}.`)), SWITCH);
+    fails(reviewIn(dir, review("Reviewed.", { model: name })), SWITCH);
+  }
+  const result = reviewIn(dir, review(`Reviewed with ${NAMES[1]}.`));
+  assert.match(result.stderr, /^check-review: line 4: holds a model display name/);
+  assert.doesNotMatch(result.stderr, new RegExp(NAMES[1]), "the refusal doesn't repeat the name");
+});
+
+test("AC-1940-2: WHEN the draft holds a bare family word in prose, the tool name or the footer THEN it passes", () => {
+  const dir = project(ON);
+  for (const text of [
+    word("An ", "opus", " of tests, a ", "sonnet", " and a ", "haiku", " about ", "fable", "s."),
+    "Reviewed in claude-code 2.1 and Claude Code.",
+    "Checked 3 files, then 12 more.",
+  ]) passes(reviewIn(dir, review(text)));
+  passes(reviewIn(dir, review("Reviewed.")));
+});
+
+test("AC-1940-3: WHEN the switch is off THEN check-review passes a display name as on main", () => {
+  for (const profile of [null, '[insights]\n# model = "unknown"\n']) {
+    const dir = ownKit(project(profile));
+    passes(reviewIn(dir, review(`Reviewed with ${NAMES[0]}.`, { model: NAMES[0] }), undefined, dir));
+  }
+});
