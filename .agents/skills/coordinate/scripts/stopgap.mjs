@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 // Stopgaps (#1781): a temporary gate ("park every PR until ...") is a row with an end check, never only a comment.
-//   node stopgap.mjs add --id <id> --why <text> --until <command> [--by <who>]
+//   node stopgap.mjs add --id <id> --why <text> --until "node <repo script>.mjs [args]" [--by <who>]
 //   node stopgap.mjs list | check | retire --id <id>   (all take [--root <dir>])
-// The rows live in the tracked table docs/stopgaps.md. `check` runs each open row's end command (60 s limit, `--limit-ms` can only
-// shorten it; run from the repo root) and marks the rows whose command exits 0 retired. A failing or timed-out check leaves the row open.
-// Exit 0 = done, 2 = bad usage, an unreadable table, or (for `check`) a table that differs from the one committed at HEAD.
-// Nothing is run or written on exit 2. The commands in the table are run, so `check` runs only committed rows.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+// The rows live in the tracked table docs/stopgaps.md. An end check is only `node <path> [args]`: <path> a repo-relative .mjs
+// file tracked at HEAD and unchanged, each arg of [A-Za-z0-9._/:=@#-]. It runs with no shell, so a row can only start a
+// script the repo's own checks read. `check` parses the rows committed at HEAD, runs each open row's script (60 s limit,
+// `--limit-ms` can only shorten it; from the repo root) and marks the rows whose script exits 0 retired. A failing or
+// timed-out check leaves the row open. Exit 0 = done, 2 = bad usage, an unreadable table, or (for `check`) a table not
+// committed as it stands or a row of any other form. Nothing is run or written on exit 2.
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const OWN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
-const TABLE = join("docs", "stopgaps.md");
+const TABLE = "docs/stopgaps.md";
 const LIMIT_MS = 60000;
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const COLUMNS = ["id", "why", "added by", "added at", "end check", "status"];
@@ -48,12 +50,15 @@ function cells(line) {
   return out;
 }
 
-/** The rows of the table, or a Usage error when a row is malformed. */
+/** The rows of the table in the working tree, or a Usage error when a row is malformed. */
 export function readRows(root) {
   const path = join(root, TABLE);
-  if (!existsSync(path)) return [];
+  return existsSync(path) ? parseRows(readFileSync(path, "utf8")) : [];
+}
+
+function parseRows(text) {
   const rows = [];
-  for (const line of readFileSync(path, "utf8").split("\n")) {
+  for (const line of text.split("\n")) {
     if (!line.trim().startsWith("|")) continue;
     const c = cells(line);
     if (c.join("|") === COLUMNS.join("|") || (c.length === COLUMNS.length && c.every((cell) => /^-+$/.test(cell)))) continue;
@@ -108,6 +113,8 @@ function add(root, a) {
   if (!ID.test(id)) fail("--id is lowercase letters, digits and hyphens");
   if (id === COLUMNS[0]) fail(`--id ${id} is reserved: it names the table's header column`);
   const row = { id, why: oneLine("why", a.why), "added by": oneLine("by", a.by ?? "coordinator"), "added at": now().toISOString(), "end check": oneLine("until", a.until), status: "open" };
+  const problem = endCheckProblem(root, row["end check"]);
+  if (problem) fail(`--until ${problem}`);
   const rows = readRows(root);
   if (rows.some((r) => r.id === id)) fail(`stopgap ${id} already exists`);
   writeRows(root, [...rows, row]);
@@ -126,26 +133,73 @@ function retire(root, a) {
   return [`stopgap ${id} retired`];
 }
 
-/** Run one end check. True only on exit 0; a timeout, a signal or a missing shell is a fail. */
-function passes(command, root, limit) {
-  // suspicious-code-allow dynamic-exec: runs a row of docs/stopgaps.md only when check found the table committed at HEAD; rows come from `add`, which refuses control characters; no GitHub text reaches it; time-limited https://github.com/jsmigendevelopment/onRails/issues/1781#issuecomment-7652718898
-  const r = spawnSync(command, { cwd: root, shell: true, stdio: "ignore", timeout: limit });
-  return r.status === 0 && !r.error;
-}
+// Git reads these to pick another repo, index or object store; a hook sets GIT_DIR. Git here always reads `root` itself.
+// An undefined value leaves the name out of the child's environment.
+const GIT_LOCATION = Object.fromEntries(
+  ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_ALTERNATE_OBJECT_DIRECTORIES"].map((name) => [name, undefined]),
+);
 
-/** Usage error unless the table in the working tree is byte for byte the one committed at HEAD (no table at all is fine). */
-function requireCommitted(root) {
-  const path = join(root, TABLE);
-  if (!existsSync(path)) return;
-  const head = spawnSync("git", ["-C", root, "show", `HEAD:./${TABLE.split("\\").join("/")}`], { stdio: ["ignore", "pipe", "ignore"] });
-  if (head.status !== 0 || !head.stdout.equals(readFileSync(path))) {
-    fail(`${TABLE} is not committed as it stands (untracked, changed or outside git): commit the row after \`add\`, then run check again. No row was run.`);
+/** Git's stdout run at `root` with the location variables removed, or null when git fails. */
+function git(root, args) {
+  try {
+    const out = execFileSync("git", args, { cwd: root, env: { ...process.env, ...GIT_LOCATION }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return out;
+  } catch {
+    // Not a repo, no HEAD, no such path: every caller reads null as "not committed" and refuses.
+    return null;
   }
 }
 
+/** The blob id of `path` at HEAD when it is a regular file there (a symlink is not), else null. */
+function blobAtHead(root, path) {
+  const entry = /^100(?:644|755) blob ([0-9a-f]+)\t([^\0]*)\0$/.exec(git(root, ["ls-tree", "-z", "HEAD", "--", path]) ?? "");
+  return entry && entry[2] === path ? entry[1] : null;
+}
+
+const unchanged = (root, path) => git(root, ["status", "--porcelain", "--untracked-files=all", "--", path]) === "";
+
+const ARG = /^[A-Za-z0-9._/:=@#-]+$/;
+const SEGMENT = /^[A-Za-z0-9._][A-Za-z0-9._-]*$/;
+
+/** Why `command` can't be an end check, or null when it is `node <repo .mjs tracked at HEAD, unchanged> [args]`. */
+function endCheckProblem(root, command) {
+  const [node, path, ...args] = command.split(" ");
+  if (node !== "node" || !path) return "must be `node <repo script>.mjs [args]`, one space apart";
+  const segments = path.split("/");
+  if (!path.endsWith(".mjs") || segments.some((s) => !SEGMENT.test(s) || s === "." || s === "..")) {
+    return `script ${JSON.stringify(path)} must be a repo-relative .mjs path, with no . or .. part`;
+  }
+  if (!args.every((arg) => ARG.test(arg))) return "arguments use only A-Z a-z 0-9 . _ / : = @ # -, one space apart";
+  if (!blobAtHead(root, path)) return `script ${path} must be a file tracked at HEAD, not a symlink`;
+  if (!unchanged(root, path)) return `script ${path} has changes not committed at HEAD`;
+  return null;
+}
+
+/** Run one end check: its script under this node, no shell. True only on exit 0; a timeout or a signal is a fail. */
+function passes(command, root, limit) {
+  const [, path, ...args] = command.split(" ");
+  const r = spawnSync(process.execPath, [path, ...args], { cwd: root, shell: false, stdio: "ignore", timeout: limit });
+  return r.status === 0 && !r.error;
+}
+
+/** The rows committed at HEAD. Usage error when root isn't the top of a repo, or git reports the table changed or untracked. */
+function committedRows(root) {
+  const top = git(root, ["rev-parse", "--show-toplevel"])?.trim();
+  if (!top || realpathSync(top) !== realpathSync(root)) fail(`${root} is not the top folder of a git checkout. No row was run.`);
+  const blob = blobAtHead(root, TABLE);
+  if (!unchanged(root, TABLE) || (!blob && existsSync(join(root, TABLE)))) {
+    fail(`${TABLE} is not committed as it stands (untracked, changed, staged or a symlink): commit the row after \`add\`, then run check again. No row was run.`);
+  }
+  return blob ? parseRows(git(root, ["cat-file", "blob", blob]) ?? fail(`${TABLE} could not be read from HEAD. No row was run.`)) : [];
+}
+
 function check(root, limit = LIMIT_MS) {
-  requireCommitted(root);
-  const rows = readRows(root);
+  const rows = committedRows(root);
+  const refused = rows.filter(isOpen).flatMap((row) => {
+    const problem = endCheckProblem(root, row["end check"]);
+    return problem ? [`stopgap ${row.id} refused: its end check ${problem}.`] : [];
+  });
+  if (refused.length) fail(`${refused.join("\n")}\nNo row was run, and every row stays open.`);
   const lines = [];
   let changed = false;
   for (const row of rows.filter(isOpen)) {
@@ -168,7 +222,7 @@ export function run(argv) {
   if (command === "list") return list(root);
   if (command === "check") return check(root, Math.min(Number(a["limit-ms"]) || LIMIT_MS, LIMIT_MS));
   if (command === "retire") return retire(root, a);
-  return fail("usage: stopgap.mjs add --id <id> --why <text> --until <command> | list | check | retire --id <id>");
+  return fail('usage: stopgap.mjs add --id <id> --why <text> --until "node <repo script>.mjs [args]" | list | check | retire --id <id>');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

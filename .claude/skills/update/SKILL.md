@@ -54,7 +54,7 @@ A major release is never opened this way: it stays a suggestion and an FYI.
 
 The coordinator runs this once per release, from a new temp folder outside any project: `npx --yes onrails@latest versions --min <new version>` (#1786). It reads each app's `.onrails.json` on its default branch over `gh api`, and prints `ok`, `behind` or `unknown (<why>)` per repo. The list comes from `--repos owner/a,owner/b`, else from `[family] repos` in `~/.onrails/config.toml`, never from this repo. Its output names private apps: keep it out of issues, comments and commits.
 
-**A release names the stopgaps it ends** (#1781). When a kit release makes a temporary gate unnecessary, its changelog line says `Ends stopgap: <id>` with the id from `docs/stopgaps.md`, and the row's end check tests for the new feature. The first sweep after `/update` runs `stopgap.mjs check` (`coordinate`, step 10) and retires the row. After an update, read the new changelog lines for `Ends stopgap:` and tell the person which rows to expect to retire; never retire one by hand.
+**A release names the stopgaps it ends** (#1781). When a kit release makes a temporary gate unnecessary, its changelog line says `Ends stopgap: <id>` with the id from `docs/stopgaps.md`, and the row's end check, `node <repo script> <args>` (such as `node scripts/checks/pr-merged.mjs 1597`), tests for the new feature. The first sweep after `/update` runs `stopgap.mjs check` (`coordinate`, step 10) and retires the row. After an update, read the new changelog lines for `Ends stopgap:` and tell the person which rows to expect to retire; never retire one by hand.
 
 File nothing per app. Each app's own `/back` already offers its update pull request.
 
