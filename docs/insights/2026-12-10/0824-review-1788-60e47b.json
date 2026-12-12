@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-10T08:24:22.829Z",
+  "issue": null,
+  "pr": 1788,
+  "sha": "7b056caa52196f3863038bf407a70de753e32ca0",
+  "job": null,
+  "tool": "claude-code",
+  "model": "claude-opus-5-5",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 2,
+  "categories": [
+    "tests",
+    "bugs"
+  ],
+  "model_from": "session system prompt; effort not shown"
+}

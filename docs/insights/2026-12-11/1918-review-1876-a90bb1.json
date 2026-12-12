@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-11T19:18:40.339Z",
+  "issue": null,
+  "pr": 1876,
+  "sha": "cdd2a1752ec420a0c2828d7eb07c25120086144c",
+  "job": "carry-review",
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 3,
+  "categories": [
+    "bugs",
+    "code-rules"
+  ],
+  "model_from": "not posted: the brief allows no model names in posts"
+}

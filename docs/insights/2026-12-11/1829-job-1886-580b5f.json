@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-12-11T18:29:19.124Z",
+  "issue": null,
+  "pr": 1886,
+  "sha": "e224d1323990d17e09fbf239816dd12874f17af8",
+  "job": "carry-review",
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "outcome": "pass"
+}

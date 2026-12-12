@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-12-11T02:58:28.222Z",
+  "issue": 1737,
+  "pr": 1846,
+  "sha": "8c44f3da41808a7368c61c2b0d766df29d0fedab",
+  "job": "size-check",
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "medium",
+  "lines": 46,
+  "outcome": "pass"
+}
