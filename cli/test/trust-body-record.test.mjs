@@ -184,12 +184,13 @@ test("AC-1943-3 (T7): WHEN GraphQL answers THEN trust.mjs reads no record, and p
   assert.deepEqual(listReads(edited.calls), []);
 });
 
-/** body-record.mjs missing <args> in a folder outside any checkout, against threads of acme/app. */
-function missing(args, threads) {
+/** body-record.mjs missing <args> in a folder outside any checkout, against threads of acme/app. approved sets
+ * ONRAILS_TRUSTED_ACCOUNTS. */
+function missing(args, threads, approved = "") {
   const dir = tmp("onrails-missing-");
   const calls = writeGh(join(dir, "bin"), Object.assign({}, ...threads));
   mkdirSync(join(dir, "work"));
-  const env = safeEnv({ GH_HOST: undefined, HOME: join(dir, "work"), ONRAILS_TRUSTED_ACCOUNTS: "" }, { bins: [join(dir, "bin")] });
+  const env = safeEnv({ GH_HOST: undefined, HOME: join(dir, "work"), ONRAILS_TRUSTED_ACCOUNTS: approved }, { bins: [join(dir, "bin")] });
   return { ...spawnSync(process.execPath, [BODY_RECORD, "missing", ...args], { cwd: join(dir, "work"), encoding: "utf8", env }), calls: calls() };
 }
 
@@ -221,4 +222,11 @@ test("AC-1943-4 (T8): WHEN missing reads bodies, titles and comments THEN it pri
   assert.equal(api.status, 2, "#4 can't be read");
   assert.equal(api.stdout, "");
   assert.doesNotMatch(api.stderr, /Secret|Goal/);
+});
+
+test("AC-1943-4 (T9): WHEN an approved non-owner login wrote a thread with a matching owner record THEN missing still lists it: it trusts the owner alone, whatever ONRAILS_TRUSTED_ACCOUNTS says", unixOnly, () => {
+  const helper = thread(issue(2, text(2), { user: { login: "helper-dev", type: "User" } }), [comment(20, line(2, text(2)))]);
+  const r = missing(["1", "2", "--repo", "acme/app"], [proved(1), helper], "helper-dev");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "Needs body records · #2\n");
 });

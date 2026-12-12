@@ -14,7 +14,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { approvedAccounts, authorTrust, isLogin } from "./trust.mjs";
+import { authorTrust, isLogin } from "./trust.mjs";
 import { editRoute, fetchEdits, ghApi, targetRepo } from "./trust-live.mjs";
 
 const PAGE = 100;
@@ -219,7 +219,8 @@ function missing(args) {
     if (!repo) throw new Error("no repository");
     const owner = ghApi(repo.host, [`repos/${repo.slug}`, "--jq", ".owner.login"]).trim();
     if (!isLogin(owner) || owner.endsWith("[bot]") || owner.toLowerCase() === "ghost") throw new Error("no owner");
-    const trust = { owner, accounts: approvedAccounts(process.env, process.cwd(), repo) };
+    // The owner alone, as pr-size-trust.mjs reads it: no environment or local approval list widens who a record proves.
+    const trust = { owner, accounts: [] };
     const unproved = [...new Set(numbers)].filter((n) => {
       const item = JSON.parse(ghApi(repo.host, [`repos/${repo.slug}/issues/${n}`]));
       if (!isObject(item)) throw new Error("invalid issue");
