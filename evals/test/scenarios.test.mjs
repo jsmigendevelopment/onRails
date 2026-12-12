@@ -18,7 +18,8 @@ import { SCENARIO_PLANS } from "./scenario-plans.mjs";
 const RUN = fileURLToPath(new URL("../run.mjs", import.meta.url));
 
 test("every real scenario passes a good transcript and fails a bad one", { skip: skipWin }, () => {
-  const { run, resultsFile } = setup(SCENARIO_PLANS);
+  // Its own HOME: clean-up-server's plan runs a real procs.mjs start, which must not write the real ~/.onrails (#1974).
+  const { run, resultsFile } = setup(SCENARIO_PLANS, {}, { ownHome: true });
   const r = run();
   // The opt-in scenarios aren't in the default run: run them by name.
   const ran = resultsFile().runs[0].scenarios.map((s) => s.name);
