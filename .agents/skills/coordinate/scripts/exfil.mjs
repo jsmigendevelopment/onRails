@@ -360,16 +360,24 @@ function spanEnd(text, from, length) {
   return -1;
 }
 
-/** One line outside any fence: where GitHub may read markup that can hide text (a `<` outside a code span), or -1.
- * `loose` says a backtick here may pair with one on a later line, so no code span counts until a blank line. */
+/** One line outside any fence: where GitHub may read markup that can hide text, or -1. That is a `<` or a `[` outside
+ * a code span: a link, image, reference or reference definition after a `[` can use up a backtick in its label,
+ * destination or title before code spans are read. `loose` says a backtick here may pair with one on a later line, so
+ * no code span counts until a blank line. A backtick in a word with a `:` or `www.` is loose too: a GFM autolink may
+ * use it up. */
 function markupAt(text, state) {
+  let autolink = false;
   for (let i = 0; i < text.length; ) {
-    if (text[i] === "<") return i;
-    if (text[i] !== "`") i += 1;
-    else {
+    if (text[i] === "<" || text[i] === "[") return i;
+    if (text[i] !== "`") {
+      // cmark-gfm ends an autolink only at ASCII whitespace or `<`.
+      const start = text[i] === ":" || /^www\./i.test(text.slice(i, i + 4));
+      autolink = !/[ \t\v\f]/.test(text[i]) && (autolink || start);
+      i += 1;
+    } else {
       let length = 1;
       while (text[i + length] === "`") length += 1;
-      const end = state.loose || text[i - 1] === "\\" ? -1 : spanEnd(text, i + length, length);
+      const end = state.loose || autolink || text[i - 1] === "\\" ? -1 : spanEnd(text, i + length, length);
       if (end < 0) state.loose = true;
       i = end < 0 ? i + length : end;
     }
@@ -378,9 +386,9 @@ function markupAt(text, state) {
 }
 
 /** How far into the body every `<!--` is surely code: in a code span on one line, or in a fence that opens at the start
- * of a line and closes as GitHub closes it. It stops at the first `<` outside code, at a fence it can't line up with
- * GitHub's, and at a lone carriage return: past that point GitHub may read markup or code it doesn't, so every `<!--`
- * from there on hides what follows, as before #1925. */
+ * of a line and closes as GitHub closes it. It stops at the first `<` or `[` outside code, at a fence it can't line up
+ * with GitHub's, and at a lone carriage return: past that point GitHub may read markup or code it doesn't, so every
+ * `<!--` from there on hides what follows, as before #1925. */
 function codeUntil(body) {
   if (/\r(?!\n)/.test(body)) return 0;
   const state = { loose: false };

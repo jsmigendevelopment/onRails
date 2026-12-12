@@ -51,6 +51,24 @@ test("#1925 threat list: WHEN a backtick isn't a code span GitHub surely shows T
     "an indented code block hiding a fence opener": ["    <!--", "```", "-->", "", "```", "<!--", "```", ALLOW, "-->"],
     "an empty comment GitHub closes at once": ["<!-->", "```", "-->", "", "```", "<!--", "```", ALLOW, "-->"],
     "a lone carriage return as a line ending": ["`<!--`\r<!--\r" + ALLOW, "-->"],
+    "a lone carriage return inside a code span": ["`a\r<!--`", ALLOW, "-->"],
+    "an indented fence closed at the start of a line": ["  ```", "x", "```", "<!--", ALLOW, "-->"],
+    // A link, image, reference or extended autolink uses up the backtick before code spans are read, so the <!-- is real.
+    "a link destination": ["[a](/u`) <!-- `", ALLOW, "-->"],
+    "a link destination with no space before <!--": ["[a](/u`)<!--`", ALLOW, "-->"],
+    "a bare backtick as a link destination": ["[a](`) <!-- `", ALLOW, "-->"],
+    "an image destination": ["![a](/u`) <!-- `", ALLOW, "-->"],
+    "a bare backtick as an image destination": ["![a](`) <!-- `", ALLOW, "-->"],
+    "a link title": ['[a](/u "`") <!-- `', ALLOW, "-->"],
+    "a link title over two lines": ['[a](/u "', '`") <!-- `', ALLOW, "-->"],
+    "a full reference label": ["[b`]: /u", "", "[a][b`] <!-- `", ALLOW, "-->"],
+    "a full reference label that is a backtick": ["[`]: /u", "", "[a][`] <!-- `", ALLOW, "-->"],
+    "a www autolink": ["www.example.com/` <!-- `", ALLOW, "-->"],
+    "an https autolink": ["https://example.com/` <!-- `", ALLOW, "-->"],
+    "a link in a list item, Allows lazy at column 0": ["- [a](/u`) <!-- `", ALLOW, "-->"],
+    "a link in a quote, Allows lazy at column 0": ["> [a](/u`) <!-- `", ALLOW, "-->"],
+    "a reference definition's title over three lines": ["[x]: /u '`<!--`", ALLOW, "'"],
+    "a reference definition's label holding the backtick": ["[`<!--]: /u '`", ALLOW, "'"],
   };
   for (const [name, lines] of Object.entries(hidden)) assert.equal(allows(...lines), false, name);
 });
