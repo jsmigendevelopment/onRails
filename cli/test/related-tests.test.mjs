@@ -96,6 +96,17 @@ test("AC-1920-3: WHEN a diff changes a file no test names or scans THEN the outp
   assert.equal(lonely.stdout, "");
 });
 
+test("#1920: a test that names the repo root and lists a folder is related to a file directly in the root, and only then", () => {
+  const text = {
+    "cli/test/lists-root.test.mjs": 'const root = new URL("../../", import.meta.url);\nreaddirSync(root);\n',
+    "cli/test/reads-root.test.mjs": 'const root = new URL("../../", import.meta.url);\nreadFileSync(join(root, "README.md"));\n',
+  };
+  const files = Object.keys(text);
+  const read = (path) => text[path];
+  assert.deepEqual(related({ changed: ["CONTRIBUTING.md"], files, read }), ["cli/test/lists-root.test.mjs"]);
+  assert.deepEqual(related({ changed: ["docs/deep/file.md"], files, read }), []);
+});
+
 test("#1920: --run runs node --test on what it prints, and runs nothing when it prints nothing", () => {
   const dir = repo({ "evals/test/ok.test.mjs": PASS, "misc/lonely.txt": "alone\n" }, { "evals/test/ok.test.mjs": `${PASS}// more\n` });
   const ran = run(dir, "--base", "main", "--run");
