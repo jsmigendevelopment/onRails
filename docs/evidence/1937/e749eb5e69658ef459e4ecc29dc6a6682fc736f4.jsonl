@@ -1,0 +1,1 @@
+{"v":1,"issue":1937,"command":"env -u GIT_CONFIG_COUNT npm run check:related","exit_code":0,"seconds":1063.609,"sha":"e749eb5e69658ef459e4ecc29dc6a6682fc736f4","artifacts":{},"at":"2026-12-12T14:40:23.097Z","tool":"evidence.mjs 1"}
