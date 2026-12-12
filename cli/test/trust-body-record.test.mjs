@@ -185,12 +185,13 @@ test("AC-1943-3 (T7): WHEN GraphQL answers THEN trust.mjs reads no record, and p
 });
 
 /** body-record.mjs missing <args> in a folder outside any checkout, against threads of acme/app. approved sets
- * ONRAILS_TRUSTED_ACCOUNTS. */
+ * ONRAILS_TRUSTED_ACCOUNTS and makes the folder a checkout: trust.mjs reads that variable only inside one. */
 function missing(args, threads, approved = "") {
   const dir = tmp("onrails-missing-");
   const calls = writeGh(join(dir, "bin"), Object.assign({}, ...threads));
   mkdirSync(join(dir, "work"));
-  const env = safeEnv({ GH_HOST: undefined, HOME: join(dir, "work"), ONRAILS_TRUSTED_ACCOUNTS: approved }, { bins: [join(dir, "bin")] });
+  if (approved) git(join(dir, "work"), "init", "-q");
+  const env = safeEnv({ GH_HOST: undefined, HOME: join(dir, "work"), GIT_CEILING_DIRECTORIES: dir, ONRAILS_TRUSTED_ACCOUNTS: approved }, { bins: [join(dir, "bin")] });
   return { ...spawnSync(process.execPath, [BODY_RECORD, "missing", ...args], { cwd: join(dir, "work"), encoding: "utf8", env }), calls: calls() };
 }
 
