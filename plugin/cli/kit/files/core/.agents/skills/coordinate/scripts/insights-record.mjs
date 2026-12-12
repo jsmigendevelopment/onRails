@@ -3,6 +3,8 @@
 // and to cli/src, because skill scripts can't import each other. Plain Node 22, no dependencies.
 // Format and kinds: .agents/skills/coordinate/references/insights.md.
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 export const VERSION = 1;
 export const TEXT_CAP = 200;
@@ -81,6 +83,61 @@ export const KINDS = {
     text: str(), links: list(false),
   },
 };
+
+/** The profile switch that keeps model names out of records and posted verdicts (#1935), as people write it. */
+export const MODEL_SWITCH = '[insights] model = "unknown"';
+/** The writer's model_from while the switch is on. */
+export const MODEL_FROM_PROFILE = "profile-forbids-model-names";
+// A vendor model ID: claude-<family>-<version> in either order, with any host prefix, and gpt-<n> or gemini-<n>. The tool
+// name claude-code is none.
+export const MODEL_ID = /\bclaude-(?:\d+(?:[.-]\d+)*-)?(?:opus|sonnet|haiku|fable)(?![a-z])|\b(?:gpt|gemini)-\d/i;
+
+// A TOML table header, [name] or [[name]], spaces and indent allowed.
+const HEADER = /^\s*(\[\[?)\s*(.*?)\s*\]\]?\s*(?:#.*)?$/;
+// The switch's key in [insights], bare or quoted, and its one readable value.
+const MODEL_KEY = /^\s*(["']?)model\1\s*=\s*(.*?)\s*$/;
+const SWITCH_VALUE = /^"unknown"\s*(?:#.*)?$/;
+// A string, so prose that names insights or model sets nothing; a quoted insights or model key keeps its word.
+const STRING = /"(?:[^"\\]|\\.)*"|'[^']*'/g;
+const unquote = (text) => text.replace(STRING, (s) => (/^["'](?:insights|model)["']$/.test(s) ? s.slice(1, -1) : '""'));
+const tableName = (name) => unquote(name).split(".").map((part) => part.trim()).join(".");
+
+/**
+ * Whether docs/profile.toml's text turns MODEL_SWITCH on. Throws when it sets an insights model any other way (another
+ * value, a dotted key, an inline table, an [insights.model] table): that fails closed rather than reading as off.
+ */
+export function forbidsModelNames(profile) {
+  const unreadable = () => new Error(`docs/profile.toml sets [insights] model in a form this can't read: write it as ${MODEL_SWITCH}`);
+  let table = "";
+  let on = false;
+  for (const line of profile.split(/\r?\n/)) {
+    if (/^\s*(?:#|$)/.test(line)) continue;
+    const header = HEADER.exec(line);
+    if (header) {
+      table = header[1] === "[" ? tableName(header[2]) : null;
+      if (/\binsights\b/.test(unquote(header[2])) && /\bmodel\b/.test(unquote(header[2]))) throw unreadable();
+      continue;
+    }
+    const key = table === "insights" && MODEL_KEY.exec(line);
+    if (key && SWITCH_VALUE.test(key[2])) {
+      on = true;
+      continue;
+    }
+    const bare = unquote(line);
+    const [name] = bare.split("=");
+    const sets = table === "insights" ? /\bmodel\b/.test(name) : /\binsights\b/.test(name) && /\bmodel\b/.test(bare);
+    if (sets) throw unreadable();
+  }
+  return on;
+}
+
+/** The nearest folder at or above `dir` that holds .git: a checkout's root, found without running git. Null: none. */
+export function checkoutRootAbove(dir) {
+  for (let at = resolve(dir); ; at = dirname(at)) {
+    if (existsSync(join(at, ".git"))) return at;
+    if (dirname(at) === at) return null;
+  }
+}
 
 /** The spec of one field of a kind, or undefined. */
 export function fieldSpec(kind, name) {

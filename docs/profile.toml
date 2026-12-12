@@ -11,3 +11,8 @@ location = "private" # "repo" is the default. Library settings belong in your pe
 # #1900: the hold check (merge-hold.mjs) and the wait check (waits.mjs) read this issue without a --coordination flag.
 [lanes]
 coordination_issue = 1228      # the issue where coordinator lanes post `Waiting ·` records. Unset: no wait check
+
+# #1935: no model name goes into a commit, a pull request or a comment. The insights writer records model "unknown"
+# whatever it is given, and check-review.mjs refuses a draft verdict that holds a model ID.
+[insights]
+model = "unknown"
