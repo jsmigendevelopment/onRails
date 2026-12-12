@@ -100,3 +100,64 @@ test("#1933 attack: WHEN a fence GitHub keeps open follows an empty comment THEN
   };
   for (const [name, lines] of Object.entries(hidden)) assert.equal(allows(...lines), false, name);
 });
+
+// An empty comment that starts its line opens an HTML block that ends on that line, so the rest of the line is raw HTML:
+// a code span there is no code span, and a `<` in it may open a tag or a comment that hides every later line.
+const span = (text) => `\`${text}\``;
+
+test("#1933 attack: WHEN an empty comment opens a line and a `<` follows it there THEN Allows: secret FOO hides", () => {
+  const hidden = {
+    "a code span holding an opener": [`<!--> ${span("<!--")}`, ALLOW],
+    "the other empty comment, then a code span holding an opener": [`<!---> ${span("<!--")}`, ALLOW],
+    "a closer in a code span, then an opener in one": [`<!--> ${span("-->")} ${span("<!--")}`, ALLOW],
+    "a double-backtick code span holding an opener": ["<!--> ``<!--``", ALLOW],
+    "after a paragraph line": ["Some text", `<!--> ${span("<!--")}`, "", ALLOW],
+    "the Allows line far below": [`<!--> ${span("<!--")}`, "", "More text.", "", ALLOW],
+    "CRLF line endings": [`<!--> ${span("<!--")}\r\n${ALLOW}`],
+    "a tag opening a single-quoted attribute": [`<!--> ${span("<a title='")}`, ALLOW, "it's"],
+    "a script element": [`<!--> ${span("<script>")}`, ALLOW],
+    "a style element": [`<!--> ${span("<style>")}`, ALLOW],
+    "a textarea element": [`<!--> ${span("<textarea>")}`, ALLOW],
+    "a processing instruction": [`<!--> ${span("<?")}`, ALLOW],
+    "a backslash before the opener": [`<!--> ${span("\\<!--")}`, ALLOW],
+    "U+2028 before the opener": [`<!--> ${span("\u{2028}<!--")}`, ALLOW],
+  };
+  for (const [name, lines] of Object.entries(hidden)) assert.equal(allows(...lines), false, name);
+});
+
+// The rule counts no columns, so four spaces and a lone tab (indented code on GitHub) hide too: the safe side.
+test("#1933 attack: WHEN an empty comment follows only a container prefix and a `<` follows it THEN Allows: secret FOO hides", () => {
+  const prefixes = {
+    "one space": " ",
+    "three spaces": "   ",
+    "four spaces": "    ",
+    "a tab": "\t",
+    "a dash list item": "- ",
+    "a plus list item": "+ ",
+    "a star list item": "* ",
+    "an ordered list item with a dot": "1. ",
+    "an ordered list item with a parenthesis": "1) ",
+    "a nine-digit ordered list item": "123456789. ",
+    "a list item and a tab": "-\t",
+    "an indented list item": "   - ",
+    "an ordered list item in a list item": "- 1. ",
+    "a block quote": "> ",
+    "a block quote with no space": ">",
+    "a list item in a block quote": "> - ",
+  };
+  for (const [name, prefix] of Object.entries(prefixes)) {
+    for (const empty of ["<!-->", "<!--->"]) assert.equal(allows(`${prefix}${empty} ${span("<!--")}`, ALLOW), false, `${name}, ${empty}`);
+  }
+});
+
+test("#1933: WHEN the empty comment is inline, or no `<` follows it on its line THEN Allows: secret FOO counts", () => {
+  const shown = {
+    "an inline empty comment, then a code span holding an opener": [`x <!--> ${span("<!--")}`, ALLOW],
+    "a list item's empty comment, then a code span with no <": [`- <!--> ${span("x")}`, "", ALLOW],
+    "an empty comment, then a code span holding a named reference": [`<!--> ${span("&lt;!--")}`, ALLOW],
+    "an empty comment, then a code span holding a decimal reference": [`<!--> ${span("&#60;!--")}`, ALLOW],
+    "an empty comment, then a code span holding a hex reference": [`<!--> ${span("&#x3c;!--")}`, ALLOW],
+    "an empty comment, then a code span holding a fullwidth less-than sign": [`<!--> ${span("\u{ff1c}!--")}`, ALLOW],
+  };
+  for (const [name, lines] of Object.entries(shown)) assert.equal(allows(...lines), true, name);
+});
