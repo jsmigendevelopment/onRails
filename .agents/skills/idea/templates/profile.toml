@@ -155,6 +155,9 @@ prefer = "cloud"                # cloud | local. Unattended work (overnight, res
 [lanes]
 # coordination_issue = 123      # the issue where coordinator lanes post `Waiting ·` records. Unset: no wait check
 
+[insights]
+# model = "unknown"             # no model name in records or posted verdicts: the writer records unknown (#1935). Unset: off
+
 [accounts]
 # More than one subscription account? Each one owns its projects and jobs: a fixed split you set.
 # Work never moves to another account: providers' terms can treat that as account rotation, and

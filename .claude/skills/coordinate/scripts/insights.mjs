@@ -7,6 +7,8 @@
 //                                                  A job's line is followed by its run line (#129): job, model,
 //                                                  effort, time from started= and the commit, for people to read.
 // model and effort are what the caller passes from its own session, else "unknown". ONRAILS_NOW sets the clock (tests).
+// `[insights] model = "unknown"` in docs/profile.toml (#1935): model is "unknown" whatever is passed, with model_from
+// profile-forbids-model-names, so no model name reaches a commit or a comment.
 // Exit 2: an unknown kind, a missing field or a bad value, with the field named; nothing is written. A review or check
 // record with no sha, and a review- job with no sha or pr or an outcome but pass or fail, are refused here too (#749).
 // Exit 1: the write failed for another reason. It never invents a value.
@@ -46,7 +48,7 @@ import { join } from "node:path";
 import { gh, pages } from "./agent-files.mjs";
 import { carry, heldRecords, kindsAt, save } from "./insights-carry.mjs";
 import { LAND_USAGE, canonical, checkoutAt, land, ownAccount, parseLand, recordProblem } from "./insights-land.mjs";
-import { ASK_FILE, KINDS, LINE_START, VERSION, coerce, dayFolder, fileName, parseLine, runLine, toLine, validate, writeProblems } from "./insights-record.mjs";
+import { ASK_FILE, KINDS, LINE_START, MODEL_FROM_PROFILE, VERSION, coerce, dayFolder, fileName, forbidsModelNames, parseLine, runLine, toLine, validate, writeProblems } from "./insights-record.mjs";
 
 const USAGE = "usage: insights.mjs write|line <kind> key=value ... | harvest --pr <n> --repo <owner>/<name> | land [--now] [--repo <owner>/<name>] | land --verify <pr> [--repo <owner>/<name>] | has-records --pr <n> --sha <sha> | has-records --issue <n> --sha <sha> | carry --pr <n> --from <sha> --to <sha>";
 // [^\r\n], not ".": a dot stops at U+2028 and U+2029, so a valid line holding one was skipped without a word (#424).
@@ -73,7 +75,17 @@ function gitRoot(code = 1) {
   }
 }
 
-function build(kind, pairs) {
+/** Whether the checkout at `root` (null: none) turns the model switch on (#1935). Exit 2 on a form it can't read. */
+function modelForbidden(root) {
+  if (root === null) return false;
+  try {
+    return forbidsModelNames(readFileSync(join(root, "docs", "profile.toml"), "utf8"));
+  } catch (e) {
+    return e.code === "ENOENT" ? false : fail(2, e.code ? `can't read docs/profile.toml (${e.code})` : e.message);
+  }
+}
+
+function build(kind, pairs, noModel) {
   if (!Object.hasOwn(KINDS, kind)) fail(2, `kind: "${kind}" isn't one of ${Object.keys(KINDS).join(", ")}`);
   const at = new Date(process.env.ONRAILS_NOW || Date.now());
   if (Number.isNaN(at.getTime())) fail(2, "at: ONRAILS_NOW isn't a time");
@@ -87,6 +99,7 @@ function build(kind, pairs) {
     try { record[name] = coerce(kind, name, pair.slice(eq + 1)); } catch (e) { fail(2, e.message); }
     passed.add(name);
   }
+  if (noModel) Object.assign(record, { model: "unknown", model_from: MODEL_FROM_PROFILE });
   if (kind === "ask" && passed.has("answered")) answer(record, passed);
   // writeProblems is for a new record only (#749): harvest, land and the merge step keep validate's older, wider rule.
   const errors = [...validate(record), ...writeProblems(record)];
@@ -128,7 +141,7 @@ function answer(record, passed) {
 
 function writeOrLine(cmd, kind, pairs) {
   if (!kind) fail(2, `kind: missing. ${USAGE}`);
-  const record = build(kind, pairs);
+  const record = build(kind, pairs, modelForbidden(gitRoot(null)));
   // A job's line ends with the run line people read on GitHub (#129); the comment above it is what harvest reads.
   if (cmd === "line") return process.stdout.write(`${toLine(record)}\n${kind === "job" ? `Run: ${runLine(record)}\n` : ""}`);
   const root = gitRoot();

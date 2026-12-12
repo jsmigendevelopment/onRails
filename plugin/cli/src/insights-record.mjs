@@ -82,6 +82,23 @@ export const KINDS = {
   },
 };
 
+/** The profile switch that keeps model names out of records and posted verdicts (#1935), as people write it. */
+export const MODEL_SWITCH = '[insights] model = "unknown"';
+/** The writer's model_from while the switch is on. */
+export const MODEL_FROM_PROFILE = "profile-forbids-model-names";
+// A vendor model ID: claude-<family>-<version> in either order, with any host prefix, and gpt-<n> or gemini-<n>. The tool
+// name claude-code is none.
+export const MODEL_ID = /\bclaude-(?:\d+(?:[.-]\d+)*-)?(?:opus|sonnet|haiku|fable)(?![a-z])|\b(?:gpt|gemini)-\d/i;
+
+/** Whether docs/profile.toml's text turns MODEL_SWITCH on. Throws on a model line in [insights] in another form. */
+export function forbidsModelNames(profile) {
+  const section = profile.split(/^\[insights\][ \t]*(?:#.*)?$/m)[1]?.split(/^\[/m)[0] ?? "";
+  const line = section.split(/\r?\n/).find((l) => /^\s*model\s*=/.test(l));
+  if (line === undefined) return false;
+  if (/^\s*model\s*=\s*"unknown"\s*(?:#.*)?$/.test(line)) return true;
+  throw new Error(`docs/profile.toml sets [insights] model in a form this can't read: write it as ${MODEL_SWITCH}`);
+}
+
 /** The spec of one field of a kind, or undefined. */
 export function fieldSpec(kind, name) {
   // Only text names a kind or field: Object.hasOwn would turn ["review"] into "review" (#332).

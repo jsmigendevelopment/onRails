@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Check the normal-lane draft before posting the verdict.
-import { readSync } from "node:fs";
+import { readFileSync, readSync } from "node:fs";
+import { join } from "node:path";
 import { CAP, canonical } from "../../coordinate/scripts/insights-land.mjs";
-import { parseLine } from "../../coordinate/scripts/insights-record.mjs";
+import { MODEL_ID, MODEL_SWITCH, forbidsModelNames, parseLine } from "../../coordinate/scripts/insights-record.mjs";
 
 const MAX_BYTES = 64 * 1024;
 const CATEGORIES = ["regression", "bypass", "ac-without-test", "weakened-test", "broken-check"];
@@ -165,6 +166,30 @@ function checkReviewFooter(draft, expected) {
   if (!found) throw new Error("a valid generated review footer is required");
 }
 
+/**
+ * Whether docs/profile.toml in this folder, the checkout's root that pr-review runs from, turns the model switch on
+ * (#1935). Read without git: the checker needs no checkout.
+ */
+function modelForbidden() {
+  let profile;
+  try {
+    profile = readFileSync(join(process.cwd(), "docs", "profile.toml"), "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw new Error(`can't read docs/profile.toml (${error.code ?? error.message})`);
+  }
+  return forbidsModelNames(profile);
+}
+
+// Names the line, never the ID: the refusal shouldn't carry it on.
+function checkModelNames(lines) {
+  if (!modelForbidden()) return;
+  const index = lines.findIndex((line) => MODEL_ID.test(line));
+  if (index >= 0) {
+    throw new Error(`line ${index + 1}: holds a model ID, and docs/profile.toml sets ${MODEL_SWITCH}: write unknown instead`);
+  }
+}
+
 function main(args) {
   const [shaOption, sha, prOption, prText] = args;
   const pr = Number(prText);
@@ -179,6 +204,7 @@ function main(args) {
   const lone = /\r(?!\n)/.exec(text);
   if (lone) throw new Error(`line ${text.slice(0, lone.index).split("\n").length}: a lone carriage return is not allowed`);
   const lines = text.split(/\r?\n/);
+  checkModelNames(lines);
   const [, result, reviewed] = /^Code review: (approve|request changes) @ ([0-9a-f]{40})[ \t]*$/.exec(lines[0]) ?? [];
   if (reviewed !== sha) throw new Error(`the first Code review: line must name head ${sha}`);
   const block = findingsBlock(lines);
