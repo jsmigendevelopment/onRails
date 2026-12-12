@@ -4,8 +4,8 @@
 //   node stopgap.mjs list | check | retire --id <id>   (all take [--root <dir>])
 // The rows live in the tracked table docs/stopgaps.md. `check` runs each open row's end command (60 s limit, `--limit-ms` can only
 // shorten it; run from the repo root) and marks the rows whose command exits 0 retired. A failing or timed-out check leaves the row open.
-// Exit 0 = done, 2 = bad usage or an unreadable table. Nothing is written on exit 2. The commands in the table are
-// run, so only a checkout of main (reviewed text) may run `check`.
+// Exit 0 = done, 2 = bad usage, an unreadable table, or (for `check`) a table that differs from the one committed at HEAD.
+// Nothing is run or written on exit 2. The commands in the table are run, so `check` runs only committed rows.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -56,7 +56,7 @@ export function readRows(root) {
   for (const line of readFileSync(path, "utf8").split("\n")) {
     if (!line.trim().startsWith("|")) continue;
     const c = cells(line);
-    if (c[0] === "id" || /^-+$/.test(c[0])) continue;
+    if (c.join("|") === COLUMNS.join("|") || (c.length === COLUMNS.length && c.every((cell) => /^-+$/.test(cell)))) continue;
     if (c.length !== COLUMNS.length || !ID.test(c[0])) fail(`${TABLE} has a malformed row: ${line.slice(0, 80)}`);
     rows.push(Object.fromEntries(COLUMNS.map((name, i) => [name, c[i]])));
   }
@@ -106,6 +106,7 @@ const oneLine = (name, text) => {
 function add(root, a) {
   const id = oneLine("id", a.id);
   if (!ID.test(id)) fail("--id is lowercase letters, digits and hyphens");
+  if (id === COLUMNS[0]) fail(`--id ${id} is reserved: it names the table's header column`);
   const row = { id, why: oneLine("why", a.why), "added by": oneLine("by", a.by ?? "coordinator"), "added at": now().toISOString(), "end check": oneLine("until", a.until), status: "open" };
   const rows = readRows(root);
   if (rows.some((r) => r.id === id)) fail(`stopgap ${id} already exists`);
@@ -132,7 +133,18 @@ function passes(command, root, limit) {
   return r.status === 0 && !r.error;
 }
 
+/** Usage error unless the table in the working tree is byte for byte the one committed at HEAD (no table at all is fine). */
+function requireCommitted(root) {
+  const path = join(root, TABLE);
+  if (!existsSync(path)) return;
+  const head = spawnSync("git", ["-C", root, "show", `HEAD:./${TABLE.split("\\").join("/")}`], { stdio: ["ignore", "pipe", "ignore"] });
+  if (head.status !== 0 || !head.stdout.equals(readFileSync(path))) {
+    fail(`${TABLE} is not committed as it stands (untracked, changed or outside git): commit the row after \`add\`, then run check again. No row was run.`);
+  }
+}
+
 function check(root, limit = LIMIT_MS) {
+  requireCommitted(root);
   const rows = readRows(root);
   const lines = [];
   let changed = false;
