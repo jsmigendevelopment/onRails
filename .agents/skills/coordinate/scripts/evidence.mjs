@@ -124,24 +124,59 @@ function run(argv) {
   return exit;
 }
 
+// A line's indentation in columns, a tab reaching the next multiple of 4, as CommonMark counts it.
+function columns(line) {
+  let width = 0;
+  for (const c of line) {
+    if (c === " ") width += 1;
+    else if (c === "\t") width += 4 - (width % 4);
+    else break;
+  }
+  return width;
+}
+
+// A list item or footnote: its indented lines may be its own text, not code, so only these keep a claim from hiding.
+const CONTAINER = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)|^ {0,3}\[\^[^\]]+\]:/;
+
 /** The `Checks:` commands of a pull request body: `-` or `*` items right under a `Checks:` line, to the first other line.
- * HTML comments and fenced code are dropped first: the reader never sees a claim made there. A `<!--` that is surely
- * code doesn't start a comment (#1928); any other hides to the next `-->` or the end. */
+ * HTML comments, fenced code and indented code are dropped first: the reader never sees a claim made there. A `<!--`
+ * that is surely code doesn't start a comment (#1928); any other hides to the next `-->` or the end. Fences open and
+ * close as CommonMark 0.31 has it (#1937): a backtick opener's info has no backtick, and a closer is a run at least as
+ * long of the same character, then only spaces or tabs. An indented line starts code only where no paragraph or
+ * possible list item or footnote could hold it, so a claim GitHub shows is never dropped. */
 export function claims(body) {
-  const lines = hideComments(body, "").split(/\r?\n/);
+  // A lone carriage return ends a line too, as on GitHub: a closer before one still closes.
+  const lines = hideComments(body, "").split(/\r\n?|\n/);
   const found = [];
   let fence = null;
   let inList = false;
+  let code = false;
+  let canIndent = true;
+  let afterBlank = true;
+  let container = false;
   for (const line of lines) {
-    const f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
     if (fence) {
-      if (f && f[1][0] === fence[0] && f[1].length >= fence.length) fence = null;
+      if (/^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1].startsWith(fence)) [fence, canIndent] = [null, true];
       continue;
     }
-    if (f) {
+    const blank = /^[ \t]*$/.test(line);
+    if (code && (blank || columns(line) >= 4)) continue;
+    code = false;
+    if (blank) {
+      [inList, canIndent, afterBlank] = [false, true, true];
+      continue;
+    }
+    if (CONTAINER.test(line)) container = true;
+    else if (afterBlank && columns(line) < 2) container = false;
+    const indented = canIndent && !container && columns(line) >= 4;
+    const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    [canIndent, afterBlank] = [false, false];
+    if (indented) [code, inList] = [true, false];
+    else if (f && !(f[1][0] === "`" && f[2].includes("`"))) {
       fence = f[1];
       inList = false;
-    } else if (/^\s*(?:[-*]\s+)?(?:\*\*)?Checks:(?:\*\*)?\s*$/i.test(line)) inList = true;
+    } else if (/^ {0,3}#{1,6}(?:[ \t]|$)/.test(line)) [canIndent, inList] = [true, false];
+    else if (/^\s*(?:[-*]\s+)?(?:\*\*)?Checks:(?:\*\*)?\s*$/i.test(line)) inList = true;
     else if (inList && /^\s*[-*]\s+\S/.test(line)) {
       // Only the list marker and wrapping backticks go: the rest is compared to the record exactly.
       const item = line.replace(/^\s*[-*]\s+/, "");
