@@ -110,6 +110,35 @@ test("#1920: a test that names the repo root and lists a folder is related to a 
   assert.deepEqual(related({ changed: ["docs/deep/file.md"], files, read }), []);
 });
 
+test("#1920: a test that reads its own folder or its parent from import.meta.url is related to a changed file under it", () => {
+  const text = {
+    "cli/test/dot.test.mjs": 'const HERE = fileURLToPath(new URL(".", import.meta.url));\nreaddirSync(HERE);\n',
+    "cli/test/dot-slash.test.mjs": "readdirSync(new URL('./', import.meta.url));\n",
+    "cli/test/dirname.test.mjs": "const TESTS = dirname(fileURLToPath(import.meta.url));\nreaddirSync(TESTS);\n",
+    "cli/test/meta-dirname.test.mjs": "readdirSync(import.meta.dirname);\n",
+    "evals/test/cjs.test.mjs": "fs.readdirSync(__dirname);\n",
+    "evals/test/parent.test.mjs": 'const EVALS = fileURLToPath(new URL("..", import.meta.url));\nwalk(EVALS);\n',
+    "cli/test/parent-slash.test.mjs": "walk(new URL(`../`, import.meta.url));\n",
+    // Names a file beside it and the repo root, but no folder through import.meta.url.
+    "cli/test/plain.test.mjs": 'const f = new URL("./child.mjs", import.meta.url);\nconst root = new URL("../../", import.meta.url);\n',
+  };
+  const files = Object.keys(text);
+  const read = (path) => text[path];
+  const own = ["cli/test/dirname.test.mjs", "cli/test/dot-slash.test.mjs", "cli/test/dot.test.mjs", "cli/test/meta-dirname.test.mjs", "cli/test/parent-slash.test.mjs"];
+  assert.deepEqual(related({ changed: ["cli/test/fixtures/zz-new-1924.json"], files, read }), own);
+  assert.deepEqual(related({ changed: ["cli/src/zz-new-1924.mjs"], files, read }), ["cli/test/parent-slash.test.mjs"]);
+  assert.deepEqual(related({ changed: ["evals/test/zz-new-1924.mjs"], files, read }), ["evals/test/cjs.test.mjs", "evals/test/parent.test.mjs"]);
+  assert.deepEqual(related({ changed: ["evals/zz-new-1924.mjs"], files, read }), ["evals/test/parent.test.mjs"]);
+  assert.deepEqual(related({ changed: ["stacks/zz-new-1924.mjs"], files, read }), []);
+});
+
+test("#1920: WHEN the real repo's tests are read for a new test file THEN the tests that read that test folder are in the output", () => {
+  const cli = related({ changed: ["cli/test/zz-new-1924.test.mjs"], files: realFiles(), read: realRead });
+  for (const name of ["temp-cleanup", "update-all-docs", "safe-path", "procs-cli"]) assert.ok(cli.includes(`cli/test/${name}.test.mjs`), `cli/test/${name}.test.mjs is printed`);
+  const evals = related({ changed: ["evals/test/zz-new-1924.test.mjs"], files: realFiles(), read: realRead });
+  for (const name of ["temp-cleanup", "test-files"]) assert.ok(evals.includes(`evals/test/${name}.test.mjs`), `evals/test/${name}.test.mjs is printed`);
+});
+
 test("#1920: --run runs node --test on what it prints, and runs nothing when it prints nothing", () => {
   const dir = repo({ "evals/test/ok.test.mjs": PASS, "misc/lonely.txt": "alone\n" }, { "evals/test/ok.test.mjs": `${PASS}// more\n` });
   const ran = run(dir, "--base", "main", "--run");

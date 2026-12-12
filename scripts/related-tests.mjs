@@ -3,8 +3,10 @@
 //   1. the diff adds or changes it;
 //   2. it names a changed file's file name, whole (a repo path ends in its file name, so that covers the path too);
 //   3. it names a folder that holds a changed file, as one quoted string (".agents/skills", "../../.agents/skills/"),
-//      as quoted parts in a row (".agents", "skills"), or from its own folder ("fixtures" in cli/test); or it names
-//      the repo root ("../../"), lists a folder (readdirSync, git ls-files), and the changed file sits directly in it.
+//      as quoted parts in a row (".agents", "skills"), or from its own folder ("fixtures" in cli/test); or it reads
+//      its own folder or its parent from import.meta.url (new URL(".") or (".."), dirname(fileURLToPath(...)),
+//      import.meta.dirname, __dirname); or it names the repo root ("../../"), lists a folder (readdirSync,
+//      git ls-files), and the changed file sits directly in it.
 // Rule 3 also reads the helpers a test imports from the test folders, so full-branch-scan, which reads .agents/skills
 // through full-branch-scan.mjs, counts: a search by file name missed it (#1916). Rule 2 reads the test alone, as
 // helpers.mjs names files for every test that imports it.
@@ -27,6 +29,10 @@ const IMPORT = /\b(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"'\n]+)["']/g;
 // The repo root from a test folder, and a call that lists a folder. Most tests name the root only to read named files.
 const ROOT_LITERAL = new RegExp(`${Q}\\.\\./\\.\\./?${Q}`);
 const LISTS = /\breaddirSync\(|\bls-files\b/;
+// A file's own folder and its parent, reached from import.meta.url. A constant that holds one (HERE, TESTS) is set in
+// the same text, so the expression alone counts: temp-cleanup and test-files read their folder that way.
+const OWN = new RegExp(`new URL\\(\\s*${Q}\\./?${Q}\\s*,\\s*import\\.meta\\.url|dirname\\(\\s*fileURLToPath\\(\\s*import\\.meta\\.url\\s*\\)\\s*\\)|\\b__dirname\\b|\\bimport\\.meta\\.dirname\\b`);
+const PARENT = new RegExp(`new URL\\(\\s*${Q}\\.\\./?${Q}\\s*,\\s*import\\.meta\\.url`);
 
 /** The folders that hold `path`, nearest last: "a/b/c.md" gives ["a", "a/b"]. */
 const folders = (path) => path.split("/").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("/"));
@@ -40,6 +46,10 @@ function folderPatterns(folder, from) {
   return patterns;
 }
 
+/** True when `text`, in a file in `from`, reads its own folder or its parent and that folder holds `changed`: rule 3. */
+const readsHome = (from, text, changed) =>
+  (changed.startsWith(`${from}/`) && OWN.test(text)) || (changed.startsWith(`${posix.dirname(from)}/`) && PARENT.test(text));
+
 /** A check for one changed file: (file, text) is true when that text names it (rule 2) or a folder holding it (rule 3). */
 function matcher(changed) {
   const name = new RegExp(`(?<![\\w.-])${escape(posix.basename(changed))}(?![\\w-])`);
@@ -48,6 +58,7 @@ function matcher(changed) {
     if (own && name.test(text)) return true;
     if (!changed.includes("/")) return ROOT_LITERAL.test(text) && LISTS.test(text);
     const from = posix.dirname(file);
+    if (readsHome(from, text, changed)) return true;
     if (!cache.has(from)) cache.set(from, new RegExp(folders(changed).flatMap((f) => folderPatterns(f, from)).join("|")));
     return cache.get(from).test(text);
   };
