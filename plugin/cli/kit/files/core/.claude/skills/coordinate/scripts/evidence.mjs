@@ -148,12 +148,13 @@ const CHECKS = /^\s*(?:[-*]\s+)?(?:\*\*)?Checks:(?:\*\*)?\s*$/i;
 /** The lines GitHub surely shows as code (CommonMark 0.31, #1937): in a fence that opens and closes as GitHub's does
  * (a backtick opener's info has no backtick; a closer is a run at least as long of the same character, then only spaces
  * or tabs), or in indented code that no paragraph, list item or footnote can hold. Fail-closed (#1976): from the first
- * line it can't place, a NUL, a line that may start an HTML block or a fence opener a list item may hold, no line is code. */
+ * line it can't place, a NUL, a line that may start an HTML block or a fence opener a list item may hold, no line is code.
+ * So does U+2028 or U+2029: a JavaScript `.` stops there, where GitHub reads on to the line end. */
 function codeLines(lines) {
   let [fence, code, unsure] = [null, false, false];
   let [canIndent, afterBlank, container] = [true, true, false];
   return lines.map((line) => {
-    if (line.includes("\0")) unsure = true;
+    if (/[\0\p{Zl}\p{Zp}]/u.test(line)) unsure = true;
     if (unsure) return false;
     if (fence) {
       if (/^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1].startsWith(fence)) [fence, canIndent] = [null, true];
@@ -216,9 +217,13 @@ function collect(lines, hidden) {
  * and its claims drop out only where every line they span is surely code. So a claim GitHub shows always counts. */
 export function claims(body) {
   const text = hideComments(body, "");
+  const lines = text.split(/\r\n?|\n/);
   // GitHub drops a byte order mark at the start, so a fence can open right after one.
-  const code = codeLines(hideComments(body, shapeOf).replace(/^\u{FEFF}/u, "").split(/\r\n?|\n/));
-  const found = collect(text.split(/\r\n?|\n/), code);
+  const shaped = hideComments(body, shapeOf).replace(/^\u{FEFF}/u, "").split(/\r\n?|\n/);
+  // A comment between a lone CR and an LF leaves one line end in `text` and two in `shaped` (#1976), so the lines no
+  // longer pair up and none is code. Hiding only ever joins a CR to an LF, so equal counts pair every line.
+  const code = shaped.length === lines.length ? codeLines(shaped) : lines.map(() => false);
+  const found = collect(lines, code);
   const loose = text.split(/\r?\n/);
   // Where each loose line starts among the lines above: each lone CR in it ends one more.
   const starts = [0];

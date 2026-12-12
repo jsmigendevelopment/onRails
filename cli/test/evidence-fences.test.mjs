@@ -158,3 +158,54 @@ test("#1937 cap round: WHEN a #1975 or #1982 shape is read THEN claims() returns
   };
   for (const [name, body] of Object.entries(shown)) assert.equal(claims(body).includes("npm test"), true, name);
 });
+
+// Security review 7656350093 on PR #1976: a comment between a lone CR and an LF leaves one line end (CRLF) in the text
+// claims() reads, and two in what codeLines() reads, so each later claim was judged by an earlier line's code status.
+// Pandoc 3.1.3 (-f gfm) shows each claim below as a list item. Main counts each, but the one after a byte order mark.
+test("#1976 line ends: WHEN a comment sits between a lone CR and an LF THEN claims() returns every claim GitHub shows", () => {
+  const review = {
+    "```\na\r<!--c-->\nb\r<!--c-->\n```\nChecks:\n- npm test": ["npm test"],
+    "```\na\r<!--c-->\nb\r<!--c-->\nc\r<!--c-->\n```\nx\nChecks:\n- npm test\n- npm run lint": ["npm test", "npm run lint"],
+  };
+  for (const [body, want] of Object.entries(review)) assert.deepEqual(claims(body), want, JSON.stringify(body));
+  const shown = {
+    "once, then an indented Checks: line": "```\na\r<!--c-->\n```\n\n    Checks:\n- npm test",
+    "a tilde fence": "~~~\na\r<!--c-->\nb\r<!--c-->\n~~~\nChecks:\n- npm test",
+    "two comments side by side": "```\na\r<!--a--><!--b-->\n```\n\n    Checks:\n- npm test",
+    "CR, CR, comment, LF": "```\na\r\r<!--c-->\n```\n\n    Checks:\n- npm test",
+    "on the opener's line": "```\r<!--c-->\na\r<!--c-->\n```\nChecks:\n- npm test",
+    "after a byte order mark": "\u{FEFF}```\na\r<!--c-->\nb\r<!--c-->\n```\nChecks:\n- npm test",
+  };
+  for (const [name, body] of Object.entries(shown)) assert.equal(claims(body).includes("npm test"), true, name);
+});
+
+// The differential's generator can't take this shape without a new digest and CONFIRMED list, so a fixed sweep stands
+// in: each fence kind, one to three joined line ends, three comment forms and three tails. Pandoc shows every claim.
+test("#1976 line ends: WHEN a fence holds one to three comments between a lone CR and an LF THEN no claim after it is hidden", () => {
+  const fences = [["```", "```"], ["~~~", "~~~"], ["````", "````"], ["```js", "```"]];
+  const comments = ["<!--c-->", "<!-- c -->", "<!--a--><!--b-->"];
+  const tails = ["Checks:\n- npm test", "\n    Checks:\n- npm test", "x\nChecks:\n- npm run lint\n- npm test"];
+  for (const [opener, closer] of fences) {
+    for (const comment of comments) {
+      for (let joins = 1; joins <= 3; joins++) {
+        const inside = Array.from({ length: joins }, (_, i) => `l${i}\r${comment}\n`).join("");
+        for (const tail of tails) {
+          const body = `${opener}\n${inside}${closer}\n${tail}`;
+          assert.equal(claims(body).includes("npm test"), true, JSON.stringify(body));
+        }
+      }
+    }
+  }
+});
+
+// Self-attack, same round: a JavaScript `.` stops at U+2028 and U+2029, where GitHub reads on to the line end, so
+// codeLines() missed an opener holding one and took its closer for an opener. A line holding one now fails closed.
+test("#1976 line ends: WHEN a fence opener's info holds U+2028 or U+2029 THEN claims() returns the claim after its closer", () => {
+  const shown = {
+    "U+2028 after the backticks": "```\u{2028}\na\n```\nChecks:\n- npm test",
+    "U+2029 after the backticks": "```\u{2029}\na\n```\nChecks:\n- npm test",
+    "U+2028 in a tilde opener's info": "~~~ x\u{2028}y\na\n~~~\nChecks:\n- npm test",
+    "then an indented Checks: line": "```\u{2028}\na\n```\n\n    Checks:\n- npm test",
+  };
+  for (const [name, body] of Object.entries(shown)) assert.equal(claims(body).includes("npm test"), true, name);
+});
