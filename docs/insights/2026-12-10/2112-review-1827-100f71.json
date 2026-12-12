@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-10T21:12:07.050Z",
+  "issue": null,
+  "pr": 1827,
+  "sha": "4da7186d32f563231ccf5a1f9a5fa336157d4dd2",
+  "job": null,
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "changes",
+  "must": 1,
+  "nice": 0,
+  "categories": [
+    "tests"
+  ],
+  "model_from": "brief-says-never-name-a-model"
+}

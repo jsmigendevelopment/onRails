@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-11T23:19:21.226Z",
+  "issue": null,
+  "pr": 1916,
+  "sha": "c14c4569c0726577fd2b6706473783235875606a",
+  "job": null,
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 2,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 0,
+  "model_from": "the brief keeps model identifiers out of posts"
+}

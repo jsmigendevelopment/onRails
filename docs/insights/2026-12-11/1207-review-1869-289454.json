@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-11T12:07:11.354Z",
+  "issue": null,
+  "pr": 1869,
+  "sha": "3afad93c85c28e0fffc48c78d8b051f7220789b4",
+  "job": null,
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "changes",
+  "must": 1,
+  "nice": 5,
+  "categories": [
+    "bugs",
+    "code-rules",
+    "instructions",
+    "tests"
+  ],
+  "model_from": "brief says records give unknown"
+}

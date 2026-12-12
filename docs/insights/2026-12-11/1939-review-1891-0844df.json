@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-11T19:39:56.663Z",
+  "issue": null,
+  "pr": 1891,
+  "sha": "4e8b81f21646910c96558b70b8429197a55bc768",
+  "job": "carry-review",
+  "tool": "claude",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 2,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 0,
+  "model_from": "the brief keeps model identifiers out of posts"
+}

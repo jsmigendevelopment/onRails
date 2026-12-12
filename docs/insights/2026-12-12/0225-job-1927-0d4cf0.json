@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-12-12T02:25:14.426Z",
+  "issue": null,
+  "pr": 1927,
+  "sha": "1ec0c232535a1edfb6c59078f0af3c325a6646f0",
+  "job": "review-security",
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "outcome": "fail",
+  "model_from": "session-system-prompt-shows-model-not-effort",
+  "started": "2026-12-12T02:17:48Z",
+  "send_back": "review-must"
+}
