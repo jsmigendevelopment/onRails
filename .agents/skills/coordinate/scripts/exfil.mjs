@@ -368,11 +368,17 @@ function scanStop(text) {
 
 /** The whole lines before the scan stops when it reads each exact empty form, `<!-->` or `<!--->`, as plain text: those
  * close at once (CommonMark 0.31, #1933), but only where the scan has vouched for everything before them. An empty form
- * in code, a tag or a link title is past the scan's stop, so it hides what follows as before #1933. */
+ * in code, a tag or a link title is past the scan's stop, so it hides what follows as before #1933. The vouching also
+ * ends at the first line from the plain scan's stop with a fence-like run, because shownAllows() reads fences by rules
+ * of its own (#1930, #1997). */
 function vouchedLines(body) {
   let stop = scanStop(body.replace(/<!---?>/g, (empty) => "x".repeat(empty.length)));
   if (stop < body.length) stop = body.lastIndexOf("\n", stop - 1) + 1;
-  const code = Math.min(stop, scanStop(body));
+  const plain = scanStop(body);
+  const from = body.lastIndexOf("\n", plain - 1) + 1;
+  const fence = body.slice(from, stop).search(/`{3}|~{3}/);
+  if (fence >= 0) stop = body.lastIndexOf("\n", from + fence - 1) + 1;
+  const code = Math.min(stop, plain);
   return body.slice(0, code) + body.slice(code, stop).replace(/<!---?>/g, "<!>");
 }
 

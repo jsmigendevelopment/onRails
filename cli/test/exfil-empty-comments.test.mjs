@@ -80,3 +80,23 @@ test("#1933 attack: WHEN a comment or code GitHub closes or shows comes first TH
   };
   for (const [name, lines] of Object.entries(shown)) assert.equal(allows(...lines), true, name);
 });
+
+test("#1933 attack: WHEN a fence GitHub keeps open follows an empty comment THEN Allows: secret FOO hides", () => {
+  const closer = (after, empty = "<!-->", run = "```") => [empty, run, run + after, ALLOW, run];
+  const opener = (after, empty = "<!-->") => [empty, "```" + after, ALLOW, "```"];
+  const hidden = {
+    "a closer and a no-break space": closer("\u{a0}"),
+    "a closer and a form feed": closer("\f"),
+    "a closer and an ideographic space": closer("\u{3000}"),
+    "a closer and a vertical tab": closer("\v"),
+    "a closer and a BOM, after the other empty comment": closer("\u{feff}", "<!--->"),
+    "a closer and a form feed, after the other empty comment": closer("\f", "<!--->"),
+    "a tilde closer and a no-break space": closer("\u{a0}", "<!-->", "~~~"),
+    "a tilde closer and an ideographic space": closer("\u{3000}", "<!-->", "~~~"),
+    "an inline empty comment, then a closer and a no-break space": ["x <!--> y", "", "```", "```\u{a0}", ALLOW, "```"],
+    "an opener with U+2028": opener("\u{2028}"),
+    "an opener with U+2029, after the other empty comment": opener("\u{2029}", "<!--->"),
+    "an inline empty comment, then an opener with U+2028": ["x <!--> y", "", "```\u{2028}", ALLOW, "```"],
+  };
+  for (const [name, lines] of Object.entries(hidden)) assert.equal(allows(...lines), false, name);
+});
