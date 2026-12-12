@@ -4,7 +4,7 @@ import { readSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAP, canonical } from "../../coordinate/scripts/insights-land.mjs";
-import { MODEL_ID, MODEL_SWITCH, checkoutRootAbove, forbidsModelNamesAt, parseLine } from "../../coordinate/scripts/insights-record.mjs";
+import { MODEL_ID, MODEL_NAME, MODEL_SWITCH, checkoutRootAbove, forbidsModelNamesAt, parseLine } from "../../coordinate/scripts/insights-record.mjs";
 
 const MAX_BYTES = 64 * 1024;
 const CATEGORIES = ["regression", "bypass", "ac-without-test", "weakened-test", "broken-check"];
@@ -170,7 +170,7 @@ function checkReviewFooter(draft, expected) {
 /**
  * Whether docs/profile.toml turns the model switch on (#1935), in the checkout the caller works in (CLAUDE_PROJECT_DIR,
  * else the current folder, at any depth) or in the one this checker lives in (#1941): either with it on refuses a model
- * ID. Found without git: the checker needs no checkout.
+ * ID or display name (#1940). Found without git: the checker needs no checkout.
  */
 function modelForbidden() {
   const roots = [process.env.CLAUDE_PROJECT_DIR || process.cwd(), dirname(fileURLToPath(import.meta.url))]
@@ -184,6 +184,10 @@ function checkModelNames(lines) {
   const index = lines.findIndex((line) => MODEL_ID.test(line));
   if (index >= 0) {
     throw new Error(`line ${index + 1}: holds a model ID, and docs/profile.toml sets ${MODEL_SWITCH}: write unknown instead`);
+  }
+  const named = lines.findIndex((line) => MODEL_NAME.test(line));
+  if (named >= 0) {
+    throw new Error(`line ${named + 1}: holds a model display name, and docs/profile.toml sets ${MODEL_SWITCH}: write unknown instead`);
   }
 }
 

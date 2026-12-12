@@ -92,6 +92,10 @@ export const MODEL_FROM_PROFILE = "profile-forbids-model-names";
 // name claude-code is none.
 export const MODEL_ID = /\bclaude-(?:\d+(?:[.-]\d+)*-)?(?:opus|sonnet|haiku|fable)(?![a-z])|\b(?:gpt|gemini)-\d/i;
 
+// A model's display name (#1940): a family word directly followed by a version number, as in "<Family> 4.5". A bare family
+// word, claude-code and the Generated-by footer name no version, so they pass.
+export const MODEL_NAME = /\b(?:opus|sonnet|haiku|fable)(?:[\s-]+v?|v)?\d/i;
+
 // A TOML table header, [name] or [[name]], spaces and indent allowed.
 const HEADER = /^\s*(\[\[?)\s*(.*?)\s*\]\]?\s*(?:#.*)?$/;
 // The switch's key in [insights], bare or quoted, and its one readable value.
