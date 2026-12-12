@@ -135,79 +135,98 @@ function columns(line) {
   return width;
 }
 
-// A list item or footnote: its indented lines may be its own text, not code, so only these keep a claim from hiding.
+// A list item or footnote: its indented lines may be its own text, not code, and a fence in it ends with it.
 const CONTAINER = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)|^ {0,3}\[\^[^\]]+\]:/;
+// May start an HTML block, alone or in a list item or block quote, where GitHub opens no fence and no indented code:
+// the first character past whitespace, `>`, list markers and digits is `<`.
+const HTML_LIKE = /^[\s>*+\-\d.)]*</;
+// What a hidden comment leaves for codeLines(): `<`, which places a line as the comment did, or a NUL where it may not
+// (a comment over a line ending moves where GitHub's lines start; a backtick in one turns a fence opener into text).
+const shapeOf = (comment) => (/[\r\n`]/.test(comment) ? "\0" : "<");
+const CHECKS = /^\s*(?:[-*]\s+)?(?:\*\*)?Checks:(?:\*\*)?\s*$/i;
 
-// HTML block starts, types 1 to 7 of CommonMark 0.31 section 4.6, and the end markers of types 1 to 5; types 6 and 7 end
-// at a blank line. Type 6 also takes `source`, which GitHub's older spec lists. Type 7 is looser than a complete tag:
-// a wrong start only counts a claim GitHub hides, the safe side.
-const BLOCK_TAGS = "address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|" +
-  "fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|" +
-  "nav|noframes|ol|optgroup|option|p|param|search|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul";
-const HTML_START = [/^ {0,3}<(?:pre|script|style|textarea)(?:[ \t>]|$)/i, /^ {0,3}<!--/, /^ {0,3}<\?/, /^ {0,3}<![A-Za-z]/,
-  /^ {0,3}<!\[CDATA\[/, new RegExp(`^ {0,3}</?(?:${BLOCK_TAGS})(?:[ \\t>]|/>|$)`, "i"),
-  /^ {0,3}<\/?[A-Za-z][A-Za-z0-9-]*(?:[ \t](?:"[^"]*"|'[^']*'|[^"'<>])*)?\/?>[ \t]*$/];
-const HTML_END = [/<\/(?:pre|script|style|textarea)>/i, /-->/, /\?>/, />/, /\]\]>/];
-
-/** The `Checks:` commands of a pull request body: `-` or `*` items right under a `Checks:` line, to the first other line.
- * HTML comments, fenced code and indented code are dropped first: the reader never sees a claim made there. A `<!--`
- * that is surely code doesn't start a comment (#1928); any other hides to the next `-->` or the end. Fences open and
- * close as CommonMark 0.31 has it (#1937): a backtick opener's info has no backtick, and a closer is a run at least as
- * long of the same character, then only spaces or tabs. An indented line starts code only where no paragraph or
- * possible list item or footnote could hold it, so a claim GitHub shows is never dropped. Inside an HTML block no fence
- * and no indented code starts, as in CommonMark; a type 7 start can't interrupt a line that surely continues a paragraph. */
-export function claims(body) {
-  // A lone carriage return ends a line too, as on GitHub: a closer before one still closes.
-  const lines = hideComments(body, "").split(/\r\n?|\n/);
-  const found = [];
-  let fence = null;
-  let inList = false;
-  let code = false;
-  let canIndent = true;
-  let afterBlank = true;
-  let container = false;
-  let html = 0;
-  let para = false;
-  for (const line of lines) {
+/** The lines GitHub surely shows as code (CommonMark 0.31, #1937): in a fence that opens and closes as GitHub's does
+ * (a backtick opener's info has no backtick; a closer is a run at least as long of the same character, then only spaces
+ * or tabs), or in indented code that no paragraph, list item or footnote can hold. Fail-closed (#1976): from the first
+ * line it can't place, a NUL, a line that may start an HTML block or a fence opener a list item may hold, no line is code. */
+function codeLines(lines) {
+  let [fence, code, unsure] = [null, false, false];
+  let [canIndent, afterBlank, container] = [true, true, false];
+  return lines.map((line) => {
+    if (line.includes("\0")) unsure = true;
+    if (unsure) return false;
     if (fence) {
       if (/^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1].startsWith(fence)) [fence, canIndent] = [null, true];
-      continue;
+      return true;
     }
     const blank = /^[ \t]*$/.test(line);
-    if (code && (blank || columns(line) >= 4)) continue;
+    if (code && (blank || columns(line) >= 4)) return true;
     code = false;
     if (blank) {
-      [inList, canIndent, afterBlank, para] = [false, true, true, false];
-      if (html > 5) html = 0;
-      continue;
+      [canIndent, afterBlank] = [true, true];
+      return false;
     }
-    const marker = CONTAINER.test(line);
-    if (marker) container = true;
+    if (CONTAINER.test(line)) container = true;
     else if (afterBlank && columns(line) < 2) container = false;
-    const indented = !html && canIndent && !container && columns(line) >= 4;
-    if (!html && !indented) {
-      const type = HTML_START.findIndex((re) => re.test(line)) + 1;
-      html = type === 7 && para ? 0 : type;
+    const indented = canIndent && !container && columns(line) >= 4;
+    [canIndent, afterBlank] = [/^ {0,3}#{1,6}(?:[ \t]|$)/.test(line), false];
+    if (indented) return (code = true);
+    const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    const opener = f && !(f[1][0] === "`" && f[2].includes("`"));
+    if (HTML_LIKE.test(line) || (opener && container)) unsure = true;
+    else if (opener) fence = f[1];
+    return Boolean(fence);
+  });
+}
+
+/** The fence lines of the reader before #1937, the floor claims() keeps: any run of three opens, any run as long of the
+ * same character closes, whatever follows it. */
+function looseFences(lines) {
+  let fence = null;
+  return lines.map((line) => {
+    const f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      if (f && f[1][0] === fence[0] && f[1].length >= fence.length) fence = null;
+      return true;
     }
-    const raw = html > 0;
-    if (html && html < 6 && HTML_END[html - 1].test(line)) html = 0;
-    const f = !raw && /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-    // Only a line that starts with a letter or digit and holds no `|` (a table row) surely continues a paragraph.
-    para = !raw && !marker && /^ {0,3}[A-Za-z0-9][^|]*$/.test(line);
-    [canIndent, afterBlank] = [false, false];
-    if (indented) [code, inList] = [true, false];
-    else if (f && !(f[1][0] === "`" && f[2].includes("`"))) {
-      fence = f[1];
-      inList = false;
-    } else if (!raw && /^ {0,3}#{1,6}(?:[ \t]|$)/.test(line)) [canIndent, inList] = [true, false];
-    else if (/^\s*(?:[-*]\s+)?(?:\*\*)?Checks:(?:\*\*)?\s*$/i.test(line)) inList = true;
+    fence = f?.[1] ?? null;
+    return Boolean(f);
+  });
+}
+
+/** `[line, claim]` for each `-` or `*` item right under a `Checks:` line, to the first other line. A hidden line ends it. */
+function collect(lines, hidden) {
+  const found = [];
+  let inList = false;
+  lines.forEach((line, i) => {
+    if (hidden[i]) inList = false;
+    else if (CHECKS.test(line)) inList = true;
     else if (inList && /^\s*[-*]\s+\S/.test(line)) {
       // Only the list marker and wrapping backticks go: the rest is compared to the record exactly.
       const item = line.replace(/^\s*[-*]\s+/, "");
-      found.push(/^`([^`]+)`$/.exec(item)?.[1] ?? item);
+      found.push([i, /^`([^`]+)`$/.exec(item)?.[1] ?? item]);
     } else inList = false;
+  });
+  return found;
+}
+
+/** The `Checks:` commands of a pull request body. HTML comments are dropped first: a `<!--` that is surely code starts
+ * none (#1928); any other hides to the next `-->` or the end. Lines end at LF, CRLF or a lone CR, as on GitHub. Two
+ * readers run (#1937): one skips every line codeLines() places as code; the one before #1937 skips its own fence lines,
+ * and its claims drop out only where every line they span is surely code. So a claim GitHub shows always counts. */
+export function claims(body) {
+  const text = hideComments(body, "");
+  // GitHub drops a byte order mark at the start, so a fence can open right after one.
+  const code = codeLines(hideComments(body, shapeOf).replace(/^\u{FEFF}/u, "").split(/\r\n?|\n/));
+  const found = collect(text.split(/\r\n?|\n/), code);
+  const loose = text.split(/\r?\n/);
+  // Where each loose line starts among the lines above: each lone CR in it ends one more.
+  const starts = [0];
+  for (const line of loose) starts.push(starts.at(-1) + line.split("\r").length);
+  for (const [i, claim] of collect(loose, looseFences(loose))) {
+    if (!code.slice(starts[i], starts[i + 1]).every(Boolean)) found.push([starts[i], claim]);
   }
-  return [...new Set(found)];
+  return [...new Set(found.sort((a, b) => a[0] - b[0]).map(([, claim]) => claim))];
 }
 
 const gitEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !UNSAFE_ENV.test(k)));

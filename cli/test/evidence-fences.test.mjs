@@ -1,5 +1,6 @@
 // #1937: claims() opens and closes fences, and skips indented code, the way GitHub renders a pull request body
-// (CommonMark 0.31). A claim GitHub shows as code never counts, and a claim GitHub shows as text is never hidden.
+// (CommonMark 0.31). A claim GitHub shows as text is never hidden. A claim GitHub shows as code doesn't count, except
+// past a line claims() can't place (an HTML-like line, a fence a list item may hold), where it fails closed and counts.
 // Its own file: evidence.test.mjs is past the 500-line stop.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -84,13 +85,66 @@ test("#1937 HTML blocks: WHEN a claim sits in an HTML block THEN claims() return
     "type 7, a closing tag": ["</custom-tag>", "```", "``` js", ...LIST],
   };
   for (const [name, lines] of Object.entries(shown)) assert.equal(claimed(...lines), true, name);
-  const hidden = {
+});
+
+// Cap round (reviews 7654575194 and 7654746962): two rounds of exact HTML rules still met shapes GitHub reads another
+// way. Past the first line that may start an HTML block, claims() now treats nothing as code, so these claims, which
+// GitHub shows as code, count too: an extra record asked for, never a hidden claim.
+test("#1937 fail-closed past HTML: WHEN a line may start an HTML block THEN no later claim is hidden, even one GitHub shows as code", () => {
+  const indented = LIST.map((line) => `    ${line}`);
+  const counted = {
     "type 1 ends at its end tag": ["<pre>", "</pre>", "```", "```js", ...LIST],
     "type 1 ends on its own line": ["<pre>x</pre>", "```", "```js", ...LIST],
     "type 6 ends at a blank line": ["<div>", "", "```", "```js", ...LIST],
     "type 6 ends at a blank line, then indented code": ["<div>", "", ...indented],
     "type 7 ends at a blank line": ["<span>", "", ...indented],
     "type 7 can't interrupt a paragraph": ["Intro", "<span>", "```js", ...LIST],
+    "a whole-line comment": ["<!-- c -->", "", "```", ...LIST, "```"],
   };
-  for (const [name, lines] of Object.entries(hidden)) assert.equal(claimed(...lines), false, name);
+  for (const [name, lines] of Object.entries(counted)) assert.equal(claimed(...lines), true, name);
+  assert.equal(claimed("```", "<div>", ...LIST, "```"), false, "a tag inside a fence is code, not an HTML start");
+  assert.equal(claimed("Intro", "", "    <div>", ...indented), false, "a tag in indented code is code, not an HTML start");
+});
+
+// Every input of the round 2 reviews: each is [] at 9b8694b3 and counts on main 6939589c. Pandoc shows the code review's
+// lists, and the security review's list item ones, as text. It shows the form feed and table ones as code, where the
+// security review reads cmark-gfm as opening an HTML block: counting them is right either way.
+test("#1937 cap round: WHEN a round 2 review input is read THEN claims() returns its claim, as main does", () => {
+  const review = [
+    "**Note**\n<span>\n```\n\n```\nChecks:\n- npm test",
+    "a | b\n<span>\n```\n\n```\nChecks:\n- npm test",
+    "<a =x>\n```\n\n```\nChecks:\n- npm test",
+    "Intro\n<search>\n```\n\n```\nChecks:\n- npm test",
+    "<!x\n```\n>\n```\nChecks:\n- npm test",
+    "- item\n\n  <div>\n```\n\n```\nChecks:\n- npm test",
+    "<div>\n<!-- c -->\n```\n```js\nChecks:\n- npm test",
+    "<div>\n<!-- c -->\n    Checks:\n    - npm test",
+  ];
+  for (const body of review) assert.deepEqual(claims(body), ["npm test"], JSON.stringify(body));
+  const security = [
+    "<div\f>\n```\n```js\nChecks:\n- npm run probe",
+    "<pre\f>\n\n    Checks:\n    - npm run probe\n</pre>",
+    "<div\v>\n```\n```js\nChecks:\n- npm run probe",
+    "<pre\f>\n```\n```js\nChecks:\n- npm run probe",
+    "<span\f>\n```\n```js\nChecks:\n- npm run probe",
+    "</x\f>\n```\n```js\nChecks:\n- npm run probe",
+    "<a\fhref=\"y\">\n```\n```js\nChecks:\n- npm run probe",
+    "| a |\n| - |\nb\n<span>\n```\n```js\nChecks:\n- npm run probe",
+    "| a |\n| - |\nb\n<span>\n\n    Checks:\n    - npm run probe",
+    "- <div>\n  ```\n  ```js\n  Checks:\n  - npm run probe",
+    "- item\n\n    <div>\n  ```\n  ```js\n  Checks:\n  - npm run probe",
+  ];
+  for (const body of security) assert.deepEqual(claims(body), ["npm run probe"], JSON.stringify(body));
+});
+
+// Found in this round's self-attack pass: each counts on main, and GitHub (pandoc 3.1.3 -f gfm) shows the list.
+test("#1937 cap round: WHEN main counts a claim that GitHub shows as text THEN claims() returns it (self-attack inputs)", () => {
+  const shown = {
+    "a fence in a list item ends with the item": "- a\n  ```\nx\n```a`b\nChecks:\n- npm test",
+    "a comment over a line ending hides a fence line": "foo <!--\n```\n-->\n```\n```a`b\nChecks:\n- npm test",
+    "a backtick in a comment unmakes a fence": "```<!--`-->\nx\n```a`b\nChecks:\n- npm test",
+    "below an indented Checks: line": "Intro\n\n    Checks:\n    - `npm run x`\n- npm test",
+    "a fence right after a byte order mark": "\u{FEFF}```\nx\n```\nfoo\n```a`b\nChecks:\n- npm test",
+  };
+  for (const [name, body] of Object.entries(shown)) assert.equal(claims(body).includes("npm test"), true, name);
 });
