@@ -4,9 +4,10 @@
 // From your checkout of main, it first runs main's own `insights.mjs land --verify <pr> --repo <repo>` (#1962), whose
 // answer alone picks the path: nothing in the pull request's body, title, branch or labels does.
 // - The records path: land --verify exits 0 and prints exactly <sha> on one line (a records-only pull request, decision
-//   332-1, verified at that head). Then a trusted author's unedited comment on the pull request must start with the
-//   line `Checks: pass @ <sha>`, no trusted comment may carry `Checks: fail @ <sha>`, and merge-hold.mjs (with
-//   --coordination when given) must pass. own-branch, evidence and has-records don't run: land --verify is the review.
+//   332-1, verified at that head). Then main and <sha> must have exactly one merge base and <sha> no merge commit main
+//   lacks (land --verify's diff reads one base; GitHub merges over all of them). Then a trusted author's unedited
+//   comment on the pull request must start with the line `Checks: pass @ <sha>`, no trusted comment may carry
+//   `Checks: fail @ <sha>`, and merge-hold.mjs (with --coordination when given) must pass. own-branch, evidence and has-records don't run: land --verify is the review.
 // - Exit 0 with anything else printed (nothing, another sha, more lines): no merge call, and the line says what it got.
 // - Any other answer (exit 1 for a pull request that isn't records-only, exit 2, a crash, no insights.mjs here): the
 //   code path, as before. It runs missing-records.mjs <pr> --repo --sha --after-gate (with --coordination when given;
@@ -128,8 +129,31 @@ async function gatePass({ pr, repo, sha }) {
   return `no trusted, unedited comment starts with Checks: pass @ ${sha}${edited}`;
 }
 
-/** Why the records path can't merge, or null: the gate's pass at the sha, then merge-hold.mjs. */
+/**
+ * Why the verified head's merge could change more than land --verify read, or null. land --verify diffs main...<sha>,
+ * which uses one merge base, while GitHub's merge uses all of them (#1962 threat 1, #1989). So the records path needs
+ * exactly one merge base and no merge commit main lacks. land only makes single-parent commits on main. Run in the
+ * checkout land --verify just fetched main and the head into, with land's own git; a git error refuses too.
+ */
+async function oneBase({ sha }) {
+  const { checkoutAt, git } = await import("./insights-land.mjs");
+  const main = "refs/remotes/origin/main";
+  try {
+    const root = checkoutAt(process.cwd());
+    const bases = git(root, ["merge-base", "--all", main, sha]).split("\n").filter(Boolean);
+    if (bases.length !== 1) return `main and ${sha} have ${bases.length} merge bases, not one`;
+    const merges = git(root, ["rev-list", "--merges", `${main}..${sha}`]).split("\n").filter(Boolean);
+    if (merges.length) return `${sha} brings ${merges.length} merge commit(s) main doesn't have, first ${merges[0]}`;
+  } catch (error) {
+    return `git couldn't read the merge bases of main and ${sha}: ${String(error.stderr || error.message).trim().split("\n").at(-1)}`;
+  }
+  return null;
+}
+
+/** Why the records path can't merge, or null: one merge base, the gate's pass at the sha, then merge-hold.mjs. */
 async function recordsCheck(opts) {
+  const split = await oneBase(opts);
+  if (split) return split;
   const gate = await gatePass(opts);
   if (gate) return gate;
   const hold = child("merge-hold.mjs", [opts.pr, "--repo", opts.repo, ...coordinated(opts)], STEP_TIMEOUT_MS);
