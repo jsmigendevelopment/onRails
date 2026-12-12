@@ -353,25 +353,41 @@ export function baseNames(base, head) {
   return names;
 }
 
-// html-comments.mjs's comment past the code it vouches for: a `<!--` to the next `-->` or the end.
-const COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
+const blankComment = (hidden) => (hidden.includes("\n") ? "<!\n>" : "<!>");
 
-/** One comment `hideComments` found, blanked. The exact empty forms `<!-->` and `<!--->` close at once (CommonMark 0.31,
- * #1933), so what follows one is read again: every other `<!--` in it still hides to the next `-->` or the end. The
- * match ends at the first `-->` after the opener, so a `<!--` in it that would run past that end is itself one of the
- * empty forms, which the `-->` ends. */
-function blankComment(comment) {
-  const empty = /^<!---?>/.exec(comment)?.[0];
-  if (!empty || empty === comment) return comment.includes("\n") ? "<!\n>" : "<!>";
-  return `<!>${comment.slice(empty.length).replace(COMMENT, blankComment)}`;
+/** Where html-comments.mjs's scan stops in `text`: the first character it can't vouch for, or the end. The `<!--` added
+ * at the end makes `hideComments` call back once whenever the scan stops before the end. */
+function scanStop(text) {
+  let stop = text.length;
+  hideComments(`${text}<!--`, (_, offset, rest) => {
+    stop = Math.min(stop, text.length + 4 - rest.length);
+    return "";
+  });
+  return stop;
+}
+
+/** The whole lines before the scan stops when it reads each exact empty form, `<!-->` or `<!--->`, as plain text: those
+ * close at once (CommonMark 0.31, #1933), but only where the scan has vouched for everything before them. An empty form
+ * in code, a tag or a link title is past the scan's stop, so it hides what follows as before #1933. */
+function vouchedLines(body) {
+  let stop = scanStop(body.replace(/<!---?>/g, (empty) => "x".repeat(empty.length)));
+  if (stop < body.length) stop = body.lastIndexOf("\n", stop - 1) + 1;
+  const code = Math.min(stop, scanStop(body));
+  return body.slice(0, code) + body.slice(code, stop).replace(/<!---?>/g, "<!>");
 }
 
 /** The exact `Allows: <family> <thing>` lines of an issue body, `secret` by default. A line in a code fence or an HTML
  * comment is an example, or hidden from the person who reads the issue, so it allows nothing. A `<!--` that is surely
- * code doesn't start a comment (#1925); `<!-->` and `<!--->` close at once (#1933); any other hides to the next `-->` or
- * the end. */
+ * code doesn't start a comment (#1925); any other hides to the next `-->` or the end. The lines the scan vouches for
+ * past `<!-->` and `<!--->` count too (#1933), so no line counts that a reading without them hides, unless it is
+ * vouched for. */
 export function allowLines(body, family = "secret") {
-  const shown = hideComments(body ?? "", blankComment);
+  const shown = [hideComments(body ?? "", blankComment), vouchedLines(body ?? "")];
+  return new Set(shown.flatMap((text) => [...shownAllows(text, family)]));
+}
+
+// The `Allows: <family>` lines of a body as shown, outside code fences.
+function shownAllows(shown, family) {
   const allows = new Set();
   let fence = null;
   for (const line of shown.split(/\r?\n/)) {

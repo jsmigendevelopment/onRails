@@ -39,6 +39,27 @@ test("#1933 attack: WHEN a `<!--` is only like an empty comment THEN Allows: sec
     "a real unclosed comment after both empty forms": ["<!-->", "<!--->", "<!--", ALLOW],
     "a real unclosed comment on the empty comment's line": ["<!--> <!--", ALLOW],
     "a real comment closed past Allows, after an empty comment": ["<!--> x <!-- y", ALLOW, "-->"],
+    "an escaped empty comment": ["\\<!-->", ALLOW],
+  };
+  for (const [name, lines] of Object.entries(hidden)) assert.equal(allows(...lines), false, name);
+});
+
+test("#1933 attack: WHEN an empty comment sits where the code scan can't vouch for it THEN Allows: secret FOO hides", () => {
+  const hidden = {
+    "a script block": ["<script>", "<!-->", ALLOW, "</script>"],
+    "a reference definition's title": ["[x]: /u '<!-->", ALLOW, "'"],
+    "a tag's attribute value": ["<a title='<!-->", ALLOW, "'>x</a>"],
+    "an inline link title": ['[a](/u "<!-->', ALLOW, '")'],
+    "a code span across lines": ["`x <!-->", ALLOW, "-->`"],
+    "a code span across lines, the empty comment first": ["`<!-->", ALLOW, "`"],
+    "a double-backtick code span across lines": ["``<!-->", ALLOW, "``"],
+    "a block quote's lazy code span": ["> `x <!-->", ALLOW, "`"],
+    "an empty comment, then a code span across lines": ["<!--> `x", ALLOW, "`"],
+    "an empty comment inline, then a code span across lines": ["x <!--> `y", ALLOW, "`"],
+    "a raw pre block": ["<pre>", "<!-->", ALLOW, "</pre>"],
+    "a raw code block": ["<code>", "<!-->", ALLOW, "</code>"],
+    "a list item's fence, then a fence at column 0": ["- a", "", "  ```", "  <!-->", "```", ALLOW, "```"],
+    "a fence on the empty comment's line": ["<!-->```", "<!--", ALLOW, "```"],
   };
   for (const [name, lines] of Object.entries(hidden)) assert.equal(allows(...lines), false, name);
 });
@@ -53,7 +74,8 @@ test("#1933 attack: WHEN a comment or code GitHub closes or shows comes first TH
     "a real comment the empty comment's --> closes": ["<!--", "<!-->", ALLOW],
     "a code span's <!--, then an empty comment": ["`<!--`", "<!-->", ALLOW],
     "an empty comment in a code span": ["`<!-->`", ALLOW],
-    "an escaped empty comment": ["\\<!-->", ALLOW],
+    "an empty comment, then a code span closed on its line": ["<!--> `x`", ALLOW],
+    "an empty comment, then text the scan can't vouch for": ["<!-->", ALLOW, "[x]"],
     "a look-alike with a space that opens nothing": ["<! -->", ALLOW],
   };
   for (const [name, lines] of Object.entries(shown)) assert.equal(allows(...lines), true, name);
