@@ -221,13 +221,18 @@ const NODE_VALUE_FLAGS = new Set(["--allow-fs-read", "--allow-fs-write", "--buil
 const nodeTakesValue = (word) => isFlag(word) && !word.includes("=")
   && (NODE_VALUE_FLAGS.has(word.replaceAll("_", "-")) || !process.allowedNodeEnvironmentFlags.has(word));
 
+// A word the shell may expand to no word at all before node sees it: an unset `$EMPTY`, `"$@"`, an empty backtick substitution,
+// a glob under nullglob. The splitter has already removed quotes, so a quoted `"$x"` counts too (#1854).
+const SHELL_EXPANDS = /[$`*?[{]/;
+
 // The script `node --run <script>` runs from package.json, or null when node runs a file (#1850). Only node's own flags count: the
-// scan stops at the file node runs, the first word that is neither a flag nor a flag's value (#1854).
+// scan stops at the file node runs, the first word that is neither a flag nor a flag's value (#1854). A word the shell may drop
+// never ends the scan: fail-closed, it reads on.
 function nodeRun(rest) {
   for (let i = 0; i < rest.length && rest[i] !== "--"; i++) {
     const run = /^--run(?:=([\s\S]*))?$/.exec(rest[i]);
     if (run) return run[1] ?? rest[i + 1] ?? "";
-    if (!isFlag(rest[i]) && !nodeTakesValue(rest[i - 1])) return null;
+    if (!isFlag(rest[i]) && !SHELL_EXPANDS.test(rest[i]) && !nodeTakesValue(rest[i - 1])) return null;
   }
   return null;
 }

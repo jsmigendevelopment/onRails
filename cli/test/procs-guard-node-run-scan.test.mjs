@@ -48,9 +48,35 @@ test("#1854 threat 1: every option `node --help` says takes a value is read as t
   for (const flag of flags) assert.equal(verdict(`node ${flag} app.js --run dev`)?.kind, "long", flag);
 });
 
-// The ten rule-15 guard test files on main before #1854. That they are unedited shows in the diff against main, which both reviews check.
-const GUARD_FILES = ["", "-node-options-any", "-node-options-hidden", "-node-options-mention", "-node-options-set", "-node-options-source",
-  "-node-watch", "-own-path", "-own-path-flags", "-wait-forms"].map((n) => `./test/procs-guard${n}.test.mjs`);
+// A word the shell drops before node sees it is not the file node runs, so the scan reads past it, as main does: node then gets
+// `node --no-warnings --run dev` itself. Each form, alone and through env -u, bash -c and npx.
+const EMPTY_WORDS = ["node --no-warnings $EMPTY --run dev", "node --no-warnings \"$@\" --run dev", "node --no-warnings $1 --run dev",
+  "node --no-warnings ${X:-} --run dev", "node --no-warnings `true` --run dev", "node --enable-source-maps $EXTRA_FLAGS --run dev",
+  "node --no-warnings /none/*.x --run dev", "node --no-warnings /none/?.x --run dev", "node --no-warnings /none/[x].x --run dev",
+  "node --no-warnings {,} --run dev"];
+const WRAPPERS = [(c) => c, (c) => `env -u FOO ${c}`, (c) => `bash -c '${c}'`, (c) => `npx -y ${c}`];
+
+test("#1854 threat 1: a word the shell may drop ($EMPTY, \"$@\", $1, ${X:-}, `true`, $EXTRA_FLAGS, a nullglob glob) never ends the scan", () => {
+  for (const wrap of WRAPPERS) {
+    for (const command of EMPTY_WORDS) {
+      assert.deepEqual(pick(verdict(wrap(command))), { kind: "long", name: "node --run dev" }, wrap(command));
+      assert.equal(verdict(wrap(command), { background: true })?.kind, "long", `${wrap(command)} &`);
+    }
+    for (const command of EMPTY_WORDS.map((c) => c.replace("--run dev", "--run=dev"))) assert.equal(verdict(wrap(command))?.kind, "long", wrap(command));
+  }
+  assert.equal(verdict("shopt -s nullglob; node --no-warnings /none/*.x --run dev")?.kind, "long");
+  // A file after the dropped word is still the file node runs, as on main.
+  for (const command of ["node --no-warnings $EMPTY app.js --run dev", "node --enable-source-maps $EXTRA_FLAGS scripts/x.mjs --run dev"]) {
+    assert.equal(verdict(command), null, command);
+  }
+});
+
+// The rule-15 guard's test files on main before #1854: every one that calls `longRunning` or runs the `procs.mjs guard` hook
+// (procs-wait.test.mjs's AC-1785-5, procs-init-ignore.test.mjs's AC-1017-2), and procs-guard.test.mjs, the check before every
+// signal in the same procs-stop.mjs. That they are unedited shows in the diff against main, which both reviews check.
+const GUARD_FILES = ["procs-longrun", "procs-wait", "procs-init-ignore", "procs-guard", "procs-guard-node-options-any", "procs-guard-node-options-hidden",
+  "procs-guard-node-options-mention", "procs-guard-node-options-set", "procs-guard-node-options-source", "procs-guard-node-watch",
+  "procs-guard-own-path", "procs-guard-own-path-flags", "procs-guard-wait-forms"].map((n) => `./test/${n}.test.mjs`);
 
 /** Asserts that files, run in one nested `node --test` from cli/, all exist and pass. */
 function runPasses(files) {
