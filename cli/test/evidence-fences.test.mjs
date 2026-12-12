@@ -148,3 +148,13 @@ test("#1937 cap round: WHEN main counts a claim that GitHub shows as text THEN c
   };
   for (const [name, body] of Object.entries(shown)) assert.equal(claims(body).includes("npm test"), true, name);
 });
+
+// Out of this round's fence, but the fail-closed rule covers them: main hides each claim too, and pandoc shows it.
+test("#1937 cap round: WHEN a #1975 or #1982 shape is read THEN claims() returns the claim GitHub shows", () => {
+  const shown = {
+    "#1975, a fence in a list item ends with the item": "- a\n  ```\nb\n\nChecks:\n- npm test\n```",
+    "#1975, ended by a line under the item's indent": "- a\n  ```\n  x\nChecks:\n- npm test\n```",
+    "#1982, a whole-line comment in a type 6 block": "<div>\n<!-- c -->\n```\nChecks:\n- npm test",
+  };
+  for (const [name, body] of Object.entries(shown)) assert.equal(claims(body).includes("npm test"), true, name);
+});
