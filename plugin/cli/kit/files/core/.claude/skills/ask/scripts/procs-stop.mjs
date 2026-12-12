@@ -201,29 +201,20 @@ const ownProcs = (rest, kit, relative) => {
   return rest.length > at && kit(rest[at], relative === true);
 };
 
-// node's own options that take the next word as their value when written without `=` (#1854): node's option table in Node 22
-// (`node --expose-internals`, internal/options), its aliases, and the ones Node 24 and 25 added. node reads `_` as `-` in them.
-const NODE_VALUE_FLAGS = new Set(["--allow-fs-read", "--allow-fs-write", "--build-sea", "--build-snapshot-config", "-C", "--conditions", "--cpu-prof-dir",
-  "--cpu-prof-interval", "--cpu-prof-name", "--debug-port", "--diagnostic-dir", "--disable-proto", "--disable-warning", "--dns-result-order", "-e", "--eval",
-  "--env-file", "--env-file-if-exists", "--experimental-config-file", "--experimental-default-type", "--experimental-loader", "--loader", "--experimental-sea-config",
-  "--experimental-test-isolation", "--test-isolation", "--heap-prof-dir", "--heap-prof-interval", "--heap-prof-name", "--heapsnapshot-near-heap-limit",
-  "--heapsnapshot-signal", "--icu-data-dir", "--import", "--input-type", "--inspect-port", "--inspect-publish-uid", "--localstorage-file", "--max-http-header-size",
-  "--max-old-space-size-percentage", "--network-family-autoselection-attempt-timeout", "--openssl-config", "-p", "--print", "-pe", "--redirect-warnings",
-  "--report-dir", "--report-directory", "--report-filename", "--report-signal", "-r", "--require", "--secure-heap", "--secure-heap-min", "--security-revert",
-  "--security-reverts", "--snapshot-blob", "--stack-trace-limit", "--test-concurrency", "--test-coverage-branches", "--test-coverage-exclude",
-  "--test-coverage-functions", "--test-coverage-include", "--test-coverage-lines", "--test-global-setup", "--test-name-pattern", "--test-reporter",
-  "--test-reporter-destination", "--test-rerun-failures", "--test-shard", "--test-skip-pattern", "--test-timeout", "--title", "--tls-cipher-list", "--tls-keylog",
-  "--trace-event-categories", "--trace-event-file-pattern", "--trace-require-module", "--unhandled-rejections", "--use-largepages", "--v8-pool-size",
-  "--watch-kill-signal", "--watch-path"]);
+// node's own options that take no value, exactly as written: each is a boolean in the option tables of Node 22.23 and 24.22
+// (`node --expose-internals`, internal/options) and bare in both `node --help`. They only report or silence warnings,
+// deprecations and stack traces. Every other flag may take the next word as its value, so a value option a later node adds
+// makes the guard block more, never less (#1961).
+const NODE_NO_VALUE_FLAGS = new Set(["--enable-source-maps", "--no-warnings", "--no-deprecation", "--pending-deprecation", "--throw-deprecation",
+  "--trace-deprecation", "--trace-uncaught", "--trace-warnings"]);
 
-// Whether node may read the word after this one as its value. A flag the running node knows, outside the list above, takes none. A flag
-// it doesn't know may take one: fail-closed, the scan reads on past it (#1854).
-const nodeTakesValue = (word) => isFlag(word) && !word.includes("=")
-  && (NODE_VALUE_FLAGS.has(word.replaceAll("_", "-")) || !process.allowedNodeEnvironmentFlags.has(word));
+// Whether node may read the word after this one as its value: any flag without `=` outside the list above. The same on every node.
+const nodeTakesValue = (word) => isFlag(word) && !word.includes("=") && !NODE_NO_VALUE_FLAGS.has(word);
 
-// A word the shell may expand to no word at all before node sees it: an unset `$EMPTY`, `"$@"`, an empty backtick substitution,
-// a glob under nullglob. The splitter has already removed quotes, so a quoted `"$x"` counts too (#1854).
-const SHELL_EXPANDS = /[$`*?[{]/;
+// A word the shell may turn into another word, several words or none before node sees it: an unset `$EMPTY`, `"$@"`, an empty
+// backtick substitution, a glob under nullglob, a leading `~`, `~-` or `~+` ($HOME, $OLDPWD, $PWD, which the command can set; dash
+// drops `~` when HOME is empty). The splitter has already removed quotes, so a quoted `"$x"` counts too (#1854, #1961).
+const SHELL_EXPANDS = /^~|[$`*?[{]/;
 
 // The script `node --run <script>` runs from package.json, or null when node runs a file (#1850). Only node's own flags count: the
 // scan stops at the file node runs, the first word that is neither a flag nor a flag's value (#1854). A word the shell may drop

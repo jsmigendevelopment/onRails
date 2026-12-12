@@ -1,10 +1,11 @@
-// Tests for #1854: the rule-15 guard's `node --run` scan stops at the file node runs, so a `--run` among that file's own
-// arguments is the file's, while `node --run <script>` after node's own flags, and their values, stays blocked.
+// Tests for #1854 and #1961: the rule-15 guard's `node --run` scan stops at the file node runs, so a `--run` among that file's
+// own arguments is the file's, while `node --run <script>` after node's own flags, and their values, stays blocked on every
+// supported node.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { longRunning } from "../src/procs-stop.mjs";
 import { safeEnv } from "./helpers.mjs";
@@ -16,13 +17,55 @@ const NESTED = { NODE_TEST_CONTEXT: undefined, FORCE_COLOR: undefined, NO_COLOR:
 const verdict = (command) => longRunning(command);
 const pick = (found) => found && { kind: found.kind, name: found.name };
 
-test("AC-1854-1: WHEN the guard sees `node --enable-source-maps scripts/x.mjs --run dev` or `node --no-warnings app.js --run dev` THEN it allows it, as main does", () => {
+// Where the cloud session keeps Node 24 beside the default Node 22 (#1961). Elsewhere the Node 24 runs skip, with a reason.
+const NODE24 = "/opt/node24/bin/node";
+const node24Skip = !existsSync(NODE24) ? `Node 24 is not at ${NODE24} on this machine`
+  : realpathSync(NODE24) === realpathSync(process.execPath) ? `${NODE24} is the node running these tests, checked above` : false;
+// Each node the machine has, as [label, path, reason to skip or false].
+const NODES = [["this node", process.execPath, false], ["Node 24", NODE24, node24Skip]];
+
+/** The guard's verdict kind on each command (null when allowed), with the guard itself run under the node at `bin`. */
+function kindsUnder(bin, commands) {
+  const guard = pathToFileURL(join(HERE, "..", "src", "procs-stop.mjs")).href;
+  const script = `const { longRunning } = await import(${JSON.stringify(guard)});
+process.stdout.write(JSON.stringify(JSON.parse(process.argv[1]).map((c) => longRunning(c)?.kind ?? null)));`;
+  const r = spawnSync(bin, ["--input-type=module", "-e", script, JSON.stringify(commands)], { encoding: "utf8", env: safeEnv(NESTED) });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+/** Runs `check(bin)` once per node the machine has, each as a subtest that skips with a reason where that node is absent. */
+async function underEachNode(t, check) {
+  for (const [label, bin, skip] of NODES) await t.test(`under ${label}`, { skip }, () => check(bin));
+}
+
+test("AC-1961-1: WHEN the guard sees `node --enable-source-maps scripts/x.mjs --run dev` or `node --no-warnings app.js --run dev` THEN it allows it, as main does", () => {
   for (const command of ["node --enable-source-maps scripts/x.mjs --run dev", "node --no-warnings app.js --run dev"]) assert.equal(verdict(command), null, command);
 });
 
-test("AC-1854-2: WHEN the guard sees `node --run dev`, `node --no-warnings --run dev`, `node --env-file app.vars --run dev` or `node -r ./x.cjs --run dev` THEN it still blocks it", () => {
+test("AC-1961-2: WHEN the guard sees `node --run dev`, `node --no-warnings --run dev`, `node --env-file app.vars --run dev` or `node -r ./x.cjs --run dev` THEN it still blocks it", () => {
   for (const command of ["node --run dev", "node --no-warnings --run dev", "node --env-file app.vars --run dev", "node -r ./x.cjs --run dev"]) {
     assert.deepEqual(pick(verdict(command)), { kind: "long", name: "node --run dev" }, command);
+  }
+});
+
+test("AC-1961-3: WHEN the guard runs under Node 24 and sees `node --test-random-seed 1 --run dev` or `node --experimental-package-map ./pm.json --run dev` THEN it blocks it, as main does", async (t) => {
+  const commands = ["node --test-random-seed 1 --run dev", "node --experimental-package-map ./pm.json --run dev"];
+  await underEachNode(t, (bin) => assert.deepEqual(kindsUnder(bin, commands), ["long", "long"]));
+});
+
+// Bash expands `~`, `~-` and `~+` to $HOME, $OLDPWD and $PWD, which the same command can set to a flag; dash drops `~` when
+// HOME is empty. So none of them is the file node runs. Each form, alone and through env -u, bash -c and npx, after the
+// command sets those variables itself.
+const WRAPPERS = [(c) => c, (c) => `env -u FOO ${c}`, (c) => `bash -c '${c}'`, (c) => `npx -y ${c}`];
+const TILDE_WORDS = ["~", "~-", "~+"].flatMap((w) => [`node --no-warnings ${w} --run dev`, `node --enable-source-maps ${w} --run dev`]);
+const SETS = ["", "HOME=--no-deprecation OLDPWD=--no-deprecation PWD=--no-deprecation; ", "export HOME=; "];
+
+test("AC-1961-4: WHEN the guard sees `~`, `~-` or `~+` after a no-value flag (`node --no-warnings ~ --run dev`, alone and through `env -u`, `bash -c` and `npx`) THEN it blocks it", () => {
+  const commands = SETS.flatMap((set) => TILDE_WORDS.flatMap((c) => WRAPPERS.map((wrap) => (wrap === WRAPPERS[2] ? wrap(set + c) : set + wrap(c)))));
+  for (const command of commands) {
+    assert.deepEqual(pick(verdict(command)), { kind: "long", name: "node --run dev" }, command);
+    assert.equal(verdict(command, { background: true })?.kind, "long", `${command} &`);
   }
 });
 
@@ -31,21 +74,36 @@ test("#1854 threat 1: node's own flags and their values never hide `--run dev`",
     "node --title app.js --run dev", "node --no-warnings --env-file app.vars -r ./x.cjs --run dev", "node --stack-size=2000 --run dev"]) {
     assert.equal(verdict(command)?.kind, "long", command);
   }
-  // A flag this node doesn't know may take the next word as its value, so the scan reads on past that word.
+  // A flag the scan doesn't know takes no value may take the next word as its value, so the scan reads on past that word.
   assert.equal(verdict("node --flag-from-a-later-node value --run dev")?.kind, "long");
 });
 
-// Every option `node --help` lists with a value it takes after `=` (`--title=...`, `-r, --require=...`), not an optional one (`--inspect[=...]`).
-function helpValueFlags() {
-  const help = spawnSync(process.execPath, ["--help"], { encoding: "utf8", env: {} }).stdout;
-  const flags = help.split("\n").flatMap((line) => /^ {2}(-[\w-]+(?:, -[\w-]+)*)=/.exec(line)?.[1].split(", ") ?? []);
-  return flags.filter((flag) => flag !== "--run");
+// The options a node's `--help` lists: `value` takes one after `=` (`--title=...`, `-r, --require=...`), not an optional one
+// (`--inspect[=...]`); `none` is listed bare (`--no-warnings`).
+function helpFlags(bin) {
+  const help = spawnSync(bin, ["--help"], { encoding: "utf8", env: {} }).stdout;
+  const listed = (pattern) => help.split("\n").flatMap((line) => pattern.exec(line)?.[1].split(", ") ?? []).filter((flag) => flag !== "--run");
+  return { value: listed(/^ {2}(-[\w-]+(?:, -[\w-]+)*)=/), none: listed(/^ {2}(-[\w-]+(?:, -[\w-]+)*)(?: {2,}|$)/) };
 }
 
-test("#1854 threat 1: every option `node --help` says takes a value is read as taking one", () => {
-  const flags = helpValueFlags();
-  assert.ok(flags.length > 40, `node --help listed ${flags.length} value options`);
-  for (const flag of flags) assert.equal(verdict(`node ${flag} app.js --run dev`)?.kind, "long", flag);
+test("#1854 threat 1: every option `node --help` says takes a value is read as taking one, under each node the machine has", async (t) => {
+  await underEachNode(t, (bin) => {
+    const { value } = helpFlags(bin);
+    assert.ok(value.length > 40, `node --help listed ${value.length} value options`);
+    const kinds = kindsUnder(bin, value.map((flag) => `node ${flag} app.js --run dev`));
+    value.forEach((flag, i) => assert.equal(kinds[i], "long", flag));
+  });
+});
+
+test("#1961 threat 2: a flag ends the scan at the next word only if each node's `--help` lists it with no value", async (t) => {
+  await underEachNode(t, (bin) => {
+    const { value, none } = helpFlags(bin);
+    const flags = [...value, ...none];
+    const kinds = kindsUnder(bin, flags.map((flag) => `node ${flag} app.js --run dev`));
+    const ends = flags.filter((_, i) => kinds[i] === null);
+    assert.ok(ends.includes("--no-warnings") && ends.includes("--enable-source-maps"), ends.join(" "));
+    for (const flag of ends) assert.ok(none.includes(flag), `${flag} ends the scan, but node --help lists it with a value`);
+  });
 });
 
 // A word the shell drops before node sees it is not the file node runs, so the scan reads past it, as main does: node then gets
@@ -54,7 +112,6 @@ const EMPTY_WORDS = ["node --no-warnings $EMPTY --run dev", "node --no-warnings 
   "node --no-warnings ${X:-} --run dev", "node --no-warnings `true` --run dev", "node --enable-source-maps $EXTRA_FLAGS --run dev",
   "node --no-warnings /none/*.x --run dev", "node --no-warnings /none/?.x --run dev", "node --no-warnings /none/[x].x --run dev",
   "node --no-warnings {,} --run dev"];
-const WRAPPERS = [(c) => c, (c) => `env -u FOO ${c}`, (c) => `bash -c '${c}'`, (c) => `npx -y ${c}`];
 
 test("#1854 threat 1: a word the shell may drop ($EMPTY, \"$@\", $1, ${X:-}, `true`, $EXTRA_FLAGS, a nullglob glob) never ends the scan", () => {
   for (const wrap of WRAPPERS) {
@@ -89,4 +146,4 @@ function runPasses(files) {
   assert.match(r.stdout, /^# fail 0$/m);
 }
 
-test("AC-1854-3: WHEN the existing guard tests run THEN they pass unedited", () => runPasses(GUARD_FILES));
+test("AC-1961-5: WHEN the existing guard tests run THEN they pass unedited", () => runPasses(GUARD_FILES));
