@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-10T14:08:50.601Z",
+  "issue": null,
+  "pr": 1682,
+  "sha": "c748876549c733ee3119522ee427eb0200af23ef",
+  "job": null,
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 0,
+  "model_from": "session-metadata-unavailable"
+}

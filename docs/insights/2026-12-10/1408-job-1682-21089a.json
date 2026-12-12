@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-12-10T14:08:50.538Z",
+  "issue": null,
+  "pr": 1682,
+  "sha": "c748876549c733ee3119522ee427eb0200af23ef",
+  "job": "review-code",
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "outcome": "pass",
+  "started": "2026-12-10T14:05:42Z",
+  "model_from": "session-metadata-unavailable"
+}
