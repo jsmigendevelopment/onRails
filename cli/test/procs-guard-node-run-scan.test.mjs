@@ -2,8 +2,16 @@
 // arguments is the file's, while `node --run <script>` after node's own flags, and their values, stays blocked.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { longRunning } from "../src/procs-stop.mjs";
+import { safeEnv } from "./helpers.mjs";
+
+const HERE = fileURLToPath(new URL(".", import.meta.url));
+// A nested run reports in TAP, uncoloured, and is not a subtest of this run (as release-tests-green.test.mjs runs one).
+const NESTED = { NODE_TEST_CONTEXT: undefined, FORCE_COLOR: undefined, NO_COLOR: undefined };
 
 const verdict = (command) => longRunning(command);
 const pick = (found) => found && { kind: found.kind, name: found.name };
@@ -39,3 +47,20 @@ test("#1854 threat 1: every option `node --help` says takes a value is read as t
   assert.ok(flags.length > 40, `node --help listed ${flags.length} value options`);
   for (const flag of flags) assert.equal(verdict(`node ${flag} app.js --run dev`)?.kind, "long", flag);
 });
+
+// The ten rule-15 guard test files on main before #1854. That they are unedited shows in the diff against main, which both reviews check.
+const GUARD_FILES = ["", "-node-options-any", "-node-options-hidden", "-node-options-mention", "-node-options-set", "-node-options-source",
+  "-node-watch", "-own-path", "-own-path-flags", "-wait-forms"].map((n) => `./test/procs-guard${n}.test.mjs`);
+
+/** Asserts that files, run in one nested `node --test` from cli/, all exist and pass. */
+function runPasses(files) {
+  // Node 22 reads each --test path as a glob and skips one that matches nothing, so the run alone can't show a missing file.
+  for (const f of files) assert.ok(statSync(join(HERE, "..", f), { throwIfNoEntry: false })?.isFile(), `${f} names no file`);
+  const args = ["--require", "./test/safe-path-preload.mjs", "--test", "--test-reporter=tap", ...files];
+  const r = spawnSync(process.execPath, args, { cwd: join(HERE, ".."), env: safeEnv(NESTED), encoding: "utf8", timeout: 240_000 });
+  assert.equal(r.status, 0, r.stdout.slice(-2000));
+  assert.match(r.stdout, /^# pass [1-9]/m, "the files ran");
+  assert.match(r.stdout, /^# fail 0$/m);
+}
+
+test("AC-1854-3: WHEN the existing guard tests run THEN they pass unedited", () => runPasses(GUARD_FILES));
