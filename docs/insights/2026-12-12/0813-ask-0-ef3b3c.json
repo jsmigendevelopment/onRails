@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "ask",
+  "at": "2026-12-12T08:13:34.916Z",
+  "issue": null,
+  "pr": null,
+  "sha": null,
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "rule": "missing",
+  "level": "blocker",
+  "full_should_prevent": true,
+  "model_from": "profile-forbids-model-names",
+  "title": "onRails: may the gate worktree move to new main? (download-to-shell refusal)"
+}
