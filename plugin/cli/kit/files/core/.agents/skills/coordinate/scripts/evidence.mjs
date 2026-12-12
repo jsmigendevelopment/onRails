@@ -138,12 +138,24 @@ function columns(line) {
 // A list item or footnote: its indented lines may be its own text, not code, so only these keep a claim from hiding.
 const CONTAINER = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)|^ {0,3}\[\^[^\]]+\]:/;
 
+// HTML block starts, types 1 to 7 of CommonMark 0.31 section 4.6, and the end markers of types 1 to 5; types 6 and 7 end
+// at a blank line. Type 6 also takes `source`, which GitHub's older spec lists. Type 7 is looser than a complete tag:
+// a wrong start only counts a claim GitHub hides, the safe side.
+const BLOCK_TAGS = "address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|" +
+  "fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|" +
+  "nav|noframes|ol|optgroup|option|p|param|search|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul";
+const HTML_START = [/^ {0,3}<(?:pre|script|style|textarea)(?:[ \t>]|$)/i, /^ {0,3}<!--/, /^ {0,3}<\?/, /^ {0,3}<![A-Za-z]/,
+  /^ {0,3}<!\[CDATA\[/, new RegExp(`^ {0,3}</?(?:${BLOCK_TAGS})(?:[ \\t>]|/>|$)`, "i"),
+  /^ {0,3}<\/?[A-Za-z][A-Za-z0-9-]*(?:[ \t](?:"[^"]*"|'[^']*'|[^"'<>])*)?\/?>[ \t]*$/];
+const HTML_END = [/<\/(?:pre|script|style|textarea)>/i, /-->/, /\?>/, />/, /\]\]>/];
+
 /** The `Checks:` commands of a pull request body: `-` or `*` items right under a `Checks:` line, to the first other line.
  * HTML comments, fenced code and indented code are dropped first: the reader never sees a claim made there. A `<!--`
  * that is surely code doesn't start a comment (#1928); any other hides to the next `-->` or the end. Fences open and
  * close as CommonMark 0.31 has it (#1937): a backtick opener's info has no backtick, and a closer is a run at least as
  * long of the same character, then only spaces or tabs. An indented line starts code only where no paragraph or
- * possible list item or footnote could hold it, so a claim GitHub shows is never dropped. */
+ * possible list item or footnote could hold it, so a claim GitHub shows is never dropped. Inside an HTML block no fence
+ * and no indented code starts, as in CommonMark; a type 7 start can't interrupt a line that surely continues a paragraph. */
 export function claims(body) {
   // A lone carriage return ends a line too, as on GitHub: a closer before one still closes.
   const lines = hideComments(body, "").split(/\r\n?|\n/);
@@ -154,6 +166,8 @@ export function claims(body) {
   let canIndent = true;
   let afterBlank = true;
   let container = false;
+  let html = 0;
+  let para = false;
   for (const line of lines) {
     if (fence) {
       if (/^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1].startsWith(fence)) [fence, canIndent] = [null, true];
@@ -163,19 +177,29 @@ export function claims(body) {
     if (code && (blank || columns(line) >= 4)) continue;
     code = false;
     if (blank) {
-      [inList, canIndent, afterBlank] = [false, true, true];
+      [inList, canIndent, afterBlank, para] = [false, true, true, false];
+      if (html > 5) html = 0;
       continue;
     }
-    if (CONTAINER.test(line)) container = true;
+    const marker = CONTAINER.test(line);
+    if (marker) container = true;
     else if (afterBlank && columns(line) < 2) container = false;
-    const indented = canIndent && !container && columns(line) >= 4;
-    const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    const indented = !html && canIndent && !container && columns(line) >= 4;
+    if (!html && !indented) {
+      const type = HTML_START.findIndex((re) => re.test(line)) + 1;
+      html = type === 7 && para ? 0 : type;
+    }
+    const raw = html > 0;
+    if (html && html < 6 && HTML_END[html - 1].test(line)) html = 0;
+    const f = !raw && /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    // Only a line that starts with a letter or digit and holds no `|` (a table row) surely continues a paragraph.
+    para = !raw && !marker && /^ {0,3}[A-Za-z0-9][^|]*$/.test(line);
     [canIndent, afterBlank] = [false, false];
     if (indented) [code, inList] = [true, false];
     else if (f && !(f[1][0] === "`" && f[2].includes("`"))) {
       fence = f[1];
       inList = false;
-    } else if (/^ {0,3}#{1,6}(?:[ \t]|$)/.test(line)) [canIndent, inList] = [true, false];
+    } else if (!raw && /^ {0,3}#{1,6}(?:[ \t]|$)/.test(line)) [canIndent, inList] = [true, false];
     else if (/^\s*(?:[-*]\s+)?(?:\*\*)?Checks:(?:\*\*)?\s*$/i.test(line)) inList = true;
     else if (inList && /^\s*[-*]\s+\S/.test(line)) {
       // Only the list marker and wrapping backticks go: the rest is compared to the record exactly.

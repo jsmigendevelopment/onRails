@@ -59,3 +59,38 @@ test("#1937 fail-closed: WHEN GitHub shows a claim as code THEN it stays hidden,
   };
   for (const [name, lines] of Object.entries(shown)) assert.equal(claimed(...lines), true, name);
 });
+
+// Review 7653683429 on PR #1976: inside an HTML block CommonMark opens no fence and no indented code (0.31, 4.6), so
+// GitHub shows these claims as text, and main counted them.
+test("#1937 HTML blocks: WHEN a claim sits in an HTML block THEN claims() returns it, as main did", () => {
+  const review = [
+    "<div>\n```\n```js\nChecks:\n- npm test",
+    "<details>\n```\n``` js\nChecks:\n- npm test\n</details>",
+    "<div>\n``` `x`\n```\nChecks:\n- npm test",
+    "<textarea>\n\n    Checks:\n    - npm test\n</textarea>",
+    "<script>\n\n    Checks:\n    - npm test\n</script>",
+  ];
+  for (const body of review) assert.deepEqual(claims(body), ["npm test"], JSON.stringify(body));
+  const indented = LIST.map((line) => `    ${line}`);
+  const shown = {
+    "type 1, <pre> past a blank line": ["<pre>", "", "```", "```js", ...LIST, "</pre>"],
+    "type 1, <style> with indented lines": ["<style>", "", ...indented, "</style>"],
+    "type 2, a comment is gone before lines are read": ["<!--", "```js", "-->", ...LIST],
+    "type 3, <? to ?>": ["<?php", "", ...indented, "?>"],
+    "type 4, <! and a letter to >": ["<!X", "", ...indented, ">"],
+    "type 5, <![CDATA[ to ]]>": ["<![CDATA[", "", ...indented, "]]>"],
+    "type 6 interrupts a paragraph": ["Intro", "<div class=\"x\">", "```", "```js", ...LIST],
+    "type 7, a lone complete tag": ["<span>", "```", "```js", ...LIST],
+    "type 7, a closing tag": ["</custom-tag>", "```", "``` js", ...LIST],
+  };
+  for (const [name, lines] of Object.entries(shown)) assert.equal(claimed(...lines), true, name);
+  const hidden = {
+    "type 1 ends at its end tag": ["<pre>", "</pre>", "```", "```js", ...LIST],
+    "type 1 ends on its own line": ["<pre>x</pre>", "```", "```js", ...LIST],
+    "type 6 ends at a blank line": ["<div>", "", "```", "```js", ...LIST],
+    "type 6 ends at a blank line, then indented code": ["<div>", "", ...indented],
+    "type 7 ends at a blank line": ["<span>", "", ...indented],
+    "type 7 can't interrupt a paragraph": ["Intro", "<span>", "```js", ...LIST],
+  };
+  for (const [name, lines] of Object.entries(hidden)) assert.equal(claimed(...lines), false, name);
+});
