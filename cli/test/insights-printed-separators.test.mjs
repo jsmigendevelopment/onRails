@@ -6,12 +6,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { safeEnv, tmp } from "./helpers.mjs";
+import { safeEnv, switchOffKit, tmp } from "./helpers.mjs";
 import { validate } from "../src/insights-record.mjs";
 import { recordProblem } from "../../.agents/skills/coordinate/scripts/insights-land.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const WRITER = join(REPO, ".agents/skills/coordinate/scripts/insights.mjs");
+const WRITER = join(switchOffKit(), ".agents/skills/coordinate/scripts/insights.mjs");
 const STARTED = "2026-11-27T14:20:00Z";
 const PRINTED = ["job", "model", "effort", "model_from"];
 // U+0085 next line, U+2028 line separator, U+2029 paragraph separator.
