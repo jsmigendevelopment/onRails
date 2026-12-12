@@ -22,6 +22,7 @@ import { constants } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gh } from "./agent-files.mjs";
+import { hideComments } from "./html-comments.mjs";
 import { merge } from "./insights-carry.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
 import { git } from "./pr-size-trust.mjs";
@@ -124,9 +125,10 @@ function run(argv) {
 }
 
 /** The `Checks:` commands of a pull request body: `-` or `*` items right under a `Checks:` line, to the first other line.
- * HTML comments and fenced code are dropped first: the reader never sees a claim made there. */
+ * HTML comments and fenced code are dropped first: the reader never sees a claim made there. A `<!--` that is surely
+ * code doesn't start a comment (#1928); any other hides to the next `-->` or the end. */
 export function claims(body) {
-  const lines = body.replace(/<!--[\s\S]*?(?:-->|$)/g, "").split(/\r?\n/);
+  const lines = hideComments(body, "").split(/\r?\n/);
   const found = [];
   let fence = null;
   let inList = false;
