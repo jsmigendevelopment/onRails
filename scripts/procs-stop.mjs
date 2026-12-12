@@ -182,7 +182,13 @@ export function classify(words, depth = 0, own = {}) {
   const tool = base(words[0]), rest = words.slice(1), kit = own.kit ?? NOT_KIT;
   if (["bash", "sh", "zsh", "dash", "ksh"].includes(tool) && depth < 3) {
     const c = rest.findIndex((w) => /^-[a-z]*c$/.test(w));
-    if (c >= 0 && rest[c + 1] !== undefined) return worst(commands(rest[c + 1], depth + 1, kit).map((s) => (s.timeout ? { kind: "short" } : s.found)));
+    if (c >= 0 && rest[c + 1] !== undefined) {
+      // The reader reads text as bash does. Any other shell splits some text otherwise (dash, the machine's sh, reads `&>` as `&` then
+      // `>`), so the node --run scan reads its every word past (code review 7660395837). So it does where the word that holds the text
+      // is one the scan reads past (targets): the reader may have read that word itself otherwise than the outer shell.
+      const foreign = tool !== "bash" || own.targets?.has(rest.length - c - 1) === true;
+      return worst(commands(rest[c + 1], depth + 1, kit, foreign).map((s) => (s.timeout ? { kind: "short" } : s.found)));
+    }
   }
   if (tool === "node" && ownProcs(rest, kit, own.relative)) return { kind: "short", name: "procs" };
   const runs = tool === "node" ? nodeRun(rest, own.targets) : [];
@@ -347,9 +353,17 @@ const worst = (all) => all.reduce((a, b) => (RANK[b.kind] > RANK[a.kind] ? b : a
  * A command a wrapper or a reserved word was stripped from (commandWords: masked) is never "short": `sudo make &` and the `done` or `fi`
  * that ends a loop with a trailing `&` leave a tool that ends by itself, or nothing, but the whole may not. Main judged them unknown, so
  * they stay unknown, and argv is the command as it stood at the first stripped word (#843, review of PR 850).
+ * foreign: a shell other than bash runs text, so the node --run scan reads every word past (#1961).
  */
-export function commands(text, depth = 0, kit = NOT_KIT) {
-  const parts = segments(text).map(({ words, op, heredoc, unsure }) => ({ raw: words, op, heredoc, ...commandWords(words, unsure) }));
+export function commands(text, depth = 0, kit = NOT_KIT, foreign = false) {
+  // Where bash may read a segment otherwise than the reader (unsure), it may also end a command there, or skip or keep other lines,
+  // and run the words after it as another command (`node --no-warnings x '<'&node --run dev`). So from that segment on, the node --run
+  // scan reads every word past from the segment's first, as it does for text another shell runs (#1961).
+  let doubt = foreign;
+  const parts = segments(text).map(({ words, op, heredoc, unsure }) => {
+    doubt ||= unsure !== undefined;
+    return { raw: words, op, heredoc, ...commandWords(words, doubt ? 0 : Infinity) };
+  });
   const from = unreadFrom(text, parts);
   let exported = null;
   return parts.map(({ raw, op, words: rest, timeout, assign, masked, targets }, i) => {

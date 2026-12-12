@@ -76,3 +76,44 @@ test("#1961 threat 2: where bash may split the words otherwise than the reader (
   blocksEverywhere(["x='-r ./x.cjs'; node --no-warnings ${x:- --no-warnings app.js} --run dev", "no=5; node --title $[ --no-warnings +x] --run dev",
     "env -S \"node --title 'x\\\\' --no-warnings app.js\\\\''\\\\' --run dev\"", "env -S 'node --title x;--no-warnings;app.js --run dev'"], [(c) => c]);
 });
+
+// Security blocker round 4 (code review 7660395837, pr-security 7660590471). Bash ends the command at an unquoted `&` after a quoted
+// or escaped `<` or `>`, though the reader keeps the `&` in the word: `node --no-warnings x'>'&node --run dev` runs `node --no-warnings
+// x>` in the background, then `node --run dev`. So does a quoted `<` or `>` word of its own (`x '<'&node`), which this round's self-attack
+// found. Each of the review's ten shapes and the three spaced ones, after each no-value flag, before each second command.
+const AMP_QUOTED = ["x'>'", "x\\>", "x\">\"", "'x>'", "\"x>\"", "x'<'", "x\\<", "app.js'>'", "x'2>'", "y'<<'", "x '<'", "x \\>", "x \">\""];
+const AMP_SECOND = ["node --run dev", "node --run=dev", "node --no-warnings --run dev", "node -r ./x.cjs --run dev"];
+
+test("#1961 threat 2: an `&` after a quoted or escaped `<` or `>` ends the command (`node --no-warnings x'>'&node --run dev` stays blocked)", () => {
+  blocksEverywhere(NO_VALUE_FLAGS.flatMap((f) => AMP_QUOTED.flatMap((q) => AMP_SECOND.map((s) => `node ${f} ${q}&${s}`))));
+});
+
+// GNU env -S splits its value at a vertical tab and a form feed too, which the reader doesn't: env gives node `--no-warnings --run
+// dev` for `env -S 'node --no-warnings <VT> --run dev'`. Every split word of a value with any character outside a plain set is read
+// past. npx runs `env` as a package's bin, which main judges unknown too, so it is left out of the wrappers here.
+const ENV_WRAPPERS = WRAPPERS.filter((wrap) => !wrap("env").startsWith("npx"));
+const envValues = (f, s) => [`node ${f} ${s} --run dev`, `node ${f} ${s}--run dev`, `node ${f}${s}--run dev`, `node ${f} ${s}-r --no-warnings --run dev`,
+  `node ${f} ${s}--title -x --run dev`, `node ${f} x${s}-r --no-warnings --run dev`, ...VALUE_FILES.map(([flag, file]) => `node ${f} ${s} ${flag} ${file} --run dev`)];
+
+test("#1961 threat 2: env -S's vertical tab or form feed never hides a word (`env -S 'node --no-warnings \\v --run dev'` stays blocked)", () => {
+  const values = NO_VALUE_FLAGS.flatMap((f) => ["\v", "\f"].flatMap((s) => envValues(f, s)));
+  blocksEverywhere(values.flatMap((v) => [`env -S '${v}'`, `env -S "${v}"`, `env -S'${v}'`, `env -u FOO -S '${v}'`, `env --split-string='${v}'`]), ENV_WRAPPERS);
+  blocksEverywhere(NO_VALUE_FLAGS.flatMap((f) => ["\v", "\f"].map((s) => `env -S 'node ${f} ${s}-r --no-warnings' --run dev`)), ENV_WRAPPERS);
+});
+
+// dash, the machine's sh, reads `&>` as `&` then `>`: `sh -c 'node --no-warnings &>y node --run dev'` runs `node --no-warnings` in the
+// background, then `node --run dev`. The reader reads text the way bash does, so under any other shell the scan reads every word past.
+test("#1961 threat 2: under a shell other than bash, `&>` never hides a command (`sh -c 'node --no-warnings &>y node --run dev'` stays blocked)", () => {
+  const inner = (f) => [`node ${f} &>y node --run dev`, `node ${f} &>>y node --run dev`, `node ${f} &> y node --run dev`, `node ${f} &>y node -r ./x.cjs --run dev`];
+  blocksEverywhere(NO_VALUE_FLAGS.flatMap((f) => ["sh", "dash", "ksh", "zsh"].flatMap((sh) => inner(f).map((c) => `${sh} -c '${c}'`))));
+  // bash reads `&>` as a redirect, so the file after it is still the file node runs.
+  for (const command of ["node --no-warnings &>y app.js --run dev", "bash -c 'node --no-warnings &>y app.js --run dev'"]) assert.equal(verdict(command), null, command);
+});
+
+// Where bash may read a segment otherwise than the reader, it may end the command after the file the scan stops at, or skip other
+// lines, and run `node --run dev` as another command: a backslash before a CRLF after a redirect, `$'\''` in a redirect's target, and a
+// here-doc end marker holding `>`. From such a segment on, the scan reads every word past. This round's self-attack found these.
+test("#1961 threat 2: a segment the reader isn't sure of never hides a later command (`node --no-warnings x 2>\\<CRLF>node --run dev` stays blocked)", () => {
+  blocksEverywhere(NO_VALUE_FLAGS.flatMap((f) => [`node ${f} x 2>\\\r\nnode --run dev`, `node ${f} x 2>$'\\'' & node --run dev ; : \\' --run dev`,
+    `node ${f} x <<y>z --run dev\ny\nnode --run dev`, `node ${f} x '<'&node --run dev`]));
+});

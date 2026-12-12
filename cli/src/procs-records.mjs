@@ -190,8 +190,8 @@ export function segments(text) {
     } else {
       // `pnpm dev>log` is two words. A digit before the operator is its file descriptor (`2>`), so it stays.
       if ((c === ">" || c === "<") && has && !(size && digits) && !(size && "<>&".includes(lead))) push();
-      // Bash reads escapes in `$'...'` that the reader doesn't, and `\'` doesn't end it.
-      if (c === "$" && text[i + 1] === "'") unsure ??= words.length;
+      // Bash reads escapes in `$'...'` that the reader doesn't (`\'` doesn't end it), and ends the command at an `&` after a quoted `<` or `>`.
+      if ((c === "$" && text[i + 1] === "'") || (c === "&" && !bare && (last === "<" || last === ">"))) unsure ??= words.length;
       if (c === "`") tick = !tick; else if ("{[".includes(c) && (depth || (last === "$" && bare))) depth++; else if ("}]".includes(c) && depth) depth--;
       add(c);
     }
@@ -291,6 +291,10 @@ const seconds = (t) => parseFloat(t) * ({ s: 1, m: 60, h: 3600 }[t.slice(-1)] ??
 // env's flags that take a value (#1850): GNU -u -C -S -a, BSD -P -L -U, and the long ones, which getopt also takes abbreviated.
 const ENV_SHORT = "uCSaPLU";
 const ENV_LONG = { unset: "u", chdir: "C", "split-string": "S", argv0: "a" };
+// An -S value the reader splits exactly as env does: only ASCII letters, digits, spaces, tabs and `_@%+=:,./~-`. env also splits at a
+// CR, a newline, a vertical tab and a form feed, and reads quotes, backslashes, `$` and `#` its own way, so any other character fails
+// closed (code review 7660395837, pr-security 7660590471).
+const ENV_PLAIN = /^[A-Za-z0-9_@%+=:,./~ \t-]*$/;
 
 // One env flag: { letter, value } for a flag that takes a value, the value set when it is joined to the flag; null for one that doesn't.
 function envFlag(word) {
@@ -319,12 +323,13 @@ function envWords(all, at, assign, targets) {
     let value = flag.value;
     if (value === undefined) { value = all[at++]; misread = true; }
     if (flag.letter === "S" && value !== undefined) {
-      // In -S's value, `\_` separates words too. env reads quotes, backslashes and `$` its own way, and a shell operator as part of
-      // a word, so where the value holds one, every split word is read past (#1961).
-      const text = value.replace(/\\_/g, " "), split = segments(text).flatMap((s) => s.words), after = all.length - at;
+      // In -S's value, `\_`, a vertical tab and a form feed separate words too. The reader splits it as env does only where it is plain
+      // (ENV_PLAIN) and the shell's word that holds it isn't one the scan reads past, so elsewhere every split word is read past (#1961).
+      const text = value.replace(/\\_/g, " "), split = segments(text.replace(/[\v\f]/g, " ")).flatMap((s) => s.words), after = all.length - at;
+      const plain = ENV_PLAIN.test(text) && !targets.has(after + 1);
       // A place before at is a word the command is past, and the split words would move its count onto another word.
       for (const t of targets) if (t > after) targets.delete(t);
-      all = [...all.slice(0, at), ...dropRedirects(split, targets, after, /['"\\$`;&|()<>\r\n]/.test(text) ? 0 : Infinity), ...all.slice(at)];
+      all = [...all.slice(0, at), ...dropRedirects(split, targets, after, plain ? Infinity : 0), ...all.slice(at)];
       misread = true;
     }
   }
