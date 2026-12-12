@@ -5,8 +5,9 @@
 //   3. it names a folder that holds a changed file, as one quoted string (".agents/skills", "../../.agents/skills/"),
 //      as quoted parts in a row (".agents", "skills"), or from its own folder ("fixtures" in cli/test); or it names
 //      the repo root ("../../"), lists a folder (readdirSync, git ls-files), and the changed file sits directly in it.
-// A test's text is its own plus that of the helpers it imports from the test folders, so full-branch-scan, which
-// reads .agents/skills through full-branch-scan.mjs, counts. A search by file name alone missed it (#1916).
+// Rule 3 also reads the helpers a test imports from the test folders, so full-branch-scan, which reads .agents/skills
+// through full-branch-scan.mjs, counts: a search by file name missed it (#1916). Rule 2 reads the test alone, as
+// helpers.mjs names files for every test that imports it.
 // It prints a test too many rather than miss one. --run then runs them the way each folder's suite does.
 import { realpathSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -43,8 +44,8 @@ function folderPatterns(folder, from) {
 function matcher(changed) {
   const name = new RegExp(`(?<![\\w.-])${escape(posix.basename(changed))}(?![\\w-])`);
   const cache = new Map();
-  return (file, text) => {
-    if (name.test(text)) return true;
+  return (file, text, own) => {
+    if (own && name.test(text)) return true;
     if (!changed.includes("/")) return ROOT_LITERAL.test(text) && LISTS.test(text);
     const from = posix.dirname(file);
     if (!cache.has(from)) cache.set(from, new RegExp(folders(changed).flatMap((f) => folderPatterns(f, from)).join("|")));
@@ -69,7 +70,7 @@ export function related({ changed, files, read }) {
   const known = new Set(files.filter((f) => /\.m?js$/.test(f)));
   const checks = changed.map(matcher);
   const tests = files.filter((f) => TEST_DIRS.some((dir) => f.startsWith(`${dir}/`)) && f.endsWith(".test.mjs"));
-  const hit = (test) => changed.includes(test) || withHelpers(test, known, read).some(([file, text]) => checks.some((check) => check(file, text)));
+  const hit = (test) => changed.includes(test) || withHelpers(test, known, read).some(([file, text]) => checks.some((check) => check(file, text, file === test)));
   return tests.filter(hit).sort();
 }
 

@@ -86,6 +86,9 @@ test("AC-1920-3: WHEN a diff changes a file no test names or scans THEN the outp
     "evals/test/by-name.test.mjs": `const name = "util.mjs";\n${PASS}`,
     // Holds the name only inside a longer one, and reads the repo root: neither covers misc/lonely.txt.
     "cli/test/near-miss.test.mjs": `const f = "notlonely.txt";\nconst root = new URL("../../", import.meta.url);\n${PASS}`,
+    // A shared helper that names a file, as helpers.mjs names manifest.json: only a folder it names counts.
+    "cli/test/names-helper.mjs": 'export const fake = "misc/lonely.txt";\n',
+    "cli/test/uses-helper.test.mjs": `import { fake } from "./names-helper.mjs";\n${PASS}`,
   };
   const change = { "cli/test/changed.test.mjs": `${PASS}// more\n`, "lib/named.mjs": "export const a = 2;\n", "src/util.mjs": "export const b = 2;\n", "misc/lonely.txt": "still alone\n" };
   const out = run(repo(base, change), "--base", "main");
