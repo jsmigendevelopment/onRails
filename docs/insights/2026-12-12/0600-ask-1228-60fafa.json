@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "ask",
+  "at": "2026-12-12T06:00:09.047Z",
+  "issue": 1228,
+  "pr": null,
+  "sha": null,
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "rule": "missing",
+  "level": "blocker",
+  "full_should_prevent": true,
+  "model_from": "profile-forbids-model-names",
+  "title": "onRails coordinator: no issue text can be proved here, nothing can be claimed"
+}

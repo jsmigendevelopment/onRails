@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-12-10T17:51:18.539Z",
+  "issue": null,
+  "pr": 1821,
+  "sha": "46f2e1656a0c2fa6e42577a2be331282ec7674b5",
+  "job": "review-code",
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "outcome": "pass",
+  "started": "2026-12-10T17:49:03Z",
+  "model_from": "reviewer brief: no model named in comments"
+}

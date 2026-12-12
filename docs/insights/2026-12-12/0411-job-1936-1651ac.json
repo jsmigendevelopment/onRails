@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-12-12T04:11:33.467Z",
+  "issue": null,
+  "pr": 1936,
+  "sha": "313352ff1fa9ca8b286f3fc85f4df25725cb541d",
+  "job": "review-security",
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "outcome": "pass",
+  "model_from": "brief-forbids-pushing-a-model-name",
+  "started": "2026-12-12T04:03:35Z"
+}
