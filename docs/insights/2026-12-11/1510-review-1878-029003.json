@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-11T15:10:38.873Z",
+  "issue": null,
+  "pr": 1878,
+  "sha": "797e111cb0b1b2e12f4722c3c63390461eb7938f",
+  "job": null,
+  "tool": "claude",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 0,
+  "model_from": "brief: no model identifiers in posts"
+}

@@ -1,0 +1,37 @@
+{
+  "v": 1,
+  "kind": "check",
+  "at": "2026-12-10T11:57:10.499Z",
+  "issue": null,
+  "pr": 1766,
+  "sha": "43bfe0ecf0ba8f8b8200ec5fc0f58ebdd0809647",
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "commands": [
+    {
+      "name": "node .agents/skills/coordinate/scripts/evidence.mjs verify 1766 --repo jsmigendevelopment/onRails --sha 43bfe0ecf0ba8f8b8200ec5fc0f58ebdd0809647",
+      "result": "pass",
+      "seconds": 4
+    },
+    {
+      "name": "node scripts/sync-skills.mjs --check",
+      "result": "pass",
+      "seconds": 0.1
+    },
+    {
+      "name": "node cli/scripts/bundle.mjs --check",
+      "result": "pass",
+      "seconds": 0.1
+    },
+    {
+      "name": "node --test cli/test/body-record-hint.test.mjs cli/test/suspicious-code.test.mjs cli/test/suspicious-shell-rules.test.mjs",
+      "result": "pass",
+      "seconds": 151
+    }
+  ],
+  "state": "success",
+  "failed_step": null,
+  "flaky_rerun": false
+}

@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-10T23:43:02.588Z",
+  "issue": null,
+  "pr": 1836,
+  "sha": "c0355051a5bbf75b1b653a777c393689999aeef8",
+  "job": null,
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 4,
+  "categories": [
+    "bugs",
+    "code-rules"
+  ],
+  "model_from": "the brief says never name a model in a comment"
+}

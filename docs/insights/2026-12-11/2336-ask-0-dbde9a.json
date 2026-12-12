@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "ask",
+  "at": "2026-12-11T23:36:56.635Z",
+  "issue": null,
+  "pr": null,
+  "sha": null,
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "rule": "missing",
+  "level": "decision",
+  "full_should_prevent": true,
+  "model_from": "notify.mjs is not told the model",
+  "title": "onRails #1898: two Allows lines for .codex/config.toml need Jay"
+}
