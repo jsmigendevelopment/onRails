@@ -1,7 +1,8 @@
 // #1990: claims() moved from evidence.mjs into evidence-claims.mjs with no change in behaviour. The #1937 differential
 // and fence tests run here a second time, unedited, with their import of evidence.mjs pointed at a recorder: every body
 // they read goes to the live claims() and to main's (fixtures/evidence-claims-main.mjs, main's reader at 18ed5664),
-// and each result must be the same. A change to any rule of the moved reader shows up as a body that differs.
+// and each result must be the same. That proves the two readers agree on the suites' fixed set of bodies (AC-1990-2),
+// not on every body: a change to a rule that no body in the set reaches passes here (#2001).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
@@ -26,10 +27,17 @@ registerHooks({
 await import("./evidence-differential.test.mjs");
 await import("./evidence-fences.test.mjs");
 
-// Runs after the two suites' tests, which this file registered first.
+// 3,000 differential bodies and 199 fence test bodies at 18ed5664.
+const BODIES = 3000 + 199;
+
+// These run after the two suites' tests, which this file registered first. The suites' own tests pass or fail this
+// file; evidence.test.mjs, evidence-comments and evidence-wiring run in their own files.
+test("AC-1990-1: WHEN this file runs the differential and #1937's fence tests as they stand THEN they read at least 3,199 bodies (3,000 and 199) through evidence.mjs's claims()", () => {
+  assert.ok(seen.length >= BODIES, `the suites read their bodies through evidence.mjs's claims() (${seen.length})`);
+});
+
 test("AC-1990-2: WHEN main's claims() and the new file's read the differential's and #1937's fence tests' bodies THEN every result is the same", () => {
-  // 3,000 differential bodies and 199 fence test bodies at 18ed5664.
-  assert.ok(seen.length >= 3000 + 199, `the suites read their bodies through the recorder (${seen.length})`);
+  assert.ok(seen.length >= BODIES, `the suites read their bodies through the recorder (${seen.length})`);
   assert.deepEqual(differ.map((body) => JSON.stringify(body)), [], "bodies where evidence.mjs's claims() differs from main's");
   const off = seen.filter((body) => JSON.stringify(split.claims(body)) !== JSON.stringify(main(body)));
   assert.deepEqual(off.map((body) => JSON.stringify(body)), [], "bodies where evidence-claims.mjs's claims() differs from main's");
