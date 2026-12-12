@@ -105,19 +105,25 @@ export function age(ms) {
 // finds them, so the classifier in procs-stop.mjs never mistakes an argument for a command.
 /**
  * The shell words of text, as { words, op } segments: op is what ended the segment ("&" means it was backgrounded). A segment that
- * opens a heredoc also has heredoc: true.
+ * opens a heredoc also has heredoc: true, and one bash may split otherwise than this reader has unsure: the index of the first
+ * word where it may (#1961).
  */
 export function segments(text) {
   const out = [];
   // What the word being read needs, kept as it grows: reading it back with a regex on `cur` would flatten the string
   // each time, and one long word (`x<<x<<x<<...`) would take quadratic time (#844): lead is its first character, digits
-  // whether it is all digits so far (a file descriptor such as the 2 of `2>`), last its last character.
+  // whether it is all digits so far (a file descriptor such as the 2 of `2>`), last its last character (bare: not quoted),
+  // literal where its first quoted or escaped character sits, depth how many unquoted `${` or `$[` it left open, and tick
+  // whether it holds an odd number of unquoted backticks.
   let words = [], cur = "", size = 0, lead = "", digits = true, last = "", has = false, heredocs = [], waiting = null, here = false;
-  const add = (s) => {
+  let unsure, bare = false, literal = -1, depth = 0, tick = false;
+  const add = (s, quoted = false) => {
+    if (quoted && literal < 0) literal = size;
     if (s) {
       if (!size) lead = s[0];
       digits = digits && /^\d*$/.test(s);
       last = s[s.length - 1];
+      bare = !quoted;
       size += s.length;
       cur += s;
     }
@@ -126,34 +132,46 @@ export function segments(text) {
   // A word that opens a heredoc (`<<EOF`, `<<-EOF`, or `<<` then the marker) is never an argument.
   const push = () => {
     if (!has) return;
-    const word = cur, open = /^\d*<<(-?)(.*)$/s.exec(word);
+    const word = cur, open = /^\d*<<(-?)(.*)$/s.exec(word), opener = open && !word.includes("<<<");
+    // Bash reads a quoted or escaped character in an operator (`'>'`, `2<'<'`, `<<'-'`) as a plain word's, takes an empty quoted
+    // target with it (`<<''`), and an expansion or a backtick left open goes on into the next word: past here, bash may split the
+    // words otherwise (pr-security 7658231908). So it may where a here-doc opener's joined end marker holds another operator
+    // (`<<x> y`), which bash reads as a second redirect (code review 7658151512).
+    const op = literal < 0 ? 0 : OPERATOR.exec(word)?.[0].length ?? 0;
+    if (depth || tick || (op && (literal < op || literal === word.length)) || (opener && /[<>]/.test(open[2]))) unsure ??= words.length;
     cur = "";
-    [size, lead, digits, last, has] = [0, "", true, "", false];
-    if (waiting) { heredocs.push({ mark: word, strip: waiting.strip }); waiting = null; } else if (open && !word.includes("<<<")) {
+    [size, lead, digits, last, has, literal, depth, tick] = [0, "", true, "", false, -1, 0, false];
+    if (waiting) { heredocs.push({ mark: word, strip: waiting.strip }); waiting = null; } else if (opener) {
       here = true;
       if (open[2]) heredocs.push({ mark: open[2], strip: open[1] === "-" }); else waiting = { strip: open[1] === "-" };
     } else words.push(word);
   };
   const end = (op) => {
     push();
-    out.push(here ? { words, op, heredoc: true } : { words, op });
-    [words, here] = [[], false];
+    out.push({ words, op, ...(here && { heredoc: true }), ...(unsure !== undefined && { unsure }) });
+    [words, here, unsure] = [[], false, undefined];
   };
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (c === "\\") {
-      // A backslash before a newline joins the two lines (#843), so `pnpm \` then `dev` is `pnpm dev`.
-      if (text[i + 1] === "\n") i++; else if (text[i + 1] === "\r" && text[i + 2] === "\n") i += 2; else add(text[++i]);
+      // A backslash before a newline joins the two lines (#843), so `pnpm \` then `dev` is `pnpm dev`. Before a CR, bash
+      // keeps the CR and the newline ends the command.
+      if (text[i + 1] === "\n") i++; else if (text[i + 1] === "\r" && text[i + 2] === "\n") { unsure ??= words.length; i += 2; } else add(text[++i], true);
     } else if (c === "'") {
       const j = text.indexOf("'", i + 1), stop = j < 0 ? text.length : j;
-      add(text.slice(i + 1, stop));
+      add(text.slice(i + 1, stop), true);
       i = stop;
     } else if (c === '"') {
       let part = "";
       for (i++; i < text.length && text[i] !== '"'; i++) {
-        if (text[i] === "\\" && text[i + 1] === "\n") i++; else part += text[i] === "\\" && '"\\$`'.includes(text[i + 1] ?? "") ? text[++i] : text[i];
+        if (text[i] === "\\" && text[i + 1] === "\n") i++; else if (text[i] === "\\" && '"\\$`'.includes(text[i + 1] ?? "")) part += text[++i];
+        else {
+          // Bash reads quotes again inside `$(...)`, `${...}`, `$[...]` and backticks, where the reader ends at the next `"`.
+          if (text[i] === "`" || (text[i] === "$" && "({[".includes(text[i + 1] ?? ""))) unsure ??= words.length;
+          part += text[i];
+        }
       }
-      add(part);
+      add(part, true);
     } else if (c === "#" && !has) { while (i + 1 < text.length && text[i + 1] !== "\n") i++; } else if ("\n;()".includes(c)) {
       end(c);
       if (c === "\n" && heredocs.length) { i = skipHeredocs(text, i + 1, heredocs) - 1; heredocs = []; }
@@ -165,10 +183,16 @@ export function segments(text) {
       const op = text[i + 1] === "&" ? "&&" : "&";
       i += op.length - 1;
       end(op);
-    } else if (c === " " || c === "\t" || c === "\r") push();
-    else {
+    } else if (c === " " || c === "\t" || c === "\r") {
+      // To bash a CR is part of a word, which joins the words on each side of it.
+      if (c === "\r") unsure ??= words.length;
+      push();
+    } else {
       // `pnpm dev>log` is two words. A digit before the operator is its file descriptor (`2>`), so it stays.
       if ((c === ">" || c === "<") && has && !(size && digits) && !(size && "<>&".includes(lead))) push();
+      // Bash reads escapes in `$'...'` that the reader doesn't, and `\'` doesn't end it.
+      if (c === "$" && text[i + 1] === "'") unsure ??= words.length;
+      if (c === "`") tick = !tick; else if ("{[".includes(c) && (depth || (last === "$" && bare))) depth++; else if ("}]".includes(c) && depth) depth--;
       add(c);
     }
   }
@@ -190,6 +214,8 @@ function skipHeredocs(text, from, heredocs) {
 }
 
 const REDIRECT = /^(?:\d+|&)?(?:>>?|<)(.*)$/s;
+// The whole operator a redirect word starts with, its file descriptor included.
+const OPERATOR = /^(?:\d+|&)?(?:<<<|<<-?|<>|[<>]&|>>|>\||[<>])/;
 // A whole `<<<`, `<>`, `<&` or `>&` word: bash takes the next word as its target, though REDIRECT reads more after the `<` or `>`.
 const SPACED = /^(?:\d+|&)?(?:<<<|<>|<&|>&)$/;
 // What the reader leaves of `3<>`, `2>>` or `3<<-` after it splits off the fd's `3<` or `2>`: the rest of the operator, not its target.
@@ -201,9 +227,9 @@ const CLOSE_REST = /^\d*[<>]&-./s;
 // main's words, and every other part of the guard reads them. Those of them the node --run scan must read past (readPast) go in
 // targets (#1961). Each place is counted from the end of the words (after: how many words follow these), which taking wrappers,
 // flags or the command off the front leaves as it was. By place, not by text: a real word with a target's spelling is still one node
-// gets (pr-security 7653849260).
-function dropRedirects(words, targets, after = 0) {
-  const kept = [], past = readPast(words);
+// gets (pr-security 7653849260). unsure is where bash may split the words otherwise (segments).
+function dropRedirects(words, targets, after = 0, unsure = Infinity) {
+  const kept = [], past = readPast(words, unsure);
   for (let i = 0; i < words.length; i++) {
     const m = REDIRECT.exec(words[i]);
     if (!m) kept.push(i);
@@ -220,7 +246,9 @@ function dropRedirects(words, targets, after = 0) {
 // - Some words node gets are missing from main's words: a CLOSE_REST's rest, and the word a bare fd input (`0<`) takes, which,
 //   after an fd here-string (`0<<< x y`), is y (#1968). Either may be a flag that takes the next word, or `--run` itself, so the
 //   scan reads past every word after it (fail-closed).
-function readPast(words) {
+// - Where the reader can't be sure how bash splits a word, it reads past every word from there the same way: from unsure, and after
+//   a word that holds a second operator (`<x> y`, `>x>&--r`), which bash reads as two redirects (code review 7658151512).
+function readPast(words, unsure) {
   const past = new Set();
   let hidden = false;
   // words[j] is the target unless it is a redirect itself. Returns whether it is the target.
@@ -230,6 +258,7 @@ function readPast(words) {
     return true;
   };
   for (let i = 0; i < words.length; i++) {
+    hidden ||= i >= unsure;
     const m = REDIRECT.exec(words[i]);
     if (!m) {
       if (hidden) past.add(i);
@@ -241,7 +270,7 @@ function readPast(words) {
         if (/^\d+<$/.test(words[i])) hidden = true;
         i++;
       }
-    } else if (CLOSE_REST.test(words[i])) hidden = true;
+    } else if (CLOSE_REST.test(words[i]) || /[<>]/.test(words[i].slice(OPERATOR.exec(words[i])[0].length))) hidden = true;
   }
   return past;
 }
@@ -290,11 +319,12 @@ function envWords(all, at, assign, targets) {
     let value = flag.value;
     if (value === undefined) { value = all[at++]; misread = true; }
     if (flag.letter === "S" && value !== undefined) {
-      // In -S's value, `\_` separates words too.
-      const split = segments(value.replace(/\\_/g, " ")).flatMap((s) => s.words), after = all.length - at;
+      // In -S's value, `\_` separates words too. env reads quotes, backslashes and `$` its own way, and a shell operator as part of
+      // a word, so where the value holds one, every split word is read past (#1961).
+      const text = value.replace(/\\_/g, " "), split = segments(text).flatMap((s) => s.words), after = all.length - at;
       // A place before at is a word the command is past, and the split words would move its count onto another word.
       for (const t of targets) if (t > after) targets.delete(t);
-      all = [...all.slice(0, at), ...dropRedirects(split, targets, after), ...all.slice(at)];
+      all = [...all.slice(0, at), ...dropRedirects(split, targets, after, /['"\\$`;&|()<>\r\n]/.test(text) ? 0 : Infinity), ...all.slice(at)];
       misread = true;
     }
   }
@@ -310,10 +340,11 @@ function envWords(all, at, assign, targets) {
  * wrappers it strips: it walks the words by index, so a long run of them costs a straight pass (#843). targets holds the place of each
  * word that stayed though bash takes it as a redirect's target (`<<< x`, `>& 2`), or that a closed fd's rest may take as its value
  * (`>&--r app.js`), counted from the end of words (1 is the last): the words are main's, and only the node --run scan reads it.
+ * unsure is the segment's (segments): from that word on, every word goes in targets.
  */
-export function commandWords(raw) {
+export function commandWords(raw, unsure = Infinity) {
   const assign = [], targets = new Set();
-  let all = dropRedirects(raw, targets), at = 0, timeout = false, masked = null;
+  let all = dropRedirects(raw, targets, 0, unsure), at = 0, timeout = false, masked = null;
   const skipFlags = (takesValue) => { while (isFlag(all[at])) { const x = all[at++]; if (takesValue?.test(x)) at++; } };
   const mask = () => { masked ??= { argv: all.slice(at), assign: assign.slice() }; };
   while (at < all.length) {

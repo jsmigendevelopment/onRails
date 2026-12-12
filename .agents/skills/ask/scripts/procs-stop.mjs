@@ -349,7 +349,7 @@ const worst = (all) => all.reduce((a, b) => (RANK[b.kind] > RANK[a.kind] ? b : a
  * they stay unknown, and argv is the command as it stood at the first stripped word (#843, review of PR 850).
  */
 export function commands(text, depth = 0, kit = NOT_KIT) {
-  const parts = segments(text).map(({ words, op, heredoc }) => ({ raw: words, op, heredoc, ...commandWords(words) }));
+  const parts = segments(text).map(({ words, op, heredoc, unsure }) => ({ raw: words, op, heredoc, ...commandWords(words, unsure) }));
   const from = unreadFrom(text, parts);
   let exported = null;
   return parts.map(({ raw, op, words: rest, timeout, assign, masked, targets }, i) => {
