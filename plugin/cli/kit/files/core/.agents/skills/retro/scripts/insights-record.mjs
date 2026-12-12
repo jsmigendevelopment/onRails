@@ -3,7 +3,7 @@
 // and to cli/src, because skill scripts can't import each other. Plain Node 22, no dependencies.
 // Format and kinds: .agents/skills/coordinate/references/insights.md.
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 export const VERSION = 1;
@@ -97,25 +97,40 @@ const HEADER = /^\s*(\[\[?)\s*(.*?)\s*\]\]?\s*(?:#.*)?$/;
 // The switch's key in [insights], bare or quoted, and its one readable value.
 const MODEL_KEY = /^\s*(["']?)model\1\s*=\s*(.*?)\s*$/;
 const SWITCH_VALUE = /^"unknown"\s*(?:#.*)?$/;
-// A string, so prose that names insights or model sets nothing; a quoted insights or model key keeps its word.
+// A string, so prose that names insights or model sets nothing; a quoted insights or model key keeps its word. A key
+// spelled with escapes (["insights"]) is one a reader would miss, so a key part refuses it.
 const STRING = /"(?:[^"\\]|\\.)*"|'[^']*'/g;
-const unquote = (text) => text.replace(STRING, (s) => (/^["'](?:insights|model)["']$/.test(s) ? s.slice(1, -1) : '""'));
-const tableName = (name) => unquote(name).split(".").map((part) => part.trim()).join(".");
+const ESCAPES = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r", '"': '"', "\\": "\\" };
+const escaped = (_, u, big, c) => (u || big ? String.fromCodePoint(Number.parseInt(u || big, 16) || 0xfffd) : (ESCAPES[c] ?? c));
+const stringText = (s) => (s[0] === "'" ? s.slice(1, -1) : s.slice(1, -1).replace(/\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|(.))/g, escaped));
+const unreadable = () => new Error(`docs/profile.toml sets [insights] model in a form this can't read: write it as ${MODEL_SWITCH}`);
+const unquote = (source, key = false) => source.replace(STRING, (s) => {
+  const word = stringText(s);
+  if (!/^(?:insights|model)$/.test(word)) return '""';
+  if (key && s[0] === '"' && s.includes("\\")) throw unreadable();
+  return word;
+});
+const keyParts = (name) => unquote(name, true).split(".").map((part) => part.trim());
+// The key of a `key = value` line, strings and dots included.
+const KEY = /^\s*(?:(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s=.]+)\s*\.?\s*)+(?==)/;
+// `model` as a whole word, not model-name.
+const MODEL_WORD = /(?<![\w-])model(?![\w-])/;
 
 /**
- * Whether docs/profile.toml's text turns MODEL_SWITCH on. Throws when it sets an insights model any other way (another
- * value, a dotted key, an inline table, an [insights.model] table): that fails closed rather than reading as off.
+ * Whether docs/profile.toml's text turns MODEL_SWITCH on. Throws when it might set an insights model any other way
+ * (another value, a dotted key, an inline table, an [insights.model] table, [[insights]]): that fails closed rather than
+ * reading as off. Other keys of [insights], such as model-name, are none of its business.
  */
 export function forbidsModelNames(profile) {
-  const unreadable = () => new Error(`docs/profile.toml sets [insights] model in a form this can't read: write it as ${MODEL_SWITCH}`);
   let table = "";
   let on = false;
   for (const line of profile.split(/\r?\n/)) {
     if (/^\s*(?:#|$)/.test(line)) continue;
     const header = HEADER.exec(line);
     if (header) {
-      table = header[1] === "[" ? tableName(header[2]) : null;
-      if (/\binsights\b/.test(unquote(header[2])) && /\bmodel\b/.test(unquote(header[2]))) throw unreadable();
+      const path = keyParts(header[2]);
+      table = header[1] === "[" ? path.join(".") : null;
+      if (path[0] === "insights" && (header[1] === "[[" || path[1] === "model")) throw unreadable();
       continue;
     }
     const key = table === "insights" && MODEL_KEY.exec(line);
@@ -123,19 +138,43 @@ export function forbidsModelNames(profile) {
       on = true;
       continue;
     }
-    const bare = unquote(line);
-    const [name] = bare.split("=");
-    const sets = table === "insights" ? /\bmodel\b/.test(name) : /\binsights\b/.test(name) && /\bmodel\b/.test(bare);
+    const keyText = KEY.exec(line)?.[0] ?? line;
+    const [first, second] = keyParts(keyText);
+    const sets = table === "insights"
+      ? first === "model"
+      : table === "" && first === "insights" && (second === "model" || (keyText !== line && second === undefined && MODEL_WORD.test(unquote(line.slice(keyText.length)))));
     if (sets) throw unreadable();
   }
   return on;
 }
 
-/** The nearest folder at or above `dir` that holds .git: a checkout's root, found without running git. Null: none. */
+/** Whether `dir`'s .git is one git accepts as a checkout's: a folder with a HEAD file, or a file naming such a folder. */
+function gitAccepts(dir) {
+  const git = join(dir, ".git");
+  try {
+    if (statSync(git).isDirectory()) return statSync(join(git, "HEAD")).isFile();
+    const target = /^gitdir: (.+)/.exec(readFileSync(git, "utf8"));
+    return target !== null && statSync(join(dir, target[1].trim(), "HEAD")).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** The nearest folder at or above `dir` that holds a .git git accepts: a checkout's root, found without running git. Null: none. */
 export function checkoutRootAbove(dir) {
   for (let at = resolve(dir); ; at = dirname(at)) {
-    if (existsSync(join(at, ".git"))) return at;
+    if (gitAccepts(at)) return at;
     if (dirname(at) === at) return null;
+  }
+}
+
+/** Whether the docs/profile.toml of the checkout at `root` turns MODEL_SWITCH on. Throws on a form it can't read. */
+export function forbidsModelNamesAt(root) {
+  try {
+    return forbidsModelNames(readFileSync(join(root, "docs", "profile.toml"), "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error.code ? new Error(`can't read docs/profile.toml (${error.code})`) : error;
   }
 }
 
