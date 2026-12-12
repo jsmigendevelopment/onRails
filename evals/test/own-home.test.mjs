@@ -19,7 +19,7 @@ function registeredJob(t) {
   const home = tempDir(t, "evals-own-home-real-");
   const cwd = join(home, "work");
   mkdirSync(cwd);
-  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const env = { PATH: "/usr/bin:/bin", HOME: home, USERPROFILE: home };
   const procs = (...args) => spawnSync(process.execPath, [PROCS, ...args], { cwd, env, encoding: "utf8" });
   const started = procs("start", "--why", "own-home test", "--until", "the test ends", "--", "sleep", "120");
   assert.equal(started.status, 0, started.stdout + started.stderr);
