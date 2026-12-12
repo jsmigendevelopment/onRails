@@ -1,0 +1,5 @@
+{"v":1,"issue":1974,"command":"node --test evals/test/own-home.test.mjs","exit_code":0,"seconds":0.648,"sha":"8f4ca6a9be85216c47c50ddc322228628aa4d6dc","artifacts":{},"at":"2026-12-12T16:25:44.555Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1974,"command":"node .agents/skills/coordinate/scripts/pr-size.mjs --base origin/main","exit_code":0,"seconds":0.096,"sha":"8f4ca6a9be85216c47c50ddc322228628aa4d6dc","artifacts":{},"at":"2026-12-12T16:25:44.733Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1974,"command":"node .agents/skills/coordinate/scripts/decision-signoff.mjs origin/main HEAD","exit_code":0,"seconds":0.062,"sha":"8f4ca6a9be85216c47c50ddc322228628aa4d6dc","artifacts":{},"at":"2026-12-12T16:25:44.882Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1974,"command":"npm run test:evals","exit_code":0,"seconds":79.965,"sha":"8f4ca6a9be85216c47c50ddc322228628aa4d6dc","artifacts":{},"at":"2026-12-12T16:27:07.226Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1974,"command":"env -u GIT_CONFIG_COUNT npm run check:related","exit_code":0,"seconds":199.846,"sha":"8f4ca6a9be85216c47c50ddc322228628aa4d6dc","artifacts":{},"at":"2026-12-12T16:30:34.626Z","tool":"evidence.mjs 1"}
