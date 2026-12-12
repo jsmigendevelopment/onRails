@@ -9,6 +9,7 @@ import { test } from "node:test";
 import * as split from "../../.agents/skills/coordinate/scripts/evidence-claims.mjs";
 import { claims as reexported } from "../../.agents/skills/coordinate/scripts/evidence.mjs";
 import { claims as main } from "./fixtures/evidence-claims-main.mjs";
+import { differ, seen } from "./fixtures/evidence-claims-recorder.mjs";
 
 const SCRIPTS = new URL("../../.agents/skills/coordinate/scripts/", import.meta.url);
 const RECORDER = new URL("fixtures/evidence-claims-recorder.mjs", import.meta.url).href;
@@ -21,8 +22,9 @@ registerHooks({
     return SUITES.includes(context.parentURL) && out.url === EVIDENCE ? { ...out, url: RECORDER } : out;
   },
 });
-const { seen, differ } = await import(RECORDER);
-for (const suite of SUITES) await import(suite);
+// After the hook, so their imports of evidence.mjs reach the recorder.
+await import("./evidence-differential.test.mjs");
+await import("./evidence-fences.test.mjs");
 
 // Runs after the two suites' tests, which this file registered first.
 test("AC-1990-2: WHEN main's claims() and the new file's read the differential's and #1937's fence tests' bodies THEN every result is the same", () => {
