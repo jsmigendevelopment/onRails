@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "kind": "fix-round",
+  "at": "2026-12-12T01:22:25.610Z",
+  "issue": 1920,
+  "pr": 1924,
+  "sha": null,
+  "job": null,
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "fixed": 1,
+  "model_from": "the brief says record unknown"
+}
