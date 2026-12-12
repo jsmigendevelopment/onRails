@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "kind": "fix-round",
+  "at": "2026-12-12T19:13:26.954Z",
+  "issue": 1962,
+  "pr": 1987,
+  "sha": null,
+  "job": null,
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "fixed": 2,
+  "model_from": "profile-forbids-model-names"
+}

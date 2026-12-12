@@ -1,13 +1,24 @@
 #!/usr/bin/env node
 // The one merge command (#1902): a merge can't skip the after-gate records check, and it needs no GraphQL.
 //   node merge.mjs <pr> --repo <owner>/<name> --sha <sha> [--coordination <n>]
-// From your checkout of main, it runs missing-records.mjs <pr> --repo --sha --after-gate (with --coordination when
-// given; else missing-records reads the coordination issue from the profile) and shows its list. Only on its exit 0 it
-// squash-merges over REST, pinned to <sha>: `PUT repos/<repo>/pulls/<pr>/merge`. It prints the merge commit, then
-// reads main's tree and the head's tree and says whether they are the same.
+// From your checkout of main, it first runs main's own `insights.mjs land --verify <pr> --repo <repo>` (#1962), whose
+// answer alone picks the path: nothing in the pull request's body, title, branch or labels does.
+// - The records path: land --verify exits 0 and prints exactly <sha> on one line (a records-only pull request, decision
+//   332-1, verified at that head). Then main and <sha> must have exactly one merge base and <sha> no merge commit main
+//   lacks (land --verify's diff reads one base; GitHub merges over all of them). Then a trusted author's unedited
+//   comment on the pull request must start with the line `Checks: pass @ <sha>`, no trusted comment may carry
+//   `Checks: fail @ <sha>`, and merge-hold.mjs (with --coordination when given) must pass. own-branch, evidence and has-records don't run: land --verify is the review.
+// - Exit 0 with anything else printed (nothing, another sha, more lines): no merge call, and the line says what it got.
+// - Any other answer (exit 1 for a pull request that isn't records-only, exit 2, a crash, no insights.mjs here): the
+//   code path, as before. It runs missing-records.mjs <pr> --repo --sha --after-gate (with --coordination when given;
+//   else missing-records reads the coordination issue from the profile) and shows its list, and goes on only on exit 0.
+// Either path then squash-merges over REST, pinned to <sha>: `PUT repos/<repo>/pulls/<pr>/merge`, so a push after the
+// check makes the call fail. It prints the merge commit, then reads main's tree and the head's tree and says whether
+// they are the same.
 // Exit 0: checked, merged, and main's tree is the head's. 1: the check failed (no merge call made), the merge call
 // failed, or main's tree can't be read or differs; the line names which. 2: a usage error, and nothing ran.
 import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { commandFor } from "./command-for.mjs";
@@ -20,6 +31,8 @@ const SHA = /^[0-9a-f]{40}$/;
 const REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.\.?$)[A-Za-z0-9._][A-Za-z0-9._-]*$/;
 // missing-records runs up to seven checks of ten minutes each.
 const CHECK_TIMEOUT_MS = 75 * 60 * 1000;
+// land --verify and merge-hold each make a few git and API calls.
+const STEP_TIMEOUT_MS = 10 * 60 * 1000;
 const GH_TIMEOUT_MS = 2 * 60 * 1000;
 
 /** The arguments, or null for an unknown, repeated or missing flag, or a value of the wrong shape. */
@@ -35,25 +48,116 @@ function parse([pr, ...rest]) {
   return { pr, repo: opts["--repo"], sha: opts["--sha"], coordination };
 }
 
-/** Why missing-records.mjs --after-gate didn't pass, or null when it exited 0. Its list goes straight to this output. */
-function afterGate({ pr, repo, sha, coordination }) {
-  const args = [join(HERE, "missing-records.mjs"), pr, "--repo", repo, "--sha", sha, "--after-gate", ...(coordination ? ["--coordination", coordination] : [])];
-  const r = spawnSync(process.execPath, args, { stdio: ["ignore", "inherit", "inherit"], timeout: CHECK_TIMEOUT_MS });
+/** Why a child script next to this one didn't pass, or null when it exited 0. Its lines go straight to this output. */
+function child(script, args, timeout) {
+  const r = spawnSync(process.execPath, [join(HERE, script), ...args], { stdio: ["ignore", "inherit", "inherit"], timeout });
   if (r.error) return `couldn't finish: ${r.error.code ?? r.error.message}`;
   if (r.signal) return `was killed by ${r.signal}`;
   return r.status === 0 ? null : `exited ${r.status}`;
 }
 
-/** `gh api` by gh's full path on PATH, never one in the checkout. Its JSON answer; throws with gh's own last line. */
-function gh(...args) {
+const coordinated = ({ coordination }) => (coordination ? ["--coordination", coordination] : []);
+
+/** Why missing-records.mjs --after-gate didn't pass, or null when it exited 0. */
+const afterGate = (opts) => child("missing-records.mjs", [opts.pr, "--repo", opts.repo, "--sha", opts.sha, "--after-gate", ...coordinated(opts)], CHECK_TIMEOUT_MS);
+
+/**
+ * The path main's land --verify picks: { records: true } only on exit 0 with exactly one line, `<sha>`; { refuse } on
+ * exit 0 with anything else; otherwise { note } for the code path. Its warnings go to stderr as it prints them.
+ */
+function route({ pr, repo, sha }) {
+  const script = join(HERE, "insights.mjs");
+  if (!existsSync(script)) return { note: "insights.mjs isn't next to this script, so land --verify didn't run" };
+  const r = spawnSync(process.execPath, [script, "land", "--verify", pr, "--repo", repo],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], timeout: STEP_TIMEOUT_MS, maxBuffer: 1024 * 1024 });
+  if (r.error) return { note: `land --verify couldn't finish: ${r.error.code ?? r.error.message}` };
+  if (r.signal) return { note: `land --verify was killed by ${r.signal}` };
+  if (r.status !== 0) return { note: `land --verify exited ${r.status}` };
+  const lines = r.stdout.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  if (lines.length === 1 && lines[0] === sha) return { records: true };
+  // Only a sha is ever echoed back: anything else it printed is described, not shown.
+  if (!lines.length) return { refuse: "land --verify exited 0 but printed no head sha" };
+  if (lines.length > 1) return { refuse: `land --verify exited 0 but printed ${lines.length} lines, not one head sha` };
+  if (SHA.test(lines[0])) return { refuse: `land --verify verified head ${lines[0]}, not --sha ${sha}` };
+  return { refuse: "land --verify exited 0 but printed something other than a head sha" };
+}
+
+/** `gh api` by gh's full path on PATH, never one in the checkout. Its text; throws with gh's own last line. */
+function ghText(...args) {
   const how = commandFor("gh", ["api", ...args]);
   if (how.why) throw new Error(how.why);
   try {
-    const out = execFileSync(how.file, how.args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: how.env, windowsVerbatimArguments: how.verbatim, timeout: GH_TIMEOUT_MS });
-    return JSON.parse(out);
+    return execFileSync(how.file, how.args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: how.env, windowsVerbatimArguments: how.verbatim, timeout: GH_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
   } catch (error) {
     throw new Error(String(error.stderr || error.message).trim().split("\n").at(-1));
   }
+}
+/** `gh api`'s JSON answer. */
+const gh = (...args) => JSON.parse(ghText(...args));
+
+/**
+ * Why the pull request has no gate pass at `sha` it can rely on, or null. Over REST only: a trusted author (trust.mjs's
+ * list and the repo owner) whose comment REST shows unedited, first line exactly `Checks: pass @ <sha>`. A trusted
+ * `Checks: fail @ <sha>` line anywhere beats every pass. An outside comment's text is never read.
+ */
+async function gatePass({ pr, repo, sha }) {
+  // Loaded here, so the code path loads only what it did before #1962.
+  const { repoTrust, trustedAuthor } = await import("../../ask/scripts/github-records.mjs");
+  let trust;
+  let list;
+  try {
+    trust = repoTrust(repo, ghText);
+    list = gh("--paginate", "--slurp", `repos/${repo}/issues/${pr}/comments?per_page=100`).flat();
+  } catch (error) {
+    return `couldn't read #${pr}'s comments or ${repo}'s owner: ${error.message}`;
+  }
+  const pass = new RegExp(`^Checks: pass @ ${sha}[ \\t]*$`);
+  const fail = new RegExp(`^Checks: fail @ ${sha}`, "m");
+  const found = { pass: [], edited: [], fail: [] };
+  for (const c of list) {
+    if (!trustedAuthor(c, trust)) continue;
+    const body = String(c.body ?? "");
+    if (fail.test(body)) found.fail.push(c.id);
+    else if (!pass.test(body.split(/\r?\n/)[0])) continue;
+    else if (typeof c.created_at === "string" && c.updated_at === c.created_at) found.pass.push(c.id);
+    else found.edited.push(c.id);
+  }
+  if (found.fail.length) return `trusted comment ${found.fail.join(", ")} says Checks: fail @ ${sha}`;
+  if (found.pass.length) return null;
+  const edited = found.edited.length ? ` (comment ${found.edited.join(", ")} has that line but was edited, and REST can't show who edited it)` : "";
+  return `no trusted, unedited comment starts with Checks: pass @ ${sha}${edited}`;
+}
+
+/**
+ * Why the verified head's merge could change more than land --verify read, or null. land --verify diffs main...<sha>,
+ * which uses one merge base, while GitHub's merge uses all of them (#1962 threat 1, #1989). So the records path needs
+ * exactly one merge base and no merge commit main lacks. land only makes single-parent commits on main. Run in the
+ * checkout land --verify just fetched main and the head into, with land's own git; a git error refuses too.
+ */
+async function oneBase({ sha }) {
+  const { checkoutAt, git } = await import("./insights-land.mjs");
+  const main = "refs/remotes/origin/main";
+  try {
+    const root = checkoutAt(process.cwd());
+    const bases = git(root, ["merge-base", "--all", main, sha]).split("\n").filter(Boolean);
+    if (bases.length !== 1) return `main and ${sha} have ${bases.length} merge bases, not one`;
+    const merges = git(root, ["rev-list", "--merges", `${main}..${sha}`]).split("\n").filter(Boolean);
+    if (merges.length) return `${sha} brings ${merges.length} merge commit(s) main doesn't have, first ${merges[0]}`;
+  } catch (error) {
+    return `git couldn't read the merge bases of main and ${sha}: ${String(error.stderr || error.message).trim().split("\n").at(-1)}`;
+  }
+  return null;
+}
+
+/** Why the records path can't merge, or null: one merge base, the gate's pass at the sha, then merge-hold.mjs. */
+async function recordsCheck(opts) {
+  const split = await oneBase(opts);
+  if (split) return split;
+  const gate = await gatePass(opts);
+  if (gate) return gate;
+  const hold = child("merge-hold.mjs", [opts.pr, "--repo", opts.repo, ...coordinated(opts)], STEP_TIMEOUT_MS);
+  return hold ? `merge-hold.mjs ${hold}` : null;
 }
 
 /** The tree of commit `ref` (a sha or a branch name), or throws. */
@@ -64,10 +168,19 @@ function treeOf(repo, ref) {
 }
 
 /** Runs the check, the merge and the tree check in order. Returns the exit code; prints one line per step. */
-function main(opts) {
+async function main(opts) {
   const say = (line, code) => (process.stdout.write(`merge: ${line}\n`), code);
-  const why = afterGate(opts);
-  if (why) return say(`not merged: missing-records.mjs --after-gate ${why}, so no merge call was made. Fix what it lists, then run this again.`, 1);
+  const way = route(opts);
+  if (way.refuse) return say(`not merged: ${way.refuse}, so no merge call was made.`, 1);
+  if (way.records) {
+    say(`records path: land --verify verified #${opts.pr} at ${opts.sha}, so it stands in for own-branch, evidence and has-records.`);
+    const why = await recordsCheck(opts);
+    if (why) return say(`not merged: records path: ${why}, so no merge call was made.`, 1);
+  } else {
+    say(`code path: ${way.note}, so the code-PR checks run.`);
+    const why = afterGate(opts);
+    if (why) return say(`not merged: missing-records.mjs --after-gate ${why}, so no merge call was made. Fix what it lists, then run this again.`, 1);
+  }
   let merged;
   try {
     // The path goes last: gh sends the -f fields as the PUT's body.
@@ -96,4 +209,4 @@ if (!opts) {
   process.stderr.write(`merge: ${USAGE}\n`);
   process.exit(2);
 }
-process.exitCode = main(opts);
+process.exitCode = await main(opts);
