@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-11T02:01:22.714Z",
+  "issue": null,
+  "pr": 1843,
+  "sha": "d136bcd1fb31533f72adce285879d197624a3b3c",
+  "job": null,
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 0,
+  "model_from": "brief-forbids-posting-it"
+}

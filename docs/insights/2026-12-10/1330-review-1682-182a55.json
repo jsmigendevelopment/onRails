@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "kind": "review",
+  "at": "2026-12-10T13:30:05.203Z",
+  "issue": null,
+  "pr": 1682,
+  "sha": "1b5ff2b27594dca937c0a22d0924f22635c2b055",
+  "job": null,
+  "tool": "claude",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "verdict": "pass",
+  "must": 0,
+  "nice": 1,
+  "categories": [
+    "bugs"
+  ],
+  "model_from": "session-metadata-unavailable"
+}

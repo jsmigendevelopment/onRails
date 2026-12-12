@@ -1,0 +1,32 @@
+{
+  "v": 1,
+  "kind": "check",
+  "at": "2026-12-12T09:47:08.915Z",
+  "issue": null,
+  "pr": 1944,
+  "sha": "11b93a466e97d835db77d092b9e70295021265fd",
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "state": "success",
+  "commands": [
+    {
+      "name": "CLI tests",
+      "result": "pass",
+      "seconds": 448
+    },
+    {
+      "name": "evals",
+      "result": "pass",
+      "seconds": 323
+    },
+    {
+      "name": "CLI timing tests",
+      "result": "pass",
+      "seconds": 661
+    }
+  ],
+  "failed_step": null,
+  "flaky_rerun": false
+}
