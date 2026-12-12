@@ -353,11 +353,25 @@ export function baseNames(base, head) {
   return names;
 }
 
+// html-comments.mjs's comment past the code it vouches for: a `<!--` to the next `-->` or the end.
+const COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
+
+/** One comment `hideComments` found, blanked. The exact empty forms `<!-->` and `<!--->` close at once (CommonMark 0.31,
+ * #1933), so what follows one is read again: every other `<!--` in it still hides to the next `-->` or the end. The
+ * match ends at the first `-->` after the opener, so a `<!--` in it that would run past that end is itself one of the
+ * empty forms, which the `-->` ends. */
+function blankComment(comment) {
+  const empty = /^<!---?>/.exec(comment)?.[0];
+  if (!empty || empty === comment) return comment.includes("\n") ? "<!\n>" : "<!>";
+  return `<!>${comment.slice(empty.length).replace(COMMENT, blankComment)}`;
+}
+
 /** The exact `Allows: <family> <thing>` lines of an issue body, `secret` by default. A line in a code fence or an HTML
  * comment is an example, or hidden from the person who reads the issue, so it allows nothing. A `<!--` that is surely
- * code doesn't start a comment (#1925); any other hides to the next `-->` or the end. */
+ * code doesn't start a comment (#1925); `<!-->` and `<!--->` close at once (#1933); any other hides to the next `-->` or
+ * the end. */
 export function allowLines(body, family = "secret") {
-  const shown = hideComments(body ?? "", (hidden) => (hidden.includes("\n") ? "<!\n>" : "<!>"));
+  const shown = hideComments(body ?? "", blankComment);
   const allows = new Set();
   let fence = null;
   for (const line of shown.split(/\r?\n/)) {
