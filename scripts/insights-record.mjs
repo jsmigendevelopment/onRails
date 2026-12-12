@@ -154,7 +154,7 @@ function gitAccepts(dir) {
   try {
     if (statSync(git).isDirectory()) return statSync(join(git, "HEAD")).isFile();
     const target = /^gitdir: (.+)/.exec(readFileSync(git, "utf8"));
-    return target !== null && statSync(join(dir, target[1].trim(), "HEAD")).isFile();
+    return target !== null && statSync(join(resolve(dir, target[1].trim()), "HEAD")).isFile();
   } catch {
     return false;
   }

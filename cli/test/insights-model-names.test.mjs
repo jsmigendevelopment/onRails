@@ -1,8 +1,8 @@
 // #1935: `[insights] model = "unknown"` in docs/profile.toml keeps model IDs out of what agents post and commit. The
 // writer records `unknown` whatever it is given, and check-review.mjs refuses a draft verdict that holds a model ID.
 // #1941: the module is imported as a namespace, so the file loads on main, where checkoutRootAbove isn't exported yet.
-// AC-1935-4 is the existing insights-* and check-review* suites themselves: they run under onRails' own profile, which
-// turns the switch on.
+// AC-1935-4: onRails' own writer and checker run under its profile, which turns the switch on (the "onRails' own
+// profile" and AC-1941-1 tests below). Six insights suites run with it off, through switchOffKit() (#1948).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -212,4 +212,17 @@ test("AC-1941-3: WHEN [insights] holds only model-name = \"x\" THEN the writer a
     assert.equal(records.parseLine(r.stdout.split("\n")[0]).model, ID);
     passes(reviewIn(dir, review(`Reviewed with ${ID}.`, { model: ID }), dir, dir));
   }
+});
+
+test("#1941: WHEN check-review runs in a linked worktree with CLAUDE_PROJECT_DIR unset THEN a draft holding a model ID is refused", () => {
+  const main = project(ON);
+  git(main, "add", "docs/profile.toml");
+  git(main, "commit", "-q", "-m", "first");
+  const linked = join(tmp("model-names-linked-"), "wt");
+  git(main, "worktree", "add", "-q", "--detach", linked);
+  assert.match(readFileSync(join(linked, ".git"), "utf8"), /^gitdir: \//, "git writes an absolute gitdir");
+  assert.equal(records.checkoutRootAbove(join(linked, "docs")), linked);
+  ownKit(linked);
+  fails(reviewIn(linked, review(`Reviewed with ${ID}.`), undefined, linked), SWITCH);
+  passes(reviewIn(linked, review("Reviewed in claude-code."), undefined, linked));
 });
