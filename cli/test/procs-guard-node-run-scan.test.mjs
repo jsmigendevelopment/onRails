@@ -14,7 +14,8 @@ const HERE = fileURLToPath(new URL(".", import.meta.url));
 // A nested run reports in TAP, uncoloured, and is not a subtest of this run (as release-tests-green.test.mjs runs one).
 const NESTED = { NODE_TEST_CONTEXT: undefined, FORCE_COLOR: undefined, NO_COLOR: undefined };
 
-const verdict = (command) => longRunning(command);
+// Passes `{ background: true }` on, so a background check really runs as run_in_background (#1964).
+const verdict = (command, options) => longRunning(command, options);
 const pick = (found) => found && { kind: found.kind, name: found.name };
 
 // Where the cloud session keeps Node 24 beside the default Node 22 (#1961). Elsewhere the Node 24 runs skip, with a reason.
@@ -67,6 +68,36 @@ test("AC-1961-4: WHEN the guard sees `~`, `~-` or `~+` after a no-value flag (`n
     assert.deepEqual(pick(verdict(command)), { kind: "long", name: "node --run dev" }, command);
     assert.equal(verdict(command, { background: true })?.kind, "long", `${command} &`);
   }
+});
+
+// `node inspect` is node's built-in debugger, not a file: it starts a child node with the words after it, which are node's own
+// options again, so `--run dev` there runs the package script (pr-security 7651344653). Both nodes' `--help` name `inspect` as
+// node's only subcommand. Each form after each no-value flag, alone and through env -u, bash -c and npx, in the foreground, as
+// run_in_background and with a trailing &.
+const NO_VALUE_FLAGS = ["--enable-source-maps", "--no-warnings", "--no-deprecation", "--pending-deprecation", "--throw-deprecation",
+  "--trace-deprecation", "--trace-uncaught", "--trace-warnings"];
+const inspectForms = (flags) => flags.flatMap((f) => [`node ${f}inspect --run dev`, `node ${f}inspect --run=dev`]);
+
+/** Asserts each command, through each wrapper, is blocked as `node --run dev` in the foreground and in the background. */
+function blocksEverywhere(commands) {
+  for (const command of WRAPPERS.flatMap((wrap) => commands.map(wrap))) {
+    assert.deepEqual(pick(verdict(command)), { kind: "long", name: "node --run dev" }, command);
+    assert.equal(verdict(command, { background: true })?.kind, "long", `${command} (run_in_background)`);
+    assert.equal(verdict(`${command} &`)?.kind, "long", `${command} &`);
+  }
+}
+
+test("#1961 threat 2: `inspect` after a no-value flag never ends the scan (`node --no-warnings inspect --run dev` stays blocked)", () => {
+  blocksEverywhere(inspectForms(NO_VALUE_FLAGS.map((f) => `${f} `)));
+  // The debugger runs the file after `inspect`, as node runs one: the words after that file are the file's own.
+  for (const command of ["node --no-warnings inspect app.js --run dev", "node --enable-source-maps inspect scripts/x.mjs --run dev"]) {
+    assert.equal(verdict(command), null, command);
+  }
+});
+
+test("#1965: `inspect` right after node never ends the scan either (`node inspect --run dev` is blocked)", () => {
+  blocksEverywhere(inspectForms([""]));
+  assert.equal(verdict("node inspect app.js --run dev"), null);
 });
 
 test("#1854 threat 1: node's own flags and their values never hide `--run dev`", () => {

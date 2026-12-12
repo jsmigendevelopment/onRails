@@ -218,12 +218,13 @@ const SHELL_EXPANDS = /^~|[$`*?[{]/;
 
 // The script `node --run <script>` runs from package.json, or null when node runs a file (#1850). Only node's own flags count: the
 // scan stops at the file node runs, the first word that is neither a flag nor a flag's value (#1854). A word the shell may drop
-// never ends the scan: fail-closed, it reads on.
+// never ends the scan: fail-closed, it reads on. Nor does `inspect`, node's only subcommand on Node 22 and 24 (`node --help`): its
+// debugger starts a child node with the words after it, which are node's own options again (#1961, #1965).
 function nodeRun(rest) {
   for (let i = 0; i < rest.length && rest[i] !== "--"; i++) {
     const run = /^--run(?:=([\s\S]*))?$/.exec(rest[i]);
     if (run) return run[1] ?? rest[i + 1] ?? "";
-    if (!isFlag(rest[i]) && !SHELL_EXPANDS.test(rest[i]) && !nodeTakesValue(rest[i - 1])) return null;
+    if (!isFlag(rest[i]) && !SHELL_EXPANDS.test(rest[i]) && rest[i] !== "inspect" && !nodeTakesValue(rest[i - 1])) return null;
   }
   return null;
 }
