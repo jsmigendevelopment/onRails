@@ -1,0 +1,63 @@
+{
+  "v": 1,
+  "kind": "check",
+  "at": "2026-12-12T17:34:54.797Z",
+  "issue": null,
+  "pr": 1985,
+  "sha": "144f7dd06563ce3fd70559e7ad28696661373384",
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "state": "success",
+  "fence": "Fence: gate.mjs (kit gate machine)",
+  "commands": [
+    {
+      "name": "npm run bundle",
+      "result": "pass",
+      "seconds": 5
+    },
+    {
+      "name": "CLI tests",
+      "result": "pass",
+      "seconds": 400
+    },
+    {
+      "name": "evals",
+      "result": "pass",
+      "seconds": 305
+    },
+    {
+      "name": "CLI timing tests",
+      "result": "pass",
+      "seconds": 559
+    },
+    {
+      "name": "skills sync --check",
+      "result": "pass",
+      "seconds": 1
+    },
+    {
+      "name": "bundle:check",
+      "result": "pass",
+      "seconds": 2
+    },
+    {
+      "name": "versions:check",
+      "result": "pass",
+      "seconds": 1
+    },
+    {
+      "name": "readme:check",
+      "result": "pass",
+      "seconds": 1
+    },
+    {
+      "name": "pr-rules.mjs",
+      "result": "pass",
+      "seconds": 3
+    }
+  ],
+  "failed_step": null,
+  "flaky_rerun": false
+}
