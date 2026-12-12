@@ -1,0 +1,1 @@
+{"v":1,"issue":1903,"command":"node --test cli/test/changelog-fragments-timing.test.mjs","exit_code":0,"seconds":0.25,"sha":"e14f59ba607ba8ac6f29c30232b34b5972149f24","artifacts":{},"at":"2026-12-11T23:45:52.551Z","tool":"evidence.mjs 1"}
