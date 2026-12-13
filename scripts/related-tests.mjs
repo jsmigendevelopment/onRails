@@ -117,16 +117,59 @@ function parse(args) {
   return opts.base ? opts : null;
 }
 
+/**
+ * The options in `value` as node splits NODE_OPTIONS: on spaces outside double quotes, the quotes dropped, and a
+ * backslash inside quotes taking the next character as it is. Each option is { text, word }: its text in `value`, and
+ * the word node reads.
+ */
+function nodeOptions(value) {
+  const options = [];
+  let option = null;
+  let quoted = false;
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] === " " && !quoted) {
+      option = null;
+      continue;
+    }
+    if (!option) options.push((option = { start: i, word: "" }));
+    if (value[i] === '"') quoted = !quoted;
+    else option.word += value[quoted && value[i] === "\\" ? ++i : i];
+    option.end = i + 1;
+  }
+  return options.map(({ start, end, word }) => ({ text: value.slice(start, end), word }));
+}
+
+const REPORTER = /^--test[-_]reporter(?:[-_]destination)?(=|$)/;
+
+/**
+ * `value` without its test reporters and their destinations, in every spelling node reads (`_` for `-`, quotes, a
+ * separate value). Node adds a reporter named there to the one on the command line, then exits when they outnumber the
+ * destinations (#2029). The options kept are joined with one space, each as written, so a quoted path keeps its spaces.
+ */
+function withoutReporters(value = "") {
+  const kept = [];
+  const options = nodeOptions(value);
+  for (let i = 0; i < options.length; i++) {
+    const flag = REPORTER.exec(options[i].word);
+    if (!flag) kept.push(options[i].text);
+    else if (!flag[1]) i++;
+  }
+  return kept.join(" ");
+}
+
 function runTests(top, tests) {
   // With no files, `node --test` would run every test it finds.
   if (tests.length === 0) {
     console.log("No related tests.");
     return 0;
   }
+  // The test runs below inherit it.
+  process.env.NODE_OPTIONS = withoutReporters(process.env.NODE_OPTIONS);
   let status = 0;
   for (const { dir, cwd, args } of RUNNERS) {
     const mine = tests.filter((t) => t.startsWith(dir)).map((t) => posix.relative(cwd, t));
-    if (mine.length && spawnSync(process.execPath, [...args, ...mine], { cwd: join(top, cwd), stdio: "inherit" }).status !== 0) status = 1;
+    // TAP on every Node: node's default reporter is TAP off a terminal on Node 22, but spec on Node 24 (#2029).
+    if (mine.length && spawnSync(process.execPath, [...args, "--test-reporter=tap", ...mine], { cwd: join(top, cwd), stdio: "inherit" }).status !== 0) status = 1;
   }
   return status;
 }
