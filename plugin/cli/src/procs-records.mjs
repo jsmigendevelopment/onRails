@@ -377,22 +377,31 @@ const SINKS = new Set(["grep", "head", "tail", "wc", "cut", "uniq"]);
 const RUNS = /^--(?:pre|hostname-bin)/;
 const SAFE_WRITE = new Set(["2>/dev/null", "2>&1"]);
 const plainCall = ({ raw }, tools) => tools.has(raw[0]) && !raw.some((w) => DOLLAR.test(w) || RUNS.test(w) || (w.includes(">") && !SAFE_WRITE.has(w)));
+// uniq's second operand is a file it writes (`uniq - o.sh`), so as a sink it takes only flags and then at most one `-`, its input
+// (#2031). `--`, or a `-` before a flag, could make the next word that output file.
+const readsOnly = ({ raw }) => raw[0] !== "uniq" || raw.slice(1).every((w, k, all) => (w === "-" ? k === all.length - 1 : /^-./.test(w) && w !== "--"));
 // Commands that can change what a later command runs or where its output goes: an alias, a builtin loaded from a file, a trap
-// (a DEBUG trap sees each command's text), a function, sourced text and exec's redirects.
-const HOOKS = new Set(["alias", "enable", "trap", "function", "source", ".", "exec"]);
+// (a DEBUG trap sees each command's text), a function, sourced text, exec's redirects and hash's table of command paths.
+const HOOKS = new Set(["alias", "enable", "trap", "function", "source", ".", "exec", "hash"]);
+// Any word naming the alias table, hash's table or PATH can make `grep` another program without the alias or hash word (#2031).
+const REBINDS = /BASH_ALIASES|BASH_CMDS|PATH/;
+// A command word the shell builds (`$a`, `al{i,}as`, a glob such as `[a]lias`) may be any of the hooks.
 const hooks = ({ raw, words: rest, op }) => RESERVED.has(raw[0]) || op === "(" || op === ")" || raw.includes("exec")
-  || HOOKS.has(raw[0]) || HOOKS.has(base(rest[0])) || DOLLAR.test(rest[0] ?? "");
+  || HOOKS.has(raw[0]) || HOOKS.has(base(rest[0])) || BUILT.test(raw[0]) || BUILT.test(rest[0] ?? "") || raw.some((w) => REBINDS.test(w));
 
 /**
  * Whether part i names NODE_OPTIONS only in quoted words with no eval of a plain grep or rg, in a text with no part that hooks
  * (a subshell, substitution, group, loop, alias, trap, function or exec could send its words or output where the guard can't
- * follow), and pipes its output only into SINKS.
+ * follow), and pipes its output only into SINKS. Never when the text holds a `$` or a backtick anywhere: segments() reads `$'...'`
+ * out of step with bash (#2003), so a quoted pattern it sees may be code to bash (#2031).
  */
-function quotedSearch(parts, i) {
-  if (parts.some(hooks)) return false;
+function quotedSearch(text, parts, i) {
+  if (DOLLAR.test(text) || parts.some(hooks)) return false;
   const { raw, quoted } = parts[i];
   if (!plainCall(parts[i], SEARCHES) || raw.some((w, k) => mentions([w]) > 0 && (!quoted[k] || /eval/i.test(w)))) return false;
-  for (let j = i; parts[j].op === "|" || parts[j].op === "|&"; j++) if (!parts[j + 1] || !plainCall(parts[j + 1], SINKS)) return false;
+  for (let j = i; parts[j].op === "|" || parts[j].op === "|&"; j++) {
+    if (!parts[j + 1] || !plainCall(parts[j + 1], SINKS) || !readsOnly(parts[j + 1])) return false;
+  }
   return true;
 }
 
@@ -408,7 +417,7 @@ export function unreadFrom(text, parts) {
   for (const [i, part] of parts.entries()) {
     const { raw, words: rest } = part;
     const setter = setterOf(rest), all = mentions(raw);
-    if ((namesOptions(part) && !quotedSearch(parts, i)) || base(rest[0]) === "eval" || unseenSource(part) || raw.some((w) => INDIRECT.test(w))) return i;
+    if ((namesOptions(part) && !quotedSearch(text, parts, i)) || base(rest[0]) === "eval" || unseenSource(part) || raw.some((w) => INDIRECT.test(w))) return i;
     if ((setter === "declare" || setter === "builtin") && builtTarget(rest, setter)) return i;
     seen += all;
   }

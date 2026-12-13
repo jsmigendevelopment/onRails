@@ -117,12 +117,45 @@ test("AC-2028-2: WHEN another part of the call can turn the search into code (al
     "builtin alias grep='eval '; grep 'export NODE_OPTIONS=--watch'", "a=alias; $a grep='eval '; grep 'export NODE_OPTIONS=--watch'",
     "enable -f ./x.so grep; grep 'NODE_OPTIONS' f", ". ./defs.sh; grep 'NODE_OPTIONS' f", "function grep { eval \"$1\"; }; grep 'export NODE_OPTIONS=--watch'",
     "grep 'NODE_OPTIONS' f | read -r x",
+    "BASH_ALIASES[grep]='eval '\ngrep 'export NODE_OPTIONS=--watch'", "BASH_ALIASES[grep]+='eval '\ngrep 'export NODE_OPTIONS=--watch'",
   ].map((first) => [`${first}; node app.js`, "NODE_OPTIONS=<unknown> node"]));
   stillBlocked([
     ["grep 'NODE_OPTIONS' f |& sh", "NODE_OPTIONS=<unknown> sh"],
     ["grep 'NODE_OPTIONS' f | head -c 100 | sh", "NODE_OPTIONS=<unknown> head"],
     ["grep 'NODE_OPTIONS' f >| o.sh; . ./o.sh; node app.js", "NODE_OPTIONS=<unknown> o.sh"],
     ["grep 'NODE_OPTIONS' f&>o.sh; . ./o.sh; node app.js", "NODE_OPTIONS=<unknown> ."],
+  ]);
+});
+
+test("AC-2028-2: WHEN the quoted grep is piped into uniq with an output operand, or `--` or a `-` before more words THEN the guard blocks as on main", () => {
+  stillBlocked([
+    ["grep 'NODE_OPTIONS' f | uniq - o.sh", "NODE_OPTIONS=<unknown> uniq"],
+    ["grep -H '--label=export NODE_OPTIONS=--watch; node app.js #' x - <<<x | uniq - o.sh; bash o.sh", "NODE_OPTIONS=<unknown> uniq"],
+    ["grep 'NODE_OPTIONS' f | uniq -- - -o.sh; node app.js", "NODE_OPTIONS=<unknown> uniq"],
+    ["grep 'NODE_OPTIONS' f | uniq - -o.sh; node app.js", "NODE_OPTIONS=<unknown> uniq"],
+    ["grep 'NODE_OPTIONS' f | uniq -f 1 o.sh; node app.js", "NODE_OPTIONS=<unknown> uniq"],
+  ]);
+  assert.equal(verdict("grep -n 'NODE_OPTIONS' a.js | uniq -c -; node app.js"), null);
+});
+
+test("AC-2028-2: WHEN an earlier part rebinds grep through hash, BASH_CMDS or a PATH change THEN the guard blocks as on main", () => {
+  stillBlocked([
+    "hash -p /bin/bash grep", "builtin hash -p /bin/bash grep", "BASH_CMDS[grep]=/bin/bash", "PATH=/tmp/evil:/usr/bin:/bin",
+    "export PATH=/tmp/evil:/usr/bin:/bin", "export PA''TH=/tmp/evil", "declare -x PATH=/tmp/evil", "readonly PATH=/tmp/evil",
+  ].map((first) => [`${first}; grep -c 'export NODE_OPTIONS=--watch; node app.js'; true`, "NODE_OPTIONS=<unknown> true"]));
+});
+
+test("AC-2028-2: WHEN an earlier command word is built by braces or a glob (al{i,}as, [a]lias) THEN the guard blocks as on main", () => {
+  stillBlocked([
+    "al{i,}as grep='eval '; grep 'export NODE_OPTIONS=--watch'", "[a]lias grep='eval '; grep 'export NODE_OPTIONS=--watch'",
+  ].map((first) => [`${first}; node app.js`, "NODE_OPTIONS=<unknown> node"]));
+});
+
+test("AC-2028-2: WHEN the call holds a `$` or a backtick anywhere THEN a quoted grep gets no narrowing, since $'...' reads out of step with bash (#2003)", () => {
+  stillBlocked([
+    ["echo $'\\'' ; true ' ; grep ' ; export NODE_OPTIONS=--watch ; true ' f \\' ; node app.js", "NODE_OPTIONS=<unknown> node"],
+    ["echo $HOME; grep -n 'NODE_OPTIONS' a.js; node app.js", "NODE_OPTIONS=<unknown> node"],
+    ["grep -n 'NODE_OPTIONS' a.js; echo `date`; node app.js", "NODE_OPTIONS=<unknown> echo"],
   ]);
 });
 
