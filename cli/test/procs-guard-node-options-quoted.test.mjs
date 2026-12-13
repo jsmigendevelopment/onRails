@@ -81,7 +81,7 @@ test("AC-2028-2: WHEN a later part sets, exports or names NODE_OPTIONS after a q
     ["grep 'NODE_OPTIONS' f; true # NODE_OPTIONS", "NODE_OPTIONS=<unknown> true"],
   ]);
   assert.equal(verdict("grep 'NODE_OPTIONS' f; NODE_OPTIONS=--watch node app.js")?.name, "NODE_OPTIONS=--watch node");
-  assert.equal(verdict("export $(grep 'NODE_OPTIONS' .env); node app.js")?.name, "NODE_OPTIONS=<unknown> grep");
+  assert.equal(verdict("export $(grep 'NODE_OPTIONS' vars.txt); node app.js")?.name, "NODE_OPTIONS=<unknown> grep");
 });
 
 test("AC-2028-2: WHEN a commit message names NODE_OPTIONS THEN the guard blocks as on main, which AC-1864-1's unedited test requires", () => {
