@@ -117,12 +117,29 @@ function parse(args) {
   return opts.base ? opts : null;
 }
 
+/**
+ * `options` without its test reporters and their destinations, the `=value` and the separate-value forms. Node adds a
+ * reporter named there to the one on the command line, then exits when they outnumber the destinations (#2026).
+ */
+function withoutReporters(options = "") {
+  const words = options.split(/\s+/).filter(Boolean);
+  const kept = [];
+  for (let i = 0; i < words.length; i++) {
+    const flag = /^--test-reporter(?:-destination)?(=|$)/.exec(words[i]);
+    if (!flag) kept.push(words[i]);
+    else if (!flag[1]) i++;
+  }
+  return kept.join(" ");
+}
+
 function runTests(top, tests) {
   // With no files, `node --test` would run every test it finds.
   if (tests.length === 0) {
     console.log("No related tests.");
     return 0;
   }
+  // The test runs below inherit it.
+  process.env.NODE_OPTIONS = withoutReporters(process.env.NODE_OPTIONS);
   let status = 0;
   for (const { dir, cwd, args } of RUNNERS) {
     const mine = tests.filter((t) => t.startsWith(dir)).map((t) => posix.relative(cwd, t));

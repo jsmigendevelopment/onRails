@@ -33,3 +33,31 @@ test("AC-2026-1: WHEN related-tests.mjs --run runs a test file under Node 22 or 
   assert.match(ran.stdout, /^# pass 2$/m, `the cli row prints TAP on node ${process.version}`);
   assert.match(ran.stdout, /^# pass 1$/m, `the evals row prints TAP on node ${process.version}`);
 });
+
+// Each test passes only when the preload NODE_OPTIONS names has run, so the option reached the child.
+const preloaded = (count) =>
+  `import { test } from "node:test";\n${Array.from({ length: count }, (_, i) => `test("preloaded ${i}", () => {\n  if (!globalThis.preloaded) throw new Error("the --require in NODE_OPTIONS didn't run");\n});\n`).join("")}`;
+
+test("AC-2026-1: WHEN the caller's NODE_OPTIONS names test reporters THEN --run still prints TAP's # pass <n> line and keeps NODE_OPTIONS' other options", () => {
+  const dir = tmp("onrails-related-reporter-options-");
+  git(dir, "init", "-q", "-b", "main");
+  put(dir, "cli/test/safe-path-preload.mjs", "// stands in for the real preload\n");
+  put(dir, "misc/base.txt", "base\n");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "main");
+  git(dir, "checkout", "-qb", "fix/1-change");
+  put(dir, "cli/test/two.test.mjs", preloaded(2));
+  put(dir, "evals/test/one.test.mjs", preloaded(1));
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "#1 change");
+  // Outside the repo, so the change has only the two test files.
+  const home = tmp("onrails-related-preload-");
+  put(home, "preload.cjs", "globalThis.preloaded = true;\n");
+  const preload = join(home, "preload.cjs");
+  // Both forms node reads: `--flag=value` and `--flag value`, with the destination each reporter needs.
+  const options = `--test-reporter=spec --test-reporter-destination stdout --require ${preload} --test-reporter dot --test-reporter-destination=stdout`;
+  const ran = spawnSync(process.execPath, [SCRIPT, "--base", "main", "--run"], { cwd: dir, encoding: "utf8", env: { ...ENV, NODE_OPTIONS: options } });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.match(ran.stdout, /^# pass 2$/m, `the cli row prints TAP on node ${process.version}`);
+  assert.match(ran.stdout, /^# pass 1$/m, `the evals row prints TAP on node ${process.version}`);
+});
