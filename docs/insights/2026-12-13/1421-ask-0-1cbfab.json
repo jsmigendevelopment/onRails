@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "ask",
+  "at": "2026-12-13T14:21:01.710Z",
+  "issue": null,
+  "pr": null,
+  "sha": null,
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "rule": "missing",
+  "level": "decision",
+  "full_should_prevent": true,
+  "model_from": "profile-forbids-model-names",
+  "title": "#2027 fix round stopped on a guard refusal: 3 questions on #1228 (7673975370)"
+}
