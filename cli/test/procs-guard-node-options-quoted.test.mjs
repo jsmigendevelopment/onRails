@@ -113,8 +113,8 @@ test("AC-2028-2: WHEN the quoted grep's output can reach a shell, a file or a su
 
 test("AC-2028-2: WHEN another part of the call can turn the search into code (alias, trap, enable, function, source, a built name) THEN the guard blocks as on main", () => {
   stillBlocked([
-    "trap 'eval \"${BASH_COMMAND//grep /}\"' DEBUG; grep 'export NODE_OPTIONS=--watch' f", "alias grep=eval;grep 'export NODE_OPTIONS=--watch'",
-    "builtin alias grep=eval; grep 'export NODE_OPTIONS=--watch'", "a=alias; $a grep=eval; grep 'export NODE_OPTIONS=--watch'",
+    "trap 'eval \"${BASH_COMMAND//grep /}\"' DEBUG; grep 'export NODE_OPTIONS=--watch' f", "alias grep='eval ';grep 'export NODE_OPTIONS=--watch'",
+    "builtin alias grep='eval '; grep 'export NODE_OPTIONS=--watch'", "a=alias; $a grep='eval '; grep 'export NODE_OPTIONS=--watch'",
     "enable -f ./x.so grep; grep 'NODE_OPTIONS' f", ". ./defs.sh; grep 'NODE_OPTIONS' f", "function grep { eval \"$1\"; }; grep 'export NODE_OPTIONS=--watch'",
     "grep 'NODE_OPTIONS' f | read -r x",
   ].map((first) => [`${first}; node app.js`, "NODE_OPTIONS=<unknown> node"]));
