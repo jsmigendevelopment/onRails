@@ -126,7 +126,8 @@ function runTests(top, tests) {
   let status = 0;
   for (const { dir, cwd, args } of RUNNERS) {
     const mine = tests.filter((t) => t.startsWith(dir)).map((t) => posix.relative(cwd, t));
-    if (mine.length && spawnSync(process.execPath, [...args, ...mine], { cwd: join(top, cwd), stdio: "inherit" }).status !== 0) status = 1;
+    // TAP on every Node: node's default reporter is TAP off a terminal on Node 22, but spec on Node 24 (#2026).
+    if (mine.length && spawnSync(process.execPath, [...args, "--test-reporter=tap", ...mine], { cwd: join(top, cwd), stdio: "inherit" }).status !== 0) status = 1;
   }
   return status;
 }
