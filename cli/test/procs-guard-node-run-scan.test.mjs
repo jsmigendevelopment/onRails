@@ -115,8 +115,8 @@ test("#1961 threat 2: a spaced redirect target after a no-value flag never ends 
   // env -S splits its value with the same shell reader, which drops the operator there too: main blocks these, and so does the guard.
   blocksEverywhere(forms.map((c) => `env -S '${c}'`), [(c) => c]);
   // The file after the target is still the file node runs, and a target joined to its operator is no word at all.
-  for (const command of ["node --no-warnings <<< x app.js --run dev", "node --trace-warnings 2>& 1 app.js --run dev", "node --no-warnings 3<> x app.js --run dev",
-    "node --no-warnings <<<x app.js --run dev", "node --no-warnings app.js --run dev <<< x", "node --no-warnings app.js <> x --run dev"]) {
+  blocksEverywhere(["node --no-warnings <<<x app.js --run dev", "node --no-warnings app.js --run dev <<< x"], [(c) => c]); // Not plain: main blocks it too (decision 1961-1).
+  for (const command of ["node --no-warnings <<< x app.js --run dev", "node --trace-warnings 2>& 1 app.js --run dev", "node --no-warnings 3<> x app.js --run dev", "node --no-warnings app.js <> x --run dev"]) {
     assert.equal(verdict(command), null, command);
   }
 });
@@ -162,11 +162,12 @@ test("#1961 threat 2: a redirect target spelled like a flag may take the next wo
 // finding 2). Main allows the first four, where node runs the file; the last is AC-1961-1's form with such a target after it.
 test("#1961 threat 2: a word spelled like a redirect target, at another place, is still the file node runs (`node app.js --run dev <<< app.js` is allowed, as on main)", () => {
   for (const command of ["node app.js --run dev <<< app.js", "node app.js <<< app.js --run dev", "node app.js --run dev <> app.js", "node x --run dev 2>> x",
-    "node --no-warnings app.js --run dev <<< app.js"]) {
+  ]) {
     assert.equal(verdict(command), null, command);
     assert.equal(verdict(command, { background: true }), null, `${command} (run_in_background)`);
     assert.equal(verdict(`${command} &`), null, `${command} &`);
   }
+  blocksEverywhere(["node --no-warnings app.js --run dev <<< app.js"], [(c) => c]); // Not plain: main blocks it too (decision 1961-1).
 });
 
 // #1969's forms that main allows too, closed by the same reading (fail-closed): a value flag before a kept target takes the word

@@ -5,7 +5,7 @@
 // The master copy is scripts/procs-stop.mjs in the kit; sync-skills.mjs copies it next to procs.mjs.
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { base, commandWords, findAgent, isFlag, namesOptions, nodeWatch, sameStart, segments, setterOf, UNREAD, unreadFrom } from "./procs-records.mjs";
+import { base, commandWords, ENV_READS, findAgent, isFlag, namesOptions, nodeWatch, sameStart, segments, setterOf, UNREAD, unreadFrom } from "./procs-records.mjs";
 import { update } from "./procs-store.mjs";
 
 export const GRACE_S = 5;
@@ -175,11 +175,11 @@ export function ownScript(self, cwd) {
  * What a command's words are: { kind: "long", name } for a server or watcher, "short" when known to end, else "unknown".
  * own.kit(word, relative) says whether a word names the kit's own procs.mjs; own.relative, whether a relative path can (#1848);
  * own.targets, the places of the words bash takes as a redirect's target, counted from the end of words (commandWords), which node
- * never gets (#1961).
+ * never gets (#1961); own.plain, whether the whole command text is PLAIN; own.how and own.seen go on to commands (read).
  */
 export function classify(words, depth = 0, own = {}) {
   if (!words.length) return { kind: "short" };
-  const tool = base(words[0]), rest = words.slice(1), kit = own.kit ?? NOT_KIT;
+  const tool = base(words[0]), rest = words.slice(1), kit = own.kit ?? NOT_KIT, read = { plain: own.plain, how: own.how, seen: own.seen };
   if (["bash", "sh", "zsh", "dash", "ksh"].includes(tool) && depth < 3) {
     const c = rest.findIndex((w) => /^-[a-z]*c$/.test(w));
     if (c >= 0 && rest[c + 1] !== undefined) {
@@ -187,15 +187,15 @@ export function classify(words, depth = 0, own = {}) {
       // `>`), so the node --run scan reads its every word past (code review 7660395837). So it does where the word that holds the text
       // is one the scan reads past (targets): the reader may have read that word itself otherwise than the outer shell.
       const foreign = tool !== "bash" || own.targets?.has(rest.length - c - 1) === true;
-      return worst(commands(rest[c + 1], depth + 1, kit, foreign).map((s) => (s.timeout ? { kind: "short" } : s.found)));
+      return worst(commands(rest[c + 1], depth + 1, kit, { ...read, foreign }).map((s) => (s.timeout ? { kind: "short" } : s.found)));
     }
   }
   if (tool === "node" && ownProcs(rest, kit, own.relative)) return { kind: "short", name: "procs" };
-  const runs = tool === "node" ? nodeRun(rest, own.targets) : [];
+  const runs = tool === "node" ? nodeRun(rest, own.targets, own.plain === true) : [];
   if (runs.length) return worst([...runs.map((run) => packageScript(run, depth, kit)), serverOrWatcher(tool, rest) ?? { kind: "short" }]);
   // A package manager can run its command from another folder (-C, --prefix), so a relative path after it is never the kit's.
-  if (PM.has(tool)) return packageManager(tool, rest, depth, { kit, targets: own.targets });
-  if (["npx", "pnpx", "bunx"].includes(tool)) return classify(afterFlags(rest), depth, { kit, targets: own.targets });
+  if (PM.has(tool)) return packageManager(tool, rest, depth, { ...read, kit, targets: own.targets });
+  if (["npx", "pnpx", "bunx"].includes(tool)) return classify(afterFlags(rest), depth, { ...read, kit, targets: own.targets });
   const found = serverOrWatcher(tool, rest);
   if (found) return found;
   return SHORT_TOOLS.has(tool) ? { kind: "short" } : { kind: "unknown", name: tool };
@@ -224,6 +224,21 @@ const nodeTakesValue = (word) => isFlag(word) && !word.includes("=") && !NODE_NO
 // drops `~` when HOME is empty). The splitter has already removed quotes, so a quoted `"$x"` counts too (#1854, #1961).
 const SHELL_EXPANDS = /^~|[$`*?[{]/;
 
+// Text the shell takes as written (decision 1961-1, after pr-security 7662991830): ASCII letters, digits, spaces and the `_@%+=:,./-`
+// quote() leaves bare, one simple command of literal words that node gets as the reader reads them. Only there may a no-value flag end
+// the node --run scan at the next word (AC-1961-1). In any other text main's reading counts too, so nothing main blocks gets through.
+const PLAIN = /^[\w@%+=:,./ -]*$/;
+
+// Main's reading (d7fe6051), unchanged: a word right after any flag may be that flag's value, so it never ends the scan there.
+function mainRun(rest) {
+  for (let i = 0; i < rest.length && rest[i] !== "--"; i++) {
+    const run = /^--run(?:=([\s\S]*))?$/.exec(rest[i]);
+    if (run) return run[1] ?? rest[i + 1] ?? "";
+    if (!isFlag(rest[i]) && !(isFlag(rest[i - 1]) && !rest[i - 1].includes("="))) return null;
+  }
+  return null;
+}
+
 // The scripts `node --run <script>` may run from package.json, none when node runs a file (#1850). Only node's own flags count: the
 // scan stops at the file node runs, the first word that is neither a flag nor a flag's value (#1854). A word the shell may drop
 // never ends the scan: fail-closed, it reads on. Nor does `inspect`, node's only subcommand on Node 22 and 24 (`node --help`): its
@@ -232,7 +247,8 @@ const SHELL_EXPANDS = /^~|[$`*?[{]/;
 // 7651903774, 7653849260). As bash reads it, node never sees it: it never ends the scan, and the word before the file is the last
 // one node sees. As main reads it, a `--run` there names a script too, and a flag there may take the next word as its value, as any
 // flag did on main: after `>&` or `<&`, bash even gives node a target that starts with `-`, less that dash (`>& --r` gives `-r`).
-function nodeRun(rest, targets = new Set()) {
+// Unless the text is plain, main's own script counts too (mainRun), so this reading only ever adds to main's.
+function nodeRun(rest, targets = new Set(), plain = false) {
   const runs = [];
   // Whether a word node may get before this one may take this one as its value.
   let value = false;
@@ -247,7 +263,7 @@ function nodeRun(rest, targets = new Set()) {
     if (!isFlag(rest[i]) && !SHELL_EXPANDS.test(rest[i]) && rest[i] !== "inspect" && !value) break;
     value = nodeTakesValue(rest[i]);
   }
-  return runs;
+  return [...runs, ...[plain ? null : mainRun(rest)].filter((run) => run !== null)];
 }
 
 // `node --run <script>` judged as `npm run <script>` judges it, by the script's name.
@@ -353,16 +369,18 @@ const worst = (all) => all.reduce((a, b) => (RANK[b.kind] > RANK[a.kind] ? b : a
  * A command a wrapper or a reserved word was stripped from (commandWords: masked) is never "short": `sudo make &` and the `done` or `fi`
  * that ends a loop with a trailing `&` leave a tool that ends by itself, or nothing, but the whole may not. Main judged them unknown, so
  * they stay unknown, and argv is the command as it stood at the first stripped word (#843, review of PR 850).
- * foreign: a shell other than bash runs text, so the node --run scan reads every word past (#1961).
+ * read.foreign: a shell other than bash runs text, so the node --run scan reads every word past (#1961). The rest: longRunning.
  */
-export function commands(text, depth = 0, kit = NOT_KIT, foreign = false) {
+export function commands(text, depth = 0, kit = NOT_KIT, { foreign = false, plain = false, how = "shell", seen } = {}) {
   // Where bash may read a segment otherwise than the reader (unsure), it may also end a command there, or skip or keep other lines,
   // and run the words after it as another command (`node --no-warnings x '<'&node --run dev`). So from that segment on, the node --run
   // scan reads every word past from the segment's first, as it does for text another shell runs (#1961).
   let doubt = foreign;
   const parts = segments(text).map(({ words, op, heredoc, unsure }) => {
     doubt ||= unsure !== undefined;
-    return { raw: words, op, heredoc, ...commandWords(words, doubt ? 0 : Infinity) };
+    const part = commandWords(words, doubt ? 0 : Infinity, how);
+    if (part.other && seen) seen.other = true;
+    return { raw: words, op, heredoc, ...part };
   });
   const from = unreadFrom(text, parts);
   let exported = null;
@@ -378,7 +396,7 @@ export function commands(text, depth = 0, kit = NOT_KIT, foreign = false) {
     const on = setter ? null : watch ?? exported ?? (i > from ? UNREAD : null);
     // Only an earlier part that names NODE_OPTIONS put this one under watch: the message says so first (#1864).
     const mention = on && !watch && !exported && namesOptions(parts[from]);
-    const found = on ? { kind: "long", name: `NODE_OPTIONS=${on} ${base(rest[0])}`, ...(mention && { mention }) } : classify(rest, depth, { kit, relative, targets });
+    const found = on ? { kind: "long", name: `NODE_OPTIONS=${on} ${base(rest[0])}`, ...(mention && { mention }) } : classify(rest, depth, { kit, relative, targets, plain, how, seen });
     if (masked && found.kind === "short") return { found: { kind: "unknown", name: base(masked.argv[0]) }, argv: masked.argv, assign: masked.assign, op, timeout };
     return { found, argv: rest, assign, op, timeout };
   });
@@ -411,8 +429,17 @@ export function isLongProcess(args) {
  * that has a trailing `&`, and, for run_in_background, anything not known to end. dir is the last `cd` before it.
  */
 export function longRunning(command, { background = false, kit = NOT_KIT } = {}) {
+  const text = String(command ?? ""), plain = PLAIN.test(text), seen = { other: false };
+  const found = [firstBlocked(commands(text, 0, kit, { plain, seen }), background)];
+  // An env -S value that isn't plain is read each other ENV_READS way too: the worst answer counts, main's first among equals (1961-1).
+  if (seen.other) found.push(...ENV_READS.slice(1).map((how) => firstBlocked(commands(text, 0, kit, { plain, how }), background)));
+  return found.reduce((a, b) => (b && (!a || RANK[b.kind] > RANK[a.kind]) ? b : a), null);
+}
+
+// The first of the commands the guard must send to the registry, as longRunning answers, or null.
+function firstBlocked(all, background) {
   let dir = null;
-  for (const s of commands(String(command ?? ""), 0, kit)) {
+  for (const s of all) {
     if (base(s.argv[0]) === "cd") { dir = s.argv.find((w, i) => i > 0 && !isFlag(w)) ?? null; continue; }
     const { kind, name, mention } = s.found;
     if (!s.timeout && (kind === "long" || (kind === "unknown" && (s.op === "&" || background)))) {

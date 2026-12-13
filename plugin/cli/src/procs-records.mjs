@@ -295,6 +295,17 @@ const ENV_LONG = { unset: "u", chdir: "C", "split-string": "S", argv0: "a" };
 // CR, a newline, a vertical tab and a form feed, and reads quotes, backslashes, `$` and `#` its own way, so any other character fails
 // closed (code review 7660395837, pr-security 7660590471).
 const ENV_PLAIN = /^[A-Za-z0-9_@%+=:,./~ \t-]*$/;
+// The ways the reader splits a value that isn't ENV_PLAIN: as main splits it (shell), with a vertical tab or a form feed read as a
+// space (spaced, as a08e552a split every value), and at env's own separators, with no here-doc, comment, quote or redirect (env). The
+// guard reads the command each way and blocks it if any one way does (decision 1961-1): replacing the vertical tab before the shell
+// reader changed a here-doc's end marker (pr-security 7662991830, finding 5), and env itself skips no here-doc.
+const SPLITS = {
+  shell: (text) => segments(text).flatMap((s) => s.words),
+  spaced: (text) => segments(text.replace(/[\v\f]/g, " ")).flatMap((s) => s.words),
+  env: (text) => text.split(/[ \t\n\r\v\f]+/).filter(Boolean),
+};
+/** The names of the ways commandWords can read an env -S value, main's first. */
+export const ENV_READS = Object.keys(SPLITS);
 
 // One env flag: { letter, value } for a flag that takes a value, the value set when it is joined to the flag; null for one that doesn't.
 function envFlag(word) {
@@ -311,10 +322,10 @@ function envFlag(word) {
  * env's own words from at: its flags, their values and its NAME=value words (pushed to assign). -S splits its value into more of
  * env's words, read the same way (redirect targets go in targets). Returns the words with -S's in place, where the command starts, and
  * whether a flag took the next word as its value or -S split one: main read that value as the command, so the caller keeps main's
- * verdict for what ends by itself.
+ * verdict for what ends by itself, and whether a value wasn't plain (other). how names the SPLITS way for such a value.
  */
-function envWords(all, at, assign, targets) {
-  let misread = false;
+function envWords(all, at, assign, targets, how) {
+  let misread = false, other = false;
   while (isFlag(all[at]) || isAssign(all[at])) {
     const x = all[at++];
     if (isAssign(x)) { assign.push(x); continue; }
@@ -325,15 +336,20 @@ function envWords(all, at, assign, targets) {
     if (flag.letter === "S" && value !== undefined) {
       // In -S's value, `\_`, a vertical tab and a form feed separate words too. The reader splits it as env does only where it is plain
       // (ENV_PLAIN) and the shell's word that holds it isn't one the scan reads past, so elsewhere every split word is read past (#1961).
-      const text = value.replace(/\\_/g, " "), split = segments(text.replace(/[\v\f]/g, " ")).flatMap((s) => s.words), after = all.length - at;
+      const text = value.replace(/\\_/g, " "), after = all.length - at;
       const plain = ENV_PLAIN.test(text) && !targets.has(after + 1);
       // A place before at is a word the command is past, and the split words would move its count onto another word.
       for (const t of targets) if (t > after) targets.delete(t);
-      all = [...all.slice(0, at), ...dropRedirects(split, targets, after, plain ? Infinity : 0), ...all.slice(at)];
+      let split = SPLITS[plain ? "shell" : how](text);
+      // env reads no redirect, so each of its pieces is a word it gives the command.
+      if (plain || how !== "env") split = dropRedirects(split, targets, after, plain ? Infinity : 0);
+      else split.forEach((_, n) => targets.add(split.length - n + after));
+      all = [...all.slice(0, at), ...split, ...all.slice(at)];
       misread = true;
+      other ||= !plain;
     }
   }
-  return { all, at, misread };
+  return { all, at, misread, other };
 }
 
 /**
@@ -345,11 +361,12 @@ function envWords(all, at, assign, targets) {
  * wrappers it strips: it walks the words by index, so a long run of them costs a straight pass (#843). targets holds the place of each
  * word that stayed though bash takes it as a redirect's target (`<<< x`, `>& 2`), or that a closed fd's rest may take as its value
  * (`>&--r app.js`), counted from the end of words (1 is the last): the words are main's, and only the node --run scan reads it.
- * unsure is the segment's (segments): from that word on, every word goes in targets.
+ * unsure is the segment's (segments): from that word on, every word goes in targets. how is the ENV_READS way an env -S value that
+ * isn't plain is split, main's by default, and other says whether there was one.
  */
-export function commandWords(raw, unsure = Infinity) {
+export function commandWords(raw, unsure = Infinity, how = "shell") {
   const assign = [], targets = new Set();
-  let all = dropRedirects(raw, targets, 0, unsure), at = 0, timeout = false, masked = null;
+  let all = dropRedirects(raw, targets, 0, unsure), at = 0, timeout = false, masked = null, other = false;
   const skipFlags = (takesValue) => { while (isFlag(all[at])) { const x = all[at++]; if (takesValue?.test(x)) at++; } };
   const mask = () => { masked ??= { argv: all.slice(at), assign: assign.slice() }; };
   while (at < all.length) {
@@ -361,8 +378,9 @@ export function commandWords(raw, unsure = Infinity) {
       at++;
       skipFlags(WRAPPERS[w]);
     } else if (["nohup", "setsid", "exec", "time", "command", "builtin"].includes(w)) { at++; skipFlags(); } else if (w === "env") {
-      const from = { argv: all.slice(at), assign: assign.slice() }, read = envWords(all, at + 1, assign, targets);
+      const from = { argv: all.slice(at), assign: assign.slice() }, read = envWords(all, at + 1, assign, targets, how);
       ({ all, at } = read);
+      other ||= read.other;
       if (read.misread) masked ??= from;
     } else if (w === "timeout") {
       at++;
@@ -371,7 +389,7 @@ export function commandWords(raw, unsure = Infinity) {
       timeout = /^\d+(?:\.\d+)?[smh]?$/.test(duration) && seconds(duration) <= MAX_TIMEOUT_S;
     } else break;
   }
-  return { words: all.slice(at), timeout, assign, masked, targets };
+  return { words: all.slice(at), timeout, assign, masked, targets, other };
 }
 
 // NODE_OPTIONS, for the guard in procs-stop.mjs (#1850). Its flags that turn node's watch mode on, for every node process started.

@@ -39,7 +39,7 @@ test("#1961 threat 2: a redirect word holding a second operator hides every word
     `node --title ${a}x${b} ${f} app.js --run dev`]), ...DUP_OPS.map((b) => `node ${f} ${a}x${b}--r app.js --run dev`)]));
   blocksEverywhere(forms);
   // With one operator, the file after its joined target is still the file node runs.
-  for (const command of ["node --no-warnings 2>>x app.js --run dev", "node --no-warnings <<x app.js --run dev"]) assert.equal(verdict(command), null, command);
+  blocksEverywhere(["node --no-warnings 2>>x app.js --run dev", "node --no-warnings <<x app.js --run dev"], [(c) => c]); // Not plain: main blocks it too (decision 1961-1).
 });
 
 // Bash reads a quoted or escaped operator as a plain word, but the reader drops the quotes, so such a target looked like a redirect
@@ -57,9 +57,10 @@ test("#1961 threat 2: a quoted or escaped operator never hides the word after a 
     `node --title ${r} ${f} app.js --run dev`]));
   blocksEverywhere(forms);
   // A quoted target with no operator in it is a plain target, so the file after it is still the file node runs.
-  for (const command of ["node --no-warnings <<< 'x' app.js --run dev", "node --no-warnings <<< \"x\" app.js --run dev", "node --no-warnings 2> 'y' app.js --run dev"]) {
+  for (const command of ["node --no-warnings <<< 'x' app.js --run dev", "node --no-warnings <<< \"x\" app.js --run dev"]) {
     assert.equal(verdict(command), null, command);
   }
+  blocksEverywhere(["node --no-warnings 2> 'y' app.js --run dev"], [(c) => c]); // Not plain: main blocks it too (decision 1961-1).
 });
 
 // The same reading wherever else bash may split the words otherwise than the reader: a `$'...'` string (`\'` doesn't end it), an
@@ -107,7 +108,7 @@ test("#1961 threat 2: under a shell other than bash, `&>` never hides a command 
   const inner = (f) => [`node ${f} &>y node --run dev`, `node ${f} &>>y node --run dev`, `node ${f} &> y node --run dev`, `node ${f} &>y node -r ./x.cjs --run dev`];
   blocksEverywhere(NO_VALUE_FLAGS.flatMap((f) => ["sh", "dash", "ksh", "zsh"].flatMap((sh) => inner(f).map((c) => `${sh} -c '${c}'`))));
   // bash reads `&>` as a redirect, so the file after it is still the file node runs.
-  for (const command of ["node --no-warnings &>y app.js --run dev", "bash -c 'node --no-warnings &>y app.js --run dev'"]) assert.equal(verdict(command), null, command);
+  blocksEverywhere(["node --no-warnings &>y app.js --run dev", "bash -c 'node --no-warnings &>y app.js --run dev'"], [(c) => c]); // Not plain: main blocks it too (decision 1961-1).
 });
 
 // Where bash may read a segment otherwise than the reader, it may end the command after the file the scan stops at, or skip other
@@ -116,4 +117,73 @@ test("#1961 threat 2: under a shell other than bash, `&>` never hides a command 
 test("#1961 threat 2: a segment the reader isn't sure of never hides a later command (`node --no-warnings x 2>\\<CRLF>node --run dev` stays blocked)", () => {
   blocksEverywhere(NO_VALUE_FLAGS.flatMap((f) => [`node ${f} x 2>\\\r\nnode --run dev`, `node ${f} x 2>$'\\'' & node --run dev ; : \\' --run dev`,
     `node ${f} x <<y>z --run dev\ny\nnode --run dev`, `node ${f} x '<'&node --run dev`]));
+});
+
+// Security blocker round 5 (pr-security 7662991830): five more kinds of text that the reader reads otherwise than bash, dash or env,
+// where a08e552a let `node --run dev` through and main blocks it. None is plain text, so main's reading counts and blocks each one
+// (decision 1961-1). Each in the review's shapes, through every wrapper, in the foreground, as run_in_background and with a trailing &.
+// Where an earlier command isn't known to end (`hash`, `shopt`), main blocks the background run as unknown, so that mode only has to block.
+function blocksAll(commands, wrappers = WRAPPERS) {
+  for (const command of wrappers.flatMap((wrap) => commands.map(wrap))) {
+    assert.deepEqual(pick(verdict(command)), { kind: "long", name: "node --run dev" }, command);
+    assert.ok(verdict(command, { background: true }), `${command} (run_in_background)`);
+    assert.equal(verdict(`${command} &`)?.kind, "long", `${command} &`);
+  }
+}
+
+test("#1961 threat 2: an empty quoted redirect target before `&` never hides the next command (`node --no-warnings x >>\"\"&node --run dev` stays blocked)", () => {
+  const targets = [">>\"\"", "<>''", "&>>\"\"", "<<<\"\"", "<<''", ">>\"\"\"\""];
+  blocksEverywhere(NO_VALUE_FLAGS.flatMap((f) => targets.flatMap((t) => AMP_SECOND.map((s) => `node ${f} x ${t}&${s}`))));
+  blocksEverywhere(["node --no-warnings app.js &>>\"\"&node -r ./x.cjs --run dev"]);
+});
+
+test("#1961 threat 2: the `&` of `&>` never stays in the word before it (`node --no-warnings inspect&>y --run dev` stays blocked)", () => {
+  const redirects = ["&>y", "&>>y", "&> y", "&>/dev/null", "&>>/dev/null"];
+  blocksEverywhere(NO_VALUE_FLAGS.flatMap((f) => redirects.flatMap((r) => [`node ${f} inspect${r} --run dev`, `node ${f} inspect${r} --run=dev`,
+    `node ${f} inspect${r} -r ./x.cjs --run dev`])));
+});
+
+// `npx -y exec` runs a package named exec, not the shell's exec, so the wrappers here are the ones env -S's tests use.
+test("#1961 threat 2: the word `bash` never vouches for the shell that runs the text (`exec -a bash sh -c '...'` stays blocked)", () => {
+  const text = "'node --no-warnings &>y node --run dev'";
+  const renamed = ["exec -a bash sh -c", "exec -a /bin/bash sh -c", "exec -a bash -- sh -c", "exec -a bash sh -ec", "exec -a bash /bin/sh -c",
+    "exec -a bash dash -c", "command exec -a bash sh -c", "builtin exec -a bash sh -c", "time exec -a bash sh -c"].map((w) => `${w} ${text}`);
+  blocksAll([...renamed, `nohup bash -c "exec -a bash sh -c ${text}"`], ENV_WRAPPERS);
+  blocksAll([`hash -p /bin/sh bash; bash -c ${text}`, `bash() { sh "$@"; }; bash -c ${text}`, `shopt -s expand_aliases\nalias bash=sh\nbash -c ${text}`],
+    ENV_WRAPPERS);
+});
+
+test("#1961 threat 2: history expansion and an alias set earlier in the same command never hide `--run dev` (`node --no-warnings !:1-2 --run dev`)", () => {
+  const history = "set -o history -o histexpand\necho -r app.js\n", alias = "shopt -s expand_aliases\nalias node='node ' -- --no-warnings='--no-warnings ' app.js=\n";
+  blocksAll(WRAPPERS.flatMap((wrap) => [`${history}${wrap("node --no-warnings !:1-2 --run dev")}`, `${alias}${wrap("node --no-warnings app.js --run dev")}`]), [(c) => c]);
+});
+
+test("#1961 threat 2: env -S's vertical tab or form feed never changes a here-doc's end marker (`env -S 'node --title <<\\v--title=a ...'` stays blocked)", () => {
+  const values = ["\v", "\f"].map((s) => `node --title <<${s}--title=a\n${s}--title=a\n--run dev`);
+  blocksEverywhere(values.flatMap((v) => [`env -S '${v}'`, `env -S "${v}"`, `env -u X -S '${v}'`]), ENV_WRAPPERS);
+});
+
+// Text that isn't plain keeps main's reading, which takes the word after any flag as maybe its value. So one character outside the plain
+// set, anywhere in an AC-1961-1 command, gives the verdict the command gets with a flag the scan doesn't know in place of the no-value one,
+// in the three modes: main reads both flags the same way. The unknown flag differs from the known one by one letter on the far side of
+// the character (`--xo-warnings`, `--no-warningz`), so where the character splits the flag, the pieces on its side are the same words.
+// Where the reader isn't sure of the text (a CR in the flag, an open backtick), both block, as a08e552a did, though main allows them.
+const OUTSIDE = [...Array(128).keys()].map((n) => String.fromCharCode(n)).filter((c) => !/[\w@%+=:,./ -]/.test(c))
+  .concat(["\u{a0}", "\u{e9}", "\u{2028}", "\u{feff}", "\u{3000}", "\u{1f600}"]);
+const kinds = (command) => [verdict(command), verdict(command, { background: true }), verdict(`${command} &`)].map((found) => found?.kind ?? null);
+
+test("#1961 threat 2: one character outside the plain set, anywhere in an AC-1961-1 command, gives main's reading (`node --no-warnings 'app.js' --run dev` is blocked)", () => {
+  for (const [flag, command] of [["--enable-source-maps", "node --enable-source-maps scripts/x.mjs --run dev"], ["--no-warnings", "node --no-warnings app.js --run dev"]]) {
+    const start = command.indexOf(flag), late = `${flag.slice(0, -1)}z`, early = `--x${flag.slice(3)}`;
+    for (const c of OUTSIDE) {
+      for (let at = 0; at <= command.length; at++) {
+        const unknown = command.replace(flag, at - start > flag.length / 2 ? early : late);
+        const put = (text) => text.slice(0, at) + c + text.slice(at);
+        assert.deepEqual(kinds(put(command)), kinds(put(unknown)), JSON.stringify(put(command)));
+      }
+    }
+  }
+  for (const command of ["node --no-warnings 'app.js' --run dev", "node --enable-source-maps \"scripts/x.mjs\" --run dev", "node --no-warnings app.js\t--run dev"]) {
+    assert.deepEqual(pick(verdict(command)), { kind: "long", name: "node --run dev" }, command);
+  }
 });
