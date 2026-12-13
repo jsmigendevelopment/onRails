@@ -5,6 +5,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { longRunning } from "../src/procs-stop.mjs";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "./child.mjs";
+import { guardMessage } from "../src/procs-stop.mjs";
+import { safePath, tmp } from "./helpers.mjs";
+import { SCRIPT } from "./procs-fake.mjs";
 
 const verdict = (command, options) => longRunning(command, options);
 const pick = (found) => found && { kind: found.kind, name: found.name };
@@ -186,4 +191,55 @@ test("#1961 threat 2: one character outside the plain set, anywhere in an AC-196
   for (const command of ["node --no-warnings 'app.js' --run dev", "node --enable-source-maps \"scripts/x.mjs\" --run dev", "node --no-warnings app.js\t--run dev"]) {
     assert.deepEqual(pick(verdict(command)), { kind: "long", name: "node --run dev" }, command);
   }
+});
+
+// Security blocker round 6 (code review 7664504192, pr-security 7664778552). Codex runs an argv list with no shell, so node gets a word
+// with a space, a tab or a newline in it whole, and an empty word as a word: `["node", "--title", "x --no-warnings app.js", "--run",
+// "dev"]` runs the dev script, though the words joined read as AC-1961-1's form. Such a list keeps main's reading: it gets the verdict it
+// gets with a flag the scan doesn't know in place of the no-value one, which main reads the same way. So does a list whose last word, after
+// `-c`, is read as shell text: the first word may not be a shell (`["node", "--run", "dev", "-c", "<text>"]`). The hook's path: procs.mjs guard.
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+function hook(tool_name, tool_input) {
+  const home = tmp("procs-node-run-list-home-"), input = JSON.stringify({ tool_name, cwd: ROOT, tool_input });
+  const env = { PATH: safePath(), HOME: home, USERPROFILE: home, SystemRoot: process.env.SystemRoot };
+  return spawnSync(process.execPath, [SCRIPT, "guard"], { cwd: ROOT, env, encoding: "utf8", input, timeout: 30_000 });
+}
+const listBlocks = (command, tool_name = "shell") => [false, true].map((run_in_background) =>
+  guardMessage({ tool_name, tool_input: { command, run_in_background } }, "node procs.mjs") !== null);
+const LISTS = (f) => [...[" ", "\t", "\n"].flatMap((s) => [`x${s}${f}${s}app.js`, `x${s}${f}${s}scripts/x.mjs`].flatMap((word) => [
+  ["node", "--title", word, "--run", "dev"], ["node", "-r", `./x.cjs${s}${f}${s}app.js`, "--run", "dev"], ["node", f, "--title", word, "--run=dev"],
+  ["node", "--title", word, "-r", "./x.cjs", "--run", "dev"], ["env", "-u", "X", "node", "--title", word, "--run", "dev"], ["nohup", "node", "--title", word, "--run", "dev"]])),
+  ["node", "--title", "", f, "app.js", "--run", "dev"], ["node", f, "", "--run", "dev"], ["node", "--title", "", "--title", f, "app.js", "--run", "dev"],
+  ["bash", "-lc", `node ${f} app.js --run dev`], ["node", "--run", "dev", "-c", `node ${f} app.js --run dev`]];
+
+test("#1961 threat 2: an argv list's word with a space, a tab or a newline, or an empty word, keeps main's reading (`[\"node\", \"--title\", \"x --no-warnings app.js\", \"--run\", \"dev\"]` stays blocked)", () => {
+  for (const f of NO_VALUE_FLAGS) {
+    const unknown = `--x${f.slice(3)}`;
+    for (const list of LISTS(f)) {
+      for (const tool of ["shell", "exec_command", "Bash"]) {
+        assert.deepEqual(listBlocks(list, tool), listBlocks(list.map((w) => w.replaceAll(f, unknown)), tool), `${tool} ${JSON.stringify(list)}`);
+      }
+    }
+    for (const list of LISTS(f).slice(0, 24).filter((l) => !l.some((w) => w.includes("\n")))) assert.deepEqual(listBlocks(list), [true, true], JSON.stringify(list));
+  }
+  for (const [list, status] of [[["node", "--title", "x --no-warnings app.js", "--run", "dev"], 2], [["node", "-r", "./x.cjs --trace-warnings app.js", "--run", "dev"], 2],
+    [["env", "node", "--title", "x --enable-source-maps scripts/x.mjs", "--run", "dev"], 2], [["node", "--no-warnings", "app.js", "--run", "dev"], 0],
+    [["node", "--run", "dev", "-c", "node --no-warnings app.js --run dev"], 2], [["bash", "-lc", "node --no-warnings app.js --run dev"], 2]]) {
+    for (const tool_name of ["shell", "exec_command"]) {
+      assert.equal(hook(tool_name, { command: list }).status, status, `${tool_name} ${JSON.stringify(list)}`);
+      if (status === 2) assert.equal(hook(tool_name, { command: list, run_in_background: true }).status, 2, `${tool_name} ${JSON.stringify(list)} (run_in_background)`);
+    }
+  }
+});
+
+// A package runner reads its own options before node gets the words, by rules the guard doesn't model: npm takes `node` as --tag's value
+// and `false` as --no-warnings', so `npx --tag node --no-warnings false --yes node --run dev` runs `node --run dev` (pr-security
+// 7664778552). After every runner main's reading counts, so AC-1961-1's commands behind one are blocked, as on main.
+const RUNNERS = ["npx", "pnpx", "bunx", "npm exec", "npm x", "pnpm exec", "pnpm dlx", "yarn exec", "yarn dlx", "bun x"];
+
+test("#1961 threat 2: a package runner's own options never hide `--run dev` (`npx --tag node --no-warnings false --yes node --run dev` stays blocked)", () => {
+  blocksEverywhere(RUNNERS.flatMap((r) => NO_VALUE_FLAGS.flatMap((f) => [
+    ...["--tag", "--cache", "--userconfig"].flatMap((o) => ["false", "true"].flatMap((b) => ["--yes", "--force"].map((y) => `${r} ${o} node ${f} ${b} ${y} node --run dev`))),
+    ...["node --run=dev", "node -r ./x.cjs --run dev", "inspect --run dev"].map((tail) => `${r} --tag node ${f} false --yes ${tail}`),
+    `${r} --foo node ${f} false --yes inspect --run dev`, `${r} -y node ${f} app.js --run dev`, `${r} node ${f} scripts/x.mjs --run dev`])));
 });

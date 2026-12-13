@@ -173,9 +173,8 @@ export function ownScript(self, cwd) {
 
 /**
  * What a command's words are: { kind: "long", name } for a server or watcher, "short" when known to end, else "unknown".
- * own.kit(word, relative) says whether a word names the kit's own procs.mjs; own.relative, whether a relative path can (#1848);
- * own.targets, the places of the words bash takes as a redirect's target, counted from the end of words (commandWords), which node
- * never gets (#1961); own.plain, whether the whole command text is PLAIN; own.how and own.seen go on to commands (read).
+ * own.kit(word, relative) says whether a word names the kit's own procs.mjs; own.relative, whether a relative path can (#1848); own.targets,
+ * the places of redirect targets node never gets (commandWords, #1961); own.plain, whether PLAIN; own.how and own.seen go on to commands.
  */
 export function classify(words, depth = 0, own = {}) {
   if (!words.length) return { kind: "short" };
@@ -183,9 +182,8 @@ export function classify(words, depth = 0, own = {}) {
   if (["bash", "sh", "zsh", "dash", "ksh"].includes(tool) && depth < 3) {
     const c = rest.findIndex((w) => /^-[a-z]*c$/.test(w));
     if (c >= 0 && rest[c + 1] !== undefined) {
-      // The reader reads text as bash does. Any other shell splits some text otherwise (dash, the machine's sh, reads `&>` as `&` then
-      // `>`), so the node --run scan reads its every word past (code review 7660395837). So it does where the word that holds the text
-      // is one the scan reads past (targets): the reader may have read that word itself otherwise than the outer shell.
+      // The reader reads text as bash does. Another shell splits some otherwise (dash reads `&>` as `&` then `>`), and so may the outer
+      // one where the text's word is one the scan reads past (targets): either way the scan reads every word past (code review 7660395837).
       const foreign = tool !== "bash" || own.targets?.has(rest.length - c - 1) === true;
       return worst(commands(rest[c + 1], depth + 1, kit, { ...read, foreign }).map((s) => (s.timeout ? { kind: "short" } : s.found)));
     }
@@ -193,9 +191,12 @@ export function classify(words, depth = 0, own = {}) {
   if (tool === "node" && ownProcs(rest, kit, own.relative)) return { kind: "short", name: "procs" };
   const runs = tool === "node" ? nodeRun(rest, own.targets, own.plain === true) : [];
   if (runs.length) return worst([...runs.map((run) => packageScript(run, depth, kit)), serverOrWatcher(tool, rest) ?? { kind: "short" }]);
-  // A package manager can run its command from another folder (-C, --prefix), so a relative path after it is never the kit's.
-  if (PM.has(tool)) return packageManager(tool, rest, depth, { ...read, kit, targets: own.targets });
-  if (["npx", "pnpx", "bunx"].includes(tool)) return classify(afterFlags(rest), depth, { ...read, kit, targets: own.targets });
+  // A package manager can run its command from another folder (-C, --prefix), so a relative path after it is never the kit's. Runners
+  // read their own options in ways the guard doesn't model (`npx --tag node --no-warnings false --yes node --run dev` runs `node --run
+  // dev`), so after one main's node --run reading counts too (pr-security 7664778552).
+  const runner = { ...read, plain: false, kit, targets: own.targets };
+  if (PM.has(tool)) return packageManager(tool, rest, depth, runner);
+  if (["npx", "pnpx", "bunx"].includes(tool)) return classify(afterFlags(rest), depth, runner);
   const found = serverOrWatcher(tool, rest);
   if (found) return found;
   return SHORT_TOOLS.has(tool) ? { kind: "short" } : { kind: "unknown", name: tool };
@@ -209,24 +210,20 @@ const ownProcs = (rest, kit, relative) => {
   return rest.length > at && kit(rest[at], relative === true);
 };
 
-// node's own options that take no value, exactly as written: each is a boolean in the option tables of Node 22.23 and 24.22
-// (`node --expose-internals`, internal/options) and bare in both `node --help`. They only report or silence warnings,
-// deprecations and stack traces. Every other flag may take the next word as its value, so a value option a later node adds
-// makes the guard block more, never less (#1961).
+// node's own options that take no value, exactly as written: booleans in Node 22.23's and 24.22's option tables, bare in `node --help`,
+// that only report or silence warnings. Any other flag may take the next word as its value, so a new value option blocks more (#1961).
 const NODE_NO_VALUE_FLAGS = new Set(["--enable-source-maps", "--no-warnings", "--no-deprecation", "--pending-deprecation", "--throw-deprecation",
   "--trace-deprecation", "--trace-uncaught", "--trace-warnings"]);
 
 // Whether node may read the word after this one as its value: any flag without `=` outside the list above. The same on every node.
 const nodeTakesValue = (word) => isFlag(word) && !word.includes("=") && !NODE_NO_VALUE_FLAGS.has(word);
 
-// A word the shell may turn into another word, several words or none before node sees it: an unset `$EMPTY`, `"$@"`, an empty
-// backtick substitution, a glob under nullglob, a leading `~`, `~-` or `~+` ($HOME, $OLDPWD, $PWD, which the command can set; dash
-// drops `~` when HOME is empty). The splitter has already removed quotes, so a quoted `"$x"` counts too (#1854, #1961).
+// A word the shell may turn into other words or none before node sees it: `$EMPTY`, `"$@"`, a backtick, a glob under nullglob, a
+// leading `~`, `~-` or `~+`. The splitter has already removed quotes, so a quoted `"$x"` counts too (#1854, #1961).
 const SHELL_EXPANDS = /^~|[$`*?[{]/;
 
-// Text the shell takes as written (decision 1961-1, after pr-security 7662991830): ASCII letters, digits, spaces and the `_@%+=:,./-`
-// quote() leaves bare, one simple command of literal words that node gets as the reader reads them. Only there may a no-value flag end
-// the node --run scan at the next word (AC-1961-1). In any other text main's reading counts too, so nothing main blocks gets through.
+// Text the shell takes as written (decision 1961-1): ASCII letters, digits, spaces and the `_@%+=:,./-` quote() leaves bare. Only there
+// may a no-value flag end the node --run scan at the next word (AC-1961-1); elsewhere main's reading counts too (mainRun).
 const PLAIN = /^[\w@%+=:,./ -]*$/;
 
 // Main's reading (d7fe6051), unchanged: a word right after any flag may be that flag's value, so it never ends the scan there.
@@ -239,19 +236,14 @@ function mainRun(rest) {
   return null;
 }
 
-// The scripts `node --run <script>` may run from package.json, none when node runs a file (#1850). Only node's own flags count: the
-// scan stops at the file node runs, the first word that is neither a flag nor a flag's value (#1854). A word the shell may drop
-// never ends the scan: fail-closed, it reads on. Nor does `inspect`, node's only subcommand on Node 22 and 24 (`node --help`): its
-// debugger starts a child node with the words after it, which are node's own options again (#1961, #1965). A redirect's target, at
-// its place in targets (`<<< x`, `2>& 1`), is read both ways, so the scan ends only where both readings end it (pr-security
-// 7651903774, 7653849260). As bash reads it, node never sees it: it never ends the scan, and the word before the file is the last
-// one node sees. As main reads it, a `--run` there names a script too, and a flag there may take the next word as its value, as any
-// flag did on main: after `>&` or `<&`, bash even gives node a target that starts with `-`, less that dash (`>& --r` gives `-r`).
-// Unless the text is plain, main's own script counts too (mainRun), so this reading only ever adds to main's.
+// The scripts `node --run <script>` may run from package.json, none when node runs a file (#1850). The scan stops at the file node
+// runs, the first word that is neither a flag nor a flag's value (#1854), but never at a word the shell may drop, or at `inspect`,
+// whose debugger reads the words after it as node's options (#1961, #1965). A redirect's target (targets) is read both ways (pr-security
+// 7651903774, 7653849260): as bash reads it, node never gets it, so it never ends the scan; as main reads it, a `--run` there names a
+// script too, and a flag there may take the next word as its value (`>& --r` gives node `-r`). Unless plain, mainRun's script counts too.
 function nodeRun(rest, targets = new Set(), plain = false) {
   const runs = [];
-  // Whether a word node may get before this one may take this one as its value.
-  let value = false;
+  let value = false; // Whether a word node may get before this one may take this one as its value.
   for (let i = 0; i < rest.length; i++) {
     const run = /^--run(?:=([\s\S]*))?$/.exec(rest[i]);
     if (run) runs.push(run[1] ?? rest[i + 1] ?? "");
@@ -372,9 +364,8 @@ const worst = (all) => all.reduce((a, b) => (RANK[b.kind] > RANK[a.kind] ? b : a
  * read.foreign: a shell other than bash runs text, so the node --run scan reads every word past (#1961). The rest: longRunning.
  */
 export function commands(text, depth = 0, kit = NOT_KIT, { foreign = false, plain = false, how = "shell", seen } = {}) {
-  // Where bash may read a segment otherwise than the reader (unsure), it may also end a command there, or skip or keep other lines,
-  // and run the words after it as another command (`node --no-warnings x '<'&node --run dev`). So from that segment on, the node --run
-  // scan reads every word past from the segment's first, as it does for text another shell runs (#1961).
+  // From a segment bash may read otherwise than the reader (unsure), it may end a command or skip lines and run what follows as another
+  // (`node --no-warnings x '<'&node --run dev`), so the scan reads every word past from there, as for another shell's text (#1961).
   let doubt = foreign;
   const parts = segments(text).map(({ words, op, heredoc, unsure }) => {
     doubt ||= unsure !== undefined;
@@ -426,10 +417,11 @@ export function isLongProcess(args) {
 /**
  * Whether a Bash call must go through the registry: null to let it run, or { name, argv, assign, dir } for the command
  * that must. It blocks a server or watcher (unless a timeout of an hour or less limits it), anything not known to end
- * that has a trailing `&`, and, for run_in_background, anything not known to end. dir is the last `cd` before it.
+ * that has a trailing `&`, and, for run_in_background, anything not known to end. dir is the last `cd` before it. plain: false
+ * keeps main's reading of the node --run scan, whatever the text (callCommand).
  */
-export function longRunning(command, { background = false, kit = NOT_KIT } = {}) {
-  const text = String(command ?? ""), plain = PLAIN.test(text), seen = { other: false };
+export function longRunning(command, { background = false, kit = NOT_KIT, plain: bare = true } = {}) {
+  const text = String(command ?? ""), plain = bare !== false && PLAIN.test(text), seen = { other: false };
   const found = [firstBlocked(commands(text, 0, kit, { plain, seen }), background)];
   // An env -S value that isn't plain is read each other ENV_READS way too: the worst answer counts, main's first among equals (1961-1).
   if (seen.other) found.push(...ENV_READS.slice(1).map((how) => firstBlocked(commands(text, 0, kit, { plain, how }), background)));
@@ -449,8 +441,9 @@ function firstBlocked(all, background) {
   return null;
 }
 
-// A word safe to paste into a shell as it is, else single-quoted.
-export const quote = (w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
+// A word safe to paste into a shell as it is (BARE), else single-quoted.
+const BARE = /^[\w@%+=:,./-]+$/;
+export const quote = (w) => (BARE.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
 
 /**
  * The exact registry command for a command longRunning found, ready to paste. script is `node <path to procs.mjs>`. After a
@@ -463,11 +456,14 @@ export function registryCommand(found, script, anchored = script) {
   return `${found.dir ? `cd ${quote(found.dir)} && ` : ""}${start}${[...env, ...found.argv].map(quote).join(" ")}`;
 }
 
-// A Bash tool call's command. Codex may send an argv list such as ["bash", "-lc", "<command>"].
+// A Bash tool call's command { text, plain }. Codex may send an argv list such as ["bash", "-lc", "<command>"], else its words are joined.
+// A list is plain only if each word is BARE: with no shell, node gets `x --no-warnings y` whole, and a last word after `-c` is shell
+// text only if a shell runs it (`["node", "--run", "dev", "-c", "<text>"]`) (code review 7664504192, pr-security 7664778552).
 function callCommand(input) {
   const c = input?.command;
-  if (Array.isArray(c)) return c.length >= 3 && /^-[a-z]*c$/.test(c.at(-2)) ? c.at(-1) : c.join(" ");
-  return typeof c === "string" ? c : null;
+  if (!Array.isArray(c)) return typeof c === "string" ? { text: c } : null;
+  const plain = c.every((w) => typeof w === "string" && BARE.test(w));
+  return { text: c.length >= 3 && /^-[a-z]*c$/.test(c.at(-2)) ? c.at(-1) : c.join(" "), plain };
 }
 
 // The line put before the block message when only an earlier part that names NODE_OPTIONS made the guard block (#1864). It
@@ -482,7 +478,7 @@ const MENTION_LINE = "An earlier part of this call names NODE_OPTIONS, so the gu
 export function guardMessage(call, script, anchored = script, registryProblem, kit = NOT_KIT) {
   const input = call?.tool_input, command = callCommand(input);
   if (command === null || (call.tool_name && !/^(?:bash|shell|local_shell|exec_command)$/i.test(call.tool_name))) return null;
-  const found = longRunning(command, { background: input.run_in_background === true, kit });
+  const found = longRunning(command.text, { background: input.run_in_background === true, kit, plain: command.plain });
   if (!found) return null;
   const why = found.kind === "long" ? `\`${found.name}\` is a long-running command`
     : `\`${found.name}\` is started in the background and isn't known to end by itself`;

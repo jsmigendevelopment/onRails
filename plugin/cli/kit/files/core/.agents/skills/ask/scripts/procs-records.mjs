@@ -224,10 +224,8 @@ const SPLIT_REST = /^(?:[<>]|<-)$/;
 // a flag that takes the word after it as its value (`>&--r app.js` gives node `-r app.js`).
 const CLOSE_REST = /^\d*[<>]&-./s;
 // Redirect words (`2>&1`, `> log`) are never a command or an argument. A bare one takes the next word, its target, along: these are
-// main's words, and every other part of the guard reads them. Those of them the node --run scan must read past (readPast) go in
-// targets (#1961). Each place is counted from the end of the words (after: how many words follow these), which taking wrappers,
-// flags or the command off the front leaves as it was. By place, not by text: a real word with a target's spelling is still one node
-// gets (pr-security 7653849260). unsure is where bash may split the words otherwise (segments).
+// main's words. Those the node --run scan must read past (readPast) go in targets (#1961) by place, not text (pr-security 7653849260),
+// counted from the end (after: how many words follow these), which taking words off the front leaves as it was. unsure: segments.
 function dropRedirects(words, targets, after = 0, unsure = Infinity) {
   const kept = [], past = readPast(words, unsure);
   for (let i = 0; i < words.length; i++) {
@@ -239,20 +237,14 @@ function dropRedirects(words, targets, after = 0, unsure = Infinity) {
   return kept.map((at) => words[at]);
 }
 
-// The indexes of the words the node --run scan must read past, read closer to bash than main's words are (pr-security 7656156614).
-// - Node never gets a redirect's target that stays a word: after a SPACED word, or after the SPLIT_REST of a bare one.
-// - A bare one takes no word that is itself a redirect: the reader splits `0<<< x 2> y` into `0<`, a here-doc opener that takes x,
-//   `2>` and y, and bash takes y as the target of `2>`.
-// - Some words node gets are missing from main's words: a CLOSE_REST's rest, and the word a bare fd input (`0<`) takes, which,
-//   after an fd here-string (`0<<< x y`), is y (#1968). Either may be a flag that takes the next word, or `--run` itself, so the
-//   scan reads past every word after it (fail-closed).
-// - Where the reader can't be sure how bash splits a word, it reads past every word from there the same way: from unsure, and after
-//   a word that holds a second operator (`<x> y`, `>x>&--r`), which bash reads as two redirects (code review 7658151512).
+// The indexes of the words the node --run scan must read past, read closer to bash than main's words are (pr-security 7656156614):
+// - a redirect's target that stays a word, after a SPACED word or a bare one's SPLIT_REST, unless it is a redirect itself (`0<<< x 2> y`);
+// - every word after one main's words lack (a CLOSE_REST's rest, the word a bare `0<` takes, #1968), which may be a flag or `--run`;
+// - every word from unsure, or after a word holding a second operator (`<x> y`, `>x>&--r`), two redirects to bash (code review 7658151512).
 function readPast(words, unsure) {
   const past = new Set();
   let hidden = false;
-  // words[j] is the target unless it is a redirect itself. Returns whether it is the target.
-  const target = (j) => {
+  const target = (j) => { // words[j] is the target unless it is a redirect itself. Returns whether it is the target.
     if (j >= words.length || REDIRECT.test(words[j])) return false;
     past.add(j);
     return true;
@@ -291,14 +283,11 @@ const seconds = (t) => parseFloat(t) * ({ s: 1, m: 60, h: 3600 }[t.slice(-1)] ??
 // env's flags that take a value (#1850): GNU -u -C -S -a, BSD -P -L -U, and the long ones, which getopt also takes abbreviated.
 const ENV_SHORT = "uCSaPLU";
 const ENV_LONG = { unset: "u", chdir: "C", "split-string": "S", argv0: "a" };
-// An -S value the reader splits exactly as env does: only ASCII letters, digits, spaces, tabs and `_@%+=:,./~-`. env also splits at a
-// CR, a newline, a vertical tab and a form feed, and reads quotes, backslashes, `$` and `#` its own way, so any other character fails
-// closed (code review 7660395837, pr-security 7660590471).
+// An -S value the reader splits exactly as env does. env also splits at a CR, a newline, a vertical tab and a form feed, and reads
+// quotes, backslashes, `$` and `#` its own way, so any other character fails closed (code review 7660395837, pr-security 7660590471).
 const ENV_PLAIN = /^[A-Za-z0-9_@%+=:,./~ \t-]*$/;
-// The ways the reader splits a value that isn't ENV_PLAIN: as main splits it (shell), with a vertical tab or a form feed read as a
-// space (spaced, as a08e552a split every value), and at env's own separators, with no here-doc, comment, quote or redirect (env). The
-// guard reads the command each way and blocks it if any one way does (decision 1961-1): replacing the vertical tab before the shell
-// reader changed a here-doc's end marker (pr-security 7662991830, finding 5), and env itself skips no here-doc.
+// The ways to split a value that isn't ENV_PLAIN: main's (shell), with a vertical tab or a form feed as a space (spaced), and at env's
+// own separators (env). The guard blocks if any way does (decision 1961-1, pr-security 7662991830 finding 5).
 const SPLITS = {
   shell: (text) => segments(text).flatMap((s) => s.words),
   spaced: (text) => segments(text.replace(/[\v\f]/g, " ")).flatMap((s) => s.words),
