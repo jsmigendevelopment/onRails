@@ -104,16 +104,17 @@ export function age(ms) {
 // The shell reader of the PreToolUse guard (#842): the words of a Bash command and its command words, found the way a shell
 // finds them, so the classifier in procs-stop.mjs never mistakes an argument for a command.
 /**
- * The shell words of text, as { words, op } segments: op is what ended the segment ("&" means it was backgrounded). A segment that
- * opens a heredoc also has heredoc: true.
+ * The shell words of text, as { words, op, quoted } segments: op is what ended the segment ("&" means it was backgrounded), and
+ * quoted[k] says words[k] was read only from single- or double-quoted text (#2028). A segment that opens a heredoc also has heredoc: true.
  */
 export function segments(text) {
   const out = [];
   // What the word being read needs, kept as it grows: reading it back with a regex on `cur` would flatten the string
   // each time, and one long word (`x<<x<<x<<...`) would take quadratic time (#844): lead is its first character, digits
-  // whether it is all digits so far (a file descriptor such as the 2 of `2>`), last its last character.
-  let words = [], cur = "", size = 0, lead = "", digits = true, last = "", has = false, heredocs = [], waiting = null, here = false;
-  const add = (s) => {
+  // whether it is all digits so far (a file descriptor such as the 2 of `2>`), last its last character, bare whether any of it was unquoted.
+  let words = [], quoted = [], cur = "", size = 0, lead = "", digits = true, last = "", has = false, bare = false, heredocs = [], waiting = null, here = false;
+  const add = (s, inQuotes = false) => {
+    bare ||= !inQuotes;
     if (s) {
       if (!size) lead = s[0];
       digits = digits && /^\d*$/.test(s);
@@ -128,16 +129,17 @@ export function segments(text) {
     if (!has) return;
     const word = cur, open = /^\d*<<(-?)(.*)$/s.exec(word);
     cur = "";
-    [size, lead, digits, last, has] = [0, "", true, "", false];
+    const wasBare = bare;
+    [size, lead, digits, last, has, bare] = [0, "", true, "", false, false];
     if (waiting) { heredocs.push({ mark: word, strip: waiting.strip }); waiting = null; } else if (open && !word.includes("<<<")) {
       here = true;
       if (open[2]) heredocs.push({ mark: open[2], strip: open[1] === "-" }); else waiting = { strip: open[1] === "-" };
-    } else words.push(word);
+    } else { words.push(word); quoted.push(!wasBare); }
   };
   const end = (op) => {
     push();
-    out.push(here ? { words, op, heredoc: true } : { words, op });
-    [words, here] = [[], false];
+    out.push(here ? { words, op, quoted, heredoc: true } : { words, op, quoted });
+    [words, quoted, here] = [[], [], false];
   };
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
@@ -146,14 +148,14 @@ export function segments(text) {
       if (text[i + 1] === "\n") i++; else if (text[i + 1] === "\r" && text[i + 2] === "\n") i += 2; else add(text[++i]);
     } else if (c === "'") {
       const j = text.indexOf("'", i + 1), stop = j < 0 ? text.length : j;
-      add(text.slice(i + 1, stop));
+      add(text.slice(i + 1, stop), true);
       i = stop;
     } else if (c === '"') {
       let part = "";
       for (i++; i < text.length && text[i] !== '"'; i++) {
         if (text[i] === "\\" && text[i + 1] === "\n") i++; else part += text[i] === "\\" && '"\\$`'.includes(text[i + 1] ?? "") ? text[++i] : text[i];
       }
-      add(part);
+      add(part, true);
     } else if (c === "#" && !has) { while (i + 1 < text.length && text[i + 1] !== "\n") i++; } else if ("\n;()".includes(c)) {
       end(c);
       if (c === "\n" && heredocs.length) { i = skipHeredocs(text, i + 1, heredocs) - 1; heredocs = []; }
@@ -367,19 +369,46 @@ function unseenSource({ raw, words: rest, op, heredoc }) {
   return heredoc === true || raw.some((w) => w.includes("<<<")) || /^\/dev\/(?:stdin$|fd\/)/.test(path) || DOLLAR.test(path);
 }
 
+// #2028: grep and rg never run an argument as code or set a variable of the shell that calls them. Named exactly, so a path, a
+// wrapper or an assignment before them never counts. Their output may only reach a pipe into SINKS, which run nothing either.
+const SEARCHES = new Set(["grep", "rg"]);
+const SINKS = new Set(["grep", "head", "tail", "wc", "cut", "uniq"]);
+// rg's flags that start another program; the only redirects that write: stderr dropped or joined to the output.
+const RUNS = /^--(?:pre|hostname-bin)/;
+const SAFE_WRITE = new Set(["2>/dev/null", "2>&1"]);
+const plainCall = ({ raw }, tools) => tools.has(raw[0]) && !raw.some((w) => DOLLAR.test(w) || RUNS.test(w) || (w.includes(">") && !SAFE_WRITE.has(w)));
+// Commands that can change what a later command runs or where its output goes: an alias, a builtin loaded from a file, a trap
+// (a DEBUG trap sees each command's text), a function, sourced text and exec's redirects.
+const HOOKS = new Set(["alias", "enable", "trap", "function", "source", ".", "exec"]);
+const hooks = ({ raw, words: rest, op }) => RESERVED.has(raw[0]) || op === "(" || op === ")" || raw.includes("exec")
+  || HOOKS.has(raw[0]) || HOOKS.has(base(rest[0])) || DOLLAR.test(rest[0] ?? "");
+
+/**
+ * Whether part i names NODE_OPTIONS only in quoted words with no eval of a plain grep or rg, in a text with no part that hooks
+ * (a subshell, substitution, group, loop, alias, trap, function or exec could send its words or output where the guard can't
+ * follow), and pipes its output only into SINKS.
+ */
+function quotedSearch(parts, i) {
+  if (parts.some(hooks)) return false;
+  const { raw, quoted } = parts[i];
+  if (!plainCall(parts[i], SEARCHES) || raw.some((w, k) => mentions([w]) > 0 && (!quoted[k] || /eval/i.test(w)))) return false;
+  for (let j = i; parts[j].op === "|" || parts[j].op === "|&"; j++) if (!parts[j + 1] || !plainCall(parts[j + 1], SINKS)) return false;
+  return true;
+}
+
 /**
  * The CTO's rule on PR 1853 (#1850): the index of the first part of text after which NODE_OPTIONS may hold a value the guard can't
  * read, or Infinity. That is a part that names NODE_OPTIONS anywhere (quoted, in an eval string, as a loop variable, an expansion
  * or an export with no value) other than in a plain NODE_OPTIONS= or += word it reads in full with no watch flag, a setter that
  * names its target through `$`, a brace or a glob, an eval part, a source or . part of text it can't see, or a `${!...}` expansion. A mention or `${!` outside
- * every part's words (a comment, a heredoc) counts from the first part.
+ * every part's words (a comment, a heredoc) counts from the first part. A quoted search pattern (quotedSearch) is not a mention (#2028).
  */
 export function unreadFrom(text, parts) {
   let seen = 0;
   for (const [i, part] of parts.entries()) {
     const { raw, words: rest } = part;
     const setter = setterOf(rest), all = mentions(raw);
-    if (namesOptions(part) || base(rest[0]) === "eval" || unseenSource(part) || raw.some((w) => INDIRECT.test(w))) return i;
+    if ((namesOptions(part) && !quotedSearch(parts, i)) || base(rest[0]) === "eval" || unseenSource(part) || raw.some((w) => INDIRECT.test(w))) return i;
     if ((setter === "declare" || setter === "builtin") && builtTarget(rest, setter)) return i;
     seen += all;
   }
