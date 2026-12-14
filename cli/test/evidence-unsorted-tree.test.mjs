@@ -16,17 +16,24 @@ const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/ev
 const GIT_ENV = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
 const CLAIM = "node -e 0";
 
-/** The oid git writes for `bytes` as an object of `type`, with no check of its contents. */
-function write(dir, type, bytes) {
-  const r = spawnSync("git", ["hash-object", "-w", "--literally", "-t", type, "--stdin"], { cwd: dir, input: bytes, env: safeEnv(GIT_ENV) });
+/** git's output for `args`, with `input` on stdin, as bytes. */
+function raw(dir, args, input) {
+  const r = spawnSync("git", args, { cwd: dir, input, env: safeEnv(GIT_ENV) });
   assert.equal(r.status, 0, String(r.stderr));
-  return String(r.stdout).trim();
+  return r.stdout;
 }
 
-/** A tree of `[mode, name, oid]` entries, in the order given, sorted or not. */
-const tree = (dir, list) => write(dir, "tree", Buffer.concat(list.flatMap(([mode, name, oid]) => [Buffer.from(`${mode} ${name}\0`), Buffer.from(oid, "hex")])));
-const blob = (dir, text) => write(dir, "blob", Buffer.from(text));
+const blob = (dir, text) => String(raw(dir, ["hash-object", "-w", "--stdin"], text)).trim();
+/** A tree from `[mode, type, oid, name]` entries; mktree sorts them, as git always writes a tree. */
+const tree = (dir, list) => String(raw(dir, ["mktree"], list.map(([mode, type, oid, name]) => `${mode} ${type} ${oid}\t${name}\n`).join(""))).trim();
 const commit = (dir, root, parent, msg) => git(dir, "commit-tree", root, ...(parent ? ["-p", parent] : []), "-m", msg).trim();
+
+/** `sorted`, a tree of two entries of the same length, written again with the second first and no check of its order. */
+function swapped(dir, sorted) {
+  const bytes = raw(dir, ["cat-file", "tree", sorted]);
+  const half = bytes.length / 2;
+  return String(raw(dir, ["hash-object", "-w", "--literally", "-t", "tree", "--stdin"], Buffer.concat([bytes.subarray(half), bytes.subarray(0, half)]))).trim();
+}
 
 /** main: src/a.js and src/b.js. feat's first commit lists src/b.js before src/a.js and holds `evil\n` in src/a.js; its
  * record says src/a.js hashed as `a\n`. The head only adds that record. */
@@ -34,13 +41,13 @@ function repo() {
   const dir = tmp("onrails-evidence-unsorted-");
   git(dir, "init", "-q", "-b", "main");
   const [a, b, evil] = ["a\n", "b\n", "evil\n"].map((t) => blob(dir, t));
-  const main = commit(dir, tree(dir, [["40000", "src", tree(dir, [["100644", "a.js", a], ["100644", "b.js", b]])]]), null, "main");
-  const src = tree(dir, [["100644", "b.js", b], ["100644", "a.js", evil]]);
-  const feat0 = commit(dir, tree(dir, [["40000", "src", src]]), main, "unsorted src");
+  const main = commit(dir, tree(dir, [["040000", "tree", tree(dir, [["100644", "blob", a, "a.js"], ["100644", "blob", b, "b.js"]]), "src"]]), null, "main");
+  const src = swapped(dir, tree(dir, [["100644", "blob", evil, "a.js"], ["100644", "blob", b, "b.js"]]));
+  const feat0 = commit(dir, tree(dir, [["040000", "tree", src, "src"]]), main, "unsorted src");
   const record = { v: 1, issue: 2059, command: CLAIM, exit_code: 0, seconds: 1, sha: feat0, artifacts: { "src/a.js": createHash("sha256").update("a\n").digest("hex") }, at: "2026-12-01T00:00:00.000Z", tool: "evidence.mjs 1" };
-  const issue = tree(dir, [["100644", `${feat0}.jsonl`, blob(dir, `${JSON.stringify(record)}\n`)]]);
-  const docs = tree(dir, [["40000", "evidence", tree(dir, [["40000", "2059", issue]])]]);
-  const head = commit(dir, tree(dir, [["40000", "docs", docs], ["40000", "src", src]]), feat0, "feat's record");
+  const issue = tree(dir, [["100644", "blob", blob(dir, `${JSON.stringify(record)}\n`), `${feat0}.jsonl`]]);
+  const docs = tree(dir, [["040000", "tree", tree(dir, [["040000", "tree", issue, "2059"]]), "evidence"]]);
+  const head = commit(dir, tree(dir, [["040000", "tree", docs, "docs"], ["040000", "tree", src, "src"]]), feat0, "feat's record");
   git(dir, "update-ref", "refs/heads/main", main);
   return { dir, head, feat0 };
 }
