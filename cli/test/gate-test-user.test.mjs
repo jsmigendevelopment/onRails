@@ -13,9 +13,10 @@ const ROOT = process.getuid?.() === 0;
 const REAL_ROOT = { ...LINUX, skip: LINUX.skip || (!ROOT && "needs root") };
 const NOBODY = { uid: 65534, gid: 65534 };
 
-// Passes when the fake setpriv didn't wrap it: the stand-in for a test that passes only as root.
+// Passes when the fake setpriv didn't wrap it, which marks what it wraps with umask 077 in place of the gate's 022:
+// the stand-in for a test that passes only as root.
 const FAKE_ROOT_ONLY = `import assert from "node:assert/strict"; import { test } from "node:test";
-test("root only", () => assert.equal(process.env.FAKE_DROPPED, undefined));`;
+test("root only", () => assert.equal(process.umask(0o022), 0o022));`;
 
 // Writes over a file it made read-only, as #2046's test wrote over git's commit-graph: only root's override allows it.
 // The file goes in the gate's private home for the step, which the gate removes.
@@ -30,7 +31,7 @@ test("root only", () => {
 function withUser(files, user) {
   const f = fixture({ files });
   const setpriv = join(f.root, "fake-setpriv");
-  writeFileSync(setpriv, '#!/bin/sh\nwhile [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done\nshift\nFAKE_DROPPED=1 exec "$@"\n');
+  writeFileSync(setpriv, '#!/bin/sh\nwhile [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done\nshift\numask 077\nexec "$@"\n');
   chmodSync(setpriv, 0o755);
   const passwd = join(f.root, "passwd");
   writeFileSync(passwd, "root:x:0:0:root:/root:/bin/sh\n");
