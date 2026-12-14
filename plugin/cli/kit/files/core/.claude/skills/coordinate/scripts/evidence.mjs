@@ -280,10 +280,11 @@ function recordProblems(dir, head, r, claim) {
   const out = [];
   if (r.exit_code !== 0) out.push(`claim "${shown(claim)}": the record says exit ${r.exit_code} (${r.where})`);
   for (const [path, hash] of Object.entries(r.artifacts ?? {})) {
-    // One ls-tree of this path says whether the head has it and what it is, and keeps nothing per level (#2059).
+    // One ls-tree of this path says what the head has there, and keeps nothing per level (#2059). Its walk misses a
+    // path a crafted unsorted tree still holds, so a miss asks the whole-tree listing, main's test (PR #2069 review).
     const entry = treeEntry(dir, head, path);
-    if (!entry) continue;
-    const bytes = blobOf(dir, entry);
+    if (!entry && entryAt(dir, head, path) === null) continue;
+    const bytes = entry && blobOf(dir, entry);
     if (!bytes) out.push(`artifact ${shown(path)} of "${shown(claim)}": not a regular file at the head (${r.where})`);
     else if (sha256(bytes) !== hash) out.push(`artifact ${shown(path)} of "${shown(claim)}": hash at the head differs from the record (${r.where})`);
   }
