@@ -18,10 +18,11 @@ const FAKE_ROOT_ONLY = `import assert from "node:assert/strict"; import { test }
 test("root only", () => assert.equal(process.env.FAKE_DROPPED, undefined));`;
 
 // Writes over a file it made read-only, as #2046's test wrote over git's commit-graph: only root's override allows it.
-const REAL_ROOT_ONLY = `import { chmodSync, mkdtempSync, writeFileSync } from "node:fs"; import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path"; import { test } from "node:test";
+// The file goes in the gate's private home for the step, which the gate removes.
+const REAL_ROOT_ONLY = `import { chmodSync, writeFileSync } from "node:fs"; import { homedir } from "node:os";
+import { join } from "node:path"; import { test } from "node:test";
 test("root only", () => {
-  const file = join(mkdtempSync(join(tmpdir(), "ro-")), "commit-graph");
+  const file = join(homedir(), "commit-graph");
   writeFileSync(file, "a"); chmodSync(file, 0o444); writeFileSync(file, "b");
 });`;
 
