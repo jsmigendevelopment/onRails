@@ -26,7 +26,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gh } from "./agent-files.mjs";
 import { claims } from "./evidence-claims.mjs";
-import { blobs, entries, forget, history, known, literal, once, rawBatch, sizes } from "./evidence-reads.mjs";
+import { cappedBlobs, entries, forget, history, known, literal, onBranch, once, recordFiles } from "./evidence-reads.mjs";
 import { INSIGHTS, recordsOnly } from "./evidence-records-only.mjs";
 import { merge } from "./insights-carry.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
@@ -132,22 +132,6 @@ export { claims };
 export { INSIGHTS };
 
 const gitEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !UNSAFE_ENV.test(k)));
-const ancestors = new Map();
-// A commit `rev-list <head>` lists is an ancestor of the head (#2053): one process for all of them. Any other is asked
-// of merge-base, which also peels a tag and answers where rev-list can't.
-const onBranch = (dir, sha, head) => {
-  if (history(dir, head).has(sha)) return true;
-  const key = `${dir}\0${sha}\0${head}`;
-  if (!ancestors.has(key)) {
-    try {
-      git(["merge-base", "--is-ancestor", sha, head], { cwd: dir });
-      ancestors.set(key, true);
-    } catch {
-      ancestors.set(key, false);
-    }
-  }
-  return ancestors.get(key);
-};
 /** The size and content checks of addedRecord() for one blob, each read by its own git process. */
 function validRecordBlob(dir, { oid, path }) {
   if (Number(git(["cat-file", "-s", oid], { cwd: dir }).trim()) > CAP) return false;
@@ -161,15 +145,11 @@ function validRecordBlob(dir, { oid, path }) {
 function addedRecords(dir, sha, list) {
   const fresh = list.filter((c) => INSIGHTS.test(c.path) && c.status === "A" && c.mode === "100644" && entryAt(dir, sha, c.path, "docs/insights") === null);
   const key = (c) => `record\0${dir}\0${c.path}\0${c.oid}`;
-  const todo = [...new Set(fresh.filter((c) => !known(key(c))).map((c) => c.oid))];
-  const sized = sizes(dir, todo);
-  const small = todo.filter((oid) => sized.get(oid)?.type === "blob" && sized.get(oid).size <= CAP);
-  const read = blobs(small, rawBatch(dir, gitEnv(), small.length * (CAP + 128) + 1024));
+  const read = cappedBlobs(dir, [...new Set(fresh.filter((c) => !known(key(c))).map((c) => c.oid))], CAP, gitEnv());
   return new Set(fresh.filter((c) => once(key(c), () => {
-    const size = sized.get(c.oid);
-    if (size?.type === "blob" && size.size > CAP) return false;
     const bytes = read.get(c.oid);
-    return bytes && bytes.length === size.size ? recordProblem(c.path, bytes) === null : validRecordBlob(dir, c);
+    if (bytes === "big") return false;
+    return bytes ? recordProblem(c.path, bytes) === null : validRecordBlob(dir, c);
   })));
 }
 
@@ -225,14 +205,7 @@ function loadRecords(dir, head) {
   const listed = git(["ls-tree", "-r", "-z", head, "--", "docs/evidence"], { cwd: dir }).split("\0").filter(Boolean);
   // Every record file is read in one batch (#2053); one the batch didn't answer for is read alone, as before.
   const oids = listed.map((e) => /^(\d+) \w+ ([0-9a-f]+)\t([\s\S]*)$/.exec(e)).filter((m) => m && EVIDENCE.test(m[3]) && FILE_MODES.has(m[1])).map((m) => m[2]);
-  const batch = blobs([...new Set(oids)], (input) => {
-    try {
-      return { status: 0, stdout: git(["cat-file", "--batch"], { cwd: dir, input: Buffer.from(input), encoding: "buffer" }) };
-    } catch (error) {
-      // Only a speed-up: a failed batch reads each file alone below, and that read reports the failure.
-      return { status: error.status ?? 1 };
-    }
-  });
+  const batch = recordFiles(dir, [...new Set(oids)]);
   for (const entry of listed) {
     const m = /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]*)$/.exec(entry);
     if (!m) continue;

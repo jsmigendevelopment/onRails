@@ -52,6 +52,21 @@ export function history(dir, head, firstParent = false) {
   });
 }
 
+/** True when `sha` is `head` or one of its ancestors. A commit `rev-list <head>` lists is (#2053): one process for all
+ * of them. Any other is asked of merge-base, as before, which also peels a tag and answers where rev-list can't. */
+export function onBranch(dir, sha, head) {
+  if (history(dir, head).has(sha)) return true;
+  return once(`ancestor\0${dir}\0${sha}\0${head}`, () => {
+    try {
+      git(["merge-base", "--is-ancestor", sha, head], { cwd: dir });
+      return true;
+    } catch {
+      // Not an ancestor, or not a commit: either way the record isn't on the branch.
+      return false;
+    }
+  });
+}
+
 /** Splits `cat-file --batch` output into oid → { type, bytes }. Stops at anything it can't read, so a short or odd
  * answer leaves those oids out and the caller reads them one by one. */
 function parseBatch(out) {
@@ -74,7 +89,7 @@ function parseBatch(out) {
 
 /** oid → { type, size } from one `cat-file --batch-check`, through the same git as `cat-file -s`. An oid it leaves out
  * (missing, or the batch failed) is the caller's to size alone, which fails as it always has. */
-export function sizes(dir, oids) {
+function sizes(dir, oids) {
   const found = new Map();
   if (!oids.length) return found;
   let out;
@@ -93,14 +108,40 @@ export function sizes(dir, oids) {
 
 /** oid → bytes of each blob in `oids`, from one `cat-file --batch` run by `spawn` (the caller's own git, so it fails
  * where the caller's one-blob read would). Empty when that git fails. */
-export function blobs(oids, spawn) {
+function blobs(oids, spawn) {
   if (!oids.length) return new Map();
-  const r = spawn(`${oids.join("\n")}\n`);
+  const r = spawn(Buffer.from(`${oids.join("\n")}\n`));
   if (r.status !== 0 || !Buffer.isBuffer(r.stdout)) return new Map();
   const found = new Map();
   for (const [oid, { type, bytes }] of parseBatch(r.stdout)) if (type === "blob") found.set(oid, bytes);
   return found;
 }
 
-/** The raw git the caller reads a blob with, as a `cat-file --batch` over stdin. */
-export const rawBatch = (dir, env, maxBuffer) => (input) => spawnSync("git", ["-C", dir, "cat-file", "--batch"], { env, input, maxBuffer });
+/** oid → bytes of each record file in `oids`, read as loadRecords() reads one: through git(). One left out (not a blob,
+ * missing, or the batch failed) is the caller's to read alone, and that read reports any failure. */
+export function recordFiles(dir, oids) {
+  return blobs(oids, (input) => {
+    try {
+      return { status: 0, stdout: git(["cat-file", "--batch"], { cwd: dir, input, encoding: "buffer" }) };
+    } catch (error) {
+      // Only a speed-up: each file is then read alone, by the read that reports the failure.
+      return { status: error.status ?? 1 };
+    }
+  });
+}
+
+/** oid → "big" for a blob over `cap` bytes, or its bytes for one of at most `cap`: sized as `cat-file -s` sizes it,
+ * read by the raw git with `env` that addedRecord() reads a blob with, one batch each. An oid left out is the caller's
+ * to size and read alone. */
+export function cappedBlobs(dir, oids, cap, env) {
+  const sized = sizes(dir, oids);
+  const small = oids.filter((oid) => sized.get(oid)?.type === "blob" && sized.get(oid).size <= cap);
+  const read = blobs(small, (input) => spawnSync("git", ["-C", dir, "cat-file", "--batch"], { env, input, maxBuffer: small.length * (cap + 128) + 1024 }));
+  const found = new Map();
+  for (const oid of oids) {
+    const { type, size } = sized.get(oid) ?? {};
+    if (type === "blob" && size > cap) found.set(oid, "big");
+    else if (read.has(oid) && read.get(oid).length === size) found.set(oid, read.get(oid));
+  }
+  return found;
+}
