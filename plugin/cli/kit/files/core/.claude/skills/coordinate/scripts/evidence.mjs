@@ -9,6 +9,9 @@
 //     Reads the `Checks:` list of the pull request body (one command per `-` line, ended by a blank line). Each claim
 //     needs a record with exit code 0 at a commit on the branch, with only evidence files changed since, and each
 //     declared artifact must hash the same at the head. Reads git objects only: nothing is checked out or run.
+//     A body with no `Checks:` list passes only a records-only head (#2045): every commit it has that
+//     refs/remotes/origin/main lacks adds only valid insights records, or is a clean catch-up merge of main
+//     (evidence-records-only.mjs). Else it fails, as before.
 //     Exit 0: verified. 1: a claim with no record, a failing record, a bad hash, code changed after the record, or a
 //     record line that can't be read: each is named. 2: a usage or API error.
 //   evidence.mjs mismatch --gate <record file> --sha <head> [--dir <git dir>]
@@ -23,6 +26,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gh } from "./agent-files.mjs";
 import { claims } from "./evidence-claims.mjs";
+import { INSIGHTS, recordsOnly } from "./evidence-records-only.mjs";
 import { merge } from "./insights-carry.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
 import { git } from "./pr-size-trust.mjs";
@@ -32,9 +36,6 @@ const SHA = /^[0-9a-f]{40}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 // The only files that may change between a record's commit and the head: no code can hide under docs/evidence/.
 const EVIDENCE = /^docs\/evidence\/(\d+)\/([0-9a-f]{40})\.jsonl$/;
-// An insights record's whole path, <day>/<hhmm>-<kind>-<n>-<id>.json (kinds may hold a hyphen: fix-round). Linear: a
-// `-` is followed by a letter in the kind group and by a digit after it, so no part can match two ways (#1638).
-export const INSIGHTS = /^docs\/insights\/\d{4}-\d{2}-\d{2}\/\d{4}-[a-z]+(?:-[a-z]+)*-\d+-[0-9a-f]{6}\.json$/;
 const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 const HAS_CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const UNSAFE_ENV = /TOKEN|SECRET|PASSWORD|API_KEY|^GIT_|^GH_|^GITHUB_/i;
@@ -126,6 +127,8 @@ function run(argv) {
 
 // The `Checks:` reader lives in evidence-claims.mjs (#1990); callers and tests still import claims() from here.
 export { claims };
+// The insights record pattern lives in evidence-records-only.mjs (#2045); tests still read it from here.
+export { INSIGHTS };
 
 const gitEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !UNSAFE_ENV.test(k)));
 const ancestors = new Map();
@@ -151,16 +154,21 @@ function addedRecord(dir, sha, { status, mode, oid, path }) {
   return r.status === 0 && recordProblem(path, r.stdout) === null;
 }
 
-/** Files that differ between `sha` and the head and are neither evidence files nor insights records added since. */
-function codeChanged(dir, sha, head) {
-  const parts = git(["diff", "--raw", "-z", "--no-renames", "--no-abbrev", sha, head], { cwd: dir }).split("\0");
+/** Each path that differs between `from` and `to`, with its status and its mode and blob at `to`. No rename pairing:
+ * a rename is a delete and an add. */
+function changes(dir, from, to) {
+  const parts = git(["diff", "--raw", "-z", "--no-renames", "--no-abbrev", from, to], { cwd: dir }).split("\0");
   const out = [];
   for (let i = 0; i + 1 < parts.length; i += 2) {
     const [, mode, , oid, status] = parts[i].slice(1).split(" ");
-    const path = parts[i + 1];
-    if (!EVIDENCE.test(path) && !addedRecord(dir, sha, { status, mode, oid, path })) out.push(path);
+    out.push({ status, mode, oid, path: parts[i + 1] });
   }
   return out;
+}
+
+/** Files that differ between `sha` and the head and are neither evidence files nor insights records added since. */
+function codeChanged(dir, sha, head) {
+  return changes(dir, sha, head).filter((c) => !EVIDENCE.test(c.path) && !addedRecord(dir, sha, c)).map((c) => c.path);
 }
 
 /** The bytes of a regular file at the head, or null (missing, a link or a folder). */
@@ -316,14 +324,16 @@ function verify(argv) {
   const body = opts["--body-file"] ? readFileSync(opts["--body-file"], "utf8") : JSON.parse(gh(`repos/${opts["--repo"]}/pulls/${pr}`)).body ?? "";
   const wanted = claims(body);
   const { records, problems } = loadRecords(dir, head);
-  const failures = wanted.length ? [] : ["no `Checks:` list in the pull request body: nothing is claimed, so nothing can be verified"];
+  // A records-only pull request has nothing to claim (#2045). One with a `Checks:` list is verified as any other.
+  const only = !wanted.length && recordsOnly(dir, head);
+  const failures = wanted.length || only ? [] : ["no `Checks:` list in the pull request body: nothing is claimed, so nothing can be verified"];
   for (const claim of wanted) failures.push(...verifyClaim(dir, head, records, claim));
   failures.push(...problems);
   if (failures.length) {
     console.log(`Evidence: fail @ ${head}\n${failures.map((f) => `  - ${f}`).join("\n")}`);
     return 1;
   }
-  console.log(`Evidence: verified ${wanted.length} claim(s) @ ${head}`);
+  console.log(only ? `Evidence: records-only pull request, nothing to claim @ ${head}` : `Evidence: verified ${wanted.length} claim(s) @ ${head}`);
   return 0;
 }
 
