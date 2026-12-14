@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-import { closeSync, constants, lstatSync, mkdtempSync, openSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, closeSync, constants, lchownSync, lstatSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { gateEnv, runCommand } from "./gate-process.mjs";
+import { gateEnv, runCommand, testUser } from "./gate-process.mjs";
 import { readBaseline, runTests } from "./gate-tests.mjs";
 import { check as checkStop } from "./stop-switch.mjs";
 
@@ -16,6 +16,7 @@ const QUIET_POLL_MS = 15_000;
 const PERSON_ASKED = "--person-asked";
 const CALLER = "--caller"; // #1627: the coordinator that started a detached gate.
 const USAGE = `usage: gate.mjs <sha> [${PERSON_ASKED}] [${CALLER} <pid>]`;
+const REPORTER = fileURLToPath(new URL("./gate-tests.mjs", import.meta.url));
 const log = (line) => process.stderr.write(line + "\n");
 const inspect = (path) => lstatSync(path, { throwIfNoEntry: false });
 
@@ -66,8 +67,10 @@ async function requireHead(cwd, sha, env, abort) {
   if (actual !== sha) throw new Error("checkout resolved to a different commit");
 }
 
-async function checkout(run, source, sha, env, abort) {
-  const repo = join(run, "repo"), tree = join(run, "checkout");
+async function checkout(run, source, sha, env, abort, lent) {
+  // #2055: a lent checkout sits in a folder of its own, which its tests may write next to, as on a runner.
+  if (lent) mkdirSync(join(run, "work"), { mode: 0o700 });
+  const repo = join(run, "repo"), tree = join(run, ...(lent ? ["work"] : []), "checkout");
   await requireGit(["init", "--quiet", "--bare", `--object-format=${sha.length === 40 ? "sha1" : "sha256"}`, repo],
     { cwd: run, env, abort });
   // Git metadata and objects are private too. Fetching the exact object over the local transport also works for unreferenced PR heads.
@@ -80,15 +83,33 @@ async function checkout(run, source, sha, env, abort) {
   return tree;
 }
 
-async function check(tree, run, sha, gitEnvironment, baseline, abort) {
+/**
+ * #2055: lend the checkout and its Git folder to the test user, and open the run folder to it for search only, so no
+ * one else's entry can be planted there. `back` takes back only what that user owns, never following a link.
+ */
+async function lend(run, owner, abort, back = false) {
+  const paths = ["--", join(run, "work"), join(run, "repo")];
+  if (!back) chmodSync(run, 0o711);
+  const args = back ? ["-R", "--no-dereference", `--from=${owner.uid}`, "0:0", ...paths]
+    : ["-R", "--no-dereference", `${owner.uid}:${owner.gid}`, ...paths];
+  const result = await runCommand("chown", args, { env: gateEnv(), abort, timeout: 120_000 });
+  if (back) chmodSync(run, 0o700);
+  if (result.problem) throw new Error(`could not ${back ? "take back" : "lend"} the checkout (${result.problem})`);
+}
+
+async function check(tree, run, sha, gitEnvironment, baseline, abort, user) {
   let steps = 0;
-  const step = (name, file, args, folder = ".", onLine) => {
+  const step = (name, file, args, folder = ".", onLine, as) => {
     const cwd = join(tree, folder);
     if (!inspect(tree)?.isDirectory() || !inspect(cwd)?.isDirectory()) {
       throw new Error(`check directory was removed or replaced: ${folder}`);
     }
     log(`[${name}] ${file} ${args.join(" ")}`);
-    return runCommand(file, args, { cwd, env: gateEnv(join(run, `step-${++steps}`), { checks: true }), abort, onLine });
+    const dir = join(run, `step-${++steps}`), env = gateEnv(dir, { checks: true });
+    // Made just now in the root-owned run folder, so no link can be planted in them before they change hands.
+    if (as?.owner) for (const path of [dir, env.HOME, env.TMPDIR, env.XDG_CACHE_HOME]) lchownSync(path, as.owner.uid, as.owner.gid);
+    const [command, ...rest] = [...(as?.wrap ?? []), file, ...args];
+    return runCommand(command, rest, { cwd, env, abort, onLine });
   };
   let bundled = false, cleared = 0;
   try {
@@ -96,7 +117,16 @@ async function check(tree, run, sha, gitEnvironment, baseline, abort) {
     if (bundle.problem) throw new Error(`bundle failed (${bundle.problem})`);
     bundled = true;
     const onCleared = (files) => { cleared = files.length; };
-    const problems = await runTests(tree, step, baseline, log, { folder: run, onCleared });
+    const { owner } = user;
+    let problems;
+    if (owner) await lend(run, owner, abort);
+    try {
+      problems = await runTests(tree, (...args) => step(...args.slice(0, 5), user), baseline, log, {
+        folder: run, onCleared, own: (dir) => owner && lchownSync(dir, owner.uid, owner.gid),
+      });
+    } finally {
+      if (owner) await lend(run, owner, abort, true);
+    }
     for (const [name, file, args, folder] of [
       ["skills sync", "node", ["scripts/sync-skills.mjs", "--check"], "."],
       ...["bundle:check", "versions:check", "readme:check"].map((name) => [name, "npm", ["run", name], "cli"]),
@@ -202,7 +232,7 @@ function requireRunning(personAsked, announce = false) {
   if (announce) log(`${stop.reason}: running because the person asked (${PERSON_ASKED}).`);
 }
 
-async function gate(sha, lockDirectory, abort, personAsked, quiet, caller) {
+async function gate(sha, lockDirectory, abort, personAsked, quiet, caller, { userOptions, seen }) {
   const { parent, info } = gateParent();
   const source = process.cwd(), env = gateEnv(), baseline = readBaseline();
   // flock on a stable system directory holds a machine-wide lock without creating a lock file.
@@ -221,8 +251,10 @@ async function gate(sha, lockDirectory, abort, personAsked, quiet, caller) {
     await requireClean(source, env, "before checkout", { abort });
     run = mkdtempSync(join(parent, "onrails-gate-"));
     const isolated = gateEnv(join(run, "git"));
-    const tree = await checkout(run, source, sha, isolated, abort);
-    cleared = await check(tree, run, sha, isolated, baseline, abort);
+    const user = seen.user = await testUser(run, REPORTER, abort, userOptions);
+    if (user.label) log(`Tests run as ${user.label}`);
+    const tree = await checkout(run, source, sha, isolated, abort, Boolean(user.owner));
+    cleared = await check(tree, run, sha, isolated, baseline, abort, user);
     requireRunning(personAsked); // A stop set during the run: no GATE PASS.
   } finally {
     try {
@@ -244,9 +276,10 @@ async function gate(sha, lockDirectory, abort, personAsked, quiet, caller) {
 /**
  * Run the gate and print its final verdict. Tests pass a separate lock directory for nested runs, and `quiet`
  * ({ rows, list, seconds, pollMs }) in place of the machine's own process rows, job list and wait. A `--caller` that
- * isn't a decimal pid above 1 prints the usage and exits 2, with no verdict.
+ * isn't a decimal pid above 1 prints the usage and exits 2, with no verdict. `user` ({ uid, passwd, setpriv }) stands
+ * in for the machine's own when the gate picks the test user (#2055).
  */
-export async function main([sha, ...args], { lockDirectory = SYSTEM_TEMP, quiet } = {}) {
+export async function main([sha, ...args], { lockDirectory = SYSTEM_TEMP, quiet, user: userOptions } = {}) {
   const valid = SHA.test(sha);
   const personAsked = args.includes(PERSON_ASKED);
   const at = args.indexOf(CALLER), given = at < 0 ? undefined : args[at + 1];
@@ -261,11 +294,12 @@ export async function main([sha, ...args], { lockDirectory = SYSTEM_TEMP, quiet 
   const interrupt = (name) => controller.abort(new Error(`interrupted by ${name}`));
   for (const name of signals) process.on(name, interrupt);
   let reason, stopped, busy, cleared;
+  const seen = {};
   try {
     if (!valid || extra.length) throw new Error("usage: gate.mjs <sha>");
     requireRunning(personAsked, true); // Before the lock and the checkout.
     process.umask(0o022);
-    cleared = await gate(sha, lockDirectory, controller.signal, personAsked, quiet, caller);
+    cleared = await gate(sha, lockDirectory, controller.signal, personAsked, quiet, caller, { userOptions, seen });
   } catch (error) {
     if (error instanceof GateStopped) stopped = error.message;
     else if (error instanceof GateNotQuiet && !controller.signal.aborted) busy = error.message;
@@ -285,6 +319,8 @@ export async function main([sha, ...args], { lockDirectory = SYSTEM_TEMP, quiet 
   reason = controller.signal.reason?.message ?? reason;
   // #1727: a pass that cleared timing files alone says so, so 6.1.4's record gets "rerun": true.
   if (!reason && cleared) process.stdout.write(`rerun: true (cleared ${cleared} timing files alone)\n`);
+  // #2055: a root gate that could drop nothing says so before its verdict, and the Checks: comment carries the line.
+  if (seen.user?.plain) process.stdout.write(`Tests ran as ${seen.user.label}\n`);
   process.stdout.write(reason ? `GATE FAIL ${valid ? sha : "-"} ${reason.replace(/[\r\n]/g, " ")}\n` : `GATE PASS ${sha}\n`);
   return reason ? 1 : 0;
 }
