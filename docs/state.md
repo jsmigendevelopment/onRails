@@ -1,6 +1,6 @@
 # State
 
-Sweep timer: live · send_later · sweep-0012+trig_013onm38FTMWWtEC7qtGFaNo · every 10 min · next 2026-12-14T00:12:41Z
+Sweep timer: live · send_later · sweep-0024+trig_018wKQyA8XNjdZvArfZtbLKL · every 10 min · next 2026-12-14T00:23:57Z
 
 As of 2026-12-02 20:17 UTC · main ea8f6a81 (read `git log origin/main` for the live head).
 
