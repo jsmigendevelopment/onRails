@@ -84,7 +84,7 @@ test("AC-2041-4: WHEN a path is in one of Rule A's groups THEN it is protected; 
   const cases = {
     "agent instructions": ["AGENTS.md", "apps/web/CLAUDE.md", ".agents/skills/build/SKILL.md", ".claude/settings.json", ".codex/hooks.json",
       "plugin/skills/idea/SKILL.md", "src/prompts/system.md", "lib/review.prompt.md", "docs/stack.md", "docs/profile.toml"],
-    "CI, hooks or workflows": [".github/workflows/ci.yml", ".husky/pre-commit", ".githooks/pre-push", ".gitlab-ci.yml", "lefthook.yml", ".gitattributes"],
+    "build pipelines, git hooks or .github": [".github/workflows/ci.yml", ".husky/pre-commit", ".githooks/pre-push", ".gitlab-ci.yml", "lefthook.yml", ".gitattributes"],
     "dependency manifests or lockfiles": ["package.json", "apps/web/package.json", "pnpm-lock.yaml", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock", "requirements.txt", ".npmrc"],
     "release or deploy config": ["RELEASING.md", "CHANGELOG.md", "wrangler.jsonc", "Dockerfile", "fly.toml", "scripts/deploy-test.mjs", "deploy/prod.yml", ".releaserc.json"],
     "security-path code": ["src/auth/session.ts", "src/features/auth/api.ts", "lib/crypto.ts", "src/middleware.ts", "allowed-domains.txt", "SECURITY.md", "src/permissions/check.ts"],

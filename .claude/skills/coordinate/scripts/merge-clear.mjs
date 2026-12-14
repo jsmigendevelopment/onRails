@@ -28,8 +28,8 @@ const BRANCH = /^(?:feat|fix)\/([1-9]\d{0,9})-/;
 export const PROTECTED = [
   // Agent instructions: the agent folders, instruction files, skills and prompts.
   ["agent instructions", /(?:^|\/)(?:\.agents|\.claude|\.codex|\.cursor|\.github\/copilot[^/]*)(?:\/|$)|(?:^|\/)(?:AGENTS(?:\.override)?|CLAUDE(?:\.local)?|GEMINI)\.md$|(?:^|\/)skills?\/|(?:^|\/)prompts?(?:\/|$)|\.prompt(?:\.[a-z]+)?$|(?:^|\/)SKILL\.md$/i],
-  // CI, hooks and workflows, and check config a hook or CI runs.
-  ["CI, hooks or workflows", /^\.github\/|(?:^|\/)(?:\.githooks|\.husky)\/|(?:^|\/)(?:\.gitlab-ci\.ya?ml|\.circleci\/|azure-pipelines\.ya?ml|Jenkinsfile|\.pre-commit-config\.ya?ml|lefthook\.ya?ml|\.gitattributes|\.gitmodules)/i],
+  // Build pipelines, git hooks and everything under .github/, and the config a hook or a pipeline reads.
+  ["build pipelines, git hooks or .github", /^\.github\/|(?:^|\/)(?:\.githooks|\.husky)\/|(?:^|\/)(?:\.gitlab-ci\.ya?ml|\.circleci\/|azure-pipelines\.ya?ml|Jenkinsfile|\.pre-commit-config\.ya?ml|lefthook\.ya?ml|\.gitattributes|\.gitmodules)/i],
   // Dependency manifests and lockfiles.
   ["dependency manifests or lockfiles", /(?:^|\/)(?:package\.json5?|package\.ya?ml|\.npmrc|\.yarnrc(?:\.ya?ml)?|pnpm-workspace\.ya?ml|\.pnpmfile\.c?js|go\.mod|go\.work|Cargo\.toml|pyproject\.toml|requirements[^/]*\.txt|Pipfile|setup\.py|setup\.cfg|Gemfile|composer\.json|Podfile|pubspec\.yaml|build\.gradle(?:\.kts)?|pom\.xml|mix\.exs|deno\.jsonc?)$/i],
   ["dependency manifests or lockfiles", LOCKFILES],
