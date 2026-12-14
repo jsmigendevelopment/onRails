@@ -96,6 +96,23 @@ test("isolated", () => {
   assert.match(result.stderr, /ok \d+ - isolated/);
 });
 
+test("#2055 threat 2: WHEN a test run as nobody swaps the evals TAP file for a link to a root-only file THEN the gate fails and never logs it", REAL_ROOT, (t) => {
+  const swap = `import { readFileSync, rmSync, symlinkSync } from "node:fs"; import { resolve } from "node:path"; import { test } from "node:test";
+test("swap", () => {
+  const args = readFileSync("/proc/" + process.ppid + "/cmdline", "utf8").split("\\0");
+  const tap = args.find((arg) => /^--test-reporter-destination=.*\\.tap$/.test(arg)).split("=")[1];
+  rmSync(tap); symlinkSync(resolve("../../../../secret.txt"), tap);
+});`;
+  const f = fixture({ files: { "evals/test/swap.test.mjs": swap } });
+  writeFileSync(join(f.root, "secret.txt"), "ROOT-ONLY-SECRET\n", { mode: 0o600 });
+  const why = openToNobody(f);
+  if (why) return t.skip(why);
+  const result = run(f);
+  fail(f, result, /evals gave incomplete results/);
+  assert.match(result.stderr, /\[evals\] TAP file not a regular file: its output was lost/);
+  assert.doesNotMatch(result.stderr, /ROOT-ONLY-SECRET/);
+});
+
 test("AC-2055-2: WHEN the gate runs as root where no non-root user is available THEN its result says the tests ran as root, and a Checks: line built from it says so", LINUX, () => {
   const f = withUser({ "cli/test/root-only.test.mjs": FAKE_ROOT_ONLY }, { uid: 0, setpriv: "/nonexistent/setpriv" });
   const result = run(f);
