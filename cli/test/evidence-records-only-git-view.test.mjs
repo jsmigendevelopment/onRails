@@ -2,7 +2,7 @@
 // file, a patched commit-graph or a shallow clone fails closed, and so does a criss-cross history (two merge bases).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
@@ -65,7 +65,12 @@ function lieInCommitGraph(dir, child, parent) {
   const count = b.readUInt32BE(at.OIDF + 255 * 4);
   const pos = (hex) => Array.from({ length: count }, (_, i) => b.toString("hex", at.OIDL + i * 20, at.OIDL + i * 20 + 20)).indexOf(hex);
   b.writeUInt32BE(pos(parent), at.CDAT + pos(child) * 36 + 20);
+  // Git writes the file read-only (0444), and only root can write over that. Opened for the patch, then put back as
+  // git left it, so a non-root runner plants the same file (#2045).
+  const { mode } = statSync(file);
+  chmodSync(file, 0o644);
   writeFileSync(file, b);
+  chmodSync(file, mode);
 }
 
 test("AC-2045-2: WHEN the verifier's .git/info/grafts moves a revert-plus-record head onto the commit before main's fix THEN verify exits 1", unixOnly, () => {
