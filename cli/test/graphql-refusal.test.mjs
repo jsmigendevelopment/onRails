@@ -62,7 +62,7 @@ const argv = process.argv.slice(2);
 const host = argv.indexOf("--hostname");
 if (host >= 0) argv.splice(host, 2);
 fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(argv) + "\\n");
-const cfg = JSON.parse(fs.readFileSync(process.env.FAKE_CFG, "utf8"));
+const cfg = JSON.parse(fs.readFileSync(require("path").join(__dirname, "..", "gh-cfg.json"), "utf8"));
 if (argv.includes("graphql")) { if (argv.includes("--include")) process.stdout.write(cfg.probe); process.exit(1); }
 const valued = ["--jq", "--input", "-H"];
 const path = argv.filter((a, i) => a !== "api" && !a.startsWith("--") && !valued.includes(argv[i - 1]) && a !== "-H").at(-1);
@@ -81,7 +81,7 @@ function fakeGh(bin, api, probe) {
   const cfg = join(bin, "..", "gh-cfg.json");
   const log = join(bin, "..", "gh-calls.log");
   writeFileSync(cfg, JSON.stringify({ api: { "repos/acme/kit": { id: 4343, owner: { login: "owner" } }, ...api }, probe }));
-  return { env: { FAKE_LOG: log, FAKE_CFG: cfg }, calls: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []) };
+  return { env: { FAKE_LOG: log }, calls: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []) };
 }
 
 const restReads = (calls) => calls.filter((argv) => argv.length === 2 && /\/(issues|pulls)\/comments\/\d+$/.test(argv[1]));
