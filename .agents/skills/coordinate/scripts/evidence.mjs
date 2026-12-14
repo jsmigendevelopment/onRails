@@ -9,8 +9,9 @@
 //     Reads the `Checks:` list of the pull request body (one command per `-` line, ended by a blank line). Each claim
 //     needs a record with exit code 0 at a commit on the branch, with only evidence files changed since, and each
 //     declared artifact must hash the same at the head. Reads git objects only: nothing is checked out or run.
-//     A body with no `Checks:` list passes only a records-only head (#2045): every path that differs from its merge base
-//     with refs/remotes/origin/main is an added valid insights record. Else it fails, as before.
+//     A body with no `Checks:` list passes only a records-only head (#2045): every commit it has that
+//     refs/remotes/origin/main lacks adds only valid insights records, or is a clean catch-up merge of main
+//     (evidence-records-only.mjs). Else it fails, as before.
 //     Exit 0: verified. 1: a claim with no record, a failing record, a bad hash, code changed after the record, or a
 //     record line that can't be read: each is named. 2: a usage or API error.
 //   evidence.mjs mismatch --gate <record file> --sha <head> [--dir <git dir>]
@@ -25,6 +26,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gh } from "./agent-files.mjs";
 import { claims } from "./evidence-claims.mjs";
+import { INSIGHTS, recordsOnly } from "./evidence-records-only.mjs";
 import { merge } from "./insights-carry.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
 import { git } from "./pr-size-trust.mjs";
@@ -34,16 +36,11 @@ const SHA = /^[0-9a-f]{40}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 // The only files that may change between a record's commit and the head: no code can hide under docs/evidence/.
 const EVIDENCE = /^docs\/evidence\/(\d+)\/([0-9a-f]{40})\.jsonl$/;
-// An insights record's whole path, <day>/<hhmm>-<kind>-<n>-<id>.json (kinds may hold a hyphen: fix-round). Linear: a
-// `-` is followed by a letter in the kind group and by a digit after it, so no part can match two ways (#1638).
-export const INSIGHTS = /^docs\/insights\/\d{4}-\d{2}-\d{2}\/\d{4}-[a-z]+(?:-[a-z]+)*-\d+-[0-9a-f]{6}\.json$/;
 const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 const HAS_CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const UNSAFE_ENV = /TOKEN|SECRET|PASSWORD|API_KEY|^GIT_|^GH_|^GITHUB_/i;
 const FILE_MODES = new Set(["100644", "100755"]);
 const SHOWN_FILES = 5;
-/** Main as the verifier's checkout has it: the full ref, never origin/main, which a tag or a local branch can shadow. */
-const MAIN = "refs/remotes/origin/main";
 
 class Usage extends Error {}
 const shown = (text) => String(text).replace(CONTROL, "?");
@@ -130,6 +127,8 @@ function run(argv) {
 
 // The `Checks:` reader lives in evidence-claims.mjs (#1990); callers and tests still import claims() from here.
 export { claims };
+// The insights record pattern lives in evidence-records-only.mjs (#2045); tests still read it from here.
+export { INSIGHTS };
 
 const gitEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !UNSAFE_ENV.test(k)));
 const ancestors = new Map();
@@ -170,23 +169,6 @@ function changes(dir, from, to) {
 /** Files that differ between `sha` and the head and are neither evidence files nor insights records added since. */
 function codeChanged(dir, sha, head) {
   return changes(dir, sha, head).filter((c) => !EVIDENCE.test(c.path) && !addedRecord(dir, sha, c)).map((c) => c.path);
-}
-
-/** True only when the head adds insights records and nothing else (#2045): every path that differs between its single
- * merge base with main (refs/remotes/origin/main, never the short name a tag or a branch can shadow) and the head is a
- * record addedRecord() accepts. Proved from git objects alone, never from the body, the branch name or a label. No
- * main, no merge base or more than one, no change, or any other change: false. */
-function recordsOnly(dir, head) {
-  let base;
-  try {
-    const main = git(["rev-parse", "--verify", "--quiet", `${MAIN}^{commit}`], { cwd: dir }).trim();
-    base = git(["merge-base", "--all", main, head], { cwd: dir }).trim();
-  } catch {
-    return false; // No main or no shared history proves nothing.
-  }
-  if (!SHA.test(base)) return false;
-  const changed = changes(dir, base, head);
-  return changed.length > 0 && changed.every((c) => addedRecord(dir, base, c));
 }
 
 /** The bytes of a regular file at the head, or null (missing, a link or a folder). */
