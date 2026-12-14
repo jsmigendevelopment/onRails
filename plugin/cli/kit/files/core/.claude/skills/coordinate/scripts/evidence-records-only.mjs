@@ -1,7 +1,8 @@
 // Whether a pull request head only adds insights records (#2045): what `evidence.mjs verify` accepts with no `Checks:`
 // list. Its own file to keep evidence.mjs under the file limit. Proved commit by commit from git objects, never from the
 // body, the branch name or a label, and fail-closed: any error or doubt is "not records-only".
-import { existsSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CAP, recordProblem } from "./insights-land.mjs";
 import { git } from "./pr-size-trust.mjs";
@@ -14,20 +15,11 @@ const SHA = /^[0-9a-f]{40}$/;
 const MAIN = "refs/remotes/origin/main";
 // A records pull request has a few commits. More than this is no records pull request, and bounds the work.
 const MAX_COMMITS = 50;
-// The verifier's own checkout must not change what git reports: a replace ref swaps a commit, a tree or a blob, a
-// grafts file or a patched commit-graph gives a commit other parents, and diff.ignoreSubmodules=all hides an added
-// gitlink. Every call here passes these (#2045, round 3).
+// Round 3's settings, kept on every call (#2045): a replace ref swaps a commit, a tree or a blob, and a grafts file or a
+// patched commit-graph gives a commit other parents. The fresh repository below has none of them; these say so twice.
 const PLAIN = ["--no-replace-objects", "-c", "core.useReplaceRefs=false", "-c", "core.commitGraph=false", "-c", "advice.graftFileDeprecated=false"];
 const ENV = { GIT_NO_REPLACE_OBJECTS: "1", GIT_GRAFT_FILE: "/dev/null" };
 const run = (dir, args, encoding = "utf8") => git([...PLAIN, ...args], { cwd: dir, encoding, env: ENV });
-
-/** True when the checkout could still bend history: a replace ref, a grafts file or a shallow clone's cut parents. */
-function bent(dir) {
-  if (run(dir, ["for-each-ref", "--count=1", "--format=%(refname)", "refs/replace/"]).trim()) return true;
-  const dirs = run(dir, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]).split("\n").filter(Boolean);
-  if (dirs.some((d) => existsSync(join(d, "info", "grafts")))) return true;
-  return run(dir, ["rev-parse", "--is-shallow-repository"]).trim() !== "false";
-}
 
 /** True when `a` is in the history of `b`. An error proves nothing, so it is false too. */
 function ancestor(dir, a, b) {
@@ -39,10 +31,30 @@ function ancestor(dir, a, b) {
   }
 }
 
-/** The commit refs/remotes/origin/main names, or null: no such ref, or it names no commit. */
-function mainCommit(dir) {
+/** The commit refs/remotes/origin/main names in the verifier's checkout, or null: no such ref. */
+function mainRef(dir) {
   const [sha, ref] = run(dir, ["show-ref", "--verify", MAIN]).trim().split(" ");
-  return ref === MAIN && SHA.test(sha) && run(dir, ["cat-file", "-t", sha]).trim() === "commit" ? sha : null;
+  return ref === MAIN && SHA.test(sha) ? sha : null;
+}
+
+/** A new bare repository in `temp` that holds main's commit and the head, with their history, and nothing of the
+ * verifier's checkout: no template, so no hooks or info/attributes; no config but git init's, so no merge driver; no
+ * working tree or HEAD commit, so no .gitattributes; no grafts, replace ref, commit-graph, alternates or shallow file.
+ * The fetch re-hashes every object it gets and checks the history of each ref it writes is whole, so an object in the
+ * checkout whose name and content disagree fails it. Whatever the checkout's own state does to the sending side can only
+ * fail it too. A ref the fetch rejects (a shallow root, with exit 0) leaves its history unchecked, so both refs must be
+ * there, on the exact commits. */
+function fresh(temp, dir, main, head) {
+  const source = run(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
+  const repo = join(temp, "proof.git");
+  run(temp, ["init", "-q", "--bare", "--template=", repo]);
+  const refs = [["refs/proof/main", main], ["refs/proof/head", head]];
+  const fetch = ["fetch", "-q", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", source];
+  run(repo, ["-c", "gc.auto=0", "-c", "maintenance.auto=false", ...fetch, ...refs.map(([ref, sha]) => `+${sha}:${ref}`)]);
+  for (const [ref, sha] of refs) {
+    if (run(repo, ["show-ref", "--verify", ref]).trim() !== `${sha} ${ref}`) throw new Error(`the fetch left ${ref} off ${sha}`);
+  }
+  return repo;
 }
 
 /** Each path that differs between two commits, with its status and its mode and blob at `to`. Plumbing, no renames,
@@ -78,31 +90,47 @@ function kind(dir, sha, main) {
   if (parents.length !== 2) return null;
   const [first, second] = parents;
   if (!ancestor(dir, second, main) || ancestor(dir, second, first)) return null;
-  // Under the same isolation as every other call; a conflict exits 1, which throws and proves nothing.
+  // In the fresh repository, with no attributes and no merge driver; a conflict exits 1, which throws and proves nothing.
   const merged = run(dir, ["merge-tree", "--write-tree", first, second]).split("\n")[0];
   return merged === run(dir, ["rev-parse", `${sha}^{tree}`]).trim() ? "merge" : null;
 }
 
-function proved(dir, head) {
-  if (!SHA.test(head) || bent(dir)) return false;
-  const main = mainCommit(dir);
-  if (!main) return false;
+/** The proof, read only from `repo`, the fresh copy. */
+function provedIn(repo, main, head) {
+  if (run(repo, ["rev-parse", "--is-shallow-repository"]).trim() !== "false") return false;
+  if ([main, head].some((sha) => run(repo, ["cat-file", "-t", sha]).trim() !== "commit")) return false;
   // Point 2's one merge base: a criss-cross history has more than one, and its three-dot diff can list code.
-  if (run(dir, ["merge-base", "--all", main, head]).split("\n").filter(Boolean).length !== 1) return false;
+  if (run(repo, ["merge-base", "--all", main, head]).split("\n").filter(Boolean).length !== 1) return false;
   // Every commit the head has that main lacks: a stale main ref leaves main's own newer commits in this list, and they
   // change code, so the head fails rather than passes.
-  const commits = run(dir, ["rev-list", `--max-count=${MAX_COMMITS + 1}`, head, `^${main}`]).split("\n").filter(Boolean);
+  const commits = run(repo, ["rev-list", `--max-count=${MAX_COMMITS + 1}`, head, `^${main}`]).split("\n").filter(Boolean);
   if (!commits.length || commits.length > MAX_COMMITS) return false;
-  const kinds = commits.map((sha) => kind(dir, sha, main));
+  const kinds = commits.map((sha) => kind(repo, sha, main));
   return kinds.includes("records") && kinds.every(Boolean);
 }
 
+/** The verifier's checkout gives only whether it is shallow, its main ref, its git dir and, through the fetch, objects
+ * that are re-hashed. Everything else is read from the fresh copy, removed whatever happens. */
+function proved(dir, head) {
+  // A shallow checkout fails closed, as in round 3: its cut history proves nothing, and the fix is to unshallow it.
+  if (!SHA.test(head) || run(dir, ["rev-parse", "--is-shallow-repository"]).trim() !== "false") return false;
+  const main = mainRef(dir);
+  if (!main) return false;
+  const temp = mkdtempSync(join(tmpdir(), "onrails-records-only-"));
+  try {
+    return provedIn(fresh(temp, dir, main, head), main, head);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
 /** True only when every commit the head has that refs/remotes/origin/main lacks adds valid insights records and
- * nothing else against its single parent, or is a clean catch-up merge of main, and at least one adds a record. */
+ * nothing else against its single parent, or is a clean catch-up merge of main, and at least one adds a record. Read
+ * from a fresh copy of the two commits, never from the verifier's checkout itself (#2045, round 4). */
 export function recordsOnly(dir, head) {
   try {
     return proved(dir, head);
   } catch {
-    return false; // A git error (no main ref, a missing object, a shallow history) proves nothing.
+    return false; // A git error (no main ref, a failed fetch, a missing object, a conflict) proves nothing.
   }
 }
