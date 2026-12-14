@@ -15,10 +15,13 @@
 // Either path then squash-merges over REST, pinned to <sha>: `PUT repos/<repo>/pulls/<pr>/merge`, so a push after the
 // check makes the call fail. It prints the merge commit, then reads main's tree and the head's tree and says whether
 // they are the same.
+// The organizer's clear (#2041, decision 2041-1), opt-in: where docs/profile.toml here sets `[lanes] merge_clear =
+// "exception"`, the code path also needs merge-clear.mjs's answer after the check passes: a clear at <sha>, or the
+// four conditions of the exception. Unset (or "off"): no clear is read, as before. The records path never needs one.
 // Exit 0: checked, merged, and main's tree is the head's. 1: the check failed (no merge call made), the merge call
 // failed, or main's tree can't be read or differs; the line names which. 2: a usage error, and nothing ran.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { commandFor } from "./command-for.mjs";
@@ -160,6 +163,51 @@ async function recordsCheck(opts) {
   return hold ? `merge-hold.mjs ${hold}` : null;
 }
 
+/** docs/profile.toml here, or "" when there's none. Throws when it can't be read. */
+function profileText() {
+  try {
+    return readFileSync(join(process.cwd(), "docs", "profile.toml"), "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return "";
+    throw new Error(`can't read docs/profile.toml (${error.code ?? error.message})`);
+  }
+}
+
+/** The clear mode: "off" unless the profile names merge_clear, so merge-clear.mjs loads only where it is used. */
+async function clearModeHere(profile) {
+  if (!/^\s*merge_clear\s*=/m.test(profile)) return "off";
+  const { clearMode } = await import("./merge-clear.mjs");
+  return clearMode(profile);
+}
+
+/** Why the pull request can't merge without the organizer's clear, or null; prints the clear or the channel line. */
+async function clearCheck(opts, profile, say) {
+  const { clearLine, decideClear, lanesValue, unclearedLine } = await import("./merge-clear.mjs");
+  const { repoTrust, trustedAuthor } = await import("../../ask/scripts/github-records.mjs");
+  let answer;
+  try {
+    const trust = repoTrust(opts.repo, ghText);
+    const coordination = opts.coordination ?? lanesValue(profile, "coordination_issue");
+    answer = await decideClear({ ...opts, coordination }, {
+      gh: (path) => gh(path),
+      pages: (path) => gh("--paginate", "--slurp", path).flat(),
+      trusted: (c) => trustedAuthor(c, trust),
+      gatePass: () => gatePass(opts),
+    });
+  } catch (error) {
+    answer = { problems: [`couldn't read what the clear needs: ${error.message}`] };
+  }
+  if (answer.clear) {
+    say(`cleared: comment ${answer.clear} says ${clearLine(opts.pr, opts.sha)}.`);
+    return null;
+  }
+  if (answer.exception) {
+    say(`no clear needed: gate, review, labels, lane and paths pass at ${opts.sha}. After the merge, post on the channel: ${unclearedLine(opts.pr, opts.sha)}`);
+    return null;
+  }
+  return `it needs the organizer's clear at this head (${answer.problems.join("; ")}). A clear is a trusted, unedited comment whose first line is exactly: ${clearLine(opts.pr, opts.sha)}`;
+}
+
 /** The tree of commit `ref` (a sha or a branch name), or throws. */
 function treeOf(repo, ref) {
   const tree = gh(`repos/${repo}/commits/${ref}`)?.commit?.tree?.sha;
@@ -170,6 +218,14 @@ function treeOf(repo, ref) {
 /** Runs the check, the merge and the tree check in order. Returns the exit code; prints one line per step. */
 async function main(opts) {
   const say = (line, code) => (process.stdout.write(`merge: ${line}\n`), code);
+  let profile;
+  let mode;
+  try {
+    profile = profileText();
+    mode = await clearModeHere(profile);
+  } catch (error) {
+    return say(`not merged: ${error.message}, so no merge call was made.`, 1);
+  }
   const way = route(opts);
   if (way.refuse) return say(`not merged: ${way.refuse}, so no merge call was made.`, 1);
   if (way.records) {
@@ -180,6 +236,8 @@ async function main(opts) {
     say(`code path: ${way.note}, so the code-PR checks run.`);
     const why = afterGate(opts);
     if (why) return say(`not merged: missing-records.mjs --after-gate ${why}, so no merge call was made. Fix what it lists, then run this again.`, 1);
+    const clear = mode === "exception" ? await clearCheck(opts, profile, say) : null;
+    if (clear) return say(`not merged: ${clear}, so no merge call was made.`, 1);
   }
   let merged;
   try {
