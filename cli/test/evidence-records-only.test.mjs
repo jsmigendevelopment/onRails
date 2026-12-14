@@ -2,7 +2,7 @@
 // objects (every path that differs from main's merge base is an added valid insights record), and nothing else.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
@@ -274,4 +274,19 @@ test("AC-2045-4: WHEN insights.mjs land opens a records pull request THEN verify
   const v = ev(dir, "verify", "77", "--repo", "acme/app", "--sha", sha, "--body-file", file, "--dir", dir);
   assert.equal(v.status, 0, v.stdout + v.stderr);
   assert.match(v.stdout, /records-only/);
+});
+
+test("AC-2045-5: WHEN the existing evidence, insights-land and merge tests run THEN they pass unedited", () => {
+  const cli = fileURLToPath(new URL("..", import.meta.url));
+  const names = ["claims-split", "comments", "differential", "fences", "wiring"].map((n) => `evidence-${n}`);
+  names.push("evidence", "insights-land", "insights-land-hold", "insights-land-isolation", "insights-land-skills", "merge", "merge-hold", "merge-records");
+  const files = names.map((n) => join("test", `${n}.test.mjs`));
+  assert.ok(files.every((f) => existsSync(join(cli, f))), "the existing test files are there");
+  // Without NODE_TEST_CONTEXT unset, a `node --test` started inside a test file skips its files and passes with none run.
+  const r = spawnSync(process.execPath, ["--require", "./test/safe-path-preload.mjs", "--test", "--test-reporter=tap", ...files],
+    { cwd: cli, encoding: "utf8", env: safeEnv({ NODE_TEST_CONTEXT: undefined }), timeout: 600_000 });
+  assert.equal(r.status, 0, r.stdout.slice(-4000) + r.stderr.slice(-2000));
+  const count = (name) => Number(new RegExp(`^# ${name} (\\d+)$`, "m").exec(r.stdout)?.[1]);
+  assert.ok(count("pass") > 100, `the files' tests ran: ${r.stdout.slice(-400)}`);
+  assert.equal(count("fail"), 0);
 });

@@ -1,7 +1,8 @@
 // Whether a pull request head only adds insights records (#2045): what `evidence.mjs verify` accepts with no `Checks:`
 // list. Its own file to keep evidence.mjs under the file limit. Proved commit by commit from git objects, never from the
 // body, the branch name or a label, and fail-closed: any error or doubt is "not records-only".
-import { merge } from "./insights-carry.mjs";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { CAP, recordProblem } from "./insights-land.mjs";
 import { git } from "./pr-size-trust.mjs";
 
@@ -13,10 +14,20 @@ const SHA = /^[0-9a-f]{40}$/;
 const MAIN = "refs/remotes/origin/main";
 // A records pull request has a few commits. More than this is no records pull request, and bounds the work.
 const MAX_COMMITS = 50;
-// The verifier's own config must not change what git reports: a replace ref swaps a commit, a tree or a blob, and
-// diff.ignoreSubmodules=all hides an added gitlink. Every call here passes these.
-const PLAIN = ["--no-replace-objects", "-c", "core.useReplaceRefs=false"];
-const run = (dir, args, encoding = "utf8") => git([...PLAIN, ...args], { cwd: dir, encoding, env: { GIT_NO_REPLACE_OBJECTS: "1" } });
+// The verifier's own checkout must not change what git reports: a replace ref swaps a commit, a tree or a blob, a
+// grafts file or a patched commit-graph gives a commit other parents, and diff.ignoreSubmodules=all hides an added
+// gitlink. Every call here passes these (#2045, round 3).
+const PLAIN = ["--no-replace-objects", "-c", "core.useReplaceRefs=false", "-c", "core.commitGraph=false", "-c", "advice.graftFileDeprecated=false"];
+const ENV = { GIT_NO_REPLACE_OBJECTS: "1", GIT_GRAFT_FILE: "/dev/null" };
+const run = (dir, args, encoding = "utf8") => git([...PLAIN, ...args], { cwd: dir, encoding, env: ENV });
+
+/** True when the checkout could still bend history: a replace ref, a grafts file or a shallow clone's cut parents. */
+function bent(dir) {
+  if (run(dir, ["for-each-ref", "--count=1", "--format=%(refname)", "refs/replace/"]).trim()) return true;
+  const dirs = run(dir, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]).split("\n").filter(Boolean);
+  if (dirs.some((d) => existsSync(join(d, "info", "grafts")))) return true;
+  return run(dir, ["rev-parse", "--is-shallow-repository"]).trim() !== "false";
+}
 
 /** True when `a` is in the history of `b`. An error proves nothing, so it is false too. */
 function ancestor(dir, a, b) {
@@ -67,16 +78,17 @@ function kind(dir, sha, main) {
   if (parents.length !== 2) return null;
   const [first, second] = parents;
   if (!ancestor(dir, second, main) || ancestor(dir, second, first)) return null;
-  const merged = merge(dir, first, second).tree;
-  return merged && merged === run(dir, ["rev-parse", `${sha}^{tree}`]).trim() ? "merge" : null;
+  // Under the same isolation as every other call; a conflict exits 1, which throws and proves nothing.
+  const merged = run(dir, ["merge-tree", "--write-tree", first, second]).split("\n")[0];
+  return merged === run(dir, ["rev-parse", `${sha}^{tree}`]).trim() ? "merge" : null;
 }
 
 function proved(dir, head) {
-  if (!SHA.test(head)) return false;
-  // merge() reads with the checkout's replace refs on: with any there, nothing is proved.
-  if (run(dir, ["for-each-ref", "--count=1", "--format=%(refname)", "refs/replace/"]).trim()) return false;
+  if (!SHA.test(head) || bent(dir)) return false;
   const main = mainCommit(dir);
   if (!main) return false;
+  // Point 2's one merge base: a criss-cross history has more than one, and its three-dot diff can list code.
+  if (run(dir, ["merge-base", "--all", main, head]).split("\n").filter(Boolean).length !== 1) return false;
   // Every commit the head has that main lacks: a stale main ref leaves main's own newer commits in this list, and they
   // change code, so the head fails rather than passes.
   const commits = run(dir, ["rev-list", `--max-count=${MAX_COMMITS + 1}`, head, `^${main}`]).split("\n").filter(Boolean);
