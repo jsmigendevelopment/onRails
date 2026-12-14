@@ -85,12 +85,13 @@ async function checkout(run, source, sha, env, abort, lent) {
 
 /**
  * #2055: lend the checkout and its Git folder to the test user, and open the run folder to it for search only, so no
- * one else's entry can be planted there. `back` takes back only what that user owns, never following a link.
+ * one else's entry can be planted there. `back` gives the gate's own user (root) only what that user owns, never
+ * following a link.
  */
 async function lend(run, owner, abort, back = false) {
   const paths = ["--", join(run, "work"), join(run, "repo")];
   if (!back) chmodSync(run, 0o711);
-  const args = back ? ["-R", "--no-dereference", `--from=${owner.uid}`, "0:0", ...paths]
+  const args = back ? ["-R", "--no-dereference", `--from=${owner.uid}`, `${process.getuid()}:${process.getgid()}`, ...paths]
     : ["-R", "--no-dereference", `${owner.uid}:${owner.gid}`, ...paths];
   const result = await runCommand("chown", args, { env: gateEnv(), abort, timeout: 120_000 });
   if (back) chmodSync(run, 0o700);
@@ -319,8 +320,8 @@ export async function main([sha, ...args], { lockDirectory = SYSTEM_TEMP, quiet,
   reason = controller.signal.reason?.message ?? reason;
   // #1727: a pass that cleared timing files alone says so, so 6.1.4's record gets "rerun": true.
   if (!reason && cleared) process.stdout.write(`rerun: true (cleared ${cleared} timing files alone)\n`);
-  // #2055: a root gate that could drop nothing says so before its verdict, and the Checks: comment carries the line.
-  if (seen.user?.plain) process.stdout.write(`Tests ran as ${seen.user.label}\n`);
+  // #2055: a root gate that couldn't run the tests as nobody says so before its verdict, for the Checks: comment.
+  if (seen.user?.plain) process.stdout.write(`Tests ran as ${seen.user.label.replace(/[\r\n]/g, " ")}\n`);
   process.stdout.write(reason ? `GATE FAIL ${valid ? sha : "-"} ${reason.replace(/[\r\n]/g, " ")}\n` : `GATE PASS ${sha}\n`);
   return reason ? 1 : 0;
 }

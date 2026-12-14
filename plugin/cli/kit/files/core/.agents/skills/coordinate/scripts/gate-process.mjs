@@ -63,8 +63,8 @@ export function runCommand(file, args, { cwd, env, abort, onLine, fd, timeout = 
   });
 }
 
-// #2055: a root gate's test step drops every capability, so a test that passes only through root's override fails here
-// as it does on a non-root runner. no-new-privs keeps a setuid program from taking them back.
+// #2055: the test step as `nobody` also drops every capability, and no-new-privs keeps a setuid program from taking
+// root back.
 const DROP = ["--no-new-privs", "--bounding-set=-all", "--inh-caps=-all"];
 
 /** The `nobody` user's { uid, gid } from `passwd`, or null when it has none or it is root. */
@@ -106,28 +106,33 @@ function pathNode() {
   return null;
 }
 
+/** Why `user` can't run the tests from `run` with `reporter` and the gate's node, naming the path, or "" when it can. */
+function unreachable(run, reporter, user) {
+  if (!reaches(dirname(run), user, 1)) return `nobody can't reach the run folder's parent ${dirname(run)}`;
+  if (!reaches(reporter, user, 4)) return `nobody can't read the gate's test reporter ${reporter}`;
+  const node = pathNode();
+  if (!node) return "no node on the gate's PATH";
+  return reaches(dirname(node), user, 1) && reaches(node, user, 5) ? "" : `nobody can't run node ${node}`;
+}
+
 /**
  * #2055: how the gate runs its test step, as { label, wrap, owner, plain }. Not root: as today, unwrapped. Root: as
- * `nobody` when it can reach the run folder and the reporter (`owner` is then the user the checkout is lent to); else
- * as root with every capability dropped; else as plain root, with `plain` set so the verdict says so. Tests pass
- * `uid`, `passwd` and `setpriv` in place of the machine's own.
+ * `nobody` (`owner` is then the user the checkout is lent to); else as plain root, with `plain` set so the verdict
+ * says so. No middle tier: root without capabilities is still uid 0, which owns root's files and takes a test's
+ * root-only branch, so it neither fails what a non-root runner fails nor passes what one passes (#2060 review).
+ * Tests pass `uid`, `passwd` and `setpriv` in place of the machine's own.
  */
 export async function testUser(run, reporter, abort, { uid = process.getuid(), passwd = "/etc/passwd", setpriv = "setpriv" } = {}) {
   if (uid !== 0) return { label: null, wrap: [] };
-  const works = async (wrap) => !(await runCommand(wrap[0], [...wrap.slice(1), "node", "--version"], {
-    cwd: "/", env: gateEnv(), abort, timeout: 30_000, onLine() {},
-  })).problem;
   const user = nobody(passwd);
-  let why = "no nobody user";
-  const node = pathNode();
-  if (user && !(reaches(dirname(run), user, 1) && reaches(reporter, user, 4))) why = "nobody can't reach the run folder";
-  else if (user && !(node && reaches(dirname(node), user, 1) && reaches(node, user, 5))) why = "nobody can't reach node";
-  else if (user) {
+  let why = user ? unreachable(run, reporter, user) : "no nobody user";
+  if (!why) {
     const wrap = [setpriv, `--reuid=${user.uid}`, `--regid=${user.gid}`, "--clear-groups", ...DROP, "--"];
-    if (await works(wrap)) return { label: `nobody (uid ${user.uid})`, wrap, owner: user };
-    why = "setpriv can't switch to nobody";
+    const tried = await runCommand(wrap[0], [...wrap.slice(1), "node", "--version"], {
+      cwd: "/", env: gateEnv(), abort, timeout: 30_000, onLine() {},
+    });
+    if (!tried.problem) return { label: `nobody (uid ${user.uid})`, wrap, owner: user };
+    why = `setpriv can't switch to nobody (${tried.problem})`;
   }
-  const wrap = [setpriv, ...DROP, "--"];
-  if (await works(wrap)) return { label: `root with every capability dropped (${why})`, wrap };
-  return { label: `root (${why}; setpriv can't drop capabilities)`, wrap: [], plain: true };
+  return { label: `root (${why})`, wrap: [], plain: true };
 }
