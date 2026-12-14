@@ -28,6 +28,7 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { graphqlRefused, recordHint } from "../../ask/scripts/body-record.mjs";
+import { graphqlFailed, undecided } from "../../ask/scripts/trust-live.mjs";
 import { MAX_FILES, changedPaths, gh, pages, prArgs } from "./agent-files.mjs";
 import { FRAGMENT_README, changelogProblems } from "./changelog-fragments.mjs";
 import { exfil } from "./exfil.mjs";
@@ -253,8 +254,9 @@ export function main(argv) {
   try {
     const proved = trustedPullText(repo, pull);
     body = proved ? pull.body ?? "" : "";
-    // Read now: a later edit check, such as the closing issue's, sets a route of its own.
-    if (!proved) hint = recordHint(pr);
+    // Read now: a later edit check, such as the closing issue's, sets a route of its own. Where GraphQL failed another
+    // way, the line names the route and the fallback (#2056).
+    if (!proved) hint = recordHint(pr) || (graphqlFailed() ? undecided(`pr-rules' description check on #${pr}`) : "");
     marked = markBinaries(repo, head, files);
     lines = measure(marked, generated(changedPaths(files))).total;
   } catch (error) {
