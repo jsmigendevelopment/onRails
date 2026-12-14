@@ -26,7 +26,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gh } from "./agent-files.mjs";
 import { claims } from "./evidence-claims.mjs";
-import { cappedBlobs, entries, forget, history, known, literal, onBranch, once, recordFiles } from "./evidence-reads.mjs";
+import { cappedBlobs, entries, forget, history, known, literal, onBranch, once, recordFiles, treeEntry } from "./evidence-reads.mjs";
 import { INSIGHTS, recordsOnly } from "./evidence-records-only.mjs";
 import { merge } from "./insights-carry.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
@@ -175,12 +175,10 @@ function codeChanged(dir, sha, head) {
   });
 }
 
-/** The bytes of a regular file at the head, or null (missing, a link or a folder). */
-function blobAt(dir, head, path) {
-  const out = git(["ls-tree", "-z", head, "--", path], { cwd: dir }).split("\0").filter(Boolean);
-  const m = out.map((e) => /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]*)$/.exec(e)).find((x) => x?.[4] === path);
-  if (!m || m[2] !== "blob" || !FILE_MODES.has(m[1])) return null;
-  const r = spawnSync("git", ["-C", dir, "cat-file", "blob", m[3]], { env: gitEnv(), maxBuffer: 256 * 1024 * 1024 });
+/** The bytes of the blob a treeEntry() names when it is a regular file, or null (a link, a folder or a submodule). */
+function blobOf(dir, [mode, type, oid]) {
+  if (type !== "blob" || !FILE_MODES.has(mode)) return null;
+  const r = spawnSync("git", ["-C", dir, "cat-file", "blob", oid], { env: gitEnv(), maxBuffer: 256 * 1024 * 1024 });
   return r.status === 0 ? r.stdout : null;
 }
 
@@ -240,9 +238,8 @@ function loadRecords(dir, head) {
  * listing of `rev` under `prefix`, shared by every path (#2053); any other is asked of ls-tree alone, as before. */
 function entryAt(dir, rev, path, prefix = "") {
   if (literal(path)) return entries(dir, rev, prefix).get(path) ?? null;
-  const found = git(["ls-tree", "-z", rev, "--", path], { cwd: dir }).split("\0").filter(Boolean)
-    .map((e) => /^(\d+) \w+ ([0-9a-f]+)\t([\s\S]*)$/.exec(e)).find((m) => m?.[3] === path);
-  return found ? `${found[1]} ${found[2]}` : null;
+  const found = treeEntry(dir, rev, path);
+  return found ? `${found[0]} ${found[2]}` : null;
 }
 
 /** True when `sha` is in the history of the verifier's own checkout, main as the gate sees it. Nothing from the head says so. */
@@ -283,8 +280,10 @@ function recordProblems(dir, head, r, claim) {
   const out = [];
   if (r.exit_code !== 0) out.push(`claim "${shown(claim)}": the record says exit ${r.exit_code} (${r.where})`);
   for (const [path, hash] of Object.entries(r.artifacts ?? {})) {
-    if (entryAt(dir, head, path) === null) continue;
-    const bytes = blobAt(dir, head, path);
+    // One ls-tree of this path says whether the head has it and what it is, and keeps nothing per level (#2059).
+    const entry = treeEntry(dir, head, path);
+    if (!entry) continue;
+    const bytes = blobOf(dir, entry);
     if (!bytes) out.push(`artifact ${shown(path)} of "${shown(claim)}": not a regular file at the head (${r.where})`);
     else if (sha256(bytes) !== hash) out.push(`artifact ${shown(path)} of "${shown(claim)}": hash at the head differs from the record (${r.where})`);
   }
