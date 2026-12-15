@@ -55,6 +55,9 @@ const SEND_BACKS = ["size", "review-must", "checks", "infra", "process", "claim-
 /** The outcomes a send-back may come with: a run that passed or finished sent nothing back. */
 const SENT_BACK = ["fail", "failed", "stopped", "handed-off"];
 
+/** How much of the gate a `check` record's run covered (#2262): the full checks, or build and typecheck only. */
+export const CHECK_SCOPES = ["full", "build"];
+
 export const KINDS = {
   // lines is a size-check record's counted lines of the head it checked (#427). The RETIRED fields are read-only text.
   job: {
@@ -62,9 +65,11 @@ export const KINDS = {
     ...Object.fromEntries(RETIRED.map((name) => [name, str(false)])), usage: used,
   },
   // state, fence and a null failed_step come from the local gate's mark-check.mjs --record (#331, decision 331-1).
+  // scope (#2262) says how much ran: `full`, or `build` for build and typecheck only. A record with none is from before
+  // it and was a full run. saved-pass.mjs counts only a full one.
   check: {
     commands: list(true, "object"), failed_step: { type: "str", req: false, nullable: true }, flaky_rerun: bool(false),
-    state: str(false, ["success", "failure"]), fence: str(false), usage: used,
+    state: str(false, ["success", "failure"]), fence: str(false), scope: str(false, CHECK_SCOPES), usage: used,
   },
   review: { round: int(), verdict: str(true, ["pass", "changes"]), must: int(), nice: int(), categories: list(false) },
   "fix-round": { round: int(), fixed: int() },
