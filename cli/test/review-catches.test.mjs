@@ -1,11 +1,12 @@
 // The held-out review-catches set (#2085): harvest, scoring, and keeping the cases out of every synced copy.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "./child.mjs";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "./child.mjs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COPIES } from "../../scripts/sync-copies.mjs";
+import { prepare } from "../../evals/run-review-catches.mjs";
 import { harvest } from "../../evals/review-catches-harvest.mjs";
 import { renderReport, scoreControl, scoreDefect } from "../../evals/lib/review-catches.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
@@ -54,4 +55,32 @@ test("AC-2085-4 support: the report names the run's model and effort and one row
   const report = renderReport({ route: { model: "m", effort: "high" }, results: [{ id: "c1", defect: "caught", control: "clean" }] });
   assert.match(report, /m at high effort/);
   assert.match(report, /\| c1 \| caught \| clean \|/);
+});
+
+test("AC-2085-5: WHEN a case is prepared for the reviewer THEN no other ref or object holding the cases or a later fix is reachable", () => {
+  const repo = tmp();
+  const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, env: safeEnv(), encoding: "utf8" });
+  git(repo, "init", "-q", "-b", "main");
+  writeFileSync(join(repo, "a.txt"), "one\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "base");
+  const base = git(repo, "rev-parse", "HEAD").trim();
+  mkdirSync(join(repo, "evals/review-catches/cases/x"), { recursive: true });
+  writeFileSync(join(repo, "evals/review-catches/cases/x/case.json"), '{"secret":"held-out-finding"}\n');
+  writeFileSync(join(repo, "a.txt"), "fixed\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "later fix");
+  const later = git(repo, "rev-parse", "HEAD").trim();
+  git(repo, "branch", "other");
+  const diffFor = (old) => `diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-${old}\n+two\n`;
+  for (const from of [base, later]) {
+    const dir = prepare(repo, from, diffFor(from === base ? "one" : "fixed"));
+    assert.equal(git(dir, "rev-list", "--all", "--count").trim(), "1");
+    assert.equal(git(dir, "for-each-ref", "--format=%(refname)").trim().split("\n").filter((r) => r !== "refs/heads/master" && r !== "refs/heads/main").length, 0);
+    assert.equal(git(dir, "remote").trim(), "");
+    assert.equal(git(dir, "cat-file", "--batch-all-objects", "--batch-check").includes(later), false);
+    assert.doesNotMatch(git(dir, "ls-tree", "-r", "--name-only", "HEAD"), /review-catches/);
+    assert.equal(existsSync(join(dir, "evals/review-catches")), false);
+    assert.match(git(dir, "diff", "HEAD"), /\+two/);
+  }
 });

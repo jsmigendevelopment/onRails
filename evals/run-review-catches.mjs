@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeArgs, claudeEnv, runClaude } from "./lib/claude.mjs";
 import { CASES_DIR, loadCases, parseRoute, renderReport, scoreControl, scoreDefect } from "./lib/review-catches.mjs";
@@ -13,12 +13,18 @@ const PROMPT = "Use the pr-review skill on the uncommitted change in this folder
 
 const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=eval", "-c", "user.email=eval@example.com", ...args], { cwd, stdio: ["ignore", "pipe", "pipe"] });
 
-/** Clones the repo at the case's base into a throwaway folder and applies the diff, uncommitted. */
-function prepare(repo, base, diff) {
+/** Makes a fresh one-commit repo holding only the case's base tree, with the diff applied uncommitted. No other ref or
+ * object comes along, so the reviewer under test can't read the held-out cases or a later fix through git. */
+export function prepare(repo, base, diff) {
   const dir = mkdtempSync(join(tmpdir(), "review-catches-"));
-  git(repo, "clone", "-q", "--no-checkout", repo, dir);
-  git(dir, "checkout", "-q", base);
-  const patch = join(dir, ".case.diff");
+  const tar = join(mkdtempSync(join(tmpdir(), "review-catches-tar-")), "base.tar");
+  git(repo, "archive", "--format=tar", "-o", tar, base, "--", ".", ":(exclude)evals/review-catches");
+  execFileSync("tar", ["-xf", tar, "-C", dir]);
+  rmSync(dirname(tar), { recursive: true, force: true });
+  git(dir, "init", "-q");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "base");
+  const patch = join(dirname(dir), `${basename(dir)}.diff`);
   writeFileSync(patch, diff);
   git(dir, "apply", patch);
   rmSync(patch);
