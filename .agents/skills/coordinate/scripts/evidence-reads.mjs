@@ -6,9 +6,17 @@ import { spawnSync } from "node:child_process";
 import { git } from "./pr-size-trust.mjs";
 
 const cache = new Map();
+// Whole-tree lists and history maps grow with the tree and the history, and a catch-up merge asks for them again at its
+// first parent, one level deeper each time (#2059). So only the LISTS most recently used are kept, whatever the depth;
+// a dropped one is read again from git when asked.
+const LISTS = 4;
+const lists = new Map();
 
 /** Drops every cached read. verify and mismatch call it first, so nothing carries over from another run in the process. */
-export const forget = () => cache.clear();
+export const forget = () => {
+  cache.clear();
+  lists.clear();
+};
 
 /** True when once() already holds a value for `key`. */
 export const known = (key) => cache.has(key);
@@ -17,6 +25,15 @@ export const known = (key) => cache.has(key);
 export function once(key, fn) {
   if (!cache.has(key)) cache.set(key, fn());
   return cache.get(key);
+}
+
+/** fn()'s value, as once() gives it, but only the LISTS values used last are kept (#2059). A throw keeps nothing. */
+function recent(key, fn) {
+  const value = lists.has(key) ? lists.get(key) : fn();
+  lists.delete(key);
+  lists.set(key, value);
+  if (lists.size > LISTS) lists.delete(lists.keys().next().value);
+  return value;
 }
 
 /** A path `git ls-tree <rev> -- <path>` reads as itself: no pathspec magic, no `.`, `..` or empty part for git to
@@ -28,7 +45,7 @@ const ENTRY = /^(\d+) \w+ ([0-9a-f]+)\t([\s\S]*)$/;
 /** Every entry at `rev` under `prefix` (the whole tree when empty), trees included, as path → `<mode> <oid>`, from one
  * `ls-tree -r -t`. Where a crafted tree repeats a name, the first entry wins, as entryAt()'s find() picks it. */
 export function entries(dir, rev, prefix) {
-  return once(`entries\0${dir}\0${rev}\0${prefix}`, () => {
+  return recent(`entries\0${dir}\0${rev}\0${prefix}`, () => {
     const found = new Map();
     for (const line of git(["ls-tree", "-r", "-t", "-z", rev, ...(prefix ? ["--", prefix] : [])], { cwd: dir }).split("\0")) {
       const m = ENTRY.exec(line);
@@ -38,10 +55,18 @@ export function entries(dir, rev, prefix) {
   });
 }
 
+/** `[mode, type, oid]` of the first entry `git ls-tree <rev> -- <path>` lists for exactly `path`, or null. One process,
+ * and nothing kept: a catch-up level asks about its own commit, so a kept list would grow with the levels (#2059). */
+export function treeEntry(dir, rev, path) {
+  const out = git(["ls-tree", "-z", rev, "--", path], { cwd: dir }).split("\0").filter(Boolean);
+  const m = out.map((e) => /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]*)$/.exec(e)).find((x) => x?.[4] === path);
+  return m ? m.slice(1, 4) : null;
+}
+
 /** The commits `git rev-list <head>` lists, in its order, as sha → place; empty when git can't list them, and the
  * caller then asks merge-base about each commit as before. */
 export function history(dir, head, firstParent = false) {
-  return once(`history\0${dir}\0${head}\0${firstParent}`, () => {
+  return recent(`history\0${dir}\0${head}\0${firstParent}`, () => {
     try {
       const shas = git(["rev-list", ...(firstParent ? ["--first-parent"] : []), head], { cwd: dir }).split("\n").filter(Boolean);
       return new Map(shas.map((sha, i) => [sha, i]));

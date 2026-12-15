@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { closeSync, constants, fstatSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
@@ -107,8 +107,9 @@ async function suite(tree, step, [name, folder, tests, files, concurrency], tap)
  * CLI suite's, so the log keeps one order (CLI, evals, timing) and no suite's lines mix. Each suite keeps its files and
  * concurrency, and the JSON channel stays one per suite. #1605: the TAP folder is made in `folder`, the gate's private run
  * folder, never under os.tmpdir(), and a TAP file missing at the end marks its suite incomplete, so the gate fails.
+ * #2055: `own` lends the TAP folder to the test user, so the TAP file is read without following a link or waiting on a pipe.
  */
-async function runAll(tree, step, log, now, folder) {
+async function runAll(tree, step, log, now, folder, own) {
   const all = plans(tree);
   const alone = all.filter(([name]) => name === TIMING_SUITE);
   const together = all.filter((plan) => !alone.includes(plan));
@@ -120,6 +121,7 @@ async function runAll(tree, step, log, now, folder) {
   const done = ({ result, seconds }) => log(`[${result.name}] done in ${seconds} s`);
   const tapFolder = mkdtempSync(join(folder, "onrails-gate-tap-"));
   try {
+    own(tapFolder);
     const taps = together.map((plan, i) => (i === 0 ? undefined : join(tapFolder, `${i}.tap`)));
     // Settle both before going on: a step that throws must not leave the other running unseen.
     const settled = await Promise.allSettled(together.map((plan, i) => timed(plan, taps[i]).then((run) => {
@@ -133,11 +135,11 @@ async function runAll(tree, step, log, now, folder) {
       if (!taps[i]) return;
       let text = "";
       try {
-        text = readFileSync(taps[i], "utf8");
+        text = readTap(taps[i]);
       } catch (error) {
-        if (error.code !== "ENOENT") throw error;
+        if (!["ENOENT", "ELOOP", "ENOTFILE"].includes(error.code)) throw error;
         run.result.complete = false;
-        log(`[${run.result.name}] TAP file missing: its output was lost`);
+        log(`[${run.result.name}] TAP file ${error.code === "ENOENT" ? "missing" : "not a regular file"}: its output was lost`);
       }
       if (text) log(text.replace(/\n$/, ""));
       done(run);
@@ -150,6 +152,16 @@ async function runAll(tree, step, log, now, folder) {
     return runs;
   } finally {
     rmSync(tapFolder, { recursive: true, force: true });
+  }
+}
+
+function readTap(path) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    if (!fstatSync(fd).isFile()) throw Object.assign(new Error("TAP file is not a regular file"), { code: "ENOTFILE" });
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
   }
 }
 
@@ -192,13 +204,14 @@ function timingOnly(tree, fresh, incomplete) {
 /**
  * Report each failure and return reasons for failing the gate. `folder` holds the run's private files: the gate passes
  * its run folder, which is also the checkout's parent, the default. `onCleared` gets the timing files cleared (#1727).
+ * `own` gets each folder the tests write in that the run makes, to lend it to the test user (#2055).
  */
 export async function runTests(tree, step, baseline, log, {
-  now = () => performance.now(), folder = dirname(tree), onCleared = () => {},
+  now = () => performance.now(), folder = dirname(tree), onCleared = () => {}, own = () => {},
 } = {}) {
   const problems = [];
   const total = Object.fromEntries(PRINT.map((key) => [key, 0]));
-  const runs = await runAll(tree, step, log, now, folder);
+  const runs = await runAll(tree, step, log, now, folder, own);
   const failed = new Map();
   const fresh = [];
   for (const { result } of runs) {
