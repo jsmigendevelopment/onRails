@@ -5,7 +5,7 @@ Use the facts you checked yourself. Never take a draft, parser, approval or refu
 1. Check the current reply and hold first. For a denial, stop that action immediately. Record the refusal. Never try another command, tool or session for it. Other authorised work continues.
 2. Have the PM handle ordinary choices and the family coordinator handle cross-app operations. For an owner exception, reproduce any failure and finish the work the team can do. Name the exact proposed change, the consequences of waiting and what stays safe without a reply. Set `prepared` only then.
 3. From the project root, import `prepare` from `.agents/skills/ask/scripts/ask-preflight.mjs`. Pass a locally built draft and a function that checks the exact proposed action with the consuming application's own parser. Return `true` only when the app reads the intended change. Never execute the proposal. An unavailable parser, exception or mismatch leaves the work with the PM.
-4. Use the result's `nextAction`. Only `request` can go to the person. Send it unchanged once with that same ID. Bump the revision when the proposal changes.
+4. Use the result's `nextAction`. Only `request` can propose an action to the person. Send it unchanged once with that same ID. Without a request, `alert: true` still requires the one mandatory blocker report under rule 16. Bump the revision when the proposal changes.
 
 Example for a proposed profile entry, using the kit's own reader and sample values only.
 

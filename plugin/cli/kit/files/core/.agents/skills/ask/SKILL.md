@@ -187,7 +187,7 @@ Steps 2 and 3 happen in the same turn you find the problem. A blocker said only 
 
    **Done when** a row is cited in the record (below Full, with the `needs-human` label and the "Waiting on you" line still written), or both files were searched and nothing covers it.
 1. **Pick the level** from the table. A blocker? Climb "Try before you block" first.
-   - **Before an owner request**, follow `references/exceptions.md`. Call `prepare` in `scripts/ask-preflight.mjs` with the consuming app's parser. If it returns no `request`, take its next action and skip the owner message and ping. Keep any required refusal or gate record. Otherwise use the returned request unchanged in steps 2 and 3. Keep other authorised work moving.
+   - **Before an owner request**, follow `references/exceptions.md`. Call `prepare` in `scripts/ask-preflight.mjs` with the consuming app's parser. Use its `request` unchanged in steps 2 and 3. Without a request, follow `nextAction` and keep any required refusal or gate record. If `alert` is true, still send the one mandatory 🛑 under rule 16. Report the harm or stop without proposing an unchecked action. Keep other authorised work moving.
 2. **Comment the message** on the issue or pull request. No issue to comment on? Open one. For a blocker or a decision, add the `needs-human` label. For a blocker, add `blocker` too, and the "Setup step for you" when the person must act outside the repo.
 3. **Ping and record it:**
    ```bash

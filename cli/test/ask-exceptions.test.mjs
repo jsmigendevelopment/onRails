@@ -129,3 +129,19 @@ test("AC-2109-2: holds and verified current answers prevent repeat requests but 
   ]) assert.ok(check({}, invalid).request);
   for (const need of ["pm", "cross-app"]) assert.ok(check({ need, alwaysStop: true }).request);
 });
+
+test("AC-2109-1: a path that normalises away the repository cannot serve as a return route", () => {
+  const scope = { ...draft.scope, repository: "example/.." };
+  const returnRoute = "https://github.com/example/../issues/12";
+  assert.equal(prepare({ ...draft, scope, returnRoute }, accepts).request, undefined);
+});
+
+test("AC-2109-2: a mandatory alert survives even when no proposed action can be sent", () => {
+  for (const reason of [{ critical: true }, { alwaysStop: true }, { scope: { ...draft.scope, riskClass: "always-stop" } }]) {
+    for (const problem of [{ denied: true }, { prepared: false }, { action: "bad TOML" }]) {
+      const result = prepare({ ...draft, ...reason, ...problem }, accepts);
+      assert.equal(result.alert, true);
+      assert.equal(result.request, undefined);
+    }
+  }
+});
