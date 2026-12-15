@@ -628,13 +628,15 @@
   "templates": {
     "research-library": {
       "CHANGELOG.md": "2ed7525867f92bd5b8648f9f030c26a1f2cc74ba8c70b8b034660ff5dfa17ec2",
-      "README.md": "945954920162d6d5d63f92dc51266b73cdb886334590e27a3981511aa3c3d5fc",
+      "README.md": "92dae76314136f9333fa2511cdd2b1b751f64710d89d34b13e89114ec5e74065",
       "briefs/README.md": "f48fbf1a22f883d1dcdc120efba12e039fb86515858b7234d0befca9518572be",
+      "implementation/README.md": "6d651fe6b82973548028da0f6ab32eaf7ced4d6c6cd21e24f34b1d402d159f0d",
       "research/README.md": "7d347765ae182687c8ede6f3776c6ed5e895485a0fa48f48c3c7dbf24bf13c1b",
       "research-library.json": "ca5bf9e3576428f124acdc0bf39d9351f0da73313e0c9f024d241294f4dae6e1",
       "schemas/library.schema.json": "ec4acb95e7179a8a033418160c6eeb04a1b2af083c9f1f5f6cca54196902335e",
       "schemas/provenance.schema.json": "8f2d04d8bd0b78d8db6be292c656af574cf31df393d4103a349c3cebfadeb53b",
-      "scripts/check-library.mjs": "2d037f0f4efbb76881ff03d19f6f245d080585c1443d184806210260fdd4972b",
+      "scripts/check-implementation.mjs": "734a1334ad722a8953e6b70b5dbb12bffc562c846bfe84b6115928f08fe6363f",
+      "scripts/check-library.mjs": "e05d75f494972171903e2f83c57a6da9247403aaaa5b566e2ee8e559cccfeb5e",
       "scripts/check-research.mjs": "9afa8f30306630b45c171d91fed854cab0f82f6f98faf02a10f4a575f594d66e",
       "scripts/command-for.mjs": "19f758fa3fe3a82f682cc49049d1568a6a102d30f0587b278a875215ed829b4b",
       "scripts/prose-toml.mjs": "9229d504b045b47136b88f250ee029a6673426986d7b45ca6d7121daac26a3e8",
