@@ -478,3 +478,17 @@ export function unreadFrom(text, parts) {
   }
   return mentions([text]) > seen || INDIRECT.test(text) ? 0 : Infinity;
 }
+
+// A shell tool call's keys that never hold a command (Claude Code's Bash, Codex's shell and exec_command). Every other key's value is read as one (#2040).
+const OPTIONS = new Set(["description", "timeout", "timeout_ms", "run_in_background", "dangerouslyDisableSandbox", "workdir", "cwd", "justification",
+  "yield_time_ms", "max_output_tokens", "with_escalated_permissions", "sandbox_permissions", "login"]);
+
+/**
+ * A shell tool call's commands, each text or a list of words, from each value of its input but OPTIONS'; or null when one can't be read
+ * in full (#2040): an object, or a list word that isn't a string. A number, a boolean or null holds no command.
+ */
+export function callCommands(input) {
+  const values = input && typeof input === "object" && !Array.isArray(input) ? Object.entries(input).filter(([k]) => !OPTIONS.has(k)).map(([, v]) => v) : [input];
+  if (values.some((v) => v !== null && typeof v === "object" && !(Array.isArray(v) && v.every((w) => typeof w === "string")))) return null;
+  return values.filter((v) => typeof v === "string" || Array.isArray(v));
+}
