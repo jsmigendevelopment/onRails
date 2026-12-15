@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
+import { safeEnv } from "./helpers.mjs";
 
 const root = fileURLToPath(new URL("../../.agents/skills/", import.meta.url));
 const script = join(root, "research/scripts/known.mjs");
@@ -20,7 +21,7 @@ function project(files) {
   return dir;
 }
 
-const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
+const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: safeEnv() });
 const table = (row) => `| # | Date | Decision |\n|---|---|---|\n${row}\n`;
 
 test("AC-2273-1: WHEN a decision file and a table row exist THEN both are listed with their text", () => {
