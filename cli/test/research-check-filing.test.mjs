@@ -82,6 +82,18 @@ test("AC-2271-2: WHEN the term is hidden by case, full-width letters, an invisib
   refused(check("Add a sort order\nThe list names VEX‍moor today.\n"), 2);
 });
 
+test("AC-2271-2: WHEN a named HTML reference splits the term or spells its letters THEN it exits 1", unix, () => {
+  for (const hidden of ["Zor&shy;blat Quill", "Zor&ZeroWidthSpace;blat Quill", "Zorblat&nbsp;Quill", "&Zopf;orblat Quill", "Zorblat Quill &copy;"]) {
+    const r = check(`Add a sort order\nThe list names ${hidden} today.\n`);
+    refused(r);
+    assert.match(r.stderr, /HTML named character reference other than &amp; &lt; &gt; &quot; &apos;/);
+  }
+  // The five basic ones are decoded and checked like any other text.
+  refused(check("Add a sort order\nThe list names Zorblat&lt;b&gt;&lt;/b&gt; Quill today.\n"), 1);
+  passed(check("Add a sort order\nTom &amp; Jerry &lt;3 &quot;lists&quot; &apos;today&apos;.\n"));
+  passed(check("Zor&shy;blat Quill\n", { repo: "person/private" }));
+});
+
 test("AC-2271-3: WHEN the repo's visibility read returns anything but true for private, or fails THEN the repo counts as public", unix, () => {
   for (const repo of ["person/public", "person/null", "person/empty", "person/forbidden", "person/missing", "not a repo"]) {
     refused(check("Add a sort order\nThe vexmoor list.\n", { repo }), 2);

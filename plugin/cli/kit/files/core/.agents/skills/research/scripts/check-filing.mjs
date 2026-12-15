@@ -19,7 +19,17 @@ const TAG = /<[^<>]*>/g;
 // Any run of spaces, hyphens or dashes, underscores or dots reads as one space.
 const SEPARATORS = /[\s\p{Pd}−_.]+/gu;
 
-// Percent escapes (a URL) and numeric character references (HTML) decoded, so neither hides a letter.
+// HTML's five basic named references, decoded. Any other named one (&shy;, &nbsp;, &popf;) can hide or spell a letter,
+// so a public filing that uses one is refused instead of decoded from a table that could fall behind GitHub's.
+const BASIC = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const NAMED = /&([A-Za-z][A-Za-z0-9]*);/g;
+
+/** True when the text uses a named character reference other than the five basic ones. */
+export function otherNamedReference(text) {
+  return [...text.matchAll(NAMED)].some(([, name]) => !Object.hasOwn(BASIC, name));
+}
+
+// Percent escapes (a URL) and numeric and basic named character references (HTML) decoded, so none hides a letter.
 function decode(text) {
   return text
     .replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
@@ -28,7 +38,8 @@ function decode(text) {
     .replace(/&#(?:[xX]([0-9A-Fa-f]{1,6})|(\d{1,7}));/g, (ref, hex, dec) => {
       const point = hex ? parseInt(hex, 16) : Number(dec);
       return point <= 0x10ffff && (point < 0xd800 || point > 0xdfff) ? String.fromCodePoint(point) : ref;
-    });
+    })
+    .replace(NAMED, (ref, name) => (Object.hasOwn(BASIC, name) ? BASIC[name] : ref));
 }
 
 // Case folded (upper then lower, so ß reads as ss), NFKC (full-width letters read as plain ones), with invisible
@@ -79,6 +90,10 @@ function main(argv) {
   const unreadable = list.unreadable ?? (empty >= 0 ? `restricted term ${empty + 1} is empty once marks and separators are dropped` : null);
   if (unreadable) {
     console.error(`refused: ${where}, and the restricted terms can't be read: ${unreadable}. Nothing goes to a public repo until [research] restricted in your personal profile is a list of strings.`);
+    return 1;
+  }
+  if (otherNamedReference(text)) {
+    console.error(`refused: ${where}, and the title or body uses an HTML named character reference other than &amp; &lt; &gt; &quot; &apos;. Write the character itself, then check again.`);
     return 1;
   }
   const found = matchedTerms(text, list.terms);
