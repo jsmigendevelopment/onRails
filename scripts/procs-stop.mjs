@@ -5,7 +5,7 @@
 // The master copy is scripts/procs-stop.mjs in the kit; sync-skills.mjs copies it next to procs.mjs.
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { base, callCommands, commandWords, ENV_READS, findAgent, isFlag, namesOptions, nodeWatch, quote, sameStart, segments, setterOf, UNREAD, unreadFrom } from "./procs-records.mjs";
+import { base, callCommands, commandWords, ENV_READS, findAgent, isFlag, namesOptions, nodeWatch, sameStart, segments, setterOf, UNREAD, unreadFrom } from "./procs-records.mjs";
 import { update } from "./procs-store.mjs";
 
 export const GRACE_S = 5;
@@ -442,6 +442,10 @@ function firstBlocked(all, background) {
   return null;
 }
 
+// A word safe to paste into a shell as it is (BARE), else single-quoted.
+const BARE = /^[\w@%+=:,./-]+$/;
+export const quote = (w) => (BARE.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
+
 /**
  * The exact registry command for a command longRunning found, ready to paste. script is `node <path to procs.mjs>`. After a
  * `cd` the folder is no longer the repo's root, so a relative script path would not be found there (#844): the line then
@@ -451,6 +455,14 @@ export function registryCommand(found, script, anchored = script) {
   const start = `${found.dir ? anchored : script} start --why "<why you need it>" --until "<when it stops>" --for 120 -- `;
   const env = found.assign.length ? ["env", ...found.assign] : [];
   return `${found.dir ? `cd ${quote(found.dir)} && ` : ""}${start}${[...env, ...found.argv].map(quote).join(" ")}`;
+}
+
+// A command from callCommands as [{ text, plain }]. A list gets main's reading (a last word after `-c` is the text; plain only if each word
+// is BARE), then its words as they are: with no shell each reaches the program whole, so `["bash", "-c", "pnpm dev", "x"]` runs `pnpm dev` (#2040).
+function readings(c) {
+  if (!Array.isArray(c)) return [{ text: c }];
+  const plain = c.every((w) => BARE.test(w));
+  return [{ text: c.length >= 3 && /^-[a-z]*c$/.test(c.at(-2)) ? c.at(-1) : c.join(" "), plain }, { text: c.map(quote).join(" "), plain }];
 }
 
 // A shell call whose command the guard can't read in full never passes (#2040, callCommands).
@@ -469,7 +481,7 @@ export function guardMessage(call, script, anchored = script, registryProblem, k
   if (call?.tool_name && !/^(?:bash|shell|local_shell|exec_command)$/i.test(call.tool_name)) return null;
   const input = call?.tool_input, all = callCommands(input), background = input?.run_in_background === true;
   if (!all) return UNREAD_CALL;
-  const found = all.map((c) => longRunning(c.text, { background, kit, plain: c.plain })).reduce(worse, null);
+  const found = all.flatMap(readings).map((c) => longRunning(c.text, { background, kit, plain: c.plain })).reduce(worse, null);
   if (!found) return null;
   const why = found.kind === "long" ? `\`${found.name}\` is a long-running command`
     : `\`${found.name}\` is started in the background and isn't known to end by itself`;

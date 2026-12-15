@@ -30,9 +30,9 @@ import { readFileSync, rmSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureWatcher, printable, readGuard, reap, sessionEnd, sessionStart, stopWorktrees, watch } from "./procs-hooks.mjs";
-import { MINUTE, SCRIPT, age, iso, newId, newRecord, quote, survey, whoAmI } from "./procs-records.mjs";
+import { MINUTE, SCRIPT, age, iso, newId, newRecord, survey, whoAmI } from "./procs-records.mjs";
 import { FIX, askAgain, fixable, homeDir, logFor, registryPath, untrusted, update } from "./procs-store.mjs";
-import { GRACE_S, NO_LIST, floor, forget, guardMessage, guarded, ownScript, stopRecords } from "./procs-stop.mjs";
+import { GRACE_S, NO_LIST, floor, forget, guardMessage, guarded, ownScript, quote, stopRecords } from "./procs-stop.mjs";
 import { realSys } from "./procs-sys.mjs";
 import { quiet, waitFor } from "./procs-wait.mjs";
 
