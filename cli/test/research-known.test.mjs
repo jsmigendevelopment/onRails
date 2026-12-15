@@ -26,12 +26,12 @@ const table = (row) => `| # | Date | Decision |\n|---|---|---|\n${row}\n`;
 
 test("AC-2273-1: WHEN a decision file and a table row exist THEN both are listed with their text", () => {
   const dir = project({
-    "docs/decisions/12-1.md": "# Decision 12-1\n\n- **Date:** 2026-12-01\n- **Decision:** Use SQLite.\n- **Why:** small.\n",
+    "docs/decisions/1228-1.md": "# Decision 1228-1\n\n- **Date:** 2026-12-01\n- **Decision:** Use SQLite.\n- **Why:** small.\n",
     "docs/decisions.md": table("| 3 | 2026-11-25 | Ship weekly. | A; B | why | person |"),
   });
   const out = run(dir);
   assert.equal(out.status, 0);
-  assert.equal(out.stdout, "## KNOWN\n- decision 12-1: Use SQLite.\n- decision 3: Ship weekly.\n");
+  assert.equal(out.stdout, "## KNOWN\n- decision 1228-1: Use SQLite.\n- decision 3: Ship weekly.\n");
 });
 
 test("AC-2273-2: WHEN only vision and stack exist THEN those two are listed with their first heading", () => {
@@ -47,11 +47,11 @@ test("AC-2273-3: WHEN there is no docs folder THEN it prints none yet and exits 
 
 test("AC-2273-4: WHEN text holds control, format or direction characters THEN they are shown escaped", () => {
   const dir = project({
-    "docs/decisions/5-1.md": "- **Decision:** a‮b\u0007c​d\n",
+    "docs/decisions/1228-1.md": "- **Decision:** a‮b\u0007c​d\n",
     "docs/vision.md": "# Hi⁦x\n",
   });
   const out = run(dir).stdout;
-  assert.match(out, /- decision 5-1: a\\u\{202E\}b\\u\{7\}c\\u\{200B\}d\n/);
+  assert.match(out, /- decision 1228-1: a\\u\{202E\}b\\u\{7\}c\\u\{200B\}d\n/);
   assert.match(out, /- docs\/vision\.md: Hi\\u\{2066\}x\n/);
   assert.doesNotMatch(out, /[‮\u0007​⁦]/);
 });
