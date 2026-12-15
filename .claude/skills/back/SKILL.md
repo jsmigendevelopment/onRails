@@ -45,6 +45,7 @@ Works the same in a brand-new thread or one that's been running all night. **Reb
 
 5. **Report, sized to the time away.** After a short break, 3 lines. After a night, at most 10 lines: counts plus the top three in each, with links to the rest.
    - **Hours since the last merge, first** (#2268): `node .agents/skills/back/scripts/since-merge.mjs --github <C>/prs-all.json` on step 3's saved list. Print its one line as the first line of the report, ahead of the newer-onRails line and loop activity. It exits 2 with a reason when the list can't be read: say so in that line's place.
+   - **Research filed versus merged, under FYI** (#2275): `node .agents/skills/back/scripts/research-count.mjs --github <C>/issues.json --github <C>/closed.json --github <C>/prs-all.json` on step 3's saved lists, in that order. Print its one line under FYI, after the since-merge line, which stays first. It exits 2 with a reason when a list can't be read: say so in that line's place.
    - **To try:** the "To try" list in `docs/state.md`, newest first: what to do and what they'll see, with the test link.
    - **Merged:** split into *checked and passed*, *checked and failed*, and *not checked yet*, with test links. Under each, the line `node .agents/skills/coordinate/scripts/insights-runs.mjs --pr <n> --brief` prints: who built and reviewed it, at what effort, how long (#129).
    - **Failed or parked,** and why.
