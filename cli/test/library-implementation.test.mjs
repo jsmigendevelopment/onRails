@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { libraryInit } from "../src/library-init.mjs";
 import { exists, logger, put, safeEnv, tmp } from "./helpers.mjs";
@@ -94,4 +95,10 @@ test("AC-2270-6: init makes implementation/README.md, and check-library.mjs pass
   assert.ok(exists(dir, "scripts/check-implementation.mjs"));
   const r = spawnSync(process.execPath, [join(dir, "scripts", "check-library.mjs")], { encoding: "utf8", env: safeEnv() });
   assert.equal(r.status, 0, r.stderr);
+});
+
+test("a library with no implementation/ folder still passes (a library from before #2270)", () => {
+  const dir = library({});
+  rmSync(join(dir, "implementation"), { recursive: true });
+  assert.equal(run(dir).status, 0);
 });

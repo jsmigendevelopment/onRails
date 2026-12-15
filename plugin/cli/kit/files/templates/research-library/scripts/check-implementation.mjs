@@ -56,7 +56,7 @@ export function checkImplementation(root, researchName) {
   if (indexText !== null && !index) errors.push(`${researchName}/README.md: no index table`);
   const dir = join(root, "implementation");
   let names = [];
-  try { names = readdirSync(dir); } catch (err) { errors.push(`implementation: can't be read (${err.code ?? err.message})`); }
+  try { names = readdirSync(dir); } catch (err) { if (err.code !== "ENOENT") errors.push(`implementation: can't be read (${err.code ?? err.message})`); } // no folder: a library from before #2270 passes
   if (names.length && !names.includes("README.md")) errors.push("implementation/README.md: missing, it holds the family top 10");
   const dossiers = new Set(index ? index.rows.map((r) => r.dossier.match(/\]\(([^)#/]+)\.md\)/)?.[1]).filter(Boolean) : []);
   const linked = new Set();
