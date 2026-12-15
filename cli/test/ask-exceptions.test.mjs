@@ -91,7 +91,9 @@ test("AC-2109-2: only the unchanged, unreplaced person decision on main for this
   record(5, "person");
   record(6, "person", { ...proposal, scope: { ...draft.scope, other: "permission" } });
   record(8, "person", { ...proposal, scope: { ...draft.scope, riskClass: "always-stop" } });
-  put(cwd, "docs/decisions.md", "Replaces decision 42-3. Replaces decision 42-10.");
+  record(10, "person");
+  const replacements = ["42-3", "42-10"].map((id) => `Replaces decision ${id}.`);
+  put(cwd, "docs/decisions.md", replacements.join(" "));
   git(cwd, "add", ".");
   git(cwd, "commit", "-qm", "main");
   git(cwd, "update-ref", "refs/remotes/origin/main", "HEAD");
