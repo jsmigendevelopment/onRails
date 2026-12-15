@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Check one issue body from a file or stdin. Exit 1 for missing fields or a decision that isn't made and sourced (#1507),
-// or 2 for a usage or read error. A `docs/` or `dossier:` source must be a file in the checkout this runs from.
+// Check one issue body from a file or stdin. Exit 1 for missing fields, a decision that isn't made and sourced (#1507) or
+// an AC ID used twice (#2080), or 2 for a usage or read error. Proof and numbering problems are warnings on stdout (exit 0). A `docs/` or `dossier:` source must be a file in the checkout this runs from.
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { plainIssueBody, readAcs } from "./check-gate-acs.mjs";
@@ -68,6 +68,33 @@ function decisionProblem(line) {
   return `Decision source not found: "${decision}" cites ${path}, which this checkout doesn't have. Commit the file or fix the path.`;
 }
 
+// Proof rule (#2080): an `auto` check names the test that proves it and the wrong build that test catches.
+const PROOF = /\bProof\s*[—–:-]/i;
+const ONLY_EXISTING = /^[\s"'`*_]*(?:all\s+|the\s+|every\s+)*(?:existing|current|old)\s+tests?\s+(?:still\s+|continue\s+to\s+)?(?:pass|passes|green|are\s+green|stay\s+green|stays\s+green)\W*$/i;
+
+// The problems in the numbering and proofs of the checks: { errors, warnings }, each a line to print.
+function proofProblems(acs) {
+  const errors = [];
+  const warnings = [];
+  const seen = new Set();
+  const numbers = new Map();
+  for (const ac of acs) {
+    if (seen.has(ac.id)) errors.push(`Repeated check ID ${ac.id}. Number each check once.`);
+    seen.add(ac.id);
+    const parts = /^(AC-.+)-(\d+)$/.exec(ac.id);
+    if (parts) numbers.set(parts[1], [...(numbers.get(parts[1]) ?? []), Number(parts[2])]);
+    const [claim, ...proof] = ac.text.split(PROOF);
+    const then = claim.split(/\bTHEN\b/i).slice(1).join(" THEN ");
+    if (ac.tag === "auto" && !proof.join("").trim()) warnings.push(`${ac.id} has no "Proof —" line. Name the test that proves it and a wrong build it would catch.`);
+    if (ONLY_EXISTING.test(then)) warnings.push(`${ac.id} only says existing tests pass. Name the behaviour that must stay the same.`);
+  }
+  for (const [prefix, list] of numbers) {
+    const missing = list.filter((n, i) => n !== i + 1 && !list.slice(0, i).includes(n));
+    if (missing.length && new Set(list).size === list.length) warnings.push(`${prefix}-<n> numbers skip or start late: ${list.join(", ")}. Number checks 1, 2, 3 without gaps.`);
+  }
+  return { errors, warnings };
+}
+
 function main(args) {
   if (args.length === 1 && args[0] === "--help") {
     process.stdout.write(`${USAGE}\n`);
@@ -90,8 +117,11 @@ function main(args) {
   if (!readAcs(body, READINESS).some((ac) => WHEN_THEN.test(ac.text))) {
     missing.push("Missing acceptance checks. Add AC-<issue>-<n>: WHEN <situation> THEN <result>.");
   }
+  const { errors, warnings } = proofProblems(readAcs(body, READINESS));
+  missing.push(...errors);
   if (!hasScope(body)) missing.push("Missing out-of-scope line. Write what this issue excludes.");
   for (const problem of decisionLines(body).map(decisionProblem)) if (problem) missing.push(problem);
+  if (warnings.length) process.stdout.write(`${warnings.map((w) => `warning: ${w}`).join("\n")}\n`);
   if (missing.length) process.stderr.write(`${missing.join("\n")}\n`);
   return Number(missing.length > 0);
 }
