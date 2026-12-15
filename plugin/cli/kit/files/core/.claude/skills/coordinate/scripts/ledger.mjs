@@ -206,6 +206,7 @@ function replay(file, ticket = "") {
         const row = open.get(entry.id);
         if (!row?.attempt || row.attempt.generation !== entry.generation) return;
         if (op === "retry") {
+          if (row.attempt.status !== "dispatched") return;
           if (!entry.words?.trim()) throw refuse("missing retry authorisation");
           row.attempt = { generation: entry.generation + 1, status: "pending" };
         } else {
@@ -339,6 +340,7 @@ function attempt(at, op, id, generation, words) {
   const row = find(state(at.file).open, id);
   if (!row.attempt || String(row.attempt.generation) !== generation) throw refuse("no such attempt generation");
   if (op === "dispatch" && row.attempt.status !== "pending") throw refuse("attempt already dispatched");
+  if (op === "retry" && row.attempt.status !== "dispatched") throw refuse("dispatch the pending generation first");
   if (op === "retry" && !words?.trim()) throw refuse("retry needs --words with the owner's authorisation");
   record(at, { op, id: row.id, generation: row.attempt.generation, words });
   console.log(op === "retry" ? row.attempt.generation + 1 : row.id);

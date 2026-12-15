@@ -28,7 +28,7 @@ function project() {
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
   };
-  return { cwd, run, rows, file: join(home, ".onrails", "boards", "app.ledger.jsonl") };
+  return { cwd, run, rows, env, file: join(home, ".onrails", "boards", "app.ledger.jsonl") };
 }
 
 test("AC-2110-1: one source event registers three independently provable owner asks", () => {
@@ -91,6 +91,9 @@ test("AC-2110-2: killing the writer just before acknowledgement leaves the oblig
   assert.equal(row.job, "Build #2");
   assert.deepEqual(row.attempt, { generation: 1, status: "pending" });
   assert.equal(p.run(["register"], message).status, 2);
+  const retry = p.run(["retry", row.id, "1", "--words", "Try again"]);
+  assert.equal(retry.status, 2, "a pending attempt has not been dispatched yet");
+  assert.match(retry.stderr, /pending/);
   assert.equal(p.run(["dispatch", row.id, "1"]).status, 0);
 });
 
@@ -122,6 +125,7 @@ test("AC-2110-3: five asks survive three context compactions and a restart, retr
   assert.equal(p.run(["dispatch", id, "1"]).status, 0);
   assert.equal(p.run(["retry", id, "1"]).status, 2, "no authorisation");
   assert.equal(p.run(["retry", id, "1", "--words", " "]).status, 2, "empty authorisation");
+  p.env.ONRAILS_NOW = "2026-12-15T12:00:00.000Z";
   const retry = ["retry", id, "1", "--words", "Try #3 again"];
   const result = p.run(retry);
   assert.equal(result.status, 0, result.stderr);
@@ -144,4 +148,14 @@ test("AC-2110-2: an incomplete write refuses dispatch without corrupting the las
   assert.equal(denied.stdout, "");
   assert.equal(readFileSync(p.file, "utf8"), partial);
   assert.equal(p.rows()[0].attempt.status, "pending");
+});
+
+test("AC-2110-2: skills gate acknowledgement, claims and launches and recover pending work after a restart", () => {
+  const skill = (name) => readFileSync(new URL(`../../.agents/skills/${name}/SKILL.md`, import.meta.url), "utf8");
+  const ask = skill("ask"), coordinate = skill("coordinate");
+  assert.match(ask, /Before acknowledging an owner message.*ledger\.mjs register --project/);
+  assert.match(ask, /Only exit 0 with one ID per ask allows acknowledgement/);
+  assert.match(coordinate, /before posting the claim, persist the pending builder attempt/);
+  assert.match(coordinate, /Before every launch.*ledger\.mjs dispatch <id> <generation>.*Only exit 0 allows the tool call/);
+  assert.match(coordinate, /After compaction or restart.*ledger\.mjs list --project <project> --json.*dispatch the existing pending generation/);
 });
