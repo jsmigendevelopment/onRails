@@ -26,7 +26,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gh } from "./agent-files.mjs";
 import { claims } from "./evidence-claims.mjs";
-import { cappedBlobs, entries, forget, history, known, literal, onBranch, once, recordFiles, treeEntry } from "./evidence-reads.mjs";
+import { cappedBlobs, eachChange, entries, forget, history, known, literal, onBranch, once, recordFiles, treeEntry } from "./evidence-reads.mjs";
 import { INSIGHTS, recordsOnly } from "./evidence-records-only.mjs";
 import { merge } from "./insights-carry.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
@@ -138,12 +138,14 @@ function validRecordBlob(dir, { oid, path }) {
   const r = spawnSync("git", ["-C", dir, "cat-file", "blob", oid], { env: gitEnv(), maxBuffer: 2 * CAP });
   return r.status === 0 && recordProblem(path, r.stdout) === null;
 }
+/** The name, status and mode of a finish record a builder added; addedRecords() checks the rest. */
+const namedAsRecord = (c) => INSIGHTS.test(c.path) && c.status === "A" && c.mode === "100644";
 /** The changes that are finish records a builder added after its evidence (#1638): a path the record's commit lacks,
  * with a record's exact name, a plain 100644 file at the head, at most CAP bytes (sized before it is read) and a valid
  * record. A modified or deleted record, a link, a submodule, an executable or any other name stays a change. The blobs
  * are sized and read in one batch each (#2053); a blob the batch didn't answer for is read alone, as before. */
 function addedRecords(dir, sha, list) {
-  const fresh = list.filter((c) => INSIGHTS.test(c.path) && c.status === "A" && c.mode === "100644" && entryAt(dir, sha, c.path, "docs/insights") === null);
+  const fresh = list.filter((c) => namedAsRecord(c) && entryAt(dir, sha, c.path, "docs/insights") === null);
   const key = (c) => `record\0${dir}\0${c.path}\0${c.oid}`;
   const read = cappedBlobs(dir, [...new Set(fresh.filter((c) => !known(key(c))).map((c) => c.oid))], CAP, gitEnv());
   return new Set(fresh.filter((c) => once(key(c), () => {
@@ -153,27 +155,27 @@ function addedRecords(dir, sha, list) {
   })));
 }
 
-/** Each path that differs between `from` and `to`, with its status and its mode and blob at `to`. No rename pairing:
- * a rename is a delete and an add. */
-function changes(dir, from, to) {
-  const parts = git(["diff", "--raw", "-z", "--no-renames", "--no-abbrev", from, to], { cwd: dir }).split("\0");
-  const out = [];
-  for (let i = 0; i + 1 < parts.length; i += 2) {
-    const [, mode, , oid, status] = parts[i].slice(1).split(" ");
-    out.push({ status, mode, oid, path: parts[i + 1] });
-  }
-  return out;
+/** Files that differ between `sha` and the head and are neither evidence files nor insights records added since: how
+ * many, and the first `limit` in git's order. A level holds only those and the changes named as records (#2071). */
+function changedSince(dir, sha, head, limit) {
+  const plain = [];
+  const named = [];
+  let count = 0;
+  eachChange(dir, sha, head, (c, place) => {
+    if (EVIDENCE.test(c.path)) return;
+    if (namedAsRecord(c)) named.push({ ...c, place });
+    else if (count++ < limit) plain.push({ place, path: c.path });
+  });
+  // A change named as a record that addedRecords() refuses stays a change, in its place.
+  const added = addedRecords(dir, sha, named);
+  const left = named.filter((c) => !added.has(c));
+  const paths = [...plain, ...left].sort((a, b) => a.place - b.place).slice(0, limit).map((c) => c.path);
+  return { count: count + left.length, paths };
 }
 
-/** Files that differ between `sha` and the head and are neither evidence files nor insights records added since. Once
- * per pair of commits (#2053): many records share a commit, and a catch-up head asks again for its first parent. */
-function codeChanged(dir, sha, head) {
-  return once(`changed\0${dir}\0${sha}\0${head}`, () => {
-    const all = changes(dir, sha, head);
-    const added = addedRecords(dir, sha, all.filter((c) => !EVIDENCE.test(c.path)));
-    return all.filter((c) => !EVIDENCE.test(c.path) && !added.has(c)).map((c) => c.path);
-  });
-}
+/** changedSince() up to SHOWN_FILES paths, once per pair of commits (#2053): many records share a commit, and a
+ * catch-up head asks again for its first parent. Only that much is kept, whatever the depth (#2071). */
+const codeChanged = (dir, sha, head) => once(`changed\0${dir}\0${sha}\0${head}`, () => changedSince(dir, sha, head, SHOWN_FILES));
 
 /** The bytes of the blob a treeEntry() names when it is a regular file, or null (a link, a folder or a submodule). */
 function blobOf(dir, [mode, type, oid]) {
@@ -268,9 +270,10 @@ function afterCatchUp(dir, head, r, claim, changed) {
   // a failure has no tree: no catch-up.
   const merged = once(`merge\0${dir}\0${branch}\0${main}`, () => merge(dir, branch, main).tree);
   if (!merged || !onBranch(dir, r.sha, branch) || problemsOf(dir, branch, r, claim).length) return changed;
-  if (merged === once(`tree\0${dir}\0${head}`, () => git(["rev-parse", `${head}^{tree}`], { cwd: dir }).trim())) return [];
-  const off = changed.filter((p) => entryAt(dir, head, p) !== entryAt(dir, merged, p));
-  return off.length ? off : changed;
+  if (merged === once(`tree\0${dir}\0${head}`, () => git(["rev-parse", `${head}^{tree}`], { cwd: dir }).trim())) return { count: 0, paths: [] };
+  // `changed` keeps SHOWN_FILES paths (#2071), so the whole list is read again: the same commits give the same paths.
+  const off = changedSince(dir, r.sha, head, Infinity).paths.filter((p) => entryAt(dir, head, p) !== entryAt(dir, merged, p));
+  return off.length ? { count: off.length, paths: off } : changed;
 }
 
 /** What stops one record from backing a claim, as lines. Empty: it does. Any file outside docs/evidence/ that differs
@@ -289,10 +292,10 @@ function recordProblems(dir, head, r, claim) {
     else if (sha256(bytes) !== hash) out.push(`artifact ${shown(path)} of "${shown(claim)}": hash at the head differs from the record (${r.where})`);
   }
   let changed = codeChanged(dir, r.sha, head);
-  if (changed.length) changed = afterCatchUp(dir, head, r, claim, changed);
-  if (changed.length) {
-    const more = changed.length > SHOWN_FILES ? ` and ${changed.length - SHOWN_FILES} more` : "";
-    out.push(`claim "${shown(claim)}": changed after its record at ${r.sha.slice(0, 12)} (${r.where}): ${shown(changed.slice(0, SHOWN_FILES).join(", "))}${more}`);
+  if (changed.count) changed = afterCatchUp(dir, head, r, claim, changed);
+  if (changed.count) {
+    const more = changed.count > SHOWN_FILES ? ` and ${changed.count - SHOWN_FILES} more` : "";
+    out.push(`claim "${shown(claim)}": changed after its record at ${r.sha.slice(0, 12)} (${r.where}): ${shown(changed.paths.slice(0, SHOWN_FILES).join(", "))}${more}`);
   }
   return out;
 }

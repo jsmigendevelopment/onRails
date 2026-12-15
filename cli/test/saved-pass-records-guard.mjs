@@ -14,6 +14,7 @@ export const namesRecords = (source) => NAMES_RECORDS.test(source);
 /** Files that name the record folders but read records only in temp folders or as text, each with its reason. */
 export const TEMP_ONLY = {
   "cli/test/evidence-memory.test.mjs": "builds a long catch-up history with one evidence record in a temp git repository",
+  "cli/test/evidence-memory-changed.test.mjs": "builds a long catch-up history under many changed files with one evidence record in a temp git repository",
   "cli/test/evidence-records-only-fresh.test.mjs": "builds union, merge-driver and planted-object checkouts in temp git repositories",
   "cli/test/evidence-records-only-git-view.test.mjs": "builds grafted, shallow and criss-cross histories in temp git repositories",
   "cli/test/evidence-records-only-history.test.mjs": "builds records-only histories in temp git repositories and a temp remote",
