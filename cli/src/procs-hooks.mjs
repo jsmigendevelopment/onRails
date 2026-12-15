@@ -4,7 +4,7 @@
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MINUTE, SCRIPT, age, findAgent, inspect, isAgent, isId, livePids, newId, newRecord, outline, past, sameStart, survey } from "./procs-records.mjs";
+import { MINUTE, SCRIPT, age, base, findAgent, inspect, isAgent, isId, livePids, newId, newRecord, past, sameStart, survey } from "./procs-records.mjs";
 import { GRACE_S, NO_AGENT, NO_LIST, forget, guarded, isLongProcess, stopRecords } from "./procs-stop.mjs";
 import { askAgain, fixable, load, logFor, untrusted, update } from "./procs-store.mjs";
 
@@ -273,6 +273,13 @@ export function findInWorktrees(sys, dir, me, { scope, minAge }) {
 
 const yes = async (ask, question) => Boolean(ask) && /^y(es)?$/i.test(await ask(`${question} [y/N] `));
 const fail = (log, message, code = 1) => (log(message), code);
+// A process's command line as a list shows it: the program and its first word, each cut to its file name or before any `=`, then an
+// ellipsis. Arguments can carry a token (rule 9). Moved from procs-records.mjs, which is near its 500 lines (#2296).
+function outline(args) {
+  const word = (w) => (w.includes("=") ? `${w.slice(0, w.indexOf("="))}=\u2026` : base(w));
+  const [program, first, ...more] = String(args ?? "").trim().split(/\s+/);
+  return `${word(program)}${first ? ` ${word(first)}` : ""}${more.length ? " \u2026" : ""}`;
+}
 const line = (p) => `- pid ${p.pid} · ${age(p.ms)} · ${p.mem ? `${Math.round(p.mem / 1024)} MB · ` : ""}${basename(p.wt)}${p.cwd.endsWith(" (deleted)") ? " (removed)" : ""} · ${printable(outline(p.args), { bare: true, max: 100, none: "no command" })}`;
 
 // The session-start hook (#843) names the servers and watchers the sweep would take (older than OLDER_HOURS) and the command that

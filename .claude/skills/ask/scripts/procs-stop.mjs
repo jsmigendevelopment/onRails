@@ -5,7 +5,7 @@
 // The master copy is scripts/procs-stop.mjs in the kit; sync-skills.mjs copies it next to procs.mjs.
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { base, callCommands, commandWords, ENV_READS, findAgent, isFlag, namesOptions, nodeWatch, sameStart, segments, setterOf, UNREAD, unreadFrom } from "./procs-records.mjs";
+import { base, callCommands, commandWords, ENV_READS, findAgent, isFlag, namesOptions, nodeWatch, sameStart, segments, setterOf, shellTexts, UNREAD, unreadFrom } from "./procs-records.mjs";
 import { update } from "./procs-store.mjs";
 
 export const GRACE_S = 5;
@@ -180,12 +180,13 @@ export function classify(words, depth = 0, own = {}) {
   if (!words.length) return { kind: "short" };
   const tool = base(words[0]), rest = words.slice(1), kit = own.kit ?? NOT_KIT, read = { plain: own.plain, how: own.how, seen: own.seen };
   if (["bash", "sh", "zsh", "dash", "ksh"].includes(tool) && depth < 3) {
-    const c = rest.findIndex((w) => /^-[a-z]*c$/.test(w));
-    if (c >= 0 && rest[c + 1] !== undefined) {
+    const { main, shell } = shellTexts(rest);
+    if (main || shell) {
       // The reader reads text as bash does. Another shell splits some otherwise (dash reads `&>` as `&` then `>`), and so may the outer
       // one where the text's word is one the scan reads past (targets): either way the scan reads every word past (code review 7660395837).
-      const foreign = tool !== "bash" || own.targets?.has(rest.length - c - 1) === true;
-      return worst(commands(rest[c + 1], depth + 1, kit, { ...read, foreign }).map((s) => (s.timeout ? { kind: "short" } : s.found)));
+      const text = (t) => (t ? commands(rest[t], depth + 1, kit, { ...read, foreign: tool !== "bash" || own.targets?.has(rest.length - t) === true })
+        .map((s) => (s.timeout ? { kind: "short" } : s.found)) : [{ kind: "unknown", name: tool }]);
+      return worst([...text(main), ...(shell ? text(shell) : [])]);
     }
   }
   if (tool === "node" && ownProcs(rest, kit, own.relative)) return { kind: "short", name: "procs" };

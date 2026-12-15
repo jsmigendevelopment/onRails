@@ -89,13 +89,6 @@ export function newId(sys, path) {
   for (;;) { const id = `p${randomBytes(2).toString("hex")}`; if (!taken.has(id)) return id; }
 }
 
-/** A process's command line as a list shows it: the program and its first word, each cut to its file name or before any `=`, then an ellipsis. Arguments can carry a token (rule 9). */
-export function outline(args) {
-  const word = (w) => (w.includes("=") ? `${w.slice(0, w.indexOf("="))}=\u2026` : base(w));
-  const [program, first, ...more] = String(args ?? "").trim().split(/\s+/);
-  return `${word(program)}${first ? ` ${word(first)}` : ""}${more.length ? " \u2026" : ""}`;
-}
-
 export function age(ms) {
   const m = Math.max(0, Math.floor(ms / MINUTE)), h = Math.floor(m / 60), d = Math.floor(h / 24);
   return d ? `${d}d ${h % 24}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
@@ -271,6 +264,18 @@ export const isFlag = (w) => w?.startsWith("-");
 // NAME+=value appends, and is an assignment too (#1850).
 const isAssign = (w) => /^[A-Za-z_]\w*\+?=/.test(w ?? "");
 export const base = (w = "") => w.replace(/\\/g, "/").split("/").pop().replace(/\.(?:cmd|exe|ps1)$/i, "");
+const SHELL_OPTION = /^(?:[-+]([A-Za-z]+)|--[a-z][a-z-]*)$/;
+/** Where a shell's -c text is in its words after its name, 0 for none (#2296): main, right after the first option ending in c (with none,
+ * main read the shell as not known to end), and shell, the first word past its options (SHELL_OPTION: -ce, +c, --norc) when c is in any
+ * group (-ce, -c -e, +c). Each o or O in a group, --rcfile and --init-file take the next word as their value (-o pipefail). */
+export function shellTexts(words) {
+  let at = 0, c = false, main = words.findIndex((w) => /^-[a-z]*c$/.test(w)) + 1;
+  for (let option; (option = SHELL_OPTION.exec(words[at] ?? "")); at++) {
+    c ||= (option[1] ?? "").includes("c");
+    at += ["--rcfile", "--init-file"].includes(option[0]) ? 1 : (option[1] ?? "").replace(/[^oO]/g, "").length;
+  }
+  return { main: main < words.length ? main : 0, shell: c && at < words.length && at !== main ? at : 0 };
+}
 const MAX_TIMEOUT_S = 3600;
 // timeout's flags that take the next word as their value: -k and -s, alone or ending a cluster (-vk 5), and --kill-after and
 // --signal, also abbreviated (--k, --si), so the duration after them is found (#1850).
