@@ -478,3 +478,22 @@ export function unreadFrom(text, parts) {
   }
   return mentions([text]) > seen || INDIRECT.test(text) ? 0 : Infinity;
 }
+
+// A word safe to paste into a shell as it is (BARE), else single-quoted.
+const BARE = /^[\w@%+=:,./-]+$/;
+export const quote = (w) => (BARE.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
+// A shell tool call's keys that never hold a command (Claude Code's Bash, Codex's shell and exec_command). Every other key's value is read as one (#2040).
+const OPTIONS = new Set(["description", "timeout", "timeout_ms", "run_in_background", "dangerouslyDisableSandbox", "workdir", "cwd", "justification",
+  "yield_time_ms", "max_output_tokens", "with_escalated_permissions", "sandbox_permissions", "login"]);
+
+/**
+ * A shell tool call's commands as [{ text, plain }], or null when one can't be read in full: an object, or a list word that isn't a string
+ * (#2040). A list gets main's reading (a last word after `-c` is the text; plain only if each word is BARE), then its words as they are:
+ * with no shell, each reaches the program whole, so `["bash", "-c", "pnpm dev", "x"]` runs `pnpm dev`.
+ */
+export function callCommands(input) {
+  const values = input && typeof input === "object" && !Array.isArray(input) ? Object.entries(input).filter(([k]) => !OPTIONS.has(k)).map(([, v]) => v) : [input];
+  if (values.some((v) => v !== null && typeof v === "object" && !(Array.isArray(v) && v.every((w) => typeof w === "string")))) return null;
+  return values.flatMap((v) => (!Array.isArray(v) ? (typeof v === "string" ? [{ text: v }] : []) : listReadings(v, v.every((w) => BARE.test(w)))));
+}
+const listReadings = (c, plain) => [{ text: c.length >= 3 && /^-[a-z]*c$/.test(c.at(-2)) ? c.at(-1) : c.join(" "), plain }, { text: c.map(quote).join(" "), plain }];
