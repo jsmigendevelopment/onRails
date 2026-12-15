@@ -40,7 +40,7 @@ function refused(result, rows, reason) {
   }
 }
 
-test("AC-1: placement takes the PM's account and channel from the roster and refuses another account", () => {
+test("AC-2108-1: placement takes the PM's account and channel from the roster and refuses another account", () => {
   const home = tmp(), cwd = tmp();
   const other = row(1), assigned = row(2);
   const { pm, account, channel } = assigned;
@@ -52,7 +52,7 @@ test("AC-1: placement takes the PM's account and channel from the roster and ref
   refused(place(home, cwd, [{ pm, channel: other.channel }]), [other, assigned], /requests/i);
 });
 
-test("AC-1: ambiguous or malformed assignments fail without printing private rows", () => {
+test("AC-2108-1: ambiguous or malformed assignments fail without printing private rows", () => {
   const home = tmp(), cwd = tmp();
   const entry = row(1), other = { ...row(2), pm: entry.pm };
   save(home, [entry, other]);
@@ -63,7 +63,7 @@ test("AC-1: ambiguous or malformed assignments fail without printing private row
 });
 
 for (const resource of ["machine", "checkSlot"]) {
-  test(`AC-2: the roster's higher priority wins a shared ${resource} in either request order`, () => {
+  test(`AC-2108-2: the roster's higher priority wins a shared ${resource} in either request order`, () => {
     const home = tmp(), cwd = tmp();
     const lower = row(10), higher = row(2);
     const { pm, account, channel } = higher;
@@ -75,7 +75,7 @@ for (const resource of ["machine", "checkSlot"]) {
   });
 }
 
-test("AC-2: a PM losing a machine does not reserve its check slot, and tied requests keep their order", () => {
+test("AC-2108-2: a PM losing a machine does not reserve its check slot, and tied requests keep their order", () => {
   const home = tmp(), cwd = tmp();
   const first = row(1), blocked = row(2), next = row(2), tied = row(2);
   save(home, [tied, next, blocked, first]);
@@ -88,7 +88,7 @@ test("AC-2: a PM losing a machine does not reserve its check slot, and tied requ
   assert.deepEqual(winners(result).map(({ pm }) => pm), [first.pm, next.pm]);
 });
 
-test("AC-2: a missing or invalid priority cannot decide a placement", () => {
+test("AC-2108-2: a missing or invalid priority cannot decide a placement", () => {
   const home = tmp(), cwd = tmp();
   for (const priority of [undefined, 0, 1.5, "1", Number.MAX_SAFE_INTEGER + 1]) {
     const bad = row(priority);
@@ -105,7 +105,7 @@ function checkout() {
   return cwd;
 }
 
-test("AC-3: the checkout contains no roster details after placing a PM from the private home file", () => {
+test("AC-2108-3: the checkout contains no roster details after placing a PM from the private home file", () => {
   const cwd = checkout(), home = tmp();
   const selected = row(1), other = row(2);
   const { pm, account, channel } = selected;
@@ -121,7 +121,7 @@ test("AC-3: the checkout contains no roster details after placing a PM from the 
   }
 });
 
-test("AC-3: a roster inside another repository is refused, even through a linked directory", () => {
+test("AC-2108-3: a roster inside another repository is refused, even through a linked directory", () => {
   const cwd = checkout(), inside = join(checkout(), "nested");
   const entry = row(1);
   save(inside, [entry]);
@@ -134,14 +134,14 @@ test("AC-3: a roster inside another repository is refused, even through a linked
   }
 });
 
-test("AC-3: the home file cannot be a hard link to a file in a checkout", () => {
+test("AC-2108-3: the home file cannot be a hard link to a file in a checkout", () => {
   const home = tmp(), cwd = checkout(), entry = row(1);
   save(home, [entry]);
   linkSync(join(home, roster), join(cwd, "copy"));
   refused(place(home, cwd, [{ pm: entry.pm }]), [entry], /roster/i);
 });
 
-test("AC-3: a world-readable roster is refused", { skip: process.platform === "win32" }, () => {
+test("AC-2108-3: a world-readable roster is refused", { skip: process.platform === "win32" }, () => {
   const home = tmp(), entry = row(1);
   save(home, [entry]);
   chmodSync(join(home, roster), 0o644);
