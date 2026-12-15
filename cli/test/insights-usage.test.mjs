@@ -110,7 +110,7 @@ test("AC-2079-2: WHEN a hand-written record hides an email, a path or a token in
   const record = (reason) => ({ v: 1, kind: "check", at: "2026-12-15T12:00:00.000Z", issue: null, pr: 4, sha: "a".repeat(40), job: null, tool: null, model: "unknown", effort: "unknown",
     commands: [], usage: { ...usage, unknown_reason: reason } });
   assert.deepEqual(validate(record("no sampler")), []);
-  for (const reason of ["no sampler jay@example.com", "read /home/jay/.claude/.credentials.json", "sk-ant-api03-x", "AKIAIOSFODNN7EXAMPLE"]) {
+  for (const reason of ["no sampler jay@example.com", "read /home/jay/notes/plan.txt", "sk-ant-api03-x", "AKIAIOSFODNN7EXAMPLE"]) {
     assert.deepEqual(validate(record(reason)), ["usage.unknown_reason: refused: it holds an email, a path or a token's shape"], reason);
   }
 });
