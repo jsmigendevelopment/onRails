@@ -177,13 +177,13 @@ export function issue(input) {
   return null;
 }
 
-// As saved-pass.mjs runs git: no hooks, no fsmonitor, no global or system config, no token, no signature check (it
-// could start gpg), and literal pathspecs, so a test path is only ever a path.
-const UNSAFE_ENV = /TOKEN|SECRET|PASSWORD|API_KEY|^GIT_|^GH_|^GITHUB_/i;
+// As saved-pass.mjs runs git: no hooks, no fsmonitor, no global or system config, no signature check (it could start
+// gpg), and literal pathspecs, so a test path is only ever a path. Its env is only PATH, as lane-evidence.mjs's: no
+// token and no GIT_ variable that moves the repository or adds config.
 const SAFE_GIT = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.attributesFile=/dev/null", "-c", "log.showSignature=false", "--literal-pathspecs"];
 function git(repo, args) {
   const env = {
-    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !UNSAFE_ENV.test(name))),
+    PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
     GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1", HOME: "/dev/null", XDG_CONFIG_HOME: "/dev/null",
     GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1", GIT_CEILING_DIRECTORIES: dirname(realpathSync(repo)),
   };
