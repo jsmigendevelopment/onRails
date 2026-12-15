@@ -108,21 +108,36 @@ export function decodeCommentId(id) {
 // gh's output for a call that failed, or "" when it printed none.
 const outputOf = (error) => (error?.stdout ? String(error.stdout) : "");
 
-/** True only when GitHub refused GraphQL itself: a 403 status line with no rate-limit header. */
-export function refusedGraphql(host, input) {
+// The one route that may fall back to REST. body-record.mjs reads a route that starts with it as "GraphQL refused".
+const REFUSED = "GraphQL refused with HTTP 403";
+
+/**
+ * What a failed GraphQL call was, from what `gh api --include graphql` printed: REFUSED only for a 403 status line with
+ * no `retry-after` and no `x-ratelimit-remaining: 0` header (a cloud seat's proxy, #2056, or GitHub's own refusal).
+ * A 429, a rate-limited 403, a 5xx, another status or no status line at all is named, and never REFUSED.
+ */
+export function failedRoute(out) {
+  const text = out.replaceAll("\r", "");
+  const end = text.indexOf("\n\n");
+  const [status = "", ...lines] = text.slice(0, end < 0 ? text.length : end).split("\n");
+  const [protocol, code] = status.split(" ");
+  if (!protocol?.startsWith("HTTP/") || !/^\d{3}$/.test(code ?? "")) return "GraphQL failed with no HTTP status (a cut connection, a timeout or gh itself)";
+  const headers = lines.map((line) => [line.slice(0, line.indexOf(":")).trim().toLowerCase(), line.slice(line.indexOf(":") + 1).trim()]);
+  const limited = headers.some(([name, value]) => name === "retry-after" || (name === "x-ratelimit-remaining" && value === "0"));
+  if (code === "429" || (code === "403" && limited)) return `GraphQL answered HTTP ${code} with a rate limit`;
+  if (code === "403") return REFUSED;
+  return code.startsWith("5") ? `GraphQL answered HTTP ${code}, a server error` : `GraphQL answered HTTP ${code}`;
+}
+
+// Asks GraphQL again with headers, so a failure can be told apart: see failedRoute.
+function probeRoute(host, input) {
   let out;
   try {
     out = ghApi(host, ["--include", "graphql", "--input", "-"], { input });
   } catch (error) {
     out = outputOf(error);
   }
-  const text = out.replaceAll("\r", "");
-  const end = text.indexOf("\n\n");
-  const [status = "", ...lines] = text.slice(0, end < 0 ? text.length : end).split("\n");
-  const [protocol, code] = status.split(" ");
-  if (!protocol?.startsWith("HTTP/") || code !== "403") return false;
-  const headers = lines.map((line) => [line.slice(0, line.indexOf(":")).trim().toLowerCase(), line.slice(line.indexOf(":") + 1).trim()]);
-  return !headers.some(([name, value]) => name === "retry-after" || (name === "x-ratelimit-remaining" && value === "0"));
+  return failedRoute(out);
 }
 
 // The ID of the target repository, read live, or null.
@@ -151,15 +166,24 @@ function restUnedited(repo, repoId, id, expected) {
   return { body: expected, edited: false, lastEditedAt: null, editor: null };
 }
 
-let route = "no edit check ran";
+const NONE = "no edit check ran";
+let route = NONE;
 /** The route the last fetchEdits call took, for a "can't verify" message. */
 export const editRoute = () => route;
-const VIA_REST = "GraphQL refused with HTTP 403, then REST, which proves only unedited comments";
+/** True when the last fetchEdits call got no edit data from GraphQL itself, so a hostile verdict it left is undecided. */
+export const graphqlFailed = () => route !== "GraphQL" && route !== NONE;
+const VIA_REST = `${REFUSED}, then REST, which proves only unedited comments`;
+const FALLBACK = "Fallback: run it on a trusted runner where GraphQL answers (a machine with gh signed in), or again once a rate limit resets.";
+
+/** One line for a check the last fetchEdits call (or the route `why` read from one) left undecided (#2056): what didn't
+ * decide, the route and why, and the fallback. */
+export const undecided = (what, why = route) => `Not decided: ${what}, because ${why}. ${FALLBACK}`;
 
 /**
  * Edit metadata for the nodes in candidates (node ID to the body REST returned, or undefined when no body is read), only
  * where GraphQL returns that body. A batch GraphQL refuses with HTTP 403 falls back to REST in `repo` (by default the
- * target repository from the origin or GH_HOST), only on the same host.
+ * target repository from the origin or GH_HOST), only on the same host. A caller that was given its repository passes
+ * it: a cloud seat's origin is often a local git proxy, which names no repository on the host (#2056).
  */
 export function fetchEdits(host, candidates, repo) {
   const ids = [...candidates.keys()];
@@ -176,8 +200,12 @@ export function fetchEdits(host, candidates, repo) {
     } catch (error) {
       if (error.code === "ENOBUFS" || error.code === "ERR_ENCODING_INVALID_ENCODED_DATA") throw error;
       // Without verified metadata the affected items keep the hostile verdict, unless REST proves one unedited.
-      if (!refusedGraphql(host, input)) continue;
-      route = "GraphQL refused with HTTP 403, and no target repository on this host for REST";
+      const failed = probeRoute(host, input);
+      if (failed !== REFUSED) {
+        route = `${failed}, so no REST fallback ran`;
+        continue;
+      }
+      route = `${REFUSED}, and no target repository on this host for REST`;
       target ??= repo ?? targetRepo();
       if (target?.host !== host) continue;
       route = VIA_REST;
@@ -189,7 +217,10 @@ export function fetchEdits(host, candidates, repo) {
       continue;
     }
     const { data, errors } = JSON.parse(raw);
-    if (Array.isArray(errors) && errors.length) continue;
+    if (Array.isArray(errors) && errors.length) {
+      route = "GraphQL answered with errors, so no REST fallback ran";
+      continue;
+    }
     if (!Array.isArray(data?.nodes)) throw new Error("invalid edit response");
     for (const node of data.nodes) {
       if (!node || typeof node.body !== "string") continue;
