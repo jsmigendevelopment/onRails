@@ -45,8 +45,9 @@ function fixture(bundle = "") {
   for (const name of ["gate.mjs", "gate-tests.mjs", "gate-process.mjs", "stop-switch.mjs"]) cpSync(join(SCRIPTS, name), join(scripts, name));
   put(root, "runner/references/gate-baseline.json", "{}");
   // #1257: the gate under test sees no other loop job; in the gate's own full run the evals suite runs beside this one.
+  // #2055: it picks its test user as a non-root gate does, so a root run prints no `Tests ran as root` line.
   put(root, "runner/run.mjs", `import { main } from "./scripts/gate.mjs";
-process.exitCode = await main(process.argv.slice(2), { lockDirectory: ${JSON.stringify(lock)}, quiet: { list: async () => [] } });`);
+process.exitCode = await main(process.argv.slice(2), { lockDirectory: ${JSON.stringify(lock)}, quiet: { list: async () => [] }, user: { uid: 1000 } });`);
   git(dir, "init", "-q", "-b", "main");
   const marker = join(dir, ".git/onrails-stop");
   const files = {

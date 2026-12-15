@@ -65,7 +65,12 @@ function fixtureRoot() {
 // #1257: by default a fixture's gate sees no other loop job, as the real test run around it would count as one.
 const QUIET = "{ list: async () => [] }";
 
-export function fixture({ files = {}, baseline = {}, lock, quiet = QUIET } = {}) {
+// #2055: by default a fixture's gate picks its test user as a non-root gate does, so a root test run sees main's gate
+// (tests unwrapped, as the running user) and no `Tests ran as root` line. gate-test-user.test.mjs passes `user: null`
+// for the machine's own choice, or its own stand-ins.
+const NOT_ROOT = { uid: 1000 };
+
+export function fixture({ files = {}, baseline = {}, lock, quiet = QUIET, user = NOT_ROOT } = {}) {
   const root = fixtureRoot();
   const dir = join(root, "source"), parent = join(root, "runs"), callerTemp = join(root, "caller-temp");
   const home = join(root, "caller-home"), bin = join(root, "bin");
@@ -77,7 +82,7 @@ export function fixture({ files = {}, baseline = {}, lock, quiet = QUIET } = {})
   for (const name of ["gate.mjs", "gate-tests.mjs", "gate-process.mjs", "stop-switch.mjs"]) cpSync(join(SCRIPTS, name), join(scripts, name));
   put(root, "runner/references/gate-baseline.json", JSON.stringify(baseline));
   put(root, "runner/run.mjs", `import { main } from "./scripts/gate.mjs";
-process.exitCode = await main(process.argv.slice(2), { lockDirectory: ${JSON.stringify(lock)}, quiet: ${quiet} });`);
+process.exitCode = await main(process.argv.slice(2), { lockDirectory: ${JSON.stringify(lock)}, quiet: ${quiet}${user ? `, user: ${JSON.stringify(user)}` : ""} });`);
   git(dir, "init", "-q", "-b", "main");
   const baseFiles = {
     ".gitignore": "cli/kit/\nignored.txt\n",
