@@ -44,6 +44,7 @@ cli/README.md linguist-generated
 .agents/skills/coordinate/scripts/automation-level.mjs linguist-generated
 .agents/skills/coordinate/scripts/full-row.mjs linguist-generated
 .agents/skills/coordinate/scripts/insights-record.mjs linguist-generated
+.agents/skills/coordinate/scripts/insights-usage.mjs linguist-generated
 .agents/skills/coordinate/scripts/insights-runs.mjs linguist-generated
 .agents/skills/coordinate/scripts/insights-week.mjs linguist-generated
 .agents/skills/name/scripts/command-for.mjs linguist-generated
@@ -54,6 +55,7 @@ cli/README.md linguist-generated
 .agents/skills/research/scripts/research-destination.mjs linguist-generated
 .agents/skills/research/scripts/research-profile.mjs linguist-generated
 .agents/skills/retro/scripts/insights-record.mjs linguist-generated
+.agents/skills/retro/scripts/insights-usage.mjs linguist-generated
 .agents/skills/update/scripts/latest.mjs linguist-generated
 .agents/skills/update/scripts/latest-report.mjs linguist-generated
 .agents/skills/writing-for-people/scripts/automation-level.mjs linguist-generated
@@ -67,6 +69,7 @@ cli/src/full-row.mjs linguist-generated
 cli/src/command-for.mjs linguist-generated
 cli/src/identity-profile.mjs linguist-generated
 cli/src/insights-record.mjs linguist-generated
+cli/src/insights-usage.mjs linguist-generated
 cli/src/insights-runs.mjs linguist-generated
 cli/src/insights-week.mjs linguist-generated
 cli/src/latest.mjs linguist-generated
