@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "kind": "check",
+  "at": "2026-12-15T00:01:58.723Z",
+  "issue": null,
+  "pr": 2060,
+  "sha": "4d32fdf104332fdfdcf2601d3d19baf58a8f25d1",
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "state": "success",
+  "fence": "Fence: kit gate machine, gate.mjs (unfenced, as approved for the kit gate)",
+  "commands": [
+    {
+      "name": "CLI tests",
+      "result": "pass",
+      "seconds": 430
+    },
+    {
+      "name": "evals",
+      "result": "pass",
+      "seconds": 292
+    },
+    {
+      "name": "CLI timing tests",
+      "result": "pass",
+      "seconds": 503
+    },
+    {
+      "name": "pr-rules.mjs",
+      "result": "pass",
+      "seconds": 3
+    }
+  ],
+  "failed_step": null,
+  "flaky_rerun": false
+}
