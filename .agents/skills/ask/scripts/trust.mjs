@@ -22,7 +22,7 @@ import { basename, delimiter, dirname, isAbsolute, join, posix, relative, resolv
 import { fileURLToPath } from "node:url";
 import { settingsSetEnv } from "./trust-settings.mjs";
 import { bodyRecordId, graphqlRefused } from "./body-record.mjs";
-import { HOST, fetchEdits, fetchIssue, ghApi, originRepo, targetRepo } from "./trust-live.mjs";
+import { HOST, editRoute, fetchEdits, fetchIssue, ghApi, graphqlFailed, originRepo, targetRepo, undecided } from "./trust-live.mjs";
 import { git, readInput, utf8Decoder } from "./trust-io.mjs";
 
 // A GitHub login: letters, digits and single inner hyphens, at most 39, or an app's "<name>[bot]".
@@ -369,11 +369,12 @@ const editCandidates = (list, trust) => new Map(list
   .filter((i) => typeof i.nodeId === "string" && classifyGitHubLogin(i.login, trust, i.type, "", i.appId) === "trusted")
   .map((i) => [i.nodeId, i.body]));
 
-/** Verify the exact bodies of live comment candidates against GitHub's edit metadata. */
-export function verifiedCommentText(comments, trust, host = (process.env.GH_HOST || "github.com").toLowerCase()) {
+/** Verify the exact bodies of live comment candidates against GitHub's edit metadata. `repo` ({ host, slug }) is where
+ * a refused GraphQL falls back to REST; left out, the origin's repository (#2056). */
+export function verifiedCommentText(comments, trust, host = (process.env.GH_HOST || "github.com").toLowerCase(), repo = undefined) {
   if (!HOST.test(host)) throw new Error("invalid host");
   const list = comments.map((comment) => trustItem("comment", comment));
-  const edits = fetchEdits(host, editCandidates(list, trust));
+  const edits = fetchEdits(host, editCandidates(list, trust), repo);
   return comments.filter((_, index) => {
     const item = list[index];
     return itemVerdict(item, trust, item.nodeId ? edits.get(item.nodeId) : item.offlineEdit, Boolean(item.nodeId)) !== "hostile";
@@ -410,9 +411,14 @@ function main(argv) {
     const json = live ? fetchIssue(repo, issue) : JSON.parse(readInput(file));
     const list = items(json);
     const trust = { owner, accounts: approvedAccounts(process.env, process.cwd(), repo) };
-    const edits = live ? fetchEdits(repo.host, editCandidates(list, trust)) : null;
+    const candidates = live ? editCandidates(list, trust) : null;
+    const edits = live ? fetchEdits(repo.host, candidates, repo) : null;
+    // Read now: the body record check sets a route of its own.
+    const why = live && graphqlFailed() ? editRoute() : null;
     const proof = live ? recordProof(json, list, trust, repo, edits) : null;
     process.stdout.write(render(list, trust, argv.includes("--json"), edits, proof) + "\n");
+    const open = why ? [...candidates.keys()].filter((id) => !edits.has(id) && id !== proof?.item.nodeId).length : 0;
+    if (open) process.stderr.write(`${undecided(`trust's edit check for ${open} ${open === 1 ? "post" : "posts"} by trusted logins (shown hostile)`, why)}\n`);
   } catch {
     // Parser and system errors can quote hostile input.
     process.stderr.write("trust: could not read the issue or pull request. Nothing was read.\n");
