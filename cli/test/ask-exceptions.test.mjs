@@ -99,7 +99,7 @@ test("AC-2109-2: only the unchanged, unreplaced person decision on main for this
   record(7, "person");
   git(cwd, "add", ".");
   git(cwd, "commit", "-qm", "branch");
-  const check = (change) => prepare({ ...draft, decision: "42-1", ...change }, accepts, cwd);
+  const check = (change) => prepare({ ...draft, decision: "42-1", ...change }, accepts, { cwd });
   assert.equal(check({}).coveredBy, "42-1");
   assert.equal(check({}).request, undefined);
   for (const decision of ["42-2", "42-3", "42-4", "42-5", "42-6", "42-7", { originator: "person", ...proposal }]) {
@@ -119,12 +119,13 @@ test("AC-2109-2: only the unchanged, unreplaced person decision on main for this
 
 test("AC-2109-2: holds and verified current answers prevent repeat requests but cannot widen permission", () => {
   const answer = { id: draft.id, originator: "person", verified: true };
-  const check = (change) => prepare({ ...draft, ...change }, accepts);
+  const check = (change, reply) => prepare({ ...draft, ...change }, accepts, { reply });
   assert.equal(check({ held: true }).request, undefined);
-  assert.equal(check({ answer }).request, undefined);
+  assert.equal(check({}, answer).request, undefined);
+  assert.ok(check({ answer }).request, "a draft cannot attest its own reply");
   for (const invalid of [
     draft.id, { ...answer, verified: false }, { ...answer, originator: "agent" },
     { ...answer, id: "ask-000000001-00000@r2" },
-  ]) assert.ok(check({ answer: invalid }).request);
+  ]) assert.ok(check({}, invalid).request);
   for (const need of ["pm", "cross-app"]) assert.ok(check({ need, alwaysStop: true }).request);
 });

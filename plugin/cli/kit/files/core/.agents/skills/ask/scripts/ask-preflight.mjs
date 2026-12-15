@@ -37,11 +37,10 @@ function message(item) {
 }
 
 /** accepts is a trusted adapter for the consuming application's parser. Only an explicit match counts. */
-export function prepare(item, accepts, cwd = process.cwd()) {
+export function prepare(item, accepts, { cwd = process.cwd(), reply = undefined } = {}) {
   if (item.denied) return { nextAction: "Stop this action. Record the refusal and continue other authorised work." };
   if (item.held) return { nextAction: "Leave the hold in place until explicitly lifted." };
-  const answer = item.answer;
-  if (answer?.originator === "person" && answer.verified === true && askRef(item.id) && answer.id === item.id) {
+  if (reply?.originator === "person" && reply.verified === true && askRef(item.id) && reply.id === item.id) {
     return { nextAction: "Verify the recorded answer and its application." };
   }
   const mustAsk = item.alwaysStop || item.critical || ["always-stop", "critical"].includes(item.scope?.riskClass);
