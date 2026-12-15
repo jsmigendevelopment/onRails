@@ -1,0 +1,5 @@
+bin/
+*.db
+*.db-*
+# Approved GitHub logins (trust.mjs, #925): private, never committed.
+.onrails/trust.local.json

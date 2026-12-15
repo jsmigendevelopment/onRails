@@ -287,7 +287,7 @@ Each one comes with a recipe. The web pack already ships Query and Form. It adds
 
 **How the code is laid out:** one folder per feature. A request goes from the route through its controller, service and repository or client. Lint keeps feature modules from reaching into each other. See [Guardrails](#-guardrails).
 
-A **stack pack** is that stack already working: configs, the folder skeleton, an example module through every layer, and the checks, previews and deploys as scripts the session runs. At slice 0 the agent pulls it into your project. There are 7 packs: 5 ready, 2 stubs. The five ready entries are four starters and one redirect.
+A **stack pack** is that stack already working: configs, the folder skeleton, an example module through every layer, and the checks, previews and deploys as scripts the session runs. At slice 0 the agent pulls it into your project. There are 8 packs: 6 ready, 2 stubs. The six ready entries are five starters and one redirect.
 
 | Pack | Status | What's in it |
 |---|---|---|
@@ -295,11 +295,12 @@ A **stack pack** is that stack already working: configs, the folder skeleton, an
 | [`monorepo-expo`](https://github.com/jsmigendevelopment/onRails/blob/main/stacks/monorepo-expo/) | Ready | One repo for web and mobile: an Expo app for iOS and Android, the web pack in `apps/web`, and one API contract both follow. |
 | [`astro`](https://github.com/jsmigendevelopment/onRails/blob/main/stacks/astro/) | Ready | A static content site for blogs, marketing pages, portfolios and docs. Astro builds typed Markdown and MDX into HTML, served from Cloudflare Workers, with an RSS feed, a sitemap and swappable design-token themes. |
 | [`electron`](https://github.com/jsmigendevelopment/onRails/blob/main/stacks/electron/) · [`electron-desktop`](https://github.com/jsmigendevelopment/onRails/blob/main/stacks/electron-desktop/PACK.md) | Ready | A Windows and macOS desktop app: separate main, preload and renderer, a sandboxed renderer with no Node, IPC checked with schemas, a strict CSP, and a local gate with Playwright for Electron. Signing and auto-update need your own certificates. `electron-desktop` is the old stub name and only points to `electron`. |
+| [`go-service`](https://github.com/jsmigendevelopment/onRails/blob/main/stacks/go-service/) | Ready | A Go service and CLI in one binary: an HTTP API under `/api/v1`, one example module from route to repository, SQLite through a pure-Go driver, the kit's error envelope, and `make check` with a lint that keeps SQL in the repository layer. |
 | [`python-fastapi`](https://github.com/jsmigendevelopment/onRails/blob/main/stacks/python-fastapi/PACK.md) · [`unity`](https://github.com/jsmigendevelopment/onRails/blob/main/stacks/unity/PACK.md) | Stub | Researched and fact-checked in 2026-11. Not built yet. The agent builds the starter in your project from `PACK.md`. |
 
 No pack for your stack? The agent sets up the same things by hand, and below Full it offers to save the result as a new pack.
 
-Go has [code style](https://github.com/jsmigendevelopment/onRails/blob/main/guide/code-style-go.md) and [app conventions](https://github.com/jsmigendevelopment/onRails/blob/main/guide/app-conventions-go.md) guides and no starter pack.
+Go has [code style](https://github.com/jsmigendevelopment/onRails/blob/main/guide/code-style-go.md) and [app conventions](https://github.com/jsmigendevelopment/onRails/blob/main/guide/app-conventions-go.md) guides and the `go-service` starter pack.
 
 The `tanstack-start` pack has 7 optional **add-ons**. The tech grill offers them as needed below Full and takes the recommended picks on Full. Add-ons that need keys stay off until they're set. The app still builds.
 
@@ -409,7 +410,7 @@ CLAUDE.md                  ← one line: @AGENTS.md
 .claude/hooks/             ← the session-start and notify hooks
 .codex/                    ← Codex: settings, command rules, and the same hooks
 .github/ISSUE_TEMPLATE/    ← the slice issue template
-stacks/                    ← 7 stack packs and 7 add-ons
+stacks/                    ← 8 stack packs and 7 add-ons
 cli/                       ← the onrails CLI
 plugin/                    ← the plugin: the four entry skills, `update` and a copy of the CLI (generated)
 .claude-plugin/            ← the plugin marketplace (Codex: .agents/plugins/)
