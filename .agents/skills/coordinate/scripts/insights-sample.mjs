@@ -60,10 +60,13 @@ const time = (text) => (typeof text === "string" && ZONE.test(text) ? Date.parse
 function rows(path, alias, window) {
   if (path === undefined) return { reason: "no sampler" };
   const file = path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
-  if (!isAbsolute(file)) return { reason: "the samples path must be absolute or start with ~/" };
+  if (!isAbsolute(file)) return { reason: "the samples path isn't absolute" };
   let text;
   try {
-    if (statSync(file).size > MAX_BYTES) return { reason: "the samples file is over 16 MB" };
+    // A device or a pipe (/dev/zero) never ends: only a plain file is read.
+    const stat = statSync(file);
+    if (!stat.isFile()) return { reason: "the samples path isn't a plain file" };
+    if (stat.size > MAX_BYTES) return { reason: "the samples file is over 16 MB" };
     text = readFileSync(file, "utf8");
   } catch (e) {
     return { reason: `the samples file can't be read (${e.code || "error"})` };
@@ -97,9 +100,10 @@ const whole = (v) => Number.isSafeInteger(v) && v >= 0;
 
 /** A run's JSON output, read whole. Throws naming the pair: the caller passed a file that isn't there or is too big. */
 function readOutput(path, what) {
-  let size;
-  try { size = statSync(path).size; } catch (e) { throw new Error(`usage.${what}: can't read the file (${e.code || "error"})`); }
-  if (size > 4 * MAX_BYTES) throw new Error(`usage.${what}: the file is over 64 MB`);
+  let stat;
+  try { stat = statSync(path); } catch (e) { throw new Error(`usage.${what}: can't read the file (${e.code || "error"})`); }
+  if (!stat.isFile()) throw new Error(`usage.${what}: not a plain file`);
+  if (stat.size > 4 * MAX_BYTES) throw new Error(`usage.${what}: the file is over 64 MB`);
   return readFileSync(path, "utf8");
 }
 

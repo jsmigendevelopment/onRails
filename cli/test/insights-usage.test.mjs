@@ -105,6 +105,24 @@ test("AC-2079-2: WHEN a record on a branch or in a comment holds a leaky alias T
   assert.deepEqual(validate(record), ["usage.account_alias: refused: it looks like an email address; use a short label such as work or personal"]);
 });
 
+test("AC-2079-2: WHEN a hand-written record hides an email, a path or a token in unknown_reason THEN validate refuses it", () => {
+  const usage = { account_alias: "work", window: "five_hour", util_before: null, util_after: null, sampled_at_before: null, sampled_at_after: null, source: null };
+  const record = (reason) => ({ v: 1, kind: "check", at: "2026-12-15T12:00:00.000Z", issue: null, pr: 4, sha: "a".repeat(40), job: null, tool: null, model: "unknown", effort: "unknown",
+    commands: [], usage: { ...usage, unknown_reason: reason } });
+  assert.deepEqual(validate(record("no sampler")), []);
+  for (const reason of ["no sampler jay@example.com", "read /home/jay/.claude/.credentials.json", "sk-ant-api03-x", "AKIAIOSFODNN7EXAMPLE"]) {
+    assert.deepEqual(validate(record(reason)), ["usage.unknown_reason: refused: it holds an email, a path or a token's shape"], reason);
+  }
+});
+
+test("AC-2079-3: WHEN the samples path is a device that never ends THEN the record is written with null values and the reason", { skip: process.platform === "win32" ? "no /dev/zero" : false }, () => {
+  const at = place();
+  writeFileSync(join(at.home, ".onrails", "profile.toml"), '[usage]\nsamples = "/dev/zero"\n');
+  const record = written(write(at, ["usage.account_alias=work"]));
+  assert.equal(record.usage.util_before, null);
+  assert.equal(record.usage.unknown_reason, "the samples path isn't a plain file");
+});
+
 test("AC-2079-3: WHEN no samples file is configured THEN the record is written with usage.util_before = null and unknown_reason = \"no sampler\"", () => {
   const record = written(write(place(), ["usage.account_alias=work"]));
   assert.equal(record.usage.util_before, null);

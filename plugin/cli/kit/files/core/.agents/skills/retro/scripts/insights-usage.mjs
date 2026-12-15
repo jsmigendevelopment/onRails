@@ -40,8 +40,10 @@ const isoUtc = (at) => typeof at === "string" && !Number.isNaN(Date.parse(at)) &
 const count = (v) => v === null || (Number.isSafeInteger(v) && v >= 0);
 const util = (v) => v === null || (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100);
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-// A reason is read by people, so no control or line-break character.
+// A reason is read by people, so no control or line-break character. The writer's reasons never hold an email, a path
+// or a token, so a record that does was written by hand: refused, like a leaky alias.
 const BAD_TEXT = /[\u0000-\u001f\u007f\u0085\u2028\u2029]/;
+const LEAKY = /[@/\\]|\b(?:sk|ghp|gho|ghu|ghs|ghr|github_pat|glpat|xox[abeoprs])[-_]/i;
 
 function tokenProblems(tokens) {
   if (tokens === null) return [];
@@ -70,6 +72,8 @@ export function usageProblems(record) {
   const reason = u.unknown_reason;
   if (reason !== undefined && (typeof reason !== "string" || reason === "" || reason.length > REASON_CAP || BAD_TEXT.test(reason))) {
     errors.push(`usage.unknown_reason: must be text of up to ${REASON_CAP} characters on one line`);
+  } else if (typeof reason === "string" && (LEAKY.test(reason) || LONG_RUN.test(reason))) {
+    errors.push("usage.unknown_reason: refused: it holds an email, a path or a token's shape");
   }
   if (reason === undefined && KNOWABLE.some((k) => u[k] === null)) errors.push("usage.unknown_reason: required when a value is null");
   return errors;
