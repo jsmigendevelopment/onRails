@@ -6,11 +6,13 @@
 // No dependencies. Exit 0 means due or done, 1 means not due, 2 means a usage or read error (nothing changes).
 //   node audit.mjs due --sha <main sha>                          prints due or not due, and why
 //   node audit.mjs record --sha <sha> --state running|pass|fail  writes the line; a pass sets the green sha
+//   node audit.mjs issue --sha <sha> --test <file> [--name <test name>] --error <file>
+//                                                                prints a p1 bug issue for one failing test (#2265)
 // --file <path> (default docs/state.md), --repo <dir> (default .) and --started <ISO> (record only) work too.
 // The clock is ONRAILS_NOW (an ISO time) in tests, else the real time.
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const MINUTE = 6e4;
@@ -91,33 +93,173 @@ export function record(text, sha, state, now, started) {
   return { code: 0, out: format(audit), text: withLine(text, audit) };
 }
 
+// `issue` (#2265). Test output and commit subjects are untrusted and go into a public issue. Fail-closed: each sits in a
+// fence or a code span nothing in it can close, hidden characters show escaped, and a body that can't fit isn't printed.
+const ERROR_LINES = 200;
+const ERROR_CHARS = 20000;
+const LOG_LINES = 100;
+const LOG_CHARS = 10000;
+const NAME_CHARS = 500;
+const TITLE_CHARS = 60; // a title stays under GitHub's 256, even with the longest code span delimiters
+const BODY_MAX = 60000; // under GitHub's 65,536, with room for what #2266 adds when it files the issue
+const ERROR_BYTES = 16 * 1024 * 1024;
+const LABELS = "bug, priority:p1";
+// Control, format, line and paragraph separator, and invisible characters: everything missing-records.mjs's HIDDEN has.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+const longest = (text, run) => (text.match(run) ?? []).reduce((most, r) => Math.max(most, r.length), 0);
+
+/** Text cut to maxLines lines and maxChars shown characters, hidden characters escaped. A newline stays one only when maxLines > 1. */
+export function clip(text, maxLines, maxChars) {
+  let shown = "", lines = 1, used = 0;
+  for (const c of text) {
+    const newline = c === "\n" && maxLines > 1;
+    const s = !newline && HIDDEN.test(c) ? `\\u{${c.codePointAt(0).toString(16)}}` : c;
+    if ((newline && lines === maxLines) || shown.length + s.length > maxChars) break;
+    if (newline) lines++;
+    shown += s;
+    used += c.length;
+  }
+  const total = text.split("\n").length;
+  return { shown, cut: used < text.length, lines, total, leftLines: total - lines, leftChars: text.length - used };
+}
+
+/** A fenced block that nothing in the text can close: its fence is longer than any backtick or tilde run in it. */
+const fenced = (text) => {
+  const fence = "`".repeat(Math.max(3, longest(text, /`+|~+/g) + 1));
+  return `${fence}\n${text}\n${fence}`;
+};
+
+/** One line of text in a code span that nothing in it can close early, cut to max shown characters. */
+function span(text, max) {
+  const c = clip(text, 1, max);
+  const tick = "`".repeat(longest(c.shown, /`+/g) + 1);
+  return `${tick} ${c.shown} ${tick}${c.cut ? " (cut)" : ""}`;
+}
+
+function issueBody({ sha, test, name, error, green, log }, limit) {
+  const e = clip(error, ERROR_LINES, limit);
+  const l = clip(log, LOG_LINES, LOG_CHARS);
+  const range = green ? `${green}..${sha}` : `-n 20 ${sha}`;
+  const note = (c, what) => (c.cut ? ["", `The ${what} is cut: it shows ${c.lines} of ${c.total} lines, and leaves out ${c.leftLines} lines and ${c.leftChars} characters.`] : []);
+  const text = [
+    "A full-suite audit of main found a failing test.",
+    "",
+    `- Main: ${span(sha, 40)}`,
+    `- Test file: ${span(test, NAME_CHARS)}`,
+    `- Test: ${name === undefined ? "not named: the file failed as a whole" : span(name, NAME_CHARS)}`,
+    "",
+    "## Error",
+    "",
+    fenced(e.shown),
+    ...note(e, "error"),
+    "",
+    "## The test file's commits",
+    "",
+    green ? `Since the last green audit, ${span(green, 40)}:` : "No audit of main has passed yet, so there's no green sha. The file's last 20 commits:",
+    "",
+    span(`git log --oneline ${range} -- ${test}`, NAME_CHARS + 100),
+    "",
+    l.shown ? fenced(l.shown) : "No commit in that range changed the file.",
+    ...note(l, "list"),
+  ].join("\n");
+  return { text, shown: e.shown.length };
+}
+
+/** The issue for one failing test: { title, labels, body }, or null when no body fits under BODY_MAX. */
+export function issue(input) {
+  let limit = ERROR_CHARS;
+  for (let tries = 0; tries < 5 && limit > 0; tries++) {
+    const body = issueBody(input, limit);
+    if (body.text.length <= BODY_MAX) return { title: `Audit: ${span(input.name ?? input.test, TITLE_CHARS)} fails on main`, labels: LABELS, body: body.text };
+    // A shorter error also shortens its fence, so the body shrinks by at least the overflow.
+    limit = Math.min(limit, body.shown) - (body.text.length - BODY_MAX);
+  }
+  return null;
+}
+
+// As saved-pass.mjs runs git: no hooks, no fsmonitor, no global or system config, no signature check (it could start
+// gpg), and literal pathspecs, so a test path is only ever a path. Its env is only PATH, as lane-evidence.mjs's: no
+// token and no GIT_ variable that moves the repository or adds config.
+const SAFE_GIT = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.attributesFile=/dev/null", "-c", "log.showSignature=false", "--literal-pathspecs"];
+function git(repo, args) {
+  const env = {
+    PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
+    GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1", HOME: "/dev/null", XDG_CONFIG_HOME: "/dev/null",
+    GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1", GIT_CEILING_DIRECTORIES: dirname(realpathSync(repo)),
+  };
+  const r = spawnSync("git", [...SAFE_GIT, ...args], { cwd: repo, env, encoding: "utf8", maxBuffer: ERROR_BYTES, stdio: ["ignore", "pipe", "pipe"] });
+  if (r.error || r.status !== 0) throw new Error(`git ${args[0]} failed: ${r.error?.message ?? (r.stderr.trim() || `exit ${r.status}`)}`);
+  return r.stdout;
+}
+
+// Relative, inside the tree, one path: no leading slash or drive, no "..", no empty or "." part, no NUL.
+const badTestPath = (p) => !p || p.length > 4096 || /^[\\/]|^[A-Za-z]:|\0/.test(p) || p.includes("..") || p.split(/[\\/]/).some((s) => s === "" || s === ".");
+
+/** True when path is a regular file (not a link, folder or submodule) in the tree of commit sha. */
+function inTree(repo, sha, path) {
+  const entries = git(repo, ["ls-tree", "-z", "--full-tree", `${sha}^{commit}`, "--", path]).split("\0").filter(Boolean);
+  const m = entries.length === 1 && /^(\d{6}) (\w+) [0-9a-f]+\t([^]*)$/.exec(entries[0]);
+  return Boolean(m) && m[3] === path && m[2] === "blob" && (m[1] === "100644" || m[1] === "100755");
+}
+
+function readError(path) {
+  const file = statSync(path);
+  if (!file.isFile() || file.size > ERROR_BYTES) throw new Error(`--error must be a file of at most 16 MB: ${path}`);
+  return readFileSync(path, "utf8").replace(/\r\n/g, "\n").replace(/\n$/, "");
+}
+
+/** Prints the issue for `issue`, or exits 2 with a reason and prints nothing. */
+function printIssue(opts, text) {
+  const last = parse(text);
+  if (last === "bad") return console.error("The Last audit line can't be read, so the last green audit isn't known."), 2;
+  const green = last && last.green !== "none" ? last.green : null;
+  try {
+    if (!inTree(opts.repo, opts.sha, opts.test)) return console.error(`--test isn't a file in the tree of ${opts.sha}: ${opts.test}`), 2;
+    const error = readError(opts.error);
+    const log = git(opts.repo, ["log", "--oneline", "--no-decorate", "--no-color", "--no-show-signature", ...(green ? [`${green}..${opts.sha}`] : ["-n", "20", opts.sha]), "--", opts.test]);
+    const out = issue({ sha: opts.sha, test: opts.test, name: opts.name, error, green, log: log.replace(/\n$/, "") });
+    if (!out) return console.error(`The issue body can't fit under ${BODY_MAX} characters, so none is printed.`), 2;
+    process.stdout.write(`${out.title}\n${out.labels}\n\n${out.body}\n`);
+    return 0;
+  } catch (e) {
+    return console.error(e.message), 2;
+  }
+}
+
+const STATE_FLAGS = ["sha", "state", "file", "repo", "started"];
+const FLAGS = { due: STATE_FLAGS, record: STATE_FLAGS, issue: ["sha", "test", "name", "error", "file", "repo"] };
+
 function readArgs(argv) {
   const [cmd, ...rest] = argv;
   const opts = { file: "docs/state.md", repo: "." };
   for (let i = 0; i < rest.length; i += 2) {
     const name = rest[i]?.replace(/^--/, "");
-    if (!rest[i]?.startsWith("--") || !["sha", "state", "file", "repo", "started"].includes(name) || rest[i + 1] === undefined) return { cmd, error: `can't read the arguments at "${rest[i]}"` };
+    if (!rest[i]?.startsWith("--") || !(Object.hasOwn(FLAGS, cmd) ? FLAGS[cmd] : STATE_FLAGS).includes(name) || rest[i + 1] === undefined) return { cmd, error: `can't read the arguments at "${rest[i]}"` };
     opts[name] = rest[i + 1];
   }
   return { cmd, opts };
 }
 
 function main(argv) {
-  const usage = "Usage: audit.mjs due --sha <sha> | record --sha <sha> --state running|pass|fail  [--file <path>] [--repo <dir>] [--started <ISO>]";
+  const usage = "Usage: audit.mjs due --sha <sha> | record --sha <sha> --state running|pass|fail | issue --sha <sha> --test <file> [--name <name>] --error <file>  [--file <path>] [--repo <dir>] [--started <ISO>]";
   const { cmd, opts, error } = readArgs(argv);
   const clock = process.env.ONRAILS_NOW ? Date.parse(process.env.ONRAILS_NOW) : Date.now();
   const started = opts?.started === undefined ? undefined : Date.parse(opts.started);
   const bad =
     error ||
-    (!["due", "record"].includes(cmd) && "the command must be due or record") ||
+    (!Object.hasOwn(FLAGS, cmd) && "the command must be due, record or issue") ||
     (!SHA.test(opts.sha ?? "") && "--sha needs a commit sha of 7 to 40 hex digits") ||
     (cmd === "record" && !STATES.has(opts.state) && "--state must be running, pass or fail") ||
     (cmd === "due" && opts.state !== undefined && "due takes no --state") ||
+    (cmd === "issue" && badTestPath(opts.test) && "--test must be a relative path in the repo, with no \"..\"") ||
+    (cmd === "issue" && !opts.error && "--error needs the file that holds the test's error") ||
+    (cmd === "issue" && opts.name === "" && "--name can't be empty") ||
     (!Number.isFinite(clock) && "ONRAILS_NOW must be an ISO time") ||
     (opts.started !== undefined && (cmd !== "record" || !Number.isFinite(started)) && "--started is an ISO time, for record only");
   if (bad) return console.error(`${bad}\n${usage}`), 2;
   const path = resolve(opts.file);
   const text = existsSync(path) ? readFileSync(path, "utf8") : "# State\n";
+  if (cmd === "issue") return printIssue(opts, text);
   const r = cmd === "due" ? due(text, opts.sha, clock, (audited) => countMerges(opts.repo, audited, opts.sha)) : record(text, opts.sha, opts.state, clock, started === undefined ? undefined : iso(started));
   if (r.text !== undefined && r.text !== text) writeFileSync(path, r.text);
   (r.code === 2 ? console.error : console.log)(r.out);
