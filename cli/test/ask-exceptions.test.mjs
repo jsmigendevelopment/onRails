@@ -1,0 +1,130 @@
+// #2109: run the same preflight a PM uses before posting a request.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { put, tmp } from "./helpers.mjs";
+import { git } from "./pr-rules-fakes.mjs";
+import { prepare } from "../../.agents/skills/ask/scripts/ask-preflight.mjs";
+import { readIdentityProfile } from "../../.agents/skills/ask/scripts/identity-profile.mjs";
+import { parse } from "../../.agents/skills/ask/scripts/request-id.mjs";
+import { askBook } from "../../.agents/skills/coordinate/scripts/board-asks.mjs";
+
+const draft = {
+  need: "judgement", prepared: true, id: "ask-000000001-00000@r3", project: "example",
+  question: "Connect the preview account?", why: "Only you can choose the account.",
+  scope: {
+    operation: "Set the preview repository", repository: "example/app",
+    riskClass: "identity", destination: "docs/profile.toml", policyVersion: "2",
+  },
+  action: '[identity]\nrepository = "example/app"', recommendation: "Use the team account.",
+  consequences: "Preview builds will have access to the test project.",
+  safeDefault: "Leave previews off and keep testing locally.",
+  returnRoute: "https://github.com/example/app/issues/12", checkBy: "2026-12-17T09:00:00Z",
+};
+
+// The kit's identity check consumes this exact TOML. Valid TOML alone doesn't mean it uses the setting.
+const accepts = (action) => readIdentityProfile(action)?.repository === "example/app";
+
+test("AC-2109-1: a prepared request carries the exact proposal and round-trips through the ask parser and board", () => {
+  const { request } = prepare(draft, accepts);
+  const parsed = parse(request);
+  assert.equal(parsed.ref, draft.id);
+  assert.equal(parsed.rev, 3);
+  for (const line of [
+    "Needs you · ask-000000001-00000@r3 · example · Connect the preview account?",
+    "Why it waits: Only you can choose the account.",
+    "Recommended: Use the team account.",
+    "Consequences: Preview builds will have access to the test project.",
+    "Proposed action: Set the preview repository in example/app at docs/profile.toml",
+    "    [identity]",
+    '    repository = "example/app"',
+    "If you don't answer: Leave previews off and keep testing locally.",
+    "For: the person · check by 2026-12-17T09:00:00Z",
+    "https://github.com/example/app/issues/12",
+  ]) assert.ok(request.split("\n").includes(line), line);
+  const board = askBook();
+  board.add({ id: parsed.ref }, { issue: 12 });
+  board.decide({ id: "ask-000000001-00000@r2" }, { issue: 12 });
+  assert.equal(board.list().length, 1);
+  board.decide({ id: draft.id }, { issue: 12 });
+  assert.equal(board.list().length, 0);
+});
+
+test("AC-2109-1: incomplete drafts and unparseable or ignored remedies stay with the PM", () => {
+  for (const field of Object.keys(draft)) {
+    const result = prepare({ ...draft, [field]: undefined }, accepts);
+    assert.equal(result.request, undefined, field);
+  }
+  for (const change of [
+    { prepared: false }, { question: "Turn this on?\nRecommended: launch" }, { project: "extra · field" },
+    { action: "[identity" }, { action: '[identity]\nrepository_name = "example/app"' },
+    { returnRoute: "javascript:alert(0)" }, { checkBy: "eventually" }, { recommendation: "   " },
+    { id: "ask-000000001-00000" }, { id: "handoff-000000001-00000@r2" },
+  ]) assert.equal(prepare({ ...draft, ...change }, accepts).request, undefined, JSON.stringify(change));
+  for (const parser of [undefined, () => false, () => { throw new SyntaxError(); }]) {
+    assert.equal(prepare(draft, parser).request, undefined);
+  }
+});
+
+test("AC-2109-2: a denial stops that action before any remedy or workaround, while authorised work continues", () => {
+  let attempts = 0;
+  const parser = () => { attempts++; return true; };
+  const refused = prepare({ ...draft, denied: true, need: "pm" }, parser);
+  assert.match(refused.nextAction, /Stop this action/);
+  assert.equal(refused.request, undefined);
+  assert.equal(prepare({ ...draft, need: "pm" }, parser).nextAction, "Continue with the PM.");
+  assert.equal(prepare({ ...draft, need: "cross-app" }, parser).nextAction, "Route to the family coordinator.");
+  assert.equal(attempts, 0);
+});
+
+test("AC-2109-2: only the unchanged, unreplaced person decision on main for this exact operation covers it", () => {
+  const cwd = tmp();
+  git(cwd, "init", "-q");
+  const proposal = { scope: draft.scope, action: draft.action };
+  function record(n, origin, value = proposal) {
+    const text = `# Decision 42-${n}\n\n- **Decision:** ${JSON.stringify(value)}\n- **Originator:** ${origin}\n`;
+    put(cwd, `docs/decisions/42-${n}.md`, text);
+  }
+  record(1, "person");
+  record(2, "AI pick, not reviewed");
+  record(3, "person");
+  record(4, "person and agent");
+  record(5, "person");
+  record(6, "person", { ...proposal, scope: { ...draft.scope, other: "permission" } });
+  record(8, "person", { ...proposal, scope: { ...draft.scope, riskClass: "always-stop" } });
+  put(cwd, "docs/decisions.md", "Replaces decision 42-3. Replaces decision 42-10.");
+  git(cwd, "add", ".");
+  git(cwd, "commit", "-qm", "main");
+  git(cwd, "update-ref", "refs/remotes/origin/main", "HEAD");
+  record(5, "AI pick, not reviewed");
+  record(7, "person");
+  git(cwd, "add", ".");
+  git(cwd, "commit", "-qm", "branch");
+  const check = (change) => prepare({ ...draft, decision: "42-1", ...change }, accepts, cwd);
+  assert.equal(check({}).coveredBy, "42-1");
+  assert.equal(check({}).request, undefined);
+  for (const decision of ["42-2", "42-3", "42-4", "42-5", "42-6", "42-7", { originator: "person", ...proposal }]) {
+    assert.ok(check({ decision }).request, String(decision));
+  }
+  for (const field of Object.keys(draft.scope)) {
+    const scope = { ...draft.scope, [field]: draft.scope[field] + "2" };
+    const returnRoute = `https://github.com/${scope.repository}/issues/12`;
+    assert.ok(check({ scope, returnRoute }).request, field);
+  }
+  assert.ok(check({ action: draft.action + "\n# another edit" }).request);
+  assert.ok(check({ alwaysStop: true }).request);
+  assert.ok(check({ decision: "42-8", scope: { ...draft.scope, riskClass: "always-stop" } }).request);
+  record(1, "AI pick, not reviewed");
+  assert.ok(check({}).request, "an uncommitted change counts too");
+});
+
+test("AC-2109-2: holds and verified current answers prevent repeat requests but cannot widen permission", () => {
+  const answer = { id: draft.id, originator: "person", verified: true };
+  const check = (change) => prepare({ ...draft, ...change }, accepts);
+  assert.equal(check({ held: true }).request, undefined);
+  assert.equal(check({ answer }).request, undefined);
+  for (const invalid of [
+    draft.id, { ...answer, verified: false }, { ...answer, originator: "agent" },
+    { ...answer, id: "ask-000000001-00000@r2" },
+  ]) assert.ok(check({ answer: invalid }).request);
+  for (const need of ["pm", "cross-app"]) assert.ok(check({ need, alwaysStop: true }).request);
+});

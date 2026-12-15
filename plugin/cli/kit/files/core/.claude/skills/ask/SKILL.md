@@ -122,6 +122,8 @@ Why it waits: <the rule that made the loop wait, and what lifts it>.
 
 1. <question>
    Recommended: <your answer>, because <one line>.
+   Consequences: <what happens if the decision waits>.
+   Proposed action: <the exact change and where it applies>.
 2. <question>
    Recommended: <your answer>, because <one line>.
 
@@ -185,6 +187,7 @@ Steps 2 and 3 happen in the same turn you find the problem. A blocker said only 
 
    **Done when** a row is cited in the record (below Full, with the `needs-human` label and the "Waiting on you" line still written), or both files were searched and nothing covers it.
 1. **Pick the level** from the table. A blocker? Climb "Try before you block" first.
+   - **Before an owner request**, follow `references/exceptions.md`. Call `prepare` in `scripts/ask-preflight.mjs` with the consuming app's parser. If it returns no `request`, take its next action and skip the owner message and ping. Keep any required refusal or gate record. Otherwise use the returned request unchanged in steps 2 and 3. Keep other authorised work moving.
 2. **Comment the message** on the issue or pull request. No issue to comment on? Open one. For a blocker or a decision, add the `needs-human` label. For a blocker, add `blocker` too, and the "Setup step for you" when the person must act outside the repo.
 3. **Ping and record it:**
    ```bash
@@ -235,6 +238,7 @@ Work passed to another session or account is a handoff. It is written down with 
 
 | File | Load when |
 |---|---|
+| `references/exceptions.md` | You are about to send an owner request or replay open `needs-human` items without contacting anyone. |
 | `references/handoffs.md` | You send work to another session, thread or account, or you receive a brief from one. |
 | `references/voice.md` | `voice.mjs` says `input` is `voice` or `both`: reading dictated words by sound, when to confirm a reading, and the glossary of mishearings. |
 | `references/preflight.md` | A session starts `/idea`, `/join`, `/back` or `build`, or a sandbox blocker shows up: an install, `.git`, a port or a browser. |
