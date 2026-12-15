@@ -60,9 +60,10 @@ const asRepo = (repo) => (typeof repo === "string" ? { host: (process.env.GH_HOS
  * GraphQL with HTTP 403, an issue or a pull request in `repo` also counts when a body record proves its text (#1691).
  */
 export function verifiedRecords(records, trust, repo) {
-  const verified = new Set(verifiedCommentText(records, trust));
-  if (!graphqlRefused()) return verified;
   const target = asRepo(repo);
+  // The same repository for the comments' REST route (#2056): a cloud seat's origin may name none.
+  const verified = new Set(verifiedCommentText(records, trust, target?.host, target ?? undefined));
+  if (!graphqlRefused()) return verified;
   for (const record of records) if (!verified.has(record) && isThread(record) && recordedBody(record, trust, target)) verified.add(record);
   return verified;
 }
@@ -76,10 +77,12 @@ export function loginOf(record) {
   return isLogin(login) ? login : "an unknown account";
 }
 
-/** Divide live gate comments from trusted authors by whether their current text can be verified. */
-export function gateComments(records, trust, matches) {
+/** Divide live gate comments from trusted authors by whether their current text can be verified. `repo` (as for
+ * verifiedRecords) is where they were read, for the REST route; left out, the origin's repository. */
+export function gateComments(records, trust, matches, repo) {
   const candidates = records.filter((record) => trustedAuthor(record, trust) && matches(record.body ?? ""));
-  const comments = verifiedCommentText(candidates, trust);
+  const target = repo === undefined ? undefined : asRepo(repo);
+  const comments = verifiedCommentText(candidates, trust, target?.host, target);
   const accepted = new Set(comments);
   return { comments, withheld: candidates.filter((record) => !accepted.has(record)) };
 }
