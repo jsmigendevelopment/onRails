@@ -7,7 +7,6 @@ import (
 	"bufio"
 	"encoding/json"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -28,7 +27,7 @@ func build(t *testing.T) string {
 // server_started line; the few lines after it fit in the pipe's buffer.
 func serve(t *testing.T, bin, dbPath string) (string, *exec.Cmd) {
 	cmd := exec.Command(bin, "serve")
-	cmd.Env = append(os.Environ(), "ADDR=127.0.0.1:0", "DATABASE_PATH="+dbPath)
+	cmd.Env = []string{"ADDR=127.0.0.1:0", "DATABASE_PATH=" + dbPath} // only what the server reads
 	stdout, err := cmd.StdoutPipe()
 	if err == nil {
 		err = cmd.Start()

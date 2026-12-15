@@ -9,8 +9,7 @@ import { addPack, listPacks } from "../src/add.mjs";
 import { spawnSync } from "./child.mjs";
 import { logger, safeEnv, tmp } from "./helpers.mjs";
 
-const goDir = [process.env.GOROOT && join(process.env.GOROOT, "bin"), "/usr/local/go/bin", "/usr/lib/go/bin", "/opt/homebrew/opt/go/bin"]
-  .find((dir) => dir && existsSync(join(dir, "go")));
+const goDir = ["/usr/local/go/bin", "/usr/lib/go/bin", "/opt/homebrew/opt/go/bin"].find((dir) => existsSync(join(dir, "go")));
 const has = (...paths) => paths.some((path) => existsSync(path));
 const skip = process.platform === "win32" ? "checked on Linux and macOS" : !goDir ? "no Go toolchain found"
   : !has("/usr/bin/make", "/bin/make") ? "no make" : !has("/usr/bin/cc", "/usr/bin/gcc", "/usr/bin/clang") ? "no C compiler for -race" : false;

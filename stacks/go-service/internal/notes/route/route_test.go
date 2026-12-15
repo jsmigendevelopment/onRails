@@ -41,12 +41,12 @@ func TestInvalidInput(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/notes", strings.NewReader(body))
 			req.Header.Set("X-Request-Id", "req-123")
 			h.ServeHTTP(rec, req)
-			var env struct {
+			var got struct {
 				OK    *bool
 				Error struct{ Code, Message, RequestID string }
 			}
-			err := json.Unmarshal(rec.Body.Bytes(), &env)
-			if rec.Code != 400 || err != nil || env.OK == nil || *env.OK || env.Error.Code != "validation" || env.Error.Message == "" || env.Error.RequestID != "req-123" {
+			err := json.Unmarshal(rec.Body.Bytes(), &got)
+			if rec.Code != 400 || err != nil || got.OK == nil || *got.OK || got.Error.Code != "validation" || got.Error.Message == "" || got.Error.RequestID != "req-123" {
 				t.Errorf("%s: want 400 in the kit's envelope, got %d %s", body, rec.Code, rec.Body.String())
 			}
 		}
