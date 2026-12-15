@@ -85,8 +85,14 @@ const where = (w) => `${w.name}${w.lane ? ` (lane ${w.lane})` : ""} ("${w.from}"
 
 /** Checks the change; prints its verdict. Returns the exit code. */
 function checkChange(repo, from, to) {
-  const found = widened(committedPolicy(repo, from), committedPolicy(repo, to), personOnly);
+  const after = committedPolicy(repo, to);
+  const found = widened(committedPolicy(repo, from), after, personOnly);
   const span = `${from.slice(0, 7)}..${to.slice(0, 7)}`;
+  if (after.refused) {
+    // Every class reads as owner under a refused policy, so nothing looks widened: the change still fails closed.
+    console.error(`Refused: ${span} leaves a policy that can't be read (${after.source}: ${after.refused}).`);
+    return 1;
+  }
   if (!found.length) {
     console.log(`No class widened in ${span}.`);
     return 0;

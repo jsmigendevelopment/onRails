@@ -82,17 +82,48 @@ export function readPolicy(text, source) {
   const lineOf = (i) => body.slice(0, i).split("\n").length;
   const hidden = HIDDEN_IN_FILE.exec(body);
   if (hidden) return { source, refused: `line ${lineOf(hidden.index)} holds a hidden or bidi character (U+${hidden[0].codePointAt(0).toString(16).toUpperCase().padStart(4, "0")})` };
-  // The TOML reader builds plain objects, so a __proto__ key would reach Object.prototype: refused before it parses.
+  // The TOML reader builds plain objects, so a __proto__ key would reach Object.prototype (#2306). The plain spelling
+  // is refused before it parses; a quoted or escaped one is caught after it, by the prototype check and ownTree().
   if (body.includes("__proto__")) return { source, refused: `line ${lineOf(body.indexOf("__proto__"))} names __proto__` };
   let data;
   try {
-    data = parseToml(body);
+    data = ownTree(parseUnpolluted(body), "");
   } catch (error) {
-    return { source, refused: `it isn't valid TOML (${error.message})` };
+    return { source, refused: error instanceof Refusal ? error.message : `it isn't valid TOML (${error.message})` };
   }
   const why = keyProblem(data, "") ?? structureProblem(data);
   if (why) return { source, refused: why };
   return { source, authority: data.authority, restrictions: data.restriction ?? [] };
+}
+
+class Refusal extends Error {}
+const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
+
+/** The parser's tree, or a Refusal when parsing added a key to Object.prototype. Any key it added is deleted again,
+ * so the rest of this process reads clean objects. */
+function parseUnpolluted(body) {
+  const before = new Set(Reflect.ownKeys(Object.prototype));
+  try {
+    return parseToml(body);
+  } finally {
+    const added = Reflect.ownKeys(Object.prototype).filter((key) => !before.has(key));
+    for (const key of added) delete Object.prototype[key];
+    // A throw in finally replaces the parser's result or error: a polluting text is refused either way.
+    if (added.length) throw new Refusal(`it wrote ${added.map(String).join(", ")} onto Object.prototype through a __proto__ key`);
+  }
+}
+
+/** A copy of the parsed tree with its own keys only, every table with a null prototype, so no read inherits a value.
+ * Throws a Refusal on a __proto__, constructor or prototype key at any depth. */
+function ownTree(value, path) {
+  if (Array.isArray(value)) return value.map((item, i) => ownTree(item, `${path}[${i + 1}].`));
+  if (value === null || typeof value !== "object") return value;
+  const copy = Object.create(null);
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== "string" || RESERVED.has(key)) throw new Refusal(`${path}${String(key)}: a key may not be __proto__, constructor or prototype`);
+    copy[key] = ownTree(value[key], `${path}${key}.`);
+  }
+  return copy;
 }
 
 /** One rule from a value that should be a tier: a value that isn't one reads as "owner". */

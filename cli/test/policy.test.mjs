@@ -157,3 +157,49 @@ test("AC-2075-3: WHEN the class asked for holds a hidden or bidi character THEN 
   assert.match(r.stderr, /hidden or bidi character/);
   assert.equal(r.stdout, "");
 });
+
+// #2307 review: a quoted or escaped __proto__ key passed the text search, and main's TOML reader wrote through it onto
+// Object.prototype. Each spelling is checked inside the child that parses it, where pollution would show.
+const PROTO_KEYS = [
+  '[authority."__proto__"]\nlane = "normal"\n',
+  '[authority."\\u005f_proto__"]\nlane = "normal"\n',
+  '[authority]\n"\\u005F_proto__".lane = "normal"\n',
+  '[[restriction."\\u005f_proto__"]]\nlane = "normal"\n',
+  '[authority."\\u0063onstructor"]\nlane = "normal"\n',
+  '[authority.prototype]\nlane = "normal"\n',
+];
+const READER = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/policy-read.mjs", import.meta.url));
+const CHILD = `import { pathToFileURL } from "node:url";
+const before = Object.getOwnPropertyNames(Object.prototype).length;
+const { readPolicy } = await import(pathToFileURL(process.argv[1]).href);
+let input = "";
+for await (const chunk of process.stdin) input += chunk;
+const results = JSON.parse(input).map((text) => readPolicy(text, "docs/authority.toml").refused ?? null);
+console.log(JSON.stringify({ results, added: Object.getOwnPropertyNames(Object.prototype).length - before, lane: ({}).lane ?? null }));`;
+
+test("AC-2075-3: WHEN a key spells __proto__, constructor or prototype quoted or escaped THEN the policy is refused and the reading process's Object.prototype gains nothing", () => {
+  const texts = PROTO_KEYS.map((key) => DEFAULTS + "\n" + key);
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", CHILD, READER], { input: JSON.stringify(texts), encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  const { results, added, lane } = JSON.parse(r.stdout);
+  assert.equal(added, 0);
+  assert.equal(lane, null);
+  results.forEach((refused, i) => assert.match(refused ?? "not refused", /__proto__|constructor|prototype/, PROTO_KEYS[i]));
+});
+
+test("AC-2075-2: WHEN an escaped __proto__ key would unset a stored owner restriction's lane THEN `check` reads owner and `check --commit` refuses the change", () => {
+  const restricted = DEFAULTS + '\n[[restriction]]\nclass = "merge"\nauthority = "owner"\ndecision = "docs/decisions/9-1.md"\noriginator = "AI pick, not reviewed"\n';
+  const polluted = restricted + '\n[authority."\\u005f_proto__"]\nlane = "normal"\n';
+  const now = policy(project({ [POLICY]: polluted }), "check", "merge", "--lane", "risky");
+  assert.equal(now.status, 1);
+  assert.equal(party(now), "owner");
+  assert.match(now.stderr, /Object\.prototype/);
+
+  const dir = history({ [POLICY]: restricted });
+  write(dir, { [POLICY]: polluted });
+  git(dir, "commit", "-qam", "pollute");
+  const change = policy(dir, "check", "--commit", "HEAD");
+  assert.equal(change.status, 1, change.stdout);
+  assert.doesNotMatch(change.stdout, /No class widened/);
+  assert.match(change.stderr, /can't be read.*Object\.prototype/);
+});
