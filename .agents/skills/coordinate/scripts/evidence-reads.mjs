@@ -55,6 +55,25 @@ export function entries(dir, rev, prefix) {
   });
 }
 
+/** Calls `each({ status, mode, oid, path }, place)` for each path that differs between `from` and `to`, with its mode and
+ * blob at `to` and its place in git's order. No rename pairing: a rename is a delete and an add. git's output stays
+ * bytes and each field is decoded alone, so nothing holds the whole diff as text or a list of every change (#2071). A
+ * NUL ends any UTF-8 sequence, so a path decodes as it would in the whole output. */
+export function eachChange(dir, from, to, each) {
+  const out = git(["diff", "--raw", "-z", "--no-renames", "--no-abbrev", from, to], { cwd: dir, encoding: "buffer" });
+  // As split("\0") pairs the parts: a header, then its path up to the next NUL or the end. A header with no path after
+  // it is left out.
+  for (let at = 0, place = 0; at < out.length; place++) {
+    const cut = out.indexOf(0, at);
+    if (cut < 0) return;
+    const next = out.indexOf(0, cut + 1);
+    const end = next < 0 ? out.length : next;
+    const [, mode, , oid, status] = out.toString("utf8", at, cut).slice(1).split(" ");
+    each({ status, mode, oid, path: out.toString("utf8", cut + 1, end) }, place);
+    at = end + 1;
+  }
+}
+
 /** `[mode, type, oid]` of the first entry `git ls-tree <rev> -- <path>` lists for exactly `path`, or null. One process,
  * and nothing kept: a catch-up level asks about its own commit, so a kept list would grow with the levels (#2059). */
 export function treeEntry(dir, rev, path) {
