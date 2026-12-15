@@ -1,7 +1,5 @@
 # State
 
-- **Environment:** ok · checked 2026-12-15T14:15Z · claude-cloud · fp 14d7f2698582 · model unknown · effort medium
-
 As of 2026-12-02 20:17 UTC · main ea8f6a81 (read `git log origin/main` for the live head).
 
 - **Automation:** Full (`docs/stack.md`). No GitHub Actions in the merge loop: checks run from the session (decision 27). Releases run only on the owner's go.
