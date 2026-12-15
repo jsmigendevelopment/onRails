@@ -41,8 +41,8 @@ Numbers (#411):
 
 | Kind | Fields (required in bold) |
 |---|---|
-| `job` | **outcome** (`started`, `pr-opened`, `finished`, `handed-off`, `stopped`, `failed`, `swept`, `paused`, `ended`, `pass`, `fail`), started, ended, send_back (`size`, `review-must`, `checks`, `infra`, `process`; only with outcome `fail`, `failed`, `stopped` or `handed-off`), lines (a whole number: only on `job=size-check` with outcome `pass` or `fail`, and then `sha` is required). See "What a run cost" and "A pull request's size" |
-| `check` | **commands** (JSON list of `{name, result: pass\|fail\|skipped, seconds}`; each item has exactly those three keys and no other; `name` is 1 to 200 characters with no control, format, line-separator or paragraph-separator character, so no newline, tab, zero-width space or U+2028; #411, #465), failed_step (null on a pass), flaky_rerun, state (`success`, `failure`), fence. The local gate's `mark-check.mjs --record <file>` writes it (#331). A reviewer that runs the checks itself ends its verdict comment with a `line check` instead (#417); harvest keeps it only under the rule above (#441). That record's `fence` holds only the fence's name (`bubblewrap`, `sandbox-exec`, `none`); the gate's own record keeps the whole first `Fence:` line |
+| `job` | **outcome** (`started`, `pr-opened`, `finished`, `handed-off`, `stopped`, `failed`, `swept`, `paused`, `ended`, `pass`, `fail`), started, ended, send_back (`size`, `review-must`, `checks`, `infra`, `process`; only with outcome `fail`, `failed`, `stopped` or `handed-off`), lines (a whole number: only on `job=size-check` with outcome `pass` or `fail`, and then `sha` is required), usage (an object: see "What a run used"). See "What a run cost" and "A pull request's size" |
+| `check` | **commands** (JSON list of `{name, result: pass\|fail\|skipped, seconds}`; each item has exactly those three keys and no other; `name` is 1 to 200 characters with no control, format, line-separator or paragraph-separator character, so no newline, tab, zero-width space or U+2028; #411, #465), failed_step (null on a pass), flaky_rerun, state (`success`, `failure`), fence. usage (as on `job`). The local gate's `mark-check.mjs --record <file>` writes it (#331). A reviewer that runs the checks itself ends its verdict comment with a `line check` instead (#417); harvest keeps it only under the rule above (#441). That record's `fence` holds only the fence's name (`bubblewrap`, `sandbox-exec`, `none`); the gate's own record keeps the whole first `Fence:` line |
 | `review` | **round**, **verdict** (`pass`, `changes`), **must**, **nice**, categories |
 | `fix-round` | **round**, **fixed** |
 | `ask` | **rule** (`<path>:<line>`, `hook:<event>` or `missing`), **level** (`blocker`, `decision`, `fyi`), waited_minutes, full_should_prevent, rule_ok, title (no control characters), answered (the first ask's file name; needs waited_minutes). See "Stops, waits and asks" |
@@ -63,7 +63,7 @@ Numbers (#411):
 - **The run line.** `line job` prints the comment, then one line people read on GitHub: `Run: <job> · <model> · <effort> · <time> · #<pr> @ <sha>`. Pass `started=<UTC time>` (`date -u +%Y-%m-%dT%H:%M:%SZ` when the run starts) for the time; with none, or one that isn't a UTC time, it says `unknown`. The builder's pull request body ends with one (`outcome=pr-opened`), and so does every reviewer's and QA's verdict.
 - **Not in commits.** The model and effort are recorded in the pull request's insights records, never in a commit message (#1879).
 - **The log.** `node .agents/skills/coordinate/scripts/insights-runs.mjs --pr <n>` (or `npx onrails runs --pr <n>`) prints a pull request's chain, oldest first, with each run's model, effort and time; `--issue <n>` the same from the issue, `--day <yyyy-mm-dd>` one day, and `--pr <n> --brief` the one line `/back` gives. A build's time runs from its start record.
-- **No account.** A record has no account field, so the writer refuses one: no record names an account (decision 129-1).
+- **No account field.** A record has no top-level account field, so the writer refuses `account=` (decision 129-1). The one place a record names an account is the usage object's short alias, below (decision 2079-1).
 
 ## What a run cost (#380)
 
@@ -82,6 +82,17 @@ A builder's finish record and each reviewer's job line carry what the run was: d
 
 Records from before #380 have none of these fields and stay valid. Records from before #1098 may hold `usage_before`, `usage_after`, `usage_from` and their window fields: they stay valid, nothing reads them, and the writer refuses them (decision 1098-1). So does an old record of kind `usage`.
 
+## What a run used (#2079)
+
+A `job` or `check` record can carry a `usage` object: how much of the subscription plan the run's account used, before and after the run, and the token counts the tool reported. It is data for measuring cost per job type, nothing more. **Nothing in the kit reads it to stop, slow, pace, switch accounts or report a limit** (decision 1098-1 still holds; decision 2079-1 allows the recording). `cli/test/insights-usage.test.mjs` fails any kit script but the writer (`insights.mjs`, `insights-sample.mjs`, `insights-usage.mjs`) that reads into it.
+
+- **Pass** `usage.account_alias=<alias>` (or set `[usage] account = "<alias>"` in the profile), and optionally `usage.window=five_hour|seven_day`, `usage.concurrent_runs=<n>` (runs on the same account at once, this one included, so a reader knows the change is shared), and one of `usage.codex_json=<file>` (the `codex exec --json` output) or `usage.claude_json=<file>` (Claude's `--output-format json` or `stream-json` output). No alias anywhere: no usage object. A bare `usage=` is refused: the writer makes the object.
+- **The alias** is a short label, as `[accounts.<key>]` names one: 1 to 24 letters, digits, `-` or `_`. The writer refuses one with `@` (an email), `/`, `\`, a leading `~` or `.` (a path), or a token's shape (a prefix such as `sk-` or `ghp_`, or 16 letters and digits in a row), and never repeats the value in its message. `validate` refuses the same, so harvest and `land` keep a leaky record off main.
+- **The samples** come from the JSONL file `[usage] samples = "<absolute or ~/ path>"` names, in `docs/profile.toml` or `~/.onrails/profile.toml` (the project's first, key by key). A sibling app writes it; the kit never samples. One row per line: `{"at": "<ISO time with zone>", "account_alias": "<alias>", "window": "five_hour", "util": <0 to 100>}`. `util_before` is the newest row for the alias and window at or up to 60 minutes before `started` (a start record's own `at`); `util_after` the newest after `started`, up to `ended` or `at`. Each keeps its `sampled_at_` time.
+- **Unknown values are `null`,** with `unknown_reason` saying why: `no sampler` when the profile names no samples file, or no row, no `started` time, a file it can't read, or tool output with no token counts. `source` is `samples-file` when the file was read.
+- **Tokens** (`input`, `cached_input`, `cache_creation`, `output`, `reasoning`, and `semantics`): codex's `turn.completed` counts summed over the run (`codex-turn-completed`; codex reports no cache creation), or the last `result` event of a Claude run (`claude-result`; Claude reports no reasoning count). A count the tool didn't report is `null`, never estimated.
+- **Old records** with the retired `usage_before`, `usage_after` and window fields stay valid, and the writer still refuses those fields on a new record.
+
 ## A pull request's size (#427)
 
 `pr-size.mjs <n> --repo <owner>/<repo> --record issue=<issue> model=<model> effort=<effort> tool=<tool>` counts the head and then writes one `job=size-check` record through `insights.mjs write`, in the checkout it runs in (the coordinator's main). Pass `--record` last: it takes only those pairs, and the script sets every other field.
@@ -97,6 +108,7 @@ Records from before #380 have none of these fields and stay valid. Records from 
 ```
 insights.mjs write job job=build issue=12 sha=<40 hex> outcome=started model=opus effort=low
 insights.mjs line job job=review-code pr=40 sha=<40 hex> outcome=fail send_back=review-must model_from="get_session: no effort shown"
+insights.mjs write job job=build issue=12 outcome=finished started=<UTC time> usage.account_alias=work usage.codex_json=<file>
 insights.mjs write check pr=40 sha=<40 hex> 'commands=[{"name":"lint","result":"pass","seconds":4}]'
 insights.mjs line review pr=40 sha=<40 hex> round=1 verdict=pass must=0 nice=2 categories=naming,tests
 insights.mjs write fix-round pr=40 round=2 fixed=3
