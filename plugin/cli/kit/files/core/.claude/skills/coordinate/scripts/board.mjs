@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 // One board per project outside the repo. See board.md for the folder, event feeds and GitHub snapshot.
 //   node board.mjs uplink deploy <outcome> <sha> | uplink acceptance|use <outcome> <sha> <run>
-//
 //   node board.mjs event <type> key=value ...      or   node board.mjs event <type> '<json>'
 //       types: started pr-opened review needs-you decision merged closed resolved finished fyi failed
 //       keys (all optional): issue, pr, title, link, thread, level (blocker|decision), verdict, note, id
 //       a needs-you event keeps its ask ID, else gets a local one (printed). Only `decision id=` or `resolved id=`
 //       naming it clears it (board-asks.mjs)
-//   node board.mjs render [--github <file>]... [--print]
+//   node board.mjs render [--uplink-project <name>] [--github <file>]... [--print]
 //       writes <project>.md from the events plus the JSON the coordinator already fetched
 //       (gh issue list / gh pr list --json ...). It makes no API calls of its own.
 //       --print only prints: it writes no file. A write refuses a destination inside the checkout.
@@ -15,7 +14,7 @@
 //   node board.mjs sync --repo <owner>/<repo>
 //       reads the PR and issue lists over REST (gh api), appends merged, closed and discrepancy events (idempotent);
 //       --prs-file and --issues-file read saved lists instead, for tests
-//   node board.mjs rows [--github <file>]...       the same board as JSON rows for a Google Sheet
+//   node board.mjs rows [--uplink-project <name>] [--github <file>]...   the same board as JSON rows for a Google Sheet
 //   node board.mjs sheet-setup [--sheet-id N] [--tabs a,b] [--create-all]
 //       prints the one-time Sheets batchUpdate requests that create and format this project's tab
 //   node board.mjs path                            prints where the board lives
@@ -70,7 +69,8 @@ function setting(section, key) {
 }
 const BOARD_DIR = (setting("board", "dir") || join(HOME_DIR, "boards")).replace(/^~(?=$|[\\/])/, homedir());
 const EVENTS = join(BOARD_DIR, `${PROJECT}.events.jsonl`);
-const UPLINK = join(BOARD_DIR, `${PROJECT}.uplink.jsonl`);
+const FEED_PROJECT = (flag("--uplink-project") || PROJECT).replace(/[^\w.-]/g, "_");
+const UPLINK = join(BOARD_DIR, `${FEED_PROJECT}.uplink.jsonl`);
 const BOARD = join(BOARD_DIR, `${PROJECT}.md`);
 const SNAPSHOT = join(BOARD_DIR, `${PROJECT}.github.json`);
 
@@ -245,7 +245,8 @@ function build(events, snap, feed = readFeed(UPLINK)) {
   const link = (it) => it.prLink || it.link || it.ghLink || (base && it.pr ? `${base}/pull/${it.pr}` : base && it.issue ? `${base}/issues/${it.issue}` : "");
   const issueLink = (it) => it.ghLink || (base && it.issue ? `${base}/issues/${it.issue}` : "");
   const fresh = (ts) => ts && t - Date.parse(ts) < DAY; // finished items roll off after a day
-  const sections = { now: blockers(feed, t), waiting: [], build: [], review: [], merged: [], fyi: [] };
+  const nowRows = blockers(feed, t).map((row) => ({ ...row, feedProject: FEED_PROJECT }));
+  const sections = { now: nowRows, waiting: [], build: [], review: [], merged: [], fyi: [] };
   const rowOf = (it) => ({ ...it, href: link(it), issueHref: issueLink(it) });
   const needs = (row) => sections[row.ask === "blocker" ? "now" : "waiting"].push({ ...row, at: row.askAt });
   askRows(asks, items, rowOf).forEach(needs);
@@ -390,7 +391,7 @@ function rows(sections, snap) {
       since: when(fy ? it.ts : it.at),
       status: key === "review" && it.verdict ? `${status}: ${clean(it.verdict)}` : status,
       note: clean((key === "now" || key === "waiting") ? it.askNote : it.note),
-      project: PROJECT,
+      project: it.feedProject || PROJECT,
     });
   }
   const top = `Updated ${when(now().toISOString())} · presence ${presenceLine()}${snap.fetchedAt ? ` · GitHub as of ${when(snap.fetchedAt)}` : ""}`;

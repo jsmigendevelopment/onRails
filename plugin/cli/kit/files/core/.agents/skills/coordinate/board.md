@@ -35,7 +35,7 @@ node .agents/skills/coordinate/scripts/board.mjs event started issue=12 title="N
 
 ## Uplink
 
-Use the same project, outcome ID and full deployed SHA for all three events. Each command appends one JSON line to the local Uplink feed and prints it for the consumer. Use opaque IDs only. Keep names and personal data out.
+Use the same project, outcome ID and full deployed SHA for all three events. Each command appends one JSON line to the local Uplink feed and prints it for the consumer. Use opaque IDs only. Keep names and personal data out. In the sweep, `--uplink-project` selects this feed while the board still reads local events from the checkout's log.
 
 ```bash
 node .agents/skills/coordinate/scripts/board.mjs uplink deploy <outcome-id> <deployed-sha> --project <project>
@@ -71,7 +71,7 @@ gh pr list --state open --json id,number,title,author,url,headRefName,isCrossRep
 gh pr list --state all --limit 100 --json id,number,title,author,url,headRefName,isCrossRepository,labels,isDraft,updatedAt,createdAt,state,mergedAt | node .agents/skills/ask/scripts/edit-data.mjs > <cache>/<project>-prs-all.json
 gh issue list --state closed --limit 100 --search "sort:updated-desc" --json id,number,title,labels,url,updatedAt,createdAt,author,body,comments | node .agents/skills/ask/scripts/edit-data.mjs > <cache>/<project>-closed.json
 git fetch origin --prune  # the orphan and ledger checks read each branch's last commit from local git
-node .agents/skills/coordinate/scripts/board.mjs render --project <project> --github <cache>/<project>-issues.json --github <cache>/<project>-prs.json
+node .agents/skills/coordinate/scripts/board.mjs render --uplink-project <project> --github <cache>/<project>-issues.json --github <cache>/<project>-prs.json
 node .agents/skills/coordinate/scripts/ledger.mjs check --project <project> --github <cache>/<project>-issues.json --github <cache>/<project>-closed.json --github <cache>/<project>-prs-all.json
 ```
 
@@ -112,7 +112,7 @@ Formatting is never sent again. Values change, the rules stay.
 **Every sweep,** write the values. That's one clear and one write, nothing more:
 
 ```bash
-node .agents/skills/coordinate/scripts/board.mjs rows --project <project> --github <cache>/<project>-issues.json --github <cache>/<project>-prs.json
+node .agents/skills/coordinate/scripts/board.mjs rows --uplink-project <project> --github <cache>/<project>-issues.json --github <cache>/<project>-prs.json
 ```
 
 1. It prints `clearRange`, `range`, `valueInputOption` and `values`.

@@ -85,8 +85,16 @@ test("AC-2145-2: the documented sweep reads the deployed project even in a diffe
       .replace("<cache>", cache).replace("<outcome-id>", "export-csv").replace("<deployed-sha>", SHA));
   }
   ok(DEPLOY, ...documented("uplink deploy"));
+  ok(WEEK, "event", "needs-you", "level=blocker", "title=Local blocker");
+  ok(WEEK, "event", "started", "issue=12", "title=Local work");
   const board = readFileSync(ok(LATER, ...documented("render")), "utf8");
-  const { rows } = JSON.parse(ok(LATER, ...documented("rows")));
+  const { rows: allRows } = JSON.parse(ok(LATER, ...documented("rows")));
+  assert.match(board, /Local blocker/);
+  assert.match(board, /Local work/);
+  assert.equal(allRows.length, 3);
+  assert.ok(allRows.some((row) => row.status === "blocker" && row.item === "Local blocker"));
+  assert.ok(allRows.some((row) => row.status === "building" && row.item === "Local work"));
+  const rows = allRows.filter((row) => row.item.includes("export-csv"));
   assert.equal(board.split("\n").filter((line) => /export-csv.*Next check/.test(line)).length, 1);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].project, "app");
