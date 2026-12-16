@@ -167,8 +167,17 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     (await rulesHit(code, file)).filter((message) => message.startsWith('local/view-reads:'))
 
   const disabledQuery = 'useQuery({ ...notesQueries.detail(id), enabled: false, select: note => note.title })'
+  const group =
+    'useQueries({ queries: [{ ...notesQueries.detail(id), enabled: false, select: (note: NoteDto) => note.title }] })'
   const paged = 'useInfiniteQuery({ ...options, select: data => data.pages.map(page => page.title) })'
   it.each([
+    `const [{ data, refetch }] = ${group}; useEffect(() => { void refetch() }, [refetch])`,
+    `const results = ${group}; const [{ refetch: retry }] = results; useEffect(() => void retry(), [retry])`,
+    `const [query] = ${group}; useLayoutEffect(() => void query.refetch(), [query])`,
+    `const results = ${group}; useEffect(() => void results[0].refetch(), [results])`,
+    `const { refetch } = ${group}[0]; useEffect(() => void refetch(), [refetch])`,
+    `const [query] = ${group}; const { refetch } = query; useEffect(() => setTimeout(refetch, 50), [])`,
+    "import { useSuspenseQueries as group } from '@tanstack/react-query'; const [item] = group({ queries: [{ ...opts, select: title }] }); useEffect(() => void item.refetch(), [])",
     "const { refetch } = useNotesList({ sort: 'newest' }); useEffect(() => { void refetch() }, [refetch])",
     "import { useTasksList as useTasks } from '../../hooks/use-tasks'; const tasks = useTasks(); useEffect(() => void tasks.refetch(), [])",
     `const query = ${paged}; useEffect(() => void query.fetchNextPage(), [query])`,
@@ -195,6 +204,10 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   })
 
   it.each([
+    `const [{ refetch }] = ${group}; <button onClick={() => void refetch()}>Retry</button>`,
+    `const queries = ${group}; <button onClick={() => void queries[0].refetch()}>Retry</button>`,
+    'const [{ refetch }] = useControls(); useEffect(() => refetch(), [])',
+    'const controls = useControls(); useEffect(() => controls[0].refetch(), [])',
     'const list = useNotesList(filter); <button onClick={() => void list.refetch()}>Retry</button>',
     `const { fetchNextPage } = ${paged}; <button onClick={() => void fetchNextPage()}>Load more</button>`,
     'const list = useNotesList(filter); const load = () => list.fetchNextPage(); <button onClick={load}>Load more</button>',
@@ -221,6 +234,11 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     'useQuery(notesQueries.detail(id))',
     'useInfiniteQuery({ ...options })',
     'useQuery({ ...options, select: note => note })',
+    'useQuery({ ...notesQueries.detail(id), select: compact ? (note) => ({ title: note.title }) : (note) => note })',
+    'const whole = useCallback(note => note, []); const pick = compact ? whole : title; useQuery({ ...options, select: pick })',
+    'useQuery({ ...options, select: compact ? title : undefined })',
+    'useQueries({ queries: [{ ...options, select: compact ? title : other ? title : note => ({ ...note }) }] })',
+    'useQuery({ ...options, select: custom ?? (note => note) })',
     'useQuery({ ...options, select: note => note.title ? note : null })',
     'useQuery({ ...options, select: note => note.title ? note.title : note })',
     'useQuery({ ...options, select: note => { if (note.title) return note; return null } })',
@@ -263,6 +281,10 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   it('allows a loader to start a query and a view to select the title or use a module hook', async () => {
     expect(await hits('context.queryClient.query(options)', 'src/routes/probe.tsx')).toEqual([])
     expect(await hits('useQuery({ ...options, select: note => note.title })')).toEqual([])
+    expect(await hits('useQuery({ ...options, select: compact ? n => n.id : n => n.title })')).toEqual([])
+    expect(
+      await hits('const title = n => n.title; useQuery({ ...options, select: custom ?? title })'),
+    ).toEqual([])
     expect(await hits('useQuery({ ...options, select: note => note.title ? note.title : null })')).toEqual([])
     expect(await hits('useQuery({ ...options, select: note => note && note.title })')).toEqual([])
     expect(
