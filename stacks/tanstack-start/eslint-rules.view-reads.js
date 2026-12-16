@@ -87,14 +87,40 @@ function unboundedSlice(source, args) {
   return !end || end.name === 'undefined'
 }
 
+// Object properties can rename a binding. Arrays and spreads hold the value directly.
+function itemValue(item) {
+  if (item?.type === 'Property') return item.value
+  if (item?.type === 'RestElement' || item?.type === 'SpreadElement') return item.argument
+  return item
+}
+
+const binding = (pattern) => (pattern?.type === 'AssignmentPattern' ? pattern.left : pattern)
+
+// Only a pattern with a rest binding can put every field of an unknown row back together.
+function selectorParts(parameter) {
+  const input = binding(parameter)
+  if (input?.type === 'Identifier') return [input.name]
+  const fields = input?.properties ?? input?.elements
+  if (fields?.at(-1)?.type !== 'RestElement') return []
+  const parts = fields.map((field) => binding(itemValue(field)))
+  return parts.every((part) => part?.type === 'Identifier') ? parts.map((part) => part.name) : []
+}
+
+// Count parts in one result only. Separate branches can each select a different subset.
+function returnsAllParts(source, value, parts, wholeRow) {
+  const items = (value.properties ?? value.elements).map(itemValue)
+  if (parts.length > 1) {
+    const names = new Set(items.map((item) => localValue(source, item)?.name))
+    if (parts.every((name) => names.has(name))) return true
+  }
+  return items.some(wholeRow)
+}
+
 function selectsWholeQuery(source, select, unsafeSelector) {
   if (!select || select.name === 'undefined' || select.type === 'Literal' || isStructuredClone(select))
     return true
-  const param = select.params?.[0]
-  // A rest binding still contains the entire row when no fields were taken out.
-  const onlyField = param?.properties?.length === 1 ? param.properties[0] : null
-  const input = onlyField?.type === 'RestElement' ? onlyField.argument.name : param?.name
-  if (!input) return false
+  const parts = selectorParts(select.params?.[0])
+  if (!parts.length) return false
   const seen = new Set()
   const wholeRow = (node) => {
     const value = localValue(source, node)
@@ -104,12 +130,11 @@ function selectsWholeQuery(source, select, unsafeSelector) {
     // In a guard like note && note.title, a present note cannot be the result on the left.
     if (value.type === 'LogicalExpression')
       return (value.operator !== '&&' && wholeRow(value.left)) || wholeRow(value.right)
-    if (value.type === 'ArrayExpression') return value.elements.some(wholeRow)
     if (value.type === 'SpreadElement') return wholeRow(value.argument)
-    if (value.type === 'ObjectExpression')
-      return value.properties.some((prop) => wholeRow(prop.type === 'SpreadElement' ? prop : prop.value))
+    if (value.type === 'ObjectExpression' || value.type === 'ArrayExpression')
+      return returnsAllParts(source, value, parts, wholeRow)
     if (value.type === 'CallExpression') return copiesWholeQuery(source, value, wholeRow, unsafeSelector)
-    return value.type === 'Identifier' && value.name === input
+    return parts.length === 1 && value.type === 'Identifier' && value.name === parts[0]
   }
   return someReturn(source, select.body, wholeRow)
 }
@@ -239,12 +264,23 @@ function isQueryResult(source, result, hooks, lists, groups) {
   return hooks.has(name) || lists.has(name) || LIST_HOOK.test(name)
 }
 
-function isQueryRead(source, callee, hooks, lists, groups, filters) {
+function refreshesQueries(source, method, filters) {
+  // A reset refetches only active queries in the matched set.
+  if (method === 'resetQueries')
+    return localValue(source, option(source, filters, 'type'))?.value !== 'inactive'
   // Invalidation refetches active queries unless the caller explicitly opts out.
-  if (callee?.type === 'MemberExpression' && callName(callee) === 'invalidateQueries')
-    return localValue(source, option(source, filters, 'refetchType'))?.value !== 'none'
-  if (callee?.type === 'MemberExpression' && PAGE_READS.includes(callName(callee)))
-    return isQueryResult(source, callee.object, hooks, lists, groups)
+  return (
+    method === 'invalidateQueries' &&
+    localValue(source, option(source, filters, 'refetchType'))?.value !== 'none'
+  )
+}
+
+function isQueryRead(source, callee, hooks, lists, groups, filters) {
+  if (callee?.type === 'MemberExpression') {
+    const method = callName(callee)
+    if (PAGE_READS.includes(method)) return isQueryResult(source, callee.object, hooks, lists, groups)
+    return refreshesQueries(source, method, filters)
+  }
 
   const local = definition(source, callee)
   const bindsRead = (pattern) => PAGE_READS.some((key) => option(source, pattern, key)?.name === callee.name)

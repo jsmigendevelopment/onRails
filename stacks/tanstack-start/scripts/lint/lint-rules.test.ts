@@ -303,6 +303,8 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     `const query = ${disabledQuery}; const { refetch } = query; useEffect(() => void refetch(), [refetch])`,
     `import { useEffect as effect } from 'react'; const query = ${disabledQuery}; effect(() => void query.refetch(), [])`,
     'useEffect(() => { void client.invalidateQueries({ queryKey: notesKeys.all }) }, [client])',
+    "useEffect(() => { void client.resetQueries({ queryKey: ['notes'] }) }, [client])",
+    'const reset = () => client.resetQueries(); useLayoutEffect(() => void reset(), [client])',
     "useLayoutEffect(() => void client.invalidateQueries({ refetchType: 'active' }), [client])",
     "const filters = { refetchType: 'none' }; useEffect(() => client.invalidateQueries({ ...filters, refetchType: 'all' }), [])",
     'const refresh = () => client.invalidateQueries(); useEffect(() => setTimeout(refresh, 50), [])',
@@ -333,6 +335,8 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     "useEffect(() => void client.invalidateQueries({ refetchType: 'none' }), [client])",
     "const filters = { refetchType: 'none' } as const; useEffect(() => client.invalidateQueries({ ...filters }), [])",
     'function View() { const client = useQueryClient(); return <button onClick={() => void client.invalidateQueries()}>Retry</button> }',
+    'function View() { const client = useQueryClient(); return <button onClick={() => void client.resetQueries()}>Retry</button> }',
+    "useEffect(() => void client.resetQueries({ type: 'inactive' }), [client])",
     "const filters = { refetchType: 'active' }; useEffect(() => client.invalidateQueries({ ...filters, refetchType: 'none' }), [])",
     'const client = useQueryClient(); useMutation({ onSuccess: () => client.invalidateQueries() })',
   ])('allows user retries and unrelated callbacks: %s', async (code) => {
@@ -376,6 +380,13 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     'useQuery({ ...options, select: note => ({ original: note, label: note.title }) })',
     'useQuery({ ...options, select: note => { const result = { note }; return result } })',
     'useQuery({ ...options, select: ({ ...note }) => note })',
+    'useQuery({ ...options, select: (note = fallback) => note })',
+    'useQuery({ ...options, select: ({ id, ...rest }) => ({ id, ...rest }) })',
+    'useQuery({ ...options, select: ({ id: key, title = "", ...fields } = fallback) => ({ ...fields, key, title }) })',
+    'useQuery({ ...options, select: rows => rows.map(({ id, ...rest }) => ({ ...rest, id })) })',
+    'useQuery({ ...options, select: ([first, ...others]) => [first, ...others] })',
+    'useQuery({ ...options, select: ([...rows]) => rows })',
+    'useQuery({ ...options, select: ({ id, ...rest }) => { const more = rest; return { id, ...more } } })',
     'useQuery({ ...options, select(note) { return { ...note, label: note.title } } })',
     'useQuery({ ...options, select: undefined })',
     'useQuery({ ...options, select: note => { return note } })',
@@ -390,6 +401,19 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     "import { useQuery as read } from '@tanstack/react-query'; read(options)",
   ])('reports %s', async (code) => {
     expect(await hits(code)).not.toHaveLength(0)
+  })
+
+  it.each([
+    '(note = fallback) => note.title',
+    '({ title } = fallback) => title',
+    '({ id, ...rest }) => rest',
+    '({ id, ...rest }) => ({ id, title: rest.title })',
+    '({ id, title, ...rest }) => ({ id, ...rest })',
+    '({ id, ...rest }) => compact ? id : rest',
+    '([first, ...others]) => others',
+    '([, ...tail]) => tail',
+  ])('allows a partial selection with defaults or rest: %s', async (selector) => {
+    expect(await hits(`useQuery({ ...options, select: ${selector} })`)).toEqual([])
   })
 
   it('allows a loader to start a query and a view to select the title or use a module hook', async () => {
