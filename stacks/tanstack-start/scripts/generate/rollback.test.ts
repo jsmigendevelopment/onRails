@@ -7,6 +7,36 @@ import { generate, MOD, scratch, snapshot, withScratchApps } from './harness.ts'
 
 withScratchApps()
 
+it.each(['INT', 'TERM'])(
+  'AC-2330-2: WHEN SIG%s interrupts lint THEN the original app is restored and retry works',
+  (signal) => {
+    const dir = scratch(false)
+    const pnpm = join(dir, '../bin/pnpm')
+    const original = readFileSync(pnpm)
+    const before = snapshot(dir)
+    // The fake runs directly under the generator. Interrupt both as a terminal or timeout would.
+    writeFileSync(
+      pnpm,
+      `#!/bin/sh
+if [ "$2" = eslint ]; then
+  echo generated > worker-configuration.d.ts
+  kill -s ${signal} "$PPID" && echo ${signal} > "$PNPM_LOG"
+  exit 1
+fi
+`,
+    )
+    try {
+      const run = generate(dir, 'new-module.ts', [MOD])
+      expect(run.pnpmCalls.trim()).toBe(signal)
+      expect(run.status).not.toBe(0)
+      expect(snapshot(dir)).toEqual(before)
+    } finally {
+      writeFileSync(pnpm, original)
+    }
+    expect(generate(dir, 'new-module.ts', [MOD]).status).toBe(0)
+  },
+)
+
 it('AC-2330-2: WHEN a module cannot be wired THEN no output is left behind and retry works', () => {
   const dir = scratch(false)
   const helpers = join(dir, 'e2e/helpers.ts')
