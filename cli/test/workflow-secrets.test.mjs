@@ -48,7 +48,8 @@ const jobFields = (body) => blocks(body.slice(1), 4);
 function namesEnvironment(body) {
   const field = jobFields(body).get("environment");
   if (!field) return false;
-  return /^ {4}environment:([ \t]+[^\s#].*|[ \t]*\n {6}name:[ \t]+[^\s#].*)$/m.test(field.join("\n"));
+  const name = /^ {4}environment:(?:[ \t]*\n {6}name:)?[ \t]+([^\s#].*)$/m.exec(field.join("\n"))?.[1];
+  return Boolean(name && !/^(?:""|'')(?:[ \t]+#.*)?[ \t]*$/.test(name));
 }
 
 const unguarded = (text) => secretJobs(text).filter(([, body]) => !namesEnvironment(body)).map(([name]) => name);
@@ -103,6 +104,15 @@ test("AC-1491-2: WHEN a job reads a secret with no environment THEN the check re
   assert.deepEqual(unguarded(`${job("environment: prod", READ)}  b:\n    ${READ}\n`), ["b"], "one job's environment covers no other");
 });
 
+test("AC-1491-2: WHEN a secret-reading job quotes an empty environment name THEN the check reports it", () => {
+  for (const text of [
+    job('environment: ""', READ),
+    job("environment: '' # empty", READ),
+    job('environment:\n      name: "" # empty', READ),
+    job("environment:\n      name: ''", READ),
+  ]) assert.deepEqual(unguarded(text), ["a"], text);
+});
+
 test("AC-1491-2: WHEN a three-space job nests environment under env THEN the reader rejects the indentation", () => {
   const text = `on: push
 jobs:
@@ -116,8 +126,13 @@ jobs:
 });
 
 test("AC-1491-2: WHEN a job is guarded or reads no secret THEN it passes, and a shape the reader can't read throws", () => {
-  for (const text of [job("environment: prod", READ), job("environment:\n      name: prod", READ), job("runs-on: x")])
-    assert.deepEqual(unguarded(text), [], text);
+  for (const text of [
+    job("environment: prod", READ),
+    job('environment: "prod" # deployment', READ),
+    job("environment:\n      name: prod", READ),
+    job("environment:\n      name: 'prod'", READ),
+    job("runs-on: x"),
+  ]) assert.deepEqual(unguarded(text), [], text);
   for (const text of ["jobs: { a: { env: { K: x } } }\n", "jobs:\n    a:\n      runs-on: x\n", job("env: *shared")])
     assert.throws(() => unguarded(text), assert.AssertionError, text);
 });
