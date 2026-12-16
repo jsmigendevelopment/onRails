@@ -72,6 +72,22 @@ test("AC-2145-2: a sweep posts one blocker with the next check only after seven 
   assert.match(sweep("2026-12-17T10:00:00Z"), /export-csv/);
 });
 
+test("AC-2145-2: a deployment cannot stand in for local board activity", () => {
+  const { ok } = project();
+  const board = (now) => ok(now, "render", "--print");
+  ok(DEPLOY, "uplink", "deploy", "export-csv", SHA);
+  assert.match(board(DEPLOY), /The board is not fed/);
+  const overdue = board(LATER);
+  assert.match(overdue, /The board is not fed/);
+  assert.equal(overdue.match(/No repeat use for export-csv.*Next check/g)?.length, 1);
+
+  ok(LATER, "event", "started", "issue=12", "title=Local work");
+  const active = board(LATER);
+  assert.doesNotMatch(active, /The board is not fed/);
+  assert.match(active, /Local work/);
+  assert.match(active, /No repeat use for export-csv/);
+});
+
 test("AC-2145-2: the documented sweep reads the deployed project even in a differently named checkout", () => {
   const { ok } = project([]); // Only the commands in board.md may select the project.
   const cache = tmp();

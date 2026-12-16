@@ -146,7 +146,7 @@ function readSnapshot(files, save) {
 
 const labelsOf = (row) => (row.labels || []).map((l) => (typeof l === "string" ? l : l.name));
 
-function build(events, snap, feed = readFeed(UPLINK)) {
+function build(events, snap) {
   const t = now().getTime();
   const trust = checkoutTrust(ROOT);
   const titleFor = (row) => trustedText(row, trust) ? row.title : undefined;
@@ -245,7 +245,7 @@ function build(events, snap, feed = readFeed(UPLINK)) {
   const link = (it) => it.prLink || it.link || it.ghLink || (base && it.pr ? `${base}/pull/${it.pr}` : base && it.issue ? `${base}/issues/${it.issue}` : "");
   const issueLink = (it) => it.ghLink || (base && it.issue ? `${base}/issues/${it.issue}` : "");
   const fresh = (ts) => ts && t - Date.parse(ts) < DAY; // finished items roll off after a day
-  const nowRows = blockers(feed, t).map((row) => ({ ...row, feedProject: FEED_PROJECT }));
+  const nowRows = blockers(readFeed(UPLINK), t).map((row) => ({ ...row, feedProject: FEED_PROJECT }));
   const sections = { now: nowRows, waiting: [], build: [], review: [], merged: [], fyi: [] };
   const rowOf = (it) => ({ ...it, href: link(it), issueHref: issueLink(it) });
   const needs = (row) => sections[row.ask === "blocker" ? "now" : "waiting"].push({ ...row, at: row.askAt });
@@ -322,9 +322,9 @@ function line(key, it) {
 
 function render(sections, snap, count) {
   const out = [`# 📋 ${PROJECT} · board`, "", `**Presence:** ${presenceLine()}`, ""];
-  if (count) out.push(`<sub>Rendered ${when(now().toISOString())} from ${count} events${snap.fetchedAt ? ` and GitHub as of ${when(snap.fetchedAt)}` : ""}. Finished items roll off after a day.</sub>`, "");
+  if (count) out.push(`<sub>Rendered ${when(now().toISOString())} from ${count} local event${count === 1 ? "" : "s"}${snap.fetchedAt ? ` and GitHub as of ${when(snap.fetchedAt)}` : ""}. Finished items roll off after a day.</sub>`, "");
   else {
-    out.push("**The board is not fed:** no local events have been recorded, so the sections below show only GitHub's last snapshot.");
+    out.push("**The board is not fed.** No local board events have been recorded. Empty sections may be missing activity.");
     if (snap.fetchedAt) out.push("", `<sub>GitHub as of ${when(snap.fetchedAt)}.</sub>`);
     out.push("");
   }
@@ -479,8 +479,8 @@ try {
     const print = argv.includes("--print");
     if (!print) checkDestination(BOARD); // before anything is written: a bad destination stops the whole render
     const snap = readSnapshot(files, !print);
-    const events = readEvents(), feed = readFeed(UPLINK);
-    const text = render(build(events, snap, feed), snap, events.length + feed.length);
+    const events = readEvents();
+    const text = render(build(events, snap), snap, events.length);
     if (print) process.stdout.write(text);
     else { writeSafely(BOARD, text); console.log(BOARD); }
   } else if (cmd === "rows") {
