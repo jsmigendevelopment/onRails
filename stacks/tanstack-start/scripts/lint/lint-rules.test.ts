@@ -182,6 +182,10 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
 
   it.each([
     'useQuery({ ...notesQueries.detail(id), select: n => n.title, refetchInterval: 1000 })',
+    'useQuery({ ...notesQueries.detail(id), select: n => n.title, refetchInterval: 30 * 1000 })',
+    'useQuery({ ...opts, select: title, refetchInterval: () => 30 * 1000 })',
+    'const seconds = 30; useQuery({ ...opts, select: title, refetchInterval: (seconds + 1) * 1000 })',
+    'const unit = 1000; useQuery({ ...opts, select: title, refetchInterval: unit + unit })',
     'const ms = 2000; useInfiniteQuery({ ...opts, select: titles, refetchInterval: ms })',
     'useQueries({ queries: [{ ...opts, select: title, refetchInterval: () => live ? 500 : false }] })',
     "useQuery({ ...opts, staleTime: 'static', select: title, refetchInterval: 3000 })",
@@ -193,6 +197,9 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     'useQuery({ ...notesQueries.detail(id), select: note => note.title })',
     'useQuery({ ...opts, select: title, refetchInterval: false })',
     'useQuery({ ...opts, select: title, refetchInterval: 0 })',
+    'useQuery({ ...opts, select: title, refetchInterval: 0 * 1000 })',
+    'useQuery({ ...opts, select: title, refetchInterval: () => 500 - 500 })',
+    'useQuery({ ...opts, select: title, refetchInterval: 1000 / 0 })',
     'useQuery({ ...opts, select: title, refetchInterval: () => false })',
     'useQuery({ ...opts, enabled: false, select: title, refetchInterval: 1000 })',
     'useQuery({ ...opts, select: title, refetchOnMount: false })',
@@ -204,6 +211,10 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   })
 
   it.each([
+    'useQuery({ ...widgetsQueries.list(), select: rows => rows.map(row => row) })',
+    'useQuery({ ...options, select: rows => rows.map(row => ({ ...row })) })',
+    'const copy = row => row; useQuery({ ...options, select: rows => rows.map(copy) })',
+    'useQuery({ ...options, select: rows => Array.from(rows, row => row) })',
     'useQuery({ ...widgetsQueries.list(), select: rows => rows.slice() })',
     'useQuery({ ...options, select: rows => rows.slice(0) })',
     'useQuery({ ...options, select: rows => { const all = rows; return all.slice(0, undefined) } })',
@@ -229,6 +240,17 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     'useQuery({ ...options, select: note => fields.structuredClone(note) })',
   ])('allows field copies and unrelated helpers: %s', async (code) => {
     expect(await hits(code)).toEqual([])
+  })
+
+  it.each([
+    `function View() { const query = ${disabledQuery}; if (query.fetchStatus === 'idle' && !query.data) void query.refetch(); return null }`,
+    `const View = () => { const { refetch: retry } = ${disabledQuery}; void retry(); return null }`,
+    `const query = ${disabledQuery}; void query.refetch()`,
+    `function View() { const [item] = ${group}; function load() { void item.refetch() } load(); return null }`,
+    `function View() { const query = ${paged}; useMemo(() => query.fetchNextPage(), []); return null }`,
+    'function View() { const list = useNotesList(filter); void list.refetch(); return null }',
+  ])('reports a query started during render: %s', async (code) => {
+    expect(await hits(code)).toEqual([expect.stringContaining('Start the read in the route loader')])
   })
 
   it.each([
@@ -265,6 +287,8 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   })
 
   it.each([
+    `function View() { const query = ${disabledQuery}; return <button onClick={() => void query.refetch()}>Retry</button> }`,
+    `const View = () => { const { refetch } = ${disabledQuery}; function retry() { void refetch() } return <button onClick={retry}>Retry</button> }`,
     `const [{ refetch }] = ${group}; <button onClick={() => void refetch()}>Retry</button>`,
     `const queries = ${group}; <button onClick={() => void queries[0].refetch()}>Retry</button>`,
     'const [{ refetch }] = useControls(); useEffect(() => refetch(), [])',

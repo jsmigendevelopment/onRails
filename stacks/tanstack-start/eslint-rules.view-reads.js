@@ -52,21 +52,26 @@ function isStructuredClone(fn) {
 }
 
 // Copying a query still subscribes to all its fields. Follow the value being copied.
-function copiesWholeQuery(source, call, wholeRow) {
+function copiesWholeQuery(source, call, wholeRow, unsafeSelector) {
   const fn = localValue(source, call.callee)
   const args = call.arguments
   if (isStructuredClone(fn)) return wholeRow(args[0])
   if (fn?.type !== 'MemberExpression') return false
   const method = callName(fn)
   if (method === 'assign' && fn.object.name === 'Object') return args.some(wholeRow)
-  if (method === 'from' && fn.object.name === 'Array' && args.length === 1) return wholeRow(args[0])
-  if (method !== 'slice') return false
-  const [start, end] = args.map((arg) => localValue(source, arg))
-  if (start && start.name !== 'undefined' && start.value !== 0) return false
-  return (!end || end.name === 'undefined') && wholeRow(fn.object)
+  // A mapper selects from one row. Apply the same selector check to its return value.
+  if (method === 'map') return wholeRow(fn.object) && unsafeSelector(args[0])
+  if (method === 'from' && fn.object.name === 'Array') return wholeRow(args[0]) && unsafeSelector(args[1])
+  return method === 'slice' && unboundedSlice(source, args) && wholeRow(fn.object)
 }
 
-function selectsWholeQuery(source, select) {
+function unboundedSlice(source, args) {
+  const [start, end] = args.map((arg) => localValue(source, arg))
+  if (start && start.name !== 'undefined' && start.value !== 0) return false
+  return !end || end.name === 'undefined'
+}
+
+function selectsWholeQuery(source, select, unsafeSelector) {
   if (!select || select.name === 'undefined' || select.type === 'Literal' || isStructuredClone(select))
     return true
   const param = select.params?.[0]
@@ -87,7 +92,7 @@ function selectsWholeQuery(source, select) {
     if (value.type === 'SpreadElement') return wholeRow(value.argument)
     if (value.type === 'ObjectExpression')
       return value.properties.some((prop) => wholeRow(prop.type === 'SpreadElement' ? prop : prop.value))
-    if (value.type === 'CallExpression') return copiesWholeQuery(source, value, wholeRow)
+    if (value.type === 'CallExpression') return copiesWholeQuery(source, value, wholeRow, unsafeSelector)
     return value.type === 'Identifier' && value.name === input
   }
   return someReturn(source, select.body, wholeRow)
@@ -109,6 +114,32 @@ function someReturn(source, body, matches) {
   return visit(body)
 }
 
+// Fold numeric constants only. Never execute calls in a view to determine an interval.
+const arithmetic = new Map([
+  ['+', (a, b) => a + b],
+  ['-', (a, b) => a - b],
+  ['*', (a, b) => a * b],
+  ['/', (a, b) => a / b],
+  ['%', (a, b) => a % b],
+  ['**', (a, b) => a ** b],
+])
+
+function intervalMs(source, node, cache = new Map()) {
+  const value = localValue(source, node)
+  if (value?.type === 'Literal') return typeof value.value === 'number' ? value.value : NaN
+  if (cache.has(value)) return cache.get(value)
+  // A definition can refer back to itself, or be used on both sides of an expression.
+  cache.set(value, NaN)
+  const compute = arithmetic.get(value?.operator)
+  if (!compute) return NaN
+  const unary = value.type === 'UnaryExpression'
+  const left = unary ? 0 : intervalMs(source, value.left, cache)
+  const right = intervalMs(source, unary ? value.argument : value.right, cache)
+  const result = compute(left, right)
+  cache.set(value, result)
+  return result
+}
+
 function optionCanReturn(source, node, memoizers, matches) {
   const seen = new Set()
   function visit(node) {
@@ -119,7 +150,7 @@ function optionCanReturn(source, node, memoizers, matches) {
     if (value.type === 'LogicalExpression')
       return visit(value.right) || (value.operator !== '&&' && visit(value.left))
     if (value.params) return someReturn(source, value.body, visit)
-    return matches(value.value)
+    return matches(value)
   }
   return visit(node)
 }
@@ -128,9 +159,14 @@ function forcesRead(source, options, memoizers) {
   if (localValue(source, option(options, 'enabled'))?.value === false) return false
   // A static query skips the mount refresh but still schedules a positive polling interval.
   const interval = option(options, 'refetchInterval')
-  if (optionCanReturn(source, interval, memoizers, (ms) => Number.isFinite(ms) && ms > 0)) return true
+  const polling = (value) => {
+    const ms = intervalMs(source, value)
+    return Number.isFinite(ms) && ms > 0
+  }
+  if (optionCanReturn(source, interval, memoizers, polling)) return true
   if (localValue(source, option(options, 'staleTime'))?.value === 'static') return false
-  return optionCanReturn(source, option(options, 'refetchOnMount'), memoizers, (mode) => mode === 'always')
+  const onMount = option(options, 'refetchOnMount')
+  return optionCanReturn(source, onMount, memoizers, (mode) => mode.value === 'always')
 }
 
 function subscriptionProblem(source, options, memoizers) {
@@ -148,7 +184,7 @@ function subscriptionProblem(source, options, memoizers) {
       if (left?.name === 'undefined' || left?.type === 'Literal') return unsafeSelector(value.right)
       return unsafeSelector(left) || unsafeSelector(value.right)
     }
-    return selectsWholeQuery(source, value)
+    return selectsWholeQuery(source, value, unsafeSelector)
   }
   if (unsafeSelector(option(options, 'select'))) return 'select'
 }
@@ -217,12 +253,14 @@ const READS = [
 
 // A callback may be declared before its effect. Index calls by their nearest enclosing function.
 function recordCall(source, calls, node) {
-  const caller = source
-    .getAncestors(node)
-    .findLast((n) => n.type.endsWith('FunctionExpression') || n.type === 'FunctionDeclaration')
-  if (!caller) return
+  const caller =
+    source
+      .getAncestors(node)
+      .findLast((n) => n.type.endsWith('FunctionExpression') || n.type === 'FunctionDeclaration') ??
+    source.ast
   if (!calls.has(caller)) calls.set(caller, [])
   calls.get(caller).push(node)
+  return caller
 }
 
 /** Views may observe route data. Starting the read here would delay it until render. */
@@ -239,16 +277,16 @@ export const viewReads = {
     const hooks = new Set(['useQuery', 'useInfiniteQuery', 'useSuspenseQuery', 'useSuspenseInfiniteQuery'])
     const lists = new Set()
     const groups = new Set(['useQueries', 'useSuspenseQueries'])
-    const effects = new Set(['useEffect', 'useLayoutEffect'])
+    const automaticHooks = new Set(['useEffect', 'useLayoutEffect', 'useMemo'])
     const memoizers = new Set(['useCallback'])
-    const effectCallbacks = new Set()
+    const automatic = new Set()
     const calls = new Map()
     const reads = new Set(READS)
     return {
       ImportDeclaration(node) {
         if (/\/server\/|\.functions$/.test(node.source.value) && node.importKind !== 'type')
           context.report({ node, messageId: 'fetch' })
-        const imports = node.source.value === 'react' ? [effects, memoizers] : [hooks, groups, reads]
+        const imports = node.source.value === 'react' ? [automaticHooks, memoizers] : [hooks, groups, reads]
         for (const spec of node.specifiers) {
           if (spec.type !== 'ImportSpecifier') continue
           if (LIST_HOOK.test(spec.imported.name)) lists.add(spec.local.name)
@@ -260,8 +298,11 @@ export const viewReads = {
         const name = callName(node.callee)
         if (reads.has(name)) return context.report({ node, messageId: 'fetch' })
         const options = node.arguments[0]
-        if (effects.has(name)) effectCallbacks.add(localValue(context.sourceCode, options, memoizers))
-        recordCall(context.sourceCode, calls, node)
+        if (automaticHooks.has(name)) automatic.add(localValue(context.sourceCode, options, memoizers))
+        const caller = recordCall(context.sourceCode, calls, node)
+        // Query hooks run during render. JSX handlers stay dormant until invoked.
+        if (groups.has(name) || isQueryResult(context.sourceCode, node, hooks, lists, groups))
+          automatic.add(caller)
         if (groups.has(name)) {
           const queries = option(options, 'queries')
           if (queries?.type !== 'ArrayExpression') return context.report({ node, messageId: 'select' })
@@ -274,15 +315,15 @@ export const viewReads = {
           if (messageId) context.report({ node, messageId })
         }
       },
-      // The Set visits each effect and the callbacks it starts once, even for recursive functions.
+      // Visit each render, effect and callback it invokes once, even for recursive functions.
       'Program:exit'() {
         function follow(target, node) {
           const callee = localValue(context.sourceCode, target, memoizers)
-          if (calls.has(callee)) effectCallbacks.add(callee)
+          if (calls.has(callee)) automatic.add(callee)
           if (isQueryRead(context.sourceCode, callee, hooks, lists, groups))
             context.report({ node, messageId: 'fetch' })
         }
-        for (const callback of effectCallbacks) {
+        for (const callback of automatic) {
           for (const node of calls.get(callback) ?? []) {
             follow(node.callee, node)
             const name = callName(node.callee)
