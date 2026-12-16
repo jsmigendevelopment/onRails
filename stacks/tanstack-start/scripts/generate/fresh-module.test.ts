@@ -16,12 +16,16 @@ it('AC-2325-1: the first real module passes typed lint and writes CREATE TABLE S
     'package.json',
     'wrangler.jsonc',
     'eslint.config.js',
-    'eslint-rules.js',
+    // The entry point can import sibling rule files, so copy the same rules the app loads.
+    ...readdirSync(pack).filter((file) => file.startsWith('eslint-rules.') && file.endsWith('.js')),
     '.prettierrc.json',
     'tsconfig.json',
     'tsconfig.app.json',
     'tsconfig.node.json',
     'scripts/generate',
+    // Typed lint resolves the Playwright fixture imported by generated specs.
+    'e2e/gate.ts',
+    'e2e/gate-headers.ts',
     'src',
     'migrations',
   ]) {
