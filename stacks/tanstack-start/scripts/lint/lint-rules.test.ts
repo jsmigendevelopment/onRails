@@ -166,6 +166,25 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   const hits = async (code: string, file = view) =>
     (await rulesHit(code, file)).filter((message) => message.startsWith('local/view-reads:'))
 
+  const disabledQuery = 'useQuery({ ...notesQueries.detail(id), enabled: false, select: note => note.title })'
+  it.each([
+    `const { data, refetch } = ${disabledQuery}; useEffect(() => { void refetch() }, [refetch])`,
+    `const { refetch: retry } = ${disabledQuery}; useEffect(() => void retry(), [retry])`,
+    `const query = ${disabledQuery}; React.useEffect(() => { void query.refetch() }, [query])`,
+    `const query = ${disabledQuery}; const { refetch } = query; useEffect(() => void refetch(), [refetch])`,
+    `import { useEffect as effect } from 'react'; const query = ${disabledQuery}; effect(() => void query.refetch(), [])`,
+  ])('reports a query started in an effect: %s', async (code) => {
+    expect(await hits(code)).toEqual([expect.stringContaining('Start the read in the route loader')])
+  })
+
+  it.each([
+    `const { refetch } = ${disabledQuery}; <button onClick={() => void refetch()}>Retry</button>`,
+    `const query = ${disabledQuery}; <button onClick={() => void query.refetch()}>Retry</button>`,
+    'const refetch = () => {}; useEffect(() => refetch(), [])',
+  ])('allows user retries and unrelated callbacks: %s', async (code) => {
+    expect(await hits(code)).toEqual([])
+  })
+
   it.each([
     "fetch('/notes')",
     'client.fetchQuery(notesQueries.list())',
@@ -176,6 +195,11 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     'useInfiniteQuery({ ...options })',
     'useQuery({ ...options, select: note => note })',
     'useQuery({ ...options, select: note => ({ ...note }) })',
+    'const whole = (note: NoteDto) => note; useQuery({ ...options, select: whole })',
+    'function whole(note: NoteDto) { return note }; useQuery({ ...options, select: whole })',
+    'useQuery({ ...options, select: note => ({ note, label: note.title }) })',
+    'useQuery({ ...options, select: note => ({ original: note, label: note.title }) })',
+    'useQuery({ ...options, select: note => { const result = { note }; return result } })',
     'useQuery({ ...options, select: ({ ...note }) => note })',
     'useQuery({ ...options, select(note) { return { ...note, label: note.title } } })',
     'useQuery({ ...options, select: undefined })',
@@ -196,6 +220,9 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   it('allows a loader to start a query and a view to select the title or use a module hook', async () => {
     expect(await hits('context.queryClient.query(options)', 'src/routes/probe.tsx')).toEqual([])
     expect(await hits('useQuery({ ...options, select: note => note.title })')).toEqual([])
+    expect(
+      await hits('const title = (note: NoteDto) => note.title; useQuery({ ...options, select: title })'),
+    ).toEqual([])
     expect(await hits('useQuery({ ...options, select: ({ title }) => title })')).toEqual([])
     expect(await hits('useQuery({ ...options, select: note => ({ title: note.title }) })')).toEqual([])
     expect(await hits('useQuery({ ...options, select: note => { return note.title } })')).toEqual([])

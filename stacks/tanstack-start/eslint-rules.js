@@ -79,25 +79,78 @@ const ssrNeedsReason = {
 const option = (options, key) =>
   options?.properties?.find((p) => (p.key?.name ?? p.key?.value) === key)?.value
 
-function selectsWholeQuery(select) {
+// Follow the binding in this scope so two components can reuse the same local name.
+function definition(source, id) {
+  if (id?.type !== 'Identifier') return
+  for (let scope = source.getScope(id); scope; scope = scope.upper) {
+    const variable = scope.set.get(id.name)
+    if (variable) {
+      const def = variable.defs[0]
+      if (def?.type === 'Variable' || def?.type === 'FunctionName') return def.node
+      return
+    }
+  }
+}
+
+function localValue(source, value) {
+  const seen = new Set()
+  while (value?.type === 'Identifier' && !seen.has(value)) {
+    seen.add(value)
+    const local = definition(source, value)
+    if (local?.type === 'FunctionDeclaration') return local
+    if (local?.id?.type !== 'Identifier') break
+    value = local.init
+  }
+  return value
+}
+
+function selectsWholeQuery(source, select) {
+  select = localValue(source, select)
   if (!select || select.name === 'undefined' || select.type === 'Literal') return true
   const param = select.params?.[0]
   // A rest binding still contains the entire row when no fields were taken out.
   const onlyField = param?.properties?.length === 1 ? param.properties[0] : null
   const input = onlyField?.type === 'RestElement' ? onlyField.argument.name : param?.name
   if (!input) return false
-  const isInput = (value) => value?.type === 'Identifier' && value.name === input
-  const wholeRow = (value) =>
-    isInput(value) ||
-    (value?.type === 'ObjectExpression' &&
-      value.properties.some((prop) => prop.type === 'SpreadElement' && isInput(prop.argument)))
+  const wholeRow = (value) => {
+    if (value?.type === 'ObjectExpression')
+      return value.properties.some((prop) =>
+        wholeRow(prop.type === 'SpreadElement' ? prop.argument : prop.value),
+      )
+    return value?.type === 'Identifier' && value.name === input
+  }
   if (select.body.type !== 'BlockStatement') return wholeRow(select.body)
-  return select.body.body.some((line) => line.type === 'ReturnStatement' && wholeRow(line.argument))
+  return select.body.body.some(
+    (line) => line.type === 'ReturnStatement' && wholeRow(localValue(source, line.argument)),
+  )
 }
 
-function subscriptionProblem(options) {
+function subscriptionProblem(source, options) {
   if (option(options, 'queryFn')) return 'fetch'
-  if (selectsWholeQuery(option(options, 'select'))) return 'select'
+  if (selectsWholeQuery(source, option(options, 'select'))) return 'select'
+}
+
+const callName = (callee) =>
+  callee.type === 'MemberExpression' ? (callee.property.name ?? callee.property.value) : callee.name
+
+function refetchInEffect(source, node, hooks, effects) {
+  // A button can retry a failed load. Only check calls made by the effect itself.
+  const callback = source.getAncestors(node).findLast((n) => n.type.endsWith('FunctionExpression'))
+  const effect = callback?.parent
+  if (effect?.type !== 'CallExpression' || effect.arguments[0] !== callback) return false
+  if (!effects.has(callName(effect.callee))) return false
+
+  const callee = localValue(source, node.callee)
+  let result
+  if (callee?.type === 'MemberExpression' && callName(callee) === 'refetch') {
+    result = callee.object
+  } else {
+    const local = definition(source, callee)
+    if (local?.id?.type !== 'ObjectPattern' || option(local.id, 'refetch')?.name !== callee.name) return false
+    result = local.init
+  }
+  const query = localValue(source, result)
+  return query?.type === 'CallExpression' && hooks.has(callName(query.callee))
 }
 
 // Views may observe route data. Starting the read here would delay it until render.
@@ -113,6 +166,7 @@ const viewReads = {
   create(context) {
     const hooks = new Set(['useQuery', 'useInfiniteQuery', 'useSuspenseQuery', 'useSuspenseInfiniteQuery'])
     const groups = new Set(['useQueries', 'useSuspenseQueries'])
+    const effects = new Set(['useEffect', 'useLayoutEffect'])
     const reads = new Set([
       'usePrefetchQuery',
       'usePrefetchInfiniteQuery',
@@ -131,28 +185,27 @@ const viewReads = {
       ImportDeclaration(node) {
         if (/\/server\/|\.functions$/.test(node.source.value) && node.importKind !== 'type')
           context.report({ node, messageId: 'fetch' })
-        if (node.source.value !== '@tanstack/react-query') return
+        const imports = node.source.value === 'react' ? [effects] : [hooks, groups, reads]
+        if (!['react', '@tanstack/react-query'].includes(node.source.value)) return
         for (const spec of node.specifiers) {
           if (spec.type !== 'ImportSpecifier') continue
-          for (const names of [hooks, groups, reads])
-            if (names.has(spec.imported.name)) names.add(spec.local.name)
+          for (const names of imports) if (names.has(spec.imported.name)) names.add(spec.local.name)
         }
       },
       CallExpression(node) {
-        const callee = node.callee
-        const name =
-          callee.type === 'MemberExpression' ? (callee.property.name ?? callee.property.value) : callee.name
-        if (reads.has(name)) return context.report({ node, messageId: 'fetch' })
+        const name = callName(node.callee)
+        if (reads.has(name) || refetchInEffect(context.sourceCode, node, hooks, effects))
+          return context.report({ node, messageId: 'fetch' })
         const options = node.arguments[0]
         if (groups.has(name)) {
           const queries = option(options, 'queries')
           if (queries?.type !== 'ArrayExpression') return context.report({ node, messageId: 'select' })
           for (const query of queries.elements) {
-            const messageId = subscriptionProblem(query)
+            const messageId = subscriptionProblem(context.sourceCode, query)
             if (messageId) context.report({ node: query ?? node, messageId })
           }
         } else if (hooks.has(name)) {
-          const messageId = subscriptionProblem(options)
+          const messageId = subscriptionProblem(context.sourceCode, options)
           if (messageId) context.report({ node, messageId })
         }
       },
