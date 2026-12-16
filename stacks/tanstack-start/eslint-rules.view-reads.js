@@ -73,6 +73,17 @@ function copiesWholeQuery(source, call, wholeRow, unsafeSelector) {
   if (fn?.type !== 'MemberExpression') return false
   const method = callName(fn)
   if (method === 'assign' && fn.object.name === 'Object') return args.some(wholeRow)
+  if (method === 'fromEntries' && fn.object.name === 'Object') {
+    const entries = localValue(source, args[0])
+    if (entries?.type !== 'CallExpression') return false
+    const entriesFn = localValue(source, entries.callee)
+    return (
+      entriesFn?.type === 'MemberExpression' &&
+      entriesFn.object.name === 'Object' &&
+      callName(entriesFn) === 'entries' &&
+      wholeRow(entries.arguments[0])
+    )
+  }
   if (method === 'concat') return wholeRow(fn.object) || args.some(wholeRow)
   if (['toSorted', 'toReversed', 'sort', 'reverse'].includes(method)) return wholeRow(fn.object)
   // A mapper selects from one row. Apply the same selector check to its return value.
@@ -198,7 +209,7 @@ function optionCanReturn(source, node, memoizers, matches) {
 
 function forcesRead(source, options, memoizers) {
   if (localValue(source, option(source, options, 'enabled'))?.value === false) return false
-  // A static query skips the mount refresh but still schedules a positive polling interval.
+  // A static query skips mount and focus refreshes but still schedules a positive polling interval.
   const interval = option(source, options, 'refetchInterval')
   const polling = (value) => {
     const ms = intervalMs(source, value)
@@ -206,8 +217,9 @@ function forcesRead(source, options, memoizers) {
   }
   if (optionCanReturn(source, interval, memoizers, polling)) return true
   if (localValue(source, option(source, options, 'staleTime'))?.value === 'static') return false
-  const onMount = option(source, options, 'refetchOnMount')
-  return optionCanReturn(source, onMount, memoizers, (mode) => mode.value === 'always')
+  return ['refetchOnMount', 'refetchOnWindowFocus'].some((key) =>
+    optionCanReturn(source, option(source, options, key), memoizers, (mode) => mode.value === 'always'),
+  )
 }
 
 function subscriptionProblem(source, options, memoizers) {

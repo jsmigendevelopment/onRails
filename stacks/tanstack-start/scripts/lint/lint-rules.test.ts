@@ -181,6 +181,13 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   })
 
   it.each([
+    "useQuery({ ...notesQueries.detail(id), select: note => note.title, refetchOnWindowFocus: 'always' })",
+    "const focus = { refetchOnWindowFocus: () => 'always' }; useQueries({ queries: [{ ...opts, ...focus, select: title }] })",
+  ])('reports a forced read on window focus: %s', async (code) => {
+    expect(await hits(code)).toEqual([expect.stringContaining('Start the read in the route loader')])
+  })
+
+  it.each([
     'useQuery({ ...notesQueries.detail(id), select: n => n.title, refetchInterval: 1000 })',
     'useQuery({ ...notesQueries.detail(id), select: n => n.title, refetchInterval: 30 * 1000 })',
     'useQuery({ ...opts, select: title, refetchInterval: () => 30 * 1000 })',
@@ -211,6 +218,10 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     'useQuery({ ...opts, select: title, refetchOnMount: true })',
     "useQuery({ ...opts, enabled: false, select: title, refetchOnMount: 'always' })",
     "useQuery({ ...opts, staleTime: 'static', select: title, refetchOnMount: 'always' })",
+    'useQuery({ ...opts, select: title, refetchOnWindowFocus: true })',
+    'useQuery({ ...opts, select: title, refetchOnWindowFocus: false })',
+    "useQuery({ ...opts, enabled: false, select: title, refetchOnWindowFocus: 'always' })",
+    "useQuery({ ...opts, staleTime: 'static', select: title, refetchOnWindowFocus: 'always' })",
     'const polling = { refetchInterval: 1000 }; useQuery({ ...polling, select: title, refetchInterval: false })',
     'const off = { refetchInterval: false }; useQuery({ select: title, refetchInterval: 500, ...off })',
     'const options = { ...opts, select: n => n.title }; useQuery({ ...options })',
@@ -234,6 +245,8 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     'useQuery({ ...options, select: note => ({ copy: globalThis.structuredClone(note) }) })',
     'const copy = structuredClone; useQueries({ queries: [{ ...options, select: n => copy(n) }] })',
     'useQuery({ ...options, select: note => Object.assign({}, note) })',
+    'useQuery({ ...options, select: note => Object.fromEntries(Object.entries(note)) })',
+    'useQuery({ ...options, select: note => { const entries = Object.entries(note); return Object.fromEntries(entries) } })',
     'useQuery({ ...options, select: rows => rows.concat() })',
     'useQuery({ ...options, select: rows => [].concat(rows) })',
     'useQuery({ ...options, select: rows => rows.toSorted(byTitle) })',
@@ -253,6 +266,7 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     'useQuery({ ...options, select: note => structuredClone({ title: note.title }) })',
     'useQuery({ ...options, select: note => structuredClone(note.title) })',
     'useQuery({ ...options, select: note => Object.assign({}, { title: note.title }) })',
+    'useQuery({ ...options, select: note => Object.fromEntries(Object.entries({ title: note.title })) })',
     'useQuery({ ...options, select: note => fields.structuredClone(note) })',
     'useQuery({ ...options, select: rows => rows.map(row => row.title).concat() })',
     'useQuery({ ...options, select: rows => rows.toSorted(byTitle).map(row => row.title) })',
