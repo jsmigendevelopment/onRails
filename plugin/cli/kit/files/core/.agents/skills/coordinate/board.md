@@ -6,7 +6,8 @@ One page per project that the person can keep open instead of watching threads. 
 
 - `~/.onrails/boards/<project>.md`, outside the repo. Never commit it, and never add it to `.gitignore`. It isn't in the repo to begin with.
 - `<project>.events.jsonl` next to it. It's append-only, so many threads can write at once.
-- `[board] dir = "<folder>"` in the profile moves both, for example to a Google Drive folder you can open on your phone.
+- `<project>.uplink.jsonl` holds the project's deploy, acceptance and use events.
+- `[board] dir = "<folder>"` in the profile moves these files, for example to a Google Drive folder you can open on your phone.
 - `[board] sheet = "<Google Sheet URL>"` adds a Google Sheet copy that cloud threads can update (below).
 
 ## Events
@@ -32,6 +33,20 @@ node .agents/skills/coordinate/scripts/board.mjs event started issue=12 title="N
 | `failed` | the coordinator, when it parks an issue |
 | `fyi` | `notify.mjs --level fyi`, or anyone with a heads-up |
 
+## Uplink
+
+Use the same project, outcome ID and full deployed SHA for all three events. Each command appends one JSON line to the local Uplink feed and prints it for the consumer. Use opaque IDs only. Keep names and personal data out. In the sweep, `--uplink-project` selects this feed while the board still reads local events from the checkout's log.
+
+```bash
+node .agents/skills/coordinate/scripts/board.mjs uplink deploy <outcome-id> <deployed-sha> --project <project>
+node .agents/skills/coordinate/scripts/board.mjs uplink acceptance <outcome-id> <deployed-sha> <run-id> --project <project>
+node .agents/skills/coordinate/scripts/board.mjs uplink use <outcome-id> <deployed-sha> <run-id> --project <project>
+```
+
+Record every acceptance run before collecting use. On each sweep, take new use IDs only from observed runs of that outcome. Never infer use from a merge, deploy or passing check. The writer emits nothing for a known acceptance ID, when the outcome and SHA lack an acceptance record, or when a damaged feed line could hide an acceptance ID.
+
+Two distinct real runs on the deployed revision count as repeat use. After seven days without them, the board shows one blocker with the next check. Repeated sweeps refresh that line. It clears when repeat use arrives or a new revision starts its own seven days.
+
 ## Asks
 
 - **The key is the ask ID** (`ask/scripts/request-id.mjs`, passed as `notify.mjs --id`). Two asks on one issue are two lines. The same ID at a higher revision replaces the question.
@@ -56,7 +71,7 @@ gh pr list --state open --json id,number,title,author,url,headRefName,isCrossRep
 gh pr list --state all --limit 100 --json id,number,title,author,url,headRefName,isCrossRepository,labels,isDraft,updatedAt,createdAt,state,mergedAt | node .agents/skills/ask/scripts/edit-data.mjs > <cache>/<project>-prs-all.json
 gh issue list --state closed --limit 100 --search "sort:updated-desc" --json id,number,title,labels,url,updatedAt,createdAt,author,body,comments | node .agents/skills/ask/scripts/edit-data.mjs > <cache>/<project>-closed.json
 git fetch origin --prune  # the orphan and ledger checks read each branch's last commit from local git
-node .agents/skills/coordinate/scripts/board.mjs render --github <cache>/<project>-issues.json --github <cache>/<project>-prs.json
+node .agents/skills/coordinate/scripts/board.mjs render --uplink-project <project> --github <cache>/<project>-issues.json --github <cache>/<project>-prs.json
 node .agents/skills/coordinate/scripts/ledger.mjs check --project <project> --github <cache>/<project>-issues.json --github <cache>/<project>-closed.json --github <cache>/<project>-prs-all.json
 ```
 
@@ -97,7 +112,7 @@ Formatting is never sent again. Values change, the rules stay.
 **Every sweep,** write the values. That's one clear and one write, nothing more:
 
 ```bash
-node .agents/skills/coordinate/scripts/board.mjs rows --github <cache>/<project>-issues.json --github <cache>/<project>-prs.json
+node .agents/skills/coordinate/scripts/board.mjs rows --uplink-project <project> --github <cache>/<project>-issues.json --github <cache>/<project>-prs.json
 ```
 
 1. It prints `clearRange`, `range`, `valueInputOption` and `values`.

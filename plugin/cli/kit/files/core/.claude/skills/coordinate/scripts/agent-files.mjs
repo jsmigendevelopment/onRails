@@ -41,9 +41,10 @@ import { fullRowOnMain } from "./full-row-main.mjs";
 /** Paths that change the agents' rules, the checks, or the automation level the guard reads. */
 // Any case: a case-insensitive checkout (macOS, Windows) puts `.Claude/x` in `.claude/` and opens
 // `Claude.md` as CLAUDE.md. The agent folders and instruction files count at any depth (an app in a
-// subfolder loads its own); `.github/` and docs/stack.md only at the root, where GitHub and the guard read
-// them. `.gitmodules` counts too: a submodule can bring in any of these.
-export const RULE_FILES = /(?:^|\/)(?:\.agents|\.claude|\.codex)(?:\/|$)|^\.github(?:\/|$)|^docs\/stack\.md$|(?:^|\/)(?:AGENTS(?:\.override)?|CLAUDE(?:\.local)?|GEMINI)\.md$|(?:^|\/)\.gitmodules$/i;
+// subfolder loads its own); `.github/`, docs/stack.md and docs/profile.toml only at the root, where GitHub, the guard
+// and the loop read them (the profile's `[gates] mode` decides whether per-PR gates block merges, #2277).
+// `.gitmodules` counts too: a submodule can bring in any of these.
+export const RULE_FILES = /(?:^|\/)(?:\.agents|\.claude|\.codex)(?:\/|$)|^\.github(?:\/|$)|^docs\/(?:stack\.md|profile\.toml)$|(?:^|\/)(?:AGENTS(?:\.override)?|CLAUDE(?:\.local)?|GEMINI)\.md$|(?:^|\/)\.gitmodules$/i;
 /** Check code (#162): `.mcp.json`, lint, format, type and test-runner config, budgets and the packs' check scripts. */
 // Any depth, any case, like the agent folders: a monorepo's apps each have their own. Under a `scripts/` folder only
 // the check folders (`suspicious/` too, #889) and `check-*` files; its deploy, connect, cloudflare and generate scripts aren't checks.
