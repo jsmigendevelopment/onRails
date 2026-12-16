@@ -78,7 +78,10 @@ export function isRelayApp(relay, { login, type, userId, appId }) {
 
 // Tags and variation selectors are invisible even in code. Allow tabs and line breaks for Markdown.
 const INVISIBLE = /(?![\t\r\n])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/u;
-const HIDDEN = /<|\]:/;
+// Permit simple inline links. More complex destinations can carry a title that GitHub hides.
+const HIDDEN = /<|\]:|\]\((?![ \t]*[^\s<>()"'`\\]+[ \t]*\))/;
+const FENCE = /^((?:[ \t>]|(?:[-+*]|\d{1,9}[.)])[ \t])*)(`{3,}|~{3,})(.*)$/;
+const FENCE_INFO = /^[ \t]*(?:[A-Za-z0-9_+-]+)?[ \t]*$/;
 
 // Exempt only unambiguous, same-line spans. A shorter run inside a span cannot close it.
 // For an escaped delimiter or an unmatched opener, check the entire line as prose.
@@ -104,13 +107,13 @@ export function hiddenMarkdown(body) {
   if (typeof body !== "string" || INVISIBLE.test(body)) return true;
   let fence = null;
   for (const line of body.split(/\r\n?|\n/)) {
-    const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-    const mark = match?.[1];
+    const [, prefix, mark, info] = FENCE.exec(line) ?? [];
     if (fence) {
-      if (mark && mark[0] === fence[0] && mark.length >= fence.length && /^[ \t]*$/.test(match[2])) fence = null;
-    } else if (mark && (mark[0] !== "`" || !match[2].includes("`"))) {
-      if (HIDDEN.test(match[2])) return true;
-      fence = mark;
+      if (mark && /^ {0,3}$/.test(prefix) && mark[0] === fence[0] && mark.length >= fence.length && /^[ \t]*$/.test(info)) fence = null;
+    } else if (mark && (mark[0] !== "`" || !info.includes("`"))) {
+      if (!FENCE_INFO.test(info)) return true;
+      // Inside a list or quote, the container can end before the fence closes.
+      if (!prefix) fence = mark;
     } else if (hiddenInline(line)) return true;
   }
   return false;
