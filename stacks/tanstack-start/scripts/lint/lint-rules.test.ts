@@ -169,6 +169,10 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   const disabledQuery = 'useQuery({ ...notesQueries.detail(id), enabled: false, select: note => note.title })'
   it.each([
     `const { data, refetch } = ${disabledQuery}; useEffect(() => { void refetch() }, [refetch])`,
+    `const { refetch } = ${disabledQuery}; const load = () => void refetch(); useEffect(load, [refetch])`,
+    `const { refetch } = ${disabledQuery}; const load = () => void refetch(); useEffect(() => load(), [load])`,
+    `const { refetch } = ${disabledQuery}; const load = useCallback(() => void refetch(), [refetch]); useEffect(load, [load])`,
+    `const query = ${disabledQuery}; useLayoutEffect(load, [query]); function load() { void query.refetch() }`,
     `const { refetch: retry } = ${disabledQuery}; useEffect(() => void retry(), [retry])`,
     `const query = ${disabledQuery}; React.useEffect(() => { void query.refetch() }, [query])`,
     `const query = ${disabledQuery}; const { refetch } = query; useEffect(() => void refetch(), [refetch])`,
@@ -180,6 +184,9 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   it.each([
     `const { refetch } = ${disabledQuery}; <button onClick={() => void refetch()}>Retry</button>`,
     `const query = ${disabledQuery}; <button onClick={() => void query.refetch()}>Retry</button>`,
+    `const { refetch } = ${disabledQuery}; const retry = () => void refetch(); <button onClick={retry}>Retry</button>`,
+    `const { refetch } = ${disabledQuery}; const retry = () => void refetch(); useEffect(() => listen('click', retry), [retry])`,
+    `const { refetch } = ${disabledQuery}; const retry = useCallback(() => void refetch(), [refetch]); <button onClick={retry}>Retry</button>`,
     'const refetch = () => {}; useEffect(() => refetch(), [])',
   ])('allows user retries and unrelated callbacks: %s', async (code) => {
     expect(await hits(code)).toEqual([])
@@ -196,6 +203,9 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     'useQuery({ ...options, select: note => note })',
     'useQuery({ ...options, select: note => ({ ...note }) })',
     'const whole = (note: NoteDto) => note; useQuery({ ...options, select: whole })',
+    'const selectNote = useCallback((note: NoteDto) => note, []); useQuery({ ...options, select: selectNote })',
+    'const whole = (note: NoteDto) => note; useQuery({ ...options, select: React.useCallback(whole, []) })',
+    "import { useCallback as memo } from 'react'; useQuery({ ...options, select: memo(note => note, []) })",
     'function whole(note: NoteDto) { return note }; useQuery({ ...options, select: whole })',
     'useQuery({ ...options, select: note => ({ note, label: note.title }) })',
     'useQuery({ ...options, select: note => ({ original: note, label: note.title }) })',
@@ -222,6 +232,11 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     expect(await hits('useQuery({ ...options, select: note => note.title })')).toEqual([])
     expect(
       await hits('const title = (note: NoteDto) => note.title; useQuery({ ...options, select: title })'),
+    ).toEqual([])
+    expect(
+      await hits(
+        'const title = useCallback((note: NoteDto) => note.title, []); useQuery({ ...options, select: title })',
+      ),
     ).toEqual([])
     expect(await hits('useQuery({ ...options, select: ({ title }) => title })')).toEqual([])
     expect(await hits('useQuery({ ...options, select: note => ({ title: note.title }) })')).toEqual([])

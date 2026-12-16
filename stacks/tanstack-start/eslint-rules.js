@@ -92,10 +92,14 @@ function definition(source, id) {
   }
 }
 
-function localValue(source, value) {
+function localValue(source, value, memoizers) {
   const seen = new Set()
-  while (value?.type === 'Identifier' && !seen.has(value)) {
+  while (value && !seen.has(value)) {
     seen.add(value)
+    if (value.type === 'CallExpression' && memoizers?.has(callName(value.callee))) {
+      value = value.arguments[0]
+      continue
+    }
     const local = definition(source, value)
     if (local?.type === 'FunctionDeclaration') return local
     if (local?.id?.type !== 'Identifier') break
@@ -105,7 +109,6 @@ function localValue(source, value) {
 }
 
 function selectsWholeQuery(source, select) {
-  select = localValue(source, select)
   if (!select || select.name === 'undefined' || select.type === 'Literal') return true
   const param = select.params?.[0]
   // A rest binding still contains the entire row when no fields were taken out.
@@ -125,22 +128,15 @@ function selectsWholeQuery(source, select) {
   )
 }
 
-function subscriptionProblem(source, options) {
+function subscriptionProblem(source, options, memoizers) {
   if (option(options, 'queryFn')) return 'fetch'
-  if (selectsWholeQuery(source, option(options, 'select'))) return 'select'
+  if (selectsWholeQuery(source, localValue(source, option(options, 'select'), memoizers))) return 'select'
 }
 
 const callName = (callee) =>
   callee.type === 'MemberExpression' ? (callee.property.name ?? callee.property.value) : callee.name
 
-function refetchInEffect(source, node, hooks, effects) {
-  // A button can retry a failed load. Only check calls made by the effect itself.
-  const callback = source.getAncestors(node).findLast((n) => n.type.endsWith('FunctionExpression'))
-  const effect = callback?.parent
-  if (effect?.type !== 'CallExpression' || effect.arguments[0] !== callback) return false
-  if (!effects.has(callName(effect.callee))) return false
-
-  const callee = localValue(source, node.callee)
+function isQueryRefetch(source, callee, hooks) {
   let result
   if (callee?.type === 'MemberExpression' && callName(callee) === 'refetch') {
     result = callee.object
@@ -152,6 +148,21 @@ function refetchInEffect(source, node, hooks, effects) {
   const query = localValue(source, result)
   return query?.type === 'CallExpression' && hooks.has(callName(query.callee))
 }
+
+const READS = [
+  'usePrefetchQuery',
+  'usePrefetchInfiniteQuery',
+  'fetch',
+  'query',
+  'infiniteQuery',
+  'fetchQuery',
+  'fetchInfiniteQuery',
+  'prefetchQuery',
+  'prefetchInfiniteQuery',
+  'refetchQueries',
+  'ensureQueryData',
+  'ensureInfiniteQueryData',
+]
 
 // Views may observe route data. Starting the read here would delay it until render.
 const viewReads = {
@@ -167,25 +178,15 @@ const viewReads = {
     const hooks = new Set(['useQuery', 'useInfiniteQuery', 'useSuspenseQuery', 'useSuspenseInfiniteQuery'])
     const groups = new Set(['useQueries', 'useSuspenseQueries'])
     const effects = new Set(['useEffect', 'useLayoutEffect'])
-    const reads = new Set([
-      'usePrefetchQuery',
-      'usePrefetchInfiniteQuery',
-      'fetch',
-      'query',
-      'infiniteQuery',
-      'fetchQuery',
-      'fetchInfiniteQuery',
-      'prefetchQuery',
-      'prefetchInfiniteQuery',
-      'refetchQueries',
-      'ensureQueryData',
-      'ensureInfiniteQueryData',
-    ])
+    const memoizers = new Set(['useCallback'])
+    const effectCallbacks = new Set()
+    const calls = new Map()
+    const reads = new Set(READS)
     return {
       ImportDeclaration(node) {
         if (/\/server\/|\.functions$/.test(node.source.value) && node.importKind !== 'type')
           context.report({ node, messageId: 'fetch' })
-        const imports = node.source.value === 'react' ? [effects] : [hooks, groups, reads]
+        const imports = node.source.value === 'react' ? [effects, memoizers] : [hooks, groups, reads]
         if (!['react', '@tanstack/react-query'].includes(node.source.value)) return
         for (const spec of node.specifiers) {
           if (spec.type !== 'ImportSpecifier') continue
@@ -194,19 +195,37 @@ const viewReads = {
       },
       CallExpression(node) {
         const name = callName(node.callee)
-        if (reads.has(name) || refetchInEffect(context.sourceCode, node, hooks, effects))
-          return context.report({ node, messageId: 'fetch' })
+        if (reads.has(name)) return context.report({ node, messageId: 'fetch' })
         const options = node.arguments[0]
+        if (effects.has(name)) effectCallbacks.add(localValue(context.sourceCode, options, memoizers))
+        const caller = context.sourceCode
+          .getAncestors(node)
+          .findLast((n) => n.type.endsWith('FunctionExpression') || n.type === 'FunctionDeclaration')
+        if (caller) {
+          if (!calls.has(caller)) calls.set(caller, [])
+          calls.get(caller).push(node)
+        }
         if (groups.has(name)) {
           const queries = option(options, 'queries')
           if (queries?.type !== 'ArrayExpression') return context.report({ node, messageId: 'select' })
           for (const query of queries.elements) {
-            const messageId = subscriptionProblem(context.sourceCode, query)
+            const messageId = subscriptionProblem(context.sourceCode, query, memoizers)
             if (messageId) context.report({ node: query ?? node, messageId })
           }
         } else if (hooks.has(name)) {
-          const messageId = subscriptionProblem(context.sourceCode, options)
+          const messageId = subscriptionProblem(context.sourceCode, options, memoizers)
           if (messageId) context.report({ node, messageId })
+        }
+      },
+      // Named callbacks can precede the hook. Follow calls once, leaving event handlers alone.
+      'Program:exit'() {
+        for (const callback of effectCallbacks) {
+          for (const node of calls.get(callback) ?? []) {
+            const callee = localValue(context.sourceCode, node.callee, memoizers)
+            if (calls.has(callee)) effectCallbacks.add(callee)
+            if (isQueryRefetch(context.sourceCode, callee, hooks))
+              context.report({ node, messageId: 'fetch' })
+          }
         }
       },
     }
