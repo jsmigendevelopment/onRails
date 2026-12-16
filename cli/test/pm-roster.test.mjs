@@ -150,6 +150,25 @@ test("AC-2108-3: a tracked roster is refused when the active worktree has extern
   assertPrivate(cwd, [entry]);
 });
 
+test("AC-2108-3: tracked rosters with discoverable external metadata are refused from another checkout", () => {
+  const cwd = checkout(), home = tmp(), entry = row(1);
+  const env = safeEnv({ HOME: home, USERPROFILE: home });
+  const options = { cwd: home, env, encoding: "utf8" };
+  execFileSync("git", ["init", "-q", "--template=", "--separate-git-dir", join(tmp(), "metadata")], options);
+  save(home, [entry]);
+  execFileSync("git", ["add", "--", roster], options);
+  assert.equal(execFileSync("git", ["ls-files", "--", roster], options).trim(), roster);
+  refused(place(home, cwd, [{ pm: entry.pm }]), [entry], /roster/i);
+  assertPrivate(cwd, [entry]);
+});
+
+test("AC-2108-3: incomplete Git metadata at the home location fails closed", () => {
+  const cwd = checkout(), home = tmp(), entry = row(1);
+  put(home, ".git/config", "[core]\n\tbare = false\n");
+  save(home, [entry]);
+  refused(place(home, cwd, [{ pm: entry.pm }]), [entry], /roster/i);
+});
+
 test("AC-2108-3: Git's configured worktree is checked and an unverifiable worktree fails closed", () => {
   const cwd = checkout(), home = tmp(), entry = row(1);
   const { pm, account, channel } = entry;

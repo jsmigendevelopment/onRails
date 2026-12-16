@@ -1,7 +1,7 @@
 // PM placement from the private roster (#2108).
 // stdin: a JSON array of { pm, account?, machine?, checkSlot? }. stdout: placements only.
-import { execFileSync } from "node:child_process";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
+import { spawnSync as probeGit } from "node:child_process";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 
@@ -37,31 +37,37 @@ function rows(bytes, source, fields) {
   return entries;
 }
 
-// Check the actual home location independently of the caller's Git environment. Worktrees have
-// a .git file, ordinary repos have .git/HEAD, and bare repos hold HEAD and objects directly.
+// Check the actual home location independently of the caller's Git environment. A .git file
+// may point to external metadata. Refuse it and nonempty metadata directories, even when incomplete.
 /** @param {string} dir */
 function inRepository(dir) {
   /** @param {string} path */
   const entry = (path) => lstatSync(path, { throwIfNoEntry: false });
   for (;;) {
-    const git = entry(join(dir, ".git"));
-    if (git && (!git.isDirectory() || entry(join(dir, ".git", "HEAD")))) return true;
+    const dotGit = join(dir, ".git");
+    const metadata = entry(dotGit);
+    if (metadata && (!metadata.isDirectory() || readdirSync(dotGit).length > 0)) return true;
     if (entry(join(dir, "HEAD")) && entry(join(dir, "objects"))) return true;
     if (dirname(dir) === dir) return false;
     dir = dirname(dir);
   }
 }
 
-// Git can put the worktree elsewhere via GIT_WORK_TREE or core.worktree. Ask from the
-// caller's directory so relative Git paths keep their meaning. Any lookup failure stops placement.
+// Ask Git from the caller's directory so relative Git paths keep their meaning.
+// Only Git's ordinary "no repository found" result permits placement without an active worktree.
 /** @param {string} dir */
 function inActiveWorktree(dir) {
-  if (process.env.GIT_DIR === undefined && process.env.GIT_WORK_TREE === undefined && !inRepository(process.cwd())) {
-    return false;
-  }
-  const top = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+  const git = probeGit("git", ["rev-parse", "--show-toplevel"], {
     stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", timeout: 5000,
-  }).replace(/\n$/, "");
+    env: { ...process.env, LC_ALL: "C", GIT_DISCOVERY_ACROSS_FILESYSTEM: "1" },
+  });
+  if (git.error || git.signal) return true;
+  if (git.status !== 0) {
+    const absent = git.status === 128 && git.stdout === "" &&
+      git.stderr.replace(/\r?\n$/, "") === "fatal: not a git repository (or any of the parent directories): .git";
+    return !absent || inRepository(process.cwd());
+  }
+  const top = git.stdout.replace(/\n$/, "");
   if (!isAbsolute(top)) return true;
   const path = relative(realpathSync(top), dir);
   return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
