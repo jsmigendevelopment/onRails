@@ -3,7 +3,7 @@ import { covers } from "./ask-decision.mjs";
 import { repositorySlug } from "./identity-profile.mjs";
 import { askRef } from "./request-id.mjs";
 
-const line = (value) => typeof value === "string" && value.trim() !== "" && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value);
+const line = (value) => typeof value === "string" && value.trim() !== "" && !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(value);
 const fields = ["id", "project", "question", "why", "recommendation", "consequences", "safeDefault", "checkBy", "returnRoute"];
 const scopeKeys = ["operation", "repository", "riskClass", "destination", "policyVersion"];
 
@@ -17,19 +17,28 @@ function complete(item) {
   return Boolean(repositorySlug(item.scope.repository)) && route?.[1] === item.scope.repository;
 }
 
+// Keep the numbered question a paragraph and the summary literal, even for names like _preview_.
+const literal = (text) => text.replace(/[\\`*_\[\]<>#~&|]/g, "\\$&");
+
 function message(item) {
   const { operation, repository, destination, riskClass, policyVersion } = item.scope;
+  // The list consumes three spaces and the opening fence consumes the fourth.
+  let width = 3;
+  for (const [run] of item.action.matchAll(/~+/g)) width = Math.max(width, run.length + 1);
+  const fence = "    " + "~".repeat(width);
   return [
-    `Needs you · ${item.id} · ${item.project} · ${item.question}`,
-    `Why it waits: ${item.why}`,
+    `Needs you · ${item.id} · ${literal(item.project)} · ${literal(item.question)}`,
+    `Why it waits: ${literal(item.why)}`,
     "",
-    `1. ${item.question}`,
-    `Recommended: ${item.recommendation}`,
-    `Consequences: ${item.consequences}`,
-    `Proposed action: ${operation} in ${repository} at ${destination}`,
-    `Risk: ${riskClass} · policy ${policyVersion}`,
+    `1. Question: ${literal(item.question)}`,
+    `Recommended: ${literal(item.recommendation)}`,
+    `Consequences: ${literal(item.consequences)}`,
+    literal(`Proposed action: ${operation} in ${repository} at ${destination}`),
+    literal(`Risk: ${riskClass} · policy ${policyVersion}`),
     "",
+    fence,
     ...item.action.split("\n").map((part) => `    ${part}`),
+    fence,
     "",
     `If you don't answer: ${item.safeDefault}`,
     `For: the person · check by ${item.checkBy}`,

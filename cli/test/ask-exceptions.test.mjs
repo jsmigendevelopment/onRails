@@ -1,6 +1,7 @@
 // #2109: run the same preflight a PM uses before posting a request.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "./child.mjs";
 import { put, tmp } from "./helpers.mjs";
 import { git } from "./pr-rules-fakes.mjs";
 import { prepare } from "../../.agents/skills/ask/scripts/ask-preflight.mjs";
@@ -47,6 +48,49 @@ test("AC-2109-1: a prepared request carries the exact proposal and round-trips t
   assert.equal(board.list().length, 1);
   board.decide({ id: draft.id }, { issue: 12 });
   assert.equal(board.list().length, 0);
+});
+
+test("AC-2109-1: the rendered summary and visible TOML name the validated repository", (t) => {
+  for (const repository of ["example/_preview_", "example/app"]) {
+    const destination = "docs/_preview_/profile.toml";
+    const scope = { ...draft.scope, repository, destination };
+    const returnRoute = `https://github.com/${repository}/issues/12`;
+    const action = `[identity]\nrepository = "${repository}"\n# \`\`\` ~~~~ <tag> &amp;`;
+    const { request } = prepare({ ...draft, scope, returnRoute, action },
+      (text) => readIdentityProfile(text)?.repository === repository);
+    assert.ok(request);
+    const rendered = spawnSync("python3", ["-I", "-c", `
+import html, json, re, sys
+from markdown_it import MarkdownIt
+page = MarkdownIt().render(sys.stdin.read())
+print(json.dumps([html.unescape(re.sub("<[^>]*>", "", page)),
+                  [html.unescape(block) for block in re.findall(r"<pre><code>(.*?)</code></pre>", page, re.S)]]))
+`], { input: request, encoding: "utf8", timeout: 5000 });
+    if (rendered.error?.code === "ENOENT" || rendered.stderr?.includes("No module named 'markdown_it'")) {
+      return t.skip("Rendering needs Python 3 with markdown-it-py");
+    }
+    assert.equal(rendered.status, 0, rendered.stderr);
+    const [visible, blocks] = JSON.parse(rendered.stdout);
+    assert.deepEqual(blocks, [action + "\n"]);
+    assert.equal(readIdentityProfile(blocks[0]).repository, repository);
+    assert.ok(visible.includes(`Proposed action: ${scope.operation} in ${repository} at ${destination}`));
+  }
+});
+
+test("AC-2109-1: a proposal cannot close its own fence or change the text after it", () => {
+  const action = "start\n~~~\n   ~~~~~\n````\n    end\n";
+  const { request } = prepare({ ...draft, action }, (text) => text === action);
+  const block = request.match(/^    (~{3,})\n([\s\S]*?)^    \1\n\nIf you don't answer:/m);
+  assert.ok(block);
+  assert.ok(block[1].length > 5);
+  assert.equal(block[2].replace(/^    /gm, ""), action + "\n");
+});
+
+test("AC-2109-1: text that would change in UTF-8 cannot be offered, even for a required alert", () => {
+  const action = draft.action + "\n# \ud800";
+  const result = prepare({ ...draft, action, critical: true }, accepts);
+  assert.equal(result.alert, true);
+  assert.equal(result.request, undefined);
 });
 
 test("AC-2109-1: incomplete drafts and unparseable or ignored remedies stay with the PM", () => {
