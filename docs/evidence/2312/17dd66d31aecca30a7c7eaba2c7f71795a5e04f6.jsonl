@@ -1,0 +1,1 @@
+{"v":1,"issue":2312,"command":"node --test cli/test/decision-ids.test.mjs cli/test/research-known.test.mjs cli/test/safe-path.test.mjs","exit_code":0,"seconds":4.786,"sha":"17dd66d31aecca30a7c7eaba2c7f71795a5e04f6","artifacts":{},"at":"2026-12-15T18:39:51.266Z","tool":"evidence.mjs 1"}

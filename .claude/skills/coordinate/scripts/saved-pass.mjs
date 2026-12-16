@@ -11,6 +11,9 @@
 // to <sha> lists only record changes: an added or modified regular file at docs/insights/<day>/<record>.json or
 // docs/evidence/<issue>/<sha>.jsonl. It prints `Records only since <C>` and the record tests to run with pr-rules.mjs.
 // Exit 1: no saved pass, and why. Exit 2: a usage or git error. A caller treats exit 1 and 2 as "run the checks".
+// Only a full run is a saved pass (#2262): a record that decides for exit 0 or 3 has scope `full`, or no scope field (a
+// record from before scopes, each from a full gate run). Scope `build` (build and typecheck only) or any other value is
+// exit 1.
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
@@ -94,14 +97,30 @@ function onlyRecords(from, to) {
   return true;
 }
 
-/** The commit whose tree passed, newest pass first, from which sha differs only by records; else null. */
+/** True when a record proves a full run: scope `full`, or none, as every record from before scopes. */
+const isFull = (record) => record.scope === undefined || record.scope === "full";
+
+/** Why a record that isn't a full run counts for no saved pass. */
+const notFull = (record) => (record.scope === "build"
+  ? "covered build and typecheck only (scope: build), not the full checks"
+  : `has scope: ${JSON.stringify(record.scope)}, which isn't a full run`);
+
+/**
+ * The commit whose tree passed a full run, newest pass first, from which sha differs only by records: { since }. Else
+ * { since: null, partial }, where partial is the newest such pass that wasn't a full run, if any, to say why.
+ */
 function recordsOnlySince(sha, records, trees) {
   const passed = [...new Set(records.filter((r) => trees.has(r.sha)).map((r) => trees.get(r.sha)))]
     .map((tree) => newestFor(tree, records, trees).newest)
     .filter((newest) => newest.every((r) => r.state === "success"))
-    .map((newest) => newest[0])
-    .sort((a, b) => b.at.localeCompare(a.at));
-  return passed.find((r) => onlyRecords(r.sha, sha))?.sha ?? null;
+    .sort((a, b) => b[0].at.localeCompare(a[0].at));
+  let partial = null;
+  for (const newest of passed) {
+    if (!onlyRecords(newest[0].sha, sha)) continue;
+    if (newest.every(isFull)) return { since: newest[0].sha, partial };
+    partial ??= newest.find((r) => !isFull(r));
+  }
+  return { since: null, partial };
 }
 
 /** The answer for sha among `records` (this checkout's check records): { status, text }. */
@@ -109,8 +128,11 @@ function answer(sha, records, trees) {
   const tree = trees.get(sha);
   const { same, newest } = newestFor(tree, records, trees);
   if (!same.length) {
-    const since = recordsOnlySince(sha, records, trees);
+    const { since, partial } = recordsOnlySince(sha, records, trees);
     if (since) return { status: 3, text: [`Records only since ${since}: run pr-rules.mjs and the record tests`, ...RECORD_TESTS].join("\n") };
+    if (partial) {
+      return { status: 1, text: `No saved pass for ${sha}: it differs from ${partial.sha} only by records, but that commit's newest check record (${partial.at}) ${notFull(partial)}. Run the checks.` };
+    }
     const unproved = records.filter((r) => r.state === "success" && !trees.has(r.sha));
     const fetch = unproved.map((r) => `A success record names ${r.sha}, which isn't a commit in this checkout, so it doesn't count: run git fetch origin ${r.pr ? `pull/${r.pr}/head` : r.sha}, then run this again.`);
     return { status: 1, text: [`No saved pass for ${sha}: no check record's commit here has its tree ${tree}. Run the checks.`, ...fetch].join("\n") };
@@ -120,6 +142,9 @@ function answer(sha, records, trees) {
   if (bad) {
     return { status: 1, text: `No saved pass for ${sha}: the newest check record for its tree (${bad.sha}, ${bad.at}) has state: ${bad.state ?? "none"}. Run the checks.` };
   }
+  // The same for a record that isn't a full run: a build-only pass never stands in for the full checks.
+  const partial = newest.find((r) => !isFull(r));
+  if (partial) return { status: 1, text: `No saved pass for ${sha}: the newest check record for its tree (${partial.sha}, ${partial.at}) ${notFull(partial)}. Run the checks.` };
   const checked = newest.find((r) => r.sha === sha) ?? newest[0];
   return { status: 0, text: checked.sha === sha ? `Checks: pass @ ${sha} (saved pass)` : `Checks: pass @ ${sha} (same tree as ${checked.sha}, saved pass)` };
 }

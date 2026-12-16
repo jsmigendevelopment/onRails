@@ -1,0 +1,1 @@
+{"v":1,"issue":2040,"command":"node cli/scripts/bundle.mjs --check","exit_code":0,"seconds":0.129,"sha":"a39b3574f932b06fcac554272bbe5c132ecca9fd","artifacts":{},"at":"2026-12-15T13:38:17.002Z","tool":"evidence.mjs 1"}
