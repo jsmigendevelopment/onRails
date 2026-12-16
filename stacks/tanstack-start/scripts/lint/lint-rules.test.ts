@@ -167,7 +167,14 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     (await rulesHit(code, file)).filter((message) => message.startsWith('local/view-reads:'))
 
   const disabledQuery = 'useQuery({ ...notesQueries.detail(id), enabled: false, select: note => note.title })'
+  const paged = 'useInfiniteQuery({ ...options, select: data => data.pages.map(page => page.title) })'
   it.each([
+    "const { refetch } = useNotesList({ sort: 'newest' }); useEffect(() => { void refetch() }, [refetch])",
+    "import { useTasksList as useTasks } from '../../hooks/use-tasks'; const tasks = useTasks(); useEffect(() => void tasks.refetch(), [])",
+    `const query = ${paged}; useEffect(() => void query.fetchNextPage(), [query])`,
+    `const { fetchNextPage: load } = ${paged}; useEffect(() => void load(), [load])`,
+    `const { fetchPreviousPage } = ${paged}; useLayoutEffect(() => void fetchPreviousPage(), [])`,
+    'const list = useNotesList(filter); const load = () => list.fetchNextPage(); useEffect(load, [load])',
     `const { data, refetch } = ${disabledQuery}; useEffect(() => { void refetch() }, [refetch])`,
     `const { refetch } = ${disabledQuery}; const load = () => void refetch(); useEffect(load, [refetch])`,
     `const { refetch } = ${disabledQuery}; const load = () => void refetch(); useEffect(() => load(), [load])`,
@@ -182,6 +189,10 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   })
 
   it.each([
+    'const list = useNotesList(filter); <button onClick={() => void list.refetch()}>Retry</button>',
+    `const { fetchNextPage } = ${paged}; <button onClick={() => void fetchNextPage()}>Load more</button>`,
+    'const list = useNotesList(filter); const load = () => list.fetchNextPage(); <button onClick={load}>Load more</button>',
+    'const pager = getPager(); useEffect(() => pager.fetchNextPage(), [pager])',
     `const { refetch } = ${disabledQuery}; <button onClick={() => void refetch()}>Retry</button>`,
     `const query = ${disabledQuery}; <button onClick={() => void query.refetch()}>Retry</button>`,
     `const { refetch } = ${disabledQuery}; const retry = () => void refetch(); <button onClick={retry}>Retry</button>`,
@@ -201,6 +212,12 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     'useQuery(notesQueries.detail(id))',
     'useInfiniteQuery({ ...options })',
     'useQuery({ ...options, select: note => note })',
+    "useQuery({ ...options, select: note => note as Pick<typeof note, 'title'> })",
+    'useQuery({ ...options, select: note => [note] })',
+    'useQuery({ ...options, select: note => ({ rows: [note!] }) })',
+    'useQuery({ ...options, select: note => [{ ...note }] as const })',
+    'useQuery({ ...options, select: note => { const copy = note; return [copy] } })',
+    'useQuery({ ...options, select: note => note satisfies NoteDto })',
     'useQuery({ ...options, select: note => ({ ...note }) })',
     'const whole = (note: NoteDto) => note; useQuery({ ...options, select: whole })',
     'const selectNote = useCallback((note: NoteDto) => note, []); useQuery({ ...options, select: selectNote })',
@@ -230,6 +247,8 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   it('allows a loader to start a query and a view to select the title or use a module hook', async () => {
     expect(await hits('context.queryClient.query(options)', 'src/routes/probe.tsx')).toEqual([])
     expect(await hits('useQuery({ ...options, select: note => note.title })')).toEqual([])
+    expect(await hits('useQuery({ ...options, select: note => [note.title] as const })')).toEqual([])
+    expect(await hits('useQuery({ ...options, select: note => (note as NoteDto).title })')).toEqual([])
     expect(
       await hits('const title = (note: NoteDto) => note.title; useQuery({ ...options, select: title })'),
     ).toEqual([])

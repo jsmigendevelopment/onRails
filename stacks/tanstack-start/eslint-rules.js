@@ -92,10 +92,22 @@ function definition(source, id) {
   }
 }
 
+// These TypeScript wrappers leave the selected value unchanged at runtime.
+const ASSERTIONS = new Set([
+  'TSAsExpression',
+  'TSTypeAssertion',
+  'TSNonNullExpression',
+  'TSSatisfiesExpression',
+])
+
 function localValue(source, value, memoizers) {
   const seen = new Set()
   while (value && !seen.has(value)) {
     seen.add(value)
+    if (ASSERTIONS.has(value.type)) {
+      value = value.expression
+      continue
+    }
     if (value.type === 'CallExpression' && memoizers?.has(callName(value.callee))) {
       value = value.arguments[0]
       continue
@@ -115,17 +127,19 @@ function selectsWholeQuery(source, select) {
   const onlyField = param?.properties?.length === 1 ? param.properties[0] : null
   const input = onlyField?.type === 'RestElement' ? onlyField.argument.name : param?.name
   if (!input) return false
-  const wholeRow = (value) => {
-    if (value?.type === 'ObjectExpression')
-      return value.properties.some((prop) =>
-        wholeRow(prop.type === 'SpreadElement' ? prop.argument : prop.value),
-      )
-    return value?.type === 'Identifier' && value.name === input
+  const seen = new Set()
+  const wholeRow = (node) => {
+    const value = localValue(source, node)
+    if (!value || seen.has(value)) return false
+    seen.add(value)
+    if (value.type === 'ArrayExpression') return value.elements.some(wholeRow)
+    if (value.type === 'SpreadElement') return wholeRow(value.argument)
+    if (value.type === 'ObjectExpression')
+      return value.properties.some((prop) => wholeRow(prop.type === 'SpreadElement' ? prop : prop.value))
+    return value.type === 'Identifier' && value.name === input
   }
   if (select.body.type !== 'BlockStatement') return wholeRow(select.body)
-  return select.body.body.some(
-    (line) => line.type === 'ReturnStatement' && wholeRow(localValue(source, line.argument)),
-  )
+  return select.body.body.some((line) => line.type === 'ReturnStatement' && wholeRow(line.argument))
 }
 
 function subscriptionProblem(source, options, memoizers) {
@@ -136,17 +150,24 @@ function subscriptionProblem(source, options, memoizers) {
 const callName = (callee) =>
   callee.type === 'MemberExpression' ? (callee.property.name ?? callee.property.value) : callee.name
 
-function isQueryRefetch(source, callee, hooks) {
+const PAGE_READS = ['refetch', 'fetchNextPage', 'fetchPreviousPage']
+// Both the starter and generated modules expose selected data through use<Plural>List.
+const LIST_HOOK = /^use[A-Z]\w*List$/
+
+function isQueryRead(source, callee, hooks, lists) {
   let result
-  if (callee?.type === 'MemberExpression' && callName(callee) === 'refetch') {
+  if (callee?.type === 'MemberExpression' && PAGE_READS.includes(callName(callee))) {
     result = callee.object
   } else {
     const local = definition(source, callee)
-    if (local?.id?.type !== 'ObjectPattern' || option(local.id, 'refetch')?.name !== callee.name) return false
+    if (local?.id?.type !== 'ObjectPattern') return false
+    if (!PAGE_READS.some((key) => option(local.id, key)?.name === callee.name)) return false
     result = local.init
   }
   const query = localValue(source, result)
-  return query?.type === 'CallExpression' && hooks.has(callName(query.callee))
+  if (query?.type !== 'CallExpression') return false
+  const name = callName(query.callee)
+  return hooks.has(name) || lists.has(name) || LIST_HOOK.test(name)
 }
 
 const READS = [
@@ -176,6 +197,7 @@ const viewReads = {
   },
   create(context) {
     const hooks = new Set(['useQuery', 'useInfiniteQuery', 'useSuspenseQuery', 'useSuspenseInfiniteQuery'])
+    const lists = new Set()
     const groups = new Set(['useQueries', 'useSuspenseQueries'])
     const effects = new Set(['useEffect', 'useLayoutEffect'])
     const memoizers = new Set(['useCallback'])
@@ -187,9 +209,10 @@ const viewReads = {
         if (/\/server\/|\.functions$/.test(node.source.value) && node.importKind !== 'type')
           context.report({ node, messageId: 'fetch' })
         const imports = node.source.value === 'react' ? [effects, memoizers] : [hooks, groups, reads]
-        if (!['react', '@tanstack/react-query'].includes(node.source.value)) return
         for (const spec of node.specifiers) {
           if (spec.type !== 'ImportSpecifier') continue
+          if (LIST_HOOK.test(spec.imported.name)) lists.add(spec.local.name)
+          if (!['react', '@tanstack/react-query'].includes(node.source.value)) continue
           for (const names of imports) if (names.has(spec.imported.name)) names.add(spec.local.name)
         }
       },
@@ -223,7 +246,7 @@ const viewReads = {
           for (const node of calls.get(callback) ?? []) {
             const callee = localValue(context.sourceCode, node.callee, memoizers)
             if (calls.has(callee)) effectCallbacks.add(callee)
-            if (isQueryRefetch(context.sourceCode, callee, hooks))
+            if (isQueryRead(context.sourceCode, callee, hooks, lists))
               context.report({ node, messageId: 'fetch' })
           }
         }

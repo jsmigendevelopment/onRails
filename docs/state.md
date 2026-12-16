@@ -6,6 +6,12 @@ MVP goal: Generate a working TanStack list on the first try, edit two rows witho
 - Freeze unrelated hardening, polish and process changes. Keep direct data loss, secret leaks and broken builds in scope. The kit runs locally. Publishing a release stays with the owner.
 - Live queue and handoffs are on #1228. The snapshot below is historical.
 
+## To try
+
+- #2327 (#2145) merged on December 16. In a local kit from main, follow the Uplink steps in the coordinate skill's `board.md`. Record the test deployment and acceptance run with the same commit. Check that only two distinct real runs count as repeat use.
+
+## Previous snapshot
+
 As of 2026-12-02 20:17 UTC · main ea8f6a81 (read `git log origin/main` for the live head).
 
 - **Automation:** Full (`docs/stack.md`). No GitHub Actions in the merge loop: checks run from the session (decision 27). Releases run only on the owner's go.
