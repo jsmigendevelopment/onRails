@@ -20,6 +20,8 @@
 
 <Three lines: the pick, the confidence (high, medium or low) and the main reason.>
 
+Report only what's new against the brief's KNOWN list. Leave out what it already holds.
+
 ## Options compared
 
 At least three. "Build it ourselves" and "do nothing" count when they're real.

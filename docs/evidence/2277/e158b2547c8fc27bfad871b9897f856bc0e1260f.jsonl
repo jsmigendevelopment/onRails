@@ -1,0 +1,1 @@
+{"v":1,"issue":2277,"command":"node scripts/sync-skills.mjs --check","exit_code":0,"seconds":0.066,"sha":"e158b2547c8fc27bfad871b9897f856bc0e1260f","artifacts":{},"at":"2026-12-15T14:41:13.182Z","tool":"evidence.mjs 1"}
