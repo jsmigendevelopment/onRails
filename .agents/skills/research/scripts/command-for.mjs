@@ -59,6 +59,7 @@ function skipped(entry, target, inside, allowDir) {
   const dir = realDir(entry);
   if (!dir) return "in an unreadable PATH entry";
   if ([entry, dir, dirname(target)].some((path) => BIN.test(path))) return "in a node_modules/.bin";
+  // An entry inside the checkout is refused wherever it links: the next commit can repoint it (decision in #997).
   const root = inside.find((r) => within(resolve(entry), r.dir) || within(dir, r.dir) || within(target, r.dir));
   if (root) return `inside ${root.label}`;
   return allowDir && !(allowDir(dir) && allowDir(dirname(target))) ? "in a disallowed tool folder" : null;

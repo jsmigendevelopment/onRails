@@ -24,7 +24,7 @@ Start a new Claude Code session. For other setups, see [Codex](#codex) or [npm](
 | [`/back`](.agents/skills/back/SKILL.md) · `$back` | Start or resume work | See what changed, who's working and what to do first. Below Full, you pick what to do. On Full, it picks and starts the loop if there's work left. |
 | [`/afk`](.agents/skills/afk/SKILL.md) · `$afk` | Step away | Check safety. Hands-on leaves a note and stops. Recommended asks before working overnight. Full keeps going within the unattended rules. |
 
-Type `/update` (`$update`) to refresh onRails. To run one of the other 30 skills yourself, see the [cheat sheet](guide/cheat-sheet.md#-advanced-run-one-step-yourself).
+Type `/update` (`$update`) to refresh onRails. To run one of the other 31 skills yourself, see the [cheat sheet](guide/cheat-sheet.md#-advanced-run-one-step-yourself).
 
 [![npm package version](https://img.shields.io/npm/v/onrails?style=flat-square&color=a63407)](https://www.npmjs.com/package/onrails)
 [![Works with Claude Code](https://img.shields.io/badge/works%20with-Claude%20Code-7c3aed?style=flat-square)](#-install)
@@ -94,7 +94,7 @@ AI agents follow your instructions. Where you leave a gap, they guess. They can 
 - **You stay in charge.** You set the direction. Below Full, you confirm the core and the stack. On Full, the agent picks from your pitch and the defaults. The always-stop list applies at every level.
 - **Review and QA are independent.** One fresh agent builds an issue. Other fresh agents review it and test it.
 
-onRails includes 18 standing rules, 35 skills, 33 eval scenarios and 5 always-stop actions. Read about the kit's [principles](guide/principles.md) and [evidence](guide/evidence.md).
+onRails includes 18 standing rules, 36 skills, 34 eval scenarios and 5 always-stop actions. Read about the kit's [principles](guide/principles.md) and [evidence](guide/evidence.md).
 
 ## 🧰 Opinionated defaults
 
@@ -241,7 +241,7 @@ The [`secrets`](.agents/skills/secrets/SKILL.md) skill lists each variable and c
 
 ### Tests that the skills change behaviour
 
-[`evals/`](evals/README.md) contains 33 scenarios. The runner schedules 20 by default and lists 13 opt-in scenarios. It runs the same task in Claude Code with and without onRails. A pass means every check succeeds with the kit and at least one fails without it. The paid run, `npm run evals`, is your own call: you run it by hand when you choose to. The build loop never runs it: it runs only `npm run test:evals` (a fake `claude`, no model) and `node evals/run.mjs --dry-run`. See cost controls and model results in [the evals README](evals/README.md#cost-controls).
+[`evals/`](evals/README.md) contains 34 scenarios. The runner schedules 20 by default and lists 14 opt-in scenarios. It runs the same task in Claude Code with and without onRails. A pass means every check succeeds with the kit and at least one fails without it. The paid run, `npm run evals`, is your own call: you run it by hand when you choose to. The build loop never runs it: it runs only `npm run test:evals` (a fake `claude`, no model) and `node evals/run.mjs --dry-run`. See cost controls and model results in [the evals README](evals/README.md#cost-controls).
 
 ### And the rest
 
@@ -311,7 +311,7 @@ The `tanstack-start` pack has 7 optional **add-ons**. The tech grill offers them
 | [`r2-uploads`](stacks/tanstack-start-addons/r2-uploads/ADDON.md) | File uploads to Cloudflare R2, scoped to the owner | risky |
 | [`database-supabase`](stacks/tanstack-start-addons/database-supabase/ADDON.md) | A move from D1 to Supabase Postgres | risky |
 
-**The check contract:** every project has the same six commands, whatever the stack: `check`, `lint`, `typecheck`, `test`, `test:e2e`, `build`. The local gate runs `check`, adds `test:e2e` and the pack's merge checks where provided, and checks the pull request rules.
+**The check contract:** skills and the loop call the same seven commands, whatever the stack: `check`, `check:related`, `lint`, `typecheck`, `test`, `test:e2e`, `build`. `check:related` is optional: the builder runs it where the project has it, and `check` where it doesn't. The local gate runs `check`, adds `test:e2e` and the pack's merge checks where provided, and checks the pull request rules.
 
 ## 🧠 Model routing
 
@@ -401,7 +401,7 @@ A role's effort is the base. A job's own rule can raise it: a code review never 
 ```
 AGENTS.md                  ← rules every agent follows, every session (Codex + Claude)
 CLAUDE.md                  ← one line: @AGENTS.md
-.agents/skills/            ← the 35 skills, master copy (Codex reads this)
+.agents/skills/            ← the 36 skills, master copy (Codex reads this)
 .claude/skills/            ← the same skills (Claude Code reads this)
 .claude/settings.json      ← Claude Code: blocked git commands and hooks
 .claude/hooks/             ← the session-start and notify hooks
@@ -420,7 +420,7 @@ scripts/check-research.mjs ← checks a research folder: index, provenance, labe
 
 | Skills | |
 |---|---|
-| **You type** (5) | `idea` · `join` · `back` · `afk` · `update` |
+| **You type** (6) | `idea` · `join` · `new` · `back` · `afk` · `update` |
 | **Planning** (9) | `grill` · `wireframes` · `name` · `stack` · `secrets` · `research` · `pyramid` · `issues` · `routing` |
 | **The loop** (10) | `coordinate` · `build` · `diagnose` · `pr-review` · `pr-security` · `qa` · `test-by-hand-as-the-user` · `ask` · `automation` · `retro` |
 | **Know-how**, named in issues (9) | `web-performance` · `web-security` · `seo` · `a11y` · `dependencies` · `writing-for-agents` · `writing-for-people` · `figures` · `report-abuse` |

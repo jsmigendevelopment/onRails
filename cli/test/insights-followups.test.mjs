@@ -7,13 +7,13 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { safeEnv, switchOffKit, tmp, unixOnly } from "./helpers.mjs";
 import { parseLine, toLine, validate } from "../src/insights-record.mjs";
 import { recordProblem } from "../../.agents/skills/coordinate/scripts/insights-land.mjs";
 import { JOB, ME, ME_ID, SHA, record, records, run as runWriter, setup } from "./insights-land-fakes.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const WRITER = join(REPO, ".agents/skills/coordinate/scripts/insights.mjs");
+const WRITER = join(switchOffKit(), ".agents/skills/coordinate/scripts/insights.mjs");
 const read = (path) => readFileSync(join(REPO, ".agents/skills", path), "utf8");
 const SPACED = "get_session: no effort shown";
 const SEPARATORS = [" ", " "];

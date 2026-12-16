@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Keeps .claude/skills (Claude Code) identical to .agents/skills (Codex, the master copy),
 // .github/ISSUE_TEMPLATE/slice.md identical to the issues skill's template, and the copies in COPIES
-// (sync-copies.mjs) identical to their masters.
+// (sync-copies.mjs) identical to their masters. --check also caps each skill's description (skill-descriptions.mjs, #1790).
 // It also writes the plugin's skills: the starter skills (plugin/skills/<name>/SKILL.md), each the master's
 // frontmatter plus the hand-off step in scripts/plugin-handoff.md, and plain copies of PLUGIN_COPIES.
 // Usage:  node scripts/sync-skills.mjs          copy the master copies over the mirrors
 //         node scripts/sync-skills.mjs --check  fail if a mirror differs
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { descriptionProblems } from "./skill-descriptions.mjs";
 import { COPIES, SRC } from "./sync-copies.mjs";
 
 const DEST = ".claude/skills";
@@ -82,8 +83,10 @@ if (process.argv.includes("--check")) {
   }
   if (!existsSync(ISSUE_DEST) || !readFileSync(ISSUE_SRC).equals(readFileSync(ISSUE_DEST))) problems.push(`differs: ${ISSUE_DEST} (master: ${ISSUE_SRC})`);
   problems.push(...copyProblems, ...pluginProblems());
-  if (problems.length) {
-    console.error(problems.join("\n") + "\n\nRun: node scripts/sync-skills.mjs");
+  const descriptions = descriptionProblems(SRC);
+  if (problems.length || descriptions.length) {
+    if (problems.length) console.error(problems.join("\n") + "\n\nRun: node scripts/sync-skills.mjs");
+    if (descriptions.length) console.error(descriptions.join("\n"));
     process.exit(1);
   }
   console.log(`skills in sync (${a.length} files, ${Object.keys(PLUGIN_SKILLS).length + PLUGIN_COPIES.length} plugin skills)`);

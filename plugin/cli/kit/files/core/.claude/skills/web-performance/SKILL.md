@@ -1,6 +1,6 @@
 ---
 name: web-performance
-description: Use when a page should load or respond faster ("make it fast", "it feels slow", "Lighthouse score", "PageSpeed", Core Web Vitals, LCP, CLS, INP, bundle too big) or when setting up performance budgets - prerendered HTML, JS budgets enforced in the build, images and fonts without layout shift, code splitting and lazy loading, cache headers, prefetch on intent, and measuring the right way.
+description: Use when a page should load faster ("make it fast", "it feels slow", "Lighthouse score", Core Web Vitals, "bundle too big") or to set performance budgets.
 ---
 
 # Web performance: budgets first, then measure

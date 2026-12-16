@@ -50,6 +50,7 @@ test("AC-1195-5: a failed Windows cache ACL batch keeps npm in the marked checko
     assert.equal(report.read, true);
     assert.equal(report.results.find(({ id }) => id === "registry").status, "ok");
     assert.deepEqual(system.runs.filter(({ line }) => line.startsWith("npm ")), [
+      { line: "npm config get cache logs-dir --logs-max=0", cwd: dir },
       { line: "npm config get registry", cwd: dir },
       { line: "npm view npm dist-tags.latest --prefer-online --fetch-retries=0 --fetch-timeout=10000", cwd: dir, timeout: 30000 },
     ]);

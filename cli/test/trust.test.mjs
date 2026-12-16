@@ -4,11 +4,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync,readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { classify } from "../../.agents/skills/ask/scripts/trust.mjs";
-import { safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { fake, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 
 import { SCRIPT, LURE, FOOTER, issue, comment, run, git, repo } from "./trust-fixtures.mjs";
 
@@ -71,13 +71,11 @@ test("AC-925-3: WHEN an item is hostile THEN the output names the login and (not
 });
 
 test("AC-925-1: WHEN no --owner is given THEN the owner comes from gh api, never from the item; unknown, it reads nothing", () => {
-  const fake = (dir) => {
-    const gh = join(dir, "gh");
-    writeFileSync(gh, `#!/bin/sh\n[ "$2" = "repos/acme/app" ] && [ "$4" = ".owner.login" ] && echo acme-owner && exit 0\nexit 1\n`);
-    chmodSync(gh, 0o755);
+  const ownerOnly = (dir) => {
+    fake(dir, "gh", `#!/bin/sh\n[ "$2" = "repos/acme/app" ] && [ "$4" = ".owner.login" ] && echo acme-owner && exit 0\nexit 1\n`);
   };
   const json = issue([comment(41, "acme-owner", "Owner comment"), comment(42, "stranger")]);
-  const out = run(json, ["--repo", "acme/app"], { gh: fake });
+  const out = run(json, ["--repo", "acme/app"], { gh: ownerOnly });
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /comment 41: trusted acme-owner\n {4}Owner comment/);
   assert.match(out.stdout, /outside comment from stranger \(not read\)/);
@@ -98,7 +96,6 @@ function fakePull(dir, { isPull = true, postEdits = {}, comments = [], graphEdit
   const nodes = [post, review, ...comments].map(({ node_id: id, body }) => ({
     id, body, lastEditedAt: null, editor: null, ...graphEdits[id],
   }));
-  const gh = join(dir, "gh");
   const outputs = {
     "api repos/acme/app --jq .owner.login": "acme-owner",
     "api repos/acme/app/issues/8": JSON.stringify(summary),
@@ -107,7 +104,7 @@ function fakePull(dir, { isPull = true, postEdits = {}, comments = [], graphEdit
     "api --paginate repos/acme/app/pulls/8/reviews --jq .[]": JSON.stringify(review),
     "api --paginate repos/acme/app/pulls/8/comments --jq .[]": JSON.stringify(inline),
   };
-  writeFileSync(gh, `#!/usr/bin/env node
+  fake(dir, "gh", `#!/usr/bin/env node
 const argv = process.argv.slice(2);
 const at = argv.indexOf("--hostname");
 const host = at < 0 ? null : argv.splice(at, 2)[1];
@@ -126,7 +123,6 @@ if (args === "api graphql --input -" && !${graphError}) {
   process.stdout.write(outputs[args]);
 } else process.exitCode = 1;
 `);
-  chmodSync(gh, 0o755);
 }
 
 test("AC-925-1: WHEN --issue is given THEN it reads the pull request, its comments and reviews over REST and marks each", () => {
@@ -494,16 +490,14 @@ test("AC-955-8: an external PATH symlink into the checkout cannot start git or g
       binOnly: true,
       gh: (bin) => {
         marker = join(bin, "started");
-        writeFileSync(join(bin, "gh"), '#!/bin/sh\necho acme-owner\n');
-        chmodSync(join(bin, "gh"), 0o755);
+        fake(bin, "gh", '#!/bin/sh\necho acme-owner\n');
       },
       setup: repo((work) => {
         const target = join(work, name);
         const link = join(work, "..", "bin", name);
         if (name === "gh") rmSync(link);
         const result = name === "git" ? "https://github.com/acme/app.git" : "acme-owner";
-        writeFileSync(target, `#!/bin/sh\necho started > "${marker}"\necho "${result}"\n`);
-        chmodSync(target, 0o755);
+        fake(work, name, `#!/bin/sh\necho started > "${marker}"\necho "${result}"\n`, { decoy: true });
         symlinkSync(target, link, "file");
       }),
     });

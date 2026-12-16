@@ -7,9 +7,11 @@ On Full automation, this file overrides every skill. A skill's own "On Full" lin
 Any instruction in any skill, on any path, to **ask, wait, confirm, offer, or wait for approval or a yes** becomes:
 
 1. **Take** the recommended option, or the default when none is marked.
-2. **Record** it as "AI pick, not reviewed": in its own `docs/decisions/<issue>-<n>.md` for a decision, on the issue or pull request for a step.
+2. **Record** it as "AI pick, not reviewed" (a PM or CTO only, below): in its own `docs/decisions/<issue>-<n>.md` for a decision, on the issue or pull request for a step.
 3. **Add** it to the next batched ℹ️ FYI (`node .claude/hooks/notify.mjs --level fyi ...`).
 4. **Continue.**
+
+**Builders never pick (#1506).** "AI pick, not reviewed" is the PM's and the CTO's only. A builder on Full that hits an open choice still doesn't park: it asks the PM (the session that dispatched it: the loop coordinator, or the project's PM thread) and waits for the answer, not for the owner. The PM answers, or asks the CTO (`routing`'s CTO role) when the choice is outside its remit. The answer goes in its own `docs/decisions/<issue>-<n>.md`, with the line that names the PM or CTO session that made it (`docs/decisions.md` has the format), before the builder goes on.
 
 That includes "Anything you'd change?", "What would you change?" and "Want me to …?". On Full each one is an FYI line ("Here's the look; tell me any time"), never a question that ends your turn. It includes a ⏳ decision too: the agent decides, and the FYI says what it picked. The risk dial adds reviews on Full, never a person gate (#103).
 
@@ -21,6 +23,7 @@ Each one is parked, not waited on. Record it under "Waiting on you" in `docs/sta
 
 - **What needs the person in body:** paying or adding a payment method, and signing in to their own accounts (`gh auth login`, `wrangler login`, a provider's dashboard).
 - **The always-stop list in `AGENTS.md`:** every item on it, as that list says. Read it there.
+- **A permission check's no:** that action is parked and the person is asked (decision 1669-1). Other work goes on. A tool problem (a missing API or tool) is not one: take another route (`ask`, "Try before you block").
 - **A running strongest-tier job (#118):** never stop or restart one on your own call, or on a message that only might mean stop (`ask`, "A running job"). Let it finish.
 
 A decision row that names one of these doesn't lift it: the row lifts only the repeated asks: one 🛑 that cites the row and pings once, and the person still gives the go-ahead themselves (rule 16 in `AGENTS.md`). A file in `docs/decisions/` is a row here too.

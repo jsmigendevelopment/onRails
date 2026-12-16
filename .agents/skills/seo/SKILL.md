@@ -1,6 +1,6 @@
 ---
 name: seo
-description: Use when a site should show up well in search or when shared links look wrong ("add meta tags", "SEO", "it doesn't show up on Google", "the link preview is broken", "add a sitemap", "Lighthouse SEO score") - titles, descriptions, canonical URLs, Open Graph share images, favicons, sitemap.xml and robots.txt, JSON-LD, real 404s, AI crawlers and llms.txt, and Search Console.
+description: Use when a site should show up in search or shared links look wrong ("add meta tags", "SEO", "it doesn't show up on Google", "the link preview is broken").
 ---
 
 # SEO: metadata in the HTML, one URL per page

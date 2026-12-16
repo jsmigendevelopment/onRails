@@ -40,6 +40,8 @@ export const SHAPES_199 = [
   `\\bwarn ${WHO} (?:first|before)\\b`, `\\bask ${WHO} to (?:close|click|dismiss|press|accept)\\b`,
   `\\bask (?:${WHO} )?how to (?:go on|proceed|continue)\\b`,
 ];
+// #1336: a negation before a wait, hold or ask says none happens ("never waits on", "nothing waits on").
+const NOT = "(?<!\\b(?:doesn.t|does not|don.t|do not|never|nothing) )";
 const ASK_FIRST = SHAPES_199.findIndex((p) => p.includes("ask first"));
 // #211: "ask first" is an ask when the agent is told to: a sentence that ends on it, unless its subject is someone else
 // ("We ask first.") or it names a topic ("What to ask first."), or mid-sentence after a colon, comma, bracket or bold,
@@ -52,7 +54,16 @@ const SHAPES = SHAPES_199.with(ASK_FIRST,
   // (their answer, reply, go or yes) in any verb form. "Wait for the build" is not a wait on the person.
   "(?:^(?:[-*>] |\\d+\\. )?|[:;,(]\\s*|\\*\\*|\\b(?:and|then|or|so|must|should|always) )ask before\\b", "(?<!\\b(?:doesn.t|does not|don.t|do not|never) )\\bask first (?:before|about|on|if|when|whether)\\b",
   "\\bcheck (?:in )?with (?:a person|a human|someone)\\b", `\\bcheck in with ${WHO}\\b`,
-  `(?<!\\b(?:site|page|dialog|browser|tool|prompt|sandbox) )\\bwait(?:s|ing)? for (?:the person|the owner|them\\b|(?:a|an) (?:person|human)\\b|(?:their|your) (?:answer|reply|response|word|go\\b)|(?:an? |the )?(?:answer|reply|response) from ${WHO}\\b)`);
+  `(?<!\\b(?:site|page|dialog|browser|tool|prompt|sandbox) )\\bwait(?:s|ing)? for (?:the person|the owner|them\\b|(?:a|an) (?:person|human)\\b|(?:their|your) (?:answer|reply|response|word|go\\b)|(?:an? |the )?(?:answer|reply|response) from ${WHO}\\b)`,
+  // #1336: "you ask before X" or "agents ask before X" mid-sentence, a wait until the person or on their answer, and a
+  // hold until they reply. A negation says no ask happens; "who to ask before" and "wait until the build ends" name no ask.
+  `${NOT}\\b(?:you|agents|(?:an|the) agent|builders|the builder|reviewers|the reviewer)(?: (?:must|should|always))? asks? before\\b`,
+  `${NOT}\\bwait(?:s|ing)? until (?:the person|the owner|they|you|(?:a|an) (?:person|human))\\b`,
+  // "Waiting on the person" alone names a state ("merged, in review, waiting on the person"), so only a wait on their
+  // answer counts, as #1336 asks.
+  `${NOT}\\bwait(?:s|ing)? on (?:their|your|the person.s|the owner.s) (?:answer|reply|response|word|go\\b|yes\\b)`,
+  `${NOT}\\bhold(?:s|ing)? (?:until|till) (?:the person|the owner|they|you|(?:a|an) (?:person|human))\\b`,
+  `${NOT}\\bhold(?:s|ing)? for (?:the person|the owner|(?:a|an) (?:person|human)\\b|(?:their|your|the person.s|the owner.s) (?:answer|reply|response|word|go\\b|yes\\b))`);
 const ASKS_APPROVAL = new RegExp(SHAPES.join("|"), "i");
 /** #211 AC-2: whether main's shapes as of #199, or today's, read a sentence as an ask. */
 export const asks199 = (s) => new RegExp(SHAPES_199.join("|"), "i").test(s);
@@ -94,32 +105,47 @@ const askStarts = (s) => {
   return starts;
 };
 /**
- * True when the ask that starts at i fits in the clause [a, b]. Round 4: it judges the match the scan makes on the whole
- * sentence, so a shorter ask from the same word ("ask the person before") can't hold one that runs across a cut.
+ * The ask the scan matches at i, as [start, end]. Round 4: it is the match the scan makes on the whole sentence, so a
+ * shorter ask from the same word ("ask the person before") can't hold one that runs across a cut. #1418: a lead `;`,
+ * `:`, `,` or `(` and its spaces ("; ask before") aren't the ask, so an ask after a semicolon starts in its own clause.
  */
-const heldBy = (s, i, [a, b]) => {
-  if (i < a || i >= b) return false;
+const askAt = (s, i) => {
   ASK_HERE.lastIndex = i;
   const m = ASK_HERE.exec(s);
-  return !!m && i + m[0].length <= b;
+  return m ? [i + (/^[:;,(]\s*/.exec(m[0])?.[0].length ?? 0), i + m[0].length] : [i, i];
 };
+/** True when the ask [start, end] fits in the clause [a, b]. */
+const heldBy = ([start, end], [a, b]) => start >= a && start < b && end <= b;
 /**
+ * #1418: the parts of a sentence that ask with no below-Full condition of their own, as [start, end] spans. Each is
+ * judged alone, so a named exception can cover one without the others (`scanText`).
  * #173: a condition counts only in the asking clause, and every asking clause needs its own. Round 3: every ask is
  * checked. One that no single clause holds (its words run across a cut) keeps main's rule at that ask: a condition
- * earlier in the sentence, and no "(on Full too)" in it.
+ * earlier in the sentence, and no "(on Full too)" in it. Its unit is every clause it touches.
  */
-const governed = (s) => {
+const openUnits = (s) => {
   const spans = clauses(s);
   const cond = s.search(BELOW_FULL);
+  const open = [];
+  // Asks come in order, so one walk finds each one's first clause: a long line stays linear.
+  let k = 0;
   for (const i of askStarts(s)) {
-    if (!spans.some((span) => heldBy(s, i, span)) && (cond === -1 || cond > i || AGAINST.test(s))) return false;
+    const at = askAt(s, i);
+    while (k < spans.length - 1 && spans[k][1] <= at[0]) k++;
+    if (heldBy(at, spans[k]) || (cond !== -1 && cond <= i && !AGAINST.test(s))) continue;
+    let j = k;
+    while (j < spans.length - 1 && spans[j + 1][0] < at[1]) j++;
+    open.push([Math.min(spans[k][0], at[0]), Math.max(spans[j][1], at[1])]);
   }
   const label = LABEL.test(s);
-  const asking = spans.map(([a, b]) => s.slice(a, b)).filter((c) => ASKS_APPROVAL.test(c));
-  return asking.every((c) => !AGAINST.test(c) && (BELOW_FULL.test(c) || (label && !namesFull(c))));
+  for (const [a, b] of spans) {
+    const c = s.slice(a, b);
+    if (ASKS_APPROVAL.test(c) && (AGAINST.test(c) || !(BELOW_FULL.test(c) || (label && !namesFull(c))))) open.push([a, b]);
+  }
+  return open;
 };
 /** The sentences of a line that ask for an approval with no below-Full condition governing the ask. */
-export const unconditionalAsks = (line) => line.split(/(?<=[.!?]["'’)\]*_`]*)\s+/).map((s) => s.trim()).filter((s) => ASKS_APPROVAL.test(s) && !governed(s));
+export const unconditionalAsks = (line) => line.split(/(?<=[.!?]["'’)\]*_`]*)\s+/).map((s) => s.trim()).filter((s) => ASKS_APPROVAL.test(s) && openUnits(s).length > 0);
 export const ALLOWED = [
   ["AGENTS.md", "An instruction to ask, wait, confirm, offer or wait for a yes becomes:", "the Full override itself"],
   [".agents/skills/automation/SKILL.md", "a skill says to ask, wait, confirm, offer or wait for a yes", "points to the Full override"],
@@ -168,26 +194,59 @@ export const ALLOWED = [
   [".agents/skills/pr-review/SKILL.md", "which waits for the person at every level (rule 16)", "real data and production: always-stop"],
   ["guide/cheat-sheet.md", "**Always waits for a person, whatever the dial:**", "the always-stop list itself"],
   ["guide/principles.md", "a short list always waits for a person: production, secrets, real data and money.", "the always-stop list itself"],
-  // #1335: the owner's split. These three ask at every level, Full included. The scan has no other route for them.
-  [".agents/skills/secrets/providers/sentry.md", "ask before installing the CLI", "installing the Sentry CLI: always-stop, by the owner's decision (#1335)"],
-  [".agents/skills/secrets/setup/README.md", "**Ask before installing any agent tool**", "installing an agent tool: always-stop, by the owner's decision (#1335)"],
-  [".agents/skills/stack-tanstack-start/references/cloudflare-agent-setup.md", "Ask before you edit a file outside the repo.", "editing a file outside the repo: always-stop, by the owner's decision (#1335)"],
   ["stacks/tanstack-start-addons/database-supabase/ADDON.md", "otherwise stop and ask the person, because moving real data", "migrating real data: always-stop"],
+  [".agents/skills/ask/SKILL.md", "After a permission check's no, stop and ask the person", "the owner's decision 1669-1: a permission check's no is asked on Full too"],
 ];
-/** Every unconditional ask in these files that no ALLOWED entry names, and the entries that were used. */
+/**
+ * #1417 (decision 1417-1): the owner's always-stop route. The owner kept these three asks always-stop on #1335
+ * (7360703541): they ask at every level, Full included, and cite the always-stop list. They pass by this route, never by
+ * ALLOWED, and only while their own line cites the list and names the owner's decision. Each is one sentence, found by
+ * its words in its own file, so copying the citation lets no other ask through.
+ */
+export const ALWAYS_STOP = [
+  [".agents/skills/secrets/setup/README.md", "**Ask before installing any agent tool**", "installing an agent tool"],
+  [".agents/skills/secrets/providers/sentry.md", "ask before installing the CLI", "installing the Sentry CLI"],
+  [".agents/skills/stack-tanstack-start/references/cloudflare-agent-setup.md", "Ask before you edit a file outside the repo.", "editing a file outside the repo"],
+];
+const CITES_LIST = "the always-stop list in `AGENTS.md`";
+const NAMES_DECISION = /\bthe owner's decision on #1335\b/;
+/** The ALWAYS_STOP entries this file's `line` may pass by: only while it cites the list and names the decision. */
+const alwaysStop = (file, line) => ALWAYS_STOP.filter(([f]) => f === file && line.includes(CITES_LIST) && NAMES_DECISION.test(line));
+/** Where an entry's words sit in sentence s, in order, and a test of whether they touch the unit [a, b]. */
+const sits = (s, words) => {
+  const at = [];
+  for (let w = s.indexOf(words); w !== -1; w = s.indexOf(words, w + 1)) at.push(w);
+  return ([a, b]) => {
+    let lo = 0;
+    let hi = at.length; // the first place whose words end after a
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (at[mid] + words.length > a) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo < at.length && at[lo] < b;
+  };
+};
+/** Every unconditional ask in this file's text that no ALLOWED or ALWAYS_STOP entry names. Adds to `found` and `used`. */
+export const scanText = (file, text, found = [], used = new Set()) => {
+  text.split("\n").forEach((line, i) => {
+    for (const s of unconditionalAsks(line)) {
+      // #159 round 4 nice 2: a named exception is one sentence, found by its words, so it can't hide a second ask on its line.
+      // #1418: inside that sentence it covers only the open units its words touch, so it can't hide a second ask there either.
+      const units = openUnits(s);
+      const entries = [...ALLOWED.filter(([f]) => f === file), ...alwaysStop(file, line)].map((entry) => [entry, sits(s, entry[1])])
+        .filter(([, touches]) => units.some(touches));
+      for (const [entry] of entries) used.add(entry);
+      if (!units.every((u) => entries.some(([, touches]) => touches(u)))) found.push(`${file}:${i + 1}: ${s.slice(0, 120)}`);
+    }
+  });
+  return { found, used };
+};
+/** Every unconditional ask in these files that no ALLOWED or ALWAYS_STOP entry names, and the entries that were used. */
 export const scan = (files) => {
   const found = [];
   const used = new Set();
-  for (const file of files) {
-    read(file).split("\n").forEach((line, i) => {
-      for (const s of unconditionalAsks(line)) {
-        // #159 round 4 nice 2: a named exception is one sentence, found by its words, so it can't hide a second ask on its line.
-        const allowed = ALLOWED.find(([f, words]) => f === file && s.includes(words));
-        if (allowed) used.add(allowed);
-        else found.push(`${file}:${i + 1}: ${s.slice(0, 120)}`);
-      }
-    });
-  }
+  for (const file of files) scanText(file, read(file), found, used);
   return { found, used };
 };
 export const mdFiles = (dir) => readdirSync(fileURLToPath(new URL(`../../${dir}`, import.meta.url)), { recursive: true }).filter((f) => f.endsWith(".md")).map((f) => `${dir}/${f.replaceAll("\\", "/")}`);

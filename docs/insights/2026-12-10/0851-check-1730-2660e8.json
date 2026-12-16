@@ -1,0 +1,63 @@
+{
+  "v": 1,
+  "kind": "check",
+  "at": "2026-12-10T08:51:56.822Z",
+  "issue": null,
+  "pr": 1730,
+  "sha": "bf0de4732306f1d3a327687edb3e3bd8b3f08e51",
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "state": "success",
+  "fence": "none (gate.mjs, unfenced kit gate; no bubblewrap on this machine)",
+  "commands": [
+    {
+      "name": "npm run bundle",
+      "result": "pass",
+      "seconds": 1
+    },
+    {
+      "name": "CLI tests",
+      "result": "pass",
+      "seconds": 415
+    },
+    {
+      "name": "evals",
+      "result": "pass",
+      "seconds": 443
+    },
+    {
+      "name": "CLI timing tests",
+      "result": "pass",
+      "seconds": 611
+    },
+    {
+      "name": "node scripts/sync-skills.mjs --check",
+      "result": "pass",
+      "seconds": 1
+    },
+    {
+      "name": "npm run bundle:check",
+      "result": "pass",
+      "seconds": 1
+    },
+    {
+      "name": "npm run versions:check",
+      "result": "pass",
+      "seconds": 1
+    },
+    {
+      "name": "npm run readme:check",
+      "result": "pass",
+      "seconds": 1
+    },
+    {
+      "name": "node .agents/skills/coordinate/scripts/pr-rules.mjs 1730",
+      "result": "pass",
+      "seconds": 6
+    }
+  ],
+  "failed_step": null,
+  "flaky_rerun": false
+}

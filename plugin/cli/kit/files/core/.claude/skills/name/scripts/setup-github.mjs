@@ -3,6 +3,8 @@
 // first with --dry-run, shows the result, and runs it for real only after the person says yes.
 //   node .agents/skills/name/scripts/setup-github.mjs --dry-run [--plan free|team|enterprise]
 //   node .agents/skills/name/scripts/setup-github.mjs [--plan free|team|enterprise]
+//   node .agents/skills/name/scripts/setup-github.mjs --actions   on ci = "actions" only: audit, then print steps (#1451)
+//   node .agents/skills/name/scripts/setup-github.mjs --signing   print the steps for signed commits, change nothing (#1455)
 // Needs the GitHub CLI (`gh`) signed in as a repo admin. Run it again any time: it skips what's done.
 // The plan comes from --plan, else `github_plan` in docs/profile.toml or ~/.onrails/profile.toml
 // (~/.ai-dev-workflow/, its name before the rename, works too),
@@ -30,6 +32,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { printActionsSteps } from "./actions-steps.mjs";
 import { commandFor } from "./command-for.mjs";
 import { LOCAL_CHECK, PROBE_CHECK, localChecks, requiredChecks } from "./required-checks.mjs";
 
@@ -62,6 +65,36 @@ function repoRoot() {
   } catch {
     return ".";
   }
+}
+
+// --actions (#1451): on ci = "actions" only, actions-audit.mjs and the person's steps. It reads files and the git
+// remote, never calls gh and changes no setting, so it runs before the plan and the repo are looked up.
+if (args.includes("--actions")) {
+  let origin = "";
+  try {
+    origin = git(["remote", "get-url", "origin"]);
+  } catch {
+    origin = ""; // no origin remote: the CODEOWNERS step names <your-login>
+  }
+  process.exit(printActionsSteps(repoRoot(), origin));
+}
+
+// --signing (#1455): the person's steps for signed commits, printed only. It calls no API and changes no setting:
+// "Require signed commits" on main is the person's call, so the kit prints that step and never takes it.
+if (args.includes("--signing")) {
+  console.log(`Signed commits: the merge gate then checks each commit's SSH signature against your signing keys.
+On each machine or agent seat that commits:
+  1. Make a signing key, with a passphrase, in a file of your choice: ssh-keygen -t ed25519 -f <key file> -C "<this seat>"
+  2. Add <key file>.pub to the account that seat commits as, at https://github.com/settings/ssh/new
+     with "Key type: Signing Key". Only the owner's and approved accounts' keys count.
+  3. In this repo: git config gpg.format ssh
+                   git config user.signingkey <key file>.pub
+                   git config commit.gpgsign true
+Then, once:
+  4. In docs/profile.toml, under [identity]: require_signed_commits = true
+  5. Your call, where your plan allows branch rules: in the repo's Settings > Rules (or Branches), on main,
+     turn on "Require signed commits". This script never changes it.`);
+  process.exit(0);
 }
 
 // --- Which plan? --plan, then the profile, then ask. ---

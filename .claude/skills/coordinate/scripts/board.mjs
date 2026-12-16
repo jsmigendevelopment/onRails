@@ -1,37 +1,34 @@
 #!/usr/bin/env node
-// The board: one page per project that shows what needs the person, what's being built,
-// what's in review and what merged today. It lives OUTSIDE the repo, never committed:
-//   ~/.onrails/boards/<project>.md            the board the person keeps open
-//   ~/.onrails/boards/<project>.events.jsonl  append-only, so many threads can write
-//   ~/.onrails/boards/<project>.github.json   the last GitHub snapshot it was given
-// Until the person moves it, ~/.ai-dev-workflow/ (the old name) is used instead of ~/.onrails/.
-// The profile can move it: [board] dir = "<folder>" (for example a Google Drive folder).
-//
+// One board per project outside the repo. See board.md for the folder, event feeds and GitHub snapshot.
+//   node board.mjs uplink deploy <outcome> <sha> | uplink acceptance|use <outcome> <sha> <run>
 //   node board.mjs event <type> key=value ...      or   node board.mjs event <type> '<json>'
 //       types: started pr-opened review needs-you decision merged closed resolved finished fyi failed
 //       keys (all optional): issue, pr, title, link, thread, level (blocker|decision), verdict, note, id
-//       a needs-you event gets an id (printed); `event resolved id=<id>` clears it, even with no issue or PR
-//   node board.mjs render [--github <file>]... [--print]
+//       a needs-you event keeps its ask ID, else gets a local one (printed). Only `decision id=` or `resolved id=`
+//       naming it clears it (board-asks.mjs)
+//   node board.mjs render [--uplink-project <name>] [--github <file>]... [--print]
 //       writes <project>.md from the events plus the JSON the coordinator already fetched
 //       (gh issue list / gh pr list --json ...). It makes no API calls of its own.
 //       --print only prints: it writes no file. A write refuses a destination inside the checkout.
 //       A --github file that is missing or not valid JSON is skipped, and the last snapshot is used instead.
 //   node board.mjs sync --repo <owner>/<repo>
-//       reads the PR and issue lists over REST (gh api), appends merged, closed and resolved events (idempotent);
+//       reads the PR and issue lists over REST (gh api), appends merged, closed and discrepancy events (idempotent);
 //       --prs-file and --issues-file read saved lists instead, for tests
-//   node board.mjs rows [--github <file>]...       the same board as JSON rows for a Google Sheet
+//   node board.mjs rows [--uplink-project <name>] [--github <file>]...   the same board as JSON rows for a Google Sheet
 //   node board.mjs sheet-setup [--sheet-id N] [--tabs a,b] [--create-all]
 //       prints the one-time Sheets batchUpdate requests that create and format this project's tab
 //   node board.mjs path                            prints where the board lives
 // Every command takes --project <name> (default: the git repo's folder name).
-// Dependency-free, cross-platform, Node 22+. A write that fails exits quietly with code 0.
+// Dependency-free, cross-platform, Node 22+. Uplink write failures exit 2.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
-import { askId, planSync } from "./board-sync.mjs";
-import { findOrphans, issueFromBranch } from "./orphans.mjs";
+import { addOrphans, askBook, askId, askRows } from "./board-asks.mjs";
+import { planSync } from "./board-sync.mjs";
+import { issueFromBranch } from "./orphans.mjs";
+import { blockers, publish, readFeed } from "./uplink.mjs";
 
 const TYPES = ["started", "pr-opened", "review", "needs-you", "decision", "merged", "closed", "resolved", "finished", "fyi", "failed"];
 // ~/.onrails, or ~/.ai-dev-workflow (its name before the rename to onRails) while only that one exists.
@@ -72,6 +69,8 @@ function setting(section, key) {
 }
 const BOARD_DIR = (setting("board", "dir") || join(HOME_DIR, "boards")).replace(/^~(?=$|[\\/])/, homedir());
 const EVENTS = join(BOARD_DIR, `${PROJECT}.events.jsonl`);
+const FEED_PROJECT = (flag("--uplink-project") || PROJECT).replace(/[^\w.-]/g, "_");
+const UPLINK = join(BOARD_DIR, `${FEED_PROJECT}.uplink.jsonl`);
 const BOARD = join(BOARD_DIR, `${PROJECT}.md`);
 const SNAPSHOT = join(BOARD_DIR, `${PROJECT}.github.json`);
 
@@ -94,9 +93,11 @@ function parseFields(rest) {
   return out;
 }
 
+const withoutProject = (args) => args.filter((a, i) => a !== "--project" && args[i - 1] !== "--project");
+
 function addEvent(type, rest) {
   if (!TYPES.includes(type)) throw new Error(`Unknown event type "${type}". Use one of: ${TYPES.join(", ")}`);
-  const fields = parseFields(rest.filter((a, i) => a !== "--project" && rest[i - 1] !== "--project"));
+  const fields = parseFields(withoutProject(rest));
   for (const k of ["issue", "pr"]) if (fields[k] !== undefined) fields[k] = Number(String(fields[k]).replace("#", "")) || undefined;
   const entry = { ts: now().toISOString(), type, host: hostname(), thread: process.env.ONRAILS_THREAD || process.env.ADW_THREAD || undefined, ...fields };
   mkdirSync(BOARD_DIR, { recursive: true });
@@ -145,16 +146,6 @@ function readSnapshot(files, save) {
 
 const labelsOf = (row) => (row.labels || []).map((l) => (typeof l === "string" ? l : l.name));
 
-// The orphan sweep, when the issue list has its comments: each orphan waits on the person, unless it already asks.
-function addOrphans(items, snap, t, trust) {
-  for (const o of findOrphans({ issues: (snap.issues || []).filter((r) => r.comments), prs: snap.prs || [], now: t, cwd: ROOT, trust })) {
-    const row = snap.issues.find((r) => r.number === o.issue);
-    const it = items.get(`i${o.issue}`) || { key: `i${o.issue}`, issue: o.issue, title: trustedText(row, trust) ? row.title : undefined, ghLink: row.url, gh: true };
-    if (!it.ask) Object.assign(it, { ask: "decision", askAt: new Date(o.since).toISOString(), askTitle: it.title, askNote: o.note });
-    items.set(it.key, it);
-  }
-}
-
 function build(events, snap) {
   const t = now().getTime();
   const trust = checkoutTrust(ROOT);
@@ -163,7 +154,7 @@ function build(events, snap) {
   const fyi = [];
   const prToIssue = new Map();
   const base = repoUrl();
-  const askKeys = new Map(); // needs-you id -> item key, so a `resolved` event finds its item
+  const asks = askBook();
   const keyOf = (e) => {
     if (e.issue && e.pr) prToIssue.set(e.pr, e.issue);
     const issue = e.issue || (e.pr && prToIssue.get(e.pr));
@@ -181,14 +172,14 @@ function build(events, snap) {
   };
 
   for (const e of events) {
-    if (e.type === "resolved") { // clears only the ask it names, so a newer ask on the same item stays
-      const asked = items.get(askKeys.get(e.id));
-      if (asked?.askId === e.id) asked.ask = null;
-      continue;
-    }
+    if (e.type === "resolved") { asks.withdraw(e); continue; } // clears only the ask it names
+    if (e.type === "discrepancy") { asks.linkClosed(e); continue; }
     const k = keyOf(e);
+    const on = k && { key: k, issue: e.issue || prToIssue.get(e.pr), pr: e.pr, link: e.link };
+    const answered = e.type === "decision" ? asks.find(e.id) : undefined;
+    if (e.type === "decision") asks.decide(e, on);
     if (e.type === "fyi" || !k) { // a heads-up, or an event about no issue (e.g. "the queue is empty")
-      fyi.push({ ts: e.ts, title: e.title || e.type, note: e.note, link: e.link, thread: e.thread });
+      fyi.push({ ts: e.ts, title: e.title || answered?.title || e.type, note: e.note, link: e.link, thread: e.thread });
       continue;
     }
     const it = item(k, e);
@@ -197,9 +188,9 @@ function build(events, snap) {
       case "started": if (it.stage !== "build") it.since = e.ts; it.stage = "build"; break;
       case "pr-opened": it.stage = "review"; it.reviewSince = e.ts; if (e.link) it.prLink = e.link; break;
       case "review": if (it.stage !== "merged") it.stage = "review"; it.reviewSince ??= e.ts; it.verdict = e.verdict || e.note; break;
-      case "needs-you": it.ask = e.level === "blocker" ? "blocker" : "decision"; it.askAt = e.ts; it.askTitle = e.title; it.askNote = e.note; it.askLink = e.link; it.askId = askId(e); askKeys.set(it.askId, k); break;
-      case "decision": it.ask = null; fyi.push({ ts: e.ts, title: `Decided: ${e.title || it.askTitle || it.title || k}`, note: e.note, link: e.link }); break;
-      case "merged": it.stage = "merged"; it.doneAt = e.ts; it.ask = null; break;
+      case "needs-you": asks.add(e, { key: k, issue: it.issue, pr: it.pr }); break;
+      case "decision": fyi.push({ ts: e.ts, title: `Decided: ${e.title || answered?.title || it.title || k}`, note: e.note, link: e.link }); break;
+      case "merged": it.stage = "merged"; it.doneAt = e.ts; asks.flag(on, `${e.pr ? `PR #${e.pr}` : "the work"} was merged`); break;
       case "finished": if (it.stage === "build" || !it.stage) { it.stage = "done"; it.doneAt = e.ts; } it.note = e.note || it.note; break;
       case "closed": it.stage = "closed"; it.doneAt = e.ts; break;
       case "failed": it.stage = "failed"; it.doneAt = e.ts; it.note = e.note; break;
@@ -215,12 +206,11 @@ function build(events, snap) {
     const it = items.get(k) || { key: k, issue: row.number, title: titleFor(row), gh: true };
     it.title ??= titleFor(row);
     it.ghLink = row.url;
-    if (labels.includes("needs-human") && !it.ask) {
+    const labelled = labels.includes("needs-human"), on = { key: k, issue: row.number, link: row.url };
+    if (labelled && !asks.touching(on).length) {
       it.ask = labels.includes("blocker") ? "blocker" : "decision";
       it.askAt = row.updatedAt; it.askTitle = titleFor(row); it.askNote = "labelled needs-human on GitHub";
-    } else if (!labels.includes("needs-human") && it.ask && row.updatedAt && it.askAt && row.updatedAt > it.askAt) {
-      it.ask = null; // the label came off on GitHub after the ask: answered
-    }
+    } else if (!labelled) asks.unlabelled(row, on);
     if (labels.includes("status:in-progress") && !it.stage) {
       it.stage = "build"; it.since = row.updatedAt; it.thread ??= "claimed on GitHub";
     }
@@ -235,17 +225,18 @@ function build(events, snap) {
     it.pr = row.number; it.prLink = row.url; it.title ??= titleFor(row);
     if (it.stage !== "merged") { it.stage = "review"; it.reviewSince ??= row.updatedAt; }
     if (row.isDraft) it.note ??= "draft";
-    if (labelsOf(row).includes("needs-human") && !it.ask) { it.ask = "decision"; it.askAt = row.updatedAt; it.askTitle = titleFor(row); it.askNote = "labelled needs-human on GitHub"; }
+    if (labelsOf(row).includes("needs-human") && !it.ask && !asks.touching(it).length) { it.ask = "decision"; it.askAt = row.updatedAt; it.askTitle = titleFor(row); it.askNote = "labelled needs-human on GitHub"; }
     items.set(k, it);
   }
   for (const row of snap.merged) {
     const issue = trustedAuthor(row, trust) ? issueFromBranch(row.headRefName) : undefined;
     const k = issue ? `i${issue}` : `p${row.number}`;
     const it = items.get(k) || { key: k, issue, title: titleFor(row) };
-    it.pr = row.number; it.prLink = row.url; it.stage = "merged"; it.doneAt = row.mergedAt; it.ask = null;
+    it.pr = row.number; it.prLink = row.url; it.stage = "merged"; it.doneAt = row.mergedAt;
+    asks.flag({ key: k, issue, pr: row.number, link: row.url }, `PR #${row.number} shows as merged on GitHub`);
     items.set(k, it);
   }
-  addOrphans(items, snap, t, trust);
+  addOrphans(items, asks, { snap, now: t, cwd: ROOT, trust });
   // With a full open-issue list, local work whose issue and PR are both gone was closed on GitHub.
   if (snap.issues) for (const it of items.values()) {
     if ((it.stage === "build" || it.stage === "review") && it.issue && !openIssues.has(it.issue) && !(it.pr && openPrs.has(it.pr))) it.stage = "closed";
@@ -254,12 +245,17 @@ function build(events, snap) {
   const link = (it) => it.prLink || it.link || it.ghLink || (base && it.pr ? `${base}/pull/${it.pr}` : base && it.issue ? `${base}/issues/${it.issue}` : "");
   const issueLink = (it) => it.ghLink || (base && it.issue ? `${base}/issues/${it.issue}` : "");
   const fresh = (ts) => ts && t - Date.parse(ts) < DAY; // finished items roll off after a day
-  const sections = { now: [], waiting: [], build: [], review: [], merged: [], fyi: [] };
+  const nowRows = blockers(readFeed(UPLINK), t).map((row) => ({ ...row, feedProject: FEED_PROJECT }));
+  const sections = { now: nowRows, waiting: [], build: [], review: [], merged: [], fyi: [] };
+  const rowOf = (it) => ({ ...it, href: link(it), issueHref: issueLink(it) });
+  const needs = (row) => sections[row.ask === "blocker" ? "now" : "waiting"].push({ ...row, at: row.askAt });
+  askRows(asks, items, rowOf).forEach(needs);
   for (const it of items.values()) {
-    const row = { ...it, href: link(it), issueHref: issueLink(it) };
-    if (it.ask === "blocker") sections.now.push({ ...row, at: it.askAt });
-    else if (it.ask === "decision") sections.waiting.push({ ...row, at: it.askAt });
-    else if (it.stage === "build") sections.build.push({ ...row, at: it.since });
+    const row = rowOf(it), waits = it.ask || asks.touching(it).length;
+    if (it.ask) needs(row); // a needs-human label or an orphan, with no local ask
+    // Merged work lists beside its open ask: `sync` reads this list to know what it already wrote.
+    if (waits && it.stage !== "merged") continue;
+    if (it.stage === "build") sections.build.push({ ...row, at: it.since });
     else if (it.stage === "review") sections.review.push({ ...row, at: it.reviewSince || it.updated });
     else if (it.stage === "merged" && fresh(it.doneAt)) sections.merged.push({ ...row, at: it.doneAt });
     else if ((it.stage === "failed" || it.stage === "done") && fresh(it.doneAt)) sections.fyi.push({ ts: it.doneAt, title: `${it.stage === "failed" ? "❌ Failed" : "Finished"}: ${it.title || it.key}`, note: it.note, link: link(it), thread: it.thread });
@@ -326,9 +322,9 @@ function line(key, it) {
 
 function render(sections, snap, count) {
   const out = [`# 📋 ${PROJECT} · board`, "", `**Presence:** ${presenceLine()}`, ""];
-  if (count) out.push(`<sub>Rendered ${when(now().toISOString())} from ${count} events${snap.fetchedAt ? ` and GitHub as of ${when(snap.fetchedAt)}` : ""}. Finished items roll off after a day.</sub>`, "");
+  if (count) out.push(`<sub>Rendered ${when(now().toISOString())} from ${count} local event${count === 1 ? "" : "s"}${snap.fetchedAt ? ` and GitHub as of ${when(snap.fetchedAt)}` : ""}. Finished items roll off after a day.</sub>`, "");
   else {
-    out.push("**The board is not fed:** no local events have been recorded, so the sections below show only GitHub's last snapshot.");
+    out.push("**The board is not fed.** No local board events have been recorded. Empty sections may be missing activity.");
     if (snap.fetchedAt) out.push("", `<sub>GitHub as of ${when(snap.fetchedAt)}.</sub>`);
     out.push("");
   }
@@ -395,7 +391,7 @@ function rows(sections, snap) {
       since: when(fy ? it.ts : it.at),
       status: key === "review" && it.verdict ? `${status}: ${clean(it.verdict)}` : status,
       note: clean((key === "now" || key === "waiting") ? it.askNote : it.note),
-      project: PROJECT,
+      project: it.feedProject || PROJECT,
     });
   }
   const top = `Updated ${when(now().toISOString())} · presence ${presenceLine()}${snap.fetchedAt ? ` · GitHub as of ${when(snap.fetchedAt)}` : ""}`;
@@ -475,7 +471,10 @@ function sync() { // the events that bring the board in line with GitHub (board-
 
 try {
   if (cmd === "event") addEvent(argv[1], argv.slice(2));
-  else if (cmd === "render") {
+  else if (cmd === "uplink") {
+    checkDestination(UPLINK);
+    publish(UPLINK, withoutProject(argv.slice(1)), now());
+  } else if (cmd === "render") {
     const files = flags("--github");
     const print = argv.includes("--print");
     if (!print) checkDestination(BOARD); // before anything is written: a bad destination stops the whole render
@@ -491,10 +490,10 @@ try {
   else if (cmd === "sync") sync();
   else if (cmd === "path") console.log(JSON.stringify({ board: BOARD, events: EVENTS, snapshot: SNAPSHOT, sheet: setting("board", "sheet") || null }));
   else {
-    console.log("Usage: board.mjs event <type> key=value ... | render [--github <file>]... [--print] | sync --repo <owner>/<repo> | rows [--github <file>]... | sheet-setup [--sheet-id N] [--tabs a,b] [--create-all] | path");
+    console.log("Usage: board.mjs event <type> key=value ... | uplink <type> <outcome> <sha> [run] | render [--github <file>]... [--print] | sync --repo <owner>/<repo> | rows [--github <file>]... | sheet-setup [--sheet-id N] [--tabs a,b] [--create-all] | path");
     console.log(`Types: ${TYPES.join(", ")}`);
   }
 } catch (e) {
   console.error(`board: ${e.message}`);
-  process.exitCode = e.code === "BOARD_DESTINATION" || (cmd === "event" && /Unknown event type/.test(e.message)) ? 2 : 0;
+  process.exitCode = cmd === "uplink" || e.code === "BOARD_DESTINATION" || (cmd === "event" && /Unknown event type/.test(e.message)) ? 2 : 0;
 }

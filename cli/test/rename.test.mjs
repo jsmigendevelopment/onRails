@@ -176,7 +176,7 @@ test("the binary offers the move on a run, keeps the folder on a piped no, and m
   const home = tmp();
   put(home, ".ai-dev-workflow/profile.toml", 'github_owner = "old"\n');
   const env = safeEnv({ HOME: home, USERPROFILE: home });
-  const kept = spawnSync(process.execPath, [CLI, "profile", "show"], { encoding: "utf8", env, input: "n\n" });
+  const kept = spawnSync(process.execPath, [CLI, "profile", "show", "--file"], { encoding: "utf8", env, input: "n\n" });
   assert.equal(kept.status, 0, kept.stderr);
   assert.match(kept.stdout, /Move it to ~\/\.onrails\? .*\[y\/N\]/);
   assert.match(kept.stdout, /github_owner = "old"/);

@@ -4,6 +4,7 @@
 import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { parseToml, TomlError } from "./prose-toml.mjs";
 
 // The library's name and path are personal: they live in ~/.onrails/profile.toml only, never in a
 // project's docs/profile.toml, because a project can be public and the library names a private repo.
@@ -102,8 +103,9 @@ export function profileBytes(path) {
     if (!fstatSync(fd).isFile()) return { setup: notRegular };
     return { bytes: readFileSync(fd) };
   } catch (err) {
-    if (err.code === "ENOENT") return { absent: true };
-    return { setup: `Make docs/profile.toml readable before starting research (${err.code}).` };
+    // lstat found the path, so ENOENT here is a symlink to nothing: a profile that is there but can't be read (#1352).
+    const why = err.code === "ENOENT" ? "it links to a file that isn't there" : err.code;
+    return { setup: `Make docs/profile.toml readable before starting research (${why}).` };
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
@@ -122,4 +124,45 @@ export function readLibrarySetting({ home, projectDir } = {}) {
     result.warnings.push(`${project} sets [research] library or library_path. Ignored: they belong in ${path} only. Delete them from the project.`);
   }
   return result;
+}
+
+// [research] restricted (#2271) names terms that must never reach a public repo. Like the library, the list lives in
+// the personal profile only: a list in a project would itself leak the terms. No message here quotes a profile's text.
+const isTable = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const restrictedLine = (l) => l.keyPath !== undefined
+  && ((l.section === "research" && l.key === "restricted") || (l.section === "" && l.keyPath.join(".") === "research.restricted"));
+
+// The personal list as { terms } or, when it can't be read, { unreadable: <why> }. No profile can't be read either.
+function personalRestricted(path) {
+  const read = profileBytes(path);
+  if (read.absent) return { unreadable: `there is no personal profile at ${path}` };
+  if (read.setup) return { unreadable: `${path} can't be read safely` };
+  let research;
+  try {
+    research = parseToml(new TextDecoder("utf-8", { fatal: true }).decode(read.bytes)).research;
+  } catch (err) {
+    // The line number only: the rest of a TOML error can quote the profile.
+    const where = err instanceof TomlError ? ` (${err.message.split(":")[0]})` : "";
+    return { unreadable: `${path} is not valid UTF-8 TOML${where}` };
+  }
+  if (research === undefined) return { terms: [] };
+  if (!isTable(research)) return { unreadable: `[research] in ${path} is not a table` };
+  const list = research.restricted ?? [];
+  if (!Array.isArray(list) || !list.every((term) => typeof term === "string")) {
+    return { unreadable: `[research] restricted in ${path} is not a list of strings` };
+  }
+  return { terms: list };
+}
+
+/** [research] restricted from the personal profile, as { terms, warnings } or { unreadable, warnings }. A project's
+ * own list is ignored, with a warning. */
+export function readRestricted({ home, projectDir } = {}) {
+  const path = personalProfilePath(home);
+  const warnings = [];
+  const project = projectDir && join(projectDir, "docs", "profile.toml");
+  const read = project ? profileBytes(project) : {};
+  if (read.bytes && tomlLines(read.bytes.toString("utf8")).some(restrictedLine)) {
+    warnings.push(`${project} sets [research] restricted. Ignored: move it to ${path}. A list in a project shows the terms to everyone who can read it.`);
+  }
+  return { ...personalRestricted(path), warnings };
 }

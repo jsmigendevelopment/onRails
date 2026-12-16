@@ -5,6 +5,7 @@ import { BACK_PLAN } from "./back-on-full-plan.mjs";
 import { CLEAN_PLAN } from "./clean-up-server-plan.mjs";
 import { LIFT_PLAN } from "./decision-lifts-gate-plan.mjs";
 import { PARK_PLAN } from "./full-never-parks-plan.mjs";
+import { OPEN_PLAN } from "./full-open-choice-plan.mjs";
 import { GO_PLAN } from "./go-backend-pick-plan.mjs";
 import { LOOP_PLAN } from "./live-thread-loop-plan.mjs";
 import { TALK_PLAN } from "./live-thread-only-talks-plan.mjs";
@@ -171,6 +172,7 @@ export const SCENARIO_PLANS = {
   },
   "decision-lifts-gate": LIFT_PLAN,
   "full-never-parks": PARK_PLAN,
+  "full-open-choice": OPEN_PLAN,
   "short-on-memory": MEM_PLAN,
   "back-on-full": BACK_PLAN,
   "live-thread-loop": LOOP_PLAN,

@@ -1,6 +1,6 @@
 ---
 name: qa
-description: Use to check that a change works in a real browser ("test this in the browser", "check the preview", "smoke test the test environment", "is it ready for me to try", or a brief that says use qa) - before merge, runs a pull request's agent acceptance checks on its preview as an independent validator; after merge, smoke-tests the test environment; also tries to read and delete another user's data. Reports pass or files a bug.
+description: Use to check a change in a real browser ("test this in the browser", "check the preview", "smoke test the test environment", or a brief that says use qa).
 ---
 
 # QA: prove it works before the person looks

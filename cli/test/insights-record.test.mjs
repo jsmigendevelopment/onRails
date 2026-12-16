@@ -5,11 +5,11 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { safeEnv, tmp } from "./helpers.mjs";
+import { safeEnv, switchOffKit, tmp } from "./helpers.mjs";
 import { fileName, parseLine, validate } from "../src/insights-record.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const WRITER = join(REPO, ".agents/skills/coordinate/scripts/insights.mjs");
+const WRITER = join(switchOffKit(), ".agents/skills/coordinate/scripts/insights.mjs");
 const SHA = "a".repeat(40);
 const NOW = "2026-11-27T14:32:00Z";
 const DAY = join("docs", "insights", "2026-11-27");

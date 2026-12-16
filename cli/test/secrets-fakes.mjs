@@ -1,10 +1,10 @@
 // Fakes for the push-secrets, setup-github and connect tests: a repo whose docs/stack.md says
 // `ci`, fake `gh`, `npx`, `wrangler` and `gcloud` on PATH that log every call, and test and production values.
 import { execFileSync, spawnSync } from "./child.mjs";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { safeEnv, tmp } from "./helpers.mjs";
+import { fake, safeEnv, tmp } from "./helpers.mjs";
 
 export const script = (path) => fileURLToPath(new URL(`../../.agents/skills/${path}`, import.meta.url));
 export const PUSH = script("secrets/scripts/push-secrets.mjs");
@@ -46,8 +46,7 @@ const binFor = (dir) => bins.get(dir) ?? bins.set(dir, tmp("onrails-fake-bin-"))
 /** Puts the fake gh, npx, wrangler and gcloud in a folder outside `dir`, the one fakeEnv(dir) puts first on PATH. */
 export function fakeBin(dir) {
   for (const name of ["gh", "npx", "wrangler", "gcloud"]) {
-    writeFileSync(join(binFor(dir), name), FAKE);
-    chmodSync(join(binFor(dir), name), 0o755);
+    fake(binFor(dir), name, FAKE);
   }
 }
 

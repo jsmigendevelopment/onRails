@@ -1,0 +1,1 @@
+{"v":1,"issue":1925,"command":"node scripts/related-tests.mjs --base origin/main --run","exit_code":1,"seconds":401.22,"sha":"daf3ca14d82ab1fb5c19a575fb798c58c1eb3e28","artifacts":{},"at":"2026-12-12T02:38:27.686Z","tool":"evidence.mjs 1"}

@@ -126,7 +126,10 @@ export function render(report) {
   const blocked = open.filter((r) => r.status === "blocked");
   if (!open.length) return [...out, "", "Environment: ok."].join("\n");
   out.push("", `${open.length} to fix. Work down each ladder in order, then run preflight again. Ask only for what's left, in ONE message.`);
-  if (blocked.some((r) => ["repo", "registry", "versions", "go", "goproxy"].includes(r.id))) out.push("Installs are blocked: don't scaffold or build until they work. Work that needs no install goes on.");
+  // A project with nothing to install isn't stopped by the registry row (#983); report.install is false only then.
+  const stops = ["repo", "registry", "versions", "go", "goproxy"].filter((id) => id !== "registry" || report.install !== false);
+  if (blocked.some((r) => stops.includes(r.id))) out.push("Installs are blocked: don't scaffold or build until they work. Work that needs no install goes on.");
+  else if (blocked.some((r) => r.id === "registry")) out.push("Nothing here needs an install yet (package.json declares no dependencies), so building goes on. Installs wait until the registry row is fixed.");
   for (const r of open) out.push("", r.label, ...r.ladder.map((l) => `  ${l.rung}. ${l.text}`));
   if (blocked.length) {
     out.push("", "Still blocked after rungs 1 to 3? Send ONE message. Write all of it, with its Tried line filled in, on the issue",

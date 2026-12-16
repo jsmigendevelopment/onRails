@@ -4,6 +4,7 @@
 //   pandoc:         <a href="#fn1" role="doc-noteref">, <li id="fn1">, <a href="#fnref1" role="doc-backlink">
 //   Hugo, Goldmark: <a href="#fn:1" class="footnote-ref">, <li id="fn:1">, <a href="#fnref:1" class="footnote-backref">
 //   markdown-it:    <sup class="footnote-ref"><a href="#fn1">, <li id="fn1" class="footnote-item">, footnote-backref
+//   endnotes:       <a href="#n1" class="noteref">, outside any <sup>, and <section class="endnotes"> (#1150)
 // Names, roles, classes and id forms match in any case. An id itself is matched exactly, as a browser does.
 import { decode } from "./prose-inline.mjs";
 
@@ -18,9 +19,12 @@ export const noteForm = (id) => NOTE_ID.test(id);
 /** A note's ID as a reader would name it: fn-a, user-content-fn-a, fn:1 and fn1 give a, a, 1 and 1. */
 export const noteId = (id) => id.replace(/^(?:user-content-)?fn[-:]?/i, "") || id;
 
+/** Where a link leads: its href, else an SVG link's xlink:href, which a browser follows too (#1150). */
+export const hrefOf = (a) => a.get("href") ?? a.get("xlink:href");
+
 /** The id a link's #fragment leads to, entities and %-escapes decoded as a browser does, or null for any other link. */
 export function fragment(a) {
-  const href = decode(a.get("href") ?? "").trim();
+  const href = decode(hrefOf(a) ?? "").trim();
   if (!href.startsWith("#")) return null;
   try {
     return decodeURIComponent(href.slice(1));
@@ -30,7 +34,7 @@ export function fragment(a) {
 }
 
 /** True when an element marks a note reference by its role, a data attribute or its class. */
-export const markedRef = (a) => role(a) === "doc-noteref" || a.has("data-footnote-ref") || classes(a).has("footnote-ref");
+export const markedRef = (a) => role(a) === "doc-noteref" || a.has("data-footnote-ref") || classes(a).has("footnote-ref") || classes(a).has("noteref");
 
 /** True when a link leads from a note back to its reference. */
 export function isBackLink(a) {
@@ -39,8 +43,8 @@ export function isBackLink(a) {
   return to !== null && (marked || BACK_ID.test(to));
 }
 
-/** True when an element holds a page's notes: role="doc-endnotes", data-footnotes or class "footnotes". */
-export const isContainer = (a) => role(a) === "doc-endnotes" || a.has("data-footnotes") || classes(a).has("footnotes");
+/** True when an element holds a page's notes: role="doc-endnotes", data-footnotes, or class "footnotes" or "endnotes". */
+export const isContainer = (a) => role(a) === "doc-endnotes" || a.has("data-footnotes") || classes(a).has("footnotes") || classes(a).has("endnotes");
 
 /**
  * What an element says about being a note, as { raw, marked }, or null. raw is its id as written ("" when it has none);

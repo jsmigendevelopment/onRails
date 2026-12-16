@@ -1,9 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { init } from "../src/init.mjs";
 import { profileCopy, profileInit, profilePath, profileShow } from "../src/profile.mjs";
-import { exists, fakeAsk, logger, put, read, tmp } from "./helpers.mjs";
+import { spawnSync } from "./child.mjs";
+import { exists, fakeAsk, logger, put, read, safeEnv, tmp } from "./helpers.mjs";
+
+const CLI = fileURLToPath(new URL("../bin/cli.mjs", import.meta.url));
+const REPO_PROFILE = fileURLToPath(new URL("../../docs/profile.toml", import.meta.url));
 
 // #406: the fast tier is asked after everyday; Enter keeps it blank.
 const ANSWERS = ["octo-org", "pro", "team", "festival themed", 'Model "Big"', "", "", "Creative X", ""];
@@ -49,6 +54,15 @@ test("profile show prints it, or says how to make one", async () => {
   const log = logger();
   assert.equal(profileShow({ home, log }), 0);
   assert.match(log.text(), /github_owner = "octo"/);
+});
+
+// #1900: this repo's own profile names its coordination issue, so the hold check and the wait check find #1228.
+test("AC-1900-2: WHEN profile show runs on a copy of this repo's docs/profile.toml THEN it shows lanes.coordination_issue = 1228 from the project", () => {
+  const home = tmp("onrails-profile-home-"), dir = tmp("onrails-profile-repo-");
+  put(dir, "docs/profile.toml", readFileSync(REPO_PROFILE, "utf8"));
+  const r = spawnSync(process.execPath, [CLI, "profile", "show"], { cwd: dir, encoding: "utf8", env: safeEnv({ HOME: home, USERPROFILE: home }) });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.split("\n").includes("lanes.coordination_issue = 1228  # project"), r.stdout);
 });
 
 test("profile copy writes docs/profile.toml and asks before replacing a different one", async () => {

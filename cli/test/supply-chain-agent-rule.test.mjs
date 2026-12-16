@@ -64,7 +64,7 @@ test("AC-847-3: WHEN a changed text file has no patch to read THEN the lane chec
   assert.equal(none.status, 1);
   assert.match(none.stderr, /^src\/a\.ts: changed text with no patch to read\./m, "the unread file is named");
   assert.match(none.stderr, /A change that can't be read fails\./);
-  const png = zeroCountChange({ filename: "img/a.png", status: "modified", before: "\0PNG", after: "\0new PNG" });
+  const png = zeroCountChange({ filename: "img/a.png", status: "modified", before: "\0PNG", after: Buffer.from("\x89PNG\0new", "latin1") });
   assert.equal(png.status, 0, png.stderr);
   assert.doesNotMatch(png.stdout, /Lane:/, "a file with no changed lines");
   assert.match(lane([["app/allowed-domains.txt", 3, 0]]).stderr, /^app\/allowed-domains\.txt: changed text with no patch to read\./m, "the domain list with no patch");

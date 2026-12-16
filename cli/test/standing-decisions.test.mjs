@@ -280,7 +280,8 @@ test("#159 round 4 nice 3 and 4: each person check outside a merge has an On Ful
   assert.match(read("guide/principles.md"), /gate merges to match\. On Full automation, a careful dial adds agent reviews, never a person\./);
 });
 
-test("#159 round 2, the owner's words: no skill, template or reference asks for human-approved or any approval without a below-Full condition in the same sentence", () => {
+// #1336: AC-1138-3 ran this same scan; the two are one test, with every assertion of both.
+test("#159 round 2 and AC-1138-3: WHEN the scan runs over the kit on main THEN no skill, template or reference asks for human-approved or any approval without a below-Full condition in the same sentence, and each owner exception it relies on is still in its file", () => {
   const { found, used } = scan(["AGENTS.md", "README.md", ...mdFiles(".agents/skills"), ...mdFiles("guide"), ...mdFiles("stacks")]);
   assert.deepEqual(found, [], "ask for human-approved or an approval only below Full, or name the owner's exception");
   for (const entry of ALLOWED) assert.ok(used.has(entry), `${entry[0]}: the allowed sentence "${entry[1]}" is still there and still needs the exception (${entry[2]})`);
@@ -364,8 +365,15 @@ test("AC-1138-2: WHEN the same sentence starts with \"Below Full,\" THEN the sca
     "**Below Full, ask before installing any agent tool** (a skill, plugin or MCP server)."]) assert.deepEqual(unconditionalAsks(s), [], s);
 });
 
-test("AC-1138-3: WHEN the scan runs over the kit on main THEN it flags nothing, and each owner exception it relies on is still in its file", () => {
-  const { found, used } = scan(["AGENTS.md", "README.md", ...mdFiles(".agents/skills"), ...mdFiles("guide"), ...mdFiles("stacks")]);
-  assert.deepEqual(found, []);
-  for (const entry of ALLOWED) assert.ok(used.has(entry), `${entry[0]}: ${entry[1]}`);
+test("AC-1336-1: WHEN a skill says \"agents ask before X\", \"wait until the person replies\" or \"hold until they reply\" THEN the scan reports it", () => {
+  for (const s of ["Then you ask before you merge.", "When unsure, agents ask before deleting a branch.", "The builder should ask before it pushes.",
+    "Wait until the person replies.", "It waits until they answer.", "It waits on the person's answer.", "Waiting on their reply, it stops.",
+    "Hold until they reply.", "It holds for their answer."]) assert.deepEqual(unconditionalAsks(s), [s], s);
+});
+
+test("AC-1336-2: WHEN a skill says \"who to ask before\" or \"wait until the build ends\" THEN the scan doesn't report it", () => {
+  // One negative per new shape: no ask of the person, a negation, or "waiting on the person" naming a state.
+  for (const s of ["It tells you who to ask before you delete one.", "Agents never ask before they commit.", "Wait until the build ends.",
+    "Never wait until the person replies.", "It waits on the build.", "Report: merged, in review, waiting on the person.", "Nothing waits on their answer.",
+    "Hold until the build ends.", "It never holds for their answer.", "Below Full, hold until they reply."]) assert.deepEqual(unconditionalAsks(s), [], s);
 });

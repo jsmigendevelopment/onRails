@@ -9,6 +9,7 @@ import { chmodSync, existsSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { load } from "../src/procs-store.mjs";
+import { gateEnv } from "../../.agents/skills/coordinate/scripts/gate-process.mjs";
 import { safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { SCRIPT } from "./procs-fake.mjs";
 
@@ -58,6 +59,17 @@ test("AC-779-1: WHEN the release runs THEN the publish job still runs the suite 
 test("AC-779-2: WHEN the procs-store tests run under umask 002 THEN they pass", unixOnly, () => {
   const file = join(HERE, "procs-store.test.mjs");
   const r = underUmask002(process.execPath, ["--test", "--test-reporter=tap", file], { env: safeEnv(NESTED), timeout: 120_000 });
+  assert.equal(r.status, 0, r.stdout.slice(-2000));
+  assert.match(r.stdout, /^# pass [1-9]/m, "the file ran");
+  assert.match(r.stdout, /^# fail 0$/m);
+});
+
+test("AC-1523-2: WHEN procs-store runs in a copy of the gate's step environment THEN it passes", unixOnly, () => {
+  // The gate's run folder is this user's own, so every folder above a test's temp folder is too, where under /tmp
+  // root's are (#1523). gateEnv makes the step's private HOME, TMPDIR and cache there, and the gate sets umask 022.
+  const env = gateEnv(join(tmp("onrails-gate-run-"), "step-1"), { checks: true });
+  const args = ["--test", "--require", "./test/safe-path-preload.mjs", "--test-reporter=tap", "./test/procs-store.test.mjs"];
+  const r = spawnSync("/bin/sh", ["-c", 'umask 022; exec "$@"', "sh", process.execPath, ...args], { cwd: join(HERE, ".."), env, timeout: 120_000, encoding: "utf8" });
   assert.equal(r.status, 0, r.stdout.slice(-2000));
   assert.match(r.stdout, /^# pass [1-9]/m, "the file ran");
   assert.match(r.stdout, /^# fail 0$/m);

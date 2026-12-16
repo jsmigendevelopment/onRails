@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { ciLocal } from "./ci-local.mjs";
 import { NEW_SUFFIX, OLD_PROJECT_MANIFEST, PROJECT_MANIFEST, loadKit } from "./kit.mjs";
 import { toNative } from "./files.mjs";
-import { FULL_OVERRIDE_KIT, fullOnOldKit, olderThan } from "./full-kit.mjs";
+import { FULL_OVERRIDE_KIT, ROW_FIX, fullOnOldKit, fullWithoutRow, olderThan } from "./full-kit.mjs";
 import { CI_FIX, ciMode, workflowFiles } from "./preflight-ci.mjs";
 import { confirm } from "./prompt.mjs";
 import { apply, oldKitNewFiles, plan, projectManifestName, readProjectManifest, report } from "./sync.mjs";
@@ -24,6 +24,8 @@ export async function update(dir = ".", { dryRun = false, removeWorkflows = fals
   if (oldFull) {
     log(`${oldFull}. ${olderThan(kit.version, FULL_OVERRIDE_KIT) ? `This CLI has v${kit.version}. Run: npx onrails@latest update` : `This update brings v${kit.version}.`}`);
   }
+  const noRow = fullWithoutRow(projectDir);
+  if (noRow) log(`${noRow}. Fix: ${ROW_FIX}.`);
   const oldName = projectManifestName(projectDir) === OLD_PROJECT_MANIFEST;
   if (dryRun) {
     report(actions, log);

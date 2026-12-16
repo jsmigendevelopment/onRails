@@ -1,0 +1,5 @@
+{"v":1,"issue":1928,"command":"node --test cli/test/evidence-comments.test.mjs","exit_code":0,"seconds":0.093,"sha":"30b8afa2700533bc884222b340a7eb8c0eb842e3","artifacts":{},"at":"2026-12-12T03:53:13.402Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1928,"command":"node --test cli/test/exfil-comments.test.mjs","exit_code":0,"seconds":0.091,"sha":"30b8afa2700533bc884222b340a7eb8c0eb842e3","artifacts":{},"at":"2026-12-12T03:53:13.568Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1928,"command":"node --test cli/test/evidence.test.mjs","exit_code":0,"seconds":12.449,"sha":"30b8afa2700533bc884222b340a7eb8c0eb842e3","artifacts":{},"at":"2026-12-12T03:53:26.091Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1928,"command":"node --test cli/test/exfil.test.mjs","exit_code":0,"seconds":23.308,"sha":"30b8afa2700533bc884222b340a7eb8c0eb842e3","artifacts":{},"at":"2026-12-12T03:53:49.484Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":1928,"command":"node scripts/related-tests.mjs --base origin/main --run","exit_code":1,"seconds":380.2,"sha":"30b8afa2700533bc884222b340a7eb8c0eb842e3","artifacts":{},"at":"2026-12-12T04:00:19.546Z","tool":"evidence.mjs 1"}

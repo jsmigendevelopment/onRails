@@ -1,7 +1,7 @@
 // init [dir]: install the kit into a project for the first time.
-import { appendFileSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { NEW_SUFFIX, loadKit } from "./kit.mjs";
+import { NEW_SUFFIX, PROJECT_MANIFEST, loadKit } from "./kit.mjs";
 import { copyProfileIfMissing } from "./profile.mjs";
 import { apply, plan, readProjectManifest, report } from "./sync.mjs";
 import { realSystem } from "./system.mjs";
@@ -17,16 +17,49 @@ export function init(dir = ".", { kitDir, home, entry, log = console.log } = {})
   }
   mkdirSync(projectDir, { recursive: true });
   const actions = plan(projectDir, kit);
+  const stacks = detectStacks(projectDir);
   log(`Installing the onRails kit v${kit.version} into ${projectDir}`);
-  report(actions, log, ["merge", "offer"]);
-  if (!ensureTrustIgnore(projectDir)) {
+  const ignoreFile = join(projectDir, TRUST_IGNORE);
+  const hadIgnore = existsSync(ignoreFile);
+  const ignored = ensureTrustIgnore(projectDir);
+  // The install record and a new trust ignore file are written outside the plan, but they are files init added.
+  const extra = [PROJECT_MANIFEST, ...(!hadIgnore && existsSync(ignoreFile) ? [TRUST_IGNORE] : [])];
+  report([...actions, ...extra.map((path) => ({ type: "add", path, target: path }))], log, ["merge", "offer"]);
+  if (!ignored) {
     log("  Warning: .onrails/trust.local.json is not protected by a Git ignore rule. Add an effective rule before creating the approval file.");
   }
   apply(projectDir, kit, actions);
   if (copyProfileIfMissing(projectDir, { home })) log("  copied your profile to docs/profile.toml");
   log("");
-  log(nextSteps(actions, entry).join("\n"));
+  log([...stackLines(stacks, kit), "", ...nextSteps(actions, entry)].join("\n"));
   return 0;
+}
+
+const TRUST_IGNORE = ".onrails/.gitignore";
+
+// The file at the project root that marks each stack. A pack fits a stack when it ships that file.
+const STACKS = [
+  { file: "package.json", name: "JavaScript or TypeScript" },
+  { file: "pyproject.toml", name: "Python" },
+  { file: "go.mod", name: "Go" },
+  { file: "Cargo.toml", name: "Rust" },
+];
+
+function detectStacks(projectDir) {
+  return STACKS.filter((s) => lstatSync(join(projectDir, s.file), { throwIfNoEntry: false })?.isFile());
+}
+
+// Init never applies a stack pack, so the summary says what it found and what fits, never "applied".
+function stackLines(stacks, kit) {
+  if (!stacks.length) return [`Stack: none found (looked for ${STACKS.map((s) => s.file).join(", ")}).`];
+  const lines = [`Stack: ${stacks.map((s) => `${s.name} (${s.file})`).join(", ")}.`];
+  for (const stack of stacks) {
+    const packs = Object.keys(kit.packs ?? {}).filter((name) => stack.file in kit.packs[name].files).sort();
+    lines.push(packs.length
+      ? `  Stack packs that fit ${stack.name}: ${packs.join(", ")}. None was applied: /join picks one.`
+      : `  No onRails stack pack exists for ${stack.name}, so none was applied.`);
+  }
+  return lines;
 }
 
 function ensureTrustIgnore(projectDir) {
@@ -74,11 +107,16 @@ function nextSteps(actions, entry) {
   if (has(".codex/config.toml")) lines.push("Your .codex/config.toml was kept. Compare it with .codex/config.onrails.toml.");
   if (actions.some((a) => a.type === "offer")) lines.push(`Files you already had were kept. Compare each with its ${NEW_SUFFIX} copy, then delete the ${NEW_SUFFIX}.`);
   if (lines.length) lines.push("");
+  lines.push("Still unset (init only installs the kit):");
+  lines.push("  - the product interview (the grill)");
+  lines.push("  - the check contract: check, lint, typecheck, test, test:e2e and build");
+  lines.push("  - the stack pack");
+  lines.push("  - the risk dial and the automation level");
+  lines.push("");
   lines.push("Next:");
-  lines.push("  1. Open Claude Code or Codex in this folder.");
-  if (entry === "join") lines.push("  2. This folder already has files, so type /join (Codex: $join).");
-  else if (entry === "idea") lines.push("  2. A new app, so type /idea (Codex: $idea).");
-  else lines.push("  2. New app: type /idea (Codex: $idea). Existing repo: type /join (Codex: $join).");
-  lines.push("  3. In Codex, mark the project as trusted when asked, so .codex/ loads.");
+  lines.push("  1. Open Claude Code or Codex in this folder. In Codex, mark the project as trusted when asked, so .codex/ loads.");
+  if (entry === "join") lines.push("  2. This folder already has files, so type /join (Codex: $join). It sets up everything above.");
+  else if (entry === "idea") lines.push("  2. A new app, so type /idea (Codex: $idea). It sets up everything above.");
+  else lines.push("  2. New app: type /idea (Codex: $idea). Existing repo: type /join (Codex: $join). Either sets up everything above.");
   return lines;
 }

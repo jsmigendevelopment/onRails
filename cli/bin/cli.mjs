@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { accountsList } from "../src/accounts.mjs";
 import { addPack, listAddons, listPacks } from "../src/add.mjs";
 import { ciLocal } from "../src/ci-local.mjs";
-import { configGet } from "../src/config.mjs";
+import { configGet, configShow } from "../src/config.mjs";
 import { doctor } from "../src/doctor.mjs";
 import { doctorFix } from "../src/fix.mjs";
 import { initGlobal } from "../src/global.mjs";
@@ -26,6 +26,7 @@ import { entryCommand, offerStart } from "../src/start.mjs";
 import { realSystem } from "../src/system.mjs";
 import { update } from "../src/update.mjs";
 import { updateAll } from "../src/update-all.mjs";
+import { versions } from "../src/versions.mjs";
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
@@ -72,6 +73,8 @@ Usage:
                                           (docs/profile.toml), personal (~/.onrails/profile.toml) or
                                           kit default (the profile template). Prints nothing for a
                                           key that looks like a token, key or secret
+  npx onrails config show --resolved [dir]
+                                          print every setting, its value and its layer
   npx onrails add <pack> [dir] [--force]  copy a stack pack into the project
   npx onrails add --list                  list the stack packs
   npx onrails add <pack> --list-addons    list a pack's optional add-ons
@@ -82,7 +85,8 @@ Usage:
                                           print the README signature from the profile's
                                           [me.signature], or put it at the end of <file>
   npx onrails profile init [--yes]        make ~/.onrails/profile.toml
-  npx onrails profile show                print your profile
+  npx onrails profile show [--file]       print every setting here, like config show --resolved;
+                                          --file prints your profile file as it is
   npx onrails profile copy [dir]          copy it into <dir>/docs/profile.toml
   npx onrails research-library init <dir> copy the template research library into <dir>
                                           (then make it a private repo; see the research skill)
@@ -100,6 +104,11 @@ Usage:
   npx onrails runs --pr <n> [--brief] | --issue <n> | --day <yyyy-mm-dd> [dir]
                                           print which model did which job, oldest first: model, effort
                                           and time for each run. --brief prints one line for /back
+  npx onrails versions --min <x.y.z> [--repos owner/a,owner/b]
+                                          print each repo's kit version from the .onrails.json on its
+                                          default branch (over gh api) and say ok, behind or unknown.
+                                          Without --repos, reads [family] repos in ~/.onrails/config.toml.
+                                          Exit 1 when any repo is behind or unknown
   npx onrails --version | --help
 
 Your own files are never overwritten: the kit's copy goes next to yours as <file>.onrails-new.
@@ -118,6 +127,8 @@ async function main(argv) {
   if (argv[0] === "insights" && !argv.includes("--help") && !argv.includes("-h")) return (argv.includes("--week") ? weekly : insights)(argv.slice(1));
   // runs reads its own flags (#129). It only reads the records.
   if (argv[0] === "runs" && !argv.includes("--help") && !argv.includes("-h")) return runs(argv.slice(1));
+  // versions reads its own flags (--min and --repos take values) and only reads GitHub (#1786).
+  if (argv[0] === "versions" && !argv.includes("--help") && !argv.includes("-h")) return versions(argv.slice(1));
   // ps reads its own flags (--stop takes a value), and asks on the terminal before it stops a PID it didn't record.
   if (argv[0] === "ps" && !argv.includes("--help") && !argv.includes("-h")) {
     const ask = terminalAsk();
@@ -126,7 +137,7 @@ async function main(argv) {
   const flags = new Set(argv.filter((a) => a.startsWith("-")));
   const [command, ...args] = argv.filter((a) => !a.startsWith("-"));
   const known = new Set(["--dry-run", "--force", "--list", "--list-addons", "--fix", "--yes", "-y", "--help", "-h", "--version", "-v",
-    "--start", "--no-start", "--global", "--all", "--remove-workflows"]);
+    "--start", "--no-start", "--global", "--all", "--remove-workflows", "--resolved", "--file"]);
   const unknown = [...flags].filter((f) => !known.has(f));
   if (unknown.length) return fail(`Unknown option: ${unknown.join(" ")}`);
   if (flags.has("--remove-workflows") && !(command === "update" || command === "ci" && args[0] === "local")) return fail("--remove-workflows is only for ci local and update.");
@@ -153,7 +164,8 @@ async function run(command, args, flags, { ask, yes }) {
     case "accounts": return accountsList(args[0]);
     case "map": return mapRepo(args[0]);
     case "config":
-      if (args[0] !== "get") return fail(`Unknown config command: ${args[0] ?? ""} (use get)`);
+      if (args[0] === "show") return flags.has("--resolved") ? configShow(args[1]) : fail("Use: npx onrails config show --resolved [dir]");
+      if (args[0] !== "get") return fail(`Unknown config command: ${args[0] ?? ""} (use get or show --resolved)`);
       return args[1] === undefined ? fail("Name a setting, e.g.: npx onrails config get defaults.risk_dial") : configGet(args[1], args[2]);
     case "init":
       if (flags.has("--global")) return initGlobal();
@@ -168,7 +180,7 @@ async function run(command, args, flags, { ask, yes }) {
     case "doctor":
       if (!flags.has("--fix")) return doctor(args[0]);
       return doctorFix(args[0], { ask, yes, dryRun: flags.has("--dry-run") });
-    case "profile": return profile(args, { ask, yes });
+    case "profile": return profile(args, { ask, yes, file: flags.has("--file") });
     case "add":
       if (flags.has("--list")) return listPacks();
       if (flags.has("--list-addons")) {
@@ -184,9 +196,9 @@ async function run(command, args, flags, { ask, yes }) {
   }
 }
 
-function profile([sub, dir], { ask, yes }) {
+function profile([sub, dir], { ask, yes, file }) {
   if (sub === "init") return profileInit({ ask, yes });
-  if (sub === "show") return profileShow();
+  if (sub === "show") return file ? profileShow() : configShow(".");
   if (sub === "copy") return profileCopy(dir, { ask, yes });
   return fail(`Unknown profile command: ${sub ?? ""} (use init, show or copy)`);
 }

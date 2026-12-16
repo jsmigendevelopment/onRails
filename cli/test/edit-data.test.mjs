@@ -4,11 +4,11 @@
 // withholding anything an outside account edited. Logins are made up.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { fake, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 
 const scripts = (name) => fileURLToPath(new URL(`../../.agents/skills/ask/scripts/${name}`, import.meta.url));
 const OWNER = { login: "acme-owner", is_bot: false };
@@ -43,8 +43,7 @@ function setup() {
   const dir = tmp("edit-data-");
   for (const d of ["bin", "empty", "home", "work"]) mkdirSync(join(dir, d));
   const bodies = new Map(saved().flatMap((r) => [r, ...r.comments]).filter((r) => r.id).map((r) => [r.id, r.body]));
-  const gh = join(dir, "bin", "gh");
-  writeFileSync(gh, `#!/usr/bin/env node
+  fake(join(dir, "bin"), "gh", `#!/usr/bin/env node
 const argv = process.argv.slice(2);
 const at = argv.indexOf("--hostname");
 if (at >= 0) argv.splice(at, 2);
@@ -57,7 +56,6 @@ const bodies = new Map(${JSON.stringify([...bodies])});
 const nodes = variables.ids.filter((id) => graph[id]).map((id) => ({ id, body: bodies.get(id), ...graph[id] }));
 console.log(JSON.stringify({ data: { nodes } }));
 `);
-  chmodSync(gh, 0o755);
   return dir;
 }
 

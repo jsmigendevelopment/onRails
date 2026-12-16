@@ -9,6 +9,7 @@ import { openerLines, readyLines } from "../../.agents/skills/writing-for-people
 import { invisible } from "../../.agents/skills/writing-for-people/scripts/prose-rules.mjs";
 import { POST, outline } from "./check-outline-helpers.mjs";
 import { tmp } from "./helpers.mjs";
+import { repsFor } from "./timing-reps.mjs";
 
 const changed = {
   "a Cyrillic look-alike letter": POST.replace("Plain", "Pl\u0430in"),
@@ -144,13 +145,12 @@ const time = ([text, post], reps) => {
   return (performance.now() - started) / reps;
 };
 for (const name of Object.keys(small)) {
-  test(`AC-1114-5 timing: WHEN the input is ${name} THEN 1.6 MB takes at most 8 times as long as 400 KB, and under 10 seconds`, () => {
+  test(`AC-1114-5 timing: WHEN the input is ${name} THEN 1.6 MB takes at most 8 times as long as 400 KB, and under 10 seconds`, async () => {
     // As in check-notes-attack.test.mjs: four times the input takes about 4 times as long on a linear path and 16 on a
     // quadratic one. Each sample repeats the check until the 400 KB one lasts about 150 ms, so both sizes span many of
     // the scheduler's time slices; the best of at least three samples of each, taken in turn, and up to nine while the
     // ratio is over.
-    const one = Math.min(time(small[name], 1), time(small[name], 1), time(small[name], 1));
-    const reps = Math.max(1, Math.ceil(150 / one));
+    const reps = await repsFor((n) => time(small[name], n), 150);
     let base = Infinity, grown = Infinity;
     for (let i = 0; i < 9 && (i < 3 || (grown / base > 8 && grown < 10_000)); i++) {
       base = Math.min(base, time(small[name], reps));
@@ -160,6 +160,24 @@ for (const name of Object.keys(small)) {
     assert.ok(grown < 10_000, `1.6 MB ${Math.round(grown)} ms`);
   });
 }
+
+// The time of openerLines alone, as the mean of `reps` checks in a row.
+const timeOpener = ([text, post], reps) => {
+  const started = performance.now();
+  for (let i = 0; i < reps; i++) openerLines(text, post);
+  return (performance.now() - started) / reps;
+};
+test("AC-1770-2 timing: WHEN openerLines alone runs on a long opener with one change THEN 1.6 MB takes at most 5 times as long as 400 KB", async () => {
+  // #1770: the AC-1114-5 sampling, on the opener check only, so the "differs" path has no ready time to hide behind.
+  const name = "a long opener with one change";
+  const reps = await repsFor((n) => timeOpener(small[name], n), 150);
+  let base = Infinity, grown = Infinity;
+  for (let i = 0; i < 9 && (i < 3 || grown / base > 5); i++) {
+    base = Math.min(base, timeOpener(small[name], reps));
+    grown = Math.min(grown, timeOpener(large[name], reps));
+  }
+  assert.ok(grown / base <= 5, `400 KB ${base.toFixed(1)} ms, 1.6 MB ${grown.toFixed(1)} ms, ${reps} a sample`);
+});
 
 test("#1114 pitfall: WHEN the outline scripts, templates and tests are read THEN they hold no hidden character", () => {
   const skill = "../../.agents/skills/writing-for-people/";

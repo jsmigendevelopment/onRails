@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-12-11T20:43:31.478Z",
+  "issue": 1892,
+  "pr": 1899,
+  "sha": "4208ff4c4a5cdd00d1874f3ff44c184042c84697",
+  "job": "build",
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "outcome": "finished",
+  "model_from": "the brief keeps model identifiers out of the record"
+}

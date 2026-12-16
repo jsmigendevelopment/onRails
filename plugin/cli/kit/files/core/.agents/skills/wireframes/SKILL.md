@@ -1,6 +1,6 @@
 ---
 name: wireframes
-description: Use when the screens need drawing or changing before they're built ("show me the screens", "wireframe it", "mock it up", "change this screen", the grill's main-flow topic in /idea, new screens in /join or a big feature) - draws in two stages, a grey-box layout of every main-flow screen and then the full design with theme tokens, states and motion, shows each screen as it's done, keeps sketches in docs/design.md and one clickable prototype in light and dark, and records the approval.
+description: Use when screens need drawing or changing before they're built ("show me the screens", "wireframe it", "mock it up", "change this screen").
 ---
 
 # Wireframes: the person sees every screen before anything is planned

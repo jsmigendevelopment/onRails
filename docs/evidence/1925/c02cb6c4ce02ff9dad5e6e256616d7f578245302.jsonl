@@ -1,0 +1,1 @@
+{"v":1,"issue":1925,"command":"node --test cli/test/exfil-comments.test.mjs","exit_code":0,"seconds":0.095,"sha":"c02cb6c4ce02ff9dad5e6e256616d7f578245302","artifacts":{},"at":"2026-12-12T02:31:09.746Z","tool":"evidence.mjs 1"}

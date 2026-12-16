@@ -69,6 +69,13 @@ if (existsSync(procs)) {
   if (r.stdout?.trim()) process.stdout.write(`\n${r.stdout.trim()}\n`);
 }
 
+// The kit's commit-msg and pre-push hooks (#1796), written into this clone once; it prints only what it changed.
+const gitHooks = join(root, ".agents/skills/coordinate/scripts/git-hooks.mjs");
+if (existsSync(gitHooks)) {
+  const r = spawnSync(process.execPath, [gitHooks, "install"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 });
+  if (r.stdout?.trim()) process.stdout.write(`\n${r.stdout.trim()}\n`);
+}
+
 // Opt-in work log (writes only if the profile turns it on; never inside the repo).
 const worklog = join(root, ".agents/skills/afk/scripts/worklog.mjs");
 if (existsSync(worklog)) spawnSync(process.execPath, [worklog, "log", "session-start"], { cwd: root, stdio: "ignore", timeout: 3000 });

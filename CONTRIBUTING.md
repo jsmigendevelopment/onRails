@@ -52,7 +52,7 @@ cd cli && npm run bundle && npm test
 
 The CLI tests need Node 22.12 or later. To run one test file, from `cli/`: `node --require ./test/safe-path-preload.mjs --test test/<file>`. The `--require` gives it the same safe `PATH` as `npm test`, so it never runs your real `claude` or `codex`.
 
-If you changed a script, run `node --check <file>` and its `--dry-run`. If you changed a pack, run its `pnpm check` and `pnpm test:e2e` on a clean install. Install a pack's dependencies in a copy outside the repo, never in `stacks/` of this clone: its `preinstall` guard stops a plain `pnpm install` there, so lefthook can't write a git hook into this repo's `.git`. `--ignore-scripts` also works.
+If you changed a script, run `node --check <file>` and its `--dry-run`. If you changed a pack, run its `pnpm check` and `pnpm test:e2e` on a clean install. Then run `npm test` in `cli/` with `ONRAILS_PRETTIER_INSTALL=1` (needs the network), or with `ONRAILS_PRETTIER_DIR` set to the folder of the pack's pinned Prettier package (the one with its `package.json`). Without one of them the AC-421-2 tests skip, and a pack file Prettier would change still passes. Install a pack's dependencies in a copy outside the repo, never in `stacks/` of this clone: its `preinstall` guard stops a plain `pnpm install` there, so lefthook can't write a git hook into this repo's `.git`. `--ignore-scripts` also works.
 
 Never weaken a test to make it pass. If a test looks wrong, say why in the pull request.
 
@@ -78,7 +78,7 @@ Writing or editing a skill or `AGENTS.md`? Follow the [`writing-for-agents`](.ag
 
 - One change per pull request. Say what changed and how you checked it.
 - Fill in the pull request template.
-- Add a line to `CHANGELOG.md` under **Unreleased**.
+- Add a changelog fragment, `changelog.d/<issue>.<type>.md`, and leave `CHANGELOG.md` alone. `changelog.d/README.md` has the format. A docs-only change, or one labelled `no-changelog`, needs none.
 
 By contributing, you agree your work is released under the [MIT licence](LICENSE). Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md).
 

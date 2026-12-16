@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { GUARD_WORKFLOW, changedPaths, decide, deletedTests, level, submodules, verdictOf, verifyMerge, verifyRuns } from "../../.agents/skills/coordinate/scripts/agent-files.mjs";
 import { LOCAL_CHECK, localChecks, requiredChecks } from "../../.agents/skills/name/scripts/required-checks.mjs";
 import { fakeGh, safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { PERSON_ROW, guardCheckout, onMain } from "./full-row-fakes.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/agent-files.mjs", import.meta.url));
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
@@ -23,7 +24,10 @@ const say = (body, login = "owner", at = "2026-11-24T10:00:00Z") => ({ body, use
 const PASS = (sha = HEAD, login, at) => say(`Weakening review: pass @ ${sha}`, login, at);
 const FAIL = (sha = HEAD, login, at) => say(`Weakening review: fail @ ${sha}`, login, at);
 const RULES = ["AGENTS.md", ".github/workflows/ci.yml", "src/app.ts"];
-const full = (comments, more = {}) => decide({ changed: RULES, stack: FULL, comments, head: HEAD, trusted: WRITERS, ...more });
+// Full needs the person's row on main too (#1607): these Full cases have it.
+const ROW = { ok: true, id: "1" };
+const DECISIONS = JSON.stringify({ "docs/decisions.md": PERSON_ROW });
+const full = (comments, more = {}) => decide({ changed: RULES, stack: FULL, personRow: ROW, comments, head: HEAD, trusted: WRITERS, ...more });
 
 test("the level comes from the Level line, and is recommended when it's missing", () => {
   assert.equal(level(FULL), "full");
@@ -146,7 +150,7 @@ test("AC-162-3: WHEN it changes any one budget or check script THEN decide fails
 
 test("AC-162-4: WHEN the level is Full and one of those files changes THEN a writer's pass at the head passes and a writer's fail at the head fails", () => {
   for (const path of [".mcp.json", ...LINT_AND_TYPES, ...BUDGETS]) {
-    const go = (comments) => decide({ changed: [path], stack: FULL, comments, head: HEAD, trusted: WRITERS });
+    const go = (comments) => decide({ changed: [path], stack: FULL, personRow: ROW, comments, head: HEAD, trusted: WRITERS });
     assert.equal(go([]).pass, false, `${path}: no review`);
     assert.equal(go([PASS()]).pass, true, `${path}: a pass`);
     assert.equal(go([FAIL()]).pass, false, `${path}: a fail`);
@@ -205,11 +209,12 @@ test("#162: --pr: a check file renamed away and a deleted check file both count"
     mkdirSync(join(dir, "docs"), { recursive: true });
     writeFileSync(join(dir, "docs", "stack.md"), stack);
     const p = "repos/acme/app";
+    const guard = guardCheckout(); // main's commit with the person's row (#1607)
     // gh lives outside the folder it runs in: a gh there never starts (#274).
     const fake = fakeGh(tmp("onrails-gh-"), { [p]: { owner: { login: "owner" } }, [`${p}/pulls/7`]: { head: { sha: HEAD }, changed_files: 2 }, [`${p}/pulls/7/files`]: files,
-      [`${p}/issues/7/comments`]: comments, [`${p}/issues/7/labels`]: [], [`${p}/collaborators/owner/permission`]: { permission: "admin" } },
+      [`${p}/issues/7/comments`]: comments, [`${p}/issues/7/labels`]: [], [`${p}/collaborators/owner/permission`]: { permission: "admin" }, ...onMain(p, guard.sha) },
     { REPO: "acme/app", HEAD_SHA: HEAD });
-    return spawnSync(process.execPath, [SCRIPT, "--pr", "7"], { cwd: dir, encoding: "utf8", env: fake.env });
+    return spawnSync(process.execPath, [guard.script, "--pr", "7"], { cwd: dir, encoding: "utf8", env: fake.env });
   };
   const r = go(RECOMMENDED, []);
   assert.equal(r.status, 1, r.stdout);
@@ -284,7 +289,7 @@ test("#103 AC-1: the script: exit 0 on a Full pass, exit 1 on a renamed rule fil
   const dir = tmp("onrails-agent-files-");
   const file = (name, text) => (writeFileSync(join(dir, name), text), join(dir, name));
   const files = file("files.json", JSON.stringify([{ filename: "notes.md", previous_filename: "AGENTS.md" }]));
-  const args = (comments) => ["--files", files, "--stack", file("stack.md", FULL), "--comments", file("comments.json", JSON.stringify(comments)),
+  const args = (comments) => ["--files", files, "--stack", file("stack.md", FULL), "--decisions", file("decisions.json", DECISIONS), "--comments", file("comments.json", JSON.stringify(comments)),
     "--head", HEAD, "--trusted", "owner"];
   const run = (a) => spawnSync(process.execPath, [SCRIPT, ...a], { encoding: "utf8", env: safeEnv() });
   assert.equal(run(args([PASS()])).status, 0);
@@ -352,7 +357,7 @@ test("#103 AC-2: verify-run: a fail posted after the green run blocks the merge"
 test("the script: verify-run exits 0 on a real green run that still passes, 1 on a second workflow or a later fail", () => {
   const dir = tmp("onrails-verify-run-");
   const file = (name, data) => (writeFileSync(join(dir, name), typeof data === "string" ? data : JSON.stringify(data)), join(dir, name));
-  const live = (comments) => ["--files", file("files.json", [{ filename: "AGENTS.md" }]), "--stack", file("stack.md", FULL),
+  const live = (comments) => ["--files", file("files.json", [{ filename: "AGENTS.md" }]), "--stack", file("stack.md", FULL), "--decisions", file("decisions.json", DECISIONS),
     "--comments", file("comments.json", comments), "--head", HEAD, "--trusted", "owner"];
   const go = (runs, comments) => spawnSync(process.execPath, [SCRIPT, "verify-run", "--runs", file("runs.json", runs), ...live(comments)], { encoding: "utf8", env: safeEnv() }).status;
   assert.equal(go([run(1)], [PASS()]), 0);
@@ -430,8 +435,8 @@ test("AC-164-5: WHEN a removed file is a near miss THEN decide passes", () => {
 
 test("AC-164-6: WHEN the level is Full and a test is deleted THEN a writer's pass at the head passes and a writer's fail fails", () => {
   const files = [gone("src/a.test.ts")];
-  assert.equal(withFiles(files, { stack: FULL, comments: [PASS()] }).pass, true);
-  assert.equal(withFiles(files, { stack: FULL, comments: [FAIL()] }).pass, false);
+  assert.equal(withFiles(files, { stack: FULL, personRow: ROW, comments: [PASS()] }).pass, true);
+  assert.equal(withFiles(files, { stack: FULL, personRow: ROW, comments: [FAIL()] }).pass, false);
 });
 
 // #532: a Go app's lint, task runner and generator config are check code, and its _test.go files and testdata are tests.
@@ -473,7 +478,7 @@ test("AC-532-1: WHEN only near misses change THEN a Go app's other files pass", 
 
 test("AC-532-1: WHEN the level is Full and a Go check config changes THEN a writer's pass at the head passes and a writer's fail fails", () => {
   for (const path of GO_CHECK_FILES) {
-    const go = (comments) => decide({ changed: [path], stack: FULL, comments, head: HEAD, trusted: WRITERS });
+    const go = (comments) => decide({ changed: [path], stack: FULL, personRow: ROW, comments, head: HEAD, trusted: WRITERS });
     assert.equal(go([]).pass, false, `${path}: no review`);
     assert.equal(go([PASS()]).pass, true, `${path}: a pass`);
     assert.equal(go([FAIL()]).pass, false, `${path}: a fail`);
@@ -561,7 +566,7 @@ test("AC-570-1: WHEN only near misses change THEN go.mod, go.sum, go.work.sum an
 
 test("AC-570-1: WHEN the level is Full and a *.mk file or go.work changes THEN a writer's pass at the head passes and a writer's fail fails", () => {
   for (const path of INCLUDE_AND_WORKSPACE_FILES) {
-    const guard = (comments) => decide({ changed: [path], stack: FULL, comments, head: HEAD, trusted: WRITERS });
+    const guard = (comments) => decide({ changed: [path], stack: FULL, personRow: ROW, comments, head: HEAD, trusted: WRITERS });
     assert.equal(guard([]).pass, false, `${path}: no review`);
     assert.equal(guard([PASS()]).pass, true, `${path}: a pass`);
     assert.equal(guard([FAIL()]).pass, false, `${path}: a fail`);

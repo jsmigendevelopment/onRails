@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "note",
+  "at": "2026-12-10T04:02:55.487Z",
+  "issue": null,
+  "pr": null,
+  "sha": null,
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "kind_of": "went-wrong",
+  "belongs": "kit",
+  "text": "Timing tests failed gates under load and on a 4 ms clock tick; main went red and no PR merged after 02:54 UTC 12-09 (#1727)",
+  "links": [
+    "docs/retros/2026-12-10-run-since-12-01.md"
+  ]
+}

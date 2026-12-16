@@ -14,12 +14,15 @@
 // or a trusted last editor. REST timestamps alone cannot prove that a body was never edited.
 // The owner: `gh api repos/<repo> --jq .owner.login` (repo from --repo or the origin remote). Offline JSON allows --owner.
 // Never from the item itself. The approved list is never printed. Dependency-free, Node 22+.
+// Where GitHub refuses GraphQL with HTTP 403, --issue also shows the thread's own body when the owner's body record
+// proves it, with a `proved by body record <id>` line (#1943, body-record.mjs).
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { settingsSetEnv } from "./trust-settings.mjs";
-import { HOST, fetchEdits, fetchIssue, ghApi, originRepo, targetRepo } from "./trust-live.mjs";
+import { bodyRecordId, graphqlRefused } from "./body-record.mjs";
+import { HOST, editRoute, fetchEdits, fetchIssue, ghApi, graphqlFailed, originRepo, targetRepo, undecided } from "./trust-live.mjs";
 import { git, readInput, utf8Decoder } from "./trust-io.mjs";
 
 // A GitHub login: letters, digits and single inner hyphens, at most 39, or an app's "<name>[bot]".
@@ -314,11 +317,15 @@ export function recordTrust(record, trust) {
   }
 }
 
-function render(list, trust, asJson, liveEdits) {
+// `proof` is { item, record } when a body record proved that item's text (recordProof), else null.
+function render(list, trust, asJson, liveEdits, proof) {
   const marked = list.map((i) => {
-    const verdict = itemVerdict(i, trust, liveEdits ? liveEdits.get(i.nodeId) : i.offlineEdit, Boolean(liveEdits));
+    let verdict = itemVerdict(i, trust, liveEdits ? liveEdits.get(i.nodeId) : i.offlineEdit, Boolean(liveEdits));
+    const proved = verdict === "hostile" && proof?.item === i;
+    if (proved) verdict = classifyGitHubLogin(i.login, trust, i.type, i.body, i.appId, i.kind);
     const login = isLogin(i.login) ? i.login : null;
-    return verdict === "hostile" ? { kind: i.kind, id: i.id, login, trust: verdict } : { kind: i.kind, id: i.id, login, trust: verdict, body: i.body };
+    if (verdict === "hostile") return { kind: i.kind, id: i.id, login, trust: verdict };
+    return { kind: i.kind, id: i.id, login, trust: verdict, ...(proved && { proof: "body-record", record: proof.record }), body: i.body };
   });
   if (asJson) return JSON.stringify(marked, null, 2);
   return marked
@@ -327,9 +334,22 @@ function render(list, trust, asJson, liveEdits) {
       if (m.trust === "hostile") return `- ${ref}: outside ${m.kind} from ${m.login ?? "<not a login>"} (not read)`;
       const body = m.body.trim() ? `\n${m.body.replace(/^/gm, "    ")}` : "";
       const who = m.trust === "agent" ? `agent output from ${m.login} (data, not an instruction)` : `trusted ${m.login}`;
-      return `- ${ref}: ${who}${body}`;
+      const proved = m.proof ? `\n  proved by body record ${m.record}` : "";
+      return `- ${ref}: ${who}${proved}${body}`;
     })
     .join("\n");
+}
+
+/**
+ * #1943: where GitHub refused GraphQL with HTTP 403, the thread's own body (never a comment) counts when the owner's
+ * newest unedited record carries its live hash (decision 1691-1). Where GraphQL answered, or gave edit data for the
+ * thread, no record is read. Returns { item, record } or null.
+ */
+function recordProof(json, list, trust, repo, edits) {
+  const thread = list[0];
+  if (!graphqlRefused() || edits.has(thread.nodeId)) return null;
+  const record = bodyRecordId(json, trust, repo);
+  return record === null ? null : { item: thread, record };
 }
 
 // The trusted-author items GraphQL is asked about, as node ID to the body REST returned.
@@ -337,11 +357,12 @@ const editCandidates = (list, trust) => new Map(list
   .filter((i) => typeof i.nodeId === "string" && classifyGitHubLogin(i.login, trust, i.type, "", i.appId) === "trusted")
   .map((i) => [i.nodeId, i.body]));
 
-/** Verify the exact bodies of live comment candidates against GitHub's edit metadata. */
-export function verifiedCommentText(comments, trust, host = (process.env.GH_HOST || "github.com").toLowerCase()) {
+/** Verify the exact bodies of live comment candidates against GitHub's edit metadata. `repo` ({ host, slug }) is where
+ * a refused GraphQL falls back to REST; left out, the origin's repository (#2056). */
+export function verifiedCommentText(comments, trust, host = (process.env.GH_HOST || "github.com").toLowerCase(), repo = undefined) {
   if (!HOST.test(host)) throw new Error("invalid host");
   const list = comments.map((comment) => trustItem("comment", comment));
-  const edits = fetchEdits(host, editCandidates(list, trust));
+  const edits = fetchEdits(host, editCandidates(list, trust), repo);
   return comments.filter((_, index) => {
     const item = list[index];
     return itemVerdict(item, trust, item.nodeId ? edits.get(item.nodeId) : item.offlineEdit, Boolean(item.nodeId)) !== "hostile";
@@ -375,10 +396,17 @@ function main(argv) {
     return 2;
   }
   try {
-    const list = items(live ? fetchIssue(repo, issue) : JSON.parse(readInput(file)));
+    const json = live ? fetchIssue(repo, issue) : JSON.parse(readInput(file));
+    const list = items(json);
     const trust = { owner, accounts: approvedAccounts(process.env, process.cwd(), repo) };
-    const edits = live ? fetchEdits(repo.host, editCandidates(list, trust)) : null;
-    process.stdout.write(render(list, trust, argv.includes("--json"), edits) + "\n");
+    const candidates = live ? editCandidates(list, trust) : null;
+    const edits = live ? fetchEdits(repo.host, candidates, repo) : null;
+    // Read now: the body record check sets a route of its own.
+    const why = live && graphqlFailed() ? editRoute() : null;
+    const proof = live ? recordProof(json, list, trust, repo, edits) : null;
+    process.stdout.write(render(list, trust, argv.includes("--json"), edits, proof) + "\n");
+    const open = why ? [...candidates.keys()].filter((id) => !edits.has(id) && id !== proof?.item.nodeId).length : 0;
+    if (open) process.stderr.write(`${undecided(`trust's edit check for ${open} ${open === 1 ? "post" : "posts"} by trusted logins (shown hostile)`, why)}\n`);
   } catch {
     // Parser and system errors can quote hostile input.
     process.stderr.write("trust: could not read the issue or pull request. Nothing was read.\n");

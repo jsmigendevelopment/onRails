@@ -1,6 +1,6 @@
 ---
 name: dependencies
-description: Use when adding, choosing, upgrading or replacing a library, package or self-hosted tool ("add a library for this", "which package should we use", "is this licence ok", "upgrade dependencies") - prefer a popular maintained library over hand-rolled code, check licence, size and maintenance, pin exact versions, swap only for a concrete gain, and keep copyleft and source-available licences out of a product that may go closed-source.
+description: Use when adding, upgrading or replacing a package ("add a library for this", "which package should we use", "is this licence ok", "upgrade dependencies").
 ---
 
 # Dependencies: reuse a good library, check it, pin it

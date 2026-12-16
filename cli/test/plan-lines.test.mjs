@@ -163,3 +163,29 @@ test("#405: WHEN a table or a <!-- sits in a fenced code block THEN the checker 
   assert.deepEqual(checkPlan(fenced).errors, []);
   assert.match(errors(afterProse("````\n<!-- an example comment\n```\nstill code\n````")), /step 7 .*1,500 lines/);
 });
+
+const overTarget = (lines) => checkPlan(withLines(3, lines)).warnings.filter((w) => w.includes("700 target"));
+
+test("AC-1497-3: WHEN a step is estimated over 700 and under 1,000 lines THEN the checker warns, names the step and passes it", () => {
+  for (const [lines, estimate] of [["701 lines", "701"], ["999 lines", "999"], ["about 600-800 lines", "800"]]) {
+    assert.equal(errors(withLines(3, lines)), "", lines);
+    const found = overTarget(lines);
+    assert.equal(found.length, 1, lines);
+    assert.match(found[0], new RegExp(`^step 4 \\(line \\d+\\): the estimate is ${estimate} lines, over the 700 target\\.`), lines);
+  }
+});
+
+test("AC-1497-3: WHEN a step is 700 or less, an exception, or already failing THEN there is no 700 warning", () => {
+  for (const lines of ["700 lines", "600-700 lines", "800 lines · exception: a mechanical rename", "1,000 lines", "about 600-800"]) {
+    assert.deepEqual(overTarget(lines), [], lines);
+  }
+  assert.match(errors(withLines(3, "1,000 lines")), /step 4 .*the line estimate is 1,000 lines, 1,000 or more/);
+});
+
+test("AC-1497-3: WHEN the checker runs as a command on a step over 700 THEN it prints the warning and exits 0", () => {
+  const dir = tmp("onrails-plan-target-");
+  put(dir, "docs/pyramid.md", withLines(1, "about 800 lines"));
+  const r = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^warn: {2}step 2 .*over the 700 target/m);
+});

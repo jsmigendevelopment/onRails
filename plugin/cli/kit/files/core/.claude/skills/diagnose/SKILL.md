@@ -1,6 +1,6 @@
 ---
 name: diagnose
-description: Use when something is broken, failing or slow and the cause isn't known yet ("debug this", "it's broken", "why is X failing", "this test keeps failing", "it's slow", "it got slower") - gets a check that goes red on the bug before any theory, shrinks it, ranks three to five guesses that can be proved wrong, probes one at a time, fixes it with that check as the regression test, and cleans up. Stays inside the issue's fence. A bug in production is a blocker and never touches production without asking.
+description: Use when something is broken, failing or slow and the cause isn't known ("debug this", "it's broken", "this test keeps failing", "it's slow", "it got slower").
 ---
 
 # Diagnose: no theory until it goes red

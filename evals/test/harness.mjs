@@ -22,8 +22,10 @@ after(() => {
   for (const dir of made) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
 });
 
-/** A temp bin folder holding the fake as `claude`, plus its plan. Returns a runner. */
-export function setup(plan, extraEnv = {}) {
+/** A temp bin folder holding the fake as `claude`, plus its plan. Returns a runner. The runs keep the machine's HOME
+ * (AC-1348-1 asserts it) unless `opts.ownHome` is set: then HOME and USERPROFILE are a folder inside `root`, removed
+ * with it, for a plan whose bash steps run a real procs.mjs that would write the real ~/.onrails (#1974). */
+export function setup(plan, extraEnv = {}, opts = {}) {
   const root = mkdtempSync(join(tmpdir(), "evals-test-"));
   made.push(root);
   const bin = join(root, "bin");
@@ -34,9 +36,12 @@ export function setup(plan, extraEnv = {}) {
   const results = join(root, "results");
   const noLogin = join(root, "no-login");
   mkdirSync(noLogin);
+  const home = opts.ownHome ? join(root, "home") : null;
+  if (home) mkdirSync(home);
   const run = (...args) => {
     // An empty config folder, so even a real claude found by mistake has no login and can't spend (#1348).
     const env = { ...process.env, ...extraEnv, PATH: `${bin}${delimiter}${process.env.PATH}`, CLAUDE_CONFIG_DIR: noLogin };
+    if (home) Object.assign(env, { HOME: home, USERPROFILE: home });
     return spawnSync(process.execPath, [RUN, "--results-dir", results, ...args], { encoding: "utf8", env, timeout: 120_000 });
   };
   const resultsFile = () => {
@@ -48,8 +53,8 @@ export function setup(plan, extraEnv = {}) {
 }
 
 /** setup, with its temp folder removed as soon as the test ends, not the file. The tests that loop over many runs use it. */
-export function cleanSetup(t, plan, extraEnv) {
-  const s = setup(plan, extraEnv);
+export function cleanSetup(t, plan, extraEnv, opts) {
+  const s = setup(plan, extraEnv, opts);
   t.after(() => rmSync(s.root, { recursive: true, force: true }));
   return s;
 }

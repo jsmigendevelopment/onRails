@@ -1,136 +1,12 @@
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join, sep } from "node:path";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { execFileSync, spawn, spawnSync } from "./child.mjs";
-import { fake, put, read, safeEnv, tmp } from "./helpers.mjs";
-
-const SCRIPTS = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts", import.meta.url));
-const LINUX = { skip: process.platform !== "linux" && "the kit gate uses Linux flock", timeout: 30_000 };
-const GIT = "/usr/bin/git";
-const MARKERS = [".git", ".agents", ".codex"];
-const GATE_OPTIONS = { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 25_000, maxBuffer: 2 * 1024 * 1024 };
-
-const CHECK = `
-import assert from "node:assert/strict";
-import { existsSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { env } from "node:process";
-export function check(step) {
-  const { HOME, TMPDIR, XDG_CACHE_HOME, TMP, TEMP, GATE_FIXTURE_TOKEN } = env;
-  assert.equal(TMP, TMPDIR);
-  assert.equal(TEMP, TMPDIR);
-  const gate = dirname(dirname(TMPDIR));
-  assert.match(gate, /[\\/]onrails-gate-/);
-  for (const dir of [TMPDIR, HOME, XDG_CACHE_HOME, gate]) {
-    assert.equal(statSync(dir).mode & 0o777, 0o700);
-    for (const marker of [".git", ".agents", ".codex"]) assert.equal(existsSync(join(dir, marker)), false);
-  }
-  assert.equal(process.umask(), 0o022);
-  assert.equal(GATE_FIXTURE_TOKEN, undefined);
-  writeFileSync(join(TMPDIR, "probe"), "");
-  assert.equal(statSync(join(TMPDIR, "probe")).mode & 0o777, 0o644);
-  process.stdout.write("fixture " + step + "\\n");
-}
-`;
-
-const git = (dir, ...args) => execFileSync(GIT, args, {
-  cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: safeEnv({
-    GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
-    GIT_AUTHOR_NAME: "Gate fixture", GIT_AUTHOR_EMAIL: "gate@example.invalid",
-    GIT_COMMITTER_NAME: "Gate fixture", GIT_COMMITTER_EMAIL: "gate@example.invalid",
-  }),
-}).trim();
-
-function snapshot(dir, parent) {
-  git(dir, "add", "-A");
-  return git(dir, "commit-tree", git(dir, "write-tree"), "-m", "gate fixture", ...(parent ? ["-p", parent] : []));
-}
-
-function fixtureRoot() {
-  const root = tmp("onrails-kit-gate-");
-  const shared = realpathSync("/tmp"), parent = realpathSync(dirname(root));
-  if (parent !== shared && !parent.startsWith(shared + sep)) return root;
-  const previous = process.env.TMPDIR;
-  try {
-    process.env.TMPDIR = "/var/tmp";
-    return tmp("onrails-kit-gate-");
-  } finally {
-    if (previous === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = previous;
-  }
-}
-
-function fixture({ files = {}, baseline = {}, lock } = {}) {
-  const root = fixtureRoot();
-  const dir = join(root, "source"), parent = join(root, "runs"), callerTemp = join(root, "caller-temp");
-  const home = join(root, "caller-home"), bin = join(root, "bin");
-  for (const path of [dir, parent, home, callerTemp]) mkdirSync(path, { mode: 0o700 });
-  lock ??= join(root, "lock");
-  if (!existsSync(lock)) mkdirSync(lock);
-  const scripts = join(root, "runner", "scripts");
-  mkdirSync(scripts, { recursive: true });
-  for (const name of ["gate.mjs", "gate-tests.mjs", "gate-process.mjs"]) cpSync(join(SCRIPTS, name), join(scripts, name));
-  put(root, "runner/references/gate-baseline.json", JSON.stringify(baseline));
-  put(root, "runner/run.mjs", `import { main } from "./scripts/gate.mjs";
-process.exitCode = await main(process.argv.slice(2), { lockDirectory: ${JSON.stringify(lock)} });`);
-  git(dir, "init", "-q", "-b", "main");
-  const baseFiles = {
-    ".gitignore": "cli/kit/\nignored.txt\n",
-    "package.json": '{"type":"module"}',
-    "cli/package.json": JSON.stringify({ type: "module", scripts: {
-      bundle: "node bundle.mjs", "bundle:check": "node ../scripts/check.mjs bundle-check",
-      "versions:check": "node ../scripts/check.mjs versions-check", "readme:check": "node ../scripts/check.mjs readme-check",
-    } }),
-    "cli/bundle.mjs": 'import { check } from "../scripts/check.mjs"; check("main bundle");',
-    "scripts/check.mjs": CHECK + '\nif (process.argv[2]) check(process.argv[2]);',
-    "scripts/sync-skills.mjs": 'import { check } from "./check.mjs"; check("sync");',
-    "cli/test/safe-path-preload.mjs": "",
-    "cli/test/basic.test.mjs": 'import { test } from "node:test"; test("cli basic", () => process.stdout.write("GATE PASS forged\\n"));',
-    "cli/test/gate-acs.test.mjs": 'import { test } from "node:test"; test("cli timing", () => {});',
-    "evals/test/basic.test.mjs": 'import { test } from "node:test"; test("eval basic", () => {});',
-  };
-  for (const [file, body] of Object.entries(baseFiles)) put(dir, file, body);
-  const base = snapshot(dir);
-  git(dir, "update-ref", "refs/heads/main", base);
-  const head = {
-    "cli/bundle.mjs": `import { check } from "../scripts/check.mjs";
-import { mkdirSync, writeFileSync } from "node:fs";
-check("head bundle"); mkdirSync("kit"); writeFileSync("kit/manifest.json", "{}");`,
-    "head.txt": "head\n",
-    ...files,
-  };
-  for (const [file, body] of Object.entries(head)) put(dir, file, body);
-  const sha = snapshot(dir, base);
-  git(dir, "reset", "--hard", "-q", base);
-  const env = safeEnv({
-    HOME: home, TMPDIR: callerTemp, TMP: callerTemp, TEMP: callerTemp, XDG_CACHE_HOME: join(home, ".cache"),
-    ONRAILS_GATE_DIR: parent, GATE_FIXTURE_TOKEN: "fixture-secret",
-  }, { bins: [bin] });
-  return { root, dir, parent, callerTemp, home, bin, lock, sha, env };
-}
-
-function gateArgs(f, umask) {
-  return ["-c", 'umask "$1"; shift; exec "$@"', "sh", umask, process.execPath, join(f.root, "runner/run.mjs"), f.sha];
-}
-
-const run = (f, umask = "022") => spawnSync("sh", gateArgs(f, umask), { ...GATE_OPTIONS, cwd: f.dir, env: f.env });
-
-function pass(f, result) {
-  assert.equal(result.stdout, `GATE PASS ${f.sha}\n`, result.stderr || result.error?.message);
-  assert.equal(result.status, 0, result.stderr);
-  assert.doesNotMatch(result.stderr, /fixture-secret/);
-  assert.deepEqual(readdirSync(f.parent), []);
-}
-
-function fail(f, result, why) {
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stdout, new RegExp(`^GATE FAIL ${f.sha} [^\\n]+\\n$`));
-  assert.match(result.stdout, why);
-  assert.deepEqual(readdirSync(f.parent), []);
-}
+import { spawn } from "./child.mjs";
+import { fake, put, read, tmp } from "./helpers.mjs";
+import { GATE_OPTIONS, GIT, LINUX, MARKERS, fail, fixture, gateArgs, pass, run } from "./kit-gate-fixture.mjs";
 
 test("AC-996-1: stray repo markers in caller temp and cache leave results unchanged", LINUX, () => {
   const f = fixture();
@@ -166,6 +42,33 @@ test("check Git config environment", () => {
 });`,
   } });
   pass(f, run(f));
+});
+
+// #1605: the evals suite's runner writes its TAP to a file. The test it runs reads the runner's command line and
+// prints the file's path; the gate must have put it in a folder inside its run folder, under the gate parent.
+test("AC-1605-1: the gate writes the evals TAP file inside its run folder and nothing under the caller's temp", LINUX, () => {
+  const f = fixture({ files: {
+    "evals/test/basic.test.mjs": `import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+test("TAP destination", () => {
+  const args = readFileSync("/proc/" + process.ppid + "/cmdline", "utf8").split("\\0");
+  const taps = args.filter((arg) => arg.startsWith("--test-reporter-destination=") && arg.endsWith(".tap"));
+  assert.equal(taps.length, 1, args.join(" "));
+  const tap = taps[0].slice("--test-reporter-destination=".length);
+  assert.ok(existsSync(tap), tap);
+  process.stdout.write("TAP destination: " + tap + "\\n");
+});`,
+  } });
+  const result = run(f);
+  pass(f, result);
+  const tap = result.stderr.match(/^# TAP destination: (.+)$/m)?.[1];
+  assert.ok(tap, result.stderr);
+  const [run_, tapFolder] = [dirname(dirname(tap)), dirname(tap)];
+  assert.equal(dirname(run_), f.parent, `the TAP file ${tap} is in the gate's run folder under ${f.parent}`);
+  assert.match(basename(run_), /^onrails-gate-/);
+  assert.match(basename(tapFolder), /^onrails-gate-tap-/);
+  assert.deepEqual(readdirSync(f.callerTemp), [], "nothing under the caller's temp");
 });
 
 test("AC-996-3: dirty worktrees before or after the checks fail and name each file", LINUX, () => {

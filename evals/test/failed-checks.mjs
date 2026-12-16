@@ -30,7 +30,13 @@ export function scenarioResult(t, scenario, plan, env = {}) {
   // An empty config folder, so even a real claude found by mistake has no login and can't spend (#1348).
   const noLogin = join(root, "no-login");
   mkdirSync(noLogin);
+  // Its own home, so a bash step's procs.mjs reads and writes a registry and index the run owns, never the machine's
+  // real ~/.onrails: `stop all --yes` would stop every other session's jobs (#1974). Removed with `root`.
+  const home = join(root, "home");
+  mkdirSync(home);
   const runEnv = { ...process.env, ...env, PATH: `${bin}${delimiter}${process.env.PATH}`, CLAUDE_CONFIG_DIR: noLogin };
+  runEnv.HOME = home;
+  runEnv.USERPROFILE = home;
   spawnSync(process.execPath, [RUN, "--results-dir", results, "--scenario", scenario], { encoding: "utf8", env: runEnv, timeout: 120_000 });
   const file = readdirSync(results).find((f) => f.endsWith(".json"));
   return JSON.parse(readFileSync(join(results, file), "utf8")).runs[0].scenarios[0];

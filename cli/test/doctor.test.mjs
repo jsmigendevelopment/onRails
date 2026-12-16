@@ -92,9 +92,9 @@ require("fs").appendFileSync(process.env.FAKE_LOG, ${JSON.stringify(label)} + " 
 console.log("9.9.9");
 `;
 
-// A folder of links to every tool in the system folders except go and gofmt.
+// A folder of links to every tool in the system folders except go and gofmt, and gh: doctor would start it (#1479).
 function systemWithoutGo() {
-  const dir = tmp("onrails-nogo-"), linked = new Set(["go", "gofmt"]);
+  const dir = tmp("onrails-nogo-"), linked = new Set(["go", "gofmt", "gh"]);
   // /bin is /usr/bin on most systems: each name is linked once, even when a link in the folder points nowhere.
   for (const from of ["/usr/bin", "/bin"]) {
     for (const name of readdirSync(from)) {
@@ -274,6 +274,7 @@ test("AC-538-4: doctor never runs a go the project ships, and says where it foun
   assert.equal(none.calls, "");
   assert.match(none.stdout, /✗ go not found \(go found only in a node_modules\/\.bin, not run\)\n/);
   fake(outside, "go", `#!/usr/bin/env node\nrequire("fs").appendFileSync(process.env.FAKE_LOG, "outside-go " + process.argv.slice(2).join(" ") + "\\n");\nconsole.log("go version go1.26.11 linux/amd64");\n`);
+  fake(outside, "gh", "#!/bin/sh\nexit 1\n"); // Ahead of the system folders, so doctor never starts the machine's gh.
   const found = doctorChild(dir, { bins: [projectBin, outside] });
   assert.match(found.calls, /^outside-go version$/m);
   assert.doesNotMatch(found.calls, /planted/);

@@ -115,6 +115,6 @@ test("AC-133-3: WHEN a pull request adds a file under .github/workflows/ THEN ag
     assert.equal(r.pass, false, path);
     assert.match(r.why, new RegExp(path.replaceAll(".", "\\.")));
   }
-  const full = decide({ changed: [".github/workflows/new.yml"], stack: "- **Level:** full\n", labels: ["human-approved"] });
+  const full = decide({ changed: [".github/workflows/new.yml"], stack: "- **Level:** full\n", personRow: { ok: true, id: "1" }, labels: ["human-approved"] });
   assert.equal(full.pass, false, "on Full, only the weakening review passes it");
 });

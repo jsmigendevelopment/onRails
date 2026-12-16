@@ -13,24 +13,34 @@
 // REACH lines above or below one, puts it in the risky lane (#847), and so does a change to allowed-domains.txt
 // (#871), including moving that list. A changed file with no complete patch fails in every lane (#1480). A modified or
 // renamed one passes when Git shows binary contents or an unchanged regular-file blob, and a rename keeps its role in
-// the code scan (#953). With no patch, a removed file is only risky. So is an added 0/0 file Git shows is empty or
+// the code scan (#953). A modified binary media file passes only with its own signature at the head, else it's risky
+// (#1540). With no patch, a removed file is only risky. So is an added 0/0 file Git shows is empty or
 // binary, except binary media, which passes; binary is NUL bytes or a `binary` attribute at the merge base.
 // The allow token in a readable prose patch (.md, .mdx, .txt, .rst: #869) is exempt. A `Lane: risky` line sends the
-// pull request to `pr-security`.
+// pull request to `pr-security`. exfil.mjs (#1481) fails a new secret read the closing issue doesn't allow, and every
+// new read, allowed or not, is a `Lane: risky` too. Where main has changelog.d/README.md, changelog-fragments.mjs's
+// rules apply (#1431): only the release bump edits CHANGELOG.md, and a change adds a fragment. In the kit's own repo,
+// pr-scan.mjs runs the gate's suspicious-code scan on the head's version of each file the pull request leaves (#1867).
 // The pull request comes from the API as data; none of its code runs.
 // Exit 0: every rule holds. 1: a rule is broken, the head moved, or GitHub's file list stops short of the pull
 // request (it lists at most 3000 files) on two reads in a row. 2: a usage or API error, or counts that don't add up
 // on two reads in a row. Never a pass.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { graphqlRefused, recordHint } from "../../ask/scripts/body-record.mjs";
+import { graphqlFailed, undecided } from "../../ask/scripts/trust-live.mjs";
 import { MAX_FILES, changedPaths, gh, pages, prArgs } from "./agent-files.mjs";
+import { FRAGMENT_README, changelogProblems } from "./changelog-fragments.mjs";
+import { exfil } from "./exfil.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
 import { SHA, addedEvidence, localMergeBase,readablePatch, unreadReason } from "./lane-evidence.mjs";
+import { scanProblems } from "./pr-scan.mjs";
 import { generated, markBinaries, measure, sizeProblem } from "./pr-size.mjs";
-import { trustedPullText } from "./pr-size-trust.mjs";
+import { checkoutRoot, git, trustedPullText } from "./pr-size-trust.mjs";
 
 const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/i;
-const BRANCH = /^(?:feat|fix)\/(\d+)-[a-z0-9][a-z0-9-]*$/;
+/** A branch tied to an issue: feat/<n>-name or fix/<n>-name. The pre-push hook (git-hooks.mjs) uses it too. */
+export const BRANCH = /^(?:feat|fix)\/(\d+)-[a-z0-9][a-z0-9-]*$/;
 // Any case: a path a case-insensitive disk folds onto docs/insights/ is checked too, and recordProblem refuses it.
 const INSIGHTS = /^docs\/insights\//i;
 // The allow comment of the suspicious-code scan (#838). It clears its own line and the next, and a decoder beside a
@@ -76,8 +86,8 @@ export function allowTouches(files) {
 }
 
 /** Changes with no complete patch and no evidence that excuses them, as "file: why". `unread` ones fail the gate;
- * `risky` ones, with no patch (a removed file, an added empty one, an added binary that isn't media), go to
- * `pr-security`. */
+ * `risky` ones, with no patch (a removed file, an added empty one, an added binary that isn't media, a media file
+ * changed to one without its signature), go to `pr-security`. */
 function unreadFiles(files, { base, head }) {
   const unread = [];
   const risky = [];
@@ -106,7 +116,8 @@ function unreadFiles(files, { base, head }) {
     from ??= localMergeBase(base, head);
     const crossesProse = status === "renamed" && was && PROSE.test(filename) !== PROSE.test(was);
     const why = unreadReason(file, { from, head, crossesProse });
-    if (why) unread.push(`${filename}: ${why}`);
+    if (why === "risky") risky.push(noPatch);
+    else if (why) unread.push(`${filename}: ${why}`);
   }
   return { unread, risky };
 }
@@ -170,6 +181,17 @@ function insightsProblems(repo, head, files) {
   return problems;
 }
 
+/** True when `rev` in the checkout that holds this script (main's HEAD by default) has committed
+ * changelog.d/README.md: the repo uses fragments. */
+function usesFragments(rev = "HEAD") {
+  try {
+    git(["cat-file", "-e", `${rev}:${FRAGMENT_README}`], { cwd: checkoutRoot() });
+    return true;
+  } catch {
+    return false; // cat-file -e says only yes or no: no README at HEAD is its no.
+  }
+}
+
 /** One entry per path, the first: a file GitHub lists twice counts once, and can't stand in for one it left out. */
 function distinct(files) {
   const seen = new Set();
@@ -228,8 +250,13 @@ export function main(argv) {
   let body;
   let marked;
   let lines;
+  let hint = "";
   try {
-    body = trustedPullText(repo, pull) ? pull.body ?? "" : "";
+    const proved = trustedPullText(repo, pull);
+    body = proved ? pull.body ?? "" : "";
+    // Read now: a later edit check, such as the closing issue's, sets a route of its own. Where GraphQL failed another
+    // way, the line names the route and the fallback (#2056).
+    if (!proved) hint = recordHint(pr) || (graphqlFailed() ? undecided(`pr-rules' description check on #${pr}`) : "");
     marked = markBinaries(repo, head, files);
     lines = measure(marked, generated(changedPaths(files))).total;
   } catch (error) {
@@ -249,14 +276,42 @@ export function main(argv) {
     console.error(`Couldn't read a file #${pr} changes under docs/insights/ at ${head}, so it can't pass. ${error.message}`);
     return 2;
   }
-  for (const problem of problems) console.error(problem);
-  if (problems.length) return 1;
+  let scanned;
+  try {
+    scanned = scanProblems(files, head);
+  } catch (error) {
+    for (const problem of problems) console.error(problem);
+    console.error(`Couldn't run the suspicious-code scan on #${pr}'s files at ${head}, so it can't pass: ${error.message}`);
+    return 2;
+  }
+  problems.push(...scanned.problems);
+  if (usesFragments()) {
+    // A merge base without the README means the pull request predates the switch. One this checkout can't find applies
+    // the rules: never a pass on what can't be read.
+    const from = localMergeBase(base, head);
+    problems.push(...changelogProblems(files, labels, { switched: !from || usesFragments(from) }));
+  }
   const closes = CLOSES.exec(body)?.[1];
-  console.log(`#${pr} @ ${head}: ${closes ? `closes #${closes} from ${branch}` : "needs no issue link"}, ${lines} changed lines.`);
-  const touches = [...allowTouches(marked), ...risky];
+  let secrets;
+  try {
+    secrets = exfil({ repo, files: marked, base, head, closes, gh });
+  } catch (error) {
+    for (const problem of problems) console.error(problem);
+    console.error(`Couldn't check #${pr} for new secret reads, so it can't pass: ${String(error.stderr || error.message).trim()}`);
+    return 2;
+  }
+  problems.push(...secrets.problems);
+  for (const problem of problems) console.error(problem);
+  if (hint) console.error(`The description can't be verified. ${hint}`);
+  if (scanned.skipped) console.error(`The suspicious-code scan didn't run: ${scanned.skipped}. Fetch it into this checkout to see what the gate's scan will say.`);
+  if (secrets.problems.length && graphqlRefused()) console.error("An `Allows:` line in the closing issue counts here only when that issue's body has a body record (#1691).");
+  const failed = problems.length > 0;
+  if (!failed) console.log(`#${pr} @ ${head}: ${closes ? `closes #${closes} from ${branch}` : "needs no issue link"}, ${lines} changed lines.`);
+  for (const line of secrets.allowed) console.log(line);
+  const touches = [...secrets.risky, ...(failed ? [] : [...allowTouches(marked), ...risky])];
   if (touches.length) console.log(`Lane: risky, needs \`pr-security\` (${touches.length}): ${touches.slice(0, 5).join("; ")}${touches.length > 5 ? "; and more" : ""}.`);
-  else if (allowInProse(files)) console.log("Lane: standard (allow token in prose only)");
-  return 0;
+  else if (!failed && allowInProse(files)) console.log("Lane: standard (allow token in prose only)");
+  return failed ? 1 : 0;
 }
 
 /** True when node started this file, also through a symlinked file or folder: import.meta.url is the real path, so

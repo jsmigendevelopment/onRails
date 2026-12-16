@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Check the normal-lane draft before posting the verdict.
 import { readSync } from "node:fs";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { CAP, canonical } from "../../coordinate/scripts/insights-land.mjs";
-import { parseLine } from "../../coordinate/scripts/insights-record.mjs";
+import { MODEL_ID, MODEL_NAME, MODEL_SWITCH, checkoutRootAbove, forbidsModelNamesAt, parseLine } from "../../coordinate/scripts/insights-record.mjs";
 
 const MAX_BYTES = 64 * 1024;
 const CATEGORIES = ["regression", "bypass", "ac-without-test", "weakened-test", "broken-check"];
@@ -165,6 +167,30 @@ function checkReviewFooter(draft, expected) {
   if (!found) throw new Error("a valid generated review footer is required");
 }
 
+/**
+ * Whether docs/profile.toml turns the model switch on (#1935), in the checkout the caller works in (CLAUDE_PROJECT_DIR,
+ * else the current folder, at any depth) or in the one this checker lives in (#1941): either with it on refuses a model
+ * ID or display name (#1940). Found without git: the checker needs no checkout.
+ */
+function modelForbidden() {
+  const roots = [process.env.CLAUDE_PROJECT_DIR || process.cwd(), dirname(fileURLToPath(import.meta.url))]
+    .map(checkoutRootAbove).filter((root) => root !== null);
+  return [...new Set(roots)].map(forbidsModelNamesAt).some(Boolean);
+}
+
+// Names the line, never the ID: the refusal shouldn't carry it on.
+function checkModelNames(lines) {
+  if (!modelForbidden()) return;
+  const index = lines.findIndex((line) => MODEL_ID.test(line));
+  if (index >= 0) {
+    throw new Error(`line ${index + 1}: holds a model ID, and docs/profile.toml sets ${MODEL_SWITCH}: write unknown instead`);
+  }
+  const named = lines.findIndex((line) => MODEL_NAME.test(line));
+  if (named >= 0) {
+    throw new Error(`line ${named + 1}: holds a model display name, and docs/profile.toml sets ${MODEL_SWITCH}: write unknown instead`);
+  }
+}
+
 function main(args) {
   const [shaOption, sha, prOption, prText] = args;
   const pr = Number(prText);
@@ -179,6 +205,7 @@ function main(args) {
   const lone = /\r(?!\n)/.exec(text);
   if (lone) throw new Error(`line ${text.slice(0, lone.index).split("\n").length}: a lone carriage return is not allowed`);
   const lines = text.split(/\r?\n/);
+  checkModelNames(lines);
   const [, result, reviewed] = /^Code review: (approve|request changes) @ ([0-9a-f]{40})[ \t]*$/.exec(lines[0]) ?? [];
   if (reviewed !== sha) throw new Error(`the first Code review: line must name head ${sha}`);
   const block = findingsBlock(lines);

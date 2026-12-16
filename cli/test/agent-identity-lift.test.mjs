@@ -100,7 +100,7 @@ test("TL-1124-06: Full refuses a PATH mismatch even when the trusted login is th
   const checkoutBin = join(project.dir, "bin"), marker = join(project.dir, "gh-ran");
   fake(checkoutBin, "gh", `#!/usr/bin/env node
 require("node:fs").writeFileSync(${JSON.stringify(marker)}, "");
-process.stdout.write(${JSON.stringify(classic("acme", "repo"))});`);
+process.stdout.write(${JSON.stringify(classic("acme", "repo"))});`, { decoy: true });
   project.env.PATH = project.path(checkoutBin, project.bin);
   const result = unattended(project);
   assertRefused(result);

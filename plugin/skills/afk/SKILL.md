@@ -1,6 +1,6 @@
 ---
 name: afk
-description: Use when the person is stepping away and wants the build loop to keep going ("afk", "taking a break", "going to lunch", "signing off", "good night", "keep building while I sleep") - asks how long, sets safe unattended rules, writes the state note first, sets a watchdog and a hard stop, keeps the loop running until the person is /back, and ends with a short retro.
+description: Use when the person steps away and the loop should keep going ("afk", "taking a break", "signing off", "good night", "keep building while I sleep").
 ---
 
 <!-- Made by scripts/sync-skills.mjs from .agents/skills/afk/SKILL.md and scripts/plugin-handoff.md. Edit those, then run it. -->

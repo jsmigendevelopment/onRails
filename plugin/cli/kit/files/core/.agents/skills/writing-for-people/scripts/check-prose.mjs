@@ -61,6 +61,18 @@ function termList(projectDir, level) {
   return { terms: [], findings: [{ file: "docs/terms.toml", line: null, rule: "term", level: "incomplete", found: "no term list", fix }] };
 }
 
+// A rule's findings on the blocks, then on the joined reading of an SVG block whose tspans may kern a word (#1146).
+// A word found only there is reported too; one found in both readings, once.
+function bothReadings(blocks, rule) {
+  const out = rule(blocks);
+  const seen = new Set(out.map((f) => `${f.line}\0${f.found}`));
+  for (const f of rule(blocks.filter((b) => b.joined).map((b) => ({ ...b, text: b.joined })))) {
+    if (!seen.has(`${f.line}\0${f.found}`)) out.push(f);
+    seen.add(`${f.line}\0${f.found}`);
+  }
+  return out;
+}
+
 /** Every finding for the files, with the checks and the term list given. */
 export function checkFiles(files, { levels, gradeMax, sentenceWords, banned: phrases }, terms, read = (f) => readFileSync(f, "utf8")) {
   const out = [];
@@ -70,8 +82,8 @@ export function checkFiles(files, { levels, gradeMax, sentenceWords, banned: phr
     const blocks = extractBlocks(file, raw);
     const found = [
       ...(on("no-invisible") ? invisible(file, raw, levels["no-invisible"]) : []),
-      ...(on("term") ? term(blocks, terms, levels.term) : []),
-      ...(on("no-banned-phrase") ? banned(blocks, phrases, levels["no-banned-phrase"]) : []),
+      ...(on("term") ? bothReadings(blocks, (b) => term(b, terms, levels.term)) : []),
+      ...(on("no-banned-phrase") ? bothReadings(blocks, (b) => banned(b, phrases, levels["no-banned-phrase"])) : []),
       ...(on("no-dash") ? dash(blocks, levels["no-dash"]) : []),
       ...(on("long-sentence") ? longSentence(blocks, sentenceWords, levels["long-sentence"]) : []),
       ...(on("reading-grade") ? readingGrade(blocks, gradeMax, levels["reading-grade"]) : []),

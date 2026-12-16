@@ -6,7 +6,8 @@ One page per project that the person can keep open instead of watching threads. 
 
 - `~/.onrails/boards/<project>.md`, outside the repo. Never commit it, and never add it to `.gitignore`. It isn't in the repo to begin with.
 - `<project>.events.jsonl` next to it. It's append-only, so many threads can write at once.
-- `[board] dir = "<folder>"` in the profile moves both, for example to a Google Drive folder you can open on your phone.
+- `<project>.uplink.jsonl` holds the project's deploy, acceptance and use events.
+- `[board] dir = "<folder>"` in the profile moves these files, for example to a Google Drive folder you can open on your phone.
 - `[board] sheet = "<Google Sheet URL>"` adds a Google Sheet copy that cloud threads can update (below).
 
 ## Events
@@ -23,17 +24,40 @@ node .agents/skills/coordinate/scripts/board.mjs event started issue=12 title="N
 | `pr-opened` | `build`, with `issue=` and `pr=` |
 | `review` | `pr-review`, `qa`, `pr-security`, with `pr=` and `verdict="..."` |
 | `needs-you` | `notify.mjs` adds it for you when you use the `ask` skill |
-| `decision` | the coordinator, when the person answers |
+| `decision` | the coordinator, when the person answers: `decision id=<ask id> issue=12`. Without the ID it clears nothing (below) |
 | `merged` | the coordinator, after each merge |
 | `closed` | `sync`, for a pull request closed without a merge |
-| `resolved` | `sync`, or anyone: `resolved id=<id>` clears the `needs-you` that has that id (printed when it was added) |
+| `resolved` | anyone, to withdraw an ask: `resolved id=<ask id>` clears the `needs-you` that has that id |
+| `discrepancy` | `sync` only: the issue or pull request an ask points at closed |
 | `finished` | `build`, when its run ends |
 | `failed` | the coordinator, when it parks an issue |
 | `fyi` | `notify.mjs --level fyi`, or anyone with a heads-up |
 
+## Uplink
+
+Use the same project, outcome ID and full deployed SHA for all three events. Each command appends one JSON line to the local Uplink feed and prints it for the consumer. Use opaque IDs only. Keep names and personal data out. In the sweep, `--uplink-project` selects this feed while the board still reads local events from the checkout's log.
+
+```bash
+node .agents/skills/coordinate/scripts/board.mjs uplink deploy <outcome-id> <deployed-sha> --project <project>
+node .agents/skills/coordinate/scripts/board.mjs uplink acceptance <outcome-id> <deployed-sha> <run-id> --project <project>
+node .agents/skills/coordinate/scripts/board.mjs uplink use <outcome-id> <deployed-sha> <run-id> --project <project>
+```
+
+Record every acceptance run before collecting use. On each sweep, take new use IDs only from observed runs of that outcome. Never infer use from a merge, deploy or passing check. The writer emits nothing for a known acceptance ID, when the outcome and SHA lack an acceptance record, or when a damaged feed line could hide an acceptance ID.
+
+Two distinct real runs on the deployed revision count as repeat use. After seven days without them, the board shows one blocker with the next check. Repeated sweeps refresh that line. It clears when repeat use arrives or a new revision starts its own seven days.
+
+## Asks
+
+- **The key is the ask ID** (`ask/scripts/request-id.mjs`, passed as `notify.mjs --id`). Two asks on one issue are two lines. The same ID at a higher revision replaces the question.
+- **An ask clears only** on an answer (`event decision id=<ask id>`), a withdrawal (`event resolved id=<ask id>`) or a superseding decision, recorded the same way as an answer. The ID includes its revision: another revision's ID clears nothing.
+- **Anything else keeps it open,** and its line says `⚠️ discrepancy: <what happened>. Still open`: a decision without its ID, a merge event, a merged GitHub row, a newer issue row without `needs-human`, or `sync` finding the linked issue or pull request closed. A decision that names one ask says nothing about its siblings.
+- **No ask ID** (an event written before #1423, or added without `--id`): the line says `legacy, ambiguous` and shows a local `id`. Name that id to clear it.
+- **`needs-human`:** keep the label while a sibling ask on the issue is open. A label that stays on after every ask is cleared shows as its own "labelled needs-human" line. It never reopens a cleared ask.
+
 ## Sync
 
-`node .agents/skills/coordinate/scripts/board.mjs sync --repo <owner>/<repo>` reads the pull request and issue lists over REST (`gh api`) and adds the events a thread in another checkout never sent: `merged` for a pull request merged on GitHub (also one merged in the last day that no event knew), `closed` for one closed unmerged, and `resolved` for each `needs-you` whose linked issue or pull request is closed. It writes numbers and ids only, never a title from GitHub. Run it twice and the second run writes nothing.
+`node .agents/skills/coordinate/scripts/board.mjs sync --repo <owner>/<repo>` reads the pull request and issue lists over REST (`gh api`) and adds the events a thread in another checkout never sent: `merged` for a pull request merged on GitHub (also one merged in the last day that no event knew), `closed` for one closed unmerged, and `discrepancy` once for each open ask whose linked issue or pull request is closed (the ask stays). It writes numbers and ids only, never a title from GitHub. Run it twice and the second run writes nothing.
 
 JSON works too: `event started '{"issue":12,"title":"Notes list"}'`. If the home folder can't be written (a cloud thread), the event is skipped. GitHub labels carry the news instead.
 
@@ -43,10 +67,15 @@ After each sweep, save the two lists you already fetched to the cache, then rend
 
 ```bash
 gh issue list --state open --limit 200 --json id,number,title,labels,url,updatedAt,createdAt,author,body,comments | node .agents/skills/ask/scripts/edit-data.mjs > <cache>/<project>-issues.json
-gh pr list --state open --json id,number,title,author,url,headRefName,isCrossRepository,labels,isDraft,updatedAt | node .agents/skills/ask/scripts/edit-data.mjs > <cache>/<project>-prs.json
-git fetch origin --prune  # the orphan check reads each claimed branch's last commit from local git
-node .agents/skills/coordinate/scripts/board.mjs render --github <cache>/<project>-issues.json --github <cache>/<project>-prs.json
+gh pr list --state open --json id,number,title,author,url,headRefName,isCrossRepository,labels,isDraft,updatedAt,createdAt | node .agents/skills/ask/scripts/edit-data.mjs > <cache>/<project>-prs.json
+gh pr list --state all --limit 100 --json id,number,title,author,url,headRefName,isCrossRepository,labels,isDraft,updatedAt,createdAt,state,mergedAt | node .agents/skills/ask/scripts/edit-data.mjs > <cache>/<project>-prs-all.json
+gh issue list --state closed --limit 100 --search "sort:updated-desc" --json id,number,title,labels,url,updatedAt,createdAt,author,body,comments | node .agents/skills/ask/scripts/edit-data.mjs > <cache>/<project>-closed.json
+git fetch origin --prune  # the orphan and ledger checks read each branch's last commit from local git
+node .agents/skills/coordinate/scripts/board.mjs render --uplink-project <project> --github <cache>/<project>-issues.json --github <cache>/<project>-prs.json
+node .agents/skills/coordinate/scripts/ledger.mjs check --project <project> --github <cache>/<project>-issues.json --github <cache>/<project>-closed.json --github <cache>/<project>-prs-all.json
 ```
+
+The ledger check (`coordinate` step 10, `scripts/ledger.mjs`, #1419) reads the same lists. It needs `createdAt` on each pull request, or a `pr:` proof never holds. It reads `<project>-prs-all.json`, which holds merged pull requests too (decision 1535-1): with only the open list, a builder row whose pull request merged between sweeps reads overdue and never closes. It needs the recently closed issues in `<project>-closed.json`, or a `comment:` or `receipt:` proof on an issue that has since closed is never seen. The board and the orphan check read only the open lists. Every `ledger.mjs` call passes `--project <project>`, or each worktree gets its own ledger.
 
 These are the sweep's own batched reads, not extra ones. `edit-data.mjs` adds GitHub's edit data (`lastEditedAt` and `editor`) by node ID: gh's own JSON has no edit data, and `trust.mjs` withholds a body without it, so a record without it reads as outside. The issue read carries `comments`, so the orphan check (`coordinate` step 10, `scripts/orphans.mjs`) needs no read of its own. Both use the repository owner from the checkout's GitHub origin and the approved accounts from `trust.mjs`. A label records status. Issue bodies, claims and receipts count when their authors and any edits pass trust. The script sees each issue's first 100 comments only, and gh doesn't page further: on an issue with more, the newest claim and receipts are missing, so read its comments with `gh api --paginate repos/<owner>/<repo>/issues/<n>/comments` and put them in that issue's `comments` in `<cache>/<project>-issues.json` before the run, and pipe the file through `edit-data.mjs` again (the script reads REST's `user`, `author_association` and `created_at`), or check its claim and receipts by hand. Treat a missing receipt on a partial thread as unresolved. `author` lets the script trust an unlabelled `Handoff ·` issue by one of the repo's people. `isCrossRepository` marks a fork's pull request: a fork's pull request on a `feat/<n>-...` branch still goes with issue <n> on the board, and only a same-repo pull request from a trusted author puts a claim in review. The board then shows:
 
@@ -83,7 +112,7 @@ Formatting is never sent again. Values change, the rules stay.
 **Every sweep,** write the values. That's one clear and one write, nothing more:
 
 ```bash
-node .agents/skills/coordinate/scripts/board.mjs rows --github <cache>/<project>-issues.json --github <cache>/<project>-prs.json
+node .agents/skills/coordinate/scripts/board.mjs rows --uplink-project <project> --github <cache>/<project>-issues.json --github <cache>/<project>-prs.json
 ```
 
 1. It prints `clearRange`, `range`, `valueInputOption` and `values`.

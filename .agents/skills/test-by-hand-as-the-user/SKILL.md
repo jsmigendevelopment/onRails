@@ -1,6 +1,6 @@
 ---
 name: test-by-hand-as-the-user
-description: Use when an agent tests a change by hand, clicking through the app like a person, in the person's browser, the built-in browser or one it drives ("test it by hand", "click through it like a user", "check it in my browser", "is the number right") - asks first in the person's accounts, never clicks what costs, sends or deletes, predicts every output before looking, moves every input across its range, and reports an input, expected, actual, pass or fail table.
+description: Use when an agent tests a change by hand like a person ("test it by hand", "click through it like a user", "check it in my browser", "is the number right").
 ---
 
 # Test by hand as the user: check that it's right, not that it shows up

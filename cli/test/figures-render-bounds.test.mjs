@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmp } from "./helpers.mjs";
-import { NEUTRAL, figures, project, readme, run, svgOf, texts, viewBox } from "./figures-render-helpers.mjs";
+import { NEUTRAL, figures, project, readme, run, spec, svgOf, texts, viewBox } from "./figures-render-helpers.mjs";
 import { checkSvg } from "../../.agents/skills/figures/scripts/check-svg.mjs";
-import { FONT_SIZE, measure } from "../../.agents/skills/figures/scripts/draw.mjs";
+import { FONT_SIZE, layout, measure } from "../../.agents/skills/figures/scripts/draw.mjs";
 import { contrast } from "../../.agents/skills/figures/scripts/svg-values.mjs";
 
 const [ZHE, DASH, AE] = [0x416, 0x2014, 0xc6].map((c) => String.fromCodePoint(c));
@@ -156,4 +156,60 @@ test("AC-1116-6: WHEN the kit's neutral token file is used THEN line and accent 
       assert.ok(ratio >= 3, `${mode}: ${role} is ${ratio.toFixed(2)}:1`);
     }
   }
+});
+
+// #1548 (from #1377 and #1381, PR #1372's reviews): each start-anchored label ends inside its own box or column at the
+// size layout() draws it, which render.mjs writes. Sizes in draw.mjs are on screen at 14 px text and scale with it.
+const LONG_UNIT = { ...base("bar", "bar"), unit: "requests answered per second per worker on average", bars: [{ id: "a", label: "Cold start", value: 120 }, { id: "b", label: "Warm", value: 9 }] };
+
+/** Each start-anchored label that ends past the right edge of its own box or column, as "type: text ends at x past y". */
+function overruns(input) {
+  const l = layout(input);
+  const k = l.size / FONT_SIZE;
+  const page = l.width - 16 * k;
+  const boxes = l.shapes.filter((s) => s.name === "rect" && s.stroke === "@line");
+  const box = (t) => boxes.find((r) => t.x >= r.x && t.x <= r.x + r.width && t.y >= r.y && t.y <= r.y + r.height);
+  const at = (t, x) => Math.abs(t.x - x) < 1e-6;
+  // A table's columns start 12 px before each header cell; the title alone sits at the page's padding.
+  const starts = [...new Set(l.texts.filter((t) => t.bold && !at(t, 16 * k)).map((t) => t.x))].sort((a, b) => a - b);
+  const column = (t) => { const c = starts.findIndex((x) => at(t, x)); return c < 0 ? -Infinity : c + 1 < starts.length ? starts[c + 1] - 12 * k : page; };
+  const own = {
+    // A down-edge label starts 52 px in and may end 2 px past the node column (host.md, "Text size").
+    flow: (t) => box(t) ? box(t).x + box(t).width : at(t, (16 + 52) * k) ? boxes[0].x + boxes[0].width + 2 * k : page,
+    stack: (t) => box(t) ? box(t).x + box(t).width : page,
+    // The label column is 130 px on screen; the value column ends at the page's padding.
+    bar: (t) => !t.bold && at(t, 16 * k) ? 16 * k + 130 : page,
+    table: (t) => at(t, 16 * k) ? page : column(t),
+  }[input.type];
+  return l.texts.filter((t) => t.anchor !== "end").map((t) => [t, t.x + measure(t.text) * k, own(t)])
+    .filter(([, end, right]) => end > right + 1e-6).map(([t, end, right]) => `${input.type}: "${t.text}" ends at ${end} past ${right}`);
+}
+
+const SAMPLES = ["flow", "table", "stack", "bar", "long-flow", "long-table", "long-stack", "long-bar", "unicode"];
+
+test("AC-1548-3: WHEN any sample figure, or a stack drawn above 14 px, is rendered THEN every label ends inside its own box or column", () => {
+  for (const name of SAMPLES) assert.deepEqual(overruns(spec(name)), [], name);
+  for (const [name, input] of Object.entries(WIDEST)) assert.deepEqual(overruns(input), [], name);
+  // A stack is 400 px wide, which shows 14 px text at 11.2 px in a 320 px column, so layout() never draws one larger.
+  // If that changes, the check above already covers it at the new size.
+  for (const name of ["stack", "long-stack"]) assert.equal(layout(spec(name)).size, FONT_SIZE, name);
+  assert.ok(["flow", "table", "bar"].every((name) => layout(spec(name)).size > FONT_SIZE), "the other samples are drawn above 14 px");
+});
+
+test("AC-1548-1: WHEN a bar's unit is long and many words THEN each value line ends inside the value column", () => {
+  const l = layout(LONG_UNIT);
+  const values = l.texts.filter((t) => t.x > l.width / 2);
+  assert.ok(values.length >= 4, `the unit wraps: ${values.map((t) => t.text).join(" | ")}`);
+  assert.deepEqual(overruns(LONG_UNIT), []);
+  renderInside({ bar: LONG_UNIT });
+});
+
+test("AC-1548-2: WHEN host.md \"Text size\" and the EDGE_ROOM comment are read THEN both say the sizes are at 14 px text and scale with it", () => {
+  const host = readFileSync(new URL("../../.agents/skills/figures/references/host.md", import.meta.url), "utf8");
+  const section = host.slice(host.indexOf("## Text size"), host.indexOf("\n## ", host.indexOf("## Text size") + 1));
+  assert.match(section, /52 px[^.]*\. These sizes are at 14 px text and scale with the text size\./);
+  const draw = readFileSync(new URL("../../.agents/skills/figures/scripts/draw.mjs", import.meta.url), "utf8");
+  const comment = draw.slice(0, draw.indexOf("const EDGE_ROOM")).split("\n").slice(-4).join("\n");
+  assert.match(comment, /52 px/);
+  assert.match(comment, /at 14 px text and scale with the text size/);
 });

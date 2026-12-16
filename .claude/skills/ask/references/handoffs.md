@@ -45,6 +45,8 @@ A handoff is work one session passes to another: a builder brief, a prompt for a
 
    Copy the ID and revision from the record's headline. `<your session>` is the name after its `→`. Send it by the record's "check by" time. A `Claimed by` record has no ID: reply `Got it · <your session> · My reading: …`.
 
+   A `Got it ·` receipt is ledger proof only when it names the handoff's ID: the launch's ledger row says `proof=receipt:<handoff-id>` (`../../coordinate/SKILL.md`, step 4). A bare `Got it ·` proves nothing, and `ledger.mjs add --project <project>` refuses a `comment:` proof that is one.
+
 2. **Compare your reading with the owner's words,** not with the sender's summary. Does it differ, or could the words mean two things? Below Full, ask the owner before you start. It's a ⏳ decision through `ask`: quote the words, give each reading, and recommend one. Start nothing on it until they answer. Other work keeps going. On Full, start on the reading you recommend, record it as "AI pick, not reviewed" and put the other readings in the FYI.
 3. **Blocked?** Climb "Try before you block" in `ask`. What's left is a `needs-human` record and a ping, in the same turn. Link it on the handoff record.
 4. **Finish** with a comment on the record: what you did, and the link to the pull request or the answer.

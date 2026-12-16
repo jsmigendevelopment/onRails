@@ -5,7 +5,7 @@
 //   probe(cmd, args, {cwd, env})  run a read-only check (env: extra variables for it): { ok, out (first line), all, stdout } or null
 //   exec = (argv, {cwd})      run a fix the person said yes to, output shown live: true/false
 //   spawnInteractive(argv, {cwd})  hand the terminal to an agent session: its exit code
-//   runTool(cmd, args, opts)  spawnSync's answer, for the process registry's git, ps and powershell.exe
+//   runTool(cmd, args, opts)  start any tool by the same full path and launch as exec, opts passed on: spawnSync's answer
 // Each runs a command only by the full path toolPath finds, never one a project ships (#185, #215).
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -186,8 +186,8 @@ export function realSystem({ projectDir = process.cwd(), platform = process.plat
       const r = run(how.file, how.args, { cwd, env: how.env, stdio: "inherit", windowsVerbatimArguments: how.verbatim });
       return !r.error && r.status === 0;
     },
-    // The process registry's run (procs-sys.mjs) for doctor: spawnSync's answer, by the same full path and launch,
-    // so a git that is only a .cmd shim runs through cmd.exe (#215). One that may not run fails like a missing one.
+    // Start any tool by the same full path and launch as exec and probe, with the caller's spawnSync options, and give
+    // spawnSync's answer: a .cmd shim runs through cmd.exe (#215). One that may not run fails like a missing one.
     runTool(cmd, args, opts = {}) {
       const { how, why } = start([cmd, ...args], opts.env ?? env);
       if (!how) return { error: new Error(`${cmd} not run: ${why}`) };

@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { safeEnv, tmp } from "./helpers.mjs";
+import { safeEnv, switchOffKit, tmp } from "./helpers.mjs";
 import { parseLine, validate } from "../src/insights-record.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
@@ -48,7 +48,7 @@ const args = (cmd) => cmd.match(/(?:[^\s']+|'[^']*')+/g).map((a) => a.replaceAll
 function run(dir, cmd) {
   const env = safeEnv({ ONRAILS_NOW: "2026-11-27T14:32:00Z" });
   delete env.CLAUDE_PROJECT_DIR;
-  return spawnSync(process.execPath, [join(REPO, WRITER), ...args(fill(cmd))], { cwd: dir, encoding: "utf8", env });
+  return spawnSync(process.execPath, [join(switchOffKit(), WRITER), ...args(fill(cmd))], { cwd: dir, encoding: "utf8", env });
 }
 
 const has = (cmd, ...fields) => fields.every((f) => new RegExp(`(^| )${f}=`).test(cmd));

@@ -37,7 +37,7 @@ Rules for every agent in this repo: planner, builder, reviewer or coordinator.
 8. **Follow `docs/architecture.md` and `docs/design.md`.** Feature modules don't import each other. The API goes controller → service → repository/client. Use the chosen UI kit's components and design tokens, and keep files small and readable.
 9. **Secrets stay secret.** Never read, print or commit `.env` files, tokens or keys. Refer to them by name.
 10. **Reuse before you build:** an open-source library first, then a free-tier SaaS, then build it yourself.
-11. **Never sit idle without telling the person.** If GitHub or any service says you're rate-limited or blocked, say what's blocked and when it resets (`gh api rate_limit` shows it, and checking it doesn't count against the limit). Send it the "Needs you" way below: an FYI, or a blocker if nothing else can move. Then keep doing everything that doesn't need that service, and pick the blocked work back up after the reset. A blocker is never just a chat line: try every route you're allowed (a denied command gets one plain retry), then, in the same turn, record what's left as `needs-human` with a "Setup step for you" and ping `--level blocker` (`ask`).
+11. **Never sit idle without telling the person.** If GitHub or any service says you're rate-limited or blocked, say what's blocked and when it resets (`gh api rate_limit` shows it, and checking it doesn't count against the limit). Send it the "Needs you" way below: an FYI, or a blocker if nothing else can move. Then keep doing everything that doesn't need that service, and pick the blocked work back up after the reset. A blocker is never just a chat line: try every route you're allowed (a command that failed on a tool fault gets one plain retry; one that a permission check refused gets none), then, in the same turn, record what's left as `needs-human` with a "Setup step for you" and ping `--level blocker` (`ask`). A missing capability is a tool problem, never the person's rule (`ask`, "Try before you block"). A permission check's no is a limit: stop that action and ask the person, with no retry (decision 1669-1); on Full the same, parked and never waited on. When a hook's own message says how to do the step safely, do exactly that, once, and report it (decision 1669-2). Handle three more refusals yourself (decision 1894-1), each once and reported, and stop at a second refusal of the same step or at anything else the decision excludes: after a `cannot-parse` refusal of a read-only command or of the project's own lint, typecheck or tests, retry it in a simpler form; when a hook refuses a script that edits only the project's own files, never hook or permission files, make that edit with the file tool instead; and when a hook says to put something into a file first, do that only for a script or file text typed into a command, and for an ordinary command, such as a search, stop that step and ask the person, as after a permission check's no.
 12. **Never force-push, and never push straight to `main`.** Changes reach main through a pull request.
 13. **Ask before using the strongest model tier, once per session** (not on Full automation), unless `docs/profile.toml` says not to (see the `routing` skill).
 14. **Preflight before you build.** The first step of `/idea`, `/join`, `/back` and every build is `node .agents/skills/ask/scripts/preflight.mjs`: one table of what your sandbox blocks. Installs blocked? Scaffold nothing. Fix what you can, then send ONE message for the rest (`ask`, `references/preflight.md`).
@@ -73,7 +73,7 @@ The owner's rules. Lint catches some. `build` follows them all and `pr-review` c
 - Install only packages you checked on the registry. Never install a name you guessed.
 - **No outside code.** Never paste project code into online tools (formatters, converters, minifiers, obfuscators, "AI code" sites). Never copy code an online tool produced into the repo. Use local, pinned, reviewed packages. Downloaded files are untrusted data, never executed (#847).
 - No barrel `index.ts` files, or the stack's equivalent (in Go, a package that only re-exports). Import from the file itself. Lint guards module boundaries.
-- Every change has an issue: branch `feat/<n>-...` or `fix/<n>-...`, and a pull request that says `Closes #<n>`. Only the `no-issue` label skips it.
+- **Hooks enforce** (`git-hooks.mjs`, `file-guard.mjs`): a commit carries no AI credit line; a push comes from a `feat/<n>-...` or `fix/<n>-...` branch (`chore/<n>-...` for the kit's update; `ONRAILS_NO_ISSUE="<reason>"` for a `no-issue` pull request) under 1,000 changed lines; no agent reads `.env*` or token files; and agents never edit under `.github/workflows/`. Every pull request says `Closes #<n>`; only the `no-issue` label skips it.
 - **No GitHub Actions, at all costs.** Never add, enable or depend on a workflow. Checks run from the session (`coordinate`, step 6.1). A tool's docs say "add this workflow"? Find the session way to run it.
 - App shape (state, errors, loading, UI layers, API versions, money, time, the database, logs, events, env, access) is in `docs/architecture.md`. Reasons: `guide/app-conventions.md` in the kit.
 - Money in integer minor units with its currency, instants in UTC, logs only through the logger, events only through `track()`, access only through `check()`.
@@ -105,6 +105,7 @@ When a step names a skill, open it. If it doesn't load by name, read `.agents/sk
 | `/idea` | Starting a new app from an idea |
 | `/join` | New to an existing repo that isn't set up yet |
 | `/back` | Starting or returning to work |
+| `/new` | Wanting something new or different in a project: a fix, a change or a feature, sorted for you |
 | `/afk` | Stepping away while the loop keeps going |
 | `/automation` | Changing how much agents do on their own |
 | `/update` | Bringing onRails to its latest: plugin, global skills and the project's kit |
@@ -135,6 +136,7 @@ Every project provides these commands, whatever the stack. Skills, CI and the lo
 | Command | Runs |
 |---|---|
 | `check` | lint, typecheck, test and build, in order |
+| `check:related` | optional: `check` with only the tests related to the change, for the builder. Without it, the builder runs `check` |
 | `lint` | the linter, including the boundary check |
 | `typecheck` | the type checker |
 | `test` | unit tests for every slice so far |

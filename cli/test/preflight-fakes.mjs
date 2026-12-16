@@ -8,7 +8,7 @@ import { tempBases } from "../src/preflight-layout.mjs";
 import { aclPaths, loadWinAcls } from "../src/preflight-owner.mjs";
 import { markRead } from "../src/preflight-sys.mjs";
 import { findCommand } from "../src/system.mjs";
-import { checkPath, put, safeEnv, tmp } from "./helpers.mjs";
+import { checkPath, fake, put, safeEnv, tmp } from "./helpers.mjs";
 
 export const NOW = Date.parse("2026-11-25T22:10:00Z");
 
@@ -60,6 +60,7 @@ export const HEALTHY = {
   "git rev-parse --show-toplevel": { ok: true, out: "/repo" },
   "git rev-parse --verify HEAD": { ok: true, out: "abc" },
   "npm config get registry": { ok: true, out: "https://registry.npmjs.org/" },
+  "npm config get cache logs-dir": { ok: true, out: "cache=/npm-home/.npm\nlogs-dir=/npm-home/.npm/_logs" },
   "npm view": { ok: true, out: "12.0.0" },
   "git remote get-url origin": { ok: true, out: "https://github.com/acme/app.git" },
   "git ls-remote": { ok: true, out: "abc\trefs/heads/main" },
@@ -129,11 +130,16 @@ export const PLAYWRIGHT = {
 };
 
 /** Fakes that each write the PATH they were given to a file named after them in mark, then fail (#182). */
-export function fakes(dir, names, mark) {
+export function fakes(dir, names, mark, options) {
   mkdirSync(dir, { recursive: true });
   for (const name of names) {
-    put(dir, name, `#!/bin/sh\necho "$PATH" > '${join(mark, name)}'\nexit 1\n`);
-    chmodSync(join(dir, name), 0o755);
+    const body = `#!/bin/sh\necho "$PATH" > '${join(mark, name)}'\nexit 1\n`;
+    // Only gh goes through fake() (#1479): it would also pass a claude or codex as safe.
+    if (name === "gh") fake(dir, name, body, options);
+    else {
+      put(dir, name, body);
+      chmodSync(join(dir, name), 0o755);
+    }
   }
 }
 /** The names of the fakes that ran. */

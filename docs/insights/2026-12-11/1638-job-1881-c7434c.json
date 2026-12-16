@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-12-11T16:38:02.382Z",
+  "issue": 1868,
+  "pr": 1881,
+  "sha": "d38a5ce0967fffc32248e476c7f76e0b86553552",
+  "job": "build",
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "outcome": "finished",
+  "model_from": "the brief: commits carry no model identifier, so model and effort stay unknown"
+}

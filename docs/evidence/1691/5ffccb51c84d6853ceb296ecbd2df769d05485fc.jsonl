@@ -1,0 +1,1 @@
+{"v":1,"issue":1691,"command":"npm --prefix cli test","exit_code":1,"seconds":667.477,"sha":"5ffccb51c84d6853ceb296ecbd2df769d05485fc","artifacts":{},"at":"2026-12-07T15:18:57.902Z","tool":"evidence.mjs 1"}

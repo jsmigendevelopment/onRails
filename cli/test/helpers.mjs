@@ -1,11 +1,11 @@
 // Test helpers: temp folders, captured output, small fake kits for update tests, and a safe PATH for every child.
 // First, so this file's process has the safe PATH before anything else loads (#191, #197).
-import { PATH_KEY, checkPath, fakes, ownNode, removeOwnNode, safePath } from "./safe-path-preload.mjs";
+import { GH_FAKE, PATH_KEY, checkFakeGh, checkPath, fakes, ghFakes, ownNode, recordGhFake, removeOwnNode, safePath } from "./safe-path-preload.mjs";
 import { after, beforeEach } from "node:test";
-import { chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { repoRoot } from "../../.agents/skills/ask/scripts/command-for.mjs";
 import { hash, toNative, writeFile } from "../src/files.mjs";
 import { storedName } from "../src/kit.mjs";
@@ -40,11 +40,18 @@ export function tmp(prefix = "onrails-") {
   return dir;
 }
 
-/** Writes an executable fake tool and records it as one of this test's fakes, the only claude or codex a child may see. */
-export function fake(dir, name, body) {
+/**
+ * Writes an executable fake tool and records it as one of this test's fakes, the only claude or codex a child may see. A
+ * gh gets fakeGh()'s checks, unless it is a `decoy`: one planted where the script under test must skip it (#1479).
+ */
+export function fake(dir, name, body, { decoy = false } = {}) {
+  const file = join(dir, name);
+  const gh = basename(file) === "gh" && !decoy;
+  if (gh) checkNoCheckout(dirname(file));
   put(dir, name, body);
-  chmodSync(join(dir, name), 0o755);
-  fakes.add(realpathSync(join(dir, name)));
+  chmodSync(file, 0o755);
+  fakes.add(realpathSync(file));
+  if (basename(file) === "gh") recordGhFake(file, decoy);
 }
 
 /** Puts a copy of node in dir (a new temp folder by default) and returns dir, so `#!/usr/bin/env node` fakes start. */
@@ -59,26 +66,24 @@ export function nodeOnly(dir = tmp("onrails-node-")) {
   return dir;
 }
 
-// The real paths of the gh files fakeGh() made.
-const ghFakes = new Set();
 const isGhFake = (dir) => existsSync(join(dir, "gh")) && ghFakes.has(realpathSync(join(dir, "gh")));
 
-// With fakeGh()'s gh in `bins`, the first PATH entry that can supply a gh must hold it (#1468). A relative entry can
-// supply one from whatever folder the child runs in.
-function checkGhFirst(env, bins) {
-  if (!bins.some(isGhFake)) return env;
-  for (const [key, value] of Object.entries(env)) {
-    if (!PATH_KEY.test(key) || typeof value !== "string") continue;
-    const first = value.split(delimiter).find((entry) => !isAbsolute(entry) || existsSync(join(entry, "gh")));
-    if (first !== undefined && !(isAbsolute(first) && isGhFake(first))) throw new Error(`${JSON.stringify(first)} on the child's ${key} is ahead of the fake gh`);
-  }
-  return env;
+// command-for.mjs skips a gh inside the checkout of the child's folder and starts the next gh on PATH: the real one
+// (#1468). Any such checkout that holds the fake is at or above it, as written or by real path.
+function checkNoCheckout(bin) {
+  mkdirSync(bin, { recursive: true });
+  const checkout = [resolve(bin), realpathSync(bin)].map(repoRoot).find((root) => root && dirname(root) !== root);
+  if (checkout) throw new Error(`fakeGh: the temp folder is inside a git checkout at ${checkout} (it holds ${join(checkout, ".git")}); the fake gh would be skipped`);
 }
 
 /** The env for a child: the shell's variables without any PATH key, a safePath() of `bins`, then `extra`, checked. */
 export function safeEnv(extra = {}, { bins = [], cwd } = {}) {
-  const shell = Object.fromEntries(Object.entries(process.env).filter(([name]) => !PATH_KEY.test(name)));
-  return checkGhFirst(checkPath({ ...shell, PATH: safePath(...bins), ...extra }, cwd), bins);
+  // The marker is this function's alone: a caller's value, even an empty one, would switch the checks off (#1479).
+  if (GH_FAKE in extra) throw new Error(`safeEnv sets ${GH_FAKE} itself; extra can't name it`);
+  const shell = Object.fromEntries(Object.entries(process.env).filter(([name]) => !PATH_KEY.test(name) && name !== GH_FAKE));
+  const gh = bins.find(isGhFake);
+  const env = checkPath({ ...shell, PATH: safePath(...bins), ...extra, ...(gh && { [GH_FAKE]: resolve(gh) }) }, cwd);
+  return checkFakeGh(env, cwd);
 }
 
 export function logger() {
@@ -158,21 +163,23 @@ const unedited = (answer) => Array.isArray(answer) ? answer.map(unedited)
 // Puts the fake gh in dir/bin. `api` maps an API path to its answer; `{ ghError: "<stderr>" }` makes gh fail with
 // that text, the way a refused or broken call does. `{ raw: "<text>" }` prints the text as is, like a raw file read. `{ sequence: [a, b] }` answers a on the first call to that
 // path, b on the second, and the last one from then on. The env to spawn with drops the shell's
-// REPO and HEAD_SHA, so a test never depends on them; `env` adds variables. `calls()` is the log so far.
-export function fakeGh(dir, api, env = {}) {
+// REPO and HEAD_SHA, so a test never depends on them; `env` adds variables. `calls()` is the log so far. `cwd` is the
+// folder the child will run in, if the test knows it here; child.mjs checks it again at each spawn.
+// Throws when a script under test would skip the fake and start another gh: dir is inside a git checkout, cwd holds the
+// fake, a PATH in `env` puts another gh ahead of it, or bin/gh is a folder. An existing bin/gh file or link is
+// replaced, never written through. Each spawn through child.mjs checks again, against the disk as it is then: a .git
+// made later, or a PATH that names the fake through a link, throws there (#1468, #1479, #1492).
+export function fakeGh(dir, api, env = {}, { cwd } = {}) {
   const bin = join(dir, "bin");
-  mkdirSync(bin, { recursive: true });
-  // command-for.mjs skips a gh inside the checkout of the child's folder and starts the next gh on PATH: the real one
-  // (#1468). Any such checkout that holds the fake is at or above it, as written or by real path.
-  const checkout = [resolve(bin), realpathSync(bin)].map(repoRoot).find((root) => root && dirname(root) !== root);
-  if (checkout) throw new Error(`fakeGh: the temp folder is inside a git checkout at ${checkout} (it holds ${join(checkout, ".git")}); the fake gh would be skipped`);
+  checkNoCheckout(bin);
+  rmSync(join(bin, "gh"), { force: true });
   writeFileSync(join(bin, "gh"), FAKE_GH);
   chmodSync(join(bin, "gh"), 0o755);
-  ghFakes.add(realpathSync(join(bin, "gh")));
+  recordGhFake(join(bin, "gh"));
   writeFileSync(join(dir, "api.json"), JSON.stringify(Object.fromEntries(Object.entries(api).map(([path, answer]) => [path, unedited(answer)]))));
   const log = join(dir, "calls.log");
   return {
-    env: safeEnv({ REPO: undefined, HEAD_SHA: undefined, FAKE_API: join(dir, "api.json"), FAKE_LOG: log, ...env }, { bins: [bin] }),
+    env: safeEnv({ REPO: undefined, HEAD_SHA: undefined, FAKE_API: join(dir, "api.json"), FAKE_LOG: log, ...env }, { bins: [bin], cwd }),
     calls: () => (existsSync(log) ? readFileSync(log, "utf8") : ""),
   };
 }
@@ -185,4 +192,18 @@ export function copyGitHubTrust(dir) {
     const source = new URL(`../../${path}/${name}`, import.meta.url);
     put(dir, `${path}/${name}`, readFileSync(fileURLToPath(source), "utf8"));
   }
+}
+
+let switchOff;
+/**
+ * A folder holding a copy of the kit's skills, in no checkout, cached per test file (#1941). The insights writer and
+ * check-review.mjs also read the switch in their own checkout, which for the repo's own scripts is onRails', with it on.
+ * A test that expects the writer to keep a model name runs the copy's script, so only the folder it works in decides.
+ */
+export function switchOffKit() {
+  if (switchOff) return switchOff;
+  const dir = tmp("switch-off-kit-");
+  cpSync(fileURLToPath(new URL("../../.agents", import.meta.url)), join(dir, ".agents"), { recursive: true });
+  switchOff = dir;
+  return dir;
 }

@@ -3,6 +3,9 @@
 // and to cli/src, because skill scripts can't import each other. Plain Node 22, no dependencies.
 // Format and kinds: .agents/skills/coordinate/references/insights.md.
 import { randomBytes } from "node:crypto";
+import { readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { usageProblems } from "./insights-usage.mjs";
 
 export const VERSION = 1;
 export const TEXT_CAP = 200;
@@ -16,13 +19,15 @@ const RULE = /^(?:[^\s:\u0000-\u001f\u007f]+:\d+|hook:[\w-]+|missing)$/;
 /** An ask record's file name (#334): what an answer record's answered names. */
 export const ASK_FILE = /^\d{4}-ask-\d+-[0-9a-f]{6}\.json$/;
 
-// A field spec: type (int, num, str, bool, list, json), required, and for str an optional list of values or a pattern.
+// A field spec: type (int, num, str, bool, list, obj), required, and for str an optional list of values or a pattern.
 const int = (req = true) => ({ type: "int", req });
 const num = (req = true) => ({ type: "num", req });
 const str = (req = true, values) => ({ type: "str", req, values });
 const bool = (req = true) => ({ type: "bool", req });
 // A list holds text items, except check's commands, whose objects checkCommands checks.
 const list = (req = true, items = "text") => ({ type: "list", req, items });
+// A run's optional usage object (#2079): insights-usage.mjs's usageProblems checks it, in validate.
+const used = { type: "obj", req: false };
 
 export const OUTCOMES = ["started", "pr-opened", "finished", "handed-off", "stopped", "failed", "swept", "paused", "ended", "pass", "fail"];
 
@@ -46,20 +51,25 @@ export const ENVELOPE = {
 export const RETIRED = ["usage_before", "usage_after", "usage_from", "usage_window_before", "usage_window_after", "usage_resets_before", "usage_resets_after"];
 
 /** Why a run's work went back (#380): too big, a must-fix finding, a red check, the machine, or a process rule. */
-const SEND_BACKS = ["size", "review-must", "checks", "infra", "process"];
+const SEND_BACKS = ["size", "review-must", "checks", "infra", "process", "claim-mismatch"];
 /** The outcomes a send-back may come with: a run that passed or finished sent nothing back. */
 const SENT_BACK = ["fail", "failed", "stopped", "handed-off"];
+
+/** How much of the gate a `check` record's run covered (#2262): the full checks, or build and typecheck only. */
+export const CHECK_SCOPES = ["full", "build"];
 
 export const KINDS = {
   // lines is a size-check record's counted lines of the head it checked (#427). The RETIRED fields are read-only text.
   job: {
     outcome: str(true, OUTCOMES), started: str(false), ended: str(false), send_back: str(false, SEND_BACKS), lines: int(false),
-    ...Object.fromEntries(RETIRED.map((name) => [name, str(false)])),
+    ...Object.fromEntries(RETIRED.map((name) => [name, str(false)])), usage: used,
   },
   // state, fence and a null failed_step come from the local gate's mark-check.mjs --record (#331, decision 331-1).
+  // scope (#2262) says how much ran: `full`, or `build` for build and typecheck only. A record with none is from before
+  // it and was a full run. saved-pass.mjs counts only a full one.
   check: {
     commands: list(true, "object"), failed_step: { type: "str", req: false, nullable: true }, flaky_rerun: bool(false),
-    state: str(false, ["success", "failure"]), fence: str(false),
+    state: str(false, ["success", "failure"]), fence: str(false), scope: str(false, CHECK_SCOPES), usage: used,
   },
   review: { round: int(), verdict: str(true, ["pass", "changes"]), must: int(), nice: int(), categories: list(false) },
   "fix-round": { round: int(), fixed: int() },
@@ -81,6 +91,104 @@ export const KINDS = {
     text: str(), links: list(false),
   },
 };
+
+/** The profile switch that keeps model names out of records and posted verdicts (#1935), as people write it. */
+export const MODEL_SWITCH = '[insights] model = "unknown"';
+/** The writer's model_from while the switch is on. */
+export const MODEL_FROM_PROFILE = "profile-forbids-model-names";
+// A vendor model ID: claude-<family>-<version> in either order, with any host prefix, and gpt-<n> or gemini-<n>. The tool
+// name claude-code is none.
+export const MODEL_ID = /\bclaude-(?:\d+(?:[.-]\d+)*-)?(?:opus|sonnet|haiku|fable)(?![a-z])|\b(?:gpt|gemini)-\d/i;
+
+// A model's display name (#1940): a family word directly followed by a version number, as in "<Family> 4.5". A bare family
+// word, claude-code and the Generated-by footer name no version, so they pass.
+export const MODEL_NAME = /\b(?:opus|sonnet|haiku|fable)(?:[\s-]+v?|v)?\d/i;
+
+// A TOML table header, [name] or [[name]], spaces and indent allowed.
+const HEADER = /^\s*(\[\[?)\s*(.*?)\s*\]\]?\s*(?:#.*)?$/;
+// The switch's key in [insights], bare or quoted, and its one readable value.
+const MODEL_KEY = /^\s*(["']?)model\1\s*=\s*(.*?)\s*$/;
+const SWITCH_VALUE = /^"unknown"\s*(?:#.*)?$/;
+// A string, so prose that names insights or model sets nothing; a quoted insights or model key keeps its word. A key
+// spelled with escapes (["insights"]) is one a reader would miss, so a key part refuses it.
+const STRING = /"(?:[^"\\]|\\.)*"|'[^']*'/g;
+const ESCAPES = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r", '"': '"', "\\": "\\" };
+const escaped = (_, u, big, c) => (u || big ? String.fromCodePoint(Number.parseInt(u || big, 16) || 0xfffd) : (ESCAPES[c] ?? c));
+const stringText = (s) => (s[0] === "'" ? s.slice(1, -1) : s.slice(1, -1).replace(/\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|(.))/g, escaped));
+const unreadable = () => new Error(`docs/profile.toml sets [insights] model in a form this can't read: write it as ${MODEL_SWITCH}`);
+const unquote = (source, key = false) => source.replace(STRING, (s) => {
+  const word = stringText(s);
+  if (!/^(?:insights|model)$/.test(word)) return '""';
+  if (key && s[0] === '"' && s.includes("\\")) throw unreadable();
+  return word;
+});
+const keyParts = (name) => unquote(name, true).split(".").map((part) => part.trim());
+// The key of a `key = value` line, strings and dots included.
+const KEY = /^\s*(?:(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s=.]+)\s*\.?\s*)+(?==)/;
+// `model` as a whole word, not model-name.
+const MODEL_WORD = /(?<![\w-])model(?![\w-])/;
+
+/**
+ * Whether docs/profile.toml's text turns MODEL_SWITCH on. Throws when it might set an insights model any other way
+ * (another value, a dotted key, an inline table, an [insights.model] table, [[insights]]): that fails closed rather than
+ * reading as off. Other keys of [insights], such as model-name, are none of its business.
+ */
+export function forbidsModelNames(profile) {
+  let table = "";
+  let on = false;
+  for (const line of profile.split(/\r?\n/)) {
+    if (/^\s*(?:#|$)/.test(line)) continue;
+    const header = HEADER.exec(line);
+    if (header) {
+      const path = keyParts(header[2]);
+      table = header[1] === "[" ? path.join(".") : null;
+      if (path[0] === "insights" && (header[1] === "[[" || path[1] === "model")) throw unreadable();
+      continue;
+    }
+    const key = table === "insights" && MODEL_KEY.exec(line);
+    if (key && SWITCH_VALUE.test(key[2])) {
+      on = true;
+      continue;
+    }
+    const keyText = KEY.exec(line)?.[0] ?? line;
+    const [first, second] = keyParts(keyText);
+    const sets = table === "insights"
+      ? first === "model"
+      : table === "" && first === "insights" && (second === "model" || (keyText !== line && second === undefined && MODEL_WORD.test(unquote(line.slice(keyText.length)))));
+    if (sets) throw unreadable();
+  }
+  return on;
+}
+
+/** Whether `dir`'s .git is one git accepts as a checkout's: a folder with a HEAD file, or a file naming such a folder. */
+function gitAccepts(dir) {
+  const git = join(dir, ".git");
+  try {
+    if (statSync(git).isDirectory()) return statSync(join(git, "HEAD")).isFile();
+    const target = /^gitdir: (.+)/.exec(readFileSync(git, "utf8"));
+    return target !== null && statSync(join(resolve(dir, target[1].trim()), "HEAD")).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** The nearest folder at or above `dir` that holds a .git git accepts: a checkout's root, found without running git. Null: none. */
+export function checkoutRootAbove(dir) {
+  for (let at = resolve(dir); ; at = dirname(at)) {
+    if (gitAccepts(at)) return at;
+    if (dirname(at) === at) return null;
+  }
+}
+
+/** Whether the docs/profile.toml of the checkout at `root` turns MODEL_SWITCH on. Throws on a form it can't read. */
+export function forbidsModelNamesAt(root) {
+  try {
+    return forbidsModelNames(readFileSync(join(root, "docs", "profile.toml"), "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error.code ? new Error(`can't read docs/profile.toml (${error.code})`) : error;
+  }
+}
 
 /** The spec of one field of a kind, or undefined. */
 export function fieldSpec(kind, name) {
@@ -243,6 +351,7 @@ export function validate(record) {
     if (e) errors.push(e);
   }
   if (record.kind === "job") errors.push(...jobProblems(record));
+  if (record.kind === "job" || record.kind === "check") errors.push(...usageProblems(record));
   if (record.kind === "job" && record.lines !== undefined) errors.push(...sizeProblems(record));
   if (record.kind === "ask") errors.push(...askProblems(record));
   if (record.kind === "note" && !board && record.kind_of !== "went-right" && !(Array.isArray(record.links) && record.links.length)) {

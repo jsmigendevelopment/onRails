@@ -19,7 +19,7 @@ const AFTER = /checked after the repo is read/;
 /** A repo whose committed bin2 holds fake git, npm and gh, and linked worktrees of it outside it. Nothing is marked read. */
 function checkouts(mark, names = ["wt"]) {
   const main = gitRepo("", { "package.json": JSON.stringify({ packageManager: "pnpm@10.28.0" }) });
-  fakes(join(main, "bin2"), ["git", "npm", "gh", "pnpm"], mark);
+  fakes(join(main, "bin2"), ["git", "npm", "gh", "pnpm"], mark, { decoy: true });
   sh(main, "add", "bin2");
   sh(main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "bin2");
   const parent = temp("onrails-layout-tree-");

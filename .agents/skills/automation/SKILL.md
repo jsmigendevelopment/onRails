@@ -1,6 +1,6 @@
 ---
 name: automation
-description: Use when the person wants to change how much the agents do on their own ("/automation", "switch to recommended", "go full auto", "hands-on mode", "stop merging without me", "let the agents merge", "turn off the overnight loop") - shows the four levels in one short table, takes the pick, sets the custom switches for the loop, merges per lane, pull requests, overnight runs and the ping level, and writes the choice to docs/stack.md.
+description: Use when the person changes how much agents do alone ("/automation", "go full auto", "hands-on mode", "stop merging without me", "turn off the overnight loop").
 ---
 
 # Automation: how much the agents do on their own
@@ -51,19 +51,19 @@ On Full, `/idea "<pitch>"` runs the whole kickoff with no person step:
 - **A missing key or account** parks only what needs it, as a "Waiting on you" record. The loop goes on.
 - **The person steers any time,** in the review or in chat. A changed one-way door becomes a re-plan issue that names what it costs to change.
 - **Still never:** the always-stop list. What needs the person (paying, their own logins, real data after launch, stopping a running strongest-tier job) is parked with an FYI; the rest goes on.
-- **One rule for every skill:** `references/full.md`. Any ask, wait, confirm or offer becomes the recommended pick, "AI pick, not reviewed" and an FYI line. Rule and check changes get the weakening review instead of the person.
+- **One rule for every skill:** `references/full.md`. Any ask, wait, confirm or offer becomes the recommended pick, "AI pick, not reviewed" and an FYI line. "AI pick, not reviewed" names the PM and CTO only: a builder never picks. It asks the PM and waits for the answer, not for the owner. Rule and check changes get the weakening review instead of the person.
 
 Recommended and Hands-on keep every wait: the review and the wireframe approval.
 
 ## Steps
 
-1. **Read the current level** from "Automation level" in `docs/stack.md`. No section yet? The default is `[defaults] automation` in the profile, else Recommended.
-2. **Show the four-level table,** then ask which one, with your pick first. On Full, ask nothing: set the level the person named, or keep the current one and put the table in the FYI. Full picked? Say the line under "Full automation: one prompt". Recommend:
+1. **Read the current level** from "Automation level" in `docs/stack.md`. No section yet? The default is `[defaults] automation` in the profile, else Recommended. The profile's level is then only a suggestion: it is not the person's answer, and it doesn't make this project Full.
+2. **Show the four-level table,** then ask which one, with your pick first. On Full, ask nothing: set the level the person named, or keep the current one and put the table in the FYI. "On Full" here means a level `docs/stack.md` already records. A Full that comes only from the profile gets one question, the one `idea` step 0 asks (#1748), in its exact text, a yes or no: *"Your profile suggests Full automation. Use Full for this project? (yes/no)"* Take Full only on a yes. A no, or no answer, gets the table and the normal question. Full picked? Say the line under "Full automation: one prompt". Recommend:
    - **Recommended** for most apps;
    - **Hands-on** if the person wants to learn the code or review everything;
    - **Full** only for a side project with no real users.
 3. **Custom?** Ask the switches three at a time, each with the Recommended value as the suggestion. On Full, take the Recommended value for every switch the person didn't name, and list each in the FYI as "AI pick, not reviewed".
-4. **Write it** to the "Automation level" section of `docs/stack.md` (the section is in `templates/stack.md` of the `idea` skill). Fill in every switch, even for a named level. Add a line to `docs/decisions.md`. A background sub-agent opens the pull request (rule 17); don't wait for it.
+4. **Write it** to the "Automation level" section of `docs/stack.md` (the section is in `templates/stack.md` of the `idea` skill). Fill in every switch, even for a named level. Add a line to `docs/decisions.md`. Full? Its Decision text reads `Full automation: "<their exact words>"`, with originator `person`: the merge guard counts a project as Full only from a row by the person that names Full automation (#1607). Write that row only with the person's own words that pick Full: their pick in step 2, or their yes to step 2's question, quoted together with the question. No such words? Write no Full row and no `person` row, and leave the level as it is. A background sub-agent opens the pull request (rule 17); don't wait for it.
 5. **Tell the loop.** The coordinator reads `docs/stack.md` on every sweep, so nothing else is needed. Say what changes from now on, in two lines.
 
 ## When to suggest a switch

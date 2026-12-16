@@ -1,6 +1,6 @@
 ---
 name: grill
-description: Use when the person asks to be grilled or interviewed about what to build ("grill me", "ask me questions", "help me figure out what this should do", "auto grill"), for the product interview inside /idea or /join, or before any feature big enough to need a spec. Asks three questions a round by topic, each with a recommended answer, logs every answer, and never skips the decisions people forget. Auto grill: grills itself, then shows one review.
+description: Use when the person wants to be grilled on what to build ("grill me", "ask me questions", "auto grill"), in /idea or /join, or before a big feature.
 ---
 
 # Grill: get on the same page before anything is built

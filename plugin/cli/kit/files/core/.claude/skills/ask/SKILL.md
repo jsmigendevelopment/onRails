@@ -1,6 +1,6 @@
 ---
 name: ask
-description: Use when an agent needs the person, or isn't sure it should interrupt them ("ping me", "tell me when it's ready", "don't wake me", a blocker, a decision to park, a heads-up), or hands work to another session or picks one up ("hand this to the other thread"), or a message touches a run already going ("we won't start it yet", "stop it") - tries every route before blocking, never stops a strongest-tier run on its own call, picks the level, writes the Needs you message with recommended answers, records it and pings through notify.mjs in the same turn, and keeps handoffs quoted, receipted and followed up.
+description: Use when an agent needs the person ("ping me", a blocker), hands work on ("hand this to the other thread"), or a message touches a running job ("we won't start it yet", "stop it").
 ---
 
 # Ask: get the person's attention the right way
@@ -18,7 +18,7 @@ An interruption costs the person their focus. Silence costs the project hours. T
 | Level | When | What you do |
 |---|---|---|
 | 🛑 **Blocker** | Anything on the always-stop list in `AGENTS.md`. The MVP core is unclear (not on Full automation: auto grill guesses it and goes on). A critical security finding. Production is down. Nothing else can move. | Stop that one thing. Ping now. Keep doing other safe work. |
-| ⏳ **Decision** | A schema or API gate the risk dial asks for. Taste, scope or money. Below Full, the review cap was hit (on Full, follow `coordinate`'s review cap: nothing parks). An unclear issue. A stale claim. | Label it `needs-human`. Keep going on other work. The ping is batched: at most one every `batch_minutes` (profile, default 30). |
+| ⏳ **Decision** | A schema or API gate the risk dial asks for. Taste, scope or money. Below Full, the review cap was hit (on Full, follow `coordinate`'s review cap: nothing parks). An unclear issue (on Full, the PM or CTO answers it: `automation`'s `references/full.md`). A stale claim. | Label it `needs-human`. Keep going on other work. The ping is batched: at most one every `batch_minutes` (profile, default 30). |
 | ℹ️ **FYI** | Merged and ready to try. A service's rate limit and when it resets. | Never interrupts. It goes on the board and shows at `/back`. |
 
 Not sure if it's a blocker or a decision? If other work can still move, it's a decision.
@@ -29,12 +29,23 @@ Not sure if it's a blocker or a decision? If other work can still move, it's a d
 
 A blocker parks one item. It never stops the loop. Before you park anything on the person, try every route you're allowed, in this order:
 
-1. the session's environment and setup tools. A command was denied? Run it again as one plain command, or use another tool, before you call it blocked;
+1. the session's environment and setup tools. A command failed on a tool fault (a timeout, a network error, a service's error)? Run it again once as one plain command, or with another tool, before you call it blocked. A command that a permission check refused is neither run again nor tried with another tool (below);
 2. a connected browser;
 3. the setup docs: your tool's documentation pages (`read_documentation` in a Claude Code cloud session), the stack pack, `docs/`;
 4. another account or tool that the `routing` table already gives this job.
 
 Only what's left goes to the person. Note each route you tried and why it didn't clear the block. The message lists them.
+
+**A missing capability is a tool problem** (#1661). It is never the owner's rule and never a hold.
+- **What counts:** an API this session can't call (GraphQL answering 403), a missing tool or binary, a service that is down.
+- **What doesn't count:** a permission check's no, a hook's block, an open permission or trust prompt. Those are limits. Stop that action, post the exact message in the same turn, and go on with other work. Never reword or disguise a command to get it past a check. The exceptions, each once and reported: a hook whose own message says how to do the step safely (decision 1669-2, below), and decision 1894-1's three: retry a `cannot-parse` refusal of a read-only command or of the project's own lint, typecheck or tests in a simpler form; make the edit with the file tool when a hook refuses a script that only edits the project's own files, never for hook or permission files; put a script or file text typed into a command into a file first when a hook says so.
+- **After a permission check's no, stop and ask the person** (decision 1669-1, the owner on #1669). Don't take another tool or another session to the same action, and don't try it another way. Record it with `needs-human` and the exact message: one ⏳, or one 🛑 when nothing else can move. On Full, the same: the action is parked, never waited on, and other work goes on. The refusal is the tool's, with its date. It is never written as the person's rule, and a later, different occasion may ask again.
+- **A hook that says the safe way** (decision 1669-2, the owner on #1669). When a safety hook's own message says how to do the step safely, do exactly that, and report it in the same turn: the command, the hook's message and what you did. A hook that prints the line to run is the plain case: run that line, as rule 15 says, and nothing else. When a hook says to put something in a file first, do that only for a script or file text typed into a command; for an ordinary command, such as a search, stop that step and ask the person, as after a permission check's no (decision 1894-1). On Full, the same: parked, never waited on. This covers a hook's own message only. A permission check's no, and a prompt that is denied or closes unanswered, still stop and go to the person.
+- **Once per step.** A second refusal of the same step stops that step and goes to the person. Never drop the refused part and run the rest, switch tools or sessions to get past a refusal, or change or turn off a hook. The one allowed switch is decision 1894-1's file-tool edit: when a hook refuses a script that only edits the project's own files, make that edit with the file tool, never for hook or permission files.
+- **Do, for a missing capability:** use another API (REST where GraphQL is refused) or another tool that reaches the same end.
+- **Report it** as a tool problem, in the same turn: one comment on the issue or pull request, with the exact message and the route you took. If the kit could have handled it, open an issue for the kit.
+- **Never record it as the person's rule.** No decision row or file, no hold, and no line in a brief or `docs/state.md` that says the person forbids it. Only the person's own words make a rule (rule 16).
+- **No route left?** Then it is a blocker, as this section already says: one `needs-human` record that names the tool problem and each route tried.
 
 **Sandbox blockers** (a blocked install, a read-only `.git`, a closed port, a missing browser): find them all at once with preflight, at the start, and send ONE message for whatever its ladder doesn't clear. `references/preflight.md` has the steps.
 
@@ -76,6 +87,10 @@ Stopping a run throws away the work it already paid for. Restarting pays for it 
 
 **Done when** no strongest-tier run was stopped or restarted without the person's words, and your reply says what keeps running.
 
+## A job the owner asks for
+
+An owner ask is a launch too (#1437). "Start X" gets a ledger row the moment you start it, as `coordinate` step 4 says: `node .agents/skills/coordinate/scripts/ledger.mjs add --project <project> job="<the owner's words>" kind=owner-ask where=visible|detached proof=<proof> check_by=<UTC time>`. "Keep X going" gets a row with a standing proof: add `every=<hours>`, for example `proof=commit:main every=4` for a merge to main every 4 hours. A silent stall counts as a missed check: `ledger.mjs check` lists it as standing-missed. A standing row never closes on proof: when the owner calls it off, `node .agents/skills/coordinate/scripts/ledger.mjs withdraw <id> --project <project> --words "<the owner's words>"`. Never call the job started without its alive proof, or done without its proof.
+
 ## Pause and stop
 
 The person's two words do different things. `P` is `node .agents/skills/ask/scripts/procs.mjs`, the process registry. Neither word waits for the current step to finish.
@@ -83,7 +98,7 @@ The person's two words do different things. `P` is `node .agents/skills/ask/scri
 | They say | It means | Right away |
 |---|---|---|
 | "pause", "hold on", "brb", "pause all" | Back soon | Stop agent work, runs, loops, polling and timers, and start nothing new. Keep only what makes coming back instant, like the session and the dev server: `P stop <id>` for the rest, then `P pause` marks what's left paused. They stop on their own after `[workflow] pause_hours` (2) or at session end. |
-| "stop", "stop everything", "shut it down", "kill it", "go to sleep", "I'm done for the day" | Go to sleep | Stop everything this session owns: `P stop mine`, then cancel the sweep timer (`coordinate`, "Start", step 1) and every loop, monitor and scheduled task you made, with the tool that made it. Nothing of yours may use CPU, memory or network. |
+| "stop", "stop everything", "shut it down", "kill it", "go to sleep", "I'm done for the day" | Go to sleep | Stop everything this session owns: `P stop mine`, then cancel the sweep timer (`coordinate`, "Start", step 1) and every loop, monitor and scheduled task you made, with the tool that made it. Nothing of yours may use CPU, memory or network. Also run `node .agents/skills/coordinate/scripts/stop-switch.mjs set "<why>"`: its marker makes `overlap.mjs` and `gate.mjs` refuse (exit 3) in every worktree of this repo until `clear`. |
 
 Unclear which? Take the lighter one, pause, and say that "stop" also frees the resources.
 
@@ -202,7 +217,7 @@ Steps 2 and 3 happen in the same turn you find the problem. A blocker said only 
   - check it answers the ask's current revision, then add `Reply: <link to the answer>` under the ask. A login alone proves nothing: sessions share one;
   - write it down as `docs/decisions/<issue>-<n>.md`;
   - remove `needs-human`;
-  - add a `decision` board event (`board.mjs event decision issue=14 title="..."`);
+  - add a `decision` board event (`board.mjs event decision id=<ask-id> issue=14 title="..."`). `<ask-id>` is the ask's current revision. Only an answer that names it clears the ask: with no ID, or another revision's, the ask stays open (#1438);
   - write the answered record, if the ask's record exists: `node .agents/skills/coordinate/scripts/insights.mjs write ask answered=<the ask record's file name>`. It counts the minutes waited. The agent that acts on the answer writes it;
   - pick the work back up.
 

@@ -28,7 +28,7 @@ const PREFLIGHT = ["preflight.mjs", "preflight-sys.mjs", "preflight-owner.mjs", 
   "preflight-output.mjs", "preflight-record.mjs", "preflight-registry.mjs",
   "preflight-versions.mjs", "preflight-spawn.mjs", "automation-level.mjs", "identity-profile.mjs"];
 // The process registry ships the same way: the ask skill for agents and the hooks, the CLI for npx onrails ps.
-const PROCS = ["procs.mjs", "procs-sys.mjs", "procs-winacl.mjs", "procs-store.mjs", "procs-path.mjs", "procs-records.mjs", "procs-stop.mjs", "procs-hooks.mjs"];
+const PROCS = ["procs.mjs", "procs-sys.mjs", "procs-winacl.mjs", "procs-store.mjs", "procs-path.mjs", "procs-records.mjs", "procs-stop.mjs", "procs-hooks.mjs", "procs-wait.mjs", "procs-match.mjs"];
 /** Each copy as [master, copy], both relative to the repo. */
 export const COPIES = [
   // Every guide these link to ships beside them (#593), so a link in a copy never points at a file that is not there.
@@ -47,12 +47,17 @@ export const COPIES = [
   [join("scripts", "automation-level.mjs"), join(SRC, "coordinate", "scripts", "automation-level.mjs")],
   // The outline gate reads the level the same way (#1114).
   [join("scripts", "automation-level.mjs"), join(SRC, "writing-for-people", "scripts", "automation-level.mjs")],
+  // Full needs the person's own row (#1607): the merge guard reads it at main's commit, doctor and update in the checkout.
+  [join("scripts", "full-row.mjs"), join(SRC, "coordinate", "scripts", "full-row.mjs")],
+  [join("scripts", "full-row.mjs"), join("cli", "src", "full-row.mjs")],
   ...PROCS.flatMap((name) => [[join("scripts", name), join(SRC, "ask", "scripts", name)], [join("scripts", name), join("cli", "src", name)]]),
   // The insights record format (#329): next to the coordinate skill's writer, and in the CLI for the readers.
   [join("scripts", "insights-record.mjs"), join(SRC, "coordinate", "scripts", "insights-record.mjs")],
   [join("scripts", "insights-record.mjs"), join("cli", "src", "insights-record.mjs")],
   // The retro's gatherer (#830) reads the records with the same validate.
   [join("scripts", "insights-record.mjs"), join(SRC, "retro", "scripts", "insights-record.mjs")],
+  // Its usage object's check (#2079) goes wherever it goes: insights-record.mjs imports it.
+  ...[join(SRC, "coordinate", "scripts"), join("cli", "src"), join(SRC, "retro", "scripts")].map((dir) => [join("scripts", "insights-usage.mjs"), join(dir, "insights-usage.mjs")]),
   // The weekly report (#381) reads the records with the format's validate, so it goes wherever that goes.
   [join("scripts", "insights-week.mjs"), join(SRC, "coordinate", "scripts", "insights-week.mjs")],
   [join("scripts", "insights-week.mjs"), join("cli", "src", "insights-week.mjs")],

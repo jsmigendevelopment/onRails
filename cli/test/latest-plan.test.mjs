@@ -142,7 +142,7 @@ test("AC-698-1: /back and the loop run the plan with the open pull requests, fil
     assert.match(text, /pulls\?state=open&per_page=100" --paginate --slurp/, name);
     assert.match(text, /issues\?state=open/, name);
     assert.match(text, /Update onRails to <version>/, name);
-    assert.match(text, /chore\/<n>-update-onrails/, name);
+    assert.match(text, /feat\/<n>-update-onrails/, name);
   }
 });
 
@@ -157,7 +157,7 @@ test("AC-698-3: /back and the loop open nothing below Full or when on_full is su
 test("AC-698-1: the update skill's pull request steps run the CLI from a temp folder, without --all, and end on the last step", () => {
   const text = skill("update");
   const section = text.split(/^## /m).find((s) => s.startsWith("On Full, as a pull request")) ?? "";
-  assert.match(section, /chore\/<n>-update-onrails/);
+  assert.match(section, /feat\/<n>-update-onrails/);
   assert.match(section, /mktemp -d \/tmp\/onrails-update/);
   assert.match(section, /npx --yes onrails@latest update "<project root>"\)/);
   assert.ok(!/update "<project root>" --all/.test(section), "the plugins and global skills belong to the machine");

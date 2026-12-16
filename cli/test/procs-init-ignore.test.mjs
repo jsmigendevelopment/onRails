@@ -142,6 +142,72 @@ test("start refuses when Git can't verify the index, HEAD, or blob", async () =>
   }
 });
 
+const CRLF = INIT_IGNORE.replaceAll("\n", "\r\n");
+// init's ignore committed as LF, then this clone's eol settings and attributes, then the working copy: git's own
+// checkout of it when content is null, else these bytes written by hand (#1025).
+function eolProject({ config = {}, attributes = null, content = null } = {}) {
+  const sys = project();
+  for (const [key, value] of Object.entries({ "core.autocrlf": "false", ...config })) git(sys.cwd, ["config", key, value]);
+  if (attributes !== null) put(sys.cwd, ".gitattributes", attributes);
+  if (content !== null) put(sys.cwd, IGNORE, content);
+  else {
+    rmSync(join(sys.cwd, IGNORE));
+    git(sys.cwd, ["checkout", "--", IGNORE]);
+  }
+  return sys;
+}
+
+async function accepts(sys) {
+  const started = await startDev(sys);
+  assert.equal(started.code, 0, started.out);
+  assert.equal((await run(sys, ["stop", "mine"])).code, 0);
+}
+
+test("AC-1025-1: WHEN core.autocrlf=true checks out init's ignore with CRLF THEN start accepts it, and the LF copy too", async () => {
+  const sys = eolProject({ config: { "core.autocrlf": "true" } });
+  assert.equal(read(sys.cwd, IGNORE), CRLF, "git itself wrote CRLF");
+  await accepts(sys);
+  await accepts(eolProject({ config: { "core.autocrlf": "true" }, content: INIT_IGNORE }));
+});
+
+test("AC-1025-1: WHEN an eol=crlf attribute checks it out THEN start accepts it; core.eol=crlf alone writes LF, also accepted", async () => {
+  const attribute = eolProject({ attributes: "* text eol=crlf\n" });
+  assert.equal(read(attribute.cwd, IGNORE), CRLF);
+  await accepts(attribute);
+  const eol = eolProject({ config: { "core.eol": "crlf" } });
+  assert.equal(read(eol.cwd, IGNORE), INIT_IGNORE, "core.eol applies only to files git knows are text");
+  await accepts(eol);
+});
+
+const lfSettings = {
+  "core.autocrlf=false and no eol attribute": {},
+  "core.autocrlf=input": { config: { "core.autocrlf": "input" } },
+  "a text eol=lf attribute": { attributes: "* text eol=lf\n" },
+};
+for (const [name, settings] of Object.entries(lfSettings)) {
+  test(`AC-1025-2: WHEN a CRLF copy is written by hand under ${name} THEN start refuses`, async () => refuses(eolProject({ ...settings, content: CRLF })));
+}
+
+const MARK = "filter-ran"; // the clean filter makes it, so a test sees whether checking ran the filter
+const evil = { attributes: `${IGNORE} filter=evil\n`, config: { "core.autocrlf": "true", "filter.evil.clean": `touch ${MARK}; printf '/trust.local.json\\n'` } };
+const crlfOn = { config: { "core.autocrlf": "true" } };
+const attacks = {
+  "1, a CRLF copy with core.autocrlf=false": { content: CRLF },
+  "2, an extra CRLF rule with core.autocrlf=true": { ...crlfOn, content: `${CRLF}*\r\n` },
+  "3, a clean filter that maps any content to init's": { ...evil, content: "*\n" },
+  "4, a UTF-8 BOM": { ...crlfOn, content: `﻿${CRLF}` },
+  "5, a lone CR": { ...crlfOn, content: "/trust.local.json\r" },
+  "5, a trailing space": { ...crlfOn, content: "/trust.local.json \r\n" },
+  "a filter attribute on the exact CRLF bytes": { ...evil, content: CRLF },
+};
+for (const [name, settings] of Object.entries(attacks)) {
+  test(`AC-1025-3: WHEN attack ${name} is tried THEN start refuses and runs no filter`, async () => {
+    const sys = eolProject(settings);
+    await refuses(sys);
+    assert.equal(existsSync(join(sys.cwd, MARK)), false);
+  });
+}
+
 test("AC-1017-2: session-start and guard agree on the init ignore and a changed copy", async () => {
   const { cwd, git: readGit } = project();
   const sys = repoAt(cwd, { platform: process.platform, stdin: JSON.stringify({ tool_name: "Bash", tool_input: { command: "pnpm dev" } }) });

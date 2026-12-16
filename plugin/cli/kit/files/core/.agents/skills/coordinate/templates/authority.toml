@@ -1,0 +1,45 @@
+# The authority policy (#2075): who decides each class of action. Copy it to docs/authority.toml to change it.
+# coordinate's policy.mjs reads docs/authority.toml, or this file, the kit's defaults, when a project has none.
+# These defaults equal today's Full rules.
+#
+# Tiers, least to most restrictive:
+#   "agent"               the builder or the app coordinator
+#   "agent_with_audit"    an agent, after the independent reviews, with its pick recorded
+#   "family_coordinator"  the family coordinator
+#   "owner"               the person
+# When several rules apply, the most restrictive wins. A class that is missing, or a value that isn't a tier, reads as
+# "owner". A change that widens any class needs a person-originated decision record in the same change
+# (policy.mjs check --commit <sha>).
+schema = 1
+
+[authority]
+routine_implementation = "agent"
+reversible_design = "agent_with_audit"
+test_deploy = "agent"
+production_deploy = "owner"
+new_spend = "owner"
+credential_grant = "owner"
+new_data_destination = "owner"
+public_claim = "owner"
+policy_expansion = "owner"
+
+# Merge, per lane (the issue's **Lane:** line). A lane not listed here, or none, is an unknown risk.
+[authority.merge]
+tiny = "agent_with_audit"
+normal = "agent_with_audit"
+risky = "agent_with_audit"
+
+# Fixed holds: these values are the only ones a policy may set.
+[merge]
+require_exact_head = true
+unknown_risk = "hold"
+unresolved_owner_question = "hold"
+
+# A restriction narrows one class and records where it came from. The person lifts an agent-originated one in one
+# ruling: a change that removes it, with their decision record.
+# [[restriction]]
+# class = "merge"
+# lane = "risky"                               # optional: every lane when left out
+# authority = "owner"
+# decision = "docs/decisions/<issue>-<n>.md"
+# originator = "AI pick, not reviewed"         # the decision record's Originator

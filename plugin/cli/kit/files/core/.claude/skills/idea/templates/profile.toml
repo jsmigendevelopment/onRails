@@ -45,6 +45,13 @@ grill = "full"                  # full | auto. Full: the grill asks you, topic b
 package_manager = "pnpm"
 preset = ""                     # a preset from the idea skill's presets/ folder, e.g. "saas"
 
+# [identity]
+# require_signed_commits = false  # true: the merge gate refuses a commit not signed by a trusted account's SSH signing key. setup-github.mjs --signing prints the steps
+
+[gates]
+# Which checks block a merge, read from main by the coordinate skill's gates-mode.mjs. Any other value counts as "gate".
+mode = "audit"                  # audit | gate. Set "gate" once the app is in daily use: it restores the per-pull-request gates
+
 [web]
 framework = "TanStack Start"
 ui = "shadcn/ui + Tailwind"
@@ -151,6 +158,9 @@ prefer = "cloud"                # cloud | local. Unattended work (overnight, res
 
 [lanes]
 # coordination_issue = 123      # the issue where coordinator lanes post `Waiting ·` records. Unset: no wait check
+
+[insights]
+# model = "unknown"             # no model name in records or posted verdicts: the writer records unknown (#1935). Unset: off
 
 [accounts]
 # More than one subscription account? Each one owns its projects and jobs: a fixed split you set.

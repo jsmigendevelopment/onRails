@@ -13,6 +13,7 @@ import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
 import { findCommand } from "../src/system.mjs";
 import { at, mergeMain, reviewed } from "./insights-carry-fakes.mjs";
 import { ME, SCRIPTS } from "./insights-land-fakes.mjs";
+import { mainCommit, onMain } from "./full-row-fakes.mjs";
 
 const P = "repos/acme/app";
 const NOW = "2026-11-27T14:32:00Z";
@@ -36,7 +37,8 @@ function otherOwner(fx, to, script, { safe = (root) => [root], files, env: extra
     writeFileSync(join(home, path), text);
   }
   const api = {
-    [P]: { owner: { login: "writer" } },
+    ...onMain(P, mainCommit(fx.dir)), // main's commit, with the person's row naming Full (#1607)
+    [P]: { owner: { login: "writer" }, default_branch: "main" },
     user: { login: ME },
     [`${P}/pulls/40`]: { head: { sha: to }, base: { sha: "e".repeat(40), ref: "main" }, changed_files: 1 },
     [`${P}/pulls/40/files`]: [{ filename: ".agents/skills/build/SKILL.md", status: "modified" }],

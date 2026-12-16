@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Checks each issue's Size: line (the issues skill, #375): an estimate under 1,000 changed lines, a stated
 // exception, or a split parent that names its open children; a loop-core issue splits at 500. Read only: it writes nothing. The consistency check runs it.
+// A passing estimate over 700 prints a warning and leaves the exit code alone (#1497).
 // Usage:  gh issue list --limit 200 --json id,number,title,author,body,labels | node .agents/skills/ask/scripts/edit-data.mjs | node check-issue-size.mjs --github    issues on stdin
 //         node check-issue-size.mjs docs/issues/*.md     issue files, before GitHub; a `Status: done` file is skipped
 // Exit 0: every issue passes. Exit 1: one line per issue with a gap. Exit 2: the input can't be read, holds no issue,
@@ -13,6 +14,7 @@ import { fileURLToPath } from "node:url";
 
 export const LIMIT = 1000; // changed lines; at this or over, the issue is split
 export const LOOP_CORE_LIMIT = 500; // the same, for an issue whose Modules line names a loop-core path (decision 1265-1)
+export const PLAN_TARGET = 700; // the most to plan a step at: builds run over their estimate, and this leaves room under LIMIT
 // The loop core: the trust, preflight and procs scripts, the coordinate (gate included) and review scripts, and
 // cli/src. A path matches from its start, with or without ".agents/skills/"; prose or a near miss never does.
 export const LOOP_CORE = [
@@ -214,6 +216,17 @@ export function checkSizes(issues) {
   });
 }
 
+/** One warning per passing issue estimated over the planning target. A failing issue, an exception and a split get
+ * none, so a loop-core issue never does: it fails at 500, under the target. */
+export function sizeWarnings(issues) {
+  return issues.flatMap((issue) => {
+    if (sizeProblem(issue, new Set())) return [];
+    const size = readSize(issue.body ?? "");
+    if (size.exception !== null || size.split || size.estimate <= PLAN_TARGET) return [];
+    return [`#${issue.number} ${issue.title}: the estimate is ${comma(size.estimate)} lines, over the ${PLAN_TARGET} target. Cut it to ${PLAN_TARGET} or fewer to leave room under the ${comma(LIMIT)} cap.`];
+  });
+}
+
 // An issue file before GitHub: docs/issues/NNN-short-title.md, titled by its first "# " heading.
 function fromFile(path) {
   const body = readFileSync(resolve(path), "utf8");
@@ -250,6 +263,7 @@ function main(args) {
   }
   const problems = checkSizes(issues);
   for (const line of problems) console.log(line);
+  for (const line of sizeWarnings(issues)) console.log(`warn:  ${line}`);
   const read = `${issues.length} issue${issues.length === 1 ? "" : "s"} read${skipped ? `, ${skipped} done skipped` : ""}.`;
   console.log(problems.length ? `${read} ${problems.length} with a size gap.` : `${read} Every Size: line is under 1,000 lines or a stated exception.`);
   return problems.length ? 1 : 0;

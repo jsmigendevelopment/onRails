@@ -4,15 +4,15 @@
 // (decision 28). The test feeds the repo's real docs/stack.md to the real script through the fake gh, as main's file.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { level } from "../../.agents/skills/coordinate/scripts/agent-files.mjs";
 import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
+import { guardCheckout, onMain } from "./full-row-fakes.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const SCRIPT = join(REPO, ".agents/skills/coordinate/scripts/agent-files.mjs");
 const STACK = join(REPO, "docs/stack.md");
 const stack = () => (existsSync(STACK) ? readFileSync(STACK, "utf8") : null);
 const read = (path) => readFileSync(join(REPO, path), "utf8");
@@ -24,9 +24,13 @@ const PASS = { body: `Code review: approve @ ${HEAD}\nNeeds the person: no\nWeak
 // the contents API gives for a missing file.
 function gate(comments) {
   const text = stack();
+  // Main's commit holds the repo's own docs/stack.md and decisions, so the person's row naming Full is the kit's real one (#1607).
+  const decisions = existsSync(join(REPO, "docs/decisions")) ? readdirSync(join(REPO, "docs/decisions")).filter((name) => name.endsWith(".md")).map((name) => `docs/decisions/${name}`) : [];
+  const guard = guardCheckout(undefined, Object.fromEntries(["docs/stack.md", "docs/decisions.md", ...decisions].filter((p) => existsSync(join(REPO, p))).map((p) => [p, read(p)])));
   const main = text === null ? {} : { [`${P}/contents/docs/stack.md`]: { type: "file", encoding: "base64", path: "docs/stack.md", content: Buffer.from(text).toString("base64") } };
   const fake = fakeGh(tmp("onrails-gh-"), { // gh outside the folder it runs in (#274)
-    [P]: { owner: { login: "writer" } },
+    ...onMain(P, guard.sha),
+    [P]: { owner: { login: "writer" }, default_branch: "main" },
     [`${P}/pulls/9`]: { head: { sha: HEAD }, base: { sha: "e".repeat(40), ref: "main" }, changed_files: 1 },
     [`${P}/pulls/9/files`]: [{ filename: ".agents/skills/pr-review/SKILL.md", status: "modified" }],
     [`${P}/issues/9/comments`]: comments,
@@ -34,7 +38,7 @@ function gate(comments) {
     [`${P}/collaborators/writer/permission`]: { permission: "write" },
     ...main,
   });
-  return spawnSync(process.execPath, [SCRIPT, "gate", "9", "--repo", "acme/kit", "--head", HEAD], { cwd: tmp("onrails-gate-kit-"), encoding: "utf8", env: fake.env });
+  return spawnSync(process.execPath, [guard.script, "gate", "9", "--repo", "acme/kit", "--head", HEAD], { cwd: tmp("onrails-gate-kit-"), encoding: "utf8", env: fake.env });
 }
 
 test("AC-360-1: WHEN main has docs/stack.md with Level full and the kit's review switches THEN gate passes a skill change with a writer's weakening pass, and fails one without it", unixOnly, () => {

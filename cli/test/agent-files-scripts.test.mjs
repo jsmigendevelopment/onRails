@@ -78,7 +78,7 @@ test("#163: a package.json that is new or deleted counts as changed from empty; 
 });
 
 test("#163: on Full a writer's pass at the head passes a scripts change, and a fail refuses it", () => {
-  const go = (comments) => decide({ changed: ["package.json"], packages: { "package.json": { base: json(PKG), head: json(WEAKER) } }, stack: FULL, comments,
+  const go = (comments) => decide({ changed: ["package.json"], packages: { "package.json": { base: json(PKG), head: json(WEAKER) } }, stack: FULL, personRow: { ok: true, id: "1" }, comments,
     head: HEAD, trusted: new Set(["owner"]) });
   const say = (verdict) => ({ body: `Weakening review: ${verdict} @ ${HEAD}`, user: { login: "owner" } });
   assert.equal(go([]).pass, false);

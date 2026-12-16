@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "kind": "fix-round",
+  "at": "2026-12-10T10:18:33.866Z",
+  "issue": 1790,
+  "pr": 1803,
+  "sha": "0db3436fe96e07e7396621f9ee919ffb386f69e5",
+  "job": null,
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 2,
+  "fixed": 2,
+  "model_from": "the brief asks for unknown"
+}

@@ -22,25 +22,25 @@ import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/git
 import { match, parse } from "../../ask/scripts/request-id.mjs";
 
 const HOURS_2 = 2 * 3600e3;
-const HANDOFF = /^Handoff ·/;
+export const HANDOFF = /^Handoff ·/;
 const CLAIM = /^Claimed by /;
-const RECEIPT = /^Got it ·/;
+export const RECEIPT = /^Got it ·/;
 const CHECK_BY = /check by (\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::\d{2})?\s*([^\s·]*)/i;
 const BRANCH = /· branch `?([^\s`]+)`?/;
 
 const labelsOf = (row) => (row.labels || []).map((l) => (typeof l === "string" ? l : l.name));
 const time = (ts) => Date.parse(ts) || 0;
 /** When a comment or an issue was made: gh's createdAt, or REST's created_at. */
-const madeAt = (x) => time(x.createdAt ?? x.created_at);
+export const madeAt = (x) => time(x.createdAt ?? x.created_at);
 /** "2026-11-27 09:00 UTC" for a time in ms. */
 export const utc = (ms) => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 /** The issue a `feat/<n>-...` or `fix/<n>-...` branch is for, as the board reads it. */
 export const issueFromBranch = (ref) => Number(String(ref || "").match(/^[\w-]+\/(\d+)[-_]/)?.[1]) || undefined;
 
 /** The issue's comments by the repo owner or an approved account. */
-const comments = (row, trust) => (row.comments || []).filter((c) => trustedText(c, trust));
+export const comments = (row, trust) => (row.comments || []).filter((c) => trustedText(c, trust));
 /** One rule for every headline: the comment's first text, after any leading space. */
-const headed = (c, re) => re.test(String(c.body || "").trimStart());
+export const headed = (c, re) => re.test(String(c.body || "").trimStart());
 
 /** The handoff records on one issue: its trusted body when it is one, and each record comment. */
 function records(row, trust, replies) {

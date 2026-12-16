@@ -92,7 +92,7 @@ test("AC-1162-2: a walk-back quadratic in blockFinder fails a timing test", asyn
   const cwd = tmp("onrails-notes-quadratic-");
   cpSync(join(root, scripts), join(cwd, scripts), { recursive: true });
   mkdirSync(join(cwd, "cli/test"), { recursive: true });
-  for (const path of [timing, "cli/test/scan-growth.mjs"]) cpSync(join(root, path), join(cwd, path));
+  for (const path of [timing, "cli/test/scan-growth.mjs", "cli/test/timing-reps.mjs"]) cpSync(join(root, path), join(cwd, path));
   const existing = readFileSync(join(cwd, timing), "utf8");
   const shape = '"a list followed by link lines":';
   assert.ok(existing.includes(shape), "list timing fixture changed");

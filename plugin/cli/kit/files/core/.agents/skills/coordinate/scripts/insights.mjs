@@ -6,7 +6,10 @@
 //                                                  nothing (a reviewer): put it at the end of the verdict comment.
 //                                                  A job's line is followed by its run line (#129): job, model,
 //                                                  effort, time from started= and the commit, for people to read.
+// usage.<key>=... and the profile's [usage] table add a job or check record's usage object (#2079): insights-sample.mjs.
 // model and effort are what the caller passes from its own session, else "unknown". ONRAILS_NOW sets the clock (tests).
+// `[insights] model = "unknown"` in docs/profile.toml (#1935): model is "unknown" whatever is passed, with model_from
+// profile-forbids-model-names, so no model name reaches a commit or a comment.
 // Exit 2: an unknown kind, a missing field or a bad value, with the field named; nothing is written. A review or check
 // record with no sha, and a review- job with no sha or pr or an outcome but pass or fail, are refused here too (#749).
 // Exit 1: the write failed for another reason. It never invents a value.
@@ -36,17 +39,19 @@
 //   has-records --issue <n> --sha <sha>   local mode's form (#415): no pull request, so the records match on their
 //       issue and sha instead of pr. Same rule, same exits; its hints don't send you to harvest.
 //   carry --pr <n> --from <reviewed sha> --to <merge sha>   carries a review across a clean merge of main:
-//       insights-carry.mjs says how.
+//       insights-carry.mjs says how. It also reads the records in the checkout harvest writes to (#1890).
 // Format and kinds: references/insights.md. Plain Node 22, no dependencies.
 import { isLogin } from "../../ask/scripts/trust.mjs";
 import { repoTrust, verifiedRecords } from "../../ask/scripts/github-records.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gh, pages } from "./agent-files.mjs";
 import { carry, heldRecords, kindsAt, save } from "./insights-carry.mjs";
 import { LAND_USAGE, canonical, checkoutAt, land, ownAccount, parseLand, recordProblem } from "./insights-land.mjs";
-import { ASK_FILE, KINDS, LINE_START, VERSION, coerce, dayFolder, fileName, parseLine, runLine, toLine, validate, writeProblems } from "./insights-record.mjs";
+import { usageFor, usagePairs } from "./insights-sample.mjs";
+import { ASK_FILE, KINDS, LINE_START, MODEL_FROM_PROFILE, VERSION, checkoutRootAbove, coerce, dayFolder, fileName, forbidsModelNamesAt, parseLine, runLine, toLine, validate, writeProblems } from "./insights-record.mjs";
 
 const USAGE = "usage: insights.mjs write|line <kind> key=value ... | harvest --pr <n> --repo <owner>/<name> | land [--now] [--repo <owner>/<name>] | land --verify <pr> [--repo <owner>/<name>] | has-records --pr <n> --sha <sha> | has-records --issue <n> --sha <sha> | carry --pr <n> --from <sha> --to <sha>";
 // [^\r\n], not ".": a dot stops at U+2028 and U+2029, so a valid line holding one was skipped without a word (#424).
@@ -62,30 +67,53 @@ const flag = (args, name) => (args.includes(name) ? args[args.indexOf(name) + 1]
 /**
  * The checkout's root, from CLAUDE_PROJECT_DIR or the current folder, found without GIT_DIR or GIT_WORK_TREE (#450): a
  * hook's exported GIT_DIR can't point a command at another clone. Not in one: exit `code` (2 for a command that only
- * reads, as no record can be missing).
+ * reads, as no record can be missing; null returns null, for carry, which also reads where harvest writes, #1890).
  */
 function gitRoot(code = 1) {
   const start = process.env.CLAUDE_PROJECT_DIR || process.cwd();
   try {
     return checkoutAt(start);
   } catch {
-    return fail(code, `${start} isn't in a git repo, so there's no docs/insights/ here`);
+    return code === null ? null : fail(code, `${start} isn't in a git repo, so there's no docs/insights/ here`);
   }
 }
 
-function build(kind, pairs) {
+/**
+ * Whether docs/profile.toml turns the model switch on (#1935), in the caller's checkout or in the one this script lives
+ * in (#1941): either with it on keeps model IDs out. Exit 2 on a form it can't read.
+ */
+function modelForbidden() {
+  const roots = [gitRoot(null), checkoutRootAbove(dirname(fileURLToPath(import.meta.url)))].filter((root) => root !== null);
+  try {
+    return [...new Set(roots)].map(forbidsModelNamesAt).some(Boolean);
+  } catch (e) {
+    return fail(2, e.message);
+  }
+}
+
+function build(kind, pairs, noModel) {
   if (!Object.hasOwn(KINDS, kind)) fail(2, `kind: "${kind}" isn't one of ${Object.keys(KINDS).join(", ")}`);
   const at = new Date(process.env.ONRAILS_NOW || Date.now());
   if (Number.isNaN(at.getTime())) fail(2, "at: ONRAILS_NOW isn't a time");
   const record = { v: VERSION, kind, at: at.toISOString(), issue: null, pr: null, sha: null, job: null, tool: null, model: "unknown", effort: "unknown" };
   const passed = new Set();
-  for (const pair of pairs) {
+  let usage;
+  try { usage = usagePairs(pairs); } catch (e) { fail(2, e.message); }
+  for (const pair of usage.rest) {
     const eq = pair.indexOf("=");
     if (eq < 1) fail(2, `"${pair}" isn't key=value`);
     const name = pair.slice(0, eq);
     if (["v", "kind", "at"].includes(name)) fail(2, `${name}: set by the writer, not passed`);
     try { record[name] = coerce(kind, name, pair.slice(eq + 1)); } catch (e) { fail(2, e.message); }
     passed.add(name);
+  }
+  if (noModel) Object.assign(record, { model: "unknown", model_from: MODEL_FROM_PROFILE });
+  // A run's usage object (#2079): measurement only, so validate checks its alias like any other field.
+  try {
+    const used = usageFor(record, usage.given, gitRoot(null));
+    if (used) record.usage = used;
+  } catch (e) {
+    fail(2, e.message);
   }
   if (kind === "ask" && passed.has("answered")) answer(record, passed);
   // writeProblems is for a new record only (#749): harvest, land and the merge step keep validate's older, wider rule.
@@ -128,7 +156,7 @@ function answer(record, passed) {
 
 function writeOrLine(cmd, kind, pairs) {
   if (!kind) fail(2, `kind: missing. ${USAGE}`);
-  const record = build(kind, pairs);
+  const record = build(kind, pairs, modelForbidden());
   // A job's line ends with the run line people read on GitHub (#129); the comment above it is what harvest reads.
   if (cmd === "line") return process.stdout.write(`${toLine(record)}\n${kind === "job" ? `Run: ${runLine(record)}\n` : ""}`);
   const root = gitRoot();
@@ -313,7 +341,7 @@ else if (cmd === "land" && !parseLand(rest)) fail(2, LAND_USAGE);
 else if (cmd === "harvest" || cmd === "land" || cmd === "carry") {
   try {
     if (cmd === "harvest") harvest(rest);
-    else if (cmd === "carry") carry(rest);
+    else if (cmd === "carry") carry(rest, () => gitRoot(null));
     else land(gitRoot(), rest);
   } catch (e) {
     fail(2, String(e.stderr || e.message).trim());

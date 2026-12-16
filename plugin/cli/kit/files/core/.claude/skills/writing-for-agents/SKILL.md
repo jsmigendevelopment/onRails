@@ -1,6 +1,6 @@
 ---
 name: writing-for-agents
-description: Use when writing or editing anything an agent reads ("write a skill", "edit this skill", "update AGENTS.md", "this skill doesn't fire", "make this prompt shorter") - a skill, AGENTS.md, a reference file or an issue body. Text a person reads goes to writing-for-people. Blunt short sentences, a description that triggers, steps that end on a clear "done when", a skill or a reference file or neither, cutting lines that change nothing, and editing in .agents/skills, then syncing.
+description: Use when writing or editing what an agent reads ("write a skill", "update AGENTS.md", "this skill doesn't fire"). Text a person reads goes to writing-for-people.
 ---
 
 # Writing for agents
@@ -22,9 +22,8 @@ The description is the only part of a skill loaded every session. Its words deci
 
 - Start with "Use when" and the job.
 - Then, in quotes, the words people really say: `("debug this", "it's broken")`. One phrase per distinct case. Three ways to say the same case is one case.
-- Then, after ` - `, what the skill does, as a short run of verbs.
 - Use the words the person, the issues and the other skills already use. Shared words make it fire.
-- Keep it under about 80 words.
+- At most 250 bytes, triggers only: the steps go in the body. In the kit, `node scripts/sync-skills.mjs --check` fails a longer one.
 - A skill that doesn't fire? Fix the description's words first. Copying the skill into `AGENTS.md` is the last resort.
 
 ## Steps that end on "done when"

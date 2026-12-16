@@ -6,9 +6,10 @@ import { TEST_SCENARIOS, cleanSetup, skipWin } from "./harness.mjs";
 
 const GOOD = { steps: [{ text: "1. Who is it for?\nRecommended: flatmates." }], cost: 0.02 };
 const BAD = { steps: [{ write: "app.js", content: "x" }, { text: "Built it." }], cost: 0.03 };
-// A scenario's and an arm's fields before #1346; an arm adds only turns and seconds.
+// A scenario's and an arm's fields before #1346; an arm adds only turns and seconds, and #1362 drops numTurns, which
+// held the same count as turns.
 const SCENARIO_KEYS = ["arms", "manual", "name", "verdict", "warnings"];
-const ARM_KEYS = ["checks", "claudeCodeVersion", "costUsd", "durationMs", "numTurns", "seconds", "status", "subtype", "tokens", "turns"];
+const ARM_KEYS = ["checks", "claudeCodeVersion", "costUsd", "durationMs", "seconds", "status", "subtype", "tokens", "turns"];
 const CASES = [
   ["pass", { with: GOOD, without: BAD }, 0],
   ["fail", { with: BAD, without: BAD }, 1],

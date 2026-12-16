@@ -34,6 +34,9 @@ export { generated, trustedRoot };
 export const MAX_CHANGED_LINES = 1000;
 export const EXCEPTION_LABEL = "size-exception";
 export const LOCKFILES = /(?:^|\/)(?:pnpm-lock\.yaml|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|bun\.lockb?|deno\.lock|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum|Podfile\.lock|pubspec\.lock|flake\.lock|mix\.lock|packages\.lock\.json|gradle\.lockfile)$/;
+// An evidence record, written by evidence.mjs (#1349). Only this exact path counts as generated, as with docs/insights/:
+// any other file under docs/evidence/ is counted, and `evidence.mjs verify` refuses it.
+export const EVIDENCE_FILE = /^docs\/evidence\/\d+\/[0-9a-f]{40}\.jsonl$/;
 const TEST_DIRS = new Set(["test", "tests", "__tests__", "e2e", "spec"]);
 const FIXTURE_DIRS = new Set(["fixture", "fixtures", "__fixtures__", "testdata"]);
 // Data a test reads. Any other type, a file with no extension included, counts: a reviewer may have to read it.
@@ -74,7 +77,7 @@ export function measure(files, isGenerated) {
     const what = SOURCE.test(hidden.filename) ? "source code" : "a file of no known binary type";
     throw new Error(`${hidden.filename} is ${what} that shows as binary (it holds a NUL byte), so its lines can't be counted. Take the NUL byte out, or save a UTF-16 file as UTF-8.`);
   }
-  const skippedPath = (path) => LOCKFILES.test(path) || isFixture(path) || isGenerated.has(path);
+  const skippedPath = (path) => LOCKFILES.test(path) || isFixture(path) || EVIDENCE_FILE.test(path) || isGenerated.has(path);
   const skipped = (f) => skippedPath(f.filename) && (!f.previous_filename || skippedPath(f.previous_filename));
   const lines = (f) => f.additions + f.deletions;
   const counted = files.filter((f) => !skipped(f));

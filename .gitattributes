@@ -24,6 +24,8 @@ cli/README.md linguist-generated
 .agents/skills/ask/scripts/preflight-versions.mjs linguist-generated
 .agents/skills/ask/scripts/preflight.mjs linguist-generated
 .agents/skills/ask/scripts/procs-hooks.mjs linguist-generated
+.agents/skills/ask/scripts/procs-wait.mjs linguist-generated
+.agents/skills/ask/scripts/procs-match.mjs linguist-generated
 .agents/skills/ask/scripts/procs-path.mjs linguist-generated
 .agents/skills/ask/scripts/procs-records.mjs linguist-generated
 .agents/skills/ask/scripts/procs-stop.mjs linguist-generated
@@ -40,7 +42,9 @@ cli/README.md linguist-generated
 .agents/skills/build/references/testing.md linguist-generated
 .agents/skills/coordinate/scripts/command-for.mjs linguist-generated
 .agents/skills/coordinate/scripts/automation-level.mjs linguist-generated
+.agents/skills/coordinate/scripts/full-row.mjs linguist-generated
 .agents/skills/coordinate/scripts/insights-record.mjs linguist-generated
+.agents/skills/coordinate/scripts/insights-usage.mjs linguist-generated
 .agents/skills/coordinate/scripts/insights-runs.mjs linguist-generated
 .agents/skills/coordinate/scripts/insights-week.mjs linguist-generated
 .agents/skills/name/scripts/command-for.mjs linguist-generated
@@ -51,6 +55,7 @@ cli/README.md linguist-generated
 .agents/skills/research/scripts/research-destination.mjs linguist-generated
 .agents/skills/research/scripts/research-profile.mjs linguist-generated
 .agents/skills/retro/scripts/insights-record.mjs linguist-generated
+.agents/skills/retro/scripts/insights-usage.mjs linguist-generated
 .agents/skills/update/scripts/latest.mjs linguist-generated
 .agents/skills/update/scripts/latest-report.mjs linguist-generated
 .agents/skills/writing-for-people/scripts/automation-level.mjs linguist-generated
@@ -60,9 +65,11 @@ cli/README.md linguist-generated
 .agents/skills/writing-for-people/scripts/research-profile.mjs linguist-generated
 cli/src/check-research.mjs linguist-generated
 cli/src/automation-level.mjs linguist-generated
+cli/src/full-row.mjs linguist-generated
 cli/src/command-for.mjs linguist-generated
 cli/src/identity-profile.mjs linguist-generated
 cli/src/insights-record.mjs linguist-generated
+cli/src/insights-usage.mjs linguist-generated
 cli/src/insights-runs.mjs linguist-generated
 cli/src/insights-week.mjs linguist-generated
 cli/src/latest.mjs linguist-generated
@@ -80,6 +87,8 @@ cli/src/preflight-sys.mjs linguist-generated
 cli/src/preflight-versions.mjs linguist-generated
 cli/src/preflight.mjs linguist-generated
 cli/src/procs-hooks.mjs linguist-generated
+cli/src/procs-wait.mjs linguist-generated
+cli/src/procs-match.mjs linguist-generated
 cli/src/procs-path.mjs linguist-generated
 cli/src/procs-records.mjs linguist-generated
 cli/src/procs-stop.mjs linguist-generated

@@ -241,3 +241,20 @@ test("#1351 fence: the project reader reads a file saved over the checked one, a
   const read = () => withFs("statSync", zero, () => withFs("fstatSync", zero, () => reader(root).text("docs/a.txt")));
   assert.equal(read(), "NEW\n", "inode 0 with /proc");
 });
+
+// A hard link isn't a symbolic link, and its open file and checked path are one inode, so only the link count shows it
+// (#1464). readSync is watched, so "reads nothing" means no byte was read, not only an empty answer.
+test("AC-1464-1: WHEN a file in ~/.onrails is a hard link to a protected file THEN the home-profile read refuses it and reads nothing", () => {
+  const home = tmp("onrails-hardlink-");
+  put(home, ".env.d/secrets.toml", "SECRET=1\n");
+  put(home, ".onrails/plain.toml", "[me]\nname = \"Ines Corvo\"\n");
+  fs.linkSync(join(home, ".env.d/secrets.toml"), join(home, ".onrails/profile.toml"));
+  let reads = 0;
+  const count = (readSync) => (...args) => { reads += 1; return readSync(...args); };
+  const text = withFs("readSync", count, () => reader(home, { home }).text(".onrails/profile.toml"));
+  assert.deepEqual({ text, reads }, { text: "", reads: 0 }, "the hard-linked secret is refused before any read");
+  // A file with one link is still read, as before.
+  const plain = withFs("readSync", count, () => reader(home, { home }).text(".onrails/plain.toml"));
+  assert.equal(plain, "[me]\nname = \"Ines Corvo\"\n");
+  assert.ok(reads > 0, "the single-link file was read");
+});

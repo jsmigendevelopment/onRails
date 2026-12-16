@@ -25,6 +25,7 @@ The labels are an AI pick, not reviewed. The owner can change any of them. `cli/
 | `issues` | `mixed` | The contract (acceptance checks, size, risk, dependencies) is method. Moves to apps: the Recipes line, the generator line and the `pnpm pr:rules` and preview wording. |
 | `join` | `mixed` | Mapping a repo and grilling the person on what the code can't say is method. Moves to apps: running the app and the app-shaped docs it writes. |
 | `name` | `app-only` | Names the app, makes its repo and moves the kickoff notes into `docs/`. |
+| `new` | `core` | One front door for a fix, a change or a feature: sorts the request against the record and hands off to the existing skills. |
 | `pr-review` | `app-only` | Reviews a code diff for tests, fence, architecture and readability. |
 | `pr-security` | `app-only` | Audits a code diff for access, input, secrets and injection. |
 | `pyramid` | `mixed` | Passes, the thin test and the plan check are method. Moves to apps: slice 0 (the running app, the stack pack, the test deploy) and designing the schema and API from the wireframes. |

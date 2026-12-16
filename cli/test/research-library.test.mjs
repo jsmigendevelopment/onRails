@@ -2,14 +2,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
-import { chmodSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkPrivate, entryPaths, insertEntry, readLibrarySetting, readManifest, REQUIRED, resolvePath, stripPersonal, validateManifest } from "../../scripts/research-library.mjs";
 import { doctor } from "../src/doctor.mjs";
 import { libraryInit } from "../src/library-init.mjs";
 import { copyProfileIfMissing, profileCopy } from "../src/profile.mjs";
-import { exists, logger, put, read, safeEnv, tmp } from "./helpers.mjs";
+import { exists, fake, logger, put,read, safeEnv, tmp } from "./helpers.mjs";
 
 const repo = (path) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
 const SCRIPT = repo("scripts/research-library.mjs");
@@ -102,8 +102,7 @@ test("insertEntry adds a table row, a newest-first block, a line ending and a fi
 function fakeGh(answers) {
   const bin = tmp("onrails-gh-");
   const cases = Object.entries(answers).map(([repoName, out]) => `  repos/${repoName}) ${out} ;;`).join("\n");
-  put(bin, "gh", `#!/bin/sh\n[ "$1" = api ] || exit 9\ncase "$2" in\n${cases}\n  *) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;\nesac\n`);
-  chmodSync(join(bin, "gh"), 0o755);
+  fake(bin, "gh", `#!/bin/sh\n[ "$1" = api ] || exit 9\ncase "$2" in\n${cases}\n  *) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;\nesac\n`);
   return safeEnv({}, { bins: [bin] });
 }
 const runPrivate = (repoName, env) => spawnSync(process.execPath, [SCRIPT, "private", repoName], { env, encoding: "utf8" });

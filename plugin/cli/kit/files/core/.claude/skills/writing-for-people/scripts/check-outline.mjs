@@ -70,21 +70,45 @@ export function readyLines(text, { root, stack, privateResearch = false }) {
   return { ok, lines };
 }
 
+// A space, a tab or a line end: the only characters between words.
+const gap = (text, i) => {
+  const c = text.charCodeAt(i);
+  return c === 32 || c === 9 || c === 10;
+};
 // Words, split on spaces, tabs and line ends only: a no-break space stays inside its word, so the diff shows it.
-const words = (lines) => lines.join("\n").split(/[ \t\n]+/).filter(Boolean);
-const shown = (list) => printable(list.length > MOST_WORDS ? `${list.slice(0, MOST_WORDS).join(" ")} ... (${list.length - MOST_WORDS} more words)` : list.join(" "));
+// Kept as start and end offsets in one typed array, not a string per word: a list of hundreds of thousands of live
+// strings made the garbage collector's work grow faster than the text (#1770).
+function words(lines) {
+  const text = lines.join("\n");
+  const at = new Int32Array(text.length + 1);
+  let n = 0;
+  for (let i = 0; i < text.length;) {
+    while (i < text.length && gap(text, i)) i++;
+    if (i === text.length) break;
+    at[n++] = i;
+    while (i < text.length && !gap(text, i)) i++;
+    at[n++] = i;
+  }
+  return { text, at, length: n / 2 };
+}
+const word = (list, k) => list.text.slice(list.at[2 * k], list.at[2 * k + 1]);
+// The words from `from` up to `to`, at most MOST_WORDS of them, then the count of the rest.
+function shown(list, from, to) {
+  const some = Array.from({ length: Math.min(to - from, MOST_WORDS) }, (_, k) => word(list, from + k)).join(" ");
+  return printable(to - from > MOST_WORDS ? `${some} ... (${to - from - MOST_WORDS} more words)` : some);
+}
 
 // The words that differ: the common start and end are dropped, so one changed, added or dropped stretch shows whole.
 // Linear, unlike a full word diff, and enough to name what moved.
 function wordDiff(want, got) {
   const a = words(want), b = words(got);
   let start = 0;
-  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  while (start < a.length && start < b.length && word(a, start) === word(b, start)) start++;
   let end = 0;
-  while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  while (end < a.length - start && end < b.length - start && word(a, a.length - 1 - end) === word(b, b.length - 1 - end)) end++;
   const out = [];
-  if (a.length - end > start) out.push(`- ${shown(a.slice(start, a.length - end))}`);
-  if (b.length - end > start) out.push(`+ ${shown(b.slice(start, b.length - end))}`);
+  if (a.length - end > start) out.push(`- ${shown(a, start, a.length - end)}`);
+  if (b.length - end > start) out.push(`+ ${shown(b, start, b.length - end)}`);
   if (out.length) return out;
   // The same words with other spacing or line breaks: show the first line that differs.
   const at = want.findIndex((line, i) => line !== got[i]);

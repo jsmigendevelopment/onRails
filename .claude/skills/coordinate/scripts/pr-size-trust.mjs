@@ -41,7 +41,7 @@ export function trustedPullText(repo, pull) {
   const user = pull.user;
   if (!isLogin(user?.login)) return false;
   const owner = repositoryOwner(JSON.parse(gh(`repos/${repo}`)));
-  if (verifiedText(pull, { owner, accounts: [] })) return true;
+  if (verifiedText(pull, { owner, accounts: [] }, repo)) return true;
   const script = fileURLToPath(new URL("../../ask/scripts/trust.mjs", import.meta.url));
   const result = spawnSync(process.execPath, [script, "-", "--owner", owner, "--json"], {
     cwd: checkoutRoot(), env: gitHelperEnv(), encoding: "utf8", input: JSON.stringify(attachEdits(structuredClone(pull), (process.env.GH_HOST || "github.com").toLowerCase())),
@@ -53,11 +53,12 @@ export function trustedPullText(repo, pull) {
 
 /** git with SAFE_GIT, no token, and no global or system config or attributes. Its output as text; throws when it fails
  * (the error's `status` is git's exit code). `env` adds variables after the unsafe ones are dropped. `trust` is the
- * one folder the call names safe.directory (#432), `trustedRoot()` unless the caller passes `false`. */
-export function git(args, { cwd, input, env: extra = {}, trust = trustedRoot() } = {}) {
+ * one folder the call names safe.directory (#432), `trustedRoot()` unless the caller passes `false`. `encoding: "buffer"`
+ * gives the bytes as they are, as a blob's content needs (#1867). */
+export function git(args, { cwd, input, env: extra = {}, trust = trustedRoot(), encoding = "utf8" } = {}) {
   const safe = trust ? ["-c", `safe.directory=${trust}`] : [];
   const r = spawnSync("git", [...SAFE_GIT, ...safe, ...args], {
-    cwd, input, encoding: "utf8", maxBuffer: 256 * 1024 * 1024,
+    cwd, input, encoding, maxBuffer: 256 * 1024 * 1024,
     // GIT_CONFIG_NOSYSTEM doesn't cover $(prefix)/etc/gitattributes, which the user owns under Homebrew.
     env: { ...safeGitEnv(), ...extra },
   });

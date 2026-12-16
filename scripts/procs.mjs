@@ -16,6 +16,8 @@
 //   node procs.mjs resume                           back from a pause
 //   node procs.mjs session-start | session-end      the hooks: warn about orphans; stop this session's records
 //   node procs.mjs ps [dir] [--stop <x>] [--yes]    list and stop, for npx onrails ps
+//   node procs.mjs wait <id> --for <regex> [--final] [--max <s>] | quiet [--minutes <n>] [--max <s>]   block until its log has a matching
+//                                                   line (--final: its last line, once it exited), or the gate's quiet rule held (procs-wait.mjs)
 // list, ps and doctor only read. stop and the session hooks also drop the records of processes that have exited.
 // A record's owner is the session (CLAUDE_CODE_SESSION_ID, the hook's session_id, or --owner) and the
 // agent's own process (claude or codex) with its start time. Stale: it still runs, but its owner is gone,
@@ -24,14 +26,15 @@
 // time, or a PID whose start time changed, is left alone.
 // Exit 0: done. 1: something was refused or can't be read. 2: a bad flag.
 // The master copy is scripts/procs.mjs in the kit; sync-skills.mjs copies it into the ask skill and the CLI.
-import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { readFileSync, rmSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureWatcher, printable, readGuard, reap, sessionEnd, sessionStart, stopWorktrees, watch } from "./procs-hooks.mjs";
 import { MINUTE, SCRIPT, age, iso, newId, newRecord, survey, whoAmI } from "./procs-records.mjs";
 import { FIX, askAgain, fixable, homeDir, logFor, registryPath, untrusted, update } from "./procs-store.mjs";
-import { GRACE_S, NO_LIST, floor, forget, guardMessage, guarded, quote, stopRecords } from "./procs-stop.mjs";
+import { GRACE_S, NO_LIST, floor, forget, guardMessage, guarded, ownScript, quote, stopRecords } from "./procs-stop.mjs";
 import { realSys } from "./procs-sys.mjs";
+import { quiet, waitFor } from "./procs-wait.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const PAUSE_HOURS = 2;
@@ -91,6 +94,7 @@ function start(sys, log, { path, me, flags, command }) {
   if (why) return fail(log, `Nothing started: the registry can't be used (${why}). ${afterRefusal(why, dirname(path))}`, 1);
   const id = newId(sys, path);
   const logFile = logFor(sys, path, id);
+  rmSync(logFile, { force: true }); // a reused id's old log goes, so wait reads this run alone (#1785); a link goes, never its target
   const pid = sys.spawn(command, { cwd: sys.cwd, log: logFile });
   if (!pid) return fail(log, `Couldn't start ${command[0]}. Is it installed and on PATH?`, 1);
   // A record with no start time could later match any process with that PID, so it is never written.
@@ -201,32 +205,33 @@ function resume(sys, log, { dir, me }) {
   return 0;
 }
 
-const VALUE = new Set(["--why", "--until", "--for", "--owner", "--grace", "--registry", "--stop", "--guard", "--in", "--older"]);
-const BOOL = new Set(["--mine", "--json", "--yes"]);
+const VALUE = new Set(["--why", "--until", "--for", "--owner", "--grace", "--registry", "--stop", "--guard", "--in", "--older", "--max", "--minutes"]);
+const BOOL = new Set(["--mine", "--json", "--yes", "--final"]);
 
 // A value flag given twice is refused, never overwritten: a later copy must not replace --guard, --registry or --grace.
-// Everything after -- is a command (start) or ids (reap), never an option.
+// Everything after -- is a command (start) or ids (reap), never an option. It reads on past an error, for the command (#1871).
 function parse(argv) {
-  const flags = {}, rest = [];
+  const flags = {}, rest = [], errors = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--") return { flags, rest, command: argv.slice(i + 1) };
+    if (a === "--") return { error: errors[0], flags, rest, command: argv.slice(i + 1) };
     if (VALUE.has(a)) {
-      if (argv[i + 1] === undefined) return { error: `${a} needs a value` };
-      if (Object.hasOwn(flags, a.slice(2))) return { error: `${a} is given twice` };
-      flags[a.slice(2)] = argv[++i];
+      const value = argv[++i];
+      if (value === undefined || Object.hasOwn(flags, a.slice(2))) errors.push(`${a} ${value === undefined ? "needs a value" : "is given twice"}`);
+      else flags[a.slice(2)] = value;
     } else if (BOOL.has(a)) flags[a.slice(2)] = true;
-    else if (a.startsWith("-")) return { error: `Unknown option: ${a}` };
+    else if (a.startsWith("-")) errors.push(`Unknown option: ${a}`);
     else rest.push(a);
   }
-  return { flags, rest, command: [] };
+  return { error: errors[0], flags, rest, command: [] };
 }
 
-const USAGE = "Usage: procs.mjs start --why \"...\" --until \"...\" [--for <min>] -- <command> | list [--mine] [--json] | stop <id|mine|stale|all|pid> [--yes] | stop worktrees [--in <folder>] [--older <hours>] [--yes] | pause [<id>...] | resume | session-start | session-end | guard";
+const USAGE = "Usage: procs.mjs start --why \"...\" --until \"...\" [--for <min>] -- <command> | list [--mine] [--json] | stop <id|mine|stale|all|pid> [--yes] | stop worktrees [--in <folder>] [--older <hours>] [--yes] | pause [<id>...] | resume | wait <id> --for <regex> [--final] [--max <s>] | quiet [--minutes <n>] [--max <s>] | session-start | session-end | guard";
 
 // The PreToolUse hook of Claude Code and Codex (#842): reads the tool call on stdin and blocks a long-running command
 // that isn't started through the registry (exit 2, the reason on stderr, which the agent reads). Check registry trust
-// only for a call the hook blocks. After a `cd` the hint uses the script's absolute path (#844).
+// only for a call the hook blocks. The hint names the script by its absolute path (#844), from any folder (#1848). Only this file is
+// the kit's own procs.mjs, read from the folder the call says it runs in (#1848).
 async function guard(sys, err) {
   const registryProblem = (cd) => {
     try {
@@ -238,16 +243,20 @@ async function guard(sys, err) {
     }
   };
   try {
-    const message = guardMessage(JSON.parse((await sys.stdin()) || "{}"), SCRIPT, `node ${quote(SELF.replace(/\\/g, "/"))}`, registryProblem);
+    const call = JSON.parse((await sys.stdin()) || "{}");
+    const kit = ownScript(SELF, typeof call?.cwd === "string" && isAbsolute(call.cwd) ? call.cwd : sys.cwd);
+    // The line it prints names this file by its absolute path, from any folder: a relative one may name another checkout's copy.
+    const anchored = `node ${quote(SELF.replace(/\\/g, "/"))}`;
+    const message = guardMessage(call, anchored, anchored, registryProblem, kit);
     if (message) return err(message), 2;
   } catch { /* an unreadable call is not this hook's to refuse */ }
   return 0;
 }
 
-/** Runs one command. sys is the machine, log prints a line, ask(question) asks the person (the CLI passes a terminal). */
-export async function main(argv, { sys = realSys(), log = console.log, err = console.error, ask } = {}) {
+/** Runs one command. sys is the machine, log prints a line, ask(question) asks the person (the CLI passes a terminal), rows quiet's process rows (tests). */
+export async function main(argv, { sys = realSys(), log = console.log, err = console.error, ask, rows } = {}) {
   const { error, flags, rest, command } = parse(argv);
-  if (error) return fail(log, `${error}\n${USAGE}`);
+  if (error) return fail(log, `${error}\n${USAGE}`, rest[0] === "quiet" ? 1 : 2); // quiet's 2 means call it again (#1871)
   if (rest[0] === "guard") return guard(sys, err);
   askAgain(sys); // git's and the ACL reader's answers last one command
   let [cmd, ...args] = rest;
@@ -268,6 +277,8 @@ export async function main(argv, { sys = realSys(), log = console.log, err = con
     case "stop": return stop(sys, log, ctx);
     case "pause": return pause(sys, log, ctx);
     case "resume": return resume(sys, log, ctx);
+    case "wait": return waitFor(sys, log, ctx);
+    case "quiet": return quiet(sys, log, { ...ctx, rows, err });
     case "session-start": return sessionStart(sys, log, ctx);
     case "session-end": return sessionEnd(sys, log, ctx);
     case "watch": return watch(sys, path, readGuard(flags.guard));

@@ -14,3 +14,15 @@ test("AC-511-1: WHEN the stack skill's pack-change check is read THEN it says to
   assert.match(line, /`ONRAILS_PRETTIER_DIR`/);
   assert.match(line, /AC-421-2/);
 });
+
+test("AC-647-1: WHEN CONTRIBUTING.md tells a contributor what to run after changing a pack THEN it also says to run npm test in cli/ with ONRAILS_PRETTIER_INSTALL=1 or ONRAILS_PRETTIER_DIR", () => {
+  const guide = readFileSync(new URL('CONTRIBUTING.md', root), 'utf8');
+  const line = guide.split('\n').find((l) => l.includes('If you changed a pack, run'));
+  assert.ok(line, 'CONTRIBUTING.md says what to run after changing a pack');
+  const after = line.slice(line.indexOf('If you changed a pack, run'));
+  const sentence = after.slice(0, after.indexOf('Install a pack'));
+  assert.match(sentence, /`npm test` in `cli\/`/);
+  assert.match(sentence, /`ONRAILS_PRETTIER_INSTALL=1`/);
+  assert.match(sentence, /`ONRAILS_PRETTIER_DIR`/);
+  assert.match(sentence, /AC-421-2/);
+});
