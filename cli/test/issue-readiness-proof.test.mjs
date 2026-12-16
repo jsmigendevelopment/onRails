@@ -33,6 +33,21 @@ test("AC-2080-1: WHEN an `auto` check has no `Proof —` line THEN readiness pri
   assert.doesNotMatch(result.out, /AC-9-1 has no/);
 });
 
+test("AC-2080-1: WHEN a check quotes the proof marker THEN both warnings still reach the writer", () => {
+  const result = check(body("- [ ] `auto` AC-9-1: WHEN the page mentions `Proof —` THEN existing tests pass.\n"));
+  assert.equal(result.status, 0);
+  assert.match(result.out, /AC-9-1 has no "Proof —" line/);
+  assert.match(result.out, /AC-9-1 only says existing tests pass/);
+});
+
+test("AC-2080-1: WHEN a proof line is empty THEN later text and the next check's proof cannot fill it", () => {
+  const result = check(body(ac(1, "existing tests pass", false), "  Proof —   \n  Another note.\n", ac(2)));
+  assert.equal(result.status, 0);
+  assert.match(result.out, /AC-9-1 has no "Proof —" line/);
+  assert.match(result.out, /AC-9-1 only says existing tests pass/);
+  assert.doesNotMatch(result.out, /AC-9-2 has no/);
+});
+
 test("AC-2080-2: WHEN two checks carry AC-9-2 THEN readiness fails", () => {
   const result = check(body(ac(1), ac(2), ac(2, "it hides nothing")));
   assert.equal(result.status, 1);

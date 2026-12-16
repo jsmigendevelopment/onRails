@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { plainIssueBody, readAcs } from "./check-gate-acs.mjs";
 
 const USAGE = "Usage: node check-issue-readiness.mjs [<body-file>|-]";
-const WHEN_THEN = /^WHEN[*_`]*\s+\S.*?\s[*_`]*THEN[*_`]*\s+\S/i;
+const WHEN_THEN = /^WHEN[*_`]*\s+\S.*?\s[*_`]*THEN[*_`]*\s+\S/is;
 const SCOPE = /^(?:out[ -]of[ -]scope|not in scope|non-goals?)(?:\s*:\s*(.*))?$/i;
 const READINESS = { readiness: true };
 const HEADING = /^\s{0,3}#{1,6}[ \t]+(.*)$/;
@@ -69,7 +69,7 @@ function decisionProblem(line) {
 }
 
 // Proof rule (#2080): an `auto` check names the test that proves it and the wrong build that test catches.
-const PROOF = /\bProof\s*[—–:-]/i;
+const PROOF = /\nProof[ \t]*[—–:-][ \t]*/i;
 const ONLY_EXISTING = /^[\s"'`*_]*(?:all\s+|the\s+|every\s+)*(?:existing|current|old)\s+tests?\s+(?:still\s+|continue\s+to\s+)?(?:pass|passes|green|are\s+green|stay\s+green|stays\s+green)\W*$/i;
 
 // The problems in the numbering and proofs of the checks: { errors, warnings }, each a line to print.
@@ -85,7 +85,7 @@ function proofProblems(acs) {
     if (parts) numbers.set(parts[1], [...(numbers.get(parts[1]) ?? []), Number(parts[2])]);
     const [claim, ...proof] = ac.text.split(PROOF);
     const then = claim.split(/\bTHEN\b/i).slice(1).join(" THEN ");
-    if (ac.tag === "auto" && !proof.join("").trim()) warnings.push(`${ac.id} has no "Proof —" line. Name the test that proves it and a wrong build it would catch.`);
+    if (ac.tag === "auto" && !proof.some((part) => /^\S/.test(part))) warnings.push(`${ac.id} has no "Proof —" line. Name the test that proves it and a wrong build it would catch.`);
     if (ONLY_EXISTING.test(then)) warnings.push(`${ac.id} only says existing tests pass. Name the behaviour that must stay the same.`);
   }
   for (const [prefix, list] of numbers) {
@@ -114,10 +114,11 @@ function main(args) {
   }
 
   const missing = [];
-  if (!readAcs(body, READINESS).some((ac) => WHEN_THEN.test(ac.text))) {
+  const acs = readAcs(body, { ...READINESS, preserveLines: true });
+  if (!acs.some((ac) => WHEN_THEN.test(ac.text))) {
     missing.push("Missing acceptance checks. Add AC-<issue>-<n>: WHEN <situation> THEN <result>.");
   }
-  const { errors, warnings } = proofProblems(readAcs(body, READINESS));
+  const { errors, warnings } = proofProblems(acs);
   missing.push(...errors);
   if (!hasScope(body)) missing.push("Missing out-of-scope line. Write what this issue excludes.");
   for (const problem of decisionLines(body).map(decisionProblem)) if (problem) missing.push(problem);
