@@ -1,8 +1,9 @@
 // PM placement from the private roster (#2108).
 // stdin: a JSON array of { pm, account?, machine?, checkSlot? }. stdout: placements only.
+import { execFileSync } from "node:child_process";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 
 class PlacementError extends Error {}
 
@@ -51,12 +52,27 @@ function inRepository(dir) {
   }
 }
 
+// Git can put the worktree elsewhere via GIT_WORK_TREE or core.worktree. Ask from the
+// caller's directory so relative Git paths keep their meaning. Any lookup failure stops placement.
+/** @param {string} dir */
+function inActiveWorktree(dir) {
+  if (process.env.GIT_DIR === undefined && process.env.GIT_WORK_TREE === undefined && !inRepository(process.cwd())) {
+    return false;
+  }
+  const top = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+    stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", timeout: 5000,
+  }).replace(/\n$/, "");
+  if (!isAbsolute(top)) return true;
+  const path = relative(realpathSync(top), dir);
+  return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+}
+
 function rosterBytes() {
   const location = new PlacementError("Keep ~/.onrails/pm-roster.json outside every Git repository, without links.");
   const home = homedir();
   if (!isAbsolute(home)) throw location;
   const dir = join(realpathSync(home), ".onrails");
-  if (!lstatSync(dir).isDirectory() || inRepository(dir)) throw location;
+  if (!lstatSync(dir).isDirectory() || inRepository(dir) || inActiveWorktree(dir)) throw location;
   const path = join(dir, "pm-roster.json");
   const file = lstatSync(path);
   if (!file.isFile() || file.nlink !== 1) throw location;

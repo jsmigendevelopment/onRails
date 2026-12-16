@@ -17,9 +17,9 @@ function save(home, rows) {
   chmodSync(join(home, roster), 0o600);
 }
 
-function place(home, cwd, requests, file = script) {
+function place(home, cwd, requests, file = script, git = {}) {
   const result = spawnSync(process.execPath, [file], {
-    cwd, env: safeEnv({ HOME: home, USERPROFILE: home }), input: JSON.stringify(requests), encoding: "utf8",
+    cwd, env: safeEnv({ HOME: home, USERPROFILE: home, ...git }), input: JSON.stringify(requests), encoding: "utf8",
   });
   if (result.error) throw result.error;
   return result;
@@ -105,20 +105,25 @@ function checkout() {
   return cwd;
 }
 
+function assertPrivate(cwd, rows) {
+  const details = rows.flatMap(({ pm, account, channel }) => [pm, account, channel]);
+  for (const entry of readdirSync(cwd, { recursive: true, withFileTypes: true })) {
+    const name = join(entry.parentPath, entry.name);
+    assert.ok(!entry.isSymbolicLink(), name);
+    const text = entry.isFile() ? readFileSync(name, "utf8") : "";
+    for (const detail of details) {
+      assert.ok(!name.includes(detail) && !text.includes(detail), "roster data leaked into the checkout");
+    }
+  }
+}
+
 test("AC-2108-3: the checkout contains no roster details after placing a PM from the private home file", () => {
   const cwd = checkout(), home = tmp();
   const selected = row(1), other = row(2);
   const { pm, account, channel } = selected;
   save(home, [selected, other]);
   assert.deepEqual(winners(place(home, cwd, [{ pm }], path)), [{ pm, account, channel }]);
-  for (const entry of readdirSync(cwd, { recursive: true, withFileTypes: true })) {
-    const name = join(entry.parentPath, entry.name);
-    assert.ok(!entry.isSymbolicLink(), name);
-    const text = entry.isFile() ? readFileSync(name, "utf8") : "";
-    for (const detail of [pm, account, channel, other.pm, other.account, other.channel]) {
-      assert.ok(!name.includes(detail) && !text.includes(detail), "roster data leaked into the checkout");
-    }
-  }
+  assertPrivate(cwd, [selected, other]);
 });
 
 test("AC-2108-3: a roster inside another repository is refused, even through a linked directory", () => {
@@ -132,6 +137,30 @@ test("AC-2108-3: a roster inside another repository is refused, even through a l
   for (const home of [inside, linked, worktree]) {
     refused(place(home, cwd, [{ pm: entry.pm }]), [entry], /roster/i);
   }
+});
+
+test("AC-2108-3: a tracked roster is refused when the active worktree has external Git metadata", () => {
+  const cwd = checkout(), home = tmp(), entry = row(1);
+  save(home, [entry]);
+  const git = { GIT_DIR: join(checkout(), ".git"), GIT_WORK_TREE: home };
+  const options = { cwd: home, env: safeEnv({ HOME: home, USERPROFILE: home, ...git }), encoding: "utf8" };
+  execFileSync("git", ["add", "--", roster], options);
+  assert.equal(execFileSync("git", ["ls-files", "--", roster], options).trim(), roster);
+  refused(place(home, cwd, [{ pm: entry.pm }], path, git), [entry], /roster/i);
+  assertPrivate(cwd, [entry]);
+});
+
+test("AC-2108-3: Git's configured worktree is checked and an unverifiable worktree fails closed", () => {
+  const cwd = checkout(), home = tmp(), entry = row(1);
+  const { pm, account, channel } = entry;
+  save(home, [entry]);
+  const env = safeEnv({ HOME: home, USERPROFILE: home });
+  execFileSync("git", ["config", "--local", "core.worktree", home], { cwd, env });
+  refused(place(home, cwd, [{ pm }], path), [entry], /roster/i);
+  refused(place(home, cwd, [{ pm }], path, { GIT_DIR: tmp() }), [entry], /roster/i);
+  const git = { GIT_DIR: join(cwd, ".git"), GIT_WORK_TREE: tmp() };
+  assert.deepEqual(winners(place(home, cwd, [{ pm }], path, git)), [{ pm, account, channel }]);
+  assertPrivate(cwd, [entry]);
 });
 
 test("AC-2108-3: the home file cannot be a hard link to a file in a checkout", () => {
