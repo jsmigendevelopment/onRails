@@ -1,7 +1,7 @@
 // The hooks components use: the list, and the writes. Kept apart from notes-queries.ts because
 // routes import that one in their loaders, which ship in the entry chunk; these (and the toast
 // they show) load with the notes pages only.
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 
 import { showErrorToast } from '@/components/error-toast'
 import { usePendingRows } from '@/hooks/use-pending-rows'
@@ -27,6 +27,20 @@ interface Optimistic<I> {
   failed: string
 }
 
+// onSettled runs before the mutation leaves pending. Simultaneous responses can
+// both see two pending writes, so watch for the actual transition to zero once.
+const refreshing = new WeakSet<QueryClient>()
+function refreshAfterWrites(client: QueryClient) {
+  if (refreshing.has(client)) return
+  refreshing.add(client)
+  const unsubscribe = client.getMutationCache().subscribe(() => {
+    if (client.isMutating({ mutationKey: notesKeys.all })) return
+    unsubscribe()
+    refreshing.delete(client)
+    void client.invalidateQueries({ queryKey: notesKeys.all })
+  })
+}
+
 /**
  * Refetch the lists and details after the last pending write settles. An optimistic
  * write shows its change at once, restores that note if the server refuses, and says so in
@@ -43,11 +57,7 @@ function useNotesMutation<I, O>(send: (input: I) => Promise<O>, optimistic?: Opt
       rollback?.()
       showErrorToast(optimistic.failed, error, () => mutation.mutate(input))
     },
-    onSettled: () => {
-      // A refetch while another row is saving would overwrite its optimistic update.
-      if (client.isMutating({ mutationKey: notesKeys.all }) === 1)
-        return client.invalidateQueries({ queryKey: notesKeys.all })
-    },
+    onSettled: () => refreshAfterWrites(client),
   })
   return mutation
 }

@@ -175,6 +175,14 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     'useInfiniteQuery({ ...options })',
     'useQuery({ ...options, select: note => note })',
     'useQuery({ ...options, select: undefined })',
+    'useQuery({ ...options, select: note => { return note } })',
+    'useQuery({ ...options, select(note) { return note } })',
+    'usePrefetchQuery(notesQueries.detail(id))',
+    'usePrefetchInfiniteQuery(notesQueries.list())',
+    "import { usePrefetchQuery as preload } from '@tanstack/react-query'; preload(options)",
+    'useQueries({ queries: [notesQueries.detail(id)] })',
+    'useSuspenseQueries({ queries: [{ ...options, select: title }, { ...options }] })',
+    'useQueries({ queries: [{ ...options, queryFn, select: title }] })',
     'useSuspenseQuery({ queryKey, queryFn, select: selectTitle })',
     "import { useQuery as read } from '@tanstack/react-query'; read(options)",
   ])('reports %s', async (code) => {
@@ -184,6 +192,8 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   it('allows a loader to start a query and a view to select the title or use a module hook', async () => {
     expect(await hits('context.queryClient.query(options)', 'src/routes/probe.tsx')).toEqual([])
     expect(await hits('useQuery({ ...options, select: note => note.title })')).toEqual([])
+    expect(await hits('useQuery({ ...options, select: note => { return note.title } })')).toEqual([])
+    expect(await hits('useQueries({ queries: [{ ...options, select: n => n.title }] })')).toEqual([])
     expect(await hits('useNotesList(filter)')).toEqual([])
   })
 })

@@ -10,7 +10,9 @@ It starts secure, fast, accessible and search-ready: security headers and a nonc
 
 Start each read in the route loader. Views can subscribe to the same query through a module hook or a `select` function that returns the fields they display. Keep network calls, query functions and imperative prefetches out of views. The `local/view-reads` lint rule checks direct calls and imports.
 
-Use the module's mutation key and the row ID for pending actions. A rejected optimistic update restores only that row. Other edits and newly loaded pages stay in the cache.
+Use the module's mutation key and the row ID for pending actions. A rejected optimistic update restores only that row. Other edits and newly loaded pages stay in the cache. Notes refresh after the last pending write finishes, even when replies arrive together.
+
+When you generate a module with a route, the generator also writes `e2e/<name>-pending.spec.ts`. It holds two delete requests open while Playwright checks that a third row stays usable.
 
 ## What's inside
 

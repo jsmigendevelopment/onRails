@@ -76,6 +76,23 @@ const ssrNeedsReason = {
   },
 }
 
+const option = (options, key) =>
+  options?.properties?.find((p) => (p.key?.name ?? p.key?.value) === key)?.value
+
+function selectsWholeQuery(select) {
+  if (!select || select.name === 'undefined' || select.type === 'Literal') return true
+  const input = select.params?.[0]?.name
+  if (!input) return false
+  const identity = (value) => value?.type === 'Identifier' && value.name === input
+  if (select.body.type !== 'BlockStatement') return identity(select.body)
+  return select.body.body.some((line) => line.type === 'ReturnStatement' && identity(line.argument))
+}
+
+function subscriptionProblem(options) {
+  if (option(options, 'queryFn')) return 'fetch'
+  if (selectsWholeQuery(option(options, 'select'))) return 'select'
+}
+
 // Views may observe route data. Starting the read here would delay it until render.
 const viewReads = {
   meta: {
@@ -88,7 +105,10 @@ const viewReads = {
   },
   create(context) {
     const hooks = new Set(['useQuery', 'useInfiniteQuery', 'useSuspenseQuery', 'useSuspenseInfiniteQuery'])
+    const groups = new Set(['useQueries', 'useSuspenseQueries'])
     const reads = new Set([
+      'usePrefetchQuery',
+      'usePrefetchInfiniteQuery',
       'fetch',
       'query',
       'infiniteQuery',
@@ -104,22 +124,29 @@ const viewReads = {
         if (/\/server\/|\.functions$/.test(node.source.value) && node.importKind !== 'type')
           context.report({ node, messageId: 'fetch' })
         if (node.source.value !== '@tanstack/react-query') return
-        for (const spec of node.specifiers)
-          if (spec.type === 'ImportSpecifier' && hooks.has(spec.imported.name)) hooks.add(spec.local.name)
+        for (const spec of node.specifiers) {
+          if (spec.type !== 'ImportSpecifier') continue
+          for (const names of [hooks, groups, reads])
+            if (names.has(spec.imported.name)) names.add(spec.local.name)
+        }
       },
       CallExpression(node) {
         const callee = node.callee
         const name =
           callee.type === 'MemberExpression' ? (callee.property.name ?? callee.property.value) : callee.name
         if (reads.has(name)) return context.report({ node, messageId: 'fetch' })
-        if (!hooks.has(name)) return
-        const options = node.arguments[0]?.properties ?? []
-        const option = (key) => options.find((p) => (p.key?.name ?? p.key?.value) === key)?.value
-        if (option('queryFn')) return context.report({ node, messageId: 'fetch' })
-        const select = option('select')
-        const identity = select?.body?.type === 'Identifier' && select.params[0]?.name === select.body.name
-        if (!select || select.name === 'undefined' || select.type === 'Literal' || identity)
-          context.report({ node, messageId: 'select' })
+        const options = node.arguments[0]
+        if (groups.has(name)) {
+          const queries = option(options, 'queries')
+          if (queries?.type !== 'ArrayExpression') return context.report({ node, messageId: 'select' })
+          for (const query of queries.elements) {
+            const messageId = subscriptionProblem(query)
+            if (messageId) context.report({ node: query ?? node, messageId })
+          }
+        } else if (hooks.has(name)) {
+          const messageId = subscriptionProblem(options)
+          if (messageId) context.report({ node, messageId })
+        }
       },
     }
   },
