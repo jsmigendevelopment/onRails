@@ -10,7 +10,7 @@ const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const read = (path) => readFileSync(join(REPO, path), "utf8");
 const DOCS = [".agents/skills/stack-tanstack-start/SKILL.md", "stacks/tanstack-start/README.md"];
 
-test("AC-150-3: the skill and the README say what the deploys do with TEST_APP_URL and PRODUCTION_APP_URL", () => {
+test("AC-150-3 / AC-2101-2: the skill and the README say what the deploys do with TEST_APP_URL and PRODUCTION_APP_URL", () => {
   // The code: the test deploy smoke-tests TEST_APP_URL first; production prefers workers.dev.
   assert.match(read("stacks/tanstack-start/scripts/deploy/test-site.ts"), /deps\.local\('TEST_APP_URL'\) \?\? workersDevUrl\(out\)/);
   assert.match(read("stacks/tanstack-start/scripts/deploy/production.ts"), /workersDevUrl\(out\) \?\? deps\.local\('PRODUCTION_APP_URL'\)/);

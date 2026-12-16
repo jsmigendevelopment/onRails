@@ -101,7 +101,7 @@ test("AC-838-8: WHEN a fresh app's code is scanned (the TanStack Start pack) THE
   assert.equal(r.status, 0, r.err);
 });
 
-test("AC-838-8: the pack's check and check:lowmem both run check:suspicious, and it is the script that was tested", () => {
+test("AC-838-8 / AC-2101-2: the pack's check and check:lowmem both run check:suspicious, and it is the script that was tested", () => {
   const pack = JSON.parse(readFileSync(join(ROOT, "stacks/tanstack-start/package.json"), "utf8"));
   assert.equal(pack.scripts["check:suspicious"], "node scripts/check-suspicious.ts");
   for (const name of ["check", "check:lowmem"]) assert.match(pack.scripts[name], /&& pnpm check:suspicious &&/, name);
