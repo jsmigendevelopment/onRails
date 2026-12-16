@@ -5,7 +5,7 @@
 // The master copy is scripts/procs-stop.mjs in the kit; sync-skills.mjs copies it next to procs.mjs.
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { base, commandWords, ENV_READS, findAgent, isFlag, namesOptions, nodeWatch, sameStart, segments, setterOf, UNREAD, unreadFrom } from "./procs-records.mjs";
+import { base, callCommands, commandWords, ENV_READS, findAgent, isFlag, namesOptions, nodeWatch, sameStart, segments, setterOf, shellTexts, UNREAD, unreadFrom } from "./procs-records.mjs";
 import { update } from "./procs-store.mjs";
 
 export const GRACE_S = 5;
@@ -180,12 +180,13 @@ export function classify(words, depth = 0, own = {}) {
   if (!words.length) return { kind: "short" };
   const tool = base(words[0]), rest = words.slice(1), kit = own.kit ?? NOT_KIT, read = { plain: own.plain, how: own.how, seen: own.seen };
   if (["bash", "sh", "zsh", "dash", "ksh"].includes(tool) && depth < 3) {
-    const c = rest.findIndex((w) => /^-[a-z]*c$/.test(w));
-    if (c >= 0 && rest[c + 1] !== undefined) {
+    const { main, shell } = shellTexts(rest);
+    if (main || shell) {
       // The reader reads text as bash does. Another shell splits some otherwise (dash reads `&>` as `&` then `>`), and so may the outer
       // one where the text's word is one the scan reads past (targets): either way the scan reads every word past (code review 7660395837).
-      const foreign = tool !== "bash" || own.targets?.has(rest.length - c - 1) === true;
-      return worst(commands(rest[c + 1], depth + 1, kit, { ...read, foreign }).map((s) => (s.timeout ? { kind: "short" } : s.found)));
+      const text = (t) => (t ? commands(rest[t], depth + 1, kit, { ...read, foreign: tool !== "bash" || own.targets?.has(rest.length - t) === true })
+        .map((s) => (s.timeout ? { kind: "short" } : s.found)) : [{ kind: "unknown", name: tool }]);
+      return worst([...text(main), ...(shell ? text(shell) : [])]);
     }
   }
   if (tool === "node" && ownProcs(rest, kit, own.relative)) return { kind: "short", name: "procs" };
@@ -418,15 +419,16 @@ export function isLongProcess(args) {
  * Whether a Bash call must go through the registry: null to let it run, or { name, argv, assign, dir } for the command
  * that must. It blocks a server or watcher (unless a timeout of an hour or less limits it), anything not known to end
  * that has a trailing `&`, and, for run_in_background, anything not known to end. dir is the last `cd` before it. plain: false
- * keeps main's reading of the node --run scan, whatever the text (callCommand).
+ * keeps main's reading of the node --run scan, whatever the text (callCommands).
  */
 export function longRunning(command, { background = false, kit = NOT_KIT, plain: bare = true } = {}) {
   const text = String(command ?? ""), plain = bare !== false && PLAIN.test(text), seen = { other: false };
   const found = [firstBlocked(commands(text, 0, kit, { plain, seen }), background)];
   // An env -S value that isn't plain is read each other ENV_READS way too: the worst answer counts, main's first among equals (1961-1).
   if (seen.other) found.push(...ENV_READS.slice(1).map((how) => firstBlocked(commands(text, 0, kit, { plain, how }), background)));
-  return found.reduce((a, b) => (b && (!a || RANK[b.kind] > RANK[a.kind]) ? b : a), null);
+  return found.reduce(worse, null);
 }
+const worse = (a, b) => (b && (!a || RANK[b.kind] > RANK[a.kind]) ? b : a);
 
 // The first of the commands the guard must send to the registry, as longRunning answers, or null.
 function firstBlocked(all, background) {
@@ -456,15 +458,16 @@ export function registryCommand(found, script, anchored = script) {
   return `${found.dir ? `cd ${quote(found.dir)} && ` : ""}${start}${[...env, ...found.argv].map(quote).join(" ")}`;
 }
 
-// A Bash tool call's command { text, plain }. Codex may send an argv list such as ["bash", "-lc", "<command>"], else its words are joined.
-// A list is plain only if each word is BARE: with no shell, node gets `x --no-warnings y` whole, and a last word after `-c` is shell
-// text only if a shell runs it (`["node", "--run", "dev", "-c", "<text>"]`) (code review 7664504192, pr-security 7664778552).
-function callCommand(input) {
-  const c = input?.command;
-  if (!Array.isArray(c)) return typeof c === "string" ? { text: c } : null;
-  const plain = c.every((w) => typeof w === "string" && BARE.test(w));
-  return { text: c.length >= 3 && /^-[a-z]*c$/.test(c.at(-2)) ? c.at(-1) : c.join(" "), plain };
+// A command from callCommands as [{ text, plain }]. A list gets main's reading (a last word after `-c` is the text; plain only if each word
+// is BARE), then its words as they are: with no shell each reaches the program whole, so `["bash", "-c", "pnpm dev", "x"]` runs `pnpm dev` (#2040).
+function readings(c) {
+  if (!Array.isArray(c)) return [{ text: c }];
+  const plain = c.every((w) => BARE.test(w));
+  return [{ text: c.length >= 3 && /^-[a-z]*c$/.test(c.at(-2)) ? c.at(-1) : c.join(" "), plain }, { text: c.map(quote).join(" "), plain }];
 }
+
+// A shell call whose command the guard can't read in full never passes (#2040, callCommands).
+const UNREAD_CALL = "Blocked, and nothing ran: the guard can't read this call's command in full (a value that is an object, or a list word that isn't text). AGENTS.md rule 15 needs it read first. Send the command as text, or as a list of text words.";
 
 // The line put before the block message when only an earlier part that names NODE_OPTIONS made the guard block (#1864). It
 // holds none of the command's text: outside text in a quoted argument must never come back as a line to run.
@@ -476,9 +479,10 @@ const MENTION_LINE = "An earlier part of this call names NODE_OPTIONS, so the gu
  * which words name the kit's own procs.mjs (ownScript), none by default.
  */
 export function guardMessage(call, script, anchored = script, registryProblem, kit = NOT_KIT) {
-  const input = call?.tool_input, command = callCommand(input);
-  if (command === null || (call.tool_name && !/^(?:bash|shell|local_shell|exec_command)$/i.test(call.tool_name))) return null;
-  const found = longRunning(command.text, { background: input.run_in_background === true, kit, plain: command.plain });
+  if (call?.tool_name && !/^(?:bash|shell|local_shell|exec_command)$/i.test(call.tool_name)) return null;
+  const input = call?.tool_input, all = callCommands(input), background = input?.run_in_background === true;
+  if (!all) return UNREAD_CALL;
+  const found = all.flatMap(readings).map((c) => longRunning(c.text, { background, kit, plain: c.plain })).reduce(worse, null);
   if (!found) return null;
   const why = found.kind === "long" ? `\`${found.name}\` is a long-running command`
     : `\`${found.name}\` is started in the background and isn't known to end by itself`;

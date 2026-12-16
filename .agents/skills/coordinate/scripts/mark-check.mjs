@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // `coordinate` step 6.1.4 (#225): marks a checked commit with the local gate's `onrails/check` status, once. Run it
 // from your checkout of main:
-//   node mark-check.mjs <sha> --repo owner/name --state success|failure [--description "<text>"] [--record <file>]
+//   node mark-check.mjs <sha> --repo owner/name --state success|failure [--description "<text>"] [--record <file>] [--scope full|build]
 // setup-github's probe only proves that the session which ran it could post a status. A later gate session may be
 // refused (a proxy that blocks the write). Then, when main requires `onrails/check`, no merge can pass, so this
 // says so at once and names the fix. It never retries and never waits.
@@ -14,11 +14,14 @@
 // folder it runs from, on exit 0, 1 and 3 alike. A file it can't read, or a command name over 200 characters or
 // with a control, format, line-separator or paragraph-separator character, is a usage error: exit 2, no record, no
 // post. ONRAILS_NOW sets the record's clock (tests).
+// --scope (#2262): how much the gate ran, `full` or `build` for build and typecheck only. The record keeps it, and
+// saved-pass.mjs counts only a full one. Without it the record is today's, with no scope field, which reads as full.
+// Any other value, `--scope=<value>` or a second --scope is a usage error: exit 2, no record, no post.
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gh, pages } from "./agent-files.mjs";
-import { TEXT_CAP, VERSION, dayFolder, fileName, validate } from "./insights-record.mjs";
+import { CHECK_SCOPES, TEXT_CAP, VERSION, dayFolder, fileName, validate } from "./insights-record.mjs";
 
 const CHECK = "onrails/check";
 const SETUP = "node .agents/skills/name/scripts/setup-github.mjs";
@@ -63,7 +66,7 @@ function gateProblem(gate) {
 }
 
 /** The `check` record for the gate's file, or the text of what is wrong with it. */
-function checkRecord(file, sha, state) {
+function checkRecord(file, sha, state, scope) {
   let gate;
   try {
     gate = JSON.parse(readFileSync(file, "utf8"));
@@ -79,7 +82,7 @@ function checkRecord(file, sha, state) {
   const fence = cap(gate.fence?.split("\n")[0].replace(CONTROLS, ""));
   const record = {
     v: VERSION, kind: "check", at: at.toISOString(), issue: null, pr: gate.pr, sha, job: null, tool: null,
-    model: "unknown", effort: "unknown", state, ...(fence ? { fence } : {}),
+    model: "unknown", effort: "unknown", state, ...(fence ? { fence } : {}), ...(scope ? { scope } : {}),
     commands: gate.commands.map(({ command, result, seconds }) => ({ name: command, result, seconds })),
     failed_step: gate.failed, flaky_rerun: gate.rerun,
   };
@@ -110,18 +113,30 @@ function mainRequires(repo) {
   return contexts.includes(CHECK) ? "its branch protection" : null;
 }
 
+/**
+ * The --scope value: undefined when there is none, else the one value given, exactly. Null for anything else, so no
+ * misspelt or doubled flag can fall back to a full run's record and make a build-only run read as the full checks (#2262).
+ */
+function scopeOf(argv) {
+  if (argv.some((arg) => arg.startsWith("--scope="))) return null;
+  const at = argv.flatMap((arg, i) => (arg === "--scope" ? [i] : []));
+  if (!at.length) return undefined;
+  return at.length === 1 && CHECK_SCOPES.includes(argv[at[0] + 1]) ? argv[at[0] + 1] : null;
+}
+
 export function main(argv) {
   const flag = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const [sha] = argv;
   const repo = flag("--repo");
   const state = flag("--state");
   const file = flag("--record");
-  if (!/^[0-9a-f]{40}$/.test(sha ?? "") || !repo || !["success", "failure"].includes(state) || (argv.includes("--record") && !file)) {
-    console.error('Usage: mark-check.mjs <40-character sha> --repo <owner>/<name> --state success|failure [--description "<text>"] [--record <file>]');
+  const scope = scopeOf(argv);
+  if (!/^[0-9a-f]{40}$/.test(sha ?? "") || !repo || !["success", "failure"].includes(state) || (argv.includes("--record") && !file) || scope === null) {
+    console.error('Usage: mark-check.mjs <40-character sha> --repo <owner>/<name> --state success|failure [--description "<text>"] [--record <file>] [--scope full|build]');
     return 2;
   }
   if (file) {
-    const record = checkRecord(file, sha, state);
+    const record = checkRecord(file, sha, state, scope);
     if (typeof record === "string") {
       console.error(`--record ${file}: ${record}. Nothing was recorded or posted: fix the file and run this again.`);
       return 2;
