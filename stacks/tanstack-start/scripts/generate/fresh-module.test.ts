@@ -1,4 +1,5 @@
-import { existsSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { cpSync, existsSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { expect, it } from 'vitest'
@@ -6,6 +7,51 @@ import { expect, it } from 'vitest'
 import { generate, MOD, scratch, section, snapshot, withScratchApps } from './harness.ts'
 
 withScratchApps()
+
+it('AC-2325-1: the first real module passes typed lint and writes CREATE TABLE SQL', () => {
+  const dir = scratch(false)
+  const pack = join(import.meta.dirname, '../..')
+  // Start with the pack's sources and configs, without any previously generated Worker declarations.
+  for (const path of [
+    'package.json',
+    'wrangler.jsonc',
+    'eslint.config.js',
+    'eslint-rules.js',
+    '.prettierrc.json',
+    'tsconfig.json',
+    'tsconfig.app.json',
+    'tsconfig.node.json',
+    'scripts/generate',
+    'src',
+    'migrations',
+  ]) {
+    cpSync(join(pack, path), join(dir, path), { recursive: true })
+  }
+  symlinkSync(join(pack, 'node_modules'), join(dir, 'node_modules'), 'junction')
+
+  // The test also ships to apps that have already followed the tasks example.
+  const name = existsSync(join(dir, 'src/modules/tasks')) ? MOD : 'tasks'
+  const migrations = join(dir, 'migrations')
+  const before = new Set(readdirSync(migrations))
+  const bindings = join(dir, 'worker-configuration.d.ts')
+  expect(existsSync(bindings)).toBe(false)
+  const run = spawnSync('pnpm', ['new:module', name], {
+    cwd: dir,
+    // An implicit reinstall in the scratch app would write through the link to the real installation.
+    env: { ...process.env, pnpm_config_verify_deps_before_run: 'false' },
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+    timeout: 90_000,
+  })
+  expect(run.status, run.error?.message ?? run.stdout + run.stderr).toBe(0)
+  expect(existsSync(bindings)).toBe(true)
+  const added = readdirSync(migrations).filter((file) => file.endsWith('.sql') && !before.has(file))
+  expect(added).toHaveLength(1)
+  const sql = added.map((file) => readFileSync(join(migrations, file), 'utf8'))
+  expect(sql[0]).toMatch(
+    name === 'tasks' ? /CREATE TABLE [`"]tasks[`"] \(/ : /CREATE TABLE [`"]dry_widgets[`"] \(/,
+  )
+}, 100_000)
 
 it('AC-2325-1: a fresh module gets Worker types before typed lint and migration generation', () => {
   const dir = scratch(false)
