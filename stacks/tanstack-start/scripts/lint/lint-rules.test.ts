@@ -171,6 +171,45 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     'useQueries({ queries: [{ ...notesQueries.detail(id), enabled: false, select: (note: NoteDto) => note.title }] })'
   const paged = 'useInfiniteQuery({ ...options, select: data => data.pages.map(page => page.title) })'
   it.each([
+    "useQuery({ ...notesQueries.detail(id), select: note => note.title, refetchOnMount: 'always' })",
+    "const mode = 'always' as const; useInfiniteQuery({ ...opts, select: titles, refetchOnMount: mode })",
+    "useQueries({ queries: [{ ...opts, select: title, refetchOnMount: () => 'always' }] })",
+    "useSuspenseQuery({ ...opts, select: title, refetchOnMount: refresh ? 'always' : false })",
+    "function mode() { return 'always' }; useQuery({ ...opts, select: title, refetchOnMount: mode })",
+  ])('reports a forced read on mount: %s', async (code) => {
+    expect(await hits(code)).toEqual([expect.stringContaining('Start the read in the route loader')])
+  })
+
+  it.each([
+    'useQuery({ ...notesQueries.detail(id), select: note => note.title })',
+    'useQuery({ ...opts, select: title, refetchOnMount: false })',
+    'useQuery({ ...opts, select: title, refetchOnMount: true })',
+    "useQuery({ ...opts, enabled: false, select: title, refetchOnMount: 'always' })",
+    "useQuery({ ...opts, staleTime: 'static', select: title, refetchOnMount: 'always' })",
+  ])('allows a subscription without a forced read: %s', async (code) => {
+    expect(await hits(code)).toEqual([])
+  })
+
+  it.each([
+    'useQuery({ ...notesQueries.detail(id), select: note => structuredClone(note) })',
+    'useQuery({ ...options, select: structuredClone })',
+    'useQuery({ ...options, select: note => ({ copy: globalThis.structuredClone(note) }) })',
+    'const copy = structuredClone; useQueries({ queries: [{ ...options, select: n => copy(n) }] })',
+    'useQuery({ ...options, select: note => Object.assign({}, note) })',
+  ])('reports a whole-row copy: %s', async (code) => {
+    expect(await hits(code)).toEqual([expect.stringContaining('Subscribe through a module hook')])
+  })
+
+  it.each([
+    'useQuery({ ...options, select: note => structuredClone({ title: note.title }) })',
+    'useQuery({ ...options, select: note => structuredClone(note.title) })',
+    'useQuery({ ...options, select: note => Object.assign({}, { title: note.title }) })',
+    'useQuery({ ...options, select: note => fields.structuredClone(note) })',
+  ])('allows field copies and unrelated helpers: %s', async (code) => {
+    expect(await hits(code)).toEqual([])
+  })
+
+  it.each([
     `const [{ data, refetch }] = ${group}; useEffect(() => { void refetch() }, [refetch])`,
     `const results = ${group}; const [{ refetch: retry }] = results; useEffect(() => void retry(), [retry])`,
     `const [query] = ${group}; useLayoutEffect(() => void query.refetch(), [query])`,

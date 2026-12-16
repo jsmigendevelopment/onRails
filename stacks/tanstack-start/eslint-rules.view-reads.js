@@ -42,8 +42,18 @@ function localValue(source, value, memoizers) {
   return value
 }
 
+function isStructuredClone(fn) {
+  if (fn?.type === 'Identifier') return fn.name === 'structuredClone'
+  return (
+    fn?.type === 'MemberExpression' &&
+    ['window', 'globalThis'].includes(fn.object.name) &&
+    callName(fn) === 'structuredClone'
+  )
+}
+
 function selectsWholeQuery(source, select) {
-  if (!select || select.name === 'undefined' || select.type === 'Literal') return true
+  if (!select || select.name === 'undefined' || select.type === 'Literal' || isStructuredClone(select))
+    return true
   const param = select.params?.[0]
   // A rest binding still contains the entire row when no fields were taken out.
   const onlyField = param?.properties?.length === 1 ? param.properties[0] : null
@@ -62,25 +72,55 @@ function selectsWholeQuery(source, select) {
     if (value.type === 'SpreadElement') return wholeRow(value.argument)
     if (value.type === 'ObjectExpression')
       return value.properties.some((prop) => wholeRow(prop.type === 'SpreadElement' ? prop : prop.value))
+    // A copy still subscribes to every field of its input. Inspect what was copied.
+    if (value.type === 'CallExpression') {
+      const fn = localValue(source, value.callee)
+      if (isStructuredClone(fn)) return wholeRow(value.arguments[0])
+      if (fn?.type === 'MemberExpression' && fn.object.name === 'Object' && callName(fn) === 'assign')
+        return value.arguments.some(wholeRow)
+    }
     return value.type === 'Identifier' && value.name === input
   }
-  if (select.body.type !== 'BlockStatement') return wholeRow(select.body)
+  return someReturn(source, select.body, wholeRow)
+}
+
+function someReturn(source, body, matches) {
+  if (body.type !== 'BlockStatement') return matches(body)
   // Follow control flow, stopping before expressions and nested functions with their own returns.
-  function returnsWholeRow(node) {
+  function visit(node) {
     if (!node) return false
-    if (node.type === 'ReturnStatement') return wholeRow(node.argument)
+    if (node.type === 'ReturnStatement') return matches(node.argument)
     if (!node.type.endsWith('Statement') && node.type !== 'SwitchCase' && node.type !== 'CatchClause')
       return false
     return source.visitorKeys[node.type].some((key) => {
       const child = node[key]
-      return Array.isArray(child) ? child.some(returnsWholeRow) : returnsWholeRow(child)
+      return Array.isArray(child) ? child.some(visit) : visit(child)
     })
   }
-  return returnsWholeRow(select.body)
+  return visit(body)
+}
+
+// Only 'always' forces a second read of fresh loader data. Disabled and static queries skip it.
+function forcesMountRead(source, options, memoizers) {
+  const mount = option(options, 'refetchOnMount')
+  if (!mount || localValue(source, option(options, 'enabled'))?.value === false) return false
+  if (localValue(source, option(options, 'staleTime'))?.value === 'static') return false
+  const seen = new Set()
+  function always(node) {
+    const value = localValue(source, node, memoizers)
+    if (!value || seen.has(value)) return false
+    seen.add(value)
+    if (value.type === 'ConditionalExpression') return always(value.consequent) || always(value.alternate)
+    if (value.type === 'LogicalExpression')
+      return always(value.right) || (value.operator !== '&&' && always(value.left))
+    if (value.params) return someReturn(source, value.body, always)
+    return value.value === 'always'
+  }
+  return always(mount)
 }
 
 function subscriptionProblem(source, options, memoizers) {
-  if (option(options, 'queryFn')) return 'fetch'
+  if (option(options, 'queryFn') || forcesMountRead(source, options, memoizers)) return 'fetch'
   // A view can choose the selector itself, as well as branch inside a selector.
   const seen = new Set()
   function unsafeSelector(node) {
