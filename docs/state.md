@@ -1,5 +1,23 @@
 # State
 
+MVP goal: Generate a TanStack app, add a tasks list, save an edit and reopen the list with the edit intact. A failed setup must leave the app ready to retry.
+
+## December 16 · kit status
+
+- **Main** at `76791dc5` is on hold. Only the repair for #2330 may merge until the failing cases pass on main. [Coordination record](https://github.com/jsmigendevelopment/onRails/issues/1228#issuecomment-7779048312).
+- **Daily proof** failed on a fresh install. `pnpm new:module tasks` reached ESLint without Worker types, left 21 new files and three edits, then refused to retry. #2329 addresses the missing types. #2330 covers rollback. Running `pnpm cf-typegen` first on a clean install produced the migration and all 18 tasks tests passed, including three against local D1.
+- **Next** comes 0.8.3 after green main, followed by #2331 for dispatch and #2332 for progress signals. Keep the list PRs #2326 and #2329 available for independent approval.
+- **Merge gate** follows [decision 2330-1](decisions/2330-1.md). The coordinator on agentbox owns the queue on #1228. Reviews stay independent.
+
+## Maintenance ledger
+
+Record guard, trust, evidence and process follow-ups here while work is frozen. Hardening can account for at most one in five merges.
+
+- 2026-12-16 · #2100 prevents the registry from starting test servers in the sandbox. Some CLI fixtures also reject the sandbox's Git marker under `/tmp`. Recheck on a host with a writable temporary folder outside a checkout.
+- 2026-12-16 · #2333, #2334, #2336 and #2338–#2341 are deferred. Check #2337 against #2326 before scheduling duplicate loader work. #2335 needs a separate assessment of possible data exposure before any work on failure records.
+
+## Earlier snapshots
+
 As of 2026-12-02 20:17 UTC · main ea8f6a81 (read `git log origin/main` for the live head).
 
 - **Automation:** Full (`docs/stack.md`). No GitHub Actions in the merge loop: checks run from the session (decision 27). Releases run only on the owner's go.

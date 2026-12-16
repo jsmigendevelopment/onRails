@@ -157,6 +157,18 @@ function withoutReporters(value = "") {
   return kept.join(" ");
 }
 
+// Run alongside TAP. Only file summaries exclude Node's synthetic pass for an empty test file.
+export default async function* checkExecution(events) {
+  let ran = 0;
+  for await (const { type, data } of events) {
+    if (type === "test:summary" && data.file) ran += data.counts.passed + data.counts.failed;
+  }
+  if (!ran) {
+    process.exitCode = 1;
+    yield `${posix.dirname(process.argv.at(-1))}/ ran no tests\n`;
+  }
+}
+
 function runTests(top, tests) {
   // With no files, `node --test` would run every test it finds.
   if (tests.length === 0) {
@@ -169,7 +181,11 @@ function runTests(top, tests) {
   for (const { dir, cwd, args } of RUNNERS) {
     const mine = tests.filter((t) => t.startsWith(dir)).map((t) => posix.relative(cwd, t));
     // TAP on every Node: node's default reporter is TAP off a terminal on Node 22, but spec on Node 24 (#2029).
-    if (mine.length && spawnSync(process.execPath, [...args, "--test-reporter=tap", ...mine], { cwd: join(top, cwd), stdio: "inherit" }).status !== 0) status = 1;
+    const reporters = [
+      "--test-reporter=tap", "--test-reporter-destination=stdout",
+      `--test-reporter=${fileURLToPath(import.meta.url)}`, "--test-reporter-destination=stderr",
+    ];
+    if (mine.length && spawnSync(process.execPath, [...args, ...reporters, ...mine], { cwd: join(top, cwd), stdio: "inherit" }).status !== 0) status = 1;
   }
   return status;
 }

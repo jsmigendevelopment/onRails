@@ -1,0 +1,81 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { expect, it } from 'vitest'
+
+import { generate, MOD, scratch, snapshot, withScratchApps } from './harness.ts'
+
+withScratchApps()
+
+it('AC-2330-2: WHEN a module cannot be wired THEN no output is left behind and retry works', () => {
+  const dir = scratch(false)
+  const helpers = join(dir, 'e2e/helpers.ts')
+  const original = readFileSync(helpers)
+  writeFileSync(helpers, 'export const ROUTES = []')
+  const before = snapshot(dir)
+  const run = generate(dir, 'new-module.ts', [MOD])
+  expect(run.status).toBe(1)
+  expect(run.stderr).toMatch(/Could not update e2e\/helpers\.ts/)
+  expect(snapshot(dir)).toEqual(before)
+  writeFileSync(helpers, original)
+  expect(generate(dir, 'new-module.ts', [MOD]).status).toBe(0)
+})
+
+it.each(['route', 'no route'])(
+  'AC-2330-2: WHEN migration fails THEN previous files survive and generation can be retried (%s)',
+  (route) => {
+    const flags = route === 'route' ? [] : ['--no-route']
+    const dir = scratch(false)
+    mkdirSync(join(dir, 'migrations/meta'), { recursive: true })
+    writeFileSync(join(dir, 'migrations/meta/_journal.json'), 'original')
+    const pnpm = join(dir, '../bin/pnpm')
+    const original = readFileSync(pnpm)
+    const before = snapshot(dir)
+    writeFileSync(
+      pnpm,
+      `#!/bin/sh
+if [ "$2" = drizzle-kit ]; then
+  echo changed > migrations/meta/_journal.json
+  echo partial > migrations/0002_dry_widgets.sql
+  exit 1
+fi
+`,
+    )
+    try {
+      const run = generate(dir, 'new-module.ts', [MOD, ...flags])
+      expect(run.status).toBe(1)
+      expect(run.stderr).toContain('drizzle-kit')
+      expect(snapshot(dir)).toEqual(before)
+    } finally {
+      writeFileSync(pnpm, original)
+    }
+    expect(generate(dir, 'new-module.ts', [MOD, ...flags]).status).toBe(0)
+  },
+)
+
+it('AC-2330-2: WHEN lint fails THEN generated bindings roll back and unrelated migrations survive', () => {
+  const dir = scratch(false)
+  const pnpm = join(dir, '../bin/pnpm')
+  const original = readFileSync(pnpm)
+  const before = snapshot(dir)
+  writeFileSync(
+    pnpm,
+    `#!/bin/sh
+if [ "$2" = eslint ]; then
+  echo generated > worker-configuration.d.ts
+  mkdir -p migrations
+  echo unrelated > migrations/another.sql
+  exit 1
+fi
+`,
+  )
+  try {
+    const run = generate(dir, 'new-module.ts', [MOD])
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain('eslint')
+    expect(readFileSync(join(dir, 'migrations/another.sql'), 'utf8')).toBe('unrelated\n')
+    expect(snapshot(dir).filter((row) => !row.includes(' migrations'))).toEqual(before)
+  } finally {
+    writeFileSync(pnpm, original)
+  }
+})

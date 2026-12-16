@@ -28,6 +28,7 @@ import {
   writeAll,
 } from './lib.ts'
 import { addToE2eRoutes, pageFiles } from './page.ts'
+import { beginModule } from './rollback.ts'
 import { refreshRouteTree } from './routes.ts'
 
 const COMPOSITION = 'src/server/composition.ts'
@@ -47,6 +48,7 @@ const files = templateTree('module').map(([path, text]): [string, string] => [
 const withRoute = !args.includes('--no-route')
 if (withRoute) files.push(...pageFiles(mod, mod).filter(([path]) => !files.some(([taken]) => taken === path)))
 
+const { beginMigration, finish } = beginModule([...files.map(([path]) => path), COMPOSITION], withRoute)
 const written = writeAll(files)
 wireComposition()
 const changed = [...written, COMPOSITION]
@@ -55,7 +57,9 @@ if (withRoute) {
   changed.push(addToE2eRoutes(mod))
 }
 tidy(changed)
+beginMigration()
 migrate(snake(mod))
+finish()
 report(
   [...changed, 'migrations/', ...(withRoute ? ['src/routeTree.gen.ts'] : [])],
   [
