@@ -78,8 +78,8 @@ export function isRelayApp(relay, { login, type, userId, appId }) {
 
 // Tags and variation selectors are invisible even in code. Allow tabs and line breaks for Markdown.
 const INVISIBLE = /(?![\t\r\n])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/u;
-// Permit simple inline links. More complex destinations can carry a title that GitHub hides.
-const HIDDEN = /<|\]:|\]\((?![ \t]*[^\s<>()"'`\\]+[ \t]*\))/;
+// Image alt text and link titles may be hidden. Permit simple inline links and visible code.
+const HIDDEN = /<|!\[|\]:|\]\((?![ \t]*[^\s<>()"'`\\]+[ \t]*\))/;
 const FENCE = /^((?:[ \t>]|(?:[-+*]|\d{1,9}[.)])[ \t])*)(`{3,}|~{3,})(.*)$/;
 const FENCE_INFO = /^[ \t]*(?:[A-Za-z0-9_+-]+)?[ \t]*$/;
 

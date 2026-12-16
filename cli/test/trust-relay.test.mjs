@@ -38,25 +38,36 @@ function live({ json = true, extra = {}, comments = [reply], ...options } = {}) 
 test("AC-2091-1: a live relay reply is marked in text and JSON, with no private approval", unixOnly, () => {
   const text = live({ json: false });
   assert.match(text.stdout, /comment 301: trusted acme-relay\[bot\] \(relayed owner answer\)/);
-  assert.equal(live().items[1].relay, true);
+  assert.equal(live().items.find((item) => item.id === reply.id).relay, true);
   const inline = live({ isPull: true, inlineComment: { ...reply, node_id: "PRRC_302", id: 302 } });
   assert.equal(inline.items.find((item) => item.id === 302).trust, "agent");
 });
 
+test("AC-2091-5: live trust rejects relay images and accepts image syntax in visible code", unixOnly, () => {
+  const image = "![image description](https://example.com/image.png)";
+  const comments = [image, `![image description][sample]\n\n[sample]: https://example.com/image.png`,
+    `\`${image}\``, `\`\`\`text\n${image}\n\`\`\``]
+    .map((body, index) => ({ ...reply, body, id: 301 + index, node_id: `IC_${301 + index}` }));
+  const items = live({ comments }).items.filter((item) => item.id >= 301);
+  assert.deepEqual(items.map(({ trust, relay }) => [trust, relay]), [
+    ["agent", undefined], ["agent", undefined], ["trusted", true], ["trusted", true],
+  ]);
+});
+
 test("AC-2091-6: the live read uses the default branch only for a bot and verifies the App owner", unixOnly, () => {
   const result = live();
-  assert.equal(result.items[1].trust, "trusted");
+  assert.equal(result.items.find((item) => item.id === reply.id).trust, "trusted");
   assert.deepEqual(result.calls.filter((call) => call.includes("profile.toml")), [PROFILE]);
   assert.ok(result.calls.includes(APP));
   assert.ok(!live({ comments: [] }).calls.includes(PROFILE));
   for (const other of [{ ...app, owner: { login: "another" } }, { ...app, id: 78 }, {}]) {
-    assert.equal(live({ extra: { [APP]: JSON.stringify(other) } }).items[1].trust, "hostile");
+    assert.equal(live({ extra: { [APP]: JSON.stringify(other) } }).items.find((item) => item.id === reply.id).trust, "hostile");
   }
   const missing = live({ extra: { [PROFILE]: null } });
-  assert.equal(missing.items[1].trust, "hostile");
+  assert.equal(missing.items.find((item) => item.id === reply.id).trust, "hostile");
   assert.equal(missing.stderr, "");
   const failed = live({ extra: { [PROFILE]: undefined } });
-  assert.equal(failed.items[1].trust, "hostile");
+  assert.equal(failed.items.find((item) => item.id === reply.id).trust, "hostile");
   assert.match(failed.stderr, /no relay App is trusted/);
 });
 
@@ -67,9 +78,9 @@ test("AC-2091-7: the reply sweep verifies a cached bot live and keeps unverifiab
   const step = rules(coordinate).split("\n").find((line) => line.startsWith("- **Replies:**"));
   assert.match(step, /trust\.mjs --issue <n> --repo <owner>\/<repo> --json/);
   assert.match(step, /leave the ask open/i);
-  assert.equal(live().items[1].body, reply.body);
+  assert.equal(live().items.find((item) => item.id === reply.id).body, reply.body);
   for (const options of [{ graphError: true }, { graphEdits: { IC_301: { editor: { login: "acme-owner", __typename: "User" } } } }]) {
-    const item = live(options).items[1];
+    const item = live(options).items.find((item) => item.id === reply.id);
     assert.equal(item.trust, "hostile");
     assert.ok(!("body" in item) && !("relay" in item));
   }
