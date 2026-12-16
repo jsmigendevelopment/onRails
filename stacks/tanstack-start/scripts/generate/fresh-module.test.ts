@@ -1,0 +1,50 @@
+import { existsSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { expect, it } from 'vitest'
+
+import { generate, MOD, scratch, section, snapshot, withScratchApps } from './harness.ts'
+
+withScratchApps()
+
+it('AC-2325-1: a fresh module gets Worker types before typed lint and migration generation', () => {
+  const dir = scratch(false)
+  expect(existsSync(join(dir, 'worker-configuration.d.ts'))).toBe(false)
+  const run = generate(dir, 'new-module.ts', [MOD])
+  expect(run.status, run.stderr).toBe(0)
+  const calls = run.pnpmCalls.trim().split('\n')
+  expect(calls).toEqual([
+    'cf-typegen',
+    expect.stringMatching(/^exec eslint --fix /),
+    expect.stringMatching(/^exec prettier --write /),
+    'exec drizzle-kit generate --name dry_widgets',
+  ])
+  expect(calls[1]).toContain('src/server/composition.ts')
+  expect(calls[1]).toContain(`src/modules/${MOD}/server/${MOD}.repository.test.ts`)
+})
+
+it('reuses existing Worker declarations for both the plan and the real run', () => {
+  const dir = scratch(false)
+  writeFileSync(join(dir, 'worker-configuration.d.ts'), 'interface Env {}\n')
+  const plan = generate(dir, 'new-module.ts', [MOD, '--dry'])
+  expect(plan.status, plan.stderr).toBe(0)
+  expect(plan.stdout).not.toContain('cf-typegen')
+  const run = generate(dir, 'new-module.ts', [MOD])
+  expect(run.status, run.stderr).toBe(0)
+  expect(run.pnpmCalls).toMatch(/^exec eslint --fix /)
+  expect(run.pnpmCalls).not.toContain('cf-typegen')
+})
+
+it('AC-2325-2: --dry plans type generation before lint without writing files or starting tools', () => {
+  const dir = scratch(false)
+  const before = snapshot(dir)
+  const run = generate(dir, 'new-module.ts', [MOD, '--dry'])
+  expect(run.status, run.stderr).toBe(0)
+  expect(snapshot(dir)).toEqual(before)
+  expect(run.pnpmCalls).toBe('')
+  expect(section(run.stdout, 'Would create')).toContain(`src/routes/${MOD}.tsx`)
+  expect(section(run.stdout, 'Would edit')).toContain('src/server/composition.ts')
+  expect(run.stdout).toMatch(
+    /Would run:\n  pnpm cf-typegen\n  eslint --fix .*\n  drizzle-kit generate --name dry_widgets /,
+  )
+})
