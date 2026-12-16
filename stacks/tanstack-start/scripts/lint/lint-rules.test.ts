@@ -160,3 +160,30 @@ describe('lint: an adapter reaches its own port, never the same-named port of an
     },
   )
 })
+
+describe('AC-2324-3: loaders start reads and views subscribe to selected data', () => {
+  const view = 'src/modules/notes/ui/views/probe-view.tsx'
+  const hits = async (code: string, file = view) =>
+    (await rulesHit(code, file)).filter((message) => message.startsWith('local/view-reads:'))
+
+  it.each([
+    "fetch('/notes')",
+    'client.fetchQuery(notesQueries.list())',
+    'context.queryClient.infiniteQuery(notesQueries.list())',
+    "import { listNotes } from '@/modules/notes/server/notes.functions'",
+    'useQuery(notesQueries.detail(id))',
+    'useInfiniteQuery({ ...options })',
+    'useQuery({ ...options, select: note => note })',
+    'useQuery({ ...options, select: undefined })',
+    'useSuspenseQuery({ queryKey, queryFn, select: selectTitle })',
+    "import { useQuery as read } from '@tanstack/react-query'; read(options)",
+  ])('reports %s', async (code) => {
+    expect(await hits(code)).not.toHaveLength(0)
+  })
+
+  it('allows a loader to start a query and a view to select the title or use a module hook', async () => {
+    expect(await hits('context.queryClient.query(options)', 'src/routes/probe.tsx')).toEqual([])
+    expect(await hits('useQuery({ ...options, select: note => note.title })')).toEqual([])
+    expect(await hits('useNotesList(filter)')).toEqual([])
+  })
+})

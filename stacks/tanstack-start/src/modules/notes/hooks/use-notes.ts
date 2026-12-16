@@ -4,6 +4,7 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 
 import { showErrorToast } from '@/components/error-toast'
+import { usePendingRows } from '@/hooks/use-pending-rows'
 import { call } from '@/lib/api-call'
 import { TURNSTILE_HEADER } from '@/lib/turnstile'
 
@@ -12,7 +13,13 @@ import type { CreateNoteInput, DeleteNoteInput, RenameNoteInput } from '../types
 import { type NotesCache, optimisticDelete, optimisticRename } from './notes-cache'
 import { notesKeys, type NotesListFilter, notesQueries } from './notes-queries'
 
-export const useNotesList = (filter: NotesListFilter) => useInfiniteQuery(notesQueries.list(filter))
+export const useNotePending = (id: string) => usePendingRows(notesKeys.all).includes(id)
+
+export const useNotesList = (filter: NotesListFilter) =>
+  useInfiniteQuery({
+    ...notesQueries.list(filter),
+    select: ({ pages }) => pages.flatMap((page) => page.items.map(({ id, title }) => ({ id, title }))),
+  })
 
 /** An optimistic write: the cache change, and the toast's title if the server says no. */
 interface Optimistic<I> {
@@ -21,13 +28,14 @@ interface Optimistic<I> {
 }
 
 /**
- * Writes refetch every list and note when they settle. Simple and always correct. An optimistic
- * write shows its change at once, puts the snapshot back if the server refuses, and says so in
+ * Refetch the lists and details after the last pending write settles. An optimistic
+ * write shows its change at once, restores that note if the server refuses, and says so in
  * the error toast (with a reference id and a retry).
  */
 function useNotesMutation<I, O>(send: (input: I) => Promise<O>, optimistic?: Optimistic<I>) {
   const client = useQueryClient()
   const mutation = useMutation({
+    mutationKey: notesKeys.all,
     mutationFn: send,
     onMutate: optimistic ? (input) => optimistic.apply(client, input) : undefined,
     onError: (error, input, rollback) => {
@@ -35,7 +43,11 @@ function useNotesMutation<I, O>(send: (input: I) => Promise<O>, optimistic?: Opt
       rollback?.()
       showErrorToast(optimistic.failed, error, () => mutation.mutate(input))
     },
-    onSettled: () => client.invalidateQueries({ queryKey: notesKeys.all }),
+    onSettled: () => {
+      // A refetch while another row is saving would overwrite its optimistic update.
+      if (client.isMutating({ mutationKey: notesKeys.all }) === 1)
+        return client.invalidateQueries({ queryKey: notesKeys.all })
+    },
   })
   return mutation
 }

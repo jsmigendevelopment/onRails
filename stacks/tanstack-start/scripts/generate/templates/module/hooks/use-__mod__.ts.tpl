@@ -16,12 +16,16 @@ export const __plural__Queries = {
 }
 
 /** For a section's content: suspends until the list is there (the section shows its skeleton). */
-export const use__Plural__List = () => useSuspenseQuery(__plural__Queries.list())
+export const use__Plural__List = () => useSuspenseQuery({
+    ...__plural__Queries.list(),
+    select: (items) => items.map(({ id, title }) => ({ id, title })),
+  })
 
 /** Writes refetch the module's queries when they settle. Simple and always correct. */
 function use__Plural__Mutation<I, O>(send: (input: I) => Promise<O>) {
   const client = useQueryClient()
   return useMutation({
+    mutationKey: __plural__Queries.all,
     mutationFn: send,
     onSettled: () => client.invalidateQueries({ queryKey: __plural__Queries.all }),
   })

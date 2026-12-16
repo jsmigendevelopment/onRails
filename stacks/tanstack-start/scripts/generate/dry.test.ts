@@ -248,3 +248,11 @@ describe('pnpm routes:generate --dry plans, never rewrites (AC-710-6)', () => {
     expect(snapshot(dir)).toEqual(before)
   })
 })
+
+it('AC-2324-3: the first generated route starts its list and the hook selects row data', () => {
+  const app = scratch(true)
+  const route = readFileSync(join(app, 'src/routes/dry-widgets.tsx'), 'utf8')
+  const hooks = readFileSync(join(app, 'src/modules/dry-widgets/hooks/use-dry-widgets.ts'), 'utf8')
+  expect(route).toContain('context.queryClient.query(dryWidgetsQueries.list())')
+  expect(hooks).toContain('select:')
+})

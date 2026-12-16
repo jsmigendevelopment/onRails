@@ -1,5 +1,11 @@
 # State
 
+MVP goal: Generate a working TanStack list on the first try, edit two rows without a failed save undoing the other edit, and see which version reached test.
+
+- Start with #2324 for independent row edits and #2325 for first-run module generation. #2145 reports deployments to Uplink and separates acceptance runs from real use.
+- Freeze unrelated hardening, polish and process changes. Keep direct data loss, secret leaks and broken builds in scope. The kit runs locally. Publishing a release stays with the owner.
+- Live queue and handoffs are on #1228. The snapshot below is historical.
+
 As of 2026-12-02 20:17 UTC · main ea8f6a81 (read `git log origin/main` for the live head).
 
 - **Automation:** Full (`docs/stack.md`). No GitHub Actions in the merge loop: checks run from the session (decision 27). Releases run only on the owner's go.

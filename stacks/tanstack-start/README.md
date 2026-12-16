@@ -6,6 +6,12 @@ It runs, tests and builds with no accounts and no keys. Without Clerk keys, sign
 
 It starts secure, fast, accessible and search-ready: security headers and a nonce CSP on every response, rate and body limits on server functions, budgets and Lighthouse checks, axe on every route in both themes, and the SEO files built for you. See [On by default](#on-by-default).
 
+## Reading and editing rows
+
+Start each read in the route loader. Views can subscribe to the same query through a module hook or a `select` function that returns the fields they display. Keep network calls, query functions and imperative prefetches out of views. The `local/view-reads` lint rule checks direct calls and imports.
+
+Use the module's mutation key and the row ID for pending actions. A rejected optimistic update restores only that row. Other edits and newly loaded pages stay in the cache.
+
 ## What's inside
 
 ```

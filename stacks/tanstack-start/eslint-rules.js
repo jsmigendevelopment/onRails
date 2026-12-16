@@ -76,6 +76,55 @@ const ssrNeedsReason = {
   },
 }
 
+// Views may observe route data. Starting the read here would delay it until render.
+const viewReads = {
+  meta: {
+    type: 'problem',
+    schema: [],
+    messages: {
+      fetch: 'Start the read in the route loader. Reuse its query options in the view.',
+      select: 'Subscribe through a module hook or select just the fields the view renders.',
+    },
+  },
+  create(context) {
+    const hooks = new Set(['useQuery', 'useInfiniteQuery', 'useSuspenseQuery', 'useSuspenseInfiniteQuery'])
+    const reads = new Set([
+      'fetch',
+      'query',
+      'infiniteQuery',
+      'fetchQuery',
+      'fetchInfiniteQuery',
+      'prefetchQuery',
+      'prefetchInfiniteQuery',
+      'ensureQueryData',
+      'ensureInfiniteQueryData',
+    ])
+    return {
+      ImportDeclaration(node) {
+        if (/\/server\/|\.functions$/.test(node.source.value) && node.importKind !== 'type')
+          context.report({ node, messageId: 'fetch' })
+        if (node.source.value !== '@tanstack/react-query') return
+        for (const spec of node.specifiers)
+          if (spec.type === 'ImportSpecifier' && hooks.has(spec.imported.name)) hooks.add(spec.local.name)
+      },
+      CallExpression(node) {
+        const callee = node.callee
+        const name =
+          callee.type === 'MemberExpression' ? (callee.property.name ?? callee.property.value) : callee.name
+        if (reads.has(name)) return context.report({ node, messageId: 'fetch' })
+        if (!hooks.has(name)) return
+        const options = node.arguments[0]?.properties ?? []
+        const option = (key) => options.find((p) => (p.key?.name ?? p.key?.value) === key)?.value
+        if (option('queryFn')) return context.report({ node, messageId: 'fetch' })
+        const select = option('select')
+        const identity = select?.body?.type === 'Identifier' && select.params[0]?.name === select.body.name
+        if (!select || select.name === 'undefined' || select.type === 'Literal' || identity)
+          context.report({ node, messageId: 'select' })
+      },
+    }
+  },
+}
+
 // Config pieces for eslint.config.js, kept here so that file stays readable.
 
 // Links and navigation stay type-safe: the router checks `to` against the route tree, and
@@ -110,6 +159,7 @@ export default {
   rules: {
     'todo-needs-issue': todoNeedsIssue,
     'exception-needs-issue': exceptionNeedsIssue,
+    'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
   },
 }

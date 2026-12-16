@@ -15,7 +15,13 @@ const checkTitle = ({ value }: { value: string }) => noteTitle.safeParse(value).
  * Rename in place. A valid title closes the form at once and shows the new title (optimistic);
  * if the server refuses, the old title comes back and the error toast says why.
  */
-export function NoteRenameForm({ note, onDone }: { note: NoteDto; onDone: () => void }) {
+export function NoteRenameForm({
+  note,
+  onDone,
+}: {
+  note: Pick<NoteDto, 'id' | 'title'>
+  onDone: () => void
+}) {
   const rename = useRenameNote()
   const id = useId()
   const form = useForm({

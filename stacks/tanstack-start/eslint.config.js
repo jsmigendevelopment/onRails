@@ -228,6 +228,10 @@ export default tseslint.config(
     rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax, ...rawColour, ...routing] },
   },
   {
+    files: ['src/modules/*/ui/views/**/*.{ts,tsx}'],
+    rules: { 'local/view-reads': 'error' },
+  },
+  {
     // Zustand stores hold client-only state. Server data lives in TanStack Query and nowhere else,
     // so a store may not import Query, a module's hooks, its server code or its wire types.
     files: ['src/stores/**', 'src/modules/*/stores/**', 'src/**/*-store.{ts,tsx}'],
