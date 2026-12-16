@@ -80,9 +80,14 @@ const ssrNeedsReason = {
 const readHooks = /^use(?:Suspense)?(?:Infinite)?Quer(?:y|ies)$/
 const startsRead =
   /^(?:fetch|query|infiniteQuery|(?:usePrefetch|fetch|prefetch)(?:Infinite)?Query|ensure(?:Infinite)?QueryData|refetchQueries)$/
+const automaticReadOptions = [
+  'refetchOnMount',
+  'refetchOnWindowFocus',
+  'refetchOnReconnect',
+  'retryOnMount',
+  'refetchInterval',
+]
 const propertyName = (key) => key?.name ?? key?.value
-const option = (object, name) =>
-  object?.properties?.findLast((entry) => propertyName(entry.key) === name)?.value
 
 // Resolve local options and named selectors, including shorthand { select }.
 function resolveLocal(source, node) {
@@ -94,15 +99,48 @@ function resolveLocal(source, node) {
   return node
 }
 
+// Known local spreads can set or override an option just like a property can.
+function option(source, node, name, visited = new Set()) {
+  const object = resolveLocal(source, node)
+  if (object?.type !== 'ObjectExpression' || visited.has(object)) return
+  visited.add(object)
+  for (const entry of object.properties.toReversed()) {
+    if (propertyName(entry.key) === name) return entry.value
+    if (entry.type === 'SpreadElement') {
+      const value = option(source, entry.argument, name, visited)
+      if (value) return value
+    }
+  }
+}
+
+function enablesAutomaticRead(source, query, name) {
+  const value = resolveLocal(source, option(source, query, name))
+  if (!value || value.name === 'undefined') return false
+  if (value.type !== 'Literal') return true
+  return value.value !== false && !(name === 'refetchInterval' && value.value === 0)
+}
+
+function includesWholeInput(value, input) {
+  if (value?.type === 'Identifier') return value.name === input
+  if (value?.type === 'ObjectExpression')
+    return value.properties.some((entry) => includesWholeInput(entry, input))
+  if (value?.type === 'ArrayExpression')
+    return value.elements.some((entry) => includesWholeInput(entry, input))
+  if (value?.type === 'SpreadElement') return includesWholeInput(value.argument, input)
+  if (value?.type === 'Property') return includesWholeInput(value.value, input)
+  return false
+}
+
 function hasSelector(source, options) {
-  const select = resolveLocal(source, option(options, 'select'))
+  const select = resolveLocal(source, option(source, options, 'select'))
   if (!select || select.type === 'Literal' || select.name === 'undefined') return false
   const input = select.params?.[0]
   if (input?.type !== 'Identifier') return true
-  const identity = (value) => value?.type === 'Identifier' && value.name === input.name
   return select.body.type === 'BlockStatement'
-    ? !select.body.body.some((line) => line.type === 'ReturnStatement' && identity(line.argument))
-    : !identity(select.body)
+    ? !select.body.body.some(
+        (line) => line.type === 'ReturnStatement' && includesWholeInput(line.argument, input.name),
+      )
+    : !includesWholeInput(select.body, input.name)
 }
 
 const viewQuery = {
@@ -134,12 +172,16 @@ const viewQuery = {
         if (!readHooks.test(name)) return
         const options = resolveLocal(source, node.arguments[0])
         const queries = name.endsWith('Queries')
-          ? resolveLocal(source, option(options, 'queries'))?.elements
+          ? resolveLocal(source, option(source, options, 'queries'))?.elements
           : [options]
         if (!queries) return report('select')
         for (const entry of queries) {
           const query = resolveLocal(source, entry)
-          if (option(query, 'queryFn')) return report('fetch')
+          if (
+            option(source, query, 'queryFn') ||
+            automaticReadOptions.some((optionName) => enablesAutomaticRead(source, query, optionName))
+          )
+            return report('fetch')
           if (!hasSelector(source, query)) return report('select')
         }
       },

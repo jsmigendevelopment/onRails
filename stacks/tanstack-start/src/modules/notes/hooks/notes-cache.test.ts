@@ -88,6 +88,24 @@ describe('optimistic note writes', () => {
     expect(client.getQueryData(listKey)).toEqual(refreshed)
   })
 
+  it('AC-2324-1: a delete rollback keeps list order after both adjacent rows are removed', async () => {
+    const client = seeded()
+    const items = [note(1), note(2), note(3), note(4), note(5)].map((row) => ({ ...row, createdAt: 1 }))
+    client.setQueryData(listKey, {
+      pages: [{ items: items.toReversed(), nextCursor: null }],
+      pageParams: [undefined],
+    })
+    client.setQueryData(otherListKey, { pages: [{ items, nextCursor: null }], pageParams: [undefined] })
+
+    const rollback = await optimisticDelete(client, { id: 'id-3' })
+    await optimisticDelete(client, { id: 'id-4' })
+    await optimisticDelete(client, { id: 'id-2' })
+    rollback()
+
+    expect(titles(client, listKey)).toEqual(['Note 5', 'Note 3', 'Note 1'])
+    expect(titles(client, otherListKey)).toEqual(['Note 1', 'Note 3', 'Note 5'])
+  })
+
   it('cancels a refetch that is running, so it cannot overwrite the optimistic change', async () => {
     const client = seeded()
     let aborted = false

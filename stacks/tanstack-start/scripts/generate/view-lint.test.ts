@@ -22,6 +22,12 @@ it.each([
   'usePrefetchInfiniteQuery(opts)',
   "import { listNotes as load } from '@/modules/notes/server/notes.functions'; load()",
   'useQuery({ queryFn: load, select: row => row.title })',
+  'useQuery({ ...opts, refetchOnMount: "always", select: row => row.title })',
+  'useQuery({ ...opts, refetchOnWindowFocus: true, select: row => row.title })',
+  'useQuery({ ...opts, refetchOnReconnect: "always", select: row => row.title })',
+  'useQuery({ ...opts, retryOnMount: true, select: row => row.title })',
+  'useQuery({ ...opts, refetchInterval: 1000, select: row => row.title })',
+  'const polling = { refetchInterval: 1000 }; useQuery({ ...opts, ...polling, select: row => row.title })',
   'useQuery(opts)',
   'useSuspenseQuery(opts)',
   'useInfiniteQuery(opts)',
@@ -32,6 +38,8 @@ it.each([
   "import * as Q from '@tanstack/react-query'; Q.useQuery(opts)",
   'useQuery({ ...opts, select: row => row })',
   'useQuery({ ...opts, select: row => { return row } })',
+  'useQuery({ ...opts, select: row => ({ ...row }) })',
+  'useQuery({ ...opts, select: rows => [...rows] })',
   'useQuery({ ...opts, select: undefined })',
   'const select = row => row; useQuery({ ...opts, select })',
 ])('AC-2324-3: rejects a fetch or unselected subscription in a view — %s', async (code) => {
@@ -40,6 +48,9 @@ it.each([
 
 it.each([
   'useQuery({ ...opts, select: row => row.title })',
+  'useQuery({ ...opts, refetchOnMount: false, refetchInterval: 0, select: row => row.title })',
+  'const polling = { refetchInterval: 1000 }; useQuery({ ...opts, ...polling, refetchInterval: false, select: row => row.title })',
+  'useQuery({ ...opts, select: row => ({ ...row.summary, title: row.title }) })',
   'useQueries({ queries: [{ ...opts, select: row => row.title }] })',
   'useSuspenseInfiniteQuery({ ...opts, select: data => data.pages.flatMap(page => page.items) })',
   'const select = row => row.title; useQuery({ ...opts, select })',

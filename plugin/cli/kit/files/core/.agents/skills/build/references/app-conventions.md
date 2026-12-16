@@ -88,14 +88,14 @@ In the style of the code-with-antonio app repos. Each module's UI has three fold
 
 | Layer | Does | Never does |
 |---|---|---|
-| **Route** (`src/routes/`) | preloads data (prefetches the queries), checks auth, reads and validates params, renders the view with them | layout or markup beyond the view |
-| **View** (`ui/views/<feature>-view.tsx`) | the page's static layout: headings, columns, where each section goes | fetch data |
-| **Section** (`ui/sections/<name>-section.tsx`) | wraps `Suspense` (with its skeleton) around an error boundary (with its error component) around the content that runs the queries | page layout |
+| **Route** (`src/routes/`) | starts reads in the loader with the module’s query options, checks auth, reads and validates params, renders the view with them | layout or markup beyond the view |
+| **View** (`ui/views/<feature>-view.tsx`) | lays out the page and subscribes to preloaded data with a narrow `select` or a module hook that selects the fields it uses | start a read or subscribe to a whole query |
+| **Section** (`ui/sections/<name>-section.tsx`) | wraps `Suspense` (with its skeleton) around an error boundary (with its error component) around content that selects the data it displays | page layout |
 | **Component** (`ui/components/`) | small, presentational, reusable. Takes props, renders | fetch data or read the router |
 
 The architecture template (`templates/architecture.md` in the `idea` skill) has the folder tree and a short worked example.
 
-**Why:** the view renders at once, because it fetches nothing. Each section loads and fails on its own, so one slow or broken query doesn't blank the page. Components with no data are easy to reuse and easy to test.
+The loader starts each read before the view renders. For example, the notes list selects just the ID and title of each row. The view can still offer Retry and Load more. Each section loads and fails on its own, so one slow or broken query doesn't blank the page. Components with no data are easy to reuse and easy to test.
 
 ## 8. A versioned API from day one
 
