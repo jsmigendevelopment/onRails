@@ -50,13 +50,14 @@ test("AC-2109-1: a prepared request carries the exact proposal and round-trips t
   assert.equal(board.list().length, 0);
 });
 
-test("AC-2109-1: the rendered summary and visible TOML name the validated repository", (t) => {
+test("AC-2109-1: the rendered summary, safe default and visible TOML preserve the proposal", (t) => {
   for (const repository of ["example/_preview_", "example/app"]) {
     const destination = "docs/_preview_/profile.toml";
     const scope = { ...draft.scope, repository, destination };
     const returnRoute = `https://github.com/${repository}/issues/12`;
     const action = `[identity]\nrepository = "${repository}"\n# \`\`\` ~~~~ <tag> &amp;`;
-    const { request } = prepare({ ...draft, scope, returnRoute, action },
+    const safeDefault = "Keep _preview_ off.";
+    const { request } = prepare({ ...draft, scope, returnRoute, action, safeDefault },
       (text) => readIdentityProfile(text)?.repository === repository);
     assert.ok(request);
     const rendered = spawnSync("python3", ["-I", "-c", `
@@ -74,6 +75,7 @@ print(json.dumps([html.unescape(re.sub("<[^>]*>", "", page)),
     assert.deepEqual(blocks, [action + "\n"]);
     assert.equal(readIdentityProfile(blocks[0]).repository, repository);
     assert.ok(visible.includes(`Proposed action: ${scope.operation} in ${repository} at ${destination}`));
+    assert.ok(visible.split("\n").includes(`If you don't answer: ${safeDefault}`));
   }
 });
 

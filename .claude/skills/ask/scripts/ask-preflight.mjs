@@ -40,7 +40,7 @@ function message(item) {
     ...item.action.split("\n").map((part) => `    ${part}`),
     fence,
     "",
-    `If you don't answer: ${item.safeDefault}`,
+    `If you don't answer: ${literal(item.safeDefault)}`,
     `For: the person · check by ${item.checkBy}`,
     item.returnRoute,
   ].join("\n");
