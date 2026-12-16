@@ -176,6 +176,12 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     `const { fetchPreviousPage } = ${paged}; useLayoutEffect(() => void fetchPreviousPage(), [])`,
     'const list = useNotesList(filter); const load = () => list.fetchNextPage(); useEffect(load, [load])',
     `const { data, refetch } = ${disabledQuery}; useEffect(() => { void refetch() }, [refetch])`,
+    `const { refetch } = ${disabledQuery}; useEffect(() => { const timer = setTimeout(() => void refetch(), 300); return () => clearTimeout(timer) }, [refetch])`,
+    `const { refetch } = ${disabledQuery}; useEffect(() => window.setTimeout(refetch, 300), [refetch])`,
+    `const query = ${disabledQuery}; const load = () => query.refetch(); useEffect(() => setInterval(load, 500), [load])`,
+    `const query = ${disabledQuery}; useLayoutEffect(() => queueMicrotask(query.refetch), [query])`,
+    `const list = ${paged}; useEffect(() => requestAnimationFrame(() => list.fetchNextPage()), [list])`,
+    `const { refetch } = ${disabledQuery}; useEffect(() => void Promise.resolve().then(() => refetch()), [refetch])`,
     `const { refetch } = ${disabledQuery}; const load = () => void refetch(); useEffect(load, [refetch])`,
     `const { refetch } = ${disabledQuery}; const load = () => void refetch(); useEffect(() => load(), [load])`,
     `const { refetch } = ${disabledQuery}; const load = useCallback(() => void refetch(), [refetch]); useEffect(load, [load])`,
@@ -196,6 +202,9 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     `const { refetch } = ${disabledQuery}; <button onClick={() => void refetch()}>Retry</button>`,
     `const query = ${disabledQuery}; <button onClick={() => void query.refetch()}>Retry</button>`,
     `const { refetch } = ${disabledQuery}; const retry = () => void refetch(); <button onClick={retry}>Retry</button>`,
+    `const { refetch } = ${disabledQuery}; <button onClick={() => setTimeout(refetch, 300)}>Retry</button>`,
+    `const { refetch } = ${disabledQuery}; useEffect(() => listen('click', () => setTimeout(refetch, 300)), [refetch])`,
+    'const refetch = () => {}; useEffect(() => setTimeout(refetch, 300), [])',
     `const { refetch } = ${disabledQuery}; const retry = () => void refetch(); useEffect(() => listen('click', retry), [retry])`,
     `const { refetch } = ${disabledQuery}; const retry = useCallback(() => void refetch(), [refetch]); <button onClick={retry}>Retry</button>`,
     'const refetch = () => {}; useEffect(() => refetch(), [])',
@@ -212,6 +221,13 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     'useQuery(notesQueries.detail(id))',
     'useInfiniteQuery({ ...options })',
     'useQuery({ ...options, select: note => note })',
+    'useQuery({ ...options, select: note => note.title ? note : null })',
+    'useQuery({ ...options, select: note => note.title ? note.title : note })',
+    'useQuery({ ...options, select: note => { if (note.title) return note; return null } })',
+    'useQuery({ ...options, select: note => { if (note.title) { return { ...note } } return null } })',
+    'useQuery({ ...options, select: note => { switch (note.id) { case 1: return note } } })',
+    'useQuery({ ...options, select: note => note.title && note })',
+    'useQuery({ ...options, select: note => note.title ?? note })',
     "useQuery({ ...options, select: note => note as Pick<typeof note, 'title'> })",
     'useQuery({ ...options, select: note => [note] })',
     'useQuery({ ...options, select: note => ({ rows: [note!] }) })',
@@ -247,6 +263,18 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   it('allows a loader to start a query and a view to select the title or use a module hook', async () => {
     expect(await hits('context.queryClient.query(options)', 'src/routes/probe.tsx')).toEqual([])
     expect(await hits('useQuery({ ...options, select: note => note.title })')).toEqual([])
+    expect(await hits('useQuery({ ...options, select: note => note.title ? note.title : null })')).toEqual([])
+    expect(await hits('useQuery({ ...options, select: note => note && note.title })')).toEqual([])
+    expect(
+      await hits(
+        'useQuery({ ...options, select: note => { if (note.title) return note.title; return null } })',
+      ),
+    ).toEqual([])
+    expect(
+      await hits(
+        'useQuery({ ...options, select: note => { function inner() { return note } return note.title } })',
+      ),
+    ).toEqual([])
     expect(await hits('useQuery({ ...options, select: note => [note.title] as const })')).toEqual([])
     expect(await hits('useQuery({ ...options, select: note => (note as NoteDto).title })')).toEqual([])
     expect(

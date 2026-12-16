@@ -132,6 +132,10 @@ function selectsWholeQuery(source, select) {
     const value = localValue(source, node)
     if (!value || seen.has(value)) return false
     seen.add(value)
+    if (value.type === 'ConditionalExpression') return wholeRow(value.consequent) || wholeRow(value.alternate)
+    // In a guard like note && note.title, a present note cannot be the result on the left.
+    if (value.type === 'LogicalExpression')
+      return (value.operator !== '&&' && wholeRow(value.left)) || wholeRow(value.right)
     if (value.type === 'ArrayExpression') return value.elements.some(wholeRow)
     if (value.type === 'SpreadElement') return wholeRow(value.argument)
     if (value.type === 'ObjectExpression')
@@ -139,7 +143,18 @@ function selectsWholeQuery(source, select) {
     return value.type === 'Identifier' && value.name === input
   }
   if (select.body.type !== 'BlockStatement') return wholeRow(select.body)
-  return select.body.body.some((line) => line.type === 'ReturnStatement' && wholeRow(line.argument))
+  // Follow control flow, stopping before expressions and nested functions with their own returns.
+  function returnsWholeRow(node) {
+    if (!node) return false
+    if (node.type === 'ReturnStatement') return wholeRow(node.argument)
+    if (!node.type.endsWith('Statement') && node.type !== 'SwitchCase' && node.type !== 'CatchClause')
+      return false
+    return source.visitorKeys[node.type].some((key) => {
+      const child = node[key]
+      return Array.isArray(child) ? child.some(returnsWholeRow) : returnsWholeRow(child)
+    })
+  }
+  return returnsWholeRow(select.body)
 }
 
 function subscriptionProblem(source, options, memoizers) {
@@ -151,6 +166,17 @@ const callName = (callee) =>
   callee.type === 'MemberExpression' ? (callee.property.name ?? callee.property.value) : callee.name
 
 const PAGE_READS = ['refetch', 'fetchNextPage', 'fetchPreviousPage']
+// These callbacks run without user input. Event listeners registered in an effect do not.
+const SCHEDULERS = new Set([
+  'setTimeout',
+  'setInterval',
+  'queueMicrotask',
+  'requestAnimationFrame',
+  'requestIdleCallback',
+  'then',
+  'catch',
+  'finally',
+])
 // Both the starter and generated modules expose selected data through use<Plural>List.
 const LIST_HOOK = /^use[A-Z]\w*List$/
 
@@ -184,6 +210,16 @@ const READS = [
   'ensureQueryData',
   'ensureInfiniteQueryData',
 ]
+
+// A callback may be declared before its effect. Index calls by their nearest enclosing function.
+function recordCall(source, calls, node) {
+  const caller = source
+    .getAncestors(node)
+    .findLast((n) => n.type.endsWith('FunctionExpression') || n.type === 'FunctionDeclaration')
+  if (!caller) return
+  if (!calls.has(caller)) calls.set(caller, [])
+  calls.get(caller).push(node)
+}
 
 // Views may observe route data. Starting the read here would delay it until render.
 const viewReads = {
@@ -221,13 +257,7 @@ const viewReads = {
         if (reads.has(name)) return context.report({ node, messageId: 'fetch' })
         const options = node.arguments[0]
         if (effects.has(name)) effectCallbacks.add(localValue(context.sourceCode, options, memoizers))
-        const caller = context.sourceCode
-          .getAncestors(node)
-          .findLast((n) => n.type.endsWith('FunctionExpression') || n.type === 'FunctionDeclaration')
-        if (caller) {
-          if (!calls.has(caller)) calls.set(caller, [])
-          calls.get(caller).push(node)
-        }
+        recordCall(context.sourceCode, calls, node)
         if (groups.has(name)) {
           const queries = option(options, 'queries')
           if (queries?.type !== 'ArrayExpression') return context.report({ node, messageId: 'select' })
@@ -240,14 +270,20 @@ const viewReads = {
           if (messageId) context.report({ node, messageId })
         }
       },
-      // Named callbacks can precede the hook. Follow calls once, leaving event handlers alone.
+      // The Set visits each effect and the callbacks it starts once, even for recursive functions.
       'Program:exit'() {
+        function follow(target, node) {
+          const callee = localValue(context.sourceCode, target, memoizers)
+          if (calls.has(callee)) effectCallbacks.add(callee)
+          if (isQueryRead(context.sourceCode, callee, hooks, lists))
+            context.report({ node, messageId: 'fetch' })
+        }
         for (const callback of effectCallbacks) {
           for (const node of calls.get(callback) ?? []) {
-            const callee = localValue(context.sourceCode, node.callee, memoizers)
-            if (calls.has(callee)) effectCallbacks.add(callee)
-            if (isQueryRead(context.sourceCode, callee, hooks, lists))
-              context.report({ node, messageId: 'fetch' })
+            follow(node.callee, node)
+            const name = callName(node.callee)
+            if (SCHEDULERS.has(name)) follow(node.arguments[0], node)
+            if (name === 'then') follow(node.arguments[1], node)
           }
         }
       },
