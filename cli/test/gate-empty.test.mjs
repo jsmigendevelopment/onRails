@@ -18,9 +18,10 @@ async function check(body, timing = false) {
   let attempt = 0;
   const step = async (name, file, args, folder, line) => {
     const retry = name === "CLI timing tests" && attempt++ > 0;
+    if (retry) put(root, "cli/test/kit-gate.test.mjs", body.replace("test(", "test.skip("));
     const result = spawnSync(process.execPath, args, {
       cwd: join(root, folder), encoding: "utf8",
-      env: safeEnv({ NODE_TEST_CONTEXT: undefined, RETRY: String(retry) }),
+      env: safeEnv({ NODE_TEST_CONTEXT: undefined }),
     });
     assert.equal(result.status, timing && name === "CLI timing tests" && !retry ? 1 : 0, result.stderr);
     result.stdout.trim().split("\n").forEach(line);
@@ -37,6 +38,6 @@ test("AC-2330-3: WHEN a suite is empty or skipped THEN passing tests in a differ
 });
 
 test("AC-2330-3: WHEN a timing file skips everything on retry THEN the original failure stays", async () => {
-  const body = 'import { test } from "node:test"; test("slow", { skip: process.env.RETRY === "true" }, () => { throw Error("slow"); });';
+  const body = 'import { test } from "node:test"; test("slow", () => { throw Error("slow"); });';
   assert.deepEqual(await check(body, true), ["cli/test/kit-gate.test.mjs > slow"]);
 });
