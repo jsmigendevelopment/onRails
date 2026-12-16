@@ -1,6 +1,5 @@
 // The scratch-app harness the generator tests share (#710). Each generator runs in a scratch copy
-// of the app's files, with a fake `pnpm` on PATH that only logs its arguments, so ESLint, Prettier
-// and drizzle-kit can never run (or be missed) here.
+// of the app's files. The fake pnpm logs tool calls and supplies Drizzle's expected SQL output.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
@@ -64,7 +63,16 @@ export function withScratchApps() {
     root = mkdtempSync(join(tmpdir(), 'generate-dry-'))
     mkdirSync(join(root, 'bin'))
     const fake = join(root, 'bin/pnpm')
-    writeFileSync(fake, '#!/bin/sh\necho "$@" >> "$PNPM_LOG"\n')
+    writeFileSync(
+      fake,
+      `#!/bin/sh
+echo "$@" >> "$PNPM_LOG"
+if [ "$2" = drizzle-kit ]; then
+  mkdir -p migrations
+  echo "CREATE TABLE $5 (id text);" > "migrations/0002_$5.sql"
+fi
+`,
+    )
     chmodSync(fake, 0o755)
     // Only the files the generators read and edit, so the app's own modules and routes (which a
     // person renames or deletes) never matter. Made-up `dry-` names can't be taken by an app.

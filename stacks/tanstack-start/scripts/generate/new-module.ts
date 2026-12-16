@@ -57,9 +57,10 @@ if (withRoute) {
   changed.push(addToE2eRoutes(mod))
 }
 tidy(changed)
+const migration = snake(mod)
 beginMigration()
-migrate(snake(mod))
-finish()
+migrate(migration)
+finish(migration)
 report(
   [...changed, 'migrations/', ...(withRoute ? ['src/routeTree.gen.ts'] : [])],
   [

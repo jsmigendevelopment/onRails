@@ -53,6 +53,36 @@ fi
   },
 )
 
+it.each(['missing', 'empty'])(
+  'AC-2330-2: WHEN Drizzle exits zero but the new migration is %s THEN roll back and allow retry',
+  (output) => {
+    const dir = scratch(false)
+    mkdirSync(join(dir, 'migrations'))
+    writeFileSync(join(dir, 'migrations/0001_dry_widgets.sql'), 'old migration')
+    const before = snapshot(dir)
+    const pnpm = join(dir, '../bin/pnpm')
+    const original = readFileSync(pnpm)
+    writeFileSync(
+      pnpm,
+      `#!/bin/sh
+if [ "$2" = drizzle-kit ]; then
+  ${output === 'empty' ? 'echo " " > migrations/0002_dry_widgets.sql' : 'echo "SyntaxError" >&2'}
+fi
+exit 0
+`,
+    )
+    try {
+      const run = generate(dir, 'new-module.ts', [MOD])
+      expect(run.status).toBe(1)
+      expect(run.stderr).toContain('migration')
+      expect(snapshot(dir)).toEqual(before)
+    } finally {
+      writeFileSync(pnpm, original)
+    }
+    expect(generate(dir, 'new-module.ts', [MOD]).status).toBe(0)
+  },
+)
+
 it('AC-2330-2: WHEN lint fails THEN generated bindings roll back and unrelated migrations survive', () => {
   const dir = scratch(false)
   const pnpm = join(dir, '../bin/pnpm')

@@ -8,9 +8,26 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
-import { DRY } from './lib.ts'
+import { DRY, fail } from './lib.ts'
+
+const migrations = () =>
+  existsSync('migrations')
+    ? readdirSync('migrations', { recursive: true, encoding: 'utf8' }).map((p) => join('migrations', p))
+    : []
+
+// Drizzle can exit successfully even when a malformed snapshot prevented it from writing SQL.
+function checkMigration(name: string, existing: Set<string>) {
+  const sql = migrations().find(
+    (path) =>
+      !existing.has(path) &&
+      dirname(path) === 'migrations' &&
+      /^\d+_(.+)\.sql$/.exec(basename(path))?.[1] === name,
+  )
+  if (!sql || !lstatSync(sql).isFile() || !readFileSync(sql, 'utf8').trim())
+    fail(`No new SQL migration for ${name}. Check the Drizzle output and retry.`)
+}
 
 /** Save only generator outputs. Never replace a whole source folder to undo a failed run. */
 export function beginModule(paths: string[], withRoute: boolean) {
@@ -37,10 +54,6 @@ export function beginModule(paths: string[], withRoute: boolean) {
   }
 
   // Drizzle chooses the SQL and snapshot filenames and updates its existing journal.
-  const migrations = () =>
-    existsSync('migrations')
-      ? readdirSync('migrations', { recursive: true, encoding: 'utf8' }).map((p) => join('migrations', p))
-      : []
   let existing: Set<string> | undefined
   function beginMigration() {
     existing = new Set(migrations())
@@ -67,5 +80,10 @@ export function beginModule(paths: string[], withRoute: boolean) {
     }
   }
   process.once('exit', rollback)
-  return { beginMigration, finish: () => process.off('exit', rollback) }
+  function finish(name: string) {
+    if (!existing) fail('Module migration was never started.')
+    checkMigration(name, existing)
+    process.off('exit', rollback)
+  }
+  return { beginMigration, finish }
 }
