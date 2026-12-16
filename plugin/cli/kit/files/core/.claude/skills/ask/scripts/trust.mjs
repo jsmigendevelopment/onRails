@@ -263,13 +263,13 @@ export function items(json) {
       const group = json[field];
       if (field === "comments" && Number.isSafeInteger(group) && group >= 0) continue; // REST comment count.
       if (!Array.isArray(group)) throw new Error("invalid item list");
-      for (const item of group) list.push([kind, item]);
+      for (const item of group) list.push([kind, item, field === "reviewComments"]);
     }
   }
-  return list.map(([kind, item]) => trustItem(kind, item));
+  return list.map(([kind, item, inline]) => trustItem(kind, item, inline));
 }
 
-function trustItem(kind, item) {
+function trustItem(kind, item, inline = false) {
   if (!isObject(item) || (item.body != null && (typeof item.body !== "string" || !item.body.isWellFormed()))) {
     throw new Error("invalid item");
   }
@@ -277,7 +277,7 @@ function trustItem(kind, item) {
   const login = user === null ? GHOST : user.login;
   const id = item.number ?? item.id;
   return {
-    kind, id: Number.isSafeInteger(id) ? id : null, login, type: user?.is_bot === true ? "Bot" : user?.type ?? user?.__typename, body: item.body ?? "",
+    kind, inline, id: Number.isSafeInteger(id) ? id : null, login, type: user?.is_bot === true ? "Bot" : user?.type ?? user?.__typename, body: item.body ?? "",
     appId: item.performed_via_github_app?.id, userId: Number.isSafeInteger(user?.id) ? user.id : undefined,
     nodeId: item.node_id, offlineEdit: offlineEdit(item),
   };
@@ -294,10 +294,11 @@ const RANK = { hostile: 0, agent: 1, trusted: 2 };
 
 /** The author must be approved, and so must the last editor when the item was edited. Missing metadata is hostile.
  * An edited item is no more trusted than its last editor (#2095): an edit by the shared owner login makes a comment
- * agent output. The relay App never edits; an edited relay comment is hostile, since its editor carries no App ID. */
+ * agent output. No editor can speak for the relay App, even an approved human. */
 export function itemVerdict(item, trust, edit, live) {
   if (!edit || (live && edit.body !== item.body)) return "hostile";
-  const verdict = classifyGitHubLogin(item.login, trust, item.type, item.body, item.appId, item.kind, item.userId);
+  if (edit.edited && isRelayApp(trust.relay, item)) return "hostile";
+  const verdict = classifyGitHubLogin(item.login, trust, item.type, item.body, item.appId, item.inline ? "review" : item.kind, item.userId);
   if (!edit.edited) return verdict;
   const byEditor = classifyGitHubLogin(edit.editor?.login, trust, userType(edit.editor), "", undefined, item.kind);
   return RANK[byEditor] < RANK[verdict] ? byEditor : verdict;
@@ -405,10 +406,11 @@ function main(argv) {
   try {
     const json = live ? fetchIssue(repo, issue) : JSON.parse(readInput(file));
     const list = items(json);
-    // One more REST read, and only when a bot commented: the relay App can't be anyone else.
-    const relay = live && list.some((i) => i.kind === "comment" && i.type === "Bot") ? fetchRelay(repo, ghApi) : { relay: null };
+    // Only live bot comments need the default-branch profile and App ownership checks.
+    const relay = live && list.some((i) => i.kind === "comment" && i.type === "Bot") ? fetchRelay(repo, ghApi, owner) : { relay: null };
     if (relay.problem) process.stderr.write(relay.problem);
-    const trust = { owner, accounts: approvedAccounts(process.env, process.cwd(), repo), relay: relay.relay ?? null };
+    const trust = { owner, accounts: approvedAccounts(process.env, process.cwd(), repo) };
+    trust.relay = relay.relay ?? null;
     const candidates = live ? editCandidates(list, trust) : null;
     const edits = live ? fetchEdits(repo.host, candidates, repo) : null;
     // Read now: the body record check sets a route of its own.
