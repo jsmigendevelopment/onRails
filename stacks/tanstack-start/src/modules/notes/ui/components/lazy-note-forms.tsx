@@ -43,7 +43,7 @@ export function LazyNoteCreateForm() {
   )
 }
 
-export function LazyNoteRenameForm(props: { note: NoteDto; onDone: () => void }) {
+export function LazyNoteRenameForm(props: { note: Pick<NoteDto, 'id' | 'title'>; onDone: () => void }) {
   return (
     <Suspense fallback={<RenameFormSkeleton />}>
       <NoteRenameForm {...props} />

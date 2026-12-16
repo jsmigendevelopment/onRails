@@ -15,7 +15,7 @@ export function routeSegments(path: string | undefined): string[] {
 }
 
 /** The files for one page: the route, and the view when the module doesn't have it yet. */
-export function pageFiles(path: string, mod: string): [string, string][] {
+export function pageFiles(path: string, mod: string, creatingModule = false): [string, string][] {
   const segments = routeSegments(path)
   const last = segments.at(-1) ?? mod
   const url = `/${segments.join('/')}`
@@ -27,8 +27,8 @@ export function pageFiles(path: string, mod: string): [string, string][] {
   // Preload the module's list when this is the module's own page and the module has one.
   const preload =
     last === mod &&
-    existsSync(hooks) &&
-    readFileSync(hooks, 'utf8').includes(`export const ${camel(mod)}Queries`)
+    (creatingModule ||
+      (existsSync(hooks) && readFileSync(hooks, 'utf8').includes(`export const ${camel(mod)}Queries`)))
   const title = human(last).replace(/^./, (c) => c.toUpperCase())
   const tokens: Tokens = {
     __LOADER_IMPORT__: preload

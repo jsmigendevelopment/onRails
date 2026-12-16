@@ -52,6 +52,42 @@ describe('optimistic note writes', () => {
     expect(titles(client, listKey)).toEqual(['Note 3', 'Note 2', 'Note 1'])
   })
 
+  it.each(['rename', 'delete'])(
+    'AC-2324-1: a failed %s keeps concurrent edits in every list and detail',
+    async (action) => {
+      const client = seeded()
+      const otherDetail = ['notes', 'detail', 'id-1']
+      client.setQueryData(otherDetail, note(1))
+      const rollback =
+        action === 'rename'
+          ? await optimisticRename(client, { id: 'id-2', title: 'Failed' })
+          : await optimisticDelete(client, { id: 'id-2' })
+      await optimisticRename(client, { id: 'id-1', title: 'Saved' })
+      await optimisticDelete(client, { id: 'id-3' })
+
+      rollback()
+      expect(titles(client, listKey)).toEqual(['Note 2', 'Saved'])
+      expect(titles(client, otherListKey)).toEqual(['Saved', 'Note 2'])
+      expect(client.getQueryData(detailKey)).toEqual(note(2))
+      expect(client.getQueryData(otherDetail)).toEqual({ ...note(1), title: 'Saved' })
+    },
+  )
+
+  it('AC-2324-1: a delete rollback keeps new pages and never duplicates a row that moved', async () => {
+    const client = seeded()
+    const rollback = await optimisticDelete(client, { id: 'id-2' })
+    const refreshed = {
+      pages: [
+        { items: [note(4), note(3)], nextCursor: 'next' },
+        { items: [note(2), note(1)], nextCursor: null },
+      ],
+      pageParams: [undefined, 'next'],
+    }
+    client.setQueryData(listKey, refreshed)
+    rollback()
+    expect(client.getQueryData(listKey)).toEqual(refreshed)
+  })
+
   it('cancels a refetch that is running, so it cannot overwrite the optimistic change', async () => {
     const client = seeded()
     let aborted = false

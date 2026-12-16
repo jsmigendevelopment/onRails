@@ -11,7 +11,7 @@ import { RefreshStatus } from '@/components/refresh-status'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { notesQueries } from '@/modules/notes/hooks/notes-queries'
-import { useDeleteNote } from '@/modules/notes/hooks/use-notes'
+import { useDeleteNote, useNotePending } from '@/modules/notes/hooks/use-notes'
 
 import { LazyNoteRenameForm } from '../components/lazy-note-forms'
 import { RecentNotesSection } from '../sections/recent-notes-section'
@@ -21,24 +21,18 @@ const when = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'sh
 /** One note: its title, when it was made and changed (UTC), rename and delete, and more notes. */
 export function NoteView() {
   const { noteId } = useParams({ from: '/notes_/$noteId' })
-  const note = useQuery(notesQueries.detail(noteId))
+  const note = useQuery({
+    ...notesQueries.detail(noteId),
+    select: ({ title, createdAt, updatedAt }) => ({ title, createdAt, updatedAt }),
+  })
   const remove = useDeleteNote()
+  const pending = useNotePending(noteId)
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
 
   if (note.isPending) return <PageSkeleton />
   if (note.isError && !note.isRefetchError) {
-    if (note.error.code === 'unauthenticated')
-      return (
-        <section className="flex flex-col gap-6">
-          <h1 className="text-3xl font-semibold tracking-tight">Note</h1>
-          <EmptyState title="Sign in to see this note">
-            <div className="mt-3 flex justify-center">
-              <AuthControls />
-            </div>
-          </EmptyState>
-        </section>
-      )
+    if (note.error.code === 'unauthenticated') return <NoteSignIn />
     return <ErrorState message={note.error.message} onRetry={() => void note.refetch()} />
   }
 
@@ -56,13 +50,14 @@ export function NoteView() {
             <dd>{when.format(updatedAt)} UTC</dd>
           </dl>
           {editing ? (
-            <LazyNoteRenameForm note={note.data} onDone={() => setEditing(false)} />
+            <LazyNoteRenameForm note={{ id: noteId, title }} onDone={() => setEditing(false)} />
           ) : (
             <div className="flex gap-2">
-              <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+              <Button disabled={pending} size="sm" variant="outline" onClick={() => setEditing(true)}>
                 Rename
               </Button>
               <Button
+                disabled={pending}
                 size="sm"
                 variant="ghost"
                 onClick={() => {
@@ -78,6 +73,19 @@ export function NoteView() {
       </Card>
       <RecentNotesSection currentId={noteId} />
       <AppToaster />
+    </section>
+  )
+}
+
+function NoteSignIn() {
+  return (
+    <section className="flex flex-col gap-6">
+      <h1 className="text-3xl font-semibold tracking-tight">Note</h1>
+      <EmptyState title="Sign in to see this note">
+        <div className="mt-3 flex justify-center">
+          <AuthControls />
+        </div>
+      </EmptyState>
     </section>
   )
 }

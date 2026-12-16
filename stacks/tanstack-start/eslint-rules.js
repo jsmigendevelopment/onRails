@@ -76,6 +76,77 @@ const ssrNeedsReason = {
   },
 }
 
+// Route loaders start the read. A view can observe the cached result through a selector.
+const readHooks = /^use(?:Suspense)?(?:Infinite)?Quer(?:y|ies)$/
+const startsRead =
+  /^(?:fetch|query|infiniteQuery|(?:usePrefetch|fetch|prefetch)(?:Infinite)?Query|ensure(?:Infinite)?QueryData|refetchQueries)$/
+const propertyName = (key) => key?.name ?? key?.value
+const option = (object, name) =>
+  object?.properties?.findLast((entry) => propertyName(entry.key) === name)?.value
+
+// Resolve local options and named selectors, including shorthand { select }.
+function resolveLocal(source, node) {
+  if (node?.type !== 'Identifier') return node
+  for (let scope = source.getScope(node); scope; scope = scope.upper) {
+    const def = scope.set.get(node.name)?.defs[0]
+    if (def) return def.node.init ?? def.node
+  }
+  return node
+}
+
+function hasSelector(source, options) {
+  const select = resolveLocal(source, option(options, 'select'))
+  if (!select || select.type === 'Literal' || select.name === 'undefined') return false
+  const input = select.params?.[0]
+  if (input?.type !== 'Identifier') return true
+  const identity = (value) => value?.type === 'Identifier' && value.name === input.name
+  return select.body.type === 'BlockStatement'
+    ? !select.body.body.some((line) => line.type === 'ReturnStatement' && identity(line.argument))
+    : !identity(select.body)
+}
+
+const viewQuery = {
+  meta: {
+    type: 'problem',
+    schema: [],
+    messages: {
+      fetch: 'Start the read in the route loader. Subscribe to the preloaded query in the view.',
+      select: 'Select only the fields the view uses with select, or use a module hook that does.',
+    },
+  },
+  create(context) {
+    const source = context.sourceCode
+    const aliases = new Map()
+    const server = new Set()
+    return {
+      ImportDeclaration(node) {
+        for (const spec of node.specifiers) {
+          if (node.source.value === '@tanstack/react-query' && spec.imported)
+            aliases.set(spec.local.name, propertyName(spec.imported))
+          if (/\.functions(?:\.ts)?$/.test(node.source.value)) server.add(spec.local.name)
+        }
+      },
+      CallExpression(node) {
+        const { callee } = node
+        const name = aliases.get(callee.name) ?? callee.name ?? propertyName(callee.property)
+        const report = (messageId) => context.report({ node, messageId })
+        if (startsRead.test(name) || server.has(callee.name ?? callee.object?.name)) return report('fetch')
+        if (!readHooks.test(name)) return
+        const options = resolveLocal(source, node.arguments[0])
+        const queries = name.endsWith('Queries')
+          ? resolveLocal(source, option(options, 'queries'))?.elements
+          : [options]
+        if (!queries) return report('select')
+        for (const entry of queries) {
+          const query = resolveLocal(source, entry)
+          if (option(query, 'queryFn')) return report('fetch')
+          if (!hasSelector(source, query)) return report('select')
+        }
+      },
+    }
+  },
+}
+
 // Config pieces for eslint.config.js, kept here so that file stays readable.
 
 // Links and navigation stay type-safe: the router checks `to` against the route tree, and
@@ -110,6 +181,7 @@ export default {
   rules: {
     'todo-needs-issue': todoNeedsIssue,
     'exception-needs-issue': exceptionNeedsIssue,
+    'view-query': viewQuery,
     'ssr-needs-reason': ssrNeedsReason,
   },
 }

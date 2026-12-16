@@ -7,7 +7,7 @@ import { ErrorState } from '@/components/error-state'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { __plural__Copy as copy } from '@/modules/__mod__/copy'
-import { useCreate__Single__, useDelete__Single__, use__Plural__List } from '@/modules/__mod__/hooks/use-__mod__'
+import { useCreate__Single__, useDelete__Single__, usePending__Plural__, use__Plural__List } from '@/modules/__mod__/hooks/use-__mod__'
 import { __Single__CreateForm } from '@/modules/__mod__/ui/components/__one__-create-form'
 import { __Single__Item } from '@/modules/__mod__/ui/components/__one__-item'
 
@@ -41,6 +41,7 @@ function __Plural__Content() {
   const { data } = use__Plural__List()
   const create = useCreate__Single__()
   const remove = useDelete__Single__()
+  const pending = usePending__Plural__()
   return (
     <Card>
       <CardHeader>
@@ -60,7 +61,7 @@ function __Plural__Content() {
               <__Single__Item
                 key={item.id}
                 item={item}
-                pending={remove.isPending}
+                pending={pending.includes(item.id)}
                 onDelete={() => remove.mutate({ id: item.id })}
               />
             ))}

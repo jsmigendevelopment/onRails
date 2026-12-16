@@ -45,7 +45,8 @@ const files = templateTree('module').map(([path, text]): [string, string] => [
   render(render(text, { ...tableTokens(true), ...dbTokens }), tokens),
 ])
 const withRoute = !args.includes('--no-route')
-if (withRoute) files.push(...pageFiles(mod, mod).filter(([path]) => !files.some(([taken]) => taken === path)))
+if (withRoute)
+  files.push(...pageFiles(mod, mod, true).filter(([path]) => !files.some(([taken]) => taken === path)))
 
 const written = writeAll(files)
 wireComposition()

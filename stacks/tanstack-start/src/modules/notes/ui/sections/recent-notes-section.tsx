@@ -6,6 +6,7 @@ import { ErrorState } from '@/components/error-state'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { notesQueries } from '@/modules/notes/hooks/notes-queries'
+import { selectNoteRows } from '@/modules/notes/hooks/use-notes'
 
 /**
  * The streamed part of a note's page. The loader starts this query without awaiting it, so the
@@ -34,8 +35,8 @@ export function RecentNotesSection({ currentId }: { currentId: string }) {
 }
 
 function RecentNotes({ currentId }: { currentId: string }) {
-  const { data } = useSuspenseInfiniteQuery(notesQueries.recent())
-  const others = data.pages.flatMap((page) => page.items).filter((note) => note.id !== currentId)
+  const { data } = useSuspenseInfiniteQuery({ ...notesQueries.recent(), select: selectNoteRows })
+  const others = data.filter((note) => note.id !== currentId)
   return (
     <Card>
       <CardHeader>
