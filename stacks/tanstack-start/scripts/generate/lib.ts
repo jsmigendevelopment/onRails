@@ -201,11 +201,15 @@ const pnpm = (args: string[]) =>
 
 /** Formats the new files and applies lint's own fixes (import order), so `pnpm check` passes. */
 export function tidy(paths: string[]) {
+  const code = paths.filter((p) => /\.(ts|tsx)$/.test(p))
+  // Fresh installs lack the git-ignored Worker bindings that typed ESLint needs.
+  const needsTypes = code.length > 0 && !existsSync('worker-configuration.d.ts')
   if (DRY) {
+    if (needsTypes) plan.run.push('pnpm cf-typegen')
     plan.run.push(`eslint --fix and prettier --write on ${paths.length} file(s)`)
     return
   }
-  const code = paths.filter((p) => /\.(ts|tsx)$/.test(p))
+  if (needsTypes) pnpm(['cf-typegen'])
   if (code.length) pnpm(['exec', 'eslint', '--fix', ...code])
   pnpm(['exec', 'prettier', '--write', '--log-level=warn', ...paths])
 }
