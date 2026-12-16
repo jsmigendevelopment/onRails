@@ -169,11 +169,15 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   it.each([
     "fetch('/notes')",
     'client.fetchQuery(notesQueries.list())',
+    'useEffect(() => { void client.refetchQueries({ queryKey: notesKeys.all }) }, [client])',
     'context.queryClient.infiniteQuery(notesQueries.list())',
     "import { listNotes } from '@/modules/notes/server/notes.functions'",
     'useQuery(notesQueries.detail(id))',
     'useInfiniteQuery({ ...options })',
     'useQuery({ ...options, select: note => note })',
+    'useQuery({ ...options, select: note => ({ ...note }) })',
+    'useQuery({ ...options, select: ({ ...note }) => note })',
+    'useQuery({ ...options, select(note) { return { ...note, label: note.title } } })',
     'useQuery({ ...options, select: undefined })',
     'useQuery({ ...options, select: note => { return note } })',
     'useQuery({ ...options, select(note) { return note } })',
@@ -192,6 +196,8 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   it('allows a loader to start a query and a view to select the title or use a module hook', async () => {
     expect(await hits('context.queryClient.query(options)', 'src/routes/probe.tsx')).toEqual([])
     expect(await hits('useQuery({ ...options, select: note => note.title })')).toEqual([])
+    expect(await hits('useQuery({ ...options, select: ({ title }) => title })')).toEqual([])
+    expect(await hits('useQuery({ ...options, select: note => ({ title: note.title }) })')).toEqual([])
     expect(await hits('useQuery({ ...options, select: note => { return note.title } })')).toEqual([])
     expect(await hits('useQueries({ queries: [{ ...options, select: n => n.title }] })')).toEqual([])
     expect(await hits('useNotesList(filter)')).toEqual([])

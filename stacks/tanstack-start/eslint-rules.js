@@ -81,11 +81,18 @@ const option = (options, key) =>
 
 function selectsWholeQuery(select) {
   if (!select || select.name === 'undefined' || select.type === 'Literal') return true
-  const input = select.params?.[0]?.name
+  const param = select.params?.[0]
+  // A rest binding still contains the entire row when no fields were taken out.
+  const onlyField = param?.properties?.length === 1 ? param.properties[0] : null
+  const input = onlyField?.type === 'RestElement' ? onlyField.argument.name : param?.name
   if (!input) return false
-  const identity = (value) => value?.type === 'Identifier' && value.name === input
-  if (select.body.type !== 'BlockStatement') return identity(select.body)
-  return select.body.body.some((line) => line.type === 'ReturnStatement' && identity(line.argument))
+  const isInput = (value) => value?.type === 'Identifier' && value.name === input
+  const wholeRow = (value) =>
+    isInput(value) ||
+    (value?.type === 'ObjectExpression' &&
+      value.properties.some((prop) => prop.type === 'SpreadElement' && isInput(prop.argument)))
+  if (select.body.type !== 'BlockStatement') return wholeRow(select.body)
+  return select.body.body.some((line) => line.type === 'ReturnStatement' && wholeRow(line.argument))
 }
 
 function subscriptionProblem(options) {
@@ -116,6 +123,7 @@ const viewReads = {
       'fetchInfiniteQuery',
       'prefetchQuery',
       'prefetchInfiniteQuery',
+      'refetchQueries',
       'ensureQueryData',
       'ensureInfiniteQueryData',
     ])
