@@ -6,18 +6,33 @@ const id = (value) => typeof value === "string" && /^[a-zA-Z0-9][\w.:-]{0,127}$/
 const commit = (value) => typeof value === "string" && /^[0-9a-f]{40}$/.test(value);
 const WEEK = 7 * 864e5;
 
+function feedText(file) {
+  return lstatSync(file, { throwIfNoEntry: false })?.isFile() ? readFileSync(file, "utf8") : "";
+}
+
+function parseEvent(line) {
+  let e;
+  try { e = JSON.parse(line); } catch { return null; }
+  if (!id(e?.outcomeId) || !commit(e.sha) || typeof e.ts !== "string" || !Number.isFinite(Date.parse(e.ts))) return null;
+  if (e.type === "deploy") return e;
+  return ["acceptance", "use"].includes(e.type) && id(e.runId) ? e : null;
+}
+
+function parseFeed(text, { requireComplete = false } = {}) {
+  const events = [];
+  for (const line of text.split("\n")) {
+    if (!line) continue;
+    const event = parseEvent(line);
+    // The board can still show intact deploys, but a missing acceptance ID rules out publishing use.
+    if (!event && requireComplete) return [];
+    if (event) events.push(event);
+  }
+  return events.sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+}
+
 /** Read the project's recorded events in time order, ignoring incomplete lines. */
 export function readFeed(file) {
-  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return [];
-  return readFileSync(file, "utf8").split("\n").flatMap((line) => {
-    if (!line) return [];
-    try {
-      const e = JSON.parse(line);
-      return id(e?.outcomeId) && commit(e.sha) && typeof e.ts === "string" && Number.isFinite(Date.parse(e.ts)) ? [e] : [];
-    } catch {
-      return []; // a concurrent append can leave the last line incomplete until the next sweep
-    }
-  }).sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+  return parseFeed(feedText(file));
 }
 
 /** Rebuild one board line per overdue outcome. A fresh deploy or repeat use clears it on the next sweep. */
@@ -64,10 +79,13 @@ export function eventFor(feed, [type, outcomeId, sha, ...rest], now) {
 
 /** Publish one recorded outcome, keeping the deployed revision even if main has moved. */
 export function publish(file, args, now) {
-  const event = eventFor(args[0] === "use" ? readFeed(file) : [], args, now);
+  const text = feedText(file);
+  const feed = args[0] === "use" ? parseFeed(text, { requireComplete: true }) : [];
+  const event = eventFor(feed, args, now);
   if (!event) return;
   const line = JSON.stringify(event) + "\n";
   mkdirSync(dirname(file), { recursive: true });
-  appendFileSync(file, line);
+  // An interrupted append must not swallow the next record.
+  appendFileSync(file, text && !text.endsWith("\n") ? "\n" + line : line);
   process.stdout.write(line);
 }

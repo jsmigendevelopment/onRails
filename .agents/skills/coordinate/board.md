@@ -43,7 +43,7 @@ node .agents/skills/coordinate/scripts/board.mjs uplink acceptance <outcome-id> 
 node .agents/skills/coordinate/scripts/board.mjs uplink use <outcome-id> <deployed-sha> <run-id> --project <project>
 ```
 
-Record every acceptance run before collecting use. On each sweep, take new use IDs only from observed runs of that outcome. Never infer use from a merge, deploy or passing check. The writer emits nothing for a known acceptance ID or when the outcome and SHA lack an acceptance record.
+Record every acceptance run before collecting use. On each sweep, take new use IDs only from observed runs of that outcome. Never infer use from a merge, deploy or passing check. The writer emits nothing for a known acceptance ID, when the outcome and SHA lack an acceptance record, or when a damaged feed line could hide an acceptance ID.
 
 Two distinct real runs on the deployed revision count as repeat use. After seven days without them, the board shows one blocker with the next check. Repeated sweeps refresh that line. It clears when repeat use arrives or a new revision starts its own seven days.
 
@@ -71,7 +71,7 @@ gh pr list --state open --json id,number,title,author,url,headRefName,isCrossRep
 gh pr list --state all --limit 100 --json id,number,title,author,url,headRefName,isCrossRepository,labels,isDraft,updatedAt,createdAt,state,mergedAt | node .agents/skills/ask/scripts/edit-data.mjs > <cache>/<project>-prs-all.json
 gh issue list --state closed --limit 100 --search "sort:updated-desc" --json id,number,title,labels,url,updatedAt,createdAt,author,body,comments | node .agents/skills/ask/scripts/edit-data.mjs > <cache>/<project>-closed.json
 git fetch origin --prune  # the orphan and ledger checks read each branch's last commit from local git
-node .agents/skills/coordinate/scripts/board.mjs render --github <cache>/<project>-issues.json --github <cache>/<project>-prs.json
+node .agents/skills/coordinate/scripts/board.mjs render --project <project> --github <cache>/<project>-issues.json --github <cache>/<project>-prs.json
 node .agents/skills/coordinate/scripts/ledger.mjs check --project <project> --github <cache>/<project>-issues.json --github <cache>/<project>-closed.json --github <cache>/<project>-prs-all.json
 ```
 
@@ -112,7 +112,7 @@ Formatting is never sent again. Values change, the rules stay.
 **Every sweep,** write the values. That's one clear and one write, nothing more:
 
 ```bash
-node .agents/skills/coordinate/scripts/board.mjs rows --github <cache>/<project>-issues.json --github <cache>/<project>-prs.json
+node .agents/skills/coordinate/scripts/board.mjs rows --project <project> --github <cache>/<project>-issues.json --github <cache>/<project>-prs.json
 ```
 
 1. It prints `clearRange`, `range`, `valueInputOption` and `values`.

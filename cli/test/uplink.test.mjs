@@ -1,6 +1,6 @@
 // #2145: only synthetic runs, in a private board folder for each test.
 import assert from "node:assert/strict";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -14,12 +14,12 @@ const WEEK = "2026-12-08T10:00:00.000Z";
 const LATER = "2026-12-08T10:00:00.001Z";
 const SHA = "1234567890abcdef1234567890abcdef12345678";
 
-function project() {
+function project(projectArgs = ["--project", "app"]) {
   const cwd = tmp(), home = tmp();
   const file = (suffix) => join(home, ".onrails", "boards", "app." + suffix);
   function run(now, ...args) {
     const env = safeEnv({ HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: "", ONRAILS_NOW: now, TZ: "UTC" });
-    return spawnSync(process.execPath, [BOARD, ...args, "--project", "app"], { cwd, env, encoding: "utf8" });
+    return spawnSync(process.execPath, [BOARD, ...args, ...projectArgs], { cwd, env, encoding: "utf8" });
   }
   function ok(now, ...args) {
     const result = run(now, ...args);
@@ -70,6 +70,53 @@ test("AC-2145-2: a sweep posts one blocker with the next check only after seven 
   ok(LATER, "uplink", "deploy", "export-csv", "f".repeat(40));
   assert.doesNotMatch(sweep(LATER), /export-csv/);
   assert.match(sweep("2026-12-17T10:00:00Z"), /export-csv/);
+});
+
+test("AC-2145-2: the documented sweep reads the deployed project even in a differently named checkout", () => {
+  const { ok } = project([]); // Only the commands in board.md may select the project.
+  const cache = tmp();
+  for (const list of ["issues", "prs"]) writeFileSync(join(cache, `app-${list}.json`), "[]");
+  const guide = readFileSync(new URL("../../.agents/skills/coordinate/board.md", import.meta.url), "utf8");
+  function documented(command) {
+    const prefix = "node .agents/skills/coordinate/scripts/board.mjs ";
+    const line = guide.split("\n").find((line) => line.startsWith(prefix + command + " "));
+    assert.ok(line, `missing ${command} example`);
+    return line.slice(prefix.length).split(" ").map((arg) => arg.replace("<project>", "app")
+      .replace("<cache>", cache).replace("<outcome-id>", "export-csv").replace("<deployed-sha>", SHA));
+  }
+  ok(DEPLOY, ...documented("uplink deploy"));
+  const board = readFileSync(ok(LATER, ...documented("render")), "utf8");
+  const { rows } = JSON.parse(ok(LATER, ...documented("rows")));
+  assert.equal(board.split("\n").filter((line) => /export-csv.*Next check/.test(line)).length, 1);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].project, "app");
+  assert.equal(rows[0].status, "blocker");
+  assert.match(rows[0].item, /export-csv/);
+  assert.match(rows[0].note, /Next check.*export-csv/);
+});
+
+test("AC-2145-3: an interrupted append cannot hide an acceptance run or allow unverified use", () => {
+  const { ok, file } = project();
+  const emit = (type, run) => ok(WEEK, "uplink", type, "export-csv", SHA, run);
+  const feed = file("uplink.jsonl");
+  emit("acceptance", "qa-1");
+  appendFileSync(feed, '{"type":');
+  const accepted = emit("acceptance", "qa-2");
+  const before = readFileSync(feed, "utf8");
+  assert.equal(emit("use", "qa-2"), "");
+  assert.equal(emit("use", "visit-1"), "", "the interrupted record could be this run's acceptance");
+  assert.equal(readFileSync(feed, "utf8"), before);
+  assert.equal(JSON.parse(accepted).runId, "qa-2");
+  assert.equal(before.split("\n").at(-2), accepted);
+});
+
+test("AC-2145-3: an acceptance record missing its ID prevents use even if its JSON parses", () => {
+  const { ok, file, events } = project();
+  ok(WEEK, "uplink", "acceptance", "export-csv", SHA, "qa-1");
+  const incomplete = { type: "acceptance", outcomeId: "export-csv", sha: SHA, ts: WEEK };
+  appendFileSync(file("uplink.jsonl"), JSON.stringify(incomplete) + "\n");
+  assert.equal(ok(WEEK, "uplink", "use", "export-csv", SHA, "qa-2"), "");
+  assert.deepEqual(events().map((e) => e.type), ["acceptance", "acceptance"]);
 });
 
 test("AC-2145-3: the acceptance run's own ID never emits a use event", () => {
