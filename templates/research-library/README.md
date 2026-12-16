@@ -13,6 +13,7 @@ This repo must stay **private**. Research can name private projects, prices and 
 | Provenance | `research/<slug>/provenance.json` | Who did each role (author, helper, fact-check, reviewer): the exact model ID and effort as the session reported them, the tool and its version, the dates and the brief. |
 | Briefs | `briefs/<slug>/` | The exact prompt that started each role, word for word: `author.md`, `fact-check.md`, `helper-<name>.md`. |
 | Index | `research/README.md`, `CHANGELOG.md` | One row in the index table, one entry in the changelog. |
+| Implementation | `implementation/<app>.md`, `implementation/README.md` | A ranked list of what each app should do from the recommendations, and the family top 10. |
 
 `research-library.json` says all of this in a form agents read. Move things by editing it, and every later capture follows.
 
@@ -38,3 +39,20 @@ node scripts/research-library.mjs private <owner>/<repo>   # GitHub says it's pr
 No dependencies. Node 22 or newer. There is no GitHub Actions workflow: run the last two before you merge a pull request, from a checkout of its branch. onRails checks that the repo is private and runs `check-library.mjs` on every capture.
 
 `scripts/check-research.mjs`, `scripts/research-library.mjs` and `schemas/` are copies from onRails. When onRails changes them, copy the new ones over.
+
+## Implementation lists
+
+A dossier's recommendation only helps once an app does it. `implementation/<app>.md` ranks what each app should do. `implementation/README.md` holds the family top 10.
+
+```md
+# <app>
+
+Repo: <owner>/<name>
+
+| Rank | Topic | Recommendation | Owner time saved (h/month) | Status | Issue |
+|---|---|---|---|---|---|
+| 1 | [Pick a host](../research/pick-a-host.md) | Move to host X | 4 | todo | |
+```
+
+- Topic links `../research/<slug>.md`. Status is `todo`, `filed`, `done` or `decided`.
+- `check-library.mjs` fails when a dossier indexed `current` or `stale` has a `**Pick:**` line under `## Recommendation` and no row in any `implementation/<app>.md` links it. Any status counts as a row. It also fails on a file with no `Repo:` line, a row that links a missing dossier, or a shape it doesn't know. It leaves the top 10 alone.

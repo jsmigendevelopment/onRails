@@ -1,0 +1,6 @@
+{"v":1,"issue":2295,"command":"node --test cli/test/gates-mode-input.test.mjs","exit_code":0,"seconds":4.777,"sha":"411c7c9cdc1a2b1bfdfb50bb924997fce32ca2bd","artifacts":{},"at":"2026-12-15T14:42:21.657Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":2295,"command":"node --test cli/test/gates-mode.test.mjs","exit_code":0,"seconds":3.281,"sha":"411c7c9cdc1a2b1bfdfb50bb924997fce32ca2bd","artifacts":{},"at":"2026-12-15T14:42:25.101Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":2295,"command":"node --test cli/test/safe-path.test.mjs","exit_code":0,"seconds":7.283,"sha":"411c7c9cdc1a2b1bfdfb50bb924997fce32ca2bd","artifacts":{},"at":"2026-12-15T14:42:36.069Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":2295,"command":"node scripts/sync-skills.mjs --check","exit_code":0,"seconds":0.099,"sha":"411c7c9cdc1a2b1bfdfb50bb924997fce32ca2bd","artifacts":{},"at":"2026-12-15T14:42:36.311Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":2295,"command":"npm --prefix cli run bundle:check","exit_code":0,"seconds":0.269,"sha":"411c7c9cdc1a2b1bfdfb50bb924997fce32ca2bd","artifacts":{},"at":"2026-12-15T14:42:36.724Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":2295,"command":"npm run check:related","exit_code":1,"seconds":1217.588,"sha":"411c7c9cdc1a2b1bfdfb50bb924997fce32ca2bd","artifacts":{},"at":"2026-12-15T15:02:57.170Z","tool":"evidence.mjs 1"}

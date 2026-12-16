@@ -56,6 +56,8 @@ export const COPIES = [
   [join("scripts", "insights-record.mjs"), join("cli", "src", "insights-record.mjs")],
   // The retro's gatherer (#830) reads the records with the same validate.
   [join("scripts", "insights-record.mjs"), join(SRC, "retro", "scripts", "insights-record.mjs")],
+  // Its usage object's check (#2079) goes wherever it goes: insights-record.mjs imports it.
+  ...[join(SRC, "coordinate", "scripts"), join("cli", "src"), join(SRC, "retro", "scripts")].map((dir) => [join("scripts", "insights-usage.mjs"), join(dir, "insights-usage.mjs")]),
   // The weekly report (#381) reads the records with the format's validate, so it goes wherever that goes.
   [join("scripts", "insights-week.mjs"), join(SRC, "coordinate", "scripts", "insights-week.mjs")],
   [join("scripts", "insights-week.mjs"), join("cli", "src", "insights-week.mjs")],

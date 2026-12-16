@@ -5,6 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { usageProblems } from "./insights-usage.mjs";
 
 export const VERSION = 1;
 export const TEXT_CAP = 200;
@@ -18,13 +19,15 @@ const RULE = /^(?:[^\s:\u0000-\u001f\u007f]+:\d+|hook:[\w-]+|missing)$/;
 /** An ask record's file name (#334): what an answer record's answered names. */
 export const ASK_FILE = /^\d{4}-ask-\d+-[0-9a-f]{6}\.json$/;
 
-// A field spec: type (int, num, str, bool, list, json), required, and for str an optional list of values or a pattern.
+// A field spec: type (int, num, str, bool, list, obj), required, and for str an optional list of values or a pattern.
 const int = (req = true) => ({ type: "int", req });
 const num = (req = true) => ({ type: "num", req });
 const str = (req = true, values) => ({ type: "str", req, values });
 const bool = (req = true) => ({ type: "bool", req });
 // A list holds text items, except check's commands, whose objects checkCommands checks.
 const list = (req = true, items = "text") => ({ type: "list", req, items });
+// A run's optional usage object (#2079): insights-usage.mjs's usageProblems checks it, in validate.
+const used = { type: "obj", req: false };
 
 export const OUTCOMES = ["started", "pr-opened", "finished", "handed-off", "stopped", "failed", "swept", "paused", "ended", "pass", "fail"];
 
@@ -52,16 +55,21 @@ const SEND_BACKS = ["size", "review-must", "checks", "infra", "process", "claim-
 /** The outcomes a send-back may come with: a run that passed or finished sent nothing back. */
 const SENT_BACK = ["fail", "failed", "stopped", "handed-off"];
 
+/** How much of the gate a `check` record's run covered (#2262): the full checks, or build and typecheck only. */
+export const CHECK_SCOPES = ["full", "build"];
+
 export const KINDS = {
   // lines is a size-check record's counted lines of the head it checked (#427). The RETIRED fields are read-only text.
   job: {
     outcome: str(true, OUTCOMES), started: str(false), ended: str(false), send_back: str(false, SEND_BACKS), lines: int(false),
-    ...Object.fromEntries(RETIRED.map((name) => [name, str(false)])),
+    ...Object.fromEntries(RETIRED.map((name) => [name, str(false)])), usage: used,
   },
   // state, fence and a null failed_step come from the local gate's mark-check.mjs --record (#331, decision 331-1).
+  // scope (#2262) says how much ran: `full`, or `build` for build and typecheck only. A record with none is from before
+  // it and was a full run. saved-pass.mjs counts only a full one.
   check: {
     commands: list(true, "object"), failed_step: { type: "str", req: false, nullable: true }, flaky_rerun: bool(false),
-    state: str(false, ["success", "failure"]), fence: str(false),
+    state: str(false, ["success", "failure"]), fence: str(false), scope: str(false, CHECK_SCOPES), usage: used,
   },
   review: { round: int(), verdict: str(true, ["pass", "changes"]), must: int(), nice: int(), categories: list(false) },
   "fix-round": { round: int(), fixed: int() },
@@ -343,6 +351,7 @@ export function validate(record) {
     if (e) errors.push(e);
   }
   if (record.kind === "job") errors.push(...jobProblems(record));
+  if (record.kind === "job" || record.kind === "check") errors.push(...usageProblems(record));
   if (record.kind === "job" && record.lines !== undefined) errors.push(...sizeProblems(record));
   if (record.kind === "ask") errors.push(...askProblems(record));
   if (record.kind === "note" && !board && record.kind_of !== "went-right" && !(Array.isArray(record.links) && record.links.length)) {

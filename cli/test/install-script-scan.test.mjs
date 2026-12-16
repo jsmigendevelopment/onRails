@@ -140,7 +140,7 @@ test("AC-847-5: WHEN a manifest does not parse, or the folder has no node_module
   assert.deepEqual(found(r.err), ["broken@unknown package.json scripts-not-read"]);
 });
 
-test("AC-847-5 / AC-2101-2: the pack's check and check:lowmem both run check:install-scripts, after check:suspicious, and the README lists it", () => {
+test("AC-847-5: the pack's check and check:lowmem both run check:install-scripts, after check:suspicious, and the README lists it", () => {
   const pack = JSON.parse(readFileSync(join(ROOT, "stacks/tanstack-start/package.json"), "utf8"));
   assert.match(pack.scripts["check:install-scripts"], /^node scripts\/check-install-scripts\.ts( --allow @?[^@\s]+@[\d.]+)*$/);
   for (const name of ["check", "check:lowmem"]) assert.match(pack.scripts[name], /&& pnpm check:suspicious && pnpm check:install-scripts &&/, name);

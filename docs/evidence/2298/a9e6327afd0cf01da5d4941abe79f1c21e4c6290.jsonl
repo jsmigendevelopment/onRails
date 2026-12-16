@@ -1,0 +1,2 @@
+{"v":1,"issue":2298,"command":"node --test cli/test/safe-path.test.mjs","exit_code":0,"seconds":6.129,"sha":"a9e6327afd0cf01da5d4941abe79f1c21e4c6290","artifacts":{},"at":"2026-12-15T14:30:07.738Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":2298,"command":"node --test cli/test/research-known.test.mjs","exit_code":0,"seconds":0.601,"sha":"a9e6327afd0cf01da5d4941abe79f1c21e4c6290","artifacts":{},"at":"2026-12-15T14:30:08.479Z","tool":"evidence.mjs 1"}
