@@ -41,18 +41,35 @@ function secretJobs(text) {
   return [...jobs].filter(([, body]) => shared || READS_SECRET.test(body.join("\n")));
 }
 
-const namesEnvironment = (body) => /^ {4}environment:([ \t]+[^\s#].*|[ \t]*\n {6}name:[ \t]+[^\s#].*)$/m.test(body.join("\n"));
+const jobFields = (body) => blocks(body.slice(1), 4);
+
+function namesEnvironment(body) {
+  const field = jobFields(body).get("environment");
+  if (!field) return false;
+  return /^ {4}environment:([ \t]+[^\s#].*|[ \t]*\n {6}name:[ \t]+[^\s#].*)$/m.test(field.join("\n"));
+}
+
 const unguarded = (text) => secretJobs(text).filter(([, body]) => !namesEnvironment(body)).map(([name]) => name);
 
-test("AC-1491-1: WHEN evals.yml is read THEN its only trigger is workflow_dispatch and the keyed job's if requires refs/heads/main", () => {
-  const text = readFileSync(join(DIR, "evals.yml"), "utf8");
+function checkEvals(text) {
   const on = read(text).top.get("on");
   assert.equal(on?.[0].trim(), "on:");
   assert.deepEqual([...blocks(on.slice(1), 2).keys()], ["workflow_dispatch"]);
   const keyed = secretJobs(text);
   assert.deepEqual(keyed.map(([name]) => name), ["evals"]);
   // The whole condition: an `||` beside the ref check would let another branch through.
-  assert.deepEqual(keyed[0][1].filter((line) => /^ {4}if:/.test(line)), ["    if: github.ref == 'refs/heads/main'"]);
+  const condition = jobFields(keyed[0][1]).get("if");
+  assert.deepEqual(condition?.filter((line) => line.trim()), ["    if: github.ref == 'refs/heads/main'"]);
+}
+
+test("AC-1491-1: WHEN evals.yml is read THEN its only trigger is workflow_dispatch and the keyed job's if requires refs/heads/main", () => {
+  checkEvals(readFileSync(join(DIR, "evals.yml"), "utf8"));
+});
+
+test("AC-1491-1: WHEN a continuation makes the main check unconditional THEN the check fails", () => {
+  const text = readFileSync(join(DIR, "evals.yml"), "utf8");
+  const continued = text.replace(/^    if:.*$/m, "$&\n      || true");
+  assert.throws(() => checkEvals(continued), assert.AssertionError);
 });
 
 test("AC-1491-2: WHEN a workflow job reads secrets THEN it names an environment", () => {
@@ -75,6 +92,18 @@ test("AC-1491-2: WHEN a job reads a secret with no environment THEN the check re
     `env:\n  KEY: \${{ secrets.KEY }}\n${job("runs-on: x")}`,
   ]) assert.deepEqual(unguarded(text), ["a"], text);
   assert.deepEqual(unguarded(`${job("environment: prod", READ)}  b:\n    ${READ}\n`), ["b"], "one job's environment covers no other");
+});
+
+test("AC-1491-2: WHEN a three-space job nests environment under env THEN the reader rejects the indentation", () => {
+  const text = `on: push
+jobs:
+  a:
+   runs-on: x
+   env:
+    environment: prod
+    KEY: \${{ secrets['KEY'] }}
+`;
+  assert.throws(() => unguarded(text), /unreadable line: +runs-on: x/);
 });
 
 test("AC-1491-2: WHEN a job is guarded or reads no secret THEN it passes, and a shape the reader can't read throws", () => {
