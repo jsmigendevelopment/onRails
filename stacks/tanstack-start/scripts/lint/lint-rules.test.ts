@@ -181,7 +181,20 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   })
 
   it.each([
+    'useQuery({ ...notesQueries.detail(id), select: n => n.title, refetchInterval: 1000 })',
+    'const ms = 2000; useInfiniteQuery({ ...opts, select: titles, refetchInterval: ms })',
+    'useQueries({ queries: [{ ...opts, select: title, refetchInterval: () => live ? 500 : false }] })',
+    "useQuery({ ...opts, staleTime: 'static', select: title, refetchInterval: 3000 })",
+  ])('reports polling started by the view: %s', async (code) => {
+    expect(await hits(code)).toEqual([expect.stringContaining('Start the read in the route loader')])
+  })
+
+  it.each([
     'useQuery({ ...notesQueries.detail(id), select: note => note.title })',
+    'useQuery({ ...opts, select: title, refetchInterval: false })',
+    'useQuery({ ...opts, select: title, refetchInterval: 0 })',
+    'useQuery({ ...opts, select: title, refetchInterval: () => false })',
+    'useQuery({ ...opts, enabled: false, select: title, refetchInterval: 1000 })',
     'useQuery({ ...opts, select: title, refetchOnMount: false })',
     'useQuery({ ...opts, select: title, refetchOnMount: true })',
     "useQuery({ ...opts, enabled: false, select: title, refetchOnMount: 'always' })",
@@ -191,6 +204,10 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   })
 
   it.each([
+    'useQuery({ ...widgetsQueries.list(), select: rows => rows.slice() })',
+    'useQuery({ ...options, select: rows => rows.slice(0) })',
+    'useQuery({ ...options, select: rows => { const all = rows; return all.slice(0, undefined) } })',
+    'useQuery({ ...options, select: rows => Array.from(rows) })',
     'useQuery({ ...notesQueries.detail(id), select: note => structuredClone(note) })',
     'useQuery({ ...options, select: structuredClone })',
     'useQuery({ ...options, select: note => ({ copy: globalThis.structuredClone(note) }) })',
@@ -201,6 +218,11 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
   })
 
   it.each([
+    'useQuery({ ...widgetsQueries.list(), select: rows => rows.map(row => row.title) })',
+    'useQuery({ ...options, select: rows => rows.map(row => row.title).slice() })',
+    'useQuery({ ...options, select: rows => rows.slice(0, 3) })',
+    'useQuery({ ...options, select: rows => rows.slice(1) })',
+    'useQuery({ ...options, select: rows => Array.from(rows, row => row.title) })',
     'useQuery({ ...options, select: note => structuredClone({ title: note.title }) })',
     'useQuery({ ...options, select: note => structuredClone(note.title) })',
     'useQuery({ ...options, select: note => Object.assign({}, { title: note.title }) })',

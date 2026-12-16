@@ -51,6 +51,21 @@ function isStructuredClone(fn) {
   )
 }
 
+// Copying a query still subscribes to all its fields. Follow the value being copied.
+function copiesWholeQuery(source, call, wholeRow) {
+  const fn = localValue(source, call.callee)
+  const args = call.arguments
+  if (isStructuredClone(fn)) return wholeRow(args[0])
+  if (fn?.type !== 'MemberExpression') return false
+  const method = callName(fn)
+  if (method === 'assign' && fn.object.name === 'Object') return args.some(wholeRow)
+  if (method === 'from' && fn.object.name === 'Array' && args.length === 1) return wholeRow(args[0])
+  if (method !== 'slice') return false
+  const [start, end] = args.map((arg) => localValue(source, arg))
+  if (start && start.name !== 'undefined' && start.value !== 0) return false
+  return (!end || end.name === 'undefined') && wholeRow(fn.object)
+}
+
 function selectsWholeQuery(source, select) {
   if (!select || select.name === 'undefined' || select.type === 'Literal' || isStructuredClone(select))
     return true
@@ -72,13 +87,7 @@ function selectsWholeQuery(source, select) {
     if (value.type === 'SpreadElement') return wholeRow(value.argument)
     if (value.type === 'ObjectExpression')
       return value.properties.some((prop) => wholeRow(prop.type === 'SpreadElement' ? prop : prop.value))
-    // A copy still subscribes to every field of its input. Inspect what was copied.
-    if (value.type === 'CallExpression') {
-      const fn = localValue(source, value.callee)
-      if (isStructuredClone(fn)) return wholeRow(value.arguments[0])
-      if (fn?.type === 'MemberExpression' && fn.object.name === 'Object' && callName(fn) === 'assign')
-        return value.arguments.some(wholeRow)
-    }
+    if (value.type === 'CallExpression') return copiesWholeQuery(source, value, wholeRow)
     return value.type === 'Identifier' && value.name === input
   }
   return someReturn(source, select.body, wholeRow)
@@ -100,27 +109,32 @@ function someReturn(source, body, matches) {
   return visit(body)
 }
 
-// Only 'always' forces a second read of fresh loader data. Disabled and static queries skip it.
-function forcesMountRead(source, options, memoizers) {
-  const mount = option(options, 'refetchOnMount')
-  if (!mount || localValue(source, option(options, 'enabled'))?.value === false) return false
-  if (localValue(source, option(options, 'staleTime'))?.value === 'static') return false
+function optionCanReturn(source, node, memoizers, matches) {
   const seen = new Set()
-  function always(node) {
+  function visit(node) {
     const value = localValue(source, node, memoizers)
     if (!value || seen.has(value)) return false
     seen.add(value)
-    if (value.type === 'ConditionalExpression') return always(value.consequent) || always(value.alternate)
+    if (value.type === 'ConditionalExpression') return visit(value.consequent) || visit(value.alternate)
     if (value.type === 'LogicalExpression')
-      return always(value.right) || (value.operator !== '&&' && always(value.left))
-    if (value.params) return someReturn(source, value.body, always)
-    return value.value === 'always'
+      return visit(value.right) || (value.operator !== '&&' && visit(value.left))
+    if (value.params) return someReturn(source, value.body, visit)
+    return matches(value.value)
   }
-  return always(mount)
+  return visit(node)
+}
+
+function forcesRead(source, options, memoizers) {
+  if (localValue(source, option(options, 'enabled'))?.value === false) return false
+  // A static query skips the mount refresh but still schedules a positive polling interval.
+  const interval = option(options, 'refetchInterval')
+  if (optionCanReturn(source, interval, memoizers, (ms) => Number.isFinite(ms) && ms > 0)) return true
+  if (localValue(source, option(options, 'staleTime'))?.value === 'static') return false
+  return optionCanReturn(source, option(options, 'refetchOnMount'), memoizers, (mode) => mode === 'always')
 }
 
 function subscriptionProblem(source, options, memoizers) {
-  if (option(options, 'queryFn') || forcesMountRead(source, options, memoizers)) return 'fetch'
+  if (option(options, 'queryFn') || forcesRead(source, options, memoizers)) return 'fetch'
   // A view can choose the selector itself, as well as branch inside a selector.
   const seen = new Set()
   function unsafeSelector(node) {
