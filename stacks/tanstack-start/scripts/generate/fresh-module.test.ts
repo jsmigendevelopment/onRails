@@ -45,6 +45,6 @@ it('AC-2325-2: --dry plans type generation before lint without writing files or 
   expect(section(run.stdout, 'Would create')).toContain(`src/routes/${MOD}.tsx`)
   expect(section(run.stdout, 'Would edit')).toContain('src/server/composition.ts')
   expect(run.stdout).toMatch(
-    /Would run:\n  pnpm cf-typegen\n  eslint --fix .*\n  drizzle-kit generate --name dry_widgets /,
+    /Would run:\n {2}pnpm cf-typegen\n {2}eslint --fix .*\n {2}drizzle-kit generate --name dry_widgets /,
   )
 })
