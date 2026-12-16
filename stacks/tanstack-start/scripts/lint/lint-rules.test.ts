@@ -189,6 +189,11 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     'const ms = 2000; useInfiniteQuery({ ...opts, select: titles, refetchInterval: ms })',
     'useQueries({ queries: [{ ...opts, select: title, refetchInterval: () => live ? 500 : false }] })',
     "useQuery({ ...opts, staleTime: 'static', select: title, refetchInterval: 3000 })",
+    'const polling = { refetchInterval: 1000 }; useQuery({ ...notesQueries.detail(id), select: n => n.title, ...polling })',
+    'const poll = { refetchInterval: 500 } as const; const options = { ...poll, select: title }; useQuery(options)',
+    'const poll = { refetchInterval: 500 }; useQuery({ select: title, refetchInterval: false, ...poll })',
+    'const poll = { refetchInterval: () => 500 }; useQueries({ queries: [{ ...opts, ...poll, select: title }] })',
+    "const ms = 'refetchInterval'; const poll = { [ms]: 1000 }; useQuery({ ...opts, select: title, ...poll })",
   ])('reports polling started by the view: %s', async (code) => {
     expect(await hits(code)).toEqual([expect.stringContaining('Start the read in the route loader')])
   })
@@ -206,6 +211,11 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     'useQuery({ ...opts, select: title, refetchOnMount: true })',
     "useQuery({ ...opts, enabled: false, select: title, refetchOnMount: 'always' })",
     "useQuery({ ...opts, staleTime: 'static', select: title, refetchOnMount: 'always' })",
+    'const polling = { refetchInterval: 1000 }; useQuery({ ...polling, select: title, refetchInterval: false })',
+    'const off = { refetchInterval: false }; useQuery({ select: title, refetchInterval: 500, ...off })',
+    'const options = { ...opts, select: n => n.title }; useQuery({ ...options })',
+    'const options = { ...opts, select: n => n.title }; useQuery(options)',
+    'const poll = { refetchInterval: 500 }; useQuery({ ...poll, select: title, ...{ enabled: false } })',
   ])('allows a subscription without a forced read: %s', async (code) => {
     expect(await hits(code)).toEqual([])
   })
@@ -224,6 +234,12 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     'useQuery({ ...options, select: note => ({ copy: globalThis.structuredClone(note) }) })',
     'const copy = structuredClone; useQueries({ queries: [{ ...options, select: n => copy(n) }] })',
     'useQuery({ ...options, select: note => Object.assign({}, note) })',
+    'useQuery({ ...options, select: rows => rows.concat() })',
+    'useQuery({ ...options, select: rows => [].concat(rows) })',
+    'useQuery({ ...options, select: rows => rows.toSorted(byTitle) })',
+    'useQuery({ ...options, select: rows => rows.toReversed() })',
+    'useQuery({ ...options, select: rows => [...rows].sort(byTitle) })',
+    'useQuery({ ...options, select: rows => rows.concat().reverse() })',
   ])('reports a whole-row copy: %s', async (code) => {
     expect(await hits(code)).toEqual([expect.stringContaining('Subscribe through a module hook')])
   })
@@ -238,6 +254,9 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     'useQuery({ ...options, select: note => structuredClone(note.title) })',
     'useQuery({ ...options, select: note => Object.assign({}, { title: note.title }) })',
     'useQuery({ ...options, select: note => fields.structuredClone(note) })',
+    'useQuery({ ...options, select: rows => rows.map(row => row.title).concat() })',
+    'useQuery({ ...options, select: rows => rows.toSorted(byTitle).map(row => row.title) })',
+    'useQuery({ ...options, select: rows => rows.map(row => row.title).toReversed() })',
   ])('allows field copies and unrelated helpers: %s', async (code) => {
     expect(await hits(code)).toEqual([])
   })
@@ -249,6 +268,7 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     `function View() { const [item] = ${group}; function load() { void item.refetch() } load(); return null }`,
     `function View() { const query = ${paged}; useMemo(() => query.fetchNextPage(), []); return null }`,
     'function View() { const list = useNotesList(filter); void list.refetch(); return null }',
+    'function View() { const client = useQueryClient(); void client.invalidateQueries(); return null }',
   ])('reports a query started during render: %s', async (code) => {
     expect(await hits(code)).toEqual([expect.stringContaining('Start the read in the route loader')])
   })
@@ -282,6 +302,10 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     `const query = ${disabledQuery}; React.useEffect(() => { void query.refetch() }, [query])`,
     `const query = ${disabledQuery}; const { refetch } = query; useEffect(() => void refetch(), [refetch])`,
     `import { useEffect as effect } from 'react'; const query = ${disabledQuery}; effect(() => void query.refetch(), [])`,
+    'useEffect(() => { void client.invalidateQueries({ queryKey: notesKeys.all }) }, [client])',
+    "useLayoutEffect(() => void client.invalidateQueries({ refetchType: 'active' }), [client])",
+    "const filters = { refetchType: 'none' }; useEffect(() => client.invalidateQueries({ ...filters, refetchType: 'all' }), [])",
+    'const refresh = () => client.invalidateQueries(); useEffect(() => setTimeout(refresh, 50), [])',
   ])('reports a query started in an effect: %s', async (code) => {
     expect(await hits(code)).toEqual([expect.stringContaining('Start the read in the route loader')])
   })
@@ -306,6 +330,11 @@ describe('AC-2324-3: loaders start reads and views subscribe to selected data', 
     `const { refetch } = ${disabledQuery}; const retry = () => void refetch(); useEffect(() => listen('click', retry), [retry])`,
     `const { refetch } = ${disabledQuery}; const retry = useCallback(() => void refetch(), [refetch]); <button onClick={retry}>Retry</button>`,
     'const refetch = () => {}; useEffect(() => refetch(), [])',
+    "useEffect(() => void client.invalidateQueries({ refetchType: 'none' }), [client])",
+    "const filters = { refetchType: 'none' } as const; useEffect(() => client.invalidateQueries({ ...filters }), [])",
+    'function View() { const client = useQueryClient(); return <button onClick={() => void client.invalidateQueries()}>Retry</button> }',
+    "const filters = { refetchType: 'active' }; useEffect(() => client.invalidateQueries({ ...filters, refetchType: 'none' }), [])",
+    'const client = useQueryClient(); useMutation({ onSuccess: () => client.invalidateQueries() })',
   ])('allows user retries and unrelated callbacks: %s', async (code) => {
     expect(await hits(code)).toEqual([])
   })

@@ -1,6 +1,3 @@
-const option = (options, key) =>
-  options?.properties?.find((p) => (p.key?.name ?? p.key?.value) === key)?.value
-
 // Follow the binding in this scope so two components can reuse the same local name.
 function definition(source, id) {
   if (id?.type !== 'Identifier') return
@@ -42,6 +39,23 @@ function localValue(source, value, memoizers) {
   return value
 }
 
+// Read from right to left so the last known property wins, even in a nested spread.
+function option(source, options, key, seen = new Set()) {
+  const object = localValue(source, options)
+  if (!object?.properties || seen.has(object)) return
+  seen.add(object)
+  for (let i = object.properties.length - 1; i >= 0; i--) {
+    const prop = object.properties[i]
+    if (prop.type === 'SpreadElement') {
+      const value = option(source, prop.argument, key, seen)
+      if (value) return value
+    } else if (prop.type === 'Property') {
+      const name = prop.computed ? localValue(source, prop.key)?.value : (prop.key.name ?? prop.key.value)
+      if (name === key) return prop.value
+    }
+  }
+}
+
 function isStructuredClone(fn) {
   if (fn?.type === 'Identifier') return fn.name === 'structuredClone'
   return (
@@ -59,6 +73,8 @@ function copiesWholeQuery(source, call, wholeRow, unsafeSelector) {
   if (fn?.type !== 'MemberExpression') return false
   const method = callName(fn)
   if (method === 'assign' && fn.object.name === 'Object') return args.some(wholeRow)
+  if (method === 'concat') return wholeRow(fn.object) || args.some(wholeRow)
+  if (['toSorted', 'toReversed', 'sort', 'reverse'].includes(method)) return wholeRow(fn.object)
   // A mapper selects from one row. Apply the same selector check to its return value.
   if (method === 'map') return wholeRow(fn.object) && unsafeSelector(args[0])
   if (method === 'from' && fn.object.name === 'Array') return wholeRow(args[0]) && unsafeSelector(args[1])
@@ -156,21 +172,21 @@ function optionCanReturn(source, node, memoizers, matches) {
 }
 
 function forcesRead(source, options, memoizers) {
-  if (localValue(source, option(options, 'enabled'))?.value === false) return false
+  if (localValue(source, option(source, options, 'enabled'))?.value === false) return false
   // A static query skips the mount refresh but still schedules a positive polling interval.
-  const interval = option(options, 'refetchInterval')
+  const interval = option(source, options, 'refetchInterval')
   const polling = (value) => {
     const ms = intervalMs(source, value)
     return Number.isFinite(ms) && ms > 0
   }
   if (optionCanReturn(source, interval, memoizers, polling)) return true
-  if (localValue(source, option(options, 'staleTime'))?.value === 'static') return false
-  const onMount = option(options, 'refetchOnMount')
+  if (localValue(source, option(source, options, 'staleTime'))?.value === 'static') return false
+  const onMount = option(source, options, 'refetchOnMount')
   return optionCanReturn(source, onMount, memoizers, (mode) => mode.value === 'always')
 }
 
 function subscriptionProblem(source, options, memoizers) {
-  if (option(options, 'queryFn') || forcesRead(source, options, memoizers)) return 'fetch'
+  if (option(source, options, 'queryFn') || forcesRead(source, options, memoizers)) return 'fetch'
   // A view can choose the selector itself, as well as branch inside a selector.
   const seen = new Set()
   function unsafeSelector(node) {
@@ -186,7 +202,7 @@ function subscriptionProblem(source, options, memoizers) {
     }
     return selectsWholeQuery(source, value, unsafeSelector)
   }
-  if (unsafeSelector(option(options, 'select'))) return 'select'
+  if (unsafeSelector(option(source, options, 'select'))) return 'select'
 }
 
 const callName = (callee) =>
@@ -223,12 +239,15 @@ function isQueryResult(source, result, hooks, lists, groups) {
   return hooks.has(name) || lists.has(name) || LIST_HOOK.test(name)
 }
 
-function isQueryRead(source, callee, hooks, lists, groups) {
+function isQueryRead(source, callee, hooks, lists, groups, filters) {
+  // Invalidation refetches active queries unless the caller explicitly opts out.
+  if (callee?.type === 'MemberExpression' && callName(callee) === 'invalidateQueries')
+    return localValue(source, option(source, filters, 'refetchType'))?.value !== 'none'
   if (callee?.type === 'MemberExpression' && PAGE_READS.includes(callName(callee)))
     return isQueryResult(source, callee.object, hooks, lists, groups)
 
   const local = definition(source, callee)
-  const bindsRead = (pattern) => PAGE_READS.some((key) => option(pattern, key)?.name === callee.name)
+  const bindsRead = (pattern) => PAGE_READS.some((key) => option(source, pattern, key)?.name === callee.name)
   // Nested destructuring binds the read directly, e.g. const [{ refetch: retry }] = useQueries(...).
   if (local?.id?.type === 'ArrayPattern')
     return local.id.elements.some(bindsRead) && isGroup(source, local.init, groups)
@@ -274,9 +293,11 @@ export const viewReads = {
     },
   },
   create(context) {
+    const source = context.sourceCode
     const hooks = new Set(['useQuery', 'useInfiniteQuery', 'useSuspenseQuery', 'useSuspenseInfiniteQuery'])
     const lists = new Set()
     const groups = new Set(['useQueries', 'useSuspenseQueries'])
+    const clients = new Set(['useQueryClient'])
     const automaticHooks = new Set(['useEffect', 'useLayoutEffect', 'useMemo'])
     const memoizers = new Set(['useCallback'])
     const automatic = new Set()
@@ -286,7 +307,8 @@ export const viewReads = {
       ImportDeclaration(node) {
         if (/\/server\/|\.functions$/.test(node.source.value) && node.importKind !== 'type')
           context.report({ node, messageId: 'fetch' })
-        const imports = node.source.value === 'react' ? [automaticHooks, memoizers] : [hooks, groups, reads]
+        const imports =
+          node.source.value === 'react' ? [automaticHooks, memoizers] : [hooks, groups, clients, reads]
         for (const spec of node.specifiers) {
           if (spec.type !== 'ImportSpecifier') continue
           if (LIST_HOOK.test(spec.imported.name)) lists.add(spec.local.name)
@@ -298,29 +320,30 @@ export const viewReads = {
         const name = callName(node.callee)
         if (reads.has(name)) return context.report({ node, messageId: 'fetch' })
         const options = node.arguments[0]
-        if (automaticHooks.has(name)) automatic.add(localValue(context.sourceCode, options, memoizers))
-        const caller = recordCall(context.sourceCode, calls, node)
+        if (automaticHooks.has(name)) automatic.add(localValue(source, options, memoizers))
+        const caller = recordCall(source, calls, node)
         // Query hooks run during render. JSX handlers stay dormant until invoked.
-        if (groups.has(name) || isQueryResult(context.sourceCode, node, hooks, lists, groups))
+        if (clients.has(name) || groups.has(name) || isQueryResult(source, node, hooks, lists, groups))
           automatic.add(caller)
         if (groups.has(name)) {
-          const queries = option(options, 'queries')
+          const queries = localValue(source, option(source, options, 'queries'))
           if (queries?.type !== 'ArrayExpression') return context.report({ node, messageId: 'select' })
           for (const query of queries.elements) {
-            const messageId = subscriptionProblem(context.sourceCode, query, memoizers)
+            const messageId = subscriptionProblem(source, query, memoizers)
             if (messageId) context.report({ node: query ?? node, messageId })
           }
         } else if (hooks.has(name)) {
-          const messageId = subscriptionProblem(context.sourceCode, options, memoizers)
+          const messageId = subscriptionProblem(source, options, memoizers)
           if (messageId) context.report({ node, messageId })
         }
       },
       // Visit each render, effect and callback it invokes once, even for recursive functions.
       'Program:exit'() {
         function follow(target, node) {
-          const callee = localValue(context.sourceCode, target, memoizers)
+          const callee = localValue(source, target, memoizers)
           if (calls.has(callee)) automatic.add(callee)
-          if (isQueryRead(context.sourceCode, callee, hooks, lists, groups))
+          const filters = target === node.callee ? node.arguments[0] : undefined
+          if (isQueryRead(source, callee, hooks, lists, groups, filters))
             context.report({ node, messageId: 'fetch' })
         }
         for (const callback of automatic) {
