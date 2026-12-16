@@ -79,11 +79,11 @@ export function beginModule(paths: string[], withRoute: boolean) {
       if (existsSync(dir) && !readdirSync(dir).length) rmdirSync(dir)
     }
   }
-  // Default signal termination skips the exit event. Keep rollback armed while tools run.
+  // Default signal termination skips the exit event. A tool wrapper can forward the same signal again during cleanup.
   const interrupt = () => process.exit(130)
   const terminate = () => process.exit(143)
-  process.once('SIGINT', interrupt)
-  process.once('SIGTERM', terminate)
+  process.on('SIGINT', interrupt)
+  process.on('SIGTERM', terminate)
   process.once('exit', rollback)
   function finish(name: string) {
     if (!existing) fail('Module migration was never started.')
