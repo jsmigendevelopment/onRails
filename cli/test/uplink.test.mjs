@@ -1,6 +1,6 @@
 // #2145: only synthetic runs, in a private board folder for each test.
 import assert from "node:assert/strict";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -101,6 +101,43 @@ test("AC-2145-2: the documented sweep reads the deployed project even in a diffe
   assert.equal(rows[0].status, "blocker");
   assert.match(rows[0].item, /export-csv/);
   assert.match(rows[0].note, /Next check.*export-csv/);
+});
+
+const fileModes = {
+  skip: process.platform === "win32" || process.getuid?.() === 0 ? "requires a non-root POSIX reader" : false,
+};
+for (const view of ["render", "rows"]) {
+  test(`AC-2145-2: ${view} warns and keeps local work when Uplink is unreadable`, fileModes, () => {
+    const { run, ok, file } = project();
+    ok(WEEK, "event", "needs-you", "level=blocker", "title=Local blocker");
+    ok(WEEK, "event", "started", "issue=12", "title=Local work");
+    const feed = file("uplink.jsonl");
+    writeFileSync(feed, "", { mode: 0o000 });
+    const result = view === "rows" ? run(LATER, "rows") : run(LATER, "render", "--print");
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Local blocker/);
+    assert.match(result.stdout, /Local work/);
+    assert.match(result.stderr, /Uplink.*unavailable.*EACCES/i);
+    if (view === "rows") {
+      const { rows } = JSON.parse(result.stdout);
+      assert.equal(rows.length, 2);
+      assert.ok(rows.some((row) => row.status === "blocker" && row.item === "Local blocker"));
+      assert.ok(rows.some((row) => row.status === "building" && row.item === "Local work"));
+    }
+  });
+}
+
+test("AC-2145-1: publication fails when the Uplink feed is writable but unreadable", fileModes, () => {
+  const { run, ok, file } = project();
+  ok(DEPLOY, "uplink", "deploy", "export-csv", SHA);
+  const feed = file("uplink.jsonl");
+  const before = readFileSync(feed, "utf8");
+  chmodSync(feed, 0o200);
+  const publish = run(WEEK, "uplink", "deploy", "search", SHA);
+  chmodSync(feed, 0o600);
+  assert.equal(publish.status, 2);
+  assert.equal(publish.stdout, "");
+  assert.equal(readFileSync(feed, "utf8"), before);
 });
 
 test("AC-2145-3: an interrupted append cannot hide an acceptance run or allow unverified use", () => {

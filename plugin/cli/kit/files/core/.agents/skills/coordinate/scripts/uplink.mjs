@@ -32,7 +32,15 @@ function parseFeed(text, { requireComplete = false } = {}) {
 
 /** Read the project's recorded events in time order, ignoring incomplete lines. */
 export function readFeed(file) {
-  return parseFeed(feedText(file));
+  let text;
+  try {
+    text = feedText(file);
+  } catch (error) {
+    // The feed is optional for board views. Publishers still need to read the full history.
+    console.error(`board: Uplink unavailable (${error.code}). Showing the board without Uplink events.`);
+    return [];
+  }
+  return parseFeed(text);
 }
 
 /** Rebuild one board line per overdue outcome. A fresh deploy or repeat use clears it on the next sweep. */
