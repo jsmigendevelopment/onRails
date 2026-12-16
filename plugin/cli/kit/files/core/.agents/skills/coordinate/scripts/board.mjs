@@ -1,11 +1,6 @@
 #!/usr/bin/env node
-// The board: one page per project that shows what needs the person, what's being built,
-// what's in review and what merged today. It lives OUTSIDE the repo, never committed:
-//   ~/.onrails/boards/<project>.md            the board the person keeps open
-//   ~/.onrails/boards/<project>.events.jsonl  append-only, so many threads can write
-//   ~/.onrails/boards/<project>.github.json   the last GitHub snapshot it was given
-// Until the person moves it, ~/.ai-dev-workflow/ (the old name) is used instead of ~/.onrails/.
-// The profile can move it: [board] dir = "<folder>" (for example a Google Drive folder).
+// One board per project outside the repo. See board.md for the folder, event feeds and GitHub snapshot.
+//   node board.mjs uplink deploy <outcome> <sha> | uplink acceptance|use <outcome> <sha> <run>
 //
 //   node board.mjs event <type> key=value ...      or   node board.mjs event <type> '<json>'
 //       types: started pr-opened review needs-you decision merged closed resolved finished fyi failed
@@ -25,7 +20,7 @@
 //       prints the one-time Sheets batchUpdate requests that create and format this project's tab
 //   node board.mjs path                            prints where the board lives
 // Every command takes --project <name> (default: the git repo's folder name).
-// Dependency-free, cross-platform, Node 22+. A write that fails exits quietly with code 0.
+// Dependency-free, cross-platform, Node 22+. Uplink write failures exit 2.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
@@ -34,6 +29,7 @@ import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/git
 import { addOrphans, askBook, askId, askRows } from "./board-asks.mjs";
 import { planSync } from "./board-sync.mjs";
 import { issueFromBranch } from "./orphans.mjs";
+import { blockers, publish, readFeed } from "./uplink.mjs";
 
 const TYPES = ["started", "pr-opened", "review", "needs-you", "decision", "merged", "closed", "resolved", "finished", "fyi", "failed"];
 // ~/.onrails, or ~/.ai-dev-workflow (its name before the rename to onRails) while only that one exists.
@@ -74,6 +70,7 @@ function setting(section, key) {
 }
 const BOARD_DIR = (setting("board", "dir") || join(HOME_DIR, "boards")).replace(/^~(?=$|[\\/])/, homedir());
 const EVENTS = join(BOARD_DIR, `${PROJECT}.events.jsonl`);
+const UPLINK = join(BOARD_DIR, `${PROJECT}.uplink.jsonl`);
 const BOARD = join(BOARD_DIR, `${PROJECT}.md`);
 const SNAPSHOT = join(BOARD_DIR, `${PROJECT}.github.json`);
 
@@ -96,9 +93,11 @@ function parseFields(rest) {
   return out;
 }
 
+const withoutProject = (args) => args.filter((a, i) => a !== "--project" && args[i - 1] !== "--project");
+
 function addEvent(type, rest) {
   if (!TYPES.includes(type)) throw new Error(`Unknown event type "${type}". Use one of: ${TYPES.join(", ")}`);
-  const fields = parseFields(rest.filter((a, i) => a !== "--project" && rest[i - 1] !== "--project"));
+  const fields = parseFields(withoutProject(rest));
   for (const k of ["issue", "pr"]) if (fields[k] !== undefined) fields[k] = Number(String(fields[k]).replace("#", "")) || undefined;
   const entry = { ts: now().toISOString(), type, host: hostname(), thread: process.env.ONRAILS_THREAD || process.env.ADW_THREAD || undefined, ...fields };
   mkdirSync(BOARD_DIR, { recursive: true });
@@ -147,7 +146,7 @@ function readSnapshot(files, save) {
 
 const labelsOf = (row) => (row.labels || []).map((l) => (typeof l === "string" ? l : l.name));
 
-function build(events, snap) {
+function build(events, snap, feed = readFeed(UPLINK)) {
   const t = now().getTime();
   const trust = checkoutTrust(ROOT);
   const titleFor = (row) => trustedText(row, trust) ? row.title : undefined;
@@ -246,7 +245,7 @@ function build(events, snap) {
   const link = (it) => it.prLink || it.link || it.ghLink || (base && it.pr ? `${base}/pull/${it.pr}` : base && it.issue ? `${base}/issues/${it.issue}` : "");
   const issueLink = (it) => it.ghLink || (base && it.issue ? `${base}/issues/${it.issue}` : "");
   const fresh = (ts) => ts && t - Date.parse(ts) < DAY; // finished items roll off after a day
-  const sections = { now: [], waiting: [], build: [], review: [], merged: [], fyi: [] };
+  const sections = { now: blockers(feed, t), waiting: [], build: [], review: [], merged: [], fyi: [] };
   const rowOf = (it) => ({ ...it, href: link(it), issueHref: issueLink(it) });
   const needs = (row) => sections[row.ask === "blocker" ? "now" : "waiting"].push({ ...row, at: row.askAt });
   askRows(asks, items, rowOf).forEach(needs);
@@ -471,13 +470,16 @@ function sync() { // the events that bring the board in line with GitHub (board-
 
 try {
   if (cmd === "event") addEvent(argv[1], argv.slice(2));
-  else if (cmd === "render") {
+  else if (cmd === "uplink") {
+    checkDestination(UPLINK);
+    publish(UPLINK, withoutProject(argv.slice(1)), now());
+  } else if (cmd === "render") {
     const files = flags("--github");
     const print = argv.includes("--print");
     if (!print) checkDestination(BOARD); // before anything is written: a bad destination stops the whole render
     const snap = readSnapshot(files, !print);
-    const events = readEvents();
-    const text = render(build(events, snap), snap, events.length);
+    const events = readEvents(), feed = readFeed(UPLINK);
+    const text = render(build(events, snap, feed), snap, events.length + feed.length);
     if (print) process.stdout.write(text);
     else { writeSafely(BOARD, text); console.log(BOARD); }
   } else if (cmd === "rows") {
@@ -487,10 +489,10 @@ try {
   else if (cmd === "sync") sync();
   else if (cmd === "path") console.log(JSON.stringify({ board: BOARD, events: EVENTS, snapshot: SNAPSHOT, sheet: setting("board", "sheet") || null }));
   else {
-    console.log("Usage: board.mjs event <type> key=value ... | render [--github <file>]... [--print] | sync --repo <owner>/<repo> | rows [--github <file>]... | sheet-setup [--sheet-id N] [--tabs a,b] [--create-all] | path");
+    console.log("Usage: board.mjs event <type> key=value ... | uplink <type> <outcome> <sha> [run] | render [--github <file>]... [--print] | sync --repo <owner>/<repo> | rows [--github <file>]... | sheet-setup [--sheet-id N] [--tabs a,b] [--create-all] | path");
     console.log(`Types: ${TYPES.join(", ")}`);
   }
 } catch (e) {
   console.error(`board: ${e.message}`);
-  process.exitCode = e.code === "BOARD_DESTINATION" || (cmd === "event" && /Unknown event type/.test(e.message)) ? 2 : 0;
+  process.exitCode = cmd === "uplink" || e.code === "BOARD_DESTINATION" || (cmd === "event" && /Unknown event type/.test(e.message)) ? 2 : 0;
 }

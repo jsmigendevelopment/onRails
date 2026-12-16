@@ -6,7 +6,8 @@ One page per project that the person can keep open instead of watching threads. 
 
 - `~/.onrails/boards/<project>.md`, outside the repo. Never commit it, and never add it to `.gitignore`. It isn't in the repo to begin with.
 - `<project>.events.jsonl` next to it. It's append-only, so many threads can write at once.
-- `[board] dir = "<folder>"` in the profile moves both, for example to a Google Drive folder you can open on your phone.
+- `<project>.uplink.jsonl` holds the project's deploy, acceptance and use events.
+- `[board] dir = "<folder>"` in the profile moves these files, for example to a Google Drive folder you can open on your phone.
 - `[board] sheet = "<Google Sheet URL>"` adds a Google Sheet copy that cloud threads can update (below).
 
 ## Events
@@ -31,6 +32,20 @@ node .agents/skills/coordinate/scripts/board.mjs event started issue=12 title="N
 | `finished` | `build`, when its run ends |
 | `failed` | the coordinator, when it parks an issue |
 | `fyi` | `notify.mjs --level fyi`, or anyone with a heads-up |
+
+## Uplink
+
+Use the same project, outcome ID and full deployed SHA for all three events. Each command appends one JSON line to the local Uplink feed and prints it for the consumer. Use opaque IDs only. Keep names and personal data out.
+
+```bash
+node .agents/skills/coordinate/scripts/board.mjs uplink deploy <outcome-id> <deployed-sha> --project <project>
+node .agents/skills/coordinate/scripts/board.mjs uplink acceptance <outcome-id> <deployed-sha> <run-id> --project <project>
+node .agents/skills/coordinate/scripts/board.mjs uplink use <outcome-id> <deployed-sha> <run-id> --project <project>
+```
+
+Record every acceptance run before collecting use. On each sweep, take new use IDs only from observed runs of that outcome. Never infer use from a merge, deploy or passing check. The writer emits nothing for a known acceptance ID or when the outcome and SHA lack an acceptance record.
+
+Two distinct real runs on the deployed revision count as repeat use. After seven days without them, the board shows one blocker with the next check. Repeated sweeps refresh that line. It clears when repeat use arrives or a new revision starts its own seven days.
 
 ## Asks
 
