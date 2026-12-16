@@ -110,7 +110,7 @@ test("AC-2091-5: ambiguous code delimiters, nested definitions and invisible cha
   const hidden = [
     "yes \\`<!-- secret -->\\`", "yes `<!-- secret -->``", "```x`\n<!-- secret -->\n~~~",
     "<?secret?>", "<![CDATA[secret]]>", "<[CDATA[secret]]>",
-    "> [x]: https://example.org", "- [x]: https://example.org", "> 2. [x]: hidden",
+    "> [x]: https://evil.example", "- [x]: https://evil.example", "> 2. [x]: hidden",
     "yes\u{E0061}", "yes\u{E0100}", "yes\uFE0F", "yes\u034F", "yes\u3164", "yes\u115F",
     "yes\u0000", "yes\u202E", "`yes\u200B`",
   ];
