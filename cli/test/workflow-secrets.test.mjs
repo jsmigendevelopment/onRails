@@ -28,6 +28,8 @@ function blocks(lines, indent) {
 function read(text) {
   // A YAML comment reads nothing. Deeper ones stay: Actions expands expressions inside a run script's comments.
   const lines = text.split(/\r?\n/).filter((line) => !/^ {0,4}#/.test(line));
+  // YAML can assemble a secret reference from character escapes or a continued line before Actions sees it.
+  assert.doesNotMatch(lines.join("\n"), /\\(?:x[\da-fA-F]{2}|u[\da-fA-F]{4}|U[\da-fA-F]{8}|\n)/, "unsupported YAML escape");
   assert.ok(!lines.some((line) => /^\s*(- )?([\w-]+:\s+|<<:\s*)?[&*][\w-]+\s*$/.test(line)), "anchors and aliases are not read");
   const top = blocks(lines, 0);
   assert.equal(top.get("jobs")?.[0].trim(), "jobs:", "jobs must be a block");
@@ -80,6 +82,13 @@ test("AC-1491-2: WHEN a workflow job reads secrets THEN it names an environment"
 
 const job = (...lines) => `on: push\njobs:\n  a:\n${lines.map((line) => `    ${line}\n`).join("")}`;
 const READ = "env:\n      KEY: ${{ secrets.KEY }}";
+
+test("AC-1491-2: WHEN YAML escapes hide a secret read THEN the reader rejects the workflow", () => {
+  for (const dot of ["\\u002e", "\\x2e", "\\U0000002E", "\\\n        ."]) {
+    const text = job("runs-on: x", `env:\n      FLAG: "\${{ secrets${dot}DUMMY != '' }}"`);
+    assert.throws(() => unguarded(text), /unsupported YAML escape/, text);
+  }
+});
 
 test("AC-1491-2: WHEN a job reads a secret with no environment THEN the check reports it", () => {
   for (const text of [
