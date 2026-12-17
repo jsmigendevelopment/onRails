@@ -82,6 +82,7 @@ const INVISIBLE = /(?![\t\r\n])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/u;
 const HIDDEN = /<|!\[|\]:|\]\((?![ \t]*[^\s<>()"'`\\]+[ \t]*\))/;
 const FENCE = /^((?:[ \t>]|(?:[-+*]|\d{1,9}[.)])[ \t])*)(`{3,}|~{3,})(.*)$/;
 const QUOTE = /^ {0,3}> ?/;
+const LIST = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
 const FENCE_INDENT = /^ {0,3}$/;
 const FENCE_INFO = /^[ \t]*(?:[A-Za-z0-9_+-]+)?[ \t]*$/;
 
@@ -108,21 +109,27 @@ function hiddenInline(line) {
 export function hiddenMarkdown(body) {
   if (typeof body !== "string" || INVISIBLE.test(body)) return true;
   let fence = null;
+  let listDepth = null;
   for (const line of body.split(/\r\n?|\n/)) {
     let content = line;
     let quoteDepth = 0;
     // A quoted fence ends as soon as the line leaves its containing blockquote.
     while ((!fence || quoteDepth < fence.quoteDepth) && QUOTE.test(content)) {
+      if (listDepth === quoteDepth && content.startsWith(">")) listDepth = null;
       content = content.replace(QUOTE, "");
       quoteDepth++;
     }
     if (fence && quoteDepth < fence.quoteDepth) fence = null;
+    // A paragraph can continue a list without a quote marker. Only a blank line ends that ambiguity.
+    if (listDepth !== null && quoteDepth < listDepth && !content.trim()) listDepth = null;
+    if (!fence && listDepth === null && LIST.test(content)) listDepth = quoteDepth;
     const [, prefix, mark, info] = FENCE.exec(content) ?? [];
     if (fence) {
       if (mark && FENCE_INDENT.test(prefix) && mark[0] === fence.mark[0] && mark.length >= fence.mark.length && /^[ \t]*$/.test(info)) fence = null;
     } else if (mark && (mark[0] !== "`" || !info.includes("`"))) {
       if (!FENCE_INFO.test(info)) return true;
-      if (!prefix) fence = { mark, quoteDepth };
+      // An indented fence in a list can end on dedent even when the quote continues.
+      if (!prefix || (quoteDepth > 0 && listDepth === null && FENCE_INDENT.test(prefix))) fence = { mark, quoteDepth };
     } else if (hiddenInline(line)) return true;
   }
   return false;

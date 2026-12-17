@@ -56,10 +56,16 @@ test("AC-2091-5: live trust rejects relay images and accepts image syntax in vis
 
 test("AC-2091-5: quoted fences show code and stop at the quote boundary", unixOnly, () => {
   const visible = "> ```xml\n> <example />\n> ```";
+  const indented = ">  ```xml\n> <example />\n> ```";
   const nested = "> > ~~~xml\n> > <example />\n> > ~~~";
+  const indentedNested = "> >    ~~~xml\n> > <example />\n> >    ~~~";
   const escapedQuote = "> ```xml\n> <example />\n<!-- hidden outside the quote -->";
   const escapedNestedQuote = "> > ~~~xml\n> > <example />\n> <!-- hidden in the outer quote -->";
-  for (const [body, expected] of [[visible, "trusted"], [nested, "trusted"], [escapedQuote, "agent"], [escapedNestedQuote, "agent"]]) {
+  const escapedList = "> - Sample\n>   ~~~xml\n>   <example />\n> <!-- hidden outside the list -->";
+  for (const [body, expected] of [
+    [visible, "trusted"], [indented, "trusted"], [nested, "trusted"], [indentedNested, "trusted"],
+    [escapedQuote, "agent"], [escapedNestedQuote, "agent"], [escapedList, "agent"],
+  ]) {
     const item = live({ comments: [{ ...reply, body }] }).items.find((entry) => entry.id === reply.id);
     assert.equal(item.trust, expected, body);
   }
