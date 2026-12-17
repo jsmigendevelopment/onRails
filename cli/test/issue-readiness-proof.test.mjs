@@ -51,7 +51,7 @@ test("AC-2080-1: WHEN a proof line is empty THEN later text and the next check's
 test("AC-2080-2: WHEN two checks carry AC-9-2 THEN readiness fails", () => {
   const result = check(body(ac(1), ac(2), ac(2, "it hides nothing")));
   assert.equal(result.status, 1);
-  assert.match(result.err, /Repeated check ID AC-9-2/);
+  assert.match(result.err, /Repeated check ID: AC-9-2/);
 });
 
 test("AC-2080-3: WHEN a check's THEN is \"existing tests pass\" THEN readiness warns", () => {
@@ -59,6 +59,16 @@ test("AC-2080-3: WHEN a check's THEN is \"existing tests pass\" THEN readiness w
   assert.equal(result.status, 0);
   assert.match(result.out, /warning: AC-9-1 only says existing tests pass/);
   assert.doesNotMatch(check(body(ac(1))).out, /existing tests/);
+});
+
+test("AC-2080-3: WHEN the condition quotes THEN the readiness warning still reaches the writer", () => {
+  for (const quoted of ['"THEN"', "'THEN'", "“THEN”", "‘THEN’", "`THEN`", '"say \\"THEN\\" now"']) {
+    const result = check(body(`- [ ] \`auto\` AC-9-1: WHEN the parser sees ${quoted} in a string THEN existing tests pass.${proof}\n`));
+    assert.equal(result.status, 0, quoted);
+    assert.equal(result.err, "", quoted);
+    assert.match(result.out, /warning: AC-9-1 only says existing tests pass/, quoted);
+    assert.doesNotMatch(result.out, /has no/, quoted);
+  }
 });
 
 test("AC-2080-4: WHEN an older issue body without proofs is checked THEN it still passes (warnings only)", () => {

@@ -72,6 +72,8 @@ function decisionProblem(line) {
 const PROOF = /\nProof[ \t]*[—–:-][ \t]*/i;
 const ONLY_EXISTING = /^[\s"'`*_]*(?:all\s+|the\s+|every\s+)*(?:existing|current|old)\s+tests?\s+(?:still\s+|continue\s+to\s+)?(?:pass|passes|green|are\s+green|stay\s+green|stays\s+green)\W*$/i;
 
+const QUOTED_OR_THEN = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|"(?:\\.|[^"\\])*"|“[^”]*”|‘[^’]*’|(?<![\p{L}\p{N}])'(?:\\.|[^'\\]|'(?=[\p{L}\p{N}]))*'(?![\p{L}\p{N}])|(?<then>\bTHEN\b)/giu;
+
 // The problems in the numbering and proofs of the checks: { errors, warnings }, each a line to print.
 function proofProblems(acs) {
   const errors = [];
@@ -79,12 +81,14 @@ function proofProblems(acs) {
   const seen = new Set();
   const numbers = new Map();
   for (const ac of acs) {
-    if (seen.has(ac.id)) errors.push(`Repeated check ID ${ac.id}. Number each check once.`);
+    if (seen.has(ac.id)) errors.push(`Repeated check ID: ${ac.id}. Number each check once.`);
     seen.add(ac.id);
     const parts = /^(AC-.+)-(\d+)$/.exec(ac.id);
     if (parts) numbers.set(parts[1], [...(numbers.get(parts[1]) ?? []), Number(parts[2])]);
     const [claim, ...proof] = ac.text.split(PROOF);
-    const then = claim.split(/\bTHEN\b/i).slice(1).join(" THEN ");
+    // Skip quoted mentions of THEN and keep the original wording of the result.
+    const delimiter = claim.matchAll(QUOTED_OR_THEN).find((match) => match.groups.then);
+    const then = delimiter ? claim.slice(delimiter.index + delimiter[0].length) : "";
     if (ac.tag === "auto" && !proof.some((part) => /^\S/.test(part))) warnings.push(`${ac.id} has no "Proof —" line. Name the test that proves it and a wrong build it would catch.`);
     if (ONLY_EXISTING.test(then)) warnings.push(`${ac.id} only says existing tests pass. Name the behaviour that must stay the same.`);
   }
