@@ -99,16 +99,40 @@ function resolveLocal(source, node) {
   return node
 }
 
-// Known local spreads can set or override an option just like a property can.
+function resolveOptions(source, node) {
+  const options = resolveLocal(source, node)
+  if (options?.type !== 'CallExpression') return options
+
+  const { callee } = options
+  const member = callee.type === 'MemberExpression'
+  const specifier = resolveLocal(source, member ? callee.object : callee)
+  if (specifier?.parent?.source?.value !== '@tanstack/react-query') return options
+  if (
+    member &&
+    (specifier.type !== 'ImportNamespaceSpecifier' || (callee.computed && callee.property.type !== 'Literal'))
+  )
+    return options
+
+  // TanStack's options helpers return their argument unchanged.
+  const name = propertyName(member ? callee.property : specifier.imported)
+  if (name === 'queryOptions' || name === 'infiniteQueryOptions') {
+    return resolveLocal(source, options.arguments[0])
+  }
+  return options
+}
+
+// An opaque spread may replace an earlier selection. Known fetch options still count.
 function option(source, node, name, visited = new Set()) {
-  const object = resolveLocal(source, node)
-  if (object?.type !== 'ObjectExpression' || visited.has(object)) return
-  visited.add(object)
+  const object = resolveOptions(source, node)
+  if (object?.type !== 'ObjectExpression' || visited.has(object)) {
+    return name === 'select' || name === 'queries' ? null : undefined
+  }
+  const ancestors = new Set(visited).add(object)
   for (const entry of object.properties.toReversed()) {
     if (propertyName(entry.key) === name) return entry.value
     if (entry.type === 'SpreadElement') {
-      const value = option(source, entry.argument, name, visited)
-      if (value) return value
+      const value = option(source, entry.argument, name, ancestors)
+      if (value !== undefined) return value
     }
   }
 }

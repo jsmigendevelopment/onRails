@@ -47,7 +47,43 @@ it.each([
 })
 
 it.each([
+  {
+    messageId: 'select',
+    code: `import { queryOptions } from '@tanstack/react-query'
+      const narrow = { select: row => row.title }
+      const overrides = queryOptions({ queryKey: ['notes'], select: row => ({ ...row }) })
+      useQuery({ ...narrow, ...overrides })`,
+  },
+  {
+    messageId: 'fetch',
+    code: `import { queryOptions as options } from '@tanstack/react-query'
+      const overrides = options({ queryKey: ['notes'], refetchOnMount: 'always' })
+      useQuery({ ...opts, ...overrides, select: row => row.title })`,
+  },
+  {
+    messageId: 'select',
+    code: 'const narrow = { select: row => row.title }; useQuery({ ...narrow, ...getOverrides() })',
+  },
+  {
+    messageId: 'fetch',
+    code: `import * as Q from '@tanstack/react-query'
+      Q.useQuery({ ...Q.queryOptions({ queryFn: load }), select: row => row.title })`,
+  },
+])(
+  'AC-2324-3: reports $messageId when a later spread can override view options',
+  async ({ code, messageId }) => {
+    expect(await violations(code)).toEqual([expect.objectContaining({ messageId })])
+  },
+)
+
+it.each([
   'useQuery({ ...opts, select: row => row.title })',
+  'useQuery({ ...getOverrides(), select: row => row.title })',
+  `import { queryOptions } from '@tanstack/react-query'
+    useQuery({ ...opts, select: row => row.title, ...queryOptions({ queryKey: ['notes'] }) })`,
+  `import * as Q from '@tanstack/react-query'
+    const overrides = Q.queryOptions({ refetchOnMount: 'always', select: row => row })
+    Q.useQuery({ ...overrides, refetchOnMount: false, select: row => row.title })`,
   'useQuery({ ...opts, refetchOnMount: false, refetchInterval: 0, select: row => row.title })',
   'const polling = { refetchInterval: 1000 }; useQuery({ ...opts, ...polling, refetchInterval: false, select: row => row.title })',
   'useQuery({ ...opts, select: row => ({ ...row.summary, title: row.title }) })',
