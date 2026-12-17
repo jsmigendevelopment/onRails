@@ -49,11 +49,14 @@ export function scoreControl(output) {
 /** The markdown report: the run's model and effort, then one row per case. */
 export function renderReport({ route, results }) {
   const count = (key, value) => results.filter((r) => r[key] === value).length;
+  const defectErrors = count("defect", "error");
+  const controlErrors = count("control", "error");
   const lines = [
     `# Review catches: ${route.model} at ${route.effort} effort`,
     "",
-    `Caught ${count("defect", "caught")} of ${results.length}; false alarms on ${count("control", "false-alarm")} controls.`,
+    `Caught ${count("defect", "caught")} of ${results.length - defectErrors}; false alarms on ${count("control", "false-alarm")} of ${results.length - controlErrors} controls.`,
     "",
+    ...(defectErrors || controlErrors ? [`Unscored reviewer runs: ${defectErrors} defect, ${controlErrors} control.`, ""] : []),
     "| Case | Defect | Control |",
     "|---|---|---|",
     ...results.map((r) => `| ${r.id} | ${r.defect} | ${r.control} |`),

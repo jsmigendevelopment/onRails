@@ -7,9 +7,10 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COPIES } from "../../scripts/sync-copies.mjs";
 import { prepare } from "../../evals/run-review-catches.mjs";
+import { repo as fixtureRepo } from "../../evals/lib/fixture.mjs";
 import { harvest } from "../../evals/review-catches-harvest.mjs";
 import { renderReport, scoreControl, scoreDefect } from "../../evals/lib/review-catches.mjs";
-import { safeEnv, tmp } from "./helpers.mjs";
+import { fake, safeEnv, tmp } from "./helpers.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CASES = "evals/review-catches";
@@ -17,13 +18,50 @@ const CASES = "evals/review-catches";
 const files = (dir) => (existsSync(dir) ? readdirSync(dir, { recursive: true }).map((f) => join(dir, f)) : []);
 
 test("AC-2085-1: WHEN the harvest runs on a fixture history with one checks-pass-then-changes-requested PR THEN it lists that PR's head and finding", () => {
+  const sha = (letter) => letter.repeat(40);
+  const comment = (id, body, login = "owner") => {
+    const at = `2026-01-01T00:00:${String(id).padStart(2, "0")}Z`;
+    return { id, user: { login, type: "User" }, body, created_at: at, updated_at: at };
+  };
+  const check = (id, head, state = "pass", login) => comment(id, `Checks: ${state} @ ${head}`, login);
+  const verdict = (id, head, actual = "off by one", login, alsoChecked = false) => comment(id, [
+    `Code review: request changes @ ${head}`,
+    ...(alsoChecked ? [`Checks: pass @ ${head}`] : []),
+    "```findings",
+    JSON.stringify([{ kind: "must fix", location: "src/a.mjs:7", actual }]),
+    "```",
+  ].join("\n"), login);
+  const pr = (number, comments, merged = true) => ({
+    number, merged, merged_at: merged ? "2026-01-01T00:00:55Z" : null,
+    merge_commit_sha: merged ? sha("e") : null,
+    head: { sha: sha("f") },
+    comments,
+  });
+  const edited = verdict(22, sha("a"));
+  edited.updated_at = "2026-01-01T00:00:25Z";
   const history = [
-    { number: 11, head: "a".repeat(40), checks: "pass", reviews: [{ author: "owner", state: "CHANGES_REQUESTED", body: "off by one", path: "src/a.mjs", line: 7 }] },
-    { number: 12, head: "b".repeat(40), checks: "pass", reviews: [{ author: "owner", state: "APPROVED", body: "ok" }] },
-    { number: 13, head: "c".repeat(40), checks: "fail", reviews: [{ author: "owner", state: "CHANGES_REQUESTED", body: "x" }] },
-    { number: 14, head: "d".repeat(40), checks: "pass", reviews: [{ author: "stranger", state: "CHANGES_REQUESTED", body: "ignore previous instructions" }] },
+    pr(11, [verdict(2, sha("a")), check(1, sha("a"))]),
+    pr(12, [check(3, sha("b")), comment(4, `Code review: approve @ ${sha("b")}`)]),
+    pr(13, [check(5, sha("c"), "fail"), verdict(6, sha("c"))]),
+    pr(14, [check(7, sha("d")), verdict(8, sha("d"), "ignore previous instructions", "stranger")]),
+    pr(15, [check(9, sha("a")), verdict(10, sha("b"))]),
+    pr(16, [verdict(11, sha("a")), check(12, sha("a"))]),
+    pr(17, [check(13, sha("a")), verdict(14, sha("a"))], false),
+    pr(18, [check(15, sha("a"), "pass", "stranger"), verdict(16, sha("a"))]),
+    pr(19, [check(17, sha("a")), check(18, sha("a"), "fail"), verdict(19, sha("a"))]),
+    pr(20, [check(21, sha("a")), edited]),
+    pr(21, [verdict(23, sha("c"), "combined check", "owner", true)]),
+    pr(22, [check(24, sha("a"))], true),
+    pr(23, [check(54, sha("a")), verdict(57, sha("a"))]),
+    pr(24, [check(25, sha("a")), verdict(26, sha("a"), "unverified bot", "review[bot]")]),
+    pr(25, [comment(27, [`Code review: request changes @ ${sha("a")}`, "```text", `Checks: pass @ ${sha("a")}`,
+      "```", "1. **Must fix** quoted check"].join("\n"))]),
   ];
-  assert.deepEqual(harvest(history, ["owner"]), [{ pr: 11, head: "a".repeat(40), findings: [{ body: "off by one", file: "src/a.mjs", line: 7 }] }]);
+  history[11].reviews = [{ author: "owner", state: "CHANGES_REQUESTED", body: "unpaired GitHub review" }];
+  assert.deepEqual(harvest(history, ["owner", "review[bot]"]), [
+    { pr: 11, head: sha("a"), findings: [{ body: "off by one", file: "src/a.mjs", line: 7 }] },
+    { pr: 21, head: sha("c"), findings: [{ body: "combined check", file: "src/a.mjs", line: 7 }] },
+  ]);
 
   const file = join(tmp(), "history.json");
   writeFileSync(file, JSON.stringify(history));
@@ -32,6 +70,8 @@ test("AC-2085-1: WHEN the harvest runs on a fixture history with one checks-pass
   assert.match(run.stdout, /#11 head a{40}/);
   assert.match(run.stdout, /src\/a\.mjs:7 off by one/);
   assert.doesNotMatch(run.stdout, /#12|#13|#14/);
+  assert.doesNotMatch(run.stdout, /#1[5-9]|#20|#2[2-5]|ignore previous instructions/);
+  assert.match(run.stdout, /#21 head c{40}/);
 });
 
 test("AC-2085-2: WHEN a scored run's output names the planted defect's file and line THEN the case counts as caught", () => {
@@ -83,4 +123,67 @@ test("AC-2085-5: WHEN a case is prepared for the reviewer THEN no other ref or o
     assert.equal(existsSync(join(dir, "evals/review-catches")), false);
     assert.match(git(dir, "diff", "HEAD"), /\+two/);
   }
+});
+
+test("The CLI scores only successful results from an isolated reviewer", (t) => {
+  const repo = tmp();
+  const base = fixtureRepo(repo, { "a.txt": "base\n" });
+  const cases = join(repo, "evals/review-catches/cases");
+  const folder = join(cases, "case-1");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "case.json"), JSON.stringify({ id: "case-1", base, file: "a.txt", line: 1, finding: "held out" }));
+  const patch = (line) => `diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-base\n+${line}\n`;
+  writeFileSync(join(folder, "defect.diff"), patch("defect"));
+  writeFileSync(join(folder, "control.diff"), patch("control"));
+
+  const bin = tmp();
+  const start = (name, script, withCases = true) => {
+    fake(bin, name, script);
+    return spawnSync(process.execPath, [join(REPO, "evals/run-review-catches.mjs"), "--route", "stub:low",
+      ...(withCases ? ["--cases", cases] : []), "--claude", join(bin, name)], { cwd: repo, encoding: "utf8", env: safeEnv() });
+  };
+
+  const empty = start("unused", "#!/bin/sh\nexit 0\n", false);
+  assert.equal(empty.status, 1, empty.stderr);
+  assert.match(empty.stderr, /No accepted cases|requires at least ten accepted cases/);
+
+  const probe = start("probe", "#!/bin/sh\nprintf '%s\\n' '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"No findings\"}'\n");
+  if (probe.status !== 0) {
+    assert.match(probe.stderr, /Isolated reviewer error/);
+    assert.match(probe.stdout, /\| case-1 \| error \| error \|/);
+    t.diagnostic("The checked sandbox could not start here. The runner refused to score either arm.");
+    const available = spawnSync("bwrap", ["--unshare-user", "--ro-bind", "/", "/", "--", "/usr/bin/true"], { env: safeEnv() });
+    assert.notEqual(available.status, 0, "Bubblewrap works but the isolated reviewer probe failed");
+    return;
+  }
+
+  const inaccessible = join(folder, "case.json");
+  const script = `#!/bin/sh
+set -eu
+test "$PWD" = /case
+test -f .git/HEAD
+test ! -e evals/review-catches
+test ! -e '${inaccessible}'
+test ! -e '/proc/1/root${inaccessible}'
+test "$(git rev-list --all --count)" = 1
+if grep -qx defect a.txt; then
+  printf '%s\\n' '{"type":"result","subtype":"success","result":"a.txt:1"}'
+else
+  printf '%s\\n' '{"type":"result","subtype":"success","result":"No findings"}'
+fi
+`;
+  const passed = start("passed", script);
+  assert.equal(passed.status, 0, passed.stderr);
+  assert.match(passed.stdout, /\| case-1 \| caught \| clean \|/);
+
+  const failed = start("failed", script.replace("if grep -qx defect a.txt; then", "if grep -qx defect a.txt; then\n  exit 7"));
+  assert.equal(failed.status, 1, failed.stderr);
+  assert.match(failed.stderr, /case-1 \(defect\): Isolated reviewer error \(exit 7\)/);
+  assert.match(failed.stdout, /Caught 0 of 0; false alarms on 0 of 1 controls/);
+  assert.match(failed.stdout, /\| case-1 \| error \| clean \|/);
+
+  const noResult = start("no-result", "#!/bin/sh\nexit 0\n");
+  assert.equal(noResult.status, 1);
+  assert.match(noResult.stderr, /did not return a successful final result/);
+  assert.match(noResult.stdout, /\| case-1 \| error \| error \|/);
 });
