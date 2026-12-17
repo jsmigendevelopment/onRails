@@ -1,13 +1,35 @@
 // #2109: run the same preflight a PM uses before posting a request.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import MarkdownIt from "markdown-it";
-import { put, tmp } from "./helpers.mjs";
+import { execFileSync } from "node:child_process";
+import { copyFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { put, safeEnv, tmp } from "./helpers.mjs";
 import { git } from "./pr-rules-fakes.mjs";
 import { prepare } from "../../.agents/skills/ask/scripts/ask-preflight.mjs";
 import { readIdentityProfile } from "../../.agents/skills/ask/scripts/identity-profile.mjs";
 import { parse } from "../../.agents/skills/ask/scripts/request-id.mjs";
 import { askBook } from "../../.agents/skills/coordinate/scripts/board-asks.mjs";
+
+function markdownRenderer() {
+  const require = createRequire(import.meta.url);
+  let entry;
+  try {
+    entry = require.resolve("markdown-it");
+  } catch (error) {
+    if (error.code !== "MODULE_NOT_FOUND") throw error;
+    // The clean gate runs test files directly. Install the locked renderer outside its checkout.
+    const dir = tmp("onrails-ask-render-");
+    for (const file of ["package.json", "package-lock.json"]) {
+      copyFileSync(new URL(`../${file}`, import.meta.url), join(dir, file));
+    }
+    execFileSync("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--include=dev", "--cache", join(dir, "cache")],
+      { cwd: dir, env: safeEnv(), stdio: ["ignore", "inherit", "inherit"], timeout: 60_000 });
+    return createRequire(join(dir, "package.json"))("markdown-it");
+  }
+  return require(entry);
+}
 
 const draft = {
   need: "judgement", prepared: true, id: "ask-000000001-00000@r3", project: "example",
@@ -51,6 +73,7 @@ test("AC-2109-1: a prepared request carries the exact proposal and round-trips t
 });
 
 test("AC-2109-1: the rendered summary, safe default and visible TOML preserve the proposal", () => {
+  const MarkdownIt = markdownRenderer();
   const markdown = new MarkdownIt("commonmark");
   const decode = (html) => html.replace(/&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);/gi, markdown.utils.unescapeAll);
   for (const repository of ["example/_preview_", "example/app"]) {
