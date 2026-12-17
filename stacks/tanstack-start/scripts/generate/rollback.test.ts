@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 import { expect, it } from 'vitest'
 
-import { generate, MOD, scratch, snapshot, withScratchApps } from './harness.ts'
+import { DRIZZLE_OUT, generate, MOD, scratch, snapshot, withScratchApps } from './harness.ts'
 
 withScratchApps()
 
@@ -37,6 +37,35 @@ fi
   },
 )
 
+it('AC-2330-2: WHEN lint exits zero after SIGTERM THEN generation rolls back and retry works', () => {
+  const dir = scratch(false)
+  const pnpm = join(dir, '../bin/pnpm')
+  const original = readFileSync(pnpm, 'utf8')
+  const before = snapshot(dir)
+  writeFileSync(
+    pnpm,
+    original.replace(
+      'if [ "$2" = drizzle-kit ]; then',
+      `if [ "$2" = eslint ]; then
+  kill -s TERM "$PPID" && echo delivered >> "$PNPM_LOG"
+  exit 0
+fi
+if [ "$2" = drizzle-kit ]; then`,
+    ),
+  )
+  try {
+    const run = generate(dir, 'new-module.ts', [MOD, '--no-route'])
+    expect(run.pnpmCalls).toContain('delivered')
+    expect(run.pnpmCalls).not.toContain('drizzle-kit')
+    expect(run.status).toBe(143)
+    expect(run.stdout).not.toContain('Created or changed')
+    expect(snapshot(dir)).toEqual(before)
+  } finally {
+    writeFileSync(pnpm, original)
+  }
+  expect(generate(dir, 'new-module.ts', [MOD, '--no-route']).status).toBe(0)
+})
+
 it('AC-2330-2: WHEN a module cannot be wired THEN no output is left behind and retry works', () => {
   const dir = scratch(false)
   const helpers = join(dir, 'e2e/helpers.ts')
@@ -65,8 +94,9 @@ it.each(['route', 'no route'])(
       pnpm,
       `#!/bin/sh
 if [ "$2" = drizzle-kit ]; then
-  echo changed > migrations/meta/_journal.json
-  echo partial > migrations/0002_dry_widgets.sql
+  ${DRIZZLE_OUT}
+  echo changed > "$out/meta/_journal.json"
+  echo partial > "$out/0002_dry_widgets.sql"
   exit 1
 fi
 `,
@@ -96,7 +126,8 @@ it.each(['missing', 'empty'])(
       pnpm,
       `#!/bin/sh
 if [ "$2" = drizzle-kit ]; then
-  ${output === 'empty' ? 'echo " " > migrations/0002_dry_widgets.sql' : 'echo "SyntaxError" >&2'}
+  ${DRIZZLE_OUT}
+  ${output === 'empty' ? 'echo " " > "$out/0002_dry_widgets.sql"' : 'echo "SyntaxError" >&2'}
 fi
 exit 0
 `,
@@ -110,6 +141,41 @@ exit 0
       writeFileSync(pnpm, original)
     }
     expect(generate(dir, 'new-module.ts', [MOD]).status).toBe(0)
+  },
+)
+
+it.each([0, 1])(
+  'AC-2330-2: WHEN a concurrent migration is written THEN it survives Drizzle exit %s',
+  (status) => {
+    const dir = scratch(false)
+    mkdirSync(join(dir, 'migrations'))
+    const before = snapshot(dir)
+    const pnpm = join(dir, '../bin/pnpm')
+    const original = readFileSync(pnpm)
+    writeFileSync(
+      pnpm,
+      `#!/bin/sh
+if [ "$2" = drizzle-kit ]; then
+  ${DRIZZLE_OUT}
+  mkdir -p "$out"
+  echo partial > "$out/0002_dry_widgets.sql"
+  sh -c 'echo unrelated > migrations/0002_other_change.sql'
+  exit ${status}
+fi
+`,
+    )
+    try {
+      const run = generate(dir, 'new-module.ts', [MOD, '--no-route'])
+      expect(run.status).toBe(1)
+      expect(run.stderr).toContain(
+        status === 0 ? 'Migrations changed during module generation' : 'drizzle-kit',
+      )
+      expect(readFileSync(join(dir, 'migrations/0002_other_change.sql'), 'utf8')).toBe('unrelated\n')
+      expect(snapshot(dir).filter((row) => !row.includes('0002_other_change.sql'))).toEqual(before)
+    } finally {
+      writeFileSync(pnpm, original)
+    }
+    expect(generate(dir, 'new-module.ts', [MOD, '--no-route']).status).toBe(0)
   },
 )
 

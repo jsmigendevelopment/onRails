@@ -34,8 +34,8 @@ const tokens = {
 const written = writeAll([
   [join(dir, 'server', `${name}.table.ts`), render(template('parts/table.ts.tpl'), tokens)],
 ])
-tidy(written)
-migrate(snake(name))
+await tidy(written)
+await migrate(snake(name))
 report(
   [...written, 'migrations/'],
   [

@@ -21,6 +21,8 @@ import { afterAll, beforeAll } from 'vitest'
 
 const PACK = join(import.meta.dirname, '../..')
 export const MOD = 'dry-widgets'
+export const DRIZZLE_OUT = `out=migrations
+if [ "$6" = --config ]; then out="$(dirname "$7")/migrations"; fi`
 let root = ''
 let counter = 0
 
@@ -68,8 +70,9 @@ export function withScratchApps() {
       `#!/bin/sh
 echo "$@" >> "$PNPM_LOG"
 if [ "$2" = drizzle-kit ]; then
-  mkdir -p migrations
-  echo "CREATE TABLE $5 (id text);" > "migrations/0002_$5.sql"
+  ${DRIZZLE_OUT}
+  mkdir -p "$out"
+  echo "CREATE TABLE $5 (id text);" > "$out/0002_$5.sql"
 fi
 `,
     )

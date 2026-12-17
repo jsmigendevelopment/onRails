@@ -48,18 +48,23 @@ const files = templateTree('module').map(([path, text]): [string, string] => [
 const withRoute = !args.includes('--no-route')
 if (withRoute) files.push(...pageFiles(mod, mod).filter(([path]) => !files.some(([taken]) => taken === path)))
 
-const { beginMigration, finish } = beginModule([...files.map(([path]) => path), COMPOSITION], withRoute)
+const { beginMigration, checkInterrupted, finish } = beginModule(
+  [...files.map(([path]) => path), COMPOSITION],
+  withRoute,
+)
 const written = writeAll(files)
 wireComposition()
 const changed = [...written, COMPOSITION]
 if (withRoute) {
   await refreshRouteTree()
+  await checkInterrupted()
   changed.push(addToE2eRoutes(mod))
 }
-tidy(changed)
+await tidy(changed)
+await checkInterrupted()
 const migration = snake(mod)
-beginMigration()
-migrate(migration)
+await migrate(migration, beginMigration())
+await checkInterrupted()
 finish(migration)
 report(
   [...changed, 'migrations/', ...(withRoute ? ['src/routeTree.gen.ts'] : [])],
