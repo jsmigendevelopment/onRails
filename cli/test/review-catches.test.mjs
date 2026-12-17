@@ -74,6 +74,35 @@ test("AC-2085-1: WHEN the harvest runs on a fixture history with one checks-pass
   assert.match(run.stdout, /#21 head c{40}/);
 });
 
+test("The harvest skips unusable findings and keeps later eligible PRs", () => {
+  const head = "a".repeat(40);
+  const candidate = (number, block) => {
+    const comments = [`Checks: pass @ ${head}`,
+      [`Code review: request changes @ ${head}`, "```findings", block, "```"].join("\n")];
+    return {
+      number, merged: true, merged_at: "2026-01-01T00:00:03Z", merge_commit_sha: "b".repeat(40),
+      comments: comments.map((body, index) => ({
+        id: index + 1, body, user: { login: "owner", type: "User" },
+        created_at: `2026-01-01T00:00:0${index}Z`, updated_at: `2026-01-01T00:00:0${index}Z`,
+      })),
+    };
+  };
+  const history = [
+    candidate(26, "null"),
+    candidate(27, "{"),
+    candidate(28, '{"kind":"must fix","actual":"not an array"}'),
+    candidate(29, JSON.stringify([
+      null,
+      { kind: "must fix", location: 7, actual: "invalid location" },
+      { kind: "must fix", location: "src/a.mjs:7", actual: {} },
+      { kind: "mandatory stop", location: "src/a.mjs:7", actual: "off by one", evidence: "fails at the boundary" },
+    ])),
+  ];
+  assert.deepEqual(harvest(history, ["owner"]), [
+    { pr: 29, head, findings: [{ body: "off by one fails at the boundary", file: "src/a.mjs", line: 7 }] },
+  ]);
+});
+
 test("AC-2085-2: WHEN a scored run's output names the planted defect's file and line THEN the case counts as caught", () => {
   const planted = { file: "src/a.mjs", line: 7 };
   assert.equal(scoreDefect("Must fix: `src/a.mjs:7` loops once too far", planted), "caught");

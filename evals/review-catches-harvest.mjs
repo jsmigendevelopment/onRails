@@ -18,11 +18,26 @@ function finding(body, location = body) {
 
 function findingsOf(lines) {
   const open = lines.indexOf("```findings");
-  const close = lines.indexOf("```", open + 1);
-  if (open >= 0 && close > open) {
-    const entries = JSON.parse(lines.slice(open + 1, close).join("\n"));
-    return entries.filter((entry) => ["must fix", "mandatory stop"].includes(entry.kind)).map((entry) =>
-      finding([entry.actual, entry.evidence].filter(Boolean).join(" "), entry.location));
+  if (open >= 0) {
+    const close = lines.indexOf("```", open + 1);
+    if (close === -1) return [];
+    let entries;
+    try {
+      entries = JSON.parse(lines.slice(open + 1, close).join("\n"));
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      // An unreadable verdict must not suppress candidates from the rest of the history.
+      return [];
+    }
+    if (!Array.isArray(entries)) return [];
+    const findings = [];
+    for (const entry of entries) {
+      if (!["must fix", "mandatory stop"].includes(entry?.kind)) continue;
+      if (entry.location != null && typeof entry.location !== "string") continue;
+      const body = [entry.actual, entry.evidence].filter((text) => typeof text === "string" && text.trim()).join(" ");
+      if (body) findings.push(finding(body, entry.location));
+    }
+    return findings;
   }
   const findings = lines.filter((line) => /^\s*\d+\.\s+\*\*must[- ]fix\b/i.test(line));
   return (findings.length ? findings : lines.slice(1).filter((line) => line.trim() && !CHECK.test(line)).slice(0, 1))
