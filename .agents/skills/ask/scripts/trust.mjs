@@ -294,10 +294,10 @@ const RANK = { hostile: 0, agent: 1, trusted: 2 };
 
 /** The author must be approved, and so must the last editor when the item was edited. Missing metadata is hostile.
  * An edited item is no more trusted than its last editor (#2095): an edit by the shared owner login makes a comment
- * agent output. No editor can speak for the relay App, even an approved human. */
+ * agent output. Relay comments require authoritative edit history and must be unedited. */
 export function itemVerdict(item, trust, edit, live) {
   if (!edit || (live && edit.body !== item.body)) return "hostile";
-  if (edit.edited && isRelayApp(trust.relay, item)) return "hostile";
+  if ((edit.edited || edit.viaRest) && isRelayApp(trust.relay, item)) return "hostile";
   const verdict = classifyGitHubLogin(item.login, trust, item.type, item.body, item.appId, item.inline ? "review" : item.kind, item.userId);
   if (!edit.edited) return verdict;
   const byEditor = classifyGitHubLogin(edit.editor?.login, trust, userType(edit.editor), "", undefined, item.kind);

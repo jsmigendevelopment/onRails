@@ -81,6 +81,8 @@ const INVISIBLE = /(?![\t\r\n])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/u;
 // Image alt text and link titles may be hidden. Permit simple inline links and visible code.
 const HIDDEN = /<|!\[|\]:|\]\((?![ \t]*[^\s<>()"'`\\]+[ \t]*\))/;
 const FENCE = /^((?:[ \t>]|(?:[-+*]|\d{1,9}[.)])[ \t])*)(`{3,}|~{3,})(.*)$/;
+const QUOTE = /^ {0,3}> ?/;
+const FENCE_INDENT = /^ {0,3}$/;
 const FENCE_INFO = /^[ \t]*(?:[A-Za-z0-9_+-]+)?[ \t]*$/;
 
 // Exempt only unambiguous, same-line spans. A shorter run inside a span cannot close it.
@@ -107,13 +109,20 @@ export function hiddenMarkdown(body) {
   if (typeof body !== "string" || INVISIBLE.test(body)) return true;
   let fence = null;
   for (const line of body.split(/\r\n?|\n/)) {
-    const [, prefix, mark, info] = FENCE.exec(line) ?? [];
+    let content = line;
+    let quoteDepth = 0;
+    // A quoted fence ends as soon as the line leaves its containing blockquote.
+    while ((!fence || quoteDepth < fence.quoteDepth) && QUOTE.test(content)) {
+      content = content.replace(QUOTE, "");
+      quoteDepth++;
+    }
+    if (fence && quoteDepth < fence.quoteDepth) fence = null;
+    const [, prefix, mark, info] = FENCE.exec(content) ?? [];
     if (fence) {
-      if (mark && /^ {0,3}$/.test(prefix) && mark[0] === fence[0] && mark.length >= fence.length && /^[ \t]*$/.test(info)) fence = null;
+      if (mark && FENCE_INDENT.test(prefix) && mark[0] === fence.mark[0] && mark.length >= fence.mark.length && /^[ \t]*$/.test(info)) fence = null;
     } else if (mark && (mark[0] !== "`" || !info.includes("`"))) {
       if (!FENCE_INFO.test(info)) return true;
-      // Inside a list or quote, the container can end before the fence closes.
-      if (!prefix) fence = mark;
+      if (!prefix) fence = { mark, quoteDepth };
     } else if (hiddenInline(line)) return true;
   }
   return false;

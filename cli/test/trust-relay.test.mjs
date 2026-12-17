@@ -54,6 +54,43 @@ test("AC-2091-5: live trust rejects relay images and accepts image syntax in vis
   ]);
 });
 
+test("AC-2091-5: quoted fences show code and stop at the quote boundary", unixOnly, () => {
+  const visible = "> ```xml\n> <example />\n> ```";
+  const nested = "> > ~~~xml\n> > <example />\n> > ~~~";
+  const escapedQuote = "> ```xml\n> <example />\n<!-- hidden outside the quote -->";
+  const escapedNestedQuote = "> > ~~~xml\n> > <example />\n> <!-- hidden in the outer quote -->";
+  for (const [body, expected] of [[visible, "trusted"], [nested, "trusted"], [escapedQuote, "agent"], [escapedNestedQuote, "agent"]]) {
+    const item = live({ comments: [{ ...reply, body }] }).items.find((entry) => entry.id === reply.id);
+    assert.equal(item.trust, expected, body);
+  }
+});
+
+test("AC-2091-7: an unedited REST fallback cannot verify a relay reply", unixOnly, () => {
+  const comment = {
+    ...reply,
+    // GitHub encodes the repo ID (4242) and comment ID (301) in this node ID.
+    node_id: "IC_" + Buffer.from("9300ce00001092cf000000000000012d", "hex").toString("base64url"),
+    created_at: "2026-12-05T10:00:00Z", updated_at: "2026-12-05T10:00:00Z",
+  };
+  const control = {
+    ...comment, id: 302, node_id: "IC_" + Buffer.from("9300ce00001092cf000000000000012e", "hex").toString("base64url"),
+    user: { login: "acme-owner", type: "User" },
+  };
+  const result = live({
+    comments: [comment, control], graphError: true,
+    extra: {
+      "api --include graphql --input -": "HTTP/1.1 403 Forbidden\n\n",
+      "api repos/acme/app --jq .id": "4242",
+      "api repos/acme/app/issues/comments/301": JSON.stringify(comment),
+      "api repos/acme/app/issues/comments/302": JSON.stringify(control),
+    },
+  });
+  assert.equal(result.items.find((item) => item.id === control.id).trust, "agent");
+  const item = result.items.find((entry) => entry.id === comment.id);
+  assert.equal(item.trust, "hostile");
+  assert.ok(!("body" in item) && !("relay" in item));
+});
+
 test("AC-2091-6: the live read uses the default branch only for a bot and verifies the App owner", unixOnly, () => {
   const result = live();
   assert.equal(result.items.find((item) => item.id === reply.id).trust, "trusted");
