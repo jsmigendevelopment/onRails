@@ -26,6 +26,8 @@ test("AC-2041-1: WHEN [lanes] merge_clear is unset or off THEN the mode is off; 
   assert.equal(clearMode('[lanes]\nmerge_clear = "off"\n'), "off");
   assert.equal(clearMode('[lanes]\nmerge_clear = "exception"   # on\n'), "exception");
   assert.equal(clearMode('[other]\nmerge_clear = "exception"\n[lanes]\n'), "off", "only the [lanes] table counts");
+  assert.equal(clearMode('\t[ lanes ] # on\r\nmerge_clear = "exception"\r\n'), "exception");
+  assert.equal(clearMode('[lanes]\n  [other]\nmerge_clear = "exception"\n'), "off", "an indented table ends [lanes]");
   assert.throws(() => clearMode('[lanes]\nmerge_clear = "always"\n'), /only "exception" or "off"/);
   assert.throws(() => clearMode("[lanes]\nmerge_clear = exception\n"), /can't read/);
   assert.equal(lanesValue("[lanes]\ncoordination_issue = 1228      # note\n", "coordination_issue"), "1228");
@@ -85,9 +87,14 @@ test("AC-2041-4: WHEN a path is in one of Rule A's groups THEN it is protected; 
     "agent instructions": ["AGENTS.md", "apps/web/CLAUDE.md", ".agents/skills/build/SKILL.md", ".claude/settings.json", ".codex/hooks.json",
       "plugin/skills/idea/SKILL.md", "src/prompts/system.md", "lib/review.prompt.md", "docs/stack.md", "docs/profile.toml"],
     "build pipelines, git hooks or .github": [".github/workflows/ci.yml", ".husky/pre-commit", ".githooks/pre-push", ".gitlab-ci.yml", "lefthook.yml", ".gitattributes"],
-    "dependency manifests or lockfiles": ["package.json", "apps/web/package.json", "pnpm-lock.yaml", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock", "requirements.txt", ".npmrc"],
-    "release or deploy config": ["RELEASING.md", "CHANGELOG.md", "wrangler.jsonc", "Dockerfile", "fly.toml", "scripts/deploy-test.mjs", "deploy/prod.yml", ".releaserc.json"],
-    "security-path code": ["src/auth/session.ts", "src/features/auth/api.ts", "lib/crypto.ts", "src/middleware.ts", "allowed-domains.txt", "SECURITY.md", "src/permissions/check.ts"],
+    "dependency manifests or lockfiles": ["package.json", "apps/web/package.json", "pnpm-lock.yaml", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock", "requirements.txt",
+      ...["npmrc", "yarnrc.yml", "pnpmfile.cjs"].map((name) => "." + name)],
+    "release or deploy config": ["RELEASING.md", "CHANGELOG.md", "wrangler.jsonc", "Dockerfile", "fly.toml", "scripts/deploy-test.mjs", "deploy/prod.yml", ".releaserc.json",
+      "stacks/tanstack-start/." + "env.example"],
+    "security-path code": ["src/auth/session.ts", "src/features/auth/api.ts", "lib/crypto.ts", "src/middleware.ts", "allowed-domains.txt", "SECURITY.md", "src/permissions/check.ts",
+      "stacks/tanstack-start/src/lib/clerk-redirects.ts", "stacks/tanstack-start/src/lib/rate-limit-key.ts", "stacks/tanstack-start/src/lib/site-gate.ts",
+      "stacks/tanstack-start/src/server/request-guards.ts", "stacks/tanstack-start/src/lib/request-limits.ts", "stacks/tanstack-start/src/server/turnstile.ts",
+      "stacks/tanstack-start/scripts/cloudflare/password.ts"],
   };
   for (const [group, paths] of Object.entries(cases)) {
     for (const path of paths) assert.ok(protectedGroups(path).includes(group), `${path} is ${group}: got ${protectedGroups(path)}`);
@@ -144,6 +151,12 @@ test("AC-2041-3: WHEN decideClear reads a normal-lane PR that passed at the head
   await assert.rejects(decide(broken), /Not Found/, "a read that fails throws, so merge.mjs refuses");
   assert.equal(issueOf("fix/12-x"), "12");
   assert.equal(issueOf("chore/12-x"), null);
+});
+
+test("AC-2041-4: WHEN an otherwise eligible PR changes the TanStack trusted origins THEN it needs a clear", async () => {
+  const filename = "stacks/tanstack-start/src/lib/authorized-parties.ts";
+  const { answer } = await decide(reads({ "repos/acme/app/pulls/40/files?per_page=100": [{ filename }] }));
+  assert.deepEqual(answer, { problems: ["paths: " + filename + " (security-path code)"] });
 });
 
 test("AC-2041-7: WHEN coordinate and automation are read THEN both rules, the lines and the opt-in keys are there, in every copy", () => {
@@ -219,4 +232,13 @@ test("AC-2041-2/3: WHEN merge.mjs runs with merge_clear on THEN a protected path
   const bad = mergeRun(withQuery(restAnswers()), '[lanes]\nmerge_clear = "sometimes"\n');
   assert.equal(bad.status, 1, bad.out);
   assert.deepEqual(bad.calls, [], "a value it can't read refuses before any call");
+});
+
+test("AC-2041-1: WHEN the lanes table is indented THEN merge.mjs still requires a clear for protected paths", unixOnly, () => {
+  const profile = '  [lanes]\nmerge_clear = "exception"\nmax_open_prs = 8\n';
+  const answers = restAnswers({ "repos/acme/app/pulls/40/files": [{ filename: "AGENTS.md" }] });
+  const r = mergeRun(withQuery(answers), profile);
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /needs the organizer's clear at this head/);
+  assert.ok(!r.calls.some((call) => call.includes("/merge")), "no merge call");
 });

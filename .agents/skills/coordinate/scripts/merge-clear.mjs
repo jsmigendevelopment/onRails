@@ -31,12 +31,14 @@ export const PROTECTED = [
   // Build pipelines, git hooks and everything under .github/, and the config a hook or a pipeline reads.
   ["build pipelines, git hooks or .github", /^\.github\/|(?:^|\/)(?:\.githooks|\.husky)\/|(?:^|\/)(?:\.gitlab-ci\.ya?ml|\.circleci\/|azure-pipelines\.ya?ml|Jenkinsfile|\.pre-commit-config\.ya?ml|lefthook\.ya?ml|\.gitattributes|\.gitmodules)/i],
   // Dependency manifests and lockfiles.
-  ["dependency manifests or lockfiles", /(?:^|\/)(?:package\.json5?|package\.ya?ml|\.npmrc|\.yarnrc(?:\.ya?ml)?|pnpm-workspace\.ya?ml|\.pnpmfile\.c?js|go\.mod|go\.work|Cargo\.toml|pyproject\.toml|requirements[^/]*\.txt|Pipfile|setup\.py|setup\.cfg|Gemfile|composer\.json|Podfile|pubspec\.yaml|build\.gradle(?:\.kts)?|pom\.xml|mix\.exs|deno\.jsonc?)$/i],
+  ["dependency manifests or lockfiles", /(?:^|\/)(?:package\.(?:json5?|ya?ml)|pnpm-workspace\.ya?ml|go\.mod|go\.work|Cargo\.toml|pyproject\.toml|requirements[^/]*\.txt|Pipfile|setup\.py|setup\.cfg|Gemfile|composer\.json|Podfile|pubspec\.yaml|build\.gradle(?:\.kts)?|pom\.xml|mix\.exs|deno\.jsonc?)$/i],
+  ["dependency manifests or lockfiles", /(?:^|\/)\.(?:npmrc|yarnrc(?:\.ya?ml)?|pnpmfile\.c?js)$/i],
   ["dependency manifests or lockfiles", LOCKFILES],
   // Release and deploy config.
-  ["release or deploy config", /(?:^|\/)(?:RELEASING\.md|CHANGELOG\.md|\.releaserc[^/]*|release\.config\.[^/]+|release-please[^/]*|\.changeset\/|wrangler\.(?:toml|jsonc?)|Dockerfile[^/]*|docker-compose[^/]*|compose\.ya?ml|fly\.toml|vercel\.json|netlify\.toml|app\.ya?ml|Procfile|\.env\.example|[^/]*deploy[^/]*|cloudbuild\.ya?ml|terraform\/|[^/]*\.tf)$|(?:^|\/)(?:deploy|release|infra)\//i],
+  ["release or deploy config", /(?:^|\/)(?:RELEASING\.md|CHANGELOG\.md|release\.config\.[^/]+|release-please[^/]*|wrangler\.(?:toml|jsonc?)|Dockerfile[^/]*|docker-compose[^/]*|compose\.ya?ml|fly\.toml|vercel\.json|netlify\.toml|app\.ya?ml|Procfile|[^/]*deploy[^/]*|cloudbuild\.ya?ml|terraform\/|[^/]*\.tf)$|(?:^|\/)(?:deploy|release|infra)\//i],
+  ["release or deploy config", /(?:^|\/)\.(?:releaserc[^/]*|changeset\/|env\.example)$/i],
   // Security-path code: sign-in, access, secrets, crypto and the outbound allow lists.
-  ["security-path code", /(?:^|\/)(?:auth|authn|authz|security|secrets?|crypto|permissions?|access|session|sessions|middleware|csrf|cors|oauth|sso)(?:\/|\.[^/]*$|[-_][^/]*(?:\/|$))|(?:^|\/)(?:SECURITY\.md|allowed-domains\.txt|trust[^/]*\.(?:mjs|js|ts|json))$/i],
+  ["security-path code", /(?:^|\/)(?:auth|authn|authz|authorized-parties|clerk|security|secrets?|crypto|permissions?|access|sessions?|middleware|csrf|cors|oauth|sso|request-guards|request-limits|rate-limit|site-gate|turnstile|password)(?:\/|\.[^/]*$|[-_][^/]*(?:\/|$))|(?:^|\/)(?:SECURITY\.md|allowed-domains\.txt|trust[^/]*\.(?:mjs|js|ts|json))$/i],
   // The project's own automation level and risk dial.
   ["agent instructions", /^docs\/(?:stack\.md|profile\.toml)$/i],
 ];
@@ -46,7 +48,7 @@ export const protectedGroups = (path) => [...new Set(PROTECTED.filter(([, re]) =
 
 /** `[lanes] <key>` from profile text: the raw value (quotes off), undefined when unset. Throws on a form it can't read. */
 export function lanesValue(text, key) {
-  const lanes = String(text ?? "").split(/^\[lanes\][ \t]*(?:#.*)?$/m)[1]?.split(/^\[/m)[0] ?? "";
+  const lanes = String(text ?? "").split(/^[ \t]*\[[ \t]*lanes[ \t]*\][ \t]*(?:#.*)?$/m)[1]?.split(/^[ \t]*\[/m)[0] ?? "";
   const line = lanes.split(/\r?\n/).find((l) => new RegExp(`^\\s*${key}\\s*=`).test(l));
   if (line === undefined) return undefined;
   const value = new RegExp(`^\\s*${key}\\s*=\\s*(?:"([^"]*)"|([0-9]+)|(true|false))\\s*(?:#.*)?$`).exec(line);

@@ -62,6 +62,13 @@ test("AC-2041-5: WHEN max_open_prs is set THEN parked claims don't count, but st
   assert.equal(bad.status, 2, bad.stderr);
 });
 
+test("AC-2041-5: WHEN the lanes table is indented THEN overlap.mjs still refuses at eight open PRs", unixOnly, () => {
+  const profile = '  [lanes]\nmerge_clear = "exception"\nmax_open_prs = 8\n';
+  const r = overlap(["--in-flight", "", "--parked", "5"], { profile, open: 8 });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /8 open pull requests, at the ceiling of 8/);
+});
+
 test("AC-2041-6: WHEN max_open_prs is unset THEN overlap.mjs counts nothing, and --parked only adds the clash check", unixOnly, () => {
   const many = overlap(["--in-flight", "5,6,8,9"], { open: 20 });
   assert.equal(many.status, 0, many.stderr);
