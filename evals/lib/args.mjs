@@ -25,7 +25,7 @@ Runs each scenario twice, with the onRails kit installed and without, and compar
   --timeout <sec>        wall-clock limit per run (default: ${DEFAULTS.timeoutSec})
   --max-budget-usd <n>   Claude Code's spending stop per run (default: ${DEFAULTS.maxBudgetUsd})
   --repeat <n>           runs per arm per scenario, 1 to ${MAX_REPEAT} (default: ${DEFAULTS.repeat})
-  --max-runs <n>         refuse to start above this many runs, scenarios x 2 x repeat (default: ${DEFAULTS.maxRuns}, never above ${HARD_CAP})
+  --max-runs <n>         cap Claude sessions across both arms and all repeats (default: ${DEFAULTS.maxRuns}, never above ${HARD_CAP})
   --dry-run              print what would run; run nothing, write nothing
   --summary <file>       also append the markdown summary to this file
   --results-dir <dir>    where results go (default: evals/results)

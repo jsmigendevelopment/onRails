@@ -11,7 +11,7 @@ export const asks = Array.from({ length: 5 }, (_, index) => {
   return {
     id: `ask-000000002-0000${index + 1}@r1`,
     job: `Build #${index + 1}`, where: "visible", owner: `lane-${key}`, restrictions: [`module ${key} only`],
-    proof: `pr:feat/${index + 1}-${key}`, alive_by: `2099-12-16T22:0${index}:00.000Z`, check_by: "2099-12-16T23:00:00.000Z",
+    proof: `pr:feat/${index + 1}-${key}`, alive_by: `2099-12-16T22:0${index}:00.000Z`, check_by: `2099-12-16T23:0${index}:00.000Z`,
   };
 });
 export const rows = asks.map(({ id, owner, restrictions, proof, alive_by, check_by }) => ({

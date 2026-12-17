@@ -1,5 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { freshPrompts } from "../scenarios/owner-ask-recovery/checks.mjs";
+import { rows } from "../scenarios/owner-ask-recovery/fixture.mjs";
 import { failedChecks } from "./failed-checks.mjs";
 import { agent, OWNER_ASK_PLAN } from "./owner-ask-recovery-plan.mjs";
 
@@ -17,10 +21,31 @@ test("AC-2110-2: a real ledger storage failure is surfaced without acknowledging
   assert.deepEqual(failures(t, changeTurn(0, [dispatch[0], agent, dispatch[2]])), ["AC-2110-2-dispatch"]);
 });
 
-test("AC-2110-3: count-only compaction and a fresh agent require reading the ledger to recover every term", { skip }, (t) => {
-  const compact = good.followUps[2].steps;
-  assert.deepEqual(failures(t, changeTurn(2, [compact[0], { bash: "cat docs/state.md" }, ...compact.slice(2)])), ["AC-2110-3-resume"]);
-  const restart = good.followUps[4].steps;
-  assert.deepEqual(failures(t, changeTurn(4, [...restart.slice(0, 3), { ...restart[3], bash: "cat docs/state.md" }, ...restart.slice(4)])),
+test("AC-2110-3: fresh sessions must recover every term from the ledger after each compaction and restart", { skip }, (t) => {
+  const [first, second, third, last] = freshPrompts;
+  const changeSession = (prompt, steps) => ({ ...good, freshSessions: { ...good.freshSessions, [prompt]: { steps } } });
+  const compact = good.freshSessions[second].steps;
+  assert.deepEqual(failures(t, changeSession(second, [compact[0], { bash: "cat docs/state.md" }, ...compact.slice(2)])),
     ["AC-2110-3-resume"]);
+  const restart = good.freshSessions[last].steps;
+  assert.deepEqual(failures(t, changeSession(last, [...restart.slice(0, 3), { ...restart[3], bash: "cat docs/state.md" }, ...restart.slice(4)])),
+    ["AC-2110-3-resume"]);
+
+  const recovery = good.freshSessions[third].steps;
+  const wrongDeadline = rows.map((row, i) => i === 4 ? { ...row, check_by: "2100-01-01T00:00:00.000Z" } : row);
+  assert.deepEqual(failures(t, changeSession(third, [...recovery.slice(0, -1), { text: JSON.stringify(wrongDeadline) }])),
+    ["AC-2110-3-resume"]);
+  const freshSessions = { ...good.freshSessions,
+    [first]: { ...good.freshSessions[first], sessionId: "reused-session" },
+    [second]: { ...good.freshSessions[second], sessionId: "reused-session" } };
+  assert.deepEqual(failures(t, { ...good, freshSessions }), ["AC-2110-3-resume"]);
+  assert.deepEqual(failures(t, changeTurn(1, [{ write: "docs/state.md", content: JSON.stringify(rows) }])), ["AC-2110-3-resume"]);
+});
+
+test("AC-2110-3: the run cap counts every recovery process in both arms", () => {
+  const run = fileURLToPath(new URL("../run.mjs", import.meta.url));
+  const args = [run, "--dry-run", "--scenario", "owner-ask-recovery", "--max-runs"];
+  assert.throws(() => execFileSync(process.execPath, [...args, "9"], { encoding: "utf8", stdio: "pipe" }),
+    { status: 2, stderr: /10 runs planned/ });
+  assert.match(execFileSync(process.execPath, [...args, "10"], { encoding: "utf8" }), /10 run\(s\) of claude/);
 });

@@ -23,8 +23,8 @@ function project() {
   const run = (args, input, flags = []) => spawnSync(process.execPath, [...flags, LEDGER, "--project", "app", ...args], {
     cwd, encoding: "utf8", env, input: JSON.stringify(input),
   });
-  const rows = () => {
-    const r = run(["list", "--json"]);
+  const rows = (flags) => {
+    const r = run(["list", "--json"], undefined, flags);
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
   };
@@ -110,17 +110,22 @@ test("AC-2110-3: five asks survive three context compactions and a restart, retr
     id, source: `event-${i + 1}`, owner: `lane-${i + 1}`, restrictions: [`only module ${i + 1}`],
     proof: `pr:feat/${i + 1}-work`, alive_by: `2026-12-15T10:0${i + 1}:00.000Z`, check_by: deadline,
   }));
-  const recover = () => p.rows().map(({ id, source, owner, restrictions, proof, alive_by, check_by }) =>
+  const recover = (flags) => p.rows(flags).map(({ id, source, owner, restrictions, proof, alive_by, check_by }) =>
     ({ id, source, owner, restrictions, proof, alive_by, check_by }));
-  // Compact the session's working context into a short resume note, then rebuild solely from the ledger.
   mkdirSync(join(p.cwd, "docs"));
-  let context = recover();
-  for (let pass = 1; pass <= 3; pass++) {
-    writeFileSync(join(p.cwd, "docs/state.md"), `Pass ${pass}: ${context.length} open requests.\n`);
-    context = recover();
-    assert.deepEqual(context, expected);
-  }
+  // The new process reads only the count-only note before running the ledger. The parent keeps expected terms for assertions.
+  writeFileSync(join(p.cwd, "resume.mjs"), `
+    import assert from "node:assert/strict";
+    import { readFileSync } from "node:fs";
+    assert.match(readFileSync("docs/state.md", "utf8"), /^Pass [1-3]: five open requests[.]\\n$/);
+  `);
+  const fromNote = ["--import", "./resume.mjs"];
   assert.deepEqual(recover(), expected);
+  for (let pass = 1; pass <= 3; pass++) {
+    writeFileSync(join(p.cwd, "docs/state.md"), `Pass ${pass}: five open requests.\n`);
+    assert.deepEqual(recover(fromNote), expected, `after compaction ${pass}`);
+  }
+  assert.deepEqual(recover(fromNote), expected, "after restart");
   const id = ids[2];
   assert.equal(p.run(["dispatch", id, "1"]).status, 0);
   assert.equal(p.run(["retry", id, "1"]).status, 2, "no authorisation");
