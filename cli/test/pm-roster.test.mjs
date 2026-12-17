@@ -182,6 +182,24 @@ test("AC-2108-3: Git's configured worktree is checked and an unverifiable worktr
   assertPrivate(cwd, [entry]);
 });
 
+test("AC-2108-3: placement checks the installed checkout's configured root from another repository", () => {
+  const cwd = checkout(), installed = checkout(), home = tmp(), outside = tmp(), entry = row(1);
+  const { pm, account, channel } = entry;
+  const file = join(installed, path);
+  save(home, [entry]);
+  save(outside, [entry]);
+  const env = safeEnv({ HOME: home, USERPROFILE: home });
+  execFileSync("git", ["config", "--local", "core.worktree", home], { cwd: installed, env });
+
+  refused(place(home, cwd, [{ pm }], file), [entry], /outside every Git repository/i);
+  assert.deepEqual(winners(place(outside, cwd, [{ pm }], file)), [{ pm, account, channel }]);
+
+  execFileSync("git", ["config", "--local", "core.worktree", join(home, "missing")], { cwd: installed, env });
+  refused(place(outside, cwd, [{ pm }], file), [entry], /outside every Git repository/i);
+  assertPrivate(cwd, [entry]);
+  assertPrivate(installed, [entry]);
+});
+
 test("AC-2108-3: the home file cannot be a hard link to a file in a checkout", () => {
   const home = tmp(), cwd = checkout(), entry = row(1);
   save(home, [entry]);

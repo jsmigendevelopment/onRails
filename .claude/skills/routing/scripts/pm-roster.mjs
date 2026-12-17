@@ -4,6 +4,7 @@ import { spawnSync as probeGit } from "node:child_process";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 class PlacementError extends Error {}
 
@@ -53,24 +54,69 @@ function inRepository(dir) {
   }
 }
 
-// Ask Git from the caller's directory so relative Git paths keep their meaning.
-// Only Git's ordinary "no repository found" result permits placement without an active worktree.
-/** @param {string} dir */
-function inActiveWorktree(dir) {
-  const git = probeGit("git", ["rev-parse", "--show-toplevel"], {
-    stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", timeout: 5000,
-    env: { ...process.env, LC_ALL: "C", GIT_DISCOVERY_ACROSS_FILESYSTEM: "1" },
-  });
-  if (git.error || git.signal) return true;
-  if (git.status !== 0) {
-    const absent = git.status === 128 && git.stdout === "" &&
-      git.stderr.replace(/\r?\n$/, "") === "fatal: not a git repository (or any of the parent directories): .git";
-    return !absent || inRepository(process.cwd());
-  }
-  const top = git.stdout.replace(/\n$/, "");
-  if (!isAbsolute(top)) return true;
-  const path = relative(realpathSync(top), dir);
+/** @param {string} root @param {string} dir */
+function contains(root, dir) {
+  if (!isAbsolute(root)) return true;
+  const path = relative(realpathSync(root), dir);
   return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+}
+
+/**
+ * Check Git's effective root and every worktree registered with this repository.
+ * @param {string} dir
+ * @param {string} cwd
+ * @param {NodeJS.ProcessEnv} env
+ * @param {Set<string>} checked
+ */
+function inConfiguredWorktree(dir, cwd, env, checked) {
+  /** @param {string[]} args */
+  const git = (args) => probeGit("git", args, {
+    cwd, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", timeout: 5000,
+    env: { ...env, LC_ALL: "C", GIT_DISCOVERY_ACROSS_FILESYSTEM: "1" },
+  });
+  const metadata = git(["rev-parse", "--absolute-git-dir"]);
+  if (metadata.error || metadata.signal) return true;
+  if (metadata.status !== 0) {
+    const absent = metadata.status === 128 && metadata.stdout === "" &&
+      metadata.stderr.replace(/\r?\n$/, "") === "fatal: not a git repository (or any of the parent directories): .git";
+    return !absent || inRepository(cwd);
+  }
+  const gitDir = metadata.stdout.replace(/\r?\n$/, "");
+  if (metadata.stderr || !isAbsolute(gitDir)) return true;
+  const key = realpathSync(gitDir);
+  if (checked.has(key)) return false;
+
+  const top = git(["rev-parse", "--show-toplevel"]);
+  if (top.error || top.status !== 0 || top.stderr || contains(top.stdout.replace(/\r?\n$/, ""), dir)) return true;
+  const listed = git(["worktree", "list", "--porcelain", "-z"]);
+  if (listed.error || listed.status !== 0 || listed.stderr) return true;
+  const worktrees = listed.stdout.split("\0\0");
+  if (worktrees.pop() !== "" || worktrees.length === 0) return true;
+  for (const worktree of worktrees) {
+    const [root] = worktree.split("\0", 1);
+    if (!root.startsWith("worktree ") || contains(root.slice("worktree ".length), dir)) return true;
+  }
+  checked.add(key);
+  return false;
+}
+
+/** @param {string} dir */
+function inAnyWorktree(dir) {
+  /** @type {Set<string>} */
+  const checked = new Set();
+  const cwd = process.cwd();
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith("GIT_")));
+  try {
+    // Resolve relative overrides from the caller. Also check the physical caller and script
+    // checkouts, so overrides from one repository cannot hide a different repository.
+    const scriptDir = dirname(realpathSync(fileURLToPath(import.meta.url)));
+    return inConfiguredWorktree(dir, cwd, process.env, checked) ||
+      inConfiguredWorktree(dir, cwd, env, checked) ||
+      inConfiguredWorktree(dir, scriptDir, env, checked) ||
+      checked.size === 0;
+  } catch {
+    return true;
+  }
 }
 
 function rosterBytes() {
@@ -78,7 +124,7 @@ function rosterBytes() {
   const home = homedir();
   if (!isAbsolute(home)) throw location;
   const dir = join(realpathSync(home), ".onrails");
-  if (!lstatSync(dir).isDirectory() || inRepository(dir) || inActiveWorktree(dir)) throw location;
+  if (!lstatSync(dir).isDirectory() || inRepository(dir) || inAnyWorktree(dir)) throw location;
   const path = join(dir, "pm-roster.json");
   const file = lstatSync(path);
   if (!file.isFile() || file.nlink !== 1) throw location;
