@@ -78,6 +78,10 @@ function literalString(r, multi) {
   return value;
 }
 
+// Keys that reach an object's prototype (#2306): the walks below would write through them to Object.prototype.
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+// Every key path (header, dotted key, inline table) comes through here, so this is where an unsafe part is refused.
 function key(r) {
   const parts = [];
   for (;;) {
@@ -90,6 +94,7 @@ function key(r) {
       if (start === r.pos) r.fail("expected a key");
       parts.push(r.text.slice(start, r.pos));
     }
+    if (UNSAFE_KEYS.has(parts.at(-1))) r.fail(`"${parts.at(-1)}" is not allowed as a key`);
     r.skip();
     if (r.ch !== ".") return parts;
     r.pos++;
