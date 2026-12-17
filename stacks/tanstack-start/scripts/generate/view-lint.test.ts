@@ -55,6 +55,25 @@ it.each([
       useQuery({ ...narrow, ...overrides })`,
   },
   {
+    messageId: 'select',
+    code: `import { queryOptions } from '@tanstack/react-query'
+      const overrides = queryOptions({
+        queryKey: ['notes'],
+        get select() { return (row: { title: string }) => row },
+      })
+      useQuery({ ...overrides })`,
+  },
+  {
+    messageId: 'select',
+    code: `import { queryOptions } from '@tanstack/react-query'
+      const overrides = queryOptions({
+        queryKey: ['notes'],
+        select: (row: { title: string }) => ({ title: row.title }),
+      })
+      overrides.select = row => row
+      useQuery({ ...overrides })`,
+  },
+  {
     messageId: 'fetch',
     code: `import { queryOptions as options } from '@tanstack/react-query'
       const overrides = options({ queryKey: ['notes'], refetchOnMount: 'always' })
@@ -84,6 +103,10 @@ it.each([
   `import * as Q from '@tanstack/react-query'
     const overrides = Q.queryOptions({ refetchOnMount: 'always', select: row => row })
     Q.useQuery({ ...overrides, refetchOnMount: false, select: row => row.title })`,
+  `import { queryOptions } from '@tanstack/react-query'
+    const overrides = queryOptions({ queryKey: ['notes'], select: row => row.title })
+    overrides.select = row => row
+    useQuery({ ...overrides, select: row => row.title })`,
   'useQuery({ ...opts, refetchOnMount: false, refetchInterval: 0, select: row => row.title })',
   'const polling = { refetchInterval: 1000 }; useQuery({ ...opts, ...polling, refetchInterval: false, select: row => row.title })',
   'useQuery({ ...opts, select: row => ({ ...row.summary, title: row.title }) })',

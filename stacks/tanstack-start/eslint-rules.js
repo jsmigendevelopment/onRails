@@ -89,18 +89,36 @@ const automaticReadOptions = [
 ]
 const propertyName = (key) => key?.name ?? key?.value
 
+function writesSelector(reference) {
+  if (reference.isWrite()) return !reference.init
+  const member = reference.identifier.parent
+  if (member.type !== 'MemberExpression' || member.object !== reference.identifier) return false
+  const dynamic = member.computed && member.property.type !== 'Literal'
+  if (!dynamic && propertyName(member.property) !== 'select') return false
+  const parent = member.parent
+  return (
+    (parent.type === 'AssignmentExpression' && parent.left === member) ||
+    parent.type === 'UpdateExpression' ||
+    (parent.type === 'UnaryExpression' && parent.operator === 'delete')
+  )
+}
+
 // Resolve local options and named selectors, including shorthand { select }.
-function resolveLocal(source, node) {
+function resolveLocal(source, node, checkSelectorWrites = false) {
   if (node?.type !== 'Identifier') return node
   for (let scope = source.getScope(node); scope; scope = scope.upper) {
-    const def = scope.set.get(node.name)?.defs[0]
-    if (def) return def.node.init ?? def.node
+    const variable = scope.set.get(node.name)
+    const def = variable?.defs[0]
+    if (!def) continue
+    // The initializer is insufficient once a write can replace the selector.
+    if (checkSelectorWrites && variable.references.some(writesSelector)) return null
+    return def.node.init ?? def.node
   }
   return node
 }
 
-function resolveOptions(source, node) {
-  const options = resolveLocal(source, node)
+function resolveOptions(source, node, name) {
+  const options = resolveLocal(source, node, name === 'select')
   if (options?.type !== 'CallExpression') return options
 
   const { callee } = options
@@ -114,22 +132,25 @@ function resolveOptions(source, node) {
     return options
 
   // TanStack's options helpers return their argument unchanged.
-  const name = propertyName(member ? callee.property : specifier.imported)
-  if (name === 'queryOptions' || name === 'infiniteQueryOptions') {
-    return resolveLocal(source, options.arguments[0])
+  const helper = propertyName(member ? callee.property : specifier.imported)
+  if (helper === 'queryOptions' || helper === 'infiniteQueryOptions') {
+    return resolveLocal(source, options.arguments[0], name === 'select')
   }
   return options
 }
 
 // An opaque spread may replace an earlier selection. Known fetch options still count.
 function option(source, node, name, visited = new Set()) {
-  const object = resolveOptions(source, node)
+  const object = resolveOptions(source, node, name)
   if (object?.type !== 'ObjectExpression' || visited.has(object)) {
     return name === 'select' || name === 'queries' ? null : undefined
   }
   const ancestors = new Set(visited).add(object)
   for (const entry of object.properties.toReversed()) {
-    if (propertyName(entry.key) === name) return entry.value
+    if (propertyName(entry.key) === name) {
+      // An accessor's function is not the value it provides to TanStack Query.
+      return name === 'select' && entry.kind !== 'init' ? null : entry.value
+    }
     if (entry.type === 'SpreadElement') {
       const value = option(source, entry.argument, name, ancestors)
       if (value !== undefined) return value
@@ -194,19 +215,20 @@ const viewQuery = {
         const report = (messageId) => context.report({ node, messageId })
         if (startsRead.test(name) || server.has(callee.name ?? callee.object?.name)) return report('fetch')
         if (!readHooks.test(name)) return
-        const options = resolveLocal(source, node.arguments[0])
+        const options = node.arguments[0]
         const queries = name.endsWith('Queries')
-          ? resolveLocal(source, option(source, options, 'queries'))?.elements
+          ? resolveLocal(source, option(source, resolveLocal(source, options), 'queries'))?.elements
           : [options]
         if (!queries) return report('select')
         for (const entry of queries) {
-          const query = resolveLocal(source, entry)
+          const query = resolveLocal(source, resolveLocal(source, entry))
           if (
             option(source, query, 'queryFn') ||
             automaticReadOptions.some((optionName) => enablesAutomaticRead(source, query, optionName))
           )
             return report('fetch')
-          if (!hasSelector(source, query)) return report('select')
+          const selectorOptions = resolveLocal(source, entry, true)
+          if (!hasSelector(source, resolveLocal(source, selectorOptions, true))) return report('select')
         }
       },
     }
