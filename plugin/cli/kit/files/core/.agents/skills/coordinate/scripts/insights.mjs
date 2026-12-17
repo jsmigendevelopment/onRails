@@ -6,6 +6,7 @@
 //                                                  nothing (a reviewer): put it at the end of the verdict comment.
 //                                                  A job's line is followed by its run line (#129): job, model,
 //                                                  effort, time from started= and the commit, for people to read.
+// usage.<key>=... and the profile's [usage] table add a job or check record's usage object (#2079): insights-sample.mjs.
 // model and effort are what the caller passes from its own session, else "unknown". ONRAILS_NOW sets the clock (tests).
 // `[insights] model = "unknown"` in docs/profile.toml (#1935): model is "unknown" whatever is passed, with model_from
 // profile-forbids-model-names, so no model name reaches a commit or a comment.
@@ -49,6 +50,7 @@ import { fileURLToPath } from "node:url";
 import { gh, pages } from "./agent-files.mjs";
 import { carry, heldRecords, kindsAt, save } from "./insights-carry.mjs";
 import { LAND_USAGE, canonical, checkoutAt, land, ownAccount, parseLand, recordProblem } from "./insights-land.mjs";
+import { usageFor, usagePairs } from "./insights-sample.mjs";
 import { ASK_FILE, KINDS, LINE_START, MODEL_FROM_PROFILE, VERSION, checkoutRootAbove, coerce, dayFolder, fileName, forbidsModelNamesAt, parseLine, runLine, toLine, validate, writeProblems } from "./insights-record.mjs";
 
 const USAGE = "usage: insights.mjs write|line <kind> key=value ... | harvest --pr <n> --repo <owner>/<name> | land [--now] [--repo <owner>/<name>] | land --verify <pr> [--repo <owner>/<name>] | has-records --pr <n> --sha <sha> | has-records --issue <n> --sha <sha> | carry --pr <n> --from <sha> --to <sha>";
@@ -95,7 +97,9 @@ function build(kind, pairs, noModel) {
   if (Number.isNaN(at.getTime())) fail(2, "at: ONRAILS_NOW isn't a time");
   const record = { v: VERSION, kind, at: at.toISOString(), issue: null, pr: null, sha: null, job: null, tool: null, model: "unknown", effort: "unknown" };
   const passed = new Set();
-  for (const pair of pairs) {
+  let usage;
+  try { usage = usagePairs(pairs); } catch (e) { fail(2, e.message); }
+  for (const pair of usage.rest) {
     const eq = pair.indexOf("=");
     if (eq < 1) fail(2, `"${pair}" isn't key=value`);
     const name = pair.slice(0, eq);
@@ -104,6 +108,13 @@ function build(kind, pairs, noModel) {
     passed.add(name);
   }
   if (noModel) Object.assign(record, { model: "unknown", model_from: MODEL_FROM_PROFILE });
+  // A run's usage object (#2079): measurement only, so validate checks its alias like any other field.
+  try {
+    const used = usageFor(record, usage.given, gitRoot(null));
+    if (used) record.usage = used;
+  } catch (e) {
+    fail(2, e.message);
+  }
   if (kind === "ask" && passed.has("answered")) answer(record, passed);
   // writeProblems is for a new record only (#749): harvest, land and the merge step keep validate's older, wider rule.
   const errors = [...validate(record), ...writeProblems(record)];

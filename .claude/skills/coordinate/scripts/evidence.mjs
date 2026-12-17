@@ -9,6 +9,9 @@
 //     Reads the `Checks:` list of the pull request body (one command per `-` line, ended by a blank line). Each claim
 //     needs a record with exit code 0 at a commit on the branch, with only evidence files changed since, and each
 //     declared artifact must hash the same at the head. Reads git objects only: nothing is checked out or run.
+//     A body with no `Checks:` list passes only a records-only head (#2045): every commit it has that
+//     refs/remotes/origin/main lacks adds only valid insights records, or is a clean catch-up merge of main
+//     (evidence-records-only.mjs). Else it fails, as before.
 //     Exit 0: verified. 1: a claim with no record, a failing record, a bad hash, code changed after the record, or a
 //     record line that can't be read: each is named. 2: a usage or API error.
 //   evidence.mjs mismatch --gate <record file> --sha <head> [--dir <git dir>]
@@ -23,6 +26,8 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gh } from "./agent-files.mjs";
 import { claims } from "./evidence-claims.mjs";
+import { cappedBlobs, eachChange, entries, forget, history, known, literal, onBranch, once, recordFiles, treeEntry } from "./evidence-reads.mjs";
+import { INSIGHTS, recordsOnly } from "./evidence-records-only.mjs";
 import { merge } from "./insights-carry.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
 import { git } from "./pr-size-trust.mjs";
@@ -32,9 +37,6 @@ const SHA = /^[0-9a-f]{40}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 // The only files that may change between a record's commit and the head: no code can hide under docs/evidence/.
 const EVIDENCE = /^docs\/evidence\/(\d+)\/([0-9a-f]{40})\.jsonl$/;
-// An insights record's whole path, <day>/<hhmm>-<kind>-<n>-<id>.json (kinds may hold a hyphen: fix-round). Linear: a
-// `-` is followed by a letter in the kind group and by a digit after it, so no part can match two ways (#1638).
-export const INSIGHTS = /^docs\/insights\/\d{4}-\d{2}-\d{2}\/\d{4}-[a-z]+(?:-[a-z]+)*-\d+-[0-9a-f]{6}\.json$/;
 const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 const HAS_CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const UNSAFE_ENV = /TOKEN|SECRET|PASSWORD|API_KEY|^GIT_|^GH_|^GITHUB_/i;
@@ -126,49 +128,59 @@ function run(argv) {
 
 // The `Checks:` reader lives in evidence-claims.mjs (#1990); callers and tests still import claims() from here.
 export { claims };
+// The insights record pattern lives in evidence-records-only.mjs (#2045); tests still read it from here.
+export { INSIGHTS };
 
 const gitEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !UNSAFE_ENV.test(k)));
-const ancestors = new Map();
-const onBranch = (dir, sha, head) => {
-  const key = `${dir}\0${sha}\0${head}`;
-  if (!ancestors.has(key)) {
-    try {
-      git(["merge-base", "--is-ancestor", sha, head], { cwd: dir });
-      ancestors.set(key, true);
-    } catch {
-      ancestors.set(key, false);
-    }
-  }
-  return ancestors.get(key);
-};
-/** True for a finish record a builder adds after its evidence (#1638): a path the record's commit lacks, with a record's
- * exact name, a plain 100644 file at the head, at most CAP bytes (sized before it is read) and a valid record. A
- * modified or deleted record, a link, a submodule, an executable or any other name stays a change. */
-function addedRecord(dir, sha, { status, mode, oid, path }) {
-  if (!INSIGHTS.test(path) || status !== "A" || mode !== "100644" || entryAt(dir, sha, path) !== null) return false;
+/** The size and content checks of addedRecord() for one blob, each read by its own git process. */
+function validRecordBlob(dir, { oid, path }) {
   if (Number(git(["cat-file", "-s", oid], { cwd: dir }).trim()) > CAP) return false;
   const r = spawnSync("git", ["-C", dir, "cat-file", "blob", oid], { env: gitEnv(), maxBuffer: 2 * CAP });
   return r.status === 0 && recordProblem(path, r.stdout) === null;
 }
-
-/** Files that differ between `sha` and the head and are neither evidence files nor insights records added since. */
-function codeChanged(dir, sha, head) {
-  const parts = git(["diff", "--raw", "-z", "--no-renames", "--no-abbrev", sha, head], { cwd: dir }).split("\0");
-  const out = [];
-  for (let i = 0; i + 1 < parts.length; i += 2) {
-    const [, mode, , oid, status] = parts[i].slice(1).split(" ");
-    const path = parts[i + 1];
-    if (!EVIDENCE.test(path) && !addedRecord(dir, sha, { status, mode, oid, path })) out.push(path);
-  }
-  return out;
+/** The name, status and mode of a finish record a builder added; addedRecords() checks the rest. */
+const namedAsRecord = (c) => INSIGHTS.test(c.path) && c.status === "A" && c.mode === "100644";
+/** The changes that are finish records a builder added after its evidence (#1638): a path the record's commit lacks,
+ * with a record's exact name, a plain 100644 file at the head, at most CAP bytes (sized before it is read) and a valid
+ * record. A modified or deleted record, a link, a submodule, an executable or any other name stays a change. The blobs
+ * are sized and read in one batch each (#2053); a blob the batch didn't answer for is read alone, as before. */
+function addedRecords(dir, sha, list) {
+  const fresh = list.filter((c) => namedAsRecord(c) && entryAt(dir, sha, c.path, "docs/insights") === null);
+  const key = (c) => `record\0${dir}\0${c.path}\0${c.oid}`;
+  const read = cappedBlobs(dir, [...new Set(fresh.filter((c) => !known(key(c))).map((c) => c.oid))], CAP, gitEnv());
+  return new Set(fresh.filter((c) => once(key(c), () => {
+    const bytes = read.get(c.oid);
+    if (bytes === "big") return false;
+    return bytes ? recordProblem(c.path, bytes) === null : validRecordBlob(dir, c);
+  })));
 }
 
-/** The bytes of a regular file at the head, or null (missing, a link or a folder). */
-function blobAt(dir, head, path) {
-  const out = git(["ls-tree", "-z", head, "--", path], { cwd: dir }).split("\0").filter(Boolean);
-  const m = out.map((e) => /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]*)$/.exec(e)).find((x) => x?.[4] === path);
-  if (!m || m[2] !== "blob" || !FILE_MODES.has(m[1])) return null;
-  const r = spawnSync("git", ["-C", dir, "cat-file", "blob", m[3]], { env: gitEnv(), maxBuffer: 256 * 1024 * 1024 });
+/** Files that differ between `sha` and the head and are neither evidence files nor insights records added since: how
+ * many, and the first `limit` in git's order. A level holds only those and the changes named as records (#2071). */
+function changedSince(dir, sha, head, limit) {
+  const plain = [];
+  const named = [];
+  let count = 0;
+  eachChange(dir, sha, head, (c, place) => {
+    if (EVIDENCE.test(c.path)) return;
+    if (namedAsRecord(c)) named.push({ ...c, place });
+    else if (count++ < limit) plain.push({ place, path: c.path });
+  });
+  // A change named as a record that addedRecords() refuses stays a change, in its place.
+  const added = addedRecords(dir, sha, named);
+  const left = named.filter((c) => !added.has(c));
+  const paths = [...plain, ...left].sort((a, b) => a.place - b.place).slice(0, limit).map((c) => c.path);
+  return { count: count + left.length, paths };
+}
+
+/** changedSince() up to SHOWN_FILES paths, once per pair of commits (#2053): many records share a commit, and a
+ * catch-up head asks again for its first parent. Only that much is kept, whatever the depth (#2071). */
+const codeChanged = (dir, sha, head) => once(`changed\0${dir}\0${sha}\0${head}`, () => changedSince(dir, sha, head, SHOWN_FILES));
+
+/** The bytes of the blob a treeEntry() names when it is a regular file, or null (a link, a folder or a submodule). */
+function blobOf(dir, [mode, type, oid]) {
+  if (type !== "blob" || !FILE_MODES.has(mode)) return null;
+  const r = spawnSync("git", ["-C", dir, "cat-file", "blob", oid], { env: gitEnv(), maxBuffer: 256 * 1024 * 1024 });
   return r.status === 0 ? r.stdout : null;
 }
 
@@ -190,8 +202,11 @@ function shapeProblem(r, file) {
 function loadRecords(dir, head) {
   const records = [];
   const problems = [];
-  const entries = git(["ls-tree", "-r", "-z", head, "--", "docs/evidence"], { cwd: dir }).split("\0").filter(Boolean);
-  for (const entry of entries) {
+  const listed = git(["ls-tree", "-r", "-z", head, "--", "docs/evidence"], { cwd: dir }).split("\0").filter(Boolean);
+  // Every record file is read in one batch (#2053); one the batch didn't answer for is read alone, as before.
+  const oids = listed.map((e) => /^(\d+) \w+ ([0-9a-f]+)\t([\s\S]*)$/.exec(e)).filter((m) => m && EVIDENCE.test(m[3]) && FILE_MODES.has(m[1])).map((m) => m[2]);
+  const batch = recordFiles(dir, [...new Set(oids)]);
+  for (const entry of listed) {
     const m = /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]*)$/.exec(entry);
     if (!m) continue;
     const [, mode, , oid, file] = m;
@@ -203,7 +218,8 @@ function loadRecords(dir, head) {
       problems.push(`${file}: not a regular file`);
       continue;
     }
-    git(["cat-file", "blob", oid], { cwd: dir }).split("\n").forEach((text, i) => {
+    const content = batch.has(oid) ? batch.get(oid).toString("utf8") : git(["cat-file", "blob", oid], { cwd: dir });
+    content.split("\n").forEach((text, i) => {
       if (!text.trim()) return;
       let r;
       try {
@@ -220,11 +236,12 @@ function loadRecords(dir, head) {
   return { records, problems };
 }
 
-/** `<mode> <oid>` of a path at a commit, or null when the commit has no such file. */
-function entryAt(dir, rev, path) {
-  const found = git(["ls-tree", "-z", rev, "--", path], { cwd: dir }).split("\0").filter(Boolean)
-    .map((e) => /^(\d+) \w+ ([0-9a-f]+)\t([\s\S]*)$/.exec(e)).find((m) => m?.[3] === path);
-  return found ? `${found[1]} ${found[2]}` : null;
+/** `<mode> <oid>` of a path at a commit, or null when the commit has no such file. A literal path is looked up in one
+ * listing of `rev` under `prefix`, shared by every path (#2053); any other is asked of ls-tree alone, as before. */
+function entryAt(dir, rev, path, prefix = "") {
+  if (literal(path)) return entries(dir, rev, prefix).get(path) ?? null;
+  const found = treeEntry(dir, rev, path);
+  return found ? `${found[0]} ${found[2]}` : null;
 }
 
 /** True when `sha` is in the history of the verifier's own checkout, main as the gate sees it. Nothing from the head says so. */
@@ -244,17 +261,19 @@ function onMain(dir, sha) {
  * included) or because the clean merge brought it in. An evil merge, a conflict fix, a file reset to an older main
  * version and a side branch fail on one of those; a head whose tree is not the merge's names the paths that differ. */
 function afterCatchUp(dir, head, r, claim, changed) {
-  const parents = git(["rev-list", "--parents", "-n", "1", head], { cwd: dir }).trim().split(" ").slice(1);
+  // The head's parents, main's history and the merge are the same for every record: each is read once (#2053).
+  const parents = once(`parents\0${dir}\0${head}`, () => git(["rev-list", "--parents", "-n", "1", head], { cwd: dir }).trim().split(" ").slice(1));
   if (parents.length !== 2) return changed;
   const [branch, main] = parents;
-  if (!onMain(dir, main) || onBranch(dir, main, branch)) return changed;
+  if (!once(`onMain\0${dir}\0${main}`, () => onMain(dir, main)) || onBranch(dir, main, branch)) return changed;
   // carry's merge: merge-tree where git has --write-tree, else a throwaway clone with main's attributes. A conflict or
   // a failure has no tree: no catch-up.
-  const merged = merge(dir, branch, main).tree;
-  if (!merged || !onBranch(dir, r.sha, branch) || recordProblems(dir, branch, r, claim).length) return changed;
-  if (merged === git(["rev-parse", `${head}^{tree}`], { cwd: dir }).trim()) return [];
-  const off = changed.filter((p) => entryAt(dir, head, p) !== entryAt(dir, merged, p));
-  return off.length ? off : changed;
+  const merged = once(`merge\0${dir}\0${branch}\0${main}`, () => merge(dir, branch, main).tree);
+  if (!merged || !onBranch(dir, r.sha, branch) || problemsOf(dir, branch, r, claim).length) return changed;
+  if (merged === once(`tree\0${dir}\0${head}`, () => git(["rev-parse", `${head}^{tree}`], { cwd: dir }).trim())) return { count: 0, paths: [] };
+  // `changed` keeps SHOWN_FILES paths (#2071), so the whole list is read again: the same commits give the same paths.
+  const off = changedSince(dir, r.sha, head, Infinity).paths.filter((p) => entryAt(dir, head, p) !== entryAt(dir, merged, p));
+  return off.length ? { count: off.length, paths: off } : changed;
 }
 
 /** What stops one record from backing a claim, as lines. Empty: it does. Any file outside docs/evidence/ that differs
@@ -264,19 +283,25 @@ function recordProblems(dir, head, r, claim) {
   const out = [];
   if (r.exit_code !== 0) out.push(`claim "${shown(claim)}": the record says exit ${r.exit_code} (${r.where})`);
   for (const [path, hash] of Object.entries(r.artifacts ?? {})) {
-    if (entryAt(dir, head, path) === null) continue;
-    const bytes = blobAt(dir, head, path);
+    // One ls-tree of this path says what the head has there, and keeps nothing per level (#2059). Its walk misses a
+    // path a crafted unsorted tree still holds, so a miss asks the whole-tree listing, main's test (PR #2069 review).
+    const entry = treeEntry(dir, head, path);
+    if (!entry && entryAt(dir, head, path) === null) continue;
+    const bytes = entry && blobOf(dir, entry);
     if (!bytes) out.push(`artifact ${shown(path)} of "${shown(claim)}": not a regular file at the head (${r.where})`);
     else if (sha256(bytes) !== hash) out.push(`artifact ${shown(path)} of "${shown(claim)}": hash at the head differs from the record (${r.where})`);
   }
   let changed = codeChanged(dir, r.sha, head);
-  if (changed.length) changed = afterCatchUp(dir, head, r, claim, changed);
-  if (changed.length) {
-    const more = changed.length > SHOWN_FILES ? ` and ${changed.length - SHOWN_FILES} more` : "";
-    out.push(`claim "${shown(claim)}": changed after its record at ${r.sha.slice(0, 12)} (${r.where}): ${shown(changed.slice(0, SHOWN_FILES).join(", "))}${more}`);
+  if (changed.count) changed = afterCatchUp(dir, head, r, claim, changed);
+  if (changed.count) {
+    const more = changed.count > SHOWN_FILES ? ` and ${changed.count - SHOWN_FILES} more` : "";
+    out.push(`claim "${shown(claim)}": changed after its record at ${r.sha.slice(0, 12)} (${r.where}): ${shown(changed.paths.slice(0, SHOWN_FILES).join(", "))}${more}`);
   }
   return out;
 }
+
+/** recordProblems(), once per record, head and claim in a run. `where` names one record line at the run's head. */
+const problemsOf = (dir, head, r, claim) => once(`problems\0${dir}\0${head}\0${claim}\0${r.where}`, () => recordProblems(dir, head, r, claim));
 
 function verifyClaim(dir, head, records, claim) {
   const mine = records.filter((r) => r.command === claim && onBranch(dir, r.sha, head));
@@ -284,8 +309,14 @@ function verifyClaim(dir, head, records, claim) {
     const off = records.some((r) => r.command === claim);
     return [`claim "${shown(claim)}": no record${off ? " at a commit on this branch" : ""}`];
   }
-  const tries = mine.map((r) => ({ r, out: recordProblems(dir, head, r, claim) }));
-  if (tries.some((t) => !t.out.length)) return [];
+  // #2053: the claim passes when any record backs it, whatever the order, so the ones that can are tried first and the
+  // first that backs it ends the search. A record that says exit 0 can; those at the branch's own commits, newest first,
+  // come before main's older ones. With none, every record is checked and reported exactly as before.
+  const place = history(dir, head, true);
+  const rank = (r) => place.get(r.sha) ?? Number.MAX_SAFE_INTEGER;
+  const can = mine.filter((r) => r.exit_code === 0).sort((a, b) => rank(a) - rank(b));
+  if (can.some((r) => !problemsOf(dir, head, r, claim).length)) return [];
+  const tries = mine.map((r) => ({ r, out: problemsOf(dir, head, r, claim) }));
   // The record with the fewest problems, a pass first, says what is wrong.
   tries.sort((a, b) => a.out.length - b.out.length || (a.r.exit_code === 0 ? -1 : 1) - (b.r.exit_code === 0 ? -1 : 1));
   return tries[0].out;
@@ -311,25 +342,29 @@ function verify(argv) {
   if (!/^[1-9]\d*$/.test(pr ?? "") || opts._.length !== 1 || !/^[\w.-]+\/[\w.-]+$/.test(opts["--repo"] ?? "")) {
     throw new Usage("usage: evidence.mjs verify <pr> --repo <owner>/<name> --sha <head> [--body-file <file>] [--dir <git dir>]");
   }
+  forget();
   const dir = gitDir(opts);
   const head = resolveHead(dir, opts);
   const body = opts["--body-file"] ? readFileSync(opts["--body-file"], "utf8") : JSON.parse(gh(`repos/${opts["--repo"]}/pulls/${pr}`)).body ?? "";
   const wanted = claims(body);
   const { records, problems } = loadRecords(dir, head);
-  const failures = wanted.length ? [] : ["no `Checks:` list in the pull request body: nothing is claimed, so nothing can be verified"];
+  // A records-only pull request has nothing to claim (#2045). One with a `Checks:` list is verified as any other.
+  const only = !wanted.length && recordsOnly(dir, head);
+  const failures = wanted.length || only ? [] : ["no `Checks:` list in the pull request body: nothing is claimed, so nothing can be verified"];
   for (const claim of wanted) failures.push(...verifyClaim(dir, head, records, claim));
   failures.push(...problems);
   if (failures.length) {
     console.log(`Evidence: fail @ ${head}\n${failures.map((f) => `  - ${f}`).join("\n")}`);
     return 1;
   }
-  console.log(`Evidence: verified ${wanted.length} claim(s) @ ${head}`);
+  console.log(only ? `Evidence: records-only pull request, nothing to claim @ ${head}` : `Evidence: verified ${wanted.length} claim(s) @ ${head}`);
   return 0;
 }
 
 function mismatch(argv) {
   const opts = flags(argv, ["--gate", "--sha", "--dir"]);
   if (!opts["--gate"] || opts._.length) throw new Usage("usage: evidence.mjs mismatch --gate <record file> --sha <head> [--dir <git dir>]");
+  forget();
   const dir = gitDir(opts);
   const head = resolveHead(dir, opts);
   const gate = JSON.parse(readFileSync(opts["--gate"], "utf8"));

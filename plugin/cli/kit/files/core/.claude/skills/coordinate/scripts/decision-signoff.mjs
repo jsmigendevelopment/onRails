@@ -50,7 +50,7 @@ export function signerProblem(signer) {
 }
 
 /** The text a reader sees: no HTML comments or fenced code blocks, so a hidden line never counts. */
-function shown(text) {
+export function shown(text) {
   return String(text).replace(/\r\n?/g, "\n").replace(/<!--[\s\S]*?(?:-->|$)/g, "")
     .replace(/^ {0,3}((`|~)\2{2,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1\2*[ \t]*$|(?![\s\S]))/gm, "");
 }

@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-12-14T21:13:51.939Z",
+  "issue": null,
+  "pr": 2060,
+  "sha": "8ecd459304f50d3349b0aef2bb10361b0070be90",
+  "job": "qa",
+  "tool": "claude-code",
+  "model": "unknown",
+  "effort": "unknown",
+  "outcome": "pass",
+  "model_from": "profile-forbids-model-names",
+  "started": "2026-12-14T20:49:04Z"
+}
