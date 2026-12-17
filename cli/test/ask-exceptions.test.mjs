@@ -1,7 +1,7 @@
 // #2109: run the same preflight a PM uses before posting a request.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "./child.mjs";
+import MarkdownIt from "markdown-it";
 import { put, tmp } from "./helpers.mjs";
 import { git } from "./pr-rules-fakes.mjs";
 import { prepare } from "../../.agents/skills/ask/scripts/ask-preflight.mjs";
@@ -50,7 +50,9 @@ test("AC-2109-1: a prepared request carries the exact proposal and round-trips t
   assert.equal(board.list().length, 0);
 });
 
-test("AC-2109-1: the rendered summary, safe default and visible TOML preserve the proposal", (t) => {
+test("AC-2109-1: the rendered summary, safe default and visible TOML preserve the proposal", () => {
+  const markdown = new MarkdownIt("commonmark");
+  const decode = (html) => html.replace(/&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);/gi, markdown.utils.unescapeAll);
   for (const repository of ["example/_preview_", "example/app"]) {
     const destination = "docs/_preview_/profile.toml";
     const scope = { ...draft.scope, repository, destination };
@@ -60,18 +62,10 @@ test("AC-2109-1: the rendered summary, safe default and visible TOML preserve th
     const { request } = prepare({ ...draft, scope, returnRoute, action, safeDefault },
       (text) => readIdentityProfile(text)?.repository === repository);
     assert.ok(request);
-    const rendered = spawnSync("python3", ["-I", "-c", `
-import html, json, re, sys
-from markdown_it import MarkdownIt
-page = MarkdownIt().render(sys.stdin.read())
-print(json.dumps([html.unescape(re.sub("<[^>]*>", "", page)),
-                  [html.unescape(block) for block in re.findall(r"<pre><code>(.*?)</code></pre>", page, re.S)]]))
-`], { input: request, encoding: "utf8", timeout: 5000 });
-    if (rendered.error?.code === "ENOENT" || rendered.stderr?.includes("No module named 'markdown_it'")) {
-      return t.skip("Rendering needs Python 3 with markdown-it-py");
-    }
-    assert.equal(rendered.status, 0, rendered.stderr);
-    const [visible, blocks] = JSON.parse(rendered.stdout);
+    const rendered = markdown.render(request);
+    const visible = decode(rendered.replace(/<[^>]*>/g, ""));
+    const blocks = [...rendered.matchAll(/<pre><code>(.*?)<\/code><\/pre>/gs)]
+      .map(([, block]) => decode(block));
     assert.deepEqual(blocks, [action + "\n"]);
     assert.equal(readIdentityProfile(blocks[0]).repository, repository);
     assert.ok(visible.includes(`Proposed action: ${scope.operation} in ${repository} at ${destination}`));
