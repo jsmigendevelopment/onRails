@@ -135,7 +135,8 @@ test("AC-698-4: WHEN the list of open pull requests can't be read THEN the plan 
 });
 
 // #2684: /back keeps the update routing in references/update.md, which its entry loads when a newer release shows.
-const EXTRA = { back: ["references/update.md"] };
+// #2624: update keeps its "On Full, as a pull request" steps in references/full-pr.md, loaded from that section's trigger.
+const EXTRA = { back: ["references/update.md"], update: ["references/full-pr.md"] };
 const skill = (name) => (name === "coordinate" ? coordinateText() : ["SKILL.md", ...(EXTRA[name] ?? [])]
   .map((file) => readFileSync(join(REPO, `.agents/skills/${name}/${file}`), "utf8")).join("\n"));
 
@@ -160,14 +161,15 @@ test("AC-698-3: /back and the loop open nothing below Full or when on_full is su
 
 test("AC-698-1: the update skill's pull request steps run the CLI from a temp folder, without --all, and end on the last step", () => {
   const text = skill("update");
-  const section = text.split(/^## /m).find((s) => s.startsWith("On Full, as a pull request")) ?? "";
+  const section = text.split(/^## /m).filter((s) => s.startsWith("On Full, as a pull request")).join("\n");
   assert.match(section, /feat\/<n>-update-onrails/);
   assert.match(section, /mktemp -d \/tmp\/onrails-update/);
   assert.match(section, /npx --yes onrails@latest update "<project root>"\)/);
   assert.ok(!/update "<project root>" --all/.test(section), "the plugins and global skills belong to the machine");
   assert.match(section, /Closes #<n>/);
   assert.match(section, /never (?:cut a release|bump)/i);
-  assert.match(text.trimEnd().split("\n").at(-1), /^Claude Code can't reload a running session's plugins itself, so end with this line, word for word: "Last step: /);
+  const entry = readFileSync(join(REPO, ".agents/skills/update/SKILL.md"), "utf8");
+  assert.match(entry.trimEnd().split("\n").at(-1), /^Claude Code can't reload a running session's plugins itself, so end with this line, word for word: "Last step: /);
 });
 
 test("#954: the cached update plan counts only open records from trusted authors", () => {

@@ -45,6 +45,7 @@ Your brief starts with "You're the loop" and has an `Automation level:` line? Go
 0. **Merge what is ready** (#2348, `references/sweep-start.md`): begin every sweep on main with `merge-ready.mjs --repo <owner>/<repo>`; dispatch its `fix #<pr>` lines, apply the review cap on `escalate #<pr>`.
 1. **Presence, hard stop and level** (`references/sweep-start.md`): run `worklog.mjs presence`; past an open `/afk` hard stop, merge, start and arm nothing; Hands-on runs only the run the person asked for and never merges.
 2. **Pick work** (`references/dispatch.md`): the ready queue, the pass status in `docs/pyramid.md`, then `status:ready` issues of the `building` pass by priority. Skip outside issues, unmet dependencies, `[NEEDS CLARIFICATION]`, a body failing `check-issue-readiness.mjs` on a decision, and live claims. Run `overlap.mjs` before every start: exit 1 clash, exit 2 retry next sweep, **exit 3 stop** (start and claim nothing; never clear it yourself). Stay within "In flight at once" (3 if unset, 1 before the first test deploy, 1 on a short machine).
+   - **Dispatching a cloud job?** Load `references/cloud-packet.md` first: its brief carries a decision packet from `node .agents/skills/research/scripts/research-lookup.mjs packet`.
 3. **Claim it:** ledger row first, then `status:in-progress` and `Claimed by <session name> at <time> · branch feat/<n>-<short-name>` (`fix/` for a bug), recording the body's SHA-256, the acceptance checks and the out-of-scope text.
 4. **Start one fresh builder per issue** on its claimed branch, own worktree or cloud session, model and effort from `routing`. The brief names the issue, the branch and **every skill on its `Skills:` line**, and says "you're a builder: start no builder or sub-agent". A cloud brief carries a `research/scripts/research-lookup.mjs packet` (#2068). `machine.mjs check` first; open the launch's operation key, then `ledger.mjs dispatch` right before the launch (only exit 0 allows it).
    - **One brief, one job** (`routing`, Rules). Split every agent job into small, single-purpose tasks before it runs: each brief you dispatch carries one question or one deliverable.
@@ -86,6 +87,7 @@ The full rules are in `references/rules.md`. Never deploy to production or launc
 | `references/local-mode.md` | No remote, a remote that isn't GitHub, or GitHub's API is rate-limited or under 20% left. |
 | `references/sweep-start.md` | Loop steps 0 and 1, every sweep. |
 | `references/dispatch.md` | Loop steps 2 to 5. |
+| `references/cloud-packet.md` | Step 2: dispatching a cloud job. Its brief needs a decision packet. |
 | `references/checks.md` | Loop step 6, every pull request. |
 | `references/size-send-back.md` | Step 6.1.1: the size record, the send-back and its split brief. |
 | `references/merge.md` | Loop steps 7 to 9. |
