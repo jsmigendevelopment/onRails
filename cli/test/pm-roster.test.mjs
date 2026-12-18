@@ -143,9 +143,9 @@ test("AC-2108-3: a tracked roster is refused when the active worktree has extern
   const cwd = checkout(), home = tmp(), entry = row(1);
   save(home, [entry]);
   const git = { GIT_DIR: join(checkout(), ".git"), GIT_WORK_TREE: home };
-  const options = { cwd: home, env: safeEnv({ HOME: home, USERPROFILE: home, ...git }), encoding: "utf8" };
-  execFileSync("git", ["add", "--", roster], options);
-  assert.equal(execFileSync("git", ["ls-files", "--", roster], options).trim(), roster);
+  const env = safeEnv({ HOME: home, USERPROFILE: home, ...git });
+  execFileSync("git", ["add", "--", roster], { cwd: home, env, encoding: "utf8" });
+  assert.equal(execFileSync("git", ["ls-files", "--", roster], { cwd: home, env, encoding: "utf8" }).trim(), roster);
   refused(place(home, cwd, [{ pm: entry.pm }], path, git), [entry], /roster/i);
   assertPrivate(cwd, [entry]);
 });
@@ -153,11 +153,10 @@ test("AC-2108-3: a tracked roster is refused when the active worktree has extern
 test("AC-2108-3: tracked rosters with discoverable external metadata are refused from another checkout", () => {
   const cwd = checkout(), home = tmp(), entry = row(1);
   const env = safeEnv({ HOME: home, USERPROFILE: home });
-  const options = { cwd: home, env, encoding: "utf8" };
-  execFileSync("git", ["init", "-q", "--template=", "--separate-git-dir", join(tmp(), "metadata")], options);
+  execFileSync("git", ["init", "-q", "--template=", "--separate-git-dir", join(tmp(), "metadata")], { cwd: home, env, encoding: "utf8" });
   save(home, [entry]);
-  execFileSync("git", ["add", "--", roster], options);
-  assert.equal(execFileSync("git", ["ls-files", "--", roster], options).trim(), roster);
+  execFileSync("git", ["add", "--", roster], { cwd: home, env, encoding: "utf8" });
+  assert.equal(execFileSync("git", ["ls-files", "--", roster], { cwd: home, env, encoding: "utf8" }).trim(), roster);
   refused(place(home, cwd, [{ pm: entry.pm }]), [entry], /roster/i);
   assertPrivate(cwd, [entry]);
 });
