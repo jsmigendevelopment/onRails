@@ -157,7 +157,7 @@ Add it only when counters show the cheaper layers are not enough. Create a widge
 
 Each environment has its own block under `env` in `wrangler.jsonc`. Bindings are not inherited: an add-on that adds a binding adds it to the top level and to both environments. The build picks the environment (`CLOUDFLARE_ENV=test pnpm build`); `wrangler deploy` then uses the build's flattened config. D1 commands take `-c wrangler.jsonc` so they read the source config, for example `pnpm exec wrangler d1 migrations apply DB --remote -c wrangler.jsonc --env test`.
 
-Rename `app`, `app-test` and `app-production` (Worker and database names) in `wrangler.jsonc` before the first setup. Locally, `pnpm db:migrate:local` applies the migrations to the local D1. To change the schema: edit the module's `*.table.ts`, run `pnpm db:generate`, read the SQL, commit it. Never edit a migration that has already run.
+Rename `app`, `app-test` and `app-production` (Worker and database names) in `wrangler.jsonc` before the first setup. Locally, `pnpm db:migrate:local` applies the migrations to the local D1. To change the schema: edit the module's `*.table.ts`, run `pnpm db:generate`, read the SQL, commit it. Use the package command so it shares the migration lock with `pnpm new:module`. Never edit a migration that has already run.
 
 ## Set up Cloudflare
 
@@ -180,7 +180,7 @@ node scripts/setup-cloudflare.mjs --protect password                            
 node scripts/setup-cloudflare.mjs --protect none
 ```
 
-Access puts a Cloudflare sign-in in front of the whole test Worker and its previews, static files included, and creates a service token for the smoke tests. setup-cloudflare saves it in `.env.cloudflare.local` as `TEST_CF_ACCESS_CLIENT_ID` and `TEST_CF_ACCESS_CLIENT_SECRET`, where the deploys read it, and never prints the secret. A token made before that, whose secret isn't in the file: refresh it in Zero Trust → Service credentials and put both values there. It needs Zero Trust on the account and an account token in `CLOUDFLARE_ACCESS_TOKEN` (`.env.cloudflare.local`).
+Access puts a Cloudflare sign-in in front of the whole test Worker and its previews, static files included, and creates a service token for the smoke tests. setup-cloudflare saves it in `.env.cloudflare.local` as `TEST_CF_ACCESS_CLIENT_ID` and `TEST_CF_ACCESS_CLIENT_SECRET`, where the deploys read it, and never prints the secret. If your token was made earlier and its secret isn't in the file, refresh it in Zero Trust → Service credentials and put both values there. It needs Zero Trust on the account and an account token in `CLOUDFLARE_ACCESS_TOKEN` (`.env.cloudflare.local`).
 
 - **Logins** (`--logins`, comma-separated): `google` (recommended), `github`, `facebook`, `linkedin`, `yandex`, `entra` (Microsoft work accounts), `oidc` (any other OpenID Connect provider). A one-time PIN by email is always on as the fallback. Discord is not offered: Access has no Discord login, and Discord does not document an email in its ID token.
 - **Each login needs an OAuth client the person makes.** The first run prints their "Setup step for you" with the exact callback URL, then stops. The client id and secret go in `.env.cloudflare.local` (`ACCESS_GOOGLE_CLIENT_ID`, `ACCESS_GOOGLE_CLIENT_SECRET`, and so on), never on the command line, never printed.

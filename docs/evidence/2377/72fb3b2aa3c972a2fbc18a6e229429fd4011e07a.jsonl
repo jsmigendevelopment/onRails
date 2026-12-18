@@ -1,0 +1,1 @@
+{"v":1,"issue":2377,"command":"node --require ./cli/test/safe-path-preload.mjs --test cli/test/context-budget.test.mjs","exit_code":0,"seconds":2.798,"sha":"72fb3b2aa3c972a2fbc18a6e229429fd4011e07a","artifacts":{},"at":"2026-12-18T05:13:36.620Z","tool":"evidence.mjs 1"}
