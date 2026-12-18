@@ -228,7 +228,9 @@ if [ "$2" = drizzle-kit ]; then`,
     const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
       scripts: Record<string, string>
     }
-    const writer = `${pkg.scripts[command]} ${args.join(' ')}`
+    const entry = `scripts/generate/${script}`
+    expect(pkg.scripts[command]).toBe(`node ${entry}`)
+    const writerArgs = [entry, ...args]
     const preload = join(dir, 'competing-writer.cjs')
     writeFileSync(
       preload,
@@ -238,7 +240,7 @@ const { syncBuiltinESMExports } = require('node:module')
 const link = fs.linkSync
 fs.linkSync = (source, destination) => {
   if (destination === ${JSON.stringify(join('migrations', '0002_dry_widgets.sql'))}) {
-    const writer = spawnSync(${JSON.stringify(writer)}, { shell: true, encoding: 'utf8', timeout: 5000 })
+    const writer = spawnSync(process.execPath, ${JSON.stringify(writerArgs)}, { encoding: 'utf8', timeout: 5000 })
     fs.writeFileSync('competing-writer.json', JSON.stringify({
       status: writer.status,
       stderr: writer.stderr,

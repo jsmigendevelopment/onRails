@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
 import { chmodSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { safeEnv, tmp } from "./helpers.mjs";
 
@@ -310,11 +310,15 @@ test("AC-258-1: PostHog's provider file has the shared sections, a dated check a
   for (const name of filled(text, "posthog")) assert.equal(rows.get(name).url, "https://us.posthog.com/settings/project", name);
 });
 
-test("AC-168-5: AGENTS.md's outside-the-repo line says do every step first and hand over only the sign-in and the paste", () => {
+test("AC-168-5: AGENTS.md links to setup instructions that leave only the sign-in and the paste", () => {
+  const reference = ".agents/skills/ask/references/agent-rules.md";
   const line = "- Need the person to do something outside the repo? Do every step you can first, and hand over only what is theirs: for a key, that is signing in and one paste (`secrets`, \"Keys on Full\"). Write it in the `ask` skill's \"Setup step for you\" format. Secret values only through the `secrets` checklist, never chat.";
   for (const file of AGENTS) {
     const text = read(file);
-    assert.ok(text.split("\n").includes(line), `${file}: the outside-the-repo line`);
+    const needsYou = section(text, "## Needs you", "\n## ");
+    assert.ok(needsYou.includes(`(${reference}#setup-and-handoffs)`), `${file}: links to setup instructions`);
+    const setup = section(read(posix.join(posix.dirname(file), reference)), "## Setup and handoffs", "\n## ");
+    assert.ok(setup.split("\n").includes(line), `${file}: the outside-the-repo line`);
     const rules = text.slice(text.indexOf("## Standing rules"), text.indexOf("## Code")).match(/^\d+(?=\. )/gm).map(Number);
     assert.deepEqual(rules, rules.map((_, i) => i + 1), `${file}: rule numbers stay unique`);
   }
