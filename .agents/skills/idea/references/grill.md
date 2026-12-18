@@ -39,7 +39,7 @@ Work topic by topic. **Each topic has a soft budget of about 10 questions:** few
 
 1. **Who and why:** users, the problem, what they do today, what success looks like.
 2. **The main flow:** one user's whole journey, step by step.
-   - **Then start two jobs in the background** and keep grilling: the competitor scan (see `research`, "Competitor scan") and stage 1 of `wireframes`, the layout. Don't wait for either. Show each screen as it lands.
+   - **Then start two jobs in the background** and keep grilling: the competitor scan (see `research`, "Competitor scan") and wireframes stage 1, the layout (`idea`'s `references/wireframes-layout.md`). Don't wait for either. Show each screen as it lands.
    - **Feed the drawing.** At the end of topics 3, 4 and 5, tell it what changed: new `must` features and floor items add screens, and the MVP cut drops the ones it doesn't need.
 3. **Features:** the person's ideas, questions on each, then yours if they stall. Sort each into must, later or not now.
 4. **The floor:** every item on the floor checklist in `features.md` gets an answer or a recorded default. Never skipped.
@@ -53,7 +53,7 @@ Work topic by topic. **Each topic has a soft budget of about 10 questions:** few
    - How should the words sound: friendly, plain, formal, funny?
    - Anything to avoid: colours, styles, or a competitor's look?
 
-   Then sum it up in three lines. If they want visuals, offer a mood board or logo ideas on the creative tier (see `routing`). Write the answers to "Look and feel" in `design.md`. Then start `wireframes` stage 2 in the background: the strongest tier, so below Full, ask first unless the profile says not to. A profile's `[design]` answers are defaults to confirm, not skip.
+   Then sum it up in three lines. If they want visuals, offer a mood board or logo ideas on the creative tier (see `routing`). Write the answers to "Look and feel" in `design.md`. Then start wireframes stage 2 (`idea`'s `references/wireframes-detail.md`) in the background: the strongest tier, so below Full, ask first unless the profile says not to. A profile's `[design]` answers are defaults to confirm, not skip.
 7. **Confirm:** show back the vision, the main flow, the features, the MVP and the look and feel, and ask what's wrong with them.
 
 ### Existing-project topics (`/join`, or a big feature)

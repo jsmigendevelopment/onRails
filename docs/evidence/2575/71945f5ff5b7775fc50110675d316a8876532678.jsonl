@@ -1,0 +1,2 @@
+{"v":1,"issue":2575,"command":"node --test cli/test/lean-build.test.mjs","exit_code":0,"seconds":0.514,"sha":"71945f5ff5b7775fc50110675d316a8876532678","artifacts":{},"at":"2026-12-18T18:24:27.775Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":2575,"command":"node --test cli/test/live-thread-wording.test.mjs","exit_code":0,"seconds":0.108,"sha":"71945f5ff5b7775fc50110675d316a8876532678","artifacts":{},"at":"2026-12-18T18:24:30.258Z","tool":"evidence.mjs 1"}

@@ -48,6 +48,7 @@ test("AC-1098-1, AC-1098-4, AC-1097-1: WHEN the kit's skills, scripts, templates
 test("AC-1098-1: WHEN afk and back are read THEN neither has a usage step", () => {
   for (const base of [".agents/skills", ".claude/skills"]) {
     assert.doesNotMatch(read(`${base}/afk/SKILL.md`), /\busage\b/i, `${base}/afk`);
+    assert.doesNotMatch(read(`${base}/afk/references/overnight.md`), /\busage\b/i, `${base}/afk/references/overnight.md`);
     assert.doesNotMatch(read(`${base}/back/SKILL.md`), /\*\*Usage\b/, `${base}/back`);
   }
 });

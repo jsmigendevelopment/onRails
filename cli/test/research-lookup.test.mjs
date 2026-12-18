@@ -137,7 +137,7 @@ test("AC-2068-4: the library's check fails when the catalogue falls behind its R
 });
 
 // The grill lives in idea's references since #2548.
-const SKILLS = ["build/SKILL.md", "idea/references/grill.md", "stack/SKILL.md", "issues/SKILL.md", "diagnose/SKILL.md", "coordinate/SKILL.md"];
+const SKILLS = ["build/SKILL.md", "idea/references/grill.md", "idea/references/stack.md", "issues/SKILL.md", "diagnose/SKILL.md", "coordinate/SKILL.md"];
 
 test("AC-2068-2: each skill that meets unknowns names the lookup before any guess or new research", () => {
   for (const name of SKILLS) {

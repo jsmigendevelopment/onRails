@@ -111,9 +111,9 @@ test("lesson check: an app named after a kit file name (board, vision-flow) is s
   }
   // The component field holds a name from the kit's own closed list, so it carries nothing from the project.
   assert.equal(check(good({ component: "board" }), board).status, 0);
-  // Any kit skill name works here; grill stopped being a skill in #2548.
-  const wireframes = fixture({ repoName: "wireframes", packageName: "wireframes" });
-  const r = check(good({ lesson: "The builder ran wireframes before the merge." }), wireframes);
+  // Any kit skill name works here; grill (#2548) and wireframes (#2547) stopped being skills.
+  const pyramid = fixture({ repoName: "pyramid", packageName: "pyramid" });
+  const r = check(good({ lesson: "The builder ran pyramid before the merge." }), pyramid);
   assert.equal(r.status, 0, r.stderr);
 });
 

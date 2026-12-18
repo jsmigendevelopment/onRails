@@ -34,7 +34,7 @@ Go through every product topic in `grill.md`, in order, and every item on the fl
 - the picks it depends on, in the "Depends on" column;
 - one row in the "Auto grill" table of `grill-log.md`, source "AI pick" until the review.
 
-**Pick the one-way doors too.** They cost the most to undo, so they get a row now even though `stack` writes them up later:
+**Pick the one-way doors too.** They cost the most to undo, so they get a row now even though the tech grill (`idea` step 7) writes them up later:
 
 - the data model: what's stored, and who owns it;
 - auth and access: who signs in, and who sees what;
@@ -47,8 +47,8 @@ Each door's row also says what changing it later would cost. Check every pick ag
 **Alongside, in the background:**
 
 - the competitor scan (`research`): the MVP topic needs it;
-- `wireframes` stage 1 for your picks, with two layouts of the core screen, A and B;
-- a shortlist of names (`name` step 2), checked against the competitor scan.
+- wireframes stage 1 (`idea`'s `references/wireframes-layout.md`) for your picks, with two layouts of the core screen, A and B;
+- a shortlist of names (`idea`'s `references/naming.md`, step 2), checked against the competitor scan.
 
 In auto mode, hold the screens and names for the review. Ask nothing about them before it: no per-screen "What would you change?".
 
@@ -107,6 +107,6 @@ When the person changes a pick, re-check every pick that depends on it (the "Dep
 
 - Set each row's source in `grill-log.md`, and each decision's originator in `decisions.md`, from the labels in `grill.md`'s "Keep the record".
 - Tick the coverage map. Write "Look and feel" in `design.md`.
-- Then go back to `/idea`. The name is picked, so `name` starts at its step 3. Stage 2 of `wireframes` draws the picked layout with the agreed look. The wireframe approval gate (`/idea` step 6) still holds, except on Full.
+- Then go back to `/idea`. The name is picked, so naming (`idea`'s `references/naming.md`) starts at its step 3. Wireframes stage 2 (`idea`'s `references/wireframes-detail.md`) draws the picked layout with the agreed look. The wireframe approval gate (`/idea` step 6) still holds, except on Full.
 
 **Done when** every row in the log has a source, and every door has its own confirmation in `decisions.md`. On Full: every door says "AI pick, not reviewed" there instead.

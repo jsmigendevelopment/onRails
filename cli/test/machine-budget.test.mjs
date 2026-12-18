@@ -199,8 +199,9 @@ test("AC-843-2: the coordinator, the builder and the rule start nothing without 
 });
 
 test("AC-843-5: /back, the end of /afk and the retro each run the report", () => {
-  for (const [skill, near] of [["back", "Still running, and free RAM"], ["back", "Add the machine"], ["afk", "report what is left and the machine"]]) {
-    const line = repoFile(`.agents/skills/${skill}/SKILL.md`).split("\n").find((l) => l.includes(near)) ?? "";
+  for (const [skill, near] of [["back", "Still running, and free RAM"], ["back", "Add the machine"], ["afk/references/overnight", "report what is left and the machine"]]) {
+    // #2579: afk's hard stop lives in references/overnight.md.
+    const line = repoFile(`.agents/skills/${skill}${skill.includes("/") ? "" : "/SKILL"}.md`).split("\n").find((l) => l.includes(near)) ?? "";
     assert.match(line, /machine\.mjs report/, `${skill}: ${near}`);
     assert.match(line, /retro|finding/, `${skill}: a leftover is a finding`);
   }

@@ -24,7 +24,7 @@ Filled in by `join` for a repo that already had its own ways. One row per clash 
 
 Module-based, in the style of the code-with-antonio app repos. A feature's UI, hooks, server code and schemas live together in one folder.
 
-> **This layout is for a single full-stack web app** (TanStack Start, React Router, Next.js-style apps, and similar). It doesn't fit a monorepo, a native iOS, Android or Windows app, a game engine project like Unity, or a CLI. For those, the `stack` step picks that platform's usual layout. The rules above still apply: features stay decoupled, and shared code never imports a feature.
+> **This layout is for a single full-stack web app** (TanStack Start, React Router, Next.js-style apps, and similar). It doesn't fit a monorepo, a native iOS, Android or Windows app, a game engine project like Unity, or a CLI. For those, the tech grill picks that platform's usual layout. The rules above still apply: features stay decoupled, and shared code never imports a feature.
 
 ```
 src/

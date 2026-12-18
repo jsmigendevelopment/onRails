@@ -53,7 +53,6 @@ You rarely need these. The four commands call them for you.
 | `/pr-review N` | `$pr-review N` | You want a fresh review of pull request N |
 | `/pr-security N` | `$pr-security N` | Pull request N touches auth, secrets, personal data or money |
 | `/writing-for-people` | `$writing-for-people` | You want a post, README, release notes, an email or a client page written or edited for people to read |
-| `/report-abuse` | `$report-abuse` | You have evidence of a malware lure, phishing or spam and want help preparing reports |
 | `/qa` | `$qa` | You want a change checked in a real browser, on the preview or the test site |
 | `/test-by-hand-as-the-user` | `$test-by-hand-as-the-user` | You want an agent to click through a change the way you would, and get a table of each input, what it expected and what it saw |
 | `/secrets` | `$secrets` | The app needs API keys or env vars wired up |
@@ -75,6 +74,7 @@ You rarely need these. The four commands call them for you.
 | "Controller → service → repository" | An API that's easy to test and swap parts in |
 | "Review the diff in a fresh context. Don't read the description." | A reviewer that judges the code, not the story |
 | "What's out of scope?" | A fence, so it doesn't wander |
+| "Follow the report-abuse guide." | Help preparing reports for evidence of a malware lure, phishing or spam, in Claude Code and Codex alike ([guide](../.agents/docs/report-abuse/README.md)) |
 
 ---
 
