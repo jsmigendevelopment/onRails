@@ -35,20 +35,67 @@ function nameParts(dotted) {
   });
 }
 
+// A multi-line string's closing quotes: three or more of its quote, so up to two quotes can end its text.
+function closeMultiline(text, i, quote) {
+  let j = i;
+  while (text[j] === quote) j++;
+  return j - i >= 3 ? j : -1;
+}
+
+// Where a value stands after `text`: open brackets and braces, and an open multi-line string. Strings and comments are
+// skipped, so a bracket inside them never counts. A one-line string left open ends with its line, as TOML has it.
+function scanValue(text, { depth, str }) {
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (str) {
+      if (str === '"' && c === "\\") { i += 2; continue; }
+      const end = c === str ? closeMultiline(text, i, str) : -1;
+      if (end >= 0) str = null;
+      i = end >= 0 ? end : i + 1;
+    } else if (c === "#") {
+      break;
+    } else if ((c === '"' || c === "'") && text.startsWith(c.repeat(3), i)) {
+      str = c; i += 3;
+    } else if (c === '"' || c === "'") {
+      const close = new RegExp(c === '"' ? '^"(?:[^"\\\\]|\\\\.)*"' : "^'[^']*'").exec(text.slice(i));
+      i += close ? close[0].length : text.length;
+    } else {
+      if (c === "[" || c === "{") depth++;
+      if (c === "]" || c === "}") depth--;
+      i++;
+    }
+  }
+  return { depth, str };
+}
+
 // Each line of a TOML file with the [section] it sits in, its key's parts and a flat value. Lines end in \n or \r\n:
 // the \r is set aside before any match and kept for the output, so a Windows-saved profile reads the same (#1111).
+// A value over several lines (an array, a multi-line string) gives its later lines `owner`, the index of the key's line,
+// and they are never read as a header or a key (#2293).
 function tomlLines(toml) {
-  let section = "";
-  return toml.split("\n").map((line) => {
+  let section = "", open = null, owner;
+  return toml.split("\n").map((line, index) => {
     const bare = line.endsWith("\r") ? line.slice(0, -1) : line;
     const eol = line.slice(bare.length);
+    if (open) {
+      open = scanValue(bare, open);
+      const at = owner;
+      if (open.depth <= 0 && !open.str) open = null;
+      return { line, eol, section, owner: at };
+    }
     const header = HEADER.exec(bare);
     if (header) section = nameParts(header[1]).join(".");
     const kv = header ? null : KEY.exec(bare);
     const keyPath = kv ? nameParts(kv[1]) : undefined;
-    const value = kv ? VALUE.exec(bare.slice(kv[0].length)) : null;
+    const rest = kv ? bare.slice(kv[0].length) : "";
+    const value = kv ? VALUE.exec(rest) : null;
+    if (kv) {
+      const after = scanValue(rest, { depth: 0, str: null });
+      if (after.depth > 0 || after.str) { open = after; owner = index; }
+    }
     return {
-      line, eol, section, keyPath,
+      line, eol, section, keyPath, header: Boolean(header),
       key: keyPath?.length === 1 ? keyPath[0] : undefined,
       value: value ? (value[2] ?? value[3] ?? value[1]) : undefined,
     };
@@ -70,12 +117,18 @@ const voiceLine = (l) => l.keyPath !== undefined && ((l.section === "writing" &&
   || (l.section === "" && (l.key === "default_voice" || l.keyPath[0] === "writing")));
 
 /** A profile fit for a project: [research] library and library_path, [me] input (#457) and [writing] default_voice
- * (#1111) replaced by a comment. */
+ * (#1111) replaced by a comment, and [research] restricted (#2293) by a comment with every line of its value dropped. */
 export function stripPersonal(toml) {
   const personal = (l) => (l.section === "research" && PERSONAL_KEYS.includes(l.key)) || (l.section === "me" && l.key === "input");
-  return tomlLines(toml)
-    .map((l) => (voiceLine(l) ? `# ${VOICE_NOTE}${l.eol}` : personal(l) ? `# ${l.key}: ${PERSONAL_NOTE}${l.eol}` : l.line))
-    .join("\n");
+  const lines = tomlLines(toml);
+  const restricted = restrictedStarts(lines);
+  const out = [];
+  lines.forEach((l, i) => {
+    if (restricted.has(i)) out.push(`# ${RESTRICTED_NOTE}${l.eol}`);
+    else if (l.owner !== undefined) { if (!restricted.has(l.owner)) out.push(l.line); }
+    else out.push(voiceLine(l) ? `# ${VOICE_NOTE}${l.eol}` : personal(l) ? `# ${l.key}: ${PERSONAL_NOTE}${l.eol}` : l.line);
+  });
+  return out.join("\n");
 }
 
 /** The personal profile's path: ~/.onrails/profile.toml, or ~/.ai-dev-workflow/ while only that exists. */
@@ -129,8 +182,42 @@ export function readLibrarySetting({ home, projectDir } = {}) {
 // [research] restricted (#2271) names terms that must never reach a public repo. Like the library, the list lives in
 // the personal profile only: a list in a project would itself leak the terms. No message here quotes a profile's text.
 const isTable = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-const restrictedLine = (l) => l.keyPath !== undefined
-  && ((l.section === "research" && l.key === "restricted") || (l.section === "" && l.keyPath.join(".") === "research.restricted"));
+export const RESTRICTED_NOTE = "restricted: set in your personal profile only; a project copy would show its terms";
+
+const inRestrictedTable = (section) => section === "research.restricted" || section.startsWith("research.restricted.");
+
+// A top-level `research = { ... }` sets restricted when its value does. Read on its own; a value that can't be read
+// counts as setting it, so a copy drops rather than keeps it.
+function inlineSetsRestricted(lines, start) {
+  let end = start + 1;
+  while (lines[end]?.owner === start) end++;
+  try {
+    const research = parseToml(lines.slice(start, end).map((l) => l.line).join("\n")).research;
+    return !isTable(research) || research.restricted !== undefined;
+  } catch {
+    return true;
+  }
+}
+
+// The indexes of the lines that start [research] restricted: as a key in [research], a dotted key or an inline table at
+// the top, or a [research.restricted] table and its keys. A start line's value may go on over the lines it owns.
+function restrictedStarts(lines) {
+  const starts = new Set();
+  lines.forEach((l, i) => {
+    if (l.header && inRestrictedTable(l.section)) starts.add(i);
+    if (l.owner !== undefined || l.keyPath === undefined) return;
+    const [first, second] = l.keyPath;
+    const top = l.section === "" && first === "research"
+      && (second === "restricted" || (l.keyPath.length === 1 && inlineSetsRestricted(lines, i)));
+    if (top || (l.section === "research" && first === "restricted") || inRestrictedTable(l.section)) starts.add(i);
+  });
+  return starts;
+}
+
+/** Whether a TOML text sets [research] restricted, in any spelling (#2293). Never says which terms. */
+export function setsRestricted(toml) {
+  return restrictedStarts(tomlLines(toml)).size > 0;
+}
 
 // The personal list as { terms } or, when it can't be read, { unreadable: <why> }. No profile can't be read either.
 function personalRestricted(path) {
@@ -161,7 +248,7 @@ export function readRestricted({ home, projectDir } = {}) {
   const warnings = [];
   const project = projectDir && join(projectDir, "docs", "profile.toml");
   const read = project ? profileBytes(project) : {};
-  if (read.bytes && tomlLines(read.bytes.toString("utf8")).some(restrictedLine)) {
+  if (read.bytes && setsRestricted(read.bytes.toString("utf8"))) {
     warnings.push(`${project} sets [research] restricted. Ignored: move it to ${path}. A list in a project shows the terms to everyone who can read it.`);
   }
   return { ...personalRestricted(path), warnings };

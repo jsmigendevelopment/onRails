@@ -218,10 +218,14 @@ test("AC-842-1: both tools run the guard before every Bash call, from the same s
   assert.ok(JSON.parse(repoFile(".claude/settings.json")).hooks.SessionEnd.length >= 2, "the existing hooks are still there");
 });
 
-test("AC-842-1: the rule and the ask skill name the guard and the worktree sweep, each with its Full and below-Full step", () => {
-  const rule = repoFile("AGENTS.md").split("\n").filter((l) => /procs\.mjs guard|stop worktrees/.test(l));
+test("AC-842-1: rule 15 leads to the process instructions, which name the guard and the worktree sweep with both automation branches", () => {
+  assert.match(repoFile("AGENTS.md"), /^15\. .*\.agents\/skills\/ask\/references\/agent-rules\.md#processes-and-machine-budget\)/m);
+  const section = repoFile(".agents/skills/ask/references/agent-rules.md")
+    .split("\n## Processes and machine budget\n")[1]?.split("\n## ")[0];
+  assert.ok(section, "the linked process section exists");
+  const rule = section.split("\n").filter((l) => /procs\.mjs guard|stop worktrees/.test(l));
   assert.equal(rule.length, 2);
-  assert.ok(rule.every((l) => l.startsWith("    - ")), "both are steps under rule 15");
+  assert.ok(rule.every((l) => l.startsWith("- ")), "both are steps in the linked process section");
   assert.match(rule[1], /On Full, add `--yes`\. Below Full, ask the person first\./);
   const ask = repoFile(".agents/skills/ask/SKILL.md");
   assert.match(ask, /`procs\.mjs stop worktrees --in <folder>`.*On Full, add `--yes`; below Full, the command lists first and stops nothing until the person says yes\. A hook \(`procs\.mjs guard`\)/);

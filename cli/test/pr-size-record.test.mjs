@@ -19,7 +19,7 @@ const listed = (files) => files.map(([filename, additions, deletions]) => ({ fil
 /** Main's checkout, with the writer's scripts next to pr-size.mjs, committed on main. */
 function main() {
   const dir = checkout();
-  for (const name of ["insights.mjs", "insights-carry.mjs", "insights-sample.mjs"]) copyFileSync(join(REPO, SCRIPTS, name), join(dir, SCRIPTS, name));
+  for (const name of ["check-comment.mjs", "insights.mjs", "insights-carry.mjs", "insights-sample.mjs"]) copyFileSync(join(REPO, SCRIPTS, name), join(dir, SCRIPTS, name));
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "the writer");
   return dir;
