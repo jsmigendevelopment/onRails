@@ -44,17 +44,7 @@ Never remove an existing CI workflow in this step: tell the person what you foun
 
 3. **Make it run.** Install, build, test and start it locally. Record the commands that work under "Commands that work here" in `AGENTS.md`, plus the ones that fail and why.
 
-4. **Compare conventions.** Check what the repo actually does against the kit's (`guide/app-conventions.md` and `guide/code-style.md`, also in the `build` skill's `references/`). Cover: folder layout, error handling, state libraries, data fetching, lint and format config, naming, test style, API shape, logging and env handling. Look at the code, not the README (rule 3).
-   - List each clash in one table:
-
-     | Area | Theirs | Ours | Recommendation |
-     |---|---|---|---|
-     | State | Redux for everything | local, then the URL, then Zustand | keep theirs for now; new modules use ours |
-
-   - The person picks per row: **keep theirs, adopt ours, or merge.** Three rows a round, each with your recommendation. On Full, take your recommendation for every row and record it as "AI pick, not reviewed".
-   - Write each answer to `docs/decisions.md` and to "Conventions this repo keeps" in `docs/architecture.md`.
-   - For an area the repo doesn't cover yet (forms, data grids, charts, Markdown, code highlighting, long lists, keyboard shortcuts), the kit's TanStack default (the table in `idea`'s `references/stack.md`) is the pick to confirm, not a question. A library the repo already uses for that area is a clash row like any other.
-   - **Never silently switch a repo to the kit's conventions.** "Adopt ours" means an issue for the move, not a quiet rewrite.
+4. **Compare conventions.** Open `references/conventions.md` now and follow it: each clash between the repo's code and the kit's conventions gets a row the person settles (keep theirs, adopt ours, or merge), and nothing switches silently.
 
 5. **Offer a competitor scan** (optional, once): *"Want me to check what competitors do, in the background?"* On a yes, run the `research` skill's "Competitor scan" while you grill. Have the scan run `research-path.mjs` before it writes.
 
@@ -88,6 +78,14 @@ Never remove an existing CI workflow in this step: tell the person what you foun
    - **Other accounts?** Ask once whether the person uses more than one Claude or Codex account, and which projects or jobs belong to each. On a yes, give one "Setup step for you" per account to sign it in from their terminal, then write `[accounts]` in the profile. `routing`'s `references/accounts.md` has the questions, the verified commands and the rule: a fixed split by job or project. On Full, don't ask: use `[accounts]` from the profile, or none, and say which in the FYI.
 
 10. **Hand off.** In under 10 lines: what you learned, what surprised you, and the three things you'd fix or build first. Then ask what they want to work on, and open `issues` for it. New screens? Run both wireframes stages for them (`idea`'s `references/wireframes-layout.md` and `references/wireframes-detail.md`), and get the approval first. On Full, don't ask: build the three things you named, in order, through `issues`, and record the pick as "AI pick, not reviewed". The wireframes approval row is an AI pick too.
+
+## References
+
+Load a file only when its row fits.
+
+| File | Load when |
+|---|---|
+| `references/conventions.md` | Step 4: the repo runs and you compare its conventions with the kit's. |
 
 ## Done when
 

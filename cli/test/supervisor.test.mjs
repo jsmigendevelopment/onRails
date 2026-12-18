@@ -197,7 +197,7 @@ test("AC-206-5: WHEN the test reads coordinate THEN step 10's None left cancels 
 });
 
 test("AC-206-6: WHEN the test reads afk THEN its hard stop cancels the supervisor", () => {
-  const hard = section(".agents/skills/afk/SKILL.md", "- **Hard stop:**");
+  const hard = section(".agents/skills/afk/references/overnight.md", "- **Hard stop:**");
   const stop = hard.split("\n").find((l) => l.includes("stop the sweep timer"));
   assert.ok(stop, "the hard stop stops the sweep timer");
   assert.match(stop, /and the supervisor/);
@@ -208,7 +208,7 @@ test("AC-206-6: WHEN the test reads afk and the account rules THEN no line moves
   // #1098 removed afk's step 2 (a usage limit waits for a one-shot on the same account); the account half stays.
   // Every sentence that moves, switches, spreads or hands work to another account says never or don't.
   const MOVES = /\b(?:move|moves|moving|switch|switches|spread|spreads|fall back|falls back|send|sends|hand|hands|rotate|rotates)\b[^.]*\b(?:another|other|a different|the next|a second) (?:Claude )?account\b/i;
-  const files = [".agents/skills/afk/SKILL.md", ".agents/skills/routing/SKILL.md", ".agents/skills/routing/references/accounts.md", "README.md"];
+  const files = [".agents/skills/afk/SKILL.md", ".agents/skills/afk/references/overnight.md", ".agents/skills/routing/SKILL.md", ".agents/skills/routing/references/accounts.md", "README.md"];
   const moving = files.flatMap((file) => sentences(read(file)).filter((s) => MOVES.test(s)).map((s) => [file, s]));
   assert.ok(moving.length >= 1, "the account rules still say where work never goes");
   for (const [file, s] of moving) assert.match(s, /\b(?:never|don't|do not|not)\b/i, `${file}: ${s}`);
@@ -274,7 +274,7 @@ test("AC-222-2: coordinate refreshes the sweep timer every 20 minutes in a long 
 test("AC-206-5, AC-206-6: the synced copies carry the same supervisor lines", () => {
   for (const root of COPIES) {
     assert.ok(read(`${root}/coordinate/SKILL.md`).includes(MESSAGE), `${root}/coordinate`);
-    assert.match(read(`${root}/afk/SKILL.md`), /stop the sweep timer and the supervisor/, `${root}/afk`);
+    assert.match(read(`${root}/afk/references/overnight.md`), /stop the sweep timer and the supervisor/, `${root}/afk`);
     assert.match(read(`${root}/coordinate/scripts/timer.mjs`), /supervisor-armed/, `${root}/coordinate/scripts/timer.mjs`);
   }
 });

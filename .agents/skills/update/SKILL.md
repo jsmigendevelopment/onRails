@@ -50,13 +50,17 @@ A major release is never opened this way: it stays a suggestion and an FYI.
 - `node .agents/skills/update/scripts/latest.mjs plan --prs <file> [--issues <file>]` says what Full does: `pr`, `wait`, `suggest` or `none`. The files are the open pull requests and issues, saved with `gh api "repos/<owner>/<repo>/pulls?state=open&per_page=100" --paginate --slurp | node .agents/skills/ask/scripts/edit-data.mjs > <file>` and the same with `issues?state=open&per_page=100`. A list it can't read exits 2, and it never says `pr` then.
 - The switches are in the profile: `[updates] check = "daily" | "weekly" | "off"` (default `daily`) and `on_full = "pr" | "suggest"` (default `pr`).
 
-## After a release: which apps are behind
+## References
 
-The coordinator runs this once per release, from a new temp folder outside any project: `npx --yes onrails@latest versions --min <new version>` (#1786). It reads each app's `.onrails.json` on its default branch over `gh api`, and prints `ok`, `behind` or `unknown (<why>)` per repo. The list comes from `--repos owner/a,owner/b`, else from `[family] repos` in `~/.onrails/config.toml`, never from this repo. Its output names private apps: keep it out of issues, comments and commits.
+Load a file only when its row fits.
+
+| File | Load when |
+|---|---|
+| `references/release-versions.md` | You're the coordinator and a new onRails release just went out: check which apps are behind it. |
+
+## After an update: the stopgaps it ends
 
 **A release names the stopgaps it ends** (#1781). When a kit release makes a temporary gate unnecessary, its changelog line says `Ends stopgap: <id>` with the id from `docs/stopgaps.md`, and the row's end check, `node <repo script> <args>` (such as `node scripts/checks/pr-merged.mjs 1597`), tests for the new feature. The first sweep after `/update` runs `stopgap.mjs check` (`coordinate`, step 10) and retires the row. After an update, read the new changelog lines for `Ends stopgap:` and tell the person which rows to expect to retire; never retire one by hand.
-
-File nothing per app. Each app's own `/back` already offers its update pull request.
 
 **No kit here** (no `ask` skill, as outside an onRails project)? A blocker goes at the top of your report instead, as a "Setup step for you": the one command to run, where to run it, and the error it gave. The project kit was skipped, so nothing needs a pull request.
 

@@ -110,11 +110,7 @@ For other jobs, accounts are a fixed split by job or project. For PMs, use only 
 ## Rules
 
 - **One brief, one job.** Each sub-agent brief carries one question or one deliverable. Split a brief with two or more before you route it. This covers research, writing, figures, review, design and build.
-- **Below Full, ask before using the strongest tier, once per session.** It's the most expensive. Say which jobs you'd send to it and why, and start only on a yes.
-  - **A yes covers the whole session and every CTO job in it.** Write it down at once: `- **Strongest tier:** yes · <session> · <UTC time>` in `docs/state.md` (`kickoff/decisions.md` before the repo exists). A no is written the same way. Read that line before you'd ask, and never ask again in that session.
-  - **Skip the question** when `docs/profile.toml` sets `ask_before_strongest = false`. `/idea` and `npx onrails profile init` ask that once, at setup.
-  - **Can't switch models in this session?** Say so once, carry on with the current model, and record the model and effort used in the plan's provenance (`docs/decisions.md`, or the grill log). Never tell the person to start a new session for a model.
-  - On Full automation: use the current model, record it, and don't ask.
+- **Below Full, ask before using the strongest tier, once per session.** Before you route a job to it, follow `ask`'s [Strongest tier](../ask/references/agent-rules.md#strongest-tier): the profile exception, the recorded yes that covers later jobs, and Full.
 - **Never stop or restart a strongest-tier run without the person's yes.** It throws away work already paid for. Before any restart, check for reusable output and say what it costs (`ask`, "A running job"). Everyday-tier runs may be restarted.
 - **Start on the role's default.** Escalate one step only after a verified failure ("Escalation" above).
 - **Spend the strongest model on thinking, not typing.** It designs and writes the issues. Cheaper models write the code from them.

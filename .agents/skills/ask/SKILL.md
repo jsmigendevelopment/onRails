@@ -174,24 +174,7 @@ For: <who answers: the person, or a session or lane> · check by <time, UTC>
 
 ## Setup step for you
 
-Use this whenever the person has to do something outside the repo: make an account, copy a key into a file, click a setting in a dashboard, approve a deploy. Put it in the message, under the questions or in place of them.
-
-```text
-Setup step for you · <what, in under 8 words> · about <N> minutes
-
-1. Open <exact link, to the page itself, not the home page>.
-2. Click <exact button or menu name>.
-3. Copy <exact text to copy, in a code block if it's a command or a value you give them>.
-4. Paste it into <exact file or prompt>. Never into this chat.
-
-When it worked: <what they'll see, e.g. "the key starts with sk_test_ and the app starts without 'Missing env'">.
-Stuck? <the one most likely problem and its fix>.
-```
-
-- Numbered steps, one action each. Exact links and exact button names, not "go to settings".
-- Say how long it takes, and what they'll see when it worked.
-- For a secret value, follow the `secrets` skill's checklist. The person types the value into a file or a hidden prompt, never into chat.
-- **A key?** Do every step you can first (`secrets`, "Keys on Full"): open the page, make the key, open where it goes. The step you write holds only the sign-in and the paste.
+Must the person act outside the repo? Make an account, paste a key into a file, click a dashboard setting, approve a deploy. Then load `references/setup-step.md` now and follow its message and rules. A secret value never goes into chat: the person types it into a file or a hidden prompt (`secrets`).
 
 ## A check only the person can run
 
@@ -266,7 +249,8 @@ Work passed to another session or account is a handoff. It is written down with 
 | File | Load when |
 |---|---|
 | `references/exceptions.md` | You are about to send an owner request or replay open `needs-human` items without contacting anyone. |
+| `references/setup-step.md` | The person must complete a step outside the repo: the "Setup step for you" message, its one-action steps, success signal, recovery line and private input route. |
 | `references/handoffs.md` | You send work to another session, thread or account, or you receive a brief from one. |
 | `references/voice.md` | `voice.mjs` says `input` is `voice` or `both`: reading dictated words by sound, when to confirm a reading, and the glossary of mishearings. |
-| `references/agent-rules.md` | AGENTS.md points here for a blocked tool, process cleanup, a standing decision, live thread duties, setup or a handoff. |
+| `references/agent-rules.md` | AGENTS.md points here for a blocked tool, process cleanup, the strongest tier, a standing decision, live thread duties, setup or a handoff. |
 | `references/preflight.md` | A session starts `/idea`, `/join`, `/back` or `build`, or a sandbox blocker shows up: an install, `.git`, a port or a browser. |
