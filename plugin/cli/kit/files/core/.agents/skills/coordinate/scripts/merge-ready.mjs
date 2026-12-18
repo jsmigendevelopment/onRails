@@ -10,6 +10,8 @@
 //   `escalate #<pr>`: the coordinator starts that fix round or escalates. It never sits. It queues each once: it posts
 //   `Queued: <that line> @ <sha>`, and while a trusted one names the head it prints `wait #<pr>: ... already queued`.
 //   --merge-only (the end of a review job, which starts no builder) skips this: only the coordinator's sweep queues.
+// - A PR labelled `status:blocked` (blocked.mjs, #2429) holds while its trusted `Blocked @ <sha>:` line names the head:
+//   no queue, no merge. Once the head moves, the sweep removes the label and the PR goes back to review.
 // - Else it merges when all three hold (the rulings on #2348, 2026-12-16 and 12-17): an unedited comment whose first line is exactly
 //   `Code review: approve @ <sha>` and which names `Reviewer run: <run id> · <model>` on a line of its own; that run is
 //   none of the builder runs (`Builder-run: <id>` trailers in the pull request's commits, `Builder run: <id>` lines in
@@ -24,6 +26,7 @@
 // 3: stopped, nothing read or merged.
 import { execFileSync } from "node:child_process";
 import { trustFromRepo, trustedAuthor } from "../../ask/scripts/github-records.mjs";
+import { BLOCKED_LABEL, blockState, blockedHead } from "./blocked.mjs";
 import { commandFor } from "./command-for.mjs";
 import { hardStop, saveStatus } from "./merge-ready-state.mjs";
 import { STOPPED, check as checkStop } from "./stop-switch.mjs";
@@ -127,11 +130,28 @@ function queue(opts, pr, sha, found, say) {
   say(`${directive}: ${why}`);
 }
 
+/** A PR with the terminal label (#2429): true while it holds at its blocked head; at a new head it drops the label. */
+function held(opts, pr, sha, comments, trust, say) {
+  const at = blockedHead(comments, (c) => trustedAuthor(c, trust));
+  const state = blockState(pr, at, sha);
+  if (state === "hold") {
+    const why = at ? "until its head changes" : "with no trusted Blocked record, left for a person";
+    return say(`hold #${pr.number} @ ${sha}: ${BLOCKED_LABEL} ${why}`), true;
+  }
+  if (state === "release") {
+    ghText("--method", "DELETE", `repos/${opts.repo}/issues/${pr.number}/labels/${encodeURIComponent(BLOCKED_LABEL)}`);
+    say(`release #${pr.number} @ ${sha}: the head moved from ${at}, so it goes back to review`);
+  }
+  return false;
+}
+
 /** One pull request: prints its line. Returns "merged", "approved" (still unmerged) or null. */
 function sweepOne(opts, trust, pr, say) {
   const sha = pr.head?.sha;
   if (!SHA.test(sha ?? "")) return say(`skip #${pr.number}: GitHub gave no head sha`), null;
-  const found = evidence(all(`repos/${opts.repo}/issues/${pr.number}/comments?per_page=100`), trust, sha);
+  const comments = all(`repos/${opts.repo}/issues/${pr.number}/comments?per_page=100`);
+  if (held(opts, pr, sha, comments, trust, say)) return null;
+  const found = evidence(comments, trust, sha);
   if (found.changes) {
     if (!opts.mergeOnly) queue(opts, pr, sha, found, say);
     return null;

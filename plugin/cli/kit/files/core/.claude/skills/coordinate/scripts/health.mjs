@@ -1,6 +1,9 @@
 // Autopilot's health check (#2393). No model and no API calls: it reads what health-collect.mjs saved.
 //   node health.mjs check [--json]     the waste alarm first, the sweep's age, then one line per project.
-//                                      Exit 1 when any PR is stuck (the doctor's cue), 0 when none, 2 on a usage error.
+//                                      Exit 1 when any PR is stuck (the doctor's cue) or one action repeats on one PR
+//                                      (the waste alarm, #2429), 0 when neither, 2 on a usage error.
+//   node health.mjs waste              the waste alarm alone. Exit 1, naming each PR, when one action ran 3+ times on
+//                                      it in 2h; 0 when none.
 //   node health.mjs record --repo <owner/repo> --pr <n> --action <name> [--head <sha>] [--outcome noop|changed|rate-limit]
 //                                      one line in the action log; every fix round and every rate-limit hit is recorded
 //   node health.mjs fix-gate --repo <owner/repo> --pr <n> --head <sha>
@@ -18,7 +21,7 @@ const HOUR = 3600_000;
 export const STUCK_AGE_H = 24;
 export const UNTOUCHED_H = 2;
 export const STALL_H = 3;
-export const STUCK_LABELS = ["needs-human", "blocker"];
+export const STUCK_LABELS = ["needs-human", "blocker", "status:blocked"];
 const WASTE_WINDOW_H = 2;
 const WASTE_REPEATS = 3;
 
@@ -62,15 +65,22 @@ export function stuckReason(pr, t) {
   return age > STUCK_AGE_H ? `open ${fmtH(age)}` : null;
 }
 
-/** The waste alarm's lines: one action repeated on one PR, rate-limit hits and no-op rounds, all in the last 2h. */
-export function wasteLines(actions, t) {
-  const recent = actions.filter((row) => hoursSince(row.at, t) <= WASTE_WINDOW_H);
+const recentActions = (actions, t) => actions.filter((row) => hoursSince(row.at, t) <= WASTE_WINDOW_H);
+
+/** One line per PR and action repeated 3 or more times in the last 2h: the loop is spending runs on it. */
+export function repeatLines(actions, t) {
   const repeats = new Map();
-  for (const row of recent.filter((r) => r.pr)) {
+  for (const row of recentActions(actions, t).filter((r) => r.pr)) {
     const key = `${row.repo}#${row.pr} ${row.action}`;
     repeats.set(key, (repeats.get(key) || 0) + 1);
   }
-  const lines = [...repeats].filter(([, n]) => n >= WASTE_REPEATS).map(([key, n]) => `waste: ${key} ×${n} in ${WASTE_WINDOW_H}h`);
+  return [...repeats].filter(([, n]) => n >= WASTE_REPEATS).map(([key, n]) => `waste: ${key} ×${n} in ${WASTE_WINDOW_H}h`);
+}
+
+/** The waste alarm's lines: one action repeated on one PR, rate-limit hits and no-op rounds, all in the last 2h. */
+export function wasteLines(actions, t) {
+  const recent = recentActions(actions, t);
+  const lines = repeatLines(actions, t);
   const limits = recent.filter((row) => row.outcome === "rate-limit").length;
   const noops = recent.filter((row) => row.outcome === "noop").length;
   if (limits) lines.push(`waste: ${limits} rate-limit hit${limits > 1 ? "s" : ""} in ${WASTE_WINDOW_H}h`);
@@ -127,7 +137,7 @@ export function report(snapshot, last, actions, t) {
   const projects = (snapshot?.projects || []).map((p) => ({ name: p.name, repo: p.repo, ...projectReport(p, t) }));
   const lines = [...wasteLines(actions, t), sweepLine(last, snapshot?.interval_min ?? 10, t), ...projects.map((p) => p.line)];
   const stuck = projects.flatMap((p) => p.stuck.map((s) => ({ repo: p.repo, number: s.pr.number, why: s.why })));
-  return { lines, stuck };
+  return { lines, stuck, repeats: repeatLines(actions, t) };
 }
 
 /** `--name value` pairs and bare words; a flag with no value is true. */
@@ -147,7 +157,12 @@ function main(argv) {
   if (cmd === "check") {
     const out = report(readJson(join(dir, "snapshot.json")), readJson(join(dir, "last-sweep.json")), readActions(dir), now());
     console.log(a.json ? JSON.stringify(out) : out.lines.join("\n"));
-    return out.stuck.length ? 1 : 0;
+    return out.stuck.length || out.repeats.length ? 1 : 0;
+  }
+  if (cmd === "waste") {
+    const lines = repeatLines(readActions(dir), now());
+    console.log(lines.length ? lines.join("\n") : `waste: no action repeated on one PR in ${WASTE_WINDOW_H}h`);
+    return lines.length ? 1 : 0;
   }
   if (cmd === "record" && a.repo && a.pr && a.action) {
     appendAction({ repo: a.repo, pr: Number(a.pr), action: a.action, head: a.head || null, outcome: a.outcome || null }, dir);
@@ -157,7 +172,7 @@ function main(argv) {
     console.log(fixGate(readActions(dir), a.repo, a.pr, a.head));
     return 0;
   }
-  console.error("Usage: health.mjs check [--json] | record --repo R --pr N --action A [--head SHA] [--outcome O] | fix-gate --repo R --pr N --head SHA");
+  console.error("Usage: health.mjs check [--json] | waste | record --repo R --pr N --action A [--head SHA] [--outcome O] | fix-gate --repo R --pr N --head SHA");
   return 2;
 }
 
