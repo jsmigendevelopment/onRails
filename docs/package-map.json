@@ -32,7 +32,6 @@
     "routing": ["core", "pa"],
     "secrets": ["core"],
     "seo": ["core"],
-    "stack": ["core"],
     "stack-monorepo-expo": ["core"],
     "stack-tanstack-start": ["core"],
     "test-by-hand-as-the-user": ["core"],

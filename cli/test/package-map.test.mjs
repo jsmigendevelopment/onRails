@@ -170,7 +170,8 @@ test("AC-2368-1: WHEN the map is read against the repo THEN all skills, skill sc
   const map = realMap();
   const files = repoFiles();
   assert.deepEqual(Object.keys(map.packages).sort(), ["autopilot", "core", "pa"]);
-  assert.equal(Object.keys(map.skills).length, 36, "the map names the 36 skills");
+  // #2547 and #2549 moved the standalone wireframes and stack skills into idea's references.
+  assert.equal(Object.keys(map.skills).length, 34, "the map names the 34 skills");
   const scripts = files.filter((f) => SCRIPT.test(f));
   assert.ok(scripts.length >= 180, `found ${scripts.length} canonical skill scripts`);
   assert.deepEqual(inventoryProblems(map, files), []);
