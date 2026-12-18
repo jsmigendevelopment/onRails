@@ -220,3 +220,63 @@ test("AC-12181910-1/2: WHEN a caller must explain a held or missing notification
     assert.ok(after < NOTIFY_BYTES_BEFORE, `${root}/ask/SKILL.md is smaller: ${NOTIFY_BYTES_BEFORE} bytes before, ${after} after`);
   }
 });
+
+// #2741 (slice 2): ask keeps a short "A check only the person can run" trigger inline, with the ask-last rule, the
+// exact sha and the stale-ask limit, and loads the full walkthrough (each level, a worked example) from
+// references/owner-check.md only when a check needs what only the person has. A routine ask never loads it.
+const OWNER_BYTES_BEFORE = 28824; // the entry file on aimain before #2741 slice 2 (0da6df02), the same on both mirrors
+const OWNER_REF = "references/owner-check.md";
+const OWNER_FIXTURE = [
+  { case: "a routine ask", hardware: false, loads: [] },
+  { case: "a check needs hardware the worker can't reach", hardware: true, loads: [OWNER_REF] },
+];
+
+// The full walkthrough, in order: ask last, the exact sha, the repeat-request limit, each level and the example.
+const WALKTHROUGH = [
+  "Only after every review pass is green and the head is checked on main merged in (`coordinate`, step 7).",
+  "**Name the exact sha:** `Try <check> on <sha>`.",
+  "**A new commit makes the ask stale.**",
+  "Don't ask again until the head stops moving: one ask per settled head, never one per push.",
+  "**Below Full:** one ⏳ decision",
+  "**On Full:** nothing waits on it (decision 263-1).",
+  "put the check, with the merged sha, in the next ℹ️ FYI. A failure the person reports is a bug issue.",
+  "Pull request #41 adds a systemd unit.",
+  "The ask on `e4f5a6b` is stale. Wait until the head stops moving, then ask once on `0c9d8e7`.",
+];
+
+// What every path keeps inline: the trigger and the mandatory ask-last, exact-sha and stale-ask rules.
+const OWNER_INLINE = [
+  "## A check only the person can run",
+  "A check needs real hardware, an init system or a device the sandbox can't run? Load `references/owner-check.md` now",
+  "**Ask last, once**, on the exact sha.",
+  "A new commit makes the ask stale: don't ask again until the head stops moving.",
+];
+
+test("AC-12182007-1/2: WHEN a check requires hardware the worker can't access THEN the installed ask routes to the owner-check reference with the ask-last rule, exact revision and repeat-request limit, and a routine ask reads a smaller entry without the walkthrough", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of MIRRORS) {
+    const entry = readFileSync(`${dir}/${root}/ask/SKILL.md`, "utf8");
+    const rows = references(entry).filter(([, when]) => when.startsWith("A check needs what only the person has"));
+    assert.deepEqual(rows.map(([path]) => path), [OWNER_REF], `${root}: the References table indexes the owner check once`);
+    assert.ok(exists(dir, `${root}/ask/${OWNER_REF}`), `${root}/ask indexes ${OWNER_REF}, which is installed`);
+    for (const c of OWNER_FIXTURE) {
+      const loads = c.hardware ? rows.map(([path]) => path) : [];
+      assert.deepEqual(loads, c.loads, `${root} · ${c.case}: the indexed files it loads`);
+      for (const line of OWNER_INLINE) assert.ok(entry.includes(line), `${root} · ${c.case}: the entry keeps ${line}`);
+      // A second inline copy left in the entry file would reach every routine ask too.
+      for (const line of WALKTHROUGH) assert.ok(!entry.includes(line), `${root}: ${line} is not in the entry file`);
+      if (!c.hardware) continue;
+      const text = [entry, ...loads.map((path) => readFileSync(`${dir}/${root}/ask/${path}`, "utf8"))].join("\n");
+      let at = -1;
+      for (const line of WALKTHROUGH) {
+        const next = text.indexOf(line, at + 1);
+        assert.ok(next > at, `${root} · ${c.case}: ${line} is there, in order`);
+        at = next;
+      }
+    }
+    const after = Buffer.byteLength(entry, "utf8");
+    assert.ok(after < OWNER_BYTES_BEFORE, `${root}/ask/SKILL.md is smaller: ${OWNER_BYTES_BEFORE} bytes before, ${after} after`);
+  }
+});
