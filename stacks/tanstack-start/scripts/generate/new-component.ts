@@ -32,5 +32,5 @@ const written = writeAll([
   [join(dir, 'ui/components', `${name}.tsx`), render(template('parts/component.tsx.tpl'), tokens)],
   [join(dir, 'ui/components', `${name}.test.tsx`), render(template('parts/component.test.tsx.tpl'), tokens)],
 ])
-tidy(written)
+await tidy(written)
 report(written, ['Use it from a section or another component of the module.'])

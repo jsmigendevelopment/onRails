@@ -6,8 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { spawnSync } from "./child.mjs";
-import { fakeGh, put, tmp, unixOnly } from "./helpers.mjs";
+import { execFileSync, spawnSync } from "./child.mjs";
+import { fakeGh, put, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { REPO, SCRIPTS, SHA } from "./insights-land-fakes.mjs";
 
 const MERGED = "d".repeat(40);
@@ -37,7 +37,8 @@ const api = (over = {}) => ({
 /** Runs a copy of merge.mjs with `args`, next to a fake missing-records.mjs run as `plan` says, against `answers`. */
 function merge(answers, { plan = {}, args = [], noCheck = false } = {}) {
   const dir = tmp("onrails-merge-");
-  for (const name of ["merge.mjs", "command-for.mjs"]) put(dir, name, readFileSync(join(REPO, SCRIPTS, name), "utf8"));
+  execFileSync("git", ["init", "-q"], { cwd: dir, env: safeEnv() });
+  for (const name of ["merge.mjs", "command-for.mjs", "main-status.mjs", "stop-switch.mjs"]) put(dir, name, readFileSync(join(REPO, SCRIPTS, name), "utf8"));
   put(dir, "missing-records.mjs", FAKE_CHECK);
   put(dir, "plan.json", JSON.stringify(plan));
   if (noCheck) rmSync(join(dir, "missing-records.mjs"));

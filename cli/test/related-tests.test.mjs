@@ -165,3 +165,12 @@ test("AC-1920-4: WHEN the root package.json is read THEN check:related runs scri
   const review = realRead(".agents/skills/pr-review/SKILL.md");
   assert.match(review, /^ {3}- \*\*The project has a `check:related` command\?\*\* Run it on the head: it runs the tests related to the change\. Name it in the verdict\.$/m);
 });
+
+test("AC-2330-3: WHEN related tests select an empty or all-skipped suite THEN --run fails", () => {
+  for (const body of ["", PASS.replace("test(", "test.skip(")]) {
+    const dir = repo({ "evals/test/ok.test.mjs": PASS }, { "evals/test/ok.test.mjs": body });
+    const result = run(dir, "--base", "main", "--run");
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /evals\/test\/ ran no tests/);
+  }
+});

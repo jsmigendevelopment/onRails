@@ -25,6 +25,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { commandFor } from "./command-for.mjs";
+import { mainHalt } from "./main-status.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const USAGE = "usage: merge.mjs <pr> --repo <owner>/<name> --sha <40-character lower-case sha> [--coordination <n>]";
@@ -218,6 +219,8 @@ function treeOf(repo, ref) {
 /** Runs the check, the merge and the tree check in order. Returns the exit code; prints one line per step. */
 async function main(opts) {
   const say = (line, code) => (process.stdout.write(`merge: ${line}\n`), code);
+  const halt = mainHalt(opts);
+  if (halt) return say(`not merged: ${halt}.`, 1);
   let profile;
   let mode;
   try {
@@ -239,6 +242,9 @@ async function main(opts) {
     const clear = mode === "exception" ? await clearCheck(opts, profile, say) : null;
     if (clear) return say(`not merged: ${clear}, so no merge call was made.`, 1);
   }
+  // Main can go red while the checks are running. Both merge paths pass here.
+  const latest = mainHalt(opts);
+  if (latest) return say(`not merged: ${latest}.`, 1);
   let merged;
   try {
     // The path goes last: gh sends the -f fields as the PUT's body.

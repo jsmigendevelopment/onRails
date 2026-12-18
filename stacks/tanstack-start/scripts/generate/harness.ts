@@ -1,6 +1,5 @@
 // The scratch-app harness the generator tests share (#710). Each generator runs in a scratch copy
-// of the app's files, with a fake `pnpm` on PATH that only logs its arguments, so ESLint, Prettier
-// and drizzle-kit can never run (or be missed) here.
+// of the app's files. The fake pnpm logs tool calls and supplies Drizzle's expected SQL output.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
@@ -22,6 +21,8 @@ import { afterAll, beforeAll } from 'vitest'
 
 const PACK = join(import.meta.dirname, '../..')
 export const MOD = 'dry-widgets'
+export const DRIZZLE_OUT = `out=migrations
+if [ "$6" = --config ]; then out="$(dirname "$7")/migrations"; fi`
 let root = ''
 let counter = 0
 
@@ -40,9 +41,9 @@ export function snapshot(dir: string): string[] {
 export type Run = { status: number | null; stdout: string; stderr: string; pnpmCalls: string }
 
 /** Runs one generator script of the pack with the scratch folder as the app's root. */
-export function generate(cwd: string, script: string, args: string[]): Run {
+export function generate(cwd: string, script: string, args: string[], nodeArgs: string[] = []): Run {
   const log = join(root, `pnpm-${counter++}.log`)
-  const r = spawnSync(process.execPath, [join(PACK, 'scripts/generate', script), ...args], {
+  const r = spawnSync(process.execPath, [...nodeArgs, join(PACK, 'scripts/generate', script), ...args], {
     cwd,
     encoding: 'utf8',
     env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`, PNPM_LOG: log },
@@ -64,7 +65,17 @@ export function withScratchApps() {
     root = mkdtempSync(join(tmpdir(), 'generate-dry-'))
     mkdirSync(join(root, 'bin'))
     const fake = join(root, 'bin/pnpm')
-    writeFileSync(fake, '#!/bin/sh\necho "$@" >> "$PNPM_LOG"\n')
+    writeFileSync(
+      fake,
+      `#!/bin/sh
+echo "$@" >> "$PNPM_LOG"
+if [ "$2" = drizzle-kit ]; then
+  ${DRIZZLE_OUT}
+  mkdir -p "$out"
+  echo "CREATE TABLE $5 (id text);" > "$out/0002_$5.sql"
+fi
+`,
+    )
     chmodSync(fake, 0o755)
     // Only the files the generators read and edit, so the app's own modules and routes (which a
     // person renames or deletes) never matter. Made-up `dry-` names can't be taken by an app.

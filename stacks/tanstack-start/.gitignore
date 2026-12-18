@@ -7,6 +7,9 @@ dist
 .vite
 .tanstack
 
+# Shared by the migration generation commands
+.onrails-migration.lock/
+
 # Cloudflare local state and generated types (pnpm typecheck regenerates them)
 .wrangler
 worker-configuration.d.ts

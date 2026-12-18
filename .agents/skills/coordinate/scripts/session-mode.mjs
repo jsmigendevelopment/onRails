@@ -7,8 +7,10 @@
 //       The coordinator starts every Claude Code session this way (builder, reviewer, PM, research helper, CTO), with
 //       the `ledger.mjs add` fields but no mode=, and adds no permission flag of its own: no bypassPermissions,
 //       --dangerously-skip-permissions, --allowedTools or --settings. A session the person started keeps its mode.
+//       Its row is the launch's ledger row: don't add another. Exit 2 starts nothing: send one ⏳ decision.
 //   node session-mode.mjs hook       Notification hook: a kit-started session's permission prompt is recorded
-//   node session-mode.mjs stalled [--json]   one line per kit-started session waiting on a prompt for 10 min; exit 1
+//   node session-mode.mjs stalled [--json]   one line per kit-started session waiting on a prompt for 10 min; exit 1.
+//       Each sweep runs it and posts each line as an ℹ️ FYI with its link, then answers the prompt or restarts the job.
 // Full and Recommended (the Level line in docs/stack.md) start in auto. Hands-on, custom, a missing line or a missing
 // file pass no flag, so a level below the one that allows auto never gets it. `permission_mode` under [sessions] in
 // docs/profile.toml is the opt-out, and wins on Full and Recommended. bypassPermissions is never a mode here: auto
