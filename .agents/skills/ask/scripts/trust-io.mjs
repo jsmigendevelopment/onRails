@@ -26,14 +26,14 @@ export function readInput(file) {
   }
 }
 
-export function sh(cmd, args, { cwd, input, countBytes } = {}) {
+export function sh(cmd, args, { cwd, input, countBytes, captureError } = {}) {
   // A secondary check may run in the main checkout. Resolve tools against the invoking checkout too.
   const layout = repoLayout(process.cwd());
   const allowDir = (dir) => layout !== null && outsideOrUnread(dir, layout) === true;
   const how = commandFor(cmd, args, { cwd, includeHomeCheckout: true, allowDir });
   if (how.why) throw new Error(how.why);
   const raw = execFileSync(how.file, how.args, {
-    cwd, input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
+    cwd, input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", captureError ? "pipe" : "ignore"],
     env: how.env, windowsVerbatimArguments: how.verbatim, maxBuffer: MAX_INPUT_BYTES,
   });
   countBytes?.(Buffer.byteLength(raw));

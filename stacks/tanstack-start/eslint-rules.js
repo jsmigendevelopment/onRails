@@ -109,6 +109,54 @@ const ssrNeedsPendingComponent = {
   },
 }
 
+/** A `.prepare(...)` call, whose result is a D1 prepared statement. */
+const isPrepare = (node) =>
+  node?.type === 'CallExpression' &&
+  node.callee.type === 'MemberExpression' &&
+  !node.callee.computed &&
+  node.callee.property.name === 'prepare'
+
+/** The receiver of `.bind()` is a D1 statement: `db.prepare(sql)` itself, or a const set to one. */
+function isStatement(node, scope) {
+  if (isPrepare(node)) return true
+  if (node.type !== 'Identifier') return false
+  for (let s = scope; s; s = s.upper) {
+    const variable = s.set.get(node.name)
+    if (!variable) continue
+    const [def] = variable.defs
+    return def?.type === 'Variable' && def.parent.kind === 'const' && isPrepare(def.node.init)
+  }
+  return false
+}
+
+const isUndefined = (node) =>
+  (node.type === 'Identifier' && node.name === 'undefined') ||
+  (node.type === 'UnaryExpression' && node.operator === 'void')
+
+/**
+ * The stack skill's Gotcha 9: D1 throws `D1_TYPE_ERROR` on an `undefined` bind, so a missing value
+ * binds `null`. Only binds on a D1 statement are checked: `fn.bind(undefined)` is plain JavaScript.
+ */
+const d1BindNoUndefined = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Disallow binding undefined to a D1 prepared statement' },
+    schema: [],
+    messages: { undefined: 'D1 throws D1_TYPE_ERROR on an undefined bind. Bind null for a missing value.' },
+  },
+  create(context) {
+    return {
+      'CallExpression[callee.type="MemberExpression"][callee.computed=false][callee.property.name="bind"]'(
+        node,
+      ) {
+        if (!isStatement(node.callee.object, context.sourceCode.getScope(node))) return
+        for (const arg of node.arguments)
+          if (isUndefined(arg)) context.report({ node: arg, messageId: 'undefined' })
+      },
+    }
+  },
+}
+
 const FUNCTION = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/
 
 /**
@@ -130,6 +178,69 @@ const queryClientPerRequest = {
       'NewExpression[callee.name="QueryClient"]'(node) {
         const inFunction = context.sourceCode.getAncestors(node).some((a) => FUNCTION.test(a.type))
         if (!inFunction) context.report({ node, messageId: 'shared' })
+      },
+    }
+  },
+}
+
+const RETRY_ON_MOUNT =
+  'NewExpression[callee.name="QueryClient"] Property[key.name="defaultOptions"] > ObjectExpression > Property[key.name="queries"] > ObjectExpression > Property[key.name="retryOnMount"]'
+
+/**
+ * The stack skill's Gotcha 18: an explicit `retryOnMount` in the QueryClient's query defaults is
+ * `false`, so a query error the server rendered stays on screen instead of refetching on hydration
+ * (the refetch flashed a loading state and became the page's LCP). Per-query overrides stay free.
+ */
+const noRetryOnMount = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require retryOnMount: false in the QueryClient query defaults' },
+    schema: [],
+    messages: {
+      retry:
+        '`retryOnMount` refetches a server-rendered error on hydration and flashes a loading state. Set it to false (the stack skill, Gotcha 18).',
+    },
+  },
+  create(context) {
+    return {
+      [RETRY_ON_MOUNT](node) {
+        if (node.value.type !== 'Literal' || node.value.value !== false)
+          context.report({ node, messageId: 'retry' })
+      },
+    }
+  },
+}
+
+const PENDING = { defaultPendingMs: 300, defaultPendingMinMs: 500 }
+
+/**
+ * The stack skill's Loading rule: a navigation slower than 300 ms shows the page skeleton, and keeps
+ * it for at least 500 ms so it never flashes. Swapped or missing, the skeleton flashes or lags.
+ * Per-route `pendingMs` and `pendingMinMs` stay free.
+ */
+const routerPendingDefaults = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require the documented 300 ms pending delay and 500 ms minimum on createRouter()' },
+    schema: [],
+    messages: {
+      wrong:
+        '`{{name}}` is {{expected}} ms (the stack skill, Loading): a skeleton after 300 ms, shown for at least 500 ms.',
+      missing: 'createRouter() sets `{{name}}: {{expected}}` (the stack skill, Loading).',
+    },
+  },
+  create(context) {
+    return {
+      'CallExpression[callee.name="createRouter"] > ObjectExpression.arguments:first-child'(node) {
+        const props = new Map(
+          node.properties.filter((p) => p.type === 'Property').map((p) => [p.key.name, p]),
+        )
+        for (const [name, expected] of Object.entries(PENDING)) {
+          const prop = props.get(name)
+          if (!prop) context.report({ node, messageId: 'missing', data: { name, expected } })
+          else if (prop.value.type !== 'Literal' || prop.value.value !== expected)
+            context.report({ node: prop, messageId: 'wrong', data: { name, expected } })
+        }
       },
     }
   },
@@ -173,6 +284,18 @@ export const storeImports = {
     'A store holds client-only state. Server data and its types stay in TanStack Query (the module hooks).',
 }
 
+/**
+ * For a module's search.ts: route parsers ship in the entry chunk with the route tree, so a schema
+ * library there costs every page (stack skill, "Routes, search params and server data"). Types may
+ * come from it; the server keeps checking input with the module's Zod schemas.
+ */
+export const searchParserImports = {
+  group: ['zod', 'zod/*'],
+  allowTypeImports: true,
+  message:
+    'A route parser ships on every page: write it as a plain function, not Zod. The server still checks input with the module schemas.',
+}
+
 export default {
   meta: { name: 'local' },
   rules: {
@@ -181,6 +304,9 @@ export default {
     'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
     'ssr-needs-pending-component': ssrNeedsPendingComponent,
+    'd1-bind-no-undefined': d1BindNoUndefined,
     'query-client-per-request': queryClientPerRequest,
+    'router-pending-defaults': routerPendingDefaults,
+    'no-retry-on-mount': noRetryOnMount,
   },
 }

@@ -163,7 +163,7 @@ function restUnedited(repo, repoId, id, expected) {
   if (!isObject(record) || record.node_id !== id || record.body !== expected) return null;
   const { created_at: created, updated_at: updated } = record;
   if (typeof created !== "string" || !created || created !== updated) return null;
-  return { body: expected, edited: false, lastEditedAt: null, editor: null };
+  return { body: expected, edited: false, lastEditedAt: null, editor: null, viaRest: true };
 }
 
 const NONE = "no edit check ran";

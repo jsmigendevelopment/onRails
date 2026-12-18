@@ -76,7 +76,7 @@ test("AC-2577-1: the scan keeps its library lookup, draft state and independent 
   for (const root of ROOTS) {
     const skill = readFileSync(`${dir}/${root}/research/SKILL.md`, "utf8").replaceAll("\r\n", "\n");
     const entry = section(skill, "Competitor scan");
-    assert.match(entry, /^Competitor scan\n\nA lighter kind of research, started by `grill`/);
+    assert.match(entry, /^Competitor scan\n\nA lighter kind of research, started by the grill \(`\.\.\/idea\/references\/grill\.md`\)/);
     assert.match(entry, /^0\. \*\*Use step 0 above\.\*\*/m, `${root}: the destination and library step stays in the entry`);
     assert.match(entry, /stays `draft` until its independent fact-check is done/);
 
@@ -89,7 +89,80 @@ test("AC-2577-1: the scan keeps its library lookup, draft state and independent 
       assert.match(sentence, /^In `repo` mode\b| in `repo` mode\.$/, sentence);
     }
 
-    assert.match(readFileSync(`${dir}/${root}/grill/SKILL.md`, "utf8"), /the competitor scan \(see `research`, "Competitor scan"\)/);
+    assert.match(readFileSync(`${dir}/${root}/idea/references/grill.md`, "utf8"), /the competitor scan \(see `research`, "Competitor scan"\)/);
     assert.match(readFileSync(`${dir}/${root}/join/SKILL.md`, "utf8"), /run the `research` skill's "Competitor scan"/);
+  }
+});
+
+// research/SKILL.md on aimain before #2681, in UTF-8 bytes, the same in both mirrors.
+const BEFORE_2681 = 13921;
+const CAPTURE = "references/capture.md";
+// The capture procedure moved out of step 9: no copy may stay inline in the entry.
+const PROCEDURE = [
+  "check that the repo is private and refuse a public one",
+  "read its `research-library.json`, write the entry where it says, run its checks, and open a pull request. Don't ask.",
+  "offer once to make a private one. Record the answer, so you never offer again.",
+  "Done when the library's checks pass and the pull request is open, or the refusal or the \"no\" is recorded.",
+];
+// Each path through step 9: what it must still read in the entry, and whether it loads the capture reference.
+const PATHS = [
+  { path: "a quick lookup", keeps: /Skip it for a quick lookup \(a version, a doc link\)/, loads: false },
+  { path: "private research", keeps: /In `private` mode the dossier is already in the library \(step 2\)\./, loads: false },
+  { path: "Full automation", keeps: /\*\*On Full automation, skip this step:\*\* no offer, no capture, `offered` left unset\. Step 10's FYI says the dossier wasn't saved to a library\./, loads: false },
+  { path: "a new repo-mode dossier below Full", keeps: /in `repo` mode below Full: follow `references\/capture\.md`\./, loads: true },
+];
+
+function stepNine(skill) {
+  const step = section(skill, "How").split(/\n(?=\d+\. )/).find((text) => text.startsWith("9. "));
+  assert.ok(step, "missing step 9");
+  return step;
+}
+
+/** The `references/...` files a path through step 9 loads: none when the entry tells it to skip. */
+function loads(step, path) {
+  return path.loads ? [...step.matchAll(/`(references\/[^`]+)`/g)].map((m) => m[1]) : [];
+}
+
+test("AC-2681-1: WHEN step 9 is followed for a quick lookup, private research, Full and a new repo-mode dossier below Full THEN only the last loads the capture reference and every path keeps its required steps", () => {
+  const dir = install();
+  const entries = [];
+  for (const root of ROOTS) {
+    const entryPath = `${dir}/${root}/research/SKILL.md`;
+    entries.push(readFileSync(entryPath));
+    const skill = readFileSync(entryPath, "utf8").replaceAll("\r\n", "\n");
+    const step = stepNine(skill);
+
+    for (const path of PATHS) {
+      assert.match(step, path.keeps, `${root} · ${path.path}: step 9 keeps its rule`);
+      assert.deepEqual(loads(step, path), path.loads ? [CAPTURE] : [], `${root} · ${path.path}: the files it loads`);
+    }
+    assert.match(indexed(skill).get(CAPTURE) ?? "", /Step 9: a new dossier in `repo` mode below Full/, `${root}: the References row loads ${CAPTURE} for step 9 only`);
+    for (const line of PROCEDURE) assert.ok(!skill.includes(line), `${root}: no inline copy of "${line}" in the entry`);
+
+    // The reference resolves next to the entry and keeps the procedure, its privacy rule and the library sections it names.
+    const capture = readFileSync(`${dir}/${root}/research/${CAPTURE}`, "utf8").replaceAll("\r\n", "\n");
+    for (const line of PROCEDURE) assert.ok(capture.includes(line), `${root}: ${CAPTURE} keeps "${line}"`);
+    assert.match(capture, /`~\/\.onrails\/profile\.toml`, never `docs\/profile\.toml`/);
+    assert.match(capture, /its name and link stay out of the project, the board, issues and FYIs/);
+    const library = readFileSync(`${dir}/${root}/research/references/library.md`, "utf8");
+    const named = [...capture.matchAll(/"([^"]+)" in `library\.md`|`library\.md` says \("([^"]+)"\)/g)].map((m) => m[1] ?? m[2]);
+    assert.deepEqual(named, ["Find the library", "Capture", "No library yet", "Privacy"], `${root}: the library sections ${CAPTURE} names`);
+    for (const name of named) {
+      assert.match(library, new RegExp(`^## ${name}$`, "m"), `${root}: ${CAPTURE} names library.md's "${name}" section, which exists`);
+    }
+  }
+  assert.deepEqual(entries[0], entries[1], "both mirrors install the same entry file");
+  assert.ok(entries[0].length < BEFORE_2681, `entry file shrank: ${entries[0].length} B < ${BEFORE_2681} B`);
+});
+
+test("AC-2681-1: reuse keeps its private handoff and the digest refresh in the entry, without the capture reference", () => {
+  const dir = install();
+  for (const root of ROOTS) {
+    const skill = readFileSync(`${dir}/${root}/research/SKILL.md`, "utf8").replaceAll("\r\n", "\n");
+    const how = section(skill, "How");
+    assert.match(how, /Reuse each `current` dossier and finish that question here\. In `private` mode, its handoff follows step 10\./);
+    assert.match(how, /\*\*In `private` mode, including on Full and when reusing a dossier,\*\* give the CTO the recommendation in plain words\./);
+    assert.match(how, /11\. \*\*Refresh the app's digest\*\* once the decision is made/);
+    assert.match(stepNine(skill), /Skip it for a quick lookup \(a version, a doc link\) and a reused dossier\./);
   }
 });
