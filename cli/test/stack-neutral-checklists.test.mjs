@@ -8,7 +8,7 @@ const root = new URL("../../", import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), "utf8");
 const build = read(".agents/skills/build/SKILL.md");
 const review = read(".agents/skills/pr-review/SKILL.md");
-const security = read(".agents/skills/web-security/SKILL.md");
+const security = read(".agents/docs/web-security/README.md");
 
 /** The text between `start` and the next `end` after it. */
 function between(text, start, end) {

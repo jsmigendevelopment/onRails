@@ -88,7 +88,8 @@ test("AC-254-3: WHEN the level is Recommended THEN /back still offers triage and
   assert.match(step("Below Full, offer to start the dev server too"), /On Full, put the command that starts it in the report\./);
   assert.match(step("4. **Who else is working?**"), /Below Full, then ask: \*"Is anyone else, or any other agent, working on this repo right now\?"\*/);
   assert.match(step("- **A problem in this app**", RETRO), /Below Full, don't add `status:ready`: the person picks it\./);
-  assert.match(step("- **A flaw in the kit itself**", RETRO), /Below Full, .*\*\*Never file it there without their yes\.\*\* On a yes: `gh issue create/);
+  // #2416: a kit lesson stays local below Full as on Full; nothing waits on a yes because nothing is filed upstream.
+  assert.match(step("- **A flaw in the kit itself**", RETRO), /At every level, Full included, nothing goes upstream: no issue, comment or search in the kit's repo/);
   assert.match(step("10. **On Full, start the loop again.**"), /Below Full, the loop starts when the person picks it in step 7\./);
 });
 
@@ -96,7 +97,9 @@ test("#254 items 1 and 2: on Full each step is a pick, and starting the loop is 
   assert.match(step("7. **Triage.**"), /On Full, it's a report line, not a question/);
   assert.match(step("4. **Who else is working?**"), /On Full, don't ask: state what you found in the report/);
   assert.match(step("- **A problem in this app**", RETRO), /On Full, add `status:ready` and a priority, so the loop builds it\./);
-  assert.match(step("- **A flaw in the kit itself**", RETRO), /On Full, file it now with that command .*never as waiting on the person\./);
+  // #2416: on Full the kit lesson is staged through lesson check and kept locally, never filed.
+  assert.match(RETRO, /^  - Stage it: `node \.agents\/skills\/retro\/scripts\/kit-lesson\.mjs stage <file>`\. It runs `lesson check`/m);
+  assert.doesNotMatch(step("- **A flaw in the kit itself**", RETRO), /gh issue create/);
   const loop = step("10. **On Full, start the loop again.**");
   assert.match(loop, /hasn't said pause or stop\? Start `coordinate` now, as the last thing `\/back` does/);
   assert.match(loop, /\*\*Done when\*\* the timer is armed or a live loop was found/);

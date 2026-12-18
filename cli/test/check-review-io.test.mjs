@@ -125,7 +125,7 @@ test("Worktrees: relative and absolute checker paths find the reader in a spaced
   git("commit", "--allow-empty", "-qm", "fixture");
   git("worktree", "add", "--detach", worktree, "HEAD");
   put(worktree, SCRIPT, readFileSync(join(ROOT, SCRIPT), "utf8"));
-  for (const skill of ["ask", "coordinate"]) {
+  for (const skill of ["ask", "coordinate", "pr-review"]) {
     const scripts = join(".agents", "skills", skill, "scripts");
     cpSync(join(ROOT, scripts), join(worktree, scripts), { recursive: true });
   }
