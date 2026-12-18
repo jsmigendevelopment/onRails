@@ -184,11 +184,12 @@ function mergeRun(answers, profile) {
     put(dir, `${SCRIPTS}/${name}`, readFileSync(join(REPO, SCRIPTS, name), "utf8"));
   }
   copyGitHubTrust(dir);
-  const toml = ".agents/skills/writing-for-people/scripts/prose-toml.mjs";
+  const toml = ".agents/skills/research/scripts/prose-toml.mjs";
   put(dir, toml, readFileSync(join(REPO, toml), "utf8"));
   put(dir, `${SCRIPTS}/missing-records.mjs`, "process.exitCode = 0;\n");
   rmSync(join(scripts, "insights.mjs")); // no land --verify here: the code path
-  if (profile !== undefined) put(dir, "docs/profile.toml", profile);
+  // #2457: these runs cover the opt-in checks gate, so each profile ends by turning it on.
+  if (profile !== undefined) put(dir, "docs/profile.toml", `${profile}\n[gates]\nmode = "gate"\n`);
   const gh = fakeGh(tmp("onrails-merge-clear-gh-"), answers, {}, { cwd: dir });
   const r = spawnSync(process.execPath, [join(scripts, "merge.mjs"), "40", "--repo", "acme/app", "--sha", SHA], { cwd: dir, encoding: "utf8", env: gh.env });
   return { ...r, out: r.stdout + r.stderr, calls: gh.calls().split("\n").filter(Boolean) };

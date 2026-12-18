@@ -280,8 +280,8 @@ test("AC-225-4: step 6.1.3 runs the kit's pr-rules.mjs from your checkout of mai
 test("#225: the skills that waited on #225 say the local gate runs check:merge and pr:rules now", () => {
   // The issues line is pinned in no-actions-mentions.test.mjs; these two are stricter than its matches there.
   assert.match(read(".agents/skills/dependencies/SKILL.md"), /`pnpm check:merge` on the web pack, which the local gate, `coordinate` step 6\.1, runs/);
-  assert.match(read(".agents/skills/web-performance/SKILL.md"), /the web pack's `pnpm check:merge`, which the local gate runs/);
-  for (const path of [".agents/skills/issues/SKILL.md", ".agents/skills/dependencies/SKILL.md", ".agents/skills/web-performance/SKILL.md"]) {
+  assert.match(read(".agents/docs/web-performance/README.md"), /the web pack's `pnpm check:merge`, which the local gate runs/);
+  for (const path of [".agents/skills/issues/SKILL.md", ".agents/skills/dependencies/SKILL.md", ".agents/docs/web-performance/README.md"]) {
     assert.doesNotMatch(read(path), /once #225 lands/, path);
   }
 });

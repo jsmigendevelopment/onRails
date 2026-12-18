@@ -35,14 +35,28 @@ const api = (over = {}) => ({
   ...over,
 });
 
+// #2457: the profile picks the gates mode. These fakes stand in for gates-mode.mjs and merge-clear.mjs, whose own
+// tests read real profiles; the checks gate below is opted into with [gates] mode = "gate".
+const FAKE_MODE = `export const readMode = (text) => ({ mode: /mode = "gate"/.test(text) ? "gate" : "audit", why: null });\n`;
+const FAKE_CLEAR = `export const clearMode = () => "off";\n`;
+// A fake step for the audit path: logs its name and arguments, exits plan[name] (0 when unset).
+const FAKE_STEP = (name) => FAKE_CHECK.replace('JSON.stringify(process.argv.slice(2))', `JSON.stringify(["${name}", ...process.argv.slice(2)])`)
+  .replace('readFileSync(join(here, "plan.json"), "utf8"))', `readFileSync(join(here, "plan.json"), "utf8"))["${name}"] ?? {}`);
+const AUDIT_STEPS = ["agent-files.mjs", "merge-hold.mjs", "head-gate.mjs"];
+
 /** Runs a copy of merge.mjs with `args`, next to a fake missing-records.mjs run as `plan` says, against `answers`. */
-function merge(answers, { plan = {}, args = [], noCheck = false } = {}) {
+function merge(answers, { plan = {}, args = [], noCheck = false, profile = '[gates]\nmode = "gate"\n', red = false } = {}) {
   const dir = tmp("onrails-merge-");
   execFileSync("git", ["init", "-q"], { cwd: dir, env: safeEnv() });
   for (const name of ["merge.mjs", "command-for.mjs", "main-status.mjs", "stop-switch.mjs"]) put(dir, name, readFileSync(join(REPO, SCRIPTS, name), "utf8"));
+  put(dir, "gates-mode.mjs", FAKE_MODE);
+  put(dir, "merge-clear.mjs", FAKE_CLEAR);
+  if (profile !== null) put(dir, "docs/profile.toml", profile);
+  for (const name of AUDIT_STEPS) put(dir, name, FAKE_STEP(name));
   put(dir, "missing-records.mjs", FAKE_CHECK);
   put(dir, "plan.json", JSON.stringify(plan));
   if (noCheck) rmSync(join(dir, "missing-records.mjs"));
+  if (red) execFileSync(process.execPath, [join(dir, "main-status.mjs"), "red"], { cwd: dir, env: safeEnv() });
   const gh = fakeGh(tmp("onrails-merge-gh-"), answers, {}, { cwd: dir });
   const argv = [join(dir, "merge.mjs"), "40", "--repo", "acme/app", "--sha", SHA, ...args];
   const r = spawnSync(process.execPath, argv, { cwd: dir, encoding: "utf8", env: gh.env });
@@ -130,4 +144,59 @@ test("#1902: WHEN the arguments are wrong THEN it exits 2 and runs nothing", uni
     assert.deepEqual(r.checks, [], "no check ran");
     assert.deepEqual(r.calls, [], "no REST call");
   }
+});
+
+const AUDIT_ARGS = [["agent-files.mjs", "gate", "40", "--repo", "acme/app", "--head", SHA], ["merge-hold.mjs", "40", "--repo", "acme/app"],
+  ["head-gate.mjs", "40", "--repo", "acme/app", "--sha", SHA, "--review-only"]];
+
+test("AC-2457-1: WHEN the profile leaves the gates mode at audit THEN the merge reads the review, not a check, and a red main doesn't halt it", unixOnly, async (t) => {
+  for (const [name, profile] of [["no profile", null], ["no [gates] table", "[lanes]\n"], ['mode = "audit"', '[gates]\nmode = "audit"\n']]) {
+    await t.test(name, () => {
+      const r = merge(api(), { profile, plan: { status: 1 } });
+      assert.equal(r.status, 0, r.out);
+      assert.deepEqual(r.checks, AUDIT_ARGS, "missing-records --after-gate, which needs a check record, never runs");
+      assert.deepEqual(mergeCalls(r.calls), [MERGE_CALL]);
+      assert.match(r.out, /periodic audit/);
+    });
+  }
+  await t.test("main marked red", () => {
+    const r = merge(api(), { profile: null, red: true });
+    assert.equal(r.status, 0, r.out);
+    assert.deepEqual(mergeCalls(r.calls), [MERGE_CALL]);
+  });
+  await t.test("the gate mode still halts on a red main", () => {
+    const r = merge(api(), { red: true });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /main is red/);
+  });
+});
+
+test("AC-2457-2: WHEN the review-only head gate, the hold or the agent-file guard fails in audit THEN no merge call is made", unixOnly, async (t) => {
+  for (const [step, at] of [["agent-files.mjs", 1], ["merge-hold.mjs", 2], ["head-gate.mjs", 3]]) {
+    await t.test(step, () => {
+      const r = merge(api(), { profile: null, plan: { [step]: { status: 1 } } });
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, new RegExp(`not merged: ${step.replace(".", "\\.")} exited 1`));
+      assert.deepEqual(r.checks, AUDIT_ARGS.slice(0, at), "it stops at the first failure");
+      assert.deepEqual(r.calls, [], "no merge call");
+    });
+  }
+});
+
+test("AC-2457-3: WHEN merge.mjs's audit path is read THEN it references no check result", () => {
+  const text = readFileSync(join(REPO, SCRIPTS, "merge.mjs"), "utf8");
+  const body = (name) => {
+    const start = text.indexOf(`function ${name}(`);
+    const end = text.indexOf("\n}\n", start);
+    assert.ok(start >= 0 && end > start, `${name} is there`);
+    return text.slice(start, end);
+  };
+  const reviewPath = body("reviewPath");
+  assert.doesNotMatch(reviewPath, /Checks:|missing-records|check record|mainHalt/);
+  assert.match(reviewPath, /"--review-only"/);
+  const main = body("main");
+  const auditBranch = main.slice(main.indexOf("} else if (audit) {"), main.indexOf("} else {", main.indexOf("} else if (audit) {")));
+  assert.doesNotMatch(auditBranch, /afterGate|missing-records|Checks:/);
+  assert.match(main, /const halt = audit \? null : mainHalt\(opts\)/);
+  assert.match(main, /const latest = audit \? null : mainHalt\(opts\)/);
 });

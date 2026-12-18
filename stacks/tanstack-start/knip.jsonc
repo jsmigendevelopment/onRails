@@ -2,7 +2,7 @@
 // Knip reads the Vite, Vitest, Playwright and package.json entry points itself; these are the rest.
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["src/routes/**/*.{ts,tsx}", "scripts/*.{ts,mjs}", "scripts/generate/*.ts", "lighthouserc.cjs"],
+  "entry": ["src/routes/**/*.{ts,tsx}", "scripts/*.{ts,mjs}", "lighthouserc.cjs"],
   "project": ["src/**/*.{ts,tsx,css}", "scripts/**/*.{ts,mjs}", "e2e/**/*.ts", "*.{ts,js,cjs}"],
   "ignore": [
     // A shared helper the kit ships for the first page with images (the web-performance skill).

@@ -12,22 +12,32 @@
 
 Only slices the core can't work without. Role: core, support, or insisted (a non-core must the person kept; pass 1 or 2 only). A slice is a column of the pyramid. Each pass cuts it into steps, below.
 
-| Slice | Role | What a person can do after pass 1 |
+Journey check: the one check that runs across the slice's merged steps, the way a person would use it.
+
+| Slice | Role | What a person can do after pass 1 | Journey check |
+|---|---|---|---|
+|  | core |  |  |
+|  | support |  |  |
+
+## Must-haves
+
+Every approved must-have in `docs/mvp.md`, with its ID. Covered by: a step number, a pass (`pass 2`), or `deferred · decision <id>` when the owner approved dropping it; that shows as scope removed.
+
+| ID | Must-have | Covered by |
 |---|---|---|
-|  | core |  |
-|  | support |  |
+|  |  |  |
 
 ## Outline: every pass
 
-Status: `outline`, `building`, `gate`, `done`. One pass is `building` at a time. More than 3 passes needs a `decisions.md` row; never more than 4.
+Status: `outline`, `building`, `gate`, `done`. One pass is `building` at a time. More than 3 passes needs a `decisions.md` row; never more than 4. Outline all of v1 here, in breadth; only the current pass gets steps. Outcome: "For <who>, <actor> can <job>; <owner> then decides".
 
-| Pass | Milestone | Slices | What "better" means, per slice | Status |
-|---|---|---|---|---|
-| 1 Works | | slice 0, then every MVP slice | thin and working end to end | building |
-| 2 Real | | core + supports | the core deep; supports get the floor items | outline |
-| 3 Ready | | core, then the whole app | the core polished; speed, a11y, SEO, launch checklist | outline |
+| Pass | Milestone | Slices | What "better" means, per slice | Outcome | Status |
+|---|---|---|---|---|---|
+| 1 Works | | slice 0, then every MVP slice | thin and working end to end | | building |
+| 2 Real | | core + supports | the core deep; supports get the floor items | | outline |
+| 3 Ready | | core, then the whole app | the core polished; speed, a11y, SEO, launch checklist | | outline |
 
-Pass 3 done = **MVP complete on the test site.** Not launch. Launch is the person's call.
+Pass 1 done = **MVP reached.** Pass 3 done = **v1 ready on the test site.** Neither is launch. Launch is the person's call.
 
 ## Current pass: steps
 
@@ -35,7 +45,8 @@ Pass 3 done = **MVP complete on the test site.** Not launch. Launch is the perso
      Try it: what the person does on the test site, and what they see. No try line, no step.
      Size: the issue's complexity, 1 to 10. 4 or under is thin. A 5 to 7 says why it can't be cut: "5 · <reason>". At most one step in three.
      Lines: the changed lines its pull request will have, not counting generated files, lockfiles and test fixtures: "about 300 lines". Under 1,000, or cut it again. Only a change that can't be split: "exception: <reason>". The issue's Size line copies it.
-     After: the numbers of the steps that must merge first. Empty when none.
+     After: the numbers of the steps that must merge first. Empty when none. Never a later pass.
+     Needs and Makes (optional): what the step uses, and what it adds for later steps. A need no earlier step makes gets a warning.
      Check it: node .agents/skills/pyramid/scripts/check-plan.mjs docs/pyramid.md -->
 
 | # | Step | Slice | Try it | Size | Lines | After |
@@ -55,13 +66,23 @@ A pass is done when every one of its steps is done.
 
 ## Gate record
 
-| Pass | Date | Feedback issues | Audit | Cleanup issues | Flow | Re-plan |
-|---|---|---|---|---|---|---|
-|  |  |  |  |  | <!-- steps merged · median hours from pull request to merge · longest gap between merges --> |  |
+<!-- Merged, Tried by and Accepted by are separate receipts. A merge is never acceptance. Tried by: owner, QA or user.
+     Accepted by: the owner or a user who tried it; QA never accepts. Decision: continue, change or stop; after v1: build,
+     improve, discover, pause or decline. A paused or held gate fills Reason, Owner and Re-check (a trigger or a date). -->
+
+| Pass | Date | Merged | Tried by | Accepted by | Decision | Reason | Owner | Re-check | Feedback issues | Audit | Cleanup issues | Flow |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+|  |  |  |  |  |  |  |  |  |  |  |  | <!-- steps merged · median hours from pull request to merge · longest gap between merges --> |
 
 ## Debt
 
-<!-- "Nice to have" review findings, audit findings and refactors not yet picked. Worst first. -->
+<!-- Review findings, audit findings and refactors. Worst first. An ID never changes from gate to gate.
+     Tag: required, optional, resolved or in flight. Gate: the pass whose gate saw it. Outcome: picked (#issue), deferred,
+     resolved or dropped, never both picked and deferred. Each ID still open from the last gate gets a row and an outcome. -->
+
+| ID | Finding | Tag | Gate | Outcome |
+|---|---|---|---|---|
+|  |  |  |  |  |
 
 ## After the MVP: the hourglass
 

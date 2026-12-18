@@ -77,7 +77,7 @@ test("AC-1733-7: WHEN docs/decisions/1733-1.md is read THEN it records the rulin
   // decision-signoff.mjs reads the checkout that holds it, so main gets its own copy, as in decision-signoff.test.mjs.
   copyFileSync(join(ROOT, SCRIPTS, "decision-signoff.mjs"), join(dir, SCRIPTS, "decision-signoff.mjs"));
   git(dir, "add", "-A");
-  git(dir, "commit", "-qm", "main scripts");
+  git(dir, "commit", "-qm", "main scripts", "--allow-empty");
   git(dir, "switch", "-q", "-c", "feat/1733-x");
   put(dir, "docs/decisions/1733-1.md", text);
   git(dir, "add", "-A");

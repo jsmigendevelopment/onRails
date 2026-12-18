@@ -197,7 +197,7 @@ test("#1741 threat 7: WHEN the rule's manifest doesn't match the files THEN bund
   const cli = fileURLToPath(new URL("..", import.meta.url));
   for (const p of ["scripts/bundle.mjs", "src", "bin/cli.mjs", "LICENSE", "package.json"]) cpSync(join(cli, p), join(repo, "cli", p), { recursive: true });
   cpSync(join(cli, "..", "NOTICE"), join(repo, "NOTICE"));
-  for (const p of ["AGENTS.md", "CLAUDE.md", ".agents/skills/a/SKILL.md", ".claude/skills/a/SKILL.md", ".claude/settings.json", ".claude/hooks/a.mjs",
+  for (const p of ["AGENTS.md", "CLAUDE.md", ".agents/skills/a/SKILL.md", ".agents/docs/a/README.md", ".agents/tools/a.mjs", ".claude/skills/a/SKILL.md", ".claude/settings.json", ".claude/hooks/a.mjs",
     ".codex/config.toml", ".codex/hooks.json", ".codex/rules/a.rules", ".github/ISSUE_TEMPLATE/slice.md", "stacks/.keep"]) put(repo, p, `${p}\n`);
   const bundle = (...args) => spawnSync(process.execPath, [join(repo, "cli/scripts/bundle.mjs"), ...args], { cwd: repo, encoding: "utf8", env: safeEnv() });
   assert.equal(bundle().status, 0, "the copy bundles");

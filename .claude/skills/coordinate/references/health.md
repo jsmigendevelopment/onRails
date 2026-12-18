@@ -12,7 +12,7 @@ node .agents/skills/coordinate/scripts/health-collect.mjs && node .agents/skills
 
 - `health-collect.mjs` reads each project in `projects.json` over REST (`gh api`, never GraphQL): open PRs, recent merges and the `status:ready` count. It also reads each role's process (`pgrep -f <pattern>`) and the PM log's last line. It writes `snapshot.json`, then `last-sweep.json`, only after it has tried every project.
 - `health.mjs check` prints:
-  1. the waste alarm: the same action on one PR 3 or more times in 2h, rate-limit hits and no-op rounds;
+  1. the waste alarm: the same action on one PR 3 or more times in 2h, rate-limit hits and no-op rounds. A repeat fails the check (exit 1) and names the PR; `health.mjs waste` runs that alarm alone;
   2. the sweep's age, or `sweep overdue` after two intervals;
   3. one line per project: lane state, hours since the last merge, open PRs, PRs untouched over 2h, stuck PRs, process status and the PM's last log line.
 - **No false calm.** A source that failed to read prints `unknown since <time>`, never 0.
@@ -33,11 +33,15 @@ Every fix round records its outcome: `health.mjs record --repo <r> --pr <n> --ac
 
 - `fix`: run the round.
 - `review`: one round at this head already found nothing to fix. Send the PR to review, not to another fix round.
-- `blocker`: two rounds found nothing. Run no more fix rounds. The doctor decides.
+- `blocker`: two rounds found nothing. Run no more fix rounds. In the same step, give the PR the terminal label: `node .agents/skills/coordinate/scripts/blocked.mjs --repo <r> --pr <n> --head <sha> --reason "two no-op fix rounds"`. Then the doctor decides.
+
+## The terminal label (#2429)
+
+`status:blocked` is the one label the worker and the sweep agree on. `blocked.mjs` adds it and posts one `Blocked @ <sha>: <reason>` comment. At that head, `merge-ready.mjs` prints `hold` and queues no fix or review, and the dispatcher starts none for a PR record with `blocked: true`. Only a new head clears it: the next sweep removes the label, prints `release`, and the PR goes back to review once. A label with no trusted `Blocked` line stays for a person.
 
 ## The doctor
 
-Start it only when `check` exits 1, which means at least one PR is stuck: open over 24h, or labelled `needs-human` or `blocker`. `doctor.mjs plan` gives one action per stuck PR. Do exactly that one action:
+Start it only when `check` exits 1 with a stuck PR: open over 24h, or labelled `needs-human`, `blocker` or `status:blocked`. A waste repeat alone gives it nothing to do. `doctor.mjs plan` gives one action per stuck PR. Do exactly that one action:
 
 | Action | Do |
 |---|---|

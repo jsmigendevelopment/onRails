@@ -6,7 +6,7 @@ Load when you are the live thread, not the loop.
 
 Two roles, never one thread:
 
-- **The live thread** is the one the person talks to. It answers, records decisions (each its own file, `docs/decisions/<issue>-<n>.md`, rule 4), files feedback as issues (`back`, step 8), relays the person's words to the loop, and reports. It only talks (rule 17 in `AGENTS.md`): every merge, build, check or wait goes down. It never runs the loop, so it's always free to react.
+- **The live thread** is the one the person talks to. It only talks (rule 17 in `AGENTS.md`; [what it may do](../../ask/references/agent-rules.md#live-thread)): every merge, build, check or wait goes down by step 3 below. Decisions go to their own files (rule 4), feedback to issues (`back`, step 8). It never runs the loop, so it's always free to react.
 - **The loop** is this skill's coordinator. The live thread starts it as a background sub-agent or a cloud session.
 
 Check which one you are first:

@@ -42,11 +42,13 @@ function sweepOnce(env, issues, gh, now = NOW) {
   return { ...out, launched };
 }
 
-function runLaunched(env, { issue, token }, gh, { report, sha = SHA, issueText } = {}) {
+const MISS = () => ({ state: "miss", ref: null, receipt: { state: "miss" } });
+
+function runLaunched(env, { issue, token }, gh, { report, sha = SHA, issueText, lookup = MISS } = {}) {
   let modelCalls = 0;
   const out = runOne({
     repo: REPO, project: env.project, dir: env.dir, issue, token, gh, now: () => NOW,
-    readIssue: () => issueText ?? question(issue), mainSha: () => sha,
+    readIssue: () => issueText ?? question(issue), mainSha: () => sha, lookup,
     runModel: () => { modelCalls += 1; return report; },
     libraryFolder: () => ({ folder: env.library }), restricted: OPEN.restricted,
   });

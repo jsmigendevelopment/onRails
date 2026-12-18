@@ -184,7 +184,7 @@ test("#141: the skills say what the local gate runs today, and the GitHub provid
   // pr:rules and check:merge reached the local gate with #225, so these skills say the gate runs them.
   assert.match(read(".agents/skills/issues/SKILL.md"), /The local gate \(`coordinate` step 6\.1\) checks the same rules on every stack with the kit's `pr-rules\.mjs`, run from main\./);
   assert.match(read(".agents/skills/dependencies/SKILL.md"), /which the local gate, `coordinate` step 6\.1, runs\)/);
-  assert.match(read(".agents/skills/web-performance/SKILL.md"), /which the local gate runs\)/);
+  assert.match(read(".agents/docs/web-performance/README.md"), /which the local gate runs\)/);
   // Coordinate's deploy check names the command, not "secrets' step 5", which has two.
   assert.match(coordinateText(), /`pnpm connect --dry-run` \(or `node \.agents\/skills\/secrets\/scripts\/push-secrets\.mjs --dry-run` without the pack's script\) finds no empty name for test/);
 });

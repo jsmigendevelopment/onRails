@@ -55,7 +55,7 @@ test("AC-1418-3: WHEN an ask with its own below-Full condition follows a ; THEN 
 });
 
 test("AC-1418-4: WHEN the scan runs on the kit THEN every ALLOWED and ALWAYS_STOP entry is still used, and nothing new is flagged", () => {
-  const { found: all, used } = scan(["AGENTS.md", "README.md", ...mdFiles(".agents/skills"), ...mdFiles("guide"), ...mdFiles("stacks")]);
+  const { found: all, used } = scan(["AGENTS.md", "README.md", ...mdFiles(".agents/skills"), ...mdFiles(".agents/docs"), ...mdFiles("guide"), ...mdFiles("stacks")]);
   assert.deepEqual(all, []);
   for (const entry of [...ALLOWED, ...ALWAYS_STOP]) assert.ok(used.has(entry), `${entry[0]}: "${entry[1]}" is still used`);
 });

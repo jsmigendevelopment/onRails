@@ -73,6 +73,14 @@ function runMerge(dir, pr, sha, answers, plan, { args = [], env = {} } = {}) {
   return { ...r, out: r.stdout + r.stderr, steps, calls: gh.calls().split("\n").filter(Boolean) };
 }
 
+// #2457: these tests cover the opt-in checks gate; the audit default is in merge.test.mjs and below.
+// The profile's other tables are read through prose-toml.mjs, so the copy needs it too.
+const TOML = ".agents/skills/writing-for-people/scripts/prose-toml.mjs";
+function gateMode(dir) {
+  put(dir, "docs/profile.toml", '[gates]\nmode = "gate"\n');
+  put(dir, TOML, readFileSync(join(REPO, TOML), "utf8"));
+}
+
 /**
  * A temp checkout of main: the real coordinate and ask scripts, with land --verify, missing-records and merge-hold
  * faked. `head` is a real records commit one past refs/remotes/origin/main, so the records path's merge-base check
@@ -93,6 +101,7 @@ function fixture() {
   copyGitHubTrust(dir);
   put(dir, `${SCRIPTS}/insights.mjs`, STEP("insights.mjs"));
   for (const name of ["missing-records.mjs", "merge-hold.mjs"]) put(dir, `${SCRIPTS}/${name}`, STEP(name));
+  gateMode(dir);
   return { dir, head };
 }
 
@@ -100,6 +109,7 @@ function fixture() {
 function real() {
   const s = setup();
   for (const name of ["missing-records.mjs", "merge-hold.mjs"]) put(s.dir, `${SCRIPTS}/${name}`, STEP(name));
+  gateMode(s.dir);
   return s;
 }
 const realRest = (pr, pull, comments, over) => ({

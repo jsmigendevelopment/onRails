@@ -20,7 +20,7 @@ const COPIES = [".agents/skills", ".claude/skills", "plugin/cli/kit/files/core/.
 
 /** coordinate's review-cap On Full bullet: one line. */
 const capOnFull = (text) => text.split("\n").find((l) => l.startsWith("   - **On Full,** the cap never stops the issue")) ?? "";
-/** afk's On Full line under "An issue fails twice". */
+/** afk's On Full line (references/overnight.md since #2579) under "An issue fails twice". */
 const afkOnFull = (text) => {
   const lines = text.split("\n");
   const at = lines.findIndex((l) => l.startsWith("- **An issue fails twice**"));
@@ -47,7 +47,7 @@ test("AC-406-1: WHEN an issue can't be cut smaller THEN its one new issue is bui
 
 test("AC-406-1: WHEN afk's On Full line for an issue that fails twice is read THEN it follows the same rule and never reaches the strongest tier", () => {
   for (const dir of COPIES) {
-    const onFull = afkOnFull(read(`${dir}/afk/SKILL.md`));
+    const onFull = afkOnFull(read(`${dir}/afk/references/overnight.md`));
     assert.match(onFull, /^ {2}- \*\*On Full:\*\* keep it moving with `coordinate`'s review cap: /, dir);
     assert.match(onFull, /one more round with a fresh builder only if it has an escalation step left under `routing`, else straight to a split through `issues`\./, dir);
     assert.match(onFull, /Never the strongest tier on its own\./, dir);
