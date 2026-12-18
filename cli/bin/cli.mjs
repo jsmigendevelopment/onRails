@@ -109,6 +109,8 @@ Usage:
                                           default branch (over gh api) and say ok, behind or unknown.
                                           Without --repos, reads [family] repos in ~/.onrails/config.toml.
                                           Exit 1 when any repo is behind or unknown
+  npx onrails writing <resolve-voice|check-prose|check-notes|check-outline> [args...]
+  npx onrails figures <check-spec|equivalent|render|check-svg> [args...]
   npx onrails --version | --help
 
 Your own files are never overwritten: the kit's copy goes next to yours as <file>.onrails-new.
@@ -117,6 +119,10 @@ Used the CLI before its rename to onRails? Your ~/.ai-dev-workflow folder and th
 them to the new names, and --yes moves them. Nothing is deleted without a yes.`;
 
 async function main(argv) {
+  if (argv[0] === "writing" || argv[0] === "figures") {
+    const { runReferenceTool } = await import("../kit/files/core/.agents/tools/cli.mjs");
+    return runReferenceTool(argv);
+  }
   // signature has flags that take values, so it reads its own.
   if (argv[0] === "signature" && !argv.includes("--help") && !argv.includes("-h")) return signature(argv.slice(1));
   // preflight reads its own flags too. It is read-only and never offers the home-folder move.

@@ -1,0 +1,28 @@
+# Secret scan config for gitleaks v8 (push-guard pre-push hook, local scans): the default rules plus two narrow allowlists.
+# Real secrets never go in tests either: a fake value is fake by shape (sk_test_..., 1234abcd..., TOPSECRET...).
+[extend]
+useDefault = true
+
+# Fake credentials used as test fixtures. onRails ships a leak scanner (exfil and secrets checks), so its tests and
+# evals must contain key-shaped values to prove detection. Only test files and fixture folders are skipped; the same
+# value anywhere else (source, docs, stacks templates, config) still fails the scan.
+[[allowlists]]
+description = "Fake key-shaped test fixtures, in test files and fixture folders only"
+paths = [
+  '''(^|/)test/''',
+  '''(^|/)tests/''',
+  '''(^|/)__tests__/''',
+  '''(^|/)fixtures?/''',
+  '''(^|/)e2e/''',
+  '''\.(test|spec)\.[cm]?[jt]sx?$''',
+  '''^evals/scenarios/[^/]+/fixture\.mjs$''',
+]
+
+# plugin/cli/kit/manifest.json maps each kit file to its sha256 content hash. The 64-char hex digests trip
+# generic-api-key and sentry-access-token. Skipped only when the matched value is a bare 64-char hex digest in that file.
+[[allowlists]]
+description = "sha256 file hashes in the kit manifest"
+condition = "AND"
+paths = ['''^plugin/cli/kit/manifest\.json$''']
+regexTarget = "secret"
+regexes = ['''^[0-9a-f]{64}$''']

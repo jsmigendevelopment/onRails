@@ -193,8 +193,11 @@ test("AC-2085-4 support: a case that names commits loads its defect diff and a c
 });
 
 test("AC-2085-4 support: the pr2365 control carries the preflight retry fix", () => {
-  const [c] = loadCases(join(REPO, CASES, "cases"), REPO).filter((x) => x.id === "pr2365-f47be4fe");
-  assert.match(c.control, /^\+.*rerun `--if-changed --record-local`, so a retry never writes the tracked `docs\/state\.md`/m);
+  const root = join(REPO, CASES, "cases", "pr2365-f47be4fe");
+  const meta = JSON.parse(readFileSync(join(root, "case.json"), "utf8"));
+  assert.ok(meta.controlPaths.includes(".agents/skills/ask/references/preflight.md"));
+  const control = readFileSync(join(root, "preflight-control.diff"), "utf8");
+  assert.match(control, /^\+.*rerun `--if-changed --record-local`, so a retry never writes the tracked `docs\/state\.md`/m);
 });
 
 test("AC-2085-5: WHEN a case is prepared for the reviewer THEN no other ref or object holding the cases or a later fix is reachable", () => {
