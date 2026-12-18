@@ -62,7 +62,7 @@ test("AC-156-5: WHEN the tests run THEN no test file of procs is over 300 lines 
 test("AC-2 and AC-2b: ask's Pause and stop names the resume note, timer.mjs status and the list; qa starts its server through the registry", () => {
   const ask = repoFile(".agents/skills/ask/SKILL.md").split("## Pause and stop")[1].split("\n## ")[0];
   for (const words of ["resume note", "timer.mjs status", "P list --mine", "P stop mine", "P pause"]) assert.ok(ask.includes(words), words);
-  const qa = repoFile(".agents/skills/qa/SKILL.md");
+  const qa = repoFile(".agents/skills/qa/references/pre-merge.md");
   assert.match(qa, /procs\.mjs start --why .* --until .* -- /);
   assert.match(qa, /procs\.mjs stop <id>/);
 });

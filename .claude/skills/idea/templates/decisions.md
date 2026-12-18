@@ -8,4 +8,4 @@ Record each decision the moment it's made.
 
 | # | Date | Decision | Options considered | Why | Chosen or default | Originator |
 |---|---|---|---|---|---|---|
-| 1 |  |  |  |  | chosen / default | person / default / AI / AI pick, approved at review / changed at review (labels: `grill`, "Keep the record") |
+| 1 |  |  |  |  | chosen / default | person / default / AI / AI pick, approved at review / changed at review (labels: `idea`'s `references/grill.md`, "Keep the record") |

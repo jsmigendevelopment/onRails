@@ -240,7 +240,8 @@ for (const [signal, code] of [["SIGTERM", 143], ["SIGINT", 130], ["SIGHUP", 129]
 test("AC-750-6: WHEN the pr-review skill is read THEN the tests-fail-on-main bullet follows the whole `Briefed to run them yourself?` bullet, right before step 2", () => {
   const lines = readFileSync(SKILL, "utf8").split("\n");
   const briefed = lines.findIndex((line) => line.includes("**Briefed to run them yourself?**"));
-  const bullet = lines.findIndex((line) => line.includes("**Tests fail on main?**"));
+  // Since #2687 the entry's bullet is the trigger that loads the full walkthrough from references/acceptance-evidence.md.
+  const bullet = lines.findIndex((line) => line.includes("**Checking `auto` acceptance evidence, or tests fail on main?**"));
   const step2 = lines.findIndex((line) => line.startsWith("2. **No test was weakened"));
   assert.ok(briefed >= 0 && bullet > briefed && step2 > bullet);
   assert.equal(bullet, step2 - 1, "right before step 2");
