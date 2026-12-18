@@ -14,13 +14,16 @@
 // hand is never recorded. ONRAILS_SESSION_LINK is the issue or pull request it works on, the link the report gives.
 // launch writes the row before it starts anything: a row it can't write starts nothing (#1437). It passes the board's
 // project name as ONRAILS_SESSION_PROJECT, so the Notification hook records prompts where the sweep reads them.
+// On Windows, claude is found the way the kit finds every tool (command-for.mjs): an npm-installed claude.cmd starts
+// through cmd.exe with plain words only, so the prompt after -p goes on stdin, which claude -p reads (#2388).
 // Every command takes --project <name>. ONRAILS_NOW sets the clock, for tests.
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseToml } from "../../writing-for-people/scripts/prose-toml.mjs";
 import { automationLevel } from "./automation-level.mjs";
+import { commandFor } from "./command-for.mjs";
 import { utc } from "./orphans.mjs";
 
 /** The modes an opt-out may name: every Claude Code mode but bypassPermissions. */
@@ -120,6 +123,31 @@ function stalled(file, json, now) {
   return found.length ? 1 : 0;
 }
 
+const PLAIN = /^[\w.:=/@$+,-]+$/;
+
+/**
+ * How `claude <args>` starts with the mode's flags and the session env: { file, args, env, verbatim, input }. Off
+ * Windows, as given. On Windows, by the kit's tool lookup (a full path is looked up in its own folder): a .cmd shim
+ * only through cmd.exe, so a prompt that isn't plain words moves from after -p (or the end) to stdin.
+ */
+export function startCommand(command, flags, env, { platform = process.platform, cwd = process.cwd() } = {}) {
+  const args = [...flags, ...command.slice(1)];
+  if (platform !== "win32") return { file: command[0], args, env };
+  const p = args.findIndex((a) => a === "-p" || a === "--print");
+  // The prompt: the word after -p, or else the last word when no flag comes just before it (that word is a value).
+  const last = args.length - 1;
+  const at = p < 0 ? -1 : args[p + 1] && !args[p + 1].startsWith("-") ? p + 1
+    : last > p + 1 && !args[last].startsWith("-") && !args[last - 1].startsWith("-") ? last : -1;
+  const prompt = at >= 0 && !PLAIN.test(args[at]);
+  const words = prompt ? args.filter((_, i) => i !== at) : args;
+  const full = win32.isAbsolute(command[0]);
+  const lookup = full ? { ...env, PATH: win32.dirname(command[0]), Path: undefined } : env;
+  const name = basename(command[0]).replace(/\.(cmd|exe)$/i, "");
+  const found = commandFor(name, words, { platform, env: lookup, cwd });
+  if (found.why) throw refuse(`claude can't start, so nothing was recorded: ${found.why}`);
+  return { ...found, env: { ...env, NoDefaultCurrentDirectoryInExePath: "1" }, ...(prompt ? { input: args[at] } : {}) };
+}
+
 /** Records the launch's ledger row, then starts claude in the selected mode. Returns claude's exit code. */
 function launch(argv, project, dir) {
   const end = argv.indexOf("--");
@@ -131,15 +159,20 @@ function launch(argv, project, dir) {
   const pairs = head.filter((a, i) => !["--link", "--project"].includes(a) && !["--link", "--project"].includes(head[i - 1]));
   if (pairs.some((p) => p.startsWith("mode="))) throw refuse("launch sets mode= itself");
   const mode = sessionMode({ stack: readText(join(dir, "docs", "stack.md")), profile: readText(join(dir, "docs", "profile.toml")) });
+  const env = { ...process.env, ONRAILS_SESSION_MODE: mode, ONRAILS_SESSION_LINK: link };
+  if (project) env.ONRAILS_SESSION_PROJECT = project;
+  // Found before the row is written: a claude that can't start leaves no launch row behind.
+  const start = startCommand(command, launchArgs(mode), env, { cwd: dir });
   const ledger = fileURLToPath(new URL("./ledger.mjs", import.meta.url));
   const added = spawnSync(process.execPath, [ledger, "add", ...pairs, `mode=${mode}`, ...(project ? ["--project", project] : [])], {
     cwd: dir, encoding: "utf8",
   });
   if (added.status !== 0) throw refuse(`the ledger row was not written, so nothing started: ${(added.stderr || "").trim()}`);
   process.stdout.write(added.stdout);
-  const env = { ...process.env, ONRAILS_SESSION_MODE: mode, ONRAILS_SESSION_LINK: link };
-  if (project) env.ONRAILS_SESSION_PROJECT = project;
-  const run = spawnSync(command[0], [...launchArgs(mode), ...command.slice(1)], { cwd: dir, stdio: "inherit", env });
+  const run = spawnSync(start.file, start.args, {
+    cwd: dir, env: start.env, windowsVerbatimArguments: Boolean(start.verbatim),
+    ...(start.input === undefined ? { stdio: "inherit" } : { input: start.input, stdio: ["pipe", "inherit", "inherit"] }),
+  });
   if (run.error) throw refuse(`claude did not start: ${run.error.message}`);
   return run.status ?? 1;
 }

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { launchArgs, sessionMode } from "../../.agents/skills/coordinate/scripts/session-mode.mjs";
+import { launchArgs, sessionMode, startCommand } from "../../.agents/skills/coordinate/scripts/session-mode.mjs";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
 
@@ -239,6 +239,29 @@ test("AC-2363-3: WHEN the opt-out is bypassPermissions or the row can't be writt
   assert.equal(two.seen(), null);
   assert.equal(good.run(["launch", ...ROW, "mode=auto", "--", two.claude]).code, 2, "the caller can't set the mode");
   assert.equal(good.run(["launch", ...ROW, "--", "/bin/sh", "-c", "true"]).code, 2, "launch starts only claude");
+});
+
+test("AC-2363-2: WHEN claude is an npm .cmd shim on Windows THEN it starts through cmd.exe with the auto flag and the prompt on stdin", () => {
+  const bin = tmp("onrails-session-win-");
+  const shim = join(bin, "claude.cmd");
+  writeFileSync(shim, "@echo off\r\n");
+  const env = { PATH: bin, PATHEXT: ".exe;.cmd", ComSpec: "C:\\Windows\\System32\\cmd.exe", ONRAILS_SESSION_MODE: "auto" };
+  const line = (args) => ["/d", "/v:off", "/s", "/c", `""${shim}" ${args}"`];
+  for (const command of [["claude"], [shim]]) {
+    const start = startCommand([...command, "-p", "build #7: fix the list"], launchArgs("auto"), env, { platform: "win32" });
+    assert.equal(start.file, env.ComSpec);
+    assert.deepEqual(start.args, line("--permission-mode auto -p"));
+    assert.equal(start.verbatim, true);
+    assert.equal(start.input, "build #7: fix the list", "the prompt reaches claude unchanged, on stdin");
+    assert.equal(start.env.ONRAILS_SESSION_MODE, "auto");
+    assert.equal(start.env.NoDefaultCurrentDirectoryInExePath, "1");
+  }
+  const tail = startCommand(["claude", "-p", "--model", "x", "build #7"], [], env, { platform: "win32" });
+  assert.deepEqual([tail.args.at(-1), tail.input], [`""${shim}" -p --model x"`, "build #7"]);
+  assert.equal(startCommand(["claude", "-p", "build"], [], env, { platform: "win32" }).input, undefined, "plain words stay args");
+  assert.throws(() => startCommand(["claude", "-p", "--append-system-prompt", "a & b"], [], env, { platform: "win32" }),
+    /can't start, so nothing was recorded: only plain words go to cmd\.exe/);
+  assert.throws(() => startCommand(["claude"], [], { ...env, PATH: tmp("onrails-session-empty-") }, { platform: "win32" }), /isn't on your PATH/);
 });
 
 test("AC-2: WHEN a worktree's folder name differs from the board's project THEN the hook records the prompt where the sweep reads it", () => {
