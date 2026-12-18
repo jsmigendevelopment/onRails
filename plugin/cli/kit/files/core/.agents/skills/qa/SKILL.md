@@ -1,6 +1,6 @@
 ---
 name: qa
-description: Use to check a change in a real browser ("test this in the browser", "check the preview", "smoke test the test environment", or a brief that says use qa).
+description: Use to check a change in a real browser ("test it in the browser", "check the preview", "smoke test").
 ---
 
 # QA: prove it works before the person looks
