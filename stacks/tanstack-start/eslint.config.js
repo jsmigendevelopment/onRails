@@ -230,6 +230,11 @@ export default tseslint.config(
     rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax, ...rawColour, ...routing] },
   },
   {
+    // Bindings are read per request, never while the module loads (stack skill, Gotcha 2).
+    files: ['src/**/*.{ts,tsx}'],
+    rules: { 'local/worker-env-in-handler': 'error' },
+  },
+  {
     files: ['src/modules/*/ui/views/**/*.{ts,tsx}'],
     rules: { 'local/view-reads': 'error' },
   },
@@ -286,6 +291,8 @@ export default tseslint.config(
       'check-file/no-index': 'off',
       // Every route renders fully on the server unless it says why not (the stack skill's SSR rule).
       'local/ssr-needs-reason': 'error',
+      // Loaders start reads with query() and infiniteQuery() (the stack skill's Gotcha 11).
+      'local/retired-query-loads': 'error',
     },
   },
   {

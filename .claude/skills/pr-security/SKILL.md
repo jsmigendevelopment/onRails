@@ -1,6 +1,6 @@
 ---
 name: pr-security
-description: Use to check a risky-lane pull request for security problems ("security review", "is this safe to merge", or a brief that says use pr-security).
+description: Use to check a risky-lane pull request for security problems ("security review", "is it safe to merge").
 ---
 
 # PR security: the gate for risky changes
