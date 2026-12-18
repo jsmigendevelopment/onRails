@@ -30,20 +30,15 @@ Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routi
    - **A number, an estimate, a price or a formula changes?** It gets an `auto` check with real expected values for several inputs, not only an `agent` check: `AC-9-2: WHEN the length is 2 minutes THEN the estimate says 2 min`.
    - For anything a signed-in user owns, add one check that **a signed-out visitor and a second user can't read or delete it.**
    - **Unsure what the person wants?** Write `[NEEDS CLARIFICATION: <question>]` where the gap is, and ask it through `ask`. A marker blocks `status:ready`. Answered? Replace the marker with the answer.
-6. **Complexity and size.** Write `Complexity: <1–10> · <one-line reason>`. Score the hardest part, not the line count. **Aim for 4 or under.** At 5 to 7, the reason says why it can't be cut thinner. **Above 7, split it** before it's ready.
+6. **Complexity and size.** Write `Complexity: <1–10> · <one-line reason>`. Score the hardest part, not the line count. **Aim for 4 or under.** At 5 to 7, the reason says why it can't be cut thinner. **Above 7, split it** before it's ready. Scoring one? `references/sizing.md` has the score bands.
 
    **Security issues:** split at independent entry points (such as download-then-run and decode-then-run). Keep one issue per entry point across files and sizes. For one entry point, explain any score above 7 in the complexity reason and use the size exception below if the estimate reaches 1,000 lines. These exceptions allow the issue to be ready.
 
-   | Score | Looks like |
-   |---|---|
-   | 1–2 | Copy, styling or config. One file, no logic. |
-   | 3–4 | One screen, form or endpoint on an existing module, copying the nearest example. |
-   | 5–7 | A new module end to end (table, service, API, screen), or rules with edge cases: permissions, money, time. |
-   | 8–10 | Several modules, a new outside service, a data migration, or something the repo has never done. Split it. |
+   **Size.** Write `Size: <estimate> lines · <files or modules>`: the changed lines its pull request will have, not counting generated files, lockfiles and test fixtures. Review sends big pull requests back far more often, so aim for about 400. Plan each step to 700 changed lines or fewer: 1,000 is the hard cap, and builds run over their estimate. The check warns over 700. Write one total, tests included. Write your estimate, not the limit. An estimate of 1,000 or more is split into child issues before it's ready, each with its own Size line. The parent's Size line becomes `Size: split into #<child>, #<child>`, naming children that are still open, never itself. The parent never gets `status:ready` and is never built: it closes when its last child merges. In `docs/issues/`, the parent's file says `Status: blocked` until its last child is `done`. Only a change that can't be split, like a mechanical rename, stays whole, with `Size: exception: <reason>`: a real reason, never "none" or "n/a", and never next to a split.
 
-   **Size.** Write `Size: <estimate> lines · <files or modules>`: the changed lines its pull request will have, not counting generated files, lockfiles and test fixtures. Review sends big pull requests back far more often, so aim for about 400. Plan each step to 700 changed lines or fewer: 1,000 is the hard cap, and builds run over their estimate. The check warns over 700. Write one total, like `Size: about 600 lines · <files or modules>`: an optional "about", "~", "roughly" or "up to", one number or a range with an optional `k`, then "lines" or "loc". Tests count: add them into the one total, never as a second number after a `·`. Write your estimate, not the limit. The check fails any other estimate. An estimate of 1,000 or more is split into child issues before it's ready, each with its own Size line. The parent's Size line becomes `Size: split into #<child>, #<child>`, naming children that are still open, never itself. The parent never gets `status:ready` and is never built: it closes when its last child merges. In `docs/issues/`, the parent's file says `Status: blocked` until its last child is `done`. Only a change that can't be split, like a mechanical rename, stays whole, with `Size: exception: <reason>`: a real reason, never "none" or "n/a", and never next to a split.
+   **Loop core.** An issue whose Modules line names a loop-core path aims for about 200 and is split at 500 or more. The check keeps the list (`LOOP_CORE`) and names the path. Docs-only and skill-text-only issues keep 400 and 1,000 (decision 1265-1).
 
-   **Loop core.** An issue whose Modules line names a loop-core path aims for about 200 and is split at 500 or more: the trust, preflight and procs scripts in `.agents/skills/ask/scripts/`, `.agents/skills/coordinate/scripts/` (the gate too), `.agents/skills/pr-review/scripts/`, and `cli/src/`. The check keeps the list (`LOOP_CORE` in `check-issue-size.mjs`) and names the path. Docs-only and skill-text-only issues keep 400 and 1,000 (decision 1265-1).
+   **Check:** `node .agents/skills/issues/scripts/check-issue-size.mjs docs/issues/*.md`, or `--github` with the issue list on stdin (`references/consistency.md`, item 12). It refused a line? Load `references/sizing.md`, fix the line or split the issue, and run it again.
 7. **Risk flags and lane.** Tick every flag that applies, then set the lane:
    - **tiny:** copy, styling or config with no logic. Build, local gate, review, merge.
    - **normal:** anything else. Build, local gate, review, `qa` on the preview, merge.
@@ -77,6 +72,7 @@ Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routi
 
 | File | Load when |
 |---|---|
+| `references/sizing.md` | Step 6: scoring an issue's complexity, or correcting a Size line the check refused. |
 | `references/recipes.md` | Step 12: the work needs one of the kit's default libraries. |
 | `references/consistency.md` | Step 13: you are the fresh checker. |
 | `references/local-issues.md` | No GitHub remote: issues are files. |

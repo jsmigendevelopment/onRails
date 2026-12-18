@@ -236,3 +236,57 @@ test("AC-12181916-2: WHEN a lookup is answered by a current dossier THEN the def
   assert.deepEqual(entries[0], entries[1], "both mirrors install the same entry file");
   assert.ok(entries[0].length < BEFORE_2738, `entry file shrank: ${entries[0].length} B < ${BEFORE_2738} B`);
 });
+
+// research/SKILL.md on aimain before #2623, in UTF-8 bytes, the same in both mirrors.
+const BEFORE_2623 = 12274;
+const DISPATCH = "references/cto-dispatch.md";
+// The setup and diagnosis instructions: only the reference holds them, never the entry.
+const DISPATCH_DETAIL = [
+  "`[research] planner = [\"<command>\", \"<args>\"...]`",
+  "Without either, a run comments that it stopped and releases its label.",
+  "only the report's `## Public recommendation` section, after the restricted-term, link and private-path checks",
+  "only when its `Checked: <fact> @ <sha>` line names main's head",
+  "The report itself goes to the library as `cto-<issue>-<revision>`.",
+  "an edit to the question makes a new revision, and the next sweep answers it again. A failed run waits for an edit.",
+  "a question waited 30 minutes with no run. Send one ℹ️ FYI through `ask` naming it, and keep sweeping.",
+];
+// What every reader of the entry keeps, whatever the task: the trigger and the one-launcher duty.
+const DISPATCH_DUTY = [
+  /`research` issues that carry a `Library checked:` line/,
+  /`scripts\/research-dispatch\.mjs sweep --repo <owner>\/<repo>`/,
+  /It is the only launcher: never start a run for such an issue another way, and never call its `run` yourself\./,
+];
+
+test("AC-2623-1: WHEN the installed research entry is inspected for a local topic lookup and for setting up or diagnosing CTO dispatch THEN only the latter path loads the full Unattended CTO questions instructions from a working reference", () => {
+  const dir = install();
+  const entries = [];
+  for (const root of ROOTS) {
+    const entryPath = `${dir}/${root}/research/SKILL.md`;
+    entries.push(readFileSync(entryPath));
+    const skill = readFileSync(entryPath, "utf8").replaceAll("\r\n", "\n");
+
+    // A local topic lookup reads steps 0 to 2 and never meets the dispatch reference.
+    const how = section(skill, "How");
+    assert.ok(!how.includes(DISPATCH), `${root}: a local lookup never loads ${DISPATCH}`);
+    assert.match(how, /research-lookup\.mjs "<question>" --task <id> --role research/, `${root}: the lookup path is intact`);
+
+    // Setting up or diagnosing dispatch: the short trigger keeps its duties and points to the reference.
+    const entry = section(skill, "Unattended CTO questions");
+    for (const duty of DISPATCH_DUTY) assert.match(entry, duty, `${root}: the entry keeps ${duty}`);
+    assert.ok(entry.includes(`\`${DISPATCH}\``), `${root}: setup or diagnosis loads ${DISPATCH}`);
+    assert.match(entry, /ALARM #<n>/, `${root}: an alarm line sends the sweeper to the reference`);
+    assert.match(indexed(skill).get(DISPATCH) ?? "", /Setting up or diagnosing CTO dispatch/, `${root}: the References row loads ${DISPATCH} for dispatch only`);
+    for (const [path, when] of indexed(skill)) if (path !== DISPATCH) assert.doesNotMatch(when, /dispatch/i, `${root}: ${path} is not loaded for dispatch`);
+
+    // One copy only: the full instructions live in the reference, which resolves next to the entry.
+    for (const text of DISPATCH_DETAIL) assert.ok(!skill.includes(text), `${root}: no inline copy of "${text}" in the entry`);
+    assert.ok(exists(dir, `${root}/research/${DISPATCH}`), `${root}: ${DISPATCH} resolves next to the entry`);
+    const ref = readFileSync(`${dir}/${root}/research/${DISPATCH}`, "utf8").replaceAll("\r\n", "\n");
+    for (const text of DISPATCH_DETAIL) assert.ok(ref.includes(text), `${root}: ${DISPATCH} keeps "${text}"`);
+    for (const duty of DISPATCH_DUTY) assert.match(ref, duty, `${root}: ${DISPATCH} restates ${duty}`);
+    assert.ok(exists(dir, `${root}/research/scripts/research-dispatch.mjs`), `${root}: the launcher it names is installed`);
+    assert.ok(exists(dir, `${root}/ask/SKILL.md`), `${root}: the ask skill it sends alarms through is installed`);
+  }
+  assert.deepEqual(entries[0], entries[1], "both mirrors install the same entry file");
+  assert.ok(entries[0].length < BEFORE_2623, `entry file shrank: ${entries[0].length} B < ${BEFORE_2623} B`);
+});
