@@ -1,0 +1,1 @@
+{"v":1,"issue":2282,"command":"node --require ./cli/test/safe-path-preload.mjs --test cli/test/qa-showboat.test.mjs","exit_code":0,"seconds":20.209,"sha":"71f5bfda8e5a40e43f85f17fff04e62d81873838","artifacts":{},"at":"2026-12-18T12:32:00.638Z","tool":"evidence.mjs 1"}
