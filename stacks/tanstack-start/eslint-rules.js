@@ -2,6 +2,7 @@
 // Each is small; its test is a deliberate violation in a scratch copy (see the stack skill).
 
 import { viewReads } from './eslint-rules.view-reads.js'
+import { zodJitless } from './eslint-rules.zod-jitless.js'
 
 const ISSUE = /\(#\d+\)/
 const WARNING_WORD = /\b(TODO|FIXME|XXX|HACK)\b(?!\(#\d+\))/
@@ -350,5 +351,6 @@ export default {
     'retired-query-loads': retiredQueryLoads,
     'router-pending-defaults': routerPendingDefaults,
     'no-retry-on-mount': noRetryOnMount,
+    'zod-jitless': zodJitless,
   },
 }

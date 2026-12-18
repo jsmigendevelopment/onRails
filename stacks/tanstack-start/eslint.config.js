@@ -241,12 +241,14 @@ export default tseslint.config(
   {
     // One QueryClient per request on the server (the stack skill's Gotcha 10), and the skeleton's
     // 300 ms delay and 500 ms minimum (the stack skill's Loading rule), and no refetch of a
-    // server-rendered error on hydration (Gotcha 18).
+    // server-rendered error on hydration (Gotcha 18), and Zod's eval probe off before the router
+    // starts (Gotcha 19).
     files: ['src/router.tsx'],
     rules: {
       'local/query-client-per-request': 'error',
       'local/router-pending-defaults': 'error',
       'local/no-retry-on-mount': 'error',
+      'local/zod-jitless': 'error',
     },
   },
   {
