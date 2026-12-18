@@ -10,6 +10,29 @@ One page per project that the person can keep open instead of watching threads. 
 - `[board] dir = "<folder>"` in the profile moves these files, for example to a Google Drive folder you can open on your phone.
 - `[board] sheet = "<Google Sheet URL>"` adds a Google Sheet copy that cloud threads can update (below).
 
+## App status
+
+Run `node .agents/skills/coordinate/scripts/board.mjs status --apps <app-list.json>`. Keep the app list outside the repository and use the same opaque IDs as the Uplink feed names. Include every app you want to see, even if it has no feed. The command prints JSON and reads local files only.
+
+```json
+[
+  {
+    "app": "example-app",
+    "loopRunning": true,
+    "merges": [{ "number": 42, "mergedAt": "2026-12-15T12:00:00Z", "maintenance": false }],
+    "milestoneSteps": [{ "id": "build-export", "completedAt": "2026-12-15T12:00:00Z" }],
+    "releaseTargets": [{ "outcomeId": "export-csv", "sha": "1234567890abcdef1234567890abcdef12345678" }]
+  }
+]
+```
+
+- **Alive** uses the observed loop state in `loopRunning`.
+- **Advancing** means a milestone step finished since the oldest of the ten latest merges. With fewer merges, the command uses all reported steps. Use UTC timestamps. Give each step one ID and each merge its PR number.
+- **Usable** means the app has release targets and each one is complete. The command reports each target's deployed SHA and whether its deployment is `missing`, `outdated`, or `current`. An unreadable or incomplete feed reports `unknown`.
+- **Drift** flags ten recorded merges with at least seven marked as maintenance and no step completed in that window.
+
+A merge closes the implementation work. A milestone remains open until you verify its outcome on the current deployed SHA. Record that verification with a fresh run ID using `node .agents/skills/coordinate/scripts/board.mjs uplink acceptance <outcome-id> <deployed-sha> <run-id> --deployed --project <project>`. A local acceptance run stays recorded as local proof. If the outcome changes revision, including a rollback, verify the new deployment.
+
 ## Events
 
 Every agent that starts, opens a pull request, finishes or needs the person adds one event:
@@ -101,6 +124,23 @@ After compaction or restart, honour the saved owner, restrictions, next check, p
 For a detached start, probe immediately and again at the row's `alive_by` about five minutes later (`ledger.mjs check` covers it). Check that no first-run or trust prompt is waiting, the job made its first tool call, and its login still works. Report a stuck start in the same turn. For an authorised retry, take another route with the next generation (see [Try before you block](../ask/SKILL.md#try-before-you-block)).
 
 Require its alive proof before reporting a start and its proof before reporting completion. Close a proved row with `node .agents/skills/coordinate/scripts/ledger.mjs close <id> --project <project>` and the same three `--github` arguments as Render's ledger check.
+
+### Operation keys
+
+A worker you can't see may still have started (#2321): a session queue can say "pending" and launch the job later, another coordinator's children don't show in your list, and a lost reply looks like no launch. So every launch gets one key, written before the launch call:
+
+```bash
+node .agents/skills/coordinate/scripts/launch-op.mjs open --project <project> --issue <n> --head <full head SHA> --generation <ledger generation> --role builder|reviewer|fixer --row <ledger ID> --dest <where it runs> --account <whose account>
+```
+
+- It prints `op-<issue>-<head>-g<generation>-<role>`. Put the key on the launch where the destination shows it: the cloud session's tag, the worktree's folder name, the brief's first line. Exit 1: that key, or another key for the same issue and role, is already open. Launch nothing; look it up.
+- After the call, record the answer: `launch-op.mjs note <key> --outcome sent|refused --why "<one line>"`. Only a definite refusal is `refused`. A timeout or a lost reply is not an answer: record nothing.
+- **An open key with no visible worker** (after compaction or a restart, or a key another coordinator opened): read the destination back yourself, then `launch-op.mjs lookup <key> --readback <file> --ledger <file> [--head <current head>]`. `--ledger` is `ledger.mjs list --json` saved to a file. The readback file is `{dest, account, scope, complete, status, at, items: [{key}]}`: every session or worktree carrying the key, from the account that launched it, `scope: "all"` only for a listing of the whole destination (not just your own children), `complete: true` only when every page was read, and `status` `ok`, `pending`, `timeout` or `error`.
+- It prints one decision. Only exit 0 allows a launch, once:
+  - `relaunch`: a definite not-started (a recorded refusal, or a full, settled readback from the right account and place with no match). Take the ledger's retry path for the next generation, and open a new key for it.
+  - `running`: the destination shows the key. Watch it; launch nothing.
+  - `hold`: the answer was pending, timed out, partial, from another account, only your own children, or read within 10 minutes of the launch. Launch nothing; look again next sweep.
+  - `superseded` or `done`: the head moved, a later generation exists, or the ledger row is closed. The key is closed; a new head gets its own key.
 
 ## The Google Sheet
 

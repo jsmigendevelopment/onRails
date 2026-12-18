@@ -58,11 +58,7 @@ cli/README.md linguist-generated
 .agents/skills/retro/scripts/insights-usage.mjs linguist-generated
 .agents/skills/update/scripts/latest.mjs linguist-generated
 .agents/skills/update/scripts/latest-report.mjs linguist-generated
-.agents/skills/writing-for-people/scripts/automation-level.mjs linguist-generated
-.agents/skills/writing-for-people/scripts/command-for.mjs linguist-generated
-.agents/skills/writing-for-people/scripts/research-library.mjs linguist-generated
-.agents/skills/writing-for-people/scripts/research-destination.mjs linguist-generated
-.agents/skills/writing-for-people/scripts/research-profile.mjs linguist-generated
+.agents/tools/writing/scripts/automation-level.mjs linguist-generated
 cli/src/check-research.mjs linguist-generated
 cli/src/automation-level.mjs linguist-generated
 cli/src/full-row.mjs linguist-generated
@@ -101,7 +97,6 @@ cli/src/prose-toml.mjs linguist-generated
 cli/src/research-destination.mjs linguist-generated
 cli/src/research-profile.mjs linguist-generated
 scripts/command-for.mjs linguist-generated
-scripts/prose-toml.mjs linguist-generated
 stacks/astro/scripts/check-install-scripts.ts linguist-generated
 stacks/astro/scripts/check-suspicious.ts linguist-generated
 stacks/astro/scripts/suspicious/*.ts linguist-generated
@@ -112,6 +107,7 @@ stacks/tanstack-start/scripts/suspicious/scan-paths.mjs linguist-generated
 templates/research-library/schemas/library.schema.json linguist-generated
 templates/research-library/schemas/provenance.schema.json linguist-generated
 templates/research-library/scripts/check-research.mjs linguist-generated
+templates/research-library/scripts/research-catalogue.mjs linguist-generated
 templates/research-library/scripts/command-for.mjs linguist-generated
 templates/research-library/scripts/research-library.mjs linguist-generated
 templates/research-library/scripts/prose-toml.mjs linguist-generated

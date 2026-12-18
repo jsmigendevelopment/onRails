@@ -10,7 +10,8 @@ import { safeEnv, tmp } from "./helpers.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const script = join(root, ".agents/skills/issues/scripts/check-issue-readiness.mjs");
-const scope = "\n## Out of scope\n\n- Editing items.\n";
+// #2318: every body names a caller that keeps working, and every `auto` check names the wrong build it catches.
+const scope = "\n**Keeps working:** the list page for a signed-in owner.\n\n## Out of scope\n\n- Editing items.\n";
 
 // Runs the check on a body file and returns its exit code and both streams.
 function check(body) {
@@ -21,9 +22,9 @@ function check(body) {
   return { status: result.status, out: String(result.stdout), err: String(result.stderr) };
 }
 
-const proof = "\n  Proof — a route test; a build that skips the check returns 200.";
+const proof = "\n  Proof — a route test; catches: a build that skips the check returns 200.";
 const ac = (n, then = "it shows their items", withProof = true) =>
-  `- [ ] \`auto\` AC-9-${n}: WHEN a visitor opens the list THEN ${then}.${withProof ? proof : ""}\n`;
+  `- [ ] \`auto\` AC-9-${n}: WHEN a visitor opens the list${withProof ? "" : " (catches: a build that shows every item)"} THEN ${then}.${withProof ? proof : ""}\n`;
 const body = (...acs) => `## Acceptance checks\n\n${acs.join("")}${scope}`;
 
 test("AC-2080-1: WHEN an `auto` check has no `Proof —` line THEN readiness prints a warning naming its ID", () => {
@@ -34,7 +35,7 @@ test("AC-2080-1: WHEN an `auto` check has no `Proof —` line THEN readiness pri
 });
 
 test("AC-2080-1: WHEN a check quotes the proof marker THEN both warnings still reach the writer", () => {
-  const result = check(body("- [ ] `auto` AC-9-1: WHEN the page mentions `Proof —` THEN existing tests pass.\n"));
+  const result = check(body("- [ ] `auto` AC-9-1: WHEN the page mentions `Proof —` (catches: a build that reads quoted markers) THEN existing tests pass.\n"));
   assert.equal(result.status, 0);
   assert.match(result.out, /AC-9-1 has no "Proof —" line/);
   assert.match(result.out, /AC-9-1 only says existing tests pass/);

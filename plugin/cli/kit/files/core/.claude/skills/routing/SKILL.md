@@ -33,12 +33,14 @@ Three roles do most of the work. The Jobs table below says which role runs each 
 | **Coordinator** | Opus 5.5 (Everyday) · medium | Runs the loop, gates, reviews, security reviews and merges |
 | **Builder** | Sonnet 5.5 (Fast) · medium | Builds most issues |
 
-**The profile wins.** A role set in `[routing]` in `docs/profile.toml` (else `~/.onrails/profile.toml`) replaces its default: `cto`, `coordinator` or `builder` for the model, `<role>_effort` for the effort. A person who said "no Fable" has `cto = "Claude Opus 5.5"`: the CTO runs on Opus. Before you start a role's job, read it: `node .agents/skills/routing/scripts/roles.mjs <role>` prints the model, the effort and where they came from.
+**The profile wins.** A role set in `[routing]` in `docs/profile.toml` (else `~/.onrails/profile.toml`) replaces its default: `cto`, `coordinator` or `builder` for the model, `<role>_effort` for the effort. A person who said "no Fable" has `cto = "Claude Opus 5.5"`: the CTO runs on Opus. `challenger` names another model family for the plan challenge (`pyramid`, step 9). Before you start a role's job, read it: `node .agents/skills/routing/scripts/roles.mjs <role>` prints the model, the effort and where they came from.
 
 - **The security path and big slices start on Opus:** a builder on the risky lane, or on an issue of `Complexity:` 5 or more, starts on Opus 5.5 · medium.
 - **Codex** (ChatGPT, medium or high effort) stays a builder option for non-security work. Never on the risky lane.
 - **A role's effort is the base. A job's own rule can raise it:** a code reviewer runs never below the builder, and the security reviewer one step above the code reviewer.
 - **The coordinator is the loop.** The live thread keeps its own row (Everyday · low, for speed) in the Jobs table (#280).
+- **One job's route:** `roles.mjs --job <build|code-review|security-review|cto|planning>` prints its model and effort with the reviewer floors above applied. Planning runs as the CTO role.
+- **Record what each launch asked for and what ran (#2375).** Before dispatch: `node .agents/skills/coordinate/scripts/launches.mjs request --launch <id> --generation <n> --job <job> --head <sha>`. After the run, pipe the runtime's own report (`{"model", "effort", "model_source", "effort_source"}`) into `launches.mjs observe` with the same flags. A field the runtime didn't report stays unknown: never guess it. A retry is the next generation. The record is private, beside the launch ledger, so its model names never go into a post (#1935).
 
 ## Escalation
 

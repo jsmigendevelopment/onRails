@@ -8,8 +8,11 @@ import { safeEnv, tmp } from "./helpers.mjs";
 
 const skill = (name) => readFileSync(new URL(`../../.agents/skills/${name}/SKILL.md`, import.meta.url), "utf8");
 const script = fileURLToPath(new URL("../../.agents/skills/issues/scripts/check-issue-readiness.mjs", import.meta.url));
-const checks = "## Acceptance checks\n\n- [ ] `auto` AC-995-1: WHEN a visitor opens the list\n  THEN it shows their items.\n";
-const scope = "## Out of scope\n\n- Editing items.\n";
+// #2318: a ready body names a caller that keeps working, and its `auto` check names the wrong build it catches.
+const keeps = "**Keeps working:** the list page for a signed-in owner.\n";
+const checks = "## Acceptance checks\n\n- [ ] `auto` AC-995-1: WHEN a visitor opens the list\n  THEN it shows their items.\n"
+  + "  Proof — the list route test; catches: a build that shows another user's items.\n\n" + keeps;
+const scope = `${keeps}\n## Out of scope\n\n- Editing items.\n`;
 
 test("AC-995-1: WHEN the coordinator assigns an incomplete issue THEN it writes the missing checks and fence before starting a builder", () => {
   const steps = skill("coordinate").split(/^\d+\. \*\*/m);
@@ -168,4 +171,19 @@ test("AC-995-2: WHEN a local claim changes the issue status THEN the coordinator
   const check = skill("pr-review").split(/^\d+\. \*\*/m).find((step) => step.startsWith("The fence:")) ?? "";
   assert.match(claim, /local file, hash the body with its `Status:` line and its `## Comments` section removed and trailing whitespace trimmed, because claiming edits both and can add a Comments section/);
   assert.match(check, /Hash the file body the way the coordinator did, without its `Status:` line and `## Comments` section and with trailing whitespace trimmed/);
+});
+
+test("AC-3 / AC-1793-7: readiness accepts installed Docs references and rejects unknown names", () => {
+  const dir = tmp();
+  for (const [field, expected] of [
+    ["**Docs:** `web-security`, a11y", 0],
+    ["Docs: web-security, invented", 1],
+    ["Docs: ../web-security", 1],
+  ]) {
+    const body = `${checks}\n${scope}\n${field}\n`;
+    const result = spawnSync(process.execPath, [script], { cwd: dir, env: safeEnv(), encoding: "utf8", input: body });
+    assert.equal(result.status, expected, result.stderr);
+    if (expected) assert.match(result.stderr, /Unknown Docs reference/);
+  }
+  assert.match(skill("issues"), /Docs line.*comma-separated/);
 });

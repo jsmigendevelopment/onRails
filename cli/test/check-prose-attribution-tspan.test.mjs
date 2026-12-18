@@ -2,7 +2,7 @@
 // tspans placed with x on one line is still read as one word.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { attributed, extractBlocks } from "../../.agents/skills/writing-for-people/scripts/prose-extract.mjs";
+import { attributed, extractBlocks } from "../../.agents/tools/writing/scripts/prose-extract.mjs";
 import { only, project, run } from "./check-prose-helpers.mjs";
 
 const terms = (r) => only(r.findings, "term").map((f) => [f.file, f.line, f.found]);

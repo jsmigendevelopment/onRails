@@ -70,7 +70,7 @@ const cases = [
     "the core, the support it needs and the floor",
     "capped at pass 1 or 2",
   ],
-  ["MVP completion follows the last pass", "The end of the last pass is \"MVP complete\""],
+  ["v1 readiness follows the last pass", "the end of the last pass is \"v1 ready on the test site\""],
   ["risky merges use the configured gate and the always-stop list",
     "your go-ahead if the merge rules or always-stop list call for it",
     "API contract changes",

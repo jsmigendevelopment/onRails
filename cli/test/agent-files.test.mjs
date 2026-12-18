@@ -170,7 +170,7 @@ test("#162: the issue's other protected names count at any depth and in any case
     "scripts/check-licenses.ts", "scripts/check-workspace-deps.js", "apps/web/scripts/budgets/bundle-graph.ts", "Scripts/PR/check.ts"]) {
     assert.equal(decide({ changed: [path], stack: RECOMMENDED }).pass, false, path);
   }
-  for (const path of ["scripts/cloudflare/setup.ts", "scripts/connect/run.ts", "scripts/generate/new-route.ts", "scripts/deploy/lock.ts", "src/scripts/budgets.ts",
+  for (const path of ["scripts/cloudflare/setup.ts", "scripts/connect/run.ts", "scripts/seed/run.ts", "scripts/deploy/lock.ts", "src/scripts/budgets.ts",
     "src/pr/rules.ts", "docs/knip.md", "src/lint/rules.ts", "src/check-input.ts", "vite.config.ts"]) {
     assert.equal(decide({ changed: [path], stack: RECOMMENDED }).pass, true, path);
   }
@@ -420,7 +420,7 @@ test("AC-164-2: WHEN a test is renamed to a non-test name THEN decide fails; ren
 
 test("AC-164-3: WHEN any test-folder, spec, snapshot, template or Python test file is removed THEN decide fails", () => {
   for (const path of ["e2e/smoke.spec.ts", "apps/mobile/e2e/notes.yaml", "e2e/visual.spec.ts-snapshots/home-light-visual-phone.png",
-    "scripts/generate/templates/parts/component.test.tsx.tpl", "tests/helpers.py"]) {
+    "templates/parts/component.test.tsx.tpl", "tests/helpers.py"]) {
     assert.equal(withFiles([gone(path)]).pass, false, path);
   }
 });

@@ -147,13 +147,70 @@ export function readInsights(dir, w) {
   return out;
 }
 
-/** The rows of the "## Actions" table of a retro, as { finding, action, owner, check, refs }. refs are the issue numbers the row names. */
+// The Actions table's columns by header word (#2416). A table with no ID column is the older five-column one.
+const COLUMNS = { id: "id", finding: "finding", action: "action", owner: "owner", check: "check", due: "due", disposition: "disposition", link: "link", issue: "link", verified: "verified" };
+const LEGACY = ["finding", "action", "owner", "check", "link"];
+/** An action's stable ID: RA-<yyyymmdd of the retro that opened it>-<n>. */
+export const ACTION_ID = /^RA-\d{8}-\d+$/;
+export const DISPOSITIONS = ["act", "defer", "accept risk", "retire"];
+
+const columnOf = (header) => COLUMNS[header.toLowerCase().split(/\s+/)[0]] ?? null;
+
+/** The rows of the "## Actions" table of a retro, as { id, finding, action, owner, check, due, disposition, verified, refs }. refs are the issue numbers the row names. */
 export function parseActions(text) {
   const part = text.split(/^## Actions\s*$/m)[1]?.split(/^## /m)[0] ?? "";
-  return part.split("\n").filter((l) => l.startsWith("|") && !/^\|[\s:|-]+\|$/.test(l))
-    .map((l) => l.split("|").slice(1, -1).map(flat))
-    .filter((cells) => cells.length >= 4 && cells[0].toLowerCase() !== "finding")
-    .map(([finding, action, owner, check, link = ""]) => ({ finding, action, owner, check, refs: [...`${action} ${link}`.matchAll(/#(\d+)/g)].map((m) => Number(m[1])) }));
+  const rows = part.split("\n").filter((l) => l.startsWith("|") && !/^\|[\s:|-]+\|$/.test(l)).map((l) => l.split("|").slice(1, -1).map(flat));
+  const header = rows.find((cells) => cells.some((c) => /^(finding|id)$/i.test(c)));
+  const names = header ? header.map(columnOf) : LEGACY;
+  return rows.filter((cells) => cells !== header && cells.length >= 4).map((cells) => {
+    const row = Object.fromEntries(names.map((n, i) => [n, cells[i] ?? ""]).filter(([n]) => n));
+    const { id = "", finding = "", action = "", owner = "", check = "", due = "", disposition = "", verified = "", link = "" } = row;
+    return { id: ACTION_ID.test(id) ? id : "", finding, action, owner, check, due, disposition: disposition.toLowerCase().replace(/-/g, " "), verified: verified.toLowerCase(),
+      refs: [...`${action} ${link}`.matchAll(/#(\d+)/g)].map((m) => Number(m[1])) };
+  });
+}
+
+/** Every retro file in docs/retros, oldest first, as [name, text]. `skip` is the file this run will write. */
+function datedRetros(dir, today, skip) {
+  if (!existsSync(join(dir, "docs", "retros"))) return { files: [], unsafe: 0 };
+  const root = realpathSync(dir);
+  const base = folderIn(root, join(dir, "docs", "retros"));
+  if (!base) return { files: [], unsafe: 1 };
+  const names = readdirSync(base).filter((n) => /^\d{4}-\d{2}-\d{2}-.+\.md$/.test(n) && n !== skip && n.slice(0, 10) <= today).sort();
+  const files = names.map((n) => [n, readInside(root, join(base, n))]);
+  return { files: files.filter(([, t]) => t !== null), unsafe: files.filter(([, t]) => t === null).length };
+}
+
+/**
+ * Every action with an ID across every dated retro (#2416), once each. The first retro that names an ID sets its owner,
+ * finding and action; a later one updates its due, disposition, verified and links. `open` is true while the action is
+ * act or defer and not verified "yes". Rows with no ID (the older table) are not carried.
+ */
+export function retroActions(dir, today, skip) {
+  const { files, unsafe } = datedRetros(dir, today, skip);
+  const byId = new Map();
+  for (const [name, text] of files) {
+    for (const a of parseActions(text).filter((x) => x.id)) {
+      const seen = byId.get(a.id);
+      if (!seen) { byId.set(a.id, { ...a, file: `docs/retros/${name}` }); continue; }
+      for (const key of ["due", "disposition", "verified", "check"]) if (a[key]) seen[key] = a[key];
+      seen.refs = [...new Set([...seen.refs, ...a.refs])];
+      seen.last = `docs/retros/${name}`;
+    }
+  }
+  const actions = [...byId.values()].map((a) => ({ ...a, open: ["act", "defer", ""].includes(a.disposition) && a.verified !== "yes" }));
+  return { actions, unsafe };
+}
+
+/** True when an open action is due on `today`: a date on or before it, or a trigger (any other text), which is checked each run. */
+export const isDue = (a, today) => a.open && (!/^\d{4}-\d{2}-\d{2}$/.test(a.due) || a.due <= today);
+
+/** What a carried action's record shows (#2416): its issues' state and its check's result, kept apart. */
+export function outcome(a, states) {
+  const issues = a.refs.map((n) => states.get(n) ?? "unknown");
+  const issue = !issues.length ? "no issue" : issues.every((s) => s === "closed") ? "issue closed" : issues.includes("open") ? "issue open" : "issue state unknown";
+  const check = a.verified === "no eligible case" ? "no eligible case" : a.verified === "no" ? "check failed" : "not verified";
+  return `${issue}; ${check}`;
 }
 
 /** The newest readable retro file before today's, as { retro: { file, actions } or null, unsafe }. `skip` is the file this run will write. */

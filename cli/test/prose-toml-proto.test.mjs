@@ -1,7 +1,7 @@
 // #2306: the TOML reader refuses a key that reaches an object's prototype, in every place a key can stand.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TomlError, parseToml } from "../../.agents/skills/writing-for-people/scripts/prose-toml.mjs";
+import { TomlError, parseToml } from "../../scripts/prose-toml.mjs";
 
 // Each form puts the key on line 2, under a first line whose text must never show in the error.
 const SECRET = "kept-out-of-errors";

@@ -53,6 +53,9 @@ describe('wrangler.jsonc', () => {
   })
 })
 
+/** The person's yes to the production changes (always-stop list): `--production-ok`. */
+const YES = { productionOk: true }
+
 describe('setup-cloudflare', () => {
   it('stops and asks for `wrangler login` when not signed in', async () => {
     const world = { ...freshWorld(), loggedIn: false }
@@ -92,7 +95,7 @@ describe('setup-cloudflare', () => {
   it('creates the databases, writes their ids, and does nothing the second time', async () => {
     const world = freshWorld()
     const files: Record<string, string> = { 'wrangler.jsonc': PACK_CONFIG }
-    const first = await run(world, files)
+    const first = await run(world, files, YES)
     expect(first.code).toBe(0)
     expect(first.calls).toContain('wrangler d1 create app-test')
     expect(first.calls).toContain('wrangler d1 create app-production')
@@ -100,7 +103,7 @@ describe('setup-cloudflare', () => {
     expect([r.test.databases[0]!.id, r.production.databases[0]!.id]).toEqual(['uuid-1', 'uuid-2'])
 
     const written = files['wrangler.jsonc']
-    const second = await run(world, files)
+    const second = await run(world, files, YES)
     expect(second.calls.filter((c) => c.includes('create') || c.startsWith('write'))).toEqual([])
     expect(files['wrangler.jsonc']).toBe(written)
     expect(second.output()).toContain('exists  D1 database app-test (test)')
@@ -122,16 +125,20 @@ describe('setup-cloudflare', () => {
 
   it('creates the R2 buckets and queues add-ons declare, only when missing', async () => {
     const world = { ...freshWorld(), queues: ['app-jobs-production'] }
-    const { calls } = await run(world, { 'wrangler.jsonc': withAddons })
+    const { calls } = await run(world, { 'wrangler.jsonc': withAddons }, YES)
     expect(calls).toContain('wrangler r2 bucket create app-files-production')
     expect(calls).toContain('wrangler queues create app-jobs-production-dlq')
     expect(calls).not.toContain('wrangler queues create app-jobs-production')
-    const again = await run(world, { 'wrangler.jsonc': withAddons })
+    const again = await run(world, { 'wrangler.jsonc': withAddons }, YES)
     expect(again.calls.filter((c) => c.includes(' create '))).toEqual([])
   })
 
   it('sets the account id in all three GitHub environments, never the token', async () => {
-    const { calls, output } = await run(freshWorld(), { 'wrangler.jsonc': PACK_CONFIG }, { ci: 'actions' })
+    const { calls, output } = await run(
+      freshWorld(),
+      { 'wrangler.jsonc': PACK_CONFIG },
+      { ci: 'actions', ...YES },
+    )
     for (const env of ['test', 'production', 'preview'])
       expect(calls).toContain(`gh secret set CLOUDFLARE_ACCOUNT_ID --env ${env}`)
     expect(calls).toContain('gh api -X PUT repos/ann/app/environments/preview')
@@ -145,7 +152,7 @@ describe('setup-cloudflare', () => {
       '.agents/skills/secrets/scripts/push-secrets.mjs': '',
       '.wrangler/deploy/config.json': '{}',
     }
-    const { calls } = await run(freshWorld(), files)
+    const { calls } = await run(freshWorld(), files, YES)
     const removed = calls.indexOf('remove .wrangler/deploy/config.json')
     const pushed = calls.indexOf('node .agents/skills/secrets/scripts/push-secrets.mjs --wrangler')
     expect(removed).toBeGreaterThan(-1)
@@ -169,7 +176,7 @@ describe('setup-cloudflare', () => {
     expect(dry.writes).toEqual([])
     expect(dry.output()).toContain('would set Always Use HTTPS: on')
 
-    const first = await run(world, files, {}, token)
+    const first = await run(world, files, YES, token)
     expect(first.writes.map((w) => `${w.method} ${w.path}`)).toEqual([
       'PATCH /zones/zone_1/settings/always_use_https',
       'PATCH /zones/zone_1/settings/min_tls_version',
@@ -182,7 +189,7 @@ describe('setup-cloudflare', () => {
     expect(world.zone.waf!.rules[0]).toMatchObject({ ref: SCANNER_RULE_REF })
     expect(world.zone.waf!.rules[0]!.expression).toContain('http.host in {"app.example.com"}')
 
-    const second = await run(world, files, {}, token)
+    const second = await run(world, files, YES, token)
     expect(second.writes).toEqual([])
     expect(second.output()).toContain('already set')
   })
@@ -195,13 +202,13 @@ describe('setup-cloudflare', () => {
     }
     const world = { ...freshWorld(), zone }
     const token = { CLOUDFLARE_ZONE_TOKEN: 'set' }
-    const first = await run(world, { 'wrangler.jsonc': withAddons }, {}, token)
+    const first = await run(world, { 'wrangler.jsonc': withAddons }, YES, token)
     expect(first.writes.map((w) => `${w.method} ${w.path}`)).toContain(
       'POST /zones/zone_1/rulesets/rs_9/rules',
     )
     expect(first.writes.some((w) => w.path.endsWith('min_tls_version'))).toBe(false)
     zone.waf.rules[1]!.expression = 'old'
-    const second = await run(world, { 'wrangler.jsonc': withAddons }, {}, token)
+    const second = await run(world, { 'wrangler.jsonc': withAddons }, YES, token)
     expect(second.writes.map((w) => `${w.method} ${w.path}`)).toEqual([
       'PATCH /zones/zone_1/rulesets/rs_9/rules/r_2',
     ])
@@ -213,7 +220,7 @@ describe('setup-cloudflare', () => {
     const { writes } = await run(
       world,
       { 'wrangler.jsonc': withAddons },
-      { botFightMode: true, managedRobots: true },
+      { botFightMode: true, managedRobots: true, ...YES },
       { CLOUDFLARE_ZONE_TOKEN: 'set' },
     )
     expect(writes.find((w) => w.path.endsWith('bot_management'))!.body).toEqual({

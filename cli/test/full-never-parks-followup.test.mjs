@@ -27,7 +27,7 @@ test("AC-210-2: WHEN coordinate step 5 is read THEN its On Full line points to t
     const onFull = stuck(root).slice(stuck(root).indexOf("On Full,"));
     assert.match(onFull, /^On Full, nothing parks: follow `afk`'s stuck-builder rule \(a stuck builder counts as one failed round toward the review cap, and a strongest-tier job is never stopped on your own call\)\./, root);
     assert.doesNotMatch(onFull, /either stops/, root);
-    assert.match(read(`${root}/afk/SKILL.md`), /any builder with no new commit in 20 minutes is stuck/, root);
+    assert.match(read(`${root}/afk/references/overnight.md`), /any builder with no new commit in 20 minutes is stuck/, root);
   }
 });
 
@@ -37,6 +37,6 @@ test("#210 comments: a parked claim isn't stale, the migration fix is a fix roun
     assert.match(c, /A claim labelled `needs-human` is parked, not stale/, root);
     assert.match(c, /forward fix instead of a revert, as a fix round with a fresh builder: .* If the forward fix fails too, follow the no-merge-to-blame path below\./, root);
     assert.match(c, /Run another fresh `diagnose` round on the same tier as the last one/, root);
-    assert.match(read(`${root}/afk/SKILL.md`), /A 🛑 only for a cause on `AGENTS.md`'s always-stop list or the person's own login\./, root);
+    assert.match(read(`${root}/afk/references/overnight.md`), /A 🛑 only for a cause on `AGENTS.md`'s always-stop list or the person's own login\./, root);
   }
 });

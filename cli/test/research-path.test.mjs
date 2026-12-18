@@ -10,7 +10,7 @@ import { exists, fake, put, read, safeEnv, tmp } from "./helpers.mjs";
 
 const skills = fileURLToPath(new URL("../../.agents/skills/", import.meta.url));
 const script = join(skills, "research/scripts/research-path.mjs");
-const outlineGate = join(skills, "writing-for-people/scripts/check-outline.mjs");
+const outlineGate = join(skills, "../tools/writing/scripts/check-outline.mjs");
 const repo = "fixture-owner/fixture-library";
 const url = `https://github.com/${repo}`;
 const setup = /^Setup step for you · [^\n]+\n$/;
@@ -346,7 +346,7 @@ const READ_ONLY_ITEMS = {
   "join/SKILL.md": [
     "The app runs locally, the commands are recorded, every convention clash has a decision, `docs/map.md`, `docs/state.md` and, in `repo` mode, `docs/research/README.md` exist, and the person has read the new `AGENTS.md`.",
   ],
-  "name/SKILL.md": [
+  "idea/references/naming.md": [
     "2. **Suggest 5–7 names** in a table: the name, what it means, why it fits this product, and any risk you know of (an existing product, a hard spelling). Check every name against the competitor scan (`docs/research/competitors.md` or `kickoff/research/competitors.md`) and drop any that's close to a competitor's. Mark your pick. Don't claim a domain or trademark is free unless you actually checked. For a private scan, use its plain handoff to check the shortlist.",
   ],
   "research/SKILL.md": [

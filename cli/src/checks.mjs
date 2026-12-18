@@ -6,6 +6,7 @@ import { globalSkillChecks } from "./global.mjs";
 import { homeChecks } from "./home.mjs";
 import { agentInstallLines, installPlan, pnpmPlan } from "./installers.mjs";
 import { loadKit } from "./kit.mjs";
+import { mergeChecks } from "./merge-status.mjs";
 import { cachedLatest, updateLine } from "./latest.mjs";
 import { pluginChecks } from "./plugin.mjs";
 import { IDENTITY_GUIDE, identityLabel, preflightIdentity } from "./preflight-identity.mjs";
@@ -69,6 +70,7 @@ export function runChecks(projectDir, { kitDir, sys = realSystem({ projectDir })
   const behind = newer && updateLine({ latest: newer, kit: kitVersion });
   if (behind) add(INFO, behind, undefined, false);
   checks.push(...projectChecks(projectDir, { kitDir, sys }));
+  checks.push(...mergeChecks(projectDir, sys));
   checks.push(...accountChecks(projectDir, { home: sys.home }));
   return checks;
 }

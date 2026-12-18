@@ -10,12 +10,12 @@ export const SRC = ".agents/skills";
 const CHECKER = join("scripts", "check-research.mjs");
 const TEMPLATE = join("templates", "research-library");
 // research-library.mjs imports its profile and destination parts (#1306), and the destination reads the project
-// profile with the writing-for-people skill's TOML reader, so all four go wherever research-library.mjs goes.
+// profile with the shared TOML reader, so all four go wherever research-library.mjs goes.
 const LIBRARY_FILES = ["research-library.mjs", "research-profile.mjs", "research-destination.mjs"];
-const TOML = join(".agents", "skills", "writing-for-people", "scripts", "prose-toml.mjs");
-const libraryCopies = (dir, { toml = true } = {}) => [
+const TOML = join("scripts", "prose-toml.mjs");
+const libraryCopies = (dir) => [
   ...LIBRARY_FILES.map((name) => [join("scripts", name), join(dir, name)]),
-  ...(toml ? [[TOML, join(dir, "prose-toml.mjs")]] : []),
+  [TOML, join(dir, "prose-toml.mjs")],
 ];
 // Preflight ships inside the ask skill, so an agent can run it with plain node, and in the CLI (a global onrails preflight).
 // preflight-sys.mjs is its system layer (#169), preflight-owner.mjs says who may write a folder (#232, #246),
@@ -37,16 +37,12 @@ export const COPIES = [
   [CHECKER, join("cli", "src", "check-research.mjs")],
   // The library helper and the template library's copies of the checker and the schemas.
   // The masters in scripts/ import the TOML reader too.
-  [TOML, join("scripts", "prose-toml.mjs")],
   ...libraryCopies(join(SRC, "research", "scripts")),
   ...libraryCopies(join("cli", "src")),
-  // The voice resolver finds the personal profile the same way, the legacy home folder too (#1111). The TOML reader's
-  // master already sits there.
-  ...libraryCopies(join(SRC, "writing-for-people", "scripts"), { toml: false }),
   ...PREFLIGHT.flatMap((name) => [[join("scripts", name), join(SRC, "ask", "scripts", name)], [join("scripts", name), join("cli", "src", name)]]),
   [join("scripts", "automation-level.mjs"), join(SRC, "coordinate", "scripts", "automation-level.mjs")],
   // The outline gate reads the level the same way (#1114).
-  [join("scripts", "automation-level.mjs"), join(SRC, "writing-for-people", "scripts", "automation-level.mjs")],
+  [join("scripts", "automation-level.mjs"), join(".agents", "tools", "writing", "scripts", "automation-level.mjs")],
   // Full needs the person's own row (#1607): the merge guard reads it at main's commit, doctor and update in the checkout.
   [join("scripts", "full-row.mjs"), join(SRC, "coordinate", "scripts", "full-row.mjs")],
   [join("scripts", "full-row.mjs"), join("cli", "src", "full-row.mjs")],
@@ -74,9 +70,11 @@ export const COPIES = [
   // A skill script imports another skill's script only when both always ship together, as pyramid's check-plan.mjs
   // imports issues' check-issue-size.mjs (#376).
   // Also next to every research-library.mjs copy and agent-files.mjs, which start gh the same way (#274).
-  ...[join(SRC, "ask", "scripts"), join(SRC, "name", "scripts"), join(SRC, "coordinate", "scripts"), join(SRC, "research", "scripts"), join(SRC, "writing-for-people", "scripts"), "scripts", join("cli", "src"), join(TEMPLATE, "scripts")]
+  ...[join(SRC, "ask", "scripts"), join(SRC, "name", "scripts"), join(SRC, "coordinate", "scripts"), join(SRC, "research", "scripts"), "scripts", join("cli", "src"), join(TEMPLATE, "scripts")]
     .map((dir) => [join(SRC, "secrets", "scripts", "command-for.mjs"), join(dir, "command-for.mjs")]),
   [CHECKER, join(TEMPLATE, "scripts", "check-research.mjs")],
+  // The catalogue builder (#2068): the library's check keeps research/index.json current for research-lookup.mjs.
+  [join(SRC, "research", "scripts", "research-catalogue.mjs"), join(TEMPLATE, "scripts", "research-catalogue.mjs")],
   ...libraryCopies(join(TEMPLATE, "scripts")),
   ...["provenance.schema.json", "library.schema.json"].map((name) => [join(SRC, "research", "references", name), join(TEMPLATE, "schemas", name)]),
   // The lane check and the standalone stack scanner use the same path rules (#953).

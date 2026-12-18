@@ -49,8 +49,8 @@ test("AC-132-1: the built kit (cli/kit and plugin/cli/kit) carries no workflow i
 
 test("AC-132-2: a new repo's docs/stack.md says ci = \"local\", and the TanStack pack previews and deploys from package scripts", () => {
   assert.match(read(".agents/skills/idea/templates/stack.md"), /^ci = "local"$/m);
-  for (const skill of ["stack", "stack-tanstack-start", "stack-monorepo-expo", "name"]) {
-    assert.match(read(`.agents/skills/${skill}/SKILL.md`), /ci = "local"/, skill);
+  for (const path of [".agents/skills/idea/references/stack.md", ".agents/skills/stack-tanstack-start/SKILL.md", ".agents/skills/stack-monorepo-expo/SKILL.md", ".agents/skills/idea/references/naming.md"]) {
+    assert.match(read(path), /ci = "local"/, path);
   }
   const { scripts } = JSON.parse(read("stacks/tanstack-start/package.json"));
   assert.equal(scripts["deploy:preview"], "node scripts/deploy.ts preview");
@@ -65,9 +65,9 @@ test("AC-132-2: a new repo's docs/stack.md says ci = \"local\", and the TanStack
   }
 });
 
-test("#132: stack, name and both pack skills never set up, wait on or require a workflow", () => {
+test("#132: the tech grill, name and both pack skills never set up, wait on or require a workflow", () => {
   const OLD = /\b(ci|preview|deploy-test|deploy-production|pr-rules|dependabot-auto-merge|visual-baselines|agent-files)\.yml\b|gh workflow run|e2e:mobile` label|Allow auto-merge/;
-  for (const path of [".agents/skills/stack/SKILL.md", ".agents/skills/name/SKILL.md", ".agents/skills/stack-tanstack-start/SKILL.md",
+  for (const path of [".agents/skills/idea/references/stack.md", ".agents/skills/idea/references/naming.md", ".agents/skills/stack-tanstack-start/SKILL.md",
     ".agents/skills/stack-monorepo-expo/SKILL.md", ".agents/skills/pyramid/SKILL.md", "stacks/tanstack-start/README.md", "stacks/monorepo-expo/README.md"]) {
     assert.doesNotMatch(read(path), OLD, path);
   }
