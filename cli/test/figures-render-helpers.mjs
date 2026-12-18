@@ -7,8 +7,8 @@ import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
 
 export const REPO = fileURLToPath(new URL("../..", import.meta.url));
-export const SCRIPT = join(REPO, ".agents/skills/figures/scripts/render.mjs");
-export const NEUTRAL = join(REPO, ".agents/skills/figures/tokens/neutral.json");
+export const SCRIPT = join(REPO, ".agents/tools/figures/scripts/render.mjs");
+export const NEUTRAL = join(REPO, ".agents/tools/figures/tokens/neutral.json");
 export const FIXTURES = fileURLToPath(new URL("./fixtures/figures/", import.meta.url));
 export const FOUR = { "review-loop": "flow", "check-commands": "table", "app-layers": "stack", "build-times": "bar" };
 export const spec = (name) => JSON.parse(readFileSync(join(FIXTURES, `${name}.json`), "utf8"));

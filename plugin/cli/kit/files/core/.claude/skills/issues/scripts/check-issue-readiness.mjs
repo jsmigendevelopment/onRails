@@ -106,6 +106,24 @@ function proofProblems(acs) {
   return { errors, warnings };
 }
 
+// Only simple topic names can map to a file in the installed reference directory.
+function referenceProblems(body) {
+  const lines = plainIssueBody(body, READINESS).split(/\r?\n/);
+  const problems = [];
+  for (const line of lines) {
+    const field = /^\s*(?:[-*+]\s+)?(?:\*\*Docs:\*\*|Docs:)\s*(.*?)\s*$/i.exec(line);
+    if (!field?.[1]) continue;
+    for (const entry of field[1].split(",")) {
+      const name = entry.trim().replace(/^`([a-z0-9-]+)`$/, "$1");
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) ||
+          !statSync(new URL(`../../../docs/${name}/README.md`, import.meta.url), { throwIfNoEntry: false })?.isFile()) {
+        problems.push(`Unknown Docs reference: ${JSON.stringify(name)}. See .agents/docs/README.md.`);
+      }
+    }
+  }
+  return problems;
+}
+
 function main(args) {
   if (args.length === 1 && args[0] === "--help") {
     process.stdout.write(`${USAGE}\n`);
@@ -124,7 +142,7 @@ function main(args) {
     return 2;
   }
 
-  const missing = [];
+  const missing = referenceProblems(body);
   const acs = readAcs(body, { ...READINESS, preserveLines: true });
   if (!acs.some((ac) => WHEN_THEN.test(ac.text))) {
     missing.push("Missing acceptance checks. Add AC-<issue>-<n>: WHEN <situation> THEN <result>.");

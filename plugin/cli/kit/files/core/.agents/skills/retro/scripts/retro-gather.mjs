@@ -16,7 +16,7 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { minutes } from "./insights-record.mjs";
-import { flat, gitBehind, gitCommits, gitTrackingTip, inWindow, previousRetro, readInsights, readList, readTranscript } from "./retro-sources.mjs";
+import { flat, gitBehind, gitCommits, gitTrackingTip, inWindow, outcome, previousRetro, readInsights, readList, readTranscript, retroActions } from "./retro-sources.mjs";
 
 const HOUR = 36e5;
 const USAGE = "usage: retro-gather.mjs --scope <name> [--since 4h|2d|1w|today|week|<ISO time>] [--until <ISO time>] [--prs <file>] [--issues <file>] [--transcript <file>] [--owners-out <file>] [--dir <repo>] [--now <ISO time>] [--fetch-failed] [--json]";
@@ -122,7 +122,10 @@ export function gather(opts) {
     if (!recordCounts.reviews.total) missing.push("zero reviews");
     if (missing.length) warnings.push(`warning: merges in window with ${missing.join(" and ")}`);
   }
-  const earlier = previousRetro(dir, new Date(opts.now).toISOString().slice(0, 10), `${new Date(opts.now).toISOString().slice(0, 10)}-${opts.scope}.md`);
+  const today = new Date(opts.now).toISOString().slice(0, 10);
+  const earlier = previousRetro(dir, today, `${today}-${opts.scope}.md`);
+  const states = new Map((opts.issues ?? []).map((i) => [i.number, String(i.state ?? "").toLowerCase()]));
+  const carried = retroActions(dir, today, `${today}-${opts.scope}.md`).actions.filter((a) => a.open).map((a) => ({ ...a, outcome: outcome(a, states) }));
   const data = {
     scope: opts.scope, from: new Date(w.from).toISOString(), to: new Date(w.to).toISOString(), read: { prs: opts.prs != null, issues: opts.issues != null },
     commits, behind, recordsNotLanded, warnings, pulls: prs,
@@ -130,6 +133,7 @@ export function gather(opts) {
     needsHuman: needsHuman(read(opts.issues ?? []), w),
     transcript: opts.transcript ? { turns: opts.transcript.turns, owner: opts.transcript.owner.length, toolCalls: opts.transcript.toolCalls } : null,
     previous: previous(earlier.retro, opts.issues ?? []),
+    carried,
   };
   data.quiet = !(data.commits.length || prs.merged.length || prs.opened.length || prs.closedUnmerged.length || data.insights.records
     || data.needsHuman.opened.length || data.needsHuman.closed.length || data.transcript?.owner);
@@ -172,6 +176,7 @@ export function render(d) {
   if (d.skippedFiles) out.push(`skipped: ${d.skippedFiles} files in docs/insights that are not records`);
   if (d.unsafeEntries) out.push(`skipped: ${d.unsafeEntries} entries in docs/insights or docs/retros that are named pipes or links leaving the repo (not opened)`);
   out.push(previousLine(d.previous));
+  if (d.carried.length) out.push(`carried actions: ${d.carried.length} [docs/retros]`, ...d.carried.map((a) => `  ${a.id} ${a.action || a.finding} · owner ${a.owner} · due ${a.due || "next run"} · ${a.disposition || "act"} · ${a.outcome} [${a.file}]`));
   return out.join("\n") + "\n";
 }
 

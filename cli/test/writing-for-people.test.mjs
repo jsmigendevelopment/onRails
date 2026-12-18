@@ -2,7 +2,7 @@
 // skill, its neutral voice and the files that list every skill.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertChangelogEntry } from "./changelog-entry.mjs";
@@ -10,8 +10,8 @@ import { spawnSync } from "./child.mjs";
 import { safeEnv } from "./helpers.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const SKILL = ".agents/skills/writing-for-people/SKILL.md";
-const VOICE = ".agents/skills/writing-for-people/voices/neutral.toml";
+const SKILL = ".agents/docs/writing-for-people/README.md";
+const VOICE = ".agents/tools/writing/voices/neutral.toml";
 const CHANGELOG_ENTRY = /writing-for-people.*#1110/;
 const CHANGELOG_BULLET = "- Added writing-for-people (#1110)";
 const read = (path) => readFileSync(join(REPO, path), "utf8").replace(/\r\n/g, "\n");
@@ -51,12 +51,9 @@ export function tomlShape(text) {
   return { tables, keys };
 }
 
-test("AC-1110-1: WHEN cli/test runs THEN the skill exists with its name and a description that starts with \"Use when\" and is under 80 words", () => {
-  assert.ok(existsSync(join(REPO, SKILL)), `${SKILL} exists`);
-  assert.match(read(SKILL), /^---\nname: writing-for-people\n/);
-  const text = description(SKILL);
-  assert.match(text, /^Use when /);
-  assert.ok(words(text) < 80, `the description has ${words(text)} words, under 80 expected`);
+test("AC-1110-1: the writing reference has a title and a read condition in the index", () => {
+  assert.match(read(SKILL), /^# Writing for people/);
+  assert.match(read(".agents/docs/README.md"), /writing-for-people\/README\.md\) \| Draft or edit/);
 });
 
 test("AC-1110-2: WHEN the skill's numbered steps are read THEN every step ends with a Done when line", () => {
@@ -81,9 +78,9 @@ test("AC-1110-3: WHEN the shape reader meets samples or pairs THEN it reports th
 });
 
 test("AC-1110-4: WHEN the skill lists are read THEN writing-for-people is in the skills map, AGENTS.md, README.md and CHANGELOG.md, and the copies are in sync", () => {
-  assert.match(read("docs/skills-map.md"), /^\| `writing-for-people` \| `core` \| .+ \|$/m);
-  assert.match(read("AGENTS.md"), /`writing-for-agents`, `writing-for-people`/);
-  assert.match(read("README.md"), /· `writing-for-people` ·/);
+  assert.match(read("docs/skills-map.md"), /\.agents\/docs\/README\.md/);
+  assert.match(read("AGENTS.md"), /reference index/);
+  assert.match(read("README.md"), /reference docs/);
   assertChangelogEntry(read("CHANGELOG.md"), CHANGELOG_ENTRY);
   const sync = spawnSync(process.execPath, [join(REPO, "scripts/sync-skills.mjs"), "--check"], { cwd: REPO, encoding: "utf8", env: safeEnv() });
   assert.equal(sync.status, 0, `sync-skills.mjs --check failed: ${sync.stdout}${sync.stderr}`);
@@ -121,7 +118,7 @@ test("AC-1110-5: WHEN the two descriptions are read THEN each points the other's
   const agents = description(".agents/skills/writing-for-agents/SKILL.md");
   assert.match(agents, /writing-for-people/);
   assert.match(agents, /[Tt]ext a person reads[^.]*writing-for-people/);
-  const people = description(SKILL);
+  const people = read(SKILL);
   assert.match(people, /[Ss]kills, AGENTS\.md and issue bodies[^.]*writing-for-agents/);
   assert.ok(words(agents) < 80, `writing-for-agents' description has ${words(agents)} words, under 80 expected`);
 });

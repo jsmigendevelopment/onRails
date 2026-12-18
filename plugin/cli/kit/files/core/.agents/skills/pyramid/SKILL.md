@@ -84,7 +84,23 @@ pass 1  ████ ████ ████ ████ ████
 6. **Cut the current pass into steps,** and only the current pass. For each of its slices, list the smallest changes a person can try, and put each through the thin test below. Order them: slice 0 first, then the step that proves the riskiest idea, usually in the core. Fill in "After" only where one step truly needs another, so steps that don't can be built at the same time. The optional Needs and Makes columns name what a step uses and what it adds; the checker warns when a step needs something no earlier step makes. Each slice names one journey check, in the Slices table, that runs across its merged steps. Does a capability claim to save the owner time? The first step after the skeleton times how the owner does it today.
    - **Map every must-have.** Copy each approved must-have from `docs/mvp.md`, with its ID, into the Must-haves table. Its Covered by cell names a step, a pass, or `deferred · decision <id>` when the owner approved dropping it. The checker prints any uncovered ID and the count.
 7. **Write `docs/pyramid.md`** from the `idea` skill's template: the steps go in its steps table, and the current pass is marked `building`.
-8. **Check the cut:** `node .agents/skills/pyramid/scripts/check-plan.mjs docs/pyramid.md`. Fix an error by cutting again, not by rewording the row. **Done when** it exits 0 (an empty plan, a slice the current pass covers with no step, a step with no line estimate or one at 1,000 or more, a loop in After, a wait for a later pass, or an unmapped must-have fails it), every pass has an outline row, and only the current pass has steps. Read each warning: it flags a possible layer or developer check. Fix it if you agree. Then hand off to `issues` for that pass only.
+8. **Check the cut:** `node .agents/skills/pyramid/scripts/check-plan.mjs docs/pyramid.md`. Fix an error by cutting again, not by rewording the row. **Done when** it exits 0 (an empty plan, a slice the current pass covers with no step, a step with no line estimate or one at 1,000 or more, a loop in After, a wait for a later pass, or an unmapped must-have fails it), every pass has an outline row, and only the current pass has steps. Read each warning: it flags a possible layer or developer check. Fix it if you agree.
+9. **Challenge it, on a trigger only:** `node .agents/skills/pyramid/scripts/challenge.mjs triage docs/pyramid.md` (add `--parked-parent` when this plan's parent was parked before). It writes the plan's one log line every time. It prints `challenge: due` on a risky or one-way step, an open input, three or more dependent steps, a parked parent or a replaced decision: run one fresh "break the plan" read (`references/challenge.md`). `challenge: none`? No read. The same applies to a decision touching privacy, security, public wording, money or irreversible data. It is a log-only pilot: its verdict never holds up the hand-off. Then hand off to `issues` for that pass only.
+10. **Outline the next goal before the gate.** Do this once the current pass's risky journey works on main, so no idle gap opens between passes. See below.
+
+## The next-goal note
+
+Planning the next pass from nothing at the gate leaves the loop idle between the last merge of one pass and the first issue of the next. So the plan for the next goal starts early, and its issues are written at the gate.
+
+- **When:** the step that proves the current pass's riskiest idea (step 6) is merged and its journey works on main. Don't wait for the rest of the pass.
+- **Who:** `routing`'s CTO role, as one short job. It reads the outline, `docs/features.md`, `docs/decisions.md` and the code on main, and writes one file: `docs/next-goal.md`. It cuts no steps and writes no issues yet.
+- **What:** one short note, under 30 lines, with these five parts:
+  - **Candidate:** the next pass or hourglass layer, its slices, and one line per slice on what "better" means.
+  - **Prerequisites:** what must be merged or true first, each with its issue number.
+  - **Contract versions:** the schema, API and shared-type versions the goal builds on, and any it would change.
+  - **Appetite:** how much the goal is worth, as a cap on steps or issues, not a date.
+  - **Discard condition:** what, found at the gate, throws the note away. For example: the audit finds a gap in the core, or feedback changes what the next pass is for.
+- **At the gate,** the CTO revalidates the note and writes the issues right away (`references/pass-gate.md`, "The next goal's issues"). No note, or the discard condition was met? Re-plan from the outline in step 4 of the gate, and say why in the Gate record.
 
 ## The thin test
 
@@ -118,3 +134,4 @@ Asked whether a plan is thin enough, or handed one that someone else wrote? Run 
 |---|---|
 | `references/slicing.md` | Cutting a slice into steps, a step won't pass the thin test, or the plan checker fails. |
 | `references/pass-gate.md` | Every issue in the current pass is merged, or you're re-planning at a gate. |
+| `references/challenge.md` | `challenge.mjs triage` printed `challenge: due`, for a plan or a decision. |

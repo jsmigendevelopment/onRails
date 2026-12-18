@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FOUR, figures, project, readme, run, spec, svgOf } from "./figures-render-helpers.mjs";
-import { equivalent } from "../../.agents/skills/figures/scripts/equivalent.mjs";
+import { equivalent } from "../../.agents/tools/figures/scripts/equivalent.mjs";
 
 test("AC-1116-9: WHEN --check runs THEN it exits 0 on a match, and 1 naming a stale, missing or unregistered SVG", () => {
   const dir = project({ figures: figures(), destinations: [readme(Object.keys(FOUR))] });
