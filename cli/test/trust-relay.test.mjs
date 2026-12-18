@@ -98,9 +98,11 @@ test("AC-2091-5: fences inside list items show code, and a line that leaves the 
     ["Paragraph\n2. ```xml\n<!-- hidden in the paragraph -->", "agent"],
     ["1. First\n2. ~~~xml\n   <example />\n   ~~~", "trusted"],
     ["1. First\n   more\n2. ~~~xml\n   <example />\n   ~~~", "trusted"],
+    ["1. ~~~text\n   First\n   ~~~\n2. ~~~xml\n   <example />\n   ~~~", "trusted"],
     ["1) First\n2. ~~~xml\n   <!-- hidden in the paragraph -->", "agent"],
     ["- First\n2. ~~~xml\n   <!-- hidden in the paragraph -->", "agent"],
     ["Text\n1.\n2. ~~~xml\n   <!-- hidden in the paragraph -->", "agent"],
+    ["Text\n1.  \n2. ~~~xml\n   <!-- hidden in the paragraph -->", "agent"],
   ];
   const comments = cases.map(([body], index) => ({ ...reply, body, id: 301 + index, node_id: `IC_${301 + index}` }));
   const items = live({ comments }).items.filter((item) => item.id >= 301);

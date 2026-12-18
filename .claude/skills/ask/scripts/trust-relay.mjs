@@ -131,7 +131,7 @@ function orderedItem(content, offset, quoteDepth, afterBlank, previous) {
   if (indent === null) return null;
   const [, spaces, number, delimiter] = match;
   const sibling = previous?.quoteDepth === quoteDepth && previous.delimiter === delimiter && spaces.length < previous.indent;
-  const starts = afterBlank || (Number(number) === 1 && content.length > indent);
+  const starts = afterBlank || (Number(number) === 1 && content.trimEnd().length > match[0].length);
   return sibling || starts ? { quoteDepth, delimiter, indent, sibling } : null;
 }
 
@@ -179,7 +179,8 @@ export function hiddenMarkdown(body) {
       fence = null;
     }
     const offset = line.length - content.length;
-    item = fence ? null : orderedItem(content, offset, quoteDepth, afterBlank, item);
+    // The fence's contents and closing line still belong to the enclosing item.
+    if (!fence) item = orderedItem(content, offset, quoteDepth, afterBlank, item);
     const indent = fence ? null : listContentIndent(content, offset);
     if (indent !== null && (!list || (list.quoteDepth === quoteDepth && indent < list.indent))) {
       list = { quoteDepth, indent };
