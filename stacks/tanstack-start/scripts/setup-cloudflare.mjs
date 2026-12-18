@@ -13,6 +13,9 @@
 //   --protect none
 // and, only after the person's yes (production is on the always-stop list):
 //   --protect-production all | /admin/*,/ops/*  [--production-ok on the real run]
+// A real run creates and changes production (its database, buckets, queues, secrets, GitHub
+// environment and zone settings) only with --production-ok, on every level, Full included.
+// Without it, it sets up test only and files one owner ask naming what it held (#2420).
 // Login client ids and secrets (ACCESS_GOOGLE_CLIENT_ID, ACCESS_GOOGLE_CLIENT_SECRET, ...) come
 // only from the shell or .env.cloudflare.local, never from an argument.
 // Run it again any time: it skips what exists.
@@ -28,7 +31,8 @@
 // GitHub environments and secrets get them too only when docs/stack.md says ci = "actions".
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 
 import { readCi } from './cloudflare/ci-mode.ts'
 import {
@@ -120,7 +124,10 @@ const code = await setupCloudflare(
     saveLocal: (name, v) => saveLocalValue(name, v),
     hasLocal: hasLocalValue,
     readText: (p) => readFileSync(p, 'utf8'),
-    writeText: (p, t) => writeFileSync(p, t),
+    writeText: (p, t) => {
+      mkdirSync(dirname(p), { recursive: true })
+      writeFileSync(p, t)
+    },
     exists: existsSync,
     remove: (p) => rmSync(p, { force: true }),
     log: (line) => console.log(line),
