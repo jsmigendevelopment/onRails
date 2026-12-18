@@ -82,9 +82,23 @@ const INVISIBLE = /(?![\t\r\n])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/u;
 const HIDDEN = /<|!\[|\]:|\]\((?![ \t]*[^\s<>()"'`\\]+[ \t]*\))/;
 const FENCE = /^((?:[ \t>]|(?:[-+*]|\d{1,9}[.)])[ \t])*)(`{3,}|~{3,})(.*)$/;
 const QUOTE = /^ {0,3}> ?/;
-const LIST = /^( {0,3}(?:[-+*]|\d{1,9}[.)]))(?:[ \t]|$)/;
+const LIST = /^( {0,3}(?:[-+*]|\d{1,9}[.)]))([ \t]+|$)/;
 const FENCE_INDENT = /^ {0,3}$/;
 const FENCE_INFO = /^[ \t]*(?:[A-Za-z0-9_+-]+)?[ \t]*$/;
+
+// CommonMark uses one to four columns of padding after the marker.
+function listContentIndent(content, offset) {
+  const match = LIST.exec(content);
+  if (!match) return null;
+  const [prefix, marker, padding] = match;
+  if (prefix.length === content.length) return marker.length + 1;
+
+  const start = offset + marker.length;
+  let column = start;
+  for (const char of padding) column += char === "\t" ? 4 - column % 4 : 1;
+  const width = column - start;
+  return marker.length + (width <= 4 ? width : 1);
+}
 
 // Exempt only unambiguous, same-line spans. A shorter run inside a span cannot close it.
 // For an escaped delimiter or an unmatched opener, check the entire line as prose.
@@ -126,11 +140,9 @@ export function hiddenMarkdown(body) {
     if (list && quoteDepth < list.quoteDepth && blank) list = null;
     const followsQuotedBlank = quoteDepth > 0 && blankQuoteDepth === quoteDepth;
     blankQuoteDepth = blank ? quoteDepth : null;
-    const marker = !fence && LIST.exec(content)?.[1];
-    if (marker) {
-      // Every list item needs at least one space after its marker for continuing blocks.
-      const indent = marker.length + 1;
-      if (!list || (list.quoteDepth === quoteDepth && indent < list.indent)) list = { quoteDepth, indent };
+    const indent = fence ? null : listContentIndent(content, line.length - content.length);
+    if (indent !== null && (!list || (list.quoteDepth === quoteDepth && indent < list.indent))) {
+      list = { quoteDepth, indent };
     }
     const [, prefix, mark, info] = FENCE.exec(content) ?? [];
     if (fence) {

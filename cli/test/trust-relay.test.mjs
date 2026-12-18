@@ -60,17 +60,22 @@ test("AC-2091-5: quoted fences show code and stop at the quote boundary", unixOn
   const nested = "> > ~~~xml\n> > <example />\n> > ~~~";
   const indentedNested = "> >    ~~~xml\n> > <example />\n> >    ~~~";
   const afterList = "> - Sample\n>\n>  ```xml\n> <example />\n>  ```";
+  const afterPaddedList = "> -  Sample\n>\n>   ```xml\n> <example />\n>   ```";
+  const afterTabPaddedList = ">  -\tSample\n>\n>    ~~~xml\n> <example />\n>    ~~~";
   const afterNestedList = "> > 10. Sample\n> >\n> >   ~~~xml\n> > <example />\n> >   ~~~";
   const escapedQuote = "> ```xml\n> <example />\n<!-- hidden outside the quote -->";
   const escapedNestedQuote = "> > ~~~xml\n> > <example />\n> <!-- hidden in the outer quote -->";
   const escapedList = "> - Sample\n>   ~~~xml\n>   <example />\n> <!-- hidden outside the list -->";
   const escapedListAfterBlank = "> - Sample\n>\n>   ~~~xml\n>   <example />\n> <!-- hidden outside the list -->";
+  const escapedPaddedList = "> -  Sample\n>\n>    ~~~xml\n>    <example />\n> <!-- hidden outside the list -->";
+  const escapedOverpaddedList = "> -     Sample\n>\n>   ~~~xml\n>   <example />\n> <!-- hidden outside the list -->";
   const escapedShorterList = "> 10. Sample\n> - Next\n>\n>   ~~~xml\n>   <example />\n> <!-- hidden outside the list -->";
   for (const [body, expected] of [
     [visible, "trusted"], [indented, "trusted"], [nested, "trusted"], [indentedNested, "trusted"],
-    [afterList, "trusted"], [afterNestedList, "trusted"],
+    [afterList, "trusted"], [afterPaddedList, "trusted"], [afterTabPaddedList, "trusted"], [afterNestedList, "trusted"],
     [escapedQuote, "agent"], [escapedNestedQuote, "agent"], [escapedList, "agent"],
-    [escapedListAfterBlank, "agent"], [escapedShorterList, "agent"],
+    [escapedListAfterBlank, "agent"], [escapedPaddedList, "agent"], [escapedOverpaddedList, "agent"],
+    [escapedShorterList, "agent"],
   ]) {
     const item = live({ comments: [{ ...reply, body }] }).items.find((entry) => entry.id === reply.id);
     assert.equal(item.trust, expected, body);
