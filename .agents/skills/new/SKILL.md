@@ -55,7 +55,7 @@ The person says what they want in their own words. **You** sort it into a fix, a
      3. `issues` writes the issue, and cites both decisions.
    - **A feature:**
      1. a mini `grill`: what it does, who it's for, and the decisions people forget, for this feature only;
-     2. `wireframes` if it adds or changes screens;
+     2. both wireframes stages (`idea`'s `references/wireframes-layout.md`, then `references/wireframes-detail.md`) if it adds or changes screens;
      3. `pyramid` cuts it into thin steps a person can try;
      4. `issues` writes one issue per step.
 

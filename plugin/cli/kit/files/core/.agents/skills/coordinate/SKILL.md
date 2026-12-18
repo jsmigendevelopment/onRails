@@ -11,7 +11,7 @@ Dispatch, watch, merge and report briefly. Write no code. Recheck GitHub and `do
 
 Two roles, never one thread (#280):
 
-- **The live thread** is the one the person talks to. It answers, records decisions (each its own file, `docs/decisions/<issue>-<n>.md`, rule 4), files feedback as issues (`back`, step 8), relays the person's words to the loop, and reports. It only talks (rule 17 in `AGENTS.md`): every merge, build, check or wait goes down. It never runs the loop, so it's always free to react.
+- **The live thread** is the one the person talks to. It only talks (rule 17 in `AGENTS.md`; [what it may do](../ask/references/agent-rules.md#live-thread)): every merge, build, check or wait goes down by step 3 below. Decisions go to their own files (rule 4), feedback to issues (`back`, step 8). It never runs the loop, so it's always free to react.
 - **The loop** is this skill's coordinator. The live thread starts it as a background sub-agent or a cloud session.
 
 Check which one you are first:
@@ -246,7 +246,7 @@ Follow `references/end-of-pass.md` at each gate. Keep building gate issues. The 
 - **Act on events, sweep every 10 minutes at most.** Never loop on a timer faster than that.
 - **Check `gh api rate_limit` before a sweep.** It's free. Read both `resources.core` and `resources.graphql`: `gh issue list` and `gh pr list` spend the GraphQL one.
   - **Under 20% left on either:** sweep every 30 minutes and start no new builders: `T interval 30`. Back above 20%: `T interval 10`. A one-shot's next arm uses the new interval. A repeating timer: only on `changed`, stop it and arm one at the new interval (Start, step 1).
-  - **Rate-limited:** `remaining` is 0 on either, or any `gh` call fails with a rate-limit 403 or 429. Switch to local mode (`references/local-mode.md`) until the later of the two `reset` times, or, for a secondary limit, until its `retry-after` seconds have passed. Follow rule 11 in `AGENTS.md`: an ℹ️ FYI with that time.
+  - **Rate-limited:** `remaining` is 0 on either, or any `gh` call fails with a rate-limit 403 or 429. Switch to local mode (`references/local-mode.md`) until the later of the two `reset` times, or, for a secondary limit, until its `retry-after` seconds have passed. Go on with the work that doesn't need GitHub, and report it as [blocked tools and rate limits](../ask/references/agent-rules.md#blocked-tools-and-rate-limits) says: an ℹ️ FYI with that time.
   - **Save each sweep's lists** where local mode reads them: the cache in `board.md`, "Render".
 
 ## Rules

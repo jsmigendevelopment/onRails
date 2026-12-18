@@ -50,7 +50,7 @@ description: Use when implementing one issue ("implement issue 12", "build this 
 8. **Write it the owner's way:** follow "Code rules" below. Installing a package? Open the `dependencies` skill and verify it first.
 9. **Update the docs** your change makes wrong, in the same pull request. Where the repo has `changelog.d/README.md`, add your changelog line as a fragment by its format and never edit `CHANGELOG.md`. Record each choice you make as its own file, `docs/decisions/<issue>-<n>.md` (`<n>`: the next number free on main and on your branch), never as a new row in the table in `docs/decisions.md` (its header has the format). Two pull requests then never clash on a number.
 10. **Run the checks.** The project has a `check:related` command in "Commands that work here" in `AGENTS.md` or in `package.json`? Run it: lint, typecheck, the boundary check, build, and only the tests related to your change. Else run every check: lint, typecheck, the boundary check, tests and build. All of it must pass. The gate makes the one full run (`coordinate` 6.1). Step 12 says how to run them so they leave evidence.
-11. **Show it.** Did the step change what the person sees? Follow "Show it" below, and put the look in your report and the pull request.
+11. **Show it.** Did the step change what the person sees (a page, screen or view)? Then read [`references/show-it.md`](references/show-it.md) and follow it, and put the look in your report and the pull request. It starts the server through the process registry, names each faked part and asks what to change, built alone or in the loop. A change only the command line or a script sees skips this step and that file.
     - **Checking it in a browser yourself?** Load `test-by-hand-as-the-user`: predict every output first, move every input, and put its table in your report.
 12. **Open the pull request as a draft** (`gh pr create --draft`; if GitHub refuses drafts on this plan, open a normal one) with `Closes #<n>` in the body, the issue's try line, and, for each AC ID, the test file that covers it or the `agent` steps to try. Deleted or relaxed a test? Add one line per test file: `Authorized by: <file> · guard: <what it no longer checks> · issue: "<the issue's own words>"`. With no such words in the issue, don't do it (#2419). Keep the description short and factual. Reviewers judge the diff, not the description.
    - **First, try to prove it wrong** (#2318). Spend up to 45 seconds looking for one counterexample: an input, caller or state where your change gives the wrong result. Start from the issue's `Keeps working:` caller and each check's `catches:` note. The 45 seconds cover only the search.
@@ -77,32 +77,6 @@ description: Use when implementing one issue ("implement issue 12", "build this 
     - **In the loop** (your brief came from a coordinator, or you are the coordinator building it yourself in local mode): exit, or go back to the coordinator's step. Don't wait for the review, and don't reopen `coordinate`.
     - **Briefed by the live thread?** Take the in-the-loop path too. Report back to that thread, and don't open `coordinate`: it is the live thread's.
     - **Run alone:** give the try line, then keep the loop moving. Hands-on? Stop and report. Otherwise open `coordinate` and run it from here. It arms a sweep timer only if `timer.mjs should-arm` says none is live. It takes your branch, if you made one, through review and merge, and starts the next ready issue. Stop only on a 🛑 blocker with nothing else that can move. **Done when** the next ready issue has started, or you said why nothing can.
-
-## Show it
-
-The person steers by looking. Show each visible step as soon as it renders, on top of the test site, not instead of it.
-
-**Built alone** (the person started you, no coordinator and no live thread above you): you show it, steps 1 to 4, on the fixed port. **Built in the loop, or briefed by the live thread:** your look is screenshots plus the branch command, never a link. The fixed port belongs to the coordinator or the live thread. Start your server on a free port only for the screenshots, then stop it. The coordinator keeps the person's server and asks the question.
-
-1. **Start the dev server in the background, through the process registry** (rule 15 in `AGENTS.md`). Use the dev command and port from "Commands that work here" in `AGENTS.md`, or the stack pack's (`stack-tanstack-start`: `pnpm dev`, http://localhost:3000): `node .agents/skills/ask/scripts/procs.mjs start --why "show the person #<n>" --until "the person leaves" -- pnpm dev`. Its output, with the link, is in the log it names. Say it's running. Keep it running while the person is here. Stop it (`procs.mjs stop <id>`) at the end of the session and at `/afk`.
-   - **In the loop, briefed by the live thread, or when the port is taken:** pick a free port (`node -e "const s=require('net').createServer().listen(0,()=>{console.log(s.address().port);s.close()})"`) and start `pnpm dev --port <free> --strictPort` the same way, with `--until "the screenshots are taken"`. Screenshot the address the server printed, never 3000. Then stop it.
-2. **Keys missing? Run on the fakes:** the memory repositories and test keys. Name each part that is faked or off: "Sign-in is off until the Clerk keys are set." The first look never waits on `secrets`.
-3. **Give the person a way to look.**
-   - **On their machine:** the link, the page to open and the try line. "The app runs at http://localhost:3000. Open /list: the seeded items show."
-   - **In a cloud session** (Claude Code sets `CLAUDE_CODE_REMOTE=true`) **or in the loop, or briefed by the live thread,** give both:
-     - four screenshots with Playwright's Chromium, written outside the checkout so `git add -A` never picks them up. Run `pnpm exec playwright install chromium` first if it's missing. No Playwright in the project? Use `pnpm dlx playwright@<version> ...` with an exact version you checked on the registry (the stack pack's pin, if it has one), `install chromium` first; or skip the screenshots and give only the command. `S=${TMPDIR:-/tmp}/shots-<n>`, then for each of `light` and `dark`:
-       - desktop: `pnpm exec playwright screenshot --viewport-size=1280,800 --color-scheme=light <url> $S/desktop-light.png`;
-       - phone: `pnpm exec playwright screenshot --viewport-size=390,844 --color-scheme=light <url> $S/phone-light.png`;
-     - the command for their machine: `git fetch && git switch <branch>`, then `pnpm install && pnpm dev`, and the link.
-   - **Public repo?** Check with `gh repo view --json visibility`. Public and the app not launched? Pushed screenshots show the unlaunched app to anyone. Say so once and ask whether they may be public (a ⏳ decision through `ask`; in the loop, put the question in your report). On Full, don't ask: keep them private (record "AI pick, not reviewed") until the person says otherwise. Until a yes is in `docs/decisions.md`, push nothing: give the screenshots in your report only, as local paths or images shown in the session.
-   - **Get the screenshots to the person** once the pull request exists (step 12). They go on their own branch `B`: `screenshots/pr-<n>`, or `screenshots/<your branch>` when there's no pull request (Hands-on). Never on the pull request's branch or on main. `W=${TMPDIR:-/tmp}/shots-<n>-git`:
-     1. `git ls-remote --exit-code origin refs/heads/B` exits 0 (a rerun)? `git fetch origin B:B`, then `git worktree add $W B`, and add a commit on top. Otherwise make it new: `git worktree add --orphan -b B $W`. Git older than 2.42: `git worktree add --detach $W && git -C $W switch --orphan B`.
-     2. `cp $S/*.png $W/` and `git -C $W add -A`. `git -C $W diff --cached --quiet && echo unchanged`? Same screenshots as last time: skip the commit and the push. Otherwise commit there and `git -C $W push origin B`. Either way, `git worktree remove $W`.
-     3. Post one comment on the pull request with each image: `![desktop light](https://github.com/<owner>/<repo>/blob/B/desktop-light.png?raw=true)`. Put the same links in your report. No pull request? Put the links and `https://github.com/<owner>/<repo>/tree/B` in your report.
-   - **A preview or the test site exists?** Link it too.
-4. **Ask what to change:** "Anything you'd change?" An answer is feedback (`back`, step 8), so they can steer now.
-
-**Done when** built alone: the person has the link (or the screenshots and the command), the page, the try line, the list of faked parts and the question. In the loop, or briefed by the live thread: the screenshots are on `screenshots/pr-<n>` (or only in your report, on a public repo without a yes), the pull request has one comment with their links, nothing new is untracked in your checkout, your report has the links, the branch command, the try line and the faked parts, and your server is stopped.
 
 ## Code rules
 
@@ -143,7 +117,7 @@ The shape is in `docs/architecture.md`. The how for the server-side rules below 
 - Change the schema or an API contract unless the issue says to.
 - Read, print or commit `.env` files, tokens or keys. Refer to secrets by name. Need a value? Use the `secrets` checklist, never chat.
 - Touch another issue's work.
-- Enable or depend on a GitHub Actions workflow. A tool's docs say "add this workflow"? Run the command it would run from your session instead.
+- Add, enable or depend on a GitHub Actions workflow. A tool's docs say "add this workflow"? Run the command it would run from your session instead.
 
 ## References
 
@@ -151,6 +125,7 @@ Load a file only when its row fits.
 
 | File | Load when |
 |---|---|
+| `references/show-it.md` | Step 11, and the change is visible: a page, screen or view. Never for a command-line-only change. |
 | `references/testing.md` | A test is hard to write, or you're unsure what to mock or whether a snapshot fits. |
 | `references/code-style.md` | A code rule above is unclear, or you think one should bend here. |
 | `references/app-conventions.md` | An app rule above is unclear and `docs/architecture.md` doesn't settle it. |
