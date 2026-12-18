@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { safeEnv } from "./helpers.mjs";
+import { safeEnv, tmp } from "./helpers.mjs";
 
 test("AC-2362-1: the PM checks the ready queue before selecting work or moving to a pass gate", () => {
   const skill = readFileSync(new URL("../../.agents/skills/coordinate/SKILL.md", import.meta.url), "utf8");
   const start = skill.indexOf("2. **Pick work.**");
   const pick = skill.slice(start, skill.indexOf("Then, for every pick:", start));
   assert.match(pick, /ready-queue\.mjs[\s\S]*Read the pass status/);
+  assert.match(pick, /ready-queue\.mjs --local --lanes .* --last-trigger .*docs\/issues\//);
 });
 
 const script = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/ready-queue.mjs", import.meta.url));
@@ -56,6 +58,40 @@ test("AC-2362-2: a malformed sweep snapshot or previous trigger gives no plannin
     assert.equal(result.stdout, "");
   }
 });
+
+test("a first local sweep with no issue directory requests planning for one builder lane", () => {
+  const cwd = tmp("onrails-local-ready-");
+  assert.deepEqual(localQueue(cwd), { ready: 0, threshold: 2, action: "request-planning" });
+});
+
+test("local issue statuses use the same threshold and planning cooldown", () => {
+  const cwd = tmp("onrails-local-ready-");
+  const directory = join(cwd, "docs", "issues");
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, "001-ready.md"), "# Ready\r\n\r\nStatus: ready\r\n");
+  writeFileSync(join(directory, "002-blocked.md"), "# Blocked\nStatus: blocked\n\n## Comments\nStatus: ready\n");
+  writeFileSync(join(directory, "003-claimed.md"), "# Claimed\nStatus: in-progress · claimed by builder\n");
+  writeFileSync(join(directory, "004-done.md"), "# Done\nStatus: done\n");
+  writeFileSync(join(directory, "README.md"), "# Issue files\n");
+  assert.deepEqual(localQueue(cwd, lastTrigger, "2026-12-18T09:59:59.999Z"), {
+    ready: 1, threshold: 2, action: "cooldown",
+  });
+  assert.deepEqual(localQueue(cwd, lastTrigger, "2026-12-18T10:00:00Z"), {
+    ready: 1, threshold: 2, action: "request-planning",
+  });
+  writeFileSync(join(directory, "005-legacy.md"), "# Issue without a status line\n\n## Goal\n");
+  assert.deepEqual(localQueue(cwd), { ready: 2, threshold: 2, action: "enough" });
+});
+
+function localQueue(cwd, previous = "never", now = lastTrigger) {
+  const result = spawnSync(process.execPath, [script, "--local", "--lanes", "1", "--last-trigger", previous], {
+    cwd,
+    env: safeEnv({ ONRAILS_NOW: now }),
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
 
 test("AC-2362-3: the PM asks the CTO for ready MVP work and records the trigger in the status post", () => {
   const skill = readFileSync(new URL("../../.agents/skills/coordinate/SKILL.md", import.meta.url), "utf8");
