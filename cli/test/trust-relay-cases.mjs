@@ -115,7 +115,13 @@ test("AC-2091-5: ambiguous code delimiters, nested definitions and invisible cha
     "yes\u0000", "yes\u202E", "`yes\u200B`",
   ];
   for (const body of hidden) assert.equal(verdictOf(relayComment(body)), "agent", JSON.stringify(body));
-  for (const body of ["``a ` <b> ``", "~~~md\n~~~more\n<!-- visible -->\n~~~", "```\n[x]: visible\n```"]) {
+  for (const body of ["> ~~~text\n> \t~~~\n> <!-- hidden after a tab close -->"]) {
+    assert.equal(verdictOf(relayComment(body)), "agent", JSON.stringify(body));
+  }
+  for (const body of [
+    "``a ` <b> ``", "~~~md\n~~~more\n<!-- visible -->\n~~~", "```\n[x]: visible\n```",
+    "~~~text\n\t~~~\n~~~", "~~~text\n  \t~~~\n<!-- visible -->\n~~~",
+  ]) {
     assert.equal(verdictOf(relayComment(body)), "trusted", body);
   }
 });
