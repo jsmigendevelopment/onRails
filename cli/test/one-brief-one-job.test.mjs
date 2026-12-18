@@ -54,19 +54,23 @@ test("AC-1192-3: WHEN routing routes a sub-agent brief THEN it requires one ques
   assert.match(rule, /Split a brief with two or more before you route it\./);
 });
 
-test("AC-1192-4: WHEN AGENTS.md is read THEN a standing rule splits every agent job into single-purpose tasks and points to routing", () => {
-  const rules = section(read("AGENTS.md"), "Standing rules");
-  const rule = rules.split("\n").find((line) => /^\d+\. \*\*One brief, one job\./.test(line)) ?? "";
-  assert.match(rule, /Split every agent job into small, single-purpose tasks before it runs\./);
-  assert.match(rule, /See `routing`\./);
+// #2688 moved this rule out of AGENTS.md: routing and the coordinator's dispatch step now carry it.
+test("AC-1192-4: WHEN routing or coordinate dispatches a job THEN a rule splits every agent job into single-purpose tasks", () => {
+  const routing = section(read(".agents/skills/routing/SKILL.md"), "Rules").split("\n").find((line) => line.startsWith("- **One brief, one job.")) ?? "";
+  assert.match(routing, /Split every agent job into small, single-purpose tasks before it runs\./);
+  const dispatch = read(".agents/skills/coordinate/SKILL.md").split("\n4. **Start one fresh builder")[1].split("\n5. ")[0];
+  const rule = dispatch.split("\n").find((line) => line.includes("**One brief, one job** (`routing`")) ?? "";
+  assert.match(rule, /Split every agent job into small, single-purpose tasks before it runs/);
+  assert.doesNotMatch(section(read("AGENTS.md"), "Standing rules"), /One brief, one job/);
 });
 
-test("AC-1192-5: WHEN the kit is synced THEN the research and routing rules and AGENTS.md rule 18 match the source", () => {
+test("AC-1192-5: WHEN the kit is synced THEN the research, routing and coordinate rules and AGENTS.md match the source", () => {
   const kit = "plugin/cli/kit/files/core";
   const skillRules = [
     ["research/SKILL.md", /If there are several, write one brief per question\. Name the question in each brief\./],
     ["research/references/desk-research.md", /Before you start, check the brief in step 1 of \[`research`\]\(\.\.\/SKILL\.md\)\./],
     ["routing/SKILL.md", /Each sub-agent brief carries one question or one deliverable\. Split a brief with two or more before you route it\./],
+    ["coordinate/SKILL.md", /\*\*One brief, one job\*\* \(`routing`, Rules\)\. Split every agent job into small, single-purpose tasks before it runs/],
   ];
   const copyRoots = [".claude/skills", `${kit}/.agents/skills`, `${kit}/.claude/skills`];
 
@@ -80,8 +84,7 @@ test("AC-1192-5: WHEN the kit is synced THEN the research and routing rules and 
     }
   }
 
-  const agents = read("AGENTS.md");
-  assert.match(section(agents, "Standing rules"), /^18\. \*\*One brief, one job\.\*\*/m);
+  assert.doesNotMatch(section(read("AGENTS.md"), "Standing rules"), /One brief, one job/);
   assertCopyMatches("AGENTS.md", `${kit}/AGENTS.md`);
 });
 
