@@ -63,8 +63,8 @@ function waitsFile(project) {
   return resolve(dirname(events), `${basename(events, ".events.jsonl")}.prompt-waits.jsonl`);
 }
 
-/** One line of plain text, or null. */
-const line = (value) => (typeof value === "string" && value && !/[\r\n]/.test(value) ? value : null);
+/** One line of plain text, or null: no control character reaches the sweep's report. */
+const line = (value) => (typeof value === "string" && value && !/[\u0000-\u001f\u007f]/.test(value) ? value : null);
 
 /** Records a kit-started session's permission prompt. Anything else, it ignores. */
 function hook(raw, env, file, now) {

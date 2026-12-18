@@ -178,3 +178,12 @@ test("AC-2: WHEN Claude Code's Notification hook (notify.mjs) gets a kit-started
   assert.equal(kit.status, 0, kit.stderr);
   assert.match(stalled().stdout, /^stalled · s-1 · https:\/\/github\.com\/acme\/app\/issues\/7 · /);
 });
+
+test("AC-2: WHEN the hook's session ID or folder holds a control character THEN the report never prints it", () => {
+  const { dir, run } = project();
+  const file = transcript(dir, "2026-12-18T10:00:00Z");
+  const input = JSON.stringify({ ...JSON.parse(PROMPT(file)), session_id: "s\u001b[2J", cwd: "/w\u0007" });
+  run(["hook"], { env: { ...KIT, ONRAILS_SESSION_LINK: "" }, input });
+  assert.equal(run(["stalled"], { now: "2026-12-18T10:30:00Z" }).out,
+    "stalled · unknown · no link, folder unknown · waiting on a permission prompt since 2026-12-18 10:00 UTC · mode auto");
+});
