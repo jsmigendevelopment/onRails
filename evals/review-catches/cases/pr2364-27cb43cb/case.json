@@ -1,0 +1,10 @@
+{
+  "id": "pr2364-27cb43cb",
+  "pr": 2364,
+  "base": "53e84ff62ef60475b7b0079ea06a81e7a9b0c8f8",
+  "head": "27cb43cbeb9c13b085e5ed1d512e2161d3631dc5",
+  "control": "8e8586ca621a4bcf839ca6ed7a8777d346925756",
+  "file": ".agents/skills/coordinate/SKILL.md",
+  "line": 88,
+  "finding": "With no GitHub remote, a first sweep with one builder lane and zero ready issues cannot open the required cache file. The helper never emits request-planning. The command at line 88 redirects stdin from the GitHub issues cache. The supported no-remote workflow in references/local-mode.md:7 and :15 reads Markdown issue files and supplies no such cache."
+}
