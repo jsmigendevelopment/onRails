@@ -45,7 +45,7 @@ You did not write this code. Judge only the **issue, the diff and the check resu
 5. **Code rules.** Check each one. Lint catches some, not all:
    - [ ] **Reuse:** no new helper, component or util that duplicates one the repo already has. Search for it.
    - [ ] **Simple:** no new abstraction, layer, factory or generic with only one real use.
-   - [ ] **Nearest example:** naming, error handling, layout and test style match the closest existing code. A new module came from the generator, if there is one.
+   - [ ] **Nearest example:** naming, error handling, layout and test style match the closest existing code. A new module copies the nearest existing one.
    - [ ] **No leftovers:** unused files, exports or dependencies, any `console.*`, commented-out code, a TODO without an issue number.
    - [ ] **No escape hatches:** `any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `eslint-disable`. One with a reason and an issue number may stay, but list it as a finding.
    - [ ] **Size:** no file over 500 lines (say so past 300), no function over about 60, split by responsibility.

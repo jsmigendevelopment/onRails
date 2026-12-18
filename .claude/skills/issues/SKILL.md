@@ -64,7 +64,7 @@ Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routi
 9. **Dependencies both ways:** "Blocks start: #N" or "Blocks merge: #N" here (what it waits on), and the matching entry on #N.
 10. **Modules touched,** and whether the issue is **decoupled.** That's how `coordinate` knows what can run in parallel.
    - **Write it as `- **Modules:** <path>, <path>`,** one comma-separated list of the folders or files the change touches, as precise as you can: `.agents/skills/qa/SKILL.md`, not `.agents/skills`. No Modules line means "unknown", and an unknown issue builds alone. In the kit's own repo, name the skill folders and `cli/` files; "synced copies" may end the line and counts as no module. Next to the line, add one `mod:<path>` label per path when you file the issue (under 50 characters: drop a leading `.agents/skills/`), so `overlap.mjs` can read the modules without the body (#1234).
-   - **A slice that creates a module:** write "Use the generator: `<command>`" in the goal, with the command from "Commands that work here" in `AGENTS.md` (for example `pnpm new:module <name>`). No generator yet? Write "Copy `<the nearest existing module>`" instead.
+   - **A slice that creates a module:** write "Copy `<the nearest existing module>`" in the goal.
 11. **Skills line:** `build`, plus at most two more, named exactly. A skill named in the issue gets loaded. One that's only installed may not be. Pick the know-how the work needs:
    - `stack-<name>` for the project's stack;
    - `dependencies` when adding a library.

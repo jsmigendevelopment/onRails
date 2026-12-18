@@ -20,7 +20,7 @@ The labels are an AI pick, not reviewed. The owner can change any of them. `cli/
 | `diagnose` | `app-only` | Debugs failing code with a red check first, then the fix. |
 | `grill` | `mixed` | How to ask (three questions, a recommended answer, a log) is method. Moves to apps: the product topics that lead into the screens (the main flow, look and feel) and the tech topics. |
 | `idea` | `mixed` | The kickoff order is method. Moves to apps: the name, wireframes and stack steps, the presets and the app templates. |
-| `issues` | `mixed` | The contract (acceptance checks, size, risk, dependencies) is method. Moves to apps: the Recipes line, the generator line and the `pnpm pr:rules` and preview wording. |
+| `issues` | `mixed` | The contract (acceptance checks, size, risk, dependencies) is method. Moves to apps: the Recipes line and the `pnpm pr:rules` and preview wording. |
 | `join` | `mixed` | Mapping a repo and grilling the person on what the code can't say is method. Moves to apps: running the app and the app-shaped docs it writes. |
 | `name` | `app-only` | Names the app, makes its repo and moves the kickoff notes into `docs/`. |
 | `new` | `core` | One front door for a fix, a change or a feature: sorts the request against the record and hands off to the existing skills. |
