@@ -16,6 +16,8 @@ const SKILLS = ".agents/skills/";
 const SCRIPT = /^\.agents\/skills\/([^/]+)\/scripts\/(.+)$/;
 const DISTRIBUTED = [".claude/skills/", "cli/kit/", "plugin/"];
 const ENTRY = /^plugin\/skills\/([^/]+)\//;
+// The bundle stores files under a kit's files/ folder with storedName; every other tooling copy keeps its source's name.
+const STORED = /(^|\/)kit\/files\//;
 
 /**
  * Every file in checkout `dir` that git tracks or would track (untracked but not ignored), plus the ignored files under
@@ -107,7 +109,8 @@ function toolingProblem(sources, file, files) {
   const rule = sourceRule(sources, file);
   if (!rule) return `${file} is a distributed file that ${MAP} does not account for.`;
   const source = rule.source.replace("*", rule.star);
-  const wanted = source.endsWith("/") && rule.copy.endsWith("/") ? sourceCandidates(source + rule.rest) : [source];
+  const folder = source.endsWith("/") && rule.copy.endsWith("/");
+  const wanted = !folder ? [source] : STORED.test(rule.copy) ? sourceCandidates(source + rule.rest) : [source + rule.rest];
   if (wanted.length === 0) return `${file} is not a name the bundle stores, so ${MAP} cannot account for it.`;
   return wanted.some((path) => files.has(path)) ? null : `${file} comes from ${wanted[0]} by ${MAP}, which does not exist.`;
 }
@@ -153,7 +156,7 @@ const realMap = () => JSON.parse(readFileSync(join(REPO, MAP), "utf8"));
 
 const FAKE_FILES = [".agents/skills/a/SKILL.md", ".agents/skills/a/scripts/one.mjs", ".agents/skills/b/SKILL.md", ".agents/skills/b/scripts/two.mjs",
   ".claude/skills/a/scripts/one.mjs", "plugin/skills/a/SKILL.md", "plugin/cli/package.json", "plugin/cli/src/run.mjs", "cli/package.json",
-  "cli/src/run.mjs", "stacks/web/_gitignore", "stacks/web/.gitignore", "stacks/web/.prettierignore", "stacks/web-addons/pay/files/pay.ts", "README.md"];
+  "cli/src/run.mjs", "cli/src/.gitignore", "stacks/web/_gitignore", "stacks/web/.gitignore", "stacks/web/.prettierignore", "stacks/web-addons/pay/files/pay.ts", "README.md"];
 const fakeMap = () => ({
   packages: { core: "", autopilot: "", pa: "" },
   skills: { a: ["core"], b: ["core", "autopilot"] },
@@ -203,7 +206,8 @@ test("AC-2368-2: WHEN a skill, script or distributed file has no owner THEN the 
   assert.match(fails([...FAKE_FILES, "cli/kit/files/addons/web/pay"]), /cli\/kit\/files\/addons\/web\/pay is a distributed file/);
   assert.match(fails([...FAKE_FILES, "cli/kit/files/stacks/web/_kit_prettierignore"]), /stacks\/web\/_kit_prettierignore comes from stacks\/web\/_kit_prettierignore .*does not exist/);
   assert.match(fails([...FAKE_FILES, "cli/kit/files/stacks/web/.gitignore"]), /stacks\/web\/\.gitignore is not a name the bundle stores/);
-  const mapped = ["cli/kit/files/stacks/web/.prettierignore", "cli/kit/files/stacks/web/_kit_gitignore", "cli/kit/files/addons/web/pay/pay.ts", "cli/kit/node_modules/x/index.js"];
+  assert.match(fails([...FAKE_FILES, "plugin/cli/src/_kit_gitignore"]), /plugin\/cli\/src\/_kit_gitignore comes from cli\/src\/_kit_gitignore .*does not exist/);
+  const mapped = ["plugin/cli/src/.gitignore", "cli/kit/files/stacks/web/.prettierignore", "cli/kit/files/stacks/web/_kit_gitignore", "cli/kit/files/addons/web/pay/pay.ts", "cli/kit/node_modules/x/index.js"];
   assert.deepEqual(inventoryProblems(fakeMap(), [...FAKE_FILES, ...mapped]), [], "copies with a mapped source pass");
 });
 
