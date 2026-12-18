@@ -3,11 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { checkText } from "../../.agents/skills/writing-for-people/scripts/check-notes.mjs";
+import { checkText } from "../../.agents/tools/writing/scripts/check-notes.mjs";
 import { spawnSync } from "./child.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 
-const SCRIPT = fileURLToPath(new URL("../../.agents/skills/writing-for-people/scripts/check-notes.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../.agents/tools/writing/scripts/check-notes.mjs", import.meta.url));
 const S = "https://docs.example.org/guide/lanes";
 const REF = '<sup id="fnref-a"><a href="#fn-a">1</a></sup>';
 const NOTE = `<section class="footnotes"><ol><li id="fn-a"><a href="${S}">L</a> <a href="#fnref-a">back</a></li></ol></section>`;

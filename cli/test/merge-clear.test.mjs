@@ -183,7 +183,7 @@ function mergeRun(answers, profile) {
     put(dir, `${SCRIPTS}/${name}`, readFileSync(join(REPO, SCRIPTS, name), "utf8"));
   }
   copyGitHubTrust(dir);
-  const toml = ".agents/skills/writing-for-people/scripts/prose-toml.mjs";
+  const toml = ".agents/skills/research/scripts/prose-toml.mjs";
   put(dir, toml, readFileSync(join(REPO, toml), "utf8"));
   put(dir, `${SCRIPTS}/missing-records.mjs`, "process.exitCode = 0;\n");
   rmSync(join(scripts, "insights.mjs")); // no land --verify here: the code path

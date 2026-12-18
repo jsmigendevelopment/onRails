@@ -39,6 +39,8 @@ Three roles do most of the work. The Jobs table below says which role runs each 
 - **Codex** (ChatGPT, medium or high effort) stays a builder option for non-security work. Never on the risky lane.
 - **A role's effort is the base. A job's own rule can raise it:** a code reviewer runs never below the builder, and the security reviewer one step above the code reviewer.
 - **The coordinator is the loop.** The live thread keeps its own row (Everyday · low, for speed) in the Jobs table (#280).
+- **One job's route:** `roles.mjs --job <build|code-review|security-review|cto|planning>` prints its model and effort with the reviewer floors above applied. Planning runs as the CTO role.
+- **Record what each launch asked for and what ran (#2375).** Before dispatch: `node .agents/skills/coordinate/scripts/launches.mjs request --launch <id> --generation <n> --job <job> --head <sha>`. After the run, pipe the runtime's own report (`{"model", "effort", "model_source", "effort_source"}`) into `launches.mjs observe` with the same flags. A field the runtime didn't report stays unknown: never guess it. A retry is the next generation. The record is private, beside the launch ledger, so its model names never go into a post (#1935).
 
 ## Escalation
 
