@@ -4,8 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { spawnSync } from "./child.mjs";
-import { copyGitHubTrust, fakeGh, put, tmp, unixOnly } from "./helpers.mjs";
+import { execFileSync, spawnSync } from "./child.mjs";
+import { copyGitHubTrust, fakeGh, put, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { REPO, SCRIPTS, SHA } from "./insights-land-fakes.mjs";
 import {
   clearLine, clearMode, decideClear, exceptionProblems, findClear, issueOf, lanesValue, protectedGroups, unclearedLine,
@@ -176,6 +176,8 @@ test("AC-2041-7: WHEN coordinate and automation are read THEN both rules, the li
 /** A copy of the coordinate and ask scripts in a temp folder, a fake missing-records.mjs that passes, and `profile`. */
 function mergeRun(answers, profile) {
   const dir = tmp("onrails-merge-clear-");
+  // #2330: merge.mjs reads main's red marker from the shared Git folder, and refuses without one.
+  execFileSync("git", ["init", "-q"], { cwd: dir, env: safeEnv() });
   const scripts = join(dir, SCRIPTS);
   for (const name of readdirSync(join(REPO, SCRIPTS)).filter((f) => f.endsWith(".mjs"))) {
     put(dir, `${SCRIPTS}/${name}`, readFileSync(join(REPO, SCRIPTS, name), "utf8"));
