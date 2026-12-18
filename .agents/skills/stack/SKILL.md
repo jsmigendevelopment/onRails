@@ -13,6 +13,8 @@ The person shouldn't need to know any of this. For each area, give your **recomm
 
 The platform comes first, because everything else depends on it.
 
+**Library first.** Before you recommend a pick that `docs/` doesn't already settle, look it up: `node .agents/skills/research/scripts/research-lookup.mjs "<the choice>" --role stack`. A hit (exit 0) is the recommendation: cite its reference in the `docs/stack.md` row. Otherwise recommend as below.
+
 1. **Platform(s):** web, iOS, Android, desktop, CLI. Decide from the main flow and the users, not from habit.
 2. **Backend.** Ask in plain words: "Does this app need a backend? That's its own data, rules that run on a server, background jobs, or an API other apps call. A blog or a marketing site doesn't." A static or content site: no backend, skip to the framework. On Full, don't ask: decide it from the pitch and record it as "AI pick, not reviewed".
 3. **Host: Cloudflare Workers or not.** Backend yes? Ask: "Will it run on Cloudflare Workers?" Signs it won't: long-running processes, heavy compute, background workers, persistent connections, or another host the person wants. Then recommend (decision 344-1):
