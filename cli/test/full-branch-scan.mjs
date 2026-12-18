@@ -50,7 +50,7 @@ export const EXCEPTIONS = [
   [".agents/skills/idea/references/stack.md", "Production changes are on the always-stop list: show the dry run, then ask.", "production settings: always-stop"],
   [".agents/skills/stack-monorepo-expo/SKILL.md", "cost money or touch production: stop and ask the person.", "paying and production: always-stop"],
   [".agents/skills/stack-tanstack-start/SKILL.md", "Wait for a yes: a production setting is on the always-stop list.", "production settings: always-stop"],
-  [".agents/skills/stack-tanstack-start/SKILL.md", "Wait for a yes: going public is on the always-stop list.", "going public: always-stop"],
+  [".agents/skills/stack-tanstack-start/references/launch.md", "Wait for a yes: going public is on the always-stop list.", "going public: always-stop"],
 ];
 
 /** Every unbranched step in these files, as "file:line: text", less the steps `exceptions` name. */

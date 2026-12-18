@@ -112,3 +112,52 @@ test("AC-2682-1: WHEN the installed join instructions are followed for the initi
     assert.ok(bytes < KEYS_BEFORE_BYTES, `${entryPath} is ${bytes} B, under the ${KEYS_BEFORE_BYTES} B before the move`);
   }
 });
+
+// join/SKILL.md on aimain b720cc84, before step 8's kit-copy detail moved into references/kit-copies.md (#2737 slice 1).
+const COPIES_BEFORE_BYTES = 10182;
+const COPIES = "references/kit-copies.md";
+// The file names, old and new, and the comparison procedure: only in the reference, never in the entry file.
+const COPIES_DETAIL = [
+  "| `AGENTS.onrails.md` | `AGENTS.kit.md` |",
+  "| `*.onrails-new` | `*.kit-new` |",
+  "| `.codex/config.onrails.toml` | `.codex/config.kit.toml` |",
+  "Look for both names, and treat the older ones the same way.",
+  "**The other copies.** List each one the kit left next to the person's files",
+];
+// The rules every onboarding run keeps in step 8, collision or not.
+const COPIES_RULES = [
+  /^\*\*One short `AGENTS\.md`\.\*\*/,
+  /merge the kit's standing rules, the always-stop list and the commands table into it\. Don't overwrite it\./,
+  /Kit copies next to the person's files\? Open `references\/kit-copies\.md` now/,
+  /Show the person the diff before you commit\./,
+];
+
+test("AC-12181911-1/2: WHEN step 8 finds existing instructions or kit copies THEN the reference holds the file names and procedure, and a run without them keeps the merge, standing-rules and show-the-diff rules", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of [".agents/skills", ".claude/skills"]) {
+    const skillDir = `${root}/join`;
+    const entryPath = `${skillDir}/SKILL.md`;
+    const entry = readFileSync(`${dir}/${entryPath}`, "utf8");
+    const reference = `${skillDir}/${COPIES}`;
+
+    assert.ok(indexed(skillDir, entry).includes(reference), `${entryPath} indexes ${COPIES}`);
+    for (const target of indexed(skillDir, entry)) assert.ok(exists(dir, target), `${entryPath} indexes ${target}, which is installed`);
+
+    const byStep = steps(entry);
+    for (const [n, body] of byStep) if (n !== 8) assert.ok(!body.includes(COPIES), `${entryPath} step ${n} does not load the kit-copies reference`);
+    for (const rule of COPIES_RULES) assert.match(byStep.get(8) ?? "", rule, `${entryPath} step 8 keeps ${rule}`);
+
+    const body = readFileSync(`${dir}/${reference}`, "utf8");
+    for (const line of COPIES_DETAIL) {
+      assert.ok(body.includes(line), `${reference} keeps: ${line}`);
+      assert.ok(!entry.includes(line), `${entryPath} has no eager copy of: ${line}`);
+    }
+    for (const name of ["AGENTS.kit.md", "*.kit-new", ".codex/config.kit.toml"]) assert.ok(!entry.includes(name), `${entryPath} leaves ${name} to the reference`);
+    assert.match(body, /merge that in: the kit's standing rules, the always-stop list and the commands table\. Then delete the copy\./, `${reference} keeps the merge-then-delete step`);
+    assert.match(body, /Show the person the `AGENTS\.md` diff and the list before you commit\./, `${reference} ends by showing the diff`);
+    const bytes = Buffer.byteLength(entry, "utf8");
+    assert.ok(bytes < COPIES_BEFORE_BYTES, `${entryPath} is ${bytes} B, under the ${COPIES_BEFORE_BYTES} B before the move`);
+  }
+});

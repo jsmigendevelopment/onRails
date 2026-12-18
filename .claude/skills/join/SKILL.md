@@ -69,8 +69,7 @@ Never remove an existing CI workflow in this step: tell the person what you foun
 
 8. **One short `AGENTS.md`.**
    - If the repo already has one, merge the kit's standing rules, the always-stop list and the commands table into it. Don't overwrite it.
-   - If the kit's copy is next to it as `AGENTS.onrails.md`, merge that in, then delete `AGENTS.onrails.md`. A repo set up before the rename to onRails has it as `AGENTS.kit.md`: treat it the same way.
-   - List the other copies the kit left next to the person's files, for them to compare: `*.onrails-new` and `.codex/config.onrails.toml` (older repos: `*.kit-new` and `.codex/config.kit.toml`).
+   - Kit copies next to the person's files? Open `references/kit-copies.md` now: their names, old and new, and how to list them.
    - Keep it short. Long generated instruction files cost more and don't help.
    - Show the person the diff before you commit.
 
@@ -85,6 +84,7 @@ Load a file only when its row fits.
 | File | Load when |
 |---|---|
 | `references/conventions.md` | Step 4: the repo runs and you compare its conventions with the kit's. |
+| `references/kit-copies.md` | Step 8: the kit left copies next to the person's files. |
 | `references/keys-and-accounts.md` | Step 9: before any building, you check the keys and accounts. |
 
 ## Done when
