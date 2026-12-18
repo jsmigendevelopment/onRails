@@ -40,7 +40,7 @@ test("#189 AC-1 to AC-3: floating isn't money, whole-unit picks, blanket questio
 });
 
 test("#189 AC-4: the grill-log template and grill both list \"person (pitch)\" and \"AI pick, not reviewed\"", () => {
-  for (const file of [".agents/skills/idea/templates/grill-log.md", ".agents/skills/grill/SKILL.md"]) {
+  for (const file of [".agents/skills/idea/templates/grill-log.md", ".agents/skills/idea/references/grill.md"]) {
     const text = read(file);
     assert.match(text, /person \(pitch\)/, file);
     assert.match(text, /AI pick, not reviewed/, file);
