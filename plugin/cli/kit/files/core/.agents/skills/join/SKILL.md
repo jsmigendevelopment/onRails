@@ -48,7 +48,7 @@ Never remove an existing CI workflow in this step: tell the person what you foun
 
 5. **Offer a competitor scan** (optional, once): *"Want me to check what competitors do, in the background?"* On a yes, run the `research` skill's "Competitor scan" while you grill. Have the scan run `research-path.mjs` before it writes.
 
-6. **Grill the person.** Open `grill` and run its existing-project topics. Ask only what the code can't tell you:
+6. **Grill the person.** Open `../idea/references/grill.md` and run its existing-project topics. Ask only what the code can't tell you:
    - the purpose and users, and what's live versus experimental;
    - what's fragile, and what must never break;
    - which conventions are deliberate and which are accidents (step 4 covers the clashes);
