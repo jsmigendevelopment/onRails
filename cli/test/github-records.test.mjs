@@ -195,7 +195,7 @@ test("#968: offline trust accepts owner author and editor casing from GitHub", (
 });
 
 test("#968 round 2: QA verifies the saved issue and PR comments offline", () => {
-  const qa = readFileSync(script("qa/SKILL.md"), "utf8");
+  const qa = readFileSync(script("qa/SKILL.md"), "utf8") + readFileSync(script("qa/references/pre-merge.md"), "utf8");
   const coordinate = readFileSync(script("coordinate/SKILL.md"), "utf8");
   assert.match(qa, /saved issue JSON[^\n]*trust\.mjs - --owner <owner> --json/);
   assert.match(qa, /saved pull request comments[^\n]*trust\.mjs - --owner <owner> --json/);

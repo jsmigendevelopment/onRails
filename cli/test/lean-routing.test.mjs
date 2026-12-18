@@ -1,27 +1,35 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { exists, safeEnv, tmp } from "./helpers.mjs";
+import { safeEnv, tmp } from "./helpers.mjs";
 
 // The checked-in plugin CLI carries the bundled core kit, so this installs what a person gets.
 const CLI = fileURLToPath(new URL("../../plugin/cli/bin/cli.mjs", import.meta.url));
 const ROOTS = [".agents/skills", ".claude/skills"];
-const REF = "references/auto-grill.md";
-// routing/SKILL.md on aimain before #2622, in UTF-8 bytes, the same in both mirrors.
-const BEFORE_BYTES = 12386;
-// The full Auto grill instructions: one phrase per part that only choosing an auto grill run needs.
-const INSTRUCTIONS = [
-  "Recommend a run from this table when the person picks auto grill.",
-  "| **Fine for most people** | Opus 5.5 at high or extra-high effort | GPT-6.2 Sol at high or extra-high effort |",
-  "| **Best result** | Fable 5.2 at high effort | GPT-6.2 Astra at extra-high effort |",
-  "write the model and effort used to the grill log's provenance",
+const REF = "references/escalation.md";
+// routing/SKILL.md on aimain before #2677, in UTF-8 bytes, the same in both mirrors.
+const BEFORE_BYTES = 11694;
+// The detailed escalation procedure: one phrase per step that only an escalation decision needs.
+const PROCEDURE = [
+  "The builder goes Sonnet to Opus, then effort up: Sonnet · medium, Opus · medium, Opus · high.",
+  "**Infrastructure errors and process blocks don't count against the model:**",
+  "**Still failing after two steps?** Stop climbing.",
+  "`coordinate`'s review cap follows this: with a step left, the extra round takes that step, never the next tier; with none left, go straight to the split (#406).",
+  "**The profile's pick is step one.**",
 ];
-// The Jobs row each kind of routing reads in the entry file before it loads anything else.
-const CASES = [
-  { task: "a builder assignment", row: /^\| Building an issue \|/m, loadsRef: false },
-  { task: "choosing an auto grill run", row: /^\| \*\*Auto grill:\*\*/m, loadsRef: true },
+// What a first assignment at the default tier reads in the entry file, and must keep reading.
+const FIRST_ASSIGNMENT = [
+  ["Tiers", /^\| \*\*Strongest\*\* \|/m],
+  ["Tiers", /^\| \*\*Fast\*\* \| building most issues \|/m],
+  ["Roles", /^\| \*\*Builder\*\* \| Sonnet 5\.5 \(Fast\) · medium \|/m],
+  ["Escalation", /\*\*Start on the role's default\.\*\* Escalate only after a verified failure: a failed check or a rejected review, not a hunch\./],
+  ["Escalation", /never to the strongest tier on its own/],
+  ["Jobs", /^\| Building an issue \| Fast · \*\*medium\*\*\./m],
+  ["Rules", /\*\*Below Full, ask before using the strongest tier, once per session\.\*\*/],
+  ["Rules", /\*\*Never stop or restart a strongest-tier run without the person's yes\.\*\*/],
 ];
 
 function section(skill, heading) {
@@ -30,16 +38,18 @@ function section(skill, heading) {
   return part;
 }
 
-function row(table, pattern) {
-  const line = table.split("\n").find((text) => pattern.test(text));
-  assert.ok(line, `missing Jobs row ${pattern}`);
-  return line;
-}
-
 /** The References table: `references/...` path → its "Load when" text. */
 function indexed(skill) {
   const rows = section(skill, "References").matchAll(/^\| `(references\/[^`]+)` \| (.+) \|$/gm);
   return new Map([...rows].map((m) => [m[1], m[2]]));
+}
+
+/** Relative markdown link targets (no fragment) outside code, plus backticked `references/...` paths. */
+function targets(text) {
+  const prose = text.replace(/^```[\s\S]*?^```/gm, "");
+  const links = [...prose.replace(/`[^`\n]*`/g, "").matchAll(/\]\(([^)\s]+)\)/g)].map((m) => m[1].split("#")[0])
+    .filter((target) => target && !/^[a-z][a-z0-9+.-]*:/i.test(target));
+  return [...links, ...[...prose.matchAll(/`(references\/[^`\s]+\.md)`/g)].map((m) => m[1])];
 }
 
 function install() {
@@ -49,7 +59,7 @@ function install() {
   return dir;
 }
 
-test("AC-2622-1: WHEN the installed routing entry is inspected for a builder assignment and for choosing an auto grill run THEN only the latter path loads the full Auto grill instructions from a working reference", () => {
+test("AC-2677-1: WHEN the installed routing instructions are followed for a first assignment at the default tier and for an escalation decision THEN only the latter path loads the full reference and both paths retain their required steps", () => {
   const dir = install();
   const entries = [];
   for (const root of ROOTS) {
@@ -58,36 +68,40 @@ test("AC-2622-1: WHEN the installed routing entry is inspected for a builder ass
     entries.push(readFileSync(entryPath));
 
     const rows = indexed(skill);
-    for (const path of rows.keys()) assert.ok(exists(dir, `${root}/routing/${path}`), `${root}/routing indexes ${path}, which is installed`);
-    assert.match(rows.get(REF) ?? "", /auto grill/i, `${root}: the References row loads ${REF} for an auto grill run`);
-    for (const [path, when] of rows) if (path !== REF) assert.doesNotMatch(when, /auto grill/i, `${root}: ${path} is not loaded for auto grill`);
+    assert.match(rows.get(REF) ?? "", /escalate a job after a verified failure/, `${root}: the References row loads ${REF} for an escalation decision`);
+    for (const [path, when] of rows) if (path !== REF) assert.doesNotMatch(when, /escalat/i, `${root}: ${path} is not loaded to escalate`);
 
-    const jobs = section(skill, "Jobs");
-    for (const { task, row: pattern, loadsRef } of CASES) {
-      assert.equal(row(jobs, pattern).includes(REF), loadsRef, `${root}: ${task} ${loadsRef ? "loads" : "never loads"} ${REF}`);
-    }
-    assert.ok(!/^## Auto grill$/m.test(skill), `${root}: no second inline Auto grill section`);
+    const trigger = section(skill, "Escalation");
+    assert.match(trigger, /\*\*Deciding whether to escalate\?\*\* Load `references\/escalation\.md` first/, `${root}: the escalation path loads ${REF}`);
+    assert.match(trigger, /One step per verified failure, two steps at most/, `${root}: the step limit stays in the entry`);
+    for (const heading of ["Tiers", "Roles", "Jobs", "Rules"]) assert.ok(!section(skill, heading).includes(REF), `${root}: ## ${heading} never loads ${REF}`);
+    for (const [heading, kept] of FIRST_ASSIGNMENT) assert.match(section(skill, heading), kept, `${root}: ## ${heading} keeps ${kept}`);
 
-    for (const phrase of INSTRUCTIONS) assert.ok(!skill.includes(phrase), `${root}: no eager copy of "${phrase}" left in the entry file`);
     const ref = readFileSync(`${dir}/${root}/routing/${REF}`, "utf8");
-    for (const phrase of INSTRUCTIONS) assert.ok(ref.includes(phrase), `${root}: ${REF} keeps "${phrase}"`);
+    for (const phrase of PROCEDURE) {
+      assert.ok(!skill.includes(phrase), `${root}: no second inline copy of "${phrase}" in the entry file`);
+      assert.ok(ref.includes(phrase), `${root}: ${REF} keeps "${phrase}"`);
+    }
+    assert.match(ref, /only a failed check or a rejected review counts, not a hunch/, `${root}: the reference keeps the verified-failure requirement`);
+    assert.match(ref, /Escalation never reaches the strongest tier on its own\./, `${root}: the reference keeps the strongest-tier stop`);
+
+    for (const [file, text] of [[entryPath, skill], [`${dir}/${root}/routing/${REF}`, ref]]) {
+      for (const target of targets(text)) {
+        const base = target.startsWith("references/") ? `${dir}/${root}/routing` : dirname(file);
+        assert.ok(existsSync(resolve(base, target)), `${file} links ${target}, which is installed`);
+      }
+    }
   }
   assert.deepEqual(entries[0], entries[1], "both mirrors install the same entry file");
   assert.ok(entries[0].length < BEFORE_BYTES, `entry file shrank: ${entries[0].length} B < ${BEFORE_BYTES} B`);
 });
 
-test("AC-2622-1: the entry keeps the effort row, consent rules and provenance on fallback, and grill still reaches the table", () => {
+test("AC-2677-1: callers that cite routing's \"Escalation\" still reach a section that names the reference", () => {
   const dir = install();
   for (const root of ROOTS) {
+    const coordinate = readFileSync(`${dir}/${root}/coordinate/SKILL.md`, "utf8");
+    assert.match(coordinate, /an escalation step left under `routing`'s "Escalation"/, `${root}: coordinate still cites the section`);
     const skill = readFileSync(`${dir}/${root}/routing/SKILL.md`, "utf8").replaceAll("\r\n", "\n");
-    assert.match(row(section(skill, "Jobs"), /^\| \*\*Auto grill:\*\*/m), /\*\*Strongest · high, or Everyday · high or extra-high\.\*\*[^\n]*On Full, don't ask: use the current model\./);
-    const rules = section(skill, "Rules");
-    assert.match(rules, /\*\*Below Full, ask before using the strongest tier, once per session\.\*\*/);
-    assert.match(rules, /record the model and effort used in the plan's provenance \(`docs\/decisions\.md`, or the grill log\)/);
-
-    const ref = readFileSync(`${dir}/${root}/routing/${REF}`, "utf8");
-    assert.match(ref, /Below Full, ask before the strongest tier, as the rules say\. On Full, use the current model and don't ask\./);
-
-    assert.match(readFileSync(`${dir}/${root}/grill/references/auto.md`, "utf8"), /from `routing`'s `references\/auto-grill\.md`\./);
+    assert.ok(section(skill, "Escalation").includes(REF), `${root}: the cited section leads to ${REF}`);
   }
 });

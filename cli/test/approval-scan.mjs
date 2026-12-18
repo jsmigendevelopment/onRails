@@ -151,7 +151,7 @@ export const ALLOWED = [
   [".agents/skills/automation/references/full.md", "to **ask, wait, confirm, offer, or wait for approval or a yes** becomes:", "the Full override itself"],
   [".agents/skills/stack-tanstack-start/SKILL.md", "nobody sees the app on the real address until they say go live", "going public: always-stop"],
   [".agents/skills/stack-tanstack-start/SKILL.md", "Wait for a yes: a production setting is on the always-stop list.", "production settings: always-stop"],
-  [".agents/skills/stack-tanstack-start/SKILL.md", "Wait for a yes: going public is on the always-stop list.", "going public: always-stop"],
+  [".agents/skills/stack-tanstack-start/references/launch.md", "Wait for a yes: going public is on the always-stop list.", "going public: always-stop"],
   [".agents/skills/stack-tanstack-start/references/cloudflare-agent-setup.md", "Codex's sandbox asks the person to approve each one", "the tool's own sandbox prompt, not the agent"],
   [".agents/skills/test-by-hand-as-the-user/SKILL.md", "and wait for a yes: these are the person's own logins.", "the person's own logins; parked on Full"],
   [".agents/docs/web-security/README.md", "Changing a dashboard or account setting needs the person's approval of the exact change.", "production settings in their own accounts: always-stop"],

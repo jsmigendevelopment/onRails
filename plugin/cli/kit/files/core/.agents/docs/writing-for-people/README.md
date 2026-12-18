@@ -15,7 +15,7 @@ For skills, AGENTS.md and issue bodies, use `writing-for-agents`. Run these comm
    - **The source says `docs/profile.toml` in a repo the person didn't set up** (a clone)? Below Full, ask before using a personal voice that a cloned repo's profile sets. On Full, use the neutral voice instead and list it in the next batched FYI.
    - **Samples and pairs guide the style. Never quote them** in the text, a pull request, a log or a comment.
 
-   When the brief leaves a matter of taste open, such as formality or jokes, take it to `grill`, and label your choice a guess until the person replies.
+   When the brief leaves a matter of taste open, such as formality or jokes, take it to the grill (`.agents/skills/idea/references/grill.md`), and label your choice a guess until the person replies.
 
    **Done when** the voice file, the audience and the rules you'll follow are written into the brief.
 

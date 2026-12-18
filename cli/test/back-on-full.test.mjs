@@ -24,7 +24,8 @@ const retroHeadings = (text) => text.match(/^#{1,6}[ 	]+Retro(?:[ 	]+#+)?[ 	]*$/
 test("#851: a failed step 6 --json rerun is reported and /back still reaches step 7", () => {
   const write = step("6. **Write it down.**", RETRO);
   assert.match(write, /The `--json` rerun exits non-zero\? Report its error in one line and go on: if `\/back` called this skill, still go to step 7 once\./);
-  assert.match(step("7. **Land the held records**", RETRO), /verify it with `node [^`]*insights\.mjs land --verify <number> --repo <owner>\/<repo>`, then squash-merge it as `coordinate` step 10 says/);
+  assert.match(step("7. **Land the held records**", RETRO), /follow `references\/land-records\.md`/);
+  assert.match(read(".agents/skills/retro/references/land-records.md"), /verify it with `node [^`]*insights\.mjs land --verify <number> --repo <owner>\/<repo>`, then squash-merge it as `coordinate` step 10 says/);
 });
 
 test("#851: /back delegates its Retro section to /retro", () => {
@@ -98,7 +99,9 @@ test("#254 items 1 and 2: on Full each step is a pick, and starting the loop is 
   assert.match(step("4. **Who else is working?**"), /On Full, don't ask: state what you found in the report/);
   assert.match(step("- **A problem in this app**", RETRO), /On Full, add `status:ready` and a priority, so the loop builds it\./);
   // #2416: on Full the kit lesson is staged through lesson check and kept locally, never filed.
-  assert.match(RETRO, /^  - Stage it: `node \.agents\/skills\/retro\/scripts\/kit-lesson\.mjs stage <file>`\. It runs `lesson check`/m);
+  // #2672: the staging steps live in retro/references/kit-lesson.md, which Routing names for a kit finding.
+  assert.match(step("- **A flaw in the kit itself**", RETRO), /Stage it with `references\/kit-lesson\.md`/);
+  assert.match(read(".agents/skills/retro/references/kit-lesson.md"), /^2\. Stage it: `node \.agents\/skills\/retro\/scripts\/kit-lesson\.mjs stage <file>`\. It runs `lesson check`/m);
   assert.doesNotMatch(step("- **A flaw in the kit itself**", RETRO), /gh issue create/);
   const loop = step("10. **On Full, start the loop again.**");
   assert.match(loop, /hasn't said pause or stop\? Start `coordinate` now, as the last thing `\/back` does/);
