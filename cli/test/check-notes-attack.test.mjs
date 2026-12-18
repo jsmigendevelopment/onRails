@@ -5,10 +5,10 @@ import { setImmediate } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { checkText, sourceList } from "../../.agents/skills/writing-for-people/scripts/check-notes.mjs";
+import { checkText, sourceList } from "../../.agents/tools/writing/scripts/check-notes.mjs";
 import { cpuMicros } from "./scan-growth.mjs";
 import { repsFor } from "./timing-reps.mjs";
-import { invisible } from "../../.agents/skills/writing-for-people/scripts/prose-rules.mjs";
+import { invisible } from "../../.agents/tools/writing/scripts/prose-rules.mjs";
 
 const expectedCases = [];
 function test(name, run) {
@@ -172,7 +172,7 @@ test("AC-1162-3: shortcut links scale by at most 4.5 times", async (t) => {
 });
 
 test("#1151 pitfall: WHEN the notes scripts and tests are read THEN they hold no hidden character", () => {
-  const scripts = ["check-notes", "notes-markdown", "notes-links"].map((n) => `../../.agents/skills/writing-for-people/scripts/${n}.mjs`);
+  const scripts = ["check-notes", "notes-markdown", "notes-links"].map((n) => `../../.agents/tools/writing/scripts/${n}.mjs`);
   for (const path of [...scripts, "./check-notes.test.mjs", "./check-notes-attack.test.mjs"]) {
     const text = readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
     assert.deepEqual(invisible(path, text, "block"), [], path);
