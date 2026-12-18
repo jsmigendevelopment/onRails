@@ -1,6 +1,6 @@
 ---
 name: qa
-description: Use to check a change in a real browser ("test this in the browser", "check the preview", "smoke test the test environment", or a brief that says use qa).
+description: Use to check a change in a real browser ("test it in the browser", "check the preview", "smoke test").
 ---
 
 # QA: prove it works before the person looks
@@ -17,11 +17,7 @@ Pick the mode from your brief, then follow only that mode.
 
 **Before merge** (the coordinator's acceptance step): open `references/pre-merge.md` and follow it step by step. It holds the walkthrough, the access test and the QA result comment.
 
-**Smoke** (after a merge):
-1. Open the **test environment** (the URL is in `AGENTS.md`), never production.
-2. Run the main flow from `docs/vision.md`, plus the merged issue's `agent` checks, by hand as in `test-by-hand-as-the-user`, and report them by ID.
-   - **Want a replayable record** (pilot, #2282)? Write the run as a plan and record it: `node .agents/skills/qa/scripts/showboat.mjs --plan <plan.json> --out ${TMPDIR:-/tmp}/showboat`. It writes a Showboat transcript with the revision, each command and its output, stops at the first failed step and names it, and redacts secret values and private paths. Take browser shots with a command step (`rodney screenshot <file>` or `shot-scraper`), then an `image` step. The plan's format is at the top of the script. Link the package; `uvx showboat verify` replays it.
-3. Pass: tell the person "ready to try". Lead with the issue's try line, so they know what to do and what they'll see. Then what you tested, and 1–3 screenshots. That's an ℹ️ FYI: `node .claude/hooks/notify.mjs --level fyi --title "Ready to try: <issue title>" --message "<the try line>" --link <test URL>`. Fail: open a bug issue with the steps, expected, actual, a screenshot, and the PR it came from.
+**Smoke** (after a merge): open `references/smoke.md` and follow it step by step. It holds the smoke flow, the replayable record and the ready-to-try report. Test only on the **test environment** (the URL is in `AGENTS.md`), never production. Report every check by ID, with screenshots.
 
 ## Rules
 
@@ -38,3 +34,4 @@ Load a file only when its row fits.
 | File | Load when |
 |---|---|
 | `references/pre-merge.md` | A before-merge run: the coordinator's acceptance step on a pull request. Never for a smoke run. |
+| `references/smoke.md` | A smoke run: QA of a merged change on the test environment. Never for a before-merge run. |
