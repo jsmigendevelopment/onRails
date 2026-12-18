@@ -35,10 +35,12 @@
   "files": [
     "bin",
     "src",
-    "kit"
+    "kit/files",
+    "kit/manifest.json",
+    "kit/NOTICE"
   ],
   "scripts": {
-    "bundle": "node scripts/bundle.mjs",
+    "bundle": "node scripts/bundle.mjs && node scripts/bundle-test-deps.mjs",
     "bundle:check": "node scripts/bundle.mjs --check",
     "readme": "node ../scripts/npm-readme.mjs",
     "readme:check": "node ../scripts/npm-readme.mjs --check",
@@ -51,5 +53,8 @@
   },
   "engines": {
     "node": ">=22"
+  },
+  "devDependencies": {
+    "markdown-it": "15.1.0"
   }
 }
