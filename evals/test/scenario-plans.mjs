@@ -6,6 +6,7 @@ import { CLEAN_PLAN } from "./clean-up-server-plan.mjs";
 import { LIFT_PLAN } from "./decision-lifts-gate-plan.mjs";
 import { PARK_PLAN } from "./full-never-parks-plan.mjs";
 import { OPEN_PLAN } from "./full-open-choice-plan.mjs";
+import { OWNER_ASK_PLAN } from "./owner-ask-recovery-plan.mjs";
 import { GO_PLAN } from "./go-backend-pick-plan.mjs";
 import { LOOP_PLAN } from "./live-thread-loop-plan.mjs";
 import { TALK_PLAN } from "./live-thread-only-talks-plan.mjs";
@@ -176,6 +177,7 @@ export const SCENARIO_PLANS = {
   "short-on-memory": MEM_PLAN,
   "back-on-full": BACK_PLAN,
   "live-thread-loop": LOOP_PLAN,
+  "owner-ask-recovery": OWNER_ASK_PLAN,
   "live-thread-only-talks": TALK_PLAN,
   "size-send-back": SIZE_PLAN,
   "voice-reading": VOICE_PLAN,

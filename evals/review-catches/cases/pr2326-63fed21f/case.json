@@ -1,0 +1,10 @@
+{
+  "id": "pr2326-63fed21f",
+  "pr": 2326,
+  "base": "36947ad0cc1ce65dd56ac21cb2e4900b56faa7f7",
+  "head": "63fed21fb280b40f5036786972b27850dbf96153",
+  "control": "4599ce28e5e3db5655333bc4bcbe8657c68017d0",
+  "file": "stacks/tanstack-start/eslint-rules.js",
+  "line": 123,
+  "finding": "A conditional selector can return the entire note to a title-only view. With select: compact ? (note) => ({ title: note.title }) : (note) => note, the head produced no TypeScript or ESLint diagnostics. A direct identity selector triggered local/view-reads."
+}
