@@ -1,6 +1,6 @@
 # Add-ons for the TanStack Start pack
 
-Optional pieces for an app made from `stacks/tanstack-start`. The tech grill (`stack` skill) offers one only when the app needs it. An agent then applies it by following its `ADDON.md` exactly.
+Optional pieces for an app made from `stacks/tanstack-start`. The tech grill (`idea`'s `references/stack.md`) offers one only when the app needs it. An agent then applies it by following its `ADDON.md` exactly.
 
 | Add-on | Adds | Packages | Lane |
 |---|---|---|---|
