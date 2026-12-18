@@ -5,9 +5,9 @@
 // answer alone picks the path: nothing in the pull request's body, title, branch or labels does.
 // - The records path: land --verify exits 0 and prints exactly <sha> on one line (a records-only pull request, decision
 //   332-1, verified at that head). Then main and <sha> must have exactly one merge base and <sha> no merge commit main
-//   lacks (land --verify's diff reads one base; GitHub merges over all of them). Then a trusted author's unedited
-//   comment on the pull request must start with the line `Checks: pass @ <sha>`, no trusted comment may carry
-//   `Checks: fail @ <sha>`, and merge-hold.mjs (with --coordination when given) must pass. own-branch, evidence and has-records don't run: land --verify is the review.
+//   lacks (land --verify's diff reads one base; GitHub merges over all of them). Then the shared head gate requires
+//   passing checks and approval at that sha, and merge-hold.mjs (with --coordination when given) must pass.
+//   land --verify stands in for own-branch, evidence and has-records.
 // - Exit 0 with anything else printed (nothing, another sha, more lines): no merge call, and the line says what it got.
 // - Any other answer (exit 1 for a pull request that isn't records-only, exit 2, a crash, no insights.mjs here): the
 //   code path, as before. It runs missing-records.mjs <pr> --repo --sha --after-gate (with --coordination when given;
@@ -101,11 +101,10 @@ function ghText(...args) {
 const gh = (...args) => JSON.parse(ghText(...args));
 
 /**
- * Why the pull request has no gate pass at `sha` it can rely on, or null. Over REST only: a trusted author (trust.mjs's
- * list and the repo owner) whose comment REST shows unedited, first line exactly `Checks: pass @ <sha>`. A trusted
- * `Checks: fail @ <sha>` line anywhere beats every pass. An outside comment's text is never read.
+ * Why the pull request has no gate pass at `sha` it can rely on, or null. Verified records use the shared head gate.
+ * The organizer's clear exception still checks the trusted, unedited pass header and gives trusted failures priority.
  */
-async function gatePass({ pr, repo, sha }) {
+async function gatePass({ pr, repo, sha, recordsOnly = false }) {
   // Loaded here, so the code path loads only what it did before #1962.
   const { repoTrust, trustedAuthor } = await import("../../ask/scripts/github-records.mjs");
   let trust;
@@ -116,11 +115,18 @@ async function gatePass({ pr, repo, sha }) {
   } catch (error) {
     return `couldn't read #${pr}'s comments or ${repo}'s owner: ${error.message}`;
   }
+  const trusted = (comment) => trustedAuthor(comment, trust);
+  if (recordsOnly) {
+    const { headGate, isKitRepo } = await import("./head-gate.mjs");
+    // land --verify already pinned this head and verified that it changes only records.
+    const reasons = headGate({ pr: Number(pr), sha, head: sha, comments: list, trusted, changedFiles: [], kit: isKitRepo(repo) });
+    return reasons.length ? reasons.join("\n- ") : null;
+  }
   const pass = new RegExp(`^Checks: pass @ ${sha}[ \\t]*$`);
   const fail = new RegExp(`^Checks: fail @ ${sha}`, "m");
   const found = { pass: [], edited: [], fail: [] };
   for (const c of list) {
-    if (!trustedAuthor(c, trust)) continue;
+    if (!trusted(c)) continue;
     const body = String(c.body ?? "");
     if (fail.test(body)) found.fail.push(c.id);
     else if (!pass.test(body.split(/\r?\n/)[0])) continue;
@@ -158,7 +164,7 @@ async function oneBase({ sha }) {
 async function recordsCheck(opts) {
   const split = await oneBase(opts);
   if (split) return split;
-  const gate = await gatePass(opts);
+  const gate = await gatePass({ ...opts, recordsOnly: true });
   if (gate) return gate;
   const hold = child("merge-hold.mjs", [opts.pr, "--repo", opts.repo, ...coordinated(opts)], STEP_TIMEOUT_MS);
   return hold ? `merge-hold.mjs ${hold}` : null;

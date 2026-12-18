@@ -24,7 +24,7 @@ const HOOK_READS = [".agents", ".claude", "docs/state.md", "docs/profile.toml"];
  * #1790's cap of 250 B per description already meets #2377's 260 B, so it is both ceiling and target.
  */
 const BUDGETS = {
-  root: { ceiling: 20_146, target: 6 * 1024 },
+  root: { ceiling: 6_000, target: 6_000 },
   description: { ceiling: MAX_DESCRIPTION_BYTES, target: MAX_DESCRIPTION_BYTES },
   alwaysLoaded: { ceiling: 28_595 + 512, target: 12 * 1024 },
   // #2380 brought both under their targets: coordinate/SKILL.md keeps the short form and loads each step's reference.

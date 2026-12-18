@@ -3,7 +3,7 @@
 // give every new session the project's state up front. Local files and git only, and no
 // GitHub API calls; the one exception is the daily check for a newer onRails (latest.mjs).
 // Prints plain text to stdout, which both tools add to the session's context.
-// Ignores the hook's stdin. Never fails the session.
+// Reads the hook's stdin only for its source (#2415). Never fails the session.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -61,6 +61,17 @@ if (state) {
 }
 
 process.stdout.write(out.join("\n") + "\n");
+
+// After a resume, a /clear or a compaction, the rules, decisions and open rows again (#2415). A pilot: the root
+// AGENTS.md line is the main path, so a client without the hook loses nothing. reload.mjs only reads, and its output
+// is quoted data under a 4 KiB cap. The hook's stdin names the source; a terminal or no JSON means a plain start.
+const source = (() => { try { return process.stdin.isTTY ? "" : JSON.parse(readFileSync(0, "utf8")).source; } catch { return ""; } })();
+const reload = join(root, ".agents/skills/ask/scripts/reload.mjs");
+if (["resume", "clear", "compact"].includes(source) && existsSync(reload)) {
+  const role = /^(planner|builder|reviewer|coordinator)$/.test(process.env.ONRAILS_ROLE ?? "") ? process.env.ONRAILS_ROLE : "any";
+  const r = spawnSync(process.execPath, [reload, "--role", role, "--max-bytes", "4096"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 });
+  if (r.status === 0 && r.stdout?.trim()) process.stdout.write(`\n${r.stdout.trim()}\n`);
+}
 
 // Background processes an ended session left running (#126): the registry lists them, so this session stops them.
 const procs = join(root, ".agents/skills/ask/scripts/procs.mjs");

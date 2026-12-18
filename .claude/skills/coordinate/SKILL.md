@@ -89,3 +89,4 @@ The full rules are in `references/rules.md`. Never deploy to production or launc
 | `references/sweep-end.md` | Loop step 10, every sweep. |
 | `board.md` | Step 10, or any board, sheet or Presence tab command. |
 | `references/insights.md` | Writing an insights record: the format, the kinds and where each lands. |
+| `references/health.md` | Autopilot: the deterministic health check, the waste alarm, the no-op fix-round cap and the stuck-PR doctor. |

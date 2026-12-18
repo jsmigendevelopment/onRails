@@ -17,6 +17,8 @@ import * as procsFake from "./procs-fake.mjs";
 import { coordinateText } from "./coordinate-text.mjs";
 
 const { repoFile } = procsFake;
+const processRules = repoFile(".agents/skills/ask/references/agent-rules.md")
+  .split("\n## Processes and machine budget\n")[1]?.split("\n## ")[0];
 
 const MACHINE = fileURLToPath(new URL("../../.agents/skills/ask/scripts/machine.mjs", import.meta.url));
 const BUDGET = { min_free_ram_gb: 5, max_parallel_previews: 2, review_ports: "4211-4254", from: "docs/profile.toml" };
@@ -183,7 +185,7 @@ test("AC-843-8: the build, qa and coordinate skills stop a worktree's processes 
   }
   assert.match(repoFile(".agents/skills/qa/SKILL.md"), /Stop it in the step that took the last screenshot or ran the last check that needed it/, "a reviewer's server goes in the same step");
   assert.match(coordinateText(), /Every reviewer's brief says the same, takes its preview port from the pool \(`machine\.mjs port`\), and tells it to stop its own server \(`procs\.mjs stop <id>`\) in the step that took its screenshots/);
-  assert.match(repoFile("AGENTS.md"), /Say so and go on with the removal\./);
+  assert.match(processRules, /Say so and go on with the removal\./);
   assert.match(repoFile(".agents/skills/ask/SKILL.md"), /It says it can't tell where processes run \(macOS, Windows\)\? Say so and go on with the removal\./);
 });
 
@@ -193,7 +195,8 @@ test("AC-843-2: the coordinator, the builder and the rule start nothing without 
   assert.match(coordinate, /`wait` or `run fewer`/);
   assert.match(coordinate, /On Full, add `--yes` and never ask\. Below Full/);
   assert.match(repoFile(".agents/skills/build/SKILL.md"), /machine\.mjs check --kind builder` \(add `--yes` on Full, and never ask\)/);
-  assert.match(repoFile("AGENTS.md"), /machine\.mjs check --kind <builder\|reviewer\|browser>.*On Full, add `--yes` and never ask\./);
+  assert.match(repoFile("AGENTS.md"), /^15\. .*\.agents\/skills\/ask\/references\/agent-rules\.md#processes-and-machine-budget\)/m);
+  assert.match(processRules, /machine\.mjs check --kind <builder\|reviewer\|browser>.*On Full, add `--yes` and never ask\./);
 });
 
 test("AC-843-5: /back, the end of /afk and the retro each run the report", () => {
