@@ -6,6 +6,7 @@ import { accountsList } from "../src/accounts.mjs";
 import { addPack, listAddons, listPacks } from "../src/add.mjs";
 import { brain } from "../src/brain.mjs";
 import { ciLocal } from "../src/ci-local.mjs";
+import { claim } from "../src/claim.mjs";
 import { configGet, configShow } from "../src/config.mjs";
 import { doctor } from "../src/doctor.mjs";
 import { doctorFix } from "../src/fix.mjs";
@@ -73,6 +74,11 @@ Usage:
                                           write the project brain's private index (.onrails/brain/index.json):
                                           topics, revisions, hashes, replaced decisions, stale claims and
                                           contract consumers, and the rules to reconcile. No model calls
+  npx onrails claim <take|beat|check|release> <owner/repo> <number> --holder <id>
+                    [--lease <seconds>] [--sha <sha>] [--dir <folder>]
+                                          one live job per PR or issue, keyed by number, not head SHA:
+                                          take before the first model turn, beat inside the lease (600 s
+                                          by default), check before a push. Exit 1 refused or lost
   npx onrails config get <section.key> [dir]
                                           print a setting and the layer it comes from: project
                                           (docs/profile.toml), personal (~/.onrails/profile.toml) or
@@ -142,6 +148,8 @@ async function main(argv) {
   if (argv[0] === "versions" && !argv.includes("--help") && !argv.includes("-h")) return versions(argv.slice(1));
   // brain reads its own flags (--rev and --against take values). It reads git and files only, never a model (#2437).
   if (argv[0] === "brain" && !argv.includes("--help") && !argv.includes("-h")) return brain(argv.slice(1));
+  // claim reads its own flags (--holder, --lease, --sha and --dir take values). Local files only (#2430).
+  if (argv[0] === "claim" && !argv.includes("--help") && !argv.includes("-h")) return claim(argv.slice(1));
   // ps reads its own flags (--stop takes a value), and asks on the terminal before it stops a PID it didn't record.
   if (argv[0] === "ps" && !argv.includes("--help") && !argv.includes("-h")) {
     const ask = terminalAsk();
