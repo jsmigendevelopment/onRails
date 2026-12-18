@@ -9,11 +9,11 @@ import { fileURLToPath } from "node:url";
 import { assertChangelogEntry } from "./changelog-entry.mjs";
 import { spawnSync } from "./child.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
-import { repeatedKeys } from "../../.agents/skills/figures/scripts/check-spec.mjs";
+import { repeatedKeys } from "../../.agents/tools/figures/scripts/check-spec.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const SCRIPTS = join(REPO, ".agents/skills/figures/scripts");
-const SKILL = ".agents/skills/figures/SKILL.md";
+const SCRIPTS = join(REPO, ".agents/tools/figures/scripts");
+const SKILL = ".agents/docs/figures/README.md";
 const CHANGELOG_ENTRY = /`figures` skill.*#1115/;
 const CHANGELOG_BULLET = "- Added the `figures` skill (#1115)";
 const FIXTURES = fileURLToPath(new URL("./fixtures/figures/", import.meta.url));
@@ -208,15 +208,13 @@ function steps(text) {
 }
 
 test("AC-1115-10: WHEN cli/test runs THEN figures has its frontmatter, a Done when per step, and rows in the skills map, AGENTS.md, README and CHANGELOG, in sync", () => {
-  assert.match(read(SKILL), /^---\nname: figures\ndescription: Use when [^\n]+\n---\n/);
-  const description = read(SKILL).match(/^description: (.+)$/m)[1];
-  assert.ok(description.split(/\s+/).length < 80, "the description is under 80 words");
+  assert.match(read(SKILL), /^# Figures/);
   const list = steps(read(SKILL));
   assert.ok(list.length >= 6, "at least six steps");
   assert.ok(list.every((s) => /\*\*Done when\*\*[^\n]+\n?\s*$/.test(s)), "each step ends on its Done when line");
-  assert.match(read("docs/skills-map.md"), /^\| `figures` \| `core` \| .+ \|$/m);
-  assert.match(read("AGENTS.md"), /`writing-for-people`, `figures`/);
-  assert.match(read("README.md"), /· `writing-for-people` · `figures` ·/);
+  assert.match(read(".agents/docs/README.md"), /figures\/README\.md\) \| Create or review/);
+  assert.match(read("AGENTS.md"), /reference index/);
+  assert.match(read("README.md"), /reference docs/);
   assertChangelogEntry(read("CHANGELOG.md"), CHANGELOG_ENTRY);
   const sync = spawnSync(process.execPath, [join(REPO, "scripts/sync-skills.mjs"), "--check"], { cwd: REPO, encoding: "utf8", env: safeEnv() });
   assert.equal(sync.status, 0, `sync-skills.mjs --check failed: ${sync.stdout}${sync.stderr}`);
@@ -300,7 +298,7 @@ test("AC-1115-2: WHEN a key is written twice in one object THEN it is refused na
 
 test("AC-1115-11: WHEN step 4 points to the SVG rules THEN references/spec.md has that section and lists every allowed element", () => {
   assert.match(steps(read(SKILL))[3], /"The SVG rules" in `references\/spec\.md`/);
-  const rules = read(".agents/skills/figures/references/spec.md").split("\n## The SVG rules\n")[1];
+  const rules = read(".agents/docs/figures/references/spec.md").split("\n## The SVG rules\n")[1];
   assert.ok(rules, "spec.md has a The SVG rules section");
   for (const name of ["svg", "title", "desc", "g", "rect", "line", "polyline", "polygon", "circle", "path", "text"]) assert.match(rules, new RegExp(`\`${name}\``), name);
 });

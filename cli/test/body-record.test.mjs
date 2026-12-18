@@ -402,7 +402,7 @@ test("AC-1691-17: WHEN docs/decisions/1691-1.md is read THEN it holds change 5's
   // decision-signoff.mjs reads the checkout that holds it, so main gets its own copy, as in decision-signoff.test.mjs.
   copyFileSync(join(ROOT, SCRIPTS, "decision-signoff.mjs"), join(dir, SCRIPTS, "decision-signoff.mjs"));
   git(dir, "add", "-A");
-  git(dir, "commit", "-qm", "main scripts");
+  git(dir, "commit", "-qm", "main scripts", "--allow-empty");
   git(dir, "switch", "-q", "-c", "feat/1691-x");
   put(dir, "docs/decisions/1691-1.md", text);
   git(dir, "add", "-A");

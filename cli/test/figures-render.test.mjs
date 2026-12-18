@@ -7,8 +7,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "n
 import { join } from "node:path";
 import { tmp } from "./helpers.mjs";
 import { FOUR, NEUTRAL, figures, project, readme, run, spec, svgOf, texts } from "./figures-render-helpers.mjs";
-import { checkSvg } from "../../.agents/skills/figures/scripts/check-svg.mjs";
-import { contrast } from "../../.agents/skills/figures/scripts/svg-values.mjs";
+import { checkSvg } from "../../.agents/tools/figures/scripts/check-svg.mjs";
+import { contrast } from "../../.agents/tools/figures/scripts/svg-values.mjs";
 
 test("AC-1116-1: WHEN a valid flow, table, stack or bar spec renders THEN two SVGs are written, and each passes check-svg.mjs with no finding", () => {
   const dir = project({ figures: figures(), destinations: [readme(Object.keys(FOUR))] });

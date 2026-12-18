@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Checks a research folder against the research standard (the research skill):
 // the index against the files, each dossier's provenance.json, the desk-research and
-// measurement stores, claim labels, re-check dates, and (with --base) the append-only rule.
+// measurement stores, claim labels, re-check dates, and (with --base) the append-only rule. A single run folder
+// (REPORT.md, provenance.json, sources.csv, claims.csv, no index) is checked on its own (#2394).
 // No dependencies. The master is scripts/check-research.mjs in the kit; sync-skills copies it.
 // Usage:  node check-research.mjs <dir>                 errors fail, stale dossiers warn
+//         node check-research.mjs <run dir>             one run folder: provenance.json names its REPORT.md
 //         node check-research.mjs <dir> --base <ref>    also check append-only files against the merge base
 //         node check-research.mjs <dir> --stale         only list the dossiers due for a re-check
 //         --today YYYY-MM-DD sets the date (for tests)
@@ -28,6 +30,8 @@ export const CSV_COLUMNS = {
 };
 export const MANIFEST_FIELDS = ["run", "created", "question", "machine", "command", "cases", "metrics"];
 const DESK_FILES = ["hypotheses.md", "coverage.md", "sources.csv", "claims.csv"];
+// A captured run is one report with its sources and claims; hypotheses and coverage live in a full dossier only.
+const RUN_DESK_FILES = ["sources.csv", "claims.csv"];
 const MODEL_ID = /^[a-z0-9][a-z0-9._:/@-]*$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_RECHECK_MONTHS = 6;
@@ -53,6 +57,8 @@ export function parseCsv(text) {
   return rows.filter((r) => r.some((cell) => cell.trim()));
 }
 
+// "where" for a file in a store: a dossier's files sit under its topic, a run folder's at its root.
+const under = (label, name) => (label ? `${label}/${name}` : name);
 const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
 
 // The index table: the first Markdown table whose header names the index columns.
@@ -129,13 +135,13 @@ function checkDisposition(entry, base, problems, label) {
   }
 }
 
-function checkDesk(store, problems, label) {
-  const missing = DESK_FILES.filter((f) => !existsSync(join(store, f)));
-  if (missing.length) return problems.error(label, `desk store is missing ${missing.join(", ")}`);
-  const sources = new Set(checkCsv(join(store, "sources.csv"), CSV_COLUMNS.sources, problems, `${label}/sources.csv`).map((s) => s.id));
+function checkDesk(store, problems, label, files) {
+  const missing = files.filter((f) => !existsSync(join(store, f)));
+  if (missing.length) return problems.error(label || "provenance.json", `desk store is missing ${missing.join(", ")}`);
+  const sources = new Set(checkCsv(join(store, "sources.csv"), CSV_COLUMNS.sources, problems, under(label, "sources.csv")).map((s) => s.id));
   const runs = existsSync(join(store, "runs")) ? new Set(readdirSync(join(store, "runs"))) : new Set();
-  for (const claim of checkCsv(join(store, "claims.csv"), CSV_COLUMNS.claims, problems, `${label}/claims.csv`)) {
-    const where = `${label}/claims.csv:${claim.line}`;
+  for (const claim of checkCsv(join(store, "claims.csv"), CSV_COLUMNS.claims, problems, under(label, "claims.csv"))) {
+    const where = `${under(label, "claims.csv")}:${claim.line}`;
     if (!LABELS.includes(claim.label)) problems.error(where, `label must be one of ${LABELS.join(", ")}`);
     const ids = claim.sources.split(";").map((s) => s.trim()).filter(Boolean);
     if (!ids.length) problems.error(where, "a claim needs at least one source id");
@@ -149,10 +155,10 @@ function checkDesk(store, problems, label) {
 function checkMeasurements(store, problems, label) {
   const runsDir = join(store, "runs");
   const runs = existsSync(runsDir) ? readdirSync(runsDir).filter((n) => statSync(join(runsDir, n)).isDirectory()) : [];
-  if (!runs.length) return problems.error(label, "measurement store has no run folder in runs/");
+  if (!runs.length) return problems.error(label || "provenance.json", "measurement store has no run folder in runs/");
   const machines = new Set();
   for (const run of runs) {
-    const where = `${label}/runs/${run}`;
+    const where = under(label, `runs/${run}`);
     if (!existsSync(join(runsDir, run, "manifest.json"))) { problems.error(where, "manifest.json is missing (write it before the data)"); continue; }
     const manifest = readJsonFile(join(runsDir, run, "manifest.json"), problems, `${where}/manifest.json`);
     const missing = manifest ? MANIFEST_FIELDS.filter((f) => manifest[f] === undefined || manifest[f] === "") : [];
@@ -168,18 +174,19 @@ function checkMeasurements(store, problems, label) {
     }
   }
   for (const machine of machines) {
-    if (!existsSync(join(store, "summaries", `${machine}.md`))) problems.warn(label, `no summary for machine ${machine} (summaries/${machine}.md)`);
+    if (!existsSync(join(store, "summaries", `${machine}.md`))) problems.warn(label || "provenance.json", `no summary for machine ${machine} (summaries/${machine}.md)`);
   }
 }
 
-function checkProvenance(dir, topic, row, problems) {
-  const label = `${topic}/provenance.json`;
-  const store = join(dir, topic);
+// One dossier's provenance.json and stores. topic is "" for a run folder, which has no index row and names its own report.
+function checkProvenance(store, topic, row, problems) {
+  const label = under(topic, "provenance.json");
   if (!existsSync(join(store, "provenance.json"))) return problems.error(label, "missing: every dossier needs one");
   const record = readJsonFile(join(store, "provenance.json"), problems, label);
   if (!record) return;
   if (record.schema !== SCHEMA) problems.error(label, `schema must be "${SCHEMA}"`);
-  if (record.dossier !== `${topic}.md`) problems.error(label, `dossier must be "${topic}.md"`);
+  if (topic && record.dossier !== `${topic}.md`) problems.error(label, `dossier must be "${topic}.md"`);
+  if (!topic) checkRunReport(store, record.dossier, problems);
   if (!Array.isArray(record.stores)) problems.error(label, 'stores must be a list: [], ["desk"], ["measurements"] or both');
   const roles = Array.isArray(record.roles) ? record.roles : [];
   if (!roles.length) return problems.error(label, "roles must list at least the author");
@@ -193,9 +200,14 @@ function checkProvenance(dir, topic, row, problems) {
     checkDisposition(entry, store, problems, label);
     if (author && entry.model !== "unknown" && entry.model === author.model) problems.warn(label, "the fact-check ran on the author's model; use another model when you have one");
   }
-  if ((record.stores ?? []).includes("desk")) checkDesk(store, problems, topic);
+  if ((record.stores ?? []).includes("desk")) checkDesk(store, problems, topic, topic ? DESK_FILES : RUN_DESK_FILES);
   if ((record.stores ?? []).includes("measurements")) checkMeasurements(store, problems, topic);
   if (author && row) checkAgainstIndex(author, row, problems);
+}
+
+function checkRunReport(store, dossier, problems) {
+  if (typeof dossier !== "string" || !/^[^/\\]+\.md$/.test(dossier)) return problems.error("provenance.json", 'dossier must name the report in this folder, like "REPORT.md"');
+  if (!existsSync(join(store, dossier))) problems.error(dossier, "not found: provenance.json names it as the report");
 }
 
 function checkAgainstIndex(author, row, problems) {
@@ -238,8 +250,9 @@ export function checkResearch(dir, { today = new Date().toISOString().slice(0, 1
     warn: (where, msg) => result.warnings.push(`${where}: ${msg}`),
   };
   const indexPath = join(dir, "README.md");
-  if (!existsSync(indexPath)) { problems.error("README.md", "missing: the index lists every dossier"); return result; }
-  const index = parseIndex(readFileSync(indexPath, "utf8"));
+  const index = existsSync(indexPath) ? parseIndex(readFileSync(indexPath, "utf8")) : null;
+  if (!index && existsSync(join(dir, "provenance.json"))) return checkRunFolder(dir, base, problems, result);
+  if (!existsSync(indexPath)) { problems.error("README.md", "missing: the index lists every dossier (a run folder has provenance.json instead)"); return result; }
   if (!index) { problems.error("README.md", `no index table (columns: ${INDEX_COLUMNS.join(" | ")})`); return result; }
   const missingCols = INDEX_COLUMNS.filter((c) => !index.header.includes(c));
   if (missingCols.length) { problems.error("README.md", `the index table is missing columns: ${missingCols.join(", ")}`); return result; }
@@ -252,8 +265,16 @@ export function checkResearch(dir, { today = new Date().toISOString().slice(0, 1
   }
   const files = readdirSync(dir).filter((n) => n.endsWith(".md") && n !== "README.md" && statSync(join(dir, n)).isFile());
   for (const file of files) if (!listed.has(file.slice(0, -3))) problems.error(file, "not in the index (README.md)");
-  for (const [topic, row] of listed) if (existsSync(join(dir, `${topic}.md`))) checkProvenance(dir, topic, row, problems);
+  for (const [topic, row] of listed) if (existsSync(join(dir, `${topic}.md`))) checkProvenance(join(dir, topic), topic, row, problems);
   result.dossiers = listed.size;
+  if (base) checkAppendOnly(dir, base, problems);
+  return result;
+}
+
+// A single captured run (research-dispatch's capture, a library's cto-* folder): one report, no index to list it.
+function checkRunFolder(dir, base, problems, result) {
+  checkProvenance(dir, "", undefined, problems);
+  result.dossiers = 1;
   if (base) checkAppendOnly(dir, base, problems);
   return result;
 }

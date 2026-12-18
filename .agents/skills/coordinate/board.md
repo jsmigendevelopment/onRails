@@ -125,6 +125,23 @@ For a detached start, probe immediately and again at the row's `alive_by` about 
 
 Require its alive proof before reporting a start and its proof before reporting completion. Close a proved row with `node .agents/skills/coordinate/scripts/ledger.mjs close <id> --project <project>` and the same three `--github` arguments as Render's ledger check.
 
+### Operation keys
+
+A worker you can't see may still have started (#2321): a session queue can say "pending" and launch the job later, another coordinator's children don't show in your list, and a lost reply looks like no launch. So every launch gets one key, written before the launch call:
+
+```bash
+node .agents/skills/coordinate/scripts/launch-op.mjs open --project <project> --issue <n> --head <full head SHA> --generation <ledger generation> --role builder|reviewer|fixer --row <ledger ID> --dest <where it runs> --account <whose account>
+```
+
+- It prints `op-<issue>-<head>-g<generation>-<role>`. Put the key on the launch where the destination shows it: the cloud session's tag, the worktree's folder name, the brief's first line. Exit 1: that key, or another key for the same issue and role, is already open. Launch nothing; look it up.
+- After the call, record the answer: `launch-op.mjs note <key> --outcome sent|refused --why "<one line>"`. Only a definite refusal is `refused`. A timeout or a lost reply is not an answer: record nothing.
+- **An open key with no visible worker** (after compaction or a restart, or a key another coordinator opened): read the destination back yourself, then `launch-op.mjs lookup <key> --readback <file> --ledger <file> [--head <current head>]`. `--ledger` is `ledger.mjs list --json` saved to a file. The readback file is `{dest, account, scope, complete, status, at, items: [{key}]}`: every session or worktree carrying the key, from the account that launched it, `scope: "all"` only for a listing of the whole destination (not just your own children), `complete: true` only when every page was read, and `status` `ok`, `pending`, `timeout` or `error`.
+- It prints one decision. Only exit 0 allows a launch, once:
+  - `relaunch`: a definite not-started (a recorded refusal, or a full, settled readback from the right account and place with no match). Take the ledger's retry path for the next generation, and open a new key for it.
+  - `running`: the destination shows the key. Watch it; launch nothing.
+  - `hold`: the answer was pending, timed out, partial, from another account, only your own children, or read within 10 minutes of the launch. Launch nothing; look again next sweep.
+  - `superseded` or `done`: the head moved, a later generation exists, or the ledger row is closed. The key is closed; a new head gets its own key.
+
 ## The Google Sheet
 
 When the profile sets `[board] sheet` and you have the Google Sheets connector, the board is also a sheet: one tab per project, plus an "All projects" tab. **This step is untested.** Check the first write by eye.
