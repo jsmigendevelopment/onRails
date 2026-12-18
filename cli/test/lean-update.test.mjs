@@ -155,3 +155,56 @@ test("AC-12181915-2: WHEN the agent handles an update without a matching changel
     assert.ok(bytes < BEFORE_2737, `${root}/SKILL.md is ${bytes} B, smaller than ${BEFORE_2737} B before #2737`);
   }
 });
+
+// #2624: the "On Full, as a pull request" steps (branch, update, checks, handoff) sit behind their own References row,
+// loaded only by the builder applying an update on Full, while the entry keeps the section's short trigger and duties.
+const FULL_PR = "references/full-pr.md";
+/** The entry file's UTF-8 bytes before #2624, in both mirrors. */
+const BEFORE_2624 = 6672;
+// The two ways update runs here: a person's interactive update, and the builder applying one on Full as a pull request.
+const RUNS = [
+  { name: "an interactive update", when: "interactive", loads: [] },
+  { name: "applying an update on Full", when: "applying an update on full", loads: [FULL_PR] },
+];
+
+test("AC-2624-1: WHEN the installed update entry is inspected for an interactive update and for applying an update on Full THEN only the latter path loads the full On Full, as a pull request instructions from a working reference", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of [".agents/skills/update", ".claude/skills/update"]) {
+    const entry = readFileSync(`${dir}/${root}/SKILL.md`, "utf8");
+    // Every reference the entry names resolves to an installed file: no stale link.
+    for (const [, file] of entry.matchAll(/`(references\/[^`]+\.md)`/g)) assert.ok(exists(dir, `${root}/${file}`), `${root} links ${file}, which is installed`);
+    for (const run of RUNS) {
+      const fits = rows(entry).filter((row) => row.when.includes(run.when)).map((row) => row.file);
+      assert.deepEqual(fits, run.loads, `${root}: ${run.name} loads ${run.loads.join(", ") || "no reference"}`);
+    }
+
+    // The entry keeps the section's trigger, who starts it and the major-release duty, at the point it is needed.
+    const section = entry.slice(entry.indexOf("## On Full, as a pull request"), entry.indexOf("## Knowing a newer one is out"));
+    assert.match(section, /`coordinate` and `\/back` start this when `plan` says `pr`/);
+    assert.match(section, /One builder does it: load `references\/full-pr\.md`/);
+    assert.match(section, /A major release is never opened this way: it stays a suggestion and an FYI\./);
+    assert.match(entry, /Never bump a version, tag or publish\./);
+
+    // The reference holds the branch, update, checks and handoff sequence, in order; the entry keeps no second copy.
+    const ref = readFileSync(`${dir}/${root}/${FULL_PR}`, "utf8");
+    const steps = [
+      /^1\. Branch from a fresh `origin\/main`: `feat\/<n>-update-onrails`/m,
+      /^2\. Run the update for this project only, from a new temp folder outside it: `\(cd "\$\(mktemp -d \/tmp\/onrails-update\.XXXXXX\)" && npx --yes onrails@latest update "<project root>"\)`\. Leave out `--all`/m,
+      /^3\. Run the project's checks, commit what changed, and open the pull request with `Closes #<n>`/m,
+      /^4\. Kept files \(`\.onrails-new`\)\? Merge them by hand in the same pull request/m,
+    ];
+    let at = -1;
+    for (const step of steps) {
+      const i = ref.search(step);
+      assert.ok(i > at, `${root}/${FULL_PR} keeps ${step} in order`);
+      at = i;
+    }
+    assert.match(ref, /Never cut a release: no version bump, tag or publish\./);
+    assert.doesNotMatch(entry, /feat\/<n>-update-onrails|Closes #<n>|Leave out `--all`/, `${root} keeps no inline copy of the steps`);
+
+    const bytes = Buffer.byteLength(entry, "utf8");
+    assert.ok(bytes < BEFORE_2624, `${root}/SKILL.md is ${bytes} B, smaller than ${BEFORE_2624} B before #2624`);
+  }
+});
