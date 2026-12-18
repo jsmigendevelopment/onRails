@@ -78,6 +78,49 @@ const ssrNeedsReason = {
   },
 }
 
+/**
+ * Worker bindings from `cloudflare:workers` are read inside a handler or `createServerOnlyFn`,
+ * never at module scope (the stack skill's Gotcha 2): module code runs once per isolate, before
+ * any request, and the client bundle evaluates it too. The import itself is fine.
+ */
+const workerEnvInHandler = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Forbid reading cloudflare:workers env at module scope' },
+    schema: [],
+    messages: {
+      moduleScope:
+        'A binding read at module scope. Read `env` inside a handler or createServerOnlyFn (stack skill, Gotcha 2).',
+    },
+  },
+  create(context) {
+    const reportModuleScopeReads = (variable) => {
+      for (const ref of variable.references) {
+        if (ref.from.variableScope.type === 'module' || ref.from.variableScope.type === 'global')
+          context.report({ node: ref.identifier, messageId: 'moduleScope' })
+      }
+    }
+    return {
+      'ImportDeclaration[source.value="cloudflare:workers"] > ImportSpecifier[imported.name="env"]'(node) {
+        context.sourceCode.getDeclaredVariables(node).forEach(reportModuleScopeReads)
+      },
+      // `import * as workers from 'cloudflare:workers'` reaches env as `workers.env`.
+      'ImportDeclaration[source.value="cloudflare:workers"] > ImportNamespaceSpecifier'(node) {
+        context.sourceCode.getDeclaredVariables(node).forEach((variable) =>
+          reportModuleScopeReads({
+            references: variable.references.filter(
+              (ref) =>
+                ref.identifier.parent.type === 'MemberExpression' &&
+                ref.identifier.parent.object === ref.identifier &&
+                ref.identifier.parent.property.name === 'env',
+            ),
+          }),
+        )
+      },
+    }
+  },
+}
+
 /** A `.prepare(...)` call, whose result is a D1 prepared statement. */
 const isPrepare = (node) =>
   node?.type === 'CallExpression' &&
@@ -147,6 +190,35 @@ const queryClientPerRequest = {
       'NewExpression[callee.name="QueryClient"]'(node) {
         const inFunction = context.sourceCode.getAncestors(node).some((a) => FUNCTION.test(a.type))
         if (!inFunction) context.report({ node, messageId: 'shared' })
+      },
+    }
+  },
+}
+
+const RETIRED_LOADS = new Set(['ensureQueryData', 'prefetchQuery'])
+
+/**
+ * The stack skill's Gotcha 11: TanStack Query 5.108 deprecates `ensureQueryData` and
+ * `prefetchQuery`. A loader starts its read with `queryClient.query()` or `queryClient.infiniteQuery()`.
+ */
+const retiredQueryLoads = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Refuse the deprecated ensureQueryData and prefetchQuery on the query client' },
+    schema: [],
+    messages: {
+      retired:
+        '`queryClient.{{ name }}()` is deprecated in TanStack Query 5.108. Use `queryClient.query()` or `queryClient.infiniteQuery()` (stack skill, gotcha 11).',
+    },
+  },
+  create(context) {
+    const isClient = (node) =>
+      (node.type === 'Identifier' && node.name === 'queryClient') ||
+      (node.type === 'MemberExpression' && !node.computed && node.property.name === 'queryClient')
+    return {
+      'CallExpression > MemberExpression.callee[computed=false]'(node) {
+        if (RETIRED_LOADS.has(node.property.name) && isClient(node.object))
+          context.report({ node: node.property, messageId: 'retired', data: { name: node.property.name } })
       },
     }
   },
@@ -272,8 +344,10 @@ export default {
     'exception-needs-issue': exceptionNeedsIssue,
     'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
+    'worker-env-in-handler': workerEnvInHandler,
     'd1-bind-no-undefined': d1BindNoUndefined,
     'query-client-per-request': queryClientPerRequest,
+    'retired-query-loads': retiredQueryLoads,
     'router-pending-defaults': routerPendingDefaults,
     'no-retry-on-mount': noRetryOnMount,
   },

@@ -7,7 +7,8 @@
 //     "repositories": [ { "name": "<repo>", "observed": { "start": "...", "end": "..." },
 //                         "records": [ { "kind": "merged", "number": 12, "at": "..." },
 //                                      { "kind": "fix-round", "number": 12, "round": "<id>", "status": "completed", "at": "..." } ] } ] }
-// A window is [start, end): a merge exactly at the end belongs to the next window. A pull request is counted once per
+// A window is [start, end): a merge exactly at the end belongs to the next window. "after" must start at or after
+// "before" ends (#2640): overlapping or reversed windows are refused, so no merge counts on both sides. A pull request is counted once per
 // repository and number, at its earliest merge. Its fix rounds are its distinct completed rounds, wherever they ran.
 // Records marked "replayed": true and launch refusals ("refused": true, or status "refused") count for nothing.
 // A repository whose observed span doesn't cover a window is reported as missing coverage, by count only.
@@ -109,9 +110,17 @@ function refuseRepeatedNames(rows) {
   });
 }
 
+/** #2640: overlapping windows would count a merge in the overlap on both sides of the change, so "after" starts at or after "before" ends. */
+function refuseOverlap(windows) {
+  if (windows.after.start < windows.before.end) {
+    throw new InputError("windows.after.start: must be at or after windows.before.end; the windows overlap or are out of order");
+  }
+}
+
 /** The validated windows and per-repository counters for a parsed input object. Throws InputError on bad input. */
 export function parseInput(input) {
   const windows = Object.fromEntries(NAMES.map((n) => [n, windowOf(input, n)]));
+  refuseOverlap(windows);
   if (!Array.isArray(input.repositories)) throw new InputError("repositories: expected an array");
   refuseRepeatedNames(input.repositories);
   return { windows, repos: input.repositories.map(repository) };
