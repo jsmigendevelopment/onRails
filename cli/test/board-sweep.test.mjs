@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { gh, repo, run, SETUP, UNIX } from "./secrets-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../.agents/skills/${p}`, import.meta.url)), "utf8");
 const between = (text, start, end) => {
@@ -12,7 +13,7 @@ const between = (text, start, end) => {
   assert.ok(from >= 0, `found ${start}`);
   return text.slice(from, text.indexOf(end, from + start.length));
 };
-const STEP_10 = between(read("coordinate/SKILL.md"), "10. **End of sweep:**", "## End of a pass");
+const STEP_10 = between(coordinateText(), "10. **End of sweep:**", "## End of a pass");
 const BACK_3 = between(read("back/SKILL.md"), "3. **Check GitHub**", "\n4. ");
 const SWEEP = between(read("ask/references/handoffs.md"), "## The orphan sweep", "\n## ");
 

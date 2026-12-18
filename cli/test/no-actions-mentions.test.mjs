@@ -7,6 +7,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { OPT_IN, badMentions, sentences } from "./actions-scan.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const read = (path) => readFileSync(join(REPO, path), "utf8");
@@ -150,7 +151,7 @@ test("#227: a negation that governs merging doesn't pass the CI it waits on", ()
 });
 
 test("#227: coordinate's check for an old required check says once that nothing posts it", () => {
-  const line = read(".agents/skills/coordinate/SKILL.md").split("\n").find((l) => l.includes("Does main's rule still require a check")) ?? "";
+  const line = coordinateText().split("\n").find((l) => l.includes("Does main's rule still require a check")) ?? "";
   assert.equal(line.match(/\b(?:nothing|no workflow) posts\b/g)?.length, 1, line);
 });
 
@@ -185,7 +186,7 @@ test("#141: the skills say what the local gate runs today, and the GitHub provid
   assert.match(read(".agents/skills/dependencies/SKILL.md"), /which the local gate, `coordinate` step 6\.1, runs\)/);
   assert.match(read(".agents/docs/web-performance/README.md"), /which the local gate runs\)/);
   // Coordinate's deploy check names the command, not "secrets' step 5", which has two.
-  assert.match(read(".agents/skills/coordinate/SKILL.md"), /`pnpm connect --dry-run` \(or `node \.agents\/skills\/secrets\/scripts\/push-secrets\.mjs --dry-run` without the pack's script\) finds no empty name for test/);
+  assert.match(coordinateText(), /`pnpm connect --dry-run` \(or `node \.agents\/skills\/secrets\/scripts\/push-secrets\.mjs --dry-run` without the pack's script\) finds no empty name for test/);
 });
 
 test("#141: the stub packs' check and release lines match their by-hand text, and their untested claims carry [I]", () => {
@@ -211,7 +212,7 @@ test("#141: the person starts each release of a desktop app or game, and an agen
 const skills = () => readdirSync(join(REPO, ".agents/skills")).map((s) => `.agents/skills/${s}/SKILL.md`).filter((p) => existsSync(join(REPO, p)));
 
 test("#141: no skill checks `gh secret list` without a ci = \"actions\" condition in the same sentence", () => {
-  const coordinate = read(".agents/skills/coordinate/SKILL.md");
+  const coordinate = coordinateText();
   assert.match(coordinate, /Can the next merge reach the test site\?/);
   const found = skills().flatMap((path) => read(path).split("\n").flatMap(sentences)
     .filter((s) => s.includes("gh secret list") && !OPT_IN.test(s)).map((s) => `${path}: ${s.trim()}`));
@@ -221,7 +222,7 @@ test("#141: no skill checks `gh secret list` without a ci = \"actions\" conditio
 });
 
 test("#141: after a merge, coordinate deploys main to test from the session with the pack's deploy script", () => {
-  const step8 = read(".agents/skills/coordinate/SKILL.md").match(/^8\. .*$/m)?.[0] ?? "";
+  const step8 = coordinateText().match(/^8\. .*$/m)?.[0] ?? "";
   assert.match(step8, /deploy main to test\*\* from the session, never from a workflow/);
   assert.match(step8, /`pnpm deploy:test` on the web pack/);
   assert.doesNotMatch(step8, /main deploys to test\./);

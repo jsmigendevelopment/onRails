@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const path = (p) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
 const read = (p) => readFileSync(path(p), "utf8");
@@ -14,7 +15,7 @@ const SIZE_REFERENCE = ".agents/skills/coordinate/references/size-send-back.md";
 
 /** The step 6.1.1 bullet of coordinate's SKILL.md. */
 const sizeFirst = () => {
-  const lines = read(COORDINATE).split("\n").filter((l) => l.includes("**Size first**"));
+  const lines = coordinateText(COORDINATE).split("\n").filter((l) => l.includes("**Size first**"));
   assert.equal(lines.length, 1, "one **Size first** bullet");
   return lines[0];
 };

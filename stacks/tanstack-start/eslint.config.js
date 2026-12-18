@@ -244,6 +244,12 @@ export default tseslint.config(
     rules: { 'local/d1-bind-limit': 'error' },
   },
   {
+    // D1 has no interactive transactions: one statement or db.batch() (the stack skill's Gotcha 1).
+    // Only the D1 adapters: the memory fake and other databases are left alone.
+    files: ['src/modules/*/server/*.repository.drizzle.ts'],
+    rules: { 'local/d1-no-transaction': 'error' },
+  },
+  {
     // One QueryClient per request on the server (the stack skill's Gotcha 10), and the skeleton's
     // 300 ms delay and 500 ms minimum (the stack skill's Loading rule), and no refetch of a
     // server-rendered error on hydration (Gotcha 18), the router and QueryClient handed to the
@@ -256,6 +262,11 @@ export default tseslint.config(
       'local/no-retry-on-mount': 'error',
       'local/zod-jitless': 'error',
     },
+  },
+  {
+    // A server-rendered AppError keeps its code on hydration (the stack skill's Gotcha 18).
+    files: ['src/start.ts'],
+    rules: { 'local/start-error-adapter': 'error' },
   },
   {
     // Vite 8's native config loader needs explicit extensions on local imports (the stack skill's Gotcha 25).

@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { spawnSync } from "./child.mjs";
 import { copyGitHubTrust, fakeGh, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { JOB, ME, ME_ID, OLD, REPO, REVIEW, SCRIPTS, branch, git, json, pathOf, pullOf, put, setup } from "./insights-land-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const { toLine } = await import(join(REPO, SCRIPTS, "insights-record.mjs"));
 
@@ -354,7 +355,7 @@ test("AC-1962-4: WHEN a code PR runs through merge.mjs THEN the existing merge a
 });
 
 test("AC-1962-5: WHEN coordinate/SKILL.md step 10 is read THEN its records route names merge.mjs and no longer --match-head-commit", () => {
-  const text = readFileSync(join(REPO, ".agents/skills/coordinate/SKILL.md"), "utf8");
+  const text = coordinateText();
   const line = text.split("\n").find((l) => l.startsWith("    - **land the records**"));
   assert.ok(line, "step 10's land line is there");
   assert.ok(line.includes("`node .agents/skills/coordinate/scripts/merge.mjs <records pr> --repo <owner>/<repo> --sha <sha>`"), line);

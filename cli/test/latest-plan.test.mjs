@@ -10,6 +10,7 @@ import { openUpdateIssue, openUpdatePr, plan, settings } from "../../scripts/lat
 import { execFileSync, spawnSync } from "./child.mjs";
 import { nodeOnly, put, safeEnv, tmp } from "./helpers.mjs";
 import { SCRIPT, project, registry, run } from "./latest-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const FULL = "- **Level:** full\n";
@@ -136,8 +137,8 @@ test("AC-698-4: WHEN the list of open pull requests can't be read THEN the plan 
 // #2684: /back keeps the update routing in references/update.md, which its entry loads when a newer release shows.
 // #2624: update keeps its "On Full, as a pull request" steps in references/full-pr.md, loaded from that section's trigger.
 const EXTRA = { back: ["references/update.md"], update: ["references/full-pr.md"] };
-const skill = (name) => ["SKILL.md", ...(EXTRA[name] ?? [])]
-  .map((file) => readFileSync(join(REPO, `.agents/skills/${name}/${file}`), "utf8")).join("\n");
+const skill = (name) => (name === "coordinate" ? coordinateText() : ["SKILL.md", ...(EXTRA[name] ?? [])]
+  .map((file) => readFileSync(join(REPO, `.agents/skills/${name}/${file}`), "utf8")).join("\n"));
 
 test("AC-698-1: /back and the loop run the plan with the open pull requests, file one issue, and name the branch", () => {
   for (const name of ["back", "coordinate"]) {

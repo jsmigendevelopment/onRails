@@ -2,6 +2,7 @@
 // Each is small; its test is a deliberate violation in a scratch copy (see the stack skill).
 
 import { paramsNeedParse } from './eslint-rules.params-parse.js'
+import { startErrorAdapter } from './eslint-rules.start-adapters.js'
 import { startNoAutoCodeSplitting } from './eslint-rules.start-config.js'
 import { viewReads } from './eslint-rules.view-reads.js'
 import { zodJitless } from './eslint-rules.zod-jitless.js'
@@ -200,6 +201,29 @@ const d1BindNoUndefined = {
         if (!isStatement(node.callee.object, context.sourceCode.getScope(node))) return
         for (const arg of node.arguments)
           if (isUndefined(arg)) context.report({ node: arg, messageId: 'undefined' })
+      },
+    }
+  },
+}
+
+/**
+ * The stack skill's Gotcha 1: D1 has no interactive transactions, so `db.transaction()` fails on
+ * `BEGIN`. A repository runs one statement or `db.batch([...])`, with the condition in SQL.
+ */
+const d1NoTransaction = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Disallow interactive transactions in a D1 repository' },
+    schema: [],
+    messages: {
+      interactive:
+        'D1 has no interactive transactions: `.transaction()` fails on BEGIN. Use one statement or `db.batch([...])`, and put the condition in SQL (stack skill, Gotcha 1).',
+    },
+  },
+  create(context) {
+    return {
+      'CallExpression > MemberExpression.callee[computed=false][property.name="transaction"]'(node) {
+        context.report({ node: node.property, messageId: 'interactive' })
       },
     }
   },
@@ -546,6 +570,7 @@ export default {
     'api-route-any': apiRouteAny,
     'worker-env-in-handler': workerEnvInHandler,
     'd1-bind-no-undefined': d1BindNoUndefined,
+    'd1-no-transaction': d1NoTransaction,
     'query-client-per-request': queryClientPerRequest,
     'query-options-only': queryOptionsOnly,
     'd1-bind-limit': d1BindLimit,
@@ -557,5 +582,6 @@ export default {
     'zod-jitless': zodJitless,
     'params-need-parse': paramsNeedParse,
     'start-no-auto-code-splitting': startNoAutoCodeSplitting,
+    'start-error-adapter': startErrorAdapter,
   },
 }

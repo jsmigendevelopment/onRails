@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const skill = (name) => readFileSync(new URL(`../../.agents/skills/${name}/SKILL.md`, import.meta.url), "utf8");
 const script = fileURLToPath(new URL("../../.agents/skills/issues/scripts/check-issue-readiness.mjs", import.meta.url));
@@ -15,7 +16,7 @@ const checks = "## Acceptance checks\n\n- [ ] `auto` AC-995-1: WHEN a visitor op
 const scope = `${keeps}\n## Out of scope\n\n- Editing items.\n`;
 
 test("AC-995-1: WHEN the coordinator assigns an incomplete issue THEN it writes the missing checks and fence before starting a builder", () => {
-  const steps = skill("coordinate").split(/^\d+\. \*\*/m);
+  const steps = coordinateText().split(/^\d+\. \*\*/m);
   const claim = steps.find((step) => step.startsWith("Claim it.")) ?? "";
   const start = steps.find((step) => step.startsWith("Start one fresh builder per issue")) ?? "";
 
@@ -27,7 +28,8 @@ test("AC-995-1: WHEN the coordinator assigns an incomplete issue THEN it writes 
 });
 
 test("AC-995-1: WHEN the Full update plan returns pr THEN readiness and a claim precede the update builder", () => {
-  const loop = skill("coordinate").split("\n## The loop\n")[1] ?? "";
+  const text = coordinateText();
+  const loop = text.slice(text.indexOf("1. **Check presence and the automation level.**"));
   const step = loop.split(/^2\. \*\*/m)[0];
   const action = step.match(/`pr`:([\s\S]*?)`wait`:/)?.[1] ?? "";
 
@@ -36,7 +38,7 @@ test("AC-995-1: WHEN the Full update plan returns pr THEN readiness and a claim 
 });
 
 test("AC-995-2: WHEN a reviewer judges a PR THEN it uses the checks recorded at build start", () => {
-  const claim = skill("coordinate").split(/^\d+\. \*\*/m).find((step) => step.startsWith("Claim it.")) ?? "";
+  const claim = coordinateText().split(/^\d+\. \*\*/m).find((step) => step.startsWith("Claim it.")) ?? "";
   const check = skill("pr-review").split(/^\d+\. \*\*/m).find((step) => step.startsWith("The fence:")) ?? "";
 
   assert.match(claim, /Copy the acceptance checks verbatim[\s\S]*into the claim before the builder starts/);
@@ -47,7 +49,7 @@ test("AC-995-2: WHEN a reviewer judges a PR THEN it uses the checks recorded at 
 });
 
 test("AC-995-2: WHEN an issue body or claim changes after build start THEN review flags the edit and uses the original revision", () => {
-  const claim = skill("coordinate").split(/^\d+\. \*\*/m).find((step) => step.startsWith("Claim it.")) ?? "";
+  const claim = coordinateText().split(/^\d+\. \*\*/m).find((step) => step.startsWith("Claim it.")) ?? "";
   const check = skill("pr-review").split(/^\d+\. \*\*/m).find((step) => step.startsWith("The fence:")) ?? "";
 
   assert.match(claim, /SHA-256 of the exact trusted issue body that passed readiness/);
@@ -167,7 +169,7 @@ test("AC-995-3: WHEN a comment hides a continuation line or a code span has uneq
 });
 
 test("AC-995-2: WHEN a local claim changes the issue status THEN the coordinator and reviewer hash the body without Status and Comments", () => {
-  const claim = skill("coordinate").split(/^\d+\. \*\*/m).find((step) => step.startsWith("Claim it.")) ?? "";
+  const claim = coordinateText().split(/^\d+\. \*\*/m).find((step) => step.startsWith("Claim it.")) ?? "";
   const check = skill("pr-review").split(/^\d+\. \*\*/m).find((step) => step.startsWith("The fence:")) ?? "";
   assert.match(claim, /local file, hash the body with its `Status:` line and its `## Comments` section removed and trailing whitespace trimmed, because claiming edits both and can add a Comments section/);
   assert.match(check, /Hash the file body the way the coordinator did, without its `Status:` line and `## Comments` section and with trailing whitespace trimmed/);

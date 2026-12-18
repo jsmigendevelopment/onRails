@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const skill = (name) => readFileSync(new URL(`../../.agents/skills/${name}/SKILL.md`, import.meta.url), "utf8");
 
@@ -18,7 +19,7 @@ test("AC-993-1: WHEN a risky review finds an out-of-scope way in with no regress
 });
 
 test("AC-993-1: WHEN filing a risky follow-up fails THEN the coordinator holds the merge", () => {
-  const steps = skill("coordinate").split(/^\d+\. \*\*/m);
+  const steps = coordinateText().split(/^\d+\. \*\*/m);
   const review = steps.find((step) => step.startsWith("Check each pull request")) ?? "";
   const merge = steps.find((step) => step.startsWith("Merge through one queue")) ?? "";
 
@@ -30,7 +31,7 @@ test("AC-993-1: WHEN filing a risky follow-up fails THEN the coordinator holds t
 
 test("AC-993-2: WHEN a risky issue lacks a threat list THEN build stops and the coordinator writes it before work starts", () => {
   const build = skill("build");
-  const coordinate = skill("coordinate");
+  const coordinate = coordinateText();
   assert.match(build, /Missing or incomplete\? Stop before branching, testing or editing/);
   assert.match(build, /Send it back to the coordinator/);
   assert.match(build, /Start work only after the coordinator writes the list on the issue/);
@@ -48,7 +49,7 @@ test("AC-993-3: WHEN a risky builder opens a PR THEN its body lists the self-att
 test("AC-993-4: WHEN a risky finding is a regression or bypasses the issue's own claim THEN it blocks", () => {
   const code = skill("pr-review");
   const security = skill("pr-security");
-  const coordinate = skill("coordinate");
+  const coordinate = coordinateText();
   assert.match(code, /Only four findings block a risky-lane merge outside the mandatory stops/);
   assert.match(code, /a regression against current main for any input/);
   assert.match(code, /a bypass of a claim in either the issue's title or its threat list/);

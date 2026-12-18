@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { safeEnv } from "./helpers.mjs";
 import { HOT_SPOTS } from "../../.agents/skills/coordinate/scripts/overlap.mjs";
 import { measure } from "../../.agents/skills/coordinate/scripts/pr-size.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const path = (p) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
 const read = (p) => readFileSync(path(p), "utf8");
@@ -19,7 +20,7 @@ test("AC-1349-8: build step 12 names evidence.mjs run, and coordinate 6.1 names 
   assert.match(step12, /evidence\.mjs run --issue <n>/);
   assert.match(step12, /`Checks:`/);
   assert.match(step12, /Commit the records last/);
-  const coordinate = read(".agents/skills/coordinate/SKILL.md");
+  const coordinate = coordinateText();
   assert.match(coordinate, /evidence\.mjs verify <n> --repo <owner>\/<repo> --sha <sha>/);
   assert.match(coordinate, /Exit 0: go on\. Exit 1: post `Checks: fail @ <sha>`/);
   assert.match(coordinate, /Exit 2 \(a usage or API error\)/);
@@ -28,7 +29,7 @@ test("AC-1349-8: build step 12 names evidence.mjs run, and coordinate 6.1 names 
 });
 
 test("AC-1349-8: the synced copies carry the same text", () => {
-  for (const copy of [".claude/skills/build/SKILL.md", ".claude/skills/coordinate/SKILL.md"]) {
+  for (const copy of [".claude/skills/build/SKILL.md", ".claude/skills/coordinate/references/checks.md"]) {
     assert.match(read(copy), /evidence\.mjs (run|verify)/, copy);
   }
 });

@@ -161,7 +161,7 @@ const PACKET_DETAILS = [
 /** The loop's step 2, from "2. **Pick work.**" up to step 3. */
 function pickWork(entry) {
   const loop = entry.split("\n## The loop\n")[1] ?? "";
-  return loop.split(/^2\. \*\*Pick work\.\*\*/m)[1]?.split(/^3\. /m)[0] ?? "";
+  return loop.split(/^2\. \*\*Pick work\.?\*\*/m)[1]?.split(/^3\. /m)[0] ?? "";
 }
 
 /** The References table: path → its "Load when" text. */

@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { runTests } from "../../.agents/skills/coordinate/scripts/gate-tests.mjs";
 import { tmp } from "./helpers.mjs";
 import { LINUX, fail, fixture, run as runGate } from "./kit-gate-fixture.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -208,7 +209,7 @@ test("cli timing", () => {
 });
 
 test("AC-1727-9: WHEN coordinate step 6.1.3 is read THEN its kit gate line clears a timing file that passes alone, and a failure otherwise stays a failure", () => {
-  const skill = readFileSync(join(REPO, ".agents/skills/coordinate/SKILL.md"), "utf8");
+  const skill = coordinateText();
   const kitGate = skill.split("\n").find((line) => line.includes("**On a kit gate machine approved for unfenced checks,**"));
   assert.ok(kitGate, "step 6.1.3 names the kit gate machine");
   const text = "With up to 5 new failures, the gate runs each failing file again alone and logs `passed alone` or `failed alone`. " +
