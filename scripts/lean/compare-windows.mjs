@@ -11,6 +11,7 @@
 // repository and number, at its earliest merge. Its fix rounds are its distinct completed rounds, wherever they ran.
 // Records marked "replayed": true and launch refusals ("refused": true, or status "refused") count for nothing.
 // A repository whose observed span doesn't cover a window is reported as missing coverage, by count only.
+// A repository name supplied twice is refused (#2540): its merges and fix rounds would otherwise count twice.
 // Output holds counts and rates only: no names, titles, paths or identities. Exit 2: bad arguments or input.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -93,10 +94,21 @@ function measure(repos, w) {
 
 const diff = (a, b) => (a === null || b === null ? null : round3(b - a));
 
+/** #2540: a repository supplied twice would count each merge and fix round twice, so it is refused by index, never by name. */
+function refuseRepeatedNames(rows) {
+  const first = new Map();
+  rows.forEach((row, i) => {
+    if (typeof row?.name !== "string") return;
+    if (first.has(row.name)) throw new InputError(`repositories[${i}].name: repeats repositories[${first.get(row.name)}]; supply each repository once`);
+    first.set(row.name, i);
+  });
+}
+
 /** The comparison for a parsed input object. Throws InputError on bad input. */
 export function compareWindows(input) {
   const windows = Object.fromEntries(NAMES.map((n) => [n, windowOf(input, n)]));
   if (!Array.isArray(input.repositories)) throw new InputError("repositories: expected an array");
+  refuseRepeatedNames(input.repositories);
   const repos = input.repositories.map(repository);
   const before = measure(repos, windows.before);
   const after = measure(repos, windows.after);

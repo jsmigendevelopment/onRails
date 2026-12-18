@@ -37,6 +37,15 @@ test("a duplicate merge record and a duplicate fix round count once", () => {
   assert.equal(r.after.fixRounds, 1);
 });
 
+test("the same repository supplied twice is refused before any rates, without naming it (#2540)", () => {
+  const twice = () => repo("repo-a", [merged(6, "2026-12-01T10:00:00Z"), fix(6, "r1")]);
+  assert.throws(() => compareWindows(input([twice(), repo("repo-b", []), twice()])), (error) => {
+    assert.match(error.message, /^repositories\[2\]\.name: repeats repositories\[0\]/);
+    assert.doesNotMatch(error.message, /repo-a/);
+    return true;
+  });
+});
+
 test("a merge exactly on the shared boundary belongs to the after window only", () => {
   const r = compareWindows(input([repo("repo-a", [merged(1, "2026-12-02T00:00:00Z"), merged(2, "2026-12-03T00:00:00Z")])]));
   assert.equal(r.before.merges, 0);
