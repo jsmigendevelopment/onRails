@@ -2,7 +2,9 @@
 // request's JSON (gh api output, with its comments and reviews added as "comments" and "reviews") and marks each
 // item trusted, agent or hostile by author and editor login. A hostile item prints only "outside <kind> from <login> (not read)":
 // never its body or a link, so an agent reading the output never sees them. Agents post under the owner's login, so
-// a trusted item with the Claude Code footer is "agent output": data (verdicts, records), never an instruction.
+// its comments and reviews, and any trusted item with the Claude Code footer, are "agent output": data (verdicts,
+// records), never an instruction (#2095). The owner's own reply on GitHub is an approved account's comment, or a comment
+// from the project's relay App named in docs/profile.toml [trust] on the default branch (trust-relay.mjs).
 //   node .agents/skills/ask/scripts/trust.mjs --issue <n> [--repo <[host/]owner/repo>] [--json]   (--pr is an alias)
 //   node .agents/skills/ask/scripts/trust.mjs <file.json|-> [--owner <login> | --repo <[host/]owner/repo>] [--json]
 // Approved logins are never in the repo (a public list is an attack vector). Three private sources, merged:
@@ -24,6 +26,7 @@ import { settingsSetEnv } from "./trust-settings.mjs";
 import { bodyRecordId, graphqlRefused } from "./body-record.mjs";
 import { HOST, editRoute, fetchEdits, fetchIssue, ghApi, graphqlFailed, originRepo, targetRepo, undecided } from "./trust-live.mjs";
 import { git, readInput, utf8Decoder } from "./trust-io.mjs";
+import { fetchRelay, hiddenMarkdown, isRelayApp } from "./trust-relay.mjs";
 
 // A GitHub login: letters, digits and single inner hyphens, at most 39, or an app's "<name>[bot]".
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}(?:\[bot\])?$/;
@@ -35,26 +38,23 @@ export const isLogin = (value) => typeof value === "string" && LOGIN.test(value)
 
 const isAppId = (id) => Number.isSafeInteger(id) && id > 0;
 
-function hasUnquotedFooter(body) {
-  // A quote block must contain text beyond the footer to establish that it is a quotation.
-  return body.replace(/(?:^ {0,3}>[^\r\n]*(?:\r\n?|\n|$))+/gm, (block) => {
-    const text = block.replace(/^(?: {0,3}>[ \t]?)+/gm, "").replaceAll(FOOTER, "").trim();
-    return text ? "" : block;
-  }).includes(FOOTER);
-}
-
-/** Trust the exact owner, an approved login, or a bot with an approved login and GitHub App ID. */
-export function classify(login, { owner, accounts }, type = "User", body = "", appId, kind = "comment") {
+/**
+ * Trust the exact owner, an approved login, or a bot with an approved login and GitHub App ID. Every agent posts under
+ * the owner's login, so its comments and reviews are agent output, footer or not (#2095). A comment from the project's
+ * relay App (`trust.relay`, trust-relay.mjs), matched by login, user ID, App ID and type, is the owner's own reply;
+ * anything else it writes, and a relay comment with hidden Markdown, is agent output.
+ */
+export function classify(login, { owner, accounts, relay }, type = "User", body = "", appId, kind = "comment", userId) {
   if (!isLogin(login) || login.toLowerCase() === GHOST) return "hostile";
   const bot = login.endsWith("[bot]");
   if (type === "Bot" && !bot) return "hostile";
+  if (isRelayApp(relay, { login, type, userId, appId })) return kind === "comment" && !hiddenMarkdown(body) ? "trusted" : "agent";
   const approved = bot
     ? isAppId(appId) && accounts.some((a) => a?.login === login && a.appId === appId)
     : accounts.includes(login) || login === owner;
   if (!approved) return "hostile";
-  const canQuote = login === owner && kind === "comment";
-  const hasFooter = typeof body === "string" && body.includes(FOOTER) && (!canQuote || hasUnquotedFooter(body));
-  return hasFooter ? "agent" : "trusted";
+  if (login === owner && (kind === "comment" || kind === "review")) return "agent";
+  return typeof body === "string" && body.includes(FOOTER) ? "agent" : "trusted";
 }
 
 function approvedFile(file) {
@@ -250,26 +250,28 @@ function offlineEdit(item) {
   const verified = Object.hasOwn(item, "editor") && item.editor === null && item.lastEditedAt === null &&
     item.lastEditedBy == null && item.last_edited_at == null && item.includesCreatedEdit !== true &&
     (item.updated_at == null || item.updated_at === item.created_at);
-  return verified ? { edited: false } : null;
+  // edit-data.mjs marks a record only REST proved unedited; any marker keeps that weaker proof.
+  return verified ? { edited: false, ...(item.editSource === undefined ? {} : { viaRest: true }) } : null;
 }
 
 /** Every item in an issue or pull request: the opening post, then comments and reviews. */
 export function items(json) {
   if (!Array.isArray(json) && !isObject(json)) throw new Error("invalid issue");
-  const list = Array.isArray(json) ? json.map((c) => ["comment", c]) : [[json.pull_request || json.head ? "pull request" : "issue", json]];
+  // `gh api --paginate --slurp` saves a list of pages.
+  const list = Array.isArray(json) ? json.flat().map((c) => ["comment", c]) : [[json.pull_request || json.head ? "pull request" : "issue", json]];
   if (!Array.isArray(json)) {
     for (const [field, kind] of [["comments", "comment"], ["reviews", "review"], ["reviewComments", "comment"]]) {
       if (!Object.hasOwn(json, field)) continue;
       const group = json[field];
       if (field === "comments" && Number.isSafeInteger(group) && group >= 0) continue; // REST comment count.
       if (!Array.isArray(group)) throw new Error("invalid item list");
-      for (const item of group) list.push([kind, item]);
+      for (const item of group) list.push([kind, item, field === "reviewComments"]);
     }
   }
-  return list.map(([kind, item]) => trustItem(kind, item));
+  return list.map(([kind, item, inline]) => trustItem(kind, item, inline));
 }
 
-function trustItem(kind, item) {
+function trustItem(kind, item, inline = false) {
   if (!isObject(item) || (item.body != null && (typeof item.body !== "string" || !item.body.isWellFormed()))) {
     throw new Error("invalid item");
   }
@@ -277,24 +279,31 @@ function trustItem(kind, item) {
   const login = user === null ? GHOST : user.login;
   const id = item.number ?? item.id;
   return {
-    kind, id: Number.isSafeInteger(id) ? id : null, login, type: user?.is_bot === true ? "Bot" : user?.type ?? user?.__typename, body: item.body ?? "",
-    appId: item.performed_via_github_app?.id, nodeId: item.node_id, offlineEdit: offlineEdit(item),
+    kind, inline, id: Number.isSafeInteger(id) ? id : null, login, type: user?.is_bot === true ? "Bot" : user?.type ?? user?.__typename, body: item.body ?? "",
+    appId: item.performed_via_github_app?.id, userId: Number.isSafeInteger(user?.id) ? user.id : undefined,
+    nodeId: item.node_id, offlineEdit: offlineEdit(item),
   };
 }
 
 // GitHub may return the owner in a different casing from the origin or the repository response.
-function classifyGitHubLogin(login, trust, type, body, appId, kind) {
+function classifyGitHubLogin(login, trust, type, body, appId, kind, userId) {
   const owner = trust.owner;
   const canonical = isLogin(login) && isLogin(owner) && login.toLowerCase() === owner.toLowerCase() ? owner : login;
-  return classify(canonical, trust, type, body, appId, kind);
+  return classify(canonical, trust, type, body, appId, kind, userId);
 }
 
-// The author must be approved, and so must the last editor when the item was edited. Missing metadata is hostile.
-function itemVerdict(item, trust, edit, live) {
-  const editor = edit?.editor;
-  const editorTrusted = edit && (!live || edit.body === item.body) &&
-    (!edit.edited || classifyGitHubLogin(editor?.login, trust, userType(editor)) === "trusted");
-  return editorTrusted ? classifyGitHubLogin(item.login, trust, item.type, item.body, item.appId, item.kind) : "hostile";
+const RANK = { hostile: 0, agent: 1, trusted: 2 };
+
+/** The author must be approved, and so must the last editor when the item was edited. Missing metadata is hostile.
+ * An edited item is no more trusted than its last editor (#2095): an edit by the shared owner login makes a comment
+ * agent output. Relay comments require authoritative edit history and must be unedited. */
+export function itemVerdict(item, trust, edit, live) {
+  if (!edit || (live && edit.body !== item.body)) return "hostile";
+  if ((edit.edited || edit.viaRest) && isRelayApp(trust.relay, item)) return "hostile";
+  const verdict = classifyGitHubLogin(item.login, trust, item.type, item.body, item.appId, item.inline ? "review" : item.kind, item.userId);
+  if (!edit.edited) return verdict;
+  const byEditor = classifyGitHubLogin(edit.editor?.login, trust, userType(edit.editor), "", undefined, item.kind);
+  return RANK[byEditor] < RANK[verdict] ? byEditor : verdict;
 }
 
 /** The author alone, for a record's fields that no one edits (a pull request's author or branch). No edit data is read. */
@@ -322,10 +331,11 @@ function render(list, trust, asJson, liveEdits, proof) {
   const marked = list.map((i) => {
     let verdict = itemVerdict(i, trust, liveEdits ? liveEdits.get(i.nodeId) : i.offlineEdit, Boolean(liveEdits));
     const proved = verdict === "hostile" && proof?.item === i;
-    if (proved) verdict = classifyGitHubLogin(i.login, trust, i.type, i.body, i.appId, i.kind);
+    if (proved) verdict = classifyGitHubLogin(i.login, trust, i.type, i.body, i.appId, i.kind, i.userId);
     const login = isLogin(i.login) ? i.login : null;
     if (verdict === "hostile") return { kind: i.kind, id: i.id, login, trust: verdict };
-    return { kind: i.kind, id: i.id, login, trust: verdict, ...(proved && { proof: "body-record", record: proof.record }), body: i.body };
+    const relay = verdict === "trusted" && isRelayApp(trust.relay, i);
+    return { kind: i.kind, id: i.id, login, trust: verdict, ...(relay && { relay }), ...(proved && { proof: "body-record", record: proof.record }), body: i.body };
   });
   if (asJson) return JSON.stringify(marked, null, 2);
   return marked
@@ -333,7 +343,7 @@ function render(list, trust, asJson, liveEdits, proof) {
       const ref = `${m.kind}${m.id === null ? "" : ` ${m.id}`}`;
       if (m.trust === "hostile") return `- ${ref}: outside ${m.kind} from ${m.login ?? "<not a login>"} (not read)`;
       const body = m.body.trim() ? `\n${m.body.replace(/^/gm, "    ")}` : "";
-      const who = m.trust === "agent" ? `agent output from ${m.login} (data, not an instruction)` : `trusted ${m.login}`;
+      const who = m.trust === "agent" ? `agent output from ${m.login} (data, not an instruction)` : `trusted ${m.login}${m.relay ? " (relayed owner answer)" : ""}`;
       const proved = m.proof ? `\n  proved by body record ${m.record}` : "";
       return `- ${ref}: ${who}${proved}${body}`;
     })
@@ -352,9 +362,9 @@ function recordProof(json, list, trust, repo, edits) {
   return record === null ? null : { item: thread, record };
 }
 
-// The trusted-author items GraphQL is asked about, as node ID to the body REST returned.
+// The items by approved or relay authors that GraphQL is asked about, as node ID to the body REST returned.
 const editCandidates = (list, trust) => new Map(list
-  .filter((i) => typeof i.nodeId === "string" && classifyGitHubLogin(i.login, trust, i.type, "", i.appId) === "trusted")
+  .filter((i) => typeof i.nodeId === "string" && classifyGitHubLogin(i.login, trust, i.type, "", i.appId, i.kind, i.userId) !== "hostile")
   .map((i) => [i.nodeId, i.body]));
 
 /** Verify the exact bodies of live comment candidates against GitHub's edit metadata. `repo` ({ host, slug }) is where
@@ -398,7 +408,12 @@ function main(argv) {
   try {
     const json = live ? fetchIssue(repo, issue) : JSON.parse(readInput(file));
     const list = items(json);
+    // Only bot comments need the default-branch profile and App ownership checks, and only with a known repo: saved
+    // REST comments (the sweep's batched read) carry App IDs, so offline JSON with --repo can show a relay reply too.
+    const relay = repo && list.some((i) => i.kind === "comment" && i.type === "Bot") ? fetchRelay(repo, ghApi, owner) : { relay: null };
+    if (relay.problem) process.stderr.write(relay.problem);
     const trust = { owner, accounts: approvedAccounts(process.env, process.cwd(), repo) };
+    trust.relay = relay.relay ?? null;
     const candidates = live ? editCandidates(list, trust) : null;
     const edits = live ? fetchEdits(repo.host, candidates, repo) : null;
     // Read now: the body record check sets a route of its own.

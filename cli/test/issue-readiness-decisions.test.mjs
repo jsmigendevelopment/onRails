@@ -10,10 +10,14 @@ import { safeEnv, tmp } from "./helpers.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const script = join(root, ".agents/skills/issues/scripts/check-issue-readiness.mjs");
-const checks = "## Acceptance checks\n\n- [ ] `auto` AC-995-1: WHEN a visitor opens the list\n  THEN it shows their items.\n";
-const scope = "## Out of scope\n\n- Editing items.\n";
+// #2318: a ready body names a caller that keeps working, and its `auto` check names the wrong build it catches.
+const keeps = "**Keeps working:** the list page for a signed-in owner.\n";
+const checks = "## Acceptance checks\n\n- [ ] `auto` AC-995-1: WHEN a visitor opens the list\n  THEN it shows their items.\n"
+  + "  Proof — the list route test; catches: a build that shows another user's items.\n\n" + keeps;
+const scope = `${keeps}\n## Out of scope\n\n- Editing items.\n`;
 const MISSING_CHECKS = "Missing acceptance checks. Add AC-<issue>-<n>: WHEN <situation> THEN <result>.";
 const MISSING_SCOPE = "Missing out-of-scope line. Write what this issue excludes.";
+const MISSING_KEEPS = 'Missing keeps-working line: add "Keeps working: <one existing caller that must still work>".';
 
 // A checkout with one decision record and one dossier, so `docs/` and `dossier:` sources can exist or not.
 function checkout() {
@@ -131,7 +135,7 @@ test("AC-1507-8: WHEN an issue has no Decisions section THEN the result is the s
     [checks + "\n" + scope, 0, ""],
     [scope, 1, `${MISSING_CHECKS}\n`],
     [checks, 1, `${MISSING_SCOPE}\n`],
-    ["", 1, `${MISSING_CHECKS}\n${MISSING_SCOPE}\n`],
+    ["", 1, `${MISSING_CHECKS}\n${MISSING_SCOPE}\n${MISSING_KEEPS}\n`],
     [`${checks}\n${scope}\n## Decision log\n\n- Pick the file store · open\n`, 0, ""],
     [`${checks}\n${scope}\nWe left one decision open: - Pick the file store · open\n`, 0, ""],
   ];

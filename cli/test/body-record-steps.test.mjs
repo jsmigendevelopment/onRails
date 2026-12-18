@@ -25,16 +25,20 @@ function step(text, indent, n) {
   return lines.slice(start, end < 0 ? undefined : end).join("\n");
 }
 
-const CHANGE_2 = "   - **Post the description's body record,** right after `gh pr create`, and again after every edit of the description. Save the PR with `gh api repos/<owner>/<repo>/pulls/<n> > <saved.json>`. Then, as its own command, run `node .agents/skills/ask/scripts/body-record.mjs line --json <saved.json> <n> --expect <the file you gave --body-file>`. Exit 0: post its one line as a comment on the PR. Exit 1: the live description isn't the text you wrote. Post nothing, and say so in your report. `pr-rules.mjs` reads the newest record where GitHub refuses GraphQL (#1691).";
+// #2679: step 12's pull request procedure moved to build's references/pull-request.md, where change 2 is step 3.
+const PR_REFERENCE = ".agents/skills/build/references/pull-request.md";
+const CHANGE_2 = "3. **Post the description's body record,** right after `gh pr create`, and again after every edit of the description. Save the PR with `gh api repos/<owner>/<repo>/pulls/<n> > <saved.json>`. Then, as its own command, run `node .agents/skills/ask/scripts/body-record.mjs line --json <saved.json> <n> --expect <the file you gave --body-file>`. Exit 0: post its one line as a comment on the PR. Exit 1: the live description isn't the text you wrote. Post nothing, and say so in your report. `pr-rules.mjs` reads the newest record where GitHub refuses GraphQL (#1691).";
 
 const CHANGE_3 = "It exits 1 because no body record matches the description, and the author's session has ended? Only another session that can use GraphQL may post one, and only for the exact text it checked. It saves the PR as in `build` step 12, to `<before.json>`. Then it runs main's `trust.mjs --pr <n>`, which must show the description as trusted or as agent output from the owner's login. Then it saves the PR again, to `<after.json>`. It runs `body-record.mjs line --json` on each file, each as its own command (no `--expect`: it didn't write the text). It posts the line only when both lines are the same: the text was then the same before and after the check, so the record covers the text `trust.mjs` checked. In the same comment it says that it isn't the author, which `trust.mjs` (main's sha) it ran, and that GraphQL answered. If the check can't run, shows anything else, or the two lines differ, it posts nothing, and the PR waits for its author or the owner.";
 
 test("AC-1733-5: WHEN build step 12 is read THEN it holds change 2's steps: save, --json with --expect as its own command, post on exit 0, nothing on exit 1, and again after every edit", () => {
   const twelve = step(read(".agents/skills/build/SKILL.md"), 0, 12);
-  const bullets = twelve.split("\n").filter((l) => l.includes("body-record.mjs"));
-  assert.deepEqual(bullets, [CHANGE_2], "one bullet in step 12 names body-record.mjs, and it is change 2 word for word");
-  // It comes after the pull request is opened: below step 12's own line, which opens it.
-  assert.ok(twelve.indexOf(CHANGE_2) > twelve.indexOf("**Open the pull request"));
+  assert.ok(twelve.split("\n")[0].includes("[`references/pull-request.md`](references/pull-request.md)"), "step 12 loads the procedure");
+  const procedure = read(PR_REFERENCE);
+  const bullets = procedure.split("\n").filter((l) => l.includes("body-record.mjs"));
+  assert.deepEqual(bullets, [CHANGE_2], "one step of the procedure names body-record.mjs, and it is change 2 word for word");
+  // It comes after the pull request is opened: below the procedure's step that opens it.
+  assert.ok(procedure.indexOf(CHANGE_2) > procedure.indexOf("**Open the pull request"));
 });
 
 test("AC-1733-6: WHEN coordinate step 6.1.3 is read THEN only a GraphQL session posts a missing record, saved before and after trust.mjs --pr, --json without --expect on both, posted only when the lines match", () => {
@@ -89,7 +93,7 @@ test("AC-1733-7: WHEN docs/decisions/1733-1.md is read THEN it records the rulin
 test("AC-1733-9: WHEN the skills are synced and the bundle is checked THEN every copy matches", () => {
   const manifest = JSON.stringify(JSON.parse(read("plugin/cli/kit/manifest.json")));
   // Each master holds #1733's change, so the copies compared below carry it too.
-  const changed = { ".agents/skills/ask/scripts/body-record.mjs": "line --json <saved.json> <n> [--expect <file>]", ".agents/skills/build/SKILL.md": CHANGE_2, ".agents/skills/coordinate/SKILL.md": CHANGE_3 };
+  const changed = { ".agents/skills/ask/scripts/body-record.mjs": "line --json <saved.json> <n> [--expect <file>]", [PR_REFERENCE]: CHANGE_2, ".agents/skills/coordinate/SKILL.md": CHANGE_3 };
   for (const [master, change] of Object.entries(changed)) {
     const bytes = readFileSync(join(ROOT, master));
     assert.ok(bytes.toString("utf8").includes(change), `${master} holds the change`);

@@ -73,6 +73,8 @@ export const COPIES = [
   ...[join(SRC, "ask", "scripts"), join(SRC, "name", "scripts"), join(SRC, "coordinate", "scripts"), join(SRC, "research", "scripts"), "scripts", join("cli", "src"), join(TEMPLATE, "scripts")]
     .map((dir) => [join(SRC, "secrets", "scripts", "command-for.mjs"), join(dir, "command-for.mjs")]),
   [CHECKER, join(TEMPLATE, "scripts", "check-research.mjs")],
+  // The catalogue builder (#2068): the library's check keeps research/index.json current for research-lookup.mjs.
+  [join(SRC, "research", "scripts", "research-catalogue.mjs"), join(TEMPLATE, "scripts", "research-catalogue.mjs")],
   ...libraryCopies(join(TEMPLATE, "scripts")),
   ...["provenance.schema.json", "library.schema.json"].map((name) => [join(SRC, "research", "references", name), join(TEMPLATE, "schemas", name)]),
   // The lane check and the standalone stack scanner use the same path rules (#953).

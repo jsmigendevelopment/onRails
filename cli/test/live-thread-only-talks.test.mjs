@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
@@ -35,6 +36,36 @@ test("AC-390-1: WHEN AGENTS.md is read THEN a standing rule says the live thread
   assert.match(r, /\*\*Quick reads are fine\*\*/);
   assert.match(r, /long read goes to a sub-agent[^\n]*when it will report back/);
   assert.match(r, /\*\*Never block the person\.\*\*[^\n]*answer right away[^\n]*pass (?:their|the) words down/);
+});
+
+/** The section a `file#anchor` link (relative to `from`, inside the kit at `root`) points at, or a failed assert. */
+const follow = (root, from, text, label) => {
+  const m = text.match(new RegExp(`\\[${label}\\]\\(([^)#\\s]+)#([a-z0-9-]+)\\)`));
+  assert.ok(m, `${from} links "${label}" to a file#anchor`);
+  const file = posix.join(posix.dirname(from), m[1]);
+  const body = readFileSync(join(root, file), "utf8");
+  const found = body.split(/^## /m).find((s) => s.split("\n")[0].toLowerCase().replace(/[^a-z0-9 -]/g, "").replace(/ /g, "-") === m[2]);
+  assert.ok(found, `${file} has the #${m[2]} section`);
+  return { file, text: found };
+};
+
+test("AC-2558-1: WHEN a coordinator sees a request for a long build in a live thread THEN the short entry route still leads to the existing background handoff procedure", () => {
+  const repo = fileURLToPath(new URL("../..", import.meta.url));
+  for (const root of [repo, join(repo, "plugin/cli/kit/files/core")]) {
+    const entry = rule("The live thread only talks");
+    assert.ok(readFileSync(join(root, "AGENTS.md"), "utf8").includes(entry.trim()), `${root}: AGENTS.md carries rule 17`);
+    assert.ok(Buffer.byteLength(entry) < 160, "rule 17 stays a short entry");
+    const ref = follow(root, "AGENTS.md", entry, "how");
+    // Quick-status example: a status read stays in the live thread.
+    assert.match(ref.text, /\*\*Quick reads are fine\*\*[^\n]*a status/);
+    // Long-job example: a build goes down, by the coordinate handoff steps.
+    assert.match(ref.text, /never builds[^\n]*\n[^\n]*background sub-agent or sub-thread/);
+    const where = follow(root, ref.file, ref.text, "`coordinate`, \"Where this runs\"");
+    assert.match(where.text, /\*\*A job the person names\*\*[^\n]*background sub-agent[^\n]*end your turn/);
+    assert.match(where.text, /Answer the person right away, whatever the loop is doing/);
+    const back = follow(root, where.file, where.text, "what it may do");
+    assert.equal(back.file, ref.file, "coordinate links back to the one live-thread reference");
+  }
 });
 
 test("AC-390-1: WHEN coordinate starts in the live thread THEN a job the person names goes down and the turn ends", () => {

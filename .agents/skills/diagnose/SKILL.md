@@ -1,6 +1,6 @@
 ---
 name: diagnose
-description: Use when something is broken, failing or slow and the cause isn't known ("debug this", "it's broken", "this test keeps failing", "it's slow", "it got slower").
+description: Use when something is broken, failing or slow and the cause isn't known ("debug this", "this test keeps failing", "it got slower").
 ---
 
 # Diagnose: no theory until it goes red
@@ -21,13 +21,7 @@ An easy question with a clear answer? Just answer it. This skill is for bugs you
 
 ## Steps
 
-1. **Get a red check.** One command you have already run, that goes red on the person's exact symptom. Try these in order:
-   1. a failing test at the nearest seam (the public interface the bug passes through), run with `test`, or `test:e2e` for a flow;
-   2. a script: `curl` against the dev server, or the CLI with a saved input, compared with known-good output;
-   3. a browser repro: the `qa` skill's Playwright setup, asserting on the page, the console or the network;
-   4. a captured request or event (redacted), replayed through the code path;
-   5. "sometimes wrong": run it 100 times, or with random inputs. "It worked last week": hand the check to `git bisect run`;
-   6. last resort: a script that tells the person what to click and records what they saw.
+1. **Get a red check.** One command you have already run, that goes red on the person's exact symptom. Already have one, such as a failing test? Rerun it and see it red. No failing command yet? Load `references/reproduce.md` and climb its ladder in order, from a failing test at the nearest seam to a scripted hand repro.
 
    Make it **tight**: seconds, not minutes; the same result every run; it asserts the symptom, not "didn't crash"; it runs without the person. For a flaky bug, raise the hit rate (repeat it, run it in parallel, add load) until it fails often enough to work with.
 
@@ -37,7 +31,7 @@ An easy question with a clear answer? Just answer it. This skill is for bugs you
 
 2. **Confirm, then shrink.** Check it's the person's bug, not a different one nearby. Then cut inputs, steps, data and config one at a time, and rerun after each cut. **Done when** removing anything else turns it green.
 
-3. **List three to five guesses,** most likely first. Each one makes a prediction: "If X is the cause, changing Y makes it go away." No prediction, no guess. Post the list on the issue for the person. Don't wait for an answer: they may know at once which is right, but if they're away, test in your own order.
+3. **List three to five guesses,** most likely first. Each one makes a prediction: "If X is the cause, changing Y makes it go away." No prediction, no guess. Before you list them, look the symptom up: `node .agents/skills/research/scripts/research-lookup.mjs "<symptom>" --task <owner>/<repo>#<n> --role diagnose`. A hit's dossier goes first on the list, cited. Post the list on the issue for the person. Don't wait for an answer: they may know at once which is right, but if they're away, test in your own order.
 
 4. **Probe one guess at a time.** Change one thing per run. A debugger beats logs. If you add logs, tag each one `[DEBUG-<4 random letters>]` so one search finds them all later.
    - **Slow, not broken?** Logs won't show it. Measure first: a timing baseline, a profiler, or the database's query plan. Then bisect. Write down the number before and after.
@@ -60,6 +54,14 @@ An easy question with a clear answer? Just answer it. This skill is for bugs you
 ## Stay inside the fence
 
 Fix this bug and nothing else. Found another bug, a refactor or a missing seam on the way? Open a new issue with the `issues` skill. Never weaken a test to get to green (rule 7 in `AGENTS.md`).
+
+## References
+
+Load a file only when its row fits.
+
+| File | Load when |
+|---|---|
+| `references/reproduce.md` | Step 1: no command yet goes red on the symptom, and you need the ordered ways to reproduce it. |
 
 ---
 

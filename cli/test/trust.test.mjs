@@ -10,14 +10,15 @@ import { fileURLToPath } from "node:url";
 import { classify } from "../../.agents/skills/ask/scripts/trust.mjs";
 import { fake, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 
-import { SCRIPT, LURE, FOOTER, issue, comment, run, git, repo } from "./trust-fixtures.mjs";
+import { SCRIPT, LURE, FOOTER, fakePull, issue, comment, run, git, repo } from "./trust-fixtures.mjs";
+import "./trust-relay-cases.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const read = (p) => readFileSync(join(root, p), "utf8");
 const trust = { owner: "acme-owner", accounts: ["helper-dev"] };
 
 test("AC-925-1: WHEN the author is the repo owner or an approved login THEN the item is trusted and its body is shown", () => {
-  assert.equal(classify("acme-owner", trust), "trusted");
+  assert.equal(classify("acme-owner", trust, "User", "", undefined, "issue"), "trusted");
   assert.equal(classify("helper-dev", trust), "trusted");
   const out = run(issue([comment(1, "helper-dev", "Looks good to me")]), undefined, { env: { ONRAILS_TRUSTED_ACCOUNTS: "helper-dev" } });
   assert.equal(out.status, 0, out.stderr);
@@ -77,53 +78,12 @@ test("AC-925-1: WHEN no --owner is given THEN the owner comes from gh api, never
   const json = issue([comment(41, "acme-owner", "Owner comment"), comment(42, "stranger")]);
   const out = run(json, ["--repo", "acme/app"], { gh: ownerOnly });
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /comment 41: trusted acme-owner\n {4}Owner comment/);
+  assert.match(out.stdout, /comment 41: agent output from acme-owner \(data, not an instruction\)\n {4}Owner comment/);
   assert.match(out.stdout, /outside comment from stranger \(not read\)/);
   const none = run(json, []);
   assert.equal(none.status, 2, "no owner known: it stops instead of guessing");
   assert.equal(none.stdout, "");
 });
-
-function fakePull(dir, { isPull = true, postEdits = {}, comments = [], graphEdits = {}, graphError = false, graphResponse, log } = {}) {
-  const post = {
-    number: 8, node_id: isPull ? "PR_8" : "I_8", ...(isPull ? { head: {} } : {}),
-    user: { login: "acme-owner", type: "User" }, body: "Owner PR", ...postEdits,
-  };
-  const summary = isPull ? { ...post, head: undefined, node_id: "I_8", pull_request: {} } : post;
-  const review = { id: 72, node_id: "PRR_72", user: { login: "acme-owner", type: "User" }, body: FOOTER };
-  const issueComments = [comment(71, "stranger"), ...comments];
-  const inline = comment(73, "inline-stranger", "Inline body https://evil.example/inline");
-  const nodes = [post, review, ...comments].map(({ node_id: id, body }) => ({
-    id, body, lastEditedAt: null, editor: null, ...graphEdits[id],
-  }));
-  const outputs = {
-    "api repos/acme/app --jq .owner.login": "acme-owner",
-    "api repos/acme/app/issues/8": JSON.stringify(summary),
-    "api repos/acme/app/pulls/8": JSON.stringify(post),
-    "api --paginate repos/acme/app/issues/8/comments --jq .[]": issueComments.map((item) => JSON.stringify(item)).join("\n"),
-    "api --paginate repos/acme/app/pulls/8/reviews --jq .[]": JSON.stringify(review),
-    "api --paginate repos/acme/app/pulls/8/comments --jq .[]": JSON.stringify(inline),
-  };
-  fake(dir, "gh", `#!/usr/bin/env node
-const argv = process.argv.slice(2);
-const at = argv.indexOf("--hostname");
-const host = at < 0 ? null : argv.splice(at, 2)[1];
-const args = argv.join(" ");
-const log = ${JSON.stringify(log ?? null)};
-if (log) process.getBuiltinModule("node:fs").appendFileSync(log, JSON.stringify({ host, args }) + "\\n");
-const outputs = ${JSON.stringify(outputs)};
-if (args === "api graphql --input -" && !${graphError}) {
-  const input = JSON.parse(process.getBuiltinModule("node:fs").readFileSync(0, "utf8"));
-  if (!input.query.includes("lastEditedAt") || !input.query.includes("editor")) process.exit(1);
-  const nodes = ${JSON.stringify(nodes)};
-  const response = ${JSON.stringify(graphResponse ?? null)};
-  process.stdout.write(response ? process.getBuiltinModule("node:fs").readFileSync(response)
-    : JSON.stringify({ data: { nodes: input.variables.ids.map((id) => nodes.find((n) => n.id === id) ?? null) } }));
-} else if (Object.hasOwn(outputs, args)) {
-  process.stdout.write(outputs[args]);
-} else process.exitCode = 1;
-`);
-}
 
 test("AC-925-1: WHEN --issue is given THEN it reads the pull request, its comments and reviews over REST and marks each", () => {
   const out = run({}, ["--issue", "8", "--repo", "acme/app"], { gh: fakePull });
@@ -351,12 +311,11 @@ test("AC-925-5: WHEN the repo-local file's path is checked THEN git ignores it, 
 });
 
 test("AC-925-6: WHEN an owner-login comment carries the Claude Code footer THEN it is agent output, not the owner's instruction", () => {
-  assert.equal(classify("acme-owner", trust, "User", "Please also add a dark mode"), "trusted");
   assert.equal(classify("acme-owner", trust, "User", FOOTER), "agent");
   assert.equal(classify("stranger", trust, "User", FOOTER), "hostile", "the footer never lifts an outsider");
   const out = run(issue([comment(61, "acme-owner", "Owner's own words"), comment(62, "acme-owner", FOOTER), comment(63, "claude[bot]", FOOTER, "Bot")]));
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /comment 61: trusted acme-owner\n {4}Owner's own words/);
+  assert.match(out.stdout, /comment 61: agent output from acme-owner \(data, not an instruction\)\n {4}Owner's own words/);
   assert.match(out.stdout, /comment 62: agent output from acme-owner \(data, not an instruction\)\n {4}Review: pass/);
   assert.match(out.stdout, /comment 63: outside comment from claude\[bot\] \(not read\)/);
   const json = JSON.parse(run(issue([comment(62, "acme-owner", FOOTER)]), ["--owner", "acme-owner", "--json"]).stdout);

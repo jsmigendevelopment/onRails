@@ -1,5 +1,5 @@
 // Tests for the pyramid skill's plan checker: a thin plan passes; an empty plan, a plan cut by layer,
-// a step nobody can try, a step that is too big, and a plan that only lists slices all fail.
+// a step nobody can try and a step that is too big fail; a plan that may only list slices gets a warning (#2409).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
@@ -17,11 +17,19 @@ const HEAD = `# Tracer-bullet pyramid
 
 ## Slices
 
-| Slice | Role | What a person can do after pass 1 |
+| Slice | Role | What a person can do after pass 1 | Journey check |
+|---|---|---|---|
+| Shared list | core | Add and tick off items with a flatmate | Add milk, tick it off, sign out and back in: it is still ticked |
+| Sign-in | support | Sign in and out | Sign in, open /list, sign out: /list sends you to sign in |
+| Cost split | support | See who owes what | Enter two spends: each flatmate's share adds up to the total |
+
+## Must-haves
+
+| ID | Must-have | Covered by |
 |---|---|---|
-| Shared list | core | Add and tick off items with a flatmate |
-| Sign-in | support | Sign in and out |
-| Cost split | support | See who owes what |
+| M1 | Two flatmates share one list | pass 1 |
+| M2 | Each sees who owes what | pass 1 |
+| M3 | Spends are kept past a year | pass 2 |
 
 ## Outline: every pass
 
@@ -55,7 +63,9 @@ const swap = (n, row) => THIN.map((r, i) => (i === n ? row : r));
 test("a thin plan passes, and the numbers describe it", () => {
   const r = checkPlan(plan());
   assert.deepEqual(r.errors, []);
-  assert.deepEqual(r.stats, { steps: 8, slices: 3, perSlice: 2.3, medianSize: 3, maxSize: 5, aboveThin: 0, longestChain: 4, canStartNow: 1 }); // the chain 1, 2, 7, 8
+  assert.deepEqual(r.warnings, []);
+  const mustHaves = { total: 3, covered: 3, deferred: [], uncovered: [] };
+  assert.deepEqual(r.stats, { steps: 8, slices: 3, perSlice: 2.3, medianSize: 3, maxSize: 5, aboveThin: 0, longestChain: 4, canStartNow: 1, mustHaves }); // the chain 1, 2, 7, 8
 });
 
 test("the parts are read from the tables", () => {
@@ -161,11 +171,14 @@ test("an \"and\" in a step name is a warning, not an error", () => {
   assert.deepEqual(checkPlan(plan()).warnings, []);
 });
 
-test("too few steps for the slices fails, and --per-slice moves the bar", () => {
-  const coarse = [THIN[0], THIN[1], THIN[2], THIN[6]];
-  assert.match(errors(coarse), /3 steps for 3 slices\. That lists slices, not steps: aim for 2 or more per slice \(6 here\)/);
-  assert.equal(errors(coarse, { perSlice: 1 }), "");
-  assert.match(errors(THIN, { perSlice: 3 }), /7 steps for 3 slices/);
+const warnings = (rows, opts) => checkPlan(plan(rows), opts).warnings.join("\n");
+
+test("AC-2409-1: too few steps for the slices is a warning, and --per-slice moves the bar", () => {
+  const coarse = [THIN[0], THIN[1], THIN[2], THIN[6]].map((r) => r.replace(/\| 7 \| ([^|]*)\|$/, "| 7 | 1 |"));
+  assert.equal(errors(coarse), "");
+  assert.match(warnings(coarse), /3 steps for 3 slices\. That may list slices, not steps: aim for 2 or more per slice \(6 here\)/);
+  assert.doesNotMatch(warnings(coarse, { perSlice: 1 }), /steps for/);
+  assert.match(warnings(THIN, { perSlice: 3 }), /7 steps for 3 slices/);
 });
 
 test("pass 1 needs a step through every slice; a later pass only the slices it covers", () => {
@@ -199,13 +212,19 @@ test("the command: exit 0 on a thin plan, 1 on a coarse one, 2 with no file, and
   const dir = tmp("onrails-plan-");
   put(dir, "docs/pyramid.md", plan());
   put(dir, "coarse.md", plan([THIN[0], THIN[2]]));
+  put(dir, "one-step.md", plan([THIN[0], THIN[1], THIN[2], THIN[6]].map((r) => r.replace(/\| 7 \| ([^|]*)\|$/, "| 7 | 1 |"))));
   const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: "utf8", env: safeEnv() });
   const ok = run();
   assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /must-haves: 3 of 3 covered\n/);
   assert.match(ok.stdout, /plan: 8 steps, 3 slices \(2\.3 per slice\), median size 3, biggest 5, 1 can start now, longest chain 4/);
   const bad = run("coarse.md");
   assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /error: plan: 1 steps for 1 slices/);
+  assert.match(bad.stderr, /error: plan: pass 1 has no step for the slice "Sign-in"/);
+  assert.match(bad.stdout, /warn: {2}plan: 1 steps for 1 slices/);
+  const oneStep = run("one-step.md"); // AC-2409-1: a single-step slice exits 0 with a warning
+  assert.equal(oneStep.status, 0, oneStep.stderr);
+  assert.match(oneStep.stdout, /warn: {2}plan: 3 steps for 3 slices/);
   assert.equal(run("missing.md").status, 2);
   const json = JSON.parse(run(join("docs", "pyramid.md"), "--json").stdout);
   assert.equal(json.stats.steps, 8);

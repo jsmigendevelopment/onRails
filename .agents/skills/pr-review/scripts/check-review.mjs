@@ -1,17 +1,21 @@
 #!/usr/bin/env node
 // Check the normal-lane draft before posting the verdict.
-import { readSync } from "node:fs";
+import { readFileSync, readSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAP, canonical } from "../../coordinate/scripts/insights-land.mjs";
 import { MODEL_ID, MODEL_NAME, MODEL_SWITCH, checkoutRootAbove, forbidsModelNamesAt, parseLine } from "../../coordinate/scripts/insights-record.mjs";
+import { checkAcs, checkFindingIds, checkLostGuards, checkRulings, isText, lostGuards } from "./review-records.mjs";
+import { openFindings, reviewRounds } from "./review-rounds.mjs";
 
 const MAX_BYTES = 64 * 1024;
 const CATEGORIES = ["regression", "bypass", "ac-without-test", "weakened-test", "broken-check"];
 const KINDS = ["must fix", "nice to have", "mandatory stop"];
 const TEXT_FIELDS = ["location", "expected", "actual", "evidence"];
-const NONPRINTING = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
-const VISIBLE = /[[\p{L}\p{N}\p{P}\p{S}]--[\p{Default_Ignorable_Code_Point}\u2800]]/v;
+// Fenced JSON blocks a draft may hold: findings always, the per-AC record and the rulings on earlier rounds (#2419).
+const BLOCKS = ["findings", "acs", "rulings"];
+const BLOCK_INFO = new RegExp(`^[ \\t]*(${BLOCKS.join("|")})[ \\t]*$`);
+const OPTIONS = ["--diff", "--prior", "--owner"];
 const FENCE = /^([ \t]*)(`{3,}|~{3,})([^\r\n]*)$/;
 const QUOTE = /^(?:[ \t]*>)+/;
 const INSIGHTS_COMMENT = /<!-- onrails-insights [^\r\n]*? -->/g;
@@ -61,10 +65,11 @@ function checkOutsideFence(line, number, spans) {
   return !/\S/.test(line) || (spans && !prose.includes("`"));
 }
 
-function findingsBlock(lines) {
+// The draft's named JSON blocks, by name: { json, start, end }. Findings is required; each name appears at most once.
+function fencedBlocks(lines) {
   let fence;
-  let start;
-  let block;
+  let open;
+  const blocks = {};
   let spans = true;
   for (const [index, line] of lines.entries()) {
     const quote = QUOTE.exec(line);
@@ -74,27 +79,27 @@ function findingsBlock(lines) {
     if (!match) continue;
     const [, indent, marker, info] = match;
     const top = !quote && /^ {0,3}$/.test(indent);
-    const findings = /^[ \t]*findings[ \t]*$/.test(info);
-    if (findings && (quote || indent || fence)) {
-      throw new Error("use a top-level findings block starting at column 0 outside quotes and other fences");
+    const name = BLOCK_INFO.exec(info)?.[1];
+    if (name && (quote || indent || fence)) {
+      throw new Error(`use a top-level ${name} block starting at column 0 outside quotes and other fences`);
     }
     if (!top) continue;
     if (fence) {
       if (marker[0] !== fence[0] || marker.length < fence.length || !/^[ \t]*$/.test(info)) continue;
-      if (start !== undefined) block = { json: lines.slice(start, index).join("\n"), start, end: index };
-      start = undefined;
+      if (open !== undefined) blocks[open.name] = { json: lines.slice(open.start, index).join("\n"), start: open.start, end: index };
+      open = undefined;
       fence = undefined;
     } else if (marker[0] === "~" || !info.includes("`")) {
       fence = marker;
-      if (findings) {
-        if (block !== undefined) throw new Error("draft must have exactly one findings block");
-        start = index + 1;
+      if (name) {
+        if (blocks[name] !== undefined) throw new Error(`draft must have exactly one ${name} block`);
+        open = { name, start: index + 1 };
       }
     }
   }
-  if (start !== undefined) throw new Error("findings block needs a matching closing fence");
-  if (block === undefined) throw new Error("a top-level findings block is required");
-  return block;
+  if (open !== undefined) throw new Error(`${open.name} block needs a matching closing fence`);
+  if (blocks.findings === undefined) throw new Error("a top-level findings block is required");
+  return blocks;
 }
 
 const positiveInteger = (value) => Number.isSafeInteger(value) && value > 0;
@@ -110,7 +115,8 @@ function checkFinding(finding, index, previous) {
   const problem = (message) => new Error(`finding ${number}: ${message}`);
   if (!KINDS.includes(kind)) throw problem(`kind must be one of ${KINDS.join(", ")}`);
 
-  const keys = ["number", "kind", ...TEXT_FIELDS];
+  // The id ties a finding to the head that first raised it, so later rounds can rule on it (#2419).
+  const keys = ["number", "kind", "id", ...TEXT_FIELDS];
   if (kind === "must fix") {
     keys.push("category");
     if (!CATEGORIES.includes(category)) throw problem(`category must be one of ${CATEGORIES.join(", ")}`);
@@ -123,13 +129,13 @@ function checkFinding(finding, index, previous) {
   if (extra !== undefined) throw problem(`unexpected key ${JSON.stringify(extra)}`);
   for (const field of TEXT_FIELDS) {
     const value = finding[field];
-    if (typeof value !== "string" || !VISIBLE.test(value) || NONPRINTING.test(value)) {
+    if (!isText(value)) {
       throw problem(`${field} must be visible printable text without control or format characters`);
     }
   }
 }
 
-function findingsCounts(block) {
+function parseFindings(block) {
   let findings;
   try {
     findings = JSON.parse(block);
@@ -146,7 +152,7 @@ function findingsCounts(block) {
     if (finding.kind === "nice to have") nice += 1;
     else must += 1;
   }
-  return { must, nice };
+  return { findings, counts: { must, nice } };
 }
 
 function checkReviewFooter(draft, expected) {
@@ -191,12 +197,36 @@ function checkModelNames(lines) {
   }
 }
 
+// Optional pairs after --sha and --pr: the change's diff, and the saved PR comments with the login whose reviews count.
+function parseOptions(rest) {
+  const options = {};
+  for (let index = 0; index < rest.length; index += 2) {
+    const [name, value] = [rest[index], rest[index + 1]];
+    if (!OPTIONS.includes(name) || options[name] !== undefined || !value || value.startsWith("--")) return null;
+    options[name] = value;
+  }
+  return (options["--prior"] === undefined) === (options["--owner"] === undefined) ? options : null;
+}
+
+// The rules a draft follows beyond its findings list (#2419): the AC record, rulings, finding IDs and lost guards.
+function checkRecords(lines, blocks, { sha, verdict, findings, options }) {
+  if (blocks.acs !== undefined) checkAcs(blocks.acs.json, { sha, verdict, findings });
+  const prior = options["--prior"];
+  const open = prior === undefined ? undefined : openFindings(reviewRounds(JSON.parse(readFileSync(prior, "utf8")), options["--owner"]));
+  checkFindingIds(findings, { sha, open });
+  if (open !== undefined) checkRulings(blocks.rulings?.json, { findings, open });
+  else if (blocks.rulings !== undefined) throw new Error("a rulings block needs the earlier rounds: pass --prior and --owner");
+  if (options["--diff"] !== undefined) checkLostGuards(lostGuards(readFileSync(options["--diff"], "utf8")), lines, findings);
+}
+
 function main(args) {
   const [shaOption, sha, prOption, prText] = args;
   const pr = Number(prText);
-  if (args.length !== 4 || shaOption !== "--sha" || !/^[0-9a-f]{40}$/.test(sha ?? "") ||
-      prOption !== "--pr" || !/^[0-9]+$/.test(prText ?? "") || !positiveInteger(pr)) {
-    process.stderr.write("usage: check-review.mjs --sha <full head sha> --pr <n> < verdict.md\n");
+  const options = parseOptions(args.slice(4));
+  if (args.length < 4 || shaOption !== "--sha" || !/^[0-9a-f]{40}$/.test(sha ?? "") ||
+      prOption !== "--pr" || !/^[0-9]+$/.test(prText ?? "") || !positiveInteger(pr) || options === null) {
+    process.stderr.write("usage: check-review.mjs --sha <full head sha> --pr <n> [--diff <file>] " +
+      "[--prior <comments.json> --owner <login>] < verdict.md\n");
     return 2;
   }
 
@@ -208,13 +238,16 @@ function main(args) {
   checkModelNames(lines);
   const [, result, reviewed] = /^Code review: (approve|request changes) @ ([0-9a-f]{40})[ \t]*$/.exec(lines[0]) ?? [];
   if (reviewed !== sha) throw new Error(`the first Code review: line must name head ${sha}`);
-  const block = findingsBlock(lines);
-  const counts = findingsCounts(block.json);
+  const blocks = fencedBlocks(lines);
+  const { findings, counts } = parseFindings(blocks.findings.json);
   const verdict = result === "approve" ? "pass" : "changes";
   if (verdict === "pass" && counts.must > 0) throw new Error("cannot approve with a blocking finding");
   if (verdict === "changes" && counts.must === 0) throw new Error("request changes requires a blocking finding");
-  const outsideFindings = [...lines.slice(0, block.start), ...lines.slice(block.end)].join("\n");
-  checkReviewFooter(outsideFindings, { sha, pr, verdict, ...counts });
+  checkRecords(lines, blocks, { sha, verdict, findings, options });
+  // The footer is read outside every JSON block, so a note inside one can't pose as the record.
+  const inside = new Set(Object.values(blocks).flatMap(({ start, end }) => [...Array(end - start).keys()].map((n) => start + n)));
+  const outsideBlocks = lines.filter((_, index) => !inside.has(index)).join("\n");
+  checkReviewFooter(outsideBlocks, { sha, pr, verdict, ...counts });
   process.stdout.write(`Normal-lane verdict checked @ ${sha}\n`);
   return 0;
 }

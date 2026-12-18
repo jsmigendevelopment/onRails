@@ -86,15 +86,15 @@ AI agents follow your instructions. Where you leave a gap, they guess. They can 
 
 | Part | What it is | When it applies |
 |---|---|---|
-| [`AGENTS.md`](AGENTS.md) | 19 standing rules, the code rules and a stop-and-ask list | Every session |
-| 35 skills | Step-by-step instructions, one job each | When a request names the skill or asks for its job |
+| [`AGENTS.md`](AGENTS.md) | 17 standing rules, the code rules and a stop-and-ask list | Every session |
+| 33 skills | Step-by-step instructions, one job each | When a request names the skill or asks for its job |
 | Guardrails | The local gate's checks, lint rules and blocked git commands | The local gate checks before merge. Lint and the git blocks apply where their config is installed. |
 
 - **Rules and conventions keep it on track.** Below Full, it asks when a decision needs you. On Full it records its picks and keeps going. Lint and the local gate fail the build when the code breaks a rule.
 - **You stay in charge.** You set the direction. Below Full, you confirm the core and the stack. On Full, the agent picks from your pitch and the defaults. The always-stop list applies at every level.
 - **Review and QA are independent.** One fresh agent builds an issue. Other fresh agents review it and test it.
 
-onRails includes 19 standing rules, 36 skills, 35 eval scenarios and 5 always-stop actions. Read about the kit's [principles](guide/principles.md) and [evidence](guide/evidence.md).
+onRails includes 17 standing rules, 33 skills, 35 eval scenarios and 5 always-stop actions. Read about the kit's [principles](guide/principles.md) and [evidence](guide/evidence.md).
 
 ## 🧰 Opinionated defaults
 
@@ -157,7 +157,7 @@ If you build the full schema, then the API, then the UI, there’s nothing to tr
 - **Each pass is cut into thin steps.** A slice is one thing the app lets you do, like "the shared list". A step is the smallest change to it that you can try, like "add an item". One step is one issue and one pull request, so every merge gives you something new to try. If test is still dark, try it locally.
 - **The MVP is the core, the support it needs and the floor** (such as sign-in and who sees what). A non-core must you insist on can go in as a supporting slice capped at pass 1 or 2. The rest comes after.
 - **A gate between passes:** a fresh audit and cleanup, which start at once, and you can try it while that work runs. The re-plan follows your try-out below Full. On Full, `qa` tries it and the re-plan goes ahead. Later passes stay an outline until then.
-- **The end of the last pass is "MVP complete" on the test site, not launch.** Going live is your call, whenever you choose.
+- **The end of pass 1 is "MVP reached"; the end of the last pass is "v1 ready on the test site", not launch.** Going live is your call, whenever you choose.
 - **After the MVP, an hourglass:** the shape turns upside down and widens. Each layer adds new features, each in thin, plus a pass on what's already there, the core every time. Same gate between layers.
 
 **In agile terms**, a step is a user story sliced vertically. A slice is the activity its stories belong to. A pass or a layer is an iteration. The gate is the review, the retro and backlog refinement in one. `features.md` is the backlog. "Done means" in `pyramid.md` is the definition of done. Three in flight is the default work-in-progress limit. The kit makes agents follow these rules. [The research behind it](research/agile-flow.md)
@@ -289,7 +289,7 @@ A **stack pack** is that stack already working: configs, the folder skeleton, an
 
 | Pack | Status | What's in it |
 |---|---|---|
-| [`tanstack-start`](stacks/tanstack-start/) | Ready | The default web stack on Cloudflare. It runs, tests and builds with no accounts and no keys. Security headers, rate limits, accessibility checks, SEO files, generators and deploys are in from the start. |
+| [`tanstack-start`](stacks/tanstack-start/) | Ready | The default web stack on Cloudflare. It runs, tests and builds with no accounts and no keys. Security headers, rate limits, accessibility checks, SEO files and deploys are in from the start. |
 | [`monorepo-expo`](stacks/monorepo-expo/) | Ready | One repo for web and mobile: an Expo app for iOS and Android, the web pack in `apps/web`, and one API contract both follow. |
 | [`astro`](stacks/astro/) | Ready | A static content site for blogs, marketing pages, portfolios and docs. Astro builds typed Markdown and MDX into HTML, served from Cloudflare Workers, with an RSS feed, a sitemap and swappable design-token themes. |
 | [`electron`](stacks/electron/) · [`electron-desktop`](stacks/electron-desktop/PACK.md) | Ready | A Windows and macOS desktop app: separate main, preload and renderer, a sandboxed renderer with no Node, IPC checked with schemas, a strict CSP, and a local gate with Playwright for Electron. Signing and auto-update need your own certificates. `electron-desktop` is the old stub name and only points to `electron`. |
@@ -402,7 +402,7 @@ A role's effort is the base. A job's own rule can raise it: a code review never 
 ```
 AGENTS.md                  ← rules every agent follows, every session (Codex + Claude)
 CLAUDE.md                  ← one line: @AGENTS.md
-.agents/skills/            ← the 36 skills, master copy (Codex reads this)
+.agents/skills/            ← the 33 skills, master copy (Codex reads this)
 .claude/skills/            ← the same skills (Claude Code reads this)
 .claude/settings.json      ← Claude Code: blocked git commands and hooks
 .claude/hooks/             ← the session-start and notify hooks
@@ -422,9 +422,9 @@ scripts/check-research.mjs ← checks a research folder: index, provenance, labe
 | Skills | |
 |---|---|
 | **You type** (6) | `idea` · `join` · `new` · `back` · `afk` · `update` |
-| **Planning** (9) | `grill` · `wireframes` · `name` · `stack` · `secrets` · `research` · `pyramid` · `issues` · `routing` |
+| **Planning** (5) | `secrets` · `research` · `pyramid` · `issues` · `routing` |
 | **The loop** (10) | `coordinate` · `build` · `diagnose` · `pr-review` · `pr-security` · `qa` · `test-by-hand-as-the-user` · `ask` · `automation` · `retro` |
-| **Know-how**, named in issues (3) | `dependencies` · `writing-for-agents` · `report-abuse` |
+| **Know-how**, named in issues (2) | `dependencies` · `writing-for-agents` |
 | **Stack packs** (2) | `stack-tanstack-start` · `stack-monorepo-expo` |
 
 Issues name [reference docs](.agents/docs/README.md) separately on their `Docs:` line.

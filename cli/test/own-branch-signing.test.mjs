@@ -130,7 +130,7 @@ test("AC-1455-5: WHEN setup-github.mjs --signing runs THEN it prints the key ste
 });
 
 test("AC-1455-6: WHEN the skills are synced THEN the copies match", () => {
-  const files = ["coordinate/scripts/own-branch.mjs", "name/scripts/setup-github.mjs", "name/SKILL.md", "idea/templates/profile.toml"];
+  const files = ["coordinate/scripts/own-branch.mjs", "name/scripts/setup-github.mjs", "idea/references/naming.md", "idea/templates/profile.toml"];
   for (const file of files) {
     const master = readFileSync(new URL(`.agents/skills/${file}`, ROOT), "utf8");
     for (const copy of [".claude/skills", "plugin/cli/kit/files/core/.agents/skills", "plugin/cli/kit/files/core/.claude/skills"]) {

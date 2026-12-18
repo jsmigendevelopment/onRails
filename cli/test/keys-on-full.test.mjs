@@ -325,7 +325,8 @@ test("AC-168-5: AGENTS.md links to setup instructions that leave only the sign-i
 });
 
 test("#168: ask's \"Setup step for you\" does every key step first, so the step holds only the sign-in and the paste", () => {
-  const setup = section(read(".agents/skills/ask/SKILL.md"), "## Setup step for you", "## Steps");
+  // #2621: the template and its rules moved to the reference the entry's "Setup step for you" loads.
+  const setup = read(".agents/skills/ask/references/setup-step.md");
   assert.match(setup, /\*\*A key\?\*\* Do every step you can first \(`secrets`, "Keys on Full"\): open the page, make the key, open where it goes\. The step you write holds only the sign-in and the paste\./);
 });
 

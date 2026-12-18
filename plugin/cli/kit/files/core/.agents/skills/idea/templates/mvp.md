@@ -17,10 +17,10 @@ Only what the core can't work without, plus the floor. Test each: does the core 
 
 ## Done when
 
-What the person must be able to do, end to end, on the test site, for the MVP to count as complete. Complete is not launch:
+The must-haves: what the person must be able to do, end to end, on the test site. Each keeps its ID; `docs/pyramid.md` maps every one to a step, a pass or an approved deferral. Done is not launch:
 
-1. 
-2. 
+- M1: 
+- M2: 
 
 ## Not in the MVP
 

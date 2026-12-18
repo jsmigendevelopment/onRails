@@ -197,8 +197,9 @@ function fakeGh(body, comments = []) {
 
 /** Step 12's commands in backticks, in order: the save, then the line. */
 function stepCommands() {
-  const text = readFileSync(join(ROOT, ".agents/skills/build/SKILL.md"), "utf8");
-  const bullet = text.split("\n").find((l) => l.startsWith("   - **Post the description's body record,**"));
+  // #2679: step 12 loads its pull request procedure from build's references/pull-request.md.
+  const text = readFileSync(join(ROOT, ".agents/skills/build/references/pull-request.md"), "utf8");
+  const bullet = text.split("\n").find((l) => l.startsWith("3. **Post the description's body record,**"));
   assert.ok(bullet, "build step 12 has the body-record bullet");
   const save = bullet.split("`").find((part) => part.startsWith("gh api "));
   const line = bullet.split("`").find((part) => part.startsWith("node .agents/skills/ask/scripts/body-record.mjs line --json "));

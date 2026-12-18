@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "ask",
+  "at": "2026-12-16T17:51:05.673Z",
+  "issue": 2091,
+  "pr": null,
+  "sha": null,
+  "job": null,
+  "tool": null,
+  "model": "unknown",
+  "effort": "unknown",
+  "rule": "AGENTS.md:41",
+  "rule_ok": true,
+  "level": "blocker",
+  "full_should_prevent": true,
+  "model_from": "profile-forbids-model-names",
+  "title": "PR 2096 needs a linked commit identity"
+}

@@ -5,7 +5,9 @@
 //   "inFlight": [{ "issue": <n>, "kind": "build|review|fix" }], "pullRequests": [{ "number": <n>, "issue": <n>,
 //   "state": "awaiting-review|changes-requested|awaiting-merge" }], "verifiedDecisionSources": ["<docs/path>"] }
 // In-flight and PR records can carry `branch`, `files` (changed paths, including rename sources), and `capped`
-// (true when the file list is incomplete). `verifiedDecisionSources` lists decision paths verified as files on main.
+// (true when the file list is incomplete). A PR record can carry `blocked: true` (labelled status:blocked at its head,
+// #2429): it starts no review or fix, and still holds its fence. `verifiedDecisionSources` lists decision paths
+// verified as files on main.
 // The plan lists merges first, then waiting reviews, then fixes for rejected pull requests, then new builds.
 // An automatic claim needs an authorised single-app issue in the normal or tiny lane with acceptance checks,
 // resolved decisions and a known fence. Dependencies and overlaps keep eligible issues waiting.
@@ -99,7 +101,8 @@ function validate(snapshot) {
     snapshot.issues.every((issue) => Number.isInteger(issue?.number)) &&
     strings(snapshot.verifiedDecisionSources ?? []) &&
     (snapshot.inFlight ?? []).every(validWork) &&
-    (snapshot.pullRequests ?? []).every((pr) => validWork(pr) && Number.isInteger(pr.number) && STATES.has(pr.state));
+    (snapshot.pullRequests ?? []).every((pr) => validWork(pr) && Number.isInteger(pr.number) && STATES.has(pr.state) &&
+      (pr.blocked === undefined || typeof pr.blocked === "boolean"));
   if (!ok) throw new Error("Expected a snapshot with slots, trusted, issues, inFlight and pullRequests.");
 }
 
@@ -110,7 +113,10 @@ export function dispatch(snapshot) {
   const issues = [...snapshot.issues].sort((a, b) => a.number - b.number);
   const open = new Map(issues.map((issue) => [issue.number, issue]));
   const inFlight = [...(snapshot.inFlight ?? [])].sort((a, b) => a.issue - b.issue);
-  const prs = [...(snapshot.pullRequests ?? [])].sort((a, b) => a.number - b.number);
+  const allPrs = [...(snapshot.pullRequests ?? [])].sort((a, b) => a.number - b.number);
+  // A blocked PR (#2429) waits for a new head: no review, fix or merge starts on it, and it keeps no slot.
+  const blocked = allPrs.filter((pr) => pr.blocked === true).map((pr) => pr.number);
+  const prs = allPrs.filter((pr) => pr.blocked !== true);
   const busy = new Set(inFlight.map((work) => work.issue));
   let free = Math.max(0, snapshot.slots - inFlight.length);
 
@@ -128,7 +134,7 @@ export function dispatch(snapshot) {
 
   // A holder can change files outside its declared Modules. Combine evidence from its active work and PRs.
   const fence = (n) => ({ n, modules: modulesOf(open.get(n)?.body) });
-  const holders = heldFences([...inFlight, ...prs], fence);
+  const holders = heldFences([...inFlight, ...allPrs], fence);
   const verifiedDecisionSources = new Set(snapshot.verifiedDecisionSources ?? []);
   const length = chains(issues);
   const ready = issues.filter((issue) => names(issue).includes("status:ready") && !holders.some((h) => h.n === issue.number))
@@ -158,7 +164,7 @@ export function dispatch(snapshot) {
     builds--;
     free--;
   }
-  return { at, merges, reviews, fixes, claim, exceptions, waiting, freeSlots: free };
+  return { at, merges, reviews, fixes, blocked, claim, exceptions, waiting, freeSlots: free };
 }
 
 function main() {

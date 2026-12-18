@@ -73,9 +73,9 @@ A change that makes a doc wrong updates that doc in the same pull request: `docs
 
 ### 10. Copy the nearest existing example
 
-Find the closest thing the repo already has, a module, a route or a test, and match its naming, error handling, file layout and test style. If a generator exists (`pnpm new:module` or similar), use it. Never free-write a module that a generator makes.
+Find the closest thing the repo already has, a module, a route or a test, and match its naming, error handling, file layout and test style. Never free-write a module: copy the nearest one and rename it.
 
-**Why:** one way of doing each thing keeps the repo readable. The generator already holds the right shape, and a free-written copy drifts from it on day one.
+**Why:** one way of doing each thing keeps the repo readable. The nearest example already holds the right shape, lint and the checks keep it, and a free-written module drifts from it on day one.
 
 ### 11. No swallowed errors
 

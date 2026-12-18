@@ -1,8 +1,8 @@
 // The stuck-PR doctor (#2393). It runs only when `health.mjs check` exits 1, and picks exactly one action per stuck PR
-// (open over 24h, or labelled needs-human or blocker) from the snapshot, with no model:
+// (open over 24h, or labelled needs-human, blocker or status:blocked) from the snapshot, with no model:
 //   close   a merged PR closes the same issue and merged after this one opened: superseded, naming it
 //   owner   credentials, money, publishing or deletion: left for the owner, untouched and uncommented
-//   decide  a needs-human or blocker label, or two no-op fix rounds at this head: the doctor decides from the library
+//   decide  a needs-human, blocker or status:blocked label, or two no-op fix rounds at this head: the doctor decides from the library
 //   merge   approved and green at the head it checked: merge at exactly that SHA
 //   fix     findings at this head: fix them, then send it back to review
 //   review  anything else, and findings already met by one no-op fix round at this head
@@ -29,7 +29,7 @@ export function choose(pr, project, actions) {
   const by = replacement(pr, project.merged);
   if (by) return { action: "close", why: `#${by.number} merged and closes the same issue`, replaced_by: by.number };
   if ((pr.labels || []).includes("owner-only") || OWNER_ONLY.test(pr.title)) return { action: "owner", why: "owner-only: credentials, money, publishing or deletion" };
-  const label = ["needs-human", "blocker"].find((l) => (pr.labels || []).includes(l));
+  const label = ["needs-human", "blocker", "status:blocked"].find((l) => (pr.labels || []).includes(l));
   if (label) return { action: "decide", why: `labelled ${label}` };
   const gate = fixGate(actions, project.repo, pr.number, pr.head_sha);
   if (gate === "blocker") return { action: "decide", why: `two no-op fix rounds at ${pr.head_sha.slice(0, 7)}` };

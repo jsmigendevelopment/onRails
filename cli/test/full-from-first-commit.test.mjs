@@ -14,7 +14,7 @@ import { guardCheckout, onMain } from "./full-row-fakes.mjs";
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const HEAD = "a".repeat(40);
 const TEMPLATE = read(".agents/skills/idea/templates/stack.md");
-// What `name` step 4 writes: the template with the chosen level on its **Level:** line.
+// What naming step 4 (idea's references/naming.md) writes: the template with the chosen level on its **Level:** line.
 const withLevel = (lvl) => TEMPLATE.replace(/(\*\*Level:\*\*\s*)recommended/, `$1${lvl}`);
 const FULL = withLevel("full");
 const RECOMMENDED = TEMPLATE;
@@ -41,24 +41,25 @@ function gate({ stack = FULL, files = PLAN, comments = [PASS], labels = [], api 
   return { ...r, calls: fake.calls() };
 }
 
+// `skill` is a skill's name, or a path for a reference file such as idea's references/naming.md (#2546).
 const step = (skill, start, end) => {
-  const text = read(`.agents/skills/${skill}/SKILL.md`);
+  const text = read(skill.includes("/") ? skill : `.agents/skills/${skill}/SKILL.md`);
   return text.slice(text.indexOf(start), end ? text.indexOf(end, text.indexOf(start)) : undefined);
 };
 
 test("AC-1008-1: WHEN /idea makes a new repo with Full chosen THEN its first commit already records Full and the person's decision row", () => {
   const zero = step("idea", "0. **Load the person's profile.**", "1. **Listen to the pitch.**");
   assert.match(zero, /Write the answer to `kickoff\/decisions\.md` as a row: the level, the person's exact words in quotes, originator `person`/);
-  assert.match(zero, /\*\*The level reaches main before any pull request\*\* \(#1008\)\. `name` writes it to `docs\/stack\.md` in the repo's first commit/);
+  assert.match(zero, /\*\*The level reaches main before any pull request\*\* \(#1008\)\. The naming step writes it to `docs\/stack\.md` in the repo's first commit/);
   assert.match(zero, /a pull request can't set the level it is checked on/);
   // A profile-only Full gets one yes-or-no question, and only the person's yes is their answer, never an AI pick (#1748).
   assert.match(zero, /Only the profile's `\[defaults\] automation` is `full`\? Ask exactly this, and nothing else: \*"Your profile suggests Full automation\. Use Full for this project\? \(yes\/no\)"\* A yes is "their exact words" for the row below\. A no, or no answer, goes to the table and the normal question\. The profile alone is never the person's answer\./);
   assert.doesNotMatch(zero, /`full`\), don't ask: take it and record it as "AI pick, not reviewed"/);
-  const four = step("name", "4. **Make it a git repo now.**", "5. **Create the GitHub repo");
+  const four = step(".agents/skills/idea/references/naming.md", "4. **Make it a git repo now.**", "5. **Create the GitHub repo");
   const put = four.indexOf("**Put the automation level in the first commit** (#1008)");
-  assert.ok(put > 0, "name step 4 puts the level in the first commit");
+  assert.ok(put > 0, "naming step 4 puts the level in the first commit");
   assert.ok(put < four.indexOf("Then make the first commit. It holds the level and its decision row."), "the level is written before the first commit");
-  assert.match(four, /Write `docs\/stack\.md` from `\.\.\/idea\/templates\/stack\.md`, with the level from the decisions on its `\*\*Level:\*\*` line/);
+  assert.match(four, /Write `docs\/stack\.md` from `\.agents\/skills\/idea\/templates\/stack\.md`, with the level from the decisions on its `\*\*Level:\*\*` line/);
   assert.match(four, /with originator `person` and their words quoted/);
   assert.match(step("idea", "7. **Tech grill.**", "8. **"), /already on main since the first commit: keep it as it is/);
   // The scaffold: the template's line is the one the guard reads, so the first commit's stack.md is Full to the guard.

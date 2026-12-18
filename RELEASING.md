@@ -55,26 +55,50 @@ Once a CI release has worked: **Settings** → **Publishing access** → **Requi
 ## Every release
 
 1. Make sure everything you want is merged, with its fragment in `changelog.d/`.
-2. On a branch, bump the version:
+2. **Freeze and rehearse the candidate** (#2417). The candidate is the commit main is at now. Until the bump merges, nothing else merges, records-only pull requests included. An agent that wrote none of the release's changes rehearses it, in a scratch worktree of the candidate with the bump applied (`npm run release:bump <version>` there, never pushed):
+   - clean installs from npm (the packed tarball) and from each host's plugin;
+   - upgrades from the last two versions, with local edits in the project: the dry run writes nothing, and a second run changes nothing;
+   - one issue taken through the loop with a planted failing check, which the loop must catch.
+
+   Each case runs in Claude Code and in Codex. The rehearser writes `docs/rehearsals/<version>.json`:
+
+   ```json
+   {
+     "version": "0.8.3",
+     "candidate_sha": "<the full 40-character SHA main is at>",
+     "rehearsed_by": "<the rehearsing session>",
+     "tarball_integrity": "<what `npm run release:digest` printed in cli/>",
+     "upgrades_from": ["0.8.2", "0.8.1"],
+     "rows": [
+       { "host": "claude-code", "case": "clean-npm", "installed_source": "npm onrails-0.8.3.tgz",
+         "skill_digest": "sha256:<64 hex>", "project_pin": "0.8.3", "result": "pass" }
+     ]
+   }
+   ```
+
+   `rows` holds exactly one row per host (`claude-code`, `codex`) and case (`clean-npm`, `clean-plugin`, `upgrade-from-<each of upgrades_from>`, `loop-planted-failure`), each with the digest of the skills the host loaded and the version the project pins. Every result is `pass`; a failing case stops the release. `rehearsal-record.mjs` in the coordinate skill checks the record.
+3. On a branch from the candidate, bump the version:
 
    ```bash
    cd cli && npm run release:bump 0.5.0
    ```
 
    It sets the version in `cli/package.json` and both plugin manifests, updates the `AGENTS.md` footer, and rebuilds `plugin/cli/`. It folds every fragment in `changelog.d/`, plus any lines still under **Unreleased**, into a new `## [0.5.0]` section in `CHANGELOG.md`: Added, Changed, Fixed, Removed, each sorted by issue number. Then it deletes those fragments. A fragment with a bad name, an unknown type or text that isn't a list item stops it before it changes anything: fix the fragment and run it again. This pull request is the only one that edits `CHANGELOG.md`. It lists the tests that name the old version. Update the ones that check the package version.
-3. Run `npm test`, then open a pull request and merge it.
-4. Tag the merge on `main` and push the tag:
+4. Commit the rehearsal record with the bump. Run `npm test`, then open a pull request whose description has the line `Rehearsal: docs/rehearsals/<version>.json`, and merge it. `pr-rules.mjs` refuses the bump unless that record is complete and its `candidate_sha` is the commit main is at: if main moved, rehearse again.
+5. Tag the merge on `main` and push the tag:
 
    ```bash
    git checkout main && git pull
    git tag v0.5.0 && git push origin v0.5.0
    ```
 
-5. Open the **release** run in the repo's **Actions** tab and approve it.
+6. Open the **release** run in the repo's **Actions** tab and approve it.
 
-The workflow stops if the tag isn't exactly `v` plus the version in `cli/package.json`. It runs the same checks as CI, checks the package holds only `bin/`, `src/`, `kit/`, `package.json`, `README.md` and `LICENSE`, then publishes with provenance (a signed record of which commit and workflow built it).
+The workflow stops if the tag isn't exactly `v` plus the version in `cli/package.json`. It runs the same checks as CI, checks the package holds only `bin/`, `src/`, `kit/`, `package.json`, `README.md` and `LICENSE`, then publishes with provenance (a signed record of which commit and workflow built it). Before `npm publish` packs, npm runs `prepublishOnly`: `release-digest.mjs` packs the CLI and stops the publish unless the tarball's integrity is the rehearsed one. The published tarball is the rehearsed file.
 
-A wrong tag? Delete it (`git push origin :refs/tags/v0.5.0`) and tag again. A version on npm can't be reused, so if a bad one went out, bump to the next one.
+Public counts (skills, checks, tests) come from the tagged tree, never from a branch.
+
+A version is never retagged. A wrong tag, or a publish the digest check stopped? Fix it and release the next version. A version on npm can't be reused either.
 
 ## The keyed evals
 

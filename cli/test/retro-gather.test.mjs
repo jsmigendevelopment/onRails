@@ -164,6 +164,9 @@ test("AC-830-5: WHEN the gatherer gets a bad argument THEN it prints the usage a
   }
 });
 
+// #2579: afk keeps its long-break steps (the hard stop among them) in references/overnight.md, loaded for a long break.
+const afkLong = () => skill("afk") + readFileSync(join(REPO, ".agents/skills/afk/references/overnight.md"), "utf8");
+
 test("AC-830-6: WHEN the back and afk skills are read THEN each calls /retro and the method, gatherer and template live in retro", () => {
   const retro = skill("retro");
   assert.match(retro, /^name: retro$/m);
@@ -174,8 +177,9 @@ test("AC-830-6: WHEN the back and afk skills are read THEN each calls /retro and
   assert.match(retro, /retro-gather\.mjs/);
   assert.match(retro, /docs\/retros\/<date>-<scope>\.md/);
   assert.match(retro, /nothing to retro/);
-  for (const name of ["back", "afk"]) assert.match(skill(name), /`\/retro`/, `${name} calls /retro`);
-  assert.doesNotMatch(skill("afk"), /the "Retro" section in `back`/, "afk no longer points at back's retro");
+  assert.match(skill("back"), /`\/retro`/, "back calls /retro");
+  assert.match(afkLong(), /`\/retro`/, "afk calls /retro");
+  assert.doesNotMatch(afkLong(), /the "Retro" section in `back`/, "afk no longer points at back's retro");
   assert.doesNotMatch(skill("back"), /Ask three questions|Keep at most 5 findings|Read the record, not your memory/, "back no longer holds the method");
   assert.equal(readFileSync(join(REPO, ".claude/skills/retro/SKILL.md"), "utf8"), retro, "the synced copy matches");
 });

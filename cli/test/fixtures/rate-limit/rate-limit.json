@@ -1,0 +1,7 @@
+{
+  "resources": {
+    "core": { "limit": 5000, "used": 5000, "remaining": 0, "reset": 1766080800, "resource": "core" },
+    "graphql": { "limit": 5000, "used": 4210, "remaining": 790, "reset": 1766082600, "resource": "graphql" }
+  },
+  "rate": { "limit": 5000, "used": 5000, "remaining": 0, "reset": 1766080800, "resource": "core" }
+}

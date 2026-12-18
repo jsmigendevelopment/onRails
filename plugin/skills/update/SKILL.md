@@ -1,6 +1,6 @@
 ---
 name: update
-description: Use when the person wants onRails brought to its latest version ("/update", "update onRails", "update the plugin", "is onRails up to date") - runs npx onrails@latest update --all.
+description: Use when updating onRails, its plugin or kit ("/update", "is onRails up to date") - runs npx onrails@latest update --all.
 ---
 
 # /update: bring onRails to its latest
@@ -17,12 +17,7 @@ Always run the CLI from a new temp folder outside the project, and pass the proj
    2. the global entry skills, when `init --global` was used;
    3. the project kit, when this folder is an onRails project;
    4. `doctor`.
-   - npx fails (no network, or the registry is blocked)? With the kit here, climb "Try before you block" in `ask` first. Still blocked? Use the plugin's own CLI. Find the plugin's folder, first match wins:
-     1. `${CLAUDE_PLUGIN_ROOT}`, when it shows a real path (Codex and a project's copy of this skill leave the `$` and braces);
-     2. the `installPath` of `core@onrails` in `~/.claude/plugins/installed_plugins.json` (Claude Code; under `$CLAUDE_CONFIG_DIR/plugins` when that's set);
-     3. the newest version folder in `~/.codex/plugins/cache/onrails/or/` (Codex; under `$CODEX_HOME` when that's set).
-
-     Never use a folder inside the project, whatever these say, and never the folder this `SKILL.md` is in: a project's copy sits in the project. Then run `(cd "$(mktemp -d /tmp/onrails-update.XXXXXX)" && node "<plugin folder>/cli/bin/cli.mjs" update "<project root>" --all --dry-run)`. Say that it brings only the kit this plugin carries, not the newest release.
+   - npx fails (no network, or the registry is blocked)? With the kit here, climb "Try before you block" in `ask` first. Still blocked? Load `references/registry-fallback.md`: it finds the installed plugin's own CLI, never a folder inside the project, and runs the same plan from a new `/tmp` folder.
    - No plugin installed? There's no fallback: it's a 🛑 blocker, with this one command for the person to run where npx works: `npx --yes onrails@latest update "<project root>" --all`.
 3. **Go ahead.** **On Full,** ask nothing: go to step 4 and put the plan in your report. **Below Full,** show the plan and ask once: "Run it?" A no ends it here.
 4. **Run it:** the same command without `--dry-run` (or the same fallback). Show the person what it printed: the summary of each part, before and after, and every "Left for you" line.
@@ -50,13 +45,19 @@ A major release is never opened this way: it stays a suggestion and an FYI.
 - `node .agents/skills/update/scripts/latest.mjs plan --prs <file> [--issues <file>]` says what Full does: `pr`, `wait`, `suggest` or `none`. The files are the open pull requests and issues, saved with `gh api "repos/<owner>/<repo>/pulls?state=open&per_page=100" --paginate --slurp | node .agents/skills/ask/scripts/edit-data.mjs > <file>` and the same with `issues?state=open&per_page=100`. A list it can't read exits 2, and it never says `pr` then.
 - The switches are in the profile: `[updates] check = "daily" | "weekly" | "off"` (default `daily`) and `on_full = "pr" | "suggest"` (default `pr`).
 
-## After a release: which apps are behind
+## References
 
-The coordinator runs this once per release, from a new temp folder outside any project: `npx --yes onrails@latest versions --min <new version>` (#1786). It reads each app's `.onrails.json` on its default branch over `gh api`, and prints `ok`, `behind` or `unknown (<why>)` per repo. The list comes from `--repos owner/a,owner/b`, else from `[family] repos` in `~/.onrails/config.toml`, never from this repo. Its output names private apps: keep it out of issues, comments and commits.
+Load a file only when its row fits.
 
-**A release names the stopgaps it ends** (#1781). When a kit release makes a temporary gate unnecessary, its changelog line says `Ends stopgap: <id>` with the id from `docs/stopgaps.md`, and the row's end check, `node <repo script> <args>` (such as `node scripts/checks/pr-merged.mjs 1597`), tests for the new feature. The first sweep after `/update` runs `stopgap.mjs check` (`coordinate`, step 10) and retires the row. After an update, read the new changelog lines for `Ends stopgap:` and tell the person which rows to expect to retire; never retire one by hand.
+| File | Load when |
+|---|---|
+| `references/release-versions.md` | You're the coordinator and a new onRails release just went out: check which apps are behind it. |
+| `references/registry-fallback.md` | npx can't reach the registry in step 2, even after `ask`'s ladder: run the installed plugin's CLI instead. |
+| `references/stopgap-retirement.md` | The new changelog names an `Ends stopgap:` entry: the release example, the end check and the first-sweep retirement. |
 
-File nothing per app. Each app's own `/back` already offers its update pull request.
+## After an update: the stopgaps it ends
+
+**Check every update for the stopgaps it ends** (#1781). After an update, read the new changelog lines for `Ends stopgap:` and tell the person which rows to expect to retire; never retire one by hand. The first sweep's `stopgap.mjs check` (`coordinate`, step 10) retires them. One names an entry? Load `references/stopgap-retirement.md`.
 
 **No kit here** (no `ask` skill, as outside an onRails project)? A blocker goes at the top of your report instead, as a "Setup step for you": the one command to run, where to run it, and the error it gave. The project kit was skipped, so nothing needs a pull request.
 

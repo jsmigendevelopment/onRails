@@ -1,6 +1,6 @@
 ---
 name: writing-for-agents
-description: Use when writing or editing what an agent reads ("write a skill", "update AGENTS.md", "this skill doesn't fire"). Text a person reads goes to the writing-for-people reference doc.
+description: Use when writing or editing what an agent reads ("write a skill", "update AGENTS.md", "this skill doesn't fire"). Text a person reads goes to writing-for-people.
 ---
 
 # Writing for agents
@@ -18,13 +18,7 @@ An agent reads every word, every run. Each line you add takes attention from the
 
 ## A description that triggers
 
-The description is the only part of a skill loaded every session. Its words decide when the skill fires.
-
-- Start with "Use when" and the job.
-- Then, in quotes, the words people really say: `("debug this", "it's broken")`. One phrase per distinct case. Three ways to say the same case is one case.
-- Use the words the person, the issues and the other skills already use. Shared words make it fire.
-- At most 250 bytes, triggers only: the steps go in the body. In the kit, `node scripts/sync-skills.mjs --check` fails a longer one.
-- A skill that doesn't fire? Fix the description's words first. Copying the skill into `AGENTS.md` is the last resort.
+The description is the only part of a skill loaded every session. Its words decide when the skill fires. Adding a skill, changing its description, or its trigger fails? Load `references/descriptions.md` and follow every step before you commit.
 
 ## Steps that end on "done when"
 
@@ -57,11 +51,19 @@ Read each sentence and ask: if I delete it, does the agent act any differently? 
 - **In the kit repo:** run `node scripts/sync-skills.mjs`, then `cd cli && npm run bundle && npm test`. Commit both copies and `plugin/`. Then `node scripts/sync-skills.mjs --check` must pass, run from the session before the pull request. `CONTRIBUTING.md` has the rest.
 - **In an app:** copy `.agents/skills` over `.claude/skills`. `npx onrails doctor` checks that they match, and `doctor --fix` copies them. A change to `AGENTS.md`, `.agents/` or `.claude/` gets the weakening review, and below Full the person's `human-approved` label too (`coordinate`, Rules).
 - **Fixed a kit skill inside an app?** The kit should get the fix too. Draft an issue for the kit (see "Retro" in `back`).
-- **A new skill in the kit:** add it to the skills list in `AGENTS.md`, the skill count and table in `README.md`, the cheat sheet if a person might type it, and a `CHANGELOG.md` line.
+- **A new skill in the kit:** the indexes it joins are in `references/descriptions.md`.
 
 ## Test it
 
 Start a fresh session. Say a trigger phrase and watch. Did it fire? Did it do every step? Fix the words that failed, not the ones that only look long.
+
+## References
+
+Load a file only when its row fits.
+
+| File | Load when |
+|---|---|
+| `references/descriptions.md` | a skill is added, its description changes, or its trigger fails: the description checklist |
 
 ---
 

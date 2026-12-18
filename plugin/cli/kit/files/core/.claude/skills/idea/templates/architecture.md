@@ -24,7 +24,7 @@ Filled in by `join` for a repo that already had its own ways. One row per clash 
 
 Module-based, in the style of the code-with-antonio app repos. A feature's UI, hooks, server code and schemas live together in one folder.
 
-> **This layout is for a single full-stack web app** (TanStack Start, React Router, Next.js-style apps, and similar). It doesn't fit a monorepo, a native iOS, Android or Windows app, a game engine project like Unity, or a CLI. For those, the `stack` step picks that platform's usual layout. The rules above still apply: features stay decoupled, and shared code never imports a feature.
+> **This layout is for a single full-stack web app** (TanStack Start, React Router, Next.js-style apps, and similar). It doesn't fit a monorepo, a native iOS, Android or Windows app, a game engine project like Unity, or a CLI. For those, the tech grill picks that platform's usual layout. The rules above still apply: features stay decoupled, and shared code never imports a feature.
 
 ```
 src/
@@ -81,7 +81,7 @@ scripts/
 ```
 
 - **Files are kebab-case.** Views end in `-view.tsx`, sections in `-section.tsx`, and each exports a PascalCase component. Hooks are `use-*.ts`. Stores are `*-store.ts`.
-- **Generators** make a module, a route, a section and a component in this shape. Use them.
+- **Lint and the checks** hold this shape. A new module, route, section or component copies the nearest existing one.
 - Every section handles its loading, empty and error states.
 
 ## UI layers
@@ -222,7 +222,7 @@ request → <feature>.functions.ts → <feature>.controller.ts → <feature>.ser
 
 ## Code
 
-- **New module, route, section or component:** run the generator (`pnpm new:module <name>` and the others in "Commands that work here"). Never free-write one it makes. For anything else, copy the nearest existing example.
+- **New module, route, section or component, or anything else:** copy the nearest existing example and rename it. Never free-write one.
 - **Size:** lint warns at 300 lines a file and fails at 500. Functions stay under about 60 lines. Split by responsibility.
 - **Imports:** use the `@/` alias, not deep `../../..`, and import from the file itself, never a folder's `index.ts`. Order: packages, then `@/`, then relative. Lint sorts them.
 - **Errors:** throw or return `AppError` from `lib/errors.ts`. No empty catch, and never drop a caught error.

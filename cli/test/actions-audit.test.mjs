@@ -297,11 +297,11 @@ test("AC-1451-8: WHEN the audit or setup-github --actions runs THEN no file unde
   assert.match(setup.stdout, /S4\. .*`\/\.github\/ @acme` to \.github\/CODEOWNERS.*"Require review from Code Owners"/);
 });
 
-test("AC-1451-9: WHEN the skills are synced THEN the copies match, and stack step 11 names setup-github --actions", () => {
+test("AC-1451-9: WHEN the skills are synced THEN the copies match, and the tech grill's step 11 names setup-github --actions", () => {
   const sync = spawnSync(process.execPath, ["scripts/sync-skills.mjs", "--check"], { cwd: REPO, encoding: "utf8", env: safeEnv() });
   assert.equal(sync.status, 0, sync.stdout + sync.stderr);
   const sentence = 'With `ci = "actions"`, run `node .agents/skills/name/scripts/setup-github.mjs --actions` and give the person its steps';
-  for (const dir of [".agents", ".claude"]) assert.ok(readFileSync(join(REPO, dir, "skills/stack/SKILL.md"), "utf8").includes(sentence), dir);
+  for (const dir of [".agents", ".claude"]) assert.ok(readFileSync(join(REPO, dir, "skills/idea/references/stack.md"), "utf8").includes(sentence), dir);
   for (const name of ["actions-audit.mjs", "actions-steps.mjs", "workflow-read.mjs", "setup-github.mjs"])
     assert.equal(readFileSync(join(REPO, ".claude/skills/name/scripts", name), "utf8"), readFileSync(join(REPO, ".agents/skills/name/scripts", name), "utf8"), name);
 });

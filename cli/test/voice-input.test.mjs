@@ -182,15 +182,17 @@ test("AC-457-1: WHEN /idea or /join starts THEN each asks once if the profile ha
   assert.ok(line > template.indexOf("[me]\n") && line < template.indexOf("[me.signature]"), "input = \"\" sits in [me]");
 });
 
-test("AC-457-2: WHEN AGENTS.md is read THEN one line under 'Who you're working with' points to the script and the rule", () => {
-  const who = section(text("AGENTS.md"), "Who you're working with");
+// #2552 moved "Who you're working with" from AGENTS.md into ask; AGENTS.md keeps a one-line route to it (AC-2552-1).
+test("AC-457-2: WHEN ask's 'Who you're working with' is read THEN one line points to the script and the rule", () => {
+  const who = section(text(".agents/skills/ask/SKILL.md"), "Who you're working with");
   const line = who.split("\n").find((l) => /voice\.mjs/.test(l)) ?? "";
   assert.match(line, /^- /);
   assert.match(line, /node \.agents\/skills\/ask\/scripts\/voice\.mjs/);
   assert.match(line, /voice or both/);
-  assert.match(line, /`ask`'s `references\/voice\.md`/);
+  assert.match(line, /`references\/voice\.md`/);
   assert.ok(line.length < 260, "one short line");
-  assert.equal(who.split("\n").filter((l) => l.startsWith("- ")).length, 3, "the two existing bullets are unchanged");
+  assert.match(who, /^- Build what the product owner asks for/m, "the owner bullet moved with it");
+  assert.match(who, /^- [^\n]*Ask in plain words, then name the term\./m, "the plain-words bullet moved with it");
 });
 
 test("AC-457-2: WHEN input is voice or both THEN ask's voice rule reads by sound and never corrects the wording", () => {

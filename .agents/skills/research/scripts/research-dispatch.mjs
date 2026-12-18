@@ -17,7 +17,8 @@ import { DONE, LABEL, RUNNING, buildBrief, plan, publicAnswer, revisionOf } from
 import { commandFor } from "./command-for.mjs";
 import { parseToml } from "./prose-toml.mjs";
 import { researchFolder } from "./research-path.mjs";
-import { personalProfilePath, profileBytes, readRestricted } from "./research-profile.mjs";
+import { lookup, writeReceipt } from "./research-lookup.mjs";
+import { personalProfilePath, profileBytes, readLibrarySetting, readRestricted } from "./research-profile.mjs";
 
 const USAGE = "Usage: node research-dispatch.mjs sweep --repo <owner/name> [--project <dir>] | run --repo <owner/name> --issue <n> --token <t> [--project <dir>]";
 const FOOTER = "\n\n— agent post from the research dispatcher (#2391)";
@@ -125,7 +126,8 @@ export function capture({ folder, issue, revision, brief, report, started, finis
 }
 
 /**
- * One detached run for one question. deps: repo, project, dir, issue, token, gh, readIssue(), mainSha(), runModel(brief),
+ * One detached run for one question. deps: repo, project, dir, issue, token, gh, readIssue(), lookup(question) →
+ * { state, ref, receipt }, mainSha(), runModel(brief),
  * libraryFolder(), restricted, now(). Returns { lines, code }.
  */
 export function runOne(deps) {
@@ -143,6 +145,16 @@ export function runOne(deps) {
     const question = deps.readIssue();
     if (!question) return fail("the question's text could not be verified as trusted");
     if (revisionOf(question) !== lock.revision) return fail("the question was edited after launch");
+    // #2068: no model run without a lookup receipt, and none when the library already answers the question.
+    const looked = deps.lookup(question);
+    if (!looked?.receipt) return fail("no lookup receipt: the research library was not searched first");
+    if (looked.state === "hit") {
+      comment(gh, repo, issue, `The research library already answers this question. Library reference: \`${looked.ref}\` (private record). No model run.`);
+      dropLabel(gh, repo, issue, RUNNING);
+      addLabel(gh, repo, issue, DONE);
+      writeLock(dir, { ...lock, status: "done", finished: new Date(now()).toISOString(), ref: looked.ref, kind: "library" });
+      return { lines: [`#${issue} library: ${looked.ref}`], code: 0 };
+    }
     const mainSha = deps.mainSha();
     const brief = buildBrief({ issue: question, repo, mainSha });
     const report = (deps.runModel(brief) ?? "").trim();
@@ -240,6 +252,12 @@ async function main(argv) {
     repo: args.repo, project, dir, issue: args.issue, token: args.token, gh, now: Date.now,
     readIssue: () => verify([JSON.parse(ghApi([`repos/${args.repo}/issues/${args.issue}`]))])[0] ?? null,
     mainSha: () => mainSha(project),
+    lookup: (question) => {
+      const library = readLibrarySetting({ projectDir: project }).library_path || undefined;
+      const result = lookup({ question: question.title, library });
+      const receipt = writeReceipt(result, { question: question.title, task: `${args.repo}#${args.issue}`, role: "research-dispatch" });
+      return { state: result.state, ref: receipt.chosen, receipt };
+    },
     runModel: (brief) => {
       if (!words) throw new Error("[research] planner is not set in the personal profile");
       return runModel(words, brief, project);

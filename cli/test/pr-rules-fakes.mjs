@@ -20,7 +20,7 @@ export function checkout(attributes = "") {
   const dir = tmp("onrails-rules-");
   git(dir, "init", "-q");
   mkdirSync(join(dir, SCRIPTS), { recursive: true });
-  for (const name of ["pr-rules.mjs", "changelog-fragments.mjs", "exfil.mjs", "exfil-guarded.mjs", "exfil-guarded-html.mjs", "exfil-hosts.mjs", "exfil-hosts-read.mjs", "html-comments.mjs", "lane-evidence.mjs", "scan-paths.mjs", "pr-scan.mjs", "pr-size.mjs", "pr-size-trust.mjs", "agent-files.mjs", "full-row.mjs", "full-row-main.mjs", "automation-level.mjs", "command-for.mjs", "insights-land.mjs", "insights-record.mjs", "insights-usage.mjs", "decision-signoff.mjs", "who-decides.mjs", "../references/who-decides.md"]) {
+  for (const name of ["pr-rules.mjs", "changelog-fragments.mjs", "rehearsal-record.mjs", "exfil.mjs", "exfil-guarded.mjs", "exfil-guarded-html.mjs", "exfil-hosts.mjs", "exfil-hosts-read.mjs", "html-comments.mjs", "lane-evidence.mjs", "scan-paths.mjs", "pr-scan.mjs", "pr-size.mjs", "pr-size-trust.mjs", "agent-files.mjs", "full-row.mjs", "full-row-main.mjs", "automation-level.mjs", "command-for.mjs", "insights-land.mjs", "insights-record.mjs", "insights-usage.mjs", "decision-signoff.mjs", "who-decides.mjs", "../references/who-decides.md"]) {
     // A script main doesn't have yet is left out, so red-on-main can run a head's new test against main (#1867).
     if (existsSync(source(name))) mkdirSync(dirname(join(dir, SCRIPTS, name)), { recursive: true }), copyFileSync(source(name), join(dir, SCRIPTS, name));
   }

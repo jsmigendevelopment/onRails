@@ -6,7 +6,6 @@
     "pa": "The personal-assistant kit; optional and private, ships beside onRails as its own plugin. In this repo it owns only the files named here."
   },
   "skills": {
-    "a11y": ["core"],
     "afk": ["autopilot"],
     "ask": ["core", "pa"],
     "automation": ["autopilot"],
@@ -16,7 +15,6 @@
     "dependencies": ["core"],
     "diagnose": ["core"],
     "figures": ["core"],
-    "grill": ["core"],
     "idea": ["core"],
     "issues": ["core"],
     "join": ["core"],
@@ -26,20 +24,14 @@
     "pr-security": ["core"],
     "pyramid": ["core"],
     "qa": ["core"],
-    "report-abuse": ["core"],
     "research": ["core"],
     "retro": ["core", "autopilot"],
     "routing": ["core", "pa"],
     "secrets": ["core"],
-    "seo": ["core"],
-    "stack": ["core"],
     "stack-monorepo-expo": ["core"],
     "stack-tanstack-start": ["core"],
     "test-by-hand-as-the-user": ["core"],
     "update": ["core"],
-    "web-performance": ["core"],
-    "web-security": ["core"],
-    "wireframes": ["core"],
     "writing-for-agents": ["core"],
     "writing-for-people": ["core"]
   },
@@ -48,19 +40,21 @@
       { "owners": ["autopilot"], "files": ["worklog.mjs"] }
     ],
     "ask": [
-      { "owners": ["core"], "files": ["ask-decision.mjs", "ask-preflight.mjs", "automation-level.mjs", "body-record.mjs", "command-for.mjs", "edit-data.mjs", "fetch-guard-controls.mjs", "fetch-guard-filters.mjs", "fetch-guard-shell.mjs", "fetch-guard-sources.mjs", "fetch-guard-wrappers.mjs", "fetch-guard.mjs", "file-guard.mjs", "github-records.mjs", "identity-profile.mjs", "machine.mjs", "observe-asks.mjs", "preflight-ci.mjs", "preflight-gh-path.mjs", "preflight-identity.mjs", "preflight-layout.mjs", "preflight-output.mjs", "preflight-owner.mjs", "preflight-record.mjs", "preflight-registry.mjs", "preflight-spawn.mjs", "preflight-sys.mjs", "preflight-versions.mjs", "preflight.mjs", "procs-hooks.mjs", "procs-match.mjs", "procs-path.mjs", "procs-quiet-rule.mjs", "procs-records.mjs", "procs-stop.mjs", "procs-store.mjs", "procs-sys.mjs", "procs-wait.mjs", "procs-winacl.mjs", "procs.mjs", "request-id.mjs", "trust-io.mjs", "trust-live.mjs", "trust-settings.mjs", "trust.mjs", "voice.mjs"] }
+      { "owners": ["core"], "files": ["ask-decision.mjs", "ask-preflight.mjs", "automation-level.mjs", "body-record.mjs", "command-for.mjs", "edit-data.mjs", "fetch-guard-controls.mjs", "fetch-guard-filters.mjs", "fetch-guard-shell.mjs", "fetch-guard-sources.mjs", "fetch-guard-wrappers.mjs", "fetch-guard.mjs", "file-guard.mjs", "github-records.mjs", "identity-profile.mjs", "machine.mjs", "observe-asks.mjs", "preflight-ci.mjs", "preflight-gh-path.mjs", "preflight-identity.mjs", "preflight-layout.mjs", "preflight-output.mjs", "preflight-owner.mjs", "preflight-record.mjs", "preflight-registry.mjs", "preflight-spawn.mjs", "preflight-sys.mjs", "preflight-versions.mjs", "preflight.mjs", "procs-hooks.mjs", "procs-match.mjs", "procs-path.mjs", "procs-quiet-rule.mjs", "procs-records.mjs", "procs-stop.mjs", "procs-store.mjs", "procs-sys.mjs", "procs-wait.mjs", "procs-winacl.mjs", "procs.mjs", "reload-rules.mjs", "reload.mjs", "request-id.mjs", "trust-io.mjs", "trust-live.mjs", "trust-relay.mjs", "trust-settings.mjs", "trust.mjs", "voice.mjs"] }
     ],
     "back": [
       { "owners": ["autopilot"], "files": ["loop-status.mjs", "research-count.mjs", "since-merge.mjs"] }
     ],
+    "build": [
+      { "owners": ["core"], "files": ["check-counterexample.mjs", "context.mjs"] }
+    ],
     "coordinate": [
-      { "owners": ["core"], "files": ["agent-files.mjs", "board-asks.mjs", "board.mjs", "changelog-fragments.mjs", "check-comment.mjs", "command-for.mjs", "decision-signoff.mjs", "dependabot-bump.mjs", "dependabot-go.mjs", "evidence-claims.mjs", "evidence-reads.mjs", "evidence-records-only.mjs", "evidence.mjs", "exfil-guarded-html.mjs", "exfil-guarded.mjs", "exfil-hosts-read.mjs", "exfil-hosts.mjs", "exfil.mjs", "fence.mjs", "fix-round-charge.mjs", "gate-process.mjs", "gate-tests.mjs", "gate.mjs", "gates-mode.mjs", "git-hooks.mjs", "head-gate.mjs", "html-comments.mjs", "insights-carry.mjs", "insights-land.mjs", "insights-record.mjs", "insights-runs.mjs", "insights-sample.mjs", "insights-usage.mjs", "insights-week.mjs", "insights.mjs", "lane-evidence.mjs", "manifest-merge.mjs", "mark-check.mjs", "merge-hold.mjs", "missing-records.mjs", "own-branch.mjs", "policy-read.mjs", "policy.mjs", "pr-rules.mjs", "pr-scan.mjs", "pr-size-trust.mjs", "pr-size.mjs", "ready-queue.mjs", "review-assignment.mjs", "saved-pass.mjs", "scan-paths.mjs", "session-mode.mjs", "spawn-guard.mjs", "stop-switch.mjs", "stopgap.mjs", "uplink.mjs"] },
-      { "owners": ["core"], "files": ["agent-files.mjs", "board-asks.mjs", "board.mjs", "changelog-fragments.mjs", "check-comment.mjs", "command-for.mjs", "decision-signoff.mjs", "dependabot-bump.mjs", "dependabot-go.mjs", "evidence-claims.mjs", "evidence-reads.mjs", "evidence-records-only.mjs", "evidence.mjs", "exfil-guarded-html.mjs", "exfil-guarded.mjs", "exfil-hosts-read.mjs", "exfil-hosts.mjs", "exfil.mjs", "fence.mjs", "fix-round-charge.mjs", "gate-process.mjs", "gate-tests.mjs", "gate.mjs", "gates-mode.mjs", "git-hooks.mjs", "head-gate.mjs", "html-comments.mjs", "insights-carry.mjs", "insights-land.mjs", "insights-record.mjs", "insights-runs.mjs", "insights-sample.mjs", "insights-usage.mjs", "insights-week.mjs", "insights.mjs", "lane-evidence.mjs", "manifest-merge.mjs", "mark-check.mjs", "merge-hold.mjs", "merge-ready-state.mjs", "merge-ready.mjs", "missing-records.mjs", "own-branch.mjs", "policy-read.mjs", "policy.mjs", "pr-rules.mjs", "pr-scan.mjs", "pr-size-trust.mjs", "pr-size.mjs", "ready-queue.mjs", "saved-pass.mjs", "scan-paths.mjs", "session-mode.mjs", "spawn-guard.mjs", "stop-switch.mjs", "stopgap.mjs", "uplink.mjs"] },
-      { "owners": ["autopilot"], "files": ["audit.mjs", "automation-level.mjs", "dispatcher.mjs", "doctor.mjs", "full-row-main.mjs", "full-row.mjs", "health-collect.mjs", "health.mjs", "timer.mjs"] },
+      { "owners": ["core"], "files": ["agent-files.mjs", "blocked.mjs", "board-asks.mjs", "board.mjs", "changelog-fragments.mjs", "check-comment.mjs", "command-for.mjs", "cto-question.mjs", "decision-signoff.mjs", "dependabot-bump.mjs", "dependabot-go.mjs", "evidence-claims.mjs", "evidence-reads.mjs", "evidence-records-only.mjs", "evidence.mjs", "exfil-guarded-html.mjs", "exfil-guarded.mjs", "exfil-hosts-read.mjs", "exfil-hosts.mjs", "exfil.mjs", "fence.mjs", "fix-round-charge.mjs", "gate-process.mjs", "gate-tests.mjs", "gate.mjs", "gates-mode.mjs", "git-hooks.mjs", "head-gate.mjs", "html-comments.mjs", "insights-carry.mjs", "insights-land.mjs", "insights-record.mjs", "insights-runs.mjs", "insights-sample.mjs", "insights-usage.mjs", "insights-week.mjs", "insights.mjs", "lane-evidence.mjs", "launch-preflight.mjs", "manifest-merge.mjs", "mark-check.mjs", "merge-hold.mjs", "merge-ready-state.mjs", "merge-ready.mjs", "missing-records.mjs", "own-branch.mjs", "policy-read.mjs", "policy.mjs", "pr-rules.mjs", "pr-scan.mjs", "pr-size-trust.mjs", "pr-size.mjs", "ready-queue.mjs", "rehearsal-record.mjs", "relay-decision.mjs", "remote-proof.mjs", "review-assignment.mjs", "saved-pass.mjs", "scan-paths.mjs", "session-mode.mjs", "spawn-guard.mjs", "stop-switch.mjs", "stopgap.mjs", "uplink.mjs", "who-decides.mjs"] },
+      { "owners": ["autopilot"], "files": ["audit.mjs", "automation-level.mjs", "dispatcher.mjs", "dispute.mjs", "doctor.mjs", "full-row-main.mjs", "full-row.mjs", "health-collect.mjs", "health.mjs", "timer.mjs"] },
       { "owners": ["core", "autopilot"], "files": ["board-sync.mjs", "flow.mjs", "launch-op.mjs", "launches.mjs", "ledger.mjs", "main-status.mjs", "merge-clear.mjs", "merge.mjs", "orphans.mjs", "overlap.mjs", "waits.mjs"] }
     ],
     "figures": [
-      { "owners": ["core"], "files": ["check-spec.mjs", "check-svg.mjs", "draw.mjs", "equivalent.mjs", "registry.mjs", "render.mjs", "svg-scan.mjs", "svg-values.mjs", "widths.mjs"] }
+      { "owners": ["core"], "files": ["check-spec.mjs", "check-svg.mjs", "equivalent.mjs", "render.mjs"] }
     ],
     "issues": [
       { "owners": ["core"], "files": ["check-gate-acs.mjs", "check-issue-readiness.mjs", "check-issue-size.mjs"] }
@@ -69,19 +63,19 @@
       { "owners": ["core"], "files": ["actions-audit.mjs", "actions-steps.mjs", "command-for.mjs", "required-checks.mjs", "setup-github.mjs", "workflow-read.mjs"] }
     ],
     "pr-review": [
-      { "owners": ["core"], "files": ["check-review.mjs", "red-on-main-go-shape.mjs", "red-on-main-go.mjs", "red-on-main-plan.mjs", "red-on-main-tap.mjs", "red-on-main.mjs"] }
+      { "owners": ["core"], "files": ["check-review.mjs", "red-on-main-go-shape.mjs", "red-on-main-go.mjs", "red-on-main-plan.mjs", "red-on-main-tap.mjs", "red-on-main.mjs", "review-records.mjs", "review-rounds.mjs"] }
     ],
     "pyramid": [
-      { "owners": ["core"], "files": ["check-plan.mjs"] }
+      { "owners": ["core"], "files": ["challenge-verdict.mjs", "challenge.mjs", "check-plan.mjs", "plan-coverage.mjs", "plan-gate.mjs", "plan-graph.mjs"] }
     ],
     "qa": [
-      { "owners": ["core"], "files": ["showboat.mjs"] }
+      { "owners": ["core"], "files": ["qa-result.mjs", "showboat.mjs"] }
     ],
     "research": [
-      { "owners": ["core"], "files": ["check-filing.mjs", "check-research.mjs", "command-for.mjs", "known.mjs", "prose-toml.mjs", "research-destination.mjs", "research-library.mjs", "research-path.mjs", "research-profile.mjs"] }
+      { "owners": ["core"], "files": ["check-filing.mjs", "check-research.mjs", "command-for.mjs", "known.mjs", "prose-toml.mjs", "research-answer.mjs", "research-catalogue.mjs", "research-destination.mjs", "research-dispatch.mjs", "research-library.mjs", "research-lookup.mjs", "research-path.mjs", "research-profile.mjs"] }
     ],
     "retro": [
-      { "owners": ["core"], "files": ["insights-record.mjs", "insights-usage.mjs", "retro-gather.mjs", "retro-sources.mjs"] },
+      { "owners": ["core"], "files": ["insights-record.mjs", "insights-usage.mjs", "kit-lesson.mjs", "retro-actions.mjs", "retro-gather.mjs", "retro-sources.mjs"] },
       { "owners": ["autopilot"], "files": ["retro-due.mjs"] }
     ],
     "routing": [
@@ -95,7 +89,7 @@
       { "owners": ["core"], "files": ["latest-report.mjs", "latest.mjs"] }
     ],
     "writing-for-people": [
-      { "owners": ["core"], "files": ["automation-level.mjs", "check-notes.mjs", "check-outline.mjs", "check-prose.mjs", "command-for.mjs", "notes-html-forms.mjs", "notes-html-hide.mjs", "notes-html.mjs", "notes-links.mjs", "notes-markdown.mjs", "outline-read.mjs", "prose-config.mjs", "prose-extract.mjs", "prose-inline.mjs", "prose-rules.mjs", "prose-toml.mjs", "research-destination.mjs", "research-library.mjs", "research-profile.mjs", "resolve-voice.mjs"] }
+      { "owners": ["core"], "files": ["check-notes.mjs", "check-outline.mjs", "check-prose.mjs", "prose-toml.mjs", "research-library.mjs", "resolve-voice.mjs"] }
     ]
   },
   "distributions": {
@@ -106,6 +100,8 @@
       "about": "Where each tooling copy comes from. A key ending in / is a folder copied from the source folder (a * segment matches one folder name); a folder key with a file source is that file's generated output; any other key is one file.",
       "sources": {
         "cli/kit/files/core/AGENTS.md": "AGENTS.md",
+        "cli/kit/files/core/.agents/docs/": ".agents/docs/",
+        "cli/kit/files/core/.agents/tools/": ".agents/tools/",
         "cli/kit/files/core/CLAUDE.md": "CLAUDE.md",
         "cli/kit/files/core/.claude/settings.json": ".claude/settings.json",
         "cli/kit/files/core/.claude/hooks/": ".claude/hooks/",
@@ -114,6 +110,8 @@
         "cli/kit/files/core/.codex/rules/": ".codex/rules/",
         "cli/kit/files/core/.github/ISSUE_TEMPLATE/slice.md": ".github/ISSUE_TEMPLATE/slice.md",
         "plugin/cli/kit/files/core/AGENTS.md": "AGENTS.md",
+        "plugin/cli/kit/files/core/.agents/docs/": ".agents/docs/",
+        "plugin/cli/kit/files/core/.agents/tools/": ".agents/tools/",
         "plugin/cli/kit/files/core/CLAUDE.md": "CLAUDE.md",
         "plugin/cli/kit/files/core/.claude/settings.json": ".claude/settings.json",
         "plugin/cli/kit/files/core/.claude/hooks/": ".claude/hooks/",

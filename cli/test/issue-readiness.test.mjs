@@ -8,8 +8,11 @@ import { safeEnv, tmp } from "./helpers.mjs";
 
 const skill = (name) => readFileSync(new URL(`../../.agents/skills/${name}/SKILL.md`, import.meta.url), "utf8");
 const script = fileURLToPath(new URL("../../.agents/skills/issues/scripts/check-issue-readiness.mjs", import.meta.url));
-const checks = "## Acceptance checks\n\n- [ ] `auto` AC-995-1: WHEN a visitor opens the list\n  THEN it shows their items.\n";
-const scope = "## Out of scope\n\n- Editing items.\n";
+// #2318: a ready body names a caller that keeps working, and its `auto` check names the wrong build it catches.
+const keeps = "**Keeps working:** the list page for a signed-in owner.\n";
+const checks = "## Acceptance checks\n\n- [ ] `auto` AC-995-1: WHEN a visitor opens the list\n  THEN it shows their items.\n"
+  + "  Proof — the list route test; catches: a build that shows another user's items.\n\n" + keeps;
+const scope = `${keeps}\n## Out of scope\n\n- Editing items.\n`;
 
 test("AC-995-1: WHEN the coordinator assigns an incomplete issue THEN it writes the missing checks and fence before starting a builder", () => {
   const steps = skill("coordinate").split(/^\d+\. \*\*/m);

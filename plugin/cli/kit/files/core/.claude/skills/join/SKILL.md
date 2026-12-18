@@ -19,15 +19,8 @@ Already set up (there's a `docs/state.md`)? Use `/back` instead.
 
 Never remove an existing CI workflow in this step: tell the person what you found. onRails checks run locally alongside them, and removing them is the owner's optional choice, separate from adoption.
 
-0. **Ask the automation level first** (see `automation`). Show this table, and say in one line how it differs from the risk dial: *the automation level is how much agents do without you; the risk dial is how careful each merge is.* The profile's `[defaults] automation` is the suggested pick. For a repo other people already ship from, recommend Hands-on or Recommended, never Full. Write it into `docs/stack.md` in step 7.
+0. **Ask the automation level first** (see `automation`). Open `references/automation-choice.md` now: the levels table to show, the risk dial line and the suggested pick. For a repo other people already ship from, recommend Hands-on or Recommended, never Full. Write it into `docs/stack.md` in step 7.
    - **Full chosen? Put it on main first** (#1008). The merge guard reads the level only from main, so a pull request can't set the level it is checked on. Before any other pull request, open one tiny pull request that holds only two things: the "Automation level" section of `docs/stack.md` (from the `idea` skill's `templates/stack.md`, every switch as `automation`'s table sets it for Full) and a row in `docs/decisions.md` with the person's exact words in quotes and originator `person`: its Decision text reads `Full automation: "<their exact words>"`. The merge guard counts a project as Full only from a row by the person that names Full automation (#1607). Main is still below Full, so that one pull request takes the person's `human-approved` label: quote their answer in it. Once it merges, every later pull request runs on Full, and step 7 keeps the section as it is.
-
-| Level | Agents do | You do |
-|---|---|---|
-| **Recommended** (default) | Run the loop. Build, review and merge small and normal changes. Deploy to test. | Approve risky changes and schema changes. Answer batched questions. Try the app. |
-| **Full automation** | Everything, risky changes too, plus overnight. Never the always-stop list. | Answer blockers only. |
-| **Hands-on** | Plan, write issues, build one issue when you ask. | Open and merge every pull request. |
-| **Custom** | You set each switch. | |
 
 **Then ask once, if `node .agents/skills/ask/scripts/voice.mjs` prints `input: unset`:** *"Do you mostly type, or use voice to text?"* (typing, voice or both). Save the answer with `node .agents/skills/ask/scripts/voice.mjs input <typing|voice|both>`: it goes in your personal profile, never the project. Voice or both? Open `ask`'s `references/voice.md` and read the rest of this session by sound. On Full, don't ask: take `both`, save it, and record it as "AI pick, not reviewed" in the FYI.
 
@@ -44,21 +37,11 @@ Never remove an existing CI workflow in this step: tell the person what you foun
 
 3. **Make it run.** Install, build, test and start it locally. Record the commands that work under "Commands that work here" in `AGENTS.md`, plus the ones that fail and why.
 
-4. **Compare conventions.** Check what the repo actually does against the kit's (`guide/app-conventions.md` and `guide/code-style.md`, also in the `build` skill's `references/`). Cover: folder layout, error handling, state libraries, data fetching, lint and format config, naming, test style, API shape, logging and env handling. Look at the code, not the README (rule 3).
-   - List each clash in one table:
-
-     | Area | Theirs | Ours | Recommendation |
-     |---|---|---|---|
-     | State | Redux for everything | local, then the URL, then Zustand | keep theirs for now; new modules use ours |
-
-   - The person picks per row: **keep theirs, adopt ours, or merge.** Three rows a round, each with your recommendation. On Full, take your recommendation for every row and record it as "AI pick, not reviewed".
-   - Write each answer to `docs/decisions.md` and to "Conventions this repo keeps" in `docs/architecture.md`.
-   - For an area the repo doesn't cover yet (forms, data grids, charts, Markdown, code highlighting, long lists, keyboard shortcuts), the kit's TanStack default (the `stack` skill's table) is the pick to confirm, not a question. A library the repo already uses for that area is a clash row like any other.
-   - **Never silently switch a repo to the kit's conventions.** "Adopt ours" means an issue for the move, not a quiet rewrite.
+4. **Compare conventions.** Open `references/conventions.md` now and follow it: each clash between the repo's code and the kit's conventions gets a row the person settles (keep theirs, adopt ours, or merge), and nothing switches silently.
 
 5. **Offer a competitor scan** (optional, once): *"Want me to check what competitors do, in the background?"* On a yes, run the `research` skill's "Competitor scan" while you grill. Have the scan run `research-path.mjs` before it writes.
 
-6. **Grill the person.** Open `grill` and run its existing-project topics. Ask only what the code can't tell you:
+6. **Grill the person.** Open `../idea/references/grill.md` and run its existing-project topics. Ask only what the code can't tell you:
    - the purpose and users, and what's live versus experimental;
    - what's fragile, and what must never break;
    - which conventions are deliberate and which are accidents (step 4 covers the clashes);
@@ -79,15 +62,24 @@ Never remove an existing CI workflow in this step: tell the person what you foun
 
 8. **One short `AGENTS.md`.**
    - If the repo already has one, merge the kit's standing rules, the always-stop list and the commands table into it. Don't overwrite it.
-   - If the kit's copy is next to it as `AGENTS.onrails.md`, merge that in, then delete `AGENTS.onrails.md`. A repo set up before the rename to onRails has it as `AGENTS.kit.md`: treat it the same way.
-   - List the other copies the kit left next to the person's files, for them to compare: `*.onrails-new` and `.codex/config.onrails.toml` (older repos: `*.kit-new` and `.codex/config.kit.toml`).
+   - Kit copies next to the person's files? Open `references/kit-copies.md` now: their names, old and new, and how to list them.
    - Keep it short. Long generated instruction files cost more and don't help.
    - Show the person the diff before you commit.
 
-9. **Keys and accounts.** Before any building, open `secrets`: check which keys the test deploy needs and which are missing (by name only), and offer to wire the missing ones now, or, if `package.json` has a `connect` script, let the person run `pnpm connect` in their own terminal (`pnpm connect --dry-run` shows what's set, by name). A Go service (a `go.mod`, on Cloud Run) has no `pnpm connect`: the person signs in with `gcloud auth login` in their own terminal and pastes each value into a git-ignored file, and `push-secrets.mjs --dry-run --cloud-run` shows what's missing, by name. Missing ones go to "Waiting on you" in `docs/state.md` as a 🛑 blocker for the deploy. On Full, don't offer: run "Keys on Full" in `secrets` for each missing key, and park what only the person can do (a sign-in, a paste).
-   - **Other accounts?** Ask once whether the person uses more than one Claude or Codex account, and which projects or jobs belong to each. On a yes, give one "Setup step for you" per account to sign it in from their terminal, then write `[accounts]` in the profile. `routing`'s `references/accounts.md` has the questions, the verified commands and the rule: a fixed split by job or project. On Full, don't ask: use `[accounts]` from the profile, or none, and say which in the FYI.
+9. **Keys and accounts.** Before any building, open `secrets` and `references/keys-and-accounts.md` now and follow both: name the keys the test deploy needs and the missing ones (by name only, never a value), wire them for the app or a Go service (`go.mod`), put each missing one in "Waiting on you" in `docs/state.md` as a 🛑 blocker for the deploy, and ask about other accounts.
 
-10. **Hand off.** In under 10 lines: what you learned, what surprised you, and the three things you'd fix or build first. Then ask what they want to work on, and open `issues` for it. New screens? Run `wireframes` for them, both stages, and get the approval first. On Full, don't ask: build the three things you named, in order, through `issues`, and record the pick as "AI pick, not reviewed". `wireframes`' approval row is an AI pick too.
+10. **Hand off.** In under 10 lines: what you learned, what surprised you, and the three things you'd fix or build first. Then ask what they want to work on, and open `issues` for it. New screens? Run both wireframes stages for them (`idea`'s `references/wireframes-layout.md` and `references/wireframes-detail.md`), and get the approval first. On Full, don't ask: build the three things you named, in order, through `issues`, and record the pick as "AI pick, not reviewed". The wireframes approval row is an AI pick too.
+
+## References
+
+Load a file only when its row fits.
+
+| File | Load when |
+|---|---|
+| `references/automation-choice.md` | Step 0: you present the automation levels for the project. |
+| `references/conventions.md` | Step 4: the repo runs and you compare its conventions with the kit's. |
+| `references/kit-copies.md` | Step 8: the kit left copies next to the person's files. |
+| `references/keys-and-accounts.md` | Step 9: before any building, you check the keys and accounts. |
 
 ## Done when
 

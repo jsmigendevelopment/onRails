@@ -47,10 +47,10 @@ export const EXCEPTIONS = [
   [".agents/skills/idea/templates/stack.md", "production, secrets, real data and money always wait for the person.", `the ${ALWAYS_STOP} itself`],
   [".agents/skills/routing/SKILL.md", "Never stop or restart a strongest-tier run without the person's yes.", "stopping a running strongest-tier job: always-stop"],
   [".agents/skills/diagnose/SKILL.md", "no real data, settings, secrets, deploys or extra logging there without the person's yes.", "touching production: always-stop"],
-  [".agents/skills/stack/SKILL.md", "Production changes are on the always-stop list: show the dry run, then ask.", "production settings: always-stop"],
+  [".agents/skills/idea/references/stack.md", "Production changes are on the always-stop list: show the dry run, then ask.", "production settings: always-stop"],
   [".agents/skills/stack-monorepo-expo/SKILL.md", "cost money or touch production: stop and ask the person.", "paying and production: always-stop"],
   [".agents/skills/stack-tanstack-start/SKILL.md", "Wait for a yes: a production setting is on the always-stop list.", "production settings: always-stop"],
-  [".agents/skills/stack-tanstack-start/SKILL.md", "Wait for a yes: going public is on the always-stop list.", "going public: always-stop"],
+  [".agents/skills/stack-tanstack-start/references/launch.md", "Wait for a yes: going public is on the always-stop list.", "going public: always-stop"],
 ];
 
 /** Every unbranched step in these files, as "file:line: text", less the steps `exceptions` name. */

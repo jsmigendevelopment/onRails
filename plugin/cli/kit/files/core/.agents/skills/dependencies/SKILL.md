@@ -1,6 +1,6 @@
 ---
 name: dependencies
-description: Use when adding, upgrading or replacing a package ("add a library for this", "which package should we use", "is this licence ok", "upgrade dependencies").
+description: Use when choosing, adding or upgrading a package, or checking its licence ("which package should we use", "is this licence ok").
 ---
 
 # Dependencies: reuse a good library, check it, pin it
@@ -9,7 +9,7 @@ Use well-kept libraries for solved problems, and check each one before it lands 
 
 ## Rules
 
-1. **Use a popular, maintained library for solved commodity problems.** Forms, dates, validation, data fetching, accessible UI parts and charts are solved. Write your own only for what is specific to the product: who may do what, and what happens after a failure.
+1. **Reuse before you build:** an open-source library first, then a free-tier service, then build it yourself. **Use a popular, maintained library for solved commodity problems.** Forms, dates, validation, data fetching, accessible UI parts and charts are solved. Write your own only for what is specific to the product: who may do what, and what happens after a failure.
 2. **Verify the package is real before you install it.** Never install a name you guessed or one an AI suggested without checking. On the registry (`npm view <pkg>`, or the registry's page), confirm:
    - it exists, and it's the one you meant. Watch for look-alike names (`lodahs` for `lodash`) and odd scopes;
    - it has real weekly downloads, named maintainers and a source repo that links back to it;
@@ -23,9 +23,9 @@ Use well-kept libraries for solved problems, and check each one before it lands 
    - **Go modules:** `go list -m -json <module>@<version>` prints its `GoVersion`, the `go` line of its `go.mod` and the Go equivalent of `engines`: adding the module must not force a newer `go` line on the app than you can run. `go mod graph` lists what it brings in, and `go build` before and after gives the binary size.
 6. **Check the licence of the exact version you ship.** Read the SPDX id from the registry (`npm view <pkg>@<version> license`) or the project's LICENSE file, not a README or a search summary. Write the id and the date in the PR. Licences change between versions.
    - **Go modules:** `go mod download -json <module>@<version>` prints `Dir`, the downloaded source. Read the LICENSE file there, not the pkg.go.dev badge.
-7. **Safe for a product that may be closed-source or sold as a service:** MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Zlib, Unlicense, CC0-1.0, BSL-1.0 (the Boost licence), BlueOak-1.0.0, Python-2.0 and CC-BY-4.0 (the last three come with most JavaScript build toolchains). MPL-2.0 is fine to use, but changes you make to its files must be published.
-8. **Not allowed in shipped code:** AGPL, SSPL, BUSL-1.1 (Business Source), FSL, Elastic, any PolyForm licence, Commons Clause and other "source-available" licences with use limits. GPL is for reading ideas only; never bundle or link it. LGPL only if linked dynamically and unmodified. If nothing allowed fits, build it yourself.
-9. **Read the SPDX id, not the acronym.** BSL-1.0 is permissive Boost; BUSL-1.1 is restricted Business Source. Server parts are often licensed differently from client SDKs, so check the part you actually run.
+7. **Compare that id with the allow-list** in `references/licences.md`: the safe licences, with the conditions some carry.
+8. **Not allowed in shipped code:** every licence the reference rules out. If nothing allowed fits, build it yourself.
+9. **Read the SPDX id, not the acronym.** Look-alike ids can differ in kind, and server parts can be licensed differently from client SDKs; the reference has both.
 10. **Enforce the licence allow-list before every merge** (`pnpm check:merge` on the web pack, which the local gate, `coordinate` step 6.1, runs). Fail the build on any licence not on the list (for npm, `license-checker-rseidelsohn --onlyAllow "..."`; for pnpm, `pnpm licenses list --json` into a small script). Each exception names the package, a reason and a date.
    - **Go modules:** `go-licenses report <your module path>/...` (github.com/google/go-licenses, installed with `go install github.com/google/go-licenses/v2@<exact version>`) prints each package's licence id as CSV. A small script fails on any id not on the list. The Go pack's own script is #530.
 11. **Pin exact versions in an app.** No `^` or `~` in the manifest (`pnpm add -E`, `npm install -E`), a committed lockfile, and frozen-lockfile installs (`npm ci`, `pnpm install --frozen-lockfile`) in the local gate and the deploys. Upgrades arrive as their own reviewed pull requests.
@@ -58,3 +58,11 @@ Use well-kept libraries for solved problems, and check each one before it lands 
 - [ ] Go modules: `go-licenses report <your module path>/...` shows only licences on the allow-list.
 - [ ] Go modules: `go.mod` and `go.sum` are committed together, and `go mod verify` and `go mod tidy -diff` pass.
 - [ ] Go modules: `govulncheck ./...` (golang.org/x/vuln, installed with `go install golang.org/x/vuln/cmd/govulncheck@<exact version>`) shows no new vulnerability the code calls.
+
+## References
+
+Load a file only when its row fits.
+
+| File | Load when |
+|---|---|
+| `references/licences.md` | Rule 6: you have the SPDX id of the exact version and must compare it (rules 7 to 9). |

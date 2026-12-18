@@ -45,7 +45,7 @@
   <g fill="#12121c" stroke="#fbbf24" stroke-width="1.5">
     <circle cx="518" cy="201" r="4.5"/><circle cx="518" cy="270" r="4.5"/>
   </g>
-  <text x="271" y="125" font-size="14" font-weight="750" text-anchor="middle" fill="#ffb454">MVP complete</text>
+  <text x="271" y="125" font-size="14" font-weight="750" text-anchor="middle" fill="#ffb454">v1 ready</text>
 
   <g stroke="#262636" fill="#12121c">
     <rect x="553.5" y="136.5" width="381" height="59" rx="13"/>

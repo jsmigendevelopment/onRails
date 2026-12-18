@@ -10,6 +10,7 @@ import { changelogProblems, checkFragment } from "../../.agents/skills/coordinat
 import { hasBreaking } from "../../.agents/skills/update/scripts/latest.mjs";
 import { put, read, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { checkout, git, patchedFile, rules } from "./pr-rules-fakes.mjs";
+import { rehearsalApi, rehearsalLine } from "./rehearsal-fakes.mjs";
 
 const CHANGELOG = `# Changelog
 
@@ -148,7 +149,8 @@ test("AC-1431-3: WHEN a pull request that isn't the release bump changes CHANGEL
   const r = rules({ dir: fragmentsCheckout(), files: [code, fragment("5.added.md"), patchedFile("CHANGELOG.md", [" ## [Unreleased]", "+- Shares a list (#5)"])] });
   assert.equal(r.status, 1, r.stdout);
   assert.equal(r.stderr, `${POINTER}\n`);
-  const release = rules({ dir: fragmentsCheckout(), files: [
+  // #2417: a release bump also links its rehearsal record.
+  const release = rules({ dir: fragmentsCheckout(), body: `Bumps to 0.8.2.\n\n${rehearsalLine("0.8.2")}\nCloses #5`, api: rehearsalApi("0.8.2"), files: [
     patchedFile("cli/package.json", ['-  "version": "0.8.1",', '+  "version": "0.8.2",']),
     patchedFile("CHANGELOG.md", [" ## [Unreleased]", "+## [0.8.2] - 2026-12-06"]),
     ["changelog.d/5.added.md", 0, 1, "", "removed", "@@ -1 +0,0 @@\n-- Shares a list (#5)"],

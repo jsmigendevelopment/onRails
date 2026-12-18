@@ -84,6 +84,46 @@ describe('lint: a route that is not fully server-rendered says why', () => {
   })
 })
 
+describe('AC-2592-1: each router gets its own query client', () => {
+  const file = 'src/router.tsx'
+  const rule = 'local/query-client-per-request'
+  const router = (outside: string, inside: string) =>
+    `import { QueryClient } from '@tanstack/react-query'\nimport { createRouter } from '@tanstack/react-router'\n\nimport { routeTree } from './routeTree.gen'\n${outside}\nexport function getRouter() {\n${inside}\n  return createRouter({ routeTree, context: { queryClient } })\n}\n`
+  const located = async (code: string) =>
+    ((await eslint.lintText(code, { filePath: file }))[0]?.messages ?? [])
+      .filter((m) => m.ruleId === rule)
+      .map((m) => ({ ruleId: m.ruleId, line: m.line, column: m.column }))
+
+  it('reports only the router that shares one client across requests, at the `new QueryClient`', async () => {
+    const shared = router('const queryClient = new QueryClient()\n', '')
+    const perRequest = router('', '  const queryClient = new QueryClient()')
+    expect(await located(shared)).toEqual([{ ruleId: rule, line: 5, column: 21 }])
+    expect(await located(perRequest)).toEqual([])
+  })
+})
+
+describe('AC-2637-1: vite.config.ts writes the extension on local imports', () => {
+  const rule = 'local/vite-config-import-extensions'
+  const config =
+    "import { defineConfig } from 'vite'\n\nimport { helper } from './scripts/helper'\nimport { site } from './src/lib/site.ts'\n\nexport default defineConfig({ define: { helper, site } })\n"
+
+  it('reports only the extensionless helper, at its specifier, and leaves packages alone', async () => {
+    const [result] = await eslint.lintText(config, { filePath: 'vite.config.ts' })
+    const hits = (result?.messages ?? [])
+      .filter((m) => m.ruleId === rule)
+      .map((m) => ({ ruleId: m.ruleId, line: m.line, column: m.column, message: m.message }))
+    expect(hits).toEqual([
+      {
+        ruleId: rule,
+        line: 3,
+        column: 24,
+        message:
+          "Vite 8's native config loader needs the extension: import './scripts/helper.ts' (stack skill, gotcha 25).",
+      },
+    ])
+  })
+})
+
 // "Compose, don't couple" (#92): a controller composes services, a service composes
 // repositories. The boundary check needs imports that resolve, so each probe sits in the real
 // notes server folder and imports a file that exists there.

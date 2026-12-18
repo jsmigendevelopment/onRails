@@ -7,10 +7,12 @@
 //     "repositories": [ { "name": "<repo>", "observed": { "start": "...", "end": "..." },
 //                         "records": [ { "kind": "merged", "number": 12, "at": "..." },
 //                                      { "kind": "fix-round", "number": 12, "round": "<id>", "status": "completed", "at": "..." } ] } ] }
-// A window is [start, end): a merge exactly at the end belongs to the next window. A pull request is counted once per
+// A window is [start, end): a merge exactly at the end belongs to the next window. "after" must start at or after
+// "before" ends (#2640): overlapping or reversed windows are refused, so no merge counts on both sides. A pull request is counted once per
 // repository and number, at its earliest merge. Its fix rounds are its distinct completed rounds, wherever they ran.
 // Records marked "replayed": true and launch refusals ("refused": true, or status "refused") count for nothing.
 // A repository whose observed span doesn't cover a window is reported as missing coverage, by count only.
+// A repository name supplied twice is refused (#2540): its merges and fix rounds would otherwise count twice.
 // Output holds counts and rates only: no names, titles, paths or identities. Exit 2: bad arguments or input.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -21,7 +23,7 @@ const WINDOW_MS = HOURS * 3600000;
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
 const NAMES = ["before", "after"];
 
-class InputError extends Error {}
+export class InputError extends Error {}
 
 /** Milliseconds of an ISO UTC instant ending in Z; throws InputError otherwise. */
 function instant(value, where) {
@@ -71,16 +73,21 @@ function repository(repo, i) {
 const covers = (observed, w) => observed !== null && observed.start <= w.start && observed.end >= w.end;
 const round3 = (n) => Math.round(n * 1000) / 1000;
 
-function measure(repos, w) {
-  let merges = 0;
-  let fixRounds = 0;
+/** The completed fix-round count of each PR merged in window w, one entry per repository and number (#2670). */
+export function roundCounts(repos, w) {
+  const counts = [];
   for (const repo of repos) {
     for (const [number, at] of repo.merges) {
-      if (at < w.start || at >= w.end) continue;
-      merges += 1;
-      fixRounds += repo.rounds.get(number)?.size ?? 0;
+      if (at >= w.start && at < w.end) counts.push(repo.rounds.get(number)?.size ?? 0);
     }
   }
+  return counts;
+}
+
+function measure(repos, w) {
+  const counts = roundCounts(repos, w);
+  const merges = counts.length;
+  const fixRounds = counts.reduce((sum, n) => sum + n, 0);
   const missing = repos.filter((repo) => !covers(repo.observed, w)).length;
   return {
     merges,
@@ -93,11 +100,35 @@ function measure(repos, w) {
 
 const diff = (a, b) => (a === null || b === null ? null : round3(b - a));
 
+/** #2540: a repository supplied twice would count each merge and fix round twice, so it is refused by index, never by name. */
+function refuseRepeatedNames(rows) {
+  const first = new Map();
+  rows.forEach((row, i) => {
+    if (typeof row?.name !== "string") return;
+    if (first.has(row.name)) throw new InputError(`repositories[${i}].name: repeats repositories[${first.get(row.name)}]; supply each repository once`);
+    first.set(row.name, i);
+  });
+}
+
+/** #2640: overlapping windows would count a merge in the overlap on both sides of the change, so "after" starts at or after "before" ends. */
+function refuseOverlap(windows) {
+  if (windows.after.start < windows.before.end) {
+    throw new InputError("windows.after.start: must be at or after windows.before.end; the windows overlap or are out of order");
+  }
+}
+
+/** The validated windows and per-repository counters for a parsed input object. Throws InputError on bad input. */
+export function parseInput(input) {
+  const windows = Object.fromEntries(NAMES.map((n) => [n, windowOf(input, n)]));
+  refuseOverlap(windows);
+  if (!Array.isArray(input.repositories)) throw new InputError("repositories: expected an array");
+  refuseRepeatedNames(input.repositories);
+  return { windows, repos: input.repositories.map(repository) };
+}
+
 /** The comparison for a parsed input object. Throws InputError on bad input. */
 export function compareWindows(input) {
-  const windows = Object.fromEntries(NAMES.map((n) => [n, windowOf(input, n)]));
-  if (!Array.isArray(input.repositories)) throw new InputError("repositories: expected an array");
-  const repos = input.repositories.map(repository);
+  const { windows, repos } = parseInput(input);
   const before = measure(repos, windows.before);
   const after = measure(repos, windows.after);
   return {

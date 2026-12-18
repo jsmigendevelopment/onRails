@@ -6,7 +6,7 @@ const root = new URL('../../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), 'utf8');
 
 test('AC-344-1: the backend and Workers questions come before the framework, with three outcomes', () => {
-  const skill = read('.agents/skills/stack/SKILL.md');
+  const skill = read('.agents/skills/idea/references/stack.md');
   const order = skill.slice(skill.indexOf('## Order'), skill.indexOf('\n## ', skill.indexOf('## Order') + 1));
   const backend = order.indexOf('Does this app need a backend?');
   const workers = order.indexOf('Will it run on Cloudflare Workers?');

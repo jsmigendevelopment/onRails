@@ -141,7 +141,7 @@ export function isReleaseBump(files) {
 }
 
 /** The version a release bump moves cli/package.json to, or undefined. */
-const newVersion = (files) => files.find((f) => f.filename === "cli/package.json")?.patch?.split("\n")
+export const newVersion = (files) => files.find((f) => f.filename === "cli/package.json")?.patch?.split("\n")
   .map((line) => NEW_VERSION.exec(line)?.[1]).find((v) => v !== undefined);
 
 /**
