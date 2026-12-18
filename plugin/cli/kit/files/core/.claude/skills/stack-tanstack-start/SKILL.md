@@ -179,14 +179,10 @@ A migration the person agreed may drop or rename (nothing to keep yet) carries `
 
 ## Change it safely
 
-- **A budget:** `scripts/budgets/check-budgets.ts`, gzip bytes per page (initial JS, route JS, CSS) and per lazy chunk. Measured 2026-11-23: `/` 136.4 KB initial, `/notes` 143.9 KB and a note's page 144.0 KB (about 8 KB their own chunks), and lazy: Clerk 34.3 KB, the note forms 36.7 KB (TanStack Form and classic Zod, `lazy-note-forms.tsx`, with a skeleton in the form's shape while they load) and the toaster (Sonner) 9.2 KB. Heavy client-only code a page doesn't need for its first paint loads lazily; that is how a feature fits the budget. Find what grew first (`pnpm check:budgets --json`, then grep the chunk). Lower a budget when the app shrinks; raise one only with the cause in the pull request. The research target is 150 KB gzip per page on this stack.
-- **A security header:** change `SECURITY_HEADERS` and the `/*` block of `public/_headers` together (the unit test fails otherwise). Never let two `_headers` rules that match one file set the same header: Cloudflare joins them with a comma.
-- **The CSP:** change `pageCsp()`, never the header string in the guard. To allow a third-party service, add its exact origin to `CSP_EXTRA`. Never add `'unsafe-inline'`, `'unsafe-eval'`, `'strict-dynamic'` or `*` to `script-src`. Run `pnpm test:e2e`: the per-route test fails on any violation. An inline script you add needs `nonce={useRouter().options.ssr?.nonce}`.
-- **A limit:** `MAX_BODY_BYTES` for server functions; `ratelimits` in `wrangler.jsonc` for the rate (periods are 10 or 60 seconds; it is per location and approximate, so a burst guard, not a quota). A daily quota needs storage (D1 or a Durable Object). Certain junk belongs in a Cloudflare WAF rule, where a block isn't even counted.
-- **The crawler policy:** `AI_TRAINING_CRAWLERS` in `src/lib/seo-files.ts`. Re-check names in each vendor's docs. Cloudflare's AI "Training" setting must be Allow or Disallow, never Block (Block also stops Google, Bing and Apple search). The person changes dashboard settings.
-- **A path a protected test site must leave open** (a signed webhook): add it to `OPEN_PATHS` in `src/lib/open-paths.ts` (exact, or a prefix ending in `/*`), update its unit test, and rerun setup-cloudflare, which updates the Access app's public paths (the Worker's JWT check skips them too). Never open a page or `/api/v1`.
-- **A variable:** add it to `src/lib/env-schema.ts`, `.env.example` and, for a secret, `src/env.d.ts`. Build-time values are public; secrets are runtime only, set per environment (`wrangler secret put NAME --env test`).
-- **A binding** (queue, bucket, var, Hyperdrive): add it at the top level and inside `env.test` and `env.production` with that environment's resource name. Each already has a `"vars"` block: add a var to it, never a second `"vars"` key (the later one wins and drops `LAUNCHED`, which closes the site). Bindings are not inherited; a missing one makes it optional in the generated types and `pnpm typecheck` fails. Then rerun `setup-cloudflare`.
+Changing a budget, a security header or the CSP, a limit, the crawler policy, a path a protected test site leaves open, a variable or a binding? Load [the change checklist](references/change-it-safely.md) first: it names the files that change together (`SECURITY_HEADERS` and `public/_headers`) and every place a binding goes (top level, `env.test`, `env.production`). A change confined to display text or a module's own code skips that file.
+
+- **Public versus private values.** Build-time values are public; secrets are runtime only, set per environment. Never give a secret a `VITE_` name.
+- **Every change:** `pnpm check` passes before you commit, and `pnpm test:e2e` when a page, header or route changes. Never weaken a check, a budget or a rule to get green: fix the code (Code rules and checks).
 
 ## Gotchas (checked 2026-11)
 
@@ -236,6 +232,7 @@ A migration the person agreed may drop or rename (nothing to keep yet) carries `
 | File | Load when |
 |---|---|
 | `references/cloudflare-agent-setup.md` | Slice 0, step 9: offering Cloudflare's agent tools. |
+| `references/change-it-safely.md` | Changing a budget, a security header or the CSP, a limit, the crawler policy, an open path, a variable or a binding (Change it safely). Not for a change confined to display text. |
 | `references/launch.md` | Checking launch state, preparing a launch or closing the site again (Coming soon and going live). |
 | `references/on-by-default.md` | Inspecting a bundled feature (headers, CSP, limits, sign-in, launch, bots, SEO and the rest), the file that holds it, or the e2e spec that proves it. Not for a change that touches none of them. |
 | `references/tanstack/README.md` | Picking a recipe, or adding a new default library. |
