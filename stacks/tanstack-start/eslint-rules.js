@@ -253,6 +253,18 @@ export const storeImports = {
     'A store holds client-only state. Server data and its types stay in TanStack Query (the module hooks).',
 }
 
+/**
+ * For a module's search.ts: route parsers ship in the entry chunk with the route tree, so a schema
+ * library there costs every page (stack skill, "Routes, search params and server data"). Types may
+ * come from it; the server keeps checking input with the module's Zod schemas.
+ */
+export const searchParserImports = {
+  group: ['zod', 'zod/*'],
+  allowTypeImports: true,
+  message:
+    'A route parser ships on every page: write it as a plain function, not Zod. The server still checks input with the module schemas.',
+}
+
 export default {
   meta: { name: 'local' },
   rules: {

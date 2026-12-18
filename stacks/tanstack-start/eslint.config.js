@@ -9,7 +9,7 @@ import importSort from 'eslint-plugin-simple-import-sort'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
-import local, { routing, serverFileNames, storeImports } from './eslint-rules.js'
+import local, { routing, searchParserImports, serverFileNames, storeImports } from './eslint-rules.js'
 
 // The module boundary check. Elements are the folders in docs/architecture.md; every import
 // between them must match a policy below, or lint fails.
@@ -256,6 +256,11 @@ export default tseslint.config(
         },
       ],
     },
+  },
+  {
+    // Route parsers stay plain functions: no runtime schema library in the entry chunk.
+    files: ['src/modules/*/search.ts'],
+    rules: { '@typescript-eslint/no-restricted-imports': ['error', { patterns: [searchParserImports] }] },
   },
   {
     // The logger is the one module that writes to the console.
