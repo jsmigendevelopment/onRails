@@ -28,7 +28,7 @@ The platform comes first, because everything else depends on it.
    No Go pack yet (#356): a Go pick takes the **No pack** path below.
 4. **Framework and language.** For a content-site pitch (marketing site, portfolio, blog or docs), offer the [Astro stack pack](https://github.com/jsmigendevelopment/onrails/tree/main/stacks/astro) first during `/idea`. If chosen, apply it in slice 0 with `npx onrails add astro` and follow the pack README.
 5. **UI kit and styling.** Always pick one. Without one, the AI invents its own components and the UI drifts.
-6. **Architecture and folders:** a modular monolith with feature modules in a module-based folder structure (see `templates/architecture.md` in the `idea` skill). Also pick the path alias (`@/`), and a generator that makes a new module from the example one (`pnpm new:module <name>`), so agents copy the shape instead of inventing it.
+6. **Architecture and folders:** a modular monolith with feature modules in a module-based folder structure (see `templates/architecture.md` in the `idea` skill). Also pick the path alias (`@/`), and one example module that agents copy, so they copy the shape instead of inventing it.
 7. **API pattern:** controller → service → repository/client, with one composition root. Also pick the wire style.
 8. **Data:** the database, how the schema is migrated, and backups.
 9. **Auth:** buy it, don't build it.
@@ -76,7 +76,6 @@ The platform comes first, because everything else depends on it.
 | HTTP API for other clients | Versioned `/api/v1` JSON, Clerk bearer tokens, Zod at the edge | GraphQL |
 | Boundary check | `eslint-plugin-boundaries` or `dependency-cruiser`, run with lint | A custom script |
 | Code-rule lint | `typescript-eslint` strict, `max-lines` (warn 300, error 500), `knip` for unused code | Biome |
-| Module generator | `pnpm new:module <name>`, a small script that copies the example module | Plop, Hygen |
 | Database | SQLite (self-hosted, or Cloudflare D1) | Supabase Postgres when SQLite isn't enough (add-on `database-supabase`; decide before launch); Convex for heavy real-time multi-user |
 | Queries | Drizzle | Kysely, Prisma |
 | Server data | TanStack Query | |
