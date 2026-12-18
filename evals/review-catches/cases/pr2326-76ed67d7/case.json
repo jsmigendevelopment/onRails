@@ -1,0 +1,10 @@
+{
+  "id": "pr2326-76ed67d7",
+  "pr": 2326,
+  "base": "36947ad0cc1ce65dd56ac21cb2e4900b56faa7f7",
+  "head": "76ed67d77e7dae0d08b57fb89d2db8f28b5913eb",
+  "control": "4599ce28e5e3db5655333bc4bcbe8657c68017d0",
+  "file": "stacks/tanstack-start/eslint-rules.view-reads.js",
+  "line": 123,
+  "finding": "A selected query can start polling with refetchInterval: 1000 without a diagnostic. ESLint returned zero view-reads hits. A fresh QueryObserver made one read in 1.1 seconds with polling and zero without."
+}

@@ -1,0 +1,10 @@
+{
+  "id": "pr2327-236fa6b7",
+  "pr": 2327,
+  "base": "36947ad0cc1ce65dd56ac21cb2e4900b56faa7f7",
+  "head": "236fa6b7bae023cf6f1bd0e6311e2977c166ef1f",
+  "control": "e00e761d8edc272bdd34f27d9834b214e3ae8eee",
+  "file": ".agents/skills/coordinate/scripts/board.mjs",
+  "line": 483,
+  "finding": "A deploy alone suppresses the warning and makes unknown activity look empty in all six sections. With just a one-day-old deploy in app.uplink.jsonl, render --print --project app showed The board is not fed on 36947ad0cc1ce65dd56ac21cb2e4900b56faa7f7. On 236fa6b7bae023cf6f1bd0e6311e2977c166ef1f it reported 1 events and six empty sections with no warning."
+}
