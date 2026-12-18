@@ -232,6 +232,11 @@ export default tseslint.config(
     rules: { 'local/view-reads': 'error' },
   },
   {
+    // One QueryClient per request on the server (the stack skill's Gotcha 10).
+    files: ['src/router.tsx'],
+    rules: { 'local/query-client-per-request': 'error' },
+  },
+  {
     // Zustand stores hold client-only state. Server data lives in TanStack Query and nowhere else,
     // so a store may not import Query, a module's hooks, its server code or its wire types.
     files: ['src/stores/**', 'src/modules/*/stores/**', 'src/**/*-store.{ts,tsx}'],
