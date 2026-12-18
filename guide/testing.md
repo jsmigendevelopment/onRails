@@ -17,6 +17,8 @@ Then the next check. Don't write every test first and then all the code: a batch
 - Expected values come from the issue or a worked example, never recomputed the way the code computes them.
 - No snapshot tests for logic. Each test must fail without your change.
 
+**`test:e2e`** (the check contract in `AGENTS.md`) runs the `auto` acceptance checks end to end the way a user would: a real browser for web, a simulator or device for mobile, the built app for desktop.
+
 The rules below give the reasons.
 
 ## 1. Tests first for every acceptance check
