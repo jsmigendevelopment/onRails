@@ -82,7 +82,7 @@ const INVISIBLE = /(?![\t\r\n])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/u;
 const HIDDEN = /<|!\[|\]:|\]\((?![ \t]*[^\s<>()"'`\\]+[ \t]*\))/;
 const FENCE = /^((?:[ \t>]|(?:[-+*]|\d{1,9}[.)])[ \t])*)(`{3,}|~{3,})(.*)$/;
 const QUOTE = /^ {0,3}> ?/;
-const LIST = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
+const LIST = /^( {0,3}(?:[-+*]|\d{1,9}[.)]))(?:[ \t]|$)/;
 const FENCE_INDENT = /^ {0,3}$/;
 const FENCE_INFO = /^[ \t]*(?:[A-Za-z0-9_+-]+)?[ \t]*$/;
 
@@ -109,27 +109,40 @@ function hiddenInline(line) {
 export function hiddenMarkdown(body) {
   if (typeof body !== "string" || INVISIBLE.test(body)) return true;
   let fence = null;
-  let listDepth = null;
+  let list = null;
+  let blankQuoteDepth = null;
   for (const line of body.split(/\r\n?|\n/)) {
     let content = line;
     let quoteDepth = 0;
     // A quoted fence ends as soon as the line leaves its containing blockquote.
     while ((!fence || quoteDepth < fence.quoteDepth) && QUOTE.test(content)) {
-      if (listDepth === quoteDepth && content.startsWith(">")) listDepth = null;
+      if (list?.quoteDepth === quoteDepth && content.startsWith(">")) list = null;
       content = content.replace(QUOTE, "");
       quoteDepth++;
     }
     if (fence && quoteDepth < fence.quoteDepth) fence = null;
     // A paragraph can continue a list without a quote marker. Only a blank line ends that ambiguity.
-    if (listDepth !== null && quoteDepth < listDepth && !content.trim()) listDepth = null;
-    if (!fence && listDepth === null && LIST.test(content)) listDepth = quoteDepth;
+    const blank = !content.trim();
+    if (list && quoteDepth < list.quoteDepth && blank) list = null;
+    const followsQuotedBlank = quoteDepth > 0 && blankQuoteDepth === quoteDepth;
+    blankQuoteDepth = blank ? quoteDepth : null;
+    const marker = !fence && LIST.exec(content)?.[1];
+    if (marker) {
+      // Every list item needs at least one space after its marker for continuing blocks.
+      const indent = marker.length + 1;
+      if (!list || (list.quoteDepth === quoteDepth && indent < list.indent)) list = { quoteDepth, indent };
+    }
     const [, prefix, mark, info] = FENCE.exec(content) ?? [];
     if (fence) {
       if (mark && FENCE_INDENT.test(prefix) && mark[0] === fence.mark[0] && mark.length >= fence.mark.length && /^[ \t]*$/.test(info)) fence = null;
     } else if (mark && (mark[0] !== "`" || !info.includes("`"))) {
       if (!FENCE_INFO.test(info)) return true;
-      // An indented fence in a list can end on dedent even when the quote continues.
-      if (!prefix || (quoteDepth > 0 && listDepth === null && FENCE_INDENT.test(prefix))) fence = { mark, quoteDepth };
+      // After a quoted blank line, a fence dedented past the list starts a block in the quote itself.
+      const afterList = list?.quoteDepth === quoteDepth && followsQuotedBlank && prefix.length < list.indent;
+      if (!prefix || (quoteDepth > 0 && FENCE_INDENT.test(prefix) && (!list || afterList))) {
+        if (afterList) list = null;
+        fence = { mark, quoteDepth };
+      }
     } else if (hiddenInline(line)) return true;
   }
   return false;
