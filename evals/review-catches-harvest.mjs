@@ -8,6 +8,8 @@ import { trustedAuthor } from "../.agents/skills/ask/scripts/github-records.mjs"
 const SHA = /^[a-f0-9]{40}$/;
 const CHECK = /^Checks: (pass|fail) @ ([a-f0-9]{40})[ \t]*$/;
 const VERDICT = /^(?:(?:Code|Security) review: request changes|Review: changes requested) @ ([a-f0-9]{40})[ \t]*$/;
+const FINDINGS_OPEN = /^(`{3,}|~{3,})[ \t]*findings[ \t]*$/;
+const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 const LOCATION = /([\w@./-]+\.[A-Za-z0-9]+):([1-9]\d*)/;
 const USAGE = "usage: node evals/review-catches-harvest.mjs --history <history.json> --trusted <login,login>";
 
@@ -17,9 +19,10 @@ function finding(body, location = body) {
 }
 
 function findingsOf(lines) {
-  const open = lines.indexOf("```findings");
+  const open = lines.findIndex((line) => FINDINGS_OPEN.test(line));
   if (open >= 0) {
-    const close = lines.indexOf("```", open + 1);
+    const [, fence] = FINDINGS_OPEN.exec(lines[open]);
+    const close = lines.findIndex((line, index) => index > open && FENCE_CLOSE.exec(line)?.[1].startsWith(fence));
     if (close === -1) return [];
     let entries;
     try {

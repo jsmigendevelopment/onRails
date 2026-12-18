@@ -74,6 +74,28 @@ test("AC-2085-1: WHEN the harvest runs on a fixture history with one checks-pass
   assert.match(run.stdout, /#21 head c{40}/);
 });
 
+test("AC-2085-1: The harvest reads findings when a valid closing fence is longer than the opener", () => {
+  const head = "a".repeat(40);
+  const fences = [["```findings", "````"], ["```` findings", "  ````` \t"], ["~~~findings", "~~~~"]];
+  for (const [open, close] of fences) {
+    const verdict = [
+      `Code review: request changes @ ${head}`,
+      "1. **Must fix** src/a.mjs:7 off by one",
+      open,
+      JSON.stringify([{ kind: "must fix", location: "src/a.mjs:7", actual: "off by one" }]),
+      close,
+    ].join("\n");
+    const comments = [`Checks: pass @ ${head}`, verdict].map((body, index) => ({
+      id: index + 1, body, user: { login: "owner", type: "User" },
+      created_at: `2026-01-01T00:00:0${index}Z`, updated_at: `2026-01-01T00:00:0${index}Z`,
+    }));
+    const pr = { number: 30, merged: true, merged_at: "2026-01-01T00:00:03Z", merge_commit_sha: "b".repeat(40), comments };
+    assert.deepEqual(harvest([pr], ["owner"]), [
+      { pr: 30, head, findings: [{ body: "off by one", file: "src/a.mjs", line: 7 }] },
+    ], `${open} closes with ${close}`);
+  }
+});
+
 test("The harvest skips unusable findings and keeps later eligible PRs", () => {
   const head = "a".repeat(40);
   const candidate = (number, block) => {
