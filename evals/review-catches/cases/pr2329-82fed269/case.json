@@ -1,0 +1,10 @@
+{
+  "id": "pr2329-82fed269",
+  "pr": 2329,
+  "base": "36947ad0cc1ce65dd56ac21cb2e4900b56faa7f7",
+  "head": "82fed269d1904cb65173fd4c83e9819e00d6aaf8",
+  "control": "f559163eaae5866de86dbc718fa4c71eb3e6511d",
+  "file": "stacks/tanstack-start/scripts/generate/fresh-module.test.ts",
+  "line": 10,
+  "finding": "The test checks exit status and logged arguments while no Worker declarations or SQL migration are produced. scripts/generate/harness.ts:48 and 66-68 put a log-only pnpm first on PATH. It returns zero for every invocation. The test passed without running typed ESLint or Drizzle and never inspects a migration."
+}
