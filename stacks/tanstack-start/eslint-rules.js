@@ -2,7 +2,9 @@
 // Each is small; its test is a deliberate violation in a scratch copy (see the stack skill).
 
 import { paramsNeedParse } from './eslint-rules.params-parse.js'
+import { startNoAutoCodeSplitting } from './eslint-rules.start-config.js'
 import { viewReads } from './eslint-rules.view-reads.js'
+import { zodJitless } from './eslint-rules.zod-jitless.js'
 
 const ISSUE = /\(#\d+\)/
 const WARNING_WORD = /\b(TODO|FIXME|XXX|HACK)\b(?!\(#\d+\))/
@@ -438,6 +440,8 @@ export default {
     'router-pending-defaults': routerPendingDefaults,
     'router-ssr-query': routerSsrQuery,
     'no-retry-on-mount': noRetryOnMount,
+    'zod-jitless': zodJitless,
     'params-need-parse': paramsNeedParse,
+    'start-no-auto-code-splitting': startNoAutoCodeSplitting,
   },
 }

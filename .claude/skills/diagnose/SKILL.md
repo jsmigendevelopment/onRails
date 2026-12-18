@@ -1,6 +1,6 @@
 ---
 name: diagnose
-description: Use when something is broken, failing or slow and the cause isn't known ("debug this", "it's broken", "this test keeps failing", "it's slow", "it got slower").
+description: Use when something is broken, failing or slow and the cause isn't known ("debug this", "this test keeps failing", "it got slower").
 ---
 
 # Diagnose: no theory until it goes red

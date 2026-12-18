@@ -161,3 +161,62 @@ test("AC-12181911-1/2: WHEN step 8 finds existing instructions or kit copies THE
     assert.ok(bytes < COPIES_BEFORE_BYTES, `${entryPath} is ${bytes} B, under the ${COPIES_BEFORE_BYTES} B before the move`);
   }
 });
+
+// join/SKILL.md on aimain d595d40, before step 0's levels table moved into references/automation-choice.md (#2742 slice 4).
+const LEVELS_BEFORE_BYTES = 10182;
+const LEVELS = "references/automation-choice.md";
+// The table and examples shown at step 0, which must arrive whole with the reference and never stay behind in the entry file.
+const LEVELS_TABLE = [
+  "| **Recommended** (default) | Run the loop. Build, review and merge small and normal changes. Deploy to test. |",
+  "| **Full automation** | Everything, risky changes too, plus overnight. Never the always-stop list. | Answer blockers only. |",
+  "| **Hands-on** | Plan, write issues, build one issue when you ask. | Open and merge every pull request. |",
+  "| **Custom** | You set each switch. | |",
+  "*the automation level is how much agents do without you; the risk dial is how careful each merge is.*",
+];
+// What the reference keeps: the first-question ordering, Full handling and the choices for an existing project.
+const LEVELS_DETAILS = [
+  /It is the first question of `\/join`: ask it before the voice question and before step 1/,
+  /`\[defaults\] automation` is the suggested pick/,
+  /recommend Hands-on or Recommended, never Full/,
+  /Full chosen\? Follow step 0's "Full chosen\? Put it on main first" bullet/,
+  /Write the answer into `docs\/stack\.md` in step 7/,
+];
+// The mandatory steps that stay in the entry file's step 0, so no reader skips them.
+const LEVELS_TRIGGER = [
+  /^\*\*Ask the automation level first\*\* \(see `automation`\)\. Open `references\/automation-choice\.md` now/,
+  /recommend Hands-on or Recommended, never Full\. Write it into `docs\/stack\.md` in step 7\./,
+  /\*\*Full chosen\? Put it on main first\*\* \(#1008\)/,
+  /Decision text reads `Full automation: "<their exact words>"`/,
+  /`human-approved` label/,
+  /\*\*Then ask once, if `node \.agents\/skills\/ask\/scripts\/voice\.mjs` prints `input: unset`:\*\*/,
+];
+
+test("AC-12182014-1 and AC-12182014-2: WHEN join is read without presenting the levels THEN the entry is smaller with no table, and WHEN onboarding presents them THEN step 0 routes to a reference with the ordering, Full handling and existing-project choices", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of [".agents/skills", ".claude/skills"]) {
+    const skillDir = `${root}/join`;
+    const entryPath = `${skillDir}/SKILL.md`;
+    const entry = readFileSync(`${dir}/${entryPath}`, "utf8");
+    const reference = `${skillDir}/${LEVELS}`;
+
+    // AC-2: the indexed path resolves, only step 0 loads it, and step 0 keeps its mandatory steps.
+    assert.ok(indexed(skillDir, entry).includes(reference), `${entryPath} indexes ${LEVELS}`);
+    for (const target of indexed(skillDir, entry)) assert.ok(exists(dir, target), `${entryPath} indexes ${target}, which is installed`);
+    const byStep = steps(entry);
+    for (const check of LEVELS_TRIGGER) assert.match(byStep.get(0) ?? "", check, `${entryPath} step 0 keeps ${check}`);
+    for (const [n, body] of byStep) if (n !== 0) assert.ok(!body.includes(LEVELS), `${entryPath} step ${n} does not load the levels reference`);
+    const body = readFileSync(`${dir}/${reference}`, "utf8");
+    for (const detail of LEVELS_DETAILS) assert.match(body, detail, `${reference} keeps ${detail}`);
+
+    // AC-1: the table moved whole, none of it stays inline, and the entry file is smaller.
+    for (const row of LEVELS_TABLE) {
+      assert.ok(body.includes(row), `${reference} keeps: ${row}`);
+      assert.ok(!entry.includes(row), `${entryPath} has no eager copy of: ${row}`);
+    }
+    assert.ok(!/^\| Level \| Agents do \| You do \|$/m.test(entry), `${entryPath} has no levels table`);
+    const bytes = Buffer.byteLength(entry, "utf8");
+    assert.ok(bytes < LEVELS_BEFORE_BYTES, `${entryPath} is ${bytes} B, under the ${LEVELS_BEFORE_BYTES} B before the move`);
+  }
+});
