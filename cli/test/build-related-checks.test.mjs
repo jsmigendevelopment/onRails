@@ -22,17 +22,18 @@ test("AC-1729-1: WHEN build step 10 is read THEN it runs check:related where the
   assert.equal(step, expected);
 });
 
+// #2561 shortened the contract from a table to a compact list; the rows below are the new wording, pinned as exactly.
 test("AC-1729-2: WHEN the check contract in AGENTS.md is read THEN it holds the optional check:related row, and every other row is unchanged", () => {
   const contract = between(read("AGENTS.md"), "## The check contract", "\n\n<sub>");
-  const rows = contract.split("\n").filter((line) => line.startsWith("| `"));
+  const rows = contract.split("\n").filter((line) => line.startsWith("- `"));
   assert.deepEqual(rows, [
-    "| `check` | lint, typecheck, test and build, in order |",
-    "| `check:related` | optional: `check` with only the tests related to the change, for the builder. Without it, the builder runs `check` |",
-    "| `lint` | the linter, including the boundary check |",
-    "| `typecheck` | the type checker |",
-    "| `test` | unit tests for every slice so far |",
-    "| `test:e2e` | the `auto` acceptance checks, run end to end the way a user would: a real browser for web, a simulator or device for mobile, the built app for desktop |",
-    "| `build` | the production build |",
+    "- `check`: lint, typecheck, test and build, in order",
+    "- `check:related`: optional, `check` with only related tests. Without it, the builder runs `check`",
+    "- `lint`: with the boundary check",
+    "- `typecheck`",
+    "- `test`: unit tests, every slice",
+    "- `test:e2e`: `auto` checks end to end (`build`'s `references/testing.md`)",
+    "- `build`: production build",
   ]);
 });
 
