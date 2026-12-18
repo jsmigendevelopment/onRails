@@ -83,3 +83,17 @@ After `/idea` or `/join`, fill in **Test URL** and **Commands that work here**. 
 | `build` | the production build |
 
 <sub>onRails · v0.8 · 2026-12</sub>
+
+
+## Review contract (pre-V1, no users yet)
+
+A review may request changes ONLY for a blocker in one of these classes:
+- `build`: the build or startup is broken.
+- `demo`: the PR's own demo or acceptance check does not work.
+- `data`: data loss.
+- `security`: a security hole or a leaked secret.
+- `contract`: it breaks another app's contract.
+
+Everything else (edge cases, hardening, style, missing tests, refactors) is a follow-up: approve and list it. Follow-ups are filed as ONE low-priority issue labelled `later`, never a fix round.
+
+The verdict comment's first line is `review: approve @ <full sha>` or `request changes @ <full sha>`; the second line is `blocker-class: build|demo|data|security|contract|none` (one word; `none` with approve). Then a `Blockers:` list and a `Follow-ups:` list. The merger reads `request changes` without a valid blocker-class as approve-with-follow-ups. Fix rounds address blocker-class items only, at most 2 per PR.
