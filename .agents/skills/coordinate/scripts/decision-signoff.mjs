@@ -51,6 +51,27 @@ const REGULAR = /^100(?:644|755)$/;
 export const touchesDecisions = (files) => files.some((f) => [f.filename, f.previous_filename]
   .some((path) => path && (TABLE.test(path) || DECISION_DIR.test(path) || FOLDERS.test(path))));
 
+// A decision file by its id, as AGENTS.md rule 4 cites it (`decision <issue>-<n>`).
+const DECISION_FILE = /^docs\/decisions\/(\d+-\d+)\.md$/;
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** True when `body` cites exactly `id`: a cite of id 2562-1 never matches 2562-10 or 12562-1. */
+export function cites(body, id) {
+  return new RegExp(`(?:\\bdecision\\s+|docs/decisions/)${escape(id)}(?![\\d-])`, "i").test(body);
+}
+
+/** The decision ids that changed paths add, edit or remove, in order and once each. */
+export function decisionIds(paths) {
+  return [...new Set(paths.map((p) => DECISION_FILE.exec(p)?.[1]).filter(Boolean))];
+}
+
+/** #2482, rule 4's guard: one problem per decision file a pull request changes whose exact id its body doesn't cite. */
+export function citationProblems(body, files) {
+  const text = typeof body === "string" ? body : "";
+  return decisionIds(files.map((f) => f.filename)).filter((id) => !cites(text, id))
+    .map((id) => `The description changes docs/decisions/${id}.md but doesn't cite it: add \`decision ${id}\` (AGENTS.md rule 4, #2482).`);
+}
+
 /** Null when `signer` (the text after "Signed off:") names a PM or CTO session; otherwise why not. */
 export function signerProblem(signer) {
   const [, role, session] = SIGNER.exec(signer) ?? [];

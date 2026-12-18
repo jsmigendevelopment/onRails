@@ -93,7 +93,10 @@ function pullRequest(added) {
   git(dir, "commit", "-qm", "head");
   const head = git(dir, "rev-parse", "HEAD").trim();
   const files = Object.entries(added).map(([path, text]) => patchedFile(path, text.replace(/\n$/, "").split("\n").map((l) => `+${l}`), { status: "added" }));
-  return rules({ dir, sha: head, base, files, args: ["9", "--repo", "acme/app", "--head", head] });
+  // #2482: the description cites each decision file it adds, as rule 4's guard requires, so only the sign-off is judged.
+  const cites = Object.keys(added).map((p) => /^docs\/decisions\/(.+)\.md$/.exec(p)?.[1]).filter(Boolean).map((id) => `decision ${id}`);
+  const body = `Adds sharing${cites.length ? ` per ${cites.join(", ")}` : ""}.\n\nCloses #5`;
+  return rules({ dir, sha: head, base, files, body, args: ["9", "--repo", "acme/app", "--head", head] });
 }
 
 test("AC-2390-4: WHEN a pull request adds a PM-signed or builder-signed architecture decision THEN pr-rules fails it; a CTO-signed one passes", () => {
