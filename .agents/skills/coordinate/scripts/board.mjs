@@ -27,6 +27,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
 import { addOrphans, askBook, askId, askRows } from "./board-asks.mjs";
 import { planSync } from "./board-sync.mjs";
+import { boardMergeStatus } from "./merge-ready-state.mjs";
 import { issueFromBranch } from "./orphans.mjs";
 import { blockers, publish, readFeed } from "./uplink.mjs";
 
@@ -260,7 +261,7 @@ function build(events, snap) {
     else if (it.stage === "merged" && fresh(it.doneAt)) sections.merged.push({ ...row, at: it.doneAt });
     else if ((it.stage === "failed" || it.stage === "done") && fresh(it.doneAt)) sections.fyi.push({ ts: it.doneAt, title: `${it.stage === "failed" ? "❌ Failed" : "Finished"}: ${it.title || it.key}`, note: it.note, link: link(it), thread: it.thread });
   }
-  sections.fyi.push(...fyi.filter((f) => fresh(f.ts)));
+  sections.fyi.push(...boardMergeStatus(base, fyi.filter((f) => fresh(f.ts))));
   for (const list of Object.values(sections)) list.sort((a, b) => String(b.at || b.ts).localeCompare(String(a.at || a.ts)));
   return sections;
 }

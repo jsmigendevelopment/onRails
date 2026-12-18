@@ -21,10 +21,15 @@ export function mergeChecks(projectDir, sys) {
     return [{ status: MARKS.INFO, label: `Merges for ${repo} not checked: no merge sweep has run on this machine (${RUN} ${repo})` }];
   }
   const when = `sweep at ${String(s.at).slice(0, 16).replace("T", " ")} UTC`;
-  if (s.error && !Number.isFinite(s.hours)) return [{ status: MARKS.INFO, label: `Merges for ${repo}: the ${when} couldn't read GitHub (${s.error})` }];
+  const knownHours = Number.isFinite(s.hours);
+  const since = knownHours ? `last merge ${s.hours.toFixed(1)} h ago` : "no merge listed";
+  if (s.error && !s.alarm) return [{
+    status: MARKS.INFO,
+    label: `Merges for ${repo}: the ${when} couldn't read GitHub (${s.error})${knownHours ? ` · ${since}` : ""}`,
+  }];
   const waiting = Array.isArray(s.approved) ? s.approved : [];
-  const since = Number.isFinite(s.hours) ? `last merge ${s.hours.toFixed(1)} h ago` : "no merge listed";
-  const label = `${waiting.length} approved but unmerged${waiting.length ? ` (${waiting.join(", ")})` : ""}, ${since} (${when})`;
+  const evidence = s.error ? `${when}, incomplete GitHub evidence (${s.error})` : when;
+  const label = `${waiting.length} approved but unmerged${waiting.length ? ` (${waiting.join(", ")})` : ""}, ${since} (${evidence})`;
   if (!s.alarm) return [{ status: MARKS.OK, label: `Merges for ${repo}: ${label}` }];
   return [{
     status: MARKS.FAIL, required: false, label: `🔴 Merges for ${repo} are overdue: ${label}`,

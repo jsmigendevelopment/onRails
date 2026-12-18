@@ -122,7 +122,7 @@ function queue(opts, pr, sha, found, say) {
   try {
     ghText("--method", "POST", "-f", `body=Queued: ${directive} @ ${sha}\n\n— merge-ready.mjs (#2348)`, `repos/${opts.repo}/issues/${pr.number}/comments`);
   } catch (error) {
-    say(`couldn't record the queue on #${pr.number}, so the next sweep says it again: ${error.message}`);
+    return say(`couldn't record the queue on #${pr.number} (${error.message}). The next sweep will retry.`);
   }
   say(`${directive}: ${why}`);
 }
