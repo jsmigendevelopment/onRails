@@ -56,7 +56,7 @@
     "coordinate": [
       { "owners": ["core"], "files": ["agent-files.mjs", "board-asks.mjs", "board.mjs", "changelog-fragments.mjs", "command-for.mjs", "decision-signoff.mjs", "dependabot-bump.mjs", "dependabot-go.mjs", "evidence-claims.mjs", "evidence-reads.mjs", "evidence-records-only.mjs", "evidence.mjs", "exfil-guarded-html.mjs", "exfil-guarded.mjs", "exfil-hosts-read.mjs", "exfil-hosts.mjs", "exfil.mjs", "fence.mjs", "fix-round-charge.mjs", "gate-process.mjs", "gate-tests.mjs", "gate.mjs", "gates-mode.mjs", "git-hooks.mjs", "html-comments.mjs", "insights-carry.mjs", "insights-land.mjs", "insights-record.mjs", "insights-runs.mjs", "insights-sample.mjs", "insights-usage.mjs", "insights-week.mjs", "insights.mjs", "lane-evidence.mjs", "manifest-merge.mjs", "mark-check.mjs", "merge-hold.mjs", "missing-records.mjs", "own-branch.mjs", "policy-read.mjs", "policy.mjs", "pr-rules.mjs", "pr-scan.mjs", "pr-size-trust.mjs", "pr-size.mjs", "ready-queue.mjs", "saved-pass.mjs", "scan-paths.mjs", "spawn-guard.mjs", "stop-switch.mjs", "stopgap.mjs", "uplink.mjs"] },
       { "owners": ["autopilot"], "files": ["audit.mjs", "automation-level.mjs", "full-row-main.mjs", "full-row.mjs", "timer.mjs"] },
-      { "owners": ["core", "autopilot"], "files": ["board-sync.mjs", "flow.mjs", "ledger.mjs", "merge.mjs", "orphans.mjs", "overlap.mjs", "waits.mjs"] }
+      { "owners": ["core", "autopilot"], "files": ["board-sync.mjs", "flow.mjs", "ledger.mjs", "merge-clear.mjs", "merge.mjs", "orphans.mjs", "overlap.mjs", "waits.mjs"] }
     ],
     "figures": [
       { "owners": ["core"], "files": ["check-spec.mjs", "check-svg.mjs", "draw.mjs", "equivalent.mjs", "registry.mjs", "render.mjs", "svg-scan.mjs", "svg-values.mjs", "widths.mjs"] }
@@ -97,6 +97,42 @@
   "distributions": {
     "mirrors": [".claude/skills/", "cli/kit/files/core/.agents/skills/", "cli/kit/files/core/.claude/skills/", "plugin/cli/kit/files/core/.agents/skills/", "plugin/cli/kit/files/core/.claude/skills/"],
     "entries": { "afk": ["autopilot"], "back": ["autopilot"], "idea": ["core"], "join": ["core"], "update": ["core"] },
-    "tooling": { "owners": ["core"], "roots": ["cli/kit/", "plugin/.claude-plugin/", "plugin/.codex-plugin/", "plugin/cli/"] }
+    "tooling": {
+      "owners": ["core"],
+      "about": "Where each tooling copy comes from. A key ending in / is a folder copied from the source folder (a * segment matches one folder name); a folder key with a file source is that file's generated output; any other key is one file.",
+      "sources": {
+        "cli/kit/files/core/AGENTS.md": "AGENTS.md",
+        "cli/kit/files/core/CLAUDE.md": "CLAUDE.md",
+        "cli/kit/files/core/.claude/settings.json": ".claude/settings.json",
+        "cli/kit/files/core/.claude/hooks/": ".claude/hooks/",
+        "cli/kit/files/core/.codex/config.toml": ".codex/config.toml",
+        "cli/kit/files/core/.codex/hooks.json": ".codex/hooks.json",
+        "cli/kit/files/core/.codex/rules/": ".codex/rules/",
+        "cli/kit/files/core/.github/ISSUE_TEMPLATE/slice.md": ".github/ISSUE_TEMPLATE/slice.md",
+        "plugin/cli/kit/files/core/AGENTS.md": "AGENTS.md",
+        "plugin/cli/kit/files/core/CLAUDE.md": "CLAUDE.md",
+        "plugin/cli/kit/files/core/.claude/settings.json": ".claude/settings.json",
+        "plugin/cli/kit/files/core/.claude/hooks/": ".claude/hooks/",
+        "plugin/cli/kit/files/core/.codex/config.toml": ".codex/config.toml",
+        "plugin/cli/kit/files/core/.codex/hooks.json": ".codex/hooks.json",
+        "plugin/cli/kit/files/core/.codex/rules/": ".codex/rules/",
+        "plugin/cli/kit/files/core/.github/ISSUE_TEMPLATE/slice.md": ".github/ISSUE_TEMPLATE/slice.md",
+        "cli/kit/files/stacks/": "stacks/",
+        "cli/kit/files/addons/tanstack-start/*/": "stacks/tanstack-start-addons/*/files/",
+        "cli/kit/files/templates/": "templates/",
+        "cli/kit/manifest.json": "cli/scripts/bundle.mjs",
+        "cli/kit/NOTICE": "NOTICE",
+        "cli/kit/node_modules/": "cli/package-lock.json",
+        "plugin/cli/src/": "cli/src/",
+        "plugin/cli/bin/": "cli/bin/",
+        "plugin/cli/LICENSE": "cli/LICENSE",
+        "plugin/cli/NOTICE": "NOTICE",
+        "plugin/cli/package.json": "cli/package.json",
+        "plugin/cli/kit/files/templates/": "templates/",
+        "plugin/cli/kit/manifest.json": "cli/scripts/bundle.mjs",
+        "plugin/.claude-plugin/plugin.json": "cli/package.json",
+        "plugin/.codex-plugin/plugin.json": "cli/package.json"
+      }
+    }
   }
 }
