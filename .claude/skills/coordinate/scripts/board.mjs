@@ -4,8 +4,7 @@
 //   node board.mjs event <type> key=value ...      or   node board.mjs event <type> '<json>'
 //       types: started pr-opened review needs-you decision merged closed resolved finished fyi failed
 //       keys (all optional): issue, pr, title, link, thread, level (blocker|decision), verdict, note, id
-//       a needs-you event keeps its ask ID, else gets a local one (printed). Only `decision id=` or `resolved id=`
-//       naming it clears it (board-asks.mjs)
+//       only `decision id=` or `resolved id=` for the current ask ID clears it. Relay decisions take relay=<comment id>.
 //   node board.mjs render [--uplink-project <name>] [--github <file>]... [--print]
 //       writes <project>.md from the events plus the JSON the coordinator already fetched
 //       (gh issue list / gh pr list --json ...). It makes no API calls of its own.
@@ -27,6 +26,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
 import { addOrphans, askBook, askId, askRows } from "./board-asks.mjs";
 import { planSync } from "./board-sync.mjs";
+import { verifyRelayDecision } from "./relay-decision.mjs";
 import { issueFromBranch } from "./orphans.mjs";
 import { blockers, publish, readFeed } from "./uplink.mjs";
 
@@ -99,6 +99,7 @@ function addEvent(type, rest) {
   if (!TYPES.includes(type)) throw new Error(`Unknown event type "${type}". Use one of: ${TYPES.join(", ")}`);
   const fields = parseFields(withoutProject(rest));
   for (const k of ["issue", "pr"]) if (fields[k] !== undefined) fields[k] = Number(String(fields[k]).replace("#", "")) || undefined;
+  if (type === "decision" && Object.hasOwn(fields, "relay") && !verifyRelayDecision(fields, ROOT, readEvents)) { process.exitCode = 2; return; }
   const entry = { ts: now().toISOString(), type, host: hostname(), thread: process.env.ONRAILS_THREAD || process.env.ADW_THREAD || undefined, ...fields };
   mkdirSync(BOARD_DIR, { recursive: true });
   if (type === "needs-you") entry.id = askId(entry);
