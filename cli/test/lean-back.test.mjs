@@ -154,3 +154,78 @@ test("AC-2684-1: WHEN the installed back instructions are followed for an up-to-
     assertSmaller(dir, root);
   }
 });
+
+// #2739 slice 1: step 5 keeps the short report inline and loads the long layout from references/report.md.
+// The entry file's UTF-8 bytes on aimain before #2739 slice 1 (b720cc84), the same on both mirrors.
+const REPORT_BYTES_BEFORE = 19398;
+
+// What every return keeps in step 5: the trigger, the first-line merge age, the data it gathers, blockers and FYIs.
+const REPORT_INLINE = [
+  "After a short break, 3 lines: the since-merge line, blockers and FYIs, the next action (step 7).",
+  "Load `references/report.md` for the long layout. Every return runs these:",
+  "Print its one line as the first line of the report",
+  "`node .agents/skills/back/scripts/research-count.mjs --github <C>/issues.json --github <C>/closed.json --github <C>/prs-all.json`",
+  "- **Waiting on you,** most important first: 🛑 blockers, then ⏳ decisions",
+  "`node .claude/hooks/notify.mjs --clear`",
+  "- **FYI:** ready to try, rate limits, and stale research dossiers",
+  "`node .agents/skills/coordinate/scripts/ledger.mjs list --project <project>`",
+  "`node .agents/skills/ask/scripts/machine.mjs report`",
+  "`node .agents/skills/retro/scripts/retro-due.mjs age`",
+  "`node .agents/skills/retro/scripts/retro-actions.mjs due`",
+];
+
+// The long-return layout, in its order. Only the reference holds it.
+const REPORT_ONLY = [
+  "At most 10 lines.",
+  "Each section is a count plus the top three items, with links to the rest",
+  "**To try:** the \"To try\" list in `docs/state.md`, newest first",
+  "*checked and passed*, *checked and failed*, and *not checked yet*",
+  "`node .agents/skills/coordinate/scripts/insights-runs.mjs --pr <n> --brief`",
+  "**Failed or parked,** and why.",
+  "**Anyone else** who touched the repo",
+];
+
+/** The files a return loads at step 5: none for a short break, the report reference for a night away. */
+function reportLoads(entry, long) {
+  return long ? references(entry).filter(([, when]) => when.startsWith("Long return")).map(([path]) => path) : [];
+}
+
+test("AC-12181921-1: WHEN the owner returns after a night away THEN the installed skill points to the extended report layout, counts, top three items and links to the rest", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of MIRRORS) {
+    const entry = readFileSync(`${dir}/${root}/back/SKILL.md`, "utf8");
+    const loads = reportLoads(entry, true);
+    assert.deepEqual(loads, ["references/report.md"], `${root}: a night away loads the report reference`);
+    const step5 = entry.slice(entry.indexOf("\n5. **Report"), entry.indexOf("\n6. **"));
+    assert.ok(step5.includes("`references/report.md`"), `${root}: step 5 names the reference where it is used`);
+    for (const path of loads) assert.ok(exists(dir, `${root}/back/${path}`), `${root}/back/${path} is installed, not a broken link`);
+    const text = readFileSync(`${dir}/${root}/back/references/report.md`, "utf8");
+    let at = -1;
+    for (const line of REPORT_ONLY) {
+      const next = text.indexOf(line, at + 1);
+      assert.ok(next > at, `${root}: the reference has ${line}, in order`);
+      at = next;
+    }
+    assert.ok(exists(dir, ".agents/skills/coordinate/scripts/insights-runs.mjs"), "the script the reference runs is installed");
+  }
+});
+
+test("AC-12181921-2: WHEN the agent handles a three-line report after a short break THEN the default read omits the detailed walkthrough and retains the first-line merge age, required data gathering, FYIs, blockers and next action", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of MIRRORS) {
+    const entry = readFileSync(`${dir}/${root}/back/SKILL.md`, "utf8");
+    assert.deepEqual(reportLoads(entry, false), [], `${root}: a short break loads nothing`);
+    const step5 = entry.slice(entry.indexOf("\n5. **Report"), entry.indexOf("\n6. **"));
+    for (const line of REPORT_INLINE) assert.ok(step5.includes(line), `${root}: step 5 keeps ${line}`);
+    assert.ok(step5.indexOf("since-merge.mjs") < step5.indexOf("research-count.mjs"), `${root}: the merge age stays first`);
+    assert.match(entry, /\n7\. \*\*Triage\.\*\*/, `${root}: the next action stays in step 7`);
+    // A distinctive detail of the long layout reaches only the night-away read.
+    for (const line of REPORT_ONLY) assert.ok(!entry.includes(line), `${root}: ${line} is not in the entry file`);
+    const after = Buffer.byteLength(entry, "utf8");
+    assert.ok(after < REPORT_BYTES_BEFORE, `${root}/back/SKILL.md is smaller: ${REPORT_BYTES_BEFORE} bytes before, ${after} after`);
+  }
+});

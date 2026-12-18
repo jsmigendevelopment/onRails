@@ -1,6 +1,7 @@
 // The app's own lint rules, for what no maintained plugin checks the way the code style wants.
 // Each is small; its test is a deliberate violation in a scratch copy (see the stack skill).
 
+import { paramsNeedParse } from './eslint-rules.params-parse.js'
 import { viewReads } from './eslint-rules.view-reads.js'
 
 const ISSUE = /\(#\d+\)/
@@ -195,6 +196,37 @@ const queryClientPerRequest = {
   },
 }
 
+const LOCAL = /^\.\.?\//
+const EXTENSION = /\.(?:[cm]?[jt]s|[jt]sx|json)$/
+
+/**
+ * The stack skill's Gotcha 25: Vite 8's native config loader needs the extension on every local
+ * file `vite.config.ts` imports. Package specifiers resolve through node_modules and are left alone.
+ */
+const viteConfigImportExtensions = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require the file extension on local imports in vite.config.ts' },
+    schema: [],
+    messages: {
+      bare: "Vite 8's native config loader needs the extension: import '{{ source }}.ts' (stack skill, gotcha 25).",
+    },
+  },
+  create(context) {
+    const check = (node) => {
+      const source = node.source?.value
+      if (typeof source !== 'string' || !LOCAL.test(source) || EXTENSION.test(source)) return
+      context.report({ node: node.source, messageId: 'bare', data: { source } })
+    }
+    return {
+      ImportDeclaration: check,
+      ExportNamedDeclaration: check,
+      ExportAllDeclaration: check,
+      ImportExpression: check,
+    }
+  },
+}
+
 const RETIRED_LOADS = new Set(['ensureQueryData', 'prefetchQuery'])
 
 /**
@@ -287,6 +319,60 @@ const routerPendingDefaults = {
   },
 }
 
+/** The function a node sits in, when that function is `getRouter` (declared or assigned). */
+function enclosingGetRouter(context, node) {
+  const fn = context.sourceCode.getAncestors(node).findLast((a) => FUNCTION.test(a.type))
+  const name = fn?.id?.name ?? (fn?.parent.type === 'VariableDeclarator' ? fn.parent.id.name : undefined)
+  return name === 'getRouter' ? fn : undefined
+}
+
+/** `setupRouterSsrQueryIntegration({ router, queryClient })`: both keys passed. */
+const passesBoth = (node) => {
+  const keys = new Set(
+    node.arguments[0]?.type === 'ObjectExpression'
+      ? node.arguments[0].properties.filter((p) => p.type === 'Property').map((p) => p.key.name)
+      : [],
+  )
+  return keys.has('router') && keys.has('queryClient')
+}
+
+/**
+ * The stack skill's Streaming rule and Gotcha 10: getRouter() hands its router and its per-request
+ * QueryClient to the Router and Query SSR integration. Without it, loader data and streamed queries
+ * are fetched on the server but never dehydrated, so the browser fetches them all again.
+ */
+const routerSsrQuery = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Require getRouter() to pass its router and queryClient to the SSR query integration',
+    },
+    schema: [],
+    messages: {
+      missing:
+        'getRouter() calls setupRouterSsrQueryIntegration({ router, queryClient }) before returning the router, or server-loaded queries never reach the browser (the stack skill, Streaming).',
+    },
+  },
+  create(context) {
+    const routers = []
+    const integrated = new Set()
+    return {
+      'CallExpression[callee.name="createRouter"]'(node) {
+        const fn = enclosingGetRouter(context, node)
+        if (fn) routers.push({ node, fn })
+      },
+      'CallExpression[callee.name="setupRouterSsrQueryIntegration"]'(node) {
+        const fn = enclosingGetRouter(context, node)
+        if (fn && passesBoth(node)) integrated.add(fn)
+      },
+      'Program:exit'() {
+        for (const { node, fn } of routers)
+          if (!integrated.has(fn)) context.report({ node, messageId: 'missing' })
+      },
+    }
+  },
+}
+
 // Config pieces for eslint.config.js, kept here so that file stays readable.
 
 // Links and navigation stay type-safe: the router checks `to` against the route tree, and
@@ -347,8 +433,11 @@ export default {
     'worker-env-in-handler': workerEnvInHandler,
     'd1-bind-no-undefined': d1BindNoUndefined,
     'query-client-per-request': queryClientPerRequest,
+    'vite-config-import-extensions': viteConfigImportExtensions,
     'retired-query-loads': retiredQueryLoads,
     'router-pending-defaults': routerPendingDefaults,
+    'router-ssr-query': routerSsrQuery,
     'no-retry-on-mount': noRetryOnMount,
+    'params-need-parse': paramsNeedParse,
   },
 }
