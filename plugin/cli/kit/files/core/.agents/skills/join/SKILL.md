@@ -48,7 +48,7 @@ Never remove an existing CI workflow in this step: tell the person what you foun
 
 5. **Offer a competitor scan** (optional, once): *"Want me to check what competitors do, in the background?"* On a yes, run the `research` skill's "Competitor scan" while you grill. Have the scan run `research-path.mjs` before it writes.
 
-6. **Grill the person.** Open `grill` and run its existing-project topics. Ask only what the code can't tell you:
+6. **Grill the person.** Open `../idea/references/grill.md` and run its existing-project topics. Ask only what the code can't tell you:
    - the purpose and users, and what's live versus experimental;
    - what's fragile, and what must never break;
    - which conventions are deliberate and which are accidents (step 4 covers the clashes);
@@ -74,8 +74,7 @@ Never remove an existing CI workflow in this step: tell the person what you foun
    - Keep it short. Long generated instruction files cost more and don't help.
    - Show the person the diff before you commit.
 
-9. **Keys and accounts.** Before any building, open `secrets`: check which keys the test deploy needs and which are missing (by name only), and offer to wire the missing ones now, or, if `package.json` has a `connect` script, let the person run `pnpm connect` in their own terminal (`pnpm connect --dry-run` shows what's set, by name). A Go service (a `go.mod`, on Cloud Run) has no `pnpm connect`: the person signs in with `gcloud auth login` in their own terminal and pastes each value into a git-ignored file, and `push-secrets.mjs --dry-run --cloud-run` shows what's missing, by name. Missing ones go to "Waiting on you" in `docs/state.md` as a 🛑 blocker for the deploy. On Full, don't offer: run "Keys on Full" in `secrets` for each missing key, and park what only the person can do (a sign-in, a paste).
-   - **Other accounts?** Ask once whether the person uses more than one Claude or Codex account, and which projects or jobs belong to each. On a yes, give one "Setup step for you" per account to sign it in from their terminal, then write `[accounts]` in the profile. `routing`'s `references/accounts.md` has the questions, the verified commands and the rule: a fixed split by job or project. On Full, don't ask: use `[accounts]` from the profile, or none, and say which in the FYI.
+9. **Keys and accounts.** Before any building, open `secrets` and `references/keys-and-accounts.md` now and follow both: name the keys the test deploy needs and the missing ones (by name only, never a value), wire them for the app or a Go service (`go.mod`), put each missing one in "Waiting on you" in `docs/state.md` as a 🛑 blocker for the deploy, and ask about other accounts.
 
 10. **Hand off.** In under 10 lines: what you learned, what surprised you, and the three things you'd fix or build first. Then ask what they want to work on, and open `issues` for it. New screens? Run both wireframes stages for them (`idea`'s `references/wireframes-layout.md` and `references/wireframes-detail.md`), and get the approval first. On Full, don't ask: build the three things you named, in order, through `issues`, and record the pick as "AI pick, not reviewed". The wireframes approval row is an AI pick too.
 
@@ -86,6 +85,7 @@ Load a file only when its row fits.
 | File | Load when |
 |---|---|
 | `references/conventions.md` | Step 4: the repo runs and you compare its conventions with the kit's. |
+| `references/keys-and-accounts.md` | Step 9: before any building, you check the keys and accounts. |
 
 ## Done when
 

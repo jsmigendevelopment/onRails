@@ -1,6 +1,6 @@
 ---
 name: idea
-description: Use when the person has an idea for a new app, product or tool ("I have an idea for an app", "new project", "let's build X", "start a new app").
+description: Use when the person has an idea for a new app, product or tool ("I have an idea for an app", "new project", "let's build X", "start a new app"), or asks to be grilled ("grill me", "auto grill").
 ---
 
 # /idea: from idea to a planned repo
@@ -44,9 +44,9 @@ Run the steps in order. Don't write app code before step 10 unless the person sa
 
 1. **Listen to the pitch.** Below Full, ask the person to describe the idea in their own words: what it is, who it's for, and any features they already have in mind. Don't interrupt yet. Then play it back in 3–5 lines and give your honest first take: what's strong, what's unclear, what's risky. Don't flatter. On Full, the pitch came with `/idea`: play it back and go on, without waiting.
 
-2. **Product grill.** Open `grill` and run its product topics. Auto grill? `grill` loads `references/auto.md`: the seed questions, the self-grill, then the review. The review also picks the name shortlist's winner and the stage-1 layout. Until the repo exists, the notes live in a local `kickoff/` folder: `grill-log.md`, `decisions.md`, `features.md` and `vision.md`, each started from this skill's `templates/`, plus, in `repo` mode, `kickoff/research/README.md` from `templates/research-index.md`, so the first dossier has a home. With `[research] location = "private"` there is no project research index. Run `research-path.mjs <project dir>` before making the index. Create the template only when it returns the project research folder.
+2. **Product grill.** Open `references/grill.md` and run its product topics. Auto grill? It loads `references/grill-auto.md`: the seed questions, the self-grill, then the review. The review also picks the name shortlist's winner and the stage-1 layout. Until the repo exists, the notes live in a local `kickoff/` folder: `grill-log.md`, `decisions.md`, `features.md` and `vision.md`, each started from this skill's `templates/`, plus, in `repo` mode, `kickoff/research/README.md` from `templates/research-index.md`, so the first dossier has a home. With `[research] location = "private"` there is no project research index. Run `research-path.mjs <project dir>` before making the index. Create the template only when it returns the project research folder.
    - **Background work starts here.** At the end of the main-flow topic, the grill starts the competitor scan (ready by the MVP topic; in `repo` mode at `kickoff/research/competitors.md`, in `private` mode in the private library, as the research skill says) and wireframes stage 1, the layout (`references/wireframes-layout.md`). Once look and feel is answered, it starts stage 2, the detailed UI and UX (`references/wireframes-detail.md`). Each screen is shown as it's done (full grill; in auto mode, hold screens for the review). No way to run them in the background? Draw stage 1 after the grill and stage 2 after step 5. The competitor scan runs `research-path.mjs` before its writes and reruns it before adding the index row.
-   - If the person needs a break, save and stop. `/back` resumes from the grill log.
+   - If the person needs a break, save and stop. `/back` resumes here, at the first topic the grill log's coverage map hasn't ticked (`references/grill.md`, "Resume").
 
 3. **Find the MVP.** This is the grill's MVP topic: **the one core piece that makes this app stand out,** made as good as possible, plus only the thin supporting slices it can't work without. Test each: *does the core work without it?* **The core is never filled in with a default.** If the person won't choose, stop here and say so. **On Full,** auto grill guesses the core from the pitch, records it as "AI pick, not reviewed", and goes on: never stop here. Write `kickoff/mvp.md` from `templates/mvp.md`.
 
@@ -90,3 +90,10 @@ Run the steps in order. Don't write app code before step 10 unless the person sa
 - `node .agents/skills/pyramid/scripts/check-plan.mjs docs/pyramid.md` exits 0. An empty plan fails it: the Slices table lists the slices, the current pass has steps, and every slice that pass covers has at least one.
 - Every pass 1 issue has a try line, WHEN/THEN acceptance checks with IDs, a fence, dependencies, risk flags, a lane, a complexity score, a priority and a `Skills:` line, and the consistency check found no open gap.
 - The person has seen and approved the plan. Their "go" is the approval, not a separate start: the loop starts by itself (step 12). On Full, nobody was asked: the loop is running and the person has the review's FYI.
+
+## References
+
+| File | Load when |
+|---|---|
+| `references/grill.md` | Step 2, a resumed kickoff with a `grill-log.md`, or the person asks to be grilled. `join` and `new` load it for its existing-project topics. |
+| `references/grill-auto.md` | The person chose auto grill, or the profile's `[defaults] grill` is `"auto"` and they kept it. |
