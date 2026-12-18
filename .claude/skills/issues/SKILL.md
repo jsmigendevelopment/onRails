@@ -79,6 +79,7 @@ Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routi
 |---|---|
 | `references/recipes.md` | Step 12: the work needs one of the kit's default libraries. |
 | `references/consistency.md` | Step 13: you are the fresh checker. |
+| `references/local-issues.md` | No GitHub remote: issues are files. |
 
 ## Every change has an issue
 
@@ -86,7 +87,7 @@ One issue, one branch (`feat/<n>-short-name` or `fix/<n>-short-name`), one pull 
 
 ## No GitHub yet?
 
-Write each issue as `docs/issues/NNN-short-title.md` from the same template, with `Status: ready` under its title (a split parent: `Status: blocked`, step 6). `coordinate`'s local mode reads that file and line. Move them to GitHub once there's a remote.
+No GitHub remote? Issues are files: load `references/local-issues.md` first.
 
 ## From feedback or bugs
 

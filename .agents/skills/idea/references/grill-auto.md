@@ -6,7 +6,7 @@ The AI grills itself, then the person reviews everything in one sitting. The top
 
 ## 1. Recommend a high-end run
 
-The self-grill makes every early decision. Before it starts, recommend a stronger model and more effort, in one line, from the "Auto grill" table in `routing`. Ask under `ask_before_strongest` (routing's first rule). Can't switch models in this session? Say so once, carry on with the current model, and record it. On Full, don't ask: carry on with the current model and record it.
+The self-grill makes every early decision. Before it starts, recommend a stronger model and more effort, in one line, from `routing`'s `references/auto-grill.md`. Ask under `ask_before_strongest` (routing's first rule). Can't switch models in this session? Say so once, carry on with the current model, and record it. On Full, don't ask: carry on with the current model and record it.
 
 **Done when** "Provenance" in `grill-log.md` names the model and effort used, and whether that was the recommended one.
 

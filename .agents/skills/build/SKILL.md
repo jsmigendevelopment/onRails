@@ -1,6 +1,6 @@
 ---
 name: build
-description: Use when implementing one issue ("implement issue 12", "build this issue", "work on issue 7", or a brief that says use the build skill).
+description: Use when implementing one numbered issue ("implement issue 12", "build this issue").
 ---
 
 # Build: one issue, one fresh session, inside the fence
@@ -29,16 +29,7 @@ description: Use when implementing one issue ("implement issue 12", "build this 
    - **The hooks block** (`git-hooks.mjs`, `file-guard.mjs`): a commit with an AI credit line; a push from a branch that isn't `feat/<n>-<short-name>` or `fix/<n>-<short-name>` (`ONRAILS_NO_ISSUE="<reason>"` for a `no-issue` pull request), or at 1,000 changed lines or more; and reading `.env*` or token files. Agents never edit under `.github/workflows/`, and the hooks block it.
    - **Run alone** (no coordinator or live thread above you)? Read [`references/run-alone.md`](references/run-alone.md) for the claim line, and claim only if no claim on the issue names your branch: never a second claim. In the loop, the claim is the coordinator's.
 4. **Copy the nearest example.** Find the closest module, route or test the repo already has, and match its naming, error handling, layout and test style. Never free-write a module: copy the nearest one and rename it.
-5. **Tests first: red, green, refactor.** Turn every `auto` acceptance check into a test whose title starts with the check's ID: `AC-12-2: WHEN a visitor is signed out THEN the list answers 401`. One check per test. Take one check at a time:
-   1. **Red.** Write the test for this check. Run it and watch it fail for the right reason: the assertion, not a typo or a missing import.
-   2. **Green.** Write the least code that makes it pass. Nothing for the next check yet.
-   3. **Refactor.** Tidy names and repeats while every test stays green. No new behaviour.
-
-   Then the next check. Don't write every test first and then all the code: a batch of tests tests what you imagined, not what you built.
-   - **A bug or core logic** (business rules, permissions, money): small steps, one small test per cycle. A bug fix starts with a test that reproduces it (the `diagnose` skill). For wiring, a simple screen or config, bigger steps are fine, but each check's test still comes before its code.
-   - Test behaviour through the public interface. Mock only the edges: network, clock, randomness. Use the memory fake, not mocks of your own code.
-   - Expected values come from the issue or a worked example, never recomputed the way the code computes them.
-   - No snapshot tests for logic. Each test must fail without your change.
+5. **Tests first: red, green, refactor,** one check at a time. Each `auto` acceptance check gets one test, titled with the check's ID, before its code: red (it fails on the assertion), green (the least code), refactor (every test stays green). A bug fix starts with a test that reproduces it. **The issue carries an `auto` check?** Read [`references/testing.md`](references/testing.md), "The step 5 cycle", before the first test.
    - **Risky lane:** run the threat list's known-attack tests. Done when every covered attack fails as the issue says it should.
 6. **Stay inside the fence.** Build nothing from "Out of scope." Found another problem? Open a new issue for it.
 7. **Follow the design and the architecture:**
@@ -123,7 +114,7 @@ Load a file only when its row fits.
 | `references/show-it.md` | Step 11, and the change is visible: a page, screen or view. Never for a command-line-only change. |
 | `references/pull-request.md` | Step 12, once its checks pass and the branch becomes a pull request. Never in local mode. |
 | `references/run-alone.md` | Steps 2, 3 and 14, and you run alone. Never when the loop or the live thread launched you. |
-| `references/testing.md` | A test is hard to write, or you're unsure what to mock or whether a snapshot fits. |
+| `references/testing.md` | Step 5, and the issue carries an `auto` acceptance check. Also when a test is hard to write, or you're unsure what to mock or whether a snapshot fits. |
 | `references/code-style.md` | A code rule above is unclear, or you think one should bend here. |
 | `references/app-conventions.md` | An app rule above is unclear and `docs/architecture.md` doesn't settle it. |
 | `references/app-conventions-go.md` | The same, and `docs/stack.md`'s Backend row says Go. Read it beside `app-conventions.md`. |

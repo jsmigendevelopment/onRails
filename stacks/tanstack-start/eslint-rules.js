@@ -2,7 +2,9 @@
 // Each is small; its test is a deliberate violation in a scratch copy (see the stack skill).
 
 import { paramsNeedParse } from './eslint-rules.params-parse.js'
+import { startNoAutoCodeSplitting } from './eslint-rules.start-config.js'
 import { viewReads } from './eslint-rules.view-reads.js'
+import { zodJitless } from './eslint-rules.zod-jitless.js'
 
 const ISSUE = /\(#\d+\)/
 const WARNING_WORD = /\b(TODO|FIXME|XXX|HACK)\b(?!\(#\d+\))/
@@ -191,6 +193,32 @@ const queryClientPerRequest = {
       'NewExpression[callee.name="QueryClient"]'(node) {
         const inFunction = context.sourceCode.getAncestors(node).some((a) => FUNCTION.test(a.type))
         if (!inFunction) context.report({ node, messageId: 'shared' })
+      },
+    }
+  },
+}
+
+const D1_MAX_BOUND = 100
+
+/**
+ * The stack skill's Gotcha 9: a D1 statement takes at most 100 bound parameters. Counts the
+ * arguments written out in `prepare(...).bind(...)`. A spread is dynamic, so its caller chunks it.
+ */
+const d1BindLimit = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Limit a D1 prepare().bind() to 100 written-out bound parameters' },
+    schema: [],
+    messages: {
+      over: 'This bind passes {{count}} parameters; D1 takes at most {{max}} per statement. Chunk the rows into several statements (batch them).',
+    },
+  },
+  create(context) {
+    return {
+      'CallExpression[callee.property.name="bind"][callee.object.callee.property.name="prepare"]'(node) {
+        const count = node.arguments.length
+        if (count <= D1_MAX_BOUND || node.arguments.some((a) => a.type === 'SpreadElement')) return
+        context.report({ node: node.callee.property, messageId: 'over', data: { count, max: D1_MAX_BOUND } })
       },
     }
   },
@@ -433,11 +461,14 @@ export default {
     'worker-env-in-handler': workerEnvInHandler,
     'd1-bind-no-undefined': d1BindNoUndefined,
     'query-client-per-request': queryClientPerRequest,
+    'd1-bind-limit': d1BindLimit,
     'vite-config-import-extensions': viteConfigImportExtensions,
     'retired-query-loads': retiredQueryLoads,
     'router-pending-defaults': routerPendingDefaults,
     'router-ssr-query': routerSsrQuery,
     'no-retry-on-mount': noRetryOnMount,
+    'zod-jitless': zodJitless,
     'params-need-parse': paramsNeedParse,
+    'start-no-auto-code-splitting': startNoAutoCodeSplitting,
   },
 }
