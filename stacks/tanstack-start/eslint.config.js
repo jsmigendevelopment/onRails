@@ -258,6 +258,11 @@ export default tseslint.config(
     },
   },
   {
+    // A server-rendered AppError keeps its code on hydration (the stack skill's Gotcha 18).
+    files: ['src/start.ts'],
+    rules: { 'local/start-error-adapter': 'error' },
+  },
+  {
     // Vite 8's native config loader needs explicit extensions on local imports (the stack skill's Gotcha 25).
     // Start always splits routes and strips `autoCodeSplitting` (the stack skill, Routes, search
     // params and server data): the option on tanstackStart() only looks like it does something.
