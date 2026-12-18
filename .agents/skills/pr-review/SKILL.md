@@ -38,7 +38,8 @@ You did not write this code. Judge only the **issue, the diff and the check resu
    - no business logic in a controller, and no SQL in a service;
    - no hand-rolled components the UI kit already has;
    - no one-off colours, spacing or font sizes, and no new design token the person didn't approve (on Full, a new token recorded as "AI pick, not reviewed" passes, as `build` step 7 says);
-   - the screens match `docs/design.md`.
+   - the screens match `docs/design.md`;
+   - nothing contradicts `docs/research-digest.md`, if the app has one, unless a newer decision replaces that line.
 5. **Code rules.** Check each one. Lint catches some, not all:
    - [ ] **Reuse:** no new helper, component or util that duplicates one the repo already has. Search for it.
    - [ ] **Simple:** no new abstraction, layer, factory or generic with only one real use.
