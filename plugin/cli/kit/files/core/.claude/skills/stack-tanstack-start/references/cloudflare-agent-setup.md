@@ -12,7 +12,7 @@
 
 ## Offer it
 
-Below Full, ask the person once, in plain words, with the recommended answer. On Full, skip the offer (step 9 of `stack-tanstack-start`):
+Below Full, ask the person once, in plain words, with the recommended answer. On Full, skip the offer (step 9 of `stack-tanstack-start`'s `references/slice-0.md`):
 
 > Cloudflare makes a free add-on for your agent: its own guides for Cloudflare, and a way for me to look at your Cloudflare account (read logs, check settings) when something breaks. It needs your Cloudflare sign-in in the browser the first time I use it. I'd install it for you, on your user account, not in this repo. Install it? (Recommended: yes.)
 

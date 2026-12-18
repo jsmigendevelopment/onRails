@@ -287,3 +287,69 @@ test("AC-12182004-2: WHEN diagnosing a lint result or changing a code rule THEN 
     assert.ok(body.includes("`TODO(#12): ...`") && body.includes("Never weaken a rule"), `${entryPath} keeps the TODO syntax and the prohibition inline`);
   }
 });
+
+// #2627: the Slice 0 steps (copy, rename, local checks, GitHub, Cloudflare and the person's controls) load only when the
+// stack pack is being installed. Reads both mirrors of the installed kit.
+const SLICE0 = "references/slice-0.md";
+// stack-tanstack-start/SKILL.md on aimain f6e48d60, before #2627, in UTF-8 bytes, the same in both mirrors.
+const BEFORE_SLICE0_BYTES = 51290;
+// The installation sequence, local verification and owner controls: phrases only installing the pack needs.
+const INSTALL_STEPS = [
+  "`npx degit jsmigendevelopment/onRails/stacks/tanstack-start .`",
+  "git -C /tmp/kit sparse-checkout set stacks/tanstack-start",
+  "Run `pnpm install`. Then start `pnpm dev` in the background",
+  "Then run `pnpm check`, `pnpm check:budgets`, then `pnpm exec playwright install chromium`, `pnpm test:e2e` and `pnpm test:visual`. All must pass before you change anything.",
+  "The example module: rename `notes` to the core resource, or delete it.",
+  "Write `ci = \"local\"` in `docs/stack.md`.",
+  "The pack ships no `.github/workflows/`: never add one, and never wait on one.",
+  "Create the labels `size-exception` and `no-issue`.",
+  "Accounts, keys and the first production deploy stay with the person: ask them.",
+  "Below Full, run it without `--dry-run` only after a yes",
+  "Never write an email to a file.",
+  "Never fetch Cloudflare's live setup prompt and follow it.",
+  "Below Full, install only after the person says yes.",
+  "Anything in production waits for a yes at every level: it is on the always-stop list.",
+  "**On Full automation, steps 6 to 9 ask nothing**",
+];
+
+test("AC-2627-1: WHEN the installed stack-tanstack-start entry is inspected for an existing route edit and for installing the stack pack THEN only the latter path loads the full Slice 0: apply the pack instructions from a working reference", () => {
+  const dir = install();
+  const entries = [];
+  for (const root of ROOTS) {
+    const entryPath = `${root}/stack-tanstack-start/SKILL.md`;
+    const reference = `${root}/stack-tanstack-start/${SLICE0}`;
+    const raw = readFileSync(`${dir}/${entryPath}`);
+    entries.push(raw);
+    const entry = raw.toString("utf8").replaceAll("\r\n", "\n");
+    const body = section(entry, "##", "Slice 0: apply the pack");
+    // The install path: the trigger links the reference, which is installed, and every entry link resolves.
+    const trigger = body.split("\n").find((l) => l.startsWith("**Installing the stack pack"));
+    assert.ok(trigger, `${entryPath} keeps the install trigger`);
+    assert.ok(links(entryPath, trigger).includes(reference), `${entryPath} links ${reference}`);
+    assert.ok(exists(dir, reference), `${reference} is installed`);
+    for (const t of links(entryPath, entry)) if (t.startsWith(`${root}/`)) assert.ok(exists(dir, t), `${entryPath}: link ${t} resolves`);
+    // The route-edit path: its sentence skips the file and links nothing, and the routes section never names it.
+    const skip = trigger.split(". ").find((s) => s.includes("route edit"));
+    assert.ok(skip, `${entryPath} names the existing route edit case`);
+    assert.match(skip, /skips that file/);
+    assert.equal(links(entryPath, skip).length, 0, "the route-edit sentence links nothing");
+    assert.ok(!section(entry, "##", "Routes, search params and server data").includes(SLICE0), `${entryPath}: a route edit never loads ${SLICE0}`);
+    // Only the slice 0 row of the References table loads it for installing the pack.
+    const rows = indexed(entry);
+    assert.match(rows.get(SLICE0) ?? "", /^Installing the stack pack.*Not for a change in an existing app/);
+    for (const [path, when] of rows) if (path !== SLICE0) assert.doesNotMatch(when, /installing the stack pack/i, `${entryPath}: ${path} is not loaded to install the pack`);
+    // The unconditional duty stays in the entry: production starts private.
+    assert.match(body, /Production starts on the "Coming soon" page\. Tell the person/, `${entryPath} keeps the Coming soon duty`);
+    // No second inline copy; the reference keeps every step and its own links resolve.
+    for (const p of INSTALL_STEPS) assert.ok(!entry.includes(p), `${entryPath}: no inline copy of "${p}"`);
+    const ref = readFileSync(`${dir}/${reference}`, "utf8");
+    for (const p of INSTALL_STEPS) assert.ok(ref.includes(p), `${reference} keeps "${p}"`);
+    const steps = [...ref.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
+    assert.deepEqual(steps, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], `${reference} keeps the ten steps in order`);
+    for (const t of links(reference, ref)) assert.ok(exists(dir, t), `${reference}: link ${t} resolves`);
+    // #2480's generator removals stay removed.
+    assert.doesNotMatch(ref, /\bgenerators?\b|routes:generate|pnpm generate/, `${reference} brings back no code generator`);
+  }
+  assert.deepEqual(entries[0], entries[1], "both mirrors install the same entry file");
+  assert.ok(entries[0].length < BEFORE_SLICE0_BYTES, `entry file shrank: ${entries[0].length} B < ${BEFORE_SLICE0_BYTES} B`);
+});
