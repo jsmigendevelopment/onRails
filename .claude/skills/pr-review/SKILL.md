@@ -24,7 +24,9 @@ You did not write this code. Judge only the **issue, the diff and the check resu
      `node .agents/skills/coordinate/scripts/insights.mjs line check pr=<pr> sha=<sha> 'commands=<commands>' state=<success|failure> 'failed_step=<failed>' flaky_rerun=<rerun> fence=<fence-name>`
      `<commands>` is a JSON list with one `{"name": "<command>", "result": "<pass|fail|skipped>", "seconds": <seconds>}` per command, named as in the comment, each name at most 200 characters. `state` is `success` on `Checks: pass`, else `failure`. `<failed>` is the first red command, or `null` on a pass. Inside the single quotes, write each `'` as `'\''`, or the shell cuts the value short. `<rerun>` is `true` when a command failed and then passed when run again, else `false`. `<fence-name>` is only the word after `Fence:` in `fence.mjs`'s line (`bubblewrap`, `sandbox-exec` or `none`), never the rest of the line, which holds apostrophes. Ran the commands without `fence.mjs`? Leave `fence=` out.
    - **Tests fail on main?** Never say so in prose, and never copy test files into a tree by hand. Run `node .agents/skills/pr-review/scripts/red-on-main.mjs --head <full head sha>` from a checkout that has fetched `origin/main`, and paste its table into the verdict. It runs the head's new `AC-` tests in one detached worktree of main under your `TMPDIR`, removes it when it ends, and stops (exit 2) when less than 3 GB is free. `red (assertion)` is the proof. `green on base` is a guard for kept behaviour: say which. `cannot-run` names the file that is missing on main, so the test is not written yet, not wrong: say that, and don't call it a failing test. It bundles main first and runs main's own version of a changed test file that adds no AC test; `not run (vitest: ...)` is a stack pack's test it can't run: it is not proof of red, and exit 0 is not a pass for it, so run it with the pack's runner. Read the notes under the table for which version of each file ran. Go tests are only discovered, never run: a second "Go AC discovery" table gives each added or changed `_test.go` file one `cannot-run` row per reason, and each AC ID one reason: a shape no Go run could prove (`t.Run` used as a value, a name that isn't one unique literal, a loop, closure, helper, label or `goto`, a `TestMain` or `testing.Main` in the folder, a file Go may leave out, one `Test` name in two files) or, with none, "Go AC tests aren't run yet (#1678)". A file that has an `AC-<n>-<n>` or `AC_<n>_<n>` somewhere and a `t.Run` name or test function name that can't be read as written gets "AC name not a plain literal" (a file with neither pattern gets no such row); one that can't be listed, read or parsed gets a row that says which. A Go row makes exit 0 into 1, like any `cannot-run` row, and is never proof of red or green.
+   - **Record every AC at the head** (#2419): `pass`, `fail` or `unknown`, in the draft's `acs` block (see "Verdict"). A missing tool, a quota stop or a read you were denied is `unknown`, never a pass, and it holds the pull request: request changes with a must fix at that AC. An `auto` AC passes only when you confirmed all three: its test ran on this head (`ran`); it rejects a wrong result, failing on a deliberate bug while a positive control shows it can pass (`rejects_wrong`, `positive_control`; `red-on-main.mjs` above shows one way); and its expected value comes from the issue or a worked example, not from the code under test (`independent_expected`). A test that can't fail, like one that only checks a file exists when the AC promises filtered rows, is a `fail` with an `ac-without-test` must fix whose `expected` names the missing assertion.
 2. **No test was weakened,** skipped or deleted, including tests from earlier slices.
+   - **A change that deletes or relaxes a test** names the guard it loses and the trusted issue text that allows it. Copy that into your draft as one line per test file, `Authorized by: <file> · guard: <what it no longer checks> · issue: "<the issue's own words>"`, after checking the words are in the trusted issue. No such text? That's a `weakened-test` must fix.
    - **The project has a `check:related` command?** Run it on the head: it runs the tests related to the change. Name it in the verdict.
 3. **The fence:** nothing out of scope was built, and the schema and API changed only if the issue said so.
    - Judge against the issue's acceptance checks as they stood when the build started. Read the trusted claim for this branch (`coordinate` step 3). Use the same checks on later review rounds. Keep later edits out of this review.
@@ -99,7 +101,12 @@ Mark every other finding **nice to have**, and file a follow-up at the parent is
 - `kind`: `must fix`, `nice to have` or `mandatory stop`.
 - `location`, `expected`, `actual` and `evidence`: visible, printable text with no control or format characters. `location` names the file and line, or the missing AC ID. For a mandatory stop, `evidence` names the stop.
 - `category`: on a `must fix` only, one of the five codes above. `issue`: on a `nice to have` only, a positive integer, linked in the prose.
+- `id`: `<first 7 characters of the head that first raised it>-<number>`. A finding keeps its id in every later round.
 - No other keys. The review footer's `must` counts every `must fix` and `mandatory stop`, and `nice` counts the rest.
+
+Two more fenced JSON arrays go before it (#2419):
+- **`acs`**, one entry per acceptance check: `id`, `type` (`auto` or `agent`), `result` (`pass`, `fail` or `unknown`), `head` (the full head sha), a `note` saying why on a `fail` or `unknown`, and for an `auto` AC the booleans `ran`, `rejects_wrong`, `positive_control` and `independent_expected`. Use `[]` only for a `no-issue` pull request.
+- **`rulings`**, from your second round on, before any new finding: one entry per open must fix from earlier rounds, `id`, `ruling` (`upheld`, `resolved` with the fixing commit's full `sha`, or `withdrawn`) and `reason`. An upheld finding is listed again with the same `id`.
 
 ````md
 Code review: request changes @ cccccccccccccccccccccccccccccccccccccccc
@@ -109,9 +116,15 @@ Weakening review: pass @ cccccccccccccccccccccccccccccccccccccccc
 1. **must fix** `src/api.mjs:42`: GET /health returns 500. Restore the 200.
 2. **nice to have** `README.md:18`: document the health response (#123).
 
+```acs
+[
+  {"id": "AC-39-1", "type": "auto", "result": "pass", "head": "cccccccccccccccccccccccccccccccccccccccc", "ran": true, "rejects_wrong": true, "positive_control": true, "independent_expected": true}
+]
+```
+
 ```findings
 [
-  {"number": 1, "kind": "must fix", "category": "regression", "location": "src/api.mjs:42", "expected": "GET /health returns 200.", "actual": "GET /health returns 500.", "evidence": "200 on main at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, 500 on the head."},
+  {"number": 1, "kind": "must fix", "category": "regression", "id": "ccccccc-1", "location": "src/api.mjs:42", "expected": "GET /health returns 200.", "actual": "GET /health returns 500.", "evidence": "200 on main at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, 500 on the head."},
   {"number": 2, "kind": "nice to have", "location": "README.md:18", "expected": "The health response is documented.", "actual": "The status is absent.", "evidence": "The Health section gives the URL only.", "issue": 123}
 ]
 ```
@@ -126,6 +139,8 @@ Run: review-code · unknown · unknown · 2 min · #40 @ ccccccc · unknown: ses
 ```sh
 node .agents/skills/pr-review/scripts/check-review.mjs --sha <full head sha> --pr <n> < verdict.md
 ```
+
+Always add `--diff <file>`, from `git diff origin/main...<head> > <file>`: a test file that loses assertions then needs its `Authorized by:` line or a `weakened-test` must fix. From round 2, also add `--prior <comments.json> --owner <owner login>`, from `gh api 'repos/<owner>/<repo>/issues/<n>/comments?per_page=100'`: the draft must rule on every open earlier finding.
 
 Fix every error and run it again. Post the draft only after the check exits 0.
 
