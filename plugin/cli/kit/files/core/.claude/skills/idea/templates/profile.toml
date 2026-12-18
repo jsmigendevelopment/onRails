@@ -158,6 +158,8 @@ prefer = "cloud"                # cloud | local. Unattended work (overnight, res
 
 [lanes]
 # coordination_issue = 123      # the issue where coordinator lanes post `Waiting ·` records. Unset: no wait check
+# merge_clear = "exception"     # a merge needs a `Clear · PR #<n> @ <sha>` comment, except a normal-lane PR whose gate and review passed at the head and that touches no protected path (#2041). Unset: no clear
+# max_open_prs = 8              # parked claims (overlap.mjs --parked) don't count toward "In flight at once"; no start at this many open PRs (#2041). Unset: no count
 
 [insights]
 # model = "unknown"             # no model name in records or posted verdicts: the writer records unknown (#1935). Unset: off

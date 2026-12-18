@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 // Check in-flight issues for module overlap (#255). `coordinate` step 2 runs it from your checkout of main before
 // every start:
-//   node overlap.mjs <issue> --in-flight <n,n,...> --repo owner/name [--lane <label>]
+//   node overlap.mjs <issue> --in-flight <n,n,...> --repo owner/name [--lane <label>] [--parked <n,n,...>]
+// --parked lists claims parked on someone or something outside the app (#2041): they are checked for clashes like
+// --in-flight, and never counted. The counts are opt-in: where docs/profile.toml here sets `[lanes] max_open_prs = <n>`,
+// it also refuses (exit 1) when --in-flight already holds "In flight at once" from docs/stack.md here (3 when unset),
+// or when the repo has <n> or more open pull requests, parked ones included. Unset: no count, as before.
 // --in-flight is required: pass "" when nothing is in flight, so a forgotten flag is an error, never a pass.
 // It reads each issue's "Modules" (or "Modules touched") line, as the `issues` skill writes it, and the files each
 // in-flight issue's branch (feat/<n>-name or fix/<n>-name) changes so far against the default branch. An issue with
@@ -12,13 +16,15 @@
 // Shared hot spots (HOT_SPOTS below, lockfiles and files main marks `linguist-generated`) never clash on their own.
 // Exit 0: the candidate can start. 1: it waits, and stderr names each clash. 2: a usage or API error. Never a pass.
 // Exit 3: the loop is stopped (stop-switch.mjs, #1345), checked before anything else. Start nothing.
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { recordHint } from "../../ask/scripts/body-record.mjs";
 import { trustedAuthor, trustFromRepo, verifiedText } from "../../ask/scripts/github-records.mjs";
 import { gh, pages } from "./agent-files.mjs";
 import { LOCKFILES, generated } from "./pr-size.mjs";
 import { check } from "./stop-switch.mjs";
+import { lanesValue } from "./merge-clear.mjs";
 
 // Files most changes touch on purpose and that merge cleanly, each with why it's expected to merge.
 export const HOT_SPOTS = [
@@ -164,6 +170,38 @@ function readInFlight(repo, numbers, base, trust, lane) {
   return inFlight;
 }
 
+/** A file under docs/ here, or "" when it isn't there. */
+function docText(name) {
+  try {
+    return readFileSync(join(process.cwd(), "docs", name), "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return "";
+    throw error;
+  }
+}
+
+/** "In flight at once" from docs/stack.md text, or 3 when it isn't set (`automation`). */
+export const inFlightLimit = (stack) => Number(/\*\*In flight at once:\*\*\s*([1-9]\d{0,3})\b/i.exec(stack)?.[1] ?? 3);
+
+/** The open pull request ceiling from profile text, or null when unset. Throws on a value that isn't a positive number. */
+export function openCeiling(profile) {
+  const value = lanesValue(profile, "max_open_prs");
+  if (value === undefined) return null;
+  if (!/^[1-9]\d{0,3}$/.test(value)) throw new Error(`docs/profile.toml sets [lanes] max_open_prs = ${value}; write a positive number`);
+  return Number(value);
+}
+
+/**
+ * Why nothing new may start under the counts (#2041), or null: `moving` in-flight issues against `limit`, then `open`
+ * pull requests (a function, so it is read only when needed) against `ceiling`.
+ */
+export function countProblem({ moving, limit, ceiling, open }) {
+  if (moving.length >= limit) return `${moving.length} in flight (${moving.map((n) => `#${n}`).join(", ")}), at the limit of ${limit}; parked claims don't count. Finish before you start.`;
+  const count = open();
+  if (count >= ceiling) return `${count} open pull requests, at the ceiling of ${ceiling}, parked ones included. Get one merged or closed first.`;
+  return null;
+}
+
 export function main(argv) {
   const stop = check(); // Before any usage check or GitHub call: a stopped loop starts nothing (#1345).
   if (stop.stopped) {
@@ -176,10 +214,35 @@ export function main(argv) {
   const lane = flag("--lane");
   const listed = flag("--in-flight");
   const numbers = listed === undefined ? null : inFlightArg(listed, n);
-  if (!n || !repo || !numbers) {
-    console.error("Usage: overlap.mjs <issue> --in-flight <n,n,...> --repo <owner>/<name> [--lane <label>]");
+  const parkedFlag = flag("--parked");
+  const parked = argv.includes("--parked") ? inFlightArg(parkedFlag, n) : [];
+  if (!n || !repo || !numbers || !parked) {
+    console.error("Usage: overlap.mjs <issue> --in-flight <n,n,...> --repo <owner>/<name> [--lane <label>] [--parked <n,n,...>]");
     return 2;
   }
+  let ceiling;
+  let limit;
+  try {
+    ceiling = openCeiling(docText("profile.toml"));
+    limit = inFlightLimit(docText("stack.md"));
+  } catch (error) {
+    console.error(`Couldn't read the in-flight settings: ${error.message}. Start nothing on this check.`);
+    return 2;
+  }
+  if (ceiling !== null) {
+    let why;
+    try {
+      why = countProblem({ moving: numbers, limit, ceiling, open: () => pages(`repos/${repo}/pulls?state=open&per_page=100`).length });
+    } catch (error) {
+      console.error(`Couldn't count the open pull requests: ${String(error.stderr || error.message).trim()}. Start nothing on this check.`);
+      return 2;
+    }
+    if (why) {
+      console.error(`#${n} waits: ${why}`);
+      return 1;
+    }
+  }
+  const checkedNumbers = [...new Set([...numbers, ...parked])];
   let found;
   let candidate;
   let inFlight;
@@ -188,7 +251,7 @@ export function main(argv) {
     const trust = trustFromRepo(repository);
     candidate = { n, modules: readIssue(repo, n, trust).modules };
     const dispatchLane = candidate.modules && DISPATCH_LANES.has(lane) ? lane : undefined;
-    inFlight = readInFlight(repo, numbers, repository.default_branch, trust, dispatchLane);
+    inFlight = readInFlight(repo, checkedNumbers, repository.default_branch, trust, dispatchLane);
     const paths = [...(candidate.modules ?? []), ...inFlight.flatMap((i) => [...(i.modules ?? []), ...i.files])];
     found = clashes(candidate, inFlight, generated([...new Set(paths)]));
   } catch (error) {
@@ -201,7 +264,7 @@ export function main(argv) {
   }
   const what = candidate.modules ? `modules ${candidate.modules.join(", ")}` : "unknown modules, alone";
   const checked = inFlight.map(({ n }) => `#${n}`).join(", ");
-  const noClaims = numbers.length ? "any checked claim" : "anything, nothing is in flight";
+  const noClaims = checkedNumbers.length ? "any checked claim" : "anything, nothing is in flight";
   console.log(`#${n} can start (${what}): no overlap with ${checked || noClaims}.`);
   return 0;
 }

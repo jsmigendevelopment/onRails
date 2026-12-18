@@ -34,7 +34,7 @@ Below Full, when the two disagree, the more careful one wins. On Full automation
 | Overnight loop | off (`/afk` offers it) | on | off |
 | Ping level | decisions | blockers | decisions |
 
-**In flight at once** is how many issues may be claimed and not yet merged. Below Full, that counts claimed work parked on the person: a pull request waiting for their merge, or a claimed issue labelled `needs-human`. On Full, parked work doesn't count, so the loop keeps starting ready issues (`coordinate` step 2). On Hands-on, 1 means one builder the person starts at a time. A low number gets each one to the test site sooner. Raise it only when builders sit idle and the checks keep up.
+**In flight at once** is how many issues may be claimed and not yet merged. Below Full, that counts claimed work parked on the person: a pull request waiting for their merge, or a claimed issue labelled `needs-human`. On Full, parked work doesn't count, so the loop keeps starting ready issues (`coordinate` step 2). A project that sets `[lanes] max_open_prs` in `docs/profile.toml` leaves parked pull requests out of the count at every level, and starts nothing at that many open pull requests, parked ones included (#2041). On Hands-on, 1 means one builder the person starts at a time. A low number gets each one to the test site sooner. Raise it only when builders sit idle and the checks keep up.
 
 Ping levels: **decisions** pings blockers at once and batches decisions. **blockers** pings only blockers. **critical** pings only for production down or a live security hole. The `ask` skill has the details.
 
