@@ -268,5 +268,5 @@ Work passed to another session or account is a handoff. It is written down with 
 | `references/exceptions.md` | You are about to send an owner request or replay open `needs-human` items without contacting anyone. |
 | `references/handoffs.md` | You send work to another session, thread or account, or you receive a brief from one. |
 | `references/voice.md` | `voice.mjs` says `input` is `voice` or `both`: reading dictated words by sound, when to confirm a reading, and the glossary of mishearings. |
-| `references/agent-rules.md` | AGENTS.md points here for a blocked tool, process cleanup, a standing decision, live thread duties, setup or a handoff. |
+| `references/agent-rules.md` | AGENTS.md points here for a blocked tool, process cleanup, the strongest tier, a standing decision, live thread duties, setup or a handoff. |
 | `references/preflight.md` | A session starts `/idea`, `/join`, `/back` or `build`, or a sandbox blocker shows up: an install, `.git`, a port or a browser. |

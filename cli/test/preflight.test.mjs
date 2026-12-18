@@ -85,10 +85,14 @@ test("AC-100-2: installs blocked means no scaffolding: the output says so, and s
 });
 
 test("AC-100-3: a yes to the strongest tier covers the session, and no skill tells the person to restart for a model", () => {
+  // #2554 moved the rule from routing to ask's agent-rules.md; routing links there.
   const routing = read(".agents/skills/routing/SKILL.md");
   assert.match(routing, /once per session/i);
-  assert.match(routing, /\*\*Strongest tier:\*\*/, "the yes is written to docs/state.md");
-  assert.match(routing, /Never tell the person to start a new session/);
+  assert.match(routing, /\.\.\/ask\/references\/agent-rules\.md#strongest-tier/, "routing links to the rule");
+  const rule = read(".agents/skills/ask/references/agent-rules.md");
+  assert.match(rule, /once per session/i);
+  assert.match(rule, /\*\*Strongest tier:\*\*/, "the yes is written to docs/state.md");
+  assert.match(rule, /Never tell the person to start a new session/);
   assert.doesNotMatch(read(".agents/skills/idea/SKILL.md"), /Start a new session on your strongest model/);
   assert.match(read(".agents/skills/idea/templates/state.md"), /\*\*Strongest tier:\*\*/);
   assert.match(read(".agents/skills/idea/SKILL.md"), /ask_before_strongest/);
