@@ -113,10 +113,10 @@ When a step names a skill, open it. If it doesn't load by name, read `.agents/sk
 Called by those, by issues and by the loop:
 - `grill`, `wireframes`, `name`, `stack`, `secrets`, `research`, `pyramid`, `issues`, `routing`;
 - `coordinate`, `build`, `diagnose`, `pr-review`, `pr-security`, `qa`, `test-by-hand-as-the-user`, `ask`, `automation`, `retro`;
-- `web-performance`, `web-security`, `seo`, `a11y`, `dependencies`, `writing-for-agents`, `writing-for-people`, `figures`, `report-abuse`;
+- `dependencies`, `writing-for-agents`, `report-abuse`;
 - stack packs: `stack-<name>` (for example `stack-tanstack-start`).
 
-An issue's `Skills:` line names at most three. Load them. Load a skill's reference files only when its **References** table says so; the kit's guides are indexed in `guide/README.md`.
+An issue's `Skills:` line names at most three. Load them. Read its `Docs:` references using the [reference index](.agents/docs/README.md). Load a skill's reference files only when its **References** table says so; the kit's guides are indexed in `guide/README.md`.
 
 ## Project facts
 

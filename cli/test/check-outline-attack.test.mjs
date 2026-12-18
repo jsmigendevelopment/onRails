@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { openerLines, readyLines } from "../../.agents/skills/writing-for-people/scripts/check-outline.mjs";
-import { invisible } from "../../.agents/skills/writing-for-people/scripts/prose-rules.mjs";
+import { openerLines, readyLines } from "../../.agents/tools/writing/scripts/check-outline.mjs";
+import { invisible } from "../../.agents/tools/writing/scripts/prose-rules.mjs";
 import { POST, outline } from "./check-outline-helpers.mjs";
 import { tmp } from "./helpers.mjs";
 import { repsFor } from "./timing-reps.mjs";
@@ -180,9 +180,9 @@ test("AC-1770-2 timing: WHEN openerLines alone runs on a long opener with one ch
 });
 
 test("#1114 pitfall: WHEN the outline scripts, templates and tests are read THEN they hold no hidden character", () => {
-  const skill = "../../.agents/skills/writing-for-people/";
+  const skill = "../../.agents/tools/writing/";
   const paths = ["scripts/check-outline.mjs", "scripts/outline-read.mjs", "references/blog.md", "templates/post-outline.md", "templates/section-brief.md", "templates/figure-brief.md"]
-    .map((p) => skill + p);
+    .map((p) => (p.startsWith("scripts/") ? skill : "../../.agents/docs/writing-for-people/") + p);
   for (const path of [...paths, "./check-outline.test.mjs", "./check-outline-attack.test.mjs", "./check-outline-helpers.mjs"]) {
     const text = readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
     assert.deepEqual(invisible(path, text, "block"), [], path);

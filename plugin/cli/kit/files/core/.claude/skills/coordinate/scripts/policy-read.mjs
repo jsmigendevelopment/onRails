@@ -2,7 +2,7 @@
 // which rules said so. It only parses text: policy.mjs finds the file, reads git and prints. Stance: fail closed. A
 // policy that can't be read whole is refused, and then every class reads as "owner"; a missing class, or a value that
 // isn't a tier, reads as "owner" too.
-import { parseToml } from "../../writing-for-people/scripts/prose-toml.mjs";
+import { parseToml } from "../../research/scripts/prose-toml.mjs";
 
 /** The tiers, least to most restrictive. */
 export const TIERS = ["agent", "agent_with_audit", "family_coordinator", "owner"];

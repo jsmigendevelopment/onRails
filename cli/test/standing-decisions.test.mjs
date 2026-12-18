@@ -271,7 +271,7 @@ test("#159 round 4 nice 1: on Full an always-stop item with no naming row is the
 
 test("#159 round 4 nice 3 and 4: each person check outside a merge has an On Full line that says what the agent does instead", () => {
   const onFull = /\*\*On Full,\*\* run the parts an agent can[^*]*"AI pick, not reviewed"[^*]*FYI\./;
-  const a11y = read(".agents/skills/a11y/SKILL.md").match(/^15\. \*\*A green suite is a floor, not a pass\.\*\*.*$/m)?.[0] ?? "";
+  const a11y = read(".agents/docs/a11y/README.md").match(/^15\. \*\*A green suite is a floor, not a pass\.\*\*.*$/m)?.[0] ?? "";
   assert.match(a11y, /Below Full, each release, one person does a short manual check/);
   assert.match(a11y, onFull, "a11y's release check");
   const unity = read("stacks/unity/PACK.md").match(/^Where e2e is weaker than web:.*$/m)?.[0] ?? "";
@@ -282,7 +282,7 @@ test("#159 round 4 nice 3 and 4: each person check outside a merge has an On Ful
 
 // #1336: AC-1138-3 ran this same scan; the two are one test, with every assertion of both.
 test("#159 round 2 and AC-1138-3: WHEN the scan runs over the kit on main THEN no skill, template or reference asks for human-approved or any approval without a below-Full condition in the same sentence, and each owner exception it relies on is still in its file", () => {
-  const { found, used } = scan(["AGENTS.md", "README.md", ...mdFiles(".agents/skills"), ...mdFiles("guide"), ...mdFiles("stacks")]);
+  const { found, used } = scan(["AGENTS.md", "README.md", ...mdFiles(".agents/skills"), ...mdFiles(".agents/docs"), ...mdFiles("guide"), ...mdFiles("stacks")]);
   assert.deepEqual(found, [], "ask for human-approved or an approval only below Full, or name the owner's exception");
   for (const entry of ALLOWED) assert.ok(used.has(entry), `${entry[0]}: the allowed sentence "${entry[1]}" is still there and still needs the exception (${entry[2]})`);
   const noApprovals = "There is no `human-approved` label on Full, and no approval to wait for: never ask the person for the label, a \"yes, merge\", a review or any other approval, for agent files or anything else outside those exceptions.";
