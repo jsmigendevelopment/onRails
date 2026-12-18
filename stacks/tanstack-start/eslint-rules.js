@@ -78,6 +78,32 @@ const ssrNeedsReason = {
   },
 }
 
+const FUNCTION = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/
+
+/**
+ * The stack skill's Gotcha 10: create the QueryClient inside getRouter(). A client made once at
+ * module level is shared by every request on the server, so one user's cache reaches another's HTML.
+ */
+const queryClientPerRequest = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require the QueryClient to be created inside getRouter(), once per request' },
+    schema: [],
+    messages: {
+      shared:
+        "A QueryClient made at module level is shared across requests and leaks one user's cache into another's HTML. Create it inside getRouter().",
+    },
+  },
+  create(context) {
+    return {
+      'NewExpression[callee.name="QueryClient"]'(node) {
+        const inFunction = context.sourceCode.getAncestors(node).some((a) => FUNCTION.test(a.type))
+        if (!inFunction) context.report({ node, messageId: 'shared' })
+      },
+    }
+  },
+}
+
 // Config pieces for eslint.config.js, kept here so that file stays readable.
 
 // Links and navigation stay type-safe: the router checks `to` against the route tree, and
@@ -114,5 +140,6 @@ export default {
     'exception-needs-issue': exceptionNeedsIssue,
     'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
+    'query-client-per-request': queryClientPerRequest,
   },
 }
