@@ -198,6 +198,58 @@ const queryClientPerRequest = {
   },
 }
 
+const QUERY_PACKAGE = '@tanstack/react-query'
+const HOOK = /^use[A-Z]/
+
+/** The import that `id` names, when it comes from React Query; undefined for anything else. */
+function queryImport(context, id) {
+  for (let scope = context.sourceCode.getScope(id); scope; scope = scope.upper) {
+    const def = scope.set.get(id.name)?.defs[0]
+    if (def)
+      return def.type === 'ImportBinding' && def.parent.source.value === QUERY_PACKAGE ? def.node : undefined
+  }
+}
+
+/** The React Query hook a call runs (`useQuery(...)`, an alias, `rq.useQuery(...)`), or undefined. */
+function queryHookName(context, callee) {
+  const member = callee.type === 'MemberExpression' && !callee.computed
+  const id = member ? callee.object : callee
+  if (id.type !== 'Identifier') return undefined
+  const spec = queryImport(context, id)
+  if (!spec) return undefined
+  const name = member
+    ? spec.type === 'ImportSpecifier'
+      ? undefined
+      : callee.property.name
+    : spec.type === 'ImportSpecifier'
+      ? (spec.imported.name ?? spec.imported.value)
+      : undefined
+  return name && HOOK.test(name) ? name : undefined
+}
+
+/**
+ * The stack skill's "Query keys and options": `hooks/<module>-queries.ts` holds keys and options
+ * only, because route loaders import it. The hooks components call live in `use-<module>.ts`.
+ */
+const queryOptionsOnly = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Keep React Query hook calls out of the keys-and-options file' },
+    schema: [],
+    messages: {
+      hook: '`{{name}}` is a component hook, and route loaders import this file: keep keys and queryOptions here and call {{name}} from use-<module>.ts.',
+    },
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const name = queryHookName(context, node.callee)
+        if (name) context.report({ node, messageId: 'hook', data: { name } })
+      },
+    }
+  },
+}
+
 const D1_MAX_BOUND = 100
 
 /**
@@ -461,6 +513,7 @@ export default {
     'worker-env-in-handler': workerEnvInHandler,
     'd1-bind-no-undefined': d1BindNoUndefined,
     'query-client-per-request': queryClientPerRequest,
+    'query-options-only': queryOptionsOnly,
     'd1-bind-limit': d1BindLimit,
     'vite-config-import-extensions': viteConfigImportExtensions,
     'retired-query-loads': retiredQueryLoads,
