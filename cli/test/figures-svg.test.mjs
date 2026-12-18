@@ -8,11 +8,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
-import { checkSvg, format } from "../../.agents/skills/figures/scripts/check-svg.mjs";
-import { Scanner } from "../../.agents/skills/figures/scripts/svg-scan.mjs";
+import { checkSvg, format } from "../../.agents/tools/figures/scripts/check-svg.mjs";
+import { Scanner } from "../../.agents/tools/figures/scripts/svg-scan.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const SCRIPT = join(REPO, ".agents/skills/figures/scripts/check-svg.mjs");
+const SCRIPT = join(REPO, ".agents/tools/figures/scripts/check-svg.mjs");
 const GOOD = fileURLToPath(new URL("./fixtures/figures/good.svg", import.meta.url));
 
 /** A valid figure around `body`, with `attrs` added to the root; line 3 is the first line of the body. */

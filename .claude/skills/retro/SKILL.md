@@ -42,13 +42,15 @@ Pick one. Name it in the file, like `thread`, `run-v0-9`, `window-4h` or `projec
 3. **Pick the one moment worth explaining.** The turn, job, review or merge that most changed how the run went. Say what happened, with its pointer. Then explain why, on a line that starts `Inference:`. An explanation is a guess until a record says it. Never write a guess as a fact. **Done when** there is one moment, with a pointer and an `Inference:` line.
 
 4. **One action per finding.** At most 5 findings in the write-up, worst first. A `/back` run still routes and records every machine finding, each with its issue or draft and a state entry, whatever the cap. Each gets:
-   - one action;
-   - an owner (a person, the loop, or a skill);
+   - a stable ID, `RA-<yyyymmdd>-<n>` with today's date, set once and never reused;
+   - one action and one owner (a person, the loop, or a skill);
+   - a due date or a trigger ("next release");
+   - a disposition: act, defer, accept risk or retire;
    - a check on a future run: a number or command that shows next time whether it worked ("size send-backs: 0 next run").
 
-   Search open issues first, and reuse one that fits: link it and add a comment. Never file a twin. Pick the fix that fails loudly: a mistake a tool could catch gets a check (a lint rule, a test, a step in `check`), not a new line in `AGENTS.md`. **Done when** every finding has an action, an owner, a check and a link (see Routing).
+   Search this project's open issues first, and reuse one that fits: link it and add a comment. Never file a twin. Never search, file or comment in the kit's repo (Routing). Pick the fix that fails loudly: a mistake a tool could catch gets a check (a lint rule, a test, a step in `check`), not a new line in `AGENTS.md`. **Done when** every finding has an action, an owner, a check and a link (see Routing).
 
-5. **Check the previous retro.** The gatherer lists the last retro's actions with the state of the issues they name. For each, run its check on today's numbers: worked, didn't work, or not due yet, with the evidence. One that didn't work gets a comment on its own issue, and a new finding only if the cause is new. **Done when** every previous action has a verdict, or the retro says "no previous retro".
+5. **Check the previous retros and carry their open actions.** The gatherer's "carried actions" lines come from every dated retro, not only the newest (`retro-actions.mjs due` lists only the due ones). For each due one, run its check on today's numbers and fill Verified: yes (worked), no (didn't work), or "no eligible case" (nothing in the window to test it on). The issue's state is a separate fact: "issue closed" is never "worked". Copy each still-open action into today's Actions table once, with its ID and its original owner. Set retire or accept risk to close it. One that didn't work gets a comment on its own project issue, and a new finding only if the cause is new. **Done when** every carried action has a verdict and a disposition, or the retro says "no previous retro".
 
 6. **Write it down.** Copy `.agents/skills/retro/templates/retro.md` to `docs/retros/<date>-<scope>.md` and fill it in. Save the gatherer's numbers beside it: the same command with `--json`, to `docs/retros/<date>-<scope>.json`. The `--json` rerun exits non-zero? Report its error in one line and go on: if `/back` called this skill, still go to step 7 once. Add one line under "Retro" in `docs/state.md`: the date, the scope and each finding's link. A background sub-agent commits and opens the pull request (rule 17); don't wait for it. **Done when** both files exist, or the failed rerun is reported, and every finding in the retro has a link.
 
@@ -59,11 +61,16 @@ Pick one. Name it in the file, like `thread`, `run-v0-9`, `window-4h` or `projec
 A finding goes where it belongs (`belongs: project | kit | tool`, #323, #338). Write a `note` record for each: `node .agents/skills/coordinate/scripts/insights.mjs write note kind_of=<went-right|went-wrong|look-again> belongs=<project|kit|tool> text="<one line>" links=<record files the finding points to>`.
 
 - **A problem in this app** (its code, tests, docs, checks or setup), `belongs: project`: open an issue here with the `issues` skill. Below Full, don't add `status:ready`: the person picks it. On Full, add `status:ready` and a priority, so the loop builds it.
-- **A flaw in the kit itself** (a skill step that's wrong or missing, a script, a hook, a template), `belongs: kit`: draft an issue for `jsmigendevelopment/onRails`: title, what happened, where in the run, the fix you suggest. Leave out app code, secrets and private names. Below Full, put the draft under "Retro" in `docs/state.md` and show it to the person. **Never file it there without their yes.** On a yes: `gh issue create --repo jsmigendevelopment/onRails`. On Full, file it now with that command and link it under "Retro"; no `gh`, or it fails? Keep the draft there and list it in the FYI, never as waiting on the person.
+- **A flaw in the kit itself** (a skill step that's wrong or missing, a script, a hook, a template), `belongs: kit`: a kit lesson, which stays local (#2416). At every level, Full included, nothing goes upstream: no issue, comment or search in the kit's repo, because no sender bound to the owner's consent exists yet.
+  - Write the lesson record to a JSON file in your temp folder, never in the repo. Its keys are exactly `kit_version`, `component`, `category`, `tool`, `model_family`, `automation`, `cost` (`extra_runs`, `hours_stuck`), `lesson`, `suggested_fix` and `repo_key`; there is no title or body.
+  - Stage it: `node .agents/skills/retro/scripts/kit-lesson.mjs stage <file>`. It runs `lesson check` and keeps an accepted lesson in the clone's git folder. Its output never repeats the draft's text. Never quote the draft in a diagnostic, the retro, `docs/state.md` or the FYI either.
+  - Refused (exit 1)? Rewrite it in the kit's own words and stage it once more, or drop it. Exit 2? Drop it and write "kit lesson not staged" in the retro.
+  - Write "draft for the kit" as the link, and list it in the FYI. The fix in this project, if there is one, is still a project issue (above).
 - **A flaw in the tool** (Claude Code, Codex or another program the kit runs on), `belongs: tool`: no issue here. Name it in the retro with its pointer and the workaround, and tell the person in the FYI.
 
 ## Callers
 
+- `/back` prints `retro-actions.mjs due` on every return, a quiet one too. "no due retro actions" needs no model call.
 - `/back` calls it every time with the run's scope, `--since` the last retro (`retro-due.mjs since`), and `/afk` at the hard stop. A timed layer (#829) calls it with `--since 1h` or `4h`.
 - The loop's sweep (`coordinate` step 10) starts it in a background sub-agent when `scripts/retro-due.mjs sweep` prints `due --since <time>`: the last retro on main is over 24 hours old, or 5 or more pull requests merged since. It starts none while a retro pull request is open, one is in flight, or today's retro is on main.
 - `/back` uses step 7. `/afk` lands its records after `/retro` returns.

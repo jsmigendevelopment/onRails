@@ -1,6 +1,7 @@
 // The free zone security settings: Always Use HTTPS, TLS 1.2+, AI training disallowed, a
 // scanner-path WAF rule, Bot Fight Mode on request.
 import type { Deps, Log, Options } from './deps.ts'
+import { holds, type ProductionGate } from './production-gate.ts'
 import type { EnvName, EnvResources } from './wrangler-config.ts'
 
 // ---------------------------------------------------------------- zone security settings
@@ -163,7 +164,13 @@ function wafSet(result: unknown): ZoneState['waf'] {
 }
 
 /** Step 7: the free zone settings, when there is a zone and a zone token. */
-export async function zone(deps: Deps, options: Options, log: Log, resources: Record<EnvName, EnvResources>) {
+export async function zone(
+  deps: Deps,
+  options: Options,
+  log: Log,
+  resources: Record<EnvName, EnvResources>,
+  gate: ProductionGate,
+) {
   const hosts = resources.production.hosts
   const candidates = options.zone
     ? [options.zone]
@@ -223,6 +230,8 @@ export async function zone(deps: Deps, options: Options, log: Log, resources: Re
       log(`  ${change.what}: ${change.why}`)
       continue
     }
+    // The zone serves production's domain.
+    if (holds(gate, log, `zone ${zoneName}: ${change.what}`)) continue
     log(`  ${options.dryRun ? 'would set' : 'setting'} ${change.what}: ${change.why}`)
     if (options.dryRun) continue
     const done = await deps.api(change.apply.method, change.apply.path, change.apply.body)
@@ -231,7 +240,7 @@ export async function zone(deps: Deps, options: Options, log: Log, resources: Re
       log(`    not applied (${reason}). Set it in the dashboard instead.`)
     }
   }
-  if (!options.dryRun && changes.some((c) => c.what.startsWith('Bots'))) {
+  if (!options.dryRun && gate.allowed && changes.some((c) => c.what.startsWith('Bots'))) {
     // The AI policy fields were reorganised in 2026: read back rather than trust the write.
     const after = (await deps.api('GET', `${z}/bot_management`)).body?.result as
       Record<string, unknown> | undefined

@@ -2,10 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
-import { checkText } from "../../.agents/skills/writing-for-people/scripts/check-notes.mjs";
-import { checkFiles } from "../../.agents/skills/writing-for-people/scripts/check-prose.mjs";
-import { checksFrom } from "../../.agents/skills/writing-for-people/scripts/prose-config.mjs";
-import { paragraphEnds } from "../../.agents/skills/writing-for-people/scripts/prose-inline.mjs";
+import { checkText } from "../../.agents/tools/writing/scripts/check-notes.mjs";
+import { checkFiles } from "../../.agents/tools/writing/scripts/check-prose.mjs";
+import { checksFrom } from "../../.agents/tools/writing/scripts/prose-config.mjs";
+import { paragraphEnds } from "../../.agents/tools/writing/scripts/prose-inline.mjs";
 import { cpuMicros } from "./scan-growth.mjs";
 
 const URL_ = "https://weather.example.org/rainfall";

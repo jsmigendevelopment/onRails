@@ -7,9 +7,9 @@ import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, sym
 import { join } from "node:path";
 import { tmp } from "./helpers.mjs";
 import { NEUTRAL, figures, project, readme, run, spec, svgOf, texts, viewBox } from "./figures-render-helpers.mjs";
-import { checkSvg } from "../../.agents/skills/figures/scripts/check-svg.mjs";
-import { FONT_SIZE, layout, measure } from "../../.agents/skills/figures/scripts/draw.mjs";
-import { contrast } from "../../.agents/skills/figures/scripts/svg-values.mjs";
+import { checkSvg } from "../../.agents/tools/figures/scripts/check-svg.mjs";
+import { FONT_SIZE, layout, measure } from "../../.agents/tools/figures/scripts/draw.mjs";
+import { contrast } from "../../.agents/tools/figures/scripts/svg-values.mjs";
 
 const [ZHE, DASH, AE] = [0x416, 0x2014, 0xc6].map((c) => String.fromCodePoint(c));
 const base = (type, id) => ({ type, id, question: "Do the widest glyphs stay inside?", alt: "Every label wraps inside the figure.", source: "A test" });
@@ -205,10 +205,10 @@ test("AC-1548-1: WHEN a bar's unit is long and many words THEN each value line e
 });
 
 test("AC-1548-2: WHEN host.md \"Text size\" and the EDGE_ROOM comment are read THEN both say the sizes are at 14 px text and scale with it", () => {
-  const host = readFileSync(new URL("../../.agents/skills/figures/references/host.md", import.meta.url), "utf8");
+  const host = readFileSync(new URL("../../.agents/docs/figures/references/host.md", import.meta.url), "utf8");
   const section = host.slice(host.indexOf("## Text size"), host.indexOf("\n## ", host.indexOf("## Text size") + 1));
   assert.match(section, /52 px[^.]*\. These sizes are at 14 px text and scale with the text size\./);
-  const draw = readFileSync(new URL("../../.agents/skills/figures/scripts/draw.mjs", import.meta.url), "utf8");
+  const draw = readFileSync(new URL("../../.agents/tools/figures/scripts/draw.mjs", import.meta.url), "utf8");
   const comment = draw.slice(0, draw.indexOf("const EDGE_ROOM")).split("\n").slice(-4).join("\n");
   assert.match(comment, /52 px/);
   assert.match(comment, /at 14 px text and scale with the text size/);

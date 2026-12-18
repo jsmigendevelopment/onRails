@@ -6,12 +6,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkText } from "../../.agents/skills/writing-for-people/scripts/check-notes.mjs";
+import { checkText } from "../../.agents/tools/writing/scripts/check-notes.mjs";
 import { spawnSync } from "./child.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const SCRIPT = join(REPO, ".agents/skills/writing-for-people/scripts/check-notes.mjs");
+const SCRIPT = join(REPO, ".agents/tools/writing/scripts/check-notes.mjs");
 const fixture = (name) => readFileSync(fileURLToPath(new URL(`./fixtures/notes/${name}`, import.meta.url)), "utf8");
 
 /** Writes files ({ name: text }) to a temp folder and runs the script there; with --json the findings are parsed. */
@@ -104,9 +104,9 @@ test("AC-1151-9: WHEN the input file is missing or not Markdown THEN it exits 2 
 });
 
 test("AC-1151-10: WHEN steps 5 and 6 of writing-for-people are read THEN step 5 runs check-notes.mjs when the piece uses footnotes and step 6 tells the editor it ran on that revision", () => {
-  const skill = readFileSync(join(REPO, ".agents/skills/writing-for-people/SKILL.md"), "utf8").replace(/\r\n/g, "\n");
+  const skill = readFileSync(join(REPO, ".agents/docs/writing-for-people/README.md"), "utf8").replace(/\r\n/g, "\n");
   const step = (n) => skill.split(/^(?=\d+\. \*\*)/m).find((s) => s.startsWith(`${n}. `)) ?? "";
-  assert.match(step(5), /footnotes\? Run `node \.agents\/skills\/writing-for-people\/scripts\/check-notes\.mjs --footnotes/);
+  assert.match(step(5), /footnotes\? Run `onrails writing check-notes --footnotes/);
   assert.match(step(5), /\*\*Done when\*\*[^\n]*check-notes\.mjs` exits 0 on the last revision/);
   assert.match(step(6), /check-notes\.mjs` passed on the revision they read/);
 });

@@ -122,3 +122,7 @@ insights.mjs write note issue=12 kind_of=went-wrong belongs=kit text="the previe
 ```
 
 The master of the format is `scripts/insights-record.mjs` (`validate`, `fileName`, `parseLine`); `sync-skills.mjs` copies it next to the writer and into `cli/src/`.
+
+## Weekly report
+
+**weekly report** (#381): `node .agents/skills/coordinate/scripts/insights-week.mjs --skip <week>` in your checkout of main, where `<week>` is the `yyyy-Www` on the `Weekly report:` line of `docs/state.md` (`none` when there's no line, which reports). It only reads the records. It printed a report? Send one ℹ️ FYI: a short summary as its title (`Weekly report <week>: <n> builds, <n> send-backs`), the report as `--message`, and `npx onrails insights --week <week>` to print it again. Then set that line to `Weekly report: <week>`, adding it when it's missing.

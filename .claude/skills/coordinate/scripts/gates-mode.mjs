@@ -8,7 +8,8 @@
 // that isn't a plain owner/name (a segment of dots alone too), or a profile that came back empty or isn't TOML (#2295).
 // Prints the mode alone on stdout. A doubt adds its reason as one line on stderr. Exit 0: a mode, `gate` on doubt
 // included. 2: a usage error, which prints `gate` too and reads nothing.
-// Nothing acts on the mode yet: #2263 and #2267 read it through this script.
+// merge.mjs reads it with readMode from its checkout of main (#2457): in `audit` no merge path reads a check result.
+// #2263 and #2267 read it through this script.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { gh } from "./agent-files.mjs";

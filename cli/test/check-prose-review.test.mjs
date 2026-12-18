@@ -5,9 +5,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkFiles } from "../../.agents/skills/writing-for-people/scripts/check-prose.mjs";
-import { checksFrom } from "../../.agents/skills/writing-for-people/scripts/prose-config.mjs";
-import { attributed, extractBlocks } from "../../.agents/skills/writing-for-people/scripts/prose-extract.mjs";
+import { checkFiles } from "../../.agents/tools/writing/scripts/check-prose.mjs";
+import { checksFrom } from "../../.agents/tools/writing/scripts/prose-config.mjs";
+import { attributed, extractBlocks } from "../../.agents/tools/writing/scripts/prose-extract.mjs";
 import { lines, only, project, REPO, run } from "./check-prose-helpers.mjs";
 
 const terms = (r) => only(r.findings, "term").map((f) => [f.file, f.line, f.found]);
@@ -75,7 +75,7 @@ for (const [name, text] of Object.entries(slow)) {
 }
 
 test("PR #1141 review 7: WHEN references/voice.md describes [checks] THEN it says the script reads only the voice-level table", () => {
-  const voice = readFileSync(join(REPO, ".agents/skills/writing-for-people/references/voice.md"), "utf8");
+  const voice = readFileSync(join(REPO, ".agents/docs/writing-for-people/references/voice.md"), "utf8");
   const row = voice.split(/\r?\n/).find((l) => l.startsWith("| `[checks]` |"));
   assert.match(row, /reads only this voice-level `\[checks\]` table/);
   assert.doesNotMatch(row, /To vary any of these for one reader/);

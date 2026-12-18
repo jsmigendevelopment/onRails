@@ -182,10 +182,14 @@ test("AC-830-6: WHEN the back and afk skills are read THEN each calls /retro and
 
 test("AC-830-7: WHEN the template's Actions table is read THEN its columns are the ones the gatherer parses", () => {
   const template = readFileSync(join(SKILL, "templates/retro.md"), "utf8");
-  assert.match(template, /^\| Finding \| Action \| Owner \| Check on a future run \| Link \|$/m);
-  const filled = template.replace("| #<n> |", "| #830, #831 |");
+  // #2416 added ID, Due, Disposition and Verified to the columns.
+  assert.match(template, /^\| ID \| Finding \| Action \| Owner \| Due \| Disposition \| Check on a future run \| Link \| Verified \|$/m);
+  const filled = template.replace("RA-<yyyymmdd>-1", "RA-20261218-1").replace("| #<n> |", "| #830, #831 |");
   const [action] = parseActions(filled);
+  assert.equal(action.id, "RA-20261218-1");
   assert.equal(action.finding, "<finding>");
+  assert.equal(action.owner, "<person, loop or skill>");
+  assert.equal(action.disposition, "act");
   assert.deepEqual(action.refs, [830, 831]);
 });
 
