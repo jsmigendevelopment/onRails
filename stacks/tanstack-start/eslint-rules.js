@@ -78,6 +78,37 @@ const ssrNeedsReason = {
   },
 }
 
+const BROWSER_ONLY = new Set([false, 'data-only'])
+const keyName = (property) => (property.computed ? undefined : (property.key.name ?? property.key.value))
+
+/**
+ * The stack skill's SSR rule: the server renders the pending component in place of a route that
+ * sets `ssr: false` or `'data-only'`, so such a route gives one. Only a literal value in a plain
+ * options object is checked: a function, a variable or a spread may set it elsewhere.
+ */
+const ssrNeedsPendingComponent = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require a pendingComponent on every route with ssr: false or data-only' },
+    schema: [],
+    messages: {
+      missing:
+        'The server renders the pending component in place of this route. Add `pendingComponent:` with a skeleton in the page’s shape.',
+    },
+  },
+  create(context) {
+    return {
+      'Property[key.name="ssr"]'(node) {
+        const options = node.parent
+        if (options.type !== 'ObjectExpression' || options.parent.type !== 'CallExpression') return
+        if (node.value.type !== 'Literal' || !BROWSER_ONLY.has(node.value.value)) return
+        if (options.properties.some((p) => p.type !== 'Property' || keyName(p) === 'pendingComponent')) return
+        context.report({ node, messageId: 'missing' })
+      },
+    }
+  },
+}
+
 const FUNCTION = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/
 
 /**
@@ -149,6 +180,7 @@ export default {
     'exception-needs-issue': exceptionNeedsIssue,
     'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
+    'ssr-needs-pending-component': ssrNeedsPendingComponent,
     'query-client-per-request': queryClientPerRequest,
   },
 }
