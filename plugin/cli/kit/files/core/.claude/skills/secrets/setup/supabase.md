@@ -4,9 +4,8 @@ Last checked: 2026-11-23. Rules every recipe shares: [`README.md`](README.md). K
 
 ## Ask first
 
-- Is the `database-supabase` add-on applied, or about to be? This recipe adds the CLI for local Postgres and Supabase's agent tools. It doesn't replace the add-on's steps.
-- Is Docker installed? `supabase start` needs it.
-- Offer the agent tools in plain words: *"Supabase makes guides for me (skills) and a way for me to look at your Supabase project (an MCP server). I'd connect it to your test project only, read-only. Install them? (Recommended: yes, test project, read-only.)"*
+- **Local Postgres prerequisites.** Is the `database-supabase` add-on applied, or about to be? Is Docker installed? `supabase start` needs it. This recipe adds the CLI on top of the add-on's steps.
+- **Agent tools, optional and separate from the add-on.** Offer them in plain words: *"Supabase makes guides for me (skills) and a way for me to look at your Supabase project (an MCP server). I'd connect it to your test project only, read-only. Install them? (Recommended: yes, test project, read-only.)"*
 - If yes, ask for the **test** project's ref (in the project URL). It isn't secret, but it's theirs: never write it into the kit.
 
 ## The vendor's steps, reviewed
@@ -17,7 +16,7 @@ The issue's entry point: `npm install supabase --save-dev` (pinned per project),
 - **`supabase init`** creates `supabase/config.toml`. Most commands, `start` included, need it. `[V]`
 - **The plugin** bundles the MCP server (`https://mcp.supabase.com/mcp`, browser sign-in) and two skills, `supabase` and `supabase-postgres-best-practices`. If the MCP server was added by hand, remove it, or the tools load twice. `[V]`
 - **`npx plugins add`** is **`plugins` from vercel-labs, a third-party installer.** It finds every agent on the machine and installs to all of them; `--scope` defaults to `user`; `plugins discover <source>` is its dry run. npm shows no licence field for it, and its GitHub repo wasn't readable here. `[V]` (the 1.3.9 package's README)
-- **MCP options** (URL query): `project_ref=<ref>` scopes it to one project, `read_only=true` runs every query as a read-only Postgres user, `features=database,docs` limits the tools. Supabase says: before connecting a project with real data, scope it, make it read-only and limit the features. `[V]`
+- **MCP options** (URL query): `project_ref=<ref>` scopes it to one project, `read_only=true` runs every query as a read-only Postgres user, `features=database,docs` limits the tools. `[V]`
 
 ## Kit rules on top
 
@@ -29,7 +28,7 @@ The issue's entry point: `npm install supabase --save-dev` (pinned per project),
   pnpm exec supabase start
   ```
 
-  Commit `supabase/config.toml`. `start` serves Postgres on `127.0.0.1:54322`, which the add-on's `localConnectionString` expects. 3.3.0 came out on 2026-11-23; check `npm view supabase version` and the changelog first.
+  Commit `supabase/config.toml`. `start` serves Postgres on `127.0.0.1:54322`, which the add-on's `localConnectionString` expects. Check `npm view supabase version` and the changelog first.
 - **MCP server: the agent's own command, the test project, read-only.** Claude Code:
   `claude mcp add --transport http supabase "https://mcp.supabase.com/mcp?project_ref=<test project ref>&read_only=true&features=database,docs"`.
   Codex: `codex mcp add supabase --url "<the same URL>"`. Never connect the production project.
@@ -49,5 +48,5 @@ The issue's entry point: `npm install supabase --save-dev` (pinned per project),
 
 - `supabase/supabase`, commit `b103d60` (2026-11-23): `apps/docs/content/guides/ai-tools/plugins.mdx`, `ai-tools/mcp.mdx`, `local-development/cli/getting-started.mdx`, `apps/docs/features/ui/AgentPluginsPanel.data.ts`.
 - `supabase-community/supabase-plugin`, commit `016bf5b` (2026-10-16): `README.md`, `agents/claude/.mcp.json`.
-- npm, 2026-11-23: `supabase` 3.3.0 (MIT, published that day; 3.2.0 on 2026-11-16), binary from per-platform optional dependencies; `plugins` 1.3.9 (repo `vercel-labs/plugins`, no licence field; the name dates from 2013).
+- npm, 2026-11-23: `supabase` 3.3.0 (MIT, published that day; 3.2.0 on 2026-11-16), binary from per-platform optional dependencies; `plugins` 1.3.9 (repo `vercel-labs/plugins`; the name dates from 2013).
 - supabase.com wasn't reached. `[U]` the Claude Code plugin-directory listing, and whether `codex mcp add --url` takes the query string as is.
