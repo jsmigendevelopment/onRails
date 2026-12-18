@@ -50,12 +50,7 @@ Run one workspace with `pnpm --filter mobile <script>` or `cd apps/mobile && pnp
 
 Contracts and the client stay platform-free: no React, React Native, Expo, Clerk or database imports (lint and `check-workspace-deps.js` fail otherwise).
 
-**Add a mobile module** (`<f>` is kebab-case):
-1. `src/modules/<f>/api/<f>-api.ts`: cache keys and the calls it makes through `ApiClient`.
-2. `hooks/use-<f>.ts`: TanStack Query hooks that take the client from `useApi()`. Mutations invalidate the module's keys.
-3. `ui/screens/<f>-screen.tsx` with loading, empty, error and data states, and `ui/components/`. Use `components/ui` (Button, TextField, Screen) and `components/states.tsx`; add a kit component there rather than restyling one inline.
-4. A thin route in `src/app/` that renders the screen. Route tests go in `src/test/`, never in `src/app/` (Expo Router would load them as routes).
-5. Tests first: `renderWith(<Screen />, { api: fakeApi({ <r>: { list: jest.fn()... } }) })` from `src/test/render.tsx`. Unfaked methods reject, so a stray call fails. Query by role and label, the way a screen reader would.
+**Add a mobile module or its route:** load [`references/mobile-module.md`](references/mobile-module.md) first, for the file layout and each step. Every module still: writes its tests first with `fakeApi` from `src/test/render.tsx`; has hooks that take the client from `useApi()`; and gets a thin route in `src/app/` that only renders its screen, with route tests in `src/test/`.
 
 A module never imports another module, and never imports `@clerk/*`. Auth is `useSession()` (`status`, `getToken`, `signIn`, `signOut`); `src/components/auth-provider.tsx` is the only Clerk file.
 
@@ -95,3 +90,9 @@ An agent can run lint, types, Jest, `expo export` and both boundary checks; none
 - For a change to sign-in, navigation or native config, below Full, ask the person to run the Maestro flows on a simulator (the README's "Mobile e2e") or to check it on a device before merge. On Full, run them yourself (next bullet).
 - **On Full,** run the Maestro flows yourself where a simulator or emulator is available. None? Record the gap on the pull request (what no device checked) as "AI pick, not reviewed", merge on the reviews, and add a "try it on a device" line to the FYI.
 - `eas build`, `eas submit`, `eas update`, store listings, signing and Clerk dashboard changes cost money or touch production: stop and ask the person.
+
+## References
+
+| File | Load when |
+|---|---|
+| `references/mobile-module.md` | Building a mobile module or its route (Conventions, "Add a mobile module or its route"). |
