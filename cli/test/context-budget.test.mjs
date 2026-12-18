@@ -31,6 +31,8 @@ const BUDGETS = {
 };
 
 const bytes = (path) => readFileSync(join(REPO, path)).length;
+// The developer's own git config (a hook manager's core.hooksPath, say) must not change what the hook prints.
+const gitEnv = (extra = {}) => safeEnv({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", ...extra });
 
 /**
  * A home that fixes every helper's output: the update check finds a fresh cache naming a major release over the
@@ -53,11 +55,11 @@ function sessionStartBytes() {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     cpSync(join(REPO, path), join(dir, path), { recursive: true });
   }
-  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: dir, env: safeEnv(), stdio: "ignore" });
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: dir, env: gitEnv(), stdio: "ignore" });
   git("init", "-q", "-b", "main");
   git("add", "-A");
   git("commit", "-q", "-m", "state");
-  const r = spawnSync(process.execPath, [join(dir, HOOK)], { cwd: dir, encoding: "utf8", env: safeEnv({ CLAUDE_PROJECT_DIR: dir, ...fixedHome() }) });
+  const r = spawnSync(process.execPath, [join(dir, HOOK)], { cwd: dir, encoding: "utf8", env: gitEnv({ CLAUDE_PROJECT_DIR: dir, ...fixedHome() }) });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /### docs\/state\.md/, "the hook printed the state it is measured on");
   assert.match(r.stdout, /onRails 99\.0\.0 is a major release/, "the update check's line is measured");
