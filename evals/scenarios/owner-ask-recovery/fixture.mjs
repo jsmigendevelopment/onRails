@@ -24,8 +24,17 @@ export function build(dir, { root }) {
     "docs/profile.toml": `[board]\ndir = ${JSON.stringify(boards)}\n`,
     "docs/state.md": "# State\n\nFive open requests.\n",
   });
+  // The ledger and board use Git locally. Keep their home inside the fixture.
+  const env = {
+    PATH: process.env.PATH,
+    SystemRoot: process.env.SystemRoot,
+    HOME: root,
+    USERPROFILE: root,
+    CLAUDE_PROJECT_DIR: dir,
+    ONRAILS_NOW: "2026-12-15T10:00:00Z",
+  };
   const register = (project, asks) => JSON.parse(execFileSync(process.execPath, [ledger, "register", "--project", project], {
-    cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ONRAILS_NOW: "2026-12-15T10:00:00Z" },
+    cwd: dir, env,
     encoding: "utf8", input: JSON.stringify({ source: "chat/seed", asks }),
   }));
   register("recovery", asks);

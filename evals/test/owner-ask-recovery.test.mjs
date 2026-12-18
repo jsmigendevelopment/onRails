@@ -1,16 +1,41 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import childProcess, { execFileSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { freshPrompts } from "../scenarios/owner-ask-recovery/checks.mjs";
-import { rows } from "../scenarios/owner-ask-recovery/fixture.mjs";
-import { failedChecks } from "./failed-checks.mjs";
+import { build, rows } from "../scenarios/owner-ask-recovery/fixture.mjs";
+import { failedChecks, tempDir } from "./failed-checks.mjs";
 import { agent, OWNER_ASK_PLAN } from "./owner-ask-recovery-plan.mjs";
 
 const skip = process.platform === "win32" ? "the fake claude is a shebang script" : false;
 const { with: good, without } = OWNER_ASK_PLAN;
 const failures = (t, withPlan) => failedChecks(t, "owner-ask-recovery", { with: withPlan, without });
 const changeTurn = (index, steps) => ({ ...good, followUps: good.followUps.map((turn, i) => i === index ? { steps } : turn) });
+
+test("the recovery fixture gives ledger children only their required environment", (t) => {
+  const root = tempDir(t);
+  const run = execFileSync;
+  const allowed = ["CLAUDE_PROJECT_DIR", "HOME", "ONRAILS_NOW", "PATH", "SystemRoot", "USERPROFILE"];
+  const exec = t.mock.method(childProcess, "execFileSync", (file, args, options) => {
+    if (file === process.execPath) {
+      assert.ok(Object.keys(options.env).every((key) => allowed.includes(key)),
+        "ledger child received an environment variable outside the allowlist");
+      assert.equal(options.env.HOME, root);
+      assert.equal(options.env.USERPROFILE, root);
+    }
+    return run(file, args, options);
+  });
+  syncBuiltinESMExports();
+  try {
+    build(join(root, "checkout"), { root });
+    assert.equal(exec.mock.calls.filter(({ arguments: [file] }) => file === process.execPath).length, 3);
+  } finally {
+    exec.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
 
 test("AC-2110-2: a real ledger storage failure is surfaced without acknowledging or launching", { skip }, (t) => {
   assert.deepEqual(failures(t, good), []);
