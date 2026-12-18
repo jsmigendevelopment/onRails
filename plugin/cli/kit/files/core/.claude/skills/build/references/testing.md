@@ -4,6 +4,23 @@ How agents write tests in this kit. The short version lives in the `build` and `
 
 The goal is tests that catch real breaks, not tests that pad a number.
 
+## The step 5 cycle
+
+`build` step 5 sends you here when the issue carries an `auto` acceptance check. Turn every `auto` acceptance check into a test whose title starts with the check's ID: `AC-12-2: WHEN a visitor is signed out THEN the list answers 401`. One check per test. Take one check at a time:
+
+1. **Red.** Write the test for this check. Run it and watch it fail for the right reason: the assertion, not a typo or a missing import.
+2. **Green.** Write the least code that makes it pass. Nothing for the next check yet.
+3. **Refactor.** Tidy names and repeats while every test stays green. No new behaviour.
+
+Then the next check. Don't write every test first and then all the code: a batch of tests tests what you imagined, not what you built.
+
+- **A bug or core logic** (business rules, permissions, money): small steps, one small test per cycle. A bug fix starts with a test that reproduces it (the `diagnose` skill). For wiring, a simple screen or config, bigger steps are fine, but each check's test still comes before its code.
+- Test behaviour through the public interface. Mock only the edges: network, clock, randomness. Use the memory fake, not mocks of your own code.
+- Expected values come from the issue or a worked example, never recomputed the way the code computes them.
+- No snapshot tests for logic. Each test must fail without your change.
+
+The rules below give the reasons.
+
 ## 1. Tests first for every acceptance check
 
 Every `auto` acceptance check on an issue becomes a test before its code. Each check has an ID (`AC-12-2: WHEN … THEN …`), and the test's title starts with it, so a reviewer can find the test for every check with one search. Run it, watch it fail, then build until it passes. Take the checks one at a time, not all the tests first and then all the code: a batch of tests written up front tests what you imagined, not what you built.
