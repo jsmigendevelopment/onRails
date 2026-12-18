@@ -1,7 +1,7 @@
 {
   "kitVersion": "0.8.2",
   "core": {
-    "AGENTS.md": "7b8c1748ae3300415e45446513ab488d1237769a4a0fa13cd5fade99613608dd",
+    "AGENTS.md": "158d9667f2632dee04fc0cd4135c3fb194b918ac805654ab6cb5ca064d03ae8c",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
     ".agents/skills/a11y/SKILL.md": "99848caa0e7b3b9d12078cd9224592a451e5de29ad8843082a355e106e8e06fb",
     ".agents/skills/afk/SKILL.md": "0214907475e200e1bb36ab14ef631589761e64784e63c941f72f95aba2d104a0",
