@@ -37,7 +37,7 @@ function treeCounts() {
   const entryNames = entry.filter((n) => n !== "update").sort();
   const packs = dirs("stacks").filter((n) => !n.endsWith("-addons"));
   const stubs = packs.filter((n) => existsSync(join(REPO, "stacks", n, "PACK.md")) && /^# Stub pack/.test(read(`stacks/${n}/PACK.md`)));
-  const contract = section(agents, "The check contract").split("\n").filter((l) => /^\| `/.test(l));
+  const contract = section(agents, "The check contract").split("\n").filter((l) => /^- `/.test(l));
   return {
     evals: evalCounts(),
     skills,
