@@ -283,3 +283,4 @@ Every agent and every app on one account shares one hourly limit. Git pushes and
 | `references/insights.md` | Writing an insights record (`scripts/insights.mjs write` or `line`): the format, the kinds and where each lands. |
 | `references/size-send-back.md` | Step 6.1.1: the size check's record, the send-back and its split brief, and the free send-back. |
 | `references/local-mode.md` | Start, step 2: no remote, a remote that isn't GitHub, or GitHub's API is rate-limited. |
+| `references/health.md` | Autopilot: the deterministic health check, the waste alarm, the no-op fix-round cap and the stuck-PR doctor. |
