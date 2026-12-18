@@ -152,6 +152,34 @@ const queryClientPerRequest = {
   },
 }
 
+const RETRY_ON_MOUNT =
+  'NewExpression[callee.name="QueryClient"] Property[key.name="defaultOptions"] > ObjectExpression > Property[key.name="queries"] > ObjectExpression > Property[key.name="retryOnMount"]'
+
+/**
+ * The stack skill's Gotcha 18: an explicit `retryOnMount` in the QueryClient's query defaults is
+ * `false`, so a query error the server rendered stays on screen instead of refetching on hydration
+ * (the refetch flashed a loading state and became the page's LCP). Per-query overrides stay free.
+ */
+const noRetryOnMount = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require retryOnMount: false in the QueryClient query defaults' },
+    schema: [],
+    messages: {
+      retry:
+        '`retryOnMount` refetches a server-rendered error on hydration and flashes a loading state. Set it to false (the stack skill, Gotcha 18).',
+    },
+  },
+  create(context) {
+    return {
+      [RETRY_ON_MOUNT](node) {
+        if (node.value.type !== 'Literal' || node.value.value !== false)
+          context.report({ node, messageId: 'retry' })
+      },
+    }
+  },
+}
+
 const PENDING = { defaultPendingMs: 300, defaultPendingMinMs: 500 }
 
 /**
@@ -235,5 +263,6 @@ export default {
     'd1-bind-no-undefined': d1BindNoUndefined,
     'query-client-per-request': queryClientPerRequest,
     'router-pending-defaults': routerPendingDefaults,
+    'no-retry-on-mount': noRetryOnMount,
   },
 }
