@@ -10,6 +10,29 @@ One page per project that the person can keep open instead of watching threads. 
 - `[board] dir = "<folder>"` in the profile moves these files, for example to a Google Drive folder you can open on your phone.
 - `[board] sheet = "<Google Sheet URL>"` adds a Google Sheet copy that cloud threads can update (below).
 
+## App status
+
+Run `node .agents/skills/coordinate/scripts/board.mjs status --apps <app-list.json>`. Keep the app list outside the repository and use the same opaque IDs as the Uplink feed names. Include every app you want to see, even if it has no feed. The command prints JSON and reads local files only.
+
+```json
+[
+  {
+    "app": "example-app",
+    "loopRunning": true,
+    "merges": [{ "number": 42, "mergedAt": "2026-12-15T12:00:00Z", "maintenance": false }],
+    "milestoneSteps": [{ "id": "build-export", "completedAt": "2026-12-15T12:00:00Z" }],
+    "releaseTargets": [{ "outcomeId": "export-csv", "sha": "1234567890abcdef1234567890abcdef12345678" }]
+  }
+]
+```
+
+- **Alive** uses the observed loop state in `loopRunning`.
+- **Advancing** means a milestone step finished since the oldest of the ten latest merges. With fewer merges, the command uses all reported steps. Use UTC timestamps. Give each step one ID and each merge its PR number.
+- **Usable** means the app has release targets and each one is complete. The command reports each target's deployed SHA and whether its deployment is `missing`, `outdated`, or `current`. An unreadable or incomplete feed reports `unknown`.
+- **Drift** flags ten recorded merges with at least seven marked as maintenance and no step completed in that window.
+
+A merge closes the implementation work. A milestone remains open until you verify its outcome on the current deployed SHA. Record that verification with a fresh run ID using `node .agents/skills/coordinate/scripts/board.mjs uplink acceptance <outcome-id> <deployed-sha> <run-id> --deployed --project <project>`. A local acceptance run stays recorded as local proof. If the outcome changes revision, including a rollback, verify the new deployment.
+
 ## Events
 
 Every agent that starts, opens a pull request, finishes or needs the person adds one event:
