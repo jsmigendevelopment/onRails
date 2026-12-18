@@ -5,7 +5,7 @@ description: Use when the person says to start the build loop ("start the loop",
 
 # Coordinate: the build → check → merge loop
 
-You don't write code. You dispatch, watch, merge and report. Keep the person informed in short lines. Rebuild your picture from GitHub and `docs/state.md` on every pass. Don't trust your memory of earlier turns.
+Dispatch, watch, merge and report briefly. Write no code. Recheck GitHub and `docs/state.md` each pass.
 
 ## Where this runs
 
@@ -75,7 +75,7 @@ Check which one you are first:
 
 ## The loop
 
-0. **Merge what is ready (#2348).** Start every sweep, before anything else, with `node .agents/skills/coordinate/scripts/merge-ready.mjs --repo <owner>/<repo>` from your checkout of main (`--cap 3` at complexity 6–7). It merges each open pull request whose head has a trusted `Code review: approve @ <sha>` from an independent reviewer run and `Checks: pass @ <sha>`, pinned to that head, with no agent's judgement (the rulings on #2348). It checks the stop switch and the `/afk` hard stop itself, before any GitHub call: exit 3 (`stopped:`) merged nothing, so go on to step 1, which applies them to the rest of the sweep. On `fix #<pr>`, register and dispatch a fresh builder's fix round as in step 4. On `escalate #<pr>`, follow the review cap. The script prints each directive after it records a `Queued:` comment for the rejected head. Later sweeps print `wait #<pr>: … already queued` and start nothing. `hold #<pr>` names the missing evidence. Its last line, approved-but-unmerged pull requests and the hours since the last merge, goes in the sweep's status post, and `npx onrails doctor` and the board show it too. `🔴 alarm` (exit 1) is a ⏳ decision through `ask` with that line. Exit 2: say what it couldn't read, and go on.
+0. **Merge what is ready (#2348).** Begin every sweep on main with `node .agents/skills/coordinate/scripts/merge-ready.mjs --repo <owner>/<repo>` (add `--cap 3` at complexity 6–7). It requires trusted independent approval and passing checks pinned to the head. Exit 3 means the stop switch or hard stop prevented GitHub calls. Continue to step 1. After recording `Queued:`, it prints `fix #<pr>` (register and dispatch per step 4) or `escalate #<pr>` (apply the review cap). Start nothing for `wait` or `hold`. Post its final line with sweep status. Send exit 1's 🔴 alarm through `ask` as a ⏳ decision. On exit 2 report the read error and continue.
 1. **Check presence and the automation level.**
    - Run `node .agents/skills/afk/scripts/worklog.mjs presence`. If the profile sets `[board] sheet` and you have the Google Sheets connector, read the Presence tab first and pass it with `--shared` (see "The Presence tab" in `board.md`). If the status is `away`, follow the `afk` skill's unattended rules on this pass, and its `rules` for what may merge and what pings. `unknown` (a stale away) means normal rules; add an ℹ️ FYI once.
    - **Past a hard stop:** the `/afk` section in `docs/state.md` is still open (`/back` hasn't ended it) and the hard stop recorded there (presence's `--until`) has passed? Follow `afk`'s hard stop: merge nothing, start nothing, arm nothing, and note new pushes for `/back`.
@@ -219,7 +219,7 @@ Check which one you are first:
     - **wait check:** only when `docs/profile.toml` sets `[lanes] coordination_issue`. Right after the orphan check, run `node .agents/skills/coordinate/scripts/waits.mjs --github <cache>/<project>-issues.json --issue <n>`, where `<n>` is that number. 100 comments or more on it? The list holds only the first 100, so first page its `comments` in as `board.md`, "Render", says. Post each `Nudge ·` line it prints as its own comment on the coordination issue, unchanged, and list it in the sweep report. Exit 2: say why in the report;
     - **land the records** from your checkout of main: `node .agents/skills/coordinate/scripts/insights.mjs land --repo <owner>/<repo>`. Nothing printed: every record is on main. A `held: <n> records, oldest <m> min; lands at 12 records, 90 min or with --now` line: the records stay in your checkout, no pull request is opened and main doesn't move (#748); the next sweep counts them again, and `afk` and `back` run `land --now` at the hard stop and the end of a retro. The line can end `; open records pull request: <n>`: that is your one records-only pull request, opened by an earlier `land --now`, and it is reviewed and merged as below. `land` takes only `--repo`, `--verify <pr>` and `--now` (`--verify` alone); any other flag exits 2. A number is your one records-only pull request: `land` adds to the one already open, and names any other for you to close. Its review is `node .agents/skills/coordinate/scripts/insights.mjs land --verify <records pr> --repo <owner>/<repo>`, in place of `own-branch.mjs`, `pr-review`, `qa` and the security review (decision 332-1). Exit 0 prints its head sha: run step 6.1 from 6.1.2 on that sha, with `mark-check.mjs` without `--record` (a records pull request's gate writes no check record), then, on `Checks: pass @ <sha>`, merge it with `node .agents/skills/coordinate/scripts/merge.mjs <records pr> --repo <owner>/<repo> --sha <sha>` (#1962): main's `land --verify` picks its records path, which needs that comment and the hold check in place of own-branch, evidence and has-records, then makes the same pinned REST merge. It waits while main is red (step 7). After its merge, skip steps 8 and 9. Exit 1, or a red gate: close it, and send one ℹ️ FYI with the files it named. Exit 2: try again next sweep. Local mode: `references/local-mode.md`;
     - **retro when due** (#930): in your checkout of main, after `git fetch origin main`, run `node .agents/skills/coordinate/scripts/ledger.mjs list --project <project> --json > <cache>/<project>-ledger.json`, then `node .agents/skills/retro/scripts/retro-due.mjs sweep --prs <cache>/<project>-prs.json --ledger <cache>/<project>-ledger.json`. It prints `due --since <time>`? Start one background sub-agent, as a step 4 launch inside the in-flight cap and `machine.mjs check`, briefed *"Use the `retro` skill: `/retro --since <time>`, scope `run`. Open its pull request from branch `retro/<date>-run`, titled `Retro: run since <time>`."* Its ledger row: `job="retro --since <time>" kind=agent proof=pr:retro/<date>-run`. Don't wait for it. It runs `/retro`, never an eval run. `not due (…)`: start none. Exit 2: start none, and put its line in the sweep report;
-    - **weekly report** (#381): `node .agents/skills/coordinate/scripts/insights-week.mjs --skip <week>` in your checkout of main, where `<week>` is the `yyyy-Www` on the `Weekly report:` line of `docs/state.md` (`none` when there's no line, which reports). It only reads the records. It printed a report? Send one ℹ️ FYI: a short summary as its title (`Weekly report <week>: <n> builds, <n> send-backs`), the report as `--message`, and `npx onrails insights --week <week>` to print it again. Then set that line to `Weekly report: <week>`, adding it when it's missing;
+    - **weekly report** (#381). Follow “Weekly report” in `references/insights.md`.
     - run `node .claude/hooks/notify.mjs --flush`, so batched decisions go out.
 
     - **Under `/afk`:** every second sweep, run the watchdog checks in `afk`.
@@ -231,29 +231,14 @@ Check which one you are first:
 
 ## End of a pass
 
-The loop doesn't stop at a gate. It does the parts that need no person, and builds what they find. Load `../pyramid/references/pass-gate.md`.
-
-Steps 1 to 3 run once per gate. Each leaves a mark: step 1 the `gate` status, step 2 `ask sent` and step 3 `audit started`, both in the pass's Gate record row. Before each step, look for its mark. Found? Skip the step. So a pass at `gate` with both marks goes straight to step 4, and the ask and the audit never run twice.
-
-1. Mark the pass `gate` in `docs/pyramid.md`, add its row to "Gate record" with today's date, and write "Pass <N> done; gate running" to `docs/state.md`. Under `/afk`, write it to the `/afk` section too.
-2. Send a ⏳ decision through `ask`: *"Pass <N> is done; try it on the test site."* with the test URL and the "To try" list. Mark it: `ask sent <date>` in the row's Feedback issues cell.
-3. Start the gate's audit, then its cleanup pick (steps 1 and 2 there). Their findings become issues labelled `gate`. Mark it: `audit started <date>` in the row's Audit cell.
-4. Keep the loop going on `gate` issues only. Feedback that something built is wrong or slow becomes a `gate` issue and joins them. Something missing is a new idea: a row in `docs/features.md`, which waits for the re-plan.
-5. No `gate` issue left to build? Then wait. The next pass's steps start only after the person has tried it and the re-plan has marked that pass `building`.
-   - **On Full automation, don't wait.** Step 2 is an ℹ️ FYI, not a decision. `qa` tries the pass in the person's place, the CTO re-plans from its findings plus the audit, and the next pass starts (`pass-gate.md`, "On Full automation").
-
-**Done when** the next pass is marked `building`, or the gate work has run out and the ask is waiting.
-
-After the MVP's last pass, the message is *"MVP complete on the test site; launch is your call."* The loop never launches.
+Follow `references/end-of-pass.md` at each gate. Keep building gate issues. The loop never launches.
 
 ## Go easy on the GitHub API
 
-Every agent and every app on one account shares one hourly limit. Git pushes and pulls don't count, but reads of issues, pull requests and checks do.
-
 - **Only you read the board.** Builders and reviewers never poll GitHub. They work, push, comment once, and exit.
-- **One batched read per sweep:** a single `gh issue list` and a single `gh pr list`, using `--json` with only the fields you need (labels, assignees, head commit, check status, and the fields in `board.md` so the board can use the same output). Don't fetch issues or pull requests one by one.
+- **One batched read per sweep:** run `gh issue list` and `gh pr list` once each. Request only labels, assignees, head, checks and `board.md` fields via `--json`. Never fetch individually.
 - **Verify the cached records:** pass each needed issue with its nested comments from the batched JSON (saved through `edit-data.mjs`, as `board.md` "Render" shows) to `node .agents/skills/ask/scripts/trust.mjs - --owner <owner> --json`. Use the checkout origin’s GitHub owner login or the owner from a repository response you already have. Read the text the command returns.
-- **Replies:** for issues labelled `needs-human`, use the verified comments in the cached issue list. A reply marked `trusted` from the person answers it (see "Replies" in `ask`).
+- **Replies:** on `needs-human`, accept only the person’s cached, verified `trusted` reply (see `ask`).
 - **Act on events, sweep every 10 minutes at most.** Never loop on a timer faster than that.
 - **Check `gh api rate_limit` before a sweep.** It's free. Read both `resources.core` and `resources.graphql`: `gh issue list` and `gh pr list` spend the GraphQL one.
   - **Under 20% left on either:** sweep every 30 minutes and start no new builders: `T interval 30`. Back above 20%: `T interval 10`. A one-shot's next arm uses the new interval. A repeating timer: only on `changed`, stop it and arm one at the new interval (Start, step 1).
