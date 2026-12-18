@@ -85,6 +85,14 @@ test("AC-2041-6: WHEN lanes settings occur inside a multiline string THEN overla
   assert.ok(!r.calls.includes("pulls?state=open"), "no open pull request read");
 });
 
+test("AC-2041-6: WHEN a multiline description ends in a quote THEN overlap.mjs allows a start without a ceiling", unixOnly, () => {
+  const profile = 'description = """Use "tiny""""\n';
+  const r = overlap(["--in-flight", ""], { profile, open: 8 });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /#7 can start/);
+  assert.ok(!r.calls.includes("pulls?state=open"), "no open pull request read");
+});
+
 test("AC-2041-5: WHEN max_open_prs follows a nested array in lanes THEN overlap.mjs still refuses at eight", unixOnly, () => {
   const profile = '[lanes]\nexamples = [\n  ["tiny"],\n]\nmax_open_prs = 8\n';
   const r = overlap(["--in-flight", ""], { profile, open: 8 });

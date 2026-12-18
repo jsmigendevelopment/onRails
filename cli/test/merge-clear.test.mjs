@@ -253,6 +253,15 @@ test("AC-2041-1: WHEN lanes settings occur inside a multiline string THEN merge.
   assert.ok(!r.calls.some((call) => call.includes("/files")), "no clear check");
 });
 
+test("AC-2041-1: WHEN a multiline description ends in a quote THEN merge.mjs uses default clearance", unixOnly, () => {
+  const profile = 'description = """Use "tiny""""\n';
+  const answers = restAnswers({ "repos/acme/app/pulls/40/files": [{ filename: "AGENTS.md" }] });
+  const r = mergeRun(withQuery(answers), profile);
+  assert.equal(r.status, 0, r.out);
+  assert.ok(r.calls.some((call) => call.includes("/merge")), "merge was called");
+  assert.ok(!r.calls.some((call) => call.includes("/files")), "no clear check");
+});
+
 test("AC-2041-3: WHEN merge_clear follows a nested array in lanes THEN protected paths still require a clear", unixOnly, () => {
   const profile = '[lanes]\nexamples = [\n  ["tiny"],\n]\nmerge_clear = "exception"\n';
   const answers = restAnswers({ "repos/acme/app/pulls/40/files": [{ filename: "AGENTS.md" }] });
