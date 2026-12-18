@@ -104,6 +104,35 @@ const queryClientPerRequest = {
   },
 }
 
+const RETIRED_LOADS = new Set(['ensureQueryData', 'prefetchQuery'])
+
+/**
+ * The stack skill's Gotcha 11: TanStack Query 5.108 deprecates `ensureQueryData` and
+ * `prefetchQuery`. A loader starts its read with `queryClient.query()` or `queryClient.infiniteQuery()`.
+ */
+const retiredQueryLoads = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Refuse the deprecated ensureQueryData and prefetchQuery on the query client' },
+    schema: [],
+    messages: {
+      retired:
+        '`queryClient.{{ name }}()` is deprecated in TanStack Query 5.108. Use `queryClient.query()` or `queryClient.infiniteQuery()` (stack skill, gotcha 11).',
+    },
+  },
+  create(context) {
+    const isClient = (node) =>
+      (node.type === 'Identifier' && node.name === 'queryClient') ||
+      (node.type === 'MemberExpression' && !node.computed && node.property.name === 'queryClient')
+    return {
+      'CallExpression > MemberExpression.callee[computed=false]'(node) {
+        if (RETIRED_LOADS.has(node.property.name) && isClient(node.object))
+          context.report({ node: node.property, messageId: 'retired', data: { name: node.property.name } })
+      },
+    }
+  },
+}
+
 // Config pieces for eslint.config.js, kept here so that file stays readable.
 
 // Links and navigation stay type-safe: the router checks `to` against the route tree, and
@@ -150,5 +179,6 @@ export default {
     'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
     'query-client-per-request': queryClientPerRequest,
+    'retired-query-loads': retiredQueryLoads,
   },
 }
