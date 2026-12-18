@@ -196,3 +196,62 @@ test("AC-12181923-2: WHEN the agent handles a builder launched by the loop THEN 
     assert.ok(Buffer.byteLength(entry, "utf8") < BEFORE_2739_BYTES, `${entryPath} is smaller than ${BEFORE_2739_BYTES} B`);
   }
 });
+
+// #2743 slice 3: the step 5 red, green and refactor walkthrough loads only when the issue carries an `auto` check.
+// Step 5 of build/SKILL.md on aimain 31e2e3c5, before the walkthrough moved out, and the whole entry then.
+const BEFORE_2743_STEP5_BYTES = 1455;
+const BEFORE_2743_BYTES = 23575;
+
+test("AC-12182018-1: WHEN a worker reads build without the special task THEN its initial SKILL.md uses fewer bytes and omits the full walkthrough", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of [".agents/skills", ".claude/skills"]) {
+    const entryPath = `${root}/build/SKILL.md`;
+    const entry = readFileSync(`${dir}/${entryPath}`, "utf8");
+    const five = entryStep(entry, 5);
+    // The trigger stays: an `auto` check sends the builder to the walkthrough.
+    assert.match(five, /\*\*The issue carries an `auto` check\?\*\* Read \[`references\/testing\.md`\]\(references\/testing\.md\), "The step 5 cycle", before the first test\./, entryPath);
+    // The walkthrough's unique long example and sub-steps are not inline any more.
+    assert.doesNotMatch(entry, /a visitor is signed out THEN the list answers 401/, `${entryPath} carries no worked example`);
+    assert.doesNotMatch(entry, /a batch of tests tests what you imagined/, `${entryPath} carries no walkthrough`);
+    assert.doesNotMatch(entry, /Nothing for the next check yet/, `${entryPath} carries no green sub-step`);
+    assert.ok(Buffer.byteLength(five, "utf8") < BEFORE_2743_STEP5_BYTES, `${entryPath} step 5 is under ${BEFORE_2743_STEP5_BYTES} B`);
+    assert.ok(Buffer.byteLength(entry, "utf8") < BEFORE_2743_BYTES, `${entryPath} is smaller than ${BEFORE_2743_BYTES} B`);
+  }
+});
+
+test("AC-12182018-2: WHEN an issue carries an auto acceptance check THEN the entry point routes to readable instructions preserving the failing assertion requirement, AC title and final refactor checks", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of [".agents/skills", ".claude/skills"]) {
+    const entryPath = `${root}/build/SKILL.md`;
+    const reference = `${root}/build/references/testing.md`;
+    const entry = readFileSync(`${dir}/${entryPath}`, "utf8");
+    const five = entryStep(entry, 5);
+    // The pointer resolves to an installed file, and the References table loads it for this case.
+    assert.ok(links(entryPath, five).includes(reference), `${entryPath} step 5 links ${reference}`);
+    assert.ok(exists(dir, reference), `${reference} is installed`);
+    assert.match(entry, /^\| `references\/testing\.md` \| Step 5, and the issue carries an `auto` acceptance check\./m);
+    // The mandatory steps stay inline: test first, the ID title, red on the assertion, green, refactor, the bug test.
+    assert.match(five, /Each `auto` acceptance check gets one test, titled with the check's ID, before its code/);
+    assert.match(five, /red \(it fails on the assertion\), green \(the least code\), refactor \(every test stays green\)/);
+    assert.match(five, /A bug fix starts with a test that reproduces it\./);
+    assert.match(five, /\*\*Risky lane:\*\* run the threat list's known-attack tests\./);
+    // The reference holds the full walkthrough under the heading the pointer names.
+    const proc = readFileSync(`${dir}/${reference}`, "utf8");
+    const at = proc.indexOf("\n## The step 5 cycle\n");
+    assert.ok(at > 0, `${reference} has "The step 5 cycle"`);
+    const cycle = proc.slice(at, proc.indexOf("\n## ", at + 1));
+    assert.match(cycle, /a test whose title starts with the check's ID: `AC-12-2: WHEN a visitor is signed out THEN the list answers 401`\. One check per test\./);
+    assert.match(cycle, /^1\. \*\*Red\.\*\* [^\n]*watch it fail for the right reason: the assertion, not a typo or a missing import\./m);
+    assert.match(cycle, /^2\. \*\*Green\.\*\* Write the least code that makes it pass\. Nothing for the next check yet\./m);
+    assert.match(cycle, /^3\. \*\*Refactor\.\*\* Tidy names and repeats while every test stays green\. No new behaviour\./m);
+    assert.match(cycle, /a batch of tests tests what you imagined, not what you built/);
+    assert.match(cycle, /A bug fix starts with a test that reproduces it \(the `diagnose` skill\)/);
+    assert.match(cycle, /Mock only the edges: network, clock, randomness/);
+    assert.match(cycle, /Expected values come from the issue or a worked example, never recomputed/);
+    assert.match(cycle, /No snapshot tests for logic\. Each test must fail without your change\./);
+  }
+});
