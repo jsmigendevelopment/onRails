@@ -107,3 +107,77 @@ test("AC-2680-1: WHEN the entry file is read THEN it holds no inline copy of the
     assert.ok(bytes < BYTES_BEFORE, `${mirror}: entry file ${bytes} B < ${BYTES_BEFORE} B`);
   }
 });
+
+// Tests for #2737 slice 3: the local-mode walkthrough (the docs/issues filename, a ready child, a split parent's
+// status and the later move to GitHub) moves to references/local-issues.md. The entry file keeps the one-issue rule,
+// the readiness requirements and the local-mode trigger.
+// The entry file's UTF-8 bytes on aimain before #2737 slice 3, on both mirrors.
+const BYTES_BEFORE_LOCAL = 14912;
+const LOCAL = "references/local-issues.md";
+
+/** The `## No GitHub yet?` section of the entry file, up to the next heading. */
+function noGitHubSection(skill) {
+  const start = skill.indexOf("\n## No GitHub yet?");
+  assert.ok(start >= 0, "the entry file keeps its local-mode heading");
+  const end = skill.indexOf("\n## ", start + 1);
+  return skill.slice(start, end < 0 ? undefined : end);
+}
+
+test("AC-12181913-1: WHEN the writer switches to local mode THEN the installed skill points to the docs/issues filename, child readiness and parent status example and later move to GitHub", () => {
+  assert.equal(read(`${MIRRORS[1]}/${LOCAL}`), read(`${MIRRORS[0]}/${LOCAL}`), "the reference mirrors are in sync");
+  for (const mirror of MIRRORS) {
+    const skill = read(`${mirror}/SKILL.md`);
+    // The trigger points at the reference, and the References table indexes it for the same case.
+    assert.ok(noGitHubSection(skill).includes(`\`${LOCAL}\``), `${mirror}: the local-mode section points at the reference`);
+    const row = referenceRows(skill).find((r) => r.file === LOCAL);
+    assert.ok(row && /No GitHub remote/.test(row.when), `${mirror}: a References row loads it when there's no GitHub remote`);
+    const file = join(ROOT, mirror, LOCAL);
+    assert.ok(existsSync(file), `${mirror}: ${LOCAL} resolves`);
+
+    // Every step of the walkthrough is there, in order: no missing step.
+    const reference = readFileSync(file, "utf8");
+    let at = 0;
+    for (let n = 1; n <= 5; n++) {
+      const next = reference.indexOf(`\n${n}. **`, at);
+      assert.ok(next >= at, `${mirror}: reference step ${n} is present, in order`);
+      at = next + 1;
+    }
+    assert.ok(reference.includes("`docs/issues/NNN-short-title.md`"), `${mirror}: the filename`);
+    assert.ok(reference.includes("from the same template"), `${mirror}: the template`);
+    assert.match(reference, /\*\*A ready child\.\*\*[\s\S]*?\n *Status: ready\n/, `${mirror}: a ready child's status line`);
+    assert.match(reference, /\*\*A split parent\.\*\*[\s\S]*?`Status: blocked` until its last child is `done`[\s\S]*?\n *Status: blocked\n/,
+      `${mirror}: the split parent's status example`);
+    assert.ok(reference.includes("`coordinate`'s local mode reads that file"), `${mirror}: who reads the file`);
+    assert.ok(reference.includes("Move the issues to GitHub once there's a remote."), `${mirror}: the later move to GitHub`);
+
+    // No broken link: relative links resolve, and the coordinate reference it names exists.
+    const dead = relativeLinks(reference).filter((t) => !existsSync(resolve(dirname(file), t)));
+    assert.deepEqual(dead, [], `${mirror}/${LOCAL}: every relative link resolves`);
+    assert.ok(reference.includes("`references/local-mode.md`"), `${mirror}: names coordinate's local-mode reference`);
+    assert.ok(existsSync(join(ROOT, mirror, "..", "coordinate", "references", "local-mode.md")), `${mirror}: coordinate's local-mode reference exists`);
+    assert.ok(existsSync(join(ROOT, mirror, "templates", "slice.md")), `${mirror}: the template it names ships with the skill`);
+  }
+});
+
+test("AC-12181913-2: WHEN the agent handles writing a hosted issue THEN the default read omits the detailed walkthrough and retains the one-issue rule, readiness requirements and local-mode trigger", () => {
+  for (const mirror of MIRRORS) {
+    const skill = read(`${mirror}/SKILL.md`);
+    // The one-issue rule.
+    assert.ok(skill.includes("## Every change has an issue"), `${mirror}: the one-issue heading`);
+    assert.ok(skill.includes("One issue, one branch (`feat/<n>-short-name` or `fix/<n>-short-name`), one pull request that says `Closes #<n>`."),
+      `${mirror}: the one-issue rule`);
+    // The readiness requirements.
+    assert.ok(skill.includes("Run `node .agents/skills/issues/scripts/check-issue-readiness.mjs <body-file>` on the issue body before setting `status:ready`."),
+      `${mirror}: the readiness check`);
+    assert.ok(skill.includes("`status:ready` once nothing blocks it: no `[NEEDS CLARIFICATION]` left, complexity 7 or under, a size under 1,000 or an exception, and a complete threat list for the risky lane."),
+      `${mirror}: the ready label's requirements`);
+    // The local-mode trigger.
+    assert.ok(noGitHubSection(skill).includes("No GitHub remote? Issues are files"), `${mirror}: the local-mode trigger`);
+    // The walkthrough's distinctive details live only in the reference.
+    for (const moved of ["NNN-short-title", "Move the issues to GitHub", "Move them to GitHub", "**A ready child.**"]) {
+      assert.ok(!skill.includes(moved), `${mirror}: ${moved} lives only in the reference`);
+    }
+    const bytes = statSync(join(ROOT, mirror, "SKILL.md")).size;
+    assert.ok(bytes < BYTES_BEFORE_LOCAL, `${mirror}: entry file ${bytes} B < ${BYTES_BEFORE_LOCAL} B`);
+  }
+});

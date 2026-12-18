@@ -149,3 +149,134 @@ test("AC-2685-1: WHEN the installed ask instructions are followed for a new outg
     assert.ok(after < REPLIES_BYTES_BEFORE, `${root}/ask/SKILL.md is smaller: ${REPLIES_BYTES_BEFORE} bytes before, ${after} after`);
   }
 });
+
+// #2736 (slice 5): ask keeps when to notify, the critical exception and the notify command inline, and loads the
+// delivery settings (presence, quiet hours, batch window, ping levels) from references/notifications.md only when a
+// caller must explain a held or missing notification. An ordinary owner question never loads it.
+const NOTIFY_BYTES_BEFORE = 29210; // the entry file on aimain before #2736 (b720cc84), the same on both mirrors
+const NOTIFY_REF = "references/notifications.md";
+const NOTIFY_FIXTURE = [
+  { case: "an ordinary owner question", explain: false, loads: [] },
+  { case: "explaining a held or missing notification", explain: true, loads: [NOTIFY_REF] },
+];
+
+// The settings and the troubleshooting steps, in order: presence, quiet hours, batch, ping level, where, cloud threads.
+const SETTINGS = [
+  "| **Presence `away`** |",
+  "Only `--critical` pings. Everything else is held for `/back`.",
+  '| **Quiet hours** | `[notify] quiet_hours = "22:00-07:00"`',
+  "| **Batch window** | `[notify] batch_minutes` (default 30)",
+  "or on `--flush`, which the coordinator runs every sweep.",
+  "| **Ping level** |",
+  "`decisions` pings blockers and batched decisions, `blockers` pings blockers only, `critical` pings only critical ones.",
+  "plus the phone if `NTFY_TOPIC` is set",
+  "| **No home folder** | A cloud thread | It does nothing, quietly.",
+  "## Explaining a held or missing ping",
+  "`held` is presence or quiet hours, `batched` is the batch window, and `recorded` is an FYI or the ping level",
+  "Never resend with `--critical` to force it through",
+];
+
+// What every path keeps inline: when to notify, the critical exceptions, the notify command and the trigger.
+const NOTIFY_INLINE = [
+  "## The three levels",
+  "| 🛑 **Blocker** |",
+  "The ping is batched: at most one every `batch_minutes`",
+  "**Critical** means production is down or there's a security hole someone could use right now.",
+  "Add `--critical` for those, and only those.",
+  "An always-stop 🛑 is sent once with `node .claude/hooks/notify.mjs --level blocker`",
+  "3. **Ping and record it:**",
+  "node .claude/hooks/notify.mjs --level decision --id <ask-id>",
+  "## Held or missing pings",
+  "Load `references/notifications.md` now",
+  "Only `--critical` gets through while the person is away or in quiet hours.",
+];
+
+test("AC-12181910-1/2: WHEN a caller must explain a held or missing notification THEN the installed ask points to the notification settings, and an ordinary owner question keeps when to notify, the critical exceptions and the notify command without the settings detail", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of MIRRORS) {
+    const entry = readFileSync(`${dir}/${root}/ask/SKILL.md`, "utf8");
+    const rows = references(entry).filter(([, when]) => when.startsWith("A ping was held, batched or recorded, or never arrived"));
+    assert.deepEqual(rows.map(([path]) => path), [NOTIFY_REF], `${root}: the References table indexes the notification settings once`);
+    assert.ok(exists(dir, `${root}/ask/${NOTIFY_REF}`), `${root}/ask indexes ${NOTIFY_REF}, which is installed`);
+    for (const c of NOTIFY_FIXTURE) {
+      const loads = c.explain ? rows.map(([path]) => path) : [];
+      assert.deepEqual(loads, c.loads, `${root} · ${c.case}: the indexed files it loads`);
+      for (const line of NOTIFY_INLINE) assert.ok(entry.includes(line), `${root} · ${c.case}: the entry keeps ${line}`);
+      // The old inline walkthrough would reach every owner question too.
+      for (const line of SETTINGS) assert.ok(!entry.includes(line), `${root}: ${line} is not in the entry file`);
+      assert.ok(!entry.includes("## What notify.mjs honours"), `${root}: the old settings section is gone from the entry`);
+      if (!c.explain) continue;
+      const text = [entry, ...loads.map((path) => readFileSync(`${dir}/${root}/ask/${path}`, "utf8"))].join("\n");
+      let at = -1;
+      for (const line of SETTINGS) {
+        const next = text.indexOf(line, at + 1);
+        assert.ok(next > at, `${root} · ${c.case}: ${line} is there, in order`);
+        at = next;
+      }
+    }
+    const after = Buffer.byteLength(entry, "utf8");
+    assert.ok(after < NOTIFY_BYTES_BEFORE, `${root}/ask/SKILL.md is smaller: ${NOTIFY_BYTES_BEFORE} bytes before, ${after} after`);
+  }
+});
+
+// #2741 (slice 2): ask keeps a short "A check only the person can run" trigger inline, with the ask-last rule, the
+// exact sha and the stale-ask limit, and loads the full walkthrough (each level, a worked example) from
+// references/owner-check.md only when a check needs what only the person has. A routine ask never loads it.
+const OWNER_BYTES_BEFORE = 28824; // the entry file on aimain before #2741 slice 2 (0da6df02), the same on both mirrors
+const OWNER_REF = "references/owner-check.md";
+const OWNER_FIXTURE = [
+  { case: "a routine ask", hardware: false, loads: [] },
+  { case: "a check needs hardware the worker can't reach", hardware: true, loads: [OWNER_REF] },
+];
+
+// The full walkthrough, in order: ask last, the exact sha, the repeat-request limit, each level and the example.
+const WALKTHROUGH = [
+  "Only after every review pass is green and the head is checked on main merged in (`coordinate`, step 7).",
+  "**Name the exact sha:** `Try <check> on <sha>`.",
+  "**A new commit makes the ask stale.**",
+  "Don't ask again until the head stops moving: one ask per settled head, never one per push.",
+  "**Below Full:** one ⏳ decision",
+  "**On Full:** nothing waits on it (decision 263-1).",
+  "put the check, with the merged sha, in the next ℹ️ FYI. A failure the person reports is a bug issue.",
+  "Pull request #41 adds a systemd unit.",
+  "The ask on `e4f5a6b` is stale. Wait until the head stops moving, then ask once on `0c9d8e7`.",
+];
+
+// What every path keeps inline: the trigger and the mandatory ask-last, exact-sha and stale-ask rules.
+const OWNER_INLINE = [
+  "## A check only the person can run",
+  "A check needs real hardware, an init system or a device the sandbox can't run? Load `references/owner-check.md` now",
+  "**Ask last, once**, on the exact sha.",
+  "A new commit makes the ask stale: don't ask again until the head stops moving.",
+];
+
+test("AC-12182007-1/2: WHEN a check requires hardware the worker can't access THEN the installed ask routes to the owner-check reference with the ask-last rule, exact revision and repeat-request limit, and a routine ask reads a smaller entry without the walkthrough", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of MIRRORS) {
+    const entry = readFileSync(`${dir}/${root}/ask/SKILL.md`, "utf8");
+    const rows = references(entry).filter(([, when]) => when.startsWith("A check needs what only the person has"));
+    assert.deepEqual(rows.map(([path]) => path), [OWNER_REF], `${root}: the References table indexes the owner check once`);
+    assert.ok(exists(dir, `${root}/ask/${OWNER_REF}`), `${root}/ask indexes ${OWNER_REF}, which is installed`);
+    for (const c of OWNER_FIXTURE) {
+      const loads = c.hardware ? rows.map(([path]) => path) : [];
+      assert.deepEqual(loads, c.loads, `${root} · ${c.case}: the indexed files it loads`);
+      for (const line of OWNER_INLINE) assert.ok(entry.includes(line), `${root} · ${c.case}: the entry keeps ${line}`);
+      // A second inline copy left in the entry file would reach every routine ask too.
+      for (const line of WALKTHROUGH) assert.ok(!entry.includes(line), `${root}: ${line} is not in the entry file`);
+      if (!c.hardware) continue;
+      const text = [entry, ...loads.map((path) => readFileSync(`${dir}/${root}/ask/${path}`, "utf8"))].join("\n");
+      let at = -1;
+      for (const line of WALKTHROUGH) {
+        const next = text.indexOf(line, at + 1);
+        assert.ok(next > at, `${root} · ${c.case}: ${line} is there, in order`);
+        at = next;
+      }
+    }
+    const after = Buffer.byteLength(entry, "utf8");
+    assert.ok(after < OWNER_BYTES_BEFORE, `${root}/ask/SKILL.md is smaller: ${OWNER_BYTES_BEFORE} bytes before, ${after} after`);
+  }
+});
