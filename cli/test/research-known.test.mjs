@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { safeEnv } from "./helpers.mjs";
+import { safeEnv, tmp } from "./helpers.mjs";
 
 const root = fileURLToPath(new URL("../../.agents/skills/", import.meta.url));
 const script = join(root, "research/scripts/known.mjs");
@@ -13,7 +12,7 @@ const skill = readFileSync(join(root, "research/SKILL.md"), "utf8").replaceAll("
 const template = readFileSync(join(root, "idea/templates/research.md"), "utf8").replaceAll("\r\n", "\n");
 
 function project(files) {
-  const dir = mkdtempSync(join(tmpdir(), "known-"));
+  const dir = tmp("known-");
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(join(dir, path, ".."), { recursive: true });
     writeFileSync(join(dir, path), text);
