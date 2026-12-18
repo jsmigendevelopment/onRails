@@ -99,3 +99,55 @@ test("AC-2687-1: WHEN the installed pr-review instructions are followed for the 
     assert.ok(bytes < BEFORE_2687_BYTES, `${kit} entry is smaller: ${BEFORE_2687_BYTES} B before, ${bytes} B after`);
   }
 });
+
+// #2626: the step 6 app convention lines load from references/app-conventions-checklist.md when the diff includes app
+// code. The entry keeps the trigger and the Issue link line, which every pull request needs.
+const APP = "references/app-conventions-checklist.md";
+// The entry file's UTF-8 size before #2626, on both targets.
+const BEFORE_2626_BYTES = 23890;
+const APP_LABELS = ["Rule of three", "State", "No barrels", "Errors", "Loading", "Error, empty and skeleton", "UI layers",
+  "API versions", "OpenAPI", "Money", "Time", "Database", "Logging", "Events", "Env", "Translations", "Access"];
+
+test("AC-2626-1: WHEN the installed pr-review entry is inspected for an issue template change and for a diff includes app code THEN only the latter path loads the full App conventions instructions from a working reference", () => {
+  const dir = tmp();
+  assert.equal(init(dir, { kitDir: coreKitDir, home: tmp(), log: logger() }), 0);
+  for (const kit of [".agents/skills", ".claude/skills"]) {
+    const entry = read(dir, `${kit}/pr-review/SKILL.md`);
+    assert.match(entry, /^---\nname: pr-review\ndescription: Use to review a pull request or branch as an independent reviewer/, `${kit} keeps the frontmatter`);
+    const step6 = entry.split("\n6. **App conventions**")[1]?.split("\n7. **Bugs")[0] ?? "";
+    assert.ok(step6, `${kit} keeps step 6 between steps 5 and 7`);
+
+    // The issue template path: the unconditional Issue link duty stays inline, and that change skips the reference.
+    assert.match(step6, /^ {3}- \[ \] \*\*Issue link:\*\* the branch is `feat\/<n>-\.\.\.` or `fix\/<n>-\.\.\.`, and the body says `Closes #<n>`/m, `${kit} keeps the Issue link duty inline`);
+    const trigger = step6.split("\n").filter((line) => line.includes(`\`${APP}\``));
+    assert.equal(trigger.length, 1, `${kit} has one app-code trigger in step 6`);
+    assert.match(trigger[0], /\*\*Diff includes app code\*\*/, `${kit} trigger fires on app code`);
+    assert.ok(trigger[0].includes(`Read \`${APP}\``), `${kit} trigger loads ${APP}`);
+    assert.match(trigger[0], /issue templates only skips it/, `${kit} an issue template change skips the reference`);
+    assert.match(trigger[0], /Backend row/, `${kit} trigger keeps the stack choice`);
+    const references = entry.split("## References")[1] ?? "";
+    assert.match(references, new RegExp(`^\\| \`${APP.replace(".", "\\.")}\` \\| The diff includes app code`, "m"), `${kit} indexes ${APP}`);
+
+    // No second inline copy of the app-code lines (step 5's code rules keep their own Errors line).
+    for (const label of APP_LABELS) assert.ok(!step6.includes(`- [ ] **${label}:**`), `${kit} step 6 holds no inline ${label} line`);
+    for (const moved of ["TanStack Form", "`Deprecation` and `Sunset`", "`<table_singular>_id`", "`check(user, action, object)`"]) {
+      assert.ok(!entry.includes(moved), `${kit} entry holds no inline ${moved}`);
+    }
+
+    // The app-code path: the link resolves in the installed kit, and every line keeps its stack-specific rule numbers.
+    assert.ok(exists(dir, `${kit}/pr-review/${APP}`), `${kit}/pr-review/${APP} is installed`);
+    const checklist = read(dir, `${kit}/pr-review/${APP}`);
+    assert.match(checklist, /`guide\/app-conventions\.md` in the kit, or `guide\/app-conventions-go\.md` for a Go backend; rule numbers match/, `${kit} reference keeps the stack choice`);
+    for (const label of APP_LABELS) {
+      assert.equal(checklist.split("\n").filter((line) => line.startsWith(`- [ ] **${label}:**`)).length, 1, `${kit} reference has one ${label} line`);
+    }
+    for (const [label, rule] of [["Errors", 5], ["API versions", 8], ["Money", 10], ["Database", 12], ["OpenAPI", 15], ["Access", 18]]) {
+      const line = checklist.split("\n").find((l) => l.startsWith(`- [ ] **${label}:**`));
+      assert.ok(line.includes(`Rule ${rule} in \`guide/app-conventions.md\` or \`guide/app-conventions-go.md\``), `${kit} ${label} keeps rule ${rule} for both stacks`);
+    }
+    assert.ok(checklist.includes("A bare \"Error\", a raw `error.message` or a plain grey box is a must fix."), `${kit} reference keeps the error-state must fix`);
+
+    const bytes = Buffer.byteLength(entry, "utf8");
+    assert.ok(bytes < BEFORE_2626_BYTES, `${kit} entry is smaller: ${BEFORE_2626_BYTES} B before, ${bytes} B after`);
+  }
+});
