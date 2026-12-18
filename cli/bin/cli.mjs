@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { accountsList } from "../src/accounts.mjs";
 import { addPack, listAddons, listPacks } from "../src/add.mjs";
+import { bootstrapCheckCli } from "../src/bootstrap-check.mjs";
 import { brain } from "../src/brain.mjs";
 import { ciLocal } from "../src/ci-local.mjs";
 import { claim } from "../src/claim.mjs";
@@ -61,7 +62,11 @@ Usage:
                                           for agents: probe this session's sandbox (repo, .git, the
                                           registry, GitHub, loopback, a browser, Node) and print one
                                           table with the fix ladder for each failure
-  npx onrails ps [dir] [--json]           list the background processes agents started: age, owner,
+  npx onrails bootstrap-check [dir] [--record first_test_deploy|first_smoke_passed]
+                                          before the first builder: check main's merge authority, the
+                                          GitHub capabilities the loop uses and the test-deploy setup,
+                                          and write each milestone reached to docs/bootstrap-receipt.json
+  npx onrails ps [dir] [--json]         list the background processes agents started: age, owner,
                                           CPU, memory, and which are stale (owner gone, or past their time)
   npx onrails ps [dir] --stop <id|all|stale|pid> [--yes]
                                           stop them: TERM, then KILL after 5 s. Asks first for a PID
@@ -148,6 +153,8 @@ async function main(argv) {
   if (argv[0] === "versions" && !argv.includes("--help") && !argv.includes("-h")) return versions(argv.slice(1));
   // brain reads its own flags (--rev and --against take values). It reads git and files only, never a model (#2437).
   if (argv[0] === "brain" && !argv.includes("--help") && !argv.includes("-h")) return brain(argv.slice(1));
+  // bootstrap-check reads its own flags (--record takes a value). It writes only docs/bootstrap-receipt.json (#2087).
+  if (argv[0] === "bootstrap-check" && !argv.includes("--help") && !argv.includes("-h")) return bootstrapCheckCli(argv.slice(1));
   // claim reads its own flags (--holder, --lease, --sha and --dir take values). Local files only (#2430).
   if (argv[0] === "claim" && !argv.includes("--help") && !argv.includes("-h")) return claim(argv.slice(1));
   // ps reads its own flags (--stop takes a value), and asks on the terminal before it stops a PID it didn't record.

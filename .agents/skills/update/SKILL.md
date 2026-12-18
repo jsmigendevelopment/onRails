@@ -1,6 +1,6 @@
 ---
 name: update
-description: Use when the person wants onRails brought to its latest version ("/update", "update onRails", "update the plugin", "is onRails up to date") - runs npx onrails@latest update --all.
+description: Use when updating onRails, its plugin or kit ("/update", "is onRails up to date") - runs npx onrails@latest update --all.
 ---
 
 # /update: bring onRails to its latest
@@ -53,10 +53,11 @@ Load a file only when its row fits.
 |---|---|
 | `references/release-versions.md` | You're the coordinator and a new onRails release just went out: check which apps are behind it. |
 | `references/registry-fallback.md` | npx can't reach the registry in step 2, even after `ask`'s ladder: run the installed plugin's CLI instead. |
+| `references/stopgap-retirement.md` | The new changelog names an `Ends stopgap:` entry: the release example, the end check and the first-sweep retirement. |
 
 ## After an update: the stopgaps it ends
 
-**A release names the stopgaps it ends** (#1781). When a kit release makes a temporary gate unnecessary, its changelog line says `Ends stopgap: <id>` with the id from `docs/stopgaps.md`, and the row's end check, `node <repo script> <args>` (such as `node scripts/checks/pr-merged.mjs 1597`), tests for the new feature. The first sweep after `/update` runs `stopgap.mjs check` (`coordinate`, step 10) and retires the row. After an update, read the new changelog lines for `Ends stopgap:` and tell the person which rows to expect to retire; never retire one by hand.
+**Check every update for the stopgaps it ends** (#1781). After an update, read the new changelog lines for `Ends stopgap:` and tell the person which rows to expect to retire; never retire one by hand. The first sweep's `stopgap.mjs check` (`coordinate`, step 10) retires them. One names an entry? Load `references/stopgap-retirement.md`.
 
 **No kit here** (no `ask` skill, as outside an onRails project)? A blocker goes at the top of your report instead, as a "Setup step for you": the one command to run, where to run it, and the error it gave. The project kit was skipped, so nothing needs a pull request.
 

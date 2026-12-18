@@ -1,6 +1,6 @@
 ---
 name: writing-for-agents
-description: Use when writing or editing what an agent reads ("write a skill", "update AGENTS.md", "this skill doesn't fire"). Text a person reads goes to the writing-for-people reference doc.
+description: Use when writing or editing what an agent reads ("write a skill", "update AGENTS.md", "this skill doesn't fire"). Text a person reads goes to writing-for-people.
 ---
 
 # Writing for agents

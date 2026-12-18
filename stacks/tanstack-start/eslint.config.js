@@ -268,6 +268,11 @@ export default tseslint.config(
     },
   },
   {
+    // Keys and query options only: route loaders import these (the stack skill's "Query keys and options").
+    files: ['src/modules/*/hooks/*-queries.ts'],
+    rules: { 'local/query-options-only': 'error' },
+  },
+  {
     // Zustand stores hold client-only state. Server data lives in TanStack Query and nowhere else,
     // so a store may not import Query, a module's hooks, its server code or its wire types.
     files: ['src/stores/**', 'src/modules/*/stores/**', 'src/**/*-store.{ts,tsx}'],

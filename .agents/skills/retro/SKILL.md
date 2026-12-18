@@ -52,7 +52,7 @@ Pick one. Name it in the file, like `thread`, `run-v0-9`, `window-4h` or `projec
 
 5. **Check the previous retros and carry their open actions.** The gatherer's "carried actions" lines come from every dated retro, not only the newest (`retro-actions.mjs due` lists only the due ones). For each due one, run its check on today's numbers and fill Verified: yes (worked), no (didn't work), or "no eligible case" (nothing in the window to test it on). The issue's state is a separate fact: "issue closed" is never "worked". Copy each still-open action into today's Actions table once, with its ID and its original owner. Set retire or accept risk to close it. One that didn't work gets a comment on its own project issue, and a new finding only if the cause is new. **Done when** every carried action has a verdict and a disposition, or the retro says "no previous retro".
 
-6. **Write it down.** Copy `.agents/skills/retro/templates/retro.md` to `docs/retros/<date>-<scope>.md` and fill it in. Save the gatherer's numbers beside it: the same command with `--json`, to `docs/retros/<date>-<scope>.json`. The `--json` rerun exits non-zero? Report its error in one line and go on: if `/back` called this skill, still go to step 7 once. Add one line under "Retro" in `docs/state.md`: the date, the scope and each finding's link. A background sub-agent commits and opens the pull request (rule 17); don't wait for it. **Done when** both files exist, or the failed rerun is reported, and every finding in the retro has a link.
+6. **Write it down.** Once the actions are set, follow `references/write-up.md`: the retro at `docs/retros/<date>-<scope>.md`, its paired `--json` numbers, the "Retro" line in `docs/state.md` and the pull request. The `--json` rerun exits non-zero? Report its error in one line and go on: if `/back` called this skill, still go to step 7 once. **Done when** both files exist, or the failed rerun is reported, and every finding in the retro has a link.
 
 7. **Land the held records** (#748). Only when `/back` calls this skill: follow `references/land-records.md`. Any other caller skips this step.
 
@@ -77,6 +77,7 @@ Load a file only when its row fits.
 
 | File | Load when |
 |---|---|
+| `references/write-up.md` | You reach step 6, with every finding's action and every carried action's verdict set. |
 | `references/land-records.md` | `/back` called this skill and you reach step 7, or you are a caller landing records after `/retro` returns. |
 | `references/kit-lesson.md` | A finding has `belongs: kit` (Routing). |
 | `references/callers.md` | You are deciding whether or when to start a retro (Callers). |
