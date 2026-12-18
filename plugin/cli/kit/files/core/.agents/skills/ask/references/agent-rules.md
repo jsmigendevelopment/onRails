@@ -17,6 +17,17 @@ Open the section named by AGENTS.md when it applies to your work.
 - **Stop** ("stop", "shut it down", "kill it", "go to sleep", "I'm done for the day") means stop everything this session owns now, timers and scheduled tasks too (`procs.mjs stop mine`).
 - Both cover strongest-tier runs, write a resume note in `docs/state.md`, and end with `procs.mjs list --mine`. After a stop it's empty. Unsure which? Pause, and say stop frees the rest (`ask`, "Pause and stop").
 
+## Strongest tier
+
+**Below Full, ask before using the strongest model tier, once per session.** It's the most expensive. Read this before you route a job to it (`routing`'s Rules point here).
+
+- **Skip the question** when `docs/profile.toml` sets `ask_before_strongest = false`. `/idea` and `npx onrails profile init` ask that once, at setup.
+- **First job in the session:** read the `**Strongest tier:**` line in `docs/state.md` (`kickoff/decisions.md` before the repo exists). No answer from this session? Ask: say which jobs you'd send to it and why, and start only on a yes.
+- **Write the answer down at once:** `- **Strongest tier:** yes · <session> · <UTC time>`. A no is written the same way.
+- **Every later job in the session:** read that line before you'd ask. A yes covers the whole session and every CTO job in it, so reuse it and never ask again in that session. A no stands the same way.
+- **Can't switch models in this session?** Say so once, carry on with the current model, and record the model and effort used in the plan's provenance (`docs/decisions.md`, or the grill log). Never tell the person to start a new session for a model.
+- **On Full automation:** use the current model, record it, and don't ask.
+
 ## Standing decisions
 
 **The person's recorded decisions outrank a skill's default gate.** A gate is a wait for permission or a choice. Before you ask for one, search `docs/decisions.md`, `docs/decisions/` and `docs/stack.md` for a standing answer (`ask`, step 0). A row or a switch covers it? Don't ask: act on it, and write `Covered by decision <n>` in the record.
