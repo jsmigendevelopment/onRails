@@ -3,9 +3,11 @@
 // read, so no test calls GitHub, and no legacy record (insights, after-gate, hold) exists in the fixture.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { cpSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "./child.mjs";
-import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
+import { fakeGh, fakeSystem, put, safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { mergeChecks, mergeStatusFile } from "../src/merge-status.mjs";
 
 const SCRIPT = join(import.meta.dirname, "..", "..", ".agents", "skills", "coordinate", "scripts", "merge-ready.mjs");
 const HEAD = "a".repeat(40);
@@ -31,6 +33,7 @@ const api = (comments, { open = [pull()], merge = { merged: true, sha: MERGED },
   "repos/acme/app": { owner: { login: "acme" }, default_branch: "main" },
   "repos/acme/app/pulls?state=open&per_page=100": open,
   [COMMENTS]: comments,
+  "repos/acme/app/issues/40/comments": { id: 1 },
   "repos/acme/app/pulls/40/commits?per_page=100": [{ sha: HEAD, commit: { message: `#39 Build it\n\nBuilder-run: ${builder}` } }],
   "repos/acme/app/issues/39/comments?per_page=100": [comment("Claimed by worker at 2026-12-18 04:00 UTC · branch feat/39-x\nBuilder run: build-run-0")],
   [MERGE]: merge,
@@ -38,13 +41,12 @@ const api = (comments, { open = [pull()], merge = { merged: true, sha: MERGED },
 });
 
 /** Runs merge-ready.mjs `times` times against one fake GitHub. Returns the last result and every merge call. */
-function sweep(answers, { times = 1, env = {} } = {}) {
-  const dir = tmp("onrails-merge-ready-");
+function sweep(answers, { times = 1, env = {}, args = [], script = SCRIPT, dir = tmp("onrails-merge-ready-") } = {}) {
   const gh = fakeGh(tmp("onrails-merge-ready-gh-"), answers, { HOME: dir, ONRAILS_TRUSTED_ACCOUNTS: "", ONRAILS_NOW: NOW, ...env }, { cwd: dir });
   let r;
-  for (let i = 0; i < times; i += 1) r = spawnSync(process.execPath, [SCRIPT, "--repo", "acme/app"], { cwd: dir, encoding: "utf8", env: gh.env });
+  for (let i = 0; i < times; i += 1) r = spawnSync(process.execPath, [script, "--repo", "acme/app", ...args], { cwd: dir, encoding: "utf8", env: gh.env });
   const calls = gh.calls().split("\n").filter(Boolean);
-  return { ...r, out: r.stdout + r.stderr, merges: calls.filter((c) => c.endsWith(MERGE)) };
+  return { ...r, dir, calls, out: r.stdout + r.stderr, merges: calls.filter((c) => c.endsWith(MERGE)), posts: calls.filter((c) => c.startsWith("api --method POST")) };
 }
 
 /** Asserts the sweep ran to its summary and made no merge call. */
@@ -116,6 +118,27 @@ test("AC-2348-5: WHEN a request for changes names the head THEN it blocks even a
   assert.match(capped.out, /escalate #40: 2 rejected rounds reached the cap of 2/);
 });
 
+test("AC-2348-5: WHEN sweeps repeat before the fix lands THEN the fix round is queued once and later sweeps only wait", unixOnly, () => {
+  const rejected = [comment(checks()), comment(changes()), comment(approve())];
+  const queued = [...rejected, comment(`Queued: fix #40 round 2 of 2 @ ${HEAD}\n\n— merge-ready.mjs (#2348)`)];
+  // Each sweep reads #40's comments once: the first sweep posts its Queued comment, which the later ones read.
+  const r = sweep(api({ sequence: [rejected, queued] }), { times: 3 });
+  noMerge(r);
+  assert.equal(r.posts.length, 1, r.calls.join("\n"));
+  assert.match(r.posts[0], new RegExp(`body=Queued: fix #40 round 2 of 2 @ ${HEAD}`));
+  assert.doesNotMatch(r.out, /merge-ready: fix #40/);
+  assert.match(r.out, new RegExp(`wait #40: fix #40 round 2 of 2 already queued @ ${HEAD}`));
+  const other = sweep(api([...queued.slice(0, 3), comment(`Queued: fix #40 round 2 of 2 @ ${OTHER}`)]));
+  assert.match(other.out, /merge-ready: fix #40 round 2 of 2/, "a Queued comment for another head doesn't count");
+});
+
+test("AC-2348-5: WHEN the review job runs the sweep with --merge-only THEN a request for changes queues nothing", unixOnly, () => {
+  const r = sweep(api([comment(checks()), comment(changes()), comment(approve())]), { args: ["--merge-only"] });
+  noMerge(r);
+  assert.equal(r.posts.length, 0, r.calls.join("\n"));
+  assert.doesNotMatch(r.out, /fix #40|escalate #40|wait #40/);
+});
+
 test("AC-2348-6: WHEN the head moves between the read and the merge THEN GitHub's refusal is reported, and the new head needs fresh evidence", unixOnly, () => {
   const moved = { ghError: "gh: Head branch was modified. Review and try the merge again. (HTTP 409)" };
   const r = sweep(api([comment(checks()), comment(approve())], { merge: moved, lastMerge: "2026-12-18T03:00:00Z" }));
@@ -137,4 +160,65 @@ test("AC-2348-7: WHEN an approved PR stays unmerged and the last merge is over a
 
 test("AC-2348-8: WHEN a PR is a draft or targets another branch THEN it is never merged", unixOnly, () => {
   noMerge(sweep(api([comment(checks()), comment(approve())], { open: [pull(HEAD, { draft: true }), pull(HEAD, { base: { ref: "dev" } })] })));
+});
+
+test("AC-2348-9: WHEN the /afk hard stop has passed or the loop is off THEN the sweep exits 3 before any GitHub call", unixOnly, async (t) => {
+  const ready = api([comment(checks()), comment(approve())]);
+  await t.test("a passed hard stop", () => {
+    const dir = tmp("onrails-merge-ready-");
+    put(dir, ".onrails/presence.json", JSON.stringify({ status: "away", since: AT, until: "2026-12-18T05:30:00Z" }));
+    const r = sweep(ready, { dir });
+    assert.equal(r.status, 3, r.out);
+    assert.match(r.out, /stopped: the \/afk hard stop .* has passed/);
+    assert.deepEqual(r.calls, []);
+  });
+  await t.test("an away whose hard stop is still ahead merges", () => {
+    const dir = tmp("onrails-merge-ready-");
+    put(dir, ".onrails/presence.json", JSON.stringify({ status: "away", since: AT, until: "2026-12-18T09:00:00Z" }));
+    assert.equal(sweep(ready, { dir }).merges.length, 1);
+  });
+  await t.test("Loop: off in docs/stack.md", () => {
+    const repo = tmp("onrails-merge-ready-repo-");
+    const git = spawnSync("git", ["init", "-q", "-b", "main"], { cwd: repo, encoding: "utf8", env: safeEnv({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }) });
+    assert.equal(git.status, 0, git.stderr);
+    cpSync(join(import.meta.dirname, "..", "..", ".agents"), join(repo, ".agents"), { recursive: true });
+    put(repo, "docs/stack.md", "# Stack\n\n- **Level:** full\n- **Loop:** off\n");
+    const r = sweep(ready, { script: join(repo, ".agents", "skills", "coordinate", "scripts", "merge-ready.mjs") });
+    assert.equal(r.status, 3, r.out);
+    assert.match(r.out, /stopped: docs\/stack\.md says Loop: off/);
+    assert.deepEqual(r.calls, []);
+  });
+});
+
+test("AC-2348-10: WHEN gh prints each page's items as JSON lines THEN the sweep reads them without --slurp", unixOnly, () => {
+  const answers = api([comment(checks()), comment(approve())]);
+  answers["repos/acme/app/pulls?state=open&per_page=100"] = { raw: `${JSON.stringify(pull(OTHER, { number: 41 }))}\n${JSON.stringify(pull())}\n` };
+  const r = sweep(answers);
+  assert.equal(r.merges.length, 1, r.out);
+  assert.ok(r.calls.every((c) => !c.includes("--slurp")), r.calls.join("\n"));
+  assert.ok(r.calls.some((c) => c.startsWith("api --paginate --jq .[] ")), r.calls.join("\n"));
+});
+
+test("AC-2348-11: WHEN a sweep finishes THEN doctor and the board show approved-but-unmerged PRs and the hours since the last merge", unixOnly, () => {
+  const r = sweep(api([comment(approve())], { lastMerge: "2026-12-18T04:00:00Z" }), { times: 2 });
+  const saved = JSON.parse(readFileSync(mergeStatusFile(r.dir, "acme/app"), "utf8"));
+  assert.deepEqual([saved.approved, saved.hours, saved.alarm, saved.error], [["#40"], 2, true, null]);
+  const boards = join(r.dir, ".onrails", "boards");
+  const events = readdirSync(boards).filter((f) => f.endsWith(".events.jsonl")).flatMap((f) => readFileSync(join(boards, f), "utf8").split("\n").filter(Boolean)).map((l) => JSON.parse(l));
+  assert.equal(events.length, 1, "a second sweep with the same result adds no board event");
+  assert.deepEqual([events[0].type, events[0].title], ["fyi", "🔴 Merge alarm"]);
+  assert.match(events[0].note, /1 approved but unmerged \(#40\), last merge 2\.0 h ago/);
+
+  const remote = { "git remote get-url origin": { ok: true, out: "git@github.com:acme/app.git" } };
+  const [alarm] = mergeChecks(r.dir, fakeSystem({ home: r.dir, probes: remote }));
+  assert.equal(alarm.status, "✗");
+  assert.match(alarm.label, /🔴 Merges for acme\/app are overdue: 1 approved but unmerged \(#40\), last merge 2\.0 h ago/);
+  const unread = tmp("onrails-merge-ready-home-");
+  put(unread, ".onrails/merge-ready/acme__app.json", JSON.stringify({ repo: "acme/app", at: NOW, merged: 0, approved: [], hours: null, alarm: false, error: "HTTP 502" }));
+  const [noRead] = mergeChecks(unread, fakeSystem({ home: unread, probes: remote }));
+  assert.equal(noRead.status, "–");
+  assert.match(noRead.label, /couldn't read GitHub \(HTTP 502\)/);
+  assert.doesNotMatch(noRead.label, /approved but unmerged|h ago/);
+  const [never] = mergeChecks(unread, fakeSystem({ home: tmp("onrails-merge-ready-home-"), probes: remote }));
+  assert.match(never.label, /no merge sweep has run/);
 });

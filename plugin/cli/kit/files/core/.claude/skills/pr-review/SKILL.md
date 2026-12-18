@@ -140,7 +140,7 @@ Post **one comment** on the pull request. Don't use GitHub's approve button: the
 
 A verdict covers that commit only. Then add a board event: `node .agents/skills/coordinate/scripts/board.mjs event review pr=<n> verdict="code review: approve @ <sha>"`.
 
-**Last, after you post the verdict:** run `node .agents/skills/coordinate/scripts/merge-ready.mjs --repo <owner>/<repo>` from your checkout of main and put its lines in your report. An approval then merges at once, and a merge never waits on the next sweep (#2348).
+**Last, after you post the verdict:** run `node .agents/skills/coordinate/scripts/merge-ready.mjs --repo <owner>/<repo> --merge-only` from your checkout of main and put its lines in your report. An approval then merges at once, and a merge never waits on the next sweep (#2348). `--merge-only` leaves a request for changes to the coordinator's sweep, which queues the fix round. Exit 3 (`stopped:`) means the loop is stopped or the `/afk` hard stop passed: nothing merged, and that's fine.
 
 End the verdict comment with the output of two commands, pasted as printed (never type the JSON by hand):
 - `node .agents/skills/coordinate/scripts/insights.mjs line job job=review-code pr=<pr> sha=<sha> outcome=<pass|fail> model=<model> effort=<effort> tool=<tool> started=<started>`
