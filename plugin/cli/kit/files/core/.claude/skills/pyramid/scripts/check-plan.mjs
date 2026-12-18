@@ -1,21 +1,25 @@
 #!/usr/bin/env node
 // Checks that the current pass in docs/pyramid.md is cut into thin steps (the pyramid skill).
 // It reads every steps table outside a comment and fails a plan that is empty, is cut by layer, has a step nobody
-// can try, has steps that are too big or 1,000 changed lines or more, or has too few steps for its slices.
-// Its one import is the issues skill's size reader, so a step's Lines cell and its issue's Size line agree (#376).
+// can try, has steps that are too big or 1,000 changed lines or more, or waits in a loop or on a later pass. It also
+// fails an unmapped must-have, and a gate record or debt list that blurs merged, tried and accepted (#2409).
+// It imports the issues skill's size reader, so a step's Lines cell and its issue's Size line agree (#376).
 // Usage:  node check-plan.mjs [docs/pyramid.md]      errors fail (exit 1)
 //         node check-plan.mjs <file> --json          the numbers and the problems as JSON
-//         node check-plan.mjs <file> --per-slice 3   ask for more steps per slice (default 2)
+//         node check-plan.mjs <file> --per-slice 3   warn below more steps per slice (default 2)
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { LIMIT, checkSizes, readSize, sizeWarnings } from "../../issues/scripts/check-issue-size.mjs";
+import { checkJourneys, checkMustHaves, checkWords } from "./plan-coverage.mjs";
+import { checkGate } from "./plan-gate.mjs";
+import { checkGraph } from "./plan-graph.mjs";
 
 export const COLUMNS = ["#", "step", "slice", "try it", "size", "after"]; // and "lines", checked on its own
 const ASKED = [...COLUMNS.slice(0, 5), "lines", "after"]; // what a plan with no steps table is asked for, Lines after Size
 export const THIN = 4; // a step this size or under needs no reason
 export const HARD_CAP = 7; // above this the issues skill splits it anyway
 export const BIG_SHARE = 1 / 3; // at most this share of steps may be above THIN
-export const PER_SLICE = 2; // fewer steps than this per slice means the plan lists slices, not steps
+export const PER_SLICE = 2; // fewer steps than this per slice may list slices, not steps: a warning, as one step can be right
 
 // Step names. Precision beats recall: an error must never block a real user step, so only a clear
 // layer name is an error. A fuzzy one is a warning, which the agent reads and fixes if it agrees.
@@ -95,10 +99,13 @@ function stepsOf(table) {
   return table.rows.filter((r) => !blank(r)).map((r) => {
     const c = named(table, r);
     const size = c.size.match(SIZE);
+    const list = (cell) => (cell ?? "").split(/[,;]/).map((s) => s.trim()).filter(Boolean);
     return {
       line: r.line, id: c["#"], name: c.step, slice: c.slice, tryIt: c["try it"],
       size: size ? Number(size[1]) : null, reason: size?.[2] ?? "", lines: c.lines ?? null,
-      after: c.after.split(/[,\s]+/).map((s) => s.replace(/^#/, "")).filter(Boolean),
+      after: c.after.replace(/\bpass\s*\d+/gi, " ").split(/[,\s]+/).map((s) => s.replace(/^#/, "")).filter(Boolean),
+      afterPasses: [...c.after.matchAll(/\bpass\s*(\d+)/gi)].map((m) => Number(m[1])),
+      needs: list(c.needs), makes: list(c.makes),
     };
   });
 }
@@ -248,20 +255,27 @@ export function checkPlan(text, { perSlice = PER_SLICE } = {}) {
   const sizes = steps.map((s) => s.size).filter((n) => n !== null);
   const big = featureSteps.filter((s) => s.size !== null && s.size > THIN);
   if (stepSlices.size && featureSteps.length < perSlice * stepSlices.size) {
-    problem("plan", `${featureSteps.length} steps for ${stepSlices.size} slices. That lists slices, not steps: aim for ${perSlice} or more per slice (${perSlice * stepSlices.size} here). Cut each slice into the smallest things a person can try`);
+    warn("plan", `${featureSteps.length} steps for ${stepSlices.size} slices. That may list slices, not steps: aim for ${perSlice} or more per slice (${perSlice * stepSlices.size} here). Cut each slice into the smallest things a person can try, unless one step really is the whole slice`);
   }
   if (featureSteps.length >= 3 && big.length > Math.floor(featureSteps.length * BIG_SHARE)) {
     problem("plan", `${big.length} of ${featureSteps.length} steps after slice 0 are above size ${THIN}. At most one in three may be: cut the big ones thinner`);
   }
   const pass = buildingPass(text);
-  for (const name of passSlices(text, pass)) {
+  const covered = passSlices(text, pass);
+  for (const name of covered) {
     if (!stepSlices.has(key(name))) problem("plan", `pass ${pass} has no step for the slice "${name}". Every slice the pass covers needs at least one step`);
   }
+  const all = tables(text), helpers = { named, blank, steps, covered };
+  checkGraph(steps, pass, problem, warn);
+  const mustHaves = checkMustHaves(all, helpers, problem, warn);
+  checkJourneys(all, helpers, warn);
+  checkWords(visibleLines(text), steps, warn);
+  checkGate(all, helpers, problem, warn);
   const stats = {
     steps: steps.length, slices: stepSlices.size,
     perSlice: stepSlices.size ? Math.round((featureSteps.length / stepSlices.size) * 10) / 10 : null,
     medianSize: median(sizes), maxSize: sizes.length ? Math.max(...sizes) : null, aboveThin: big.length,
-    longestChain: longestChain(steps), canStartNow: steps.filter((s) => !s.after.length).length,
+    longestChain: longestChain(steps), canStartNow: steps.filter((s) => !s.after.length).length, mustHaves,
   };
   if (stats.longestChain > 1 && stats.longestChain === steps.length && steps.length > 3) {
     warnings.push("plan: every step waits for the one before it, so only one builder can work at a time. Check which steps really depend on each other");
@@ -282,6 +296,8 @@ function main(argv) {
   for (const e of r.errors) console.error(`error: ${e}`);
   for (const w of r.warnings) console.log(`warn:  ${w}`);
   const s = r.stats;
+  const m = s?.mustHaves;
+  if (m) console.log(`must-haves: ${m.covered} of ${m.total} covered${m.deferred.length ? `, scope removed: ${m.deferred.join(", ")} (deferred)` : ""}${m.uncovered.length ? `, uncovered: ${m.uncovered.join(", ")}` : ""}`);
   if (s) console.log(`plan: ${s.steps} steps, ${s.slices} slices (${s.perSlice ?? "-"} per slice), median size ${s.medianSize ?? "-"}, biggest ${s.maxSize ?? "-"}, ${s.canStartNow} can start now, longest chain ${s.longestChain}`);
   console.log(`plan: ${r.errors.length} errors, ${r.warnings.length} warnings`);
   return r.errors.length ? 1 : 0;

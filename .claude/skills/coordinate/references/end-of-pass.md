@@ -13,4 +13,4 @@ Steps 1 to 3 run once per gate. Each leaves a mark: step 1 the `gate` status, st
 
 **Done when** the next pass is marked `building`, or the gate work has run out and the ask is waiting.
 
-After the MVP's last pass, the message is *"MVP complete on the test site; launch is your call."* The loop never launches.
+After the MVP's last pass, the message is *"v1 ready on the test site; launch is your call."* The loop never launches.
