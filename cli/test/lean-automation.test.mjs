@@ -76,6 +76,7 @@ test("AC-2581-1: the lookup catches a missing destination and an eager copy left
   const root = tmp();
   const put = writer(root);
   put("automation/references/full.md", full);
+  put("automation/references/who-reads-it.md", readFileSync(join(REPO, MIRRORS[0], "automation/references/who-reads-it.md"), "utf8"));
   put(ENTRY, entry);
   assert.deepEqual(resolve(root, "Hands-on").problems, []);
   assert.deepEqual(resolve(root, "Full").problems, ["missing destination: references/full-kickoff.md"]);
@@ -84,4 +85,78 @@ test("AC-2581-1: the lookup catches a missing destination and an eager copy left
   assert.deepEqual(resolve(root, "Full").problems, []);
   put(ENTRY, entry.replace("## References", `${kickoff}\n## References`));
   assert.deepEqual(resolve(root, "Hands-on").problems, ["eager copy of the kickoff in the entry file"]);
+});
+
+// #2737 slice 4: the Who reads it map lives in references/who-reads-it.md; the entry file keeps how to pick a level,
+// write it and tell the loop, and routes a switch trace there.
+const MAP = "references/who-reads-it.md";
+const MAP_DETAIL = "| `pr-review` | Whether the verdict says the person must look before merge";
+// The entry file's UTF-8 bytes on aimain before #2737 slice 4 moved the map out.
+const MAP_BYTES_BEFORE = 6750;
+
+/** What a session tracing a switch in `skills` reaches from automation's entry file: the map text and every problem. */
+function trace(skills) {
+  const entry = readFileSync(join(skills, ENTRY), "utf8");
+  const problems = [];
+  if (entry.includes(MAP_DETAIL) || /^## Who reads it$/m.test(entry)) problems.push("eager copy of the map in the entry file");
+  const table = entry.slice(entry.indexOf("## References"));
+  const row = [...table.matchAll(ROW)].find(([, file]) => file === MAP);
+  if (!row) return { text: "", problems: [...problems, `no References row for ${MAP}`] };
+  if (!/which skill reads a switch/.test(row[2]) || !/ping level/.test(row[2]) || !/lane/.test(row[2])) problems.push("row trigger misses the switch trace");
+  if (!entry.slice(0, entry.indexOf("## References")).includes(`Which skill reads a switch? Load \`${MAP}\`.`)) problems.push("no pointer at the switches");
+  const path = join(skills, "automation", MAP);
+  if (!existsSync(path)) return { text: "", problems: [...problems, `missing destination: ${MAP}`] };
+  return { text: readFileSync(path, "utf8"), problems };
+}
+
+test("AC-12181914-1: WHEN someone traces which skill reads a switch THEN the installed skill points to the Who reads it map, ping level and lanes included", () => {
+  const kit = install();
+  for (const root of [kit, REPO]) {
+    for (const mirror of MIRRORS) {
+      const { text, problems } = trace(join(root, mirror));
+      assert.deepEqual(problems, [], `${root} ${mirror}`);
+      assert.match(text, /^# Who reads it$/m);
+      assert.ok(text.includes(MAP_DETAIL), `${mirror}: the map keeps every reader`);
+      for (const skill of ["coordinate", "build", "pr-review", "issues", "afk"]) assert.ok(text.includes(`| \`${skill}\` |`), `${mirror}: ${skill}`);
+      assert.match(text, /\| Ping level \| `notify\.mjs` \(via `ask`\) \|/);
+      assert.match(text, /\| `notify\.mjs` \(via `ask`\) \| The ping level\. \|/);
+      assert.match(text, /\| Merges, tiny, normal and risky lane \| `coordinate` merges/);
+      assert.match(text, /`issues` writes who merges into each issue's lane/);
+    }
+    for (const file of [ENTRY, `automation/${MAP}`]) {
+      assert.equal(readFileSync(join(root, MIRRORS[1], file), "utf8"), readFileSync(join(root, MIRRORS[0], file), "utf8"), `${root} ${file}`);
+    }
+  }
+});
+
+test("AC-12181914-2: WHEN the agent reads the current level THEN the entry file keeps pick, write and tell the loop, and leaves the map out", () => {
+  for (const mirror of MIRRORS) {
+    const entry = readFileSync(join(REPO, mirror, ENTRY), "utf8");
+    assert.match(entry, /1\. \*\*Read the current level\*\* from "Automation level" in `docs\/stack\.md`/);
+    assert.match(entry, /2\. \*\*Show the four-level table,\*\* then ask which one/);
+    assert.match(entry, /4\. \*\*Write it\*\* to the "Automation level" section of `docs\/stack\.md`/);
+    assert.match(entry, /5\. \*\*Tell the loop\.\*\* The coordinator reads `docs\/stack\.md` on every sweep/);
+    assert.match(entry, /\| Ping level \| decisions \| blockers \| decisions \|/);
+    assert.ok(!entry.includes(MAP_DETAIL), `${mirror}: the map's detail lives only in ${MAP}`);
+    assert.ok(!/^## Who reads it$/m.test(entry), `${mirror}: no Who reads it section`);
+    const bytes = Buffer.byteLength(entry, "utf8");
+    assert.ok(bytes < MAP_BYTES_BEFORE, `${mirror}: entry file is ${bytes} B, under ${MAP_BYTES_BEFORE} B`);
+  }
+});
+
+test("AC-12181914-1: the trace catches a broken link, a missing pointer and an eager copy of the map", () => {
+  const entry = readFileSync(join(REPO, MIRRORS[0], ENTRY), "utf8");
+  const map = readFileSync(join(REPO, MIRRORS[0], "automation", MAP), "utf8");
+  const root = tmp();
+  const put = writer(root);
+  put(ENTRY, entry);
+  assert.deepEqual(trace(root).problems, [`missing destination: ${MAP}`]);
+  put(`automation/${MAP}`, map);
+  assert.deepEqual(trace(root).problems, []);
+  put(ENTRY, entry.replace(/^\| `references\/who-reads-it\.md` .*\n/m, ""));
+  assert.deepEqual(trace(root).problems, [`no References row for ${MAP}`]);
+  put(ENTRY, entry.replace(/^Which skill reads a switch\?.*\n/m, ""));
+  assert.deepEqual(trace(root).problems, ["no pointer at the switches"]);
+  put(ENTRY, entry.replace("## References", `${map}\n## References`));
+  assert.deepEqual(trace(root).problems, ["eager copy of the map in the entry file"]);
 });

@@ -38,6 +38,8 @@ Below Full, when the two disagree, the more careful one wins. On Full automation
 
 Ping levels: **decisions** pings blockers at once and batches decisions. **blockers** pings only blockers. **critical** pings only for production down or a live security hole. The `ask` skill has the details.
 
+Which skill reads a switch? Load `references/who-reads-it.md`.
+
 ## Full automation
 
 - **Full picked?** Load `references/full-kickoff.md`: the one-prompt line to say word for word, and the one-prompt kickoff. Never the always-stop list.
@@ -68,14 +70,4 @@ Recommended and Hands-on keep every wait.
 |---|---|
 | `references/full-kickoff.md` | Full is picked (step 2, or `idea` step 0): the one-prompt line and kickoff. Never on Recommended, Hands-on or Custom. |
 | `references/full.md` | On Full, when a skill says to ask, wait, confirm, offer or wait for a yes; or a pull request changes agent rules or check code. |
-
-## Who reads it
-
-| Skill | Uses it for |
-|---|---|
-| `coordinate` | Whether the loop runs, how many issues are in flight, who merges each lane, and whether it opens pull requests. |
-| `build` | Whether to open the pull request or stop at a pushed branch. |
-| `pr-review` | Whether the verdict says the person must look before merge (below Full; on Full it says no, outside the always-stop list). |
-| `issues` | Writing who merges into each issue's lane. |
-| `afk` | Whether the loop keeps going overnight. |
-| `notify.mjs` (via `ask`) | The ping level. |
+| `references/who-reads-it.md` | Tracing which skill reads a switch, the ping level and lane merges included. Not needed to read, pick or write the level. |
