@@ -63,7 +63,7 @@ test("AC-408-2: WHEN gh names no user ID for its own account THEN harvest exits 
 
 test("AC-408-2: the docs say a writer is listed as login:id", () => {
   const read = (p) => readFileSync(join(REPO, p), "utf8");
-  for (const p of [".agents/skills/coordinate/references/insights.md", ".agents/skills/coordinate/SKILL.md"]) {
+  for (const p of [".agents/skills/coordinate/references/insights.md", ".agents/skills/coordinate/references/merge.md"]) {
     assert.ok(read(p).includes('"<login>:<id>"'), `${p} names the login:id form`);
   }
 });

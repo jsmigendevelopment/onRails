@@ -11,6 +11,7 @@ import { main as askMain } from "../../.agents/skills/ask/scripts/procs.mjs";
 import { registryPath } from "../src/procs-store.mjs";
 import { logger, safePath, tmp, unixOnly } from "./helpers.mjs";
 import { MIN, SCRIPT, fakeSys, records, repoFile, run, stamp, startDev } from "./procs-fake.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const REL = ".agents/skills/ask/scripts/procs.mjs";
@@ -219,7 +220,7 @@ test("AC-1785-5: WHEN the guard hook sees `procs.mjs wait` or `procs.mjs quiet` 
 });
 
 test("AC-1785-6: WHEN `coordinate/SKILL.md` 6.1 is read THEN it names `procs.mjs wait` and `procs.mjs quiet` in one line, and the verdict is the gate's exit code", () => {
-  const lines = repoFile(".agents/skills/coordinate/SKILL.md").split("\n");
+  const lines = coordinateText().split("\n");
   const from = lines.findIndex((l) => l.startsWith("   1. **Local checks**"));
   const to = lines.findIndex((l, i) => i > from && /^ {3}2\. \*\*/.test(l));
   assert.ok(from > 0 && to > from, "step 6.1 is there");

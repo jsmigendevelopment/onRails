@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { call, ROOT, runHook } from "./fetch-guard-test-helpers.mjs";
 import { nodeOnly, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { SUBAGENT_TOOLS, verdict } from "../../.agents/skills/coordinate/scripts/spawn-guard.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const GUARD = ".agents/skills/coordinate/scripts/spawn-guard.mjs";
 const guardPath = new URL(GUARD, ROOT).pathname;
@@ -358,7 +359,7 @@ test("AC-1350-7: WHEN the flag is unset or empty and the guard is missing or nod
 });
 
 test("AC-1350-8: coordinate step 4 gives builders ONRAILS_BUILDER=1 and a brief that says start no builder or sub-agent", () => {
-  const text = readFileSync(new URL(".agents/skills/coordinate/SKILL.md", ROOT), "utf8");
+  const text = coordinateText();
   const step = text.split("\n").find((line) => line.startsWith("4. **Start one fresh builder"));
   const block = text.slice(text.indexOf(step), text.indexOf("\n5. ", text.indexOf(step)));
   assert.match(block, /ONRAILS_BUILDER=1/);

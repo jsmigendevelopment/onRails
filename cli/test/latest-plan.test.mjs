@@ -10,6 +10,7 @@ import { openUpdateIssue, openUpdatePr, plan, settings } from "../../scripts/lat
 import { execFileSync, spawnSync } from "./child.mjs";
 import { nodeOnly, put, safeEnv, tmp } from "./helpers.mjs";
 import { SCRIPT, project, registry, run } from "./latest-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const FULL = "- **Level:** full\n";
@@ -133,7 +134,7 @@ test("AC-698-4: WHEN the list of open pull requests can't be read THEN the plan 
   assert.deepEqual([badIssues.status, badIssues.stdout], [2, ""]);
 });
 
-const skill = (name) => readFileSync(join(REPO, `.agents/skills/${name}/SKILL.md`), "utf8");
+const skill = (name) => (name === "coordinate" ? coordinateText() : readFileSync(join(REPO, `.agents/skills/${name}/SKILL.md`), "utf8"));
 
 test("AC-698-1: /back and the loop run the plan with the open pull requests, file one issue, and name the branch", () => {
   for (const name of ["back", "coordinate"]) {

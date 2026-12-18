@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { put } from "./helpers.mjs";
 import { checkout, git, HEAD, patchedFile, rules, zeroCountChange } from "./pr-rules-fakes.mjs";
 import { unbranched } from "./full-branch-scan.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 
@@ -135,14 +136,14 @@ test("#878: a zero-count rename with no patch is risky unless its blob is proved
 });
 
 test("#878: the coordinator documents unread text as a risky lane trigger", () => {
-  const text = read(".agents/skills/coordinate/SKILL.md");
+  const text = coordinateText();
   const rule = text.split("\n").find((line) => line.includes("**The risky lane**"));
   assert.match(rule ?? "", /changed text file with no patch to read/);
   assert.match(rule ?? "", /rename with no patch whose blob identity can't be proved/);
 });
 
 test("AC-847-3: WHEN coordinate reads the lane check THEN its step sends a risky lane to pr-security", () => {
-  const text = read(".agents/skills/coordinate/SKILL.md");
+  const text = coordinateText();
   assert.match(text, /`Lane: risky`/);
   assert.match(text, /`Lane: risky`[^\n]*`pr-security`/, "the step that reads the line names pr-security");
 });

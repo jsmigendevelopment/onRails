@@ -11,6 +11,7 @@ import { spawnSync } from "./child.mjs";
 import { copyGitHubTrust, fake, fakeGh, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { findCommand } from "../src/system.mjs";
 import { dayFolder, fileName, validate } from "../src/insights-record.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const SCRIPTS = ".agents/skills/coordinate/scripts";
@@ -313,7 +314,7 @@ test("AC-1725-11: WHEN the script runs THEN it writes no file and calls no API",
 });
 
 const SKILL_PATH = ".agents/skills/coordinate/SKILL.md";
-const SKILL = readFileSync(join(REPO, SKILL_PATH), "utf8");
+const SKILL = coordinateText(SKILL_PATH);
 const CHECK_MAIN = SKILL.split("\n").find((l) => l.includes("**Check main.**")) ?? "";
 const FIRST = "First run `node .agents/skills/coordinate/scripts/saved-pass.mjs <sha>`. Exit 0: the gate already passed this tree. Make no worktree and run nothing: the line it prints is the result, and it goes where the result is written below. Any other exit: go on.";
 

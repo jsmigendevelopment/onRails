@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { safeEnv, tmp } from "./helpers.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const read = (path) => readFileSync(join(REPO, path), "utf8");
@@ -80,7 +81,7 @@ test("AC-399-1: a global ignore file that lists *.md doesn't hide a missing unio
 });
 
 test("AC-362-2: coordinate step 7 names the attribute and says to check the merged CHANGELOG once", () => {
-  const step7 = read(".agents/skills/coordinate/SKILL.md").split("7. **Merge through one queue,**")[1].split("\n8. ")[0];
+  const step7 = coordinateText().split("7. **Merge through one queue,**")[1].split("\n8. ")[0];
   assert.match(step7, /`CHANGELOG\.md merge=union`/);
   assert.match(step7, /check the merged `CHANGELOG\.md` once/);
   // One side's edit is enough: union keeps a reworded entry's old wording next to the other side's new line.

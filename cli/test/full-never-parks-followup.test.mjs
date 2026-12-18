@@ -3,10 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { unconditionalAsks, read } from "./approval-scan.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const COPIES = [".agents/skills", ".claude/skills", "plugin/cli/kit/files/core/.agents/skills"];
 const lineWith = (text, needle) => text.split("\n").find((l) => l.includes(needle)) ?? "";
-const stuck = (root) => lineWith(read(`${root}/coordinate/SKILL.md`), "**Stuck isn't stopped.**");
+const stuck = (root) => lineWith(coordinateText(`${root}/coordinate`), "**Stuck isn't stopped.**");
 
 test("AC-210-1: WHEN the scan reads ask, the cheat sheet and coordinate THEN the three lines aren't flagged and each has a below-Full or On Full condition", () => {
   for (const root of COPIES) {
@@ -33,7 +34,7 @@ test("AC-210-2: WHEN coordinate step 5 is read THEN its On Full line points to t
 
 test("#210 comments: a parked claim isn't stale, the migration fix is a fix round, diagnose stays on its tier, afk matches step 7", () => {
   for (const root of COPIES) {
-    const c = read(`${root}/coordinate/SKILL.md`);
+    const c = coordinateText(`${root}/coordinate`);
     assert.match(c, /A claim labelled `needs-human` is parked, not stale/, root);
     assert.match(c, /forward fix instead of a revert, as a fix round with a fresh builder: .* If the forward fix fails too, follow the no-merge-to-blame path below\./, root);
     assert.match(c, /Run another fresh `diagnose` round on the same tier as the last one/, root);

@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fake, safeEnv, tmp } from "./helpers.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const DUE = join(REPO, ".agents/skills/retro/scripts/retro-due.mjs");
@@ -216,7 +217,7 @@ test("#930 threat 5: WHEN the sweep's lists are missing, not JSON or hold a dama
 });
 
 test("AC-930-4 and AC-930-5: WHEN the skills are read THEN the sweep, /back and retro's Callers use retro-due.mjs", () => {
-  const coordinate = read(".agents/skills/coordinate/SKILL.md");
+  const coordinate = coordinateText();
   const sweepStep = coordinate.slice(coordinate.indexOf("10. **End of sweep:**"), coordinate.indexOf("## End of a pass"));
   assert.match(sweepStep, /retro-due\.mjs sweep --prs <cache>\/<project>-prs\.json --ledger <cache>\/<project>-ledger\.json/);
   assert.match(sweepStep, /background sub-agent/);

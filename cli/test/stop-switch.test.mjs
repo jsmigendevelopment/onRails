@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { fakeGh, put, safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const SKILLS = fileURLToPath(new URL("../../.agents/skills/", import.meta.url));
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
@@ -155,7 +156,7 @@ test("AC-1345-7: Loop on and no marker leaves the gate usage check as before", u
 
 test("AC-1345-8: ask names set, coordinate names clear, and exit 3 is described in steps 2 and 6.1", () => {
   const ask = read(".agents/skills/ask/SKILL.md");
-  const coordinate = read(".agents/skills/coordinate/SKILL.md");
+  const coordinate = coordinateText();
   const stopRow = ask.split("\n").find((line) => line.startsWith('| "stop"'));
   assert.match(stopRow, /stop-switch\.mjs set/);
   const restart = coordinate.split("\n").find((line) => line.includes("**After a restart**"));

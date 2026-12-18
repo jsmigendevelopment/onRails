@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const WAITS = join(REPO, ".agents/skills/coordinate/scripts/waits.mjs");
@@ -128,7 +129,7 @@ test("AC-1434-6: WHEN a lane holds a claim and is silent for 31 min THEN one idl
 const read = (p) => readFileSync(join(REPO, p), "utf8");
 
 test("AC-1434-7: WHEN the loop's brief is read THEN it has the keep-alive step and the wait records", () => {
-  const where = read(".agents/skills/coordinate/SKILL.md").split(/^## /m).find((s) => s.startsWith("Where this runs"));
+  const where = coordinateText().split(/^## /m).find((s) => s.startsWith("Where this runs"));
   const step2 = where.split(/^(?=\d\. )/m).find((s) => s.startsWith("2. "));
   const alive = step2.split("\n").find((l) => l.includes("self-paced loop")) ?? "";
   assert.match(alive, /for example `\/loop` in Claude Code/);
@@ -136,7 +137,7 @@ test("AC-1434-7: WHEN the loop's brief is read THEN it has the keep-alive step a
   const waits = step2.split("\n").find((l) => l.includes("`Waiting ·")) ?? "";
   assert.match(waits, /before you end your turn/);
   assert.match(waits, /`Done waiting ·/);
-  const step10 = read(".agents/skills/coordinate/SKILL.md").split("10. **End of sweep:**")[1].split("## End of a pass")[0];
+  const step10 = coordinateText().split("10. **End of sweep:**")[1].split("## End of a pass")[0];
   assert.match(step10, /\[lanes\] coordination_issue[^\n]*waits\.mjs --github [^\n]*--issue <n>/);
   assert.match(read(".agents/skills/idea/templates/profile.toml"), /^\[lanes\]\r?\n# coordination_issue = /m);
 });

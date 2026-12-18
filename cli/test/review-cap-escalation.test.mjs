@@ -11,6 +11,7 @@ import { accountsList } from "../src/accounts.mjs";
 import { profileInit, profilePath } from "../src/profile.mjs";
 import { spawnSync } from "./child.mjs";
 import { fakeAsk, logger, put, safeEnv, tmp } from "./helpers.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const repo = (p) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
 const read = (p) => readFileSync(repo(p), "utf8");
@@ -29,7 +30,7 @@ const afkOnFull = (text) => {
 
 test("AC-406-1: WHEN coordinate's review cap is read THEN the extra round runs only with an escalation step left under routing, else the issue is split", () => {
   for (const dir of COPIES) {
-    const onFull = capOnFull(read(`${dir}/coordinate/SKILL.md`));
+    const onFull = capOnFull(coordinateText(`${dir}/coordinate`));
     assert.ok(onFull, `${dir}: the On Full bullet`);
     assert.match(onFull, /if the builder has an escalation step left under `routing`'s "Escalation"[^.]*, run one more round with a fresh builder that takes that step\./, dir);
     assert.match(onFull, /With no step left, skip this round and go straight to the split\./, dir);
@@ -40,7 +41,7 @@ test("AC-406-1: WHEN coordinate's review cap is read THEN the extra round runs o
 });
 
 test("AC-406-1: WHEN an issue can't be cut smaller THEN its one new issue is built on the last round's tier and effort, never a tier up", () => {
-  const onFull = capOnFull(read(".agents/skills/coordinate/SKILL.md"));
+  const onFull = capOnFull(coordinateText());
   assert.match(onFull, /Can't be cut smaller\? Then `issues` files one new issue with every open finding as its checklist, and a fresh builder builds it on the same tier and effort as the last round, instead of a split at the same size\./);
 });
 

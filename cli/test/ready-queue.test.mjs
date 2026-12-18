@@ -5,9 +5,10 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 test("AC-2362-1: the PM checks the ready queue before selecting work or moving to a pass gate", () => {
-  const skill = readFileSync(new URL("../../.agents/skills/coordinate/SKILL.md", import.meta.url), "utf8");
+  const skill = coordinateText();
   const start = skill.indexOf("2. **Pick work.**");
   const pick = skill.slice(start, skill.indexOf("Then, for every pick:", start));
   assert.match(pick, /ready-queue\.mjs[\s\S]*Read the pass status/);
@@ -94,7 +95,7 @@ function localQueue(cwd, previous = "never", now = lastTrigger) {
 }
 
 test("AC-2362-3: the PM asks the CTO for ready MVP work and records the trigger in the status post", () => {
-  const skill = readFileSync(new URL("../../.agents/skills/coordinate/SKILL.md", import.meta.url), "utf8");
+  const skill = coordinateText();
   const handoff = skill.split("\n").find((line) => line.includes("On `request-planning`"));
   const status = skill.split("\n").find((line) => line.includes("In the PM status post"));
   assert.match(handoff, /CTO planning seat.*deferred work the MVP needs.*small new issues labelled `status:ready`/);

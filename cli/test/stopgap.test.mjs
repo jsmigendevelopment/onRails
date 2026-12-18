@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
 import { git } from "./pr-rules-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const SCRIPT = join(REPO, ".agents/skills/coordinate/scripts/stopgap.mjs");
@@ -292,7 +293,7 @@ test("only the exact header row is skipped: a row whose id is `id` is listed and
 });
 
 test("AC-1781-4: coordinate/SKILL.md's sweep names stopgap.mjs check and says a gate without a row is ignored", () => {
-  const text = readFileSync(join(REPO, ".agents/skills/coordinate/SKILL.md"), "utf8");
+  const text = coordinateText();
   const sweep = text.split("\n").filter((line) => line.includes("**stopgaps:**"));
   assert.equal(sweep.length, 1, "one stopgaps bullet in the sweep step");
   assert.match(sweep[0], /stopgap\.mjs check/);

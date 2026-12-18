@@ -12,6 +12,7 @@ import { safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { manifestConflict } from "../../.agents/skills/coordinate/scripts/insights-carry.mjs";
 import { BASE, MANIFEST, MERGED, OURS, THEIRS, checkIn, h, manifestBranch, mergeTexts, mm, ruleMerge, text } from "./manifest-merge-fakes.mjs";
 import { git, put } from "./insights-land-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const REAL = fileURLToPath(new URL("../../plugin/cli/kit/manifest.json", import.meta.url));
 const COORDINATE = fileURLToPath(new URL("../../.agents/skills/coordinate/SKILL.md", import.meta.url));
@@ -184,7 +185,7 @@ test("#1741: a usage or git error exits 2", unixOnly, () => {
 });
 
 test("AC-1741-6: WHEN coordinate step 7 is read THEN it holds change 4", () => {
-  const step = readFileSync(COORDINATE, "utf8").split("\n").find((l) => l.includes("**Base behind main?**"));
+  const step = coordinateText(COORDINATE).split("\n").find((l) => l.includes("**Base behind main?**"));
   assert.ok(step, "step 7's catch-up bullet");
   assert.match(step, /A merge that conflicts only in `plugin\/cli\/kit\/manifest\.json`\? Write that file from `manifest-merge\.mjs`/);
   assert.match(step, /from your checkout of main, on the three versions `git show :1:`, `:2:` and `:3:` give\), add it, and commit the merge\. Then `carry` as usual\. Any other conflict goes back to the branch's lane, as today\./);

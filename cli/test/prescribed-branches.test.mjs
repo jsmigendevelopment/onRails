@@ -11,7 +11,7 @@ import { tmp } from "./helpers.mjs";
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SKILLS = join(ROOT, ".agents/skills");
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
-const UPDATE_SKILLS = [".agents/skills/update/SKILL.md", ".agents/skills/coordinate/SKILL.md", ".agents/skills/back/SKILL.md"];
+const UPDATE_SKILLS = [".agents/skills/update/SKILL.md", ".agents/skills/coordinate/references/sweep-start.md", ".agents/skills/back/SKILL.md"];
 
 // own-branch.mjs doesn't export its rule, so the test reads that exact pattern from the file: a change there shows here.
 const OWN_BRANCH_DECL = "const BRANCH = /";

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { tmp, unixOnly, copyGitHubTrust } from "./helpers.mjs";
 import { validate } from "../src/insights-record.mjs";
 import { JOB, REPO, REVIEW, SCRIPTS, SHA, git, json, pathOf, put, record, run } from "./insights-land-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const OLDER = "b".repeat(40);
 const CHECK = record("check", {
@@ -119,7 +120,7 @@ test("has-records: a usage error exits 2 and names the usage", unixOnly, () => {
 
 /** coordinate's merge step: from "7. **Merge" up to step 8. */
 function mergeStep() {
-  const text = readFileSync(join(REPO, ".agents/skills/coordinate/SKILL.md"), "utf8");
+  const text = coordinateText();
   const start = text.indexOf("7. **Merge through one queue");
   assert.ok(start > 0, "coordinate has its merge step");
   return text.slice(start, text.indexOf("\n8. **", start));
@@ -147,7 +148,7 @@ test("AC-333-4: WHEN the merge step merged main into the branch THEN carry runs 
 
 test("AC-333-4: WHEN carry exits 0 THEN the old head's qa and security verdicts stand for the merge commit too, and step 6 says so", () => {
   assert.match(mergeStep(), /`carry` exits 0[^\n]*`qa` and security verdicts stand for the merge commit/);
-  const text = readFileSync(join(REPO, ".agents/skills/coordinate/SKILL.md"), "utf8");
+  const text = coordinateText();
   assert.match(text, /A verdict stands until the commit changes\. Never re-run a reviewer to get a different answer\. A clean merge of main that step 7's `carry` proves doesn't count as a change: the old head's verdicts stand for the merge commit\./);
 });
 

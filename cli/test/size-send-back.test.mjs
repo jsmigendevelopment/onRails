@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, unixOnly } from "./helpers.mjs";
 import { SCRIPTS, checkout, git } from "./pr-rules-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const COORDINATE = ".agents/skills/coordinate/SKILL.md";
@@ -17,7 +18,7 @@ const BUILD = ".agents/skills/build/SKILL.md";
 
 /** coordinate's step 6, up to step 7. */
 const stepSix = () => {
-  const text = read(COORDINATE);
+  const text = coordinateText(COORDINATE);
   const start = text.indexOf("6. **Check each pull request, in order.");
   assert.ok(start > 0, "found step 6");
   return text.slice(start, text.indexOf("\n7. **Merge through one queue,**", start));
@@ -53,7 +54,7 @@ test("AC-378-1: WHEN it goes back THEN a fresh builder gets the split brief: sta
 test("AC-378-2: WHEN it's under the limit THEN the loop goes straight on to the checks and review, as today", () => {
   assert.match(sizeFirst(), /Exit 0: go on to 6\.1\.2, as before\./);
   // The size rule in 6.1.3 stays: pr-rules.mjs still fails a head that grew after the size check.
-  assert.match(stepSix(), /\*\*The size rule\*\* is `pr-size\.mjs`'s, which `pr-rules\.mjs` shares \(#377\)/);
+  assert.match(stepSix(), /\*\*The size rule\*\* is `pr-size\.mjs`'s, which `pr-rules\.mjs` shares: 1,000 changed lines/);
 });
 
 test("#378: build checks its own size with pr-size.mjs before it opens the pull request, and splits first when over", () => {

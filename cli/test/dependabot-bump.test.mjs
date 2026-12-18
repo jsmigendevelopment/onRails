@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { unixOnly } from "./helpers.mjs";
 import { BASE, BOT, BUMP, BUMPED, HEAD, LOCK, LOCK_BUMPED, MANIFEST, MERGE_BASE, ONLY, REPO, at, bump, changed, commit, npmLock, pullOf, read, refused } from "./dependabot-helpers.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 test("AC-226-1: WHEN a Dependabot pull request only bumps versions in package.json and the lockfile THEN own-branch.mjs exits 0 for it", unixOnly, () => {
   const r = bump();
@@ -169,7 +170,7 @@ test("AC-226-3: WHEN dependencies is read THEN it says how a Dependabot bump rea
   assert.match(part, /`no-issue`/);
   assert.match(part, /changes any other file, or comes from a fork/);
   assert.doesNotMatch(part, /labels them `needs-human` today|#226 plans them/);
-  const exit0 = read(".agents/skills/coordinate/SKILL.md").split("\n").find((l) => l.trim().startsWith("- Exit 0")) ?? "";
+  const exit0 = coordinateText().split("\n").find((l) => l.trim().startsWith("- Exit 0")) ?? "";
   assert.match(exit0, /`dependabot\[bot\]`/);
   assert.match(exit0, /`no-issue`/);
 });

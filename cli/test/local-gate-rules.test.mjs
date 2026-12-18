@@ -8,10 +8,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { fakeGh, nodeOnly, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { HEAD, patched, rules } from "./pr-rules-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const script = (name) => fileURLToPath(new URL(`../../.agents/skills/coordinate/scripts/${name}`, import.meta.url));
-const coordinate = () => read(".agents/skills/coordinate/SKILL.md");
+const coordinate = () => coordinateText();
 /** Step 6.1 of coordinate, the local checks, up to the code review. */
 const localChecks = () => coordinate().slice(coordinate().indexOf("1. **Local checks**"), coordinate().indexOf("2. **Code review.**"));
 /** One numbered sub-step of 6.1, up to the next one. */

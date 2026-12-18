@@ -9,6 +9,7 @@ import { safeEnv, unixOnly } from "./helpers.mjs";
 import { toLine, validate } from "../src/insights-record.mjs";
 import { exceptionReason } from "../../.agents/skills/coordinate/scripts/pr-size.mjs";
 import { JOB, ME, ME_ID, OLD, REPO, REVIEW, SHA, SIZE_LINE, branch, git, json, pathOf, pullOf, put, record, records, run, setup, twoNew } from "./insights-land-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 // Made-up numeric user IDs (#408): harvest trusts an account by ID, never by login alone.
 const IDS = { [ME]: ME_ID, "review-bot": 2002, "qa-bot": 2003 };
@@ -240,7 +241,7 @@ test("#332: land reuses the records pull request it already has open: it adds on
 });
 
 test("AC-332-5: WHEN coordinate/SKILL.md is read THEN step 9 names harvest and the sweep's end names land and --verify", () => {
-  const text = readFileSync(join(REPO, ".agents/skills/coordinate/SKILL.md"), "utf8");
+  const text = coordinateText();
   const step9 = text.slice(text.indexOf("9. **Record it.**"), text.indexOf("10. **End of sweep:**"));
   const step10 = text.slice(text.indexOf("10. **End of sweep:**"), text.indexOf("## End of a pass"));
   assert.match(step9, /`node \.agents\/skills\/coordinate\/scripts\/insights\.mjs harvest --pr <n> --repo <owner>\/<repo>`/);

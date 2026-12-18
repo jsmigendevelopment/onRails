@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const LEDGER = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/ledger.mjs", import.meta.url));
 const now = "2026-12-15T10:00:00.000Z";
@@ -157,7 +158,7 @@ test("AC-2110-2: an incomplete write refuses dispatch without corrupting the las
 
 test("AC-2110-2: skills gate acknowledgement, claims and launches and recover pending work after a restart", () => {
   const skill = (name) => readFileSync(new URL(`../../.agents/skills/${name}/SKILL.md`, import.meta.url), "utf8");
-  const ask = skill("ask"), coordinate = skill("coordinate");
+  const ask = skill("ask"), coordinate = coordinateText();
   assert.match(ask, /Before acknowledging an owner message.*ledger\.mjs register --project/);
   assert.match(ask, /Only exit 0 with one ID per ask allows acknowledgement/);
   assert.match(coordinate, /before posting the claim, persist the pending builder attempt/);

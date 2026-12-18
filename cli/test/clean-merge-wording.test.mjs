@@ -4,13 +4,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const root = new URL("../../", import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), "utf8");
 const lineWith = (text, start) => text.split("\n").find((line) => line.includes(start)) ?? "";
 
 test("AC-633-2: WHEN the coordinate merge line is read THEN checks are never carried, a clean merge of main carries the review and any other new commit needs a new review", () => {
-  const coordinate = read(".agents/skills/coordinate/SKILL.md");
+  const coordinate = coordinateText();
   const line = lineWith(coordinate, "Merge only on a `Checks: pass @ <sha>` comment for the exact head.");
   assert.doesNotMatch(coordinate, /A new commit needs a new run\./, "the blanket line is gone");
   assert.match(line, /Checks are never carried: every new head, a clean merge of main included, needs a new run/);

@@ -11,6 +11,7 @@ import { spawnSync } from "./child.mjs";
 import { fakeGh, nodeOnly, safeEnv, tmp, unixOnly, copyGitHubTrust } from "./helpers.mjs";
 import { TEXT_CAP, validate } from "../src/insights-record.mjs";
 import { findCommand } from "../src/system.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const SCRIPTS = ".agents/skills/coordinate/scripts";
@@ -251,7 +252,7 @@ test("AC-331-4: WHEN a command failed once and passed on a rerun THEN the record
 });
 
 test("AC-331-5: WHEN coordinate/SKILL.md step 6.1 is read THEN it says to time each command, write the record file and pass --record", () => {
-  const text = readFileSync(join(REPO, ".agents/skills/coordinate/SKILL.md"), "utf8");
+  const text = coordinateText();
   const step = text.slice(text.indexOf("1. **Local checks**"), text.indexOf("2. **Code review.**"));
   assert.match(step, /\*\*Time each command\*\*/);
   assert.match(step, /`rerun: true`/);

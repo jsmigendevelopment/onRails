@@ -7,6 +7,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { addPack } from "../src/add.mjs";
 import { logger, read, tmp } from "./helpers.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const kit = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const section = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
@@ -36,7 +37,7 @@ test("AC-171-1: ask's \"Try before you block\" lists the resource ladder and nev
 });
 
 test("AC-171-2: coordinate lowers the number in flight and the check concurrency, never stops the loop, and sends at most one FYI", () => {
-  const coordinate = kit(".agents/skills/coordinate/SKILL.md");
+  const coordinate = coordinateText();
   const bullet = coordinate.match(/^ {3}- \*\*Short on memory, disk or CPU\*\*.*$/m)?.[0] ?? "";
   assert.match(bullet, /climb the resource ladder in `ask`'s "Try before you block" yourself, on every level\./);
   assert.match(bullet, /Lower the number in flight to 1 until the shortfall clears/);

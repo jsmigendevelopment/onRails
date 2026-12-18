@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 /** A skill's opening: the text after its front matter, up to its first `## ` heading. */
@@ -37,7 +38,7 @@ test("AC-454-2: WHEN a sub-agent is briefed to run one of those skills THEN its 
 test("AC-454-3: WHEN a pause or stop is proved THEN the loop's own list is shown when it reports back, never waited on", () => {
   const ask = read(".agents/skills/ask/SKILL.md");
   assert.match(ask, /`timer\.mjs status` if you or the loop armed a timer, and the loop's own list when it reports back; don't wait for it\./);
-  const coordinate = read(".agents/skills/coordinate/SKILL.md");
+  const coordinate = coordinateText();
   assert.match(coordinate, /\(`procs\.mjs list --mine`, `timer\.mjs status`, and the loop's own list when it reports back; don't wait for it\)\./);
 });
 
