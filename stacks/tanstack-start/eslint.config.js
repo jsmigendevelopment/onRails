@@ -228,6 +228,11 @@ export default tseslint.config(
     rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax, ...rawColour, ...routing] },
   },
   {
+    // Bindings are read per request, never while the module loads (stack skill, Gotcha 2).
+    files: ['src/**/*.{ts,tsx}'],
+    rules: { 'local/worker-env-in-handler': 'error' },
+  },
+  {
     files: ['src/modules/*/ui/views/**/*.{ts,tsx}'],
     rules: { 'local/view-reads': 'error' },
   },
