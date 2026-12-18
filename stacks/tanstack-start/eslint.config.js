@@ -288,6 +288,8 @@ export default tseslint.config(
       'local/ssr-needs-reason': 'error',
       // Loaders start reads with query() and infiniteQuery() (the stack skill's Gotcha 11).
       'local/retired-query-loads': 'error',
+      // A dynamic page parses its params with params.parse (the stack skill's Typed params rule).
+      'local/params-need-parse': 'error',
     },
   },
   {
