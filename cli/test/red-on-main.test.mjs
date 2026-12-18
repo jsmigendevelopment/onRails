@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { safeEnv, tmp } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/pr-review/scripts/red-on-main.mjs", import.meta.url));
-const SKILL = fileURLToPath(new URL("../../.agents/skills/pr-review/SKILL.md", import.meta.url));
+// The tests-fail-on-main bullet loads from pr-review's acceptance evidence reference (#2687).
+const EVIDENCE = fileURLToPath(new URL("../../.agents/skills/pr-review/references/acceptance-evidence.md", import.meta.url));
 const NODE_TEST = `import { test } from "node:test";\nimport assert from "node:assert/strict";\n`;
 const sh = (dir, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: dir, encoding: "utf8", env: safeEnv({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }) });
 
@@ -174,7 +175,7 @@ test("AC-750-5: WHEN less than 3 GB is free where it would write THEN it exits 2
 });
 
 test("AC-750-6: WHEN the pr-review skill is read THEN its tests-fail-on-main bullet names the script and says to paste its table", () => {
-  const bullet = readFileSync(SKILL, "utf8").split("\n").find((line) => line.includes("**Tests fail on main?**"));
+  const bullet = readFileSync(EVIDENCE, "utf8").split("\n").find((line) => line.includes("**Tests fail on main?**"));
   assert.ok(bullet, "the bullet is there");
   assert.ok(bullet.includes("node .agents/skills/pr-review/scripts/red-on-main.mjs --head <full head sha>"));
   assert.ok(bullet.includes("paste its table into the verdict"));

@@ -1,6 +1,6 @@
 ---
 name: idea
-description: Use when the person has an idea for a new app, product or tool ("I have an idea for an app", "new project", "let's build X", "start a new app").
+description: Use when the person has an idea for a new app, product or tool ("I have an idea for an app", "new project", "let's build X", "start a new app"), or asks to be grilled ("grill me", "auto grill").
 ---
 
 <!-- Made by scripts/sync-skills.mjs from .agents/skills/idea/SKILL.md and scripts/plugin-handoff.md. Edit those, then run it. -->
