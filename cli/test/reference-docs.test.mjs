@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { spawnSync } from "./child.mjs";
@@ -44,6 +44,26 @@ test("AC-1 / AC-1793-4: each distribution installs and upgrades the indexed docs
       assert.ok(existsSync(join(dir, ".agents/docs/writing-for-people/templates/post-outline.md")));
       assert.ok(existsSync(join(dir, ".agents/docs/figures/references/spec.md")));
     }
+  }
+});
+
+test("AC-2542-1: WHEN both installed skill inventories and the docs index are read THEN report-abuse resolves only as an indexed guide in each installation", () => {
+  for (const cli of [npmCli, pluginCli]) {
+    const dir = tmp();
+    const init = run(dir, cli, ["init", "--no-start"]);
+    assert.equal(init.status, 0, init.stderr);
+    for (const root of [".agents", ".claude"]) {
+      const inventory = readdirSync(join(dir, root, "skills"));
+      assert.ok(inventory.length > 0, `${root}/skills is empty`);
+      assert.equal(inventory.includes("report-abuse"), false, `${root}/skills still advertises report-abuse`);
+    }
+    const rows = readFileSync(join(dir, ".agents/docs/README.md"), "utf8").split("\n").filter((line) => line.includes("[report-abuse]("));
+    assert.equal(rows.length, 1, "the docs index lists report-abuse once");
+    const link = rows[0].match(/\[report-abuse\]\(([^)]+)\)/)[1];
+    assert.equal(link, "report-abuse/README.md");
+    const guide = readFileSync(join(dir, ".agents/docs", link), "utf8");
+    assert.match(guide, /^# Report abuse$/m);
+    assert.ok(existsSync(join(dir, ".agents/docs/report-abuse", guide.match(/^\| `(references\/forms\.md)` \|/m)[1])));
   }
 });
 
