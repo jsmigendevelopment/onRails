@@ -1,0 +1,5 @@
+{"type":"user","message":{"role":"user","content":"build issue 12 in secret-app"}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/home/sekret-user/secret-app/.agents/skills/build/SKILL.md"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":".agents/skills/build/references/tests.md"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"cat .agents/skills/build/SKILL.md"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":".agents/skills/build/references/slices.md"}}]}}
