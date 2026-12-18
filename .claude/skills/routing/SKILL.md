@@ -109,7 +109,7 @@ For other jobs, accounts are a fixed split by job or project. For PMs, use only 
 
 ## Rules
 
-- **One brief, one job.** Each sub-agent brief carries one question or one deliverable. Split a brief with two or more before you route it. This covers research, writing, figures, review, design and build.
+- **One brief, one job.** Split every agent job into small, single-purpose tasks before it runs. Each sub-agent brief carries one question or one deliverable. Split a brief with two or more before you route it. This covers research, writing, figures, review, design and build.
 - **Below Full, ask before using the strongest tier, once per session.** Before you route a job to it, follow `ask`'s [Strongest tier](../ask/references/agent-rules.md#strongest-tier): the profile exception, the recorded yes that covers later jobs, and Full.
 - **Never stop or restart a strongest-tier run without the person's yes.** It throws away work already paid for. Before any restart, check for reusable output and say what it costs (`ask`, "A running job"). Everyday-tier runs may be restarted.
 - **Start on the role's default.** Escalate one step only after a verified failure ("Escalation" above).
