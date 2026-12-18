@@ -60,14 +60,19 @@ const isResult = (line) => {
 // After the last reply the run is done: a background sub-agent still working gets this long, then it's stopped.
 const END_GRACE_MS = 10_000;
 
-/** Spawns claude in cwd with the prompt on stdin. Kills it at the timeout. Never rejects. With `followUps`, the prompt
- * and each follow-up go as stream-json messages: each follow-up as soon as a turn's result arrives, marked in stdout
- * with an `onrails_follow_up` event (#390), and the run ends after the last one's result. */
-export function runClaude({ bin = "claude", args, cwd, env, prompt, timeoutSec, followUps = [] }) {
+/** Spawns claude in cwd with the prompt on stdin. Stops it at `deadlineMs` on the `performance.now()` clock,
+ * or after `timeoutSec` for a standalone session. Never rejects. With `followUps`, each message goes in as
+ * stream-json after the preceding turn's result, with an `onrails_follow_up` event in stdout (#390). */
+export function runClaude({ bin = "claude", args, cwd, env, prompt, timeoutSec,
+  deadlineMs = performance.now() + timeoutSec * 1000, followUps = [] }) {
   return new Promise((resolve) => {
-    const started = Date.now();
+    const started = performance.now();
     let stdout = "";
     let stderr = "";
+    if (started >= deadlineMs) {
+      resolve({ status: "timeout", stdout, stderr, durationMs: 0 });
+      return;
+    }
     let timedOut = false;
     let ended = false;
     let partial = "";
@@ -83,7 +88,7 @@ export function runClaude({ bin = "claude", args, cwd, env, prompt, timeoutSec, 
       timedOut = true;
       child.kill("SIGTERM");
       setTimeout(() => child.kill("SIGKILL"), 5000).unref();
-    }, timeoutSec * 1000);
+    }, Math.max(0, deadlineMs - performance.now()));
     // Each complete line, in order. After a turn's result the next follow-up goes in, or the run ends.
     const onLine = (line) => {
       stdout += line + "\n";
@@ -110,14 +115,15 @@ export function runClaude({ bin = "claude", args, cwd, env, prompt, timeoutSec, 
     else child.stdin.end(prompt);
     child.on("error", (error) => {
       clearTimeout(timer);
-      resolve({ status: "error", error: error.message, stdout, stderr, durationMs: Date.now() - started });
+      resolve({ status: "error", error: error.message, stdout, stderr, durationMs: Math.round(performance.now() - started) });
     });
     child.on("close", (code) => {
       clearTimeout(timer);
       stdout += partial;
       // Stopped by the runner after the last reply: the run itself finished.
-      const status = timedOut ? "timeout" : code === 0 || ended ? "ok" : "error";
-      resolve({ status, exitCode: code, stdout, stderr: stderr.slice(-2000), durationMs: Date.now() - started });
+      const finished = performance.now();
+      const status = timedOut || finished >= deadlineMs ? "timeout" : code === 0 || ended ? "ok" : "error";
+      resolve({ status, exitCode: code, stdout, stderr: stderr.slice(-2000), durationMs: Math.round(finished - started) });
     });
   });
 }

@@ -6,6 +6,8 @@ Section numbers match `app-conventions.md`, so "rule 13" means the same thing in
 
 The Go pack picked the tools (decisions 340-1 and 342-1): huma on `net/http`'s ServeMux, Postgres on Neon through pgx, goose for migrations, sqlc for queries, Clerk's Go SDK for sign-in, Cloud Run as the host. This page names no version. The pack pins them.
 
+A smaller starter exists now: the [`go-service` pack](https://github.com/jsmigendevelopment/onRails/tree/main/stacks/go-service) (`npx onrails add go-service`, #2089). It is a service and CLI in one binary on `net/http`'s ServeMux, with SQLite through a pure-Go driver, one example module (`internal/notes/`: route, controller, service, repository), this page's error envelope and logger, and `make check`. Its lint keeps `database/sql` and the driver in `internal/*/repository`. huma, Postgres and sqlc stay the picks for the full Go API pack.
+
 Shared code lives under `internal/platform/<name>/` (`apperror`, `money`, `clock`, `logger`, `events`, `authz`, `config`). The system clock is `internal/platform/clock`: the one place that calls `time.Now()`, and it returns UTC. Each feature is a module under `internal/modules/<module>/`, with its handler, service and repository layers in its own `internal/` folder. Go's compiler refuses an import across that wall. The architecture file sets the final names.
 
 ## 5. One error system from day one
