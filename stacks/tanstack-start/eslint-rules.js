@@ -152,6 +152,35 @@ const queryClientPerRequest = {
   },
 }
 
+const RETIRED_LOADS = new Set(['ensureQueryData', 'prefetchQuery'])
+
+/**
+ * The stack skill's Gotcha 11: TanStack Query 5.108 deprecates `ensureQueryData` and
+ * `prefetchQuery`. A loader starts its read with `queryClient.query()` or `queryClient.infiniteQuery()`.
+ */
+const retiredQueryLoads = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Refuse the deprecated ensureQueryData and prefetchQuery on the query client' },
+    schema: [],
+    messages: {
+      retired:
+        '`queryClient.{{ name }}()` is deprecated in TanStack Query 5.108. Use `queryClient.query()` or `queryClient.infiniteQuery()` (stack skill, gotcha 11).',
+    },
+  },
+  create(context) {
+    const isClient = (node) =>
+      (node.type === 'Identifier' && node.name === 'queryClient') ||
+      (node.type === 'MemberExpression' && !node.computed && node.property.name === 'queryClient')
+    return {
+      'CallExpression > MemberExpression.callee[computed=false]'(node) {
+        if (RETIRED_LOADS.has(node.property.name) && isClient(node.object))
+          context.report({ node: node.property, messageId: 'retired', data: { name: node.property.name } })
+      },
+    }
+  },
+}
+
 const RETRY_ON_MOUNT =
   'NewExpression[callee.name="QueryClient"] Property[key.name="defaultOptions"] > ObjectExpression > Property[key.name="queries"] > ObjectExpression > Property[key.name="retryOnMount"]'
 
@@ -274,6 +303,7 @@ export default {
     'ssr-needs-reason': ssrNeedsReason,
     'd1-bind-no-undefined': d1BindNoUndefined,
     'query-client-per-request': queryClientPerRequest,
+    'retired-query-loads': retiredQueryLoads,
     'router-pending-defaults': routerPendingDefaults,
     'no-retry-on-mount': noRetryOnMount,
   },
