@@ -6,11 +6,13 @@
 //   node showboat.mjs --plan <plan.json> --out <dir> [--cwd <repo>]
 //   exit 0: every step passed · exit 1: a step failed (the transcript names it) · exit 2: bad input
 // Plan: {"run": "<id>", "title": "...", "secrets": ["ENV_NAME"], "steps": [{"note": "..."},
-//   {"exec": "<bash>", "expect": "<text the output must hold>", "timeout": <seconds>}, {"image": "<png>", "alt": "..."}]}
+//   {"exec": ["<program>", "<arg>"], "expect": "<text the output must hold>", "timeout": <seconds>},
+//   {"image": "<png>", "alt": "..."}]}
+// An exec step is an argument list, run with no shell; the transcript shows it quoted, as evidence.mjs prints a check.
 // The package (<out>/<run>/) holds transcript.md, result.json and each image renamed `<run>-step<n>.<ext>`.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
@@ -27,6 +29,14 @@ const HOME_PATHS = [/\/home\/[^/\s"'`]+/g, /\/Users\/[^/\s"'`]+/g, /[A-Za-z]:\\U
 
 class PlanError extends Error {}
 
+/** The kind of one plan step, or null when it has none or more than one. */
+function stepKind(step) {
+  const text = (key) => typeof step?.[key] === "string" && step[key].trim() !== "";
+  const argv = Array.isArray(step?.exec) && step.exec.length > 0 && step.exec[0] !== "" && step.exec.every((a) => typeof a === "string");
+  const kinds = [text("note") && "note", argv && "exec", text("image") && "image"].filter(Boolean);
+  return kinds.length === 1 ? kinds[0] : null;
+}
+
 /** Reads and checks a plan, or throws PlanError: a malformed plan must never record a pass. */
 export function readPlan(text) {
   let plan;
@@ -40,10 +50,10 @@ export function readPlan(text) {
   const secrets = plan.secrets ?? [];
   if (!Array.isArray(secrets) || !secrets.every((s) => typeof s === "string" && ENV_NAME.test(s))) throw new PlanError("secrets lists environment variable names");
   if (!Array.isArray(plan.steps) || !plan.steps.length) throw new PlanError("the plan needs at least one step");
-  const steps = plan.steps.map((s, i) => {
-    const kinds = ["note", "exec", "image"].filter((k) => typeof s?.[k] === "string" && s[k].trim());
-    if (kinds.length !== 1) throw new PlanError(`step ${i + 1} needs exactly one of note, exec or image`);
-    return { ...s, kind: kinds[0] };
+  const steps = plan.steps.map((step, i) => {
+    const kind = stepKind(step);
+    if (!kind) throw new PlanError(`step ${i + 1} needs exactly one of a note, an exec argument list or an image`);
+    return { ...step, kind };
   });
   return { ...plan, secrets, steps };
 }
@@ -63,6 +73,8 @@ export function redactor({ secrets = [], env = process.env, cwd = process.cwd(),
   };
 }
 
+const quote = (arg) => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`);
+
 const fence = (info, body) => {
   const ticks = "`".repeat(Math.max(3, ...[...body.matchAll(/`+/g)].map((m) => m[0].length + 1)));
   return `${ticks}${info}\n${body.replace(/\n?$/, "\n")}${ticks}`;
@@ -73,11 +85,20 @@ function git(cwd, args) {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
-/** Runs one exec step: its combined output and why it failed, or null. */
+/** Runs one exec step with stdout and stderr in one file, in the order a terminal shows them. */
 function runExec(step, cwd, env) {
   const timeout = (Number.isFinite(step.timeout) && step.timeout > 0 ? step.timeout : DEFAULT_TIMEOUT_S) * 1000;
-  const r = spawnSync("bash", ["-c", `exec 2>&1\n${step.exec}`], { cwd, env, encoding: "utf8", timeout, maxBuffer: MAX_OUTPUT * 4 });
-  const output = (r.stdout ?? "").slice(0, MAX_OUTPUT);
+  const scratch = mkdtempSync(join(tmpdir(), "showboat-"));
+  const file = join(scratch, "output");
+  const fd = openSync(file, "w");
+  let r;
+  try {
+    r = spawnSync(step.exec[0], step.exec.slice(1), { cwd, env, timeout, stdio: ["ignore", fd, fd] });
+  } finally {
+    closeSync(fd);
+  }
+  const output = readFileSync(file, "utf8").slice(0, MAX_OUTPUT);
+  rmSync(scratch, { recursive: true });
   if (r.error?.code === "ETIMEDOUT") return { output, failure: `timed out after ${timeout / 1000} s` };
   if (r.error) return { output, failure: `could not start: ${r.error.code ?? r.error.message}` };
   if (r.status !== 0) return { output, failure: r.status === null ? `killed by ${r.signal}` : `exit ${r.status}` };
@@ -109,8 +130,9 @@ export function record(plan, { out, cwd = process.cwd(), env = process.env, now 
     if (step.kind === "note") parts.push(redact(step.note));
     else if (step.kind === "exec") {
       const { output, failure } = runExec(step, cwd, env);
-      parts.push(fence("bash", redact(step.exec)), fence("output", redact(output)));
-      if (failure) failed = { step: n, command: redact(step.exec), reason: redact(failure) };
+      const command = redact(step.exec.map(quote).join(" "));
+      parts.push(fence("bash", command), fence("output", redact(output)));
+      if (failure) failed = { step: n, command, reason: redact(failure) };
     } else {
       const image = addImage(step, n, { run: plan.run, cwd, dir });
       if (image.failure) failed = { step: n, command: redact(step.image), reason: redact(image.failure) };

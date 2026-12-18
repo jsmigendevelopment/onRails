@@ -14,8 +14,8 @@ const NOW = new Date("2026-12-18T12:00:00Z");
 const PLANTED_SECRET = "planted-secret-value-7f3a9c";
 const PLANTED_TOKEN = `ghp_${"A1b2C3d4E5".repeat(4)}`;
 const PLANTED_HOME = "/home/someone-private/projects/app";
-// A 1x1 PNG, standing in for a `rodney screenshot` or `shot-scraper` capture.
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+// Stands in for a `rodney screenshot` or `shot-scraper` capture: the script copies the file and never reads it.
+const SHOT = "stand-in for a screenshot\n";
 
 function git(cwd, ...args) {
   const r = spawnSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args], { cwd, encoding: "utf8", env: safeEnv() });
@@ -29,7 +29,8 @@ function fixture() {
   git(dir, "init", "-q", "-b", "main");
   writeFileSync(join(dir, "hello.sh"), "echo 'items: 3'\n");
   writeFileSync(join(dir, "leak.sh"), `echo "token=$API_TOKEN gh=${PLANTED_TOKEN} path=${PLANTED_HOME} cwd=$PWD"\n`);
-  writeFileSync(join(dir, "shot.png"), PNG);
+  writeFileSync(join(dir, "empty.sh"), "echo 'list is empty'\nexit 3\n");
+  writeFileSync(join(dir, "shot.png"), SHOT);
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "fixture");
   return { dir, head: git(dir, "rev-parse", "HEAD") };
@@ -41,7 +42,7 @@ const packageText = (dir) => readdirSync(dir).map((name) => readFileSync(join(di
 test("AC-2282-1: WHEN a clean fixture repo runs the plan THEN the transcript records the revision, command and stated output and passes", () => {
   const { dir, head } = fixture();
   const out = tmp("onrails-showboat-out-");
-  const result = record(plan([{ note: "Count the seeded items." }, { exec: "bash hello.sh", expect: "items: 3" }]), { out, cwd: dir, now: NOW });
+  const result = record(plan([{ note: "Count the seeded items." }, { exec: ["bash", "hello.sh"], expect: "items: 3" }]), { out, cwd: dir, now: NOW });
   assert.deepEqual({ status: result.status, revision: result.revision, clean: result.clean }, { status: "pass", revision: head, clean: true });
   const transcript = readFileSync(join(out, "smoke-2282-1", "transcript.md"), "utf8");
   assert.equal(transcript, [
@@ -53,13 +54,13 @@ test("AC-2282-1: WHEN a clean fixture repo runs the plan THEN the transcript rec
 test("AC-2282-2: WHEN a step fails THEN the transcript keeps its output, names the failed step and never says pass", () => {
   const { dir } = fixture();
   const out = tmp("onrails-showboat-out-");
-  const steps = [{ exec: "bash hello.sh" }, { exec: "echo 'list is empty'; exit 3" }, { exec: "touch later-step-ran" }];
+  const steps = [{ exec: ["bash", "hello.sh"] }, { exec: ["bash", "empty.sh"] }, { exec: ["touch", "later-step-ran"] }];
   const result = record(plan(steps), { out, cwd: dir, now: NOW });
   assert.equal(result.status, "fail");
-  assert.deepEqual(result.failed, { step: 2, command: "echo 'list is empty'; exit 3", reason: "exit 3" });
+  assert.deepEqual(result.failed, { step: 2, command: "bash empty.sh", reason: "exit 3" });
   const transcript = readFileSync(join(out, "smoke-2282-1", "transcript.md"), "utf8");
   assert.match(transcript, /```output\nlist is empty\n```/);
-  assert.match(transcript, /\*\*Result: FAIL at step 2\*\* \(exit 3\): `echo 'list is empty'; exit 3`\. 1 later step\(s\) did not run\./);
+  assert.match(transcript, /\*\*Result: FAIL at step 2\*\* \(exit 3\): `bash empty\.sh`\. 1 later step\(s\) did not run\./);
   assert.doesNotMatch(transcript, /Result: pass/);
   assert.equal(existsSync(join(dir, "later-step-ran")), false);
   assert.equal(JSON.parse(readFileSync(join(out, "smoke-2282-1", "result.json"), "utf8")).status, "fail");
@@ -67,7 +68,7 @@ test("AC-2282-2: WHEN a step fails THEN the transcript keeps its output, names t
 
 test("AC-2282-2: WHEN the output lacks the expected text THEN the step fails although it exited 0", () => {
   const { dir } = fixture();
-  const result = record(plan([{ exec: "bash hello.sh", expect: "items: 4" }]), { out: tmp("onrails-showboat-out-"), cwd: dir, now: NOW });
+  const result = record(plan([{ exec: ["bash", "hello.sh"], expect: "items: 4" }]), { out: tmp("onrails-showboat-out-"), cwd: dir, now: NOW });
   assert.deepEqual(result.failed, { step: 1, command: "bash hello.sh", reason: 'the output lacks the expected text "items: 4"' });
 });
 
@@ -78,18 +79,21 @@ test("AC-2282-2: WHEN run from the command line THEN a failed step exits 1 and a
     writeFileSync(join(out, name), JSON.stringify(body));
     return spawnSync(process.execPath, [SCRIPT, "--plan", join(out, name), "--out", out, "--cwd", dir], { encoding: "utf8", env: safeEnv() });
   };
-  const failed = write("fail.json", { run: "cli-1", title: "t", steps: [{ exec: "exit 1" }] });
+  const failed = write("fail.json", { run: "cli-1", title: "t", steps: [{ exec: ["false"] }] });
   assert.equal(failed.status, 1);
   assert.match(failed.stdout, /^fail at step 1: exit 1/);
-  const bad = write("bad.json", { run: "../escape", title: "t", steps: [{ exec: "true" }] });
-  assert.equal(bad.status, 2);
+  const escape = write("escape.json", { run: "../escape", title: "t", steps: [{ exec: ["true"] }] });
+  assert.equal(escape.status, 2);
+  const shell = write("shell.json", { run: "cli-2", title: "t", steps: [{ exec: "true" }] });
+  assert.equal(shell.status, 2);
+  assert.equal(existsSync(join(out, "cli-2")), false);
   assert.equal(existsSync(join(out, "cli-1", "transcript.md")), true);
 });
 
 test("AC-2282-3: WHEN the plan takes a screenshot THEN the image is named by the run ID and nothing planted reaches the package", () => {
   const { dir } = fixture();
   const out = tmp("onrails-showboat-out-");
-  const steps = [{ exec: "bash leak.sh" }, { image: "shot.png", alt: "The list" }];
+  const steps = [{ exec: ["bash", "leak.sh"] }, { image: "shot.png", alt: "The list" }];
   const result = record(plan(steps, { secrets: ["API_TOKEN"] }), { out, cwd: dir, env: { ...safeEnv(), API_TOKEN: PLANTED_SECRET }, now: NOW });
   assert.equal(result.status, "pass");
   const pkg = join(out, "smoke-2282-1");
