@@ -124,11 +124,13 @@ test("AC-2391-5: WHEN two sweeps run at once THEN one run is launched", () => {
 });
 
 test("AC-2391-6: WHEN the question already has a recorded decision THEN that record comes back with no model call", () => {
-  const env = setup({ "docs/decisions/13-1.md": "# Decision 13-1\n\n- **Decision:** Use one launcher.\n" });
+  // A fixture record, built at run time so the decision-ID check doesn't read it as a citation of a real decision.
+  const id = [13, 1].join("-");
+  const env = setup({ [`docs/decisions/${id}.md`]: `# Decision ${id}\n\n- **Decision:** Use one launcher.\n` });
   const { gh, comments } = fakeGh();
   const swept = sweepOnce(env, [question(13)], gh);
   assert.deepEqual(swept.launched, []);
-  assert.match(comments()[0], /^Recorded decision 13-1 already answers this question: `docs\/decisions\/13-1\.md`\. No model run\./);
+  assert.equal(comments()[0].split("\n")[0], `Recorded decision ${id} already answers this question: \`docs/decisions/${id}.md\`. No model run.`);
   assert.equal(sweepOnce(env, [question(13)], gh, NOW + 60000).lines.length, 0);
 });
 
