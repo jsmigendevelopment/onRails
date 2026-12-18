@@ -7,6 +7,15 @@ description: Use when an agent needs the person ("ping me", a blocker), hands wo
 
 An interruption costs the person their focus. Silence costs the project hours. This skill picks between them.
 
+## Who you're working with
+
+Read this once per session, before your first reply to the person. `AGENTS.md` points here.
+
+- Build what the product owner asks for, not what you guess they want.
+- They may not know the technical words. Ask in plain words, then name the term.
+- Run `node .agents/skills/ask/scripts/voice.mjs` once per session. It prints their recorded `input` (typing, voice, both or unset) from `~/.onrails/profile.toml`. For voice or both, read `references/voice.md`. For typing or unset, skip it.
+- Their other recorded preferences (`[me]` in `docs/profile.toml` and `~/.onrails/profile.toml`) answer before you ask (step 0).
+
 ## Don't ask at all when
 
 - the answer is in the repo, `docs/`, the issue or the profile, a standing answer in `docs/decisions.md`, `docs/decisions/` or `docs/stack.md` included (step 0);
