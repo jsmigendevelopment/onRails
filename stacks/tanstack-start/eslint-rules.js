@@ -195,6 +195,37 @@ const queryClientPerRequest = {
   },
 }
 
+const LOCAL = /^\.\.?\//
+const EXTENSION = /\.(?:[cm]?[jt]s|[jt]sx|json)$/
+
+/**
+ * The stack skill's Gotcha 25: Vite 8's native config loader needs the extension on every local
+ * file `vite.config.ts` imports. Package specifiers resolve through node_modules and are left alone.
+ */
+const viteConfigImportExtensions = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require the file extension on local imports in vite.config.ts' },
+    schema: [],
+    messages: {
+      bare: "Vite 8's native config loader needs the extension: import '{{ source }}.ts' (stack skill, gotcha 25).",
+    },
+  },
+  create(context) {
+    const check = (node) => {
+      const source = node.source?.value
+      if (typeof source !== 'string' || !LOCAL.test(source) || EXTENSION.test(source)) return
+      context.report({ node: node.source, messageId: 'bare', data: { source } })
+    }
+    return {
+      ImportDeclaration: check,
+      ExportNamedDeclaration: check,
+      ExportAllDeclaration: check,
+      ImportExpression: check,
+    }
+  },
+}
+
 const RETIRED_LOADS = new Set(['ensureQueryData', 'prefetchQuery'])
 
 /**
@@ -347,6 +378,7 @@ export default {
     'worker-env-in-handler': workerEnvInHandler,
     'd1-bind-no-undefined': d1BindNoUndefined,
     'query-client-per-request': queryClientPerRequest,
+    'vite-config-import-extensions': viteConfigImportExtensions,
     'retired-query-loads': retiredQueryLoads,
     'router-pending-defaults': routerPendingDefaults,
     'no-retry-on-mount': noRetryOnMount,

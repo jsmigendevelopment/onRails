@@ -250,6 +250,11 @@ export default tseslint.config(
     },
   },
   {
+    // Vite 8's native config loader needs explicit extensions on local imports (the stack skill's Gotcha 25).
+    files: ['vite.config.ts'],
+    rules: { 'local/vite-config-import-extensions': 'error' },
+  },
+  {
     // Zustand stores hold client-only state. Server data lives in TanStack Query and nowhere else,
     // so a store may not import Query, a module's hooks, its server code or its wire types.
     files: ['src/stores/**', 'src/modules/*/stores/**', 'src/**/*-store.{ts,tsx}'],
