@@ -17,3 +17,14 @@ export function lockMigrations() {
   }
   process.once('exit', () => rmdirSync(LOCK))
 }
+
+/** Keep live migrations locked until Drizzle exits, even if the generator receives a signal first. */
+export function lockLiveMigrations() {
+  lockMigrations()
+  process.on('SIGINT', () => {
+    process.exitCode ??= 130
+  })
+  process.on('SIGTERM', () => {
+    process.exitCode ??= 143
+  })
+}

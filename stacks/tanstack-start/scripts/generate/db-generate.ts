@@ -1,14 +1,7 @@
 import { generateMigration } from './lib.ts'
-import { lockMigrations } from './migration-lock.ts'
+import { lockLiveMigrations } from './migration-lock.ts'
 
-lockMigrations()
-// Hold the lock until Drizzle exits even if the wrapper receives a signal first.
-process.on('SIGINT', () => {
-  process.exitCode ??= 130
-})
-process.on('SIGTERM', () => {
-  process.exitCode ??= 143
-})
+lockLiveMigrations()
 try {
   await generateMigration(process.argv.slice(2))
 } catch (error) {
