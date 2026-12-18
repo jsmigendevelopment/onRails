@@ -14,6 +14,12 @@ const WEEK = "2026-12-08T10:00:00.000Z";
 const LATER = "2026-12-08T10:00:00.001Z";
 const SHA = "1234567890abcdef1234567890abcdef12345678";
 
+function statusFor(board, apps, now = LATER) {
+  const path = join(tmp(), "apps.json");
+  writeFileSync(path, JSON.stringify(apps));
+  return JSON.parse(board.ok(now, "status", "--apps", path));
+}
+
 function project(projectArgs = ["--project", "app"]) {
   const cwd = tmp(), home = tmp();
   const file = (suffix) => join(home, ".onrails", "boards", "app." + suffix);
@@ -29,6 +35,117 @@ function project(projectArgs = ["--project", "app"]) {
   const events = () => readFileSync(file("uplink.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
   return { run, ok, events, file };
 }
+
+test("AC-2332-1: status shows independent alive, advancing and usable signals per app", () => {
+  const board = project();
+  board.ok(DEPLOY, "uplink", "deploy", "export-csv", SHA);
+  board.ok(WEEK, "uplink", "acceptance", "export-csv", SHA, "verified", "--deployed");
+  const apps = [
+    { app: "running", loopRunning: true, merges: [], milestoneSteps: [], releaseTargets: [] },
+    { app: "advancing", loopRunning: false, merges: [],
+      milestoneSteps: [{ id: "build-export", completedAt: WEEK }], releaseTargets: [] },
+    { app: "app", loopRunning: false, merges: [], milestoneSteps: [],
+      releaseTargets: [{ outcomeId: "export-csv", sha: SHA }] },
+  ];
+  const signals = statusFor(board, apps).map(({ app, alive, advancing, usable }) => ({ app, alive, advancing, usable }));
+  assert.deepEqual(signals, [
+    { app: "running", alive: true, advancing: false, usable: false },
+    { app: "advancing", alive: false, advancing: true, usable: false },
+    { app: "app", alive: false, advancing: false, usable: true },
+  ]);
+});
+
+test("AC-2332-2: only acceptance on the current deployed version completes a milestone", () => {
+  const board = project();
+  const outcomeId = "export-csv";
+  const apps = [{ app: "app", loopRunning: false, merges: [], milestoneSteps: [],
+    releaseTargets: [{ outcomeId, sha: SHA }] }];
+  const state = (now) => statusFor(board, apps, now)[0];
+  board.ok(DEPLOY, "uplink", "acceptance", outcomeId, SHA, "local-before");
+  board.ok(WEEK, "uplink", "deploy", outcomeId, SHA);
+  board.ok(WEEK, "uplink", "acceptance", outcomeId, SHA, "local-after");
+  assert.equal(state().usable, false);
+  assert.equal(state().releaseTargets[0].complete, false);
+  assert.equal(board.run(LATER, "uplink", "acceptance", outcomeId, SHA, "local-after", "--deployed").status, 2);
+  const wrong = "f".repeat(40);
+  assert.equal(board.run(LATER, "uplink", "acceptance", outcomeId, wrong, "wrong", "--deployed").status, 2);
+  board.ok(LATER, "uplink", "acceptance", outcomeId, SHA, "deployed-run", "--deployed");
+  assert.equal(state().usable, true);
+  assert.equal(state().releaseTargets[0].complete, true);
+  board.ok("2026-12-09T10:00:00Z", "uplink", "deploy", outcomeId, wrong);
+  board.ok("2026-12-10T10:00:00Z", "uplink", "deploy", outcomeId, SHA);
+  const afterRollback = "2026-12-10T10:00:01Z";
+  assert.equal(board.run(afterRollback, "uplink", "acceptance", outcomeId, SHA, "deployed-run", "--deployed").status, 2);
+  // An acceptance prepared before the rollback can arrive late with the same SHA.
+  appendFileSync(board.file("uplink.jsonl"), JSON.stringify({
+    type: "acceptance", outcomeId, sha: SHA, runId: "late-run", ts: afterRollback, deployedAt: WEEK,
+  }) + "\n");
+  assert.equal(state(afterRollback).usable, false, "rollback needs a fresh verification");
+});
+
+test("status cannot confirm usability when an interrupted feed line might hide a deployment", () => {
+  const board = project();
+  const outcomeId = "export-csv";
+  board.ok(DEPLOY, "uplink", "deploy", outcomeId, SHA);
+  board.ok(WEEK, "uplink", "acceptance", outcomeId, SHA, "verified", "--deployed");
+  appendFileSync(board.file("uplink.jsonl"), '{"type":"deploy"');
+  const [row] = statusFor(board, [{ app: "app", loopRunning: true, merges: [],
+    milestoneSteps: [], releaseTargets: [{ outcomeId, sha: SHA }] }]);
+  assert.equal(row.alive, true);
+  assert.equal(row.usable, false);
+  assert.equal(row.releaseTargets[0].deployment, "unknown");
+});
+
+function recentMerges(maintenance) {
+  return Array.from({ length: 10 }, (_, i) => ({
+    number: i + 1,
+    mergedAt: new Date(Date.parse(DEPLOY) + i * 60_000).toISOString(),
+    maintenance: i >= 10 - maintenance,
+  }));
+}
+
+test("AC-2332-3: status flags drift at seven maintenance merges in the latest ten without progress", () => {
+  const merges = [
+    { number: 11, mergedAt: "2026-11-30T10:00:00Z", maintenance: false },
+    ...recentMerges(7),
+  ];
+  const [row] = statusFor(project(), [{ app: "app", loopRunning: true, merges,
+    milestoneSteps: [{ id: "older-step", completedAt: "2026-11-30T09:00:00Z" }], releaseTargets: [] }]);
+  assert.equal(row.drift, true);
+  assert.equal(row.advancing, false);
+});
+
+test("AC-2332-4: six maintenance merges, recent progress, or a short history do not flag drift", () => {
+  const defaults = { loopRunning: false, milestoneSteps: [], releaseTargets: [] };
+  const results = statusFor(project(), [
+    { ...defaults, app: "six", merges: recentMerges(6) },
+    { ...defaults, app: "progress", merges: recentMerges(9),
+      milestoneSteps: [{ id: "reviewed-export", completedAt: WEEK }] },
+    { ...defaults, app: "short", merges: recentMerges(9).slice(1) },
+  ]);
+  assert.deepEqual(results.map(({ drift }) => drift), [false, false, false]);
+});
+
+test("AC-2332-5: status distinguishes missing and outdated deployments for release targets", () => {
+  const board = project();
+  const older = "e".repeat(40);
+  board.ok(DEPLOY, "uplink", "deploy", "export-csv", SHA);
+  board.ok(DEPLOY, "uplink", "acceptance", "export-csv", SHA, "first", "--deployed");
+  board.ok(WEEK, "uplink", "deploy", "export-csv", older);
+  board.ok(WEEK, "uplink", "deploy", "search", SHA);
+  const defaults = { loopRunning: false, merges: [], milestoneSteps: [] };
+  const rows = statusFor(board, [
+    { ...defaults, app: "app", releaseTargets: [{ outcomeId: "export-csv", sha: SHA }, { outcomeId: "search", sha: SHA }] },
+    { ...defaults, app: "never-deployed", releaseTargets: [{ outcomeId: "search", sha: SHA }] },
+  ]);
+  const deployments = rows.flatMap((row) => row.releaseTargets)
+    .map(({ deployment, deployedSha, complete }) => ({ deployment, deployedSha, complete }));
+  assert.deepEqual(deployments, [
+    { deployment: "outdated", deployedSha: older, complete: false },
+    { deployment: "current", deployedSha: SHA, complete: false },
+    { deployment: "missing", deployedSha: null, complete: false },
+  ]);
+});
 
 test("AC-2145-1: a recorded deploy publishes the outcome ID and the exact deployed SHA to Uplink", () => {
   const { run, ok, events } = project();

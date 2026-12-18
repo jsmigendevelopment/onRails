@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Check one issue body from a file or stdin. Exit 1 for missing fields, a decision that isn't made and sourced (#1507) or
 // an AC ID used twice (#2080), or 2 for a usage or read error. Proof and numbering problems are warnings on stdout (exit 0). A `docs/` or `dossier:` source must be a file in the checkout this runs from.
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { plainIssueBody, readAcs } from "./check-gate-acs.mjs";
 
 const USAGE = "Usage: node check-issue-readiness.mjs [<body-file>|-]";
@@ -54,7 +55,7 @@ function isFile(path) {
 }
 
 // What is wrong with one decision line, as the message to print, or null when it is made and sourced.
-function decisionProblem(line) {
+function decisionProblem(line, sourceExists) {
   const decision = line.split(/\s+·/)[0];
   if (OPEN.test(line)) return `Open decision: "${decision}". Make it and cite its source (docs/, library: or dossier:).`;
   const source = SOURCE.exec(line)?.[1].trim().replace(/^`+|`+$/g, "").trim();
@@ -64,8 +65,13 @@ function decisionProblem(line) {
   const path = dossier ?? source;
   const known = docsPath(path) && (dossier === undefined || /^docs\/research\/.+\.md$/.test(path));
   if (!known) return `Unknown decision source: "${decision}" cites "${source}". ${SOURCE_HELP}`;
-  if (isFile(path)) return null;
+  if (sourceExists(path)) return null;
   return `Decision source not found: "${decision}" cites ${path}, which this checkout doesn't have. Commit the file or fix the path.`;
+}
+
+/** Readiness errors for open, unsourced or unverified decisions. */
+export function decisionProblems(body, sourceExists = isFile) {
+  return decisionLines(body).map((line) => decisionProblem(line, sourceExists)).filter(Boolean);
 }
 
 // Proof rule (#2080): an `auto` check names the test that proves it and the wrong build that test catches.
@@ -126,10 +132,19 @@ function main(args) {
   const { errors, warnings } = proofProblems(acs);
   missing.push(...errors);
   if (!hasScope(body)) missing.push("Missing out-of-scope line. Write what this issue excludes.");
-  for (const problem of decisionLines(body).map(decisionProblem)) if (problem) missing.push(problem);
+  missing.push(...decisionProblems(body));
   if (warnings.length) process.stdout.write(`${warnings.map((w) => `warning: ${w}`).join("\n")}\n`);
   if (missing.length) process.stderr.write(`${missing.join("\n")}\n`);
   return Number(missing.length > 0);
 }
 
-process.exitCode = main(process.argv.slice(2));
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false; // An argv[1] that names no file isn't this module.
+  }
+}
+
+if (isMainModule()) process.exitCode = main(process.argv.slice(2));

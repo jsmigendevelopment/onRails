@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // One board per project outside the repo. See board.md for the folder, event feeds and GitHub snapshot.
-//   node board.mjs uplink deploy <outcome> <sha> | uplink acceptance|use <outcome> <sha> <run>
+//   node board.mjs uplink deploy <outcome> <sha> | uplink acceptance|use <outcome> <sha> <run> [--deployed for acceptance]
 //   node board.mjs event <type> key=value ...      or   node board.mjs event <type> '<json>'
 //       types: started pr-opened review needs-you decision merged closed resolved finished fyi failed
 //       keys (all optional): issue, pr, title, link, thread, level (blocker|decision), verdict, note, id
@@ -28,7 +28,7 @@ import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/git
 import { addOrphans, askBook, askId, askRows } from "./board-asks.mjs";
 import { planSync } from "./board-sync.mjs";
 import { issueFromBranch } from "./orphans.mjs";
-import { blockers, publish, readFeed } from "./uplink.mjs";
+import { blockers, publish, readFeed, status } from "./uplink.mjs";
 
 const TYPES = ["started", "pr-opened", "review", "needs-you", "decision", "merged", "closed", "resolved", "finished", "fyi", "failed"];
 // ~/.onrails, or ~/.ai-dev-workflow (its name before the rename to onRails) while only that one exists.
@@ -474,7 +474,8 @@ try {
   else if (cmd === "uplink") {
     checkDestination(UPLINK);
     publish(UPLINK, withoutProject(argv.slice(1)), now());
-  } else if (cmd === "render") {
+  } else if (cmd === "status") console.log(JSON.stringify(status(flag("--apps"), BOARD_DIR, now().getTime()), null, 2));
+  else if (cmd === "render") {
     const files = flags("--github");
     const print = argv.includes("--print");
     if (!print) checkDestination(BOARD); // before anything is written: a bad destination stops the whole render
@@ -490,10 +491,10 @@ try {
   else if (cmd === "sync") sync();
   else if (cmd === "path") console.log(JSON.stringify({ board: BOARD, events: EVENTS, snapshot: SNAPSHOT, sheet: setting("board", "sheet") || null }));
   else {
-    console.log("Usage: board.mjs event <type> key=value ... | uplink <type> <outcome> <sha> [run] | render [--github <file>]... [--print] | sync --repo <owner>/<repo> | rows [--github <file>]... | sheet-setup [--sheet-id N] [--tabs a,b] [--create-all] | path");
+    console.log("Usage: board.mjs status --apps <file> | event <type> key=value ... | uplink <type> <outcome> <sha> [run] | render [--github <file>]... [--print] | sync --repo <owner>/<repo> | rows [--github <file>]... | sheet-setup [--sheet-id N] [--tabs a,b] [--create-all] | path");
     console.log(`Types: ${TYPES.join(", ")}`);
   }
 } catch (e) {
   console.error(`board: ${e.message}`);
-  process.exitCode = cmd === "uplink" || e.code === "BOARD_DESTINATION" || (cmd === "event" && /Unknown event type/.test(e.message)) ? 2 : 0;
+  process.exitCode = ["status", "uplink"].includes(cmd) || e.code === "BOARD_DESTINATION" || (cmd === "event" && /Unknown event type/.test(e.message)) ? 2 : 0;
 }
