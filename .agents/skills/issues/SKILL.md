@@ -1,6 +1,6 @@
 ---
 name: issues
-description: Use to turn a plan, feedback or a bug into issues ("write the issues", "turn this into tickets", "here's my feedback", "file a bug"). Written by `routing`'s CTO role.
+description: Use to turn a plan, feedback or a bug into issues ("turn this into tickets", "file a bug").
 ---
 
 # Issues: the contract between the plan and every agent after it
