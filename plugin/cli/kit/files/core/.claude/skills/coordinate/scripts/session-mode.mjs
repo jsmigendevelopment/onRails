@@ -139,9 +139,9 @@ const SHIM_TARGET = /"%~?dp0%?\\([^"%]+)"\s+%\*/i;
 export function claudeStart(program, args, { platform = process.platform, env = process.env, cwd = process.cwd(), execPath = process.execPath } = {}) {
   let file = program;
   if (!isAbsolute(program)) {
-    // A full path starts that very file. A bare claude.cmd or claude.exe is looked up with that suffix alone, so a
-    // sibling with the other suffix never starts in its place.
-    const ext = /\.(cmd|exe)$/i.exec(program)?.[0];
+    // A full path starts that very file. On Windows a bare claude.cmd or claude.exe is looked up with that suffix
+    // alone, so a sibling with the other suffix never starts in its place. Elsewhere (WSL) the name is the file name.
+    const ext = platform === "win32" ? /\.(cmd|exe)$/i.exec(program)?.[0] : undefined;
     const lookup = ext ? { ...env, PATHEXT: ext } : env;
     const how = commandFor(ext ? program.slice(0, -ext.length) : program, [], { platform, env: lookup, cwd });
     if (how.why) throw refuse(`claude can't start: ${how.why}`);

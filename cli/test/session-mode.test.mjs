@@ -311,6 +311,19 @@ test("AC-2363-2: WHEN claude.cmd and claude.exe sit side by side THEN the file n
   }
 });
 
+test("AC-2363-2: WHEN a bare claude.exe is named off Windows (WSL) THEN that very file starts, alone on PATH or beside claude", () => {
+  const { dir } = project();
+  const bin = tmp("onrails-session-wsl-");
+  const exe = join(bin, "claude.exe");
+  writeFileSync(exe, "");
+  chmodSync(exe, 0o755);
+  assert.equal(claudeStart("claude.exe", [], { platform: "linux", env: { PATH: bin }, cwd: dir }).file, exe);
+  writeFileSync(join(bin, "claude"), "");
+  chmodSync(join(bin, "claude"), 0o755);
+  assert.equal(claudeStart("claude.exe", [], { platform: "linux", env: { PATH: bin }, cwd: dir }).file, exe);
+  assert.equal(claudeStart("claude", [], { platform: "linux", env: { PATH: bin }, cwd: dir }).file, join(bin, "claude"));
+});
+
 test("AC-2363-2: WHEN claude on Windows is an .exe, or a shim for one THEN launch starts the .exe with the words as they are", () => {
   const { dir } = project();
   const npm = npmClaude("node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe");
