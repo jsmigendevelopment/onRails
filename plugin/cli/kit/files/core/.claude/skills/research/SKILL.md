@@ -62,10 +62,7 @@ Everything else gets three options with trade-offs and a recommendation, decided
 
 The loop answers `research` issues that carry a `Library checked:` line with no person in the step (#2391). `coordinate` runs `scripts/research-dispatch.mjs sweep --repo <owner>/<repo>` from its checkout of main on every sweep. It is the only launcher: never start a run for such an issue another way, and never call its `run` yourself.
 
-- **Set up once** in the personal profile: `[research] planner = ["<command>", "<args>"...]`, the strongest planning model's command, reading the brief on stdin. The library comes from step 0. Without either, a run comments that it stopped and releases its label.
-- **What it posts:** only the report's `## Public recommendation` section, after the restricted-term, link and private-path checks, and only when its `Checked: <fact> @ <sha>` line names main's head. Otherwise it posts that the answer is withheld or unverified. The report itself goes to the library as `cto-<issue>-<revision>`.
-- **Once per revision:** an edit to the question makes a new revision, and the next sweep answers it again. A failed run waits for an edit.
-- **An `ALARM #<n>` line** (exit 1): a question waited 30 minutes with no run. Send one ℹ️ FYI through `ask` naming it, and keep sweeping.
+Setting it up, diagnosing a run, or the sweep printed an `ALARM #<n>` line? Load `references/cto-dispatch.md`.
 
 ## Competitor scan
 
@@ -92,3 +89,4 @@ Load a file only when its row fits.
 | `references/capture.md` | Step 9: a new dossier in `repo` mode below Full. |
 | `references/library.md` | Writing directly to the private library, or `capture.md` sends you there. |
 | `references/library.schema.json` | You need the exact shape of `research-library.json`. |
+| `references/cto-dispatch.md` | Setting up or diagnosing CTO dispatch: the planner, what a run posts, revisions, an `ALARM` line. |
