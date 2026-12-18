@@ -99,53 +99,7 @@ File every other finding as a new issue at the parent issue's priority. Link eac
 
 Mark every other finding **nice to have**, and file a follow-up at the parent issue's priority or link an existing issue for each one. Approve when there are only follow-ups.
 
-**Normal-lane findings block.** Reviews are plain Markdown with no raw HTML: no HTML comments and no tags such as `<details>`. The one exception is each generated `<!-- onrails-insights ... -->` line, pasted as printed on its own line. Start every code fence at column 0, outside lists and quotes. Add exactly one top-level fenced block with the info string `findings`, holding a JSON array. Use `[]` for an approval with no findings.
-- `number`: a positive integer, strictly increasing.
-- `kind`: `must fix`, `nice to have` or `mandatory stop`.
-- `location`, `expected`, `actual` and `evidence`: visible, printable text with no control or format characters. `location` names the file and line, or the missing AC ID. For a mandatory stop, `evidence` names the stop.
-- `category`: on a `must fix` only, one of the five codes above. `issue`: on a `nice to have` only, a positive integer, linked in the prose.
-- `id`: `<first 7 characters of the head that first raised it>-<number>`. A finding keeps its id in every later round.
-- No other keys. The review footer's `must` counts every `must fix` and `mandatory stop`, and `nice` counts the rest.
-
-Two more fenced JSON arrays go before it (#2419):
-- **`acs`**, one entry per acceptance check: `id`, `type` (`auto` or `agent`), `result` (`pass`, `fail` or `unknown`), `head` (the full head sha), a `note` saying why on a `fail` or `unknown`, and for an `auto` AC the booleans `ran`, `rejects_wrong`, `positive_control` and `independent_expected`. Use `[]` only for a `no-issue` pull request.
-- **`rulings`**, from your second round on, before any new finding: one entry per open must fix from earlier rounds, `id`, `ruling` (`upheld`, `resolved` with the fixing commit's full `sha`, or `withdrawn`) and `reason`. An upheld finding is listed again with the same `id`.
-
-````md
-Code review: request changes @ cccccccccccccccccccccccccccccccccccccccc
-Needs the person: no, normal lane.
-Weakening review: pass @ cccccccccccccccccccccccccccccccccccccccc
-
-1. **must fix** `src/api.mjs:42`: GET /health returns 500. Restore the 200.
-2. **nice to have** `README.md:18`: document the health response (#123).
-
-```acs
-[
-  {"id": "AC-39-1", "type": "auto", "result": "pass", "head": "cccccccccccccccccccccccccccccccccccccccc", "ran": true, "rejects_wrong": true, "positive_control": true, "independent_expected": true}
-]
-```
-
-```findings
-[
-  {"number": 1, "kind": "must fix", "category": "regression", "id": "ccccccc-1", "location": "src/api.mjs:42", "expected": "GET /health returns 200.", "actual": "GET /health returns 500.", "evidence": "200 on main at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, 500 on the head."},
-  {"number": 2, "kind": "nice to have", "location": "README.md:18", "expected": "The health response is documented.", "actual": "The status is absent.", "evidence": "The Health section gives the URL only.", "issue": 123}
-]
-```
-
-<!-- onrails-insights {"v":1,"kind":"job","at":"2026-11-27T14:32:00.000Z","issue":null,"pr":40,"sha":"cccccccccccccccccccccccccccccccccccccccc","job":"review-code","tool":"codex","model":"unknown","effort":"unknown","outcome":"fail","send_back":"review-must","model_from":"session metadata unavailable","started":"2026-11-27T14:30:00Z"} -->
-Run: review-code · unknown · unknown · 2 min · #40 @ ccccccc · unknown: session metadata unavailable
-<!-- onrails-insights {"v":1,"kind":"review","at":"2026-11-27T14:32:00.000Z","issue":null,"pr":40,"sha":"cccccccccccccccccccccccccccccccccccccccc","job":null,"tool":"codex","model":"unknown","effort":"unknown","round":1,"verdict":"changes","must":1,"nice":1,"categories":["bugs","tests"],"model_from":"session metadata unavailable"} -->
-````
-
-**Normal-lane posting check.** Before you post on a pull request, save the whole draft, footer included, to `verdict.md`. Then run:
-
-```sh
-node .agents/skills/pr-review/scripts/check-review.mjs --sha <full head sha> --pr <n> < verdict.md
-```
-
-Always add `--diff <file>`, from `git diff origin/main...<head> > <file>`: a test file that loses assertions then needs its `Authorized by:` line or a `weakened-test` must fix. From round 2, also add `--prior <comments.json> --owner <owner login>`, from `gh api 'repos/<owner>/<repo>/issues/<n>/comments?per_page=100'`: the draft must rule on every open earlier finding.
-
-Fix every error and run it again. Post the draft only after the check exits 0.
+**Normal-lane findings and posting check.** When you prepare a normal-lane verdict, read `references/review-posting.md` before you draft it: the findings, `acs` and `rulings` blocks, a worked example, and the `check-review.mjs` run that must exit 0 before you post.
 
 Post **one comment** on the pull request. Don't use GitHub's approve button: the builder and you usually share one account, and GitHub won't let an author approve their own pull request.
 - The first line is `Code review: approve @ <commit sha>` or `Code review: request changes @ <commit sha>`.
@@ -171,3 +125,11 @@ Pass `sha=<full head sha>` and `pr=<n>` to every `insights.mjs line` call, and c
 `<sha>` is the commit you reviewed. `outcome` is `pass` for approve, `fail` for request changes; `verdict` is `pass` or `changes` the same way. `<round>` counts your reviews of this pull request, from 1. `<must>` and `<nice>` count your findings. `<categories>` is a comma list of the Check headings your findings fall under (`tests`, `weakened`, `fence`, `architecture`, `code-rules`, `conventions`, `bugs`, `instructions`), or leave `categories=` out with no findings. `<model>` and `<effort>` are what your own session shows, else `unknown`, with `model_from=<why>` added: where you looked. `<started>` is when you started this run, in UTC: run `date -u +%Y-%m-%dT%H:%M:%SZ` before your first step and keep it. The line's last line is the run line people read: job, model, effort, time and the commit (#129). Leave out what it doesn't show; never estimate one (`../coordinate/references/insights.md`, "What a run cost"). On request changes, add `send_back=review-must` to the job line.
 
 A critical security hole goes through the `ask` skill as a 🛑 blocker. If you also file a risky-lane follow-up for it, put the blocker record and alert on its new issue. The mandatory stop still blocks the merge.
+
+## References
+
+Load a file only when its row fits.
+
+| File | Load when |
+|---|---|
+| `references/review-posting.md` | You prepare a normal-lane verdict: its findings format, example and posting check. |
