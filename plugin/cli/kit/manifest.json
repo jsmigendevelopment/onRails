@@ -1,11 +1,11 @@
 {
   "kitVersion": "0.8.2",
   "core": {
-    "AGENTS.md": "7f49430a6416a96423a3747e3b30b9c92d4f8d135cd0d8aa3c234e5700f46aa3",
+    "AGENTS.md": "0339d2232dfe2a09fb2b19556460ba0e16b98521779b93739e3d85d0ac1619aa",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
     ".agents/skills/afk/SKILL.md": "bdec9f3cf4fd2eb5954254715f00e57940d864aba11b2445057e10bb59ddbde6",
     ".agents/skills/afk/scripts/worklog.mjs": "803322ee06ab4b51dad4ce78ebe77202f41b32504337942690a3aa4736a8d759",
-    ".agents/skills/ask/SKILL.md": "05d462412f8c8ac1c5ad1da13c0549d079bc076cc6bacccbdae251c0ee2f51ed",
+    ".agents/skills/ask/SKILL.md": "0c54c447ec5537bfbcf143e13c5b3cb1f607005f619c154795bd89e3f264e0f4",
     ".agents/skills/ask/references/agent-rules.md": "35d7481e2cde36826feef7a93339f45a11b81d77c0bee150758a86ee61d33c97",
     ".agents/skills/ask/references/exceptions.md": "077ecad64203845abcfe32c62125b847724fc259d86ee06c1f9f8c7061524130",
     ".agents/skills/ask/references/handoffs.md": "fb05ed47aad4816ccb0902d69fc7bf678a3880fbf12bd8505873487ea6bbfb72",
@@ -376,7 +376,7 @@
     ".agents/tools/writing/voices/neutral.toml": "c51d4def1e1b88f99e0989b9d1628ffb3701563992036cd834368f1c2335f738",
     ".claude/skills/afk/SKILL.md": "bdec9f3cf4fd2eb5954254715f00e57940d864aba11b2445057e10bb59ddbde6",
     ".claude/skills/afk/scripts/worklog.mjs": "803322ee06ab4b51dad4ce78ebe77202f41b32504337942690a3aa4736a8d759",
-    ".claude/skills/ask/SKILL.md": "05d462412f8c8ac1c5ad1da13c0549d079bc076cc6bacccbdae251c0ee2f51ed",
+    ".claude/skills/ask/SKILL.md": "0c54c447ec5537bfbcf143e13c5b3cb1f607005f619c154795bd89e3f264e0f4",
     ".claude/skills/ask/references/agent-rules.md": "35d7481e2cde36826feef7a93339f45a11b81d77c0bee150758a86ee61d33c97",
     ".claude/skills/ask/references/exceptions.md": "077ecad64203845abcfe32c62125b847724fc259d86ee06c1f9f8c7061524130",
     ".claude/skills/ask/references/handoffs.md": "fb05ed47aad4816ccb0902d69fc7bf678a3880fbf12bd8505873487ea6bbfb72",

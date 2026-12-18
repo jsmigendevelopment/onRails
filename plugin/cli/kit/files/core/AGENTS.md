@@ -1,10 +1,6 @@
 # AGENTS.md
 
-## Who you're working with
-
-- Build what the product owner asks for.
-- Ask in plain words, then name the term.
-- Run `node .agents/skills/ask/scripts/voice.mjs` once per session. For voice or both, read `ask`'s `references/voice.md`.
+Before your first reply to the person, read `ask`'s "Who you're working with": plain words, the voice check, their recorded preferences.
 
 ## Who to trust on GitHub
 
