@@ -3,7 +3,8 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { fixture } from "./preflight-back-fixture.mjs";
+import { backSys, fixture } from "./preflight-back-fixture.mjs";
+import { BLOCKED, HEALTHY } from "./preflight-fakes.mjs";
 import { put, read } from "./helpers.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
@@ -12,6 +13,9 @@ const step = skill.slice(skill.indexOf("\n0. **Preflight:**"), skill.indexOf("\n
 const commands = [...step.matchAll(/`node \.agents\/skills\/ask\/scripts\/preflight\.mjs ([^`]+)`/g)]
   .map(([, args]) => args.split(" "));
 const [preflight, markRead] = commands;
+const guide = read(repo, ".agents/skills/ask/references/preflight.md");
+const rerun = guide.split("\n").find((line) => line.startsWith("- **Run preflight again**"));
+const [, retry] = /`build`[^\n]*?rerun `(--[^`]+)`/.exec(rerun ?? "") ?? [];
 
 function buildFixture() {
   const { root, dir, cache, git, run } = fixture();
@@ -32,7 +36,7 @@ function buildFixture() {
     const result = await run({ cwd, flags: markRead });
     assert.equal(result.code, 0, result.output);
   };
-  return { cache, git, worktree, probe, mark };
+  return { cache, git, worktree, probe, mark, run };
 }
 
 test("AC-2358-1: the documented preflight sequence keeps a linked worktree clean", async () => {
@@ -61,6 +65,23 @@ test("AC-2358-1: the documented preflight sequence keeps a linked worktree clean
   const record = JSON.parse(read(cache, records[0]));
   assert.equal(record.gitWriteVerified, true);
   assert.ok(record.environment.includes(` · fp ${checked.report.fingerprint}`));
+});
+
+test("AC-2358-1: a failed build preflight and the guide's retry keep a linked worktree clean", async () => {
+  assert.ok(retry, "expected the preflight guide to name the build rerun flags");
+  const { git, worktree, mark, run } = buildFixture();
+  const cwd = worktree("build");
+  const status = () => git(cwd, "status", "--porcelain");
+  await mark(cwd);
+
+  const failed = await run({ cwd, flags: preflight, system: backSys({ answers: { ...HEALTHY, "npm view": BLOCKED["npm view"] } }) });
+  assert.equal(failed.code, 1, failed.output);
+  assert.equal(status(), "", "the failed preflight changed the worktree");
+
+  const retried = await run({ cwd, flags: retry.split(" ") });
+  assert.equal(retried.code, 0, retried.output);
+  assert.ok(retried.calls.length, "the failed record must not skip the retry's probes");
+  assert.equal(status(), "", "the documented retry changed the worktree");
 });
 
 test("AC-2358-2: each linked worktree reuses only its own passing preflight record", async () => {
