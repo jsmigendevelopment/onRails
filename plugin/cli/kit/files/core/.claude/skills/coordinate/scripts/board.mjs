@@ -4,8 +4,7 @@
 //   node board.mjs event <type> key=value ...      or   node board.mjs event <type> '<json>'
 //       types: started pr-opened review needs-you decision merged closed resolved finished fyi failed
 //       keys (all optional): issue, pr, title, link, thread, level (blocker|decision), verdict, note, id
-//       a needs-you event keeps its ask ID, else a local one (printed); only `decision id=`/`resolved id=` clears it
-//       relay decisions take relay=<comment id>
+//       a needs-you event keeps its ask ID, else a local one (printed); only `decision id=`/`resolved id=` clears it; relay decisions take relay=<comment id>
 //   node board.mjs render [--uplink-project <name>] [--github <file>]... [--print]
 //       writes <project>.md from the events plus the JSON the coordinator already fetched
 //       (gh issue list / gh pr list --json ...). It makes no API calls of its own.
@@ -88,10 +87,7 @@ function repoUrl() {
 function parseFields(rest) {
   if (rest[0]?.trim().startsWith("{")) return JSON.parse(rest.join(" "));
   const out = {};
-  for (const pair of rest) {
-    const i = pair.indexOf("=");
-    if (i > 0) out[pair.slice(0, i)] = pair.slice(i + 1);
-  }
+  for (const pair of rest) { const i = pair.indexOf("="); if (i > 0) out[pair.slice(0, i)] = pair.slice(i + 1); }
   return out;
 }
 
