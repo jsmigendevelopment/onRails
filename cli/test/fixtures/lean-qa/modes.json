@@ -2,7 +2,7 @@
   "entryBytesBefore": 7259,
   "mirrors": [".agents/skills/qa", ".claude/skills/qa", "plugin/cli/kit/files/core/.agents/skills/qa", "plugin/cli/kit/files/core/.claude/skills/qa"],
   "cases": [
-    { "mode": "smoke", "brief": "Use the qa skill to smoke test the test environment after the merge of #12.", "loads": [] },
+    { "mode": "smoke", "brief": "Use the qa skill to smoke test the test environment after the merge of #12.", "loads": ["references/smoke.md"] },
     { "mode": "before merge", "brief": "Use the qa skill on pull request #34: the coordinator's acceptance step, before merge.", "loads": ["references/pre-merge.md"] }
   ],
   "walkthrough": [
@@ -13,5 +13,26 @@
     "saved pull request comments",
     "saved issue JSON",
     "send_back=checks"
+  ],
+  "smokeBytesBefore": 3244,
+  "smokeSteps": [
+    "Open the **test environment** (the URL is in `AGENTS.md`), never production.",
+    "Run the main flow from `docs/vision.md`, plus the merged issue's `agent` checks",
+    "Pass: tell the person \"ready to try\"."
+  ],
+  "smokeDetail": [
+    "showboat.mjs --plan <plan.json>",
+    "uvx showboat verify",
+    "Lead with the issue's try line",
+    "--title \"Ready to try: <issue title>\"",
+    "Fail: open a bug issue with the steps, expected, actual, a screenshot, and the PR it came from."
+  ],
+  "retained": [
+    "Pick the mode from your brief, then follow only that mode.",
+    "**Before merge** (the coordinator's acceptance step): open `references/pre-merge.md`",
+    "**Smoke** (after a merge): open `references/smoke.md` and follow it step by step.",
+    "Test only on the **test environment** (the URL is in `AGENTS.md`), never production.",
+    "Use test accounts and test data only. Never real personal data or payment details.",
+    "Report every check by ID, with screenshots."
   ]
 }

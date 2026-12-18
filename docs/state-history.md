@@ -2,6 +2,12 @@
 
 Earlier `docs/state.md` text, moved here by #2551 so the SessionStart hook reads only current work. Newest first. Current state: [`docs/state.md`](state.md).
 
+## 2026-12-18: Lean core plan lines, moved by #2739
+
+- **Goal link:** [milestone 12](https://github.com/jsmigendevelopment/onRails/milestone/12).
+- **Work:** #2480 removes the code generators. #2481 classifies every rule, skill and `AGENTS.md` section: keep, enforce or cut. #2482 enforces the needed-but-ignored rules and proves they hold.
+- **Scope:** the [December 18 scope change](https://github.com/jsmigendevelopment/onRails/issues/1228#issuecomment-7841609924) replaces the generator plan. No new generator work.
+
 ## Until 2026-12-18: the generator MVP and the 2026-12-02 snapshot
 
 MVP goal: Generate a working TanStack list on the first try, edit two rows without a failed save undoing the other edit, and see which version reached test.

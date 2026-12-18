@@ -1,6 +1,6 @@
 ---
 name: pr-review
-description: Use to review a pull request or branch as an independent reviewer ("review this PR", "is this ready to merge", or a brief that says use pr-review).
+description: Use to review a pull request or branch as an independent reviewer ("review this PR", "is it ready to merge").
 ---
 
 # PR review: fresh eyes on the diff

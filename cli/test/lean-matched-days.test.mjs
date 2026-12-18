@@ -82,6 +82,25 @@ test("a repository with no observed span or a partial one is left out of the mat
   assert.equal(r.matched.after.merges, 0);
 });
 
+test("AC-Lean-Windows-1: overlapping windows are refused with exit 2; adjacent ones count a boundary merge only after", () => {
+  const overlap = { before: WINDOWS.before, after: { start: "2026-12-01T23:00:00Z", end: "2026-12-02T23:00:00Z" } };
+  const repos = [{ name: "private-repo-a", observed: BOTH, records: [{ kind: "merged", number: 1, at: "2026-12-01T23:30:00Z" }] }];
+  assert.throws(() => matchedDays({ windows: overlap, repositories: repos }), /windows\.after\.start: must be at or after windows\.before\.end/);
+  const dir = tmp("onrails-lean-matched-");
+  put(dir, "overlap.json", JSON.stringify({ windows: overlap, repositories: repos }));
+  const r = run(join(dir, "overlap.json"));
+  assert.equal(r.status, 2);
+  assert.equal(r.stdout, "");
+  assert.match(r.stderr, /^matched-days: windows\.after\.start: must be at or after windows\.before\.end/);
+  assert.doesNotMatch(r.stderr, /private-repo|overlap\.json|2026-/);
+  const boundary = [{ kind: "merged", number: 2, at: WINDOWS.before.end }];
+  const adjacent = matchedDays({ windows: WINDOWS, repositories: [{ name: "a", observed: BOTH, records: boundary }] });
+  assert.equal(adjacent.matched.before.merges, 0);
+  assert.equal(adjacent.matched.after.merges, 1);
+  assert.equal(adjacent.full.before.merges, 0);
+  assert.equal(adjacent.full.after.merges, 1);
+});
+
 test("no repository covering both days says so, and bad input exits 2 without naming values", () => {
   const dir = tmp("onrails-lean-matched-");
   put(dir, "none.json", JSON.stringify({ windows: WINDOWS, repositories: [EXAMPLE.repositories[1]] }));
