@@ -76,13 +76,8 @@ The loop answers `research` issues that carry a `Library checked:` line with no 
 A lighter kind of research, started by `grill` in the background once "who and why" and "the main flow" are done. Everyday model, medium effort (see `routing`). It doesn't stop the grill.
 
 0. **Use step 0 above.** In `private` mode, prepare the library checkout and paths before starting. Use them for all files in steps 5–6, then run the library's index, checks and pull-request steps. Only `repo` mode uses `kickoff/research/` before the repo exists. In `private` mode nothing goes under `kickoff/research/`, before or after `git init`. Each writing worker runs `research-path.mjs` with the project root and the verified worktree in private mode.
-1. **Find 3 to 8 competitors,** plus what people use today instead: a spreadsheet, a general tool, or nothing.
-2. **For each:** what it does well, what it does badly, its pricing and free tier, and who it's for. Check its own site and docs, and say when you couldn't.
-3. **What users complain about:** reviews, forums, app-store comments. Quote short and link.
-4. **The gaps:** what nobody does well, and where this app could stand out.
-5. **Write it** from the template, with its store, its `provenance.json` and its index row. In `repo` mode use `docs/research/competitors.md` (`kickoff/research/competitors.md` before the repo exists). Label every claim. Keep it under 2 pages. Rerun `research-path.mjs` at write time, including for its index, so a scan started before `git init` uses the current folder.
-6. **Fact-check it in the background,** the same way as above. Until then it's `draft`. The fact-checker reruns `research-path.mjs` before writing.
-7. **Bring back five lines** for the MVP topic: what exists, the top complaints, and the gaps. Say it's a draft until the fact-check is done. In `private` mode use step 10's handoff instead.
+
+Steps 1 to 7 are in `references/competitor-scan.md`. It stays `draft` until its independent fact-check is done.
 
 In `/join`, offer it once as an optional step. Re-run it before a big new feature or a pricing decision.
 
@@ -92,6 +87,7 @@ Load a file only when its row fits.
 
 | File | Load when |
 |---|---|
+| `references/competitor-scan.md` | Running a competitor scan (steps 1 to 7). |
 | `references/desk-research.md` | Writing a dossier's store (hypotheses, coverage, sources, claims) or running its fact-check. |
 | `references/provenance.md` | Writing `provenance.json`, starting a helper or fact-checker, or backfilling an old dossier. |
 | `references/measurements.md` | The dossier rests on numbers you measure yourself. |

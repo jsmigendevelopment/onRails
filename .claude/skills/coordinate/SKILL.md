@@ -246,7 +246,7 @@ Follow `references/end-of-pass.md` at each gate. Keep building gate issues. The 
 - **Act on events, sweep every 10 minutes at most.** Never loop on a timer faster than that.
 - **Check `gh api rate_limit` before a sweep.** It's free. Read both `resources.core` and `resources.graphql`: `gh issue list` and `gh pr list` spend the GraphQL one.
   - **Under 20% left on either:** sweep every 30 minutes and start no new builders: `T interval 30`. Back above 20%: `T interval 10`. A one-shot's next arm uses the new interval. A repeating timer: only on `changed`, stop it and arm one at the new interval (Start, step 1).
-  - **Rate-limited:** `remaining` is 0 on either, or any `gh` call fails with a rate-limit 403 or 429. Switch to local mode (`references/local-mode.md`) until the later of the two `reset` times, or, for a secondary limit, until its `retry-after` seconds have passed. Follow rule 11 in `AGENTS.md`: an ℹ️ FYI with that time.
+  - **Rate-limited:** `remaining` is 0 on either, or any `gh` call fails with a rate-limit 403 or 429. Switch to local mode (`references/local-mode.md`) until the later of the two `reset` times, or, for a secondary limit, until its `retry-after` seconds have passed. Go on with the work that doesn't need GitHub, and report it as [blocked tools and rate limits](../ask/references/agent-rules.md#blocked-tools-and-rate-limits) says: an ℹ️ FYI with that time.
   - **Save each sweep's lists** where local mode reads them: the cache in `board.md`, "Render".
 
 ## Rules
