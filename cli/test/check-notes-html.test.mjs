@@ -6,13 +6,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkText } from "../../.agents/skills/writing-for-people/scripts/check-notes.mjs";
+import { checkText } from "../../.agents/tools/writing/scripts/check-notes.mjs";
 import { spawnSync } from "./child.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 import { proseFindings, SHAPES } from "./notes-html-corpus.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const SCRIPT = join(REPO, ".agents/skills/writing-for-people/scripts/check-notes.mjs");
+const SCRIPT = join(REPO, ".agents/tools/writing/scripts/check-notes.mjs");
 const fixture = (name) => readFileSync(fileURLToPath(new URL(`./fixtures/notes/${name}`, import.meta.url)), "utf8");
 const S = "https://docs.example.org/lanes";
 
@@ -42,7 +42,7 @@ test("AC-1152-2: WHEN check-prose.mjs reads any of 30 or more .html page shapes 
   assert.ok(names.length >= 30, `${names.length} shapes`);
   for (const kind of ["nav", "alt-in-note", "title-in-note", "aria-in-note", "cdata-svg", "long-split-12", "long-split-9", "template"]) assert.ok(names.includes(kind), kind);
   assert.deepEqual(Object.keys(main).filter((k) => k !== "exit"), names, "prose-main.json records every shape");
-  const head = proseFindings(join(REPO, ".agents/skills/writing-for-people/scripts/check-prose.mjs"));
+  const head = proseFindings(join(REPO, ".agents/tools/writing/scripts/check-prose.mjs"));
   assert.equal(head.code, main.exit);
   // Every shape, <template> included: this branch leaves check-prose.mjs's reading of a page as it was.
   for (const name of names) assert.deepEqual(head.byShape[name], main[name], name);

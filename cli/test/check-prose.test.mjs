@@ -6,9 +6,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_LEVELS, loadChecks, loadTerms } from "../../.agents/skills/writing-for-people/scripts/prose-config.mjs";
-import { extractBlocks } from "../../.agents/skills/writing-for-people/scripts/prose-extract.mjs";
-import { grade } from "../../.agents/skills/writing-for-people/scripts/prose-rules.mjs";
+import { DEFAULT_LEVELS, loadChecks, loadTerms } from "../../.agents/tools/writing/scripts/prose-config.mjs";
+import { extractBlocks } from "../../.agents/tools/writing/scripts/prose-extract.mjs";
+import { grade } from "../../.agents/tools/writing/scripts/prose-rules.mjs";
 import { fixture, lines, only, project, REPO, run } from "./check-prose-helpers.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
 
@@ -150,9 +150,9 @@ test("AC-1112-12: WHEN the kit's own docs/terms.toml is read THEN it prefers iss
 });
 
 test("AC-1112-13: WHEN step 5 and the voice brief are read THEN the brief points to docs/terms.toml and step 5 runs the script on the final text and figures", () => {
-  const skill = readFileSync(join(REPO, ".agents/skills/writing-for-people/SKILL.md"), "utf8").replace(/\r\n/g, "\n");
+  const skill = readFileSync(join(REPO, ".agents/docs/writing-for-people/README.md"), "utf8").replace(/\r\n/g, "\n");
   const step = (n) => skill.split(/^(?=\d+\. )/m).find((s) => s.startsWith(`${n}. `)) ?? "";
   assert.match(step(2), /docs\/terms\.toml/);
-  assert.match(step(5), /scripts\/check-prose\.mjs/);
+  assert.match(step(5), /onrails writing check-prose/);
   assert.match(step(5), /figure/i);
 });

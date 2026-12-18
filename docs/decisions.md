@@ -10,6 +10,8 @@ Originator is **person** (the owner said it, with the source), or **AI pick, not
 
 **Signed off** names the PM or CTO session that made the decision: `- **Signed off:** PM <session>` or `- **Signed off:** CTO <session>`. The PM is the session that dispatched the builder: the loop coordinator, or the project's PM thread. A builder never decides: it asks the PM and waits. A row in a decisions table (an app's kickoff rows) ends its last cell, Originator, with ` · Signed off: PM <session>` or ` · Signed off: CTO <session>`. `coordinate/scripts/decision-signoff.mjs <base> <head>` fails a range that adds a decision file or row without one, or with a builder's (decision 1506-1).
 
+**Kind** (#2390): a file names the kind of choice on a `- **Kind:** <kind>` line after **Originator**, a row with ` · Kind: <kind>` in its last cell. The kinds and who decides each are the table in `coordinate/references/who-decides.md`. An AI pick of a CTO kind (architecture, scope, design, security, technology) needs a CTO sign-off; an AI pick of an owner kind (go-live, data-restore, money and the rest) fails whoever signs; a PM sign-off on an AI pick with no Kind fails. A decision whose Originator is the owner's alone may be signed by either. `pr-rules.mjs` runs the check on every pull request that touches the decisions.
+
 | # | Date | Decision | Options considered | Why | Originator |
 |---|---|---|---|---|---|
 | 1 | 2026-11-25 | The kit's own decisions live in this file. | Issue comments only; `CHANGELOG.md` only; this file | The owner's brief for the Full automation work: "Write each decision to `docs/decisions.md` when it's made." Rule 4 in `AGENTS.md` says the same for apps. | person |

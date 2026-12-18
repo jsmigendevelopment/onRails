@@ -1,0 +1,3 @@
+{"v":1,"issue":2375,"command":"node --require ./cli/test/safe-path-preload.mjs --test cli/test/routing-launch-evidence.test.mjs","exit_code":0,"seconds":56.318,"sha":"abef2f798c128fac4333221430742624e3d4f6b0","artifacts":{},"at":"2026-12-18T12:52:26.876Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":2375,"command":"node scripts/sync-skills.mjs --check","exit_code":0,"seconds":0.07,"sha":"abef2f798c128fac4333221430742624e3d4f6b0","artifacts":{},"at":"2026-12-18T12:52:31.431Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":2375,"command":"node cli/scripts/bundle.mjs --check","exit_code":0,"seconds":0.128,"sha":"abef2f798c128fac4333221430742624e3d4f6b0","artifacts":{},"at":"2026-12-18T12:52:31.882Z","tool":"evidence.mjs 1"}

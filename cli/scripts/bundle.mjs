@@ -20,6 +20,8 @@ const CORE = [
   "AGENTS.md",
   "CLAUDE.md",
   ".agents/skills",
+  ".agents/docs",
+  ".agents/tools",
   ".claude/skills",
   ".claude/settings.json",
   ".claude/hooks",

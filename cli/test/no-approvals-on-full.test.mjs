@@ -3,9 +3,12 @@
 // standing-decisions.test.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { posix } from "node:path";
 import { ALLOWED, asks, asks199, mdFiles, read, scan, unconditionalAsks } from "./approval-scan.mjs";
 
 const AGENTS = ["AGENTS.md", "cli/kit/files/core/AGENTS.md", "plugin/cli/kit/files/core/AGENTS.md"];
+const RULE_DETAILS = ".agents/skills/ask/references/agent-rules.md";
+const handoffReferences = AGENTS.map((file) => posix.join(posix.dirname(file), RULE_DETAILS));
 
 test("#173 round 1 nice 1: a bold label doesn't cover a clause that names Full, and \"(on Full too)\" counts against its clause", () => {
   for (const s of ["- **Below Full:** nothing changes; on Full the person merges it.", "Below Full, the person merges it (on Full too).",
@@ -65,16 +68,17 @@ test("#173 round 1 nice 2: the scan catches each phrasing the review listed", ()
 
 test("#173 round 1 nice 2: the lines the wider scan found say what happens on Full", () => {
   const handoff = "Could the owner's words (not the summary) mean something else? Below Full, ask the owner before starting (`ask`). On Full, start on the reading you recommend, record it as \"AI pick, not reviewed\" and put the other readings in the FYI.";
-  for (const file of AGENTS) assert.ok(read(file).includes(handoff), `${file}: the Handoffs line`);
+  for (const file of AGENTS) assert.ok(read(file).includes(`(${RULE_DETAILS}#setup-and-handoffs)`), `${file}: links to handoff instructions`);
+  for (const file of handoffReferences) assert.ok(read(file).includes(handoff), `${file}: the Handoffs line`);
   assert.match(read(".agents/skills/ask/references/handoffs.md"), /Below Full, ask the owner before you start\. It's a ⏳ decision through `ask`: quote the words, give each reading, and recommend one\. Start nothing on it until they answer\. Other work keeps going\. On Full, start on the reading you recommend, record it as "AI pick, not reviewed" and put the other readings in the FYI\./);
   assert.match(read(".agents/skills/stack-tanstack-start/SKILL.md"), /run `node scripts\/setup-cloudflare\.mjs --dry-run`, show the person the output\. Below Full, run it without `--dry-run` only after a yes \(see Environments and deploys\)\./);
   assert.match(read(".agents/skills/pyramid/SKILL.md"), /Below Full, say in one line what it does \(labels, Dependabot, secret scanning, rules on main; on `ci = "actions"` only, a production environment that waits for them\) and ask: \*"Set this up now\?"\*/);
-  assert.deepEqual(scan(["AGENTS.md", ".agents/skills/ask/references/handoffs.md", ".agents/skills/stack-tanstack-start/SKILL.md", ".agents/skills/pyramid/SKILL.md"]).found, []);
+  assert.deepEqual(scan(["AGENTS.md", RULE_DETAILS, ".agents/skills/ask/references/handoffs.md", ".agents/skills/stack-tanstack-start/SKILL.md", ".agents/skills/pyramid/SKILL.md"]).found, []);
 });
 
-test("#173 round 2 nice 1: AGENTS.md and handoffs.md say the same thing on Full", () => {
+test("#173 round 2 nice 1: both handoff references say the same thing on Full", () => {
   const onFull = "On Full, start on the reading you recommend, record it as \"AI pick, not reviewed\" and put the other readings in the FYI.";
-  for (const file of [...AGENTS, ".agents/skills/ask/references/handoffs.md"]) assert.ok(read(file).includes(onFull), `${file}: the On Full handoff line`);
+  for (const file of [...handoffReferences, ".agents/skills/ask/references/handoffs.md"]) assert.ok(read(file).includes(onFull), `${file}: the On Full handoff line`);
   assert.deepEqual(new Set(AGENTS.map(read)).size, 1, "the three AGENTS.md copies are identical");
 });
 
