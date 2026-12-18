@@ -13,7 +13,7 @@ Before the repo exists, write to `kickoff/` instead of `docs/`. `/idea`'s naming
 
 At both stages, draw one screen at a time. When it's done, show it: open the prototype at its `#id` in a browser if you can, or give the full path (double-click it, or drag it into a browser). One line on what it is, then ask: *"What would you change?"* (on Full, at either stage: *"Tell me any time"*, no wait). Start the next screen at once. Fold the answer into its screen while the next one draws. Never hold screens back for the whole set.
 
-Auto grill is the one exception: in auto mode, hold screens for the review (`grill`'s `references/auto.md`). On Full automation, auto grill holds them too, and nothing waits on the review.
+Auto grill is the one exception: in auto mode, hold screens for the review (`grill-auto.md`, next to this file). On Full automation, auto grill holds them too, and nothing waits on the review.
 
 ## The prototype
 
