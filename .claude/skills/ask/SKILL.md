@@ -13,6 +13,16 @@ An interruption costs the person their focus. Silence costs the project hours. T
 - you'd be asking permission to do what the issue already says;
 - it's a small call you can make yourself. Make it, and write it down (`docs/decisions/<issue>-<n>.md`).
 
+## Asking the person
+
+`AGENTS.md` rules 1 and 2 point here. This is the interactive route, below Full.
+
+- **Something unclear?** Don't assume. Ask three questions at a time, each with your recommended answer.
+- **Taste, scope or money?** Ask the open question first, then give your pick (on Full, the PM or CTO picks).
+- **A real decision?** Your first idea is *a* solution, not *the* solution. Give three options with trade-offs and a recommendation. Run `research`'s `research-lookup.mjs` first; a crucial unknown the library doesn't answer goes to `research`.
+
+On Full, the PM or CTO answers instead and records it as "AI pick, not reviewed" (`automation`'s `references/full.md`).
+
 ## The three levels
 
 | Level | When | What you do |
