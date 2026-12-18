@@ -1,0 +1,10 @@
+{
+  "id": "pr2327-945f88b2",
+  "pr": 2327,
+  "base": "36947ad0cc1ce65dd56ac21cb2e4900b56faa7f7",
+  "head": "945f88b27f8352392ef59c8a97dc724445596e9d",
+  "control": "e00e761d8edc272bdd34f27d9834b214e3ae8eee",
+  "file": ".agents/skills/coordinate/board.md",
+  "line": 41,
+  "finding": "The documented sweep reads a different feed when the explicit project differs from the checkout basename. Deployed for project app on Dec 1. On Dec 9 the documented render and rows returned zero blockers with empty GitHub lists. Both returned one with --project app."
+}

@@ -1,0 +1,10 @@
+{
+  "id": "pr2242-25df8e93",
+  "pr": 2242,
+  "base": "876020997fae4cb25712a607ef42d880dc548694",
+  "head": "25df8e93076b5fb510bb19a20f6bf602d56fd1d2",
+  "control": "77506f3a228044a8305b87fa07c5a28d7f744942",
+  "file": ".agents/skills/routing/scripts/pm-roster.mjs",
+  "line": 42,
+  "finding": "The ancestor scan misses an active worktree with an external Git directory. Git reported a worktree and listed the staged synthetic .onrails/pm-roster.json. Its mode was 0600 with one link and neither ancestor predicate matched."
+}
