@@ -233,6 +233,11 @@ export default tseslint.config(
     rules: { 'local/view-reads': 'error' },
   },
   {
+    // At most 100 bound parameters per D1 statement (the stack skill's Gotcha 9).
+    files: ['src/**/*.{ts,tsx}'],
+    rules: { 'local/d1-bind-limit': 'error' },
+  },
+  {
     // One QueryClient per request on the server (the stack skill's Gotcha 10).
     files: ['src/router.tsx'],
     rules: { 'local/query-client-per-request': 'error' },

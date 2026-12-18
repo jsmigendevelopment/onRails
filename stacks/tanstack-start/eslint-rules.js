@@ -104,6 +104,32 @@ const queryClientPerRequest = {
   },
 }
 
+const D1_MAX_BOUND = 100
+
+/**
+ * The stack skill's Gotcha 9: a D1 statement takes at most 100 bound parameters. Counts the
+ * arguments written out in `prepare(...).bind(...)`. A spread is dynamic, so its caller chunks it.
+ */
+const d1BindLimit = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Limit a D1 prepare().bind() to 100 written-out bound parameters' },
+    schema: [],
+    messages: {
+      over: 'This bind passes {{count}} parameters; D1 takes at most {{max}} per statement. Chunk the rows into several statements (batch them).',
+    },
+  },
+  create(context) {
+    return {
+      'CallExpression[callee.property.name="bind"][callee.object.callee.property.name="prepare"]'(node) {
+        const count = node.arguments.length
+        if (count <= D1_MAX_BOUND || node.arguments.some((a) => a.type === 'SpreadElement')) return
+        context.report({ node: node.callee.property, messageId: 'over', data: { count, max: D1_MAX_BOUND } })
+      },
+    }
+  },
+}
+
 // Config pieces for eslint.config.js, kept here so that file stays readable.
 
 // Links and navigation stay type-safe: the router checks `to` against the route tree, and
@@ -150,5 +176,6 @@ export default {
     'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
     'query-client-per-request': queryClientPerRequest,
+    'd1-bind-limit': d1BindLimit,
   },
 }
