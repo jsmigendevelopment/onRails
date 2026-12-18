@@ -71,6 +71,18 @@ test("AC-2080-3: WHEN the condition quotes THEN the readiness warning still reac
   }
 });
 
+for (const claim of [
+  "WHEN the label reads ‘Don’t print THEN’ THEN existing tests pass.",
+  'WHEN the panel is 6" wide THEN "existing tests pass".',
+]) {
+  test(`AC-2080-3: ${claim} Readiness warns.`, () => {
+    const result = check(body(`- [ ] \`auto\` AC-9-1: ${claim}${proof}\n`));
+    assert.equal(result.status, 0);
+    assert.equal(result.err, "");
+    assert.match(result.out, /^warning: AC-9-1 only says existing tests pass\.[^\n]*\n$/);
+  });
+}
+
 test("AC-2080-4: WHEN an older issue body without proofs is checked THEN it still passes (warnings only)", () => {
   const result = check(body(ac(1, "it shows their items", false), ac(3, "it hides nothing", false)));
   assert.equal(result.status, 0);

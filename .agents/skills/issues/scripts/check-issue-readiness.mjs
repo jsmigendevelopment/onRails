@@ -72,7 +72,8 @@ function decisionProblem(line) {
 const PROOF = /\nProof[ \t]*[—–:-][ \t]*/i;
 const ONLY_EXISTING = /^[\s"'`*_]*(?:all\s+|the\s+|every\s+)*(?:existing|current|old)\s+tests?\s+(?:still\s+|continue\s+to\s+)?(?:pass|passes|green|are\s+green|stay\s+green|stays\s+green)\W*$/i;
 
-const QUOTED_OR_THEN = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|"(?:\\.|[^"\\])*"|“[^”]*”|‘[^’]*’|(?<![\p{L}\p{N}])'(?:\\.|[^'\\]|'(?=[\p{L}\p{N}]))*'(?![\p{L}\p{N}])|(?<then>\bTHEN\b)/giu;
+// A double quote after a number can be an inch mark, and a single quote within a word can be an apostrophe.
+const QUOTED_OR_THEN = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|(?<!\p{N})"(?:\\.|[^"\\])*"|“[^”]*”|‘(?:[^’]|’(?=[\p{L}\p{N}]))*’(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])'(?:\\.|[^'\\]|'(?=[\p{L}\p{N}]))*'(?![\p{L}\p{N}])|(?<then>\bTHEN\b)/giu;
 
 // The problems in the numbering and proofs of the checks: { errors, warnings }, each a line to print.
 function proofProblems(acs) {
