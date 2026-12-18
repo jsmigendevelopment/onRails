@@ -19,7 +19,7 @@ The labels are an AI pick, not reviewed. The owner can change any of them. `cli/
 | `dependencies` | `app-only` | Picks libraries and licences, and pins exact versions, for the app's code. |
 | `diagnose` | `app-only` | Debugs failing code with a red check first, then the fix. |
 | `grill` | `mixed` | How to ask (three questions, a recommended answer, a log) is method. Moves to apps: the product topics that lead into the screens (the main flow, look and feel) and the tech topics. |
-| `idea` | `mixed` | The kickoff order is method. Moves to apps: the name, wireframes and stack steps (the tech grill in `references/stack.md`), the presets and the app templates. |
+| `idea` | `mixed` | The kickoff order is method. Moves to apps: the name, the two wireframe stages and clickable prototype, the tech grill in `references/stack.md`, the presets and the app templates. |
 | `issues` | `mixed` | The contract (acceptance checks, size, risk, dependencies) is method. Moves to apps: the Recipes line and the `pnpm pr:rules` and preview wording. |
 | `join` | `mixed` | Mapping a repo and grilling the person on what the code can't say is method. Moves to apps: running the app and the app-shaped docs it writes. |
 | `name` | `app-only` | Holds the repo setup helpers (`scripts/`). Its naming steps moved into `idea`'s `references/naming.md`, so it is no skill of its own (#2546). |
@@ -37,7 +37,6 @@ The labels are an AI pick, not reviewed. The owner can change any of them. `cli/
 | `stack-tanstack-start` | `app-only` | Stack pack: a TanStack Start app on Cloudflare Workers. |
 | `test-by-hand-as-the-user` | `app-only` | Clicks through the app in a browser and checks each value it shows. |
 | `update` | `core` | Brings the onRails plugins, entry skills and project kit to the latest release, for any pack. |
-| `wireframes` | `app-only` | Draws the app's screens in two stages and keeps the clickable prototype. |
 | `writing-for-agents` | `core` | How to write a skill, `AGENTS.md` or an issue body so an agent follows it. |
 
 See the [reference docs](../.agents/docs/README.md) for topics named on an issue’s `Docs:` line.
