@@ -152,6 +152,34 @@ const queryClientPerRequest = {
   },
 }
 
+const RETRY_ON_MOUNT =
+  'NewExpression[callee.name="QueryClient"] Property[key.name="defaultOptions"] > ObjectExpression > Property[key.name="queries"] > ObjectExpression > Property[key.name="retryOnMount"]'
+
+/**
+ * The stack skill's Gotcha 18: an explicit `retryOnMount` in the QueryClient's query defaults is
+ * `false`, so a query error the server rendered stays on screen instead of refetching on hydration
+ * (the refetch flashed a loading state and became the page's LCP). Per-query overrides stay free.
+ */
+const noRetryOnMount = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require retryOnMount: false in the QueryClient query defaults' },
+    schema: [],
+    messages: {
+      retry:
+        '`retryOnMount` refetches a server-rendered error on hydration and flashes a loading state. Set it to false (the stack skill, Gotcha 18).',
+    },
+  },
+  create(context) {
+    return {
+      [RETRY_ON_MOUNT](node) {
+        if (node.value.type !== 'Literal' || node.value.value !== false)
+          context.report({ node, messageId: 'retry' })
+      },
+    }
+  },
+}
+
 const PENDING = { defaultPendingMs: 300, defaultPendingMinMs: 500 }
 
 /**
@@ -225,6 +253,18 @@ export const storeImports = {
     'A store holds client-only state. Server data and its types stay in TanStack Query (the module hooks).',
 }
 
+/**
+ * For a module's search.ts: route parsers ship in the entry chunk with the route tree, so a schema
+ * library there costs every page (stack skill, "Routes, search params and server data"). Types may
+ * come from it; the server keeps checking input with the module's Zod schemas.
+ */
+export const searchParserImports = {
+  group: ['zod', 'zod/*'],
+  allowTypeImports: true,
+  message:
+    'A route parser ships on every page: write it as a plain function, not Zod. The server still checks input with the module schemas.',
+}
+
 export default {
   meta: { name: 'local' },
   rules: {
@@ -235,5 +275,6 @@ export default {
     'd1-bind-no-undefined': d1BindNoUndefined,
     'query-client-per-request': queryClientPerRequest,
     'router-pending-defaults': routerPendingDefaults,
+    'no-retry-on-mount': noRetryOnMount,
   },
 }
