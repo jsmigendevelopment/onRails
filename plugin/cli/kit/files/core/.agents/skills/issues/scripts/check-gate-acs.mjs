@@ -135,6 +135,7 @@ const negativeTag = (tag, last, written) => {
 /** The AC lines of a body, in order: { id, tag, text }. A wrapped line joins its AC; an "Out of scope" section has none. */
 export function readAcs(body, options) {
   const acs = [];
+  const separator = options?.preserveLines ? "\n" : " ";
   let current = null;
   let skipping = false;
   const written = !options?.readiness && body?.includes(", negative)") ? new Set(body.split(/\r?\n/)) : null;
@@ -143,7 +144,7 @@ export function readAcs(body, options) {
     const start = skipping ? null : line.match(AC_START);
     if (start) {
       acs.push((current = { id: `AC-${start[2]}`, tag: (start[1] ?? start[3] ?? "").toLowerCase(), text: start[4] }));
-    } else if (current && line.trim() && !BLOCK_START.test(line)) current.text += ` ${line.trim()}`;
+    } else if (current && line.trim() && !BLOCK_START.test(line)) current.text += separator + line.trim();
     else current = null;
     if (current) current.last = line;
   }

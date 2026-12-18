@@ -35,7 +35,10 @@ export function __Name__Section() {
 }
 
 function __Name__Content() {
-  const { data } = useSuspenseQuery(__plural__Queries.list())
+  const { data } = useSuspenseQuery({
+    ...__plural__Queries.list(),
+    select: (items) => items.map(({ id, title }) => ({ id, title })),
+  })
   if (data.length === 0) return <EmptyState title="Nothing here yet" />
   return (
     <ul className="flex flex-col gap-2">

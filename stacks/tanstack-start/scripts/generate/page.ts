@@ -15,7 +15,7 @@ export function routeSegments(path: string | undefined): string[] {
 }
 
 /** The files for one page: the route, and the view when the module doesn't have it yet. */
-export function pageFiles(path: string, mod: string): [string, string][] {
+export function pageFiles(path: string, mod: string, planned: [string, string][] = []): [string, string][] {
   const segments = routeSegments(path)
   const last = segments.at(-1) ?? mod
   const url = `/${segments.join('/')}`
@@ -25,10 +25,10 @@ export function pageFiles(path: string, mod: string): [string, string][] {
   const viewFile = join(moduleDir(mod), 'ui/views', `${viewName}.tsx`)
   const hooks = join(moduleDir(mod), 'hooks', `use-${mod}.ts`)
   // Preload the module's list when this is the module's own page and the module has one.
-  const preload =
-    last === mod &&
-    existsSync(hooks) &&
-    readFileSync(hooks, 'utf8').includes(`export const ${camel(mod)}Queries`)
+  // new:module plans the route before its hooks exist, including in --dry mode.
+  const source =
+    planned.find(([file]) => file === hooks)?.[1] ?? (existsSync(hooks) ? readFileSync(hooks, 'utf8') : '')
+  const preload = last === mod && source.includes(`export const ${camel(mod)}Queries`)
   const title = human(last).replace(/^./, (c) => c.toUpperCase())
   const tokens: Tokens = {
     __LOADER_IMPORT__: preload
