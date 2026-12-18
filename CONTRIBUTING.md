@@ -45,13 +45,12 @@ From the repo root:
 node scripts/sync-skills.mjs --check
 node scripts/check-research.mjs research/
 node .agents/skills/coordinate/scripts/pr-size.mjs --base origin/main
-npm --prefix cli ci --ignore-scripts --include=dev
 cd cli && npm run bundle && npm test
 ```
 
 `pr-size.mjs` fails at 1,000 changed lines or more, not counting lockfiles, generated files and test fixtures. Split the change, or give the pull request the `size-exception` label and a `Size exception: <reason>` line.
 
-The CLI tests need Node 22.12 or later. Install the locked CLI dev dependencies before running the suite or a test file directly. To run one test file, from `cli/`: `node --require ./test/safe-path-preload.mjs --test test/<file>`. The `--require` gives it the same safe `PATH` as `npm test`, so it never runs your real `claude` or `codex`.
+The CLI tests need Node 22.12 or later. Run `npm --prefix cli run bundle` with registry access before running the suite or the ask exception test directly. The bundle command installs the locked CLI test dependencies. To run one test file, from `cli/`: `node --require ./test/safe-path-preload.mjs --test test/<file>`. The `--require` gives it the same safe `PATH` as `npm test`, so it never runs your real `claude` or `codex`.
 
 If you changed a script, run `node --check <file>` and its `--dry-run`. If you changed a pack, run its `pnpm check` and `pnpm test:e2e` on a clean install. Then run `npm test` in `cli/` with `ONRAILS_PRETTIER_INSTALL=1` (needs the network), or with `ONRAILS_PRETTIER_DIR` set to the folder of the pack's pinned Prettier package (the one with its `package.json`). Without one of them the AC-421-2 tests skip, and a pack file Prettier would change still passes. Install a pack's dependencies in a copy outside the repo, never in `stacks/` of this clone: its `preinstall` guard stops a plain `pnpm install` there, so lefthook can't write a git hook into this repo's `.git`. `--ignore-scripts` also works.
 

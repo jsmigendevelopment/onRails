@@ -1,7 +1,7 @@
 // #2109: run the same preflight a PM uses before posting a request.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import MarkdownIt from "markdown-it";
+import MarkdownIt from "../kit/node_modules/markdown-it/dist/markdown-it.mjs";
 import { put, tmp } from "./helpers.mjs";
 import { git } from "./pr-rules-fakes.mjs";
 import { prepare } from "../../.agents/skills/ask/scripts/ask-preflight.mjs";
