@@ -23,7 +23,10 @@ const rule = (title) => {
 };
 
 test("AC-390-1: WHEN AGENTS.md is read THEN a standing rule says the live thread only talks and hands the rest down", () => {
-  const r = rule("The live thread only talks");
+  const reference = ".agents/skills/ask/references/agent-rules.md";
+  const summary = rule("The live thread only talks");
+  assert.ok(summary.includes(`(${reference}#live-thread)`), "rule 17 links to the live-thread instructions");
+  const r = section(read(reference), "Live thread");
   assert.match(r, /answers, records the person's decisions, writes a note or files an issue, and hands work down/);
   // A wait for the person's own answer stays allowed (rule 1, `back` step 7): only work and runs are named.
   assert.match(r, /never builds, reviews, merges, deploys, runs the checks, runs long installs or tests, or waits on a job, a run or another agent\./);
