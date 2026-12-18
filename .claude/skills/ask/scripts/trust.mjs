@@ -250,7 +250,8 @@ function offlineEdit(item) {
   const verified = Object.hasOwn(item, "editor") && item.editor === null && item.lastEditedAt === null &&
     item.lastEditedBy == null && item.last_edited_at == null && item.includesCreatedEdit !== true &&
     (item.updated_at == null || item.updated_at === item.created_at);
-  return verified ? { edited: false } : null;
+  // edit-data.mjs marks a record only REST proved unedited; any marker keeps that weaker proof.
+  return verified ? { edited: false, ...(item.editSource === undefined ? {} : { viaRest: true }) } : null;
 }
 
 /** Every item in an issue or pull request: the opening post, then comments and reviews. */

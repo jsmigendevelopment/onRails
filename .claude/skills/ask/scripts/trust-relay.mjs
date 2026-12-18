@@ -119,12 +119,25 @@ function hiddenInline(line) {
   return HIDDEN.test(line.slice(start));
 }
 
+// The indent a fence inside a list item needs on its code lines, or null to read the line as prose. The fence sits under
+// the item or on its marker line. Markdown must read the line as a fence whatever list it really belongs to. Four or
+// more spaces could continue a paragraph, so they need a blank line first. So does an ordered marker other than 1,
+// which cannot interrupt a paragraph.
+function listFenceIndent(prefix, list, quoteDepth, afterBlank) {
+  if (/^ +$/.test(prefix)) {
+    const under = list?.quoteDepth === quoteDepth && prefix.length >= list.indent && prefix.length - list.indent <= 3;
+    return under && (prefix.length <= 3 || afterBlank) ? prefix.length : null;
+  }
+  const marker = /^ {0,3}(?:([-+*])|(\d{1,9})[.)]) {1,4}$/.exec(prefix);
+  return marker && (marker[1] || Number(marker[2]) === 1 || afterBlank) ? prefix.length : null;
+}
+
 /** Refuse raw markup and reference definitions in any container, except inside visible code. */
 export function hiddenMarkdown(body) {
   if (typeof body !== "string" || INVISIBLE.test(body)) return true;
   let fence = null;
   let list = null;
-  let blankQuoteDepth = null;
+  let blankQuoteDepth = 0; // The body's start counts as a blank line.
   for (const line of body.split(/\r\n?|\n/)) {
     let content = line;
     let quoteDepth = 0;
@@ -138,23 +151,31 @@ export function hiddenMarkdown(body) {
     // A paragraph can continue a list without a quote marker. Only a blank line ends that ambiguity.
     const blank = !content.trim();
     if (list && quoteDepth < list.quoteDepth && blank) list = null;
-    const followsQuotedBlank = quoteDepth > 0 && blankQuoteDepth === quoteDepth;
+    const afterBlank = blankQuoteDepth === quoteDepth;
+    const followsQuotedBlank = quoteDepth > 0 && afterBlank;
     blankQuoteDepth = blank ? quoteDepth : null;
+    const [, prefix, mark, info] = FENCE.exec(content) ?? [];
+    // A line indented less than a list item's fence leaves the item, and so the fence. Markdown may then read a fence
+    // line as a close or as a new opening, so it is refused.
+    if (fence && !blank && /^ */.exec(content)[0].length < fence.indent) {
+      if (mark) return true;
+      fence = null;
+    }
     const indent = fence ? null : listContentIndent(content, line.length - content.length);
     if (indent !== null && (!list || (list.quoteDepth === quoteDepth && indent < list.indent))) {
       list = { quoteDepth, indent };
     }
-    const [, prefix, mark, info] = FENCE.exec(content) ?? [];
     if (fence) {
-      if (mark && FENCE_INDENT.test(prefix) && mark[0] === fence.mark[0] && mark.length >= fence.mark.length && /^[ \t]*$/.test(info)) fence = null;
+      if (mark && /^ *$/.test(prefix) && prefix.length - fence.indent <= 3 && mark[0] === fence.mark[0] && mark.length >= fence.mark.length && /^[ \t]*$/.test(info)) fence = null;
     } else if (mark && (mark[0] !== "`" || !info.includes("`"))) {
       if (!FENCE_INFO.test(info)) return true;
       // After a quoted blank line, a fence dedented past the list starts a block in the quote itself.
       const afterList = list?.quoteDepth === quoteDepth && followsQuotedBlank && prefix.length < list.indent;
+      const inList = afterList ? null : listFenceIndent(prefix, list, quoteDepth, afterBlank);
       if (!prefix || (quoteDepth > 0 && FENCE_INDENT.test(prefix) && (!list || afterList))) {
         if (afterList) list = null;
-        fence = { mark, quoteDepth };
-      }
+        fence = { mark, quoteDepth, indent: 0 };
+      } else if (inList !== null) fence = { mark, quoteDepth, indent: inList };
     } else if (hiddenInline(line)) return true;
   }
   return false;

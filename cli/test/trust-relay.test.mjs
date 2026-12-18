@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { unixOnly } from "./helpers.mjs";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "./child.mjs";
+import { safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { fakePull, repo, run } from "./trust-fixtures.mjs";
 
 const PROFILE = "api -H Accept: application/vnd.github.raw+json repos/acme/app/contents/docs/profile.toml";
@@ -82,6 +84,40 @@ test("AC-2091-5: quoted fences show code and stop at the quote boundary", unixOn
   }
 });
 
+test("AC-2091-5: fences inside list items show code, and a line that leaves the item leaves the fence", unixOnly, () => {
+  const cases = [
+    ["1. Use this sample:\n\n   ```xml\n   <example />\n   ```", "trusted"],
+    ["1. Use this sample:\n   ```xml\n   <example />\n   ```\n2. Then save it.", "trusted"],
+    ["1. ```xml\n   <example />\n   ```", "trusted"],
+    ["- Sample\n\n  ~~~xml\n  <example />\n  ~~~", "trusted"],
+    ["1. Sample\n   ```xml\n   <example />\n<!-- hidden outside the item -->", "agent"],
+    ["1. ```xml\n   <example />\n```\n<!-- hidden after a close or a new fence -->", "agent"],
+    ["- a\n  - b\n\n    ```xml\n  <!-- hidden in the outer item -->", "agent"],
+    ["- a\n\nParagraph\n    ```xml\n    <!-- hidden in the paragraph -->", "agent"],
+    ["Paragraph\n2. ```xml\n<!-- hidden in the paragraph -->", "agent"],
+  ];
+  const comments = cases.map(([body], index) => ({ ...reply, body, id: 301 + index, node_id: `IC_${301 + index}` }));
+  const items = live({ comments }).items.filter((item) => item.id >= 301);
+  assert.deepEqual(items.map((item) => item.trust), cases.map(([, expected]) => expected));
+});
+
+// GitHub encodes the repo ID (4242) and the comment ID in these node IDs.
+const restNodeId = (hex) => "IC_" + Buffer.from(`9300ce00001092cf0000000000000${hex}`, "hex").toString("base64url");
+// A relay reply and an owner control that GraphQL refuses (HTTP 403) and REST proves unedited.
+function restOnly() {
+  const comment = {
+    ...reply, node_id: restNodeId("12d"), created_at: "2026-12-05T10:00:00Z", updated_at: "2026-12-05T10:00:00Z",
+  };
+  const control = { ...comment, id: 302, node_id: restNodeId("12e"), user: { login: "acme-owner", type: "User" } };
+  const extra = {
+    "api --include graphql --input -": "HTTP/1.1 403 Forbidden\n\n",
+    "api repos/acme/app --jq .id": "4242",
+    "api repos/acme/app/issues/comments/301": JSON.stringify(comment),
+    "api repos/acme/app/issues/comments/302": JSON.stringify(control),
+  };
+  return { comment, control, extra };
+}
+
 test("AC-2091-7: an unedited REST fallback cannot verify a relay reply", unixOnly, () => {
   const comment = {
     ...reply,
@@ -159,6 +195,23 @@ test("AC-2091-7: the reply sweep finds relay replies in one batched read and kee
     assert.equal(item.trust, "hostile");
     assert.ok(!("body" in item) && !("relay" in item));
   }
+  // The sweep's own pipeline: edit-data.mjs falls back to REST, and the cached read still withholds the relay reply.
+  const rest = restOnly();
+  const dir = tmp("relay-edit-");
+  for (const folder of ["bin", "work"]) mkdirSync(join(dir, folder));
+  fakePull(join(dir, "bin"), { graphError: true, extra: rest.extra });
+  const editData = fileURLToPath(new URL("../../.agents/skills/ask/scripts/edit-data.mjs", import.meta.url));
+  const enriched = spawnSync(process.execPath, [editData, "--repo", "acme/app"], {
+    encoding: "utf8", cwd: join(dir, "work"), input: JSON.stringify([[rest.comment, rest.control]]),
+    env: safeEnv({ HOME: dir, GH_HOST: undefined, GIT_CEILING_DIRECTORIES: dir }, { bins: [join(dir, "bin")] }),
+  });
+  assert.equal(enriched.status, 0, enriched.stderr);
+  assert.deepEqual(JSON.parse(enriched.stdout)[0].map((item) => item.editSource), ["rest", "rest"]);
+  const viaRest = saved(JSON.parse(enriched.stdout)).items;
+  assert.equal(viaRest.find((item) => item.id === rest.control.id).trust, "agent");
+  const relayed = viaRest.find((item) => item.id === rest.comment.id);
+  assert.equal(relayed.trust, "hostile");
+  assert.ok(!("body" in relayed) && !("relay" in relayed));
   assert.equal(live().items.find((item) => item.id === reply.id).body, reply.body);
   for (const options of [{ graphError: true }, { graphEdits: { IC_301: { editor: { login: "acme-owner", __typename: "User" } } } }]) {
     const item = live(options).items.find((item) => item.id === reply.id);
