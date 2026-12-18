@@ -26,7 +26,7 @@ test("AC-2331-1: WHEN the dispatcher runs without a PM THEN it claims only autho
     issue(3, "src/c", { labels: ["status:ready", "lane:risky"] }),
     issue(4, "src/d", { labels: ["status:ready", "lane:normal", "app:web", "app:mobile"] }),
     issue(5, "src/e", { labels: ["status:ready", "lane:normal", "cross-app"] }),
-    { ...issue(6, "src/f"), body: "## Goal\nNo checks.\nModules: src/f" },
+    { ...issue(6, "src/f"), body: "Modules: src/f\n\n```md\n- [ ] `auto` AC-6-1: WHEN it runs THEN it works.\n```" },
     issue(7, "src/g", { labels: ["status:ready", "lane:normal", "needs-human"] }),
     issue(8, "src/h", { labels: ["status:ready"] }),
     issue(9, null),
@@ -41,6 +41,23 @@ test("AC-2331-1: WHEN the dispatcher runs without a PM THEN it claims only autho
   assert.match(plan.exceptions.find((e) => e.issue === 4).reason, /more than one app/);
   assert.match(plan.exceptions.find((e) => e.issue === 6).reason, /no acceptance IDs/);
   assert.ok(plan.exceptions.every((e) => e.at === NOW));
+});
+
+test("AC-2331-1: WHEN a decision is open or its source is unverified THEN the issue goes to the PM", () => {
+  const source = "docs/decisions/2331-1.md";
+  const issues = [
+    issue(1, "src/a", { extra: "## Decisions\n- Choose format · open" }),
+    issue(2, "src/b", { extra: `## Decisions\n- Use JSON · source: ${source}` }),
+    issue(3, "src/c", { extra: "## Decisions\n- Use JSON" }),
+  ];
+  const plan = dispatch(snapshot({ issues, verifiedDecisionSources: [source] }));
+  assert.deepEqual(plan.claim, [2]);
+  assert.deepEqual(plan.exceptions.map((e) => e.issue), [1, 3]);
+  assert.match(plan.exceptions[0].reason, /Open decision.*Choose format/);
+  assert.match(plan.exceptions[1].reason, /Decision without a source/);
+  const unverified = dispatch(snapshot({ issues: [issues[1]] }));
+  assert.deepEqual(unverified.claim, []);
+  assert.match(unverified.exceptions[0].reason, /Decision source not found/);
 });
 
 test("AC-2331-1: WHEN the plain script runs on a snapshot from stdin THEN it prints the plan with no PM or GitHub call", () => {
@@ -61,17 +78,33 @@ test("AC-2331-2: WHEN two issues have overlapping file scopes or overlap work in
     issue(5, "src/review"),
     issue(6, "src/review", { labels: ["lane:normal"] }),
     issue(7, "src/free"),
+    issue(8, "src/branch-only"),
+    issue(9, "src/pr-only"),
   ];
   const plan = dispatch(snapshot({
     slots: 6, issues,
-    inFlight: [{ issue: 4, kind: "build" }],
-    pullRequests: [{ number: 60, issue: 6, state: "changes-requested" }],
+    inFlight: [{ issue: 4, kind: "build", branch: "feat/4-busy", files: ["src/branch-only/item.js"] }],
+    pullRequests: [
+      { number: 60, issue: 6, state: "changes-requested", branch: "feat/6-review", files: ["src/pr-only/item.js"] },
+    ],
   }));
   assert.deepEqual(plan.claim, [1, 7]);
-  assert.deepEqual(plan.waiting.map((w) => w.issue), [2, 3, 5]);
+  assert.deepEqual(plan.waiting.map((w) => w.issue), [2, 3, 5, 8, 9]);
   assert.match(plan.waiting.find((w) => w.issue === 2).reason, /#2 and #1 both name module/);
   assert.match(plan.waiting.find((w) => w.issue === 3).reason, /#3 and #4/);
   assert.match(plan.waiting.find((w) => w.issue === 5).reason, /#5 and #6/);
+  assert.match(plan.waiting.find((w) => w.issue === 8).reason, /feat\/4-busy already changes src\/branch-only\/item.js/);
+  assert.match(plan.waiting.find((w) => w.issue === 9).reason, /feat\/6-review already changes src\/pr-only\/item.js/);
+});
+
+test("AC-2331-2: WHEN work in flight has a truncated file list THEN its overlap is unknown", () => {
+  const plan = dispatch(snapshot({
+    issues: [issue(1, "src/a"), issue(8, "src/b", { labels: [] })],
+    inFlight: [{ issue: 8, kind: "build", branch: "feat/8-build", files: ["src/b/item.js"], capped: true }],
+    pullRequests: [{ number: 80, issue: 8, state: "changes-requested" }],
+  }));
+  assert.deepEqual(plan.claim, []);
+  assert.match(plan.waiting[0].reason, /feat\/8-build.*overlap is unknown/);
 });
 
 test("AC-2331-2: WHEN work in flight has no known fence THEN nothing is claimed beside it", () => {
@@ -80,15 +113,23 @@ test("AC-2331-2: WHEN work in flight has no known fence THEN nothing is claimed 
   assert.match(plan.waiting[0].reason, /#8 is in flight with no Modules line/);
 });
 
-test("AC-2331-2: WHEN an issue depends on an open issue THEN it waits, and a Related link holds nothing", () => {
+test("AC-2331-2: WHEN an issue has a start dependency THEN it waits, and Related or Blocks merge allows a start", () => {
   const issues = [
     issue(1, "src/a"),
     issue(2, "src/b", { extra: "Depends on: #1" }),
     issue(3, "src/c", { extra: "Related: #1" }),
+    issue(4, "src/d", { extra: "## Dependencies\n- **Blocks merge:** #1" }),
+    issue(5, "src/e", { extra: "## Dependencies\n- **Blocks start:** #10\nDepends on: #1" }),
+    issue(6, "src/f", { extra: "## Dependencies\n- **Blocks start:** #1" }),
+    issue(10, "src/g", { labels: [] }),
   ];
   const plan = dispatch(snapshot({ issues }));
-  assert.deepEqual(plan.claim, [1, 3]);
-  assert.deepEqual(plan.waiting, [{ issue: 2, reason: "it depends on open #1", at: NOW }]);
+  assert.deepEqual(plan.claim, [1, 3, 4]);
+  assert.deepEqual(plan.waiting, [
+    { issue: 2, reason: "it depends on open #1", at: NOW },
+    { issue: 5, reason: "it depends on open #1, #10", at: NOW },
+    { issue: 6, reason: "it depends on open #1", at: NOW },
+  ]);
 });
 
 test("AC-2331-3: WHEN a pull request awaits review THEN at least one slot stays available for reviews or fixes", () => {

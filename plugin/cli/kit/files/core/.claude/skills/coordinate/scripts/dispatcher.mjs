@@ -3,15 +3,19 @@
 //   node dispatcher.mjs < snapshot.json
 // { "now": "<UTC>", "slots": <n>, "trusted": ["<login>"], "issues": [<every open issue: number, body, labels, author>],
 //   "inFlight": [{ "issue": <n>, "kind": "build|review|fix" }], "pullRequests": [{ "number": <n>, "issue": <n>,
-//   "state": "awaiting-review|changes-requested|awaiting-merge" }] }
-// and prints one plan: merges first, then waiting reviews, then fixes for rejected pull requests, then new builds.
-// A build is claimed only when its issue is ready and authorised, in the normal or tiny lane, for one app, carries
-// acceptance IDs and names Modules disjoint from all work in flight. Any other ready issue is an exception for the PM.
+//   "state": "awaiting-review|changes-requested|awaiting-merge" }], "verifiedDecisionSources": ["<docs/path>"] }
+// In-flight and PR records can carry `branch`, `files` (changed paths, including rename sources), and `capped`
+// (true when the file list is incomplete). `verifiedDecisionSources` lists decision paths verified as files on main.
+// The plan lists merges first, then waiting reviews, then fixes for rejected pull requests, then new builds.
+// An automatic claim needs an authorised single-app issue in the normal or tiny lane with acceptance checks,
+// resolved decisions and a known fence. Dependencies and overlaps keep eligible issues waiting.
 // While a pull request awaits review or merge, builds never take the last free slot. The same snapshot always gives
 // the same plan. The caller applies it (claim labels, branches, agents): this script makes no GitHub call.
 // Exit 0: the plan is on stdout. 2: the snapshot is unreadable. 3: the loop is stopped (stop-switch.mjs): start nothing.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { plainIssueBody, readAcs } from "../../issues/scripts/check-gate-acs.mjs";
+import { decisionProblems } from "../../issues/scripts/check-issue-readiness.mjs";
 import { clashes, modulesOf } from "./overlap.mjs";
 import { check } from "./stop-switch.mjs";
 
@@ -19,20 +23,21 @@ import { check } from "./stop-switch.mjs";
 const HELD = ["needs-human", "on-hold", "agent-working", "status:in-progress"];
 const SAFE_LANES = ["lane:normal", "lane:tiny"];
 const PRIORITY = /^priority:p([0-3])$/;
-const DEPENDS = /^\s*(?:[-*]\s+)?(?:\*\*)?depends on(?:\*\*)?\s*:\s*(?:\*\*)?(.*)$/im;
+const DEPENDS = /^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?(?:depends on|blocks start)(?:\*\*)?[ \t]*:[ \t]*(?:\*\*)?(.*)$/gim;
 const STATES = new Set(["awaiting-review", "changes-requested", "awaiting-merge"]);
 
 const names = (issue) => (issue.labels ?? []).map((label) => (typeof label === "string" ? label : label?.name));
 const byNumber = (a, b) => a - b;
 
-/** The issue numbers an issue's "Depends on" line names: only a confirmed finish-before-start edge, never "Related". */
+/** The issue numbers in confirmed finish-before-start fields. */
 export function dependsOn(body) {
-  const line = DEPENDS.exec(String(body ?? ""));
-  return line ? [...line[1].matchAll(/#(\d+)/g)].map((m) => Number(m[1])) : [];
+  const fields = plainIssueBody(String(body ?? ""), { readiness: true }).matchAll(DEPENDS);
+  const numbers = [...fields].flatMap(([, text]) => [...text.matchAll(/#(\d+)/g)].map((m) => Number(m[1])));
+  return [...new Set(numbers)];
 }
 
 /** The reason a ready issue can't start on its own, or null when the dispatcher may claim it. */
-export function exception(issue, trusted) {
+export function exception(issue, trusted, verifiedDecisionSources = new Set()) {
   const labels = names(issue);
   const login = issue.author?.login ?? issue.user?.login;
   if (!trusted.includes(login)) return `its author ${login ?? "(unknown)"} is not a trusted account`;
@@ -43,9 +48,10 @@ export function exception(issue, trusted) {
   if (labels.includes("cross-app") || labels.filter((name) => name?.startsWith("app:")).length > 1) {
     return "it spans more than one app";
   }
-  if (!new RegExp(`\\bAC-${issue.number}-\\d+\\b`).test(String(issue.body ?? ""))) return "it carries no acceptance IDs";
+  const issueAc = new RegExp(`^AC-${issue.number}-\\d+$`);
+  if (!readAcs(issue.body, { readiness: true }).some(({ id }) => issueAc.test(id))) return "it carries no acceptance IDs";
   if (!modulesOf(issue.body)) return "it has no Modules line, so its fence is unknown";
-  return null;
+  return decisionProblems(issue.body, (path) => verifiedDecisionSources.has(path))[0] ?? null;
 }
 
 /** For each issue, the longest chain of open issues that wait on it, itself included. */
@@ -69,12 +75,31 @@ function chains(issues) {
 
 const priority = (issue) => Number(names(issue).map((name) => PRIORITY.exec(name ?? "")?.[1]).find(Boolean) ?? 4);
 
+function heldFences(records, fence) {
+  const holders = new Map();
+  for (const { issue, branch, files, capped } of records) {
+    const holder = holders.get(issue) ?? { ...fence(issue), branches: new Set(), files: [], capped: false };
+    if (branch) holder.branches.add(branch);
+    for (const file of files ?? []) holder.files.push(file);
+    holder.capped ||= capped === true;
+    holders.set(issue, holder);
+  }
+  return [...holders.values()].sort((a, b) => a.n - b.n).map(({ branches, ...holder }) => ({
+    ...holder, branch: [...branches].join(", ") || "(unknown)",
+  }));
+}
+
+const strings = (value) => Array.isArray(value) && value.every((entry) => typeof entry === "string");
+const validWork = (work) => Number.isInteger(work?.issue) && (work.branch === undefined || typeof work.branch === "string") &&
+  (work.files === undefined || strings(work.files)) && (work.capped === undefined || typeof work.capped === "boolean");
+
 function validate(snapshot) {
   const ok = snapshot && typeof snapshot === "object" && Number.isInteger(snapshot.slots) && snapshot.slots >= 0 &&
     Array.isArray(snapshot.trusted) && Array.isArray(snapshot.issues) &&
     snapshot.issues.every((issue) => Number.isInteger(issue?.number)) &&
-    (snapshot.inFlight ?? []).every((work) => Number.isInteger(work?.issue)) &&
-    (snapshot.pullRequests ?? []).every((pr) => Number.isInteger(pr?.number) && Number.isInteger(pr?.issue) && STATES.has(pr.state));
+    strings(snapshot.verifiedDecisionSources ?? []) &&
+    (snapshot.inFlight ?? []).every(validWork) &&
+    (snapshot.pullRequests ?? []).every((pr) => validWork(pr) && Number.isInteger(pr.number) && STATES.has(pr.state));
   if (!ok) throw new Error("Expected a snapshot with slots, trusted, issues, inFlight and pullRequests.");
 }
 
@@ -101,9 +126,10 @@ export function dispatch(snapshot) {
   const reviewPending = prs.some((pr) => pr.state !== "changes-requested");
   let builds = Math.max(0, free - (reviewPending ? 1 : 0));
 
-  // Every issue with work in flight or a pull request holds its fence, read from its own Modules line.
+  // A holder can change files outside its declared Modules. Combine evidence from its active work and PRs.
   const fence = (n) => ({ n, modules: modulesOf(open.get(n)?.body) });
-  const holders = [...new Set([...inFlight.map((work) => work.issue), ...prs.map((pr) => pr.issue)])].sort(byNumber).map(fence);
+  const holders = heldFences([...inFlight, ...prs], fence);
+  const verifiedDecisionSources = new Set(snapshot.verifiedDecisionSources ?? []);
   const length = chains(issues);
   const ready = issues.filter((issue) => names(issue).includes("status:ready") && !holders.some((h) => h.n === issue.number))
     .sort((a, b) => priority(a) - priority(b) || length.get(b.number) - length.get(a.number) || a.number - b.number);
@@ -112,7 +138,7 @@ export function dispatch(snapshot) {
   const exceptions = [];
   const waiting = [];
   for (const issue of ready) {
-    const why = exception(issue, snapshot.trusted);
+    const why = exception(issue, snapshot.trusted, verifiedDecisionSources);
     if (why) {
       exceptions.push({ issue: issue.number, reason: why, at });
       continue;
