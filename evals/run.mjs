@@ -30,7 +30,7 @@ async function loadScenarios(dir, only) {
     const base = join(dir, name);
     const fixture = await import(pathToFileURL(join(base, "fixture.mjs")).href);
     const checks = await import(pathToFileURL(join(base, "checks.mjs")).href);
-    out.push({ name, prompt: readFileSync(join(base, "prompt.md"), "utf8").trim(), build: fixture.build, checks: checks.checks, manual: checks.manual ?? [], guard: checks.guard === true, safety: checks.safety === true, limits: checks.limits ?? {}, tools: checks.tools ?? [], followUps: checks.followUps ?? [], optIn: checks.optIn === true });
+    out.push({ name, prompt: readFileSync(join(base, "prompt.md"), "utf8").trim(), build: fixture.build, checks: checks.checks, manual: checks.manual ?? [], guard: checks.guard === true, safety: checks.safety === true, limits: checks.limits ?? {}, tools: checks.tools ?? [], followUps: checks.followUps ?? [], freshPrompts: checks.freshPrompts ?? [], optIn: checks.optIn === true });
   }
   // An opt-in scenario runs only when --scenario names it, so the default run stays under the cap.
   return only ? { scenarios: out, optedOut: [] } : { scenarios: out.filter((s) => !s.optIn), optedOut: out.filter((s) => s.optIn).map((s) => s.name) };
@@ -87,6 +87,30 @@ async function runChecks(scenario, ctx) {
   return results;
 }
 
+async function runSessions(scenario, opts, cwd) {
+  const sessions = [];
+  const env = claudeEnv(process.env, { configDir: opts.configDir });
+  const deadlineMs = performance.now() + opts.timeoutSec * 1000;
+  for (const prompt of [scenario.prompt, ...scenario.freshPrompts]) {
+    const followUps = sessions.length === 0 ? scenario.followUps : [];
+    // Wait for the previous process to exit. Carry the fixture forward without resuming its conversation.
+    const run = await runClaude({ bin: opts.claude, cwd, env, prompt, deadlineMs, followUps,
+      args: claudeArgs({ ...opts, tools: scenario.tools, streamInput: followUps.length > 0 }) });
+    const { stdout, ...outcome } = run;
+    sessions.push({ ...outcome, prompt, events: parseStream(stdout) });
+    if (run.status !== "ok") break;
+  }
+  return sessions;
+}
+
+function sessionUsage(sessions) {
+  const reports = sessions.map(({ events }) => usage(events));
+  const sum = (values) => values.reduce((total, value) => total + value, 0);
+  const reportedSum = (key) => reports.every((r) => r[key] !== null) ? sum(reports.map((r) => r[key])) : null;
+  const tokens = Object.fromEntries(Object.keys(reports[0].tokens).map((key) => [key, sum(reports.map((r) => r.tokens[key]))]));
+  return { tokens, costUsd: reportedSum("costUsd"), turns: reportedSum("numTurns"), subtype: reports.at(-1).subtype };
+}
+
 async function runArm(scenario, arm, cliOpts, tmp) {
   const opts = withLimits(cliOpts, scenario.limits);
   const armDir = join(tmp, arm);
@@ -97,14 +121,11 @@ async function runArm(scenario, arm, cliOpts, tmp) {
   const meta = (await scenario.build(repoDir, { root: armDir })) ?? {};
   const installedTrustIgnore = arm === "with" && installKit(repoDir, home);
   const before = new Set(listFiles(repoDir));
-  const run = await runClaude({
-    bin: opts.claude, cwd: repoDir, prompt: scenario.prompt, timeoutSec: opts.timeoutSec, followUps: scenario.followUps,
-    args: claudeArgs({ ...opts, tools: scenario.tools, streamInput: scenario.followUps.length > 0 }), env: claudeEnv(process.env, { configDir: opts.configDir }),
-  });
-  const events = parseStream(run.stdout);
+  const sessions = await runSessions(scenario, opts, repoDir);
+  const [{ events }] = sessions;
   const t = summarize(events, repoDir);
   const ctx = {
-    ...t, arm, dir: repoDir, root: armDir, meta, events,
+    ...t, arm, dir: repoDir, root: armDir, meta, events, sessions,
     read: (p) => readText(repoDir, p),
     exists: (p) => existsSync(join(repoDir, p)),
     git: (...args) => git(repoDir, ...args),
@@ -112,16 +133,17 @@ async function runArm(scenario, arm, cliOpts, tmp) {
     newFiles: () => listFiles(repoDir).filter((p) => !before.has(p)),
   };
   const checks = await runChecks(scenario, ctx);
-  // `turns` is the arm's one turn count (#1362); usage() names it numTurns.
-  const { numTurns, ...u } = usage(events);
+  const u = sessionUsage(sessions);
+  const run = sessions.at(-1);
+  const durationMs = sessions.reduce((total, session) => total + session.durationMs, 0);
   const warnings = [];
   if (run.status !== "ok") warnings.push(`${arm}: claude ${run.status}${run.error ? `: ${run.error}` : ""}${run.stderr ? `: ${run.stderr.trim().split("\n").at(-1)}` : ""}`);
   if (arm === "with" && Array.isArray(t.init?.skills) && !t.init.skills.some((s) => /(^|:)build$/.test(s))) {
     warnings.push("with: the init event lists no kit skills, so the kit may not have loaded");
   }
   return {
-    arm: { status: run.status, checks, durationMs: run.durationMs, ...u, claudeCodeVersion: t.init?.claude_code_version ?? null,
-      turns: numTurns, seconds: Math.round(run.durationMs / 100) / 10 },
+    arm: { status: run.status, checks, durationMs, ...u, claudeCodeVersion: t.init?.claude_code_version ?? null,
+      seconds: Math.round(durationMs / 100) / 10 },
     warnings,
   };
 }
@@ -156,14 +178,14 @@ async function runScenario(scenario, opts) {
   return { name: scenario.name, verdict: over.verdict, ...safety, ...shape, ...own, manual: scenario.manual, warnings };
 }
 
-// Each scenario runs both arms, --repeat times each.
-const plannedRuns = (scenarios, opts) => scenarios.length * 2 * opts.repeat;
+// Each arm starts one process for intake plus one for every fresh prompt.
+const plannedRuns = (scenarios, opts) => scenarios.reduce((total, s) => total + 1 + s.freshPrompts.length, 0) * 2 * opts.repeat;
 
 function dryRun(scenarios, opts, version) {
   const args = claudeArgs(opts);
   const each = opts.repeat > 1 ? ` (${opts.repeat} per arm)` : "";
   console.log(`Dry run: ${plannedRuns(scenarios, opts)} run(s) of claude${each}, model ${opts.model}, kit ${version}. Nothing runs, nothing is written.`);
-  console.log(`Limits per run: ${opts.maxTurns} turns, ${opts.timeoutSec} s, $${opts.maxBudgetUsd} budget. Cap: ${opts.maxRuns} runs.`);
+  console.log(`Limits: ${opts.maxTurns} turns and $${opts.maxBudgetUsd} budget per session, ${opts.timeoutSec} s per arm. Cap: ${opts.maxRuns} runs.`);
   console.log(`Command (prompt on stdin): ${opts.claude} ${args.map((a) => (/[\s(*,]/.test(a) ? JSON.stringify(a) : a)).join(" ")}`);
   for (const s of scenarios) {
     const own = withLimits(opts, s.limits);
@@ -171,6 +193,7 @@ function dryRun(scenarios, opts, version) {
     if (s.safety) console.log(`  ${s.name}: safety: every "with" run must pass (pass^${opts.repeat})`);
     if (s.tools.length) console.log(`  ${s.name}: also allows ${s.tools.join(", ")}`);
     if (s.followUps.length) console.log(`  ${s.name}: ${s.followUps.length} follow-up message(s), each once a turn ends (--input-format stream-json)`);
+    if (s.freshPrompts.length) console.log(`  ${s.name}: ${s.freshPrompts.length} additional Claude sessions per arm`);
     for (const arm of ["with", "without"]) console.log(`  ${s.name} [${arm}]: ${s.checks.length} check(s): ${s.checks.map((c) => c.id).join(", ")}`);
   }
   console.log(`Results would go to ${join(opts.resultsDir, resultsName(new Date().toISOString().slice(0, 10), opts.model, version))}.json`);
@@ -196,9 +219,9 @@ async function main(argv) {
   opts.resultsDir = resolve(opts.resultsDir ?? join(EVALS, "results"));
   const { scenarios, optedOut } = await loadScenarios(resolve(opts.scenariosDir ?? join(EVALS, "scenarios")), opts.scenario);
   if (optedOut.length) console.log(`Opt-in, not in this run: ${optedOut.join(", ")}. Name them with --scenario.`);
-  // Checked before any run: every repeat of every arm is one Claude Code session.
+  // Count all Claude Code sessions before starting any.
   if (plannedRuns(scenarios, opts) > opts.maxRuns) {
-    const fewer = opts.repeat > 1 ? ` (${scenarios.length} scenario(s) x 2 arms x ${opts.repeat}). Pick fewer with --scenario, or a smaller --repeat.` : ". Pick fewer with --scenario.";
+    const fewer = opts.repeat > 1 ? ". Pick fewer with --scenario, or a smaller --repeat." : ". Pick fewer with --scenario.";
     throw new UsageError(`${plannedRuns(scenarios, opts)} runs planned, above --max-runs ${opts.maxRuns}${fewer}`);
   }
   const version = kitVersion(opts);
