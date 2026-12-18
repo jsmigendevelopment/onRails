@@ -81,7 +81,8 @@ pass 1  ████ ████ ████ ████ ████
 5. **Outline every pass.** For each: the milestone name, its slices, and one line per slice on what "better" means.
 6. **Cut the current pass into steps,** and only the current pass. For each of its slices, list the smallest changes a person can try, and put each through the thin test below. Order them: slice 0 first, then the step that proves the riskiest idea, usually in the core. Fill in "After" only where one step truly needs another, so steps that don't can be built at the same time.
 7. **Write `docs/pyramid.md`** from the `idea` skill's template: the steps go in its steps table, and the current pass is marked `building`.
-8. **Check the cut:** `node .agents/skills/pyramid/scripts/check-plan.mjs docs/pyramid.md`. Fix an error by cutting again, not by rewording the row. **Done when** it exits 0 (an empty plan, a slice the current pass covers with no step, or a step with no line estimate or one at 1,000 or more, fails it), every pass has an outline row, and only the current pass has steps. Read each warning: it flags a possible layer or developer check. Fix it if you agree. Then hand off to `issues` for that pass only.
+8. **Check the cut:** `node .agents/skills/pyramid/scripts/check-plan.mjs docs/pyramid.md`. Fix an error by cutting again, not by rewording the row. **Done when** it exits 0 (an empty plan, a slice the current pass covers with no step, or a step with no line estimate or one at 1,000 or more, fails it), every pass has an outline row, and only the current pass has steps. Read each warning: it flags a possible layer or developer check. Fix it if you agree.
+9. **Challenge it, on a trigger only:** `node .agents/skills/pyramid/scripts/challenge.mjs triage docs/pyramid.md` (add `--parked-parent` when this plan's parent was parked before). It writes the plan's one log line every time. It prints `challenge: due` on a risky or one-way step, an open input, three or more dependent steps, a parked parent or a replaced decision: run one fresh "break the plan" read (`references/challenge.md`). `challenge: none`? No read. The same applies to a decision touching privacy, security, public wording, money or irreversible data. It is a log-only pilot: its verdict never holds up the hand-off. Then hand off to `issues` for that pass only.
 
 ## The thin test
 
@@ -115,3 +116,4 @@ Asked whether a plan is thin enough, or handed one that someone else wrote? Run 
 |---|---|
 | `references/slicing.md` | Cutting a slice into steps, a step won't pass the thin test, or the plan checker fails. |
 | `references/pass-gate.md` | Every issue in the current pass is merged, or you're re-planning at a gate. |
+| `references/challenge.md` | `challenge.mjs triage` printed `challenge: due`, for a plan or a decision. |
