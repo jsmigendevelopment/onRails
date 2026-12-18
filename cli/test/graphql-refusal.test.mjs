@@ -162,7 +162,7 @@ test("AC-2056-1: WHEN GraphQL is refused in the cloud seat's form, from any orig
       const r = trustRun(probe, origin, [CONTROL, LATER]);
       const name = `${form}, ${where}`;
       assert.equal(r.status, 0, `${name}: ${r.stderr}`);
-      assert.equal(r.verdict(70), "trusted", name);
+      assert.equal(r.verdict(70), "agent", name); // shown, as the shared owner login's agent output (#2095)
       assert.equal(r.verdict(72), "hostile", `${name}: REST proves only an unedited comment`);
       assert.deepEqual(restReads(r.calls).map((argv) => argv[1]), [`${API}/issues/comments/70`, `${API}/issues/comments/72`], name);
     }

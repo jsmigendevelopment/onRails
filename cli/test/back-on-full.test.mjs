@@ -99,7 +99,9 @@ test("#254 items 1 and 2: on Full each step is a pick, and starting the loop is 
   assert.match(step("4. **Who else is working?**"), /On Full, don't ask: state what you found in the report/);
   assert.match(step("- **A problem in this app**", RETRO), /On Full, add `status:ready` and a priority, so the loop builds it\./);
   // #2416: on Full the kit lesson is staged through lesson check and kept locally, never filed.
-  assert.match(RETRO, /^  - Stage it: `node \.agents\/skills\/retro\/scripts\/kit-lesson\.mjs stage <file>`\. It runs `lesson check`/m);
+  // #2672: the staging steps live in retro/references/kit-lesson.md, which Routing names for a kit finding.
+  assert.match(step("- **A flaw in the kit itself**", RETRO), /Stage it with `references\/kit-lesson\.md`/);
+  assert.match(read(".agents/skills/retro/references/kit-lesson.md"), /^2\. Stage it: `node \.agents\/skills\/retro\/scripts\/kit-lesson\.mjs stage <file>`\. It runs `lesson check`/m);
   assert.doesNotMatch(step("- **A flaw in the kit itself**", RETRO), /gh issue create/);
   const loop = step("10. **On Full, start the loop again.**");
   assert.match(loop, /hasn't said pause or stop\? Start `coordinate` now, as the last thing `\/back` does/);

@@ -97,6 +97,24 @@ test("windows must be explicit 24-hour UTC spans", () => {
   assert.throws(bad({ before: WINDOWS.before }), /windows\.after/);
 });
 
+test("AC-Lean-Windows-1: overlapping windows are refused with exit 2; adjacent ones count a boundary merge only after", () => {
+  const overlap = { before: WINDOWS.before, after: { start: "2026-12-01T23:00:00Z", end: "2026-12-02T23:00:00Z" } };
+  const records = [merged(1, "2026-12-01T23:30:00Z")];
+  assert.throws(() => compareWindows({ windows: overlap, repositories: [repo("repo-a", records)] }), /windows\.after\.start: must be at or after windows\.before\.end/);
+  const reversed = { before: WINDOWS.after, after: WINDOWS.before };
+  assert.throws(() => compareWindows({ windows: reversed, repositories: [] }), /windows overlap or are out of order/);
+  const dir = tmp("onrails-lean-");
+  put(dir, "overlap.json", JSON.stringify({ windows: overlap, repositories: [repo("secret-repo-name", records)] }));
+  const r = spawnSync(process.execPath, [SCRIPT, join(dir, "overlap.json")], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 2);
+  assert.equal(r.stdout, "");
+  assert.match(r.stderr, /^compare-windows: windows\.after\.start: must be at or after windows\.before\.end/);
+  assert.doesNotMatch(r.stderr, /secret-repo-name|overlap\.json|2026-/);
+  const adjacent = compareWindows(input([repo("repo-a", [merged(2, WINDOWS.before.end)])]));
+  assert.equal(adjacent.before.merges, 0);
+  assert.equal(adjacent.after.merges, 1);
+});
+
 test("the CLI prints counts and rates without repository names, and exits 2 on bad input", () => {
   const dir = tmp("onrails-lean-");
   put(dir, "in.json", JSON.stringify(input([repo("secret-repo-name", [merged(9, "2026-12-01T01:00:00Z"), fix(9, "r1")])])));

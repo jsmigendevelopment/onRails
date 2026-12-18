@@ -56,7 +56,8 @@ test("AC-406-1: WHEN afk's On Full line for an issue that fails twice is read TH
 });
 
 test("AC-406-1: WHEN routing's Escalation section is read THEN it says the review cap follows it, not that it overrides the cap", () => {
-  const escalation = read(".agents/skills/routing/SKILL.md").split(/^## /m).find((s) => s.startsWith("Escalation")) ?? "";
+  // #2677: the Escalation steps moved to the reference the entry's trigger loads.
+  const escalation = read(".agents/skills/routing/references/escalation.md");
   assert.match(escalation, /`coordinate`'s review cap follows this: with a step left, the extra round takes that step, never the next tier; with none left, go straight to the split \(#406\)\./);
   assert.doesNotMatch(escalation, /Where the cap says "the next tier up"/);
 });

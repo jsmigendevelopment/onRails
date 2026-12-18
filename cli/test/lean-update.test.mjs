@@ -53,3 +53,49 @@ test("AC-2578-1: WHEN a project update and a coordinator release use update THEN
     assert.ok(bytes < BEFORE_BYTES, `${root}/SKILL.md is ${bytes} B, smaller than ${BEFORE_BYTES} B before #2578`);
   }
 });
+
+// #2674: the plugin-folder fallback for an unreachable registry sits behind its own References row.
+const FALLBACK = "references/registry-fallback.md";
+/** The entry file's UTF-8 bytes before #2674, in both mirrors. */
+const BEFORE_2674 = 7327;
+// The two step 2 paths: a dry run npx completes, and one where npx can't reach the registry.
+const PATHS = [
+  { name: "a successful dry run", when: "npx runs", loads: [] },
+  { name: "an unavailable registry", when: "can't reach the registry", loads: [FALLBACK] },
+];
+
+test("AC-2674-1: WHEN the installed update instructions are followed for a successful dry run and for an unavailable registry update path THEN only the latter path loads the full reference and both paths retain their required steps", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of [".agents/skills/update", ".claude/skills/update"]) {
+    const entry = readFileSync(`${dir}/${root}/SKILL.md`, "utf8");
+    // Every reference the entry names resolves to an installed file: no stale link.
+    for (const [, file] of entry.matchAll(/`(references\/[^`]+\.md)`/g)) assert.ok(exists(dir, `${root}/${file}`), `${root} links ${file}, which is installed`);
+    for (const p of PATHS) {
+      const fits = rows(entry).filter((row) => row.when.includes(p.when)).map((row) => row.file);
+      assert.deepEqual(fits, p.loads, `${root}: ${p.name} loads ${p.loads.join(", ") || "no reference"}`);
+    }
+
+    // Both paths keep their mandatory steps inline: the temp folder, the ladder, the trigger and the no-plugin blocker.
+    assert.match(entry, /\(cd "\$\(mktemp -d \/tmp\/onrails-update\.XXXXXX\)" && npx --yes onrails@latest update "<project root>" --all --dry-run\)/);
+    assert.match(entry, /climb "Try before you block" in `ask` first\. Still blocked\? Load `references\/registry-fallback\.md`/);
+    assert.match(entry, /never a folder inside the project/);
+    assert.match(entry, /No plugin installed\? There's no fallback: it's a 🛑 blocker/);
+    assert.match(entry, /\*\*On Full,\*\* ask nothing/);
+    assert.match(entry, /\*\*Run it:\*\* the same command without `--dry-run` \(or the same fallback\)/);
+
+    // The reference holds the lookup and its command, and the entry keeps no second copy of them.
+    const ref = readFileSync(`${dir}/${root}/${FALLBACK}`, "utf8");
+    assert.match(ref, /`\$\{CLAUDE_PLUGIN_ROOT\}`/);
+    assert.match(ref, /the `installPath` of `core@onrails` in `~\/\.claude\/plugins\/installed_plugins\.json`/);
+    assert.match(ref, /`~\/\.codex\/plugins\/cache\/onrails\/or\/`/);
+    assert.match(ref, /Never use a folder inside the project/);
+    assert.match(ref, /\(cd "\$\(mktemp -d \/tmp\/onrails-update\.XXXXXX\)" && node "<plugin folder>\/cli\/bin\/cli\.mjs" update "<project root>" --all --dry-run\)/);
+    assert.match(ref, /only the kit this plugin carries/);
+    assert.doesNotMatch(entry, /installed_plugins\.json|CLAUDE_PLUGIN_ROOT|cli\/bin\/cli\.mjs/, `${root} keeps no eager copy of the lookup`);
+
+    const bytes = Buffer.byteLength(entry, "utf8");
+    assert.ok(bytes < BEFORE_2674, `${root}/SKILL.md is ${bytes} B, smaller than ${BEFORE_2674} B before #2674`);
+  }
+});

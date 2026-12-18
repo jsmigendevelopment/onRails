@@ -9,7 +9,10 @@ const read = (p) => readFileSync(new URL(p, root), "utf8");
 const coordinate = coordinateText();
 const step7 = coordinate.split("7. **Merge through one queue,**")[1].split("\n8. ")[0];
 const ask = read(".agents/skills/ask/SKILL.md");
-const section = ask.split("## A check only the person can run")[1].split("\n## ")[0];
+// #2741 slice 2: the section is a trigger that loads references/owner-check.md; read both, as an agent would.
+const trigger = ask.split("## A check only the person can run")[1].split("\n## ")[0];
+const ref = trigger.match(/Load `(references\/[^`]+)` now/)[1];
+const section = trigger + "\n" + read(`.agents/skills/ask/${ref}`);
 
 test("step 7 checks the merge of main and the head before merging", () => {
   assert.match(step7, /\*\*Base behind main\?\*\* Before you treat the head as checked, merge main into the branch/);

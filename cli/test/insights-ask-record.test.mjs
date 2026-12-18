@@ -186,7 +186,9 @@ test("AC-334-6: WHEN ask/SKILL.md is read THEN its ping step names --rule and it
   const ping = text.split("3. **Ping and record it:**")[1].split("\n4. ")[0];
   assert.match(ping, /node \.claude\/hooks\/notify\.mjs [^\n]*--rule <file>:<line>/);
   assert.match(ping, /--always-stop/);
-  const replies = text.split("## Replies")[1].split("\n## ")[0];
+  // #2685: the answer step moved to the reference the entry's "Replies" trigger loads.
+  assert.ok(text.split("## Replies")[1].split("\n## ")[0].includes("Load `references/replies.md` now"));
+  const replies = readFileSync(join(REPO, ".agents/skills/ask/references/replies.md"), "utf8");
   const cmd = replies.match(/`node \.agents\/skills\/coordinate\/scripts\/insights\.mjs (write ask answered=<[^>]+>)`/);
   assert.ok(cmd, "the answer step names insights.mjs write ask answered=<...>");
   // The command as the skill prints it works: it writes the answered record.

@@ -46,6 +46,7 @@ Your brief starts with "You're the loop" and has an `Automation level:` line? Go
 2. **Pick work** (`references/dispatch.md`): the ready queue, the pass status in `docs/pyramid.md`, then `status:ready` issues of the `building` pass by priority. Skip outside issues, unmet dependencies, `[NEEDS CLARIFICATION]`, a body failing `check-issue-readiness.mjs` on a decision, and live claims. Run `overlap.mjs` before every start: exit 1 clash, exit 2 retry next sweep, **exit 3 stop** (start and claim nothing; never clear it yourself). Stay within "In flight at once" (3 if unset, 1 on a short machine).
 3. **Claim it:** ledger row first, then `status:in-progress` and `Claimed by <session name> at <time> · branch feat/<n>-<short-name>` (`fix/` for a bug), recording the body's SHA-256, the acceptance checks and the out-of-scope text.
 4. **Start one fresh builder per issue** on its claimed branch, own worktree or cloud session, model and effort from `routing`. The brief names the issue, the branch and **every skill on its `Skills:` line**, and says "you're a builder: start no builder or sub-agent". A cloud brief carries a `research/scripts/research-lookup.mjs packet` (#2068). `machine.mjs check` first; open the launch's operation key, then `ledger.mjs dispatch` right before the launch (only exit 0 allows it).
+   - **One brief, one job** (`routing`, Rules). Split every agent job into small, single-purpose tasks before it runs: each brief you dispatch carries one question or one deliverable.
 5. **Act when something reports back.** A remote job's "ok" is no proof: check the forge with `remote-proof.mjs` (#2432). Pass a builder's look on with *"Anything you'd change?"* (on Full, an FYI). Stuck isn't stopped, and a short machine lowers the load, never waits on the person.
 6. **Check each pull request, in order; stop at the first failure** (`references/checks.md`, every time): 6.1 local checks on the exact head sha by an agent other than the builder, ending in one `Checks: pass @ <sha>` or `Checks: fail @ <sha>` comment (workflows never count); 6.2 `pr-review`; 6.3 `qa` before-merge; 6.4 `pr-security` on the risky lane; 6.5 the human gate (`ask` step 0, then `references/checks.md`). A review stays assigned until a durable verdict exists (`review-assignment.mjs`). A failure goes to a fresh builder after `dispute.mjs` (a twice-upheld must fix goes to an adjudicator); the review cap is two rejected rounds (three at complexity 6–7).
 7. **Merge through one queue,** one pull request at a time, only with `merge.mjs` at the checked sha (`references/merge.md`). Checks are a periodic audit, never a merge gate (#2457): in the default `[gates] mode = "audit"` it reads the review verdict, request-changes, conflicts, the agent-file guard and the hold check; only `mode = "gate"` adds the records check and the full `head-gate.mjs`.
@@ -59,9 +60,12 @@ Follow `references/end-of-pass.md` at each gate. Keep building gate issues. The 
 
 ## Go easy on the GitHub API
 
-Only you read the board, in one batched read per sweep, and act on events, sweeping every 10 minutes at most. Check `gh api rate_limit` (core and graphql) before a sweep: under 20% left, `T interval 30` and no new builders. Detail: `references/github-budget.md`.
+Only you read the board, in one batched read per sweep, and act on events, sweeping every 10 minutes at most. Detail: `references/github-budget.md`.
 
-- **Rate-limited:** `remaining` is 0 on either, or any `gh` call fails with a rate-limit 403 or 429. Switch to local mode (`references/local-mode.md`) until the later of the two `reset` times, or, for a secondary limit, until its `retry-after` seconds have passed. Go on with the work that doesn't need GitHub, and report it as [blocked tools and rate limits](../ask/references/agent-rules.md#blocked-tools-and-rate-limits) says: an ℹ️ FYI with that time.
+- **Check `gh api rate_limit` before a sweep.** It's free. Read both `resources.core` and `resources.graphql`.
+  - **Under 20% left on either:** start no new builders and sweep every 30 minutes, as "Low or exhausted API" in [`references/local-mode.md`](references/local-mode.md) says.
+  - **Rate-limited:** `remaining` is 0 on either, or any `gh` call fails with a rate-limit 403 or 429. Switch to local mode ([`references/local-mode.md`](references/local-mode.md), "Low or exhausted API") until the later of the two `reset` times. Go on with the work that doesn't need GitHub, and report it as [blocked tools and rate limits](../ask/references/agent-rules.md#blocked-tools-and-rate-limits) says: an ℹ️ FYI with that time.
+  - **Save each sweep's lists** where local mode reads them: the cache in `board.md`, "Render".
 
 ## Rules
 
@@ -77,7 +81,7 @@ The full rules are in `references/rules.md`. Never deploy to production or launc
 | `references/rules.md` | Start; a restart; a pull request that changes agent rules or check code; a temporary gate. |
 | `references/github-budget.md` | Start, and whenever a sweep reads GitHub or hits a rate limit. |
 | `references/timers.md` | Arming, firing or stopping the sweep timer or the supervisor. |
-| `references/local-mode.md` | No remote, a remote that isn't GitHub, or GitHub's API is rate-limited. |
+| `references/local-mode.md` | No remote, a remote that isn't GitHub, or GitHub's API is rate-limited or under 20% left. |
 | `references/sweep-start.md` | Loop steps 0 and 1, every sweep. |
 | `references/dispatch.md` | Loop steps 2 to 5. |
 | `references/checks.md` | Loop step 6, every pull request. |

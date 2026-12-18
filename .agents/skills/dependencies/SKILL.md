@@ -1,6 +1,6 @@
 ---
 name: dependencies
-description: Use when adding, upgrading or replacing a package ("add a library for this", "which package should we use", "is this licence ok", "upgrade dependencies").
+description: Use when choosing, adding or upgrading a package, or checking its licence ("which package should we use", "is this licence ok").
 ---
 
 # Dependencies: reuse a good library, check it, pin it
@@ -9,7 +9,7 @@ Use well-kept libraries for solved problems, and check each one before it lands 
 
 ## Rules
 
-1. **Use a popular, maintained library for solved commodity problems.** Forms, dates, validation, data fetching, accessible UI parts and charts are solved. Write your own only for what is specific to the product: who may do what, and what happens after a failure.
+1. **Reuse before you build:** an open-source library first, then a free-tier service, then build it yourself. **Use a popular, maintained library for solved commodity problems.** Forms, dates, validation, data fetching, accessible UI parts and charts are solved. Write your own only for what is specific to the product: who may do what, and what happens after a failure.
 2. **Verify the package is real before you install it.** Never install a name you guessed or one an AI suggested without checking. On the registry (`npm view <pkg>`, or the registry's page), confirm:
    - it exists, and it's the one you meant. Watch for look-alike names (`lodahs` for `lodash`) and odd scopes;
    - it has real weekly downloads, named maintainers and a source repo that links back to it;

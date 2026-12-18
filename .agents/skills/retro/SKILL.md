@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Use for a look back at a thread, run, time window or project ("retro", "what went wrong tonight"), or when /back or /afk calls it.
+description: Use to look back at a run, thread, time window or project ("retro", "what went wrong tonight"), or when /back or /afk calls it.
 ---
 
 # /retro: an after-action review
@@ -61,18 +61,12 @@ Pick one. Name it in the file, like `thread`, `run-v0-9`, `window-4h` or `projec
 A finding goes where it belongs (`belongs: project | kit | tool`, #323, #338). Write a `note` record for each: `node .agents/skills/coordinate/scripts/insights.mjs write note kind_of=<went-right|went-wrong|look-again> belongs=<project|kit|tool> text="<one line>" links=<record files the finding points to>`.
 
 - **A problem in this app** (its code, tests, docs, checks or setup), `belongs: project`: open an issue here with the `issues` skill. Below Full, don't add `status:ready`: the person picks it. On Full, add `status:ready` and a priority, so the loop builds it.
-- **A flaw in the kit itself** (a skill step that's wrong or missing, a script, a hook, a template), `belongs: kit`: a kit lesson, which stays local (#2416). At every level, Full included, nothing goes upstream: no issue, comment or search in the kit's repo, because no sender bound to the owner's consent exists yet.
-  - Write the lesson record to a JSON file in your temp folder, never in the repo. Its keys are exactly `kit_version`, `component`, `category`, `tool`, `model_family`, `automation`, `cost` (`extra_runs`, `hours_stuck`), `lesson`, `suggested_fix` and `repo_key`; there is no title or body.
-  - Stage it: `node .agents/skills/retro/scripts/kit-lesson.mjs stage <file>`. It runs `lesson check` and keeps an accepted lesson in the clone's git folder. Its output never repeats the draft's text. Never quote the draft in a diagnostic, the retro, `docs/state.md` or the FYI either.
-  - Refused (exit 1)? Rewrite it in the kit's own words and stage it once more, or drop it. Exit 2? Drop it and write "kit lesson not staged" in the retro.
-  - Write "draft for the kit" as the link, and list it in the FYI. The fix in this project, if there is one, is still a project issue (above).
+- **A flaw in the kit itself** (a skill step that's wrong or missing, a script, a hook, a template), `belongs: kit`: a kit lesson, which stays local (#2416). At every level, Full included, nothing goes upstream: no issue, comment or search in the kit's repo. Stage it with `references/kit-lesson.md`, then write "draft for the kit" as the link. The fix in this project, if there is one, is still a project issue (above).
 - **A flaw in the tool** (Claude Code, Codex or another program the kit runs on), `belongs: tool`: no issue here. Name it in the retro with its pointer and the workaround, and tell the person in the FYI.
 
 ## Callers
 
-- `/back` prints `retro-actions.mjs due` on every return, a quiet one too. "no due retro actions" needs no model call.
-- `/back` calls it every time with the run's scope, `--since` the last retro (`retro-due.mjs since`), and `/afk` at the hard stop. A timed layer (#829) calls it with `--since 1h` or `4h`.
-- The loop's sweep (`coordinate` step 10) starts it in a background sub-agent when `scripts/retro-due.mjs sweep` prints `due --since <time>`: the last retro on main is over 24 hours old, or 5 or more pull requests merged since. It starts none while a retro pull request is open, one is in flight, or today's retro is on main.
+- Deciding whether or when to start a retro? Follow `references/callers.md`: each caller's schedule, `retro-actions.mjs due`, `retro-due.mjs sweep` and when none starts.
 - `/back` uses step 7. `/afk` lands its records after `/retro` returns.
 - For a timed `/retro --since <window>` with findings, the caller lands the records after `/retro` returns, with `references/land-records.md`.
 - Any other caller that gets records from `/retro` lands them after it returns, with the same landing, verification and squash-merge. `/back` and `/afk` land once, as above.
@@ -84,6 +78,8 @@ Load a file only when its row fits.
 | File | Load when |
 |---|---|
 | `references/land-records.md` | `/back` called this skill and you reach step 7, or you are a caller landing records after `/retro` returns. |
+| `references/kit-lesson.md` | A finding has `belongs: kit` (Routing). |
+| `references/callers.md` | You are deciding whether or when to start a retro (Callers). |
 
 ---
 

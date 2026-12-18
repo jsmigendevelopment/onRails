@@ -6,7 +6,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "./child.mjs";
-import { safeEnv, tmp } from "./helpers.mjs";
+import { safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { fakePull } from "./trust-fixtures.mjs";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const BOARD = join(REPO, ".agents/skills/coordinate/scripts/board.mjs");
@@ -45,6 +46,35 @@ const section = (text, heading) => text.split(/^## /m).find((p) => p.startsWith(
 /** The ask lines under the two "needs the person" headings. */
 const asks = (text) => [section(text, "🛑"), section(text, "⏳")].join("\n").split("\n").filter((l) => l.startsWith("- "));
 const lineFor = (text, title) => asks(text).find((l) => l.includes(title)) ?? "";
+
+test("AC-2091-7: the coordinator closes an ordinary ask only with a live, verified relay reply for its current revision", unixOnly, () => {
+  for (const [body, graphError, closes] of [
+    [`${A} Yes`, false, true],
+    [`${A} Yes`, true, false],
+    [`${A}0 Yes`, false, false],
+  ]) {
+    const s = setup([ask(A, "Relay question", { issue: 8 }), ask(B, "Sibling question", { issue: 8 })]);
+    execFileSync("git", ["remote", "add", "origin", "https://github.com/acme/app"], { cwd: s.checkout, env: safeEnv() });
+    fakePull(s.cache, { isPull: false, graphError,
+      comments: [{ id: 301, node_id: "IC_301", body, user: { login: "acme-relay[bot]", type: "Bot", id: 4242 },
+        performed_via_github_app: { id: 77 } }],
+      extra: {
+        "api -H Accept: application/vnd.github.raw+json repos/acme/app/contents/docs/profile.toml":
+          '[trust]\nrelay_app_login = "acme-relay[bot]"\nrelay_app_user_id = 4242\nrelay_app_id = 77\n',
+        "api apps/acme-relay": JSON.stringify({ id: 77, owner: { login: "acme-owner" } }),
+      },
+    });
+    assert.match(lineFor(render(s), "Relay question"), /ask-000000001-0000a@r1/);
+    const result = spawnSync(process.execPath, [BOARD, "event", "decision", `id=${A}`, "issue=8", "relay=301", "--project", "app"], {
+      cwd: s.checkout, encoding: "utf8",
+      env: safeEnv({ HOME: s.home, CLAUDE_PROJECT_DIR: "", ONRAILS_NOW: NOW, ONRAILS_TRUSTED_ACCOUNTS: "" }, { bins: [s.cache] }),
+    });
+    assert.equal(result.status, closes ? 0 : 2, result.stdout + result.stderr);
+    const after = render(s);
+    assert.equal(Boolean(lineFor(after, "Relay question")), !closes, after);
+    assert.ok(lineFor(after, "Sibling question"), after);
+  }
+});
 
 test("AC-1438-1: WHEN two asks sit on one issue and one is answered by ID THEN the other survives an unrelated edit, a label removal, a merge and a new conversation", () => {
   for (const answer of [ev("resolved", "08", { id: A }), ev("decision", "08", { id: A, issue: 1 })]) {

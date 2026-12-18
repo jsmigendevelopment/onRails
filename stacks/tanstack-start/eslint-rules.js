@@ -1,7 +1,10 @@
 // The app's own lint rules, for what no maintained plugin checks the way the code style wants.
 // Each is small; its test is a deliberate violation in a scratch copy (see the stack skill).
 
+import { paramsNeedParse } from './eslint-rules.params-parse.js'
+import { startNoAutoCodeSplitting } from './eslint-rules.start-config.js'
 import { viewReads } from './eslint-rules.view-reads.js'
+import { zodJitless } from './eslint-rules.zod-jitless.js'
 
 const ISSUE = /\(#\d+\)/
 const WARNING_WORD = /\b(TODO|FIXME|XXX|HACK)\b(?!\(#\d+\))/
@@ -73,6 +76,49 @@ const ssrNeedsReason = {
           return context.report({ node, messageId: 'redundant' })
         if (context.sourceCode.getCommentsBefore(node).length === 0)
           context.report({ node, messageId: 'bare' })
+      },
+    }
+  },
+}
+
+/**
+ * Worker bindings from `cloudflare:workers` are read inside a handler or `createServerOnlyFn`,
+ * never at module scope (the stack skill's Gotcha 2): module code runs once per isolate, before
+ * any request, and the client bundle evaluates it too. The import itself is fine.
+ */
+const workerEnvInHandler = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Forbid reading cloudflare:workers env at module scope' },
+    schema: [],
+    messages: {
+      moduleScope:
+        'A binding read at module scope. Read `env` inside a handler or createServerOnlyFn (stack skill, Gotcha 2).',
+    },
+  },
+  create(context) {
+    const reportModuleScopeReads = (variable) => {
+      for (const ref of variable.references) {
+        if (ref.from.variableScope.type === 'module' || ref.from.variableScope.type === 'global')
+          context.report({ node: ref.identifier, messageId: 'moduleScope' })
+      }
+    }
+    return {
+      'ImportDeclaration[source.value="cloudflare:workers"] > ImportSpecifier[imported.name="env"]'(node) {
+        context.sourceCode.getDeclaredVariables(node).forEach(reportModuleScopeReads)
+      },
+      // `import * as workers from 'cloudflare:workers'` reaches env as `workers.env`.
+      'ImportDeclaration[source.value="cloudflare:workers"] > ImportNamespaceSpecifier'(node) {
+        context.sourceCode.getDeclaredVariables(node).forEach((variable) =>
+          reportModuleScopeReads({
+            references: variable.references.filter(
+              (ref) =>
+                ref.identifier.parent.type === 'MemberExpression' &&
+                ref.identifier.parent.object === ref.identifier &&
+                ref.identifier.parent.property.name === 'env',
+            ),
+          }),
+        )
       },
     }
   },
@@ -152,6 +198,120 @@ const queryClientPerRequest = {
   },
 }
 
+const D1_MAX_BOUND = 100
+
+/**
+ * The stack skill's Gotcha 9: a D1 statement takes at most 100 bound parameters. Counts the
+ * arguments written out in `prepare(...).bind(...)`. A spread is dynamic, so its caller chunks it.
+ */
+const d1BindLimit = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Limit a D1 prepare().bind() to 100 written-out bound parameters' },
+    schema: [],
+    messages: {
+      over: 'This bind passes {{count}} parameters; D1 takes at most {{max}} per statement. Chunk the rows into several statements (batch them).',
+    },
+  },
+  create(context) {
+    return {
+      'CallExpression[callee.property.name="bind"][callee.object.callee.property.name="prepare"]'(node) {
+        const count = node.arguments.length
+        if (count <= D1_MAX_BOUND || node.arguments.some((a) => a.type === 'SpreadElement')) return
+        context.report({ node: node.callee.property, messageId: 'over', data: { count, max: D1_MAX_BOUND } })
+      },
+    }
+  },
+}
+
+const LOCAL = /^\.\.?\//
+const EXTENSION = /\.(?:[cm]?[jt]s|[jt]sx|json)$/
+
+/**
+ * The stack skill's Gotcha 25: Vite 8's native config loader needs the extension on every local
+ * file `vite.config.ts` imports. Package specifiers resolve through node_modules and are left alone.
+ */
+const viteConfigImportExtensions = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require the file extension on local imports in vite.config.ts' },
+    schema: [],
+    messages: {
+      bare: "Vite 8's native config loader needs the extension: import '{{ source }}.ts' (stack skill, gotcha 25).",
+    },
+  },
+  create(context) {
+    const check = (node) => {
+      const source = node.source?.value
+      if (typeof source !== 'string' || !LOCAL.test(source) || EXTENSION.test(source)) return
+      context.report({ node: node.source, messageId: 'bare', data: { source } })
+    }
+    return {
+      ImportDeclaration: check,
+      ExportNamedDeclaration: check,
+      ExportAllDeclaration: check,
+      ImportExpression: check,
+    }
+  },
+}
+
+const RETIRED_LOADS = new Set(['ensureQueryData', 'prefetchQuery'])
+
+/**
+ * The stack skill's Gotcha 11: TanStack Query 5.108 deprecates `ensureQueryData` and
+ * `prefetchQuery`. A loader starts its read with `queryClient.query()` or `queryClient.infiniteQuery()`.
+ */
+const retiredQueryLoads = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Refuse the deprecated ensureQueryData and prefetchQuery on the query client' },
+    schema: [],
+    messages: {
+      retired:
+        '`queryClient.{{ name }}()` is deprecated in TanStack Query 5.108. Use `queryClient.query()` or `queryClient.infiniteQuery()` (stack skill, gotcha 11).',
+    },
+  },
+  create(context) {
+    const isClient = (node) =>
+      (node.type === 'Identifier' && node.name === 'queryClient') ||
+      (node.type === 'MemberExpression' && !node.computed && node.property.name === 'queryClient')
+    return {
+      'CallExpression > MemberExpression.callee[computed=false]'(node) {
+        if (RETIRED_LOADS.has(node.property.name) && isClient(node.object))
+          context.report({ node: node.property, messageId: 'retired', data: { name: node.property.name } })
+      },
+    }
+  },
+}
+
+const RETRY_ON_MOUNT =
+  'NewExpression[callee.name="QueryClient"] Property[key.name="defaultOptions"] > ObjectExpression > Property[key.name="queries"] > ObjectExpression > Property[key.name="retryOnMount"]'
+
+/**
+ * The stack skill's Gotcha 18: an explicit `retryOnMount` in the QueryClient's query defaults is
+ * `false`, so a query error the server rendered stays on screen instead of refetching on hydration
+ * (the refetch flashed a loading state and became the page's LCP). Per-query overrides stay free.
+ */
+const noRetryOnMount = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require retryOnMount: false in the QueryClient query defaults' },
+    schema: [],
+    messages: {
+      retry:
+        '`retryOnMount` refetches a server-rendered error on hydration and flashes a loading state. Set it to false (the stack skill, Gotcha 18).',
+    },
+  },
+  create(context) {
+    return {
+      [RETRY_ON_MOUNT](node) {
+        if (node.value.type !== 'Literal' || node.value.value !== false)
+          context.report({ node, messageId: 'retry' })
+      },
+    }
+  },
+}
+
 const PENDING = { defaultPendingMs: 300, defaultPendingMinMs: 500 }
 
 /**
@@ -182,6 +342,60 @@ const routerPendingDefaults = {
           else if (prop.value.type !== 'Literal' || prop.value.value !== expected)
             context.report({ node: prop, messageId: 'wrong', data: { name, expected } })
         }
+      },
+    }
+  },
+}
+
+/** The function a node sits in, when that function is `getRouter` (declared or assigned). */
+function enclosingGetRouter(context, node) {
+  const fn = context.sourceCode.getAncestors(node).findLast((a) => FUNCTION.test(a.type))
+  const name = fn?.id?.name ?? (fn?.parent.type === 'VariableDeclarator' ? fn.parent.id.name : undefined)
+  return name === 'getRouter' ? fn : undefined
+}
+
+/** `setupRouterSsrQueryIntegration({ router, queryClient })`: both keys passed. */
+const passesBoth = (node) => {
+  const keys = new Set(
+    node.arguments[0]?.type === 'ObjectExpression'
+      ? node.arguments[0].properties.filter((p) => p.type === 'Property').map((p) => p.key.name)
+      : [],
+  )
+  return keys.has('router') && keys.has('queryClient')
+}
+
+/**
+ * The stack skill's Streaming rule and Gotcha 10: getRouter() hands its router and its per-request
+ * QueryClient to the Router and Query SSR integration. Without it, loader data and streamed queries
+ * are fetched on the server but never dehydrated, so the browser fetches them all again.
+ */
+const routerSsrQuery = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Require getRouter() to pass its router and queryClient to the SSR query integration',
+    },
+    schema: [],
+    messages: {
+      missing:
+        'getRouter() calls setupRouterSsrQueryIntegration({ router, queryClient }) before returning the router, or server-loaded queries never reach the browser (the stack skill, Streaming).',
+    },
+  },
+  create(context) {
+    const routers = []
+    const integrated = new Set()
+    return {
+      'CallExpression[callee.name="createRouter"]'(node) {
+        const fn = enclosingGetRouter(context, node)
+        if (fn) routers.push({ node, fn })
+      },
+      'CallExpression[callee.name="setupRouterSsrQueryIntegration"]'(node) {
+        const fn = enclosingGetRouter(context, node)
+        if (fn && passesBoth(node)) integrated.add(fn)
+      },
+      'Program:exit'() {
+        for (const { node, fn } of routers)
+          if (!integrated.has(fn)) context.report({ node, messageId: 'missing' })
       },
     }
   },
@@ -225,6 +439,18 @@ export const storeImports = {
     'A store holds client-only state. Server data and its types stay in TanStack Query (the module hooks).',
 }
 
+/**
+ * For a module's search.ts: route parsers ship in the entry chunk with the route tree, so a schema
+ * library there costs every page (stack skill, "Routes, search params and server data"). Types may
+ * come from it; the server keeps checking input with the module's Zod schemas.
+ */
+export const searchParserImports = {
+  group: ['zod', 'zod/*'],
+  allowTypeImports: true,
+  message:
+    'A route parser ships on every page: write it as a plain function, not Zod. The server still checks input with the module schemas.',
+}
+
 export default {
   meta: { name: 'local' },
   rules: {
@@ -232,8 +458,17 @@ export default {
     'exception-needs-issue': exceptionNeedsIssue,
     'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
+    'worker-env-in-handler': workerEnvInHandler,
     'd1-bind-no-undefined': d1BindNoUndefined,
     'query-client-per-request': queryClientPerRequest,
+    'd1-bind-limit': d1BindLimit,
+    'vite-config-import-extensions': viteConfigImportExtensions,
+    'retired-query-loads': retiredQueryLoads,
     'router-pending-defaults': routerPendingDefaults,
+    'router-ssr-query': routerSsrQuery,
+    'no-retry-on-mount': noRetryOnMount,
+    'zod-jitless': zodJitless,
+    'params-need-parse': paramsNeedParse,
+    'start-no-auto-code-splitting': startNoAutoCodeSplitting,
   },
 }

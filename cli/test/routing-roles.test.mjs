@@ -34,7 +34,8 @@ test("AC-379-1: WHEN routing is read THEN it has the three roles with the owner'
 });
 
 test("AC-379-1: WHEN routing is read THEN it has the escalation rule: one step per verified failure, two at most", () => {
-  const rule = section(read(".agents/skills/routing/SKILL.md"), "Escalation");
+  // #2677: the entry keeps the trigger; the steps live in the reference it loads.
+  const rule = `${section(read(".agents/skills/routing/SKILL.md"), "Escalation")}${read(".agents/skills/routing/references/escalation.md")}`;
   assert.match(rule, /one step per verified failure, two steps at most/i);
   assert.match(rule, /Sonnet to Opus, then effort up/);
   assert.match(rule, /Infrastructure errors and process blocks don't count against the model/);
@@ -295,7 +296,7 @@ test("AC-379-2: WHEN an effort says xhigh THEN it reads as extra-high, and the t
 });
 
 test("AC-379-1: WHEN the review cap meets the escalation THEN a step left is taken, never the next tier, and the README says the effort is the base", () => {
-  const escalation = section(read(".agents/skills/routing/SKILL.md"), "Escalation");
+  const escalation = read(".agents/skills/routing/references/escalation.md");
   assert.match(escalation, /with a step left, the extra round takes that step, never the next tier; with none left, go straight to the split \(#406\)/);
   const decision = read("docs/decisions/379-1.md");
   assert.match(decision, /with a step left, the extra round takes that step, never the next tier; with none left, the issue goes straight to the split/);

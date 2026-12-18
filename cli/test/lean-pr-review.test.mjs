@@ -50,3 +50,52 @@ test("AC-2585-1: WHEN a normal review moves from reading the diff to preparing a
     assert.ok(bytes < BEFORE_BYTES, `${kit} entry is smaller: ${BEFORE_BYTES} B before, ${bytes} B after`);
   }
 });
+
+// #2687: the step 1 walkthrough for checking automatic acceptance evidence loads from references/acceptance-evidence.md.
+const EVIDENCE = "references/acceptance-evidence.md";
+// The entry file's UTF-8 size before #2687, on both targets.
+const BEFORE_2687_BYTES = 26034;
+const RED_ON_MAIN = "node .agents/skills/pr-review/scripts/red-on-main.mjs --head <full head sha>";
+const TRIGGER = "**Checking `auto` acceptance evidence, or tests fail on main?**";
+
+test("AC-2687-1: WHEN the installed pr-review instructions are followed for the initial diff inventory and for checking automatic acceptance evidence THEN only the latter path loads the full reference and both paths retain their required steps", () => {
+  const dir = tmp();
+  assert.equal(init(dir, { kitDir: coreKitDir, home: tmp(), log: logger() }), 0);
+  for (const kit of [".agents/skills", ".claude/skills"]) {
+    const entry = read(dir, `${kit}/pr-review/SKILL.md`);
+    const step1 = entry.split("\n1. ")[1]?.split("\n2. ")[0] ?? "";
+
+    // The diff inventory path: its required steps stay inline, with no reference to load.
+    assert.match(step1, /^\*\*Every `auto` acceptance check has a test whose title carries its ID\.\*\*/, `${kit} keeps the AC inventory inline`);
+    assert.ok(step1.includes("A missing ID, or a test that doesn't prove its check, is a must fix."), `${kit} keeps the inventory's must fix`);
+    assert.ok(step1.includes("**Never run the full checks to review.**"), `${kit} keeps review independence from the full checks`);
+    assert.ok(step1.includes("**Briefed to run them yourself?**"), `${kit} keeps the briefed-run steps inline`);
+
+    // The evidence path: one trigger in step 1, before step 2, that keeps the mandatory step and loads the reference.
+    const trigger = step1.split("\n").filter((line) => line.includes(TRIGGER));
+    assert.equal(trigger.length, 1, `${kit} has one evidence trigger in step 1`);
+    assert.ok(trigger[0].includes("before any verdict"), `${kit} trigger keeps the step mandatory before a verdict`);
+    assert.ok(trigger[0].includes(`read \`${EVIDENCE}\``), `${kit} trigger points at ${EVIDENCE}`);
+    assert.ok(trigger[0].includes("never a pass and holds the pull request"), `${kit} trigger keeps the unknown-holds outcome`);
+    const references = entry.split("## References")[1] ?? "";
+    assert.match(references, new RegExp(`^\\| \`${EVIDENCE.replace(".", "\\.")}\` \\| You check \`auto\` acceptance evidence`, "m"), `${kit} indexes ${EVIDENCE}`);
+
+    // No second inline copy of the walkthrough.
+    for (const moved of [RED_ON_MAIN, "**Tests fail on main?**", "**Record every AC at the head**", "`independent_expected`", "Go AC discovery"]) {
+      assert.ok(!entry.includes(moved), `${kit} entry holds no inline ${moved}`);
+    }
+
+    // The link resolves in the installed kit, and the reference keeps the proof standard and every failure outcome.
+    assert.ok(exists(dir, `${kit}/pr-review/${EVIDENCE}`), `${kit}/pr-review/${EVIDENCE} is installed`);
+    const evidence = read(dir, `${kit}/pr-review/${EVIDENCE}`);
+    for (const kept of [
+      RED_ON_MAIN, "paste its table into the verdict", "`red (assertion)` is the proof", "`cannot-run`", "`green on base`",
+      "`pass`, `fail` or `unknown`", "is `unknown`, never a pass, and it holds the pull request: request changes with a must fix at that AC",
+      "`ran`", "`rejects_wrong`", "`positive_control`", "`independent_expected`", "`ac-without-test` must fix",
+      "Go AC tests aren't run yet (#1678)", "AC name not a plain literal",
+    ]) assert.ok(evidence.includes(kept), `${kit} reference keeps ${kept}`);
+
+    const bytes = Buffer.byteLength(entry, "utf8");
+    assert.ok(bytes < BEFORE_2687_BYTES, `${kit} entry is smaller: ${BEFORE_2687_BYTES} B before, ${bytes} B after`);
+  }
+});

@@ -1,6 +1,6 @@
 ---
 name: build
-description: Use when implementing one issue ("implement issue 12", "build this issue", "work on issue 7", or a brief that says use the build skill).
+description: Use when implementing one numbered issue ("implement issue 12", "build this issue").
 ---
 
 # Build: one issue, one fresh session, inside the fence
@@ -27,18 +27,9 @@ description: Use when implementing one issue ("implement issue 12", "build this 
    - **Blocked by setup** (no environment, key, account or access)? Climb "Try before you block" in `ask`. What's left gets a `needs-human` record with the "Setup step for you" and a ping, in this turn. Then build every part that doesn't need it. Never end on "the person will have to fix it" in chat alone.
 3. **Branch from a fresh main,** never from your checkout: your session's copy can be older. Run `git fetch origin main` and branch from `origin/main` (`fix/` for a bug). In the loop, use the branch your brief names. Before you push, `git fetch origin main` again and merge main into your branch. No issue, no branch: ask for one. Start each commit message with the issue number, and end it with the trailer `Builder-run: <your session or thread id>` (#2348). `merge-ready.mjs` reads these trailers to refuse a review from the run that built the head, so a pull request with no builder run named never merges on its own.
    - **The hooks block** (`git-hooks.mjs`, `file-guard.mjs`): a commit with an AI credit line; a push from a branch that isn't `feat/<n>-<short-name>` or `fix/<n>-<short-name>` (`ONRAILS_NO_ISSUE="<reason>"` for a `no-issue` pull request), or at 1,000 changed lines or more; and reading `.env*` or token files. Agents never edit under `.github/workflows/`, and the hooks block it.
-   - **Run alone, and no claim on the issue names your branch?** Comment one, as `coordinate` step 3 writes it: `Claimed by <session> at <time> · branch <your branch>`. The loop's local checks run only a branch a claim names.
+   - **Run alone** (no coordinator or live thread above you)? Read [`references/run-alone.md`](references/run-alone.md) for the claim line, and claim only if no claim on the issue names your branch: never a second claim. In the loop, the claim is the coordinator's.
 4. **Copy the nearest example.** Find the closest module, route or test the repo already has, and match its naming, error handling, layout and test style. Never free-write a module: copy the nearest one and rename it.
-5. **Tests first: red, green, refactor.** Turn every `auto` acceptance check into a test whose title starts with the check's ID: `AC-12-2: WHEN a visitor is signed out THEN the list answers 401`. One check per test. Take one check at a time:
-   1. **Red.** Write the test for this check. Run it and watch it fail for the right reason: the assertion, not a typo or a missing import.
-   2. **Green.** Write the least code that makes it pass. Nothing for the next check yet.
-   3. **Refactor.** Tidy names and repeats while every test stays green. No new behaviour.
-
-   Then the next check. Don't write every test first and then all the code: a batch of tests tests what you imagined, not what you built.
-   - **A bug or core logic** (business rules, permissions, money): small steps, one small test per cycle. A bug fix starts with a test that reproduces it (the `diagnose` skill). For wiring, a simple screen or config, bigger steps are fine, but each check's test still comes before its code.
-   - Test behaviour through the public interface. Mock only the edges: network, clock, randomness. Use the memory fake, not mocks of your own code.
-   - Expected values come from the issue or a worked example, never recomputed the way the code computes them.
-   - No snapshot tests for logic. Each test must fail without your change.
+5. **Tests first: red, green, refactor,** one check at a time. Each `auto` acceptance check gets one test, titled with the check's ID, before its code: red (it fails on the assertion), green (the least code), refactor (every test stays green). A bug fix starts with a test that reproduces it. **The issue carries an `auto` check?** Read [`references/testing.md`](references/testing.md), "The step 5 cycle", before the first test.
    - **Risky lane:** run the threat list's known-attack tests. Done when every covered attack fails as the issue says it should.
 6. **Stay inside the fence.** Build nothing from "Out of scope." Found another problem? Open a new issue for it.
 7. **Follow the design and the architecture:**
@@ -52,21 +43,16 @@ description: Use when implementing one issue ("implement issue 12", "build this 
 10. **Run the checks.** The project has a `check:related` command in "Commands that work here" in `AGENTS.md` or in `package.json`? Run it: lint, typecheck, the boundary check, build, and only the tests related to your change. Else run every check: lint, typecheck, the boundary check, tests and build. All of it must pass. The gate makes the one full run (`coordinate` 6.1). Step 12 says how to run them so they leave evidence.
 11. **Show it.** Did the step change what the person sees (a page, screen or view)? Then read [`references/show-it.md`](references/show-it.md) and follow it, and put the look in your report and the pull request. It starts the server through the process registry, names each faked part and asks what to change, built alone or in the loop. A change only the command line or a script sees skips this step and that file.
     - **Checking it in a browser yourself?** Load `test-by-hand-as-the-user`: predict every output first, move every input, and put its table in your report.
-12. **Open the pull request as a draft** (`gh pr create --draft`; if GitHub refuses drafts on this plan, open a normal one) with `Closes #<n>` in the body, the issue's try line, and, for each AC ID, the test file that covers it or the `agent` steps to try. Deleted or relaxed a test? Add one line per test file: `Authorized by: <file> · guard: <what it no longer checks> · issue: "<the issue's own words>"`. With no such words in the issue, don't do it (#2419). Keep the description short and factual. Reviewers judge the diff, not the description.
+12. **Open the pull request** only after these, which every path runs, local mode (step 13) included. Then read [`references/pull-request.md`](references/pull-request.md) and follow it for the draft, its body and the records after it. Local mode opens no pull request and skips that file.
    - **First, try to prove it wrong** (#2318). Spend up to 45 seconds looking for one counterexample: an input, caller or state where your change gives the wrong result. Start from the issue's `Keeps working:` caller and each check's `catches:` note. The 45 seconds cover only the search.
      - **Found a real defect?** Fix it before you open the pull request, however long the fix takes: a test that fails without the fix, then the checks again (step 10).
      - **Write the line** in the body: `Counterexample tried: <the case>. Result: held`, or `Result: fixed: <the defect and its fix>`.
      - **The build check:** `node .agents/skills/build/scripts/check-counterexample.mjs <body-file>`. Exit 1 (no line, no case, no result, or a defect not fixed)? Fix it, then open the pull request.
    - **Leave evidence for every check you claim** (#1349), on your committed, clean branch: `node .agents/skills/coordinate/scripts/evidence.mjs run --issue <n> [--artifact <path>]... -- <command>`, once per check. It runs the command itself and records the exit code it measured, never one you typed. A dirty worktree is exit 2. Commit the records last (`docs/evidence/`), as the only change after the checked code; any code change after a record means running it again. Then list each command exactly as `run` printed it after `Checks line:`, one per line, under a `Checks:` line in the pull request body. The gate's `evidence.mjs verify` refuses a claim with no passing record.
    - Before opening a risky-lane PR, run the self-attack pass (#372) on your own diff. Challenge the claims in the issue's title and threat list. Try inputs beyond the known-attack tests and compare the same inputs on current main. Fix blockers. Repeat the pass on the diff you will submit if it changes. List each attempt and its result in the PR body, including blockers you fixed. Update the record when the diff changes.
-   - **End the body** with the output of `node .agents/skills/coordinate/scripts/insights.mjs line job job=build issue=<n> outcome=pr-opened model=<model> effort=<effort> tool=<tool> started=<started>`, pasted as printed. `<started>` is the `at` in your start record. Its last line is the run line: job, model, effort and time so far (#129).
    - **Check your size first:** `node .agents/skills/coordinate/scripts/pr-size.mjs --base origin/main`, on your committed branch. It counts changed lines, not counting lockfiles, generated files and test fixtures. Aim for about 400. Exit 1? Split before you open it: 1,000 or more goes back unreviewed (`coordinate` step 6). File child issues through `issues` and narrow this branch to the first, or stack it into pull requests of under 1,000 each. Only a change that can't be split, like a mechanical rename, opens whole, with the `size-exception` label and a `Size exception: <reason>` line in its description.
      - For security work, follow `issues` step 6 before any split. Use the size exception if one entry point needs to stay whole.
-   - **Post the description's body record,** right after `gh pr create`, and again after every edit of the description. Save the PR with `gh api repos/<owner>/<repo>/pulls/<n> > <saved.json>`. Then, as its own command, run `node .agents/skills/ask/scripts/body-record.mjs line --json <saved.json> <n> --expect <the file you gave --body-file>`. Exit 0: post its one line as a comment on the PR. Exit 1: the live description isn't the text you wrote. Post nothing, and say so in your report. `pr-rules.mjs` reads the newest record where GitHub refuses GraphQL (#1691).
-   - **Before you post the ready line,** run `node .agents/skills/coordinate/scripts/missing-records.mjs <n> --repo <owner>/<repo> --sha <your pushed head>` and post its list with the line: a list, never a check's pass.
-   - **Post the preview,** where the project's `package.json` has `deploy:preview`: run `pnpm deploy:preview <n>` once the pull request is open, and again after each push, on the pushed head with nothing uncommitted. Link it in your report and on the pull request (the pack's script keeps one comment with it), so review and `qa` use it. It fails for a sign-in or a key? Climb "Try before you block" in `ask`, say what's left in your report, and go on.
    - **Hands-on** automation (see "Automation level" in `docs/stack.md`)? Don't open it unless the person said to. Push the branch and tell them its name and the check results.
-   - Then add `node .agents/skills/coordinate/scripts/board.mjs event pr-opened issue=<n> pr=<n> title="..."`.
 13. **Handing work on?** Anything you pass to another session is a handoff: write it down with the owner's exact words and schedule the follow-up (`../ask/references/handoffs.md`).
    - **No pull request** when your brief says "Local mode", or there's no GitHub remote or API: commit on the branch, push it if there's a remote, and give its head commit. `coordinate`'s local mode reviews and merges it (`../coordinate/references/local-mode.md`).
 14. **Finish:** `node .agents/skills/coordinate/scripts/board.mjs event finished issue=<n>`.
@@ -76,7 +62,7 @@ description: Use when implementing one issue ("implement issue 12", "build this 
     - **Done with a worktree** the loop made for you? Before it is removed: `procs.mjs stop worktrees --in <worktree>`. On Full, add `--yes`. Below Full, it lists first and stops nothing until the person says yes. It says it can't tell where processes run (macOS, Windows)? Say so and go on with the removal.
     - **In the loop** (your brief came from a coordinator, or you are the coordinator building it yourself in local mode): exit, or go back to the coordinator's step. Don't wait for the review, and don't reopen `coordinate`.
     - **Briefed by the live thread?** Take the in-the-loop path too. Report back to that thread, and don't open `coordinate`: it is the live thread's.
-    - **Run alone:** give the try line, then keep the loop moving. Hands-on? Stop and report. Otherwise open `coordinate` and run it from here. It arms a sweep timer only if `timer.mjs should-arm` says none is live. It takes your branch, if you made one, through review and merge, and starts the next ready issue. Stop only on a 🛑 blocker with nothing else that can move. **Done when** the next ready issue has started, or you said why nothing can.
+    - **Run alone:** read [`references/run-alone.md`](references/run-alone.md) and follow its finish: the try line, the Hands-on stop, the next-issue handoff and the timer check.
 
 ## Code rules
 
@@ -126,7 +112,9 @@ Load a file only when its row fits.
 | File | Load when |
 |---|---|
 | `references/show-it.md` | Step 11, and the change is visible: a page, screen or view. Never for a command-line-only change. |
-| `references/testing.md` | A test is hard to write, or you're unsure what to mock or whether a snapshot fits. |
+| `references/pull-request.md` | Step 12, once its checks pass and the branch becomes a pull request. Never in local mode. |
+| `references/run-alone.md` | Steps 2, 3 and 14, and you run alone. Never when the loop or the live thread launched you. |
+| `references/testing.md` | Step 5, and the issue carries an `auto` acceptance check. Also when a test is hard to write, or you're unsure what to mock or whether a snapshot fits. |
 | `references/code-style.md` | A code rule above is unclear, or you think one should bend here. |
 | `references/app-conventions.md` | An app rule above is unclear and `docs/architecture.md` doesn't settle it. |
 | `references/app-conventions-go.md` | The same, and `docs/stack.md`'s Backend row says Go. Read it beside `app-conventions.md`. |

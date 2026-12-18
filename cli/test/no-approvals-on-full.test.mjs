@@ -151,7 +151,7 @@ test("AC-211-1: WHEN the scan reads \"Ask the person to <verb> ...\" without a b
   for (const s of ["What to ask first.", "We ask first.", "They ask first, and we answer."]) assert.deepEqual(unconditionalAsks(s), [], s);
   const files = [".agents/skills/afk/SKILL.md", ".agents/skills/idea/SKILL.md", ".agents/skills/idea/references/naming.md", ".agents/skills/secrets/SKILL.md",
     ".agents/skills/test-by-hand-as-the-user/SKILL.md", ".agents/skills/qa/SKILL.md", "stacks/unity/PACK.md", "stacks/tanstack-start-addons/analytics/ADDON.md",
-    ".agents/skills/afk/references/overnight.md"];
+    ".agents/skills/qa/references/pre-merge.md", ".agents/skills/afk/references/overnight.md"];
   assert.deepEqual(scan(files).found, []);
   assert.ok(read(files[4]).includes("Use a test account or the preview, or, below Full, stop and ask. On Full, list it as not tested and put it in the FYI."));
   assert.ok(read(files[2]).includes("ask them to run `gh auth login` first. On Full, park it in the FYI and carry on locally."));

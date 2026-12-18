@@ -362,6 +362,7 @@ test("P1 AC-1214-5: no go or package manager starts; Go-only and Vitest-only run
 });
 
 test("AC-1214-1: pr-review's instructions describe the Go rows", () => {
-  const skill = readFileSync(new URL("../../.agents/skills/pr-review/SKILL.md", import.meta.url), "utf8");
+  // The Go rows are described in the acceptance evidence reference pr-review loads at step 1 (#2687).
+  const skill = readFileSync(new URL("../../.agents/skills/pr-review/references/acceptance-evidence.md", import.meta.url), "utf8");
   for (const words of [REASON, NOT_PLAIN]) assert.ok(skill.includes(words), words);
 });

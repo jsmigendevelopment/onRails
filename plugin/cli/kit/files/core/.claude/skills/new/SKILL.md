@@ -49,17 +49,8 @@ The person says what they want in their own words. **You** sort it into a fix, a
 
 5. **Hand off. Build no new machinery.** Each kind goes to the skills that already do the job:
    - **A fix:** open `issues` and write **one** issue now: what they saw, what the record says, the AC it breaks, and a try line. Tag it with the current pass. Never file a change as a fix.
-   - **A change:**
-     1. a short grill (`../idea/references/grill.md`): only the topic it touches, three questions at most;
-     2. write a new decision file, `docs/decisions/<issue>-<n>.md`, whose **Decision** line says `Replaces decision <id>` and names the old one. Its originator is **person**, with their words as the source. Leave the old decision as it is;
-     3. `issues` writes the issue, and cites both decisions.
-   - **A feature:**
-     1. a mini grill (`../idea/references/grill.md`): what it does, who it's for, and the decisions people forget, for this feature only;
-     2. both wireframes stages (`idea`'s `references/wireframes-layout.md`, then `references/wireframes-detail.md`) if it adds or changes screens;
-     3. `pyramid` cuts it into thin steps a person can try;
-     4. `issues` writes one issue per step.
-
-     **When:** below Full, ask *"Build it now, in this pass, or next pass?"* and recommend one. On Full, it goes in `docs/features.md` for the next pass gate, unless the person said now.
+   - **A change:** open `references/change.md` now and follow it: the short grill, a new decision whose line says `Replaces decision <id>`, and the issue.
+   - **A feature:** open `references/feature.md` now and follow it: the mini grill, the wireframes stages, the pyramid cut, the issues and when it's built.
    - **Too big for the current pass** (a new area of the app, a new outside service, or a data migration), whatever its kind: don't cut it now. Add a `docs/features.md` row in the person's words, originator **person**, status `idea`, so the next pass gate's re-plan places it. A data migration also goes on the always-stop list's path: the person says go before it runs.
 
 6. **Report, in at most 5 lines:**
@@ -67,6 +58,15 @@ The person says what they want in their own words. **You** sort it into a fix, a
    - the decision it replaces, for a change;
    - when the loop picks it up: the current pass (the loop's next sweep claims a `ready` issue), or the next pass gate's re-plan for a `docs/features.md` row;
    - how they'll try it: the issue's try line.
+
+## References
+
+Load a file only when its row fits.
+
+| File | Load when |
+|---|---|
+| `references/change.md` | Step 5: your pick is a change. |
+| `references/feature.md` | Step 5: your pick is a feature. |
 
 ## Done when
 

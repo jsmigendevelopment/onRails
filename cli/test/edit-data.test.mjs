@@ -75,9 +75,9 @@ test("#955 with #968: saved gh output without edit data shows nothing, with it t
   const trust = JSON.parse(out.stdout);
   assert.deepEqual(trust.map((i) => i.trust), [
     "trusted", // the issue itself
-    "trusted", // unedited owner comment
+    "agent", // unedited owner comment: the shared owner login is agent output (#2095)
     "hostile", // an outside account edited it
-    "trusted", // the owner edited it
+    "agent", // the owner edited it
     "hostile", // the body changed after gh read it
     "hostile", // GraphQL had no answer
     "hostile", // no node ID to ask about
