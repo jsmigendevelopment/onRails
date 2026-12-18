@@ -12,12 +12,12 @@ Last checked: 2026-11-23. Rules every recipe shares: [`README.md`](README.md). N
 
 ## The vendor's steps, reviewed
 
-Drizzle's entry point is "Fetch and follow https://orm.drizzle.team/agent-setup/prompt.md". Never follow the live URL. The reviewed copy of what it says:
+Drizzle's entry point is "Fetch and follow https://orm.drizzle.team/agent-setup/prompt.md". Never follow the live URL. The reviewed copy:
 
-- It sets up agent tools only. It never changes the schema, config, migrations or the database. `[V]`
-- **It needs `drizzle-orm@rc` and `drizzle-kit@rc` (1.0.0-rc.6, published 2026-11-20).** On a 0.x install it says to stop: upgrading is a separate task. `[V]`
-- Skill: `pnpm exec drizzle-kit skills`. It runs the third-party `skills` installer from vercel-labs (`skills@latest`, unpinned) to copy the skill bundled in the installed Kit. `[V]`
-- MCP server: the project's own Kit over stdio, never a downloaded copy. For Claude Code, from the package that owns Drizzle: `claude mcp add --transport stdio --scope project drizzle -- npx --no-install drizzle-kit mcp`, which writes `.mcp.json`. For Codex, a `[mcp_servers.drizzle]` entry in the project's `.codex/config.toml`. `[V]`
+- Agent tools only. It never changes the schema, config, migrations or the database. `[V]`
+- **Needs `drizzle-orm@rc` and `drizzle-kit@rc` (1.0.0-rc.6, published 2026-11-20).** On 0.x it says to stop: upgrading is a separate task. `[V]`
+- Skill: `pnpm exec drizzle-kit skills` runs vercel-labs' third-party `skills` installer (`skills@latest`, unpinned) to copy the Kit's bundled skill. `[V]`
+- MCP server: the project's own Kit over stdio, never a downloaded copy. Claude Code, from the package that owns Drizzle: `claude mcp add --transport stdio --scope project drizzle -- npx --no-install drizzle-kit mcp` (writes `.mcp.json`). Codex: a `[mcp_servers.drizzle]` entry in the project's `.codex/config.toml`. `[V]`
 - Verify by listing the server's tools. Never call a migration tool to test the connection. `[V]`
 
 New app on 0.x (stable), as Drizzle's D1 page and the pack do it:
@@ -29,18 +29,18 @@ pnpm add -D -E drizzle-kit@0.31.11
 
 ## Kit rules on top
 
-- **Stay on the stable 0.x line** until 1.0 is released (decision 256-1: the pack waits for 1.0 stable). A 1.0 upgrade is its own issue.
-- **On 1.0 rc, skills:** the installer prompts for the agent and scope. Pick user scope. Project scope would write into `.agents/skills`, the kit's folder.
+- **Stay on the stable 0.x line** until 1.0 is released (decision 256-1). A 1.0 upgrade is its own issue.
+- **On 1.0 rc, skills:** the installer asks for agent and scope. Pick user scope; project scope writes into `.agents/skills`, the kit's folder.
 - **On 1.0 rc, MCP:** pnpm form: `claude mcp add --transport stdio --scope project drizzle -- pnpm exec drizzle-kit mcp`. `.mcp.json` is an agent-rules file: its pull request is `needs-human`.
-- **The MCP server can write migration files and change the database its config points at.** Use it on local D1 only. Migrations reach test and production through the pack's deploy scripts (`pnpm deploy:test`, `pnpm deploy:production`), never through chat.
-- **No `d1-http` driver credentials.** Drizzle's D1 page puts an account ID, database ID and token in `drizzle.config.ts`. The pack generates SQL and lets `wrangler d1 migrations apply` run it, so no token is needed.
-- Tables follow `guide/app-conventions.md` (snake_case plurals, `created_at`, forward-only migrations). In a pack app, copy the nearest `*.table.ts`, then run `pnpm db:generate` and commit the SQL.
+- **The MCP server can write migration files and change the database its config points at.** Local D1 only. Migrations reach test and production through `pnpm deploy:test` and `pnpm deploy:production`, never chat.
+- **No `d1-http` driver credentials.** Drizzle's D1 page puts an account ID, database ID and token in `drizzle.config.ts`. The pack generates SQL and `wrangler d1 migrations apply` runs it, so no token.
+- Tables follow `guide/app-conventions.md` (snake_case plurals, `created_at`, forward-only migrations). In a pack app, copy the nearest `*.table.ts`, run `pnpm db:generate` and commit the SQL.
 
 ## Verify
 
 - `pnpm exec drizzle-kit --version` prints the pinned version.
-- `pnpm db:generate` writes SQL to `migrations/`, and `pnpm check:migrations` passes.
-- With the MCP server: `/mcp` in Claude Code shows `drizzle` connected and its tools listed.
+- `pnpm db:generate` writes SQL to `migrations/`; `pnpm check:migrations` passes.
+- With the MCP server: `/mcp` in Claude Code shows `drizzle` connected with its tools.
 
 ## Sources
 
@@ -50,4 +50,4 @@ pnpm add -D -E drizzle-kit@0.31.11
 
 ## Follow-up notes for the pack
 
-- Drizzle's agent tools need 1.0 rc; the pack is on 0.x. Re-check when 1.0 is stable, as its own issue.
+- Re-check when 1.0 is stable, as its own issue.
