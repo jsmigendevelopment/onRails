@@ -39,7 +39,6 @@
     "update": ["core"],
     "web-performance": ["core"],
     "web-security": ["core"],
-    "wireframes": ["core"],
     "writing-for-agents": ["core"],
     "writing-for-people": ["core"]
   },

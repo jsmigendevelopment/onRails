@@ -17,6 +17,13 @@ Run the steps in order. Don't write app code before step 10 unless the person sa
 
 **Each step names the skill to open.** Open it before the step, even if you think you know what it says. If your tool doesn't load it by name, read `../<skill>/SKILL.md` from this folder.
 
+## References
+
+| Load | When |
+|---|---|
+| `references/wireframes-layout.md` | wireframes stage 1, the layout (step 2), or new screens later |
+| `references/wireframes-detail.md` | wireframes stage 2, the detailed UI and UX, and its approval (steps 2 and 6) |
+
 ## Steps
 
 0. **Load the person's profile.** If `~/.onrails/profile.toml` (or `~/.ai-dev-workflow/profile.toml`, its folder's name before the rename) exists and this project has no `docs/profile.toml`, copy it in with `npx onrails profile copy`. Copying by hand? Replace `[research] library` and `library_path` with `# <key>: set in your personal profile only`: they name a private repo. If neither exists, offer once to make one from `templates/profile.toml`: *"Want a personal profile so I stop asking the same questions every app?"* Everything in the profile is a default you confirm, not a question you ask. On Full, don't offer a profile: use the project's or none. Finish the copy before the grill so `research-path.mjs` sees the project's research mode even before `git init`.
@@ -38,7 +45,7 @@ Run the steps in order. Don't write app code before step 10 unless the person sa
 1. **Listen to the pitch.** Below Full, ask the person to describe the idea in their own words: what it is, who it's for, and any features they already have in mind. Don't interrupt yet. Then play it back in 3–5 lines and give your honest first take: what's strong, what's unclear, what's risky. Don't flatter. On Full, the pitch came with `/idea`: play it back and go on, without waiting.
 
 2. **Product grill.** Open `grill` and run its product topics. Auto grill? `grill` loads `references/auto.md`: the seed questions, the self-grill, then the review. The review also picks the name shortlist's winner and the stage-1 layout. Until the repo exists, the notes live in a local `kickoff/` folder: `grill-log.md`, `decisions.md`, `features.md` and `vision.md`, each started from this skill's `templates/`, plus, in `repo` mode, `kickoff/research/README.md` from `templates/research-index.md`, so the first dossier has a home. With `[research] location = "private"` there is no project research index. Run `research-path.mjs <project dir>` before making the index. Create the template only when it returns the project research folder.
-   - **Background work starts here.** At the end of the main-flow topic, the grill starts the competitor scan (ready by the MVP topic; in `repo` mode at `kickoff/research/competitors.md`, in `private` mode in the private library, as the research skill says) and `wireframes` stage 1, the layout. Once look and feel is answered, it starts stage 2, the detailed UI and UX. Each screen is shown as it's done (full grill; in auto mode, hold screens for the review). No way to run them in the background? Draw stage 1 after the grill and stage 2 after step 5. The competitor scan runs `research-path.mjs` before its writes and reruns it before adding the index row.
+   - **Background work starts here.** At the end of the main-flow topic, the grill starts the competitor scan (ready by the MVP topic; in `repo` mode at `kickoff/research/competitors.md`, in `private` mode in the private library, as the research skill says) and wireframes stage 1, the layout (`references/wireframes-layout.md`). Once look and feel is answered, it starts stage 2, the detailed UI and UX (`references/wireframes-detail.md`). Each screen is shown as it's done (full grill; in auto mode, hold screens for the review). No way to run them in the background? Draw stage 1 after the grill and stage 2 after step 5. The competitor scan runs `research-path.mjs` before its writes and reruns it before adding the index row.
    - If the person needs a break, save and stop. `/back` resumes from the grill log.
 
 3. **Find the MVP.** This is the grill's MVP topic: **the one core piece that makes this app stand out,** made as good as possible, plus only the thin supporting slices it can't work without. Test each: *does the core work without it?* **The core is never filled in with a default.** If the person won't choose, stop here and say so. **On Full,** auto grill guesses the core from the pitch, records it as "AI pick, not reviewed", and goes on: never stop here. Write `kickoff/mvp.md` from `templates/mvp.md`.
@@ -47,7 +54,7 @@ Run the steps in order. Don't write app code before step 10 unless the person sa
 
 5. **Intermission: name it and make the repo,** while stage 2 finishes. Open `name`. After an auto grill, the name was picked at the review, so start at its step 3. On Full, `name` asks nothing. It runs `git init`, sets up GitHub if the person wants it, and moves `kickoff/` into `docs/`.
 
-6. **Approve the wireframes.** Below Full, revise the full stage-2 set until the person says yes (`wireframes` stage 2, steps 5 and 6). **Gate:** no tech grill and no pyramid until `docs/decisions.md` has the approval row. Auto grill doesn't skip it. **On Full,** skip the wait: record the row as "AI pick, not reviewed" (`wireframes` stage 2, step 6) and go on.
+6. **Approve the wireframes.** Below Full, revise the full stage-2 set until the person says yes (`references/wireframes-detail.md`, steps 5 and 6). **Gate:** no tech grill and no pyramid until `docs/decisions.md` has the approval row. Auto grill doesn't skip it. **On Full,** skip the wait: record the row as "AI pick, not reviewed" (`references/wireframes-detail.md`, step 6) and go on.
 
 7. **Tech grill.** Open `stack`: platform, stack, architecture, API, data, UI kit, auth, environments, the local checks (no GitHub Actions) and the risk dial, plus the automation level from step 0, already on main since the first commit: keep it as it is. It's short. After an auto grill, the one-way doors confirmed at the review are answers, not questions. On Full, take the recommended picks with no question round. Crucial unknowns go to `research` first (on Full, it decides and sends an FYI). It writes `docs/stack.md`, `docs/architecture.md` and `docs/security-policy.md`.
 
