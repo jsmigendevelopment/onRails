@@ -237,7 +237,7 @@
     ".agents/skills/research/scripts/research-dispatch.mjs": "c0193af3dc3ab5df69278e713e81aa688a176624866511271ab8f1a403ccba28",
     ".agents/skills/research/scripts/research-library.mjs": "93e6b608874012800a9f363306ad047f6391701f87a7f376ad70cb396f31cb54",
     ".agents/skills/research/scripts/research-path.mjs": "d84ea2366f25e11f2e4b02b41e77b1a682e54feb675a0f965fdab5ed62645eeb",
-    ".agents/skills/research/scripts/research-profile.mjs": "16ce9376dcf451b97aedec6c7e44350315b74c6fbb0c521d39bbaa6291ad9dd3",
+    ".agents/skills/research/scripts/research-profile.mjs": "e3bad4f96c143a9caa8265dcacab2a86a88caff0656008e0a9dce4056e5b2f41",
     ".agents/skills/retro/SKILL.md": "f102ea3f7c900263fd49cd467613c46f614d387ff30db403a806b884db56e7f6",
     ".agents/skills/retro/scripts/insights-record.mjs": "c32c1a828996336c2e8267df60c4ca0361206dcef809e932fd0ec714ff970787",
     ".agents/skills/retro/scripts/insights-usage.mjs": "214a3bcbc12e55c4e620daf3fe1561858b26444a76684fb8567b0146f39fc6fb",
@@ -326,7 +326,7 @@
     ".agents/skills/writing-for-people/scripts/prose-toml.mjs": "b3c93787f4426d2091f0a715c707bffc6ce236277e13a0e0646136e860f010c4",
     ".agents/skills/writing-for-people/scripts/research-destination.mjs": "f6936cd4594346c5161e1923fa43646c4453cbc79aeb858ea6328974f44c4baf",
     ".agents/skills/writing-for-people/scripts/research-library.mjs": "93e6b608874012800a9f363306ad047f6391701f87a7f376ad70cb396f31cb54",
-    ".agents/skills/writing-for-people/scripts/research-profile.mjs": "16ce9376dcf451b97aedec6c7e44350315b74c6fbb0c521d39bbaa6291ad9dd3",
+    ".agents/skills/writing-for-people/scripts/research-profile.mjs": "e3bad4f96c143a9caa8265dcacab2a86a88caff0656008e0a9dce4056e5b2f41",
     ".agents/skills/writing-for-people/scripts/resolve-voice.mjs": "18c8e03efea6acb09665aa198835e9216d36ab69de4d06eb1debb0cbea323f86",
     ".agents/skills/writing-for-people/templates/figure-brief.md": "38157464f4657c8cb9b6907cdf50c39f7c39e1aa71dcf3e52d1d563594c2116b",
     ".agents/skills/writing-for-people/templates/post-outline.md": "64d2c6830f9b76f5d1f26c579c5a1bd0d605340b78728ebcc747e05ab222fc9b",
@@ -566,7 +566,7 @@
     ".claude/skills/research/scripts/research-dispatch.mjs": "c0193af3dc3ab5df69278e713e81aa688a176624866511271ab8f1a403ccba28",
     ".claude/skills/research/scripts/research-library.mjs": "93e6b608874012800a9f363306ad047f6391701f87a7f376ad70cb396f31cb54",
     ".claude/skills/research/scripts/research-path.mjs": "d84ea2366f25e11f2e4b02b41e77b1a682e54feb675a0f965fdab5ed62645eeb",
-    ".claude/skills/research/scripts/research-profile.mjs": "16ce9376dcf451b97aedec6c7e44350315b74c6fbb0c521d39bbaa6291ad9dd3",
+    ".claude/skills/research/scripts/research-profile.mjs": "e3bad4f96c143a9caa8265dcacab2a86a88caff0656008e0a9dce4056e5b2f41",
     ".claude/skills/retro/SKILL.md": "f102ea3f7c900263fd49cd467613c46f614d387ff30db403a806b884db56e7f6",
     ".claude/skills/retro/scripts/insights-record.mjs": "c32c1a828996336c2e8267df60c4ca0361206dcef809e932fd0ec714ff970787",
     ".claude/skills/retro/scripts/insights-usage.mjs": "214a3bcbc12e55c4e620daf3fe1561858b26444a76684fb8567b0146f39fc6fb",
@@ -655,7 +655,7 @@
     ".claude/skills/writing-for-people/scripts/prose-toml.mjs": "b3c93787f4426d2091f0a715c707bffc6ce236277e13a0e0646136e860f010c4",
     ".claude/skills/writing-for-people/scripts/research-destination.mjs": "f6936cd4594346c5161e1923fa43646c4453cbc79aeb858ea6328974f44c4baf",
     ".claude/skills/writing-for-people/scripts/research-library.mjs": "93e6b608874012800a9f363306ad047f6391701f87a7f376ad70cb396f31cb54",
-    ".claude/skills/writing-for-people/scripts/research-profile.mjs": "16ce9376dcf451b97aedec6c7e44350315b74c6fbb0c521d39bbaa6291ad9dd3",
+    ".claude/skills/writing-for-people/scripts/research-profile.mjs": "e3bad4f96c143a9caa8265dcacab2a86a88caff0656008e0a9dce4056e5b2f41",
     ".claude/skills/writing-for-people/scripts/resolve-voice.mjs": "18c8e03efea6acb09665aa198835e9216d36ab69de4d06eb1debb0cbea323f86",
     ".claude/skills/writing-for-people/templates/figure-brief.md": "38157464f4657c8cb9b6907cdf50c39f7c39e1aa71dcf3e52d1d563594c2116b",
     ".claude/skills/writing-for-people/templates/post-outline.md": "64d2c6830f9b76f5d1f26c579c5a1bd0d605340b78728ebcc747e05ab222fc9b",
@@ -688,7 +688,7 @@
       "scripts/prose-toml.mjs": "b3c93787f4426d2091f0a715c707bffc6ce236277e13a0e0646136e860f010c4",
       "scripts/research-destination.mjs": "f6936cd4594346c5161e1923fa43646c4453cbc79aeb858ea6328974f44c4baf",
       "scripts/research-library.mjs": "93e6b608874012800a9f363306ad047f6391701f87a7f376ad70cb396f31cb54",
-      "scripts/research-profile.mjs": "16ce9376dcf451b97aedec6c7e44350315b74c6fbb0c521d39bbaa6291ad9dd3"
+      "scripts/research-profile.mjs": "e3bad4f96c143a9caa8265dcacab2a86a88caff0656008e0a9dce4056e5b2f41"
     }
   }
 }
