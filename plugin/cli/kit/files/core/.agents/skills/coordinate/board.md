@@ -86,6 +86,22 @@ These are the sweep's own batched reads, not extra ones. `edit-data.mjs` adds Gi
 
 The presence status is at the top, and each section says when it was last updated.
 
+## Launch ledger
+
+Reuse the pending row from the claim or the owner's message. For new work, register a row before claiming or dispatching:
+
+```bash
+node .agents/skills/coordinate/scripts/ledger.mjs add --project <project> job="<one line>" kind=builder|session|remote|agent where=visible|detached proof=<proof> check_by=<UTC time>
+```
+
+Use the board's project name and add `id=<the #1423 handoff ID>` when present so the row and the handoff share it. Proof can be `pr:<branch>`, `merge:<n>`, `receipt:<handoff ID>`, `commit:<branch>` or `file:<path>`. Dispatch with the full row ID and its current pending generation, initially 1. Dispatch authorises one launch and the row's evidence proves it ran. For Claude Code, pass that row and generation to `session-mode.mjs launch --project <project> --attempt <id> <generation> --link <issue or PR URL> -- claude <args>`. The launcher handles dispatch and records the permission mode.
+
+After compaction or restart, honour the saved owner, restrictions, next check, proof and deadline. Check for running work before retrying a dispatched generation. With the owner's authorisation, run `node .agents/skills/coordinate/scripts/ledger.mjs retry <id> <generation> --project <project> --words "<owner's words>"`. Dispatch the returned generation against the original deadline and reuse its row.
+
+For a detached start, probe immediately and again at the row's `alive_by` about five minutes later (`ledger.mjs check` covers it). Check that no first-run or trust prompt is waiting, the job made its first tool call, and its login still works. Report a stuck start in the same turn. For an authorised retry, take another route with the next generation (see [Try before you block](../ask/SKILL.md#try-before-you-block)).
+
+Require its alive proof before reporting a start and its proof before reporting completion. Close a proved row with `node .agents/skills/coordinate/scripts/ledger.mjs close <id> --project <project>` and the same three `--github` arguments as Render's ledger check.
+
 ## The Google Sheet
 
 When the profile sets `[board] sheet` and you have the Google Sheets connector, the board is also a sheet: one tab per project, plus an "All projects" tab. **This step is untested.** Check the first write by eye.
