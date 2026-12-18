@@ -11,7 +11,9 @@ import { parseLine, validate } from "../src/insights-record.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const WRITER = ".agents/skills/coordinate/scripts/insights.mjs";
-const skill = (name) => readFileSync(join(REPO, ".agents/skills", name, "SKILL.md"), "utf8");
+const skill = (name) => readFileSync(join(REPO, ".agents/skills", name, "SKILL.md"), "utf8")
+  // #2586: qa's before-merge walkthrough, with its job line, is a reference SKILL.md loads.
+  + (name === "qa" ? readFileSync(join(REPO, ".agents/skills/qa/references/pre-merge.md"), "utf8") : "");
 const FAKE = {
   n: "12", pr: "40", sha: "b".repeat(40), model: "opus", effort: "low", tool: "claude-code",
   round: "1", must: "0", nice: "2", categories: "tests,bugs",
