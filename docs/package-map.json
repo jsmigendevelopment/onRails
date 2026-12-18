@@ -77,7 +77,7 @@
       { "owners": ["core"], "files": ["showboat.mjs"] }
     ],
     "research": [
-      { "owners": ["core"], "files": ["check-filing.mjs", "check-research.mjs", "command-for.mjs", "known.mjs", "prose-toml.mjs", "research-destination.mjs", "research-library.mjs", "research-path.mjs", "research-profile.mjs"] }
+      { "owners": ["core"], "files": ["check-filing.mjs", "check-research.mjs", "command-for.mjs", "known.mjs", "prose-toml.mjs", "research-catalogue.mjs", "research-destination.mjs", "research-library.mjs", "research-lookup.mjs", "research-path.mjs", "research-profile.mjs"] }
     ],
     "retro": [
       { "owners": ["core"], "files": ["insights-record.mjs", "insights-usage.mjs", "retro-gather.mjs", "retro-sources.mjs"] },

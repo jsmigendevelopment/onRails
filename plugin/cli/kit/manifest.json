@@ -1,7 +1,7 @@
 {
   "kitVersion": "0.8.2",
   "core": {
-    "AGENTS.md": "991feccfd59f480c60a9e1d67d89fd65d0a8a5812f591deb8a5fc83c50703e35",
+    "AGENTS.md": "dc8df1f4b5c2edd2bb25b7d9ba7f23e40e42d737b91ef90754c998df1ba6bfc2",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
     ".agents/skills/a11y/SKILL.md": "99848caa0e7b3b9d12078cd9224592a451e5de29ad8843082a355e106e8e06fb",
     ".agents/skills/afk/SKILL.md": "0214907475e200e1bb36ab14ef631589761e64784e63c941f72f95aba2d104a0",
@@ -196,7 +196,7 @@
     ".agents/skills/idea/templates/stack.md": "8c4e84ad76e991f8a72c633bb985fe9f7a8ca13cd519e617ecce580ba87347e5",
     ".agents/skills/idea/templates/state.md": "5a72c6950a9ebeb124007ef1842fa427c5c629726427ab3389d593e3113ade11",
     ".agents/skills/idea/templates/vision.md": "e963686a9c45a0fc9dc24c995455ec13ecd0ab902ac101bd113b003b8954d6b8",
-    ".agents/skills/issues/SKILL.md": "54062f8b999a980a97ba76ed3ad0efd9aff24f3a057764a11ce94b9594e85aa4",
+    ".agents/skills/issues/SKILL.md": "6a60c193c9a20fe885c54c46f0eec81be912ccf9616e5ad127d22496d2615b5f",
     ".agents/skills/issues/references/consistency.md": "f36d0d3d32150ba07b96174bf1826dd5b04858b7e5c0bc1da3a3de2ea5da6311",
     ".agents/skills/issues/scripts/check-gate-acs.mjs": "37092f8d2f355ce54d6939b34fd79a882cb8c35b647df9c0e3984a0ff252b83a",
     ".agents/skills/issues/scripts/check-issue-readiness.mjs": "89d8c87a5663d23a03633aa9c7a1f86065acf8063a60f462c71735f206bf37b3",
@@ -534,7 +534,7 @@
     ".claude/skills/idea/templates/stack.md": "8c4e84ad76e991f8a72c633bb985fe9f7a8ca13cd519e617ecce580ba87347e5",
     ".claude/skills/idea/templates/state.md": "5a72c6950a9ebeb124007ef1842fa427c5c629726427ab3389d593e3113ade11",
     ".claude/skills/idea/templates/vision.md": "e963686a9c45a0fc9dc24c995455ec13ecd0ab902ac101bd113b003b8954d6b8",
-    ".claude/skills/issues/SKILL.md": "54062f8b999a980a97ba76ed3ad0efd9aff24f3a057764a11ce94b9594e85aa4",
+    ".claude/skills/issues/SKILL.md": "6a60c193c9a20fe885c54c46f0eec81be912ccf9616e5ad127d22496d2615b5f",
     ".claude/skills/issues/references/consistency.md": "f36d0d3d32150ba07b96174bf1826dd5b04858b7e5c0bc1da3a3de2ea5da6311",
     ".claude/skills/issues/scripts/check-gate-acs.mjs": "37092f8d2f355ce54d6939b34fd79a882cb8c35b647df9c0e3984a0ff252b83a",
     ".claude/skills/issues/scripts/check-issue-readiness.mjs": "89d8c87a5663d23a03633aa9c7a1f86065acf8063a60f462c71735f206bf37b3",
