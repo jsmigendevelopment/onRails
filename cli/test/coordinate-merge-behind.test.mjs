@@ -8,7 +8,8 @@ const read = (p) => readFileSync(new URL(p, root), "utf8");
 const coordinate = read(".agents/skills/coordinate/SKILL.md");
 const step7 = coordinate.split("7. **Merge through one queue,**")[1].split("\n8. ")[0];
 const ask = read(".agents/skills/ask/SKILL.md");
-const section = ask.split("## A check only the person can run")[1].split("\n## ")[0];
+// #2741: the steps moved to ask's references/person-check.md; the entry keeps the heading and the trigger.
+const section = read(".agents/skills/ask/references/person-check.md");
 
 test("step 7 checks the merge of main and the head before merging", () => {
   assert.match(step7, /\*\*Base behind main\?\*\* Before you treat the head as checked, merge main into the branch/);
@@ -21,6 +22,7 @@ test("step 7 asks owner-only checks last, naming the sha, and points to ask", ()
 });
 
 test("ask says what happens on each level", () => {
+  assert.match(ask.split("## A check only the person can run")[1].split("\n## ")[0], /`references\/person-check\.md`/);
   assert.match(section, /\*\*Ask last, once\.\*\*/);
   assert.match(section, /`Try <check> on <sha>`/);
   assert.match(section, /\*\*Below Full:\*\* one ⏳ decision/);

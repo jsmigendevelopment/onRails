@@ -178,10 +178,7 @@ Must the person act outside the repo? Make an account, paste a key into a file, 
 
 ## A check only the person can run
 
-Some checks need what only the person has: real hardware, an init system or a device the sandbox can't run.
-- **Ask last, once.** Only after every review pass is green and the head is checked on main merged in (`coordinate`, step 7). Name the exact sha: `Try <check> on <sha>`. A new commit makes the ask stale: don't ask again until the head stops moving.
-- **Below Full:** one ⏳ decision. The pull request waits for the result; other work goes on.
-- **On Full:** nothing waits on it (decision 263-1). Merge on the agents' checks, and put the check, with the merged sha, in the next ℹ️ FYI. A failure the person reports is a bug issue.
+A check needs what only the person has: real hardware, an init system or a device the sandbox can't run? Load `references/person-check.md` now and follow it: ask last, once, on the exact sha, and what waits on each level.
 
 ## Steps
 
@@ -239,6 +236,7 @@ Work passed to another session or account is a handoff. It is written down with 
 | File | Load when |
 |---|---|
 | `references/exceptions.md` | You are about to send an owner request or replay open `needs-human` items without contacting anyone. |
+| `references/person-check.md` | A check needs what only the person has: when to ask, on which sha, and what waits on each level. |
 | `references/setup-step.md` | The person must complete a step outside the repo: the "Setup step for you" message, its one-action steps, success signal, recovery line and private input route. |
 | `references/replies.md` | A reply to an ask comes in: who counts as the person, the identity and revision checks, recording the decision and picking the waiting work back up. |
 | `references/handoffs.md` | You send work to another session, thread or account, or you receive a brief from one. |

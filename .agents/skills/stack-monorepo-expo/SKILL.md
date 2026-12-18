@@ -41,12 +41,7 @@ Run one workspace with `pnpm --filter mobile <script>` or `cd apps/mobile && pnp
 
 ## Conventions
 
-**Add a shared contract** (`<r>` is the resource):
-1. `packages/contracts/src/<r>.ts`: `z.strictObject` bodies, a DTO schema with explicit fields (no owner id), `page(dto)` for lists, and a plain `interface` for any query a client sends (`z.input` types a coerced number as `unknown`).
-2. Paths and methods in `routes.ts` under `API_PREFIX`. Create answers 201, everything else 200; errors use `ERROR_STATUS`.
-3. Export it from `index.ts`. Tests next to it: strictness, messages, limits.
-4. A method group in `packages/api-client/src/client.ts` that calls `request(schema, { ...route, path, query, body })`, and tests with a fake `fetch` (URL, method, body, bearer header, each error path).
-5. The web routes and the mobile hooks follow, each in its own issue if the issue says so.
+**Add a shared contract** (`<r>` is the resource), or a resource that changes what mobile and web send each other? Load `references/contract.md` now and follow it: the strict DTO, the route under `API_PREFIX`, the client method and their tests.
 
 Contracts and the client stay platform-free: no React, React Native, Expo, Clerk or database imports (lint and `check-workspace-deps.js` fail otherwise).
 
@@ -64,6 +59,12 @@ A module never imports another module, and never imports `@clerk/*`. Auth is `us
 **Add a native package:** `pnpm --filter mobile exec expo install <pkg>`, then pin the exact version it chose. Native changes need a new binary, not an OTA update.
 
 **Add a variable:** `EXPO_PUBLIC_*` only, read by its full name (`process.env.EXPO_PUBLIC_X`), parsed in `src/lib/env.ts` (bad values turn the feature off and are named, never printed), listed in the root `.env.example` in the secrets format. They are compiled into the app: never a secret. A secret belongs on the web server.
+
+## References
+
+| File | Load when |
+|---|---|
+| `references/contract.md` | Adding a shared contract, or a resource that changes the mobile and web contract: the strict DTO, the route under `API_PREFIX`, the client method and their tests. |
 
 ## Gotchas (checked 2026-11)
 
