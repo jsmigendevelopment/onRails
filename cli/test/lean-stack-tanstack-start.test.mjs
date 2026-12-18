@@ -142,3 +142,50 @@ test("AC-2631-1: WHEN the stack-tanstack-start entry is read for a route-paramet
     assert.match(ref, /The six previews run on ports 4173 to 4178/);
   }
 });
+
+// #2740, slice 4: the build-failure table and the exception examples load only to diagnose a lint or check result, or
+// to change a code rule. Reads both mirrors of the installed kit.
+const CODE_RULES = "references/code-rules.md";
+// The "## Code rules and checks" section on aimain d595d40, in UTF-8 bytes, before the move.
+const BEFORE_CODE_RULES_BYTES = 9813;
+// Long rows and examples only diagnosis needs: none of them may stay inline.
+const RULE_DETAILS = [
+  "**What fails the build, and where:**",
+  "| A Zustand store (`src/stores/`, `src/modules/*/stores/`, `*-store.ts`) imports no Query, module hooks, server code or wire types |",
+  "| A route's `ssr` other than the default says why in a comment above it; `ssr: true` is never written |",
+  "// eslint-disable-next-line no-console -- the build prints its own summary (#42)",
+  "Never add a file to `knip.jsonc` or `.jscpd.json` ignores to silence a finding",
+];
+
+test("AC-12182004-1: WHEN a worker reads stack-tanstack-start without the special task THEN its initial SKILL.md uses fewer bytes and omits the full walkthrough", () => {
+  const dir = install();
+  for (const root of ROOTS) {
+    const entry = readFileSync(`${dir}/${root}/stack-tanstack-start/SKILL.md`, "utf8");
+    const rules = section(entry, "##", "Code rules and checks");
+    const bytes = Buffer.byteLength(rules, "utf8");
+    assert.ok(bytes < BEFORE_CODE_RULES_BYTES, `${root}: Code rules and checks is ${bytes} B, under ${BEFORE_CODE_RULES_BYTES} B`);
+    assert.match(rules, /^\*\*Diagnosing a lint or check result, or changing a code rule\?\*\* Load `references\/code-rules\.md` first/m, `${root}: the trigger stays`);
+    for (const detail of RULE_DETAILS) assert.ok(!entry.includes(detail), `${root}: no inline copy of "${detail}"`);
+    assert.doesNotMatch(entry, /^\| Rule \| Check \| Where \|$/m, `${root}: no inline rules table`);
+  }
+});
+
+test("AC-12182004-2: WHEN diagnosing a lint result or changing a code rule THEN the entry point routes to readable instructions preserving the TODO issue syntax, migration exception and prohibition on weakening checks", () => {
+  const dir = install();
+  for (const root of ROOTS) {
+    const entry = readFileSync(`${dir}/${root}/stack-tanstack-start/SKILL.md`, "utf8");
+    const when = indexed(entry).get(CODE_RULES) ?? "";
+    assert.match(when, /^Diagnosing a lint or check result, or changing a code rule/, `${root}: the References row loads ${CODE_RULES} for lint work`);
+    assert.ok(exists(dir, `${root}/stack-tanstack-start/${CODE_RULES}`), `${root}: ${CODE_RULES} is installed`);
+    const ref = readFileSync(`${dir}/${root}/stack-tanstack-start/${CODE_RULES}`, "utf8");
+    assert.match(ref, /^\| Rule \| Check \| Where \|$/m, `${root}: the reference holds the rules table`);
+    for (const detail of RULE_DETAILS) assert.ok(ref.includes(detail), `${root}: ${CODE_RULES} keeps "${detail}"`);
+    // Each required detail in the reference, and the same rule visible in the entry for every edit.
+    const rules = section(entry, "##", "Code rules and checks");
+    for (const text of [ref, rules]) {
+      assert.ok(text.includes("Never weaken a rule to get green"), "the prohibition on weakening checks");
+      assert.match(text, /TODO\(#\d+\): /, "the TODO issue syntax");
+      assert.ok(text.includes("-- migration-lint-allow <rule>: <reason> (#42)"), "the migration exception");
+    }
+  }
+});
