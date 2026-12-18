@@ -53,6 +53,9 @@ You did not write this code. Judge only the **issue, the diff and the check resu
    - [ ] **Comments** say why, not what. Each exported module API has a one-line doc.
    - [ ] **Names and imports:** clear names, kebab-case files, the path alias, no deep `../../..`.
    - [ ] **New packages** are real, spelled right, and checked as the `dependencies` skill says.
+   - [ ] **No outside code:** nothing an online tool produced (formatter, converter, minifier, obfuscator, "AI code" site), only local, pinned, reviewed packages, and no downloaded file executed (`build`'s Code rules).
+   - [ ] **Hooks:** nothing weakens or routes around `git-hooks.mjs`, `file-guard.mjs` or `pr-rules.mjs` (`build` step 3).
+   - [ ] **No GitHub Actions:** no workflow added, enabled or depended on, and nothing under `.github/workflows/` changed.
    - [ ] **Docs:** any doc the change makes wrong was updated in this diff.
    - [ ] **Size of the change:** under 1,000 changed lines, not counting lockfiles, generated files and test fixtures; check with `node .agents/skills/coordinate/scripts/pr-size.mjs --base origin/main`. Over that, it has the `size-exception` label and a `Size exception: <reason>` line, or it gets split.
 6. **App conventions** (the guide for the stack in `docs/stack.md`'s Backend row: `guide/app-conventions.md` in the kit, or `guide/app-conventions-go.md` for a Go backend; rule numbers match). One line each:
