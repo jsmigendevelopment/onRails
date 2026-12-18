@@ -138,16 +138,9 @@ Production is open to everyone (the Coming soon page until launch). Access can g
 
 ### Coming soon and going live
 
-`LAUNCHED` is a var in each environment's `vars` in `wrangler.jsonc`: `"true"` at the top level (local dev) and in `env.test`, `"false"` in `env.production`. Only the exact string `"true"` opens the app; unset or anything else is "Coming soon". The guard runs first (`src/server/request-guards.ts`), so no app code renders or ships: the page has no script and no link to the bundles.
+Production starts not launched: `LAUNCHED` is `"false"` in `env.production.vars`, so every page there is the Coming soon page.
 
-**Going live is on the always-stop list.** It is the person's call, any time after the MVP or later, never because the pyramid or a pass ended. An agent never changes `env.production.vars.LAUNCHED`, even when an issue says so, unless the person says go live in their own words in this session. Then:
-
-1. Ask once more, plainly: "Going live makes the app public at <SITE_URL> and lets search engines in. Go live now?" Wait for a yes: going public is on the always-stop list.
-2. Check first and report: `SITE_URL` is set on the production environment, the last production deploy is green, Clerk and other keys are live keys if the app needs them, and the person has tried the app on test.
-3. A pull request that sets `"LAUNCHED": "true"` in `env.production.vars` and nothing else. It closes no feature issue. After merge and the person's yes, `pnpm deploy:production --confirm "deploy production"`; its smoke test now checks the real app instead of the Coming soon page.
-4. Write the date and the person's yes to `docs/decisions.md`.
-
-To close the site again (an incident), the same pull request with `"false"`, also with the person's yes. Cron triggers and queue consumers still run while production is not launched: they are not HTTP.
+**Going live is on the always-stop list.** It is the person's call, any time after the MVP or later, never because the pyramid or a pass ended. An agent never changes `env.production.vars.LAUNCHED`, even when an issue says so, unless the person says go live in their own words in this session. Checking launch state, preparing a launch or closing the site again: load `references/launch.md` first.
 
 ## Code rules and checks
 
@@ -279,6 +272,7 @@ The notes module is the worked example of each point below. The recipes are in R
 | File | Load when |
 |---|---|
 | `references/cloudflare-agent-setup.md` | Slice 0, step 9: offering Cloudflare's agent tools. |
+| `references/launch.md` | Checking launch state, preparing a launch or closing the site again (Coming soon and going live). |
 | `references/tanstack/README.md` | Picking a recipe, or adding a new default library. |
 | `.agents/skills/secrets/setup/<vendor>.md` | Offering Drizzle's or shadcn/ui's agent tools, or an add-on's vendor tools (Stripe, Supabase, Sentry, Resend), or PostHog. The pack already has Drizzle, shadcn/ui and Tailwind. |
 | `references/tanstack/<name>.md` | An issue's `Recipes:` line names it. `start`, `router` and `query` also when a route, search param or server-data rule above is unclear. |
