@@ -3,7 +3,8 @@
 //
 // 1. A hook: no arguments, the hook's JSON on stdin. Prints nothing.
 //    Claude Code Notification hook (.claude/settings.json): a permission prompt counts as
-//    a blocker, "waiting for your input" as a decision.
+//    a blocker, "waiting for your input" as a decision. A kit-started session's permission
+//    prompt is also recorded for the sweep's stalled check (session-mode.mjs, #2363).
 //    Codex hooks (.codex/hooks.json): PermissionRequest is a blocker; Stop (the turn
 //    ended, so it waits for you) is a decision, which the batch window keeps to one ping.
 // 2. A CLI any agent can call (Claude Code, Codex, a script):
@@ -320,10 +321,25 @@ function fromHook(input) {
   return { level, title: message, message: "" };
 }
 
+// A session the kit started (ONRAILS_SESSION_MODE, #2363) records its permission prompt, so the sweep can report it
+// stalled. A session the person started by hand records nothing. The launcher sets ONRAILS_SESSION_PROJECT to the
+// board's project name, which the sweep reads: a worktree's folder name can differ from it.
+function promptWait(root, raw, input) {
+  const script = join(root, ".agents", "skills", "coordinate", "scripts", "session-mode.mjs");
+  if (!process.env.ONRAILS_SESSION_MODE || input.notification_type !== "permission_prompt" || !existsSync(script)) return;
+  const project = process.env.ONRAILS_SESSION_PROJECT || basename(root);
+  try {
+    spawnSync(process.execPath, [script, "hook", "--project", project], { cwd: root, input: raw, stdio: ["pipe", "ignore", "ignore"], timeout: 5000, killSignal: "SIGKILL" });
+  } catch {
+    // The ping below still goes out: a missed record shows as no stall, never as a held session.
+  }
+}
+
 async function hook(raw) {
   let input = {};
   try { input = JSON.parse(raw || "{}"); } catch {}
   const root = rootOf(input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd());
+  promptWait(root, raw, input);
   const got = fromHook(input);
   if (!got || got.level === "fyi") return;
   const item = { ...got, critical: false, project: basename(root), link: "", ts: now().toISOString() };
