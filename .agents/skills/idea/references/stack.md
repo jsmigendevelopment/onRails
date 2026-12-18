@@ -1,9 +1,6 @@
----
-name: stack
-description: Use to decide how an app gets built ("what stack should we use", "pick the tech", the tech grill in /idea after naming).
----
+# Tech grill: short, opinionated, overridable
 
-# Stack: short, opinionated, overridable
+Read this at `idea` step 7, and in `join` when an area needs a default. It decides how an app gets built.
 
 The person shouldn't need to know any of this. For each area, give your **recommended pick, why it fits this product, and one or two alternatives.** A beginner says "go with your picks." An expert changes whatever they want. Keep rounds at three questions.
 
@@ -28,7 +25,7 @@ The platform comes first, because everything else depends on it.
    No Go pack yet (#356): a Go pick takes the **No pack** path below.
 4. **Framework and language.** For a content-site pitch (marketing site, portfolio, blog or docs), offer the [Astro stack pack](https://github.com/jsmigendevelopment/onrails/tree/main/stacks/astro) first during `/idea`. If chosen, apply it in slice 0 with `npx onrails add astro` and follow the pack README.
 5. **UI kit and styling.** Always pick one. Without one, the AI invents its own components and the UI drifts.
-6. **Architecture and folders:** a modular monolith with feature modules in a module-based folder structure (see `templates/architecture.md` in the `idea` skill). Also pick the path alias (`@/`), and one example module that agents copy, so they copy the shape instead of inventing it.
+6. **Architecture and folders:** a modular monolith with feature modules in a module-based folder structure (see [`templates/architecture.md`](../templates/architecture.md)). Also pick the path alias (`@/`), and one example module that agents copy, so they copy the shape instead of inventing it.
 7. **API pattern:** controller → service → repository/client, with one composition root. Also pick the wire style.
 8. **Data:** the database, how the schema is migrated, and backups.
 9. **Auth:** buy it, don't build it.
@@ -119,7 +116,12 @@ For other platforms there's no fixed default. Recommend the mainstream choice, s
 
 **Add-ons:** a pack can have add-ons (for the web pack, `stacks/tanstack-start-addons/`). Offer one only when the app needs it, then apply it with `npx onrails add tanstack-start/<add-on>` and finish the steps in its `ADDON.md`. On Full, apply it without asking.
 
-A stack pack is a ready-made starter for one stack: configs, the folder skeleton, an example module, the check contract, and the checks, previews and deploys as scripts the session runs, already working. Packs ship no GitHub Actions workflows. Look for a skill named `stack-<name>` (for example `stack-tanstack-start`).
+A stack pack is a ready-made starter for one stack: configs, the folder skeleton, an example module, the check contract, and the checks, previews and deploys as scripts the session runs, already working. Packs ship no GitHub Actions workflows. Each has a skill:
+
+| Pick | Pack skill |
+|---|---|
+| A web app (TanStack Start on Cloudflare Workers) | [`stack-tanstack-start`](../../stack-tanstack-start/SKILL.md) |
+| A web app and an Expo mobile app in one repo | [`stack-monorepo-expo`](../../stack-monorepo-expo/SKILL.md) |
 
 - **A pack exists for the pick:** say so, and slice 0 applies it (see `pyramid`).
 - **A stub pack** (`stacks/<name>/PACK.md`, no app files yet): the groundwork is done but the starter isn't built. Tell the person, then build it in their project by following `PACK.md` step by step: the pinned versions, the folder structure, how each check-contract command maps, the checks and release. Never add the GitHub Actions workflow a `PACK.md` asks for: make that job a package script the session runs instead. Re-check the versions first, because they age. Slice 0 isn't done until every check-contract command passes. Afterwards, offer to contribute the finished starter back to the kit; on Full, skip the offer.
@@ -130,7 +132,7 @@ Research behind the packs: `research/platform-packs.md` in the kit.
 
 ## Write it down
 
-From the `idea` skill's `templates/`:
+From [`templates/`](../templates/):
 - `docs/stack.md`: every row marked **default** or **chosen** (on Full, **AI pick, not reviewed**), and `ci = "local"`;
 - `docs/architecture.md`;
 - `docs/security-policy.md`: the trust boundaries, what's sensitive, and the risks the person accepts and why. The security reviewer reads it.
