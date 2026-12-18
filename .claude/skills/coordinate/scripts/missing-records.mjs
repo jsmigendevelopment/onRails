@@ -13,6 +13,8 @@
 // checkout, so each missing job or review record it names carries the harvest note.
 // --after-gate also runs merge-hold.mjs (#1892), with --coordination if given: a hold on the coordination issue that no
 // later comment lifted fails the run. Its lines show even when it passes, so a comment it didn't read is listed.
+// --after-gate also runs head-gate.mjs (#2366), the one merge predicate: the pull request's current head is <sha>, and
+// trusted, unedited comments at <sha> show build and typecheck passed (a skip blocks) and an approving review.
 // Fail-closed: a check that is missing, can't start, crashes, is killed or times out counts as failed.
 // Exit 0: every check exited 0. 1: any check didn't. 2: a usage error, and no check ran.
 import { spawnSync } from "node:child_process";
@@ -61,7 +63,7 @@ function checks({ pr, repo, sha, afterGate, coordination }) {
     { name: "pr-rules.mjs", script: "pr-rules.mjs", args: [pr, "--repo", repo, "--head", sha] },
     { name: "agent-files.mjs gate", script: "agent-files.mjs", args: ["gate", pr, "--repo", repo, "--head", sha] },
     { name: "insights.mjs has-records", script: "insights.mjs", args: ["has-records", "--pr", pr, "--sha", sha] },
-    ...(afterGate ? [hold] : []),
+    ...(afterGate ? [hold, { name: "head-gate.mjs", script: "head-gate.mjs", always: true, args: [pr, "--repo", repo, "--sha", sha] }] : []),
   ];
 }
 
