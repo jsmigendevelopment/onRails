@@ -2,6 +2,7 @@
 // Each is small; its test is a deliberate violation in a scratch copy (see the stack skill).
 
 import { paramsNeedParse } from './eslint-rules.params-parse.js'
+import { startErrorAdapter } from './eslint-rules.start-adapters.js'
 import { startNoAutoCodeSplitting } from './eslint-rules.start-config.js'
 import { viewReads } from './eslint-rules.view-reads.js'
 import { zodJitless } from './eslint-rules.zod-jitless.js'
@@ -557,5 +558,6 @@ export default {
     'zod-jitless': zodJitless,
     'params-need-parse': paramsNeedParse,
     'start-no-auto-code-splitting': startNoAutoCodeSplitting,
+    'start-error-adapter': startErrorAdapter,
   },
 }
