@@ -1,6 +1,6 @@
 // The Go version of the code rules that name a TypeScript tool (#533): one section per such rule of
 // guide/code-style.md, numbered the same, linked from the guide index and the original, and the two
-// TypeScript-only lines of AGENTS.md naming the stack's equivalent.
+// stack-specific rules reached through the build skill.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./child.mjs";
@@ -119,33 +119,30 @@ test("AC-533-3: WHEN the test reads the guide index and code-style.md THEN both 
   assert.match(read("guide/code-style.md"), /\]\(code-style-go\.md\)/);
 });
 
-/** The lines of AGENTS.md's Code rules found by what they say, not by line number: they move. */
-function codeRule(re) {
-  const hits = read("AGENTS.md").split("\n").filter((l) => l.startsWith("- ") && re.test(l));
-  assert.equal(hits.length, 1, `exactly one AGENTS.md rule matches ${re}`);
-  return hits[0];
-}
-
-test("AC-533-4: WHEN the test reads AGENTS.md THEN the escape-hatch and barrel rules name the stack's equivalent (//nolint in Go), and sync-skills passes", () => {
-  const hatches = codeRule(/@ts-ignore/);
-  const barrel = codeRule(/barrel/);
-  // The TypeScript meaning stays word for word.
-  assert.match(hatches, /No `any`, `@ts-ignore`, `as unknown as` or `eslint-disable`/);
-  assert.match(hatches, /unless a comment gives the reason and an issue number\.$/);
-  assert.match(barrel, /^- No barrel `index\.ts` files/);
-  assert.match(barrel, /Import from the file itself\. Lint guards module boundaries\.$/);
-  // The Go equivalent is added to both.
-  assert.match(hatches, /the stack's equivalent \(`\/\/nolint` in Go\)/);
-  assert.match(barrel, /the stack's equivalent \(in Go, a package that only re-exports\)/);
+test("AC-533-4: WHEN AGENTS.md points to build's code rules THEN the stack guides cover escape hatches and re-exports, and sync-skills passes", () => {
+  assert.match(read("AGENTS.md"), /Follow `build`'s Code and App rules/);
+  const build = read(".agents/skills/build/SKILL.md");
+  assert.match(build, /No escape hatches[^\n]+for Go, `code-style-go\.md` lists them/);
+  assert.match(build, /No barrel file that only re-exports others: import from the file itself/);
+  const ts = sections(read("guide/code-style.md"));
+  const go = sections(read(GO_GUIDE));
+  assert.match(ts.get(4).body, /No `any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as` or `eslint-disable`/);
+  assert.match(ts.get(4).body, /the reason and an issue number/);
+  assert.match(ts.get(14).body, /No barrel files\. Import from the file itself, never from a folder's `index\.ts`/);
+  assert.match(go.get(4).body, /no `\/\/nolint`/);
+  assert.match(go.get(4).body, /a reason and an issue number/);
+  assert.match(go.get(14).body, /No package that only re-exports another package's names\. Import the package that owns the name\./);
   const sync = spawnSync(process.execPath, ["scripts/sync-skills.mjs", "--check"], { cwd: fileURLToPath(root), env: safeEnv(), encoding: "utf8" });
   assert.equal(sync.status, 0, `sync-skills --check: ${sync.stdout}${sync.stderr}`);
 });
 
-// AC-533-5 is an `agent` check (a reviewer compares the Go guide with AGENTS.md's Code rules). This only
+// AC-533-5 is an `agent` check (a reviewer compares the Go guide with the build skill's Code rules). This only
 // guards the numbers that rule leans on, so a rewrite can't quietly change one of them.
-test("AC-533-5 support: the Go guide keeps the 300 and 500 line limits and the 60 line function, like AGENTS.md", () => {
-  const agents = read("AGENTS.md");
-  assert.match(agents, /Files warn at 300 lines and stop at 500\. Functions stay under about 60\. No empty catch\. Comments say why\./);
+test("AC-533-5 support: the Go guide keeps the 300 and 500 line limits and the 60 line function, like the build skill", () => {
+  const build = read(".agents/skills/build/SKILL.md");
+  assert.match(build, /warn at 300 lines a file, never over 500\. Functions under about 60 lines/);
+  assert.match(build, /no empty catch/);
+  assert.match(build, /Comments say why/);
   const five = sections(read(GO_GUIDE)).get(5).body;
   assert.match(five, /300/);
   assert.match(five, /500/);
