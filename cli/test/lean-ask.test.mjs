@@ -1,4 +1,4 @@
-// #2621: ask keeps a short "Setup step for you" trigger inline and loads the full template from
+// #2621 (and #2685, below): ask keeps a short "Setup step for you" trigger inline and loads the full template from
 // references/setup-step.md only when the person must complete a step outside the repo. The test installs the kit a
 // person gets and resolves both paths through the entry file's References table, in both installed mirrors.
 import { test } from "node:test";
@@ -80,5 +80,72 @@ test("AC-2621-1: WHEN the installed ask entry is inspected for an ordinary progr
     const entry = readFileSync(`${dir}/${root}/ask/SKILL.md`, "utf8");
     const after = Buffer.byteLength(entry, "utf8");
     assert.ok(after < BYTES_BEFORE, `${root}/ask/SKILL.md is smaller: ${BYTES_BEFORE} bytes before, ${after} after`);
+  }
+});
+
+// #2685: ask keeps a short "Replies" trigger inline and loads the full reply procedure from references/replies.md
+// only when a reply to an ask comes in. A new outgoing notification never loads it.
+const REPLIES_BYTES_BEFORE = 30662; // the entry file on aimain before #2685 (f32aa995), the same on both mirrors
+const REPLIES_REF = "references/replies.md";
+const REPLIES_FIXTURE = [
+  { case: "a new outgoing notification", incoming: false, loads: [] },
+  { case: "handling an incoming reply", incoming: true, loads: [REPLIES_REF] },
+];
+
+// The full procedure, in order: identity, the revision check, recording the decision and picking the work back up.
+const PROCEDURE = [
+  "The person answers in the thread, or on the issue from an approved account of their own.",
+  'Record a relay decision as "AI pick, not reviewed" with a link to the relay comment, never as originator "person".',
+  "Read replies through `node .agents/skills/ask/scripts/trust.mjs --issue <n>` (#925).",
+  "skip comments that start with an agent headline",
+  "check it answers the ask's current revision. A login alone proves nothing: sessions share one;",
+  "relay=<comment-id>",
+  "add `Reply: <link to the answer>` under the ask;",
+  "write it down as `docs/decisions/<issue>-<n>.md`;",
+  "remove `needs-human`;",
+  "Only an answer that names it clears the ask: with no ID, or another revision's, the ask stays open (#1438);",
+  "insights.mjs write ask answered=<the ask record's file name>",
+  "pick the work back up.",
+];
+
+// What every path keeps inline: the trigger, the owner-only limits and the outgoing steps.
+const REPLIES_INLINE = [
+  "## Replies",
+  "A reply to an ask came in? Load `references/replies.md` now",
+  "relay App can answer ordinary decisions only",
+  "Passwords, tokens, codes and money stay with the owner",
+  "a relay never authorizes always-stop items or lifts rule 16 gates",
+  "**Mint the ID before you send anything:**",
+  "2. **Comment the message**",
+  "3. **Ping and record it:**",
+  "4. **Waiting on you.**",
+];
+
+test("AC-2685-1: WHEN the installed ask instructions are followed for a new outgoing notification and for handling an incoming reply THEN only the latter path loads the full reference and both paths retain their required steps", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of MIRRORS) {
+    const entry = readFileSync(`${dir}/${root}/ask/SKILL.md`, "utf8");
+    const rows = references(entry).filter(([, when]) => when.startsWith("A reply to an ask comes in"));
+    assert.deepEqual(rows.map(([path]) => path), [REPLIES_REF], `${root}: the References table indexes the reply procedure once`);
+    assert.ok(exists(dir, `${root}/ask/${REPLIES_REF}`), `${root}/ask indexes ${REPLIES_REF}, which is installed`);
+    for (const c of REPLIES_FIXTURE) {
+      const loads = c.incoming ? rows.map(([path]) => path) : [];
+      assert.deepEqual(loads, c.loads, `${root} · ${c.case}: the indexed files it loads`);
+      for (const line of REPLIES_INLINE) assert.ok(entry.includes(line), `${root} · ${c.case}: the entry keeps ${line}`);
+      // A second inline copy left in the entry file would reach every outgoing notification too.
+      for (const line of PROCEDURE) assert.ok(!entry.includes(line), `${root}: ${line} is not in the entry file`);
+      if (!c.incoming) continue;
+      const text = [entry, ...loads.map((path) => readFileSync(`${dir}/${root}/ask/${path}`, "utf8"))].join("\n");
+      let at = -1;
+      for (const line of PROCEDURE) {
+        const next = text.indexOf(line, at + 1);
+        assert.ok(next > at, `${root} · ${c.case}: ${line} is there, in order`);
+        at = next;
+      }
+    }
+    const after = Buffer.byteLength(entry, "utf8");
+    assert.ok(after < REPLIES_BYTES_BEFORE, `${root}/ask/SKILL.md is smaller: ${REPLIES_BYTES_BEFORE} bytes before, ${after} after`);
   }
 });

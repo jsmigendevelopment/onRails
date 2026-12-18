@@ -133,7 +133,10 @@ test("AC-698-4: WHEN the list of open pull requests can't be read THEN the plan 
   assert.deepEqual([badIssues.status, badIssues.stdout], [2, ""]);
 });
 
-const skill = (name) => readFileSync(join(REPO, `.agents/skills/${name}/SKILL.md`), "utf8");
+// #2684: /back keeps the update routing in references/update.md, which its entry loads when a newer release shows.
+const EXTRA = { back: ["references/update.md"] };
+const skill = (name) => ["SKILL.md", ...(EXTRA[name] ?? [])]
+  .map((file) => readFileSync(join(REPO, `.agents/skills/${name}/${file}`), "utf8")).join("\n");
 
 test("AC-698-1: /back and the loop run the plan with the open pull requests, file one issue, and name the branch", () => {
   for (const name of ["back", "coordinate"]) {

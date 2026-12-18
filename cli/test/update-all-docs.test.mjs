@@ -37,7 +37,10 @@ test("AC-178-5: WHEN the README and cli/CLI.md are read THEN they name /update a
 });
 
 test("#178: the /update skill runs the CLI from a temp folder, its fallback is the plugin's install record and never the project, and it works without the kit", () => {
-  const skill = repo(".agents/skills/update/SKILL.md");
+  // #2674: the plugin-folder lookup moved to a reference the entry links, so the checks read both files.
+  const entry = repo(".agents/skills/update/SKILL.md");
+  assert.match(entry, /Load `references\/registry-fallback\.md`/);
+  const skill = `${entry}\n${repo(".agents/skills/update/references/registry-fallback.md")}`;
   // mktemp -d alone follows TMPDIR, which a session can point into the project, so the folder is named under /tmp.
   assert.match(skill, /\(cd "\$\(mktemp -d \/tmp\/onrails-update\.XXXXXX\)" && npx --yes onrails@latest update "<project root>" --all --dry-run\)/);
   assert.match(skill, /\(cd "\$\(mktemp -d \/tmp\/onrails-update\.XXXXXX\)" && node "<plugin folder>\/cli\/bin\/cli\.mjs" update "<project root>" --all --dry-run\)/);
