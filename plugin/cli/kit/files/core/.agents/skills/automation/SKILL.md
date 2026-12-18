@@ -38,27 +38,19 @@ Below Full, when the two disagree, the more careful one wins. On Full automation
 
 Ping levels: **decisions** pings blockers at once and batches decisions. **blockers** pings only blockers. **critical** pings only for production down or a live security hole. The `ask` skill has the details.
 
-## Full automation: one prompt
+Which skill reads a switch? Load `references/who-reads-it.md`.
 
-When Full is picked, say exactly: *"Type your idea once. Agents decide everything else and keep going. You take on the risk of what they do. You can steer any time."*
+## Full automation
 
-On Full, `/idea "<pitch>"` runs the whole kickoff with no person step:
-
-- **Auto grill** answers the seed questions from the pitch, and guesses and records the rest (`grill`'s `references/auto.md`).
-- **The review** is written in full, every pick marked "AI pick, not reviewed". An ℹ️ FYI sends its link. Nothing waits on it.
-- **The wireframes:** both stages run. The approval gate is skipped, and the row says "AI pick, not reviewed".
-- **Naming, the stack** (the recommended picks), **the pyramid, the issues and the loop** follow, with no question.
-- **A missing key or account** parks only what needs it, as a "Waiting on you" record. The loop goes on.
-- **The person steers any time,** in the review or in chat. A changed one-way door becomes a re-plan issue that names what it costs to change.
-- **Still never:** the always-stop list. What needs the person (paying, their own logins, real data after launch, stopping a running strongest-tier job) is parked with an FYI; the rest goes on.
+- **Full picked?** Load `references/full-kickoff.md`: the one-prompt line to say word for word, and the one-prompt kickoff. Never the always-stop list.
 - **One rule for every skill:** `references/full.md`. Any ask, wait, confirm or offer becomes the recommended pick, "AI pick, not reviewed" and an FYI line. "AI pick, not reviewed" names the PM and CTO only: a builder never picks. It asks the PM and waits for the answer, not for the owner. Rule and check changes get the weakening review instead of the person.
 
-Recommended and Hands-on keep every wait: the review and the wireframe approval.
+Recommended and Hands-on keep every wait.
 
 ## Steps
 
 1. **Read the current level** from "Automation level" in `docs/stack.md`. No section yet? The default is `[defaults] automation` in the profile, else Recommended. The profile's level is then only a suggestion: it is not the person's answer, and it doesn't make this project Full.
-2. **Show the four-level table,** then ask which one, with your pick first. On Full, ask nothing: set the level the person named, or keep the current one and put the table in the FYI. "On Full" here means a level `docs/stack.md` already records. A Full that comes only from the profile gets one question, the one `idea` step 0 asks (#1748), in its exact text, a yes or no: *"Your profile suggests Full automation. Use Full for this project? (yes/no)"* Take Full only on a yes. A no, or no answer, gets the table and the normal question. Full picked? Say the line under "Full automation: one prompt". Recommend:
+2. **Show the four-level table,** then ask which one, with your pick first. On Full, ask nothing: set the level the person named, or keep the current one and put the table in the FYI. "On Full" here means a level `docs/stack.md` already records. A Full that comes only from the profile gets one question, the one `idea` step 0 asks (#1748), in its exact text, a yes or no: *"Your profile suggests Full automation. Use Full for this project? (yes/no)"* Take Full only on a yes. A no, or no answer, gets the table and the normal question. Full picked? Say the one-prompt line in `references/full-kickoff.md`. Recommend:
    - **Recommended** for most apps;
    - **Hands-on** if the person wants to learn the code or review everything;
    - **Full** only for a side project with no real users.
@@ -76,15 +68,6 @@ Recommended and Hands-on keep every wait: the review and the wireframe approval.
 
 | File | Load when |
 |---|---|
+| `references/full-kickoff.md` | Full is picked (step 2, or `idea` step 0): the one-prompt line and kickoff. Never on Recommended, Hands-on or Custom. |
 | `references/full.md` | On Full, when a skill says to ask, wait, confirm, offer or wait for a yes; or a pull request changes agent rules or check code. |
-
-## Who reads it
-
-| Skill | Uses it for |
-|---|---|
-| `coordinate` | Whether the loop runs, how many issues are in flight, who merges each lane, and whether it opens pull requests. |
-| `build` | Whether to open the pull request or stop at a pushed branch. |
-| `pr-review` | Whether the verdict says the person must look before merge (below Full; on Full it says no, outside the always-stop list). |
-| `issues` | Writing who merges into each issue's lane. |
-| `afk` | Whether the loop keeps going overnight. |
-| `notify.mjs` (via `ask`) | The ping level. |
+| `references/who-reads-it.md` | Tracing which skill reads a switch, the ping level and lane merges included. Not needed to read, pick or write the level. |

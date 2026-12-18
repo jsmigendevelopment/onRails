@@ -240,18 +240,20 @@ test("AC-748-5: WHEN no merged pull request is titled Insights records THEN the 
 });
 
 const skill = (name) => readFileSync(join(REPO, `.agents/skills/${name}/SKILL.md`), "utf8");
+// #2579: afk keeps its long-break steps (the hard stop among them) in references/overnight.md, loaded for a long break.
+const afkLong = () => skill("afk") + readFileSync(join(REPO, ".agents/skills/afk/references/overnight.md"), "utf8");
 const NOW_CMD = "`node .agents/skills/coordinate/scripts/insights.mjs land --now --repo <owner>/<repo>`";
 
 test("AC-748-6: the afk skill and its synced copy land records at the hard stop", () => {
-  const afk = skill("afk");
+  const afk = afkLong();
   const stop = afk.slice(afk.indexOf("- **Hard stop:**"), afk.indexOf("\n\n", afk.indexOf("- **Hard stop:**")));
   assert.ok(stop.includes(NOW_CMD), "afk's hard stop runs land --now");
-  const copy = readFileSync(join(REPO, ".claude/skills/afk/SKILL.md"), "utf8");
+  const copy = readFileSync(join(REPO, ".claude/skills/afk/references/overnight.md"), "utf8");
   assert.ok(copy.includes(NOW_CMD), "the synced copy has it too");
 });
 
 test("#851: /afk lands once after the retro", () => {
-  const stop = /^- \*\*Hard stop:\*\*[^\n]*\n((?: {2}- [^\n]*\n)+)/m.exec(skill("afk"))?.[1];
+  const stop = /^- \*\*Hard stop:\*\*[^\n]*\n((?: {2}- [^\n]*\n)+)/m.exec(afkLong())?.[1];
   assert.ok(stop, "afk has a hard stop with its own steps");
   const call = stop.indexOf("run `/retro` once");
   assert.ok(call >= 0 && stop.indexOf(NOW_CMD) > call, "afk lands after running the retro");
@@ -272,7 +274,7 @@ test("AC-748-10: WHEN a merged pull request's title only starts with Insights re
 });
 
 test("AC-748-11: afk verifies the records pull request and then squash-merges it, and coordinate names the open-pull-request clause", () => {
-  const afk = skill("afk");
+  const afk = afkLong();
   const at = afk.indexOf(NOW_CMD);
   const afkLanding = afk.slice(at, afk.indexOf("\n", at));
   assert.match(afkLanding, /land --verify <number> --repo <owner>\/<repo>/, "afk");

@@ -28,13 +28,15 @@ function withNodeIds(json, found = []) {
   return found;
 }
 
-/** json with `lastEditedAt` and `editor` set on every record whose body GraphQL confirms. Mutates and returns json. */
-export function attachEdits(json, host) {
+/** json with `lastEditedAt` and `editor` set on every record whose body GraphQL confirms. A record only REST proved
+ * unedited also gets `editSource: "rest"`, so a cached read keeps the weaker proof (a relay reply needs GraphQL's).
+ * `repo` is the REST fallback's repository when the caller was given one. Mutates and returns json. */
+export function attachEdits(json, host, repo) {
   const records = withNodeIds(json);
-  const edits = fetchEdits(host, new Map(records.map((record) => [nodeId(record), record.body === undefined ? undefined : record.body ?? ""])));
+  const edits = fetchEdits(host, new Map(records.map((record) => [nodeId(record), record.body === undefined ? undefined : record.body ?? ""])), repo);
   for (const record of records) {
     const edit = edits.get(nodeId(record));
-    if (edit) Object.assign(record, { lastEditedAt: edit.lastEditedAt, editor: edit.editor });
+    if (edit) Object.assign(record, { lastEditedAt: edit.lastEditedAt, editor: edit.editor, ...(edit.viaRest ? { editSource: "rest" } : {}) });
   }
   return json;
 }
@@ -47,7 +49,7 @@ function main(argv) {
       process.stderr.write("edit-data: can't tell the repository. Pass --repo <[host/]owner/repo>. Nothing was changed.\n");
       return 2;
     }
-    process.stdout.write(`${JSON.stringify(attachEdits(JSON.parse(readInput("-")), repo.host))}\n`);
+    process.stdout.write(`${JSON.stringify(attachEdits(JSON.parse(readInput("-")), repo.host, repo))}\n`);
     return 0;
   } catch {
     // Parser and system errors can quote hostile input.

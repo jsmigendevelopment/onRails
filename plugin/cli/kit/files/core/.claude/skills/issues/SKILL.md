@@ -1,6 +1,6 @@
 ---
 name: issues
-description: Use to turn a plan, feedback or a bug into issues ("write the issues", "turn this into tickets", "here's my feedback", "file a bug"). Written by `routing`'s CTO role.
+description: Use to turn a plan, feedback or a bug into issues ("turn this into tickets", "file a bug").
 ---
 
 # Issues: the contract between the plan and every agent after it
@@ -70,14 +70,16 @@ Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routi
    - `dependencies` when adding a library.
 
    **Docs line:** use the [reference index](../../docs/README.md) to add a comma-separated `Docs:` line when the work needs a reference. Use `a11y` for screens or forms, `web-security` for endpoints or user input, `web-performance` for heavy pages, `seo` for public pages, `writing-for-people` for reader-facing writing, and `figures` for explanatory drawings. The readiness check validates every doc name.
-12. **Recipes line:** when the work needs one of the kit's default libraries, name its recipe, so the builder loads it: `Recipes: form` (a form), `table` (a data grid), `charts` (a chart), `markdown` (rendered Markdown), `highlight` (code highlighting), `virtual` (a long list), `hotkeys` (keyboard shortcuts); `start`, `router` and `query` for route, URL-state and server-data work in a TanStack Start app. They don't count toward the three skills. The first issue that needs one also installs it (add `dependencies` to its `Skills:` line); nothing is installed before that.
+12. **Recipes line:** when the work needs one of the kit's default libraries, name its recipe on a `Recipes:` line, so the builder loads it. `references/recipes.md` maps each library to its recipe. They don't count toward the three skills. The first issue that needs one also installs it (add `dependencies` to its `Skills:` line); nothing is installed before that.
 13. **Consistency check,** after the issues for a pass or a re-plan are written. Start a fresh agent with "Read `.agents/skills/issues/references/consistency.md` and check pass <N>." It reads, reports and changes nothing. Then act on each gap: a slip in an issue you wrote gets fixed there; anything missing becomes a new issue; anything that needs a call goes to the person through `ask`. **Done when** the report is clean, or every gap is an issue or a question.
 
 ## References
 
 | File | Load when |
 |---|---|
+| `references/recipes.md` | Step 12: the work needs one of the kit's default libraries. |
 | `references/consistency.md` | Step 13: you are the fresh checker. |
+| `references/local-issues.md` | No GitHub remote: issues are files. |
 
 ## Every change has an issue
 
@@ -85,7 +87,7 @@ One issue, one branch (`feat/<n>-short-name` or `fix/<n>-short-name`), one pull 
 
 ## No GitHub yet?
 
-Write each issue as `docs/issues/NNN-short-title.md` from the same template, with `Status: ready` under its title (a split parent: `Status: blocked`, step 6). `coordinate`'s local mode reads that file and line. Move them to GitHub once there's a remote.
+No GitHub remote? Issues are files: load `references/local-issues.md` first.
 
 ## From feedback or bugs
 

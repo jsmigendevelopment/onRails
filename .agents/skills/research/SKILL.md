@@ -1,6 +1,6 @@
 ---
 name: research
-description: Use when a crucial decision is uncertain and costly to undo ("we need to research this", "deep research", "dig into X", "is this even possible").
+description: Use when a crucial decision is uncertain and costly to undo ("research this", "is this even possible").
 ---
 
 # Research: don't guess on the decisions that matter
@@ -35,18 +35,14 @@ Everything else gets three options with trade-offs and a recommendation, decided
    - **No receipt, no research (#2068).** Before committing the brief, `node .agents/skills/research/scripts/research-lookup.mjs require --task <id>` must exit 0. It refuses a task with no lookup receipt, or one the library already answers.
    - In `private` mode use the library's resolved paths in steps 3–5 and its index, checks and pull request in steps 6–8. Leave the project's research files and index as they are. Go straight to step 10 after the library pull request.
    - Run `research-path.mjs` before saving the brief or starting a helper. Each writing worker runs it with the project root and, for private research, the verified worktree.
-3. **Write the dossier** from the `idea` skill's `templates/research.md`. Include at least three options, a label for every claim, a recommendation with its confidence, and what would change the answer. Report only what's new against the brief's KNOWN list: leave out what it already holds, and name a KNOWN item only to say the research changes it. In `repo` mode write to `docs/research/<topic>.md` with its store in `docs/research/<topic>/` (`references/desk-research.md`). Use the folder from `research-path.mjs` for the dossier and store.
-4. **Record provenance.** Use `docs/research/<topic>/provenance.json` in `repo` mode. Record the exact model ID, effort, harness, dates and brief for every role (`references/provenance.md`). Take the provenance path under the folder from `research-path.mjs`. Use `unknown` when the session doesn't show it. Never guess.
-5. **Fact-check before anyone acts on it.** A fresh session, on another model if you have one, checks every claim and writes `fact-check.csv`. Each finding gets fixed, disputed or accepted, with a reason. Until then the dossier is `draft`. Run `research-path.mjs` before writing findings or fixes.
-6. **Add its row to the index:** the question, the decision it fed, the date, the status, the re-check date and the author's model and effort. Rerun `research-path.mjs` before updating the returned folder's index. Use the manifest for a library row.
-7. **Check it:** `node .agents/skills/research/scripts/check-research.mjs docs/research/`. Done when it passes.
-8. **Commit with the trailers** `Research-Model: <exact ID>` and `Research-Effort: <effort or unknown>`, in the commit and the pull request.
-9. **Capture it to the library.** Every run of this skill, every research on the strongest tier, and every "deep research", "research properly" or "dig into" is captured. A quick lookup (a version, a doc link) isn't. Follow `references/library.md`:
-   - `[research] library` set in the personal profile (`~/.onrails/profile.toml`, never `docs/profile.toml`): check that the repo is private and refuse a public one, read its `research-library.json`, write the entry where it says, run its checks, and open a pull request. Don't ask.
-   - No library and `offered = false`: offer once to make a private one. Record the answer, so you never offer again. On Full, don't offer: the next bullet skips this step.
-   - **On Full automation, skip this step:** no offer, no capture, `offered` left unset. Step 10's FYI says the dossier wasn't saved to a library.
-
-   Done when the library's checks pass and the pull request is open, or the refusal or the "no" is recorded.
+   Steps 3 to 8 make the new dossier. Load `references/dossier.md` before step 3: it holds the template, the provenance fields, the fact-check and the index, check and commit sequence.
+3. **Write the dossier.** Report only what's new against the brief's KNOWN list.
+4. **Record provenance.**
+5. **Fact-check before anyone acts on it.** A fresh session checks every claim. Until then the dossier is `draft`.
+6. **Add its row to the index.**
+7. **Check it.**
+8. **Commit with the research trailers.**
+9. **Capture a new dossier to the library** in `repo` mode below Full: follow `references/capture.md`. Skip it for a quick lookup (a version, a doc link) and a reused dossier. In `private` mode the dossier is already in the library (step 2). **On Full automation, skip this step:** no offer, no capture, `offered` left unset. Step 10's FYI says the dossier wasn't saved to a library.
 10. **Bring back the recommendation.** The person decides below Full. In `repo` mode record the decision in `docs/decisions.md` with a link to the dossier.
 11. **Refresh the app's digest** once the decision is made: add or update one line in `docs/research-digest.md` per decision or constraint the research set, as `- <date> · <decision or constraint> · <dossier or library link>`. Drop lines a newer one replaces. It stays at most 3 KB: `node .agents/skills/build/scripts/context.mjs` names a digest over it (#2382). Build and review read it.
    - **End with the line for the issue's `## Decisions` section.** In `repo` mode, with the folder from `research-path.mjs`: `- <the decision> · source: dossier:docs/research/<topic>.md`. In `private` mode the issue cites the project's own record instead: `- <the decision> · source: docs/decisions/<issue>-<n>.md`.
@@ -73,16 +69,11 @@ The loop answers `research` issues that carry a `Library checked:` line with no 
 
 ## Competitor scan
 
-A lighter kind of research, started by `grill` in the background once "who and why" and "the main flow" are done. Everyday model, medium effort (see `routing`). It doesn't stop the grill.
+A lighter kind of research, started by the grill (`../idea/references/grill.md`) in the background once "who and why" and "the main flow" are done. Everyday model, medium effort (see `routing`). It doesn't stop the grill.
 
 0. **Use step 0 above.** In `private` mode, prepare the library checkout and paths before starting. Use them for all files in steps 5–6, then run the library's index, checks and pull-request steps. Only `repo` mode uses `kickoff/research/` before the repo exists. In `private` mode nothing goes under `kickoff/research/`, before or after `git init`. Each writing worker runs `research-path.mjs` with the project root and the verified worktree in private mode.
-1. **Find 3 to 8 competitors,** plus what people use today instead: a spreadsheet, a general tool, or nothing.
-2. **For each:** what it does well, what it does badly, its pricing and free tier, and who it's for. Check its own site and docs, and say when you couldn't.
-3. **What users complain about:** reviews, forums, app-store comments. Quote short and link.
-4. **The gaps:** what nobody does well, and where this app could stand out.
-5. **Write it** from the template, with its store, its `provenance.json` and its index row. In `repo` mode use `docs/research/competitors.md` (`kickoff/research/competitors.md` before the repo exists). Label every claim. Keep it under 2 pages. Rerun `research-path.mjs` at write time, including for its index, so a scan started before `git init` uses the current folder.
-6. **Fact-check it in the background,** the same way as above. Until then it's `draft`. The fact-checker reruns `research-path.mjs` before writing.
-7. **Bring back five lines** for the MVP topic: what exists, the top complaints, and the gaps. Say it's a draft until the fact-check is done. In `private` mode use step 10's handoff instead.
+
+Steps 1 to 7 are in `references/competitor-scan.md`. It stays `draft` until its independent fact-check is done.
 
 In `/join`, offer it once as an optional step. Re-run it before a big new feature or a pricing decision.
 
@@ -92,9 +83,12 @@ Load a file only when its row fits.
 
 | File | Load when |
 |---|---|
+| `references/dossier.md` | Steps 3 to 8: a new dossier after step 2's receipt check. |
+| `references/competitor-scan.md` | Running a competitor scan (steps 1 to 7). |
 | `references/desk-research.md` | Writing a dossier's store (hypotheses, coverage, sources, claims) or running its fact-check. |
 | `references/provenance.md` | Writing `provenance.json`, starting a helper or fact-checker, or backfilling an old dossier. |
 | `references/measurements.md` | The dossier rests on numbers you measure yourself. |
 | `references/provenance.schema.json` | You need the exact shape of `provenance.json`. |
-| `references/library.md` | Writing directly to the private library, capturing a finished dossier, or offering to make a library. |
+| `references/capture.md` | Step 9: a new dossier in `repo` mode below Full. |
+| `references/library.md` | Writing directly to the private library, or `capture.md` sends you there. |
 | `references/library.schema.json` | You need the exact shape of `research-library.json`. |

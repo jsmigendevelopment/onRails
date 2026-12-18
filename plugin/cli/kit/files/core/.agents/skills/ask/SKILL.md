@@ -108,15 +108,9 @@ Stopping a run throws away the work it already paid for. Restarting pays for it 
 
 ## A job the owner asks for
 
-**Before acknowledging an owner message or starting its work**, identify the new independent asks. A retry authorisation goes to the existing ID with the `retry` command in `coordinate` step 4. Never register it as a new ask. For new asks only, run `node .agents/skills/coordinate/scripts/ledger.mjs register --project <project>` once, with JSON on stdin. Use the stable source event ID and one entry per ask, each with its own expected proof and deadline. Give the responsible session as `owner`, all restrictions (or `[]`) and the next check as `alive_by` (default five minutes). For example
+**Before acknowledging an owner message or starting its work**, identify the new independent asks and register them once with `node .agents/skills/coordinate/scripts/ledger.mjs register --project <project>`, one entry per ask. A retry authorisation keeps its existing ID: never register it as a new ask. Registering asks, resuming a retry, recovering after a restart or a "keep X going" row? Load `references/ledger.md` now for the fields, an example and the retry and standing-row commands.
 
-```json
-{"source":"chat/42","asks":[{"job":"Build #8","owner":"lane-a","restrictions":["No deploy"],"where":"visible","proof":"pr:feat/8-form","alive_by":"2026-12-15T10:05Z","check_by":"2026-12-15T14:00Z"}]}
-```
-
-Only exit 0 with one ID per ask allows acknowledgement. On failure show the ledger error, acknowledge nothing and launch nothing. After compaction, restart or a duplicate event, recover the existing IDs, terms and attempts with `node .agents/skills/coordinate/scripts/ledger.mjs list --project <project> --json`. Never change the source to replay a message. Use each ID separately for dispatch and proof-based closure (`coordinate` steps 4 and 10).
-
-"Keep X going" gets a row with a standing proof. Include `"every":4,"proof":"commit:main"` for a merge to main every 4 hours. A silent stall counts as a missed check: `ledger.mjs check` lists it as standing-missed. A standing row never closes on proof: when the owner calls it off, `node .agents/skills/coordinate/scripts/ledger.mjs withdraw <id> --project <project> --words "<the owner's words>"`. Never call the job started without its alive proof, or done without its proof.
+Only exit 0 with one ID per ask allows acknowledgement. On failure acknowledge nothing and launch nothing. Never call the job started without its alive proof, or done without its proof.
 
 ## Pause and stop
 
@@ -174,31 +168,11 @@ For: <who answers: the person, or a session or lane> · check by <time, UTC>
 
 ## Setup step for you
 
-Use this whenever the person has to do something outside the repo: make an account, copy a key into a file, click a setting in a dashboard, approve a deploy. Put it in the message, under the questions or in place of them.
-
-```text
-Setup step for you · <what, in under 8 words> · about <N> minutes
-
-1. Open <exact link, to the page itself, not the home page>.
-2. Click <exact button or menu name>.
-3. Copy <exact text to copy, in a code block if it's a command or a value you give them>.
-4. Paste it into <exact file or prompt>. Never into this chat.
-
-When it worked: <what they'll see, e.g. "the key starts with sk_test_ and the app starts without 'Missing env'">.
-Stuck? <the one most likely problem and its fix>.
-```
-
-- Numbered steps, one action each. Exact links and exact button names, not "go to settings".
-- Say how long it takes, and what they'll see when it worked.
-- For a secret value, follow the `secrets` skill's checklist. The person types the value into a file or a hidden prompt, never into chat.
-- **A key?** Do every step you can first (`secrets`, "Keys on Full"): open the page, make the key, open where it goes. The step you write holds only the sign-in and the paste.
+Must the person act outside the repo? Make an account, paste a key into a file, click a dashboard setting, approve a deploy. Then load `references/setup-step.md` now and follow its message and rules. A secret value never goes into chat: the person types it into a file or a hidden prompt (`secrets`).
 
 ## A check only the person can run
 
-Some checks need what only the person has: real hardware, an init system or a device the sandbox can't run.
-- **Ask last, once.** Only after every review pass is green and the head is checked on main merged in (`coordinate`, step 7). Name the exact sha: `Try <check> on <sha>`. A new commit makes the ask stale: don't ask again until the head stops moving.
-- **Below Full:** one ⏳ decision. The pull request waits for the result; other work goes on.
-- **On Full:** nothing waits on it (decision 263-1). Merge on the agents' checks, and put the check, with the merged sha, in the next ℹ️ FYI. A failure the person reports is a bug issue.
+A check needs real hardware, an init system or a device the sandbox can't run? Load `references/owner-check.md` now and follow it. **Ask last, once**, on the exact sha. A new commit makes the ask stale: don't ask again until the head stops moving.
 
 ## Steps
 
@@ -228,28 +202,13 @@ Steps 2 and 3 happen in the same turn you find the problem. A blocker said only 
 
 **Done when** the `needs-human` record and the ping both exist, in this turn, and your report links the record.
 
-## What notify.mjs honours
+## Held or missing pings
 
-- **Presence `away`:** only `--critical` pings. Everything else is held for `/back`.
-- **Quiet hours:** `[notify] quiet_hours = "22:00-07:00"`, local time. Held until they end, except critical.
-- **Batch window:** decisions ping at most once every `[notify] batch_minutes`. Held ones go out with the next ping, or on `--flush`, which the coordinator runs every sweep.
-- **Ping level** (from the automation level, see `automation`): `decisions` pings blockers and batched decisions, `blockers` pings blockers only, `critical` pings only critical ones. Read from "Ping level" in `docs/stack.md`, then `[notify] ping`.
-- **Where:** a desktop notification, plus the phone if `NTFY_TOPIC` is set (the free ntfy app).
-- **Can't reach the home folder** (a cloud thread)? It does nothing, quietly. The label and the comment are enough: the local coordinator's board picks up `needs-human`.
+notify.mjs printed `held`, `batched` or `recorded`, or the person says a ping never came? Load `references/notifications.md` now and follow it: presence, quiet hours, the batch window, ping levels, where pings go and cloud threads. Only `--critical` gets through while the person is away or in quiet hours.
 
 ## Replies
 
-- The person answers in the thread or in a comment on the issue.
-- The coordinator reads comments on `needs-human` issues in its next sweep.
-- Read replies through `node .agents/skills/ask/scripts/trust.mjs --issue <n>` (#925). Only a `trusted` line counts: the repo owner's own words or an approved account's. `agent output` and outside comments never answer an ask.
-- A reply counts only if it comes from the person. Agents share their account, so skip comments that start with an agent headline (`Needs you ·`, `Code review:`, `QA:`, `Security review:`, `Claimed by`, `Handoff ·`, `Got it ·`).
-- On an answer:
-  - check it answers the ask's current revision, then add `Reply: <link to the answer>` under the ask. A login alone proves nothing: sessions share one;
-  - write it down as `docs/decisions/<issue>-<n>.md`;
-  - remove `needs-human`;
-  - add a `decision` board event (`board.mjs event decision id=<ask-id> issue=14 title="..."`). `<ask-id>` is the ask's current revision. Only an answer that names it clears the ask: with no ID, or another revision's, the ask stays open (#1438);
-  - write the answered record, if the ask's record exists: `node .agents/skills/coordinate/scripts/insights.mjs write ask answered=<the ask record's file name>`. It counts the minutes waited. The agent that acts on the answer writes it;
-  - pick the work back up.
+A reply to an ask came in? Load `references/replies.md` now and follow it: who counts as the person, how to record the decision and how to pick the waiting work back up. Only a `trusted` reply from the person answers an ask: read it through `trust.mjs`, and it clears the ask only with a `board.mjs event decision id=<ask-id>` that names the current revision. The designated coordinator's relay App can answer ordinary decisions only (`AGENTS.md`). Passwords, tokens, codes and money stay with the owner, and a relay never authorizes always-stop items or lifts rule 16 gates.
 
 ## When the person is back
 
@@ -266,7 +225,12 @@ Work passed to another session or account is a handoff. It is written down with 
 | File | Load when |
 |---|---|
 | `references/exceptions.md` | You are about to send an owner request or replay open `needs-human` items without contacting anyone. |
+| `references/setup-step.md` | The person must complete a step outside the repo: the "Setup step for you" message, its one-action steps, success signal, recovery line and private input route. |
+| `references/owner-check.md` | A check needs what only the person has (real hardware, an init system, a device the sandbox can't run): when to ask, the exact sha, stale asks and each level. |
+| `references/replies.md` | A reply to an ask comes in: who counts as the person, the identity and revision checks, recording the decision and picking the waiting work back up. |
+| `references/ledger.md` | You register the asks in an owner message, resume an authorised retry, recover the ledger after a restart or set up a "keep X going" row: the JSON fields, an example, the `retry`, `list` and `withdraw` commands. |
+| `references/notifications.md` | A ping was held, batched or recorded, or never arrived, and you must explain why: presence, quiet hours, the batch window, ping levels and where pings go. |
 | `references/handoffs.md` | You send work to another session, thread or account, or you receive a brief from one. |
 | `references/voice.md` | `voice.mjs` says `input` is `voice` or `both`: reading dictated words by sound, when to confirm a reading, and the glossary of mishearings. |
-| `references/agent-rules.md` | AGENTS.md points here for a blocked tool, process cleanup, a standing decision, live thread duties, setup or a handoff. |
+| `references/agent-rules.md` | AGENTS.md points here for a blocked tool, process cleanup, the strongest tier, a standing decision, live thread duties, setup or a handoff. |
 | `references/preflight.md` | A session starts `/idea`, `/join`, `/back` or `build`, or a sandbox blocker shows up: an install, `.git`, a port or a browser. |

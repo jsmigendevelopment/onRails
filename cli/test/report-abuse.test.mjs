@@ -3,8 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
-const skill = read(".agents/skills/report-abuse/SKILL.md");
-const forms = read(".agents/skills/report-abuse/references/forms.md");
+// The guide is indexed reference docs (#2542); its References table names the form catalogue beside it.
+const GUIDE = ".agents/docs/report-abuse/";
+const skill = read(`${GUIDE}README.md`);
+const catalogue = skill.match(/^\| `(references\/forms\.md)` \|/m)?.[1];
+const forms = read(`${GUIDE}${catalogue}`);
 
 test("AC-927-1: catalogue records official destinations and flags unconfirmed form addresses", () => {
   assert.match(forms, /\| GitHub Support \(malware or abuse\) \| `https:\/\/support\.github\.com` \| `https:\/\/support\.github\.com\/` \(official portal\)/);
@@ -92,7 +95,8 @@ test("AC-927-5: every test title carries an acceptance check ID and the tests re
   ]) {
     assert.ok(titles.some((title) => title.startsWith(`${id}: `)), `No test for ${id}`);
   }
-  assert.match(source, /^const skill = read\("\.agents\/skills\/report-abuse\/SKILL\.md"\);$/m);
+  assert.match(source, /^const GUIDE = "\.agents\/docs\/report-abuse\/";$/m);
+  assert.match(source, /^const skill = read\(`\$\{GUIDE\}README\.md`\);$/m);
   assert.match(source, /^const read = \(path\) => readFileSync\(new URL\(`\.\.\/\.\.\/\$\{path\}`, import\.meta\.url\), "utf8"\);$/m);
 });
 
@@ -133,7 +137,9 @@ test("AC-927-1: every step that writes to or shares the private file needs a ver
 });
 
 test("AC-927-5: the cheat sheet lists report-abuse for Claude Code and Codex", () => {
-  assert.match(read("guide/cheat-sheet.md"), /^\| `\/report-abuse` \| `\$report-abuse` \|/m);
+  const sheet = read("guide/cheat-sheet.md");
+  assert.match(sheet, /^\| "Follow the report-abuse guide\." \| .*in Claude Code and Codex alike \(\[guide\]\(\.\.\/\.agents\/docs\/report-abuse\/README\.md\)\) \|$/m);
+  assert.doesNotMatch(sheet, /`\/report-abuse`|`\$report-abuse`/, "the cheat sheet still advertises the removed skill");
 });
 
 test("AC-927-1: release notes and skill map describe browser preparation and the private fallback", () => {
@@ -141,7 +147,7 @@ test("AC-927-1: release notes and skill map describe browser preparation and the
   assert.match(changelog ?? "", /prepares forms with confirmed destinations when the browser can enforce the safeguards/);
   assert.match(changelog ?? "", /The owner submits the reports and hides or deletes the comment; the agent verifies it by ID/);
   assert.match(changelog ?? "", /writes a paste-ready checklist in the private file for other forms/);
-  assert.match(read("docs/skills-map.md"), /\| `report-abuse` \| `core` \| .*browser preparation or a private checklist/);
+  assert.match(read(".agents/docs/README.md"), /\| \[report-abuse\]\(report-abuse\/README\.md\) \| .*browser preparation or a private checklist/);
 });
 
 test("AC-960-1: the agent verifies missing routes and catalogues their form fields", () => {
