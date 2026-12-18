@@ -9,7 +9,7 @@ import importSort from 'eslint-plugin-simple-import-sort'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
-import local, { routing, serverFileNames, storeImports } from './eslint-rules.js'
+import local, { routing, searchParserImports, serverFileNames, storeImports } from './eslint-rules.js'
 
 // The module boundary check. Elements are the folders in docs/architecture.md; every import
 // between them must match a policy below, or lint fails.
@@ -235,9 +235,14 @@ export default tseslint.config(
   },
   {
     // One QueryClient per request on the server (the stack skill's Gotcha 10), and the skeleton's
-    // 300 ms delay and 500 ms minimum (the stack skill's Loading rule).
+    // 300 ms delay and 500 ms minimum (the stack skill's Loading rule), and no refetch of a
+    // server-rendered error on hydration (Gotcha 18).
     files: ['src/router.tsx'],
-    rules: { 'local/query-client-per-request': 'error', 'local/router-pending-defaults': 'error' },
+    rules: {
+      'local/query-client-per-request': 'error',
+      'local/router-pending-defaults': 'error',
+      'local/no-retry-on-mount': 'error',
+    },
   },
   {
     // Zustand stores hold client-only state. Server data lives in TanStack Query and nowhere else,
@@ -251,6 +256,11 @@ export default tseslint.config(
         },
       ],
     },
+  },
+  {
+    // Route parsers stay plain functions: no runtime schema library in the entry chunk.
+    files: ['src/modules/*/search.ts'],
+    rules: { '@typescript-eslint/no-restricted-imports': ['error', { patterns: [searchParserImports] }] },
   },
   {
     // The logger is the one module that writes to the console.
