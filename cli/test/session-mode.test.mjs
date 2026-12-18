@@ -2,14 +2,15 @@
 // and the sweep's report of a session stalled on a permission prompt. Times are written out, not computed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launchArgs, sessionMode } from "../../.agents/skills/coordinate/scripts/session-mode.mjs";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/session-mode.mjs", import.meta.url));
+const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const stack = (level) => `# Stack\n\n## Automation level\n\n- **Level:** ${level}  <!-- recommended | full | hands-on | custom -->\n`;
 const sessions = (mode) => `[sessions]\nprefer = "local"\npermission_mode = "${mode}"\n`;
 const FORBIDDEN = /bypassPermissions|dangerously|--allowedTools|--allowed-tools|--settings|--add-dir/;
@@ -159,4 +160,21 @@ test("AC-2363-6: WHEN a session's launch is recorded THEN its row names the mode
   const bypass = ledger(...row.map((f) => f.replace("#7", "#8").replace("7-x", "8-x")), "mode=bypassPermissions");
   assert.equal(bypass.status, 2);
   assert.match(bypass.stderr, /mode is one of auto, default, acceptEdits, plan, dontAsk, own/);
+});
+
+test("AC-2: WHEN Claude Code's Notification hook (notify.mjs) gets a kit-started session's prompt THEN the sweep sees it", () => {
+  const dir = tmp("onrails-session-notify-"), home = tmp("onrails-session-notify-home-");
+  cpSync(join(REPO, ".agents", "skills"), join(dir, ".agents", "skills"), { recursive: true });
+  const file = transcript(dir, "2026-12-18T10:00:00Z");
+  const input = JSON.stringify({ ...JSON.parse(PROMPT(file)), cwd: dir });
+  const env = (extra) => safeEnv({ HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: "", ONRAILS_NOTIFY_PRINT: "1", ONRAILS_NOW: "2026-12-18T10:00:00Z", ...extra });
+  const hand = spawnSync(process.execPath, [join(REPO, ".claude", "hooks", "notify.mjs")], { cwd: dir, input, encoding: "utf8", env: env({}) });
+  assert.equal(hand.status, 0, hand.stderr);
+  const stalled = () => spawnSync(process.execPath, [SCRIPT, "stalled", "--project", basename(dir)], {
+    cwd: dir, encoding: "utf8", env: env({ ONRAILS_NOW: "2026-12-18T10:15:00Z" }),
+  });
+  assert.equal(stalled().stdout, "", "a session started by hand is never recorded");
+  const kit = spawnSync(process.execPath, [join(REPO, ".claude", "hooks", "notify.mjs")], { cwd: dir, input, encoding: "utf8", env: env(KIT) });
+  assert.equal(kit.status, 0, kit.stderr);
+  assert.match(stalled().stdout, /^stalled · s-1 · https:\/\/github\.com\/acme\/app\/issues\/7 · /);
 });
