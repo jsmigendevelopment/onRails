@@ -164,7 +164,7 @@ If you build the full schema, then the API, then the UI, there’s nothing to tr
 
 **In agile terms**, a step is a user story sliced vertically. A slice is the activity its stories belong to. A pass or a layer is an iteration. The gate is the review, the retro and backlog refinement in one. `features.md` is the backlog. "Done means" in `pyramid.md` is the definition of done. Three in flight is the default work-in-progress limit. The kit makes agents follow these rules. [The research behind it](https://github.com/jsmigendevelopment/onRails/blob/main/research/agile-flow.md)
 
-→ [The `pyramid` skill](https://github.com/jsmigendevelopment/onRails/blob/main/.agents/skills/pyramid/SKILL.md)
+→ [The pyramid guide](https://github.com/jsmigendevelopment/onRails/blob/main/.agents/docs/pyramid/README.md)
 
 ## 🔒 Guardrails
 
@@ -424,7 +424,7 @@ scripts/check-research.mjs ← checks a research folder: index, provenance, labe
 | Skills | |
 |---|---|
 | **You type** (6) | `idea` · `join` · `new` · `back` · `afk` · `update` |
-| **Planning** (9) | `grill` · `wireframes` · `name` · `stack` · `secrets` · `research` · `pyramid` · `issues` · `routing` |
+| **Planning** (8) | `grill` · `wireframes` · `name` · `stack` · `secrets` · `research` · `issues` · `routing` |
 | **The loop** (10) | `coordinate` · `build` · `diagnose` · `pr-review` · `pr-security` · `qa` · `test-by-hand-as-the-user` · `ask` · `automation` · `retro` |
 | **Know-how**, named in issues (3) | `dependencies` · `writing-for-agents` · `report-abuse` |
 | **Stack packs** (2) | `stack-tanstack-start` · `stack-monorepo-expo` |

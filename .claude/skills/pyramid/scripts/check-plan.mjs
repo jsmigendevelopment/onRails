@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Checks that the current pass in docs/pyramid.md is cut into thin steps (the pyramid skill).
+// Checks that the current pass in docs/pyramid.md is cut into thin steps (the pyramid guide, .agents/docs/pyramid/README.md).
 // It reads every steps table outside a comment and fails a plan that is empty, is cut by layer, has a step nobody
 // can try, has steps that are too big or 1,000 changed lines or more, or waits in a loop or on a later pass. It also
 // fails an unmapped must-have, and a gate record or debt list that blurs merged, tried and accepted (#2409).

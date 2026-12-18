@@ -56,7 +56,7 @@ The person says what they want in their own words. **You** sort it into a fix, a
    - **A feature:**
      1. a mini `grill`: what it does, who it's for, and the decisions people forget, for this feature only;
      2. `wireframes` if it adds or changes screens;
-     3. `pyramid` cuts it into thin steps a person can try;
+     3. the pyramid guide (`.agents/docs/pyramid/README.md`) cuts it into thin steps a person can try;
      4. `issues` writes one issue per step.
 
      **When:** below Full, ask *"Build it now, in this pass, or next pass?"* and recommend one. On Full, it goes in `docs/features.md` for the next pass gate, unless the person said now.

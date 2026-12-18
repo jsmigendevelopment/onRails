@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
-const GATE = ".agents/skills/pyramid/references/pass-gate.md";
+const GATE = ".agents/docs/pyramid/references/pass-gate.md";
 const step = (text, n) => (new RegExp(`^${n}\\. \\*\\*[\\s\\S]*?(?=^${n + 1}\\. |^\\*\\*On Full)`, "m").exec(text) ?? [""])[0];
 
 // Any way of naming a tier, a model or an effort for a job. The gate leaves all of it to `routing`.
@@ -33,7 +33,7 @@ test("AC-453-1: WHEN the audit (step 1) is read THEN it points to the Pass-gate 
   const audit = step(read(GATE), 1);
   assert.match(audit, /^1\. \*\*A fresh audit\.\*\*/, "found step 1");
   assert.match(audit, /"Pass-gate audit" row in `routing`'s Jobs table/);
-  assert.match(audit, /Read `\.agents\/skills\/pyramid\/references\/pass-gate\.md` and audit pass <N>\./, "the auditor's prompt is kept");
+  assert.match(audit, /Read `\.agents\/docs\/pyramid\/references\/pass-gate\.md` and audit pass <N>\./, "the auditor's prompt is kept");
 });
 
 test("AC-453-1: WHEN the audit row is looked up THEN routing's Jobs table has it, so the pointer is not dangling", () => {

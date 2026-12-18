@@ -1,6 +1,6 @@
 # End of a pass
 
-The loop doesn't stop at a gate. It does the parts that need no person, and builds what they find. Load `../../pyramid/references/pass-gate.md`.
+The loop doesn't stop at a gate. It does the parts that need no person, and builds what they find. Load `../../../docs/pyramid/references/pass-gate.md`.
 
 Steps 1 to 3 run once per gate. Each leaves a mark: step 1 the `gate` status, step 2 `ask sent` and step 3 `audit started`, both in the pass's Gate record row. Before each step, look for its mark. Found? Skip the step. So a pass at `gate` with both marks goes straight to step 4, and the ask and the audit never run twice.
 
