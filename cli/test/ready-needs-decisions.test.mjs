@@ -66,8 +66,9 @@ test("#1522: an /idea issue from the template with a decision still open fails t
   mkdirSync(join(dir, "docs", "decisions"), { recursive: true });
   writeFileSync(join(dir, "docs", "decisions", "7-1.md"), "# Lists live in D1\n");
   const body = (decision) => ["## Goal", "", "Save a list.", "", "## Decisions", "", decision, "",
-    "## Acceptance checks", "", "- [ ] `auto` AC-7-1: WHEN a visitor saves a list THEN it is there after a reload.", "",
-    "## Out of scope", "", "- Sharing lists.", ""].join("\n");
+    "## Acceptance checks", "", "- [ ] `auto` AC-7-1: WHEN a visitor saves a list THEN it is there after a reload.",
+    "  Proof — the list route test; catches: a build that drops the list on reload.", "",
+    "**Keeps working:** opening a saved list.", "", "## Out of scope", "", "- Sharing lists.", ""].join("\n");
   const run = (decision) => spawnSync(process.execPath, [join(root, `.agents/skills/issues/scripts/${CHECK}`)],
     { cwd: dir, input: body(decision), encoding: "utf8", env: safeEnv() });
   const open = run("- Where lists are stored · open");
@@ -82,6 +83,8 @@ test("#1522: an /idea issue from the template with a decision still open fails t
 const DECISION = ["Open decision", "Decision without a source", "Unknown decision source", "Decision source not found"];
 const FIELD = ["Missing acceptance checks", "Missing out-of-scope line"];
 const DUPLICATE = "Repeated check ID";
+// #2318: failures step 2 routes through its fail-closed line ("Any other failure line"), like a decision failure.
+const LATER = ["Missing keeps-working line", "No catches note"];
 const skipLine = () => bullet(step(read(".agents/skills/coordinate/SKILL.md"), "Pick work."), `${CHECK}\` (#1522)`);
 
 test("AC-1611-1: WHEN steps 2 and 3 are read THEN a missing-field body and an open-decision body each get one instruction", () => {
@@ -103,14 +106,15 @@ test("AC-1611-1: WHEN steps 2 and 3 are read THEN a missing-field body and an op
 test("AC-1611-1: WHEN the readiness check can fail THEN step 2 names each error and where it goes", () => {
   const script = read(`.agents/skills/issues/scripts/${CHECK}`);
   const heads = [...script.matchAll(/(?:return |push\()[`"]([A-Z][^:.`"]*)[:.]/g)].map((m) => m[1]);
-  const expected = [...DECISION, ...FIELD, DUPLICATE].sort();
+  const expected = [...DECISION, ...FIELD, DUPLICATE, ...LATER].sort();
   assert.deepEqual([...new Set(heads)].sort(), expected);
   // Two incomplete checks trigger the duplicate ID error without supplying a valid WHEN/THEN.
   const dir = tmp("onrails-ready-1611-");
   mkdirSync(join(dir, "docs"), { recursive: true });
   const body = ["## Goal", "", "Save a list.", "", "## Decisions", "", "- Where lists are stored · open", "- Lists use D1",
     "- Lists sync · source: elsewhere/x.md", "- Lists expire · source: docs/missing.md", "",
-    "## Acceptance checks", "", "- [ ] `auto` AC-9-1: Save the list.", "- [ ] `auto` AC-9-1: Reload the list.", ""].join("\n");
+    "## Acceptance checks", "", "- [ ] `auto` AC-9-1: Save the list.",
+    "- [ ] `auto` AC-9-1: Reload the list (catches: a build that loses it).", ""].join("\n");
   const r = spawnSync(process.execPath, [join(root, `.agents/skills/issues/scripts/${CHECK}`)],
     { cwd: dir, input: body, encoding: "utf8", env: safeEnv() });
   assert.equal(r.status, 1, r.stdout + r.stderr);

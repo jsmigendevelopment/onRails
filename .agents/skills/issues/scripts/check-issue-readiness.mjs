@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Check one issue body from a file or stdin. Exit 1 for missing fields, a decision that isn't made and sourced (#1507) or
-// an AC ID used twice (#2080), or 2 for a usage or read error. Proof and numbering problems are warnings on stdout (exit 0). A `docs/` or `dossier:` source must be a file in the checkout this runs from.
+// Check one issue body from a file or stdin. Exit 1 for missing fields, a decision that isn't made and sourced (#1507),
+// an AC ID used twice (#2080), an `auto` check with no "catches:" note or no "Keeps working:" line (#2318), or 2 for a usage or read error. Proof and numbering problems are warnings on stdout (exit 0). A `docs/` or `dossier:` source must be a file in the checkout this runs from.
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -78,6 +78,12 @@ export function decisionProblems(body, sourceExists = isFile) {
 const PROOF = /\nProof[ \t]*[—–:-][ \t]*/i;
 const ONLY_EXISTING = /^[\s"'`*_]*(?:all\s+|the\s+|every\s+)*(?:existing|current|old)\s+tests?\s+(?:still\s+|continue\s+to\s+)?(?:pass|passes|green|are\s+green|stay\s+green|stays\s+green)\W*$/i;
 
+// #2318: an `auto` check names the wrong build it would catch, outside code spans, so a quoted marker never counts.
+const CATCHES = /(?<![\p{L}\p{N}])catches:[ \t]*[^\s*_]/iu;
+const CODE_SPAN = /(`+)[\s\S]*?\1/g;
+// #2318: one existing caller that must keep working, on its own line with text after the label (bold or listed is fine).
+const KEEPS_WORKING = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?[*_]*keeps[ \t]+working[*_]*[ \t]*:[*_]*[ \t]*[^\s*_]/im;
+
 // A double quote after a number can be an inch mark, and a single quote within a word can be an apostrophe.
 const QUOTED_OR_THEN = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|(?<!\p{N})"(?:\\.|[^"\\])*"|“[^”]*”|‘(?:[^’]|’(?=[\p{L}\p{N}]))*’(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])'(?:\\.|[^'\\]|'(?=[\p{L}\p{N}]))*'(?![\p{L}\p{N}])|(?<then>\bTHEN\b)/giu;
 
@@ -96,6 +102,7 @@ function proofProblems(acs) {
     // Skip quoted mentions of THEN and keep the original wording of the result.
     const delimiter = claim.matchAll(QUOTED_OR_THEN).find((match) => match.groups.then);
     const then = delimiter ? claim.slice(delimiter.index + delimiter[0].length) : "";
+    if (ac.tag === "auto" && !CATCHES.test(ac.text.replace(CODE_SPAN, ""))) errors.push(`No catches note: ${ac.id} names no wrong build. End its Proof line with "catches: <the wrong build its test fails on>".`);
     if (ac.tag === "auto" && !proof.some((part) => /^\S/.test(part))) warnings.push(`${ac.id} has no "Proof —" line. Name the test that proves it and a wrong build it would catch.`);
     if (ONLY_EXISTING.test(then)) warnings.push(`${ac.id} only says existing tests pass. Name the behaviour that must stay the same.`);
   }
@@ -150,6 +157,7 @@ function main(args) {
   const { errors, warnings } = proofProblems(acs);
   missing.push(...errors);
   if (!hasScope(body)) missing.push("Missing out-of-scope line. Write what this issue excludes.");
+  if (!KEEPS_WORKING.test(plainIssueBody(body, READINESS))) missing.push(`Missing keeps-working line: add "Keeps working: <one existing caller that must still work>".`);
   missing.push(...decisionProblems(body));
   if (warnings.length) process.stdout.write(`${warnings.map((w) => `warning: ${w}`).join("\n")}\n`);
   if (missing.length) process.stderr.write(`${missing.join("\n")}\n`);
