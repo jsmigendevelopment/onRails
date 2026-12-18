@@ -99,3 +99,59 @@ test("AC-2674-1: WHEN the installed update instructions are followed for a succe
     assert.ok(bytes < BEFORE_2674, `${root}/SKILL.md is ${bytes} B, smaller than ${BEFORE_2674} B before #2674`);
   }
 });
+
+// #2737 slice 5: the stopgap release example, its end check and the first-sweep retirement sit behind their own
+// References row, while every update still checks for `Ends stopgap:` lines, reports them and never retires one by hand.
+const STOPGAPS = "references/stopgap-retirement.md";
+/** The entry file's UTF-8 bytes before #2737, in both mirrors. */
+const BEFORE_2737 = 6799;
+// The two ways an update meets the changelog: no matching entry, and a line that names `Ends stopgap:`.
+const CHANGELOGS = [
+  { name: "an update without a matching changelog entry", when: "npx runs", loads: [] },
+  { name: "a changelog that names an Ends stopgap entry", when: "ends stopgap:", loads: [STOPGAPS] },
+];
+
+test("AC-12181915-1: WHEN the new changelog names an Ends stopgap entry THEN the installed skill points to the release example, end check and first-sweep retirement procedure", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of [".agents/skills/update", ".claude/skills/update"]) {
+    const entry = readFileSync(`${dir}/${root}/SKILL.md`, "utf8");
+    // Every reference the entry names resolves to an installed file: no broken link.
+    for (const [, file] of entry.matchAll(/`(references\/[^`]+\.md)`/g)) assert.ok(exists(dir, `${root}/${file}`), `${root} links ${file}, which is installed`);
+    for (const c of CHANGELOGS) {
+      const fits = rows(entry).filter((row) => row.when.includes(c.when)).map((row) => row.file);
+      assert.deepEqual(fits, c.loads, `${root}: ${c.name} loads ${c.loads.join(", ") || "no reference"}`);
+    }
+    // The trigger sits in the step itself, at the point it is needed.
+    assert.match(entry, /One names an entry\? Load `references\/stopgap-retirement\.md`\./);
+
+    // The reference holds each step the agent needs: the release example, the end check and the first-sweep retirement.
+    const ref = readFileSync(`${dir}/${root}/${STOPGAPS}`, "utf8");
+    assert.match(ref, /`Ends stopgap: <id>`, with the row's id from `docs\/stopgaps\.md`/, "release example");
+    assert.match(ref, /`node <repo script> <args>`, such as `node scripts\/checks\/pr-merged\.mjs 1597`/, "end check");
+    assert.match(ref, /`node \.agents\/skills\/coordinate\/scripts\/stopgap\.mjs check` \(`coordinate`, step 10\)/, "first sweep runs the check");
+    assert.match(ref, /`stopgap <id> retired: check passed`/, "a passing row retires");
+    assert.match(ref, /`stopgap <id> open <age>` and stays/, "a failing row stays");
+    assert.match(ref, /Never retire one by hand/);
+  }
+});
+
+test("AC-12181915-2: WHEN the agent handles an update without a matching changelog entry THEN the default read omits the detailed walkthrough and keeps checking, reporting and never retiring by hand", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of [".agents/skills/update", ".claude/skills/update"]) {
+    const entry = readFileSync(`${dir}/${root}/SKILL.md`, "utf8");
+    // The retained rules: check every update, report the rows to expect, never retire one by hand.
+    assert.match(entry, /\*\*Check every update for the stopgaps it ends\*\*/);
+    assert.match(entry, /read the new changelog lines for `Ends stopgap:` and tell the person which rows to expect to retire; never retire one by hand/);
+    assert.match(entry, /`stopgap\.mjs check` \(`coordinate`, step 10\) retires them/);
+
+    // The distinctive details live only in the reference.
+    assert.doesNotMatch(entry, /pr-merged\.mjs|<repo script>|retired: check passed|open <age>/, `${root} keeps no eager copy of the walkthrough`);
+
+    const bytes = Buffer.byteLength(entry, "utf8");
+    assert.ok(bytes < BEFORE_2737, `${root}/SKILL.md is ${bytes} B, smaller than ${BEFORE_2737} B before #2737`);
+  }
+});

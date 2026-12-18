@@ -143,49 +143,147 @@ test("AC-2631-1: WHEN the stack-tanstack-start entry is read for a route-paramet
   }
 });
 
-// #2740, slice 4: the build-failure table and the exception examples load only to diagnose a lint or check result, or
-// to change a code rule. Reads both mirrors of the installed kit.
-const CODE_RULES = "references/code-rules.md";
-// The "## Code rules and checks" section on aimain d595d40, in UTF-8 bytes, before the move.
-const BEFORE_CODE_RULES_BYTES = 9813;
-// Long rows and examples only diagnosis needs: none of them may stay inline.
-const RULE_DETAILS = [
+// #2738 slice 3: the Change it safely checklist loads only when a builder changes pack configuration. Reads both mirrors
+// of the installed kit.
+const CHANGE = "references/change-it-safely.md";
+// stack-tanstack-start/SKILL.md on aimain before #2738 slice 3, in UTF-8 bytes, the same in both mirrors.
+const BEFORE_CHANGE_BYTES = 60196;
+// One item per kind of change, each with the paired files or locations it must name.
+const CHECKLIST = {
+  budget: ["**A budget:** `scripts/budgets/check-budgets.ts`", "`pnpm check:budgets --json`"],
+  header: ["change `SECURITY_HEADERS` and the `/*` block of `public/_headers` together", "Cloudflare joins them with a comma"],
+  csp: ["**The CSP:** change `pageCsp()`", "To allow a third-party service, add its exact origin to `CSP_EXTRA`."],
+  limit: ["**A limit:** `MAX_BODY_BYTES`", "`ratelimits` in `wrangler.jsonc`"],
+  crawler: ["**The crawler policy:** `AI_TRAINING_CRAWLERS` in `src/lib/seo-files.ts`", "never Block"],
+  openPath: ["`OPEN_PATHS` in `src/lib/open-paths.ts`", "Never open a page or `/api/v1`."],
+  variable: ["**A variable:** add it to `src/lib/env-schema.ts`, `.env.example` and, for a secret, `src/env.d.ts`."],
+  binding: ["add it at the top level and inside `env.test` and `env.production`", "never a second `\"vars\"` key", "Then rerun `setup-cloudflare`."],
+};
+// What the entry keeps for every change, display text included.
+const KEPT = [
+  "Build-time values are public; secrets are runtime only, set per environment.",
+  "Never give a secret a `VITE_` name.",
+  "`pnpm check` passes before you commit",
+  "Never weaken a check, a budget or a rule to get green",
+];
+
+test("AC-12181918-1: WHEN a builder changes a budget, header, limit, crawler policy, open path, binding or variable THEN the installed skill points to the Change it safely checklist including the paired header files and binding locations", () => {
+  const dir = install();
+  for (const root of ROOTS) {
+    const entryPath = `${root}/stack-tanstack-start/SKILL.md`;
+    const reference = `${root}/stack-tanstack-start/${CHANGE}`;
+    const entry = readFileSync(`${dir}/${entryPath}`, "utf8").replaceAll("\r\n", "\n");
+    const body = section(entry, "##", "Change it safely");
+    // The trigger names every kind of change and links a reference that is installed.
+    const trigger = body.split("\n").find((l) => l.startsWith("Changing a budget"));
+    assert.ok(trigger, `${entryPath} keeps the Change it safely trigger`);
+    for (const kind of ["a budget", "a security header", "a limit", "the crawler policy", "leaves open", "a variable", "a binding"]) {
+      assert.ok(trigger.includes(kind), `${entryPath}: the trigger names ${kind}`);
+    }
+    const targets = links(entryPath, trigger);
+    assert.ok(targets.includes(reference), `${entryPath} links ${reference}`);
+    for (const t of links(entryPath, entry)) if (t.startsWith(`${root}/`)) assert.ok(exists(dir, t), `${entryPath}: link ${t} resolves`);
+    assert.ok(exists(dir, reference), `${reference} is installed`);
+    // The References table loads it for these changes.
+    assert.match(indexed(entry).get(CHANGE) ?? "", /budget.*header.*limit.*crawler policy.*open path.*variable.*binding/i);
+    // Every step is in the reference, none is missing.
+    const ref = readFileSync(`${dir}/${reference}`, "utf8");
+    for (const [kind, phrases] of Object.entries(CHECKLIST)) {
+      for (const p of phrases) assert.ok(ref.includes(p), `${reference} (${kind}) keeps "${p}"`);
+    }
+  }
+});
+
+test("AC-12181918-2: WHEN the agent handles a feature change confined to display text THEN the default read omits the detailed walkthrough and retains all triggers, public versus private value rules and the checks that apply to every change", () => {
+  const dir = install();
+  const entries = [];
+  for (const root of ROOTS) {
+    const entryPath = `${root}/stack-tanstack-start/SKILL.md`;
+    const raw = readFileSync(`${dir}/${entryPath}`);
+    entries.push(raw);
+    const entry = raw.toString("utf8").replaceAll("\r\n", "\n");
+    const body = section(entry, "##", "Change it safely");
+    // A display-text change is told to skip the file.
+    assert.match(body, /A change confined to display text or a module's own code skips that file\./);
+    for (const rule of KEPT) assert.ok(body.includes(rule), `${entryPath} keeps "${rule}"`);
+    // No second inline copy of the detailed walkthrough.
+    for (const phrases of Object.values(CHECKLIST)) {
+      for (const p of phrases) assert.ok(!entry.includes(p), `${entryPath}: no inline copy of "${p}"`);
+    }
+    assert.ok(!entry.includes("Measured 2026-11-23: `/` 136.4 KB initial"), `${entryPath}: the budget measurements live only in the reference`);
+  }
+  assert.deepEqual(entries[0], entries[1], "both mirrors install the same entry file");
+  assert.ok(entries[0].length < BEFORE_CHANGE_BYTES, `entry file shrank: ${entries[0].length} B < ${BEFORE_CHANGE_BYTES} B`);
+});
+
+// #2740 slice 4: the rules catalogue (what fails the build, and where) and the exception examples load only when a lint
+// or check result is diagnosed or a code rule changes. Reads both mirrors of the installed kit.
+const RULES = "references/code-rules.md";
+// stack-tanstack-start/SKILL.md on aimain before #2740 slice 4, in UTF-8 bytes, the same in both mirrors.
+const BEFORE_RULES_BYTES = 54572;
+// The catalogue and the exception examples: phrases only diagnosing a check or changing a rule needs.
+const CATALOGUE = [
   "**What fails the build, and where:**",
-  "| A Zustand store (`src/stores/`, `src/modules/*/stores/`, `*-store.ts`) imports no Query, module hooks, server code or wire types |",
-  "| A route's `ssr` other than the default says why in a comment above it; `ssr: true` is never written |",
+  "| Rule | Check | Where |",
+  "`@eslint-community/eslint-comments/require-description`, `local/exception-needs-issue`",
+  "| No bare TODO, FIXME, XXX or HACK: `TODO(#12): ...` | `local/todo-needs-issue` | `eslint-rules.js` |",
+  "`better-tailwindcss/no-restricted-classes`",
   "// eslint-disable-next-line no-console -- the build prints its own summary (#42)",
-  "Never add a file to `knip.jsonc` or `.jscpd.json` ignores to silence a finding",
+  "// @ts-expect-error -- the SDK's type is wrong until v3 (#42)",
+  "// TODO(#42): page the list once there are more than 100",
+  "carries `-- migration-lint-allow <rule>: <reason> (#42)` in its SQL",
+];
+// What the entry keeps for every change: the trigger and the mandatory steps.
+const RULES_KEPT = [
+  "Never weaken a rule to get green: fix the code",
+  "No bare TODO: write `TODO(#12): ...`.",
+  "with the reason and an issue that tracks removing it",
+  "`local/ssr-needs-reason`",
+  "Never silence knip or jscpd with an ignore.",
 ];
 
 test("AC-12182004-1: WHEN a worker reads stack-tanstack-start without the special task THEN its initial SKILL.md uses fewer bytes and omits the full walkthrough", () => {
   const dir = install();
+  const entries = [];
   for (const root of ROOTS) {
-    const entry = readFileSync(`${dir}/${root}/stack-tanstack-start/SKILL.md`, "utf8");
-    const rules = section(entry, "##", "Code rules and checks");
-    const bytes = Buffer.byteLength(rules, "utf8");
-    assert.ok(bytes < BEFORE_CODE_RULES_BYTES, `${root}: Code rules and checks is ${bytes} B, under ${BEFORE_CODE_RULES_BYTES} B`);
-    assert.match(rules, /^\*\*Diagnosing a lint or check result, or changing a code rule\?\*\* Load `references\/code-rules\.md` first/m, `${root}: the trigger stays`);
-    for (const detail of RULE_DETAILS) assert.ok(!entry.includes(detail), `${root}: no inline copy of "${detail}"`);
-    assert.doesNotMatch(entry, /^\| Rule \| Check \| Where \|$/m, `${root}: no inline rules table`);
+    const entryPath = `${root}/stack-tanstack-start/SKILL.md`;
+    const raw = readFileSync(`${dir}/${entryPath}`);
+    entries.push(raw);
+    const entry = raw.toString("utf8").replaceAll("\r\n", "\n");
+    const body = section(entry, "##", "Code rules and checks");
+    // The trigger stays, and routine code is told to skip the file.
+    assert.match(body, /\*\*A lint or check result to diagnose, or a code rule, its config or an exception to change\?\*\* Load \[the rules catalogue\]\(references\/code-rules\.md\) first/);
+    assert.match(body, /Routine code that passes `pnpm check` skips that file\./);
+    for (const rule of RULES_KEPT) assert.ok(body.includes(rule), `${entryPath} keeps "${rule}"`);
+    // No second inline copy: neither the table nor the exception examples.
+    for (const p of CATALOGUE) assert.ok(!entry.includes(p), `${entryPath}: no inline copy of "${p}"`);
+    assert.doesNotMatch(entry, /^```ts\n\/\/ eslint-disable-next-line/m, `${entryPath}: no inline exception example block`);
   }
+  assert.deepEqual(entries[0], entries[1], "both mirrors install the same entry file");
+  assert.ok(entries[0].length < BEFORE_RULES_BYTES, `entry file shrank: ${entries[0].length} B < ${BEFORE_RULES_BYTES} B`);
 });
 
 test("AC-12182004-2: WHEN diagnosing a lint result or changing a code rule THEN the entry point routes to readable instructions preserving the TODO issue syntax, migration exception and prohibition on weakening checks", () => {
   const dir = install();
   for (const root of ROOTS) {
-    const entry = readFileSync(`${dir}/${root}/stack-tanstack-start/SKILL.md`, "utf8");
-    const when = indexed(entry).get(CODE_RULES) ?? "";
-    assert.match(when, /^Diagnosing a lint or check result, or changing a code rule/, `${root}: the References row loads ${CODE_RULES} for lint work`);
-    assert.ok(exists(dir, `${root}/stack-tanstack-start/${CODE_RULES}`), `${root}: ${CODE_RULES} is installed`);
-    const ref = readFileSync(`${dir}/${root}/stack-tanstack-start/${CODE_RULES}`, "utf8");
-    assert.match(ref, /^\| Rule \| Check \| Where \|$/m, `${root}: the reference holds the rules table`);
-    for (const detail of RULE_DETAILS) assert.ok(ref.includes(detail), `${root}: ${CODE_RULES} keeps "${detail}"`);
-    // Each required detail in the reference, and the same rule visible in the entry for every edit.
-    const rules = section(entry, "##", "Code rules and checks");
-    for (const text of [ref, rules]) {
-      assert.ok(text.includes("Never weaken a rule to get green"), "the prohibition on weakening checks");
-      assert.match(text, /TODO\(#\d+\): /, "the TODO issue syntax");
-      assert.ok(text.includes("-- migration-lint-allow <rule>: <reason> (#42)"), "the migration exception");
-    }
+    const entryPath = `${root}/stack-tanstack-start/SKILL.md`;
+    const reference = `${root}/stack-tanstack-start/${RULES}`;
+    const entry = readFileSync(`${dir}/${entryPath}`, "utf8").replaceAll("\r\n", "\n");
+    const body = section(entry, "##", "Code rules and checks");
+    // The trigger links the reference, and every link in the entry resolves.
+    const trigger = body.split("\n").find((l) => l.startsWith("**A lint or check result to diagnose"));
+    assert.ok(trigger, `${entryPath} keeps the rules catalogue trigger`);
+    assert.ok(links(entryPath, trigger).includes(reference), `${entryPath} links ${reference}`);
+    for (const t of links(entryPath, entry)) if (t.startsWith(`${root}/`)) assert.ok(exists(dir, t), `${entryPath}: link ${t} resolves`);
+    assert.ok(exists(dir, reference), `${reference} is installed`);
+    // The References table loads it for a lint or check result and a rule change, not for routine code.
+    assert.match(indexed(entry).get(RULES) ?? "", /^Diagnosing a lint or check result, or changing a code rule.*Not for routine code/);
+    // The reference keeps the catalogue, the TODO syntax, the migration exception and the prohibition on weakening.
+    const ref = readFileSync(`${dir}/${reference}`, "utf8");
+    for (const p of CATALOGUE) assert.ok(ref.includes(p), `${reference} keeps "${p}"`);
+    assert.ok(ref.includes("never weaken a rule, a check or a budget to get green"), `${reference} keeps the prohibition on weakening`);
+    assert.ok(ref.includes("Never add a file to `knip.jsonc` or `.jscpd.json` ignores to silence a finding"), `${reference} keeps the ignore rule`);
+    // The TODO syntax and the prohibition are also mandatory inline steps.
+    assert.ok(body.includes("`TODO(#12): ...`") && body.includes("Never weaken a rule"), `${entryPath} keeps the TODO syntax and the prohibition inline`);
   }
 });

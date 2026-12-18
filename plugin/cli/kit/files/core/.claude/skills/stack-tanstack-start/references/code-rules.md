@@ -1,6 +1,6 @@
-# Code rules: what fails the build, and how to make an exception
+# Code rules and checks
 
-The stack pack's "Code rules and checks" section sends you here when you diagnose a lint or check result, or change a code rule. Never weaken a rule to get green: fix the code, or make an exception the way below.
+Load this when you diagnose a lint or check result, or change a code rule, its config or an exception. The entry file's rules still hold: never weaken a rule, a check or a budget to get green; fix the code, or make an exception the way below.
 
 **What fails the build, and where:**
 

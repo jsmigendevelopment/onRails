@@ -49,7 +49,7 @@ The person says what they want in their own words. **You** sort it into a fix, a
 
 5. **Hand off. Build no new machinery.** Each kind goes to the skills that already do the job:
    - **A fix:** open `issues` and write **one** issue now: what they saw, what the record says, the AC it breaks, and a try line. Tag it with the current pass. Never file a change as a fix.
-   - **A change:** open `references/change.md` now and follow it: the short grill, a new decision that says `Replaces decision <id>`, and its issue.
+   - **A change:** open `references/change.md` now and follow it: the short grill, a new decision whose line says `Replaces decision <id>`, and the issue.
    - **A feature:** open `references/feature.md` now and follow it: the mini grill, the wireframes stages, the pyramid cut, the issues and when it's built.
    - **Too big for the current pass** (a new area of the app, a new outside service, or a data migration), whatever its kind: don't cut it now. Add a `docs/features.md` row in the person's words, originator **person**, status `idea`, so the next pass gate's re-plan places it. A data migration also goes on the always-stop list's path: the person says go before it runs.
 

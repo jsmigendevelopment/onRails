@@ -1,5 +1,6 @@
 // #2586: qa keeps its common rules, critical reporting and mode choice in SKILL.md, and loads the before-merge
 // walkthrough (with the QA result instructions) from references/pre-merge.md only on a before-merge run.
+// #2739 slice 4: the smoke flow, its record and the ready-to-try report load from references/smoke.md only on a smoke run.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -49,6 +50,36 @@ test("AC-2586-1: WHEN a smoke run and a pre-merge run select their modes THEN on
   assert.match(entry, /\*\*Another user's data was readable or deletable\?\*\* That's a critical security finding: a 🛑 blocker through the `ask` skill/, "critical reporting stays inline");
   const after = Buffer.byteLength(entry, "utf8");
   assert.ok(after < FIXTURE.entryBytesBefore, `SKILL.md is ${after} bytes, down from ${FIXTURE.entryBytesBefore}`);
+});
+
+test("AC-12181924-1: WHEN QA is asked to smoke the merged change on the test environment THEN the installed skill points to the smoke flow, evidence and ready-to-try report steps", () => {
+  const smoke = FIXTURE.cases.find((c) => c.mode === "smoke");
+  for (const mirror of FIXTURE.mirrors) {
+    const [path] = loads(read(`${mirror}/SKILL.md`), "smoke");
+    assert.equal(path, "references/smoke.md", `${mirror}: a smoke run loads the smoke reference`);
+    const dest = join(REPO, mirror, path);
+    assert.ok(existsSync(dest), `${mirror}/${path} exists, so the link isn't broken`);
+    const flow = readFileSync(dest, "utf8");
+    assert.ok(smoke.brief.toLowerCase().includes("test environment"), "the brief smokes the test environment");
+    const at = FIXTURE.smokeSteps.map((step, i) => {
+      assert.ok(flow.includes(`${i + 1}. ${step}`), `${mirror}/${path} keeps step ${i + 1}: "${step}"`);
+      return flow.indexOf(step);
+    });
+    assert.deepEqual(at, [...at].sort((a, b) => a - b), `${mirror}/${path} keeps the steps in order`);
+    for (const phrase of FIXTURE.smokeDetail) assert.ok(flow.includes(phrase), `${mirror}/${path} holds "${phrase}"`);
+  }
+});
+
+test("AC-12181924-2: WHEN the agent handles an acceptance walkthrough before merge THEN the default read omits the smoke detail and keeps mode selection, the test-only boundary and the run evidence", () => {
+  for (const mirror of FIXTURE.mirrors) {
+    const entry = read(`${mirror}/SKILL.md`);
+    assert.deepEqual(loads(entry, "before merge"), ["references/pre-merge.md"], `${mirror}: a before-merge run never loads smoke.md`);
+    for (const rule of FIXTURE.retained) assert.ok(entry.includes(rule), `${mirror}/SKILL.md keeps "${rule}"`);
+    for (const phrase of FIXTURE.smokeDetail) assert.ok(!entry.includes(phrase), `${mirror}/SKILL.md has no eager copy of "${phrase}"`);
+    assert.ok(!read(`${mirror}/references/pre-merge.md`).includes("uvx showboat verify"), `${mirror}: the before-merge walkthrough carries no smoke detail`);
+  }
+  const after = Buffer.byteLength(read(`${FIXTURE.mirrors[0]}/SKILL.md`), "utf8");
+  assert.ok(after < FIXTURE.smokeBytesBefore, `SKILL.md is ${after} bytes, down from ${FIXTURE.smokeBytesBefore}`);
 });
 
 test("#2586: the References table points every row at a file that exists, so a missing destination fails", () => {
