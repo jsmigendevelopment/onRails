@@ -1,6 +1,8 @@
 # Review catches
 
-Review catches evaluates real defects that reviewers found after checks passed. Each accepted case in `cases/<id>/` contains `case.json` with `id`, the Git commit SHA `base`, `file`, `line` and `finding`, plus `defect.diff` from the defective head and `control.diff` for a clean change in the same area.
+Review catches evaluates real defects that reviewers found after checks passed. Each accepted case in `cases/<id>/` contains `case.json` with `id`, the Git commit SHA `base`, `file`, `line` and `finding`, plus `defect.diff` from the defective head and `control.diff` for a clean change in the same area. A harvested case names commits instead of storing diffs: `head` is the reviewed head and `control` is the pull request's merged head. The runner diffs each from `base` in the current checkout, with the control limited to the paths the defect touches. A missing commit stops the run with the `git fetch origin <sha>` line that brings it in.
+
+The set holds 11 cases from #2242, #2250, #2326, #2327, #2329, #2364 and #2365. Each is a verdict whose finding names a line the head's diff touches, and whose head and merged head are both in main's history. The builder accepted each case after reading its finding (#2085). The PR review checks them.
 
 Run `node evals/review-catches-harvest.mjs --history <history.json> --trusted <logins>` to list candidates. Supply a JSON array of GitHub pull request REST responses with their `comments` count replaced by the paginated conversation comments from `repos/<owner>/<repo>/issues/<number>/comments`. The harvester uses merge metadata, trusted comments and their timestamps to pair a check pass with a changes-requested verdict at the same revision. A person or reviewer accepts each candidate before it enters the case set.
 

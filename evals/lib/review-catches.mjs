@@ -1,5 +1,7 @@
 // Shared by the review-catches harvest and runner (#2085): the case format, the scoring and the report.
 // A case is a folder: case.json, defect.diff (the head's change) and control.diff (a clean change from the same area).
+// A harvested case names commits instead: `head` (the reviewed head) and `control` (the PR's merged head), as full SHAs.
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -12,8 +14,33 @@ export function parseRoute(text) {
   return model && effort && !rest.length ? { model, effort } : null;
 }
 
-/** Loads every case in dir, sorted by id. A case with a missing file or field throws, so a bad set never scores. */
-export function loadCases(dir = CASES_DIR) {
+const SHA = /^[0-9a-f]{40}$/;
+
+function diffOf(repo, base, to, paths = []) {
+  for (const sha of [base, to]) if (!SHA.test(sha)) throw new Error(`Case commit ${sha} must be a full Git commit SHA.`);
+  try {
+    return execFileSync("git", ["diff", "--binary", "--no-ext-diff", "--no-color", base, to, "--", ...paths], {
+      cwd: repo, encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "pipe"],
+      env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_NO_REPLACE_OBJECTS: "1" },
+    });
+  } catch {
+    throw new Error(`Commit ${base} or ${to} is not in ${repo}. Fetch it: git fetch origin ${base} ${to}`);
+  }
+}
+
+/** A case's two diffs: its diff files, or else the diffs from `base` to the `head` and `control` commits in repo.
+ * The control diff keeps to the paths the defect diff touches, so it shows the fixed version of the same change. */
+function diffsOf(root, meta, repo) {
+  if (existsSync(join(root, "defect.diff"))) {
+    return { defect: readFileSync(join(root, "defect.diff"), "utf8"), control: readFileSync(join(root, "control.diff"), "utf8") };
+  }
+  const defect = diffOf(repo, meta.base, meta.head);
+  const paths = [...defect.matchAll(/^diff --git a\/(\S+) b\/(\S+)$/gm)].flatMap((m) => [m[1], m[2]]);
+  return { defect, control: diffOf(repo, meta.base, meta.control, [...new Set(paths)]) };
+}
+
+/** Loads every case in dir, sorted by id. A case with a missing file, field or commit throws, so a bad set never scores. */
+export function loadCases(dir = CASES_DIR, repo = process.cwd()) {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
@@ -21,7 +48,7 @@ export function loadCases(dir = CASES_DIR) {
       const root = join(dir, entry.name);
       const meta = JSON.parse(readFileSync(join(root, "case.json"), "utf8"));
       for (const key of ["id", "base", "file", "line", "finding"]) if (meta[key] === undefined) throw new Error(`${root}/case.json has no ${key}`);
-      return { ...meta, defect: readFileSync(join(root, "defect.diff"), "utf8"), control: readFileSync(join(root, "control.diff"), "utf8") };
+      return { ...meta, ...diffsOf(root, meta, repo) };
     })
     .sort((a, b) => a.id.localeCompare(b.id));
 }

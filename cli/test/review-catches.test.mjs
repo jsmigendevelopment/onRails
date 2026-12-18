@@ -2,14 +2,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "./child.mjs";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COPIES } from "../../scripts/sync-copies.mjs";
 import { prepare } from "../../evals/run-review-catches.mjs";
-import { repo as fixtureRepo } from "../../evals/lib/fixture.mjs";
+import { commit as fixtureCommit, repo as fixtureRepo } from "../../evals/lib/fixture.mjs";
 import { harvest } from "../../evals/review-catches-harvest.mjs";
-import { renderReport, scoreControl, scoreDefect } from "../../evals/lib/review-catches.mjs";
+import { loadCases, renderReport, scoreControl, scoreDefect } from "../../evals/lib/review-catches.mjs";
 import { fake, safeEnv, tmp } from "./helpers.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -146,6 +146,36 @@ test("AC-2085-4 support: the report names the run's model and effort and one row
   const report = renderReport({ route: { model: "m", effort: "high" }, results: [{ id: "c1", defect: "caught", control: "clean" }] });
   assert.match(report, /m at high effort/);
   assert.match(report, /\| c1 \| caught \| clean \|/);
+});
+
+test("AC-2085-4 support: the committed set holds at least ten accepted cases, each naming full commit SHAs", () => {
+  const dir = join(REPO, CASES, "cases");
+  const cases = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory())
+    .map((e) => JSON.parse(readFileSync(join(dir, e.name, "case.json"), "utf8")));
+  assert.ok(cases.length >= 10, `${cases.length} case(s)`);
+  for (const c of cases) {
+    for (const key of ["base", "head", "control"]) assert.match(c[key], /^[0-9a-f]{40}$/, `${c.id} ${key}`);
+    assert.ok(c.file && Number.isInteger(c.line) && c.line > 0 && c.finding, c.id);
+  }
+});
+
+test("AC-2085-4 support: a case that names commits loads its defect diff and a control diff limited to the same paths", () => {
+  const repo = tmp();
+  const base = fixtureRepo(repo, { "a.txt": "base\n", "b.txt": "b\n" });
+  writeFileSync(join(repo, "a.txt"), "defect\n");
+  const head = fixtureCommit(repo, "defect");
+  writeFileSync(join(repo, "a.txt"), "fixed\n");
+  writeFileSync(join(repo, "b.txt"), "unrelated\n");
+  const control = fixtureCommit(repo, "fixed");
+  const folder = join(repo, "cases", "case-1");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "case.json"), JSON.stringify({ id: "case-1", base, head, control, file: "a.txt", line: 1, finding: "f" }));
+  const [loaded] = loadCases(join(repo, "cases"), repo);
+  assert.match(loaded.defect, /^\+defect$/m);
+  assert.match(loaded.control, /^\+fixed$/m);
+  assert.doesNotMatch(loaded.control, /b\.txt/);
+  writeFileSync(join(folder, "case.json"), JSON.stringify({ id: "case-1", base, head: "f".repeat(40), control, file: "a.txt", line: 1, finding: "f" }));
+  assert.throws(() => loadCases(join(repo, "cases"), repo), /is not in .*git fetch origin/);
 });
 
 test("AC-2085-5: WHEN a case is prepared for the reviewer THEN no other ref or object holding the cases or a later fix is reachable", () => {
