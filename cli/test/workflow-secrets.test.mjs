@@ -49,7 +49,14 @@ function namesEnvironment(body) {
   const field = jobFields(body).get("environment");
   if (!field) return false;
   const name = /^ {4}environment:(?:[ \t]*\n {6}name:)?[ \t]+([^\s#].*)$/m.exec(field.join("\n"))?.[1];
-  return Boolean(name && !/^(?:""|'')(?:[ \t]+#.*)?[ \t]*$/.test(name));
+  if (!name) return false;
+
+  // Read only simple YAML string scalars. Other YAML types cannot name an environment.
+  const scalar = /^(?:"([^"\\]*)"|'((?:[^']|'')*)'|([A-Za-z_][\w .-]*))(?:[ \t]+#.*)?[ \t]*$/.exec(name);
+  if (!scalar) return false;
+  const [, doubleQuoted, singleQuoted, plain] = scalar;
+  if (plain !== undefined) return !/^(?:null|true|false)$/i.test(plain.trim());
+  return Boolean((doubleQuoted ?? singleQuoted).trim());
 }
 
 const unguarded = (text) => secretJobs(text).filter(([, body]) => !namesEnvironment(body)).map(([name]) => name);
@@ -110,7 +117,19 @@ test("AC-1491-2: WHEN a secret-reading job quotes an empty environment name THEN
     job("environment: '' # empty", READ),
     job('environment:\n      name: "" # empty', READ),
     job("environment:\n      name: ''", READ),
+    job('environment: "  "', READ),
   ]) assert.deepEqual(unguarded(text), ["a"], text);
+});
+
+test("AC-1491-2: WHEN an environment name resolves to YAML null THEN the check reports it", () => {
+  for (const field of ["environment:", "environment:\n      name:"]) {
+    for (const value of ["~", "null", "Null", "NULL # unset"]) {
+      const text = job(`${field} ${value}`, READ);
+      assert.deepEqual(unguarded(text), ["a"], text);
+    }
+    const text = job(`${field} "null"`, READ);
+    assert.deepEqual(unguarded(text), [], text);
+  }
 });
 
 test("AC-1491-2: WHEN a three-space job nests environment under env THEN the reader rejects the indentation", () => {
