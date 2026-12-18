@@ -149,7 +149,7 @@ Add it only when counters show the cheaper layers are not enough. Create a widge
 
 Each environment has its own block under `env` in `wrangler.jsonc`. Bindings are not inherited: an add-on that adds a binding adds it to the top level and to both environments. The build picks the environment (`CLOUDFLARE_ENV=test pnpm build`); `wrangler deploy` then uses the build's flattened config. D1 commands take `-c wrangler.jsonc` so they read the source config, for example `pnpm exec wrangler d1 migrations apply DB --remote -c wrangler.jsonc --env test`.
 
-Rename `app`, `app-test` and `app-production` (Worker and database names) in `wrangler.jsonc` before the first setup. Locally, `pnpm db:migrate:local` applies the migrations to the local D1. To change the schema: edit the module's `*.table.ts`, run `pnpm db:generate`, read the SQL, commit it. Never edit a migration that has already run.
+Rename `app`, `app-test` and `app-production` (Worker and database names) in `wrangler.jsonc` before the first setup. Locally, `pnpm db:migrate:local` applies the migrations to the local D1. To change the schema: edit the module's `*.table.ts`, run `pnpm db:generate`, read the SQL, commit it. Use the package command so it shares the migration lock with `pnpm new:module`. Never edit a migration that has already run.
 
 ## Set up Cloudflare
 

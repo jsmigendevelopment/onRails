@@ -161,7 +161,8 @@ export function beginModule(paths: string[], withRoute: boolean) {
   }
   process.on('SIGINT', interrupt)
   process.on('SIGTERM', terminate)
-  process.once('exit', rollback)
+  // Restore the app and migration files before the lock's exit handler releases it.
+  process.prependOnceListener('exit', rollback)
   async function checkInterrupted() {
     // A signal sent by a tool can arrive alongside its close event.
     await setImmediate()

@@ -218,15 +218,20 @@ export async function tidy(paths: string[]) {
   await pnpm(['exec', 'prettier', '--write', '--log-level=warn', ...paths])
 }
 
+/** Runs Drizzle under the caller's migration lock, forwarding its CLI arguments. */
+export function generateMigration(args: string[]) {
+  return pnpm(['exec', 'drizzle-kit', 'generate', ...args])
+}
+
 /** Writes the SQL migration for changed tables (drizzle-kit), named after what was added. */
 export async function migrate(name: string, config?: string) {
   if (DRY) {
     plan.run.push(`drizzle-kit generate --name ${name} (adds a SQL file to migrations/)`)
     return
   }
-  const args = ['exec', 'drizzle-kit', 'generate', '--name', name]
+  const args = ['--name', name]
   if (config) args.push('--config', config)
-  await pnpm(args)
+  await generateMigration(args)
 }
 
 export const MODULES = 'src/modules'

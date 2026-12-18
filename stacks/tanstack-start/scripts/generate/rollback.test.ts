@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { expect, it } from 'vitest'
 
@@ -178,6 +179,89 @@ fi
     expect(generate(dir, 'new-module.ts', [MOD, '--no-route']).status).toBe(0)
   },
 )
+
+it('AC-2330-2: WHEN db:generate starts during publishing THEN it can retry without overwriting the journal', () => {
+  const dir = scratch(false)
+  const journal = 'migrations/meta/_journal.json'
+  mkdirSync(join(dir, 'migrations/meta'), { recursive: true })
+  writeFileSync(join(dir, journal), 'original')
+  symlinkSync(fileURLToPath(new URL('../', import.meta.url)), join(dir, 'scripts'), 'junction')
+
+  const pnpm = join(dir, '../bin/pnpm')
+  const original = readFileSync(pnpm, 'utf8')
+  const manualDrizzle = join(dir, '../bin/drizzle-kit')
+  writeFileSync(
+    manualDrizzle,
+    `#!/bin/sh
+[ "$*" = 'generate --name other' ] || exit 2
+echo unrelated >> ${journal}
+`,
+    { mode: 0o755 },
+  )
+  writeFileSync(
+    pnpm,
+    original
+      .replace(
+        'if [ "$2" = drizzle-kit ]; then',
+        `if [ "$5" = other ]; then
+  shift 2
+  exec drizzle-kit "$@"
+fi
+if [ "$2" = drizzle-kit ]; then`,
+      )
+      .replace(
+        '  mkdir -p "$out"',
+        `  mkdir -p "$out/meta"
+  echo generated > "$out/meta/_journal.json"
+  echo snapshot > "$out/meta/0002_snapshot.json"`,
+      ),
+  )
+
+  // Start the normal package command once the live comparison has passed and SQL is being installed.
+  const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
+    scripts: Record<string, string>
+  }
+  const writer = `${pkg.scripts['db:generate']} --name other`
+  const preload = join(dir, 'competing-writer.cjs')
+  writeFileSync(
+    preload,
+    `const fs = require('node:fs')
+const { spawnSync } = require('node:child_process')
+const { syncBuiltinESMExports } = require('node:module')
+const link = fs.linkSync
+fs.linkSync = (source, destination) => {
+  if (destination === ${JSON.stringify(join('migrations', '0002_dry_widgets.sql'))}) {
+    const writer = spawnSync(${JSON.stringify(writer)}, { shell: true, encoding: 'utf8', timeout: 5000 })
+    fs.writeFileSync('competing-writer.json', JSON.stringify({
+      status: writer.status,
+      stderr: writer.stderr,
+      journal: fs.readFileSync(${JSON.stringify(journal)}, 'utf8'),
+    }))
+  }
+  return link(source, destination)
+}
+syncBuiltinESMExports()
+`,
+  )
+  try {
+    const run = generate(dir, 'new-module.ts', [MOD, '--no-route'], ['--require', preload])
+    expect(run.stderr).toBe('')
+    expect(run.status).toBe(0)
+    const competing: unknown = JSON.parse(readFileSync(join(dir, 'competing-writer.json'), 'utf8'))
+    expect(competing).toHaveProperty('status', 1)
+    expect(competing).toHaveProperty(
+      'stderr',
+      expect.stringContaining('Another migration command is running'),
+    )
+    expect(competing).toHaveProperty('journal', 'original')
+    expect(readFileSync(join(dir, journal), 'utf8')).toBe('generated\n')
+    const retry = generate(dir, 'db-generate.ts', ['--name', 'other'])
+    expect(retry.status).toBe(0)
+    expect(readFileSync(join(dir, journal), 'utf8')).toBe('generated\nunrelated\n')
+  } finally {
+    writeFileSync(pnpm, original)
+  }
+})
 
 it('AC-2330-2: WHEN lint fails THEN generated bindings roll back and unrelated migrations survive', () => {
   const dir = scratch(false)

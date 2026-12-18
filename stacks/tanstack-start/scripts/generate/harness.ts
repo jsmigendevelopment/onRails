@@ -41,9 +41,9 @@ export function snapshot(dir: string): string[] {
 export type Run = { status: number | null; stdout: string; stderr: string; pnpmCalls: string }
 
 /** Runs one generator script of the pack with the scratch folder as the app's root. */
-export function generate(cwd: string, script: string, args: string[]): Run {
+export function generate(cwd: string, script: string, args: string[], nodeArgs: string[] = []): Run {
   const log = join(root, `pnpm-${counter++}.log`)
-  const r = spawnSync(process.execPath, [join(PACK, 'scripts/generate', script), ...args], {
+  const r = spawnSync(process.execPath, [...nodeArgs, join(PACK, 'scripts/generate', script), ...args], {
     cwd,
     encoding: 'utf8',
     env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`, PNPM_LOG: log },
