@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { storedName } from "../src/kit.mjs";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
 
@@ -72,11 +73,15 @@ function scriptProblems(map, packages, files) {
   return problems;
 }
 
-/** The repo file a stored copy came from: the bundle stores `.gitignore`, `.npmignore` and `.npmrc` as `_kit_<name>`. */
+/**
+ * The repo files a stored copy at `path` can come from: the bundle stores `.gitignore`, `.npmignore` and `.npmrc` as
+ * `_kit_<name>` (storedName), so a name counts only when storedName turns it back into `path`.
+ */
 function sourceCandidates(path) {
   const cut = path.lastIndexOf("/") + 1;
   const base = path.slice(cut);
-  return base.startsWith("_kit_") ? [path, `${path.slice(0, cut)}.${base.slice(5)}`] : [path];
+  const names = base.startsWith("_kit_") ? [path, `${path.slice(0, cut)}.${base.slice(5)}`] : [path];
+  return names.filter((name) => storedName(name) === path);
 }
 
 /**
@@ -103,6 +108,7 @@ function toolingProblem(sources, file, files) {
   if (!rule) return `${file} is a distributed file that ${MAP} does not account for.`;
   const source = rule.source.replace("*", rule.star);
   const wanted = source.endsWith("/") && rule.copy.endsWith("/") ? sourceCandidates(source + rule.rest) : [source];
+  if (wanted.length === 0) return `${file} is not a name the bundle stores, so ${MAP} cannot account for it.`;
   return wanted.some((path) => files.has(path)) ? null : `${file} comes from ${wanted[0]} by ${MAP}, which does not exist.`;
 }
 
@@ -147,7 +153,7 @@ const realMap = () => JSON.parse(readFileSync(join(REPO, MAP), "utf8"));
 
 const FAKE_FILES = [".agents/skills/a/SKILL.md", ".agents/skills/a/scripts/one.mjs", ".agents/skills/b/SKILL.md", ".agents/skills/b/scripts/two.mjs",
   ".claude/skills/a/scripts/one.mjs", "plugin/skills/a/SKILL.md", "plugin/cli/package.json", "plugin/cli/src/run.mjs", "cli/package.json",
-  "cli/src/run.mjs", "stacks/web/_gitignore", "stacks/web/.gitignore", "stacks/web-addons/pay/files/pay.ts", "README.md"];
+  "cli/src/run.mjs", "stacks/web/_gitignore", "stacks/web/.gitignore", "stacks/web/.prettierignore", "stacks/web-addons/pay/files/pay.ts", "README.md"];
 const fakeMap = () => ({
   packages: { core: "", autopilot: "", pa: "" },
   skills: { a: ["core"], b: ["core", "autopilot"] },
@@ -195,7 +201,9 @@ test("AC-2368-2: WHEN a skill, script or distributed file has no owner THEN the 
   assert.match(fails([...FAKE_FILES, "plugin/cli/src/stray.mjs"]), /plugin\/cli\/src\/stray\.mjs comes from cli\/src\/stray\.mjs .*does not exist/);
   assert.match(fails([...FAKE_FILES, "cli/kit/files/addons/web/pay/gone.ts"]), /comes from stacks\/web-addons\/pay\/files\/gone\.ts/);
   assert.match(fails([...FAKE_FILES, "cli/kit/files/addons/web/pay"]), /cli\/kit\/files\/addons\/web\/pay is a distributed file/);
-  const mapped = ["cli/kit/files/stacks/web/_kit_gitignore", "cli/kit/files/addons/web/pay/pay.ts", "cli/kit/node_modules/x/index.js"];
+  assert.match(fails([...FAKE_FILES, "cli/kit/files/stacks/web/_kit_prettierignore"]), /stacks\/web\/_kit_prettierignore comes from stacks\/web\/_kit_prettierignore .*does not exist/);
+  assert.match(fails([...FAKE_FILES, "cli/kit/files/stacks/web/.gitignore"]), /stacks\/web\/\.gitignore is not a name the bundle stores/);
+  const mapped = ["cli/kit/files/stacks/web/.prettierignore", "cli/kit/files/stacks/web/_kit_gitignore", "cli/kit/files/addons/web/pay/pay.ts", "cli/kit/node_modules/x/index.js"];
   assert.deepEqual(inventoryProblems(fakeMap(), [...FAKE_FILES, ...mapped]), [], "copies with a mapped source pass");
 });
 
