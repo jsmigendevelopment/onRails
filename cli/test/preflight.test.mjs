@@ -37,8 +37,27 @@ test("AC-100-1: /idea, /join, /back and build each run preflight as a first step
     assert.match(text, /references\/preflight\.md/, `${skill} points to the ladder`);
   }
   assert.match(read(".agents/skills/ask/SKILL.md"), /\| `references\/preflight\.md` \|/);
-  // AGENTS.md loads in every session, so the rule holds even when no skill fires.
-  assert.match(read("AGENTS.md"), /^14\. \*\*Preflight before you build\.\*\*.*preflight\.mjs.*Scaffold nothing.*ONE message/m);
+  // AGENTS.md loads in every session, so the call and the no-scaffold stop hold even when no skill fires.
+  assert.match(read("AGENTS.md"), /^14\. \*\*Preflight first\*\*.*preflight\.mjs.*Scaffold nothing.*references\/preflight\.md/m);
+  // The procedure lives in the reference (#2556): first step, the ladder, ONE message, never scaffold.
+  const ref = read(".agents/skills/ask/references/preflight.md");
+  assert.match(ref, /^- \*\*When:\*\* the first step of `\/idea`, `\/join`, `\/back` and `build`.*ONE message/m);
+  assert.match(ref, /Never scaffold/);
+});
+
+test("AC-2556-1: in both installed kits, the four entry points route to preflight before work", () => {
+  const roots = ["plugin/cli/kit/files/core/.agents/skills", "plugin/cli/kit/files/core/.claude/skills"];
+  const first = { idea: /\*\*Preflight first\.\*\* Before step 0/, join: /\*\*Preflight first\.\*\* Before step 0/, back: /\*\*Preflight first:\*\*/, build: /^0\. \*\*Preflight:\*\*/m };
+  assert.equal(read("plugin/cli/kit/files/core/AGENTS.md"), read("AGENTS.md"), "the kit's AGENTS.md matches the root");
+  for (const root of roots) {
+    for (const [skill, step] of Object.entries(first)) {
+      const text = read(`${root}/${skill}/SKILL.md`);
+      assert.equal(text, read(`.agents/skills/${skill}/SKILL.md`), `${root}/${skill} is in sync`);
+      assert.match(text, step, `${root}/${skill} runs preflight first`);
+      assert.match(text, /\.agents\/skills\/ask\/scripts\/preflight\.mjs/, `${root}/${skill} names the script`);
+    }
+    assert.equal(read(`${root}/ask/references/preflight.md`), read(".agents/skills/ask/references/preflight.md"), `${root} preflight.md is in sync`);
+  }
 });
 
 test("AC-100-2: a blocked registry, .git and loopback give one table, every fix for the tool, and ONE message", async () => {
