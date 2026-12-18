@@ -88,7 +88,7 @@ AI agents follow your instructions. Where you leave a gap, they guess. They can 
 
 | Part | What it is | When it applies |
 |---|---|---|
-| [`AGENTS.md`](https://github.com/jsmigendevelopment/onRails/blob/main/AGENTS.md) | 19 standing rules, the code rules and a stop-and-ask list | Every session |
+| [`AGENTS.md`](https://github.com/jsmigendevelopment/onRails/blob/main/AGENTS.md) | 17 standing rules, the code rules and a stop-and-ask list | Every session |
 | 33 skills | Step-by-step instructions, one job each | When a request names the skill or asks for its job |
 | Guardrails | The local gate's checks, lint rules and blocked git commands | The local gate checks before merge. Lint and the git blocks apply where their config is installed. |
 
@@ -96,7 +96,7 @@ AI agents follow your instructions. Where you leave a gap, they guess. They can 
 - **You stay in charge.** You set the direction. Below Full, you confirm the core and the stack. On Full, the agent picks from your pitch and the defaults. The always-stop list applies at every level.
 - **Review and QA are independent.** One fresh agent builds an issue. Other fresh agents review it and test it.
 
-onRails includes 19 standing rules, 33 skills, 35 eval scenarios and 5 always-stop actions. Read about the kit's [principles](https://github.com/jsmigendevelopment/onRails/blob/main/guide/principles.md) and [evidence](https://github.com/jsmigendevelopment/onRails/blob/main/guide/evidence.md).
+onRails includes 17 standing rules, 33 skills, 35 eval scenarios and 5 always-stop actions. Read about the kit's [principles](https://github.com/jsmigendevelopment/onRails/blob/main/guide/principles.md) and [evidence](https://github.com/jsmigendevelopment/onRails/blob/main/guide/evidence.md).
 
 ## 🧰 Opinionated defaults
 
@@ -424,9 +424,9 @@ scripts/check-research.mjs ← checks a research folder: index, provenance, labe
 | Skills | |
 |---|---|
 | **You type** (6) | `idea` · `join` · `new` · `back` · `afk` · `update` |
-| **Planning** (6) | `grill` · `secrets` · `research` · `pyramid` · `issues` · `routing` |
+| **Planning** (5) | `secrets` · `research` · `pyramid` · `issues` · `routing` |
 | **The loop** (10) | `coordinate` · `build` · `diagnose` · `pr-review` · `pr-security` · `qa` · `test-by-hand-as-the-user` · `ask` · `automation` · `retro` |
-| **Know-how**, named in issues (3) | `dependencies` · `writing-for-agents` · `report-abuse` |
+| **Know-how**, named in issues (2) | `dependencies` · `writing-for-agents` |
 | **Stack packs** (2) | `stack-tanstack-start` · `stack-monorepo-expo` |
 
 Issues name [reference docs](https://github.com/jsmigendevelopment/onRails/blob/main/.agents/docs/README.md) separately on their `Docs:` line.

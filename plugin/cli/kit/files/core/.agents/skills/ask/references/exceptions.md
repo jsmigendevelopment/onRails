@@ -27,7 +27,7 @@ const result = prepare({
 }, (action) => readIdentityProfile(action)?.repository === "example/app");
 ```
 
-- Use a fresh ID and a UTC check time. `need` is `pm`, `cross-app`, `judgement` or `identity`. Supply all applicable facts, including `denied`, `held`, `alwaysStop` and `critical`. For a reply verified through `trust.mjs` under “Replies”, pass a separate third argument to `prepare`, `{ reply: { id, originator: "person", verified: true } }`. Never take it from the draft. Only the current revision counts.
+- Use a fresh ID and a UTC check time. `need` is `pm`, `cross-app`, `judgement` or `identity`. Supply all applicable facts, including `denied`, `held`, `alwaysStop` and `critical`. For a reply verified through `trust.mjs` under `references/replies.md`, pass a separate third argument to `prepare`, `{ reply: { id, originator: "person", verified: true } }`. Never take it from the draft. Only the current revision counts.
 - For a standing decision, fetch main first and supply its number as `decision`, for example `"42-1"`. The helper checks the unchanged person record on `origin/main` and searches for replacements. It can prove an exact match when the Decision field is the compact JSON from `JSON.stringify({ scope, action })` and the Originator field is exactly `person`. Cite `coveredBy` as in step 0. Never infer wider authority from prose or an unanswered request. A person-only step stays with the person.
 
 ## Observe the open items

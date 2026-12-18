@@ -157,7 +157,7 @@ test("AC-843-4: WHEN a reviewer needs a port THEN it takes one from the pool in 
   const none = logger();
   assert.equal(await main(["port"], { budget: BUDGET, pick: async () => null, log: none }), 1);
   assert.match(none.text(), /^wait: no port is free in the review pool 4211-4254 \(review_ports, docs\/profile\.toml\)\. Start no preview now\.$/);
-  assert.match(repoFile(".agents/skills/qa/SKILL.md"), /`<free>` is a port from the review pool: `node \.agents\/skills\/ask\/scripts\/machine\.mjs port` prints one/);
+  assert.match(repoFile(".agents/skills/qa/references/pre-merge.md"), /`<free>` is a port from the review pool: `node \.agents\/skills\/ask\/scripts\/machine\.mjs port` prints one/);
   assert.match(repoFile(".agents/skills/coordinate/SKILL.md"), /Every reviewer's brief says the same, takes its preview port from the pool \(`machine\.mjs port`\)/);
   assert.match(repoFile(".agents/skills/idea/templates/profile.toml"), /^review_ports = "4211-4254"/m);
 });
@@ -177,12 +177,13 @@ test("AC-843-6: WHEN the session starts THEN the hook names the servers left in 
 
 test("AC-843-8: the build, qa and coordinate skills stop a worktree's processes before it is removed, each with its On Full branch and the \"can't tell\" clause", () => {
   for (const skill of ["build", "qa", "coordinate"]) {
-    const text = repoFile(`.agents/skills/${skill}/SKILL.md`);
+    // #2586: qa's review server and worktree steps live in its before-merge reference.
+    const text = repoFile(skill === "qa" ? ".agents/skills/qa/references/pre-merge.md" : `.agents/skills/${skill}/SKILL.md`);
     const step = text.split("\n").find((l) => l.includes("procs.mjs stop worktrees --in <worktree>"));
     assert.ok(step, `${skill} names the command`);
     assert.match(step, /On Full, add `--yes`\. Below Full, it lists first and stops nothing until the person says yes\. It says it can't tell where processes run \(macOS, Windows\)\? Say so and go on with the removal\./, skill);
   }
-  assert.match(repoFile(".agents/skills/qa/SKILL.md"), /Stop it in the step that took the last screenshot or ran the last check that needed it/, "a reviewer's server goes in the same step");
+  assert.match(repoFile(".agents/skills/qa/references/pre-merge.md"), /Stop it in the step that took the last screenshot or ran the last check that needed it/, "a reviewer's server goes in the same step");
   assert.match(repoFile(".agents/skills/coordinate/SKILL.md"), /Every reviewer's brief says the same, takes its preview port from the pool \(`machine\.mjs port`\), and tells it to stop its own server \(`procs\.mjs stop <id>`\) in the step that took its screenshots/);
   assert.match(processRules, /Say so and go on with the removal\./);
   assert.match(repoFile(".agents/skills/ask/SKILL.md"), /It says it can't tell where processes run \(macOS, Windows\)\? Say so and go on with the removal\./);
@@ -199,8 +200,9 @@ test("AC-843-2: the coordinator, the builder and the rule start nothing without 
 });
 
 test("AC-843-5: /back, the end of /afk and the retro each run the report", () => {
-  for (const [skill, near] of [["back", "Still running, and free RAM"], ["back", "Add the machine"], ["afk", "report what is left and the machine"]]) {
-    const line = repoFile(`.agents/skills/${skill}/SKILL.md`).split("\n").find((l) => l.includes(near)) ?? "";
+  for (const [skill, near] of [["back", "Still running, and free RAM"], ["back", "Add the machine"], ["afk/references/overnight", "report what is left and the machine"]]) {
+    // #2579: afk's hard stop lives in references/overnight.md.
+    const line = repoFile(`.agents/skills/${skill}${skill.includes("/") ? "" : "/SKILL"}.md`).split("\n").find((l) => l.includes(near)) ?? "";
     assert.match(line, /machine\.mjs report/, `${skill}: ${near}`);
     assert.match(line, /retro|finding/, `${skill}: a leftover is a finding`);
   }

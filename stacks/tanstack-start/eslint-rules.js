@@ -121,6 +121,172 @@ const workerEnvInHandler = {
   },
 }
 
+/** A `.prepare(...)` call, whose result is a D1 prepared statement. */
+const isPrepare = (node) =>
+  node?.type === 'CallExpression' &&
+  node.callee.type === 'MemberExpression' &&
+  !node.callee.computed &&
+  node.callee.property.name === 'prepare'
+
+/** The receiver of `.bind()` is a D1 statement: `db.prepare(sql)` itself, or a const set to one. */
+function isStatement(node, scope) {
+  if (isPrepare(node)) return true
+  if (node.type !== 'Identifier') return false
+  for (let s = scope; s; s = s.upper) {
+    const variable = s.set.get(node.name)
+    if (!variable) continue
+    const [def] = variable.defs
+    return def?.type === 'Variable' && def.parent.kind === 'const' && isPrepare(def.node.init)
+  }
+  return false
+}
+
+const isUndefined = (node) =>
+  (node.type === 'Identifier' && node.name === 'undefined') ||
+  (node.type === 'UnaryExpression' && node.operator === 'void')
+
+/**
+ * The stack skill's Gotcha 9: D1 throws `D1_TYPE_ERROR` on an `undefined` bind, so a missing value
+ * binds `null`. Only binds on a D1 statement are checked: `fn.bind(undefined)` is plain JavaScript.
+ */
+const d1BindNoUndefined = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Disallow binding undefined to a D1 prepared statement' },
+    schema: [],
+    messages: { undefined: 'D1 throws D1_TYPE_ERROR on an undefined bind. Bind null for a missing value.' },
+  },
+  create(context) {
+    return {
+      'CallExpression[callee.type="MemberExpression"][callee.computed=false][callee.property.name="bind"]'(
+        node,
+      ) {
+        if (!isStatement(node.callee.object, context.sourceCode.getScope(node))) return
+        for (const arg of node.arguments)
+          if (isUndefined(arg)) context.report({ node: arg, messageId: 'undefined' })
+      },
+    }
+  },
+}
+
+const FUNCTION = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/
+
+/**
+ * The stack skill's Gotcha 10: create the QueryClient inside getRouter(). A client made once at
+ * module level is shared by every request on the server, so one user's cache reaches another's HTML.
+ */
+const queryClientPerRequest = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require the QueryClient to be created inside getRouter(), once per request' },
+    schema: [],
+    messages: {
+      shared:
+        "A QueryClient made at module level is shared across requests and leaks one user's cache into another's HTML. Create it inside getRouter().",
+    },
+  },
+  create(context) {
+    return {
+      'NewExpression[callee.name="QueryClient"]'(node) {
+        const inFunction = context.sourceCode.getAncestors(node).some((a) => FUNCTION.test(a.type))
+        if (!inFunction) context.report({ node, messageId: 'shared' })
+      },
+    }
+  },
+}
+
+const RETIRED_LOADS = new Set(['ensureQueryData', 'prefetchQuery'])
+
+/**
+ * The stack skill's Gotcha 11: TanStack Query 5.108 deprecates `ensureQueryData` and
+ * `prefetchQuery`. A loader starts its read with `queryClient.query()` or `queryClient.infiniteQuery()`.
+ */
+const retiredQueryLoads = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Refuse the deprecated ensureQueryData and prefetchQuery on the query client' },
+    schema: [],
+    messages: {
+      retired:
+        '`queryClient.{{ name }}()` is deprecated in TanStack Query 5.108. Use `queryClient.query()` or `queryClient.infiniteQuery()` (stack skill, gotcha 11).',
+    },
+  },
+  create(context) {
+    const isClient = (node) =>
+      (node.type === 'Identifier' && node.name === 'queryClient') ||
+      (node.type === 'MemberExpression' && !node.computed && node.property.name === 'queryClient')
+    return {
+      'CallExpression > MemberExpression.callee[computed=false]'(node) {
+        if (RETIRED_LOADS.has(node.property.name) && isClient(node.object))
+          context.report({ node: node.property, messageId: 'retired', data: { name: node.property.name } })
+      },
+    }
+  },
+}
+
+const RETRY_ON_MOUNT =
+  'NewExpression[callee.name="QueryClient"] Property[key.name="defaultOptions"] > ObjectExpression > Property[key.name="queries"] > ObjectExpression > Property[key.name="retryOnMount"]'
+
+/**
+ * The stack skill's Gotcha 18: an explicit `retryOnMount` in the QueryClient's query defaults is
+ * `false`, so a query error the server rendered stays on screen instead of refetching on hydration
+ * (the refetch flashed a loading state and became the page's LCP). Per-query overrides stay free.
+ */
+const noRetryOnMount = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require retryOnMount: false in the QueryClient query defaults' },
+    schema: [],
+    messages: {
+      retry:
+        '`retryOnMount` refetches a server-rendered error on hydration and flashes a loading state. Set it to false (the stack skill, Gotcha 18).',
+    },
+  },
+  create(context) {
+    return {
+      [RETRY_ON_MOUNT](node) {
+        if (node.value.type !== 'Literal' || node.value.value !== false)
+          context.report({ node, messageId: 'retry' })
+      },
+    }
+  },
+}
+
+const PENDING = { defaultPendingMs: 300, defaultPendingMinMs: 500 }
+
+/**
+ * The stack skill's Loading rule: a navigation slower than 300 ms shows the page skeleton, and keeps
+ * it for at least 500 ms so it never flashes. Swapped or missing, the skeleton flashes or lags.
+ * Per-route `pendingMs` and `pendingMinMs` stay free.
+ */
+const routerPendingDefaults = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require the documented 300 ms pending delay and 500 ms minimum on createRouter()' },
+    schema: [],
+    messages: {
+      wrong:
+        '`{{name}}` is {{expected}} ms (the stack skill, Loading): a skeleton after 300 ms, shown for at least 500 ms.',
+      missing: 'createRouter() sets `{{name}}: {{expected}}` (the stack skill, Loading).',
+    },
+  },
+  create(context) {
+    return {
+      'CallExpression[callee.name="createRouter"] > ObjectExpression.arguments:first-child'(node) {
+        const props = new Map(
+          node.properties.filter((p) => p.type === 'Property').map((p) => [p.key.name, p]),
+        )
+        for (const [name, expected] of Object.entries(PENDING)) {
+          const prop = props.get(name)
+          if (!prop) context.report({ node, messageId: 'missing', data: { name, expected } })
+          else if (prop.value.type !== 'Literal' || prop.value.value !== expected)
+            context.report({ node: prop, messageId: 'wrong', data: { name, expected } })
+        }
+      },
+    }
+  },
+}
+
 // Config pieces for eslint.config.js, kept here so that file stays readable.
 
 // Links and navigation stay type-safe: the router checks `to` against the route tree, and
@@ -142,12 +308,33 @@ export const routing = [
     message: 'Navigate with an object: navigate({ to: "/path", params, search }), never a string.',
   },
 ]
+// Start's import protection treats `*.client.*` as browser-only code, so a server file named that
+// way breaks the build (the stack skill's gotcha 28). Components outside server folders keep it.
+export const serverFileNames = [
+  { 'src/{server,modules/*/server}/**/*.client.*': '*.adapter.*' },
+  {
+    errorMessage:
+      'A server file named *.client.* is browser-only code to Start, and the build breaks. Rename "{{ target }}" to *.adapter.ts or similar (stack skill, gotcha 28).',
+  },
+]
 /** For Zustand stores: server data and its types stay in TanStack Query (the module hooks). */
 export const storeImports = {
   regex:
     '^@tanstack/(react-)?query|/hooks/|^\\.\\./hooks|/server/|^\\.\\./server|^@/server|(^|/)types$|\\.functions$',
   message:
     'A store holds client-only state. Server data and its types stay in TanStack Query (the module hooks).',
+}
+
+/**
+ * For a module's search.ts: route parsers ship in the entry chunk with the route tree, so a schema
+ * library there costs every page (stack skill, "Routes, search params and server data"). Types may
+ * come from it; the server keeps checking input with the module's Zod schemas.
+ */
+export const searchParserImports = {
+  group: ['zod', 'zod/*'],
+  allowTypeImports: true,
+  message:
+    'A route parser ships on every page: write it as a plain function, not Zod. The server still checks input with the module schemas.',
 }
 
 export default {
@@ -158,5 +345,10 @@ export default {
     'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
     'worker-env-in-handler': workerEnvInHandler,
+    'd1-bind-no-undefined': d1BindNoUndefined,
+    'query-client-per-request': queryClientPerRequest,
+    'retired-query-loads': retiredQueryLoads,
+    'router-pending-defaults': routerPendingDefaults,
+    'no-retry-on-mount': noRetryOnMount,
   },
 }
