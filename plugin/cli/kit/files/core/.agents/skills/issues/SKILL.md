@@ -66,11 +66,9 @@ Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routi
    - **A slice that creates a module:** write "Use the generator: `<command>`" in the goal, with the command from "Commands that work here" in `AGENTS.md` (for example `pnpm new:module <name>`). No generator yet? Write "Copy `<the nearest existing module>`" instead.
 11. **Skills line:** `build`, plus at most two more, named exactly. A skill named in the issue gets loaded. One that's only installed may not be. Pick the know-how the work needs:
    - `stack-<name>` for the project's stack;
-   - `a11y` for any new screen or form;
-   - `web-security` for public endpoints, forms and anything user-supplied;
-   - `web-performance` for heavy pages, media or 3D;
-   - `seo` for public pages;
    - `dependencies` when adding a library.
+
+   **Docs line:** use the [reference index](../../docs/README.md) to add a comma-separated `Docs:` line when the work needs a reference. Use `a11y` for screens or forms, `web-security` for endpoints or user input, `web-performance` for heavy pages, `seo` for public pages, `writing-for-people` for reader-facing writing, and `figures` for explanatory drawings. The readiness check validates every doc name.
 12. **Recipes line:** when the work needs one of the kit's default libraries, name its recipe, so the builder loads it: `Recipes: form` (a form), `table` (a data grid), `charts` (a chart), `markdown` (rendered Markdown), `highlight` (code highlighting), `virtual` (a long list), `hotkeys` (keyboard shortcuts); `start`, `router` and `query` for route, URL-state and server-data work in a TanStack Start app. They don't count toward the three skills. The first issue that needs one also installs it (add `dependencies` to its `Skills:` line); nothing is installed before that.
 13. **Consistency check,** after the issues for a pass or a re-plan are written. Start a fresh agent with "Read `.agents/skills/issues/references/consistency.md` and check pass <N>." It reads, reports and changes nothing. Then act on each gap: a slip in an issue you wrote gets fixed there; anything missing becomes a new issue; anything that needs a call goes to the person through `ask`. **Done when** the report is clean, or every gap is an issue or a question.
 

@@ -1,7 +1,9 @@
 // Who plays each role (#379): the kit's default from the routing skill's Roles table, or the person's own
 // pick from [routing] in the profile, which wins. The project's docs/profile.toml first, then the home one.
 //   node .agents/skills/routing/scripts/roles.mjs [cto|coordinator|builder] [--project <dir>]
+//   node .agents/skills/routing/scripts/roles.mjs --job <build|code-review|security-review|cto|planning> [--project <dir>]
 // Prints one line per role, e.g. "cto: Claude Opus 5.5 · high (docs/profile.toml)". Warnings go to stderr.
+// --job prints one job's line instead (#2375): its role's model, with the reviewer effort floors applied.
 // Dependency-free, Node 22+.
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -15,6 +17,8 @@ export const DEFAULTS = {
   builder: { model: "Claude Sonnet 5.5", effort: "medium" },
 };
 const EFFORTS = ["low", "medium", "high", "extra-high"];
+/** Each job's role, from the routing skill's Jobs table (#2375). Planning, the pyramid and the issues are CTO work. */
+export const JOBS = { build: "builder", "code-review": "coordinator", "security-review": "coordinator", cto: "cto", planning: "cto" };
 
 // The [routing] table. TOML names the same table with a quoted key, so ["routing"] and ['routing'] count too (#476).
 const HEADER = /^\s*\[\s*(?:routing|"routing"|'routing')\s*\]\s*(?:#.*)?$/;
@@ -114,6 +118,21 @@ export function resolveRoles(profiles, warn = () => {}, only) {
   }));
 }
 
+/**
+ * One job's { job, role, model, effort, from } (#2375). A code reviewer runs never below the builder's effort, and the
+ * security reviewer one step above the code reviewer, up to extra-high: the floors in the routing skill's Roles list.
+ */
+export function resolveJob(profiles, job, warn = () => {}) {
+  if (!Object.hasOwn(JOBS, job)) throw new Error(`unknown job "${job}". Jobs: ${Object.keys(JOBS).join(", ")}`);
+  const roles = resolveRoles(profiles, warn);
+  const role = JOBS[job];
+  const { model, from } = roles[role];
+  let step = EFFORTS.indexOf(roles[role].effort);
+  if (job === "code-review" || job === "security-review") step = Math.max(step, EFFORTS.indexOf(roles.builder.effort));
+  if (job === "security-review") step = Math.min(step + 1, EFFORTS.length - 1);
+  return { job, role, model, effort: EFFORTS[step], from };
+}
+
 // One profile's text, only from a plain file. Anything else (a folder, a FIFO, no access) gets one stderr line.
 function readProfile(path, label) {
   try {
@@ -133,26 +152,39 @@ function homeProfile() {
 }
 
 function usage(message) {
-  console.error(`${message} Usage: roles.mjs [${Object.keys(DEFAULTS).join("|")}] [--project <dir>]`);
+  console.error(`${message} Usage: roles.mjs [${Object.keys(DEFAULTS).join("|")}] [--project <dir>] or roles.mjs --job <${Object.keys(JOBS).join("|")}> [--project <dir>]`);
   return 2;
 }
 
+/** The project's docs/profile.toml, then the home one, as resolveRoles takes them. */
+export function readProfiles(project = ".") {
+  return [[join(resolve(project), "docs", "profile.toml"), "docs/profile.toml"], homeProfile()]
+    .map(([path, label]) => readProfile(path, label))
+    .filter(Boolean);
+}
+
 function main(argv) {
-  let project = ".";
+  let project = ".", job;
   const roles = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--project") {
-      if (i + 1 >= argv.length) return usage("--project needs a folder.");
-      project = argv[++i];
+    if (argv[i] === "--project" || argv[i] === "--job") {
+      if (i + 1 >= argv.length) return usage(`${argv[i]} needs a value.`);
+      if (argv[i] === "--job") job = argv[++i];
+      else project = argv[++i];
     } else if (argv[i].startsWith("-")) return usage(`Unknown option "${argv[i]}".`);
     else roles.push(argv[i]);
   }
   if (roles.length > 1) return usage("One role at most.");
+  if (job !== undefined && roles.length) return usage("A role or --job, not both.");
+  if (job !== undefined && !Object.hasOwn(JOBS, job)) return usage(`Unknown job "${job}". Jobs: ${Object.keys(JOBS).join(", ")}.`);
   const [role] = roles;
   if (role !== undefined && !Object.hasOwn(DEFAULTS, role)) return usage(`Unknown role "${role}". Roles: ${Object.keys(DEFAULTS).join(", ")}.`);
-  const profiles = [[join(resolve(project), "docs", "profile.toml"), "docs/profile.toml"], homeProfile()]
-    .map(([path, label]) => readProfile(path, label))
-    .filter(Boolean);
+  const profiles = readProfiles(project);
+  if (job !== undefined) {
+    const r = resolveJob(profiles, job, (line) => console.error(line));
+    console.log(`${r.job}: ${r.model} · ${r.effort} (${r.role}; ${r.from})`);
+    return 0;
+  }
   for (const [name, r] of Object.entries(resolveRoles(profiles, (line) => console.error(line), role))) {
     console.log(`${name}: ${r.model} · ${r.effort} (${r.from})`);
   }

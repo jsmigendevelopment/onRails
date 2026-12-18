@@ -10,7 +10,7 @@ import { exists, fake, put, read, safeEnv, tmp } from "./helpers.mjs";
 
 const skills = fileURLToPath(new URL("../../.agents/skills/", import.meta.url));
 const script = join(skills, "research/scripts/research-path.mjs");
-const outlineGate = join(skills, "writing-for-people/scripts/check-outline.mjs");
+const outlineGate = join(skills, "../tools/writing/scripts/check-outline.mjs");
 const repo = "fixture-owner/fixture-library";
 const url = `https://github.com/${repo}`;
 const setup = /^Setup step for you · [^\n]+\n$/;
