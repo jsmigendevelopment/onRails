@@ -77,3 +77,17 @@ test("AC-2041-6: WHEN max_open_prs is unset THEN overlap.mjs counts nothing, and
   assert.equal(clash.status, 1, clash.stderr);
   assert.equal(overlap(["--in-flight", "", "--parked", "x"]).status, 2, "a parked list that isn't numbers is a usage error");
 });
+
+test("AC-2041-6: WHEN lanes settings occur inside a multiline string THEN overlap.mjs counts no open PRs", unixOnly, () => {
+  const profile = 'description = """\n  [lanes]\nmax_open_prs = 8\n"""\n';
+  const r = overlap(["--in-flight", ""], { profile, open: 8 });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!r.calls.includes("pulls?state=open"), "no open pull request read");
+});
+
+test("AC-2041-5: WHEN max_open_prs follows a nested array in lanes THEN overlap.mjs still refuses at eight", unixOnly, () => {
+  const profile = '[lanes]\nexamples = [\n  ["tiny"],\n]\nmax_open_prs = 8\n';
+  const r = overlap(["--in-flight", ""], { profile, open: 8 });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /8 open pull requests, at the ceiling of 8/);
+});

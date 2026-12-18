@@ -1,5 +1,5 @@
 // The organizer's clear as the exception (#2041, decision 2041-1). Opt-in: only a project whose docs/profile.toml sets
-// `[lanes] merge_clear = "exception"` reads a clear; merge.mjs loads this file only then.
+// `[lanes] merge_clear = "exception"` reads a clear.
 // A pull request merges when either holds at its exact head sha:
 // - a clear: a trusted, unedited comment on the pull request or the coordination issue whose first line is exactly
 //   `Clear · PR #<pr> @ <sha>` (trailing spaces aside);
@@ -12,6 +12,7 @@
 //   4. normal lane, allowed paths only: the issue (from the branch, feat/<n>- or fix/<n>-) has `lane:normal` or
 //      `lane:tiny` and neither it nor the pull request has `lane:risky`; and no changed path is protected (PROTECTED).
 // Anything it can't read counts as failed, so the pull request needs a clear: if unsure, ask for one.
+import { parseToml } from "../../writing-for-people/scripts/prose-toml.mjs";
 import { LOCKFILES } from "./pr-size.mjs";
 
 export const CLEAR_KEY = "merge_clear";
@@ -46,14 +47,20 @@ export const PROTECTED = [
 /** The groups `path` falls in, as Rule A names them, without repeats. */
 export const protectedGroups = (path) => [...new Set(PROTECTED.filter(([, re]) => re.test(path)).map(([name]) => name))];
 
-/** `[lanes] <key>` from profile text: the raw value (quotes off), undefined when unset. Throws on a form it can't read. */
+/** The scalar value of [lanes] <key> as text, or undefined when unset. Throws on an unreadable setting. */
 export function lanesValue(text, key) {
-  const lanes = String(text ?? "").split(/^[ \t]*\[[ \t]*lanes[ \t]*\][ \t]*(?:#.*)?$/m)[1]?.split(/^[ \t]*\[/m)[0] ?? "";
-  const line = lanes.split(/\r?\n/).find((l) => new RegExp(`^\\s*${key}\\s*=`).test(l));
-  if (line === undefined) return undefined;
-  const value = new RegExp(`^\\s*${key}\\s*=\\s*(?:"([^"]*)"|([0-9]+)|(true|false))\\s*(?:#.*)?$`).exec(line);
-  if (!value) throw new Error(`docs/profile.toml sets [lanes] ${key} in a form this can't read`);
-  return value[1] ?? value[2] ?? value[3];
+  let lanes;
+  try {
+    ({ lanes } = parseToml(String(text ?? "")));
+  } catch (error) {
+    throw new Error(`docs/profile.toml contains TOML this can't read (${error.message})`, { cause: error });
+  }
+  if (!lanes || typeof lanes !== "object" || Array.isArray(lanes) || !Object.hasOwn(lanes, key)) return undefined;
+  const value = lanes[key];
+  if (typeof value === "string" || typeof value === "boolean" || (Number.isSafeInteger(value) && value >= 0)) {
+    return String(value);
+  }
+  throw new Error(`docs/profile.toml sets [lanes] ${key} in a form this can't read`);
 }
 
 /** The clear mode from profile text: "off" or "exception". Throws on any other value. */

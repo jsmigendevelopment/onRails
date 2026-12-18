@@ -173,9 +173,9 @@ function profileText() {
   }
 }
 
-/** The clear mode: "off" unless the profile names merge_clear, so merge-clear.mjs loads only where it is used. */
+/** The clear mode from the TOML profile, or "off" when there is no profile. */
 async function clearModeHere(profile) {
-  if (!/^\s*merge_clear\s*=/m.test(profile)) return "off";
+  if (!profile) return "off";
   const { clearMode } = await import("./merge-clear.mjs");
   return clearMode(profile);
 }

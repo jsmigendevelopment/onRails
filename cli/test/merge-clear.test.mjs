@@ -181,6 +181,8 @@ function mergeRun(answers, profile) {
     put(dir, `${SCRIPTS}/${name}`, readFileSync(join(REPO, SCRIPTS, name), "utf8"));
   }
   copyGitHubTrust(dir);
+  const toml = ".agents/skills/writing-for-people/scripts/prose-toml.mjs";
+  put(dir, toml, readFileSync(join(REPO, toml), "utf8"));
   put(dir, `${SCRIPTS}/missing-records.mjs`, "process.exitCode = 0;\n");
   rmSync(join(scripts, "insights.mjs")); // no land --verify here: the code path
   if (profile !== undefined) put(dir, "docs/profile.toml", profile);
@@ -236,6 +238,23 @@ test("AC-2041-2/3: WHEN merge.mjs runs with merge_clear on THEN a protected path
 
 test("AC-2041-1: WHEN the lanes table is indented THEN merge.mjs still requires a clear for protected paths", unixOnly, () => {
   const profile = '  [lanes]\nmerge_clear = "exception"\nmax_open_prs = 8\n';
+  const answers = restAnswers({ "repos/acme/app/pulls/40/files": [{ filename: "AGENTS.md" }] });
+  const r = mergeRun(withQuery(answers), profile);
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /needs the organizer's clear at this head/);
+  assert.ok(!r.calls.some((call) => call.includes("/merge")), "no merge call");
+});
+
+test("AC-2041-1: WHEN lanes settings occur inside a multiline string THEN merge.mjs reads no clear", unixOnly, () => {
+  const profile = 'description = """\n  [lanes]\nmerge_clear = "exception"\n"""\n';
+  const answers = restAnswers({ "repos/acme/app/pulls/40/files": [{ filename: "AGENTS.md" }] });
+  const r = mergeRun(withQuery(answers), profile);
+  assert.equal(r.status, 0, r.out);
+  assert.ok(!r.calls.some((call) => call.includes("/files")), "no clear check");
+});
+
+test("AC-2041-3: WHEN merge_clear follows a nested array in lanes THEN protected paths still require a clear", unixOnly, () => {
+  const profile = '[lanes]\nexamples = [\n  ["tiny"],\n]\nmerge_clear = "exception"\n';
   const answers = restAnswers({ "repos/acme/app/pulls/40/files": [{ filename: "AGENTS.md" }] });
   const r = mergeRun(withQuery(answers), profile);
   assert.equal(r.status, 1, r.out);
