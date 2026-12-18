@@ -17,12 +17,15 @@ const line = (record) => `<!-- onrails-insights ${JSON.stringify(record).replace
 const checkRecord = (commands, { sha = SHA, state = "success" } = {}) => line({ v: 1, kind: "check", pr: 40, sha, state,
   commands: commands.map(([name, result]) => ({ name, result, seconds: 1 })), failed_step: null, flaky_rerun: false });
 const BUILD = "npm --prefix cli run bundle";
-const TYPECHECK = "node --check .agents/skills/coordinate/scripts/head-gate.mjs";
+const BUILDS = [BUILD, "node scripts/sync-skills.mjs --check", "npm --prefix cli run bundle:check",
+  "npm --prefix cli run versions:check", "npm --prefix cli run readme:check"].map((name) => [name, "pass"]);
+const CHANGED = [".agents/skills/coordinate/scripts/head-gate.mjs", "cli/test/head-gate.test.mjs"];
+const TYPECHECK = `node --check ${CHANGED[0]}`;
 const checks = (commands, sha = SHA, opts) => comment(11, `Checks: pass @ ${sha}\n\nFence: none\n\n${checkRecord(commands, { sha, ...opts })}`, opts);
-const PASSED = [[BUILD, "pass"], [TYPECHECK, "pass"]];
+const PASSED = [...BUILDS, ...CHANGED.map((file) => [`node --check ${file}`, "pass"])];
 const approve = (sha = SHA, must = 0, opts) => comment(12, `Code review: approve @ ${sha}\n\n${line({ v: 1, kind: "review", pr: 40, sha, verdict: "pass", must })}`, opts);
 const trusted = (c) => c.user.login === "acme";
-const gate = (comments, head = SHA) => headGate({ sha: SHA, head, comments, trusted });
+const gate = (comments, head = SHA) => headGate({ pr: 40, sha: SHA, head, comments, trusted, changedFiles: CHANGED, kit: true });
 
 test("AC-2366-1: WHEN a `Checks: pass` header's record has build or typecheck skipped THEN the predicate blocks", async (t) => {
   const cases = [
@@ -30,7 +33,7 @@ test("AC-2366-1: WHEN a `Checks: pass` header's record has build or typecheck sk
     ["build skipped", [[BUILD, "skipped"], [TYPECHECK, "pass"]], /build `npm --prefix cli run bundle` was skipped/],
     ["both skipped", [[BUILD, "skipped"], ["typecheck", "skipped"]], /build .* was skipped, typecheck .* was skipped/],
     ["typecheck failed", [[BUILD, "pass"], [TYPECHECK, "fail"]], /typecheck .* was fail/],
-    ["no typecheck command at all", [[BUILD, "pass"]], /lists no typecheck command/],
+    ["no typecheck command at all", BUILDS, /missing passing syntax checks.*head-gate\.mjs/],
   ];
   for (const [name, commands, why] of cases) {
     await t.test(name, () => {
@@ -49,7 +52,7 @@ test("AC-2366-1: WHEN a `Checks: pass` header's record has build or typecheck sk
 });
 
 test("AC-2366-2: WHEN the pull request's head moved past the evidenced sha THEN the predicate blocks", () => {
-  const reasons = headGate({ sha: OLD, head: SHA, comments: [checks(PASSED, OLD), approve(OLD)], trusted });
+  const reasons = headGate({ pr: 40, sha: OLD, head: SHA, comments: [checks(PASSED, OLD), approve(OLD)], trusted, changedFiles: CHANGED, kit: true });
   assert.deepEqual(reasons, [`the pull request's head is ${SHA}, not ${OLD}: evidence for an old head never counts`]);
   const stale = gate([checks(PASSED, OLD), approve(OLD)]);
   assert.match(stale.join("\n"), /no trusted, unedited `Checks: pass @ c{40}`/);
@@ -65,6 +68,21 @@ test("AC-2366-3: WHEN build, typecheck and an approval are all at the exact curr
   assert.equal(kindOf("npm --prefix cli test"), null);
 });
 
+test("AC-2366-3: a build-looking test, a missing kit step, or a missing file syntax check cannot pass", () => {
+  const syntax = PASSED.slice(BUILDS.length);
+  assert.equal(kindOf("node --test cli/test/build-fresh-main.test.mjs"), null);
+  assert.match(gate([checks([["node --test cli/test/build-fresh-main.test.mjs", "pass"], ...syntax]), approve()]).join("\n"), /missing passing kit build steps/);
+  assert.match(gate([checks([...BUILDS.slice(0, -1), ...syntax]), approve()]).join("\n"), /missing passing kit build steps.*readme:check/);
+  assert.match(gate([checks([...BUILDS, [TYPECHECK, "pass"]]), approve()]).join("\n"), /missing passing syntax checks.*cli\/test\/head-gate\.test\.mjs/);
+  assert.match(gate([checks([...BUILDS, [`node --check ${CHANGED.join(" ")}`, "pass"]]), approve()]).join("\n"), /missing passing syntax checks/);
+});
+
+test("AC-2366-3: a combined code review and single checks verdict can supply both kinds of evidence", () => {
+  const combined = `${approve().body}\nChecks: pass @ ${SHA}\n${checkRecord(PASSED)}`;
+  assert.deepEqual(gate([comment(12, combined)]), []);
+  assert.match(gate([comment(12, `${combined}\nChecks: pass @ ${SHA}`)]).join("\n"), /no trusted, unedited `Checks: pass/);
+});
+
 test("AC-2366-4: WHEN the evidence is prose only, failed later, edited, outside, unreviewed or has an open finding THEN the predicate blocks", async (t) => {
   const cases = [
     ["a prose-only pass (the #2242 comment)", [comment(11, `Checks: pass @ ${SHA}\n\nBuild and typecheck passed.`), approve()], /no trusted, unedited `Checks: pass/],
@@ -75,6 +93,7 @@ test("AC-2366-4: WHEN the evidence is prose only, failed later, edited, outside,
     ["a pass from an outside account", [checks(PASSED, SHA, { login: "acme-bot" }), approve()], /no trusted, unedited `Checks: pass/],
     ["no review, a UI-only change included", [checks(PASSED)], /no trusted, unedited `Code review: approve/],
     ["an approval with a must-fix finding", [checks(PASSED), approve(SHA, 1)], /counts 1 must-fix finding/],
+    ["a matching follow-up review record", [checks(PASSED), approve(), comment(16, `Review update\n${line({ v: 1, kind: "review", pr: 40, sha: SHA, verdict: "changes", must: 1 })}`)], /comment 16.*must-fix finding/],
   ];
   for (const [name, comments, why] of cases) {
     await t.test(name, () => assert.match(gate(comments).join("\n"), why));
@@ -90,13 +109,18 @@ function checkout() {
   return root;
 }
 
-function run(root, script, head, comments, extra = []) {
+function run(root, script, head, comments, extra = [], total = 4) {
+  const repo = "jsmigendevelopment/onRails";
   const gh = fakeGh(tmp("onrails-head-gate-gh-"), {
-    "repos/acme/app": { owner: { login: "acme" } },
-    "repos/acme/app/pulls/40": { number: 40, head: { sha: head } },
-    "repos/acme/app/issues/40/comments?per_page=100": comments,
+    [`repos/${repo}`]: { owner: { login: "acme" } },
+    [`repos/${repo}/pulls/40`]: { number: 40, head: { sha: head }, changed_files: total },
+    [`repos/${repo}/pulls/40/files?per_page=100`]: [
+      { filename: CHANGED[0], status: "added" }, { filename: CHANGED[1], status: "modified" },
+      { filename: "deleted.mjs", status: "removed" }, { filename: "README.md", status: "modified" },
+    ],
+    [`repos/${repo}/issues/40/comments?per_page=100`]: comments,
   }, {}, { cwd: root });
-  return spawnSync(process.execPath, [join(root, SCRIPTS, script), "40", "--repo", "acme/app", "--sha", SHA, ...extra], { cwd: root, encoding: "utf8", env: gh.env });
+  return spawnSync(process.execPath, [join(root, SCRIPTS, script), "40", "--repo", repo, "--sha", SHA, ...extra], { cwd: root, encoding: "utf8", env: gh.env });
 }
 
 test("AC-2366-5: WHEN head-gate.mjs runs over REST THEN it exits 0 only at the exact head with passing evidence", unixOnly, () => {
@@ -108,6 +132,9 @@ test("AC-2366-5: WHEN head-gate.mjs runs over REST THEN it exits 0 only at the e
   assert.match(moved.stdout, /head is a{40}, not c{40}/);
   const skipped = run(root, "head-gate.mjs", SHA, [checks([[BUILD, "pass"], ["typecheck", "skipped"]]), approve()]);
   assert.equal(skipped.status, 1, skipped.stdout + skipped.stderr);
+  const truncated = run(root, "head-gate.mjs", SHA, [checks(PASSED), approve()], [], 5);
+  assert.equal(truncated.status, 1, truncated.stdout + truncated.stderr);
+  assert.match(truncated.stdout, /listed 4 of 5 changed files/);
 });
 
 test("AC-2366-6: WHEN missing-records.mjs --after-gate runs THEN head-gate.mjs is one of its checks, and its failure fails the run", unixOnly, () => {

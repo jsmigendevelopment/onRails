@@ -1,6 +1,6 @@
 // #1962: merge.mjs's records path. Main's own `insights.mjs land --verify <pr>` alone picks it: exit 0 with exactly
-// --sha printed. Then a trusted, unedited `Checks: pass @ <sha>` comment and merge-hold.mjs stand in for the code-PR
-// checks, before the same pinned REST merge. Two set-ups, neither calling GitHub:
+// --sha printed. Then the shared head gate and merge-hold.mjs must pass before the same pinned REST merge.
+// Two set-ups, neither calling GitHub:
 // - fixture(): a temp checkout of main with the real merge.mjs and fakes for land --verify, missing-records and
 //   merge-hold, each run as plan.json says and logged, for the exact answers land --verify can give;
 // - setup() from insights-land-fakes.mjs: a bare remote and the real land --verify, for real branches (#1942's shape).
@@ -11,6 +11,8 @@ import { join } from "node:path";
 import { spawnSync } from "./child.mjs";
 import { copyGitHubTrust, fakeGh, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { JOB, ME, ME_ID, OLD, REPO, REVIEW, SCRIPTS, branch, git, json, pathOf, pullOf, put, setup } from "./insights-land-fakes.mjs";
+
+const { toLine } = await import(join(REPO, SCRIPTS, "insights-record.mjs"));
 
 // #1942, the live example: a records-only pull request from `land`, used here only as fake data.
 const LIVE_PR = 1942;
@@ -35,7 +37,19 @@ process.exitCode = plan.status ?? 0;
 /** A comment as REST gives it: `login` wrote `body`, unedited unless `updated` differs from `created`. */
 const comment = (id, login, body, created = "2026-12-12T06:10:00Z", updated = created) =>
   ({ id, user: { login, type: "User" }, created_at: created, updated_at: updated, body });
-const gate = (login, sha) => comment(7646405010, login, `Checks: pass @ ${sha}\nFence: records only\n- node --test: pass`);
+function gate(pr, login, sha, typecheck = "pass") {
+  const checks = toLine({
+    v: 1, kind: "check", pr, sha, state: "success",
+    commands: [
+      { name: "npm run build", result: "pass", seconds: 1 },
+      { name: "npm run typecheck", result: typecheck, seconds: 1 },
+    ],
+  });
+  return comment(7646405010, login, `Checks: pass @ ${sha}\nFence: records only\n- node --test: pass\n${checks}`);
+}
+
+const approve = (login, sha) => comment(7646405011, login, `Code review: approve @ ${sha}`);
+const passing = (pr, login, sha) => [gate(pr, login, sha), approve(login, sha)];
 
 /** The REST answers merge.mjs needs for #pr at sha: its comments, the merge call and the two trees. */
 const rest = (pr, sha, comments, over = {}) => ({
@@ -99,7 +113,7 @@ const GOOD = { [pathOf(REVIEW)]: json(REVIEW), [pathOf(JOB)]: json(JOB) };
 
 test("AC-1962-1: WHEN land --verify exits 0 at --sha on a records-only PR with a Checks: pass comment THEN merge.mjs makes the pinned REST merge call, without own-branch, evidence or has-records", unixOnly, () => {
   const { dir, head } = fixture();
-  const answers = { "repos/acme/app": { owner: { login: "acme" } }, ...rest(LIVE_PR, head, [gate("acme", head)]) };
+  const answers = { "repos/acme/app": { owner: { login: "acme" } }, ...rest(LIVE_PR, head, passing(LIVE_PR, "acme", head)) };
   const r = runMerge(dir, LIVE_PR, head, answers, verified(head), { args: ["--coordination", "1228"] });
   assert.equal(r.status, 0, r.out);
   assert.deepEqual(r.steps, [["insights.mjs", "land", "--verify", "1942", "--repo", "acme/app"], ["merge-hold.mjs", "1942", "--repo", "acme/app", "--coordination", "1228"]]);
@@ -109,7 +123,7 @@ test("AC-1962-1: WHEN land --verify exits 0 at --sha on a records-only PR with a
   assert.match(r.out, new RegExp(`main's tree ${TREE} equals the head's tree`));
 
   // An approved account's gate comment counts too; the same login without the approval doesn't.
-  const helper = { "repos/acme/app": { owner: { login: "acme" } }, ...rest(LIVE_PR, head, [gate("gate-helper", head)]) };
+  const helper = { "repos/acme/app": { owner: { login: "acme" } }, ...rest(LIVE_PR, head, [gate(LIVE_PR, "gate-helper", head), approve("acme", head)]) };
   assert.equal(runMerge(dir, LIVE_PR, head, helper, verified(head), { env: { ONRAILS_TRUSTED_ACCOUNTS: "gate-helper" } }).status, 0);
   assert.equal(runMerge(dir, LIVE_PR, head, helper, verified(head)).status, 1);
 
@@ -117,7 +131,7 @@ test("AC-1962-1: WHEN land --verify exits 0 at --sha on a records-only PR with a
   const { dir: main, seed } = real();
   const ref = "chore/insights-2026-12-12-0600";
   const sha = branch(seed, ref, GOOD);
-  const e2e = runMerge(main, LIVE_PR, sha, realRest(LIVE_PR, pullOf(LIVE_PR, ref, sha), [gate(ME, sha)]), {});
+  const e2e = runMerge(main, LIVE_PR, sha, realRest(LIVE_PR, pullOf(LIVE_PR, ref, sha), passing(LIVE_PR, ME, sha)), {});
   assert.equal(e2e.status, 0, e2e.out);
   assert.deepEqual(names(e2e), ["merge-hold.mjs"], "no missing-records run");
   assert.deepEqual(mergeCalls(e2e), [pinned(LIVE_PR, sha)]);
@@ -136,7 +150,7 @@ test("AC-1962-2: WHEN the PR also changes, renames or deletes a file outside the
       const ref = `chore/insights-2026-12-12-07${String(i).padStart(2, "0")}`;
       const sha = branch(seed, ref, files, "origin/main", change);
       const pr = 50 + i;
-      const r = runMerge(dir, pr, sha, realRest(pr, pullOf(pr, ref, sha), [gate(ME, sha)]), { "missing-records.mjs": { status: 1 } });
+      const r = runMerge(dir, pr, sha, realRest(pr, pullOf(pr, ref, sha), passing(pr, ME, sha)), { "missing-records.mjs": { status: 1 } });
       assert.equal(r.status, 1, r.out);
       assert.match(r.out, /code path: land --verify exited 1, so the code-PR checks run/);
       assert.deepEqual(r.steps, [["missing-records.mjs", String(pr), "--repo", "acme/app", "--sha", sha, "--after-gate"]]);
@@ -166,7 +180,7 @@ test("#1962 threat 3: WHEN the PR's body, title, branch or labels claim records 
       const sha = branch(seed, ref, files);
       const pr = 60 + i;
       const pull = { ...pullOf(pr, ref, sha, how), title: "Insights records (no issue)" };
-      const r = runMerge(dir, pr, sha, realRest(pr, pull, [gate(ME, sha)]), { "missing-records.mjs": { status: 1 } });
+      const r = runMerge(dir, pr, sha, realRest(pr, pull, passing(pr, ME, sha)), { "missing-records.mjs": { status: 1 } });
       assert.equal(r.status, 1, r.out);
       assert.match(r.out, /code path: land --verify exited 1/);
       assert.deepEqual(names(r), ["missing-records.mjs"]);
@@ -177,7 +191,7 @@ test("#1962 threat 3: WHEN the PR's body, title, branch or labels claim records 
 
 test("AC-1962-3: WHEN land --verify exits non-zero or prints anything but --sha on one line THEN no merge call is made, and the line says which", unixOnly, async (t) => {
   const { dir, head } = fixture();
-  const answers = { "repos/acme/app": { owner: { login: "acme" } }, ...rest(40, head, [gate("acme", head)]) };
+  const answers = { "repos/acme/app": { owner: { login: "acme" } }, ...rest(40, head, passing(40, "acme", head)) };
   const cases = [
     ["it exits 1", { status: 1 }, /code path: land --verify exited 1, so the code-PR checks run[\s\S]*missing-records\.mjs --after-gate exited 1/, ["insights.mjs", "missing-records.mjs"]],
     ["it exits 2", { status: 2 }, /code path: land --verify exited 2[\s\S]*not merged: missing-records/, ["insights.mjs", "missing-records.mjs"]],
@@ -200,16 +214,19 @@ test("AC-1962-3: WHEN land --verify exits non-zero or prints anything but --sha 
 
 test("AC-1962-3: WHEN the gate's Checks: pass @ <sha> comment is missing, edited, for another sha, untrusted or beaten by a fail THEN no merge call is made, and the line says which", unixOnly, async (t) => {
   const { dir, head } = fixture();
-  const at = "2026-12-12T06:10:00Z";
+  const checked = gate(40, "acme", head);
+  const approved = approve("acme", head);
+  const missingChecks = /no trusted, unedited `Checks: pass @ /;
   const cases = [
-    ["no comment", [], /no trusted, unedited comment starts with Checks: pass @ /],
-    ["an edited one", [comment(1, "acme", `Checks: pass @ ${head}`, at, "2026-12-12T06:20:00Z")], /comment 1 has that line but was edited/],
-    ["one for another sha", [gate("acme", OTHER)], /no trusted, unedited comment/],
-    ["one from an untrusted account", [gate("stranger", head)], /no trusted, unedited comment/],
-    ["a look-alike of the owner", [gate("acme-", head)], /no trusted, unedited comment/],
-    ["a saved pass's line", [comment(2, "acme", `Checks: pass @ ${head} (saved pass)`)], /no trusted, unedited comment/],
-    ["the line, but not first", [comment(3, "acme", `Records PR.\nChecks: pass @ ${head}`)], /no trusted, unedited comment/],
-    ["a later fail at the sha", [gate("acme", head), comment(4, "acme", `Code review: request changes @ ${head}\nChecks: fail @ ${head}`)], /trusted comment 4 says Checks: fail @ /],
+    ["no comment", [], missingChecks],
+    ["an edited one", [{ ...checked, id: 1, updated_at: "2026-12-12T06:20:00Z" }, approved], /comment 1 has that line but was edited/],
+    ["one for another sha", [gate(40, "acme", OTHER), approved], missingChecks],
+    ["one from an untrusted account", [gate(40, "stranger", head), approved], missingChecks],
+    ["a look-alike of the owner", [gate(40, "acme-", head), approved], missingChecks],
+    ["a saved pass's line", [{ ...checked, body: checked.body.replace(head, `${head} (saved pass)`) }, approved], missingChecks],
+    ["the line, but not first", [{ ...checked, body: `Records PR.\n${checked.body}` }, approved], missingChecks],
+    ["a later fail at the sha", [checked, approved, comment(4, "acme", `Code review: request changes @ ${head}\nChecks: fail @ ${head}`)], /trusted comment 4 says Checks: fail @ /],
+    ["a valid pass without approval", [checked], /no trusted, unedited `Code review: approve @ /],
     ["comments that can't be read", { ghError: "gh: Server Error (HTTP 502)" }, /couldn't read #40's comments.*Server Error/],
   ];
   for (const [name, comments, why] of cases) {
@@ -224,13 +241,24 @@ test("AC-1962-3: WHEN the gate's Checks: pass @ <sha> comment is missing, edited
     });
   }
   // An outside comment that says fail is never read: the trusted pass stands.
-  const answers = { "repos/acme/app": { owner: { login: "acme" } }, ...rest(40, head, [gate("acme", head), comment(5, "stranger", `Checks: fail @ ${head}`)]) };
+  const answers = { "repos/acme/app": { owner: { login: "acme" } }, ...rest(40, head, [...passing(40, "acme", head), comment(5, "stranger", `Checks: fail @ ${head}`)]) };
   assert.equal(runMerge(dir, 40, head, answers, verified(head)).status, 0);
+});
+
+test("AC-2366-1: WHEN the verified records path reports typecheck skipped THEN it refuses despite the pass header", unixOnly, () => {
+  const { dir, head } = fixture();
+  const pr = 40;
+  const comments = [gate(pr, "acme", head, "skipped"), approve("acme", head)];
+  const answers = { "repos/acme/app": { owner: { login: "acme" } }, ...rest(pr, head, comments) };
+  const r = runMerge(dir, pr, head, answers, verified(head));
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /typecheck `npm run typecheck` was skipped/);
+  assert.deepEqual(mergeCalls(r), []);
 });
 
 test("#1962 threat 2: WHEN a hold stands, or the head moves after land --verify THEN the records path makes no merge, or only the pinned call GitHub refuses", unixOnly, () => {
   const { dir, head } = fixture();
-  const answers = (over) => ({ "repos/acme/app": { owner: { login: "acme" } }, ...rest(40, head, [gate("acme", head)], over) });
+  const answers = (over) => ({ "repos/acme/app": { owner: { login: "acme" } }, ...rest(40, head, passing(40, "acme", head), over) });
   const held = runMerge(dir, 40, head, answers(), { ...verified(head), "merge-hold.mjs": { status: 1, out: "HOLD: comment 7001\n" } });
   assert.equal(held.status, 1, held.out);
   assert.match(held.out, /not merged: records path: merge-hold\.mjs exited 1/);
@@ -246,7 +274,7 @@ test("#1962 threat 2: WHEN a hold stands, or the head moves after land --verify 
   const ref = "chore/insights-2026-12-12-0900";
   const first = branch(seed, ref, { [pathOf(REVIEW)]: json(REVIEW) });
   const now = branch(seed, ref, { [pathOf(JOB)]: json(JOB) }, first);
-  const r = runMerge(main, 70, first, realRest(70, pullOf(70, ref, now), [gate(ME, first)]), {});
+  const r = runMerge(main, 70, first, realRest(70, pullOf(70, ref, now), passing(70, ME, first)), {});
   assert.equal(r.status, 1, r.out);
   assert.match(r.out, new RegExp(`land --verify verified head ${now}, not --sha ${first}`));
   assert.deepEqual(r.steps, [], "no other check ran");
@@ -281,7 +309,7 @@ test("#1962 threat 1: WHEN land --verify passes a head with two merge bases, or 
     git(dir, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main", `refs/heads/${ref}`);
     const merged = git(dir, "merge-tree", "--write-tree", "refs/remotes/origin/main", sha).split("\n")[0];
     assert.notEqual(git(dir, "diff", "--name-only", "refs/remotes/origin/main", merged, "--", "cli"), "", "the shape is real: the merge changes cli/");
-    const r = runMerge(dir, 80, sha, realRest(80, pullOf(80, ref, sha), [gate(ME, sha)]), {});
+    const r = runMerge(dir, 80, sha, realRest(80, pullOf(80, ref, sha), passing(80, ME, sha)), {});
     assert.equal(r.status, 1, r.out);
     assert.match(r.out, /records path: land --verify verified #80/, "the real land --verify passed it");
     assert.match(r.out, new RegExp(`not merged: records path: main and ${sha} have 2 merge bases, not one, so no merge call was made`));
@@ -295,7 +323,7 @@ test("#1962 threat 1: WHEN land --verify passes a head with two merge bases, or 
     const side = branch(seed, "side-records", GOOD);
     const head = git(seed, "commit-tree", `${side}^{tree}`, "-p", "origin/main", "-p", side, "-m", ref);
     git(seed, "push", "-q", "origin", `${head}:refs/heads/${ref}`);
-    const r = runMerge(dir, 81, head, realRest(81, pullOf(81, ref, head), [gate(ME, head)]), {});
+    const r = runMerge(dir, 81, head, realRest(81, pullOf(81, ref, head), passing(81, ME, head)), {});
     assert.equal(r.status, 1, r.out);
     assert.match(r.out, new RegExp(`not merged: records path: ${head} brings 1 merge commit\\(s\\) main doesn't have, first ${head}`));
     assert.deepEqual(r.steps, []);

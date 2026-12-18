@@ -1,29 +1,17 @@
 #!/usr/bin/env node
 // The one merge predicate (#2366): build, typecheck and an independent approval, all bound to the pull request's full
-// current head sha. missing-records.mjs --after-gate runs it, so merge.mjs can't merge without it.
+// current head sha. Both merge paths use this predicate.
 //   node head-gate.mjs <pr> --repo <owner>/<name> --sha <sha>
-// Over REST it reads the pull request's head and its comments. Only trusted authors count (trust.mjs's list and the
-// repo owner); an outside comment's text is never read. headGate() is the rule itself, exported so any other merge
-// path (the merge sweep of #2348) checks the same thing. It merges when every part holds:
-// - the head: GitHub's current head of the pull request is exactly <sha>. A moved head blocks.
-// - the checks: a trusted, unedited comment whose first line is exactly `Checks: pass @ <sha>` carries the gate's
-//   `check` record for <sha> (the onrails-insights line mark-check.mjs writes), with state success, at least one build
-//   command and at least one typecheck command, and each of those `pass`. A `Checks: pass` with no record counts for
-//   nothing: prose can't show what ran.
-// - no failure: no trusted `Checks: fail @ <sha>` line, and no trusted check record for <sha> anywhere with state
-//   failure or a build or typecheck command that is `fail` or `skipped`. A skip blocks whatever the header says.
-// - the review: a trusted, unedited comment whose first line is exactly `Code review: approve @ <sha>`, for every pull
-//   request (UI-only ones too), and no trusted `Code review: request changes @ <sha>` first line. An approval whose own
-//   review record counts a must-fix finding (`must` above 0) is an unresolved finding, and blocks.
-// Build and typecheck are named as decision 2330-1 maps them: build is `build`, the CLI bundle, the skill sync check,
-// and the bundle, versions and README checks; typecheck is `typecheck`, `tsc` or `node --check`. Any other command
-// (a test suite, a step on a machine this run can't reach) may be skipped: it is outside this predicate.
+// The kit uses decision 2330-1's five build steps and a syntax check for each changed .js or .mjs file.
+// Evidence must come from trusted PR comments. A required skip, failure, request for changes or must-fix
+// finding at this head blocks. The check and review may share a comment.
 // Exit 0: every part holds. 1: one doesn't, or something couldn't be read; each reason is listed. 2: a usage error.
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { repoTrust, trustedAuthor } from "../../ask/scripts/github-records.mjs";
 import { commandFor } from "./command-for.mjs";
+import { checkProblem } from "./check-comment.mjs";
 import { LINE_BODY } from "./insights-record.mjs";
 
 const USAGE = "usage: head-gate.mjs <pr> --repo <owner>/<name> --sha <40-character lower-case sha>";
@@ -31,37 +19,65 @@ const NUMBER = /^[1-9]\d{0,9}$/;
 const SHA = /^[0-9a-f]{40}$/;
 const REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.\.?$)[A-Za-z0-9._][A-Za-z0-9._-]*$/;
 const GH_TIMEOUT_MS = 2 * 60 * 1000;
-const BUILD = /\bbuild\b|\bbundle\b|sync-skills\.mjs --check|\bversions:check\b|\breadme:check\b/;
-const TYPECHECK = /\btypecheck\b|\btsc\b|^node (?:--input-type=\S+ )?--check\b/;
+const KIT_BUILD = [
+  "npm --prefix cli run bundle",
+  "node scripts/sync-skills.mjs --check",
+  "npm --prefix cli run bundle:check",
+  "npm --prefix cli run versions:check",
+  "npm --prefix cli run readme:check",
+];
+const JS = /\.(?:js|mjs)$/;
+const NODE_CHECK = /^node --check /;
+const APP_SCRIPT = /^(?:npm run|(?:pnpm|yarn|bun)(?: run)?|make) (build|typecheck|check)$/;
+const TSC = /^(?:npx |pnpm exec )?tsc(?: [^;&|\r\n]+)?$/;
 
-/** "build", "typecheck", or null for a command outside the predicate. */
+export const isKitRepo = (repo) => String(repo).toLowerCase() === "jsmigendevelopment/onrails";
+
+/** The required step a command names, including the labels in older failed or skipped records. */
 export function kindOf(name) {
-  const text = String(name);
-  if (TYPECHECK.test(text)) return "typecheck";
-  return BUILD.test(text) ? "build" : null;
+  if (KIT_BUILD.includes(name) || name === "build") return "build";
+  if (NODE_CHECK.test(name) || TSC.test(name) || name === "typecheck") return "typecheck";
+  return APP_SCRIPT.exec(name)?.[1] ?? null;
 }
 
-/** Every onrails-insights record of `kind` for `sha` in a comment's text. */
-function recordsIn(body, kind, sha) {
+/** Check and review records tied to this PR and its exact head. */
+function recordsIn(body, pr, sha) {
   const out = [];
   for (const m of String(body).matchAll(LINE_BODY)) {
     try {
       const record = JSON.parse(m[1]);
-      if (record?.kind === kind && record.sha === sha) out.push(record);
+      if (record?.pr === Number(pr) && record.sha === sha) out.push(record);
     } catch { /* not JSON, so not a record: the next line may be one */ }
   }
   return out;
 }
 
+/** The syntax check is one invocation per file. Quote paths that cannot be passed as a bare argument. */
+function syntaxCommand(file) {
+  const path = file.startsWith("-") ? "./" + file : file;
+  const arg = /^[\w./-]+$/.test(path) ? path : "'" + path.replaceAll("'", "'\\''") + "'";
+  return "node --check " + arg;
+}
+
 /** Why a check record doesn't show build and typecheck passing, or null. */
-export function checkRecordProblem(record) {
+function checkRecordProblem(record, { changedFiles, kit }) {
   if (record.state !== "success") return `its state is ${record.state}`;
   const commands = Array.isArray(record.commands) ? record.commands : [];
   const bad = commands.filter((c) => kindOf(c?.name) && c.result !== "pass");
   if (bad.length) return bad.map((c) => `${kindOf(c.name)} \`${c.name}\` was ${c.result ?? "not recorded"}`).join(", ");
-  for (const kind of ["build", "typecheck"]) {
-    if (!commands.some((c) => kindOf(c?.name) === kind)) return `it lists no ${kind} command`;
+  const passed = new Set(commands.filter((c) => c?.result === "pass").map((c) => c.name));
+  if (kit) {
+    const missingBuild = KIT_BUILD.filter((name) => !passed.has(name));
+    if (missingBuild.length) return "missing passing kit build steps: " + missingBuild.join(", ");
+    if (!Array.isArray(changedFiles)) return "the changed JavaScript files couldn't be listed";
+    const missingSyntax = changedFiles.filter((file) => JS.test(file) && !passed.has(syntaxCommand(file)));
+    if (missingSyntax.length) return "missing passing syntax checks: " + missingSyntax.join(", ");
+    return null;
   }
+  const app = [...passed].filter((name) => name !== "build" && name !== "typecheck").map(kindOf);
+  if (app.includes("check")) return null; // The generated project's check contract includes both steps.
+  if (!app.includes("build")) return "it lists no build command";
+  if (!app.includes("typecheck")) return "it lists no typecheck command";
   return null;
 }
 
@@ -72,29 +88,40 @@ const unedited = (c) => typeof c.created_at === "string" && c.updated_at === c.c
  * The predicate. `head` is GitHub's current head sha of the pull request, `comments` its issue comments, `trusted(c)`
  * whether a comment's author is trusted. Returns every reason it can't merge at `sha`; an empty list means it can.
  */
-export function headGate({ sha, head, comments, trusted }) {
+export function headGate({ pr, sha, head, comments, trusted, changedFiles, kit = true }) {
   const why = [];
   if (head !== sha) why.push(`the pull request's head is ${SHA.test(head ?? "") ? head : "unreadable"}, not ${sha}: evidence for an old head never counts`);
   let checked = false;
   let approved = false;
+  const edited = new Set();
+  const fail = new RegExp(`^Checks: fail @ ${sha}(?=\\s|$)`, "m");
+  const changes = new RegExp(`^Code review: request changes @ ${sha}\\s*$`);
   for (const c of comments) {
     if (!trusted(c)) continue;
     const body = String(c.body ?? "");
     const first = firstLine(body);
-    if (new RegExp(`^Checks: fail @ ${sha}`, "m").test(body)) why.push(`comment ${c.id} says Checks: fail @ ${sha}`);
-    if (new RegExp(`^Code review: request changes @ ${sha}\\s*$`).test(first)) why.push(`comment ${c.id} requests changes @ ${sha}`);
-    const pass = first === `Checks: pass @ ${sha}`;
-    for (const record of recordsIn(body, "check", sha)) {
-      const problem = checkRecordProblem(record);
+    if (fail.test(body)) why.push(`trusted comment ${c.id} says Checks: fail @ ${sha}`);
+    if (changes.test(first)) why.push(`comment ${c.id} requests changes @ ${sha}`);
+    const fresh = unedited(c);
+    if (!fresh && first === `Checks: pass @ ${sha}`) edited.add(c.id);
+    for (const record of recordsIn(body, pr, sha)) {
+      if (record.kind === "review" && (record.verdict === "changes" || Number(record.must) > 0)) {
+        why.push(`comment ${c.id}'s review record requests changes or counts ${record.must} must-fix finding(s)`);
+      }
+      if (record.kind !== "check") continue;
+      const problem = checkRecordProblem(record, { changedFiles, kit });
       if (problem) why.push(`comment ${c.id}'s check record for ${sha}: ${problem}`);
-      else if (pass && unedited(c)) checked = true;
+      else if (!checkProblem(body, record)) {
+        if (fresh) checked = true;
+        else edited.add(c.id);
+      }
     }
-    if (first !== `Code review: approve @ ${sha}` || !unedited(c)) continue;
-    const open = recordsIn(body, "review", sha).filter((r) => Number(r.must) > 0);
-    if (open.length) why.push(`comment ${c.id} approves but its review record counts ${open[0].must} must-fix finding(s)`);
-    else approved = true;
+    if (fresh && first === `Code review: approve @ ${sha}`) approved = true;
   }
-  if (!checked) why.push(`no trusted, unedited \`Checks: pass @ ${sha}\` comment carries a check record with build and typecheck passing`);
+  if (!checked) {
+    const detail = edited.size ? ` (comment ${[...edited].join(", ")} has that line but was edited)` : "";
+    why.push(`no trusted, unedited \`Checks: pass @ ${sha}\` comment carries a check record with build and typecheck passing${detail}`);
+  }
   if (!approved) why.push(`no trusted, unedited \`Code review: approve @ ${sha}\` comment`);
   return why;
 }
@@ -120,6 +147,15 @@ function parse([pr, ...rest]) {
   return { pr, repo: opts["--repo"], sha: opts["--sha"] };
 }
 
+function listChangedFiles(path, total) {
+  const files = JSON.parse(gh("--paginate", "--slurp", `${path}/files?per_page=100`)).flat();
+  const names = new Set(files.map((file) => file?.filename));
+  if (files.length !== total || names.size !== total || files.some((file) => !file?.filename || !file.status)) {
+    throw new Error(`GitHub listed ${names.size} of ${total} changed files or returned incomplete file data`);
+  }
+  return files.filter((file) => file.status !== "removed").map((file) => file.filename);
+}
+
 export function main(argv) {
   const opts = parse(argv);
   if (!opts) {
@@ -129,11 +165,15 @@ export function main(argv) {
   let why;
   try {
     const trust = repoTrust(opts.repo, gh);
-    const head = JSON.parse(gh(`repos/${opts.repo}/pulls/${opts.pr}`))?.head?.sha;
+    const path = `repos/${opts.repo}/pulls/${opts.pr}`;
+    const pull = JSON.parse(gh(path));
+    const head = pull?.head?.sha;
+    const kit = isKitRepo(opts.repo);
+    const changedFiles = kit && head === opts.sha ? listChangedFiles(path, pull.changed_files) : [];
     const comments = JSON.parse(gh("--paginate", "--slurp", `repos/${opts.repo}/issues/${opts.pr}/comments?per_page=100`)).flat();
-    why = headGate({ sha: opts.sha, head, comments, trusted: (c) => trustedAuthor(c, trust) });
+    why = headGate({ ...opts, head, changedFiles, kit, comments, trusted: (c) => trustedAuthor(c, trust) });
   } catch (error) {
-    process.stdout.write(`head-gate: couldn't read #${opts.pr}, its comments or ${opts.repo}'s owner, so it can't merge: ${error.message}\n`);
+    process.stdout.write(`head-gate: couldn't read #${opts.pr}, its files, comments or ${opts.repo}'s owner, so it can't merge: ${error.message}\n`);
     return 1;
   }
   const lines = why.length
