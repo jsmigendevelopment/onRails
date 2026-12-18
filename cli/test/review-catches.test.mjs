@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "./child.mjs";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COPIES } from "../../scripts/sync-copies.mjs";
 import { prepare } from "../../evals/run-review-catches.mjs";
@@ -135,6 +135,10 @@ test("AC-2085-2: WHEN a scored run's output names the planted defect's file and 
 });
 
 test("AC-2085-3: WHEN the skill sync runs THEN no file from evals/review-catches/ is copied into a project", () => {
+  const check = spawnSync(process.execPath, ["scripts/sync-skills.mjs", "--check"], { cwd: REPO, encoding: "utf8", env: safeEnv() });
+  assert.equal(check.status, 0, check.stderr);
+  const checkedIn = ["plugin", ".agents/skills", ".claude/skills", "templates"].flatMap((dir) => files(join(REPO, dir))).map((f) => relative(REPO, f));
+  assert.deepEqual(checkedIn.filter((f) => f.includes("review-catches")), [], "no corpus copy in the checked-in kit or templates");
   const repo = tmp();
   const synced = ["scripts", "guide", ".agents/skills", ".claude/skills", ".github/ISSUE_TEMPLATE", "plugin/skills", "cli/src", "stacks/tanstack-start/scripts/suspicious", "templates/research-library", CASES];
   for (const folder of synced) cpSync(join(REPO, folder), join(repo, folder), { recursive: true });
@@ -146,7 +150,7 @@ test("AC-2085-3: WHEN the skill sync runs THEN no file from evals/review-catches
   assert.equal(sync.status, 0, sync.stderr);
   assert.ok(files(join(repo, ".claude/skills")).length > 0, "the sync wrote the skill copies");
   for (const [from, to] of COPIES) assert.ok(!from.startsWith(CASES) && !to.startsWith(CASES), `${from} -> ${to}`);
-  const outside = files(repo).filter((f) => !relative(repo, f).startsWith("evals/") && statSync(f).isFile());
+  const outside = files(repo).filter((f) => !relative(repo, f).startsWith(`evals${sep}`) && statSync(f).isFile());
   assert.deepEqual(outside.filter((f) => f.includes("review-catches") || readFileSync(f, "utf8").includes(secret)), []);
 });
 
