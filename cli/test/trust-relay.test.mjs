@@ -91,6 +91,7 @@ test("AC-2091-5: fences inside list items show code, and a line that leaves the 
     ["1. ```xml\n   <example />\n   ```", "trusted"],
     ["- Sample\n\n  ~~~xml\n  <example />\n  ~~~", "trusted"],
     ["1. Sample\n   ```xml\n   <example />\n<!-- hidden outside the item -->", "agent"],
+    ["1. ```xml\n   <example />\n   \t```\n   <!-- hidden after the fence -->", "agent"],
     ["1. ```xml\n   <example />\n```\n<!-- hidden after a close or a new fence -->", "agent"],
     ["- a\n  - b\n\n    ```xml\n  <!-- hidden in the outer item -->", "agent"],
     ["- a\n\nParagraph\n    ```xml\n    <!-- hidden in the paragraph -->", "agent"],

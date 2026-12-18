@@ -166,7 +166,11 @@ export function hiddenMarkdown(body) {
       list = { quoteDepth, indent };
     }
     if (fence) {
-      if (mark && /^ *$/.test(prefix) && prefix.length - fence.indent <= 3 && mark[0] === fence.mark[0] && mark.length >= fence.mark.length && /^[ \t]*$/.test(info)) fence = null;
+      if (mark && mark[0] === fence.mark[0] && mark.length >= fence.mark.length && /^[ \t]*$/.test(info) && /^[ \t]*$/.test(prefix)) {
+        // A tab can close a list fence at a rendered column that the space check cannot verify.
+        if (prefix.includes("\t")) return true;
+        if (prefix.length - fence.indent <= 3) fence = null;
+      }
     } else if (mark && (mark[0] !== "`" || !info.includes("`"))) {
       if (!FENCE_INFO.test(info)) return true;
       // After a quoted blank line, a fence dedented past the list starts a block in the quote itself.
