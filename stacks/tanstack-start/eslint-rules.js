@@ -78,6 +78,54 @@ const ssrNeedsReason = {
   },
 }
 
+/** A `.prepare(...)` call, whose result is a D1 prepared statement. */
+const isPrepare = (node) =>
+  node?.type === 'CallExpression' &&
+  node.callee.type === 'MemberExpression' &&
+  !node.callee.computed &&
+  node.callee.property.name === 'prepare'
+
+/** The receiver of `.bind()` is a D1 statement: `db.prepare(sql)` itself, or a const set to one. */
+function isStatement(node, scope) {
+  if (isPrepare(node)) return true
+  if (node.type !== 'Identifier') return false
+  for (let s = scope; s; s = s.upper) {
+    const variable = s.set.get(node.name)
+    if (!variable) continue
+    const [def] = variable.defs
+    return def?.type === 'Variable' && def.parent.kind === 'const' && isPrepare(def.node.init)
+  }
+  return false
+}
+
+const isUndefined = (node) =>
+  (node.type === 'Identifier' && node.name === 'undefined') ||
+  (node.type === 'UnaryExpression' && node.operator === 'void')
+
+/**
+ * The stack skill's Gotcha 9: D1 throws `D1_TYPE_ERROR` on an `undefined` bind, so a missing value
+ * binds `null`. Only binds on a D1 statement are checked: `fn.bind(undefined)` is plain JavaScript.
+ */
+const d1BindNoUndefined = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Disallow binding undefined to a D1 prepared statement' },
+    schema: [],
+    messages: { undefined: 'D1 throws D1_TYPE_ERROR on an undefined bind. Bind null for a missing value.' },
+  },
+  create(context) {
+    return {
+      'CallExpression[callee.type="MemberExpression"][callee.computed=false][callee.property.name="bind"]'(
+        node,
+      ) {
+        if (!isStatement(node.callee.object, context.sourceCode.getScope(node))) return
+        for (const arg of node.arguments)
+          if (isUndefined(arg)) context.report({ node: arg, messageId: 'undefined' })
+      },
+    }
+  },
+}
+
 const FUNCTION = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/
 
 /**
@@ -184,6 +232,7 @@ export default {
     'exception-needs-issue': exceptionNeedsIssue,
     'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
+    'd1-bind-no-undefined': d1BindNoUndefined,
     'query-client-per-request': queryClientPerRequest,
     'router-pending-defaults': routerPendingDefaults,
   },
