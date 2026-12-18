@@ -125,13 +125,40 @@ test("AC-2091-6: the live read uses the default branch only for a bot and verifi
   assert.match(failed.stderr, /no relay App is trusted/);
 });
 
-test("AC-2091-7: the reply sweep verifies a cached bot live and keeps unverifiable replies pending", unixOnly, () => {
+// The sweep's batched REST read of recent comments, saved through edit-data.mjs, checked offline with --repo.
+function saved(comments, extra = {}) {
+  let log;
+  const result = run(comments, ["--repo", "acme/app", "--json"], {
+    gh: (dir) => {
+      log = join(dir, "calls");
+      fakePull(dir, { log, extra: { [PROFILE]: profile, [APP]: JSON.stringify(app), ...extra } });
+    },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const calls = readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line).args);
+  return { calls, items: JSON.parse(result.stdout) };
+}
+
+test("AC-2091-7: the reply sweep finds relay replies in one batched read and keeps unverifiable replies pending", unixOnly, () => {
   const cached = { author: { login: reply.user.login, is_bot: true }, body: reply.body, editor: null, lastEditedAt: null };
   const offline = run([cached], ["--owner", "acme-owner", "--json"]);
   assert.equal(JSON.parse(offline.stdout)[0].trust, "hostile");
   const step = rules(coordinate).split("\n").find((line) => line.startsWith("- **Replies:**"));
-  assert.match(step, /trust\.mjs --issue <n> --repo <owner>\/<repo> --json/);
+  assert.match(step, /issues\/comments\?since=[^\n]*--paginate --slurp \| node \.agents\/skills\/ask\/scripts\/edit-data\.mjs/);
+  assert.match(step, /trust\.mjs <cache>\/<project>-replies\.json --repo <owner>\/<repo> --json/);
+  assert.match(step, /relay=<comment-id>/);
   assert.match(step, /leave the ask open/i);
+  const unedited = { ...reply, editor: null, lastEditedAt: null };
+  const batch = saved([[unedited, { ...cached, node_id: "IC_9" }]]);
+  assert.deepEqual(batch.items.map(({ trust, relay }) => [trust, relay]), [["trusted", true], ["hostile", undefined]]);
+  assert.ok(batch.calls.includes(PROFILE) && batch.calls.includes(APP));
+  assert.ok(!batch.calls.some((call) => /issues\/\d+/.test(call)));
+  const edited = { ...unedited, editor: { login: "acme-owner", __typename: "User" }, lastEditedAt: "2026-12-05T10:01:00Z" };
+  for (const [comments, extra] of [[[edited]], [[{ ...reply }]], [[unedited], { [APP]: JSON.stringify({ ...app, id: 78 }) }]]) {
+    const item = saved(comments, extra).items[0];
+    assert.equal(item.trust, "hostile");
+    assert.ok(!("body" in item) && !("relay" in item));
+  }
   assert.equal(live().items.find((item) => item.id === reply.id).body, reply.body);
   for (const options of [{ graphError: true }, { graphEdits: { IC_301: { editor: { login: "acme-owner", __typename: "User" } } } }]) {
     const item = live(options).items.find((item) => item.id === reply.id);

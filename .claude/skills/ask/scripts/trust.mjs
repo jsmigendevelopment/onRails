@@ -256,7 +256,8 @@ function offlineEdit(item) {
 /** Every item in an issue or pull request: the opening post, then comments and reviews. */
 export function items(json) {
   if (!Array.isArray(json) && !isObject(json)) throw new Error("invalid issue");
-  const list = Array.isArray(json) ? json.map((c) => ["comment", c]) : [[json.pull_request || json.head ? "pull request" : "issue", json]];
+  // `gh api --paginate --slurp` saves a list of pages.
+  const list = Array.isArray(json) ? json.flat().map((c) => ["comment", c]) : [[json.pull_request || json.head ? "pull request" : "issue", json]];
   if (!Array.isArray(json)) {
     for (const [field, kind] of [["comments", "comment"], ["reviews", "review"], ["reviewComments", "comment"]]) {
       if (!Object.hasOwn(json, field)) continue;
@@ -406,8 +407,9 @@ function main(argv) {
   try {
     const json = live ? fetchIssue(repo, issue) : JSON.parse(readInput(file));
     const list = items(json);
-    // Only live bot comments need the default-branch profile and App ownership checks.
-    const relay = live && list.some((i) => i.kind === "comment" && i.type === "Bot") ? fetchRelay(repo, ghApi, owner) : { relay: null };
+    // Only bot comments need the default-branch profile and App ownership checks, and only with a known repo: saved
+    // REST comments (the sweep's batched read) carry App IDs, so offline JSON with --repo can show a relay reply too.
+    const relay = repo && list.some((i) => i.kind === "comment" && i.type === "Bot") ? fetchRelay(repo, ghApi, owner) : { relay: null };
     if (relay.problem) process.stderr.write(relay.problem);
     const trust = { owner, accounts: approvedAccounts(process.env, process.cwd(), repo) };
     trust.relay = relay.relay ?? null;
