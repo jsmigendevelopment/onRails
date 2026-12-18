@@ -81,6 +81,39 @@ const ssrNeedsReason = {
   },
 }
 
+const keyName = (property) => property.key.name ?? property.key.value
+const isMethodNotAllowed = (value) =>
+  value?.type === 'CallExpression' &&
+  value.callee.type === 'Identifier' &&
+  value.callee.name === 'methodNotAllowed'
+
+/**
+ * A server route with no handler for a method falls through to the HTML shell with 200 (the stack
+ * skill's gotcha 33). So every /api/v1 route's handlers end with `ANY: methodNotAllowed(...)`.
+ */
+const apiRouteAny = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require ANY: methodNotAllowed(...) in the handlers of every /api/v1 server route' },
+    schema: [],
+    messages: {
+      missing:
+        'An API route without `ANY: methodNotAllowed(...)` answers other methods with the HTML shell and 200. Add it, listing the methods this route takes.',
+    },
+  },
+  create(context) {
+    return {
+      'Property[key.name="server"] > ObjectExpression > Property[key.name="handlers"]'(node) {
+        if (node.value.type !== 'ObjectExpression') return
+        const any = node.value.properties.find(
+          (p) => p.type === 'Property' && !p.computed && keyName(p) === 'ANY',
+        )
+        if (!isMethodNotAllowed(any?.value)) context.report({ node: node.key, messageId: 'missing' })
+      },
+    }
+  },
+}
+
 /**
  * Worker bindings from `cloudflare:workers` are read inside a handler or `createServerOnlyFn`,
  * never at module scope (the stack skill's Gotcha 2): module code runs once per isolate, before
@@ -510,6 +543,7 @@ export default {
     'exception-needs-issue': exceptionNeedsIssue,
     'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
+    'api-route-any': apiRouteAny,
     'worker-env-in-handler': workerEnvInHandler,
     'd1-bind-no-undefined': d1BindNoUndefined,
     'query-client-per-request': queryClientPerRequest,

@@ -94,7 +94,7 @@ Check which one you are first:
    - On `request-planning`, run `node .agents/skills/coordinate/scripts/stop-switch.mjs check`. On exit 0, write one handoff (`ask`, "Handoffs"). Message the app's CTO planning seat if it exists. Otherwise start that role using the app's `routing` rules. Ask the CTO to bring forward deferred work the MVP needs and use `issues` to write small new issues labelled `status:ready`, or with `Status: ready` in local issue files. The handoff asks for links to the ready issues and records the trigger's UTC timestamp. Continue the sweep without waiting.
    - In the PM status post, report `ready` and `threshold`, the latest trigger timestamp (or `never`), and the handoff link when this sweep triggered planning. On `cooldown`, report that the previous trigger was less than six hours ago. If the queue check fails, the snapshot is incomplete or the loop is stopped, report the reason and carry forward the last known trigger time.
    - **CTO questions (#2391):** `node .agents/skills/research/scripts/research-dispatch.mjs sweep --repo <owner>/<repo>`; see `research`, "Unattended". A run looks the question up first and starts no model without a lookup receipt (#2068).
-   - **Cloud briefs carry a decision packet (#2068).** A cloud job has no library. Before you dispatch one, build its packet on this machine: `node .agents/skills/research/scripts/research-lookup.mjs packet "<the issue's open questions>" --task <owner>/<repo>#<n>`, and paste the JSON into the brief. It holds decisions and opaque `r-` references only: never the library's name, slugs or paths. A job that needs more reports an access gap.
+   - **Dispatching a cloud job?** Load `references/cloud-packet.md` first: its brief carries a decision packet from `node .agents/skills/research/scripts/research-lookup.mjs packet`.
    - Read the pass status in `docs/pyramid.md`:
      - a pass at `gate`: its gate has started. Go to "End of a pass", which skips every step already marked done, and pick only issues labelled `gate`;
      - a pass at `building` with every issue in its milestone closed: the pass is done. Go to "End of a pass", step 1;
@@ -277,6 +277,7 @@ Follow `references/end-of-pass.md` at each gate. Keep building gate issues. The 
 | `references/insights.md` | Writing an insights record (`scripts/insights.mjs write` or `line`): the format, the kinds and where each lands. |
 | `references/size-send-back.md` | Step 6.1.1: the size check's record, the send-back and its split brief, and the free send-back. |
 | `references/who-decides.md` | Any choice that isn't the pipeline's, a builder's question, or a CTO question to file (#2390). |
+| `references/cloud-packet.md` | Step 2: dispatching a cloud job. Its brief needs a decision packet. |
 | `references/merge-conflicts.md` | Step 7, merging main into a branch: the merge conflicts, or both sides changed `CHANGELOG.md`. Never for a branch already level with main. |
 | `references/local-mode.md` | Start, step 2: no remote, a remote that isn't GitHub, or GitHub's API is rate-limited or under 20% left. |
 | `references/health.md` | Autopilot: the deterministic health check, the waste alarm, the no-op fix-round cap and the stuck-PR doctor. |

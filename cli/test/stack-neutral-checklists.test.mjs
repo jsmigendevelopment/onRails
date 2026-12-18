@@ -30,7 +30,9 @@ function line(block, box, label) {
 }
 
 const buildRules = between(build, "## App rules", "\n## Never");
-const reviewStep6 = between(review, "6. **App conventions**", "\n7. **Bugs");
+// pr-review step 6 loads its app-code lines from this reference (#2626); the entry keeps the trigger.
+const reviewStep6 = read(".agents/skills/pr-review/references/app-conventions-checklist.md");
+assert.match(between(review, "6. **App conventions**", "\n7. **Bugs"), /references\/app-conventions-checklist\.md/);
 
 // A TypeScript file or library, which a Go builder would be told to use.
 const TS_ONLY = /\blib\/[\w-]+\.ts\b|\b[\w-]+\.tsx?\b|\bZod\b|\bDrizzle\b|\bAppError\b|server function|TanStack/i;

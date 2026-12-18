@@ -57,25 +57,9 @@ You did not write this code. Judge only the **issue, the diff and the check resu
    - [ ] **No GitHub Actions:** no workflow added, enabled or depended on, and nothing under `.github/workflows/` changed.
    - [ ] **Docs:** any doc the change makes wrong was updated in this diff.
    - [ ] **Size of the change:** under 1,000 changed lines, not counting lockfiles, generated files and test fixtures; check with `node .agents/skills/coordinate/scripts/pr-size.mjs --base origin/main`. Over that, it has the `size-exception` label and a `Size exception: <reason>` line, or it gets split.
-6. **App conventions** (the guide for the stack in `docs/stack.md`'s Backend row: `guide/app-conventions.md` in the kit, or `guide/app-conventions-go.md` for a Go backend; rule numbers match). One line each:
+6. **App conventions**, one line each:
    - [ ] **Issue link:** the branch is `feat/<n>-...` or `fix/<n>-...`, and the body says `Closes #<n>`, unless it's labelled `no-issue`. Reading the body for this one line is fine.
-   - [ ] **Rule of three:** no third copy of a UI piece that should now be shared, and no shared component extracted before then.
-   - [ ] **State:** local state by default, shareable or refresh-safe state in typed search params, Zustand only for complex shared client state, no server data in a store, forms in TanStack Form, tables in TanStack Table, no props through more than two levels.
-   - [ ] **No barrels:** no new file that only re-exports others, outside a published library. Rule 4 in `guide/app-conventions.md`; it holds for a Go project's web app too.
-   - [ ] **Errors:** the one typed error with a listed code, a specific message for each expected error, a reference ID for the rest, nothing swallowed or re-thrown as generic. Rule 5 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **Loading:** data prefetched in the route loader, no query waterfall, empty, loading and error states for every dynamic area.
-   - [ ] **Error, empty and skeleton:** the error state has an icon, a title, the code's message, a next action and the reference ID; the empty state has an icon or illustration, a sentence and the primary action; the skeleton matches the real layout with no shift; all on the design tokens. A bare "Error", a raw `error.message` or a plain grey box is a must fix.
-   - [ ] **UI layers:** the route prefetches, the view doesn't fetch, each section wraps `Suspense` around an error boundary, components are presentational.
-   - [ ] **API versions:** public routes under `/api/v1`; a breaking change adds a new version instead of changing the old one, with `Deprecation` and `Sunset` headers on the old. Rule 8 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **OpenAPI:** every new or changed public route or webhook is in the generated document, from the same schemas that check the requests. No internal call that only the app's own web code makes is in it. Rule 15 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **Money:** the `Money` type in integer minor units with its currency, no float math, the stated rounding, remainders allocated, formatting only at the edge, tests for rounding and splitting. Rule 10 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **Time:** instants in UTC, dates and zoned times kept apart, the injected `now`, no ambiguous parsing, formatting only at the edge, daylight saving tests where it matters. Rule 11 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **Database:** snake_case plural tables, a server-made time-sortable `id`, `created_at` and `updated_at`, `<table_singular>_id` foreign keys with an index, check-constrained enums, `is_`/`has_` booleans, soft delete only where decided, a forward-only migration that's safe to roll out, important actions audit-logged. Rule 12 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **Logging:** only through the logger, one JSON line with the standard fields, the right level, nothing secret or personal, nothing in a loop, an error logged once at the boundary. Rule 13 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **Events:** every new event is in the registry with typed props, an owner and a date; sent only through `track()`; no personal data; important facts on the server. Rule 14 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **Env:** a new variable is in `.env.example` (with its metadata line), the env schema and the docs, all in this diff. Nothing reads env outside the one typed config. Rule 16 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **Translations:** strings in the module's one text file, or its message keys if translation is on. No strings built by concatenation. Rule 17 in `guide/app-conventions.md`.
-   - [ ] **Access:** owner filters in the repository, or `check(user, action, object)` through the port. No role checks scattered in code. Someone else's object returns "not found". Rule 18 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
+   - **Diff includes app code** (source, UI, routes, API, schema, migrations, or env or config the app reads)? Read `references/app-conventions-checklist.md` and check each line there against the guide for the stack in `docs/stack.md`'s Backend row (TypeScript or Go). A diff of docs, instruction files or issue templates only skips it.
 7. **Bugs:** edge cases, errors, empty states, off-by-one errors, races.
 8. **Instruction files:** if the diff touches `AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`, `.codex/` or `.github/`, or a check file the guard protects (lint, type, test or budget config, a check script: the list is in `../automation/references/full.md`), say so. Below Full, that needs the person. On Full, the code review and the local guard decide it, with the weakening review standing in for the person (`automation`'s `references/full.md`).
 
@@ -132,4 +116,5 @@ Load a file only when its row fits.
 | File | Load when |
 |---|---|
 | `references/acceptance-evidence.md` | You check `auto` acceptance evidence (step 1) or would say a test fails on main: the AC record, the proof standard and `red-on-main.mjs`. |
+| `references/app-conventions-checklist.md` | The diff includes app code (step 6): the stack's app convention lines. |
 | `references/review-posting.md` | You prepare a normal-lane verdict: its findings format, example and posting check. |

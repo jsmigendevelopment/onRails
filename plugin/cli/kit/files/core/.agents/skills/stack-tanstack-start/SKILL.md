@@ -180,6 +180,7 @@ Changing a budget, a security header or the CSP, a limit, the crawler policy, a 
 | `references/tanstack/README.md` | Picking a recipe, or adding a new default library. |
 | `.agents/skills/secrets/setup/<vendor>.md` | Offering Drizzle's or shadcn/ui's agent tools, or an add-on's vendor tools (Stripe, Supabase, Sentry, Resend), or PostHog. The pack already has Drizzle, shadcn/ui and Tailwind. |
 | `references/routes-data.md` | Route, query or server data work: a route, search param, param parser, loader, query or write (see Routes, search params and server data). |
+| `references/optional-add-ons.md` | Selecting or applying a pack extension (see Optional add-ons). Not for a change that uses none. |
 | `references/tanstack/<name>.md` | An issue's `Recipes:` line names it. `start`, `router` and `query` also when a rule in `references/routes-data.md` is unclear. |
 
 ## Netlify
@@ -188,9 +189,4 @@ Netlify is the only alternative host. Swap `@cloudflare/vite-plugin` for `@netli
 
 ## Optional add-ons
 
-- **Local-first with Dexie:** IndexedDB as the client's owner of a resource, an outbox synced with last-write-wins on a server `version`, and undo history from Immer patches. One owner per resource: never the same rows in TanStack Query and Dexie. Add client-made ids, `baseVersion` and tombstones to the server side when you do.
-- **Prerendered marketing pages:** `prerender` in `tanstackStart()` for pages that don't depend on the session; they are served without running the Worker. A prerendered page can't carry a per-response nonce: give it a hash-based CSP built from the final HTML instead, in its own `_headers` rule. List unlinked pages in `pages[]`.
-- **A static 404 for unknown URLs:** only once every page is prerendered (`not_found_handling: "404-page"`); until then the Worker renders the 404 and scanner paths are answered without a render.
-- **File uploads** to R2 through a server route, not a server function, with its own body cap (`r2-uploads` add-on).
-
-The add-ons in `stacks/tanstack-start-addons/` follow the environments: each binding goes in all three blocks, `sentry` and `jobs` replace the pack's `src/server.ts` with one that wraps it, `beforeStart` first (so the guards still run), and third-party origins go in `CSP_EXTRA`.
+**Selecting or applying a pack extension** (local-first with Dexie, prerendered pages, a static 404, R2 uploads, or an add-on from `stacks/tanstack-start-addons/`)? Load [the add-ons reference](references/optional-add-ons.md) first: each choice, its compatibility notes, where its bindings go and the add-on paths. A change that uses none of them skips that file.

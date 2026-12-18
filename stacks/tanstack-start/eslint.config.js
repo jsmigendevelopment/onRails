@@ -316,6 +316,11 @@ export default tseslint.config(
     },
   },
   {
+    // An API route answers an unhandled method with 405, never the HTML shell (gotcha 33). Page routes are left out.
+    files: ['src/routes/api/v1/**/*.{ts,tsx}'],
+    rules: { 'local/api-route-any': 'error' },
+  },
+  {
     files: ['src/**/*.{ts,tsx}'],
     plugins: { boundaries },
     settings: {

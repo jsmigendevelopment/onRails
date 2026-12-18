@@ -364,3 +364,56 @@ test("AC-12182004-2: WHEN diagnosing a lint result or changing a code rule THEN 
     assert.ok(body.includes("`TODO(#12): ...`") && body.includes("Never weaken a rule"), `${entryPath} keeps the TODO syntax and the prohibition inline`);
   }
 });
+
+// #2629: the Optional add-ons instructions load only when a pack extension is selected or applied. Reads both mirrors
+// of the installed kit.
+const ADDONS = "references/optional-add-ons.md";
+// stack-tanstack-start/SKILL.md on aimain before #2629, in UTF-8 bytes, the same in both mirrors.
+const BEFORE_ADDONS_BYTES = 51290;
+// Each extension choice, its compatibility notes, its binding instructions and the add-on paths.
+const ADDON_DETAILS = [
+  "**Local-first with Dexie:**",
+  "One owner per resource: never the same rows in TanStack Query and Dexie.",
+  "Add client-made ids, `baseVersion` and tombstones to the server side when you do.",
+  "**Prerendered marketing pages:** `prerender` in `tanstackStart()`",
+  "give it a hash-based CSP built from the final HTML instead, in its own `_headers` rule",
+  "**A static 404 for unknown URLs:** only once every page is prerendered (`not_found_handling: \"404-page\"`)",
+  "**File uploads** to R2 through a server route, not a server function, with its own body cap (`r2-uploads` add-on).",
+  "The add-ons in `stacks/tanstack-start-addons/` follow the environments: each binding goes in all three blocks",
+  "`sentry` and `jobs` replace the pack's `src/server.ts` with one that wraps it, `beforeStart` first (so the guards still run)",
+  "third-party origins go in `CSP_EXTRA`",
+];
+
+test("AC-2629-1: WHEN the installed stack-tanstack-start entry is inspected for a standard note edit and for selecting or applying a pack extension THEN only the latter path loads the full Optional add-ons instructions from a working reference", () => {
+  const dir = install();
+  const entries = [];
+  for (const root of ROOTS) {
+    const entryPath = `${root}/stack-tanstack-start/SKILL.md`;
+    const reference = `${root}/stack-tanstack-start/${ADDONS}`;
+    const raw = readFileSync(`${dir}/${entryPath}`);
+    entries.push(raw);
+    const entry = raw.toString("utf8").replaceAll("\r\n", "\n");
+    const body = section(entry, "##", "Optional add-ons");
+    // The extension path: the trigger links the reference, which is installed.
+    const trigger = body.split("\n").find((l) => l.startsWith("**Selecting or applying a pack extension"));
+    assert.ok(trigger, `${entryPath} keeps the add-ons trigger`);
+    assert.ok(links(entryPath, trigger).includes(reference), `${entryPath} links ${reference}`);
+    assert.ok(exists(dir, reference), `${reference} is installed`);
+    for (const t of links(entryPath, entry)) if (t.startsWith(`${root}/`)) assert.ok(exists(dir, t), `${entryPath}: link ${t} resolves`);
+    // The standard note edit path: its sentence links nothing and skips the file.
+    const skip = trigger.split(". ").find((s) => s.includes("skips that file"));
+    assert.ok(skip, `${entryPath} names the case that skips the reference`);
+    assert.equal(links(entryPath, skip).length, 0, "the skip sentence links nothing");
+    // The References table loads it only for selecting or applying an extension.
+    assert.match(indexed(entry).get(ADDONS) ?? "", /^Selecting or applying a pack extension.*Not for a change that uses none\.$/);
+    for (const heading of ["Code rules and checks", "Routes, search params and server data", "Change it safely"]) {
+      assert.ok(!section(entry, "##", heading).includes(ADDONS), `${root}: a standard note edit (${heading}) never loads ${ADDONS}`);
+    }
+    // No second inline copy, and the reference keeps every detail.
+    for (const p of ADDON_DETAILS) assert.ok(!entry.includes(p), `${entryPath}: no inline copy of "${p}"`);
+    const ref = readFileSync(`${dir}/${reference}`, "utf8");
+    for (const p of ADDON_DETAILS) assert.ok(ref.includes(p), `${reference} keeps "${p}"`);
+  }
+  assert.deepEqual(entries[0], entries[1], "both mirrors install the same entry file");
+  assert.ok(entries[0].length < BEFORE_ADDONS_BYTES, `entry file shrank: ${entries[0].length} B < ${BEFORE_ADDONS_BYTES} B`);
+});
