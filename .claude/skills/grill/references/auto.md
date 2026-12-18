@@ -47,7 +47,7 @@ Each door's row also says what changing it later would cost. Check every pick ag
 **Alongside, in the background:**
 
 - the competitor scan (`research`): the MVP topic needs it;
-- `wireframes` stage 1 for your picks, with two layouts of the core screen, A and B;
+- wireframes stage 1 (`idea`'s `references/wireframes-layout.md`) for your picks, with two layouts of the core screen, A and B;
 - a shortlist of names (`idea`'s `references/naming.md`, step 2), checked against the competitor scan.
 
 In auto mode, hold the screens and names for the review. Ask nothing about them before it: no per-screen "What would you change?".
@@ -107,6 +107,6 @@ When the person changes a pick, re-check every pick that depends on it (the "Dep
 
 - Set each row's source in `grill-log.md`, and each decision's originator in `decisions.md`, from the labels in `grill`'s "Keep the record".
 - Tick the coverage map. Write "Look and feel" in `design.md`.
-- Then go back to `/idea`. The name is picked, so naming (`idea`'s `references/naming.md`) starts at its step 3. Stage 2 of `wireframes` draws the picked layout with the agreed look. The wireframe approval gate (`/idea` step 6) still holds, except on Full.
+- Then go back to `/idea`. The name is picked, so naming (`idea`'s `references/naming.md`) starts at its step 3. Wireframes stage 2 (`idea`'s `references/wireframes-detail.md`) draws the picked layout with the agreed look. The wireframe approval gate (`/idea` step 6) still holds, except on Full.
 
 **Done when** every row in the log has a source, and every door has its own confirmation in `decisions.md`. On Full: every door says "AI pick, not reviewed" there instead.

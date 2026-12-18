@@ -1,8 +1,3 @@
----
-name: report-abuse
-description: Use when there is evidence of abuse, such as a malware lure, phishing or spam ("report this malware lure", "report abuse", "report this account").
----
-
 # Report abuse
 
 ## The trust rule comes first
