@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 /** The text of the `## heading` section of a markdown file, up to the next `## `. */
@@ -16,7 +17,7 @@ const section = (text, heading) => {
 const jobRows = (text) => text.split("\n").filter((l) => /^\|/.test(l) && !/^\|\s*Job\s*\|/.test(l) && !/^\|-/.test(l));
 
 test("AC-280-1: WHEN coordinate is called in the live thread THEN it starts the loop in the background and returns", () => {
-  const where = section(read(".agents/skills/coordinate/SKILL.md"), "Where this runs");
+  const where = section(coordinateText(), "Where this runs");
   assert.match(where, /background sub-agent/);
   assert.match(where, /run_in_background/);
   assert.match(where, /Then end your turn/);
@@ -27,7 +28,7 @@ test("AC-280-2: WHEN the person says pause in the live thread THEN the loop and 
   const pause = section(read(".agents/skills/ask/SKILL.md"), "Pause and stop");
   assert.match(pause, /cover the loop and every builder under it/);
   assert.match(pause, /the loop's own list/);
-  const where = section(read(".agents/skills/coordinate/SKILL.md"), "Where this runs");
+  const where = section(coordinateText(), "Where this runs");
   assert.match(where, /\*\*Pause or stop\*\*[^\n]*every builder under it[^\n]*show what's still running/);
 });
 

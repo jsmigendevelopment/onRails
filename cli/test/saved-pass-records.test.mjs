@@ -12,6 +12,7 @@ import { spawnSync } from "./child.mjs";
 import { copyGitHubTrust, fake, fakeGh, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { dayFolder, fileName } from "../src/insights-record.mjs";
 import { NOT_READERS, READERS, TEMP_ONLY, namesRecords, unlisted } from "./saved-pass-records-guard.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 // Loaded this way so a script without the list fails these tests by assertion, not by a missing export (red-on-main).
 const { RECORD_TESTS = [] } = await import("../../.agents/skills/coordinate/scripts/saved-pass.mjs");
@@ -251,7 +252,7 @@ test("AC-1728-6: WHEN a new test reads the records in any form the kit uses, the
 });
 
 const SKILL_PATH = ".agents/skills/coordinate/SKILL.md";
-const SKILL = readFileSync(join(REPO, SKILL_PATH), "utf8");
+const SKILL = coordinateText(SKILL_PATH);
 const FIRST = "First run `node .agents/skills/coordinate/scripts/saved-pass.mjs <sha>` from your checkout of main. Exit 0: post its line as the `Checks:` result and run nothing more. Exit 3: run `pr-rules.mjs` and `node --test` on each test file it lists, in the head's tree, and post `Checks: pass @ <sha> (records only since <C>)` only when all pass. Any other exit: run the gate as below.";
 
 test("AC-1728-7: WHEN coordinate step 6.1 is read THEN it runs saved-pass.mjs first, says what exits 0 and 3 run, and any other exit runs the gate", () => {

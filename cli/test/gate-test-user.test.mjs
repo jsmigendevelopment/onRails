@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { reaches, testUser } from "../../.agents/skills/coordinate/scripts/gate-process.mjs";
 import { tmp } from "./helpers.mjs";
 import { LINUX, fail, fixture, pass, run } from "./kit-gate-fixture.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const ROOT = process.getuid?.() === 0;
 const REAL_ROOT = { ...LINUX, skip: LINUX.skip || (!ROOT && "needs root") };
@@ -151,7 +152,7 @@ test("AC-2055-2: WHEN the gate runs as root where no non-root user is available 
   const result = run(f);
   assert.equal(result.stdout, `Tests ran as root (no nobody user)\nGATE PASS ${f.sha}\n`, result.stderr);
   assert.equal(result.status, 0, result.stderr);
-  const skill = readFileSync(fileURLToPath(new URL("../../.agents/skills/coordinate/SKILL.md", import.meta.url)), "utf8");
+  const skill = coordinateText();
   assert.match(skill, /prints `Tests ran as root \(<why>\)` before its verdict: copy any `Tests ran as root` line into the `Checks:` comment/);
 });
 

@@ -189,7 +189,7 @@ export const ALLOWED = [
   ["stacks/tanstack-start-addons/analytics/ADDON.md", "Ask the person to create the site in the Cloudflare dashboard", "the person's own login"],
   // #1138: what "ask before", "wait for them" and "waits for the person" found that is an owner exception.
   ["README.md", "Ask before running overnight.", "the Recommended level's own definition: below Full by name"],
-  [".agents/skills/coordinate/SKILL.md", "waits for the person's own go-ahead at every level", "real data and production: always-stop"],
+  [".agents/skills/coordinate/references/checks.md", "waits for the person's own go-ahead at every level", "real data and production: always-stop"],
   [".agents/skills/pr-review/SKILL.md", "which waits for the person at every level (rule 16)", "real data and production: always-stop"],
   ["guide/cheat-sheet.md", "**Always waits for a person, whatever the dial:**", "the always-stop list itself"],
   ["guide/principles.md", "a short list always waits for a person: production, secrets, real data and money.", "the always-stop list itself"],

@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 import { SCRIPTS, checkout, git } from "./pr-rules-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const read = (path) => readFileSync(join(ROOT, path), "utf8");
@@ -42,13 +43,13 @@ test("AC-1733-5: WHEN build step 12 is read THEN it holds change 2's steps: save
 });
 
 test("AC-1733-6: WHEN coordinate step 6.1.3 is read THEN only a GraphQL session posts a missing record, saved before and after trust.mjs --pr, --json without --expect on both, posted only when the lines match", () => {
-  const six = step(read(".agents/skills/coordinate/SKILL.md"), 0, 6);
+  const six = step(coordinateText(), 0, 6);
   const three = step(six, 6, 3);
   const bullet = three.split("\n").find((l) => l.startsWith("         - **The pull request rules, on every stack:**"));
   assert.ok(bullet, "6.1.3 has the pull request rules bullet");
   assert.ok(bullet.endsWith(` ${CHANGE_3}`), "the bullet ends with change 3 word for word");
   // No other line in the skill tells a session to post a record.
-  const others = read(".agents/skills/coordinate/SKILL.md").split("\n").filter((l) => l.includes("body-record.mjs") && l !== bullet);
+  const others = coordinateText().split("\n").filter((l) => l.includes("body-record.mjs") && l !== bullet);
   assert.deepEqual(others, []);
 });
 
@@ -93,7 +94,7 @@ test("AC-1733-7: WHEN docs/decisions/1733-1.md is read THEN it records the rulin
 test("AC-1733-9: WHEN the skills are synced and the bundle is checked THEN every copy matches", () => {
   const manifest = JSON.stringify(JSON.parse(read("plugin/cli/kit/manifest.json")));
   // Each master holds #1733's change, so the copies compared below carry it too.
-  const changed = { ".agents/skills/ask/scripts/body-record.mjs": "line --json <saved.json> <n> [--expect <file>]", [PR_REFERENCE]: CHANGE_2, ".agents/skills/coordinate/SKILL.md": CHANGE_3 };
+  const changed = { ".agents/skills/ask/scripts/body-record.mjs": "line --json <saved.json> <n> [--expect <file>]", [PR_REFERENCE]: CHANGE_2, ".agents/skills/coordinate/references/checks.md": CHANGE_3 };
   for (const [master, change] of Object.entries(changed)) {
     const bytes = readFileSync(join(ROOT, master));
     assert.ok(bytes.toString("utf8").includes(change), `${master} holds the change`);

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const skill = (name) => read(`.agents/skills/${name}/SKILL.md`);
@@ -69,13 +70,13 @@ test("AC-2558-1: WHEN a coordinator sees a request for a long build in a live th
 });
 
 test("AC-390-1: WHEN coordinate starts in the live thread THEN a job the person names goes down and the turn ends", () => {
-  const where = section(skill("coordinate"), "Where this runs");
+  const where = section(coordinateText(), "Where this runs");
   assert.match(where, /only talks \(rule 17/);
   assert.match(where, /\*\*A job the person names\*\*[^\n]*"merge #12"[^\n]*the loop[^\n]*background sub-agent[^\n]*end your turn/);
 });
 
 test("AC-390-2: WHEN the person speaks while the loop or a sub-agent works THEN the live thread answers right away", () => {
-  const where = section(skill("coordinate"), "Where this runs");
+  const where = section(coordinateText(), "Where this runs");
   assert.match(where, /Answer the person right away, whatever the loop is doing/);
   const handoffs = section(skill("ask"), "Handoffs");
   assert.match(handoffs, /\*\*In the live thread\*\* \(rule 17\)[^\n]*never waits for the receipt[^\n]*answer the person's next message right away/);
