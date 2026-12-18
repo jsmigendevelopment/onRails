@@ -33,6 +33,18 @@ class Reader {
       else return;
     }
   }
+  // A multiline closing delimiter can be preceded by up to two quotes that belong to the value.
+  closeString(end) {
+    this.pos += end.length;
+    let trailing = "";
+    if (end.length === 3) {
+      while (trailing.length < 2 && this.ch === end[0]) {
+        trailing += this.ch;
+        this.pos++;
+      }
+    }
+    return trailing;
+  }
   endOfLine() {
     this.skip();
     if (this.ch === "#") while (this.pos < this.text.length && this.ch !== "\n") this.pos++;
@@ -62,8 +74,7 @@ function basicString(r, multi) {
     else if (!multi) r.fail("bad escape in a string");
     r.pos += m[0].length;
   }
-  r.pos += end.length;
-  return out;
+  return out + r.closeString(end);
 }
 
 function literalString(r, multi) {
@@ -74,8 +85,8 @@ function literalString(r, multi) {
   const close = r.text.indexOf(end, r.pos);
   const value = close < 0 ? null : r.text.slice(r.pos, close);
   if (value === null || (!multi && value.includes("\n"))) r.fail("unterminated string");
-  r.pos = close + end.length;
-  return value;
+  r.pos = close;
+  return value + r.closeString(end);
 }
 
 // Keys that reach an object's prototype (#2306): the walks below would write through them to Object.prototype.

@@ -160,3 +160,309 @@ describe('lint: an adapter reaches its own port, never the same-named port of an
     },
   )
 })
+
+describe('AC-2324-3: loaders start reads and views subscribe to selected data', () => {
+  const view = 'src/modules/notes/ui/views/probe-view.tsx'
+  const hits = async (code: string, file = view) =>
+    (await rulesHit(code, file)).filter((message) => message.startsWith('local/view-reads:'))
+
+  const disabledQuery = 'useQuery({ ...notesQueries.detail(id), enabled: false, select: note => note.title })'
+  const group =
+    'useQueries({ queries: [{ ...notesQueries.detail(id), enabled: false, select: (note: NoteDto) => note.title }] })'
+  const paged = 'useInfiniteQuery({ ...options, select: data => data.pages.map(page => page.title) })'
+  it.each([
+    "useQuery({ ...notesQueries.detail(id), select: note => note.title, refetchOnMount: 'always' })",
+    "const mode = 'always' as const; useInfiniteQuery({ ...opts, select: titles, refetchOnMount: mode })",
+    "useQueries({ queries: [{ ...opts, select: title, refetchOnMount: () => 'always' }] })",
+    "useSuspenseQuery({ ...opts, select: title, refetchOnMount: refresh ? 'always' : false })",
+    "function mode() { return 'always' }; useQuery({ ...opts, select: title, refetchOnMount: mode })",
+  ])('reports a forced read on mount: %s', async (code) => {
+    expect(await hits(code)).toEqual([expect.stringContaining('Start the read in the route loader')])
+  })
+
+  it.each([
+    "useQuery({ ...notesQueries.detail(id), select: note => note.title, refetchOnWindowFocus: 'always' })",
+    "const focus = { refetchOnWindowFocus: () => 'always' }; useQueries({ queries: [{ ...opts, ...focus, select: title }] })",
+  ])('reports a forced read on window focus: %s', async (code) => {
+    expect(await hits(code)).toEqual([expect.stringContaining('Start the read in the route loader')])
+  })
+
+  it.each([
+    'useQuery({ ...notesQueries.detail(id), select: n => n.title, refetchInterval: 1000 })',
+    'useQuery({ ...notesQueries.detail(id), select: n => n.title, refetchInterval: 30 * 1000 })',
+    'useQuery({ ...opts, select: title, refetchInterval: () => 30 * 1000 })',
+    'const seconds = 30; useQuery({ ...opts, select: title, refetchInterval: (seconds + 1) * 1000 })',
+    'const unit = 1000; useQuery({ ...opts, select: title, refetchInterval: unit + unit })',
+    'const ms = 2000; useInfiniteQuery({ ...opts, select: titles, refetchInterval: ms })',
+    'useQueries({ queries: [{ ...opts, select: title, refetchInterval: () => live ? 500 : false }] })',
+    "useQuery({ ...opts, staleTime: 'static', select: title, refetchInterval: 3000 })",
+    'const polling = { refetchInterval: 1000 }; useQuery({ ...notesQueries.detail(id), select: n => n.title, ...polling })',
+    'const poll = { refetchInterval: 500 } as const; const options = { ...poll, select: title }; useQuery(options)',
+    'const poll = { refetchInterval: 500 }; useQuery({ select: title, refetchInterval: false, ...poll })',
+    'const poll = { refetchInterval: () => 500 }; useQueries({ queries: [{ ...opts, ...poll, select: title }] })',
+    "const ms = 'refetchInterval'; const poll = { [ms]: 1000 }; useQuery({ ...opts, select: title, ...poll })",
+  ])('reports polling started by the view: %s', async (code) => {
+    expect(await hits(code)).toEqual([expect.stringContaining('Start the read in the route loader')])
+  })
+
+  it.each([
+    'useQuery({ ...notesQueries.detail(id), select: note => note.title })',
+    'useQuery({ ...opts, select: title, refetchInterval: false })',
+    'useQuery({ ...opts, select: title, refetchInterval: 0 })',
+    'useQuery({ ...opts, select: title, refetchInterval: 0 * 1000 })',
+    'useQuery({ ...opts, select: title, refetchInterval: () => 500 - 500 })',
+    'useQuery({ ...opts, select: title, refetchInterval: 1000 / 0 })',
+    'useQuery({ ...opts, select: title, refetchInterval: () => false })',
+    'useQuery({ ...opts, enabled: false, select: title, refetchInterval: 1000 })',
+    'useQuery({ ...opts, select: title, refetchOnMount: false })',
+    'useQuery({ ...opts, select: title, refetchOnMount: true })',
+    "useQuery({ ...opts, enabled: false, select: title, refetchOnMount: 'always' })",
+    "useQuery({ ...opts, staleTime: 'static', select: title, refetchOnMount: 'always' })",
+    'useQuery({ ...opts, select: title, refetchOnWindowFocus: true })',
+    'useQuery({ ...opts, select: title, refetchOnWindowFocus: false })',
+    "useQuery({ ...opts, enabled: false, select: title, refetchOnWindowFocus: 'always' })",
+    "useQuery({ ...opts, staleTime: 'static', select: title, refetchOnWindowFocus: 'always' })",
+    'const polling = { refetchInterval: 1000 }; useQuery({ ...polling, select: title, refetchInterval: false })',
+    'const off = { refetchInterval: false }; useQuery({ select: title, refetchInterval: 500, ...off })',
+    'const options = { ...opts, select: n => n.title }; useQuery({ ...options })',
+    'const options = { ...opts, select: n => n.title }; useQuery(options)',
+    'const poll = { refetchInterval: 500 }; useQuery({ ...poll, select: title, ...{ enabled: false } })',
+  ])('allows a subscription without a forced read: %s', async (code) => {
+    expect(await hits(code)).toEqual([])
+  })
+
+  it.each([
+    'useQuery({ ...widgetsQueries.list(), select: rows => rows.map(row => row) })',
+    'useQuery({ ...options, select: rows => rows.map(row => ({ ...row })) })',
+    'const copy = row => row; useQuery({ ...options, select: rows => rows.map(copy) })',
+    'useQuery({ ...options, select: rows => Array.from(rows, row => row) })',
+    'useQuery({ ...widgetsQueries.list(), select: rows => rows.slice() })',
+    'useQuery({ ...options, select: rows => rows.slice(0) })',
+    'useQuery({ ...options, select: rows => { const all = rows; return all.slice(0, undefined) } })',
+    'useQuery({ ...options, select: rows => Array.from(rows) })',
+    'useQuery({ ...notesQueries.detail(id), select: note => structuredClone(note) })',
+    'useQuery({ ...options, select: structuredClone })',
+    'useQuery({ ...options, select: note => ({ copy: globalThis.structuredClone(note) }) })',
+    'const copy = structuredClone; useQueries({ queries: [{ ...options, select: n => copy(n) }] })',
+    'useQuery({ ...options, select: note => Object.assign({}, note) })',
+    'useQuery({ ...options, select: note => Object.fromEntries(Object.entries(note)) })',
+    'useQuery({ ...options, select: note => { const entries = Object.entries(note); return Object.fromEntries(entries) } })',
+    'useQuery({ ...options, select: rows => rows.concat() })',
+    'useQuery({ ...options, select: rows => [].concat(rows) })',
+    'useQuery({ ...options, select: rows => rows.toSorted(byTitle) })',
+    'useQuery({ ...options, select: rows => rows.toReversed() })',
+    'useQuery({ ...options, select: rows => [...rows].sort(byTitle) })',
+    'useQuery({ ...options, select: rows => rows.concat().reverse() })',
+  ])('reports a whole-row copy: %s', async (code) => {
+    expect(await hits(code)).toEqual([expect.stringContaining('Subscribe through a module hook')])
+  })
+
+  it.each([
+    'useQuery({ ...widgetsQueries.list(), select: rows => rows.map(row => row.title) })',
+    'useQuery({ ...options, select: rows => rows.map(row => row.title).slice() })',
+    'useQuery({ ...options, select: rows => rows.slice(0, 3) })',
+    'useQuery({ ...options, select: rows => rows.slice(1) })',
+    'useQuery({ ...options, select: rows => Array.from(rows, row => row.title) })',
+    'useQuery({ ...options, select: note => structuredClone({ title: note.title }) })',
+    'useQuery({ ...options, select: note => structuredClone(note.title) })',
+    'useQuery({ ...options, select: note => Object.assign({}, { title: note.title }) })',
+    'useQuery({ ...options, select: note => Object.fromEntries(Object.entries({ title: note.title })) })',
+    'useQuery({ ...options, select: note => fields.structuredClone(note) })',
+    'useQuery({ ...options, select: rows => rows.map(row => row.title).concat() })',
+    'useQuery({ ...options, select: rows => rows.toSorted(byTitle).map(row => row.title) })',
+    'useQuery({ ...options, select: rows => rows.map(row => row.title).toReversed() })',
+  ])('allows field copies and unrelated helpers: %s', async (code) => {
+    expect(await hits(code)).toEqual([])
+  })
+
+  it.each([
+    `function View() { const query = ${disabledQuery}; if (query.fetchStatus === 'idle' && !query.data) void query.refetch(); return null }`,
+    `const View = () => { const { refetch: retry } = ${disabledQuery}; void retry(); return null }`,
+    `const query = ${disabledQuery}; void query.refetch()`,
+    `function View() { const [item] = ${group}; function load() { void item.refetch() } load(); return null }`,
+    `function View() { const query = ${paged}; useMemo(() => query.fetchNextPage(), []); return null }`,
+    'function View() { const list = useNotesList(filter); void list.refetch(); return null }',
+    'function View() { const client = useQueryClient(); void client.invalidateQueries(); return null }',
+  ])('reports a query started during render: %s', async (code) => {
+    expect(await hits(code)).toEqual([expect.stringContaining('Start the read in the route loader')])
+  })
+
+  it.each([
+    `const [{ data, refetch }] = ${group}; useEffect(() => { void refetch() }, [refetch])`,
+    `const results = ${group}; const [{ refetch: retry }] = results; useEffect(() => void retry(), [retry])`,
+    `const [query] = ${group}; useLayoutEffect(() => void query.refetch(), [query])`,
+    `const results = ${group}; useEffect(() => void results[0].refetch(), [results])`,
+    `const { refetch } = ${group}[0]; useEffect(() => void refetch(), [refetch])`,
+    `const [query] = ${group}; const { refetch } = query; useEffect(() => setTimeout(refetch, 50), [])`,
+    "import { useSuspenseQueries as group } from '@tanstack/react-query'; const [item] = group({ queries: [{ ...opts, select: title }] }); useEffect(() => void item.refetch(), [])",
+    "const { refetch } = useNotesList({ sort: 'newest' }); useEffect(() => { void refetch() }, [refetch])",
+    "import { useTasksList as useTasks } from '../../hooks/use-tasks'; const tasks = useTasks(); useEffect(() => void tasks.refetch(), [])",
+    `const query = ${paged}; useEffect(() => void query.fetchNextPage(), [query])`,
+    `const { fetchNextPage: load } = ${paged}; useEffect(() => void load(), [load])`,
+    `const { fetchPreviousPage } = ${paged}; useLayoutEffect(() => void fetchPreviousPage(), [])`,
+    'const list = useNotesList(filter); const load = () => list.fetchNextPage(); useEffect(load, [load])',
+    `const { data, refetch } = ${disabledQuery}; useEffect(() => { void refetch() }, [refetch])`,
+    `const { refetch } = ${disabledQuery}; useEffect(() => { const timer = setTimeout(() => void refetch(), 300); return () => clearTimeout(timer) }, [refetch])`,
+    `const { refetch } = ${disabledQuery}; useEffect(() => window.setTimeout(refetch, 300), [refetch])`,
+    `const query = ${disabledQuery}; const load = () => query.refetch(); useEffect(() => setInterval(load, 500), [load])`,
+    `const query = ${disabledQuery}; useLayoutEffect(() => queueMicrotask(query.refetch), [query])`,
+    `const list = ${paged}; useEffect(() => requestAnimationFrame(() => list.fetchNextPage()), [list])`,
+    `const { refetch } = ${disabledQuery}; useEffect(() => void Promise.resolve().then(() => refetch()), [refetch])`,
+    `const { refetch } = ${disabledQuery}; const load = () => void refetch(); useEffect(load, [refetch])`,
+    `const { refetch } = ${disabledQuery}; const load = () => void refetch(); useEffect(() => load(), [load])`,
+    `const { refetch } = ${disabledQuery}; const load = useCallback(() => void refetch(), [refetch]); useEffect(load, [load])`,
+    `const query = ${disabledQuery}; useLayoutEffect(load, [query]); function load() { void query.refetch() }`,
+    `const { refetch: retry } = ${disabledQuery}; useEffect(() => void retry(), [retry])`,
+    `const query = ${disabledQuery}; React.useEffect(() => { void query.refetch() }, [query])`,
+    `const query = ${disabledQuery}; const { refetch } = query; useEffect(() => void refetch(), [refetch])`,
+    `import { useEffect as effect } from 'react'; const query = ${disabledQuery}; effect(() => void query.refetch(), [])`,
+    'useEffect(() => { void client.invalidateQueries({ queryKey: notesKeys.all }) }, [client])',
+    "useEffect(() => { void client.resetQueries({ queryKey: ['notes'] }) }, [client])",
+    'const reset = () => client.resetQueries(); useLayoutEffect(() => void reset(), [client])',
+    "useLayoutEffect(() => void client.invalidateQueries({ refetchType: 'active' }), [client])",
+    "const filters = { refetchType: 'none' }; useEffect(() => client.invalidateQueries({ ...filters, refetchType: 'all' }), [])",
+    'const refresh = () => client.invalidateQueries(); useEffect(() => setTimeout(refresh, 50), [])',
+  ])('reports a query started in an effect: %s', async (code) => {
+    expect(await hits(code)).toEqual([expect.stringContaining('Start the read in the route loader')])
+  })
+
+  it.each([
+    `function View() { const query = ${disabledQuery}; return <button onClick={() => void query.refetch()}>Retry</button> }`,
+    `const View = () => { const { refetch } = ${disabledQuery}; function retry() { void refetch() } return <button onClick={retry}>Retry</button> }`,
+    `const [{ refetch }] = ${group}; <button onClick={() => void refetch()}>Retry</button>`,
+    `const queries = ${group}; <button onClick={() => void queries[0].refetch()}>Retry</button>`,
+    'const [{ refetch }] = useControls(); useEffect(() => refetch(), [])',
+    'const controls = useControls(); useEffect(() => controls[0].refetch(), [])',
+    'const list = useNotesList(filter); <button onClick={() => void list.refetch()}>Retry</button>',
+    `const { fetchNextPage } = ${paged}; <button onClick={() => void fetchNextPage()}>Load more</button>`,
+    'const list = useNotesList(filter); const load = () => list.fetchNextPage(); <button onClick={load}>Load more</button>',
+    'const pager = getPager(); useEffect(() => pager.fetchNextPage(), [pager])',
+    `const { refetch } = ${disabledQuery}; <button onClick={() => void refetch()}>Retry</button>`,
+    `const query = ${disabledQuery}; <button onClick={() => void query.refetch()}>Retry</button>`,
+    `const { refetch } = ${disabledQuery}; const retry = () => void refetch(); <button onClick={retry}>Retry</button>`,
+    `const { refetch } = ${disabledQuery}; <button onClick={() => setTimeout(refetch, 300)}>Retry</button>`,
+    `const { refetch } = ${disabledQuery}; useEffect(() => listen('click', () => setTimeout(refetch, 300)), [refetch])`,
+    'const refetch = () => {}; useEffect(() => setTimeout(refetch, 300), [])',
+    `const { refetch } = ${disabledQuery}; const retry = () => void refetch(); useEffect(() => listen('click', retry), [retry])`,
+    `const { refetch } = ${disabledQuery}; const retry = useCallback(() => void refetch(), [refetch]); <button onClick={retry}>Retry</button>`,
+    'const refetch = () => {}; useEffect(() => refetch(), [])',
+    "useEffect(() => void client.invalidateQueries({ refetchType: 'none' }), [client])",
+    "const filters = { refetchType: 'none' } as const; useEffect(() => client.invalidateQueries({ ...filters }), [])",
+    'function View() { const client = useQueryClient(); return <button onClick={() => void client.invalidateQueries()}>Retry</button> }',
+    'function View() { const client = useQueryClient(); return <button onClick={() => void client.resetQueries()}>Retry</button> }',
+    "useEffect(() => void client.resetQueries({ type: 'inactive' }), [client])",
+    "const filters = { refetchType: 'active' }; useEffect(() => client.invalidateQueries({ ...filters, refetchType: 'none' }), [])",
+    'const client = useQueryClient(); useMutation({ onSuccess: () => client.invalidateQueries() })',
+  ])('allows user retries and unrelated callbacks: %s', async (code) => {
+    expect(await hits(code)).toEqual([])
+  })
+
+  it.each([
+    "fetch('/notes')",
+    'client.fetchQuery(notesQueries.list())',
+    'useEffect(() => { void client.refetchQueries({ queryKey: notesKeys.all }) }, [client])',
+    'context.queryClient.infiniteQuery(notesQueries.list())',
+    "import { listNotes } from '@/modules/notes/server/notes.functions'",
+    'useQuery(notesQueries.detail(id))',
+    'useInfiniteQuery({ ...options })',
+    'useQuery({ ...options, select: note => note })',
+    'useQuery({ ...notesQueries.detail(id), select: compact ? (note) => ({ title: note.title }) : (note) => note })',
+    'const whole = useCallback(note => note, []); const pick = compact ? whole : title; useQuery({ ...options, select: pick })',
+    'useQuery({ ...options, select: compact ? title : undefined })',
+    'useQueries({ queries: [{ ...options, select: compact ? title : other ? title : note => ({ ...note }) }] })',
+    'useQuery({ ...options, select: custom ?? (note => note) })',
+    'useQuery({ ...options, select: note => note.title ? note : null })',
+    'useQuery({ ...options, select: note => note.title ? note.title : note })',
+    'useQuery({ ...options, select: note => { if (note.title) return note; return null } })',
+    'useQuery({ ...options, select: note => { if (note.title) { return { ...note } } return null } })',
+    'useQuery({ ...options, select: note => { switch (note.id) { case 1: return note } } })',
+    'useQuery({ ...options, select: note => note.title && note })',
+    'useQuery({ ...options, select: note => note.title ?? note })',
+    "useQuery({ ...options, select: note => note as Pick<typeof note, 'title'> })",
+    'useQuery({ ...options, select: note => [note] })',
+    'useQuery({ ...options, select: note => ({ rows: [note!] }) })',
+    'useQuery({ ...options, select: note => [{ ...note }] as const })',
+    'useQuery({ ...options, select: note => { const copy = note; return [copy] } })',
+    'useQuery({ ...options, select: note => note satisfies NoteDto })',
+    'useQuery({ ...options, select: note => ({ ...note }) })',
+    'const whole = (note: NoteDto) => note; useQuery({ ...options, select: whole })',
+    'const selectNote = useCallback((note: NoteDto) => note, []); useQuery({ ...options, select: selectNote })',
+    'const whole = (note: NoteDto) => note; useQuery({ ...options, select: React.useCallback(whole, []) })',
+    "import { useCallback as memo } from 'react'; useQuery({ ...options, select: memo(note => note, []) })",
+    'function whole(note: NoteDto) { return note }; useQuery({ ...options, select: whole })',
+    'useQuery({ ...options, select: note => ({ note, label: note.title }) })',
+    'useQuery({ ...options, select: note => ({ original: note, label: note.title }) })',
+    'useQuery({ ...options, select: note => { const result = { note }; return result } })',
+    'useQuery({ ...options, select: ({ ...note }) => note })',
+    'useQuery({ ...options, select: (note = fallback) => note })',
+    'useQuery({ ...options, select: ({ id, ...rest }) => ({ id, ...rest }) })',
+    'useQuery({ ...options, select: ({ id: key, title = "", ...fields } = fallback) => ({ ...fields, key, title }) })',
+    'useQuery({ ...options, select: rows => rows.map(({ id, ...rest }) => ({ ...rest, id })) })',
+    'useQuery({ ...options, select: ([first, ...others]) => [first, ...others] })',
+    'useQuery({ ...options, select: ([...rows]) => rows })',
+    'useQuery({ ...options, select: ({ id, ...rest }) => { const more = rest; return { id, ...more } } })',
+    'useQuery({ ...options, select(note) { return { ...note, label: note.title } } })',
+    'useQuery({ ...options, select: undefined })',
+    'useQuery({ ...options, select: note => { return note } })',
+    'useQuery({ ...options, select(note) { return note } })',
+    'usePrefetchQuery(notesQueries.detail(id))',
+    'usePrefetchInfiniteQuery(notesQueries.list())',
+    "import { usePrefetchQuery as preload } from '@tanstack/react-query'; preload(options)",
+    'useQueries({ queries: [notesQueries.detail(id)] })',
+    'useSuspenseQueries({ queries: [{ ...options, select: title }, { ...options }] })',
+    'useQueries({ queries: [{ ...options, queryFn, select: title }] })',
+    'useSuspenseQuery({ queryKey, queryFn, select: selectTitle })',
+    "import { useQuery as read } from '@tanstack/react-query'; read(options)",
+  ])('reports %s', async (code) => {
+    expect(await hits(code)).not.toHaveLength(0)
+  })
+
+  it.each([
+    '(note = fallback) => note.title',
+    '({ title } = fallback) => title',
+    '({ id, ...rest }) => rest',
+    '({ id, ...rest }) => ({ id, title: rest.title })',
+    '({ id, title, ...rest }) => ({ id, ...rest })',
+    '({ id, ...rest }) => compact ? id : rest',
+    '([first, ...others]) => others',
+    '([, ...tail]) => tail',
+  ])('allows a partial selection with defaults or rest: %s', async (selector) => {
+    expect(await hits(`useQuery({ ...options, select: ${selector} })`)).toEqual([])
+  })
+
+  it('allows a loader to start a query and a view to select the title or use a module hook', async () => {
+    expect(await hits('context.queryClient.query(options)', 'src/routes/probe.tsx')).toEqual([])
+    expect(await hits('useQuery({ ...options, select: note => note.title })')).toEqual([])
+    expect(await hits('useQuery({ ...options, select: compact ? n => n.id : n => n.title })')).toEqual([])
+    expect(
+      await hits('const title = n => n.title; useQuery({ ...options, select: custom ?? title })'),
+    ).toEqual([])
+    expect(await hits('useQuery({ ...options, select: note => note.title ? note.title : null })')).toEqual([])
+    expect(await hits('useQuery({ ...options, select: note => note && note.title })')).toEqual([])
+    expect(
+      await hits(
+        'useQuery({ ...options, select: note => { if (note.title) return note.title; return null } })',
+      ),
+    ).toEqual([])
+    expect(
+      await hits(
+        'useQuery({ ...options, select: note => { function inner() { return note } return note.title } })',
+      ),
+    ).toEqual([])
+    expect(await hits('useQuery({ ...options, select: note => [note.title] as const })')).toEqual([])
+    expect(await hits('useQuery({ ...options, select: note => (note as NoteDto).title })')).toEqual([])
+    expect(
+      await hits('const title = (note: NoteDto) => note.title; useQuery({ ...options, select: title })'),
+    ).toEqual([])
+    expect(
+      await hits(
+        'const title = useCallback((note: NoteDto) => note.title, []); useQuery({ ...options, select: title })',
+      ),
+    ).toEqual([])
+    expect(await hits('useQuery({ ...options, select: ({ title }) => title })')).toEqual([])
+    expect(await hits('useQuery({ ...options, select: note => ({ title: note.title }) })')).toEqual([])
+    expect(await hits('useQuery({ ...options, select: note => { return note.title } })')).toEqual([])
+    expect(await hits('useQueries({ queries: [{ ...options, select: n => n.title }] })')).toEqual([])
+    expect(await hits('useNotesList(filter)')).toEqual([])
+  })
+})

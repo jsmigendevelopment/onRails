@@ -24,6 +24,7 @@ import {
   report,
   snake,
   tableTokens,
+  template,
   templateTree,
   tidy,
   writeAll,
@@ -49,7 +50,10 @@ const files = templateTree('module').map(([path, text]): [string, string] => [
   render(render(text, { ...tableTokens(true), ...dbTokens }), tokens),
 ])
 const withRoute = !args.includes('--no-route')
-if (withRoute) files.push(...pageFiles(mod, mod).filter(([path]) => !files.some(([taken]) => taken === path)))
+if (withRoute) {
+  files.push(...pageFiles(mod, mod, files).filter(([path]) => !files.some(([taken]) => taken === path)))
+  files.push([`e2e/${mod}-pending.spec.ts`, render(template('parts/pending.spec.ts.tpl'), tokens)])
+}
 
 const { beginMigration, checkInterrupted, finish } = beginModule(
   [...files.map(([path]) => path), COMPOSITION],

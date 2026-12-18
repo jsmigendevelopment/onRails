@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "kind": "fix-round",
+  "at": "2026-12-16T07:07:33.209Z",
+  "issue": 2325,
+  "pr": 2329,
+  "sha": null,
+  "job": null,
+  "tool": "codex",
+  "model": "unknown",
+  "effort": "unknown",
+  "round": 1,
+  "fixed": 1,
+  "model_from": "profile-forbids-model-names"
+}

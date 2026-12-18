@@ -1,0 +1,2 @@
+{"v":1,"issue":2108,"command":"node --require ./cli/test/safe-path-preload.mjs --test cli/test/red-on-main-edges.test.mjs","exit_code":0,"seconds":9.087,"sha":"c2ff8f77d7dc4f5fcfc8c047a3b4a9cba0970c10","artifacts":{},"at":"2026-12-15T12:48:19.006Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":2108,"command":"node --test --test-reporter=tap evals/test/auto-grill-door.test.mjs","exit_code":0,"seconds":14.795,"sha":"c2ff8f77d7dc4f5fcfc8c047a3b4a9cba0970c10","artifacts":{},"at":"2026-12-15T12:48:24.968Z","tool":"evidence.mjs 1"}

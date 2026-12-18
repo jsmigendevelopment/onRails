@@ -17,8 +17,7 @@ vi.mock('@/modules/__mod__/server/__mod__.functions', () => ({
 
 const item = (title: string): __Single__Dto => ({ id: `id-${title}`, title, createdAt: 1, updatedAt: 1 })
 
-function render(items: __Single__Dto[]) {
-  const client = new QueryClient()
+function render(items: __Single__Dto[], client = new QueryClient()) {
   client.setQueryData(__plural__Queries.list().queryKey, items)
   return renderToString(
     <QueryClientProvider client={client}>
@@ -46,4 +45,17 @@ describe('__words__ section', () => {
     expect(html.match(/data-slot="skeleton"/g)).toHaveLength(6)
     expect(html).toContain(copy.loading)
   })
+})
+
+it('AC-2324-2: overlapping deletes disable only their own rows', async () => {
+  const client = new QueryClient()
+  const start = (title: string) => client.getMutationCache().build(client, {
+    mutationKey: __plural__Queries.all,
+    mutationFn: async (input: { id: string }) => input.id,
+  }).execute({ id: item(title).id })
+  const pending = [start('First'), start('Third')]
+  const html = render([item('First'), item('Second'), item('Third')], client)
+  const rows = html.match(/<li .*?<\/li>/g) ?? []
+  expect(rows.map((row) => row.includes('disabled=""'))).toEqual([true, false, true])
+  await Promise.all(pending)
 })

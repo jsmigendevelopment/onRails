@@ -81,12 +81,14 @@ test("#1522: an /idea issue from the template with a decision still open fails t
 // so a later message fails closed. Step 3 repairs only the two missing-field failures, then checks again before it claims.
 const DECISION = ["Open decision", "Decision without a source", "Unknown decision source", "Decision source not found"];
 const FIELD = ["Missing acceptance checks", "Missing out-of-scope line"];
+const DUPLICATE = "Repeated check ID";
 const skipLine = () => bullet(step(read(".agents/skills/coordinate/SKILL.md"), "Pick work."), `${CHECK}\` (#1522)`);
 
 test("AC-1611-1: WHEN steps 2 and 3 are read THEN a missing-field body and an open-decision body each get one instruction", () => {
   const skip = skipLine();
   assert.match(skip, /on a decision: an `Open decision`/);
   for (const head of DECISION) assert.ok(skip.includes(`\`${head}\``), `step 2 names ${head}`);
+  assert.match(skip, /or on a `Repeated check ID` line/);
   // A missing field keeps the pick and goes to step 3, never back to issues.
   assert.match(skip, /A body whose only failures are `Missing acceptance checks` or `Missing out-of-scope line` stays picked: step 3 writes the field \(#1611\)/);
   assert.doesNotMatch(skip, /or a missing field/);
@@ -98,20 +100,22 @@ test("AC-1611-1: WHEN steps 2 and 3 are read THEN a missing-field body and an op
   assert.match(repair, /run the check again after saving the edits/);
 });
 
-test("AC-1611-1: WHEN the readiness check can fail THEN each message it prints is one step 2 names, as a decision or a missing field", () => {
+test("AC-1611-1: WHEN the readiness check can fail THEN step 2 names each error and where it goes", () => {
   const script = read(`.agents/skills/issues/scripts/${CHECK}`);
   const heads = [...script.matchAll(/(?:return |push\()[`"]([A-Z][^:.`"]*)[:.]/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(heads)].sort(), [...DECISION, ...FIELD].sort());
-  // The running script prints exactly those six: one body that hits each of them.
+  const expected = [...DECISION, ...FIELD, DUPLICATE].sort();
+  assert.deepEqual([...new Set(heads)].sort(), expected);
+  // Two incomplete checks trigger the duplicate ID error without supplying a valid WHEN/THEN.
   const dir = tmp("onrails-ready-1611-");
   mkdirSync(join(dir, "docs"), { recursive: true });
   const body = ["## Goal", "", "Save a list.", "", "## Decisions", "", "- Where lists are stored · open", "- Lists use D1",
-    "- Lists sync · source: elsewhere/x.md", "- Lists expire · source: docs/missing.md", ""].join("\n");
+    "- Lists sync · source: elsewhere/x.md", "- Lists expire · source: docs/missing.md", "",
+    "## Acceptance checks", "", "- [ ] `auto` AC-9-1: Save the list.", "- [ ] `auto` AC-9-1: Reload the list.", ""].join("\n");
   const r = spawnSync(process.execPath, [join(root, `.agents/skills/issues/scripts/${CHECK}`)],
     { cwd: dir, input: body, encoding: "utf8", env: safeEnv() });
   assert.equal(r.status, 1, r.stdout + r.stderr);
   const printed = r.stderr.trim().split("\n").map((line) => line.split(/[:.]/)[0]);
-  assert.deepEqual(printed.sort(), [...DECISION, ...FIELD].sort());
+  assert.deepEqual(printed.sort(), expected);
 });
 
 test("AC-1611-2: WHEN the check runs on a local issue file THEN step 2, which runs it first, says its ## Comments section is left out", () => {

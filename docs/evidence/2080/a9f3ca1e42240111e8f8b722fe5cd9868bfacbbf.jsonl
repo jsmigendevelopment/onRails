@@ -1,0 +1,3 @@
+{"v":1,"issue":2080,"command":"node scripts/sync-skills.mjs --check","exit_code":0,"seconds":0.115,"sha":"a9f3ca1e42240111e8f8b722fe5cd9868bfacbbf","artifacts":{},"at":"2026-12-15T13:42:47.302Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":2080,"command":"node cli/scripts/bundle.mjs --check","exit_code":0,"seconds":0.141,"sha":"a9f3ca1e42240111e8f8b722fe5cd9868bfacbbf","artifacts":{},"at":"2026-12-15T13:42:47.605Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":2080,"command":"node --test cli/test/issue-readiness-proof.test.mjs cli/test/issue-readiness.test.mjs cli/test/issue-readiness-decisions.test.mjs","exit_code":0,"seconds":5.713,"sha":"a9f3ca1e42240111e8f8b722fe5cd9868bfacbbf","artifacts":{},"at":"2026-12-15T13:42:53.496Z","tool":"evidence.mjs 1"}

@@ -5,8 +5,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 
-import { MANIFESTS, skipsDirectory, skipsFile } from './scan-paths.mjs'
 import { type Finding, langOf, scanText } from './scan.ts'
+import { MANIFESTS, skipsDirectory, skipsFile } from './scan-paths.mjs'
 
 const TOO_BIG = 10 * 1024 * 1024
 const NUL_SCAN_BYTES = 8000

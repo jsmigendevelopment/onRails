@@ -560,6 +560,7 @@ The kit is copied from the repo into `cli/kit/` (not committed) by `npm run bund
 
 ```bash
 cd cli
+npm ci --ignore-scripts
 npm run bundle && npm test
 npm pack --dry-run      # see what would ship
 ```

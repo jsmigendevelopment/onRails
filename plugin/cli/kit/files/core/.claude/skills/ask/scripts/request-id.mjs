@@ -53,6 +53,7 @@ export function match(record, receipt) {
   return receipt.at > record.due ? "late" : null;
 }
 
+/** @param {string[]} args */
 function main([command, ref]) {
   const out = KINDS.includes(command) ? mint(command) : command === "bump" ? bump(ref) : undefined;
   if (!out) {

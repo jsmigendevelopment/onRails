@@ -8,7 +8,7 @@ export function __Single__Item({
   pending,
   onDelete,
 }: {
-  item: __Single__Dto
+  item: Pick<__Single__Dto, 'id' | 'title'>
   pending: boolean
   onDelete: () => void
 }) {
