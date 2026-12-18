@@ -74,7 +74,7 @@ Work topic by topic. **Each topic has a soft budget of about 10 questions:** few
 
 ## When you hit an unknown
 
-If neither of you knows the best answer, and the decision is crucial and expensive to undo, log it as an open question and use `research`. Smaller unknowns get three options with trade-offs and a recommendation.
+First look it up: `node .agents/skills/research/scripts/research-lookup.mjs "<question>" --role grill`. A hit (exit 0) answers it: cite the dossier and move on. If neither of you knows the best answer, and the decision is crucial and expensive to undo, log it as an open question and use `research`. Smaller unknowns get three options with trade-offs and a recommendation.
 
 ## Done when
 
