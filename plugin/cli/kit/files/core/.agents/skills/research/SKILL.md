@@ -41,12 +41,7 @@ Everything else gets three options with trade-offs and a recommendation, decided
 6. **Add its row to the index:** the question, the decision it fed, the date, the status, the re-check date and the author's model and effort. Rerun `research-path.mjs` before updating the returned folder's index. Use the manifest for a library row.
 7. **Check it:** `node .agents/skills/research/scripts/check-research.mjs docs/research/`. Done when it passes.
 8. **Commit with the trailers** `Research-Model: <exact ID>` and `Research-Effort: <effort or unknown>`, in the commit and the pull request.
-9. **Capture it to the library.** Every run of this skill, every research on the strongest tier, and every "deep research", "research properly" or "dig into" is captured. A quick lookup (a version, a doc link) isn't. Follow `references/library.md`:
-   - `[research] library` set in the personal profile (`~/.onrails/profile.toml`, never `docs/profile.toml`): check that the repo is private and refuse a public one, read its `research-library.json`, write the entry where it says, run its checks, and open a pull request. Don't ask.
-   - No library and `offered = false`: offer once to make a private one. Record the answer, so you never offer again. On Full, don't offer: the next bullet skips this step.
-   - **On Full automation, skip this step:** no offer, no capture, `offered` left unset. Step 10's FYI says the dossier wasn't saved to a library.
-
-   Done when the library's checks pass and the pull request is open, or the refusal or the "no" is recorded.
+9. **Capture a new dossier to the library** in `repo` mode below Full: follow `references/capture.md`. Skip it for a quick lookup (a version, a doc link) and a reused dossier. In `private` mode the dossier is already in the library (step 2). **On Full automation, skip this step:** no offer, no capture, `offered` left unset. Step 10's FYI says the dossier wasn't saved to a library.
 10. **Bring back the recommendation.** The person decides below Full. In `repo` mode record the decision in `docs/decisions.md` with a link to the dossier.
 11. **Refresh the app's digest** once the decision is made: add or update one line in `docs/research-digest.md` per decision or constraint the research set, as `- <date> · <decision or constraint> · <dossier or library link>`. Drop lines a newer one replaces. It stays at most 3 KB: `node .agents/skills/build/scripts/context.mjs` names a digest over it (#2382). Build and review read it.
    - **End with the line for the issue's `## Decisions` section.** In `repo` mode, with the folder from `research-path.mjs`: `- <the decision> · source: dossier:docs/research/<topic>.md`. In `private` mode the issue cites the project's own record instead: `- <the decision> · source: docs/decisions/<issue>-<n>.md`.
@@ -92,5 +87,6 @@ Load a file only when its row fits.
 | `references/provenance.md` | Writing `provenance.json`, starting a helper or fact-checker, or backfilling an old dossier. |
 | `references/measurements.md` | The dossier rests on numbers you measure yourself. |
 | `references/provenance.schema.json` | You need the exact shape of `provenance.json`. |
-| `references/library.md` | Writing directly to the private library, capturing a finished dossier, or offering to make a library. |
+| `references/capture.md` | Step 9: a new dossier in `repo` mode below Full. |
+| `references/library.md` | Writing directly to the private library, or `capture.md` sends you there. |
 | `references/library.schema.json` | You need the exact shape of `research-library.json`. |

@@ -18,13 +18,13 @@ const USAGE = "usage: classification-coverage.mjs [--json] <inventory.json> <cla
 const KINDS = ["skill", "section", "rule"];
 const DECISIONS = ["keep", "enforce", "cut"];
 
-class InputError extends Error {}
+export class InputError extends Error {}
 
 const id = (kind, name) => `${kind}:${name}`;
 const nonEmpty = (v) => typeof v === "string" && v.trim() !== "";
 
 /** Kind and name of an item or row; throws InputError when either can't identify it. */
-function identity(entry, where) {
+export function identity(entry, where) {
   if (!entry || typeof entry !== "object") throw new InputError(`${where}: expected an object`);
   if (!KINDS.includes(entry.kind)) throw new InputError(`${where}.kind: expected ${KINDS.join(", ")}`);
   if (!nonEmpty(entry.name)) throw new InputError(`${where}.name: expected a nonempty string`);

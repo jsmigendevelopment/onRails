@@ -51,17 +51,21 @@ function skillLine(file, fallbackName) {
   const text = readFileSync(file, "utf8");
   const name = /^name:[ \t]*(.+)$/m.exec(text)?.[1].trim() ?? fallbackName;
   const desc = description(text) ?? /^description:[ \t]*(.*)$/m.exec(text)?.[1].trim() ?? "";
-  return `- ${name}: ${desc}\n`;
+  return { name, line: `- ${name}: ${desc}\n` };
 }
 
-/** Every skill under `dir`: the count and the bytes of their name-and-description lines. */
+/** Every skill under `dir`: the count, the bytes of their name-and-description lines, and each skill's line bytes (#2618). */
 export function skillListing(dir) {
-  if (!existsSync(dir)) return { count: 0, bytes: 0 };
-  const files = readdirSync(dir, { withFileTypes: true })
+  if (!existsSync(dir)) return { count: 0, bytes: 0, skills: [] };
+  const skills = readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && existsSync(join(dir, entry.name, "SKILL.md")))
     .map((entry) => entry.name)
-    .sort();
-  return { count: files.length, bytes: files.reduce((sum, name) => sum + bytesOf(skillLine(join(dir, name, "SKILL.md"), name)), 0) };
+    .sort()
+    .map((folder) => {
+      const { name, line } = skillLine(join(dir, folder, "SKILL.md"), folder);
+      return { skill: name, bytes: bytesOf(line) };
+    });
+  return { count: skills.length, bytes: skills.reduce((sum, s) => sum + s.bytes, 0), skills };
 }
 
 /** The stable part of the SessionStart hook's output, or "" when the target's hook config doesn't run it. */
