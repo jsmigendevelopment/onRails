@@ -1,6 +1,6 @@
 # Design
 
-Look and feel from `grill`; screens from `wireframes` (stage 1 layout, stage 2 tokens and detail), approved by the person; schema and API from `pyramid`. Builders follow it, and don't invent their own.
+Look and feel from the grill (`idea`'s `references/grill.md`); screens from `wireframes` (stage 1 layout, stage 2 tokens and detail), approved by the person; schema and API from `pyramid`. Builders follow it, and don't invent their own.
 
 ## Look and feel
 

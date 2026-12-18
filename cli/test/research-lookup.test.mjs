@@ -136,11 +136,12 @@ test("AC-2068-4: the library's check fails when the catalogue falls behind its R
   assert.match(catalogueProblems(lib)[0], /^index\.json is out of date/);
 });
 
-const SKILLS = ["build", "grill", "stack", "issues", "diagnose", "coordinate"];
+// The grill lives in idea's references since #2548.
+const SKILLS = ["build/SKILL.md", "idea/references/grill.md", "stack/SKILL.md", "issues/SKILL.md", "diagnose/SKILL.md", "coordinate/SKILL.md"];
 
 test("AC-2068-2: each skill that meets unknowns names the lookup before any guess or new research", () => {
   for (const name of SKILLS) {
-    const text = readFileSync(new URL(`../../.agents/skills/${name}/SKILL.md`, import.meta.url), "utf8");
+    const text = readFileSync(new URL(`../../.agents/skills/${name}`, import.meta.url), "utf8");
     assert.match(text, /research\/scripts\/research-lookup\.mjs/, `${name} must name research-lookup.mjs`);
   }
   const rules = readFileSync(new URL("../../AGENTS.md", import.meta.url), "utf8");

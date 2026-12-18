@@ -42,7 +42,7 @@ You rarely need these. The four commands call them for you.
 
 | Claude Code | Codex | Use it when |
 |---|---|---|
-| `/grill` | `$grill` | You want to be interviewed before a big feature, without a full kickoff |
+| "grill me" | "grill me" | You want to be interviewed before a big feature, without a full kickoff. `idea` loads its grill guide for it. |
 | `/research` | `$research` | A decision is crucial, unclear and costly to undo. It asks first: it uses your strongest model. |
 | `/wireframes` | `$wireframes` | You want to see, or change, the screens before they're built. Layout first, then the detailed design, which asks first: it uses your strongest model. |
 | `/pyramid` | `$pyramid` | You want to plan the slices and passes, or re-plan at a pass gate. It asks first too. |

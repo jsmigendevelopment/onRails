@@ -44,7 +44,7 @@ When Full is picked, say exactly: *"Type your idea once. Agents decide everythin
 
 On Full, `/idea "<pitch>"` runs the whole kickoff with no person step:
 
-- **Auto grill** answers the seed questions from the pitch, and guesses and records the rest (`grill`'s `references/auto.md`).
+- **Auto grill** answers the seed questions from the pitch, and guesses and records the rest (`../idea/references/grill-auto.md`).
 - **The review** is written in full, every pick marked "AI pick, not reviewed". An ℹ️ FYI sends its link. Nothing waits on it.
 - **The wireframes:** both stages run. The approval gate is skipped, and the row says "AI pick, not reviewed".
 - **Naming, the stack** (the recommended picks), **the pyramid, the issues and the loop** follow, with no question.

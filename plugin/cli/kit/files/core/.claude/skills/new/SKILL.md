@@ -50,11 +50,11 @@ The person says what they want in their own words. **You** sort it into a fix, a
 5. **Hand off. Build no new machinery.** Each kind goes to the skills that already do the job:
    - **A fix:** open `issues` and write **one** issue now: what they saw, what the record says, the AC it breaks, and a try line. Tag it with the current pass. Never file a change as a fix.
    - **A change:**
-     1. a short `grill`: only the topic it touches, three questions at most;
+     1. a short grill (`../idea/references/grill.md`): only the topic it touches, three questions at most;
      2. write a new decision file, `docs/decisions/<issue>-<n>.md`, whose **Decision** line says `Replaces decision <id>` and names the old one. Its originator is **person**, with their words as the source. Leave the old decision as it is;
      3. `issues` writes the issue, and cites both decisions.
    - **A feature:**
-     1. a mini `grill`: what it does, who it's for, and the decisions people forget, for this feature only;
+     1. a mini grill (`../idea/references/grill.md`): what it does, who it's for, and the decisions people forget, for this feature only;
      2. `wireframes` if it adds or changes screens;
      3. `pyramid` cuts it into thin steps a person can try;
      4. `issues` writes one issue per step.
