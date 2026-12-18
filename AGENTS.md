@@ -61,6 +61,7 @@ Rules for every agent in this repo: planner, builder, reviewer or coordinator.
     - **Quick reads are fine** when the answer needs them: a file, an issue, `gh api`, a status. A long read goes to a sub-agent; say when it will report back.
     - **Never block the person.** When they speak while a sub-agent works, answer right away, and pass their words down when they touch that work (`coordinate`, "Where this runs").
 18. **One brief, one job.** Split every agent job into small, single-purpose tasks before it runs. Give each task one question or one deliverable. See `routing`.
+19. **Reload at every boundary.** At start, resume, `/clear`, after a compaction and when your job changes, run `node .agents/skills/ask/scripts/reload.mjs --role <your role>` before any status claim or write. No `end of rules` line with its hash in view? Inspect, don't write. A summary's rule or decision the reload doesn't show is superseded.
 
 ## Code
 

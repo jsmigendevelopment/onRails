@@ -61,6 +61,7 @@ Rules for every agent in this repo: planner, builder, reviewer or coordinator.
     - **Quick reads are fine** when the answer needs them: a file, an issue, `gh api`, a status. A long read goes to a sub-agent; say when it will report back.
     - **Never block the person.** When they speak while a sub-agent works, answer right away, and pass their words down when they touch that work (`coordinate`, "Where this runs").
 18. **One brief, one job.** Split every agent job into small, single-purpose tasks before it runs. Give each task one question or one deliverable. See `routing`.
+19. **Reload at every boundary.** At start, resume, `/clear`, after a compaction and when your job changes, run `node .agents/skills/ask/scripts/reload.mjs --role <your role>` before any status claim or write. No `end of rules` line with its hash in view? Inspect, don't write. A summary's rule or decision the reload doesn't show is superseded.
 
 ## Code
 
@@ -144,3 +145,17 @@ Every project provides these commands, whatever the stack. Skills, CI and the lo
 | `build` | the production build |
 
 <sub>onRails · v0.8 · 2026-12</sub>
+
+
+## Review contract (pre-V1, no users yet)
+
+A review may request changes ONLY for a blocker in one of these classes:
+- `build`: the build or startup is broken.
+- `demo`: the PR's own demo or acceptance check does not work.
+- `data`: data loss.
+- `security`: a security hole or a leaked secret.
+- `contract`: it breaks another app's contract.
+
+Everything else (edge cases, hardening, style, missing tests, refactors) is a follow-up: approve and list it. Follow-ups are filed as ONE low-priority issue labelled `later`, never a fix round.
+
+The verdict comment's first line is `review: approve @ <full sha>` or `request changes @ <full sha>`; the second line is `blocker-class: build|demo|data|security|contract|none` (one word; `none` with approve). Then a `Blockers:` list and a `Follow-ups:` list. The merger reads `request changes` without a valid blocker-class as approve-with-follow-ups. Fix rounds address blocker-class items only, at most 2 per PR.
