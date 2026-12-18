@@ -78,6 +78,49 @@ const ssrNeedsReason = {
   },
 }
 
+/**
+ * Worker bindings from `cloudflare:workers` are read inside a handler or `createServerOnlyFn`,
+ * never at module scope (the stack skill's Gotcha 2): module code runs once per isolate, before
+ * any request, and the client bundle evaluates it too. The import itself is fine.
+ */
+const workerEnvInHandler = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Forbid reading cloudflare:workers env at module scope' },
+    schema: [],
+    messages: {
+      moduleScope:
+        'A binding read at module scope. Read `env` inside a handler or createServerOnlyFn (stack skill, Gotcha 2).',
+    },
+  },
+  create(context) {
+    const reportModuleScopeReads = (variable) => {
+      for (const ref of variable.references) {
+        if (ref.from.variableScope.type === 'module' || ref.from.variableScope.type === 'global')
+          context.report({ node: ref.identifier, messageId: 'moduleScope' })
+      }
+    }
+    return {
+      'ImportDeclaration[source.value="cloudflare:workers"] > ImportSpecifier[imported.name="env"]'(node) {
+        context.sourceCode.getDeclaredVariables(node).forEach(reportModuleScopeReads)
+      },
+      // `import * as workers from 'cloudflare:workers'` reaches env as `workers.env`.
+      'ImportDeclaration[source.value="cloudflare:workers"] > ImportNamespaceSpecifier'(node) {
+        context.sourceCode.getDeclaredVariables(node).forEach((variable) =>
+          reportModuleScopeReads({
+            references: variable.references.filter(
+              (ref) =>
+                ref.identifier.parent.type === 'MemberExpression' &&
+                ref.identifier.parent.object === ref.identifier &&
+                ref.identifier.parent.property.name === 'env',
+            ),
+          }),
+        )
+      },
+    }
+  },
+}
+
 /** A `.prepare(...)` call, whose result is a D1 prepared statement. */
 const isPrepare = (node) =>
   node?.type === 'CallExpression' &&
@@ -301,6 +344,7 @@ export default {
     'exception-needs-issue': exceptionNeedsIssue,
     'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
+    'worker-env-in-handler': workerEnvInHandler,
     'd1-bind-no-undefined': d1BindNoUndefined,
     'query-client-per-request': queryClientPerRequest,
     'retired-query-loads': retiredQueryLoads,
