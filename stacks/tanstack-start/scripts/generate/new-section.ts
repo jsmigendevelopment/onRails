@@ -44,5 +44,5 @@ const written = writeAll([
   [join(dir, 'ui/sections', `${file}.tsx`), render(template('parts/section.tsx.tpl'), tokens)],
   [join(dir, 'ui/sections', `${file}.test.tsx`), render(template('parts/section.test.tsx.tpl'), tokens)],
 ])
-tidy(written)
+await tidy(written)
 report(written, [`Place <${pascal(name)}Section /> in one of the module's views.`])

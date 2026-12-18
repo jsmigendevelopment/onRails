@@ -67,7 +67,10 @@ it('AC-2325-1: a fresh module gets Worker types before typed lint and migration 
     'cf-typegen',
     expect.stringMatching(/^exec eslint --fix /),
     expect.stringMatching(/^exec prettier --write /),
-    'exec drizzle-kit generate --name dry_widgets',
+    // #2330: migrations generate into an isolated folder, published only after drizzle-kit succeeds.
+    expect.stringMatching(
+      /^exec drizzle-kit generate --name dry_widgets --config \.onrails-migration-[A-Za-z0-9]{6}\/drizzle\.config\.ts$/,
+    ),
   ])
   expect(calls[1]).toContain('src/server/composition.ts')
   expect(calls[1]).toContain(`src/modules/${MOD}/server/${MOD}.repository.test.ts`)

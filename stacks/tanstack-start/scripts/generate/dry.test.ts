@@ -40,7 +40,13 @@ describe.each(GENERATORS)('$name --dry', ({ script, args, withModule }) => {
     const run = generate(real, script, args)
     expect(run.status).toBe(0)
     const { created, edited } = realChanges(before, snapshot(real))
-    expect(section(planned.stdout, 'Would create').filter((p) => !p.endsWith('/'))).toEqual(created)
+    const expected = section(planned.stdout, 'Would create').filter((p) => !p.endsWith('/'))
+    // The dry plan names Drizzle's command. The fake tool assigns the migration number.
+    for (const command of section(planned.stdout, 'Would run')) {
+      const migration = /^drizzle-kit generate --name (\w+) /.exec(command)
+      if (migration) expected.push(`migrations/0002_${migration[1]}.sql`)
+    }
+    expect(expected.sort()).toEqual(created)
     expect(section(planned.stdout, 'Would edit')).toEqual(edited)
     // Without --dry the tools run, as before.
     expect(run.pnpmCalls).toMatch(/prettier/)

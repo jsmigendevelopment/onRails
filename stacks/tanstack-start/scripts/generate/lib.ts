@@ -1,6 +1,6 @@
 // Shared parts of the generators (`pnpm new:*`): names, templates, safe writes and the follow-up
 // steps (format, lint fixes, route tree, migration). Templates live in templates/ as .tpl files.
-import { execFileSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 
@@ -196,11 +196,19 @@ export function edit(path: string, change: (text: string) => string) {
   writeFileSync(path, after)
 }
 
-const pnpm = (args: string[]) =>
-  execFileSync('pnpm', args, { stdio: 'inherit', shell: process.platform === 'win32' })
+function pnpm(args: string[]) {
+  return new Promise<void>((resolve, reject) => {
+    const child = spawn('pnpm', args, { stdio: 'inherit', shell: process.platform === 'win32' })
+    child.once('error', reject)
+    child.once('close', (code, signal) => {
+      if (code === 0) resolve()
+      else reject(new Error(`pnpm ${args.join(' ')} failed (${signal ?? code}).`))
+    })
+  })
+}
 
 /** Formats the new files and applies lint's own fixes (import order), so `pnpm check` passes. */
-export function tidy(paths: string[]) {
+export async function tidy(paths: string[]) {
   const code = paths.filter((p) => /\.(ts|tsx)$/.test(p))
   // Fresh installs lack the git-ignored Worker bindings that typed ESLint needs.
   const needsTypes = code.length > 0 && !existsSync('worker-configuration.d.ts')
@@ -209,18 +217,25 @@ export function tidy(paths: string[]) {
     plan.run.push(`eslint --fix and prettier --write on ${paths.length} file(s)`)
     return
   }
-  if (needsTypes) pnpm(['cf-typegen'])
-  if (code.length) pnpm(['exec', 'eslint', '--fix', ...code])
-  pnpm(['exec', 'prettier', '--write', '--log-level=warn', ...paths])
+  if (needsTypes) await pnpm(['cf-typegen'])
+  if (code.length) await pnpm(['exec', 'eslint', '--fix', ...code])
+  await pnpm(['exec', 'prettier', '--write', '--log-level=warn', ...paths])
+}
+
+/** Runs Drizzle under the caller's migration lock, forwarding its CLI arguments. */
+export function generateMigration(args: string[]) {
+  return pnpm(['exec', 'drizzle-kit', 'generate', ...args])
 }
 
 /** Writes the SQL migration for changed tables (drizzle-kit), named after what was added. */
-export function migrate(name: string) {
+export async function migrate(name: string, config?: string) {
   if (DRY) {
     plan.run.push(`drizzle-kit generate --name ${name} (adds a SQL file to migrations/)`)
     return
   }
-  pnpm(['exec', 'drizzle-kit', 'generate', '--name', name])
+  const args = ['--name', name]
+  if (config) args.push('--config', config)
+  await generateMigration(args)
 }
 
 export const MODULES = 'src/modules'

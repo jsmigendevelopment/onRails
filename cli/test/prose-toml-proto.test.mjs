@@ -47,3 +47,11 @@ for (const k of ["constructor", "prototype"]) {
     });
   }
 }
+
+test("AC-2330-1: WHEN policy input uses a reserved key THEN the error explains the Object.prototype risk without changing it", () => {
+  const before = Object.getOwnPropertyDescriptors(Object.prototype);
+  for (const key of ["__proto__", "constructor", "prototype"]) {
+    assert.throws(() => parseToml(forms(key)["an escaped table header"]), /is not allowed as a key.*Object\.prototype/);
+  }
+  assert.deepEqual(Object.getOwnPropertyDescriptors(Object.prototype), before);
+});

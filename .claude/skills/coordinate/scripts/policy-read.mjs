@@ -89,7 +89,7 @@ export function readPolicy(text, source) {
   try {
     data = ownTree(parseUnpolluted(body), "");
   } catch (error) {
-    return { source, refused: error instanceof Refusal ? error.message : `it isn't valid TOML (${error.message})` };
+    return { source, refused: parseRefusal(error) };
   }
   const why = keyProblem(data, "") ?? structureProblem(data);
   if (why) return { source, refused: why };
@@ -98,6 +98,15 @@ export function readPolicy(text, source) {
 
 class Refusal extends Error {}
 const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
+const RESERVED_KEY = /"(__proto__|constructor|prototype)" is not allowed as a key/;
+
+/** Why a parse failed. The TOML reader refuses a quoted or escaped reserved key itself (#2306), so the refusal says
+ * what that key would have reached. */
+function parseRefusal(error) {
+  if (error instanceof Refusal) return error.message;
+  if (RESERVED_KEY.test(error.message)) return `it names a key that would reach Object.prototype (${error.message})`;
+  return `it isn't valid TOML (${error.message})`;
+}
 
 /** The parser's tree, or a Refusal when parsing added a key to Object.prototype. Any key it added is deleted again,
  * so the rest of this process reads clean objects. */

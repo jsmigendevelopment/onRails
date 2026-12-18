@@ -15,7 +15,7 @@ const scope = "\n## Out of scope\n\n- Editing items.\n";
 // Runs the check on a body file and returns its exit code and both streams.
 function check(body) {
   const file = join(tmp("onrails-proof-"), "body.md");
-  spawnSync("node", ["-e", "require('fs').writeFileSync(process.argv[1], process.argv[2])", file, body]);
+  spawnSync("node", ["-e", "require('fs').writeFileSync(process.argv[1], process.argv[2])", file, body], { env: safeEnv() });
   const result = spawnSync(process.execPath, [script, file], { encoding: "utf8", env: safeEnv({}, {}), timeout: 5000 });
   assert.ifError(result.error);
   return { status: result.status, out: String(result.stdout), err: String(result.stderr) };
@@ -97,7 +97,7 @@ test("AC-2080-5: WHEN the template and the skill's template copy differ THEN the
   assert.match(master, /Blocks start:[\s\S]*Blocks merge:[\s\S]*Already satisfied:/);
   // A scratch copy of the tracked files, so no other test sees the changed template.
   const repo = tmp("onrails-sync-");
-  const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\0").filter(Boolean);
+  const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, env: safeEnv(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\0").filter(Boolean);
   for (const path of tracked) {
     if (!existsSync(join(root, path))) continue;
     mkdirSync(dirname(join(repo, path)), { recursive: true });
