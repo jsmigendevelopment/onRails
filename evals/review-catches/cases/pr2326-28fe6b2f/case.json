@@ -1,0 +1,10 @@
+{
+  "id": "pr2326-28fe6b2f",
+  "pr": 2326,
+  "base": "36947ad0cc1ce65dd56ac21cb2e4900b56faa7f7",
+  "head": "28fe6b2f54fc9ece58ac2c694865abdfa5e4a3f4",
+  "control": "4599ce28e5e3db5655333bc4bcbe8657c68017d0",
+  "file": "stacks/tanstack-start/eslint-rules.js",
+  "line": 109,
+  "finding": "A view can call client.refetchQueries({ queryKey: notesKeys.all }) in a mount effect without a diagnostic. The head ESLint config reported prefetchQuery but accepted refetchQueries in the same view. The installed QueryClient called the cached detail query function a second time on refetchQueries."
+}

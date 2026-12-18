@@ -1,0 +1,10 @@
+{
+  "id": "pr2250-9f1204d7",
+  "pr": 2250,
+  "base": "876020997fae4cb25712a607ef42d880dc548694",
+  "head": "9f1204d7cf53c5d0f8f96c317bac77e157059ea6",
+  "control": "0705a581fa18034fd7f520da8b7166a410d0cee1",
+  "file": ".agents/skills/ask/scripts/ask-preflight.mjs",
+  "line": 32,
+  "finding": "Markdown interprets part of the proposal as emphasis inside the numbered list. prepare accepted example/_preview_. Rendering its request with markdown-it and parsing the visible TOML with readIdentityProfile returned example/preview."
+}

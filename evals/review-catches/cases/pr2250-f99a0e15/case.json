@@ -1,0 +1,10 @@
+{
+  "id": "pr2250-f99a0e15",
+  "pr": 2250,
+  "base": "1a3bfd9ad44fd022b758b3dff38ba90395ee8bfc",
+  "head": "f99a0e155fd87082a8350c6445cd5ef13cc6a3ce",
+  "control": "0705a581fa18034fd7f520da8b7166a410d0cee1",
+  "file": "cli/test/ask-exceptions.test.mjs",
+  "line": 4,
+  "finding": "The static import requires markdown-it before the test file can register any tests. At f99a0e155fd87082a8350c6445cd5ef13cc6a3ce, gate.mjs lines 78 and 117–125 create a fresh worktree and go from bundle to runTests without installing CLI dependencies. Only the manual instructions add npm ci."
+}
