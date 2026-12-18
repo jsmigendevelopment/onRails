@@ -104,6 +104,41 @@ const queryClientPerRequest = {
   },
 }
 
+const PENDING = { defaultPendingMs: 300, defaultPendingMinMs: 500 }
+
+/**
+ * The stack skill's Loading rule: a navigation slower than 300 ms shows the page skeleton, and keeps
+ * it for at least 500 ms so it never flashes. Swapped or missing, the skeleton flashes or lags.
+ * Per-route `pendingMs` and `pendingMinMs` stay free.
+ */
+const routerPendingDefaults = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require the documented 300 ms pending delay and 500 ms minimum on createRouter()' },
+    schema: [],
+    messages: {
+      wrong:
+        '`{{name}}` is {{expected}} ms (the stack skill, Loading): a skeleton after 300 ms, shown for at least 500 ms.',
+      missing: 'createRouter() sets `{{name}}: {{expected}}` (the stack skill, Loading).',
+    },
+  },
+  create(context) {
+    return {
+      'CallExpression[callee.name="createRouter"] > ObjectExpression.arguments:first-child'(node) {
+        const props = new Map(
+          node.properties.filter((p) => p.type === 'Property').map((p) => [p.key.name, p]),
+        )
+        for (const [name, expected] of Object.entries(PENDING)) {
+          const prop = props.get(name)
+          if (!prop) context.report({ node, messageId: 'missing', data: { name, expected } })
+          else if (prop.value.type !== 'Literal' || prop.value.value !== expected)
+            context.report({ node: prop, messageId: 'wrong', data: { name, expected } })
+        }
+      },
+    }
+  },
+}
+
 // Config pieces for eslint.config.js, kept here so that file stays readable.
 
 // Links and navigation stay type-safe: the router checks `to` against the route tree, and
@@ -150,5 +185,6 @@ export default {
     'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
     'query-client-per-request': queryClientPerRequest,
+    'router-pending-defaults': routerPendingDefaults,
   },
 }
