@@ -1,7 +1,7 @@
 {
   "kitVersion": "0.8.2",
   "core": {
-    "AGENTS.md": "c5920810c4c009aa7e8fac6dd5c514b0272b71602f22c39f1cff41349131d543",
+    "AGENTS.md": "35dea7545a32cb90269ce8f53ecedbd807cbb1122c135de20a01434e72a08e47",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
     ".agents/skills/afk/SKILL.md": "e90127cef137926a394d46010b3b0d03d7bfa124d8b0d9cc0f3ad919ce2180d8",
     ".agents/skills/afk/references/overnight.md": "8df400a99a2c998bfc08982f448a5eb278f0812fc23069a43aab318edd2d13ff",
@@ -87,7 +87,7 @@
     ".agents/skills/build/references/pull-request.md": "62962e263e84673f8c2e0a3aa4ba51354474bb63ce04651b1526d0f0d015f3a3",
     ".agents/skills/build/references/run-alone.md": "96f03b36df9bc26a5b2584b9ed88d317b1db5d192e9a44ad11e17c091066c867",
     ".agents/skills/build/references/show-it.md": "782a387e5c448bf315b7f07268565c682aa9baf268ca6b67346b897613bb6638",
-    ".agents/skills/build/references/testing.md": "dfd18a58b1c19f9596fc575275ed0bd57d6d5c6f11dce19ae1e766cc38b6fdcc",
+    ".agents/skills/build/references/testing.md": "1f26f36948334d29fc25225c9d8e15d1edd1b5cd8f5a34be5e08e6a1197651c8",
     ".agents/skills/build/scripts/check-counterexample.mjs": "6a79de9e67b3115684eb16e10cedb27f35e5eb42f14ea115daa77bbadcef5717",
     ".agents/skills/build/scripts/context.mjs": "32fc305d71fece797b7866183f00cdd90e801efca12e18a200a345105cf104bf",
     ".agents/skills/coordinate/SKILL.md": "a03feec58d54d0d371d434db1a5db22b4ca26e0ac28f0520b931509ec2d214e7",
@@ -509,7 +509,7 @@
     ".claude/skills/build/references/pull-request.md": "62962e263e84673f8c2e0a3aa4ba51354474bb63ce04651b1526d0f0d015f3a3",
     ".claude/skills/build/references/run-alone.md": "96f03b36df9bc26a5b2584b9ed88d317b1db5d192e9a44ad11e17c091066c867",
     ".claude/skills/build/references/show-it.md": "782a387e5c448bf315b7f07268565c682aa9baf268ca6b67346b897613bb6638",
-    ".claude/skills/build/references/testing.md": "dfd18a58b1c19f9596fc575275ed0bd57d6d5c6f11dce19ae1e766cc38b6fdcc",
+    ".claude/skills/build/references/testing.md": "1f26f36948334d29fc25225c9d8e15d1edd1b5cd8f5a34be5e08e6a1197651c8",
     ".claude/skills/build/scripts/check-counterexample.mjs": "6a79de9e67b3115684eb16e10cedb27f35e5eb42f14ea115daa77bbadcef5717",
     ".claude/skills/build/scripts/context.mjs": "32fc305d71fece797b7866183f00cdd90e801efca12e18a200a345105cf104bf",
     ".claude/skills/coordinate/SKILL.md": "a03feec58d54d0d371d434db1a5db22b4ca26e0ac28f0520b931509ec2d214e7",
