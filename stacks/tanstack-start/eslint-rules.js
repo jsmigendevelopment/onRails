@@ -99,6 +99,15 @@ export const routing = [
     message: 'Navigate with an object: navigate({ to: "/path", params, search }), never a string.',
   },
 ]
+// Start's import protection treats `*.client.*` as browser-only code, so a server file named that
+// way breaks the build (the stack skill's gotcha 28). Components outside server folders keep it.
+export const serverFileNames = [
+  { 'src/{server,modules/*/server}/**/*.client.*': '*.adapter.*' },
+  {
+    errorMessage:
+      'A server file named *.client.* is browser-only code to Start, and the build breaks. Rename "{{ target }}" to *.adapter.ts or similar (stack skill, gotcha 28).',
+  },
+]
 /** For Zustand stores: server data and its types stay in TanStack Query (the module hooks). */
 export const storeImports = {
   regex:
