@@ -246,8 +246,8 @@ Follow `references/end-of-pass.md` at each gate. Keep building gate issues. The 
 - **Replies:** on `needs-human`, accept only the person’s cached, verified `trusted` reply (see `ask`). The issue list has no App IDs, so relay replies come from one more batched read per sweep, never one per issue: `gh api "repos/<owner>/<repo>/issues/comments?since=<oldest open ask's time>&per_page=100" --paginate --slurp | node .agents/skills/ask/scripts/edit-data.mjs > <cache>/<project>-replies.json`, then `node .agents/skills/ask/scripts/trust.mjs <cache>/<project>-replies.json --repo <owner>/<repo> --json`. Only a `trusted` comment with `relay: true` counts; its `issue_url` names the issue. Pass `relay=<comment-id>` to the board decision event, which rechecks it before closing the ask. Any check fails: leave the ask open.
 - **Act on events, sweep every 10 minutes at most.** Never loop on a timer faster than that.
 - **Check `gh api rate_limit` before a sweep.** It's free. Read both `resources.core` and `resources.graphql`: `gh issue list` and `gh pr list` spend the GraphQL one.
-  - **Under 20% left on either:** sweep every 30 minutes and start no new builders: `T interval 30`. Back above 20%: `T interval 10`. A one-shot's next arm uses the new interval. A repeating timer: only on `changed`, stop it and arm one at the new interval (Start, step 1).
-  - **Rate-limited:** `remaining` is 0 on either, or any `gh` call fails with a rate-limit 403 or 429. Switch to local mode (`references/local-mode.md`) until the later of the two `reset` times, or, for a secondary limit, until its `retry-after` seconds have passed. Go on with the work that doesn't need GitHub, and report it as [blocked tools and rate limits](../ask/references/agent-rules.md#blocked-tools-and-rate-limits) says: an ℹ️ FYI with that time.
+  - **Under 20% left on either:** start no new builders and sweep every 30 minutes, as "Low or exhausted API" in [`references/local-mode.md`](references/local-mode.md) says.
+  - **Rate-limited:** `remaining` is 0 on either, or any `gh` call fails with a rate-limit 403 or 429. Switch to local mode ([`references/local-mode.md`](references/local-mode.md), "Low or exhausted API") until the later of the two `reset` times. Go on with the work that doesn't need GitHub, and report it as [blocked tools and rate limits](../ask/references/agent-rules.md#blocked-tools-and-rate-limits) says: an ℹ️ FYI with that time.
   - **Save each sweep's lists** where local mode reads them: the cache in `board.md`, "Render".
 
 ## Rules
@@ -276,5 +276,5 @@ Follow `references/end-of-pass.md` at each gate. Keep building gate issues. The 
 | `references/insights.md` | Writing an insights record (`scripts/insights.mjs write` or `line`): the format, the kinds and where each lands. |
 | `references/size-send-back.md` | Step 6.1.1: the size check's record, the send-back and its split brief, and the free send-back. |
 | `references/who-decides.md` | Any choice that isn't the pipeline's, a builder's question, or a CTO question to file (#2390). |
-| `references/local-mode.md` | Start, step 2: no remote, a remote that isn't GitHub, or GitHub's API is rate-limited. |
+| `references/local-mode.md` | Start, step 2: no remote, a remote that isn't GitHub, or GitHub's API is rate-limited or under 20% left. |
 | `references/health.md` | Autopilot: the deterministic health check, the waste alarm, the no-op fix-round cap and the stuck-PR doctor. |

@@ -224,3 +224,74 @@ test("AC-12182019-1/2: WHEN the installed ask entry is read without registering 
     assert.ok(after < LEDGER_BYTES_BEFORE, `${root}/ask/SKILL.md is smaller: ${LEDGER_BYTES_BEFORE} bytes before, ${after} after`);
   }
 });
+
+// #2736 (slice 5): ask keeps when to notify, the critical exception and the notify command inline, and loads the
+// delivery settings (presence, quiet hours, batch window, ping levels) from references/notifications.md only when a
+// caller must explain a held or missing notification. An ordinary owner question never loads it.
+const NOTIFY_BYTES_BEFORE = 29210; // the entry file on aimain before #2736 (b720cc84), the same on both mirrors
+const NOTIFY_REF = "references/notifications.md";
+const NOTIFY_FIXTURE = [
+  { case: "an ordinary owner question", explain: false, loads: [] },
+  { case: "explaining a held or missing notification", explain: true, loads: [NOTIFY_REF] },
+];
+
+// The settings and the troubleshooting steps, in order: presence, quiet hours, batch, ping level, where, cloud threads.
+const SETTINGS = [
+  "| **Presence `away`** |",
+  "Only `--critical` pings. Everything else is held for `/back`.",
+  '| **Quiet hours** | `[notify] quiet_hours = "22:00-07:00"`',
+  "| **Batch window** | `[notify] batch_minutes` (default 30)",
+  "or on `--flush`, which the coordinator runs every sweep.",
+  "| **Ping level** |",
+  "`decisions` pings blockers and batched decisions, `blockers` pings blockers only, `critical` pings only critical ones.",
+  "plus the phone if `NTFY_TOPIC` is set",
+  "| **No home folder** | A cloud thread | It does nothing, quietly.",
+  "## Explaining a held or missing ping",
+  "`held` is presence or quiet hours, `batched` is the batch window, and `recorded` is an FYI or the ping level",
+  "Never resend with `--critical` to force it through",
+];
+
+// What every path keeps inline: when to notify, the critical exceptions, the notify command and the trigger.
+const NOTIFY_INLINE = [
+  "## The three levels",
+  "| 🛑 **Blocker** |",
+  "The ping is batched: at most one every `batch_minutes`",
+  "**Critical** means production is down or there's a security hole someone could use right now.",
+  "Add `--critical` for those, and only those.",
+  "An always-stop 🛑 is sent once with `node .claude/hooks/notify.mjs --level blocker`",
+  "3. **Ping and record it:**",
+  "node .claude/hooks/notify.mjs --level decision --id <ask-id>",
+  "## Held or missing pings",
+  "Load `references/notifications.md` now",
+  "Only `--critical` gets through while the person is away or in quiet hours.",
+];
+
+test("AC-12181910-1/2: WHEN a caller must explain a held or missing notification THEN the installed ask points to the notification settings, and an ordinary owner question keeps when to notify, the critical exceptions and the notify command without the settings detail", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of MIRRORS) {
+    const entry = readFileSync(`${dir}/${root}/ask/SKILL.md`, "utf8");
+    const rows = references(entry).filter(([, when]) => when.startsWith("A ping was held, batched or recorded, or never arrived"));
+    assert.deepEqual(rows.map(([path]) => path), [NOTIFY_REF], `${root}: the References table indexes the notification settings once`);
+    assert.ok(exists(dir, `${root}/ask/${NOTIFY_REF}`), `${root}/ask indexes ${NOTIFY_REF}, which is installed`);
+    for (const c of NOTIFY_FIXTURE) {
+      const loads = c.explain ? rows.map(([path]) => path) : [];
+      assert.deepEqual(loads, c.loads, `${root} · ${c.case}: the indexed files it loads`);
+      for (const line of NOTIFY_INLINE) assert.ok(entry.includes(line), `${root} · ${c.case}: the entry keeps ${line}`);
+      // The old inline walkthrough would reach every owner question too.
+      for (const line of SETTINGS) assert.ok(!entry.includes(line), `${root}: ${line} is not in the entry file`);
+      assert.ok(!entry.includes("## What notify.mjs honours"), `${root}: the old settings section is gone from the entry`);
+      if (!c.explain) continue;
+      const text = [entry, ...loads.map((path) => readFileSync(`${dir}/${root}/ask/${path}`, "utf8"))].join("\n");
+      let at = -1;
+      for (const line of SETTINGS) {
+        const next = text.indexOf(line, at + 1);
+        assert.ok(next > at, `${root} · ${c.case}: ${line} is there, in order`);
+        at = next;
+      }
+    }
+    const after = Buffer.byteLength(entry, "utf8");
+    assert.ok(after < NOTIFY_BYTES_BEFORE, `${root}/ask/SKILL.md is smaller: ${NOTIFY_BYTES_BEFORE} bytes before, ${after} after`);
+  }
+});
