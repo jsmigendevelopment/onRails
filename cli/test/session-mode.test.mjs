@@ -216,6 +216,34 @@ test("AC-2363-2, AC-2363-6: WHEN the coordinator launches a builder on Full THEN
   const [row] = JSON.parse(listed.stdout);
   assert.equal(row.job, "build #7");
   assert.equal(row.mode, "auto");
+  assert.deepEqual(row.attempt, { generation: 1, status: "dispatched" });
+});
+
+test("a Claude launch reuses an owner ask and can dispatch its generation only once", { skip: process.platform === "win32" }, () => {
+  const { dir, run } = project();
+  const { claude, seen } = fakeClaude(dir);
+  const ledger = (...args) => spawnSync(process.execPath, [LEDGER, "--project", "app", ...args], {
+    cwd: dir, encoding: "utf8", env: safeEnv({ HOME: run.home, USERPROFILE: run.home, CLAUDE_PROJECT_DIR: "", ONRAILS_NOW: "2026-12-18T10:00:00Z" }),
+    input: JSON.stringify({ source: "chat/7", asks: [{
+      job: "build #7", owner: "owner", restrictions: ["stay on the PR branch"],
+      where: "detached", proof: "pr:feat/7-x", check_by: "2026-12-18T12:00Z",
+    }] }),
+  });
+  const registered = ledger("register");
+  assert.equal(registered.status, 0, registered.stderr);
+  const [id] = JSON.parse(registered.stdout);
+  const launch = ["launch", "--attempt", id, "1", "--", claude];
+  assert.equal(run([...launch, "first"]).code, 0);
+  const rows = JSON.parse(ledger("list", "--json").stdout);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].id, id);
+  assert.deepEqual(rows[0].restrictions, ["stay on the PR branch"]);
+  assert.equal(rows[0].mode, "auto");
+  assert.deepEqual(rows[0].attempt, { generation: 1, status: "dispatched" });
+  const duplicate = run([...launch, "duplicate"]);
+  assert.equal(duplicate.code, 2);
+  assert.match(duplicate.err, /attempt already dispatched/);
+  assert.deepEqual(seen().args, ["--permission-mode", "auto", "first"]);
 });
 
 test("AC-2363-1: WHEN the coordinator launches a builder on Hands-on THEN claude gets no mode flag and the row says own", { skip: process.platform === "win32" }, () => {

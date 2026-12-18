@@ -1,0 +1,2 @@
+{"v":1,"issue":2085,"command":"node --test cli/test/review-catches.test.mjs cli/test/safe-path.test.mjs","exit_code":0,"seconds":42.885,"sha":"40728d1fc028012cc7f75547b1d1ed12e3b0aba3","artifacts":{},"at":"2026-12-17T02:51:08.657Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":2085,"command":"node scripts/sync-skills.mjs --check","exit_code":0,"seconds":0.081,"sha":"40728d1fc028012cc7f75547b1d1ed12e3b0aba3","artifacts":{},"at":"2026-12-17T02:51:08.878Z","tool":"evidence.mjs 1"}

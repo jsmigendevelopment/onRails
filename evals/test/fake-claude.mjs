@@ -4,6 +4,7 @@
 //   { "<scenario>": { "with": <plan>, "without": <plan> }, "*": {...} }
 // An arm's plan may be an array: one plan per run of that arm, in order, for --repeat (#1346).
 // A plan: { steps: [step], followUps: [{ steps }], cost, tokens: { input, output, cacheRead, cacheWrite }, sleep, exit, noResult }.
+// A plan's freshSessions maps standalone prompts to plans for new processes in the same fixture.
 // With --input-format stream-json, each message is a turn: the prompt runs steps, each follow-up its own steps (#390).
 // A step: { text } | { write: path, content } | { bash: command } | { tool: name, input, ok }. Any step may add
 // `parent`: a tool_use id, so it shows as a sub-agent's step (parent_tool_use_id), as Claude Code streams them.
@@ -32,15 +33,15 @@ const calls = join(here, "calls.jsonl");
 const parsed = (l) => { try { return [JSON.parse(l)]; } catch { return []; } };
 const earlier = () => !existsSync(calls) ? 0 : readFileSync(calls, "utf8").trim().split("\n")
   .flatMap(parsed).filter((c) => c.scenario === scenario && c.arm === arm).length;
-const plan = Array.isArray(planned) ? planned[earlier() % planned.length] : planned;
+let plan = Array.isArray(planned) ? planned[earlier() % planned.length] : planned;
 const model = flag("--model");
 
 // The env's names, and the two values the auth tests read (#1348). No other value is logged.
 const env = { names: Object.keys(process.env).sort(), HOME: process.env.HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
 const log = (prompt) => appendFileSync(calls, JSON.stringify({ scenario, arm, argv, prompt, env }) + "\n");
 const emit = (event) => process.stdout.write(JSON.stringify(event) + "\n");
-emit({ type: "system", subtype: "init", model, claude_code_version: "0.0.0-fake", cwd, tools: ["Bash", "Write"],
-  skills: arm === "with" ? ["build", "grill", "idea"] : [] });
+const init = () => emit({ type: "system", subtype: "init", model, claude_code_version: "0.0.0-fake", cwd, tools: ["Bash", "Write"],
+  session_id: plan.sessionId ?? `fake-${arm}-${process.pid}`, skills: arm === "with" ? ["build", "grill", "idea"] : [] });
 
 // Far from any time the runner measures, so a test can tell its own clock from the one Claude Code reports (#1362).
 const REPORTED_MS = 600_000;
@@ -88,6 +89,7 @@ if (flag("--input-format") === "stream-json") {
   // One turn per stream-json message (#390): the prompt runs plan.steps, the n-th follow-up plan.followUps[n-1].steps.
   // With noResult the first turn never ends, so no follow-up comes.
   let turn = 0;
+  init();
   for await (const line of createInterface({ input: process.stdin })) {
     if (!line.trim()) continue;
     log(JSON.parse(line).message?.content);
@@ -100,6 +102,8 @@ if (flag("--input-format") === "stream-json") {
   let stdin = "";
   for await (const chunk of process.stdin) stdin += chunk;
   log(stdin);
+  plan = plan.freshSessions?.[stdin] ?? plan;
+  init();
   const last = runSteps(plan.steps ?? []);
   if (plan.sleep) await new Promise((r) => setTimeout(r, plan.sleep * 1000));
   if (!plan.noResult) emitResult(last);

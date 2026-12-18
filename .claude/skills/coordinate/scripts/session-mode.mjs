@@ -2,10 +2,11 @@
 // The permission mode for a Claude Code session the kit starts (#2363), and the report of one stalled on a prompt.
 //   node session-mode.mjs mode       the mode: auto, the profile's opt-out, or `own` (no flag: the person's own mode)
 //   node session-mode.mjs args       the flag words for `claude`: `--permission-mode <mode>`, or nothing for `own`
-//   node session-mode.mjs launch --link <url> <ledger pairs>... -- claude <args>...
-//       records the launch's ledger row with mode=, then starts claude with the mode's flags and the session's env.
+//   node session-mode.mjs launch --link <url> --attempt <id> <generation> -- claude <args>...
+//       dispatches the pending row with its mode, then starts claude with the mode's flags and the session's env.
+//       For a new launch without an existing row, use ledger add's field=value pairs in place of --attempt and its values.
 //       The coordinator starts every Claude Code session this way (builder, reviewer, PM, research helper, CTO), with
-//       the `ledger.mjs add` fields but no mode=, and adds no permission flag of its own: no bypassPermissions,
+//       the pending row or `ledger.mjs add` fields. It adds no permission flag of its own: no bypassPermissions,
 //       --dangerously-skip-permissions, --allowedTools or --settings. A session the person started keeps its mode.
 //       Its row is the launch's ledger row: don't add another. Exit 2 starts nothing: send one ⏳ decision.
 //   node session-mode.mjs hook       Notification hook: a kit-started session's permission prompt is recorded
@@ -17,7 +18,7 @@
 // keeps Claude Code's classifier running, bypass would switch it off. A bad opt-out is exit 2 and prints no flag.
 // A session counts as kit-started only when its launcher set ONRAILS_SESSION_MODE, so a session the person started by
 // hand is never recorded. ONRAILS_SESSION_LINK is the issue or pull request it works on, the link the report gives.
-// launch writes the row before it starts anything: a row it can't write starts nothing (#1437). It passes the board's
+// launch checks dispatch before it starts anything. It passes the board's
 // project name as ONRAILS_SESSION_PROJECT, so the Notification hook records prompts where the sweep reads them.
 // It finds claude before it writes the row, so a claude that can't start leaves no row either.
 // Every command takes --project <name>. ONRAILS_NOW sets the clock, for tests.
@@ -160,7 +161,28 @@ export function claudeStart(program, args, { platform = process.platform, env = 
   return /\.exe$/i.test(path) ? { file: path, args, env: winEnv } : { file: execPath, args: [path, ...args], env: winEnv };
 }
 
-/** Records the launch's ledger row, then starts claude in the selected mode. Returns claude's exit code. */
+/** Dispatches an existing attempt, or registers and dispatches the first attempt for a new row. */
+function dispatchLaunch(pairs, mode, project, dir) {
+  const ledger = fileURLToPath(new URL("./ledger.mjs", import.meta.url));
+  const runLedger = (...args) => spawnSync(process.execPath, [ledger, ...args, ...(project ? ["--project", project] : [])], {
+    cwd: dir, encoding: "utf8",
+  });
+  let id, generation;
+  if (pairs[0] === "--attempt") {
+    if (pairs.length !== 3) throw refuse("--attempt needs a row ID and generation");
+    [, id, generation] = pairs;
+  } else {
+    const added = runLedger("add", ...pairs);
+    if (added.status !== 0) throw refuse(`the ledger row was not written, so nothing started: ${(added.stderr || "").trim()}`);
+    id = added.stdout.trim();
+    generation = "1";
+  }
+  const dispatched = runLedger("dispatch", id, generation, "--mode", mode);
+  if (dispatched.status !== 0) throw refuse(`the ledger attempt was not dispatched, so nothing started: ${(dispatched.stderr || "").trim()}`);
+  return dispatched.stdout;
+}
+
+/** Starts claude in the selected mode after dispatch. Returns claude's exit code. */
 function launch(argv, project, dir) {
   const end = argv.indexOf("--");
   const command = end < 0 ? [] : argv.slice(end + 1);
@@ -174,12 +196,7 @@ function launch(argv, project, dir) {
   const env = { ...process.env, ONRAILS_SESSION_MODE: mode, ONRAILS_SESSION_LINK: link };
   if (project) env.ONRAILS_SESSION_PROJECT = project;
   const start = claudeStart(command[0], [...launchArgs(mode), ...command.slice(1)], { env, cwd: dir });
-  const ledger = fileURLToPath(new URL("./ledger.mjs", import.meta.url));
-  const added = spawnSync(process.execPath, [ledger, "add", ...pairs, `mode=${mode}`, ...(project ? ["--project", project] : [])], {
-    cwd: dir, encoding: "utf8",
-  });
-  if (added.status !== 0) throw refuse(`the ledger row was not written, so nothing started: ${(added.stderr || "").trim()}`);
-  process.stdout.write(added.stdout);
+  process.stdout.write(dispatchLaunch(pairs, mode, project, dir));
   const run = spawnSync(start.file, start.args, { cwd: dir, stdio: "inherit", env: start.env });
   if (run.error) throw refuse(`claude did not start: ${run.error.message}`);
   return run.status ?? 1;
@@ -210,7 +227,7 @@ function main(argv) {
     }
     return 0;
   }
-  console.log("Usage: session-mode.mjs mode | args | hook | stalled [--json] | launch [--link <url>] <pairs>... -- claude <args>...  [--project <name>]");
+  console.log("Usage: session-mode.mjs mode | args | hook | stalled [--json] | launch [--link <url>] {--attempt <id> <generation> | <pairs>...} -- claude <args>...  [--project <name>]");
   return 2;
 }
 
