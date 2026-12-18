@@ -3,7 +3,10 @@
 //   node session-mode.mjs mode       the mode: auto, the profile's opt-out, or `own` (no flag: the person's own mode)
 //   node session-mode.mjs args       the flag words for `claude`: `--permission-mode <mode>`, or nothing for `own`
 //   node session-mode.mjs launch --link <url> <ledger pairs>... -- claude <args>...
-//       records the launch's ledger row with mode=, then starts claude with the mode's flags and the session's env
+//       records the launch's ledger row with mode=, then starts claude with the mode's flags and the session's env.
+//       The coordinator starts every Claude Code session this way (builder, reviewer, PM, research helper, CTO), with
+//       the `ledger.mjs add` fields but no mode=, and adds no permission flag of its own: no bypassPermissions,
+//       --dangerously-skip-permissions, --allowedTools or --settings. A session the person started keeps its mode.
 //   node session-mode.mjs hook       Notification hook: a kit-started session's permission prompt is recorded
 //   node session-mode.mjs stalled [--json]   one line per kit-started session waiting on a prompt for 10 min; exit 1
 // Full and Recommended (the Level line in docs/stack.md) start in auto. Hands-on, custom, a missing line or a missing
