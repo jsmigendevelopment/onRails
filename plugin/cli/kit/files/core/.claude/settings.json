@@ -29,6 +29,14 @@
             "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/notify.mjs\""
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"${ONRAILS_SESSION_MODE:-}\" ] || exit 0; node \"$CLAUDE_PROJECT_DIR/.agents/skills/coordinate/scripts/session-mode.mjs\" hook"
+          }
+        ]
       }
     ],
     "PreToolUse": [

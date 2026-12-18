@@ -3,7 +3,7 @@
 // API calls: it reads the sweep's cached lists (--github, as orphans.mjs does) and local git, so fetch first.
 //   node ledger.mjs add job="<one line>" kind=builder|session|remote|agent|owner-ask where=visible|detached
 //       proof=<proof> check_by=<UTC time> [alive=<proof>] [alive_by=<UTC time>] [id=<#1423 ID>] [every=<hours>]
-//       [or=<proof>] [launched=<UTC time>]                     appends the row and prints its ID
+//       [or=<proof>] [launched=<UTC time>] [mode=<mode>]       appends the row and prints its ID
 //   node ledger.mjs check --github <issues.json> [--github <prs.json>] [--json]
 //       one line per open row that is stuck-start, overdue or standing-missed; exit 1 when there is one
 //   node ledger.mjs close <id> [--github <file>]...             only when the proof is seen now
@@ -18,6 +18,8 @@
 // (decision 1535-1), so the --github list needs merged ones too: gh pr list --state all.
 // Rows are appended to <project>.ledger.jsonl in the board's folder (`board.mjs path`). Every command takes
 // --project <name>. Exit 2: a usage error or a refusal to write. ONRAILS_NOW sets the clock, for tests.
+// mode= is the permission mode a Claude Code session started in (#2363): what `session-mode.mjs mode` printed, so the
+// audit shows which sessions ran in auto.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -25,10 +27,11 @@ import { fileURLToPath } from "node:url";
 import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
 import { match, mint, parse, read } from "../../ask/scripts/request-id.mjs";
 import { HANDOFF, RECEIPT, comments, headed, madeAt, readLists, utc } from "./orphans.mjs";
+import { MODES } from "./session-mode.mjs";
 
 const KINDS = ["builder", "session", "remote", "agent", "owner-ask"];
 const WHERE = ["visible", "detached"];
-const FIELDS = ["id", "job", "kind", "launched", "where", "alive", "alive_by", "proof", "check_by", "every", "or"];
+const FIELDS = ["id", "job", "kind", "launched", "where", "alive", "alive_by", "proof", "check_by", "every", "or", "mode"];
 // The kinds whose row may stand with every=, and the loop kinds among them, where a receipt is no standing proof.
 const STANDING = ["owner-ask", "agent", "session", "remote"];
 const LOOPS = ["agent", "session", "remote"];
@@ -226,6 +229,7 @@ function newRow(pairs, now) {
   if (/[\r\n]/.test(given.job)) throw refuse("job is one line");
   if (!KINDS.includes(given.kind)) throw refuse(`kind is one of ${KINDS.join(", ")}`);
   if (!WHERE.includes(given.where)) throw refuse(`where is one of ${WHERE.join(", ")}`);
+  if (given.mode !== undefined && ![...MODES, "own"].includes(given.mode)) throw refuse(`mode is one of ${[...MODES, "own"].join(", ")}`);
   const hours = Number(given.every);
   if (given.every !== undefined && (!STANDING.includes(given.kind) || !(Number.isFinite(hours) && hours > 0))) {
     throw refuse("every= is a number of hours, on an owner-ask, agent, session or remote row");
@@ -280,15 +284,16 @@ function check(at, files, json, now) {
  * can't read is listed too, as check lists it: a job must never drop out of sight. */
 function list(at, json) {
   const { open, damaged } = replay(at.file);
-  const rows = [...open.values()].map(({ id, job, kind, where, launched, check_by, alive_by, every, or }) => ({
+  const rows = [...open.values()].map(({ id, job, kind, where, launched, check_by, alive_by, every, or, mode }) => ({
     id, job, kind, where, launched, check_by, alive_by, ...(every !== undefined && { every }), ...(or !== undefined && { or }),
+    ...(mode !== undefined && { mode }),
   }));
   const unread = damaged.map((n) => ({ status: "damaged", id: `ledger line ${n}`, job: at.file }));
   if (json) console.log(JSON.stringify([...rows, ...unread]));
   else {
     for (const r of rows) {
       const times = `check by ${utc(Date.parse(r.check_by))} · alive by ${utc(Date.parse(r.alive_by))}`;
-      console.log(`${r.id} · ${r.kind} · ${r.job} · ${times}${r.every ? ` · every ${r.every} h` : ""}${r.or ? ` · or ${r.or}` : ""}`);
+      console.log(`${r.id} · ${r.kind} · ${r.job} · ${times}${r.every ? ` · every ${r.every} h` : ""}${r.or ? ` · or ${r.or}` : ""}${r.mode ? ` · mode ${r.mode}` : ""}`);
     }
     for (const u of unread) console.log(`damaged · ${u.id} · ${u.job} · can't be read`);
   }
