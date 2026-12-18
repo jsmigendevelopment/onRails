@@ -4,6 +4,7 @@ import { join } from 'node:path'
 
 import {
   camel,
+  DRY,
   fail,
   human,
   kebab,
@@ -19,6 +20,7 @@ import {
   tidy,
   writeAll,
 } from './lib.ts'
+import { lockLiveMigrations } from './migration-lock.ts'
 
 refuseUnknownFlags(['--dry'])
 const [mod, name] = positional(process.argv.slice(2))
@@ -31,11 +33,12 @@ const tokens = {
   __var__: camel(name),
   __table__: snake(name),
 }
+if (!DRY) lockLiveMigrations()
 const written = writeAll([
   [join(dir, 'server', `${name}.table.ts`), render(template('parts/table.ts.tpl'), tokens)],
 ])
-tidy(written)
-migrate(snake(name))
+await tidy(written)
+await migrate(snake(name))
 report(
   [...written, 'migrations/'],
   [

@@ -15,7 +15,7 @@ requireModule(kebab(mod, 'The module'))
 const written = writeAll(pageFiles(path, mod))
 await refreshRouteTree()
 const routes = addToE2eRoutes(path)
-tidy([...written, routes])
+await tidy([...written, routes])
 report(
   [...written, routes, 'src/routeTree.gen.ts'],
   [

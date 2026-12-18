@@ -105,7 +105,7 @@ function key(r) {
       if (start === r.pos) r.fail("expected a key");
       parts.push(r.text.slice(start, r.pos));
     }
-    if (UNSAFE_KEYS.has(parts.at(-1))) r.fail(`"${parts.at(-1)}" is not allowed as a key`);
+    if (UNSAFE_KEYS.has(parts.at(-1))) r.fail(`"${parts.at(-1)}" is not allowed as a key because it could change Object.prototype`);
     r.skip();
     if (r.ch !== ".") return parts;
     r.pos++;

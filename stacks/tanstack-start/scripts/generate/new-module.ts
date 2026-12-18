@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
 import {
+  DRY,
   edit,
   fail,
   kebab,
@@ -28,7 +29,9 @@ import {
   tidy,
   writeAll,
 } from './lib.ts'
+import { lockMigrations } from './migration-lock.ts'
 import { addToE2eRoutes, pageFiles } from './page.ts'
+import { beginModule } from './rollback.ts'
 import { refreshRouteTree } from './routes.ts'
 
 const COMPOSITION = 'src/server/composition.ts'
@@ -37,6 +40,7 @@ const args = process.argv.slice(2)
 const [name] = positional(args)
 const mod = kebab(name, 'The module name')
 const dir = moduleDir(mod)
+if (!DRY) lockMigrations()
 if (existsSync(dir)) fail(`${dir} already exists. Add to it with new:section, new:component or new:table.`)
 
 const tokens = moduleTokens(mod, option(args, '--item') ? kebab(option(args, '--item'), '--item') : undefined)
@@ -51,15 +55,24 @@ if (withRoute) {
   files.push([`e2e/${mod}-pending.spec.ts`, render(template('parts/pending.spec.ts.tpl'), tokens)])
 }
 
+const { beginMigration, checkInterrupted, finish } = beginModule(
+  [...files.map(([path]) => path), COMPOSITION],
+  withRoute,
+)
 const written = writeAll(files)
 wireComposition()
 const changed = [...written, COMPOSITION]
 if (withRoute) {
   await refreshRouteTree()
+  await checkInterrupted()
   changed.push(addToE2eRoutes(mod))
 }
-tidy(changed)
-migrate(snake(mod))
+await tidy(changed)
+await checkInterrupted()
+const migration = snake(mod)
+await migrate(migration, beginMigration())
+await checkInterrupted()
+finish(migration)
 report(
   [...changed, 'migrations/', ...(withRoute ? ['src/routeTree.gen.ts'] : [])],
   [

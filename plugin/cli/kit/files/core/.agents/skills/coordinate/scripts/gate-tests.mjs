@@ -23,8 +23,11 @@ const TIMING = new Set([
 /** Send failure identities and totals over a pipe while Node's TAP reporter streams the full output. */
 export default async function* report(events) {
   const path = [];
+  let ran = 0;
   for await (const { type, data } of events) {
-    if (type === "test:summary" && !data.file) yield JSON.stringify({ counts: data.counts }) + "\n";
+    // Only per-file summaries count actual tests. The aggregate invents a pass for an empty file.
+    if (type === "test:summary" && data.file) ran += data.counts.passed + data.counts.failed;
+    if (type === "test:summary" && !data.file) yield JSON.stringify({ counts: data.counts, ran }) + "\n";
     if (type === "test:start") path[data.nesting] = data.name;
     if (type !== "test:fail" || data.todo !== undefined || data.skip !== undefined) continue;
     const error = data.details?.error;
@@ -73,7 +76,7 @@ function show(value) {
 /** One suite's run. Its TAP goes to the log as it runs, or, with `tap`, to that file for the caller to log whole. */
 async function suite(tree, step, [name, folder, tests, files, concurrency], tap) {
   const failures = [];
-  let counts, summaries = 0, invalid = false;
+  let counts, ran, summaries = 0, invalid = false;
   const result = await step(name, "node", [
     "--test", `--test-concurrency=${concurrency}`,
     ...(folder === "cli" ? ["--require", "./test/safe-path-preload.mjs"] : []),
@@ -85,6 +88,7 @@ async function suite(tree, step, [name, folder, tests, files, concurrency], tap)
       const entry = JSON.parse(line);
       if (entry.counts) {
         counts = entry.counts;
+        ran = entry.ran ?? counts.passed + counts.failed;
         summaries++;
       } else if (typeof entry.file === "string" && entry.names?.every((part) => typeof part === "string")) {
         failures.push({ ...entry, name: [relative(tree, entry.file), ...entry.names].join(" > ") });
@@ -98,7 +102,8 @@ async function suite(tree, step, [name, folder, tests, files, concurrency], tap)
   const hasCounts = summaries === 1 && PRINT.every((key) => Number.isSafeInteger(counts[key]) && counts[key] >= 0);
   const expectedExit = !result.problem || (result.problem === "exit 1" && failures.length > 0);
   const complete = !invalid && expectedExit && hasCounts && failures.length === counts.failed + counts.cancelled;
-  return { name, counts: hasCounts ? counts : {}, failures, complete };
+  const empty = complete && !failures.length && !(ran > 0 && counts.tests > 0 && counts.passed > 0);
+  return { name, counts: hasCounts ? counts : {}, failures, complete: complete && !empty, empty };
 }
 
 /**
@@ -216,7 +221,8 @@ export async function runTests(tree, step, baseline, log, {
   const fresh = [];
   for (const { result } of runs) {
     for (const key of PRINT) total[key] += result.counts[key] ?? 0;
-    if (!result.complete) problems.push(`${result.name} gave incomplete results`);
+    if (result.empty) problems.push(`${result.name} ran no tests`);
+    else if (!result.complete) problems.push(`${result.name} gave incomplete results`);
     for (const { name, file, testFailure, aggregate } of result.failures) {
       if (aggregate) continue;
       const why = testFailure && baseline.get(name);
