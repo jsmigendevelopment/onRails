@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Use for a look back at a thread, run, time window or project ("retro", "what went wrong tonight"), or when /back or /afk calls it.
+description: Use to look back at a run, thread, time window or project ("retro", "what went wrong tonight"), or when /back or /afk calls it.
 ---
 
 # /retro: an after-action review

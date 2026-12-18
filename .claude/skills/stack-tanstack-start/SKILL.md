@@ -120,16 +120,9 @@ Production is open to everyone (the Coming soon page until launch). Access can g
 
 ### Coming soon and going live
 
-`LAUNCHED` is a var in each environment's `vars` in `wrangler.jsonc`: `"true"` at the top level (local dev) and in `env.test`, `"false"` in `env.production`. Only the exact string `"true"` opens the app; unset or anything else is "Coming soon". The guard runs first (`src/server/request-guards.ts`), so no app code renders or ships: the page has no script and no link to the bundles.
+Production starts not launched: `LAUNCHED` is `"false"` in `env.production.vars`, so every page there is the Coming soon page.
 
-**Going live is on the always-stop list.** It is the person's call, any time after the MVP or later, never because the pyramid or a pass ended. An agent never changes `env.production.vars.LAUNCHED`, even when an issue says so, unless the person says go live in their own words in this session. Then:
-
-1. Ask once more, plainly: "Going live makes the app public at <SITE_URL> and lets search engines in. Go live now?" Wait for a yes: going public is on the always-stop list.
-2. Check first and report: `SITE_URL` is set on the production environment, the last production deploy is green, Clerk and other keys are live keys if the app needs them, and the person has tried the app on test.
-3. A pull request that sets `"LAUNCHED": "true"` in `env.production.vars` and nothing else. It closes no feature issue. After merge and the person's yes, `pnpm deploy:production --confirm "deploy production"`; its smoke test now checks the real app instead of the Coming soon page.
-4. Write the date and the person's yes to `docs/decisions.md`.
-
-To close the site again (an incident), the same pull request with `"false"`, also with the person's yes. Cron triggers and queue consumers still run while production is not launched: they are not HTTP.
+**Going live is on the always-stop list.** It is the person's call, any time after the MVP or later, never because the pyramid or a pass ended. An agent never changes `env.production.vars.LAUNCHED`, even when an issue says so, unless the person says go live in their own words in this session. Checking launch state, preparing a launch or closing the site again: load `references/launch.md` first.
 
 ## Code rules and checks
 
@@ -182,36 +175,14 @@ A migration the person agreed may drop or rename (nothing to keep yet) carries `
 
 ## Routes, search params and server data
 
-The notes module is the worked example of each point below. The recipes are in References. The note forms follow `form.md`; the pack has no data grid yet.
-
-- **State in the URL.** Filters, order, tabs and page counts are search params, validated by the route: `validateSearch: parseNotesSearch` fills defaults and falls back on bad values, so a bad link opens instead of failing, and `stripSearchParams` keeps defaults out of the URL. Write route-level parsers (search and params) as small plain functions in the module's `search.ts`, typed with `SearchSchemaInput` so links may leave fields out: routes ship in the entry chunk, so a schema library there costs every page (Zod, even `zod/mini`, was about 10 KB gzip). The server still checks every input with the module's Zod schemas, and a unit test keeps the two in step. Read them with `useSearch({ from })`, write them with `navigate({ search: (prev) => ... })` or `<Link search>`, and put what the loader needs in `loaderDeps`.
-- **Typed params.** A dynamic route parses its params (`params.parse`, a plain function such as `parseNoteParams`). Return `false` for a shape that can't be a match (`/notes/not-a-uuid` gets the app's 404); `throw notFound()` from the loader when a valid id finds nothing, and give the route a designed `notFoundComponent`. Both answer 404.
-- **SSR mode per route.** Every route renders fully on the server (`ssr: true`, the default; don't write it). Use `ssr: 'data-only'` when the loader's data should come with the HTML but the component can't render on the server (it measures the DOM, a chart sized by its container). Use `ssr: false` only when the loader or component needs the browser (`localStorage`, `window`, `canvas`), knowing the page then has no server HTML for search engines or a fast first paint. Children can only be more restrictive. The server renders the pending component in place of a non-SSR route, so give it one. Lint asks for the reason:
-  ```tsx
-  export const Route = createFileRoute('/board')({
-    // ssr: the canvas editor reads window and devicePixelRatio when it renders.
-    ssr: false,
-    pendingComponent: BoardSkeleton,
-    component: BoardView,
-  })
-  ```
-- **Streaming.** Await only what the page needs first. Start the rest in the loader without awaiting (`void queryClient.infiniteQuery(opts).catch(() => undefined)`) and read it with a suspense query inside `<Suspense fallback={<ShapedSkeleton />}>` and an error boundary: the server sends the page, then the part when it resolves (the Router and Query SSR integration). Example: "More notes" on `notes_.$noteId.tsx`, `recent-notes-section.tsx`.
-- **Loading.** `defaultPendingComponent: PageSkeleton` with `defaultPendingMs: 300` and `defaultPendingMinMs: 500` in `src/router.tsx`: a navigation faster than 300 ms shows nothing, a slower one shows the skeleton for at least 500 ms, so it never flashes. Skeletons take the loaded layout's shape.
-- **Code splitting is automatic.** Start always runs the router's code splitter (start-plugin-core removes `autoCodeSplitting` from its options, so there is nothing to turn on): each route's `component`, `errorComponent` and `notFoundComponent` is its own chunk; `loader`, `validateSearch` and `params` stay in the entry with the route tree, so keep their imports small. Seen in the build (`routes-*.js`, `notes-*.js`, `notes_._noteId-*.js`) and in `pnpm check:budgets` (each page's `route JS`).
-- **Query keys and options** live in the module's `hooks/<module>-queries.ts` (keys and options only: loaders import it), the hooks components use in `use-<module>.ts`. Invalidate by prefix after a write.
-- **Optimistic writes** only for quick edits that almost always succeed (rename, delete, toggle), never money, permissions or anything another person sees at once. `onMutate` cancels the module's queries, snapshots and changes every cached copy and returns the rollback; `onError` rolls back and calls `showErrorToast(title, error, retry)` (icon, title, the safe message, a reference id logged with the code, Try again and Dismiss); `onSettled` invalidates. The toaster is lazy. Example: `notes-cache.ts`.
-- **Background states.** Data on screen never goes back to the skeleton. `RefreshStatus` shows "Updating…" while `isFetching && !isPending` (not for the next page), and when a refetch fails but data exists (`isRefetchError`) it keeps the data with "Couldn't refresh. Showing data from <time>" and Retry. The full error state is only for an error with no data.
+**Route, query or server data work?** Load `references/routes-data.md` first when the change adds or edits a route (`src/routes/`), a search param or param parser (a module's `search.ts`), a loader, a query or a write (a module's `hooks/`, its server functions). It holds the routing defaults (state in the URL, typed params, SSR mode per route), the recipe links, streaming, loading, code splitting, query keys, optimistic writes and background states, each with the notes module as the worked example. Other changes (copy, styles, a static component) skip it. Every path still follows Code rules and checks and Change it safely, and passes `pnpm check`.
 
 ## Change it safely
 
-- **A budget:** `scripts/budgets/check-budgets.ts`, gzip bytes per page (initial JS, route JS, CSS) and per lazy chunk. Measured 2026-11-23: `/` 136.4 KB initial, `/notes` 143.9 KB and a note's page 144.0 KB (about 8 KB their own chunks), and lazy: Clerk 34.3 KB, the note forms 36.7 KB (TanStack Form and classic Zod, `lazy-note-forms.tsx`, with a skeleton in the form's shape while they load) and the toaster (Sonner) 9.2 KB. Heavy client-only code a page doesn't need for its first paint loads lazily; that is how a feature fits the budget. Find what grew first (`pnpm check:budgets --json`, then grep the chunk). Lower a budget when the app shrinks; raise one only with the cause in the pull request. The research target is 150 KB gzip per page on this stack.
-- **A security header:** change `SECURITY_HEADERS` and the `/*` block of `public/_headers` together (the unit test fails otherwise). Never let two `_headers` rules that match one file set the same header: Cloudflare joins them with a comma.
-- **The CSP:** change `pageCsp()`, never the header string in the guard. To allow a third-party service, add its exact origin to `CSP_EXTRA`. Never add `'unsafe-inline'`, `'unsafe-eval'`, `'strict-dynamic'` or `*` to `script-src`. Run `pnpm test:e2e`: the per-route test fails on any violation. An inline script you add needs `nonce={useRouter().options.ssr?.nonce}`.
-- **A limit:** `MAX_BODY_BYTES` for server functions; `ratelimits` in `wrangler.jsonc` for the rate (periods are 10 or 60 seconds; it is per location and approximate, so a burst guard, not a quota). A daily quota needs storage (D1 or a Durable Object). Certain junk belongs in a Cloudflare WAF rule, where a block isn't even counted.
-- **The crawler policy:** `AI_TRAINING_CRAWLERS` in `src/lib/seo-files.ts`. Re-check names in each vendor's docs. Cloudflare's AI "Training" setting must be Allow or Disallow, never Block (Block also stops Google, Bing and Apple search). The person changes dashboard settings.
-- **A path a protected test site must leave open** (a signed webhook): add it to `OPEN_PATHS` in `src/lib/open-paths.ts` (exact, or a prefix ending in `/*`), update its unit test, and rerun setup-cloudflare, which updates the Access app's public paths (the Worker's JWT check skips them too). Never open a page or `/api/v1`.
-- **A variable:** add it to `src/lib/env-schema.ts`, `.env.example` and, for a secret, `src/env.d.ts`. Build-time values are public; secrets are runtime only, set per environment (`wrangler secret put NAME --env test`).
-- **A binding** (queue, bucket, var, Hyperdrive): add it at the top level and inside `env.test` and `env.production` with that environment's resource name. Each already has a `"vars"` block: add a var to it, never a second `"vars"` key (the later one wins and drops `LAUNCHED`, which closes the site). Bindings are not inherited; a missing one makes it optional in the generated types and `pnpm typecheck` fails. Then rerun `setup-cloudflare`.
+Changing a budget, a security header or the CSP, a limit, the crawler policy, a path a protected test site leaves open, a variable or a binding? Load [the change checklist](references/change-it-safely.md) first: it names the files that change together (`SECURITY_HEADERS` and `public/_headers`) and every place a binding goes (top level, `env.test`, `env.production`). A change confined to display text or a module's own code skips that file.
+
+- **Public versus private values.** Build-time values are public; secrets are runtime only, set per environment. Never give a secret a `VITE_` name.
+- **Every change:** `pnpm check` passes before you commit, and `pnpm test:e2e` when a page, header or route changes. Never weaken a check, a budget or a rule to get green: fix the code (Code rules and checks).
 
 ## Gotchas (checked 2026-11)
 
@@ -261,10 +232,13 @@ The notes module is the worked example of each point below. The recipes are in R
 | File | Load when |
 |---|---|
 | `references/cloudflare-agent-setup.md` | Slice 0, step 9: offering Cloudflare's agent tools. |
+| `references/change-it-safely.md` | Changing a budget, a security header or the CSP, a limit, the crawler policy, an open path, a variable or a binding (Change it safely). Not for a change confined to display text. |
+| `references/launch.md` | Checking launch state, preparing a launch or closing the site again (Coming soon and going live). |
 | `references/on-by-default.md` | Inspecting a bundled feature (headers, CSP, limits, sign-in, launch, bots, SEO and the rest), the file that holds it, or the e2e spec that proves it. Not for a change that touches none of them. |
 | `references/tanstack/README.md` | Picking a recipe, or adding a new default library. |
 | `.agents/skills/secrets/setup/<vendor>.md` | Offering Drizzle's or shadcn/ui's agent tools, or an add-on's vendor tools (Stripe, Supabase, Sentry, Resend), or PostHog. The pack already has Drizzle, shadcn/ui and Tailwind. |
-| `references/tanstack/<name>.md` | An issue's `Recipes:` line names it. `start`, `router` and `query` also when a route, search param or server-data rule above is unclear. |
+| `references/routes-data.md` | Route, query or server data work: a route, search param, param parser, loader, query or write (see Routes, search params and server data). |
+| `references/tanstack/<name>.md` | An issue's `Recipes:` line names it. `start`, `router` and `query` also when a rule in `references/routes-data.md` is unclear. |
 
 ## Netlify
 
