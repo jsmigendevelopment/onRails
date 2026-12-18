@@ -27,7 +27,7 @@ Log each with the source "person". Ask nothing else before the review. A gap you
 
 ## 3. Run the self-grill
 
-Go through every product topic in `grill`, in order, and every item on the floor checklist in `features.md`. For each decision:
+Go through every product topic in `grill.md`, in order, and every item on the floor checklist in `features.md`. For each decision:
 
 - three options with their trade-offs, your pick and a one-line reason;
 - the seed answers rule options in or out. A profile or preset answer becomes the pick, and the reason says so;
@@ -105,7 +105,7 @@ When the person changes a pick, re-check every pick that depends on it (the "Dep
 
 ## 6. Record it
 
-- Set each row's source in `grill-log.md`, and each decision's originator in `decisions.md`, from the labels in `grill`'s "Keep the record".
+- Set each row's source in `grill-log.md`, and each decision's originator in `decisions.md`, from the labels in `grill.md`'s "Keep the record".
 - Tick the coverage map. Write "Look and feel" in `design.md`.
 - Then go back to `/idea`. The name is picked, so naming (`idea`'s `references/naming.md`) starts at its step 3. Wireframes stage 2 (`idea`'s `references/wireframes-detail.md`) draws the picked layout with the agreed look. The wireframe approval gate (`/idea` step 6) still holds, except on Full.
 

@@ -24,7 +24,8 @@ const retroHeadings = (text) => text.match(/^#{1,6}[ 	]+Retro(?:[ 	]+#+)?[ 	]*$/
 test("#851: a failed step 6 --json rerun is reported and /back still reaches step 7", () => {
   const write = step("6. **Write it down.**", RETRO);
   assert.match(write, /The `--json` rerun exits non-zero\? Report its error in one line and go on: if `\/back` called this skill, still go to step 7 once\./);
-  assert.match(step("7. **Land the held records**", RETRO), /verify it with `node [^`]*insights\.mjs land --verify <number> --repo <owner>\/<repo>`, then squash-merge it as `coordinate` step 10 says/);
+  assert.match(step("7. **Land the held records**", RETRO), /follow `references\/land-records\.md`/);
+  assert.match(read(".agents/skills/retro/references/land-records.md"), /verify it with `node [^`]*insights\.mjs land --verify <number> --repo <owner>\/<repo>`, then squash-merge it as `coordinate` step 10 says/);
 });
 
 test("#851: /back delegates its Retro section to /retro", () => {

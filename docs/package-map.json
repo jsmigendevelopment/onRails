@@ -15,7 +15,6 @@
     "dependencies": ["core"],
     "diagnose": ["core"],
     "figures": ["core"],
-    "grill": ["core"],
     "idea": ["core"],
     "issues": ["core"],
     "join": ["core"],

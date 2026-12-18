@@ -76,7 +76,7 @@ test("AC-2577-1: the scan keeps its library lookup, draft state and independent 
   for (const root of ROOTS) {
     const skill = readFileSync(`${dir}/${root}/research/SKILL.md`, "utf8").replaceAll("\r\n", "\n");
     const entry = section(skill, "Competitor scan");
-    assert.match(entry, /^Competitor scan\n\nA lighter kind of research, started by `grill`/);
+    assert.match(entry, /^Competitor scan\n\nA lighter kind of research, started by the grill \(`\.\.\/idea\/references\/grill\.md`\)/);
     assert.match(entry, /^0\. \*\*Use step 0 above\.\*\*/m, `${root}: the destination and library step stays in the entry`);
     assert.match(entry, /stays `draft` until its independent fact-check is done/);
 
@@ -89,7 +89,7 @@ test("AC-2577-1: the scan keeps its library lookup, draft state and independent 
       assert.match(sentence, /^In `repo` mode\b| in `repo` mode\.$/, sentence);
     }
 
-    assert.match(readFileSync(`${dir}/${root}/grill/SKILL.md`, "utf8"), /the competitor scan \(see `research`, "Competitor scan"\)/);
+    assert.match(readFileSync(`${dir}/${root}/idea/references/grill.md`, "utf8"), /the competitor scan \(see `research`, "Competitor scan"\)/);
     assert.match(readFileSync(`${dir}/${root}/join/SKILL.md`, "utf8"), /run the `research` skill's "Competitor scan"/);
   }
 });

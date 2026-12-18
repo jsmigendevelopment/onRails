@@ -130,6 +130,7 @@ export default tseslint.config(
       '@eslint-community/eslint-comments/no-unlimited-disable': 'error',
       'local/exception-needs-issue': 'error',
       'local/todo-needs-issue': 'error',
+      'local/d1-bind-no-undefined': 'error',
       'no-console': 'error',
       'max-lines': ['error', { max: 500, skipBlankLines: true, skipComments: true }],
       'size/max-lines-soft': ['warn', { max: 300, skipBlankLines: true, skipComments: true }],
@@ -233,9 +234,10 @@ export default tseslint.config(
     rules: { 'local/view-reads': 'error' },
   },
   {
-    // One QueryClient per request on the server (the stack skill's Gotcha 10).
+    // One QueryClient per request on the server (the stack skill's Gotcha 10), and the skeleton's
+    // 300 ms delay and 500 ms minimum (the stack skill's Loading rule).
     files: ['src/router.tsx'],
-    rules: { 'local/query-client-per-request': 'error' },
+    rules: { 'local/query-client-per-request': 'error', 'local/router-pending-defaults': 'error' },
   },
   {
     // Zustand stores hold client-only state. Server data lives in TanStack Query and nowhere else,

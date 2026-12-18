@@ -8,7 +8,7 @@ Mode: full | auto
 
 - Model and effort: <model> at <effort> (recommended: yes | no, and why)
 
-Every answer has a source, from the labels in `grill`'s "Keep the record": person, person (pitch), default, AI, AI pick, approved at review, changed at review, or AI pick, not reviewed. Fill it in when you log the answer. Below Full, the person's own answer is "person". On Full, a seed answer the pitch gave is "person (pitch)", and a guess is "AI pick, not reviewed".
+Every answer has a source, from the labels in `idea`'s `references/grill.md`, "Keep the record": person, person (pitch), default, AI, AI pick, approved at review, changed at review, or AI pick, not reviewed. Fill it in when you log the answer. Below Full, the person's own answer is "person". On Full, a seed answer the pitch gave is "person (pitch)", and a guess is "AI pick, not reviewed".
 
 ## Coverage map
 
