@@ -54,7 +54,7 @@ Pick one. Name it in the file, like `thread`, `run-v0-9`, `window-4h` or `projec
 
 6. **Write it down.** Copy `.agents/skills/retro/templates/retro.md` to `docs/retros/<date>-<scope>.md` and fill it in. Save the gatherer's numbers beside it: the same command with `--json`, to `docs/retros/<date>-<scope>.json`. The `--json` rerun exits non-zero? Report its error in one line and go on: if `/back` called this skill, still go to step 7 once. Add one line under "Retro" in `docs/state.md`: the date, the scope and each finding's link. A background sub-agent commits and opens the pull request (rule 17); don't wait for it. **Done when** both files exist, or the failed rerun is reported, and every finding in the retro has a link.
 
-7. **Land the held records** (#748). Only when `/back` calls this skill, run `node .agents/skills/coordinate/scripts/insights.mjs land --now --repo <owner>/<repo>` from your checkout of main, so the retro's own records leave this checkout. It prints the records pull request's number: verify it with `node .agents/skills/coordinate/scripts/insights.mjs land --verify <number> --repo <owner>/<repo>`, then squash-merge it as `coordinate` step 10 says. The loop's later sweeps land the rest by batch. Exit 1 or a red gate: note the number under "Retro". Exit 2: note it under "Retro".
+7. **Land the held records** (#748). Only when `/back` calls this skill: follow `references/land-records.md`. Any other caller skips this step.
 
 ## Routing
 
@@ -74,8 +74,16 @@ A finding goes where it belongs (`belongs: project | kit | tool`, #323, #338). W
 - `/back` calls it every time with the run's scope, `--since` the last retro (`retro-due.mjs since`), and `/afk` at the hard stop. A timed layer (#829) calls it with `--since 1h` or `4h`.
 - The loop's sweep (`coordinate` step 10) starts it in a background sub-agent when `scripts/retro-due.mjs sweep` prints `due --since <time>`: the last retro on main is over 24 hours old, or 5 or more pull requests merged since. It starts none while a retro pull request is open, one is in flight, or today's retro is on main.
 - `/back` uses step 7. `/afk` lands its records after `/retro` returns.
-- For a timed `/retro --since <window>` with findings, the caller lands the records after `/retro` returns. Use the landing, verification and squash-merge instructions in step 7.
+- For a timed `/retro --since <window>` with findings, the caller lands the records after `/retro` returns, with `references/land-records.md`.
 - Any other caller that gets records from `/retro` lands them after it returns, with the same landing, verification and squash-merge. `/back` and `/afk` land once, as above.
+
+## References
+
+Load a file only when its row fits.
+
+| File | Load when |
+|---|---|
+| `references/land-records.md` | `/back` called this skill and you reach step 7, or you are a caller landing records after `/retro` returns. |
 
 ---
 

@@ -422,9 +422,9 @@ scripts/check-research.mjs ← checks a research folder: index, provenance, labe
 | Skills | |
 |---|---|
 | **You type** (6) | `idea` · `join` · `new` · `back` · `afk` · `update` |
-| **Planning** (6) | `grill` · `secrets` · `research` · `pyramid` · `issues` · `routing` |
+| **Planning** (5) | `secrets` · `research` · `pyramid` · `issues` · `routing` |
 | **The loop** (10) | `coordinate` · `build` · `diagnose` · `pr-review` · `pr-security` · `qa` · `test-by-hand-as-the-user` · `ask` · `automation` · `retro` |
-| **Know-how**, named in issues (3) | `dependencies` · `writing-for-agents` · `report-abuse` |
+| **Know-how**, named in issues (2) | `dependencies` · `writing-for-agents` |
 | **Stack packs** (2) | `stack-tanstack-start` · `stack-monorepo-expo` |
 
 Issues name [reference docs](.agents/docs/README.md) separately on their `Docs:` line.

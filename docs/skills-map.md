@@ -18,8 +18,7 @@ The labels are an AI pick, not reviewed. The owner can change any of them. `cli/
 | `coordinate` | `app-only` | The build loop: claims issues, runs the checks on each pull request, merges and smoke-tests the test site. |
 | `dependencies` | `app-only` | Picks libraries and licences, and pins exact versions, for the app's code. |
 | `diagnose` | `app-only` | Debugs failing code with a red check first, then the fix. |
-| `grill` | `mixed` | How to ask (three questions, a recommended answer, a log) is method. Moves to apps: the product topics that lead into the screens (the main flow, look and feel) and the tech topics. |
-| `idea` | `mixed` | The kickoff order is method. Moves to apps: the name, the two wireframe stages and clickable prototype, the tech grill in `references/stack.md`, the presets and the app templates. |
+| `idea` | `mixed` | The kickoff order and the grill guide in `references/grill.md` (how to ask, the log, resuming) are method. Moves to apps: the name, the two wireframe stages and clickable prototype, the grill's product topics that lead into the screens, the tech grill in `references/stack.md`, the presets and the app templates. |
 | `issues` | `mixed` | The contract (acceptance checks, size, risk, dependencies) is method. Moves to apps: the Recipes line and the `pnpm pr:rules` and preview wording. |
 | `join` | `mixed` | Mapping a repo and grilling the person on what the code can't say is method. Moves to apps: running the app and the app-shaped docs it writes. |
 | `name` | `app-only` | Holds the repo setup helpers (`scripts/`). Its naming steps moved into `idea`'s `references/naming.md`, so it is no skill of its own (#2546). |
@@ -28,7 +27,6 @@ The labels are an AI pick, not reviewed. The owner can change any of them. `cli/
 | `pr-security` | `app-only` | Audits a code diff for access, input, secrets and injection. |
 | `pyramid` | `mixed` | Passes, the thin test and the plan check are method. Moves to apps: slice 0 (the running app, the stack pack, the test deploy) and designing the schema and API from the wireframes. |
 | `qa` | `app-only` | Runs the acceptance checks in a real browser on a preview or the test site. |
-| `report-abuse` | `core` | Quarantines abuse, saves evidence privately, checks the spread, and helps the owner report it with browser preparation or a private checklist. |
 | `research` | `core` | Runs a focused research thread with three or more options and a fact-check, then writes a dossier. |
 | `retro` | `core` | An after-action review of a thread, a run, a time window or a project: numbers from a script, one fix per finding, the last retro checked. Nothing in it is about apps. |
 | `routing` | `mixed` | Roles, tiers, effort and the escalation steps are method. Moves to apps: the job rows for wireframes, build, review and browser checks. |
