@@ -24,7 +24,7 @@ Start a new Claude Code session. For other setups, see [Codex](#codex) or [npm](
 | [`/back`](.agents/skills/back/SKILL.md) · `$back` | Start or resume work | See what changed, who's working and what to do first. Below Full, you pick what to do. On Full, it picks and starts the loop if there's work left. |
 | [`/afk`](.agents/skills/afk/SKILL.md) · `$afk` | Step away | Check safety. Hands-on leaves a note and stops. Recommended asks before working overnight. Full keeps going within the unattended rules. |
 
-Type `/update` (`$update`) to refresh onRails. To run one of the other 31 skills yourself, see the [cheat sheet](guide/cheat-sheet.md#-advanced-run-one-step-yourself).
+Type `/update` (`$update`) to refresh onRails. To run one of the other 25 skills yourself, see the [cheat sheet](guide/cheat-sheet.md#-advanced-run-one-step-yourself).
 
 [![npm package version](https://img.shields.io/npm/v/onrails?style=flat-square&color=a63407)](https://www.npmjs.com/package/onrails)
 [![Works with Claude Code](https://img.shields.io/badge/works%20with-Claude%20Code-7c3aed?style=flat-square)](#-install)
@@ -87,14 +87,14 @@ AI agents follow your instructions. Where you leave a gap, they guess. They can 
 | Part | What it is | When it applies |
 |---|---|---|
 | [`AGENTS.md`](AGENTS.md) | 19 standing rules, the code rules and a stop-and-ask list | Every session |
-| 35 skills | Step-by-step instructions, one job each | When a request names the skill or asks for its job |
+| 26 skills | Step-by-step instructions, one job each | When a request names the skill or asks for its job |
 | Guardrails | The local gate's checks, lint rules and blocked git commands | The local gate checks before merge. Lint and the git blocks apply where their config is installed. |
 
 - **Rules and conventions keep it on track.** Below Full, it asks when a decision needs you. On Full it records its picks and keeps going. Lint and the local gate fail the build when the code breaks a rule.
 - **You stay in charge.** You set the direction. Below Full, you confirm the core and the stack. On Full, the agent picks from your pitch and the defaults. The always-stop list applies at every level.
 - **Review and QA are independent.** One fresh agent builds an issue. Other fresh agents review it and test it.
 
-onRails includes 19 standing rules, 36 skills, 35 eval scenarios and 5 always-stop actions. Read about the kit's [principles](guide/principles.md) and [evidence](guide/evidence.md).
+onRails includes 19 standing rules, 26 skills, 35 eval scenarios and 5 always-stop actions. Read about the kit's [principles](guide/principles.md) and [evidence](guide/evidence.md).
 
 ## 🧰 Opinionated defaults
 
@@ -162,7 +162,7 @@ If you build the full schema, then the API, then the UI, there’s nothing to tr
 
 **In agile terms**, a step is a user story sliced vertically. A slice is the activity its stories belong to. A pass or a layer is an iteration. The gate is the review, the retro and backlog refinement in one. `features.md` is the backlog. "Done means" in `pyramid.md` is the definition of done. Three in flight is the default work-in-progress limit. The kit makes agents follow these rules. [The research behind it](research/agile-flow.md)
 
-→ [The pyramid guide](.agents/docs/pyramid/README.md)
+→ [The `pyramid` skill](.agents/skills/pyramid/SKILL.md)
 
 ## 🔒 Guardrails
 
@@ -402,7 +402,7 @@ A role's effort is the base. A job's own rule can raise it: a code review never 
 ```
 AGENTS.md                  ← rules every agent follows, every session (Codex + Claude)
 CLAUDE.md                  ← one line: @AGENTS.md
-.agents/skills/            ← the 36 skills, master copy (Codex reads this)
+.agents/skills/            ← the 26 skills, master copy (Codex reads this)
 .claude/skills/            ← the same skills (Claude Code reads this)
 .claude/settings.json      ← Claude Code: blocked git commands and hooks
 .claude/hooks/             ← the session-start and notify hooks
@@ -422,7 +422,7 @@ scripts/check-research.mjs ← checks a research folder: index, provenance, labe
 | Skills | |
 |---|---|
 | **You type** (6) | `idea` · `join` · `new` · `back` · `afk` · `update` |
-| **Planning** (8) | `grill` · `wireframes` · `name` · `stack` · `secrets` · `research` · `issues` · `routing` |
+| **Planning** (5) | `grill` · `secrets` · `research` · `issues` · `routing` |
 | **The loop** (10) | `coordinate` · `build` · `diagnose` · `pr-review` · `pr-security` · `qa` · `test-by-hand-as-the-user` · `ask` · `automation` · `retro` |
 | **Know-how**, named in issues (3) | `dependencies` · `writing-for-agents` · `report-abuse` |
 | **Stack packs** (2) | `stack-tanstack-start` · `stack-monorepo-expo` |

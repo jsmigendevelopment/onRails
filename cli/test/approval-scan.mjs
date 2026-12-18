@@ -179,7 +179,7 @@ export const ALLOWED = [
   ["stacks/python-fastapi/PACK.md", "Paying for Workers Paid or a container host is spending money: **ask first.**", "paying"],
   ["stacks/unity/PACK.md", "Store accounts cost money: **ask first.**", "store accounts cost money: paying"],
   // #211: what "ask the person to <verb>", "ask first" mid-sentence and "stop and ask" found that is an owner exception.
-  [".agents/skills/name/SKILL.md", "ask them to run `gh auth login` first.", "the person's own login"],
+  [".agents/skills/idea/references/naming.md", "ask them to run `gh auth login` first.", "the person's own login"],
   [".agents/skills/secrets/SKILL.md", "Ask the person to open those files and paste each value in", "the person's own keys: their one paste"],
   [".agents/skills/secrets/SKILL.md", "Tell them, and ask them to rotate that key.", "a key in the person's own account: their login"],
   [".agents/skills/secrets/providers/sentry.md", "With the CLI (ask first), in your own terminal.", "the person's own login, in their terminal"],

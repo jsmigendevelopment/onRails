@@ -2,7 +2,7 @@
 
 One file per library. TanStack publishes a one-paragraph agent prompt for each; a recipe quotes it, records the version checked on npm, checks every API the prompt names against the package's source, and adds the kit's rules and a "Done when" list a reviewer can check.
 
-**When to load one:** only when an issue's `Recipes:` line names it (the `issues` and `build` skills). The libraries are the kit's defaults for their areas (the `stack` skill's table, the owner's decision of 2026-11-23), installed by the first issue that needs one, never up front.
+**When to load one:** only when an issue's `Recipes:` line names it (the `issues` and `build` skills). The libraries are the kit's defaults for their areas (the table in `idea`'s `references/stack.md`, the owner's decision of 2026-11-23), installed by the first issue that needs one, never up front.
 
 | Recipe | Area | Package, version checked 2026-11-23 |
 |---|---|---|

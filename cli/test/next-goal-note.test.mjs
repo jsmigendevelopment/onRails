@@ -12,7 +12,7 @@ const section = (text, heading) => (new RegExp(`^## ${heading}\\n[\\s\\S]*?(?=^#
 
 test("AC-2333-1: WHEN the pyramid skill is read THEN it has the next-goal step, triggered by the risky journey on main", () => {
   const skill = read(SKILL);
-  assert.match(skill, /^9\. \*\*Outline the next goal before the gate\.\*\* .*risky journey works on main/m);
+  assert.match(skill, /^10\. \*\*Outline the next goal before the gate\.\*\* .*risky journey works on main/m);
   const note = section(skill, "The next-goal note");
   assert.ok(note, "found the next-goal note section");
   assert.match(note, /`routing`'s CTO role/);
