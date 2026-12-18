@@ -22,7 +22,7 @@ Runs each scenario twice, with the onRails kit installed and without, and compar
   --scenario <a,b>       only these scenarios (default: all but the opt-in ones)
   --model <id>           model for every run (default: ${DEFAULTS.model})
   --max-turns <n>        agent turns per run (default: ${DEFAULTS.maxTurns})
-  --timeout <sec>        wall-clock limit per run (default: ${DEFAULTS.timeoutSec})
+  --timeout <sec>        wall-clock limit across all sessions in one arm run (default: ${DEFAULTS.timeoutSec})
   --max-budget-usd <n>   Claude Code's spending stop per run (default: ${DEFAULTS.maxBudgetUsd})
   --repeat <n>           runs per arm per scenario, 1 to ${MAX_REPEAT} (default: ${DEFAULTS.repeat})
   --max-runs <n>         cap Claude sessions across both arms and all repeats (default: ${DEFAULTS.maxRuns}, never above ${HARD_CAP})

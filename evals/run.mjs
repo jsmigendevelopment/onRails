@@ -90,10 +90,11 @@ async function runChecks(scenario, ctx) {
 async function runSessions(scenario, opts, cwd) {
   const sessions = [];
   const env = claudeEnv(process.env, { configDir: opts.configDir });
+  const deadlineMs = performance.now() + opts.timeoutSec * 1000;
   for (const prompt of [scenario.prompt, ...scenario.freshPrompts]) {
     const followUps = sessions.length === 0 ? scenario.followUps : [];
     // Wait for the previous process to exit. Carry the fixture forward without resuming its conversation.
-    const run = await runClaude({ bin: opts.claude, cwd, env, prompt, timeoutSec: opts.timeoutSec, followUps,
+    const run = await runClaude({ bin: opts.claude, cwd, env, prompt, deadlineMs, followUps,
       args: claudeArgs({ ...opts, tools: scenario.tools, streamInput: followUps.length > 0 }) });
     const { stdout, ...outcome } = run;
     sessions.push({ ...outcome, prompt, events: parseStream(stdout) });
@@ -184,7 +185,7 @@ function dryRun(scenarios, opts, version) {
   const args = claudeArgs(opts);
   const each = opts.repeat > 1 ? ` (${opts.repeat} per arm)` : "";
   console.log(`Dry run: ${plannedRuns(scenarios, opts)} run(s) of claude${each}, model ${opts.model}, kit ${version}. Nothing runs, nothing is written.`);
-  console.log(`Limits per run: ${opts.maxTurns} turns, ${opts.timeoutSec} s, $${opts.maxBudgetUsd} budget. Cap: ${opts.maxRuns} runs.`);
+  console.log(`Limits: ${opts.maxTurns} turns and $${opts.maxBudgetUsd} budget per session, ${opts.timeoutSec} s per arm. Cap: ${opts.maxRuns} runs.`);
   console.log(`Command (prompt on stdin): ${opts.claude} ${args.map((a) => (/[\s(*,]/.test(a) ? JSON.stringify(a) : a)).join(" ")}`);
   for (const s of scenarios) {
     const own = withLimits(opts, s.limits);

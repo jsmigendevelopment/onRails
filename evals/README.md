@@ -89,7 +89,7 @@ A tool that reads a results file reads each scenario's runs through `runsOf()` i
 |---|---|---|
 | Model | `claude-haiku-5-5` | `--model` |
 | Turns per run | 12 | `--max-turns` (Claude Code's own flag). A scenario can set its own turns, time and budget (`one-prompt`: 60 turns, 600 s, $1.50; `ci-never-starts`: 24 turns, 300 s; a scenario's budget never above $2); a flag still wins |
-| Time per run | 240 s, then the run is killed | `--timeout` |
+| Time per arm run | 240 s across all sessions, then the active process is killed | `--timeout` |
 | Dollars per run | $0.50, then Claude Code stops | `--max-budget-usd` (Claude Code's own flag). `one-prompt` sets $1.50 for its 60 turns |
 | Claude sessions per invocation | 40, never above 40 | `--max-runs` counts sessions across both arms and all repeats. The usual scenario uses two sessions per repeat. `owner-ask-recovery` uses ten because each arm starts four fresh sessions after intake. The runner exits 2 before starting if the total exceeds the cap. The default run skips opt-in scenarios (`export const optIn = true`). Use `--scenario` to include one. |
 | When they run | the person's own call, by hand, when they choose to (it spends money or plan limits); the loop runs only `npm run test:evals` and `node evals/run.mjs --dry-run` | `npm run evals`; never GitHub Actions (decision 27; #134 removes the kit's own `evals.yml`); no schedule |
