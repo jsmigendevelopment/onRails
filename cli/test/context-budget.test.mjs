@@ -5,8 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "./child.mjs";
-import { cpSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAX_DESCRIPTION_BYTES, measure } from "../../scripts/skill-descriptions.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
@@ -14,9 +14,9 @@ import { safeEnv, tmp } from "./helpers.mjs";
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const SKILLS = join(REPO, ".agents", "skills");
 const HOOK = ".claude/hooks/session-start.mjs";
-// The files the hook's own text reads. The update check, the process registry, the git hooks and the work log are left
-// out of the copy: they reach the network or change the clone, and print nothing on a quiet day.
-const HOOK_READS = [HOOK, "docs/state.md", "docs/profile.toml", ".agents/skills/research/scripts/prose-toml.mjs"];
+// What the hook and the helpers it runs read: the update check, the process registry, the git hooks and the work log
+// live under .agents, the hook under .claude. The copy keeps their writes off this clone.
+const HOOK_READS = [".agents", ".claude", "docs/state.md", "docs/profile.toml"];
 
 /**
  * Each number's ceiling now, and the target #2377 sets for it. The two totals hold the session-start output, which
@@ -26,26 +26,42 @@ const HOOK_READS = [HOOK, "docs/state.md", "docs/profile.toml", ".agents/skills/
 const BUDGETS = {
   root: { ceiling: 20_146, target: 6 * 1024 },
   description: { ceiling: MAX_DESCRIPTION_BYTES, target: MAX_DESCRIPTION_BYTES },
-  alwaysLoaded: { ceiling: 28_342 + 512, target: 12 * 1024 },
-  coordinatorWake: { ceiling: 115_201 + 512, target: 40 * 1024 },
+  alwaysLoaded: { ceiling: 28_595 + 512, target: 12 * 1024 },
+  coordinatorWake: { ceiling: 118_586 + 512, target: 40 * 1024 },
 };
 
 const bytes = (path) => readFileSync(join(REPO, path)).length;
 
-/** The bytes the session-start hook prints for this repo's state, run in a fresh one-commit copy. */
+/**
+ * A home that fixes every helper's output: the update check finds a fresh cache naming a major release over the
+ * installed plugin, so it prints its line without asking npm, and the registry and the work log start empty.
+ */
+function fixedHome() {
+  const home = tmp("onrails-context-budget-home-");
+  const plugins = join(home, ".claude", "plugins");
+  mkdirSync(join(home, ".onrails"), { recursive: true });
+  mkdirSync(plugins, { recursive: true });
+  writeFileSync(join(home, ".onrails", "latest.json"), JSON.stringify({ checkedAt: new Date().toISOString(), latest: "99.0.0", breaking: true }));
+  writeFileSync(join(plugins, "installed_plugins.json"), JSON.stringify({ plugins: { "core@onrails": [{ version: "0.0.1" }] } }));
+  return { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), CLAUDE_CODE_PLUGIN_CACHE_DIR: plugins, CODEX_HOME: join(home, ".codex") };
+}
+
+/** The bytes the session-start hook prints for this repo's state, helpers included, run in a fresh one-commit copy. */
 function sessionStartBytes() {
   const dir = tmp("onrails-context-budget-");
   for (const path of HOOK_READS) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
-    cpSync(join(REPO, path), join(dir, path));
+    cpSync(join(REPO, path), join(dir, path), { recursive: true });
   }
   const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: dir, env: safeEnv(), stdio: "ignore" });
   git("init", "-q", "-b", "main");
   git("add", "-A");
   git("commit", "-q", "-m", "state");
-  const r = spawnSync(process.execPath, [join(dir, HOOK)], { cwd: dir, encoding: "utf8", env: safeEnv({ CLAUDE_PROJECT_DIR: dir }) });
+  const r = spawnSync(process.execPath, [join(dir, HOOK)], { cwd: dir, encoding: "utf8", env: safeEnv({ CLAUDE_PROJECT_DIR: dir, ...fixedHome() }) });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /### docs\/state\.md/, "the hook printed the state it is measured on");
+  assert.match(r.stdout, /onRails 99\.0\.0 is a major release/, "the update check's line is measured");
+  assert.match(r.stdout, /Git hooks: installed/, "the git hook installer's lines are measured");
   return Buffer.byteLength(r.stdout, "utf8");
 }
 
@@ -84,6 +100,7 @@ test("AC-2377-1: WHEN the always-loaded text and the coordinator wake are measur
   const line = (name, value, { ceiling, target }) => t.diagnostic(`${name}: ${value} B (ceiling ${ceiling} B, target ${target} B)`);
   line("root AGENTS.md", m.root, BUDGETS.root);
   line(`largest of ${m.descriptions.length} skill descriptions`, m.descriptionMax, BUDGETS.description);
+  for (const { file, bytes: b } of m.descriptions) t.diagnostic(`description in ${relative(REPO, file)}: ${b} B`);
   t.diagnostic(`skill descriptions total: ${m.descriptionTotal} B`);
   t.diagnostic(`session-start output: ${m.sessionStart} B`);
   line("always loaded (root + descriptions + session start)", m.alwaysLoaded, BUDGETS.alwaysLoaded);
