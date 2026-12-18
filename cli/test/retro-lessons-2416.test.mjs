@@ -74,6 +74,8 @@ test("AC-1: WHEN retro, back and afk are read on Full THEN no step searches, fil
     for (const name of ["retro", "back", "afk"]) {
       assert.doesNotMatch(text(name), /gh (issue|search|api)[^`\n]*--repo jsmigendevelopment\/onRails|gh issue create|the retro filed them/i, `${base}/${name}`);
     }
+    // #2579: afk's hard stop, which runs the retro, lives in references/overnight.md.
+    assert.doesNotMatch(readFileSync(join(REPO, base, "afk", "references", "overnight.md"), "utf8"), /gh (issue|search|api)[^`\n]*--repo jsmigendevelopment\/onRails|gh issue create|the retro filed them/i, `${base}/afk/references/overnight.md`);
     assert.match(text("retro"), /kit-lesson\.mjs stage/, `${base}/retro`);
     assert.match(text("retro"), /At every level, Full included, nothing goes upstream/, `${base}/retro`);
   }
