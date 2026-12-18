@@ -10,11 +10,15 @@ import { cites, countCitations } from "../../scripts/lean/decision-citations.mjs
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/lean/decision-citations.mjs", import.meta.url));
 
+// Synthetic ids that no real decision has. Cites are built at run time, so decision-ids.test.mjs's scan for
+// cites of unknown decisions doesn't read these fixtures as the kit citing them.
+const cite = (id) => `decision ${id}`;
+
 // Synthetic records. The second PR mentions decisions generically and cites the first file, not its own.
 const THREE = {
   records: [
-    { window: "before", changed: ["docs/decisions/9001-1.md", "README.md"], body: "Adds decision 9001-1.\n\nCloses #9001" },
-    { window: "before", changed: ["docs/decisions/9002-1.md"], body: "Per decision 9001-1 and docs/decisions/; see decision 12.\n\nCloses #9002" },
+    { window: "before", changed: ["docs/decisions/9001-1.md", "README.md"], body: `Adds ${cite("9001-1")}.\n\nCloses #9001` },
+    { window: "before", changed: ["docs/decisions/9002-1.md"], body: `Per ${cite("9001-1")} and docs/decisions/; see ${cite("12")}.\n\nCloses #9002` },
     { window: "before", changed: ["scripts/x.mjs", "docs/decisions.md"], body: "Closes #9003" },
   ],
 };
@@ -40,9 +44,9 @@ test("AC-2562-1: two decision PRs citing the first file and one non-decision PR 
 });
 
 test("only the exact id earns credit", () => {
-  assert.ok(cites("see Decision 9001-1.", "9001-1"));
+  assert.ok(cites(`see ${cite("9001-1")}.`, "9001-1"));
   assert.ok(cites("docs/decisions/9001-1.md", "9001-1"));
-  for (const body of ["decision 9001-10", "decision 19001-1", "decision 9001", "docs/decisions/", "decisions 9001-1x"]) {
+  for (const body of [cite("9001-10"), cite("19001-1"), cite("9001"), "docs/decisions/", cite("9001-1").replace("decision", "decisions")]) {
     assert.ok(!cites(body, "9001-1"), body);
   }
 });

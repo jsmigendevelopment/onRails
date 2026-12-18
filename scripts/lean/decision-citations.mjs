@@ -26,7 +26,7 @@ export function changedIds(changed) {
   return [...new Set(changed.map((p) => DECISION_FILE.exec(p)?.[1]).filter(Boolean))];
 }
 
-/** True when `body` cites exactly `id`: `decision 2562-1` never matches 2562-10 or 12562-1. */
+/** True when `body` cites exactly `id`: a cite of id 2562-1 never matches 2562-10 or 12562-1. */
 export function cites(body, id) {
   const e = escape(id);
   return new RegExp(`(?:\\bdecision\\s+|docs/decisions/)${e}(?![\\d-])`, "i").test(body);
