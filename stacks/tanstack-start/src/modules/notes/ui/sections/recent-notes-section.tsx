@@ -34,8 +34,11 @@ export function RecentNotesSection({ currentId }: { currentId: string }) {
 }
 
 function RecentNotes({ currentId }: { currentId: string }) {
-  const { data } = useSuspenseInfiniteQuery(notesQueries.recent())
-  const others = data.pages.flatMap((page) => page.items).filter((note) => note.id !== currentId)
+  const { data } = useSuspenseInfiniteQuery({
+    ...notesQueries.recent(),
+    select: ({ pages }) => pages.flatMap((page) => page.items.map(({ id, title }) => ({ id, title }))),
+  })
+  const others = data.filter((note) => note.id !== currentId)
   return (
     <Card>
       <CardHeader>

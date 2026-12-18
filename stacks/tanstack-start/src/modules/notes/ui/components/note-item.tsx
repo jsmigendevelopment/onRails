@@ -2,14 +2,15 @@ import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { useDeleteNote } from '@/modules/notes/hooks/use-notes'
+import { useDeleteNote, useNotePending } from '@/modules/notes/hooks/use-notes'
 import type { NoteDto } from '@/modules/notes/types'
 
 import { LazyNoteRenameForm } from './lazy-note-forms'
 
 /** One row: the title links to the note's page; rename and delete apply at once (optimistic). */
-export function NoteItem({ note }: { note: NoteDto }) {
+export function NoteItem({ note }: { note: Pick<NoteDto, 'id' | 'title'> }) {
   const remove = useDeleteNote()
+  const pending = useNotePending(note.id)
   const [editing, setEditing] = useState(false)
 
   if (editing)
@@ -28,10 +29,10 @@ export function NoteItem({ note }: { note: NoteDto }) {
       >
         {note.title}
       </Link>
-      <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+      <Button size="sm" variant="ghost" disabled={pending} onClick={() => setEditing(true)}>
         Rename
       </Button>
-      <Button size="sm" variant="ghost" onClick={() => remove.mutate({ id: note.id })}>
+      <Button size="sm" variant="ghost" disabled={pending} onClick={() => remove.mutate({ id: note.id })}>
         Delete
       </Button>
     </li>

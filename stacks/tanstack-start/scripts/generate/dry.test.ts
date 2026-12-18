@@ -248,3 +248,21 @@ describe('pnpm routes:generate --dry plans, never rewrites (AC-710-6)', () => {
     expect(snapshot(dir)).toEqual(before)
   })
 })
+
+it('AC-2324-3: the first generated route starts its list and the hook selects row data', () => {
+  const app = scratch(true)
+  const route = readFileSync(join(app, 'src/routes/dry-widgets.tsx'), 'utf8')
+  const hooks = readFileSync(join(app, 'src/modules/dry-widgets/hooks/use-dry-widgets.ts'), 'utf8')
+  expect(route).toContain('context.queryClient.query(dryWidgetsQueries.list())')
+  expect(hooks).toContain('select:')
+})
+
+it('AC-2324-2: a generated page includes the test for independent delete actions', () => {
+  const app = scratch(true)
+  const test = readFileSync(join(app, 'e2e/dry-widgets-pending.spec.ts'), 'utf8')
+  expect(test).toContain("navigate(page, '/dry-widgets')")
+  expect(test).toContain('AC-2324-2')
+  const withoutPage = generate(scratch(false), 'new-module.ts', [MOD, '--no-route', '--dry'])
+  expect(withoutPage.status).toBe(0)
+  expect(withoutPage.stdout).not.toContain('pending.spec.ts')
+})

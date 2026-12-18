@@ -72,3 +72,39 @@ describe('optimistic note writes', () => {
     expect(titles(client, listKey)).toEqual(['Note 3', 'Note 1'])
   })
 })
+
+it('AC-2324-1: a failed rename keeps a concurrent deletion and newly loaded pages', async () => {
+  const client = seeded()
+  const undo = await optimisticRename(client, { id: 'id-2', title: 'Changed' })
+  await optimisticDelete(client, { id: 'id-1' })
+  client.setQueryData<InfiniteData<Page<NoteDto>>>(
+    listKey,
+    (data) =>
+      data && {
+        pages: [...data.pages, { items: [note(4)], nextCursor: null }],
+        pageParams: [...data.pageParams, 'next'],
+      },
+  )
+  undo()
+  expect(titles(client, listKey)).toEqual(['Note 3', 'Note 2', 'Note 4'])
+  expect(titles(client, otherListKey)).toEqual(['Note 2'])
+  expect(client.getQueryData<NoteDto>(detailKey)?.title).toBe('Note 2')
+})
+
+it('AC-2324-1: a failed delete keeps a different rename and leaves evicted lists alone', async () => {
+  const client = seeded()
+  const undo = await optimisticDelete(client, { id: 'id-2' })
+  await optimisticRename(client, { id: 'id-1', title: 'Kept' })
+  client.removeQueries({ queryKey: otherListKey })
+  undo()
+  expect(titles(client, listKey)).toEqual(['Note 3', 'Note 2', 'Kept'])
+  expect(client.getQueryData(otherListKey)).toBeUndefined()
+})
+
+it('AC-2324-1: a failed delete restores the original order even when a preceding note is gone', async () => {
+  const client = seeded()
+  const undo = await optimisticDelete(client, { id: 'id-2' })
+  await optimisticDelete(client, { id: 'id-3' })
+  undo()
+  expect(titles(client, listKey)).toEqual(['Note 2', 'Note 1'])
+})

@@ -44,7 +44,7 @@ function NotesBody() {
     return <ErrorState message={list.error.message} onRetry={() => void list.refetch()} />
   }
 
-  const notes = list.data.pages.flatMap((page) => page.items)
+  const notes = list.data
   const loadMore = async () => {
     await list.fetchNextPage()
     await navigate({
