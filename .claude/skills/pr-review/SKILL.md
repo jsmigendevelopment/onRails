@@ -38,7 +38,8 @@ You did not write this code. Judge only the **issue, the diff and the check resu
    - no business logic in a controller, and no SQL in a service;
    - no hand-rolled components the UI kit already has;
    - no one-off colours, spacing or font sizes, and no new design token the person didn't approve (on Full, a new token recorded as "AI pick, not reviewed" passes, as `build` step 7 says);
-   - the screens match `docs/design.md`.
+   - the screens match `docs/design.md`;
+   - nothing contradicts `docs/research-digest.md`, if the app has one, unless a newer decision replaces that line.
 5. **Code rules.** Check each one. Lint catches some, not all:
    - [ ] **Reuse:** no new helper, component or util that duplicates one the repo already has. Search for it.
    - [ ] **Simple:** no new abstraction, layer, factory or generic with only one real use.
@@ -136,9 +137,12 @@ Post **one comment** on the pull request. Don't use GitHub's approve button: the
 - **A re-review of a merge commit** (`coordinate`, "Base behind main?") is a second verdict comment of the same shape: it starts with `Code review: <verdict> @ <sha>` and has its `Checks:` line at the start of its own line, both with the merge commit's sha.
 - **Briefed as the weakening review** (Full automation)? Follow "The weakening review" in `../automation/references/full.md`: one question, then the exact pass or fail comment. The comment is all: `coordinate` runs the guard from the session before the merge, so no label and no re-run.
 - **`docs/stack.md` says the one code review writes the weakening line** (the kit's own repo, decision 28)? There's no separate weakening review, so you are it, on every pull request: the guard watches more than step 8 names (deleted tests, `package.json` check keys, `docs/stack.md`; the full list is in `../automation/references/full.md`). Answer its one question: **does this weaken, skip or delete any check or rule?** For example, a removed or loosened test, a raised budget, a lint rule turned off, a hook removed, or a `skip` or `eslint-disable` with no issue number. Then put the line in your verdict comment, right after the second line: `Weakening review: pass @ <full head sha>` only on no, or when the issue asked for it; else `Weakening review: fail @ <sha>` with the lines. Never both.
+- **Name your run** (#2348) on a line of its own: `Reviewer run: <your session or thread id> · <model>` (the model as your session shows it, else `unknown`). `merge-ready.mjs` merges only on an approval whose run is none of the builder runs: an approval without this line never merges.
 - Then numbered findings: the file and line, what's wrong, the fix. Mark each one **must fix** or **nice to have.** In the risky lane, mark mandatory stops and the four blockers above **must fix.** Only must-fix findings block the merge.
 
 A verdict covers that commit only. Then add a board event: `node .agents/skills/coordinate/scripts/board.mjs event review pr=<n> verdict="code review: approve @ <sha>"`.
+
+**Last, after you post the verdict:** run `node .agents/skills/coordinate/scripts/merge-ready.mjs --repo <owner>/<repo> --merge-only` from your checkout of main and put its lines in your report. An approval then merges at once, and a merge never waits on the next sweep (#2348). `--merge-only` leaves a request for changes to the coordinator's sweep, which queues the fix round. Exit 3 (`stopped:`) means the loop is stopped or the `/afk` hard stop passed: nothing merged, and that's fine.
 
 End the verdict comment with the output of two commands, pasted as printed (never type the JSON by hand):
 - `node .agents/skills/coordinate/scripts/insights.mjs line job job=review-code pr=<pr> sha=<sha> outcome=<pass|fail> model=<model> effort=<effort> tool=<tool> started=<started>`

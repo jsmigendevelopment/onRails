@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { figures, project, readme, run, spec, svgOf, texts, viewBox } from "./figures-render-helpers.mjs";
-import { checkSvg } from "../../.agents/skills/figures/scripts/check-svg.mjs";
+import { checkSvg } from "../../.agents/tools/figures/scripts/check-svg.mjs";
 
 test("AC-1116-4: WHEN a label is longer than its box THEN it wraps onto new lines, the box grows and no text leaves the viewBox", () => {
   const names = ["long-flow", "long-table", "long-stack", "long-bar"];

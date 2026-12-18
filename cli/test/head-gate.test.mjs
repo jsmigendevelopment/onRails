@@ -150,3 +150,23 @@ test("AC-2366-6: WHEN missing-records.mjs --after-gate runs THEN head-gate.mjs i
   assert.match(ok.stdout, /^- head-gate\.mjs: pass \(exit 0\)/m);
   assert.ok(readFileSync(join(REPO, SCRIPTS, "missing-records.mjs"), "utf8").includes("head-gate.mjs"));
 });
+
+test("AC-2457-4: WHEN the predicate runs with checks off THEN it reads the review, request-changes and conflicts, never a check result", async (t) => {
+  const review = (comments, head = SHA, mergeable) => headGate({ pr: 40, sha: SHA, head, comments, trusted, changedFiles: CHANGED, kit: true, checks: false, mergeable });
+  await t.test("an approval alone merges, with no check record or a failing one", () => {
+    assert.deepEqual(review([approve()]), []);
+    assert.deepEqual(review([comment(13, `Checks: fail @ ${SHA}\n${checkRecord([[BUILD, "fail"]], { state: "failure" })}`), approve()]), []);
+  });
+  await t.test("no approval, a request for changes, a must-fix record, an old head or a conflict blocks", () => {
+    assert.match(review([]).join("\n"), /no trusted, unedited `Code review: approve/);
+    assert.match(review([approve(), comment(14, `Code review: request changes @ ${SHA}`)]).join("\n"), /comment 14 requests changes/);
+    assert.match(review([approve(SHA, 2)]).join("\n"), /counts 2 must-fix/);
+    assert.match(review([approve()], OLD).join("\n"), /head is a{40}, not/);
+    assert.match(review([approve()], SHA, false).join("\n"), /merge conflict/);
+    assert.match(review([approve(SHA, 0, { login: "stranger" })]).join("\n"), /no trusted, unedited `Code review: approve/);
+  });
+  await t.test("the reasons never name a check", () => {
+    const reasons = review([comment(13, `Checks: fail @ ${SHA}`)], OLD, false).join("\n");
+    assert.doesNotMatch(reasons, /Checks:|check record|build|typecheck/);
+  });
+});
