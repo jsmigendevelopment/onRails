@@ -134,7 +134,11 @@ const SHIM_TARGET = /"%~?dp0%?\\([^"%]+)"\s+%\*/i;
 export function claudeStart(program, args, { platform = process.platform, env = process.env, cwd = process.cwd(), execPath = process.execPath } = {}) {
   let file = program;
   if (!isAbsolute(program)) {
-    const how = commandFor(program.replace(/\.(cmd|exe)$/i, ""), [], { platform, env, cwd });
+    // A full path starts that very file. A bare claude.cmd or claude.exe is looked up with that suffix alone, so a
+    // sibling with the other suffix never starts in its place.
+    const ext = /\.(cmd|exe)$/i.exec(program)?.[0];
+    const lookup = ext ? { ...env, PATHEXT: ext } : env;
+    const how = commandFor(ext ? program.slice(0, -ext.length) : program, [], { platform, env: lookup, cwd });
     if (how.why) throw refuse(`claude can't start: ${how.why}`);
     // commandFor wraps a .cmd for cmd.exe as one verbatim line, `""<path>" "` when there are no words: take the path back.
     file = how.verbatim ? /^""(.+)" "$/.exec(how.args.at(-1))?.[1] : how.file;

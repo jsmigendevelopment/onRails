@@ -277,17 +277,38 @@ const WIN = (prefix) => ({ PATH: prefix, PATHEXT: ".com;.exe;.bat;.cmd" });
 test("AC-2363-2: WHEN claude on Windows is an npm .cmd shim THEN launch starts its script under node, never cmd.exe, and the prompt reaches claude unchanged", () => {
   const { dir } = project();
   const npm = npmClaude();
-  const args = ["--permission-mode", "auto", "-p", WORDS];
+  const env = { ...WIN(npm.prefix), ONRAILS_SESSION_MODE: "auto" };
+  const flags = launchArgs("auto");
   for (const program of ["claude", "claude.cmd", join(npm.prefix, "claude.cmd")]) {
-    const start = claudeStart(program, args, { platform: "win32", env: WIN(npm.prefix), cwd: dir });
+    const start = claudeStart(program, [...flags, "-p", WORDS], { platform: "win32", env, cwd: dir });
     assert.equal(start.file, process.execPath, program);
-    assert.deepEqual(start.args, [npm.script, ...args], program);
+    assert.deepEqual(start.args, [npm.script, ...flags, "-p", WORDS], program);
+    assert.equal(start.env.ONRAILS_SESSION_MODE, "auto");
     assert.equal(start.env.NoDefaultCurrentDirectoryInExePath, "1");
   }
-  const start = claudeStart("claude", args, { platform: "win32", env: WIN(npm.prefix), cwd: dir });
-  const r = spawnSync(start.file, start.args, { encoding: "utf8", env: safeEnv() });
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(npm.seen(), args);
+  // Print mode, an interactive first prompt with no -p, a prompt after other flags, and a flag value cmd.exe would split.
+  for (const words of [["-p", WORDS], ["Review the queue"], ["-p", "--model", "x", "build #7: fix the list"], ["-p", "build"],
+    ["-p", "--append-system-prompt", "a & b", WORDS]]) {
+    const start = claudeStart("claude", [...flags, ...words], { platform: "win32", env, cwd: dir });
+    const r = spawnSync(start.file, start.args, { encoding: "utf8", env: safeEnv() });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(npm.seen(), [...flags, ...words]);
+  }
+});
+
+test("AC-2363-2: WHEN claude.cmd and claude.exe sit side by side THEN the file named is the file that starts", () => {
+  const { dir } = project();
+  const npm = npmClaude();
+  const exe = join(npm.prefix, "claude.exe");
+  writeFileSync(exe, "");
+  const env = { PATH: npm.prefix, PATHEXT: ".exe;.cmd" };
+  for (const program of [join(npm.prefix, "claude.cmd"), "claude.cmd"]) {
+    const start = claudeStart(program, ["Review the queue"], { platform: "win32", env, cwd: dir });
+    assert.deepEqual([start.file, start.args], [process.execPath, [npm.script, "Review the queue"]], program);
+  }
+  for (const program of [exe, "claude.exe", "claude"]) {
+    assert.equal(claudeStart(program, [], { platform: "win32", env, cwd: dir }).file, exe, program);
+  }
 });
 
 test("AC-2363-2: WHEN claude on Windows is an .exe, or a shim for one THEN launch starts the .exe with the words as they are", () => {
@@ -308,10 +329,12 @@ test("AC-2363-3: WHEN a Windows shim's target can't be found THEN launch refuses
   writeFileSync(join(odd, "claude.cmd"), "@echo off\r\nnode C:\\elsewhere\\cli.js %*\r\n");
   const missing = npmClaude();
   rmSync(missing.script);
-  for (const prefix of [odd, missing.prefix, tmp("onrails-session-none-")]) {
+  for (const prefix of [odd, missing.prefix]) {
     assert.throws(() => claudeStart("claude", ["-p", WORDS], { platform: "win32", env: WIN(prefix), cwd: dir }),
-      (e) => e.exit === 2 && /claude can't start/.test(e.message), prefix);
+      (e) => e.exit === 2 && /claude can't start: .*cmd\.exe would read the prompt/.test(e.message), prefix);
   }
+  assert.throws(() => claudeStart("claude", [], { platform: "win32", env: WIN(tmp("onrails-session-empty-")), cwd: dir }),
+    (e) => e.exit === 2 && /claude can't start: claude isn't on your PATH/.test(e.message));
 });
 
 test("AC-2: WHEN a worktree's folder name differs from the board's project THEN the hook records the prompt where the sweep reads it", () => {
