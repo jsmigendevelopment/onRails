@@ -28,7 +28,9 @@ pass 1  Works ████ ████  ████   ████ ███�
 
 - **The MVP is 3 passes.** More needs a written reason in `docs/decisions.md` and the person's yes (on Full, the reason and an FYI). Never more than 4.
 - **The core slice is the tallest column.** Supporting slices stop once they serve the core.
-- **The end of pass 3 is "MVP complete" on the test site. It is not launch.** Launch is the person's call, on the always-stop list, any time after.
+- **The end of pass 1 is "MVP reached". The end of pass 3 is "v1 ready on the test site". Neither is launch.** Launch is the person's call, on the always-stop list, any time after.
+- **The first plan outlines all of v1 in breadth,** every pass and slice, and details only the current pass in steps.
+- **Each milestone carries one line:** "For <who>, <actor> can <job>; <owner> then decides".
 
 ## What goes in the MVP pyramid
 
@@ -39,13 +41,13 @@ Only the core, the supporting slices the core can't work without, and the floor 
 
 ## After the MVP: the hourglass
 
-Past "MVP complete" the shape turns upside down and gets wider: more features each layer.
+Past "v1 ready" the shape turns upside down and gets wider: more features each layer.
 
 ```
 layer 3   ████ ████ ████ ████ ████ ████     new features, each in thin · plus a pass on what's there
 layer 2     ████ ████ ████ ████
 layer 1        ████ core ████
-──────────────── MVP complete ────────────────
+───────────── v1 ready (test site) ────────────
 pass 3            ████
 pass 2      ████  ████  ████
 pass 1  ████ ████ ████ ████ ████
@@ -79,9 +81,10 @@ pass 1  ████ ████ ████ ████ ████
 3. **List the slices** from `docs/mvp.md`. One slice is one thing a user can do, end to end. Name the **core.** Keep only slices that pass "does the core work without it?". Not every app needs auth.
 4. **Design what the slices share.** Start from the approved screens and tokens in `docs/design.md` and `docs/wireframes/index.html`. No approval row in `docs/decisions.md`? Stop and run `wireframes` first. On Full automation, a `Wireframes: AI pick, not reviewed` row counts as the approval. Apply the tokens to the UI kit's theme, then write the schema and the API contracts the screens need. A screen that must change goes back through `wireframes` for approval. On Full, the changed screen is "AI pick, not reviewed" with an FYI, and the plan goes on. Builders follow this design. They don't invent their own.
 5. **Outline every pass.** For each: the milestone name, its slices, and one line per slice on what "better" means.
-6. **Cut the current pass into steps,** and only the current pass. For each of its slices, list the smallest changes a person can try, and put each through the thin test below. Order them: slice 0 first, then the step that proves the riskiest idea, usually in the core. Fill in "After" only where one step truly needs another, so steps that don't can be built at the same time.
+6. **Cut the current pass into steps,** and only the current pass. For each of its slices, list the smallest changes a person can try, and put each through the thin test below. Order them: slice 0 first, then the step that proves the riskiest idea, usually in the core. Fill in "After" only where one step truly needs another, so steps that don't can be built at the same time. The optional Needs and Makes columns name what a step uses and what it adds; the checker warns when a step needs something no earlier step makes. Each slice names one journey check, in the Slices table, that runs across its merged steps. Does a capability claim to save the owner time? The first step after the skeleton times how the owner does it today.
+   - **Map every must-have.** Copy each approved must-have from `docs/mvp.md`, with its ID, into the Must-haves table. Its Covered by cell names a step, a pass, or `deferred · decision <id>` when the owner approved dropping it. The checker prints any uncovered ID and the count.
 7. **Write `docs/pyramid.md`** from the `idea` skill's template: the steps go in its steps table, and the current pass is marked `building`.
-8. **Check the cut:** `node .agents/skills/pyramid/scripts/check-plan.mjs docs/pyramid.md`. Fix an error by cutting again, not by rewording the row. **Done when** it exits 0 (an empty plan, a slice the current pass covers with no step, or a step with no line estimate or one at 1,000 or more, fails it), every pass has an outline row, and only the current pass has steps. Read each warning: it flags a possible layer or developer check. Fix it if you agree.
+8. **Check the cut:** `node .agents/skills/pyramid/scripts/check-plan.mjs docs/pyramid.md`. Fix an error by cutting again, not by rewording the row. **Done when** it exits 0 (an empty plan, a slice the current pass covers with no step, a step with no line estimate or one at 1,000 or more, a loop in After, a wait for a later pass, or an unmapped must-have fails it), every pass has an outline row, and only the current pass has steps. Read each warning: it flags a possible layer or developer check. Fix it if you agree.
 9. **Challenge it, on a trigger only:** `node .agents/skills/pyramid/scripts/challenge.mjs triage docs/pyramid.md` (add `--parked-parent` when this plan's parent was parked before). It writes the plan's one log line every time. It prints `challenge: due` on a risky or one-way step, an open input, three or more dependent steps, a parked parent or a replaced decision: run one fresh "break the plan" read (`references/challenge.md`). `challenge: none`? No read. The same applies to a decision touching privacy, security, public wording, money or irreversible data. It is a log-only pilot: its verdict never holds up the hand-off. Then hand off to `issues` for that pass only.
 10. **Outline the next goal before the gate.** Do this once the current pass's risky journey works on main, so no idle gap opens between passes. See below.
 
@@ -108,7 +111,7 @@ A step passes when all four are true:
 3. **It's small:** size 4 or under on the complexity scale in `issues`, which is one screen, form or rule on a module that exists. A 5 to 7 says why it can't be cut, and at most one step in three is that big. **Its pull request stays under 1,000 changed lines,** not counting generated files, lockfiles and test fixtures. Write the estimate, tests included, in the Lines column: `about 300 lines`. Aim for about 400. A step at 1,000 or more is cut again before the issues are written. Only a change that can't be split, like a mechanical rename, writes `exception: <reason>`. The issue's `Size:` line starts from this cell, and the checker reads it the same way the issues check does.
 4. **It's one thing:** one path, one rule or one state. An "and" in its name often means two steps; the checker warns on it.
 
-- **Count them.** Fewer than two steps per slice means you listed slices, not steps. Cut again.
+- **Count them.** Fewer than two steps per slice often means you listed slices, not steps: the checker warns. A slice that really is one step can stay one.
 - **Ways to cut:** the plainest path first, then one rule at a time, one kind of data at a time, one state at a time (empty, error, loading), and the simple version before the nice one. `references/slicing.md` has each one with an example.
 - **One schema change per slice per pass.** A migration puts a step in the risky lane, and below Full that lane can wait for the person. On Full the lane gets an extra agent review instead (#103). So a slice's first step adds its whole table as `docs/design.md` has it, and the steps after it use that table.
 - **An open question isn't a step.** Use `research`, or make the first step the thinnest one that would prove the idea wrong.

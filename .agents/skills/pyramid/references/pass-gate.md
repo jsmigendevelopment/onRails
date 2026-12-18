@@ -26,7 +26,13 @@ The next goal was outlined before the gate, in `docs/next-goal.md` (`pyramid`, "
 
 **On Full automation, the gate doesn't wait** (#104). Step 3 is `qa`, trying the pass the way the person would, from the "To try" list on the test site, or on a local dev server on main while the test site is dark; sort its findings as above. Step 4 runs from the QA findings plus the audit, on the current model, with no "Ask first". Then mark the next pass `building` and send the person one ℹ️ FYI: what QA tried, what it found, what the next pass builds. They can still try it and steer any time.
 
-Then finish the pass's Gate record row in `docs/pyramid.md`: date, feedback issues, audit result, cleanup issues, the flow numbers, re-plan done. Mark the next pass `building`. The loop takes its steps along with any gate work still open.
+Then finish the pass's Gate record row in `docs/pyramid.md`, and run `check-plan.mjs` on it:
+
+- **Three receipts, kept apart:** Merged (the pull requests), Tried by (owner, QA or user) and Accepted by. A merge is never acceptance. Only someone who tried the pass can accept it, and QA never accepts: a QA-only try-out leaves Accepted by empty.
+- **A decision:** continue, change or stop. After v1: build, improve, discover, pause or decline.
+- **A paused or held gate** names a reason, an owner and a re-check trigger or date. The checker fails one without them.
+- **Debt keeps its ID.** Each finding in the Debt table has a stable ID, a tag (required, optional, resolved or in flight), the gate that saw it and an outcome (picked, deferred, resolved or dropped). Never both picked and deferred. At the next gate, every ID still open from the last one gets an outcome.
+- Then the feedback issues, audit result, cleanup issues and the flow numbers. Mark the next pass `building`. The loop takes its steps along with any gate work still open.
 
 ## Who does what
 
@@ -36,4 +42,4 @@ Then finish the pass's Gate record row in `docs/pyramid.md`: date, feedback issu
 
 ## After the MVP's last pass
 
-The MVP is complete on the test site. It is not launched. Run steps 1 to 3 the same way. In step 4, ask the person what's next: the first layer of the hourglass, more cleanup, or nothing yet. On Full, start the first hourglass layer, with an FYI. Then say: *"MVP complete; launch is your call."* Launch follows the always-stop list. Never start it because the pyramid ended.
+Pass 1's end is "MVP reached": the first version a person can use end to end. Pass 3's end is "v1 ready on the test site". It is not launched. Run steps 1 to 3 the same way. In step 4, ask the person what's next: the first layer of the hourglass, more cleanup, or nothing yet. On Full, start the first hourglass layer, with an FYI. Then say: *"v1 ready on the test site; launch is your call."* Launch follows the always-stop list. Never start it because the pyramid ended.
