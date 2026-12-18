@@ -2,7 +2,7 @@
 
 How the owner builds apps. These hold from day one, in every app the kit starts.
 
-[code-style.md](code-style.md) covers how code reads. This page covers how an app is put together: UI reuse, state, issues, imports, errors, loading, empty and error screens, UI layers, the API, money, time, the database, logs, analytics, OpenAPI, environment variables, translations, access control and the things that hurt to add later. The `build` skill follows it, the `pr-review` skill checks it, and a stack pack turns as much as it can into generators, lint and the checks the local gate runs before each merge.
+[code-style.md](code-style.md) covers how code reads. This page covers how an app is put together: UI reuse, state, issues, imports, errors, loading, empty and error screens, UI layers, the API, money, time, the database, logs, analytics, OpenAPI, environment variables, translations, access control and the things that hurt to add later. The `build` skill follows it, the `pr-review` skill checks it, and a stack pack turns as much as it can into lint and the checks the local gate runs before each merge.
 
 The examples name the default web stack (TanStack Start, TanStack Query, TanStack Router, Drizzle, Cloudflare). Another stack keeps the rule and swaps the library. Where a pick says "(until research confirms)", it's the mainstream choice and a `research` dossier may change it.
 
@@ -276,14 +276,14 @@ The tech grill asks: *"Support many languages from day one, or English only for 
 
 ## What tools enforce
 
-A stack pack turns these into generators, lint and the checks the session runs before merge, so the reviewer only judges what a tool can't:
+A stack pack turns these into lint and the checks the session runs before merge, so the reviewer only judges what a tool can't:
 
 | Rule | A tool can check or make |
 |---|---|
 | 3 | a check before merge (`pr:rules`): issue number in the branch name, `Closes #<n>` in the body, or the `no-issue` label |
 | 4 | lint: no `index.ts` re-export files outside published packages; the boundary rules |
 | 5 | lint: no `throw new Error(...)` outside `lib/`, no empty catch; a test that every error code has a message |
-| 6, 7 | generators for module, route, section and component that already hold the right shape, with `ErrorState`, `EmptyState` and a skeleton |
+| 6, 7 | an example module, route, section and component that already hold the right shape, with `ErrorState`, `EmptyState` and a skeleton; lint keeps copies in that shape |
 | 8, 15 | contract tests per version; an OpenAPI build step per version |
 | 10 | lint: no float or decimal column for money, no `parseFloat` near money; tests for rounding and splitting |
 | 11 | lint: no `Date.now()` or `new Date()` in a service, no `Date.parse`; daylight saving tests |

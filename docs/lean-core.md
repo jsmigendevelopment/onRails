@@ -26,3 +26,10 @@ The issue's earlier estimate (~39 KB) predates the cuts to `AGENTS.md` and to sk
 ## M1 target
 
 **40% lower than the baseline:** at most **8,958 B (~2,240 tokens)** per target. Re-run the script after each lean-core change and update the table.
+
+## Progress
+
+| Change | Claude Code | Codex |
+|---|---|---|
+| Before #2549 (aimain 18bd5a3f) | 13,590 B (~3,398 tokens) | 13,589 B (~3,398 tokens) |
+| #2549: the tech grill moves into `idea` (skills 30 → 29) | 13,460 B (~3,365 tokens) | 13,459 B (~3,365 tokens) |

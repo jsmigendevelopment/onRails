@@ -34,7 +34,7 @@ Go through every product topic in `grill`, in order, and every item on the floor
 - the picks it depends on, in the "Depends on" column;
 - one row in the "Auto grill" table of `grill-log.md`, source "AI pick" until the review.
 
-**Pick the one-way doors too.** They cost the most to undo, so they get a row now even though `stack` writes them up later:
+**Pick the one-way doors too.** They cost the most to undo, so they get a row now even though the tech grill (`idea` step 7) writes them up later:
 
 - the data model: what's stored, and who owns it;
 - auth and access: who signs in, and who sees what;

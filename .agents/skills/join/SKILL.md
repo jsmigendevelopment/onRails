@@ -53,7 +53,7 @@ Never remove an existing CI workflow in this step: tell the person what you foun
 
    - The person picks per row: **keep theirs, adopt ours, or merge.** Three rows a round, each with your recommendation. On Full, take your recommendation for every row and record it as "AI pick, not reviewed".
    - Write each answer to `docs/decisions.md` and to "Conventions this repo keeps" in `docs/architecture.md`.
-   - For an area the repo doesn't cover yet (forms, data grids, charts, Markdown, code highlighting, long lists, keyboard shortcuts), the kit's TanStack default (the `stack` skill's table) is the pick to confirm, not a question. A library the repo already uses for that area is a clash row like any other.
+   - For an area the repo doesn't cover yet (forms, data grids, charts, Markdown, code highlighting, long lists, keyboard shortcuts), the kit's TanStack default (the table in `idea`'s `references/stack.md`) is the pick to confirm, not a question. A library the repo already uses for that area is a clash row like any other.
    - **Never silently switch a repo to the kit's conventions.** "Adopt ours" means an issue for the move, not a quiet rewrite.
 
 5. **Offer a competitor scan** (optional, once): *"Want me to check what competitors do, in the background?"* On a yes, run the `research` skill's "Competitor scan" while you grill. Have the scan run `research-path.mjs` before it writes.
