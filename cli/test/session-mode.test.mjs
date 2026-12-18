@@ -2,10 +2,10 @@
 // and the sweep's report of a session stalled on a permission prompt. Times are written out, not computed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { launchArgs, sessionMode } from "../../.agents/skills/coordinate/scripts/session-mode.mjs";
+import { claudeStart, launchArgs, sessionMode } from "../../.agents/skills/coordinate/scripts/session-mode.mjs";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
 
@@ -239,6 +239,79 @@ test("AC-2363-3: WHEN the opt-out is bypassPermissions or the row can't be writt
   assert.equal(two.seen(), null);
   assert.equal(good.run(["launch", ...ROW, "mode=auto", "--", two.claude]).code, 2, "the caller can't set the mode");
   assert.equal(good.run(["launch", ...ROW, "--", "/bin/sh", "-c", "true"]).code, 2, "launch starts only claude");
+});
+
+test("AC-2363-3: WHEN claude can't start THEN the launch writes no ledger row", { skip: process.platform === "win32" }, () => {
+  const { dir, run } = project();
+  const r = run(["launch", ...ROW, "--", join(dir, "nowhere", "claude"), "-p", "build #7"]);
+  assert.equal(r.code, 2);
+  assert.match(r.err, /claude can't start/);
+  const listed = spawnSync(process.execPath, [LEDGER, "list", "--json", "--project", "app"], {
+    cwd: dir, encoding: "utf8", env: safeEnv({ HOME: run.home, USERPROFILE: run.home, CLAUDE_PROJECT_DIR: "" }),
+  });
+  assert.deepEqual(JSON.parse(listed.stdout || "[]"), []);
+});
+
+// The .cmd shim npm writes for a package's bin (cmd-shim), with its CRLF lines. Its node.exe line is not the target.
+const NPM_SHIM = (target) => [
+  "@ECHO off", "GOTO start", ":find_dp0", "SET dp0=%~dp0", "EXIT /b", ":start", "SETLOCAL", "CALL :find_dp0", "",
+  'IF EXIST "%dp0%\\node.exe" (', '  SET "_prog=%dp0%\\node.exe"', ") ELSE (", '  SET "_prog=node"', "  SET PATHEXT=%PATHEXT:;.JS;=;%", ")", "",
+  `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${target}" %*`, "",
+].join("\r\n");
+
+/** An npm-installed claude on Windows: the shim on PATH, and the script it runs, which records the words it got. */
+function npmClaude(target = "node_modules\\@anthropic-ai\\claude-code\\cli.js") {
+  const prefix = tmp("onrails-session-npm-"), seen = join(prefix, "seen.json");
+  const script = join(prefix, ...target.split("\\"));
+  mkdirSync(dirname(script), { recursive: true });
+  writeFileSync(script, `import("node:fs").then((fs) => fs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify(process.argv.slice(2))));\n`);
+  writeFileSync(join(prefix, "claude.cmd"), NPM_SHIM(target));
+  return { prefix, script, seen: () => JSON.parse(readFileSync(seen, "utf8")) };
+}
+
+// cmd.exe would read each of these as syntax: quotes, &, |, >, %VAR%, ^ and !VAR!.
+const WORDS = `Use the "build" skill: fix #7 & | > %PATH% ^ !x! 'q'`;
+// Windows with a lower-case PATHEXT, so the lookup finds the shim on a case-sensitive test filesystem too.
+const WIN = (prefix) => ({ PATH: prefix, PATHEXT: ".com;.exe;.bat;.cmd" });
+
+test("AC-2363-2: WHEN claude on Windows is an npm .cmd shim THEN launch starts its script under node, never cmd.exe, and the prompt reaches claude unchanged", () => {
+  const { dir } = project();
+  const npm = npmClaude();
+  const args = ["--permission-mode", "auto", "-p", WORDS];
+  for (const program of ["claude", "claude.cmd", join(npm.prefix, "claude.cmd")]) {
+    const start = claudeStart(program, args, { platform: "win32", env: WIN(npm.prefix), cwd: dir });
+    assert.equal(start.file, process.execPath, program);
+    assert.deepEqual(start.args, [npm.script, ...args], program);
+    assert.equal(start.env.NoDefaultCurrentDirectoryInExePath, "1");
+  }
+  const start = claudeStart("claude", args, { platform: "win32", env: WIN(npm.prefix), cwd: dir });
+  const r = spawnSync(start.file, start.args, { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(npm.seen(), args);
+});
+
+test("AC-2363-2: WHEN claude on Windows is an .exe, or a shim for one THEN launch starts the .exe with the words as they are", () => {
+  const { dir } = project();
+  const npm = npmClaude("node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe");
+  const args = ["-p", WORDS];
+  assert.deepEqual(claudeStart("claude", args, { platform: "win32", env: WIN(npm.prefix), cwd: dir }).args, args);
+  assert.equal(claudeStart("claude", args, { platform: "win32", env: WIN(npm.prefix), cwd: dir }).file, npm.script);
+  const native = tmp("onrails-session-native-");
+  writeFileSync(join(native, "claude.exe"), "");
+  const start = claudeStart("claude", args, { platform: "win32", env: WIN(native), cwd: dir });
+  assert.deepEqual([start.file, start.args], [join(native, "claude.exe"), args]);
+});
+
+test("AC-2363-3: WHEN a Windows shim's target can't be found THEN launch refuses with exit 2 rather than hand the prompt to cmd.exe", () => {
+  const { dir } = project();
+  const odd = tmp("onrails-session-odd-");
+  writeFileSync(join(odd, "claude.cmd"), "@echo off\r\nnode C:\\elsewhere\\cli.js %*\r\n");
+  const missing = npmClaude();
+  rmSync(missing.script);
+  for (const prefix of [odd, missing.prefix, tmp("onrails-session-none-")]) {
+    assert.throws(() => claudeStart("claude", ["-p", WORDS], { platform: "win32", env: WIN(prefix), cwd: dir }),
+      (e) => e.exit === 2 && /claude can't start/.test(e.message), prefix);
+  }
 });
 
 test("AC-2: WHEN a worktree's folder name differs from the board's project THEN the hook records the prompt where the sweep reads it", () => {

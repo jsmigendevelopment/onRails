@@ -14,13 +14,15 @@
 // hand is never recorded. ONRAILS_SESSION_LINK is the issue or pull request it works on, the link the report gives.
 // launch writes the row before it starts anything: a row it can't write starts nothing (#1437). It passes the board's
 // project name as ONRAILS_SESSION_PROJECT, so the Notification hook records prompts where the sweep reads them.
+// It finds claude before it writes the row, so a claude that can't start leaves no row either.
 // Every command takes --project <name>. ONRAILS_NOW sets the clock, for tests.
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseToml } from "../../writing-for-people/scripts/prose-toml.mjs";
 import { automationLevel } from "./automation-level.mjs";
+import { commandFor } from "./command-for.mjs";
 import { utc } from "./orphans.mjs";
 
 /** The modes an opt-out may name: every Claude Code mode but bypassPermissions. */
@@ -120,6 +122,35 @@ function stalled(file, json, now) {
   return found.length ? 1 : 0;
 }
 
+// The target an npm .cmd shim runs with the shim's own words: `"%dp0%\<path>" %*` (`%~dp0` in older shims).
+const SHIM_TARGET = /"%~?dp0%?\\([^"%]+)"\s+%\*/i;
+
+/**
+ * How launch starts claude: { file, args, env }, or exit 2 before anything is written. A bare name is found as
+ * commandFor finds every tool, never a copy the project ships. On Windows an npm install puts claude on PATH as a .cmd
+ * shim, and Node starts a .cmd only through cmd.exe, which would read a prompt's quotes, &, | and % as commands. So the
+ * shim's own target starts instead: its script under this node, its .exe as it is. Every word reaches claude unchanged.
+ */
+export function claudeStart(program, args, { platform = process.platform, env = process.env, cwd = process.cwd(), execPath = process.execPath } = {}) {
+  let file = program;
+  if (!isAbsolute(program)) {
+    const how = commandFor(program.replace(/\.(cmd|exe)$/i, ""), [], { platform, env, cwd });
+    if (how.why) throw refuse(`claude can't start: ${how.why}`);
+    // commandFor wraps a .cmd for cmd.exe as one verbatim line, `""<path>" "` when there are no words: take the path back.
+    file = how.verbatim ? /^""(.+)" "$/.exec(how.args.at(-1))?.[1] : how.file;
+  }
+  if (!file || !statSync(file, { throwIfNoEntry: false })?.isFile()) throw refuse(`claude can't start: no file at ${file ?? program}`);
+  if (platform !== "win32") return { file, args, env };
+  const winEnv = { ...env, NoDefaultCurrentDirectoryInExePath: "1" };
+  if (!/\.(cmd|bat)$/i.test(file)) return { file, args, env: winEnv };
+  const target = SHIM_TARGET.exec(readFileSync(file, "utf8"))?.[1];
+  const path = target && join(dirname(file), ...target.split("\\"));
+  if (!path || !/\.(c?js|mjs|exe)$/i.test(path) || !statSync(path, { throwIfNoEntry: false })?.isFile()) {
+    throw refuse(`claude can't start: ${file} isn't an npm shim whose script or .exe this launcher can find, and cmd.exe would read the prompt as commands`);
+  }
+  return /\.exe$/i.test(path) ? { file: path, args, env: winEnv } : { file: execPath, args: [path, ...args], env: winEnv };
+}
+
 /** Records the launch's ledger row, then starts claude in the selected mode. Returns claude's exit code. */
 function launch(argv, project, dir) {
   const end = argv.indexOf("--");
@@ -131,15 +162,16 @@ function launch(argv, project, dir) {
   const pairs = head.filter((a, i) => !["--link", "--project"].includes(a) && !["--link", "--project"].includes(head[i - 1]));
   if (pairs.some((p) => p.startsWith("mode="))) throw refuse("launch sets mode= itself");
   const mode = sessionMode({ stack: readText(join(dir, "docs", "stack.md")), profile: readText(join(dir, "docs", "profile.toml")) });
+  const env = { ...process.env, ONRAILS_SESSION_MODE: mode, ONRAILS_SESSION_LINK: link };
+  if (project) env.ONRAILS_SESSION_PROJECT = project;
+  const start = claudeStart(command[0], [...launchArgs(mode), ...command.slice(1)], { env, cwd: dir });
   const ledger = fileURLToPath(new URL("./ledger.mjs", import.meta.url));
   const added = spawnSync(process.execPath, [ledger, "add", ...pairs, `mode=${mode}`, ...(project ? ["--project", project] : [])], {
     cwd: dir, encoding: "utf8",
   });
   if (added.status !== 0) throw refuse(`the ledger row was not written, so nothing started: ${(added.stderr || "").trim()}`);
   process.stdout.write(added.stdout);
-  const env = { ...process.env, ONRAILS_SESSION_MODE: mode, ONRAILS_SESSION_LINK: link };
-  if (project) env.ONRAILS_SESSION_PROJECT = project;
-  const run = spawnSync(command[0], [...launchArgs(mode), ...command.slice(1)], { cwd: dir, stdio: "inherit", env });
+  const run = spawnSync(start.file, start.args, { cwd: dir, stdio: "inherit", env: start.env });
   if (run.error) throw refuse(`claude did not start: ${run.error.message}`);
   return run.status ?? 1;
 }
