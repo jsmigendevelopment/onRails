@@ -4,6 +4,12 @@
   "base": "dff1fc94038bfff574c6b841da963223bc2887c6",
   "head": "f47be4fe0f7b61a70169657a0e46705d412d4db0",
   "control": "f662af131834c25abd932e1dfb29ce56403cc7bd",
+  "controlPaths": [
+    ".agents/skills/ask/references/preflight.md",
+    ".claude/skills/ask/references/preflight.md",
+    "plugin/cli/kit/files/core/.agents/skills/ask/references/preflight.md",
+    "plugin/cli/kit/files/core/.claude/skills/ask/references/preflight.md"
+  ],
   "file": ".agents/skills/build/SKILL.md",
   "line": 14,
   "finding": "The failure path directs builders to rerun with --record, dirtying tracked docs/state.md. For stale tracked state and a failed registry probe, ask/references/preflight.md:14,41,44 directs a legacy retry. ask/scripts/preflight.mjs:258–260 misses the stale fingerprint and lines 277–279 write the tracked file. AC-2358-1 exercises only successful probes."

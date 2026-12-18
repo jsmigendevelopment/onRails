@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "./child.mjs";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COPIES } from "../../scripts/sync-copies.mjs";
@@ -135,11 +135,19 @@ test("AC-2085-2: WHEN a scored run's output names the planted defect's file and 
 });
 
 test("AC-2085-3: WHEN the skill sync runs THEN no file from evals/review-catches/ is copied into a project", () => {
-  const sync = spawnSync(process.execPath, ["scripts/sync-skills.mjs", "--check"], { cwd: REPO, encoding: "utf8", env: safeEnv() });
+  const repo = tmp();
+  const synced = ["scripts", "guide", ".agents/skills", ".claude/skills", ".github/ISSUE_TEMPLATE", "plugin/skills", "cli/src", "stacks/tanstack-start/scripts/suspicious", "templates/research-library", CASES];
+  for (const folder of synced) cpSync(join(REPO, folder), join(repo, folder), { recursive: true });
+  const secret = "held-out-sentinel-2085";
+  mkdirSync(join(repo, CASES, "cases", "sentinel"), { recursive: true });
+  writeFileSync(join(repo, CASES, "cases", "sentinel", "case.json"), JSON.stringify({ id: "sentinel", finding: secret }));
+  rmSync(join(repo, ".claude/skills"), { recursive: true, force: true });
+  const sync = spawnSync(process.execPath, ["scripts/sync-skills.mjs"], { cwd: repo, encoding: "utf8", env: safeEnv() });
   assert.equal(sync.status, 0, sync.stderr);
+  assert.ok(files(join(repo, ".claude/skills")).length > 0, "the sync wrote the skill copies");
   for (const [from, to] of COPIES) assert.ok(!from.startsWith(CASES) && !to.startsWith(CASES), `${from} -> ${to}`);
-  const copied = ["plugin", ".agents/skills", ".claude/skills", "templates"].flatMap((dir) => files(join(REPO, dir))).map((f) => relative(REPO, f));
-  assert.deepEqual(copied.filter((f) => f.includes("review-catches")), []);
+  const outside = files(repo).filter((f) => !relative(repo, f).startsWith("evals/") && statSync(f).isFile());
+  assert.deepEqual(outside.filter((f) => f.includes("review-catches") || readFileSync(f, "utf8").includes(secret)), []);
 });
 
 test("AC-2085-4 support: the report names the run's model and effort and one row per case", () => {
@@ -174,8 +182,15 @@ test("AC-2085-4 support: a case that names commits loads its defect diff and a c
   assert.match(loaded.defect, /^\+defect$/m);
   assert.match(loaded.control, /^\+fixed$/m);
   assert.doesNotMatch(loaded.control, /b\.txt/);
+  writeFileSync(join(folder, "case.json"), JSON.stringify({ id: "case-1", base, head, control, controlPaths: ["b.txt"], file: "a.txt", line: 1, finding: "f" }));
+  assert.match(loadCases(join(repo, "cases"), repo)[0].control, /^\+unrelated$/m, "controlPaths brings in a fix outside the defect's paths");
   writeFileSync(join(folder, "case.json"), JSON.stringify({ id: "case-1", base, head: "f".repeat(40), control, file: "a.txt", line: 1, finding: "f" }));
   assert.throws(() => loadCases(join(repo, "cases"), repo), /is not in .*git fetch origin/);
+});
+
+test("AC-2085-4 support: the pr2365 control carries the preflight retry fix", () => {
+  const [c] = loadCases(join(REPO, CASES, "cases"), REPO).filter((x) => x.id === "pr2365-f47be4fe");
+  assert.match(c.control, /^\+.*rerun `--if-changed --record-local`, so a retry never writes the tracked `docs\/state\.md`/m);
 });
 
 test("AC-2085-5: WHEN a case is prepared for the reviewer THEN no other ref or object holding the cases or a later fix is reachable", () => {
@@ -204,6 +219,8 @@ test("AC-2085-5: WHEN a case is prepared for the reviewer THEN no other ref or o
     assert.equal(existsSync(join(dir, "evals/review-catches")), false);
     assert.match(git(dir, "diff", "HEAD"), /\+two/);
   }
+  const added = prepare(repo, base, "diff --git a/new.txt b/new.txt\nnew file mode 100644\n--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1 @@\n+planted\n");
+  assert.match(git(added, "diff", "HEAD"), /^\+\+\+ b\/new\.txt\n@@ -0,0 \+1 @@\n\+planted$/m, "git diff HEAD shows the added file");
 });
 
 test("The CLI scores only successful results from an isolated reviewer", (t) => {

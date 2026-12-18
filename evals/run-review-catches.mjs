@@ -17,7 +17,8 @@ const git = (cwd, args, input) => execFileSync("git", ["-c", "user.name=eval", "
   env: { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_NO_REPLACE_OBJECTS: "1" },
 });
 
-/** Makes a fresh one-commit repo holding only the case's base tree, with the diff applied uncommitted. */
+/** Makes a fresh one-commit repo holding only the case's base tree, with the diff applied uncommitted.
+ * The diff goes into the index too, so `git diff HEAD` shows the files it adds. */
 export function prepare(repo, base, diff) {
   if (!/^[0-9a-f]{40}$/.test(base)) throw new Error("Case base must be a full Git commit SHA.");
   const dir = mkdtempSync(join(tmpdir(), "review-catches-"));
@@ -33,7 +34,7 @@ export function prepare(repo, base, diff) {
     git(dir, ["init", "-q", "--template="]);
     git(dir, ["add", "-f", "-A"]);
     git(dir, ["commit", "-q", "--allow-empty", "-m", "base"]);
-    git(dir, ["apply", "-"], diff);
+    git(dir, ["apply", "--index", "-"], diff);
     if (existsSync(join(dir, "evals/review-catches"))) throw new Error("Case diff introduces the held-out corpus path.");
     return dir;
   } catch (error) {

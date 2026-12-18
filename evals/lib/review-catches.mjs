@@ -29,14 +29,15 @@ function diffOf(repo, base, to, paths = []) {
 }
 
 /** A case's two diffs: its diff files, or else the diffs from `base` to the `head` and `control` commits in repo.
- * The control diff keeps to the paths the defect diff touches, so it shows the fixed version of the same change. */
+ * The control diff keeps to the paths the defect diff touches, so it shows the fixed version of the same change.
+ * `controlPaths` adds the paths where the fix landed outside the defect diff's paths. */
 function diffsOf(root, meta, repo) {
   if (existsSync(join(root, "defect.diff"))) {
     return { defect: readFileSync(join(root, "defect.diff"), "utf8"), control: readFileSync(join(root, "control.diff"), "utf8") };
   }
   const defect = diffOf(repo, meta.base, meta.head);
   const paths = [...defect.matchAll(/^diff --git a\/(\S+) b\/(\S+)$/gm)].flatMap((m) => [m[1], m[2]]);
-  return { defect, control: diffOf(repo, meta.base, meta.control, [...new Set(paths)]) };
+  return { defect, control: diffOf(repo, meta.base, meta.control, [...new Set([...paths, ...(meta.controlPaths ?? [])])]) };
 }
 
 /** Loads every case in dir, sorted by id. A case with a missing file, field or commit throws, so a bad set never scores. */
