@@ -104,6 +104,37 @@ const queryClientPerRequest = {
   },
 }
 
+const LOCAL = /^\.\.?\//
+const EXTENSION = /\.(?:[cm]?[jt]s|[jt]sx|json)$/
+
+/**
+ * The stack skill's Gotcha 25: Vite 8's native config loader needs the extension on every local
+ * file `vite.config.ts` imports. Package specifiers resolve through node_modules and are left alone.
+ */
+const viteConfigImportExtensions = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require the file extension on local imports in vite.config.ts' },
+    schema: [],
+    messages: {
+      bare: "Vite 8's native config loader needs the extension: import '{{ source }}.ts' (stack skill, gotcha 25).",
+    },
+  },
+  create(context) {
+    const check = (node) => {
+      const source = node.source?.value
+      if (typeof source !== 'string' || !LOCAL.test(source) || EXTENSION.test(source)) return
+      context.report({ node: node.source, messageId: 'bare', data: { source } })
+    }
+    return {
+      ImportDeclaration: check,
+      ExportNamedDeclaration: check,
+      ExportAllDeclaration: check,
+      ImportExpression: check,
+    }
+  },
+}
+
 // Config pieces for eslint.config.js, kept here so that file stays readable.
 
 // Links and navigation stay type-safe: the router checks `to` against the route tree, and
@@ -150,5 +181,6 @@ export default {
     'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
     'query-client-per-request': queryClientPerRequest,
+    'vite-config-import-extensions': viteConfigImportExtensions,
   },
 }
