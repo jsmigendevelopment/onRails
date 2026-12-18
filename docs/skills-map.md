@@ -22,7 +22,7 @@ The labels are an AI pick, not reviewed. The owner can change any of them. `cli/
 | `idea` | `mixed` | The kickoff order is method. Moves to apps: the name, wireframes and stack steps (the tech grill in `references/stack.md`), the presets and the app templates. |
 | `issues` | `mixed` | The contract (acceptance checks, size, risk, dependencies) is method. Moves to apps: the Recipes line and the `pnpm pr:rules` and preview wording. |
 | `join` | `mixed` | Mapping a repo and grilling the person on what the code can't say is method. Moves to apps: running the app and the app-shaped docs it writes. |
-| `name` | `app-only` | Names the app, makes its repo and moves the kickoff notes into `docs/`. |
+| `name` | `app-only` | Holds the repo setup helpers (`scripts/`). Its naming steps moved into `idea`'s `references/naming.md`, so it is no skill of its own (#2546). |
 | `new` | `core` | One front door for a fix, a change or a feature: sorts the request against the record and hands off to the existing skills. |
 | `pr-review` | `app-only` | Reviews a code diff for tests, fence, architecture and readability. |
 | `pr-security` | `app-only` | Audits a code diff for access, input, secrets and injection. |
