@@ -8,7 +8,7 @@ import { tmp } from "./helpers.mjs";
 import { runNotesTiming, timing } from "./notes-timing-run.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
-const scripts = ".agents/skills/writing-for-people/scripts";
+const scripts = ".agents/tools/writing/scripts";
 
 function passedCases(output) {
   const manifest = /^# expected notes cases (.+)$/m.exec(output)?.[1];

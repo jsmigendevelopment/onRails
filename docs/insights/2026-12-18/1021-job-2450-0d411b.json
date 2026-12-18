@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "kind": "job",
+  "at": "2026-12-18T10:21:44.907Z",
+  "issue": 2378,
+  "pr": 2450,
+  "sha": "8b833162f92870d079da189eebb2421657607c93",
+  "job": "build",
+  "tool": "codex",
+  "model": "unknown",
+  "effort": "unknown",
+  "outcome": "finished",
+  "model_from": "profile-forbids-model-names"
+}

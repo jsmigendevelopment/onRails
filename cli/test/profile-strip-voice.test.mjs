@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { readVoiceSetting, resolveVoice } from "../../.agents/skills/writing-for-people/scripts/resolve-voice.mjs";
+import { readVoiceSetting, resolveVoice } from "../../.agents/tools/writing/scripts/resolve-voice.mjs";
 import { stripPersonal } from "../src/research-library.mjs";
 import { copyProfileIfMissing, profileCopy } from "../src/profile.mjs";
 import { logger, put, read, tmp } from "./helpers.mjs";

@@ -141,12 +141,13 @@ function judge(row, world, now) {
   return { status: "stuck-start", detail: `no alive proof ${row.alive ?? row.proof} by ${utc(alive)}` };
 }
 
-/** The board's folder and project name, from `board.mjs path`, as this project's ledger file. */
-function ledgerFile(project) {
+/** The board's folder and project name, from `board.mjs path`, as this project's `<project>.<kind>.jsonl` file.
+ * launches.mjs keeps its private launch record (#2375) beside the ledger this way. */
+export function ledgerFile(project, kind = "ledger") {
   const board = fileURLToPath(new URL("./board.mjs", import.meta.url));
   const args = [board, "path", ...(project ? ["--project", project] : [])];
   const { events } = JSON.parse(execFileSync(process.execPath, args, { encoding: "utf8" }));
-  return resolve(dirname(events), `${basename(events, ".events.jsonl")}.ledger.jsonl`);
+  return resolve(dirname(events), `${basename(events, ".events.jsonl")}.${kind}.jsonl`);
 }
 
 /** The real path of a file that may not exist yet: its deepest existing folder, resolved, plus the rest.
@@ -158,7 +159,7 @@ function realTarget(file) {
 }
 
 /** Appends one entry. Like board.mjs, never inside the checkout, and never through a link. */
-function append({ file, checkout }, entry) {
+export function append({ file, checkout }, entry) {
   if (checkout) {
     const rel = relative(realpathSync(checkout), realTarget(file));
     if (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) throw refuse("the destination is inside the checkout");

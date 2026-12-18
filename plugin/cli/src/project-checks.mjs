@@ -10,6 +10,7 @@ import { projectManifestName, readProjectManifest } from "./sync.mjs";
 import { MARKS } from "./marks.mjs";
 import { CI_FIX, actionsOn, ciMode, githubRepo, workflowFiles } from "./preflight-ci.mjs";
 import { personalValues } from "./research-library.mjs";
+import { setsRestricted } from "./research-profile.mjs";
 import { printable } from "./procs-hooks.mjs";
 import { staleSummary } from "./procs.mjs";
 import { realSys } from "./procs-sys.mjs";
@@ -140,16 +141,23 @@ function actionsChecks(projectDir, sys) {
   return checks;
 }
 
-// The research library's name and path are personal (research-library.mjs). A project copy must not hold them.
+// The research library's name and path are personal (research-library.mjs), and so is the restricted list (#2293).
+// A project copy must not hold them. The check never quotes the list's terms.
 function profileChecks(projectDir) {
   const path = join(projectDir, "docs", "profile.toml");
   if (!existsSync(path)) return [];
-  const keys = Object.keys(personalValues(readFileSync(path, "utf8")));
-  if (!keys.length) return [];
-  return [{
+  const text = readFileSync(path, "utf8");
+  const keys = Object.keys(personalValues(text));
+  const checks = [];
+  if (keys.length) checks.push({
     status: MARKS.FAIL, required: false, label: `docs/profile.toml sets [research] ${keys.join(" and ")}, which names your private research library`,
     fix: "Delete them from docs/profile.toml; keep them in ~/.onrails/profile.toml only. Agents ignore the project's copy",
-  }];
+  });
+  if (setsRestricted(text)) checks.push({
+    status: MARKS.FAIL, required: false, label: "docs/profile.toml sets [research] restricted, which shows your restricted terms to anyone who can read the project",
+    fix: "Delete it from docs/profile.toml; keep it in ~/.onrails/profile.toml only. Agents ignore the project's copy",
+  });
+  return checks;
 }
 
 function projectDeps(projectDir) {

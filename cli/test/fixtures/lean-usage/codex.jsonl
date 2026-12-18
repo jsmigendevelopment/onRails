@@ -1,0 +1,5 @@
+{"type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"bash\",\"-lc\",\"cat .agents/skills/pr-review/SKILL.md\"]}"}}
+{"type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"gh issue view 7 -R acme/secret-app\"}"}}
+{"type":"item.started","item":{"type":"command_execution","command":"gh api -X POST repos/acme/secret-app/pulls -F body=@/tmp/body.md"}}
+{"type":"item.completed","item":{"type":"command_execution","command":"gh api -X POST repos/acme/secret-app/pulls -F body=@/tmp/body.md"}}
+{"type":"item.completed","item":{"type":"command_execution","command":"gh api repos/acme/secret-app/issues/40/comments -f body='review notes, looks fine'"}}

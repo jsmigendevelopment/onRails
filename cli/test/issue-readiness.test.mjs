@@ -172,3 +172,18 @@ test("AC-995-2: WHEN a local claim changes the issue status THEN the coordinator
   assert.match(claim, /local file, hash the body with its `Status:` line and its `## Comments` section removed and trailing whitespace trimmed, because claiming edits both and can add a Comments section/);
   assert.match(check, /Hash the file body the way the coordinator did, without its `Status:` line and `## Comments` section and with trailing whitespace trimmed/);
 });
+
+test("AC-3 / AC-1793-7: readiness accepts installed Docs references and rejects unknown names", () => {
+  const dir = tmp();
+  for (const [field, expected] of [
+    ["**Docs:** `web-security`, a11y", 0],
+    ["Docs: web-security, invented", 1],
+    ["Docs: ../web-security", 1],
+  ]) {
+    const body = `${checks}\n${scope}\n${field}\n`;
+    const result = spawnSync(process.execPath, [script], { cwd: dir, env: safeEnv(), encoding: "utf8", input: body });
+    assert.equal(result.status, expected, result.stderr);
+    if (expected) assert.match(result.stderr, /Unknown Docs reference/);
+  }
+  assert.match(skill("issues"), /Docs line.*comma-separated/);
+});

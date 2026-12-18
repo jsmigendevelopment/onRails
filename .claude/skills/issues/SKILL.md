@@ -22,6 +22,7 @@ Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routi
 5. **Acceptance checks.** Write each one as `AC-<issue>-<n>: WHEN <situation> THEN <result>`, numbered from 1, one result each. The test that proves it carries the ID in its title. No number until the issue exists? Create it, then add the IDs with `gh issue edit`.
    - Write an explicit out-of-scope line. Run `node .agents/skills/issues/scripts/check-issue-readiness.mjs <body-file>` on the issue body before setting `status:ready`. **Done when** it passes.
    - **From `/idea`, `/join` or a big feature?** The body has a `## Decisions` section: each decision the issue rests on, one line each, with its source (`docs/<path>`, `library:<path>` or the `dossier:` line), as the template shows. **No `status:ready` until the check passes** (#1522). A decision that isn't made yet goes to `research`, or to the person through `ask`. Once it's made, write its source in and run the check again.
+   - **Research digest:** an issue that rests on a line in `docs/research-digest.md` cites it in `## Decisions` as `docs/research-digest.md` plus the line's date (#2382).
    - **Proof:** each `auto` check ends with a `Proof —` line: the test or fixture that proves it, then `catches:` and the wrong build it would catch. The readiness check warns when a `Proof —` line is missing, IDs skip, or a result is only "existing tests pass". A repeated ID fails it, and so does an `auto` check with no `catches:` note (#2318).
    - **Keeps working:** one `Keeps working: <caller>` line names one existing caller, command or screen that must still work after the change. The builder tries it first when it looks for a counterexample. No such line fails the readiness check (#2318).
    - **`auto`:** becomes an automated test that the local gate runs on every pull request (`coordinate` step 6.1). Most checks should be `auto`.
@@ -66,11 +67,9 @@ Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routi
    - **A slice that creates a module:** write "Use the generator: `<command>`" in the goal, with the command from "Commands that work here" in `AGENTS.md` (for example `pnpm new:module <name>`). No generator yet? Write "Copy `<the nearest existing module>`" instead.
 11. **Skills line:** `build`, plus at most two more, named exactly. A skill named in the issue gets loaded. One that's only installed may not be. Pick the know-how the work needs:
    - `stack-<name>` for the project's stack;
-   - `a11y` for any new screen or form;
-   - `web-security` for public endpoints, forms and anything user-supplied;
-   - `web-performance` for heavy pages, media or 3D;
-   - `seo` for public pages;
    - `dependencies` when adding a library.
+
+   **Docs line:** use the [reference index](../../docs/README.md) to add a comma-separated `Docs:` line when the work needs a reference. Use `a11y` for screens or forms, `web-security` for endpoints or user input, `web-performance` for heavy pages, `seo` for public pages, `writing-for-people` for reader-facing writing, and `figures` for explanatory drawings. The readiness check validates every doc name.
 12. **Recipes line:** when the work needs one of the kit's default libraries, name its recipe, so the builder loads it: `Recipes: form` (a form), `table` (a data grid), `charts` (a chart), `markdown` (rendered Markdown), `highlight` (code highlighting), `virtual` (a long list), `hotkeys` (keyboard shortcuts); `start`, `router` and `query` for route, URL-state and server-data work in a TanStack Start app. They don't count toward the three skills. The first issue that needs one also installs it (add `dependencies` to its `Skills:` line); nothing is installed before that.
 13. **Consistency check,** after the issues for a pass or a re-plan are written. Start a fresh agent with "Read `.agents/skills/issues/references/consistency.md` and check pass <N>." It reads, reports and changes nothing. Then act on each gap: a slip in an issue you wrote gets fixed there; anything missing becomes a new issue; anything that needs a call goes to the person through `ask`. **Done when** the report is clean, or every gap is an issue or a question.
 
