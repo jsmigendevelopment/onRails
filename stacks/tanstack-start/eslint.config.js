@@ -130,6 +130,7 @@ export default tseslint.config(
       '@eslint-community/eslint-comments/no-unlimited-disable': 'error',
       'local/exception-needs-issue': 'error',
       'local/todo-needs-issue': 'error',
+      'local/d1-bind-no-undefined': 'error',
       'no-console': 'error',
       'max-lines': ['error', { max: 500, skipBlankLines: true, skipComments: true }],
       'size/max-lines-soft': ['warn', { max: 300, skipBlankLines: true, skipComments: true }],
