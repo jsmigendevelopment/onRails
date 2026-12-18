@@ -26,7 +26,6 @@
     "pr-security": ["core"],
     "pyramid": ["core"],
     "qa": ["core"],
-    "report-abuse": ["core"],
     "research": ["core"],
     "retro": ["core", "autopilot"],
     "routing": ["core", "pa"],

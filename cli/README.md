@@ -426,7 +426,7 @@ scripts/check-research.mjs ← checks a research folder: index, provenance, labe
 | **You type** (6) | `idea` · `join` · `new` · `back` · `afk` · `update` |
 | **Planning** (9) | `grill` · `wireframes` · `name` · `stack` · `secrets` · `research` · `pyramid` · `issues` · `routing` |
 | **The loop** (10) | `coordinate` · `build` · `diagnose` · `pr-review` · `pr-security` · `qa` · `test-by-hand-as-the-user` · `ask` · `automation` · `retro` |
-| **Know-how**, named in issues (3) | `dependencies` · `writing-for-agents` · `report-abuse` |
+| **Know-how**, named in issues (2) | `dependencies` · `writing-for-agents` |
 | **Stack packs** (2) | `stack-tanstack-start` · `stack-monorepo-expo` |
 
 Issues name [reference docs](https://github.com/jsmigendevelopment/onRails/blob/main/.agents/docs/README.md) separately on their `Docs:` line.
