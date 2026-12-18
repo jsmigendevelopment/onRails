@@ -149,3 +149,77 @@ test("AC-2685-1: WHEN the installed ask instructions are followed for a new outg
     assert.ok(after < REPLIES_BYTES_BEFORE, `${root}/ask/SKILL.md is smaller: ${REPLIES_BYTES_BEFORE} bytes before, ${after} after`);
   }
 });
+
+// #2741 (slice 2): ask keeps a short "A check only the person can run" trigger inline and loads the steps from
+// references/person-check.md only when a check needs hardware or a device the worker can't reach.
+const CHECK_BYTES_BEFORE = 29210; // the entry file on aimain before #2741 (d595d40c), the same on both mirrors
+const CHECK_REF = "references/person-check.md";
+const CHECK_FIXTURE = [
+  { case: "routine ask read", special: false, loads: [] },
+  { case: "a check needs hardware the worker can't access", special: true, loads: [CHECK_REF] },
+];
+
+// The walkthrough, in order: ask last, the exact revision, no repeat ask, then each level.
+const CHECK_ONLY = [
+  "**Ask last, once.** Only after every review pass is green and the head is checked on main merged in (`coordinate`, step 7).",
+  "Name the exact sha: `Try <check> on <sha>`.",
+  "A new commit makes the ask stale: don't ask again until the head stops moving.",
+  "**Below Full:** one ⏳ decision. The pull request waits for the result; other work goes on.",
+  "**On Full:** nothing waits on it (decision 263-1).",
+];
+
+// What every read keeps inline: the heading and its trigger.
+const CHECK_INLINE = [
+  "## A check only the person can run",
+  "real hardware, an init system or a device the sandbox can't run? Load `references/person-check.md` now",
+];
+
+const checkRow = (when) => when.startsWith("A check needs what only the person has");
+
+/** The entry, the rows a read loads and the text it reaches, for a routine read or a person-only check. */
+function followCheck(dir, root, special) {
+  const entry = readFileSync(`${dir}/${root}/ask/SKILL.md`, "utf8");
+  const loads = special ? references(entry).filter(([, when]) => checkRow(when)).map(([path]) => path) : [];
+  for (const path of loads) assert.ok(exists(dir, `${root}/ask/${path}`), `${root}/ask indexes ${path}, which is installed`);
+  const text = [entry, ...loads.map((path) => readFileSync(`${dir}/${root}/ask/${path}`, "utf8"))].join("\n");
+  return { entry, loads, text };
+}
+
+function installedKit() {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  return dir;
+}
+
+test("AC-12182007-1: WHEN a worker reads ask without the special task THEN its initial SKILL.md uses fewer bytes and omits the full walkthrough", () => {
+  const dir = installedKit();
+  for (const root of MIRRORS) {
+    const { entry, loads } = followCheck(dir, root, false);
+    assert.deepEqual(loads, [], `${root}: a routine read loads no person-check reference`);
+    const after = Buffer.byteLength(entry, "utf8");
+    assert.ok(after < CHECK_BYTES_BEFORE, `${root}/ask/SKILL.md is smaller: ${CHECK_BYTES_BEFORE} bytes before, ${after} after`);
+    for (const line of CHECK_INLINE) assert.ok(entry.includes(line), `${root}: the entry keeps ${line}`);
+    // A move that left a copy inline would still cost every read its bytes.
+    for (const line of CHECK_ONLY) assert.ok(!entry.includes(line), `${root}: ${line} is not in the entry file`);
+  }
+});
+
+test("AC-12182007-2: WHEN a check requires hardware that the worker cannot access THEN the entry point routes to readable instructions preserving the ask-last rule, exact revision and repeat-request restriction", () => {
+  const dir = installedKit();
+  for (const root of MIRRORS) {
+    const entry = readFileSync(`${dir}/${root}/ask/SKILL.md`, "utf8");
+    assert.deepEqual(references(entry).filter(([, when]) => checkRow(when)).map(([path]) => path), [CHECK_REF], `${root}: person-check.md is indexed once`);
+    for (const c of CHECK_FIXTURE) {
+      const { loads, text } = followCheck(dir, root, c.special);
+      assert.deepEqual(loads, c.loads, `${root} · ${c.case}: the indexed files it loads`);
+      if (!c.special) continue;
+      let at = -1;
+      for (const line of CHECK_ONLY) {
+        const next = text.indexOf(line, at + 1);
+        assert.ok(next > at, `${root} · ${c.case}: ${line} is there, in order`);
+        at = next;
+      }
+    }
+  }
+});

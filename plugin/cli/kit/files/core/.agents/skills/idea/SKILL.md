@@ -96,5 +96,5 @@ Run the steps in order. Don't write app code before step 10 unless the person sa
 | File | Load when |
 |---|---|
 | `references/grill.md` | Step 2, a resumed kickoff with a `grill-log.md`, or the person asks to be grilled. `join` and `new` load it for its existing-project topics. |
-| `../routing/references/accounts.md` | Step 4, the person uses more than one Claude or Codex account: the sign-in step per account, the `[accounts]` profile entry and the fixed split by job or project. |
+| `../routing/references/accounts.md` | Step 4, more than one account: sign-ins, `[accounts]` and the fixed split. |
 | `references/grill-auto.md` | The person chose auto grill, or the profile's `[defaults] grill` is `"auto"` and they kept it. |
