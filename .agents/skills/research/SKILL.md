@@ -1,6 +1,6 @@
 ---
 name: research
-description: Use when a crucial decision is uncertain and costly to undo ("we need to research this", "deep research", "dig into X", "is this even possible").
+description: Use when a crucial decision is uncertain and costly to undo ("research this", "is this even possible").
 ---
 
 # Research: don't guess on the decisions that matter
@@ -35,12 +35,13 @@ Everything else gets three options with trade-offs and a recommendation, decided
    - **No receipt, no research (#2068).** Before committing the brief, `node .agents/skills/research/scripts/research-lookup.mjs require --task <id>` must exit 0. It refuses a task with no lookup receipt, or one the library already answers.
    - In `private` mode use the library's resolved paths in steps 3–5 and its index, checks and pull request in steps 6–8. Leave the project's research files and index as they are. Go straight to step 10 after the library pull request.
    - Run `research-path.mjs` before saving the brief or starting a helper. Each writing worker runs it with the project root and, for private research, the verified worktree.
-3. **Write the dossier** from the `idea` skill's `templates/research.md`. Include at least three options, a label for every claim, a recommendation with its confidence, and what would change the answer. Report only what's new against the brief's KNOWN list: leave out what it already holds, and name a KNOWN item only to say the research changes it. In `repo` mode write to `docs/research/<topic>.md` with its store in `docs/research/<topic>/` (`references/desk-research.md`). Use the folder from `research-path.mjs` for the dossier and store.
-4. **Record provenance.** Use `docs/research/<topic>/provenance.json` in `repo` mode. Record the exact model ID, effort, harness, dates and brief for every role (`references/provenance.md`). Take the provenance path under the folder from `research-path.mjs`. Use `unknown` when the session doesn't show it. Never guess.
-5. **Fact-check before anyone acts on it.** A fresh session, on another model if you have one, checks every claim and writes `fact-check.csv`. Each finding gets fixed, disputed or accepted, with a reason. Until then the dossier is `draft`. Run `research-path.mjs` before writing findings or fixes.
-6. **Add its row to the index:** the question, the decision it fed, the date, the status, the re-check date and the author's model and effort. Rerun `research-path.mjs` before updating the returned folder's index. Use the manifest for a library row.
-7. **Check it:** `node .agents/skills/research/scripts/check-research.mjs docs/research/`. Done when it passes.
-8. **Commit with the trailers** `Research-Model: <exact ID>` and `Research-Effort: <effort or unknown>`, in the commit and the pull request.
+   Steps 3 to 8 make the new dossier. Load `references/dossier.md` before step 3: it holds the template, the provenance fields, the fact-check and the index, check and commit sequence.
+3. **Write the dossier.** Report only what's new against the brief's KNOWN list.
+4. **Record provenance.**
+5. **Fact-check before anyone acts on it.** A fresh session checks every claim. Until then the dossier is `draft`.
+6. **Add its row to the index.**
+7. **Check it.**
+8. **Commit with the research trailers.**
 9. **Capture a new dossier to the library** in `repo` mode below Full: follow `references/capture.md`. Skip it for a quick lookup (a version, a doc link) and a reused dossier. In `private` mode the dossier is already in the library (step 2). **On Full automation, skip this step:** no offer, no capture, `offered` left unset. Step 10's FYI says the dossier wasn't saved to a library.
 10. **Bring back the recommendation.** The person decides below Full. In `repo` mode record the decision in `docs/decisions.md` with a link to the dossier.
 11. **Refresh the app's digest** once the decision is made: add or update one line in `docs/research-digest.md` per decision or constraint the research set, as `- <date> · <decision or constraint> · <dossier or library link>`. Drop lines a newer one replaces. It stays at most 3 KB: `node .agents/skills/build/scripts/context.mjs` names a digest over it (#2382). Build and review read it.
@@ -82,6 +83,7 @@ Load a file only when its row fits.
 
 | File | Load when |
 |---|---|
+| `references/dossier.md` | Steps 3 to 8: a new dossier after step 2's receipt check. |
 | `references/competitor-scan.md` | Running a competitor scan (steps 1 to 7). |
 | `references/desk-research.md` | Writing a dossier's store (hypotheses, coverage, sources, claims) or running its fact-check. |
 | `references/provenance.md` | Writing `provenance.json`, starting a helper or fact-checker, or backfilling an old dossier. |

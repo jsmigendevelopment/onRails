@@ -10,6 +10,14 @@ The loop runs the same steps. Only where it reads and writes changes. Pick the c
 
 Rate-limited ends at the later of the two `reset` times in `gh api rate_limit`. A secondary limit (a 403 or 429 with a `retry-after` header) has no `reset`: it ends `retry-after` seconds after the failed call. Say the case once in your report: *"Local mode: no remote."* or *"Local mode until 14:05 UTC: GitHub's API limit."*
 
+## Low or exhausted API
+
+`coordinate`, "Go easy on the GitHub API", sends you here when its `gh api rate_limit` check, before a sweep, finds either budget low or spent:
+
+- **Under 20% left** on `resources.core` or `resources.graphql`: not local mode yet. Sweep every 30 minutes and start no new builders: `T interval 30`. Back above 20%: `T interval 10`. A one-shot's next arm uses the new interval. A repeating timer: only on `changed`, stop it and arm one at the new interval (`coordinate`, Start, step 1).
+- **Rate-limited** (`remaining` is 0 on either, or any `gh` call fails with a rate-limit 403 or 429): switch to the rate-limited case until it ends, as above: the later of the two `reset` times, or, for a secondary limit, `retry-after` seconds after the failed call. Go on with the work that doesn't need GitHub, and report it as [blocked tools and rate limits](../../ask/references/agent-rules.md#blocked-tools-and-rate-limits) says: an ℹ️ FYI with that reset time.
+- **Hand off through the local cache:** every sweep saves its lists (`<project>-issues.json` and `<project>-prs.json`) in the cache `board.md`, "Render", names. Rate-limited, step 7 picks and claims only from there.
+
 ## Every case
 
 1. **Issue files** (no remote, another host): `docs/issues/NNN-short-title.md`, as the `issues` skill writes them. Each has a status line under its title:
