@@ -253,8 +253,13 @@ export default tseslint.config(
   },
   {
     // Vite 8's native config loader needs explicit extensions on local imports (the stack skill's Gotcha 25).
+    // Start always splits routes and strips `autoCodeSplitting` (the stack skill, Routes, search
+    // params and server data): the option on tanstackStart() only looks like it does something.
     files: ['vite.config.ts'],
-    rules: { 'local/vite-config-import-extensions': 'error' },
+    rules: {
+      'local/vite-config-import-extensions': 'error',
+      'local/start-no-auto-code-splitting': 'error',
+    },
   },
   {
     // Zustand stores hold client-only state. Server data lives in TanStack Query and nowhere else,

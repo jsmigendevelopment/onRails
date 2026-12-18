@@ -2,6 +2,7 @@
 // Each is small; its test is a deliberate violation in a scratch copy (see the stack skill).
 
 import { paramsNeedParse } from './eslint-rules.params-parse.js'
+import { startNoAutoCodeSplitting } from './eslint-rules.start-config.js'
 import { viewReads } from './eslint-rules.view-reads.js'
 
 const ISSUE = /\(#\d+\)/
@@ -439,5 +440,6 @@ export default {
     'router-ssr-query': routerSsrQuery,
     'no-retry-on-mount': noRetryOnMount,
     'params-need-parse': paramsNeedParse,
+    'start-no-auto-code-splitting': startNoAutoCodeSplitting,
   },
 }
