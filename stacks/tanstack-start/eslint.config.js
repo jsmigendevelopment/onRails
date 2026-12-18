@@ -9,7 +9,7 @@ import importSort from 'eslint-plugin-simple-import-sort'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
-import local, { routing, storeImports } from './eslint-rules.js'
+import local, { routing, serverFileNames, storeImports } from './eslint-rules.js'
 
 // The module boundary check. Elements are the folders in docs/architecture.md; every import
 // between them must match a policy below, or lint fails.
@@ -150,6 +150,7 @@ export default tseslint.config(
         { ignoreMiddleExtensions: true },
       ],
       'check-file/folder-naming-convention': ['error', { '{src,scripts,e2e}/**/': 'KEBAB_CASE' }],
+      'check-file/filename-blocklist': ['error', ...serverFileNames],
       'check-file/no-index': [
         'error',
         { errorMessage: 'No barrel files: import from the file itself (app-conventions rule 4).' },
