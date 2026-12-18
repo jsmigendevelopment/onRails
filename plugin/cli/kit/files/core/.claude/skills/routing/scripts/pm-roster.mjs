@@ -66,54 +66,65 @@ function contains(root, dir) {
  * @param {string} dir
  * @param {string} cwd
  * @param {NodeJS.ProcessEnv} env
- * @param {Set<string>} checked
+ * @returns {"absent" | "unsafe" | "verified"}
  */
-function inConfiguredWorktree(dir, cwd, env, checked) {
+function checkWorktree(dir, cwd, env) {
   /** @param {string[]} args */
   const git = (args) => probeGit("git", args, {
     cwd, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", timeout: 5000,
     env: { ...env, LC_ALL: "C", GIT_DISCOVERY_ACROSS_FILESYSTEM: "1" },
   });
   const metadata = git(["rev-parse", "--absolute-git-dir"]);
-  if (metadata.error || metadata.signal) return true;
+  if (metadata.error || metadata.signal) return "unsafe";
   if (metadata.status !== 0) {
     const absent = metadata.status === 128 && metadata.stdout === "" &&
       metadata.stderr.replace(/\r?\n$/, "") === "fatal: not a git repository (or any of the parent directories): .git";
-    return !absent || inRepository(cwd);
+    return absent && !inRepository(cwd) ? "absent" : "unsafe";
   }
   const gitDir = metadata.stdout.replace(/\r?\n$/, "");
-  if (metadata.stderr || !isAbsolute(gitDir)) return true;
-  const key = realpathSync(gitDir);
-  if (checked.has(key)) return false;
+  if (metadata.stderr || !isAbsolute(gitDir)) return "unsafe";
+  realpathSync(gitDir);
 
+  // The same metadata can select a different effective root in each context.
   const top = git(["rev-parse", "--show-toplevel"]);
-  if (top.error || top.status !== 0 || top.stderr || contains(top.stdout.replace(/\r?\n$/, ""), dir)) return true;
+  if (top.error || top.status !== 0 || top.stderr || contains(top.stdout.replace(/\r?\n$/, ""), dir)) return "unsafe";
   const listed = git(["worktree", "list", "--porcelain", "-z"]);
-  if (listed.error || listed.status !== 0 || listed.stderr) return true;
+  if (listed.error || listed.status !== 0 || listed.stderr) return "unsafe";
   const worktrees = listed.stdout.split("\0\0");
-  if (worktrees.pop() !== "" || worktrees.length === 0) return true;
+  if (worktrees.pop() !== "" || worktrees.length === 0) return "unsafe";
   for (const worktree of worktrees) {
     const [root] = worktree.split("\0", 1);
-    if (!root.startsWith("worktree ") || contains(root.slice("worktree ".length), dir)) return true;
+    if (!root.startsWith("worktree ") || contains(root.slice("worktree ".length), dir)) return "unsafe";
   }
-  checked.add(key);
-  return false;
+  return "verified";
 }
 
 /** @param {string} dir */
 function inAnyWorktree(dir) {
-  /** @type {Set<string>} */
-  const checked = new Set();
   const cwd = process.cwd();
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith("GIT_")));
+  const { PATH, HOME, USERPROFILE, SystemRoot, XDG_CONFIG_HOME } = process.env;
+  const env = { PATH, HOME, USERPROFILE, SystemRoot, XDG_CONFIG_HOME };
+  const {
+    GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR, GIT_IMPLICIT_WORK_TREE,
+    GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM, GIT_CONFIG_NOSYSTEM, GIT_CONFIG_COUNT, GIT_CONFIG_PARAMETERS,
+  } = process.env;
+  // Inline config can change the root and carry unrelated values. Require a verifiable file-based context.
+  if (GIT_CONFIG_PARAMETERS || (GIT_CONFIG_COUNT !== undefined && GIT_CONFIG_COUNT !== "0")) return true;
+  const active = {
+    ...env, GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR, GIT_IMPLICIT_WORK_TREE,
+    GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM, GIT_CONFIG_NOSYSTEM,
+  };
   try {
     // Resolve relative overrides from the caller. Also check the physical caller and script
     // checkouts, so overrides from one repository cannot hide a different repository.
     const scriptDir = dirname(realpathSync(fileURLToPath(import.meta.url)));
-    return inConfiguredWorktree(dir, cwd, process.env, checked) ||
-      inConfiguredWorktree(dir, cwd, env, checked) ||
-      inConfiguredWorktree(dir, scriptDir, env, checked) ||
-      checked.size === 0;
+    let verified = false;
+    for (const [context, settings] of /** @type {const} */ ([[cwd, active], [cwd, env], [scriptDir, env]])) {
+      const result = checkWorktree(dir, context, settings);
+      if (result === "unsafe") return true;
+      if (result === "verified") verified = true;
+    }
+    return !verified;
   } catch {
     return true;
   }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chmodSync, linkSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { chmodSync, linkSync, readdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -170,15 +170,35 @@ test("AC-2108-3: incomplete Git metadata at the home location fails closed", () 
 });
 
 test("AC-2108-3: Git's configured worktree is checked and an unverifiable worktree fails closed", () => {
-  const cwd = checkout(), home = tmp(), entry = row(1);
+  const cwd = checkout(), home = tmp(), outside = tmp(), entry = row(1);
   const { pm, account, channel } = entry;
   save(home, [entry]);
+  save(outside, [entry]);
   const env = safeEnv({ HOME: home, USERPROFILE: home });
   execFileSync("git", ["config", "--local", "core.worktree", home], { cwd, env });
   refused(place(home, cwd, [{ pm }], path), [entry], /roster/i);
   refused(place(home, cwd, [{ pm }], path, { GIT_DIR: tmp() }), [entry], /roster/i);
   const git = { GIT_DIR: join(cwd, ".git"), GIT_WORK_TREE: tmp() };
-  assert.deepEqual(winners(place(home, cwd, [{ pm }], path, git)), [{ pm, account, channel }]);
+  assert.deepEqual(winners(place(outside, cwd, [{ pm }], path, git)), [{ pm, account, channel }]);
+  assertPrivate(cwd, [entry]);
+});
+
+test("AC-2108-3: placement checks both effective roots when Git contexts share metadata", () => {
+  const cwd = checkout(), home = tmp(), override = tmp(), entry = row(1);
+  const { pm } = entry;
+  save(home, [entry]);
+  const env = safeEnv({ HOME: home, USERPROFILE: home });
+  const git = { GIT_DIR: ".git", GIT_WORK_TREE: override };
+  const probe = (args, extra = {}) => execFileSync("git", args, { cwd, env: { ...env, ...extra }, encoding: "utf8" }).trim();
+  probe(["config", "--local", "core.worktree", home]);
+  assert.equal(probe(["rev-parse", "--absolute-git-dir"], git), probe(["rev-parse", "--absolute-git-dir"]));
+  assert.equal(realpathSync(probe(["rev-parse", "--show-toplevel"], git)), realpathSync(override));
+  assert.equal(realpathSync(probe(["rev-parse", "--show-toplevel"])), realpathSync(home));
+  const registered = probe(["worktree", "list", "--porcelain"], git).split("\n")
+    .filter((line) => line.startsWith("worktree ")).map((line) => realpathSync(line.slice("worktree ".length)));
+  assert.ok(!registered.includes(realpathSync(home)));
+
+  refused(place(home, cwd, [{ pm }], path, git), [entry], /outside every Git repository/i);
   assertPrivate(cwd, [entry]);
 });
 
