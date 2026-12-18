@@ -16,7 +16,9 @@ const WRITER_SCRIPTS = join(switchOffKit(), ".agents/skills/coordinate/scripts")
 const WRITER = join(WRITER_SCRIPTS, "insights.mjs");
 const RUNS = join(SCRIPTS, "insights-runs.mjs");
 const CLI = fileURLToPath(new URL("../bin/cli.mjs", import.meta.url));
-const skill = (name) => readFileSync(join(REPO, ".agents/skills", name, "SKILL.md"), "utf8");
+const skill = (name) => readFileSync(join(REPO, ".agents/skills", name, "SKILL.md"), "utf8")
+  // #2586: qa's before-merge walkthrough, with its job line, is a reference SKILL.md loads.
+  + (name === "qa" ? readFileSync(join(REPO, ".agents/skills/qa/references/pre-merge.md"), "utf8") : "");
 const SHA = "b".repeat(40);
 // The run started 12 minutes before the writer's clock.
 const STARTED = "2026-11-27T14:20:00Z";

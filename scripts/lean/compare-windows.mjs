@@ -22,7 +22,7 @@ const WINDOW_MS = HOURS * 3600000;
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
 const NAMES = ["before", "after"];
 
-class InputError extends Error {}
+export class InputError extends Error {}
 
 /** Milliseconds of an ISO UTC instant ending in Z; throws InputError otherwise. */
 function instant(value, where) {
@@ -72,16 +72,21 @@ function repository(repo, i) {
 const covers = (observed, w) => observed !== null && observed.start <= w.start && observed.end >= w.end;
 const round3 = (n) => Math.round(n * 1000) / 1000;
 
-function measure(repos, w) {
-  let merges = 0;
-  let fixRounds = 0;
+/** The completed fix-round count of each PR merged in window w, one entry per repository and number (#2670). */
+export function roundCounts(repos, w) {
+  const counts = [];
   for (const repo of repos) {
     for (const [number, at] of repo.merges) {
-      if (at < w.start || at >= w.end) continue;
-      merges += 1;
-      fixRounds += repo.rounds.get(number)?.size ?? 0;
+      if (at >= w.start && at < w.end) counts.push(repo.rounds.get(number)?.size ?? 0);
     }
   }
+  return counts;
+}
+
+function measure(repos, w) {
+  const counts = roundCounts(repos, w);
+  const merges = counts.length;
+  const fixRounds = counts.reduce((sum, n) => sum + n, 0);
   const missing = repos.filter((repo) => !covers(repo.observed, w)).length;
   return {
     merges,
@@ -104,12 +109,17 @@ function refuseRepeatedNames(rows) {
   });
 }
 
-/** The comparison for a parsed input object. Throws InputError on bad input. */
-export function compareWindows(input) {
+/** The validated windows and per-repository counters for a parsed input object. Throws InputError on bad input. */
+export function parseInput(input) {
   const windows = Object.fromEntries(NAMES.map((n) => [n, windowOf(input, n)]));
   if (!Array.isArray(input.repositories)) throw new InputError("repositories: expected an array");
   refuseRepeatedNames(input.repositories);
-  const repos = input.repositories.map(repository);
+  return { windows, repos: input.repositories.map(repository) };
+}
+
+/** The comparison for a parsed input object. Throws InputError on bad input. */
+export function compareWindows(input) {
+  const { windows, repos } = parseInput(input);
   const before = measure(repos, windows.before);
   const after = measure(repos, windows.after);
   return {
