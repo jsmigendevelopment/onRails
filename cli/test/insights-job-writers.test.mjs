@@ -82,7 +82,10 @@ test("AC-330-3: WHEN qa/SKILL.md and pr-security/SKILL.md are read THEN each ver
 });
 
 test("AC-330-4: WHEN the commands the skills print are run in a temp repo THEN each exits 0 and its record validates", () => {
-  const all = ["build", "pr-review", "qa", "pr-security"].flatMap((s) => commands(skill(s)).map((c) => [s, c]));
+  // #2679: build's pull request line sits in the procedure step 12 loads.
+  const prReference = readFileSync(join(REPO, ".agents/skills/build/references/pull-request.md"), "utf8");
+  const all = [...["build", "pr-review", "qa", "pr-security"].flatMap((s) => commands(skill(s)).map((c) => [s, c])),
+    ...commands(prReference).map((c) => ["build", c])];
   // build's start, pull request line (#129) and finish, pr-review's job, review and own check run (#417), qa's job and
   // pr-security's job.
   assert.equal(all.length, 8);
