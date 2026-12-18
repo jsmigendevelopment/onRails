@@ -19,7 +19,8 @@
 // The allow token in a readable prose patch (.md, .mdx, .txt, .rst: #869) is exempt. A `Lane: risky` line sends the
 // pull request to `pr-security`. exfil.mjs (#1481) fails a new secret read the closing issue doesn't allow, and every
 // new read, allowed or not, is a `Lane: risky` too. Where main has changelog.d/README.md, changelog-fragments.mjs's
-// rules apply (#1431): only the release bump edits CHANGELOG.md, and a change adds a fragment. In the kit's own repo,
+// rules apply (#1431): only the release bump edits CHANGELOG.md, and a change adds a fragment. A release bump must link
+// the rehearsal record for the exact commit its base branch is at (rehearsal-record.mjs, #2417). In the kit's own repo,
 // pr-scan.mjs runs the gate's suspicious-code scan on the head's version of each file the pull request leaves (#1867).
 // The pull request comes from the API as data; none of its code runs.
 // Exit 0: every rule holds. 1: a rule is broken, the head moved, or GitHub's file list stops short of the pull
@@ -30,11 +31,12 @@ import { fileURLToPath } from "node:url";
 import { graphqlRefused, recordHint } from "../../ask/scripts/body-record.mjs";
 import { graphqlFailed, undecided } from "../../ask/scripts/trust-live.mjs";
 import { MAX_FILES, changedPaths, gh, pages, prArgs } from "./agent-files.mjs";
-import { FRAGMENT_README, changelogProblems } from "./changelog-fragments.mjs";
+import { FRAGMENT_README, changelogProblems, isReleaseBump } from "./changelog-fragments.mjs";
 import { exfil } from "./exfil.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
 import { SHA, addedEvidence, localMergeBase,readablePatch, unreadReason } from "./lane-evidence.mjs";
 import { scanProblems } from "./pr-scan.mjs";
+import { pullRehearsalProblems } from "./rehearsal-record.mjs";
 import { generated, markBinaries, measure, sizeProblem } from "./pr-size.mjs";
 import { checkoutRoot, git, trustedPullText } from "./pr-size-trust.mjs";
 
@@ -290,6 +292,15 @@ export function main(argv) {
     // the rules: never a pass on what can't be read.
     const from = localMergeBase(base, head);
     problems.push(...changelogProblems(files, labels, { switched: !from || usesFragments(from) }));
+  }
+  if (isReleaseBump(files)) {
+    try {
+      problems.push(...pullRehearsalProblems({ repo, head, pull, body, files }));
+    } catch (error) {
+      for (const problem of problems) console.error(problem);
+      console.error(`Couldn't read #${pr}'s rehearsal record or main's commit, so the release bump can't pass: ${String(error.stderr || error.message).trim()}`);
+      return 2;
+    }
   }
   const closes = CLOSES.exec(body)?.[1];
   let secrets;
