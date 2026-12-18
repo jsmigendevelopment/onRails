@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -41,7 +42,7 @@ func run(root string, out io.Writer) int {
 		}
 		rel := strings.TrimPrefix(filepath.ToSlash(path), filepath.ToSlash(root)+"/")
 		for _, imp := range file.Imports {
-			name := strings.Trim(imp.Path.Value, "\"`")
+			name, _ := strconv.Unquote(imp.Path.Value) // decode escapes as the compiler does; the parser already refused a bad literal
 			if databasePkg.MatchString(name) && !repositoryDir.MatchString(rel) {
 				fmt.Fprintf(out, "%s: imports %s: %s\n", rel, name, rule)
 				code = 1

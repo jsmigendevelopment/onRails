@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"example.com/app/internal/notes/repository"
@@ -55,22 +56,15 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 			return 1
 		}
 		return 0
-	case len(args) == 3 && args[0] == "notes" && args[1] == "add":
-		return addNote(ctx, cfg, args[2], "", stdout, stderr)
-	case len(args) == 4 && args[0] == "notes" && args[1] == "add":
-		return addNote(ctx, cfg, args[2], args[3], stdout, stderr)
+	case (len(args) == 3 || len(args) == 4) && args[0] == "notes" && args[1] == "add":
+		return addNote(ctx, cfg, args[2], strings.Join(args[3:], ""), stdout, stderr) // the body is optional
 	}
 	fmt.Fprintln(stderr, usage)
 	return 2
 }
 
 // version is the commit set at build time, or "unknown" for a plain go build.
-func version() string {
-	if commit == "" {
-		return "unknown"
-	}
-	return commit
-}
+func version() string { return or(commit, "unknown") }
 
 // addNote is the CLI door to the same service the HTTP route calls: `app notes add <title> [body]`.
 func addNote(ctx context.Context, cfg config, title, body string, stdout, stderr io.Writer) int {

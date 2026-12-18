@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -13,7 +14,8 @@ import (
 func TestRoundTripOnATempDatabase(t *testing.T) {
 	ctx := context.Background()
 	t0 := time.Date(2026, 3, 29, 1, 30, 0, 0, time.UTC)
-	db, err := repository.Open(filepath.Join(t.TempDir(), "test.db"))
+	dir := t.TempDir()
+	db, err := repository.Open(filepath.Join(dir, "test?draft#1 %41.db")) // a URI delimiter in the name must not open another file
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,5 +35,8 @@ func TestRoundTripOnATempDatabase(t *testing.T) {
 	}
 	if _, err := repo.Get(ctx, "missing"); !errors.Is(err, repository.ErrNotFound) {
 		t.Fatalf("a missing id: want ErrNotFound, got %v", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 || entries[0].Name() != "test?draft#1 %41.db" {
+		t.Fatalf("want only the named file, got %v", entries)
 	}
 }

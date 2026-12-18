@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"time"
 
 	_ "modernc.org/sqlite" // the pure-Go SQLite driver: only repository packages may import it (make lint)
@@ -17,7 +18,7 @@ var migrations embed.FS
 
 // Open opens the SQLite file at path, creating it if needed, with foreign keys on and a busy timeout.
 func Open(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)") // encoded: a raw '?' or '#' would end the file name
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}

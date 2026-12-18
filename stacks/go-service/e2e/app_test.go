@@ -54,7 +54,6 @@ func TestNoteSurvivesRestart(t *testing.T) {
 		if err := cmd.Process.Kill(); err != nil || cmd.Wait() == nil {
 			t.Fatalf("the first process did not end: %v", err)
 		}
-
 		base, cmd = serve(t, bin, dbPath)
 		defer cmd.Process.Kill()
 		res, err = http.Get(base + "/api/v1/notes/" + saved.ID)

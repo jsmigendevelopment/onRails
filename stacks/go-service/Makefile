@@ -1,5 +1,4 @@
-# The kit's check contract by its names: make check, lint, typecheck, test, test:e2e (or test-e2e) and build.
-# `check` runs lint, typecheck, test and build in order and stops at the first failure: exit 0 passes.
+# The kit's check contract (check, lint, typecheck, test, test:e2e or test-e2e, build). `check` runs lint, typecheck, test and build in order, stops at the first failure, and exits 0 on a pass.
 COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null)
 
 .PHONY: check lint typecheck test test-e2e test\:e2e build
