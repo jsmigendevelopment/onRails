@@ -229,7 +229,9 @@ async function main(argv) {
       spawn(process.execPath, [self, "run", "--repo", args.repo, "--issue", String(issue), "--token", token, "--project", project], { cwd: project, detached: true, stdio: ["ignore", log, log] }).unref();
       closeSync(log);
     };
-    const out = sweep({ repo: args.repo, project, dir, issues: verify(all), gh, launch, now: Date.now() });
+    const trusted = verify(all);
+    const out = sweep({ repo: args.repo, project, dir, issues: trusted, gh, launch, now: Date.now() });
+    for (const issue of all.filter((i) => !trusted.includes(i))) console.log(`skip #${issue.number}: its text isn't verified as trusted`);
     for (const line of out.lines) console.log(line);
     return out.code;
   }
