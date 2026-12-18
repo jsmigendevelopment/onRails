@@ -4,8 +4,8 @@
 //   node ledger.mjs register      JSON on stdin: {source, asks:[{job, owner, restrictions, where, proof, check_by}]}
 //   node ledger.mjs add job="<one line>" kind=builder|session|remote|agent|owner-ask where=visible|detached
 //       proof=<proof> check_by=<UTC time> [alive=<proof>] [alive_by=<UTC time>] [id=<#1423 ID>] [every=<hours>]
-//       [or=<proof>] [launched=<UTC time>]                     appends the row and prints its ID
-//   node ledger.mjs dispatch <id> <generation>    consume one pending attempt before starting its job
+//       [or=<proof>] [launched=<UTC time>] [mode=<mode>]       appends the row and prints its ID
+//   node ledger.mjs dispatch <id> <generation> [--mode <mode>]    consume one pending attempt before starting its job
 //   node ledger.mjs retry <id> <generation> --words "<owner's authorisation>"    next pending generation
 //   node ledger.mjs check --github <issues.json> [--github <prs.json>] [--json]
 //       one line per open row that is stuck-start, overdue or standing-missed; exit 1 when there is one
@@ -21,6 +21,8 @@
 // (decision 1535-1), so the --github list needs merged ones too: gh pr list --state all.
 // Rows are appended to <project>.ledger.jsonl in the board's folder (`board.mjs path`). Every command takes
 // --project <name>. Exit 2: a usage error or a refusal to write. ONRAILS_NOW sets the clock, for tests.
+// mode= is the permission mode a Claude Code session started in (#2363): what `session-mode.mjs mode` printed, so the
+// audit shows which sessions ran in auto.
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
@@ -29,10 +31,12 @@ import { fileURLToPath } from "node:url";
 import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
 import { match, mint, parse, read } from "../../ask/scripts/request-id.mjs";
 import { HANDOFF, RECEIPT, comments, headed, madeAt, readLists, utc } from "./orphans.mjs";
+import { MODES } from "./session-mode.mjs";
 
 const KINDS = ["builder", "session", "remote", "agent", "owner-ask"];
 const WHERE = ["visible", "detached"];
-const FIELDS = ["id", "job", "kind", "launched", "where", "alive", "alive_by", "proof", "check_by", "every", "or"];
+const SESSION_MODES = [...MODES, "own"];
+const FIELDS = ["id", "job", "kind", "launched", "where", "alive", "alive_by", "proof", "check_by", "every", "or", "mode"];
 // The kinds whose row may stand with every=, and the loop kinds among them, where a receipt is no standing proof.
 const STANDING = ["owner-ask", "agent", "session", "remote"];
 const LOOPS = ["agent", "session", "remote"];
@@ -212,6 +216,7 @@ function replay(file, ticket = "") {
         } else {
           if (row.attempt.status !== "pending") return;
           row.attempt.status = "dispatched";
+          if (entry.mode !== undefined) row.mode = entry.mode;
         }
       } else if (op === "close" || op === "withdraw" || op === "end") {
         if (open.delete(entry.id)) active.delete(read(entry.id).id);
@@ -276,6 +281,7 @@ function newRow(pairs, now) {
   if (/[\r\n]/.test(given.job)) throw refuse("job is one line");
   if (!KINDS.includes(given.kind)) throw refuse(`kind is one of ${KINDS.join(", ")}`);
   if (!WHERE.includes(given.where)) throw refuse(`where is one of ${WHERE.join(", ")}`);
+  if (given.mode !== undefined && !SESSION_MODES.includes(given.mode)) throw refuse(`mode is one of ${SESSION_MODES.join(", ")}`);
   const hours = Number(given.every);
   if (given.every !== undefined && (!STANDING.includes(given.kind) || !(Number.isFinite(hours) && hours > 0))) {
     throw refuse("every= is a number of hours, on an owner-ask, agent, session or remote row");
@@ -335,14 +341,15 @@ function add(at, pairs, now) {
   return 0;
 }
 
-function attempt(at, op, id, generation, words) {
+function attempt(at, op, id, generation, words, mode) {
+  if (mode !== undefined && (op !== "dispatch" || !SESSION_MODES.includes(mode))) throw refuse("dispatch --mode needs a valid session mode");
   if (!read(id)) throw refuse("use the full row ID including its revision");
   const row = find(state(at.file).open, id);
   if (!row.attempt || String(row.attempt.generation) !== generation) throw refuse("no such attempt generation");
   if (op === "dispatch" && row.attempt.status !== "pending") throw refuse("attempt already dispatched");
   if (op === "retry" && row.attempt.status !== "dispatched") throw refuse("dispatch the pending generation first");
   if (op === "retry" && !words?.trim()) throw refuse("retry needs --words with the owner's authorisation");
-  record(at, { op, id: row.id, generation: row.attempt.generation, words });
+  record(at, { op, id: row.id, generation: row.attempt.generation, words, mode });
   console.log(op === "retry" ? row.attempt.generation + 1 : row.id);
   return 0;
 }
@@ -374,7 +381,7 @@ function list(at, json) {
   else {
     for (const r of rows) {
       const times = `check by ${utc(Date.parse(r.check_by))} · alive by ${utc(Date.parse(r.alive_by))}`;
-      console.log(`${r.id} · ${r.kind} · ${r.job} · ${times}${r.every ? ` · every ${r.every} h` : ""}${r.or ? ` · or ${r.or}` : ""}`);
+      console.log(`${r.id} · ${r.kind} · ${r.job} · ${times}${r.every ? ` · every ${r.every} h` : ""}${r.or ? ` · or ${r.or}` : ""}${r.mode ? ` · mode ${r.mode}` : ""}`);
     }
     for (const u of unread) console.log(`damaged · ${u.id} · ${u.job} · can't be read`);
   }
@@ -417,7 +424,8 @@ function parseArgs(argv) {
   const out = { rest: [], github: [] };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--github") out.github.push(argv[++i]);
-    else if (argv[i] === "--project" || argv[i] === "--words" || argv[i] === "--why") out[argv[i].slice(2)] = argv[++i];
+    else if (argv[i] === "--mode") out.mode = argv[++i] ?? "";
+    else if (["--project", "--words", "--why"].includes(argv[i])) out[argv[i].slice(2)] = argv[++i];
     else if (argv[i] === "--json") out.json = true;
     else if (out.command) out.rest.push(argv[i]);
     else out.command = argv[i];
@@ -427,9 +435,9 @@ function parseArgs(argv) {
 }
 
 function main(argv) {
-  const { command, rest, github, project, words, why, json } = parseArgs(argv);
+  const { command, rest, github, project, words, why, mode, json } = parseArgs(argv);
   if (!["register", "dispatch", "retry", "add", "check", "list", "close", "withdraw", "end"].includes(command)) {
-    console.log("Usage: ledger.mjs register | dispatch <id> <generation> | retry <id> <generation> --words ... | add <field>=<value>... [every=<hours> [or=<proof>]] | check --github <file>... [--json] | list [--json] | close <id> [--github <file>]... | withdraw <id> --words \"...\" | end <id> --why \"...\"");
+    console.log("Usage: ledger.mjs register | dispatch <id> <generation> [--mode <mode>] | retry <id> <generation> --words ... | add <field>=<value>... [every=<hours> [or=<proof>]] | check --github <file>... [--json] | list [--json] | close <id> [--github <file>]... | withdraw <id> --words \"...\" | end <id> --why \"...\"");
     return 2;
   }
   const now = process.env.ONRAILS_NOW ? Date.parse(process.env.ONRAILS_NOW) : Date.now();
@@ -437,7 +445,7 @@ function main(argv) {
   const start = process.env.CLAUDE_PROJECT_DIR || process.cwd();
   const checkout = git(["rev-parse", "--show-toplevel"], start);
   const at = { file: ledgerFile(project), checkout, root: checkout || start };
-  if (command === "dispatch" || command === "retry") return attempt(at, command, rest[0], rest[1], words);
+  if (command === "dispatch" || command === "retry") return attempt(at, command, rest[0], rest[1], words, mode);
   if (command === "register") return register(at, JSON.parse(readFileSync(0, "utf8")), now);
   if (command === "add") return add(at, rest, now);
   if (command === "check") return check(at, github, json, now);
