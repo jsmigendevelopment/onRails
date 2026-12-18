@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Use for a look back at a thread, run, time window or project ("retro", "what went wrong tonight"), or when /back or /afk calls it.
+description: Use to look back at a run, thread, time window or project ("retro", "what went wrong tonight"), or when /back or /afk calls it.
 ---
 
 # /retro: an after-action review
@@ -66,9 +66,7 @@ A finding goes where it belongs (`belongs: project | kit | tool`, #323, #338). W
 
 ## Callers
 
-- `/back` prints `retro-actions.mjs due` on every return, a quiet one too. "no due retro actions" needs no model call.
-- `/back` calls it every time with the run's scope, `--since` the last retro (`retro-due.mjs since`), and `/afk` at the hard stop. A timed layer (#829) calls it with `--since 1h` or `4h`.
-- The loop's sweep (`coordinate` step 10) starts it in a background sub-agent when `scripts/retro-due.mjs sweep` prints `due --since <time>`: the last retro on main is over 24 hours old, or 5 or more pull requests merged since. It starts none while a retro pull request is open, one is in flight, or today's retro is on main.
+- Deciding whether or when to start a retro? Follow `references/callers.md`: each caller's schedule, `retro-actions.mjs due`, `retro-due.mjs sweep` and when none starts.
 - `/back` uses step 7. `/afk` lands its records after `/retro` returns.
 - For a timed `/retro --since <window>` with findings, the caller lands the records after `/retro` returns, with `references/land-records.md`.
 - Any other caller that gets records from `/retro` lands them after it returns, with the same landing, verification and squash-merge. `/back` and `/afk` land once, as above.
@@ -82,6 +80,7 @@ Load a file only when its row fits.
 | `references/write-up.md` | You reach step 6, with every finding's action and every carried action's verdict set. |
 | `references/land-records.md` | `/back` called this skill and you reach step 7, or you are a caller landing records after `/retro` returns. |
 | `references/kit-lesson.md` | A finding has `belongs: kit` (Routing). |
+| `references/callers.md` | You are deciding whether or when to start a retro (Callers). |
 
 ---
 

@@ -239,14 +239,32 @@ export default tseslint.config(
     rules: { 'local/view-reads': 'error' },
   },
   {
+    // At most 100 bound parameters per D1 statement (the stack skill's Gotcha 9).
+    files: ['src/**/*.{ts,tsx}'],
+    rules: { 'local/d1-bind-limit': 'error' },
+  },
+  {
     // One QueryClient per request on the server (the stack skill's Gotcha 10), and the skeleton's
     // 300 ms delay and 500 ms minimum (the stack skill's Loading rule), and no refetch of a
-    // server-rendered error on hydration (Gotcha 18).
+    // server-rendered error on hydration (Gotcha 18), the router and QueryClient handed to the
+    // SSR query integration (Streaming), and Zod's eval probe off before the router starts (Gotcha 19).
     files: ['src/router.tsx'],
     rules: {
       'local/query-client-per-request': 'error',
       'local/router-pending-defaults': 'error',
+      'local/router-ssr-query': 'error',
       'local/no-retry-on-mount': 'error',
+      'local/zod-jitless': 'error',
+    },
+  },
+  {
+    // Vite 8's native config loader needs explicit extensions on local imports (the stack skill's Gotcha 25).
+    // Start always splits routes and strips `autoCodeSplitting` (the stack skill, Routes, search
+    // params and server data): the option on tanstackStart() only looks like it does something.
+    files: ['vite.config.ts'],
+    rules: {
+      'local/vite-config-import-extensions': 'error',
+      'local/start-no-auto-code-splitting': 'error',
     },
   },
   {
@@ -288,6 +306,8 @@ export default tseslint.config(
       'local/ssr-needs-reason': 'error',
       // Loaders start reads with query() and infiniteQuery() (the stack skill's Gotcha 11).
       'local/retired-query-loads': 'error',
+      // A dynamic page parses its params with params.parse (the stack skill's Typed params rule).
+      'local/params-need-parse': 'error',
     },
   },
   {

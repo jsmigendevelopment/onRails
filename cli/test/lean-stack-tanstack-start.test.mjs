@@ -142,3 +142,76 @@ test("AC-2631-1: WHEN the stack-tanstack-start entry is read for a route-paramet
     assert.match(ref, /The six previews run on ports 4173 to 4178/);
   }
 });
+
+// #2738 slice 3: the Change it safely checklist loads only when a builder changes pack configuration. Reads both mirrors
+// of the installed kit.
+const CHANGE = "references/change-it-safely.md";
+// stack-tanstack-start/SKILL.md on aimain before #2738 slice 3, in UTF-8 bytes, the same in both mirrors.
+const BEFORE_CHANGE_BYTES = 60196;
+// One item per kind of change, each with the paired files or locations it must name.
+const CHECKLIST = {
+  budget: ["**A budget:** `scripts/budgets/check-budgets.ts`", "`pnpm check:budgets --json`"],
+  header: ["change `SECURITY_HEADERS` and the `/*` block of `public/_headers` together", "Cloudflare joins them with a comma"],
+  csp: ["**The CSP:** change `pageCsp()`", "To allow a third-party service, add its exact origin to `CSP_EXTRA`."],
+  limit: ["**A limit:** `MAX_BODY_BYTES`", "`ratelimits` in `wrangler.jsonc`"],
+  crawler: ["**The crawler policy:** `AI_TRAINING_CRAWLERS` in `src/lib/seo-files.ts`", "never Block"],
+  openPath: ["`OPEN_PATHS` in `src/lib/open-paths.ts`", "Never open a page or `/api/v1`."],
+  variable: ["**A variable:** add it to `src/lib/env-schema.ts`, `.env.example` and, for a secret, `src/env.d.ts`."],
+  binding: ["add it at the top level and inside `env.test` and `env.production`", "never a second `\"vars\"` key", "Then rerun `setup-cloudflare`."],
+};
+// What the entry keeps for every change, display text included.
+const KEPT = [
+  "Build-time values are public; secrets are runtime only, set per environment.",
+  "Never give a secret a `VITE_` name.",
+  "`pnpm check` passes before you commit",
+  "Never weaken a check, a budget or a rule to get green",
+];
+
+test("AC-12181918-1: WHEN a builder changes a budget, header, limit, crawler policy, open path, binding or variable THEN the installed skill points to the Change it safely checklist including the paired header files and binding locations", () => {
+  const dir = install();
+  for (const root of ROOTS) {
+    const entryPath = `${root}/stack-tanstack-start/SKILL.md`;
+    const reference = `${root}/stack-tanstack-start/${CHANGE}`;
+    const entry = readFileSync(`${dir}/${entryPath}`, "utf8").replaceAll("\r\n", "\n");
+    const body = section(entry, "##", "Change it safely");
+    // The trigger names every kind of change and links a reference that is installed.
+    const trigger = body.split("\n").find((l) => l.startsWith("Changing a budget"));
+    assert.ok(trigger, `${entryPath} keeps the Change it safely trigger`);
+    for (const kind of ["a budget", "a security header", "a limit", "the crawler policy", "leaves open", "a variable", "a binding"]) {
+      assert.ok(trigger.includes(kind), `${entryPath}: the trigger names ${kind}`);
+    }
+    const targets = links(entryPath, trigger);
+    assert.ok(targets.includes(reference), `${entryPath} links ${reference}`);
+    for (const t of links(entryPath, entry)) if (t.startsWith(`${root}/`)) assert.ok(exists(dir, t), `${entryPath}: link ${t} resolves`);
+    assert.ok(exists(dir, reference), `${reference} is installed`);
+    // The References table loads it for these changes.
+    assert.match(indexed(entry).get(CHANGE) ?? "", /budget.*header.*limit.*crawler policy.*open path.*variable.*binding/i);
+    // Every step is in the reference, none is missing.
+    const ref = readFileSync(`${dir}/${reference}`, "utf8");
+    for (const [kind, phrases] of Object.entries(CHECKLIST)) {
+      for (const p of phrases) assert.ok(ref.includes(p), `${reference} (${kind}) keeps "${p}"`);
+    }
+  }
+});
+
+test("AC-12181918-2: WHEN the agent handles a feature change confined to display text THEN the default read omits the detailed walkthrough and retains all triggers, public versus private value rules and the checks that apply to every change", () => {
+  const dir = install();
+  const entries = [];
+  for (const root of ROOTS) {
+    const entryPath = `${root}/stack-tanstack-start/SKILL.md`;
+    const raw = readFileSync(`${dir}/${entryPath}`);
+    entries.push(raw);
+    const entry = raw.toString("utf8").replaceAll("\r\n", "\n");
+    const body = section(entry, "##", "Change it safely");
+    // A display-text change is told to skip the file.
+    assert.match(body, /A change confined to display text or a module's own code skips that file\./);
+    for (const rule of KEPT) assert.ok(body.includes(rule), `${entryPath} keeps "${rule}"`);
+    // No second inline copy of the detailed walkthrough.
+    for (const phrases of Object.values(CHECKLIST)) {
+      for (const p of phrases) assert.ok(!entry.includes(p), `${entryPath}: no inline copy of "${p}"`);
+    }
+    assert.ok(!entry.includes("Measured 2026-11-23: `/` 136.4 KB initial"), `${entryPath}: the budget measurements live only in the reference`);
+  }
+  assert.deepEqual(entries[0], entries[1], "both mirrors install the same entry file");
+  assert.ok(entries[0].length < BEFORE_CHANGE_BYTES, `entry file shrank: ${entries[0].length} B < ${BEFORE_CHANGE_BYTES} B`);
+});
