@@ -41,16 +41,12 @@ Works the same in a brand-new thread or one that's been running all night. **Reb
 
 4. **Who else is working?** Look for claims and branches from sessions that weren't yours, and the board's other threads. Below Full, then ask: *"Is anyone else, or any other agent, working on this repo right now?"* On Full, don't ask: state what you found in the report (*"No other sessions: no claims or branches but mine"*, or each one). Include any other active sessions you find in the `docs/state.md` update in step 9. When none are active, write *No other active sessions* there and replace any stale session list.
 
-5. **Report, sized to the time away.** After a short break, 3 lines. After a night, at most 10 lines: counts plus the top three in each, with links to the rest.
+5. **Report, sized to the time away.** After a short break, 3 lines: the since-merge line, blockers and FYIs, the next action (step 7). Back after a night, or with merges, failures or parked work to show? Load `references/report.md` for the long layout. Every return runs these:
    - **Hours since the last merge, first** (#2268): `node .agents/skills/back/scripts/since-merge.mjs --github <C>/prs-all.json` on step 3's saved list. Print its one line as the first line of the report, ahead of the newer-onRails line and loop activity. It exits 2 with a reason when the list can't be read: say so in that line's place.
    - **Research filed versus merged, under FYI** (#2275): `node .agents/skills/back/scripts/research-count.mjs --github <C>/issues.json --github <C>/closed.json --github <C>/prs-all.json` on step 3's saved lists, in that order. Print its one line under FYI, after the since-merge line, which stays first. It exits 2 with a reason when a list can't be read: say so in that line's place.
-   - **To try:** the "To try" list in `docs/state.md`, newest first: what to do and what they'll see, with the test link.
-   - **Merged:** split into *checked and passed*, *checked and failed*, and *not checked yet*, with test links. Under each, the line `node .agents/skills/coordinate/scripts/insights-runs.mjs --pr <n> --brief` prints: who built and reviewed it, at what effort, how long (#129).
-   - **Failed or parked,** and why.
    - **Waiting on you,** most important first: 🛑 blockers, then ⏳ decisions, each with its recommended answer, from the board and the "Waiting on you" list in `docs/state.md`. Add each overdue, stuck-start or standing-missed ledger row step 3's `ledger.mjs check` printed, with its job and what proof is missing. Then run `node .claude/hooks/notify.mjs --clear`, so held pings don't fire now that they've been seen.
    - **FYI:** ready to try, rate limits, and stale research dossiers, each with its re-check date. Add each open ledger row still inside its check-by time: run `node .agents/skills/coordinate/scripts/ledger.mjs list --project <project>`, and add each row it prints that step 3's `ledger.mjs check` didn't, with its job and check-by time. A `damaged` line goes under "Waiting on you", as check's does. It is not yet proven, so never call it started or done. Below Full, offer to re-check one before a decision leans on it. On Full, list it, and re-check it before a decision leans on it.
    - **Still running, and free RAM:** Add the machine to the report with `node .agents/skills/ask/scripts/machine.mjs report`. It prints free RAM next to the `[machine]` budget, `procs.mjs list`, and what `procs.mjs stop worktrees` would stop (it only lists). A leftover is a finding for `/retro`. `node .agents/skills/ask/scripts/procs.mjs list` alone shows the registry. Back from a pause in this session? `procs.mjs resume`. A stale one (its owner session is gone, or past its time or its pause) was started by onRails: stop it with `procs.mjs stop stale` and say so.
-   - **Anyone else** who touched the repo.
    - **Last retro:** the line `node .agents/skills/retro/scripts/retro-due.mjs age` prints, `Last retro: <date> (<n> days ago)` or `Last retro: none yet`. Exit 2: its line instead.
    - **Due retro actions,** on every return, a quiet one too: the lines `node .agents/skills/retro/scripts/retro-actions.mjs due` prints (ID, action, original owner, due, disposition, issue state and check result). "no due retro actions" is one line and needs no model call. Exit 2: its line instead.
 
@@ -79,6 +75,7 @@ Load a file only when its row fits.
 | File | Load when |
 |---|---|
 | `references/sheets.md` | Sheet return only (step 0): the Presence tab and worklog sheet. Never for a local return. |
+| `references/report.md` | Long return only (step 5): after a night, or with merges, failures or parked work. Never for a short break. |
 | `references/update.md` | Step 3's version line names a newer release, or an update is already open. |
 
 ## Retro

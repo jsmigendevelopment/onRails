@@ -1,7 +1,10 @@
 // The app's own lint rules, for what no maintained plugin checks the way the code style wants.
 // Each is small; its test is a deliberate violation in a scratch copy (see the stack skill).
 
+import { paramsNeedParse } from './eslint-rules.params-parse.js'
+import { startNoAutoCodeSplitting } from './eslint-rules.start-config.js'
 import { viewReads } from './eslint-rules.view-reads.js'
+import { zodJitless } from './eslint-rules.zod-jitless.js'
 
 const ISSUE = /\(#\d+\)/
 const WARNING_WORD = /\b(TODO|FIXME|XXX|HACK)\b(?!\(#\d+\))/
@@ -195,6 +198,115 @@ const queryClientPerRequest = {
   },
 }
 
+const QUERY_PACKAGE = '@tanstack/react-query'
+const HOOK = /^use[A-Z]/
+
+/** The import that `id` names, when it comes from React Query; undefined for anything else. */
+function queryImport(context, id) {
+  for (let scope = context.sourceCode.getScope(id); scope; scope = scope.upper) {
+    const def = scope.set.get(id.name)?.defs[0]
+    if (def)
+      return def.type === 'ImportBinding' && def.parent.source.value === QUERY_PACKAGE ? def.node : undefined
+  }
+}
+
+/** The React Query hook a call runs (`useQuery(...)`, an alias, `rq.useQuery(...)`), or undefined. */
+function queryHookName(context, callee) {
+  const member = callee.type === 'MemberExpression' && !callee.computed
+  const id = member ? callee.object : callee
+  if (id.type !== 'Identifier') return undefined
+  const spec = queryImport(context, id)
+  if (!spec) return undefined
+  const name = member
+    ? spec.type === 'ImportSpecifier'
+      ? undefined
+      : callee.property.name
+    : spec.type === 'ImportSpecifier'
+      ? (spec.imported.name ?? spec.imported.value)
+      : undefined
+  return name && HOOK.test(name) ? name : undefined
+}
+
+/**
+ * The stack skill's "Query keys and options": `hooks/<module>-queries.ts` holds keys and options
+ * only, because route loaders import it. The hooks components call live in `use-<module>.ts`.
+ */
+const queryOptionsOnly = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Keep React Query hook calls out of the keys-and-options file' },
+    schema: [],
+    messages: {
+      hook: '`{{name}}` is a component hook, and route loaders import this file: keep keys and queryOptions here and call {{name}} from use-<module>.ts.',
+    },
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const name = queryHookName(context, node.callee)
+        if (name) context.report({ node, messageId: 'hook', data: { name } })
+      },
+    }
+  },
+}
+
+const D1_MAX_BOUND = 100
+
+/**
+ * The stack skill's Gotcha 9: a D1 statement takes at most 100 bound parameters. Counts the
+ * arguments written out in `prepare(...).bind(...)`. A spread is dynamic, so its caller chunks it.
+ */
+const d1BindLimit = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Limit a D1 prepare().bind() to 100 written-out bound parameters' },
+    schema: [],
+    messages: {
+      over: 'This bind passes {{count}} parameters; D1 takes at most {{max}} per statement. Chunk the rows into several statements (batch them).',
+    },
+  },
+  create(context) {
+    return {
+      'CallExpression[callee.property.name="bind"][callee.object.callee.property.name="prepare"]'(node) {
+        const count = node.arguments.length
+        if (count <= D1_MAX_BOUND || node.arguments.some((a) => a.type === 'SpreadElement')) return
+        context.report({ node: node.callee.property, messageId: 'over', data: { count, max: D1_MAX_BOUND } })
+      },
+    }
+  },
+}
+
+const LOCAL = /^\.\.?\//
+const EXTENSION = /\.(?:[cm]?[jt]s|[jt]sx|json)$/
+
+/**
+ * The stack skill's Gotcha 25: Vite 8's native config loader needs the extension on every local
+ * file `vite.config.ts` imports. Package specifiers resolve through node_modules and are left alone.
+ */
+const viteConfigImportExtensions = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require the file extension on local imports in vite.config.ts' },
+    schema: [],
+    messages: {
+      bare: "Vite 8's native config loader needs the extension: import '{{ source }}.ts' (stack skill, gotcha 25).",
+    },
+  },
+  create(context) {
+    const check = (node) => {
+      const source = node.source?.value
+      if (typeof source !== 'string' || !LOCAL.test(source) || EXTENSION.test(source)) return
+      context.report({ node: node.source, messageId: 'bare', data: { source } })
+    }
+    return {
+      ImportDeclaration: check,
+      ExportNamedDeclaration: check,
+      ExportAllDeclaration: check,
+      ImportExpression: check,
+    }
+  },
+}
+
 const RETIRED_LOADS = new Set(['ensureQueryData', 'prefetchQuery'])
 
 /**
@@ -287,6 +399,60 @@ const routerPendingDefaults = {
   },
 }
 
+/** The function a node sits in, when that function is `getRouter` (declared or assigned). */
+function enclosingGetRouter(context, node) {
+  const fn = context.sourceCode.getAncestors(node).findLast((a) => FUNCTION.test(a.type))
+  const name = fn?.id?.name ?? (fn?.parent.type === 'VariableDeclarator' ? fn.parent.id.name : undefined)
+  return name === 'getRouter' ? fn : undefined
+}
+
+/** `setupRouterSsrQueryIntegration({ router, queryClient })`: both keys passed. */
+const passesBoth = (node) => {
+  const keys = new Set(
+    node.arguments[0]?.type === 'ObjectExpression'
+      ? node.arguments[0].properties.filter((p) => p.type === 'Property').map((p) => p.key.name)
+      : [],
+  )
+  return keys.has('router') && keys.has('queryClient')
+}
+
+/**
+ * The stack skill's Streaming rule and Gotcha 10: getRouter() hands its router and its per-request
+ * QueryClient to the Router and Query SSR integration. Without it, loader data and streamed queries
+ * are fetched on the server but never dehydrated, so the browser fetches them all again.
+ */
+const routerSsrQuery = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Require getRouter() to pass its router and queryClient to the SSR query integration',
+    },
+    schema: [],
+    messages: {
+      missing:
+        'getRouter() calls setupRouterSsrQueryIntegration({ router, queryClient }) before returning the router, or server-loaded queries never reach the browser (the stack skill, Streaming).',
+    },
+  },
+  create(context) {
+    const routers = []
+    const integrated = new Set()
+    return {
+      'CallExpression[callee.name="createRouter"]'(node) {
+        const fn = enclosingGetRouter(context, node)
+        if (fn) routers.push({ node, fn })
+      },
+      'CallExpression[callee.name="setupRouterSsrQueryIntegration"]'(node) {
+        const fn = enclosingGetRouter(context, node)
+        if (fn && passesBoth(node)) integrated.add(fn)
+      },
+      'Program:exit'() {
+        for (const { node, fn } of routers)
+          if (!integrated.has(fn)) context.report({ node, messageId: 'missing' })
+      },
+    }
+  },
+}
+
 // Config pieces for eslint.config.js, kept here so that file stays readable.
 
 // Links and navigation stay type-safe: the router checks `to` against the route tree, and
@@ -347,8 +513,15 @@ export default {
     'worker-env-in-handler': workerEnvInHandler,
     'd1-bind-no-undefined': d1BindNoUndefined,
     'query-client-per-request': queryClientPerRequest,
+    'query-options-only': queryOptionsOnly,
+    'd1-bind-limit': d1BindLimit,
+    'vite-config-import-extensions': viteConfigImportExtensions,
     'retired-query-loads': retiredQueryLoads,
     'router-pending-defaults': routerPendingDefaults,
+    'router-ssr-query': routerSsrQuery,
     'no-retry-on-mount': noRetryOnMount,
+    'zod-jitless': zodJitless,
+    'params-need-parse': paramsNeedParse,
+    'start-no-auto-code-splitting': startNoAutoCodeSplitting,
   },
 }

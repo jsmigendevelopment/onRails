@@ -98,40 +98,12 @@ The owner's code style (`guide/code-style.md`, `guide/app-conventions.md`) is en
 
 **Copy the nearest example** to create a module, route, section, component or table: `src/modules/notes/` is the reference module. Never free-write one. Lint and the checks below hold the shape (the layer boundaries, Suspense > `CatchBoundary` > content with a skeleton of the content's shape and `ErrorState`, snake_case epoch-ms UTC columns), so a copy that drifts fails the build. A new module needs its factory in `src/server/composition.ts`, a new route its path in `ROUTES` in `e2e/helpers.ts` (axe and the screenshots), and a new or changed table its migration: run `pnpm db:generate`, read the SQL, commit it. Names are kebab-case and a module is plural (`todo-items`). A new page has no screenshot yet: run `pnpm test:visual --update --docker` and look at each new PNG before committing it.
 
-**What fails the build, and where:**
+**A lint or check result to diagnose, or a code rule, its config or an exception to change?** Load [the rules catalogue](references/code-rules.md) first: each rule, the check that fails it, where it lives, and how to write an exception. Routine code that passes `pnpm check` skips that file. Every path keeps these:
 
-| Rule | Check | Where |
-|---|---|---|
-| No floating or misused promises; exhaustive `switch` over a union | typescript-eslint `recommendedTypeChecked` with `projectService`, plus `switch-exhaustiveness-check` | `eslint.config.js` |
-| No `any`, `as unknown as`, `@ts-ignore`; `@ts-expect-error` needs ` -- <reason> (#n)` | `no-explicit-any`, `no-restricted-syntax`, `ban-ts-comment` (`descriptionFormat`) | `eslint.config.js` |
-| `eslint-disable` needs ` -- <reason> (#n)` | `@eslint-community/eslint-comments/require-description`, `local/exception-needs-issue` | `eslint-rules.js` |
-| No `console` except `src/lib/logger.ts` (scripts and build configs may print) | `no-console` | the logger: one JSON line, secrets masked by key |
-| No bare TODO, FIXME, XXX or HACK: `TODO(#12): ...` | `local/todo-needs-issue` | `eslint-rules.js` |
-| Files fail at 500 lines (warn at 300), skipping blanks and comments; functions warn past 60 lines, complexity past 15 | `max-lines`, `size/max-lines-soft`, `max-lines-per-function`, `complexity` | tests skip the function length |
-| No empty catch; no unused catch binding | `no-empty`, `no-unused-vars` with `caughtErrors: all` | |
-| kebab-case files and folders (routes keep TanStack's `__root`, `$id`, `_`); no `../../` (use `@/`); sorted imports; no `index.ts` barrel | `check-file`, `no-restricted-imports`, `simple-import-sort` | scripts may use relative paths: Node has no `@/` |
-| Tokens only: no arbitrary Tailwind value, palette colour class or raw colour literal | `better-tailwindcss/no-restricted-classes`, `no-restricted-syntax` | token files: `src/styles.css`, `src/lib/site.ts`, `src/lib/plain-page.ts`; shadcn primitives in `src/components/ui` keep their classes |
-| Module boundaries | `eslint-plugin-boundaries` | `eslint.config.js` |
-| Type-safe links: no raw internal `<a href="/...">`, no `to` built from a template or `+`, no `navigate('/path')` | `no-restricted-syntax` (`routing` in `eslint.config.js`) | `<Link to="/notes/$noteId" params={{ noteId }}>`; external and `#` links are fine; `reloadDocument` for a full load |
-| A Zustand store (`src/stores/`, `src/modules/*/stores/`, `*-store.ts`) imports no Query, module hooks, server code or wire types | `no-restricted-imports` | server data lives in TanStack Query only |
-| A route's `ssr` other than the default says why in a comment above it; `ssr: true` is never written | `local/ssr-needs-reason` | `eslint-rules.js`; the rules' tests are `scripts/lint/lint-rules.test.ts` |
-| Unused files, exports, dependencies | knip | `knip.jsonc`, in `pnpm check` |
-| Duplicated code over 3% of lines (60 tokens, tests ignored) | jscpd | `.jscpd.json`, `pnpm dupes`, in `pnpm check` |
-| A migration drops or renames a column or table, adds NOT NULL without a default, or stores money in a float | `scripts/check-migrations.ts` | in `pnpm check`; it replays all migrations, so a Drizzle SQLite table rebuild that loses a column is caught |
-| Known-bad TypeScript and React patterns | Semgrep `p/typescript` and `p/react`, free, no account | `pnpm check:merge` (a local `semgrep`, else Docker) |
-| A pull request says `Closes #<n>` (or Fixes, Resolves) from a `feat|fix|chore/<n>-name` branch | `scripts/pr/rules.ts` | `pnpm pr:rules <n>`; `no-issue` label skips it, Dependabot is exempt |
-| Under 1,000 changed lines, lockfiles, generated files and test fixtures not counted | the kit's `pr-size.mjs` (`coordinate`) | `pnpm pr:rules <n>`; the `size-exception` label and a `Size exception: <reason>` line in the description |
-| Pages don't change by accident | Playwright `toHaveScreenshot`, every route, both themes, desktop and phone | `pnpm test:visual --docker`, in `pnpm check:merge` |
-
-**Making an exception.** Only when the rule is truly wrong for this line: a comment on the same line or the line above, with the reason and an issue that tracks removing it. The reviewer flags every one.
-
-```ts
-// eslint-disable-next-line no-console -- the build prints its own summary (#42)
-// @ts-expect-error -- the SDK's type is wrong until v3 (#42)
-// TODO(#42): page the list once there are more than 100
-```
-
-A migration the person agreed may drop or rename (nothing to keep yet) carries `-- migration-lint-allow <rule>: <reason> (#42)` in its SQL. Never add a file to `knip.jsonc` or `.jscpd.json` ignores to silence a finding: delete the unused code, or extract the duplicate.
+- No bare TODO: write `TODO(#12): ...`. An exception is a last resort: a comment on the same line or the line above with the reason and an issue that tracks removing it (` -- <reason> (#n)`). The reviewer flags every one.
+- A route's `ssr` other than the default says why in a comment above it (`local/ssr-needs-reason`); `ssr: true` is never written.
+- A migration drops or renames only with the person's agreement and the exception the catalogue shows. Never silence knip or jscpd with an ignore.
+- A pull request says `Closes #<n>` (or Fixes, Resolves) from a `feat|fix|chore/<n>-name` branch: `pnpm pr:rules <n>` checks it.
 
 **Commands.** `pnpm check` runs lint, typecheck, knip, dupes, check:migrations, check:suspicious, check:install-scripts, check:domains, test and build (about 30 s). `check:domains` fails on a web address whose host is not in `allowed-domains.txt` (one domain a line, `*.domain` for subdomains; `localhost`, loopback and the `.invalid`, `.example`, `.test` and example.com names need no line; the kit's own `.agents`, `.claude` and `.codex` are excluded in the script) and names the file, line and host: a new place the code talks to is a line in that file, and `pr-rules.mjs` sends any change to it to the risky lane (#871). `check:suspicious` fails on code that builds or runs code at run time (`eval`, the `Function` constructor, a timer or shell given a string), a decoder next to what runs or writes its output, and a long encoded or escaped blob; it names the file and line and never prints the text. A real use passes only with `suspicious-code-allow <rule>: <reason> <link to the pr-security review>` in a comment on that line or the line above. Never run the code to see what it does: decode it in a script. `check:install-scripts` reads the install scripts of every installed package (and the files they run) as text with the same rules, never running them; an allow comment in a dependency clears nothing, so a reviewed package is accepted with `--allow <name>@<version>` in the script line. What `check:install-scripts` cannot see: scripts that call `python`, `make` or `sh` are read as text and not followed (the `.py` or `.sh` file a script names is scanned, but what it runs in turn is not, and a `Makefile` is not read), and the same goes for a `require`d file, an `eval` of a variable and a binary a package ships; the full list is in the kit's `docs/decisions/874-1.md` (#892). **Before merge,** the agent that runs the local gate (`coordinate`; it posts the `onrails/check` commit status) runs `pnpm check` and `pnpm test:e2e`, then this pack's `pnpm check:merge` (the bundle budgets, migrations match the tables, the audit, licences, no Clerk files, `docs/research`, gitleaks, Semgrep and the screenshots), and the pull request rules with the kit's `pr-rules.mjs` from its checkout of main (the rules of `pnpm pr:rules <n>`, with `feat/` and `fix/` branches only), never the pull request's own script. `check:merge` skips what the machine can't run (no Docker, say) and names it: put every skip in the gate's comment. Lint warnings (size, complexity) print but don't fail: split by responsibility when one appears. The pre-commit hook lints only the staged files, with types, in a few seconds. **Short on memory** (`ask`, "Try before you block"): `pnpm check:lowmem` runs the same steps, one at a time, with one Vitest worker (`--maxWorkers=1`); `pnpm test:e2e --workers=1` runs Playwright with one worker.
 
@@ -143,36 +115,14 @@ A migration the person agreed may drop or rename (nothing to keep yet) carries `
 
 ## Routes, search params and server data
 
-The notes module is the worked example of each point below. The recipes are in References. The note forms follow `form.md`; the pack has no data grid yet.
-
-- **State in the URL.** Filters, order, tabs and page counts are search params, validated by the route: `validateSearch: parseNotesSearch` fills defaults and falls back on bad values, so a bad link opens instead of failing, and `stripSearchParams` keeps defaults out of the URL. Write route-level parsers (search and params) as small plain functions in the module's `search.ts`, typed with `SearchSchemaInput` so links may leave fields out: routes ship in the entry chunk, so a schema library there costs every page (Zod, even `zod/mini`, was about 10 KB gzip). The server still checks every input with the module's Zod schemas, and a unit test keeps the two in step. Read them with `useSearch({ from })`, write them with `navigate({ search: (prev) => ... })` or `<Link search>`, and put what the loader needs in `loaderDeps`.
-- **Typed params.** A dynamic route parses its params (`params.parse`, a plain function such as `parseNoteParams`). Return `false` for a shape that can't be a match (`/notes/not-a-uuid` gets the app's 404); `throw notFound()` from the loader when a valid id finds nothing, and give the route a designed `notFoundComponent`. Both answer 404.
-- **SSR mode per route.** Every route renders fully on the server (`ssr: true`, the default; don't write it). Use `ssr: 'data-only'` when the loader's data should come with the HTML but the component can't render on the server (it measures the DOM, a chart sized by its container). Use `ssr: false` only when the loader or component needs the browser (`localStorage`, `window`, `canvas`), knowing the page then has no server HTML for search engines or a fast first paint. Children can only be more restrictive. The server renders the pending component in place of a non-SSR route, so give it one. Lint asks for the reason:
-  ```tsx
-  export const Route = createFileRoute('/board')({
-    // ssr: the canvas editor reads window and devicePixelRatio when it renders.
-    ssr: false,
-    pendingComponent: BoardSkeleton,
-    component: BoardView,
-  })
-  ```
-- **Streaming.** Await only what the page needs first. Start the rest in the loader without awaiting (`void queryClient.infiniteQuery(opts).catch(() => undefined)`) and read it with a suspense query inside `<Suspense fallback={<ShapedSkeleton />}>` and an error boundary: the server sends the page, then the part when it resolves (the Router and Query SSR integration). Example: "More notes" on `notes_.$noteId.tsx`, `recent-notes-section.tsx`.
-- **Loading.** `defaultPendingComponent: PageSkeleton` with `defaultPendingMs: 300` and `defaultPendingMinMs: 500` in `src/router.tsx`: a navigation faster than 300 ms shows nothing, a slower one shows the skeleton for at least 500 ms, so it never flashes. Skeletons take the loaded layout's shape.
-- **Code splitting is automatic.** Start always runs the router's code splitter (start-plugin-core removes `autoCodeSplitting` from its options, so there is nothing to turn on): each route's `component`, `errorComponent` and `notFoundComponent` is its own chunk; `loader`, `validateSearch` and `params` stay in the entry with the route tree, so keep their imports small. Seen in the build (`routes-*.js`, `notes-*.js`, `notes_._noteId-*.js`) and in `pnpm check:budgets` (each page's `route JS`).
-- **Query keys and options** live in the module's `hooks/<module>-queries.ts` (keys and options only: loaders import it), the hooks components use in `use-<module>.ts`. Invalidate by prefix after a write.
-- **Optimistic writes** only for quick edits that almost always succeed (rename, delete, toggle), never money, permissions or anything another person sees at once. `onMutate` cancels the module's queries, snapshots and changes every cached copy and returns the rollback; `onError` rolls back and calls `showErrorToast(title, error, retry)` (icon, title, the safe message, a reference id logged with the code, Try again and Dismiss); `onSettled` invalidates. The toaster is lazy. Example: `notes-cache.ts`.
-- **Background states.** Data on screen never goes back to the skeleton. `RefreshStatus` shows "Updating…" while `isFetching && !isPending` (not for the next page), and when a refetch fails but data exists (`isRefetchError`) it keeps the data with "Couldn't refresh. Showing data from <time>" and Retry. The full error state is only for an error with no data.
+**Route, query or server data work?** Load `references/routes-data.md` first when the change adds or edits a route (`src/routes/`), a search param or param parser (a module's `search.ts`), a loader, a query or a write (a module's `hooks/`, its server functions). It holds the routing defaults (state in the URL, typed params, SSR mode per route), the recipe links, streaming, loading, code splitting, query keys, optimistic writes and background states, each with the notes module as the worked example. Other changes (copy, styles, a static component) skip it. Every path still follows Code rules and checks and Change it safely, and passes `pnpm check`.
 
 ## Change it safely
 
-- **A budget:** `scripts/budgets/check-budgets.ts`, gzip bytes per page (initial JS, route JS, CSS) and per lazy chunk. Measured 2026-11-23: `/` 136.4 KB initial, `/notes` 143.9 KB and a note's page 144.0 KB (about 8 KB their own chunks), and lazy: Clerk 34.3 KB, the note forms 36.7 KB (TanStack Form and classic Zod, `lazy-note-forms.tsx`, with a skeleton in the form's shape while they load) and the toaster (Sonner) 9.2 KB. Heavy client-only code a page doesn't need for its first paint loads lazily; that is how a feature fits the budget. Find what grew first (`pnpm check:budgets --json`, then grep the chunk). Lower a budget when the app shrinks; raise one only with the cause in the pull request. The research target is 150 KB gzip per page on this stack.
-- **A security header:** change `SECURITY_HEADERS` and the `/*` block of `public/_headers` together (the unit test fails otherwise). Never let two `_headers` rules that match one file set the same header: Cloudflare joins them with a comma.
-- **The CSP:** change `pageCsp()`, never the header string in the guard. To allow a third-party service, add its exact origin to `CSP_EXTRA`. Never add `'unsafe-inline'`, `'unsafe-eval'`, `'strict-dynamic'` or `*` to `script-src`. Run `pnpm test:e2e`: the per-route test fails on any violation. An inline script you add needs `nonce={useRouter().options.ssr?.nonce}`.
-- **A limit:** `MAX_BODY_BYTES` for server functions; `ratelimits` in `wrangler.jsonc` for the rate (periods are 10 or 60 seconds; it is per location and approximate, so a burst guard, not a quota). A daily quota needs storage (D1 or a Durable Object). Certain junk belongs in a Cloudflare WAF rule, where a block isn't even counted.
-- **The crawler policy:** `AI_TRAINING_CRAWLERS` in `src/lib/seo-files.ts`. Re-check names in each vendor's docs. Cloudflare's AI "Training" setting must be Allow or Disallow, never Block (Block also stops Google, Bing and Apple search). The person changes dashboard settings.
-- **A path a protected test site must leave open** (a signed webhook): add it to `OPEN_PATHS` in `src/lib/open-paths.ts` (exact, or a prefix ending in `/*`), update its unit test, and rerun setup-cloudflare, which updates the Access app's public paths (the Worker's JWT check skips them too). Never open a page or `/api/v1`.
-- **A variable:** add it to `src/lib/env-schema.ts`, `.env.example` and, for a secret, `src/env.d.ts`. Build-time values are public; secrets are runtime only, set per environment (`wrangler secret put NAME --env test`).
-- **A binding** (queue, bucket, var, Hyperdrive): add it at the top level and inside `env.test` and `env.production` with that environment's resource name. Each already has a `"vars"` block: add a var to it, never a second `"vars"` key (the later one wins and drops `LAUNCHED`, which closes the site). Bindings are not inherited; a missing one makes it optional in the generated types and `pnpm typecheck` fails. Then rerun `setup-cloudflare`.
+Changing a budget, a security header or the CSP, a limit, the crawler policy, a path a protected test site leaves open, a variable or a binding? Load [the change checklist](references/change-it-safely.md) first: it names the files that change together (`SECURITY_HEADERS` and `public/_headers`) and every place a binding goes (top level, `env.test`, `env.production`). A change confined to display text or a module's own code skips that file.
+
+- **Public versus private values.** Build-time values are public; secrets are runtime only, set per environment. Never give a secret a `VITE_` name.
+- **Every change:** `pnpm check` passes before you commit, and `pnpm test:e2e` when a page, header or route changes. Never weaken a check, a budget or a rule to get green: fix the code (Code rules and checks).
 
 ## Gotchas (checked 2026-11)
 
@@ -223,11 +173,14 @@ The notes module is the worked example of each point below. The recipes are in R
 |---|---|
 | `references/cloudflare-agent-setup.md` | Slice 0, step 9: offering Cloudflare's agent tools. |
 | `references/test-site-protection.md` | Setting up or changing the test and preview protection: Slice 0 step 8, or a later change of mode, logins or who may sign in. |
+| `references/code-rules.md` | Diagnosing a lint or check result, or changing a code rule, its config or an exception (Code rules and checks). Not for routine code that passes `pnpm check`. |
+| `references/change-it-safely.md` | Changing a budget, a security header or the CSP, a limit, the crawler policy, an open path, a variable or a binding (Change it safely). Not for a change confined to display text. |
 | `references/launch.md` | Checking launch state, preparing a launch or closing the site again (Coming soon and going live). |
 | `references/on-by-default.md` | Inspecting a bundled feature (headers, CSP, limits, sign-in, launch, bots, SEO and the rest), the file that holds it, or the e2e spec that proves it. Not for a change that touches none of them. |
 | `references/tanstack/README.md` | Picking a recipe, or adding a new default library. |
 | `.agents/skills/secrets/setup/<vendor>.md` | Offering Drizzle's or shadcn/ui's agent tools, or an add-on's vendor tools (Stripe, Supabase, Sentry, Resend), or PostHog. The pack already has Drizzle, shadcn/ui and Tailwind. |
-| `references/tanstack/<name>.md` | An issue's `Recipes:` line names it. `start`, `router` and `query` also when a route, search param or server-data rule above is unclear. |
+| `references/routes-data.md` | Route, query or server data work: a route, search param, param parser, loader, query or write (see Routes, search params and server data). |
+| `references/tanstack/<name>.md` | An issue's `Recipes:` line names it. `start`, `router` and `query` also when a rule in `references/routes-data.md` is unclear. |
 
 ## Netlify
 
