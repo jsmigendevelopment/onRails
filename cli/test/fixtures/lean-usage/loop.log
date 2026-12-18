@@ -1,0 +1,6 @@
+loop started for acme/secret-app
+$ sleep 100 &
++ node scripts/x.mjs && echo ok
+plain text mentioning skills/qa/SKILL.md
+$ gh pr create --title T --body 'no cite'
+$ cat .agents/skills/qa/SKILL.md
