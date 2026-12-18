@@ -124,3 +124,75 @@ test("AC-2679-1: WHEN the installed build instructions are followed for a local-
     assert.match(proc, /Local mode \(step 13\) opens no pull request and doesn't load this file\./);
   }
 });
+
+// #2739 slice 3: the run-alone claim and finish load only for a builder running alone.
+// build/SKILL.md on aimain 68b6c576, before they moved out.
+const BEFORE_2739_BYTES = 23686;
+
+test("AC-12181923-1: WHEN a builder is running alone THEN the installed skill points to the standalone claim example, next-issue handoff, Hands-on stop and timer check", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of [".agents/skills", ".claude/skills"]) {
+    const entryPath = `${root}/build/SKILL.md`;
+    const reference = `${root}/build/references/run-alone.md`;
+    const entry = readFileSync(`${dir}/${entryPath}`, "utf8");
+    // Both triggers, the claim in step 3 and the finish in step 14, link the reference, and it is installed.
+    const claim = entryStep(entry, 3).split("\n").find((l) => l.includes("**Run alone**"));
+    assert.ok(claim, `${entryPath} step 3 names the run-alone claim`);
+    assert.ok(links(entryPath, claim).includes(reference), `${entryPath} step 3 links ${reference}`);
+    const finish = entry.slice(entry.indexOf("\n14. ") + 1, entry.indexOf("\n## Code rules")).split("\n").find((l) => l.includes("**Run alone:**"));
+    assert.ok(finish, `${entryPath} step 14 names the run-alone finish`);
+    assert.ok(links(entryPath, finish).includes(reference), `${entryPath} step 14 links ${reference}`);
+    assert.ok(exists(dir, reference), `${reference} is installed`);
+    for (const target of links(entryPath, entry).filter((p) => p.startsWith(`${root}/build/references/`))) {
+      assert.ok(exists(dir, target), `${entryPath} links ${target}, which is installed`);
+    }
+    assert.match(entry, /^\| `references\/run-alone\.md` \| Steps 2, 3 and 14, and you run alone\. Never when the loop or the live thread launched you\. \|$/m);
+    // The reference holds each instruction, in the order it is used: claim, try line, Hands-on, handoff, timer, done.
+    const proc = readFileSync(`${dir}/${reference}`, "utf8");
+    const at = (re) => {
+      const m = proc.match(re);
+      assert.ok(m, `${reference} has ${re}`);
+      return m.index;
+    };
+    const order = [
+      at(/^Claimed by <session> at <time> · branch <your branch>$/m),
+      at(/never comment a second/),
+      at(/^1\. \*\*Give the try line:\*\*/m),
+      at(/^2\. \*\*Hands-on\*\* automation[^\n]*Stop here and report/m),
+      at(/^3\. \*\*Otherwise, keep the loop moving:\*\* open `coordinate`[^\n]*starts the next ready issue\./m),
+      at(/^4\. \*\*The timer check:\*\*[^\n]*timer\.mjs should-arm`[^\n]*none is live/m),
+      at(/^5\. \*\*Stop\*\* only on a 🛑 blocker/m),
+      at(/^\*\*Done when\*\* the next ready issue has started, or you said why nothing can\.$/m),
+    ];
+    assert.deepEqual(order, [...order].sort((a, b) => a - b), `${reference} keeps the steps in order`);
+  }
+});
+
+test("AC-12181923-2: WHEN the agent handles a builder launched by the loop THEN the default read omits the detailed walkthrough and retains branch ownership checks, reporting, no nested launches and the rule against duplicate claims", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of [".agents/skills", ".claude/skills"]) {
+    const entryPath = `${root}/build/SKILL.md`;
+    const entry = readFileSync(`${dir}/${entryPath}`, "utf8");
+    // No nested launches.
+    assert.match(entry, /\*\*Your brief came from another thread\?\*\* Never hand your own job down again: do it yourself/);
+    // Branch ownership: the loop's branch, the branch name the hooks allow, and the builder run trailer.
+    const three = entryStep(entry, 3);
+    assert.match(three, /In the loop, use the branch your brief names\./);
+    assert.match(three, /a push from a branch that isn't `feat\/<n>-<short-name>` or `fix\/<n>-<short-name>`/);
+    assert.match(three, /`Builder-run: <your session or thread id>`/);
+    // The rule against duplicate claims stays in the main text, and in the loop the claim is the coordinator's.
+    assert.match(three, /claim only if no claim on the issue names your branch: never a second claim\. In the loop, the claim is the coordinator's\./);
+    // Reporting in the loop.
+    const fourteen = entry.slice(entry.indexOf("\n14. ") + 1, entry.indexOf("\n## Code rules"));
+    assert.match(fourteen, /\*\*In the loop\*\*[^\n]*exit, or go back to the coordinator's step\. Don't wait for the review, and don't reopen `coordinate`\./);
+    assert.match(fourteen, /\*\*Briefed by the live thread\?\*\* Take the in-the-loop path too\. Report back to that thread/);
+    assert.match(fourteen, /board\.mjs event finished issue=<n>/);
+    // The detail lives only in the reference.
+    assert.doesNotMatch(entry, /Claimed by <session>|timer\.mjs should-arm|\*\*Done when\*\* the next ready issue|Stop only on a 🛑 blocker/, `${entryPath} carries no run-alone walkthrough`);
+    assert.ok(Buffer.byteLength(entry, "utf8") < BEFORE_2739_BYTES, `${entryPath} is smaller than ${BEFORE_2739_BYTES} B`);
+  }
+});
