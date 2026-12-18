@@ -25,15 +25,17 @@ Inference: <why it happened. A guess until a record says so.>
 
 ## Actions
 
-<!-- At most 5, worst first. Start Action with project:, kit: or tool:. The link is an issue number, or "kit draft". -->
+<!-- At most 5 new, worst first, plus one row per carried action (same ID, same owner). Start Action with project:, kit: or tool:.
+ID: RA-<yyyymmdd>-<n>, set once by the retro that opens it. Due: a date or a trigger ("next release"). Disposition: act, defer, accept risk or retire.
+Link: an issue number, or "draft for the kit" (kept locally). Verified: yes, no, no eligible case, or blank. It is the check's result, never the issue's state. -->
 
-| Finding | Action | Owner | Check on a future run | Link |
-|---|---|---|---|---|
-| <finding> | project: <one action> | <person, loop or skill> | <a number or command, and what it should show> | #<n> |
+| ID | Finding | Action | Owner | Due | Disposition | Check on a future run | Link | Verified |
+|---|---|---|---|---|---|---|---|---|
+| RA-<yyyymmdd>-1 | <finding> | project: <one action> | <person, loop or skill> | <date or trigger> | act | <a number or command, and what it should show> | #<n> | |
 
 ## Previous retro
 
-<file>: for each action, worked, didn't work or not due yet, with the evidence. Or "no previous retro".
+Carried actions from `retro-actions.mjs due` and the gatherer: for each, worked (Verified yes), didn't work (no), no eligible case yet, or not due, with the evidence. "Issue closed" alone is not "worked". Or "no previous retro".
 
 ## Decisions made
 

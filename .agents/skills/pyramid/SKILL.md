@@ -82,6 +82,21 @@ pass 1  ████ ████ ████ ████ ████
 6. **Cut the current pass into steps,** and only the current pass. For each of its slices, list the smallest changes a person can try, and put each through the thin test below. Order them: slice 0 first, then the step that proves the riskiest idea, usually in the core. Fill in "After" only where one step truly needs another, so steps that don't can be built at the same time.
 7. **Write `docs/pyramid.md`** from the `idea` skill's template: the steps go in its steps table, and the current pass is marked `building`.
 8. **Check the cut:** `node .agents/skills/pyramid/scripts/check-plan.mjs docs/pyramid.md`. Fix an error by cutting again, not by rewording the row. **Done when** it exits 0 (an empty plan, a slice the current pass covers with no step, or a step with no line estimate or one at 1,000 or more, fails it), every pass has an outline row, and only the current pass has steps. Read each warning: it flags a possible layer or developer check. Fix it if you agree. Then hand off to `issues` for that pass only.
+9. **Outline the next goal before the gate.** Do this once the current pass's risky journey works on main, so no idle gap opens between passes. See below.
+
+## The next-goal note
+
+Planning the next pass from nothing at the gate leaves the loop idle between the last merge of one pass and the first issue of the next. So the plan for the next goal starts early, and its issues are written at the gate.
+
+- **When:** the step that proves the current pass's riskiest idea (step 6) is merged and its journey works on main. Don't wait for the rest of the pass.
+- **Who:** `routing`'s CTO role, as one short job. It reads the outline, `docs/features.md`, `docs/decisions.md` and the code on main, and writes one file: `docs/next-goal.md`. It cuts no steps and writes no issues yet.
+- **What:** one short note, under 30 lines, with these five parts:
+  - **Candidate:** the next pass or hourglass layer, its slices, and one line per slice on what "better" means.
+  - **Prerequisites:** what must be merged or true first, each with its issue number.
+  - **Contract versions:** the schema, API and shared-type versions the goal builds on, and any it would change.
+  - **Appetite:** how much the goal is worth, as a cap on steps or issues, not a date.
+  - **Discard condition:** what, found at the gate, throws the note away. For example: the audit finds a gap in the core, or feedback changes what the next pass is for.
+- **At the gate,** the CTO revalidates the note and writes the issues right away (`references/pass-gate.md`, "The next goal's issues"). No note, or the discard condition was met? Re-plan from the outline in step 4 of the gate, and say why in the Gate record.
 
 ## The thin test
 

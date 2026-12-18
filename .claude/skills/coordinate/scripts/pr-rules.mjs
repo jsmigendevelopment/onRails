@@ -21,6 +21,8 @@
 // new read, allowed or not, is a `Lane: risky` too. Where main has changelog.d/README.md, changelog-fragments.mjs's
 // rules apply (#1431): only the release bump edits CHANGELOG.md, and a change adds a fragment. In the kit's own repo,
 // pr-scan.mjs runs the gate's suspicious-code scan on the head's version of each file the pull request leaves (#1867).
+// A pull request that touches docs/decisions.md or docs/decisions/ runs decision-signoff.mjs on its base and head in
+// this checkout (#2390): an AI pick of a CTO kind signed by a PM fails, and a head it doesn't hold is exit 2.
 // The pull request comes from the API as data; none of its code runs.
 // Exit 0: every rule holds. 1: a rule is broken, the head moved, or GitHub's file list stops short of the pull
 // request (it lists at most 3000 files) on two reads in a row. 2: a usage or API error, or counts that don't add up
@@ -32,6 +34,7 @@ import { graphqlFailed, undecided } from "../../ask/scripts/trust-live.mjs";
 import { MAX_FILES, changedPaths, gh, pages, prArgs } from "./agent-files.mjs";
 import { FRAGMENT_README, changelogProblems } from "./changelog-fragments.mjs";
 import { exfil } from "./exfil.mjs";
+import { check as signoffCheck, touchesDecisions } from "./decision-signoff.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
 import { SHA, addedEvidence, localMergeBase,readablePatch, unreadReason } from "./lane-evidence.mjs";
 import { scanProblems } from "./pr-scan.mjs";
@@ -275,6 +278,14 @@ export function main(argv) {
   } catch (error) {
     console.error(`Couldn't read a file #${pr} changes under docs/insights/ at ${head}, so it can't pass. ${error.message}`);
     return 2;
+  }
+  if (touchesDecisions(files)) {
+    try {
+      problems.push(...signoffCheck(pull.base?.sha ?? "", head).problems.map((p) => `${p} (who-decides.md, #2390)`));
+    } catch (error) {
+      console.error(`Couldn't check the decisions #${pr} adds at ${head}, so it can't pass (fetch the head first): ${error.message}`);
+      return 2;
+    }
   }
   let scanned;
   try {
