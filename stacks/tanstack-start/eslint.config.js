@@ -239,22 +239,33 @@ export default tseslint.config(
     rules: { 'local/view-reads': 'error' },
   },
   {
+    // At most 100 bound parameters per D1 statement (the stack skill's Gotcha 9).
+    files: ['src/**/*.{ts,tsx}'],
+    rules: { 'local/d1-bind-limit': 'error' },
+  },
+  {
     // One QueryClient per request on the server (the stack skill's Gotcha 10), and the skeleton's
     // 300 ms delay and 500 ms minimum (the stack skill's Loading rule), and no refetch of a
-    // server-rendered error on hydration (Gotcha 18), and the router and QueryClient handed to the
-    // SSR query integration (Streaming).
+    // server-rendered error on hydration (Gotcha 18), the router and QueryClient handed to the
+    // SSR query integration (Streaming), and Zod's eval probe off before the router starts (Gotcha 19).
     files: ['src/router.tsx'],
     rules: {
       'local/query-client-per-request': 'error',
       'local/router-pending-defaults': 'error',
       'local/router-ssr-query': 'error',
       'local/no-retry-on-mount': 'error',
+      'local/zod-jitless': 'error',
     },
   },
   {
     // Vite 8's native config loader needs explicit extensions on local imports (the stack skill's Gotcha 25).
+    // Start always splits routes and strips `autoCodeSplitting` (the stack skill, Routes, search
+    // params and server data): the option on tanstackStart() only looks like it does something.
     files: ['vite.config.ts'],
-    rules: { 'local/vite-config-import-extensions': 'error' },
+    rules: {
+      'local/vite-config-import-extensions': 'error',
+      'local/start-no-auto-code-splitting': 'error',
+    },
   },
   {
     // Zustand stores hold client-only state. Server data lives in TanStack Query and nowhere else,

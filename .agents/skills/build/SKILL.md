@@ -1,6 +1,6 @@
 ---
 name: build
-description: Use when implementing one issue ("implement issue 12", "build this issue", "work on issue 7", or a brief that says use the build skill).
+description: Use when implementing one numbered issue ("implement issue 12", "build this issue").
 ---
 
 # Build: one issue, one fresh session, inside the fence

@@ -150,6 +150,81 @@ test("AC-2685-1: WHEN the installed ask instructions are followed for a new outg
   }
 });
 
+// #2743 slice 4: ask keeps the "A job the owner asks for" trigger and its mandatory gates inline and loads the ledger
+// command examples and retry details from references/ledger.md only when registering asks or resuming a retry.
+const LEDGER_BYTES_BEFORE = 29210; // the entry file on aimain before #2743 slice 4 (d595d40), the same on both mirrors
+const LEDGER_SECTION_BYTES_BEFORE = 1766; // the "A job the owner asks for" section's UTF-8 bytes before the move
+const LEDGER_REF = "references/ledger.md";
+const LEDGER_FIXTURE = [
+  { case: "an ordinary progress reply", registering: false, loads: [] },
+  { case: "registering a new job or resuming an authorised retry", registering: true, loads: [LEDGER_REF] },
+];
+
+// The moved walkthrough, in order: the before-acknowledgement gate, independent IDs, the example, retry identity,
+// recovery and standing rows. Every line here is unique to the reference.
+const LEDGER_DETAILS = [
+  "Do this before acknowledging the owner message or starting its work.",
+  "Use the stable source event ID and one entry per ask, each with its own expected proof and deadline.",
+  '{"source":"chat/42","asks":[{"job":"Build #8","owner":"lane-a"',
+  "On failure show the ledger error, acknowledge nothing and launch nothing.",
+  "Each ask keeps its own ID. Use each ID separately for dispatch and proof-based closure",
+  "A retry authorisation goes to the existing ID with the `retry` command in `coordinate` step 4.",
+  "never change the source to replay a message",
+  "ledger.mjs list --project <project> --json",
+  'Include `"every":4,"proof":"commit:main"`',
+  'ledger.mjs withdraw <id> --project <project> --words "<the owner\'s words>"',
+];
+
+// What every read keeps inline: the trigger, the register command and the gates that hold on every owner message.
+const LEDGER_INLINE = [
+  "## A job the owner asks for",
+  "**Before acknowledging an owner message or starting its work**",
+  "ledger.mjs register --project <project>",
+  "one entry per ask",
+  "A retry authorisation keeps its existing ID: never register it as a new ask.",
+  "Load `references/ledger.md` now",
+  "Only exit 0 with one ID per ask allows acknowledgement.",
+  "Never call the job started without its alive proof, or done without its proof.",
+];
+
+/** One "## " section of an entry file, heading included, up to the next "## " heading. */
+function section(entry, heading) {
+  const start = entry.indexOf(`\n## ${heading}\n`) + 1;
+  const end = entry.indexOf("\n## ", start + 1);
+  return entry.slice(start, end + 1);
+}
+
+test("AC-12182019-1/2: WHEN the installed ask entry is read without registering a job and while registering one or resuming a retry THEN only the latter loads the ledger walkthrough, which keeps the before-acknowledgement gate, independent IDs and retry identity", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of MIRRORS) {
+    const entry = readFileSync(`${dir}/${root}/ask/SKILL.md`, "utf8");
+    const rows = references(entry).filter(([, when]) => when.startsWith("You register the asks in an owner message"));
+    assert.deepEqual(rows.map(([path]) => path), [LEDGER_REF], `${root}: the References table indexes the ledger walkthrough once`);
+    assert.ok(exists(dir, `${root}/ask/${LEDGER_REF}`), `${root}/ask indexes ${LEDGER_REF}, which is installed`);
+    for (const c of LEDGER_FIXTURE) {
+      const loads = c.registering ? rows.map(([path]) => path) : [];
+      assert.deepEqual(loads, c.loads, `${root} · ${c.case}: the indexed files it loads`);
+      for (const line of LEDGER_INLINE) assert.ok(entry.includes(line), `${root} · ${c.case}: the entry keeps ${line}`);
+      // A second inline copy left in the entry file would reach every ordinary reply too.
+      for (const line of LEDGER_DETAILS) assert.ok(!entry.includes(line), `${root}: ${line} is not in the entry file`);
+      if (!c.registering) continue;
+      const text = [entry, ...loads.map((path) => readFileSync(`${dir}/${root}/ask/${path}`, "utf8"))].join("\n");
+      let at = -1;
+      for (const line of LEDGER_DETAILS) {
+        const next = text.indexOf(line, at + 1);
+        assert.ok(next > at, `${root} · ${c.case}: ${line} is there, in order`);
+        at = next;
+      }
+    }
+    const sectionAfter = Buffer.byteLength(section(entry, "A job the owner asks for"), "utf8");
+    assert.ok(sectionAfter < LEDGER_SECTION_BYTES_BEFORE, `${root}: the section is smaller: ${LEDGER_SECTION_BYTES_BEFORE} bytes before, ${sectionAfter} after`);
+    const after = Buffer.byteLength(entry, "utf8");
+    assert.ok(after < LEDGER_BYTES_BEFORE, `${root}/ask/SKILL.md is smaller: ${LEDGER_BYTES_BEFORE} bytes before, ${after} after`);
+  }
+});
+
 // #2736 (slice 5): ask keeps when to notify, the critical exception and the notify command inline, and loads the
 // delivery settings (presence, quiet hours, batch window, ping levels) from references/notifications.md only when a
 // caller must explain a held or missing notification. An ordinary owner question never loads it.
@@ -218,5 +293,65 @@ test("AC-12181910-1/2: WHEN a caller must explain a held or missing notification
     }
     const after = Buffer.byteLength(entry, "utf8");
     assert.ok(after < NOTIFY_BYTES_BEFORE, `${root}/ask/SKILL.md is smaller: ${NOTIFY_BYTES_BEFORE} bytes before, ${after} after`);
+  }
+});
+
+// #2741 (slice 2): ask keeps a short "A check only the person can run" trigger inline, with the ask-last rule, the
+// exact sha and the stale-ask limit, and loads the full walkthrough (each level, a worked example) from
+// references/owner-check.md only when a check needs what only the person has. A routine ask never loads it.
+const OWNER_BYTES_BEFORE = 28824; // the entry file on aimain before #2741 slice 2 (0da6df02), the same on both mirrors
+const OWNER_REF = "references/owner-check.md";
+const OWNER_FIXTURE = [
+  { case: "a routine ask", hardware: false, loads: [] },
+  { case: "a check needs hardware the worker can't reach", hardware: true, loads: [OWNER_REF] },
+];
+
+// The full walkthrough, in order: ask last, the exact sha, the repeat-request limit, each level and the example.
+const WALKTHROUGH = [
+  "Only after every review pass is green and the head is checked on main merged in (`coordinate`, step 7).",
+  "**Name the exact sha:** `Try <check> on <sha>`.",
+  "**A new commit makes the ask stale.**",
+  "Don't ask again until the head stops moving: one ask per settled head, never one per push.",
+  "**Below Full:** one ⏳ decision",
+  "**On Full:** nothing waits on it (decision 263-1).",
+  "put the check, with the merged sha, in the next ℹ️ FYI. A failure the person reports is a bug issue.",
+  "Pull request #41 adds a systemd unit.",
+  "The ask on `e4f5a6b` is stale. Wait until the head stops moving, then ask once on `0c9d8e7`.",
+];
+
+// What every path keeps inline: the trigger and the mandatory ask-last, exact-sha and stale-ask rules.
+const OWNER_INLINE = [
+  "## A check only the person can run",
+  "A check needs real hardware, an init system or a device the sandbox can't run? Load `references/owner-check.md` now",
+  "**Ask last, once**, on the exact sha.",
+  "A new commit makes the ask stale: don't ask again until the head stops moving.",
+];
+
+test("AC-12182007-1/2: WHEN a check requires hardware the worker can't access THEN the installed ask routes to the owner-check reference with the ask-last rule, exact revision and repeat-request limit, and a routine ask reads a smaller entry without the walkthrough", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of MIRRORS) {
+    const entry = readFileSync(`${dir}/${root}/ask/SKILL.md`, "utf8");
+    const rows = references(entry).filter(([, when]) => when.startsWith("A check needs what only the person has"));
+    assert.deepEqual(rows.map(([path]) => path), [OWNER_REF], `${root}: the References table indexes the owner check once`);
+    assert.ok(exists(dir, `${root}/ask/${OWNER_REF}`), `${root}/ask indexes ${OWNER_REF}, which is installed`);
+    for (const c of OWNER_FIXTURE) {
+      const loads = c.hardware ? rows.map(([path]) => path) : [];
+      assert.deepEqual(loads, c.loads, `${root} · ${c.case}: the indexed files it loads`);
+      for (const line of OWNER_INLINE) assert.ok(entry.includes(line), `${root} · ${c.case}: the entry keeps ${line}`);
+      // A second inline copy left in the entry file would reach every routine ask too.
+      for (const line of WALKTHROUGH) assert.ok(!entry.includes(line), `${root}: ${line} is not in the entry file`);
+      if (!c.hardware) continue;
+      const text = [entry, ...loads.map((path) => readFileSync(`${dir}/${root}/ask/${path}`, "utf8"))].join("\n");
+      let at = -1;
+      for (const line of WALKTHROUGH) {
+        const next = text.indexOf(line, at + 1);
+        assert.ok(next > at, `${root} · ${c.case}: ${line} is there, in order`);
+        at = next;
+      }
+    }
+    const after = Buffer.byteLength(entry, "utf8");
+    assert.ok(after < OWNER_BYTES_BEFORE, `${root}/ask/SKILL.md is smaller: ${OWNER_BYTES_BEFORE} bytes before, ${after} after`);
   }
 });
