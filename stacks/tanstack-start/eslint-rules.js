@@ -78,6 +78,32 @@ const ssrNeedsReason = {
   },
 }
 
+const FUNCTION = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/
+
+/**
+ * The stack skill's Gotcha 10: create the QueryClient inside getRouter(). A client made once at
+ * module level is shared by every request on the server, so one user's cache reaches another's HTML.
+ */
+const queryClientPerRequest = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require the QueryClient to be created inside getRouter(), once per request' },
+    schema: [],
+    messages: {
+      shared:
+        "A QueryClient made at module level is shared across requests and leaks one user's cache into another's HTML. Create it inside getRouter().",
+    },
+  },
+  create(context) {
+    return {
+      'NewExpression[callee.name="QueryClient"]'(node) {
+        const inFunction = context.sourceCode.getAncestors(node).some((a) => FUNCTION.test(a.type))
+        if (!inFunction) context.report({ node, messageId: 'shared' })
+      },
+    }
+  },
+}
+
 // Config pieces for eslint.config.js, kept here so that file stays readable.
 
 // Links and navigation stay type-safe: the router checks `to` against the route tree, and
@@ -99,6 +125,15 @@ export const routing = [
     message: 'Navigate with an object: navigate({ to: "/path", params, search }), never a string.',
   },
 ]
+// Start's import protection treats `*.client.*` as browser-only code, so a server file named that
+// way breaks the build (the stack skill's gotcha 28). Components outside server folders keep it.
+export const serverFileNames = [
+  { 'src/{server,modules/*/server}/**/*.client.*': '*.adapter.*' },
+  {
+    errorMessage:
+      'A server file named *.client.* is browser-only code to Start, and the build breaks. Rename "{{ target }}" to *.adapter.ts or similar (stack skill, gotcha 28).',
+  },
+]
 /** For Zustand stores: server data and its types stay in TanStack Query (the module hooks). */
 export const storeImports = {
   regex:
@@ -114,5 +149,6 @@ export default {
     'exception-needs-issue': exceptionNeedsIssue,
     'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
+    'query-client-per-request': queryClientPerRequest,
   },
 }
