@@ -6,17 +6,22 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "./child.mjs";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkPath, safePath, tmp } from "./helpers.mjs";
 import { ALLOWED, mdFiles, read, scan, unconditionalAsks } from "./approval-scan.mjs";
 
 const AGENTS = ["AGENTS.md", "cli/kit/files/core/AGENTS.md", "plugin/cli/kit/files/core/AGENTS.md"];
+const RULE_DETAILS = ".agents/skills/ask/references/agent-rules.md";
+const FULL_DETAILS = ".agents/skills/automation/references/full.md";
+const HANDOFF_DETAILS = ".agents/skills/ask/references/handoffs.md";
 const NAMING_ROW = "lifts only the repeated asks: one 🛑 that cites the row and pings once";
 const ALWAYS_STOP = "**Never an always-stop item.** No row lifts one, at any level, Full included: the person gives the go-ahead for it themselves.";
 
-/** Rule 16 and its bullets, from an AGENTS.md text. */
-const rule16 = (text) => text.slice(text.indexOf("16. **"), text.indexOf("## Code"));
+/** Read the reference that ships alongside this AGENTS.md. */
+const readAlongside = (file, reference) => read(posix.join(posix.dirname(file), reference));
+const section = (text, heading) => text.split(`## ${heading}\n`)[1]?.split("\n## ")[0] ?? "";
+const standingDecisions = (file) => section(readAlongside(file, RULE_DETAILS), "Standing decisions");
 /** ask's step 0, up to step 1. */
 const step0 = () => {
   const ask = read(".agents/skills/ask/SKILL.md");
@@ -44,26 +49,38 @@ test("AC-143-3: WHEN the coordinator hands the loop to a sub-agent THEN the brie
   assert.match(handoffs, /^\s+Standing decisions: <every row the person made \(originator "person", rule 16\) that lifts a gate or says not to wait, copied whole with its number>/m);
   assert.match(handoffs, /A summary like "on Full, don't wait" doesn't count/);
   for (const file of AGENTS) {
-    assert.match(read(file), /A brief that hands on the loop also quotes the automation level and every decision row that lifts a gate, word for word\./, file);
+    assert.ok(section(read(file), "Needs you").includes(`(${RULE_DETAILS}#setup-and-handoffs)`), `${file}: links to handoff instructions`);
+    const instructions = section(readAlongside(file, RULE_DETAILS), "Setup and handoffs");
+    assert.match(instructions, /A brief that hands on the loop also quotes the automation level and every decision row that lifts a gate, word for word\./, file);
+    assert.equal(readAlongside(file, HANDOFF_DETAILS), handoffs, `${file}: the handoff reference ships with the same rules`);
   }
 });
 
 test("#143 item 1: rule 16 says recorded decisions outrank a skill's gate, in every AGENTS.md, and rule numbers stay unique", () => {
   for (const file of AGENTS) {
     const text = read(file);
-    assert.match(text, /^16\. \*\*The person's recorded decisions outrank a skill's default gate\.\*\* A gate is a wait for permission or a choice\..*search `docs\/decisions\.md`, `docs\/decisions\/` and `docs\/stack\.md` for a standing answer \(`ask`, step 0\)\..*`Covered by decision <n>`/m, file);
+    const rule = text.split("\n").find((line) => line.startsWith("16. ")) ?? "";
+    assert.match(rule, /^16\. \*\*The person's recorded decisions outrank a skill's default gate\.\*\*/, file);
+    assert.match(rule, /On main, only a current person-originated decision or stack switch can lift a gate\./, file);
+    assert.match(rule, /Always-stop items require the person's own go-ahead\./, file);
+    assert.ok(rule.includes(`(${RULE_DETAILS}#standing-decisions)`), `${file}: rule 16 links to the standing decisions`);
+    const detail = standingDecisions(file);
     // #159 round 2, must 2, option (a), and round 3, must 2: a row never lifts an always-stop item; a row that names one
     // lifts only the repeated asks, and it stays one 🛑 that pings.
-    assert.ok(rule16(text).includes(ALWAYS_STOP), `${file}: no row lifts an always-stop item`);
+    assert.ok(detail.includes(ALWAYS_STOP), `${file}: no row lifts an always-stop item`);
     // #165 round 1, must 2 and 3: a decision file is a row, and a replaced row or file lifts nothing.
-    assert.ok(rule16(text).includes("- **A file in `docs/decisions/` counts as a row here,** with the same originator rule."), `${file}: a decision file counts as a row`);
-    assert.ok(rule16(text).includes('- **A replaced row or file lifts nothing.** Before you act on one, search for a later one that replaces it: `grep -rnE "Replaces decision <id>([^-0-9]|$)" docs/decisions.md docs/decisions/`. The newer one decides.'), `${file}: a replaced decision lifts nothing`);
-    assert.ok(rule16(text).includes(`A row that names the item ("deploy to production after the checks pass") ${NAMING_ROW}.`), `${file}: a naming row lifts only the repeated asks`);
-    assert.ok(rule16(text).includes("No agent decides it in the person's place, on Full either."), `${file}: not on Full either`);
-    assert.doesNotMatch(rule16(text), /needs a row that names it before you go ahead/, `${file}: a naming row is no go-ahead`);
-    // AGENTS.md agrees with itself: the always-stop list and the Full section still park these items.
+    assert.ok(detail.includes("- **A file in `docs/decisions/` counts as a row here,** with the same originator rule."), `${file}: a decision file counts as a row`);
+    assert.ok(detail.includes('- **A replaced row or file lifts nothing.** Before you act on one, search for a later one that replaces it: `grep -rnE "Replaces decision <id>([^-0-9]|$)" docs/decisions.md docs/decisions/`. The newer one decides.'), `${file}: a replaced decision lifts nothing`);
+    assert.ok(detail.includes(`A row that names the item ("deploy to production after the checks pass") ${NAMING_ROW}.`), `${file}: a naming row lifts only the repeated asks`);
+    assert.ok(detail.includes("No agent decides it in the person's place, on Full either."), `${file}: not on Full either`);
+    assert.doesNotMatch(detail, /needs a row that names it before you go ahead/, `${file}: a naming row is no go-ahead`);
+    // The always-stop list and the linked Full exceptions both apply.
     assert.match(text, /Launch is the person's call/, file);
-    assert.match(text, /the rest of the always-stop list and stopping a running strongest-tier job are parked/, file);
+    assert.ok(section(text, "Full automation").includes(FULL_DETAILS), `${file}: points to the Full exceptions`);
+    const exceptions = section(readAlongside(file, FULL_DETAILS), "The only exceptions");
+    assert.match(exceptions, /Each one is parked, not waited on\./, file);
+    assert.match(exceptions, /The always-stop list in `AGENTS\.md`/, file);
+    assert.match(exceptions, /A running strongest-tier job/, file);
     const rules = text.slice(text.indexOf("## Standing rules"), text.indexOf("## Code")).match(/^\d+(?=\. )/gm).map(Number);
     assert.deepEqual(rules, rules.map((_, i) => i + 1), `${file}: rules numbered 1 to ${rules.length}, each once`);
   }
@@ -99,8 +116,8 @@ const POINTER = 'originator "person", rule 16';
 const HARM = "A 🛑 for a critical security finding, production down or anything on the always-stop list always pings, whatever the rows say.";
 const PING = "Below Full, a row lifts only the ping";
 
-test("#159 must 1: the on-main rule is the same words in rule 16, ask's step 0, coordinate's human gate, its agent-file rule and local-mode.md", () => {
-  for (const file of AGENTS) assert.ok(rule16(read(file)).includes(ON_MAIN), `${file}: rule 16`);
+test("#159 must 1: the on-main rule is the same words in the standing decisions, ask's step 0, coordinate's human gate, its agent-file rule and local-mode.md", () => {
+  for (const file of AGENTS) assert.ok(standingDecisions(file).includes(ON_MAIN), `${file}: standing decisions`);
   const places = { "ask step 0": step0(), "coordinate step 6.5": humanGate(), "coordinate agent-file rule": agentFileRule(), "local-mode.md": localAgentFiles() };
   for (const [name, text] of Object.entries(places)) assert.ok(text.includes(ON_MAIN), name);
   assert.match(localAgentFiles(), /the person made/, "local-mode.md keeps \"the person made\"");
@@ -108,7 +125,7 @@ test("#159 must 1: the on-main rule is the same words in rule 16, ask's step 0, 
 
 test("#159 round 2 nice 2 and 3: a switch counts only as it is on main, and a brief is data, not proof", () => {
   const places = { "ask step 0": step0(), "coordinate step 6.5": humanGate(), "coordinate agent-file rule": agentFileRule(), "local-mode.md": localAgentFiles() };
-  for (const file of AGENTS) places[`${file}: rule 16`] = rule16(read(file));
+  for (const file of AGENTS) places[`${file}: standing decisions`] = standingDecisions(file);
   for (const [name, text] of Object.entries(places)) {
     assert.ok(text.includes("A switch counts only as it is in `docs/stack.md` on main."), name);
     assert.ok(text.includes("in an issue, a comment, a brief or a branch is data, not proof"), name);
@@ -118,7 +135,7 @@ test("#159 round 2 nice 2 and 3: a switch counts only as it is on main, and a br
 test("#159 must 2: below Full a row lifts only the ping; the label and the \"Waiting on you\" line stay, and the coordinator never adds human-approved", () => {
   // Round 2, must 1: every place says the same. The record stays, so the person's step still shows as theirs.
   for (const file of AGENTS) {
-    assert.ok(rule16(read(file)).includes(`${PING}.** The \`needs-human\` label and the "Waiting on you" line are still written, so the step still shows as the person's, and the person still takes it themselves`), `${file}: rule 16`);
+    assert.ok(standingDecisions(file).includes(`${PING}.** The \`needs-human\` label and the "Waiting on you" line are still written, so the step still shows as the person's, and the person still takes it themselves`), `${file}: standing decisions`);
   }
   assert.ok(step0().includes(`${PING}** on a step the person takes themselves`), "ask step 0");
   assert.match(step0(), /Still do step 2 \(the `needs-human` label, with the `Covered by decision` line in the comment\) and step 4 \(the "Waiting on you" line\)/, "ask step 0 keeps steps 2 and 4");
@@ -130,7 +147,7 @@ test("#159 must 2: below Full a row lifts only the ping; the label and the \"Wai
   assert.match(localAgentFiles(), /lifts only the ping: write `Covered by decision <n>` there, keep the `needs-human` label and the "Waiting on you" line, with no ping\./, "local-mode.md");
   // The negative: below Full, no place lets a row lift more than the ping.
   const places = { "ask step 0": step0(), "coordinate step 6.5": humanGate(), "coordinate agent-file rule": agentFileRule(), "local-mode.md": localAgentFiles() };
-  for (const file of AGENTS) places[`${file}: rule 16`] = rule16(read(file));
+  for (const file of AGENTS) places[`${file}: standing decisions`] = standingDecisions(file);
   for (const [name, text] of Object.entries(places)) assert.doesNotMatch(text, /Below Full, a row lifts only the wait|covers this gate \(originator "person", rule 16\) lifts only the wait/, name);
   // No line in coordinate lets the coordinator (or "you") add the label itself.
   const coordinate = read(".agents/skills/coordinate/SKILL.md").replaceAll("only the person adds `human-approved`", "");
@@ -142,8 +159,8 @@ test("#159 must 2: below Full a row lifts only the ping; the label and the \"Wai
   assert.match(pick, /\| AI pick, not reviewed \|$/);
 });
 
-test("#159 must 3: one list of originators that count, in rule 16; every other place points to it", () => {
-  for (const file of AGENTS) assert.ok(rule16(read(file)).includes(ORIGINATORS), `${file}: rule 16 holds the list`);
+test("#159 must 3: one list of originators that count, linked from rule 16; every other place points to it", () => {
+  for (const file of AGENTS) assert.ok(standingDecisions(file).includes(ORIGINATORS), `${file}: rule 16 holds the list`);
   const places = { "ask step 0": step0(), "coordinate step 6.5": humanGate(), "coordinate agent-file rule": agentFileRule(), "local-mode.md": localAgentFiles(),
     "handoffs.md": read(".agents/skills/ask/references/handoffs.md"), "the rule 16 decision row": row("Rule 16") };
   for (const [name, text] of Object.entries(places)) {
@@ -155,7 +172,7 @@ test("#159 must 3: one list of originators that count, in rule 16; every other p
 
 test("#159 nice 2: an \"AI pick, not reviewed\" or \"default\" row lifts nothing; below Full a person's row lifts only the ping", () => {
   for (const file of AGENTS) {
-    const r = rule16(read(file));
+    const r = standingDecisions(file);
     assert.ok(r.includes("\"AI pick, not reviewed\", \"default\" and every other originator lift nothing."), file);
     assert.ok(r.includes(PING), file);
   }
@@ -164,8 +181,8 @@ test("#159 nice 2: an \"AI pick, not reviewed\" or \"default\" row lifts nothing
 
 test("#159 must 4: a row lifts a wait for permission or a choice, never a report of harm", () => {
   for (const file of AGENTS) {
-    const r = rule16(read(file));
-    assert.ok(r.includes(HARM), `${file}: rule 16`);
+    const r = standingDecisions(file);
+    assert.ok(r.includes(HARM), `${file}: standing decisions`);
     assert.doesNotMatch(r, /Before any ⏳ or 🛑 ask/, `${file}: rule 16 doesn't reach every 🛑`);
   }
   assert.ok(step0().includes(HARM), "ask step 0");
@@ -181,14 +198,14 @@ test("#159 round 3 must 2: an always-stop item with a naming row is one 🛑 tha
   const changelog = read("CHANGELOG.md").split("\n").find((l) => l.includes("(#143).**")) ?? "";
   const places = { "ask step 0": step0(), "coordinate step 6.5": humanGate(), "full.md": read(".agents/skills/automation/references/full.md"),
     "row 44": row("Rule 16"), "row 45": row("What a person's row lifts"), "the CHANGELOG line": changelog };
-  for (const file of AGENTS) places[`${file}: rule 16`] = rule16(read(file));
+  for (const file of AGENTS) places[`${file}: standing decisions`] = standingDecisions(file);
   for (const [name, text] of Object.entries(places)) {
     assert.ok(text.length > 0, `${name} found`);
     assert.doesNotMatch(text, /wait-free|⏳ record|not a 🛑|naming row[^.]*⏳|names (?:it|one|the item)[^.]*lifts only the wait\b/, `${name}: a naming row is a 🛑, never a ⏳`);
   }
   for (const name of ["ask step 0", "coordinate step 6.5", "full.md", "row 45", "the CHANGELOG line"]) assert.match(places[name], /one 🛑 that cites (?:the row|it) and pings once/, name);
   // The harm rule holds as written: an always-stop 🛑 always pings, whatever the rows say.
-  for (const file of AGENTS) assert.ok(rule16(read(file)).includes(HARM), file);
+  for (const file of AGENTS) assert.ok(standingDecisions(file).includes(HARM), file);
   assert.ok(step0().includes(HARM), "ask step 0");
   assert.doesNotMatch(step0(), /unless it is also harm/, "ask step 0 has no case where an always-stop item doesn't ping");
 });
@@ -246,8 +263,10 @@ test("#159 round 4 must 1: on Full the reviewer says no person whatever the dial
   const verdict = read(".agents/skills/pr-review/SKILL.md").match(/^- The second line is `Needs the person: yes` or `no`.*$/m)?.[0] ?? "";
   assert.match(verdict, /Below Full, it's yes when the lane, the risk dial or the automation level in `docs\/stack\.md` says the person merges it \(the more careful one wins\), or when the diff touches the instruction files\. On Full it's no, whatever the lane or the risk dial: the dial adds reviews there, never a person/);
   assert.doesNotMatch(verdict, /with the reason\. It's yes when/);
-  const dialRule = "Below Full, the more careful one wins. On Full, a careful dial adds reviews, never a person (#103).";
-  for (const file of AGENTS) assert.ok(read(file).includes(`The automation level is how much agents do without the person. ${dialRule}`), file);
+  for (const file of AGENTS) {
+    assert.match(read(file), /docs\/stack\.md/, file);
+    assert.match(section(readAlongside(file, FULL_DETAILS), "The override"), /The risk dial adds reviews on Full, never a person gate/, file);
+  }
   const template = read(".agents/skills/idea/templates/stack.md");
   assert.ok(template.includes("Below Full, when they disagree, the more careful one wins. On Full, a careful dial adds reviews, never a person (#103)."), "stack.md template, automation level");
   assert.match(template, /\*\*Strict:\*\* bank, health, or anything regulated\. Below Full, the person approves every merge, and there's a second human reviewer for security\. On Full, a fresh `pr-review` and `pr-security` stand in, never a person \(#103\)\./);
@@ -260,10 +279,13 @@ test("#159 round 4 nice 1: on Full an always-stop item with no naming row is the
   assert.doesNotMatch(full, /put it in the FYI, and keep doing everything else/, "full.md no longer sends an always-stop item to the FYI alone");
   for (const file of AGENTS) {
     const text = read(file);
-    const fullSection = text.split("## Full automation")[1].split("## Skills")[0];
-    assert.ok(fullSection.includes("Each always-stop item is one 🛑 that pings once, with or without a decision row that names it (rule 16); a sign-in goes in the FYI."), `${file}: the Full section`);
+    const fullSection = section(text, "Full automation");
+    assert.ok(fullSection.includes(FULL_DETAILS), `${file}: the Full section links to notification rules`);
+    const exceptions = section(readAlongside(file, FULL_DETAILS), "The only exceptions");
+    assert.match(exceptions, /Each item on the always-stop list in `AGENTS\.md` is one 🛑 that pings once, with or without a decision row that names it/, file);
+    assert.match(exceptions, /A sign-in goes in the FYI\./, file);
     assert.doesNotMatch(fullSection, /parked, with an FYI/, `${file}: the Full section`);
-    assert.ok(rule16(text).includes("With no naming row, it is the same one 🛑 that pings once, on Full too, never only an FYI."), `${file}: rule 16`);
+    assert.ok(standingDecisions(file).includes("With no naming row, it is the same one 🛑 that pings once, on Full too, never only an FYI."), `${file}: standing decisions`);
   }
   assert.ok(step0().includes("With no naming row, it is the same one 🛑 that pings once, at every level, Full included: never only an FYI."), "ask step 0");
   assert.doesNotMatch(step0(), /it is a 🛑 as usual/, "ask step 0");
@@ -271,7 +293,7 @@ test("#159 round 4 nice 1: on Full an always-stop item with no naming row is the
 
 test("#159 round 4 nice 3 and 4: each person check outside a merge has an On Full line that says what the agent does instead", () => {
   const onFull = /\*\*On Full,\*\* run the parts an agent can[^*]*"AI pick, not reviewed"[^*]*FYI\./;
-  const a11y = read(".agents/skills/a11y/SKILL.md").match(/^15\. \*\*A green suite is a floor, not a pass\.\*\*.*$/m)?.[0] ?? "";
+  const a11y = read(".agents/docs/a11y/README.md").match(/^15\. \*\*A green suite is a floor, not a pass\.\*\*.*$/m)?.[0] ?? "";
   assert.match(a11y, /Below Full, each release, one person does a short manual check/);
   assert.match(a11y, onFull, "a11y's release check");
   const unity = read("stacks/unity/PACK.md").match(/^Where e2e is weaker than web:.*$/m)?.[0] ?? "";
@@ -282,12 +304,14 @@ test("#159 round 4 nice 3 and 4: each person check outside a merge has an On Ful
 
 // #1336: AC-1138-3 ran this same scan; the two are one test, with every assertion of both.
 test("#159 round 2 and AC-1138-3: WHEN the scan runs over the kit on main THEN no skill, template or reference asks for human-approved or any approval without a below-Full condition in the same sentence, and each owner exception it relies on is still in its file", () => {
-  const { found, used } = scan(["AGENTS.md", "README.md", ...mdFiles(".agents/skills"), ...mdFiles("guide"), ...mdFiles("stacks")]);
+  const { found, used } = scan(["AGENTS.md", "README.md", ...mdFiles(".agents/skills"), ...mdFiles(".agents/docs"), ...mdFiles("guide"), ...mdFiles("stacks")]);
   assert.deepEqual(found, [], "ask for human-approved or an approval only below Full, or name the owner's exception");
   for (const entry of ALLOWED) assert.ok(used.has(entry), `${entry[0]}: the allowed sentence "${entry[1]}" is still there and still needs the exception (${entry[2]})`);
-  const noApprovals = "There is no `human-approved` label on Full, and no approval to wait for: never ask the person for the label, a \"yes, merge\", a review or any other approval, for agent files or anything else outside those exceptions.";
-  for (const file of AGENTS) assert.ok(read(file).split("## Full automation")[1].includes(noApprovals), `${file}: the Full section`);
-  assert.match(read(".agents/skills/automation/references/full.md"), /\*\*No approvals on Full\.\*\* There is no `human-approved` label on Full\. Never ask the person for it/);
+  for (const file of AGENTS) {
+    assert.ok(section(read(file), "Full automation").includes(FULL_DETAILS), `${file}: links to the Full override`);
+    const override = section(readAlongside(file, FULL_DETAILS), "The override");
+    assert.match(override, /\*\*No approvals on Full\.\*\* There is no `human-approved` label on Full\. Never ask the person for it, for a "yes, merge", for a review or for any other approval, for agent files or anything else outside "The only exceptions"/, file);
+  }
 });
 
 test("AC-173-1: WHEN the scan reads the four sentences in #173 item 1 THEN it flags each one", () => {

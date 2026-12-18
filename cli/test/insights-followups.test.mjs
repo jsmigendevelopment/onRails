@@ -110,7 +110,7 @@ test("AC-424-3: WHEN references/insights.md shows a job line with a model_from t
 });
 
 test("#424: qa's send-back covers the access test and the error and empty states, and pr-security words review-must as pr-review does", () => {
-  const qa = read("qa/SKILL.md");
+  const qa = read("qa/references/pre-merge.md");
   assert.match(qa, /`send_back=infra` when the preview or the browser wouldn't run, else `send_back=checks`[^.]*access[^.]*error and empty states/);
   const sentence = "On request changes, add `send_back=review-must` to the job line.";
   assert.ok(read("pr-review/SKILL.md").includes(sentence));

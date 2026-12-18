@@ -14,6 +14,11 @@
 //   line after its delimiter row up to a blank line is a row; any other added line with an unescaped pipe (a table
 //   with no outer pipes, one in a blockquote, prose) is a row with no header, and fails.
 // - `docs` or `docs/decisions` turned into a symlink or anything but a folder fails.
+// - Who may sign (#2390) comes from who-decides.mjs, which reads the table the PM reads: a decision whose Originator is
+//   the owner's alone (person, no AI pick) may be signed by either. An AI pick of a CTO kind (architecture, scope,
+//   design, security, technology) needs CTO; of an owner kind (go-live, data-restore, money...) fails whoever signs;
+//   with no kind, a PM sign-off fails. A file names its kind on one `- **Kind:** <kind>` line, a row with a
+//   ` · Kind: <kind>` part in its last cell.
 // The role is exactly `PM` or `CTO`. The session is one token, with no spaces, that doesn't name a builder (no "build" in
 // it, any case). Spaces between the parts and one trailing period are allowed. Anything else fails.
 // It reads only through git, with no hooks, textconv or attributes, and runs nothing from the range.
@@ -22,6 +27,7 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { checkoutRoot, git } from "./pr-size-trust.mjs";
+import { authorityProblem } from "./who-decides.mjs";
 
 const SAFE_REF = /^(?!-)[\w./@^~-]+$/;
 const USAGE = "Usage: decision-signoff.mjs <base> <head>, two commits in this checkout, such as origin/main HEAD";
@@ -29,7 +35,10 @@ const TABLE = /^docs\/decisions\.md$/i;
 const DECISION_DIR = /^docs\/decisions\//i;
 const MARKDOWN = /\.md$/i;
 const FOLDERS = /^docs(?:\/decisions)?$/i;
-const ORIGINATOR = /^- \*\*Originator:\*\*/;
+const ORIGINATOR = /^- \*\*Originator:\*\*(.*)$/;
+const KIND_LINE = /^- \*\*Kind:\*\*(.*)$/;
+// One kind, in backticks or not, with at most one period.
+const KIND = /^[ \t]*`?([a-z][a-z-]*)`?[ \t]*\.?[ \t]*$/;
 const SIGN_OFF_LINE = /^- \*\*Signed off:\*\*(.*)$/;
 // The cell's own text, or the end of it after " · ".
 const SIGN_OFF_CELL = /(?:^|·)[ \t]*Signed off:(.*)$/;
@@ -37,6 +46,10 @@ const SIGN_OFF_CELL = /(?:^|·)[ \t]*Signed off:(.*)$/;
 const SIGNER = /^[ \t]*(\S+)(?:[ \t]+(\S+?))?[ \t]*\.?[ \t]*$/;
 const ROLES = new Set(["PM", "CTO"]);
 const REGULAR = /^100(?:644|755)$/;
+
+/** True when a GitHub file list ({ filename, previous_filename }) touches docs, docs/decisions.md or docs/decisions/. */
+export const touchesDecisions = (files) => files.some((f) => [f.filename, f.previous_filename]
+  .some((path) => path && (TABLE.test(path) || DECISION_DIR.test(path) || FOLDERS.test(path))));
 
 /** Null when `signer` (the text after "Signed off:") names a PM or CTO session; otherwise why not. */
 export function signerProblem(signer) {
@@ -64,7 +77,11 @@ export function fileProblem(text) {
   if (signed.length > 1) return `${signed.length} sign-off lines; a decision has one`;
   if (originator < 0) return "no `- **Originator:**` line before the sign-off";
   if (signed[0].i < originator) return "the sign-off line comes before the Originator line";
-  return signerProblem(signed[0].m[1]);
+  const kinds = lines.map((line) => KIND_LINE.exec(line)).filter(Boolean);
+  if (kinds.length > 1) return `${kinds.length} Kind lines; a decision has one`;
+  const kind = kinds.length ? KIND.exec(kinds[0][1])?.[1] : undefined;
+  if (kinds.length && !kind) return "its Kind line isn't one kind from who-decides.md";
+  return signerProblem(signed[0].m[1]) ?? authorityProblem({ kind, role: SIGNER.exec(signed[0].m[1])[1], originator: ORIGINATOR.exec(lines[originator])[1] });
 }
 
 const isBlank = (line) => !line.trim();
@@ -114,14 +131,18 @@ const rowName = (line) => {
   return /[\p{L}\p{N}]/u.test(first) ? first : JSON.stringify(line.slice(0, 60));
 };
 
-/** Null when a table row has its header's cells and its last cell ends with a PM or CTO sign-off; otherwise why not. */
+/** Null when a table row has its header's cells and its last cell ends with a sign-off its kind allows; otherwise why
+ * not. */
 export function rowProblem({ line, columns }) {
   const row = cells(line);
   if (!columns) return "it isn't under a table header";
   if (row.length !== columns) return `it has ${row.length} cells, and its header has ${columns}`;
   const m = SIGN_OFF_CELL.exec(row.at(-1));
   if (!m) return "its last cell doesn't end with `· Signed off: PM <session>` or `· Signed off: CTO <session>`";
-  return signerProblem(m[1]);
+  const parts = row.at(-1).slice(0, m.index).split("·");
+  const kind = parts.map((part) => /^\s*Kind:(.*)$/.exec(part)?.[1]).find((k) => k !== undefined);
+  if (kind !== undefined && !KIND.test(kind)) return "its Kind part isn't one kind from who-decides.md";
+  return signerProblem(m[1]) ?? authorityProblem({ kind: kind && KIND.exec(kind)[1], role: SIGNER.exec(m[1])[1], originator: parts[0] });
 }
 
 const run = (args) => git(args, { cwd: checkoutRoot() });
@@ -202,7 +223,7 @@ export function main(argv) {
   }
   const { problems, files, rows } = result;
   if (problems.length) {
-    console.error(`A decision needs a PM or CTO sign-off (#1506):\n${problems.map((p) => `  ${p}`).join("\n")}`);
+    console.error(`A decision needs a PM or CTO sign-off its kind allows (#1506, #2390):\n${problems.map((p) => `  ${p}`).join("\n")}`);
     return 1;
   }
   console.log(`Decision sign-off: ${files} added decision files and ${rows} added rows, each signed off by a PM or CTO.`);

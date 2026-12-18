@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 // One board per project outside the repo. See board.md for the folder, event feeds and GitHub snapshot.
-//   node board.mjs uplink deploy <outcome> <sha> | uplink acceptance|use <outcome> <sha> <run>
+//   node board.mjs uplink deploy <outcome> <sha> | uplink acceptance|use <outcome> <sha> <run> [--deployed for acceptance]
 //   node board.mjs event <type> key=value ...      or   node board.mjs event <type> '<json>'
 //       types: started pr-opened review needs-you decision merged closed resolved finished fyi failed
 //       keys (all optional): issue, pr, title, link, thread, level (blocker|decision), verdict, note, id
-//       a needs-you event keeps its ask ID, else gets a local one (printed). Only `decision id=` or `resolved id=`
-//       naming it clears it (board-asks.mjs)
+//       a needs-you event keeps its ask ID, else a local one (printed); only `decision id=`/`resolved id=` clears it; relay decisions take relay=<comment id>
 //   node board.mjs render [--uplink-project <name>] [--github <file>]... [--print]
 //       writes <project>.md from the events plus the JSON the coordinator already fetched
 //       (gh issue list / gh pr list --json ...). It makes no API calls of its own.
@@ -27,8 +26,10 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { checkoutTrust, trustedAuthor, trustedText } from "../../ask/scripts/github-records.mjs";
 import { addOrphans, askBook, askId, askRows } from "./board-asks.mjs";
 import { planSync } from "./board-sync.mjs";
+import { boardMergeStatus } from "./merge-ready-state.mjs";
+import { verifyRelayDecision } from "./relay-decision.mjs";
 import { issueFromBranch } from "./orphans.mjs";
-import { blockers, publish, readFeed } from "./uplink.mjs";
+import { blockers, publish, readFeed, status } from "./uplink.mjs";
 
 const TYPES = ["started", "pr-opened", "review", "needs-you", "decision", "merged", "closed", "resolved", "finished", "fyi", "failed"];
 // ~/.onrails, or ~/.ai-dev-workflow (its name before the rename to onRails) while only that one exists.
@@ -86,10 +87,7 @@ function repoUrl() {
 function parseFields(rest) {
   if (rest[0]?.trim().startsWith("{")) return JSON.parse(rest.join(" "));
   const out = {};
-  for (const pair of rest) {
-    const i = pair.indexOf("=");
-    if (i > 0) out[pair.slice(0, i)] = pair.slice(i + 1);
-  }
+  for (const pair of rest) { const i = pair.indexOf("="); if (i > 0) out[pair.slice(0, i)] = pair.slice(i + 1); }
   return out;
 }
 
@@ -99,6 +97,7 @@ function addEvent(type, rest) {
   if (!TYPES.includes(type)) throw new Error(`Unknown event type "${type}". Use one of: ${TYPES.join(", ")}`);
   const fields = parseFields(withoutProject(rest));
   for (const k of ["issue", "pr"]) if (fields[k] !== undefined) fields[k] = Number(String(fields[k]).replace("#", "")) || undefined;
+  if (type === "decision" && Object.hasOwn(fields, "relay") && !verifyRelayDecision(fields, ROOT, readEvents)) { process.exitCode = 2; return; }
   const entry = { ts: now().toISOString(), type, host: hostname(), thread: process.env.ONRAILS_THREAD || process.env.ADW_THREAD || undefined, ...fields };
   mkdirSync(BOARD_DIR, { recursive: true });
   if (type === "needs-you") entry.id = askId(entry);
@@ -260,7 +259,7 @@ function build(events, snap) {
     else if (it.stage === "merged" && fresh(it.doneAt)) sections.merged.push({ ...row, at: it.doneAt });
     else if ((it.stage === "failed" || it.stage === "done") && fresh(it.doneAt)) sections.fyi.push({ ts: it.doneAt, title: `${it.stage === "failed" ? "❌ Failed" : "Finished"}: ${it.title || it.key}`, note: it.note, link: link(it), thread: it.thread });
   }
-  sections.fyi.push(...fyi.filter((f) => fresh(f.ts)));
+  sections.fyi.push(...boardMergeStatus(base, fyi.filter((f) => fresh(f.ts))));
   for (const list of Object.values(sections)) list.sort((a, b) => String(b.at || b.ts).localeCompare(String(a.at || a.ts)));
   return sections;
 }
@@ -474,7 +473,8 @@ try {
   else if (cmd === "uplink") {
     checkDestination(UPLINK);
     publish(UPLINK, withoutProject(argv.slice(1)), now());
-  } else if (cmd === "render") {
+  } else if (cmd === "status") console.log(JSON.stringify(status(flag("--apps"), BOARD_DIR, now().getTime()), null, 2));
+  else if (cmd === "render") {
     const files = flags("--github");
     const print = argv.includes("--print");
     if (!print) checkDestination(BOARD); // before anything is written: a bad destination stops the whole render
@@ -490,10 +490,10 @@ try {
   else if (cmd === "sync") sync();
   else if (cmd === "path") console.log(JSON.stringify({ board: BOARD, events: EVENTS, snapshot: SNAPSHOT, sheet: setting("board", "sheet") || null }));
   else {
-    console.log("Usage: board.mjs event <type> key=value ... | uplink <type> <outcome> <sha> [run] | render [--github <file>]... [--print] | sync --repo <owner>/<repo> | rows [--github <file>]... | sheet-setup [--sheet-id N] [--tabs a,b] [--create-all] | path");
+    console.log("Usage: board.mjs status --apps <file> | event <type> key=value ... | uplink <type> <outcome> <sha> [run] | render [--github <file>]... [--print] | sync --repo <owner>/<repo> | rows [--github <file>]... | sheet-setup [--sheet-id N] [--tabs a,b] [--create-all] | path");
     console.log(`Types: ${TYPES.join(", ")}`);
   }
 } catch (e) {
   console.error(`board: ${e.message}`);
-  process.exitCode = cmd === "uplink" || e.code === "BOARD_DESTINATION" || (cmd === "event" && /Unknown event type/.test(e.message)) ? 2 : 0;
+  process.exitCode = ["status", "uplink"].includes(cmd) || e.code === "BOARD_DESTINATION" || (cmd === "event" && /Unknown event type/.test(e.message)) ? 2 : 0;
 }

@@ -113,7 +113,8 @@ const verdict = (items, kind, id) => items.find((i) => i.kind === kind && String
 // An unedited owner comment in the same run: proved over REST, it shows the fallback ran, so a hostile verdict beside it
 // comes from the refusal under test, not from a fallback that never started.
 const CONTROL = () => issueComment(70, "acme-owner", "Control comment");
-const fellBack = (r) => assert.equal(verdict(r.items, "comment", 70), "trusted", "the control comment is proved over REST");
+// The owner's login is shared with agents, so the proved control comment is agent output (#2095), not hostile.
+const fellBack = (r) => assert.equal(verdict(r.items, "comment", 70), "agent", "the control comment is proved over REST");
 
 test("AC-1597-1: WHEN GraphQL returns 403 and a trusted, unedited issue comment is read THEN trust.mjs --issue shows its text", unixOnly, () => {
   const r = trustIssue({ comments: [issueComment(71, "helper-dev", "Looks good to me")] });
@@ -124,7 +125,7 @@ test("AC-1597-1: WHEN GraphQL returns 403 and a trusted, unedited issue comment 
   const inline = { id: 81, node_id: nodeId("PRRC_", 81), user: OWNER, body: "Inline note", ...POSTED };
   const pr = trustIssue({ pull: true, reviewComments: [inline] });
   assert.equal(pr.status, 0, pr.stderr);
-  assert.equal(pr.items.find((i) => i.id === 81)?.trust, "trusted", "a pull request review comment is proved too");
+  assert.equal(pr.items.find((i) => i.id === 81)?.trust, "agent", "a pull request review comment is proved too (owner login: agent output, #2095)");
   assert.ok(restReads(pr.calls).includes(`${API}/pulls/comments/81`));
 });
 

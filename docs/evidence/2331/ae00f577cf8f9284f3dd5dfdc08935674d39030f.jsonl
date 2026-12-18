@@ -1,0 +1,1 @@
+{"v":1,"issue":2331,"command":"node --test cli/test/dispatcher.test.mjs","exit_code":1,"seconds":9.299,"sha":"ae00f577cf8f9284f3dd5dfdc08935674d39030f","artifacts":{},"at":"2026-12-18T08:12:18.395Z","tool":"evidence.mjs 1"}

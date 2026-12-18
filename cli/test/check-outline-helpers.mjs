@@ -7,8 +7,8 @@ import { spawnSync } from "./child.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 
 export const REPO = fileURLToPath(new URL("../..", import.meta.url));
-export const SKILL_DIR = ".agents/skills/writing-for-people";
-const SCRIPT = join(REPO, SKILL_DIR, "scripts/check-outline.mjs");
+export const SKILL_DIR = ".agents/docs/writing-for-people";
+const SCRIPT = join(REPO, ".agents/tools/writing/scripts/check-outline.mjs");
 export const read = (path) => readFileSync(join(REPO, path), "utf8").replace(/\r\n/g, "\n");
 
 /** An outline's text: the four fields, each overridable; null leaves a field out. */

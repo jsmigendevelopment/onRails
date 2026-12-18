@@ -13,7 +13,9 @@ import { recordProblem } from "../../.agents/skills/coordinate/scripts/insights-
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const WRITER = join(REPO, ".agents/skills/coordinate/scripts/insights.mjs");
-const skill = (name) => readFileSync(join(REPO, ".agents/skills", name, "SKILL.md"), "utf8");
+const skill = (name) => readFileSync(join(REPO, ".agents/skills", name, "SKILL.md"), "utf8")
+  // #2586: qa's before-merge walkthrough, with its job line, is a reference SKILL.md loads.
+  + (name === "qa" ? readFileSync(join(REPO, ".agents/skills/qa/references/pre-merge.md"), "utf8") : "");
 const sizeReference = () => readFileSync(join(REPO, ".agents/skills/coordinate/references/size-send-back.md"), "utf8");
 const REASONS = ["size", "review-must", "checks", "infra", "process"];
 const COST = ["model", "effort", "outcome"];

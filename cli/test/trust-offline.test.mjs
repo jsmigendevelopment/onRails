@@ -2,16 +2,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FOOTER, issue, comment, run } from "./trust-fixtures.mjs";
 
-test("AC-955-3: an owner can quote an agent footer in a follow-up", () => {
+test("AC-955-3 with #2095: an owner-login follow-up that quotes an agent footer is agent output, like every owner-login comment", () => {
   const out = run(issue([
     comment(101, "acme-owner", `${FOOTER.replace(/^/gm, "> ")}\n\nOwner's follow-up`),
     comment(102, "acme-owner", `${FOOTER} \n\t`),
   ]), ["--owner", "acme-owner", "--json"]);
   assert.equal(out.status, 0, out.stderr);
-  assert.deepEqual(JSON.parse(out.stdout).slice(1).map((item) => item.trust), ["trusted", "agent"]);
+  assert.deepEqual(JSON.parse(out.stdout).slice(1).map((item) => item.trust), ["agent", "agent"]);
 });
 
-test("AC-955-3: a quoted footer is owner speech, and a real footer followed by status stays agent output", () => {
+test("AC-955-3 with #2095: a quoted footer and a real footer followed by status are both agent output", () => {
   const quote = FOOTER.replace(/^/gm, "> ");
   const json = issue([
     comment(101, "acme-owner", `Here is the report I received:\n\n${quote}`),
@@ -22,7 +22,7 @@ test("AC-955-3: a quoted footer is owner speech, and a real footer followed by s
   json.reviews = [comment(105, "acme-owner", quote)];
   const out = run(json, ["--owner", "acme-owner", "--json"], { home: ["helper-dev"] });
   assert.equal(out.status, 0, out.stderr);
-  assert.deepEqual(JSON.parse(out.stdout).slice(1).map((item) => item.trust), ["trusted", "agent", "agent", "agent", "agent"]);
+  assert.deepEqual(JSON.parse(out.stdout).slice(1).map((item) => item.trust), ["agent", "agent", "agent", "agent", "agent"]);
 });
 
 test("AC-955-3: a standalone quoted footer stays agent output", () => {
@@ -33,7 +33,7 @@ test("AC-955-3: a standalone quoted footer stays agent output", () => {
     comment(103, "acme-owner", `> Earlier report\n>\n> ${marker}\n\nOwner's decision`),
   ]), ["--owner", "acme-owner", "--json"]);
   assert.equal(out.status, 0, out.stderr);
-  assert.deepEqual(JSON.parse(out.stdout).slice(1).map((item) => item.trust), ["agent", "agent", "trusted"]);
+  assert.deepEqual(JSON.parse(out.stdout).slice(1).map((item) => item.trust), ["agent", "agent", "agent"]);
 });
 
 test("AC-955-5: malformed items, invalid UTF-8 and oversized input produce one fixed error", () => {
@@ -62,7 +62,7 @@ test("AC-955-9: offline REST timestamps require edit metadata naming a trusted l
   const out = run(json, ["--owner", "acme-owner", "--json"], { home: ["helper-dev"] });
   assert.equal(out.status, 0, out.stderr);
   const items = JSON.parse(out.stdout).slice(1);
-  assert.deepEqual(items.map((item) => item.trust), ["hostile", "trusted", "hostile", "trusted", "hostile"]);
+  assert.deepEqual(items.map((item) => item.trust), ["hostile", "agent", "hostile", "agent", "hostile"]);
   assert.doesNotMatch(out.stdout, /Ambiguous REST body|Outside edit|Missing edit metadata/);
 });
 
@@ -78,7 +78,7 @@ test("AC-955-9: conflicting offline editors withhold the body", () => {
   const out = run(json, ["--owner", "acme-owner", "--json"]);
   assert.equal(out.status, 0, out.stderr);
   const items = JSON.parse(out.stdout).slice(1);
-  assert.deepEqual(items.map((item) => item.trust), ["hostile", "hostile", "hostile", "trusted"]);
+  assert.deepEqual(items.map((item) => item.trust), ["hostile", "hostile", "hostile", "agent"]);
   assert.ok(items.slice(0, 3).every((item) => !("body" in item)));
 });
 
@@ -95,7 +95,7 @@ test("AC-955-9: an author whose type is only a GraphQL __typename of Bot is outs
   const out = run(json, ["--owner", "acme-owner", "--json"]);
   assert.equal(out.status, 0, out.stderr);
   const items = JSON.parse(out.stdout).slice(1);
-  assert.deepEqual(items.map((item) => item.trust), ["hostile", "hostile", "trusted", "trusted"]);
+  assert.deepEqual(items.map((item) => item.trust), ["hostile", "hostile", "agent", "agent"]);
   assert.doesNotMatch(out.stdout, /Body 101|Body 102/);
   const footer = run(issue([{ ...typed(105, "user", "Bot"), body: FOOTER }]), ["--owner", "acme-owner", "--json"]);
   assert.equal(JSON.parse(footer.stdout)[1].trust, "hostile", "a Bot typename with the footer is not agent output either");
@@ -112,6 +112,6 @@ test("AC-955-9: includesCreatedEdit with no editor and no edit time is withheld,
   const out = run(json, ["--owner", "acme-owner", "--json"], { home: ["helper-dev"] });
   assert.equal(out.status, 0, out.stderr);
   const items = JSON.parse(out.stdout).slice(1);
-  assert.deepEqual(items.map((item) => item.trust), ["hostile", "trusted", "trusted", "hostile"]);
+  assert.deepEqual(items.map((item) => item.trust), ["hostile", "agent", "agent", "hostile"]);
   assert.doesNotMatch(out.stdout, /Body 101|Body 104/);
 });

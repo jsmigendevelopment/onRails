@@ -45,6 +45,8 @@
     "readme": "node ../scripts/npm-readme.mjs",
     "readme:check": "node ../scripts/npm-readme.mjs --check",
     "prepack": "node ../scripts/npm-readme.mjs && node scripts/bundle.mjs",
+    "prepublishOnly": "node scripts/release-digest.mjs",
+    "release:digest": "node scripts/release-digest.mjs --print",
     "pack:check": "node scripts/pack-check.mjs && node scripts/plugin-check.mjs --strict",
     "plugin:check": "node scripts/plugin-check.mjs --strict",
     "versions:check": "node scripts/versions.mjs --check",

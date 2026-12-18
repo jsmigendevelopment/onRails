@@ -14,6 +14,8 @@ const full = read(".agents/skills/automation/references/full.md");
 const section = skill.split("## Try before you block")[1].split("\n## ")[0];
 const paragraph = section.split("**A missing capability is a tool problem**")[1].split("\n**Sandbox blockers**")[0];
 const rule11 = agents.split("\n").find((l) => l.startsWith("11. "));
+const blockedTools = read(".agents/skills/ask/references/agent-rules.md")
+  .split("\n## Blocked tools and rate limits\n")[1]?.split("\n## ")[0].trim();
 const exceptions = full.split("## The only exceptions")[1].split("\n## ")[0];
 const step1 = section.split("\n").find((l) => l.startsWith("1. "));
 
@@ -39,8 +41,9 @@ test("AC-1661-4: a command is never reworded or disguised to get past a check", 
   assert.match(paragraph, /Never reword or disguise a command to get it past a check/);
 });
 
-test("AC-1661-5: rule 11 says a missing capability is never the person's rule", () => {
-  assert.match(rule11, /A missing capability is a tool problem, never the person's rule \(`ask`, "Try before you block"\)\./);
+test("AC-1661-5: rule 11 leads to the instructions that keep a missing capability from becoming the person's rule", () => {
+  assert.match(rule11, /\.agents\/skills\/ask\/references\/agent-rules\.md#blocked-tools-and-rate-limits\)/);
+  assert.match(blockedTools, /A missing capability is a tool problem, never the person's rule \(`ask`, "Try before you block"\)\./);
 });
 
 test("AC-1661-6: the ⏳ row says who answers an unclear issue on Full", () => {
@@ -60,14 +63,14 @@ test("AC-1661-9: after a permission check's no, stop and ask the person, take no
   assert.match(paragraph, /never written as the person's rule/);
 });
 
-test("AC-1661-10: rule 11 and the only exceptions each name a permission check's no as a limit that is asked", () => {
-  assert.match(rule11, /A permission check's no is a limit: stop that action and ask the person, with no retry \(decision 1669-1\); on Full the same, parked and never waited on\./);
+test("AC-1661-10: the blocked-tools instructions and the only exceptions each name a permission check's no as a limit that is asked", () => {
+  assert.match(blockedTools, /A permission check's no is a limit: stop that action and ask the person, with no retry \(decision 1669-1\); on Full the same, parked and never waited on\./);
   assert.match(exceptions, /- \*\*A permission check's no:\*\* that action is parked and the person is asked \(decision 1669-1\)\. Other work goes on\./);
 });
 
-test("AC-1661-12: neither rule 11 nor step 1 retries a refused command; both keep one plain retry for a tool fault", () => {
-  assert.doesNotMatch(rule11, /a denied command gets one plain retry/);
-  assert.match(rule11, /\(a command that failed on a tool fault gets one plain retry; one that a permission check refused gets none\)/);
+test("AC-1661-12: the blocked-tools instructions and step 1 allow one plain retry for a tool fault and none for a refused command", () => {
+  assert.doesNotMatch(blockedTools, /a denied command gets one plain retry/);
+  assert.match(blockedTools, /\(a command that failed on a tool fault gets one plain retry; one that a permission check refused gets none\)/);
   assert.doesNotMatch(step1, /A command was denied\?/);
   assert.match(step1, /failed on a tool fault \(a timeout, a network error, a service's error\)\? Run it again once as one plain command, or with another tool/);
   assert.match(step1, /A command that a permission check refused is neither run again nor tried with another tool/);
@@ -75,7 +78,7 @@ test("AC-1661-12: neither rule 11 nor step 1 retries a refused command; both kee
 
 test("AC-1661-13: a hook that says the safe way is followed once and reported with the command, the message and the action", () => {
   assert.match(paragraph, /When a safety hook's own message says how to do the step safely, do exactly that, and report it in the same turn: the command, the hook's message and what you did/);
-  assert.match(rule11, /When a hook's own message says how to do the step safely, do exactly that, once, and report it \(decision 1669-2\)\./);
+  assert.match(blockedTools, /When a hook's own message says how to do the step safely, do exactly that, once, and report it \(decision 1669-2\)\./);
 });
 
 test("AC-1661-14: a second refusal and an unanswered prompt stop the step; never drop the part, switch, or change a hook", () => {
@@ -129,15 +132,15 @@ test("AC-1661-17: the line that holds the entry's words also names decision 1669
 });
 
 // #1894: three more refusals an agent handles itself, once, and reports (decision 1894-1).
-test("AC-1894-1: WHEN rule 11 is read THEN one added sentence cites decision 1894-1 and names the cannot-parse retry, the file-tool edit and the write-to-a-file-once case", () => {
-  const sentence = rule11.split("(decision 1669-2). ")[1] ?? "";
+test("AC-1894-1: WHEN the blocked-tools instructions are read THEN one sentence cites decision 1894-1 and names the cannot-parse retry, the file-tool edit and the write-to-a-file-once case", () => {
+  const sentence = blockedTools.split("(decision 1669-2). ")[1] ?? "";
   assert.match(sentence, /\(decision 1894-1\)/);
   assert.doesNotMatch(sentence.slice(0, -1), /\. /, "one sentence");
-  assert.ok(sentence.endsWith("."), "the sentence ends rule 11");
+  assert.ok(sentence.endsWith("."), "the sentence ends the blocked-tools instructions");
   assert.match(sentence, /`cannot-parse`/);
   assert.match(sentence, /with the file tool/);
   assert.match(sentence, /into a file first/);
-  // The sentence carries the decision's limits itself, so an agent reading only AGENTS.md acts no wider.
+  // Keep the limits together so the instructions linked from AGENTS.md cannot broaden the exceptions.
   assert.match(sentence, /each once and reported/);
   assert.match(sentence, /stop at a second refusal of the same step/);
   assert.match(sentence, /a `cannot-parse` refusal of a read-only command or of the project's own lint, typecheck or tests/);
