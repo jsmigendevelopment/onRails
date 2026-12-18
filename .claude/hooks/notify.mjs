@@ -322,12 +322,14 @@ function fromHook(input) {
 }
 
 // A session the kit started (ONRAILS_SESSION_MODE, #2363) records its permission prompt, so the sweep can report it
-// stalled. A session the person started by hand records nothing.
+// stalled. A session the person started by hand records nothing. The launcher sets ONRAILS_SESSION_PROJECT to the
+// board's project name, which the sweep reads: a worktree's folder name can differ from it.
 function promptWait(root, raw, input) {
   const script = join(root, ".agents", "skills", "coordinate", "scripts", "session-mode.mjs");
   if (!process.env.ONRAILS_SESSION_MODE || input.notification_type !== "permission_prompt" || !existsSync(script)) return;
+  const project = process.env.ONRAILS_SESSION_PROJECT || basename(root);
   try {
-    spawnSync(process.execPath, [script, "hook", "--project", basename(root)], { cwd: root, input: raw, stdio: ["pipe", "ignore", "ignore"], timeout: 5000, killSignal: "SIGKILL" });
+    spawnSync(process.execPath, [script, "hook", "--project", project], { cwd: root, input: raw, stdio: ["pipe", "ignore", "ignore"], timeout: 5000, killSignal: "SIGKILL" });
   } catch {
     // The ping below still goes out: a missed record shows as no stall, never as a held session.
   }

@@ -2,6 +2,8 @@
 // The permission mode for a Claude Code session the kit starts (#2363), and the report of one stalled on a prompt.
 //   node session-mode.mjs mode       the mode: auto, the profile's opt-out, or `own` (no flag: the person's own mode)
 //   node session-mode.mjs args       the flag words for `claude`: `--permission-mode <mode>`, or nothing for `own`
+//   node session-mode.mjs launch --link <url> <ledger pairs>... -- claude <args>...
+//       records the launch's ledger row with mode=, then starts claude with the mode's flags and the session's env
 //   node session-mode.mjs hook       Notification hook: a kit-started session's permission prompt is recorded
 //   node session-mode.mjs stalled [--json]   one line per kit-started session waiting on a prompt for 10 min; exit 1
 // Full and Recommended (the Level line in docs/stack.md) start in auto. Hands-on, custom, a missing line or a missing
@@ -10,8 +12,10 @@
 // keeps Claude Code's classifier running, bypass would switch it off. A bad opt-out is exit 2 and prints no flag.
 // A session counts as kit-started only when its launcher set ONRAILS_SESSION_MODE, so a session the person started by
 // hand is never recorded. ONRAILS_SESSION_LINK is the issue or pull request it works on, the link the report gives.
+// launch writes the row before it starts anything: a row it can't write starts nothing (#1437). It passes the board's
+// project name as ONRAILS_SESSION_PROJECT, so the Notification hook records prompts where the sweep reads them.
 // Every command takes --project <name>. ONRAILS_NOW sets the clock, for tests.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -116,9 +120,34 @@ function stalled(file, json, now) {
   return found.length ? 1 : 0;
 }
 
+/** Records the launch's ledger row, then starts claude in the selected mode. Returns claude's exit code. */
+function launch(argv, project, dir) {
+  const end = argv.indexOf("--");
+  const command = end < 0 ? [] : argv.slice(end + 1);
+  if (!command.length || !/^claude(\.cmd|\.exe)?$/i.test(basename(command[0]))) throw refuse("launch needs -- claude <args>");
+  const head = argv.slice(1, end);
+  const linkAt = head.indexOf("--link");
+  const link = linkAt < 0 ? "" : head[linkAt + 1] ?? "";
+  const pairs = head.filter((a, i) => !["--link", "--project"].includes(a) && !["--link", "--project"].includes(head[i - 1]));
+  if (pairs.some((p) => p.startsWith("mode="))) throw refuse("launch sets mode= itself");
+  const mode = sessionMode({ stack: readText(join(dir, "docs", "stack.md")), profile: readText(join(dir, "docs", "profile.toml")) });
+  const ledger = fileURLToPath(new URL("./ledger.mjs", import.meta.url));
+  const added = spawnSync(process.execPath, [ledger, "add", ...pairs, `mode=${mode}`, ...(project ? ["--project", project] : [])], {
+    cwd: dir, encoding: "utf8",
+  });
+  if (added.status !== 0) throw refuse(`the ledger row was not written, so nothing started: ${(added.stderr || "").trim()}`);
+  process.stdout.write(added.stdout);
+  const env = { ...process.env, ONRAILS_SESSION_MODE: mode, ONRAILS_SESSION_LINK: link };
+  if (project) env.ONRAILS_SESSION_PROJECT = project;
+  const run = spawnSync(command[0], [...launchArgs(mode), ...command.slice(1)], { cwd: dir, stdio: "inherit", env });
+  if (run.error) throw refuse(`claude did not start: ${run.error.message}`);
+  return run.status ?? 1;
+}
+
 function main(argv) {
   const command = argv[0];
-  const at = argv.indexOf("--project");
+  const own = argv.includes("--") ? argv.slice(0, argv.indexOf("--")) : argv; // what follows -- is claude's
+  const at = own.indexOf("--project");
   const project = at < 0 ? undefined : argv[at + 1];
   const now = process.env.ONRAILS_NOW ? Date.parse(process.env.ONRAILS_NOW) : Date.now();
   const dir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
@@ -127,6 +156,7 @@ function main(argv) {
     console.log(command === "mode" ? mode : launchArgs(mode).join(" "));
     return 0;
   }
+  if (command === "launch") return launch(argv, project, dir);
   if (command === "stalled") return stalled(waitsFile(project), argv.includes("--json"), now);
   if (command === "hook") {
     const file = waitsFile(project);
@@ -139,7 +169,7 @@ function main(argv) {
     }
     return 0;
   }
-  console.log("Usage: session-mode.mjs mode | args | hook | stalled [--json]  [--project <name>]");
+  console.log("Usage: session-mode.mjs mode | args | hook | stalled [--json] | launch [--link <url>] <pairs>... -- claude <args>...  [--project <name>]");
   return 2;
 }
 

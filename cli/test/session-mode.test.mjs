@@ -2,7 +2,7 @@
 // and the sweep's report of a session stalled on a permission prompt. Times are written out, not computed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launchArgs, sessionMode } from "../../.agents/skills/coordinate/scripts/session-mode.mjs";
@@ -22,12 +22,13 @@ function project({ level = "full", profile = null } = {}) {
   if (level !== null) writeFileSync(join(dir, "docs", "stack.md"), stack(level));
   if (profile !== null) writeFileSync(join(dir, "docs", "profile.toml"), profile);
   const run = (args, { env = {}, input, now = "2026-12-18T10:00:00Z" } = {}) => {
-    const r = spawnSync(process.execPath, [SCRIPT, ...args, "--project", "app"], {
+    const r = spawnSync(process.execPath, [SCRIPT, args[0], "--project", "app", ...args.slice(1)], {
       cwd: dir, encoding: "utf8", input,
       env: safeEnv({ HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: "", ONRAILS_NOW: now, ...env }),
     });
     return { code: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
   };
+  run.home = home;
   return { dir, run };
 }
 
@@ -186,4 +187,73 @@ test("AC-2: WHEN the hook's session ID or folder holds a control character THEN 
   run(["hook"], { env: { ...KIT, ONRAILS_SESSION_LINK: "" }, input });
   assert.equal(run(["stalled"], { now: "2026-12-18T10:30:00Z" }).out,
     "stalled · unknown · no link, folder unknown · waiting on a permission prompt since 2026-12-18 10:00 UTC · mode auto");
+});
+
+/** A fake `claude` that writes the flags and the session env it was started with, and the launcher's run. */
+function fakeClaude(dir) {
+  const bin = join(dir, "bin"), seen = join(dir, "seen.json");
+  mkdirSync(bin);
+  const keys = ["ONRAILS_SESSION_MODE", "ONRAILS_SESSION_LINK", "ONRAILS_SESSION_PROJECT"];
+  writeFileSync(join(bin, "claude"), `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ args: process.argv.slice(2), env: Object.fromEntries(${JSON.stringify(keys)}.map((k) => [k, process.env[k]])) }));\n`);
+  chmodSync(join(bin, "claude"), 0o755);
+  return { claude: join(bin, "claude"), seen: () => (existsSync(seen) ? JSON.parse(readFileSync(seen, "utf8")) : null) };
+}
+
+const ROW = ["job=build #7", "kind=builder", "where=detached", "proof=pr:feat/7-x", "check_by=2026-12-18T12:00Z"];
+
+test("AC-2363-2, AC-2363-6: WHEN the coordinator launches a builder on Full THEN claude gets the auto flag and the ledger row records it", { skip: process.platform === "win32" }, () => {
+  const { dir, run } = project({ level: "full" });
+  const { claude, seen } = fakeClaude(dir);
+  const r = run(["launch", "--link", KIT.ONRAILS_SESSION_LINK, ...ROW, "--", claude, "-p", "build #7"]);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(seen(), {
+    args: ["--permission-mode", "auto", "-p", "build #7"],
+    env: { ONRAILS_SESSION_MODE: "auto", ONRAILS_SESSION_LINK: KIT.ONRAILS_SESSION_LINK, ONRAILS_SESSION_PROJECT: "app" },
+  });
+  const listed = spawnSync(process.execPath, [LEDGER, "list", "--json", "--project", "app"], {
+    cwd: dir, encoding: "utf8", env: safeEnv({ HOME: run.home, USERPROFILE: run.home, CLAUDE_PROJECT_DIR: "" }),
+  });
+  const [row] = JSON.parse(listed.stdout);
+  assert.equal(row.job, "build #7");
+  assert.equal(row.mode, "auto");
+});
+
+test("AC-2363-1: WHEN the coordinator launches a builder on Hands-on THEN claude gets no mode flag and the row says own", { skip: process.platform === "win32" }, () => {
+  const { dir, run } = project({ level: "hands-on" });
+  const { claude, seen } = fakeClaude(dir);
+  assert.equal(run(["launch", ...ROW, "--", claude, "-p", "build #7"]).code, 0);
+  assert.deepEqual(seen().args, ["-p", "build #7"]);
+  assert.equal(seen().env.ONRAILS_SESSION_MODE, "own");
+});
+
+test("AC-2363-3: WHEN the opt-out is bypassPermissions or the row can't be written THEN the launch starts nothing", { skip: process.platform === "win32" }, () => {
+  const bad = project({ profile: sessions("bypassPermissions") });
+  const one = fakeClaude(bad.dir);
+  assert.equal(bad.run(["launch", ...ROW, "--", one.claude]).code, 2);
+  assert.equal(one.seen(), null);
+  const good = project();
+  const two = fakeClaude(good.dir);
+  const r = good.run(["launch", "job=build #7", "kind=nonsense", "--", two.claude]);
+  assert.equal(r.code, 2);
+  assert.match(r.err, /ledger row was not written/);
+  assert.equal(two.seen(), null);
+  assert.equal(good.run(["launch", ...ROW, "mode=auto", "--", two.claude]).code, 2, "the caller can't set the mode");
+  assert.equal(good.run(["launch", ...ROW, "--", "/bin/sh", "-c", "true"]).code, 2, "launch starts only claude");
+});
+
+test("AC-2: WHEN a worktree's folder name differs from the board's project THEN the hook records the prompt where the sweep reads it", () => {
+  const dir = tmp("onrails-session-worktree-"), home = tmp("onrails-session-worktree-home-");
+  cpSync(join(REPO, ".agents", "skills"), join(dir, ".agents", "skills"), { recursive: true });
+  const file = transcript(dir, "2026-12-18T10:00:00Z");
+  const input = JSON.stringify({ ...JSON.parse(PROMPT(file)), cwd: dir });
+  const env = (extra) => safeEnv({ HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: "", ONRAILS_NOTIFY_PRINT: "1", ONRAILS_NOW: "2026-12-18T10:00:00Z", ...extra });
+  assert.notEqual(basename(dir), "board-app");
+  const kit = spawnSync(process.execPath, [join(REPO, ".claude", "hooks", "notify.mjs")], {
+    cwd: dir, input, encoding: "utf8", env: env({ ...KIT, ONRAILS_SESSION_PROJECT: "board-app" }),
+  });
+  assert.equal(kit.status, 0, kit.stderr);
+  const stalled = spawnSync(process.execPath, [SCRIPT, "stalled", "--project", "board-app"], {
+    cwd: dir, encoding: "utf8", env: env({ ONRAILS_NOW: "2026-12-18T10:15:00Z" }),
+  });
+  assert.match(stalled.stdout, /^stalled · s-1 · https:\/\/github\.com\/acme\/app\/issues\/7 · /);
 });
