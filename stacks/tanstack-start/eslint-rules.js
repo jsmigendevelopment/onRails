@@ -205,6 +205,29 @@ const d1BindNoUndefined = {
   },
 }
 
+/**
+ * The stack skill's Gotcha 1: D1 has no interactive transactions, so `db.transaction()` fails on
+ * `BEGIN`. A repository runs one statement or `db.batch([...])`, with the condition in SQL.
+ */
+const d1NoTransaction = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Disallow interactive transactions in a D1 repository' },
+    schema: [],
+    messages: {
+      interactive:
+        'D1 has no interactive transactions: `.transaction()` fails on BEGIN. Use one statement or `db.batch([...])`, and put the condition in SQL (stack skill, Gotcha 1).',
+    },
+  },
+  create(context) {
+    return {
+      'CallExpression > MemberExpression.callee[computed=false][property.name="transaction"]'(node) {
+        context.report({ node: node.property, messageId: 'interactive' })
+      },
+    }
+  },
+}
+
 const FUNCTION = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/
 
 /**
@@ -546,6 +569,7 @@ export default {
     'api-route-any': apiRouteAny,
     'worker-env-in-handler': workerEnvInHandler,
     'd1-bind-no-undefined': d1BindNoUndefined,
+    'd1-no-transaction': d1NoTransaction,
     'query-client-per-request': queryClientPerRequest,
     'query-options-only': queryOptionsOnly,
     'd1-bind-limit': d1BindLimit,
