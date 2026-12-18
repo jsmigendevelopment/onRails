@@ -239,6 +239,11 @@ export default tseslint.config(
     rules: { 'local/view-reads': 'error' },
   },
   {
+    // At most 100 bound parameters per D1 statement (the stack skill's Gotcha 9).
+    files: ['src/**/*.{ts,tsx}'],
+    rules: { 'local/d1-bind-limit': 'error' },
+  },
+  {
     // One QueryClient per request on the server (the stack skill's Gotcha 10), and the skeleton's
     // 300 ms delay and 500 ms minimum (the stack skill's Loading rule), and no refetch of a
     // server-rendered error on hydration (Gotcha 18), the router and QueryClient handed to the
