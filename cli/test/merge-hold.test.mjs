@@ -10,7 +10,8 @@ import { spawnSync } from "./child.mjs";
 import { copyGitHubTrust, fakeGh, put, tmp, unixOnly } from "./helpers.mjs";
 import { REPO, SCRIPTS, SHA, git } from "./insights-land-fakes.mjs";
 
-const CHECKS = ["own-branch.mjs", "pr-size.mjs", "evidence.mjs", "pr-rules.mjs", "agent-files.mjs", "insights.mjs"];
+// head-gate.mjs (#2366) is faked too: its own tests cover it, and these test only the hold.
+const CHECKS = ["own-branch.mjs", "pr-size.mjs", "evidence.mjs", "pr-rules.mjs", "agent-files.mjs", "insights.mjs", "head-gate.mjs"];
 const OPENED = "2026-12-11T17:00:00Z";
 const HOLDS = `repos/acme/app/issues/1228/comments?per_page=100&since=${OPENED}`;
 const LATER = "2026-12-11T19:00:00Z";
@@ -68,7 +69,7 @@ test("AC-1892-1: WHEN a trusted comment on the coordination issue asks to hold P
   assert.ok(r.stdout.includes("    | HOLD: comment 7001 from acme: **PR #40 (#39): please hold its merge.** (organizer)"), r.stdout);
   assert.doesNotMatch(r.stdout, /More after the first line/, "only the first line is shown");
   assert.ok(r.stdout.includes("    | To end the hold in comment 7001, a trusted login posts a new comment on #1228 whose first line is exactly: PR #40: the hold is lifted (7001)."), r.stdout);
-  assert.match(r.stdout, /Missing: 1 of 7 checks failed \(merge-hold\.mjs\)/);
+  assert.match(r.stdout, /Missing: 1 of 8 checks failed \(merge-hold\.mjs\)/);
   assert.doesNotMatch(r.calls, /graphql/, "REST only");
 });
 
