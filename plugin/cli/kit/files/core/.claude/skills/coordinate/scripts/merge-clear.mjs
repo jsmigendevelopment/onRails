@@ -12,7 +12,7 @@
 //   4. normal lane, allowed paths only: the issue (from the branch, feat/<n>- or fix/<n>-) has `lane:normal` or
 //      `lane:tiny` and neither it nor the pull request has `lane:risky`; and no changed path is protected (PROTECTED).
 // Anything it can't read counts as failed, so the pull request needs a clear: if unsure, ask for one.
-import { parseToml } from "../../writing-for-people/scripts/prose-toml.mjs";
+import { parseToml } from "../../research/scripts/prose-toml.mjs";
 import { LOCKFILES } from "./pr-size.mjs";
 
 export const CLEAR_KEY = "merge_clear";

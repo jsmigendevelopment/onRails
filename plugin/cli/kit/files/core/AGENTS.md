@@ -61,7 +61,7 @@ On Full, route choices to the PM or CTO. Record "AI pick, not reviewed" and batc
 
 ## Skills
 
-Open named `.agents/skills/<name>/SKILL.md` files. Load an issue's `Skills:` (up to three) and references when their index says to. See `writing-for-agents`, `writing-for-people`, `figures` and `guide/README.md`.
+Open named `.agents/skills/<name>/SKILL.md` files. Load an issue's `Skills:` (up to three), its `Docs:` from [the docs index](.agents/docs/README.md), and references when their index says to. See `writing-for-agents` and `guide/README.md`.
 
 | The person types | When |
 |---|---|

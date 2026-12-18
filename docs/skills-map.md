@@ -10,7 +10,6 @@ The labels are an AI pick, not reviewed. The owner can change any of them. `cli/
 
 | Skill | Label | Reason |
 |---|---|---|
-| `a11y` | `app-only` | WCAG checks with axe on every route of a web app. |
 | `afk` | `core` | Keeps the loop going while the person is away: state note, watchdog, hard stop. Nothing in it is about apps. |
 | `ask` | `mixed` | The Needs you levels, handoffs and the stop rules are method. Moves to apps: `preflight` and its reference (the install, port and browser probes of a build sandbox). |
 | `automation` | `core` | The four levels and the custom switches for how much agents do alone. |
@@ -19,7 +18,6 @@ The labels are an AI pick, not reviewed. The owner can change any of them. `cli/
 | `coordinate` | `app-only` | The build loop: claims issues, runs the checks on each pull request, merges and smoke-tests the test site. |
 | `dependencies` | `app-only` | Picks libraries and licences, and pins exact versions, for the app's code. |
 | `diagnose` | `app-only` | Debugs failing code with a red check first, then the fix. |
-| `figures` | `core` | Figures as a JSON spec with a text equivalent, a spec check and a safe-SVG check. |
 | `grill` | `mixed` | How to ask (three questions, a recommended answer, a log) is method. Moves to apps: the product topics that lead into the screens (the main flow, look and feel) and the tech topics. |
 | `idea` | `mixed` | The kickoff order is method. Moves to apps: the name, wireframes and stack steps, the presets and the app templates. |
 | `issues` | `mixed` | The contract (acceptance checks, size, risk, dependencies) is method. Moves to apps: the Recipes line, the generator line and the `pnpm pr:rules` and preview wording. |
@@ -35,14 +33,12 @@ The labels are an AI pick, not reviewed. The owner can change any of them. `cli/
 | `retro` | `core` | An after-action review of a thread, a run, a time window or a project: numbers from a script, one fix per finding, the last retro checked. Nothing in it is about apps. |
 | `routing` | `mixed` | Roles, tiers, effort and the escalation steps are method. Moves to apps: the job rows for wireframes, build, review and browser checks. |
 | `secrets` | `app-only` | Wires an app's API keys and environment variables, and `pnpm connect`. |
-| `seo` | `app-only` | Meta tags, sitemap and share images of a web site. |
 | `stack` | `app-only` | Picks the platform, framework, database, hosting and the risk dial for an app. |
 | `stack-monorepo-expo` | `app-only` | Stack pack: a web app and an Expo mobile app in one repo. |
 | `stack-tanstack-start` | `app-only` | Stack pack: a TanStack Start app on Cloudflare Workers. |
 | `test-by-hand-as-the-user` | `app-only` | Clicks through the app in a browser and checks each value it shows. |
 | `update` | `core` | Brings the onRails plugins, entry skills and project kit to the latest release, for any pack. |
-| `web-performance` | `app-only` | Load speed, bundle budgets and Core Web Vitals of a web page. |
-| `web-security` | `app-only` | Bots, spam, rate limits and security headers of a web app. |
 | `wireframes` | `app-only` | Draws the app's screens in two stages and keeps the clickable prototype. |
 | `writing-for-agents` | `core` | How to write a skill, `AGENTS.md` or an issue body so an agent follows it. |
-| `writing-for-people` | `core` | How to write a post, README, release notes, an email or a client page for a person: the reader's job, the voice, the facts and a fresh read. |
+
+See the [reference docs](../.agents/docs/README.md) for topics named on an issue’s `Docs:` line.

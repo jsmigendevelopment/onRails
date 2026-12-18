@@ -18,6 +18,11 @@
 // The organizer's clear (#2041, decision 2041-1), opt-in: where docs/profile.toml here sets `[lanes] merge_clear =
 // "exception"`, the code path also needs merge-clear.mjs's answer after the check passes: a clear at <sha>, or the
 // four conditions of the exception. Unset (or "off"): no clear is read, as before. The records path never needs one.
+// Checks are a periodic audit, never a merge gate (#2457). docs/profile.toml here picks the gates mode (gates-mode.mjs's
+// readMode: no profile or no [gates] is `audit`, any doubt is `gate`). In `audit`, the default, no merge path reads a
+// check result or main's red marker: the code path runs agent-files.mjs gate, merge-hold.mjs and head-gate.mjs
+// --review-only (the head, conflicts, the review verdict and request-changes); the records path and the clear read the
+// same review-only predicate. Only `[gates] mode = "gate"` runs the checks gate described above.
 // Exit 0: checked, merged, and main's tree is the head's. 1: the check failed (no merge call made), the merge call
 // failed, or main's tree can't be read or differs; the line names which. 2: a usage error, and nothing ran.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -65,6 +70,20 @@ const coordinated = ({ coordination }) => (coordination ? ["--coordination", coo
 /** Why missing-records.mjs --after-gate didn't pass, or null when it exited 0. */
 const afterGate = (opts) => child("missing-records.mjs", [opts.pr, "--repo", opts.repo, "--sha", opts.sha, "--after-gate", ...coordinated(opts)], CHECK_TIMEOUT_MS);
 
+/** The audit-mode code path (#2457): the agent-file guard, the person's hold and the review-only head gate, in order. */
+function reviewPath(opts) {
+  const steps = [
+    ["agent-files.mjs", ["gate", opts.pr, "--repo", opts.repo, "--head", opts.sha]],
+    ["merge-hold.mjs", [opts.pr, "--repo", opts.repo, ...coordinated(opts)]],
+    ["head-gate.mjs", [opts.pr, "--repo", opts.repo, "--sha", opts.sha, "--review-only"]],
+  ];
+  for (const [script, args] of steps) {
+    const why = child(script, args, STEP_TIMEOUT_MS);
+    if (why) return `${script} ${why}`;
+  }
+  return null;
+}
+
 /**
  * The path main's land --verify picks: { records: true } only on exit 0 with exactly one line, `<sha>`; { refuse } on
  * exit 0 with anything else; otherwise { note } for the code path. Its warnings go to stderr as it prints them.
@@ -104,7 +123,7 @@ const gh = (...args) => JSON.parse(ghText(...args));
  * Why the pull request has no gate pass at `sha` it can rely on, or null. Verified records use the shared head gate.
  * The organizer's clear exception still checks the trusted, unedited pass header and gives trusted failures priority.
  */
-async function gatePass({ pr, repo, sha, recordsOnly = false }) {
+async function gatePass({ pr, repo, sha, recordsOnly = false, audit = false }) {
   // Loaded here, so the code path loads only what it did before #1962.
   const { repoTrust, trustedAuthor } = await import("../../ask/scripts/github-records.mjs");
   let trust;
@@ -116,10 +135,10 @@ async function gatePass({ pr, repo, sha, recordsOnly = false }) {
     return `couldn't read #${pr}'s comments or ${repo}'s owner: ${error.message}`;
   }
   const trusted = (comment) => trustedAuthor(comment, trust);
-  if (recordsOnly) {
+  if (recordsOnly || audit) {
     const { headGate, isKitRepo } = await import("./head-gate.mjs");
-    // land --verify already pinned this head and verified that it changes only records.
-    const reasons = headGate({ pr: Number(pr), sha, head: sha, comments: list, trusted, changedFiles: [], kit: isKitRepo(repo) });
+    // land --verify already pinned this head (records path); the merge call is pinned to it too (audit).
+    const reasons = headGate({ pr: Number(pr), sha, head: sha, comments: list, trusted, changedFiles: [], kit: isKitRepo(repo), checks: !audit });
     return reasons.length ? reasons.join("\n- ") : null;
   }
   const pass = new RegExp(`^Checks: pass @ ${sha}[ \\t]*$`);
@@ -161,10 +180,10 @@ async function oneBase({ sha }) {
 }
 
 /** Why the records path can't merge, or null: one merge base, the gate's pass at the sha, then merge-hold.mjs. */
-async function recordsCheck(opts) {
+async function recordsCheck(opts, audit) {
   const split = await oneBase(opts);
   if (split) return split;
-  const gate = await gatePass({ ...opts, recordsOnly: true });
+  const gate = await gatePass({ ...opts, recordsOnly: true, audit });
   if (gate) return gate;
   const hold = child("merge-hold.mjs", [opts.pr, "--repo", opts.repo, ...coordinated(opts)], STEP_TIMEOUT_MS);
   return hold ? `merge-hold.mjs ${hold}` : null;
@@ -180,6 +199,13 @@ function profileText() {
   }
 }
 
+/** True when the profile leaves checks to the audit (#2457): no profile, or [gates] mode = "audit" plainly. */
+async function auditHere(profile) {
+  if (!profile) return true;
+  const { readMode } = await import("./gates-mode.mjs");
+  return readMode(profile).mode === "audit";
+}
+
 /** The clear mode from the TOML profile, or "off" when there is no profile. */
 async function clearModeHere(profile) {
   if (!profile) return "off";
@@ -188,7 +214,7 @@ async function clearModeHere(profile) {
 }
 
 /** Why the pull request can't merge without the organizer's clear, or null; prints the clear or the channel line. */
-async function clearCheck(opts, profile, say) {
+async function clearCheck(opts, profile, say, audit) {
   const { clearLine, decideClear, lanesValue, unclearedLine } = await import("./merge-clear.mjs");
   const { repoTrust, trustedAuthor } = await import("../../ask/scripts/github-records.mjs");
   let answer;
@@ -199,7 +225,7 @@ async function clearCheck(opts, profile, say) {
       gh: (path) => gh(path),
       pages: (path) => gh("--paginate", "--slurp", path).flat(),
       trusted: (c) => trustedAuthor(c, trust),
-      gatePass: () => gatePass(opts),
+      gatePass: () => gatePass({ ...opts, audit }),
     });
   } catch (error) {
     answer = { problems: [`couldn't read what the clear needs: ${error.message}`] };
@@ -225,31 +251,40 @@ function treeOf(repo, ref) {
 /** Runs the check, the merge and the tree check in order. Returns the exit code; prints one line per step. */
 async function main(opts) {
   const say = (line, code) => (process.stdout.write(`merge: ${line}\n`), code);
-  const halt = mainHalt(opts);
-  if (halt) return say(`not merged: ${halt}.`, 1);
   let profile;
   let mode;
+  let audit;
   try {
     profile = profileText();
+    audit = await auditHere(profile);
     mode = await clearModeHere(profile);
   } catch (error) {
     return say(`not merged: ${error.message}, so no merge call was made.`, 1);
   }
+  // A red main is the audit's to report with a fix issue, so it halts merges only in the gate mode.
+  const halt = audit ? null : mainHalt(opts);
+  if (halt) return say(`not merged: ${halt}.`, 1);
   const way = route(opts);
   if (way.refuse) return say(`not merged: ${way.refuse}, so no merge call was made.`, 1);
   if (way.records) {
     say(`records path: land --verify verified #${opts.pr} at ${opts.sha}, so it stands in for own-branch, evidence and has-records.`);
-    const why = await recordsCheck(opts);
+    const why = await recordsCheck(opts, audit);
     if (why) return say(`not merged: records path: ${why}, so no merge call was made.`, 1);
+  } else if (audit) {
+    say(`code path: ${way.note}. Checks are a periodic audit (gates mode audit), so the merge reads the review, not a check.`);
+    const why = reviewPath(opts);
+    if (why) return say(`not merged: ${why}, so no merge call was made.`, 1);
+    const clear = mode === "exception" ? await clearCheck(opts, profile, say, audit) : null;
+    if (clear) return say(`not merged: ${clear}, so no merge call was made.`, 1);
   } else {
     say(`code path: ${way.note}, so the code-PR checks run.`);
     const why = afterGate(opts);
     if (why) return say(`not merged: missing-records.mjs --after-gate ${why}, so no merge call was made. Fix what it lists, then run this again.`, 1);
-    const clear = mode === "exception" ? await clearCheck(opts, profile, say) : null;
+    const clear = mode === "exception" ? await clearCheck(opts, profile, say, audit) : null;
     if (clear) return say(`not merged: ${clear}, so no merge call was made.`, 1);
   }
   // Main can go red while the checks are running. Both merge paths pass here.
-  const latest = mainHalt(opts);
+  const latest = audit ? null : mainHalt(opts);
   if (latest) return say(`not merged: ${latest}.`, 1);
   let merged;
   try {

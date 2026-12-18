@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // The one merge predicate (#2366): build, typecheck and an independent approval, all bound to the pull request's full
 // current head sha. Both merge paths use this predicate.
-//   node head-gate.mjs <pr> --repo <owner>/<name> --sha <sha>
+//   node head-gate.mjs <pr> --repo <owner>/<name> --sha <sha> [--review-only]
+// --review-only (#2457, the audit gates mode merge.mjs defaults to): checks are a periodic audit, never a merge gate, so
+// no check result is read. Only the head, an approving review, request-changes, must-fix findings and conflicts count.
 // The kit uses decision 2330-1's five build steps and a syntax check for each changed .js or .mjs file.
 // Evidence must come from trusted PR comments. A required skip, failure, request for changes or must-fix
 // finding at this head blocks. The check and review may share a comment.
@@ -14,7 +16,7 @@ import { commandFor } from "./command-for.mjs";
 import { checkProblem } from "./check-comment.mjs";
 import { LINE_BODY } from "./insights-record.mjs";
 
-const USAGE = "usage: head-gate.mjs <pr> --repo <owner>/<name> --sha <40-character lower-case sha>";
+const USAGE = "usage: head-gate.mjs <pr> --repo <owner>/<name> --sha <40-character lower-case sha> [--review-only]";
 const NUMBER = /^[1-9]\d{0,9}$/;
 const SHA = /^[0-9a-f]{40}$/;
 const REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.\.?$)[A-Za-z0-9._][A-Za-z0-9._-]*$/;
@@ -87,10 +89,13 @@ const unedited = (c) => typeof c.created_at === "string" && c.updated_at === c.c
 /**
  * The predicate. `head` is GitHub's current head sha of the pull request, `comments` its issue comments, `trusted(c)`
  * whether a comment's author is trusted. Returns every reason it can't merge at `sha`; an empty list means it can.
+ * `checks: false` reads no check result (#2457); `mergeable: false` (GitHub saw a conflict) always blocks.
  */
-export function headGate({ pr, sha, head, comments, trusted, changedFiles, kit = true }) {
+export function headGate({ pr, sha, head, comments, trusted, changedFiles, kit = true, checks = true, mergeable }) {
+  if (!checks) return reviewGate({ pr, sha, head, comments, trusted, mergeable });
   const why = [];
   if (head !== sha) why.push(`the pull request's head is ${SHA.test(head ?? "") ? head : "unreadable"}, not ${sha}: evidence for an old head never counts`);
+  if (mergeable === false) why.push("GitHub reports a merge conflict with the base branch");
   let checked = false;
   let approved = false;
   const edited = new Set();
@@ -126,6 +131,28 @@ export function headGate({ pr, sha, head, comments, trusted, changedFiles, kit =
   return why;
 }
 
+/** The audit-mode predicate (#2457): the head, conflicts, the review verdict and request-changes. No check result. */
+function reviewGate({ pr, sha, head, comments, trusted, mergeable }) {
+  const why = [];
+  if (head !== sha) why.push(`the pull request's head is ${SHA.test(head ?? "") ? head : "unreadable"}, not ${sha}: a review of an old head never counts`);
+  if (mergeable === false) why.push("GitHub reports a merge conflict with the base branch");
+  const changes = new RegExp(`^Code review: request changes @ ${sha}\\s*$`);
+  let approved = false;
+  for (const c of comments) {
+    if (!trusted(c)) continue;
+    const first = firstLine(c.body);
+    if (changes.test(first)) why.push(`comment ${c.id} requests changes @ ${sha}`);
+    for (const record of recordsIn(c.body, pr, sha)) {
+      if (record.kind === "review" && (record.verdict === "changes" || Number(record.must) > 0)) {
+        why.push(`comment ${c.id}'s review record requests changes or counts ${record.must} must-fix finding(s)`);
+      }
+    }
+    if (unedited(c) && first === `Code review: approve @ ${sha}`) approved = true;
+  }
+  if (!approved) why.push(`no trusted, unedited \`Code review: approve @ ${sha}\` comment`);
+  return why;
+}
+
 /** `gh api` by gh's full path on PATH, never one in the checkout. Its text; throws with gh's own last line. */
 function gh(...args) {
   const how = commandFor("gh", ["api", ...args]);
@@ -137,14 +164,16 @@ function gh(...args) {
   }
 }
 
-function parse([pr, ...rest]) {
+function parse([pr, ...args]) {
+  const reviewOnly = args.at(-1) === "--review-only";
+  const rest = reviewOnly ? args.slice(0, -1) : args;
   const opts = {};
   for (let i = 0; i < rest.length; i += 2) {
     if (!["--repo", "--sha"].includes(rest[i]) || rest[i] in opts || i + 1 >= rest.length) return null;
     opts[rest[i]] = rest[i + 1];
   }
   if (!NUMBER.test(pr ?? "") || !REPO.test(opts["--repo"] ?? "") || !SHA.test(opts["--sha"] ?? "")) return null;
-  return { pr, repo: opts["--repo"], sha: opts["--sha"] };
+  return { pr, repo: opts["--repo"], sha: opts["--sha"], checks: !reviewOnly };
 }
 
 function listChangedFiles(path, total) {
@@ -169,16 +198,16 @@ export function main(argv) {
     const pull = JSON.parse(gh(path));
     const head = pull?.head?.sha;
     const kit = isKitRepo(opts.repo);
-    const changedFiles = kit && head === opts.sha ? listChangedFiles(path, pull.changed_files) : [];
+    const changedFiles = opts.checks && kit && head === opts.sha ? listChangedFiles(path, pull.changed_files) : [];
     const comments = JSON.parse(gh("--paginate", "--slurp", `repos/${opts.repo}/issues/${opts.pr}/comments?per_page=100`)).flat();
-    why = headGate({ ...opts, head, changedFiles, kit, comments, trusted: (c) => trustedAuthor(c, trust) });
+    why = headGate({ ...opts, head, changedFiles, kit, comments, mergeable: pull?.mergeable, trusted: (c) => trustedAuthor(c, trust) });
   } catch (error) {
     process.stdout.write(`head-gate: couldn't read #${opts.pr}, its files, comments or ${opts.repo}'s owner, so it can't merge: ${error.message}\n`);
     return 1;
   }
   const lines = why.length
     ? [`head-gate: #${opts.pr} can't merge at ${opts.sha}:`, ...why.map((w) => `- ${w}`)]
-    : [`head-gate: #${opts.pr} @ ${opts.sha}: head current, build and typecheck passed, review approved.`];
+    : [`head-gate: #${opts.pr} @ ${opts.sha}: head current, ${opts.checks ? "build and typecheck passed, " : "no conflict, "}review approved.`];
   process.stdout.write(`${lines.join("\n")}\n`);
   return why.length ? 1 : 0;
 }

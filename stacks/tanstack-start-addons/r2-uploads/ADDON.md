@@ -81,7 +81,7 @@ With no keys: the app builds and tests pass, `/files` shows the signed-out state
    ```
    The `&&` stops the step if the types can't be made. Never `eslint --fix .` here: a whole-project fix can rewrite files this add-on never touched. The quotes keep the shell from reading `$id`.
 8. `pnpm check`.
-8. Before the first deploy: `node scripts/setup-cloudflare.mjs --dry-run`, show the person, then run it for real; it creates `app-files-test` and `app-files-production`. `pnpm deploy:test` and `pnpm deploy:production` apply the migration. R2 has a free tier; past it, storage and operations cost money, so creating the buckets is the person's yes.
+8. Before the first deploy: `node scripts/setup-cloudflare.mjs --dry-run`, show the person, then run it for real; it creates `app-files-test`, and `app-files-production` only on a run with `--production-ok` after the person's yes. `pnpm deploy:test` and `pnpm deploy:production` apply the migration. R2 has a free tier; past it, storage and operations cost money, so creating the buckets is the person's yes.
 
 **Sweep abandoned uploads.** With the `jobs` add-on, register a handler and a daily cron:
 ```ts
