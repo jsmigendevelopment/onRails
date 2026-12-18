@@ -47,7 +47,7 @@ const SEEDED = [
 ];
 const plan = (rows) => `${HEAD}${rows.join("\n")}\n`;
 
-const DECISION = `# Decision 77-1
+const DECISION = `# Where the receipt photos live
 
 - **Date:** 2026-12-18
 - **Question:** Where do we keep the receipt photos?
@@ -154,7 +154,7 @@ test("each trigger fires on its own", () => {
   const ids = (text, opts) => triggers(text, opts).map((t) => t.id);
   assert.deepEqual(ids(plan(ROUTINE), { parkedParent: true }), ["parked-parent"]);
   assert.deepEqual(ids(`${plan(ROUTINE)}\nOpen question: which list do guests see?\n`), ["open-input"]);
-  assert.deepEqual(ids(`${plan(ROUTINE)}\nReplaces decision 12-1.\n`), ["replaced-decision"]);
+  assert.deepEqual(ids(`${plan(ROUTINE)}\nReplaces decision 2391-1.\n`), ["replaced-decision"]);
   const chain = [ROUTINE[0], ROUTINE[1], "| 3 | Rename an item | Shared list | Click \"milk\", type \"oat milk\": the new name shows | 2 | about 100 lines | 2 |", ROUTINE[2].replace("| 3 |", "| 4 |")];
   assert.deepEqual(ids(plan(chain)), ["dependent-chain"]);
   assert.deepEqual(ids(DECISION), []);
