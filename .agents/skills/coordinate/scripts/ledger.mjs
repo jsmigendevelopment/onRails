@@ -142,7 +142,7 @@ function judge(row, world, now) {
 }
 
 /** The board's folder and project name, from `board.mjs path`, as this project's ledger file. */
-function ledgerFile(project) {
+export function ledgerFile(project) {
   const board = fileURLToPath(new URL("./board.mjs", import.meta.url));
   const args = [board, "path", ...(project ? ["--project", project] : [])];
   const { events } = JSON.parse(execFileSync(process.execPath, args, { encoding: "utf8" }));
@@ -158,7 +158,7 @@ function realTarget(file) {
 }
 
 /** Appends one entry. Like board.mjs, never inside the checkout, and never through a link. */
-function append({ file, checkout }, entry) {
+export function append({ file, checkout }, entry) {
   if (checkout) {
     const rel = relative(realpathSync(checkout), realTarget(file));
     if (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) throw refuse("the destination is inside the checkout");
