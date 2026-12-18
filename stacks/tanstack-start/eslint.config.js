@@ -250,6 +250,12 @@ export default tseslint.config(
     },
   },
   {
+    // Start always splits routes and strips `autoCodeSplitting` (the stack skill, Routes, search
+    // params and server data): the option on tanstackStart() only looks like it does something.
+    files: ['vite.config.ts'],
+    rules: { 'local/start-no-auto-code-splitting': 'error' },
+  },
+  {
     // Zustand stores hold client-only state. Server data lives in TanStack Query and nowhere else,
     // so a store may not import Query, a module's hooks, its server code or its wire types.
     files: ['src/stores/**', 'src/modules/*/stores/**', 'src/**/*-store.{ts,tsx}'],
