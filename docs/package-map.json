@@ -56,7 +56,7 @@
     "coordinate": [
       { "owners": ["core"], "files": ["agent-files.mjs", "board-asks.mjs", "board.mjs", "changelog-fragments.mjs", "command-for.mjs", "decision-signoff.mjs", "dependabot-bump.mjs", "dependabot-go.mjs", "evidence-claims.mjs", "evidence-reads.mjs", "evidence-records-only.mjs", "evidence.mjs", "exfil-guarded-html.mjs", "exfil-guarded.mjs", "exfil-hosts-read.mjs", "exfil-hosts.mjs", "exfil.mjs", "fence.mjs", "fix-round-charge.mjs", "gate-process.mjs", "gate-tests.mjs", "gate.mjs", "gates-mode.mjs", "git-hooks.mjs", "html-comments.mjs", "insights-carry.mjs", "insights-land.mjs", "insights-record.mjs", "insights-runs.mjs", "insights-sample.mjs", "insights-usage.mjs", "insights-week.mjs", "insights.mjs", "lane-evidence.mjs", "manifest-merge.mjs", "mark-check.mjs", "merge-hold.mjs", "missing-records.mjs", "own-branch.mjs", "policy-read.mjs", "policy.mjs", "pr-rules.mjs", "pr-scan.mjs", "pr-size-trust.mjs", "pr-size.mjs", "ready-queue.mjs", "saved-pass.mjs", "scan-paths.mjs", "spawn-guard.mjs", "stop-switch.mjs", "stopgap.mjs", "uplink.mjs"] },
       { "owners": ["autopilot"], "files": ["audit.mjs", "automation-level.mjs", "full-row-main.mjs", "full-row.mjs", "timer.mjs"] },
-      { "owners": ["core", "autopilot"], "files": ["board-sync.mjs", "flow.mjs", "ledger.mjs", "merge-clear.mjs", "merge.mjs", "orphans.mjs", "overlap.mjs", "waits.mjs"] }
+      { "owners": ["core", "autopilot"], "files": ["board-sync.mjs", "flow.mjs", "launches.mjs", "ledger.mjs", "merge-clear.mjs", "merge.mjs", "orphans.mjs", "overlap.mjs", "waits.mjs"] }
     ],
     "figures": [
       { "owners": ["core"], "files": ["check-spec.mjs", "check-svg.mjs", "draw.mjs", "equivalent.mjs", "registry.mjs", "render.mjs", "svg-scan.mjs", "svg-values.mjs", "widths.mjs"] }
