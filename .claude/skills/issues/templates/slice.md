@@ -34,20 +34,25 @@ title: "[pass N] <slice>: <what a user can do after this>"
 <!-- Written before the build. One result each. The test that proves it has the ID in its title.
      auto  = becomes an automated test that the local gate runs on every pull request
      agent = needs judgement; a fresh agent checks it on the preview before merge
+     Each auto check ends with a Proof line: the test or fixture, and the wrong build its assertion would catch.
+     A check that keeps old behaviour names that behaviour, never only "existing tests pass".
      Unsure? Write [NEEDS CLARIFICATION: <question>]. The issue can't be status:ready until it's answered. -->
 - [ ] `auto` AC-<issue>-1: WHEN  THEN 
+  Proof — <test or fixture>; <the assertion, or the wrong build it catches>. Example: Proof — a signed-out request in the route test; a build that skips the session check returns 200, not 401.
 - [ ] `auto` AC-<issue>-2: WHEN  THEN 
+  Proof — 
 - [ ] `agent` AC-<issue>-3: WHEN  THEN  <!-- the steps to click, and what you should see -->
 
 ## Out of scope
 
-<!-- The fence. Nearby things this issue must not do. -->
+<!-- The fence. Nearby things this issue must not do, the behaviour or files it must leave as they are, and linked issues that own the neighbouring work. -->
 - 
 
 ## Dependencies
 
-- **Depends on:** #
-- **Blocks:** #
+- **Blocks start:** # <!-- issues that must merge before this one can begin -->
+- **Blocks merge:** # <!-- issues that must merge first, though this one can be built meanwhile -->
+- **Already satisfied:** # <!-- issues this once needed that are merged -->
 
 ## Touches
 
