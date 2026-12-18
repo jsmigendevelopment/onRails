@@ -6,7 +6,7 @@ import { spawnSync } from "./child.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 
 export const REPO = fileURLToPath(new URL("../..", import.meta.url));
-export const SCRIPT = join(REPO, ".agents/skills/writing-for-people/scripts/check-prose.mjs");
+export const SCRIPT = join(REPO, ".agents/tools/writing/scripts/check-prose.mjs");
 const FIXTURES = fileURLToPath(new URL("./fixtures/prose/", import.meta.url));
 export const fixture = (name) => readFileSync(join(FIXTURES, name), "utf8");
 

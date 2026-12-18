@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { FIXTURES, REPO, project, readme, run, spec, svgOf, texts, viewBox } from "./figures-render-helpers.mjs";
-import { COLUMN, FONT_SIZE, MIN_TEXT, measure } from "../../.agents/skills/figures/scripts/draw.mjs";
+import { COLUMN, FONT_SIZE, MIN_TEXT, measure } from "../../.agents/tools/figures/scripts/draw.mjs";
 
 const samples = readdirSync(FIXTURES).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, ""));
 
@@ -31,7 +31,7 @@ test("AC-1157-1: WHEN any sample figure is shown in a 320 px column THEN every l
 });
 
 test("AC-1157-2: WHEN host.md is read THEN it states the 11 px at 320 px minimum, how the renderer meets it and why", () => {
-  const host = readFileSync(join(REPO, ".agents/skills/figures/references/host.md"), "utf8");
+  const host = readFileSync(join(REPO, ".agents/docs/figures/references/host.md"), "utf8");
   assert.match(host, /## Text size/);
   assert.match(host, /11 px/);
   assert.match(host, /320 px/);

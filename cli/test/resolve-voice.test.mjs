@@ -6,12 +6,12 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findProject, NEUTRAL, readVoiceSetting, resolveVoice } from "../../.agents/skills/writing-for-people/scripts/resolve-voice.mjs";
+import { findProject, NEUTRAL, readVoiceSetting, resolveVoice } from "../../.agents/tools/writing/scripts/resolve-voice.mjs";
 import { spawnSync } from "./child.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const SCRIPT = join(REPO, ".agents/skills/writing-for-people/scripts/resolve-voice.mjs");
+const SCRIPT = join(REPO, ".agents/tools/writing/scripts/resolve-voice.mjs");
 const SECRET = "SECRET-VOICE-LINE do not print";
 
 /** A temp home whose ~/.onrails/profile.toml holds `home` (none when null), with a voice file per name in `voices`. */
@@ -225,9 +225,9 @@ test("AC-1111-threat: WHEN a project sets \"neutral\" or the usage is wrong THEN
 });
 
 test("AC-1111-12: WHEN step 2 of writing-for-people is read THEN it runs the script first, loads only the printed file, and never sends a client to \"home\"", () => {
-  const skill = readFileSync(join(REPO, ".agents/skills/writing-for-people/SKILL.md"), "utf8").replace(/\r\n/g, "\n");
+  const skill = readFileSync(join(REPO, ".agents/docs/writing-for-people/README.md"), "utf8").replace(/\r\n/g, "\n");
   const step = skill.split(/^2\. /m)[1].split(/^3\. /m)[0];
-  assert.match(step, /^\*\*Load the voice\.\*\* First run `node \.agents\/skills\/writing-for-people\/scripts\/resolve-voice\.mjs`/);
+  assert.match(step, /^\*\*Load the voice\.\*\* First run `onrails writing resolve-voice`/);
   assert.match(step, /Open only that file/);
   assert.match(step, /client[^\n]*default_voice[^\n]*Never `"home"`/);
 });
