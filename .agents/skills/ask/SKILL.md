@@ -108,15 +108,9 @@ Stopping a run throws away the work it already paid for. Restarting pays for it 
 
 ## A job the owner asks for
 
-**Before acknowledging an owner message or starting its work**, identify the new independent asks. A retry authorisation goes to the existing ID with the `retry` command in `coordinate` step 4. Never register it as a new ask. For new asks only, run `node .agents/skills/coordinate/scripts/ledger.mjs register --project <project>` once, with JSON on stdin. Use the stable source event ID and one entry per ask, each with its own expected proof and deadline. Give the responsible session as `owner`, all restrictions (or `[]`) and the next check as `alive_by` (default five minutes). For example
+**Before acknowledging an owner message or starting its work**, identify the new independent asks and register them once with `node .agents/skills/coordinate/scripts/ledger.mjs register --project <project>`, one entry per ask. A retry authorisation keeps its existing ID: never register it as a new ask. Registering asks, resuming a retry, recovering after a restart or a "keep X going" row? Load `references/ledger.md` now for the fields, an example and the retry and standing-row commands.
 
-```json
-{"source":"chat/42","asks":[{"job":"Build #8","owner":"lane-a","restrictions":["No deploy"],"where":"visible","proof":"pr:feat/8-form","alive_by":"2026-12-15T10:05Z","check_by":"2026-12-15T14:00Z"}]}
-```
-
-Only exit 0 with one ID per ask allows acknowledgement. On failure show the ledger error, acknowledge nothing and launch nothing. After compaction, restart or a duplicate event, recover the existing IDs, terms and attempts with `node .agents/skills/coordinate/scripts/ledger.mjs list --project <project> --json`. Never change the source to replay a message. Use each ID separately for dispatch and proof-based closure (`coordinate` steps 4 and 10).
-
-"Keep X going" gets a row with a standing proof. Include `"every":4,"proof":"commit:main"` for a merge to main every 4 hours. A silent stall counts as a missed check: `ledger.mjs check` lists it as standing-missed. A standing row never closes on proof: when the owner calls it off, `node .agents/skills/coordinate/scripts/ledger.mjs withdraw <id> --project <project> --words "<the owner's words>"`. Never call the job started without its alive proof, or done without its proof.
+Only exit 0 with one ID per ask allows acknowledgement. On failure acknowledge nothing and launch nothing. Never call the job started without its alive proof, or done without its proof.
 
 ## Pause and stop
 
@@ -234,6 +228,7 @@ Work passed to another session or account is a handoff. It is written down with 
 | `references/setup-step.md` | The person must complete a step outside the repo: the "Setup step for you" message, its one-action steps, success signal, recovery line and private input route. |
 | `references/owner-check.md` | A check needs what only the person has (real hardware, an init system, a device the sandbox can't run): when to ask, the exact sha, stale asks and each level. |
 | `references/replies.md` | A reply to an ask comes in: who counts as the person, the identity and revision checks, recording the decision and picking the waiting work back up. |
+| `references/ledger.md` | You register the asks in an owner message, resume an authorised retry, recover the ledger after a restart or set up a "keep X going" row: the JSON fields, an example, the `retry`, `list` and `withdraw` commands. |
 | `references/notifications.md` | A ping was held, batched or recorded, or never arrived, and you must explain why: presence, quiet hours, the batch window, ping levels and where pings go. |
 | `references/handoffs.md` | You send work to another session, thread or account, or you receive a brief from one. |
 | `references/voice.md` | `voice.mjs` says `input` is `voice` or `both`: reading dictated words by sound, when to confirm a reading, and the glossary of mishearings. |
