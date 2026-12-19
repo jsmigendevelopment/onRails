@@ -1,0 +1,8 @@
+Synthetic loop log, #3105 slice 3, route 2: the issue's scope is unclear before claiming, for a builder run alone. Not a measured session.
+Entry: the build skill (a builder the person started, no coordinator or live thread above it).
+$ cat .agents/skills/build/SKILL.md
+Step 2, "Unclear? Ask, don't guess": use the ask skill to comment up to three questions and stop.
+$ cat .agents/skills/ask/SKILL.md
+Step 2, "Run alone? Start the next ready issue (step 14, Run alone)": read references/run-alone.md ("Unclear issue (step 2)").
+$ cat .agents/skills/build/references/run-alone.md
+Route ends before step 3: no branch, no claim. The next ready issue is a new task and is not counted here.
