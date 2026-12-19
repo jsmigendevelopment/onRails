@@ -2,7 +2,9 @@
 // #2539 (for #2481): reads one saved `context-size.mjs --json` output and shows, per lean-core target, the current
 // startup bytes, the M1 limit from docs/lean-core.md (8,958 B), the bytes still to cut and whether the target passes.
 // A target that context-size.mjs measures but the input lacks is reported as missing, and a count that isn't a whole
-// number of bytes (or doesn't match its parts) as malformed: neither is ever treated as zero. #2573's context-delta.mjs
+// number of bytes (or doesn't match its parts) as malformed: neither is ever treated as zero. When a target lists parts,
+// each startup component (instructions, skills, hook) must appear exactly once, in any order; a totals-only target
+// (no parts) is still accepted. #2573's context-delta.mjs
 // explains a difference between two runs; this one reports the absolute distance to the limit. It only reads the one
 // file it is given (or stdin): no network, no git, no writes.
 //   node scripts/lean/m1-remaining.mjs [--json] [<context-size.json>]   (no file, or "-": read stdin)
@@ -19,10 +21,25 @@ const USAGE = "usage: m1-remaining.mjs [--json] [<context-size.json> | -]";
 export const M1_LIMIT = 8958;
 /** The targets context-size.mjs measures, in its order. Each must appear in the input. */
 export const EXPECTED = Object.keys(TARGETS);
+/** The startup components context-size.mjs splits each target into. When a target lists parts, each must appear once. */
+export const EXPECTED_PARTS = ["instructions", "skills", "hook"];
 
 class InputError extends Error {}
 
 const isBytes = (v) => Number.isInteger(v) && v >= 0;
+
+/** Why a parts list isn't exactly one of each expected component (any order), or null when it is. #2891 slice 1. */
+function partSet(parts) {
+  const seen = new Map();
+  for (const p of parts) seen.set(p?.part, (seen.get(p?.part) ?? 0) + 1);
+  const twice = EXPECTED_PARTS.filter((name) => seen.get(name) > 1);
+  if (twice.length) return `part ${twice.map((n) => JSON.stringify(n)).join(", ")} is listed more than once`;
+  const absent = EXPECTED_PARTS.filter((name) => !seen.has(name));
+  if (absent.length) return `part ${absent.map((n) => JSON.stringify(n)).join(", ")} is missing`;
+  const other = [...seen.keys()].filter((name) => !EXPECTED_PARTS.includes(name));
+  if (other.length) return `part ${other.map((n) => JSON.stringify(n ?? null)).join(", ")} is not a startup component`;
+  return null;
+}
 
 /** Why a target's count can't be used, or null when it can. */
 function malformed(t) {
@@ -31,6 +48,8 @@ function malformed(t) {
   if (!Array.isArray(t.parts)) return "parts is not an array";
   const bad = t.parts.find((p) => !isBytes(p?.bytes));
   if (bad) return `part ${JSON.stringify(bad?.part ?? null)} has bytes ${JSON.stringify(bad?.bytes ?? null)}, not a whole number`;
+  const set = partSet(t.parts);
+  if (set) return set;
   const sum = t.parts.reduce((total, p) => total + p.bytes, 0);
   return sum === t.bytes ? null : `total ${t.bytes} is not the sum of its parts (${sum})`;
 }

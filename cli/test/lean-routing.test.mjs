@@ -97,6 +97,65 @@ test("AC-2677-1: WHEN the installed routing instructions are followed for a firs
   assert.ok(entries[0].length < BEFORE_BYTES, `entry file shrank: ${entries[0].length} B < ${BEFORE_BYTES} B`);
 });
 
+// routing/SKILL.md on aimain before #2576, in UTF-8 bytes, the same in both mirrors.
+const PM_BEFORE_BYTES = 10493;
+const PM_REF = "references/place-pms.md";
+// The complete pm-roster.mjs procedure: one phrase per part that only a PM placement batch needs.
+const PM_PROCEDURE = [
+  "For PMs, use only `~/.onrails/pm-roster.json`.",
+  "Keep this regular file outside every Git repo with mode `0600` on POSIX.",
+  "Never copy roster rows or placement results into a repo or log.",
+  "send all contenders together to `node .agents/skills/routing/scripts/pm-roster.mjs` as a JSON array on stdin.",
+  "On failure, place no PMs. An unknown PM or a different account invalidates the batch.",
+  "Never fall back to the project profile or the current session's account.",
+  "The script considers PMs in priority order, breaking ties in request order.",
+  "**Done when** only the returned PMs run, each on its assigned `account`, `channel` and listed resources.",
+];
+
+test("AC-2576-1: WHEN the same kit routes an individual build and a batch of PMs THEN only the PM path resolves the complete pm-roster.mjs procedure", () => {
+  const dir = install();
+  const entries = [];
+  for (const root of ROOTS) {
+    const entryPath = `${dir}/${root}/routing/SKILL.md`;
+    const skill = readFileSync(entryPath, "utf8").replaceAll("\r\n", "\n");
+    entries.push(readFileSync(entryPath));
+
+    // The PM path: the References row and the Place PMs trigger both lead to the reference, which is installed.
+    const rows = indexed(skill);
+    assert.match(rows.get(PM_REF) ?? "", /batch of PMs/, `${root}: the References row loads ${PM_REF} for a PM placement batch`);
+    for (const [path, when] of rows) if (path !== PM_REF) assert.doesNotMatch(when, /\bPMs?\b/, `${root}: ${path} is not loaded to place PMs`);
+    const trigger = section(skill, "Place PMs");
+    assert.match(trigger, /\*\*Placing a batch of PMs\?\*\* Load `references\/place-pms\.md` first/, `${root}: the PM path loads ${PM_REF}`);
+    assert.match(trigger, /accounts are a fixed split by job or project/, `${root}: the account split stays in the entry`);
+    const refPath = `${dir}/${root}/routing/${PM_REF}`;
+    assert.ok(existsSync(refPath), `${root}: ${PM_REF} is installed`);
+    const ref = readFileSync(refPath, "utf8");
+    for (const phrase of PM_PROCEDURE) {
+      assert.ok(!skill.includes(phrase), `${root}: no eager copy of "${phrase}" left in the entry file`);
+      assert.ok(ref.includes(phrase), `${root}: ${PM_REF} keeps "${phrase}"`);
+    }
+    assert.ok(existsSync(`${dir}/${root}/routing/scripts/pm-roster.mjs`), `${root}: the reference's script is installed`);
+
+    // The individual build path: the build row and the sections it reads never reach the roster procedure.
+    const jobs = section(skill, "Jobs");
+    const build = jobs.split("\n").find((line) => line.startsWith("| Building an issue |")) ?? "";
+    assert.match(build, /Fast · \*\*medium\*\*\. The \*\*builder\*\* role\./, `${root}: the build row stays`);
+    for (const heading of ["Tiers", "Roles", "Escalation", "Jobs", "Where a job runs", "Rules"]) {
+      const text = section(skill, heading);
+      assert.ok(!text.includes(PM_REF) && !text.includes("pm-roster"), `${root}: ## ${heading} never loads the PM roster procedure`);
+    }
+
+    for (const [file, text] of [[entryPath, skill], [refPath, ref]]) {
+      for (const target of targets(text)) {
+        const base = target.startsWith("references/") ? `${dir}/${root}/routing` : dirname(file);
+        assert.ok(existsSync(resolve(base, target)), `${file} links ${target}, which is installed`);
+      }
+    }
+  }
+  assert.deepEqual(entries[0], entries[1], "both mirrors install the same entry file");
+  assert.ok(entries[0].length < PM_BEFORE_BYTES, `entry file shrank: ${entries[0].length} B < ${PM_BEFORE_BYTES} B`);
+});
+
 test("AC-2677-1: callers that cite routing's \"Escalation\" still reach a section that names the reference", () => {
   const dir = install();
   for (const root of ROOTS) {

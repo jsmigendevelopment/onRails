@@ -2,6 +2,7 @@
 // Each is small; its test is a deliberate violation in a scratch copy (see the stack skill).
 
 import { paramsNeedParse } from './eslint-rules.params-parse.js'
+import { serverFnValidatorPassThrough } from './eslint-rules.server-fn-validator.js'
 import { startErrorAdapter } from './eslint-rules.start-adapters.js'
 import { startNoAutoCodeSplitting } from './eslint-rules.start-config.js'
 import { viewReads } from './eslint-rules.view-reads.js'
@@ -82,7 +83,38 @@ const ssrNeedsReason = {
   },
 }
 
-const keyName = (property) => property.key.name ?? property.key.value
+const keyName = (property) => (property.computed ? undefined : (property.key.name ?? property.key.value))
+
+const BROWSER_ONLY = new Set([false, 'data-only'])
+
+/**
+ * The stack skill's SSR rule: the server renders the pending component in place of a route that
+ * sets `ssr: false` or `'data-only'`, so such a route gives one. Only a literal value in a plain
+ * options object is checked: a function, a variable or a spread may set it elsewhere.
+ */
+const ssrNeedsPendingComponent = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require a pendingComponent on every route with ssr: false or data-only' },
+    schema: [],
+    messages: {
+      missing:
+        'The server renders the pending component in place of this route. Add `pendingComponent:` with a skeleton in the page’s shape.',
+    },
+  },
+  create(context) {
+    return {
+      'Property[key.name="ssr"]'(node) {
+        const options = node.parent
+        if (options.type !== 'ObjectExpression' || options.parent.type !== 'CallExpression') return
+        if (node.value.type !== 'Literal' || !BROWSER_ONLY.has(node.value.value)) return
+        if (options.properties.some((p) => p.type !== 'Property' || keyName(p) === 'pendingComponent')) return
+        context.report({ node, messageId: 'missing' })
+      },
+    }
+  },
+}
+
 const isMethodNotAllowed = (value) =>
   value?.type === 'CallExpression' &&
   value.callee.type === 'Identifier' &&
@@ -201,6 +233,29 @@ const d1BindNoUndefined = {
         if (!isStatement(node.callee.object, context.sourceCode.getScope(node))) return
         for (const arg of node.arguments)
           if (isUndefined(arg)) context.report({ node: arg, messageId: 'undefined' })
+      },
+    }
+  },
+}
+
+/**
+ * The stack skill's Gotcha 1: D1 has no interactive transactions, so `db.transaction()` fails on
+ * `BEGIN`. A repository runs one statement or `db.batch([...])`, with the condition in SQL.
+ */
+const d1NoTransaction = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Disallow interactive transactions in a D1 repository' },
+    schema: [],
+    messages: {
+      interactive:
+        'D1 has no interactive transactions: `.transaction()` fails on BEGIN. Use one statement or `db.batch([...])`, and put the condition in SQL (stack skill, Gotcha 1).',
+    },
+  },
+  create(context) {
+    return {
+      'CallExpression > MemberExpression.callee[computed=false][property.name="transaction"]'(node) {
+        context.report({ node: node.property, messageId: 'interactive' })
       },
     }
   },
@@ -544,9 +599,11 @@ export default {
     'exception-needs-issue': exceptionNeedsIssue,
     'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
+    'ssr-needs-pending-component': ssrNeedsPendingComponent,
     'api-route-any': apiRouteAny,
     'worker-env-in-handler': workerEnvInHandler,
     'd1-bind-no-undefined': d1BindNoUndefined,
+    'd1-no-transaction': d1NoTransaction,
     'query-client-per-request': queryClientPerRequest,
     'query-options-only': queryOptionsOnly,
     'd1-bind-limit': d1BindLimit,
@@ -556,6 +613,7 @@ export default {
     'router-ssr-query': routerSsrQuery,
     'no-retry-on-mount': noRetryOnMount,
     'zod-jitless': zodJitless,
+    'server-fn-validator-pass-through': serverFnValidatorPassThrough,
     'params-need-parse': paramsNeedParse,
     'start-no-auto-code-splitting': startNoAutoCodeSplitting,
     'start-error-adapter': startErrorAdapter,

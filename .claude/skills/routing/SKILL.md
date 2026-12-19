@@ -1,6 +1,6 @@
 ---
 name: routing
-description: Use when placing PMs or choosing a model, effort or account ("which model should do this", "what effort", "route this issue", "which account runs this", "place a PM").
+description: Use when choosing a model, effort or account, or placing PMs ("which model should do this", "route this issue").
 ---
 
 # Routing: the right brain for each job
@@ -33,7 +33,7 @@ Three roles do most of the work. The Jobs table below says which role runs each 
 | **Coordinator** | Opus 5.5 (Everyday) · medium | Runs the loop, gates, reviews, security reviews and merges |
 | **Builder** | Sonnet 5.5 (Fast) · medium | Builds most issues |
 
-**The profile wins.** A role set in `[routing]` in `docs/profile.toml` (else `~/.onrails/profile.toml`) replaces its default: `cto`, `coordinator` or `builder` for the model, `<role>_effort` for the effort. A person who said "no Fable" has `cto = "Claude Opus 5.5"`: the CTO runs on Opus. `challenger` names another model family for the plan challenge (`pyramid`, step 9). Before you start a role's job, read it: `node .agents/skills/routing/scripts/roles.mjs <role>` prints the model, the effort and where they came from.
+**The profile wins.** A role set in `[routing]` in `docs/profile.toml` (else `~/.onrails/profile.toml`) replaces its default: `cto`, `coordinator` or `builder` for the model, `<role>_effort` for the effort. A person who said "no Fable" has `cto = "Claude Opus 5.5"`: the CTO runs on Opus. `challenger` names another model family for the plan challenge (the pyramid guide, step 9). Before you start a role's job, read it: `node .agents/skills/routing/scripts/roles.mjs <role>` prints the model, the effort and where they came from.
 
 - **The security path and big slices start on Opus:** a builder on the risky lane, or on an issue of `Complexity:` 5 or more, starts on Opus 5.5 · medium.
 - **Codex** (ChatGPT, medium or high effort) stays a builder option for non-security work. Never on the risky lane.
@@ -87,11 +87,7 @@ Cloud first: `[sessions] prefer = "cloud"` in the profile. Unattended work runs 
 
 ## Place PMs
 
-For other jobs, accounts are a fixed split by job or project. For PMs, use only `~/.onrails/pm-roster.json`. Keep this regular file outside every Git repo with mode `0600` on POSIX. Store a JSON array with one object per PM. Each has `pm`, `account` and `channel` strings and a positive integer `priority` (1 is highest). Never copy roster rows or placement results into a repo or log.
-
-1. Before placing PMs, send all contenders together to `node .agents/skills/routing/scripts/pm-roster.mjs` as a JSON array on stdin. Give each PM one object with `pm` and any requested `machine` or `checkSlot`. Include `account` only to check an existing assignment. Use nonempty strings without surrounding whitespace or control characters.
-2. On failure, place no PMs. An unknown PM or a different account invalidates the batch. Never fall back to the project profile or the current session's account.
-3. Read the JSON array on stdout. The script considers PMs in priority order, breaking ties in request order. It skips a PM if another winner already has its machine or check slot. **Done when** only the returned PMs run, each on its assigned `account`, `channel` and listed resources.
+For other jobs, accounts are a fixed split by job or project. **Placing a batch of PMs?** Load `references/place-pms.md` first: the private roster, the batch check and the placement order.
 
 ## Rules
 
@@ -112,3 +108,4 @@ For other jobs, accounts are a fixed split by job or project. For PMs, use only 
 | `references/accounts.md` | Onboarding asks about other accounts, or a job belongs to another account. |
 | `references/auto-grill.md` | Choosing the model and effort for an auto grill run. |
 | `references/escalation.md` | You decide whether to escalate a job after a verified failure. |
+| `references/place-pms.md` | You place a batch of PMs. Never for one build or review. |

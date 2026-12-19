@@ -11,26 +11,16 @@
 // Exit 2: bad arguments or input.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+// #2482: the merge rule pr-rules.mjs checks and this count share one matcher, so the guard and its measure agree.
+import { cites, decisionIds as changedIds } from "../../.agents/skills/coordinate/scripts/decision-signoff.mjs";
+
+export { changedIds, cites };
 
 const USAGE = "usage: decision-citations.mjs [--json] <records.json>";
 export const WINDOWS = ["before", "after"];
-const DECISION_FILE = /^docs\/decisions\/(\d+-\d+)\.md$/;
-
 class InputError extends Error {}
 
 const zero = () => ({ eligible: 0, matching: 0, missing: 0, unknown: 0 });
-const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** The decision ids a record's changed paths add, edit or remove, in order and once each. */
-export function changedIds(changed) {
-  return [...new Set(changed.map((p) => DECISION_FILE.exec(p)?.[1]).filter(Boolean))];
-}
-
-/** True when `body` cites exactly `id`: a cite of id 2562-1 never matches 2562-10 or 12562-1. */
-export function cites(body, id) {
-  const e = escape(id);
-  return new RegExp(`(?:\\bdecision\\s+|docs/decisions/)${e}(?![\\d-])`, "i").test(body);
-}
 
 function check(record, i) {
   const where = `records[${i}]`;

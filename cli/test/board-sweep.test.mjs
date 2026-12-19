@@ -14,7 +14,11 @@ const between = (text, start, end) => {
   return text.slice(from, text.indexOf(end, from + start.length));
 };
 const STEP_10 = between(coordinateText(), "10. **End of sweep:**", "## End of a pass");
-const BACK_3 = between(read("back/SKILL.md"), "3. **Check GitHub**", "\n4. ");
+// #2741: back step 3 runs the sweep and loads what each result means from references/orphans.md when it prints one,
+// so the sweep's text is the step plus that reference.
+const BACK_STEP_3 = between(read("back/SKILL.md"), "3. **Check GitHub**", "\n4. ");
+assert.match(BACK_STEP_3, /Load `references\/orphans\.md` now/);
+const BACK_3 = `${BACK_STEP_3}\n${read("back/references/orphans.md")}`;
 const SWEEP = between(read("ask/references/handoffs.md"), "## The orphan sweep", "\n## ");
 
 test("AC-112-4: WHEN the coordinator runs its orphan check THEN step 10 names the comment fetch, and board.md's issue read asks for comments", () => {

@@ -50,7 +50,7 @@ Run the steps in order. Don't write app code before step 10 unless the person sa
 
 3. **Find the MVP.** This is the grill's MVP topic: **the one core piece that makes this app stand out,** made as good as possible, plus only the thin supporting slices it can't work without. Test each: *does the core work without it?* **The core is never filled in with a default.** If the person won't choose, stop here and say so. **On Full,** auto grill guesses the core from the pitch, records it as "AI pick, not reviewed", and goes on: never stop here. Write `kickoff/mvp.md` from `templates/mvp.md`.
 
-4. **Other accounts?** While stage 2 draws, ask once whether the person uses more than one Claude or Codex account, and which projects or jobs belong to each. On a yes, give one "Setup step for you" per account to sign it in from their terminal, then write `[accounts]` in the profile. `routing`'s `references/accounts.md` has the questions, the verified commands and the rule: a fixed split by job or project. On Full, skip it and use this account.
+4. **Other accounts?** While stage 2 draws, ask once whether the person uses more than one Claude or Codex account, and which projects or jobs belong to each. On a yes, load `../routing/references/accounts.md` now and follow it. On Full, skip it and use this account.
 
 5. **Intermission: name it and make the repo,** while stage 2 finishes. Load `references/naming.md` and follow it. After an auto grill, the name was picked at the review, so start at its step 3. On Full, it asks nothing. It runs `git init`, sets up GitHub if the person wants it, and moves `kickoff/` into `docs/`.
 
@@ -60,7 +60,7 @@ Run the steps in order. Don't write app code before step 10 unless the person sa
 
 8. **Fill in the project facts** at the bottom of `AGENTS.md`.
 
-9. **Plan the build.** This is CTO work: run it as `routing`'s CTO role. `node .agents/skills/routing/scripts/roles.mjs cto` prints its model and effort, and the profile wins. Open `pyramid`. It plans slice 0 (the skeleton), outlines all three passes, cuts pass 1 into thin steps the person can try, checks the cut with its script, and designs the schema and API from the approved wireframes. It writes `docs/pyramid.md` and `docs/design.md`.
+9. **Plan the build.** This is CTO work: run it as `routing`'s CTO role. `node .agents/skills/routing/scripts/roles.mjs cto` prints its model and effort, and the profile wins. Read the planning guide, `.agents/docs/pyramid/README.md`. It plans slice 0 (the skeleton), outlines all three passes, cuts pass 1 into thin steps the person can try, checks the cut with its script, and designs the schema and API from the approved wireframes. It writes `docs/pyramid.md` and `docs/design.md`.
    - Below Full, ask before the strongest tier when `roles.mjs cto` prints it (see `routing`). The tier question is asked once per session (`routing`'s first rule), and a yes covers every CTO job in it. Not on the model the role names? After a yes, or when no ask is needed, plan on it if this session can: a subagent or a cloud session on that model. It can't switch? Say so once, plan on the current model, and record the model and effort in `docs/decisions.md`. Never tell the person to start a new session. On Full, carry on with the current model and record that in `docs/decisions.md`.
 
 10. **Write the issues.** Also CTO work: `routing`'s CTO role, as in step 9, and step 9's yes covers it. Open `issues` for pass 1 only: one issue per step. Run its consistency check (its last step). Gaps become issues or questions for the person before step 12. On Full, a gap becomes an issue or a recorded guess, never a question.
@@ -96,4 +96,5 @@ Run the steps in order. Don't write app code before step 10 unless the person sa
 | File | Load when |
 |---|---|
 | `references/grill.md` | Step 2, a resumed kickoff with a `grill-log.md`, or the person asks to be grilled. `join` and `new` load it for its existing-project topics. |
+| `../routing/references/accounts.md` | Step 4, more than one account: sign-ins, `[accounts]` and the fixed split. |
 | `references/grill-auto.md` | The person chose auto grill, or the profile's `[defaults] grill` is `"auto"` and they kept it. |

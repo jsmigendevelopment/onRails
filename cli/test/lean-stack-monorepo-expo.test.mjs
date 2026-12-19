@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, posix } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { exists, safeEnv, tmp } from "./helpers.mjs";
@@ -11,6 +11,8 @@ import { exists, safeEnv, tmp } from "./helpers.mjs";
 const CLI = fileURLToPath(new URL("../../plugin/cli/bin/cli.mjs", import.meta.url));
 const ROOTS = [".agents/skills", ".claude/skills"];
 const REF = "references/mobile-module.md";
+// #2741 slice 3: the shared-contract recipe moves to an on-demand reference too.
+const CONTRACT_REF = "references/contract.md";
 // stack-monorepo-expo/SKILL.md on aimain before #2743, in UTF-8 bytes, the same in both mirrors.
 const BEFORE_BYTES = 13789;
 // The "Add a mobile module" block in that file (heading line through step 5), in UTF-8 bytes, without its final newline.
@@ -87,7 +89,7 @@ test("AC-12182017-2: WHEN building a mobile module or its route THEN the entry p
     assert.match(skill, /^A module never imports another module, and never imports `@clerk\/\*`\./m, `${entryPath} keeps the import rule`);
     // The References index loads it only for that work, and every indexed file is installed.
     const rows = [...section(skill, "References").matchAll(/^\| `(references\/[^`]+)` \| (.+) \|$/gm)];
-    assert.deepEqual(rows.map((m) => m[1]), [REF, "references/slice-0.md"]);
+    assert.deepEqual(rows.map((m) => m[1]), [REF, CONTRACT_REF, "references/slice-0.md"]);
     assert.match(rows[0][2], /mobile module or its route/);
     for (const [, path] of rows) assert.ok(exists(dir, `${root}/stack-monorepo-expo/${path}`), `${root}: indexed ${path} is installed`);
     // The reference holds the whole walkthrough.
@@ -161,5 +163,88 @@ test("AC-12181912-2: WHEN the agent handles a mobile change in an existing works
     assert.doesNotMatch(entry, /npx degit/, `${entryPath} has no inline copy step`);
     assert.doesNotMatch(entry, /^\d\. Rename:/m, `${entryPath} has no inline rename`);
     assert.ok(Buffer.byteLength(entry, "utf8") < BEFORE_BYTES, `${entryPath} is smaller than ${BEFORE_BYTES} B`);
+  }
+});
+
+// #2741 slice 3: stack-monorepo-expo keeps a short shared-contract trigger and the platform-free rule inline, and loads the
+// recipe (the strict DTO, the route under API_PREFIX, the client method and their tests) from references/contract.md.
+// Each path resolves through the entry file's References table, in both installed mirrors.
+const SKILL = "stack-monorepo-expo";
+
+// The acceptance fixture: what each read resolves to.
+const CONTRACT_FIXTURE = [
+  { case: "routine stack-monorepo-expo read", special: false, loads: [] },
+  { case: "a resource changes the mobile and web contract", special: true, loads: [CONTRACT_REF] },
+];
+
+// The walkthrough the entry file no longer carries, and that the special case reaches through the reference, in order.
+const CONTRACT_STEPS = [
+  "1. `packages/contracts/src/<r>.ts`: `z.strictObject` bodies, a DTO schema with explicit fields (no owner id)",
+  "2. Paths and methods in `routes.ts` under `API_PREFIX`.",
+  "3. Export it from `index.ts`. Tests next to it: strictness, messages, limits.",
+  "4. A method group in `packages/api-client/src/client.ts` that calls `request(schema, { ...route, path, query, body })`, and tests with a fake `fetch`",
+  "5. The web routes and the mobile hooks follow",
+];
+
+// What every read keeps inline: the trigger and the mandatory steps.
+const CONTRACT_INLINE = [
+  "**Add a shared contract** (`<r>` is the resource), or a resource that changes what mobile and web send each other? Load `references/contract.md` now",
+  "Contracts and the client stay platform-free: no React, React Native, Expo, Clerk or database imports",
+  "**Add a mobile module or its route:**",
+];
+
+const fitsContract = (when) => when.startsWith("Adding a shared contract");
+
+/** The References table rows of an entry file, as [path, load when]. */
+function references(entry) {
+  const table = entry.slice(entry.indexOf("\n## References"));
+  return [...table.matchAll(/^\| `([^`]+)` \| ([^|]+) \|$/gm)].map((m) => [m[1], m[2].trim()]);
+}
+
+/** The instructions a read resolves to: the entry file plus each indexed file whose row fits, for the special case. */
+function resolve(dir, root, special) {
+  const folder = join(dir, root, SKILL);
+  const entry = readFileSync(join(folder, "SKILL.md"), "utf8");
+  const loads = special ? references(entry).filter(([, when]) => fitsContract(when)).map(([path]) => path) : [];
+  for (const path of loads) assert.ok(existsSync(join(folder, path)), `${root}/${SKILL} indexes ${path}, which is installed`);
+  const text = [entry, ...loads.map((path) => readFileSync(join(folder, path), "utf8"))].join("\n");
+  return { entry, loads, text };
+}
+
+/** The `../` paths a file names, each resolved from the file's own folder. */
+function relativeTargets(file) {
+  return [...readFileSync(file, "utf8").matchAll(/`(\.\.\/[^`\s]+)`/g)].map((m) => join(dirname(file), m[1]));
+}
+
+test("AC-12182008-1: WHEN a worker reads stack-monorepo-expo without the special task THEN its initial SKILL.md uses fewer bytes and omits the full walkthrough", () => {
+  const dir = install();
+  for (const root of ROOTS) {
+    const { entry, loads } = resolve(dir, root, false);
+    assert.deepEqual(loads, [], `${root}: a routine read loads no reference`);
+    const after = Buffer.byteLength(entry, "utf8");
+    assert.ok(after < BEFORE_BYTES, `${root}/${SKILL}/SKILL.md is smaller: ${BEFORE_BYTES} bytes before, ${after} after`);
+    for (const line of CONTRACT_INLINE) assert.ok(entry.includes(line), `${root}: the entry keeps ${line}`);
+    for (const line of CONTRACT_STEPS) assert.ok(!entry.includes(line), `${root}: ${line} is not in the entry file`);
+  }
+});
+
+test("AC-12182008-2: WHEN a resource changes the mobile and web contract THEN the entry point routes to readable instructions preserving the strict DTO, API_PREFIX and client method tests", () => {
+  const dir = install();
+  for (const root of ROOTS) {
+    const entry = readFileSync(join(dir, root, SKILL, "SKILL.md"), "utf8");
+    assert.deepEqual(references(entry).filter(([, when]) => fitsContract(when)).map(([path]) => path), [CONTRACT_REF], `${root}: ${CONTRACT_REF} is indexed once`);
+    for (const c of CONTRACT_FIXTURE) {
+      const { loads, text } = resolve(dir, root, c.special);
+      assert.deepEqual(loads, c.loads, `${root} · ${c.case}: the indexed files it loads`);
+      if (!c.special) continue;
+      let at = -1;
+      for (const line of CONTRACT_STEPS) {
+        const next = text.indexOf(line, at + 1);
+        assert.ok(next > at, `${root} · ${c.case}: ${line} is there, in order`);
+        at = next;
+      }
+    }
+    // Every path the reference names resolves in the installed kit: no dangling pointer.
+    for (const target of relativeTargets(join(dir, root, SKILL, CONTRACT_REF))) assert.ok(existsSync(target), `${root}: ${target} resolves`);
   }
 });

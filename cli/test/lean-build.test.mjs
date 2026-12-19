@@ -221,6 +221,56 @@ test("AC-12182018-1: WHEN a worker reads build without the special task THEN its
   }
 });
 
+// #2625: the App rules load only when application code is in scope, a mixed change included.
+// build/SKILL.md on aimain 291ed63f, before the rules moved out.
+const BEFORE_2625_BYTES = 22694;
+
+test("AC-2625-1: WHEN the installed build entry is inspected for a kit prose change and for application code is in scope THEN only the latter path loads the full App rules instructions from a working reference", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of [".agents/skills", ".claude/skills"]) {
+    const entryPath = `${root}/build/SKILL.md`;
+    const reference = `${root}/build/references/app-rules.md`;
+    const entry = readFileSync(`${dir}/${entryPath}`, "utf8");
+    const at = entry.indexOf("\n## App rules\n");
+    assert.ok(at > 0, `${entryPath} keeps an App rules section`);
+    const section = entry.slice(at + 1, entry.indexOf("\n## Never", at));
+    const sentences = section.split(/(?<=\.)\s+/);
+    // The app-code path: the trigger, a mixed change included, links the reference, and the link resolves.
+    const appCode = sentences.find((s) => s.includes("**Application code in scope**"));
+    assert.ok(appCode, `${entryPath} names the application-code trigger`);
+    assert.match(appCode, /alone or beside kit prose/, `${entryPath} sends a mixed change to the rules`);
+    assert.ok(links(entryPath, appCode).includes(reference), `${entryPath} App rules links ${reference}`);
+    assert.ok(exists(dir, reference), `${reference} is installed`);
+    assert.ok(links(entryPath, entryStep(entry, 7)).includes(reference), `${entryPath} step 7 links ${reference}`);
+    assert.match(entry, /^\| `references\/app-rules\.md` \| Step 7, and application code is in scope, alone or in a mixed change\. Never for a change confined to kit prose\. \|$/m);
+    // The kit-prose path: its sentence loads nothing.
+    const prose = sentences.find((s) => s.includes("confined to kit prose"));
+    assert.ok(prose, `${entryPath} names the kit-prose case`);
+    assert.match(prose, /skips that file/);
+    assert.equal(links(entryPath, prose).length, 0, "the kit-prose sentence links nothing");
+    // No second inline copy, and a smaller entry.
+    assert.doesNotMatch(entry, /\*\*(Rule of three|State|UI layers|Money|Time|Database|Env|Access|Text and events):\*\*|TanStack Query|half-even|Half-even/, `${entryPath} carries no App rules`);
+    assert.ok(Buffer.byteLength(entry, "utf8") < BEFORE_2625_BYTES, `${entryPath} is smaller than ${BEFORE_2625_BYTES} B`);
+    // The reference holds every rule: architecture and stack links, state, UI, API, data and events.
+    const rules = readFileSync(`${dir}/${reference}`, "utf8");
+    assert.match(rules, /A mixed change[^\n]*loads this file too/);
+    assert.match(rules, /The shape is in `docs\/architecture\.md`\. The how for the server-side rules below is in the conventions guide for the stack in `docs\/stack\.md`'s Backend row/);
+    for (const name of ["app-conventions.md", "app-conventions-go.md"]) {
+      assert.ok(links(reference, rules).includes(`${root}/build/references/${name}`), `${reference} links ${name}`);
+    }
+    for (const label of ["Rule of three", "State", "UI layers", "Loading, empty and error states", "Errors", "Logs", "API", "Money", "Time", "Database", "Env", "Access", "Text and events"]) {
+      assert.match(rules, new RegExp(`^- \\*\\*${label}:?\\*\\*`, "m"), `${reference} keeps the ${label} rule`);
+    }
+    assert.match(rules, /Server data in TanStack Query, never copied to a store\./);
+    assert.match(rules, /each section is `Suspense` > error boundary > content/);
+    assert.match(rules, /public routes under `\/api\/v1`/);
+    assert.match(rules, /forward-only migrations that are safe to roll out/);
+    assert.match(rules, /Every event in the registry, sent only by `track\(\)`, with no personal data\./);
+  }
+});
+
 test("AC-12182018-2: WHEN an issue carries an auto acceptance check THEN the entry point routes to readable instructions preserving the failing assertion requirement, AC title and final refactor checks", () => {
   const dir = tmp();
   const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });

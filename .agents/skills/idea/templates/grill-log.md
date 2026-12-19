@@ -8,11 +8,11 @@ Mode: full | auto
 
 - Model and effort: <model> at <effort> (recommended: yes | no, and why)
 
-Every answer has a source, from the labels in `idea`'s `references/grill.md`, "Keep the record": person, person (pitch), default, AI, AI pick, approved at review, changed at review, or AI pick, not reviewed. Fill it in when you log the answer. Below Full, the person's own answer is "person". On Full, a seed answer the pitch gave is "person (pitch)", and a guess is "AI pick, not reviewed".
+Fill each Source as you log the answer, from `idea`'s `references/grill.md`, "Keep the record": person, person (pitch), default, AI, AI pick, approved at review, changed at review, or AI pick, not reviewed. Below Full, the person's own answer is "person". On Full, a seed answer the pitch gave is "person (pitch)", and a guess is "AI pick, not reviewed".
 
 ## Coverage map
 
-About 10 questions per topic, fewer if answers come fast. Move on after three rounds with nothing new, or two "don't know" answers. End each topic with a 3-line summary. Floor items are never skipped, and the MVP's core is never defaulted.
+About 10 questions per topic, fewer if answers come fast. Move on after three rounds with nothing new or two "don't know" answers. End each topic with a 3-line summary. Never skip a floor item or default the MVP's core.
 
 **New project**
 
@@ -60,7 +60,7 @@ About 10 questions per topic, fewer if answers come fast. Move on after three ro
 
 ## Auto grill
 
-Auto mode only. The seed answers go in the rounds above. One row per decision from the self-grill. Start a one-way door's topic with "door:". Each door needs its own yes at the review.
+Auto mode only. Seed answers go in the rounds above; one row per self-grill decision. Start a one-way door's topic with "door:"; each needs its own yes at the review.
 
 | Topic | Decision | Pick | Alternatives | Reason | Depends on | Source |
 |---|---|---|---|---|---|---|

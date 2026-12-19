@@ -121,7 +121,7 @@ A stack pack is a ready-made starter for one stack: configs, the folder skeleton
 | A web app (TanStack Start on Cloudflare Workers) | [`stack-tanstack-start`](../../stack-tanstack-start/SKILL.md) |
 | A web app and an Expo mobile app in one repo | [`stack-monorepo-expo`](../../stack-monorepo-expo/SKILL.md) |
 
-- **A pack exists for the pick:** say so, and slice 0 applies it (see `pyramid`).
+- **A pack exists for the pick:** say so, and slice 0 applies it (see `.agents/docs/pyramid/README.md`).
 - **Add-ons** (for the web pack, `stacks/tanstack-start-addons/`): offer one only when the app needs it, then apply it with `npx onrails add tanstack-start/<add-on>` and finish the steps in its `ADDON.md`. On Full, apply it without asking.
 - **A stub pack** (`stacks/<name>/PACK.md`, no app files yet): tell the person the starter isn't built, then build it in their project by following `PACK.md` step by step: the pinned versions, the folder structure, how each check-contract command maps, the checks and release. Re-check the versions first, because they age. A workflow `PACK.md` asks for becomes a package script the session runs. Slice 0 isn't done until every check-contract command passes.
 - **No pack:** slice 0 sets up the same things by hand, following the check contract and `architecture.md`.

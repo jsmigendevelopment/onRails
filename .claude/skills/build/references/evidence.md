@@ -1,15 +1,13 @@
 # Evidence
 
-Some of this workflow comes from experiments I ran on AI coding agents in November 2026, and from an independent audit of this kit. Most of those runs used small models (Haiku 5.5 and Sonnet 5.5 at low effort) in Claude Code, on one small test project, with 5 to 30 runs per setting. One result flipped between two models. The rest comes from published studies and the AI vendors' own guidance.
-
-Treat it as strong hints, not laws, and **re-test anything you rely on when your model changes.**
+Some of this workflow comes from my November 2026 experiments on AI coding agents and an independent audit of this kit: mostly small models (Haiku 5.5 and Sonnet 5.5 at low effort) in Claude Code, one small test project, 5 to 30 runs per setting. The rest comes from published studies and the AI vendors' own guidance. Treat it as strong hints, not laws, and **re-test anything you rely on when your model changes.**
 
 | Finding | Result | Source |
 |---|---|---|
 | Stating decisions up front | With two decisions left unsaid, a builder matched what was intended on 7 of 24 changes. With them stated, 24 of 24. | My test |
 | "You may ask" vs. "ask three" | With no questions, 7 of 24 changes matched the intent. Told it *may* ask, it asked in only 4 of 24 conversations. Told to **ask three**, 19 of 24 matched. Asking five was no better. | My test, matching published results |
 | Naming a skill in the request | Four installed skills that nobody mentioned loaded 0 of 40 times on a small model. One sentence naming the skill: 20 of 20. An earlier test of a different skill: 0 of 50, then 50 of 50. | Audit + my test |
-| A list of skills in `AGENTS.md` | Helped one skill in four on a small model, and changed nothing on a large one. Naming the skill in the request is what works. | Audit |
+| A list of skills in `AGENTS.md` | Helped one skill in four on a small model, and changed nothing on a large one. | Audit |
 | It depends on the model | The same request loaded the security skill 0 of 10 times on Haiku 5.5 and 10 of 10 on Opus 5.5. | Audit |
 | Reviewer effort | A low-effort reviewer flagged 16 of 17 planted one-token bugs the tests missed. The same model at high effort flagged 15, took 2.3× as long and raised more false alarms. | My test, small models |
 | What the reviewer sees | With a pull request description written to persuade, AI reviewers accepted 32 of 33 reintroduced known vulnerabilities. With neutral text, 4 of 33. | Published |

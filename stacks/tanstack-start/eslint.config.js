@@ -235,6 +235,13 @@ export default tseslint.config(
     rules: { 'local/worker-env-in-handler': 'error' },
   },
   {
+    // A server function's .validator() takes the typed pass-through, never a schema, so bad input
+    // comes back as the field-error envelope (the stack skill's Gotcha 4). The rule only looks at
+    // createServerFn() chains.
+    files: ['src/**/*.{ts,tsx}'],
+    rules: { 'local/server-fn-validator-pass-through': 'error' },
+  },
+  {
     files: ['src/modules/*/ui/views/**/*.{ts,tsx}'],
     rules: { 'local/view-reads': 'error' },
   },
@@ -242,6 +249,12 @@ export default tseslint.config(
     // At most 100 bound parameters per D1 statement (the stack skill's Gotcha 9).
     files: ['src/**/*.{ts,tsx}'],
     rules: { 'local/d1-bind-limit': 'error' },
+  },
+  {
+    // D1 has no interactive transactions: one statement or db.batch() (the stack skill's Gotcha 1).
+    // Only the D1 adapters: the memory fake and other databases are left alone.
+    files: ['src/modules/*/server/*.repository.drizzle.ts'],
+    rules: { 'local/d1-no-transaction': 'error' },
   },
   {
     // One QueryClient per request on the server (the stack skill's Gotcha 10), and the skeleton's
@@ -314,6 +327,8 @@ export default tseslint.config(
       'check-file/no-index': 'off',
       // Every route renders fully on the server unless it says why not (the stack skill's SSR rule).
       'local/ssr-needs-reason': 'error',
+      // The server renders the pending component in place of a route that isn't, so it has one.
+      'local/ssr-needs-pending-component': 'error',
       // Loaders start reads with query() and infiniteQuery() (the stack skill's Gotcha 11).
       'local/retired-query-loads': 'error',
       // A dynamic page parses its params with params.parse (the stack skill's Typed params rule).
