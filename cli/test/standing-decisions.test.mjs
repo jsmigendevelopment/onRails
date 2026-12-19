@@ -10,6 +10,7 @@ import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkPath, safePath, tmp } from "./helpers.mjs";
 import { ALLOWED, mdFiles, read, scan, unconditionalAsks } from "./approval-scan.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const AGENTS = ["AGENTS.md", "cli/kit/files/core/AGENTS.md", "plugin/cli/kit/files/core/AGENTS.md"];
 const RULE_DETAILS = ".agents/skills/ask/references/agent-rules.md";
@@ -28,10 +29,10 @@ const step0 = () => {
   return ask.slice(ask.indexOf("0. **Is it already answered?**"), ask.indexOf("1. **Pick the level**"));
 };
 /** coordinate's step 6.5, the human gate: one line. */
-const humanGate = () => read(".agents/skills/coordinate/SKILL.md").match(/^ {3}5\. \*\*Human gate:\*\*.*$/m)?.[0] ?? "";
+const humanGate = () => coordinateText().match(/^ {3}5\. \*\*Human gate:\*\*.*$/m)?.[0] ?? "";
 /** coordinate's Rules bullet on agent-file changes, with its sub-bullets. */
 const agentFileRule = () => {
-  const rules = read(".agents/skills/coordinate/SKILL.md").split("## Rules")[1];
+  const rules = coordinateText().split("## Rules")[1];
   const start = rules.indexOf("- **A pull request that changes the agents' rules");
   return rules.slice(start, rules.indexOf("\n- ", start + 1));
 };
@@ -41,7 +42,7 @@ const localAgentFiles = () => read(".agents/skills/coordinate/references/local-m
 const row = (words) => read("docs/decisions.md").split("\n").find((l) => l.includes("(#143)") && l.includes(words)) ?? "";
 
 test("AC-143-3: WHEN the coordinator hands the loop to a sub-agent THEN the brief quotes the automation level and the lifting decisions", () => {
-  const coordinate = read(".agents/skills/coordinate/SKILL.md");
+  const coordinate = coordinateText();
   assert.match(coordinate, /\*\*Handing on the loop itself\*\* \(you start a coordinator in another thread or a sub-agent\): its brief quotes the Level line from `docs\/stack\.md` and every decision row that lifts a gate, word for word/);
   const handoffs = read(".agents/skills/ask/references/handoffs.md");
   assert.match(handoffs, /^\s+Automation level: <the "Automation level" section's Level line from docs\/stack\.md/m);
@@ -102,7 +103,7 @@ test("#143 item 2: ask's step 0 searches decisions.md, decisions/ and stack.md b
 });
 
 test("#143 item 3: coordinate's agent-file rule reads the level first; on Full no person merges, below Full the person adds the label", () => {
-  const rules = read(".agents/skills/coordinate/SKILL.md").split("## Rules")[1];
+  const rules = coordinateText().split("## Rules")[1];
   assert.match(rules, /\*\*A pull request that changes the agents' rules or check code\*\*.*Read the automation level first/);
   assert.match(rules, /\*\*On Full:\*\* no person, and no `human-approved` label: never ask for it, or for any approval\. Run the weakening review/);
   assert.match(rules, /\*\*Below Full:\*\* it is `needs-human`, and only the person adds `human-approved`\. Never add it yourself/);
@@ -150,7 +151,7 @@ test("#159 must 2: below Full a row lifts only the ping; the label and the \"Wai
   for (const file of AGENTS) places[`${file}: standing decisions`] = standingDecisions(file);
   for (const [name, text] of Object.entries(places)) assert.doesNotMatch(text, /Below Full, a row lifts only the wait|covers this gate \(originator "person", rule 16\) lifts only the wait/, name);
   // No line in coordinate lets the coordinator (or "you") add the label itself.
-  const coordinate = read(".agents/skills/coordinate/SKILL.md").replaceAll("only the person adds `human-approved`", "");
+  const coordinate = coordinateText().replaceAll("only the person adds `human-approved`", "");
   assert.doesNotMatch(coordinate, /\badd the label\b|\b(?:you|coordinator)\b[^.\n]*\badds?\b[^.\n]*`human-approved`/i);
   assert.doesNotMatch(read(".agents/skills/issues/SKILL.md"), /`human-approved`[^;\n]*coordinator/);
   const pick = row("lifts only the ping");

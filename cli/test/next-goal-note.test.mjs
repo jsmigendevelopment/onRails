@@ -6,13 +6,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
-const SKILL = ".agents/skills/pyramid/SKILL.md";
-const GATE = ".agents/skills/pyramid/references/pass-gate.md";
+const SKILL = ".agents/docs/pyramid/README.md";
+const GATE = ".agents/docs/pyramid/references/pass-gate.md";
 const section = (text, heading) => (new RegExp(`^## ${heading}\\n[\\s\\S]*?(?=^## )`, "m").exec(text) ?? [""])[0];
 
 test("AC-2333-1: WHEN the pyramid skill is read THEN it has the next-goal step, triggered by the risky journey on main", () => {
   const skill = read(SKILL);
-  assert.match(skill, /^9\. \*\*Outline the next goal before the gate\.\*\* .*risky journey works on main/m);
+  assert.match(skill, /^10\. \*\*Outline the next goal before the gate\.\*\* .*risky journey works on main/m);
   const note = section(skill, "The next-goal note");
   assert.ok(note, "found the next-goal note section");
   assert.match(note, /`routing`'s CTO role/);

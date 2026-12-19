@@ -9,7 +9,41 @@ import { put, safeEnv, tmp } from "./helpers.mjs";
 
 const npmCli = process.env.ONRAILS_PACKED_CLI ?? join(REPO, "cli/bin/cli.mjs");
 const pluginCli = join(REPO, "plugin/cli/bin/cli.mjs");
-const topics = ["a11y", "figures", "seo", "web-performance", "web-security", "writing-for-people"];
+const topics = ["a11y", "figures", "pyramid", "seo", "web-performance", "web-security", "writing-for-people"];
+
+// A thin plan the checker accepts: two slices, two steps each, every must-have mapped (#2550).
+const THIN_PLAN = `# Tracer-bullet pyramid
+
+## Slices
+
+| Slice | Role | What a person can do after pass 1 | Journey check |
+|---|---|---|---|
+| Shared list | core | Add and tick off items | Add milk and tick it off: it stays ticked after a reload |
+| Sign-in | support | Sign in and out | Sign in, open /list, sign out: /list sends you to sign in |
+
+## Must-haves
+
+| ID | Must-have | Covered by |
+|---|---|---|
+| M1 | Flatmates share one list | pass 1 |
+
+## Outline: every pass
+
+| Pass | Milestone | Slices | What "better" means, per slice | Status |
+|---|---|---|---|---|
+| 1 Works | pass-1 | all | thin and working | building |
+
+## Current pass: steps
+
+| # | Step | Slice | Try it | Size | Lines | After |
+|---|---|---|---|---|---|---|
+| 1 | Sign in | Sign-in | Click Sign in, use the test user: your name shows in the header | 3 | about 200 lines | |
+| 2 | See the list | Shared list | Open /list: the seeded items show, newest first | 3 | about 200 lines | 1 |
+| 3 | Add an item | Shared list | Type "milk" and press Enter: it shows at the top | 3 | about 200 lines | 2 |
+| 4 | Sign out | Sign-in | Click Sign out: /list sends you to the sign-in page | 2 | about 100 lines | 1 |
+
+## Gate record
+`;
 
 const home = tmp("onrails-reference-home-");
 
@@ -76,6 +110,28 @@ test("AC-1793-4: update preserves edited legacy docs and entry points", { skip: 
   assert.equal(update.status, 0, update.stderr);
   for (const file of edited) assert.equal(readFileSync(join(dir, file), "utf8"), "Local edit\n");
   assert.ok(existsSync(join(dir, edited[1] + ".onrails-new")));
+});
+
+test("AC-2550-1: WHEN the installed planning step resolves the guide and validates a sample plan THEN the planning path works with no standalone pyramid skill in either listing", () => {
+  for (const cli of [npmCli, pluginCli]) {
+    const dir = tmp();
+    const init = run(dir, cli, ["init", "--no-start"]);
+    assert.equal(init.status, 0, init.stderr);
+    for (const root of [".agents", ".claude"]) {
+      assert.equal(existsSync(join(dir, root, "skills/pyramid/SKILL.md")), false, `${root} lists no pyramid skill`);
+      const idea = readFileSync(join(dir, root, "skills/idea/SKILL.md"), "utf8");
+      const guide = /Read the planning guide, `([^`]+)`/.exec(idea)?.[1];
+      assert.equal(guide, ".agents/docs/pyramid/README.md", `${root} idea names the guide`);
+      const checker = /`node (\S+\/check-plan\.mjs) docs\/pyramid\.md`/.exec(readFileSync(join(dir, guide), "utf8"))?.[1];
+      assert.ok(checker, "the guide names the plan checker");
+      put(dir, "docs/pyramid.md", THIN_PLAN);
+      const ok = run(dir, join(dir, checker), ["docs/pyramid.md"]);
+      assert.equal(ok.status, 0, ok.stderr);
+      assert.match(ok.stdout, /plan: 4 steps, 2 slices/);
+      put(dir, "coarse.md", THIN_PLAN.replace(/^\| 4 \| Sign out.*\n/m, "").replace(/^\| 1 \| Sign in.*\n/m, ""));
+      assert.equal(run(dir, join(dir, checker), ["coarse.md"]).status, 1, "a plan missing a slice's steps still fails");
+    }
+  }
 });
 
 function interfaces(dir, group, command, args) {

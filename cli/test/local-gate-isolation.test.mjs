@@ -10,8 +10,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { checkout, git, patched, rules } from "./pr-rules-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
-const coordinate = () => readFileSync(fileURLToPath(new URL("../../.agents/skills/coordinate/SKILL.md", import.meta.url)), "utf8");
+const coordinate = () => coordinateText();
 /** Step 6.1 of coordinate, the local checks, up to the code review. */
 const localChecks = () => coordinate().slice(coordinate().indexOf("1. **Local checks**"), coordinate().indexOf("2. **Code review.**"));
 /** One numbered sub-step of 6.1, up to the next one. */

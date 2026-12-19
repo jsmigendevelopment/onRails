@@ -1,19 +1,16 @@
 # Features
 
-Every row says who came up with it, so no one forgets later whose idea it was.
+Every row names its originator, so whose idea it was is never lost.
 
 | Feature | What it does, in plain words | Priority | Originator | Status |
 |---|---|---|---|---|
 |  |  | must / later / not now | person / AI / default | idea / planned / built |
 
-**Priority:**
-- **must** means it's in the MVP or the first release.
-- **later** means it's wanted, but after the MVP.
-- **not now** means it's parked on purpose.
+**Priority:** **must** = in the MVP or first release; **later** = wanted after the MVP; **not now** = parked on purpose.
 
 ## Floor checklist
 
-These are decisions people forget. Each one needs an answer or a recorded default.
+Decisions people forget. Each needs an answer or a recorded default.
 
 | Floor item | Decision | Chosen or default |
 |---|---|---|

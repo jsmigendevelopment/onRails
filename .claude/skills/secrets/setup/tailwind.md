@@ -6,8 +6,8 @@ Last checked: 2026-11-23. Rules every recipe shares: [`README.md`](README.md). N
 
 ## Ask first
 
-- Is Tailwind already set up? Look for `@import "tailwindcss"` in a CSS file and `tailwindcss()` in `vite.config.ts`. Then do nothing.
-- Is it a Vite app? The Vite plugin is the vendor's way for Vite and TanStack Start. Other builds: the PostCSS or CLI guide.
+- Is Tailwind already set up? `@import "tailwindcss"` in a CSS file and `tailwindcss()` in `vite.config.ts` mean yes: do nothing.
+- Is it a Vite app? No: use the vendor's PostCSS or CLI guide.
 
 ## The vendor's steps, reviewed
 
@@ -20,19 +20,18 @@ From Tailwind's "Using Vite" and "TanStack Start" guides: `[V]`
 
 ## Kit rules on top
 
-- Pinned dev dependencies:
+- Pin both dev dependencies to the same version:
 
   ```sh
   pnpm add -D -E tailwindcss@4.3.5 @tailwindcss/vite@4.3.5
   ```
 
-- Keep both packages on the same version.
-- No `tailwind.config.js`. Theme tokens live in CSS (`@theme`), and the app's tokens come from `docs/design.md`. A new token is the person's call.
+- No `tailwind.config.js`. Theme tokens live in CSS (`@theme`); the app's come from `docs/design.md`. A new token is the person's call.
 - shadcn/ui on top? Follow [`shadcn.md`](shadcn.md) after this.
 
 ## Verify
 
-- `pnpm build` passes and the built CSS has the utility classes the app uses.
+- `pnpm build` passes and the built CSS has the app's utility classes.
 - A page styled with a utility class renders styled in `pnpm dev`.
 
 ## Sources
@@ -43,4 +42,4 @@ From Tailwind's "Using Vite" and "TanStack Start" guides: `[V]`
 
 ## Follow-up notes for the pack
 
-- No drift. The pack matches the guide: the plugin before `tanstackStart()`, `@import 'tailwindcss'`, and `styles.css?url` in `__root.tsx`. The guide adds `vite-tsconfig-paths`; the pack uses Vite's own `resolve.tsconfigPaths`, which does the same job.
+- No drift: the pack follows steps 2 to 4. The guide adds `vite-tsconfig-paths`; the pack uses Vite's own `resolve.tsconfigPaths` instead.

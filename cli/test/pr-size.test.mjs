@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fakeGh, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { HEAD, SCRIPTS, checkout, committed, git, patched, rules } from "./pr-rules-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const read = (path) => readFileSync(fileURLToPath(new URL(`../../${path}`, import.meta.url)), "utf8");
 const KIT_ATTRIBUTES = read(".gitattributes");
@@ -111,7 +112,7 @@ test("#377: there is one size rule: the gate, the web pack's pr:rules and the ki
   assert.match(read("stacks/tanstack-start/scripts/pr/check.ts"), /spawnSync\(process\.execPath, \[SIZE_SCRIPT, pr, '--repo', repo\]/);
   assert.match(read("CONTRIBUTING.md"), /\nnode \.agents\/skills\/coordinate\/scripts\/pr-size\.mjs --base origin\/main\n/);
   assert.match(read(".agents/skills/name/scripts/setup-github.mjs"), /\["size-exception", "[0-9a-f]{6}"\]/);
-  assert.match(read(".agents/skills/coordinate/SKILL.md"), /\*\*The size rule\*\* is `pr-size\.mjs`'s, which `pr-rules\.mjs` shares \(#377\): 1,000 changed lines or more fails/);
+  assert.match(coordinateText(), /\*\*The size rule\*\* is `pr-size\.mjs`'s, which `pr-rules\.mjs` shares: 1,000 changed lines or more fails/);
 });
 
 test("#377: a rename is skipped only when both its names are, and a usage or API error is exit 2", unixOnly, () => {

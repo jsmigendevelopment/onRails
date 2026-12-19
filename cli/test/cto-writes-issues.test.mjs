@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
-const SKILLS = [".agents/skills/issues/SKILL.md", ".agents/skills/pyramid/SKILL.md"];
+const SKILLS = [".agents/skills/issues/SKILL.md", ".agents/docs/pyramid/README.md"];
 const IDEA = ".agents/skills/idea/SKILL.md";
 const description = (text) => (/^description: (.*)$/m.exec(text) ?? [])[1] ?? "";
 

@@ -19,15 +19,8 @@ Already set up (there's a `docs/state.md`)? Use `/back` instead.
 
 Never remove an existing CI workflow in this step: tell the person what you found. onRails checks run locally alongside them, and removing them is the owner's optional choice, separate from adoption.
 
-0. **Ask the automation level first** (see `automation`). Show this table, and say in one line how it differs from the risk dial: *the automation level is how much agents do without you; the risk dial is how careful each merge is.* The profile's `[defaults] automation` is the suggested pick. For a repo other people already ship from, recommend Hands-on or Recommended, never Full. Write it into `docs/stack.md` in step 7.
+0. **Ask the automation level first** (see `automation`). Open `references/automation-choice.md` now: the levels table to show, the risk dial line and the suggested pick. For a repo other people already ship from, recommend Hands-on or Recommended, never Full. Write it into `docs/stack.md` in step 7.
    - **Full chosen? Put it on main first** (#1008). The merge guard reads the level only from main, so a pull request can't set the level it is checked on. Before any other pull request, open one tiny pull request that holds only two things: the "Automation level" section of `docs/stack.md` (from the `idea` skill's `templates/stack.md`, every switch as `automation`'s table sets it for Full) and a row in `docs/decisions.md` with the person's exact words in quotes and originator `person`: its Decision text reads `Full automation: "<their exact words>"`. The merge guard counts a project as Full only from a row by the person that names Full automation (#1607). Main is still below Full, so that one pull request takes the person's `human-approved` label: quote their answer in it. Once it merges, every later pull request runs on Full, and step 7 keeps the section as it is.
-
-| Level | Agents do | You do |
-|---|---|---|
-| **Recommended** (default) | Run the loop. Build, review and merge small and normal changes. Deploy to test. | Approve risky changes and schema changes. Answer batched questions. Try the app. |
-| **Full automation** | Everything, risky changes too, plus overnight. Never the always-stop list. | Answer blockers only. |
-| **Hands-on** | Plan, write issues, build one issue when you ask. | Open and merge every pull request. |
-| **Custom** | You set each switch. | |
 
 **Then ask once, if `node .agents/skills/ask/scripts/voice.mjs` prints `input: unset`:** *"Do you mostly type, or use voice to text?"* (typing, voice or both). Save the answer with `node .agents/skills/ask/scripts/voice.mjs input <typing|voice|both>`: it goes in your personal profile, never the project. Voice or both? Open `ask`'s `references/voice.md` and read the rest of this session by sound. On Full, don't ask: take `both`, save it, and record it as "AI pick, not reviewed" in the FYI.
 
@@ -83,6 +76,7 @@ Load a file only when its row fits.
 
 | File | Load when |
 |---|---|
+| `references/automation-choice.md` | Step 0: you present the automation levels for the project. |
 | `references/conventions.md` | Step 4: the repo runs and you compare its conventions with the kit's. |
 | `references/kit-copies.md` | Step 8: the kit left copies next to the person's files. |
 | `references/keys-and-accounts.md` | Step 9: before any building, you check the keys and accounts. |

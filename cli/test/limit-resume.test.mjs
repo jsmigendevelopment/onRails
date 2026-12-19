@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const COPIES = [".agents/skills", ".claude/skills", "plugin/cli/kit/files/core/.agents/skills"];
@@ -12,7 +13,7 @@ const sentences = (s) => s.split(/(?<=[.:?!])\s+(?=[A-Z`*])/);
 
 /** The restart rule, from coordinate's Rules section. */
 function restartRule(base) {
-  const text = read(`${base}/coordinate/SKILL.md`);
+  const text = coordinateText(`${base}/coordinate`);
   const section = text.slice(text.indexOf("\n## Rules"), text.indexOf("\n## References"));
   return section.split("\n").find((l) => l.startsWith("- **After a restart**"));
 }

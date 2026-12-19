@@ -1,10 +1,10 @@
 # Measurements: benchmarks you can rerun
 
-Load this when a dossier rests on numbers you produce yourself: speed, size, cost per request, memory. A number nobody can rerun is an anecdote.
+Load this when a dossier rests on numbers you measure yourself: speed, size, cost per request, memory. A number nobody can rerun is an anecdote.
 
 ## The store
 
-Run `research-path.mjs` before writing the manifest, runs or summaries. Use paths inside its returned folder. Set `"stores": ["measurements"]` in `provenance.json` (with `"desk"` too when the dossier also reads sources). In `private` mode use the library schema and write `runs/` under the resolved data path and `summaries/` under the store. In repo mode use this layout:
+Run `research-path.mjs` before writing the manifest, runs or summaries, and use paths inside its returned folder. Set `"stores": ["measurements"]` in `provenance.json` (add `"desk"` when the dossier also reads sources). `private` mode: the library schema, `runs/` under the resolved data path, `summaries/` under the store. `repo` mode:
 
 ```
 docs/research/<topic>/
@@ -18,7 +18,7 @@ docs/research/<topic>/
 
 ## The rules
 
-1. **Write the manifest before the data.** Commit it before the first run. It fixes what you'll measure, so you can't pick the metric after you've seen the numbers. Fields:
+1. **Write and commit the manifest before the first run**, so you can't pick the metric after seeing the numbers. The checker requires `run`, `created`, `question`, `machine`, `command`, `cases` and `metrics`:
 
    ```json
    {
@@ -35,19 +35,18 @@ docs/research/<topic>/
    }
    ```
 
-   The checker requires `run`, `created`, `question`, `machine`, `command`, `cases` and `metrics`.
-2. **Results are a tidy long CSV** with exactly these columns:
+2. **Results are a tidy long CSV**, one row per measured value, with exactly these columns:
 
    ```
    run,machine,case,metric,unit,iteration,phase,value,status
    ```
 
-   One row per measured value. `phase` is `warmup` or `measure`. `status` is `ok` or `failed`. A failed row keeps an empty or partial `value`.
-3. **Keep every row.** Warm-up rows and failed rows stay in the file. Summaries leave them out, and say how many there were.
-4. **Run folders are append-only.** Never edit or delete a file in `runs/`. A bad run stays, and a new run folder replaces it. In `repo` mode run `node .agents/skills/research/scripts/check-research.mjs <dir> --base origin/main` to check this against the merge base. In `private` mode run the library's checks.
-5. **Summarise per machine.** `summaries/<machine>.md` covers one machine. Never average across machines. Compare them side by side.
+   `phase` is `warmup` or `measure`. `status` is `ok` or `failed`; a failed row keeps an empty or partial `value`.
+3. **Keep every row**, warm-up and failed rows included. Summaries leave them out and say how many there were.
+4. **Run folders are append-only.** Never edit or delete a file in `runs/`: a bad run stays, and a new run folder replaces it. Check it: in `repo` mode `node .agents/skills/research/scripts/check-research.mjs <dir> --base origin/main` (against the merge base), in `private` mode the library's checks.
+5. **Summarise per machine** in `summaries/<machine>.md`. Never average across machines; compare them side by side.
 6. **Label every number in the prose** `[measured]` (with the run ID) or `[estimated]` (with how). The review checks this; the checker can't.
 
 ## Done when
 
-The manifest's commit comes before its results. The checker passes. Every number in the dossier is labelled.
+The manifest's commit comes before its results, the checker passes, and every number in the dossier is labelled.

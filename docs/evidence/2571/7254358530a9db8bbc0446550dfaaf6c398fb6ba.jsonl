@@ -1,0 +1,1 @@
+{"v":1,"issue":2571,"command":"node --test cli/test/lean-inventory.test.mjs cli/test/lean-classification-coverage.test.mjs","exit_code":0,"seconds":0.351,"sha":"7254358530a9db8bbc0446550dfaaf6c398fb6ba","artifacts":{},"at":"2026-12-18T22:59:25.138Z","tool":"evidence.mjs 1"}
