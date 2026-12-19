@@ -16,7 +16,9 @@ const RUNGS = ["Stop your own leftovers.", "Run less at once.", "Make each step 
 
 test("AC-171-1: ask's \"Try before you block\" lists the resource ladder and never asks the person to free memory, disk or CPU", () => {
   const tryFirst = section(kit(".agents/skills/ask/SKILL.md"), "## Try before you block", "## A running job");
-  const ladder = tryFirst.slice(tryFirst.indexOf("**Short on memory, disk or CPU**"));
+  // #2678: the six rungs live in references/resources.md, which the entry's trigger loads; the limits stay inline.
+  assert.match(tryFirst, /Load `references\/resources\.md` now and climb its six-rung ladder yourself/);
+  const ladder = tryFirst.slice(tryFirst.indexOf("**Short on memory, disk or CPU**")) + "\n" + kit(".agents/skills/ask/references/resources.md");
   assert.match(ladder, /^\*\*Short on memory, disk or CPU\*\* is never the person's to fix and never a reason to stop\. Never ask the person to free memory, disk or CPU\./);
   const at = RUNGS.map((rung, i) => ladder.indexOf(`${i + 1}. **${rung}`));
   assert.ok(at.every((n, i) => n > 0 && (i === 0 || n > at[i - 1])), `the six rungs, in order: ${at}`);
