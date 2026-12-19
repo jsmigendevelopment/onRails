@@ -1,10 +1,10 @@
 # <Topic>: research dossier
 
 <!-- From the research skill. Use the selected store path (references/desk-research.md).
-     Mark each claim with its ID from claims.csv, or its label: measured, read-in-source,
+     Mark each claim with its claims.csv ID or a label: measured, read-in-source,
      vendor-claim, anecdote, summary-only. Opinion says "I think". -->
 
-**Date:** YYYY-MM-DD. The status and the re-check date live in the index, `README.md`.
+**Date:** YYYY-MM-DD. The status and re-check date live in the index, `README.md`.
 
 ## The question
 
@@ -18,13 +18,13 @@
 
 ## Summary
 
-<Three lines: the pick, the confidence (high, medium or low) and the main reason.>
+<Three lines: the pick, its confidence and the main reason.>
 
 Report only what's new against the brief's KNOWN list. Leave out what it already holds.
 
 ## Options compared
 
-At least three. "Build it ourselves" and "do nothing" count when they're real.
+At least three. "Build it ourselves" and "do nothing" count when real.
 
 | Option | Strengths | Weaknesses | Cost | Fit |
 |---|---|---|---|---|
@@ -34,7 +34,7 @@ At least three. "Build it ourselves" and "do nothing" count when they're real.
 
 ## Evidence
 
-Per option: what was read in full, what was skimmed, what was run, and what's only opinion. Every claim has a source and a date, and says whether it was verified or inferred.
+Per option: what was read in full, skimmed, run, or only opinion. Each claim has a source, a date, and verified or inferred.
 
 ### A
 
@@ -42,7 +42,7 @@ Per option: what was read in full, what was skimmed, what was run, and what's on
 
 ### C
 
-**Gaps:** <cells marked `gap` in coverage.md, and searches that found nothing: "not found in N searches">.
+**Gaps:** <`gap` cells in coverage.md; searches that found nothing: "not found in N searches">.
 
 ## Recommendation
 
@@ -52,8 +52,8 @@ Per option: what was read in full, what was skimmed, what was run, and what's on
 
 ## Fact-check
 
-<Filled in by a fresh session, not the author. Its findings and their dispositions are in fact-check.csv. Summarise here: what changed, what was confirmed, what couldn't be checked and why, and whether the recommendation changed.>
+<A fresh session fills this in, not the author. Each finding and its disposition is in fact-check.csv. Summarise: what changed, what was confirmed, what couldn't be checked and why, and the effect on the recommendation and its confidence.>
 
 ## Provenance
 
-The model, effort, harness and dates for every role are in `<topic>/provenance.json`, never copied here. Each role's brief is in `<topic>/briefs/`, verbatim.
+Each role's model, effort, harness and dates are in `<topic>/provenance.json`, never copied here; its brief is in `<topic>/briefs/`, verbatim.
