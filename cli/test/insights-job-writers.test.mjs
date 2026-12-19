@@ -11,7 +11,9 @@ import { parseLine, validate } from "../src/insights-record.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const WRITER = ".agents/skills/coordinate/scripts/insights.mjs";
-const skill = (name) => readFileSync(join(REPO, ".agents/skills", name, "SKILL.md"), "utf8");
+const skill = (name) => readFileSync(join(REPO, ".agents/skills", name, "SKILL.md"), "utf8")
+  // #2586: qa's before-merge walkthrough, with its job line, is a reference SKILL.md loads.
+  + (name === "qa" ? readFileSync(join(REPO, ".agents/skills/qa/references/pre-merge.md"), "utf8") : "");
 const FAKE = {
   n: "12", pr: "40", sha: "b".repeat(40), model: "opus", effort: "low", tool: "claude-code",
   round: "1", must: "0", nice: "2", categories: "tests,bugs",
@@ -80,7 +82,10 @@ test("AC-330-3: WHEN qa/SKILL.md and pr-security/SKILL.md are read THEN each ver
 });
 
 test("AC-330-4: WHEN the commands the skills print are run in a temp repo THEN each exits 0 and its record validates", () => {
-  const all = ["build", "pr-review", "qa", "pr-security"].flatMap((s) => commands(skill(s)).map((c) => [s, c]));
+  // #2679: build's pull request line sits in the procedure step 12 loads.
+  const prReference = readFileSync(join(REPO, ".agents/skills/build/references/pull-request.md"), "utf8");
+  const all = [...["build", "pr-review", "qa", "pr-security"].flatMap((s) => commands(skill(s)).map((c) => [s, c])),
+    ...commands(prReference).map((c) => ["build", c])];
   // build's start, pull request line (#129) and finish, pr-review's job, review and own check run (#417), qa's job and
   // pr-security's job.
   assert.equal(all.length, 8);

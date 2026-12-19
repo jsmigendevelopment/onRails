@@ -8,10 +8,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { fakeGh, nodeOnly, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { HEAD, patched, rules } from "./pr-rules-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const script = (name) => fileURLToPath(new URL(`../../.agents/skills/coordinate/scripts/${name}`, import.meta.url));
-const coordinate = () => read(".agents/skills/coordinate/SKILL.md");
+const coordinate = () => coordinateText();
 /** Step 6.1 of coordinate, the local checks, up to the code review. */
 const localChecks = () => coordinate().slice(coordinate().indexOf("1. **Local checks**"), coordinate().indexOf("2. **Code review.**"));
 /** One numbered sub-step of 6.1, up to the next one. */
@@ -89,15 +90,18 @@ test("#225: pr-rules.mjs exit 1 is a fail, a list cut short included, and exit 2
 });
 
 test("AC-225-2: WHEN the project has deploy:preview THEN build's finish steps run it after the pull request opens and after each push", () => {
+  // #2679: step 12 loads its pull request procedure from references/pull-request.md, which runs the preview.
   const build = read(".agents/skills/build/SKILL.md");
   const step12 = build.slice(build.indexOf("12. **Open the pull request"), build.indexOf("13. **Handing work on?**"));
-  const bullet = step12.split("\n").find((l) => l.includes("pnpm deploy:preview <n>")) ?? "";
-  assert.ok(bullet, "step 12 runs the preview");
+  assert.match(step12.split("\n")[0], /\(references\/pull-request\.md\)/, "step 12 loads the procedure");
+  const procedure = read(".agents/skills/build/references/pull-request.md");
+  const bullet = procedure.split("\n").find((l) => l.includes("pnpm deploy:preview <n>")) ?? "";
+  assert.ok(bullet, "the procedure runs the preview");
   assert.match(bullet, /where the project's `package\.json` has `deploy:preview`/);
   assert.match(bullet, /once the pull request is open, and again after each push/);
   assert.match(bullet, /Link it in your report and on the pull request/);
-  assert.ok(step12.indexOf("Open the pull request") < step12.indexOf(bullet), "after the pull request opens");
-  assert.ok(build.indexOf(bullet) < build.indexOf("14. **Finish:**"), "before the finish step exits");
+  assert.ok(procedure.indexOf("Open the pull request") < procedure.indexOf(bullet), "after the pull request opens");
+  assert.match(procedure, /go back to build step 13\.$/m, "before the finish step exits");
 });
 
 /** mark-check.mjs on HEAD of acme/app: `status` is the POST's answer, `rules` main's active rules (or a gh error),

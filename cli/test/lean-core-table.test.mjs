@@ -39,3 +39,30 @@ test("every current skill, AGENTS.md section and standing rule has exactly one v
   assert.deepEqual(result.repeated, []);
   assert.deepEqual(result.invalid, []);
 });
+
+// #2688: the two cut rules leave startup and live at their use sites, in the master copy and every synced mirror.
+const KIT = "plugin/cli/kit/files/core/";
+const USE_SITES = [
+  ["skills/dependencies/SKILL.md", "an open-source library first, then a free-tier service, then build it yourself"],
+  ["skills/routing/SKILL.md", "Split every agent job into small, single-purpose tasks before it runs"],
+  ["skills/coordinate/SKILL.md", "Split every agent job into small, single-purpose tasks before it runs"],
+];
+
+test("AC-2688-1: the reuse order and one-brief rule moved out of AGENTS.md to their use sites", () => {
+  for (const file of ["AGENTS.md", `${KIT}AGENTS.md`]) {
+    const agents = read(file);
+    assert.doesNotMatch(agents, /Reuse before you build/, file);
+    assert.doesNotMatch(agents, /One brief, one job/, file);
+    assert.match(agents, /^2\. \*\*Library first:\*\*/m, `${file} keeps the separate Library first rule`);
+    for (const n of [11, 12, 13, 14, 15, 16, 17, 19]) assert.match(agents, new RegExp(`^${n}\\. \\*\\*`, "m"), `${file} keeps rule ${n}`);
+  }
+  for (const root of ["", KIT]) {
+    for (const dir of [".agents/", ".claude/"]) {
+      for (const [path, text] of USE_SITES) assert.ok(read(`${root}${dir}${path}`).includes(text), `${root}${dir}${path}`);
+    }
+  }
+  const rows = tableRows().filter((r) => r.kind === "rule" && ["Reuse before you build", "One brief, one job"].includes(r.name));
+  assert.equal(rows.length, 2);
+  for (const row of rows) assert.equal(row.decision, "cut");
+  assert.doesNotMatch(read("docs/lean-core.md"), /needs an issue/);
+});

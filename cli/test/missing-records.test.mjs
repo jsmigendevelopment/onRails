@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { put, safeEnv, tmp, copyGitHubTrust, unixOnly } from "./helpers.mjs";
 import { JOB, REPO, REVIEW, SCRIPTS, SHA, git, json, pathOf } from "./insights-land-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const SCRIPT = "missing-records.mjs";
 const CHECKS = ["own-branch.mjs", "pr-size.mjs", "evidence.mjs", "pr-rules.mjs", "agent-files.mjs", "insights.mjs"];
@@ -231,17 +232,22 @@ function step(text, indent, n) {
 const skill = (name) => readFileSync(join(REPO, `.agents/skills/${name}/SKILL.md`), "utf8");
 
 const CHANGE_2 = "Before 6.1.1 and the gate, from your checkout of main, run `node .agents/skills/coordinate/scripts/missing-records.mjs <n> --repo <owner>/<repo> --sha <sha>`, and fix everything it lists in one round: the checks below still run as written, and its exit 0 is a list, never a check's pass.";
-const CHANGE_3 = "   - **Before you post the ready line,** run `node .agents/skills/coordinate/scripts/missing-records.mjs <n> --repo <owner>/<repo> --sha <your pushed head>` and post its list with the line: a list, never a check's pass.";
+// #2679: build step 12 loads its pull request procedure from references/pull-request.md, where change 3 is step 4.
+const PR_REFERENCE = ".agents/skills/build/references/pull-request.md";
+const CHANGE_3 = "4. **Before you post the ready line,** run `node .agents/skills/coordinate/scripts/missing-records.mjs <n> --repo <owner>/<repo> --sha <your pushed head>` and post its list with the line: a list, never a check's pass.";
 
 test("AC-1740-6: WHEN coordinate step 6.1 and build step 12 are read THEN they hold changes 2 and 3, including that the list is never a check's pass", () => {
-  const local = step(step(skill("coordinate"), 0, 6), 3, 1);
+  const local = step(step(coordinateText(), 0, 6), 3, 1);
   const head = local.split("\n")[0];
   assert.ok(head.startsWith("   1. **Local checks** on the exact head commit"), head);
   assert.ok(head.endsWith(` ${CHANGE_2}`), "6.1's own line ends with change 2, before 6.1.1");
   const twelve = step(skill("build"), 0, 12);
-  assert.deepEqual(twelve.split("\n").filter((l) => l.includes("missing-records.mjs")), [CHANGE_3]);
-  for (const name of ["coordinate", "build"]) {
-    const lines = skill(name).split("\n").filter((l) => l.includes("missing-records.mjs"));
+  assert.ok(twelve.split("\n")[0].includes("(references/pull-request.md)"), "build step 12 loads the procedure");
+  const procedure = readFileSync(join(REPO, PR_REFERENCE), "utf8");
+  assert.deepEqual(procedure.split("\n").filter((l) => l.includes("missing-records.mjs")), [CHANGE_3]);
+  assert.doesNotMatch(skill("build"), /missing-records\.mjs/, "no second copy in the build entry");
+  for (const [name, text] of [["coordinate", coordinateText()], ["build", procedure]]) {
+    const lines = text.split("\n").filter((l) => l.includes("missing-records.mjs"));
     assert.equal(lines.length, 1, `${name} names the command once`);
     assert.match(lines[0], /never a check's pass/, "#1740 threat 1: a pass from the list is never a check's pass");
   }

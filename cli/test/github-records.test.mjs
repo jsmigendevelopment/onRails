@@ -8,6 +8,7 @@ import { fakeGh, put, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { JOB, ME, ME_ID, OLD, records, run, setup } from "./insights-land-fakes.mjs";
 import { toLine } from "../src/insights-record.mjs";
 import { guardCheckout, onMain } from "./full-row-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const script = (path) => fileURLToPath(new URL(`../../.agents/skills/${path}`, import.meta.url));
 const SHA = "c".repeat(40);
@@ -174,7 +175,7 @@ for (const checker of ["check-gate-acs", "check-issue-size"]) {
 }
 
 test("#968: the sweep and consistency check verify already-fetched JSON offline", () => {
-  const coordinate = readFileSync(script("coordinate/SKILL.md"), "utf8");
+  const coordinate = coordinateText();
   const consistency = readFileSync(script("issues/references/consistency.md"), "utf8");
   for (const file of [coordinate, consistency]) {
     assert.match(file, /trust\.mjs - --owner <owner> --json/);
@@ -195,8 +196,8 @@ test("#968: offline trust accepts owner author and editor casing from GitHub", (
 });
 
 test("#968 round 2: QA verifies the saved issue and PR comments offline", () => {
-  const qa = readFileSync(script("qa/SKILL.md"), "utf8");
-  const coordinate = readFileSync(script("coordinate/SKILL.md"), "utf8");
+  const qa = readFileSync(script("qa/SKILL.md"), "utf8") + readFileSync(script("qa/references/pre-merge.md"), "utf8");
+  const coordinate = coordinateText();
   assert.match(qa, /saved issue JSON[^\n]*trust\.mjs - --owner <owner> --json/);
   assert.match(qa, /saved pull request comments[^\n]*trust\.mjs - --owner <owner> --json/);
   assert.doesNotMatch(qa, /trust\.mjs --(?:issue|pr)|\bgh (?:api|pr view|issue view)\b/);

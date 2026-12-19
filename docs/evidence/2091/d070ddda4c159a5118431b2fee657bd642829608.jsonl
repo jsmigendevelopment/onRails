@@ -1,0 +1,2 @@
+{"v":1,"issue":2091,"command":"node --require ./cli/test/safe-path-preload.mjs --test --test-name-pattern 'AC-209[15]-' cli/test/trust.test.mjs","exit_code":0,"seconds":0.669,"sha":"d070ddda4c159a5118431b2fee657bd642829608","artifacts":{},"at":"2026-12-15T01:14:09.145Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":2091,"command":"node --require ./cli/test/safe-path-preload.mjs --test cli/test/trust-offline.test.mjs","exit_code":0,"seconds":3.058,"sha":"d070ddda4c159a5118431b2fee657bd642829608","artifacts":{},"at":"2026-12-15T01:14:13.770Z","tool":"evidence.mjs 1"}

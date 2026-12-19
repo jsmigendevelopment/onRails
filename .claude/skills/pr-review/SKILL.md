@@ -1,6 +1,6 @@
 ---
 name: pr-review
-description: Use to review a pull request or branch as an independent reviewer ("review this PR", "is this ready to merge", or a brief that says use pr-review).
+description: Use to review a pull request or branch as an independent reviewer ("review this PR", "is it ready to merge").
 ---
 
 # PR review: fresh eyes on the diff
@@ -23,8 +23,7 @@ You did not write this code. Judge only the **issue, the diff and the check resu
    - **Briefed to run them yourself?** Follow `coordinate` step 6.1 from its first check, 6.1.1: the local gate only runs the loop's own branches. Time each command, as 6.1.3 says. Run `mark-check.mjs` without `--record`: you commit nothing, so a record file in your checkout never reaches main. Instead, end the comment that carries the `Checks:` line with the output of this command, pasted as printed (never type the JSON by hand). Harvest accepts either a separate `Checks:` comment (its first line `Checks: pass|fail @ <sha>`) or the one verdict comment (below, with that line at the start of its own line). It then finds the head's `check` record, and the merge step doesn't run the checks again (#417):
      `node .agents/skills/coordinate/scripts/insights.mjs line check pr=<pr> sha=<sha> 'commands=<commands>' state=<success|failure> 'failed_step=<failed>' flaky_rerun=<rerun> fence=<fence-name>`
      `<commands>` is a JSON list with one `{"name": "<command>", "result": "<pass|fail|skipped>", "seconds": <seconds>}` per command, named as in the comment, each name at most 200 characters. `state` is `success` on `Checks: pass`, else `failure`. `<failed>` is the first red command, or `null` on a pass. Inside the single quotes, write each `'` as `'\''`, or the shell cuts the value short. `<rerun>` is `true` when a command failed and then passed when run again, else `false`. `<fence-name>` is only the word after `Fence:` in `fence.mjs`'s line (`bubblewrap`, `sandbox-exec` or `none`), never the rest of the line, which holds apostrophes. Ran the commands without `fence.mjs`? Leave `fence=` out.
-   - **Tests fail on main?** Never say so in prose, and never copy test files into a tree by hand. Run `node .agents/skills/pr-review/scripts/red-on-main.mjs --head <full head sha>` from a checkout that has fetched `origin/main`, and paste its table into the verdict. It runs the head's new `AC-` tests in one detached worktree of main under your `TMPDIR`, removes it when it ends, and stops (exit 2) when less than 3 GB is free. `red (assertion)` is the proof. `green on base` is a guard for kept behaviour: say which. `cannot-run` names the file that is missing on main, so the test is not written yet, not wrong: say that, and don't call it a failing test. It bundles main first and runs main's own version of a changed test file that adds no AC test; `not run (vitest: ...)` is a stack pack's test it can't run: it is not proof of red, and exit 0 is not a pass for it, so run it with the pack's runner. Read the notes under the table for which version of each file ran. Go tests are only discovered, never run: a second "Go AC discovery" table gives each added or changed `_test.go` file one `cannot-run` row per reason, and each AC ID one reason: a shape no Go run could prove (`t.Run` used as a value, a name that isn't one unique literal, a loop, closure, helper, label or `goto`, a `TestMain` or `testing.Main` in the folder, a file Go may leave out, one `Test` name in two files) or, with none, "Go AC tests aren't run yet (#1678)". A file that has an `AC-<n>-<n>` or `AC_<n>_<n>` somewhere and a `t.Run` name or test function name that can't be read as written gets "AC name not a plain literal" (a file with neither pattern gets no such row); one that can't be listed, read or parsed gets a row that says which. A Go row makes exit 0 into 1, like any `cannot-run` row, and is never proof of red or green.
-   - **Record every AC at the head** (#2419): `pass`, `fail` or `unknown`, in the draft's `acs` block (see "Verdict"). A missing tool, a quota stop or a read you were denied is `unknown`, never a pass, and it holds the pull request: request changes with a must fix at that AC. An `auto` AC passes only when you confirmed all three: its test ran on this head (`ran`); it rejects a wrong result, failing on a deliberate bug while a positive control shows it can pass (`rejects_wrong`, `positive_control`; `red-on-main.mjs` above shows one way); and its expected value comes from the issue or a worked example, not from the code under test (`independent_expected`). A test that can't fail, like one that only checks a file exists when the AC promises filtered rows, is a `fail` with an `ac-without-test` must fix whose `expected` names the missing assertion.
+   - **Checking `auto` acceptance evidence, or tests fail on main?** Do this before any verdict: read `references/acceptance-evidence.md` and follow it. It records every AC at the head as `pass`, `fail` or `unknown` (`unknown` is never a pass and holds the pull request), sets the proof an `auto` AC needs to pass, and runs `red-on-main.mjs`. Never say a test fails on main without it.
 2. **No test was weakened,** skipped or deleted, including tests from earlier slices.
    - **A change that deletes or relaxes a test** names the guard it loses and the trusted issue text that allows it. Copy that into your draft as one line per test file, `Authorized by: <file> · guard: <what it no longer checks> · issue: "<the issue's own words>"`, after checking the words are in the trusted issue. No such text? That's a `weakened-test` must fix.
    - **The project has a `check:related` command?** Run it on the head: it runs the tests related to the change. Name it in the verdict.
@@ -58,25 +57,9 @@ You did not write this code. Judge only the **issue, the diff and the check resu
    - [ ] **No GitHub Actions:** no workflow added, enabled or depended on, and nothing under `.github/workflows/` changed.
    - [ ] **Docs:** any doc the change makes wrong was updated in this diff.
    - [ ] **Size of the change:** under 1,000 changed lines, not counting lockfiles, generated files and test fixtures; check with `node .agents/skills/coordinate/scripts/pr-size.mjs --base origin/main`. Over that, it has the `size-exception` label and a `Size exception: <reason>` line, or it gets split.
-6. **App conventions** (the guide for the stack in `docs/stack.md`'s Backend row: `guide/app-conventions.md` in the kit, or `guide/app-conventions-go.md` for a Go backend; rule numbers match). One line each:
+6. **App conventions**, one line each:
    - [ ] **Issue link:** the branch is `feat/<n>-...` or `fix/<n>-...`, and the body says `Closes #<n>`, unless it's labelled `no-issue`. Reading the body for this one line is fine.
-   - [ ] **Rule of three:** no third copy of a UI piece that should now be shared, and no shared component extracted before then.
-   - [ ] **State:** local state by default, shareable or refresh-safe state in typed search params, Zustand only for complex shared client state, no server data in a store, forms in TanStack Form, tables in TanStack Table, no props through more than two levels.
-   - [ ] **No barrels:** no new file that only re-exports others, outside a published library. Rule 4 in `guide/app-conventions.md`; it holds for a Go project's web app too.
-   - [ ] **Errors:** the one typed error with a listed code, a specific message for each expected error, a reference ID for the rest, nothing swallowed or re-thrown as generic. Rule 5 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **Loading:** data prefetched in the route loader, no query waterfall, empty, loading and error states for every dynamic area.
-   - [ ] **Error, empty and skeleton:** the error state has an icon, a title, the code's message, a next action and the reference ID; the empty state has an icon or illustration, a sentence and the primary action; the skeleton matches the real layout with no shift; all on the design tokens. A bare "Error", a raw `error.message` or a plain grey box is a must fix.
-   - [ ] **UI layers:** the route prefetches, the view doesn't fetch, each section wraps `Suspense` around an error boundary, components are presentational.
-   - [ ] **API versions:** public routes under `/api/v1`; a breaking change adds a new version instead of changing the old one, with `Deprecation` and `Sunset` headers on the old. Rule 8 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **OpenAPI:** every new or changed public route or webhook is in the generated document, from the same schemas that check the requests. No internal call that only the app's own web code makes is in it. Rule 15 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **Money:** the `Money` type in integer minor units with its currency, no float math, the stated rounding, remainders allocated, formatting only at the edge, tests for rounding and splitting. Rule 10 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **Time:** instants in UTC, dates and zoned times kept apart, the injected `now`, no ambiguous parsing, formatting only at the edge, daylight saving tests where it matters. Rule 11 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **Database:** snake_case plural tables, a server-made time-sortable `id`, `created_at` and `updated_at`, `<table_singular>_id` foreign keys with an index, check-constrained enums, `is_`/`has_` booleans, soft delete only where decided, a forward-only migration that's safe to roll out, important actions audit-logged. Rule 12 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **Logging:** only through the logger, one JSON line with the standard fields, the right level, nothing secret or personal, nothing in a loop, an error logged once at the boundary. Rule 13 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **Events:** every new event is in the registry with typed props, an owner and a date; sent only through `track()`; no personal data; important facts on the server. Rule 14 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **Env:** a new variable is in `.env.example` (with its metadata line), the env schema and the docs, all in this diff. Nothing reads env outside the one typed config. Rule 16 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
-   - [ ] **Translations:** strings in the module's one text file, or its message keys if translation is on. No strings built by concatenation. Rule 17 in `guide/app-conventions.md`.
-   - [ ] **Access:** owner filters in the repository, or `check(user, action, object)` through the port. No role checks scattered in code. Someone else's object returns "not found". Rule 18 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
+   - **Diff includes app code** (source, UI, routes, API, schema, migrations, or env or config the app reads)? Read `references/app-conventions-checklist.md` and check each line there against the guide for the stack in `docs/stack.md`'s Backend row (TypeScript or Go). A diff of docs, instruction files or issue templates only skips it.
 7. **Bugs:** edge cases, errors, empty states, off-by-one errors, races.
 8. **Instruction files:** if the diff touches `AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`, `.codex/` or `.github/`, or a check file the guard protects (lint, type, test or budget config, a check script: the list is in `../automation/references/full.md`), say so. Below Full, that needs the person. On Full, the code review and the local guard decide it, with the weakening review standing in for the person (`automation`'s `references/full.md`).
 
@@ -99,53 +82,7 @@ File every other finding as a new issue at the parent issue's priority. Link eac
 
 Mark every other finding **nice to have**, and file a follow-up at the parent issue's priority or link an existing issue for each one. Approve when there are only follow-ups.
 
-**Normal-lane findings block.** Reviews are plain Markdown with no raw HTML: no HTML comments and no tags such as `<details>`. The one exception is each generated `<!-- onrails-insights ... -->` line, pasted as printed on its own line. Start every code fence at column 0, outside lists and quotes. Add exactly one top-level fenced block with the info string `findings`, holding a JSON array. Use `[]` for an approval with no findings.
-- `number`: a positive integer, strictly increasing.
-- `kind`: `must fix`, `nice to have` or `mandatory stop`.
-- `location`, `expected`, `actual` and `evidence`: visible, printable text with no control or format characters. `location` names the file and line, or the missing AC ID. For a mandatory stop, `evidence` names the stop.
-- `category`: on a `must fix` only, one of the five codes above. `issue`: on a `nice to have` only, a positive integer, linked in the prose.
-- `id`: `<first 7 characters of the head that first raised it>-<number>`. A finding keeps its id in every later round.
-- No other keys. The review footer's `must` counts every `must fix` and `mandatory stop`, and `nice` counts the rest.
-
-Two more fenced JSON arrays go before it (#2419):
-- **`acs`**, one entry per acceptance check: `id`, `type` (`auto` or `agent`), `result` (`pass`, `fail` or `unknown`), `head` (the full head sha), a `note` saying why on a `fail` or `unknown`, and for an `auto` AC the booleans `ran`, `rejects_wrong`, `positive_control` and `independent_expected`. Use `[]` only for a `no-issue` pull request.
-- **`rulings`**, from your second round on, before any new finding: one entry per open must fix from earlier rounds, `id`, `ruling` (`upheld`, `resolved` with the fixing commit's full `sha`, or `withdrawn`) and `reason`. An upheld finding is listed again with the same `id`.
-
-````md
-Code review: request changes @ cccccccccccccccccccccccccccccccccccccccc
-Needs the person: no, normal lane.
-Weakening review: pass @ cccccccccccccccccccccccccccccccccccccccc
-
-1. **must fix** `src/api.mjs:42`: GET /health returns 500. Restore the 200.
-2. **nice to have** `README.md:18`: document the health response (#123).
-
-```acs
-[
-  {"id": "AC-39-1", "type": "auto", "result": "pass", "head": "cccccccccccccccccccccccccccccccccccccccc", "ran": true, "rejects_wrong": true, "positive_control": true, "independent_expected": true}
-]
-```
-
-```findings
-[
-  {"number": 1, "kind": "must fix", "category": "regression", "id": "ccccccc-1", "location": "src/api.mjs:42", "expected": "GET /health returns 200.", "actual": "GET /health returns 500.", "evidence": "200 on main at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, 500 on the head."},
-  {"number": 2, "kind": "nice to have", "location": "README.md:18", "expected": "The health response is documented.", "actual": "The status is absent.", "evidence": "The Health section gives the URL only.", "issue": 123}
-]
-```
-
-<!-- onrails-insights {"v":1,"kind":"job","at":"2026-11-27T14:32:00.000Z","issue":null,"pr":40,"sha":"cccccccccccccccccccccccccccccccccccccccc","job":"review-code","tool":"codex","model":"unknown","effort":"unknown","outcome":"fail","send_back":"review-must","model_from":"session metadata unavailable","started":"2026-11-27T14:30:00Z"} -->
-Run: review-code · unknown · unknown · 2 min · #40 @ ccccccc · unknown: session metadata unavailable
-<!-- onrails-insights {"v":1,"kind":"review","at":"2026-11-27T14:32:00.000Z","issue":null,"pr":40,"sha":"cccccccccccccccccccccccccccccccccccccccc","job":null,"tool":"codex","model":"unknown","effort":"unknown","round":1,"verdict":"changes","must":1,"nice":1,"categories":["bugs","tests"],"model_from":"session metadata unavailable"} -->
-````
-
-**Normal-lane posting check.** Before you post on a pull request, save the whole draft, footer included, to `verdict.md`. Then run:
-
-```sh
-node .agents/skills/pr-review/scripts/check-review.mjs --sha <full head sha> --pr <n> < verdict.md
-```
-
-Always add `--diff <file>`, from `git diff origin/main...<head> > <file>`: a test file that loses assertions then needs its `Authorized by:` line or a `weakened-test` must fix. From round 2, also add `--prior <comments.json> --owner <owner login>`, from `gh api 'repos/<owner>/<repo>/issues/<n>/comments?per_page=100'`: the draft must rule on every open earlier finding.
-
-Fix every error and run it again. Post the draft only after the check exits 0.
+**Normal-lane findings and posting check.** When you prepare a normal-lane verdict, read `references/review-posting.md` before you draft it: the findings, `acs` and `rulings` blocks, a worked example, and the `check-review.mjs` run that must exit 0 before you post.
 
 Post **one comment** on the pull request. Don't use GitHub's approve button: the builder and you usually share one account, and GitHub won't let an author approve their own pull request.
 - The first line is `Code review: approve @ <commit sha>` or `Code review: request changes @ <commit sha>`.
@@ -171,3 +108,13 @@ Pass `sha=<full head sha>` and `pr=<n>` to every `insights.mjs line` call, and c
 `<sha>` is the commit you reviewed. `outcome` is `pass` for approve, `fail` for request changes; `verdict` is `pass` or `changes` the same way. `<round>` counts your reviews of this pull request, from 1. `<must>` and `<nice>` count your findings. `<categories>` is a comma list of the Check headings your findings fall under (`tests`, `weakened`, `fence`, `architecture`, `code-rules`, `conventions`, `bugs`, `instructions`), or leave `categories=` out with no findings. `<model>` and `<effort>` are what your own session shows, else `unknown`, with `model_from=<why>` added: where you looked. `<started>` is when you started this run, in UTC: run `date -u +%Y-%m-%dT%H:%M:%SZ` before your first step and keep it. The line's last line is the run line people read: job, model, effort, time and the commit (#129). Leave out what it doesn't show; never estimate one (`../coordinate/references/insights.md`, "What a run cost"). On request changes, add `send_back=review-must` to the job line.
 
 A critical security hole goes through the `ask` skill as a 🛑 blocker. If you also file a risky-lane follow-up for it, put the blocker record and alert on its new issue. The mandatory stop still blocks the merge.
+
+## References
+
+Load a file only when its row fits.
+
+| File | Load when |
+|---|---|
+| `references/acceptance-evidence.md` | You check `auto` acceptance evidence (step 1) or would say a test fails on main: the AC record, the proof standard and `red-on-main.mjs`. |
+| `references/app-conventions-checklist.md` | The diff includes app code (step 6): the stack's app convention lines. |
+| `references/review-posting.md` | You prepare a normal-lane verdict: its findings format, example and posting check. |

@@ -1,6 +1,6 @@
 ---
 name: test-by-hand-as-the-user
-description: Use when an agent tests a change by hand like a person ("test it by hand", "click through it like a user", "check it in my browser", "is the number right").
+description: Use when testing a change by hand like a person ("click through it like a user", "is the number right").
 ---
 
 # Test by hand as the user: check that it's right, not that it shows up

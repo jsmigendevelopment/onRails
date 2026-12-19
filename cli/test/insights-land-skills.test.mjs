@@ -8,8 +8,13 @@ import { fileURLToPath } from "node:url";
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const skill = (name) => readFileSync(join(REPO, `.agents/skills/${name}/SKILL.md`), "utf8");
 const NOW_CMD = "`node .agents/skills/coordinate/scripts/insights.mjs land --now --repo <owner>/<repo>`";
+// #2580: step 7's procedure lives in a reference that only the landing path loads.
+const LAND_REF = "references/land-records.md";
+const landRef = (kit = ".agents/skills") => readFileSync(join(REPO, `${kit}/retro/${LAND_REF}`), "utf8");
+const LAND_LINE = `7. **Land the held records** (#748). Only when \`/back\` calls this skill: follow \`${LAND_REF}\`.`;
 
-function retroLandingStep(text) {
+/** Checks step 7's place in the entry file, then returns the landing procedure from the reference it points at. */
+function retroLandingStep(text, ref = landRef()) {
   const section = text.split(/^## /m).slice(1).find((part) => part.startsWith("Steps\n"));
   assert.ok(section, "retro has a Steps section");
   const lines = section.split("\n");
@@ -18,30 +23,34 @@ function retroLandingStep(text) {
   assert.ok(write >= 0, "step 6 writes down the retro");
   assert.ok(land >= 0, "step 7 lands the held records");
   assert.ok(land > write, "landing follows the write-up");
-  assert.ok(lines[land].includes(NOW_CMD), "step 7 runs land --now");
-  return lines[land];
+  assert.ok(lines[land].includes(`\`${LAND_REF}\``), "step 7 points at the landing reference");
+  const body = ref.split("\n").find((line) => line.startsWith("**Land the held records**"));
+  assert.ok(body?.includes(NOW_CMD), "step 7 runs land --now");
+  return body;
 }
 
 test("AC-748-6: retro lands held records after its own steps, and the synced copy has the command", () => {
   retroLandingStep(skill("retro"));
-  const copy = readFileSync(join(REPO, ".claude/skills/retro/SKILL.md"), "utf8");
-  assert.ok(copy.includes(NOW_CMD), "the synced copy has it too");
+  assert.ok(landRef(".claude/skills").includes(NOW_CMD), "the synced copy has it too");
 });
 
 test("AC-748-6: the retro landing check rejects missing, misplaced and reordered steps", () => {
-  const heading = "## Steps", write = "6. **Write it down.**", land = `7. **Land the held records** ${NOW_CMD}`;
-  assert.throws(() => retroLandingStep([write, land].join("\n")), /has a Steps section/);
-  assert.throws(() => retroLandingStep([heading, land].join("\n")), /step 6 writes/);
-  assert.throws(() => retroLandingStep([heading, write].join("\n")), /step 7 lands/);
-  assert.throws(() => retroLandingStep([heading, write, "## History", land].join("\n")), /step 7 lands/);
-  assert.throws(() => retroLandingStep([heading, land, write].join("\n")), /landing follows the write-up/);
-  assert.throws(() => retroLandingStep([heading, write, "7. **Land the held records**", "## History", NOW_CMD].join("\n")), /step 7 runs land --now/);
+  const heading = "## Steps", write = "6. **Write it down.**", land = LAND_LINE, ref = `**Land the held records** ${NOW_CMD}`;
+  assert.throws(() => retroLandingStep([write, land].join("\n"), ref), /has a Steps section/);
+  assert.throws(() => retroLandingStep([heading, land].join("\n"), ref), /step 6 writes/);
+  assert.throws(() => retroLandingStep([heading, write].join("\n"), ref), /step 7 lands/);
+  assert.throws(() => retroLandingStep([heading, write, "## History", land].join("\n"), ref), /step 7 lands/);
+  assert.throws(() => retroLandingStep([heading, land, write].join("\n"), ref), /landing follows the write-up/);
+  assert.throws(() => retroLandingStep([heading, write, "7. **Land the held records**", "## History", `\`${LAND_REF}\``].join("\n"), ref), /points at the landing reference/);
+  assert.throws(() => retroLandingStep([heading, write, land].join("\n"), "**Land the held records**\n" + NOW_CMD), /step 7 runs land --now/);
 });
 
 test("#851: only /back runs retro step 7", () => {
   const retro = skill("retro");
+  assert.ok(retro.split("\n").includes(`${LAND_LINE} Any other caller skips this step.`), "step 7 is for /back only");
   assert.ok(retroLandingStep(retro).includes(`Only when \`/back\` calls this skill, run ${NOW_CMD}`), "only /back runs the landing command");
-  assert.equal(retro.split(NOW_CMD).length - 1, 1, "retro has one landing command");
+  assert.equal(landRef().split(NOW_CMD).length - 1, 1, "retro has one landing command");
+  assert.equal(retro.split(NOW_CMD).length - 1, 0, "the entry file holds no copy of it");
   assert.match(retro, /^- `\/back` uses step 7\. `\/afk` lands its records after `\/retro` returns\.$/m);
 });
 
@@ -69,7 +78,7 @@ test("AC-748-6 / AC-748-11: a quiet /back retro routes and records machine findi
 
 test("#851: a timed /retro caller lands the records after /retro returns with findings", () => {
   const retro = skill("retro");
-  assert.match(retro, /^- For a timed `\/retro --since <window>` with findings, the caller lands the records after `\/retro` returns\. Use the landing, verification and squash-merge instructions in step 7\.$/m);
+  assert.match(retro, /^- For a timed `\/retro --since <window>` with findings, the caller lands the records after `\/retro` returns, with `references\/land-records\.md`\.$/m);
   assertRetroLandingOrder(retroLandingStep(retro));
 });
 
@@ -77,8 +86,9 @@ test("AC-748-11: the retro landing check rejects commands in the wrong order", (
   const verify = "land --verify <number> --repo <owner>/<repo>";
   const squash = "squash-merge it as `coordinate` step 10 says";
   for (const commands of [[squash, verify, NOW_CMD], [verify, squash, NOW_CMD], [NOW_CMD, squash, verify]]) {
-    const retro = `## Steps\n6. **Write it down.**\n7. **Land the held records** ${commands.join(", ")}`;
-    assert.throws(() => assertRetroLandingOrder(retroLandingStep(retro)), /land --now, verify, then squash-merge/);
+    const retro = `## Steps\n6. **Write it down.**\n${LAND_LINE}`;
+    const ref = `**Land the held records** ${commands.join(", ")}`;
+    assert.throws(() => assertRetroLandingOrder(retroLandingStep(retro, ref)), /land --now, verify, then squash-merge/);
   }
 });
 

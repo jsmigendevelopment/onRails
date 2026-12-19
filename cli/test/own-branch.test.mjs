@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/own-branch.mjs", import.meta.url));
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
@@ -83,7 +84,7 @@ test("AC-131-1: a usage or API error exits 2 and prints no sha; REPO from the sh
 });
 
 test("AC-131-1: coordinate's claim names the branch, and step 6.1 asks own-branch before it fetches, checks out or runs anything", unixOnly, () => {
-  const skill = read(".agents/skills/coordinate/SKILL.md");
+  const skill = coordinateText();
   const template = skill.match(/`(Claimed by <session name> at <time> · branch feat\/<n>-<short-name>)`/)?.[1];
   assert.ok(template, "step 3's claim names the branch");
   const body = template.replace("<session name>", "the loop").replace("<time>", "09:10Z").replace("feat/<n>-<short-name>", "feat/5-share");
@@ -97,7 +98,7 @@ test("AC-131-1: coordinate's claim names the branch, and step 6.1 asks own-branc
 });
 
 test("AC-131-1: a pull request own-branch refuses leaves step 6 at once: it never reaches review, qa or any later step", () => {
-  const skill = read(".agents/skills/coordinate/SKILL.md");
+  const skill = coordinateText();
   const step6 = skill.slice(skill.indexOf("6. **Check each pull request"), skill.indexOf("7. **Merge through one queue"));
   const line = (exit) => step6.split("\n").find((l) => l.trim().startsWith(`- ${exit}`)) ?? "";
   assert.match(line("Exit 1"), /never check out or run its code/);
@@ -116,7 +117,7 @@ test("AC-131-1: every sha in coordinate's examples is the full 40 characters", (
 });
 
 test("item 3 of the round 2 review: each run checks in a fresh mktemp folder, written out, and removes it", () => {
-  const skill = read(".agents/skills/coordinate/SKILL.md");
+  const skill = coordinateText();
   const step = skill.slice(skill.indexOf("1. **Local checks**"), skill.indexOf("2. **Code review.**"));
   assert.ok(step.indexOf("`mktemp -d`") < step.indexOf("git clone --no-local --no-checkout . <dir>"));
   assert.match(step, /Write both paths into each command/);
@@ -125,7 +126,7 @@ test("item 3 of the round 2 review: each run checks in a fresh mktemp folder, wr
 });
 
 test("round 3 review, item 2: step 6.1.2 points to 6.1.5 for the fail comment, not the top-level step 5", () => {
-  const skill = read(".agents/skills/coordinate/SKILL.md");
+  const skill = coordinateText();
   const step = skill.slice(skill.indexOf("2. Make a clean clone"), skill.indexOf("3. In it, run the install"));
   assert.ok(skill.indexOf("2. Make a clean clone") > -1, "step 6.1.2 is found");
   assert.match(step, /post `Checks: fail @ <sha>` \(6\.1\.5\)/);
@@ -133,7 +134,7 @@ test("round 3 review, item 2: step 6.1.2 points to 6.1.5 for the fail comment, n
 });
 
 test("round 3 review, item 3: step 8 checks main's own sha in a fresh folder and records it in docs/state.md only", () => {
-  const skill = read(".agents/skills/coordinate/SKILL.md");
+  const skill = coordinateText();
   const line = skill.split("\n").find((l) => l.includes("**Check main.**")) ?? "";
   const at = (text) => (assert.ok(line.includes(text), text), line.indexOf(text));
   assert.ok(at("`git fetch origin main`") < at("`git rev-parse origin/main`"));

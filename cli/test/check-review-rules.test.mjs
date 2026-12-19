@@ -5,7 +5,9 @@ import { test } from "node:test";
 import { check, passes, ROOT, SCRIPT } from "./check-review-fixtures.mjs";
 
 const SKILL = readFileSync(join(ROOT, ".agents/skills/pr-review/SKILL.md"), "utf8");
-const NORMAL = SKILL.split("**Normal-lane merge rule.**")[1]?.split("Post **one comment**")[0] ?? "";
+// The findings format, example and posting check load at verdict time from this reference (#2585).
+const POSTING = readFileSync(join(ROOT, ".agents/skills/pr-review/references/review-posting.md"), "utf8");
+const NORMAL = (SKILL.split("**Normal-lane merge rule.**")[1]?.split("Post **one comment**")[0] ?? "") + POSTING;
 
 // Each rule must match once in the normal-lane section, and fail once that text is gone.
 function assertRules(rules) {
@@ -39,8 +41,8 @@ test("AC-1326-2: WHEN pr-review gives the posting step THEN it runs check-review
 });
 
 test("AC-1326-2: WHEN each example review in pr-review is checked THEN the real checker passes it", () => {
-  const examples = [...SKILL.matchAll(/^````md\n(Code review:[\s\S]*?)^````$/gm)].map((match) => match[1]);
-  assert.ok(examples.length > 0, "pr-review has an example review");
+  const examples = [...POSTING.matchAll(/^````md\n(Code review:[\s\S]*?)^````$/gm)].map((match) => match[1]);
+  assert.ok(examples.length > 0, "pr-review's posting reference has an example review");
   for (const example of examples) {
     const [, sha] = /^Code review: [a-z ]+ @ ([0-9a-f]{40})$/m.exec(example);
     const [, pr] = /"kind":"review"[^\n]*"pr":(\d+)/.exec(example);

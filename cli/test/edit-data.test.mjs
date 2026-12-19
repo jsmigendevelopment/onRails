@@ -75,9 +75,9 @@ test("#955 with #968: saved gh output without edit data shows nothing, with it t
   const trust = JSON.parse(out.stdout);
   assert.deepEqual(trust.map((i) => i.trust), [
     "trusted", // the issue itself
-    "trusted", // unedited owner comment
+    "agent", // unedited owner comment: the shared owner login is agent output (#2095)
     "hostile", // an outside account edited it
-    "trusted", // the owner edited it
+    "agent", // the owner edited it
     "hostile", // the body changed after gh read it
     "hostile", // GraphQL had no answer
     "hostile", // no node ID to ask about
@@ -128,7 +128,7 @@ test("AC-955-9: every documented edit-data.mjs pipe in a skill writes to a file 
   assert.ok(seen >= 10, `expected to see the documented pipes, saw ${seen}`);
   for (const [skill, needle] of [
     ["back", "gh pr view <n> --json id,comments | node .agents/skills/ask/scripts/edit-data.mjs > <file>"],
-    ["coordinate", "gh issue view <n> --json id,number,title,body,author,comments | node .agents/skills/ask/scripts/edit-data.mjs > <file>"],
-    ["coordinate", "gh pr view <n> --json id,comments | node .agents/skills/ask/scripts/edit-data.mjs > <file>"],
-  ]) assert.ok(readFileSync(join(root, skill, "SKILL.md"), "utf8").includes(needle), `${skill}: ${needle}`);
+    ["coordinate/references/checks.md", "gh issue view <n> --json id,number,title,body,author,comments | node .agents/skills/ask/scripts/edit-data.mjs > <file>"],
+    ["coordinate/references/checks.md", "gh pr view <n> --json id,comments | node .agents/skills/ask/scripts/edit-data.mjs > <file>"],
+  ]) assert.ok(readFileSync(join(root, skill.endsWith(".md") ? skill : join(skill, "SKILL.md")), "utf8").includes(needle), `${skill}: ${needle}`);
 });

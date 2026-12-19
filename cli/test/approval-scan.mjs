@@ -151,7 +151,7 @@ export const ALLOWED = [
   [".agents/skills/automation/references/full.md", "to **ask, wait, confirm, offer, or wait for approval or a yes** becomes:", "the Full override itself"],
   [".agents/skills/stack-tanstack-start/SKILL.md", "nobody sees the app on the real address until they say go live", "going public: always-stop"],
   [".agents/skills/stack-tanstack-start/SKILL.md", "Wait for a yes: a production setting is on the always-stop list.", "production settings: always-stop"],
-  [".agents/skills/stack-tanstack-start/SKILL.md", "Wait for a yes: going public is on the always-stop list.", "going public: always-stop"],
+  [".agents/skills/stack-tanstack-start/references/launch.md", "Wait for a yes: going public is on the always-stop list.", "going public: always-stop"],
   [".agents/skills/stack-tanstack-start/references/cloudflare-agent-setup.md", "Codex's sandbox asks the person to approve each one", "the tool's own sandbox prompt, not the agent"],
   [".agents/skills/test-by-hand-as-the-user/SKILL.md", "and wait for a yes: these are the person's own logins.", "the person's own logins; parked on Full"],
   [".agents/docs/web-security/README.md", "Changing a dashboard or account setting needs the person's approval of the exact change.", "production settings in their own accounts: always-stop"],
@@ -189,7 +189,7 @@ export const ALLOWED = [
   ["stacks/tanstack-start-addons/analytics/ADDON.md", "Ask the person to create the site in the Cloudflare dashboard", "the person's own login"],
   // #1138: what "ask before", "wait for them" and "waits for the person" found that is an owner exception.
   ["README.md", "Ask before running overnight.", "the Recommended level's own definition: below Full by name"],
-  [".agents/skills/coordinate/SKILL.md", "waits for the person's own go-ahead at every level", "real data and production: always-stop"],
+  [".agents/skills/coordinate/references/checks.md", "waits for the person's own go-ahead at every level", "real data and production: always-stop"],
   [".agents/skills/pr-review/SKILL.md", "which waits for the person at every level (rule 16)", "real data and production: always-stop"],
   ["guide/cheat-sheet.md", "**Always waits for a person, whatever the dial:**", "the always-stop list itself"],
   ["guide/principles.md", "a short list always waits for a person: production, secrets, real data and money.", "the always-stop list itself"],

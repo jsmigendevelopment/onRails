@@ -10,6 +10,7 @@ import { REPO, SCRIPTS, SHA } from "./insights-land-fakes.mjs";
 import {
   clearLine, clearMode, decideClear, exceptionProblems, findClear, issueOf, lanesValue, protectedGroups, unclearedLine,
 } from "../../.agents/skills/coordinate/scripts/merge-clear.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const OTHER = "f".repeat(40);
 const T0 = "2026-12-13T20:00:00Z";
@@ -162,7 +163,7 @@ test("AC-2041-4: WHEN an otherwise eligible PR changes the TanStack trusted orig
 test("AC-2041-7: WHEN coordinate and automation are read THEN both rules, the lines and the opt-in keys are there, in every copy", () => {
   for (const root of ["", "plugin/cli/kit/files/core/"]) {
     for (const dir of [".agents", ".claude"]) {
-      const text = readFileSync(join(REPO, root, dir, "skills/coordinate/SKILL.md"), "utf8");
+      const text = coordinateText(join(root, dir, "skills/coordinate"));
       for (const needle of ["The organizer's clear is the exception", "`Clear · PR #<n> @ <full 40-character sha>`",
         "`Merged without clear · PR #<n> @ <sha> · gate and review passed at this head`", "`[lanes] merge_clear = \"exception\"`",
         "Parked work doesn't hold a slot", "`Parked · PR #<n> · waiting on <who or what>`", "`[lanes] max_open_prs`", "--parked <n,n,...>"]) {
