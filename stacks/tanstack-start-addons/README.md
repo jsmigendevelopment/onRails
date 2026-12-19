@@ -1,6 +1,6 @@
 # Add-ons for the TanStack Start pack
 
-Optional pieces for an app made from `stacks/tanstack-start`. The tech grill (`idea`'s `references/stack.md`) offers one only when the app needs it. An agent then applies it by following its `ADDON.md` exactly.
+Optional pieces for an app made from `stacks/tanstack-start`. The tech grill (`idea`'s `references/stack.md`) offers one only when the app needs it; an agent applies it by following its `ADDON.md` exactly.
 
 | Add-on | Adds | Packages | Lane |
 |---|---|---|---|
@@ -14,7 +14,7 @@ Optional pieces for an app made from `stacks/tanstack-start`. The tech grill (`i
 
 ## With a Go backend
 
-An app whose backend is Go (the tech grill's pick for a backend that isn't on Cloudflare Workers) keeps the TypeScript web app, and the Go service takes its own server-side pieces. An add-on that writes server code into the web pack's Worker is for a TypeScript backend on Workers. This is words only: `npx onrails add` still copies any add-on, and nothing here refuses it. Each `ADDON.md` says the same in its table.
+A Go backend (the tech grill's pick off Cloudflare Workers) keeps the TypeScript web app; the Go service takes its own server-side pieces. An add-on that writes server code into the web pack's Worker is for a TypeScript backend on Workers. Words only: `npx onrails add` still copies any add-on and refuses none. Each `ADDON.md` table says the same.
 
 | Add-on | With a Go backend |
 |---|---|
@@ -41,14 +41,14 @@ npx onrails add tanstack-start --list-addons
 npx onrails add tanstack-start/<add-on>      # copies files/, skips files you have (--force overwrites)
 ```
 
-The CLI copies `files/` and prints the rest of the `## Apply` steps. Those are small edits to `composition.ts`, `wrangler.jsonc`, `env.d.ts` and `eslint.config.js`, plus installs with pinned versions. Do them in order, then run `pnpm check`.
+The CLI copies `files/` and prints the rest of the `## Apply` steps: small edits to `composition.ts`, `wrangler.jsonc`, `env.d.ts` and `eslint.config.js`, plus pinned installs. Do them in order, then run `pnpm check`.
 
-The rules every add-on keeps:
+Every add-on keeps these rules:
 
-- **No keys, no feature.** With no keys, the app builds, tests pass, and the feature is hidden or fails closed.
-- **Layers.** Each one follows the pack's layers: functions → controller → service → repository or client port → adapter, with a memory fake for tests and the composition root as the only place that reads env.
+- **No keys, no feature.** Without keys the app builds, tests pass, and the feature is hidden or fails closed.
+- **Layers.** The pack's: functions → controller → service → repository or client port → adapter, with a memory fake for tests; only the composition root reads env.
 - **Keys stay with the person.** Agents never create accounts or set production secrets.
-- **Bindings per environment.** `wrangler.jsonc` has a top level (local dev) and `env.test` and `env.production`. Bindings (`queues`, `r2_buckets`, `hyperdrive`, `vars`) are not inherited, so an add-on adds its binding to all three, with the environment's own resource names. `scripts/setup-cloudflare.mjs` creates the deployed buckets and queues.
-- **Limits and headers.** The pack's request guards cap bodies and rate-limit server functions and `/api/v1` only. Any other server route an add-on adds (uploads, webhooks) bounds its own body with `checkBody(request, itsOwnCap)` or a bounded read. Every response still gets the security headers; a non-HTML response keeps a stricter CSP it sets itself. Third-party origins go in `CSP_EXTRA` in `src/lib/security-headers.ts`.
+- **Bindings per environment.** `wrangler.jsonc` has a top level (local dev), `env.test` and `env.production`. Bindings (`queues`, `r2_buckets`, `hyperdrive`, `vars`) are not inherited: add each to all three with that environment's resource names. `scripts/setup-cloudflare.mjs` creates the deployed buckets and queues.
+- **Limits and headers.** The pack's request guards cap bodies and rate-limit only server functions and `/api/v1`; any other server route an add-on adds (uploads, webhooks) bounds its own body with `checkBody(request, itsOwnCap)` or a bounded read. Every response still gets the security headers; a non-HTML response keeps its own stricter CSP. Third-party origins go in `CSP_EXTRA` in `src/lib/security-headers.ts`.
 
-The pack's `src/server.ts` (the Worker entry) answers the two paths Start handles before any middleware (`beforeStart`, #65), then calls Start's handler. `jobs` and `sentry` each replace it with a version that keeps that call; their ADDON.md files show the combined file. It wraps Start's handler, so the pack's request middleware still runs on every request. `database-supabase` replaces four pack files and changes the dialect of every table; apply it before the add-ons that add tables, or port their tables as its ADDON.md describes.
+The pack's `src/server.ts` (the Worker entry) answers the two paths Start handles before any middleware (`beforeStart`, #65), then calls Start's handler. `jobs` and `sentry` each replace it with a version that keeps that call and wraps Start's handler, so the pack's request middleware still runs on every request; their ADDON.md files show the combined file. `database-supabase` replaces four pack files and changes every table's dialect: apply it before add-ons that add tables, or port their tables as its ADDON.md describes.
