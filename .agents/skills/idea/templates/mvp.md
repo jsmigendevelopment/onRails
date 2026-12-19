@@ -8,7 +8,7 @@
 
 ## The slices the MVP needs
 
-Only what the core can't work without, plus the floor. Test each: does the core work without it? The core gets 3 passes. Supports and insisted musts stop at pass 1 or 2.
+Only what the core can't work without, plus the floor. Test each: does the core work without it? Core: 3 passes. Supports and insisted musts: 1 or 2.
 
 | Slice | Role | Passes planned |
 |---|---|---|
@@ -17,7 +17,7 @@ Only what the core can't work without, plus the floor. Test each: does the core 
 
 ## Done when
 
-The must-haves: what the person must be able to do, end to end, on the test site. Each keeps its ID; `docs/pyramid.md` maps every one to a step, a pass or an approved deferral. Done is not launch:
+Must-haves the person can do end to end on the test site. Each keeps its ID; `docs/pyramid.md` maps every one to a step, a pass or an approved deferral. Done is not launch.
 
 - M1: 
 - M2: 

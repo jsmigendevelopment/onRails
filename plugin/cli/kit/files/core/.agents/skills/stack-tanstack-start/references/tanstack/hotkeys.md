@@ -14,15 +14,14 @@ Source: tanstack.com/hotkeys, "Copy Hotkeys prompt" (`TanStack/tanstack.com` `sr
 
 ## API check
 
-Read in `TanStack/hotkeys` at `418247d` (2026-11-21, `react-hotkeys` 0.27.2). Present: `useHotkey` (a chord such as `'Mod+S'`, or an array such as `['G', 'G']` for a sequence), physical bindings in brackets (`'Mod+[KeyS]'`, `'[Enter]'`), `HotkeysProvider` with `scope` and `exclusive` (for example `exclusive={{ allow: ['global'] }}`), `formatForDisplay`, `useHotkeyHint`, `defineAppHotkeys`, `useAppHotkeyList`, the provider's `appHotkeys`, `customHotkeys` and `onCustomHotkeysChange`, and `useHotkeyRecorder` with `detectConflicts` and `onReject`. Every name in the prompt exists in 0.27.2; at 0.x, check them again before each upgrade.
+Read in `TanStack/hotkeys` at `418247d` (2026-11-21, `react-hotkeys` 0.27.2): every name in the prompt exists. Syntax: a chord `'Mod+S'`, a sequence `['G', 'G']`, a physical key in brackets (`'Mod+[KeyS]'`, `'[Enter]'`), and `exclusive={{ allow: ['global'] }}`. At 0.x, check the names again before each upgrade.
 
 ## The kit's rules on top
 
-- **Every shortcut has a visible alternative** (a button or menu item); shortcuts are accelerators, never the only way.
-- **Don't fight the platform:** no shortcut that fires while typing (by default, `ignoreInputs: 'auto'`, single keys and `Shift`/`Alt` chords are ignored in fields while `Mod` chords and `Escape` still fire; keep that default), nothing on browser or screen-reader keys, and `Mod` rather than `Ctrl` or `Cmd`.
-- **One place for app shortcuts:** `defineAppHotkeys` in one file, a cheat sheet from `useAppHotkeyList` (opened with `?`), and labels from `formatForDisplay` everywhere a shortcut is shown.
-- **Overlays** wrap their content in a scoped, exclusive provider so the page's shortcuts pause while a dialog is open.
-- **Rebinding** is stored as personal settings (local storage, or the server if it must follow the person), validated on load, with conflicts refused (`detectConflicts`, `onReject` showing why).
+- **Every shortcut has a visible alternative** (a button or menu item). A shortcut is never the only way.
+- **Don't fight the platform:** keep the default `ignoreInputs: 'auto'` (in a field, single keys and `Shift`/`Alt` chords don't fire; `Mod` chords and `Escape` do). Nothing on browser or screen-reader keys. `Mod`, not `Ctrl` or `Cmd`.
+- **One place for app shortcuts:** `defineAppHotkeys` in one file, the `useAppHotkeyList` cheat sheet opened with `?`, and `formatForDisplay` labels wherever a shortcut shows.
+- **Rebinding** is a personal setting (local storage, or the server if it must follow the person), validated on load. `onReject` says why a conflict was refused.
 
 ## Done when
 
