@@ -10,7 +10,7 @@
 //   node scripts/lean/context-delta.mjs /tmp/before.json /tmp/after.json
 // Output holds target names, component names and byte counts only, never sources or file text.
 // Exit 0: a report. Exit 2: bad arguments or input (a target or component missing from one side, totals that don't
-// add up, bytes that aren't whole numbers).
+// add up, bytes that aren't whole numbers or are too large to count exactly).
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { BYTES_PER_TOKEN } from "./context-size.mjs";
@@ -25,7 +25,9 @@ export const COMPONENTS = [
 
 class InputError extends Error {}
 
-const isBytes = (v) => Number.isInteger(v) && v >= 0;
+// Safe integers only (#2891): past 2**53 - 1, sums and differences round silently, so a report could pass the
+// total check and still give wrong deltas.
+const isBytes = (v) => Number.isSafeInteger(v) && v >= 0;
 
 /** A context-size report's targets as Map(target -> Map(part -> bytes)). Throws InputError on bad input. */
 function byTarget(report, side) {
@@ -40,11 +42,13 @@ function byTarget(report, side) {
     for (const p of t.parts) {
       if (!COMPONENTS.some((c) => c.part === p?.part)) throw new InputError(`${where}: unknown part ${JSON.stringify(p?.part)}`);
       if (parts.has(p.part)) throw new InputError(`${where}: part ${p.part} is listed twice`);
-      if (!isBytes(p.bytes)) throw new InputError(`${where}.${p.part}.bytes: expected a whole number of bytes`);
+      if (!isBytes(p.bytes)) throw new InputError(`${where}.${p.part}.bytes: expected a whole number of bytes no larger than ${Number.MAX_SAFE_INTEGER}`);
       parts.set(p.part, p.bytes);
     }
     for (const c of COMPONENTS) if (!parts.has(c.part)) throw new InputError(`${where}: part ${c.part} is missing`);
+    if (!isBytes(t.bytes)) throw new InputError(`${where}.bytes: expected a whole number of bytes no larger than ${Number.MAX_SAFE_INTEGER}`);
     const sum = [...parts.values()].reduce((a, b) => a + b, 0);
+    if (!isBytes(sum)) throw new InputError(`${where}: the sum of its parts is larger than ${Number.MAX_SAFE_INTEGER} bytes`);
     if (t.bytes !== sum) throw new InputError(`${where}: total ${t.bytes} is not the sum of its parts (${sum})`);
     targets.set(t.target, parts);
   });

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { classify, itemVerdict, items } from "../../.agents/skills/ask/scripts/trust.mjs";
 import { hiddenMarkdown, readRelay } from "../../.agents/skills/ask/scripts/trust-relay.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 import { FOOTER } from "./trust-fixtures.mjs";
 
 const trust = { owner: "acme-owner", accounts: ["helper-dev"] };
@@ -153,12 +154,12 @@ const coordinate = ".agents/skills/coordinate/SKILL.md";
 
 test("AC-2091-7: the relay can answer ordinary decisions only, with owner-only actions protected everywhere", () => {
   for (const file of ["AGENTS.md", ".agents/skills/ask/SKILL.md", coordinate]) {
-    const text = rules(file);
+    const text = file === coordinate ? coordinateText() : rules(file);
     assert.match(text, /relay App.{0,100}ordinary decisions only/i, file);
     assert.match(text, /passwords, tokens, codes and money stay with the owner/i, file);
     assert.match(text, /relay.{0,100}never.{0,120}always-stop/i, file);
   }
-  assert.match(rules(coordinate), /only the person adds `human-approved`/);
-  assert.doesNotMatch(rules(coordinate), /then add the label and link that comment/);
+  assert.match(coordinateText(), /only the person adds `human-approved`/);
+  assert.doesNotMatch(coordinateText(), /then add the label and link that comment/);
   assert.doesNotMatch(rules("AGENTS.md"), /a relayed owner answer included/);
 });

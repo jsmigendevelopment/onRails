@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const read = (path) => readFileSync(join(root, path), "utf8");
@@ -42,8 +43,8 @@ test("AC-1522-1: WHEN issues/SKILL.md is read THEN step 5 says no status:ready u
 });
 
 test("AC-1522-1: WHEN coordinate/SKILL.md is read THEN the loop never adds status:ready to, or claims, an issue whose body fails the check", () => {
-  const pick = step(read(".agents/skills/coordinate/SKILL.md"), "Pick work.");
-  const line = bullet(pick, `${CHECK}\` (#1522)`);
+  const pick = step(coordinateText(), "Pick work.");
+  const line = bullet(pick, `${CHECK}\` on a decision`);
   assert.match(line, /^ {3}- skip any issue whose body fails `node \.agents\/skills\/issues\/scripts\/check-issue-readiness\.mjs`/);
   assert.match(line, /verified body from the sweep cache, on stdin, from your checkout of main/);
   assert.match(line, /Take its `status:ready` off and send it back to `issues`/);
@@ -85,7 +86,7 @@ const FIELD = ["Missing acceptance checks", "Missing out-of-scope line"];
 const DUPLICATE = "Repeated check ID";
 // #2318: failures step 2 routes through its fail-closed line ("Any other failure line"), like a decision failure.
 const LATER = ["Missing keeps-working line", "No catches note"];
-const skipLine = () => bullet(step(read(".agents/skills/coordinate/SKILL.md"), "Pick work."), `${CHECK}\` (#1522)`);
+const skipLine = () => bullet(step(coordinateText(), "Pick work."), `${CHECK}\` on a decision`);
 
 test("AC-1611-1: WHEN steps 2 and 3 are read THEN a missing-field body and an open-decision body each get one instruction", () => {
   const skip = skipLine();
@@ -93,12 +94,12 @@ test("AC-1611-1: WHEN steps 2 and 3 are read THEN a missing-field body and an op
   for (const head of DECISION) assert.ok(skip.includes(`\`${head}\``), `step 2 names ${head}`);
   assert.match(skip, /or on a `Repeated check ID` line/);
   // A missing field keeps the pick and goes to step 3, never back to issues.
-  assert.match(skip, /A body whose only failures are `Missing acceptance checks` or `Missing out-of-scope line` stays picked: step 3 writes the field \(#1611\)/);
+  assert.match(skip, /A body whose only failures are `Missing acceptance checks` or `Missing out-of-scope line` stays picked: step 3 writes the field\./);
   assert.doesNotMatch(skip, /or a missing field/);
   // Fail closed: a failure line step 2 doesn't name, now or from a later script, is skipped like a decision.
   assert.match(skip, /Any other failure line counts as a decision failure, even one a later version of the check adds/);
-  const repair = bullet(step(read(".agents/skills/coordinate/SKILL.md"), "Claim it."), "Write the missing acceptance checks or out-of-scope line");
-  assert.match(repair, /These are the only failures step 3 repairs: step 2 has already skipped any other \(#1611\)/);
+  const repair = bullet(step(coordinateText(), "Claim it."), "Write the missing acceptance checks or out-of-scope line");
+  assert.match(repair, /These are the only failures step 3 repairs: step 2 has already skipped any other\./);
   // Step 3 still checks again before the claim, so a failing issue is never claimed.
   assert.match(repair, /run the check again after saving the edits/);
 });

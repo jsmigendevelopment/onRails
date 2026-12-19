@@ -18,20 +18,20 @@ Build it once. Build it twice. The third time, extract a reusable component or l
 
 ## 2. State lives in one right place
 
-**Local state is the default.** `useState` and `useReducer` are completely fine, and the first choice, for state one component (or its direct children) uses. Move it only when it has a reason to leave.
+Start local; move state only when it has a reason to leave.
 
 | The state | Lives in |
 |---|---|
-| State one component and its children use: an open menu, a hover, a draft value | **Local** (`useState` or `useReducer`). The default. |
-| Anything worth sharing or keeping on refresh: filters, sort, tabs, a search, the selected item, the page, a dialog worth linking to | **The URL,** through the router's typed, validated search params (a Zod schema on the route). |
-| Complex client-only state that several distant components share | **Zustand,** and only then. Most apps need one or two stores, or none. |
+| Used by one component and its children: an open menu, a hover, a draft value | **Local** (`useState` or `useReducer`). The default |
+| Worth sharing or keeping on refresh: filters, sort, tabs, a search, the selected item, the page, a linkable dialog | **The URL,** via the router's typed search params (a Zod schema on the route) |
+| Complex client-only state shared by distant components | **Zustand,** and only then. Most apps need one or two stores, or none |
 | Data from the server | TanStack Query. Never copied into local state or a store. |
 | Form state | TanStack Form. |
 | A table's sorting, filtering, paging and columns | TanStack Table. Its sort, filter and page go in the URL. |
 
-No prop drilling past two levels. If a value goes through more than two components that don't use it, lift it to the URL or a store.
+No prop drilling past two levels: a value passing through more than two components that don't use it moves to the URL or a store.
 
-**Why:** local state is the easiest to read and to delete, so it's where state starts. State copied into two places goes out of sync, and the bug shows up as stale data on one screen. Server data copied into a store is the most common case. State the user expects to keep, like a filter, is lost on refresh unless it's in the URL. A store is the hardest of these to trace, so it comes last. Deep prop chains make every middle component change when one value changes.
+**Why:** state copied into two places goes stale on one screen (server data copied into a store most often). A filter outside the URL is lost on refresh. A store is the hardest to trace, so it comes last.
 
 ## 3. Everything is tied to an issue
 
@@ -68,9 +68,7 @@ Module boundaries are enforced by the boundary lint (`eslint-plugin-boundaries` 
 - Static content renders at once. Don't hide a page's heading behind a spinner.
 - The route loader preloads the data, so it starts before the component renders.
 - Queries run in parallel. Never wait for one to start the next unless the second truly needs the first one's result.
-- Every dynamic area has its empty, loading and error states. All three, every time.
-
-Each state is real design work, built from the shared components and the design tokens:
+- Every dynamic area has its empty, loading and error states. All three, every time, built from the shared components and the design tokens:
 
 | State | Always has |
 |---|---|
@@ -80,7 +78,7 @@ Each state is real design work, built from the shared components and the design 
 
 **A review failure:** a bare "Error", a raw `error.message` on screen, a spinner where a skeleton fits, or a plain grey box standing in for a skeleton.
 
-**Why:** the error and empty screens are the ones people remember. A bare "Error" leaves them stuck, with no way forward and nothing to send support. An empty list with no action is the first thing a new user sees. A page that jumps as it loads feels broken and hurts Core Web Vitals (CLS). A waterfall of queries adds each wait on top of the last.
+**Why:** a bare "Error" leaves people stuck with nothing to send support, and an empty list with no action is a new user's first screen. A page that jumps as it loads feels broken and hurts CLS. A query waterfall stacks each wait on the last.
 
 ## 7. UI layers inside a module
 
@@ -95,7 +93,7 @@ In the style of the code-with-antonio app repos. Each module's UI has three fold
 
 The architecture template (`templates/architecture.md` in the `idea` skill) has the folder tree and a short worked example.
 
-**Why:** the view renders at once, because it fetches nothing. Each section loads and fails on its own, so one slow or broken query doesn't blank the page. Components with no data are easy to reuse and easy to test.
+**Why:** the view fetches nothing, so it renders at once. Each section loads and fails on its own, so one bad query doesn't blank the page. Data-free components are easy to reuse and test.
 
 ## 8. A versioned API from day one
 

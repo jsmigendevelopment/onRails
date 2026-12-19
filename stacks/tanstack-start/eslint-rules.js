@@ -2,6 +2,8 @@
 // Each is small; its test is a deliberate violation in a scratch copy (see the stack skill).
 
 import { paramsNeedParse } from './eslint-rules.params-parse.js'
+import { serverFnValidatorPassThrough } from './eslint-rules.server-fn-validator.js'
+import { startErrorAdapter } from './eslint-rules.start-adapters.js'
 import { startNoAutoCodeSplitting } from './eslint-rules.start-config.js'
 import { viewReads } from './eslint-rules.view-reads.js'
 import { zodJitless } from './eslint-rules.zod-jitless.js'
@@ -76,6 +78,39 @@ const ssrNeedsReason = {
           return context.report({ node, messageId: 'redundant' })
         if (context.sourceCode.getCommentsBefore(node).length === 0)
           context.report({ node, messageId: 'bare' })
+      },
+    }
+  },
+}
+
+const keyName = (property) => property.key.name ?? property.key.value
+const isMethodNotAllowed = (value) =>
+  value?.type === 'CallExpression' &&
+  value.callee.type === 'Identifier' &&
+  value.callee.name === 'methodNotAllowed'
+
+/**
+ * A server route with no handler for a method falls through to the HTML shell with 200 (the stack
+ * skill's gotcha 33). So every /api/v1 route's handlers end with `ANY: methodNotAllowed(...)`.
+ */
+const apiRouteAny = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require ANY: methodNotAllowed(...) in the handlers of every /api/v1 server route' },
+    schema: [],
+    messages: {
+      missing:
+        'An API route without `ANY: methodNotAllowed(...)` answers other methods with the HTML shell and 200. Add it, listing the methods this route takes.',
+    },
+  },
+  create(context) {
+    return {
+      'Property[key.name="server"] > ObjectExpression > Property[key.name="handlers"]'(node) {
+        if (node.value.type !== 'ObjectExpression') return
+        const any = node.value.properties.find(
+          (p) => p.type === 'Property' && !p.computed && keyName(p) === 'ANY',
+        )
+        if (!isMethodNotAllowed(any?.value)) context.report({ node: node.key, messageId: 'missing' })
       },
     }
   },
@@ -167,6 +202,29 @@ const d1BindNoUndefined = {
         if (!isStatement(node.callee.object, context.sourceCode.getScope(node))) return
         for (const arg of node.arguments)
           if (isUndefined(arg)) context.report({ node: arg, messageId: 'undefined' })
+      },
+    }
+  },
+}
+
+/**
+ * The stack skill's Gotcha 1: D1 has no interactive transactions, so `db.transaction()` fails on
+ * `BEGIN`. A repository runs one statement or `db.batch([...])`, with the condition in SQL.
+ */
+const d1NoTransaction = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Disallow interactive transactions in a D1 repository' },
+    schema: [],
+    messages: {
+      interactive:
+        'D1 has no interactive transactions: `.transaction()` fails on BEGIN. Use one statement or `db.batch([...])`, and put the condition in SQL (stack skill, Gotcha 1).',
+    },
+  },
+  create(context) {
+    return {
+      'CallExpression > MemberExpression.callee[computed=false][property.name="transaction"]'(node) {
+        context.report({ node: node.property, messageId: 'interactive' })
       },
     }
   },
@@ -510,8 +568,10 @@ export default {
     'exception-needs-issue': exceptionNeedsIssue,
     'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
+    'api-route-any': apiRouteAny,
     'worker-env-in-handler': workerEnvInHandler,
     'd1-bind-no-undefined': d1BindNoUndefined,
+    'd1-no-transaction': d1NoTransaction,
     'query-client-per-request': queryClientPerRequest,
     'query-options-only': queryOptionsOnly,
     'd1-bind-limit': d1BindLimit,
@@ -521,7 +581,9 @@ export default {
     'router-ssr-query': routerSsrQuery,
     'no-retry-on-mount': noRetryOnMount,
     'zod-jitless': zodJitless,
+    'server-fn-validator-pass-through': serverFnValidatorPassThrough,
     'params-need-parse': paramsNeedParse,
     'start-no-auto-code-splitting': startNoAutoCodeSplitting,
+    'start-error-adapter': startErrorAdapter,
   },
 }

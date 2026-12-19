@@ -48,41 +48,9 @@ All three run from the session, never from GitHub Actions (`scripts/deploy.ts`, 
 
 ### Protecting the test and preview URLs
 
-The test Worker's workers.dev URL and every preview URL are public by default (always `noindex`). Below Full, ask the person which of three, then run setup-cloudflare with it. On Full, take `test_site_protection` from the profile, else the pick in step 8 of `references/slice-0.md`, and run it; the choice is written to `SITE_PROTECTION` in `env.test.vars` (commit it).
+The test Worker's workers.dev URL and every preview URL are public by default (always `noindex`). Below Full, ask the person which of three (`--protect access`, the recommendation, `password` or `none`), then run setup-cloudflare with it. On Full, take `test_site_protection` from the profile, else the pick in step 8 of `references/slice-0.md`, and run it; the choice is written to `SITE_PROTECTION` in `env.test.vars` (commit it). **Setting up or changing it** (the mode, the logins, who may sign in, the Worker's Access check)? Load `references/test-site-protection.md` first: the three options, the logins and their setup steps, the flow, the Access API calls and the dashboard path.
 
-| | `--protect access` (recommended) | `--protect password` | `--protect none` |
-|---|---|---|---|
-| What | Cloudflare Access in front of the whole test Worker: workers.dev, previews, routes, static files | a password page in the app, test and previews only | nothing |
-| People | sign in with the logins in `--logins` or a one-time PIN by email; allowed by `--allow-emails`, `--allow-domain` or `--allow-github-org` | one random password (`SITE_PASSWORD`, 32 URL-safe characters, never the repo name), saved in `.env.cloudflare.local` as `TEST_SITE_PASSWORD`, never printed; an HttpOnly, Secure, SameSite=Lax session cookie holding an HMAC of it | |
-| Agents and the deploys | `CF-Access-Client-Id` and `CF-Access-Client-Secret` from `TEST_CF_ACCESS_CLIENT_ID` and `TEST_CF_ACCESS_CLIENT_SECRET` in the shell or `.env.cloudflare.local` (a service token, Service Auth policy) | `x-site-password: <password>` from `TEST_SITE_PASSWORD`; never `Authorization` (`/api/v1` reads Bearer tokens) | |
-| Needs | Zero Trust on the account (Free plan; it can ask for a payment method, so that is the person's call) and an account token in `CLOUDFLARE_ACCESS_TOKEN` with Access: Apps and Policies, Service Tokens, and Organizations, Identity Providers, and Groups (all Edit) and Workers Scripts Read. The test Worker must exist (setup-cloudflare's first test deploy makes it). Each login but the PIN needs the person's own OAuth client | nothing | |
-| Leaves open | the paths in `OPEN_PATHS` (as public overrides) | `OPEN_PATHS`, and static files (hashed JS and CSS, icons): the assets layer answers them before the Worker | everything |
-
-**Logins.** `--logins` takes these names, the same ones as `test_site_logins` in `docs/profile.toml` (`["google", "otp"]` becomes `--logins google,otp`). The PIN is always added, so `otp` alone or no `--logins` means PIN only.
-
-| Name | Access type | The person makes | `.env.cloudflare.local` |
-|---|---|---|---|
-| `google` (recommended) | `google` | a Google Cloud OAuth client, Web application | `ACCESS_GOOGLE_CLIENT_ID`, `ACCESS_GOOGLE_CLIENT_SECRET` |
-| `github` | `github` | a GitHub OAuth app; after setup, Finish setup → Authorize in Zero Trust | `ACCESS_GITHUB_CLIENT_ID`, `ACCESS_GITHUB_CLIENT_SECRET` |
-| `facebook` | `facebook` | a Meta app with Facebook Login | `ACCESS_FACEBOOK_CLIENT_ID`, `ACCESS_FACEBOOK_CLIENT_SECRET` |
-| `linkedin` | `linkedin` | a LinkedIn app with "Sign In with LinkedIn using OpenID Connect" (needs a LinkedIn Page) | `ACCESS_LINKEDIN_CLIENT_ID`, `ACCESS_LINKEDIN_CLIENT_SECRET` |
-| `yandex` | `yandex` | a Yandex OAuth client with email access | `ACCESS_YANDEX_CLIENT_ID`, `ACCESS_YANDEX_CLIENT_SECRET` |
-| `entra` (work) | `azureAD` | an Entra app registration (groups off) | `ACCESS_ENTRA_CLIENT_ID`, `ACCESS_ENTRA_CLIENT_SECRET`, `ACCESS_ENTRA_TENANT_ID` |
-| `oidc` (work: Okta, Auth0, Keycloak…) | `oidc` (PKCE on, `openid email profile`) | a web client in that provider | `ACCESS_OIDC_CLIENT_ID`, `_CLIENT_SECRET`, `_AUTH_URL`, `_TOKEN_URL`, `_CERTS_URL` |
-| `otp` | `onetimepin` | nothing | |
-
-SAML and the other Access types (Okta, OneLogin, PingOne, Centrify, Google Workspace) are a Zero Trust dashboard job: add the login there, and setup-cloudflare leaves it alone.
-
-- **The flow.** Run setup-cloudflare with the logins. For each one whose client is missing it prints that provider's "Setup step for you" (the `ask` skill's format) with the real callback URL `https://<team>.cloudflareaccess.com/cdn-cgi/access/callback`, and stops before any write. Give the person those steps. They paste the id and secret into `.env.cloudflare.local` (git-ignored), never into chat and never as a command-line argument. Run it again. The secret goes only to the Cloudflare API; it is never printed, and child commands never see it.
-- **Who may sign in** (any match is enough): `--allow-emails a@x.com,b@y.com` (the old `--access-email` still works), `--allow-domain company.com` (anyone who signs in with an email there: with Google or the PIN, that email is verified), `--allow-github-org acme` (needs `github` in `--logins`; a person who joins the org after a failed try must revoke the app in their GitHub settings and sign in again). Emails are never written to a file.
-- **Discord: not offered.** Access has no Discord login (the identity provider `type` enum in the API schema has none). Discord publishes an OpenID Connect discovery document (`https://discord.com/.well-known/openid-configuration`: RS256, PKCE, `jwks_uri` `https://discord.com/api/oauth2/keys`), but it lists no scopes or claims, `openid` is not in Discord's own scope table, and neither Discord nor Cloudflare documents an `email` claim in its ID token, which Access needs to match a policy. Unproven, so setup-cloudflare refuses `discord` with that reason. A Discord-only community is better served by Clerk's Discord sign-in inside the app.
-- **Changing it later.** Run again with the new logins or people. The Access app is updated in place (same AUD); edits made by hand in Zero Trust are replaced, and the run says so first. A login that already exists is reused, not rotated: to rotate a client secret, edit it in Zero Trust → Integrations → Identity providers.
-
-**The Worker checks Access's token too** (defence in depth, `src/lib/access-jwt.ts`, called first in `src/server/request-guards.ts`). With `SITE_PROTECTION` "access", every request on a protected path (`ACCESS_PATHS`, comma-separated, default every path, minus `OPEN_PATHS`) needs a `Cf-Access-Jwt-Assertion` header that `jose` verifies: RS256, signed by a key from `<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs` (cached per isolate, refetched on an unknown `kid`), issuer the team domain, audience `ACCESS_AUD`, `exp` present and not passed. Anything else, including a key fetch that fails, is `401 { ok: false, error: { code: "unauthenticated" } }` with `WWW-Authenticate: Cloudflare-Access realm="site"` and a log line naming only the reason. The env schema refuses "access" without `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`, so it never fails open. setup-cloudflare writes both (the team domain from `/access/organizations`, the AUD from the app). It reads the header, not `ctx.access`: Cloudflare's docs say a Worker with static assets, which Start has through the Vite plugin, does not get `ctx.access`. Static files are covered by Access at the edge only.
-
-How Access is set up, through the API (sources: cloudflare-docs `src/content/docs/workers/configuration/cloudflare-access.mdx`, `cloudflare-one/integrations/identity-providers/*.mdx` and `cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json.mdx`, and `cloudflare/api-schemas` `openapi.json`, all read 2026-11-22): `GET /accounts/{id}/workers/workers` finds the Worker's id; one identity provider per login (`POST /access/identity_providers` with `type` and `config`); a service token (`POST /access/service_tokens`, `duration: 8760h`; its secret is returned once and goes straight to `.env.cloudflare.local`, mode 600, and to `gh secret set` only on `ci = "actions"`); one `self_hosted` app (`POST /access/apps`, or `PUT /access/apps/{id}` to change it) with destination `{ type: "worker", worker_id }`, `allowed_idps` the logins, and two policies, `non_identity` with `{ service_token: { token_id } }` and `allow` with `email`, `email_domain` and `github-organization` rules. Not yet run against a real account: that `worker_id` is the id `workers/workers` returns, that inline policies are accepted on create and update, that the app list returns `policies` and `aud`, the `github-organization` rule key (from the schema; the docs have no example), the token permission names, and every provider console link (those steps live in the `secrets` skill's `providers/` files, which mark what was checked). If the API refuses, the dashboard path is Workers & Pages → the Worker → Access → Protect this Worker behind Access, All traffic. Worker-level Access refuses WebSocket upgrades with 403.
-
-Agents checking a protected preview (the `qa` skill) send the same headers: Playwright through `e2e/gate.ts` (set `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`, or `SITE_PASSWORD`, in the shell), `curl -H` otherwise. The headers go only to the site's own origin, never to Clerk or another third party. A person asks for the password or signs in with a login.
+Agents checking a protected preview (the `qa` skill) send the protection's headers (`CF-Access-Client-Id` and `CF-Access-Client-Secret`, or `x-site-password`): Playwright through `e2e/gate.ts` (set `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`, or `SITE_PASSWORD`, in the shell), `curl -H` otherwise. The headers go only to the site's own origin, never to Clerk or another third party. A person asks for the password or signs in with a login.
 
 ### Protecting production with Access
 
@@ -188,6 +156,7 @@ Changing a budget, a security header or the CSP, a limit, the crawler policy, a 
 |---|---|
 | `references/slice-0.md` | Installing the stack pack in a new project: copy, rename, first run and local checks, GitHub, Cloudflare and the person's controls (Slice 0). Not for a change in an existing app. |
 | `references/cloudflare-agent-setup.md` | Slice 0, step 9: offering Cloudflare's agent tools. |
+| `references/test-site-protection.md` | Setting up or changing the test and preview protection: Slice 0 step 8, or a later change of mode, logins or who may sign in. |
 | `references/code-rules.md` | Diagnosing a lint or check result, or changing a code rule, its config or an exception (Code rules and checks). Not for routine code that passes `pnpm check`. |
 | `references/change-it-safely.md` | Changing a budget, a security header or the CSP, a limit, the crawler policy, an open path, a variable or a binding (Change it safely). Not for a change confined to display text. |
 | `references/launch.md` | Checking launch state, preparing a launch or closing the site again (Coming soon and going live). |
@@ -195,6 +164,7 @@ Changing a budget, a security header or the CSP, a limit, the crawler policy, a 
 | `references/tanstack/README.md` | Picking a recipe, or adding a new default library. |
 | `.agents/skills/secrets/setup/<vendor>.md` | Offering Drizzle's or shadcn/ui's agent tools, or an add-on's vendor tools (Stripe, Supabase, Sentry, Resend), or PostHog. The pack already has Drizzle, shadcn/ui and Tailwind. |
 | `references/routes-data.md` | Route, query or server data work: a route, search param, param parser, loader, query or write (see Routes, search params and server data). |
+| `references/optional-add-ons.md` | Selecting or applying a pack extension (see Optional add-ons). Not for a change that uses none. |
 | `references/tanstack/<name>.md` | An issue's `Recipes:` line names it. `start`, `router` and `query` also when a rule in `references/routes-data.md` is unclear. |
 
 ## Netlify
@@ -203,9 +173,4 @@ Netlify is the only alternative host. Swap `@cloudflare/vite-plugin` for `@netli
 
 ## Optional add-ons
 
-- **Local-first with Dexie:** IndexedDB as the client's owner of a resource, an outbox synced with last-write-wins on a server `version`, and undo history from Immer patches. One owner per resource: never the same rows in TanStack Query and Dexie. Add client-made ids, `baseVersion` and tombstones to the server side when you do.
-- **Prerendered marketing pages:** `prerender` in `tanstackStart()` for pages that don't depend on the session; they are served without running the Worker. A prerendered page can't carry a per-response nonce: give it a hash-based CSP built from the final HTML instead, in its own `_headers` rule. List unlinked pages in `pages[]`.
-- **A static 404 for unknown URLs:** only once every page is prerendered (`not_found_handling: "404-page"`); until then the Worker renders the 404 and scanner paths are answered without a render.
-- **File uploads** to R2 through a server route, not a server function, with its own body cap (`r2-uploads` add-on).
-
-The add-ons in `stacks/tanstack-start-addons/` follow the environments: each binding goes in all three blocks, `sentry` and `jobs` replace the pack's `src/server.ts` with one that wraps it, `beforeStart` first (so the guards still run), and third-party origins go in `CSP_EXTRA`.
+**Selecting or applying a pack extension** (local-first with Dexie, prerendered pages, a static 404, R2 uploads, or an add-on from `stacks/tanstack-start-addons/`)? Load [the add-ons reference](references/optional-add-ons.md) first: each choice, its compatibility notes, where its bindings go and the add-on paths. A change that uses none of them skips that file.

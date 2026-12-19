@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { safeEnv } from "./helpers.mjs";
 import { parseProviders } from "../../stacks/tanstack-start/scripts/connect/providers.ts";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const root = new URL("../../", import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), "utf8");
@@ -69,7 +70,7 @@ test("AC-536-2: WHEN the test reads the secrets skill THEN the pack-without-the-
 });
 
 test("AC-536-2 support: the Go forms in the other skills name the host's login and the deploy's variables by name only", () => {
-  const coordinate = read(`${SKILLS}coordinate/SKILL.md`);
+  const coordinate = coordinateText();
   const reach = coordinate.split("\n").find((l) => l.includes("Can the next merge reach the test site?"));
   assert.match(reach, /gcloud/, "coordinate's test-site check names the host login for a Go service");
   assert.match(reach, /--cloud-run/, "and the dry run that names each empty variable");

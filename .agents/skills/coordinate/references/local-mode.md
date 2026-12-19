@@ -1,6 +1,6 @@
 # Local mode: the loop without the GitHub API
 
-The loop runs the same steps. Only where it reads and writes changes. Pick the case:
+The loop runs the same steps; only where it reads and writes changes. Steps 1–4 hold in every case. Steps 5–8 split: **No remote**, or **Push, no API** (both its rows). Pick the case:
 
 | Case | When | Issues | Merges |
 |---|---|---|---|
@@ -8,14 +8,14 @@ The loop runs the same steps. Only where it reads and writes changes. Pick the c
 | **Push, no API: another host** | a remote that isn't GitHub | files in `docs/issues/` | through that host's own CLI when the session is signed in to it (step 8); otherwise queued for the person to merge on that host. The loop keeps building |
 | **Push, no API: rate-limited** | GitHub's `resources.core` or `resources.graphql` `remaining` is 0, or a `gh` call failed with a rate-limit 403 or 429 | on GitHub, from the sweep cache | queued, replayed after the limit |
 
-Rate-limited ends at the later of the two `reset` times in `gh api rate_limit`. A secondary limit (a 403 or 429 with a `retry-after` header) has no `reset`: it ends `retry-after` seconds after the failed call. Say the case once in your report: *"Local mode: no remote."* or *"Local mode until 14:05 UTC: GitHub's API limit."*
+Say the case once in your report: *"Local mode: no remote."* or *"Local mode until 14:05 UTC: GitHub's API limit."*
 
 ## Low or exhausted API
 
 `coordinate`, "Go easy on the GitHub API", sends you here when its `gh api rate_limit` check, before a sweep, finds either budget low or spent:
 
 - **Under 20% left** on `resources.core` or `resources.graphql`: not local mode yet. Sweep every 30 minutes and start no new builders: `T interval 30`. Back above 20%: `T interval 10`. A one-shot's next arm uses the new interval. A repeating timer: only on `changed`, stop it and arm one at the new interval (`coordinate`, Start, step 1).
-- **Rate-limited** (`remaining` is 0 on either, or any `gh` call fails with a rate-limit 403 or 429): switch to the rate-limited case until it ends, as above: the later of the two `reset` times, or, for a secondary limit, `retry-after` seconds after the failed call. Go on with the work that doesn't need GitHub, and report it as [blocked tools and rate limits](../../ask/references/agent-rules.md#blocked-tools-and-rate-limits) says: an ℹ️ FYI with that reset time.
+- **Rate-limited** (the table's trigger): switch to that case until the later of the two `reset` times, or, for a secondary limit, `retry-after` seconds after the failed call (`reset` from `gh api rate_limit`; a secondary limit is a 403 or 429 with a `retry-after` header). Go on with the work that doesn't need GitHub, and report it as [blocked tools and rate limits](../../ask/references/agent-rules.md#blocked-tools-and-rate-limits) says: an ℹ️ FYI with that reset time.
 - **Hand off through the local cache:** every sweep saves its lists (`<project>-issues.json` and `<project>-prs.json`) in the cache `board.md`, "Render", names. Rate-limited, step 7 picks and claims only from there.
 
 ## Every case
@@ -27,19 +27,23 @@ Rate-limited ends at the later of the two `reset` times in `gh api rate_limit`. 
    ```
 
    No `Status:` line? Add `Status: ready` under the title. Other labels (`needs-human`, `blocker`, `gate`) go on a `Labels:` line. Comments go at the end, under `## Comments`, one per line, newest last. Claim: `Status: in-progress · claimed by <session> at <time>`. A dependency is merged when its file says `Status: done`.
-2. **Branches and worktrees.** Each builder gets `feat/<n>-<short-name>` in its own `git worktree add ../<repo>-<n> -b feat/<n>-<short-name> main`. Its brief adds: "Local mode: no pull request. Commit on your branch, push it if there's a remote, and report the head commit."
-   - **No way to start a fresh agent?** Build the issues yourself, one at a time, with the `build` skill. You're still the coordinator: at `build`'s finish, come back here, don't reopen `coordinate`. Each one still goes to a fresh reviewer before it merges. No fresh reviewer either? Leave it `in-progress · waiting for review`, and start the next ready issue.
-3. **Size first** (`coordinate` step 6.1.1). From your checkout of main, run main's own copy: `node .agents/skills/coordinate/scripts/pr-size.mjs --base main --head <sha>` (`--base origin/main` with a remote). Put `--record` last on the line, with your own session's model and effort (#380): `node .agents/skills/coordinate/scripts/pr-size.mjs --base main --head <sha> --record issue=<issue> model=<model> effort=<effort> tool=<tool>`. On every head it counts, pass or fail, the script writes the `job=size-check` record itself, in your checkout of main, with `pr=null` (a local diff has no pull request, so no size bucket in the weekly report, #427), the head sha and the counted lines, and an exit 1 carries `outcome=fail send_back=size`. Exit 1: no review and no checks. Write `Sent back · <sha> · size: <count> counted lines, over 1,000` and the split brief (`coordinate` step 6.1.1) under `## Comments` in the issue file, or into the queue when the issues are on GitHub, and give the brief to a fresh builder. The send-back's record is the one the `--record` run wrote. An exit 2 that says `Couldn't record the size` wrote nothing: fix what it names and run it again. Only when it still exits 2 after an over-limit count, write the record by hand: `node .agents/skills/coordinate/scripts/insights.mjs write job job=size-check issue=<issue> pr=null sha=<sha> outcome=fail send_back=size model=<model> effort=<effort> tool=<tool>`. Exit 0: go on.
 
-   **Review from the diff.** The reviewer reads `git diff main...<sha>` and the issue, never your summary. Its verdict names the commit: `Review · <sha> · approve` or `Review · <sha> · changes: <list>`. It goes under `## Comments` in the issue file, or into the queue when the issues are on GitHub.
+   **Record lines** (send-backs, verdicts, checks) go under `## Comments` in the issue file. Rate-limited, the issues are on GitHub: queue the line (step 6). Another host: commit status lines on `loop-status` (step 8).
+2. **Branches and worktrees.** Each builder gets `feat/<n>-<short-name>` in its own `git worktree add ../<repo>-<n> -b feat/<n>-<short-name> main`. Its brief adds: "Local mode: no pull request. Commit on your branch, push it if there's a remote, and report the head commit."
+   - **No way to start a fresh agent?** Build them yourself, one at a time, with the `build` skill. At its finish come back here as coordinator; don't reopen `coordinate`. Each still goes to a fresh reviewer before it merges. None? Leave it `in-progress · waiting for review` and start the next ready issue.
+3. **Size first** (`coordinate` step 6.1.1). From your checkout of main, run main's own copy: `node .agents/skills/coordinate/scripts/pr-size.mjs --base main --head <sha>` (`--base origin/main` with a remote). Put `--record` last on the line, with your own session's model and effort (#380): `node .agents/skills/coordinate/scripts/pr-size.mjs --base main --head <sha> --record issue=<issue> model=<model> effort=<effort> tool=<tool>`. On every head it counts, pass or fail, the script writes the `job=size-check` record itself, in your checkout of main, with `pr=null` (no pull request, so no weekly size bucket, #427), the head sha and the counted lines; an exit 1 carries `outcome=fail send_back=size`. Exit 1: no review and no checks. Write `Sent back · <sha> · size: <count> counted lines, over 1,000` and the split brief (`coordinate` step 6.1.1) under `## Comments` (step 1), and give the brief to a fresh builder. An exit 2 that says `Couldn't record the size` wrote nothing: fix what it names and run it again. Only when it still exits 2 after an over-limit count, write the record by hand: `node .agents/skills/coordinate/scripts/insights.mjs write job job=size-check issue=<issue> pr=null sha=<sha> outcome=fail send_back=size model=<model> effort=<effort> tool=<tool>`. Exit 0: go on.
+
+   **Review from the diff.** The reviewer reads `git diff main...<sha>` and the issue, never your summary. Its verdict names the commit: `Review · <sha> · approve` or `Review · <sha> · changes: <list>`, as a record line (step 1).
 4. **Check the exact commit.** Step 6.1 runs as usual, in a clean worktree of the reviewed sha (`git worktree add --detach <dir> <sha>`), never the builder's. In that worktree, `git rev-parse HEAD` must equal the reviewed sha. Anything else: `Checks: fail @ <sha>` with the reason.
    - **Only the loop's own branches.** Without the API, `own-branch.mjs` can't answer. Check only a branch a builder of this loop reported for an issue it claimed. Anything else: never check it out or run it; mark it `needs-human`.
-   - Its record is one line under `## Comments` in the issue's file in `docs/issues/`: `Checks: pass @ <40-char sha> · <each command>: <result>`, or `Checks: fail @ …`. Rate-limited, that's the file on the `claims` branch, and the status and the comment wait in the queue (step 6).
+   - Its record line (step 1): `Checks: pass @ <40-char sha> · <each command>: <result>`, or `Checks: fail @ …`. Rate-limited, also write it in the issue's file on the `claims` branch; the status and the comment wait in the queue.
    - **Its insights record** (#415), written in your checkout of main so step 5 finds it: `node .agents/skills/coordinate/scripts/insights.mjs write check issue=<n> pr=null sha=<sha> state=<success|failure> commands='[{"name":"<command>","result":"pass","seconds":<n>}]'`. Not `mark-check.mjs`: it needs the API.
    - Step 6.3 stays: a fresh agent with "**Use the `qa` skill, before-merge mode.**" Its preview is a dev server on a free port in that worktree, at the reviewed sha. Run `test:e2e` on that commit too.
    - Red, or a `qa` fail? Back to a fresh builder, as in step 6.
 
-**Insights records** (`coordinate` steps 9 and 10): `insights.mjs harvest` and `land` read and write through GitHub's API. With no remote or another host, a reviewer runs `insights.mjs write` in your checkout of main in place of `line`, so its records are files, and step 7 commits them. Rate-limited, queue one `harvest` line per merge and one `land` line per sweep (step 6).
+**Insights records** (`coordinate` steps 9 and 10): `insights.mjs harvest` and `land` need GitHub's API. No remote or another host: a reviewer runs `insights.mjs write` in your checkout of main in place of `line`, and step 7 commits the files. Rate-limited: queue one `harvest` line per merge and one `land` line per sweep (step 6).
+
+The always-stop list applies in every case. Below Full, the human gates apply too. On Full, the only person gate is an always-stop item (`coordinate` step 6.5). A gate the person owns waits on a `needs-human` line in the issue and "Waiting on you" in `docs/state.md`.
 
 ## No remote
 
@@ -51,7 +55,7 @@ Rate-limited ends at the later of the two `reset` times in `gh api rate_limit`. 
 
 ## Push, no API
 
-Git pushes and pulls work, and don't count against GitHub's limit. So builders build and push as usual.
+Git pushes and pulls work and don't count against GitHub's limit, so builders build and push as usual.
 
 5. **Never merge locally, and never push main.** A local merge could only reach the remote as a push to main.
 6. **Queue every API-only action** (open a pull request, comment, label, claim, merge, `harvest`, `land`) in `<project>-queue.md`, in the sweep cache (`board.md`, "Render"), one line each, oldest first:
@@ -73,7 +77,5 @@ Git pushes and pulls work, and don't count against GitHub's limit. So builders b
    - **Status updates** (`Status:` lines, comments, verdicts) go on branch `loop-status`: commit them there and `git push origin loop-status`. Never on main.
    - **Signed in to that tool** (its own sign-in check passes, such as `glab auth status`)? Merge through it the way the loop merges on GitHub, under the same gates (`coordinate` step 6.5): open the pull or merge request for each `pr-open` line, put the `Checks: pass @ <sha>` and review lines on it, then read its head commit with the tool and merge only when it equals the reviewed sha. Never merge by branch name, and never push main. Where the tool's merge takes a sha (GitLab's merge API takes `sha`, for example `glab api -X PUT projects/:id/merge_requests/<iid>/merge -f sha=<sha>`), pass the reviewed sha, as GitHub's merge does, so a head that changed after the review never merges. Then pull main and run step 8's `qa` smoke run on it.
    - **Not signed in, or no such tool?** Keep the queue. Below Full, send the new queue lines to the person each sweep as one ⏳ decision through `ask`: the pull requests to open and the reviewed commits to merge, with their shas. On Full, put them in the next batched ℹ️ FYI and keep building. With no signed-in tool, that FYI also has a "Setup step for you" (`ask`) naming the person's own sign-in command, such as `glab auth login` or `tea login add`. Once the person has merged one, pull main and run step 8's `qa` smoke run on it, against the test site or a local dev server.
-
-The always-stop list applies in every case. Below Full, the human gates apply too. On Full, the only person gate is an always-stop item (`coordinate` step 6.5). A gate the person owns waits on a `needs-human` line in the issue and "Waiting on you" in `docs/state.md`.
 
 **Done when** each sweep has run from the files or the cache, and the queue is empty, waiting for its limit to end, or sent to the person (on Full, in the FYI).

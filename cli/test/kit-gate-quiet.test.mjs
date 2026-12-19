@@ -8,6 +8,7 @@ import { loopJobs } from "../../.agents/skills/coordinate/scripts/gate.mjs";
 import { spawnSync } from "./child.mjs";
 import { put, read, safeEnv, tmp } from "./helpers.mjs";
 import { LINUX, fail, fixture, pass, run, runWith } from "./kit-gate-fixture.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 test("AC-1257-1: a busy machine gives GATE NOT QUIET with the jobs it saw, exit 3 and no test run", LINUX, () => {
   const busy = fixture({ quiet: '{ list: async () => ["101 claude", "202 test run"], seconds: 0 }' });
@@ -154,7 +155,7 @@ test("#1627: a --caller that isn't a decimal pid above 1 prints the usage, exits
 });
 
 test("#1627: coordinate step 6.1 says to run the gate attached, and a detached run passes --caller $PPID", () => {
-  const skill = read(fileURLToPath(new URL("../../", import.meta.url)), ".agents/skills/coordinate/SKILL.md");
+  const skill = coordinateText();
   const kitGate = skill.split("\n").find((line) => line.includes("**On a kit gate machine approved for unfenced checks,**"));
   assert.match(kitGate, /Run it in the foreground, or in the shell tool's own background\./);
   assert.match(kitGate, /A detached run \(`procs\.mjs start`, `setsid -f` or `nohup … &`\) adds `--caller \$PPID`/);
@@ -162,7 +163,7 @@ test("#1627: coordinate step 6.1 says to run the gate attached, and a detached r
 });
 
 test("AC-1257-4: coordinate step 6.1 says the gate runs on a quiet machine and caps the loop's jobs", () => {
-  const skill = read(fileURLToPath(new URL("../../", import.meta.url)), ".agents/skills/coordinate/SKILL.md");
+  const skill = coordinateText();
   const kitGate = skill.split("\n").find((line) => line.includes("**On a kit gate machine approved for unfenced checks,**"));
   assert.ok(kitGate, "step 6.1.3 names the kit gate machine");
   assert.match(kitGate, /The gate runs on a quiet machine/);
@@ -172,7 +173,7 @@ test("AC-1257-4: coordinate step 6.1 says the gate runs on a quiet machine and c
   assert.match(kitGate, /a failure stays a failure, and only the baseline excuses one/);
   const notQuiet = skill.split("\n").find((line) => line.includes("**`GATE NOT QUIET <sha>"));
   assert.ok(notQuiet, "step 6.1.1 names the GATE NOT QUIET verdict");
-  assert.match(notQuiet, /exit 3\*\* \(#1257\)/);
+  assert.match(notQuiet, /exit 3\*\*: other loop jobs/);
   assert.match(notQuiet, /post no `Checks:` line/);
   assert.match(notQuiet, /run the gate again next sweep/);
 });

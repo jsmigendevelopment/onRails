@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { safeEnv, tmp } from "./helpers.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/timer.mjs", import.meta.url));
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
@@ -158,7 +159,7 @@ test("#221 nice 1: duplicate none lines collapse to one live line when armed", (
 
 /** The text of a skill, from `start` up to (not including) `end`. */
 const section = (file, start, end) => {
-  const text = read(file);
+  const text = file === ".agents/skills/coordinate/SKILL.md" ? coordinateText() : read(file);
   const a = text.indexOf(start);
   assert.ok(a >= 0, `${file} has ${start}`);
   const b = end ? text.indexOf(end, a + start.length) : text.length;
@@ -273,7 +274,7 @@ test("AC-222-2: coordinate refreshes the sweep timer every 20 minutes in a long 
 
 test("AC-206-5, AC-206-6: the synced copies carry the same supervisor lines", () => {
   for (const root of COPIES) {
-    assert.ok(read(`${root}/coordinate/SKILL.md`).includes(MESSAGE), `${root}/coordinate`);
+    assert.ok(coordinateText(`${root}/coordinate`).includes(MESSAGE), `${root}/coordinate`);
     assert.match(read(`${root}/afk/references/overnight.md`), /stop the sweep timer and the supervisor/, `${root}/afk`);
     assert.match(read(`${root}/coordinate/scripts/timer.mjs`), /supervisor-armed/, `${root}/coordinate/scripts/timer.mjs`);
   }

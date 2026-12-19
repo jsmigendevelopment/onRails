@@ -235,6 +235,13 @@ export default tseslint.config(
     rules: { 'local/worker-env-in-handler': 'error' },
   },
   {
+    // A server function's .validator() takes the typed pass-through, never a schema, so bad input
+    // comes back as the field-error envelope (the stack skill's Gotcha 4). The rule only looks at
+    // createServerFn() chains.
+    files: ['src/**/*.{ts,tsx}'],
+    rules: { 'local/server-fn-validator-pass-through': 'error' },
+  },
+  {
     files: ['src/modules/*/ui/views/**/*.{ts,tsx}'],
     rules: { 'local/view-reads': 'error' },
   },
@@ -242,6 +249,12 @@ export default tseslint.config(
     // At most 100 bound parameters per D1 statement (the stack skill's Gotcha 9).
     files: ['src/**/*.{ts,tsx}'],
     rules: { 'local/d1-bind-limit': 'error' },
+  },
+  {
+    // D1 has no interactive transactions: one statement or db.batch() (the stack skill's Gotcha 1).
+    // Only the D1 adapters: the memory fake and other databases are left alone.
+    files: ['src/modules/*/server/*.repository.drizzle.ts'],
+    rules: { 'local/d1-no-transaction': 'error' },
   },
   {
     // One QueryClient per request on the server (the stack skill's Gotcha 10), and the skeleton's
@@ -256,6 +269,11 @@ export default tseslint.config(
       'local/no-retry-on-mount': 'error',
       'local/zod-jitless': 'error',
     },
+  },
+  {
+    // A server-rendered AppError keeps its code on hydration (the stack skill's Gotcha 18).
+    files: ['src/start.ts'],
+    rules: { 'local/start-error-adapter': 'error' },
   },
   {
     // Vite 8's native config loader needs explicit extensions on local imports (the stack skill's Gotcha 25).
@@ -314,6 +332,11 @@ export default tseslint.config(
       // A dynamic page parses its params with params.parse (the stack skill's Typed params rule).
       'local/params-need-parse': 'error',
     },
+  },
+  {
+    // An API route answers an unhandled method with 405, never the HTML shell (gotcha 33). Page routes are left out.
+    files: ['src/routes/api/v1/**/*.{ts,tsx}'],
+    rules: { 'local/api-route-any': 'error' },
   },
   {
     files: ['src/**/*.{ts,tsx}'],
