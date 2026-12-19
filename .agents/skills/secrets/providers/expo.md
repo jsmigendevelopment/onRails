@@ -15,7 +15,7 @@ EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY   the same Clerk key as the web app (see clerk
 
 `EXPO_PUBLIC_*` values are never secrets: anyone with the app can read them.
 
-**No token is needed today.** Nothing in the pack runs `eas` for you, so `EXPO_TOKEN` isn't used. You need one only to run `eas` somewhere you can't sign in. `[V]` (the pack has no EAS step)
+**No token is needed today:** the pack has no `eas` step `[V]`, so you sign in (Walkthrough step 1). `EXPO_TOKEN` is for one case, at the Walkthrough's end.
 
 **For `pnpm connect`.** The block below tells the script which names this file fills, where each one goes and which page to open. The steps stay in the sections below; the script prints them short. Format: the `secrets` skill.
 
@@ -67,7 +67,7 @@ For an agent driving the browser once the person has signed in (`secrets`, "Keys
    gh variable set E2E_CLERK_PUBLISHABLE_KEY
    ```
 
-Only if `eas` runs later where nobody is signed in (a server; never GitHub Actions): make a token at https://expo.dev/settings/access-tokens, turn on **Limit access**, and keep it in that machine's shell. On `ci = "actions"` only, store it with `gh secret set EXPO_TOKEN --env <env>`. `[V]`
+Only if `eas` runs later where nobody is signed in (a server; never GitHub Actions): make a token at https://expo.dev/settings/access-tokens with **Limit access** on, and keep it in that machine's shell. On `ci = "actions"` only, store it with `gh secret set EXPO_TOKEN --env <env>`. `[V]`
 
 When it worked: `eas build --profile preview` finishes, and the installed app shows sign-in and reaches the test API.
 
