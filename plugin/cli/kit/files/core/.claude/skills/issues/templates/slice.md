@@ -6,12 +6,11 @@ title: "[pass N] <slice>: <what a user can do after this>"
 
 ## Goal
 
-<!-- One or two sentences. What a user can do once this is merged. -->
+<!-- One or two sentences: what a user can do once this is merged. -->
 
 ## Try it
 
-<!-- What the person does on the test site once this is merged, and what they see. One or two sentences.
-     From the step's row in docs/pyramid.md. No try line, no issue: it's part of another step. -->
+<!-- One or two sentences: what the person does on the test site, and what they see. From the step's row in docs/pyramid.md. No try line, no issue: it's part of another step. -->
 
 ## Why
 
@@ -19,9 +18,8 @@ title: "[pass N] <slice>: <what a user can do after this>"
 
 ## Decisions
 
-<!-- Each choice this step needs, one line each, with where it was made: docs/<path>, library:<path>, or the dossier: line a research dossier ends with.
-     A choice not made yet is "- <the decision> · open". The issue can't be status:ready until it's made.
-     No choices? Leave the section empty or delete it: a small fix needs none. -->
+<!-- One line per choice this step needs, with where it was made: docs/<path>, library:<path>, or the dossier: line a research dossier ends with.
+     Not made yet: "- <the decision> · open", which blocks status:ready. No choices (a small fix)? Leave the section empty or delete it. -->
 - <the decision> · source: docs/decisions/<issue>-<n>.md
 
 ## Pyramid
@@ -32,11 +30,10 @@ title: "[pass N] <slice>: <what a user can do after this>"
 ## Acceptance checks
 
 <!-- Written before the build. One result each. The test that proves it has the ID in its title.
-     auto  = becomes an automated test that the local gate runs on every pull request
+     auto  = becomes an automated test that the local gate runs on every pull request; ends with a Proof line as below
      agent = needs judgement; a fresh agent checks it on the preview before merge
-     Each auto check ends with a Proof line: the test or fixture, then "catches:" and the wrong build its assertion would catch.
      A check that keeps old behaviour names that behaviour, never only "existing tests pass".
-     Unsure? Write [NEEDS CLARIFICATION: <question>]. The issue can't be status:ready until it's answered. -->
+     Unsure? Write [NEEDS CLARIFICATION: <question>]; it blocks status:ready until answered. -->
 - [ ] `auto` AC-<issue>-1: WHEN  THEN 
   Proof — <test or fixture>; catches: <the wrong build it catches>. Example: Proof — a signed-out request in the route test; catches: a build that skips the session check returns 200, not 401.
 - [ ] `auto` AC-<issue>-2: WHEN  THEN 
@@ -47,14 +44,14 @@ title: "[pass N] <slice>: <what a user can do after this>"
 
 ## Out of scope
 
-<!-- The fence. Nearby things this issue must not do, the behaviour or files it must leave as they are, and linked issues that own the neighbouring work. -->
+<!-- The fence: nearby things this issue must not do, behaviour or files it must leave as they are, and linked issues that own the neighbouring work. -->
 - 
 
 ## Dependencies
 
-- **Blocks start:** # <!-- issues that must merge before this one can begin -->
-- **Blocks merge:** # <!-- issues that must merge first, though this one can be built meanwhile -->
-- **Already satisfied:** # <!-- issues this once needed that are merged -->
+- **Blocks start:** # <!-- must merge before this one can begin -->
+- **Blocks merge:** # <!-- must merge first; this one can be built meanwhile -->
+- **Already satisfied:** # <!-- once needed, now merged -->
 
 ## Touches
 
@@ -77,11 +74,11 @@ title: "[pass N] <slice>: <what a user can do after this>"
 ## Routing
 
 **Complexity:** <!-- 1–10 · one-line reason. Aim for 4 or under. At 5 to 7, say why it can't be cut. Above 7: split it. The scale is in the issues skill. -->
-**Size:** <!-- the changed lines its pull request will have, not counting generated files, lockfiles and test fixtures, then the files or modules: "about 300 lines · features/lists, lib/money.ts". 1,000 or more: split it. The parent of a split: "Size: split into #<child>, #<child>". Only a change that can't be split, like a mechanical rename: "Size: exception: <reason>". -->
+**Size:** <!-- changed lines in its pull request, not counting generated files, lockfiles and test fixtures, then the files or modules: "about 300 lines · features/lists, lib/money.ts". 1,000 or more: split it. The parent of a split: "Size: split into #<child>, #<child>". Only a change that can't be split, like a mechanical rename: "Size: exception: <reason>". -->
 **Override:** <!-- Leave blank to use the routing table. -->
 
 **Priority:** p0 / p1 / p2 / p3
 **Skills:** `build`, <!-- up to two more, named exactly -->
 
-**Docs:** <!-- comma-separated names from .agents/docs/README.md, when applicable -->
-**Recipes:** <!-- the default libraries this needs, by recipe name: form, table, charts, markdown, highlight, virtual, hotkeys, start, router, query. Leave blank if none -->
+**Docs:** <!-- comma-separated names from .agents/docs/README.md, if any -->
+**Recipes:** <!-- default libraries by recipe name, if any: form, table, charts, markdown, highlight, virtual, hotkeys, start, router, query -->

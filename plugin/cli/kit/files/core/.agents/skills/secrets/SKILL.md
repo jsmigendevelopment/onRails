@@ -1,6 +1,6 @@
 ---
 name: secrets
-description: Use when an app needs API keys, env vars or accounts wired up ("set up the env vars", "add my keys", "wire up Clerk", or slice 0 of a new app).
+description: Use when wiring up accounts, API keys or env vars for an app, at slice 0 or later ("add my keys").
 ---
 
 # Secrets: wire every key without pasting it into chat

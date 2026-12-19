@@ -24,9 +24,9 @@ CLERK_SECRET_KEY             sk_test_... or sk_live_...   secret
 CLERK_JWT_KEY                optional, the JWKS Public Key (PEM), public
 ```
 
-These are Clerk's own names for TanStack Start: its quickstart's `.env`, and what `clerk env pull` writes (`framework.ts` in `clerk/cli`). `[V]` The Worker reads the publishable key at runtime despite the `VITE_` prefix; it's public either way. The pack's old name, `CLERK_PUBLISHABLE_KEY`, still works, with one warning in the Worker log (`env_name_deprecated`): rename it when you next touch the file.
+These are Clerk's own TanStack Start names, which `clerk env pull` writes (`framework.ts` in `clerk/cli`). `[V]` The Worker reads the publishable key at runtime despite the `VITE_` prefix; it's public either way. The old name, `CLERK_PUBLISHABLE_KEY`, still works (`env_name_deprecated` below).
 
-The mobile app (monorepo pack) reads `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY`: the same key as the web app. Clerk's CLI writes that name for Expo too. `[V]`
+The mobile app (monorepo pack) reads the same key as `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY`, which Clerk's CLI writes for Expo. `[V]`
 
 **Which keys where.** A Clerk app has two instances. `[V]`
 
@@ -37,11 +37,11 @@ The mobile app (monorepo pack) reads `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY`: the sa
 
 Production keys need a domain you own and can add DNS records to. They don't work on a host's shared domain such as `*.workers.dev`. `[V]` (Clerk names `*.vercel.app`; workers.dev is the same case.)
 
-**Go backend.** A Go service (decision 340-1) checks sign-in with Clerk's Go SDK, which must be given the Clerk secret key. `[V]` The publishable key stays with the TypeScript web app that calls the service. The block's `to` lists below (`.env.local`, `wrangler`) are the web pack's: a Go service has no Worker. Its `.env.example` is #353's and is not on main yet, so only what is picked is named here:
+**Go backend.** A Go service (decision 340-1) checks sign-in with Clerk's Go SDK, which must be given the Clerk secret key. `[V]` The publishable key stays with the TypeScript web app that calls the service. The connect block's `to` lists are the web pack's (a Go service has no Worker), and its `.env.example` (#353) is not on main yet, so only what is picked is named here:
 - `CLERK_SECRET_KEY` (secret): in the git-ignored `.env.local` for local, and `.env.test.local` or `.env.production.local` for the host. Then `node .agents/skills/secrets/scripts/push-secrets.mjs --cloud-run` puts it in Secret Manager as `api-<env>-CLERK_SECRET_KEY` (value on stdin), and the deploy wires it into the service. Make it in section 1's "No CLI?" way: `clerk env pull` writes the web pack's names, not a Go service's.
 - The sites that may sign in (the SDK's `AuthorizedPartyMatches` takes them, decision 340-1): not secret, a plain variable the push script sets on the Cloud Run service. Its name, and whether the SDK's `azp` check or `golang-jwt` with `keyfunc` is used, are #353's to pick. The fallback needs no secret key: it reads Clerk's public keys from the Frontend API URL. `[U]` (the dossier infers it)
 
-**For `pnpm connect`.** The block below tells the script which names this file fills, where each one goes and which page to open. The steps stay in the sections below; the script prints them short. Format: the `secrets` skill.
+**For `pnpm connect`.** The block below names what this file fills, where each goes and which page to open; the script prints the steps below short. Format: the `secrets` skill.
 
 ```json connect
 {
@@ -69,11 +69,11 @@ For an agent driving the browser once the person has signed in (`secrets`, "Keys
 
 ## Clerk's CLI, and its agent prompt (reviewed copy)
 
-Clerk publishes a CLI and a setup prompt for agents. This is the part that fits this kit, checked against the sources above on 2026-11-23. `[V]` unless marked.
+The part that fits this kit, checked against the sources above on 2026-11-23. `[V]` unless marked.
 
 - Run it with `pnpm dlx clerk@latest` (npm: `npx -y clerk@latest`). Never install it globally.
 - **This pack already has Clerk wired.** That's Clerk's "existing Clerk project" case: **never run `clerk init`.** A signed-out `init` can make a second app and replace the keys.
-- **Accountless (keyless) mode doesn't apply to this pack.** `init` and the SDK can make a claimable app with temporary keys and no account. But the pack turns Clerk off unless both keys are set (`src/server/auth.ts`, read on 2026-11-23), so with no keys there's no sign-in at all, keyless or not. Local dev without a Clerk account works; sign-in is just off.
+- **Accountless (keyless) mode doesn't apply to this pack.** `init` and the SDK can make a claimable app with temporary keys and no account, but the pack turns Clerk off unless both keys are set (`src/server/auth.ts`, read on 2026-11-23). Local dev without a Clerk account works with sign-in off.
 - **Clerk's agent skills.** `npx skills add clerk/skills`. Offer them; install only on a yes.
 - **Agent rules from Clerk's prompt that the kit keeps:** never read env files or the claim files (`.clerk/keyless.json`, `.clerk/.tmp/keyless.json`); never choose an app for the person; never pull production keys without `--print`; never write your own pipe into a host's CLI.
 - Other commands: `clerk doctor` (checks the setup), `clerk config pull` and `clerk config patch --dry-run` (sign-in options), `clerk enable orgs`, and for tests in an automated browser `clerk users create --email <unique>+clerk_test@example.com --password <random> --yes` with code `424242`. Ask before creating users in an existing app (below Full). On Full, take the recommended option, record it as "AI pick, not reviewed" and add it to the FYI.
@@ -89,7 +89,7 @@ Not copied on purpose: Clerk's Next.js, Vercel and iOS steps, and anything namin
    pnpm dlx clerk@latest apps list --json
    pnpm dlx clerk@latest link --app <the app id you chose>
    ```
-3. Pull the development keys into the local file, and into the test file the secrets script reads. The agent may run these: they write files and print no values. They write `VITE_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`, the names the pack reads, so nothing needs renaming. `[V]` flags and names:
+3. Pull the development keys into the local file, and into the test file the secrets script reads. The agent may run these: they write the pack's names to files and print no values. `[V]` flags and names:
    ```bash
    pnpm dlx clerk@latest env pull --instance dev
    pnpm dlx clerk@latest env pull --instance dev --file .env.test.local
@@ -141,14 +141,14 @@ A development instance is capped at 100 users and shows a "Development" banner. 
 
 ## Why / if it goes wrong
 
-- **Why the person runs `--print`:** a plain `env pull --instance prod` writes production keys over your development keys. `--print` touches no file, and running it in your own terminal keeps the values out of the agent's chat log. The secrets script then sends each value to GitHub and Cloudflare on stdin and prints names only.
+- **Why the person runs `--print`:** a plain `env pull --instance prod` writes production keys over your development keys. `--print` touches no file, and your own terminal keeps the values out of the agent's chat log. The secrets script sends each value on stdin and prints names only.
 - **`VITE_CLERK_PUBLISHABLE_KEY is missing`** in the Worker log: the file or the Worker has `CLERK_SECRET_KEY` but no publishable key under either name. Run step 3 again.
-- **`env_name_deprecated` in the Worker log:** an environment still has the old `CLERK_PUBLISHABLE_KEY`. It works. Set `VITE_CLERK_PUBLISHABLE_KEY` with the same value (`pnpm connect clerk --force`, or step 3 and the secrets script), then remove the old one (`npx wrangler secret delete CLERK_PUBLISHABLE_KEY --env <env>`, after the person's yes).
+- **`env_name_deprecated` in the Worker log:** an environment still has the old `CLERK_PUBLISHABLE_KEY`. It works; rename it when you next touch the file. Set `VITE_CLERK_PUBLISHABLE_KEY` with the same value (`pnpm connect clerk --force`, or step 3 and the secrets script), then remove the old one (`npx wrangler secret delete CLERK_PUBLISHABLE_KEY --env <env>`, after the person's yes).
 - **Two apps by mistake:** someone ran `clerk init`. Pick one app; don't switch without the person's yes. On Full, keep the app the keys already come from, delete nothing, and record the pick as "AI pick, not reviewed".
 - **Users don't copy** from development to production. Production starts empty. `[V]`
 - **Social logins:** development uses Clerk's shared OAuth credentials. Production needs your own for each provider. `[V]`
 - **Which sites may use a sign-in (`authorizedParties`):** the TanStack Start pack sets it for you from `SITE_URL`, localhost and the test Worker's preview URLs, so there is no extra step. If the app also runs on another domain (a custom test domain, a second production domain), add it to `CLERK_AUTHORIZED_PARTIES` in that environment's `vars` in `wrangler.jsonc`: exact origins like `https://www.example.com`, comma-separated, no `*`. Production with Clerk keys won't start until `SITE_URL` (a GitHub variable on the `production` environment) or `CLERK_AUTHORIZED_PARTIES` is set. `[V]` in the pack's code and tests; `[U]` against a real Clerk instance.
-- **A mobile app (the monorepo-expo pack):** its tokens carry no origin, so `CLERK_ALLOW_NATIVE_TOKENS` is `"true"` in `apps/web/wrangler.jsonc` for every environment (the pack's setup does it), and such a token must also carry an `app` claim equal to `CLERK_NATIVE_APP_CLAIM` there. The person adds that claim in Clerk (below). Clerk's custom session claims are per instance: every token the instance issues carries them, so the claim can't tell two apps on one instance apart. Use one Clerk application per product: another app's mobile users on the same Clerk instance could otherwise call this app's API. The claim makes native sign-in a setting on both sides that fails closed: no claim, a different value, or no `CLERK_NATIVE_APP_CLAIM` is the same 401 as no token. `[V]` in the pack's tests and Clerk's docs; `[U]` with a real phone and a real instance.
+- **A mobile app (the monorepo-expo pack):** its tokens carry no origin, so `CLERK_ALLOW_NATIVE_TOKENS` is `"true"` in `apps/web/wrangler.jsonc` for every environment (the pack's setup does it), and such a token must also carry an `app` claim equal to `CLERK_NATIVE_APP_CLAIM` there. The person adds that claim in Clerk (below). Session claims are per instance, so they can't tell two apps on one instance apart: use one Clerk application per product, or another app's mobile users could call this app's API. It fails closed: no claim, a different value, or no `CLERK_NATIVE_APP_CLAIM` is the same 401 as no token. `[V]` in the pack's tests and Clerk's docs; `[U]` with a real phone and a real instance.
 
   ```text
   Setup step for you · Add the app claim to Clerk's token · about 3 minutes

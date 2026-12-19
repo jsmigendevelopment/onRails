@@ -1,6 +1,6 @@
 ---
 name: afk
-description: Use when the person steps away and the loop should keep going ("afk", "taking a break", "signing off", "good night", "keep building while I sleep").
+description: Use when the person steps away and the loop should keep going ("afk", "good night", "keep building while I sleep").
 ---
 
 # /afk: keep building while you're away

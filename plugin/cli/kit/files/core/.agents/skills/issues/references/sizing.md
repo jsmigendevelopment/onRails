@@ -1,6 +1,6 @@
 # Sizing: scoring an issue and writing a Size line the check reads
 
-Load at step 6, when you score an issue's complexity or correct a `Size:` line that `check-issue-size.mjs` refused. The check is the source of truth: its `ESTIMATE` shape, `LIMIT`, `LOOP_CORE_LIMIT`, `PLAN_TARGET` and `LOOP_CORE` list win over this page, and its message names what to fix.
+Load at step 6 to score an issue or fix a `Size:` line that `check-issue-size.mjs` refused. The check wins over this page (its `ESTIMATE` shape, `LIMIT`, `LOOP_CORE_LIMIT`, `PLAN_TARGET` and `LOOP_CORE` list); its message names what to fix.
 
 ## Scoring complexity
 
@@ -15,13 +15,7 @@ Score the hardest part, not the line count.
 
 ## The Size line the check reads
 
-Write one total, like `Size: about 600 lines · <files or modules>`:
-
-- an optional "about", "~", "roughly" or "up to";
-- one number or a range, each with an optional `k` (`1.2k`, `600-700`);
-- then "lines" or "loc".
-
-Tests count: add them into the one total, never as a second number after a `·`.
+Write one total, like `Size: about 600 lines · <files or modules>`: an optional "about", "~", "roughly" or "up to"; one number or a range, each with an optional `k` (`1.2k`, `600-700`); then "lines" or "loc". Tests count: add them into the one total, never as a second number after a `·`.
 
 | Line | The check says |
 |---|---|
@@ -47,5 +41,5 @@ The loop core is the trust, preflight and procs scripts in `.agents/skills/ask/s
 ## Correcting a refused line
 
 1. Read the check's message: it names the issue and the gap.
-2. Fix the line in the shape above, or split the issue into child issues, each with its own Size line.
+2. Fix the line to one total in the shape above, or split the issue into child issues, each with its own Size line.
 3. Run the check again. **Done when** it exits 0.

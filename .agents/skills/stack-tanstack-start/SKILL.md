@@ -1,6 +1,6 @@
 ---
 name: stack-tanstack-start
-description: Use when slice 0 sets up a TanStack Start app from the stack pack, or when building in one - lint, Drizzle, D1, recipes, Clerk, deploys, Cloudflare Access.
+description: Use when setting up (slice 0) or building a TanStack Start app on Workers with D1 - lint, Drizzle, recipes, Clerk, deploys, Access.
 ---
 
 # Stack pack: TanStack Start on Cloudflare Workers

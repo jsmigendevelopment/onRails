@@ -1,6 +1,6 @@
 # Recipe: TanStack Start
 
-Load with an issue whose `Recipes:` line says `start`: a new route, server function or rendering change in a TanStack Start app. The pack (`stacks/tanstack-start/`) already follows it; this is the checklist for new work.
+Load with an issue whose `Recipes:` line says `start`: a new route, server function or rendering change in a TanStack Start app. The pack (`stacks/tanstack-start/`) already follows it.
 
 ## The official prompt
 
@@ -18,8 +18,8 @@ Read in `TanStack/router` at `ce46b21` (2026-11-19) and in the installed 1.169.7
 
 ## The kit's rules on top
 
-- **Routes are thin:** validate params and search, prefetch with `queryClient.query()` or `queryClient.infiniteQuery()`, render a module view. No fetching in views.
-- **Server functions** go through the pass-through validator and the controller (`respond()`), never `.validator(zodSchema)` directly (gotcha 4 in the stack skill), and return the `ApiResult` envelope.
+- **Routes are thin:** validate params and search (`router.md`), prefetch with `queryClient.query()` or `queryClient.infiniteQuery()`, render a module view. No fetching in views.
+- **Server functions** go through the pass-through validator and one controller method (`respond()`), never `.validator(zodSchema)` directly (gotcha 4 in the stack skill), and return the `ApiResult` envelope. Bad input comes back as `validation` with field messages.
 - **Server-only boundaries:** bindings and secrets only inside `.server()`, `.handler()` or `createServerOnlyFn`; never name a server file `*.client.*`.
 - **SSR mode:** full SSR by default and never written out. `'data-only'` when the component can't render on the server; `false` when the loader or component needs the browser. A comment above `ssr:` says why (`local/ssr-needs-reason`). Give a non-SSR route a `pendingComponent`: the server renders it in its place.
 - **Streaming:** await what the page needs first; start the rest without awaiting and read it behind `<Suspense>` with a skeleton in the loaded shape (the "More notes" example).
@@ -28,9 +28,7 @@ Read in `TanStack/router` at `ce46b21` (2026-11-19) and in the installed 1.169.7
 ## Done when
 
 - [ ] Every new route has `head()` with `pageHead()` (noindex for app pages) and appears in `ROUTES` in `e2e/helpers.ts`, so axe and the screenshots cover it.
-- [ ] Search params and path params are validated by the route (see `router.md`).
-- [ ] Server functions call one controller method and return the envelope; bad input comes back as `validation` with field messages (a controller test proves it).
-- [ ] No server-only import reaches the client build (`pnpm build` passes; nothing from `cloudflare:workers` in `dist/client`).
-- [ ] Any `ssr` other than the default has its reason, and the page still works with JavaScript off where it can.
-- [ ] A slow secondary part streams behind `<Suspense>` with a shaped skeleton, and the first part renders without it.
+- [ ] A controller test proves each server function's bad input returns `validation`.
+- [ ] `pnpm build` passes with nothing from `cloudflare:workers` in `dist/client`.
+- [ ] The page works with JavaScript off where it can, and its first part renders before the streamed part.
 - [ ] `pnpm check`, `pnpm check:budgets`, `pnpm test:e2e` and `pnpm test:visual` pass.

@@ -11,9 +11,11 @@ Last checked: 2026-11-23. Official docs:
 - https://developers.cloudflare.com/turnstile/troubleshooting/testing/
 - https://developers.cloudflare.com/web-analytics/get-started/
 
-How: the docs site was blocked here, so these were read from Cloudflare's public docs repo (`cloudflare/cloudflare-docs`, commit of 2026-11-22). `[V]` = matches that source. `[U]` = not checked, written generically.
+How: the docs site was blocked, so these were read from `cloudflare/cloudflare-docs` (commit of 2026-11-22). `[V]` = matches that source (the key table: rechecked 2026-11-26). `[U]` = not checked, written generically.
 
-**What it's for.** The host. `wrangler login` lets `setup-cloudflare` and the agent create Workers and databases. Three API tokens do three jobs, so a leak of one can't do the others' work.
+**What it's for.** The host. `wrangler login` lets `setup-cloudflare` and the agent create Workers and databases.
+
+**Which steps you need.** Always step 1. Step 2 only on `ci = "actions"` (`docs/stack.md`); on `ci = "local"` the session deploys with your `wrangler login`. Step 3 only with your own domain. Step 4 only for Cloudflare Access. Steps 5 and 6 only for the Turnstile and analytics add-ons. One token per job: the zone and Access tokens can change your domain and who can log in, so keep them in `.env.cloudflare.local`, never in GitHub.
 
 | Name | Where it goes | Secret |
 |---|---|---|
@@ -24,7 +26,7 @@ How: the docs site was blocked here, so these were read from Cloudflare's public
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | `.env.local`, then the secrets script | site key no, secret yes |
 | `VITE_CF_BEACON_TOKEN` (analytics add-on) | GitHub variable in `test` and `production` | no |
 
-**For `pnpm connect`.** The block below tells the script which names this file fills, where each one goes and which page to open. The steps stay in the sections below; the script prints them short. Format: the `secrets` skill.
+**For `pnpm connect`.** The names this file fills, where each goes and which page to open. Format: the `secrets` skill.
 
 ```json connect
 {
@@ -45,13 +47,13 @@ How: the docs site was blocked here, so these were read from Cloudflare's public
 
 ## Make each key
 
-For an agent driving the browser once the person has signed in (`secrets`, "Keys on Full"). Open the page and fill in what the row says. The button that makes or shows a secret value, and any code after it, are the person's. `[V]` = checked against Cloudflare's docs on 2026-11-26. Every token is shown once.
+For an agent driving the browser once the person has signed in (`secrets`, "Keys on Full"). Open the page and fill in what the row says. The button that makes or shows a secret value, and any code after it, are the person's.
 
 | Variable | Open | Pick |
 |---|---|---|
 | `CLOUDFLARE_API_TOKEN` | https://dash.cloudflare.com/profile/api-tokens | Only on `ci = "actions"`. **Create Token**, then **Use template** next to **Edit Cloudflare Workers**. Add `Account · D1 · Edit` (and `Account · Queues · Edit` with the jobs add-on). **Account Resources:** this account only. **Zone Resources:** the app's domain, or none. **Token expiration:** about 1 year. Name: `<app> deploy`. **Continue to summary**. Stop there: the person presses **Create Token**. `[V]` steps, `[U]` the summary's button name. |
 | `CLOUDFLARE_ZONE_TOKEN` | https://dash.cloudflare.com/profile/api-tokens | Only with your own domain. **Create Token**, **Create Custom Token**. `Zone · Zone · Read`, `Zone · Zone Settings · Edit`, `Zone · Zone WAF · Edit`, `Zone · Bot Management · Edit`. **Zone Resources:** the app's domain only. An expiry. Name: `<app> zone`. **Continue to summary**. Stop there: the person presses **Create Token**. `[V]` permission names, `[U]` button names. |
-| `CLOUDFLARE_ACCESS_TOKEN` | https://dash.cloudflare.com/profile/api-tokens | Only for Cloudflare Access, after Zero Trust is on (step 4: its Free plan asks for payment details, so that's a 🛑 for the person). **Create Custom Token**. `Account · Access: Apps and Policies · Edit`, `Account · Access: Service Tokens · Edit`, `Account · Access: Organizations, Identity Providers, and Groups · Edit`, `Account · Workers Scripts · Read`. **Account Resources:** this account only. An expiry. Name: `<app> access`. **Continue to summary**. Stop there: the person presses **Create Token**. `[V]` permission names, `[U]` button names. |
+| `CLOUDFLARE_ACCESS_TOKEN` | https://dash.cloudflare.com/profile/api-tokens | Only for Cloudflare Access, after Zero Trust is on (step 4, a 🛑 for the person). **Create Custom Token**. `Account · Access: Apps and Policies · Edit`, `Account · Access: Service Tokens · Edit`, `Account · Access: Organizations, Identity Providers, and Groups · Edit`, `Account · Workers Scripts · Read`. **Account Resources:** this account only. An expiry. Name: `<app> access`. **Continue to summary**. Stop there: the person presses **Create Token**. `[V]` permission names, `[U]` button names. |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | https://dash.cloudflare.com/?to=/:account/turnstile | Test and production only: local dev uses the test keys in step 5. **Add widget**. **Widget name:** the app name. **Region:** Rest of World (it can't change later). **Hostname management:** the test host and the production domain. **Widget mode:** Managed. Stop there: the person presses **Create**. The sitekey is public; the secret key is secret. `[V]` |
 | `VITE_CF_BEACON_TOKEN` | https://dash.cloudflare.com/?to=/:account/web-analytics | **Add a site**, type the hostname, pick it, **Done**. The `token` value is in **Manage site**'s JS snippet. Public. `[V]` |
 
@@ -72,7 +74,7 @@ When it worked: `whoami` prints your email and account. Then the agent runs `nod
 
 ## 2. The deploy token for GitHub · about 4 minutes
 
-Only on `ci = "actions"` (`docs/stack.md`). On `ci = "local"` the session deploys with your `wrangler login`, so skip this step: `pnpm connect` doesn't ask for it there.
+Only on `ci = "actions"`; `pnpm connect` skips it on `ci = "local"`.
 
 1. Open https://dash.cloudflare.com/profile/api-tokens and click **Create Token**. `[V]`
 2. Next to **Edit Cloudflare Workers**, click **Use template**. `[V]` template name, `[U]` button name.
@@ -158,7 +160,6 @@ Workers, D1, Turnstile, Web Analytics and Zero Trust (Free plan) have free tiers
 
 ## Why / if it goes wrong
 
-- **Three tokens, not one.** On `ci = "local"` the session deploys with your `wrangler login`; only on `ci = "actions"` does a deploy token live in GitHub. The zone and Access tokens can change your domain and who can log in, so they stay on your machine. Never put them in GitHub.
 - **"Authentication error" on deploy:** the token lacks a permission above, or its Account Resources is the wrong account.
 - **`wrangler login` on a remote machine** ends on "This site can't be reached". Run it on your own computer, or see the login doc above.
 - **A token is shown once.** Lost it? Roll or delete it on the API Tokens page and make a new one.

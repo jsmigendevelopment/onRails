@@ -5,7 +5,7 @@ description: Use to look back at a run, thread, time window or project ("retro",
 
 # /retro: an after-action review
 
-A short look back at one scope, so the next run goes better. Run it any time. `/back`, `/afk` and the loop's sweep (when one is due) call it with their scope. **Read the record, not memory.** Code gathers the numbers. You judge them.
+A short look back at one scope, so the next run goes better. `/back`, `/afk` and the loop's sweep (when one is due) call it with their scope. **Read the record, not memory.** Code gathers the numbers; you judge them.
 
 **On Full automation, ask nothing here:** every step that asks has its own On Full branch. Take it, mark the pick "AI pick, not reviewed", add it to the next batched ℹ️ FYI, and go on.
 
@@ -29,11 +29,7 @@ Pick one. Name it in the file, like `thread`, `run-v0-9`, `window-4h` or `projec
    - Run `git fetch origin` in the checkout before gathering. If it fails, pass `--fetch-failed` to the gatherer.
    - Run `node .agents/skills/retro/scripts/retro-gather.mjs --scope <name> --prs <tmp>/prs.json --issues <tmp>/issues.json` with the scope's flags. It reads git, the lists, `docs/insights/`, `docs/retros/` and the transcript, and calls no model.
    - Add the machine: `node .agents/skills/ask/scripts/machine.mjs report` (free RAM next to the budget, `procs.mjs list`, and what `procs.mjs stop worktrees` would stop, which it only lists). Every process it lists as left running, and free RAM under the budget, is a finding.
-   - **It prints "nothing to retro":** say so in one line and skip the retro write-up.
-     - If `/back` called this skill and the machine report has findings, follow Routing for each machine finding. Add a "Retro" section to `docs/state.md` with the date and one line per finding with its issue link or "draft for the kit". Then go to step 7.
-     - If `/back` called this skill and the machine report has no findings, go straight to step 7.
-     - Otherwise stop here. A timed layer runs the gatherer itself first and starts a model only when it prints numbers.
-   - **The gatherer exits non-zero:** report its error in one line. It is never a quiet result. If `/back` called this skill, route and record the machine findings as above, then go to step 7. Otherwise stop here.
+   - **It prints "nothing to retro", or exits non-zero:** say so, or report its error, in one line (an error is never a quiet result), and skip the write-up. If `/back` called this skill, follow Routing for each machine finding and add a "Retro" section to `docs/state.md` with the date and one line per finding with its issue link or "draft for the kit" (no findings: no section), then go to step 7. Otherwise stop here.
    - Read what the numbers can't say: `docs/state.md`, the merged and parked issues, rejected reviews and `needs-human` items. For a thread, search the owner-messages file the gatherer saved; don't re-read the log.
    - State the outcome against the step 1 condition: met, partly met or not met. Every fact carries a source pointer: a pull request number, a record file, a commit, a message number. Drop a fact with no pointer.
 
@@ -50,7 +46,7 @@ Pick one. Name it in the file, like `thread`, `run-v0-9`, `window-4h` or `projec
 
    Search this project's open issues first, and reuse one that fits: link it and add a comment. Never file a twin. Never search, file or comment in the kit's repo (Routing). Pick the fix that fails loudly: a mistake a tool could catch gets a check (a lint rule, a test, a step in `check`), not a new line in `AGENTS.md`. **Done when** every finding has an action, an owner, a check and a link (see Routing).
 
-5. **Check the previous retros and carry their open actions.** The gatherer's "carried actions" lines come from every dated retro, not only the newest (`retro-actions.mjs due` lists only the due ones). For each due one, run its check on today's numbers and fill Verified: yes (worked), no (didn't work), or "no eligible case" (nothing in the window to test it on). The issue's state is a separate fact: "issue closed" is never "worked". Copy each still-open action into today's Actions table once, with its ID and its original owner. Set retire or accept risk to close it. One that didn't work gets a comment on its own project issue, and a new finding only if the cause is new. **Done when** every carried action has a verdict and a disposition, or the retro says "no previous retro".
+5. **Check the previous retros and carry their open actions.** The gatherer's "carried actions" lines cover every dated retro, not only the newest (`retro-actions.mjs due` lists the due ones). For each due one, run its check on today's numbers and fill Verified: yes (worked), no (didn't work) or "no eligible case" (nothing in the window to test). "Issue closed" is never "worked". Copy each still-open action into today's Actions table once, with its ID and original owner; retire or accept risk closes it. One that didn't work gets a comment on its own project issue, and a new finding only if the cause is new. **Done when** every carried action has a verdict and a disposition, or the retro says "no previous retro".
 
 6. **Write it down.** Once the actions are set, follow `references/write-up.md`: the retro at `docs/retros/<date>-<scope>.md`, its paired `--json` numbers, the "Retro" line in `docs/state.md` and the pull request. The `--json` rerun exits non-zero? Report its error in one line and go on: if `/back` called this skill, still go to step 7 once. **Done when** both files exist, or the failed rerun is reported, and every finding in the retro has a link.
 
@@ -67,9 +63,7 @@ A finding goes where it belongs (`belongs: project | kit | tool`, #323, #338). W
 ## Callers
 
 - Deciding whether or when to start a retro? Follow `references/callers.md`: each caller's schedule, `retro-actions.mjs due`, `retro-due.mjs sweep` and when none starts.
-- `/back` uses step 7. `/afk` lands its records after `/retro` returns.
-- For a timed `/retro --since <window>` with findings, the caller lands the records after `/retro` returns, with `references/land-records.md`.
-- Any other caller that gets records from `/retro` lands them after it returns, with the same landing, verification and squash-merge. `/back` and `/afk` land once, as above.
+- `/back` lands records in step 7. Every other caller that gets records (`/afk`, a timed `/retro --since <window>` with findings, any other) lands them once after `/retro` returns, with `references/land-records.md`: the same landing, verification and squash-merge.
 
 ## References
 

@@ -327,8 +327,12 @@ export default tseslint.config(
       'check-file/no-index': 'off',
       // Every route renders fully on the server unless it says why not (the stack skill's SSR rule).
       'local/ssr-needs-reason': 'error',
+      // The server renders the pending component in place of a route that isn't, so it has one.
+      'local/ssr-needs-pending-component': 'error',
       // Loaders start reads with query() and infiniteQuery() (the stack skill's Gotcha 11).
       'local/retired-query-loads': 'error',
+      // A loader that throws notFound() has a designed notFoundComponent (the stack skill's Typed params).
+      'local/not-found-needs-component': 'error',
       // A dynamic page parses its params with params.parse (the stack skill's Typed params rule).
       'local/params-need-parse': 'error',
     },

@@ -1,6 +1,6 @@
 ---
 name: coordinate
-description: Use when the person says to start the build loop ("start the loop", "build the ready issues", "run the coordinator", "keep building").
+description: Use when the person says to start the build loop ("start the loop", "build the ready issues", "keep building").
 ---
 
 # Coordinate: the build → check → merge loop
