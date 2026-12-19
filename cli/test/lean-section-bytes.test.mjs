@@ -71,6 +71,47 @@ test("a CLAUDE.md that doesn't import AGENTS.md is broken down by its own headin
   assert.deepEqual(bytesBy(claude), [["preamble (before the first heading)", 6], ["## Own", 12]]);
 });
 
+// #2891 slice 3: a fence closes only on its own marker, at least as long as the opener, with nothing after it.
+const labelsOf = (text) => sections(text).map((r) => r.label);
+const sumOf = (text) => sections(text).reduce((sum, r) => sum + r.bytes, 0);
+
+test("AC-M1-Bytes-3: WHEN a four-tilde fence holds a three-tilde example line THEN the heading inside stays fenced and the real heading after the closing four is attributed its bytes", () => {
+  const before = "# P\n## A\n";
+  const fenced = "~~~~\n~~~\n## inside\n~~~\n~~~~\n";
+  const real = "## Real\nbody\n";
+  const text = before + fenced + real;
+  const rows = sections(text);
+  assert.deepEqual(rows.map((r) => [r.label, r.bytes]), [
+    ["preamble (before the first heading)", 4],
+    ["## A", 5 + Buffer.byteLength(fenced)],
+    ["## Real", Buffer.byteLength(real)],
+  ]);
+  assert.equal(sumOf(text), Buffer.byteLength(text));
+});
+
+test("AC-M1-Bytes-3: WHEN fence markers are mixed or shorter THEN only the same marker at the opening length or longer closes the fence", () => {
+  // Backticks inside a tilde fence and tildes inside a backtick fence never close it.
+  assert.deepEqual(labelsOf("~~~\n```\n## no\n```\n~~~\n## Yes\n"), ["preamble (before the first heading)", "## Yes"]);
+  assert.deepEqual(labelsOf("````\n~~~~\n## no\n```\n## no\n````\n## Yes\n"), ["preamble (before the first heading)", "## Yes"]);
+  // A longer closing run closes it; a closing run followed by text does not.
+  assert.deepEqual(labelsOf("```\n## no\n`````\n## Yes\n"), ["preamble (before the first heading)", "## Yes"]);
+  assert.deepEqual(labelsOf("~~~\n~~~ info\n## no\n~~~\n## Yes\n"), ["preamble (before the first heading)", "## Yes"]);
+  // A backtick line with a backtick in its info string is not a fence, so the heading after it counts.
+  assert.deepEqual(labelsOf("``` a`b\n## Yes\n"), ["preamble (before the first heading)", "## Yes"]);
+  for (const text of ["~~~\n```\n## no\n```\n~~~\n## Yes\n", "````\n~~~~\n## no\n```\n## no\n````\n## Yes\nÉ\n"]) {
+    assert.equal(sumOf(text), Buffer.byteLength(text));
+  }
+});
+
+test("AC-M1-Bytes-3: WHEN the kit is broken down THEN every target still adds up to its total source bytes", () => {
+  const root = fixture({ agents: PREAMBLE + "## A\n~~~~\n~~~\n## inside\n~~~~\n## Real\nÉ\n" });
+  for (const t of breakdownAll(root).targets) {
+    assert.equal(t.rows.reduce((sum, r) => sum + r.bytes, 0), t.bytes, t.target);
+    assert.ok(!t.rows.some((r) => r.label === "## inside"), t.target);
+    assert.ok(t.rows.some((r) => r.label === "## Real"), t.target);
+  }
+});
+
 test("the report holds headings and counts only, never body text, and a bare --root exits 2", () => {
   const out = run("--root", fixture());
   assert.doesNotMatch(out.stdout, /Naïve|not a heading|fin\./);

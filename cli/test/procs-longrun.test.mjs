@@ -227,7 +227,7 @@ test("AC-842-1: rule 15 leads to the process instructions, which name the guard 
   assert.equal(rule.length, 2);
   assert.ok(rule.every((l) => l.startsWith("- ")), "both are steps in the linked process section");
   assert.match(rule[1], /On Full, add `--yes`\. Below Full, ask the person first\./);
-  const ask = repoFile(".agents/skills/ask/SKILL.md");
+  const ask = repoFile(".agents/skills/ask/references/resources.md"); // #2678: the ladder moved here; ask's trigger loads it
   assert.match(ask, /`procs\.mjs stop worktrees --in <folder>`.*On Full, add `--yes`; below Full, the command lists first and stops nothing until the person says yes\. A hook \(`procs\.mjs guard`\)/);
 });
 

@@ -1,12 +1,12 @@
 # A check only the person can run
 
-Real hardware, an init system or a device the sandbox can't run: the person runs the check, once, at the end.
+The person runs it once, at the end.
 
 - **Ask last, once.** Only after every review pass is green and the head is checked on main merged in (`coordinate`, step 7).
-- **Name the exact sha:** `Try <check> on <sha>`. The person runs it on that revision and no other.
-- **A new commit makes the ask stale.** A fix or a main merge moves the head. Don't ask again until the head stops moving: one ask per settled head, never one per push.
-- **Below Full:** one ⏳ decision (the main file's steps 0 to 6). The pull request waits for the result; other work goes on.
-- **On Full:** nothing waits on it (decision 263-1). Merge on the agents' checks, and put the check, with the merged sha, in the next ℹ️ FYI. A failure the person reports is a bug issue.
+- **Name the exact sha:** `Try <check> on <sha>`. That revision only.
+- **A new commit makes the ask stale.** A fix or main merge moves the head. Don't ask again until the head stops moving: one ask per settled head, never one per push.
+- **Below Full:** one ⏳ decision (the main file's steps 0 to 6). The pull request waits; other work goes on.
+- **On Full:** nothing waits on it (decision 263-1). Merge on the agents' checks and put the check, with the merged sha, in the next ℹ️ FYI. A failure the person reports is a bug issue.
 
 ## Example
 

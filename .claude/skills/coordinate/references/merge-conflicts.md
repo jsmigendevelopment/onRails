@@ -4,8 +4,12 @@ Load from step 7, "Base behind main?", when merging main into a checked branch c
 
 ## Who fixes a conflict
 
-- **You fix the manifest only.** A merge that conflicts only in `plugin/cli/kit/manifest.json`? Write that file from `manifest-merge.mjs` (`node .agents/skills/coordinate/scripts/manifest-merge.mjs <base> <ours> <theirs>`, from your checkout of main, on the three versions `git show :1:`, `:2:` and `:3:` give), add it, and commit the merge. Then `carry` as usual. Any other conflict goes back to the branch's lane, as today. The manifest plus any other file? All of it goes there; you don't fix it in the merge checkout.
+- **Any file but the manifest conflicts? All of it goes back to the branch's lane,** the manifest too; you don't fix it in the merge checkout.
 - **A conflict fix is a code change.** `carry` sends the merge commit back to review, and back to `qa` and security where they ran.
+
+**Sent to the lane?** Stop here; read "CHANGELOG union" only if both sides changed `CHANGELOG.md`. Only the manifest conflicts? Read on.
+
+- **You fix the manifest only.** A merge that conflicts only in `plugin/cli/kit/manifest.json`? Write that file from `manifest-merge.mjs` (`node .agents/skills/coordinate/scripts/manifest-merge.mjs <base> <ours> <theirs>`, from your checkout of main, on the three versions `git show :1:`, `:2:` and `:3:` give), add it, and commit the merge. Then `carry` as usual. Any other conflict goes back to the branch's lane, as today.
 
 ## CHANGELOG union
 

@@ -160,7 +160,7 @@ export const ALLOWED = [
   ["stacks/tanstack-start-addons/stripe/ADDON.md", "Going live is a separate issue the person approves.", "live payments: going public with money, always-stop"],
   [".agents/docs/pyramid/README.md", "ask them to run `gh auth login` and wait.", "the person's own login"],
   [".agents/skills/stack-monorepo-expo/SKILL.md", "cost money or touch production: stop and ask the person.", "paying and production: always-stop"],
-  [".agents/skills/stack-tanstack-start/SKILL.md", "Accounts, keys and the first production deploy stay with the person: ask them.", "the person's own logins and production: always-stop"],
+  [".agents/skills/stack-tanstack-start/references/slice-0.md", "Accounts, keys and the first production deploy stay with the person: ask them.", "the person's own logins and production: always-stop"],
   ["guide/add-to-existing-app.md", "**Recommended:** they build, review and merge small changes, and you approve risky ones", "the Recommended level's own definition: below Full by name"],
   // #173 round 1 nice 2: what the wider scan found that is an owner exception.
   ["AGENTS.md", "## Always stop and ask the person before", "the always-stop list itself"],
@@ -174,7 +174,7 @@ export const ALLOWED = [
   ["stacks/tanstack-start/README.md", "`pnpm deploy:production --confirm \"deploy production\"`, only after the person's yes.", "deploying to production: always-stop"],
   ["stacks/electron-desktop/PACK.md", "Signing costs money, so **stop and ask the person before setting any of it up.**", "code signing needs a paid certificate: paying"],
   // #199: what the new phrasings found that is an owner exception.
-  [".agents/skills/stack-tanstack-start/SKILL.md", "Anything in production waits for a yes at every level: it is on the always-stop list.", "production: always-stop"],
+  [".agents/skills/stack-tanstack-start/references/slice-0.md", "Anything in production waits for a yes at every level: it is on the always-stop list.", "production: always-stop"],
   [".agents/skills/test-by-hand-as-the-user/SKILL.md", "**In the person's own browser or accounts, ask first.**", "the person's own logins; parked on Full"],
   ["stacks/python-fastapi/PACK.md", "Paying for Workers Paid or a container host is spending money: **ask first.**", "paying"],
   ["stacks/unity/PACK.md", "Store accounts cost money: **ask first.**", "store accounts cost money: paying"],

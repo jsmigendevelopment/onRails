@@ -71,9 +71,9 @@ test("#173 round 1 nice 2: the lines the wider scan found say what happens on Fu
   for (const file of AGENTS) assert.ok(read(file).includes(`(${RULE_DETAILS}#setup-and-handoffs)`), `${file}: links to handoff instructions`);
   for (const file of handoffReferences) assert.ok(read(file).includes(handoff), `${file}: the Handoffs line`);
   assert.match(read(".agents/skills/ask/references/handoffs.md"), /Below Full, ask the owner before you start\. It's a ⏳ decision through `ask`: quote the words, give each reading, and recommend one\. Start nothing on it until they answer\. Other work keeps going\. On Full, start on the reading you recommend, record it as "AI pick, not reviewed" and put the other readings in the FYI\./);
-  assert.match(read(".agents/skills/stack-tanstack-start/SKILL.md"), /run `node scripts\/setup-cloudflare\.mjs --dry-run`, show the person the output\. Below Full, run it without `--dry-run` only after a yes \(see Environments and deploys\)\./);
+  assert.match(read(".agents/skills/stack-tanstack-start/references/slice-0.md"), /run `node scripts\/setup-cloudflare\.mjs --dry-run`, show the person the output\. Below Full, run it without `--dry-run` only after a yes \(see Environments and deploys\)\./);
   assert.match(read(".agents/docs/pyramid/README.md"), /Below Full, say in one line what it does \(labels, Dependabot, secret scanning, rules on main; on `ci = "actions"` only, a production environment that waits for them\) and ask: \*"Set this up now\?"\*/);
-  assert.deepEqual(scan(["AGENTS.md", RULE_DETAILS, ".agents/skills/ask/references/handoffs.md", ".agents/skills/stack-tanstack-start/SKILL.md", ".agents/docs/pyramid/README.md"]).found, []);
+  assert.deepEqual(scan(["AGENTS.md", RULE_DETAILS, ".agents/skills/ask/references/handoffs.md", ".agents/skills/stack-tanstack-start/SKILL.md", ".agents/skills/stack-tanstack-start/references/slice-0.md", ".agents/docs/pyramid/README.md"]).found, []);
 });
 
 test("#173 round 2 nice 1: both handoff references say the same thing on Full", () => {
@@ -88,7 +88,8 @@ test("#173 round 1 nice 4: pyramid's gh auth login line parks the sign-in on Ful
 
 // #199: the phrasings the round 2 review of #193 found, the two edge cases main misses too, and a host that isn't GitHub.
 const LOCAL_MODE = ".agents/skills/coordinate/references/local-mode.md";
-const NAMED_199 = [".agents/skills/stack-tanstack-start/SKILL.md", ".agents/skills/test-by-hand-as-the-user/references/browsers.md"];
+// #2627 moved the Slice 0 steps, and their Cloudflare lines, to the stack skill's references/slice-0.md.
+const NAMED_199 = [".agents/skills/stack-tanstack-start/references/slice-0.md", ".agents/skills/test-by-hand-as-the-user/references/browsers.md", ".agents/skills/stack-tanstack-start/SKILL.md"];
 
 test("AC-199-1: WHEN the scan reads each phrasing in #199 item 2 without a below-Full condition THEN it flags it, and the named files stay green", () => {
   const phrasings = ["Install only after the person says yes.", "Creating resources goes through `setup-cloudflare`: dry run, scoped tokens, ask first.",

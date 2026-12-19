@@ -30,7 +30,7 @@ The platform comes first; everything else depends on it.
 8. **Data:** the database, how the schema is migrated, and backups.
 9. **Auth:** buy it, don't build it.
 10. **Environments:** **test** and **production**, plus a **preview per pull request** if the host has one. After each merge, the session deploys main to test with the pack's script (`pnpm deploy:test` on the web pack), never a workflow.
-   - **Who can open the test site and previews?** Ask: "Should the test site need a login, so strangers and search engines can't see it?" Recommend **Cloudflare Access** (a login wall in front of the app, like Google IAP). On Full, take what `stack-tanstack-start` step 8 says for Full. Then ask how people sign in, offering every option, recommendation first:
+   - **Who can open the test site and previews?** Ask: "Should the test site need a login, so strangers and search engines can't see it?" Recommend **Cloudflare Access** (a login wall in front of the app, like Google IAP). On Full, take what step 8 of `stack-tanstack-start`'s `references/slice-0.md` says for Full. Then ask how people sign in, offering every option, recommendation first:
 
      | Sign in with | Good for |
      |---|---|

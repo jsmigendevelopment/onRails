@@ -1,14 +1,12 @@
 # Naming: the intermission
 
-`/idea` step 5 loads this file (#2546); no session loads it before naming starts. Naming an app or setting up its repo outside `/idea`? Follow it the same way. Run the setup helpers in `.agents/skills/name/scripts/` from the project root.
+`/idea` step 5 loads this file (#2546). Naming an app or setting up its repo outside `/idea`? Follow it the same way. Run the setup helpers in `.agents/skills/name/scripts/` from the project root.
 
-## Steps
+**Where to start.** Name already picked (after an auto grill, or recorded in `docs/decisions.md`)? Start at step 3 and stop at "Pick the name". No name yet? Do "Pick the name" at the end first, then come back to step 3.
 
 **On Full automation, ask nothing.** Take the review's pick (else your step 2 pick), the profile's `repo_visibility` (default private), no licence, and the owner from `docs/profile.toml` or the signed-in `gh` account. `gh` signed in? Create the repo in step 5 without asking. Not signed in? Carry on locally. Record each as "AI pick, not reviewed".
 
-1. **Ask about style first:** a naming convention, a theme, names they like? Must the domain or app-store name be free?
-
-2. **Suggest 5–7 names** in a table: the name, what it means, why it fits this product, and any risk you know of (an existing product, a hard spelling). Check every name against the competitor scan (`docs/research/competitors.md` or `kickoff/research/competitors.md`) and drop any that's close to a competitor's. Mark your pick. Don't claim a domain or trademark is free unless you actually checked. For a private scan, use its plain handoff to check the shortlist.
+## The repo
 
 3. **Once a name is picked, ask:**
    - Public or private repo? **Default: private.**
@@ -30,3 +28,11 @@
 6. **Record** the name, visibility, licence and remote in `docs/decisions.md`.
 
 Then go back to `/idea` step 6: approve the wireframes.
+
+## Pick the name
+
+1. **Ask about style first:** a naming convention, a theme, names they like? Must the domain or app-store name be free?
+
+2. **Suggest 5–7 names** in a table: the name, what it means, why it fits this product, and any risk you know of (an existing product, a hard spelling). Check every name against the competitor scan (`docs/research/competitors.md` or `kickoff/research/competitors.md`) and drop any that's close to a competitor's. Mark your pick. Don't claim a domain or trademark is free unless you actually checked. For a private scan, use its plain handoff to check the shortlist.
+
+Once a name is picked, go to step 3.

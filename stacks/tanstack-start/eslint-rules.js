@@ -1,6 +1,7 @@
 // The app's own lint rules, for what no maintained plugin checks the way the code style wants.
 // Each is small; its test is a deliberate violation in a scratch copy (see the stack skill).
 
+import { notFoundNeedsComponent } from './eslint-rules.not-found.js'
 import { paramsNeedParse } from './eslint-rules.params-parse.js'
 import { serverFnValidatorPassThrough } from './eslint-rules.server-fn-validator.js'
 import { startErrorAdapter } from './eslint-rules.start-adapters.js'
@@ -612,6 +613,7 @@ export default {
     'router-pending-defaults': routerPendingDefaults,
     'router-ssr-query': routerSsrQuery,
     'no-retry-on-mount': noRetryOnMount,
+    'not-found-needs-component': notFoundNeedsComponent,
     'zod-jitless': zodJitless,
     'server-fn-validator-pass-through': serverFnValidatorPassThrough,
     'params-need-parse': paramsNeedParse,

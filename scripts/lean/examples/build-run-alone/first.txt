@@ -1,0 +1,7 @@
+Synthetic loop log, #3105 slice 3, route 1: a ready issue, claimed by a builder run alone. Not a measured session.
+Entry: the build skill (a builder the person started, no coordinator or live thread above it).
+$ cat .agents/skills/build/SKILL.md
+Steps 0 to 2: preflight passes, the issue is clear and ready, so step 2 opens nothing.
+Step 3, "Run alone": read references/run-alone.md for the claim line ("The claim (step 3)").
+$ cat .agents/skills/build/references/run-alone.md
+Route ends at the claim: no claim names the branch, so one claim comment is written.
