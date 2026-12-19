@@ -1,6 +1,6 @@
 # Recipe: TanStack Markdown
 
-Load with an issue whose `Recipes:` line says `markdown`: rendering Markdown (docs, posts, help text, AI answers).
+Load when an issue's `Recipes:` line says `markdown` (docs, posts, help text, AI answers).
 
 ## The official prompt
 
@@ -14,16 +14,16 @@ Source: tanstack.com/markdown, "Copy Markdown prompt" (`TanStack/tanstack.com` `
 
 ## API check
 
-Read in `TanStack/markdown` at `344e68e` (2026-11-19, package version 1.2.1). Present: `parseMarkdown` and `renderHtml` (root and `@tanstack/markdown/html`), `Markdown` from `@tanstack/markdown/react`, the Octane adapter at `/octane`, opt-in extensions at `/extensions/*` (`autolinks`, `callouts`, `headings`, `tabs`, `docs`, `framework`, `comment-components`, `streaming`), `streamingMarkdownExtension()` for accumulated AI text, and a `CodeHighlighter` callback for syntax highlighting (TanStack Highlight's `createTanStackMarkdownHighlighter`). Every name in the prompt exists. It is deliberately not full CommonMark, GFM or MDX: check the syntax profile (`docs/core-concepts/syntax-profile.md`) against the content before choosing it.
+Read in `TanStack/markdown` at `344e68e` (2026-11-19, 1.2.1). Present, as `@tanstack/markdown` subpaths: `parseMarkdown` and `renderHtml` (root and `/html`), `Markdown` from `/react`, the Octane adapter at `/octane`, opt-in extensions at `/extensions/*` (`autolinks`, `callouts`, `headings`, `tabs`, `docs`, `framework`, `comment-components`, `streaming`), `streamingMarkdownExtension()` for accumulated AI text, and a `CodeHighlighter` callback (TanStack Highlight's `createTanStackMarkdownHighlighter`). Every name in the prompt exists. It is not full CommonMark, GFM or MDX: check the content against `docs/core-concepts/syntax-profile.md` first.
 
 ## The kit's rules on top
 
-- **Safe by default, and kept so:** raw HTML is escaped and executable URLs are refused. Never set `allowHtml: true` for content a user or a model wrote; if trusted content truly needs it, it is a security-review change (the risky lane).
-- **Only the extensions used**, imported from their subpaths, so the bundle stays small.
-- **Render on the server** where the content is known (posts, docs): parse once in the loader or at build time and pass the serializable tree or HTML; the page then has real content for search engines.
-- **AI answers:** render the accumulated text with the streaming extension on each update; keep no parser state between updates.
-- **Styling:** prose styles with tokens (headings, lists, code, tables) in one place; no per-page overrides. Links get visible focus; headings keep the page's heading order (start below the page's `h1`).
-- **Highlighting** is a separate recipe (`highlight.md`), passed in through the highlighter callback.
+- **Safe by default, and kept so:** raw HTML is escaped and executable URLs are refused. Never set `allowHtml: true` for content a user or a model wrote; trusted content that needs it is a security-review change (the risky lane).
+- **Import only the extensions used,** from their subpaths.
+- **Render on the server** when the content is known (posts, docs): parse once in the loader or at build time and pass the serializable tree or HTML, so search engines get real content.
+- **AI answers:** on each update, render the accumulated text with the streaming extension; keep no parser state between updates.
+- **Styling:** prose styles (headings, lists, code, tables) use tokens in one place, no per-page overrides. Links get visible focus. Headings start below the page's `h1` and keep its order.
+- **Highlighting:** its own recipe (`highlight.md`), passed in through the highlighter callback.
 
 ## Done when
 
