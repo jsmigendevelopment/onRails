@@ -331,6 +331,8 @@ export default tseslint.config(
       'local/ssr-needs-pending-component': 'error',
       // Loaders start reads with query() and infiniteQuery() (the stack skill's Gotcha 11).
       'local/retired-query-loads': 'error',
+      // A loader that throws notFound() has a designed notFoundComponent (the stack skill's Typed params).
+      'local/not-found-needs-component': 'error',
       // A dynamic page parses its params with params.parse (the stack skill's Typed params rule).
       'local/params-need-parse': 'error',
     },
