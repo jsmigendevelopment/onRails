@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { EXPECTED, M1_LIMIT, format, remaining } from "../../scripts/lean/m1-remaining.mjs";
+import { EXPECTED, EXPECTED_PARTS, M1_LIMIT, format, remaining } from "../../scripts/lean/m1-remaining.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/lean/m1-remaining.mjs", import.meta.url));
@@ -85,6 +85,62 @@ test("AC-2539-1: WHEN a count is malformed THEN it is reported as malformed, nev
   const out = run(report(target("claude-code", 10), { ...target("codex", 1), bytes: 0.5 }));
   assert.equal(out.status, 1);
   assert.match(out.stdout, /MALFORMED  codex/);
+});
+
+/** A target whose parts are `[name, bytes]` pairs, with the total set to their sum. */
+function withParts(name, pairs) {
+  const parts = pairs.map(([part, bytes]) => ({ part, source: `synthetic ${part}`, bytes, tokens: Math.ceil(bytes / 4) }));
+  const bytes = pairs.reduce((sum, [, b]) => sum + b, 0);
+  return { target: name, parts, bytes, tokens: Math.ceil(bytes / 4) };
+}
+
+test("AC-M1-Bytes-1: WHEN a startup component is listed twice THEN the target is malformed, not a pass, and the exit is 1", () => {
+  assert.deepEqual(EXPECTED_PARTS, ["instructions", "skills", "hook"]);
+  const dup = (name) => withParts(name, [["hook", 1], ["hook", 1], ["skills", 1]]);
+  const result = remaining(report(dup("claude-code"), dup("codex")));
+  assert.deepEqual(rows(result), { "claude-code": ["malformed", null, null], codex: ["malformed", null, null] });
+  assert.equal(result.complete, false);
+  assert.equal(result.allPass, false);
+  assert.match(result.targets[0].reason, /part "hook" is listed more than once/);
+
+  const triple = withParts("codex", [["instructions", 5], ["skills", 1], ["hook", 1], ["skills", 1]]);
+  assert.match(remaining(report(target("claude-code", 10), triple)).targets[1].reason, /part "skills" is listed more than once/);
+
+  const out = run(report(dup("claude-code"), dup("codex")));
+  assert.equal(out.status, 1);
+  assert.match(out.stdout, /MALFORMED  claude-code \(part "hook" is listed more than once\)/);
+  assert.match(out.stdout, /MALFORMED  codex/);
+  assert.doesNotMatch(out.stdout, /PASS|targets pass/);
+});
+
+test("AC-M1-Bytes-1: WHEN a startup component is omitted or unknown THEN the target is malformed", () => {
+  const cases = [
+    [withParts("codex", [["instructions", 8], ["skills", 1]]), /part "hook" is missing/],
+    [withParts("codex", [["hook", 1]]), /part "instructions", "skills" is missing/],
+    [{ target: "codex", parts: [], bytes: 0 }, /part "instructions", "skills", "hook" is missing/],
+    [withParts("codex", [["instructions", 8], ["skills", 1], ["hook", 1], ["extra", 1]]), /part "extra" is not a startup component/],
+    [withParts("codex", [["instructions", 8], ["skills", 1], ["hook", 1], [undefined, 0]]), /part null is not a startup component/],
+  ];
+  for (const [codex, reason] of cases) {
+    const t = remaining(report(target("claude-code", 10), codex)).targets.find((x) => x.target === "codex");
+    assert.equal(t.status, "malformed", String(reason));
+    assert.equal(t.bytes, null);
+    assert.equal(t.passes, null);
+    assert.match(t.reason, reason);
+  }
+});
+
+test("AC-M1-Bytes-1: WHEN each component appears once in any order, or only totals are given, THEN the target is counted", () => {
+  const reordered = withParts("claude-code", [["hook", 3], ["instructions", 8950], ["skills", 5]]);
+  const shuffled = withParts("codex", [["skills", 2], ["hook", 1], ["instructions", 8957]]);
+  const result = remaining(report(reordered, shuffled));
+  assert.deepEqual(rows(result), { "claude-code": ["pass", 8958, 0], codex: ["fail", 8960, 2] });
+  assert.equal(result.complete, true);
+
+  const totalsOnly = remaining(report({ target: "claude-code", bytes: 9000 }, { target: "codex", bytes: 8000 }));
+  assert.deepEqual(rows(totalsOnly), { "claude-code": ["fail", 9000, 42], codex: ["pass", 8000, 0] });
+  assert.equal(totalsOnly.complete, true);
+  assert.equal(run(report(reordered, shuffled)).status, 0);
 });
 
 test("the report holds target names and numbers only, never sources", () => {
