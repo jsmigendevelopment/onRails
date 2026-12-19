@@ -84,6 +84,29 @@ describe('lint: a route that is not fully server-rendered says why', () => {
   })
 })
 
+describe('AC-2633-1: a browser-only route has a pending component', () => {
+  const file = 'src/routes/probe.tsx'
+  const rule = 'local/ssr-needs-pending-component'
+  const route = (ssr: string, extra = '') =>
+    `import { createFileRoute } from '@tanstack/react-router'\n\nexport const Route = createFileRoute('/probe')({\n  // ssr: the canvas editor reads window when it renders.\n  ssr: ${ssr},\n${extra}  component: () => null,\n})\n`
+  const located = async (code: string) =>
+    ((await eslint.lintText(code, { filePath: file }))[0]?.messages ?? [])
+      .filter((m) => m.ruleId === rule || m.ruleId === 'local/ssr-needs-reason')
+      .map((m) => ({ ruleId: m.ruleId, line: m.line, column: m.column }))
+
+  it('reports only the documented route without a pendingComponent, at its `ssr:`', async () => {
+    for (const ssr of ['false', "'data-only'"]) {
+      expect(await located(route(ssr))).toEqual([{ ruleId: rule, line: 5, column: 3 }])
+      expect(await located(route(ssr, '  pendingComponent: () => null,\n'))).toEqual([])
+    }
+  })
+
+  it('leaves inherited and dynamic settings alone', async () => {
+    for (const code of [route('() => false'), route('false', '  ...browserOnly,\n')])
+      expect((await located(code)).filter((m) => m.ruleId === rule)).toEqual([])
+  })
+})
+
 describe('AC-2592-1: each router gets its own query client', () => {
   const file = 'src/router.tsx'
   const rule = 'local/query-client-per-request'
