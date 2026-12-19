@@ -19,13 +19,33 @@ const bytesOf = (text) => Buffer.byteLength(text, "utf8");
 const tokensOf = (bytes) => Math.ceil(bytes / BYTES_PER_TOKEN);
 const row = (part, label, bytes) => ({ part, label, bytes, tokens: tokensOf(bytes) });
 
+// #2891 slice 3: a fence closes only on a run of its own marker character at least as long as the one that opened it,
+// with nothing after but spaces, so a "~~~" example line inside a "~~~~" fence stays inside it (CommonMark rules).
+const OPEN_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
+/** The fence a line opens, or null. A backtick fence's info string can't hold a backtick. */
+export function openFence(line) {
+  const m = OPEN_FENCE.exec(line);
+  if (!m || (m[1][0] === "`" && m[2].includes("`"))) return null;
+  return { marker: m[1][0], length: m[1].length };
+}
+
+/** Whether `line` closes `fence`: the same marker, at least as many, then only spaces. */
+export function closesFence(line, fence) {
+  const m = /^ {0,3}(`+|~+)[ \t]*$/.exec(line);
+  return Boolean(m) && m[1][0] === fence.marker && m[1].length >= fence.length;
+}
+
 /** `text` split at each `## ` heading outside a code fence: the preamble, then one row per heading, in file order. */
 export function sections(text) {
   const rows = [row("preamble", "preamble (before the first heading)", 0)];
-  let fenced = false;
+  let fence = null;
   for (const line of text.split("\n")) {
-    if (/^(```|~~~)/.test(line)) fenced = !fenced;
-    const heading = !fenced && /^## +(.+?)\s*$/.exec(line);
+    const wasFenced = fence !== null;
+    if (fence) {
+      if (closesFence(line, fence)) fence = null;
+    } else fence = openFence(line);
+    const heading = !wasFenced && !fence && /^## +(.+?)\s*$/.exec(line);
     if (heading) rows.push(row("section", `## ${heading[1]}`, 0));
     rows[rows.length - 1].bytes += bytesOf(line) + 1; // + the "\n" that split() took out
   }
