@@ -235,6 +235,13 @@ export default tseslint.config(
     rules: { 'local/worker-env-in-handler': 'error' },
   },
   {
+    // A server function's .validator() takes the typed pass-through, never a schema, so bad input
+    // comes back as the field-error envelope (the stack skill's Gotcha 4). The rule only looks at
+    // createServerFn() chains.
+    files: ['src/**/*.{ts,tsx}'],
+    rules: { 'local/server-fn-validator-pass-through': 'error' },
+  },
+  {
     files: ['src/modules/*/ui/views/**/*.{ts,tsx}'],
     rules: { 'local/view-reads': 'error' },
   },
