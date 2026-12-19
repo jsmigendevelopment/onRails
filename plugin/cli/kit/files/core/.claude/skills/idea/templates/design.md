@@ -1,6 +1,6 @@
 # Design
 
-Look and feel from the grill (`idea`'s `references/grill.md`); screens from the wireframes (`idea`'s `references/wireframes-layout.md` for stage 1 layout, `references/wireframes-detail.md` for stage 2 tokens and detail), approved by the person; schema and API from `pyramid`. Builders follow it and invent nothing.
+Look and feel from the grill (`idea`'s `references/grill.md`); screens from the wireframes (`idea`'s `references/wireframes-layout.md` for stage 1 layout, `references/wireframes-detail.md` for stage 2 tokens and detail), approved by the person; schema and API from the pyramid plan. Builders follow it and invent nothing.
 
 ## Look and feel
 

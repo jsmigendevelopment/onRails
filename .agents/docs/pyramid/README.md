@@ -1,8 +1,3 @@
----
-name: pyramid
-description: Use when planning or slicing an app or big feature ("plan the build", "break this into milestones", "how should we slice this", "plan the next pass", "is this plan thin enough").
----
-
 # Pyramid: see it working early, then make it great
 
 This is CTO work. Run it as `routing`'s CTO role: `node .agents/skills/routing/scripts/roles.mjs cto` prints its model and effort, and the profile wins. Below Full, ask before the strongest tier when `roles.mjs cto` prints it (see `routing`). Below Full, ask first, once per session, unless the profile says not to or the person already said yes. A yes covers every CTO job in the session. A session that can't switch models says so once and plans on the model it has. On Full automation: use the current model, record it in `docs/decisions.md`, and don't ask. It plans and designs. It doesn't redraw screens; the wireframes stages did (`idea`'s `references/wireframes-*.md`), and the person approved them. It doesn't write issues; `issues` does that next, also as the CTO role.
@@ -76,7 +71,7 @@ pass 1  ████ ████ ████ ████ ████
      3. Below Full, say in one line what it does (labels, Dependabot, secret scanning, rules on main; on `ci = "actions"` only, a production environment that waits for them) and ask: *"Set this up now?"* On Full, skip the ask: the last bullet below says what to run.
      4. On a yes, run it without `--dry-run` and show the results, including anything skipped because of their plan.
      - Main requires at most the `onrails/check` commit status (only where a probe status posts), never an Actions check.
-     - **On Full automation, ask nothing.** `gh` signed in? Run it without `--dry-run`, and put the results in an ℹ️ FYI. Not signed in? Run local mode (`../coordinate/references/local-mode.md`) and list `gh auth login` in the FYI.
+     - **On Full automation, ask nothing.** `gh` signed in? Run it without `--dry-run`, and put the results in an ℹ️ FYI. Not signed in? Run local mode (`../../skills/coordinate/references/local-mode.md`) and list `gh auth login` in the FYI.
 2. **Seed data and test users.** Once the schema is designed (step 4), the first step that adds a table also adds a seed script and **two test users**, so `qa` can always sign in and check that one user can't see another's data.
 3. **List the slices** from `docs/mvp.md`. One slice is one thing a user can do, end to end. Name the **core.** Keep only slices that pass "does the core work without it?". Not every app needs auth.
 4. **Design what the slices share.** Start from the approved screens and tokens in `docs/design.md` and `docs/wireframes/index.html`. No approval row in `docs/decisions.md`? Stop and run both wireframes stages first (`idea`'s `references/wireframes-layout.md` and `references/wireframes-detail.md`). On Full automation, a `Wireframes: AI pick, not reviewed` row counts as the approval. Apply the tokens to the UI kit's theme, then write the schema and the API contracts the screens need. A screen that must change goes back through approval (`idea`'s `references/wireframes-detail.md`). On Full, the changed screen is "AI pick, not reviewed" with an FYI, and the plan goes on. Builders follow this design. They don't invent their own.

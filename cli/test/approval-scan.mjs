@@ -158,7 +158,7 @@ export const ALLOWED = [
   ["stacks/tanstack-start/README.md", "until the person says go live", "going public: always-stop"],
   ["stacks/electron-desktop/PACK.md", "signing off until the person says yes", "code signing needs a paid certificate: paying"],
   ["stacks/tanstack-start-addons/stripe/ADDON.md", "Going live is a separate issue the person approves.", "live payments: going public with money, always-stop"],
-  [".agents/skills/pyramid/SKILL.md", "ask them to run `gh auth login` and wait.", "the person's own login"],
+  [".agents/docs/pyramid/README.md", "ask them to run `gh auth login` and wait.", "the person's own login"],
   [".agents/skills/stack-monorepo-expo/SKILL.md", "cost money or touch production: stop and ask the person.", "paying and production: always-stop"],
   [".agents/skills/stack-tanstack-start/SKILL.md", "Accounts, keys and the first production deploy stay with the person: ask them.", "the person's own logins and production: always-stop"],
   ["guide/add-to-existing-app.md", "**Recommended:** they build, review and merge small changes, and you approve risky ones", "the Recommended level's own definition: below Full by name"],
