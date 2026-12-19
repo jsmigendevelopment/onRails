@@ -17,6 +17,8 @@ How: the docs site was blocked, so these were read from `cloudflare/cloudflare-d
 
 **Which steps you need.** Always step 1. Step 2 only on `ci = "actions"` (`docs/stack.md`); on `ci = "local"` the session deploys with your `wrangler login`. Step 3 only with your own domain. Step 4 only for Cloudflare Access. Steps 5 and 6 only for the Turnstile and analytics add-ons. One token per job: the zone and Access tokens can change your domain and who can log in, so keep them in `.env.cloudflare.local`, never in GitHub.
 
+**Where to stop.** On the default domain (the free `<app>.<account>.workers.dev` address, no domain of your own): read steps 1 and 2, skip step 3, and read step 4 only for Cloudflare Access, as above. Then stop, unless you add Turnstile or analytics (steps 5 and 6). Your own domain: step 3 too. A step fails: "Why / if it goes wrong". An agent making the keys in the browser (`secrets`, "Keys on Full"): "Make each key", near the end.
+
 | Name | Where it goes | Secret |
 |---|---|---|
 | `CLOUDFLARE_ACCOUNT_ID` | GitHub environments `test`, `production`, `preview` (setup-cloudflare sets it) | no, but stored as one |
@@ -25,37 +27,6 @@ How: the docs site was blocked, so these were read from `cloudflare/cloudflare-d
 | `CLOUDFLARE_ACCESS_TOKEN` | `.env.cloudflare.local` only (setup-cloudflare) | yes |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | `.env.local`, then the secrets script | site key no, secret yes |
 | `VITE_CF_BEACON_TOKEN` (analytics add-on) | GitHub variable in `test` and `production` | no |
-
-**For `pnpm connect`.** The names this file fills, where each goes and which page to open. Format: the `secrets` skill.
-
-```json connect
-{
-  "title": "Cloudflare",
-  "order": 10,
-  "url": "https://dash.cloudflare.com/profile/api-tokens",
-  "steps": "## 2.",
-  "vars": {
-    "CLOUDFLARE_API_TOKEN": {"secret": true, "scope": ["test", "preview", "production"], "to": ["github"], "shape": {"min": 30}},
-    "CLOUDFLARE_ZONE_TOKEN": {"secret": true, "scope": ["local"], "to": [".env.cloudflare.local"], "steps": "## 3.", "shape": {"min": 30}},
-    "CLOUDFLARE_ACCESS_TOKEN": {"secret": true, "scope": ["local"], "to": [".env.cloudflare.local"], "steps": "## 4.", "shape": {"min": 30}},
-    "TURNSTILE_SITE_KEY": {"secret": false, "scope": ["local", "test", "production"], "to": [".env.local", "wrangler"], "split": true, "steps": "## 5.", "url": "https://dash.cloudflare.com/?to=/:account/turnstile", "shape": {"notInProduction": ["1x0000", "2x0000", "3x0000"]}},
-    "TURNSTILE_SECRET_KEY": {"secret": true, "scope": ["local", "test", "production"], "to": [".env.local", "wrangler"], "split": true, "steps": "## 5.", "url": "https://dash.cloudflare.com/?to=/:account/turnstile", "shape": {"notInProduction": ["1x0000", "2x0000", "3x0000"]}},
-    "VITE_CF_BEACON_TOKEN": {"secret": false, "scope": ["test", "production"], "to": ["github"], "steps": "## 6.", "url": "https://dash.cloudflare.com/?to=/:account/web-analytics"}
-  }
-}
-```
-
-## Make each key
-
-For an agent driving the browser once the person has signed in (`secrets`, "Keys on Full"). Open the page and fill in what the row says. The button that makes or shows a secret value, and any code after it, are the person's.
-
-| Variable | Open | Pick |
-|---|---|---|
-| `CLOUDFLARE_API_TOKEN` | https://dash.cloudflare.com/profile/api-tokens | Only on `ci = "actions"`. **Create Token**, then **Use template** next to **Edit Cloudflare Workers**. Add `Account · D1 · Edit` (and `Account · Queues · Edit` with the jobs add-on). **Account Resources:** this account only. **Zone Resources:** the app's domain, or none. **Token expiration:** about 1 year. Name: `<app> deploy`. **Continue to summary**. Stop there: the person presses **Create Token**. `[V]` steps, `[U]` the summary's button name. |
-| `CLOUDFLARE_ZONE_TOKEN` | https://dash.cloudflare.com/profile/api-tokens | Only with your own domain. **Create Token**, **Create Custom Token**. `Zone · Zone · Read`, `Zone · Zone Settings · Edit`, `Zone · Zone WAF · Edit`, `Zone · Bot Management · Edit`. **Zone Resources:** the app's domain only. An expiry. Name: `<app> zone`. **Continue to summary**. Stop there: the person presses **Create Token**. `[V]` permission names, `[U]` button names. |
-| `CLOUDFLARE_ACCESS_TOKEN` | https://dash.cloudflare.com/profile/api-tokens | Only for Cloudflare Access, after Zero Trust is on (step 4, a 🛑 for the person). **Create Custom Token**. `Account · Access: Apps and Policies · Edit`, `Account · Access: Service Tokens · Edit`, `Account · Access: Organizations, Identity Providers, and Groups · Edit`, `Account · Workers Scripts · Read`. **Account Resources:** this account only. An expiry. Name: `<app> access`. **Continue to summary**. Stop there: the person presses **Create Token**. `[V]` permission names, `[U]` button names. |
-| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | https://dash.cloudflare.com/?to=/:account/turnstile | Test and production only: local dev uses the test keys in step 5. **Add widget**. **Widget name:** the app name. **Region:** Rest of World (it can't change later). **Hostname management:** the test host and the production domain. **Widget mode:** Managed. Stop there: the person presses **Create**. The sitekey is public; the secret key is secret. `[V]` |
-| `VITE_CF_BEACON_TOKEN` | https://dash.cloudflare.com/?to=/:account/web-analytics | **Add a site**, type the hostname, pick it, **Done**. The `token` value is in **Manage site**'s JS snippet. Public. `[V]` |
 
 ## 1. Account and login · about 3 minutes
 
@@ -165,3 +136,34 @@ Workers, D1, Turnstile, Web Analytics and Zero Trust (Free plan) have free tiers
 - **A token is shown once.** Lost it? Roll or delete it on the API Tokens page and make a new one.
 - New tokens start with `cfut_`. If yours doesn't, it may be an old Global API Key. Don't use that.
 - **Token expiry:** put the date in your calendar. Deploys stop the day it expires.
+
+## Make each key
+
+For an agent driving the browser once the person has signed in (`secrets`, "Keys on Full"). Open the page and fill in what the row says. The button that makes or shows a secret value, and any code after it, are the person's.
+
+| Variable | Open | Pick |
+|---|---|---|
+| `CLOUDFLARE_API_TOKEN` | https://dash.cloudflare.com/profile/api-tokens | Only on `ci = "actions"`. **Create Token**, then **Use template** next to **Edit Cloudflare Workers**. Add `Account · D1 · Edit` (and `Account · Queues · Edit` with the jobs add-on). **Account Resources:** this account only. **Zone Resources:** the app's domain, or none. **Token expiration:** about 1 year. Name: `<app> deploy`. **Continue to summary**. Stop there: the person presses **Create Token**. `[V]` steps, `[U]` the summary's button name. |
+| `CLOUDFLARE_ZONE_TOKEN` | https://dash.cloudflare.com/profile/api-tokens | Only with your own domain. **Create Token**, **Create Custom Token**. `Zone · Zone · Read`, `Zone · Zone Settings · Edit`, `Zone · Zone WAF · Edit`, `Zone · Bot Management · Edit`. **Zone Resources:** the app's domain only. An expiry. Name: `<app> zone`. **Continue to summary**. Stop there: the person presses **Create Token**. `[V]` permission names, `[U]` button names. |
+| `CLOUDFLARE_ACCESS_TOKEN` | https://dash.cloudflare.com/profile/api-tokens | Only for Cloudflare Access, after Zero Trust is on (step 4, a 🛑 for the person). **Create Custom Token**. `Account · Access: Apps and Policies · Edit`, `Account · Access: Service Tokens · Edit`, `Account · Access: Organizations, Identity Providers, and Groups · Edit`, `Account · Workers Scripts · Read`. **Account Resources:** this account only. An expiry. Name: `<app> access`. **Continue to summary**. Stop there: the person presses **Create Token**. `[V]` permission names, `[U]` button names. |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | https://dash.cloudflare.com/?to=/:account/turnstile | Test and production only: local dev uses the test keys in step 5. **Add widget**. **Widget name:** the app name. **Region:** Rest of World (it can't change later). **Hostname management:** the test host and the production domain. **Widget mode:** Managed. Stop there: the person presses **Create**. The sitekey is public; the secret key is secret. `[V]` |
+| `VITE_CF_BEACON_TOKEN` | https://dash.cloudflare.com/?to=/:account/web-analytics | **Add a site**, type the hostname, pick it, **Done**. The `token` value is in **Manage site**'s JS snippet. Public. `[V]` |
+
+**For `pnpm connect`.** The names this file fills, where each goes and which page to open. Format: the `secrets` skill.
+
+```json connect
+{
+  "title": "Cloudflare",
+  "order": 10,
+  "url": "https://dash.cloudflare.com/profile/api-tokens",
+  "steps": "## 2.",
+  "vars": {
+    "CLOUDFLARE_API_TOKEN": {"secret": true, "scope": ["test", "preview", "production"], "to": ["github"], "shape": {"min": 30}},
+    "CLOUDFLARE_ZONE_TOKEN": {"secret": true, "scope": ["local"], "to": [".env.cloudflare.local"], "steps": "## 3.", "shape": {"min": 30}},
+    "CLOUDFLARE_ACCESS_TOKEN": {"secret": true, "scope": ["local"], "to": [".env.cloudflare.local"], "steps": "## 4.", "shape": {"min": 30}},
+    "TURNSTILE_SITE_KEY": {"secret": false, "scope": ["local", "test", "production"], "to": [".env.local", "wrangler"], "split": true, "steps": "## 5.", "url": "https://dash.cloudflare.com/?to=/:account/turnstile", "shape": {"notInProduction": ["1x0000", "2x0000", "3x0000"]}},
+    "TURNSTILE_SECRET_KEY": {"secret": true, "scope": ["local", "test", "production"], "to": [".env.local", "wrangler"], "split": true, "steps": "## 5.", "url": "https://dash.cloudflare.com/?to=/:account/turnstile", "shape": {"notInProduction": ["1x0000", "2x0000", "3x0000"]}},
+    "VITE_CF_BEACON_TOKEN": {"secret": false, "scope": ["test", "production"], "to": ["github"], "steps": "## 6.", "url": "https://dash.cloudflare.com/?to=/:account/web-analytics"}
+  }
+}
+```
