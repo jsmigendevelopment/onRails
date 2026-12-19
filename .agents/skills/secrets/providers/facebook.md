@@ -3,7 +3,7 @@
 Last checked: 2026-11-23. Official docs:
 - https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/facebook-login/
 
-How: read from Cloudflare's public docs repo (`cloudflare/cloudflare-docs`, commit of 2026-11-22). Meta's own docs (developers.facebook.com) were blocked here and have no public docs repo, so the Meta steps are as Cloudflare documents them. `[V]` = matches that source. `[U]` = not checked.
+How: read from Cloudflare's public docs repo (`cloudflare/cloudflare-docs`, commit of 2026-11-22). Meta's docs were blocked here, so the Meta steps are as Cloudflare documents them. `[V]` = matches that source. `[U]` = not checked.
 
 **What it's for.** A "Sign in with Facebook" button on the Access page. Fills, in `.env.cloudflare.local` (git-ignored):
 
@@ -14,7 +14,7 @@ ACCESS_FACEBOOK_CLIENT_SECRET=
 
 You need your **team domain**: `<team>.cloudflareaccess.com` (setup-cloudflare prints it).
 
-**For `pnpm connect`.** The block below tells the script which names this file fills, where each one goes and which page to open. The steps stay in the sections below; the script prints them short. Format: the `secrets` skill.
+**For `pnpm connect`.** The block below names the variables, where each goes and the page to open; the script prints the steps short. Format: the `secrets` skill.
 
 ```json connect
 {
@@ -52,10 +52,10 @@ When it worked: setup-cloudflare says `exists  Facebook login`, and **Test** in 
 
 ## Free tier
 
-Free. `[U]`, not checked on Meta's site.
+Free. `[U]`
 
 ## Why / if it goes wrong
 
-- **"URL blocked" or a redirect error:** the redirect URI isn't exact, or Strict Mode is on with a different URL.
-- **Only you can sign in:** the Meta app may still be in development mode. Meta can ask for app review or business checks before it goes live. `[U]`, not covered by Cloudflare's doc.
-- Meta changes this dashboard often. If a button name differs, follow Meta's current screen and tell the agent so it opens an issue to fix this file.
+- **"URL blocked" or a redirect error:** Strict Mode accepts only the exact URI from step 5.
+- **Only you can sign in:** not a redirect error. The app may still be in development mode; going live can need Meta's app review or business checks. `[U]`, not in Cloudflare's doc.
+- A button name differs? Follow Meta's current screen, and have the agent open an issue to fix this file.

@@ -1,6 +1,6 @@
 ---
 name: back
-description: Use when the person starts or returns to work ("I'm back", "good morning", "new session", "pick up where we left off", "what happened overnight").
+description: Use when the person starts or returns to work ("I'm back", "new session", "what happened overnight").
 ---
 
 # /back: pick up where things left off

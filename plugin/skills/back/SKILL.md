@@ -1,6 +1,6 @@
 ---
 name: back
-description: Use when the person starts or returns to work ("I'm back", "good morning", "new session", "pick up where we left off", "what happened overnight").
+description: Use when the person starts or returns to work ("I'm back", "new session", "what happened overnight").
 ---
 
 <!-- Made by scripts/sync-skills.mjs from .agents/skills/back/SKILL.md and scripts/plugin-handoff.md. Edit those, then run it. -->

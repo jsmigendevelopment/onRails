@@ -4,7 +4,7 @@ Last checked: 2026-11-23. Official docs:
 - https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/github/
 - https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app
 
-How: read from the public docs repos (`cloudflare/cloudflare-docs`, commit of 2026-11-22; `github/docs`, commit of 2026-11-20). `[V]` = matches that source. `[U]` = not checked.
+How: read from the public docs repos (`cloudflare/cloudflare-docs`, commit of 2026-11-22; `github/docs`, commit of 2026-11-20). `[V]` = matches that source.
 
 **What it's for.** A "Sign in with GitHub" button on the Access page. It can also allow a whole GitHub org (`--allow-github-org`). Fills, in `.env.cloudflare.local` (git-ignored):
 
@@ -15,7 +15,7 @@ ACCESS_GITHUB_CLIENT_SECRET=
 
 You need your **team domain**: `<team>.cloudflareaccess.com` (setup-cloudflare prints it).
 
-**For `pnpm connect`.** The block below tells the script which names this file fills, where each one goes and which page to open. The steps stay in the sections below; the script prints them short. Format: the `secrets` skill.
+**For `pnpm connect`.** The block below names what this file fills, where each goes and the page to open. Format: the `secrets` skill.
 
 ```json connect
 {
@@ -32,7 +32,7 @@ You need your **team domain**: `<team>.cloudflareaccess.com` (setup-cloudflare p
 
 ## Make each key
 
-For an agent driving the browser once the person has signed in (`secrets`, "Keys on Full"). Open the page and fill in what the row says. The button that makes or shows a secret value, and any code after it, are the person's. `[V]` = checked against GitHub's and Cloudflare's docs on 2026-11-26.
+For an agent driving the browser after the person signs in (`secrets`, "Keys on Full"). Open the page and fill in what the row says. The button that makes or shows a secret value, and any code after it, are the person's. `[V]` = checked against GitHub's and Cloudflare's docs on 2026-11-26.
 
 | Variable | Open | Pick |
 |---|---|---|
@@ -40,8 +40,8 @@ For an agent driving the browser once the person has signed in (`secrets`, "Keys
 
 ## Walkthrough · about 3 minutes
 
-1. Open https://github.com/settings/applications/new. This is an **OAuth app**, not a GitHub App. (Same page: profile picture → **Settings** → **Developer settings** → **OAuth Apps** → **New OAuth App**.) `[V]`
-2. **Application name:** your app's name. **Homepage URL:** `[V]`
+1. Open https://github.com/settings/applications/new. This is an **OAuth app**, not a GitHub App. (Or: profile picture → **Settings** → **Developer settings** → **OAuth Apps** → **New OAuth App**.) `[V]`
+2. **Application name:** your app's. Leave **Enable Device Flow** off. **Homepage URL:** `[V]`
    ```text
    https://<team>.cloudflareaccess.com
    ```
@@ -63,5 +63,4 @@ Free on every GitHub plan.
 
 - **Org policy blocks someone who just joined the org:** they must revoke the app in their GitHub settings, then sign in again. `[V]`
 - **Two-factor on GitHub:** sign in to GitHub first, then come back to Access. `[V]`
-- **Leave "Enable Device Flow" off.** Access doesn't need it.
-- The secret is shown once. Lost it? Generate a new one and update the file.
+- Lost the secret (shown once)? Generate a new one and update the file.
