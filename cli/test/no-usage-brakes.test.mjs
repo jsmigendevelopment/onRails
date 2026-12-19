@@ -8,6 +8,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validate, writeProblems } from "../src/insights-record.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
@@ -69,7 +70,7 @@ test("AC-1098-3: WHEN a usage record is checked THEN an old one still reads, and
 });
 
 test("AC-1098-6: WHEN GitHub's API is rate-limited THEN the loop still goes to local mode with an FYI and the reset time", () => {
-  const coordinate = read(".agents/skills/coordinate/SKILL.md");
+  const coordinate = coordinateText();
   assert.match(coordinate, /\*\*Check `gh api rate_limit` before a sweep\.\*\*/);
   assert.match(coordinate, /\*\*Rate-limited:\*\*[^\n]*Switch to local mode[^\n]*an ℹ️ FYI with that time\./);
   assert.match(read("AGENTS.md"), /If GitHub or any service says you're rate-limited or blocked, say what's blocked and when it resets/);

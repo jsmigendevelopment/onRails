@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 import { safeEnv, tmp } from "./helpers.mjs";
 
 // The checked-in plugin CLI carries the bundled core kit, so this installs what a person gets.
@@ -99,7 +100,7 @@ test("AC-2677-1: WHEN the installed routing instructions are followed for a firs
 test("AC-2677-1: callers that cite routing's \"Escalation\" still reach a section that names the reference", () => {
   const dir = install();
   for (const root of ROOTS) {
-    const coordinate = readFileSync(`${dir}/${root}/coordinate/SKILL.md`, "utf8");
+    const coordinate = coordinateText(`${dir}/${root}/coordinate`);
     assert.match(coordinate, /an escalation step left under `routing`'s "Escalation"/, `${root}: coordinate still cites the section`);
     const skill = readFileSync(`${dir}/${root}/routing/SKILL.md`, "utf8").replaceAll("\r\n", "\n");
     assert.ok(section(skill, "Escalation").includes(REF), `${root}: the cited section leads to ${REF}`);

@@ -2,10 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const root = new URL("../../", import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), "utf8");
-const coordinate = read(".agents/skills/coordinate/SKILL.md");
+const coordinate = coordinateText();
 const step7 = coordinate.split("7. **Merge through one queue,**")[1].split("\n8. ")[0];
 const ask = read(".agents/skills/ask/SKILL.md");
 // #2741 slice 2: the section is a trigger that loads references/owner-check.md; read both, as an agent would.

@@ -32,7 +32,9 @@ const BUDGETS = {
   root: { ceiling: 6_000, target: 6_000 },
   description: { ceiling: MAX_DESCRIPTION_BYTES, target: MAX_DESCRIPTION_BYTES },
   alwaysLoaded: { ceiling: 28_595 + 512, target: 12 * 1024 },
-  coordinatorWake: { ceiling: 118_586 + 512, target: 40 * 1024 },
+  // #2380 brought both under their targets: coordinate/SKILL.md keeps the short form and loads each step's reference.
+  coordinateSkill: { ceiling: 35 * 1024, target: 35 * 1024 },
+  coordinatorWake: { ceiling: 40 * 1024, target: 40 * 1024 },
   builderStart: { ceiling: BUILDER_START, target: BUILDER_START },
 };
 
@@ -96,6 +98,7 @@ function measureContext() {
     descriptionTotal,
     sessionStart,
     alwaysLoaded,
+    coordinateSkill: bytes(".agents/skills/coordinate/SKILL.md"),
     coordinatorWake: alwaysLoaded + bytes(".agents/skills/coordinate/SKILL.md"),
     builderStart: alwaysLoaded + bytes(".agents/skills/build/SKILL.md") + builderExtras().reduce((sum, { bytes: b }) => sum + b, 0),
   };
@@ -108,6 +111,7 @@ function overCeilings(m) {
     ...over("root AGENTS.md", m.root, BUDGETS.root),
     ...m.descriptions.flatMap(({ file, bytes: b }) => over(`the description in ${file}`, b, BUDGETS.description)),
     ...over("the always-loaded text", m.alwaysLoaded, BUDGETS.alwaysLoaded),
+    ...over("coordinate/SKILL.md", m.coordinateSkill, BUDGETS.coordinateSkill),
     ...over("the coordinator wake", m.coordinatorWake, BUDGETS.coordinatorWake),
     ...over("the builder start", m.builderStart, BUDGETS.builderStart),
   ];
@@ -122,6 +126,7 @@ test("AC-2377-1: WHEN the always-loaded text and the coordinator wake are measur
   t.diagnostic(`skill descriptions total: ${m.descriptionTotal} B`);
   t.diagnostic(`session-start output: ${m.sessionStart} B`);
   line("always loaded (root + descriptions + session start)", m.alwaysLoaded, BUDGETS.alwaysLoaded);
+  line("coordinate/SKILL.md", m.coordinateSkill, BUDGETS.coordinateSkill);
   line("coordinator wake (always loaded + coordinate/SKILL.md)", m.coordinatorWake, BUDGETS.coordinatorWake);
   for (const { file, bytes: b } of builderExtras()) t.diagnostic(`builder start loads ${file}: ${b} B`);
   line("builder start (always loaded + build/SKILL.md + stack pack + research digest)", m.builderStart, BUDGETS.builderStart);
@@ -143,6 +148,7 @@ test("AC-2377-1: WHEN any number is raised one byte over its ceiling THEN the ch
     root: BUDGETS.root.ceiling,
     descriptions: [{ file: "a/SKILL.md", bytes: BUDGETS.description.ceiling }],
     alwaysLoaded: BUDGETS.alwaysLoaded.ceiling,
+    coordinateSkill: BUDGETS.coordinateSkill.ceiling,
     coordinatorWake: BUDGETS.coordinatorWake.ceiling,
     builderStart: BUDGETS.builderStart.ceiling,
   };
@@ -151,6 +157,7 @@ test("AC-2377-1: WHEN any number is raised one byte over its ceiling THEN the ch
   const long = BUDGETS.description.ceiling + 1;
   assert.deepEqual(overCeilings({ ...at, descriptions: [{ file: "a/SKILL.md", bytes: long }] }), [`the description in a/SKILL.md is ${long} B, over its ceiling of ${long - 1} B`]);
   assert.match(overCeilings({ ...at, alwaysLoaded: at.alwaysLoaded + 1 }).join(), /^the always-loaded text is \d+ B, over/);
+  assert.match(overCeilings({ ...at, coordinateSkill: at.coordinateSkill + 1 }).join(), /^coordinate\/SKILL\.md is \d+ B, over/);
   assert.match(overCeilings({ ...at, coordinatorWake: at.coordinatorWake + 1 }).join(), /^the coordinator wake is \d+ B, over/);
   assert.match(overCeilings({ ...at, builderStart: at.builderStart + 1 }).join(), /^the builder start is \d+ B, over/);
 });

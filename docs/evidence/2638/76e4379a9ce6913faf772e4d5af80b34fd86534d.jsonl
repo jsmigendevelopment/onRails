@@ -1,0 +1,1 @@
+{"v":1,"issue":2638,"command":"pnpm --dir stacks/tanstack-start exec vitest run scripts/lint/start-error-adapter.test.ts","exit_code":0,"seconds":1.581,"sha":"76e4379a9ce6913faf772e4d5af80b34fd86534d","artifacts":{},"at":"2026-12-18T22:57:55.402Z","tool":"evidence.mjs 1"}
