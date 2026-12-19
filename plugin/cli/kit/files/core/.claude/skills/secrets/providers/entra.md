@@ -6,7 +6,7 @@ Last checked: 2026-11-23. Official docs:
 - https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-redirect-uri
 - https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials
 
-How: both docs sites were blocked here, so these were read from the public docs repos (`cloudflare/cloudflare-docs`, commit of 2026-11-22; `MicrosoftDocs/entra-docs`, commit of 2026-11-22). `[V]` = matches those sources. `[U]` = not checked.
+How: the sites were blocked, so read from the docs repos `cloudflare/cloudflare-docs` and `MicrosoftDocs/entra-docs` (commits of 2026-11-22). `[V]` = matches them (rows rechecked 2026-11-26). `[U]` = not checked.
 
 **What it's for.** Work accounts (Microsoft 365) on the Access page. Fills, in `.env.cloudflare.local` (git-ignored):
 
@@ -16,9 +16,11 @@ ACCESS_ENTRA_CLIENT_SECRET=
 ACCESS_ENTRA_TENANT_ID=
 ```
 
-You need your **team domain**: `<team>.cloudflareaccess.com` (setup-cloudflare prints it), and at least the **Application Developer** role in your tenant. `[V]`
+Before you start: `[V]`
+- your **team domain**, `<team>.cloudflareaccess.com` (setup-cloudflare prints it);
+- at least the **Application Developer** role in your tenant, and an admin for the consent.
 
-**For `pnpm connect`.** The block below tells the script which names this file fills, where each one goes and which page to open. The steps stay in the sections below; the script prints them short. Format: the `secrets` skill.
+**For `pnpm connect`.** The block below gives the script each name, where it goes and the page to open; the script prints the steps short. Format: the `secrets` skill.
 
 ```json connect
 {
@@ -36,7 +38,7 @@ You need your **team domain**: `<team>.cloudflareaccess.com` (setup-cloudflare p
 
 ## Make each key
 
-For an agent driving the browser once the person has signed in (`secrets`, "Keys on Full"). Open the page and fill in what the row says. The button that makes or shows a secret value, and any code after it, are the person's. `[V]` = checked against Microsoft's and Cloudflare's docs on 2026-11-26. The person needs at least the **Application Developer** role, and an admin for the consent.
+For an agent driving the browser once the person has signed in (`secrets`, "Keys on Full"). Open the page and fill in what the row says. The button that makes or shows a secret value, and any code after it, are the person's. Prerequisites: "Before you start" above.
 
 | Variable | Open | Pick |
 |---|---|---|
@@ -63,12 +65,12 @@ When it worked: setup-cloudflare says `exists  Microsoft Entra ID login`, and **
 
 ## Free tier
 
-App registrations are part of every Entra tenant. `[U]` for plan limits, not read here.
+Every Entra tenant has app registrations. Plan limits: `[U]`.
 
 ## Why / if it goes wrong
 
 - **Sign-in stops one day:** the client secret expired. Make a new one (step 3), update the file, run setup-cloudflare. `[V]`
-- **Groups:** Cloudflare's tested set also adds `Directory.Read.All` and `GroupMember.Read.All` so Access can read groups. setup-cloudflare doesn't use groups, so leave them out unless you need them. `[V]`
+- **Groups:** Cloudflare's tested set also adds `Directory.Read.All` and `GroupMember.Read.All` so Access can read groups. setup-cloudflare uses no groups: add them only if you need them. `[V]`
 - **Copied the secret's ID, not its Value:** sign-in fails. The Value is the long one.
 - **"Needs admin approval":** someone with admin rights must click **Grant admin consent**.
-- Microsoft says client secrets are less safe than certificates for production. Access's setup here uses a secret; that's Cloudflare's documented way. `[V]`
+- Microsoft rates client secrets less safe than certificates for production; Cloudflare documents a secret for Access. `[V]`

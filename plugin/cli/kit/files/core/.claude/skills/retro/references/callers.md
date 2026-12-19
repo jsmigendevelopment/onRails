@@ -1,6 +1,6 @@
 # When a retro starts
 
-Read this only when you are deciding whether or when to start a retrospective (`retro`, Callers). A retro already started with its scope and window never needs it.
+Read this only when you are deciding whether or when to start a retrospective (`retro`, Callers).
 
 - `/back` prints `retro-actions.mjs due` on every return, a quiet one too. "no due retro actions" needs no model call.
 - `/back` calls it every time with the run's scope, `--since` the last retro (`retro-due.mjs since`), and `/afk` at the hard stop. A timed layer (#829) calls it with `--since 1h` or `4h`.

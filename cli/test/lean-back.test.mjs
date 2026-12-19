@@ -155,6 +155,72 @@ test("AC-2684-1: WHEN the installed back instructions are followed for an up-to-
   }
 });
 
+// #2741 (slice 1): step 3 runs the orphan sweep and the launch ledger on every return, and loads what each sweep result
+// means (an overdue handoff, a stale claim, an unknown claim) from references/orphans.md only when the sweep prints one.
+const ORPHANS_BYTES_BEFORE = 18896; // the entry file on aimain before #2741 (d595d40c), the same on both mirrors
+const ORPHANS_REF = "references/orphans.md";
+const ORPHANS_FIXTURE = [
+  { case: "routine return, the sweep prints nothing", on: false, loads: [] },
+  { case: "the sweep reports an overdue handoff, a stale claim or an unknown branch", on: true, loads: [ORPHANS_REF] },
+];
+
+// The result walkthrough, in its order: who counts, what an overdue handoff is, a stale claim, an unknown one.
+const ORPHANS_ONLY = [
+  "It counts issues and comments from the owner or an approved account only.",
+  "a trusted handoff record (a `Handoff ·` comment, labelled `handoff` or not, an issue labelled `handoff` or whose body starts with `Handoff ·`, or a `Claimed by` comment)",
+  "with no `Got it ·` receipt once past its \"check by\" time (2 hours after the record when it names none).",
+  "a claim over 2 hours old with no new commits and no open pull request.",
+  "Say so, and never call it stale",
+  "even if nothing else mentions it.",
+];
+
+// What every return keeps inline: the unconditional sweep on both saved lists, the trigger, the receipt check and the
+// ledger.
+const ORPHANS_INLINE = [
+  "**the orphan sweep:** every open `needs-human` item.",
+  "run `node .agents/skills/coordinate/scripts/orphans.mjs --github <C>/issues.json --github <C>/prs.json`.",
+  "**It prints an overdue handoff, a stale claim or an `unknown` claim?** Load `references/orphans.md` now",
+  "A record past its \"check by\" time with no result: pipe its cached issue JSON with nested comments to `node .agents/skills/ask/scripts/trust.mjs - --owner <owner> --json`",
+  "**the launch ledger** (#1437): right after the orphan sweep",
+];
+
+// The named details a special-case return must reach: both saved lists, the missing receipt, stale versus unknown.
+const ORPHANS_DETAILS = [
+  "`<C>/issues.json`",
+  "`<C>/prs.json`",
+  "finds no verified `Got it ·` receipt",
+  "stale means the branch is there and quiet, `unknown` means nobody can tell.",
+];
+
+const sweepRow = (when) => when.startsWith("Step 3's orphan sweep prints");
+
+test("AC-12182006-1: WHEN a worker reads back without the special task THEN its initial SKILL.md uses fewer bytes and omits the full walkthrough", () => {
+  const dir = installed();
+  for (const root of MIRRORS) {
+    const { entry, loads } = resolve(dir, root, false, sweepRow);
+    assert.deepEqual(loads, [], `${root}: a routine return loads no orphan reference`);
+    const after = Buffer.byteLength(entry, "utf8");
+    assert.ok(after < ORPHANS_BYTES_BEFORE, `${root}/back/SKILL.md is smaller: ${ORPHANS_BYTES_BEFORE} bytes before, ${after} after`);
+    for (const line of ORPHANS_INLINE) assert.ok(entry.includes(line), `${root}: the entry keeps ${line}`);
+    // A move that left a copy inline would still cost every return its bytes.
+    for (const line of ORPHANS_ONLY) assert.ok(!entry.includes(line), `${root}: ${line} is not in the entry file`);
+  }
+});
+
+test("AC-12182006-2: WHEN the scan reports an overdue handoff, a stale claim or an unknown branch THEN the entry point routes to readable instructions preserving both saved lists, missing receipt handling and the distinction between stale and unknown", () => {
+  const dir = installed();
+  for (const root of MIRRORS) {
+    checkPaths(root, dir, ORPHANS_FIXTURE, sweepRow, ORPHANS_INLINE, ORPHANS_ONLY);
+    const entry = readFileSync(`${dir}/${root}/back/SKILL.md`, "utf8");
+    assert.equal(references(entry).filter(([path]) => path === ORPHANS_REF).length, 1, `${root}: orphans.md is indexed once`);
+    const { text } = resolve(dir, root, true, sweepRow);
+    for (const line of ORPHANS_DETAILS) assert.ok(text.includes(line), `${root}: a special-case return reaches ${line}`);
+    const targets = relativeTargets(`${dir}/${root}/back/${ORPHANS_REF}`);
+    assert.ok(targets.length > 0, `${root}: the reference links the handoff rules`);
+    for (const target of targets) assert.ok(existsSync(target), `${root}: ${target} resolves from the reference`);
+  }
+});
+
 // #2739 slice 1: step 5 keeps the short report inline and loads the long layout from references/report.md.
 // The entry file's UTF-8 bytes on aimain before #2739 slice 1 (b720cc84), the same on both mirrors.
 const REPORT_BYTES_BEFORE = 19398;
