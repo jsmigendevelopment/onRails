@@ -4,7 +4,7 @@ One page per project that the person can keep open instead of watching threads. 
 
 ## Where it lives
 
-- `~/.onrails/boards/<project>.md`, outside the repo. Never commit it, and never add it to `.gitignore`. It isn't in the repo to begin with.
+- `~/.onrails/boards/<project>.md`, outside the repo. Never commit it or add it to `.gitignore`.
 - `<project>.events.jsonl` next to it. It's append-only, so many threads can write at once.
 - `<project>.uplink.jsonl` holds the project's deploy, acceptance and use events.
 - `[board] dir = "<folder>"` in the profile moves these files, for example to a Google Drive folder you can open on your phone.
@@ -47,7 +47,7 @@ node .agents/skills/coordinate/scripts/board.mjs event started issue=12 title="N
 | `pr-opened` | `build`, with `issue=` and `pr=` |
 | `review` | `pr-review`, `qa`, `pr-security`, with `pr=` and `verdict="..."` |
 | `needs-you` | `notify.mjs` adds it for you when you use the `ask` skill |
-| `decision` | the coordinator, when the person answers: `decision id=<ask id> issue=12`. Without the ID it clears nothing (below) |
+| `decision` | the coordinator, when the person answers: `decision id=<ask id> issue=12` (Asks, below) |
 | `merged` | the coordinator, after each merge |
 | `closed` | `sync`, for a pull request closed without a merge |
 | `resolved` | anyone, to withdraw an ask: `resolved id=<ask id>` clears the `needs-you` that has that id |
@@ -86,7 +86,7 @@ JSON works too: `event started '{"issue":12,"title":"Notes list"}'`. If the home
 
 ## Render
 
-After each sweep, save the two lists you already fetched to the cache, then render. The cache is the board's folder: the `board` path from `board.mjs path`, without its file name. Local mode reads these same files while GitHub is rate-limited (`references/local-mode.md`).
+After each sweep, save the lists you already fetched to the cache, then render. These are the sweep's own batched reads, not extra ones. The cache is the board's folder: the `board` path from `board.mjs path`, without its file name. Local mode reads these same files while GitHub is rate-limited (`references/local-mode.md`).
 
 ```bash
 gh issue list --state open --limit 200 --json id,number,title,labels,url,updatedAt,createdAt,author,body,comments | node .agents/skills/ask/scripts/edit-data.mjs > <cache>/<project>-issues.json
@@ -98,9 +98,9 @@ node .agents/skills/coordinate/scripts/board.mjs render --uplink-project <projec
 node .agents/skills/coordinate/scripts/ledger.mjs check --project <project> --github <cache>/<project>-issues.json --github <cache>/<project>-closed.json --github <cache>/<project>-prs-all.json
 ```
 
-The ledger check (`coordinate` step 10, `scripts/ledger.mjs`, #1419) reads the same lists. It needs `createdAt` on each pull request, or a `pr:` proof never holds. It reads `<project>-prs-all.json`, which holds merged pull requests too (decision 1535-1): with only the open list, a builder row whose pull request merged between sweeps reads overdue and never closes. It needs the recently closed issues in `<project>-closed.json`, or a `comment:` or `receipt:` proof on an issue that has since closed is never seen. The board and the orphan check read only the open lists. Every `ledger.mjs` call passes `--project <project>`, or each worktree gets its own ledger.
+The board and the orphan check read only the open lists. The ledger check (`coordinate` step 10, `scripts/ledger.mjs`, #1419) also needs `createdAt` on each pull request, or a `pr:` proof never holds; the merged pull requests in `<project>-prs-all.json` (decision 1535-1), or a builder row whose pull request merged between sweeps reads overdue and never closes; and the recently closed issues in `<project>-closed.json`, or a `comment:` or `receipt:` proof on an issue that has since closed is never seen. Every `ledger.mjs` call passes `--project <project>`, or each worktree gets its own ledger.
 
-These are the sweep's own batched reads, not extra ones. `edit-data.mjs` adds GitHub's edit data (`lastEditedAt` and `editor`) by node ID: gh's own JSON has no edit data, and `trust.mjs` withholds a body without it, so a record without it reads as outside. The issue read carries `comments`, so the orphan check (`coordinate` step 10, `scripts/orphans.mjs`) needs no read of its own. Both use the repository owner from the checkout's GitHub origin and the approved accounts from `trust.mjs`. A label records status. Issue bodies, claims and receipts count when their authors and any edits pass trust. The script sees each issue's first 100 comments only, and gh doesn't page further: on an issue with more, the newest claim and receipts are missing, so read its comments with `gh api --paginate repos/<owner>/<repo>/issues/<n>/comments` and put them in that issue's `comments` in `<cache>/<project>-issues.json` before the run, and pipe the file through `edit-data.mjs` again (the script reads REST's `user`, `author_association` and `created_at`), or check its claim and receipts by hand. Treat a missing receipt on a partial thread as unresolved. `author` lets the script trust an unlabelled `Handoff ·` issue by one of the repo's people. `isCrossRepository` marks a fork's pull request: a fork's pull request on a `feat/<n>-...` branch still goes with issue <n> on the board, and only a same-repo pull request from a trusted author puts a claim in review. The board then shows:
+`edit-data.mjs` adds GitHub's edit data (`lastEditedAt` and `editor`) by node ID: gh's own JSON has none, and `trust.mjs` withholds a body without it, so such a record reads as outside. The issue read carries `comments`, so the orphan check (`scripts/orphans.mjs`) needs no read of its own. It and the board use the repository owner from the checkout's GitHub origin and the approved accounts from `trust.mjs`. A label records status. Issue bodies, claims and receipts count when their authors and any edits pass trust. The script sees each issue's first 100 comments only, and gh doesn't page further, so an issue with more misses its newest claim and receipts. Read them with `gh api --paginate repos/<owner>/<repo>/issues/<n>/comments`, put them in that issue's `comments` in `<cache>/<project>-issues.json` before the run and pipe the file through `edit-data.mjs` again (the script reads REST's `user`, `author_association` and `created_at`), or check its claim and receipts by hand. Treat a missing receipt on a partial thread as unresolved. `author` lets the script trust an unlabelled `Handoff ·` issue by one of the repo's people. `isCrossRepository` marks a fork's pull request: a fork's pull request on a `feat/<n>-...` branch still goes with issue <n> on the board, and only a same-repo pull request from a trusted author puts a claim in review. The board then shows:
 
 - 🛑 **Needs you now** and ⏳ **Waiting on your decision:** local asks, plus any issue labelled `needs-human` (with `blocker`, it's "now"), plus each orphan in those comments: a stale claim, a claim on a branch it can't find (`unknown`), or a handoff with no `Got it ·` receipt past its "check by" time;
 - 🔨 **Being built:** local `started`, plus issues labelled `status:in-progress` (cloud threads);
@@ -163,9 +163,9 @@ node .agents/skills/coordinate/scripts/board.mjs sheet-setup --tabs "<existing p
   - column widths;
   - the "All projects" formula, which stacks every project tab, so no thread ever overwrites another's rows.
 
-Formatting is never sent again. Values change, the rules stay.
+Formatting is never sent again.
 
-**Every sweep,** write the values. That's one clear and one write, nothing more:
+**Every sweep,** write the values: one clear and one write.
 
 ```bash
 node .agents/skills/coordinate/scripts/board.mjs rows --uplink-project <project> --github <cache>/<project>-issues.json --github <cache>/<project>-prs.json
@@ -177,7 +177,7 @@ node .agents/skills/coordinate/scripts/board.mjs rows --uplink-project <project>
 
 `rows` without `--github` reuses the last snapshot that `render` saw.
 
-**Limits.** Sheets allows about 60 write requests a minute per user. A sweep every 10 minutes uses 2, so it stays far under. Never write one row at a time in a loop.
+**Limits.** A sweep's 2 writes stay far under Sheets' 60 or so write requests a minute per user. Never write one row at a time in a loop.
 
 **Who writes:**
 
