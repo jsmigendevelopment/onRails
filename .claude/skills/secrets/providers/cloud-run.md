@@ -8,18 +8,18 @@ Last checked: 2026-11-28. Official docs:
 - https://docs.cloud.google.com/free/docs/free-cloud-features
 - https://cloud.google.com/run/pricing
 
-How: these pages were read for the platform dossier (`research/go-api-platform.md`, decision 340-1) on 2026-11-27, and the push script's `gcloud` calls are in decision 537-1. `[V]` = matches the dossier's reading of the page. `[U]` = not checked, written from the CLI's usual shape. Nothing here was run against a real Google Cloud project or a real `gcloud`.
+How: read for the platform dossier (`research/go-api-platform.md`, decision 340-1) on 2026-11-27; the push script's `gcloud` calls are decision 537-1. `[V]` = matches the dossier. `[U]` = not checked, from the CLI's usual shape. Nothing here ran against a real project or `gcloud`.
 
-**What it's for.** The host of a Go service (decision 340-1): an app that needs a backend and outgrows Cloudflare Workers. The service is deployed with `gcloud run deploy --source .`, each preview as a tagged revision of the same service, and every variable is set on every deploy. There is no key to paste: the sign-in is the person's own `gcloud auth login`, in their terminal. Two plain values go with it, neither secret:
+**What it's for.** The host of a Go service that outgrows Cloudflare Workers (decision 340-1). It deploys with `gcloud run deploy --source .`, each preview a tagged revision, every variable set on every deploy. No key to paste: the sign-in is the person's own `gcloud auth login`, in their terminal. Two plain values, neither secret:
 
 ```text
 CLOUD_RUN_PROJECT   the Google Cloud project ID   public
 CLOUD_RUN_REGION    the region the service runs in, close to the Neon project's   public
 ```
 
-These two names are this file's pick. The Go pack's deploy script (#354) is not on main yet, so it may read others: nothing is picked. The push script takes the same two values as `--project` and `--region`. They are not secret, so once the deploy script says where, they belong in committed config (`guide/environments.md`, section 3), not in a secret store.
+These names are this file's pick; the Go pack's deploy script (#354) is not on main yet and may read others. The push script takes them as `--project` and `--region`. Once the deploy script says where, they go in committed config (`guide/environments.md`, section 3), not a secret store.
 
-**For `pnpm connect`.** Every file in this folder has a block (`cli/test/connect-blocks.test.mjs`). A Go service has no `pnpm connect`, and no web pack's `.env.example` lists these two names, so the script in a web app never walks this file. It walks last (order 70) if one ever does. The steps below are the walkthrough, read by an agent.
+**For `pnpm connect`.** Every file here has a block (`cli/test/connect-blocks.test.mjs`). No web pack's `.env.example` lists these names, so a web app never walks this file; if one does, it walks last (order 70). An agent reads the steps below.
 
 ```json connect
 {
@@ -36,7 +36,7 @@ These two names are this file's pick. The Go pack's deploy script (#354) is not 
 
 ## Make each key
 
-For an agent driving the browser once the person has signed in (`secrets`, "Keys on Full"). Open the page and fill in what the row says. The button that makes or shows a secret value, and any code after it, are the person's. Nothing here is a secret, and nothing here was checked against a live page: `[U]` throughout, except the region list.
+For an agent driving the browser once the person has signed in (`secrets`, "Keys on Full"). Fill in what the row says. A button that makes or shows a secret value, and any code after it, are the person's. Nothing here is secret. `[U]` throughout, except the region list.
 
 | Variable | Open | Pick |
 |---|---|---|
@@ -45,9 +45,9 @@ For an agent driving the browser once the person has signed in (`secrets`, "Keys
 
 ## 1. Billing, a project and your login · about 15 minutes
 
-1. Sign in to Google Cloud: https://console.cloud.google.com/. A Google Cloud billing account is needed to use the Free Tier, Cloud Run's free usage included. `[V]` A Free Trial account closes after 90 days, or when its $300 is spent, unless it is upgraded to a Paid billing account. `[V]` Adding a card or upgrading is paying: it is the person's own step, and the agent stops there (🛑).
+1. Sign in to Google Cloud: https://console.cloud.google.com/. The Free Tier, Cloud Run's included, needs a billing account. `[V]` A Free Trial closes after 90 days or $300, unless upgraded to Paid. `[V]` Adding a card or upgrading is paying: the person's own step; the agent stops there (🛑).
 2. Make the test project: https://console.cloud.google.com/projectcreate. Name it `<app>-test` and note its **Project ID**. `[U]`
-3. Install the `gcloud` CLI from Google's page, https://cloud.google.com/sdk/docs/install: your own install, the kit never does it. `[U]`
+3. Install the `gcloud` CLI yourself, from https://cloud.google.com/sdk/docs/install. The kit never installs it. `[U]`
 4. In your own terminal, sign in:
    ```bash
    gcloud auth login
@@ -63,17 +63,17 @@ When it worked: `gcloud auth list` shows your account marked as the active one.
 
 ## 2. Production · the person's go-ahead first
 
-Production is on the always-stop list, so its project is the person's own step: `<app>-production`, made as step 2 does, with its own **Project ID**. Test and production never share a project.
+Production is on the always-stop list, so its project is the person's own step: `<app>-production`, made as in step 2, with its own **Project ID**. Test and production never share a project.
 
 ## Keys for the service
 
-The service's own secrets (the database's connection string, Clerk's secret key) are not made here. The person puts each in a git-ignored `.env.test.local` or `.env.production.local`, and the agent runs the push script, dry first:
+The service's own secrets (database connection string, Clerk's secret key) are made elsewhere. The person puts each in a git-ignored `.env.test.local` or `.env.production.local`; the agent runs the push script, dry first:
 
 ```bash
 node .agents/skills/secrets/scripts/push-secrets.mjs --dry-run --cloud-run --project <Project ID> --region <region>
 ```
 
-On a yes it runs again without `--dry-run`. Each secret goes to Secret Manager as `api-<env>-<NAME>`, with the value on stdin, and each plain variable to the service `api-<env>` from a temp file, never an argument (decision 537-1). The deploy wires each secret into the service: `--update-secrets NAME=<id>:latest`. `[V]` the script's behaviour, `[U]` against a live project.
+On a yes, run it without `--dry-run`. Each secret goes to Secret Manager as `api-<env>-<NAME>`, value on stdin; each plain variable to the service `api-<env>` from a temp file, never an argument (decision 537-1). The deploy wires each secret in: `--update-secrets NAME=<id>:latest`. `[V]` the script's behaviour, `[U]` against a live project.
 
 Check by name, never a value:
 
@@ -83,12 +83,12 @@ gcloud secrets list
 
 ## Free tier
 
-Cloud Run on request-based billing gives 180,000 vCPU-seconds, 360,000 GiB-seconds and 2 million requests a month free. `[V]` Source deploys keep their built images in Artifact Registry, whose free 0.5 GB can fill with preview images. `[V]` For today's limits: https://cloud.google.com/run/pricing (`[U]`).
+Request-based billing gives 180,000 vCPU-seconds, 360,000 GiB-seconds and 2 million requests a month free. `[V]` Source deploys keep images in Artifact Registry, whose free 0.5 GB can fill with previews. `[V]` Today's limits: https://cloud.google.com/run/pricing (`[U]`).
 
 ## Why / if it goes wrong
 
-- **A variable you left out of a deploy is still there.** A revision keeps the settings of the one before it, and `--set-env-vars` replaces the whole list. `[V]` So the Go pack sets every variable on every deploy, and a preview that pointed at its own database never leaves that address behind.
+- **A variable you left out of a deploy is still there.** A revision keeps the previous one's settings, and `--set-env-vars` replaces the whole list. `[V]` So the Go pack sets every variable on every deploy, and a preview never keeps another's database address.
 - **A preview gets its own address** from `--no-traffic --tag`, with no production traffic. `[V]`
-- **A rotated secret needs a deploy.** The push script adds a new Secret Manager version. Deploy the test service again so a new revision starts, then check it. `[U]`
+- **A rotated secret needs a deploy.** The push script adds a Secret Manager version. Redeploy the test service so a new revision starts, then check it. `[U]`
 - **A first push or deploy says an API isn't enabled** (Secret Manager, Cloud Run, Cloud Build or Artifact Registry): the person turns it on at the page the message names. `[U]`
 - **A value shows in a log or the chat:** don't repeat it. Rotate that key (rule 9 in `AGENTS.md`).
