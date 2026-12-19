@@ -2,13 +2,32 @@
 
 The server-side half of [app-conventions.md](app-conventions.md), in Go. An app that needs a backend and doesn't run on Cloudflare Workers gets a Go API with a TypeScript web app that calls it (decision 344-1).
 
-Section numbers match `app-conventions.md`, so "rule 13" means the same in both. Only the server rules are here: 5, 8, 10 to 16 and 18. The rest (issues, no barrel files, state, loading and error screens, UI layers, text) hold as written for the web app. Section 9's list holds too: request IDs, the logger, the event registry, the typed config and `/api/health` come in slice 0.
+Section numbers match `app-conventions.md`, so "rule 13" means the same in both. Only the server rules are here: 5, 8, 10 to 16 and 18. The rest (issues, no barrel files, state, loading and error screens, UI layers, text) hold as written for the web app. [Find a rule](#find-a-rule) links each one. Section 9's list holds too: request IDs, the logger, the event registry, the typed config and `/api/health` come in slice 0.
 
 The Go pack picked the tools (decisions 340-1 and 342-1) and pins their versions: huma on `net/http`'s ServeMux, Postgres on Neon through pgx, goose for migrations, sqlc for queries, Clerk's Go SDK for sign-in, Cloud Run as the host.
 
 A smaller starter: the [`go-service` pack](https://github.com/jsmigendevelopment/onRails/tree/main/stacks/go-service) (`npx onrails add go-service`, #2089). One binary for service and CLI on the ServeMux, SQLite through a pure-Go driver, one example module (`internal/notes/`: route, controller, service, repository), this page's error envelope and logger, and `make check`. Its lint keeps `database/sql` and the driver in `internal/*/repository`. The full Go API pack keeps huma, Postgres and sqlc.
 
 Shared code lives under `internal/platform/<name>/` (`apperror`, `money`, `clock`, `logger`, `events`, `authz`, `config`). The system clock is `internal/platform/clock`: the one place that calls `time.Now()`, and it returns UTC. Each feature is a module under `internal/modules/<module>/`, its handler, service and repository layers in its own `internal/` folder, so the compiler refuses an import across that wall. The architecture file sets the final names.
+
+## Find a rule
+
+Looking up one convention? Read the paragraphs above and this table, then only the Go section the table names. Each Go section replaces the web section with the same number.
+
+| Go rule | Topic | Replaces in the web guide |
+|---|---|---|
+| [5](#5-one-error-system-from-day-one) | Errors, request ID, error envelope | [5](app-conventions.md#5-one-error-system-from-day-one) |
+| [8](#8-a-versioned-api-from-day-one) | `/api/v1` versions, deprecation | [8](app-conventions.md#8-a-versioned-api-from-day-one) |
+| [10](#10-money) | Money type, rounding | [10](app-conventions.md#10-money) |
+| [11](#11-time) | Instants, dates, the clock | [11](app-conventions.md#11-time) |
+| [12](#12-a-standard-database) | Postgres, goose migrations, sqlc, names | [12](app-conventions.md#12-a-standard-database) |
+| [13](#13-logging) | slog JSON lines, redaction | [13](app-conventions.md#13-logging) |
+| [14](#14-analytics-events) | Event registry, `Track` | [14](app-conventions.md#14-analytics-events) |
+| [15](#15-openapi-for-every-public-route) | huma's OpenAPI document | [15](app-conventions.md#15-openapi-for-every-public-route) |
+| [16](#16-environment-variables) | Typed `Config`, `.env.example` | [16](app-conventions.md#16-environment-variables) |
+| [18](#18-access-control) | Owner filters, `authz.Checker` | [18](app-conventions.md#18-access-control) |
+
+Shared rules with no Go section, read in the web guide and not repeated here: [1 rule of three](app-conventions.md#1-rule-of-three-for-ui), [2 state](app-conventions.md#2-state-lives-in-one-right-place), [3 issues](app-conventions.md#3-everything-is-tied-to-an-issue), [4 no barrel files](app-conventions.md#4-no-barrel-files), [6 loading, empty and error states](app-conventions.md#6-loading-empty-and-error-states-that-look-finished), [7 UI layers](app-conventions.md#7-ui-layers-inside-a-module), [9 set up early](app-conventions.md#9-set-up-early-because-its-painful-later), [17 translations](app-conventions.md#17-translations). Which rules a tool enforces: [What tools enforce](#what-tools-enforce).
 
 ## 5. One error system from day one
 

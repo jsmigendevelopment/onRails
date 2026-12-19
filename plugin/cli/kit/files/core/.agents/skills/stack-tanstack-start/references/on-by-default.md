@@ -2,6 +2,30 @@
 
 What the pack ships turned on, the files behind each feature, and what the e2e suite proves. Load it from the entry's On by default section.
 
+## Lookup
+
+Checking what the pack already supplies, the file behind a feature or what proves it: find its area here and stop. Read [Details](#details) only for what a feature does, and [Proof list](#proof-list) only for what one spec covers.
+
+| Area | Where | Proof |
+|---|---|---|
+| Headers | `src/lib/security-headers.ts` (Worker), `public/_headers` (static files); a unit test keeps them equal | `e2e/security.spec.ts` |
+| CSP | `pageCsp()` in `src/lib/security-headers.ts`, `src/server/request-guards.ts`, `ssr.nonce` in `src/router.tsx` | `e2e/security.spec.ts` |
+| Limits | `src/lib/request-limits.ts`, `ratelimits` in `wrangler.jsonc`, `src/server/request-guards.ts` | `e2e/security.spec.ts`, `e2e/api.spec.ts` |
+| Errors | `src/lib/app-error.ts`, `src/lib/api-call.ts` | none in the proof list |
+| Env | `src/lib/env-schema.ts`, `src/server/env.ts`, `.env.example` | none in the proof list |
+| Sign-in | `src/lib/authorized-parties.ts`, `src/lib/clerk-redirects.ts`, `src/lib/build-target.ts` (`CLOUDFLARE_ENV` and the test Worker's name, inlined by `vite.config.ts`), `authMiddleware` in `src/server/auth.ts` | `e2e/api.spec.ts`, `e2e/clerk-parties.spec.ts`, `e2e/clerk-redirects.spec.ts`, `e2e/clerk-native.spec.ts`, `src/lib/clerk-header.test.ts` |
+| Spam | `src/start.ts`, `src/server/turnstile.ts`, `src/hooks/use-turnstile.ts` | `e2e/security.spec.ts` |
+| Launch | `LAUNCHED` per environment in `wrangler.jsonc` (validated in `src/lib/env-schema.ts`), `src/lib/launch.ts`, `src/lib/plain-page.ts` | `e2e/coming-soon.spec.ts` |
+| Test site | `scripts/cloudflare/protection.ts`, `access.ts`, `logins.ts`, `src/lib/access-jwt.ts`, `src/lib/site-gate.ts`, `src/lib/open-paths.ts`, `e2e/gate.ts` | `e2e/site-gate.spec.ts` (password), `e2e/access-check.spec.ts` (Access) |
+| Bots | `SCANNER_PATH` and `canonicalPath` in `src/lib/request-limits.ts`, `src/lib/seo-files.ts` | `e2e/security.spec.ts` |
+| SEO | `src/lib/seo.ts`, `src/lib/site.ts`, `src/lib/site-url.ts`, `src/lib/seo-routes.ts`, the `seoFiles` plugin in `vite.config.ts` (dev) | `e2e/seo.spec.ts`, `e2e/security.spec.ts` (build-time files) |
+| Speed | `scripts/budgets/`, `lighthouserc.cjs`, `src/components/responsive-image.tsx` | `pnpm check:merge`, `pnpm lhci`, `e2e/security.spec.ts` (cache headers) |
+| Access | `src/routes/__root.tsx`, `src/styles.css`, `src/components/route-focus.tsx`, `note-create-form.tsx`, `e2e/a11y.spec.ts` | `e2e/a11y.spec.ts` |
+| Theme | `src/lib/theme.ts`, `src/components/theme-toggle.tsx`, tokens in `src/styles.css` | `e2e/seo.spec.ts` (no theme flash) |
+| Quality | `.github/dependabot.yml`, `scripts/check-merge.ts`, `scripts/check-licenses.ts`, `lefthook.yml`, `.devcontainer/` | `pnpm check:merge` |
+
+## Details
+
 | Area | What | Where |
 |---|---|---|
 | Headers | HSTS (no `preload`), nosniff, Referrer-Policy, Permissions-Policy, COOP and a CSP baseline on every response | `src/lib/security-headers.ts` (Worker), `public/_headers` (static files); a unit test keeps them equal |
@@ -19,5 +43,7 @@ What the pack ships turned on, the files behind each feature, and what the e2e s
 | Access | Skip link, `outline` focus in the text colour, reduced motion, focus to the new `h1` after a client navigation, the form error pattern, axe on every route in both themes on desktop and phone | `src/routes/__root.tsx`, `src/styles.css`, `src/components/route-focus.tsx`, `note-create-form.tsx`, `e2e/a11y.spec.ts` |
 | Theme | Dark mode with no flash: an inline script sets `data-theme` before first paint and handles the toggle before hydration | `src/lib/theme.ts`, `src/components/theme-toggle.tsx`, tokens in `src/styles.css` |
 | Quality | Dependabot (weekly grouped npm updates, 7-day cooldown, nothing merges on its own), `pnpm audit --audit-level=high`, the licence allow-list and a secret scan before merge (`pnpm check:merge`), lefthook pre-commit (Prettier and ESLint on staged files), a dev container | `.github/dependabot.yml`, `scripts/check-merge.ts`, `scripts/check-licenses.ts`, `lefthook.yml`, `.devcontainer/` |
+
+## Proof list
 
 What the e2e suite proves: `e2e/api.spec.ts` (every `/api/v1` route is 401 without a valid bearer token, a cookie alone never signs in, 405 for other methods, 413 before auth, 429), `e2e/security.spec.ts` (headers on every path, nonce on every inline script, zero CSP violations and console errors per route, cache headers, scanner 404s, 413, 411, 429, CSRF, no Turnstile request without keys, the build-time files), `e2e/seo.spec.ts` (metadata in the server HTML, noindex, unique titles, icons, no theme flash), `e2e/a11y.spec.ts` (axe at rest, in the form's error states and on hover and focus; skip link, focus, navigation focus, reduced motion, reflow at 320 by 256). The rest each run a preview: `e2e/coming-soon.spec.ts` (the same build with `LAUNCHED=false`: the page on every path, noindex, no script, robots, 503s, axe in both themes, desktop and phone), `e2e/site-gate.spec.ts` (password gate: 401 page, the header, the cookie's flags, axe with and without the error, the rate limit), `e2e/access-check.spec.ts` (`SITE_PROTECTION=access`, a made-up team: protected pages, `/api/v1` and server functions are 401 without a valid Access JWT, other paths are not), `e2e/clerk-parties.spec.ts` (a made-up Clerk development instance whose `CLERK_JWT_KEY` is a key pair made per run in `e2e/clerk-tokens.ts`: a bearer token and a session cookie for the preview's own origin sign in; a wrong origin, a look-alike host, another port, https for http, a trailing slash, a missing `azp` and a spoofed `X-Forwarded-Host` are the uniform 401 on `/api/v1` and signed out on the page, whose HTML never names the reason; a valid cookie plus a bare or inexact bearer token is a 401 with Clerk's `x-clerk-auth-status: signed-out`, so it fails if `requestForClerk` is unwired; every `__clerk*` query parameter on `/api/v1` is the 401, never a 3xx, while normal parameters reach the route), `e2e/clerk-redirects.spec.ts` (same preview: a foreign `__clerk_redirect_url` or `__clerk_satellite_url` is a 400 on every page path, never a 3xx off the site; spoofed proxy headers never put another host in a Clerk handshake or its return; the development flow still works with the test playing Clerk's Frontend API: the first visit's handshake redirect, a signed `__clerk_handshake` return that sets the session, a sync request for an authorized party answered with `__clerk_db_jwt` and `__clerk_synced=true`, and the `__clerk_synced` return), `e2e/clerk-native.spec.ts` (the same with `CLERK_ALLOW_NATIVE_TOKENS=true` and `CLERK_NATIVE_APP_CLAIM`: a bearer token with no `azp` and the right `app` claim signs in; one with no, a wrong or a non-string `app` claim, a cookie with no `azp` and a bearer token for a wrong origin don't). The six previews run on ports 4173 to 4178 (the first Clerk one migrates the local D1); `CLOUDFLARE_INCLUDE_PROCESS_ENV=true` makes `vite preview` take vars from the shell.
