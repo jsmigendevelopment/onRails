@@ -1,0 +1,2 @@
+$ cat .agents/skills/build/SKILL.md
+$ sed -n '/^## Open it/,$p' .agents/skills/build/references/pull-request.md
