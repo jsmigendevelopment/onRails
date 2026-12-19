@@ -4,6 +4,22 @@ The owner's preferences, for every stack. `build` follows them, `pr-review` chec
 
 The app has a Go backend? Rules 3, 4, 5, 11, 12, 14 and 15 have a Go version in [code-style-go.md](code-style-go.md), numbered the same.
 
+## What lint should catch
+
+A stack pack turns these into lint rules, so the reviewer judges only what a tool can't. Got a lint finding, or a question about one kind of code? Find it in this table, then read only that rule's section below. Before you write any fix, do rule 1: search the repo for code that already does the job, and reuse it.
+
+| Rule | A tool can check |
+|---|---|
+| 3 | unused exports, files and dependencies (for example `knip`), `no-console` outside the logger, TODOs without `#<number>` |
+| 4 | `no-explicit-any`, `ban-ts-comment` (`@ts-ignore`, `@ts-expect-error`), `eslint-disable` without a description, `as unknown as` |
+| 5 | `max-lines` (warn 300, error 500), `max-lines-per-function` (about 60) |
+| 6 | arbitrary Tailwind values and raw colour literals outside the token files |
+| 11 | `no-empty` for catch blocks, a catch whose error is never used |
+| 14 | kebab-case filenames, no deep relative imports, import order, no `index.ts` re-export files |
+| 15 | `no-restricted-syntax` for `parseFloat`, `Date.now()`, `new Date()` and `Date.parse` in services; `process.env` outside `lib/env.ts` |
+
+Rules 1, 2, 7, 8, 9, 10, 12 and 13 need judgement. `pr-review` checks them by hand.
+
 ## The rules
 
 ### 1. Search before you write
@@ -106,22 +122,6 @@ Stay under 1,000 changed lines, not counting lockfiles, generated files and test
 Rules 10 to 18 in [app-conventions.md](app-conventions.md) cover each.
 
 **Why:** each module handles one trap once (floats losing cents, time zones, leaked tokens, typo'd event names, a missing role check). Going around it brings the trap back.
-
-## What lint should catch
-
-A stack pack turns these into lint rules, so the reviewer judges only what a tool can't:
-
-| Rule | A tool can check |
-|---|---|
-| 3 | unused exports, files and dependencies (for example `knip`), `no-console` outside the logger, TODOs without `#<number>` |
-| 4 | `no-explicit-any`, `ban-ts-comment`, `eslint-disable` without a description, `as unknown as` |
-| 5 | `max-lines` (warn 300, error 500), `max-lines-per-function` (about 60) |
-| 6 | arbitrary Tailwind values and raw colour literals outside the token files |
-| 11 | `no-empty` for catch blocks, a catch whose error is never used |
-| 14 | kebab-case filenames, no deep relative imports, import order, no `index.ts` re-export files |
-| 15 | `no-restricted-syntax` for `parseFloat`, `Date.now()`, `new Date()` and `Date.parse` in services; `process.env` outside `lib/env.ts` |
-
-Rules 1, 2, 7, 8, 9, 10, 12 and 13 need judgement. `pr-review` checks them by hand.
 
 ## Your own preferences
 
