@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cpSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp, unixOnly } from "./helpers.mjs";
@@ -184,8 +184,12 @@ test("#1741: a usage or git error exits 2", unixOnly, () => {
 });
 
 test("AC-1741-6: WHEN coordinate step 7 is read THEN it holds change 4", () => {
-  const step = readFileSync(COORDINATE, "utf8").split("\n").find((l) => l.includes("**Base behind main?**"));
-  assert.ok(step, "step 7's catch-up bullet");
+  // #2743: the conflict handling moved to references/merge-conflicts.md, which step 7's catch-up bullet links.
+  const bullet = readFileSync(COORDINATE, "utf8").split("\n").find((l) => l.includes("**Base behind main?**"));
+  assert.ok(bullet, "step 7's catch-up bullet");
+  assert.match(bullet, /\[references\/merge-conflicts\.md\]\(references\/merge-conflicts\.md\)/);
+  const step = readFileSync(join(dirname(COORDINATE), "references", "merge-conflicts.md"), "utf8").split("\n").find((l) => l.includes("conflicts only in `plugin/cli/kit/manifest.json`"));
+  assert.ok(step, "the reference's manifest bullet");
   assert.match(step, /A merge that conflicts only in `plugin\/cli\/kit\/manifest\.json`\? Write that file from `manifest-merge\.mjs`/);
   assert.match(step, /from your checkout of main, on the three versions `git show :1:`, `:2:` and `:3:` give\), add it, and commit the merge\. Then `carry` as usual\. Any other conflict goes back to the branch's lane, as today\./);
 });

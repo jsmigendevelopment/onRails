@@ -157,3 +157,68 @@ test("AC-12181919-2: WHEN the agent handles a retrospective already started with
     assert.match(started.text, /Any other caller that gets records from `\/retro` lands them after it returns/);
   }
 });
+
+const WRITE_REF = "references/write-up.md";
+// UTF-8 bytes of step 6 and of the entry file before #2742 (slice 5) moved the write-up procedure out.
+const BEFORE_2742_STEP6_BYTES = 646;
+const BEFORE_2742_BYTES = 9808;
+// Lines only the full write-up procedure holds.
+const TEMPLATE_COPY = "Copy `.agents/skills/retro/templates/retro.md` to `docs/retros/<date>-<scope>.md`";
+const JSON_RERUN = "the same step 2 command with `--json`, to `docs/retros/<date>-<scope>.json`";
+const PR_HANDOFF = "A background sub-agent commits and opens the pull request (rule 17)";
+const FAILURE = "The `--json` rerun exits non-zero? Report its error in one line and go on: if `/back` called this skill, still go to step 7 once.";
+
+/** Step 6 of the entry file, and what a worker reads once it follows step 6's pointers. */
+function writeUp(skill, dir) {
+  const steps = skill.split(/^## Steps\n/m)[1].split(/^## /m)[0].split(/\n(?=\d+\. \*\*)/);
+  const step = steps.find((s) => s.startsWith("6. **Write it down.**"));
+  assert.ok(step, "retro has step 6");
+  const refs = [...step.matchAll(/`(references\/[^`]+)`/g)].map((m) => m[1]);
+  for (const ref of refs) assert.ok(exists(dir, ref), `${ref} resolves`);
+  return { step: step.trim(), refs, followed: [step, ...refs.map((ref) => read(dir, ref))].join("\n") };
+}
+
+test("AC-12182015-1: WHEN a worker reads retro without writing the retrospective THEN its entry file uses fewer bytes and omits the full write-up", () => {
+  const dir = tmp();
+  assert.equal(init(dir, { kitDir: coreKitDir, home: tmp(), log: logger() }), 0);
+  for (const kit of [".agents/skills", ".claude/skills"]) {
+    const skill = read(dir, `${kit}/retro/SKILL.md`);
+    const { step } = writeUp(skill, `${dir}/${kit}/retro`);
+    assert.ok(Buffer.byteLength(step, "utf8") < BEFORE_2742_STEP6_BYTES, `${kit} step 6 is smaller than ${BEFORE_2742_STEP6_BYTES} bytes`);
+    assert.ok(Buffer.byteLength(skill, "utf8") < BEFORE_2742_BYTES, `${kit}/retro/SKILL.md is smaller than ${BEFORE_2742_BYTES} bytes`);
+    // The trigger stays; the walkthrough lives in one place only, so a move that leaves both copies inline fails here.
+    assert.match(step, /^6\. \*\*Write it down\.\*\* Once the actions are set, follow `references\/write-up\.md`/);
+    for (const line of [TEMPLATE_COPY, JSON_RERUN, PR_HANDOFF]) {
+      assert.ok(!skill.includes(line), `${kit}/retro/SKILL.md keeps no inline copy of: ${line}`);
+      assert.ok(read(dir, `${kit}/retro/${WRITE_REF}`).includes(line), `${WRITE_REF} holds: ${line}`);
+    }
+    // Mandatory steps stay visible in the entry file.
+    assert.ok(skill.includes("docs/retros/<date>-<scope>.md"), "the retro's path stays inline");
+    assert.ok(step.includes(FAILURE), "the failed rerun and the step 7 hand-off stay inline");
+    assert.match(step, /\*\*Done when\*\* both files exist, or the failed rerun is reported, and every finding in the retro has a link\./);
+  }
+});
+
+test("AC-12182015-2: WHEN writing the retrospective after its action list is chosen THEN step 6 routes to instructions keeping the paired JSON rerun, failure report, action links and step 7 hand-off", () => {
+  const dir = tmp();
+  assert.equal(init(dir, { kitDir: coreKitDir, home: tmp(), log: logger() }), 0);
+  for (const kit of [".agents/skills", ".claude/skills"]) {
+    const skill = read(dir, `${kit}/retro/SKILL.md`);
+    const base = `${dir}/${kit}/retro`;
+    assert.ok(indexed(skill).includes(WRITE_REF), `${kit}/retro indexes ${WRITE_REF}`);
+    const { refs, followed } = writeUp(skill, base);
+    assert.deepEqual(refs, [WRITE_REF], "step 6 points at the write-up reference");
+    assert.ok(followed.includes(TEMPLATE_COPY), "the template copy");
+    assert.ok(followed.includes(JSON_RERUN), "the paired JSON rerun");
+    assert.ok(followed.includes(FAILURE), "the failure report");
+    assert.ok(followed.includes("Add one line under \"Retro\" in `docs/state.md`: the date, the scope and each finding's link."), "the action links in state");
+    assert.ok(followed.includes("every finding in the retro has a link"), "every finding links");
+    assert.ok(followed.includes(PR_HANDOFF), "the pull request hand-off");
+    assert.match(followed, /If `\/back` called this skill, go on to step 7\. Any other caller skips it\./, "the step 7 hand-off");
+    // A routine read (no write-up) loads none of it; landing stays out of the write-up.
+    assert.ok(!selectSteps(skill, base, { back: false }).includes(LAND_CMD), "the write-up loads no landing command");
+  }
+  // The check catches a dangling pointer.
+  const skill = read(dir, ".agents/skills/retro/SKILL.md").replace(`\`${WRITE_REF}\`:`, "`references/missing.md`:");
+  assert.throws(() => writeUp(skill, `${dir}/.agents/skills/retro`), /references\/missing\.md resolves/);
+});

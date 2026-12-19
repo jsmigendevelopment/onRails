@@ -1,0 +1,2 @@
+{"v":1,"issue":2629,"command":"node --require ./cli/test/safe-path-preload.mjs --test cli/test/lean-stack-tanstack-start.test.mjs cli/test/lean-stack-tanstack-start-routes-data.test.mjs","exit_code":0,"seconds":1.152,"sha":"cf3028b86b3c25ba095e821fa211737ac139f889","artifacts":{},"at":"2026-12-18T22:07:46.564Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":2629,"command":"node scripts/sync-skills.mjs --check","exit_code":0,"seconds":0.048,"sha":"cf3028b86b3c25ba095e821fa211737ac139f889","artifacts":{},"at":"2026-12-18T22:07:46.699Z","tool":"evidence.mjs 1"}

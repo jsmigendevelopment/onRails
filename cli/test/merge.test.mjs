@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { execFileSync, spawnSync } from "./child.mjs";
 import { fakeGh, put, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { REPO, SCRIPTS, SHA } from "./insights-land-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const MERGED = "d".repeat(40);
 const TREE = "e".repeat(40);
@@ -123,7 +124,7 @@ test("AC-1902-3: WHEN the merge call fails, or main's tree after it differs from
 });
 
 test("AC-1902-4: WHEN coordinate/SKILL.md's merge step is read THEN it runs merge.mjs and no longer gives gh pr merge or the raw merge call", () => {
-  const text = readFileSync(join(REPO, ".agents/skills/coordinate/SKILL.md"), "utf8");
+  const text = coordinateText();
   const lines = text.split("\n");
   const start = lines.findIndex((l) => l.startsWith("7. **Merge through one queue,**"));
   const end = lines.findIndex((l, i) => i > start && /^\d+\. /.test(l));

@@ -65,41 +65,9 @@ All three run from the session, never from GitHub Actions (`scripts/deploy.ts`, 
 
 ### Protecting the test and preview URLs
 
-The test Worker's workers.dev URL and every preview URL are public by default (always `noindex`). Below Full, ask the person which of three, then run setup-cloudflare with it. On Full, take `test_site_protection` from the profile, else step 8's pick, and run it; the choice is written to `SITE_PROTECTION` in `env.test.vars` (commit it).
+The test Worker's workers.dev URL and every preview URL are public by default (always `noindex`). Below Full, ask the person which of three (`--protect access`, the recommendation, `password` or `none`), then run setup-cloudflare with it. On Full, take `test_site_protection` from the profile, else step 8's pick, and run it; the choice is written to `SITE_PROTECTION` in `env.test.vars` (commit it). **Setting up or changing it** (the mode, the logins, who may sign in, the Worker's Access check)? Load `references/test-site-protection.md` first: the three options, the logins and their setup steps, the flow, the Access API calls and the dashboard path.
 
-| | `--protect access` (recommended) | `--protect password` | `--protect none` |
-|---|---|---|---|
-| What | Cloudflare Access in front of the whole test Worker: workers.dev, previews, routes, static files | a password page in the app, test and previews only | nothing |
-| People | sign in with the logins in `--logins` or a one-time PIN by email; allowed by `--allow-emails`, `--allow-domain` or `--allow-github-org` | one random password (`SITE_PASSWORD`, 32 URL-safe characters, never the repo name), saved in `.env.cloudflare.local` as `TEST_SITE_PASSWORD`, never printed; an HttpOnly, Secure, SameSite=Lax session cookie holding an HMAC of it | |
-| Agents and the deploys | `CF-Access-Client-Id` and `CF-Access-Client-Secret` from `TEST_CF_ACCESS_CLIENT_ID` and `TEST_CF_ACCESS_CLIENT_SECRET` in the shell or `.env.cloudflare.local` (a service token, Service Auth policy) | `x-site-password: <password>` from `TEST_SITE_PASSWORD`; never `Authorization` (`/api/v1` reads Bearer tokens) | |
-| Needs | Zero Trust on the account (Free plan; it can ask for a payment method, so that is the person's call) and an account token in `CLOUDFLARE_ACCESS_TOKEN` with Access: Apps and Policies, Service Tokens, and Organizations, Identity Providers, and Groups (all Edit) and Workers Scripts Read. The test Worker must exist (setup-cloudflare's first test deploy makes it). Each login but the PIN needs the person's own OAuth client | nothing | |
-| Leaves open | the paths in `OPEN_PATHS` (as public overrides) | `OPEN_PATHS`, and static files (hashed JS and CSS, icons): the assets layer answers them before the Worker | everything |
-
-**Logins.** `--logins` takes these names, the same ones as `test_site_logins` in `docs/profile.toml` (`["google", "otp"]` becomes `--logins google,otp`). The PIN is always added, so `otp` alone or no `--logins` means PIN only.
-
-| Name | Access type | The person makes | `.env.cloudflare.local` |
-|---|---|---|---|
-| `google` (recommended) | `google` | a Google Cloud OAuth client, Web application | `ACCESS_GOOGLE_CLIENT_ID`, `ACCESS_GOOGLE_CLIENT_SECRET` |
-| `github` | `github` | a GitHub OAuth app; after setup, Finish setup → Authorize in Zero Trust | `ACCESS_GITHUB_CLIENT_ID`, `ACCESS_GITHUB_CLIENT_SECRET` |
-| `facebook` | `facebook` | a Meta app with Facebook Login | `ACCESS_FACEBOOK_CLIENT_ID`, `ACCESS_FACEBOOK_CLIENT_SECRET` |
-| `linkedin` | `linkedin` | a LinkedIn app with "Sign In with LinkedIn using OpenID Connect" (needs a LinkedIn Page) | `ACCESS_LINKEDIN_CLIENT_ID`, `ACCESS_LINKEDIN_CLIENT_SECRET` |
-| `yandex` | `yandex` | a Yandex OAuth client with email access | `ACCESS_YANDEX_CLIENT_ID`, `ACCESS_YANDEX_CLIENT_SECRET` |
-| `entra` (work) | `azureAD` | an Entra app registration (groups off) | `ACCESS_ENTRA_CLIENT_ID`, `ACCESS_ENTRA_CLIENT_SECRET`, `ACCESS_ENTRA_TENANT_ID` |
-| `oidc` (work: Okta, Auth0, Keycloak…) | `oidc` (PKCE on, `openid email profile`) | a web client in that provider | `ACCESS_OIDC_CLIENT_ID`, `_CLIENT_SECRET`, `_AUTH_URL`, `_TOKEN_URL`, `_CERTS_URL` |
-| `otp` | `onetimepin` | nothing | |
-
-SAML and the other Access types (Okta, OneLogin, PingOne, Centrify, Google Workspace) are a Zero Trust dashboard job: add the login there, and setup-cloudflare leaves it alone.
-
-- **The flow.** Run setup-cloudflare with the logins. For each one whose client is missing it prints that provider's "Setup step for you" (the `ask` skill's format) with the real callback URL `https://<team>.cloudflareaccess.com/cdn-cgi/access/callback`, and stops before any write. Give the person those steps. They paste the id and secret into `.env.cloudflare.local` (git-ignored), never into chat and never as a command-line argument. Run it again. The secret goes only to the Cloudflare API; it is never printed, and child commands never see it.
-- **Who may sign in** (any match is enough): `--allow-emails a@x.com,b@y.com` (the old `--access-email` still works), `--allow-domain company.com` (anyone who signs in with an email there: with Google or the PIN, that email is verified), `--allow-github-org acme` (needs `github` in `--logins`; a person who joins the org after a failed try must revoke the app in their GitHub settings and sign in again). Emails are never written to a file.
-- **Discord: not offered.** Access has no Discord login (the identity provider `type` enum in the API schema has none). Discord publishes an OpenID Connect discovery document (`https://discord.com/.well-known/openid-configuration`: RS256, PKCE, `jwks_uri` `https://discord.com/api/oauth2/keys`), but it lists no scopes or claims, `openid` is not in Discord's own scope table, and neither Discord nor Cloudflare documents an `email` claim in its ID token, which Access needs to match a policy. Unproven, so setup-cloudflare refuses `discord` with that reason. A Discord-only community is better served by Clerk's Discord sign-in inside the app.
-- **Changing it later.** Run again with the new logins or people. The Access app is updated in place (same AUD); edits made by hand in Zero Trust are replaced, and the run says so first. A login that already exists is reused, not rotated: to rotate a client secret, edit it in Zero Trust → Integrations → Identity providers.
-
-**The Worker checks Access's token too** (defence in depth, `src/lib/access-jwt.ts`, called first in `src/server/request-guards.ts`). With `SITE_PROTECTION` "access", every request on a protected path (`ACCESS_PATHS`, comma-separated, default every path, minus `OPEN_PATHS`) needs a `Cf-Access-Jwt-Assertion` header that `jose` verifies: RS256, signed by a key from `<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs` (cached per isolate, refetched on an unknown `kid`), issuer the team domain, audience `ACCESS_AUD`, `exp` present and not passed. Anything else, including a key fetch that fails, is `401 { ok: false, error: { code: "unauthenticated" } }` with `WWW-Authenticate: Cloudflare-Access realm="site"` and a log line naming only the reason. The env schema refuses "access" without `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`, so it never fails open. setup-cloudflare writes both (the team domain from `/access/organizations`, the AUD from the app). It reads the header, not `ctx.access`: Cloudflare's docs say a Worker with static assets, which Start has through the Vite plugin, does not get `ctx.access`. Static files are covered by Access at the edge only.
-
-How Access is set up, through the API (sources: cloudflare-docs `src/content/docs/workers/configuration/cloudflare-access.mdx`, `cloudflare-one/integrations/identity-providers/*.mdx` and `cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json.mdx`, and `cloudflare/api-schemas` `openapi.json`, all read 2026-11-22): `GET /accounts/{id}/workers/workers` finds the Worker's id; one identity provider per login (`POST /access/identity_providers` with `type` and `config`); a service token (`POST /access/service_tokens`, `duration: 8760h`; its secret is returned once and goes straight to `.env.cloudflare.local`, mode 600, and to `gh secret set` only on `ci = "actions"`); one `self_hosted` app (`POST /access/apps`, or `PUT /access/apps/{id}` to change it) with destination `{ type: "worker", worker_id }`, `allowed_idps` the logins, and two policies, `non_identity` with `{ service_token: { token_id } }` and `allow` with `email`, `email_domain` and `github-organization` rules. Not yet run against a real account: that `worker_id` is the id `workers/workers` returns, that inline policies are accepted on create and update, that the app list returns `policies` and `aud`, the `github-organization` rule key (from the schema; the docs have no example), the token permission names, and every provider console link (those steps live in the `secrets` skill's `providers/` files, which mark what was checked). If the API refuses, the dashboard path is Workers & Pages → the Worker → Access → Protect this Worker behind Access, All traffic. Worker-level Access refuses WebSocket upgrades with 403.
-
-Agents checking a protected preview (the `qa` skill) send the same headers: Playwright through `e2e/gate.ts` (set `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`, or `SITE_PASSWORD`, in the shell), `curl -H` otherwise. The headers go only to the site's own origin, never to Clerk or another third party. A person asks for the password or signs in with a login.
+Agents checking a protected preview (the `qa` skill) send the protection's headers (`CF-Access-Client-Id` and `CF-Access-Client-Secret`, or `x-site-password`): Playwright through `e2e/gate.ts` (set `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`, or `SITE_PASSWORD`, in the shell), `curl -H` otherwise. The headers go only to the site's own origin, never to Clerk or another third party. A person asks for the password or signs in with a login.
 
 ### Protecting production with Access
 
@@ -130,40 +98,12 @@ The owner's code style (`guide/code-style.md`, `guide/app-conventions.md`) is en
 
 **Copy the nearest example** to create a module, route, section, component or table: `src/modules/notes/` is the reference module. Never free-write one. Lint and the checks below hold the shape (the layer boundaries, Suspense > `CatchBoundary` > content with a skeleton of the content's shape and `ErrorState`, snake_case epoch-ms UTC columns), so a copy that drifts fails the build. A new module needs its factory in `src/server/composition.ts`, a new route its path in `ROUTES` in `e2e/helpers.ts` (axe and the screenshots), and a new or changed table its migration: run `pnpm db:generate`, read the SQL, commit it. Names are kebab-case and a module is plural (`todo-items`). A new page has no screenshot yet: run `pnpm test:visual --update --docker` and look at each new PNG before committing it.
 
-**What fails the build, and where:**
+**A lint or check result to diagnose, or a code rule, its config or an exception to change?** Load [the rules catalogue](references/code-rules.md) first: each rule, the check that fails it, where it lives, and how to write an exception. Routine code that passes `pnpm check` skips that file. Every path keeps these:
 
-| Rule | Check | Where |
-|---|---|---|
-| No floating or misused promises; exhaustive `switch` over a union | typescript-eslint `recommendedTypeChecked` with `projectService`, plus `switch-exhaustiveness-check` | `eslint.config.js` |
-| No `any`, `as unknown as`, `@ts-ignore`; `@ts-expect-error` needs ` -- <reason> (#n)` | `no-explicit-any`, `no-restricted-syntax`, `ban-ts-comment` (`descriptionFormat`) | `eslint.config.js` |
-| `eslint-disable` needs ` -- <reason> (#n)` | `@eslint-community/eslint-comments/require-description`, `local/exception-needs-issue` | `eslint-rules.js` |
-| No `console` except `src/lib/logger.ts` (scripts and build configs may print) | `no-console` | the logger: one JSON line, secrets masked by key |
-| No bare TODO, FIXME, XXX or HACK: `TODO(#12): ...` | `local/todo-needs-issue` | `eslint-rules.js` |
-| Files fail at 500 lines (warn at 300), skipping blanks and comments; functions warn past 60 lines, complexity past 15 | `max-lines`, `size/max-lines-soft`, `max-lines-per-function`, `complexity` | tests skip the function length |
-| No empty catch; no unused catch binding | `no-empty`, `no-unused-vars` with `caughtErrors: all` | |
-| kebab-case files and folders (routes keep TanStack's `__root`, `$id`, `_`); no `../../` (use `@/`); sorted imports; no `index.ts` barrel | `check-file`, `no-restricted-imports`, `simple-import-sort` | scripts may use relative paths: Node has no `@/` |
-| Tokens only: no arbitrary Tailwind value, palette colour class or raw colour literal | `better-tailwindcss/no-restricted-classes`, `no-restricted-syntax` | token files: `src/styles.css`, `src/lib/site.ts`, `src/lib/plain-page.ts`; shadcn primitives in `src/components/ui` keep their classes |
-| Module boundaries | `eslint-plugin-boundaries` | `eslint.config.js` |
-| Type-safe links: no raw internal `<a href="/...">`, no `to` built from a template or `+`, no `navigate('/path')` | `no-restricted-syntax` (`routing` in `eslint.config.js`) | `<Link to="/notes/$noteId" params={{ noteId }}>`; external and `#` links are fine; `reloadDocument` for a full load |
-| A Zustand store (`src/stores/`, `src/modules/*/stores/`, `*-store.ts`) imports no Query, module hooks, server code or wire types | `no-restricted-imports` | server data lives in TanStack Query only |
-| A route's `ssr` other than the default says why in a comment above it; `ssr: true` is never written | `local/ssr-needs-reason` | `eslint-rules.js`; the rules' tests are `scripts/lint/lint-rules.test.ts` |
-| Unused files, exports, dependencies | knip | `knip.jsonc`, in `pnpm check` |
-| Duplicated code over 3% of lines (60 tokens, tests ignored) | jscpd | `.jscpd.json`, `pnpm dupes`, in `pnpm check` |
-| A migration drops or renames a column or table, adds NOT NULL without a default, or stores money in a float | `scripts/check-migrations.ts` | in `pnpm check`; it replays all migrations, so a Drizzle SQLite table rebuild that loses a column is caught |
-| Known-bad TypeScript and React patterns | Semgrep `p/typescript` and `p/react`, free, no account | `pnpm check:merge` (a local `semgrep`, else Docker) |
-| A pull request says `Closes #<n>` (or Fixes, Resolves) from a `feat|fix|chore/<n>-name` branch | `scripts/pr/rules.ts` | `pnpm pr:rules <n>`; `no-issue` label skips it, Dependabot is exempt |
-| Under 1,000 changed lines, lockfiles, generated files and test fixtures not counted | the kit's `pr-size.mjs` (`coordinate`) | `pnpm pr:rules <n>`; the `size-exception` label and a `Size exception: <reason>` line in the description |
-| Pages don't change by accident | Playwright `toHaveScreenshot`, every route, both themes, desktop and phone | `pnpm test:visual --docker`, in `pnpm check:merge` |
-
-**Making an exception.** Only when the rule is truly wrong for this line: a comment on the same line or the line above, with the reason and an issue that tracks removing it. The reviewer flags every one.
-
-```ts
-// eslint-disable-next-line no-console -- the build prints its own summary (#42)
-// @ts-expect-error -- the SDK's type is wrong until v3 (#42)
-// TODO(#42): page the list once there are more than 100
-```
-
-A migration the person agreed may drop or rename (nothing to keep yet) carries `-- migration-lint-allow <rule>: <reason> (#42)` in its SQL. Never add a file to `knip.jsonc` or `.jscpd.json` ignores to silence a finding: delete the unused code, or extract the duplicate.
+- No bare TODO: write `TODO(#12): ...`. An exception is a last resort: a comment on the same line or the line above with the reason and an issue that tracks removing it (` -- <reason> (#n)`). The reviewer flags every one.
+- A route's `ssr` other than the default says why in a comment above it (`local/ssr-needs-reason`); `ssr: true` is never written.
+- A migration drops or renames only with the person's agreement and the exception the catalogue shows. Never silence knip or jscpd with an ignore.
+- A pull request says `Closes #<n>` (or Fixes, Resolves) from a `feat|fix|chore/<n>-name` branch: `pnpm pr:rules <n>` checks it.
 
 **Commands.** `pnpm check` runs lint, typecheck, knip, dupes, check:migrations, check:suspicious, check:install-scripts, check:domains, test and build (about 30 s). `check:domains` fails on a web address whose host is not in `allowed-domains.txt` (one domain a line, `*.domain` for subdomains; `localhost`, loopback and the `.invalid`, `.example`, `.test` and example.com names need no line; the kit's own `.agents`, `.claude` and `.codex` are excluded in the script) and names the file, line and host: a new place the code talks to is a line in that file, and `pr-rules.mjs` sends any change to it to the risky lane (#871). `check:suspicious` fails on code that builds or runs code at run time (`eval`, the `Function` constructor, a timer or shell given a string), a decoder next to what runs or writes its output, and a long encoded or escaped blob; it names the file and line and never prints the text. A real use passes only with `suspicious-code-allow <rule>: <reason> <link to the pr-security review>` in a comment on that line or the line above. Never run the code to see what it does: decode it in a script. `check:install-scripts` reads the install scripts of every installed package (and the files they run) as text with the same rules, never running them; an allow comment in a dependency clears nothing, so a reviewed package is accepted with `--allow <name>@<version>` in the script line. What `check:install-scripts` cannot see: scripts that call `python`, `make` or `sh` are read as text and not followed (the `.py` or `.sh` file a script names is scanned, but what it runs in turn is not, and a `Makefile` is not read), and the same goes for a `require`d file, an `eval` of a variable and a binary a package ships; the full list is in the kit's `docs/decisions/874-1.md` (#892). **Before merge,** the agent that runs the local gate (`coordinate`; it posts the `onrails/check` commit status) runs `pnpm check` and `pnpm test:e2e`, then this pack's `pnpm check:merge` (the bundle budgets, migrations match the tables, the audit, licences, no Clerk files, `docs/research`, gitleaks, Semgrep and the screenshots), and the pull request rules with the kit's `pr-rules.mjs` from its checkout of main (the rules of `pnpm pr:rules <n>`, with `feat/` and `fix/` branches only), never the pull request's own script. `check:merge` skips what the machine can't run (no Docker, say) and names it: put every skip in the gate's comment. Lint warnings (size, complexity) print but don't fail: split by responsibility when one appears. The pre-commit hook lints only the staged files, with types, in a few seconds. **Short on memory** (`ask`, "Try before you block"): `pnpm check:lowmem` runs the same steps, one at a time, with one Vitest worker (`--maxWorkers=1`); `pnpm test:e2e --workers=1` runs Playwright with one worker.
 
@@ -232,12 +172,15 @@ Changing a budget, a security header or the CSP, a limit, the crawler policy, a 
 | File | Load when |
 |---|---|
 | `references/cloudflare-agent-setup.md` | Slice 0, step 9: offering Cloudflare's agent tools. |
+| `references/test-site-protection.md` | Setting up or changing the test and preview protection: Slice 0 step 8, or a later change of mode, logins or who may sign in. |
+| `references/code-rules.md` | Diagnosing a lint or check result, or changing a code rule, its config or an exception (Code rules and checks). Not for routine code that passes `pnpm check`. |
 | `references/change-it-safely.md` | Changing a budget, a security header or the CSP, a limit, the crawler policy, an open path, a variable or a binding (Change it safely). Not for a change confined to display text. |
 | `references/launch.md` | Checking launch state, preparing a launch or closing the site again (Coming soon and going live). |
 | `references/on-by-default.md` | Inspecting a bundled feature (headers, CSP, limits, sign-in, launch, bots, SEO and the rest), the file that holds it, or the e2e spec that proves it. Not for a change that touches none of them. |
 | `references/tanstack/README.md` | Picking a recipe, or adding a new default library. |
 | `.agents/skills/secrets/setup/<vendor>.md` | Offering Drizzle's or shadcn/ui's agent tools, or an add-on's vendor tools (Stripe, Supabase, Sentry, Resend), or PostHog. The pack already has Drizzle, shadcn/ui and Tailwind. |
 | `references/routes-data.md` | Route, query or server data work: a route, search param, param parser, loader, query or write (see Routes, search params and server data). |
+| `references/optional-add-ons.md` | Selecting or applying a pack extension (see Optional add-ons). Not for a change that uses none. |
 | `references/tanstack/<name>.md` | An issue's `Recipes:` line names it. `start`, `router` and `query` also when a rule in `references/routes-data.md` is unclear. |
 
 ## Netlify
@@ -246,9 +189,4 @@ Netlify is the only alternative host. Swap `@cloudflare/vite-plugin` for `@netli
 
 ## Optional add-ons
 
-- **Local-first with Dexie:** IndexedDB as the client's owner of a resource, an outbox synced with last-write-wins on a server `version`, and undo history from Immer patches. One owner per resource: never the same rows in TanStack Query and Dexie. Add client-made ids, `baseVersion` and tombstones to the server side when you do.
-- **Prerendered marketing pages:** `prerender` in `tanstackStart()` for pages that don't depend on the session; they are served without running the Worker. A prerendered page can't carry a per-response nonce: give it a hash-based CSP built from the final HTML instead, in its own `_headers` rule. List unlinked pages in `pages[]`.
-- **A static 404 for unknown URLs:** only once every page is prerendered (`not_found_handling: "404-page"`); until then the Worker renders the 404 and scanner paths are answered without a render.
-- **File uploads** to R2 through a server route, not a server function, with its own body cap (`r2-uploads` add-on).
-
-The add-ons in `stacks/tanstack-start-addons/` follow the environments: each binding goes in all three blocks, `sentry` and `jobs` replace the pack's `src/server.ts` with one that wraps it, `beforeStart` first (so the guards still run), and third-party origins go in `CSP_EXTRA`.
+**Selecting or applying a pack extension** (local-first with Dexie, prerendered pages, a static 404, R2 uploads, or an add-on from `stacks/tanstack-start-addons/`)? Load [the add-ons reference](references/optional-add-ons.md) first: each choice, its compatibility notes, where its bindings go and the add-on paths. A change that uses none of them skips that file.

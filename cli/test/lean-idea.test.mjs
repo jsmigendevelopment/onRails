@@ -35,7 +35,7 @@ const REACHED = [
   "# Accounts: a fixed split by job or project",
   "**Never rotate accounts.**",
   "## Ask once",
-  "One \"Setup step for you\" (the `ask` skill) per account.",
+  "One \"Setup step for you\" (the `ask` skill) per account",
   "## Write the profile",
   "Write one table per account to `[accounts]` in `docs/profile.toml`",
   "## Which account owns a job",

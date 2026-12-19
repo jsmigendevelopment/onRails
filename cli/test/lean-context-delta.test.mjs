@@ -81,3 +81,54 @@ test("bad input exits 2", () => {
   assert.match(bad.stderr, /not valid JSON/);
   assert.equal(spawnSync(process.execPath, [SCRIPT], { encoding: "utf8", env: safeEnv() }).status, 2);
 });
+
+/** A target with raw part and total bytes, unchecked, so tests can build totals that float arithmetic would round. */
+function rawTarget(name, [instructions, skills, hook], bytes) {
+  const parts = [["instructions", instructions], ["skills", skills], ["hook", hook]].map(([part, b]) => ({ part, bytes: b }));
+  return { target: name, parts, bytes };
+}
+
+test("AC-M1-Bytes-2: WHEN a part is 2**53 bytes and the total matches only after rounding THEN the report is refused on either side and the CLI exits 2", () => {
+  const lossy = report(rawTarget("alpha", [2 ** 53, 1, 0], 2 ** 53));
+  const valid = report(rawTarget("alpha", [1, 1, 1], 3));
+  assert.throws(() => compare(lossy, valid), /before\.targets\[0\]\.instructions\.bytes: expected a whole number of bytes no larger than 9007199254740991/);
+  assert.throws(() => compare(valid, lossy), /after\.targets\[0\]\.instructions\.bytes: expected a whole number of bytes no larger than 9007199254740991/);
+  for (const [before, after] of [[lossy, valid], [valid, lossy]]) {
+    const out = run(before, after);
+    assert.equal(out.status, 2);
+    assert.equal(out.stdout, "");
+    assert.match(out.stderr, /^context-delta: .*no larger than 9007199254740991\n$/);
+  }
+});
+
+test("AC-M1-Bytes-2: WHEN a total is not a safe integer THEN the report is refused on either side, even with safe parts", () => {
+  const big = report(rawTarget("alpha", [1, 1, 1], 2 ** 53));
+  const valid = report(rawTarget("alpha", [1, 1, 1], 3));
+  assert.throws(() => compare(big, valid), /before\.targets\[0\]\.bytes: expected a whole number of bytes no larger than/);
+  assert.throws(() => compare(valid, big), /after\.targets\[0\]\.bytes: expected a whole number of bytes no larger than/);
+});
+
+test("AC-M1-Bytes-2: WHEN every part is safe but their sum overflows the safe range THEN the report is refused on either side", () => {
+  const max = Number.MAX_SAFE_INTEGER;
+  // max + 2 rounds to 2**53, so without the checks a total of 2**53 would look like the sum.
+  const overflow = report(rawTarget("alpha", [max, 2, 0], max + 2));
+  const valid = report(rawTarget("alpha", [1, 1, 1], 3));
+  assert.throws(() => compare(overflow, valid), /before\.targets\[0\]/);
+  assert.throws(() => compare(valid, overflow), /after\.targets\[0\]/);
+  const safeTotalOverflowingParts = report(rawTarget("alpha", [max, 1, 0], max));
+  assert.throws(() => compare(safeTotalOverflowingParts, valid), /sum of its parts is larger than 9007199254740991 bytes/);
+  assert.throws(() => compare(valid, safeTotalOverflowingParts), /sum of its parts is larger than 9007199254740991 bytes/);
+});
+
+test("AC-M1-Bytes-2: WHEN parts sum exactly to Number.MAX_SAFE_INTEGER THEN the report is accepted and the deltas are exact", () => {
+  const max = Number.MAX_SAFE_INTEGER;
+  const before = report(rawTarget("alpha", [max - 2, 1, 1], max));
+  const after = report(rawTarget("alpha", [1, 1, 0], 2));
+  const result = compare(before, after);
+  assert.deepEqual(savedBy(result).alpha, { instructions: max - 3, "skill listings": 0, "hook output": 1, total: max - 2 });
+  assert.deepEqual([result.targets[0].before, result.targets[0].after], [max, 2]);
+  assert.deepEqual(savedBy(compare(after, before)).alpha, { instructions: -(max - 3), "skill listings": 0, "hook output": -1, total: -(max - 2) });
+  const out = run(before, after, "--json");
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(JSON.parse(out.stdout).targets[0].saved, max - 2);
+});

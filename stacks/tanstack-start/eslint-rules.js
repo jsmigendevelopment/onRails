@@ -2,7 +2,11 @@
 // Each is small; its test is a deliberate violation in a scratch copy (see the stack skill).
 
 import { paramsNeedParse } from './eslint-rules.params-parse.js'
+import { serverFnValidatorPassThrough } from './eslint-rules.server-fn-validator.js'
+import { startErrorAdapter } from './eslint-rules.start-adapters.js'
+import { startNoAutoCodeSplitting } from './eslint-rules.start-config.js'
 import { viewReads } from './eslint-rules.view-reads.js'
+import { zodJitless } from './eslint-rules.zod-jitless.js'
 
 const ISSUE = /\(#\d+\)/
 const WARNING_WORD = /\b(TODO|FIXME|XXX|HACK)\b(?!\(#\d+\))/
@@ -74,6 +78,39 @@ const ssrNeedsReason = {
           return context.report({ node, messageId: 'redundant' })
         if (context.sourceCode.getCommentsBefore(node).length === 0)
           context.report({ node, messageId: 'bare' })
+      },
+    }
+  },
+}
+
+const keyName = (property) => property.key.name ?? property.key.value
+const isMethodNotAllowed = (value) =>
+  value?.type === 'CallExpression' &&
+  value.callee.type === 'Identifier' &&
+  value.callee.name === 'methodNotAllowed'
+
+/**
+ * A server route with no handler for a method falls through to the HTML shell with 200 (the stack
+ * skill's gotcha 33). So every /api/v1 route's handlers end with `ANY: methodNotAllowed(...)`.
+ */
+const apiRouteAny = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require ANY: methodNotAllowed(...) in the handlers of every /api/v1 server route' },
+    schema: [],
+    messages: {
+      missing:
+        'An API route without `ANY: methodNotAllowed(...)` answers other methods with the HTML shell and 200. Add it, listing the methods this route takes.',
+    },
+  },
+  create(context) {
+    return {
+      'Property[key.name="server"] > ObjectExpression > Property[key.name="handlers"]'(node) {
+        if (node.value.type !== 'ObjectExpression') return
+        const any = node.value.properties.find(
+          (p) => p.type === 'Property' && !p.computed && keyName(p) === 'ANY',
+        )
+        if (!isMethodNotAllowed(any?.value)) context.report({ node: node.key, messageId: 'missing' })
       },
     }
   },
@@ -170,6 +207,29 @@ const d1BindNoUndefined = {
   },
 }
 
+/**
+ * The stack skill's Gotcha 1: D1 has no interactive transactions, so `db.transaction()` fails on
+ * `BEGIN`. A repository runs one statement or `db.batch([...])`, with the condition in SQL.
+ */
+const d1NoTransaction = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Disallow interactive transactions in a D1 repository' },
+    schema: [],
+    messages: {
+      interactive:
+        'D1 has no interactive transactions: `.transaction()` fails on BEGIN. Use one statement or `db.batch([...])`, and put the condition in SQL (stack skill, Gotcha 1).',
+    },
+  },
+  create(context) {
+    return {
+      'CallExpression > MemberExpression.callee[computed=false][property.name="transaction"]'(node) {
+        context.report({ node: node.property, messageId: 'interactive' })
+      },
+    }
+  },
+}
+
 const FUNCTION = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/
 
 /**
@@ -191,6 +251,84 @@ const queryClientPerRequest = {
       'NewExpression[callee.name="QueryClient"]'(node) {
         const inFunction = context.sourceCode.getAncestors(node).some((a) => FUNCTION.test(a.type))
         if (!inFunction) context.report({ node, messageId: 'shared' })
+      },
+    }
+  },
+}
+
+const QUERY_PACKAGE = '@tanstack/react-query'
+const HOOK = /^use[A-Z]/
+
+/** The import that `id` names, when it comes from React Query; undefined for anything else. */
+function queryImport(context, id) {
+  for (let scope = context.sourceCode.getScope(id); scope; scope = scope.upper) {
+    const def = scope.set.get(id.name)?.defs[0]
+    if (def)
+      return def.type === 'ImportBinding' && def.parent.source.value === QUERY_PACKAGE ? def.node : undefined
+  }
+}
+
+/** The React Query hook a call runs (`useQuery(...)`, an alias, `rq.useQuery(...)`), or undefined. */
+function queryHookName(context, callee) {
+  const member = callee.type === 'MemberExpression' && !callee.computed
+  const id = member ? callee.object : callee
+  if (id.type !== 'Identifier') return undefined
+  const spec = queryImport(context, id)
+  if (!spec) return undefined
+  const name = member
+    ? spec.type === 'ImportSpecifier'
+      ? undefined
+      : callee.property.name
+    : spec.type === 'ImportSpecifier'
+      ? (spec.imported.name ?? spec.imported.value)
+      : undefined
+  return name && HOOK.test(name) ? name : undefined
+}
+
+/**
+ * The stack skill's "Query keys and options": `hooks/<module>-queries.ts` holds keys and options
+ * only, because route loaders import it. The hooks components call live in `use-<module>.ts`.
+ */
+const queryOptionsOnly = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Keep React Query hook calls out of the keys-and-options file' },
+    schema: [],
+    messages: {
+      hook: '`{{name}}` is a component hook, and route loaders import this file: keep keys and queryOptions here and call {{name}} from use-<module>.ts.',
+    },
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const name = queryHookName(context, node.callee)
+        if (name) context.report({ node, messageId: 'hook', data: { name } })
+      },
+    }
+  },
+}
+
+const D1_MAX_BOUND = 100
+
+/**
+ * The stack skill's Gotcha 9: a D1 statement takes at most 100 bound parameters. Counts the
+ * arguments written out in `prepare(...).bind(...)`. A spread is dynamic, so its caller chunks it.
+ */
+const d1BindLimit = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Limit a D1 prepare().bind() to 100 written-out bound parameters' },
+    schema: [],
+    messages: {
+      over: 'This bind passes {{count}} parameters; D1 takes at most {{max}} per statement. Chunk the rows into several statements (batch them).',
+    },
+  },
+  create(context) {
+    return {
+      'CallExpression[callee.property.name="bind"][callee.object.callee.property.name="prepare"]'(node) {
+        const count = node.arguments.length
+        if (count <= D1_MAX_BOUND || node.arguments.some((a) => a.type === 'SpreadElement')) return
+        context.report({ node: node.callee.property, messageId: 'over', data: { count, max: D1_MAX_BOUND } })
       },
     }
   },
@@ -430,14 +568,22 @@ export default {
     'exception-needs-issue': exceptionNeedsIssue,
     'view-reads': viewReads,
     'ssr-needs-reason': ssrNeedsReason,
+    'api-route-any': apiRouteAny,
     'worker-env-in-handler': workerEnvInHandler,
     'd1-bind-no-undefined': d1BindNoUndefined,
+    'd1-no-transaction': d1NoTransaction,
     'query-client-per-request': queryClientPerRequest,
+    'query-options-only': queryOptionsOnly,
+    'd1-bind-limit': d1BindLimit,
     'vite-config-import-extensions': viteConfigImportExtensions,
     'retired-query-loads': retiredQueryLoads,
     'router-pending-defaults': routerPendingDefaults,
     'router-ssr-query': routerSsrQuery,
     'no-retry-on-mount': noRetryOnMount,
+    'zod-jitless': zodJitless,
+    'server-fn-validator-pass-through': serverFnValidatorPassThrough,
     'params-need-parse': paramsNeedParse,
+    'start-no-auto-code-splitting': startNoAutoCodeSplitting,
+    'start-error-adapter': startErrorAdapter,
   },
 }

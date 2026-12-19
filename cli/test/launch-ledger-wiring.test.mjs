@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const between = (text, start, end) => {
@@ -20,7 +21,7 @@ const SKILLS = {
   ask: ".agents/skills/ask/SKILL.md",
   handoffs: ".agents/skills/ask/references/handoffs.md",
 };
-const coordinate = () => read(SKILLS.coordinate);
+const coordinate = () => coordinateText();
 const step4 = () => between(coordinate(), "\n4. **Start one fresh builder", "\n5. **");
 const step10 = () => between(coordinate(), "\n10. **End of sweep:**", "\n## ");
 const render = () => between(read(SKILLS.board), "## Render", "```\n\n");
@@ -30,7 +31,7 @@ test("AC-1437-1: step 4 adds a ledger row at each launch and probes it right awa
   const text = step4();
   assert.match(text, /node \.agents\/skills\/coordinate\/scripts\/ledger\.mjs add --project <project>/);
   assert.match(text, /at the moment it starts/);
-  assert.match(text, /id=<the #1423 handoff ID>/);
+  assert.match(text, /id=<the handoff ID>/);
   assert.match(text, /stuck-start probe/);
   assert.match(text, /right after the launch, and again about 5 minutes later/i);
   assert.match(text, /in the same turn/);

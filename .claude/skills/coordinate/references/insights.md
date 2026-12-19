@@ -9,7 +9,7 @@ node .agents/skills/coordinate/scripts/insights.mjs line <kind> key=value ...   
 
 Exit 2 names the bad field and writes nothing. Exit 1 is any other failed write. Never make up a value: leave it out.
 
-`write` and `line` refuse three more things a record file on main may still hold (#749), so a reviewer finds the mistake as it prints, not at the merge step: a `review` or `check` record with no `sha`; a `job` whose `job` starts `review-` with no `sha`, or with no `pr` (local mode has no pull request: it names `issue=<n>` instead); and a `review-` job whose `outcome` isn't `pass` or `fail` (`pass` for approve, `fail` for request changes, never `finished`). A build job's `outcome=finished` or `pr-opened` needs none of this. Reading a record (`validate`, harvest, `has-records`, `carry`, `land --verify`) never applies them. Exit 2 names the field: pass the full 40-character sha and the pull request's number, and run it again.
+`write` and `line` refuse three more things a record file on main may still hold (#749), so a reviewer finds the mistake as it prints, not at the merge step: a `review` or `check` record with no `sha`; a `job` whose `job` starts `review-` with no `sha`, or with no `pr` (local mode has no pull request: it names `issue=<n>` instead); and a `review-` job whose `outcome` isn't `pass` or `fail` (`pass` for approve, `fail` for request changes, never `finished`). A build job's `outcome=finished` or `pr-opened` needs none of this. Reading a record (`validate`, harvest, `has-records`, `carry`, `land --verify`) never applies them. Pass the full 40-character sha and the pull request's number, and run it again.
 
 ## Where each lands
 
@@ -32,17 +32,14 @@ Optional `source=board`: a record from `board.mjs` (#346) needs only the envelop
 
 Text is capped at 200 characters. A list is comma-separated or a JSON list, and holds text items (check's `commands` holds objects).
 
-Numbers (#411):
-
-- An `int` field (`issue`, `pr`, `lines`, review's `round`, `must` and `nice`, fix-round's `fixed`, gate's `issues_done`) is a whole number from 0 to `Number.MAX_SAFE_INTEGER` (9007199254740991).
-- A `num` field (`waited_minutes`, touch's `minutes`, gate's `hours_to_ready`, and a command's `seconds`) is a number from 0 to `Number.MAX_SAFE_INTEGER`. Fractions are fine (`95.5`).
+Numbers (#411) run from 0 to `Number.MAX_SAFE_INTEGER` (9007199254740991). An `int` field (`issue`, `pr`, `lines`, review's `round`, `must` and `nice`, fix-round's `fixed`, gate's `issues_done`) is a whole number. A `num` field (`waited_minutes`, touch's `minutes`, gate's `hours_to_ready`, and a command's `seconds`) may be a fraction (`95.5`).
 
 ## The kinds
 
 | Kind | Fields (required in bold) |
 |---|---|
-| `job` | **outcome** (`started`, `pr-opened`, `finished`, `handed-off`, `stopped`, `failed`, `swept`, `paused`, `ended`, `pass`, `fail`), started, ended, send_back (`size`, `review-must`, `checks`, `infra`, `process`; only with outcome `fail`, `failed`, `stopped` or `handed-off`), lines (a whole number: only on `job=size-check` with outcome `pass` or `fail`, and then `sha` is required), usage (an object: see "What a run used"). See "What a run cost" and "A pull request's size" |
-| `check` | **commands** (JSON list of `{name, result: pass\|fail\|skipped, seconds}`; each item has exactly those three keys and no other; `name` is 1 to 200 characters with no control, format, line-separator or paragraph-separator character, so no newline, tab, zero-width space or U+2028; #411, #465), failed_step (null on a pass), flaky_rerun, state (`success`, `failure`), fence, scope (`full`, or `build` for build and typecheck only; `mark-check.mjs --scope`, #2262: `saved-pass.mjs` counts only `full` or no scope, which every older record has). usage (as on `job`). The local gate's `mark-check.mjs --record <file>` writes it (#331). A reviewer that runs the checks itself ends its verdict comment with a `line check` instead (#417); harvest keeps it only under the rule above (#441). That record's `fence` holds only the fence's name (`bubblewrap`, `sandbox-exec`, `none`); the gate's own record keeps the whole first `Fence:` line |
+| `job` | **outcome** (`started`, `pr-opened`, `finished`, `handed-off`, `stopped`, `failed`, `swept`, `paused`, `ended`, `pass`, `fail`), started, ended, send_back (`size`, `review-must`, `checks`, `infra`, `process`; only with outcome `fail`, `failed`, `stopped` or `handed-off`), lines (only on `job=size-check` with outcome `pass` or `fail`, and then `sha` is required), usage (an object: see "What a run used"). See "What a run cost" and "A pull request's size" |
+| `check` | **commands** (JSON list of `{name, result: pass\|fail\|skipped, seconds}`, exactly those keys; `name` is 1 to 200 characters with no control, format, line-separator or paragraph-separator character, such as a newline, tab, zero-width space or U+2028; #411, #465), failed_step (null on a pass), flaky_rerun, state (`success`, `failure`), fence, scope (`full`, or `build` for build and typecheck only; `mark-check.mjs --scope`, #2262: `saved-pass.mjs` counts only `full` or no scope, which every older record has). usage (as on `job`). The local gate's `mark-check.mjs --record <file>` writes it (#331). A reviewer that runs the checks itself ends its verdict comment with a `line check` instead (#417); harvest keeps it only under the rule above (#441). That record's `fence` holds only the fence's name (`bubblewrap`, `sandbox-exec`, `none`); the gate's own record keeps the whole first `Fence:` line |
 | `review` | **round**, **verdict** (`pass`, `changes`), **must**, **nice**, categories |
 | `fix-round` | **round**, **fixed** |
 | `ask` | **rule** (`<path>:<line>`, `hook:<event>` or `missing`), **level** (`blocker`, `decision`, `fyi`), waited_minutes, full_should_prevent, rule_ok, title (no control characters), answered (the first ask's file name; needs waited_minutes). See "Stops, waits and asks" |
@@ -67,14 +64,11 @@ Numbers (#411):
 
 ## What a run cost (#380)
 
-A builder's finish record and each reviewer's job line carry what the run was: data for picking the model and effort per job (`routing`).
-
-- `model` and `effort`: what the session shows, else `unknown`.
-- `send_back`: why the work went back, on a run that sent it back:
+A builder's finish record and each reviewer's job line carry the envelope's `model` and `effort`: data for picking them per job (`routing`). A run that sent the work back adds `send_back`, the reason:
 
 | Reason | Who writes it |
 |---|---|
-| `size` | `coordinate` 6.1.1: `pr-size.mjs --record` writes the `job=size-check` record, with `outcome=fail` when it exits 1 (#427). Local mode writes its own, as `local-mode.md` step 3 says |
+| `size` | `coordinate` 6.1.1: `pr-size.mjs --record` (see "A pull request's size", #427). Local mode writes its own, as `local-mode.md` step 3 says |
 | `review-must` | `pr-review` and `pr-security`, on request changes |
 | `checks` | `qa`, when an acceptance check failed. The local gate's own red run is its `check` record with `state: failure` |
 | `infra` | `qa` when the preview or browser wouldn't run; `build` when it stopped on the machine, a tool or a service |
@@ -91,7 +85,6 @@ A `job` or `check` record can carry a `usage` object: how much of the subscripti
 - **The samples** come from the JSONL file `[usage] samples = "<absolute or ~/ path>"` names, in `docs/profile.toml` or `~/.onrails/profile.toml` (the project's first, key by key). A sibling app writes it; the kit never samples. One row per line: `{"at": "<ISO time with zone>", "account_alias": "<alias>", "window": "five_hour", "util": <0 to 100>}`. `util_before` is the newest row for the alias and window at or up to 60 minutes before `started` (a start record's own `at`); `util_after` the newest after `started`, up to `ended` or `at`. Each keeps its `sampled_at_` time.
 - **Unknown values are `null`,** with `unknown_reason` saying why: `no sampler` when the profile names no samples file, or no row, no `started` time, a file it can't read, or tool output with no token counts. `source` is `samples-file` when the file was read.
 - **Tokens** (`input`, `cached_input`, `cache_creation`, `output`, `reasoning`, and `semantics`): codex's `turn.completed` counts summed over the run (`codex-turn-completed`; codex reports no cache creation), or the last `result` event of a Claude run (`claude-result`; Claude reports no reasoning count). A count the tool didn't report is `null`, never estimated.
-- **Old records** with the retired `usage_before`, `usage_after` and window fields stay valid, and the writer still refuses those fields on a new record.
 
 ## A pull request's size (#427)
 
@@ -105,8 +98,10 @@ A `job` or `check` record can carry a `usage` object: how much of the subscripti
 
 ## One example per kind
 
+Each line is the envelope (`issue`, or `pr` and `sha`; add `model=`, `effort=` and `tool=` as above) plus its kind's fields.
+
 ```
-insights.mjs write job job=build issue=12 sha=<40 hex> outcome=started model=opus effort=low
+insights.mjs write job job=build issue=12 sha=<40 hex> outcome=started
 insights.mjs line job job=review-code pr=40 sha=<40 hex> outcome=fail send_back=review-must model_from="get_session: no effort shown"
 insights.mjs write job job=build issue=12 outcome=finished started=<UTC time> usage.account_alias=work usage.codex_json=<file>
 insights.mjs write check pr=40 sha=<40 hex> 'commands=[{"name":"lint","result":"pass","seconds":4}]'

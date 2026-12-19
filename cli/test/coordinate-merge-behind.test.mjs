@@ -2,14 +2,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const root = new URL("../../", import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), "utf8");
-const coordinate = read(".agents/skills/coordinate/SKILL.md");
+const coordinate = coordinateText();
 const step7 = coordinate.split("7. **Merge through one queue,**")[1].split("\n8. ")[0];
 const ask = read(".agents/skills/ask/SKILL.md");
-// #2741: the steps moved to ask's references/person-check.md; the entry keeps the heading and the trigger.
-const section = read(".agents/skills/ask/references/person-check.md");
+// #2741 slice 2: the section is a trigger that loads references/owner-check.md; read both, as an agent would.
+const trigger = ask.split("## A check only the person can run")[1].split("\n## ")[0];
+const ref = trigger.match(/Load `(references\/[^`]+)` now/)[1];
+const section = trigger + "\n" + read(`.agents/skills/ask/${ref}`);
 
 test("step 7 checks the merge of main and the head before merging", () => {
   assert.match(step7, /\*\*Base behind main\?\*\* Before you treat the head as checked, merge main into the branch/);
@@ -22,7 +25,6 @@ test("step 7 asks owner-only checks last, naming the sha, and points to ask", ()
 });
 
 test("ask says what happens on each level", () => {
-  assert.match(ask.split("## A check only the person can run")[1].split("\n## ")[0], /`references\/person-check\.md`/);
   assert.match(section, /\*\*Ask last, once\.\*\*/);
   assert.match(section, /`Try <check> on <sha>`/);
   assert.match(section, /\*\*Below Full:\*\* one ⏳ decision/);

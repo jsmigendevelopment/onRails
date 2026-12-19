@@ -26,7 +26,7 @@ Start a new Claude Code session. For other setups, see [Codex](#codex) or [npm](
 | [`/back`](https://github.com/jsmigendevelopment/onRails/blob/main/.agents/skills/back/SKILL.md) · `$back` | Start or resume work | See what changed, who's working and what to do first. Below Full, you pick what to do. On Full, it picks and starts the loop if there's work left. |
 | [`/afk`](https://github.com/jsmigendevelopment/onRails/blob/main/.agents/skills/afk/SKILL.md) · `$afk` | Step away | Check safety. Hands-on leaves a note and stops. Recommended asks before working overnight. Full keeps going within the unattended rules. |
 
-Type `/update` (`$update`) to refresh onRails. To run one of the other 31 skills yourself, see the [cheat sheet](https://github.com/jsmigendevelopment/onRails/blob/main/guide/cheat-sheet.md#-advanced-run-one-step-yourself).
+Type `/update` (`$update`) to refresh onRails. To run one of the other 19 skills yourself, see the [cheat sheet](https://github.com/jsmigendevelopment/onRails/blob/main/guide/cheat-sheet.md#-advanced-run-one-step-yourself).
 
 [![npm package version](https://img.shields.io/npm/v/onrails?style=flat-square&color=a63407)](https://www.npmjs.com/package/onrails)
 [![Works with Claude Code](https://img.shields.io/badge/works%20with-Claude%20Code-7c3aed?style=flat-square)](#-install)
@@ -89,14 +89,14 @@ AI agents follow your instructions. Where you leave a gap, they guess. They can 
 | Part | What it is | When it applies |
 |---|---|---|
 | [`AGENTS.md`](https://github.com/jsmigendevelopment/onRails/blob/main/AGENTS.md) | 17 standing rules, the code rules and a stop-and-ask list | Every session |
-| 33 skills | Step-by-step instructions, one job each | When a request names the skill or asks for its job |
+| 24 skills | Step-by-step instructions, one job each | When a request names the skill or asks for its job |
 | Guardrails | The local gate's checks, lint rules and blocked git commands | The local gate checks before merge. Lint and the git blocks apply where their config is installed. |
 
 - **Rules and conventions keep it on track.** Below Full, it asks when a decision needs you. On Full it records its picks and keeps going. Lint and the local gate fail the build when the code breaks a rule.
 - **You stay in charge.** You set the direction. Below Full, you confirm the core and the stack. On Full, the agent picks from your pitch and the defaults. The always-stop list applies at every level.
 - **Review and QA are independent.** One fresh agent builds an issue. Other fresh agents review it and test it.
 
-onRails includes 17 standing rules, 33 skills, 35 eval scenarios and 5 always-stop actions. Read about the kit's [principles](https://github.com/jsmigendevelopment/onRails/blob/main/guide/principles.md) and [evidence](https://github.com/jsmigendevelopment/onRails/blob/main/guide/evidence.md).
+onRails includes 17 standing rules, 24 skills, 36 eval scenarios and 6 always-stop actions. Read about the kit's [principles](https://github.com/jsmigendevelopment/onRails/blob/main/guide/principles.md) and [evidence](https://github.com/jsmigendevelopment/onRails/blob/main/guide/evidence.md).
 
 ## 🧰 Opinionated defaults
 
@@ -243,7 +243,7 @@ The [`secrets`](https://github.com/jsmigendevelopment/onRails/blob/main/.agents/
 
 ### Tests that the skills change behaviour
 
-[`evals/`](https://github.com/jsmigendevelopment/onRails/blob/main/evals/README.md) contains 35 scenarios. The runner schedules 20 by default and lists 15 opt-in scenarios. It runs the same task in Claude Code with and without onRails. A pass means every check succeeds with the kit and at least one fails without it. The paid run, `npm run evals`, is your own call: you run it by hand when you choose to. The build loop never runs it: it runs only `npm run test:evals` (a fake `claude`, no model) and `node evals/run.mjs --dry-run`. See cost controls and model results in [the evals README](https://github.com/jsmigendevelopment/onRails/blob/main/evals/README.md#cost-controls).
+[`evals/`](https://github.com/jsmigendevelopment/onRails/blob/main/evals/README.md) contains 36 scenarios. The runner schedules 20 by default and lists 16 opt-in scenarios. It runs the same task in Claude Code with and without onRails. A pass means every check succeeds with the kit and at least one fails without it. The paid run, `npm run evals`, is your own call: you run it by hand when you choose to. The build loop never runs it: it runs only `npm run test:evals` (a fake `claude`, no model) and `node evals/run.mjs --dry-run`. See cost controls and model results in [the evals README](https://github.com/jsmigendevelopment/onRails/blob/main/evals/README.md#cost-controls).
 
 ### And the rest
 
@@ -404,7 +404,7 @@ A role's effort is the base. A job's own rule can raise it: a code review never 
 ```
 AGENTS.md                  ← rules every agent follows, every session (Codex + Claude)
 CLAUDE.md                  ← one line: @AGENTS.md
-.agents/skills/            ← the 33 skills, master copy (Codex reads this)
+.agents/skills/            ← the 24 skills, master copy (Codex reads this)
 .claude/skills/            ← the same skills (Claude Code reads this)
 .claude/settings.json      ← Claude Code: blocked git commands and hooks
 .claude/hooks/             ← the session-start and notify hooks
@@ -424,7 +424,7 @@ scripts/check-research.mjs ← checks a research folder: index, provenance, labe
 | Skills | |
 |---|---|
 | **You type** (6) | `idea` · `join` · `new` · `back` · `afk` · `update` |
-| **Planning** (5) | `secrets` · `research` · `pyramid` · `issues` · `routing` |
+| **Planning** (4) | `secrets` · `research` · `issues` · `routing` |
 | **The loop** (10) | `coordinate` · `build` · `diagnose` · `pr-review` · `pr-security` · `qa` · `test-by-hand-as-the-user` · `ask` · `automation` · `retro` |
 | **Know-how**, named in issues (2) | `dependencies` · `writing-for-agents` |
 | **Stack packs** (2) | `stack-tanstack-start` · `stack-monorepo-expo` |

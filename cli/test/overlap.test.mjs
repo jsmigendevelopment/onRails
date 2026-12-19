@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
 import { HOT_SPOTS } from "../../.agents/skills/coordinate/scripts/overlap.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const SKILL = new URL("../../.agents/skills/coordinate/", import.meta.url);
 const SCRIPT = fileURLToPath(new URL("scripts/overlap.mjs", SKILL));
@@ -71,7 +72,7 @@ test("AC-255-1: issues on different modules both start; coordinate step 2 runs t
   const r = overlap({ issues: { 7: "features/lists", 5: "features/auth", 8: "features/billing" }, inFlight: "5,8" });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /#7 can start \(modules features\/lists\): no overlap with #5, #8/);
-  const step2 = read(".agents/skills/coordinate/SKILL.md");
+  const step2 = coordinateText();
   assert.match(step2, /node \.agents\/skills\/coordinate\/scripts\/overlap\.mjs <n> --in-flight <n,n,\.\.\.> --repo <owner>\/<repo>/);
   assert.match(step2, /Exit 1 is a clash: the candidate waits, and you try the next ready issue/);
   assert.match(step2, /every issue already picked earlier in this sweep, so two ready issues are checked against each other too/);
@@ -251,13 +252,13 @@ test("AC-1270-5: a missing or non-dispatch --lane checks every claim", unixOnly,
 });
 
 test("AC-1270-6: Step 2 adds only the --lane argument and the instruction to pass the dispatch lane", () => {
-  const skill = read(".agents/skills/coordinate/SKILL.md").replaceAll("\r\n", "\n");
+  const skill = coordinateText().replaceAll("\r\n", "\n");
   const step2 = skill.match(/^2\. \*\*Pick work\.\*\*[\s\S]*?(?=^3\. \*\*Claim it\.\*\*)/m)?.[0];
   assert.ok(step2, "Step 2 exists");
   const overlapBullet = step2.match(/^   - \*\*Check the overlap before every start\*\*.*(?:\n {5,}\S.*)*/m)?.[0];
   const command = "node .agents/skills/coordinate/scripts/overlap.mjs <n> --in-flight <n,n,...> --repo <owner>/<repo>";
   const original = [
-    "   - **Check the overlap before every start** (#255). From your checkout of main, run",
+    "   - **Check the overlap before every start**. From your checkout of main, run",
     `\`${command}\`, listing every issue in flight, parked claims included, and every issue already picked earlier in this sweep,`,
     "so two ready issues are checked against each other too. Nothing in flight and nothing picked yet: pass `--in-flight \"\"`.",
     "It compares the issues' Modules lines and the files each in-flight branch already changes.",
@@ -428,7 +429,7 @@ test("AC-1619-1: WHEN two in-flight issues both name CHANGELOG.md in a repo with
 });
 
 test("AC-1619-2: WHEN coordinate/SKILL.md is read THEN its hot-spot list matches overlap.mjs", () => {
-  const list = read(".agents/skills/coordinate/SKILL.md").match(/Shared hot spots \((.+?)\) never clash on their own\./)?.[1];
+  const list = coordinateText().match(/Shared hot spots \((.+?)\) never clash on their own\./)?.[1];
   assert.equal(list, HOT_LIST);
   // A path for each code span: a trailing / holds a file, and * stands for a name.
   const named = [...list.matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((name) => name !== "linguist-generated")
