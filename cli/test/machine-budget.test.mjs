@@ -187,7 +187,9 @@ test("AC-843-8: the build, qa and coordinate skills stop a worktree's processes 
   assert.match(repoFile(".agents/skills/qa/references/pre-merge.md"), /Stop it in the step that took the last screenshot or ran the last check that needed it/, "a reviewer's server goes in the same step");
   assert.match(coordinateText(), /Every reviewer's brief says the same, takes its preview port from the pool \(`machine\.mjs port`\), and tells it to stop its own server \(`procs\.mjs stop <id>`\) in the step that took its screenshots/);
   assert.match(processRules, /Say so and go on with the removal\./);
-  assert.match(repoFile(".agents/skills/ask/SKILL.md"), /It says it can't tell where processes run \(macOS, Windows\)\? Say so and go on with the removal\./);
+  // #2678: the resource ladder lives in ask/references/resources.md, which the entry's trigger loads.
+  assert.match(repoFile(".agents/skills/ask/SKILL.md"), /Load `references\/resources\.md` now/);
+  assert.match(repoFile(".agents/skills/ask/references/resources.md"), /It says it can't tell where processes run \(macOS, Windows\)\? Say so and go on with the removal\./);
 });
 
 test("AC-843-2: the coordinator, the builder and the rule start nothing without the budget check, and On Full never ask", () => {

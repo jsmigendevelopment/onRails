@@ -296,6 +296,74 @@ test("AC-12181910-1/2: WHEN a caller must explain a held or missing notification
   }
 });
 
+// #2678: ask keeps a short "Short on memory, disk or CPU" trigger in "Try before you block", with the never-ask rule,
+// the ownership limit, the bounded wait and the paid-step check, and loads the six-rung ladder from
+// references/resources.md only when the machine is short on resources. An ordinary decision never loads it.
+const RESOURCES_BYTES_BEFORE = 27786; // the entry file on aimain before #2678 (80d01f00), the same on both mirrors
+const RESOURCES_REF = "references/resources.md";
+const RESOURCES_FIXTURE = [
+  { case: "an ordinary decision with adequate resources", short: false, loads: [] },
+  { case: "the machine is short on memory, disk or CPU", short: true, loads: [RESOURCES_REF] },
+];
+
+// The ladder, in order: each rung and the lines that bound it. Every line here is unique to the reference.
+const LADDER = [
+  "1. **Stop your own leftovers.** `node .agents/skills/ask/scripts/procs.mjs list --mine`, then `procs.mjs stop <id>`",
+  "Never stop a running builder, a strongest-tier run (see \"A running job\") or the person's dev server.",
+  "Never `stop all`, `stop mine`, `pkill` or `kill <pid>`.",
+  "`procs.mjs stop worktrees --in <folder>`",
+  "2. **Run less at once.** One builder in flight.",
+  "3. **Make each step smaller.** One test worker (`vitest run --maxWorkers=1`",
+  "4. **Lower your own floor**",
+  "never guessed. A floor you set yourself is never a reason to wait.",
+  "5. **Split the work.**",
+  "6. **Only then wait,** with a timer and a try limit (rule 15)",
+  "The wait sends one ℹ️ FYI with the reason and the retry time, never a question.",
+];
+
+// What every path keeps inline: the trigger, never asking the person, ownership, the bounded wait and the paid step.
+const RESOURCES_INLINE = [
+  "## Try before you block",
+  "**Short on memory, disk or CPU** is never the person's to fix and never a reason to stop.",
+  "Never ask the person to free memory, disk or CPU.",
+  "never touch a process this session didn't start.",
+  "Load `references/resources.md` now and climb its six-rung ladder yourself, on every automation level",
+  "Stop only your own leftovers, one by one.",
+  "Wait only last, with a timer and a try limit (rule 15)",
+  "On Full, nothing on this ladder asks. Below Full, say what you did in one ℹ️ FYI.",
+  "Paying is the only reason to ask (a bigger machine, a paid runner): it is a paid step, on the always-stop list.",
+];
+
+test("AC-2678-1: WHEN the installed ask instructions are followed for an ordinary decision with adequate resources and for resource pressure THEN only the latter path loads the full reference and both paths retain their required steps", () => {
+  const dir = tmp();
+  const r = spawnSync(process.execPath, [CLI, "init", dir], { encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  for (const root of MIRRORS) {
+    const entry = readFileSync(`${dir}/${root}/ask/SKILL.md`, "utf8");
+    const rows = references(entry).filter(([, when]) => when.startsWith("The machine is short on memory, disk or CPU"));
+    assert.deepEqual(rows.map(([path]) => path), [RESOURCES_REF], `${root}: the References table indexes the resource ladder once`);
+    assert.ok(exists(dir, `${root}/ask/${RESOURCES_REF}`), `${root}/ask indexes ${RESOURCES_REF}, which is installed`);
+    const tryFirst = section(entry, "Try before you block");
+    for (const c of RESOURCES_FIXTURE) {
+      const loads = c.short ? rows.map(([path]) => path) : [];
+      assert.deepEqual(loads, c.loads, `${root} · ${c.case}: the indexed files it loads`);
+      for (const line of RESOURCES_INLINE) assert.ok(tryFirst.includes(line), `${root} · ${c.case}: "Try before you block" keeps ${line}`);
+      // A second inline copy left in the entry file would reach every ordinary decision too.
+      for (const line of LADDER) assert.ok(!entry.includes(line), `${root}: ${line} is not in the entry file`);
+      if (!c.short) continue;
+      const text = [entry, ...loads.map((path) => readFileSync(`${dir}/${root}/ask/${path}`, "utf8"))].join("\n");
+      let at = -1;
+      for (const line of LADDER) {
+        const next = text.indexOf(line, at + 1);
+        assert.ok(next > at, `${root} · ${c.case}: ${line} is there, in order`);
+        at = next;
+      }
+    }
+    const after = Buffer.byteLength(entry, "utf8");
+    assert.ok(after < RESOURCES_BYTES_BEFORE, `${root}/ask/SKILL.md is smaller: ${RESOURCES_BYTES_BEFORE} bytes before, ${after} after`);
+  }
+});
+
 // #2741 (slice 2): ask keeps a short "A check only the person can run" trigger inline, with the ask-last rule, the
 // exact sha and the stale-ask limit, and loads the full walkthrough (each level, a worked example) from
 // references/owner-check.md only when a check needs what only the person has. A routine ask never loads it.
