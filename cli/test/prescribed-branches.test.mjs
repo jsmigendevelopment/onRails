@@ -11,7 +11,9 @@ import { tmp } from "./helpers.mjs";
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SKILLS = join(ROOT, ".agents/skills");
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
-const UPDATE_SKILLS = [".agents/skills/update/SKILL.md", ".agents/skills/coordinate/SKILL.md", ".agents/skills/back/SKILL.md"];
+// #2684: /back names the update branch in the reference its entry loads for a newer release.
+// #2624: update's "On Full, as a pull request" branch line lives in references/full-pr.md, which its entry loads.
+const UPDATE_SKILLS = [".agents/skills/update/references/full-pr.md", ".agents/skills/coordinate/references/sweep-start.md", ".agents/skills/back/references/update.md"];
 
 // own-branch.mjs doesn't export its rule, so the test reads that exact pattern from the file: a change there shows here.
 const OWN_BRANCH_DECL = "const BRANCH = /";

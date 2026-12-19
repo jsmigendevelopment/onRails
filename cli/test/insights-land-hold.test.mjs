@@ -10,6 +10,7 @@ import { safeEnv, tmp, put as putFile, unixOnly } from "./helpers.mjs";
 import { flow, report } from "../../.agents/skills/coordinate/scripts/flow.mjs";
 import { RECORDS_TITLE } from "../../.agents/skills/coordinate/scripts/insights-record.mjs";
 import { REPO, SHA, branch, git, json, pathOf, pullOf, put, record, run, setup } from "./insights-land-fakes.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const OPEN = "repos/acme/app/pulls?state=open&per_page=100";
 const PULLS = {
@@ -261,7 +262,7 @@ test("#851: /afk lands once after the retro", () => {
 });
 
 test("AC-748-6: the coordinate step names the held line and the three flags", () => {
-  const text = skill("coordinate");
+  const text = coordinateText();
   const step10 = text.slice(text.indexOf("10. **End of sweep:**"), text.indexOf("## End of a pass"));
   assert.match(step10, /`held: <n> records, oldest <m> min; lands at 12 records, 90 min or with --now`/);
   assert.match(step10, /`--repo`, `--verify <pr>` and `--now`/);
@@ -279,6 +280,6 @@ test("AC-748-11: afk verifies the records pull request and then squash-merges it
   const afkLanding = afk.slice(at, afk.indexOf("\n", at));
   assert.match(afkLanding, /land --verify <number> --repo <owner>\/<repo>/, "afk");
   assert.match(afkLanding, /squash-merge it as `coordinate` step 10 says/, "afk");
-  assert.ok(skill("coordinate").includes("`; open records pull request: <n>`"));
+  assert.ok(coordinateText().includes("`; open records pull request: <n>`"));
   assert.doesNotMatch(readFileSync(join(REPO, ".agents/skills/coordinate/references/insights.md"), "utf8"), /At the end of each sweep, `insights\.mjs land` opens one/);
 });

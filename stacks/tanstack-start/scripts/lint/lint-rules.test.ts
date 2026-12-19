@@ -125,6 +125,28 @@ describe('AC-2592-1: each router gets its own query client', () => {
   })
 })
 
+describe('AC-2637-1: vite.config.ts writes the extension on local imports', () => {
+  const rule = 'local/vite-config-import-extensions'
+  const config =
+    "import { defineConfig } from 'vite'\n\nimport { helper } from './scripts/helper'\nimport { site } from './src/lib/site.ts'\n\nexport default defineConfig({ define: { helper, site } })\n"
+
+  it('reports only the extensionless helper, at its specifier, and leaves packages alone', async () => {
+    const [result] = await eslint.lintText(config, { filePath: 'vite.config.ts' })
+    const hits = (result?.messages ?? [])
+      .filter((m) => m.ruleId === rule)
+      .map((m) => ({ ruleId: m.ruleId, line: m.line, column: m.column, message: m.message }))
+    expect(hits).toEqual([
+      {
+        ruleId: rule,
+        line: 3,
+        column: 24,
+        message:
+          "Vite 8's native config loader needs the extension: import './scripts/helper.ts' (stack skill, gotcha 25).",
+      },
+    ])
+  })
+})
+
 // "Compose, don't couple" (#92): a controller composes services, a service composes
 // repositories. The boundary check needs imports that resolve, so each probe sits in the real
 // notes server folder and imports a file that exists there.

@@ -1,6 +1,6 @@
 ---
 name: build
-description: Use when implementing one issue ("implement issue 12", "build this issue", "work on issue 7", or a brief that says use the build skill).
+description: Use when implementing one numbered issue ("implement issue 12", "build this issue").
 ---
 
 # Build: one issue, one fresh session, inside the fence
@@ -27,18 +27,9 @@ description: Use when implementing one issue ("implement issue 12", "build this 
    - **Blocked by setup** (no environment, key, account or access)? Climb "Try before you block" in `ask`. What's left gets a `needs-human` record with the "Setup step for you" and a ping, in this turn. Then build every part that doesn't need it. Never end on "the person will have to fix it" in chat alone.
 3. **Branch from a fresh main,** never from your checkout: your session's copy can be older. Run `git fetch origin main` and branch from `origin/main` (`fix/` for a bug). In the loop, use the branch your brief names. Before you push, `git fetch origin main` again and merge main into your branch. No issue, no branch: ask for one. Start each commit message with the issue number, and end it with the trailer `Builder-run: <your session or thread id>` (#2348). `merge-ready.mjs` reads these trailers to refuse a review from the run that built the head, so a pull request with no builder run named never merges on its own.
    - **The hooks block** (`git-hooks.mjs`, `file-guard.mjs`): a commit with an AI credit line; a push from a branch that isn't `feat/<n>-<short-name>` or `fix/<n>-<short-name>` (`ONRAILS_NO_ISSUE="<reason>"` for a `no-issue` pull request), or at 1,000 changed lines or more; and reading `.env*` or token files. Agents never edit under `.github/workflows/`, and the hooks block it.
-   - **Run alone, and no claim on the issue names your branch?** Comment one, as `coordinate` step 3 writes it: `Claimed by <session> at <time> · branch <your branch>`. The loop's local checks run only a branch a claim names.
+   - **Run alone** (no coordinator or live thread above you)? Read [`references/run-alone.md`](references/run-alone.md) for the claim line, and claim only if no claim on the issue names your branch: never a second claim. In the loop, the claim is the coordinator's.
 4. **Copy the nearest example.** Find the closest module, route or test the repo already has, and match its naming, error handling, layout and test style. Never free-write a module: copy the nearest one and rename it.
-5. **Tests first: red, green, refactor.** Turn every `auto` acceptance check into a test whose title starts with the check's ID: `AC-12-2: WHEN a visitor is signed out THEN the list answers 401`. One check per test. Take one check at a time:
-   1. **Red.** Write the test for this check. Run it and watch it fail for the right reason: the assertion, not a typo or a missing import.
-   2. **Green.** Write the least code that makes it pass. Nothing for the next check yet.
-   3. **Refactor.** Tidy names and repeats while every test stays green. No new behaviour.
-
-   Then the next check. Don't write every test first and then all the code: a batch of tests tests what you imagined, not what you built.
-   - **A bug or core logic** (business rules, permissions, money): small steps, one small test per cycle. A bug fix starts with a test that reproduces it (the `diagnose` skill). For wiring, a simple screen or config, bigger steps are fine, but each check's test still comes before its code.
-   - Test behaviour through the public interface. Mock only the edges: network, clock, randomness. Use the memory fake, not mocks of your own code.
-   - Expected values come from the issue or a worked example, never recomputed the way the code computes them.
-   - No snapshot tests for logic. Each test must fail without your change.
+5. **Tests first: red, green, refactor,** one check at a time. Each `auto` acceptance check gets one test, titled with the check's ID, before its code: red (it fails on the assertion), green (the least code), refactor (every test stays green). A bug fix starts with a test that reproduces it. **The issue carries an `auto` check?** Read [`references/testing.md`](references/testing.md), "The step 5 cycle", before the first test.
    - **Risky lane:** run the threat list's known-attack tests. Done when every covered attack fails as the issue says it should.
 6. **Stay inside the fence.** Build nothing from "Out of scope." Found another problem? Open a new issue for it.
 7. **Follow the design and the architecture:**
@@ -46,7 +37,7 @@ description: Use when implementing one issue ("implement issue 12", "build this 
    - feature modules don't import each other;
    - controller → service → repository/client;
    - the UI kit's components and design tokens. No one-off colours, spacing or font sizes. A new token is the person's call, so ask (on Full: add it, "AI pick, not reviewed", in the FYI);
-   - the app conventions in "App rules" below.
+   - the app conventions in [`references/app-rules.md`](references/app-rules.md), when "App rules" below says so.
 8. **Write it the owner's way:** follow "Code rules" below. Installing a package? Open the `dependencies` skill and verify it first.
 9. **Update the docs** your change makes wrong, in the same pull request. Where the repo has `changelog.d/README.md`, add your changelog line as a fragment by its format and never edit `CHANGELOG.md`. Record each choice you make as its own file, `docs/decisions/<issue>-<n>.md` (`<n>`: the next number free on main and on your branch), never as a new row in the table in `docs/decisions.md` (its header has the format). Two pull requests then never clash on a number.
 10. **Run the checks.** The project has a `check:related` command in "Commands that work here" in `AGENTS.md` or in `package.json`? Run it: lint, typecheck, the boundary check, build, and only the tests related to your change. Else run every check: lint, typecheck, the boundary check, tests and build. All of it must pass. The gate makes the one full run (`coordinate` 6.1). Step 12 says how to run them so they leave evidence.
@@ -71,7 +62,7 @@ description: Use when implementing one issue ("implement issue 12", "build this 
     - **Done with a worktree** the loop made for you? Before it is removed: `procs.mjs stop worktrees --in <worktree>`. On Full, add `--yes`. Below Full, it lists first and stops nothing until the person says yes. It says it can't tell where processes run (macOS, Windows)? Say so and go on with the removal.
     - **In the loop** (your brief came from a coordinator, or you are the coordinator building it yourself in local mode): exit, or go back to the coordinator's step. Don't wait for the review, and don't reopen `coordinate`.
     - **Briefed by the live thread?** Take the in-the-loop path too. Report back to that thread, and don't open `coordinate`: it is the live thread's.
-    - **Run alone:** give the try line, then keep the loop moving. Hands-on? Stop and report. Otherwise open `coordinate` and run it from here. It arms a sweep timer only if `timer.mjs should-arm` says none is live. It takes your branch, if you made one, through review and merge, and starts the next ready issue. Stop only on a 🛑 blocker with nothing else that can move. **Done when** the next ready issue has started, or you said why nothing can.
+    - **Run alone:** read [`references/run-alone.md`](references/run-alone.md) and follow its finish: the try line, the Hands-on stop, the next-issue handoff and the timer check.
 
 ## Code rules
 
@@ -90,21 +81,7 @@ The owner's preferences. Lint catches some. You follow all of them.
 
 ## App rules
 
-The shape is in `docs/architecture.md`. The how for the server-side rules below is in the conventions guide for the stack in `docs/stack.md`'s Backend row: `references/app-conventions.md` for a TypeScript backend or a static site, `references/app-conventions-go.md` for a Go backend. Rule numbers match in both.
-
-- **Rule of three:** search for an existing component first. Extract a shared one the third time, not before.
-- **State:** local `useState` or `useReducer` by default. Anything shareable or refresh-safe (filters, tabs, the selected item, the page) in typed search params. Zustand only for complex shared client state. Server data in TanStack Query, never copied to a store. Forms in TanStack Form, tables in TanStack Table. No props through more than two levels.
-- **UI layers:** the route prefetches and passes params; the view is static layout and never fetches; each section is `Suspense` > error boundary > content; components are presentational.
-- **Loading, empty and error states** for every dynamic area. Skeletons match the real layout's shape and size. `ErrorState` has an icon, a title, the code's message, a next action and the reference ID. `EmptyState` has an icon or illustration, a sentence and the primary action. Never a bare "Error", a raw `error.message` or a grey box. Queries in parallel.
-- **Errors:** one typed error with a code from the one list. A specific message with a next step for every expected error. A reference ID for the rest. Logged once, at the boundary. Rule 5 in `app-conventions.md` or `app-conventions-go.md`.
-- **Logs:** only through the project's one logger, never a bare print such as `console.*`. JSON lines with the standard fields, the right level, nothing personal, nothing in a loop. Rule 13 in `app-conventions.md` or `app-conventions-go.md`.
-- **API:** public routes under `/api/v1`. A breaking change adds `/api/v2` beside it, on the same services. Internal calls that only the app's own web code makes aren't versioned. Every public route and webhook is in the OpenAPI document, built from the same schemas that check the requests. Rules 8 and 15 in `app-conventions.md` or `app-conventions-go.md`.
-- **Money:** the `Money` type, integer minor units plus the currency. No float math. Half-even rounding, remainders allocated, formatting only at the edge. Tests for rounding and splitting. Rule 10 in `app-conventions.md` or `app-conventions-go.md`.
-- **Time:** instants in UTC, calendar dates and zoned times kept apart, the injected `now`, no ambiguous parsing, formatting only at the edge. Daylight saving tests. Rule 11 in `app-conventions.md` or `app-conventions-go.md`.
-- **Database:** the stack's one database layer. snake_case plural tables, a server-made time-sortable `id`, `created_at` and `updated_at`, `<table_singular>_id` foreign keys with an index, `is_`/`has_` booleans, soft delete only where decided, forward-only migrations that are safe to roll out. Audit-log important actions. Rule 12 in `app-conventions.md` or `app-conventions-go.md`.
-- **Env:** read only through the project's one typed config. A new variable updates `.env.example`, the config's schema and the docs in this pull request. Rule 16 in `app-conventions.md` or `app-conventions-go.md`.
-- **Access:** owner filters in the repository, or `check(user, action, object)` through the port. No role checks in code.
-- **Text and events:** user-facing strings in the module's one text file (or its message files, if translation is on), rule 17 in `app-conventions.md`. Every event in the registry, sent only by `track()`, with no personal data. Unfinished work behind a flag.
+**Application code in scope** (a route, screen, component, server code, the API, the database, config, events or user-facing text), alone or beside kit prose? Read [`references/app-rules.md`](references/app-rules.md) before designing or editing, and follow every rule in it: state, UI layers, loading and error states, errors, logs, API, money, time, database, env, access, text and events. A change confined to kit prose (skills, docs, references, Markdown) skips that file. Either way, the shape is in `docs/architecture.md`.
 
 ## Never
 
@@ -122,9 +99,11 @@ Load a file only when its row fits.
 |---|---|
 | `references/show-it.md` | Step 11, and the change is visible: a page, screen or view. Never for a command-line-only change. |
 | `references/pull-request.md` | Step 12, once its checks pass and the branch becomes a pull request. Never in local mode. |
-| `references/testing.md` | A test is hard to write, or you're unsure what to mock or whether a snapshot fits. |
+| `references/run-alone.md` | Steps 2, 3 and 14, and you run alone. Never when the loop or the live thread launched you. |
+| `references/testing.md` | Step 5, and the issue carries an `auto` acceptance check. Also when a test is hard to write, or you're unsure what to mock or whether a snapshot fits. |
 | `references/code-style.md` | A code rule above is unclear, or you think one should bend here. |
-| `references/app-conventions.md` | An app rule above is unclear and `docs/architecture.md` doesn't settle it. |
+| `references/app-rules.md` | Step 7, and application code is in scope, alone or in a mixed change. Never for a change confined to kit prose. |
+| `references/app-conventions.md` | An app rule in `references/app-rules.md` is unclear and `docs/architecture.md` doesn't settle it. |
 | `references/app-conventions-go.md` | The same, and `docs/stack.md`'s Backend row says Go. Read it beside `app-conventions.md`. |
 
 ---

@@ -1,10 +1,10 @@
 # Design
 
-Look and feel from the grill (`idea`'s `references/grill.md`); screens from the wireframes (`idea`'s `references/wireframes-layout.md` for the stage 1 layout, `references/wireframes-detail.md` for the stage 2 tokens and detail), approved by the person; schema and API from `pyramid`. Builders follow it, and don't invent their own.
+Look and feel from the grill (`idea`'s `references/grill.md`); screens from the wireframes (`idea`'s `references/wireframes-layout.md` for stage 1 layout, `references/wireframes-detail.md` for stage 2 tokens and detail), approved by the person; schema and API from the pyramid plan. Builders follow it and invent nothing.
 
 ## Look and feel
 
-From the grill, in the person's words where it matters. Wireframes stage 2 turns this into tokens; builders use only the tokens.
+In the person's words where it matters. Builders use only the stage 2 tokens.
 
 | | |
 |---|---|
@@ -16,7 +16,7 @@ From the grill, in the person's words where it matters. Wireframes stage 2 turns
 | Voice of the copy | |
 | Avoid | |
 
-**Theme tokens** (filled in by wireframes stage 2): colours (contrast checked in light and dark), radius, font families, type scale, spacing, motion.
+**Theme tokens** (wireframes stage 2): colours (contrast checked in light and dark), radius, font families, type scale, spacing, motion.
 
 ## Schema
 
@@ -34,7 +34,7 @@ table_name
 
 ## Screens
 
-Every screen in the main flow, plus the core screen's empty, error and loading states. Stage 1 sketches the layout; stage 2 adds the detail. ASCII is fine. The clickable prototype is `wireframes/index.html`. A change goes back through approval.
+Every main-flow screen, plus the core screen's empty, error and loading states. Stage 1 sketches layout; stage 2 adds detail. ASCII is fine. Clickable prototype: `wireframes/index.html`. Changes go back through approval.
 
 ### <Screen name>
 

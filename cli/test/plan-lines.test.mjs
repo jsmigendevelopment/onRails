@@ -92,10 +92,10 @@ test("AC-376-1: WHEN the pyramid writes the plan THEN the template, the skill an
   const template = read(".agents/skills/idea/templates/pyramid.md");
   assert.match(template, /^\| # \| Step \| Slice \| Try it \| Size \| Lines \| After \|$/m);
   assert.deepEqual(checkPlan(template, { perSlice: 1 }).errors, ["plan: no slices. List the slices in the Slices table, with a Slice and a Role column"]);
-  const skill = read(".agents/skills/pyramid/SKILL.md");
+  const skill = read(".agents/docs/pyramid/README.md");
   assert.match(skill, /under 1,000 changed lines/);
   assert.match(skill, /1,000 or more is cut again before the issues are written/);
-  assert.match(read(".agents/skills/pyramid/references/slicing.md"), /line estimate/);
+  assert.match(read(".agents/docs/pyramid/references/slicing.md"), /line estimate/);
 });
 
 // A step for a second table, with its Lines cell last: "Rename an item" after step 4.

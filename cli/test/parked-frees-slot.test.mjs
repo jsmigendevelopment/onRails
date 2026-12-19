@@ -8,13 +8,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const COPIES = [".agents/skills", ".claude/skills", "plugin/cli/kit/files/core/.agents/skills"];
 
 /** coordinate's loop step 2, "Pick work", with its bullets, up to step 3. */
 const step2 = () => {
-  const text = read(".agents/skills/coordinate/SKILL.md");
+  const text = coordinateText();
   const start = text.indexOf("2. **Pick work.**");
   assert.ok(start > 0, "coordinate step 2 is there");
   const end = text.indexOf("\n3. **Claim it.**", start);
@@ -74,11 +75,11 @@ test("AC-205-2: WHEN the test reads coordinate step 2 THEN start nothing new no 
   assert.match(parked, /Send the list again only when it changes\./);
   assert.doesNotMatch(parked, /start nothing new/, "the parked bullet never says start nothing new");
   // Step 10 still counts parked issues as work left, so the timer stays armed while everything is parked.
-  assert.match(read(".agents/skills/coordinate/SKILL.md"), /Work left means ready, in-flight, parked or gate issues, or a reply still awaited\./);
+  assert.match(coordinateText(), /Work left means ready, in-flight, parked or gate issues, or a reply still awaited\./);
 });
 
 test("AC-205-2: WHEN the test reads coordinate step 5 THEN nothing else that can move stops the loop only below Full, and on Full the loop keeps sweeping", () => {
-  const stuck = read(".agents/skills/coordinate/SKILL.md")
+  const stuck = coordinateText()
     .split("\n")
     .find((l) => l.startsWith("   - **Stuck isn't stopped.**"));
   assert.ok(stuck, "step 5 has its Stuck isn't stopped bullet");
@@ -106,7 +107,7 @@ test("AC-205-3: WHEN the test reads automation's In flight at once paragraph THE
 test("AC-205-4: WHEN the test reads the three synced copies THEN coordinate and automation match in each", () => {
   const marks = { coordinate: "**Every open issue parked**", automation: "parked work doesn't count" };
   for (const [skill, mark] of Object.entries(marks)) {
-    const [source, ...copies] = COPIES.map((dir) => read(`${dir}/${skill}/SKILL.md`));
+    const [source, ...copies] = COPIES.map((dir) => (skill === "coordinate" ? coordinateText(`${dir}/coordinate`) : read(`${dir}/${skill}/SKILL.md`)));
     copies.forEach((copy, i) => assert.equal(copy, source, `${COPIES[i + 1]}/${skill}/SKILL.md matches .agents/skills`));
     assert.ok(source.includes(mark), `${skill} has the #205 text`);
   }

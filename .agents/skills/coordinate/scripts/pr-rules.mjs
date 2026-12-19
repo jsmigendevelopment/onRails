@@ -23,7 +23,8 @@
 // the rehearsal record for the exact commit its base branch is at (rehearsal-record.mjs, #2417). In the kit's own repo,
 // pr-scan.mjs runs the gate's suspicious-code scan on the head's version of each file the pull request leaves (#1867).
 // A pull request that touches docs/decisions.md or docs/decisions/ runs decision-signoff.mjs on its base and head in
-// this checkout (#2390): an AI pick of a CTO kind signed by a PM fails, and a head it doesn't hold is exit 2.
+// this checkout (#2390): an AI pick of a CTO kind signed by a PM fails, and a head it doesn't hold is exit 2. Each
+// docs/decisions/<id>.md it changes must be cited by its exact id in the description (rule 4's guard, #2482).
 // The pull request comes from the API as data; none of its code runs.
 // Exit 0: every rule holds. 1: a rule is broken, the head moved, or GitHub's file list stops short of the pull
 // request (it lists at most 3000 files) on two reads in a row. 2: a usage or API error, or counts that don't add up
@@ -35,7 +36,7 @@ import { graphqlFailed, undecided } from "../../ask/scripts/trust-live.mjs";
 import { MAX_FILES, changedPaths, gh, pages, prArgs } from "./agent-files.mjs";
 import { FRAGMENT_README, changelogProblems, isReleaseBump } from "./changelog-fragments.mjs";
 import { exfil } from "./exfil.mjs";
-import { check as signoffCheck, touchesDecisions } from "./decision-signoff.mjs";
+import { citationProblems, check as signoffCheck, touchesDecisions } from "./decision-signoff.mjs";
 import { CAP, recordProblem } from "./insights-land.mjs";
 import { SHA, addedEvidence, localMergeBase,readablePatch, unreadReason } from "./lane-evidence.mjs";
 import { scanProblems } from "./pr-scan.mjs";
@@ -282,6 +283,7 @@ export function main(argv) {
     return 2;
   }
   if (touchesDecisions(files)) {
+    problems.push(...citationProblems(body, files));
     try {
       problems.push(...signoffCheck(pull.base?.sha ?? "", head).problems.map((p) => `${p} (who-decides.md, #2390)`));
     } catch (error) {

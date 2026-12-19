@@ -108,15 +108,9 @@ Stopping a run throws away the work it already paid for. Restarting pays for it 
 
 ## A job the owner asks for
 
-**Before acknowledging an owner message or starting its work**, identify the new independent asks. A retry authorisation goes to the existing ID with the `retry` command in `coordinate` step 4. Never register it as a new ask. For new asks only, run `node .agents/skills/coordinate/scripts/ledger.mjs register --project <project>` once, with JSON on stdin. Use the stable source event ID and one entry per ask, each with its own expected proof and deadline. Give the responsible session as `owner`, all restrictions (or `[]`) and the next check as `alive_by` (default five minutes). For example
+**Before acknowledging an owner message or starting its work**, identify the new independent asks and register them once with `node .agents/skills/coordinate/scripts/ledger.mjs register --project <project>`, one entry per ask. A retry authorisation keeps its existing ID: never register it as a new ask. Registering asks, resuming a retry, recovering after a restart or a "keep X going" row? Load `references/ledger.md` now for the fields, an example and the retry and standing-row commands.
 
-```json
-{"source":"chat/42","asks":[{"job":"Build #8","owner":"lane-a","restrictions":["No deploy"],"where":"visible","proof":"pr:feat/8-form","alive_by":"2026-12-15T10:05Z","check_by":"2026-12-15T14:00Z"}]}
-```
-
-Only exit 0 with one ID per ask allows acknowledgement. On failure show the ledger error, acknowledge nothing and launch nothing. After compaction, restart or a duplicate event, recover the existing IDs, terms and attempts with `node .agents/skills/coordinate/scripts/ledger.mjs list --project <project> --json`. Never change the source to replay a message. Use each ID separately for dispatch and proof-based closure (`coordinate` steps 4 and 10).
-
-"Keep X going" gets a row with a standing proof. Include `"every":4,"proof":"commit:main"` for a merge to main every 4 hours. A silent stall counts as a missed check: `ledger.mjs check` lists it as standing-missed. A standing row never closes on proof: when the owner calls it off, `node .agents/skills/coordinate/scripts/ledger.mjs withdraw <id> --project <project> --words "<the owner's words>"`. Never call the job started without its alive proof, or done without its proof.
+Only exit 0 with one ID per ask allows acknowledgement. On failure acknowledge nothing and launch nothing. Never call the job started without its alive proof, or done without its proof.
 
 ## Pause and stop
 
@@ -178,10 +172,7 @@ Must the person act outside the repo? Make an account, paste a key into a file, 
 
 ## A check only the person can run
 
-Some checks need what only the person has: real hardware, an init system or a device the sandbox can't run.
-- **Ask last, once.** Only after every review pass is green and the head is checked on main merged in (`coordinate`, step 7). Name the exact sha: `Try <check> on <sha>`. A new commit makes the ask stale: don't ask again until the head stops moving.
-- **Below Full:** one ⏳ decision. The pull request waits for the result; other work goes on.
-- **On Full:** nothing waits on it (decision 263-1). Merge on the agents' checks, and put the check, with the merged sha, in the next ℹ️ FYI. A failure the person reports is a bug issue.
+A check needs real hardware, an init system or a device the sandbox can't run? Load `references/owner-check.md` now and follow it. **Ask last, once**, on the exact sha. A new commit makes the ask stale: don't ask again until the head stops moving.
 
 ## Steps
 
@@ -211,14 +202,9 @@ Steps 2 and 3 happen in the same turn you find the problem. A blocker said only 
 
 **Done when** the `needs-human` record and the ping both exist, in this turn, and your report links the record.
 
-## What notify.mjs honours
+## Held or missing pings
 
-- **Presence `away`:** only `--critical` pings. Everything else is held for `/back`.
-- **Quiet hours:** `[notify] quiet_hours = "22:00-07:00"`, local time. Held until they end, except critical.
-- **Batch window:** decisions ping at most once every `[notify] batch_minutes`. Held ones go out with the next ping, or on `--flush`, which the coordinator runs every sweep.
-- **Ping level** (from the automation level, see `automation`): `decisions` pings blockers and batched decisions, `blockers` pings blockers only, `critical` pings only critical ones. Read from "Ping level" in `docs/stack.md`, then `[notify] ping`.
-- **Where:** a desktop notification, plus the phone if `NTFY_TOPIC` is set (the free ntfy app).
-- **Can't reach the home folder** (a cloud thread)? It does nothing, quietly. The label and the comment are enough: the local coordinator's board picks up `needs-human`.
+notify.mjs printed `held`, `batched` or `recorded`, or the person says a ping never came? Load `references/notifications.md` now and follow it: presence, quiet hours, the batch window, ping levels, where pings go and cloud threads. Only `--critical` gets through while the person is away or in quiet hours.
 
 ## Replies
 
@@ -240,7 +226,10 @@ Work passed to another session or account is a handoff. It is written down with 
 |---|---|
 | `references/exceptions.md` | You are about to send an owner request or replay open `needs-human` items without contacting anyone. |
 | `references/setup-step.md` | The person must complete a step outside the repo: the "Setup step for you" message, its one-action steps, success signal, recovery line and private input route. |
+| `references/owner-check.md` | A check needs what only the person has (real hardware, an init system, a device the sandbox can't run): when to ask, the exact sha, stale asks and each level. |
 | `references/replies.md` | A reply to an ask comes in: who counts as the person, the identity and revision checks, recording the decision and picking the waiting work back up. |
+| `references/ledger.md` | You register the asks in an owner message, resume an authorised retry, recover the ledger after a restart or set up a "keep X going" row: the JSON fields, an example, the `retry`, `list` and `withdraw` commands. |
+| `references/notifications.md` | A ping was held, batched or recorded, or never arrived, and you must explain why: presence, quiet hours, the batch window, ping levels and where pings go. |
 | `references/handoffs.md` | You send work to another session, thread or account, or you receive a brief from one. |
 | `references/voice.md` | `voice.mjs` says `input` is `voice` or `both`: reading dictated words by sound, when to confirm a reading, and the glossary of mishearings. |
 | `references/agent-rules.md` | AGENTS.md points here for a blocked tool, process cleanup, the strongest tier, a standing decision, live thread duties, setup or a handoff. |

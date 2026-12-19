@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { safeEnv, tmp, unixOnly } from "./helpers.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 import { fakePull, repo, run } from "./trust-fixtures.mjs";
 
 const PROFILE = "api -H Accept: application/vnd.github.raw+json repos/acme/app/contents/docs/profile.toml";
@@ -187,7 +188,7 @@ test("AC-2091-7: the reply sweep finds relay replies in one batched read and kee
   const cached = { author: { login: reply.user.login, is_bot: true }, body: reply.body, editor: null, lastEditedAt: null };
   const offline = run([cached], ["--owner", "acme-owner", "--json"]);
   assert.equal(JSON.parse(offline.stdout)[0].trust, "hostile");
-  const step = rules(coordinate).split("\n").find((line) => line.startsWith("- **Replies:**"));
+  const step = coordinateText().split("\n").find((line) => line.startsWith("- **Replies:**"));
   assert.match(step, /issues\/comments\?since=[^\n]*--paginate --slurp \| node \.agents\/skills\/ask\/scripts\/edit-data\.mjs/);
   assert.match(step, /trust\.mjs <cache>\/<project>-replies\.json --repo <owner>\/<repo> --json/);
   assert.match(step, /relay=<comment-id>/);

@@ -1,6 +1,6 @@
 ---
 name: dependencies
-description: Use when adding, upgrading or replacing a package ("add a library for this", "which package should we use", "is this licence ok", "upgrade dependencies").
+description: Use when choosing, adding or upgrading a package, or checking its licence ("which package should we use", "is this licence ok").
 ---
 
 # Dependencies: reuse a good library, check it, pin it

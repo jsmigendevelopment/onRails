@@ -9,11 +9,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fake, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { bwrapArgs, main, places, probe, profile, runtimeDir } from "../../.agents/skills/coordinate/scripts/fence.mjs";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../.agents/skills/coordinate/scripts/fence.mjs", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
-const coordinate = () => read(".agents/skills/coordinate/SKILL.md");
+const coordinate = () => coordinateText();
 /** Step 6.1 of coordinate, the local checks, up to the code review. */
 const localChecks = () => coordinate().slice(coordinate().indexOf("1. **Local checks**"), coordinate().indexOf("2. **Code review.**"));
 /** One numbered sub-step of 6.1, up to the next one. */

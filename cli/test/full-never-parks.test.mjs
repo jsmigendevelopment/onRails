@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { coordinateText } from "./coordinate-text.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const COPIES = [".agents/skills", ".claude/skills", "plugin/cli/kit/files/core/.agents/skills"];
@@ -13,7 +14,7 @@ const NO_GATE = "No ⏳ decision and no `needs-human`.";
 
 /** coordinate's step 6 paragraph after 6.5: the review cap, with its bullets, up to step 7. */
 const reviewCap = () => {
-  const text = read(".agents/skills/coordinate/SKILL.md");
+  const text = coordinateText();
   const start = text.indexOf("   A failure sends the findings back to a fresh builder.");
   assert.ok(start > 0, "the review-cap paragraph is there");
   return text.slice(start, text.indexOf("\n7. **Merge through one queue,**", start));
@@ -21,7 +22,7 @@ const reviewCap = () => {
 /** The line of `text` that starts with `prefix` after the indent, or "". */
 const line = (text, indent, prefix) => text.split("\n").find((l) => l.startsWith(`${indent}${prefix}`)) ?? "";
 /** coordinate's step 7 bullet on a red main: one line. */
-const redMain = () => line(read(".agents/skills/coordinate/SKILL.md"), "   - ", "**If `check` fails on main (step 8), stop merging.**");
+const redMain = () => line(coordinateText(), "   - ", "**If `check` fails on main (step 8), stop merging.**");
 /** The line right after the first line of `text` that starts with `indent + prefix`. */
 const nextLine = (text, indent, prefix) => {
   const lines = text.split("\n");
@@ -133,7 +134,7 @@ test("AC-204-4: WHEN the test reads afk's unattended rules and its watchdog THEN
 test("AC-204-5: WHEN the test reads the three copies THEN coordinate and afk match in each, with the On Full lines", () => {
   const marks = { "coordinate/SKILL.md": "Still rejected? Split it.", "afk/references/overnight.md": "- **On Full:** " };
   for (const [skill, mark] of Object.entries(marks)) {
-    const [source, ...copies] = COPIES.map((dir) => read(`${dir}/${skill}`));
+    const [source, ...copies] = COPIES.map((dir) => (skill === "coordinate/SKILL.md" ? coordinateText(`${dir}/coordinate`) : read(`${dir}/${skill}`)));
     copies.forEach((copy, i) => assert.equal(copy, source, `${COPIES[i + 1]}/${skill} matches .agents/skills`));
     assert.ok(source.includes(mark), `${skill} has its On Full lines`);
   }
