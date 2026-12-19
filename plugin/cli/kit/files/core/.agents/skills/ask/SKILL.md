@@ -1,6 +1,6 @@
 ---
 name: ask
-description: Use when an agent needs the person ("ping me", a blocker), hands work on ("hand this to the other thread"), or a message touches a running job ("we won't start it yet", "stop it").
+description: Use when an agent needs the person ("ping me"), hands work on ("hand this off"), or a message stops or holds a running job ("stop it", "we won't start it yet").
 ---
 
 # Ask: get the person's attention the right way

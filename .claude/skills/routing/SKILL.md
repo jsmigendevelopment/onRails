@@ -1,6 +1,6 @@
 ---
 name: routing
-description: Use when placing PMs or choosing a model, effort or account ("which model should do this", "what effort", "route this issue", "which account runs this", "place a PM").
+description: Use when choosing a model, effort or account, or placing PMs ("which model should do this", "route this issue").
 ---
 
 # Routing: the right brain for each job
