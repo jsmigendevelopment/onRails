@@ -29,7 +29,9 @@ function line(block, box, label) {
   return found;
 }
 
-const buildRules = between(build, "## App rules", "\n## Never");
+// build loads its App rules from this reference when application code is in scope (#2625); the entry keeps the trigger.
+const buildRules = read(".agents/skills/build/references/app-rules.md");
+assert.match(between(build, "## App rules", "\n## Never"), /references\/app-rules\.md/);
 // pr-review step 6 loads its app-code lines from this reference (#2626); the entry keeps the trigger.
 const reviewStep6 = read(".agents/skills/pr-review/references/app-conventions-checklist.md");
 assert.match(between(review, "6. **App conventions**", "\n7. **Bugs"), /references\/app-conventions-checklist\.md/);
