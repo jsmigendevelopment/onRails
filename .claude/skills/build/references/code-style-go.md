@@ -4,7 +4,23 @@ The Go version of the rules in [code-style.md](code-style.md) that name a TypeSc
 
 Section numbers match `code-style.md`, so "rule 4" means the same thing in both. Only the rules that name a TypeScript tool, or that a tool checks differently in Go, are here: 3, 4, 5, 11, 12, 14 and 15. The rest hold as written, and the web app follows the TypeScript page: 1, 2, 6 (the web app's UI), 7 (the `dependencies` skill has the Go commands), 8, 9, 10 and 13. A "Why" that says "as on the TypeScript page" means that page's reason holds unchanged.
 
-The money, time, logs, events, access and env conventions are in [app-conventions-go.md](app-conventions-go.md); this page only says which rule keeps each one. The Go pack picked the tools (decision 342-1) and pins their versions. This page names none. Where "Kept by" says "by hand", no tool in the pack's picks checks that part yet, so `pr-review` does.
+The money, time, logs, events, access and env conventions are in [app-conventions-go.md](app-conventions-go.md); this page only says which rule keeps each one. The Go pack picked the tools (decision 342-1) and pins their versions. This page names none.
+
+## What tools enforce
+
+Find the finding in the second column. Then read only that rule's `### <n>.` section below: it holds the rule, its example and its **Kept by** line. "A tool can check" runs in lint. "By hand" means no tool in the pack's picks checks that part yet, so `pr-review` does.
+
+| Rule | Finding | A tool can check | By hand |
+|---|---|---|---|
+| 3 | `fmt.Print*`, `log.Print*`, unused code, commented-out code, a TODO without an issue | the compiler (unused imports and variables), `go mod tidy -diff` (unused modules), depguard can ban `log` (not a pick yet) | `fmt.Print*` and `log.Print*` |
+| 4 | `//nolint`, `any` or `interface{}` in an exported signature | `nolintlint` (a bare `//nolint`, no reason), `scripts/check-file-size.mjs` (no `#<issue>`) | an `any` in a signature |
+| 5 | a long file or function | revive's `file-length-limit` (500, run by golangci-lint), `scripts/check-file-size.mjs` (the 300 warning), `funlen` (60 lines) | nothing |
+| 11 | an ignored, logged-and-dropped or `%v`-wrapped error | nothing in the pack's picks yet | all of it |
+| 12 | a comment that narrates, a missing doc comment | nothing in the pack's picks yet | all of it |
+| 14 | a file, package or import name, import groups, `init()`, a re-export | the compiler and `internal/` folders (the module wall), `gofmt` (format, import order), go-arch-lint (layers and each module's door) | `util` names, `init()`, re-export packages, the three-block grouping |
+| 15 | money, time, logs, events, env or access done by hand | depguard (`net/http` and huma out of services); depguard can ban `log` (not a pick yet) | `time.Now()`, `os.Getenv`, `strconv.ParseFloat` |
+
+The Go pack turns what it can into lint (decision 342-1), so the reviewer only judges what a tool can't. Rules 3, 4, 11, 12, 14 and 15 keep a part that needs judgement. `pr-review` checks it by hand until the pack's lint config (#349, #350) adds a rule. Never loosen a lint rule to pass: that is a test weakened, and it gets the weakening review.
 
 ## The rules
 
@@ -130,19 +146,3 @@ func (s *Service) expired(t Token) bool { return s.clock.Now().After(t.ExpiresAt
 **Kept by:** the table. depguard bans a package, not a call, so `time.Now()`, `os.Getenv` and `strconv.ParseFloat`: by hand.
 
 **Why:** each of these has a trap that one package handles once: floats losing cents, time zones, leaked tokens, typo'd event names, a missing role check. Code that goes around the package brings the trap back.
-
-## What tools enforce
-
-The Go pack turns what it can into lint (decision 342-1), so the reviewer only judges what a tool can't:
-
-| Rule | A tool can check |
-|---|---|
-| 3 | the compiler (unused imports and variables), `go mod tidy -diff` (unused modules), depguard can ban `log` (not a pick yet) |
-| 4 | `nolintlint` (a bare `//nolint`, no reason), `scripts/check-file-size.mjs` (no `#<issue>`) |
-| 5 | revive's `file-length-limit` (500, run by golangci-lint), `scripts/check-file-size.mjs` (the 300 warning), `funlen` (60 lines) |
-| 11 | nothing in the pack's picks yet |
-| 12 | nothing in the pack's picks yet |
-| 14 | the compiler and `internal/` folders (the module wall), `gofmt` (format, import order), go-arch-lint (layers and each module's door) |
-| 15 | depguard (`net/http` and huma out of services); depguard can ban `log` (not a pick yet) |
-
-Rules 3, 4, 11, 12, 14 and 15 keep a part that needs judgement. `pr-review` checks it by hand until the pack's lint config (#349, #350) adds a rule. Never loosen a lint rule to pass: that is a test weakened, and it gets the weakening review.
