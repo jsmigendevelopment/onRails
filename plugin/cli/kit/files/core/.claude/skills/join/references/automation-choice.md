@@ -1,8 +1,8 @@
 # Step 0: the automation level, for a repo that already has code
 
-Load at `join` step 0. It is the first question of `/join`: ask it before the voice question and before step 1 reads anything. This is the short form of `automation`'s "The four levels" and "The switches".
+Load at `join` step 0. It is the first question of `/join`: ask it before the voice question and before step 1 reads anything. Short form of `automation`'s "The four levels" and "The switches".
 
-Show this table, and say in one line how it differs from the risk dial: *the automation level is how much agents do without you; the risk dial is how careful each merge is.*
+Show this table and one line on how it differs from the risk dial: *the automation level is how much agents do without you; the risk dial is how careful each merge is.*
 
 | Level | Agents do | You do |
 |---|---|---|

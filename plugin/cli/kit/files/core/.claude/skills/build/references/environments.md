@@ -4,6 +4,8 @@ Where each setting and secret lives, and the checklists to add a variable, rotat
 
 Examples name the default stack (Cloudflare Workers, deployed from the agent's session); another host keeps the rule and swaps the tool. A Go service runs on Google Cloud Run with Neon (decision 340-1); its **Go service** form sits beside each example. No environment is deployed by GitHub Actions: every repo is `ci = "local"` (`docs/stack.md`).
 
+**Where to stop.** Adding a setting that isn't secret? Read sections [1](#1-four-environments), [3](#3-settings-that-arent-secret-go-in-committed-config), [6](#6-one-typed-validated-env-schema), [7](#7-envexample-lists-every-variable) and [8](#8-adding-a-variable), then stop. A secret: read [4](#4-secrets-live-only-in-secret-stores) and [11](#11-how-agents-get-a-value-from-the-person) too. Access, rotation, onboarding: sections 5, 9 and 10.
+
 ## 1. Four environments
 
 | Environment | What it is | Who deploys | Keys |
