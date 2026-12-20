@@ -30,7 +30,7 @@ export const PACKAGE_JSON = `${JSON.stringify({
   version: APP_VERSION,
   private: true,
   type: "module",
-  scripts: { test: "node --test test/" },
+  scripts: { test: "node --test test/*.test.mjs" },
 }, null, 2)}\n`;
 
 /** The offline release: what npm would serve as the newest onRails, unpacked by hand. */
