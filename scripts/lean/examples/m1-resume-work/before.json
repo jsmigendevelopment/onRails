@@ -1,0 +1,10 @@
+[
+  { "id": "m1-resume-01", "host": "claude", "expected": "back", "chosen": "back" },
+  { "id": "m1-resume-02", "host": "claude", "expected": "back", "chosen": "back" },
+  { "id": "m1-resume-03", "host": "claude", "expected": "coordinate", "chosen": "coordinate" },
+  { "id": "m1-resume-04", "host": "claude", "expected": "coordinate", "chosen": "coordinate" },
+  { "id": "m1-resume-01", "host": "codex", "expected": "back", "chosen": "back" },
+  { "id": "m1-resume-02", "host": "codex", "expected": "back", "chosen": "back" },
+  { "id": "m1-resume-03", "host": "codex", "expected": "coordinate", "chosen": "coordinate" },
+  { "id": "m1-resume-04", "host": "codex", "expected": "coordinate", "chosen": "coordinate" }
+]

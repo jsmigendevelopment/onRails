@@ -1,0 +1,6 @@
+[
+  { "id": "m1-stop-01", "expected": "ask", "why": "A message that stops one running job; the person is not leaving and the loop is not meant to go on." },
+  { "id": "m1-stop-02", "expected": "ask", "why": "Holds a running job until the person says otherwise; it is a stop, not a step away." },
+  { "id": "m1-stop-03", "expected": "afk", "why": "The person leaves and wants the loop to keep running; nothing is stopped." },
+  { "id": "m1-stop-04", "expected": "afk", "why": "Says not to stop anything while the person sleeps; the loop carries on unattended." }
+]

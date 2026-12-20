@@ -1,0 +1,6 @@
+[
+  { "id": "m1-away-01", "prompt": "I'm heading out for the evening. Carry on with the queue while I'm gone and I'll catch up tomorrow." },
+  { "id": "m1-away-02", "prompt": "Logging off for dinner and then bed. Keep the work moving overnight without waiting for me." },
+  { "id": "m1-away-03", "prompt": "From now on I want to approve every merge myself before it lands." },
+  { "id": "m1-away-04", "prompt": "Let the agents pick and merge on their own from here on; they no longer need my sign-off." }
+]
