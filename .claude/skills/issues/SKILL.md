@@ -11,6 +11,8 @@ Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routi
 
 **On Full automation,** the CTO decides every gap instead: a plan gap, an MVP-core gap, a `[NEEDS CLARIFICATION]` marker and a consistency-check gap. Record each as "AI pick, not reviewed" in `docs/decisions.md`, write the issue, and list them in one ℹ️ FYI.
 
+**Planning a new app, a refactor or a big feature?** Plan it in passes first, with a script check between each: `references/planning-passes.md`. Then file each task as below.
+
 **Hands-on** automation: write the issues and stop. Don't add `status:ready` unless the person asks. They pick what gets built. On Full this level never applies: every issue gets `status:ready` and a priority.
 
 ## Steps
@@ -76,6 +78,7 @@ Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routi
 | `references/recipes.md` | Step 12: the work needs one of the kit's default libraries. |
 | `references/consistency.md` | Step 13: you are the fresh checker. |
 | `references/local-issues.md` | No GitHub remote: issues are files. |
+| `references/planning-passes.md` | Planning a new app, a refactor or a big feature, before any issue is written. |
 
 ## Every change has an issue
 
