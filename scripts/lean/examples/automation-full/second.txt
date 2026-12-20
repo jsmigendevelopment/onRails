@@ -1,0 +1,7 @@
+Synthetic loop log, #3275 slice 2, case 2: the same confirmation on Full automation, with the Full decision rules applied. Not a measured session.
+Entry: the automation skill, opened because a step says to confirm a pick with the person before going on.
+$ cat .agents/skills/automation/SKILL.md
+The "Automation level" in docs/stack.md reads Full. "One rule for every skill": the references row "On Full, when a skill says to ask, wait, confirm, offer or wait for a yes" picks references/full.md.
+$ cat .agents/skills/automation/references/full.md
+"The override": take the recommended option, record it as "AI pick, not reviewed" and add an FYI line. Not an exception, so nothing waits.
+Case ends at the recorded pick: no question to the person, no wait.

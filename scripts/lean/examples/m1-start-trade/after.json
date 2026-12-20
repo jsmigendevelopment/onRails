@@ -1,0 +1,30 @@
+{
+  "bytesPerToken": 4,
+  "targets": [
+    {
+      "target": "claude-code",
+      "parts": [
+        {
+          "part": "instructions",
+          "source": "synthetic CLAUDE.md + AGENTS.md",
+          "bytes": 960,
+          "tokens": 240
+        },
+        {
+          "part": "skills",
+          "source": "synthetic skill names and descriptions",
+          "bytes": 515,
+          "tokens": 129
+        },
+        {
+          "part": "hook",
+          "source": "synthetic SessionStart output",
+          "bytes": 200,
+          "tokens": 50
+        }
+      ],
+      "bytes": 1675,
+      "tokens": 419
+    }
+  ]
+}
