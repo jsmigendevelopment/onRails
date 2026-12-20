@@ -15,6 +15,32 @@ Load when an issue's `Recipes:` line says `query`: reading or writing server dat
 - **Keys and options** in the module's `hooks/<module>-queries.ts`: a key factory (`all`, `lists()`, `details()`) and the read options functions. Loaders import this file, so it holds nothing else.
 - **Hooks** in `use-<module>.ts`: reads and writes.
 - **Optimistic only** for quick edits that almost always succeed (rename, delete, toggle). Never money, permissions, or anything another person sees at once. Snapshot every cached copy, change it, return the rollback; on error roll back and show `showErrorToast` (icon, title, the safe message, a reference id logged with the code, Try again and Dismiss).
+- **Roll back one row.** The snapshot is the changed row alone, and the rollback puts back only that row in the cache as it is then, never the whole earlier list. Delete A, rename B, and A's delete fails: A comes back and B keeps its new name. Pending is per row too: `useMutationState({ filters: { mutationKey, status: 'pending' }, select: pendingRowId })`, so only A's buttons wait. Notes does this across pages in `notes-cache.ts` and `use-pending-rows.ts`. The shape, on one cached list:
+
+```js
+// Change one row in each cached list; the undo restores that row alone.
+async function changeRow(cache, prefix, id, change) {
+  await cache.cancelQueries({ queryKey: prefix })
+  const undo = []
+  for (const [key, rows] of cache.getQueriesData({ queryKey: prefix })) {
+    const at = rows?.findIndex((row) => row.id === id) ?? -1
+    if (at < 0) continue
+    const before = rows[at]
+    cache.setQueryData(key, change(rows))
+    undo.push(() => cache.setQueryData(key, (now) => now && restoreRow(now, before, at)))
+  }
+  return () => undo.forEach((restore) => restore())
+}
+
+// Put back this row alone, in the list as it is now.
+const restoreRow = (rows, before, at) =>
+  rows.some((row) => row.id === before.id)
+    ? rows.map((row) => (row.id === before.id ? before : row))
+    : rows.toSpliced(at, 0, before)
+
+// A pending write's row ID. A create has none yet.
+const pendingRowId = (mutation) => mutation.state.variables?.id
+```
 
 Done when:
 
