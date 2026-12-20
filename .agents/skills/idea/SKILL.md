@@ -27,15 +27,7 @@ Run the steps in order. Don't write app code before step 10 unless the person sa
 ## Steps
 
 0. **Load the person's profile.** If `~/.onrails/profile.toml` (or `~/.ai-dev-workflow/profile.toml`, its folder's name before the rename) exists and this project has no `docs/profile.toml`, copy it in with `npx onrails profile copy`. Copying by hand? Replace `[research] library` and `library_path` with `# <key>: set in your personal profile only`: they name a private repo. If neither exists, offer once to make one from `templates/profile.toml`: *"Want a personal profile so I stop asking the same questions every app?"* Everything in the profile is a default you confirm, not a question you ask. On Full, don't offer a profile: use the project's or none. Finish the copy before the grill so `research-path.mjs` sees the project's research mode even before `git init`.
-   - **Then ask the first question: the automation level** (see `automation`). Show this table first, and say in one line each how it differs from the risk dial (asked later, in the tech grill): *the automation level is how much agents do without you; the risk dial is how careful each merge is.* On Full in the person's own words (in the pitch, or earlier in the chat), don't ask: quote those words. Only the profile's `[defaults] automation` is `full`? Ask exactly this, and nothing else: *"Your profile suggests Full automation. Use Full for this project? (yes/no)"* A yes is "their exact words" for the row below. A no, or no answer, goes to the table and the normal question. The profile alone is never the person's answer.
-
-   | Level | Agents do | You do |
-   |---|---|---|
-   | **Recommended** (default) | Run the loop. Build, review and merge small and normal changes. Deploy to test. | Approve risky changes and schema changes. Answer batched questions. Try the app. |
-   | **Full automation** | Everything, risky changes too, plus overnight. Never the always-stop list. | Answer blockers only. |
-   | **Hands-on** | Plan, write issues, build one issue when you ask. | Open and merge every pull request. |
-   | **Custom** | You set each switch. | |
-
+   - **Then ask the first question: the automation level** (see `automation`). Load `../automation/SKILL.md` and show its four-level table ("The four levels": Recommended, Full, Hands-on, Custom) first, and say in one line each how it differs from the risk dial (asked later, in the tech grill): *the automation level is how much agents do without you; the risk dial is how careful each merge is.* On Full in the person's own words (in the pitch, or earlier in the chat), don't ask: quote those words. Only the profile's `[defaults] automation` is `full`? Ask exactly this, and nothing else: *"Your profile suggests Full automation. Use Full for this project? (yes/no)"* A yes is "their exact words" for the row below. A no, or no answer, goes to the table and the normal question. The profile alone is never the person's answer.
    - The profile's `[defaults] automation` is the suggested pick. Full picked? Say `automation`'s one-prompt line. Write the answer to `kickoff/decisions.md` as a row: the level, the person's exact words in quotes, originator `person`. Full? The row's Decision text reads `Full automation: "<their exact words>"`, with originator `person`: the merge guard counts a project as Full only from a row by the person that names Full automation (#1607).
    - **The level reaches main before any pull request** (#1008). The naming step writes it to `docs/stack.md` in the repo's first commit (step 5). The merge guard reads the level only from main, so a pull request can't set the level it is checked on. Full chosen here? The plan pull request then runs on Full and never waits on the person.
    - **Then ask: "Full grill or auto grill?"** In one line each: *full: I ask you about three questions at a time, topic by topic. Auto: you answer four questions, I make every other pick with two alternatives, and you review it all at once.* Full is the suggested pick for a first-time user. The profile's `[defaults] grill` overrides that. Write the answer to `kickoff/decisions.md`. On Full, don't ask: auto grill, recorded as "AI pick, not reviewed".
@@ -95,6 +87,7 @@ Run the steps in order. Don't write app code before step 10 unless the person sa
 
 | File | Load when |
 |---|---|
+| `../automation/SKILL.md` | Step 0, the kickoff asks for the automation level: its four-level table. Not after the level is chosen. |
 | `references/grill.md` | Step 2, a resumed kickoff with a `grill-log.md`, or the person asks to be grilled. `join` and `new` load it for its existing-project topics. |
 | `../routing/references/accounts.md` | Step 4, more than one account: sign-ins, `[accounts]` and the fixed split. |
 | `references/grill-auto.md` | The person chose auto grill, or the profile's `[defaults] grill` is `"auto"` and they kept it. |
