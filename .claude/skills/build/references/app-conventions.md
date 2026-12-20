@@ -10,6 +10,24 @@ The app has a Go backend? The server-side sections (5, 8, 10 to 16 and 18) have 
 
 Joining a repo that already does some of this its own way? The `join` skill lists each clash and the person picks (on Full, `join` takes its recommendation). Never switch a repo to these conventions silently.
 
+## Find a rule
+
+Looking up one convention? Read the paragraphs above and this table, then only the section the table names.
+
+Building a screen:
+
+| You're placing or building | It goes | Read |
+|---|---|---|
+| A filter, sort, tab, search, the selected item, the page, a linkable dialog | **The URL** (typed search params), so it's shared and kept on refresh | [2](#2-state-lives-in-one-right-place) |
+| A draft value, an open menu, a hover: used by one component and its children | **Component state** (`useState` or `useReducer`), the default | [2](#2-state-lives-in-one-right-place) |
+| Server data, form state, a table's state, a store | TanStack Query, TanStack Form, TanStack Table, Zustand last | [2](#2-state-lives-in-one-right-place) |
+| The same UI a third time | Extract it on the third use, not before. Search first | [1](#1-rule-of-three-for-ui) |
+| A route, view, section or component | Its UI layer | [7](#7-ui-layers-inside-a-module) |
+| Loading, empty and error screens | The shared states and skeletons | [6](#6-loading-empty-and-error-states-that-look-finished) |
+| User-facing text | One place per module | [17](#17-translations) |
+
+Every numbered convention: [1 rule of three](#1-rule-of-three-for-ui), [2 state](#2-state-lives-in-one-right-place), [3 issues](#3-everything-is-tied-to-an-issue), [4 no barrel files](#4-no-barrel-files), [5 errors](#5-one-error-system-from-day-one), [6 loading, empty and error states](#6-loading-empty-and-error-states-that-look-finished), [7 UI layers](#7-ui-layers-inside-a-module), [8 API versions](#8-a-versioned-api-from-day-one), [9 set up early](#9-set-up-early-because-its-painful-later), [10 money](#10-money), [11 time](#11-time), [12 database](#12-a-standard-database), [13 logging](#13-logging), [14 analytics events](#14-analytics-events), [15 OpenAPI](#15-openapi-for-every-public-route), [16 environment variables](#16-environment-variables), [17 translations](#17-translations), [18 access control](#18-access-control). Which rules a tool enforces: [What tools enforce](#what-tools-enforce).
+
 ## 1. Rule of three for UI
 
 Build it once. Build it twice. The third time, extract a reusable component or layout. Before you build it even once, search `components/` and the module's `ui/components/` for one that already exists.
