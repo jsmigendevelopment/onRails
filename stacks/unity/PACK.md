@@ -2,7 +2,7 @@
 
 **Stub pack. Not built yet. Researched 2026-11-22 (fact-checked). Re-check versions before building.**
 
-**Confidence: medium** that assembly-definition modules are the right shape. **Low to medium** that GameCI's `unityci/editor` Docker images, run from the session or on a build machine, carry the checks. This way is untested: the research assumed GameCI's actions, and onRails runs no GitHub Actions (#98). **Low** that agents can build much beyond game logic alone. Tell the person this before they choose it.
+**Confidence: medium** that assembly-definition modules are the right shape. **Low to medium** that GameCI's `unityci/editor` Docker images, run from the session or on a build machine, carry the checks: untested, since the research assumed GameCI's actions and onRails runs no GitHub Actions (#98). **Low** that agents can build much beyond game logic alone. Tell the person this before they choose it.
 
 Source: `research/platform-packs.md`, section 4, and fact-check rows 50 to 64. Marks: [V] verified, [S] secondary, [I] inferred, as in the dossier.
 
@@ -21,7 +21,7 @@ Don't choose it when:
 
 Alternatives considered (where the Editor runs the checks; never GitHub Actions):
 
-- **Unity Build Automation:** Unity's own service, handles licences and iOS without a Mac; builds run on Unity's machines, not GitHub Actions; free minutes **unverified**.
+- **Unity Build Automation:** Unity's own service on Unity's machines; handles licences and iOS without a Mac; free minutes **unverified**.
 - **A build machine with Unity installed** (the person's own, or one they keep), reached from the session: fastest (warm `Library`), one machine to keep alive. Move here when build time becomes the complaint.
 
 Keep a Unity project in its **own repository**, not in the kit's monorepo: different tools, LFS and multi-GB checkouts.
@@ -37,9 +37,9 @@ Keep a Unity project in its **own repository**, not in the kit's monorepo: diffe
 
 Version notes:
 
-- **Not Unity 6.6.** It's an update release, supported only until 6.7 arrives [S]. **6.7 LTS** is in beta since 2026-11-19 [S]. Build on 6.3 LTS; upgrade once 6.7 LTS has a few patch releases.
-- **GameCI's GitHub Actions are not used** (`unity-test-runner`, `unity-builder`), since onRails runs no GitHub Actions (#98). The `scripts/` recipes call the Editor in the same `unityci/editor` images those actions use, with `docker run` from the session [I].
-- Pin the editor in `ProjectSettings/ProjectVersion.txt`. The `scripts/` recipes read it to pick the image tag [I].
+- **Not Unity 6.6:** an update release, supported only until 6.7 arrives [S]. **6.7 LTS** is in beta since 2026-11-19 [S]. Build on 6.3 LTS; upgrade once 6.7 LTS has a few patch releases.
+- **GameCI's GitHub Actions are not used** (`unity-test-runner`, `unity-builder`). The `scripts/` recipes call the Editor in the same `unityci/editor` images, with `docker run` from the session [I].
+- Pin the editor in `ProjectSettings/ProjectVersion.txt`; the `scripts/` recipes read it to pick the image tag [I].
 
 ## Folder structure
 
@@ -68,15 +68,15 @@ justfile                               the six command names
 
 The web folder layout doesn't apply; the rules do:
 
-- **An assembly definition is a module.** Code can only use assemblies in its `references`, and the C# compiler enforces it. "Features don't import each other" becomes "no feature asmdef lists another feature".
+- **An assembly definition is a module.** Code can only use assemblies in its `references`, and the C# compiler enforces it: no feature asmdef lists another feature.
 - Set `autoReferenced: false` everywhere, so nothing leaks in by default [I].
-- **`Domain` sets `noEngineReferences: true`.** Game rules stay free of `UnityEngine`. That's the Unity version of "services hold rules, not SDKs".
+- **`Domain` sets `noEngineReferences: true`.** Game rules stay free of `UnityEngine`, Unity's "services hold rules, not SDKs".
 - **Layering inside a feature:** `Runtime` (the controller: input, MonoBehaviours, views) calls `Domain` (the service: rules), which reaches storage or network through an interface that `App` wires up.
-- **The boundary check** is the compiler plus one EditMode test. The test reads every `.asmdef` (they're JSON) and fails if a `Features/X` assembly references `Features/Y`, or if anything other than `App` references two features. About forty lines. No maintained tool was found [I], so this is the one hand-rolled check. Prove it fails on a deliberate bad reference.
+- **The boundary check** is the compiler plus one EditMode test, about forty lines, that reads every `.asmdef` (JSON) and fails if a `Features/X` assembly references `Features/Y`, or if anything other than `App` references two features. No maintained tool was found [I], so this is the one hand-rolled check. Prove it fails on a deliberate bad reference.
 
 ## Check contract
 
-Unity has no script runner. The six names are `justfile` recipes that call scripts in `scripts/`. Most need a Unity Editor, which an agent's Linux sandbox normally doesn't have. With Docker, GameCI's `unityci/editor` image provides it from the session; without it, the recipes run on a build machine that has the Editor.
+Unity has no script runner. The six names are `justfile` recipes that call scripts in `scripts/`. Most need a Unity Editor, which the agent's Linux sandbox doesn't have: they run in GameCI's `unityci/editor` image with Docker from the session, or on a build machine with the Editor.
 
 | Command | Runs | Needs an Editor? |
 |---|---|---|
@@ -98,7 +98,7 @@ Unity -batchmode -nographics -projectPath . -runTests -testPlatform EditMode -te
 
 Warnings as errors need a compiler response file in `Assets/` (for example `csc.rsp` with `-warnaserror+`) [I]. Confirm it works on 6.3 before relying on it.
 
-Where e2e is weaker than web: PlayMode tests check behaviour, not how the game looks, feels or plays. There's no equivalent of the `qa` browser check. **Below Full, a person plays every build that matters.** Acceptance checks tagged `agent` on the web pack mostly become checks for a human here. What a human checks: the main loop is fun and readable, controls feel right, art and audio load, performance is acceptable on the target device, and each target platform's build launches. **On Full,** run the parts an agent can: the PlayMode tests, and each target's build launched headless where the runner has that platform. Record what no person played (fun, feel, art, audio, the device) on the pull request as "AI pick, not reviewed", merge on the reviews, and add a "play this build" line to the FYI.
+Where e2e is weaker than web: PlayMode tests check behaviour, not how the game looks, feels or plays, and there's no `qa` browser check. **Below Full, a person plays every build that matters.** The web pack's `agent` acceptance checks mostly become human checks here: the main loop is fun and readable, controls feel right, art and audio load, performance is acceptable on the target device, and each target platform's build launches. **On Full,** run the parts an agent can: the PlayMode tests, and each target's build launched headless where the runner has that platform. Record what no person played (fun, feel, art, audio, the device) on the pull request as "AI pick, not reviewed", merge on the reviews, and add a "play this build" line to the FYI.
 
 ## Auth and backend
 
@@ -112,11 +112,11 @@ If the game needs one (cloud saves, leaderboards, purchases), it's a client of t
 
 **Licence activation.** The Editor needs an activated licence wherever it runs, in GameCI's images too [V for GameCI's actions].
 
-- *Personal:* activate in Unity Hub on your machine, put the `.ulf` file's contents in `UNITY_LICENSE`, and `UNITY_EMAIL` and `UNITY_PASSWORD`, in a git-ignored `.env.local` through the `secrets` checklist, then sign out of Hub so your machine releases the seat [V]. Hub doesn't always produce a `.ulf`; GameCI points to its Discord for workarounds [V].
+- *Personal:* activate in Unity Hub on your machine, put the `.ulf` file's contents in `UNITY_LICENSE`, plus `UNITY_EMAIL` and `UNITY_PASSWORD`, in a git-ignored `.env.local` through the `secrets` checklist, then sign out of Hub so your machine releases the seat [V]. Hub doesn't always produce a `.ulf`; GameCI points to its Discord for workarounds [V].
 - *Pro:* a serial in `UNITY_SERIAL`. *Enterprise:* a licence server URL [V].
 - **Whether Personal may be used on a build machine or in a container is unverified.** Unity's compliance page says build machines need a separate licence [S]. Ask the person to read Unity's terms, or use a paid seat. Personal is for revenue and funding under $200,000 a year [S].
 
-Licence values (names only, the `secrets` skill's format; in the shell or a git-ignored `.env.local`, never GitHub):
+Licence values (names only, the `secrets` skill's format; never GitHub):
 
 ```bash
 # Unity licence file contents (Personal) · get it: Unity Hub → Manage licences, then the .ulf file · scope: test,production · secret: yes
@@ -128,9 +128,9 @@ UNITY_PASSWORD=
 UNITY_SERIAL=
 ```
 
-How the checks run (from the session: `coordinate`'s local gate):
+How the checks run (from the session: `coordinate`'s local gate, in the Docker image or on the build machine):
 
-- **Every pull request:** the gate's `check` (`lint`, then `typecheck`, EditMode tests and a build for Linux or WebGL) and `test:e2e` (PlayMode tests), in the `unityci/editor` image with `docker run`, or on the build machine. Results go to an `artifacts` folder, and the gate's `Checks:` comment names them.
+- **Every pull request:** the gate's `check` (`lint`, then `typecheck`, EditMode tests and a build for Linux or WebGL) and `test:e2e` (PlayMode tests). Results go to an `artifacts` folder, and the gate's `Checks:` comment names them.
 - **After each merge:** `coordinate` step 8's "Check main" runs the install and `check` again on main's own commit.
 - **Platforms [V for GameCI's images]:** the Linux image builds WebGL, Android, Linux and Windows (Mono). Windows IL2CPP needs a Windows machine. macOS and iOS need a Mac.
 - **Keep `Library/`** between runs: on the build machine, or in a Docker volume per target. A warm `Library/` turns a cold 15 to 40 minutes into a few [I].
@@ -142,7 +142,7 @@ How the checks run (from the session: `coordinate`'s local gate):
 - Track binaries in LFS (`*.png`, `*.psd`, `*.fbx`, `*.wav`, `*.mp4`). Never `.unity`, `.prefab`, `.asset` or `.meta`: they're text. Use Force Text serialisation, Visible Meta Files, and UnityYAMLMerge as the merge tool [I].
 - Ignore `Library/`, `Temp/`, `Obj/`, `Logs/`, `UserSettings/` and build output.
 
-**Costs:** a cold build is commonly 15 to 40 minutes [I]. On the session's machine or a build machine it uses no GitHub minutes; a Mac for iOS is the person's.
+**Costs:** a cold build is commonly 15 to 40 minutes [I], and uses no GitHub minutes; a Mac for iOS is the person's.
 
 **Deploy:**
 
@@ -161,7 +161,7 @@ How the checks run (from the session: `coordinate`'s local gate):
 7. Write an `Editor` script that **generates** the example scene. Never hand-edit `.unity` or `.prefab` YAML. The person runs it once and commits the scene.
 8. Write the asmdef boundary test. Add a deliberate bad reference locally, see it fail, remove it.
 9. Add `scripts/check-meta.sh`, the other `scripts/` and the `justfile` with the six names, each running the Editor in `unityci/editor` (Docker) or on the build machine.
-10. The person puts the licence values in a git-ignored `.env.local` with the `secrets` checklist (they type the values; never in chat). Nothing goes to GitHub.
+10. The person puts the licence values in a git-ignored `.env.local` with the `secrets` checklist (they type the values; never in chat).
 11. Add no `.github/workflows/`. Write `ci = "local"` in `docs/stack.md`: `coordinate` runs the `justfile` recipes before each merge.
 12. Fill in "Commands that work here" in `AGENTS.md`, saying which commands need an Editor.
 13. Slice 0 is done when every check-contract command passes in the local gate (the Docker image or the build machine).
@@ -187,4 +187,4 @@ What agents can and can't do reliably here:
 | ScriptableObject data, shaders and config as text | Anything binary: textures, models, audio |
 | Reading an Editor log and fixing a compile error | Running `check` with no Docker and no build machine: the sandbox has no Editor |
 
-The loop is slow: without an Editor in the sandbox, the agent's only feedback is the Docker image or the build machine, at 10 to 20 minutes a round. Keep logic in `Domain` so most of it is tested in seconds.
+The loop is slow: the agent's only feedback is the Docker image or the build machine, at 10 to 20 minutes a round. Keep logic in `Domain` so most of it is tested in seconds.

@@ -1,0 +1,8 @@
+{
+  "cases": [
+    { "id": "wb-01", "expected": "issues", "why": "Agreed plan steps become tickets: turning a plan into issues." },
+    { "id": "wb-02", "expected": "issues", "why": "Final feedback becomes tickets with done-when checks: turning feedback into issues." },
+    { "id": "wb-03", "expected": "coordinate", "why": "The tickets already exist and are ready; working through them is the build loop." },
+    { "id": "wb-04", "expected": "coordinate", "why": "Nothing to file; handing out waiting tickets and merging what passes is the build loop." }
+  ]
+}

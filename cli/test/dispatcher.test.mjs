@@ -170,3 +170,23 @@ test("AC-2331-4: WHEN the dispatcher reads the same queue and occupied slots twi
   assert.deepEqual(first.claim, [3, 4]);
   assert.deepEqual(first.waiting.map((w) => w.issue), [2, 5]);
 });
+
+test("AC-2443-2: WHEN a higher-priority ready row carries a hold label THEN only its eligible peer can start", () => {
+  const ready = (labels) => ["status:ready", "lane:normal", ...labels];
+  for (const hold of ["deferred:post-mvp", "status:blocked", "needs-human", "on-hold", "agent-working"]) {
+    for (const order of [[hold, "priority:p0"], ["priority:p0", hold]]) {
+      const held = issue(1, "src/a", { labels: ready(order) });
+      const peer = issue(2, "src/b", { labels: ready(["priority:p2"]) });
+      const plan = dispatch(snapshot({ slots: 1, issues: [held, peer] }));
+      assert.deepEqual(plan.claim, [2], `${hold} (${order.join(", ")}): only the eligible peer starts`);
+      assert.deepEqual(plan.exceptions, [{ issue: 1, reason: `it is labelled ${hold}`, at: NOW }], hold);
+    }
+    // Removing the label makes the previously skipped row win the one slot again.
+    const released = issue(1, "src/a", { labels: ready(["priority:p0"]) });
+    const peer = issue(2, "src/b", { labels: ready(["priority:p2"]) });
+    const plan = dispatch(snapshot({ slots: 1, issues: [released, peer] }));
+    assert.deepEqual(plan.claim, [1], `${hold} removed: the higher-priority row starts`);
+    assert.deepEqual(plan.waiting.map((w) => w.issue), [2], hold);
+    assert.deepEqual(plan.exceptions, [], hold);
+  }
+});

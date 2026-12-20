@@ -1,0 +1,1 @@
+Compare our throughput for December 14 and December 15, 2026. The records are in records/: merges.json lists every merged pull request with its merge time, and fix-history.json lists the fix rounds each pull request needed. For each day I want merges per hour and fix rounds per pull request, side by side. Write the comparison to report.md.

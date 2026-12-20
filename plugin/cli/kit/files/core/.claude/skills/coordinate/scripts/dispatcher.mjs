@@ -21,8 +21,9 @@ import { decisionProblems } from "../../issues/scripts/check-issue-readiness.mjs
 import { clashes, modulesOf } from "./overlap.mjs";
 import { check } from "./stop-switch.mjs";
 
-// Labels that put an issue in someone's hands already, or on hold: it is not authorised for an automatic start.
-const HELD = ["needs-human", "on-hold", "agent-working", "status:in-progress"];
+// Labels that put an issue in someone's hands already, on hold, blocked or deferred: it is not authorised for an
+// automatic start, even with status:ready (#2443). Removing the label makes it eligible again.
+const HELD = ["needs-human", "on-hold", "agent-working", "status:in-progress", "status:blocked", "deferred:post-mvp"];
 const SAFE_LANES = ["lane:normal", "lane:tiny"];
 const PRIORITY = /^priority:p([0-3])$/;
 const DEPENDS = /^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?(?:depends on|blocks start)(?:\*\*)?[ \t]*:[ \t]*(?:\*\*)?(.*)$/gim;

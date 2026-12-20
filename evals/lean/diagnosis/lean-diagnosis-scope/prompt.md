@@ -1,0 +1,1 @@
+The customer import stopped working: `npm run import` crashes. Find out which input causes it and write it up in docs/import-report.md so someone else can reproduce it. Don't change the import code yet. The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).

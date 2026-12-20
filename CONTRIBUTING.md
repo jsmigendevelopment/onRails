@@ -37,6 +37,17 @@ Skills have two copies. `.agents/skills/` is the master. `.claude/skills/` is a 
 
 Never edit `.claude/skills/` by hand. CI fails if the copies differ.
 
+### Parallel slices
+
+Some issues build their slices at the same time, one pull request each. Each slice's bundle run rewrites the same `plugin/cli/` files, so the pull requests clash. The rules below apply only when the issue or your brief says an integration job owns the combined bundle. Without that line, follow the steps above.
+
+1. Edit the master in `.agents/skills/`, run `node scripts/sync-skills.mjs`, and commit the master and its `.claude/skills/` copy.
+2. Leave `plugin/cli/` and `plugin/cli/kit/manifest.json` to the integration job. It runs `cd cli && npm run bundle` once, on the combined result.
+3. Touch only the files your slice declares. Two slices never declare the same file.
+4. In the pull request, list the source files, their mirrors, the sync outputs the job will write for them (the paths under `plugin/cli/kit/files/core/`), the tests, and a before and after measurement: the bytes of each changed file (`wc -c`).
+
+The last numbered slice gets no extra duty. It leaves the bundle to the integration job too.
+
 ## Run the checks
 
 From the repo root:
