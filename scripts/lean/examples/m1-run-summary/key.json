@@ -1,0 +1,6 @@
+[
+  { "id": "m1-run-01", "expected": "back", "why": "The person returns to work and wants the current state and what waits on them; no cause is asked for." },
+  { "id": "m1-run-02", "expected": "back", "why": "A new session asking for today's picture (merged, open, who is working); a status report, not an analysis." },
+  { "id": "m1-run-03", "expected": "retro", "why": "Looks back at one past run to find why it stalled and what to change; the current status is not the question." },
+  { "id": "m1-run-04", "expected": "retro", "why": "Reviews a past time window to explain what held the loop up; it asks for causes, not for where things stand." }
+]

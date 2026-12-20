@@ -1,0 +1,10 @@
+[
+  { "id": "m1-run-01", "host": "claude", "expected": "back", "chosen": "" },
+  { "id": "m1-run-02", "host": "claude", "expected": "back", "chosen": "" },
+  { "id": "m1-run-03", "host": "claude", "expected": "retro", "chosen": "" },
+  { "id": "m1-run-04", "host": "claude", "expected": "retro", "chosen": "" },
+  { "id": "m1-run-01", "host": "codex", "expected": "back", "chosen": "" },
+  { "id": "m1-run-02", "host": "codex", "expected": "back", "chosen": "" },
+  { "id": "m1-run-03", "host": "codex", "expected": "retro", "chosen": "" },
+  { "id": "m1-run-04", "host": "codex", "expected": "retro", "chosen": "" }
+]
