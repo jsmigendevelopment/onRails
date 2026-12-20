@@ -199,3 +199,68 @@ test("AC-12182005-2: WHEN preparing a cloud brief for a job with no library acce
     assert.ok(exists(dir, posix.join(root, "research/scripts/research-lookup.mjs")), `${root}: research-lookup.mjs is installed`);
   }
 });
+
+// #2741 slice 5: the test deploy procedure loads only at step 8, after a merge. #2763 moved it out of the entry;
+// #2943 slice 3 then folded it into references/merge.md (steps 7 to 9), which is where these checks follow it.
+// The loop's step 8 on aimain d595d40c, in UTF-8 bytes, before the procedure moved out.
+const BEFORE_STEP8_BYTES = 1818;
+const DEPLOY_REFERENCE = "references/merge.md";
+// Walkthrough detail only the deploy needs: none of it may stay inline in the entry.
+const DEPLOY_DETAILS = [
+  "git pull --ff-only",
+  "it deploys only a clean checkout at `origin/main`",
+  "board.mjs uplink deploy",
+  "bootstrap-check --record first_test_deploy",
+];
+
+/** Step 8 of the coordinate loop, up to step 9. */
+function step8(entry) {
+  const start = entry.indexOf("\n8. **Deploy main to test**");
+  assert.ok(start > 0, "found coordinate step 8");
+  return entry.slice(start + 1, entry.indexOf("\n9. ", start));
+}
+
+/** Step 8 of references/merge.md, up to step 9. */
+function deployStep(ref) {
+  const start = ref.indexOf("\n8. **After the merge, deploy main to test**");
+  assert.ok(start > 0, "found step 8 in the merge reference");
+  return ref.slice(start + 1, ref.indexOf("\n9. ", start));
+}
+
+test("AC-12182010-1: WHEN a worker reads coordinate without the special task THEN its initial SKILL.md uses fewer bytes and omits the full walkthrough", () => {
+  const dir = install();
+  for (const root of ROOTS) {
+    const entry = readFileSync(`${dir}/${root}/coordinate/SKILL.md`, "utf8");
+    const step = step8(entry);
+    // The trigger stays: deploy main to test, from the session, never a workflow, then the smoke check.
+    assert.match(step, /^8\. \*\*Deploy main to test\*\* from the session, never a workflow, then `qa` smoke mode/, `${root}: the trigger stays`);
+    assert.ok(Buffer.byteLength(step, "utf8") < BEFORE_STEP8_BYTES, `${root}: step 8 is under ${BEFORE_STEP8_BYTES} B`);
+    assert.ok(Buffer.byteLength(entry, "utf8") < BEFORE_BYTES, `${root}: SKILL.md is under ${BEFORE_BYTES} B`);
+    // The walkthrough is gone from the whole entry, so a move that left both copies inline fails here.
+    for (const detail of DEPLOY_DETAILS) assert.ok(!entry.includes(detail), `${root}: no inline copy of "${detail}"`);
+  }
+});
+
+test("AC-12182010-2: WHEN a merge needs deployment to a test host THEN the entry point routes to readable instructions preserving the test-only boundary, failure reporting and existing smoke handoff", () => {
+  const dir = install();
+  for (const root of ROOTS) {
+    const entry = readFileSync(`${dir}/${root}/coordinate/SKILL.md`, "utf8");
+    // Step 8 names the reference, the reference is installed and the References table loads it for step 8.
+    assert.ok(step8(entry).includes(`(\`${DEPLOY_REFERENCE}\`)`), `${root}: step 8 points at ${DEPLOY_REFERENCE}`);
+    assert.match(indexed(entry).get(DEPLOY_REFERENCE) ?? "", /^Loop steps 7 to 9\./, `${root}: the References row covers step 8`);
+    const path = posix.join(root, "coordinate", DEPLOY_REFERENCE);
+    assert.ok(exists(dir, path), `${path} is installed`);
+    // The test-only boundary: inline in the entry's rules, and test-only in the reference.
+    assert.match(section(entry, "Rules"), /Never deploy to production or launch\./, `${root}: the entry keeps the production rule`);
+    const step = deployStep(readFileSync(`${dir}/${path}`, "utf8"));
+    assert.ok(step.includes("deploy main to test** from the session, never from a workflow."), `${path}: test host only, never a workflow`);
+    assert.ok(step.includes("`pnpm deploy:test` on the web pack: it deploys only a clean checkout at `origin/main`, smoke-tests it and rolls back on a failure"), `${path}: the test deploy script`);
+    assert.ok(step.includes("a pack with no deploy script names the command in its `PACK.md`"), `${path}: a pack with no deploy script`);
+    // Failure reporting and the existing smoke handoff.
+    assert.ok(step.includes('Then start a fresh agent with "**Use the `qa` skill, smoke mode.**"'), `${path}: the smoke handoff`);
+    assert.ok(step.includes("A failed deploy or smoke is a bug issue."), `${path}: failure reporting`);
+    assert.ok(step.includes("(skip failed or rolled-back deploys)"), `${path}: a failed deploy records no uplink`);
+    // The script the uplink runs is installed beside the reference.
+    assert.ok(exists(dir, posix.join(root, "coordinate/scripts/board.mjs")), `${root}: board.mjs is installed`);
+  }
+});
