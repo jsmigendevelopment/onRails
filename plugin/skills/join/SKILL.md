@@ -1,6 +1,6 @@
 ---
 name: join
-description: Use when the person is new to a repo with no docs/state.md yet ("help me get set up in this repo", "I just joined this project", "onboard me").
+description: Use when the person is new to a repo with no docs/state.md yet ("I just joined this project", "onboard me").
 ---
 
 <!-- Made by scripts/sync-skills.mjs from .agents/skills/join/SKILL.md and scripts/plugin-handoff.md. Edit those, then run it. -->

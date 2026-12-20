@@ -1,6 +1,6 @@
 ---
 name: idea
-description: Use when the person has an idea for a new app, product or tool ("I have an idea for an app", "new project", "let's build X", "start a new app"), or asks to be grilled ("grill me", "auto grill").
+description: Use when the person has an idea for a new app, product or tool ("I have an idea for an app", "start a new app"), or asks to be grilled ("grill me", "auto grill").
 ---
 
 # /idea: from idea to a planned repo
