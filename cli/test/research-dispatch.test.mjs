@@ -207,3 +207,56 @@ test("AC-2391-12: WHEN the model returns nothing THEN the run comments, releases
   assert.equal(readLocks(env.dir).get(32).status, "failed");
   assert.deepEqual(sweepOnce(env, [question(32)], gh, NOW + 60000).launched, []);
 });
+
+// #3208: synthetic lookup outputs, fed straight to the run. A private project name and record ref act as canaries.
+const LEAD = { ref: "lib-7c1d", slug: "secret-topic", status: "draft", recheck: "2027-03-01", apps: ["app"] };
+const looked = (rest) => () => ({ receipt: { state: rest.state }, revision: "cat-rev-41", ref: null, matches: [], ...rest });
+
+function runWithLookup(n, lookup) {
+  const env = setup();
+  const { gh, comments } = fakeGh();
+  const [launched] = sweepOnce(env, [question(n)], gh).launched;
+  const out = runLaunched(env, launched, gh, { report: goodReport(), lookup });
+  const entry = join(env.library, `cto-${n}-${revisionOf(question(n))}`);
+  const brief = existsSync(entry) ? readFileSync(join(entry, "BRIEF.md"), "utf8") : "";
+  return { ...out, brief, posted: comments().join("\n"), lock: readLocks(env.dir).get(n) };
+}
+
+test("AC-3208-3: WHEN coverage is incomplete or the only candidate is a draft THEN dispatch keeps the question open and records source status, applicability, target revision and recheck trigger privately", () => {
+  const cases = {
+    "draft only candidate": looked({ state: "hit", ref: LEAD.ref, matches: [{ ...LEAD, apps: ["Bluebird-internal"] }] }),
+    "incomplete coverage": looked({ state: "unavailable", why: "catalogue incomplete: research/secret-topic.md has no row" }),
+    "partial coverage hides a current hit": looked({ state: "hit", ref: "lib-9a0b", coverage: "partial", why: "one source unread", matches: [{ ...LEAD, ref: "lib-9a0b", status: "current" }] }),
+  };
+  for (const [name, lookup] of Object.entries(cases)) {
+    const run = runWithLookup(40, lookup);
+    // Kept open: the run researches instead of closing on the library.
+    assert.equal(run.modelCalls, 1, name);
+    assert.doesNotMatch(run.posted, /research library already answers/, name);
+    assert.equal(run.lock.gaps > 0, true, name);
+    // Recorded privately: each field of the gap is in the brief the library entry keeps.
+    const line = run.brief.split("\n").find((l) => l.startsWith("- Source: ")) ?? "";
+    for (const field of [/status: \S/, /applicability: \S/, new RegExp(`target revision: main @ ${SHA}`), /re-check: \S/, /cat-rev-41/]) assert.match(line, field, `${name}: ${field}`);
+    assert.match(run.brief, /stays open/, name);
+    // Never public: the posted summary carries none of it.
+    for (const secret of ["lib-7c1d", "lib-9a0b", "secret-topic", "Bluebird-internal", "cat-rev-41", "draft", "coverage incomplete", "re-check"]) {
+      assert.ok(!run.posted.includes(secret), `${name}: ${secret} posted`);
+    }
+    assert.match(run.posted, /^Ship option B\./, name);
+  }
+  // A draft lead's own fields reach the brief: its status, applicability and re-check date.
+  const draft = runWithLookup(41, cases["draft only candidate"]);
+  assert.match(draft.brief, /Source: lib-7c1d \(catalogue revision cat-rev-41\) · status: draft · applicability: served other projects only \(Bluebird-internal\)/);
+  assert.match(draft.brief, /re-check: re-check due 2027-03-01, or when it is fact-checked/);
+});
+
+test("AC-3208-3: WHEN the lookup finds a current applicable record on complete coverage THEN it still closes with no model run", () => {
+  const run = runWithLookup(42, looked({ state: "hit", ref: "lib-9a0b", matches: [{ ...LEAD, ref: "lib-9a0b", status: "current" }] }));
+  assert.equal(run.modelCalls, 0);
+  assert.match(run.posted, /^The research library already answers this question\. Library reference: `lib-9a0b`/);
+  assert.equal(run.lock.kind, "library");
+  // A confirmed miss is no gap: the brief carries no lead section.
+  const miss = runWithLookup(43, MISS);
+  assert.equal(miss.modelCalls, 1);
+  assert.doesNotMatch(miss.brief, /Library leads/);
+});
