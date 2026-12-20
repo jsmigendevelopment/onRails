@@ -1,0 +1,10 @@
+Synthetic loop log, #3270 slice 3, session 2: an editor returns to the same section brief after a revision. Not a measured session.
+Entry: the docs index (.agents/docs/README.md), whose writing-for-people row names the guide.
+$ cat .agents/docs/README.md
+The index row "Draft or edit text intended for people" points to the guide README, opened once.
+$ cat .agents/docs/writing-for-people/README.md
+The guide sends one fresh writer per section with a filled brief: open the section brief template.
+$ cat .agents/docs/writing-for-people/templates/section-brief.md
+The section is revised. The editor reopens the same brief, in a separate call, to refill it for the rewrite.
+$ cat .agents/docs/writing-for-people/templates/section-brief.md
+Session ends once the brief is refilled. No other guide, template or skill file is read.
