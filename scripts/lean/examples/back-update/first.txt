@@ -1,0 +1,1 @@
+$ cat .agents/skills/back/SKILL.md
