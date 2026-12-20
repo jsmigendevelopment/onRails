@@ -1,0 +1,8 @@
+Synthetic loop log, #3270 slice 2, session 2: a diagram choice is revisited in the same session. Not a measured session.
+Entry: the docs index; its figures row ("Create or review an explanatory figure") selects the figures guide.
+$ cat .agents/docs/README.md
+$ cat .agents/docs/figures/README.md
+Step 2, "Pick the form": match the question to a form in references/types.md.
+$ cat .agents/docs/figures/references/types.md
+The draft changes the question, so the form is picked again: the same file, read again in its own call.
+$ cat .agents/docs/figures/references/types.md
