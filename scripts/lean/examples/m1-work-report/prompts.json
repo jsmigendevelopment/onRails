@@ -1,0 +1,20 @@
+{
+  "cases": [
+    {
+      "id": "wr-01",
+      "request": "The export test passes on my laptop but fails about one run in five on the shared machine, and nobody can say why. Find out what is going on before anyone changes code."
+    },
+    {
+      "id": "wr-02",
+      "request": "Issue 41 says the date filter drops the last day because the end bound is exclusive, and it spells out the change. Make that fix."
+    },
+    {
+      "id": "wr-03",
+      "request": "Since this morning the settings page takes ten seconds to open. Nothing obvious changed. Work out why it got slower."
+    },
+    {
+      "id": "wr-04",
+      "request": "We already know the sign-in error comes from the expired session token, and issue 57 has the agreed repair. Please implement issue 57."
+    }
+  ]
+}

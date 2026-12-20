@@ -1,0 +1,24 @@
+{
+  "cases": [
+    {
+      "id": "wr-01",
+      "expected": "diagnose",
+      "why": "Something fails and the cause is unknown, so the work is to isolate it, not to change code."
+    },
+    {
+      "id": "wr-02",
+      "expected": "build",
+      "why": "The cause and the change are written in a numbered issue, so the work is to implement it."
+    },
+    {
+      "id": "wr-03",
+      "expected": "diagnose",
+      "why": "Something got slower with no known cause, so the work is to find the cause first."
+    },
+    {
+      "id": "wr-04",
+      "expected": "build",
+      "why": "The cause is known and issue 57 holds the agreed repair, so the work is to implement that issue."
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "cases": [
+    {
+      "id": "wr-01",
+      "host": "claude",
+      "expected": "diagnose",
+      "chosen": null
+    },
+    {
+      "id": "wr-02",
+      "host": "claude",
+      "expected": "build",
+      "chosen": null
+    },
+    {
+      "id": "wr-03",
+      "host": "claude",
+      "expected": "diagnose",
+      "chosen": null
+    },
+    {
+      "id": "wr-04",
+      "host": "claude",
+      "expected": "build",
+      "chosen": null
+    },
+    {
+      "id": "wr-01",
+      "host": "codex",
+      "expected": "diagnose",
+      "chosen": null
+    },
+    {
+      "id": "wr-02",
+      "host": "codex",
+      "expected": "build",
+      "chosen": null
+    },
+    {
+      "id": "wr-03",
+      "host": "codex",
+      "expected": "diagnose",
+      "chosen": null
+    },
+    {
+      "id": "wr-04",
+      "host": "codex",
+      "expected": "build",
+      "chosen": null
+    }
+  ]
+}
