@@ -1,0 +1,18 @@
+{
+  "note": "Synthetic input for issue #3309 slice 1. Not a measured run: no real repository, pull request or merge.",
+  "windows": {
+    "before": { "start": "2026-12-01T00:00:00Z", "end": "2026-12-02T00:00:00Z" },
+    "after": { "start": "2026-12-02T00:00:00Z", "end": "2026-12-03T00:00:00Z" }
+  },
+  "repositories": [
+    {
+      "name": "example-repo",
+      "observed": { "start": "2026-12-01T00:00:00Z", "end": "2026-12-03T00:00:00Z" },
+      "records": [
+        { "kind": "merged", "number": 1, "at": "2026-12-01T23:59:59Z" },
+        { "kind": "merged", "number": 2, "at": "2026-12-02T00:00:00Z" },
+        { "kind": "merged", "number": 3, "at": "2026-12-02T00:00:01Z" }
+      ]
+    }
+  ]
+}
