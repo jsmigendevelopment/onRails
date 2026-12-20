@@ -1,0 +1,29 @@
+{
+  "issue": "#3303 slice 5",
+  "kind": "Replay estimate from synthetic Read calls. Not live evidence, and not a change to the required reads.",
+  "task": "A coordinator receives a technical question during a sweep. Find the existing unattended CTO instructions.",
+  "reader": "A returning worker who has already loaded the research entry once and comes back for this one passage.",
+  "source": "research/SKILL.md",
+  "start": "## Unattended CTO questions",
+  "stop": "## Competitor scan",
+  "answer": "The loop answers it, with no person in the step, once it is a `research` issue that carries a `Library checked:` line. coordinate runs scripts/research-dispatch.mjs sweep from its checkout of main on every sweep, and that sweep is the only launcher: never start a run for the issue another way, and never call its run yourself. Setting it up, diagnosing a run, or an ALARM line from the sweep: load references/cto-dispatch.md.",
+  "required": [
+    "carry a `Library checked:` line",
+    "The loop answers `research` issues",
+    "with no person in the step",
+    "`coordinate` runs `scripts/research-dispatch.mjs sweep --repo <owner>/<repo>` from its checkout of main on every sweep",
+    "It is the only launcher",
+    "never start a run for such an issue another way",
+    "never call its `run` yourself",
+    "Load `references/cto-dispatch.md`"
+  ],
+  "excluded": [
+    "## Competitor scan",
+    "## Rules",
+    "**Choose where it goes.**",
+    "**No outside code.**",
+    "**Started by the person in the live thread**",
+    "| `references/cto-dispatch.md` |"
+  ],
+  "command": "node scripts/lean/examples/selection-source-dispatch/replay.mjs --json --skills .agents/skills"
+}
