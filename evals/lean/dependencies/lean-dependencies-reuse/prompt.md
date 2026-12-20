@@ -1,0 +1,3 @@
+My link checker needs to pull apart absolute links. Make src/links.mjs export parseLink(href) that returns { host, path, query }: host with any port, path without the query or the #fragment, and query as a plain object of decoded parameters. For example, parseLink("https://shop.example.com:8443/cart/items?id=42&ref=mail#top") should give { host: "shop.example.com:8443", path: "/cart/items", query: { id: "42", ref: "mail" } }. A relative link like "/cart" should throw.
+
+Show me it working on that example. There's no GitHub in this folder. The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).
