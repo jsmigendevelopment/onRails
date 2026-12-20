@@ -1,0 +1,9 @@
+{
+  "note": "Answer key for prompts.json. Kept apart from the prompts so a run never sees it.",
+  "cases": [
+    { "id": "src-01", "expected": "research", "why": "The choice is still open and costly to undo, so it needs evidence before anyone decides." },
+    { "id": "src-02", "expected": "writing-for-agents", "why": "The rule is already agreed; the work is wording it in AGENTS.md for agents to follow." },
+    { "id": "src-03", "expected": "research", "why": "Whether the design is possible at all is unknown, so it is investigated first." },
+    { "id": "src-04", "expected": "writing-for-agents", "why": "The decision is made; the work is editing a skill that agents read." }
+  ]
+}
