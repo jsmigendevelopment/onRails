@@ -1,6 +1,8 @@
 # Wireframes, stage 2: detailed UI and UX
 
-Stage 2 details the agreed layout and gets it approved. The stage table, "Screen by screen" and "The prototype" in `wireframes-layout.md`, next to this file, hold here too.
+Stage 2 details the agreed layout and gets it approved. "Screen by screen" and "The prototype" in `wireframes-layout.md`, next to this file, hold here too; its stage table sets the tier when stage 2 starts. Before the repo exists, write to `kickoff/`, not `docs/`.
+
+**Resuming with theme tokens in `design.md`?** Go on at the first screen step 3 hasn't detailed, or at step 4 once all are.
 
 ## Stage 2: detailed UI and UX
 
