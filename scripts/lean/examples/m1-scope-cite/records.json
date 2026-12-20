@@ -1,0 +1,14 @@
+{
+  "records": [
+    {
+      "window": "after",
+      "changed": ["docs/decisions/9341-1.md", "docs/decisions/9341-2.md", "scripts/lean/example.mjs"],
+      "body": "Adds the example and records decision 9341-1.\n\nPart of #9341"
+    },
+    {
+      "window": "after",
+      "changed": ["cli/src/example.mjs", "README.md"],
+      "body": "Tidies the example; follows decision 9341-2.\n\nPart of #9342"
+    }
+  ]
+}
