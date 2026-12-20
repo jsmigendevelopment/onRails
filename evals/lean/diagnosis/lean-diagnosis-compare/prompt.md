@@ -1,0 +1,1 @@
+Since my last update, `node bin/total.mjs samples/order.csv` gives the wrong total. The release tagged v1.2 was fine. I saved today's output in logs/today.log. Find out what changed and show me, but don't fix anything yet.
