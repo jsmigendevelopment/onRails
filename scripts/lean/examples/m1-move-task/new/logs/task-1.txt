@@ -1,0 +1,2 @@
+$ cat .agents/skills/demo/SKILL.md
+$ cat .agents/skills/demo/references/detail.md
