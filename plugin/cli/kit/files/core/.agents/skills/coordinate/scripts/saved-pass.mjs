@@ -13,12 +13,13 @@
 // Exit 1: no saved pass, and why. Exit 2: a usage or git error. A caller treats exit 1 and 2 as "run the checks".
 // Only a full run is a saved pass (#2262): a record that decides for exit 0 or 3 has scope `full`, or no scope field (a
 // record from before scopes, each from a full gate run). Scope `build` (build and typecheck only) or any other value is
-// exit 1.
+// exit 1. Nor is a success with no command that passed, or with one that failed (#3141): exit 1, run the checks.
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { heldRecords } from "./insights-carry.mjs";
+import { unprovedSuccess } from "./insights-record.mjs";
 
 const USAGE = "Usage: saved-pass.mjs <sha> (a full 40-character lower-case commit sha)";
 /**
@@ -97,6 +98,9 @@ function onlyRecords(from, to) {
   return true;
 }
 
+/** True when a record is a success that a command proves: at least one pass and no fail (#3141). */
+const proved = (record) => record.state === "success" && !unprovedSuccess(record);
+
 /** True when a record proves a full run: scope `full`, or none, as every record from before scopes. */
 const isFull = (record) => record.scope === undefined || record.scope === "full";
 
@@ -112,7 +116,7 @@ const notFull = (record) => (record.scope === "build"
 function recordsOnlySince(sha, records, trees) {
   const passed = [...new Set(records.filter((r) => trees.has(r.sha)).map((r) => trees.get(r.sha)))]
     .map((tree) => newestFor(tree, records, trees).newest)
-    .filter((newest) => newest.every((r) => r.state === "success"))
+    .filter((newest) => newest.every(proved))
     .sort((a, b) => b[0].at.localeCompare(a[0].at));
   let partial = null;
   for (const newest of passed) {
@@ -141,6 +145,11 @@ function answer(sha, records, trees) {
   const bad = newest.find((r) => r.state !== "success");
   if (bad) {
     return { status: 1, text: `No saved pass for ${sha}: the newest check record for its tree (${bad.sha}, ${bad.at}) has state: ${bad.state ?? "none"}. Run the checks.` };
+  }
+  // A success whose commands prove no pass (all skipped, none, or one red) is no saved pass either (#3141).
+  const unproved = newest.find((r) => !proved(r));
+  if (unproved) {
+    return { status: 1, text: `No saved pass for ${sha}: the newest check record for its tree (${unproved.sha}, ${unproved.at}) says success, but ${unprovedSuccess(unproved)}. Run the checks.` };
   }
   // The same for a record that isn't a full run: a build-only pass never stands in for the full checks.
   const partial = newest.find((r) => !isFull(r));
