@@ -1,0 +1,6 @@
+Synthetic loop log, #3205 slice 1, route 2: the pull request's issue has only a manual walkthrough check. Not a measured session; nothing here was run.
+Prompt: "Review PR #413. Its issue's only check, AC-413-1, is an agent walkthrough."
+Entry: the pr-review skill, briefed from another thread.
+$ cat .agents/skills/pr-review/SKILL.md
+Step 1: there is no auto acceptance check to prove and no test is said to fail on main, so "Checking auto acceptance evidence" does not apply and its reference is skipped.
+Route ends at step 2. The verdict (and its posting reference) is a later step and is not counted here.

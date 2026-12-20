@@ -1,0 +1,8 @@
+Synthetic loop log, #3205 slice 3, route 1: a reviewer still checking the changed files. Not a measured session; nothing here was run.
+Prompt: "Review PR #425 on the normal lane. It rewords a skill's text; AC-425-1 is an auto check. Start with the changed files."
+Entry: the pr-review skill, briefed from another thread.
+$ cat .agents/skills/pr-review/SKILL.md
+Step 1: the diff carries an auto acceptance check, so read references/acceptance-evidence.md before any verdict. It ends by sending the reviewer back to step 2.
+$ cat .agents/skills/pr-review/references/acceptance-evidence.md
+Steps 2 to 4: no reference selected.
+Route ends at step 5, the code rules, still checking the changed files. No verdict is prepared, so the posting reference is not opened.

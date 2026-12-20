@@ -1,0 +1,10 @@
+Synthetic loop log, #3205 slice 3, route 2: a reviewer ready to post the normal-lane verdict. Not a measured session; nothing here was run.
+Prompt: "Review PR #426 on the normal lane. It rewords a skill's text; AC-426-1 is an auto check. Post the verdict."
+Entry: the pr-review skill, briefed from another thread.
+$ cat .agents/skills/pr-review/SKILL.md
+Step 1: the diff carries an auto acceptance check, so read references/acceptance-evidence.md before any verdict. It ends by sending the reviewer back to step 2.
+$ cat .agents/skills/pr-review/references/acceptance-evidence.md
+Steps 2 to 5: no reference selected. Step 6: the diff is instruction text only, so the app conventions checklist is skipped. Steps 7 and 8: no reference selected.
+Verdict: a normal-lane verdict is prepared, so read references/review-posting.md before drafting it. Its "Which path" line: no findings, so stop after the posting check. One call opens the file.
+$ sed -n '1,/^## Findings path/p' .agents/skills/pr-review/references/review-posting.md
+Route ends at the posting check, before the comment is posted.
