@@ -2,11 +2,35 @@
 
 Some people have more than one subscription account: work and personal, or a client's account for the client's project. The person sets which projects and jobs each account owns, and the split stays fixed.
 
+Already have a configured account label? Read "The rule", "Which account owns a job" and "A job for another account", then stop at the end-of-path line. Setting up accounts reads on: "Ask once", "Sign each one in" and "Write the profile".
+
 ## The rule
 
 - **Never rotate accounts.** Never spread, balance or move work between subscription accounts. Never fall back to another account.
 - **Each app has a home account,** and its jobs run there. The one exception the person set: Codex-able work (non-security builds) may go to ChatGPT, when the person uses Codex. Never to a second Claude account.
 - **Why:** providers' terms can treat moving work between accounts as account rotation. A suspended account stops everything.
+
+## Which account owns a job
+
+- An account owns a job when the project is in its `projects` and the job in its `jobs` (`"*"` matches any). A project named outright beats `"*"`.
+- Nothing matches: the account this session runs on.
+- Two match equally: below Full, ask the person (a ⏳ decision). On Full, take the one listed first in `[accounts]`, record it as "AI pick, not reviewed" and put it in the FYI.
+- **This session's account:** the one whose `config_dir` matches `CLAUDE_CONFIG_DIR` or `CODEX_HOME` (unset means `~/.claude` or `~/.codex`). A cloud session runs on the account named in its brief. Not sure? Ask once.
+
+## A job for another account
+
+Don't run it here. Write a ready-to-paste prompt for that account's session, put it in the message (and on the board as an ℹ️ FYI), and keep going with this account's work:
+
+```text
+For <label> (<tool>) · <job> · <project>
+Cloud:  CLAUDE_CONFIG_DIR=<config_dir> claude --cloud "<the brief>"
+Local:  CLAUDE_CONFIG_DIR=<config_dir> claude "<the brief>"
+The brief: This session runs on the <label> account. <the job's normal brief: issue, branch, skills to use>.
+```
+
+Codex: local `CODEX_HOME=<config_dir> codex "<the brief>"`; cloud (experimental) `CODEX_HOME=<config_dir> codex cloud exec --env <env id> "<the brief>"`. Show the cloud line first when `[sessions] prefer = "cloud"` and the job can run in the cloud (`routing`, "Where a job runs"). `claude --cloud` starts on the account that folder is signed in to, for the current repo.
+
+**End of the assigned-account path.** Setting up accounts reads on.
 
 ## Ask once
 
@@ -65,23 +89,3 @@ Stuck? "CODEX_HOME points to ... does not exist": run the mkdir line first.
 ## Write the profile
 
 Write one table per account to `[accounts]` in `docs/profile.toml`, and in `~/.onrails/profile.toml` if the person keeps one. Then a `docs/decisions.md` row: *"Accounts: <label> owns <projects/jobs>; fixed."* `npx onrails accounts` lists them; `npx onrails doctor` checks each folder exists.
-
-## Which account owns a job
-
-- An account owns a job when the project is in its `projects` and the job in its `jobs` (`"*"` matches any). A project named outright beats `"*"`.
-- Nothing matches: the account this session runs on.
-- Two match equally: below Full, ask the person (a ⏳ decision). On Full, take the one listed first in `[accounts]`, record it as "AI pick, not reviewed" and put it in the FYI.
-- **This session's account:** the one whose `config_dir` matches `CLAUDE_CONFIG_DIR` or `CODEX_HOME` (unset means `~/.claude` or `~/.codex`). A cloud session runs on the account named in its brief. Not sure? Ask once.
-
-## A job for another account
-
-Don't run it here. Write a ready-to-paste prompt for that account's session, put it in the message (and on the board as an ℹ️ FYI), and keep going with this account's work:
-
-```text
-For <label> (<tool>) · <job> · <project>
-Cloud:  CLAUDE_CONFIG_DIR=<config_dir> claude --cloud "<the brief>"
-Local:  CLAUDE_CONFIG_DIR=<config_dir> claude "<the brief>"
-The brief: This session runs on the <label> account. <the job's normal brief: issue, branch, skills to use>.
-```
-
-Codex: local `CODEX_HOME=<config_dir> codex "<the brief>"`; cloud (experimental) `CODEX_HOME=<config_dir> codex cloud exec --env <env id> "<the brief>"`. Show the cloud line first when `[sessions] prefer = "cloud"` and the job can run in the cloud (`routing`, "Where a job runs"). `claude --cloud` starts on the account that folder is signed in to, for the current repo.
