@@ -483,3 +483,79 @@ test("AC-2627-1: WHEN the installed stack-tanstack-start entry is inspected for 
   assert.deepEqual(entries[0], entries[1], "both mirrors install the same entry file");
   assert.ok(entries[0].length < BEFORE_SLICE0_BYTES, `entry file shrank: ${entries[0].length} B < ${BEFORE_SLICE0_BYTES} B`);
 });
+
+// #2742 slice 2: the deployment gotchas (15, 22, 29, 30, 35 and 36) load only for deployment work: building or deploying
+// an environment, testing a deployed URL or troubleshooting a preview. Reads both mirrors of the installed kit.
+const DEPLOY = "references/deploy-gotchas.md";
+// stack-tanstack-start/SKILL.md on aimain before #2742 slice 2, in UTF-8 bytes, the same in both mirrors.
+const BEFORE_DEPLOY_BYTES = 38185;
+// The six moved gotchas, one phrase each that only deployment work needs, under their original numbers.
+const DEPLOY_GOTCHAS = {
+  15: "15. Edit `wrangler.jsonc`, never `dist/server/wrangler.json`.",
+  22: "22. `vite preview` serves JS uncompressed, so Lighthouse there overstates transfer and LCP.",
+  29: "29. The environment is chosen at **build** time: `CLOUDFLARE_ENV=test pnpm build`, then `wrangler deploy`",
+  30: "30. `wrangler d1 time-travel info` is remote-only and takes no `--remote`.",
+  35: "35. `pnpm exec playwright test` with `BASE_URL` set skips the local web servers",
+  36: "36. `vite preview` reads vars from `dist/server/wrangler.json`",
+};
+// The named details deployment work must still find: the build-time environment rule, deployed BASE_URL mode and the
+// remote-only bookmark guidance.
+const DEPLOY_DETAILS = [
+  "which redirects later wrangler commands to the flattened config: pass `-c wrangler.jsonc` to D1 commands and `wrangler types`",
+  "delete that file before `wrangler secret put --env`",
+  "that is how the deploy scripts test a deployed URL. The rate-limit tests skip there",
+  "Pass projects as `--project=desktop`: `--project desktop e2e/x.spec.ts` reads the file as a second project name.",
+  "Its `--json` prints `{ bookmark, … }`; parse from the first `{`.",
+];
+const DEPLOY_TASK = /deploying an environment|deployed URL|troubleshooting a preview/i;
+
+test("AC-12182012-1: WHEN a worker reads stack-tanstack-start without the special task THEN its initial SKILL.md uses fewer bytes and omits the full walkthrough", () => {
+  const dir = install();
+  const entries = [];
+  for (const root of ROOTS) {
+    const entryPath = `${root}/stack-tanstack-start/SKILL.md`;
+    const raw = readFileSync(`${dir}/${entryPath}`);
+    entries.push(raw);
+    const entry = raw.toString("utf8").replaceAll("\r\n", "\n");
+    const body = section(entry, "##", "Gotchas (checked 2026-11)");
+    // The trigger stays, and work that deploys nothing is told to skip the file.
+    assert.match(body, /^\*\*Building or deploying an environment, testing a deployed URL, or troubleshooting a preview\?\*\* Load \[the deployment gotchas\]\(references\/deploy-gotchas\.md\) first/m);
+    assert.match(body, /Work that builds, deploys and tests nothing remote skips that file\./);
+    // The other gotchas keep their numbers, so citations such as gotcha 19 still hold.
+    for (const n of [14, 16, 19, 21, 23, 28, 31, 34, 37, 40]) assert.match(body, new RegExp(`^${n}\\. `, "m"), `${entryPath} keeps gotcha ${n}`);
+    for (const n of Object.keys(DEPLOY_GOTCHAS)) assert.doesNotMatch(body, new RegExp(`^${n}\\. `, "m"), `${entryPath}: gotcha ${n} is not inline`);
+    // No second inline copy of the moved text.
+    for (const p of [...Object.values(DEPLOY_GOTCHAS), ...DEPLOY_DETAILS]) assert.ok(!entry.includes(p), `${entryPath}: no inline copy of "${p}"`);
+  }
+  assert.deepEqual(entries[0], entries[1], "both mirrors install the same entry file");
+  assert.ok(entries[0].length < BEFORE_DEPLOY_BYTES, `entry file shrank: ${entries[0].length} B < ${BEFORE_DEPLOY_BYTES} B`);
+});
+
+test("AC-12182012-2: WHEN a task builds a deployment, runs a deployed test or troubleshoots preview THEN the entry point routes to readable instructions preserving the build-time environment rule, deployed BASE_URL mode and remote-only bookmark guidance", () => {
+  const dir = install();
+  const refs = [];
+  for (const root of ROOTS) {
+    const entryPath = `${root}/stack-tanstack-start/SKILL.md`;
+    const reference = `${root}/stack-tanstack-start/${DEPLOY}`;
+    const entry = readFileSync(`${dir}/${entryPath}`, "utf8").replaceAll("\r\n", "\n");
+    // The trigger links the reference, and every link in the entry resolves.
+    const trigger = section(entry, "##", "Gotchas (checked 2026-11)").split("\n").find((l) => l.startsWith("**Building or deploying an environment"));
+    assert.ok(trigger, `${entryPath} keeps the deployment trigger`);
+    assert.ok(links(entryPath, trigger).includes(reference), `${entryPath} links ${reference}`);
+    for (const t of links(entryPath, entry)) if (t.startsWith(`${root}/`)) assert.ok(exists(dir, t), `${entryPath}: link ${t} resolves`);
+    assert.ok(exists(dir, reference), `${reference} is installed`);
+    // The References table loads it for deployment work only; a module or view edit loads none of it.
+    const rows = indexed(entry);
+    assert.match(rows.get(DEPLOY) ?? "", DEPLOY_TASK, `${root}: the References row loads ${DEPLOY} for deployment work`);
+    assert.match(rows.get(DEPLOY) ?? "", /Not for local code that deploys nothing\./);
+    assert.ok(!loadedFor(entry, MODULE_VIEW_TASK).includes(DEPLOY), `${root}: a module view edit doesn't load it`);
+    // The reference holds each moved gotcha under its number and the named details, and links back.
+    const ref = readFileSync(`${dir}/${reference}`, "utf8");
+    refs.push(ref);
+    for (const [n, p] of Object.entries(DEPLOY_GOTCHAS)) assert.ok(ref.includes(p), `${reference} keeps gotcha ${n}`);
+    for (const p of DEPLOY_DETAILS) assert.ok(ref.includes(p), `${reference} keeps "${p}"`);
+    for (const t of links(reference, ref)) assert.ok(exists(dir, t), `${reference}: link ${t} resolves`);
+    assert.ok(links(reference, ref).includes(entryPath), `${reference} links back to the entry`);
+  }
+  assert.equal(refs[0], refs[1], "both mirrors install the same reference");
+});
