@@ -16,6 +16,7 @@ Then the next check. Don't write every test first and then all the code: a batch
 - Test behaviour through the public interface. Mock only the edges: network, clock, randomness. Use the memory fake, not mocks of your own code.
 - Expected values come from the issue or a worked example, never recomputed the way the code computes them.
 - No snapshot tests for logic. Each test must fail without your change.
+- **Between edits,** rerun only this check's test, by name; run the broader check once at the end ([how](#between-edits-rerun-the-named-test)). A browser check failed? [Tell the failure apart](#a-browser-check-failed) first.
 
 **`test:e2e`** (the check contract in `AGENTS.md`) runs the `auto` acceptance checks end to end the way a user would: a real browser for web, a simulator or device for mobile, the built app for desktop.
 
@@ -26,6 +27,42 @@ Then the next check. Don't write every test first and then all the code: a batch
 The ID in the title lets a reviewer find the test for every check with one search.
 
 **Why:** a test written first is a statement of what "done" means, made before the code can bend it. Acceptance tests written first and run by someone else added 34–48 points on one benchmark ([evidence](evidence.md)).
+
+### Between edits: rerun the named test
+
+The issue names the check, and its test carries the check ID in its title. After each edit, rerun only that test, by name:
+
+- a unit test (Vitest): `pnpm test <test file> -t '<check ID>'`
+- a browser test (Playwright): `pnpm test:e2e <spec file> -g '<check ID>'`
+
+Another runner? Use its own name filter. Never the whole suite between edits.
+
+Green? Then run the broader check once, as `build` step 10 says: `check:related` when "Commands that work here" in `AGENTS.md` or `package.json` has it, else `check`. A missing `check:related` means `check` in full, never a skip. The named rerun never stands in for that final run. Two cases, for a check `AC-12-2` whose test is in `src/modules/notes/notes.service.test.ts`:
+
+- **`check:related` exists:** between edits, `pnpm test src/modules/notes/notes.service.test.ts -t 'AC-12-2'`; at the end, `pnpm check:related`.
+- **No `check:related`:** the same rerun between edits; at the end, `pnpm check`.
+
+### A browser check failed
+
+A failed browser run is one of three kinds. Tell which before you edit. In the TanStack pack, `watchProblems` in `e2e/helpers.ts` collects page errors, and a response's `status()` comes from `page.goto` or `request.get`:
+
+| What the run shows | Kind | Look at |
+|---|---|---|
+| A `pageerror:` line, on a page that loaded with a 2xx | Page error: the app's script threw in the browser | The error's first frame in the app's code |
+| A status of 400 or more: `response.status()`, or a `console:` line "the server responded with a status of 500" | HTTP failure: the server answered with an error | That route's server code and the server's log |
+| No status at all: `net::ERR_CONNECTION_REFUSED`, `ERR_CONNECTION_RESET` or `ERR_EMPTY_RESPONSE` from `page.goto`, `ECONNREFUSED` or `socket hang up` from `request.get` | Lost connection: nothing answered | Whether the preview server is still running, and its own output |
+
+Only the last is a lost connection: a 404 or a 500 is an HTTP failure, even on a blank page. `net::ERR_ABORTED` is a request the page cancelled, usually by navigating, not a lost connection.
+
+Then write it down in three lines: the check, the spec and the revision (`git rev-parse --short=12 HEAD`, plus "uncommitted changes" when `git status --porcelain` lists any); the kind; the rerun. Leave out the response body, headers, cookies and the full error text: they can hold keys and tokens.
+
+```
+AC-12-3 · e2e/notes.spec.ts · revision 1a2b3c4d5e6f
+HTTP failure: 500 on GET /api/v1/notes
+rerun: pnpm test:e2e e2e/notes.spec.ts -g 'AC-12-3' --project=desktop
+```
+
+A page error reads `Page error: TypeError in the notes list` on its second line; a lost connection, `Lost connection: ECONNREFUSED on GET /notes`. To see the steps around it, `trace: 'retain-on-failure'` in `playwright.config.ts` keeps the failed test's trace: `pnpm exec playwright show-trace <its trace.zip under test-results/>`.
 
 ## 2. Strict red/green for bugs and core logic, not for everything
 
