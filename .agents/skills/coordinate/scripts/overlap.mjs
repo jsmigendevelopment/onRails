@@ -8,7 +8,9 @@
 // or when the repo has <n> or more open pull requests, parked ones included. Unset: no count, as before.
 // --in-flight is required: pass "" when nothing is in flight, so a forgotten flag is an error, never a pass.
 // It reads each issue's "Modules" (or "Modules touched") line, as the `issues` skill writes it, and the files each
-// in-flight issue's branch (feat/<n>-name or fix/<n>-name) changes so far against the default branch. An issue with
+// in-flight issue's branch (feat/<n>-name or fix/<n>-name) changes so far against the default branch. Each
+// `### Slice <k>:` section's `Fence:` paths count as modules too, and a candidate whose fence names a path its Modules
+// line misses waits until the line lists it (#3206). An issue with
 // `mod:<path>` labels takes its modules from them instead, when trusted accounts added them, and its body is not read;
 // a label it can't prove makes the issue unknown (#1234). A clash is a
 // module both issues name, or a file an in-flight branch changes inside one of the candidate's modules. An issue
@@ -67,12 +69,45 @@ export function modulesOf(body) {
 /** True when path `p` sits inside module `m`: `m`'s segments appear in order, whole, inside `p`'s. */
 const covers = (m, p) => `/${p.toLowerCase()}/`.includes(`/${m.toLowerCase()}/`);
 
+// #3206: a `### Slice <k>: <title>` section and its `Fence:` line, as the issues skill's template writes them.
+const SLICE = /^\s{0,3}(#{1,6})[ \t]+slice[ \t]+(\d+)\b[ \t]*[:.—–-]?[ \t]*(.*?)[ \t#]*$/i;
+const HEADING_LEVEL = /^\s{0,3}(#{1,6})[ \t]/;
+const FENCE = /^\s*(?:[-*+][ \t]+)?[*_]*fence[*_]*[ \t]*:[*_]*(.*)$/i;
+
+/** Each slice section's fenced paths: [{ slice, title, paths }], in order; empty when the body has no slices. */
+export function sliceFences(body) {
+  const found = [];
+  let current = null;
+  for (const line of String(body ?? "").replace(/<!--[\s\S]*?-->/g, "").split(/\r?\n/)) {
+    const level = HEADING_LEVEL.exec(line)?.[1].length;
+    if (current && level && level <= current.level) current = null;
+    const slice = SLICE.exec(line);
+    if (slice) found.push((current = { level: slice[1].length, slice: slice[2], title: slice[3], paths: [] }));
+    const fence = current && !slice && !current.paths.length && FENCE.exec(line);
+    if (fence) current.paths = fence[1].replace(/\([^)]*\)/g, "").split(/[,;]/).map((p) => clean(p).replace(/\.$/, "")).filter(Boolean);
+  }
+  return found.map(({ level, ...rest }) => rest);
+}
+
+/**
+ * The modules an issue writes: its Modules line plus every slice's fenced path, and the fenced paths that line misses
+ * (#3206), so a second slice's file is never left out of the clash check. An unknown issue stays unknown.
+ */
+export function bodyModules(body) {
+  const modules = modulesOf(body);
+  if (!modules) return { modules, outside: [] };
+  const outside = sliceFences(body).flatMap(({ slice, title, paths }) =>
+    paths.filter((path) => !modules.some((m) => covers(m, path))).map((path) => ({ slice, title, path })));
+  return { modules: [...new Set([...modules, ...outside.map(({ path }) => path)])], outside };
+}
+
 /**
  * Every clash between the candidate { n, modules } and the in-flight issues [{ n, modules, branch, files, capped }].
  * `isGenerated` is the set of paths main marks generated. Empty when the candidate can start.
  */
 export function clashes(candidate, inFlight, isGenerated = new Set()) {
-  const found = [];
+  const found = (candidate.outside ?? []).map(({ slice, title, path }) =>
+    `#${candidate.n} slice ${slice}${title ? ` (${title})` : ""} writes ${path}, outside its Modules line; add it there before it starts.`);
   if (!candidate.modules && inFlight.length) {
     found.push(`#${candidate.n} has no Modules line (unknown), so it starts only when nothing else is in flight; in flight: ${inFlight.map((i) => `#${i.n}`).join(", ")}.`);
     return found;
@@ -130,7 +165,7 @@ function labelModules(repo, n, labels, trust) {
   return names.every(proven) && paths.every(Boolean) ? paths : null;
 }
 
-/** An issue's record and modules: its proven mod: labels, else its verified body's Modules line, as before #1234. */
+/** An issue's record and modules: its proven mod: labels, else its verified body's Modules line and slice fences. */
 function readIssue(repo, n, trust) {
   const record = JSON.parse(gh(`repos/${repo}/issues/${n}`));
   const fromLabels = labelModules(repo, n, record.labels, trust);
@@ -139,7 +174,7 @@ function readIssue(repo, n, trust) {
     const hint = recordHint(n);
     throw new Error(`issue #${n} has an unverified author or editor${hint ? `. ${hint}` : ""}`);
   }
-  return { record, modules: modulesOf(record.body) };
+  return { record, ...bodyModules(record.body) };
 }
 
 /** Each in-flight issue as clashes() reads it, from the API. */
@@ -249,7 +284,8 @@ export function main(argv) {
   try {
     const repository = JSON.parse(gh(`repos/${repo}`));
     const trust = trustFromRepo(repository);
-    candidate = { n, modules: readIssue(repo, n, trust).modules };
+    const { modules, outside } = readIssue(repo, n, trust);
+    candidate = { n, modules, outside };
     const dispatchLane = candidate.modules && DISPATCH_LANES.has(lane) ? lane : undefined;
     inFlight = readInFlight(repo, checkedNumbers, repository.default_branch, trust, dispatchLane);
     const paths = [...(candidate.modules ?? []), ...inFlight.flatMap((i) => [...(i.modules ?? []), ...i.files])];
