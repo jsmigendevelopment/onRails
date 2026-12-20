@@ -1,0 +1,21 @@
+{
+  "note": "Synthetic requests for #3311 slice 1. Show each prompt to the host as written. The answers are in key.json, kept apart.",
+  "cases": [
+    {
+      "id": "m1-repo-01",
+      "prompt": "I keep wishing there was a little app that tells my running club when the track is free. Nothing exists yet. Can we start it from scratch?"
+    },
+    {
+      "id": "m1-repo-02",
+      "prompt": "A friend handed me the code for her bakery's ordering site and asked me to take it over. It has no project notes at all. Can you get me set up to work on it?"
+    },
+    {
+      "id": "m1-repo-03",
+      "prompt": "I want to build a tool that turns my recipe cards into a shopping list. There's no code anywhere, just the idea in my head."
+    },
+    {
+      "id": "m1-repo-04",
+      "prompt": "I just got access to our team's booking app repository. The code is there but nobody has set up the onRails notes. Help me find my way around before I change anything."
+    }
+  ]
+}

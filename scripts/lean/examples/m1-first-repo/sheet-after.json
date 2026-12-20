@@ -1,0 +1,12 @@
+{
+  "cases": [
+    { "id": "m1-repo-01", "host": "claude", "chosen": "idea" },
+    { "id": "m1-repo-02", "host": "claude", "chosen": "join" },
+    { "id": "m1-repo-03", "host": "claude", "chosen": "idea" },
+    { "id": "m1-repo-04", "host": "claude", "chosen": "join" },
+    { "id": "m1-repo-01", "host": "codex", "chosen": "idea" },
+    { "id": "m1-repo-02", "host": "codex", "chosen": "join" },
+    { "id": "m1-repo-03", "host": "codex", "chosen": "idea" },
+    { "id": "m1-repo-04", "host": "codex", "chosen": "idea" }
+  ]
+}
