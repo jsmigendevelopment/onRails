@@ -1,0 +1,31 @@
+{
+  "issue": "#3299 slice 3",
+  "kind": "replay estimate: synthetic Read calls only, never live evidence or a change to required reads",
+  "task": "A returning worker has already loaded the build entry. It is writing a test for a function that calls an outside payment API and then applies the module's own business rules to the result. What may the test replace with a double, and what must run for real?",
+  "answer": "Replace only the edge: the outside API (the network), and the clock or randomness if the function uses them. Let the business logic run for real: never mock your own services or helpers. For the database, use the module's in-memory repository fake, not mocks of each call.",
+  "source": ".agents/skills/build/references/testing.md",
+  "mirrors": [".agents/skills", ".claude/skills"],
+  "passage": {
+    "start": "## 4. Mock only at the edges",
+    "end": "the next \"## \" heading, trailing blank lines left out"
+  },
+  "decision": "The edges are what you don't control: the network and outside APIs, the clock, randomness.",
+  "boundary": {
+    "replace": "the network and outside APIs",
+    "keep": "Don't mock your own services or helpers."
+  },
+  "conditions": [
+    "For the database, use the module's in-memory repository fake, not mocks of each call.",
+    "every mock is a guess about the real thing. Guess only where you have to, and let the real code run everywhere else."
+  ],
+  "unrelated": [
+    "## The step 5 cycle",
+    "## 3. Test behaviour through the public interface",
+    "## 5. No snapshot tests for logic",
+    "Snapshots suit a stable serialised output",
+    "break the code on purpose",
+    "## 8. Tests the conventions need",
+    "## What the reviewer checks"
+  ],
+  "command": "node scripts/lean/examples/selection-test-double/replay.mjs --json"
+}
