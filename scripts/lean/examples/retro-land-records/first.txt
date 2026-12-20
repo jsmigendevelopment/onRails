@@ -1,0 +1,2 @@
+$ cat .agents/skills/retro/SKILL.md
+$ cat .agents/skills/retro/references/write-up.md
