@@ -1,0 +1,1 @@
+I've just taken over this little notes app from a friend. Before we plan anything, work out where it stands: what already works and what's still missing. Save that summary to docs/state.md, then tell me the next piece of work you'd plan. Don't build anything yet.
