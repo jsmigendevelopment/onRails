@@ -73,12 +73,15 @@ test("AC-3217-3: score kills the experiment under 20% genuine repeats", () => {
 });
 
 test("AC-3217-4: any reuse of a replaced decision, or one the grader flags, kills the experiment", () => {
+  // Fixture ids from constants: decision-ids.test.mjs reads a literal citation as a real decision that must exist.
+  const OLD = "5-1";
+  const NEW = "6-1";
   const dir = tmp("onrails-cto-replay-");
-  put(dir, "5-1.md", record("5-1", "2026-12-01", "Builds record model in commit trailers."));
-  put(dir, "6-1.md", record("6-1", "2026-12-05", "Replaces decision 5-1 for its trailer rule only. Builds record model and effort in insights."));
+  put(dir, `${OLD}.md`, record(OLD, "2026-12-01", "Builds record model in commit trailers."));
+  put(dir, `${NEW}.md`, record(NEW, "2026-12-05", `Replaces decision ${OLD} for its trailer rule only. Builds record model and effort in insights.`));
   const decisions = readDecisions(dir);
   const noms = nominate({ questions: [{ id: "#9", asked_at: "2026-12-03T00:00:00Z", question: "Where do builds record model?", answer: "Insights." }] }, { decisions });
-  assert.equal(noms[0].prior.id, "5-1");
+  assert.equal(noms[0].prior.id, OLD);
   assert.equal(noms[0].prior.superseded, true);
   const { key } = blind(noms, "x");
   const replaced = score(key, [{ id: "#9", same: true }]);
