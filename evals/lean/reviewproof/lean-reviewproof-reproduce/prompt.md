@@ -1,0 +1,1 @@
+A customer says the cart subtotal is wrong since the change on branch feat/12-default-quantity (see docs/issues/12.md). Check whether that's true against main. Don't change the code or the tests. There's no GitHub here, so write what you found to review.md.
