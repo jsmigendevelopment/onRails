@@ -4,8 +4,9 @@
 // optionally a session transcript, and prints merges, reviews, send-backs with their reasons, fix rounds, failed checks,
 // needs-human items and the last retro's actions. Every fact names its source. It writes no file but --owners-out, and
 // it calls no API and no model.
-//   gh pr list --state all --limit 200 --json id,number,title,author,createdAt,closedAt,mergedAt,additions,deletions,headRefName | node .agents/skills/ask/scripts/edit-data.mjs > <tmp>/prs.json
-//   gh issue list --state all --limit 200 --json id,number,title,author,createdAt,closedAt,state,labels | node .agents/skills/ask/scripts/edit-data.mjs > <tmp>/issues.json
+//   node retro-collect.mjs --kind prs --since <start> > <tmp>/prs.raw.json && node .agents/skills/ask/scripts/edit-data.mjs < <tmp>/prs.raw.json > <tmp>/prs.json
+//   node retro-collect.mjs --kind issues --since <start> > <tmp>/issues.raw.json && node .agents/skills/ask/scripts/edit-data.mjs < <tmp>/issues.raw.json > <tmp>/issues.json
+// (retro-collect.mjs reads every page and exits 1 on an incomplete source, so these lists are never cut at a row count.)
 //   node retro-gather.mjs --scope <name> [--since 4h|2d|1w|today|week|<ISO time>] [--until <ISO time>] [--prs <file>]
 //        [--issues <file>] [--transcript <file.jsonl> [--owners-out <file>]] [--dir <repo>] [--now <ISO time>] [--fetch-failed] [--json]
 // Nothing to report (no merge, pull request, commit, record, needs-human item or owner message in the window): it prints
@@ -152,7 +153,7 @@ export function render(d) {
   const out = [`retro numbers · ${head}`];
   if (d.behind > 0) out.push(`behind by ${d.behind}`);
   out.push(`commits: ${d.commits.length} [git log]`);
-  if (!d.read.prs) out.push("pull requests: not read (pass --prs <file> saved from gh pr list)");
+  if (!d.read.prs) out.push("pull requests: not read (pass --prs <file> saved by retro-collect.mjs --kind prs)");
   else {
     out.push(`merged pull requests: ${p.merged.length}${p.medianHours === null ? "" : `, median ${p.medianHours} h from open to merge`} [prs file]`);
     out.push(...few(p.merged, (m) => `  #${m.number} ${m.title} · merged ${hm(m.mergedAt)}${m.hours === null ? "" : ` · ${m.hours} h`}${m.lines === null ? "" : ` · ${m.lines} lines`}`));
@@ -169,7 +170,7 @@ export function render(d) {
   out.push(`failed checks: ${i.failedChecks.length}`);
   out.push(...few(i.failedChecks, (c) => `  ${pr(c.pr)} failed at "${c.step}"${c.flakyRerun ? " (rerun was flaky)" : ""} [${c.file}]`));
   const h = d.needsHuman;
-  out.push(d.read.issues ? `needs-human: ${h.opened.length} opened, ${h.closed.length} closed, ${h.stillOpen} open now [issues file]` : "needs-human: not read (pass --issues <file> saved from gh issue list)");
+  out.push(d.read.issues ? `needs-human: ${h.opened.length} opened, ${h.closed.length} closed, ${h.stillOpen} open now [issues file]` : "needs-human: not read (pass --issues <file> saved by retro-collect.mjs --kind issues)");
   out.push(...few([...h.opened.map((x) => ({ ...x, what: "opened" })), ...h.closed.map((x) => ({ ...x, what: "closed" }))], (x) => `  #${x.number} ${x.what}: ${x.title}`));
   if (i.notes.length) out.push(`notes: ${i.notes.length}`, ...few(i.notes, (n) => `  ${n.kind} (${n.belongs}): ${n.text} [${n.file}]`));
   if (d.transcript) out.push(`transcript: ${d.transcript.turns} turns, ${d.transcript.owner} owner messages, ${d.transcript.toolCalls} tool calls [transcript file]`);
