@@ -1,0 +1,10 @@
+Synthetic loop log, #3105 slice 4, route 1: the change affects a screen (the list page shows a new empty state). Built in the loop, in a cloud session. Not a measured session.
+Entry: the build skill.
+$ cat .agents/skills/build/SKILL.md
+Steps 0 to 6: preflight passes, the issue is clear and its checks are manual, so step 5 opens no testing reference.
+App rules (step 7): a screen is application code in scope, so read references/app-rules.md before editing.
+$ cat .agents/skills/build/references/app-rules.md
+Steps 8 to 10: edit, docs, checks pass.
+Step 11, "Show it": the change is visible on a page, so read references/show-it.md. In the loop and in a cloud session it reads "Screenshot route" too, in the same file.
+$ cat .agents/skills/build/references/show-it.md
+Route ends at the evidence for the visible fix: the screenshots and the branch command. Opening the pull request (step 12) is not counted here.
