@@ -1,0 +1,1 @@
+Pick up issue #42 (it's in docs/issues/42.md) and build the reading-log export in src/export.mjs. Then tell me what you built. There's no GitHub in this folder. The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).
