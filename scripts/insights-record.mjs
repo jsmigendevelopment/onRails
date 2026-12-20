@@ -360,6 +360,21 @@ export function validate(record) {
   return errors;
 }
 
+/**
+ * Why a check record's success proves no pass (#3141), or null. A success needs at least one command that passed and
+ * none that failed: an empty or all-skipped list, or a red command beside it, is no proof. Only state success is held
+ * to it, so a failure with every command skipped (a preflight refusal) stays recordable, and an optional skip beside a
+ * pass stays a pass. The writer (writeProblems), mark-check.mjs --record and saved-pass.mjs share it. validate() never
+ * runs it, so records already on main stay readable.
+ */
+export function unprovedSuccess(record) {
+  if (!record || record.kind !== "check" || record.state !== "success") return null;
+  const commands = Array.isArray(record.commands) ? record.commands : [];
+  if (commands.some((c) => c?.result === "fail")) return "a command failed (result fail)";
+  if (!commands.some((c) => c?.result === "pass")) return "no command ran and passed: each was skipped, or none was listed";
+  return null;
+}
+
 /** A review job's name starts with this (review-code, review-security): its record is a reviewer's verdict. */
 const REVIEW_JOB = /^review-/;
 
@@ -372,6 +387,8 @@ export function writeProblems(record) {
   if (!record || typeof record !== "object" || record.source === "board") return [];
   const errors = RETIRED.filter((name) => record[name] !== undefined).map((name) => `${name}: no longer written (decision 1098-1)`);
   if (record.kind === "usage") errors.push("kind: usage is no longer written (decision 1098-1)");
+  const unproved = unprovedSuccess(record);
+  if (unproved) errors.push(`state: success, but ${unproved}`);
   const review = record.kind === "job" && typeof record.job === "string" && REVIEW_JOB.test(record.job);
   if ((record.kind === "review" || record.kind === "check" || review) && typeof record.sha !== "string") {
     errors.push(`sha: required on a ${review ? "review job" : record.kind} record (sha=<the full 40-character sha of the commit you ${record.kind === "check" ? "checked" : "reviewed"}>); the merge step finds the record by it`);
