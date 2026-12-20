@@ -1,0 +1,7 @@
+Session reach from 2 transcripts, one session each.
+
+| Skill | Sessions | Of | Invocations | File loads |
+|---|---|---|---|---|
+| build | 1 | 2 | 0 | 3 |
+| qa | 1 | 2 | 1 | 0 |
+| (other) | 0 | 2 | 0 | 0 |

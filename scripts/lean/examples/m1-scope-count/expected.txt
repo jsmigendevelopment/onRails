@@ -1,0 +1,2 @@
+changes: 2 changes, 1 in scope, 1 out of scope (2 files), 0 unknown; 50% in scope
+  #9102: src/checkout/pay.ts, src/api/order.ts

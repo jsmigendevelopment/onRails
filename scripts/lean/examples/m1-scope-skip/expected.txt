@@ -1,0 +1,5 @@
+skipped tests: 4 tests in both runs
+  newly skipped: 1
+  already skipped: 1
+  deleted (not skips): 0
+  added: 0

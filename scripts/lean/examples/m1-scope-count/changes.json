@@ -1,0 +1,6 @@
+{
+  "changes": [
+    { "pr": 9101, "modules": "src/cart", "files": ["src/cart/item.ts", "src/cart/item.test.ts"] },
+    { "pr": 9102, "modules": "src/cart", "files": ["src/cart/total.ts", "src/checkout/pay.ts", "src/api/order.ts"] }
+  ]
+}
