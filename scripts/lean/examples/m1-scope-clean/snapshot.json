@@ -1,0 +1,27 @@
+{
+  "tasks": [
+    { "session": "demo-finished-job", "endedAt": "2026-12-15T10:00:00Z" },
+    { "session": "demo-ongoing-job", "endedAt": null }
+  ],
+  "snapshots": [
+    {
+      "at": "2026-12-15T12:00:00Z",
+      "procs": [
+        {
+          "id": "p0a01", "kind": "process", "pid": 4190001, "start": "demo-start-a", "command": "pnpm dev",
+          "why": "preview for the finished job", "until": "the job ends", "deadline": null, "state": "running",
+          "pausedUntil": null, "session": "demo-finished-job", "startedAt": "2026-12-15T09:00:00Z"
+        },
+        {
+          "id": "p0b02", "kind": "process", "pid": 4190002, "start": "demo-start-b", "command": "pnpm dev",
+          "why": "preview for the ongoing job", "until": "the job ends", "deadline": null, "state": "running",
+          "pausedUntil": null, "session": "demo-ongoing-job", "startedAt": "2026-12-15T11:00:00Z"
+        }
+      ],
+      "live": [
+        { "pid": 4190001, "start": "demo-start-a" },
+        { "pid": 4190002, "start": "demo-start-b" }
+      ]
+    }
+  ]
+}
