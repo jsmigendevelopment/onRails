@@ -1,0 +1,7 @@
+Synthetic loop log, #3199 slice 2, route 2: the decision has a documented research gap, so a new dossier is made. Repo mode, below Full. Not a measured session.
+Entry: the research skill (a step 2 research worker whose brief names one question and says step 1 ran and found no current dossier).
+$ cat .agents/skills/research/SKILL.md
+Step 0: the destination command returns repo. Step 1: "Start at step 2 only if your brief names exactly one question and says step 1 ran and found no current dossier", so step 1 is not repeated.
+Step 2: "Briefed as that thread? Step 2 is you." The receipt check exits 0 and the brief is committed with the KNOWN list. "Load references/dossier.md before step 3".
+$ cat .agents/skills/research/references/dossier.md
+Route ends where step 3 starts writing the draft. The reads that writing needs (the idea template, the store and provenance instructions) are new dossier work traced elsewhere, not counted here.
