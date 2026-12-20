@@ -1,0 +1,10 @@
+{
+  "requests": [
+    { "project": "demo/app", "pr": 101, "sha": "1111111111111111111111111111111111111111", "requestedAt": "2026-01-05T10:00:00Z", "builder": "demo-builder", "reviewer": "demo-reviewer" },
+    { "project": "demo/app", "pr": 102, "sha": "2222222222222222222222222222222222222222", "requestedAt": "2026-01-05T11:00:00Z", "builder": "demo-builder", "reviewer": "demo-reviewer" }
+  ],
+  "verdicts": [
+    { "project": "demo/app", "pr": 101, "author": "demo-reviewer", "createdAt": "2026-01-05T12:00:00Z", "updatedAt": "2026-01-05T12:00:00Z", "body": "Code review: approve @ 1111111111111111111111111111111111111111\nSynthetic verdict for the example." },
+    { "project": "demo/app", "pr": 102, "author": "demo-reviewer", "createdAt": "2026-01-05T13:00:00Z", "updatedAt": "2026-01-05T13:00:00Z", "body": "Looks fine to me, nice work.\nSynthetic review comment with no verdict line." }
+  ]
+}
