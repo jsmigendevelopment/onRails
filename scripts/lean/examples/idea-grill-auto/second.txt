@@ -1,0 +1,14 @@
+Synthetic loop log, #3200 slice 2, route 2: the owner wants an interactive discussion (full grill) at the Recommended automation level. A new project with no profile and no saved answers. Not a measured session.
+Entry: the idea skill.
+$ cat .agents/skills/idea/SKILL.md
+Preflight passes, so the preflight reference is not opened.
+$ node .agents/skills/ask/scripts/preflight.mjs --model opus --effort medium
+Step 0 names the automation skill for the level question ("see automation"); the entry says to open each named skill before its step.
+$ cat .agents/skills/automation/SKILL.md
+Step 0: the owner picks Recommended, then answers "full grill" to "Full grill or auto grill?", and yes to the strongest-model question. The voice script already has an input recorded, so the voice reference is not opened.
+Step 1: the owner gives the pitch.
+Step 2, product grill: open the grill reference.
+$ cat .agents/skills/idea/references/grill.md
+Full grill is the default in "Full or auto": ask round by round, topic by topic. The auto grill reference is never opened, and with it the routing model table for an auto grill run.
+The competitor scan and the wireframes run in background sub-agents (live thread rule), so their reads are not in this log.
+Route ends when the product topics are ticked on the coverage map. Naming (step 5) is not counted here.
