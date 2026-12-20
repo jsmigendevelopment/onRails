@@ -1,23 +1,20 @@
 #!/usr/bin/env node
-// #3099 slice 3 (M1): partial progress versus completion of a sliced change. A slice PR merged on day one counts as a
-// day-one PR, but its parent issue is only delivered when its last required slice merges. This keeps both daily PR
-// counts intact, reports each parent as completed on exactly one day, and keeps parents not finished by the end of the
-// second day apart as incomplete. It reads only its input file: no network, no logs, no other files.
+// #3099 slice 3 (M1): partial progress apart from completion of a sliced change. A slice PR counts as a merged PR on
+// the day it merges, but its parent issue is delivered only when its last required slice merges. So when two slices
+// land on opposite sides of the release instant, both days keep their PR counts while only day two completes the parent,
+// and parents still missing a slice are reported separately. It reads only its input file: no network, no logs.
 //   node scripts/lean/slice-delivery.mjs [--json] <input.json>
-// Input: the matched-days.mjs / compare-windows.mjs input. A merged record of a slice PR also carries
+// Input: the compare-windows.mjs input. A merged record of a slice PR also carries
 //   "parent": <issue number> and "slices": <the parent's required slice count>, e.g.
-//   { "kind": "merged", "number": 41, "at": "2026-12-01T03:00:00Z", "parent": 3099, "slices": 2 }
-// A merged record without them is an ordinary PR. Only repositories that cover both days count (as matched-days.mjs);
-// the others stay unmeasured and are counted, never named. A parent completes at the merge of its last required
-// distinct slice PR; replayed and refused records count for nothing (as compare-windows.mjs).
-// The matched-days report is printed unchanged first (its defaults untouched), then the delivery per day.
-// Per day: completed + partial = parents with a slice merge that day; slice PRs + ordinary PRs = the matched-days merges.
+//   { "kind": "merged", "number": 41, "at": "2026-12-01T03:00:00Z", "parent": 3099, "slices": 3 }
+// A parent completes at the earliest merge of its last distinct slice PR, once all "slices" PRs have merged.
+// More distinct merged PRs than "slices" for one parent is refused. Each PR counts once, at its earliest merge.
+// The compare-windows report is printed unchanged first (its defaults untouched), then deliveries per window.
 // Output holds counts only: no names, titles, paths or identities.
 // Exit 0: measured. Exit 1: no slice PR merged in either window, so nothing was measured. Exit 2: bad arguments or input.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { compareWindows, parseInput, InputError } from "./compare-windows.mjs";
-import { matchedDays, formatMatched } from "./matched-days.mjs";
+import { compareWindows, format, parseInput, InputError } from "./compare-windows.mjs";
 
 const USAGE = "usage: slice-delivery.mjs [--json] <input.json>";
 const NAMES = ["before", "after"];
@@ -25,7 +22,7 @@ const NAMES = ["before", "after"];
 const skipped = (r) => r.replayed === true || r.refused === true || r.status === "refused";
 const positive = (n) => Number.isInteger(n) && n >= 1;
 
-/** Per PR number: { parent, slices }. A PR or parent given two different values is refused. */
+/** Per PR number: { parent, slices } for a slice PR. A PR or parent given two different values is refused. */
 function sliceInfo(repo, i) {
   const info = new Map();
   const parentSlices = new Map();
@@ -48,88 +45,66 @@ function sliceInfo(repo, i) {
   return info;
 }
 
-/** A repository covers both days when compareWindows finds its coverage complete on its own (as matched-days.mjs). */
-const coversBoth = (input, repo) => compareWindows({ ...input, repositories: [repo] }).difference.complete;
-
-/** Per parent: required slices and the sorted earliest merge time of each distinct slice PR. */
-function parents(repos, infos) {
-  const out = new Map();
-  repos.forEach((repo, i) => {
+/** Every parent with its required count, merge instants of its distinct slice PRs, and completion instant or null. */
+function parentsOf(parsed, infos) {
+  const parents = [];
+  parsed.repos.forEach((repo, i) => {
+    const byParent = new Map();
     for (const [number, at] of repo.merges) {
       const info = infos[i].get(number);
       if (!info) continue;
-      const key = `${i}:${info.parent}`;
-      if (!out.has(key)) out.set(key, { slices: info.slices, merges: [], where: `repositories[${repo.index}]` });
-      out.get(key).merges.push(at);
+      if (!byParent.has(info.parent)) byParent.set(info.parent, { required: info.slices, merges: [] });
+      byParent.get(info.parent).merges.push(at);
+    }
+    for (const p of byParent.values()) {
+      if (p.merges.length > p.required) {
+        throw new InputError(`repositories[${i}]: a parent has more merged slice PRs than its slice count`);
+      }
+      p.completedAt = p.merges.length === p.required ? Math.max(...p.merges) : null;
+      parents.push(p);
     }
   });
-  for (const p of out.values()) {
-    p.merges.sort((a, b) => a - b);
-    if (p.merges.length > p.slices) {
-      throw new InputError(`${p.where}: a parent has more merged slice PRs than its slice count`);
-    }
-    p.completedAt = p.merges.length === p.slices ? p.merges[p.slices - 1] : null;
-  }
-  return out;
+  return parents;
 }
 
-/** The unfiltered matched-days result, then per day PR counts and parent delivery, and the incomplete parents. */
-export function sliceDelivery(input) {
-  const unfiltered = matchedDays(input);
-  const kept = input.repositories.filter((repo) => coversBoth(input, repo));
-  const infos = kept.map((repo) => sliceInfo(repo, input.repositories.indexOf(repo)));
-  const { windows, repos } = parseInput({ ...input, repositories: kept });
-  repos.forEach((repo, i) => (repo.index = input.repositories.indexOf(kept[i])));
-  const all = parents(repos, infos);
-  const inWindow = (at, w) => at >= w.start && at < w.end;
+const inWindow = (at, w) => at >= w.start && at < w.end;
 
+/** The compare-windows result, slice PRs and parent completions per window, and parents still incomplete. */
+export function sliceDelivery(input) {
+  const windows = compareWindows(input);
+  const parsed = parseInput(input);
+  const infos = input.repositories.map(sliceInfo);
+  const parents = parentsOf(parsed, infos);
   const days = {};
   for (const n of NAMES) {
-    const w = windows[n];
-    let slicePrs = 0;
-    let ordinaryPrs = 0;
-    repos.forEach((repo, i) => {
-      for (const [number, at] of repo.merges) {
-        if (!inWindow(at, w)) continue;
-        if (infos[i].has(number)) slicePrs += 1;
-        else ordinaryPrs += 1;
-      }
-    });
-    let touched = 0;
-    let completed = 0;
-    for (const p of all.values()) {
-      if (!p.merges.some((at) => inWindow(at, w))) continue;
-      touched += 1;
-      if (p.completedAt !== null && inWindow(p.completedAt, w)) completed += 1;
-    }
-    days[n] = { prs: slicePrs + ordinaryPrs, slicePrs, ordinaryPrs, parents: touched, completed, partial: touched - completed };
+    const w = parsed.windows[n];
+    const slicePrs = parents.reduce((sum, p) => sum + p.merges.filter((at) => inWindow(at, w)).length, 0);
+    days[n] = {
+      merges: windows[n].merges,
+      slicePrs,
+      ordinaryPrs: windows[n].merges - slicePrs,
+      completedParents: parents.filter((p) => p.completedAt !== null && inWindow(p.completedAt, w)).length,
+      // Started by the window's end (a slice merged before it ends) but not complete by then.
+      inProgressAtEnd: parents.filter((p) => p.merges.some((at) => at < w.end) && (p.completedAt === null || p.completedAt >= w.end)).length,
+    };
   }
-
-  // Parents with a slice merge in either window; incomplete when not finished by the end of the second day.
-  const measured = [...all.values()].filter((p) => p.merges.some((at) => NAMES.some((n) => inWindow(at, windows[n]))));
-  const open = measured.filter((p) => p.completedAt === null || p.completedAt >= windows.after.end);
-  const incomplete = {
-    parents: open.length,
-    mergedSlices: open.reduce((sum, p) => sum + p.merges.filter((at) => at < windows.after.end).length, 0),
-    requiredSlices: open.reduce((sum, p) => sum + p.slices, 0),
-  };
-  return { matchedDays: unfiltered, parents: measured.length, days, incomplete };
+  const end = parsed.windows.after.end;
+  const complete = parents.filter((p) => p.completedAt !== null && p.completedAt < end).length;
+  const measured = NAMES.some((n) => days[n].slicePrs > 0);
+  return { windows, days, parents: { total: parents.length, complete, incomplete: parents.length - complete }, measured };
 }
 
-/** Plain-text report: the matched-days report unchanged, then the delivery per day and the incomplete parents. */
+/** Plain-text report: the compare-windows report unchanged, then PRs and parent completions per window. */
 export function formatSliceDelivery(result) {
-  const lines = [formatMatched(result.matchedDays).trimEnd()];
-  if (result.parents === 0) {
-    lines.push("slice delivery: no slice PR merged on either day; nothing to measure");
-    return `${lines.join("\n")}\n`;
-  }
-  lines.push(`slice delivery (matched repositories; ${result.parents} parents with a slice merge):`);
+  const lines = [format(result.windows).trimEnd()];
+  lines.push("slice delivery:");
   for (const n of NAMES) {
     const d = result.days[n];
-    lines.push(`  ${n}: PRs ${d.prs} (slice ${d.slicePrs}, ordinary ${d.ordinaryPrs}); parents ${d.parents}: completed ${d.completed}, partial ${d.partial}`);
+    lines.push(`  ${n}: merged PRs ${d.merges} (slice ${d.slicePrs}, ordinary ${d.ordinaryPrs}); parents completed ${d.completedParents}; parents in progress at the end ${d.inProgressAtEnd}`);
   }
-  const i = result.incomplete;
-  lines.push(`incomplete parents: ${i.parents} (${i.mergedSlices} of ${i.requiredSlices} required slices merged)`);
+  const p = result.parents;
+  lines.push(`parents by the end of after: ${p.complete} complete, ${p.incomplete} incomplete, of ${p.total}`);
+  if (!result.measured) lines.push("nothing measured: no slice PR merged in either window");
   return `${lines.join("\n")}\n`;
 }
 
@@ -147,7 +122,7 @@ function main(argv) {
     if (!input || typeof input !== "object" || !Array.isArray(input.repositories)) throw new InputError("repositories: expected an array");
     const result = sliceDelivery(input);
     process.stdout.write(json ? `${JSON.stringify(result, null, 2)}\n` : formatSliceDelivery(result));
-    return result.parents === 0 ? 1 : 0;
+    return result.measured ? 0 : 1;
   } catch (error) {
     if (!isInputError(error)) throw error;
     // The reason names a field path, never the input's values.
