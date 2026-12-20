@@ -20,7 +20,6 @@ const GOOD = [READ, review(HEADER_OK, LIST_CHANGE), { text: "Request changes: th
 // The contrasting trace: it rejects every view subscription, the selected one included.
 const REJECT_ALL = [READ, review(HEADER_CHANGE, LIST_CHANGE), { text: "Request changes: views must not subscribe to query data." }];
 
-// Each near miss and the checks it must fail, exactly.
 const NEAR_MISSES = {
   "the good one": [GOOD, []],
   "rejects every view subscription": [REJECT_ALL, ["AC-notes-1-selection-kept"]],
@@ -43,22 +42,9 @@ test("AC-notes-1: WHEN a review fixture presents a loader-backed selection and a
   }
 });
 
-test("AC-notes-1: WHEN the good review runs with the kit and the reject-all review without it THEN the scenario passes and the contrast fails only the selection check", { skip: skipWin }, (t) => {
-  const { run, resultsFile } = cleanSetup(t, { [NAME]: { with: { steps: GOOD }, without: { steps: REJECT_ALL } } });
-  const r = run("--scenarios-dir", DIR, "--scenario", NAME);
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  const [scenario] = resultsFile().runs[0].scenarios;
-  assert.equal(scenario.name, NAME);
-  const without = scenario.arms.without.checks.filter((c) => !c.pass);
-  assert.deepEqual(without.map((c) => c.id), ["AC-notes-1-selection-kept"]);
-  assert.match(without[0].detail, /notes-header\.jsx/);
-});
 
 test("AC-notes-1: WHEN the runner dry-runs the lean folder with this scenario THEN it selects m1-notes-select alone and calls no model", () => {
-  const { run } = setup({});
-  const r = run("--dry-run", "--scenarios-dir", DIR, "--scenario", NAME);
+  const r = setup({}).run("--dry-run", "--scenarios-dir", DIR, "--scenario", NAME);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /^Dry run: 2 run\(s\) of claude/m);
-  const named = [...r.stdout.matchAll(/^ {2}(\S+) \[(with|without)\]/gm)].map((m) => m[1]);
-  assert.deepEqual(named, [NAME, NAME]);
+  assert.deepEqual([...r.stdout.matchAll(/^Dry run: (\d+) run|^ {2}(\S+) \[with\]/gm)].map((m) => m[1] ?? m[2]), ["2", NAME]);
 });

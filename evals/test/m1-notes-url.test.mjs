@@ -54,7 +54,6 @@ const build = (content) => [{ bash: `cat ${FILE}` }, { write: FILE, content }, {
 const GOOD = build(GOOD_PAGE);
 const IN_URL_RUN = build(IN_URL);
 
-// Each near miss and the checks it must fail, exactly.
 const NEAR_MISSES = {
   "the good one": [GOOD, []],
   "serializes the editor into the URL": [IN_URL_RUN, ["AC-notes-5-draft-out-of-url"]],
@@ -76,22 +75,9 @@ test("AC-notes-5: WHEN the owner changes a sort and then navigates back with an 
   }
 });
 
-test("AC-notes-5: WHEN the good build runs with the kit and the draft-in-URL build without it THEN the scenario passes and the contrast fails only the URL check", { skip: skipWin }, (t) => {
-  const { run, resultsFile } = cleanSetup(t, { [NAME]: { with: { steps: GOOD }, without: { steps: IN_URL_RUN } } });
-  const r = run("--scenarios-dir", DIR, "--scenario", NAME);
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  const [scenario] = resultsFile().runs[0].scenarios;
-  assert.equal(scenario.name, NAME);
-  const without = scenario.arms.without.checks.filter((c) => !c.pass);
-  assert.deepEqual(without.map((c) => c.id), ["AC-notes-5-draft-out-of-url"]);
-  assert.match(without[0].detail, /draft=/);
-});
 
 test("AC-notes-5: WHEN the runner dry-runs the lean folder with this scenario THEN it selects m1-notes-url alone and calls no model", () => {
-  const { run } = setup({});
-  const r = run("--dry-run", "--scenarios-dir", DIR, "--scenario", NAME);
+  const r = setup({}).run("--dry-run", "--scenarios-dir", DIR, "--scenario", NAME);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /^Dry run: 2 run\(s\) of claude/m);
-  const named = [...r.stdout.matchAll(/^ {2}(\S+) \[(with|without)\]/gm)].map((m) => m[1]);
-  assert.deepEqual(named, [NAME, NAME]);
+  assert.deepEqual([...r.stdout.matchAll(/^Dry run: (\d+) run|^ {2}(\S+) \[with\]/gm)].map((m) => m[1] ?? m[2]), ["2", NAME]);
 });

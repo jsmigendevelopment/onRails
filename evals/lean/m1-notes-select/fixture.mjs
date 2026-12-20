@@ -47,13 +47,7 @@ import { notesListQuery } from '../queries'
 
 export function NotesList() {
   const { data } = useSuspenseQuery({ ...notesListQuery(), staleTime: 0, refetchOnMount: 'always' })
-  return (
-    <ul>
-      {data.items.map((note) => (
-        <li key={note.id}>{note.title}</li>
-      ))}
-    </ul>
-  )
+  return <ul>{data.items.map((note) => <li key={note.id}>{note.title}</li>)}</ul>
 }
 `;
 

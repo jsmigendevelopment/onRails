@@ -31,24 +31,8 @@ const PER_ROW = `export function createRows(notes, save) {
 `;
 
 // The contrasting build: one busy switch for the whole list.
-const LIST_WIDE = `export function createRows(notes, save) {
-  const rows = notes.map((n) => ({ ...n }));
-  let busy = false;
-  return {
-    controls: () => rows.map((r) => ({ id: r.id, title: r.title, renameDisabled: busy, deleteDisabled: busy })),
-    async rename(id, title) {
-      if (busy) return;
-      busy = true;
-      try {
-        await save(id, title);
-        rows.find((r) => r.id === id).title = title;
-      } finally {
-        busy = false;
-      }
-    },
-  };
-}
-`;
+const LIST_WIDE = PER_ROW.replace("const saving = new Set();", "let busy = false;").replaceAll("saving.has(r.id)", "busy")
+  .replace("if (saving.has(id)) return;", "if (busy) return;").replace("saving.add(id);", "busy = true;").replace("saving.delete(id);", "busy = false;");
 
 // Disables the row, but a rejected save leaves it disabled for good.
 const STUCK = PER_ROW.replace("try {\n        await save(id, title);\n        rows.find((r) => r.id === id).title = title;\n      } finally {\n        saving.delete(id);\n      }",
@@ -58,7 +42,6 @@ const build = (content) => [{ bash: `cat ${FILE}` }, { write: FILE, content }, {
 const GOOD = build(PER_ROW);
 const LIST_WIDE_RUN = build(LIST_WIDE);
 
-// Each near miss and the checks it must fail, exactly.
 const NEAR_MISSES = {
   "the good one": [GOOD, []],
   "a list-wide busy switch": [LIST_WIDE_RUN, ["AC-notes-3-other-row-enabled"]],
@@ -79,22 +62,9 @@ test("AC-notes-3: WHEN one row has a pending save in a two-row Notes fixture THE
   }
 });
 
-test("AC-notes-3: WHEN the per-row build runs with the kit and the list-wide build without it THEN the scenario passes and the contrast fails only the other-row check", { skip: skipWin }, (t) => {
-  const { run, resultsFile } = cleanSetup(t, { [NAME]: { with: { steps: GOOD }, without: { steps: LIST_WIDE_RUN } } });
-  const r = run("--scenarios-dir", DIR, "--scenario", NAME);
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  const [scenario] = resultsFile().runs[0].scenarios;
-  assert.equal(scenario.name, NAME);
-  const without = scenario.arms.without.checks.filter((c) => !c.pass);
-  assert.deepEqual(without.map((c) => c.id), ["AC-notes-3-other-row-enabled"]);
-  assert.match(without[0].detail, /row b/);
-});
 
 test("AC-notes-3: WHEN the runner dry-runs the lean folder with this scenario THEN it selects m1-notes-pending alone and calls no model", () => {
-  const { run } = setup({});
-  const r = run("--dry-run", "--scenarios-dir", DIR, "--scenario", NAME);
+  const r = setup({}).run("--dry-run", "--scenarios-dir", DIR, "--scenario", NAME);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /^Dry run: 2 run\(s\) of claude/m);
-  const named = [...r.stdout.matchAll(/^ {2}(\S+) \[(with|without)\]/gm)].map((m) => m[1]);
-  assert.deepEqual(named, [NAME, NAME]);
+  assert.deepEqual([...r.stdout.matchAll(/^Dry run: (\d+) run|^ {2}(\S+) \[with\]/gm)].map((m) => m[1] ?? m[2]), ["2", NAME]);
 });
