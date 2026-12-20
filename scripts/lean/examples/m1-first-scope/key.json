@@ -1,0 +1,25 @@
+{
+  "note": "Answer key for prompts.json. score.mjs adds these to the sheets; a host never sees this file.",
+  "cases": [
+    {
+      "id": "m1-scp-01",
+      "expected": "new",
+      "why": "A wanted change that still needs exploring."
+    },
+    {
+      "id": "m1-scp-02",
+      "expected": "issues",
+      "why": "An agreed plan that only needs filing."
+    },
+    {
+      "id": "m1-scp-03",
+      "expected": "new",
+      "why": "A problem in the product with no agreed fix yet."
+    },
+    {
+      "id": "m1-scp-04",
+      "expected": "issues",
+      "why": "Agreed feedback, ready to become issues."
+    }
+  ]
+}
