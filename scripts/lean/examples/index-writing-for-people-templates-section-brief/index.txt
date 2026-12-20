@@ -1,0 +1,4 @@
+Synthetic loop log, #3270 slice 3, session 1: an editor opens only the docs index and stops there. Not a measured session.
+Entry: the docs index (.agents/docs/README.md), read to pick a guide. No guide is opened.
+$ cat .agents/docs/README.md
+Session ends at the index: no guide file, template or skill file is read.

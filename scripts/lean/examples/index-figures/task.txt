@@ -1,0 +1,3 @@
+$ cat .agents/docs/README.md
+$ cat .agents/docs/figures/README.md
+$ cat .agents/docs/figures/references/spec.md

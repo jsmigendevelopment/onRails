@@ -1,0 +1,3 @@
+$ cat .agents/docs/README.md
+$ cat .agents/docs/writing-for-people/README.md
+$ cat .agents/docs/writing-for-people/references/voice.md

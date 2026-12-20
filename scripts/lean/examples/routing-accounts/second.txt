@@ -1,0 +1,2 @@
+$ cat .agents/skills/routing/SKILL.md
+$ cat .agents/skills/routing/references/accounts.md

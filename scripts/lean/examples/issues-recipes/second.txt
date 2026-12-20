@@ -1,0 +1,10 @@
+Synthetic loop log, #3272 slice 2, route 2: a change that uses one of the kit's default libraries. Not a measured session.
+Entry: the issues skill (the CTO writes the issue for one step: a sign-up form on the projects screen).
+$ cat .agents/skills/issues/SKILL.md
+Steps 1 to 5: the plan check, the template and the readiness check are scripts and a template, not skill references.
+Step 6, "Write Complexity", and the references row "scoring an issue's complexity": read references/sizing.md for the score bands.
+$ cat .agents/skills/issues/references/sizing.md
+Steps 7 to 11: lane, labels, dependencies, modules and the Skills line come from the entry alone.
+Step 12, "when the work needs one of the kit's default libraries": a form needs one, so read references/recipes.md for its recipe name.
+$ cat .agents/skills/issues/references/recipes.md
+Route ends at step 12 with "Recipes: form" and dependencies on the Skills line. The builder loads the recipe later; that read is not counted here.

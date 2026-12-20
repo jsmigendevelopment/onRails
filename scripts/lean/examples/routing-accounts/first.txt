@@ -1,0 +1,1 @@
+$ cat .agents/skills/routing/SKILL.md

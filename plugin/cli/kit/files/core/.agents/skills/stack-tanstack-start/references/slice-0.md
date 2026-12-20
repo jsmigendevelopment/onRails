@@ -1,6 +1,6 @@
 # Slice 0: apply the pack
 
-The steps for installing the stack pack in a new project: copy the pack, rename, install and first run, the local checks, the example module, the commands record, then GitHub, `SITE_URL`, Cloudflare and its agent tools, each with the person's controls. Load it from the entry's Slice 0 section. A change in an existing app doesn't need it.
+Installing the stack pack in a new project, in order. A change in an existing app doesn't need this file. **Steps 1 to 5 are the local proof** and need no account or key: a first local run stops after step 5. **Steps 6 to 10 are the hosted setup** (GitHub, `SITE_URL`, Cloudflare, its agent tools) and start once step 5 is done.
 
 1. In the new project folder: `npx degit jsmigendevelopment/onRails/stacks/tanstack-start .`
 2. If degit fails, use a sparse clone:

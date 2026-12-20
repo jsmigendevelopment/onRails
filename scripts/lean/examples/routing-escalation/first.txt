@@ -1,0 +1,6 @@
+Synthetic loop log, #3274 slice 3, route 1: assigning a builder's first attempt on an issue. Not a measured session.
+Entry: the routing skill (the coordinator routes one build before dispatch; no attempt has run yet).
+$ cat .agents/skills/routing/SKILL.md
+"Escalation": "Start on the role's default." No check has failed and no review was rejected, so there is no verified failure and nothing to escalate.
+"Jobs", "Building an issue": the builder role at its default. Its model and effort come from roles.mjs (a script run, not a kit file read).
+Route ends at the route for attempt 1. references/escalation.md is not loaded: its row is "You decide whether to escalate a job after a verified failure."
