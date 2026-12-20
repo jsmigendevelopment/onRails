@@ -8,6 +8,7 @@ If the code needs to break a rule here, below Full, stop and ask first. On Full,
 - **Modules never import each other.** Routes and the app layer wire them together.
 - **Shared code (`components/`, `hooks/`, `lib/`, `db/`) never imports a module.** Modules may import shared code.
 - **No barrel files** (an `index.ts` re-exporting a folder). Import the file itself: `@/modules/notes/ui/views/notes-view`. Only a published library (its own `package.json`) gets one.
+- **Imports:** use the `@/` alias, not deep `../../..`. Order: packages, then `@/`, then relative. Lint sorts them.
 - **The boundary lint enforces this.** `eslint-plugin-boundaries` (or `dependency-cruiser`) runs with `lint` and fails on either forbidden import.
 
 The owner's app conventions (state, errors, loading, the API, money, time, the database, logs, events, env, access, issue links) are in `guide/app-conventions.md` in the kit.
@@ -224,7 +225,6 @@ request → <feature>.functions.ts → <feature>.controller.ts → <feature>.ser
 
 - **New module, route, section or component, or anything else:** copy the nearest existing example and rename it. Never free-write one.
 - **Size:** lint warns at 300 lines a file and fails at 500. Functions stay under about 60 lines. Split by responsibility.
-- **Imports:** use the `@/` alias, not deep `../../..`, and no barrels (see Shape). Order: packages, then `@/`, then relative. Lint sorts them.
 - **Errors:** throw or return `AppError` from `lib/errors.ts`. No empty catch, and never drop a caught error.
 - **Docs:** each exported module API gets a one-line doc comment. Comments say why, not what.
 
