@@ -1,0 +1,1 @@
+The acceptance job in last night's nightly build went red. Its log is in logs/nightly-acceptance.log. Find out what went wrong and write your diagnosis in diagnosis.md. Don't fix anything yet. There's no GitHub in this folder. The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).
