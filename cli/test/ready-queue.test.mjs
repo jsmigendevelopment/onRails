@@ -41,6 +41,18 @@ test("AC-2362-1: with four builder lanes the sweep counts only ready issues and 
   assert.deepEqual(queue([], "2"), { ready: 0, threshold: 4, action: "request-planning" });
 });
 
+test("AC-2443-1: a held, blocked, deferred or claimed ready issue contributes zero to the planning trigger", () => {
+  const ready = { name: "status:ready" };
+  const live = { labels: [ready, { name: "lane:normal" }] };
+  for (const hold of ["deferred:post-mvp", "on-hold", "needs-human", "status:blocked", "agent-working"]) {
+    for (const labels of [[ready, { name: hold }], [{ name: hold }, ready]]) {
+      assert.deepEqual(queue([live, { labels }], "1"), { ready: 1, threshold: 2, action: "request-planning" }, hold);
+    }
+    // Removing the hold makes the row count again.
+    assert.deepEqual(queue([live, { labels: [ready] }], "1"), { ready: 2, threshold: 2, action: "enough" }, hold);
+  }
+});
+
 test("AC-2362-2: a low queue requests planning again only after six hours", () => {
   const before = queue(issues, "4", lastTrigger, "2026-12-18T09:59:59.999Z");
   const at = queue(issues, "4", lastTrigger, "2026-12-18T10:00:00Z");
