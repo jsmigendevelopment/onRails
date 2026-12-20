@@ -1,0 +1,1 @@
+Write the brief for whoever builds issue #31 (it's in docs/issues/31.md) and save it as notes/brief-31.md. Don't change the code yet, just the brief. There's no GitHub in this folder. The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).
