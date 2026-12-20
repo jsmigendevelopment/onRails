@@ -1,0 +1,25 @@
+{
+  "about": "Answer key for prompts.json (#3338 slice 2). Keep it away from whoever replays the prompts.",
+  "cases": [
+    {
+      "id": "pm-01",
+      "expected": "test-by-hand-as-the-user",
+      "why": "The steps are supplied and the ask is to follow them as a shopper and check the total is right."
+    },
+    {
+      "id": "pm-02",
+      "expected": "diagnose",
+      "why": "A test that keeps failing with an unknown cause is the diagnose case, and the ask is the cause, not a fix."
+    },
+    {
+      "id": "pm-03",
+      "expected": "diagnose",
+      "why": "Something broke and nobody knows which change did it, so the job is isolating the cause."
+    },
+    {
+      "id": "pm-04",
+      "expected": "test-by-hand-as-the-user",
+      "why": "Written steps to follow by hand as an ordinary user, then check the numbers are right."
+    }
+  ]
+}

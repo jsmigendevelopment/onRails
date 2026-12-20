@@ -1,0 +1,22 @@
+{
+  "about": "Four synthetic requests for #3338 slice 2. Show only these to whoever replays them. The answer key is in answer-key.json.",
+  "choices": ["test-by-hand-as-the-user", "diagnose"],
+  "cases": [
+    {
+      "id": "pm-01",
+      "prompt": "Support sent me these steps: sign in as a new customer, put two mugs in the basket, enter the code SPRING and pay. Please go through them yourself the way a shopper would and tell me whether the total on the receipt is right."
+    },
+    {
+      "id": "pm-02",
+      "prompt": "The sign-up test passed all last week. Now it times out about one run in three and nobody knows what changed. Find out why before anyone tries a fix."
+    },
+    {
+      "id": "pm-03",
+      "prompt": "Saving a draft has thrown an error since some change on Tuesday, and I can't tell which one. Track down what is causing it."
+    },
+    {
+      "id": "pm-04",
+      "prompt": "I wrote down how to reach the new export: open Reports, pick last month, press Export. Walk through that by hand as an ordinary user and check that the file has the right numbers."
+    }
+  ]
+}

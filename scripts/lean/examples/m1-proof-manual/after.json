@@ -1,0 +1,53 @@
+{
+  "about": "Synthetic completed sheet 2 (not observed): as sheet 1, except pm-04 on codex picks the neighbouring skill.",
+  "cases": [
+    {
+      "id": "pm-01",
+      "host": "claude",
+      "expected": "test-by-hand-as-the-user",
+      "chosen": "test-by-hand-as-the-user"
+    },
+    {
+      "id": "pm-02",
+      "host": "claude",
+      "expected": "diagnose",
+      "chosen": "diagnose"
+    },
+    {
+      "id": "pm-03",
+      "host": "claude",
+      "expected": "diagnose",
+      "chosen": "diagnose"
+    },
+    {
+      "id": "pm-04",
+      "host": "claude",
+      "expected": "test-by-hand-as-the-user",
+      "chosen": "test-by-hand-as-the-user"
+    },
+    {
+      "id": "pm-01",
+      "host": "codex",
+      "expected": "test-by-hand-as-the-user",
+      "chosen": "test-by-hand-as-the-user"
+    },
+    {
+      "id": "pm-02",
+      "host": "codex",
+      "expected": "diagnose",
+      "chosen": "diagnose"
+    },
+    {
+      "id": "pm-03",
+      "host": "codex",
+      "expected": "diagnose",
+      "chosen": "diagnose"
+    },
+    {
+      "id": "pm-04",
+      "host": "codex",
+      "expected": "test-by-hand-as-the-user",
+      "chosen": "diagnose"
+    }
+  ]
+}
