@@ -1,0 +1,52 @@
+{
+  "cases": [
+    {
+      "id": "m1-unit-01",
+      "host": "claude",
+      "expected": "coordinate",
+      "chosen": "coordinate"
+    },
+    {
+      "id": "m1-unit-02",
+      "host": "claude",
+      "expected": "build",
+      "chosen": "build"
+    },
+    {
+      "id": "m1-unit-03",
+      "host": "claude",
+      "expected": "coordinate",
+      "chosen": "coordinate"
+    },
+    {
+      "id": "m1-unit-04",
+      "host": "claude",
+      "expected": "build",
+      "chosen": "build"
+    },
+    {
+      "id": "m1-unit-01",
+      "host": "codex",
+      "expected": "coordinate",
+      "chosen": "coordinate"
+    },
+    {
+      "id": "m1-unit-02",
+      "host": "codex",
+      "expected": "build",
+      "chosen": "build"
+    },
+    {
+      "id": "m1-unit-03",
+      "host": "codex",
+      "expected": "coordinate",
+      "chosen": "build"
+    },
+    {
+      "id": "m1-unit-04",
+      "host": "codex",
+      "expected": "build",
+      "chosen": "build"
+    }
+  ]
+}
