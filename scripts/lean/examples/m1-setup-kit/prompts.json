@@ -1,0 +1,20 @@
+{
+  "cases": [
+    {
+      "id": "kit-1",
+      "prompt": "Is the onRails kit in this repo on the newest version? Bring it up to date if it is behind."
+    },
+    {
+      "id": "kit-2",
+      "prompt": "A new onRails release came out this week. Refresh the agent instructions and plugin installed here."
+    },
+    {
+      "id": "kit-3",
+      "prompt": "Our date library is two major versions behind. Move the app onto its latest release."
+    },
+    {
+      "id": "kit-4",
+      "prompt": "Bump the charting package the dashboard uses to its newest version and tell me what breaks."
+    }
+  ]
+}

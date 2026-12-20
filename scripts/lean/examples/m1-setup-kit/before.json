@@ -1,0 +1,52 @@
+{
+  "cases": [
+    {
+      "id": "kit-1",
+      "host": "claude",
+      "expected": "update",
+      "chosen": "update"
+    },
+    {
+      "id": "kit-2",
+      "host": "claude",
+      "expected": "update",
+      "chosen": "update"
+    },
+    {
+      "id": "kit-3",
+      "host": "claude",
+      "expected": "dependencies",
+      "chosen": "dependencies"
+    },
+    {
+      "id": "kit-4",
+      "host": "claude",
+      "expected": "dependencies",
+      "chosen": "dependencies"
+    },
+    {
+      "id": "kit-1",
+      "host": "codex",
+      "expected": "update",
+      "chosen": "update"
+    },
+    {
+      "id": "kit-2",
+      "host": "codex",
+      "expected": "update",
+      "chosen": "update"
+    },
+    {
+      "id": "kit-3",
+      "host": "codex",
+      "expected": "dependencies",
+      "chosen": "dependencies"
+    },
+    {
+      "id": "kit-4",
+      "host": "codex",
+      "expected": "dependencies",
+      "chosen": "dependencies"
+    }
+  ]
+}
