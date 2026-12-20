@@ -1,0 +1,1 @@
+I'm back. Tidy the "Waiting on you" list in docs/state.md so it shows only what still needs me, then tell me what's left. There's no GitHub in this folder. The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).
