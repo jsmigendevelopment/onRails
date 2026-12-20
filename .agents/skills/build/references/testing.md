@@ -19,7 +19,7 @@ Then the next check. Don't write every test first and then all the code: a batch
 
 **`test:e2e`** (the check contract in `AGENTS.md`) runs the `auto` acceptance checks end to end the way a user would: a real browser for web, a simulator or device for mobile, the built app for desktop.
 
-The rules below give the reasons.
+**Where to stop.** A bug that already has a reproducer? This section is the whole cycle: turn the reproducer into the red test through the public interface, then green, then refactor, and stop. Core logic, or unsure what to mock or whether a snapshot fits: read rules [2](#2-strict-redgreen-for-bugs-and-core-logic-not-for-everything) to [6](#6-each-test-would-fail-without-the-change). A change in a convention's area: [rule 8](#8-tests-the-conventions-need)'s table. The rules below give the reasons.
 
 ## 1. Tests first for every acceptance check
 

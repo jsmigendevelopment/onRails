@@ -1,6 +1,6 @@
 # Stack
 
-Picked in the tech grill. Every choice says whether it was the recommended default or the person's own call.
+Picked in the tech grill. "Default or chosen": the recommended default, or the person's own call.
 
 | Area | Choice | Alternatives considered | Default or chosen | Why |
 |---|---|---|---|---|
@@ -39,7 +39,7 @@ Picked in the tech grill. Every choice says whether it was the recommended defau
 | OpenAPI generator | zod-openapi (until research confirms) |  |  |  |
 | Other SaaS / libraries |  |  |  |  |
 
-The "when needed" rows are defaults, not installs: a library is added by the first issue that needs it, and that issue names its recipe (`stack-tanstack-start/references/tanstack/<area>.md` in the kit).
+"When needed" rows are defaults, not installs: the first issue that needs one adds it and names its recipe (`stack-tanstack-start/references/tanstack/<area>.md` in the kit).
 
 ## Build vs buy
 
@@ -58,15 +58,15 @@ For each need: open source first, then a free-tier SaaS, then build it.
 
 How carefully changes are gated. Pick one.
 
-- [ ] **Move fast:** startup or side project, no real users yet. Agents merge after automated review, and the person reviews by using the app.
+- [ ] **Move fast:** side project, no real users yet. Agents merge after automated review; the person reviews by using the app.
 - [ ] **Careful:** real users or real money. Below Full, the person reads every schema and migration change and skims every API change before merge. On Full, those changes get an extra agent review instead (#103).
 - [ ] **Strict:** bank, health, or anything regulated. Below Full, the person approves every merge, and there's a second human reviewer for security. On Full, a fresh `pr-review` and `pr-security` stand in, never a person (#103).
 
-Whatever the dial, the **always-stop list** in `AGENTS.md` still applies: production, secrets, real data and money always wait for the person.
+Every dial keeps the **always-stop list** in `AGENTS.md`: production, secrets, real data and money always wait for the person.
 
 ## Automation level
 
-How much agents do without the person (the `automation` skill). The risk dial above is how careful each merge is. Below Full, when they disagree, the more careful one wins. On Full, a careful dial adds reviews, never a person (#103). Change it any time with `/automation`.
+How much agents do alone (`automation` skill); the risk dial sets how careful each merge is. Below Full, when they disagree, the more careful one wins. On Full, a careful dial adds reviews, never a person (#103). Change it any time with `/automation`.
 
 - **Level:** recommended  <!-- recommended | full | hands-on | custom -->
 - **Loop:** on  <!-- on | off -->
@@ -74,7 +74,7 @@ How much agents do without the person (the `automation` skill). The risk dial ab
 - **Merges, normal lane:** agents
 - **Merges, risky lane:** person
 - **Opens pull requests:** agents
-- **In flight at once:** 3  <!-- issues claimed and not yet merged, below Full counting claimed work waiting on the person (on Full it doesn't count); 1 on Hands-on; the loop finishes one before it starts another -->
+- **In flight at once:** 3  <!-- issues claimed, not merged; below Full, work waiting on the person counts; 1 on Hands-on; the loop finishes one before starting another -->
 - **Overnight loop:** off  <!-- on | off; /afk offers it when off -->
 - **Ping level:** decisions  <!-- decisions | blockers | critical; read by notify.mjs -->
 
@@ -82,7 +82,7 @@ How much agents do without the person (the `automation` skill). The risk dial ab
 
 ci = "local"
 
-`local` (the default, and the only recommendation): every check, preview and deploy runs from the agent's session, never from GitHub Actions. Before each merge, an agent other than the builder runs the checks on the exact head commit and posts the `onrails/check` commit status. `actions` only if the person turns it on themselves.
+`local` (default, the only recommendation): every check, preview and deploy runs from the agent's session, never GitHub Actions. Before each merge, an agent other than the builder runs the checks on the exact head commit and posts the `onrails/check` commit status. `actions` only if the person turns it on themselves.
 
 ## Logs
 
@@ -91,9 +91,9 @@ ci = "local"
 
 ## Environments
 
-The rules: `guide/environments.md` in the kit. Local, test, preview and production. Every variable is in `.env.example` and `lib/env.ts` (a Go service: its `Config` struct).
+Rules: `guide/environments.md` in the kit. Every variable is in `.env.example` and `lib/env.ts` (a Go service: its `Config` struct).
 
 - Test URL: 
 - Preview per pull request: yes / no
 - Production URL (`SITE_URL`): 
-- Production: deployed only after the person's yes, from the session (the web pack: `pnpm deploy:production --confirm "deploy production"`). Production keys live on the production host (`wrangler secret put --env production`; a Go service: Secret Manager, through `push-secrets.mjs --cloud-run --env production`), never in the repo.
+- Production: deployed only after the person's yes, from the session (web pack: `pnpm deploy:production --confirm "deploy production"`). Production keys live on the production host (`wrangler secret put --env production`; a Go service: Secret Manager, through `push-secrets.mjs --cloud-run --env production`), never in the repo.

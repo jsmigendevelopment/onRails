@@ -29,7 +29,7 @@ Pick one. Name it in the file, like `thread`, `run-v0-9`, `window-4h` or `projec
    - Run `git fetch origin` in the checkout before gathering. If it fails, pass `--fetch-failed` to the gatherer.
    - Run `node .agents/skills/retro/scripts/retro-gather.mjs --scope <name> --prs <tmp>/prs.json --issues <tmp>/issues.json` with the scope's flags. It reads git, the lists, `docs/insights/`, `docs/retros/` and the transcript, and calls no model.
    - Add the machine: `node .agents/skills/ask/scripts/machine.mjs report` (free RAM next to the budget, `procs.mjs list`, and what `procs.mjs stop worktrees` would stop, which it only lists). Every process it lists as left running, and free RAM under the budget, is a finding.
-   - **It prints "nothing to retro", or exits non-zero:** say so, or report its error, in one line (an error is never a quiet result), and skip the write-up. If `/back` called this skill, follow Routing for each machine finding and add a "Retro" section to `docs/state.md` with the date and one line per finding with its issue link or "draft for the kit" (no findings: no section), then go to step 7. Otherwise stop here.
+   - **It prints "nothing to retro", or exits non-zero:** say so, or report its error, in one line (an error is never a quiet result), and skip the write-up. `/back` called this skill? Follow "Called by `/back`" below. Otherwise stop here.
    - Read what the numbers can't say: `docs/state.md`, the merged and parked issues, rejected reviews and `needs-human` items. For a thread, search the owner-messages file the gatherer saved; don't re-read the log.
    - State the outcome against the step 1 condition: met, partly met or not met. Every fact carries a source pointer: a pull request number, a record file, a commit, a message number. Drop a fact with no pointer.
 
@@ -63,7 +63,13 @@ A finding goes where it belongs (`belongs: project | kit | tool`, #323, #338). W
 ## Callers
 
 - Deciding whether or when to start a retro? Follow `references/callers.md`: each caller's schedule, `retro-actions.mjs due`, `retro-due.mjs sweep` and when none starts.
-- `/back` lands records in step 7. Every other caller that gets records (`/afk`, a timed `/retro --since <window>` with findings, any other) lands them once after `/retro` returns, with `references/land-records.md`: the same landing, verification and squash-merge.
+- `/back` lands records in step 7. Every other caller that gets records (`/afk`, a timed `/retro --since <window>` with findings, any other) lands them once after `/retro` returns, with `references/land-records.md`.
+
+**Not called by `/back`: stop here.** `/back` reads on.
+
+## Called by `/back`
+
+Step 2 printed "nothing to retro" or exited non-zero: follow Routing for each machine finding and add a "Retro" section to `docs/state.md` with the date and one line per finding with its issue link or "draft for the kit" (no findings: no section), then go to step 7.
 
 ## References
 

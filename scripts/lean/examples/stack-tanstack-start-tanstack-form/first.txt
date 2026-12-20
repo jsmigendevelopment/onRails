@@ -1,0 +1,8 @@
+Synthetic loop log, #3201 slice 5, route 1: the note detail view accepts edits with validation (title and body, checked with the module's Zod schema, saved through a new update write). The issue's Recipes: line says form. Not a measured session.
+Entry: the stack skill for a TanStack Start app.
+$ cat .agents/skills/stack-tanstack-start/SKILL.md
+"Route, query or server data work?": saving the edit adds a write (an update in the module's hooks/ and its server function), so read references/routes-data.md first.
+$ cat .agents/skills/stack-tanstack-start/references/routes-data.md
+The References row for tanstack/<name>.md: the issue's Recipes: line names form, and routes-data.md says note forms follow tanstack/form.md, so read references/tanstack/form.md before building the form.
+$ cat .agents/skills/stack-tanstack-start/references/tanstack/form.md
+No recipe is being picked or added, so tanstack/README.md is not opened. Route ends with the form built to form.md's rules and its "Done when" list. Checks and the pull request are not counted here.

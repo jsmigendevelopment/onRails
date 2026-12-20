@@ -20,7 +20,7 @@ The person says what they want in their own words. **You** sort it into a fix, a
    - **An existing repo that isn't set up** (code, but no `docs/state.md`): say *"This repo isn't set up with onRails yet, so we start with that."* Then open `join` and follow it from the top. Stop here.
    - **A known project** (`docs/state.md` exists): go on to step 2.
 
-   `/idea` and `/join` stay their own commands. `/new` only points to them.
+   `/idea` and `/join` stay their own commands; `/new` only points to them.
 
 2. **Ask one open question:** *"What do you want to change or add?"* Let them answer in their own words: what they saw, what they want, an example. Never ask them to label it, and never offer them a list of kinds to choose from. Unclear? Ask one follow-up about **what they want to happen**, not about what kind of request it is.
 
@@ -42,15 +42,13 @@ The person says what they want in their own words. **You** sort it into a fix, a
 
 4. **Say your pick in one line, with the record.** Quote what you found, so the person can correct you:
    - fix: *"That's a fix: AC-412-2 says the list is sorted newest first, and it shows oldest first."*
-   - change: *"That's a change: decision <id> chose a sidebar on purpose. I'll write a new decision that replaces it."* (the real id)
-   - feature: *"That's new: nothing in the record covers exports."*
+   - change or feature: the lines in "A change or a feature" below.
 
    They correct you? Take their correction and go on. Don't argue, and don't ask again. On Full, say it and go straight on.
 
 5. **Hand off. Build no new machinery.** Each kind goes to the skills that already do the job:
    - **A fix:** open `issues` and write **one** issue now: what they saw, what the record says, the AC it breaks, and a try line. Tag it with the current pass. Never file a change as a fix.
-   - **A change:** open `references/change.md` now and follow it: the short grill, a new decision whose line says `Replaces decision <id>`, and the issue.
-   - **A feature:** open `references/feature.md` now and follow it: the mini grill, the wireframes stages, the pyramid cut, the issues and when it's built.
+   - **A change or a feature:** follow "A change or a feature" below.
    - **Too big for the current pass** (a new area of the app, a new outside service, or a data migration), whatever its kind: don't cut it now. Add a `docs/features.md` row in the person's words, originator **person**, status `idea`, so the next pass gate's re-plan places it. A data migration also goes on the always-stop list's path: the person says go before it runs.
 
 6. **Report, in at most 5 lines:**
@@ -58,6 +56,25 @@ The person says what they want in their own words. **You** sort it into a fix, a
    - the decision it replaces, for a change;
    - when the loop picks it up: the current pass (the loop's next sweep claims a `ready` issue), or the next pass gate's re-plan for a `docs/features.md` row;
    - how they'll try it: the issue's try line.
+
+## Done when
+
+- The person answered one open question, and never chose the kind themselves.
+- Your pick was said in one line that quotes the record.
+- A fix has one issue; a change has a new decision that names the one it replaces, and its issue; a feature has issues or a `docs/features.md` row.
+- The report names what was filed and when the loop picks it up.
+
+**A fix: stop here.** A change or a feature reads on.
+
+## A change or a feature
+
+Step 4, say it in one line:
+- change: *"That's a change: decision <id> chose a sidebar on purpose. I'll write a new decision that replaces it."* (the real id)
+- feature: *"That's new: nothing in the record covers exports."*
+
+Step 5, hand off:
+- **A change:** open `references/change.md` now and follow it: the short grill, a new decision whose line says `Replaces decision <id>`, and the issue.
+- **A feature:** open `references/feature.md` now and follow it: the mini grill, the wireframes stages, the pyramid cut, the issues and when it's built.
 
 ## References
 
@@ -67,10 +84,3 @@ Load a file only when its row fits.
 |---|---|
 | `references/change.md` | Step 5: your pick is a change. |
 | `references/feature.md` | Step 5: your pick is a feature. |
-
-## Done when
-
-- The person answered one open question, and never chose the kind themselves.
-- Your pick was said in one line that quotes the record.
-- A fix has one issue; a change has a new decision that names the one it replaces, and its issue; a feature has issues or a `docs/features.md` row.
-- The report names what was filed and when the loop picks it up.

@@ -16,6 +16,8 @@ Last checked: 2026-11-23. Official docs:
 
 How: clerk.com was blocked here, so these were read from Clerk's public repos (`clerk/clerk-docs`, commit of 2026-11-22; `clerk/cli`, commit of 2026-11-20; `clerk/javascript`, commit of 2026-11-22). `[V]` = matches that source. `[U]` = not checked. Nothing here was run against a real Clerk account.
 
+**Already set up and something fails?** Skip to "Why / if it goes wrong". A phone that signs in but whose app calls fail: only the last section, "A phone signs in, but its app calls fail".
+
 **What it's for.** Sign-in. The pack reads:
 
 ```text
@@ -148,21 +150,27 @@ A development instance is capped at 100 users and shows a "Development" banner. 
 - **Users don't copy** from development to production. Production starts empty. `[V]`
 - **Social logins:** development uses Clerk's shared OAuth credentials. Production needs your own for each provider. `[V]`
 - **Which sites may use a sign-in (`authorizedParties`):** the TanStack Start pack sets it for you from `SITE_URL`, localhost and the test Worker's preview URLs, so there is no extra step. If the app also runs on another domain (a custom test domain, a second production domain), add it to `CLERK_AUTHORIZED_PARTIES` in that environment's `vars` in `wrangler.jsonc`: exact origins like `https://www.example.com`, comma-separated, no `*`. Production with Clerk keys won't start until `SITE_URL` (a GitHub variable on the `production` environment) or `CLERK_AUTHORIZED_PARTIES` is set. `[V]` in the pack's code and tests; `[U]` against a real Clerk instance.
-- **A mobile app (the monorepo-expo pack):** its tokens carry no origin, so `CLERK_ALLOW_NATIVE_TOKENS` is `"true"` in `apps/web/wrangler.jsonc` for every environment (the pack's setup does it), and such a token must also carry an `app` claim equal to `CLERK_NATIVE_APP_CLAIM` there. The person adds that claim in Clerk (below). Session claims are per instance, so they can't tell two apps on one instance apart: use one Clerk application per product, or another app's mobile users could call this app's API. It fails closed: no claim, a different value, or no `CLERK_NATIVE_APP_CLAIM` is the same 401 as no token. `[V]` in the pack's tests and Clerk's docs; `[U]` with a real phone and a real instance.
-
-  ```text
-  Setup step for you · Add the app claim to Clerk's token · about 3 minutes
-
-  1. Open https://dashboard.clerk.com/~/sessions with the development instance selected.
-  2. Under "Customize session token", in the Claims editor, add this line inside the braces,
-     keeping any claims already there (a comma between them):
-     "app": "<the CLERK_NATIVE_APP_CLAIM value from apps/web/wrangler.jsonc>"
-  3. Click Save.
-  4. Switch to the production instance (the menu at the top) and do steps 1 to 3 again.
-
-  When it worked: signed in on the phone, the app's API calls succeed instead of "Sign in to continue".
-  Stuck? Clerk refreshes a token every 60 seconds: sign out and in again, or wait a minute.
-  ```
-
-  An agent can do it with Clerk's CLI instead, after the person's yes, per instance: `npx clerk@latest config pull --keys session` to see the claims there now, then `npx clerk@latest config patch --json '{"session":{"claims":{"app":"<value>"}}}'` with every claim already there included in `claims`. `[V]` the command in Clerk's docs; `[U]` whether patch merges or replaces the claims, so keep them all.
+- **A mobile app (the monorepo-expo pack):** the phone signs in but its app calls fail? See "A phone signs in, but its app calls fail", next.
 - **Signed in on the site but every request says "Sign in to continue":** the site's address isn't in the list. The Worker log says `clerk_token_refused` (wrong origin) or `clerk_no_authorized_party` (no origin at all). Add the exact origin to `CLERK_AUTHORIZED_PARTIES`.
+
+## A phone signs in, but its app calls fail
+
+The mobile app (the monorepo-expo pack) is set up and signs in, but its API calls say "Sign in to continue". On the website instead: "Signed in on the site..." above. In production, calls failing with `native_api_disabled`: the Native API line in section 2.
+
+Its tokens carry no origin, so `CLERK_ALLOW_NATIVE_TOKENS` is `"true"` in `apps/web/wrangler.jsonc` for every environment (the pack's setup does it), and such a token must also carry an `app` claim equal to `CLERK_NATIVE_APP_CLAIM` there. The person adds that claim in Clerk (below). Session claims are per instance, so they can't tell two apps on one instance apart: use one Clerk application per product, or another app's mobile users could call this app's API. It fails closed: no claim, a different value, or no `CLERK_NATIVE_APP_CLAIM` is the same 401 as no token. `[V]` in the pack's tests and Clerk's docs; `[U]` with a real phone and a real instance.
+
+```text
+Setup step for you · Add the app claim to Clerk's token · about 3 minutes
+
+1. Open https://dashboard.clerk.com/~/sessions with the development instance selected.
+2. Under "Customize session token", in the Claims editor, add this line inside the braces,
+   keeping any claims already there (a comma between them):
+   "app": "<the CLERK_NATIVE_APP_CLAIM value from apps/web/wrangler.jsonc>"
+3. Click Save.
+4. Switch to the production instance (the menu at the top) and do steps 1 to 3 again.
+
+When it worked: signed in on the phone, the app's API calls succeed instead of "Sign in to continue".
+Stuck? Clerk refreshes a token every 60 seconds: sign out and in again, or wait a minute.
+```
+
+An agent can do it with Clerk's CLI instead, after the person's yes, per instance: `npx clerk@latest config pull --keys session` to see the claims there now, then `npx clerk@latest config patch --json '{"session":{"claims":{"app":"<value>"}}}'` with every claim already there included in `claims`. `[V]` the command in Clerk's docs; `[U]` whether patch merges or replaces the claims, so keep them all.

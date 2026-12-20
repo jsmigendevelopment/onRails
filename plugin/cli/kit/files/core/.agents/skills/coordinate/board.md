@@ -2,6 +2,8 @@
 
 One page per project that the person can keep open instead of watching threads. `scripts/board.mjs` builds it. It needs no packages. Only `sync` (below) makes API calls, over REST.
 
+**A local board refresh without a sheet** reads the first four sections in order: where the event store lives, its events, `sync`, then `render`. It stops at "On demand".
+
 ## Where it lives
 
 - `~/.onrails/boards/<project>.md`, outside the repo. Never commit it or add it to `.gitignore`.
@@ -9,29 +11,6 @@ One page per project that the person can keep open instead of watching threads. 
 - `<project>.uplink.jsonl` holds the project's deploy, acceptance and use events.
 - `[board] dir = "<folder>"` in the profile moves these files, for example to a Google Drive folder you can open on your phone.
 - `[board] sheet = "<Google Sheet URL>"` adds a Google Sheet copy that cloud threads can update (below).
-
-## App status
-
-Run `node .agents/skills/coordinate/scripts/board.mjs status --apps <app-list.json>`. Keep the app list outside the repository and use the same opaque IDs as the Uplink feed names. Include every app you want to see, even if it has no feed. The command prints JSON and reads local files only.
-
-```json
-[
-  {
-    "app": "example-app",
-    "loopRunning": true,
-    "merges": [{ "number": 42, "mergedAt": "2026-12-15T12:00:00Z", "maintenance": false }],
-    "milestoneSteps": [{ "id": "build-export", "completedAt": "2026-12-15T12:00:00Z" }],
-    "releaseTargets": [{ "outcomeId": "export-csv", "sha": "1234567890abcdef1234567890abcdef12345678" }]
-  }
-]
-```
-
-- **Alive** uses the observed loop state in `loopRunning`.
-- **Advancing** means a milestone step finished since the oldest of the ten latest merges. With fewer merges, the command uses all reported steps. Use UTC timestamps. Give each step one ID and each merge its PR number.
-- **Usable** means the app has release targets and each one is complete. The command reports each target's deployed SHA and whether its deployment is `missing`, `outdated`, or `current`. An unreadable or incomplete feed reports `unknown`.
-- **Drift** flags ten recorded merges with at least seven marked as maintenance and no step completed in that window.
-
-A merge closes the implementation work. A milestone remains open until you verify its outcome on the current deployed SHA. Record that verification with a fresh run ID using `node .agents/skills/coordinate/scripts/board.mjs uplink acceptance <outcome-id> <deployed-sha> <run-id> --deployed --project <project>`. A local acceptance run stays recorded as local proof. If the outcome changes revision, including a rollback, verify the new deployment.
 
 ## Events
 
@@ -56,33 +35,11 @@ node .agents/skills/coordinate/scripts/board.mjs event started issue=12 title="N
 | `failed` | the coordinator, when it parks an issue |
 | `fyi` | `notify.mjs --level fyi`, or anyone with a heads-up |
 
-## Uplink
-
-Use the same project, outcome ID and full deployed SHA for all three events. Each command appends one JSON line to the local Uplink feed and prints it for the consumer. Use opaque IDs only. Keep names and personal data out. In the sweep, `--uplink-project` selects this feed while the board still reads local events from the checkout's log.
-
-```bash
-node .agents/skills/coordinate/scripts/board.mjs uplink deploy <outcome-id> <deployed-sha> --project <project>
-node .agents/skills/coordinate/scripts/board.mjs uplink acceptance <outcome-id> <deployed-sha> <run-id> --project <project>
-node .agents/skills/coordinate/scripts/board.mjs uplink use <outcome-id> <deployed-sha> <run-id> --project <project>
-```
-
-Record every acceptance run before collecting use. On each sweep, take new use IDs only from observed runs of that outcome. Never infer use from a merge, deploy or passing check. The writer emits nothing for a known acceptance ID, when the outcome and SHA lack an acceptance record, or when a damaged feed line could hide an acceptance ID.
-
-Two distinct real runs on the deployed revision count as repeat use. After seven days without them, the board shows one blocker with the next check. Repeated sweeps refresh that line. It clears when repeat use arrives or a new revision starts its own seven days.
-
-## Asks
-
-- **The key is the ask ID** (`ask/scripts/request-id.mjs`, passed as `notify.mjs --id`). Two asks on one issue are two lines. The same ID at a higher revision replaces the question.
-- **An ask clears only** on an answer (`event decision id=<ask id>`), a withdrawal (`event resolved id=<ask id>`) or a superseding decision, recorded the same way as an answer. The ID includes its revision: another revision's ID clears nothing.
-- **Anything else keeps it open,** and its line says `⚠️ discrepancy: <what happened>. Still open`: a decision without its ID, a merge event, a merged GitHub row, a newer issue row without `needs-human`, or `sync` finding the linked issue or pull request closed. A decision that names one ask says nothing about its siblings.
-- **No ask ID** (an event written before #1423, or added without `--id`): the line says `legacy, ambiguous` and shows a local `id`. Name that id to clear it.
-- **`needs-human`:** keep the label while a sibling ask on the issue is open. A label that stays on after every ask is cleared shows as its own "labelled needs-human" line. It never reopens a cleared ask.
+JSON works too: `event started '{"issue":12,"title":"Notes list"}'`. If the home folder can't be written (a cloud thread), the event is skipped. GitHub labels carry the news instead.
 
 ## Sync
 
 `node .agents/skills/coordinate/scripts/board.mjs sync --repo <owner>/<repo>` reads the pull request and issue lists over REST (`gh api`) and adds the events a thread in another checkout never sent: `merged` for a pull request merged on GitHub (also one merged in the last day that no event knew), `closed` for one closed unmerged, and `discrepancy` once for each open ask whose linked issue or pull request is closed (the ask stays). It writes numbers and ids only, never a title from GitHub. Run it twice and the second run writes nothing.
-
-JSON works too: `event started '{"issue":12,"title":"Notes list"}'`. If the home folder can't be written (a cloud thread), the event is skipped. GitHub labels carry the news instead.
 
 ## Render
 
@@ -108,6 +65,63 @@ The board and the orphan check read only the open lists. The ledger check (`coor
 - ✅ **Merged today** and ℹ️ **FYI:** these roll off after a day.
 
 The presence status is at the top, and each section says when it was last updated.
+
+## On demand
+
+A local refresh stops here. Read on only for the section the task names:
+
+- app status or Uplink events;
+- what an ask line means or how one clears ("Asks");
+- registering or dispatching work ("Launch ledger", "Operation keys");
+- the profile has no `[board] sheet` line at all (the one-time offer), sets a sheet URL, or a sheet command (setup, rows) runs ("The Google Sheet");
+- presence is read or written ("The Presence tab").
+
+With `sheet = "off"` or no Sheets connector, `board.md` is the only copy.
+
+## App status
+
+Run `node .agents/skills/coordinate/scripts/board.mjs status --apps <app-list.json>`. Keep the app list outside the repository and use the same opaque IDs as the Uplink feed names. Include every app you want to see, even if it has no feed. The command prints JSON and reads local files only.
+
+```json
+[
+  {
+    "app": "example-app",
+    "loopRunning": true,
+    "merges": [{ "number": 42, "mergedAt": "2026-12-15T12:00:00Z", "maintenance": false }],
+    "milestoneSteps": [{ "id": "build-export", "completedAt": "2026-12-15T12:00:00Z" }],
+    "releaseTargets": [{ "outcomeId": "export-csv", "sha": "1234567890abcdef1234567890abcdef12345678" }]
+  }
+]
+```
+
+- **Alive** uses the observed loop state in `loopRunning`.
+- **Advancing** means a milestone step finished since the oldest of the ten latest merges. With fewer merges, the command uses all reported steps. Use UTC timestamps. Give each step one ID and each merge its PR number.
+- **Usable** means the app has release targets and each one is complete. The command reports each target's deployed SHA and whether its deployment is `missing`, `outdated`, or `current`. An unreadable or incomplete feed reports `unknown`.
+- **Drift** flags ten recorded merges with at least seven marked as maintenance and no step completed in that window.
+
+A merge closes the implementation work. A milestone remains open until you verify its outcome on the current deployed SHA. Record that verification with a fresh run ID using `node .agents/skills/coordinate/scripts/board.mjs uplink acceptance <outcome-id> <deployed-sha> <run-id> --deployed --project <project>`. A local acceptance run stays recorded as local proof. If the outcome changes revision, including a rollback, verify the new deployment.
+
+## Uplink
+
+Use the same project, outcome ID and full deployed SHA for all three events. Each command appends one JSON line to the local Uplink feed and prints it for the consumer. Use opaque IDs only. Keep names and personal data out. In the sweep, `--uplink-project` selects this feed while the board still reads local events from the checkout's log.
+
+```bash
+node .agents/skills/coordinate/scripts/board.mjs uplink deploy <outcome-id> <deployed-sha> --project <project>
+node .agents/skills/coordinate/scripts/board.mjs uplink acceptance <outcome-id> <deployed-sha> <run-id> --project <project>
+node .agents/skills/coordinate/scripts/board.mjs uplink use <outcome-id> <deployed-sha> <run-id> --project <project>
+```
+
+Record every acceptance run before collecting use. On each sweep, take new use IDs only from observed runs of that outcome. Never infer use from a merge, deploy or passing check. The writer emits nothing for a known acceptance ID, when the outcome and SHA lack an acceptance record, or when a damaged feed line could hide an acceptance ID.
+
+Two distinct real runs on the deployed revision count as repeat use. After seven days without them, the board shows one blocker with the next check. Repeated sweeps refresh that line. It clears when repeat use arrives or a new revision starts its own seven days.
+
+## Asks
+
+- **The key is the ask ID** (`ask/scripts/request-id.mjs`, passed as `notify.mjs --id`). Two asks on one issue are two lines. The same ID at a higher revision replaces the question.
+- **An ask clears only** on an answer (`event decision id=<ask id>`), a withdrawal (`event resolved id=<ask id>`) or a superseding decision, recorded the same way as an answer. The ID includes its revision: another revision's ID clears nothing.
+- **Anything else keeps it open,** and its line says `⚠️ discrepancy: <what happened>. Still open`: a decision without its ID, a merge event, a merged GitHub row, a newer issue row without `needs-human`, or `sync` finding the linked issue or pull request closed. A decision that names one ask says nothing about its siblings.
+- **No ask ID** (an event written before #1423, or added without `--id`): the line says `legacy, ambiguous` and shows a local `id`. Name that id to clear it.
+- **`needs-human`:** keep the label while a sibling ask on the issue is open. A label that stays on after every ask is cleared shows as its own "labelled needs-human" line. It never reopens a cleared ask.
 
 ## Launch ledger
 

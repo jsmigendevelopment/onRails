@@ -1,0 +1,7 @@
+Synthetic loop log, #3201 slice 4, route 2: a short static list fits on screen (a settings page shows five fixed links; the issue has no Recipes: line). Not a measured session.
+Entry: the stack-tanstack-start skill.
+$ cat .agents/skills/stack-tanstack-start/SKILL.md
+Not slice 0, no bundled feature inspected, no lint result to diagnose, no budget, header or binding changed, no add-on: each of those references is skipped.
+Route, query or server data work: "Other changes (copy, styles, a static component) skip it", so references/routes-data.md is not opened.
+References table: no Recipes: line names a recipe, so no references/tanstack/ file is opened. A few rows stay a plain list.
+Route ends at the entry, before editing the static list component.

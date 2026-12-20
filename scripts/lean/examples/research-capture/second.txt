@@ -1,0 +1,10 @@
+Synthetic loop log, #3199 slice 5, route 2: a required part is still missing. Repo mode, below Full. The research worker resumes with the draft written and its provenance recorded, and the index row says current, but no fact-check has run: provenance.json has no fact-check entry. Not a measured session.
+Entry: the research skill.
+$ cat .agents/skills/research/SKILL.md
+Step 0: the destination command returns repo. Steps 1 and 2 ran earlier: the lookup found no current dossier and the brief is committed.
+Step 2: "Load references/dossier.md before step 3". Its intro: "Draft written and its provenance recorded? Read only this intro and "Check and land it"".
+$ cat .agents/skills/research/references/dossier.md
+Step 7: the research check fails: "no fact-check entry, so the dossier can't be current: mark it draft". Step 5: "Until then the dossier is draft" and a fresh session checks every claim. Its role goes in provenance too.
+The references table loads references/provenance.md for "starting a helper or fact-checker", so read it before starting the fact-check session.
+$ cat .agents/skills/research/references/provenance.md
+Route ends at the handoff to the fact-checker: the index row goes back to draft and a fresh session gets the fact-check brief. Step 9 needs a dossier that passes step 7, so capture.md and library.md are not opened.
