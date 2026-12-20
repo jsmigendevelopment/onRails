@@ -1,0 +1,6 @@
+Skill entry reads per session, summed over 2 sessions (counts only).
+
+| Skill | First reads | Repeat reads | Reference reads | Commands |
+|---|---|---|---|---|
+| build | 2 | 2 | 0 | 0 |
+| total | 2 | 2 | 0 | 0 |
