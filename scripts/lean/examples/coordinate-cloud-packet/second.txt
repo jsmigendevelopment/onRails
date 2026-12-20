@@ -1,0 +1,9 @@
+$ cat .agents/skills/coordinate/SKILL.md
+$ cat .agents/skills/coordinate/references/timers.md
+$ cat .agents/skills/coordinate/references/rules.md
+$ cat .agents/skills/coordinate/references/github-budget.md
+$ cat .agents/skills/coordinate/references/sweep-start.md
+$ cat .agents/skills/coordinate/references/dispatch.md
+$ cat .agents/skills/coordinate/references/cloud-packet.md
+$ cat .agents/skills/routing/SKILL.md
+$ cat .agents/skills/ask/references/handoffs.md
