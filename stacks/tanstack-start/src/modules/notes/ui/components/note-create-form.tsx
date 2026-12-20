@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { useTurnstile } from '@/hooks/use-turnstile'
 import { AppError } from '@/lib/app-error'
 import { useCreateNote } from '@/modules/notes/hooks/use-notes'
+import { NOTE_TITLE_MAX_LENGTH } from '@/modules/notes/policy'
 import { noteTitle } from '@/modules/notes/schemas'
 
 import { FieldError } from './field-error'
@@ -89,7 +90,7 @@ export function NoteCreateForm() {
                   id={`${id}-title`}
                   name={field.name}
                   required
-                  maxLength={200}
+                  maxLength={NOTE_TITLE_MAX_LENGTH}
                   autoComplete="off"
                   value={field.state.value}
                   onChange={(e) => field.handleChange(e.target.value)}

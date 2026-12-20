@@ -1,5 +1,6 @@
 import * as z from 'zod'
 
+import { NOTE_TITLE_MAX_LENGTH } from './policy'
 import { NOTE_SORTS } from './search'
 
 // The wire contract, shared by the client forms and the server controller.
@@ -9,7 +10,7 @@ export const noteTitle = z
   .string()
   .trim()
   .min(1, 'Give the note a title.')
-  .max(200, 'Keep the title under 200 characters.')
+  .max(NOTE_TITLE_MAX_LENGTH, `Keep the title under ${NOTE_TITLE_MAX_LENGTH} characters.`)
 
 // Identical to the /api/v1 contract (stacks/monorepo-expo/packages/contracts/src/notes.ts and
 // paging.ts), so server functions and the HTTP API accept exactly the same input. `limit` is
