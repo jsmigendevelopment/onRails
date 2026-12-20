@@ -1,0 +1,8 @@
+Synthetic loop log, #3273 slice 1, route 2: deciding when a retrospective is due. The loop's sweep reaches its end and must decide whether to start one. No retro has started yet. Not a measured session.
+Entry: the retro skill.
+$ cat .agents/skills/retro/SKILL.md
+Scope: no scope is chosen yet, because no retro has started.
+Callers: "Deciding whether or when to start a retro? Follow references/callers.md". The references table agrees: load callers.md when "You are deciding whether or when to start a retro (Callers)".
+$ cat .agents/skills/retro/references/callers.md
+callers.md: the loop's sweep starts a retro in a background sub-agent when the sweep command prints "due --since <time>", and starts none while a retro pull request is open, one is in flight, or today's retro is on main.
+Route ends at that decision: the sweep command's answer starts a retro or none. The retro itself, if one starts, is not counted here.
