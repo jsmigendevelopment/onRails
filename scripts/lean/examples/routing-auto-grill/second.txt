@@ -1,0 +1,7 @@
+Synthetic loop log, #3274 slice 2, route 2: the coordinator chooses the model and effort for an auto grill run, the self-grill and the interview review that checks it. The owner already answered the strongest-tier question earlier in this session and the answer is recorded. Not a measured session.
+Entry: the routing skill.
+$ cat .agents/skills/routing/SKILL.md
+The Jobs table's "Auto grill" row: Strongest · high, or Everyday · high or extra-high, and "Choosing its model? Load references/auto-grill.md". The References table agrees: load it when choosing the model and effort for an auto grill run.
+$ cat .agents/skills/routing/references/auto-grill.md
+Recommend a run from its table. The strongest-tier yes or no is asked once per session and is already recorded, so nothing is asked again and no other reference is opened.
+Route ends when the auto grill run's model and effort are recommended. The grill itself is not counted here.

@@ -1,0 +1,9 @@
+Synthetic loop log, #3274 slice 2, route 1: the coordinator chooses the model and effort for a routine builder (a normal-lane issue, Complexity 3). No profile override for the builder role. Not a measured session.
+Entry: the routing skill.
+$ cat .agents/skills/routing/SKILL.md
+The Jobs table's "Building an issue" row gives the builder role: Fast · medium, Everyday only on the risky lane or at Complexity 5 or more. Neither applies.
+The profile wins, so read the build job's route before starting it.
+$ node .agents/skills/routing/scripts/roles.mjs --job build
+The route is the builder default. It is not the strongest tier, so nothing is asked, and no escalation is in play on a first attempt.
+The auto grill row is not this job, so the auto grill reference is never opened ("A builder assignment never needs it").
+Route ends when the builder's model and effort are chosen. The dispatch itself is not counted here.
