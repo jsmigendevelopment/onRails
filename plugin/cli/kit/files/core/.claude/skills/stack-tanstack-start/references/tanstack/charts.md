@@ -18,19 +18,14 @@ Read in `TanStack/charts` at `b236dae` (2026-11-07, package version 1.5.0). Pres
 
 **Not in the package:** a square-root scale. The docs (`concepts/scales-and-d3.md`) inject `scaleSqrt` from `d3-scale`, only a transitive dependency. Add `d3-scale` to the app (checked and pinned like any package) or pass a plain function: `rScale: (seats) => Math.sqrt(seats) * k`. For 1.5.0 read the `v1.5.0` tag's docs; `main` can run ahead of the release.
 
-## The kit's rules on top
-
-- **Colours from tokens:** read the chart palette from CSS variables in `src/styles.css`. A new chart token is the person's call. No hex in components: lint refuses raw colours.
-- **Accessible:** a specific `ariaLabel` ("Monthly revenue against retention, sized by seats"), keyboard focus through the built-in focus behaviour, and the numbers as text too (a table or summary beside the chart). Add a legend and labels or shapes: colour is never the only channel.
-- **SSR:** the React adapter renders SVG on the server. Give `initialWidth` and `height` so the server markup has the real size (no layout shift). Use `ssr: 'data-only'` only if a chart truly can't render on the server.
-- **Definitions** at module scope, or `useMemo` when they capture props.
-- **States:** a same-height skeleton of the chart's box, `EmptyState` for no data, `ErrorState` for a failed load.
-- **Cost:** import only the subpaths used, lazy-load a chart below the fold, and record the chunk size in the pull request.
-
 ## Done when
 
-- [ ] The chart has a specific `ariaLabel`, a text alternative for its numbers, and works by keyboard.
-- [ ] Colours come from tokens and pass contrast in both themes (axe, and the screenshot baselines).
-- [ ] The server render has the final size: no layout shift on hydration.
-- [ ] Empty, loading and error states are designed and tested.
-- [ ] Tooltip and focus callbacks are typed with the app's own row type.
+Each check, then the kit's rule for it.
+
+- [ ] The server render has the final size: no layout shift on hydration. **SSR:** the React adapter renders SVG on the server, so give `initialWidth` and `height`. Use `ssr: 'data-only'` only if a chart truly can't render on the server.
+- [ ] Tooltip and focus callbacks are typed with the app's own row type. **Definitions** at module scope, or `useMemo` when they capture props.
+- [ ] The chart has a specific `ariaLabel`, a text alternative for its numbers, and works by keyboard. **Accessible:** "Monthly revenue against retention, sized by seats"; the built-in focus behaviour; a table or summary beside the chart. Add a legend and labels or shapes: colour is never the only channel.
+- [ ] Colours come from tokens and pass contrast in both themes (axe, and the screenshot baselines). **Tokens:** the chart palette is CSS variables in `src/styles.css`. A new chart token is the person's call. No hex in components: lint refuses raw colours.
+- [ ] Empty, loading and error states are designed and tested. **States:** a same-height skeleton of the chart's box, `EmptyState` for no data, `ErrorState` for a failed load.
+
+**Cost** (no check): import only the subpaths used, lazy-load a chart below the fold, and record the chunk size in the pull request.

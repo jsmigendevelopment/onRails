@@ -1,18 +1,18 @@
 # Pyramid: see it working early, then make it great
 
-This is CTO work. Run it as `routing`'s CTO role: `node .agents/skills/routing/scripts/roles.mjs cto` prints its model and effort, and the profile wins. Below Full, ask before the strongest tier when `roles.mjs cto` prints it (see `routing`). Below Full, ask first, once per session, unless the profile says not to or the person already said yes. A yes covers every CTO job in the session. A session that can't switch models says so once and plans on the model it has. On Full automation: use the current model, record it in `docs/decisions.md`, and don't ask. It plans and designs. It doesn't redraw screens; the wireframes stages did (`idea`'s `references/wireframes-*.md`), and the person approved them. It doesn't write issues; `issues` does that next, also as the CTO role.
+This is CTO work. Run it as `routing`'s CTO role: `node .agents/skills/routing/scripts/roles.mjs cto` prints its model and effort, and the profile wins. Below Full, ask before the strongest tier when `roles.mjs cto` prints it (see `routing`). Below Full, ask first, once per session, unless the profile says not to or the person already said yes. A yes covers every CTO job in the session. A session that can't switch models says so once and plans on the model it has. On Full automation: use the current model, record it in `docs/decisions.md`, and don't ask. It plans and designs. It doesn't redraw the approved screens (`idea`'s `references/wireframes-*.md`). It doesn't write issues; `issues` does that next, also as the CTO role.
 
 ## Why
 
-The old way builds in layers: the whole schema, then the whole API, then the whole UI, and you see nothing until the end. **Tracer bullets** cut thin **vertical slices.** Each one goes all the way through (schema → API → UI), so after the first one you can use something real and steer.
+Building in layers (all the schema, then all the API, then all the UI) shows nothing until the end. **Tracer bullets** cut thin **vertical slices.** Each one goes all the way through (schema → API → UI), so after the first one you can use something real and steer.
 
-**A pass is an improvement** to what's already there. Each pass makes its slices better than the last.
+**A pass improves** what's already there.
 
-**A slice is a column. A step is one thin cut of it.** A slice is one thing the app lets a person do: "the shared list". A step is the smallest change to a slice that a person can try: "add an item". Each pass cuts its slices into steps. One step is one issue and one pull request. Thin steps keep changes reaching the test site, so the person always has something new to try.
+**A slice is a column. A step is one thin cut of it.** A slice is one thing the app lets a person do: "the shared list". A step is the smallest change to a slice that a person can try: "add an item". Each pass cuts its slices into steps. One step is one issue and one pull request.
 
 It's standard agile: a step is a user story, a slice is the activity its stories belong to, passes and layers are iterations, the gate is the review, retro and backlog refinement, `features.md` is the backlog, and "Done means" in `docs/pyramid.md` is the definition of done.
 
-The MVP is not one slice and not one pass, so the slices **stack:**
+The MVP spans several slices and passes, so they **stack:**
 
 ```
 pass 3  Ready            ████                 the core polished · speed, a11y, SEO, launch checklist
@@ -85,7 +85,7 @@ pass 1  ████ ████ ████ ████ ████
 
 ## The next-goal note
 
-Planning the next pass from nothing at the gate leaves the loop idle between the last merge of one pass and the first issue of the next. So the plan for the next goal starts early, and its issues are written at the gate.
+Plan the next goal early, so the loop never idles between passes. Its issues are written at the gate.
 
 - **When:** the step that proves the current pass's riskiest idea (step 6) is merged and its journey works on main. Don't wait for the rest of the pass.
 - **Who:** `routing`'s CTO role, as one short job. It reads the outline, `docs/features.md`, `docs/decisions.md` and the code on main, and writes one file: `docs/next-goal.md`. It cuts no steps and writes no issues yet.
@@ -103,21 +103,21 @@ A step passes when all four are true:
 
 1. **A person can try it.** Write the try line: what they do on the test site, and what they see. *"Type milk and press Enter: it shows at the top of the list."* Can't write one? It isn't a step. Fold it into the first step that shows something.
 2. **It cuts through every layer it needs:** the screen, the logic and the data together. "Set up the database" and "build the API" are layers, not steps.
-3. **It's small:** size 4 or under on the complexity scale in `issues`, which is one screen, form or rule on a module that exists. A 5 to 7 says why it can't be cut, and at most one step in three is that big. **Its pull request stays under 1,000 changed lines,** not counting generated files, lockfiles and test fixtures. Write the estimate, tests included, in the Lines column: `about 300 lines`. Aim for about 400. A step at 1,000 or more is cut again before the issues are written. Only a change that can't be split, like a mechanical rename, writes `exception: <reason>`. The issue's `Size:` line starts from this cell, and the checker reads it the same way the issues check does.
+3. **It's small:** size 4 or under on the complexity scale in `issues`, which is one screen, form or rule on a module that exists. A 5 to 7 says why it can't be cut, and at most one step in three is that big. **Its pull request stays under 1,000 changed lines,** not counting generated files, lockfiles and test fixtures. Write the estimate, tests included, in the Lines column: `about 300 lines`. Aim for about 400. A step at 1,000 or more is cut again before the issues are written. Only a change that can't be split, like a mechanical rename, writes `exception: <reason>`. The issue's `Size:` line starts from this cell.
 4. **It's one thing:** one path, one rule or one state. An "and" in its name often means two steps; the checker warns on it.
 
 - **Count them.** Fewer than two steps per slice often means you listed slices, not steps: the checker warns. A slice that really is one step can stay one.
 - **Ways to cut:** the plainest path first, then one rule at a time, one kind of data at a time, one state at a time (empty, error, loading), and the simple version before the nice one. `references/slicing.md` has each one with an example.
-- **One schema change per slice per pass.** A migration puts a step in the risky lane, and below Full that lane can wait for the person. On Full the lane gets an extra agent review instead (#103). So a slice's first step adds its whole table as `docs/design.md` has it, and the steps after it use that table.
+- **One schema change per slice per pass.** A migration puts a step in the risky lane: below Full it can wait for the person; on Full it gets an extra agent review (#103). So a slice's first step adds its whole table as `docs/design.md` has it, and the steps after it use that table.
 - **An open question isn't a step.** Use `research`, or make the first step the thinnest one that would prove the idea wrong.
 
 ## Checking a plan
 
-Asked whether a plan is thin enough, or handed one that someone else wrote? Run the checker first, on the file as it is: `node .agents/skills/pyramid/scripts/check-plan.mjs docs/pyramid.md`. Report every error it prints. Then judge what a script can't: whether a person would really do each try line, and whether a step hides a layer behind a friendly name. Don't judge by eye alone. Don't change the plan unless asked.
+Asked whether a plan is thin enough, or handed one that someone else wrote? Run the checker first, on the file as it is: `node .agents/skills/pyramid/scripts/check-plan.mjs docs/pyramid.md`. Report every error it prints. Then judge what a script can't: whether a person would really do each try line, and whether a step hides a layer behind a friendly name. Don't change the plan unless asked.
 
 ## Rules
 
-- Every step, in every pass, ends with something a person can **try.** If they can't, it isn't a step yet.
+- Every step, in every pass, ends with something a person can **try** (the thin test).
 - Don't start pass 2 of anything until pass 1 of the core works.
 - A big feature with new screens: run both wireframes stages for them (`idea`'s `references/wireframes-layout.md` and `references/wireframes-detail.md`) and get the approval before you slice it.
 - Everything above the current pass is an outline. It gets steps only at its gate.

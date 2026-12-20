@@ -3,7 +3,7 @@
 Last checked: 2026-11-23. Official docs:
 - https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/yandex/
 
-How: read from Cloudflare's public docs repo (`cloudflare/cloudflare-docs`, commit of 2026-11-22). Yandex's own docs (yandex.com/dev/id) were blocked here and have no public docs repo. Cloudflare's page uses older Yandex names (for example "Yandex.Passport API" and "Callback URL #1"); Yandex's screen may say "Yandex ID API" and "Redirect URI" now. Both are given. `[V]` = matches Cloudflare's page. `[U]` = not checked.
+How: read from Cloudflare's public docs repo (`cloudflare/cloudflare-docs`, commit of 2026-11-22). Yandex's docs (yandex.com/dev/id) were blocked here. Cloudflare uses older Yandex names ("Yandex.Passport API", "Callback URL #1"); Yandex's screen may say "Yandex ID API" and "Redirect URI". Both are given. `[V]` = matches Cloudflare's page. `[U]` = not checked.
 
 **What it's for.** A "Sign in with Yandex" button on the Access page. Fills, in `.env.cloudflare.local` (git-ignored):
 
@@ -14,7 +14,7 @@ ACCESS_YANDEX_CLIENT_SECRET=
 
 You need your **team domain**: `<team>.cloudflareaccess.com` (setup-cloudflare prints it).
 
-**For `pnpm connect`.** The block below tells the script which names this file fills, where each one goes and which page to open. The steps stay in the sections below; the script prints them short. Format: the `secrets` skill.
+**For `pnpm connect`.** The block names what this file fills, where each goes and which page to open; the script prints the steps below short. Format: the `secrets` skill.
 
 ```json connect
 {
@@ -31,11 +31,11 @@ You need your **team domain**: `<team>.cloudflareaccess.com` (setup-cloudflare p
 
 ## Make each key
 
-For an agent driving the browser once the person has signed in (`secrets`, "Keys on Full"). Open the page and fill in what the row says. The button that makes or shows a secret value, and any code after it, are the person's. `[V]` = checked against Yandex's and Cloudflare's docs on 2026-11-26.
+For an agent driving the browser after the person signs in (`secrets`, "Keys on Full"). Fill in what the row says. The button that makes or shows a secret value, and any code after it, are the person's. `[V]` = checked against Yandex's and Cloudflare's docs on 2026-11-26.
 
 | Variable | Open | Pick |
 |---|---|---|
-| `ACCESS_YANDEX_CLIENT_ID`, `ACCESS_YANDEX_CLIENT_SECRET` | https://oauth.yandex.com/client/new | App type: for user login on your service (Yandex: the type can't change later). Under **Yandex ID API** (or **Yandex.Passport API**), tick **Access to email address**, **Access to user avatar** and **Access to username, first name and surname, gender**. Platform **Web services**, the callback URL in **Redirect URI** (or **Callback URL #1**). Stop there: the person presses **Create app**. The app's page shows the ClientID and the Client secret. `[V]` steps, `[U]` the deep link. |
+| `ACCESS_YANDEX_CLIENT_ID`, `ACCESS_YANDEX_CLIENT_SECRET` | https://oauth.yandex.com/client/new | App type: for user login on your service (Yandex: it can't change later). Under **Yandex ID API** (or **Yandex.Passport API**), tick **Access to email address**, **Access to user avatar** and **Access to username, first name and surname, gender**. Platform **Web services**, the callback URL in **Redirect URI** (or **Callback URL #1**). Stop there: the person presses **Create app**. The app's page shows the ClientID and the Client secret. `[V]` steps, `[U]` the deep link. |
 
 ## Walkthrough · about 5 minutes
 
@@ -56,6 +56,6 @@ Free. `[U]`
 
 ## Why / if it goes wrong
 
-- **No email in the sign-in:** the email scope in step 2 wasn't ticked. Access needs the email to match a policy.
+- **No email in the sign-in:** step 2's email scope wasn't ticked. Access needs the email to match a policy.
 - **Redirect error:** the callback URL isn't exact.
-- If Yandex's screen differs from both names above, follow Yandex's screen and tell the agent so it opens an issue to fix this file.
+- Yandex's screen matches neither name? Follow the screen and tell the agent to open an issue to fix this file.

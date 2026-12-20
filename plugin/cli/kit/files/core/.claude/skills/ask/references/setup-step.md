@@ -1,8 +1,6 @@
 # Setup step for you
 
-Load when the person must act outside the repo: make an account, paste a key into a file, click a dashboard setting, approve a deploy. Put the message in the ask, under the questions or in place of them.
-
-## The message
+Put this message in the ask, under the questions or in place of them.
 
 ```text
 Setup step for you · <what, in under 8 words> · about <N> minutes
@@ -19,5 +17,5 @@ Stuck? <the one most likely problem and its fix>.
 ## Rules
 
 - Numbered steps, one action each. Exact links and button names, not "go to settings".
-- For a secret value, follow the `secrets` skill's checklist. The person types the value into a file or a hidden prompt, never into chat.
+- For a secret value, follow the `secrets` skill's checklist.
 - **A key?** Do every step you can first (`secrets`, "Keys on Full"): open the page, make the key, open where it goes. The step you write holds only the sign-in and the paste.

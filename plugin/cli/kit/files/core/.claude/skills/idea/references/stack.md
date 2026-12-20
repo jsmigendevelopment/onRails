@@ -1,6 +1,8 @@
 # Tech grill: short, opinionated, overridable
 
-Read this at `idea` step 7, and in `join` when an area needs a default. It decides how an app gets built.
+Read this at `idea` step 7, and in `join` when an area needs a default.
+
+**Where to start.** In `join`, the repo already has its platform and one area is missing? Read through step 3 (the backend and the host), then only the missing area's step or table row, then "Write it down". `idea` step 7 reads it all.
 
 The person needn't know any of this. For each area, give your **recommended pick, why it fits this product, and one or two alternatives.** A beginner says "go with your picks"; an expert changes any. Keep rounds at three questions.
 
@@ -22,7 +24,9 @@ The platform comes first; everything else depends on it.
    | Backend on Workers | **TypeScript**: Start server functions or a Workers API, with D1 | One language, one deploy, fits the Workers runtime | Go off Workers, if the signs above appear |
    | Backend not on Workers | **Go backend** with a TypeScript web frontend (TanStack Start) that calls it | The owner's rule; a small fast binary that runs long jobs and holds connections on any host | TypeScript on Workers; Python with FastAPI (`stacks/python-fastapi/PACK.md`) when the work needs Python libraries |
 
-   No Go pack yet (#356): a Go pick takes the **No pack** path below.
+   No Go pack yet (#356): a Go pick takes the **No pack** path in "Stack packs" below.
+
+   **In `join`, and the missing area was the backend or the host?** Go to "Write it down" now.
 4. **Framework and language.** For a content-site pitch (marketing site, portfolio, blog or docs), offer the [Astro stack pack](https://github.com/jsmigendevelopment/onrails/tree/main/stacks/astro) first during `/idea`. If chosen, apply it in slice 0 with `npx onrails add astro` and follow the pack README.
 5. **UI kit and styling.** Always pick one, or the AI invents its own components and the UI drifts.
 6. **Architecture and folders:** a modular monolith with feature modules in a module-based folder structure (see [`templates/architecture.md`](../templates/architecture.md)). Pick the path alias (`@/`) and one example module, so agents copy its shape instead of inventing one.
@@ -108,7 +112,7 @@ The platform comes first; everything else depends on it.
 
 If a database is picked, make it a real decision: switching engines after launch means a new SQL dialect and a data migration.
 
-**Cloudflare first:** if Cloudflare offers a need on its free tier, recommend it. One account, one bill, one dashboard.
+**Cloudflare first:** if Cloudflare offers a need on its free tier, recommend it.
 
 Other platforms have no fixed default. Recommend the mainstream choice: a niche stack takes more correction rounds with an AI. Anything crucial and unclear goes to `research`.
 
