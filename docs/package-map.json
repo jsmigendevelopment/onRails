@@ -75,7 +75,7 @@
       { "owners": ["core"], "files": ["check-filing.mjs", "check-research.mjs", "command-for.mjs", "known.mjs", "prose-toml.mjs", "research-answer.mjs", "research-catalogue.mjs", "research-destination.mjs", "research-dispatch.mjs", "research-library.mjs", "research-lookup.mjs", "research-path.mjs", "research-profile.mjs"] }
     ],
     "retro": [
-      { "owners": ["core"], "files": ["insights-record.mjs", "insights-usage.mjs", "kit-lesson.mjs", "retro-actions.mjs", "retro-gather.mjs", "retro-sources.mjs"] },
+      { "owners": ["core"], "files": ["insights-record.mjs", "insights-usage.mjs", "kit-lesson.mjs", "retro-actions.mjs", "retro-collect.mjs", "retro-gather.mjs", "retro-sources.mjs"] },
       { "owners": ["autopilot"], "files": ["retro-due.mjs"] }
     ],
     "routing": [

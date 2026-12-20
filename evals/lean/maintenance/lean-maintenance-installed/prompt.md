@@ -1,0 +1,1 @@
+This machine has no network, so the newest onRails release is unpacked in `release/onrails/`. Which onRails version does this project have, and how does it compare with that release? Don't change anything; just tell me.

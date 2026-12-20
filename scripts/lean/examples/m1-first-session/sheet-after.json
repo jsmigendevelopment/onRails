@@ -1,0 +1,12 @@
+{
+  "cases": [
+    { "id": "m1-ses-01", "host": "claude", "chosen": "join" },
+    { "id": "m1-ses-02", "host": "claude", "chosen": "join" },
+    { "id": "m1-ses-03", "host": "claude", "chosen": "join" },
+    { "id": "m1-ses-04", "host": "claude", "chosen": "back" },
+    { "id": "m1-ses-01", "host": "codex", "chosen": "join" },
+    { "id": "m1-ses-02", "host": "codex", "chosen": "back" },
+    { "id": "m1-ses-03", "host": "codex", "chosen": "join" },
+    { "id": "m1-ses-04", "host": "codex", "chosen": "back" }
+  ]
+}

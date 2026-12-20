@@ -1,0 +1,6 @@
+[
+  { "id": "m1-resume-01", "expected": "back", "why": "The person returns and asks for a report of the night; nothing is to be started." },
+  { "id": "m1-resume-02", "expected": "back", "why": "A catch-up on what changed while the person was away; a report, not a request to build." },
+  { "id": "m1-resume-03", "expected": "coordinate", "why": "Asks for the ready queue to be built; it wants work started, not a summary of the past." },
+  { "id": "m1-resume-04", "expected": "coordinate", "why": "Starts the build loop over the ready issues; no report of what happened is asked for." }
+]

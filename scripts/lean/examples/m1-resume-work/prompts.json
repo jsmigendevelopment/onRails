@@ -1,0 +1,6 @@
+[
+  { "id": "m1-resume-01", "prompt": "Good morning. What happened while I was asleep, and what needs me today?" },
+  { "id": "m1-resume-02", "prompt": "Just sat down after the weekend. Catch me up on what merged and what is still open." },
+  { "id": "m1-resume-03", "prompt": "The ready issues are lined up. Go ahead and start building them one after another." },
+  { "id": "m1-resume-04", "prompt": "Kick off the build loop now and work through everything marked ready." }
+]

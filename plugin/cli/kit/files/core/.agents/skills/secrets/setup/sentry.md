@@ -4,12 +4,20 @@ Last checked: 2026-11-23. Rules every recipe shares: [`README.md`](README.md). K
 
 **The handoff code is a credential:** it signs the Sentry CLI in to the person's account. The person types it only at the hidden prompt in the Sentry walkthrough that `pnpm connect sentry` prints (or the `secrets` checklist's copy), in their own terminal, never in chat, an issue, a commit or the repo. Pasted here? Don't repeat it; tell them to let it expire and get a new one.
 
+**Where to stop.** Sentry already set up and only checking it? Read to the end of "Verify", then stop. Not signed in, or setting it up: read on.
+
 ## Ask first
 
 - Does the app already use Sentry? Search for `sentry`. Add-on applied? This recipe only adds the CLI sign-in.
 - Does the person have a Sentry account? There's no agent sign-up: they go to https://sentry.io/signup/.
 - *"Sentry can hand this setup to me with a one-time code from its dashboard. You type the code into a hidden prompt in your own terminal, never here. Or you sign in with `sentry auth login`, or we skip the CLI and you paste the DSN into a file. Which? (Recommended: the handoff code.)"*
 - Before creating a Sentry project: *"Create a project named `<app>` for the JavaScript / Cloudflare platform?"*
+
+## Verify
+
+- `pnpm dlx sentry@0.50.0 auth status` says signed in.
+- A thrown test error on the test site shows in Sentry's **Issues** with readable file names and lines (the add-on's Verify).
+- **The test error trigger is temporary.** Remove it in the same branch.
 
 ## The vendor's steps, reviewed
 
@@ -36,13 +44,7 @@ Sentry's entry point is "Read and follow https://sentry.io/agent-handoff.md verb
 - **Skip the onboarding progress calls.** The kit keeps every code out of the chat. They only update Sentry's onboarding page, and a skipped call never fails setup.
 - **SDK setup is the `sentry` add-on,** not Sentry's guide. The add-on keeps errors only (`tracesSampleRate: 0`), no Session Replay, and scrubs cookies, auth headers, bodies, IPs and emails. Tracing, logs or replay are the person's decision in `docs/decisions.md`, because they send more personal data.
 - **DSN and token through the provider file and `pnpm connect`.** `sentry dsn list` prints the DSN: not secret, but it still goes through `connect`. The auth token for source map uploads is an Organization Token the person makes.
-- **The test error trigger is temporary.** Remove it in the same branch.
 - `sentry` on npm is FSL-1.1-Apache-2.0 (source-available). Run it with `pnpm dlx`; never add it to the app's dependencies.
-
-## Verify
-
-- `pnpm dlx sentry@0.50.0 auth status` says signed in.
-- A thrown test error on the test site shows in Sentry's **Issues** with readable file names and lines (the add-on's Verify).
 
 ## Sources
 

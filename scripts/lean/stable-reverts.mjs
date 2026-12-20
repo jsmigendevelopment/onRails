@@ -1,31 +1,28 @@
 #!/usr/bin/env node
-// #3103 slice 5 (M1, docs/lean-core.md): when a reverted integration reached the owner (the stable branch), if ever.
-// It reads the same input as stable-delay.mjs, plus each kit's explicit reverts, and measures with that script's
-// reader (stableDelay) unchanged, so a merge, a promotion and a first delivery mean exactly what they mean there.
+// #3103 slice 5 (M1, docs/lean-core.md): when a reverted integration reached the owner. It reads stable-delay.mjs's
+// input plus explicit reverts, and uses stableDelay unchanged to validate merges and promotions and to count the
+// integration history, so a merge, a promotion and a delivery mean exactly what they mean there.
+// It reads only its input file: no network, no logs, no other files.
 //   node scripts/lean/stable-reverts.mjs [--json] <input.json>
 // Input: stable-delay.mjs input, where each kit may add
-//   "reverts": [ { "revision": "<id>", "at": "<ISO UTC>" } ]   (the time the revert merged)
+//   "reverts": [ { "revision": "<merged revision it removes>", "at": "<ISO UTC>" } ]
 // Rules:
-// - Integration history counts every merged change, reverted or not.
-// - A change reverted at or before the first successful promotion that carries it never reached stable: it is
-//   removed before delivery and contributes nothing to first delivery, even when a stale promotion still lists it.
-// - A change reverted after its first delivery did reach stable: it counts as delivered, and its revert is reported
-//   separately with the time it took to reach stable. A promotion after the revert does not deliver it again.
-// - A kit with no "reverts" field did not observe reverts: reported as null (unmeasured), never as zero reverts.
-// - A revert of a change not merged in the kit, before it merged, or twice is refused.
-// Example: changes a and b merge at 10:00 and 10:10, b is reverted at 10:20, and a promotion at 10:30 lists both:
-//   integrated 2, reverted 1; delivered 1 of 1 retained, 30 minutes to first stable; 1 removed before stable.
-// JSON: { status, kits: [ { name, integration: { merged, reverted }, delivery: <stable-delay kit report, retained
-//   changes>, reverts: { total, beforeDelivery, afterDelivery, afterDeliveryMinutes } | null } ], total }
-// Output holds kit names and counts only: no revisions, times, paths or project identities.
-// Exit 0: at least one kit observed reverts and delivered a retained change. Exit 1: report printed, nothing
-// measured. Exit 2: bad arguments or input.
+// - A revert removes its revision from every successful promotion at or after the revert. A promotion that still
+//   lists the revision then delivers nothing for it (the revision stays in history; the change is gone).
+// - Retained: merged and never reverted. Only retained changes contribute to first delivery (count and minutes).
+// - A reverted change is reported separately: reverted before delivery (it never reached the owner), or reverted after
+//   delivery (it reached the owner first; the minutes from its merge to that first delivery are shown).
+// - Integration history keeps every merge, reverted or not, and equals stable-delay.mjs's merged count.
+// - A revert of a revision with no merge in the kit is counted as "not integrated here", never measured. A revision
+//   reverted twice, or reverted before it merged, is refused. A kit with no delivery has null minutes: unmeasured.
+// Output holds kit names and counts only: no revisions, times, paths or project identities. Exit 2: bad arguments or input.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { InputError, stableDelay } from "./stable-delay.mjs";
 
 const USAGE = "usage: stable-reverts.mjs [--json] <input.json>";
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
+const round = (n) => Math.round(n * 100) / 100;
 
 function instant(value, where) {
   const ms = typeof value === "string" && UTC.test(value) ? Date.parse(value) : NaN;
@@ -33,47 +30,7 @@ function instant(value, where) {
   return ms;
 }
 
-/** Revert time per revision, or null when the kit did not observe reverts. Input already passed stableDelay. */
-function revertsOf(kit, k) {
-  if (kit.reverts === undefined) return null;
-  const where = `kits[${k}].reverts`;
-  if (!Array.isArray(kit.reverts)) throw new InputError(`${where}: expected an array`);
-  const merged = new Map(kit.merges.map((m) => [m.revision, Date.parse(m.at)]));
-  const reverted = new Map();
-  kit.reverts.forEach((r, i) => {
-    const at = `${where}[${i}]`;
-    if (!r || typeof r !== "object") throw new InputError(`${at}: expected an object`);
-    if (!merged.has(r.revision)) throw new InputError(`${at}.revision: not merged in this kit`);
-    if (reverted.has(r.revision)) throw new InputError(`${at}.revision: reverted twice`);
-    const ms = instant(r.at, `${at}.at`);
-    if (ms < merged.get(r.revision)) throw new InputError(`${at}.at: before the change merged`);
-    reverted.set(r.revision, ms);
-  });
-  return reverted;
-}
-
-/** Minutes from merge to first delivery of a reverted change, or null when its revert came first. */
-function reachedBeforeRevert(kit, revision, revertAt) {
-  const mergedAt = Date.parse(kit.merges.find((m) => m.revision === revision).at);
-  const first = kit.promotions
-    .filter((p) => p.status === "succeeded" && p.revisions.includes(revision))
-    .map((p) => Date.parse(p.at))
-    .filter((at) => at >= mergedAt && at < revertAt)
-    .sort((a, b) => a - b)[0];
-  return first === undefined ? null : (first - mergedAt) / 60000;
-}
-
-/** The kit as stable-delay.mjs should see it once reverts are applied: removed changes and post-revert listings dropped. */
-function retainedKit(kit, reverted, removed) {
-  const carries = (rev, at) => !reverted.has(rev) || Date.parse(at) < reverted.get(rev);
-  return {
-    ...kit,
-    merges: kit.merges.filter((m) => !removed.has(m.revision)),
-    promotions: kit.promotions.map((p) => ({ ...p, revisions: p.revisions.filter((rev) => !removed.has(rev) && carries(rev, p.at)) })),
-  };
-}
-
-const round = (n) => Math.round(n * 100) / 100;
+/** Total, mean, median, min and max of minutes; null when there are none (unmeasured, not zero). */
 function stats(minutes) {
   if (minutes.length === 0) return null;
   const sorted = [...minutes].sort((a, b) => a - b);
@@ -86,70 +43,108 @@ function stats(minutes) {
   };
 }
 
-/** Per-kit and total integration, retained delivery and reverts. Throws InputError on bad input. */
-export function stableReverts(input) {
-  const history = stableDelay(input); // validates kits, merges and promotions exactly as slice 2 does
-  const retained = [];
-  const minutes = [];
-  const kits = input.kits.map((kit, k) => {
-    const reverted = revertsOf(kit, k);
-    const removed = new Set();
-    const after = [];
-    for (const [rev, at] of reverted ?? []) {
-      const m = reachedBeforeRevert(kit, rev, at);
-      if (m === null) removed.add(rev);
-      else after.push(m);
-    }
-    const kitRetained = reverted === null ? kit : retainedKit(kit, reverted, removed);
-    retained.push(kitRetained);
-    minutes.push(...after);
-    return {
-      name: kit.name,
-      integration: { merged: history.kits[k].merged, reverted: reverted === null ? null : reverted.size },
-      delivery: stableDelay({ kits: [kitRetained] }).kits[0],
-      reverts: reverted === null ? null : { total: reverted.size, beforeDelivery: removed.size, afterDelivery: after.length, afterDeliveryMinutes: stats(after) },
-    };
+/** Revert times by revision for one kit; refuses a revision reverted twice. */
+function reverts(kit, k) {
+  const where = `kits[${k}].reverts`;
+  const out = new Map();
+  if (kit.reverts === undefined) return out;
+  if (!Array.isArray(kit.reverts)) throw new InputError(`${where}: expected an array`);
+  kit.reverts.forEach((r, i) => {
+    const at = `${where}[${i}]`;
+    if (!r || typeof r !== "object") throw new InputError(`${at}: expected an object`);
+    if (typeof r.revision !== "string" || r.revision === "") throw new InputError(`${at}.revision: expected a non-empty string`);
+    if (out.has(r.revision)) throw new InputError(`${at}.revision: reverted twice in this kit`);
+    out.set(r.revision, instant(r.at, `${at}.at`));
   });
-  const observed = kits.filter((k) => k.reverts !== null);
-  const sum = (rows, key) => rows.reduce((s, r) => s + r[key], 0);
+  return out;
+}
+
+function measureKit(kit, k, history) {
+  const reverted = reverts(kit, k);
+  const merged = new Map(kit.merges.map((m) => [m.revision, Date.parse(m.at)]));
+  const ordered = kit.promotions
+    .map((p, i) => ({ i, at: Date.parse(p.at), ok: p.status === "succeeded", revisions: new Set(p.revisions) }))
+    .filter((p) => p.ok)
+    .sort((a, b) => a.at - b.at || a.i - b.i);
+  let notIntegrated = 0;
+  for (const [rev, at] of reverted) {
+    if (!merged.has(rev)) { notIntegrated += 1; continue; }
+    if (at < merged.get(rev)) throw new InputError(`kits[${k}].reverts: reverted a revision before it merged`);
+  }
+  const retained = [];
+  const reachedOwner = [];
+  let beforeDelivery = 0;
+  for (const [rev, mergedAt] of merged) {
+    const revertAt = reverted.get(rev) ?? Infinity;
+    const first = ordered.find((p) => p.revisions.has(rev) && p.at >= mergedAt && p.at < revertAt);
+    const minutes = first ? (first.at - mergedAt) / 60000 : null;
+    if (revertAt === Infinity) retained.push(minutes);
+    else if (minutes === null) beforeDelivery += 1;
+    else reachedOwner.push(minutes);
+  }
+  const delivered = retained.filter((m) => m !== null);
+  return {
+    name: kit.name,
+    integrated: history.merged,
+    retained: retained.length,
+    delivered: delivered.length,
+    unpromoted: retained.length - delivered.length,
+    delayMinutes: stats(delivered),
+    reverts: {
+      total: reverted.size - notIntegrated,
+      beforeDelivery,
+      afterDelivery: reachedOwner.length,
+      reachedOwnerMinutes: stats(reachedOwner),
+      notIntegratedHere: notIntegrated,
+    },
+    _delivered: delivered,
+    _reached: reachedOwner,
+  };
+}
+
+/** Per-kit and total first delivery of retained changes, with reverts reported separately. Throws InputError. */
+export function stableReverts(input) {
+  const history = stableDelay(input); // validates merges, promotions and kits; its merged count is the integration history
+  const measured = input.kits.map((kit, k) => measureKit(kit, k, history.kits[k]));
+  const sum = (f) => measured.reduce((s, m) => s + f(m), 0);
   const total = {
-    kits: kits.length,
-    integration: { merged: history.total.merged, reverted: observed.length === 0 ? null : sum(observed.map((k) => k.reverts), "total") },
-    delivery: stableDelay({ kits: retained }).total,
-    reverts: observed.length === 0 ? null : {
-      total: sum(observed.map((k) => k.reverts), "total"),
-      beforeDelivery: sum(observed.map((k) => k.reverts), "beforeDelivery"),
-      afterDelivery: sum(observed.map((k) => k.reverts), "afterDelivery"),
-      afterDeliveryMinutes: stats(minutes),
+    kits: measured.length,
+    integrated: sum((m) => m.integrated),
+    retained: sum((m) => m.retained),
+    delivered: sum((m) => m.delivered),
+    unpromoted: sum((m) => m.unpromoted),
+    delayMinutes: stats(measured.flatMap((m) => m._delivered)),
+    reverts: {
+      total: sum((m) => m.reverts.total),
+      beforeDelivery: sum((m) => m.reverts.beforeDelivery),
+      afterDelivery: sum((m) => m.reverts.afterDelivery),
+      reachedOwnerMinutes: stats(measured.flatMap((m) => m._reached)),
+      notIntegratedHere: sum((m) => m.reverts.notIntegratedHere),
     },
   };
-  const status = observed.some((k) => k.delivery.delivered > 0) ? "measured" : "unmeasured";
-  return { status, kits, total };
+  const kits = measured.map(({ _delivered, _reached, ...rest }) => rest);
+  const reconciles = kits.every((m) => m.retained + m.reverts.total === m.integrated) && total.integrated === history.total.merged;
+  return { kits, total, reconciles };
 }
 
-function delayLine(d) {
-  if (d === null) return "time to first stable: unmeasured (no delivered change)";
-  return `time to first stable: total ${d.total} min, mean ${d.mean}, median ${d.median}, min ${d.min}, max ${d.max}`;
-}
+const minutesLine = (label, d, none) => (d === null ? `${label}: unmeasured (${none})`
+  : `${label}: total ${d.total} min, mean ${d.mean}, median ${d.median}, min ${d.min}, max ${d.max}`);
 
 function block(label, r) {
-  const reverted = r.integration.reverted === null ? "reverts not observed" : `reverted ${r.integration.reverted}`;
-  const lines = [
-    `${label}: integrated ${r.integration.merged} changes, ${reverted}`,
-    `  retained: delivered ${r.delivery.delivered} of ${r.delivery.merged}, unpromoted ${r.delivery.unpromoted}; ${delayLine(r.delivery.delayMinutes)}`,
+  const v = r.reverts;
+  return [
+    `${label}: integrated ${r.integrated}, retained ${r.retained}; delivered ${r.delivered} of ${r.retained} retained, unpromoted ${r.unpromoted}`,
+    `  ${minutesLine("time to first stable", r.delayMinutes, "no delivered retained change")}`,
+    `  reverts ${v.total}: before delivery ${v.beforeDelivery}, after delivery ${v.afterDelivery}; reverted but not integrated here ${v.notIntegratedHere}`,
+    `  ${minutesLine("reverted change reached the owner", v.reachedOwnerMinutes, "no reverted change was delivered first")}`,
   ];
-  if (r.reverts !== null) {
-    const late = r.reverts.afterDeliveryMinutes === null ? "" : ` (mean ${r.reverts.afterDeliveryMinutes.mean} min to reach stable first)`;
-    lines.push(`  reverts: ${r.reverts.beforeDelivery} removed before reaching stable, ${r.reverts.afterDelivery} after reaching stable${late}`);
-  }
-  return lines;
 }
 
 /** Plain-text report: kit names and counts only. */
-export function formatReverts(result) {
+export function format(result) {
   const lines = result.kits.flatMap((k) => block(`kit ${k.name}`, k));
   lines.push(...block(`total (${result.total.kits} kits)`, result.total));
-  if (result.status !== "measured") lines.push("unmeasured: no retained change reached stable in a kit with observed reverts");
+  lines.push(result.reconciles ? "integration history reconciles with stable-delay.mjs" : "integration history does NOT reconcile with stable-delay.mjs");
   return `${lines.join("\n")}\n`;
 }
 
@@ -162,8 +157,8 @@ function main(argv) {
   }
   try {
     const result = stableReverts(JSON.parse(readFileSync(files[0], "utf8")));
-    process.stdout.write(json ? `${JSON.stringify(result, null, 2)}\n` : formatReverts(result));
-    return result.status === "measured" ? 0 : 1;
+    process.stdout.write(json ? `${JSON.stringify(result, null, 2)}\n` : format(result));
+    return 0;
   } catch (error) {
     if (!(error instanceof InputError || error instanceof SyntaxError || error?.code === "ENOENT")) throw error;
     // The reason names a field path, never the input's values.

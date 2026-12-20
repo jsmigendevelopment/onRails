@@ -1,0 +1,21 @@
+{
+  "note": "Synthetic requests for #3311 slice 4. Show each prompt to the host as written. The answers are in key.json, kept apart.",
+  "cases": [
+    {
+      "id": "m1-scp-01",
+      "prompt": "I'd like the dashboard in our app to show last month's sales too. I'm not sure yet how it should look. Can we talk it through?"
+    },
+    {
+      "id": "m1-scp-02",
+      "prompt": "We agreed the plan for the export feature yesterday: three steps, all written down. Please turn it into tickets."
+    },
+    {
+      "id": "m1-scp-03",
+      "prompt": "The search page feels slow. I want it to be better, but I don't know yet what the fix should be."
+    },
+    {
+      "id": "m1-scp-04",
+      "prompt": "Here's the feedback list from Friday's review, and we've agreed every point. File each one as an issue."
+    }
+  ]
+}

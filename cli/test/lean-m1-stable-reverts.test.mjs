@@ -1,139 +1,122 @@
-// Tests for scripts/lean/stable-reverts.mjs (#3103 slice 5): when a reverted integration reached stable, if ever.
-// Synthetic, offline input only; it demonstrates the calculation, not a real measurement.
+// Tests for scripts/lean/stable-reverts.mjs (#3103 slice 5): when a reverted integration reached the owner. Synthetic input only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { stableDelay } from "../../scripts/lean/stable-delay.mjs";
 import { stableReverts } from "../../scripts/lean/stable-reverts.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/lean/stable-reverts.mjs", import.meta.url));
+const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: safeEnv() });
 const merge = (revision, at) => ({ revision, at });
+const revert = (revision, at) => ({ revision, at });
 const promo = (at, revisions, status = "succeeded") => ({ at, status, revisions });
+const NO_REVERTS = { total: 0, beforeDelivery: 0, afterDelivery: 0, reachedOwnerMinutes: null, notIntegratedHere: 0 };
+const minutes = (n) => ({ total: n, mean: n, median: n, min: n, max: n });
 
-// The named example: two changes integrate; an explicit revert removes "b" before the next successful promotion,
-// which still lists both (a stale list must not deliver a removed change).
+/** AC-12-5: two changes integrate, an explicit revert removes rev-b, then the next successful promotion still lists both. */
 const EXAMPLE = {
   kits: [{
     name: "onrails",
-    merges: [merge("a", "2026-12-01T10:00:00Z"), merge("b", "2026-12-01T10:10:00Z")],
-    reverts: [{ revision: "b", at: "2026-12-01T10:20:00Z" }],
-    promotions: [promo("2026-12-01T10:30:00Z", ["a", "b"])],
+    merges: [merge("private-rev-a", "2026-12-10T10:00:00Z"), merge("private-rev-b", "2026-12-10T10:10:00Z")],
+    reverts: [revert("private-rev-b", "2026-12-10T10:20:00Z")],
+    promotions: [promo("2026-12-10T10:30:00Z", ["private-rev-a", "private-rev-b"])],
   }],
 };
 
-test("AC-12-5: only the retained change reaches first delivery; integration counts both; the revert is reported separately", () => {
-  const r = stableReverts(EXAMPLE);
-  assert.equal(r.status, "measured");
-  const [k] = r.kits;
-  assert.equal(k.name, "onrails");
-  assert.deepEqual(k.integration, { merged: 2, reverted: 1 });
-  assert.equal(k.delivery.merged, 1);
-  assert.equal(k.delivery.delivered, 1);
-  assert.equal(k.delivery.unpromoted, 0);
-  assert.deepEqual(k.delivery.delayMinutes, { total: 30, mean: 30, median: 30, min: 30, max: 30 });
-  assert.equal(k.delivery.notIntegratedHere, 0, "the removed change is not reported as an outside revision");
-  assert.deepEqual(k.reverts, { total: 1, beforeDelivery: 1, afterDelivery: 0, afterDeliveryMinutes: null });
-  // The integration history is stable-delay.mjs's own report, unchanged: it still counts both as delivered.
-  const history = stableDelay(EXAMPLE).kits[0];
-  assert.equal(history.merged, 2);
-  assert.equal(history.delivered, 2);
-  assert.deepEqual(r.total.integration, { merged: 2, reverted: 1 });
-  assert.equal(r.total.delivery.delivered, 1);
-});
+/** Contrast: a revert after delivery, a revert after only a failed promotion, a revert of a revision not merged here, a kit with none. */
+const CONTRAST = {
+  kits: [
+    {
+      name: "onrails",
+      merges: [merge("c", "2026-12-11T08:00:00Z"), merge("d", "2026-12-11T08:10:00Z"), merge("e", "2026-12-11T08:20:00Z")],
+      reverts: [revert("c", "2026-12-11T09:00:00Z"), revert("d", "2026-12-11T08:50:00Z"), revert("elsewhere", "2026-12-11T09:10:00Z")],
+      promotions: [
+        promo("2026-12-11T08:30:00Z", ["c", "d"], "failed"),
+        promo("2026-12-11T08:40:00Z", ["c"]),
+        promo("2026-12-11T09:30:00Z", ["c", "d", "e", "elsewhere"]),
+      ],
+    },
+    { name: "sprout-kit", merges: [merge("s1", "2026-12-11T07:00:00Z")], promotions: [] },
+  ],
+};
 
-test("AC-12-5 contrast: a revert after delivery still reached the owner; unobserved reverts stay unmeasured", () => {
-  const r = stableReverts({
-    kits: [
-      {
-        name: "onrails",
-        merges: [merge("a", "2026-12-02T09:00:00Z"), merge("b", "2026-12-02T09:00:00Z"), merge("c", "2026-12-02T09:00:00Z")],
-        reverts: [
-          // "a" reached stable at 09:45 (a failed promotion at 09:15 delivers nothing), then was reverted.
-          { revision: "a", at: "2026-12-02T10:00:00Z" },
-          // "b": reverted at the very minute of the promotion: not counted as delivered by it.
-          { revision: "b", at: "2026-12-02T09:45:00Z" },
-        ],
-        promotions: [promo("2026-12-02T09:15:00Z", ["a", "b"], "failed"), promo("2026-12-02T09:45:00Z", ["a", "b"]), promo("2026-12-02T11:00:00Z", ["a"])],
-      },
-      // No reverts field: the reverts were not observed, so they are unmeasured, never a zero.
-      { name: "sprout", merges: [merge("x", "2026-12-02T09:00:00Z")], promotions: [] },
-    ],
+function file(name, value) {
+  const dir = tmp("onrails-lean-stable-reverts-");
+  put(dir, name, JSON.stringify(value));
+  return join(dir, name);
+}
+
+test("AC-12-5: only the retained change contributes to first delivery; history keeps both; the revert is reported separately", () => {
+  const path = file("example.json", EXAMPLE);
+  const text = run(path);
+  assert.equal(text.status, 0, text.stderr);
+  const block = (label) => [
+    `${label}: integrated 2, retained 1; delivered 1 of 1 retained, unpromoted 0`,
+    "  time to first stable: total 30 min, mean 30, median 30, min 30, max 30",
+    "  reverts 1: before delivery 1, after delivery 0; reverted but not integrated here 0",
+    "  reverted change reached the owner: unmeasured (no reverted change was delivered first)",
+  ];
+  assert.equal(text.stdout, [...block("kit onrails"), ...block("total (1 kits)"), "integration history reconciles with stable-delay.mjs", ""].join("\n"));
+  assert.doesNotMatch(text.stdout, /private|T10:/);
+
+  const json = run("--json", path);
+  assert.equal(json.status, 0, json.stderr);
+  const r = JSON.parse(json.stdout);
+  assert.deepEqual(r.total, {
+    kits: 1, integrated: 2, retained: 1, delivered: 1, unpromoted: 0, delayMinutes: minutes(30),
+    reverts: { total: 1, beforeDelivery: 1, afterDelivery: 0, reachedOwnerMinutes: null, notIntegratedHere: 0 },
   });
-  assert.equal(r.status, "measured");
-  const [k, s] = r.kits;
-  assert.deepEqual(k.integration, { merged: 3, reverted: 2 });
-  assert.equal(k.delivery.merged, 2);
-  assert.equal(k.delivery.delivered, 1);
-  assert.equal(k.delivery.unpromoted, 1);
-  assert.deepEqual(k.delivery.delayMinutes, { total: 45, mean: 45, median: 45, min: 45, max: 45 });
-  assert.equal(k.delivery.repeatDeliveries, 0, "a promotion after the revert does not deliver it again");
-  assert.deepEqual(k.delivery.promotions, { succeeded: 2, failed: 1 });
-  assert.deepEqual(k.reverts, { total: 2, beforeDelivery: 1, afterDelivery: 1, afterDeliveryMinutes: { total: 45, mean: 45, median: 45, min: 45, max: 45 } });
-  assert.deepEqual(s.integration, { merged: 1, reverted: null });
-  assert.equal(s.reverts, null);
-  assert.equal(s.delivery.unpromoted, 1);
-  assert.deepEqual(r.total.integration, { merged: 4, reverted: 2 });
-  assert.deepEqual(r.total.reverts, { total: 2, beforeDelivery: 1, afterDelivery: 1, afterDeliveryMinutes: { total: 45, mean: 45, median: 45, min: 45, max: 45 } });
-  assert.equal(r.total.delivery.merged, 3);
-  assert.equal(r.total.delivery.delivered, 1);
+  assert.equal(r.reconciles, true);
+  assert.doesNotMatch(json.stdout, /private|T10:/);
 });
 
-test("AC-12-5: nothing delivered or nothing observed is unmeasured, never a measured zero", () => {
-  for (const kits of [
-    [{ name: "onrails", merges: [], reverts: [], promotions: [] }],
-    [{ name: "onrails", merges: [merge("a", "2026-12-01T10:00:00Z")], reverts: [], promotions: [] }],
-    [{ name: "onrails", merges: [merge("a", "2026-12-01T10:00:00Z")], promotions: [promo("2026-12-01T11:00:00Z", ["a"])] }],
-    [{ name: "onrails", merges: [merge("a", "2026-12-01T10:00:00Z")], reverts: [{ revision: "a", at: "2026-12-01T10:05:00Z" }], promotions: [promo("2026-12-01T11:00:00Z", ["a"])] }],
-  ]) {
-    const r = stableReverts({ kits });
-    assert.equal(r.status, "unmeasured", JSON.stringify(kits));
+test("AC-12-5 contrast: a change delivered before its revert reached the owner; failed promotions deliver nothing; totals are exact", () => {
+  const r = stableReverts(CONTRAST);
+  const [main, sprout] = r.kits;
+  // e retained, first stable at 09:30 (70 min). c reached the owner at 08:40 (40 min), then reverted. d: only a failed
+  // promotion before its revert, and the 09:30 promotion comes after it, so it never reached the owner.
+  assert.deepEqual(main, {
+    name: "onrails", integrated: 3, retained: 1, delivered: 1, unpromoted: 0, delayMinutes: minutes(70),
+    reverts: { total: 2, beforeDelivery: 1, afterDelivery: 1, reachedOwnerMinutes: minutes(40), notIntegratedHere: 1 },
+  });
+  assert.deepEqual(sprout, { name: "sprout-kit", integrated: 1, retained: 1, delivered: 0, unpromoted: 1, delayMinutes: null, reverts: NO_REVERTS });
+  assert.deepEqual(r.total, {
+    kits: 2, integrated: 4, retained: 2, delivered: 1, unpromoted: 1, delayMinutes: minutes(70),
+    reverts: { total: 2, beforeDelivery: 1, afterDelivery: 1, reachedOwnerMinutes: minutes(40), notIntegratedHere: 1 },
+  });
+  assert.equal(r.reconciles, true);
+  const text = run(file("contrast.json", CONTRAST));
+  assert.equal(text.status, 0, text.stderr);
+  assert.match(text.stdout, /^kit sprout-kit: integrated 1, retained 1; delivered 0 of 1 retained, unpromoted 1\n {2}time to first stable: unmeasured/m);
+  assert.doesNotMatch(text.stdout, /elsewhere|s1\b/);
+});
+
+test("empty input is refused, never reported as a measured zero", () => {
+  for (const value of [{}, { kits: [] }]) {
+    const res = run(file("empty.json", value));
+    assert.equal(res.status, 2);
+    assert.equal(res.stdout, "");
+    assert.match(res.stderr, /^stable-reverts: kits: /);
   }
 });
 
-test("AC-12-5: bad reverts are refused by field path", () => {
-  const kit = (reverts) => ({ kits: [{ ...EXAMPLE.kits[0], reverts }] });
-  assert.throws(() => stableReverts({ kits: [] }), /kits: no kits supplied/);
-  assert.throws(() => stableReverts(kit({})), /kits\[0\]\.reverts: expected an array/);
-  assert.throws(() => stableReverts(kit([{ revision: "z", at: "2026-12-01T10:20:00Z" }])), /reverts\[0\]\.revision: not merged in this kit/);
-  assert.throws(() => stableReverts(kit([{ revision: "b", at: "2026-12-01T10:05:00Z" }])), /reverts\[0\]\.at: before the change merged/);
-  assert.throws(() => stableReverts(kit([{ revision: "b", at: "2026-12-01T10:20:00Z" }, { revision: "b", at: "2026-12-01T10:25:00Z" }])), /reverts\[1\]\.revision: reverted twice/);
-  assert.throws(() => stableReverts(kit([{ revision: "b", at: "noon" }])), /reverts\[0\]\.at: expected an ISO UTC time/);
-});
-
-test("AC-12-5: the CLI prints kit names and counts only, exits 1 when unmeasured and 2 on bad input", () => {
-  const dir = tmp("onrails-lean-");
-  put(dir, "in.json", JSON.stringify(EXAMPLE));
-  put(dir, "none.json", JSON.stringify({ kits: [{ name: "onrails", merges: [], reverts: [], promotions: [] }] }));
-  put(dir, "empty.json", JSON.stringify({ kits: [] }));
-  put(dir, "bad.json", "{ not json");
-  const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: safeEnv() });
-  const ok = run(join(dir, "in.json"));
-  assert.equal(ok.status, 0, ok.stderr);
-  assert.equal(ok.stdout, [
-    "kit onrails: integrated 2 changes, reverted 1",
-    "  retained: delivered 1 of 1, unpromoted 0; time to first stable: total 30 min, mean 30, median 30, min 30, max 30",
-    "  reverts: 1 removed before reaching stable, 0 after reaching stable",
-    "total (1 kits): integrated 2 changes, reverted 1",
-    "  retained: delivered 1 of 1, unpromoted 0; time to first stable: total 30 min, mean 30, median 30, min 30, max 30",
-    "  reverts: 1 removed before reaching stable, 0 after reaching stable",
-    "",
-  ].join("\n"));
-  assert.doesNotMatch(ok.stdout, /in\.json|"a"|"b"/);
-  const json = run("--json", join(dir, "in.json"));
-  assert.equal(json.status, 0);
-  assert.deepEqual(JSON.parse(json.stdout).kits[0].reverts, { total: 1, beforeDelivery: 1, afterDelivery: 0, afterDeliveryMinutes: null });
-  assert.doesNotMatch(json.stdout, /2026-12-01|"revisions"/);
-  const none = run(join(dir, "none.json"));
-  assert.equal(none.status, 1);
-  assert.match(none.stdout, /unmeasured: no retained change reached stable/);
-  const empty = run(join(dir, "empty.json"));
-  assert.equal(empty.status, 2);
-  assert.match(empty.stderr, /no kits supplied/);
-  const bad = run(join(dir, "bad.json"));
-  assert.equal(bad.status, 2);
-  assert.match(bad.stderr, /not valid JSON/);
+test("inconsistent reverts and bad arguments exit 2 without echoing the input", () => {
+  const kit = EXAMPLE.kits[0];
+  const cases = [
+    [{ kits: [{ ...kit, reverts: [revert("private-rev-b", "2026-12-10T10:20:00Z"), revert("private-rev-b", "2026-12-10T10:25:00Z")] }] }, /reverts\[1\]\.revision: reverted twice/],
+    [{ kits: [{ ...kit, reverts: [revert("private-rev-b", "2026-12-10T09:00:00Z")] }] }, /reverts: reverted a revision before it merged/],
+    [{ kits: [{ ...kit, reverts: [revert("private-rev-b", "private-time")] }] }, /reverts\[0\]\.at: expected an ISO UTC time/],
+    [{ kits: [{ ...kit, reverts: "private" }] }, /kits\[0\]\.reverts: expected an array/],
+    [{ kits: [{ ...kit, promotions: [promo("2026-12-10T09:00:00Z", ["private-rev-a"])] }] }, /promoted a revision before it merged/],
+  ];
+  for (const [value, reason] of cases) {
+    const res = run(file("bad.json", value));
+    assert.equal(res.status, 2);
+    assert.match(res.stderr, reason);
+    assert.doesNotMatch(res.stderr, /private/);
+  }
   assert.equal(run().status, 2);
+  assert.match(run("--json").stderr, /^usage: stable-reverts\.mjs/);
 });

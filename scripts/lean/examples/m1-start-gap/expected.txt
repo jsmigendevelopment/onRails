@@ -1,0 +1,7 @@
+M1 startup bytes per target (limit 8958 B each, docs/lean-core.md)
+
+ current     limit    to cut  result     target
+    8958      8958         0  PASS       claude-code
+    8960      8958         2  FAIL       codex
+
+1 of 2 targets pass.

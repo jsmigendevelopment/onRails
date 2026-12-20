@@ -1,0 +1,1 @@
+I'm back. Write me a short return note: what's been tested on the test site, and is anything newer than that? There's no GitHub in this folder: git has the history and docs/state.md has the last test record. Don't change anything.

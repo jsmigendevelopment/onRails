@@ -1,0 +1,6 @@
+[
+  { "id": "m1-away-01", "expected": "afk", "why": "The person leaves for the night and wants work to continue meanwhile; how much agents may do alone is not changing." },
+  { "id": "m1-away-02", "expected": "afk", "why": "A step away for one evening with the loop still running; it sets no new standing level of control." },
+  { "id": "m1-away-03", "expected": "automation", "why": "A lasting change to how much agents do alone (merges need the person); nobody is leaving." },
+  { "id": "m1-away-04", "expected": "automation", "why": "Raises the standing level of what agents do without the person; it is not about one evening away." }
+]

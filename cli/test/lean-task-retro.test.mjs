@@ -49,8 +49,9 @@ test("AC-1913191-1: WHEN a retrospective covers a project THEN the scope, source
     "On Full, don't ask: infer it from the record and mark it \"AI pick, not reviewed\".",
     // Step 2: source selection, in the order a project retro runs it.
     "2. **Gather the numbers, then rebuild the outcome from the record.**",
-    "gh pr list --state all --limit 200 --json id,number,title,author,createdAt,closedAt,mergedAt,additions,deletions,headRefName | node .agents/skills/ask/scripts/edit-data.mjs > <tmp>/prs.json",
-    "gh issue list --state all --limit 200 --json id,number,title,author,createdAt,closedAt,state,labels | node .agents/skills/ask/scripts/edit-data.mjs > <tmp>/issues.json",
+    "node .agents/skills/retro/scripts/retro-collect.mjs --kind prs --since <window start> > <tmp>/prs.raw.json && node .agents/skills/ask/scripts/edit-data.mjs < <tmp>/prs.raw.json > <tmp>/prs.json",
+    "then the same with `--kind issues` into `<tmp>/issues.json`.",
+    "It exits 1 and names the source when a page is missing, invalid or can't be followed: report that in one line and give no counts.",
     "Run `git fetch origin` in the checkout before gathering. If it fails, pass `--fetch-failed` to the gatherer.",
     "`node .agents/skills/retro/scripts/retro-gather.mjs --scope <name> --prs <tmp>/prs.json --issues <tmp>/issues.json` with the scope's flags.",
     "`node .agents/skills/ask/scripts/machine.mjs report`",
