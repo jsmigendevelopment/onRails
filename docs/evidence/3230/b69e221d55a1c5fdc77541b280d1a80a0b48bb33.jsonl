@@ -1,0 +1,2 @@
+{"v":1,"issue":3230,"command":"node --require ./cli/test/safe-path-preload.mjs --test cli/test/plan-passes.test.mjs cli/test/lean-issues.test.mjs cli/test/issue-size.test.mjs","exit_code":0,"seconds":1.655,"sha":"b69e221d55a1c5fdc77541b280d1a80a0b48bb33","artifacts":{},"at":"2026-12-20T14:27:32.684Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":3230,"command":"node cli/scripts/bundle.mjs --check","exit_code":0,"seconds":0.136,"sha":"b69e221d55a1c5fdc77541b280d1a80a0b48bb33","artifacts":{},"at":"2026-12-20T14:27:38.421Z","tool":"evidence.mjs 1"}
