@@ -1,0 +1,11 @@
+Synthetic loop log, #3272 slice 1, case 2: the size check refuses an issue's Size line, so the line is corrected. Not a measured session.
+Entry: the issues skill (the CTO checks an issue file that already has its Complexity and Size lines).
+$ cat .agents/skills/issues/SKILL.md
+Step 6: the issue already says "Complexity: 3" and "Size: 300 lines · tests: about 200", so nothing is scored here.
+Step 6, "Check": run the size check on the local issue files (not --github, so the consistency reference is not needed).
+$ node .agents/skills/issues/scripts/check-issue-size.mjs docs/issues/12-example.md
+The check refuses the line (a second estimate after a dot). Step 6, "It refused a line? Load references/sizing.md".
+$ cat .agents/skills/issues/references/sizing.md
+"Correcting a refused line": rewrite it as one total, "Size: about 500 lines · cli/test", and run the check again.
+$ node .agents/skills/issues/scripts/check-issue-size.mjs docs/issues/12-example.md
+The check exits 0. Route ends here.
