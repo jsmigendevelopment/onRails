@@ -295,3 +295,53 @@ test("AC-12181921-2: WHEN the agent handles a three-line report after a short br
     assert.ok(after < REPORT_BYTES_BEFORE, `${root}/back/SKILL.md is smaller: ${REPORT_BYTES_BEFORE} bytes before, ${after} after`);
   }
 });
+
+// #2583: step 8 stays the entry point, and loads how to sort and file feedback (a problem becomes an issue, an idea a
+// features.md row) from references/feedback.md only when the person reports a problem or an idea.
+// The entry file's UTF-8 bytes on aimain before #2583 (0ba577c5), the same on both mirrors: 18289. After: 18228.
+const FEEDBACK_BYTES_BEFORE = 18289;
+const FEEDBACK_REF = "references/feedback.md";
+const FEEDBACK_FIXTURE = [
+  { case: "routine return, no feedback", on: false, loads: [] },
+  { case: "return with feedback: a problem or an idea", on: true, loads: [FEEDBACK_REF] },
+];
+
+// The complete issue versus idea procedure, in its order. Only the reference holds it.
+const FEEDBACK_ONLY = [
+  "Something wrong or slow in what's built: open `issues` and write one issue for it",
+  "the loop builds the fix in the current pass (labelled `gate` while a gate runs).",
+  "Something missing is a new idea: add a row to `docs/features.md`, and the next re-plan places it.",
+];
+
+// What every return keeps inline: step 8 as the entry point and its trigger, the no-inline-fix rule, the "To try"
+// cleanup, and the unconditional state report and resume steps.
+const FEEDBACK_INLINE = [
+  "8. **Feedback becomes issues or ideas.** The person reports a problem or an idea as they try things? Load `references/feedback.md` now",
+  "Never fix it inline: the loop builds the fix (rule 17).",
+  "Take a line off \"To try\" once they've tried it.",
+  "9. **Before the session ends,**",
+  "update `docs/state.md`. Overwrite it, keep it under 30 lines",
+  "10. **On Full, start the loop again.**",
+];
+
+const feedbackRow = (when) => when.startsWith("Feedback only");
+
+test("AC-2583-1: WHEN a routine return and a return with feedback reach step 8 THEN only the feedback path resolves the complete issue versus idea procedure", () => {
+  const dir = installed();
+  for (const root of MIRRORS) {
+    checkPaths(root, dir, FEEDBACK_FIXTURE, feedbackRow, FEEDBACK_INLINE, FEEDBACK_ONLY);
+    const entry = readFileSync(`${dir}/${root}/back/SKILL.md`, "utf8");
+    assert.equal(references(entry).filter(([path]) => path === FEEDBACK_REF).length, 1, `${root}: feedback.md is indexed once`);
+    // The state report and resume steps load nothing: no References row names step 9 or 10.
+    for (const [, when] of references(entry)) assert.doesNotMatch(when, /step (9|10)\b/, `${root}: steps 9 and 10 stay unconditional`);
+    // build's show-it step links feedback to `back`, step 8: that step is still step 8 and still about feedback.
+    const showIt = readFileSync(`${dir}/${root}/build/references/show-it.md`, "utf8");
+    assert.match(showIt, /An answer is feedback \(`back`, step 8\)/, `${root}: build still links to back step 8`);
+    assert.match(entry, /\n8\. \*\*Feedback becomes issues or ideas\.\*\*/, `${root}: step 8 is still the feedback step`);
+    const targets = relativeTargets(`${dir}/${root}/back/${FEEDBACK_REF}`);
+    assert.ok(targets.length > 0, `${root}: the reference links the issues skill`);
+    for (const target of targets) assert.ok(existsSync(target), `${root}: ${target} resolves from the reference`);
+    const after = Buffer.byteLength(entry, "utf8");
+    assert.ok(after < FEEDBACK_BYTES_BEFORE, `${root}/back/SKILL.md is smaller: ${FEEDBACK_BYTES_BEFORE} bytes before, ${after} after`);
+  }
+});
