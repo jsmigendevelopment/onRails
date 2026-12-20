@@ -27,7 +27,10 @@ const EXAMPLE = {
     {
       name: "private-repo-a",
       observed: BOTH,
-      records: [slice(D1, 1, 1, 10, 3), slice(D1, 2, 2, 10, 3), slice(D1, 3, 5, 10, 3), slice(D1, 4, 3, 11, 2)],
+      records: [
+        slice(D1, 1, 1, 10, 3), slice(D1, 2, 2, 10, 3), slice(D1, 3, 5, 10, 3), slice(D1, 4, 3, 11, 2),
+        { kind: "merged", number: 5, at: at(D1, 7) },
+      ],
     },
   ],
 };
@@ -50,7 +53,7 @@ test("AC-12-4: slices at 01, 02 and 05 UTC span four hours; an issue missing a s
   assert.match(text.stdout, /^ {2}overall: 1 completed; span min 4 h, median 4 h, max 4 h$/m);
   assert.match(text.stdout, /^ {2}completed in after: 0 completed; span min none, median none, max none$/m);
   assert.match(text.stdout, /^parents without a completion duration \(a slice not merged\): 1 of 2$/m);
-  assert.doesNotMatch(text.stdout + json.stdout, /private-repo|example\.json/);
+  assert.doesNotMatch(text.stdout + json.stdout, /private-repo|example\.json|2026-/);
 });
 
 test("contrast: spans across the release and a single-slice parent give exact statistics per completion window", () => {
@@ -80,6 +83,27 @@ test("contrast: spans across the release and a single-slice parent give exact st
   assert.equal(sliceSpan({ windows: WINDOWS, repositories: [{ name: "a", records: [slice(D1, 1, 1, 10, 2), slice(D1, 2, 4, 10, 2), slice(D1, 3, 2, 11, 2), slice(D1, 4, 4, 11, 2)] }] }).overall.medianHours, 2.5);
 });
 
+test("duplicate merges use the earliest time and parent numbers stay scoped to their repository", () => {
+  const r = sliceSpan({
+    windows: WINDOWS,
+    repositories: [
+      {
+        name: "a",
+        observed: BOTH,
+        records: [slice(D1, 1, 1, 10, 2), slice(D1, 1, 8, 10, 2), slice(D1, 2, 3, 10, 2)],
+      },
+      {
+        name: "b",
+        observed: BOTH,
+        records: [slice(D2, 1, 1, 10, 1), slice(D2, 2, 10, 40, 4)],
+      },
+    ],
+  });
+  assert.deepEqual(r.byWindow.before, { completed: 1, minHours: 2, medianHours: 2, maxHours: 2 });
+  assert.deepEqual(r.byWindow.after, { completed: 1, minHours: 0, medianHours: 0, maxHours: 0 });
+  assert.deepEqual(r.parents, { total: 3, completed: 2, noDuration: 1 });
+});
+
 test("empty input is not a success: no completed parent exits 1 and says nothing was measured", () => {
   const dir = tmp("onrails-lean-slice-span-");
   put(dir, "empty.json", JSON.stringify({ windows: WINDOWS, repositories: [] }));
@@ -98,6 +122,10 @@ test("bad input exits 2 without naming values", () => {
   const dir = tmp("onrails-lean-slice-span-");
   put(dir, "extra.json", JSON.stringify({ windows: WINDOWS, repositories: [{ name: "private-repo-a", observed: BOTH, records: [slice(D1, 1, 1, 10, 1), slice(D1, 2, 2, 10, 1)] }] }));
   put(dir, "clash.json", JSON.stringify({ windows: WINDOWS, repositories: [{ name: "private-repo-a", observed: BOTH, records: [slice(D1, 1, 1, 10, 2), slice(D1, 2, 2, 10, 3)] }] }));
+  put(dir, "half.json", JSON.stringify({
+    windows: WINDOWS,
+    repositories: [{ name: "private-repo-a", observed: BOTH, records: [{ kind: "merged", number: 1, at: at(D1, 1), parent: 10 }] }],
+  }));
   put(dir, "bad.json", "{ not json");
   const extra = run(join(dir, "extra.json"));
   assert.equal(extra.status, 2);
@@ -105,7 +133,10 @@ test("bad input exits 2 without naming values", () => {
   const clash = run(join(dir, "clash.json"));
   assert.equal(clash.status, 2);
   assert.match(clash.stderr, /records\[1\]\.slices: the parent has another slice count/);
-  assert.doesNotMatch(extra.stderr + clash.stderr, /private-repo|\.json|2026-/);
+  const half = run(join(dir, "half.json"));
+  assert.equal(half.status, 2);
+  assert.match(half.stderr, /records\[0\]\.slices: expected a positive integer with parent/);
+  assert.doesNotMatch(extra.stderr + clash.stderr + half.stderr, /private-repo|\.json|2026-/);
   assert.match(run(join(dir, "bad.json")).stderr, /not valid JSON/);
   assert.equal(run().status, 2);
   assert.equal(run(join(dir, "missing.json")).status, 2);
