@@ -1,0 +1,2 @@
+test("applies a coupon", () => {});
+test("rounds the total", () => {});
