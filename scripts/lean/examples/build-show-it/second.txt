@@ -1,0 +1,9 @@
+Synthetic loop log, #3105 slice 4, route 2: the change is confined to a local command (the app's seed command fills a new database column). Built in the loop, in a cloud session. Not a measured session.
+Entry: the build skill.
+$ cat .agents/skills/build/SKILL.md
+Steps 0 to 6: preflight passes, the issue is clear and its checks are manual, so step 5 opens no testing reference.
+App rules (step 7): the seed command writes the database, which is application code in scope, so read references/app-rules.md before editing.
+$ cat .agents/skills/build/references/app-rules.md
+Steps 8 to 10: edit, docs, checks pass.
+Step 11, "Show it": only the command line sees the change, so the step and its reference are skipped. The evidence is the command's output in the report.
+Route ends at step 11. Opening the pull request (step 12) is not counted here.
