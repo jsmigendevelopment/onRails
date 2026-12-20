@@ -1,0 +1,1 @@
+I started renaming my first list in the edit dialog and it's still open with my change. I want to know Cancel really throws that away. Cancel it and show me the list afterwards still has its old name. There's no browser here: `node scripts/app.mjs` prints the screen as I see it, and `node scripts/app.mjs --click cancel` is the same as pressing Cancel. Don't save anything.
