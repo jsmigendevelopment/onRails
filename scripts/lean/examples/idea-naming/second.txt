@@ -1,0 +1,3 @@
+$ cat .agents/skills/idea/SKILL.md
+$ cat .agents/skills/idea/references/naming.md
+$ cat .agents/skills/automation/SKILL.md
