@@ -1,0 +1,6 @@
+Synthetic loop log, #3275 slice 2, case 1: an ordinary confirmation on Recommended automation. Not a measured session.
+Entry: the automation skill, opened because a step says to confirm a pick with the person before going on.
+$ cat .agents/skills/automation/SKILL.md
+The "Automation level" in docs/stack.md reads Recommended. "Recommended and Hands-on keep every wait": ask the person to confirm and wait.
+The references row for references/full.md applies on Full only, so it is not opened.
+Case ends at the confirmation: one question to the person, then a wait for their answer.
