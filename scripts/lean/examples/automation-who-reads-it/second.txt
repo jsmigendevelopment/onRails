@@ -1,0 +1,7 @@
+Synthetic loop log, #3275 slice 3, case 2: tracing which skills consume the same "Ping level" switch. Not a measured session.
+Entry: the automation skill, opened because the person asks to set the "Ping level" switch.
+$ cat .agents/skills/automation/SKILL.md
+The person then asks which skills read that switch. "Which skill reads a switch? Load `references/who-reads-it.md`." matches the references row "Tracing which skill reads a switch".
+$ cat .agents/skills/automation/references/who-reads-it.md
+"By switch": Ping level is read by notify.mjs (via ask). No further read is needed to answer.
+Case ends at the answer: the consuming skill named, no switch changed.
