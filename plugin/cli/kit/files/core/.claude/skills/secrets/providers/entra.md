@@ -20,6 +20,18 @@ Before you start: `[V]`
 - your **team domain**, `<team>.cloudflareaccess.com` (setup-cloudflare prints it);
 - at least the **Application Developer** role in your tenant, and an admin for the consent.
 
+**Already set up and it fails?** Read only the next section. Setting up: start at "Set up".
+
+## Why / if it goes wrong
+
+- **"Needs admin approval":** consent is missing, not the secret. Don't make a new secret: someone with admin rights must click **Grant admin consent** (**API permissions**, step 4).
+- **Sign-in stops one day:** the client secret expired, not the consent. Make a new one (step 3; the person presses **Add**), update the file, run setup-cloudflare. `[V]`
+- **Copied the secret's ID, not its Value:** sign-in fails. The Value is the long one.
+- **Groups:** Cloudflare's tested set also adds `Directory.Read.All` and `GroupMember.Read.All` so Access can read groups. setup-cloudflare uses no groups: add them only if you need them. `[V]`
+- Microsoft rates client secrets less safe than certificates for production; Cloudflare documents a secret for Access. `[V]`
+
+## Set up
+
 **For `pnpm connect`.** The block below gives the script each name, where it goes and the page to open; the script prints the steps short. Format: the `secrets` skill.
 
 ```json connect
@@ -66,11 +78,3 @@ When it worked: setup-cloudflare says `exists  Microsoft Entra ID login`, and **
 ## Free tier
 
 Every Entra tenant has app registrations. Plan limits: `[U]`.
-
-## Why / if it goes wrong
-
-- **Sign-in stops one day:** the client secret expired. Make a new one (step 3), update the file, run setup-cloudflare. `[V]`
-- **Groups:** Cloudflare's tested set also adds `Directory.Read.All` and `GroupMember.Read.All` so Access can read groups. setup-cloudflare uses no groups: add them only if you need them. `[V]`
-- **Copied the secret's ID, not its Value:** sign-in fails. The Value is the long one.
-- **"Needs admin approval":** someone with admin rights must click **Grant admin consent**.
-- Microsoft rates client secrets less safe than certificates for production; Cloudflare documents a secret for Access. `[V]`
