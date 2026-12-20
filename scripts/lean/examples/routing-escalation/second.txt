@@ -1,0 +1,7 @@
+Synthetic loop log, #3274 slice 3, route 2: handling a verified failure on the same build (its check failed). Not a measured session.
+Entry: the routing skill (the coordinator routes the next attempt of the build after attempt 1's check failed).
+$ cat .agents/skills/routing/SKILL.md
+"Escalation": a failed check is a verified failure. "Deciding whether to escalate? Load references/escalation.md first."
+$ cat .agents/skills/routing/references/escalation.md
+"One step per verified failure, two steps at most": the builder takes one step (Sonnet · medium to Opus · medium).
+Route ends at the route for attempt 2. Dispatching it is not counted here.
