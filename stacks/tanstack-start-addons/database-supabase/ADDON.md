@@ -1,6 +1,6 @@
 # database-supabase
 
-Swap D1 (SQLite) for Supabase Postgres, reached from the Worker through Cloudflare Hyperdrive with the `pg` driver. The repository port stays the same, so services, controllers and even the notes Drizzle adapter don't change. Migrations become Postgres SQL, applied with drizzle-kit.
+Swap D1 (SQLite) for Supabase Postgres, reached from the Worker through Cloudflare Hyperdrive with the `pg` driver. The repository port stays the same, so the notes Drizzle adapter, services, controllers and their tests don't change. Migrations become Postgres SQL, applied with drizzle-kit.
 
 | | |
 |---|---|
@@ -14,16 +14,14 @@ Swap D1 (SQLite) for Supabase Postgres, reached from the Worker through Cloudfla
 
 ## What it adds or replaces
 
-This add-on **replaces four pack files**: `files/` holds `src/db/client.ts`, `src/modules/notes/server/notes.table.ts`, `src/modules/notes/server/notes.repository.test.ts` and `drizzle.config.ts`. Copy them with `--force`.
+This add-on **replaces four pack files**, all in `files/`. Copy them with `--force`.
 
-- `src/db/client.ts`: `Db` becomes `PgDatabase<PgQueryResultHKT>` (any Drizzle Postgres database: node-postgres in the Worker, PGlite in tests). `createDb(hyperdrive)` builds a small, per-request `pg` pool on `hyperdrive.connectionString`. Hyperdrive holds the real pool near the database.
-- `notes.table.ts`: `pgTable`, `bigint(..., { mode: 'number' })` for epoch-ms times (Postgres `integer` overflows in 2038), the same index, and `.enableRLS()`. Supabase exposes the `public` schema through its Data API; RLS with no policies denies the `anon` and `authenticated` roles. The Worker connects as the database owner and isn't affected.
-- `notes.repository.test.ts`: the same contract suite, plus a check that times past 2^31 stay exact, run against memory **and Postgres** (PGlite with the real migration files) instead of local D1.
+- `src/db/client.ts`: `Db` becomes `PgDatabase<PgQueryResultHKT>` (any Drizzle Postgres database: node-postgres in the Worker, PGlite in tests). `createDb(hyperdrive)` builds a small per-request `pg` pool on `hyperdrive.connectionString`; Hyperdrive holds the real pool near the database.
+- `src/modules/notes/server/notes.table.ts`: `pgTable`, `bigint(..., { mode: 'number' })` for epoch-ms times (Postgres `integer` overflows in 2038), the same index, and `.enableRLS()`. Supabase exposes the `public` schema through its Data API; RLS with no policies denies its `anon` and `authenticated` roles. The Worker connects as the database owner and isn't affected.
+- `src/modules/notes/server/notes.repository.test.ts`: the same contract suite, plus a check that times past 2^31 stay exact, run against memory **and Postgres** (PGlite with the real migration files) instead of local D1.
 - `drizzle.config.ts`: `dialect: 'postgresql'`, credentials from `DATABASE_URL`.
 
-`notes.repository.drizzle.ts`, the service, the controller and their tests are unchanged.
-
-Hyperdrive with `pg` (node-postgres) is Cloudflare's current guidance for Postgres from Workers. It needs `nodejs_compat`, which the pack already sets. With no database configured, the app still builds and tests pass. At runtime, every notes call is refused for lack of sign-in before it reaches the database, and with sign-in on, a missing database gives an `internal` error, not a leak.
+Hyperdrive with `pg` (node-postgres) is Cloudflare's current guidance for Postgres from Workers; it needs `nodejs_compat`, which the pack sets. With no database configured, the app builds and tests pass. At runtime, notes calls are refused for lack of sign-in before reaching the database. With sign-in on, a missing database gives an `internal` error, not a leak.
 
 ## Apply
 
@@ -48,7 +46,7 @@ Apply this **before** the `jobs`, `stripe` or `r2-uploads` add-ons, or port thei
      },
    ],
    ```
-   Do the same in `env.test` and `env.production` (bindings are not inherited), each with its own Hyperdrive id and no `localConnectionString`; delete their `d1_databases` blocks too. setup-cloudflare then has no D1 database to create: it reads only `d1_databases`.
+   Bindings aren't inherited: do the same in `env.test` and `env.production`, each with its own Hyperdrive id and no `localConnectionString`, and delete their `d1_databases` blocks. setup-cloudflare reads only `d1_databases`, so it has no D1 database to create.
 4. `src/server/composition.ts`: `createDb(env.DB)` becomes `createDb(env.HYPERDRIVE)` (in every factory).
 5. `package.json` scripts: migrations now go through drizzle-kit.
    ```json
@@ -67,15 +65,15 @@ Apply this **before** the `jobs`, `stripe` or `r2-uploads` add-ons, or port thei
    DATABASE_URL=
    ```
 8. Update the "Set up D1" section of `README.md` and the "D1 adapter" comments in `src/modules/notes/server/notes.repository.drizzle.ts` and `src/modules/notes/server/notes.repository.memory.ts`. `pnpm check:merge`'s "migrations match the tables" check keeps working (`drizzle-kit generate` needs no database).
-9. Sort the imports this add-on added and format its files, and only its files. Make the Worker's types first: `worker-configuration.d.ts` is git-ignored, so a fresh copy has none until a lint or typecheck runs, and without it the typed rules' fixes misread the code (they drop type assertions that are needed, and typecheck fails). Step 3's Hyperdrive binding is in the types it makes.
+9. Sort imports and format this add-on's files only. Make the Worker's types first (they include step 3's Hyperdrive binding): `worker-configuration.d.ts` is git-ignored, and without it the typed rules' fixes drop needed type assertions and typecheck fails.
    ```sh
    pnpm cf-typegen &&
    pnpm exec eslint --fix drizzle.config.ts src/db/client.ts src/modules/notes/server/notes.table.ts src/modules/notes/server/notes.repository.test.ts src/modules/notes/server/notes.repository.drizzle.ts src/modules/notes/server/notes.repository.memory.ts src/server/composition.ts &&
    pnpm exec prettier --write drizzle.config.ts src/db/client.ts src/modules/notes/server/notes.table.ts src/modules/notes/server/notes.repository.test.ts src/modules/notes/server/notes.repository.drizzle.ts src/modules/notes/server/notes.repository.memory.ts src/server/composition.ts wrangler.jsonc package.json README.md
    ```
-   The `&&` stops the step if the types can't be made. Never `eslint --fix .` here: a whole-project fix can rewrite files this add-on never touched.
+   The `&&` stops if the types can't be made. Never `eslint --fix .`: it can rewrite files this add-on never touched.
 10. `pnpm check`.
-10. The person: creates the Supabase project (free tier), copies the **Session pooler** connection string (port 5432, not the transaction pooler on 6543: Hyperdrive does its own pooling), runs `pnpm exec wrangler hyperdrive create app-db --connection-string="..."` and pastes the id into `wrangler.jsonc`, then migrates once with `DATABASE_URL="..." pnpm db:migrate`. Test and production are separate Supabase projects and separate Hyperdrive configs.
+10. The person: creates the Supabase project (free tier), copies the **Session pooler** connection string (port 5432, not the transaction pooler on 6543: Hyperdrive does its own pooling), runs `pnpm exec wrangler hyperdrive create app-db --connection-string="..."` and pastes the id into `wrangler.jsonc`, then migrates once with `DATABASE_URL="..." pnpm db:migrate`. Test and production each get their own Supabase project and Hyperdrive config.
 
 Local dev: `supabase start` (Docker) serves Postgres on `127.0.0.1:54322`, which matches `localConnectionString`. Then `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:54322/postgres pnpm db:migrate:local` and `pnpm dev`.
 
@@ -93,7 +91,7 @@ Local dev: `supabase start` (Docker) serves Postgres on `127.0.0.1:54322`, which
 - `pnpm db:generate` writes nothing new (the migration matches the table).
 - Locally against real Postgres: `supabase start`, migrate, `pnpm dev`, sign in, create and rename a note on `/notes`. In Supabase Studio, the `notes` table shows "RLS enabled".
 
-Checked for this add-on, locally, with no network: `pnpm check` passed (22 tests). PGlite served over the Postgres wire protocol on `127.0.0.1:54322` (standing in for `supabase start`): `pnpm db:migrate` applied the migration through drizzle-kit's `pg` driver. A scratch-only route on the built Worker (`pnpm preview`) then went through `createDb(env.HYPERDRIVE)` and the unchanged notes adapter: insert, an owner-scoped rename (another owner got `null`), list, and `createdAt` 1,800,000,000,123 round-tripped exactly.
+Checked locally, with no network: `pnpm check` passed (22 tests). PGlite served the Postgres wire protocol on `127.0.0.1:54322` (standing in for `supabase start`), and `pnpm db:migrate` applied the migration through drizzle-kit's `pg` driver. A scratch route on the built Worker (`pnpm preview`) then went through `createDb(env.HYPERDRIVE)` and the unchanged notes adapter: insert, an owner-scoped rename (another owner got `null`), list, and `createdAt` 1,800,000,000,123 round-tripped exactly.
 
 ## Not verified here
 
