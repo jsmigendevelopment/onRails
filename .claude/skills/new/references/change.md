@@ -6,6 +6,6 @@
 2. write a new decision file, `docs/decisions/<issue>-<n>.md`, whose **Decision** line says `Replaces decision <id>` and names the old one. Its originator is **person**, with their words as the source. Leave the old decision as it is;
 3. `issues` writes the issue, and cites both decisions: the new one and the one it replaces.
 
-Too big for the current pass? As `/new` step 5 says: a `docs/features.md` row instead of a cut.
+Too big for the current pass? Step 5's `docs/features.md` row replaces the cut.
 
 Then go back to `/new` step 6 and report.
