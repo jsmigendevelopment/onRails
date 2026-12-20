@@ -117,12 +117,17 @@ export function readSlices(text) {
   return table.rows.filter((r) => !blank(r)).map((r) => named(table, r).slice).filter(Boolean);
 }
 
-/** The pass marked building in the outline, as its number, or null. */
-export function buildingPass(text) {
+/** Every pass marked building in the outline, as its number, in row order (#3209). */
+export function buildingPasses(text) {
   const table = tables(text).find((t) => t.header.includes("pass") && t.header.includes("status"));
-  const row = table?.rows.find((r) => /\bbuilding\b/i.test(named(table, r).status));
-  const n = row && named(table, row).pass.match(/\d+/);
-  return n ? Number(n[0]) : null;
+  if (!table) return [];
+  return table.rows.filter((r) => /\bbuilding\b/i.test(named(table, r).status))
+    .map((r) => named(table, r).pass.match(/\d+/)).filter(Boolean).map((n) => Number(n[0]));
+}
+
+/** The pass marked building in the outline, as its number, or null. checkPlan fails a plan with two. */
+export function buildingPass(text) {
+  return buildingPasses(text)[0] ?? null;
 }
 
 /**
@@ -260,7 +265,10 @@ export function checkPlan(text, { perSlice = PER_SLICE } = {}) {
   if (featureSteps.length >= 3 && big.length > Math.floor(featureSteps.length * BIG_SHARE)) {
     problem("plan", `${big.length} of ${featureSteps.length} steps after slice 0 are above size ${THIN}. At most one in three may be: cut the big ones thinner`);
   }
-  const pass = buildingPass(text);
+  // One active pass: a second building row would pass silently with the first one winning (#3209).
+  const active = buildingPasses(text);
+  if (active.length > 1) problem("plan", `passes ${active.slice(0, -1).join(", ")} and ${active.at(-1)} are marked building. Only one pass is active at a time: mark the others outline or done`);
+  const pass = active[0] ?? null;
   const covered = passSlices(text, pass);
   for (const name of covered) {
     if (!stepSlices.has(key(name))) problem("plan", `pass ${pass} has no step for the slice "${name}". Every slice the pass covers needs at least one step`);

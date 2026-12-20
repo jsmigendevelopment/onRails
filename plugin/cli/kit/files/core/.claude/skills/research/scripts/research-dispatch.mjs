@@ -13,7 +13,7 @@ import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DONE, LABEL, RUNNING, buildBrief, plan, publicAnswer, revisionOf } from "./research-answer.mjs";
+import { DONE, LABEL, RUNNING, buildBrief, coverageGaps, plan, publicAnswer, revisionOf, settles } from "./research-answer.mjs";
 import { commandFor } from "./command-for.mjs";
 import { parseToml } from "./prose-toml.mjs";
 import { researchFolder } from "./research-path.mjs";
@@ -127,7 +127,7 @@ export function capture({ folder, issue, revision, brief, report, started, finis
 
 /**
  * One detached run for one question. deps: repo, project, dir, issue, token, gh, readIssue(), lookup(question) →
- * { state, ref, receipt }, mainSha(), runModel(brief),
+ * { state, ref, receipt, why, revision, coverage, matches }, mainSha(), runModel(brief),
  * libraryFolder(), restricted, now(). Returns { lines, code }.
  */
 export function runOne(deps) {
@@ -148,7 +148,9 @@ export function runOne(deps) {
     // #2068: no model run without a lookup receipt, and none when the library already answers the question.
     const looked = deps.lookup(question);
     if (!looked?.receipt) return fail("no lookup receipt: the research library was not searched first");
-    if (looked.state === "hit") {
+    // #3208: a draft lead or incomplete coverage keeps the question open; its gaps go to the private brief only.
+    const gaps = coverageGaps(looked, repo);
+    if (settles(looked, repo)) {
       comment(gh, repo, issue, `The research library already answers this question. Library reference: \`${looked.ref}\` (private record). No model run.`);
       dropLabel(gh, repo, issue, RUNNING);
       addLabel(gh, repo, issue, DONE);
@@ -156,7 +158,7 @@ export function runOne(deps) {
       return { lines: [`#${issue} library: ${looked.ref}`], code: 0 };
     }
     const mainSha = deps.mainSha();
-    const brief = buildBrief({ issue: question, repo, mainSha });
+    const brief = buildBrief({ issue: question, repo, mainSha, gaps });
     const report = (deps.runModel(brief) ?? "").trim();
     if (!report) return fail("the model returned an empty report");
     const library = deps.libraryFolder();
@@ -166,7 +168,7 @@ export function runOne(deps) {
     comment(gh, repo, issue, answer.text);
     dropLabel(gh, repo, issue, RUNNING);
     addLabel(gh, repo, issue, DONE);
-    writeLock(dir, { ...lock, status: "done", finished: new Date(now()).toISOString(), ref, kind: answer.kind });
+    writeLock(dir, { ...lock, status: "done", finished: new Date(now()).toISOString(), ref, kind: answer.kind, gaps: gaps.length });
     return { lines: [`#${issue} ${answer.kind}: ${ref}`], code: 0 };
   } catch (error) {
     return fail(String(error.message).split("\n")[0].slice(0, 200));
@@ -256,7 +258,8 @@ async function main(argv) {
       const library = readLibrarySetting({ projectDir: project }).library_path || undefined;
       const result = lookup({ question: question.title, library });
       const receipt = writeReceipt(result, { question: question.title, task: `${args.repo}#${args.issue}`, role: "research-dispatch" });
-      return { state: result.state, ref: receipt.chosen, receipt };
+      return { state: result.state, ref: receipt.chosen, receipt, why: result.why, revision: result.revision, coverage: result.coverage,
+        matches: result.matches.map((m) => m.entry) };
     },
     runModel: (brief) => {
       if (!words) throw new Error("[research] planner is not set in the personal profile");

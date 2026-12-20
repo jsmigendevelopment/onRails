@@ -14,6 +14,16 @@ ACCESS_FACEBOOK_CLIENT_SECRET=
 
 You need your **team domain**: `<team>.cloudflareaccess.com` (setup-cloudflare prints it).
 
+**Already set up and it fails?** Read only the next section. Setting up: start at "Set up".
+
+## Why / if it goes wrong
+
+- **"URL blocked" or a redirect error:** a redirect failure; it stops you too. Strict Mode accepts only the exact URI from step 5: `https://<team>.cloudflareaccess.com/cdn-cgi/access/callback`.
+- **Only you can sign in:** not a redirect failure (yours uses the same URI). The app may still be in development mode. Going live is the person's launch decision; it can need Meta's app review or business checks. `[U]`, not in Cloudflare's doc.
+- A button name differs? Follow Meta's current screen, and have the agent open an issue to fix this file.
+
+## Set up
+
 **For `pnpm connect`.** The block below names the variables, where each goes and the page to open; the script prints the steps short. Format: the `secrets` skill.
 
 ```json connect
@@ -53,9 +63,3 @@ When it worked: setup-cloudflare says `exists  Facebook login`, and **Test** in 
 ## Free tier
 
 Free. `[U]`
-
-## Why / if it goes wrong
-
-- **"URL blocked" or a redirect error:** Strict Mode accepts only the exact URI from step 5.
-- **Only you can sign in:** not a redirect error. The app may still be in development mode; going live can need Meta's app review or business checks. `[U]`, not in Cloudflare's doc.
-- A button name differs? Follow Meta's current screen, and have the agent open an issue to fix this file.

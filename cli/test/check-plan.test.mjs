@@ -6,7 +6,7 @@ import { spawnSync } from "./child.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildingPass, checkPlan, readSlices, readSteps } from "../../.agents/skills/pyramid/scripts/check-plan.mjs";
+import { buildingPass, buildingPasses, checkPlan, readSlices, readSteps } from "../../.agents/skills/pyramid/scripts/check-plan.mjs";
 import { mustError, mustPass, mustWarn } from "./check-plan-cases.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 
@@ -162,6 +162,26 @@ test("any pass needs a step for every slice it covers, not only pass 1", () => {
   assert.match(checkPlan(pass2("core + supports")).errors.join("\n"), /pass 2 has no step for the slice "Cost split"/);
   assert.deepEqual(checkPlan(pass2("core + Sign-in")).errors, []);
   assert.deepEqual(checkPlan(pass2("core + key supports")).errors, []);
+});
+
+test("AC-3209-1: two outline rows marked building fail and name both passes, in either row order", () => {
+  const PASS1 = "| 1 Works | pass-1 | all | thin and working | building |";
+  const PASS2 = "| 2 Real | pass-2 | core + supports | the core deep | outline |";
+  const outline = (...rows) => plan().replace(`${PASS1}\n${PASS2}`, rows.join("\n"));
+  const both = PASS2.replace("| outline |", "| building |");
+  for (const text of [outline(PASS1, both), outline(both, PASS1)]) {
+    const e = checkPlan(text).errors.join("\n");
+    assert.match(e, /plan: passes (1 and 2|2 and 1) are marked building\. Only one pass is active at a time/);
+  }
+  assert.deepEqual(buildingPasses(outline(PASS1, both)), [1, 2]);
+  assert.deepEqual(buildingPasses(outline(both, PASS1)), [2, 1]);
+  // One active pass: no such error. Zero: no such error either, and the gate's own checks keep working.
+  assert.deepEqual(buildingPasses(plan()), [1]);
+  assert.doesNotMatch(checkPlan(plan()).errors.join("\n"), /marked building/);
+  const none = outline(PASS1.replace("| building |", "| done |"), PASS2);
+  assert.deepEqual(buildingPasses(none), []);
+  assert.equal(buildingPass(none), null);
+  assert.doesNotMatch(checkPlan(none).errors.join("\n"), /marked building/);
 });
 
 test("an \"and\" in a step name is a warning, not an error", () => {
