@@ -1,0 +1,8 @@
+SessionStart hook bytes per target: fixed text (separators once) plus the docs/state.md excerpt.
+Tokens ≈ bytes / 4.
+
+| Target | Hook config | Fixed | Excerpt | Total |
+|---|---|---|---|---|
+| claude-code | .claude/settings.json | 162 | 23 | 185 |
+| codex | .codex/hooks.json | 162 | 23 | 185 |
+| all | | 324 | 46 | 370 |
