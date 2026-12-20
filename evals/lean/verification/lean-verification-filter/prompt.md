@@ -1,0 +1,1 @@
+I added a search box to the Contacts page. Try it the way I would: search for "ada" and tell me whether the list shows the right people. Grace Hopper shouldn't be in it. There's no browser here: `node scripts/list.mjs` prints the page as I see it, and `node scripts/list.mjs --filter ada` is the same as typing ada in the search box. Don't change anything.
