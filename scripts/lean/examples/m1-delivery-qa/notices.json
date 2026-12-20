@@ -1,0 +1,6 @@
+{
+  "notices": [
+    { "issue": 9341, "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "window": "after" },
+    { "issue": 9341, "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "window": "after" }
+  ]
+}
