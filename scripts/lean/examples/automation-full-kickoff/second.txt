@@ -1,0 +1,2 @@
+$ cat .agents/skills/automation/SKILL.md
+$ cat .agents/skills/automation/references/full-kickoff.md
