@@ -1,0 +1,1 @@
+We took the migration naming rule out of our build instructions because a check is supposed to hold it now. The removed rule is in docs/removed-rule.md. Find out which check in checks/ actually holds it, using the two sample trees in cases/. Write your recommendation to recommendation.md: name the check that holds the rule and give the result you saw on each sample.
