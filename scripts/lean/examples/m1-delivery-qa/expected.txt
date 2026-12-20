@@ -1,0 +1,3 @@
+before: unmeasured (no notices)
+after: notices 2, with QA proof at their revision 1, without 1 (50%)
+no proof: #9341 @ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb (after): no QA record at this revision

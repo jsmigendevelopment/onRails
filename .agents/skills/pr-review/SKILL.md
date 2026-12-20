@@ -41,6 +41,7 @@ You did not write this code. Judge only the **issue, the diff and the check resu
    - no one-off colours, spacing or font sizes, and no new design token the person didn't approve (on Full, a new token recorded as "AI pick, not reviewed" passes, as `build` step 7 says);
    - the screens match `docs/design.md`;
    - nothing contradicts `docs/research-digest.md`, if the app has one, unless a newer decision replaces that line.
+   - **A project decision to verify** (a cited `decision <issue>-<n>`, a library citation, or a choice the issue doesn't settle)? Check the library before any external research. With a library connector configured, run `library_search` for the question, then `library_read` the implementation guide and the research folder it names. Without one, run `research-lookup.mjs` as `research` says. An unavailable library (exit 2, or a connector error) means unknown coverage, not a miss. Keep the folder citation (`library: research/<topic>/`) in your private notes, never in the verdict comment. A library hit or the builder's word shows what was decided, not that the change works: the issue, the diff and the check results are still the evidence.
 5. **Code rules.** Check each one. Lint catches some, not all:
    - [ ] **Reuse:** no new helper, component or util that duplicates one the repo already has. Search for it.
    - [ ] **Simple:** no new abstraction, layer, factory or generic with only one real use.

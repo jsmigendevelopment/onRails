@@ -1,0 +1,8 @@
+Bytes saved before the first user turn (before minus after; negative means it grew)
+
+claude-code
+  before     after     saved
+    1000       960       +40  instructions
+     500       515       -15  skill listings
+     200       200         0  hook output
+    1700      1675       +25  total
