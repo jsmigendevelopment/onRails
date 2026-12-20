@@ -1,0 +1,2 @@
+Synthetic loop log, #3270 slice 1, session 1: opens only the docs index and stops there. Not a measured session.
+$ cat .agents/docs/README.md

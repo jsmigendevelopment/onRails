@@ -1,0 +1,8 @@
+Synthetic loop log, #3270 slice 1, session 2: a returning planner reopens the plan challenge in the same session. Not a measured session.
+Entry: the docs index; its pyramid row ("Plan or slice an app or big feature into passes and thin steps") selects the pyramid guide.
+$ cat .agents/docs/README.md
+$ cat .agents/docs/pyramid/README.md
+Step 9, "Challenge it, on a trigger only": triage printed challenge: due, so run one "break the plan" read (references/challenge.md).
+$ cat .agents/docs/pyramid/references/challenge.md
+The planner returns after re-planning and triage prints challenge: due again: the same file, read again in its own call.
+$ cat .agents/docs/pyramid/references/challenge.md
