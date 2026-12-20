@@ -1,0 +1,6 @@
+$ cat .agents/skills/join/SKILL.md
+$ cat .agents/skills/join/references/automation-choice.md
+$ cat .agents/skills/join/references/conventions.md
+$ cat .agents/skills/idea/references/grill.md
+$ cat .agents/skills/secrets/SKILL.md
+$ cat .agents/skills/join/references/keys-and-accounts.md
