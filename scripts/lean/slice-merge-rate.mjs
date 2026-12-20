@@ -1,19 +1,20 @@
 #!/usr/bin/env node
-// #3099 slice 1 (M1): sliced and whole-issue merge rates on the two measured release days. A sliced issue lands as
-// several PRs, so its merges inflate the daily PR count; this splits each day's merges into slice PRs and ordinary
-// (whole-issue) PRs, and shows the distinct parent issues of the slice PRs separately. It reads only its input file.
+// #3099 slice 1 (M1): sliced and whole-issue merge rates, kept apart. A day that ships one issue as three slice PRs
+// merges three PRs for one piece of work, so this splits each window's merges into slice PRs and ordinary PRs, shows the
+// distinct parents behind the slice PRs separately, and reconciles both to the compare-windows merge total.
+// It reads only its input file: no network, no logs, no other files.
 //   node scripts/lean/slice-merge-rate.mjs [--json] <input.json>
-// Input: the release-days.mjs input, { "release": "<ISO UTC>", "repositories": [ ...as compare-windows.mjs... ] }.
-// A merged record of a slice PR also carries "parent": <issue number> ("slices": <count> is accepted and ignored), e.g.
-//   { "kind": "merged", "number": 41, "at": "2026-12-02T03:00:00Z", "parent": 3099 }
-// A merged record without "parent" is an ordinary PR. The release-days report is printed unchanged first (its defaults
-// untouched), then the split. Slice merges plus ordinary merges equal the release-days merges on each day.
+// Input: the compare-windows.mjs input. A merged record of a slice PR also carries
+//   "parent": <issue number> and "slices": <the parent's slice count>, e.g.
+//   { "kind": "merged", "number": 41, "at": "2026-12-01T03:00:00Z", "parent": 3099, "slices": 3 }
+// A merged record without them is an ordinary PR. Each PR counts once, at its earliest merge (as compare-windows).
+// The compare-windows report is printed unchanged first (its defaults untouched), then the split per window.
+// Slice PRs plus ordinary PRs equal the compare-windows merges in each window.
 // Output holds counts and rates only: no names, titles, paths or identities.
-// Exit 0: measured. Exit 1: no merged PR on either day, so nothing was measured. Exit 2: bad arguments or input.
+// Exit 0: measured. Exit 1: no merged PR in either window, so nothing was measured. Exit 2: bad arguments or input.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { parseInput, InputError } from "./compare-windows.mjs";
-import { releaseDays, releaseWindows, formatRelease } from "./release-days.mjs";
+import { compareWindows, format, parseInput, InputError } from "./compare-windows.mjs";
 
 const USAGE = "usage: slice-merge-rate.mjs [--json] <input.json>";
 const NAMES = ["before", "after"];
@@ -23,76 +24,75 @@ const skipped = (r) => r.replayed === true || r.refused === true || r.status ===
 const positive = (n) => Number.isInteger(n) && n >= 1;
 const round3 = (n) => Math.round(n * 1000) / 1000;
 
-/** Per PR number: its parent issue, for slice PRs. The same PR given two parents is refused. */
-function parents(repo, i) {
-  const parentOf = new Map();
-  (repo?.records ?? []).forEach((r, j) => {
+/** Per PR number: { parent, slices } for a slice PR. A PR or parent given two different values is refused. */
+function sliceInfo(repo, i) {
+  const info = new Map();
+  const parentSlices = new Map();
+  (repo.records ?? []).forEach((r, j) => {
     const where = `repositories[${i}].records[${j}]`;
-    if (r?.kind !== "merged" || skipped(r) || r.parent === undefined) return;
-    if (!positive(r.parent)) throw new InputError(`${where}.parent: expected a positive integer`);
-    if (r.slices !== undefined && !positive(r.slices)) throw new InputError(`${where}.slices: expected a positive integer`);
-    if (parentOf.has(r.number) && parentOf.get(r.number) !== r.parent) {
-      throw new InputError(`${where}.parent: the PR has another parent in an earlier record`);
+    if (r?.kind !== "merged" || skipped(r)) return;
+    if (r.parent === undefined && r.slices === undefined) return;
+    if (!positive(r.parent)) throw new InputError(`${where}.parent: expected a positive integer with slices`);
+    if (!positive(r.slices)) throw new InputError(`${where}.slices: expected a positive integer with parent`);
+    const seen = info.get(r.number);
+    if (seen && (seen.parent !== r.parent || seen.slices !== r.slices)) {
+      throw new InputError(`${where}: PR is given another parent or slice count in an earlier record`);
     }
-    parentOf.set(r.number, r.parent);
+    if (parentSlices.has(r.parent) && parentSlices.get(r.parent) !== r.slices) {
+      throw new InputError(`${where}.slices: the parent has another slice count in an earlier record`);
+    }
+    parentSlices.set(r.parent, r.slices);
+    info.set(r.number, { parent: r.parent, slices: r.slices });
   });
-  return parentOf;
+  return info;
 }
 
-const counts = (slicePrs, parentSet, ordinaryPrs) => ({
-  prs: slicePrs + ordinaryPrs,
-  slicePrs,
-  ordinaryPrs,
-  parents: parentSet.size,
-  slicePrsPerHour: round3(slicePrs / HOURS),
-  ordinaryPrsPerHour: round3(ordinaryPrs / HOURS),
-  parentsPerHour: round3(parentSet.size / HOURS),
-});
-
-/** The release-days result, plus each day's merges split into slice and ordinary PRs, with distinct parents. */
+/** The compare-windows result and, per window, merges split into slice PRs and ordinary PRs. */
 export function sliceMergeRate(input) {
-  const release = releaseDays(input);
-  const windowed = releaseWindows(input);
-  const { windows, repos } = parseInput(windowed);
-  const parentOfs = windowed.repositories.map(parents);
-  const tally = Object.fromEntries(NAMES.map((n) => [n, { slice: 0, ordinary: 0, parents: new Set() }]));
-  const allParents = new Set();
-  repos.forEach((repo, i) => {
-    for (const [number, at] of repo.merges) {
-      const name = NAMES.find((n) => at >= windows[n].start && at < windows[n].end);
-      if (!name) continue;
-      const parent = parentOfs[i].get(number);
-      if (parent === undefined) {
-        tally[name].ordinary += 1;
-        continue;
+  const windows = compareWindows(input);
+  const parsed = parseInput(input);
+  const infos = input.repositories.map(sliceInfo);
+  const split = {};
+  for (const n of NAMES) {
+    const w = parsed.windows[n];
+    let slicePrs = 0;
+    let ordinaryPrs = 0;
+    const parents = new Set();
+    parsed.repos.forEach((repo, i) => {
+      for (const [number, at] of repo.merges) {
+        if (at < w.start || at >= w.end) continue;
+        const info = infos[i].get(number);
+        if (!info) {
+          ordinaryPrs += 1;
+          continue;
+        }
+        slicePrs += 1;
+        parents.add(`${i}:${info.parent}`);
       }
-      tally[name].slice += 1;
-      tally[name].parents.add(`${i}:${parent}`);
-      allParents.add(`${i}:${parent}`);
-    }
-  });
-  const split = Object.fromEntries(NAMES.map((n) => [n, counts(tally[n].slice, tally[n].parents, tally[n].ordinary)]));
-  const total = {
-    prs: split.before.prs + split.after.prs,
-    slicePrs: split.before.slicePrs + split.after.slicePrs,
-    ordinaryPrs: split.before.ordinaryPrs + split.after.ordinaryPrs,
-    parents: allParents.size,
-  };
-  return { releaseDays: release, hours: HOURS, ...split, total, measured: total.prs > 0 };
+    });
+    const merges = slicePrs + ordinaryPrs;
+    split[n] = {
+      merges,
+      slicePrs,
+      ordinaryPrs,
+      parents: parents.size,
+      slicePrsPerHour: round3(slicePrs / HOURS),
+      ordinaryPrsPerHour: round3(ordinaryPrs / HOURS),
+      reconciles: merges === windows[n].merges,
+    };
+  }
+  return { windows, split, measured: NAMES.some((n) => split[n].merges > 0) };
 }
 
-/** Plain-text report: the release-days report unchanged, then the slice and ordinary split per day. */
+/** Plain-text report: the compare-windows report unchanged, then the slice and ordinary split per window. */
 export function formatSliceMergeRate(result) {
-  const lines = [formatRelease(result.releaseDays).trimEnd()];
+  const lines = [format(result.windows).trimEnd()];
+  lines.push("slice and ordinary merges (24 hours each):");
   for (const n of NAMES) {
-    const d = result[n];
-    lines.push(
-      `${n} split: ${d.prs} PRs over ${result.hours} hours = ${d.slicePrs} slice PRs (${d.slicePrsPerHour}/hour) + ${d.ordinaryPrs} ordinary PRs (${d.ordinaryPrsPerHour}/hour); distinct parents ${d.parents}`,
-    );
+    const s = result.split[n];
+    lines.push(`  ${n}: slice PRs ${s.slicePrs} (${s.slicePrsPerHour}/hour) from ${s.parents} parents; ordinary PRs ${s.ordinaryPrs} (${s.ordinaryPrsPerHour}/hour); total ${s.merges} of ${result.windows[n].merges} merges${s.reconciles ? "" : " (does not reconcile)"}`);
   }
-  const t = result.total;
-  lines.push(`total split (both days): ${t.prs} PRs = ${t.slicePrs} slice PRs + ${t.ordinaryPrs} ordinary PRs; distinct parents ${t.parents}`);
-  if (!result.measured) lines.push("not measured: no merged PR on either day");
+  if (!result.measured) lines.push("nothing measured: no merged PR in either window");
   return `${lines.join("\n")}\n`;
 }
 
