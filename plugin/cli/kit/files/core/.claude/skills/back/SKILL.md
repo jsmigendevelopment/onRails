@@ -62,7 +62,7 @@ Works the same in a brand-new thread or one that's been running all night. **Reb
 
    On Full and the app now has real users? Suggest switching to Recommended (the `automation` skill) in the FYI.
 
-8. **Feedback becomes issues or ideas.** As the person tries things, sort each point. Something wrong or slow in what's built: open `issues` and write one issue for it, and the loop builds the fix in the current pass (labelled `gate` while a gate runs). Something missing is a new idea: add a row to `docs/features.md`, and the next re-plan places it. Never fix it inline: the loop builds the fix (rule 17). Take a line off "To try" once they've tried it.
+8. **Feedback becomes issues or ideas.** The person reports a problem or an idea as they try things? Load `references/feedback.md` now: it sorts and files each point. Never fix it inline: the loop builds the fix (rule 17). Take a line off "To try" once they've tried it.
 
 9. **Before the session ends,** not before step 10 (a loop that step starts keeps running), stop what you started (`procs.mjs stop mine`, then its list is empty), and update `docs/state.md`. Overwrite it, keep it under 30 lines, and leave it so a brand-new session could take over.
 
@@ -78,6 +78,7 @@ Load a file only when its row fits.
 | `references/report.md` | Long return only (step 5): after a night, or with merges, failures or parked work. Never for a short break. |
 | `references/update.md` | Step 3's version line names a newer release, or an update is already open. |
 | `references/orphans.md` | Step 3's orphan sweep prints an overdue handoff, a stale claim or an `unknown` claim. |
+| `references/feedback.md` | Feedback only (step 8): the person reports a problem or an idea. Never for a routine return. |
 
 ## Retro
 
