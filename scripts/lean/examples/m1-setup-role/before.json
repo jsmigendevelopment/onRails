@@ -1,0 +1,10 @@
+[
+  { "id": "m1-role-01", "host": "claude", "expected": "routing", "chosen": "routing" },
+  { "id": "m1-role-02", "host": "claude", "expected": "routing", "chosen": "routing" },
+  { "id": "m1-role-03", "host": "claude", "expected": "automation", "chosen": "automation" },
+  { "id": "m1-role-04", "host": "claude", "expected": "automation", "chosen": "automation" },
+  { "id": "m1-role-01", "host": "codex", "expected": "routing", "chosen": "routing" },
+  { "id": "m1-role-02", "host": "codex", "expected": "routing", "chosen": "routing" },
+  { "id": "m1-role-03", "host": "codex", "expected": "automation", "chosen": "automation" },
+  { "id": "m1-role-04", "host": "codex", "expected": "automation", "chosen": "automation" }
+]

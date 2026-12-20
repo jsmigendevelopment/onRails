@@ -1,0 +1,9 @@
+Entry-read estimate: skill entry-file reads per session × installed entry bytes, first reads apart from repeats. Not startup context, not billed tokens.
+From 1 sessions. Sizes are UTF-8 bytes. A command alone adds no bytes.
+
+| Skill | Entry bytes | First reads | Repeat reads | First-read bytes | Repeat bytes | Commands |
+|---|---|---|---|---|---|---|
+| build | 120 | 1 | 2 | 120 | 240 | 0 |
+| total | - | 1 | 2 | 120 | 240 | 0 |
+
+Unpriced entry reads (skill not in the kit): 0 first, 0 repeat.

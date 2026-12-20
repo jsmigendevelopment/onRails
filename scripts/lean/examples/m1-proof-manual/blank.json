@@ -1,0 +1,53 @@
+{
+  "about": "Blank choice sheet, both hosts. Fill chosen with the skill each host picked; leave it empty when not observed.",
+  "cases": [
+    {
+      "id": "pm-01",
+      "host": "claude",
+      "expected": "test-by-hand-as-the-user",
+      "chosen": ""
+    },
+    {
+      "id": "pm-02",
+      "host": "claude",
+      "expected": "diagnose",
+      "chosen": ""
+    },
+    {
+      "id": "pm-03",
+      "host": "claude",
+      "expected": "diagnose",
+      "chosen": ""
+    },
+    {
+      "id": "pm-04",
+      "host": "claude",
+      "expected": "test-by-hand-as-the-user",
+      "chosen": ""
+    },
+    {
+      "id": "pm-01",
+      "host": "codex",
+      "expected": "test-by-hand-as-the-user",
+      "chosen": ""
+    },
+    {
+      "id": "pm-02",
+      "host": "codex",
+      "expected": "diagnose",
+      "chosen": ""
+    },
+    {
+      "id": "pm-03",
+      "host": "codex",
+      "expected": "diagnose",
+      "chosen": ""
+    },
+    {
+      "id": "pm-04",
+      "host": "codex",
+      "expected": "test-by-hand-as-the-user",
+      "chosen": ""
+    }
+  ]
+}

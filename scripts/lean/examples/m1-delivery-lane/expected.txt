@@ -1,0 +1,5 @@
+changes 2, not risky 0, risky 2, covered 1, stale 1, none 0
+coverage: 1 of 2 risky changes have a security verdict at their current head
+before: unmeasured
+after: risky 2, covered 1, stale 1, none 0
+stale verdict only: #9343

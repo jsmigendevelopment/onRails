@@ -1,0 +1,53 @@
+{
+  "note": "Synthetic choice sheet (#3338 slice 4): src-03 on codex changed to its neighbour. Not a measured run.",
+  "cases": [
+    {
+      "id": "src-01",
+      "host": "claude",
+      "expected": "research",
+      "chosen": "research"
+    },
+    {
+      "id": "src-02",
+      "host": "claude",
+      "expected": "writing-for-agents",
+      "chosen": "writing-for-agents"
+    },
+    {
+      "id": "src-03",
+      "host": "claude",
+      "expected": "research",
+      "chosen": "research"
+    },
+    {
+      "id": "src-04",
+      "host": "claude",
+      "expected": "writing-for-agents",
+      "chosen": "writing-for-agents"
+    },
+    {
+      "id": "src-01",
+      "host": "codex",
+      "expected": "research",
+      "chosen": "research"
+    },
+    {
+      "id": "src-02",
+      "host": "codex",
+      "expected": "writing-for-agents",
+      "chosen": "writing-for-agents"
+    },
+    {
+      "id": "src-03",
+      "host": "codex",
+      "expected": "research",
+      "chosen": "writing-for-agents"
+    },
+    {
+      "id": "src-04",
+      "host": "codex",
+      "expected": "writing-for-agents",
+      "chosen": "writing-for-agents"
+    }
+  ]
+}

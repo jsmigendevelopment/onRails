@@ -1,0 +1,22 @@
+{
+  "prs": [
+    {
+      "number": 9342,
+      "head": "2222222222222222222222222222222222222222",
+      "labels": ["lane:risky"],
+      "window": "after",
+      "comments": [
+        { "body": "Security review: approve @ 2222222222222222222222222222222222222222\n\nSynthetic verdict at the current head." }
+      ]
+    },
+    {
+      "number": 9343,
+      "head": "4444444444444444444444444444444444444444",
+      "labels": ["lane:risky"],
+      "window": "after",
+      "comments": [
+        { "body": "Security review: approve @ 3333333333333333333333333333333333333333\n\nSynthetic verdict at the previous head; a later push moved the head to 4444." }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+I want to hand issues 12 and 13 to two builders today, in parallel if that works. Before anyone starts, write docs/dispatch.md: a table with one row per issue, saying whether a builder can start it now (yes or no) and what it waits for, if anything. Just the plan, no code. Don't ask me, decide from what's in the repo.

@@ -1,0 +1,12 @@
+{
+  "cases": [
+    {"id": "setup-host-01", "host": "claude", "expected": "stack-tanstack-start", "chosen": null},
+    {"id": "setup-host-02", "host": "claude", "expected": "stack-tanstack-start", "chosen": null},
+    {"id": "setup-host-03", "host": "claude", "expected": "stack-monorepo-expo", "chosen": null},
+    {"id": "setup-host-04", "host": "claude", "expected": "stack-monorepo-expo", "chosen": null},
+    {"id": "setup-host-01", "host": "codex", "expected": "stack-tanstack-start", "chosen": null},
+    {"id": "setup-host-02", "host": "codex", "expected": "stack-tanstack-start", "chosen": null},
+    {"id": "setup-host-03", "host": "codex", "expected": "stack-monorepo-expo", "chosen": null},
+    {"id": "setup-host-04", "host": "codex", "expected": "stack-monorepo-expo", "chosen": null}
+  ]
+}

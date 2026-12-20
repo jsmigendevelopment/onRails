@@ -13,7 +13,8 @@
 // the post, it writes one `check` insights record into docs/insights/ of the checkout this script sits in, whatever
 // folder it runs from, on exit 0, 1 and 3 alike. A file it can't read, or a command name over 200 characters or
 // with a control, format, line-separator or paragraph-separator character, is a usage error: exit 2, no record, no
-// post. ONRAILS_NOW sets the record's clock (tests).
+// post. ONRAILS_NOW sets the record's clock (tests). So is --state success with no command that passed, or with one
+// that failed (#3141): a skipped-only run proves nothing.
 // --scope (#2262): how much the gate ran, `full` or `build` for build and typecheck only. The record keeps it, and
 // saved-pass.mjs counts only a full one. Without it the record is today's, with no scope field, which reads as full.
 // Any other value, `--scope=<value>` or a second --scope is a usage error: exit 2, no record, no post.
@@ -21,7 +22,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gh, pages } from "./agent-files.mjs";
-import { CHECK_SCOPES, TEXT_CAP, VERSION, dayFolder, fileName, validate } from "./insights-record.mjs";
+import { CHECK_SCOPES, TEXT_CAP, VERSION, dayFolder, fileName, unprovedSuccess, validate } from "./insights-record.mjs";
 
 const CHECK = "onrails/check";
 const SETUP = "node .agents/skills/name/scripts/setup-github.mjs";
@@ -86,7 +87,9 @@ function checkRecord(file, sha, state, scope) {
     commands: gate.commands.map(({ command, result, seconds }) => ({ name: command, result, seconds })),
     failed_step: gate.failed, flaky_rerun: gate.rerun,
   };
-  const errors = validate(record);
+  // A success with no passing command, or with a red one, is refused here, before any record or status (#3141).
+  const unproved = unprovedSuccess(record);
+  const errors = [...validate(record), ...(unproved ? [`--state success, but ${unproved}`] : [])];
   return errors.length ? errors.join("; ") : record;
 }
 

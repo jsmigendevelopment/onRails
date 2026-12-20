@@ -1,0 +1,8 @@
+{
+  "cases": [
+    { "id": "setup-host-01", "expected": "stack-tanstack-start", "why": "A web app on Workers with D1 and no mobile app is the TanStack Start setup." },
+    { "id": "setup-host-02", "expected": "stack-tanstack-start", "why": "Sign-in and a Workers deploy for a web-only site are TanStack Start build work." },
+    { "id": "setup-host-03", "expected": "stack-monorepo-expo", "why": "One repo with a shared contract for web and Expo is the monorepo setup." },
+    { "id": "setup-host-04", "expected": "stack-monorepo-expo", "why": "A mobile screen and an EAS build belong to the web plus Expo repo." }
+  ]
+}

@@ -1,0 +1,3 @@
+Share of sessions using each skill, first day (4 sessions) and second day (8). Change = second minus first.
+
+build: 2/4 (50%) -> 2/8 (25%): -25 points, reached 2 -> 2 (0)

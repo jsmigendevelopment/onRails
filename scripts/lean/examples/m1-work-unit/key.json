@@ -1,0 +1,9 @@
+{
+  "note": "Answer key for prompts.md. Synthetic cases, not observed results. The skill each case should pick, from the existing skill descriptions.",
+  "cases": [
+    { "id": "m1-unit-01", "expected": "coordinate", "why": "Works through every ready issue until the queue is empty: the build loop, not one issue." },
+    { "id": "m1-unit-02", "expected": "build", "why": "Names one numbered issue and asks for its code alone." },
+    { "id": "m1-unit-03", "expected": "coordinate", "why": "Starts all eligible issues and merges as checks pass: dispatching many, not implementing one." },
+    { "id": "m1-unit-04", "expected": "build", "why": "One numbered ticket, built by itself on its own branch." }
+  ]
+}
