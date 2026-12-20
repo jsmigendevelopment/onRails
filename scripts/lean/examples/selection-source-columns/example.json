@@ -1,0 +1,29 @@
+{
+  "issue": "#3303 slice 1",
+  "kind": "replay estimate: synthetic Read calls only, never live evidence or a change to required reads",
+  "task": "A returning worker has already loaded the research entry. It needs to add one source it just opened to an existing evidence store for <topic>: which columns does the sources.csv row take, and what does each mean?",
+  "answer": "sources.csv takes exactly id,title,location,accessed,read. id is short and stable (s12); location is a URL, or a repo path with a commit or tag; accessed is YYYY-MM-DD; read is full or skimmed.",
+  "source": ".agents/skills/research/references/desk-research.md",
+  "mirrors": [".agents/skills", ".claude/skills"],
+  "passage": {
+    "start": "## The columns",
+    "end": "`claims.csv`, exactly:"
+  },
+  "decision": "id,title,location,accessed,read",
+  "fields": [
+    "`id` short and stable (`s12`)",
+    "`location` a URL, or a repo path with a commit or tag",
+    "`accessed` `YYYY-MM-DD`",
+    "`read` `full` or `skimmed`"
+  ],
+  "unrelated": [
+    "`claims.csv`, exactly:",
+    "id,claim,label,sources,date",
+    "| `vendor-claim` |",
+    "## Steps",
+    "## The fact-check",
+    "finding,claim,disposition,reason",
+    "research-path.mjs"
+  ],
+  "command": "node scripts/lean/examples/selection-source-columns/replay.mjs --json"
+}
