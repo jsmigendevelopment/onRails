@@ -110,3 +110,75 @@ test("AC-12182009-2: WHEN the owner uses multiple accounts THEN the entry point 
     for (const target of relativeTargets(join(dir, root, SKILL, REF))) assert.ok(existsSync(target), `${root}: ${target} resolves`);
   }
 });
+
+// #2739 (slice 2): idea step 0 keeps the first question, the consent rule, the one-prompt path, the level versus risk
+// distinction and the recording rule inline, and shows the four-level table from automation's SKILL.md only when the
+// kickoff asks for the level. Same installed-kit pattern as above, in both mirrors.
+const LEVEL_BYTES_BEFORE = 16408; // idea/SKILL.md UTF-8 bytes on aimain before #2739 slice 2 (5ffa4931), both mirrors
+const LEVEL_REF = "../automation/SKILL.md";
+const levelFits = (when) => when.startsWith("Step 0, the kickoff asks for the automation level");
+
+// What every kickoff read keeps inline, in step 0.
+const LEVEL_INLINE = [
+  "**Then ask the first question: the automation level** (see `automation`). Load `../automation/SKILL.md` and show its four-level table",
+  "*the automation level is how much agents do without you; the risk dial is how careful each merge is.*",
+  "On Full in the person's own words (in the pitch, or earlier in the chat), don't ask: quote those words.",
+  "*\"Your profile suggests Full automation. Use Full for this project? (yes/no)\"*",
+  "The profile alone is never the person's answer.",
+  "**One prompt on Full automation.**",
+  "Write the answer to `kickoff/decisions.md` as a row: the level, the person's exact words in quotes, originator `person`.",
+  "**The level reaches main before any pull request** (#1008).",
+];
+
+// The table rows the entry file no longer carries.
+const LEVEL_GONE = ["| **Hands-on** |", "| **Full automation** |", "| **Custom** |", "Show this table first"];
+
+// What the level step reaches through the indexed file, in its order.
+const LEVEL_REACHED = [
+  "**Then ask the first question: the automation level** (see `automation`).",
+  "- **The automation level** says how much agents do without you",
+  "- **The risk dial** says how careful each merge is",
+  "## The four levels",
+  "| **Recommended** (default) |",
+  "| **Full automation** |",
+  "| **Hands-on** |",
+  "| **Custom** |",
+];
+
+test("AC-12181922-1: WHEN the kickoff asks for an automation level THEN the installed skill points to the existing automation skill's four-level table with Recommended, Full, Hands-on and Custom", () => {
+  const dir = installed();
+  for (const root of MIRRORS) {
+    const folder = join(dir, root, SKILL);
+    const entry = readFileSync(join(folder, "SKILL.md"), "utf8");
+    const rows = references(entry).filter(([, when]) => levelFits(when)).map(([path]) => path);
+    assert.deepEqual(rows, [LEVEL_REF], `${root}: ${LEVEL_REF} is indexed once for the level step`);
+    const target = join(folder, LEVEL_REF);
+    assert.ok(existsSync(target), `${root}: ${LEVEL_REF} is installed`);
+    const text = [entry, readFileSync(target, "utf8")].join("\n");
+    let at = -1;
+    for (const line of LEVEL_REACHED) {
+      const next = text.indexOf(line, at + 1);
+      assert.ok(next > at, `${root}: ${line} is there, in order`);
+      at = next;
+    }
+    // The four-level table's own pointers still resolve: no dangling link from the destination.
+    for (const ref of ["full-kickoff.md", "full.md", "who-reads-it.md"]) {
+      assert.ok(existsSync(join(dirname(target), "references", ref)), `${root}: automation/references/${ref} resolves`);
+    }
+  }
+});
+
+test("AC-12181922-2: WHEN the agent handles the rest of the kickoff after a choice THEN the default read omits the level table and keeps the first question, consent, one-prompt path, level versus risk and the recording rule", () => {
+  const dir = installed();
+  for (const root of MIRRORS) {
+    const entry = readFileSync(join(dir, root, SKILL, "SKILL.md"), "utf8");
+    const after = Buffer.byteLength(entry, "utf8");
+    assert.ok(after < LEVEL_BYTES_BEFORE, `${root}/${SKILL}/SKILL.md is smaller: ${LEVEL_BYTES_BEFORE} bytes before, ${after} after`);
+    for (const line of LEVEL_INLINE) assert.ok(entry.includes(line), `${root}: the entry keeps ${line}`);
+    for (const line of LEVEL_GONE) assert.ok(!entry.includes(line), `${root}: ${line} is not in the entry file`);
+    // A distinctive detail lives only in the destination.
+    const automation = readFileSync(join(dir, root, "automation", "SKILL.md"), "utf8");
+    assert.ok(automation.includes("Whatever the switches say."), `${root}: the Custom row is in automation`);
+    assert.ok(!entry.includes("Whatever the switches say."), `${root}: the Custom row is not in idea`);
+  }
+});
