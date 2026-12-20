@@ -1,0 +1,30 @@
+{
+  "issue": "#3303 slice 4",
+  "kind": "replay estimate: synthetic Read calls only, never live evidence or a change to required reads",
+  "task": "A returning worker has already loaded the research entry. It finished research for <public-project> and the dossier sits in <private-library>. It needs to hand the result back to <public-project>: what can the handoff include?",
+  "answer": "Nothing from the library: no text, no names, no links. The public app gets no pull request link and no repo name. In a repo mode capture, the library link goes to the person in the conversation only. library and library_path stay in the personal profile, never in a project.",
+  "source": ".agents/skills/research/references/library.md",
+  "mirrors": [".agents/skills", ".claude/skills"],
+  "passage": {
+    "start": "## Privacy",
+    "end": "the next \"## \" heading, trailing blank lines left out"
+  },
+  "decision": "Nothing goes from the library into another repo: no text, no names, no links.",
+  "restrictions": [
+    "The library may name private projects. That's fine inside it.",
+    "Nothing goes from the library into another repo: no text, no names, no links.",
+    "A public app gets nothing about the library: no pull request link, no repo name.",
+    "For a `repo` mode capture, tell the person the link in the conversation.",
+    "`library` and `library_path` live in `~/.onrails/profile.toml` only. Never write them into a project."
+  ],
+  "unrelated": [
+    "## Capture",
+    "## No library yet",
+    "## Write directly to the library",
+    "gh repo create",
+    "Commit trailers",
+    "offered = true",
+    "research-path.mjs"
+  ],
+  "command": "node scripts/lean/examples/selection-source-privacy/replay.mjs --json"
+}
