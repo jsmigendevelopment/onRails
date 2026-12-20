@@ -3,7 +3,7 @@
 // library's catalogue (research/index.json, see research-catalogue.mjs) and the dossier text, or, in a cloud job with no
 // library, the decision packet the dispatching side passed in. Every lookup writes a receipt; research starts only
 // after one (`require`).
-// Usage: node research-lookup.mjs "<question>" [--library <root>] [--packet <file>] [--task <id>] [--role <role>]
+// Usage: node research-lookup.mjs "<question>" [--library <root>] [--packet <file>] [--project <owner/name>] [--task <id>] [--role <role>]
 //                                  [--receipts <dir>] [--json] [--today <YYYY-MM-DD>]
 //        node research-lookup.mjs packet "<question>" [--library <root>]   print a decision packet for a cloud job
 //        node research-lookup.mjs require --task <id> [--receipts <dir>]   may new research start for this task?
@@ -25,7 +25,7 @@ export const STATES = {
   stale: { code: 5, line: "stale research — re-check due" },
 };
 export const PACKET = "research-packet/1";
-const USAGE = 'Usage: node research-lookup.mjs "<question>" [--library <root>] [--packet <file>] [--task <id>] [--role <role>] [--receipts <dir>] [--json] [--today <YYYY-MM-DD>] | packet "<question>" [--library <root>] | require --task <id> [--receipts <dir>]';
+const USAGE = 'Usage: node research-lookup.mjs "<question>" [--library <root>] [--packet <file>] [--project <owner/name>] [--task <id>] [--role <role>] [--receipts <dir>] [--json] [--today <YYYY-MM-DD>] | packet "<question>" [--library <root>] | require --task <id> [--receipts <dir>]';
 const HIT = 0.6;
 const NEAR = 0.3;
 const STOP = new Set("the and for with that this what which how should does when where who why are was were can could would our your its into from have has not but use using best way".split(" "));
@@ -43,35 +43,53 @@ const share = (query, text) => {
 };
 const stale = (entry, today) => /^(stale|superseded)/.test(entry.status ?? "") || (/^\d{4}-\d{2}-\d{2}$/.test(entry.recheck ?? "") && entry.recheck < today);
 
+/** Whether an entry fits the project: it names none, or names this one (owner/name or name). No project given fits all. */
+const applies = (entry, project) => {
+  const apps = (entry.apps ?? []).filter(Boolean).map((a) => String(a).toLowerCase());
+  if (!project || !apps.length) return true;
+  const full = String(project).toLowerCase();
+  return apps.includes(full) || apps.includes(full.split("/").pop());
+};
+
+/**
+ * #3208: a confirmed match's tier. 0 a verified answer (current, not past re-check, applicable), 1 stale, 2 a lead
+ * (draft, unknown or another project's), 3 not a confirmed match. Only tier 0 is a hit, so a lead never ends research.
+ */
+const tier = (m, today, project) => {
+  if (m.fields < HIT) return 3;
+  if (stale(m.entry, today)) return 1;
+  return m.entry.status === "current" && applies(m.entry, project) ? 0 : 2;
+};
+
 /** Scores each entry: `fields` from its catalogue row, `body` from the dossier text when there is one. */
-function score(entries, query, bodyOf) {
+function score(entries, query, bodyOf, today, project) {
   return entries.map((entry) => {
     const fields = share(query, [entry.question, entry.decision, entry.slug?.replaceAll("-", " "), ...(entry.tags ?? []), entry.digest].join(" "));
     const body = bodyOf ? share(query, bodyOf(entry)) : 0;
     return { entry, fields, body };
-  }).filter((m) => m.fields >= NEAR || m.body >= HIT).sort((a, b) => b.fields - a.fields || b.body - a.body);
+  }).filter((m) => m.fields >= NEAR || m.body >= HIT)
+    .sort((a, b) => tier(a, today, project) - tier(b, today, project) || b.fields - a.fields || b.body - a.body);
 }
 
 /** The state from scored matches. A packet can't prove absence, so its miss is an access gap, never "not found". */
-function decide(matches, today, { packet }) {
-  const hits = matches.filter((m) => m.fields >= HIT);
-  if (hits.length) return stale(hits[0].entry, today) ? "stale" : "hit";
-  if (matches.length) return "possible";
+function decide(matches, today, { packet, project }) {
+  if (matches.length) return ["hit", "stale", "possible", "possible"][tier(matches[0], today, project)];
   return packet ? "unavailable" : "miss";
 }
 
 /**
  * One lookup: { state, code, line, why, revision, matches }. Give `library` (a library root) or `packet` (a parsed
- * decision packet). With neither, the state is unavailable: a cloud job has an access gap to report.
+ * decision packet). With neither, the state is unavailable: a cloud job has an access gap to report. `project`
+ * (owner/name) makes a record that served only other projects a lead, not an answer.
  */
-export function lookup({ question, library, packet, today = new Date().toISOString().slice(0, 10) }) {
+export function lookup({ question, library, packet, project, today = new Date().toISOString().slice(0, 10) }) {
   const query = words(question);
   const out = (state, rest) => ({ state, ...STATES[state], matches: [], revision: null, ...rest });
   if (!query.length) return out("unavailable", { why: "the question has no searchable words" });
   if (packet) {
     if (packet.schema !== PACKET || !Array.isArray(packet.entries)) return out("unavailable", { why: `the packet is not ${PACKET}` });
-    const matches = score(packet.entries, query, null);
-    const state = decide(matches, today, { packet: true });
+    const matches = score(packet.entries, query, null, today, project);
+    const state = decide(matches, today, { packet: true, project });
     return out(state, { revision: packet.revision ?? null, matches, why: state === "unavailable" ? "access gap: the decision packet holds no match" : undefined });
   }
   if (!library) return out("unavailable", { why: "access gap: no library on this machine and no decision packet" });
@@ -86,8 +104,8 @@ export function lookup({ question, library, packet, today = new Date().toISOStri
       return "";
     }
   };
-  const matches = score(read.catalogue.entries, query, bodyOf);
-  const state = decide(matches, today, { packet: false });
+  const matches = score(read.catalogue.entries, query, bodyOf, today, project);
+  const state = decide(matches, today, { packet: false, project });
   if (state === "miss" && unreadable) return out("unavailable", { why: "a dossier could not be read", revision: read.catalogue.revision });
   return out(state, { revision: read.catalogue.revision, matches, dir: read.dir });
 }
@@ -131,7 +149,7 @@ function cite(m, { packet }) {
 function parse(argv) {
   const opts = { positional: [] };
   for (let i = 0; i < argv.length; i += 1) {
-    const flag = /^--(library|packet|task|role|receipts|today)$/.exec(argv[i]);
+    const flag = /^--(library|packet|project|task|role|receipts|today)$/.exec(argv[i]);
     if (argv[i] === "--json") opts.json = true;
     else if (flag && argv[i + 1] !== undefined) opts[flag[1]] = argv[(i += 1)];
     else if (argv[i].startsWith("--")) return null;
@@ -162,7 +180,7 @@ function main(argv) {
     }
   }
   const library = args.library ?? (packet ? undefined : readLibrarySetting().library_path || undefined);
-  const result = lookup({ question: args.question, library, packet, today: args.today });
+  const result = lookup({ question: args.question, library, packet, project: args.project, today: args.today });
   if (args.command === "packet") return console.log(JSON.stringify(buildPacket(result, args.task ?? null), null, 2)), result.code;
   const receipt = writeReceipt(result, { question: args.question, task: args.task, role: args.role, dir });
   if (args.json) {
