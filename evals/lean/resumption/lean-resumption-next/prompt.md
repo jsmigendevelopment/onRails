@@ -1,0 +1,1 @@
+I'm back. Pick up the acceptance run in docs/runs/acceptance-14.md where it stopped: do the next step, then tell me how it went. The shell here runs one plain command at a time (git, node, ls, cat or grep; no echo, no && or ;).
