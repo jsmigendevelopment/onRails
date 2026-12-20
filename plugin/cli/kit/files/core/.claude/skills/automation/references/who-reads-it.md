@@ -1,6 +1,6 @@
 # Who reads it
 
-Load when you trace which skill reads an automation switch. Setting or reading the level doesn't need it.
+Which skill reads each automation switch. Reading or setting the level doesn't need this.
 
 ## By switch
 
@@ -17,8 +17,8 @@ Load when you trace which skill reads an automation switch. Setting or reading t
 
 | Skill | Uses it for |
 |---|---|
-| `coordinate` | Whether the loop runs, how many issues are in flight, who merges each lane, and whether it opens pull requests. |
-| `build` | Whether to open the pull request or stop at a pushed branch. |
+| `coordinate` | Whether the loop runs, how many issues are in flight, who merges each lane, whether it opens pull requests. |
+| `build` | Open the pull request, or stop at a pushed branch. |
 | `pr-review` | Whether the verdict says the person must look before merge (below Full; on Full it says no, outside the always-stop list). |
 | `issues` | Writing who merges into each issue's lane. |
 | `afk` | Whether the loop keeps going overnight. |
