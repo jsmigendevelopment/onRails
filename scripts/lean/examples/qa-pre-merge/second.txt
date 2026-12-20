@@ -1,0 +1,8 @@
+Synthetic loop log, #3205 slice 4, route 2: a pull request still waiting for a usable preview. Not a measured session; nothing here was run.
+Prompt: "Run the acceptance walkthrough on PR #431. There's no trusted preview yet."
+Entry: the qa skill, briefed by the coordinator's acceptance step.
+$ cat .agents/skills/qa/SKILL.md
+Modes: before merge, so open references/pre-merge.md and follow it step by step. Its "Which path" line: read "Result comment" only at step 5, when posting.
+$ sed -n '1,/^## Result comment/p' .agents/skills/qa/references/pre-merge.md
+Step 1: no trusted preview, so a local dev server is needed, but the review port pool answers "wait": no port is free.
+Route ends at step 1, waiting for a usable preview. The walkthrough (step 3) and the post (step 5) are not reached.

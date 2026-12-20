@@ -1,0 +1,13 @@
+Synthetic loop log, #3205 slice 4, route 1: a pull request ready for its acceptance walkthrough. Not a measured session; nothing here was run.
+Prompt: "Run the acceptance walkthrough on PR #430. Its trusted preview link is up."
+Entry: the qa skill, briefed by the coordinator's acceptance step.
+$ cat .agents/skills/qa/SKILL.md
+Modes: before merge, so open references/pre-merge.md and follow it step by step. Its "Which path" line: read "Result comment" only at step 5, when posting.
+$ sed -n '1,/^## Result comment/p' .agents/skills/qa/references/pre-merge.md
+Step 1: the trusted preview link is used. Step 2: the local gate's pass names each auto check.
+Step 3: click through every agent check "the test-by-hand-as-the-user way", so that skill's entry is read for its method.
+$ cat .agents/skills/test-by-hand-as-the-user/SKILL.md
+Steps 3 and 4: the walkthrough and the access test, in a browser the agent drives.
+Step 5: post one comment, so read "Result comment" now, a second call on the same reference.
+$ sed -n '/^## Result comment/,$p' .agents/skills/qa/references/pre-merge.md
+Route ends at the post.
