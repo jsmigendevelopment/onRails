@@ -106,5 +106,12 @@ test("AC-3216-6: the command line scores a shadow log and refuses bad input with
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /case c1: missing truth/);
   assert.equal(bad.stderr.includes("private text"), false);
+  // A case logged twice must not count twice toward the 500.
+  const twice = cases(MIN_CASES);
+  twice.cases[1].id = twice.cases[0].id;
+  put(dir, "twice.json", JSON.stringify(twice));
+  const dup = run(["score", join(dir, "twice.json")]);
+  assert.equal(dup.status, 2);
+  assert.match(dup.stderr, /case c0: logged twice/);
   assert.equal(run(["nope"]).status, 2);
 });

@@ -66,9 +66,13 @@ export function route(local, enabled) {
 function check(input) {
   const cases = input?.cases;
   if (!Array.isArray(cases)) throw new InputError("expected { cases: [...] }");
+  const seen = new Set();
   for (const [i, c] of cases.entries()) {
     const at = `case ${typeof c?.id === "string" ? c.id : i}`;
     if (typeof c?.id !== "string" || !c.id) throw new InputError(`case ${i}: missing id`);
+    // A case logged twice would count twice toward the 500.
+    if (seen.has(c.id)) throw new InputError(`${at}: logged twice`);
+    seen.add(c.id);
     if (Number.isNaN(Date.parse(c.at))) throw new InputError(`${at}: at is not a date`);
     if (typeof c.truth !== "string" || !c.truth) throw new InputError(`${at}: missing truth`);
     if (typeof c.local?.label !== "string") throw new InputError(`${at}: missing local.label`);
