@@ -1,0 +1,6 @@
+Synthetic loop log, #3201 slice 5, route 2: the same note detail view is read only (title and body shown as text from the data the route already loads). The issue has no Recipes: line. Not a measured session.
+Entry: the stack skill for a TanStack Start app.
+$ cat .agents/skills/stack-tanstack-start/SKILL.md
+"Route, query or server data work?": the change is a component that shows data the route already loads. It adds or edits no route, search param, loader, query or write, so routes-data.md is skipped ("Other changes (copy, styles, a static component) skip it").
+The References row for tanstack/<name>.md: no Recipes: line names a recipe, so no recipe file is opened, and nothing is picked or added, so tanstack/README.md is not opened either.
+Route ends with the read-only view built. Checks and the pull request are not counted here.
