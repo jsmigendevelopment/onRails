@@ -1,0 +1,7 @@
+Synthetic loop log, #3201 slice 4, route 1: a long list needs virtualization (the notes list grows to hundreds of rows and scrolls slowly; the issue's Recipes: line says virtual). The module's existing query already loads the rows and is not changed. Not a measured session.
+Entry: the stack-tanstack-start skill.
+$ cat .agents/skills/stack-tanstack-start/SKILL.md
+Not slice 0, no bundled feature inspected, no lint result to diagnose, no route, loader, query or write edited, no budget, header or binding changed, no add-on: each of those references is skipped.
+References table: "references/tanstack/<name>.md: An issue's Recipes: line names it." The line names virtual, so read the recipe directly. The recipe is already picked, so tanstack/README.md ("Picking a recipe") is not opened.
+$ cat .agents/skills/stack-tanstack-start/references/tanstack/virtual.md
+Route ends with the recipe's rules and "Done when" list in hand, before editing the list component.
