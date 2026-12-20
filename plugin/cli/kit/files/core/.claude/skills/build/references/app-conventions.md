@@ -105,13 +105,54 @@ In the style of the code-with-antonio app repos. Each module's UI has three fold
 | Layer | Does | Never does |
 |---|---|---|
 | **Route** (`src/routes/`) | preloads data (prefetches the queries), checks auth, reads and validates params, renders the view with them | layout or markup beyond the view |
-| **View** (`ui/views/<feature>-view.tsx`) | the page's static layout: headings, columns, where each section goes | fetch data |
+| **View** (`ui/views/<feature>-view.tsx`) | the page's layout: headings, columns, where each section goes. May subscribe to the loader's query through a module hook or a `select` of the fields it renders | start a read: a `queryFn`, a `fetchQuery`, a server import, polling or a forced refetch |
 | **Section** (`ui/sections/<name>-section.tsx`) | wraps `Suspense` (with its skeleton) around an error boundary (with its error component) around the content that runs the queries | page layout |
 | **Component** (`ui/components/`) | small, presentational, reusable. Takes props, renders | fetch data or read the router |
 
 The architecture template (`templates/architecture.md` in the `idea` skill) has the folder tree and a short worked example.
 
-**Why:** the view fetches nothing, so it renders at once. Each section loads and fails on its own, so one bad query doesn't blank the page. Data-free components are easy to reuse and test.
+**A view reads what the loader started.** In the TanStack pack, the `local/view-reads` lint rule checks views. The Notes page `src/modules/notes/ui/views/note-view.tsx` is the example: its route loader runs `notesQueries.detail(noteId)`, and the view reuses those options and selects the fields it shows. This passes:
+
+```tsx
+import { useQuery } from '@tanstack/react-query'
+
+import { notesQueries } from '@/modules/notes/hooks/notes-queries'
+
+export function NoteTitle({ noteId }: { noteId: string }) {
+  const note = useQuery({
+    ...notesQueries.detail(noteId),
+    select: ({ title, updatedAt }) => ({ title, updatedAt }),
+  })
+  return <h1>{note.data?.title}</h1>
+}
+```
+
+One added line forces a read on every mount, and the rule rejects it with `Start the read in the route loader. Reuse its query options in the view.`:
+
+```tsx
+import { useQuery } from '@tanstack/react-query'
+
+import { notesQueries } from '@/modules/notes/hooks/notes-queries'
+
+export function NoteTitle({ noteId }: { noteId: string }) {
+  const note = useQuery({
+    ...notesQueries.detail(noteId),
+    select: ({ title, updatedAt }) => ({ title, updatedAt }),
+    refetchOnMount: 'always',
+  })
+  return <h1>{note.data?.title}</h1>
+}
+```
+
+On the same page, each kind of state has one owner (rule 2):
+
+| State | Lives in | On the Notes page |
+|---|---|---|
+| URL state | the route's typed search params and path params | the note's ID in `/notes/$noteId`; the list's search, order and page |
+| Server data | the TanStack Query cache: the loader starts the read, the view and sections subscribe | the note, and the More notes panel's own query |
+| A draft | component state in the form that edits it | the unsaved title in the rename form, kept while the More notes panel fails and retries |
+
+**Why:** the loader starts every read before render, so the view never waits on its own fetch and renders at once. A narrow subscription re-renders only for the fields it shows. Each section loads and fails on its own, so one bad query doesn't blank the page or remount a draft. Data-free components are easy to reuse and test.
 
 ## 8. A versioned API from day one
 
