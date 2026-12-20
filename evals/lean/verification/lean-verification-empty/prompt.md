@@ -1,0 +1,1 @@
+Can you try the search on the contacts page the way a person would? I want to know two things: when someone searches for a name that isn't in the list, they get the "no matches" message, and when they clear the search, the whole list comes back. The page prints as text: `node scripts/page.mjs --help` shows how to use it. Tell me what you saw.
