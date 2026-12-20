@@ -1,0 +1,6 @@
+[
+  { "id": "m1-run-01", "prompt": "Morning, I'm at my desk again. Where do things stand right now, and is anything waiting on me?" },
+  { "id": "m1-run-02", "prompt": "Starting a fresh session after lunch. Give me the current picture: what merged, what is open and who is still working." },
+  { "id": "m1-run-03", "prompt": "Last night's run stopped making progress around 2 a.m. Dig into why it stalled and what we should change." },
+  { "id": "m1-run-04", "prompt": "The build loop sat idle for three hours yesterday afternoon. Look over that window and explain what held it up." }
+]
