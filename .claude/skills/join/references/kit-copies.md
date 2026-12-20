@@ -1,6 +1,6 @@
 # Kit copies next to the person's files
 
-Step 8 of `join`, when the repo already has its own instruction files or the kit left its copies beside them. Merge, don't overwrite, and show the diff before you commit.
+Step 8 of `join`. Merge, don't overwrite.
 
 ## Where the kit's copies are
 
