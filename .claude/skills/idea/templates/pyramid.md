@@ -10,9 +10,9 @@
 
 ## Slices
 
-Only slices the core can't work without. Role: core, support, or insisted (a non-core must the person kept; pass 1 or 2 only). A slice is a column of the pyramid. Each pass cuts it into steps, below.
+Only slices the core can't work without. Role: core, support, or insisted (a non-core must the person kept; pass 1 or 2 only). Each pass cuts a slice into steps, below.
 
-Journey check: the one check that runs across the slice's merged steps, the way a person would use it.
+Journey check: one check across the slice's merged steps, used as a person would.
 
 | Slice | Role | What a person can do after pass 1 | Journey check |
 |---|---|---|---|
@@ -21,7 +21,7 @@ Journey check: the one check that runs across the slice's merged steps, the way 
 
 ## Must-haves
 
-Every approved must-have in `docs/mvp.md`, with its ID. Covered by: a step number, a pass (`pass 2`), or `deferred · decision <id>` when the owner approved dropping it; that shows as scope removed.
+Every approved must-have in `docs/mvp.md`, with its ID. Covered by: a step number, a pass (`pass 2`), or `deferred · decision <id>` for an owner-approved drop, shown as scope removed.
 
 | ID | Must-have | Covered by |
 |---|---|---|
@@ -29,7 +29,7 @@ Every approved must-have in `docs/mvp.md`, with its ID. Covered by: a step numbe
 
 ## Outline: every pass
 
-Status: `outline`, `building`, `gate`, `done`. One pass is `building` at a time. More than 3 passes needs a `decisions.md` row; never more than 4. Outline all of v1 here, in breadth; only the current pass gets steps. Outcome: "For <who>, <actor> can <job>; <owner> then decides".
+Status: `outline`, `building`, `gate`, `done`; one pass `building` at a time. Over 3 passes needs a `decisions.md` row; never over 4. Outline all of v1 in breadth; only the current pass gets steps. Outcome: "For <who>, <actor> can <job>; <owner> then decides".
 
 | Pass | Milestone | Slices | What "better" means, per slice | Outcome | Status |
 |---|---|---|---|---|---|
@@ -41,12 +41,12 @@ Pass 1 done = **MVP reached.** Pass 3 done = **v1 ready on the test site.** Neit
 
 ## Current pass: steps
 
-<!-- Only the pass marked building. One row per step, in build order. One step is one issue and one pull request.
-     Try it: what the person does on the test site, and what they see. No try line, no step.
-     Size: the issue's complexity, 1 to 10. 4 or under is thin. A 5 to 7 says why it can't be cut: "5 · <reason>". At most one step in three.
-     Lines: the changed lines its pull request will have, not counting generated files, lockfiles and test fixtures: "about 300 lines". Under 1,000, or cut it again. Only a change that can't be split: "exception: <reason>". The issue's Size line copies it.
-     After: the numbers of the steps that must merge first. Empty when none. Never a later pass.
-     Needs and Makes (optional): what the step uses, and what it adds for later steps. A need no earlier step makes gets a warning.
+<!-- Only the building pass. One row per step, in build order; a step is one issue and one pull request.
+     Try it: what the person does on the test site and sees. No try line, no step.
+     Size: issue complexity, 1 to 10; 4 or under is thin. A 5 to 7 says why it can't be cut: "5 · <reason>", at most one step in three.
+     Lines: the pull request's changed lines, minus generated files, lockfiles and test fixtures: "about 300 lines". Under 1,000, or cut again; a change that can't be split: "exception: <reason>". The issue's Size line copies it.
+     After: step numbers that must merge first; empty when none; never a later pass.
+     Needs and Makes (optional): what the step uses and adds for later steps. A need no earlier step makes gets a warning.
      Check it: node .agents/skills/pyramid/scripts/check-plan.mjs docs/pyramid.md -->
 
 | # | Step | Slice | Try it | Size | Lines | After |
@@ -55,7 +55,7 @@ Pass 1 done = **MVP reached.** Pass 3 done = **v1 ready on the test site.** Neit
 
 ## Done means
 
-A step is done when all of this is true, and not before:
+A step is done when all of this is true:
 
 - every `auto` acceptance check has a passing test that carries its ID;
 - the checks passed on the merged head commit (`coordinate` step 6.1) and on main after the merge (step 8), and the lane's reviews passed on that same head commit;
@@ -76,9 +76,9 @@ A pass is done when every one of its steps is done.
 
 ## Debt
 
-<!-- Review findings, audit findings and refactors. Worst first. An ID never changes from gate to gate.
+<!-- Review and audit findings and refactors, worst first. An ID never changes between gates.
      Tag: required, optional, resolved or in flight. Gate: the pass whose gate saw it. Outcome: picked (#issue), deferred,
-     resolved or dropped, never both picked and deferred. Each ID still open from the last gate gets a row and an outcome. -->
+     resolved or dropped, never both picked and deferred. Each ID open since the last gate gets a row and an outcome. -->
 
 | ID | Finding | Tag | Gate | Outcome |
 |---|---|---|---|---|
@@ -86,7 +86,7 @@ A pass is done when every one of its steps is done.
 
 ## After the MVP: the hourglass
 
-<!-- One row per layer. Each layer: new features (each in thin) plus a pass on what's already there (the core every layer). Plan one layer at a time; the gate runs between layers. -->
+<!-- One row per layer: new features (each thin) plus a pass on what's there (the core every layer). Plan one layer at a time; the gate runs between layers. -->
 
 | Layer | New features | Pass on what's there | Gate |
 |---|---|---|---|
