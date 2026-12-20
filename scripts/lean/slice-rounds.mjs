@@ -1,97 +1,92 @@
 #!/usr/bin/env node
-// #3099 slice 2 (M1): fix rounds per merged slice. Each slice PR is its own PR, so sibling slices of one parent that
-// both ran a round with the same round id both count, and a replayed round counts for nothing (compare-windows.mjs
-// counting, unchanged). It reads only its input file: no network, no logs, no other files.
+// #3099 slice 2 (M1): fix rounds per merged slice. Sibling slice PRs of one issue often run the same round id ("r1"),
+// so this counts rounds per PR, never per parent or round id: each merged slice keeps its own distinct completed rounds,
+// and a replayed or repeated round record adds nothing. Slice and ordinary PRs are shown apart and reconcile to the
+// compare-windows fix-round total. It reads only its input file: no network, no logs, no other files.
 //   node scripts/lean/slice-rounds.mjs [--json] <input.json>
-// Input: the compare-windows.mjs input. A merged record of a slice PR also carries "parent": <issue number> (and,
-// optionally, "slices": <the parent's slice count>, as slice-matched.mjs reads it), e.g.
-//   { "kind": "merged", "number": 41, "at": "2026-12-01T03:00:00Z", "parent": 3099 }
-// A merged record without "parent" is an ordinary PR: it is counted beside the slices, never in them.
-// Per window: merged slice PRs, their completed fix rounds, rounds per merged slice, distinct parents, the slices by
-// 0 / 1 / 2 / more than 2 rounds, the ordinary PRs, and the repositories whose observed span misses the window.
-// A window with no merged slice has no rate (null), never 0. Output holds counts and rates only: no names, titles,
-// paths or identities.
-// Exit 0: at least one merged slice was counted. Exit 1: no merged slice in either window, so nothing was measured.
-// Exit 2: bad arguments or input.
+// Input: the compare-windows.mjs input. A merged record of a slice PR also carries
+//   "parent": <issue number> and "slices": <the parent's slice count>, e.g.
+//   { "kind": "merged", "number": 41, "at": "2026-12-01T03:00:00Z", "parent": 3099, "slices": 3 }
+//   { "kind": "fix-round", "number": 41, "round": "r1", "status": "completed", "at": "2026-12-01T02:00:00Z" }
+// The compare-windows report is printed unchanged first (its defaults untouched), then the per-window split.
+// Output holds counts and rates only: no names, titles, paths or identities.
+// Exit 0: measured. Exit 1: no merged slice PR in either window, so nothing was measured. Exit 2: bad arguments or input.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { InputError, parseInput } from "./compare-windows.mjs";
+import { compareWindows, format, parseInput, InputError } from "./compare-windows.mjs";
 
 const USAGE = "usage: slice-rounds.mjs [--json] <input.json>";
 const NAMES = ["before", "after"];
-const GROUPS = ["zero", "one", "two", "moreThanTwo"];
-const LABELS = { zero: "0 rounds", one: "1 round", two: "2 rounds", moreThanTwo: "more than 2 rounds" };
 
 const skipped = (r) => r.replayed === true || r.refused === true || r.status === "refused";
 const positive = (n) => Number.isInteger(n) && n >= 1;
 const round3 = (n) => Math.round(n * 1000) / 1000;
-const covers = (observed, w) => observed !== null && observed.start <= w.start && observed.end >= w.end;
 
-/** Per PR number: its parent issue. A PR given two parents is refused. Records are already validated by parseInput. */
-function parents(repo, i) {
-  const byNumber = new Map();
-  repo.records.forEach((r, j) => {
-    if (r.kind !== "merged" || skipped(r) || r.parent === undefined) return;
+/** Per PR number: { parent, slices } for a slice PR. A PR or parent given two different values is refused. */
+function sliceInfo(repo, i) {
+  const info = new Map();
+  const parentSlices = new Map();
+  (repo.records ?? []).forEach((r, j) => {
     const where = `repositories[${i}].records[${j}]`;
-    if (!positive(r.parent)) throw new InputError(`${where}.parent: expected a positive integer`);
-    if (r.slices !== undefined && !positive(r.slices)) throw new InputError(`${where}.slices: expected a positive integer`);
-    if (byNumber.has(r.number) && byNumber.get(r.number) !== r.parent) {
-      throw new InputError(`${where}.parent: the PR has another parent in an earlier record`);
+    if (r?.kind !== "merged" || skipped(r)) return;
+    if (r.parent === undefined && r.slices === undefined) return;
+    if (!positive(r.parent)) throw new InputError(`${where}.parent: expected a positive integer with slices`);
+    if (!positive(r.slices)) throw new InputError(`${where}.slices: expected a positive integer with parent`);
+    const seen = info.get(r.number);
+    if (seen && (seen.parent !== r.parent || seen.slices !== r.slices)) {
+      throw new InputError(`${where}: PR is given another parent or slice count in an earlier record`);
     }
-    byNumber.set(r.number, r.parent);
+    if (parentSlices.has(r.parent) && parentSlices.get(r.parent) !== r.slices) {
+      throw new InputError(`${where}.slices: the parent has another slice count in an earlier record`);
+    }
+    parentSlices.set(r.parent, r.slices);
+    info.set(r.number, { parent: r.parent, slices: r.slices });
   });
-  return byNumber;
+  return info;
 }
 
-function measure(repos, byNumber, w) {
-  const groups = Object.fromEntries(GROUPS.map((g) => [g, 0]));
-  const seen = new Set();
-  let slices = 0;
-  let fixRounds = 0;
-  let ordinary = 0;
-  repos.forEach((repo, i) => {
-    for (const [number, at] of repo.merges) {
-      if (at < w.start || at >= w.end) continue;
-      const parent = byNumber[i].get(number);
-      if (parent === undefined) {
-        ordinary += 1;
-        continue;
-      }
-      const n = repo.rounds.get(number)?.size ?? 0;
-      slices += 1;
-      fixRounds += n;
-      groups[GROUPS[Math.min(n, 3)]] += 1;
-      seen.add(`${i}:${parent}`);
-    }
-  });
-  const missing = repos.filter((repo) => !covers(repo.observed, w)).length;
-  return {
-    slices: { merges: slices, fixRounds, fixRoundsPerMergedSlice: slices === 0 ? null : round3(fixRounds / slices), parents: seen.size, groups },
-    ordinary: { merges: ordinary },
-    coverage: { repositories: repos.length, missing, complete: repos.length > 0 && missing === 0 },
-  };
-}
+const group = (merged, fixRounds) => ({ merged, fixRounds, fixRoundsPerMerged: merged === 0 ? null : round3(fixRounds / merged) });
 
-/** Per window: merged slices with their fix rounds, ordinary merges and coverage. Throws InputError on bad input. */
+/** The compare-windows result and, per window, fix rounds on merged slice PRs and on ordinary PRs. */
 export function sliceRounds(input) {
-  if (!input || typeof input !== "object") throw new InputError("input: expected an object");
-  const { windows, repos } = parseInput(input);
-  const byNumber = input.repositories.map(parents);
-  const result = Object.fromEntries(NAMES.map((n) => [n, measure(repos, byNumber, windows[n])]));
-  result.measured = NAMES.some((n) => result[n].slices.merges > 0);
-  return result;
+  const windows = compareWindows(input);
+  const parsed = parseInput(input);
+  const infos = input.repositories.map(sliceInfo);
+  const split = {};
+  for (const n of NAMES) {
+    const w = parsed.windows[n];
+    const c = { slice: [0, 0], ordinary: [0, 0] };
+    const parents = new Set();
+    parsed.repos.forEach((repo, i) => {
+      for (const [number, at] of repo.merges) {
+        if (at < w.start || at >= w.end) continue;
+        const info = infos[i].get(number);
+        const key = info ? "slice" : "ordinary";
+        c[key][0] += 1;
+        c[key][1] += repo.rounds.get(number)?.size ?? 0;
+        if (info) parents.add(`${i}:${info.parent}`);
+      }
+    });
+    split[n] = {
+      slices: { ...group(...c.slice), parents: parents.size },
+      ordinary: group(...c.ordinary),
+      reconciles: c.slice[1] + c.ordinary[1] === windows[n].fixRounds && c.slice[0] + c.ordinary[0] === windows[n].merges,
+    };
+  }
+  return { windows, split, measured: NAMES.some((n) => split[n].slices.merged > 0) };
 }
 
-/** Plain-text report: counts and rates only. */
-export function format(result) {
-  const lines = NAMES.map((n) => {
-    const { slices: s, ordinary, coverage: c } = result[n];
-    const rate = s.fixRoundsPerMergedSlice === null ? "unmeasured" : s.fixRoundsPerMergedSlice;
-    const groups = GROUPS.map((g) => `${LABELS[g]} ${s.groups[g]}`).join(", ");
-    const cover = c.complete ? "complete" : `${c.missing} of ${c.repositories} repositories missing`;
-    return `${n}: merged slices ${s.merges} from ${s.parents} parents, fix rounds ${s.fixRounds}, per merged slice ${rate}; ${groups}; ordinary PRs ${ordinary.merges}; coverage ${cover}`;
-  });
-  if (!result.measured) lines.push("no merged slice in either window; nothing measured");
+const rate = (n) => (n === null ? "undefined (none merged)" : String(n));
+
+/** Plain-text report: the compare-windows report unchanged, then fix rounds per merged slice and per ordinary PR. */
+export function formatSliceRounds(result) {
+  const lines = [format(result.windows).trimEnd()];
+  lines.push("fix rounds by PR kind:");
+  for (const n of NAMES) {
+    const { slices: s, ordinary: o, reconciles } = result.split[n];
+    lines.push(`  ${n}: merged slices ${s.merged} from ${s.parents} parents, fix rounds ${s.fixRounds}, per merged slice ${rate(s.fixRoundsPerMerged)}; ordinary PRs ${o.merged}, fix rounds ${o.fixRounds}, per PR ${rate(o.fixRoundsPerMerged)}${reconciles ? "" : " (does not reconcile)"}`);
+  }
+  if (!result.measured) lines.push("nothing measured: no merged slice PR in either window");
   return `${lines.join("\n")}\n`;
 }
 
@@ -105,8 +100,10 @@ function main(argv) {
     return 2;
   }
   try {
-    const result = sliceRounds(JSON.parse(readFileSync(files[0], "utf8")));
-    process.stdout.write(json ? `${JSON.stringify(result, null, 2)}\n` : format(result));
+    const input = JSON.parse(readFileSync(files[0], "utf8"));
+    if (!input || typeof input !== "object" || !Array.isArray(input.repositories)) throw new InputError("repositories: expected an array");
+    const result = sliceRounds(input);
+    process.stdout.write(json ? `${JSON.stringify(result, null, 2)}\n` : formatSliceRounds(result));
     return result.measured ? 0 : 1;
   } catch (error) {
     if (!isInputError(error)) throw error;
