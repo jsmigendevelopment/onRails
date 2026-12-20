@@ -1,0 +1,9 @@
+Listing bytes per skill: the `- name: description` line and its LF. Not the skill's file body.
+Target codex, .agents/skills. Tokens ≈ bytes / 4.
+
+| Rank | Skill | Bytes | ≈ Tokens |
+|---|---|---|---|
+| 1 | acute | 33 | 9 |
+| 2 | plain | 32 | 8 |
+
+Total: 2 skills, 65 bytes, ≈ 17 tokens.
