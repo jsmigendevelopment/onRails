@@ -1,0 +1,1 @@
+A newer release of the review kit we copy into `tools/reviewkit` is unpacked in `vendor/reviewkit-2.1.0`. Before anything changes, write the update plan to `UPDATE-PLAN.md`: what happens to each file in `tools/reviewkit`. Don't apply it yet.
