@@ -1,0 +1,1 @@
+The build runs are saved in runs/. Write a short retrospective of the runs on 2026-12-19 to retro.md: how many runs there were that day, how many failed, and what went wrong. Name the run records you base each point on.
