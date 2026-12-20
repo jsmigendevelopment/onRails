@@ -1,10 +1,10 @@
 # Decisions
 
-Record each decision the moment it's made, signed off by the PM or CTO session that made it. Builders never decide and never ask the owner: a builder asks the PM (the session that dispatched it) and waits.
+The PM or CTO session that makes a decision records it at once and signs it off. Builders never decide or ask the owner: they ask the PM that dispatched them and wait.
 
-- **During the kickoff** (one session, before the build loop): add a row to the table below. Its Originator cell ends with `· Signed off: PM <session>` or `· Signed off: CTO <session>`.
-- **After the kickoff,** never add a row: parallel pull requests would pick the same number and clash. Write `docs/decisions/<issue>-<n>.md`: `<issue>` is the issue it was made for, `<n>` counts from 1 within it. It starts with `# Decision <id>`, then one line each for **Date**, **Decision**, **Options considered**, **Why** and **Originator** (`person`, `default` or `AI pick, not reviewed`). The last line is `- **Signed off:** PM <session>` or `- **Signed off:** CTO <session>`. Cite it as `decision <issue>-<n>`; table rows stay `decision <n>`.
-- Never delete a row or a file. If a decision changes, write a new one that says `Replaces decision <id>`, and leave the old one as it is.
+- **Kickoff** (one session, before the build loop): add a row below, cited `decision <n>`. Its Originator cell ends with `· Signed off: PM <session>` or `· Signed off: CTO <session>`.
+- **After kickoff,** never add a row: parallel PRs would clash on the number. Write `docs/decisions/<issue>-<n>.md` (the issue it's for; `<n>` counts from 1 within it), cited `decision <issue>-<n>`: `# Decision <id>`, then one line each for **Date**, **Decision**, **Options considered**, **Why** and **Originator** (`person`, `default` or `AI pick, not reviewed`), last `- **Signed off:** PM <session>` or `- **Signed off:** CTO <session>`.
+- Never delete a row or file. To change a decision, write a new one saying `Replaces decision <id>` and leave the old one as it is.
 
 | # | Date | Decision | Options considered | Why | Chosen or default | Originator |
 |---|---|---|---|---|---|---|

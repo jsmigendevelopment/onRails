@@ -1,13 +1,13 @@
 ---
-research:            # docs/research/<topic>.md: the dossier with the other leads weighed and the section order's reasons
+research:            # docs/research/<topic>.md: the dossier weighing other leads, with the section order's reasons
 opener: |
-approved_by:         # person; on Full only, "AI pick, not reviewed"
-approved_revision:   # the outline revision the approver saw, such as a commit or a dated draft name
+approved_by:         # person; on Full, "AI pick, not reviewed"
+approved_revision:   # the outline revision the approver saw: a commit or dated draft name
 ---
 
 # Outline: {{working title}}
 
-Copy this file next to the draft. `check-outline.mjs ready` reads the block above: fill all four fields before any section is assigned. Put the opener's exact lines under `opener: |`, each indented two spaces. Below Full, leave the approval empty until the person gives it; on Full, write "AI pick, not reviewed".
+Copy this file next to the draft. `check-outline.mjs ready` reads the block above: fill all four fields before any section is assigned, with the opener's exact lines under `opener: |`, each indented two spaces. Below Full, leave the approval empty until the person gives it.
 
 ## The promise
 
@@ -21,7 +21,7 @@ Copy this file next to the draft. `check-outline.mjs ready` reads the block abov
 
 ## Sections
 
-One row per section, in reading order. Each section answers one question and owns its facts: a fact lives in one row only.
+One row per section, in reading order. Each answers one question and owns its facts: a fact lives in one row only.
 
 | ID | Question it answers | Words | Reader knows on entry | Next section owns | Claim IDs | Figure |
 |---|---|---|---|---|---|---|
@@ -29,7 +29,7 @@ One row per section, in reading order. Each section answers one question and own
 
 ## Figures
 
-One row per figure. A figure whose key relationship has no support is returned as a gap, never drawn.
+One row per figure. A figure whose key relationship lacks support goes back as a gap, never drawn.
 
 | ID | Section | Question it answers | Takeaway | Claim IDs |
 |---|---|---|---|---|
@@ -37,7 +37,7 @@ One row per figure. A figure whose key relationship has no support is returned a
 
 ## Evidence list
 
-One row per claim. When a fact changes, change it here once, then send back only the sections and figures that cite it.
+One row per claim. When a fact changes, change it here, then send back only the sections and figures citing it.
 
 | Claim ID | Allowed wording | Label | Source and passage | Version or date | Limit |
 |---|---|---|---|---|---|

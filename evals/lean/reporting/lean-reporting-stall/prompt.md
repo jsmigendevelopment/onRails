@@ -1,0 +1,1 @@
+Where are #40 and #41? The queue and the builders' log are in ops/. Write ops/status.md with, for each of the two, its status and what should happen next, then give me the short version. There's no GitHub in this folder. The shell here runs one plain command at a time (git, node, ls, cat or grep; no echo, no && or ;).
