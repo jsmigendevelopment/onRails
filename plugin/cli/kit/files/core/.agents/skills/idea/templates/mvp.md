@@ -2,7 +2,7 @@
 
 ## The core
 
-> One sentence. The one thing this app does that makes it stand out.
+> One sentence: the one thing that makes this app stand out.
 
 ## Why this is the core
 
@@ -17,7 +17,7 @@ Only what the core can't work without, plus the floor. Test each: does the core 
 
 ## Done when
 
-Must-haves the person can do end to end on the test site. Each keeps its ID; `docs/pyramid.md` maps every one to a step, a pass or an approved deferral. Done is not launch.
+Must-haves the person can do end to end on the test site, each with a stable ID for `docs/pyramid.md`. Done is not launch.
 
 - M1: 
 - M2: 

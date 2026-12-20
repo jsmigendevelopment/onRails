@@ -15,6 +15,18 @@ ACCESS_GITHUB_CLIENT_SECRET=
 
 You need your **team domain**: `<team>.cloudflareaccess.com` (setup-cloudflare prints it).
 
+**Already set up and someone can't sign in?** Read only the next section. Setting up: start at "Set up".
+
+## Why / if it goes wrong
+
+- **Joined the org after a failed sign-in:** a membership problem, not two-factor. With an org policy, they stay blocked after joining: they must revoke the app in their GitHub settings, then sign in again. `[V]`
+- **Two-factor on GitHub:** a second-factor step, not membership: sign in to GitHub first, then come back to Access. `[V]`
+- Lost the secret (shown once)? Generate a new one and update the file.
+
+Then check: **Test** next to GitHub in **Zero Trust → Integrations → Identity providers** signs them in. `[V]`
+
+## Set up
+
 **For `pnpm connect`.** The block below names what this file fills, where each goes and the page to open. Format: the `secrets` skill.
 
 ```json connect
@@ -58,9 +70,3 @@ When it worked: setup-cloudflare says `exists  GitHub login`, and **Test** next 
 ## Free tier
 
 Free on every GitHub plan.
-
-## Why / if it goes wrong
-
-- **Org policy blocks someone who just joined the org:** they must revoke the app in their GitHub settings, then sign in again. `[V]`
-- **Two-factor on GitHub:** sign in to GitHub first, then come back to Access. `[V]`
-- Lost the secret (shown once)? Generate a new one and update the file.
