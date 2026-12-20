@@ -1,0 +1,21 @@
+{
+  "note": "Synthetic requests for #3311 slice 3. Show each prompt to the host as written. The answers are in key.json, kept apart.",
+  "cases": [
+    {
+      "id": "m1-chg-01",
+      "prompt": "Apart from the shop app we already run, I want to make a whole new product: a tiny app for swapping plants with neighbours. Can we start it?"
+    },
+    {
+      "id": "m1-chg-02",
+      "prompt": "In our shop app, customers keep asking for a way to save items for later. Can we add that?"
+    },
+    {
+      "id": "m1-chg-03",
+      "prompt": "I have an idea for a different app altogether, a budget tracker for students. It shouldn't live inside our current product."
+    },
+    {
+      "id": "m1-chg-04",
+      "prompt": "Something's off with the checkout page in our app: the total doesn't update when I remove an item. I'd like that fixed."
+    }
+  ]
+}
