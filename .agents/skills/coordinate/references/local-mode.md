@@ -1,5 +1,19 @@
 # Local mode: the loop without the GitHub API
 
+Sent here by a low or spent GitHub budget? Read "Low or exhausted API" first. No remote, or a host that isn't GitHub? Go to "Pick the case".
+
+## Low or exhausted API
+
+`coordinate`, "Go easy on the GitHub API", sends you here when its `gh api rate_limit` check, before a sweep, finds either budget low or spent:
+
+- **Under 20% left** on `resources.core` or `resources.graphql`: not local mode yet. Sweep every 30 minutes and start no new builders: `T interval 30`. Back above 20%: `T interval 10`. A one-shot's next arm uses the new interval. A repeating timer: only on `changed`, stop it and arm one at the new interval (`coordinate`, Start, step 1).
+- **Rate-limited** (the table's trigger, in "Pick the case"): switch to that case until the later of the two `reset` times, or, for a secondary limit, `retry-after` seconds after the failed call (`reset` from `gh api rate_limit`; a secondary limit is a 403 or 429 with a `retry-after` header). Go on with the work that doesn't need GitHub, and report it as [blocked tools and rate limits](../../ask/references/agent-rules.md#blocked-tools-and-rate-limits) says: an ℹ️ FYI with that reset time. You leave local mode at "Push, no API" step 7, "After the limit".
+- **Hand off through the local cache:** every sweep saves its lists (`<project>-issues.json` and `<project>-prs.json`) in the cache `board.md`, "Render", names. Rate-limited, step 7 picks and claims only from there.
+
+**Under 20% left?** Stop here: the loop stays out of local mode. **Rate-limited?** Read "Pick the case" and "Every case", then skip to "Push, no API". "No remote" is for a repo with no remote yet.
+
+## Pick the case
+
 The loop runs the same steps; only where it reads and writes changes. Steps 1–4 hold in every case. Steps 5–8 split: **No remote**, or **Push, no API** (both its rows). Pick the case:
 
 | Case | When | Issues | Merges |
@@ -9,14 +23,6 @@ The loop runs the same steps; only where it reads and writes changes. Steps 1–
 | **Push, no API: rate-limited** | GitHub's `resources.core` or `resources.graphql` `remaining` is 0, or a `gh` call failed with a rate-limit 403 or 429 | on GitHub, from the sweep cache | queued, replayed after the limit |
 
 Say the case once in your report: *"Local mode: no remote."* or *"Local mode until 14:05 UTC: GitHub's API limit."*
-
-## Low or exhausted API
-
-`coordinate`, "Go easy on the GitHub API", sends you here when its `gh api rate_limit` check, before a sweep, finds either budget low or spent:
-
-- **Under 20% left** on `resources.core` or `resources.graphql`: not local mode yet. Sweep every 30 minutes and start no new builders: `T interval 30`. Back above 20%: `T interval 10`. A one-shot's next arm uses the new interval. A repeating timer: only on `changed`, stop it and arm one at the new interval (`coordinate`, Start, step 1).
-- **Rate-limited** (the table's trigger): switch to that case until the later of the two `reset` times, or, for a secondary limit, `retry-after` seconds after the failed call (`reset` from `gh api rate_limit`; a secondary limit is a 403 or 429 with a `retry-after` header). Go on with the work that doesn't need GitHub, and report it as [blocked tools and rate limits](../../ask/references/agent-rules.md#blocked-tools-and-rate-limits) says: an ℹ️ FYI with that reset time.
-- **Hand off through the local cache:** every sweep saves its lists (`<project>-issues.json` and `<project>-prs.json`) in the cache `board.md`, "Render", names. Rate-limited, step 7 picks and claims only from there.
 
 ## Every case
 
