@@ -27,24 +27,24 @@ Alternatives considered:
 
 Re-check any row with `curl -s https://pypi.org/pypi/<name>/json | jq -r .info.version` (or `pip index versions <name>`).
 
-| Piece | Version | Re-check with |
+| Piece | Version | Re-check with (PyPI name, unless a command) |
 |---|---|---|
 | Python | 3.14.10 (3.15.2 exists; 3.14 has wider wheel coverage [I]) | `uv python list` |
-| uv (commit `uv.lock`) | 0.13.9 | PyPI `uv` |
-| FastAPI | 0.165.0 (needs Python 3.11+) | PyPI `fastapi` |
-| pydantic / pydantic-settings | 2.14.4 / 2.16.3 | PyPI `pydantic`, `pydantic-settings` |
-| uvicorn (containers) | 0.54.0 | PyPI `uvicorn` |
-| ruff | 0.17.6 | PyPI `ruff` |
-| pyright (strict) | 1.1.414 | PyPI `pyright` |
-| import-linter | 2.17 | PyPI `import-linter` |
-| pytest / pytest-asyncio / httpx | 9.2.0 / 1.5.0 / 0.28.1 | PyPI each |
-| schemathesis | 4.34.0 | PyPI `schemathesis` |
-| poethepoet | 0.49.0 | PyPI `poethepoet` |
-| clerk-backend-api | 7.1.1 | PyPI `clerk-backend-api` |
-| PyJWT (fallback auth) | 2.15.1 | PyPI `pyjwt` |
-| workers-py (`pywrangler`) | 1.17.9 | PyPI `workers-py` |
-| SQLAlchemy / psycopg (containers) | 2.1.9 / 3.3.9 | PyPI each |
-| anthropic / pydantic-ai, if needed | 2.12.0 / 2.71.0 | PyPI each |
+| uv (commit `uv.lock`) | 0.13.9 | `uv` |
+| FastAPI | 0.165.0 (needs Python 3.11+) | `fastapi` |
+| pydantic / pydantic-settings | 2.14.4 / 2.16.3 | `pydantic`, `pydantic-settings` |
+| uvicorn (containers) | 0.54.0 | `uvicorn` |
+| ruff | 0.17.6 | `ruff` |
+| pyright (strict) | 1.1.414 | `pyright` |
+| import-linter | 2.17 | `import-linter` |
+| pytest / pytest-asyncio / httpx | 9.2.0 / 1.5.0 / 0.28.1 | each, by name |
+| schemathesis | 4.34.0 | `schemathesis` |
+| poethepoet | 0.49.0 | `poethepoet` |
+| clerk-backend-api | 7.1.1 | `clerk-backend-api` |
+| PyJWT (fallback auth) | 2.15.1 | `pyjwt` |
+| workers-py (`pywrangler`) | 1.17.9 | `workers-py` |
+| SQLAlchemy / psycopg (containers) | 2.1.9 / 3.3.9 | each, by name |
+| anthropic / pydantic-ai, if needed | 2.12.0 / 2.71.0 | each, by name |
 
 Notes:
 
@@ -104,11 +104,11 @@ source_modules = app.modules.*.service
 forbidden_modules = fastapi, sqlalchemy, httpx, anthropic, clerk_backend_api
 ```
 
-The exact syntax is [I]: wildcards in each field, `|` for sibling layers and `include_external_packages` for third-party bans. Check them against import-linter's docs. Add each new module to `containers` if wildcards aren't accepted there. Prove every contract fails on a deliberate bad import before trusting it.
+The exact syntax is [I] (wildcards in each field, `|` for sibling layers, `include_external_packages` for third-party bans): check it against import-linter's docs, and add each new module to `containers` if wildcards aren't accepted there. Prove every contract fails on a deliberate bad import before trusting it (build step 8).
 
 ## Check contract
 
-Python has no `package.json`, so the commands are poe tasks in `pyproject.toml`, run as `uv run poe <task>`. In a monorepo, add a small `package.json` whose six scripts call these, so Turborepo treats the service like any other package.
+The commands are poe tasks in `pyproject.toml` (Python has no `package.json`), run as `uv run poe <task>`. In a monorepo, a small `package.json` whose six scripts call these lets Turborepo treat the service like any other package.
 
 | Command | Poe task runs | Notes |
 |---|---|---|
@@ -121,7 +121,7 @@ Python has no `package.json`, so the commands are poe tasks in `pyproject.toml`,
 
 Name the e2e task `test-e2e` in poe if a colon isn't accepted in task names, and map `test:e2e` to it in the `package.json` shim the local gate calls. Record which in `docs/decisions.md`.
 
-Where e2e is weaker than web: there is no UI, so e2e is HTTP only. schemathesis generates requests from the OpenAPI document and finds crashes and schema mismatches. It doesn't know the business rules; the `pytest tests/e2e` cases do. **Tests run on CPython, production may run on Pyodide.** A package can pass every test and fail to import on deploy. That's why Workers e2e must run against `pywrangler dev`.
+E2e is weaker than web's: no UI, HTTP only. schemathesis finds crashes and schema mismatches from the OpenAPI document; the `pytest tests/e2e` cases cover the business rules. **Tests run on CPython, production may run on Pyodide**, so a package can pass every test and fail to import on deploy: Workers e2e must run against `pywrangler dev`.
 
 What a human must check: that the deployed test service answers, that responses from the model API make sense (quality, not shape), and the bill after the first real week.
 
@@ -129,7 +129,7 @@ What a human must check: that the deployed test service answers, that responses 
 
 The service checks the same Clerk session token as the web pack's API.
 
-1. **Preferred: not public at all.** The web Worker calls the Python Worker over a Cloudflare service binding, and the Python service has no public route [I]. The web pack's `/api/v1` routes (being added to the web pack) stay the only public door. Forward the caller's bearer token so the service still knows the user [I].
+1. **Preferred: not public at all.** The web Worker calls the Python Worker over a Cloudflare service binding, and the Python service has no public route [I]. The web pack's `/api/v1` routes (being added) stay the only public door. Forward the caller's bearer token so the service still knows the user [I].
 2. **If clients call it directly** (mobile, desktop), they send `Authorization: Bearer <Clerk session token>`, as they do for `/api/v1`.
 3. **Verify** in one FastAPI dependency in `core/auth.py`. Use `clerk-backend-api`'s `authenticate_request` with authorized parties [V]. Whether this SDK runs under **Pyodide is unverified** (row 47). If it doesn't, verify the JWT with PyJWT against Clerk's public keys; that needs `cryptography`, which Pyodide bundles [I].
 4. Someone else's data returns "not found". One error shape for every route. No stack traces to the client.
@@ -147,7 +147,7 @@ ANTHROPIC_API_KEY=
 
 ## Deploy, checks and costs
 
-The pack asks the person one question, then follows the answer:
+Ask the person one question, then follow the answer:
 
 1. **Dependencies are FastAPI, Pydantic, an HTTP client and model SDKs → Cloudflare Python Workers.** Same account, `wrangler` flow and bindings as the web pack. Free to start.
 2. **Native code Pyodide lacks, heavy CPU, long jobs, threads or raw sockets → a container.** Cloudflare Containers if the person already pays $5 a month; Railway Hobby or Fly.io otherwise.
@@ -181,7 +181,7 @@ Server secrets go to the Worker with `npx wrangler secret put NAME`, as the `sec
 
 ## Build steps for the agent
 
-1. Ask whether the job needs Python (see the top). If not, stop and use the web pack.
+1. Ask whether the job needs Python (When to choose it). If not, use the web pack.
 2. Re-check every version. Write the pins to `docs/stack.md`.
 3. Ask the deploy question (Workers or container) and record it in `docs/decisions.md`.
 4. `uv init`, set `requires-python` (Cloudflare's examples use `>=3.13`), add the pinned packages, commit `uv.lock`.
@@ -200,13 +200,10 @@ Server secrets go to the Worker with `npx wrangler secret put NAME`, as the `sec
 
 ## Known risks and unverified items
 
-- **CPython in tests, Pyodide in production** (above). The main reason the deploy confidence is lower.
+- **CPython in tests, Pyodide in production** (Check contract): the main reason deploy confidence is lower.
 - **CPU per FastAPI request on Pyodide** has no published number. Assume the paid plan until measured.
-- **Python Workers GA is recent** (2026-09-21 by secondary sources). The announcement's fine print wasn't read.
-- **`clerk-backend-api` under Pyodide:** unverified. PyJWT is the fallback.
-- **`pywrangler` dry-run flag** for `build`: unverified.
-- **Fly.io and Railway pricing:** sources conflict.
-- **Service-binding auth forwarding** is inferred, not tested.
+- **Python Workers GA is recent** (2026-09-21 by secondary sources); the announcement's fine print wasn't read.
+- **Unverified:** `clerk-backend-api` under Pyodide (PyJWT is the fallback), the `pywrangler` dry-run flag for `build`, Fly.io and Railway pricing (sources conflict). **Service-binding auth forwarding** is inferred, not tested.
 
 What agents can and can't do reliably here:
 
