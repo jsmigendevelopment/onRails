@@ -1,16 +1,16 @@
 # Run alone: claim, finish and hand on
 
-Only for a builder the person started, with no coordinator or live thread above it. Launched by the loop or the live thread? Skip this: the claim is the coordinator's, the finish is step 14's in-the-loop path.
+Only for a builder the person started, with no coordinator or live thread above it. Launched by the loop or the live thread? Skip this: the coordinator claims; finish by step 14's in-the-loop path.
 
 ## The claim (step 3)
 
-The loop's local checks run only a branch a claim names. No claim on the issue names your branch? Comment one, as `coordinate` step 3 writes it:
+The loop's local checks run only a branch a claim names. None names yours? Comment one, as `coordinate` step 3 writes it:
 
 ```
 Claimed by <session> at <time> · branch <your branch>
 ```
 
-One already names it? That's enough: never comment a second.
+One already does? Then never comment a second.
 
 ## The finish (step 14)
 
@@ -24,4 +24,4 @@ One already names it? That's enough: never comment a second.
 
 ## Unclear issue (step 2)
 
-You asked and stopped? There's no branch to take on: do the finish's step 3 to start the next ready issue.
+You asked and stopped (build step 2)? No branch to take on: do the finish's step 3 to start the next ready issue.
