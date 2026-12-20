@@ -1,0 +1,2 @@
+{"v":1,"issue":3513,"command":"node --test cli/test/retro-refs-3513.test.mjs cli/test/retro-lessons-2416.test.mjs cli/test/retro-gather.test.mjs cli/test/retro-gather-1178.test.mjs","exit_code":0,"seconds":8.937,"sha":"ceb60c0e2c5630a3faba772d34b963d7f7eafde5","artifacts":{},"at":"2026-12-20T12:48:53.842Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":3513,"command":"node cli/scripts/bundle.mjs --check","exit_code":0,"seconds":0.116,"sha":"ceb60c0e2c5630a3faba772d34b963d7f7eafde5","artifacts":{},"at":"2026-12-20T12:49:05.666Z","tool":"evidence.mjs 1"}

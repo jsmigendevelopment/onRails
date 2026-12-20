@@ -1,0 +1,3 @@
+{"v":1,"issue":3211,"command":"node --require ./cli/test/safe-path-preload.mjs --test cli/test/journey-impact.test.mjs","exit_code":0,"seconds":0.552,"sha":"dcd6c1ee4e03262208a199f47bd518baa3169341","artifacts":{},"at":"2026-12-20T13:22:20.073Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":3211,"command":"node --check .agents/skills/coordinate/scripts/journey-impact.mjs","exit_code":0,"seconds":0.022,"sha":"dcd6c1ee4e03262208a199f47bd518baa3169341","artifacts":{},"at":"2026-12-20T13:22:20.189Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":3211,"command":"npm --prefix cli run -s bundle:check","exit_code":0,"seconds":0.168,"sha":"dcd6c1ee4e03262208a199f47bd518baa3169341","artifacts":{},"at":"2026-12-20T13:22:20.452Z","tool":"evidence.mjs 1"}
