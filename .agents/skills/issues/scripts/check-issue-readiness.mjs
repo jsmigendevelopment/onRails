@@ -113,6 +113,60 @@ function proofProblems(acs) {
   return { errors, warnings };
 }
 
+// #3206: an issue built as several pull requests has one `### Slice <k>: <title>` section per slice, each with a
+// `Fence:` line. Paths are read as overlap.mjs reads a Modules line, so the two checks agree on what a slice writes.
+const SLICE = /^\s{0,3}(#{1,6})[ \t]+slice[ \t]+(\d+)\b[ \t]*[:.—–-]?[ \t]*(.*?)[ \t#]*$/i;
+const LEVEL = /^\s{0,3}(#{1,6})[ \t]/;
+const FENCE = /^\s*(?:[-*+][ \t]+)?[*_]*fence[*_]*[ \t]*:[*_]*(.*)$/i;
+const MODULES = /^\s*(?:[-*]\s+)?(?:\*\*)?modules(?: touched)?(?:\*\*)?\s*:\s*(?:\*\*)?(.*)$/i;
+const pathList = (text) => text.replace(/<!--.*?-->/g, "").replace(/\([^)]*\)/g, "").split(/[,;]/)
+  .map((p) => p.replace(/[`*]/g, "").replace(/(?:^|\s+)(?:and\s+)?(?:its\s+|the\s+)?synced copies$/i, "").trim()
+    .replace(/\.$/, "").replace(/^\.\//, "").replace(/\/+$/, ""))
+  .filter(Boolean);
+const covers = (m, p) => `/${p.toLowerCase()}/`.includes(`/${m.toLowerCase()}/`);
+
+// Each slice section: { name, text, fence }, fence null when the section has no Fence line.
+function sliceSections(lines) {
+  const sections = [];
+  let current = null;
+  for (const line of lines) {
+    const level = LEVEL.exec(line)?.[1].length;
+    if (current && level && level <= current.level) current = null;
+    const slice = SLICE.exec(line);
+    if (slice) sections.push((current = { level: slice[1].length, name: `Slice ${slice[2]}${slice[3] ? ` (${slice[3]})` : ""}`, text: "", fence: null }));
+    else if (current) {
+      current.text += `${line}\n`;
+      const fence = FENCE.exec(line);
+      if (fence && !current.fence) current.fence = pathList(fence[1]);
+    }
+  }
+  return sections;
+}
+
+/** Problems with the slice sections (#3206): { errors, warnings }, both empty for an issue with none. */
+export function sliceProblems(body) {
+  const lines = plainIssueBody(body, READINESS).split(/\r?\n/);
+  const sections = sliceSections(lines);
+  const errors = [];
+  const warnings = [];
+  if (!sections.length) return { errors, warnings };
+  const line = lines.map((l) => MODULES.exec(l)).find(Boolean);
+  const modules = line ? pathList(line[1]) : [];
+  if (!modules.length) errors.push("Slices without a Modules line: list every file any slice writes on it.");
+  for (const { name, text, fence } of sections) {
+    const acs = readAcs(text, { ...READINESS, preserveLines: true }).filter((ac) => WHEN_THEN.test(ac.text));
+    if (!acs.length) errors.push(`${name} has no acceptance check of its own. Give it a WHEN/THEN check with a Proof line; never borrow another slice's.`);
+    else if (acs.some((ac) => ac.tag === "auto") && !acs.some((ac) => ac.text.split(PROOF).slice(1).some((part) => /^\S/.test(part)))) {
+      errors.push(`${name} has no Proof line of its own. Name the test that proves its check; never borrow another slice's.`);
+    }
+    if (!fence) warnings.push(`${name} has no Fence line. Name the files it writes, each on the Modules line.`);
+    for (const path of modules.length ? fence ?? [] : []) {
+      if (!modules.some((m) => covers(m, path))) errors.push(`${name} writes ${path}, which the Modules line doesn't list. Add it there.`);
+    }
+  }
+  return { errors, warnings };
+}
+
 // Only simple topic names can map to a file in the installed reference directory.
 function referenceProblems(body) {
   const lines = plainIssueBody(body, READINESS).split(/\r?\n/);
@@ -155,7 +209,9 @@ function main(args) {
     missing.push("Missing acceptance checks. Add AC-<issue>-<n>: WHEN <situation> THEN <result>.");
   }
   const { errors, warnings } = proofProblems(acs);
-  missing.push(...errors);
+  const slices = sliceProblems(body);
+  missing.push(...errors, ...slices.errors);
+  warnings.push(...slices.warnings);
   if (!hasScope(body)) missing.push("Missing out-of-scope line. Write what this issue excludes.");
   if (!KEEPS_WORKING.test(plainIssueBody(body, READINESS))) missing.push(`Missing keeps-working line: add "Keeps working: <one existing caller that must still work>".`);
   missing.push(...decisionProblems(body));

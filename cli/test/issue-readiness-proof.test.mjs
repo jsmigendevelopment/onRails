@@ -111,3 +111,57 @@ test("AC-2080-5: WHEN the template and the skill's template copy differ THEN the
   assert.notEqual(drifted.status, 0);
   assert.match(String(drifted.stdout) + String(drifted.stderr), /slice\.md/);
 });
+
+// #3206: an issue built as several pull requests gives each `### Slice <k>:` section its own check, Proof line and
+// Fence, and every fenced file sits on the parent Modules line.
+const sliceAc = (n, { withProof = true } = {}) =>
+  `- \`auto\` AC-9-${n}: WHEN slice ${n} runs THEN it writes its file${withProof ? "" : " (catches: a build that writes nothing)"}.${withProof ? `\n  Proof — the slice ${n} test; catches: a build that writes nothing.` : ""}\n`;
+const sliced = ({ modules = "lib/a.mjs, lib/b.mjs", one = sliceAc(1), two = sliceAc(2), fence2 = "lib/b.mjs" } = {}) =>
+  `## Touches\n\n- **Modules:** ${modules}\n\n## Slices\n\n- [ ] One\n- [ ] Two\n\n### Slice 1: One\n\nFence: lib/a.mjs.\n\n${one}\n### Slice 2: Two\n\nFence: ${fence2}.\n\n${two}${scope}`;
+
+test("AC-3206-2: WHEN one of two slice sections lacks its own check and proof or names a file outside the parent list THEN readiness identifies the second slice and fails", async (t) => {
+  await t.test("two slices, each with its own check, proof and fence on the parent list, pass", () => {
+    const result = check(sliced());
+    assert.equal(result.status, 0, result.err);
+    assert.equal(result.err, "");
+    assert.doesNotMatch(result.out, /Slice/);
+  });
+
+  await t.test("a second slice with no check of its own fails, though the first slice has two", () => {
+    const result = check(sliced({ one: sliceAc(1) + sliceAc(2), two: "" }));
+    assert.equal(result.status, 1);
+    assert.match(result.err, /Slice 2 \(Two\) has no acceptance check of its own/);
+    assert.doesNotMatch(result.err, /Slice 1/);
+  });
+
+  await t.test("a second slice whose check has no Proof line fails, and restoring the proof passes", () => {
+    const missing = check(sliced({ two: sliceAc(2, { withProof: false }) }));
+    assert.equal(missing.status, 1);
+    assert.match(missing.err, /Slice 2 \(Two\) has no Proof line of its own/);
+    assert.doesNotMatch(missing.err, /Slice 1/);
+    assert.equal(check(sliced()).status, 0);
+  });
+
+  await t.test("a second slice that fences a file outside the parent list fails, naming the slice and the file", () => {
+    const result = check(sliced({ fence2: "lib/b.mjs, lib/c.mjs" }));
+    assert.equal(result.status, 1);
+    assert.match(result.err, /Slice 2 \(Two\) writes lib\/c\.mjs, which the Modules line doesn't list/);
+    assert.doesNotMatch(result.err, /lib\/b\.mjs|Slice 1/);
+  });
+
+  await t.test("a parent folder covers a slice's file", () => {
+    assert.equal(check(sliced({ modules: "lib" })).status, 0);
+  });
+
+  await t.test("slices with no Modules line fail", () => {
+    const result = check(sliced().replace(/^- \*\*Modules:\*\*.*\n/m, ""));
+    assert.equal(result.status, 1);
+    assert.match(result.err, /Slices without a Modules line/);
+  });
+
+  await t.test("a slice with no Fence line warns", () => {
+    const result = check(sliced().replace("Fence: lib/b.mjs.\n", ""));
+    assert.equal(result.status, 0, result.err);
+    assert.match(result.out, /warning: Slice 2 \(Two\) has no Fence line/);
+  });
+});
