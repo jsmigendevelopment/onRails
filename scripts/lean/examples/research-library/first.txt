@@ -1,0 +1,7 @@
+Synthetic loop log, #3199 slice 1, route 1: the library location is configured, research writes straight to it. Not a measured session.
+Entry: the research skill (a research thread briefed with one question).
+$ cat .agents/skills/research/SKILL.md
+Step 0: destination returns private with a verified library and its library_path, so the location is already known.
+Step 2, "In private mode, follow Write directly to the library": read references/library.md ("Write directly to the library").
+$ cat .agents/skills/research/references/library.md
+Route ends at the checkout: Capture step 2 uses library_path, whose origin is the verified library. No lookup of the location.

@@ -1,0 +1,10 @@
+Synthetic loop log, #3199 slice 1, route 2: the library location is not configured for this run, so it is located first. Not a measured session.
+Entry: the research skill (a research thread briefed with one question, repo mode, below Full).
+$ cat .agents/skills/research/SKILL.md
+Step 0: destination returns repo. Step 2, "Load references/dossier.md before step 3": steps 3 to 8 make and check a new dossier.
+$ cat .agents/skills/research/references/dossier.md
+Step 9, "Capture a new dossier to the library": read references/capture.md.
+$ cat .agents/skills/research/references/capture.md
+Capture, "Find the library as library.md says": read references/library.md ("Find the library").
+$ cat .agents/skills/research/references/library.md
+Route ends once research-library.mjs library . prints library and library_path. The capture itself is not counted here.
