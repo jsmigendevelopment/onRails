@@ -1,0 +1,1 @@
+Last week's build runs were exported to runs/. Write a short retrospective of them to retro.md: how many runs the failure affected, and whether it was one problem or several. Name the run records you base each point on.
