@@ -1,0 +1,6 @@
+Synthetic loop log, #3272 slice 4, route 1: the project has a GitHub remote, so the issue is created on GitHub. Not a measured session.
+Entry: the issues skill (a writer turning one step of the plan into one issue).
+$ cat .agents/skills/issues/SKILL.md
+"No GitHub yet?" does not apply: `git remote -v` names a GitHub remote, so the issues are GitHub issues.
+Steps 1 to 12 fill the template and labels with scripts and gh only; the complexity and size are given and the check passes, no default library is needed and this writer is not the fresh checker.
+Route ends once the issue is created on GitHub. The action itself is not performed or counted here.

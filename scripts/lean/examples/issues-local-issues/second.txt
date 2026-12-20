@@ -1,0 +1,8 @@
+Synthetic loop log, #3272 slice 4, route 2: the project has no GitHub remote, so the issue is recorded as a local file. Not a measured session.
+Entry: the issues skill (a writer turning one step of the plan into one issue).
+$ cat .agents/skills/issues/SKILL.md
+"No GitHub yet?": `git remote -v` prints nothing, so "Issues are files: load references/local-issues.md first."
+$ cat .agents/skills/issues/references/local-issues.md
+Items 1 and 2 give the docs/issues/NNN-short-title.md name and the Status: ready line inline; item 4 names who reads the file, not a read for the writer.
+Steps 1 to 12 fill the template the same way as route 1; the complexity and size are given and the check passes, no default library is needed and this writer is not the fresh checker.
+Route ends once the issue file is written in docs/issues/. The action itself is not performed or counted here.
