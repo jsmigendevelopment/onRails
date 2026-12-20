@@ -25,9 +25,9 @@ Inference: <why. A guess until a record says so.>
 
 ## Actions
 
-<!-- At most 5 new, worst first, plus each carried action (same ID and owner). Action starts with project:, kit: or tool:.
-ID: RA-<yyyymmdd>-<n>, set by the retro that opens it. Due: a date or trigger ("next release"). Disposition: act, defer, accept risk or retire.
-Link: an issue number or "draft for the kit" (kept locally). Verified: the check's result (yes, no, no eligible case or blank), never the issue's state. -->
+<!-- At most 5 new, worst first, plus each carried action (same ID and owner). Action: project:, kit: or tool: first.
+ID: RA-<yyyymmdd>-<n>, set by the opening retro. Due: date or trigger ("next release"). Disposition: act, defer, accept risk or retire.
+Link: issue number or "draft for the kit" (kept locally). Verified: the check's result (yes, no, no eligible case or blank), not issue state. -->
 
 | ID | Finding | Action | Owner | Due | Disposition | Check on a future run | Link | Verified |
 |---|---|---|---|---|---|---|---|---|
