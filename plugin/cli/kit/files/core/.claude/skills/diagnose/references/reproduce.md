@@ -1,6 +1,6 @@
 # Reproduce: the ladder for a symptom with no failing command
 
-Use your machine or test, with test data, never on production. Redact every token, key, cookie and email you capture or show (`<REDACTED>`).
+Test data on your machine or test, never on production. Redact every token, key, cookie and email you capture or show (`<REDACTED>`).
 
 Climb in order. The first rung that goes red ends the search: go back to step 1 in `SKILL.md`, tighten it and meet its **Done when**. A rung stays green? Try the next.
 

@@ -32,5 +32,5 @@ A decision file names its kind on a `- **Kind:** <kind>` line after **Originator
 1. **Name the kind.** Two fit? Take the lower row.
 2. **Script or PM:** run the script and its output stands, or decide it yourself. Only these does a PM sign alone.
 3. **CTO:** check `docs/decisions/` and the research library first. Covered? Apply the entry and cite it (`decision <id>` or the library entry). Not covered? Don't decide: file a CTO question with `scripts/cto-question.mjs draft` and keep the pipeline moving. The CTO signs: `pr-rules.mjs` fails one signed by a PM or a builder.
-4. **Owner:** no agent decides it, at any level, a conflict included. Ask the owner the smallest question that decides it (`ask`); on Full, one 🛑 that pings once.
+4. **Owner:** no agent decides it, at any level, a conflict included. First run `scripts/owner-filter.mjs --replay` (#3215): ask only its `owner` rows and cite `coveredBy`. Ask the owner the smallest question that decides it (`ask`); on Full, one 🛑 that pings once.
 5. **On Full,** script and PM rows run as above; a CTO kind with no answer yet goes ahead on the CTO's reversible default, recorded "AI pick, not reviewed", with an ℹ️ FYI; an owner kind still stops for the owner.

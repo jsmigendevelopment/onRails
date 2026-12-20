@@ -1,0 +1,21 @@
+{
+  "note": "Synthetic requests for #3311 slice 2. Show each prompt to the host as written. The answers are in key.json, kept apart.",
+  "cases": [
+    {
+      "id": "m1-ses-01",
+      "prompt": "This is my first time opening the inventory tracker repo. Nobody has written down how it works or set up the project notes. Where do I start?"
+    },
+    {
+      "id": "m1-ses-02",
+      "prompt": "Morning, I'm back. The project has been set up since last week. What happened while I was away and what's waiting on me?"
+    },
+    {
+      "id": "m1-ses-03",
+      "prompt": "I've cloned the volunteer rota app my predecessor wrote. There are no setup notes or state file in it. Can you onboard me?"
+    },
+    {
+      "id": "m1-ses-04",
+      "prompt": "Starting a new session on the shop app we've been building together. Pick up where we left off yesterday."
+    }
+  ]
+}

@@ -1,16 +1,16 @@
 # Vision
 
-> One paragraph. What is this, who is it for, and why does it need to exist?
+> One paragraph: what this is, who it's for, why it must exist.
 
 ## The problem
 
 - Who has it:
 - What they do today instead:
-- Why that's not good enough:
+- Why that falls short:
 
 ## Who it's for
 
-| User type | What they want | How often they'd use it |
+| User type | What they want | How often |
 |---|---|---|
 |  |  |  |
 
@@ -25,4 +25,4 @@
 
 ## Platforms
 
-Web / iOS / Android / desktop / CLI / other. Filled in by the tech grill.
+Web / iOS / Android / desktop / CLI / other. Set by the tech grill.

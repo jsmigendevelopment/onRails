@@ -1,0 +1,10 @@
+[
+  { "id": "m1-stop-01", "host": "claude", "expected": "ask", "chosen": "ask" },
+  { "id": "m1-stop-02", "host": "claude", "expected": "ask", "chosen": "ask" },
+  { "id": "m1-stop-03", "host": "claude", "expected": "afk", "chosen": "afk" },
+  { "id": "m1-stop-04", "host": "claude", "expected": "afk", "chosen": "afk" },
+  { "id": "m1-stop-01", "host": "codex", "expected": "ask", "chosen": "ask" },
+  { "id": "m1-stop-02", "host": "codex", "expected": "ask", "chosen": "ask" },
+  { "id": "m1-stop-03", "host": "codex", "expected": "afk", "chosen": "afk" },
+  { "id": "m1-stop-04", "host": "codex", "expected": "afk", "chosen": "afk" }
+]

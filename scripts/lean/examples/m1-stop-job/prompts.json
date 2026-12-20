@@ -1,0 +1,6 @@
+[
+  { "id": "m1-stop-01", "prompt": "Stop the job that is building the login page right now; we're not ready for it." },
+  { "id": "m1-stop-02", "prompt": "Hold that running build. Don't start it again until I say so." },
+  { "id": "m1-stop-03", "prompt": "I'm stepping out for the night. Leave the loop going and keep building while I'm away." },
+  { "id": "m1-stop-04", "prompt": "Off to sleep now. Don't stop anything; let the loop keep working until morning." }
+]

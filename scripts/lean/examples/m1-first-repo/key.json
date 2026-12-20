@@ -1,0 +1,25 @@
+{
+  "note": "Answer key for prompts.json. score.mjs adds these to the sheets; a host never sees this file.",
+  "cases": [
+    {
+      "id": "m1-repo-01",
+      "expected": "idea",
+      "why": "Only an idea, no code or repository yet: a new app."
+    },
+    {
+      "id": "m1-repo-02",
+      "expected": "join",
+      "why": "An existing repository with code but no notes yet: adopt it."
+    },
+    {
+      "id": "m1-repo-03",
+      "expected": "idea",
+      "why": "Nothing built yet; the person wants to start a new tool."
+    },
+    {
+      "id": "m1-repo-04",
+      "expected": "join",
+      "why": "A repository that already exists, opened for the first time without notes."
+    }
+  ]
+}
