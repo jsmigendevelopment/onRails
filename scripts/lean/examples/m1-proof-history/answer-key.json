@@ -1,0 +1,25 @@
+{
+  "note": "Answer key for prompts.json. Keep it apart from the prompts: whoever replays a case must not see it.",
+  "cases": [
+    {
+      "id": "hist-01",
+      "expected": "retro",
+      "why": "It asks to look back over a time window for a cause that repeats, which is retro's after-action review."
+    },
+    {
+      "id": "hist-02",
+      "expected": "diagnose",
+      "why": "One check got slow and the cause is unknown, which is diagnose's case."
+    },
+    {
+      "id": "hist-03",
+      "expected": "retro",
+      "why": "It reviews a month of past runs for a pattern, not one failure, so it is a retro."
+    },
+    {
+      "id": "hist-04",
+      "expected": "diagnose",
+      "why": "A single slow check with no known cause needs diagnose, not a look back at many runs."
+    }
+  ]
+}
