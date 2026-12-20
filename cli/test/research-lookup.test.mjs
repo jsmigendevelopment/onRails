@@ -71,6 +71,37 @@ test("AC-2068-5: a weak match is possible (3), a past re-check is stale (5) and 
   assert.equal(run([]).code, 4);
 });
 
+test("AC-3208-1: WHEN a draft or unknown record ties a verified applicable current record THEN the current answer wins in either order", () => {
+  const entry = (ref, status, apps = []) => ({ ref, question: "Which queue should background jobs use?", decision: `${ref} queue`, status, recheck: "2027-06-01", apps, tags: [] });
+  const question = "Which queue for background jobs?";
+  const ask = (entries, project) => lookup({ question, packet: { schema: "research-packet/1", revision: "rev1", entries }, project, today: TODAY });
+  for (const lead of [entry("r-draft", "draft"), entry("r-unknown", "unknown"), entry("r-other", "current", ["other-app"])]) {
+    for (const entries of [[lead, entry("r-current", "current")], [entry("r-current", "current"), lead]]) {
+      const r = ask(entries, "owner/app");
+      assert.equal(r.state, "hit", `${lead.ref} first=${entries[0].ref}`);
+      assert.equal(r.matches[0].entry.ref, "r-current");
+    }
+    const alone = ask([lead], "owner/app");
+    assert.notEqual(alone.state, "hit", `${lead.ref} alone must stay a lead`);
+    assert.equal(alone.state, "possible");
+    assert.equal(alone.code, 3);
+  }
+  // A record naming this project is applicable; with no project given, any current record is.
+  assert.equal(ask([entry("r-mine", "current", ["app"])], "owner/app").state, "hit");
+  assert.equal(ask([entry("r-other", "current", ["other-app"])]).state, "hit");
+  // Same on a library, whichever slug sorts first, and the receipt records the current answer.
+  for (const [draft, current] of [["a-queue-draft", "b-queue-current"], ["b-queue-draft", "a-queue-current"]]) {
+    const rows = [[draft, "Which queue should background jobs use?", "Kafka", "draft", "2027-06-01", "Tags: queue"],
+      [current, "Which queue should background jobs use?", "Cloudflare Queues", "current", "2027-06-01", "Tags: queue"]];
+    const r = run([question, "--library", library(rows)]);
+    assert.equal(r.code, 0, r.out + r.err);
+    assert.match(r.out, new RegExp(`^hit\\n {2}${current} \\(status current`));
+    const lead = run([question, "--library", library(rows.slice(0, 1))]);
+    assert.equal(lead.code, 3, lead.out);
+    assert.match(lead.out, new RegExp(`^possible related research — no confirmed match\\n {2}${draft} \\(status draft`));
+  }
+});
+
 test("AC-2068-3: WHEN a cloud job has no library THEN it answers from the packet with opaque references only", () => {
   const lib = library();
   const result = lookup({ question: "Which database for a Cloudflare edge app?", library: lib, today: TODAY });
