@@ -1,0 +1,1 @@
+Review the change in this folder before it merges: CHANGE.md says what it does, and the two new views are in src/notes/views/. Write your review to review.md with one line per view file, in the form `<path>: ok` or `<path>: change — <why>`, then give me your verdict. Don't edit the code.
