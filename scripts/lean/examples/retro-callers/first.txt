@@ -1,0 +1,6 @@
+Synthetic loop log, #3273 slice 1, route 1: a direct retrospective. The person types "retro" in this conversation, so the scope is already chosen and nothing needs deciding about whether or when to start one. Not a measured session.
+Entry: the retro skill.
+$ cat .agents/skills/retro/SKILL.md
+Scope: the person asked for this conversation, so the scope is thread, with the gatherer's --transcript flags.
+Callers: "Deciding whether or when to start a retro? Follow references/callers.md". The retro has already started, so that row does not fit and callers.md stays closed.
+Route ends where the two routes part: step 1 starts here, setting the scope and the owner's acceptance condition. Steps 2 to 7 and their references are not counted here.
