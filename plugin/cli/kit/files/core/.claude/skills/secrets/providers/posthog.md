@@ -16,9 +16,19 @@ VITE_PUBLIC_POSTHOG_HOST            https://us.i.posthog.com or https://eu.i.pos
 
 **Region.** The region in `docs/decisions/` sets both. US cloud: pages on `us.posthog.com`, host `https://us.i.posthog.com`. EU cloud: pages on `eu.posthog.com`, host `https://eu.i.posthog.com`. `[V]`
 
+**Already set up and it fails?** Read only the next section. Setting up: start at "Set up".
+
+## Why / if it goes wrong
+
+- **"Project token invalid":** check the project and region, not events. The token is from another project (test or production), or the host's region isn't the token's (**Region**, above). `[V]` (the API page)
+- **Nothing arrives:** events are missing. The host is missing `i.` (`us.i.posthog.com`), or the CSP blocks it: add the host to `CSP_EXTRA` (`../setup/posthog.md`).
+- **A personal API key (`phx_...`) is a different thing:** it reads data and is secret. The app doesn't need one. `[U]`
+
+## Set up
+
 Use a separate PostHog project for test and production, so test events never mix with real ones. `[U]` (kit advice)
 
-**For `pnpm connect`.** The block below tells the script which names this file fills, where each one goes and which page to open. The steps stay in the sections below; the script prints them short. Format: the `secrets` skill.
+**For `pnpm connect`.** The block below tells the script which names this file fills, where each one goes and which page to open; the script prints the walkthrough's steps short. Format: the `secrets` skill.
 
 ```json connect
 {
@@ -56,8 +66,3 @@ When it worked: one `track()` call shows up once in PostHog's activity view. `[U
 
 PostHog has a free monthly allowance of events and recordings. `[U]`, see https://posthog.com/pricing.
 
-## Why / if it goes wrong
-
-- **"Project token invalid":** the token is from another project, or the host's region isn't the token's. `[V]` (the API page)
-- **Nothing arrives:** the host is missing `i.` (`us.i.posthog.com`), or the CSP blocks it: add the host to `CSP_EXTRA` (`../setup/posthog.md`).
-- **A personal API key (`phx_...`) is a different thing:** it reads data and is secret. The app doesn't need one. `[U]`

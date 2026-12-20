@@ -9,18 +9,7 @@ node .agents/skills/coordinate/scripts/insights.mjs line <kind> key=value ...   
 
 Exit 2 names the bad field and writes nothing. Exit 1 is any other failed write. Never make up a value: leave it out.
 
-`write` and `line` refuse three more things a record file on main may still hold (#749), so a reviewer finds the mistake as it prints, not at the merge step: a `review` or `check` record with no `sha`; a `job` whose `job` starts `review-` with no `sha`, or with no `pr` (local mode has no pull request: it names `issue=<n>` instead); and a `review-` job whose `outcome` isn't `pass` or `fail` (`pass` for approve, `fail` for request changes, never `finished`). A build job's `outcome=finished` or `pr-opened` needs none of this. Reading a record (`validate`, harvest, `has-records`, `carry`, `land --verify`) never applies them. Pass the full 40-character sha and the pull request's number, and run it again.
-
-## Where each lands
-
-- **A builder** writes its own records on its branch and commits them with the work.
-- **A reviewer** commits nothing: it runs `line` and puts the printed `<!-- onrails-insights {...} -->` at the end of its verdict comment.
-- **The coordinator** writes the rest in its own checkout of main. After each merge, `insights.mjs harvest --pr <n> --repo <owner>/<repo>` saves the reviewers' lines there. The author must pass `trust.mjs` and be its own account or one listed as `"<login>:<id>"` under `[insights] writers = ["<login>:<id>"]` in `docs/profile.toml` (the list may span lines; `gh api users/<login> --jq .id` gives the ID). It trusts the numeric user ID, never the login alone: a comment whose login matches but whose ID doesn't is skipped and named, and an entry with no ID isn't trusted (#408). A `check` line is kept only from a comment that reports the run (#441): its first line is `Checks: pass|fail @ <sha>`, or `Code review: approve|request changes @ <sha>` (the reviewer's verdict comment) with exactly one `Checks: pass|fail @ <sha>` at the start of a later line. That sha is the record's `sha`, and `pass` fits `state: success`, `fail` fits `state: failure`. Any other `check` line is skipped and named, and the other kinds are kept as before. At the end of each sweep, `insights.mjs land` holds the records until 12 are pending or the oldest is 90 minutes old (`land --now`, which `afk` and `back` run, skips the hold), then opens one records-only pull request, or adds to the one already open, and `land --verify <pr>` is its review (`coordinate` step 10, decisions 332-1 and 332-2). A record file is the writer's exact bytes, at most 16 KB.
-- **The merge step** (`coordinate` step 7, #333) merges a pull request only when `insights.mjs has-records --pr <n> --sha <sha>` finds its job, check and review records at the exact head, after a harvest. After a clean merge of main into a reviewed branch, `insights.mjs carry --pr <n> --from <reviewed sha> --to <merge sha>` writes the merge commit's job (`job=carry-review`) and review records (decision 333-2). Never write a missing record by hand: re-run the job that makes it. Local mode (`local-mode.md`, step 5, #415) has no pull request, so it runs `insights.mjs has-records --issue <n> --sha <sha>`, which matches the records' `issue` field, with the same rule.
-
-## The file name
-
-`<hhmm>-<kind>-<n>-<id>.json`: `n` is the PR, else the issue, else 0; `id` is 6 random hex characters, so two branches never write the same name (decision 329-1).
+**Recording one event, such as a wait?** Read to the stop line. Cost, usage and size records come after it.
 
 ## The envelope (every kind)
 
@@ -39,7 +28,7 @@ Numbers (#411) run from 0 to `Number.MAX_SAFE_INTEGER` (9007199254740991). An `i
 | Kind | Fields (required in bold) |
 |---|---|
 | `job` | **outcome** (`started`, `pr-opened`, `finished`, `handed-off`, `stopped`, `failed`, `swept`, `paused`, `ended`, `pass`, `fail`), started, ended, send_back (`size`, `review-must`, `checks`, `infra`, `process`; only with outcome `fail`, `failed`, `stopped` or `handed-off`), lines (only on `job=size-check` with outcome `pass` or `fail`, and then `sha` is required), usage (an object: see "What a run used"). See "What a run cost" and "A pull request's size" |
-| `check` | **commands** (JSON list of `{name, result: pass\|fail\|skipped, seconds}`, exactly those keys; `name` is 1 to 200 characters with no control, format, line-separator or paragraph-separator character, such as a newline, tab, zero-width space or U+2028; #411, #465), failed_step (null on a pass), flaky_rerun, state (`success`, `failure`), fence, scope (`full`, or `build` for build and typecheck only; `mark-check.mjs --scope`, #2262: `saved-pass.mjs` counts only `full` or no scope, which every older record has). usage (as on `job`). The local gate's `mark-check.mjs --record <file>` writes it (#331). A reviewer that runs the checks itself ends its verdict comment with a `line check` instead (#417); harvest keeps it only under the rule above (#441). That record's `fence` holds only the fence's name (`bubblewrap`, `sandbox-exec`, `none`); the gate's own record keeps the whole first `Fence:` line |
+| `check` | **commands** (JSON list of `{name, result: pass\|fail\|skipped, seconds}`, exactly those keys; `name` is 1 to 200 characters with no control, format, line-separator or paragraph-separator character, such as a newline, tab, zero-width space or U+2028; #411, #465), failed_step (null on a pass), flaky_rerun, state (`success`, `failure`), fence, scope (`full`, or `build` for build and typecheck only; `mark-check.mjs --scope`, #2262: `saved-pass.mjs` counts only `full` or no scope, which every older record has). usage (as on `job`). The local gate's `mark-check.mjs --record <file>` writes it (#331). A reviewer that runs the checks itself ends its verdict comment with a `line check` instead (#417); harvest keeps it only under the rule in "Harvest, land and the merge step" (#441). That record's `fence` holds only the fence's name (`bubblewrap`, `sandbox-exec`, `none`); the gate's own record keeps the whole first `Fence:` line |
 | `review` | **round**, **verdict** (`pass`, `changes`), **must**, **nice**, categories |
 | `fix-round` | **round**, **fixed** |
 | `ask` | **rule** (`<path>:<line>`, `hook:<event>` or `missing`), **level** (`blocker`, `decision`, `fyi`), waited_minutes, full_should_prevent, rule_ok, title (no control characters), answered (the first ask's file name; needs waited_minutes). See "Stops, waits and asks" |
@@ -54,6 +43,28 @@ Numbers (#411) run from 0 to `Number.MAX_SAFE_INTEGER` (9007199254740991). An `i
 
 - **The ask.** `notify.mjs` writes the first record after it decides the ping, from both ways in. `--rule <path>:<line>` names what made the agent stop, and `rule_ok` says whether that line is in a file inside the repo. No `--rule`: `rule: "missing"`. A hook writes `hook:<event>` (`hook:Notification` for a permission prompt). `full_should_prevent` is true on Full unless `--always-stop` was passed. No writer in the repo, or a failed write: the ping is unchanged, and the JSON says why under `record`.
 - **The answer.** The agent that acts on the answer runs `insights.mjs write ask answered=<the first record's file name>`. The writer counts `waited_minutes` from the first record's `at` and copies its rule, level, issue, pr and title. It refuses a passed `waited_minutes`, a name it can't find, an answer to an answer, and a time before the ask.
+
+## Where each lands
+
+- **A builder** writes its own records on its branch and commits them with the work.
+- **A reviewer** commits nothing: it runs `line` and puts the printed `<!-- onrails-insights {...} -->` at the end of its verdict comment.
+- **The coordinator** writes the rest in its own checkout of main. A record file is the writer's exact bytes, at most 16 KB. Then see "Harvest, land and the merge step".
+
+## The file name
+
+`<hhmm>-<kind>-<n>-<id>.json`: `n` is the PR, else the issue, else 0; `id` is 6 random hex characters, so two branches never write the same name (decision 329-1).
+
+**Recording one event?** Stop here. Below: refusals, harvest and landing, the run line, cost, usage and size, examples, the weekly report.
+
+## What `write` and `line` refuse
+
+`write` and `line` refuse three more things a record file on main may still hold (#749), so a reviewer finds the mistake as it prints, not at the merge step: a `review` or `check` record with no `sha`; a `job` whose `job` starts `review-` with no `sha`, or with no `pr` (local mode has no pull request: it names `issue=<n>` instead); and a `review-` job whose `outcome` isn't `pass` or `fail` (`pass` for approve, `fail` for request changes, never `finished`). A build job's `outcome=finished` or `pr-opened` needs none of this. Reading a record (`validate`, harvest, `has-records`, `carry`, `land --verify`) never applies them. Pass the full 40-character sha and the pull request's number, and run it again.
+
+## Harvest, land and the merge step
+
+- **Harvest.** After each merge, `insights.mjs harvest --pr <n> --repo <owner>/<repo>` saves the reviewers' lines in the coordinator's checkout of main. The author must pass `trust.mjs` and be its own account or one listed as `"<login>:<id>"` under `[insights] writers = ["<login>:<id>"]` in `docs/profile.toml` (the list may span lines; `gh api users/<login> --jq .id` gives the ID). It trusts the numeric user ID, never the login alone: a comment whose login matches but whose ID doesn't is skipped and named, and an entry with no ID isn't trusted (#408). A `check` line is kept only from a comment that reports the run (#441): its first line is `Checks: pass|fail @ <sha>`, or `Code review: approve|request changes @ <sha>` (the reviewer's verdict comment) with exactly one `Checks: pass|fail @ <sha>` at the start of a later line. That sha is the record's `sha`, and `pass` fits `state: success`, `fail` fits `state: failure`. Any other `check` line is skipped and named, and the other kinds are kept as before.
+- **Land.** At the end of each sweep, `insights.mjs land` holds the records until 12 are pending or the oldest is 90 minutes old (`land --now`, which `afk` and `back` run, skips the hold), then opens one records-only pull request, or adds to the one already open, and `land --verify <pr>` is its review (`coordinate` step 10, decisions 332-1 and 332-2).
+- **The merge step** (`coordinate` step 7, #333) merges a pull request only when `insights.mjs has-records --pr <n> --sha <sha>` finds its job, check and review records at the exact head, after a harvest. After a clean merge of main into a reviewed branch, `insights.mjs carry --pr <n> --from <reviewed sha> --to <merge sha>` writes the merge commit's job (`job=carry-review`) and review records (decision 333-2). Never write a missing record by hand: re-run the job that makes it. Local mode (`local-mode.md`, step 5, #415) has no pull request, so it runs `insights.mjs has-records --issue <n> --sha <sha>`, which matches the records' `issue` field, with the same rule.
 
 ## Which model did which job (#129)
 

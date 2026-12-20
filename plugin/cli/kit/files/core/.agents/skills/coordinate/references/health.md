@@ -2,31 +2,11 @@
 
 Autopilot only. Three scripts, one state folder (`ONRAILS_HEALTH_DIR`, default `~/.onrails/health`), no model calls.
 
-## The check
-
-Run it from cron or a system timer on the box, outside every agent session, so it can't fail with them:
-
-```sh
-node .agents/skills/coordinate/scripts/health-collect.mjs && node .agents/skills/coordinate/scripts/health.mjs check
-```
-
-- `health-collect.mjs` reads each `projects.json` project over REST (`gh api`, never GraphQL): open PRs, recent merges, the `status:ready` count, each role's process (`pgrep -f <pattern>`) and the PM log's last line. It writes `snapshot.json`, then `last-sweep.json` only after trying every project.
-- `health.mjs check` prints:
-  1. the waste alarm: the same action on one PR 3 or more times in 2h, rate-limit hits and no-op rounds. A repeat fails the check (exit 1) and names the PR; `health.mjs waste` runs it alone;
-  2. the sweep's age, or `sweep overdue` after two intervals;
-  3. per project: lane state, hours since the last merge, open PRs, PRs untouched over 2h, stuck PRs, process status and the PM's last log line.
-- **No false calm.** A failed read prints `unknown since <time>`, never 0.
-- **Lane state.** `paused` when its `paused_file` exists. `idle` with no ready work: stall clocks run only while ready work exists. `stalled` with ready work and no merge for 3h. Processes are shown, but only a merge counts as progress.
-
-`projects.json`:
-
-```json
-{ "interval_min": 10, "projects": [{ "name": "app", "repo": "owner/app",
-  "processes": { "pm": "<pgrep -f pattern>", "merger": "...", "worker": "..." },
-  "pm_log": "/path/to/pm.log", "paused_file": "/path/to/paused" }] }
-```
+**`check` flagged a repeat or a no-op round?** Read the cap, the label and the doctor below, then stop. Setting up or reading the check itself? Skip to "The check".
 
 ## The no-op cap
+
+A waste repeat names the PR. Its next fix round goes through this cap.
 
 Record every fix round: `health.mjs record --repo <r> --pr <n> --action fix --head <sha> --outcome noop|changed` (`--outcome rate-limit` for a rate-limited call). Before a fix round, ask `health.mjs fix-gate --repo <r> --pr <n> --head <sha>`:
 
@@ -52,3 +32,29 @@ Start it only when `check` exits 1 with a stuck PR: open over 24h, or labelled `
 | `review` | Send it back to review. |
 
 Then post the PR's one comment: `doctor.mjs done --repo <r> --pr <n> --action <a> --head <sha> [--replaced-by <n>] [--note "<decision and its source>"] --post`. It refuses a second comment on the same PR at the same head.
+
+**Came from a repeat or a no-op?** Stop here.
+
+## The check
+
+Run it from cron or a system timer on the box, outside every agent session, so it can't fail with them:
+
+```sh
+node .agents/skills/coordinate/scripts/health-collect.mjs && node .agents/skills/coordinate/scripts/health.mjs check
+```
+
+- `health-collect.mjs` reads each `projects.json` project over REST (`gh api`, never GraphQL): open PRs, recent merges, the `status:ready` count, each role's process (`pgrep -f <pattern>`) and the PM log's last line. It writes `snapshot.json`, then `last-sweep.json` only after trying every project.
+- `health.mjs check` prints:
+  1. the waste alarm: the same action on one PR 3 or more times in 2h, rate-limit hits and no-op rounds. A repeat fails the check (exit 1) and names the PR; `health.mjs waste` runs it alone;
+  2. the sweep's age, or `sweep overdue` after two intervals;
+  3. per project: lane state, hours since the last merge, open PRs, PRs untouched over 2h, stuck PRs, process status and the PM's last log line.
+- **No false calm.** A failed read prints `unknown since <time>`, never 0.
+- **Lane state.** `paused` when its `paused_file` exists. `idle` with no ready work: stall clocks run only while ready work exists. `stalled` with ready work and no merge for 3h. Processes are shown, but only a merge counts as progress.
+
+`projects.json`:
+
+```json
+{ "interval_min": 10, "projects": [{ "name": "app", "repo": "owner/app",
+  "processes": { "pm": "<pgrep -f pattern>", "merger": "...", "worker": "..." },
+  "pm_log": "/path/to/pm.log", "paused_file": "/path/to/paused" }] }
+```

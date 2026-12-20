@@ -5,22 +5,22 @@ description: Use when choosing, adding or upgrading a package, or checking its l
 
 # Dependencies: reuse a good library, check it, pin it
 
-Use well-kept libraries for solved problems, and check each one before it lands so it never surprises you on licence, size or upkeep.
+Reuse well-kept libraries for solved problems; check each before it lands.
 
 ## Rules
 
-1. **Reuse before you build:** an open-source library first, then a free-tier service, then build it yourself. **Use a popular, maintained library for solved commodity problems.** Forms, dates, validation, data fetching, accessible UI parts and charts are solved. Write your own only for what is specific to the product: who may do what, and what happens after a failure.
-2. **Verify the package is real before you install it.** Never install a name you guessed or one an AI suggested without checking. On the registry (`npm view <pkg>`, or the registry's page), confirm:
-   - it exists, and it's the one you meant. Watch for look-alike names (`lodahs` for `lodash`) and odd scopes;
-   - it has real weekly downloads, named maintainers and a source repo that links back to it;
-   - it isn't brand new. A first release in the last few weeks needs a reason.
-   - **Go modules:** the registry is the module proxy, with pkg.go.dev as its page. `go list -m -versions <module>` must list versions (it fails for a path that doesn't exist), and `pkg.go.dev/<module>` must show a source repo that links back, a licence and the packages that import it. The module path must be the repo you meant, owner and name: `github.com/gorilla/mux`, not `github.com/gorila/mux`. `go list -m -json <module>@<version>` prints that version's release `Time`.
+1. **Reuse before you build:** an open-source library first, then a free-tier service, then build it yourself. **Use a popular, maintained library for solved commodity problems:** forms, dates, validation, data fetching, accessible UI parts, charts. Build only what is product-specific: who may do what, and what happens after a failure.
+2. **Verify the package is real before you install it.** Never install a guessed or AI-suggested name unchecked. On the registry (`npm view <pkg>`, or its page), confirm:
+   - it exists and is the one you meant: watch for look-alikes (`lodahs` for `lodash`) and odd scopes;
+   - it has real weekly downloads, named maintainers and a source repo that links back;
+   - it isn't brand new: a first release in the last few weeks needs a reason.
+   - **Go modules:** the registry is the module proxy; its page is pkg.go.dev. `go list -m -versions <module>` must list versions (it fails for a missing path); `pkg.go.dev/<module>` must show a linking source repo, a licence and importers. The path must be the repo you meant, owner and name: `github.com/gorilla/mux`, not `github.com/gorila/mux`. `go list -m -json <module>@<version>` prints the release `Time`.
 
-   Write the registry link in the PR. Attackers register the names AI models invent.
-3. **Look in the repo first.** Search for something the app already uses before adding anything. Never add a second library that does the same job; theme or wrap the one you have.
-4. **Wrap a library behind a thin app-owned adapter** when the app needs its own look or API. The rest of the code imports the adapter, so a later swap touches one file.
-5. **Run the adoption check before adding.** Confirm the current stable release supports your runtime and framework (read `peerDependencies` and `engines`). Check the bundle or install size in your own build, the transitive dependencies, the last release date, open security advisories, and whether issues get answered.
-   - **Go modules:** `go list -m -json <module>@<version>` prints its `GoVersion`, the `go` line of its `go.mod` and the Go equivalent of `engines`: adding the module must not force a newer `go` line on the app than you can run. `go mod graph` lists what it brings in, and `go build` before and after gives the binary size.
+   Write the registry link in the PR. Attackers register names AI models invent.
+3. **Look in the repo first.** Search for a library the app already uses. Never add a second one for the same job; theme or wrap the one you have.
+4. **Wrap a library behind a thin app-owned adapter** when the app needs its own look or API, so a later swap touches one file.
+5. **Run the adoption check before adding.** Confirm the current stable release supports your runtime and framework (read `peerDependencies` and `engines`). Check bundle or install size in your build, transitive dependencies, last release date, open security advisories, and whether issues get answered.
+   - **Go modules:** `go list -m -json <module>@<version>` prints its `GoVersion` (its `go.mod` `go` line, Go's `engines`): it must not force a newer `go` line than you can run. `go mod graph` lists what it brings in; `go build` before and after gives the binary size.
 6. **Check the licence of the exact version you ship.** Read the SPDX id from the registry (`npm view <pkg>@<version> license`) or the project's LICENSE file, not a README or a search summary. Write the id and the date in the PR. Licences change between versions.
    - **Go modules:** `go mod download -json <module>@<version>` prints `Dir`, the downloaded source. Read the LICENSE file there, not the pkg.go.dev badge.
 7. **Compare that id with the allow-list** in `references/licences.md`: the safe licences, with the conditions some carry.
