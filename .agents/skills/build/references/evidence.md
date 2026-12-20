@@ -2,6 +2,8 @@
 
 Some of this workflow comes from my November 2026 experiments on AI coding agents and an independent audit of this kit: mostly small models (Haiku 5.5 and Sonnet 5.5 at low effort) in Claude Code, one small test project, 5 to 30 runs per setting. The rest comes from published studies and the AI vendors' own guidance. Treat it as strong hints, not laws, and **re-test anything you rely on when your model changes.**
 
+**Where to stop.** Looking up one finding? Read the paragraph above, the table's two header lines and that finding's row (search the Finding column), then stop: each row keeps its own result and source, and the limits above cover every row. Naming a skill in a request: that row and the two after it. A rule's whole basis: the whole table.
+
 | Finding | Result | Source |
 |---|---|---|
 | Stating decisions up front | With two decisions left unsaid, a builder matched what was intended on 7 of 24 changes. With them stated, 24 of 24. | My test |
