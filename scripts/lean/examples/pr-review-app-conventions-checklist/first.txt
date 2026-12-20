@@ -1,0 +1,9 @@
+Synthetic loop log, #3205 slice 2, route 1: a kit text correction on the normal lane. Not a measured session; nothing here was run.
+Prompt: "Review PR #420. It fixes a wording mistake in a skill's text; AC-420-1 is an auto check on that line."
+Entry: the pr-review skill, briefed from another thread.
+$ cat .agents/skills/pr-review/SKILL.md
+Step 1: the diff carries an auto acceptance check, so read references/acceptance-evidence.md before any verdict. It ends by sending the reviewer back to step 2.
+$ cat .agents/skills/pr-review/references/acceptance-evidence.md
+Steps 2 to 5: no reference selected.
+Step 6: the diff is instruction text only, so "A diff of docs, instruction files or issue templates only skips it": the app conventions checklist is not opened.
+Route ends after step 6. The verdict (and its posting reference) is a later step and is not counted here.

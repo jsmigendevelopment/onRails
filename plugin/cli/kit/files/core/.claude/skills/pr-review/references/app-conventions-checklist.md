@@ -15,7 +15,7 @@ Load this from `pr-review` step 6 when the diff includes app code; step 6's Issu
 - [ ] **Errors:** the one typed error with a listed code, a specific message per expected error, a reference ID for the rest, nothing swallowed or re-thrown as generic. Rule 5 in `guide/app-conventions.md` or `guide/app-conventions-go.md`.
 - [ ] **Loading:** data prefetched in the route loader, no query waterfall, empty, loading and error states for every dynamic area.
 - [ ] **Error, empty and skeleton:** error state: icon, title, the code's message, a next action, the reference ID; empty state: icon or illustration, a sentence, the primary action; skeleton matches the real layout with no shift; all on the design tokens. A bare "Error", a raw `error.message` or a plain grey box is a must fix.
-- [ ] **UI layers:** the route prefetches, the view doesn't fetch, each section wraps `Suspense` around an error boundary, components are presentational.
+- [ ] **UI layers:** the route prefetches, the view doesn't fetch, each section wraps `Suspense` around an error boundary, components are presentational. A view may subscribe to the loader's query through a module hook or a `select` of the fields it renders; a `queryFn`, `fetchQuery`, server import, polling or forced refetch in a view is a must fix (`local/view-reads`, rule 7).
 
 ## APIs, data and operations
 

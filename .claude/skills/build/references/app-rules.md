@@ -1,12 +1,12 @@
 # App rules
 
-Load this at step 7 when application code is in scope: a route, screen, component, server code, the API, the database, config, events or user-facing text. A mixed change (kit prose beside application code) loads this file too; kit prose alone (skills, docs, references, Markdown) doesn't.
+Load this at step 7 when application code is in scope: a route, screen, component, server code, the API, the database, config, events or user-facing text. A mixed change (kit prose beside application code) loads this file too; kit prose alone doesn't.
 
 The shape is in `docs/architecture.md`. The how for the server-side rules below is in the conventions guide for the stack in `docs/stack.md`'s Backend row: [`app-conventions.md`](app-conventions.md) for a TypeScript backend or a static site, [`app-conventions-go.md`](app-conventions-go.md) for Go. Rule numbers match in both.
 
 - **Rule of three:** reuse an existing component first; extract a shared one the third time, not before.
 - **State:** local `useState` or `useReducer` by default. Anything shareable or refresh-safe (filters, tabs, the selected item, the page) in typed search params. Zustand only for complex shared client state. Server data in TanStack Query, never copied to a store. Forms in TanStack Form, tables in TanStack Table. No props through more than two levels.
-- **UI layers:** the route prefetches and passes params; the view is static layout and never fetches; each section is `Suspense` > error boundary > content; components are presentational.
+- **UI layers:** the route prefetches and passes params; the view is static layout and never fetches, but may subscribe to the loader's query by module hook or `select`, never forcing a read (`local/view-reads`, rule 7); each section is `Suspense` > error boundary > content; components are presentational.
 - **Loading, empty and error states** for every dynamic area. Skeletons match the real layout's shape and size. `ErrorState`: icon, title, the code's message, a next action, the reference ID. `EmptyState`: icon or illustration, a sentence, the primary action. Never a bare "Error", a raw `error.message` or a grey box. Queries in parallel.
 - **Errors:** one typed error, its code from the one list. Each expected error gets a specific message with a next step; the rest a reference ID. Logged once, at the boundary. Rule 5 in `app-conventions.md` or `app-conventions-go.md`.
 - **Logs:** only through the project's one logger, never a bare print such as `console.*`. JSON lines, standard fields, the right level, nothing personal, nothing in a loop. Rule 13 in `app-conventions.md` or `app-conventions-go.md`.

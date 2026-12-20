@@ -1,0 +1,8 @@
+Synthetic loop log, #3205 slice 1, route 1: the pull request's issue has an automated acceptance check. Not a measured session; nothing here was run.
+Prompt: "Review PR #412. Its issue has one auto check, AC-412-1, proved by a unit test."
+Entry: the pr-review skill, briefed from another thread.
+$ cat .agents/skills/pr-review/SKILL.md
+Step 1: the diff carries an auto acceptance check, so "Checking auto acceptance evidence" applies: read references/acceptance-evidence.md before any verdict.
+$ cat .agents/skills/pr-review/references/acceptance-evidence.md
+The reference records AC-412-1 at the head and sets its proof, then ends "Then go back to pr-review step 2", in the entry already read.
+Route ends at step 2. The verdict (and its posting reference) is a later step and is not counted here.

@@ -1,0 +1,10 @@
+Synthetic loop log, #3205 slice 2, route 2: a change to an app screen on the same normal lane. Not a measured session; nothing here was run.
+Prompt: "Review PR #421. The list screen gets a new empty state; AC-421-1 is an auto check on it."
+Entry: the pr-review skill, briefed from another thread.
+$ cat .agents/skills/pr-review/SKILL.md
+Step 1: the diff carries an auto acceptance check, so read references/acceptance-evidence.md before any verdict. It ends by sending the reviewer back to step 2.
+$ cat .agents/skills/pr-review/references/acceptance-evidence.md
+Steps 2 to 5: no reference selected.
+Step 6: the diff includes app code (a screen), so read references/app-conventions-checklist.md. Its "Where to stop" line: a view gains an empty state, so read the intro and "Errors, loading and UI layers", then stop. One call opens the file.
+$ sed -n '1,/^## Components and state/p;/^## Errors, loading and UI layers/,/^## APIs, data and operations/p' .agents/skills/pr-review/references/app-conventions-checklist.md
+Route ends after step 6. The verdict (and its posting reference) is a later step and is not counted here.

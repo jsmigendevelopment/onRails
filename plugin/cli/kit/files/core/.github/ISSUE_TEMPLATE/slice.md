@@ -42,6 +42,36 @@ title: "[pass N] <slice>: <what a user can do after this>"
 
 **Keeps working:** <!-- One existing caller, command or screen that must still work after this change, and the test that shows it. -->
 
+## Boundary
+
+<!-- Only for a change that crosses a cache, storage or API boundary, such as renaming a cache key. A text or copy edit deletes this section. -->
+- **Caller:** <!-- who reads or writes across the boundary -->
+- **Key owner:** <!-- the one file that builds the key or owns the contract -->
+- **Failure result:** <!-- what the caller gets when the other side fails or misses -->
+- **Retry:** <!-- what retries, how often, and what happens after the last try -->
+- **Preserved state:** <!-- what stays readable across the change, and for how long -->
+
+## Slices
+
+<!-- Only for an issue built as several pull requests, one per slice. A one-PR change deletes this section.
+     Each slice gets its own Fence line, naming only files on the Modules line, and its own check and Proof line. Never borrow another slice's. -->
+- [ ] <slice 1>
+- [ ] <slice 2>
+
+### Slice 1: <what it changes>
+
+Fence: <!-- the files this slice writes, each on the Modules line -->
+
+- [ ] `auto` AC-<issue>-<n>: WHEN  THEN 
+  Proof — <test or fixture>; catches: <the wrong build it catches>
+
+### Slice 2: <what it changes>
+
+Fence: <!-- the files this slice writes, each on the Modules line -->
+
+- [ ] `auto` AC-<issue>-<n>: WHEN  THEN 
+  Proof — <test or fixture>; catches: <the wrong build it catches>
+
 ## Out of scope
 
 <!-- The fence: nearby things this issue must not do, behaviour or files it must leave as they are, and linked issues that own the neighbouring work. -->
@@ -55,7 +85,7 @@ title: "[pass N] <slice>: <what a user can do after this>"
 
 ## Touches
 
-- **Modules:** <!-- e.g. features/lists, features/auth -->
+- **Modules:** <!-- every file any slice writes, the second writer of a shared file included, e.g. features/lists, features/auth -->
 - **Decoupled:** yes / no <!-- if no, list the issues it may conflict with -->
 
 ## Risk flags

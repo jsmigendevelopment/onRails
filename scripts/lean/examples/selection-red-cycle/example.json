@@ -1,0 +1,34 @@
+{
+  "issue": "#3299 slice 1",
+  "kind": "replay estimate: synthetic Read calls only, never live evidence or a change to required reads",
+  "task": "A returning worker has already loaded the build entry. It is fixing a regression that already has a reproducible failing case. When does it record red, and when may the implementation begin?",
+  "answer": "Turn the reproducer into the red test through the public interface first. Red is recorded only when that test runs and fails for the right reason: the assertion, not a typo or a missing import. Only then write the least code that makes it pass (green), then refactor, and stop. A bug is handled like core logic: small steps, one small test per cycle. Bigger steps are only for routine changes such as wiring, a simple screen or config, and even there each check's test still comes before its code.",
+  "source": ".agents/skills/build/references/testing.md",
+  "mirrors": [".agents/skills", ".claude/skills"],
+  "passage": {
+    "start": "## The step 5 cycle",
+    "end": "the next \"## \" heading, trailing blank lines left out"
+  },
+  "red": "Run it and watch it fail for the right reason: the assertion, not a typo or a missing import.",
+  "green": "Write the least code that makes it pass.",
+  "stop": "A bug that already has a reproducer? This section is the whole cycle: turn the reproducer into the red test through the public interface, then green, then refactor, and stop.",
+  "split": {
+    "core": "**A bug or core logic** (rule 2): small steps, one small test per cycle.",
+    "routine": "For wiring, a simple screen or config, bigger steps are fine, but each check's test still comes before its code."
+  },
+  "conditions": [
+    "A bug fix starts with a test that reproduces it",
+    "Don't write every test first and then all the code"
+  ],
+  "unrelated": [
+    "## 1. Tests first for every acceptance check",
+    "## 3. Test behaviour through the public interface",
+    "## 4. Mock only at the edges",
+    "## 5. No snapshot tests for logic",
+    "Snapshots suit a stable serialised output",
+    "## 7. Never weaken a test",
+    "## 8. Tests the conventions need",
+    "## What the reviewer checks"
+  ],
+  "command": "node scripts/lean/examples/selection-red-cycle/replay.mjs --json"
+}

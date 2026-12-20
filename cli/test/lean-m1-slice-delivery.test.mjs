@@ -84,6 +84,22 @@ test("empty input is not a success: no slice PR exits 1 and says nothing was mea
     assert.equal(text.status, 1);
     assert.match(text.stdout, /^nothing measured: no slice PR merged in either window$/m);
   }
+  assert.deepEqual(sliceDelivery({ windows: WINDOWS, repositories: [] }).parents, { total: 0, complete: 0, incomplete: 0 });
+});
+
+test("a final slice after day two leaves the parent incomplete at the end of both days", () => {
+  const dayThree = WINDOWS.after.end;
+  const r = sliceDelivery({
+    windows: WINDOWS,
+    repositories: [{
+      name: "a",
+      observed: { start: BOTH.start, end: "2026-12-04T00:00:00Z" },
+      records: [slice(D1, 1, 2, 10, 2), slice(dayThree, 2, 2, 10, 2)],
+    }],
+  });
+  assert.deepEqual(r.days.before, { merges: 1, slicePrs: 1, ordinaryPrs: 0, completedParents: 0, inProgressAtEnd: 1 });
+  assert.deepEqual(r.days.after, { merges: 0, slicePrs: 0, ordinaryPrs: 0, completedParents: 0, inProgressAtEnd: 1 });
+  assert.deepEqual(r.parents, { total: 1, complete: 0, incomplete: 1 });
 });
 
 test("bad input exits 2 without naming values", () => {
@@ -97,4 +113,18 @@ test("bad input exits 2 without naming values", () => {
   assert.match(run(join(dir, "bad.json")).stderr, /not valid JSON/);
   assert.equal(run().status, 2);
   assert.equal(run(join(dir, "missing.json")).status, 2);
+});
+
+test("inconsistent or incomplete slice metadata exits 2 without naming values", () => {
+  const dir = tmp("onrails-lean-slice-delivery-");
+  const repo = (records) => JSON.stringify({ windows: WINDOWS, repositories: [{ name: "private-repo-a", observed: BOTH, records }] });
+  put(dir, "clash.json", repo([slice(D1, 1, 1, 10, 2), slice(D2, 2, 1, 10, 3)]));
+  put(dir, "half.json", repo([{ kind: "merged", number: 1, at: at(D1, 1), parent: 10 }]));
+  const clash = run(join(dir, "clash.json"));
+  assert.equal(clash.status, 2);
+  assert.match(clash.stderr, /records\[1\]\.slices: the parent has another slice count/);
+  const half = run(join(dir, "half.json"));
+  assert.equal(half.status, 2);
+  assert.match(half.stderr, /records\[0\]\.slices: expected a positive integer with parent/);
+  assert.doesNotMatch(clash.stderr + half.stderr, /private-repo|\.json|2026-/);
 });

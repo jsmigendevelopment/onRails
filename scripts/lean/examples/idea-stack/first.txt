@@ -1,0 +1,2 @@
+$ cat .agents/skills/idea/SKILL.md
+$ cat .agents/skills/idea/references/stack.md
