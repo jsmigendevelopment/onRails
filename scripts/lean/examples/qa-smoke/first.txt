@@ -1,0 +1,12 @@
+Synthetic loop log, #3205 slice 5, route 1: a merged change on the test site. Not a measured session; nothing here was run.
+Prompt: "Smoke-test #440 on the test site. Its pull request merged an hour ago."
+Entry: the qa skill, briefed after the merge.
+$ cat .agents/skills/qa/SKILL.md
+Modes: smoke, after a merge, so open references/smoke.md and follow it step by step. The before-merge reference is never read for a smoke run.
+$ cat .agents/skills/qa/references/smoke.md
+Step 1: open the test environment named in the project rules, never production.
+Step 2: run the main flow and the merged issue's agent checks "by hand as in test-by-hand-as-the-user", so that skill's entry is read for its method.
+$ cat .agents/skills/test-by-hand-as-the-user/SKILL.md
+Step 2's replayable record: the plan format sits at the top of the showboat script. A script, not an instruction file, so the reader does not price it.
+$ sed -n '1,30p' .agents/skills/qa/scripts/showboat.mjs
+Route ends at the first check, reported by its ID. Step 3 (the result) is not counted here.

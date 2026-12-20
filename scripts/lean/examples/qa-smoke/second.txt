@@ -1,0 +1,8 @@
+Synthetic loop log, #3205 slice 5, route 2: a change still in acceptance before merge. Not a measured session; nothing here was run.
+Prompt: "Run the acceptance step on PR #441 before it merges. Its trusted preview link is up."
+Entry: the qa skill, briefed by the coordinator's acceptance step.
+$ cat .agents/skills/qa/SKILL.md
+Modes: before merge, so open references/pre-merge.md and follow it step by step. The smoke reference is never read for a before-merge run.
+$ sed -n '1,/^## Result comment/p' .agents/skills/qa/references/pre-merge.md
+Step 1: the trusted preview link is used.
+Route ends at step 2, the first check: the local gate's pass names each auto check. The walkthrough is slice 4's route and is not counted here.
