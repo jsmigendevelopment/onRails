@@ -441,3 +441,52 @@ test("AC-1619-2: WHEN coordinate/SKILL.md is read THEN its hot-spot list matches
   }
   assert.match(list, /`linguist-generated`/, "and the files main marks generated, which overlap.mjs reads from .gitattributes");
 });
+
+// #3206: a two-slice issue body, where slice 2 fences `second` and the parent Modules line is `modules`.
+const twoSlices = (modules, second = "lib/b.mjs") => ({
+  user: { login: "owner" },
+  editor: null,
+  lastEditedAt: null,
+  body: `## Goal\nSplit the list.\n\n- **Modules:** ${modules}\n\n## Slices\n\n### Slice 1: One\n\nFence: lib/a.mjs.\n\n### Slice 2: Two\n\nFence: ${second}.\n`,
+});
+
+test("AC-3206-3: WHEN slice 2 names a file outside the parent Modules list THEN the overlap check identifies that slice and file before scheduling", unixOnly, async (t) => {
+  await t.test("a complete union starts", () => {
+    const r = overlap({ issues: { 5: "lib/z.mjs" }, api: { "repos/acme/app/issues/7": twoSlices("lib/a.mjs, lib/b.mjs") } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /#7 can start \(modules lib\/a\.mjs, lib\/b\.mjs\)/);
+  });
+
+  await t.test("an omitted path waits, naming the slice and the file, with nothing in flight", () => {
+    const r = overlap({ inFlight: "", api: { "repos/acme/app/issues/7": twoSlices("lib/a.mjs") } });
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /#7 slice 2 \(Two\) writes lib\/b\.mjs, outside its Modules line/);
+    assert.doesNotMatch(r.stderr, /slice 1|lib\/a\.mjs/);
+  });
+
+  await t.test("a competing writer on the second path clashes, though the Modules line omits it", () => {
+    const named = overlap({ issues: { 5: "lib/b.mjs" }, api: { "repos/acme/app/issues/7": twoSlices("lib/a.mjs") } });
+    assert.equal(named.status, 1);
+    assert.match(named.stderr, /#7 and #5 both name module lib\/b\.mjs/);
+    const changed = overlap({
+      issues: { 5: "lib/z.mjs" },
+      refs: ["feat/5-other"],
+      compares: { "feat/5-other": ["lib/b.mjs"] },
+      api: { "repos/acme/app/issues/7": twoSlices("lib/a.mjs, lib/b.mjs") },
+    });
+    assert.equal(changed.status, 1);
+    assert.match(changed.stderr, /#5's branch feat\/5-other already changes lib\/b\.mjs, inside #7's module lib\/b\.mjs/);
+  });
+
+  await t.test("an in-flight issue's second slice counts as its module", () => {
+    const r = overlap({ issues: { 7: "lib/b.mjs" }, api: { "repos/acme/app/issues/5": twoSlices("lib/a.mjs") } });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /#7 and #5 both name module lib\/b\.mjs/);
+    assert.doesNotMatch(r.stderr, /outside its Modules line/);
+  });
+
+  await t.test("a parent folder covers a slice's file", () => {
+    const r = overlap({ inFlight: "", api: { "repos/acme/app/issues/7": twoSlices("lib") } });
+    assert.equal(r.status, 0, r.stderr);
+  });
+});
