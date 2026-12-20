@@ -57,7 +57,7 @@ On Full, the PM or CTO picks; record "AI pick, not reviewed" and batch an FYI. P
 
 ## Skills
 
-Open named `.agents/skills/<name>/SKILL.md` files. Load an issue's `Skills:` (up to three), `Docs:` ([index](.agents/docs/README.md)) and the references their index names.
+Open named `.agents/skills/<name>/SKILL.md`. Load an issue's `Skills:` (up to three), `Docs:` ([index](.agents/docs/README.md)) and the references their index names.
 
 | The person types | When |
 |---|---|
@@ -65,7 +65,7 @@ Open named `.agents/skills/<name>/SKILL.md` files. Load an issue's `Skills:` (up
 
 ## Project facts
 
-After `/idea` or `/join`, fill in **Test URL** and **Commands that work here**. See `docs/state.md` and `docs/stack.md`.
+After `/idea` or `/join`, fill in **Test URL** and **Commands that work here** (see `docs/state.md`, `docs/stack.md`).
 
 ## The check contract
 
