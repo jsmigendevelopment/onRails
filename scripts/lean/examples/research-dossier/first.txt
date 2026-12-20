@@ -1,0 +1,7 @@
+Synthetic loop log, #3199 slice 2, route 1: a prior dossier covers the question, so it is reused. Repo mode, below Full. Not a measured session.
+Entry: the research skill (the background research helper, briefed from the live thread with one question).
+$ cat .agents/skills/research/SKILL.md
+Step 0: the destination command returns repo. Step 1: the repo index docs/research/README.md is a project file, not a kit file. The lookup script exits 0, a hit: "Reuse each current dossier and finish that question here."
+No step 2 worker starts, so "Load references/dossier.md before step 3" never applies. The references table loads dossier.md only for "Steps 3 to 8: a new dossier", and its intro says "A reused current dossier skips this file".
+Step 9: skipped for a reused dossier. Step 10: the recommendation goes back and the decision is recorded in docs/decisions.md, a project file.
+Route ends at the recommendation. No reference file is opened.
