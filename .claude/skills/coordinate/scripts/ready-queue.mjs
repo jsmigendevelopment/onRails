@@ -5,6 +5,10 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 const COOLDOWN = 6 * 60 * 60 * 1000;
+// A ready issue that is held, blocked, deferred or already being worked can't start, so it isn't ready work (#2443).
+const INELIGIBLE = new Set(["on-hold", "needs-human", "status:blocked", "agent-working"]);
+const eligible = (names) => names.includes("status:ready")
+  && !names.some((name) => INELIGIBLE.has(name) || name.startsWith("deferred:"));
 const options = {
   lanes: { type: "string" },
   "last-trigger": { type: "string" },
@@ -23,7 +27,7 @@ function countReady() {
     !Array.isArray(issue?.labels) || issue.labels.some((label) => typeof label?.name !== "string"))) {
     throw new Error("Expected the sweep's open issue list with labels.");
   }
-  return issues.filter((issue) => issue.labels.some(({ name }) => name === "status:ready")).length;
+  return issues.filter((issue) => eligible(issue.labels.map(({ name }) => name))).length;
 }
 
 function countLocalReady() {
