@@ -1,12 +1,12 @@
 # Superseded: use the ready `electron` pack
 
-**Superseded: use the ready `electron` pack.** For a desktop pitch, apply `npx onrails add electron` (see [`stacks/electron/`](../electron/README.md)). Do not build a starter from this file. It stays only as the research record below for what the ready pack does not cover yet (Windows, macOS and Linux, Clerk, a terminal, per-account sessions).
+For a desktop pitch, apply `npx onrails add electron` (see [`stacks/electron/`](../electron/README.md)). Do not build a starter from this file. It stays only as the research record for what the ready pack does not cover yet (Windows, macOS and Linux, Clerk, a terminal, per-account sessions).
 
 ## Research record: Electron desktop (Windows, macOS, Linux)
 
 Researched 2026-11-22, fact-checked 2026-11-23. Re-check versions before building anything from it.
 
-**Confidence: medium.** Electron is the pick when the app needs embedded Chromium views, a session partition per account, or Node native modules such as a terminal. Clerk is an optional module, not the reason to choose it. Its Electron SDK is beta. If an app needs none of those things, Tauri is close to a coin flip, and it wins on size.
+**Confidence: medium.** Clerk is an optional module, not the reason to choose Electron; its Electron SDK is beta. If an app needs none of the reasons below, Tauri is close to a coin flip, and it wins on size.
 
 Sources: `research/electron-pack.md` (the dossier, with its fact-check table), and `research/platform-packs.md`, section 2 and fact-check rows 19 to 35. Marks: [V] verified, [S] secondary, [I] inferred, as in the dossier.
 
@@ -15,7 +15,7 @@ Sources: `research/electron-pack.md` (the dossier, with its fact-check table), a
 Choose it when:
 
 - the app must install on a computer and run outside a browser tab;
-- it needs things only a bundled Chromium and Node give you: web views that move between windows, one sign-in session per account, or a native Node module (a terminal, a serial port);
+- it needs a bundled Chromium and Node: web views that move between windows, one sign-in session per account, or a native Node module (a terminal, a serial port);
 - the person wants one language (TypeScript) and the web pack's test tools;
 - or it signs in with Clerk, which has an official (beta) Electron SDK.
 
@@ -27,7 +27,7 @@ Don't choose it when:
 
 Alternatives considered:
 
-- **Tauri 2.12:** installers ten times smaller and a deny-by-default model, but no official Clerk SDK, Rust for native work, and three web engines to test.
+- **Tauri 2.12:** installers ten times smaller and deny-by-default, but no official Clerk SDK, Rust for native work, and three web engines to test.
 - **Wails 3:** Go backend, smallest community, no official e2e tool.
 - **electron-vite with electron-builder instead of Forge:** pick it if Linux auto-update or an NSIS installer is a must. electron-builder handles `node_modules` itself [I].
 
@@ -54,10 +54,10 @@ All read from npm on 2026-11-23 [V]. Pin every version exactly. No `^` ranges.
 
 Version traps:
 
-- **Forge 8's own template already uses TypeScript 6 and Vite 8,** with ESM config files (`.mts`) [V]. So the web pack's TypeScript 6.0.3 and plugin-react 6.3.0 work here. Clerk's Electron quickstart still pins `@vitejs/plugin-react@4` and `typescript@5` and scaffolds with `--template=vite-typescript`. All three describe Forge 7's template. Don't copy them. Whether Clerk's SDK runs on top of Forge 8 hasn't been shown yet [I]. Test it before relying on Clerk.
-- **Electron 46 removes the sync `safeStorage` API** (`encryptString`, `decryptString`, `isEncryptionAvailable`) [V, Electron's 46 alpha docs]. Use the async API in the app's own code. Clerk's storage adapter already prefers the async one and won't crash on 46 [V, its source]. If the async API isn't available, Clerk stops saving the session and the person signs in again after every restart [V]. On Electron 46 that is the likely outcome for an unsigned build [I].
+- **Forge 8's own template already uses TypeScript 6 and Vite 8,** with ESM config files (`.mts`) [V], so the web pack's pins work here. Clerk's Electron quickstart still pins `@vitejs/plugin-react@4` and `typescript@5` and scaffolds with `--template=vite-typescript`: all Forge 7. Don't copy them. Clerk's SDK on Forge 8 hasn't been shown yet [I]; test it before relying on Clerk.
+- **Electron 46 removes the sync `safeStorage` API** (`encryptString`, `decryptString`, `isEncryptionAvailable`) [V, Electron's 46 alpha docs]. Use the async API in the app's own code. Clerk's storage adapter already prefers it and won't crash on 46 [V, its source]. Without the async API, Clerk stops saving the session and the person signs in again after every restart [V]; on Electron 46 that is the likely outcome for an unsigned build [I].
 - Pin `@clerk/electron` exactly. Its docs warn that patch releases can change behaviour.
-- Since Electron 42, installing the `electron` package no longer downloads the app binary. Run `npx install-electron` after each install, before packaging or tests, the gate's worktree included [V].
+- Since Electron 42, installing `electron` no longer downloads the app binary. Run `npx install-electron` after each install, before packaging or tests, the gate's worktree included [V].
 
 ## Folder structure
 
@@ -98,19 +98,19 @@ apps/desktop/                    (or the repo root, when there is no monorepo)
   scripts/                       verify-fuses.ts  smoke.ts
 ```
 
-The kit's controller → service → repository chain lives in two places. Backend calls go to the web pack's backend. OS work (files, windows, terminals) goes in `main/modules/<feature>/`, layered the same way. A feature that only calls the backend has no main-side code: it's `ui`, `hooks` and `api` in the renderer.
+The kit's controller → service → repository chain lives in two places: backend calls go to the web pack's backend; OS work (files, windows, terminals) goes in `main/modules/<feature>/`, layered the same way. A feature that only calls the backend is `ui`, `hooks` and `api` in the renderer, with no main-side code.
 
-The example module for the core is a small `settings` module that reads and writes a JSON file through a port, with a memory fake. It exercises the main-side layers. The web pack's `notes` example moves into `optional/auth-clerk/`, because it needs sign-in.
+The core example is a small `settings` module that reads and writes a JSON file through a port, with a memory fake, exercising the main-side layers. The web pack's `notes` example moves into `optional/auth-clerk/`, because it needs sign-in.
 
 Three boundary rules, all enforced by `eslint-plugin-boundaries` in `lint`:
 
-1. **Process rule:** `renderer/` imports only `renderer/` and `shared/`, and never `electron`, `node:*` or a native package. `main/` never imports `renderer/` or `preload/`. `preload/` imports only `shared/` and `electron`. This keeps Node out of the page, so it is also a security check.
+1. **Process rule:** `renderer/` imports only `renderer/` and `shared/`, and never `electron`, `node:*` or a native package. `main/` never imports `renderer/` or `preload/`. `preload/` imports only `shared/` and `electron`. Keeping Node out of the page is also a security check.
 2. **Module rule**, in `renderer/modules/*` and `main/modules/*`: modules never import each other, and shared code never imports a module.
 3. **Layer rule** in `main/modules/*`: a `*.service.ts` file may not import `electron`, `node:fs`, `node:child_process`, `node:net` or a native module. Only `main/ipc/register.ts` imports `ipcMain`.
 
 Turn on `checkAllOrigins` and `checkInternals`, or the plugin skips package imports (web pack gotcha 14). Prove each rule fails on a deliberate bad import before you trust it.
 
-Window hardening [V, Electron's 20-item security checklist]: `contextIsolation: true`, `sandbox: true` and `nodeIntegration: false`, set only in `main/security/`. Set both permission handlers (request and check) to deny by default on every session. Serve the packaged renderer from a custom `app://` scheme with a CSP header, not from `file://`. Validate every IPC message's sender and its zod schema in `main/`. Use the fuses below to turn off running as plain Node.
+Window hardening [V, Electron's 20-item security checklist]: `contextIsolation: true`, `sandbox: true` and `nodeIntegration: false`, set only in `main/security/`. Both permission handlers (request and check) deny by default on every session. Serve the packaged renderer from a custom `app://` scheme with a CSP header, not `file://`. Validate every IPC message's sender and zod schema in `main/`. Use the fuses below to turn off running as plain Node.
 
 Since Electron 45, a sandboxed preload can only `require('electron')`, and has no `Buffer` or `setImmediate` [V]. Keep the preload a single bundle that uses Web APIs.
 
@@ -128,7 +128,7 @@ Scripts in `package.json`. Each check runs from the session on Linux (the local 
 | `check` | `pnpm lint && pnpm typecheck && pnpm test && pnpm build` | |
 | `make`, `release` (not checks) | `electron-forge make`, `electron-forge publish`, by hand on each system (a Mac, Windows, Linux), with that machine's signing secrets | only for a release, by hand; never in the gate |
 
-**Why two flavours.** Forge's template turns off the `EnableNodeCliInspectArguments` fuse, which is right for a release. Playwright launches Electron with `--inspect=0`, and its docs say launch fails unless that fuse stays on [V]. So `test:e2e` packages a copy with that one fuse on, and `build` ships the hardened one with a smoke start to prove it boots. The cost is packaging twice, a minute or two. The other options are to ship the inspect fuse on, which leaves the app open to a debugger, or to test the dev server, which doesn't test the built app.
+**Why two flavours.** Forge's template turns off the `EnableNodeCliInspectArguments` fuse, right for a release. Playwright launches Electron with `--inspect=0`, and its docs say launch fails unless that fuse stays on [V]. So `test:e2e` packages a copy with that one fuse on, and `build` ships the hardened one with a smoke start to prove it boots. The cost is packaging twice, a minute or two. The alternatives, shipping the inspect fuse on (open to a debugger) or testing the dev server (not the built app), are worse.
 
 Where e2e is weaker than web:
 
@@ -146,17 +146,17 @@ What a human must check before each release, on a real Mac and a real Windows ma
 
 ## Auth and backend
 
-The core pack has **no auth**. A local tool needs no accounts. Sign-in is the optional module `optional/auth-clerk/`, copied in when an issue asks for it. It is kept out of the core because the SDK is beta, its CSP is weaker than the core's (below), and it takes the single-instance lock.
+The core pack has **no auth**: a local tool needs no accounts. Sign-in is the optional module `optional/auth-clerk/`, copied in when an issue asks for it. It stays out of the core because the SDK is beta, its CSP is weaker than the core's (item 7), and it takes the single-instance lock.
 
-With the Clerk module, the desktop app is a **client** of the web pack's API, like mobile. It holds no server secrets.
+With the Clerk module, the desktop app is a **client** of the web pack's API, like mobile, and holds no server secrets.
 
-1. **Routes.** It calls the web pack's `/api/v1/*` server routes, not TanStack Start server functions. Server functions are same-origin RPC for the web app itself [V]. Those routes exist: `stacks/tanstack-start/src/routes/api/v1/notes.ts` and `notes_.$id.ts`, with bearer-token auth in `src/server/auth.ts` [V, this repo].
+1. **Routes.** It calls the web pack's `/api/v1/*` server routes, not TanStack Start server functions, which are same-origin RPC for the web app itself [V]. Those routes exist: `stacks/tanstack-start/src/routes/api/v1/notes.ts` and `notes_.$id.ts`, with bearer-token auth in `src/server/auth.ts` [V, this repo].
 2. **Calls go through the main process.** The web API sends no CORS headers [V], so a renderer on `app://` can't call it directly. The renderer gets a fresh Clerk session token and calls one IPC channel. Main calls `net.fetch` on a base URL fixed at build time, and refuses any path that doesn't start with `/api/v1/`, so the channel isn't an open proxy. No backend change is needed. Don't turn off `webSecurity` to get round it.
 3. **Token.** Get a fresh token for each request and send `Authorization: Bearer <token>`. Don't cache it; session tokens are short-lived [I].
-4. **Verify** on the server with Clerk's request authentication. The web pack verifies header tokens in its middleware [V, this repo]. A real token from Electron hitting a real deployment hasn't been tried yet. If the backend ever sets Clerk's authorised parties, add the desktop origin; it doesn't set them today [V].
-5. **Clerk SDK:** `@clerk/electron` 0.1.18 is official but **beta**, first published 2026-06-15 [V]. It has main (`createClerkBridge()`), preload (`exposeClerkBridge()`) and renderer (`@clerk/electron/react`) entry points, with encrypted token storage through `electron-store@8`. It needs Electron 28 or later and Node 20.9 or later. Its IPC only answers a `BrowserWindow`'s main frame. Follow Clerk's Electron quickstart for the renderer wiring, but not for the scaffold or the pins (see Version traps).
-6. **Sign-in methods [V, Clerk's Electron overview]:** email codes and passwords work in dev and packaged. OAuth works only packaged. Email links, Google One Tap and Web3 aren't supported. SAML isn't supported in dev and isn't verified packaged. SMS codes aren't verified. Passkeys need a separate native mode through an optional package, and that mode isn't verified either. Tell the person before they pick sign-in methods.
-7. **CSP.** Clerk's documented policy needs its Frontend API host and `'unsafe-inline'` in `script-src` [V]. The pack's e2e security test keeps two expected policies, one with Clerk and one without, so nobody loosens the core by accident.
+4. **Verify** on the server with Clerk's request authentication; the web pack verifies header tokens in its middleware [V, this repo]. A real token from Electron hitting a real deployment hasn't been tried yet. If the backend ever sets Clerk's authorised parties, add the desktop origin; it doesn't set them today [V].
+5. **Clerk SDK:** `@clerk/electron` 0.1.18 is official but **beta**, first published 2026-06-15 [V]. Entry points: main (`createClerkBridge()`), preload (`exposeClerkBridge()`) and renderer (`@clerk/electron/react`), with encrypted token storage through `electron-store@8`. It needs Electron 28 or later and Node 20.9 or later. Its IPC only answers a `BrowserWindow`'s main frame. Follow Clerk's Electron quickstart for the renderer wiring, but not for the scaffold or the pins (see Version traps).
+6. **Sign-in methods [V, Clerk's Electron overview]:** email codes and passwords work in dev and packaged. OAuth works only packaged. Email links, Google One Tap and Web3 aren't supported. SAML isn't supported in dev and isn't verified packaged. SMS codes aren't verified. Passkeys need a separate native mode through an optional package, also not verified. Tell the person before they pick sign-in methods.
+7. **CSP.** Clerk's documented policy needs its Frontend API host and `'unsafe-inline'` in `script-src` [V]. The pack's e2e security test keeps two expected policies, with and without Clerk, so nobody loosens the core by accident.
 8. **Never** put `CLERK_SECRET_KEY` or any server secret in the app. Clerk's guide says so directly [V].
 
 `.env.example` lines for the Clerk module (names only, the `secrets` skill's format):
@@ -185,7 +185,7 @@ Signing costs money, so **stop and ask the person before setting any of it up.**
 | Windows, otherwise | an OV or EV certificate, with the key on a hardware token or cloud HSM since June 2023 [V]; EV no longer gives instant SmartScreen reputation | roughly $200 to $500 a year [I] |
 | Linux | nothing | free |
 
-Unsigned apps are not an option for strangers. Windows 11 Smart App Control, when it's enforcing, blocks unknown unsigned code [V]. It's only on for clean installs in some regions, and it can turn itself off on a developer's PC [V], so check its state on each test PC.
+Unsigned apps are not an option for strangers. Windows 11 Smart App Control, when enforcing, blocks unknown unsigned code [V]. It's only on for clean installs in some regions, and it can turn itself off on a developer's PC [V], so check its state on each test PC.
 
 An unsigned macOS build can't keep a Clerk session between launches, because `safeStorage` needs a Keychain entry tied to the signing identity [V, Clerk's deployment guide].
 
@@ -218,14 +218,14 @@ AZURE_CLIENT_SECRET=
 
 Publishing to GitHub Releases reads `GITHUB_TOKEN` from the release machine's shell: a fine-grained token the person makes with Contents write on this repo only, never a workflow's token [I].
 
-Costs: the checks run on the session's machine and the releases on the person's own machines, not GitHub Actions, so they use no GitHub minutes. A signed macOS build needs a Mac.
+Costs: checks run on the session's machine and releases on the person's own machines, so they use no GitHub minutes. A signed macOS build needs a Mac.
 
 ## Build steps for the agent
 
 1. Re-check every version in the table. If Electron has moved a major, read its breaking changes. Write the final pins to `docs/stack.md`.
-2. Ask whether the app needs sign-in or a backend. If it does, confirm the `/api/v1` routes and bearer-token auth in the web backend still look as described above, and plan the Clerk module. If not, leave Clerk out.
+2. Ask whether the app needs sign-in or a backend. If it does, confirm the `/api/v1` routes and bearer-token auth still look as described above, and plan the Clerk module. If not, leave Clerk out.
 3. Scaffold with Forge 8's Vite template and TypeScript: `npx create-electron-app@8.0.1 <name> --template vite --typescript`. The old `--template=vite-typescript` name fails in Forge 8 [V]. Keep TypeScript 6.0.3 and plugin-react 6.3.0. Record the scaffold in `docs/decisions.md`.
-4. Lay out the folders above. Move the template's files into `main/`, `preload/` and `renderer/`. Add `shared/`, `main/security/` and `main/ipc/register.ts`.
+4. Lay out the folders above: move the template's files into `main/`, `preload/` and `renderer/`; add `shared/`, `main/security/` and `main/ipc/register.ts`.
 5. Bring in the renderer stack from the web pack: React, TanStack Router and Query, Tailwind, shadcn/ui, zod. Client-only; no SSR.
 6. Add the `settings` example module, with its port, real adapter and memory fake, and loading, empty and error states.
 7. Harden the windows and sessions, add the `app://` scheme with its CSP header, and keep the template's fuses. Validate IPC senders and inputs with zod in `main/`.
@@ -241,8 +241,8 @@ Costs: the checks run on the session's machine and the releases on the person's 
 ## Known risks and unverified items
 
 - **Playwright on a packaged Forge 8 app is untested,** and it needs the inspect fuse on, hence the two flavours. Prove it in step 9 before building more.
-- **Native modules (a terminal, for example).** Forge's Vite plugin copies only the `.vite` folder into the package [V, its source], so a native module marked `external` may be missing at run time. Forge's own docs say native modules "mostly work out of the box" [V that they say so]. The code and the docs disagree. Test a packaged build before relying on one, and expect to need a copy hook. See the dossier, section 4.
-- **`@clerk/electron` is beta and five months old.** Patch releases can change behaviour. Nobody has shown it on Forge 8 with TypeScript 6. Sign-in method limits above [V].
+- **Native modules (a terminal, for example).** Forge's Vite plugin copies only the `.vite` folder into the package [V, its source], so a native module marked `external` may be missing at run time. Forge's docs say native modules "mostly work out of the box" [V that they say so]; the code and the docs disagree. Test a packaged build before relying on one, and expect to need a copy hook. See the dossier, section 4.
+- **`@clerk/electron` is beta and five months old,** and unshown on Forge 8 with TypeScript 6. Patch releases can change behaviour. Sign-in method limits above [V].
 - **Renderer reuse is overstated.** Moving the web pack's routes and modules into a client-only renderer still needs work (fact-check row 33).
 - **Electron moves fast:** a major every 8 weeks, three supported, so the pack is out of support in about six months without upgrades [V]. Electron 46 removes the sync `safeStorage` API.
 - **Signing:** Artifact Signing price unverified; Electron's and Tauri's docs disagree on EV certificates (trust Tauri's, which cites Microsoft).
