@@ -1,6 +1,6 @@
 # Auto grill: which model runs it
 
-Load this to choose an auto grill run's model and effort (the Jobs table's "Auto grill" row in `SKILL.md`). A builder assignment never needs it.
+Load this to choose an auto grill run's model and effort. A builder assignment never needs it.
 
 Recommend a run from this table when the person picks auto grill. The model names are the example setup (checked 2026-11); map them to your own tiers.
 
