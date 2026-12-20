@@ -1,0 +1,32 @@
+{
+  "issue": "#3301 slice 1",
+  "kind": "replay estimate: synthetic Read calls only, never live evidence or a change to required reads",
+  "task": "A returning coordinator has already loaded the coordinate entry. A job record it must finish lacks the executing model and effort. What counts as evidence for them, and what goes in when there is none?",
+  "answer": "Only the session's own model and effort count: pass model= and effort= from what the session itself shows, the way preflight's --model/--effort take them. Never write the one the routing table asked for. With no evidence, leave them out: they record as unknown, and each unknown needs model_from=<why> naming where you looked. A project whose profile sets [insights] model = \"unknown\" (onRails does) records model unknown with model_from profile-forbids-model-names whatever it is given.",
+  "source": ".agents/skills/coordinate/references/insights.md",
+  "mirrors": [".agents/skills", ".claude/skills"],
+  "passage": {
+    "start": "## The envelope (every kind)",
+    "end": "Optional `source=board`"
+  },
+  "decision": "Pass `model=` and `effort=` from your own session, the way preflight's `--model`/`--effort` take them.",
+  "unknowns": [
+    "Left out, they are `unknown`.",
+    "Never write the one the routing table asked for.",
+    "Either one `unknown`? Add `model_from=<why>`: where you looked (#129).",
+    "sets `[insights] model = \"unknown\"` in `docs/profile.toml` (onRails does)",
+    "`model_from: \"profile-forbids-model-names\"`, whatever it is given"
+  ],
+  "envelope": ["`v` (1)", "`kind`", "`at`", "`issue`", "`pr`", "`sha`", "`job`", "`tool`", "`model`", "`effort`", "optional `model_from`"],
+  "unrelated": [
+    "Optional `source=board`",
+    "Text is capped at 200 characters.",
+    "Number.MAX_SAFE_INTEGER",
+    "## The kinds",
+    "## Stops, waits and asks",
+    "Run: <job>",
+    "usage.account_alias",
+    "send_back"
+  ],
+  "command": "node scripts/lean/examples/selection-job-model/replay.mjs --json"
+}
