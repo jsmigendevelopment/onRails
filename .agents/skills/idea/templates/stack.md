@@ -1,43 +1,45 @@
 # Stack
 
-Picked in the tech grill. "Default or chosen": the recommended default, or the person's own call.
+Picked in the tech grill. A row shows only the recommended default (options split by `/` or `;`: pick one); fill in the rest. "Default or chosen" says who picked:
+- `default`: the recommended default, kept.
+- `chosen (default: <the old Choice>)`: the person's own call. Choice is their pick, Alternatives considered keeps the default and the other options, Why is their reason. No default: `chosen`.
 
 | Area | Choice | Alternatives considered | Default or chosen | Why |
 |---|---|---|---|---|
-| Platform(s) |  |  |  |  |
-| Backend | none / TypeScript on Workers / Go |  |  |  |
-| Framework |  |  |  |  |
-| UI kit and styling |  |  |  |  |
-| API style |  |  |  |  |
-| Database |  |  |  |  |
-| Auth |  |  |  |  |
-| Hosting and deploy |  |  |  |  |
-| Environments (test, prod) |  |  |  |  |
-| Test site and preview login | Cloudflare Access with Google / GitHub / Facebook / LinkedIn / Yandex / emailed code; password page; none |  |  |  |
-| Who's allowed in | emails / an email domain / a GitHub org |  |  |  |
-| Production behind a login | nothing / chosen paths (`/admin`) / the whole app |  |  |  |
-| Testing |  |  |  |  |
-| Client state | local first, then the URL, then Zustand |  |  |  |
-| Server data | TanStack Query |  |  |  |
-| Forms (when needed) | TanStack Form |  |  |  |
-| Data grids (when needed) | TanStack Table v9 |  |  |  |
-| Charts (when needed) | TanStack Charts |  |  |  |
-| Markdown content (when needed) | TanStack Markdown |  |  |  |
-| Code highlighting (when needed) | TanStack Highlight |  |  |  |
-| Long lists (when needed) | TanStack Virtual |  |  |  |
-| Keyboard shortcuts (when needed) | TanStack Hotkeys (0.x: exact pin) |  |  |  |
-| ORM | Drizzle |  |  |  |
-| ID strategy | UUIDv7 / ULID, made on the server |  |  |  |
-| Instant format | ISO 8601 UTC / epoch milliseconds |  |  |  |
-| Date and time library | Temporal, else date-fns + @date-fns/tz (until research confirms) |  |  |  |
-| Money columns | `*_cents` / `amount_minor`, plus `currency` |  |  |  |
-| Rounding | half-even for splitting and tax |  |  |  |
-| Languages | English only (`copy.ts`) / many (i18next, until research confirms) |  |  |  |
-| Access control | owner only / ReBAC behind `check()` (built-in engine, until research confirms) |  |  |  |
-| Logs | Workers Logs + Logpush (until research confirms) |  |  |  |
-| Analytics |  |  |  |  |
-| OpenAPI generator | zod-openapi (until research confirms) |  |  |  |
-| Other SaaS / libraries |  |  |  |  |
+| Platform(s) |
+| Backend | none / TypeScript on Workers / Go |
+| Framework |
+| UI kit and styling |
+| API style |
+| Database |
+| Auth |
+| Hosting and deploy |
+| Environments (test, prod) |
+| Test site and preview login | Cloudflare Access with Google / GitHub / Facebook / LinkedIn / Yandex / emailed code; password page; none |
+| Who's allowed in | emails / an email domain / a GitHub org |
+| Production behind a login | nothing / chosen paths (`/admin`) / the whole app |
+| Testing |
+| Client state | local first, then the URL, then Zustand |
+| Server data | TanStack Query |
+| Forms (when needed) | TanStack Form |
+| Data grids (when needed) | TanStack Table v9 |
+| Charts (when needed) | TanStack Charts |
+| Markdown content (when needed) | TanStack Markdown |
+| Code highlighting (when needed) | TanStack Highlight |
+| Long lists (when needed) | TanStack Virtual |
+| Keyboard shortcuts (when needed) | TanStack Hotkeys (0.x: exact pin) |
+| ORM | Drizzle |
+| ID strategy | UUIDv7 / ULID, made on the server |
+| Instant format | ISO 8601 UTC / epoch milliseconds |
+| Date and time library | Temporal, else date-fns + @date-fns/tz (until research confirms) |
+| Money columns | `*_cents` / `amount_minor`, plus `currency` |
+| Rounding | half-even for splitting and tax |
+| Languages | English only (`copy.ts`) / many (i18next, until research confirms) |
+| Access control | owner only / ReBAC behind `check()` (built-in engine, until research confirms) |
+| Logs | Workers Logs + Logpush (until research confirms) |
+| Analytics |
+| OpenAPI generator | zod-openapi (until research confirms) |
+| Other SaaS / libraries |
 
 "When needed" rows are defaults, not installs: the first issue that needs one adds it and names its recipe (`stack-tanstack-start/references/tanstack/<area>.md` in the kit).
 

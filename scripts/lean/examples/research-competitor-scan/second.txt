@@ -1,0 +1,8 @@
+Synthetic loop log, #3203 slice 5, route 2: a request to compare competing products (the competitor scan offered once in /join). Repo mode, below Full. Not a measured session.
+Entry: the research skill, its "Competitor scan" section.
+$ cat .agents/skills/research/SKILL.md
+Competitor scan step 0, "Use step 0 above": the destination command returns repo, so no library checkout is prepared. The step is in the entry, already in context.
+"Steps 1 to 7 are in references/competitor-scan.md". The references table loads it for "Running a competitor scan (steps 1 to 7)".
+$ cat .agents/skills/research/references/competitor-scan.md
+Steps 1 to 4: find the competitors, size up each, collect the complaints and name the gaps. They name commands and outside sources, no further kit file.
+Route ends after step 4, before step 5 writes the scan from the template with its store and provenance.json: the reads that writing needs are not counted here.

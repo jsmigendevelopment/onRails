@@ -1,0 +1,6 @@
+Synthetic loop log, #3203 slice 5, route 1: a question about an existing decision ("why did we pick this database?"). Repo mode, below Full. Not a measured session.
+Entry: the research skill (the background research thread started as the step 1 helper, briefed with the person's words).
+$ cat .agents/skills/research/SKILL.md
+Step 0: the destination command returns repo. Step 1: one question, so the brief stays as it is. The repo index lists a dossier for it.
+Step 1, "Look up with the script": research-lookup.mjs exits 0, a hit. "Reuse each current dossier and finish that question here." The dossier is project content, not a kit file.
+Route ends at the reused dossier: no step 2 worker starts, so references/dossier.md is never loaded, and no competitor scan runs, so references/competitor-scan.md stays closed.
