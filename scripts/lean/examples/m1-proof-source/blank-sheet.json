@@ -1,0 +1,53 @@
+{
+  "note": "Blank choice sheet for both hosts. Fill each chosen with the skill the run picked; leave null if none was recorded.",
+  "cases": [
+    {
+      "id": "src-01",
+      "host": "claude",
+      "expected": "research",
+      "chosen": null
+    },
+    {
+      "id": "src-02",
+      "host": "claude",
+      "expected": "writing-for-agents",
+      "chosen": null
+    },
+    {
+      "id": "src-03",
+      "host": "claude",
+      "expected": "research",
+      "chosen": null
+    },
+    {
+      "id": "src-04",
+      "host": "claude",
+      "expected": "writing-for-agents",
+      "chosen": null
+    },
+    {
+      "id": "src-01",
+      "host": "codex",
+      "expected": "research",
+      "chosen": null
+    },
+    {
+      "id": "src-02",
+      "host": "codex",
+      "expected": "writing-for-agents",
+      "chosen": null
+    },
+    {
+      "id": "src-03",
+      "host": "codex",
+      "expected": "research",
+      "chosen": null
+    },
+    {
+      "id": "src-04",
+      "host": "codex",
+      "expected": "writing-for-agents",
+      "chosen": null
+    }
+  ]
+}
