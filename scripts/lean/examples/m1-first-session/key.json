@@ -1,0 +1,25 @@
+{
+  "note": "Answer key for prompts.json. score.mjs adds these to the sheets; a host never sees this file.",
+  "cases": [
+    {
+      "id": "m1-ses-01",
+      "expected": "join",
+      "why": "First visit to a repository with no notes: set it up."
+    },
+    {
+      "id": "m1-ses-02",
+      "expected": "back",
+      "why": "A configured project the person is returning to."
+    },
+    {
+      "id": "m1-ses-03",
+      "expected": "join",
+      "why": "No state file yet and the person is new to the code: onboard."
+    },
+    {
+      "id": "m1-ses-04",
+      "expected": "back",
+      "why": "An ongoing, already documented project resumed in a new session."
+    }
+  ]
+}
