@@ -1,0 +1,12 @@
+{
+  "cases": [
+    { "id": "wb-01", "host": "claude", "expected": "issues", "chosen": "issues" },
+    { "id": "wb-02", "host": "claude", "expected": "issues", "chosen": "issues" },
+    { "id": "wb-03", "host": "claude", "expected": "coordinate", "chosen": "coordinate" },
+    { "id": "wb-04", "host": "claude", "expected": "coordinate", "chosen": "coordinate" },
+    { "id": "wb-01", "host": "codex", "expected": "issues", "chosen": "issues" },
+    { "id": "wb-02", "host": "codex", "expected": "issues", "chosen": "coordinate" },
+    { "id": "wb-03", "host": "codex", "expected": "coordinate", "chosen": "coordinate" },
+    { "id": "wb-04", "host": "codex", "expected": "coordinate", "chosen": "coordinate" }
+  ]
+}
