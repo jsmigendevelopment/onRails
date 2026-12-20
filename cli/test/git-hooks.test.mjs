@@ -230,3 +230,34 @@ test("AC-1796-1: pre-push: WHEN a push adds only docs/insights/ records to a bra
   const code = setup(dir, "13: more");
   assert.equal(push(dir, "feat/13-big", code, record).status, 1, "a code change is counted");
 });
+
+// #3345: in the onRails repo itself, a push whose plugin/cli doesn't match the kit source stops before it reaches aimain.
+// A fake cli/scripts/bundle.mjs stands in for the real one: it exits with the code the test seeds.
+function withBundle(dir, code) {
+  put(dir, "cli/scripts/bundle.mjs", `process.stdout.write("plugin/cli: drift in 2 files\\n"); process.exit(${code});\n`);
+  return setup(dir, "12: bundle script");
+}
+
+test("AC-3345-1: pre-push: WHEN the onRails bundle check finds drift THEN the push stops and names the fix; in sync it passes", unixOnly, () => {
+  const dir = repo();
+  branch(dir, "feat/12-report", 5);
+  const drift = withBundle(dir, 1);
+  const r = push(dir, "feat/12-report", drift);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /drift in 2 files/);
+  assert.match(r.stderr, /Run npm --prefix cli run bundle, commit plugin\/cli, then push again/);
+  const synced = withBundle(dir, 0);
+  assert.equal(push(dir, "feat/12-report", synced).status, 0);
+});
+
+test("AC-3345-2: pre-push: WHEN the pushed sha isn't HEAD, the branch is a data branch, or the tree is dirty THEN no bundle check stops it", unixOnly, () => {
+  const dir = repo();
+  const first = branch(dir, "feat/12-report", 5);
+  const drift = withBundle(dir, 1);
+  assert.equal(push(dir, "feat/12-report", first).status, 0, "an older sha: the work tree can't speak for it");
+  assert.equal(push(dir, "screenshots/pr-4", drift).status, 0, "a data branch");
+  put(dir, "cli/scripts/bundle.mjs", "process.exit(1);\n// edited\n");
+  const dirty = push(dir, "feat/12-report", drift);
+  assert.equal(dirty.status, 0, "a dirty tree");
+  assert.match(dirty.stderr, /Bundle check skipped: the work tree has uncommitted changes/);
+});
