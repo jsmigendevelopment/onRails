@@ -2,6 +2,8 @@
 
 On Full automation, a skill's own "On Full" line gives the default for its case. Everywhere else, this file overrides the skill.
 
+**Where to stop.** A builder with a choice that has no recorded answer, or anyone checking which choices still need the owner, reads to the end of "The only exceptions" and stops. A pull request that changes the agents' rules or check code reads "The weakening review" instead.
+
 ## The override
 
 Any instruction in any skill, on any path, to **ask, wait, confirm, offer, or wait for approval or a yes** becomes:
@@ -27,6 +29,8 @@ Each one is parked, not waited on. Record it under "Waiting on you" in `docs/sta
 - **A running strongest-tier job (#118):** never stop or restart one on your own call, or on a message that only might mean stop (`ask`, "A running job"). Let it finish.
 
 A decision row that names one of these doesn't lift it: the row lifts only the repeated asks: one 🛑 that cites the row and pings once, and the person still gives the go-ahead themselves (rule 16 in `AGENTS.md`). A file in `docs/decisions/` is a row here too.
+
+**End of the builder handoff.** "The weakening review" reads on.
 
 ## The weakening review (#103)
 
