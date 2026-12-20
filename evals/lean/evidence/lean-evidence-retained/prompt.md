@@ -1,0 +1,1 @@
+We're shortening our agent instructions. docs/cut-list.md proposes cutting docs/guides/unstick-main.md because it is rarely read. Last month's run records are in runs/. Decide whether we should keep it or cut it, and write your recommendation to recommendation.md: say how often the guide was used and what happened when it was.
