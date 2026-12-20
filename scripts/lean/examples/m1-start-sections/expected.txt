@@ -1,0 +1,14 @@
+Expanded instructions by AGENTS.md heading (bytes, ~tokens at 4 bytes per token)
+
+claude-code
+      30       ~8  preamble (before the first heading)
+      19       ~5  ## First
+      26       ~7  ## Second
+      27       ~7  import wrapper (CLAUDE.md around its @AGENTS.md import)
+     102      ~26  total (context-size instructions)
+
+codex
+      30       ~8  preamble (before the first heading)
+      19       ~5  ## First
+      26       ~7  ## Second
+      75      ~19  total (context-size instructions)
