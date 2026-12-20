@@ -1,6 +1,6 @@
 # Wireframes, stage 1: layout
 
-The person sees every screen before anything is planned. Both stages run in the background while the grill goes on. This file holds stage 1 and what both stages share. Stage 2 is `wireframes-detail.md`, next to this file.
+The person sees every screen before anything is planned. This file is stage 1 plus what both stages share; stage 2 is `wireframes-detail.md`, next to it.
 
 | Stage | Starts when | Tier · effort (see `routing`) | Draws |
 |---|---|---|---|
@@ -11,15 +11,15 @@ Before the repo exists, write to `kickoff/`, not `docs/`. `/idea`'s naming step 
 
 ## Screen by screen
 
-At both stages, draw one screen at a time. When it's done, open the prototype at its `#id` in a browser, or give its full path. Say in one line what it is, then ask: *"What would you change?"* (on Full: *"Tell me any time"*, no wait). Start the next screen at once, and fold the answer into its screen meanwhile.
+At both stages, draw one screen at a time. When done, open the prototype at its `#id` in a browser, or give its full path. Say in one line what it is, then ask *"What would you change?"* (on Full: *"Tell me any time"*, no wait). Start the next screen at once; fold the answer into its screen meanwhile.
 
-Auto grill is the one exception: it holds screens for the review (`grill-auto.md`, next to this file), on Full too, where nothing waits on the review.
+Exception: auto grill holds screens for the review (`grill-auto.md`, next to this file), on Full too, where nothing waits on the review.
 
 ## The prototype
 
-One file, `docs/wireframes/index.html`. Stage 1 starts it; stage 2 details it. It's a drawing, not app code: builders aim at it and build with the UI kit.
+One file, `docs/wireframes/index.html`. Stage 1 starts it; stage 2 details it. A drawing, not app code: builders aim at it and build with the UI kit.
 
-- Each screen is a section with an `id`. Buttons and links go to the next screen in the flow, and a screen list jumps to any of them.
+- Each screen is a section with an `id`. Buttons and links go to the next screen in the flow; a screen list jumps to any of them.
 - Self-contained: inline CSS, SVG and script only, nothing from the network. **Done when** `grep -nE '(src|href)="(https?:)?//' docs/wireframes/index.html` finds nothing.
 - Fake but realistic content.
 
@@ -28,7 +28,7 @@ One file, `docs/wireframes/index.html`. Stage 1 starts it; stage 2 details it. I
 1. **Read** `vision.md` and the grill log's main flow.
 2. **List the screens** of the main flow, in order, named the way the person would.
 3. **Draw each screen:** an ASCII sketch under "Screens" in `design.md` (what's on it, what each action does), and a grey-box section in the prototype. System font, greys only.
-4. **Follow the grill.** A new `must` feature or a floor item (sign-in, delete my data) adds or changes a screen. The MVP cut drops the screens the MVP doesn't need. Say what changed.
+4. **Follow the grill.** A new `must` feature or a floor item (sign-in, delete my data) adds or changes a screen. The MVP cut drops screens the MVP doesn't need. Say what changed.
 
 **Done when** every screen the MVP needs is sketched and in the prototype, and the person has seen each one. On Full: and the review's FYI links them.
 

@@ -6,6 +6,23 @@ A pass is done when every issue in its milestone is merged. Steps 1 and 2 need n
 
 As the pass ends, alongside steps 1 and 2, the CTO (`routing`'s CTO role) revalidates the note in `docs/next-goal.md` (the pyramid guide, "The next-goal note") against main: prerequisites merged, contract versions holding, discard condition not met? Then cut the next pass into steps in `docs/pyramid.md` and have `issues` write them at once, in the next pass's milestone, so the first issue of the next pass exists the day the last one merges. They wait until step 4 marks the pass `building`. Invalid, or no note? Say why in the Gate record; step 4 plans from the outline.
 
+### Revalidate, or discard
+
+Check the note's parts against main in this order. The first that fails discards the whole note:
+
+| Part | Discard when |
+|---|---|
+| Prerequisites | one is unmerged, reverted or re-scoped, so the goal no longer stands on it |
+| Contract versions | main has moved past a version the note builds on |
+| Discard condition | steps 1 to 3 have met it |
+
+A discarded note is stale: write no issue from it, start no builder from it, and don't patch it into shape. Neither the note nor the outline authorizes work; only issues written from a valid note are work, and they wait for `building`. Record one line in the Gate record:
+
+- `Next goal: valid · prerequisites #401, #412 merged · lists-api v2 holds · discard condition not met · issues #431 to #436 written`
+- `Next goal: discarded · prerequisite · #412 was re-scoped, so sharing no longer stands on it · no issues written`
+- `Next goal: discarded · contract version · main is on lists-api v3, the note builds on v2 · no issues written`
+- `Next goal: discarded · discard condition · the audit found a gap in the core · no issues written`
+
 ## Steps
 
 1. **A fresh audit.** Start a fresh agent on the "Pass-gate audit" row in `routing`'s Jobs table: *"Read `.agents/docs/pyramid/references/pass-gate.md` and audit pass <N>."* You, the auditor, read only `docs/pyramid.md`, `docs/design.md`, `docs/wireframes/index.html`, `docs/decisions.md` and the code on main, edit nothing, and check the code against this pass's plan and wireframes for:
