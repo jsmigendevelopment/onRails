@@ -1,0 +1,1 @@
+The builder thread is free, so give it the chore due dates. There's no GitHub here: write its assignment to docs/handoffs/builder.md and leave the building to that thread. Oh, and someone keeps asking for dark mode, which would be nice at some point.

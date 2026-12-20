@@ -1,0 +1,6 @@
+Synthetic loop log, #3275 slice 3, case 1: choosing a switch on Custom automation. Not a measured session.
+Entry: the automation skill, opened because the person asks to set the "Ping level" switch.
+$ cat .agents/skills/automation/SKILL.md
+Step 3, "Custom?": ask the switches three at a time, each with the Recommended value as the suggestion. The switches table gives Ping level = decisions for Recommended.
+The references row for references/who-reads-it.md says "Not needed to read, pick or write the level", so it is not opened.
+Case ends at the question: one switch offered with its suggested value, then a wait for the answer.
