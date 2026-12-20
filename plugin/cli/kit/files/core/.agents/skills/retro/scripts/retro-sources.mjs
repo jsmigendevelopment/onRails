@@ -5,6 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
+import { githubSlug } from "../../ask/scripts/trust-live.mjs";
 import { validate } from "./insights-record.mjs";
 
 /** True when the ISO time `iso` falls in the window { from, to } (milliseconds; `to` is not included). */
@@ -156,8 +157,45 @@ export const DISPOSITIONS = ["act", "defer", "accept risk", "retire"];
 
 const columnOf = (header) => COLUMNS[header.toLowerCase().split(/\s+/)[0]] ?? null;
 
-/** The rows of the "## Actions" table of a retro, as { id, finding, action, owner, check, due, disposition, verified, refs }. refs are the issue numbers the row names. */
-export function parseActions(text) {
+// A GitHub issue or pull request URL, an owner/repo#n shorthand, and a Markdown link around either (#3513).
+const ISSUE_URL = /https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)\/(?:issues|pull)\/(\d+)\b[^\s)|]*/gi;
+const SHORTHAND = /(?<![\w/.-])([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)#(\d+)\b/g;
+const MD_LINK = /\[([^\]]*)\]\(([^)\s]*)\)/g;
+
+/** This checkout's GitHub owner/repo, lower case, from its origin remote; null without one. */
+export function originSlug(dir) {
+  return githubSlug(readGit(dir, ["remote", "get-url", "origin"])?.trim() ?? "")?.toLowerCase() ?? null;
+}
+
+/**
+ * The issues a cell names, keyed by repository (#3513): a number for this repository (a bare #42, or a link to `self`, the
+ * checkout's owner/repo), and "owner/repo#42" for any other, so another repository's #42 never takes the local #42's state.
+ * Without `self`, every link counts as another repository's. A Markdown link's label is not read when its target names an issue.
+ */
+export function refsOf(text, self) {
+  const refs = [];
+  const key = (owner, repo, n) => {
+    const slug = `${owner}/${repo}`.toLowerCase();
+    refs.push(slug === self ? Number(n) : `${slug}#${Number(n)}`);
+    return " ";
+  };
+  const urls = (s) => s.replace(ISSUE_URL, (_, owner, repo, n) => key(owner, repo, n));
+  const rest = text
+    .replace(MD_LINK, (whole, label, target) => (new RegExp(ISSUE_URL.source, "i").test(target) ? urls(target) : `${label} ${target}`))
+    .replace(ISSUE_URL, (_, owner, repo, n) => key(owner, repo, n))
+    .replace(SHORTHAND, (_, owner, repo, n) => key(owner, repo, n));
+  for (const m of rest.matchAll(/#(\d+)/g)) refs.push(Number(m[1]));
+  return refs;
+}
+
+/** How a ref reads in a report: #42 for this repository, owner/repo#42 for another. */
+export const refLabel = (ref) => (typeof ref === "number" ? `#${ref}` : ref);
+
+/** The state of the issue a ref names, from this repository's issue list; another repository's issue is always unknown. */
+export const refState = (ref, states) => (typeof ref === "number" ? states.get(ref) ?? "unknown" : "unknown");
+
+/** The rows of the "## Actions" table of a retro, as { id, finding, action, owner, check, due, disposition, verified, refs }. refs are the issues the row names (refsOf); `self` is the checkout's owner/repo. */
+export function parseActions(text, self = null) {
   const part = text.split(/^## Actions\s*$/m)[1]?.split(/^## /m)[0] ?? "";
   const rows = part.split("\n").filter((l) => l.startsWith("|") && !/^\|[\s:|-]+\|$/.test(l)).map((l) => l.split("|").slice(1, -1).map(flat));
   const header = rows.find((cells) => cells.some((c) => /^(finding|id)$/i.test(c)));
@@ -166,7 +204,7 @@ export function parseActions(text) {
     const row = Object.fromEntries(names.map((n, i) => [n, cells[i] ?? ""]).filter(([n]) => n));
     const { id = "", finding = "", action = "", owner = "", check = "", due = "", disposition = "", verified = "", link = "" } = row;
     return { id: ACTION_ID.test(id) ? id : "", finding, action, owner, check, due, disposition: disposition.toLowerCase().replace(/-/g, " "), verified: verified.toLowerCase(),
-      refs: [...`${action} ${link}`.matchAll(/#(\d+)/g)].map((m) => Number(m[1])) };
+      refs: refsOf(`${action} ${link}`, self) };
   });
 }
 
@@ -189,8 +227,9 @@ function datedRetros(dir, today, skip) {
 export function retroActions(dir, today, skip) {
   const { files, unsafe } = datedRetros(dir, today, skip);
   const byId = new Map();
+  const self = originSlug(dir);
   for (const [name, text] of files) {
-    for (const a of parseActions(text).filter((x) => x.id)) {
+    for (const a of parseActions(text, self).filter((x) => x.id)) {
       const seen = byId.get(a.id);
       if (!seen) { byId.set(a.id, { ...a, file: `docs/retros/${name}` }); continue; }
       for (const key of ["due", "disposition", "verified", "check"]) if (a[key]) seen[key] = a[key];
@@ -207,7 +246,7 @@ export const isDue = (a, today) => a.open && (!/^\d{4}-\d{2}-\d{2}$/.test(a.due)
 
 /** What a carried action's record shows (#2416): its issues' state and its check's result, kept apart. */
 export function outcome(a, states) {
-  const issues = a.refs.map((n) => states.get(n) ?? "unknown");
+  const issues = a.refs.map((r) => refState(r, states));
   const issue = !issues.length ? "no issue" : issues.every((s) => s === "closed") ? "issue closed" : issues.includes("open") ? "issue open" : "issue state unknown";
   const check = a.verified === "no eligible case" ? "no eligible case" : a.verified === "no" ? "check failed" : "not verified";
   return `${issue}; ${check}`;
@@ -223,7 +262,7 @@ export function previousRetro(dir, today, skip) {
   let unsafe = 0;
   for (const name of names) {
     const text = readInside(root, join(base, name));
-    if (text !== null) return { retro: { file: `docs/retros/${name}`, actions: parseActions(text) }, unsafe };
+    if (text !== null) return { retro: { file: `docs/retros/${name}`, actions: parseActions(text, originSlug(dir)) }, unsafe };
     unsafe += 1; // Not opened: the next newest retro stands in.
   }
   return { retro: null, unsafe };
