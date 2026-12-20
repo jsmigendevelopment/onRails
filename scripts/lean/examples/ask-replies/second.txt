@@ -1,0 +1,3 @@
+$ cat .agents/skills/ask/SKILL.md
+$ cat .agents/skills/ask/references/exceptions.md
+$ cat .agents/skills/ask/references/replies.md
