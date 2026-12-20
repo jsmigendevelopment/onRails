@@ -1,0 +1,6 @@
+$ cat .agents/skills/coordinate/SKILL.md
+$ cat .agents/skills/coordinate/references/timers.md
+$ cat .agents/skills/coordinate/references/local-mode.md
+$ cat .agents/skills/coordinate/references/rules.md
+$ cat .agents/skills/coordinate/references/github-budget.md
+$ cat .agents/skills/ask/references/agent-rules.md
