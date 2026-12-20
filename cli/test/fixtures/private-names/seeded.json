@@ -1,0 +1,49 @@
+{
+  "_note": "#3254. Made-up aliases only: never a real private name. Each seed must be caught; each clean text must pass.",
+  "lists": {
+    "names": ["Bluefinch", "Quartz Harbor", "Oxbow Relay"],
+    "repos": ["acme-fake/tangerine-vault"],
+    "emails": ["casey.fixture@example.org"],
+    "paths": ["~/fixture-loops", "/srv/fixture-private"]
+  },
+  "home": "/home/fixtureuser",
+  "seeds": [
+    { "kind": "names", "where": "text", "text": "Status: Bluefinch shipped today." },
+    { "kind": "names", "where": "text, uppercase", "text": "BLUEFINCH is green" },
+    { "kind": "names", "where": "text, CamelCase", "text": "the QuartzHarbor rollout" },
+    { "kind": "names", "where": "text, kebab", "text": "see quartz-harbor notes" },
+    { "kind": "names", "where": "text, snake", "text": "oxbow_relay_v2 failed" },
+    { "kind": "names", "where": "text, split by zero-width space", "text": "Blue\u200bfinch" },
+    { "kind": "names", "where": "text, fullwidth letters", "text": "\uff22\uff4c\uff55\uff45\uff46\uff49\uff4e\uff43\uff48 notes" },
+    { "kind": "names", "where": "text, accents", "text": "Bl\u00fc\u00e9finch" },
+    { "kind": "names", "where": "text, HTML entities", "text": "&#66;luefinch" },
+    { "kind": "names", "where": "text, plural suffix", "text": "two Bluefinches" },
+    { "kind": "names", "where": "text, spaced out", "text": "the blue finch build" },
+    { "kind": "names", "where": "filename", "text": "docs/oxbow-relay/plan.md" },
+    { "kind": "names", "where": "filename, CamelCase", "text": "src/QuartzHarborClient.ts" },
+    { "kind": "names", "where": "URL", "text": "https://example.com/quartz%20harbor/status" },
+    { "kind": "names", "where": "URL, query", "text": "https://example.com/?q=Oxbow+Relay" },
+    { "kind": "names", "where": "image alt text", "text": "![Bluefinch dashboard](shot.png)" },
+    { "kind": "names", "where": "image alt text, HTML", "text": "<img alt=\"Oxbow Relay\" src=\"a.png\">" },
+    { "kind": "repos", "where": "text", "text": "ported from tangerine-vault last week" },
+    { "kind": "repos", "where": "URL", "text": "https://github.com/acme-fake/tangerine-vault/pull/4" },
+    { "kind": "repos", "where": "text, CamelCase", "text": "TangerineVault has the fix" },
+    { "kind": "emails", "where": "text", "text": "ping casey.fixture@example.org" },
+    { "kind": "emails", "where": "text, uppercase", "text": "CASEY.FIXTURE@EXAMPLE.ORG" },
+    { "kind": "emails", "where": "URL, encoded", "text": "mailto:casey.fixture%40example.org" },
+    { "kind": "paths", "where": "text, home-relative entry", "text": "log at /home/fixtureuser/fixture-loops/run.log" },
+    { "kind": "paths", "where": "text", "text": "copied to /srv/fixture-private/x" },
+    { "kind": "paths", "where": "text, Windows slashes", "text": "\\srv\\fixture-private\\x" },
+    { "kind": "paths", "where": "home folder", "text": "cd /home/fixtureuser/code" },
+    { "kind": "paths", "where": "home folder, alone", "text": "under /home/fixtureuser" }
+  ],
+  "clean": [
+    "Status: a blue jay and a finch are birds.",
+    "quartz and harbor are two words apart here",
+    "relay oxen",
+    "email someone@example.org",
+    "/home/fixtureuser2 is another person",
+    "/srv/fixture-privateer is another folder",
+    "https://github.com/jsmigendevelopment/onrails/pull/1"
+  ]
+}
