@@ -1,0 +1,12 @@
+Synthetic /back log, #3271 slice 2, route 1: a short break. The person stepped away for an hour in the same session; nothing merged, failed or was parked while they were gone. Local return, no sheet in the profile. Not a measured session.
+Entry: the back skill.
+$ cat .agents/skills/back/SKILL.md
+Preflight: a passing record for this checkout skips the probes, so no preflight reference is opened.
+Step 0, "Mark yourself here": no [board] sheet or [worklog] sheet in the profile, so references/sheets.md is skipped.
+Step 1, "Read the board first": the gh issue list and gh pr list commands come from "Render" in the coordinate board file.
+$ cat .agents/skills/coordinate/board.md
+Step 2: docs/state.md is read; no /afk section is open and no pass is at gate.
+Step 3: the orphan sweep prints nothing overdue, stale or unknown, and the newer-onRails line is quiet, so neither references/orphans.md nor references/update.md is opened.
+Step 4: no other sessions.
+Step 5, "Report, sized to the time away": a short break, so the 3-line report. references/report.md is never loaded for a short break.
+Route ends at the report (step 5). The retro and triage steps are not counted here.
