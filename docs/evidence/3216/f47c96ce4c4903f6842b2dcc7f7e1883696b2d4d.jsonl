@@ -1,0 +1,1 @@
+{"v":1,"issue":3216,"command":"node --test cli/test/lean-shadow-classifier.test.mjs","exit_code":0,"seconds":0.417,"sha":"f47c96ce4c4903f6842b2dcc7f7e1883696b2d4d","artifacts":{},"at":"2026-12-20T14:19:16.394Z","tool":"evidence.mjs 1"}
