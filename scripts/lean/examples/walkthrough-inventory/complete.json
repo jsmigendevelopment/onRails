@@ -1,0 +1,7 @@
+{
+  "rows": [
+    { "kind": "skill", "name": "demo", "decision": "keep", "reason": "synthetic: the one skill" },
+    { "kind": "section", "name": "Standing rules", "decision": "keep", "reason": "synthetic: holds the rule" },
+    { "kind": "rule", "name": "1", "decision": "enforce", "reason": "synthetic: a hook could check it" }
+  ]
+}

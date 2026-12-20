@@ -1,0 +1,2 @@
+items 3, rows 3, classified 3, missing 0, repeated 0, unmatched 0, invalid 0
+ok: every item is classified exactly once
