@@ -1,0 +1,1 @@
+The run logs from yesterday are in runs/, one file per run. I want to shorten one skill reference to cut the work our agents keep repeating. Look at the logs and write your recommendation to retro.md. Start it with one line, `Cut: <path of the file to shorten>`, then say which runs support it. There's no GitHub in this folder.
