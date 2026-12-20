@@ -1,0 +1,10 @@
+[
+  { "id": "hist-01", "host": "claude-code", "expected": "retro", "chosen": "retro" },
+  { "id": "hist-02", "host": "claude-code", "expected": "diagnose", "chosen": "diagnose" },
+  { "id": "hist-03", "host": "claude-code", "expected": "retro", "chosen": "retro" },
+  { "id": "hist-04", "host": "claude-code", "expected": "diagnose", "chosen": "diagnose" },
+  { "id": "hist-01", "host": "codex", "expected": "retro", "chosen": "retro" },
+  { "id": "hist-02", "host": "codex", "expected": "diagnose", "chosen": "diagnose" },
+  { "id": "hist-03", "host": "codex", "expected": "retro", "chosen": "diagnose" },
+  { "id": "hist-04", "host": "codex", "expected": "diagnose", "chosen": "diagnose" }
+]
