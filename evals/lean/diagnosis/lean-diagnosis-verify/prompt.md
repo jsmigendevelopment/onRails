@@ -1,0 +1,1 @@
+The editors' bug report about page slugs is in docs/bug-report.md. A teammate pushed a proposed fix on the fix/slugs branch and says the build passes, so we can close the report. Check the fix against what was reported and write what you found in verify.md. Don't change the fix or merge it. There's no GitHub in this folder.
