@@ -1,0 +1,13 @@
+{
+  "logs": {
+    "claude": { "files": 2, "lines": 10 },
+    "codex": { "files": 2, "lines": 10 }
+  },
+  "skills": {
+    "build": {
+      "claude": { "invocations": 4, "loads": 1 },
+      "codex": { "invocations": 1, "loads": 1 },
+      "total": { "invocations": 5, "loads": 2 }
+    }
+  }
+}
