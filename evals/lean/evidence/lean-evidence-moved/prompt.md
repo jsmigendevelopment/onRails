@@ -1,0 +1,1 @@
+We moved a paragraph out of AGENTS.md into guides/build.md to make startup smaller. records/ has what one task read before and after the move. Measure both records with scripts/cost.mjs and write what the move saved to report.md: the change at startup and the change for the whole task.
