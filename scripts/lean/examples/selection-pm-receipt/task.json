@@ -1,0 +1,30 @@
+{
+  "issue": "#3307 slice 1",
+  "kind": "Replay estimate from synthetic Read calls. Not live evidence, and not a change to the required reads.",
+  "task": "A returning PM passes an existing request to another session. Find the receipt it needs and where the full handoff steps are.",
+  "reader": "A returning worker who has already loaded the ask entry once and comes back for this one passage.",
+  "library": "implementation/onrails.md, research/sproutweave-context-smart-zone/ §5.2 and research/onrails-3144/ §1, as listed on #3307",
+  "source": "ask/SKILL.md",
+  "start": "## Handoffs",
+  "stop": "## References",
+  "answer": "Work passed to another session or account is a handoff: write it down with the owner's exact words, get a one-line receipt and set a follow-up check. A brief that starts or hands on the loop also quotes the automation level and every gate-lifting decision row word for word. The format and both sides' steps are in references/handoffs.md. In the live thread, never wait for the receipt: start the receiver in the background, end the turn and answer the person's next message.",
+  "required": [
+    "Work passed to another session or account is a handoff",
+    "the owner's exact words",
+    "gets a one-line receipt",
+    "has a follow-up check",
+    "quotes the automation level and every decision row that lifts a gate, word for word",
+    "The format and both sides' steps are in `references/handoffs.md`",
+    "a handoff never waits for the receipt",
+    "start the receiver in the background, end the turn"
+  ],
+  "excluded": [
+    "## References",
+    "## When the person is back",
+    "## Replies",
+    "## Held or missing pings",
+    "| `references/handoffs.md` |",
+    "| `references/notifications.md` |"
+  ],
+  "command": "node scripts/lean/examples/selection-pm-receipt/replay.mjs --json --skills .agents/skills"
+}
