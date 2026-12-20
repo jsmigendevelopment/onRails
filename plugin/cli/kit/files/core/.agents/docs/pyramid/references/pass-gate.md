@@ -50,6 +50,46 @@ Then finish the pass's Gate record row in `docs/pyramid.md`, and run `check-plan
 - **Debt keeps its ID.** Each Debt table finding has a stable ID, a tag (required, optional, resolved or in flight), the gate that saw it and exactly one outcome: picked, deferred, resolved or dropped. At the next gate, every ID still open from the last one gets an outcome.
 - Also the feedback issues, audit result, cleanup issues and flow numbers. Mark the next pass `building`; the loop takes its steps along with any gate work still open.
 
+## Sampling a journey that looks done
+
+A merge, a green check or a builder's own run is a claim that a journey works, not proof of it. When a decision or contract changed during the pass, a reviewer may sample one journey that looks done. The sample is a read-only report: it adds no step, waits for nothing, and never changes the gate's outcome or cadence. A discrepancy it finds goes to step 1's report as a finding, like any other.
+
+1. **Pick.** `node .agents/skills/coordinate/scripts/journey-impact.mjs` lists the journeys the change reached, oldest proof first. Take the top one, and one journey from its unaffected count as the control.
+2. **Read the claim.** `node .agents/skills/coordinate/scripts/board.mjs outcomes --revision <full sha of main>` shows each journey's PRs and whether anything independent proved it at that revision.
+3. **Replay.** Run each journey's check yourself, fresh, on the test site at that revision (or a local server on main). Never reuse the builder's run.
+4. **Report** four things per journey: the original claim, the independent replay, the revision, the discrepancy (or none).
+
+### Worked example
+
+Pass 2 changed `contract:pay` from `pay(order) v1` to `pay(order, currency) v2`. The plan has two journeys: Checkout ("Pay with a test card through `src/pay.ts` and see the total on the receipt") and Search ("Search the catalogue, as `map:search` says"). PR #41 built Checkout, PR #44 Search; both merged, and both builder runs passed at `f2ad5e7ded37`.
+
+Step 1 prints:
+
+```
+journey impact at 69c3c9dc433d since f2ad5e7ded37: 1 affected, 1 unaffected, 1 missing current proof
+stale consumer: file:src/pay.ts (because contract:pay changed)
+journey checkout: oldest proof 2026-12-02T10:00:00.000Z at f2ad5e7ded37. Check: Pay with a test card through `src/pay.ts` and see the total on the receipt. Via file:src/pay.ts ← contract:pay
+```
+
+Checkout is the sample; Search, unaffected, is the control. Step 2 shows `"demonstrated": 0`: both journeys are merged, yet each says `"missing": "no acceptance run for this revision"`. The merges are the claim. Step 3 replays both on the test site at `69c3c9dc433d`, and the report reads:
+
+```
+Sample · pass 2 · revision 69c3c9dc433d
+checkout · changed: contract:pay v1 → v2, via src/pay.ts
+  claim: PR #41 merged; builder run run-41 passed at f2ad5e7ded37
+  replay: by hand on the test site, test card, a 12.00 EUR order
+  revision: 69c3c9dc433d
+  discrepancy: the payment goes through, but the receipt shows "12.00" with no currency; v2 carries one
+search · control, unchanged: map:search
+  claim: PR #44 merged; run run-44 passed at f2ad5e7ded37
+  replay: by hand, "lamp" returns the catalogue rows, as at f2ad5e7ded37
+  revision: 69c3c9dc433d
+  discrepancy: none
+Gate outcome: unchanged
+```
+
+The checkout line becomes one step 1 finding: `[gap] receipt drops the currency since contract:pay v2 · src/pay.ts → show the currency on the receipt`. The control shows the replay itself is sound. Had Search failed too, suspect the replay setup before the change. Nothing in the gate moves: the pass still finishes through steps 1 to 4 as above.
+
 ## Who does what
 
 - **The coordinator** starts steps 1 and 2 (the audit once per gate) when the pass is done, sends the person the try list once, and keeps building gate work (`coordinate`, "End of a pass").
