@@ -152,3 +152,46 @@ test("AC-1135-4: WHEN /back fetches the lists THEN its step uses a fresh mktemp 
   assert.match(step, /render --print/);
   assert.match(step, /not fed/);
 });
+
+// #3211 slice 2 (AC-3144-R6-2): the outcome report counts a journey once, and only on independent proof of the asked revision.
+const REV = "a".repeat(40), OLD = "b".repeat(40);
+/** Two PRs serving one journey (outcome=checkout) by two builder runs, plus the journey's Uplink feed. */
+function replay(s, feed) {
+  for (const [pr, thread] of [[5, "build-a"], [6, "build-b"]]) {
+    const r = run(s, ["event", "pr-opened", "issue=4", `pr=${pr}`, "outcome=checkout"], { ONRAILS_THREAD: thread });
+    assert.equal(r.status, 0, r.stderr);
+  }
+  mkdirSync(s.boards, { recursive: true });
+  writeFileSync(join(s.boards, "app.uplink.jsonl"), feed.map((e) => JSON.stringify({ outcomeId: "checkout", ...e }) + "\n").join(""));
+  const r = run(s, ["outcomes", "--revision", REV]);
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+const DEPLOYED = "2026-12-02T10:00:00.000Z";
+const deploy = (sha) => ({ type: "deploy", sha, ts: DEPLOYED });
+const accept = (sha, runId, extra = { deployedAt: DEPLOYED }) => ({ type: "acceptance", sha, runId, ts: "2026-12-02T11:00:00.000Z", ...extra });
+
+test("AC-3211-2 (AC-3144-R6-2): WHEN two PRs serve one journey and only one has independent evidence for the requested revision THEN the board outcome report counts one demonstrated journey", () => {
+  const s = setup();
+  const reviewed = run(s, ["event", "review", "pr=6", "outcome=checkout", "verdict=approve"], { ONRAILS_THREAD: "witness-1" });
+  assert.equal(reviewed.status, 0, reviewed.stderr);
+  const report = replay(s, [deploy(REV), accept(REV, "witness-1"), accept(OLD, "witness-2")]);
+  assert.equal(report.revision, REV);
+  assert.equal(report.demonstrated, 1, "two PRs for one journey still count once");
+  assert.deepEqual(report.journeys.map((j) => [j.outcomeId, j.prs, j.demonstrated, j.witness]), [["checkout", [5, 6], true, "witness-1"]]);
+});
+
+test("AC-3211-2 (AC-3144-R6-2): WHEN the evidence is stale, self-reported or has no witness of the deployed revision THEN the board outcome report shows zero", () => {
+  const cases = {
+    "a different revision": [deploy(OLD), accept(OLD, "witness-1")],
+    "a deploy that moved on": [deploy(REV), accept(REV, "witness-1", { deployedAt: "2026-12-01T10:00:00.000Z" })],
+    "the builder's own run": [deploy(REV), accept(REV, "build-a")],
+    "a missing witness": [deploy(REV), accept(REV, "witness-1", {}), { type: "use", sha: REV, runId: "user-1", ts: DEPLOYED }],
+  };
+  for (const [name, feed] of Object.entries(cases)) {
+    const report = replay(setup(), feed);
+    assert.equal(report.demonstrated, 0, name);
+    assert.deepEqual(report.journeys.map((j) => [j.outcomeId, j.prs, j.demonstrated]), [["checkout", [5, 6], false]], name);
+    assert.ok(report.journeys[0].missing, `${name}: says what proof is missing`);
+  }
+});
