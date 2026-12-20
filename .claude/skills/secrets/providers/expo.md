@@ -17,7 +17,48 @@ EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY   the same Clerk key as the web app (see clerk
 
 **No token is needed today:** the pack has no `eas` step `[V]`, so you sign in (Walkthrough step 1). `EXPO_TOKEN` is for one case, at the Walkthrough's end.
 
-**For `pnpm connect`.** The block below tells the script which names this file fills, where each one goes and which page to open. The steps stay in the sections below; the script prints them short. Format: the `secrets` skill.
+**Already have an account and setup didn't finish?** Don't make another account: skip the signup in step 1. Check first: step 3 (`env:list`) and "When it worked", at the Walkthrough's end. A value is missing: run that line of step 2 again (`env:set` creates or updates it). Something fails: "Why / if it goes wrong", right after the Walkthrough. Then stop. A new account: the Walkthrough from step 1. An agent making the keys in the browser (`secrets`, "Keys on Full"): "Make each key", at the end.
+
+## Walkthrough · about 10 minutes
+
+1. No Expo account yet? Make one: https://expo.dev/signup (`[U]` link). Then, in `apps/mobile`, in your own terminal:
+   ```bash
+   npx eas-cli@27.11.0 login
+   npx eas-cli@27.11.0 init
+   npx eas-cli@27.11.0 update:configure
+   ```
+   `init` writes the project ID into `app.json`. These need your Expo account: an agent never runs them.
+2. Set the two values per EAS environment, as plain text: `[V]`
+   ```bash
+   npx eas-cli@27.11.0 env:set --name EXPO_PUBLIC_API_URL --value https://<test URL> --environment preview --visibility plaintext
+   npx eas-cli@27.11.0 env:set --name EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY --value pk_test_... --environment preview --visibility plaintext
+   ```
+   Again with `--environment production` and the production values.
+3. Check: `npx eas-cli@27.11.0 env:list --environment preview`. `[V]`
+4. For local dev, put the same two lines in `apps/mobile/.env` (git-ignored).
+5. Only on `ci = "actions"`, for the Maestro tests in GitHub, set repository variables (public, so variables, not secrets):
+   ```bash
+   gh variable set E2E_API_URL
+   gh variable set E2E_CLERK_PUBLISHABLE_KEY
+   ```
+
+Only if `eas` runs later where nobody is signed in (a server; never GitHub Actions): make a token at https://expo.dev/settings/access-tokens with **Limit access** on, and keep it in that machine's shell. On `ci = "actions"` only, store it with `gh secret set EXPO_TOKEN --env <env>`. `[V]`
+
+When it worked: `eas build --profile preview` finishes, and the installed app shows sign-in and reaches the test API.
+
+## Why / if it goes wrong
+
+- **`EAS project not configured`:** `init` wasn't run, so `extra.eas.projectId` is missing. `[V]`
+- **A secret in `EXPO_PUBLIC_*`:** it ships in the app. Never do it.
+- **Visibility:** EAS has plain text, sensitive and secret. Use secret only for values the build needs but nobody should read. These two are plain text. `[V]`
+- **`env:set`, not `env:create` or `env:update`.** In eas-cli 27.11.0 `env:set` creates or updates a variable; the other two still run but are deprecated. `[V]` (the package's `oclif.manifest.json`)
+- **Clerk production on mobile:** enable the Native API (see `clerk.md`).
+
+## Free tier
+
+EAS has a free plan with a monthly build allowance. `[U]`, see https://expo.dev/pricing.
+
+**For `pnpm connect`.** The block below tells the script which names this file fills, where each one goes and which page to open. The steps stay in the sections above; the script prints them short. Format: the `secrets` skill.
 
 ```json connect
 {
@@ -43,42 +84,3 @@ For an agent driving the browser once the person has signed in (`secrets`, "Keys
 | `EXPO_PUBLIC_API_URL`, `E2E_API_URL` | https://dash.cloudflare.com/?to=/:account/workers-and-pages | The test Worker's address (its `workers.dev` URL, or its custom domain under **Settings** → **Domains & Routes**), with `https://`. `[V]` |
 | `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY`, `E2E_CLERK_PUBLISHABLE_KEY` | https://dashboard.clerk.com/~/api-keys | The **Development** instance's publishable key (`pk_test_`), the same as the web app's. `[V]` |
 | `EXPO_TOKEN` | https://expo.dev/settings/access-tokens | Only if `eas` runs later where nobody is signed in (a server; never GitHub Actions). **Create token**, a name (`<app> builds`), turn on **Limit access**. Stop there: the person presses **Create** in the dialog. Shown once. `[V]` page and **Limit access**, `[U]` button names. |
-
-## Walkthrough · about 10 minutes
-
-1. Make an Expo account: https://expo.dev/signup (`[U]` link). Then, in `apps/mobile`, in your own terminal:
-   ```bash
-   npx eas-cli@27.11.0 login
-   npx eas-cli@27.11.0 init
-   npx eas-cli@27.11.0 update:configure
-   ```
-   `init` writes the project ID into `app.json`. These need your Expo account: an agent never runs them.
-2. Set the two values per EAS environment, as plain text: `[V]`
-   ```bash
-   npx eas-cli@27.11.0 env:set --name EXPO_PUBLIC_API_URL --value https://<test URL> --environment preview --visibility plaintext
-   npx eas-cli@27.11.0 env:set --name EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY --value pk_test_... --environment preview --visibility plaintext
-   ```
-   Again with `--environment production` and the production values.
-3. Check: `npx eas-cli@27.11.0 env:list --environment preview`. `[V]`
-4. For local dev, put the same two lines in `apps/mobile/.env` (git-ignored).
-5. Only on `ci = "actions"`, for the Maestro tests in GitHub, set repository variables (public, so variables, not secrets):
-   ```bash
-   gh variable set E2E_API_URL
-   gh variable set E2E_CLERK_PUBLISHABLE_KEY
-   ```
-
-Only if `eas` runs later where nobody is signed in (a server; never GitHub Actions): make a token at https://expo.dev/settings/access-tokens with **Limit access** on, and keep it in that machine's shell. On `ci = "actions"` only, store it with `gh secret set EXPO_TOKEN --env <env>`. `[V]`
-
-When it worked: `eas build --profile preview` finishes, and the installed app shows sign-in and reaches the test API.
-
-## Free tier
-
-EAS has a free plan with a monthly build allowance. `[U]`, see https://expo.dev/pricing.
-
-## Why / if it goes wrong
-
-- **`EAS project not configured`:** `init` wasn't run, so `extra.eas.projectId` is missing. `[V]`
-- **A secret in `EXPO_PUBLIC_*`:** it ships in the app. Never do it.
-- **Visibility:** EAS has plain text, sensitive and secret. Use secret only for values the build needs but nobody should read. These two are plain text. `[V]`
-- **`env:set`, not `env:create` or `env:update`.** In eas-cli 27.11.0 `env:set` creates or updates a variable; the other two still run but are deprecated. `[V]` (the package's `oclif.manifest.json`)
-- **Clerk production on mobile:** enable the Native API (see `clerk.md`).
