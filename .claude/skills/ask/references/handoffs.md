@@ -1,10 +1,10 @@
 # Handoffs: written down, quoted, receipted, followed up
 
-A handoff is work one session passes to another: a builder brief, a prompt for another account, "tell the other thread to …". Every handoff is a written record, and both sides check it.
+A handoff is work one session passes to another: a builder brief, a prompt for another account, "tell the other thread to …".
 
 ## The sender
 
-1. **Write it down** as an issue, or a comment on the current one. Mint its ID first: `node .agents/skills/ask/scripts/request-id.mjs handoff` prints `<handoff-id>` with its revision (`handoff-…@r1`). The record and any direct message carry that value. For an issue, run `gh label create handoff --force` first (older repos lack the label), then label it `handoff`. Use this shape:
+1. **Write it down** as an issue, or a comment on the current one. Mint its ID first: `node .agents/skills/ask/scripts/request-id.mjs handoff` prints `<handoff-id>` with its revision (`handoff-…@r1`), carried by the record and any direct message. For an issue, run `gh label create handoff --force` first, then label it `handoff`. The shape:
 
    ```text
    Handoff · <handoff-id> · <from session> → <to session or account> · check by <time, UTC>
@@ -22,7 +22,7 @@ A handoff is work one session passes to another: a builder brief, a prompt for a
    - Dictated words stay as typed, with your reading beside them when it differs: `Owner's words: "…10 stack start…" (read as: TanStack Start)` (`voice.md`).
    - No owner's words (the loop picked a ready issue)? Write `Owner's words: the issue body`.
    - The coordinator's `Claimed by` comment is the record for a builder brief (`coordinate`, step 4).
-   - **Starting or handing on the loop** (a coordinator in another thread, a sub-agent, another account)? The brief and the record add these, copied word for word (rule 16 in `AGENTS.md`):
+   - **Starting or handing on the loop** (a coordinator in another thread, a sub-agent, another account)? The brief and the record add these, word for word (rule 16 in `AGENTS.md`):
 
      ```text
      Automation level: <the "Automation level" section's Level line from docs/stack.md, and each switch that differs from the level's default>
@@ -31,13 +31,13 @@ A handoff is work one session passes to another: a builder brief, a prompt for a
 
      None? Write `Standing decisions: none`. A summary like "on Full, don't wait" doesn't count.
 2. **Schedule the follow-up check** for the "check by" time: the session's scheduling tool (`send_later` in a Claude Code cloud session), else the coordinator's sweep (`coordinate`, step 10). Write which: `Follow-up: send_later` or `Follow-up: coordinator sweep`.
-3. **At the follow-up,** read the record. A receipt that counts? Add `Reply: <link to the receipt comment>` to your closing note. Done, or recorded as `needs-human`? Close it out. Anything else (no receipt, no result, no record) is a ⏳ decision through `ask`: tell the person what was handed off, to whom, and what's missing.
+3. **At the follow-up,** read the record. A receipt that counts? Add `Reply: <link to the receipt comment>` to your closing note. Done, or recorded as `needs-human`? Close it out. Anything else (no receipt, no result, no record) is a ⏳ decision through `ask`: tell the person what was handed off, to whom, and what's missing: the receipt, or (receipt in hand) the result its "Done means" names.
 
 **Done when** the record exists with the owner's exact words (and, for the loop, the level and the standing decisions) and the follow-up is scheduled.
 
 ## The receiver
 
-1. **Reply with a receipt** on the record before any work, in one line, by its "check by" time:
+1. **Reply with a receipt** on the record before any work, by its "check by" time:
 
    ```text
    Got it · <handoff-id> · <your session> · My reading: <the request, in your words, in one line>
@@ -55,7 +55,7 @@ A handoff is work one session passes to another: a builder brief, a prompt for a
 
 ## The orphan sweep
 
-`/back` and the coordinator's sweep list these with `../../coordinate/scripts/orphans.mjs`, after a `git fetch origin --prune`. It reads the open issues and their comments through `trust.mjs`: only the repo owner and approved accounts supply handoff text.
+`/back` and the coordinator's sweep list these with `../../coordinate/scripts/orphans.mjs`, after a `git fetch origin --prune`. Through `trust.mjs`, only the repo owner and approved accounts supply handoff text.
 
 - every open `needs-human` item;
 - every handoff record (a `Handoff ·` comment, labelled `handoff` or not, an issue labelled `handoff` or whose body starts with `Handoff ·`, or a `Claimed by` comment) with no `Got it ·` receipt once past its "check by" time (2 hours after the record when it names none), or past its "check by" time with no result. A time it can't read gets the 2 hours;
