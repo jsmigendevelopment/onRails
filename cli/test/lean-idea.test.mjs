@@ -29,16 +29,18 @@ const GONE = [
   "has the questions, the verified commands and the rule: a fixed split by job or project",
 ];
 
-// What the special case reaches through the indexed reference, in its order.
+// What the special case reaches through the indexed reference, in its order. Since #3067 (slice 5) the reference
+// opens with the assigned-account path (the rule, then which account owns a job), and setting up reads on from
+// "Ask once": the same lines, in the file's current order.
 const REACHED = [
   "4. **Other accounts?** While stage 2 draws, ask once whether",
   "# Accounts: a fixed split by job or project",
   "**Never rotate accounts.**",
+  "## Which account owns a job",
   "## Ask once",
   "One \"Setup step for you\" (the `ask` skill) per account",
   "## Write the profile",
   "Write one table per account to `[accounts]` in `docs/profile.toml`",
-  "## Which account owns a job",
 ];
 
 // What every read keeps inline: the trigger and the mandatory steps.
