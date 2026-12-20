@@ -1,0 +1,1 @@
+{"v":1,"issue":3091,"command":"node --test cli/test/lean-trigger-skips.test.mjs","exit_code":0,"seconds":0.645,"sha":"c6e975dfd28432fb14bb49f24d3208a209b81e7d","artifacts":{},"at":"2026-12-20T17:30:05.967Z","tool":"evidence.mjs 1"}

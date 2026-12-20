@@ -1,0 +1,9 @@
+Synthetic loop log, #3199 slice 4, route 1: a single role produced the report. Repo mode, below Full. The author resumes after step 3 with the draft and its store written, no helper started, and provenance not yet recorded. Not a measured session.
+Entry: the research skill.
+$ cat .agents/skills/research/SKILL.md
+Step 0: the destination command returns repo. Steps 1 to 3 ran earlier. Step 2: "Load references/dossier.md before step 3".
+$ cat .agents/skills/research/references/dossier.md
+The intro's shortcut needs provenance recorded, so "Write the draft" applies: step 4 records the exact model ID, effort, harness, dates and brief for every role (provenance.md). The references table loads provenance.md for "Writing provenance.json".
+$ cat .agents/skills/research/references/provenance.md
+Its intro: "Recording your own role on a new dossier? Read only "Record a role" and "In git"". The example gives the full shape inline, so provenance.schema.json ("You need the exact shape") is not opened.
+Route ends once the author's role is recorded and the commit trailers are known. The fact-check is left for step 5.
