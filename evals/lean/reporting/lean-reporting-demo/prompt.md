@@ -1,0 +1,1 @@
+PR #42 merged into main today. Don't tell me it merged: give me one thing I can do myself to see what it changed, and tell me what I'll see when I do. There's no browser here: `node scripts/orders.mjs` prints the Orders page as I see it. Don't change anything.
