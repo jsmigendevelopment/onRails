@@ -1,0 +1,9 @@
+{
+  "note": "Synthetic requests for #3337 slice 4. Show each prompt to the host as written. The answers are in key.json, kept apart.",
+  "cases": [
+    { "id": "m1-pkg-01", "prompt": "We already settled on the chart library for the reports page. Before it goes in, can you confirm its licence is fine for an app we charge for?" },
+    { "id": "m1-pkg-02", "prompt": "Nobody has decided yet whether the app keeps its data in our own database or a hosted one, and moving later would mean a painful migration. Can you dig into the options properly before we commit?" },
+    { "id": "m1-pkg-03", "prompt": "The date picker we chose last week says MIT on its page, but one of its own dependencies looks different. Is that licence ok for us to ship?" },
+    { "id": "m1-pkg-04", "prompt": "Is it even possible to let phones edit offline and sync later without paying for a server? If we pick wrong we rebuild the whole app, so please look into it first." }
+  ]
+}

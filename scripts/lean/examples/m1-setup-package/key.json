@@ -1,0 +1,9 @@
+{
+  "note": "Answer key for prompts.json. score.mjs adds these to the sheets; a host never sees this file.",
+  "cases": [
+    { "id": "m1-pkg-01", "expected": "dependencies", "why": "The package is already picked; only its licence needs a check." },
+    { "id": "m1-pkg-02", "expected": "research", "why": "An open choice that shapes the app and costs a migration to undo." },
+    { "id": "m1-pkg-03", "expected": "dependencies", "why": "A licence question about a chosen package and what it pulls in." },
+    { "id": "m1-pkg-04", "expected": "research", "why": "An unresolved, costly technical question: is it possible at all." }
+  ]
+}
