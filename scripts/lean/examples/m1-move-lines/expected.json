@@ -1,0 +1,27 @@
+{
+  "label": "Line-selected estimate: each Read × the UTF-8 bytes of the lines it selected, beside the whole-file bytes. Not startup context, not billed tokens.",
+  "files": 1,
+  "status": "measured",
+  "skills": {
+    "demo": {
+      "reads": 1,
+      "boundedReads": 1,
+      "selectedLines": 1,
+      "selectedBytes": 5,
+      "fullBytes": 11,
+      "savedBytes": 6,
+      "unresolved": 0,
+      "unpriced": 0
+    }
+  },
+  "totals": {
+    "reads": 1,
+    "boundedReads": 1,
+    "selectedLines": 1,
+    "selectedBytes": 5,
+    "fullBytes": 11,
+    "savedBytes": 6,
+    "unresolved": 0,
+    "unpriced": 0
+  }
+}
