@@ -1,0 +1,4 @@
+Synthetic loop log, #3272 slice 3, route 1: the CTO drafts the issue for one step of the plan. Not a measured session.
+Entry: the issues skill (asked to write the issues for the pass marked building).
+$ cat .agents/skills/issues/SKILL.md
+Route ends where the two cases part: the drafter starts at step 1 ("The current pass only") and writes the step's issue. Step 13 hands the consistency check to a fresh agent, so the drafter never opens that reference.

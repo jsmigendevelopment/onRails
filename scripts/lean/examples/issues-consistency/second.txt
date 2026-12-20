@@ -1,0 +1,6 @@
+Synthetic loop log, #3272 slice 3, route 2: a fresh agent independently checks the pass's issues against the plan. Not a measured session.
+Entry: the issues skill (a fresh agent briefed by step 13 to check pass 1).
+$ cat .agents/skills/issues/SKILL.md
+Step 13, the references row "you are the fresh checker": read references/consistency.md.
+$ cat .agents/skills/issues/references/consistency.md
+Route ends once the checklist is open. The plan docs and issues it lists are project files, not skill files, and are left out.
