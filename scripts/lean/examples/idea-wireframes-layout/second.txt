@@ -1,0 +1,3 @@
+$ cat .agents/skills/idea/SKILL.md
+$ cat .agents/skills/idea/references/wireframes-detail.md
+$ cat .agents/skills/idea/references/wireframes-layout.md
