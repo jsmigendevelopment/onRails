@@ -16,7 +16,7 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { minutes } from "./insights-record.mjs";
-import { flat, gitBehind, gitCommits, gitTrackingTip, inWindow, outcome, previousRetro, readInsights, readList, readTranscript, retroActions } from "./retro-sources.mjs";
+import { flat, gitBehind, gitCommits, gitTrackingTip, inWindow, outcome, previousRetro, readInsights, readList, readTranscript, refLabel, refState, retroActions } from "./retro-sources.mjs";
 
 const HOUR = 36e5;
 const USAGE = "usage: retro-gather.mjs --scope <name> [--since 4h|2d|1w|today|week|<ISO time>] [--until <ISO time>] [--prs <file>] [--issues <file>] [--transcript <file>] [--owners-out <file>] [--dir <repo>] [--now <ISO time>] [--fetch-failed] [--json]";
@@ -95,7 +95,7 @@ function needsHuman(list, w) {
 function previous(prev, issues) {
   if (!prev) return null;
   const state = new Map(issues.map((i) => [i.number, String(i.state ?? "").toLowerCase()]));
-  return { file: prev.file, actions: prev.actions.map((a) => ({ ...a, issues: a.refs.map((n) => ({ number: n, state: state.get(n) ?? "unknown" })) })) };
+  return { file: prev.file, actions: prev.actions.map((a) => ({ ...a, issues: a.refs.map((r) => ({ ref: refLabel(r), number: typeof r === "number" ? r : null, state: refState(r, state) })) })) };
 }
 
 /** Everything the scope holds, as data. `opts`: scope, window { from, to }, dir, prs, issues, transcript, now. */
@@ -182,7 +182,7 @@ export function render(d) {
 
 function previousLine(prev) {
   if (!prev) return "previous retro: none";
-  const rows = prev.actions.map((a) => `  ${a.action || a.finding} · owner ${a.owner} · check: ${a.check} · ${a.issues.length ? a.issues.map((x) => `#${x.number} ${x.state}`).join(", ") : "no issue named"}`);
+  const rows = prev.actions.map((a) => `  ${a.action || a.finding} · owner ${a.owner} · check: ${a.check} · ${a.issues.length ? a.issues.map((x) => `${x.ref} ${x.state}`).join(", ") : "no issue named"}`);
   return [`previous retro: ${prev.file}, ${prev.actions.length} actions`, ...rows].join("\n");
 }
 
