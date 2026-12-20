@@ -1,0 +1,44 @@
+{
+  "cases": [
+    {
+      "id": "m1-pkg-01",
+      "host": "claude",
+      "chosen": ""
+    },
+    {
+      "id": "m1-pkg-02",
+      "host": "claude",
+      "chosen": ""
+    },
+    {
+      "id": "m1-pkg-03",
+      "host": "claude",
+      "chosen": ""
+    },
+    {
+      "id": "m1-pkg-04",
+      "host": "claude",
+      "chosen": ""
+    },
+    {
+      "id": "m1-pkg-01",
+      "host": "codex",
+      "chosen": ""
+    },
+    {
+      "id": "m1-pkg-02",
+      "host": "codex",
+      "chosen": ""
+    },
+    {
+      "id": "m1-pkg-03",
+      "host": "codex",
+      "chosen": ""
+    },
+    {
+      "id": "m1-pkg-04",
+      "host": "codex",
+      "chosen": ""
+    }
+  ]
+}

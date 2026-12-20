@@ -1,0 +1,6 @@
+[
+  { "id": "m1-role-01", "prompt": "Before the reviewer starts on issue 40, tell me which model it should run on and how much effort to give it." },
+  { "id": "m1-role-02", "prompt": "The small typo fixes keep landing on our priciest account. Put that kind of job on a cheaper brain from now on." },
+  { "id": "m1-role-03", "prompt": "I trust the agents now. Let them merge finished work on their own without waiting for my OK." },
+  { "id": "m1-role-04", "prompt": "This week I want to approve every step myself, so stop letting the agents go ahead without me." }
+]

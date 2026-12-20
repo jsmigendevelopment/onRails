@@ -1,0 +1,8 @@
+{
+  "cases": [
+    { "id": "wr-01", "expected": "pr-review", "why": "Judging a branch someone else wrote, without changing it, is an independent review." },
+    { "id": "wr-02", "expected": "build", "why": "The fix is already agreed on a numbered issue, so the work is implementing it, not judging it." },
+    { "id": "wr-03", "expected": "pr-review", "why": "An approve-or-change verdict on another author's pull request is the reviewer's job." },
+    { "id": "wr-04", "expected": "build", "why": "The repair is settled for issue 63; applying it and turning the checks green is implementation." }
+  ]
+}

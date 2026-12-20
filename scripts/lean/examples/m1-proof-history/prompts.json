@@ -1,0 +1,21 @@
+{
+  "note": "Synthetic requests for #3338 slice 3. Not measured sessions. The answers are in answer-key.json, never here.",
+  "cases": [
+    {
+      "id": "hist-01",
+      "request": "For the last two weeks our pull requests keep sitting for hours before they land. Look back over those runs and tell me whether the same thing holds them up each time."
+    },
+    {
+      "id": "hist-02",
+      "request": "The lint check on my current branch takes twelve minutes now. It used to take one. I don't know what changed. Find out why it got slow."
+    },
+    {
+      "id": "hist-03",
+      "request": "Most nights this month the overnight queue finished later than planned. Go through the past runs and show me where the time went and whether it is a pattern."
+    },
+    {
+      "id": "hist-04",
+      "request": "One test check on my latest push hangs for several minutes before it passes, and only that one. Track down what is making it wait."
+    }
+  ]
+}

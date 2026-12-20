@@ -1,0 +1,8 @@
+{
+  "cases": [
+    { "id": "rv-01", "expected": "pr-review", "why": "Reading a branch's changes for problems is an independent review, not a browser check." },
+    { "id": "rv-02", "expected": "qa", "why": "Clicking through a form on the preview is checking the change in a real browser." },
+    { "id": "rv-03", "expected": "pr-review", "why": "A second opinion on someone else's code before merging is a review of the branch." },
+    { "id": "rv-04", "expected": "qa", "why": "Loading the preview page to see that nothing looks broken is a browser smoke test." }
+  ]
+}

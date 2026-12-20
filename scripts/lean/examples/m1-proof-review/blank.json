@@ -1,0 +1,12 @@
+{
+  "cases": [
+    { "id": "rv-01", "host": "claude", "expected": "pr-review", "chosen": null },
+    { "id": "rv-02", "host": "claude", "expected": "qa", "chosen": null },
+    { "id": "rv-03", "host": "claude", "expected": "pr-review", "chosen": null },
+    { "id": "rv-04", "host": "claude", "expected": "qa", "chosen": null },
+    { "id": "rv-01", "host": "codex", "expected": "pr-review", "chosen": null },
+    { "id": "rv-02", "host": "codex", "expected": "qa", "chosen": null },
+    { "id": "rv-03", "host": "codex", "expected": "pr-review", "chosen": null },
+    { "id": "rv-04", "host": "codex", "expected": "qa", "chosen": null }
+  ]
+}

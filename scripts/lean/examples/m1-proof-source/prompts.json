@@ -1,0 +1,9 @@
+{
+  "note": "Synthetic requests for #3338 slice 4. Prompts only: the answer key is answer-key.json. Not measured sessions.",
+  "cases": [
+    { "id": "src-01", "prompt": "We still haven't settled whether reminders go out by text message or by email. Find out which one people actually read and what each would cost us before we pick." },
+    { "id": "src-02", "prompt": "We agreed that builders run the boundary lint before every commit. Put that in AGENTS.md in a way the agents will follow." },
+    { "id": "src-03", "prompt": "Nobody knows yet whether our hosting plan can run a scheduled job every minute. Check whether that is even possible before we design around it." },
+    { "id": "src-04", "prompt": "The team decided that every review names the test behind each acceptance check. Change the review skill's steps so agents do exactly that." }
+  ]
+}

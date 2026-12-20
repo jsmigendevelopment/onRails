@@ -1,0 +1,6 @@
+[
+  { "id": "m1-role-01", "expected": "routing", "why": "Picks the model and effort for one role on one issue; nothing about how much agents do alone." },
+  { "id": "m1-role-02", "expected": "routing", "why": "Moves a kind of job to another model and account; the amount of independence stays the same." },
+  { "id": "m1-role-03", "expected": "automation", "why": "Raises how much agents do alone (merging without the person); no model is chosen." },
+  { "id": "m1-role-04", "expected": "automation", "why": "Lowers autonomy to hands-on approval of each step; which model runs is unchanged." }
+]

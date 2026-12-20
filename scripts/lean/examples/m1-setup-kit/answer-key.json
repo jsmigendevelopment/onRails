@@ -1,0 +1,24 @@
+{
+  "cases": [
+    {
+      "id": "kit-1",
+      "expected": "update",
+      "why": "Asks whether the installed kit itself is current, which is the update skill trigger."
+    },
+    {
+      "id": "kit-2",
+      "expected": "update",
+      "why": "Refreshing the installed onRails instructions and plugin is updating the kit, not an app package."
+    },
+    {
+      "id": "kit-3",
+      "expected": "dependencies",
+      "why": "Moving an app library to a new major release is upgrading a package."
+    },
+    {
+      "id": "kit-4",
+      "expected": "dependencies",
+      "why": "Bumping one package the app imports is a package upgrade, even though it says newest version."
+    }
+  ]
+}
