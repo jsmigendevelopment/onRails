@@ -49,6 +49,7 @@ Read each sentence and ask: if I delete it, does the agent act any differently? 
 `.agents/skills/<name>/` is the master. `.claude/skills/` is a copy. Never edit the copy.
 
 - **In the kit repo:** run `node scripts/sync-skills.mjs`, then `cd cli && npm run bundle && npm test`. Commit both copies and `plugin/`. Then `node scripts/sync-skills.mjs --check` must pass, run from the session before the pull request. `CONTRIBUTING.md` has the rest.
+- **A parallel slice in the kit repo,** only when its issue or brief says an integration job owns the combined bundle: commit the master and its `.claude/skills/` copy, and leave `plugin/cli/` to that job. Without that line, follow the bullet above. `CONTRIBUTING.md`, "Parallel slices", lists what the pull request names.
 - **In an app:** copy `.agents/skills` over `.claude/skills`. `npx onrails doctor` checks that they match, and `doctor --fix` copies them. A change to `AGENTS.md`, `.agents/` or `.claude/` gets the weakening review, and below Full the person's `human-approved` label too (`coordinate`, Rules).
 - **Fixed a kit skill inside an app?** The kit should get the fix too. Draft an issue for the kit (see "Retro" in `back`).
 - **A new skill in the kit:** the indexes it joins are in `references/descriptions.md`.

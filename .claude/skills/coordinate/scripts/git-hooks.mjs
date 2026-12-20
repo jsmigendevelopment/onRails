@@ -11,6 +11,11 @@
 // data branches pass, and so does creating main. ONRAILS_NO_ISSUE="<reason>" lets a branch for a `no-issue` pull request
 // through, and ONRAILS_SIZE_EXCEPTION="<reason>" an oversized one; the pull request still needs the label (and the
 // size line). A push that adds only docs/insights/ records to a branch the remote has isn't counted again.
+// Bundle drift (#3345): in the onRails repo itself (cli/scripts/bundle.mjs here), a push of an issue
+// or chore branch at HEAD also runs `bundle.mjs --check` on the work tree, and a plugin/cli that doesn't match the kit
+// source stops the push, so no pull request reaches aimain without `npm --prefix cli run bundle`. A dirty work tree
+// can't speak for HEAD: the check is skipped there, with a notice. Elsewhere (a project the kit is installed in) no
+// bundle script exists and nothing runs.
 // The hook git runs (shim below) skips, with a notice, where node isn't on PATH or where the hook scripts in the work
 // tree differ from HEAD: a merge, pull, cherry-pick or am puts the incoming code there before anyone has run it.
 // Exit 0 lets git go on; 1 stops it, with why on stderr.
@@ -77,6 +82,40 @@ export function pushProblems(remote, input, { env = {}, base = null, count, reco
     }
   }
   return problems;
+}
+
+/** The bundle-drift problem for a push, or none. `head` is HEAD's sha, `clean` whether the work tree matches HEAD, and
+ * `check()` runs bundle.mjs --check: { status, output }. Only a branch push of HEAD that pushProblems also checks is checked. */
+export function bundleProblems(input, { head, clean, check }) {
+  const atHead = input.split("\n").filter((l) => l.trim()).some((line) => {
+    const [, local, ref] = line.trim().split(/\s+/);
+    if (local !== head || !ref?.startsWith("refs/heads/")) return false;
+    const branch = ref.slice("refs/heads/".length);
+    return branch !== "main" && !DATA_BRANCHES.test(branch);
+  });
+  if (!atHead) return [];
+  if (!clean) {
+    process.stderr.write("Bundle check skipped: the work tree has uncommitted changes, so it can't speak for HEAD. The merge gate's bundle:check still runs.\n");
+    return [];
+  }
+  const { status, output } = check();
+  if (status === 0) return [];
+  return [`${output.trim()}\nThe plugin bundle doesn't match the kit source. Run npm --prefix cli run bundle, commit plugin/cli, then push again.`];
+}
+
+const BUNDLE = "cli/scripts/bundle.mjs";
+
+/** bundleProblems for this clone; none where there's no bundle script (any repo but onRails). */
+function cloneBundleProblems(input, root) {
+  if (!existsSync(join(root, BUNDLE))) return [];
+  const head = git(["rev-parse", "HEAD"], root).stdout.trim();
+  const status = git(["status", "--porcelain", "--untracked-files=no"], root);
+  const clean = status.status === 0 && status.stdout.trim() === "";
+  const check = () => {
+    const r = spawnSync(process.execPath, [join(root, BUNDLE), "--check"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    return { status: r.status ?? 1, output: `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? r.error.message : ""}` };
+  };
+  return bundleProblems(input, { head, clean, check });
 }
 
 function sizeProblems(remote, sha, { env, base, count }) {
@@ -173,7 +212,9 @@ export function main([command, ...args]) {
     const remote = args[0] ?? "origin";
     const count = (base, sha) => countSize(["--base", base, "--head", sha]);
     const records = (from, to) => recordsOnly(from, to, root);
-    return report(pushProblems(remote, readFileSync(0, "utf8"), { env: hookEnv(), base: remoteMain(remote, root), count, recordsOnly: records }));
+    const input = readFileSync(0, "utf8");
+    const problems = pushProblems(remote, input, { env: hookEnv(), base: remoteMain(remote, root), count, recordsOnly: records });
+    return report(problems.length ? problems : cloneBundleProblems(input, root));
   }
   process.stderr.write("Usage: git-hooks.mjs install | commit-msg <file> | pre-push <remote> <url>\n");
   return 2;
