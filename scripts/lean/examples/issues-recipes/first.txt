@@ -1,0 +1,9 @@
+Synthetic loop log, #3272 slice 2, route 1: a plain change that needs none of the kit's default libraries. Not a measured session.
+Entry: the issues skill (the CTO writes the issue for one step: new empty-state copy on the projects screen).
+$ cat .agents/skills/issues/SKILL.md
+Steps 1 to 5: the plan check, the template and the readiness check are scripts and a template, not skill references.
+Step 6, "Write Complexity", and the references row "scoring an issue's complexity": read references/sizing.md for the score bands.
+$ cat .agents/skills/issues/references/sizing.md
+Steps 7 to 11: lane, labels, dependencies, modules and the Skills line come from the entry alone.
+Step 12, "when the work needs one of the kit's default libraries": copy text needs none, so no Recipes line and no recipes reference.
+Route ends at step 12, where the two routes differ. The consistency check (step 13) runs in a fresh agent and is not counted.
