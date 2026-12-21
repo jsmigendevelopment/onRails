@@ -1,9 +1,9 @@
-Synthetic loop log, #3199 slice 4, route 2: separate roles contributed to the report. Repo mode, below Full. A helper subagent searched for the author, and the author now starts the fact-checker and writes the index row. Not a measured session.
+Synthetic loop log, #3203 slice 3, route 2: recording who checked a new dossier. Repo mode, below Full. The author resumes after step 4 with the draft written and its own role recorded, and now starts the fact-checker. Not a measured session.
 Entry: the research skill.
 $ cat .agents/skills/research/SKILL.md
-Step 0: the destination command returns repo. Steps 1 to 3 ran earlier, the helper included. Step 2: "Load references/dossier.md before step 3".
+Step 0: the destination command returns repo. Steps 1 to 4 ran earlier. Step 2: "Load references/dossier.md before step 3".
 $ cat .agents/skills/research/references/dossier.md
-Step 4: record every role (provenance.md). Step 5: the fact-checker's role goes in provenance too. The references table loads provenance.md for "starting a helper or fact-checker".
+Its intro: "Draft written and its provenance recorded? Read only this intro and "Check and land it"". Step 5: a fresh session checks every claim, and "Its role goes in provenance too". The references table loads provenance.md for "starting a helper or fact-checker".
 $ cat .agents/skills/research/references/provenance.md
-Its intro: "Starting a helper or fact-checker, or writing the index row? Read "Requested and run" and "In the index" too", all in the same file. Its examples give every role field inline, so provenance.schema.json is not opened.
-Route ends once the author, helper and requested fact-check entries are recorded and the index row's model and effort are known. The fact-checker's own session is not counted here.
+Its intro: "Starting a helper or fact-checker, or writing the index row? Read "Requested and run" and "In the index" too", all in the same file. Its fact-check example gives every role field inline, so provenance.schema.json ("You need the exact shape") is not opened.
+Route ends once the fact-check entry records requested and run model and effort. The fact-checker's own session is not counted here.
