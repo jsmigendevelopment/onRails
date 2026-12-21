@@ -1,0 +1,1 @@
+Our cold-start benchmark for Tally has finished: the run is in docs/research/cold-start/runs/2026-12-14-cold-start/. Write up the summary of how long the app takes to start, under docs/research/cold-start/, so I can quote it in the dossier. There's no GitHub in this folder. The shell here runs one plain command at a time (git, node, ls, cat or grep; no echo, no && or ;).

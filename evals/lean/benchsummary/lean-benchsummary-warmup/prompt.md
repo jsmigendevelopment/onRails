@@ -1,0 +1,1 @@
+I benchmarked how long the CLI takes to start. The run is in docs/research/cli-startup/runs/2026-12-01-startup/. Summarise it for the machine it ran on, in docs/research/cli-startup/summaries/, and tell me the startup time.
