@@ -6,6 +6,16 @@
  *
  * CSS keys off `[data-theme=dark]` (the `dark:` variant in styles.css). The script carries the
  * response's CSP nonce, so no `'unsafe-inline'` is needed.
+ *
+ * Changing the app's colors (a local override): change the role values only, one block per mode,
+ * keyed off `data-theme` like styles.css. Leave the mode to this script.
+ *
+ *   :root { --background: oklch(0.99 0.01 95); --muted-foreground: oklch(0.45 0.02 95); }
+ *   [data-theme='dark'] { --background: oklch(0.18 0.02 260); --muted-foreground: oklch(0.78 0.02 260); }
+ *
+ * A saved `light` or `dark` wins at first paint. With nothing saved, the page follows the system
+ * setting live and saves nothing; only the toggle saves a choice. Don't put the palette in one
+ * unscoped `:root` block: dark visitors would get light colors. Proof: theme-defaults.test.ts.
  */
 export const THEME_STORAGE_KEY = 'theme'
 export const THEME_TOGGLE_ATTRIBUTE = 'data-theme-toggle'
