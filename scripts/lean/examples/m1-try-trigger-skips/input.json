@@ -1,0 +1,5 @@
+[
+  { "id": "case-1", "outcome": "completed", "expected": "build", "chosen": "build" },
+  { "id": "case-2", "outcome": "completed", "expected": "coordinate", "chosen": null },
+  { "id": "case-3", "outcome": "timeout", "expected": "qa" }
+]
