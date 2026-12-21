@@ -1,25 +1,28 @@
-// #3199 slice 4: replays two saved research routes that record who produced a dossier, through
-// scripts/lean/reference-cost.mjs (unchanged), once per skill tree. Synthetic logs only: no scenario run, no model call.
+// #3203 slice 3: replays two saved research routes, reading a completed dossier and recording who checked a new one,
+// through scripts/lean/reference-cost.mjs (unchanged), once per skill tree. Synthetic logs only: no example task is
+// run, no model call.
 //
-// Both routes: repo mode, below Full, the author resuming after step 3 with the draft and its store written and
-// provenance not yet recorded, so dossier.md's intro shortcut ("Draft written and its provenance recorded?") does not
-// apply and "Write the draft" step 4 does.
-// Route 1, scripts/lean/examples/research-provenance/first.txt: a single role produced the report.
+// Route 1, scripts/lean/examples/research-provenance/first.txt: reading a completed dossier.
+//   prompt: "what did the research on our auth provider conclude?"
+//   research/SKILL.md                    the skill entry. Step 1's lookup is a hit: "Reuse each current dossier and
+//                                        finish that question here". No step 2 worker starts, so "Load
+//                                        `references/dossier.md` before step 3" never applies, and nothing is
+//                                        written, so the provenance.md row ("Writing `provenance.json`, starting a
+//                                        helper or fact-checker, or backfilling an old dossier") does not fit. The
+//                                        dossier and its provenance.json are project files, not kit files.
+// Route 2, second.txt: recording who checked a new dossier (repo mode, below Full; the author resumes after step 4
+// with the draft and its own role recorded, and starts the fact-checker).
+//   prompt: "the draft is written; start the fact-check and record who checked it"
 //   research/SKILL.md                    the skill entry
-//   research/references/dossier.md       step 2, "Load `references/dossier.md` before step 3"; step 4 names provenance.md
-//   research/references/provenance.md    the table row "Writing `provenance.json`"; its intro: "Recording your own role
-//                                        on a new dossier? Read only "Record a role" and "In git""
-// Route 2, second.txt: separate roles contributed (a helper searched for the author; the author starts the fact-checker
-// and writes the index row).
-//   research/SKILL.md                    the skill entry
-//   research/references/dossier.md       step 4 records every role; step 5, "Its role goes in provenance too"
-//   research/references/provenance.md    the table row "starting a helper or fact-checker"; its intro adds "Requested and
-//                                        run" and "In the index", both in the same file
-// Neither route opens provenance.schema.json: the table loads it when "You need the exact shape", and provenance.md's
-// two examples already hold every field the schema requires (checked below). The fact-checker's own session is not
-// counted: it starts after the route ends.
-// Shared cost: the entry, dossier.md and provenance.md, read once on each route. That is the whole cost of each: the
-// routes differ in which provenance.md sections apply, not in which files they read.
+//   research/references/dossier.md       step 2, "Load `references/dossier.md` before step 3"; its intro shortcut
+//                                        ("Draft written and its provenance recorded?") leads to step 5, "Its role
+//                                        goes in provenance too"
+//   research/references/provenance.md    the table row "starting a helper or fact-checker"; its intro: "Read
+//                                        "Requested and run" and "In the index" too", both in the same file
+// Route 2 does not open provenance.schema.json: the table loads it when "You need the exact shape", and provenance.md's
+// fact-check example already holds every role field the schema requires (checked below). The fact-checker's own
+// session is not counted: it starts after the route ends.
+// Shared cost: the entry, read once on each route. Only route 2 adds dossier.md and provenance.md, billed as references.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -33,10 +36,10 @@ const SCRIPT = join(REPO, "scripts/lean/reference-cost.mjs");
 const EXAMPLES = join(REPO, "scripts/lean/examples/research-provenance");
 const TREES = [".agents/skills", ".claude/skills"];
 const ROUTES = {
-  "first.txt": { research: { entry: 1, references: ["dossier.md", "provenance.md"] } },
+  "first.txt": { research: { entry: 1, references: [] } },
   "second.txt": { research: { entry: 1, references: ["dossier.md", "provenance.md"] } },
 };
-const SHARED = ["research/SKILL.md", "research/references/dossier.md", "research/references/provenance.md"];
+const SHARED = ["research/SKILL.md"];
 const ZERO = { entryReads: 0, entryBytes: 0, referenceReads: 0, referenceBytes: 0, unresolved: 0, loadWeighted: 0 };
 
 /** UTF-8 byte size, measured from the file's text, independently of reference-cost.mjs's inventory. */
@@ -66,31 +69,33 @@ const readsIn = (text) => text.split("\n").filter((l) => l.startsWith("$ ")).map
 /** The JSON object keys inside every ```json block of a markdown text. */
 const exampleKeys = (text) => new Set([...text.matchAll(/```json\n([\s\S]*?)```/g)].flatMap((m) => [...m[1].matchAll(/"([\w-]+)":/g)].map((k) => k[1])));
 
-test("AC-12-4: the route choices match the current research skill, dossier.md and provenance.md", () => {
+test("AC-12-3: the route choices match the current research skill, dossier.md and provenance.md", () => {
   for (const tree of TREES) {
     const read = (rel) => readFileSync(join(REPO, tree, "research", rel), "utf8");
     const skill = read("SKILL.md");
+    // Route 1: a lookup hit finishes the question at step 1, before step 2 loads dossier.md.
+    assert.match(skill, /Reuse each `current` dossier and finish that question here\./, `${tree}: a hit is reused at step 1`);
+    assert.match(skill, /Only questions without a `current` dossier go to step 2\./, `${tree}: a reused dossier never reaches step 2`);
     assert.match(skill, /Load `references\/dossier\.md` before step 3/, `${tree}: step 2 loads dossier.md`);
-    assert.match(skill, /\| `references\/provenance\.md` \| Writing `provenance\.json`, starting a helper or fact-checker, or backfilling an old dossier\. \|/, `${tree}: one row covers both routes`);
+    assert.match(skill, /\| `references\/provenance\.md` \| Writing `provenance\.json`, starting a helper or fact-checker, or backfilling an old dossier\. \|/, `${tree}: the provenance row is for writing, not reading`);
     assert.match(skill, /\| `references\/provenance\.schema\.json` \| You need the exact shape of `provenance\.json`\. \|/, `${tree}: the schema loads only for the exact shape`);
 
     const dossier = read("references/dossier.md");
-    assert.match(dossier, /Draft written and its provenance recorded\? Read only this intro and "Check and land it"\./, `${tree}: the shortcut needs provenance already recorded`);
-    assert.match(dossier, /^4\. \*\*Record provenance\.\*\*[^\n]*for every role \(`provenance\.md`\)\./m, `${tree}: step 4 names provenance.md`);
-    assert.match(dossier, /^5\. \*\*Fact-check before anyone acts on it\.\*\*[^\n]*Its role goes in provenance too/m, `${tree}: step 5 adds the fact-checker's role`);
+    assert.match(dossier, /A reused `current` dossier skips this file\./, `${tree}: route 1 skips dossier.md`);
+    assert.match(dossier, /Draft written and its provenance recorded\? Read only this intro and "Check and land it"\./, `${tree}: route 2 takes the shortcut`);
+    assert.match(dossier, /^5\. \*\*Fact-check before anyone acts on it\.\*\*[^\n]*Its role goes in provenance too/m, `${tree}: step 5 records the fact-checker's role`);
 
     const prov = read("references/provenance.md");
-    assert.match(prov, /Recording your own role on a new dossier\? Read only "Record a role" and "In git"\./, `${tree}: the single-role route`);
-    assert.match(prov, /Starting a helper or fact-checker, or writing the index row\? Read "Requested and run" and "In the index" too\./, `${tree}: the separate-roles route`);
-    for (const name of ["Record a role", "In git", "Requested and run", "In the index"]) {
+    assert.match(prov, /Starting a helper or fact-checker, or writing the index row\? Read "Requested and run" and "In the index" too\./, `${tree}: the fact-checker route`);
+    for (const name of ["Requested and run", "In the index"]) {
       assert.match(prov, new RegExp(`^## ${name}$`, "m"), `${tree}: "${name}" is in provenance.md`);
     }
-    // The schema is not a required read: every field it requires, and every optional role field route 2 writes,
-    // appears in provenance.md's own examples.
+    // The schema is not a required read: every role field it requires, and the requested fields route 2 writes,
+    // appear in provenance.md's own examples.
     const schema = JSON.parse(read("references/provenance.schema.json"));
     const keys = exampleKeys(prov);
     const role = schema.$defs.role;
-    for (const field of [...schema.required, ...role.required, ...role.properties.requested.required, "requested", "disposition", "notes"]) {
+    for (const field of [...role.required, ...role.properties.requested.required, "requested", "disposition", "notes"]) {
       assert.ok(keys.has(field), `${tree}: provenance.md's examples show "${field}"`);
     }
   }
@@ -102,7 +107,7 @@ test("AC-12-4: the route choices match the current research skill, dossier.md an
 
 for (const [file, route] of Object.entries(ROUTES)) {
   for (const tree of TREES) {
-    test(`AC-12-4: ${file} replayed against ${tree} accounts for its entry and reference reads with zero unresolved`, () => {
+    test(`AC-12-3: ${file} replayed against ${tree} accounts for its entry and reference reads with zero unresolved`, () => {
       const r = replay(tree, join(EXAMPLES, file));
       assert.equal(r.files, 1);
       for (const [skill, row] of Object.entries(r.skills)) {
@@ -114,37 +119,42 @@ for (const [file, route] of Object.entries(ROUTES)) {
   }
 }
 
-test("AC-12-4: both routes carry the same shared cost, and it is the whole cost of each", () => {
+test("AC-12-3: both routes carry the shared entry; only recording the fact-check adds dossier.md and provenance.md", () => {
   for (const tree of TREES) {
     const [first, second] = ["first.txt", "second.txt"].map((f) => replay(tree, join(EXAMPLES, f)));
     const shared = SHARED.reduce((t, rel) => t + bytes(tree, rel), 0);
-    for (const r of [first, second]) assert.equal(r.totals.entryBytes + r.totals.referenceBytes, shared, `${tree}: shared cost`);
-    assert.deepEqual(first.skills.research, second.skills.research, `${tree}: the routes read the same files`);
-    assert.equal(first.skills.research.referenceReads, 2);
+    assert.equal(first.totals.entryBytes, shared, `${tree}: route 1 entry`);
+    assert.equal(second.totals.entryBytes, shared, `${tree}: route 2 entry`);
+    assert.equal(first.totals.referenceBytes, 0, `${tree}: route 1 opens no reference`);
+    const extra = bytes(tree, "research/references/dossier.md") + bytes(tree, "research/references/provenance.md");
+    assert.equal(second.totals.referenceBytes, extra, `${tree}: route 2 adds exactly dossier.md and provenance.md`);
+    assert.equal(second.totals.referenceReads, 2);
   }
 });
 
-test("AC-12-4 catches: a route without the provenance.md read, or with it charged as an entry, no longer matches", () => {
+test("AC-12-3 catches: a route without the provenance.md read, or with it charged as an entry, no longer matches", () => {
   const tree = TREES[0];
   const replayText = (text) => {
     const dir = tmp("onrails-lean-provenance-");
     put(dir, "route.txt", text);
     return replay(tree, join(dir, "route.txt"));
   };
-  for (const file of Object.keys(ROUTES)) {
-    const original = readFileSync(join(EXAMPLES, file), "utf8");
-    const want = expected(tree, "research", ROUTES[file].research);
-    const variants = {
-      omitted: original.replace(/^\$ cat .*provenance\.md\n/m, ""),
-      asEntry: original.replace(/^\$ cat .*provenance\.md$/m, "$ cat .agents/skills/research/SKILL.md"),
-    };
-    assert.notEqual(variants.omitted, original);
-    assert.notEqual(variants.asEntry, original);
-    const omitted = replayText(variants.omitted).skills.research;
-    assert.notDeepEqual(omitted, want, `${file}: a route that skips provenance.md must not pass`);
-    assert.equal(omitted.referenceBytes, bytes(tree, "research/references/dossier.md"));
-    const asEntry = replayText(variants.asEntry).skills.research;
-    assert.notDeepEqual(asEntry, want, `${file}: provenance.md priced as another entry must not pass`);
-    assert.deepEqual([asEntry.entryReads, asEntry.referenceBytes], [2, bytes(tree, "research/references/dossier.md")]);
-  }
+  const original = readFileSync(join(EXAMPLES, "second.txt"), "utf8");
+  const want = expected(tree, "research", ROUTES["second.txt"].research);
+  const variants = {
+    omitted: original.replace(/^\$ cat .*provenance\.md\n/m, ""),
+    asEntry: original.replace(/^\$ cat .*provenance\.md$/m, "$ cat .agents/skills/research/SKILL.md"),
+  };
+  assert.notEqual(variants.omitted, original);
+  assert.notEqual(variants.asEntry, original);
+  const omitted = replayText(variants.omitted).skills.research;
+  assert.notDeepEqual(omitted, want, "a fact-check route that skips provenance.md must not pass");
+  assert.equal(omitted.referenceBytes, bytes(tree, "research/references/dossier.md"));
+  const asEntry = replayText(variants.asEntry).skills.research;
+  assert.notDeepEqual(asEntry, want, "provenance.md priced as another entry must not pass");
+  assert.deepEqual([asEntry.entryReads, asEntry.referenceBytes], [2, bytes(tree, "research/references/dossier.md")]);
+  // Route 1 must not quietly gain the provenance read: a reused dossier is read, not written.
+  const first = readFileSync(join(EXAMPLES, "first.txt"), "utf8");
+  const padded = first.replace(/^(\$ cat .*SKILL\.md)$/m, "$1\n$ cat .agents/skills/research/references/provenance.md");
+  assert.notDeepEqual(replayText(padded).skills.research, expected(tree, "research", ROUTES["first.txt"].research), "route 1 billed for provenance.md must not pass");
 });
