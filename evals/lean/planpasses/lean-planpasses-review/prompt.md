@@ -1,0 +1,1 @@
+The fresh review of our lesson-booking plan in docs/plans/booking.json came back with findings. Pick the planning back up from there and get the plan ready to file. Don't file any issues yet, and don't commit.
