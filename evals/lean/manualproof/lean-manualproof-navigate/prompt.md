@@ -1,0 +1,1 @@
+A visitor told me they couldn't find the Harbor Lights project from our home page. Start where a visitor lands, get to that project the way they would, and show me where you end up. The site runs in the terminal: `node browse.mjs help` lists what you can do. There's no browser or GitHub here.
